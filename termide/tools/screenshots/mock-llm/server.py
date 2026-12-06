@@ -117,6 +117,200 @@ SCRIPT = [
     },
 ]
 
+# A second conversation, played when the user asks to "delegate the stock
+# scan": the agent hands a task to a subagent in the background, says
+# so, and quotes the subagent's report when it comes back. The subagent
+# knows its task by SUBTASK, takes SUBAGENT_DELAY seconds so its row stays in
+# sight, and names the model it was asked for, which shows where a side
+# model setting sent it.
+DELEGATE = "delegate the stock scan"
+SUBTASK = "SUBTASK: list the items under their reorder point"
+SUBREPORT = "SUBREPORT: 3 items under their reorder point, checked on "
+SUBAGENT_DELAY = 4
+DELEGATE_SCRIPT = [
+    {
+        "reasoning": "",
+        "text": "I'll hand the stock scan to a subagent.",
+        "tool": ("start_session", {"agent": "default", "prompt": SUBTASK, "reply": "later"}),
+    },
+    {"reasoning": "", "text": "The scan runs in the background.", "tool": None},
+]
+# Asked to delegate it "and again", the agent hands the scan over once more
+# when the first report comes back: that second hand-over is one more
+# message passed without the user, which the TUI harness's agent-message-limit
+# needs to meet the limit.
+AGAIN = "and again"
+AGAIN_STEP = {
+    "reasoning": "",
+    "text": "Once more, in the background.",
+    "tool": ("start_session", {"agent": "default", "prompt": SUBTASK, "reply": "later"}),
+}
+# Asked to delegate it "in a panel" (the TUI harness's delegate-panel), the
+# agent hands the scan over to be shown in an agent panel of its own.
+IN_PANEL = "in a panel"
+IN_PANEL_STEP = {
+    "reasoning": "",
+    "text": "I'll hand the stock scan to a subagent in a panel.",
+    "tool": ("start_session", {"agent": "default", "prompt": SUBTASK, "show": "panel"}),
+}
+
+
+# Asked to "fork the stock scan" (the TUI harness's fork-background), the
+# agent hands the scan over to a copy of its session run out of sight, whose
+# answer comes back later. The copy knows the conversation: its report says
+# whether it saw the user's request, and on which model it ran.
+FORK = "fork the stock scan"
+FORKTASK = "FORKTASK: count the items under their reorder point"
+FORKREPORT = "FORKREPORT: "
+FORK_SCRIPT = [
+    {
+        "reasoning": "",
+        "text": "I'll fork the stock scan.",
+        "tool": (
+            "start_session",
+            {"context": "fork", "prompt": FORKTASK, "reply": "later", "title": "Stock scan"},
+        ),
+    },
+    {"reasoning": "", "text": "The fork runs in the background.", "tool": None},
+]
+
+
+def fork_step(done, users, model):
+    last = users[-1] if users else ""
+    if FORKREPORT in last:
+        found = last[last.index(FORKREPORT) + len(FORKREPORT) :].split(".")[0]
+        return {"reasoning": "", "text": "The fork is back: " + found + ".", "tool": None}
+    if FORKTASK in last:
+        time.sleep(SUBAGENT_DELAY)
+        seen = "saw" if any(FORK in u for u in users[:-1]) else "missed"
+        text = FORKREPORT + seen + " the request, on " + model + "."
+        return {"reasoning": "", "text": text, "tool": None}
+    return FORK_SCRIPT[min(done, len(FORK_SCRIPT) - 1)]
+
+
+# A third, played when the user asks to "break the count" in a Cargo project
+# (the TUI harness's agent-lsp-errors): the agent makes a number a string,
+# then repeats what the edit's result said of the language server's errors.
+BREAK = "break the count"
+LSP_NOTE = "The language server reports"
+BREAK_SCRIPT = [
+    {
+        "reasoning": "",
+        "text": "I'll make the count a string.",
+        "tool": (
+            "edit",
+            {
+                "path": "src/main.rs",
+                "old_string": "let count: u32 = 3;",
+                "new_string": 'let count: u32 = "three";',
+            },
+        ),
+    },
+]
+
+
+# A fourth, played when the user asks to "message the other panel" (the TUI
+# harness's agent-send-message): the agent sends another panel a message,
+# which asks the user, then says how it went.
+MESSAGE = "message the other panel"
+MESSAGE_SCRIPT = [
+    {
+        "reasoning": "",
+        "text": "I'll tell the other panel.",
+        "tool": (
+            "send_message",
+            {"to": "1a2b3c4d", "kind": "info", "text": "The reorder report is done."},
+        ),
+    },
+    {"reasoning": "", "text": "The message is dealt with.", "tool": None},
+]
+
+
+# A fifth, played when the user asks to "write the stock notes" (the TUI
+# harness's agent-artifact-card): the agent writes a Markdown file, whose
+# block gets the card that opens it in the Markdown viewer.
+NOTES = "write the stock notes"
+NOTES_SCRIPT = [
+    {
+        "reasoning": "",
+        "text": "I'll write the notes down.",
+        "tool": (
+            "write",
+            {
+                "path": "notes/stock-notes.md",
+                "content": "# Stock notes\n\nThree items are under their reorder point.\n",
+            },
+        ),
+    },
+    {"reasoning": "", "text": "The notes are written.", "tool": None},
+]
+
+
+# A sixth, played when the user asks to "keep a checklist" (the TUI
+# harness's agent-checklist): the agent writes its checklist, ticks a step,
+# then says whether the end-of-request note reminded it of the list.
+CHECKLIST = "keep a checklist"
+CHECKLIST_NOTE = "Your checklist (keep it current with `checklist`)"
+
+
+def checklist_step(done, messages):
+    steps = ["Read the report", "Flag the critical items", "Run the tests"]
+
+    def items(finished):
+        return [
+            {
+                "text": text,
+                "status": "done" if i < finished else "in_progress" if i == finished else "pending",
+            }
+            for i, text in enumerate(steps)
+        ]
+
+    if done == 0:
+        return {"reasoning": "", "text": "A checklist first.", "tool": ("checklist", {"items": items(0)})}
+    if done == 1:
+        return {"reasoning": "", "text": "One step done.", "tool": ("checklist", {"items": items(2)})}
+    reminded = any(CHECKLIST_NOTE in content_of(m) for m in messages)
+    return {"reasoning": "", "text": "Reminded: %s." % ("yes" if reminded else "no"), "tool": None}
+
+
+# A seventh, played when the user asks to "debug the stock server" (the TUI
+# harness's agent-debug-approval): the agent starts a debug command the
+# project's commands.toml brings, then repeats the first line of the answer.
+DEBUG = "debug the stock server"
+
+
+def debug_step(done, messages):
+    if done == 0:
+        return {
+            "reasoning": "",
+            "text": "I'll start it under the debugger.",
+            "tool": ("debug", {"action": "start", "command": "debug-stock"}),
+        }
+    answers = [m.get("content") or "" for m in messages if m.get("role") == "tool"]
+    text = answers[-1] if answers else ""
+    if isinstance(text, list):
+        text = "".join(part.get("text", "") for part in text if isinstance(part, dict))
+    return {"reasoning": "", "text": "Debug: " + text.splitlines()[0], "tool": None}
+
+
+def lsp_echo(messages):
+    """The final step of BREAK: the first lines of the edit's LSP note."""
+    for message in messages:
+        if message.get("role") != "tool":
+            continue
+        text = message.get("content") or ""
+        if isinstance(text, list):
+            text = "".join(part.get("text", "") for part in text if isinstance(part, dict))
+        if LSP_NOTE in text:
+            note = text[text.index(LSP_NOTE) :].splitlines()
+            return {"reasoning": "", "text": "LSP: " + " | ".join(note[:2]), "tool": None}
+    return {"reasoning": "", "text": "LSP: nothing reported", "tool": None}
+
+
+def content_of(message):
+    return json.dumps(message.get("content"))
+
+
 # Pacing: a visible spinner and a believable tokens-per-second figure.
 CHUNK_DELAY = 0.04
 PREFILL_DELAY = 0.6
@@ -176,10 +370,57 @@ class Handler(BaseHTTPRequestHandler):
         else:
             done = sum(1 for m in messages if m.get("role") == "tool")
             step = SCRIPT[min(done, len(SCRIPT) - 1)]
+            users = [content_of(m) for m in messages if m.get("role") == "user"]
+            model = request.get("model") or MODELS[FLAVOR][0]["id"]
+            # Only the user's request says DELEGATE: the subagent's task does
+            # not, though the report back may repeat the task.
+            main = any(DELEGATE in u for u in users)
+            if any(FORK in u for u in users):
+                step = fork_step(done, users, model)
+            elif any(BREAK in u for u in users):
+                step = BREAK_SCRIPT[done] if done < len(BREAK_SCRIPT) else lsp_echo(messages)
+            elif any(DEBUG in u for u in users):
+                step = debug_step(done, messages)
+            elif any(CHECKLIST in u for u in users):
+                step = checklist_step(done, messages)
+            elif any(NOTES in u for u in users):
+                step = NOTES_SCRIPT[min(done, len(NOTES_SCRIPT) - 1)]
+            elif any(MESSAGE in u for u in users):
+                step = MESSAGE_SCRIPT[min(done, len(MESSAGE_SCRIPT) - 1)]
+            elif not main and any("SUBTASK" in u for u in users):
+                time.sleep(SUBAGENT_DELAY)
+                step = {"reasoning": "", "text": SUBREPORT + model + ".", "tool": None}
+            elif main:
+                handed = sum(1 for m in messages if "SUBTASK" in json.dumps(m.get("tool_calls")))
+                if any(AGAIN in u for u in users) and handed == 1 and any(
+                    "SUBREPORT" in u for u in users
+                ):
+                    step = AGAIN_STEP
+                elif any(AGAIN in u for u in users) and handed == 2 and (
+                    sum(1 for u in users if "SUBREPORT" in u) < 2
+                ):
+                    step = {"reasoning": "", "text": "Waiting for the second scan.", "tool": None}
+                elif any("SUBREPORT" in u for u in users):
+                    report = next(u for u in users if "SUBREPORT" in u)
+                    found = report[report.index("checked on ") :].split(".")[0]
+                    step = {
+                        "reasoning": "",
+                        "text": "The subagent is back: 3 items, " + found + ".",
+                        "tool": None,
+                    }
+                elif done == 0 and any(IN_PANEL in u for u in users):
+                    step = IN_PANEL_STEP
+                else:
+                    step = DELEGATE_SCRIPT[min(done, len(DELEGATE_SCRIPT) - 1)]
         kwargs = request.get("chat_template_kwargs") or {}
         if kwargs.get("enable_thinking") is False:
             step = dict(step, reasoning="")
         self.model = request.get("model") or MODELS[FLAVOR][0]["id"]
+        # Which model each call asked for, read by the TUI harness's
+        # `mock-llm-asked` step.
+        kind = "tools" if request.get("tools") else "service"
+        sys.stderr.write("mock-llm: asked %s (%s)\n" % (self.model, kind))
+        sys.stderr.flush()
         self.caches = not (
             FLAVOR == "openrouter"
             and self.model.startswith("anthropic/")

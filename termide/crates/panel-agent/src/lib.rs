@@ -19,6 +19,7 @@ mod peers;
 mod pending;
 mod pickers;
 mod render;
+mod review;
 mod rewind;
 mod runtime;
 mod select;
@@ -33,7 +34,6 @@ mod transcript;
 mod unfinished;
 mod watch;
 
-use std::any::Any;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
@@ -49,8 +49,8 @@ use termide_agent_core::{
     HandoffPrompt, Hooks, LateTools, LimitPolicy, LoopPrompt, McpReload, McpServerState, Mode,
     ModeHandle, ModelInfo, ModelSpec, PermissionEnvelope, PermissionRules, PersistScope,
     PlanPrompt, PromptError, PromptTemplate, Provider, QuestionEnvelope, Refusals, ReviewerSetup,
-    Session, SessionSummary, ShellOutput, ShellRunner, SkillInfo, SuggestionEnvelope, Tool,
-    ToolRegistry, UserMessage, DEFAULT_AGENT,
+    Session, SessionSummary, ShellOutput, ShellRunner, SideModels, SkillInfo, SuggestionEnvelope,
+    Tool, ToolRegistry, UserMessage, DEFAULT_AGENT,
 };
 use termide_config::Config;
 use termide_core::{
@@ -78,6 +78,7 @@ pub use peers::PeerState;
 pub use pending::Card;
 pub use runtime::local_minute;
 pub use slash::user_skill_description;
+pub use spending::{usage_report_lines, UsageReportLine};
 pub use transcript::{FoldMode, Item, NoticeKind, Transcript};
 pub use watch::{DelegateControl, Watch};
 
@@ -94,7 +95,7 @@ const DELETE_SESSION_ACTION: &str = "agent_delete_session";
 const TAKE_OVER_ACTION: &str = "agent_take_over";
 /// Stop the task this panel follows, once confirmed.
 const STOP_WATCHED_ACTION: &str = "agent_stop_watched";
-/// Stop a task this panel handed over, once confirmed; the `task` call's id
+/// Stop a task this panel handed over, once confirmed; the `start_session` call's id
 /// follows the colon.
 const STOP_TASK_ACTION: &str = "agent_stop_task:";
 /// Stop a call the agent moved to the background, once confirmed; its id
@@ -103,7 +104,7 @@ const STOP_CALL_ACTION: &str = "agent_stop_call:";
 /// Close one of the session's terminals, once confirmed; its name follows
 /// the colon.
 const CLOSE_TERMINAL_ACTION: &str = "agent_close_terminal:";
-/// Give up a delegate's task parked at a limit, once confirmed; the `task`
+/// Give up a delegate's task parked at a limit, once confirmed; the `start_session`
 /// call's id follows the colon.
 const GIVE_UP_PARKED_ACTION: &str = "agent_give_up_parked:";
 /// Confirmation action that forks the session into a new panel (also `F5`).
@@ -150,8 +151,14 @@ const CWD_ACTION: &str = "agent_cwd";
 const PROMPTS_ACTION: &str = "agent_prompts";
 /// The built-in `/compact [focus]` command.
 const COMPACT_COMMAND: &str = "compact";
+/// How long an external fork's copy waits, once its agent has started, for
+/// the agent to list a `/compact` that takes the fork's focus.
+const FORK_COMMANDS_GRACE: Duration = Duration::from_secs(5);
 /// The built-in `/undo` command.
 const UNDO_COMMAND: &str = "undo";
+/// The built-in `/changes` command: review the agent's changes in the diff
+/// panel. Not `/review` or `/diff`, which external agents have of their own.
+const CHANGES_COMMAND: &str = "changes";
 /// The built-in `/new` command: start a fresh session, keeping the current one
 /// in the list.
 const NEW_COMMAND: &str = "new";
@@ -200,30 +207,148 @@ const MCP_COMMAND: &str = "mcp";
 /// The built-in `/trust` command: what the project brings that runs
 /// programs and waits for approval, and approving it.
 const TRUST_COMMAND: &str = "trust";
+/// When a built-in command is offered: in the `/` list, and in the list a
+/// mistyped name gets.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Offer {
+    Always,
+    /// Run by termide's own agent loop, which an external agent replaces.
+    Native,
+    /// The panel keeps a session log to start, fork, clear or name.
+    WithSessions,
+    /// A run is under way that can be paused.
+    Pausable,
+    /// A pause, a pending pause or a failed request to carry on.
+    Continuable,
+}
+
+/// A built-in `/name`: what the `/` list shows of it and when.
+struct Builtin {
+    name: &'static str,
+    hint: fn(&dyn termide_i18n::Translation) -> &str,
+    description: fn(&dyn termide_i18n::Translation) -> &str,
+    offer: Offer,
+}
+
 /// Every built-in `/name`, whatever the state; a template, script or skill
-/// of the same name never runs under it (see `slash`).
-const BUILTIN_COMMANDS: [&str; 16] = [
-    UNDO_COMMAND,
-    COMPACT_COMMAND,
-    NEW_COMMAND,
-    FORK_COMMAND,
-    CLEAR_COMMAND,
-    RENAME_COMMAND,
-    NAME_COMMAND,
-    PAUSE_COMMAND,
-    CONTINUE_COMMAND,
-    LOOP_COMMAND,
-    GOAL_COMMAND,
-    HANDOFF_COMMAND,
-    USAGE_COMMAND,
-    PROMPT_COMMAND,
-    MCP_COMMAND,
-    TRUST_COMMAND,
+/// of the same name never runs under it (see `slash`). What each one does is
+/// `submit`'s.
+const BUILTINS: [Builtin; 17] = [
+    Builtin {
+        name: UNDO_COMMAND,
+        hint: |_| "",
+        description: |t| t.agent_cmd_desc_undo(),
+        offer: Offer::Native,
+    },
+    Builtin {
+        name: CHANGES_COMMAND,
+        hint: |_| "",
+        description: |t| t.agent_cmd_desc_changes(),
+        offer: Offer::Always,
+    },
+    Builtin {
+        name: COMPACT_COMMAND,
+        hint: |_| "[focus]",
+        description: |t| t.agent_cmd_desc_compact(),
+        offer: Offer::Native,
+    },
+    Builtin {
+        name: NEW_COMMAND,
+        hint: |_| "",
+        description: |t| t.agent_cmd_desc_new(),
+        offer: Offer::WithSessions,
+    },
+    Builtin {
+        name: FORK_COMMAND,
+        hint: |_| "[focus]",
+        description: |t| t.agent_cmd_desc_fork(),
+        offer: Offer::WithSessions,
+    },
+    Builtin {
+        name: CLEAR_COMMAND,
+        hint: |_| "",
+        description: |t| t.agent_cmd_desc_clear(),
+        offer: Offer::WithSessions,
+    },
+    Builtin {
+        name: RENAME_COMMAND,
+        hint: |_| "[name]",
+        description: |t| t.agent_cmd_desc_rename(),
+        offer: Offer::WithSessions,
+    },
+    Builtin {
+        name: NAME_COMMAND,
+        hint: |_| "[name]",
+        description: |t| t.agent_cmd_desc_rename(),
+        offer: Offer::WithSessions,
+    },
+    Builtin {
+        name: PAUSE_COMMAND,
+        hint: |_| "",
+        description: |t| t.agent_cmd_desc_pause(),
+        offer: Offer::Pausable,
+    },
+    Builtin {
+        name: CONTINUE_COMMAND,
+        hint: |_| "",
+        description: |t| t.agent_cmd_desc_continue(),
+        offer: Offer::Continuable,
+    },
+    Builtin {
+        name: LOOP_COMMAND,
+        hint: |t| t.agent_hint_loop(),
+        description: |t| t.agent_cmd_desc_loop(),
+        offer: Offer::Always,
+    },
+    Builtin {
+        name: GOAL_COMMAND,
+        hint: |t| t.agent_hint_goal(),
+        description: |t| t.agent_cmd_desc_goal(),
+        offer: Offer::Always,
+    },
+    Builtin {
+        name: HANDOFF_COMMAND,
+        hint: |_| "",
+        description: |t| t.agent_cmd_desc_handoff(),
+        offer: Offer::Always,
+    },
+    Builtin {
+        name: USAGE_COMMAND,
+        hint: |_| "",
+        description: |t| t.agent_cmd_desc_usage(),
+        offer: Offer::Always,
+    },
+    Builtin {
+        name: PROMPT_COMMAND,
+        hint: |_| "",
+        description: |t| t.agent_cmd_desc_prompt(),
+        offer: Offer::Always,
+    },
+    Builtin {
+        name: MCP_COMMAND,
+        hint: |t| t.agent_hint_mcp(),
+        description: |t| t.agent_cmd_desc_mcp(),
+        offer: Offer::Native,
+    },
+    Builtin {
+        name: TRUST_COMMAND,
+        hint: |t| t.agent_hint_trust(),
+        description: |t| t.agent_cmd_desc_trust(),
+        offer: Offer::Native,
+    },
 ];
+
+/// The built-in names, for checking what else a name may run.
+fn builtin_names() -> Vec<&'static str> {
+    BUILTINS.iter().map(|b| b.name).collect()
+}
 /// Context-menu action (also `Ctrl+S`) that saves the chat as Markdown.
 const SAVE_CHAT_ACTION: &str = "agent_save_chat";
 /// Context-menu action that undoes the last request.
 const UNDO_ACTION: &str = "agent_undo";
+/// Context-menu action (also `/changes`) that opens the review of the
+/// agent's changes.
+const REVIEW_ACTION: &str = "agent_review";
 
 /// Everything the app resolves from configuration before opening the panel.
 ///
@@ -278,10 +403,12 @@ pub struct AgentPanelSetup {
     /// The `auto` mode reviewer: its texts from `system/classify.md`, and a
     /// model of its own when one is configured.
     pub reviewer: ReviewerSetup,
+    /// The models the `/goal` judge and the `/handoff` brief run on.
+    pub side_models: SideModels,
     /// What the model reads when a call is refused, from
     /// `system/permissions.md`.
     pub refusals: Refusals,
-    /// Where "allow always" rules go; a plain function so it survives a
+    /// Where "allow always" rules go, kept by the panel so it survives a
     /// session switch. `None` keeps such rules in memory only.
     pub persist_rule: Option<PersistFn>,
     /// Directory holding this project's session logs; `None` runs without
@@ -304,11 +431,14 @@ pub struct AgentPanelSetup {
     /// What to do when a run stops on a limit or an outage (`[ai]
     /// on_limit`); kept in step with the configuration as it changes.
     pub on_limit: LimitPolicy,
+    /// For a fork's copy run by an external agent: the agent's session the
+    /// copy branches off instead of being told the conversation anew.
+    pub fork_from: Option<termide_agent_core::ForkSource>,
 }
 
-/// Records an "allow always" rule outside the panel, in the project's or the
-/// global configuration.
-pub type PersistFn = fn(&str, &str, Decision, PersistScope);
+/// Records an "allow always" rule outside the panel, in the configuration
+/// of the panel's project or in the global one.
+pub type PersistFn = std::sync::Arc<dyn Fn(&str, &str, Decision, PersistScope) + Send + Sync>;
 
 /// Makes the extra hooks of one agent (command hooks from `hooks.toml`).
 pub type HooksFactory = Arc<dyn Fn() -> Box<dyn Hooks> + Send + Sync>;
@@ -339,6 +469,8 @@ pub struct ConnectionChoice {
     pub backend: Option<BackendFactory>,
     /// Who reviews its sessions' calls in `auto` mode.
     pub reviewer: ReviewerSetup,
+    /// The models the `/goal` judge and the `/handoff` brief run on.
+    pub side_models: SideModels,
     /// The connection as the settings give it, built from: what the panel
     /// keeps to tell a later change of it from the same one.
     pub settings: termide_config::Connection,
@@ -445,7 +577,7 @@ pub trait AgentCatalog: Send + Sync {
         Some(profile)
     }
     /// Carry an unfinished delegated task on: run its delegate again out of
-    /// its own session log, out of sight, under the `task` call that handed
+    /// its own session log, out of sight, under the `start_session` call that handed
     /// it over, answering the panel `parent` when it is done. Its permission
     /// requests come to that panel as cards, since it has none of its own.
     /// False when this catalog runs no subagents or the log is gone.
@@ -689,6 +821,16 @@ struct LoopTask {
     /// When the loop was started (or taken up again from the log), for the
     /// elapsed time in the state strip.
     started: Instant,
+    /// The stop condition (`/loop … until: <condition>`): after each run a
+    /// judge checks it, and the loop ends once it is met.
+    until: Option<String>,
+    /// When the judge call on the finished run is due; `None` without a
+    /// condition, or while a run or the judge call is in flight.
+    judge_at: Option<Instant>,
+    /// The judge call in flight checks this loop's condition. A loop
+    /// started while an earlier one's check was in flight does not take
+    /// that verdict.
+    judging: bool,
 }
 
 /// A running `/goal`: work autonomously toward `goal`. After each work turn a
@@ -859,6 +1001,10 @@ pub struct AgentPanel {
     configured_model: ModelSpec,
     /// Live permission mode, shared with the hooks on the agent thread.
     mode: ModeHandle,
+    /// The mode the last message outside plan mode was sent in, or the one
+    /// the panel was set up in: the one carrying out a plan returns to.
+    /// Modes only passed through with `Shift+Tab` do not count.
+    working_mode: Mode,
     /// Models offered by the last picker, in the order they were shown.
     model_choices: Vec<ModelInfo>,
     /// The external (ACP) agent's models, filled while its picker is open.
@@ -924,6 +1070,9 @@ pub struct AgentPanel {
     loop_prompt: LoopPrompt,
     /// Builds the `auto` mode reviewer of each agent the panel spawns.
     reviewer: ReviewerSetup,
+    /// The models of the goal judge and the handoff brief of each agent the
+    /// panel spawns.
+    side_models: SideModels,
     /// The refusal texts every agent the panel spawns uses.
     refusals: Refusals,
     /// When blocks fold now; passed to each transcript. `Ctrl+O` switches
@@ -986,6 +1135,14 @@ pub struct AgentPanel {
     paused: bool,
     /// An active `/loop`: re-runs its prompt after each turn until stopped.
     loop_task: Option<LoopTask>,
+    /// The judge call in flight checks the loop's stop condition, not the
+    /// goal: its verdict goes to the loop that asked for it, or nowhere if
+    /// that loop has ended. Belongs to the runtime: cleared with it when the
+    /// panel changes session.
+    loop_judging: bool,
+    /// What the panel last told [`live`] of its loop, for the `jobs` tool;
+    /// told again only when it changes.
+    published_loop: Option<live::LoopInfo>,
     /// A running `/goal`: autonomous work toward a goal with a judge; `None`
     /// when no goal is active.
     goal_task: Option<GoalTask>,
@@ -1063,7 +1220,7 @@ pub struct AgentPanel {
     restored_delegates: Vec<unfinished::RestoredDelegate>,
     /// Set while the panel carries on a task another session delegated: its
     /// run's answer goes back to the panel holding that session, which is
-    /// what the `task` call was made for.
+    /// what the `start_session` call was made for.
     carry_back: Option<unfinished::CarryBack>,
     /// The session is another termide's, shown read-only until it lets it
     /// go; see [`held`].
@@ -1083,7 +1240,7 @@ pub struct AgentPanel {
     /// running call had already waited before it: the wait is a pause of
     /// its own, shown on the call and kept out of its duration.
     permission_wait: Option<(Instant, u32)>,
-    /// When each running subagent (by its `task` call's id) was first seen,
+    /// When each running subagent (by its `start_session` call's id) was first seen,
     /// for the state strip's clock.
     task_clocks: HashMap<String, Instant>,
     /// The state strip's rows as last drawn: each one's screen row, what it
@@ -1099,7 +1256,7 @@ pub struct AgentPanel {
     /// status bar, and when that was: they are looked at once a second.
     terminal_list: Vec<termide_agent_core::TerminalEntry>,
     terminals_polled: Option<Instant>,
-    /// Which parked tasks have had their card raised, by `task` call and the
+    /// Which parked tasks have had their card raised, by `start_session` call and the
     /// try it was parked at: a later park asks again.
     parked_asked: Vec<(String, u32)>,
     /// The parked delegates' strip text as last drawn, so a redraw happens
@@ -1128,13 +1285,24 @@ pub struct AgentPanel {
     /// Delegates' cards handed here by another panel, shown in their turn.
     cards_in: VecDeque<pending::Card>,
     /// Delegates' cards set aside for the panels following their tasks,
-    /// each with its `task` call's id, until the app hands them over.
+    /// each with its `start_session` call's id, until the app hands them over.
     cards_out: Vec<(String, pending::Card)>,
     /// The panel's number, which other agents address it by.
     panel_id: u64,
     /// How many messages agents passed one another, without the user, to
     /// get the panel's current run going; see [`MessageOrigin::hops`].
     agent_hops: u32,
+    /// The focus `/fork <focus>` asked for, until its confirmation comes.
+    fork_focus: Option<String>,
+    /// A fork's first request, held back while the copy is compacted on its
+    /// focus; see [`AgentPanel::start_fork`].
+    fork_first: Option<UserMessage>,
+    /// The compaction a fork's first request waits for is under way.
+    fork_compacting: bool,
+    /// An external fork's focus, until its agent has started and it is known
+    /// whether its own `/compact` can take it; with the moment the agent was
+    /// first seen started. See [`AgentPanel::settle_fork_focus`].
+    fork_focus_waiting: Option<(String, Option<Instant>)>,
     queued: (usize, usize),
     /// Tokens of the last reported context, for the status chip.
     context_tokens: u64,
@@ -1142,6 +1310,9 @@ pub struct AgentPanel {
     /// from the log on opening it, so it is logged only when it changed and
     /// a reopened session shows it before the agent reports again.
     context_logged: Option<(u64, u64)>,
+    /// The agent's checklist as it last reported it, shown in the state
+    /// strip; see [`AgentPanel::set_checklist`].
+    checklist: Vec<termide_agent_core::ChecklistItem>,
     /// What the agent is doing right now; `None` when idle.
     activity: Option<Activity>,
     /// Session token totals from `Usage`: input (prefill) and output.
@@ -1183,7 +1354,7 @@ pub struct AgentPanel {
 
 impl AgentPanel {
     #[must_use]
-    /// The agent this panel runs as, the name its `task` calls were made by.
+    /// The agent this panel runs as, the name its `start_session` calls were made by.
     pub fn agent(&self) -> &str {
         &self.agent
     }
@@ -1233,6 +1404,7 @@ impl AgentPanel {
             setup.catalog.as_ref(),
             &agent,
             &BTreeSet::new(),
+            &BTreeSet::new(),
             session.as_ref(),
         );
         // What the running profile was built without: the session's set when
@@ -1256,6 +1428,12 @@ impl AgentPanel {
         }
         // The mode the session last ran in outlives a reopen, over the
         // agent's and the configured one.
+        // The mode a plan returns to: the one the session last sent a message
+        // in outside plan mode, else the one it was set up in.
+        let working_mode = session
+            .as_ref()
+            .and_then(Session::working_mode)
+            .unwrap_or(setup.rules.mode);
         if let Some(mode) = session.as_ref().and_then(Session::current_mode) {
             setup.rules.mode = mode;
         }
@@ -1292,8 +1470,9 @@ impl AgentPanel {
             &setup.handoff_prompt,
             &setup.loop_prompt,
             &setup.reviewer,
+            &setup.side_models,
             &setup.refusals,
-            setup.persist_rule,
+            setup.persist_rule.clone(),
             setup.hooks.as_ref(),
             // No agent runs on another termide's session: an external one
             // would resume it beside the one running there.
@@ -1306,6 +1485,7 @@ impl AgentPanel {
             setup.terminals.as_ref(),
             served_skills(setup.catalog.as_ref(), &offered_skills, &context_off),
             panel_id,
+            setup.fork_from.take(),
         );
         // Learn the context window from the provider in the background and
         // adopt the active model's real `max_model_len`; the configured window
@@ -1371,6 +1551,7 @@ impl AgentPanel {
             offered_skills,
             mcp_arrived: Vec::new(),
             mode,
+            working_mode,
             model_choices: Vec::new(),
             acp_models: Vec::new(),
             acp_has_models: false,
@@ -1402,6 +1583,7 @@ impl AgentPanel {
             handoff_prompt: setup.handoff_prompt,
             loop_prompt: setup.loop_prompt,
             reviewer: setup.reviewer,
+            side_models: setup.side_models,
             refusals: setup.refusals,
             fold: setup.fold,
             fold_setting: setup.fold,
@@ -1430,6 +1612,8 @@ impl AgentPanel {
             busy: false,
             paused: false,
             loop_task: None,
+            loop_judging: false,
+            published_loop: None,
             goal_task: None,
             goal_errored: false,
             run_start: None,
@@ -1481,9 +1665,14 @@ impl AgentPanel {
             cards_out: Vec::new(),
             panel_id,
             agent_hops: 0,
+            fork_focus: None,
+            fork_first: None,
+            fork_compacting: false,
+            fork_focus_waiting: None,
             queued: (0, 0),
             context_tokens: 0,
             context_logged: None,
+            checklist: Vec::new(),
             activity: None,
             session_input: 0,
             session_cached: 0,
@@ -1512,6 +1701,7 @@ impl AgentPanel {
         panel.refresh_recent_sessions();
         panel.seed_spent();
         panel.seed_context();
+        panel.seed_checklist();
         // The other termide's run may be going on right now: none is offered
         // to carry on here until this panel takes the session up.
         if panel.held.is_some() {
@@ -1615,6 +1805,7 @@ impl Drop for AgentPanel {
     fn drop(&mut self) {
         self.log_cut_off_calls();
         self.sync_autorun();
+        live::publish_loop(self.panel_id, None);
         if let Some(session) = self.session.take() {
             self.release_terminals(&session);
             discard_if_empty(session);
@@ -1735,17 +1926,34 @@ fn shorten_path(path: &Path, max: usize) -> String {
             }
         })
         .unwrap_or(full);
-    let count = display.chars().count();
-    if max <= 1 || count <= max {
+    let width = termide_ui::str_display_width;
+    if max <= 1 || width(&display) <= max {
         return display;
     }
-    let tail: String = display.chars().skip(count - (max - 1)).collect();
+    // Columns, not characters: a wide character takes two.
+    let mut tail = String::new();
+    let mut used = 0;
+    for ch in display.chars().rev() {
+        let w = width(ch.encode_utf8(&mut [0; 4]));
+        if used + w > max - 1 {
+            break;
+        }
+        used += w;
+        tail.insert(0, ch);
+    }
     format!("…{tail}")
 }
 
-/// Token counts as the status line shows them: `32k`, `1.2M`.
+/// Token counts as the status line shows them: `32k`, `1.2M`, `2.8B`.
 pub(crate) fn format_tokens(tokens: u64) -> String {
-    if tokens >= 1_000_000 {
+    if tokens >= 1_000_000_000 {
+        let billions = tokens as f64 / 1_000_000_000.0;
+        if billions.fract() < 0.05 {
+            format!("{billions:.0}B")
+        } else {
+            format!("{billions:.1}B")
+        }
+    } else if tokens >= 1_000_000 {
         let millions = tokens as f64 / 1_000_000.0;
         if millions.fract() < 0.05 {
             format!("{millions:.0}M")
@@ -1792,11 +2000,15 @@ impl Panel for AgentPanel {
         } else {
             capitalize(&self.agent)
         };
-        let named = self
-            .session
-            .as_ref()
-            .and_then(Session::name)
-            .map(single_line);
+        let named = self.session.as_ref().and_then(Session::name);
+        // A fork's counter goes by the label, where cutting the title from
+        // its end leaves it: `Agent (2): Refactor…` keeps the copies of one
+        // session apart in narrow panels.
+        let (label, named) = match named.map(Session::split_fork_counter) {
+            Some((base, Some(n))) => (format!("{label} ({n})"), Some(single_line(base))),
+            Some((base, None)) => (label, Some(single_line(base))),
+            None => (label, None),
+        };
         let subject = named
             .or_else(|| {
                 self.transcript.items().iter().find_map(|item| match item {
@@ -1836,6 +2048,7 @@ impl Panel for AgentPanel {
         } else {
             &[
                 (t.agent_session_info(), SESSION_INFO_ACTION),
+                (t.agent_review_changes(), REVIEW_ACTION),
                 (t.agent_rename(), RENAME_ACTION),
                 (t.agent_save_chat(), SAVE_CHAT_ACTION),
                 (t.agent_fork_session(), FORK_SESSION_ACTION),
@@ -1872,7 +2085,7 @@ impl Panel for AgentPanel {
                 on_submit: InputAction::Custom(RENAME_ACTION.to_string()),
             }],
             DELETE_SESSION_ACTION => self.ask_delete_session(),
-            FORK_SESSION_ACTION => self.ask_fork_session(),
+            FORK_SESSION_ACTION => self.ask_fork_session(None),
             SAVE_CHAT_ACTION => self.save_chat(),
             CONNECTION_ACTION => {
                 let Some(connections) = &self.connections else {
@@ -1953,6 +2166,7 @@ impl Panel for AgentPanel {
             }
             PROMPTS_ACTION => self.prompt_picker(),
             UNDO_ACTION => self.ask_undo(),
+            REVIEW_ACTION => self.open_review(),
             AGENT_ACTION => vec![self.agent_picker()],
             CWD_ACTION => self.ask_change_cwd(),
             MODEL_ACTION if self.external => self.acp_model_picker(),
@@ -2325,12 +2539,17 @@ impl Panel for AgentPanel {
 
     /// The working directory and the session log, which is all a restore
     /// needs: the model is in the log and the rest comes from the config.
-    /// A log nothing was sent in is deleted as the panel closes, so what was
-    /// set up on it is saved beside it.
+    /// A log nothing was sent in is deleted as the panel closes, so it is not
+    /// named — a restore would find it gone — and what was set up on it is
+    /// saved instead.
     fn to_state(&self, _session_dir: &std::path::Path) -> Option<termide_core::PanelState> {
         Some(termide_core::PanelState::Agent {
             cwd: self.cwd.clone(),
-            session: self.session_path().map(std::path::Path::to_path_buf),
+            session: self
+                .session
+                .as_ref()
+                .filter(|session| !session.is_empty())
+                .map(|session| session.path().to_path_buf()),
             agent: (self.agent != DEFAULT_AGENT).then(|| self.agent.clone()),
             setup: self.unsent_setup(),
         })
@@ -2342,14 +2561,6 @@ impl Panel for AgentPanel {
 
     fn get_working_directory(&self) -> Option<PathBuf> {
         Some(self.cwd.clone())
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
     }
 }
 

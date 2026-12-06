@@ -60,8 +60,10 @@ mod plugin_providers;
 mod plugin_windows;
 mod plugins;
 mod project_layout;
+mod project_transfer;
 mod recent_destinations;
 mod stop_editing;
+pub(crate) mod usage;
 mod vault;
 mod watcher;
 mod workspace_edit;
@@ -103,6 +105,12 @@ pub struct App {
     debug_last_launch: Option<termide_debug::dap::LaunchSpec>,
     /// Agents' `debug` calls waiting for the session to get somewhere.
     debug_waiters: Vec<agent_panel::DebugWaiter>,
+    /// Agents' checks of the files they changed, waiting for the language
+    /// servers.
+    lsp_checks: agent_panel::LspChecks,
+    /// The editor, terminal and agent panel last used, for the text the
+    /// user hands an agent.
+    snippet_sources: agent_panel::SnippetSources,
     /// Capability-aware key normalizer. Used to build a `KeyChord` from
     /// raw `KeyEvent`s on the dispatch boundary so that all matchers
     /// downstream see canonical keys while text-input and PTY paths
@@ -121,6 +129,11 @@ pub struct App {
     /// Taken before a project opens and let go once it is closed; a project
     /// opened unguarded (see [`termide_project::claim_project`]) has none.
     project_claims: std::collections::HashMap<std::path::PathBuf, termide_project::ProjectClaim>,
+    /// Projects moving or being copied, until their file operations end.
+    project_transfers: Vec<project_transfer::ProjectTransfer>,
+    /// The root of the current project while it is emptied for its move:
+    /// its layout, saved before, is not saved over with the empty one.
+    vacated_root: Option<std::path::PathBuf>,
     /// Reopen the projects of the last run as soon as the loop starts, as
     /// the Projects menu item does: `Some(true)` for `termide --restore`,
     /// which also resumes agents' unfinished work, `Some(false)` for
@@ -150,6 +163,48 @@ pub struct App {
     recent_destinations: recent_destinations::RecentDestinations,
 }
 
+/// Where this run logs: a new file in the `logs/` of the project it starts
+/// in, after the store dropped the logs no run wrote to for a day; the
+/// system temp directory when there is no data directory.
+fn project_log_path(project_root: &std::path::Path) -> std::path::PathBuf {
+    termide_project::sweep_store();
+    termide_project::project_dir(project_root)
+        .map(|dir| termide_project::new_log_path(&dir))
+        .unwrap_or_else(|_| {
+            std::env::temp_dir().join(format!(
+                "termide-{}",
+                termide_project::generate_log_filename()
+            ))
+        })
+}
+
+/// Start the log: in the file the config names, else in a new file of the
+/// project this run starts in (which a cleared `logging.file_path` goes
+/// back to).
+fn init_logger(config: &Config, project_root: &std::path::Path) {
+    termide_logger::init(
+        project_log_path(project_root),
+        log_file_override(config),
+        termide_config::constants::MAX_LOG_ENTRIES,
+        log_min_level(config),
+    );
+}
+
+/// The log file `logging.file_path` names, if any.
+fn log_file_override(config: &Config) -> Option<std::path::PathBuf> {
+    config
+        .logging
+        .file_path
+        .as_ref()
+        .map(std::path::PathBuf::from)
+}
+
+/// The minimum level `logging.min_level` names; `info` when it names none.
+fn log_min_level(config: &Config) -> termide_logger::LogLevel {
+    termide_logger::LogLevel::from_str(&config.logging.min_level)
+        .unwrap_or(termide_logger::LogLevel::Info)
+}
+
 /// Keep the windows external agents report in `<config>/ai/acp-windows.json`,
 /// for sizing what a new session of one is told of a conversation it joins.
 fn remember_agent_windows() {
@@ -167,6 +222,8 @@ impl App {
         let mut state = AppState::new();
         state.detach_available = Self::detect_detach_available();
         agent_panel::publish_shell(state.config.terminal.default_shell.as_deref());
+        termide_panel_terminal::set_scrollback_lines(state.config.terminal.scrollback_lines);
+        termide_panel_terminal::set_shell_integration(state.config.terminal.shell_integration);
 
         // Get project root from current working directory
         let project_root = std::env::current_dir().unwrap_or_else(|_| {
@@ -176,31 +233,14 @@ impl App {
 
         // Load project-local bookmarks from .termide/ if present
         state.project_root = project_root.clone();
+        *state
+            .lsp_trust_root
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = project_root.clone();
         state.project_bookmarks = termide_config::BookmarksConfig::load_from_project(&project_root);
 
         // Initialize logger in the project directory (before other initializations that log)
-        // Use config override if specified, otherwise use the project directory with unique filename
-        let log_file_path = if let Some(ref path) = state.config.logging.file_path {
-            std::path::PathBuf::from(path)
-        } else {
-            termide_project::ProjectLayout::get_project_dir(&project_root)
-                .map(|dir| {
-                    // Cleanup old log files (older than 24 hours)
-                    let _ = termide_project::cleanup_old_logs(&dir);
-                    dir.join(termide_project::generate_log_filename())
-                })
-                .unwrap_or_else(|_| {
-                    std::env::temp_dir().join(termide_project::generate_log_filename())
-                })
-        };
-        let min_log_level = termide_logger::LogLevel::from_str(&state.config.logging.min_level)
-            .ok()
-            .unwrap_or(termide_logger::LogLevel::Info);
-        termide_logger::init(
-            log_file_path,
-            termide_config::constants::MAX_LOG_ENTRIES,
-            min_log_level,
-        );
+        init_logger(&state.config, &project_root);
         log::info!("Application started");
         remember_agent_windows();
 
@@ -213,12 +253,6 @@ impl App {
             Err(e) => {
                 log::error!("Failed to initialize watcher: {}", e);
             }
-        }
-
-        // Clean up old project layouts (configurable retention period)
-        let retention_days = state.config.general.project_retention_days;
-        if let Err(e) = termide_project::cleanup_old_projects(&project_root, retention_days) {
-            log::warn!("Failed to cleanup old project layouts: {}", e);
         }
 
         Self {
@@ -240,6 +274,8 @@ impl App {
             debug_breakpoints_version: 0,
             debug_revealed: None,
             debug_waiters: Vec::new(),
+            lsp_checks: Default::default(),
+            snippet_sources: Default::default(),
             debug_terminal_pid: None,
             debug_last_launch: None,
             normalizer: termide_keyboard::KeyNormalizer::default(),
@@ -248,6 +284,8 @@ impl App {
             persist_layout: true,
             saved_open_projects: None,
             project_claims: Default::default(),
+            project_transfers: Vec::new(),
+            vacated_root: None,
             project_drag: None,
             restore_projects: None,
             last_focus_sig: None,
@@ -279,32 +317,15 @@ impl App {
         state.update_terminal_size(width, height);
         state.detach_available = Self::detect_detach_available();
         agent_panel::publish_shell(state.config.terminal.default_shell.as_deref());
+        termide_panel_terminal::set_scrollback_lines(state.config.terminal.scrollback_lines);
+        termide_panel_terminal::set_shell_integration(state.config.terminal.shell_integration);
 
         // Get project root from current working directory
         let project_root = std::env::current_dir()
             .unwrap_or_else(|_| dirs::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/")));
 
         // Initialize logger in the project directory
-        let log_file_path = if let Some(ref path) = state.config.logging.file_path {
-            std::path::PathBuf::from(path)
-        } else {
-            termide_project::ProjectLayout::get_project_dir(&project_root)
-                .map(|dir| {
-                    let _ = termide_project::cleanup_old_logs(&dir);
-                    dir.join(termide_project::generate_log_filename())
-                })
-                .unwrap_or_else(|_| {
-                    std::env::temp_dir().join(termide_project::generate_log_filename())
-                })
-        };
-        let min_log_level = termide_logger::LogLevel::from_str(&state.config.logging.min_level)
-            .ok()
-            .unwrap_or(termide_logger::LogLevel::Info);
-        termide_logger::init(
-            log_file_path,
-            termide_config::constants::MAX_LOG_ENTRIES,
-            min_log_level,
-        );
+        init_logger(&state.config, &project_root);
         log::info!("Application started");
         remember_agent_windows();
 
@@ -317,12 +338,6 @@ impl App {
             Err(e) => {
                 log::error!("Failed to initialize watcher: {}", e);
             }
-        }
-
-        // Clean up old project layouts
-        let retention_days = state.config.general.project_retention_days;
-        if let Err(e) = termide_project::cleanup_old_projects(&project_root, retention_days) {
-            log::warn!("Failed to cleanup old project layouts: {}", e);
         }
 
         // Warn about same-section conflicts and bindings that need
@@ -349,6 +364,8 @@ impl App {
             debug_breakpoints_version: 0,
             debug_revealed: None,
             debug_waiters: Vec::new(),
+            lsp_checks: Default::default(),
+            snippet_sources: Default::default(),
             debug_terminal_pid: None,
             debug_last_launch: None,
             normalizer: termide_keyboard::KeyNormalizer::new(caps),
@@ -357,6 +374,8 @@ impl App {
             persist_layout: true,
             saved_open_projects: None,
             project_claims: Default::default(),
+            project_transfers: Vec::new(),
+            vacated_root: None,
             project_drag: None,
             restore_projects: None,
             last_focus_sig: None,
@@ -589,6 +608,23 @@ impl App {
                 where_str,
             );
         }
+        // A global action takes the chord before any panel sees it.
+        for c in conflicts
+            .iter()
+            .filter(|c| c.kind == termide_config::ConflictKind::CrossSectionShadowed)
+        {
+            let where_str = c
+                .locations
+                .iter()
+                .map(|l| l.display())
+                .collect::<Vec<_>>()
+                .join(", ");
+            log::warn!(
+                "Keybinding {} is taken by a global action before the panel's: {}",
+                c.binding,
+                where_str,
+            );
+        }
 
         // macOS: Option composes text unless REPORT_ALL_KEYS_AS_ESCAPE_CODES is
         // active, so every `Alt+<char>` chord arrives as a composed glyph
@@ -714,7 +750,7 @@ impl App {
         if let Err(e) = result {
             log::error!("Failed to save settings: {e}");
             self.state
-                .set_error(format!("Failed to save settings: {e}"));
+                .set_error(termide_i18n::t().settings_save_failed_fmt(&e.to_string()));
             return;
         }
         if !in_project {
@@ -763,12 +799,27 @@ impl App {
     }
 
     /// Make `config` the running config, carrying out what changed in it:
-    /// theme, language, AI settings and the hotkey table.
+    /// theme, language, icons, logging, language servers, AI settings and
+    /// the hotkey table.
     pub(super) fn adopt_config(&mut self, config: Config) {
         let old = std::sync::Arc::clone(&self.state.config);
         if config.general.theme != old.general.theme {
             self.state.set_theme(&config.general.theme);
         }
+        if config.general.icon_mode != old.general.icon_mode {
+            termide_core::set_icon_mode(config.general.icon_mode);
+            self.state.needs_redraw = true;
+        }
+        if config.logging.min_level != old.logging.min_level {
+            termide_logger::set_min_level(log_min_level(&config));
+        }
+        if config.logging.file_path != old.logging.file_path {
+            termide_logger::set_file_path(log_file_override(&config));
+        }
+        // Only what the servers are run with: the completion and hover
+        // settings are read where they are used.
+        let lsp_changed = config.lsp.enabled != old.lsp.enabled
+            || AppState::create_lsp_config(&config) != AppState::create_lsp_config(&old);
         if config.general.language != old.general.language {
             if let Err(e) = termide_i18n::set_language(&config.general.language) {
                 log::warn!("Failed to set language: {e}");
@@ -793,12 +844,19 @@ impl App {
         if config.terminal.default_shell != old.terminal.default_shell {
             agent_panel::publish_shell(config.terminal.default_shell.as_deref());
         }
-        if config.plugins != old.plugins {
+        termide_panel_terminal::set_scrollback_lines(config.terminal.scrollback_lines);
+        termide_panel_terminal::set_shell_integration(config.terminal.shell_integration);
+        // Plugins learn the language in `initialize`: a new one starts them
+        // afresh, as a change of their settings does.
+        if config.plugins != old.plugins || config.general.language != old.general.language {
             self.plugins.mark_dirty();
         }
         // The table is built from the keybindings in the config.
         self.state.cache.hotkey_table = None;
         self.state.config = std::sync::Arc::new(config);
+        if lsp_changed {
+            self.reconfigure_lsp();
+        }
     }
 
     /// Log git availability status to journal
@@ -967,7 +1025,9 @@ impl App {
     /// When input moves focus to a git panel, reload it so changes made
     /// outside the panel appear automatically (no manual Ctrl+R). Detected by
     /// comparing a (focus group, active panel name) signature across inputs.
+    /// Every input also notes the panel used, for the text handed to agents.
     fn refresh_git_panel_on_focus_change(&mut self) {
+        self.note_snippet_source();
         let sig = self
             .layout_manager
             .active_panel()
@@ -1134,10 +1194,11 @@ impl App {
             // Check and close panels that should auto-close
             self.check_auto_close_panels()?;
 
-            // A report that arrived behind an open question gets the screen
-            // once the question has been answered. Checked every turn, so it
-            // shows as soon as the modal closes, whichever key closed it.
-            if self.state.deliver_queued_message_modal() {
+            // A question or report that arrived behind an open question gets
+            // the screen once that question has been answered — waiting
+            // questions first. Checked every turn, so it shows as soon as the
+            // modal closes, whichever key closed it.
+            if self.state.deliver_queued_modal() {
                 self.state.needs_redraw = true;
             }
 
@@ -1180,6 +1241,7 @@ impl App {
         self.poll_debug_session();
         self.poll_plugins();
         self.serve_debug_tool();
+        self.serve_lsp_check();
         self.flush_settings_save();
         self.poll_settings_model_fetch();
         if let Some(termide_modal::ActiveModal::Input(modal)) = self.state.active_modal.as_mut() {
@@ -1313,7 +1375,7 @@ impl App {
                 .iter_all_panels_mut()
                 .find_map(|panel| panel.take_modal_request());
             if let Some((action, modal)) = modal_request {
-                if let Err(e) = self.handle_modal_request(action, modal) {
+                if let Err(e) = self.handle_background_modal_request(action, modal) {
                     log::error!("Error handling modal request: {}", e);
                 }
                 self.state.needs_redraw = true;
@@ -1334,6 +1396,9 @@ impl App {
 
             // Check channel for directory size calculation results
             self.check_dir_size_update();
+
+            // The usage window's counting of the session logs.
+            self.poll_usage();
 
             // Register panel watchers only when needed (panel added/navigated)
             if self.state.needs_watcher_registration {
@@ -1362,6 +1427,7 @@ impl App {
 
             // Check background git operation result (push/pull)
             self.check_git_operation_result();
+            self.check_git_jobs();
 
             // Check background command operation result (.report. commands)
             self.check_command_operation_result();
@@ -1370,6 +1436,8 @@ impl App {
 
             // Poll unified operation manager for events (new system)
             self.poll_operation_manager();
+            self.check_remote_move_deletes();
+            self.check_batch_size_scan();
 
             // Sync active operations data to the operations panel
             self.update_operations_panel();

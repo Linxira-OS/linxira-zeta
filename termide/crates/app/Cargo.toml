@@ -2,26 +2,28 @@
 name = "termide-app"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Application orchestrator for termide - coordinates all app modules"
+publish = false
 
 [dependencies]
 anyhow.workspace = true
 crossterm.workspace = true
-log = "0.4"
+log.workspace = true
 ratatui.workspace = true
 serde_json.workspace = true
 toml_edit.workspace = true
 dirs.workspace = true
 dunce.workspace = true
 lsp-types.workspace = true
-open = "5"
+open.workspace = true
 unicode-width.workspace = true
 libc.workspace = true
 signal-hook.workspace = true
-zeroize = "1"
+zeroize.workspace = true
 
 # All app-* foundation crates
 termide-app-core = { path = "../app-core" }
@@ -44,6 +46,7 @@ termide-lsp = { path = "../lsp" }
 termide-vfs = { path = "../vfs" }
 termide-secrets = { path = "../secrets" }
 termide-file-ops = { path = "../file-ops" }
+termide-fsutil = { path = "../fsutil" }
 termide-watcher = { path = "../watcher" }
 termide-logger = { path = "../logger" }
 termide-system-monitor = { path = "../system-monitor" }
@@ -62,6 +65,7 @@ termide-panel-plugin-list = { path = "../panel-plugin-list" }
 termide-panel-mermaid = { path = "../panel-mermaid" }
 termide-panel-csv = { path = "../panel-csv" }
 termide-panel-html = { path = "../panel-html" }
+termide-viewer = { path = "../viewer" }
 termide-fetch = { path = "../fetch" }
 termide-panel-git-status = { path = "../panel-git-status" }
 termide-panel-git-log = { path = "../panel-git-log" }

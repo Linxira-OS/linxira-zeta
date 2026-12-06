@@ -258,6 +258,177 @@ fn a_step_resumes_and_a_late_answer_is_dropped() {
     assert!(h.session.frames.is_empty());
 }
 
+impl Harness {
+    /// Answer the last `command` with a failure saying `message`.
+    fn refuse(&mut self, command: &str, message: &str) {
+        let request_seq = self.last_seq_of(command);
+        self.adapter_seq += 1;
+        let message = json!({
+            "seq": self.adapter_seq, "type": "response", "request_seq": request_seq,
+            "command": command, "success": false, "message": message,
+        });
+        self.tx.send(Incoming::Message(message)).unwrap();
+        self.session.poll();
+    }
+}
+
+/// A step the adapter refuses leaves the program where it was: the session
+/// showed it running and ignored every key until it was ended.
+#[test]
+fn a_refused_step_brings_the_stop_back() {
+    let mut h = Harness::stopped_at_breakpoint();
+    h.session.step_over();
+    assert_eq!(h.session.status, Status::Running);
+    h.sent();
+    h.refuse("next", "cannot step: the thread is not stopped");
+    assert!(
+        matches!(&h.session.status, Status::Stopped { reason, .. } if reason == "breakpoint"),
+        "{:?}",
+        h.session.status
+    );
+    assert_eq!(h.commands(), ["stackTrace"], "the stop is fetched again");
+    h.respond(
+        "stackTrace",
+        json!({ "stackFrames": [{ "id": 10, "name": "app::main", "line": 4,
+                                  "source": { "path": "/p/src/main.rs" } }] }),
+    );
+    assert_eq!(
+        h.session.execution_point(),
+        Some((PathBuf::from("/p/src/main.rs"), 4))
+    );
+    assert!(
+        h.session
+            .output
+            .iter()
+            .any(|l| l.kind == OutputKind::Error
+                && l.text == "cannot step: the thread is not stopped")
+    );
+    // Stopped again, the keys act.
+    h.sent();
+    h.session.continue_();
+    assert_eq!(h.commands(), ["continue"]);
+}
+
+/// A refusal that arrives after the program stopped again elsewhere does not
+/// take that stop back.
+#[test]
+fn a_late_refusal_leaves_a_newer_stop() {
+    let mut h = Harness::stopped_at_breakpoint();
+    h.session.continue_();
+    h.event("stopped", json!({ "reason": "step", "threadId": 1 }));
+    h.refuse("continue", "late");
+    assert!(matches!(&h.session.status, Status::Stopped { reason, .. } if reason == "step"));
+}
+
+#[test]
+fn the_adapter_says_which_breakpoints_it_could_set() {
+    let mut h = Harness::new(vec![bp("/p/src/main.rs", 4), bp("/p/src/main.rs", 9)]);
+    h.respond(
+        "initialize",
+        json!({ "supportsConfigurationDoneRequest": true }),
+    );
+    h.event("initialized", json!({}));
+    assert!(
+        h.session.unverified_breakpoints().is_empty(),
+        "nothing is known before the answer"
+    );
+    h.respond(
+        "setBreakpoints",
+        json!({ "breakpoints": [
+            { "id": 1, "verified": true, "line": 5 },
+            { "id": 2, "verified": false, "message": "no code here" }
+        ]}),
+    );
+    let states = h.session.breakpoint_states(Path::new("/p/src/main.rs"));
+    assert_eq!(states.len(), 2);
+    assert!(states[0].verified);
+    assert_eq!(states[0].actual_line, Some(5), "the adapter moved it");
+    assert!(!states[1].verified);
+    assert_eq!(
+        h.session.unverified_breakpoints(),
+        [(PathBuf::from("/p/src/main.rs"), 9)]
+    );
+    let text = h.session.describe(0);
+    assert!(text.contains("Breakpoint not set: /p/src/main.rs:9 (no code here)"));
+    assert!(text.contains("Breakpoint /p/src/main.rs:4 set on line 5"));
+
+    // A library loads later: the adapter verifies the second one.
+    h.event(
+        "breakpoint",
+        json!({ "reason": "changed",
+                "breakpoint": { "id": 2, "verified": true, "line": 9 } }),
+    );
+    assert!(h.session.unverified_breakpoints().is_empty());
+
+    // The answer to lines since replaced is dropped; the newer one counts.
+    h.session.update_breakpoints(&[bp("/p/src/main.rs", 4)]);
+    h.session.update_breakpoints(&[bp("/p/src/main.rs", 6)]);
+    let first = h.last_seq_of("setBreakpoints") - 1;
+    h.tx.send(Incoming::Message(json!({
+        "seq": 7000, "type": "response", "request_seq": first,
+        "command": "setBreakpoints", "success": true,
+        "body": { "breakpoints": [{ "verified": false }] }
+    })))
+    .unwrap();
+    h.session.poll();
+    assert!(h.session.unverified_breakpoints().is_empty());
+    h.respond(
+        "setBreakpoints",
+        json!({ "breakpoints": [{ "verified": false }] }),
+    );
+    assert_eq!(
+        h.session.unverified_breakpoints(),
+        [(PathBuf::from("/p/src/main.rs"), 6)]
+    );
+    // An ended session marks none.
+    h.session.stop();
+    assert!(h.session.unverified_breakpoints().is_empty());
+}
+
+/// An adapter that hangs up while starting and keeps printing must not
+/// hold the UI thread reading it.
+#[test]
+fn a_chatty_adapter_that_hangs_up_does_not_hold_the_poll() {
+    let mut h = Harness::new(Vec::new());
+    let tx = h.tx.clone();
+    std::thread::spawn(move || {
+        while tx.send(Incoming::Log("still talking".into())).is_ok() {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    });
+    h.tx.send(Incoming::Closed).unwrap();
+    let started = Instant::now();
+    h.session.poll();
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "poll took {:?}",
+        started.elapsed()
+    );
+    assert!(matches!(h.session.status, Status::Failed(_)));
+}
+
+#[test]
+fn another_thread_continuing_keeps_the_stop() {
+    let mut h = Harness::stopped_at_breakpoint();
+    h.event(
+        "continued",
+        json!({ "threadId": 2, "allThreadsContinued": false }),
+    );
+    assert!(h.session.is_stopped(), "thread 1 is still stopped");
+    assert_eq!(h.session.frames.len(), 2);
+    // The stopped thread itself continuing resumes.
+    h.event(
+        "continued",
+        json!({ "threadId": 1, "allThreadsContinued": false }),
+    );
+    assert_eq!(h.session.status, Status::Running);
+
+    // All threads, said or left unsaid, resume whichever thread it names.
+    let mut h = Harness::stopped_at_breakpoint();
+    h.event("continued", json!({ "threadId": 2 }));
+    assert_eq!(h.session.status, Status::Running);
+}
+
 #[test]
 fn another_frame_shows_its_own_variables() {
     let mut h = Harness::stopped_at_breakpoint();
@@ -612,4 +783,127 @@ fn a_program_asked_for_in_a_terminal_is_started_by_the_app() {
     assert_eq!(sent[0]["request_seq"], 9);
     assert_eq!(sent[0]["success"], true);
     assert_eq!(sent[0]["body"]["processId"], 4242);
+}
+
+fn waiting_spec(build: &str, env: &[(&str, &str)]) -> LaunchSpec {
+    LaunchSpec {
+        adapter: Adapter::LldbDap,
+        debugger_settings: Default::default(),
+        adapter_args: Vec::new(),
+        program: "target/debug/app".into(),
+        args: Vec::new(),
+        cwd: std::env::temp_dir(),
+        build: Some(build.into()),
+        env: env
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
+        label: "app".into(),
+        console: Console::Panel,
+        tty: None,
+    }
+}
+
+// The directory's environment (direnv's) goes under the launch's own: what
+// `commands.toml` and the parameters say wins.
+#[cfg(unix)]
+#[test]
+fn a_waiting_session_begins_with_the_environment_under_its_own() {
+    let mut session = Session::waiting(
+        waiting_spec(
+            "echo \"$TERMIDE_T_A-$TERMIDE_T_B\"; exit 1",
+            &[("TERMIDE_T_B", "own")],
+        ),
+        Vec::new(),
+    );
+    assert!(session.is_waiting());
+    assert!(session.is_busy(), "an agent waits for it as for a build");
+    session.begin(vec![
+        ("TERMIDE_T_A".into(), "dir".into()),
+        ("TERMIDE_T_B".into(), "dir".into()),
+    ]);
+    assert!(!session.is_waiting());
+    for _ in 0..500 {
+        session.poll();
+        if !session.is_active() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let lines: Vec<&str> = session.output.iter().map(|l| l.text.as_str()).collect();
+    assert!(lines.contains(&"dir-own"), "{lines:?}");
+    assert!(matches!(session.status, Status::Failed(_)));
+}
+
+#[test]
+fn a_waiting_session_stopped_never_begins() {
+    let mut session = Session::waiting(waiting_spec("exit 0", &[]), Vec::new());
+    session.stop();
+    assert_eq!(session.status, Status::Ended);
+    assert!(!session.is_waiting());
+    session.begin(Vec::new());
+    assert_eq!(
+        session.status,
+        Status::Ended,
+        "begin after stop does nothing"
+    );
+    assert!(session.output.iter().all(|l| l.kind != OutputKind::Build));
+}
+
+/// Whether a process with `pid` still exists (a zombie counts).
+#[cfg(unix)]
+fn alive(pid: libc::pid_t) -> bool {
+    // SAFETY: signal 0 only checks the pid.
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+/// An adapter left running after the grace is killed with everything it
+/// started — the program it debugs runs in its process group.
+#[cfg(unix)]
+#[test]
+fn an_adapter_past_its_grace_is_killed_with_its_group() {
+    use std::io::BufRead;
+    let mut command = Command::new("sh");
+    crate::detach(&mut command)
+        .args(["-c", "sleep 30 & echo $!; wait"])
+        .stdout(Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let program: libc::pid_t = line.trim().parse().unwrap();
+    assert!(alive(program));
+
+    let started = Instant::now();
+    reap(child, Duration::from_millis(100))
+        .expect("a reaper thread")
+        .join()
+        .unwrap();
+    assert!(started.elapsed() < Duration::from_secs(5));
+
+    // The orphaned program is reaped by init; give it a moment.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while alive(program) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        !alive(program),
+        "the debuggee in the adapter's group is gone"
+    );
+}
+
+/// An adapter that ends on its own within the grace is not waited out.
+#[cfg(unix)]
+#[test]
+fn an_adapter_that_ends_on_its_own_is_reaped_at_once() {
+    let mut command = Command::new("sh");
+    crate::detach(&mut command).args(["-c", "exit 0"]);
+    let child = command.spawn().unwrap();
+    let started = Instant::now();
+    reap(child, Duration::from_secs(10))
+        .expect("a reaper thread")
+        .join()
+        .unwrap();
+    assert!(started.elapsed() < Duration::from_secs(5));
 }

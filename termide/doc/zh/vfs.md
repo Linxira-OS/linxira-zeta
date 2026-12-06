@@ -5,7 +5,8 @@ Termide 内置纯 Rust 的 VFS 层，让[文件管理器](file-manager.md)能够
 面板之间复制、重命名等——使用相同的界面，进度显示在[操作面板](operations.md)
 中。
 
-无需任何原生库：SFTP 基于 `russh` + `russh-sftp`，FTPS 基于 `rustls`。
+无需任何原生库：SFTP 基于 `russh` + `russh-sftp`，FTPS 基于 `rustls`，
+SMB 基于 `smb2`，NFS 基于 `nfs3_client`。
 在 Alpine / musl 上开箱即用地支持静态构建。
 
 ## 支持的协议
@@ -15,9 +16,10 @@ Termide 内置纯 Rust 的 VFS 层，让[文件管理器](file-manager.md)能够
 | `sftp://`   | 基于 SSH 的 SFTP                                   |
 | `ftp://`    | 普通 FTP                                           |
 | `ftps://`   | TLS 加密的 FTP（rustls）                           |
+| `smb://`    | SMB 2 和 3：Windows、Samba 与 NAS 共享             |
+| `nfs://`    | NFS 第 3 版                                        |
 
-`smb://` 与 `nfs://` 会被 URL 解析器识别，但目前未提供对应的 provider
-——请通过操作系统原生挂载使用它们。
+这两者的特别之处见 [SMB 与 NFS](#smb-与-nfs)。
 
 ## URL 语法
 
@@ -34,14 +36,21 @@ sftp://nvn@example.com/home/nvn/projects
 sftp://example.com:2222/srv/builds
 ftp://files.example.com/pub
 ftps://secure.example.com/uploads
+smb://bob@nas.local/media/films
+nfs://nas.local/srv/backup
 ```
 
 说明：
 - `path` 支持非 ASCII 字符；解析器在与服务器通信前会将其
   percent-decode 回 UTF-8。
+- 路径中的 `%`、`#` 和 `?`，以及用户名中的 `@` 或 `:`，需写成
+  percent-encode 形式：`%25`、`%23`、`%3F`、`%40`、`%3A`——例如
+  `sftp://me%40corp.example@host/srv/issue%231`。Termide 自己也以这种
+  方式写出服务器 URL。
 - 省略用户名或端口时，SFTP 会从 SSH 配置中取得它们（见
   [SSH 配置](#ssh-配置sftp)）。
-- 否则，省略端口时使用协议默认值（22 / 21 / 990）。
+- 否则，省略端口时使用协议默认值（22 / 21 / 990 / 445）；NFS 会询问
+  服务器的 portmapper。
 - URL 中的密码不会被使用。服务器要求密码时，Termide 会询问它，
   并可将其保存到[密码库](passwords.md)；对 SFTP 而言，基于密钥的
   认证仍是更好的选择。
@@ -54,7 +63,7 @@ ftps://secure.example.com/uploads
    VFS URL。
 2. **Bookmarks** — 把常用的远程位置保存一次，然后通过 `Bookmarks`
    菜单访问。书签条目接受同样的 URL 语法，保存在
-   `~/.config/termide/bookmarks.toml`（或项目本地的
+   Linux 上为 `~/.config/termide/bookmarks.toml`，macOS 上为 `~/Library/Application Support/termide/bookmarks.toml`，Windows 上为 `%APPDATA%\termide\bookmarks.toml`（或项目本地的
    `.termide/bookmarks.toml`，用于团队共享）。
 
 两种方式都会打开一个根目录指向远程目录的普通文件管理器视图；其他
@@ -63,16 +72,25 @@ ftps://secure.example.com/uploads
 
 ## 认证（SFTP）
 
-SFTP 支持四种认证方式：
+SFTP 像 `ssh` 一样登录，由该主机的 [SSH 配置](#ssh-配置sftp)决定方式：
 
-- **`Auto`**（默认）— 先尝试 SSH agent，然后是 SSH 配置中该主机的
-  `IdentityFile` 密钥，再尝试默认密钥（`id_ed25519`、`id_rsa`、
-  `id_ecdsa`、`id_dsa`），最后是密码。`IdentitiesOnly yes` 会跳过
-  agent 和默认密钥。
-- **SSH agent** — 当 `SSH_AUTH_SOCK` 指向正在运行的 agent 时使用。
-- **SSH key** — 明确指定私钥文件，可选带密码短语。
-- **Password** — 上述方式都被拒绝时，Termide 从[密码库](passwords.md)
-  中取得密码或询问它。
+1. **SSH agent** — `IdentityAgent` 指定的 agent（套接字路径，或
+   `$VAR` 表示该变量中的套接字），否则为 `SSH_AUTH_SOCK` 指向的
+   agent。`IdentityAgent none` 关闭 agent。
+2. **密钥** — 该主机的 `IdentityFile` 密钥，然后是默认密钥
+   （`id_ed25519`、`id_rsa`、`id_ecdsa`、`id_dsa`）。
+   `IdentitiesOnly yes` 会跳过 agent 和默认密钥。
+3. **密码** — 上述方式都被拒绝时，Termide 从[密码库](passwords.md)
+   中取得密码或询问它。
+
+`PreferredAuthentications` 在其中选择：不含 `publickey` 时不尝试
+agent 和密钥；不含 `password`（或 `keyboard-interactive`）时不询问
+密码，登录被拒绝时报告错误。
+
+agent 中没有的加密密钥会在其他方式都失败后询问其密码短语；除非
+`PreferredAuthentications` 把 `password` 放在前面，否则先于密码询问。
+密码短语从密码库取得或询问，并按密钥路径保存在密码库中，因此一个条目
+可用于该密钥能登录的所有服务器。
 
 FTP 和 FTPS 使用 URL 中的用户登录；登录被拒绝时以同样的方式询问
 密码。URL 中没有用户时为匿名登录。
@@ -93,7 +111,9 @@ Termide 按 `ssh` 的方式先读取 `~/.ssh/config`，再读取
 | `HostName` | 实际连接的服务器；`%h` 代表 URL 中的主机。 |
 | `Port` | URL 中没有端口时使用。 |
 | `User` | URL 中没有用户时使用；两者都没有时使用本地用户名。 |
-| `IdentityFile`、`IdentitiesOnly` | `Auto` 尝试的密钥。 |
+| `IdentityFile`、`IdentitiesOnly` | 尝试哪些密钥，以及是否尝试 agent 和默认密钥。 |
+| `IdentityAgent` | 使用的 SSH agent；`none` 表示不使用。 |
+| `PreferredAuthentications` | 是否尝试密钥（`publickey`）和密码，以及先后顺序。 |
 | `UserKnownHostsFile`、`GlobalKnownHostsFile` | 查找服务器密钥的文件。 |
 | `HostKeyAlias` | 查找和记录服务器密钥时使用的名称。 |
 | `HashKnownHosts` | 为 `yes` 时，记住的密钥以哈希后的主机名写入。 |
@@ -137,9 +157,10 @@ URL 中写明的端口或用户优先于 `Port` 和 `User`，与 `ssh` 命令行
 - 每个跳板主机的密钥在向它发送任何内容之前，都会像其他服务器密钥一样
   检查（见下文）。询问或拒绝会写明该跳板主机，答复记录在该主机的
   `known_hosts` 中。
-- 跳板主机只用 SSH agent 和密钥登录（不含密码的 `Auto`）。跳板主机拒绝
+- 跳板主机只用 SSH agent 和密钥登录，不用密码。跳板主机拒绝
   登录时会报告一个写明其名称的错误；Termide 询问的或从密码库取出的密码
-  只发送给 URL 中的服务器。
+  只发送给 URL 中的服务器。跳板主机的加密密钥不会询问密码短语：请把它
+  加载到 SSH agent 中。
 
 ## 服务器密钥（SFTP）
 
@@ -170,6 +191,34 @@ URL 中写明的端口或用户优先于 `Port` 和 `User`，与 `ssh` 命令行
   行号。无法绕过：如果更换是预期的，请用对话框给出的 `ssh-keygen -R`
   命令删除旧密钥后重新连接。
 
+## SMB 与 NFS
+
+`smb://host/share/path` 通过 SMB 2 或 3 打开一个共享，`smb://host/`
+把服务器的共享列为目录（隐藏的 `$` 共享和打印机不显示）。用户写在
+地址里：`smb://bob@nas.local/media`，带域时为
+`smb://CORP;bob@server/media`。服务器要求密码时，Termide 会询问，并可
+保存到[密码库](passwords.md)。不写用户时以访客登录，服务器可能拒绝；
+此时请指定用户。
+
+`nfs://host/export/path` 打开一个 NFSv3 导出，`nfs://host/` 把服务器的
+导出显示为目录：导出 `/srv/media` 显示为 `srv`，其中有 `media`。NFS
+没有密码。服务器信任客户端发送的用户和组 ID，因此 Termide 像系统的
+NFS 客户端一样发送你的 ID，服务器按自己的规则（`root_squash`、
+`all_squash`）映射。地址中的端口（`nfs://nas:2049/srv`）是 NFS 服务的
+端口；服务器没有 portmapper 时，也会在该端口上寻找挂载服务，因为容器中
+的服务器常在同一端口上同时提供两者。
+
+有两类导出无法打开，面板会说明是哪一类以及原因：
+
+- **只接受来自特权端口（1024 以下）请求的导出。** 这是 Linux 的默认
+  选项 `secure`，而 Linux 只把这些端口给 root；macOS 自 10.14 起任何人
+  都可使用。请在服务器上为该导出加上 `insecure`，或用系统挂载该导出
+  并打开挂载点。
+- **需要 Kerberos 的导出**（`sec=krb5`、`krb5i` 或 `krb5p`）。请用系统
+  挂载并打开挂载点。
+
+只支持 NFSv4 的服务器同样无法连接；大多数服务器会同时提供第 3 版。
+
 ## 远程面板的体验
 
 所有远程操作都是异步的：
@@ -193,9 +242,23 @@ URL 中写明的端口或用户优先于 `Port` 和 `User`，与 `ssh` 命令行
 - 在 chunk 之间干净地停止的 Cancel。如果取消操作在服务器上留下了
   部分文件，面板会询问是否删除——参见[操作面板](operations.md)的
   取消清理章节。
+- SFTP 在任一方向上替换的文件，只有在新文件完整到达后才会被替换，
+  并保留其权限位；被取消或中断的传输会让它保持原样。在提供
+  `posix-rename@openssh.com` 扩展的服务器上（OpenSSH 提供），上传一步
+  完成替换，该名称下始终是其中一个文件；在其他服务器上，旧文件会在替换
+  的瞬间先移到一旁。服务器上的符号
+  链接会被写穿，而不是被替换。从 SMB、NFS 和 FTP 下载时以同样方式
+  替换本地文件；FTP 上传会就地写入服务器上的文件，因此被取消的上传
+  会留下已到达的部分。
+- 目录下载遇到服务器列出的带路径的条目名（`../x`、`a/b`）时会停止，
+  而不会写到文件夹之外。
+- 在 SFTP、SMB 或 NFS 上新建文件时，服务器只在名称空闲时创建，因此
+  另一客户端在同一时刻占用的名称也会被拒绝。FTP 无法这样创建：在那里
+  会先查找该名称。
 
-同一 SFTP / FTP 连接内的重命名留在服务器端：单一连接内的移动以
-remote-rename 完成，而不是 download-then-upload。
+同一连接内的移动在服务器上以重命名完成，而不是先下载再上传；SMB 限于
+同一共享内，NFS 限于同一导出内，这是协议所允许的范围。其他情况下，
+移动会先复制再删除。
 
 ## 项目
 
@@ -209,6 +272,10 @@ UI 的其余部分立即可响应。
 对话框，提供三个选项：**重新连接**（对同一路径开启新会话）、**打开主目录
 （本地）**（断开连接并将面板切换到本地主目录）或**关闭面板**。按 `Esc`
 关闭对话框并保留面板的最后列表。不再出现错误的无限循环。
+
+若连接在 `[vfs]` 中的 `connection_timeout_secs` 秒（默认 `60`；设置中为
+**VFS → 连接超时 (秒)**）之后仍在建立，就会被放弃，面板会给出提示。打开
+压缩包是本地工作，不受超时限制；`Esc` 可取消它。
 
 ## 压缩包
 
@@ -281,7 +348,10 @@ DVD-Video、Blu-ray）只会显示其旁边很小的 ISO 9660 部分，通常只
 
 ## 限制 / 已知缺口
 
-- 目前没有 `smb://` / `nfs://` provider，只有 URL 解析。
+- 文件搜索和替换只在本地目录中可用：在远程面板或压缩包内会被拒绝，
+  并给出提示。
+- 不支持 NFS 第 4 版和 Kerberos；限定特权端口的导出在 Linux 上需要
+  root。见 [SMB 与 NFS](#smb-与-nfs)。
 - 中断的传输没有按 byte offset 续传：取消后的上传重新发起时从头
   开始。
 - 远程面板不会询问加密 SSH 密钥的密码短语；请将密钥加载到

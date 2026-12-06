@@ -44,18 +44,20 @@ its new column.
 
 | Shortcut           | Action                                     |
 |-------------------|--------------------------------------------|
-| `Ctrl+S`          | Save file                                  |
-| `Ctrl+Shift+S`    | Save As (with executable checkbox)         |
+| `Ctrl+S` / `F2`   | Save file                                  |
+| `Ctrl+Shift+S`    | Save As (with executable checkbox); asks before replacing another file |
 | `Ctrl+Z`          | Undo last action                           |
 | `Ctrl+Y` / `Ctrl+Shift+Z` | Redo undone action               |
 | `Ctrl+D`          | Duplicate current line or selection        |
+| `F8`              | Delete current line                        |
+| `Ctrl+A`          | Select all                                 |
 | `Backspace`       | Delete character to the left of cursor     |
 | `Delete`          | Delete character to the right of cursor    |
-| `Ctrl+Backspace`  | Delete word to the left (Alt+Backspace also)|
+| `Ctrl+Backspace`  | Delete word to the left (`Alt+Backspace` too once unbound from the global `toggle_stack`) |
 | `Ctrl+Delete`     | Delete word to the right                   |
 | `Enter`           | Insert new line (with auto-indentation)    |
 | `Tab`             | Insert indent (configurable, default 4)    |
-| `Ctrl+/`          | Toggle comment (line/block)                |
+| `Ctrl+/` / `Ctrl+.` | Toggle comment (line/block); `Ctrl+.` needs a terminal with the Kitty keyboard protocol |
 
 ## Changes on disk
 
@@ -65,6 +67,18 @@ the cursor and the scroll position, clamped if the file got shorter. A buffer
 with unsaved work keeps it: the title shows `[changed on disk]`, saving is
 refused, and you choose between `Ctrl+Shift+R` to take the disk version
 (discarding your changes) and `Ctrl+Shift+S` to save yours elsewhere.
+
+Saving looks at the file itself first, so a write made a moment earlier is
+caught even before the file watcher reports it: any other modification time,
+older or newer, or another size counts as a change. A file that grew past the
+50 MB limit while open is not reloaded, as it would not be opened: the buffer
+keeps its text, the title shows `[changed on disk]`, and `Ctrl+Shift+R` says
+the file is too large.
+
+A file opened from a server is checked against the server before each save:
+when it changed there since it was opened or last saved, the editor asks
+whether to overwrite it with your version. Declining keeps your edits
+unsaved.
 
 A file without write permission opens read-only, and the editor follows the
 permission afterwards: once a version control system that keeps files
@@ -156,13 +170,16 @@ Press `Ctrl+H` to open the find bar with a Replace field added.
   - **◄ Prev** / **Next ►** — navigate matches
   - **Replace** — replace the current match and move to the next
   - **Replace all** — replace every match (the status bar reports the count)
+  as one undo step
 - `[.*] Regex` and `[Aa] Case` toggles. With regex on, the Replace field
   supports `$1` / `${name}` capture groups; off (the default) it is literal.
+  Each line is matched without its line break, so `$` matches at the end of
+  every line and `\s+$` trims trailing whitespace without joining lines.
 - Both find and replace text are preserved when the bar is closed.
 
-The configurable `replace_current` and `replace_all` editor keybindings still
-act on the active search directly, with or without the bar (see
-[Keybindings](keybindings.md)).
+The configurable `replace_current` (`Ctrl+R`) and `replace_all`
+(`Ctrl+Alt+R` / `Alt+R`) editor keybindings still act on the active search
+directly, with or without the bar (see [Keybindings](keybindings.md)).
 
 ## Status bar
 
@@ -228,7 +245,8 @@ introducers, including declarations inside inline `mod { ... }` values.
 `Ctrl+K` (or `Ctrl`+click on a symbol) asks the language server what it knows
 about the symbol under the cursor — its type, signature and doc comment — and
 shows the answer in a popup. Long content scrolls; `Esc` or moving the cursor
-closes it.
+closes it. Resting the mouse on a symbol opens the same popup after
+`hover_delay_ms` under `[lsp]` (default `1000`).
 
 **`Ctrl+C` while the popup is open copies its text** rather than the editor
 selection. What lands in the clipboard is the text as the server sent it, not
@@ -242,6 +260,44 @@ arrives in one piece.
 | `Ctrl+C`          | Copy selected text (or the hover popup, when one is open) |
 | `Ctrl+X`          | Cut selected text                          |
 | `Ctrl+V`          | Paste from system clipboard                |
+
+Over SSH or on a host with no display server a copy reaches your terminal's
+clipboard through OSC 52, which termide cannot read back; `Ctrl+V` inside
+termide then pastes the text termide last copied.
+
+## Sending to the Agent
+
+While text is selected, the panel's `[≡]` menu (`Alt+K`) offers **Send to
+agent**: the selection goes into the prompt of the agent panel you last used,
+or of a new one, under a placeholder naming the file and its lines, and that
+panel takes focus. The selection is sent as it is at that moment, with the
+lines it spans; a selection ending at the start of a line leaves that line
+out. `send_to_agent` under `[editor.keybindings]` has no key by default. From
+the agent's side, `@selection` takes the same text; see the
+[agent](agent.md) page.
+
+## Folding
+
+`Alt+,` folds the innermost block around the cursor: its first line stays,
+with `▸` in the gutter and `⋯ N lines` after the text, and the lines under it
+are hidden. Pressed again, it folds the block around that one. `Alt+.` on a
+folded line opens it, as does a click on the `▸`. **Fold all** in the panel's
+`[≡]` menu (`Alt+K`) folds every block, and **Unfold all** opens them again;
+`fold_all` and `unfold_all` under `[editor.keybindings]` have no key by
+default. In Vim mode `zc`, `zo` and `za` fold, unfold and toggle the block at
+the cursor, `zM` folds everything and `zR` unfolds everything.
+
+The blocks come from the file's language server when it offers folding ranges
+and answers within half a second, and from the indentation otherwise: a line
+heads the lines below it that are indented deeper, up to the line that closes
+the block. A server still busy starting up may answer later: its ranges then
+serve the next fold.
+
+The cursor, the arrows and `PageUp`/`PageDown` step over a folded block. When
+the cursor lands inside one — a search, a jump, a go-to-line — the fold opens.
+An edit inside a folded block opens it; an edit on its first line keeps it.
+A selection that spans a fold copies the hidden lines too. Folds are not
+saved: a file opens unfolded.
 
 ## Mouse Support
 
@@ -267,11 +323,15 @@ When word wrap is enabled (configurable in settings), long lines are automatical
 - **Line numbers**: Displayed for logical lines, not visual rows; the gutter is only as wide as the last line number needs, so a short file gives the width back to the text
 - **Editing operations**: All editing commands (cut, copy, paste, undo/redo) work seamlessly with wrapped content
 
-Enable/disable word wrap in your configuration file (`~/.config/termide/config.toml`):
+Enable/disable word wrap in your configuration file (`~/.config/termide/config.toml` on Linux, `~/Library/Application Support/termide/config.toml` on macOS, `%APPDATA%\termide\config.toml` on Windows):
 ```toml
 [editor]
 word_wrap = true  # or false
 ```
+
+Lines are wrapped at word boundaries. In a file larger than
+`large_file_threshold_mb` (default `5`; **Editor → Large file threshold (MB)**
+in the settings) they are cut at the panel width instead, which is cheaper.
 
 ## Auto-Indentation
 
@@ -336,6 +396,7 @@ Line numbers use background highlighting to show the status compared to HEAD. Th
 
 - **Green background** - Line was added (not in HEAD)
 - **Yellow background** - Line was modified (changed from HEAD)
+- **Green or yellow digits, no background** - The line's change is staged: the index has it as it stands
 - **Red marker (▶)** - Marks a deletion point (lines were deleted after this line)
 - **Default color** - Line unchanged from HEAD
 
@@ -363,11 +424,33 @@ When lines are deleted, a virtual line is inserted to visualize the deletion:
 - **Undo/Redo support**: Markers appear/disappear as you undo/redo deletions
 - **Works with editing**: All normal editing operations work seamlessly with diff visualization
 
+### Staging and Reverting Changes
+
+`F7` and `Shift+F7` go to the next and the previous change, round the end
+of the file. On a changed line, or on selected lines, the panel's `[≡]`
+menu (`Alt+K`) offers what fits the change there:
+
+- **Stage change** puts it in the index as the editor holds it, saved or
+  not; the file on disk is left alone. Its line number turns hollow.
+- **Unstage change** takes a staged change back out of the index.
+- **Revert change** puts the lines back as the index has them. It is an
+  edit like any other: `Ctrl+Z` takes it back, so it does not ask. A
+  file new to git has nothing in the index, so its lines go.
+
+Selected lines take only the changes on them; a selection ending at the
+start of a line leaves that line out. A change that only removed lines
+belongs to the line its `▶` marker sits under. The actions are
+`stage_change`, `unstage_change` and `revert_change` under
+`[editor.keybindings]`, with no key by default; `next_change` and
+`prev_change` are the two `F7` keys. A file with a merge conflict is
+refused.
+
 ### Configuration
 
-Enable or disable git diff visualization in your configuration file (`~/.config/termide/config.toml`):
+Enable or disable git diff visualization in your configuration file (`~/.config/termide/config.toml` on Linux, `~/Library/Application Support/termide/config.toml` on macOS, `%APPDATA%\termide\config.toml` on Windows):
 
 ```toml
+[editor]
 # Show git diff colors on line numbers (default: true)
 show_git_diff = true
 ```
@@ -433,13 +516,14 @@ The completion popup displays:
 
 ### Configuration
 
-Configure LSP in your configuration file (`~/.config/termide/config.toml`):
+Configure LSP in your configuration file (`~/.config/termide/config.toml` on Linux, `~/Library/Application Support/termide/config.toml` on macOS, `%APPDATA%\termide\config.toml` on Windows):
 
 ```toml
 [lsp]
 enabled = true              # Enable/disable LSP (default: true)
 auto_completion = true      # Auto-trigger completion on typing (default: true)
-completion_delay_ms = 100   # Delay before auto-completion (default: 100)
+completion_delay_ms = 150   # Delay before auto-completion (default: 150)
+hover_delay_ms = 1000       # Mouse rest before hover documentation (default: 1000)
 
 [lsp.servers.rust]
 command = "rust-analyzer"
@@ -454,7 +538,7 @@ root_markers = ["pyproject.toml", "setup.py", "requirements.txt"]
 [lsp.servers.typescript]
 command = "typescript-language-server"
 args = ["--stdio"]
-root_markers = ["package.json", "tsconfig.json"]
+root_markers = ["tsconfig.json", "package.json"]
 ```
 
 Entries under `[lsp.servers]` override or add to the built-in servers listed in
@@ -462,7 +546,9 @@ Entries under `[lsp.servers]` override or add to the built-in servers listed in
 in use. An entry for a built-in language changes only the fields it sets, so
 `command = "/opt/rust-analyzer"` alone keeps the built-in `root_markers`. An entry
 for any other language adds a server for it. The key is the language id Termide
-detects for the file, such as `typescriptreact` for `.tsx`.
+detects for the file, such as `typescriptreact` for `.tsx`. `<language> = false`
+under `[lsp.servers]` removes a server, a built-in one included; it is what
+deleting a server in **Settings → LSP** writes.
 
 A server starts in the nearest directory above the file that holds one of its
 `root_markers`, and one server runs per language and root. For Rust and Go that
@@ -487,12 +573,32 @@ its build of build scripts and proc macros go to `target/rust-analyzer`, so a
 directory's lock while it checks. The price is building those artifacts twice;
 the first start after an update builds them once.
 
+rust-analyzer runs the code of the workspace it analyses: it builds its build
+scripts and proc macros, and the cargo and rustup it calls follow the
+workspace's `.cargo/config.toml`, `rust-toolchain.toml` and
+`rust-analyzer.toml`, which can name programs of their own. No setting turns
+all of that off, so it starts only in a workspace you trust. Opening a Rust
+file of a workspace not trusted yet asks "Start the language server?", naming
+the workspace, with No as the default; Yes keeps the trust with the project,
+in termide's data directory, beside its approved commands, and the server
+starts for the open editors. Declined, it is not asked again until termide
+restarts or you pick "Restart language server" in an editor of that
+workspace. An agent's edit of such a file asks the same way.
+
+
+### Go to Definition
+
+| Shortcut           | Action                                     |
+|-------------------|--------------------------------------------|
+| `F12`             | Go to the definition of the symbol under cursor |
+
+`Ctrl`+click on a symbol does the same.
 
 ### Find References
 
 | Shortcut           | Action                                     |
 |-------------------|--------------------------------------------|
-| `Shift+F12`       | Find all references to symbol under cursor |
+| `Shift+F12`, `F24` | Find all references to symbol under cursor |
 
 Opens a dedicated References panel listing all locations where the symbol is used. Click any reference to navigate to it.
 
@@ -502,7 +608,7 @@ Opens a dedicated References panel listing all locations where the symbol is use
 |-------------------|--------------------------------------------|
 | `F4`              | Rename symbol under cursor                 |
 
-Opens an input dialog to enter the new name. All occurrences across the project are updated via LSP WorkspaceEdit.
+Opens an input dialog to enter the new name. All occurrences across the project are updated via LSP WorkspaceEdit: a file open in an editor is changed in its buffer, left unsaved for you to review and save (its unsaved edits are kept), and a file not open is written on disk.
 
 ### Code Actions
 
@@ -510,7 +616,7 @@ Opens an input dialog to enter the new name. All occurrences across the project 
 |-------------------|--------------------------------------------|
 | `Alt+Enter`       | Show code actions / quick-fixes at cursor  |
 
-Requests quick-fixes for the current line (for example "Import class" to add a `use` statement in PHP) and shows them in a popup. Use `↑`/`↓` to select, `Enter` to apply, `Esc` to dismiss. The chosen action's edit is applied across files, reloading any open editors. (`Ctrl+.` is bound to toggle-comment, so the default is `Alt+Enter`.)
+Requests quick-fixes for the current line (for example "Import class" to add a `use` statement in PHP) and shows them in a popup. Use `↑`/`↓` to select, `Enter` to apply, `Esc` to dismiss. The chosen action's edit is applied across files as a rename is: in the buffer of a file open in an editor, left unsaved, and on disk for a file not open. (`Ctrl+.` is bound to toggle-comment, so the default is `Alt+Enter`.)
 
 ### Server Status Indicator
 
@@ -530,7 +636,7 @@ LSP works with any language server that implements the LSP protocol. Common exam
 - **Python** - pylsp, pyright
 - **TypeScript/JavaScript** - typescript-language-server
 - **Go** - gopls
-- **C/C++** - clangd
+- **C/C++** - clangd (not built in: add it under `[lsp.servers]`)
 
 Built-in server definitions, used automatically when the binary is on `PATH`:
 
@@ -555,11 +661,12 @@ Termide tells `docker-language-server` to send no telemetry when it starts; the 
 | Shortcut   | Action                                                        |
 |------------|---------------------------------------------------------------|
 | `Ctrl+F8`  | Set or remove a breakpoint on the cursor line (`toggle_breakpoint`) |
-| `F5`       | Start debugging (`start_debug`); continue while a session is stopped |
+| `F5`       | Start debugging (`start_debug`); continue while a session is stopped; while it builds, starts or runs, a status message says so |
+| `F7` / `Shift+F7` | Next / previous git change (`next_change`, `prev_change`); see [Staging and Reverting Changes](#staging-and-reverting-changes) |
 
-A breakpoint is drawn as a red `●` in the cell right of the line number, where a diagnostic's `▶` would be; it takes that cell over a diagnostic, whose message still shows on its own line below. A click on a line number sets or removes one too. Both work in view mode and in every Vim mode, as neither changes the text.
+A breakpoint is drawn as a red `●` in the cell right of the line number, where a diagnostic's `▶` would be; it takes that cell over a diagnostic, whose message still shows on its own line below. A click on a line number sets or removes one too. Both work in view mode and in every Vim mode, as neither changes the text. While a debug adapter runs, a breakpoint it could not set — in code not loaded yet, or on a line with no code — is drawn as a dimmed `○` instead, until the adapter reports it set; the agent's `debug` tool lists such breakpoints, and those the adapter moved to another line.
 
-A breakpoint stays with its text as you edit: lines added or removed above move it, a deleted line takes its breakpoint with it, and lines joined into one keep it on the joined line. Breakpoints are kept per file in `breakpoints.toml` in the data directory (`~/.local/share/termide/` on Linux, `~/Library/Application Support/termide/` on macOS), so they come back when the file is opened again, in any project and after a restart. **Remove all breakpoints** in the command palette or the editor's `[≡]` menu clears them everywhere.
+A breakpoint stays with its text as you edit: lines added or removed above move it, a deleted line takes its breakpoint with it, and lines joined into one keep it on the joined line. Edits you throw away — reloading the file over them, or closing the editor without saving — take the breakpoints back to their lines as of the last load or save. Breakpoints are kept per file in `breakpoints.toml` in the data directory (`~/.local/share/termide/` on Linux, `~/Library/Application Support/termide/` on macOS), so they come back when the file is opened again, in any project and after a restart. **Remove all breakpoints** in the command palette or the editor's `[≡]` menu clears them everywhere.
 
 `F5` starts debugging with the project's breakpoints set and runs the program to the first one: through a debug adapter (lldb-dap, gdb, debugpy, Delve) in the debug panel, or a command-line debugger (lldb, gdb, Delve, pdb) in a terminal panel. What it debugs comes from a command with a `debugger` in `commands.toml`, or, for a Python, Go or Rust file, from the file alone; with nothing to launch, a form to set the launch up opens; see [Debugging](actions.md#debugging). When a debug adapter stops the program, the line it stopped at gets `→` on a highlighted cell in the gutter and the cursor; stepping moves it. The editor's `[≡]` menu has **Start debugging** and **Set up debugging…** too.
 
@@ -569,9 +676,10 @@ Termide includes an optional Vim-style editing mode with full Cyrillic keyboard 
 
 ### Enabling Vim Mode
 
-Enable Vim mode in your configuration file (`~/.config/termide/config.toml`):
+Enable Vim mode in your configuration file (`~/.config/termide/config.toml` on Linux, `~/Library/Application Support/termide/config.toml` on macOS, `%APPDATA%\termide\config.toml` on Windows):
 
 ```toml
+[general]
 vim_mode = true
 ```
 
@@ -597,6 +705,11 @@ vim_mode = true
 | `O` | Open line above |
 | `v` | Enter Visual mode |
 | `V` | Enter Visual Line mode |
+
+A command typed in part — `g`, `z`, `Ctrl+W`, or an operator such as `d`
+with or without a count — shows the keys that may complete it in a box at
+the bottom right of the editor. The next key takes the box away; `Escape`
+drops the half-typed command and leaves the panel open.
 
 ### Motion Keys (Normal/Visual)
 
@@ -634,6 +747,11 @@ vim_mode = true
 | `r` | Replace character |
 | `u` | Undo |
 | `Ctrl+R` | Redo |
+
+An operator takes any of the motions above. With `j`, `k`, `G` and `gg` it
+works on whole lines, from the cursor's to the one the motion reaches, up or
+down: `dk` deletes this line and the one above, `dG` everything to the end of
+the file, `y3gg` yanks down or up to line 3.
 
 ### Cyrillic Keyboard Support
 

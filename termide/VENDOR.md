@@ -3,22 +3,23 @@
 | 项         | 值                                                         |
 | ---------- | ---------------------------------------------------------- |
 | 上游仓库   | https://github.com/termide/termide                         |
-| 来源 commit | tag `0.49.0` = `057eb55e0a7c4ee969982fab62dc83bde028e052`(2026-11-12 bump;前一快照 `0.46.0` = `a027ca788cd4c9d24f060cdcd3195ca2e475617b`) |
-| 引入方式   | `git archive 0.49.0`(无上游 git 历史;上游 `.github/` 需显式删除,见「bump 流程」) |
+| 来源 commit | tag `0.51.0` = `3a176eadf408b7fbfd71fe61fc42918cb2cc1b0b`（annotated tag object `05a9063617b08badddc19621d42ef0d05b328c41`，release 2026-11-30；前一快照 `0.49.0` = `057eb55e0a7c4ee969982fab62dc83bde028e052`） |
+| 引入方式   | `git archive 0.51.0`（无上游 git 历史；上游 `.github/` 需显式删除，见「bump 流程」） |
 | 协议       | MIT(`LICENSE` 追加 Linxira-OS/Zeta 版权行)              |
-| 引入日期   | 2026-09-28(0.41.0 bump 2026-10-15;0.46.0 bump 2026-10-29;0.49.0 bump 2026-11-12)  |
+| 引入日期   | 2026-09-28（0.41.0 bump 2026-10-15；0.46.0 bump 2026-10-29；0.49.0 bump 2026-11-12；0.51.0 bump 2026-12-07） |
 | npm 包     | `@linxiraos/ide`(bin `zetaide`,Rust 二进制分发,版本对齐 Zeta 产品线;2026-09-30 由未发布的 `@linxiraos/work` 更名) |
 | 角色       | 工作台/壳:可视化文件管理器(最底层入口)+ 内嵌虚拟终端 pane;`zetacode`/`zetaide` 作为 pane 内子进程经 PTY 组合,编辑器为进程内面板,零代码耦合。产品愿景:把完整 Linux 无图形界面运维迁移到 Agent 流程的 TUI 底座 |
 
-## 下一快照评估：0.50.0（暂缓）
+## 0.51.0 同步（2026-11-30 上游发布，2026-12-07 同步）
 
-2026-11-21 只做评估，未同步：
+2026-11-21 曾评估 `0.50.0` 并暂缓；2026-12-07 直接同步 `0.51.0`：
 
-- 0.49.0 的 annotated tag object 是 `4cc014fbbc809395dfbeb239f468de5dfc077035`，peeled commit 是 `057eb55e0a7c4ee969982fab62dc83bde028e052`，与当前快照一致。
-- 0.50.0 的 annotated tag object 是 `10f0e1b0e676242f880ba9cf152e4162cbe62c4d`，peeled commit 是 `a4feced82e683fa74cdecec87b772fb9edb951c6`。
-- `0.49.0 → 0.50.0` 为 185 commits、300 files（GitHub compare 上限截断）；不是热修补丁。
-- 本树有 30+ 条 Zeta 偏离（编辑器入口、Windows 盘符、panic 捕获、图标/资源、clippy 修、CLI 品牌等），必须按 VENDOR 表逐条重放，不能直接 archive 覆盖。
-- 结论：**需要同步，但不能放进 1.5.13 hotfix**；应在 Studio 收口后单独开 `sync/termide-0.50.0`，按「bump 流程」验收。Draft 状态，最终由 owner 决定。
+- `0.51.0` annotated tag object `05a9063617b08badddc19621d42ef0d05b328c41`，peeled commit `3a176eadf408b7fbfd71fe61fc42918cb2cc1b0b`（release 2026-11-30）。
+- `0.50.0` annotated tag object `10f0e1b0e676242f880ba9cf152e4162cbe62c4d`，peeled commit `a4feced82e683fa74cdecec87b772fb9edb951c6`（release 2026-11-16）。
+- GitHub compare `0.49.0...0.51.0` = **404 commits**，`files` 数组按 **300** 条截断（`truncated: true`，与 0.50 的 185 commits/300 files 一样是上限截断，不是完整清单）。
+- 本地逐树 diff（base `0.49.0` → `0.51.0`）= **613 个文件改动 + 92 条仅 0.51 有 + 20 条仅 0.49 有**（共 725 个路径条目）。
+- 30+ 条 Zeta 偏离（编辑器入口、Windows 盘符/卷名、panic 捕获、图标/资源、kitty 图形终端、OSC 8、CLI 品牌、LSP 候选链、ACP `zeta` provider 与 terminal bridge、clippy 修等）逐条重放，不能直接 archive 覆盖。
+- 结论：已完成三向重放与本地编译检查；叶二进制仍按发布流程在 bump 后单独构建（本轮不拷/不提交）。
 
 ## 出局方案(选型记录)
 
@@ -271,3 +272,23 @@ linux 叶子要在一个 **native checkout(clone)** 里构建(旧的 0.38.0 叶�
 - 叶二进制：**pending（未拷贝/未提交）**。尝试 `cargo build --release --locked -p termide --target x86_64-pc-windows-gnu`（干净树、`CARGO_TARGET_DIR=F:/zeta-target-leaf-049`）；release profile 的 `-C lto -C codegen-units=1` 在本机卡住：两个 rustc 自 20:12 起 15+ 分钟 CPU 不再增长，只留下 0 字节的 `termide-*.rcgu.o` / `termide_editor-*.rcgu.o`，从未生成 `F:/zeta-target-leaf-049/x86_64-pc-windows-gnu/release/termide.exe` 或 `termide-editor.exe`；已停止构建并杀掉卡住的 rustc，未伪造、未拷贝。mingw (`x86_64-w64-mingw32-gcc`、`windres`) 与 `nasm` 均在 PATH 上，Windows GNU `cargo check`/clippy 全绿；`termide/npm/ide-windows-x64/bin/termide.exe`、`editor/npm/editor-windows-x64/bin/termide-editor.exe` 仍是旧快照，需在 release 机器上重跑同一 recipe。Linux leaf 未构建（native copy 只做 check/test）。
 - 叶二进制 stamp 要求：`0.49.0`；免执行核对
   `grep -a -o -E '0\.49\.0 \([0-9a-f]{8}(-dirty)?\)' <leaf binary>`。
+
+## 0.51.0 bump（2026-12-07）
+
+- 上游：<https://github.com/termide/termide>，tag `0.51.0`（annotated `05a9063617b08badddc19621d42ef0d05b328c41`，解引用 commit `3a176eadf408b7fbfd71fe61fc42918cb2cc1b0b`，release 2026-11-30；`0.50.0` = `a4feced82e683fa74cdecec87b772fb9edb951c6`，release 2026-11-16）。同步日期 2026-12-07；开始前 `git ls-remote --tags ... 0.51.0 0.51.0^{}` 复核 tag 未移动。
+- 窗口：GitHub compare `0.49.0...0.51.0` = **404 commits**，compare API 的 `files` 数组 capped 300（`truncated: true`）；本地逐树 diff（base 0.49.0 → 0.51.0）= **613 改 + 92 仅新 + 20 仅旧**。0.50.0 与 0.51.0 分两次 release，本快照直接落到 0.51.0。
+- 重放方法：`temp/termide-bases/0.49.0` = base、当前树 = ours、`temp/termide-bases/0.51.0` = theirs，在独立三提交树（`temp/termide-merge`）内 `git merge --no-commit --no-ff`；**28 个内容/删除冲突**逐项解决，其余路径自动合并。Zeta-only 文件（`VENDOR.md`、`npm/`、`rustfmt.toml`、`crates/panel-ide/`、`cli_args.rs`、`hyperlink.rs`、`kitty.rs`、`reports.rs`、编辑入口、Windows 图标）全部保留。
+- Phase 1 主题修复：0.51 未改 `theme_dropdown.rs` / `menu_actions/{mod,settings}.rs` / `mouse/{submenu}.rs` / `mouse_handler.rs` / `state/src/ui.rs`，合并后仍无 `theme_preview_original`，主题列表导航只移动高亮，Enter/点击才应用（`c3d153f659` 行为保持不变）。
+- 冲突处置（28）：
+  - **取上游并重放 Zeta 补丁**：`crates/agent-acp/src/lib.rs`（0.51 删除了 client terminal 支持与内联测试，重放 `terminal/*` handler、`clientCapabilities.terminal=true`、`clientInfo=zetaide` 及 terminal 生命周期测试；保留 0.51 新的 `fs/*` 权限检查与 `serve_file`）、`crates/app/src/app/agent_panel.rs`（`provider="zeta"/"zetacode"` 的 `cmd /C zetacode acp` 分支、`build_provider` 占位、两个测试）、`crates/app/src/state.rs`（LSP 候选链解析）、`crates/config/src/settings.rs`（`zeta` provider 文档/`is_cli_provider`、`LspCandidate`/`candidates`、`default_lsp_servers -> crate::lsp::default_servers`，并与 0.51 的 `entries_with_removals`、`serialize_lsp_servers` 合并）、`crates/logger/src/lib.rs`（`LOG_FILE`/`file_path()`，适配 0.51 的 `default_path + file_override`）、`src/main.rs`（CLI 品牌、`Vec<String>` positional、`parse_positional_args`、`hosted_args(files)`、panic 报告 hook、`migrate_rootless_layouts` 移除、`open_cli_path_at`、`zetaide:` 标题、测试）。
+  - **取上游 + 恢复 Zeta 事件/处理**：`crates/core/src/event.rs`（0.51 删除 `OpenPath`/`GitCommit`/`SpellCheck`，`crates/panel-ide` 与终端 OSC 8 仍需要，恢复三个变体并保留 `line`/`col`）、`crates/app/src/app/event_handler/mod.rs`（恢复三个 match 臂）、`navigation.rs`（恢复 `event_open_path`，改用 0.51 的 `FileManager::navigate_to_file`）。
+  - **双方合并**：`crates/git/src/log_stream.rs`（0.51 的 `LogStream::spawn`/`search`/计数与我们的 `start_filtered(path)` 合并，`rev-list --count` 带 path）、`crates/panel-git-log/{lib,refresh}.rs`（0.51 的 find bar/`LogSearch` 与 per-file `file_filter` 并存，`L` 读下一批保留）、`crates/panel-terminal/src/{lib,mouse,terminal/mod,terminal/vt100_parser}.rs`（保留 OSC 8 超链接/OSC 0/2 标题/kitty 图形/`cell_px`/sidebar APC/`try_wait`/`send_bytes`/`new_with_shell_env`，同时采纳 0.51 的 OSC 133 shell marks、`Charset`、`legacy_key_bytes` 键编码、`mouse_report`、`title_changed` 和全屏程序键路由）、`build.rs`（0.51 的 Windows 版本资源 + Zeta 图标/`ZETA_DISPLAY_VERSION`）、`Cargo.toml`（0.51 workspace 依赖 + `termide-logger`）。
+  - **取上游**：`Cargo.lock`、`CHANGELOG.md`（保留顶部 `[Unreleased]` Zeta 段）、`crates/agent-mcp/src/server.rs`、`crates/agent-recall/src/sessions.rs`、`crates/app/src/app/bg_resource.rs`、`crates/ui/src/textarea.rs`、`crates/vfs/src/archive/iso.rs`、`crates/project/src/maintenance.rs`（0.51 的项目库测试改用 `project_id`）、`rust-toolchain.toml` 保持 Zeta 固定 `1.97.1`（上游写 `1.100.0`）。
+  - **删除**：`crates/project/src/atomic.rs`（0.51 删除该模块；我们的改动只是 Windows clippy `cfg(unix)` 门，已随上游删除；0.51 用 `crates/fsutil` 的原子写替代）。
+- 项目存储结构变化（0.50）：`projects/<name>-<hash>/` 单目录（`project.toml`/`trust.toml`/`owner.lock`/`logs/`/`buffers/`），旧的 `sessions/`、`trust/`、`locks/` 与路径镜像树由 `migrate.rs` 自动折叠。Zeta 偏离 33 的 `project_key` 保留卷名（供 `ai/sessions` 与 usage 路径区分 `D:`/`E:`），但**旧的 `migrate_rootless_layouts` 不再需要**：0.51 的 `migrate_tree` 已接管路径镜像布局，且布局不再用 `project_key`；本树只在注释/表中保留说明。项目库测试改由上游 `project_id` 断言。
+- 0.50/0.51 上游主要变化：0.50 的单目录项目库、文件管理器回收站、`--output stream-json` 耗时/用量、滚动回看行数设置、`max_agent_messages`、reasoning budget、帮助窗口（F1）、菜单不再预选；0.51 的 checklist、`task`/`fork` → `start_session` 与 `agents` → `sessions`、外部 agent 的 `--prompt`、git log `Ctrl+F` 过滤、`Ctrl+O` 折叠、git log 分支名修复、进程组/终端关闭、编辑器字素/换行/保存检查、MCP 会话重建、ACP `session/fork`、Perforce 插件本地化、Windows 安装器等。Zeta ACP 面只做编译/行为兼容：**不**跟进 `start_session` 工具重命名（`zetacode acp` 的 ACP 协议不变），**不**扩展 ACP 功能，保留 `provider="zeta"` 与 `terminal/*`。
+- 偏离 22（`send_ctrl_char` 的 Alt+Ctrl 和弦）被 0.51 的 `legacy_key_bytes` 语义覆盖：Alt 先发 `ESC`、Ctrl 映射控制字节，Alt+Ctrl 仍得到 `ESC` + 控制字节；旧私有方法已删，避免 `dead_code`。偏离 24/25/29（`try_wait`/`send_bytes`/`new_with_shell_env`）与 31（kitty/APC/cell_px/sidebar）原样保留。偏离 27 的盘符页在 0.51 的 `dir_tree.rs` 上重放（`starting_at_drives`/`drives`/Backspace 回盘符页），偏离 33 的布局迁移由 0.51 的 `migrate.rs` 接管，仅 `project_key` 保留卷名供会话目录使用。偏离 28/29 的品牌面、30 的图标、32 的 panic 捕获、35 的 `--version` 全部保留。
+- 0.51 新代码的 1.97.1 clippy/Windows 门：合并后按 1.97.1 重新检查；0.51 新增的 `codex_config`/`start_session`/search 等代码如触发本机 lint，按既有最小 scoped 修处理（见验证）。
+- 验证（2026-12-07）：Windows `cargo 1.97.1` 的 `cargo fmt --all -- --check` **通过**；WSL nightly `1.102.0-nightly` 的 `cargo check -p termide-app -p termide-ui-render -p termide-state`（worktree `termide/target`）**通过**，无警告。为解析 0.50/0.51 新依赖（如 `trash 5.3`、`winresource 0.1`）先跑过一次联网 `cargo metadata` 更新 `Cargo.lock`。未跑全 workspace 测试/未跑 clippy；不声称全绿。
+- 叶二进制：**pending（未拷贝/未提交）**，按「两个平台叶子二进制的重编配方」在发布前构建；stamp 要求 `0.51.0`，免执行核对
+  `grep -a -o -E '0\.51\.0 \([0-9a-f]{8}(-dirty)?\)' <leaf binary>`。

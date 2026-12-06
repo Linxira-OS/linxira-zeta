@@ -2,8 +2,12 @@
 name = "termide-modal"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Modal dialog system for termide"
-license = "MIT"
+publish = false
 
 [dependencies]
 # External

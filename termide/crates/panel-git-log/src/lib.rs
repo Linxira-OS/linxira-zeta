@@ -5,24 +5,24 @@
 mod actions;
 mod refresh;
 mod rendering;
+mod search;
 mod selection;
 
 use refresh::{GitLogRefreshResult, LogView, Reload};
 
-use std::any::Any;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::{buffer::Buffer, layout::Rect};
 
-use termide_config::{is_go_end, is_go_home, is_move_down, is_move_up, Config, KeyBinding};
+use termide_config::{is_go_end, is_go_home, is_move_down, is_move_up, Config};
 use termide_core::{
     CommandResult, HotkeyTable, Panel, PanelCommand, PanelEvent, PanelState, RenderContext,
     ThemeColors, WidthPreference,
 };
-use termide_git::{self as git, CommitInfo, LogStream, RepoManager};
-use termide_modal::ActiveModal;
+use termide_git::{self as git, CommitInfo, LogSearch, LogStream, RepoManager};
+use termide_modal::{ActiveModal, FindBar};
 use termide_state::PendingAction;
 use termide_theme::Theme;
 
@@ -119,8 +119,8 @@ pub struct GitLogPanel {
     modal_request: Option<(PendingAction, ActiveModal)>,
     /// Hotkey table for configurable keyboard shortcuts
     hotkeys: HotkeyTable,
-    /// Pointer of the last Arc<Config> used to build hotkeys (skip rebuild when unchanged)
-    last_config_ptr: usize,
+    /// The config the hotkeys were last built from.
+    last_config: termide_core::SeenArc<Config>,
     /// In-flight async refresh. While `Some`, the heavy
     /// `get_all_branches` / `get_log_with_graph` calls run on a worker
     /// thread; `tick()` swaps the result into place when ready.
@@ -129,6 +129,19 @@ pub struct GitLogPanel {
     /// single follow-up pass runs once it lands instead of stacking threads
     /// (and git subprocesses) per watcher event during a `.git` storm.
     refresh_pending: bool,
+    /// The find bar (`search` key), filtering the commits, while open
+    find_bar: Option<FindBar>,
+    /// Keys go to the find bar's input rather than to the commit list
+    find_input: bool,
+    /// What the commits are filtered by; `None` shows the whole history
+    search: Option<LogSearch>,
+    /// Commits of the history the search has looked at so far
+    scanned: usize,
+    /// A commit to select once the log has read that far: the one selected
+    /// when a search ended
+    seek: Option<String>,
+    /// The theme the find bar draws with, from the last `prepare_render`
+    theme: Option<Theme>,
 }
 
 /// Build HotkeyTable for the git log panel from config.
@@ -139,25 +152,15 @@ fn build_git_log_hotkey_table(config: &Config) -> HotkeyTable {
     t.insert("info", &kb.info);
     t.insert("view_diff", &kb.view_diff);
 
-    // open_external: shared config binding (file_manager.keybindings.open_external)
-    let fm_kb = &config.file_manager.keybindings;
-    if let Some(ref binding) = fm_kb.open_external {
-        let mut keys: Vec<String> = match binding {
-            KeyBinding::Single(s) => vec![s.clone()],
-            KeyBinding::Multiple(v) => v.clone(),
-        };
-        if !keys.iter().any(|k| k == "O") {
-            keys.push("O".into());
-        }
-        t.insert("open_external", &Some(KeyBinding::Multiple(keys)));
-    } else {
-        t.insert(
-            "open_external",
-            &Some(KeyBinding::Multiple(vec!["O".into(), "Alt+Enter".into()])),
-        );
-    }
+    // The file manager's binding, as configured: the git log opens a file
+    // outside as the file manager does (doc/en/keybindings.md).
+    t.insert(
+        "open_external",
+        &config.file_manager.keybindings.open_external,
+    );
 
-    t.insert("checkout", &kb.checkout);
+    t.insert("refresh", &kb.refresh);
+    t.insert("search", &kb.search);
     t
 }
 
@@ -203,9 +206,15 @@ impl GitLogPanel {
             unicode_graph: true,
             modal_request: None,
             hotkeys: HotkeyTable::default(),
-            last_config_ptr: 0,
+            last_config: termide_core::SeenArc::default(),
             refresh_rx: None,
             refresh_pending: false,
+            find_bar: None,
+            find_input: false,
+            search: None,
+            scanned: 0,
+            seek: None,
+            theme: None,
         };
         panel.refresh();
         panel
@@ -312,18 +321,41 @@ impl Panel for GitLogPanel {
 
     fn prepare_render(&mut self, theme: &Theme, config: &std::sync::Arc<Config>) {
         self.cached_theme = ThemeColors::from(theme);
+        self.theme = Some(*theme);
         self.vim_mode = config.general.vim_mode;
-        self.unicode_graph = config.git_log.unicode_graph;
-        let config_ptr = std::sync::Arc::as_ptr(config) as usize;
-        if self.last_config_ptr != config_ptr {
-            self.last_config_ptr = config_ptr;
+        // The rows are parsed for one graph style: another one, switched in
+        // the settings, reads the log again.
+        if self.unicode_graph != config.git_log.unicode_graph {
+            self.unicode_graph = config.git_log.unicode_graph;
+            if self.log_view.is_some() {
+                self.restart_log();
+            }
+        }
+        if self.last_config.changed(config) {
             self.hotkeys = build_git_log_hotkey_table(config);
         }
     }
 
     fn render(&mut self, area: Rect, buf: &mut Buffer, ctx: &RenderContext) {
-        self.last_area = area;
-        self.render_content(area, buf, ctx.is_focused, ctx.border_right_x);
+        // The find bar docks at the bottom, where every input in termide
+        // lives; the commits take the rows above it.
+        let mut list = area;
+        if let (Some(bar), Some(theme)) = (self.find_bar.as_mut(), self.theme.as_ref()) {
+            let bar_h = bar.height().min(area.height);
+            list.height = area.height - bar_h;
+            let bar_area = Rect {
+                y: area.y + list.height,
+                height: bar_h,
+                ..area
+            };
+            bar.render(bar_area, buf, theme, ctx.is_focused && self.find_input);
+        }
+        self.last_area = list;
+        self.render_content(list, buf, ctx.is_focused, ctx.border_right_x);
+    }
+
+    fn captures_escape(&self) -> bool {
+        self.find_bar.is_some()
     }
 
     fn close_popups(&mut self) {
@@ -335,6 +367,9 @@ impl Panel for GitLogPanel {
     }
 
     fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {
+        if let Some(result) = self.find_clipboard(&cmd) {
+            return result;
+        }
         match cmd {
             PanelCommand::Reload => {
                 self.is_stale = false;
@@ -406,7 +441,7 @@ impl Panel for GitLogPanel {
                     if !commit.hash.is_empty() {
                         let hash = commit.hash.clone();
                         let _ = termide_clipboard::copy(&hash);
-                        self.status_message = Some(format!("Copied: {}", hash));
+                        self.status_message = Some(termide_i18n::t().status_copied_fmt(&hash));
                     }
                 }
                 CommandResult::Handled(true)
@@ -442,26 +477,48 @@ impl Panel for GitLogPanel {
             events.push(PanelEvent::NeedsRedraw);
         }
         if self.poll_log() {
+            self.sync_find_status();
             events.push(PanelEvent::NeedsRedraw);
         }
         events
     }
 
     fn handle_key(&mut self, chord: termide_core::KeyChord) -> Vec<PanelEvent> {
-        // No text input here: every key is a shortcut, matched on the
-        // layout-normalized form so it works on a Cyrillic layout too.
-        let key = chord.canonical;
         // Clear status message on any key
         self.status_message = None;
-        // Any key but `End` itself stops reading to the end.
+        // Any key but `End` itself stops reading to the end, and the user
+        // moving on stops the wait for the commit a search ended on.
         self.follow_end = false;
-        let events = self.handle_key_inner(key);
+        self.seek = None;
+        // The find bar's input takes typed text; everything else is a
+        // shortcut, matched on the layout-normalized form so it works on a
+        // Cyrillic layout too.
+        let events = match self.find_key(chord) {
+            Some(events) => events,
+            None => self.handle_key_inner(chord.canonical),
+        };
         self.ensure_loaded();
+        self.sync_find_status();
         events
     }
 
     fn handle_mouse(&mut self, event: MouseEvent, panel_area: Rect) -> Vec<PanelEvent> {
         self.follow_end = false;
+        self.seek = None;
+        // What the find bar owns goes to it: a press on it, and a drag
+        // started there, which keeps selecting past its edges.
+        if let Some(bar) = self.find_bar.as_mut() {
+            if bar.mouse_hits(event) {
+                self.find_input = true;
+                let events = match bar.handle_mouse(event) {
+                    Some(action) => self.find_action(action),
+                    None => vec![PanelEvent::NeedsRedraw],
+                };
+                self.ensure_loaded();
+                self.sync_find_status();
+                return events;
+            }
+        }
         let events = self.handle_mouse_inner(event, panel_area);
         self.ensure_loaded();
         events
@@ -469,6 +526,7 @@ impl Panel for GitLogPanel {
 
     fn handle_scroll(&mut self, delta: i32, panel_area: Rect) -> Vec<PanelEvent> {
         self.follow_end = false;
+        self.seek = None;
         let events = self.handle_scroll_inner(delta, panel_area);
         self.ensure_loaded();
         events
@@ -478,14 +536,6 @@ impl Panel for GitLogPanel {
         self.repo_manager.current().map(|repo| PanelState::GitLog {
             repo_path: repo.to_path_buf(),
         })
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
     }
 
     fn get_working_directory(&self) -> Option<PathBuf> {
@@ -510,18 +560,20 @@ impl GitLogPanel {
             if self.hotkeys.matches("open_external", &key) {
                 return self.open_commit_external();
             }
-            if self.hotkeys.matches("checkout", &key) {
-                if let Some(commit) = self.selected_commit() {
-                    if !commit.hash.is_empty() {
-                        let t = termide_i18n::t();
-                        self.status_message = Some(format!(
-                            "Checkout {} {}",
-                            commit.hash,
-                            t.git_checkout_not_impl()
-                        ));
-                    }
-                }
+            if self.hotkeys.matches("refresh", &key) {
+                // The reloaded log is self-evident; no lingering status note.
+                self.refresh();
                 return vec![];
+            }
+            // On the commit list; in a selector the same keys open it.
+            if self.current_section == Section::Commits {
+                if self.hotkeys.matches("view_diff", &key) {
+                    return self.view_diff();
+                }
+                if self.hotkeys.matches("info", &key) {
+                    self.show_commit_info();
+                    return vec![];
+                }
             }
         }
 
@@ -639,14 +691,20 @@ impl GitLogPanel {
                             self.branch_dropdown_open = true;
                         }
                     }
+                    // `Space` reaches here only when rebound away from
+                    // `info`: on the commits it then does nothing.
                     Section::Commits => {
                         if key.code == KeyCode::Enter {
                             return self.view_diff();
-                        } else {
-                            // Space on commits shows commit info
-                            self.show_commit_info();
                         }
                     }
+                }
+            }
+            // Read the next batch without waiting to scroll near the end.
+            // Existing rows stay; the stream appends.
+            KeyCode::Char('L') => {
+                if self.load_older() {
+                    return vec![PanelEvent::NeedsRedraw];
                 }
             }
             // In the open repository tree, ←/→ close and open the folder under
@@ -656,20 +714,6 @@ impl GitLogPanel {
             }
             KeyCode::Right if self.repo_dropdown_open => {
                 self.set_repo_dir_open(self.dropdown_cursor, Some(true));
-            }
-            KeyCode::Char('d') => {
-                return self.view_diff();
-            }
-            // Read the next batch without waiting to scroll near the end.
-            // Existing rows stay; the stream appends.
-            KeyCode::Char('L') => {
-                if self.load_older() {
-                    return vec![PanelEvent::NeedsRedraw];
-                }
-            }
-            KeyCode::Char('r') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                // The reloaded log is self-evident; no lingering status note.
-                self.refresh();
             }
             _ => {}
         }
@@ -789,6 +833,7 @@ impl GitLogPanel {
                     if clicked_idx < self.commits.len() {
                         self.current_section = Section::Commits;
                         self.selected = clicked_idx;
+                        self.find_input = false;
                     }
                 }
             }

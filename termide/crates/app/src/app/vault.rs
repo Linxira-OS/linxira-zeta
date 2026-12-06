@@ -45,10 +45,13 @@ pub(crate) enum GitAuth {
 #[derive(Debug, Clone)]
 pub(crate) enum Request {
     /// A panel's refused login, answered by `PanelCommand::ProvideCredentials`.
+    /// With `key` it wants that SSH key's passphrase, and `origin` is the
+    /// key's (`origin::ssh_key`), so a passphrase serves every host.
     Panel {
         url: String,
         origin: String,
         user: Option<String>,
+        key: bool,
     },
     /// A git network operation, answered by running it again.
     Git {
@@ -79,7 +82,8 @@ pub(crate) enum GitTarget {
 impl Request {
     fn kind(&self) -> SecretKind {
         match self {
-            Request::Panel { .. } => SecretKind::Password,
+            Request::Panel { key: false, .. } => SecretKind::Password,
+            Request::Panel { key: true, .. } => SecretKind::SshPassphrase,
             Request::Git {
                 target: GitTarget::Https { .. },
                 ..
@@ -135,6 +139,9 @@ impl Request {
                 target: GitTarget::SshKey,
                 ..
             } => termide_i18n::t().vault_target_ssh_key().to_string(),
+            Request::Panel {
+                key: true, origin, ..
+            } => format!("{} {origin}", termide_i18n::t().vault_target_ssh_key()),
             _ => match self.user() {
                 Some(user) => format!("{user}@{}", self.origin()),
                 None => self.origin().to_string(),
@@ -206,6 +213,10 @@ pub(crate) struct VaultState {
     key_changes: VecDeque<ApiKeyChange>,
     /// The settings, put aside while a vault prompt shows.
     parked_settings: Option<Box<SettingsModal>>,
+    /// Logins refused while a question was on screen, oldest first: each
+    /// is answered — from the vault or by asking — once the screen is free,
+    /// so its panel or git operation is never left waiting.
+    waiting: VecDeque<(Request, CredentialAttempt)>,
 }
 
 impl Default for VaultState {
@@ -228,6 +239,7 @@ impl VaultState {
             key_waiters: Vec::new(),
             key_changes: VecDeque::new(),
             parked_settings: None,
+            waiting: VecDeque::new(),
         }
     }
 
@@ -238,7 +250,12 @@ impl VaultState {
             return Ok(None);
         };
         match &mut self.vault {
-            Some(v) => v.reload()?,
+            Some(v) => match v.reload() {
+                // Deleted (the way out of a forgotten master password):
+                // forget it, so the next save asks for a new master password.
+                Err(termide_secrets::Error::Gone) => self.vault = Vault::open(&path)?,
+                r => r?,
+            },
             None => self.vault = Vault::open(&path)?,
         }
         Ok(self.vault.as_mut())
@@ -307,16 +324,16 @@ impl VaultState {
     }
 }
 
-fn user_name(value: &dyn std::any::Any) -> Option<String> {
+fn user_name(value: &termide_modal::ModalOutput) -> Option<String> {
     value
-        .downcast_ref::<String>()
+        .get::<String>()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
 }
 
-fn secret(value: &dyn std::any::Any) -> Option<SecretText> {
+fn secret(value: &termide_modal::ModalOutput) -> Option<SecretText> {
     value
-        .downcast_ref::<String>()
+        .get::<String>()
         .filter(|s| !s.is_empty())
         .map(|s| SecretText::new(s.as_str()))
 }
@@ -337,8 +354,34 @@ impl App {
         if self.vault.lock_if_idle(idle) {
             log::info!("password vault locked after idle time");
         }
+        self.answer_waiting_requests();
         self.serve_api_keys();
         self.continue_key_changes();
+    }
+
+    /// Whether a prompt for a refused login must wait: another question —
+    /// a vault prompt among them — is on screen. Open settings do not count —
+    /// a vault prompt puts them aside and brings them back.
+    fn vault_prompt_must_wait(&self) -> bool {
+        let asking = self.state.is_asking()
+            && !matches!(self.state.pending_action, Some(PendingAction::Settings));
+        asking || self.vault.prompt.is_some()
+    }
+
+    /// Answer the logins that were refused while a question was open, now
+    /// that the screen is free.
+    fn answer_waiting_requests(&mut self) {
+        while !self.vault.waiting.is_empty() {
+            let free = self.state.active_modal.is_none()
+                || matches!(self.state.active_modal, Some(ActiveModal::Settings(_)));
+            if !free || self.vault.prompt.is_some() {
+                return;
+            }
+            if let Some((request, attempt)) = self.vault.waiting.pop_front() {
+                self.answer(request, attempt);
+                self.state.needs_redraw = true;
+            }
+        }
     }
 
     /// Lock the vault now (menu action).
@@ -350,6 +393,9 @@ impl App {
 
     fn vault_error(&mut self, e: &termide_secrets::Error) {
         log::warn!("password vault: {e}");
+        if matches!(e, termide_secrets::Error::Gone) {
+            self.vault.vault = None;
+        }
         self.state
             .set_error(termide_i18n::t().vault_error(&e.to_string()));
     }
@@ -365,16 +411,33 @@ impl App {
 
     // === Entry points ===
 
-    /// A panel's login to `url` was refused.
-    pub(super) fn event_credentials_required(&mut self, url: String, attempt: CredentialAttempt) {
-        let Some(parts) = origin::parse_url(&url) else {
-            log::warn!("credentials requested for an unparsable URL");
-            return;
-        };
-        let request = Request::Panel {
-            url,
-            origin: parts.origin,
-            user: parts.user,
+    /// A panel's login to `url` was refused; `key` is the encrypted SSH key
+    /// whose passphrase it wants, if that is what it wants.
+    pub(super) fn event_credentials_required(
+        &mut self,
+        url: String,
+        attempt: CredentialAttempt,
+        key: Option<PathBuf>,
+    ) {
+        let request = match key {
+            Some(path) => Request::Panel {
+                url,
+                origin: origin::ssh_key(&path),
+                user: None,
+                key: true,
+            },
+            None => {
+                let Some(parts) = origin::parse_url(&url) else {
+                    log::warn!("credentials requested for an unparsable URL");
+                    return;
+                };
+                Request::Panel {
+                    url,
+                    origin: parts.origin,
+                    user: parts.user,
+                    key: false,
+                }
+            }
         };
         self.answer(request, attempt);
     }
@@ -463,8 +526,17 @@ impl App {
     // === The flow ===
 
     /// Answer `request`, whose last login used `attempt`.
+    /// Over an open question, a request the unlocked vault cannot answer
+    /// waits (see [`Self::answer_waiting_requests`]) rather than replacing
+    /// that question with its prompt.
     fn answer(&mut self, request: Request, attempt: CredentialAttempt) {
-        if attempt == CredentialAttempt::Initial && self.vault.has_entry(&request) {
+        let stored = attempt == CredentialAttempt::Initial && self.vault.has_entry(&request);
+        if !(stored && self.vault.is_unlocked()) && self.vault_prompt_must_wait() {
+            log::debug!("a question is open; the password request waits behind it");
+            self.vault.waiting.push_back((request, attempt));
+            return;
+        }
+        if stored {
             self.fulfil_from_vault(request);
         } else {
             self.ask_password(request, attempt);
@@ -712,6 +784,7 @@ impl App {
                 url: stripped,
                 origin: parts.origin,
                 user: parts.user,
+                key: false,
             },
             secret: SecretText::new(password.as_str()),
             then: Some(AfterSave::StripBookmark { url, is_project }),
@@ -748,17 +821,17 @@ impl App {
         };
         if let Err(e) = result {
             self.state
-                .set_error(format!("Failed to save bookmarks: {e}"));
+                .set_error(termide_i18n::t().bookmarks_save_failed_fmt(&e.to_string()));
         }
     }
 
     /// A vault prompt was confirmed with `value`.
-    pub(super) fn vault_prompt_confirmed(&mut self, value: &dyn std::any::Any) {
+    pub(super) fn vault_prompt_confirmed(&mut self, value: &termide_modal::ModalOutput) {
         self.answer_vault_prompt(value);
         self.continue_key_changes();
     }
 
-    fn answer_vault_prompt(&mut self, value: &dyn std::any::Any) {
+    fn answer_vault_prompt(&mut self, value: &termide_modal::ModalOutput) {
         let Some(prompt) = self.vault.prompt.take() else {
             return;
         };
@@ -829,7 +902,7 @@ impl App {
                 None => self.ask_new_master(save, false),
             },
             Prompt::MoveBookmarkPassword { url, back } => {
-                let yes = value.downcast_ref::<bool>().copied().unwrap_or(false);
+                let yes = value.get::<bool>().copied().unwrap_or(false);
                 if yes {
                     self.move_bookmark_password(url, back.is_project);
                 }
@@ -1183,6 +1256,52 @@ mod tests {
     }
 
     #[test]
+    fn a_key_passphrase_request_addresses_the_keys_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.toml");
+        let mut state = VaultState::new(Some(path.clone()));
+        let fast = KdfParams {
+            m_cost: 64,
+            t_cost: 1,
+            p_cost: 1,
+        };
+        let key = dir.path().join("id_ed25519");
+        let mut vault = Vault::create(&path, "m", fast).unwrap();
+        vault
+            .put(
+                SecretKind::SshPassphrase,
+                &origin::ssh_key(&key),
+                None,
+                "pp",
+                None,
+            )
+            .unwrap();
+        let request = |url: &str| Request::Panel {
+            url: url.into(),
+            origin: origin::ssh_key(&key),
+            user: None,
+            key: true,
+        };
+        // One entry per key, whichever host asks for it.
+        for url in ["sftp://u@a/", "sftp://v@b/"] {
+            let r = request(url);
+            assert_eq!(r.kind(), SecretKind::SshPassphrase);
+            assert!(state.has_entry(&r));
+        }
+        assert!(request("sftp://u@a/")
+            .target_label()
+            .ends_with(&key.display().to_string()));
+        let password = Request::Panel {
+            url: "sftp://u@a/".into(),
+            origin: "sftp://a".into(),
+            user: Some("u".into()),
+            key: false,
+        };
+        assert_eq!(password.kind(), SecretKind::Password);
+        assert!(!state.has_entry(&password));
+    }
+
+    #[test]
     fn idle_lock_respects_limit() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("vault.toml");
@@ -1197,6 +1316,26 @@ mod tests {
         assert!(!state.lock_if_idle(Some(Duration::from_secs(3600))));
         assert!(state.is_unlocked());
         assert!(state.lock_if_idle(Some(Duration::ZERO)));
+        assert!(!state.is_unlocked());
+    }
+
+    #[test]
+    fn a_vault_deleted_while_open_is_forgotten() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.toml");
+        let mut state = VaultState::new(Some(path.clone()));
+        let fast = KdfParams {
+            m_cost: 64,
+            t_cost: 1,
+            p_cost: 1,
+        };
+        state.vault = Some(Vault::create(&path, "forgotten", fast).unwrap());
+        std::fs::remove_file(&path).unwrap();
+        // No vault: the next save asks for a new master password instead of
+        // re-creating the file under the forgotten one.
+        assert!(state.current().unwrap().is_none());
+        assert!(state.vault.is_none());
+        assert!(!path.exists());
         assert!(!state.is_unlocked());
     }
 }

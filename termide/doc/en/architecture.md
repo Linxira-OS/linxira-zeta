@@ -177,7 +177,7 @@ pub trait Panel {
 - ANSI color support
 - Resize handling
 
-**Journal** (`crates/panel-misc/src/journal.rs`)
+**Journal** (`crates/panel-misc/src/journal/`)
 - Application log viewer
 - Panel information
 - System resource monitoring
@@ -215,11 +215,10 @@ pub trait Panel {
 - Native image rendering (Kitty, iTerm2, Sixel protocols)
 - Fallback to Unicode block characters
 
-**Help** (`crates/panel-misc/src/help.rs`)
-- Dynamic help content generated from keybindings config
-- Pseudo-graphic tables with full-width layout
-- Scrollable with keyboard and mouse
-- Auto-closes when other panel opens
+**Help window** (`crates/modal/src/help.rs`) — a modal, not a panel
+- Dynamic help content generated from keybindings config (`crates/modal/src/help_content.rs`)
+- Opens on the section of the focused panel (sections name their panels)
+- Filtered by typed text; pseudo-graphic tables with full-width layout
 
 ### 3. Event Handling
 
@@ -276,7 +275,7 @@ Handles mouse input:
 - Click title area → Activate panel (double-click on file manager → directory picker)
 - **Drag title area** → Two-mode gesture:
   - Drop inside the source group's column → vertical resize (the divider above the dragged panel snaps to the cursor).
-  - Drop in another column or between columns → panel move: ghost follows cursor, drop zone is highlighted; release over another panel's header inserts into that group, between groups creates a new one. `Escape` cancels.
+  - Drop in another column or between columns → panel move: a thick line shows where the panel would land; release over another panel's header inserts into that group, between groups creates a new one. `Escape` cancels.
 
 **Panel Content:**
 - Clicks forwarded to `panel.handle_mouse()`
@@ -314,7 +313,7 @@ When modal is open, keyboard input goes to modal first. Escape closes modal.
 
 #### 4.1 Main Rendering
 
-**Location:** `crates/ui-render/src/layout.rs`
+**Location:** `src/ui.rs` (`render_layout_with_accordion`)
 
 Rendering flow:
 
@@ -361,7 +360,7 @@ Every panel with `height >= 2` draws its own complete border; two adjacent panel
 
 #### 4.2 Panel Rendering
 
-**Location:** `crates/ui-render/src/panel.rs`
+**Location:** `crates/ui-render/src/panel_rendering.rs`
 
 **Full panel (height ≥ 2 rows):**
 - Border with the `[≡]` action button and emoji + title (e.g. `[≡] 📁 Files`)
@@ -413,20 +412,29 @@ Most state is single-threaded (TUI runs on main thread). File system watcher use
 
 #### 5.2 Configuration
 
-**Location:** `crates/config/src/lib.rs`
+**Location:** `crates/config/src/settings.rs`
 
 User configuration loaded from TOML:
 
 ```rust
 pub struct Config {
-    pub general: GeneralSettings,         // Theme, language, icon_mode, vim_mode, keybindings
-    pub editor: EditorSettings,           // Tab size, word wrap, git diff, auto-indent
-    pub file_manager: FileManagerSettings, // Extended view width, keybindings
-    pub git_status: GitStatusSettings,    // Keybindings
-    pub terminal: TerminalSettings,       // Keybindings
-    pub lsp: LspSettings,                // LSP servers, completion, hover
-    pub logging: LoggingSettings,         // Log level, resource monitor interval
-    pub vfs: VfsSettings,                // VFS connection timeout
+    pub general: GeneralSettings,                  // General: theme, language, icon_mode, vim_mode, resource monitor interval, keybindings
+    pub editor: EditorSettings,                    // Tab size, word wrap, git diff, auto-indent, blame
+    pub file_manager: FileManagerSettings,         // Extended view width, directory sizes, keybindings
+    pub git_status: GitStatusSettings,             // Keybindings
+    pub git_diff: GitDiffSettings,                 // Keybindings
+    pub git_log: GitLogSettings,                   // Keybindings, Unicode graph
+    pub database: DatabaseSettings,                // Keybindings
+    pub viewer: ViewerSettings,                    // Keybindings
+    pub terminal: TerminalSettings,                // Shell, scrollback, shell integration, keybindings
+    pub lsp: LspSettings,                          // LSP servers, completion, hover
+    pub debug: DebugSettings,                      // Debugger launch settings
+    pub logging: LoggingSettings,                  // Log file, minimum level
+    pub vfs: VfsSettings,                          // VFS connection timeout
+    pub vault: VaultSettings,                      // Password vault auto-lock
+    pub highlight: HighlightSettings,              // Custom keyword languages
+    pub ai: AiSettings,                            // Model connections and the coding agent
+    pub plugins: BTreeMap<String, PluginSettings>, // Per-plugin switches and settings
 }
 ```
 
@@ -439,7 +447,7 @@ pub struct Config {
 
 **Location:** `crates/theme/src/lib.rs`
 
-**Built-in Themes:** 38 themes (Dracula, Nord, Monokai, Matrix, Pip-Boy, etc.)
+**Built-in Themes:** 44 themes (Dracula, Nord, Monokai, Matrix, Pip-Boy, etc.)
 
 **Custom Themes:** Load from `~/.config/termide/themes/*.toml`
 
@@ -496,7 +504,159 @@ crates/i18n/
 2. `LANG` / `LC_ALL` system variables
 3. Default to English
 
-### 8. Key Dependencies
+### 8. Project Layouts
+
+**Location:** `crates/project/src/lib.rs`
+
+Each project's panel layout is saved and restored (`ProjectLayout`):
+
+**Storage Location:** everything termide keeps for a project, but its agent
+sessions, lives in one flat directory per project
+(`crates/project/src/store.rs`):
+
+- Linux: `~/.local/share/termide/projects/<name>-<hash>/`
+- macOS: `~/Library/Application Support/termide/projects/<name>-<hash>/`
+
+`<name>` is the root's directory name reduced to `[A-Za-z0-9_-]`, `<hash>` 12
+hex digits of the root's canonical path, so no character of a path needs
+escaping. The root itself is read from `project.toml`, never from the name.
+
+```
+projects/<name>-<hash>/
+├── project.toml   # root = "/path"; [layout]
+├── trust.toml     # [ai.permissions] "allow always" rules; [approved]
+├── owner.lock     # held by the instance that has the project open
+├── owner.toml     # which instance that is
+├── logs/          # <date>-<time>.log, one per run, kept 24 hours
+└── buffers/       # <date>-<time>.txt, unsaved editor contents
+```
+
+The agent sessions stay under `ai/sessions/<project path>/`, beside the
+agents. A project lives as long as the user keeps it: deleting it from the
+Projects menu or the switcher (`F8`) removes its directory, and its agent
+sessions too when the user says so. Nothing is deleted by age but the logs; a
+directory left with nothing in it is dropped at startup.
+
+A delete or a move first claims the project's `owner.lock`, so a project open
+in another instance is never taken from under it, and the lock file goes last,
+still held.
+
+A data directory from before this layout — `sessions/`, or `projects/` as a
+tree mirroring the project paths with `session.toml`, `session-*.log` and
+`unsaved-*` files, plus the `trust/` and `locks/` trees — is folded into it on
+the first start; the **Journal** panel reports each move and any failure. An
+older termide running beside a newer one does not see the other's locks.
+
+**Features:**
+- Automatic layout save on exit
+- Panel layout restoration on startup
+- Project switching via the Projects menu
+- Projects whose root no longer exists are marked ✗ in the menu
+
+`project.toml` is replaced atomically (written to a temporary file, synced,
+renamed), as are the unsaved buffers, so a crash never leaves half a file. A
+`project.toml` that cannot be parsed — damaged, or written by a newer termide
+— is renamed to `project.toml.broken-<time>` and reported in the **Journal**;
+the project then opens in the default layout with its unsaved buffers
+recovered as editor panels, and the next save writes a fresh file without
+destroying the old one.
+
+**Layout File Format:**
+```toml
+root = "/home/user/project"
+
+[layout]
+focused_group = 0
+
+[[layout.panel_groups]]
+expanded_index = 1            # focused panel within the group
+width = 80                    # column width (None = auto-distribute)
+split_heights = [12, 6]       # per-panel heights (omitted when uncached)
+fullscreen_cache = [10, 8]    # heights to restore on Alt+F11 toggle-off
+
+[[layout.panel_groups.panels]]
+type = "file_manager"
+path_or_url = "/home/user/project"
+
+[[layout.panel_groups.panels]]
+type = "editor"
+path = "/home/user/project/main.rs"
+```
+
+A legacy `mode = "accordion"` field is still accepted on read and triggers a one-time migration to the fullscreen preset (current code never writes it).
+
+### 9. VFS (Remote Filesystems)
+
+**Location:** `crates/vfs/src/`
+
+A pure-Rust VFS layer makes remote servers look like local
+directories to the rest of the app. No native OpenSSL or libssh —
+SFTP runs on `russh` + `russh-sftp`, FTPS on `rustls`, SMB on `smb2`,
+NFSv3 on `nfs3_client`. Builds work
+statically on Alpine / musl.
+
+**Supported protocols:** `sftp://`, `ftp://`, `ftps://`, `smb://`,
+`nfs://`.
+
+**Key components:**
+- **`VfsProvider` trait** (`crates/vfs/src/traits.rs`) — abstract
+  filesystem API used by FileManager, file-ops, editor: `list_dir`,
+  `read_file`, `write_file`, `delete`, `upload`,
+  `upload_with_progress`, etc. Every call returns a `VfsOperation<T>`
+  whose receiver the caller polls — there is no blocking variant.
+- **`VfsManager`** (`crates/vfs/src/lib.rs`) — provider cache keyed
+  by `(scheme, host, port, user)`; evicts entries whose actor died.
+- **SFTP actor** (`crates/vfs/src/sftp/`) — a single tokio task
+  owns the `russh-sftp` session and handles small atomic commands
+  (`OpenRead` / `ReadChunk` / `WriteChunk` / `CloseHandle` / `Stat`
+  / `ListDir` / `MkdirRecursive` / …). Chunk loops live on the sync
+  worker side, polling pause/cancel between dispatches.
+- **SMB and NFS** (`crates/vfs/src/smb.rs`, `nfs.rs`) — async clients
+  driven on one shared tokio runtime (`rt.rs`). Their uploads and
+  downloads, a file or a whole tree, run in `chunked.rs` on a thread of
+  their own, a piece per blocking call, with progress, pause and cancel
+  between pieces.
+- **URL parsing** (`crates/vfs/src/url.rs`) — UTF-8 round-trip with
+  percent-decoded paths so non-ASCII filenames survive.
+- **Authentication** — SSH agent → `~/.ssh/config` `IdentityFile`
+  → default keys (`id_ed25519` / `id_rsa` / `id_ecdsa` / `id_dsa`)
+  → password, with all four selectable as explicit `AuthMethod`
+  variants for users who don't want the auto chain.
+
+**Cancel safety:** transfers cancel between chunks; partial files
+get a "Delete partial upload?" modal so the server doesn't keep
+stranded bytes. Same-connection renames stay server-side
+(no download-then-upload). See `doc/en/vfs.md` for the user view
+and `doc/en/operations.md` for the cancel flow.
+
+### 10. Password Vault
+
+**Location:** `crates/secrets/` (storage), `crates/app/src/app/vault.rs`
+(prompts and routing), `crates/core/src/credentials.rs` (contract).
+
+`termide-secrets` is a UI-free vault: one TOML file whose secrets are
+sealed to an X25519 public key, with the private key encrypted under an
+Argon2id-derived master key. Storing needs only the public key; reading
+needs the unlocked private key. Writes are read-modify-write under a lock
+file, then an atomic rename.
+
+Panels never see the vault. A panel whose login was refused emits
+`PanelEvent::CredentialsRequired { url, attempt }` with a password-free
+URL. The app answers in one of two ways:
+
+- from the vault, after asking for the master password if it is locked;
+- by asking the user.
+
+It then broadcasts `PanelCommand::ProvideCredentials` (or
+`CancelCredentials`), and the panel waiting for that URL takes it. On
+success the panel emits `CredentialsAccepted`, and only then is a password
+the user asked to keep written. Git network operations take the same path
+from the app side, recognised from git's stderr and retried through the
+askpass helper. The pending action of every vault prompt is a bare
+`PendingAction::Vault`; what the prompt is for, secrets included, stays in
+the app's `VaultState`. See `doc/en/passwords.md` for the user view.
+
+### 11. Key Dependencies
 
 **Ratatui** - Terminal UI framework
 - Widget-based rendering
@@ -516,7 +676,7 @@ crates/i18n/
 **Ropey** - Text buffer
 - Efficient line-based text storage
 - UTF-8 aware
-- Gap buffer internally
+- Rope (B-tree of text chunks) internally
 
 **Portable-pty** - PTY implementation
 - Cross-platform pseudo-terminal
@@ -598,131 +758,16 @@ lives.
 | FileManager subtree expand            | `crates/panel-file-manager/src/lib.rs` (`start_listing`)        | `poll_pending_expansions` from same path; placeholder rows show `…` until resolved |
 | FileManager per-entry git status      | `crates/panel-file-manager/src/git_status.rs`                   | `check_git_status_async`; `apply_git_statuses` reapplies if dir read raced ahead   |
 | Git status / log panel refresh        | `crates/panel-git-status/src/lib.rs`, `panel-git-log/src/lib.rs`| `poll_refresh` in each panel's `tick`                                              |
-| Git repo discovery (RepoManager)    | `crates/git/src/repo_manager.rs` (`spawn_repo_walk`)            | `RepoManager::poll` from git panel `tick`; nested repos and submodules to depth 3, repositories enclosing the project dropped once the walk lands |
+| Git repo discovery (RepoManager)    | `crates/git/src/repo_manager.rs` (`spawn_repo_walk`)            | `RepoManager::poll` from git panel `tick`; nested repos and submodules to depth 3, clones a repo ignores or does not track from one `git ls-files --others --directory`, repositories enclosing the project dropped once the walk lands |
 | Layout restore — panels in parallel   | `crates/app/src/layout_store.rs` (`construct_panel` per panel)| Joined synchronously after spawn so the slowest panel still gates the first frame  |
 | Watcher repo registration             | `crates/watcher/src/lib.rs` (`watch_repository`)                | `poll_pending` in app main loop; inotify installs chunked at `INSTALL_CHUNK`/tick, FSEvents (macOS) one recursive root watch with `.gitignore` filtering on delivery |
 | Directory size walk (wide-view)       | `crates/panel-file-manager/src/utils.rs` (`shared_dir_size_cache`) | Per-frame `try_recv` against shared cache; budget enforced per walk             |
 
 The SFTP/FTP backend uses a different pattern — a dedicated tokio
 runtime owns the connection and a chunk-as-command actor (see
-`crates/vfs/src/sftp.rs`). The sync worker drives the chunk loop and
+`crates/vfs/src/sftp/`). The sync worker drives the chunk loop and
 polls pause/cancel flags between dispatches, so a paused transfer
 leaves the actor free to serve other panels' metadata requests.
-
-### 8. Project Layouts
-
-**Location:** `crates/project/src/lib.rs`
-
-Each project's panel layout is saved and restored (`ProjectLayout`):
-
-**Storage Location:**
-- Linux: `~/.local/share/termide/projects/<project_path>/session.toml`
-- macOS: `~/Library/Application Support/termide/projects/<project_path>/session.toml`
-
-A data directory from before the rename, `sessions/`, is moved to `projects/`
-on the first start. Whatever an older termide writes to `sessions/` after that
-is folded into `projects/` on the next start, the newer of two copies of a file
-winning. The **Journal** panel reports each move and any failure.
-
-**Features:**
-- Automatic layout save on exit
-- Panel layout restoration on startup
-- Project switching via the Projects menu
-- Retention (`project_retention_days`) with automatic cleanup of old layouts
-
-The file keeps its historical name, `session.toml`. It is replaced atomically
-(written to a temporary file, synced, renamed), as are the backups of unsaved
-buffers beside it, so a crash never leaves half a file. A `session.toml` that
-cannot be parsed — damaged, or written by a newer termide — is renamed to
-`session.toml.broken-<time>` and reported in the **Journal**; the project then
-opens in the default layout with its unsaved buffers recovered as editor
-panels, and the next save writes a fresh file without destroying the old one.
-
-**Layout File Format:**
-```toml
-focused_group = 0
-
-[[panel_groups]]
-expanded_index = 1            # focused panel within the group
-width = 80                    # column width (None = auto-distribute)
-split_heights = [12, 6]       # per-panel heights (omitted when uncached)
-fullscreen_cache = [10, 8]    # heights to restore on Alt+F11 toggle-off
-
-[[panel_groups.panels]]
-type = "file_manager"
-path_or_url = "/home/user/project"
-
-[[panel_groups.panels]]
-type = "editor"
-path = "/home/user/project/main.rs"
-```
-
-A legacy `mode = "accordion"` field is still accepted on read and triggers a one-time migration to the fullscreen preset (current code never writes it).
-
-### 9. VFS (Remote Filesystems)
-
-**Location:** `crates/vfs/src/`
-
-A pure-Rust VFS layer makes remote servers look like local
-directories to the rest of the app. No native OpenSSL or libssh —
-SFTP runs on `russh` + `russh-sftp`, FTPS on `rustls`. Builds work
-statically on Alpine / musl.
-
-**Supported protocols:** `sftp://`, `ftp://`, `ftps://` (URL parsing
-also recognises `smb://` / `nfs://` but no provider is shipped yet).
-
-**Key components:**
-- **`VfsProvider` trait** (`crates/vfs/src/traits.rs`) — abstract
-  filesystem API used by FileManager, file-ops, editor: `list_dir`,
-  `read_file`, `write_file`, `delete`, `upload`,
-  `upload_with_progress`, etc. Every call returns a `VfsOperation<T>`
-  whose receiver the caller polls — there is no blocking variant.
-- **`VfsManager`** (`crates/vfs/src/lib.rs`) — provider cache keyed
-  by `(scheme, host, port, user)`; evicts entries whose actor died.
-- **SFTP actor** (`crates/vfs/src/sftp.rs`) — a single tokio task
-  owns the `russh-sftp` session and handles small atomic commands
-  (`OpenRead` / `ReadChunk` / `WriteChunk` / `CloseHandle` / `Stat`
-  / `ListDir` / `MkdirRecursive` / …). Chunk loops live on the sync
-  worker side, polling pause/cancel between dispatches.
-- **URL parsing** (`crates/vfs/src/url.rs`) — UTF-8 round-trip with
-  percent-decoded paths so non-ASCII filenames survive.
-- **Authentication** — SSH agent → `~/.ssh/config` `IdentityFile`
-  → default keys (`id_ed25519` / `id_rsa` / `id_ecdsa` / `id_dsa`)
-  → password, with all four selectable as explicit `AuthMethod`
-  variants for users who don't want the auto chain.
-
-**Cancel safety:** transfers cancel between chunks; partial files
-get a "Delete partial upload?" modal so the server doesn't keep
-stranded bytes. Same-connection renames stay server-side
-(no download-then-upload). See `doc/en/vfs.md` for the user view
-and `doc/en/operations.md` for the cancel flow.
-
-### 10. Password Vault
-
-**Location:** `crates/secrets/` (storage), `crates/app/src/app/vault.rs`
-(prompts and routing), `crates/core/src/credentials.rs` (contract).
-
-`termide-secrets` is a UI-free vault: one TOML file whose secrets are
-sealed to an X25519 public key, with the private key encrypted under an
-Argon2id-derived master key. Storing needs only the public key; reading
-needs the unlocked private key. Writes are read-modify-write under a lock
-file, then an atomic rename.
-
-Panels never see the vault. A panel whose login was refused emits
-`PanelEvent::CredentialsRequired { url, attempt }` with a password-free
-URL. The app answers in one of two ways:
-
-- from the vault, after asking for the master password if it is locked;
-- by asking the user.
-
-It then broadcasts `PanelCommand::ProvideCredentials` (or
-`CancelCredentials`), and the panel waiting for that URL takes it. On
-success the panel emits `CredentialsAccepted`, and only then is a password
-the user asked to keep written. Git network operations take the same path
-from the app side, recognised from git's stderr and retried through the
-askpass helper. The pending action of every vault prompt is a bare
-`PendingAction::Vault`; what the prompt is for, secrets included, stays in
-the app's `VaultState`. See `doc/en/passwords.md` for the user view.
 
 ## Future Architecture Considerations
 
@@ -745,10 +790,10 @@ the app's `VaultState`. See `doc/en/passwords.md` for the user view.
 ## Debugging Architecture
 
 **Log System:**
-- All logs written to `termide.log` in config directory
-- Levels: INFO, ERROR, DEBUG
+- Each run logs to its own file in the project's `logs/` directory, or to `[logging] file_path` (see the developer guide)
+- Levels: trace, debug, info, warn, error
 - Timestamp and component prefixes
-- Rotate logs to prevent unbounded growth
+- Logs older than 24 hours are removed at startup
 
 **Debug Panel:**
 - Live view of application state
@@ -773,16 +818,17 @@ the app's `VaultState`. See `doc/en/passwords.md` for the user view.
 - Permission checks before operations
 
 **Resource Limits:**
-- File size limit (100 MB) for editor
+- File size limit (50 MB) for editor
 - Scrollback buffer limit for terminal
-- Log rotation to prevent disk exhaustion
+- A log file past 10 MB is set aside as `<name>.1` and begun afresh
 
 **Untrusted projects:**
 A project's files come with the repository, so nothing in them decides what
 termide runs, where a key is sent, or how freely the agent acts.
 - `.termide/config.toml` passes through `config::layer_rules`: programs
   (debuggers, LSP servers, shell, browser), the log file, a connection's
-  address and key variable, the agent's mode and `allow` rules are dropped
+  address and key variable, the agent's mode and `allow` rules, the limit on
+  the messages agents pass one another and the vault's lock time are dropped
   from it; the settings modal shows those fields as global-only
 - Plugins live only in the global plugins directory; a project switches one
   within the mode the global config gives it
@@ -790,7 +836,8 @@ termide runs, where a key is sent, or how freely the agent acts.
   approved as they are configured (`agent_core::approvals`), and its agents
   start only in `plan` or `ask` and are never external ones
 - What the user decides for a project — approvals, "allow always" rules — is
-  kept under `trust/` in termide's data directory, never in the project
+  kept in the project's `trust.toml` in termide's data directory, never in
+  the project
 
 ## Conclusion
 

@@ -12,12 +12,12 @@ use termide_agent_core::{
     apply_tool_texts, build_system_prompt, discover_context_files, ensure_global_layout,
     permission_channel, AcpConfig, AcpFlavor, Agent, AgentDirs, AgentEvent, AssistantMessage,
     AutoDenyPrompter, Backend, BackendSetup, CancelToken, ChainedHooks, CompactionPolicy, Decision,
-    Failure, FailureKind, HostTools, IntentLog, LimitPolicy, Message, MessageOrigin, ModeHandle,
-    ModelChoice, ModelSpec, OriginKind, PermissionAnswer, PermissionHooks, PermissionRules,
-    PersistScope, PlanGuard, PromptOptions, Provider, Refusals, ReviewerSetup, Session,
-    SessionParent, SessionSummary, ShellOutput, ShellRunner, Spender, StreamEvent, ThinkingLevel,
-    Tool, ToolCall, ToolContext, ToolRegistry, ToolUpdate, Usage, UserMessage, DEFAULT_AGENT,
-    GLOBAL_AGENT_DIR, SESSIONS_DIR,
+    Failure, FailureKind, ForkSource, HostTools, IntentLog, LimitPolicy, Message, MessageOrigin,
+    ModeHandle, ModelChoice, ModelSpec, OriginKind, PermissionAnswer, PermissionHooks,
+    PermissionRules, PersistScope, PlanGuard, PromptOptions, Provider, Refusals, ReviewerSetup,
+    Session, SessionParent, SessionSummary, ShellOutput, ShellRunner, SideModels, Spender,
+    StreamEvent, ThinkingLevel, Tool, ToolCall, ToolContext, ToolRegistry, ToolUpdate, Usage,
+    UserMessage, DEFAULT_AGENT, GLOBAL_AGENT_DIR, SESSIONS_DIR,
 };
 use termide_agent_hooks::CommandHooks;
 use termide_agent_mcp::{Connections, TokenStore};
@@ -26,8 +26,10 @@ use termide_agent_providers::{
 };
 use termide_agent_recall::{PanelDir, RecallSetup, RecallTool, RepoFinder, Solver, TimeLimits};
 use termide_agent_tools::{
-    builtin_tools, JobsTool, OwnTasks, QuestionTool, ShellTool, SkillTool, SubagentOutcome,
-    SubagentRun, SubagentTask, SuggestCommandTool, TaskTool, TerminalsTool,
+    builtin_tools, ForkedTask, JobsTool, OwnTasks, QuestionTool, SessionContext, SessionReply,
+    SessionRequest, SessionShow, ShellTool, SkillTool, StartSession, StartSessionTool,
+    SubagentOutcome, SubagentTask, SuggestCommandTool, SuggestGoalTool, SuggestLoopTool,
+    TerminalsTool,
 };
 use termide_agent_web::{web_tools, Web, WebConfig};
 use termide_config::{AiSettings, Connection, WebSettings};
@@ -45,7 +47,11 @@ mod debug_tool;
 pub(in crate::app) use debug_tool::Waiter as DebugWaiter;
 mod headless;
 pub(crate) mod live;
+mod lsp_check;
+pub(in crate::app) use lsp_check::LspChecks;
 mod peers;
+mod snippets;
+pub(in crate::app) use snippets::SnippetSources;
 pub(crate) mod terminals;
 pub use headless::{run_agent_headless, run_recall, HeadlessOutput};
 pub(super) use peers::same_dir;
@@ -55,24 +61,27 @@ impl App {
     /// one, so several agents can work in a project at once. Reports an
     /// error instead of opening when there is no connection to run on.
     pub(in crate::app) fn handle_open_agent(&mut self) -> Result<()> {
-        self.close_help_panels();
+        // Like a new terminal, the agent works where the focused panel is
+        // (a file manager's directory, an editor's file); the project root
+        // when the panel has no directory of its own.
+        let cwd = self
+            .layout_manager
+            .active_panel_mut()
+            .and_then(|p| p.get_working_directory())
+            .unwrap_or_else(|| self.state.project_root.clone());
+        self.open_agent_in(cwd)
+    }
 
+    /// Open a new agent panel working in `cwd`, its banner listing the
+    /// sessions filed for that directory.
+    pub(in crate::app) fn open_agent_in(&mut self, cwd: PathBuf) -> Result<()> {
         let settings = self.state.config.ai.clone();
         if usable_connection(&settings).is_none() {
             let t = termide_i18n::t();
             self.show_error_modal(t.agent_not_configured().to_string());
             return Ok(());
         }
-
-        // Like a new terminal, the agent works where the focused panel is
-        // (a file manager's directory, an editor's file); the project root
-        // when the panel has no directory of its own.
         let project_root = self.state.project_root.clone();
-        let cwd = self
-            .layout_manager
-            .active_panel_mut()
-            .and_then(|p| p.get_working_directory())
-            .unwrap_or_else(|| project_root.clone());
         let panel = AgentPanel::new(agent_setup(
             &settings,
             cwd,
@@ -90,55 +99,204 @@ impl App {
     /// and is not touched, so both go on working the conversation apart, each
     /// writing its own log. The copy carries the agent and model its log
     /// recorded, as any reopened session does, and a name of its own so the
-    /// two are told apart in the picker.
-    pub(in crate::app) fn fork_agent_session(&mut self, source: &Path, cwd: &Path) -> Result<()> {
+    /// two are told apart in the picker. With `focus`, the copy is compacted
+    /// on it once it opens.
+    pub(in crate::app) fn fork_agent_session(
+        &mut self,
+        source: &Path,
+        cwd: &Path,
+        focus: Option<String>,
+    ) -> Result<()> {
+        if let Err(error) = self.open_fork(source, cwd, focus, None, None) {
+            self.show_error_modal(error);
+        }
+        Ok(())
+    }
+
+    /// Copy the log at `source` and open the copy in a new panel working in
+    /// `cwd`, compacted on `focus` when given: the new session's id and its
+    /// panel's number, or why it was not opened. `handover` is a fork the
+    /// agent asked for with its `start_session` call: the copy, made in the middle of
+    /// the run that call is part of, is brought to rest first — the call
+    /// answered as the one that made the fork — and then takes the part of
+    /// the work handed over as its first request.
+    ///
+    /// When the source runs on an external agent's session that the agent
+    /// can branch, the copy runs on a branch of it rather than being told the
+    /// conversation anew, so what the agent has cached of it serves the copy
+    /// too. `opened` is dropped once the copy has its session, however it
+    /// got one.
+    pub(in crate::app) fn open_fork(
+        &mut self,
+        source: &Path,
+        cwd: &Path,
+        focus: Option<String>,
+        handover: Option<Handover>,
+        opened: Option<std::sync::mpsc::Sender<()>>,
+    ) -> Result<(String, u64), String> {
         let t = termide_i18n::t();
-        let source_session = match Session::open(source) {
-            Ok(session) => session,
-            Err(error) => {
-                log::warn!("cannot open {}: {error}", source.display());
-                self.show_error_modal(t.agent_notice_cannot_fork_fmt(&error.to_string()));
-                return Ok(());
-            }
-        };
-        let name = fork_name(&source_session);
-        let copy = match source_session.fork(cwd, name.as_deref()) {
-            Ok(path) => path,
-            Err(error) => {
+        let source_session = Session::open(source).map_err(|error| {
+            log::warn!("cannot open {}: {error}", source.display());
+            t.agent_notice_cannot_fork_fmt(&error.to_string())
+        })?;
+        let name = fork_name(
+            &source_session,
+            handover.as_ref().map(|handover| handover.title.as_str()),
+        );
+        let copy = source_session.fork(cwd, name.as_deref()).map_err(|error| {
+            log::warn!(
+                "cannot fork the agent session {}: {error}",
+                source.display()
+            );
+            t.agent_notice_cannot_fork_fmt(&error.to_string())
+        })?;
+        // What goes wrong from here leaves a copy no one has open, so it goes
+        // back the way it came.
+        let discard_copy = |error: String| {
+            if let Err(error) = std::fs::remove_file(&copy) {
                 log::warn!(
-                    "cannot fork the agent session {}: {error}",
-                    source.display()
+                    "cannot remove the unused session copy {}: {error}",
+                    copy.display()
                 );
-                self.show_error_modal(t.agent_notice_cannot_fork_fmt(&error.to_string()));
-                return Ok(());
             }
+            error
         };
+        let first = match handover {
+            Some(Handover { call, first, .. }) => {
+                settle_fork(&copy, &call, FORKED_RESULT)
+                    .map_err(|error| discard_copy(t.agent_notice_cannot_fork_fmt(&error)))?;
+                Some(first)
+            }
+            None => None,
+        };
+        let fork_from = fork_source(&source_session, cwd, opened);
         let settings = self.state.config.ai.clone();
-        if let Some(panel) = restore_agent_panel(
+        let Some(mut panel) = restore_numbered_agent_panel(
             &settings,
+            &self.project_root,
             cwd.to_path_buf(),
             Some(copy.clone()),
             None,
             AgentSetupState::default(),
-        ) {
-            self.add_panel(Box::new(panel));
-            self.auto_save_layout();
-            return Ok(());
-        }
-        // No connection to run on: the copy is a session no one has open, so
-        // it goes back the way it came.
-        if let Err(error) = std::fs::remove_file(&copy) {
-            log::warn!(
-                "cannot remove the unused session copy {}: {error}",
-                copy.display()
-            );
-        }
-        self.show_error_modal(t.agent_not_configured().to_string());
-        Ok(())
+            None,
+            fork_from,
+        ) else {
+            return Err(discard_copy(t.agent_not_configured().to_string()));
+        };
+        panel.start_fork(focus, first);
+        let opened = (panel.session_id().unwrap_or_default(), panel.panel_id());
+        self.add_panel(Box::new(panel));
+        self.auto_save_layout();
+        Ok(opened)
     }
 }
 
+/// The external agent's session a fork of `source` working in `cwd`
+/// branches off: the one the source runs on, when it still does. The agent
+/// keeps its sessions by directory, so a copy working elsewhere opens one of
+/// its own there.
+fn fork_source(
+    source: &Session,
+    cwd: &Path,
+    opened: Option<std::sync::mpsc::Sender<()>>,
+) -> Option<ForkSource> {
+    source
+        .external_session()
+        .filter(|_| source.header().cwd == cwd)
+        .map(|session| ForkSource { session, opened })
+}
+
+/// A fork the agent asked for: the id of its `start_session` call, the part of the
+/// work the fork takes over, as the agent's message, and the name the copy
+/// takes for it.
+pub(in crate::app) struct Handover {
+    pub call: String,
+    pub first: UserMessage,
+    pub title: String,
+}
+
+/// What the copy's log answers the `start_session` call with, in place of
+/// the result the session it was copied from gets.
+const FORKED_RESULT: &str = "This session is the fork this call made: a copy of the \
+     conversation in a panel of its own. The part of the work it takes over comes next. \
+     Nothing goes back to the session it was copied from, which carries on with the rest; \
+     you work on with the user here.";
+
+/// [`FORKED_RESULT`] for a fork run out of sight whose answer goes back to
+/// the session it was copied from.
+const FORKED_REPORTING: &str = "This session is the fork this call made: a copy of the \
+     conversation, run out of sight. The part of the work it takes over comes next; your \
+     final message is its answer, and goes back to the session it was copied from, which \
+     carries on with the rest.";
+
+/// [`FORKED_RESULT`] for a fork run out of sight whose answer goes nowhere.
+const FORKED_SILENT: &str = "This session is the fork this call made: a copy of the \
+     conversation, run out of sight. The part of the work it takes over comes next. Nothing \
+     goes back to the session it was copied from, which carries on with the rest.";
+
+/// Bring the copy at `copy` to rest where the run that forked it stood: the
+/// call `call` answered with `result` as the one that made the fork, any
+/// other call of that reply as one the fork does not run, and the run ended.
+fn settle_fork(copy: &Path, call: &str, result: &str) -> Result<(), String> {
+    let mut session = Session::open_exclusive(copy).map_err(|error| error.to_string())?;
+    session
+        .settle(|open| {
+            if open.id == call {
+                termide_agent_core::ToolResultMessage::text(open, result)
+            } else {
+                termide_agent_core::ToolResultMessage::error(
+                    open,
+                    "not run: the session was forked before this call ran",
+                )
+            }
+        })
+        .map_err(|error| error.to_string())
+}
+
 impl App {
+    /// Copy the session of panel `from` into a log of its own for a fork run
+    /// out of sight, named after `title` and naming `parent` as the session
+    /// that started it: the copy's path, brought to rest with the call
+    /// answered as the one that made the fork. `report`: its answer goes back.
+    pub(in crate::app) fn copy_for_agent(
+        &mut self,
+        from: Option<u64>,
+        parent: SessionParent,
+        title: &str,
+        report: bool,
+    ) -> Result<PathBuf, String> {
+        let source = self
+            .layout_manager
+            .iter_all_panels_mut()
+            .filter_map(|panel| panel.downcast_mut::<AgentPanel>())
+            .find(|panel| Some(panel.panel_id()) == from)
+            .ok_or("the panel this call comes from is gone")?;
+        // The reply that made this call may still wait among the runtime's
+        // events: applied now, the copy holds it.
+        source.flush_runtime();
+        let path = source
+            .session_path()
+            .ok_or("this session keeps no log to copy")?
+            .to_path_buf();
+        let cwd = source.cwd().to_path_buf();
+        let source = Session::open(&path).map_err(|error| error.to_string())?;
+        let name = fork_name(&source, Some(title));
+        let call = parent.call.clone();
+        let copy = source
+            .fork_delegate(&cwd, name.as_deref(), parent)
+            .map_err(|error| format!("cannot copy this session: {error}"))?;
+        let result = if report {
+            FORKED_REPORTING
+        } else {
+            FORKED_SILENT
+        };
+        settle_fork(&copy, &call, result).map_err(|error| {
+            let _ = std::fs::remove_file(&copy);
+            format!("cannot copy this session: {error}")
+        })?;
+        Ok(copy)
+    }
+
     /// The banner of a fresh agent panel asked to work elsewhere: let the
     /// user pick the directory, starting from the one it works in.
     pub(in crate::app) fn ask_agent_cwd(&mut self, session: Option<PathBuf>, cwd: PathBuf) {
@@ -161,18 +319,28 @@ impl App {
     /// its tools, agents, hooks and shell all come from where it works.
     pub(in crate::app) fn handle_change_agent_cwd(
         &mut self,
-        value: Box<dyn std::any::Any>,
+        value: termide_modal::ModalOutput,
         session: Option<&Path>,
         cwd: &Path,
     ) -> Result<()> {
-        let Some(new_cwd) = value.downcast_ref::<PathBuf>() else {
+        let Some(new_cwd) = value.get::<PathBuf>() else {
             return Ok(());
         };
         if new_cwd == cwd {
             return Ok(());
         }
         // A modal moves no focus, so the panel that asked is the focused one;
-        // checked all the same, as nothing else may be replaced.
+        // checked all the same, as nothing else may be replaced. The log is
+        // compared with the panel's own: its saved state leaves out a log
+        // nothing was sent in, which is every log a panel that may move holds.
+        let same_session = self
+            .layout_manager
+            .active_panel()
+            .and_then(|panel| panel.downcast_ref::<AgentPanel>())
+            .is_some_and(|panel| panel.session_path() == session);
+        if !same_session {
+            return Ok(());
+        }
         let (agent, setup) = match self
             .layout_manager
             .active_panel_mut()
@@ -180,10 +348,10 @@ impl App {
         {
             Some(termide_core::PanelState::Agent {
                 cwd: active_cwd,
-                session: active_session,
                 agent,
                 setup,
-            }) if active_cwd == cwd && active_session.as_deref() == session => (agent, setup),
+                ..
+            }) if active_cwd == cwd => (agent, setup),
             _ => return Ok(()),
         };
         let settings = self.state.config.ai.clone();
@@ -209,11 +377,18 @@ impl App {
         let number = self
             .layout_manager
             .active_panel()
-            .and_then(|panel| panel.as_any().downcast_ref::<AgentPanel>())
+            .and_then(|panel| panel.downcast_ref::<AgentPanel>())
             .map(AgentPanel::panel_id);
-        let Some(panel) =
-            restore_numbered_agent_panel(&settings, new_cwd.clone(), moved, agent, setup, number)
-        else {
+        let Some(panel) = restore_numbered_agent_panel(
+            &settings,
+            &self.project_root,
+            new_cwd.clone(),
+            moved,
+            agent,
+            setup,
+            number,
+            None,
+        ) else {
             return Ok(());
         };
         // The old panel lets its log go; it finds the file moved, and an
@@ -242,16 +417,13 @@ impl App {
 /// one session twice gives two different names without either panel having to
 /// remember the other. Two forks cannot race for one number: this runs on the
 /// app's main thread, which is the only place a fork is made.
-fn fork_name(source: &Session) -> Option<String> {
+///
+/// `title` is the name the agent gave a fork it asked for: the copy takes it
+/// as it is, and with a counter only when another session there has it.
+fn fork_name(source: &Session, title: Option<&str>) -> Option<String> {
     if source.is_empty() {
         return None;
     }
-    // A name forked before keeps its counter, so the next one counts on from
-    // it rather than starting again at two.
-    let base = match source.name() {
-        Some(name) => strip_fork_suffix(name).to_string(),
-        None => SessionSummary::from(source).label(),
-    };
     let taken: Vec<String> = source
         .path()
         .parent()
@@ -262,53 +434,93 @@ fn fork_name(source: &Session) -> Option<String> {
                 .collect()
         })
         .unwrap_or_default();
+    let title = title.map(str::trim).filter(|title| !title.is_empty());
+    if let Some(title) = title.filter(|title| !taken.iter().any(|name| name == title)) {
+        return Some(title.to_string());
+    }
+    // A name forked before keeps its counter, so the next one counts on from
+    // it rather than starting again at two.
+    let base = match title {
+        Some(title) => Session::split_fork_counter(title).0.to_string(),
+        None => match source.name() {
+            Some(name) => Session::split_fork_counter(name).0.to_string(),
+            None => SessionSummary::from(source).label(),
+        },
+    };
     (2..)
         .find(|n| !taken.iter().any(|name| name == &format!("{base} ({n})")))
         .map(|n| format!("{base} ({n})"))
 }
 
-/// A name's fork counter taken off: `Refactor (2)` → `Refactor`, so the next
-/// fork of it is `Refactor (3)`. Only the suffix this code writes counts as a
-/// counter — digits in brackets after a space, two or more — so a name the
-/// user gave, `work (draft)` or `fix (1)`, keeps its brackets.
-fn strip_fork_suffix(name: &str) -> &str {
-    let trimmed = name.trim_end();
-    let Some(head) = trimmed.strip_suffix(')') else {
-        return name;
-    };
-    let Some((before, counter)) = head.rsplit_once('(') else {
-        return name;
-    };
-    match counter.parse::<usize>() {
-        Ok(n) if n >= 2 && before.ends_with(' ') => before.trim_end(),
-        _ => name,
+/// How long a fork's name runs, in characters, when it comes from the first
+/// line of the request the agent handed over.
+const FORK_TITLE_CHARS: usize = 48;
+
+/// The name of a fork the agent asked for: the `title` it gave, or else the
+/// first line of the part of the work it handed over, cut short — so the
+/// panel says what that copy is doing rather than repeating the name of the
+/// session it came from.
+fn fork_title(title: Option<&str>, prompt: &str) -> String {
+    if let Some(title) = title.map(str::trim).filter(|title| !title.is_empty()) {
+        return title.split_whitespace().collect::<Vec<_>>().join(" ");
     }
+    let line = prompt
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or_default();
+    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= FORK_TITLE_CHARS {
+        return line;
+    }
+    let cut: String = line.chars().take(FORK_TITLE_CHARS - 1).collect();
+    // Cut at the last word that fits, when there is one to cut at.
+    let cut = match cut.rsplit_once(' ') {
+        Some((words, _)) if !words.is_empty() => words,
+        _ => cut.as_str(),
+    };
+    format!("{}…", cut.trim_end())
 }
 
 /// Rebuild an agent panel saved in a project layout. `None` when there is
 /// no connection to run on any more; a session log that has gone missing starts a
 /// fresh session in the same project — on the `setup` saved for it when
 /// nothing was sent in it —, an agent definition that has gone missing falls
-/// back to the default one.
+/// back to the default one. `project_root` is the project the panel
+/// belongs to, which may lie above `cwd`.
 pub(crate) fn restore_agent_panel(
     settings: &AiSettings,
+    project_root: &Path,
     cwd: PathBuf,
     session: Option<PathBuf>,
     agent: Option<String>,
     setup: AgentSetupState,
 ) -> Option<AgentPanel> {
-    restore_numbered_agent_panel(settings, cwd, session, agent, setup, None)
+    restore_numbered_agent_panel(
+        settings,
+        project_root,
+        cwd,
+        session,
+        agent,
+        setup,
+        None,
+        None,
+    )
 }
 
 /// [`restore_agent_panel`] for a panel taking the place of the one numbered
 /// `panel_id`, whose number it keeps; `None` gives it a number of its own.
+/// `fork_from` is the agent's session a fork's copy branches off.
+#[allow(clippy::too_many_arguments)]
 fn restore_numbered_agent_panel(
     settings: &AiSettings,
+    project_root: &Path,
     cwd: PathBuf,
     session: Option<PathBuf>,
     agent: Option<String>,
     setup: AgentSetupState,
     panel_id: Option<u64>,
+    fork_from: Option<ForkSource>,
 ) -> Option<AgentPanel> {
     if usable_connection(settings).is_none() {
         log::warn!("agent panel not restored: no [ai.connections] entry to run on");
@@ -345,12 +557,9 @@ fn restore_numbered_agent_panel(
             &setup,
         )
     });
-    // termide's project root is its working directory, which follows the
-    // current project; the layout restore runs off the App, so read it from
-    // the same source.
-    let project_root = std::env::current_dir().unwrap_or_else(|_| cwd.clone());
-    let mut panel_setup = agent_setup(settings, cwd, &project_root, agent, session);
+    let mut panel_setup = agent_setup(settings, cwd, project_root, agent, session);
     panel_setup.panel_id = panel_id;
+    panel_setup.fork_from = fork_from;
     Some(AgentPanel::new(panel_setup))
 }
 
@@ -427,7 +636,7 @@ struct FsCatalog {
     /// The project's approved launches: its servers and hooks start only
     /// once approved.
     approvals: termide_agent_core::approvals::Approvals,
-    /// Builds and runs a named agent as a subagent for the `task` tool;
+    /// Builds and runs a named agent as a subagent for the `start_session` tool;
     /// set once the provider and settings are known.
     subagents: Option<Arc<Subagents>>,
     /// The web tools' service; set once the settings are known.
@@ -636,7 +845,10 @@ impl AgentCatalog for FsCatalog {
             return None;
         }
         let definition = self.dirs.agent(name);
-        // An external agent brings its own tools; ours would only confuse it.
+        // An external agent is offered the same tools as the built-in one,
+        // as a CLI connection's agent is: its backend serves it those its
+        // program takes in place of, or beside, its own (none at all to a
+        // generic one).
         let backend: Option<BackendFactory> = definition.spec.acp.clone().map(|config| {
             let agent = name.to_string();
             Arc::new(move |setup: termide_agent_core::BackendSetup| {
@@ -644,50 +856,47 @@ impl AgentCatalog for FsCatalog {
                     .map(|runtime| Box::new(runtime) as Box<dyn termide_agent_core::Backend>)
             }) as BackendFactory
         });
-        let mut tools = if backend.is_some() {
-            termide_agent_core::ToolRegistry::new()
-        } else {
-            base_tools(&self.dirs, self.web.as_ref(), self.recall.as_ref())
+        let mut tools = base_tools(&self.dirs, self.web.as_ref(), self.recall.as_ref(), true);
+        // Someone watches the panel's agent to answer its questions, to
+        // confirm a command it is offered and to start a goal or a loop it
+        // offers. A subagent gets `question` alone, and only when its parent
+        // has a user to answer it; headless mode builds its tools without them.
+        tools.insert(Arc::new(QuestionTool));
+        tools.insert(Arc::new(SuggestCommandTool));
+        tools.insert(Arc::new(SuggestGoalTool));
+        tools.insert(Arc::new(SuggestLoopTool));
+        // The agents of the other panels are there to write to.
+        for tool in peers::peer_tools(name, &self.project_root) {
+            tools.insert(tool);
+        }
+        // The debugger, driven as the user drives it in the debug panel.
+        tools.insert(debug_tool::debug_tool(&self.project_root));
+        // `start_session` lets this agent hand work to the others or to a
+        // copy of its session, and its `tools` list can leave it out like
+        // any other capability; a lone agent delegates to a copy of itself.
+        // Never for a subagent (no nesting: the subagent build path adds no
+        // `start_session`).
+        let start = SessionStarter {
+            runner: self.subagents.clone(),
+            project_root: self.project_root.clone(),
+            caller: name.to_string(),
+            external: backend.is_some(),
         };
-        // Someone watches the panel's agent to answer its questions and to
-        // confirm a command it is offered; a subagent and headless mode build
-        // their tools without either.
-        if backend.is_none() {
-            tools.insert(Arc::new(QuestionTool));
-            tools.insert(Arc::new(SuggestCommandTool));
-            // The agents of the other panels are there to write to.
-            for tool in peers::peer_tools(name, &self.project_root) {
-                tools.insert(tool);
-            }
-            // The debugger, driven as the user drives it in the debug panel.
-            tools.insert(debug_tool::debug_tool(&self.project_root));
-        }
-        // The `task` tool lets this agent hand work to the others, and its
-        // `tools` list can leave it out like any other capability; a lone
-        // agent delegates to a copy of itself. Never for an external
-        // agent (it drives its own tools) or a subagent (no nesting: the
-        // subagent build path adds no task tool).
-        if let Some(subagents) = &self.subagents {
-            if backend.is_none() {
-                let delegates = self.delegatable();
-                if !delegates.is_empty() {
-                    let runner = Arc::clone(subagents);
-                    let caller = name.to_string();
-                    let run: SubagentRun = Arc::new(move |task, ctx, cancel, on_update| {
-                        if task.background {
-                            return runner.start_background(&caller, task, ctx).into();
-                        }
-                        runner.run_detachable(&caller, task, ctx, cancel, on_update)
-                    });
-                    tools.insert(Arc::new(TaskTool::new(delegates, run)));
-                }
-            }
-        }
+        let start: StartSession = Arc::new(move |request, ctx, cancel, on_update| {
+            start.start(request, ctx, cancel, on_update)
+        });
+        let delegates = if self.subagents.is_some() {
+            self.delegatable()
+        } else {
+            Vec::new()
+        };
+        tools.insert(Arc::new(StartSessionTool::new(delegates, start)));
         // What the agent set going is its own to see and stop.
+        tools.insert(Arc::new(JobsTool::new(Arc::new(PanelTasks))));
+        // An external agent's `tools` list is ignored, with a warning.
         if backend.is_none() {
-            tools.insert(Arc::new(JobsTool::new(Arc::new(PanelTasks))));
+            restrict_tools(&mut tools, &definition.spec.tools, name);
         }
-        restrict_tools(&mut tools, &definition.spec.tools, name);
         // Skills are instructions, not a capability, so an agent's `tools`
         // list does not govern them: the tool comes with the skills.
         let all_skills = self.dirs.model_skills();
@@ -696,7 +905,7 @@ impl AgentCatalog for FsCatalog {
             .into_iter()
             .filter(|skill| !off.contains(&format!("skill:{}", skill.name)))
             .collect();
-        if !skill_names.is_empty() && backend.is_none() {
+        if !skill_names.is_empty() {
             tools.insert(Arc::new(SkillTool::new(skills.clone())));
         }
         // What the session switched off leaves the registry here, before the
@@ -722,7 +931,7 @@ impl AgentCatalog for FsCatalog {
             model: definition.spec.model,
             mode: definition.spec.mode,
             // Subscribed with no servers too: a reload may bring some.
-            late_tools: backend.is_none().then(|| {
+            late_tools: Some({
                 // MCP servers and the project's plugins share the channel.
                 let (tx, rx) = std::sync::mpsc::channel();
                 self.mcp.subscribe_into(tx.clone());
@@ -737,7 +946,7 @@ impl AgentCatalog for FsCatalog {
 }
 
 impl FsCatalog {
-    /// The agents an agent can delegate to with the `task` tool: every
+    /// The agents an agent can delegate to with the `start_session` tool: every
     /// agent, the default one, the caller itself and the external ones
     /// included.
     fn delegatable(&self) -> Vec<(String, String)> {
@@ -761,19 +970,28 @@ fn base_tools(
     dirs: &AgentDirs,
     web: Option<&Arc<Web>>,
     recall: Option<&Arc<RecallTool>>,
+    sessions: bool,
 ) -> ToolRegistry {
     let mut tools = builtin_tools(dirs.shims_dir());
     // The shell runs commands in terminal sessions too, which `terminals`
-    // looks after.
-    let sessions: Arc<dyn termide_agent_core::TerminalSessions> =
-        Arc::clone(terminals::agent_terminals()) as _;
+    // looks after; a run with no session to own them (headless) has neither.
+    let terminals = sessions.then(|| {
+        Arc::clone(terminals::agent_terminals()) as Arc<dyn termide_agent_core::TerminalSessions>
+    });
+    let shell = terminals::agent_terminals().shell();
     tools.insert(Arc::new(ShellTool {
-        shell: terminals::agent_terminals().shell(),
+        shell: if sessions {
+            shell
+        } else {
+            shell.without_sessions()
+        },
         shim_path: dirs.shims_dir(),
-        terminals: Some(Arc::clone(&sessions)),
+        terminals: terminals.clone(),
         ..ShellTool::default()
     }));
-    tools.insert(Arc::new(TerminalsTool::new(sessions)));
+    if let Some(sessions) = terminals {
+        tools.insert(Arc::new(TerminalsTool::new(sessions)));
+    }
     for tool in web.map(web_tools).unwrap_or_default() {
         tools.insert(tool);
     }
@@ -863,16 +1081,16 @@ fn restrict_tools(tools: &mut ToolRegistry, allowed: &Option<Vec<String>>, agent
         .map(str::to_string)
         .collect::<Vec<_>>()
     {
-        // `jobs` stops what `task` hands over, so it comes with it.
-        let with_task = tool == "jobs" && allowed.iter().any(|name| name == "task");
-        if !allowed.contains(&tool) && !with_task {
+        // `jobs` stops what `start_session` hands over, so it comes with it.
+        let with_start = tool == "jobs" && allowed.iter().any(|name| name == "start_session");
+        if !allowed.contains(&tool) && !with_start {
             tools.remove(&tool);
         }
     }
 }
 
 /// Builds a named agent and runs it to completion as a subagent: the engine
-/// behind the `task` tool. It shares the provider and the permission rules
+/// behind the `start_session` tool. It shares the provider and the permission rules
 /// with the panel, but has no one to prompt, so anything the rules and mode
 /// do not already allow is refused.
 /// The provider the panel runs on right now, with its model and context
@@ -888,6 +1106,8 @@ struct Active {
     provider: Arc<dyn Provider>,
     model: String,
     context_window: u64,
+    /// The connection's reasoning budget, see `Connection::reasoning_budget`.
+    reasoning_budget: Option<u64>,
 }
 
 type ActiveSlot = Arc<std::sync::RwLock<Active>>;
@@ -909,6 +1129,7 @@ pub(crate) fn publish_shell(configured: Option<&str>) {
 pub(crate) fn publish_ai_settings(settings: &AiSettings) {
     *APPLIED_AI.write().unwrap_or_else(PoisonError::into_inner) = Some(settings.clone());
     terminals::agent_terminals().set_limit(settings.max_terminal_sessions);
+    peers::set_hop_limit(settings.max_agent_messages);
     // A limit changed in the settings reaches the requests already queued.
     for (name, connection) in &settings.connections {
         if !connection.is_cli() {
@@ -967,6 +1188,7 @@ impl ConnectionCatalog for AiConnections {
             context_window: connection.effective_context_window(),
             backend: cli_provider_backend(connection, agent),
             reviewer: reviewer_setup(&settings, &self.dirs, name),
+            side_models: side_models(&settings),
             settings: connection.clone(),
         })
     }
@@ -978,6 +1200,7 @@ impl ConnectionCatalog for AiConnections {
             provider: Arc::clone(&choice.provider),
             model: choice.model.clone(),
             context_window: choice.context_window,
+            reasoning_budget: choice.settings.reasoning_budget(),
         };
     }
 }
@@ -1127,6 +1350,7 @@ fn side_model(
                 context_window: connection.effective_context_window(),
                 max_tokens: None,
                 thinking: ThinkingLevel::Off,
+                reasoning_budget: None,
             };
             let mut provider = connection_provider(name, connection);
             if id.trim().is_empty() {
@@ -1150,6 +1374,7 @@ fn side_model(
                     context_window: 0,
                     max_tokens: None,
                     thinking: ThinkingLevel::Off,
+                    reasoning_budget: None,
                 };
                 let cwd = std::env::current_dir().unwrap_or_default();
                 let provider = AcpProvider::new(name, config, cwd);
@@ -1187,6 +1412,16 @@ fn reviewer_setup(settings: &AiSettings, dirs: &AgentDirs, session: &str) -> Rev
     }
 }
 
+/// The models the `/goal` judge and the `/handoff` brief of termide's own
+/// loop run on: what `[ai.goal_judge]` and `[ai.handoff]` name, see
+/// [`side_model`]; the session's own where they name none.
+fn side_models(settings: &AiSettings) -> SideModels {
+    SideModels {
+        goal_judge: side_model(settings, &settings.goal_judge, "[ai.goal_judge]"),
+        handoff: side_model(settings, &settings.handoff, "[ai.handoff]"),
+    }
+}
+
 /// The reviewer of a session on connection `session` when `choice` names no
 /// model and that connection is Claude Code or Codex: the cheapest model of
 /// the subscription, picked from those the agent offers — the session's own
@@ -1212,6 +1447,7 @@ fn cheap_reviewer(
         context_window: 0,
         max_tokens: None,
         thinking: ThinkingLevel::Off,
+        reasoning_budget: None,
     };
     Some(ModelChoice::own(
         Arc::new(AcpProvider::new(session, config, cwd).cheapest()),
@@ -1266,6 +1502,109 @@ fn recall_tool(
     }))
 }
 
+/// What a panel's agent starts sessions with: where each kind of session
+/// `start_session` asks for is made.
+struct SessionStarter {
+    /// The panel's delegates; none where nothing runs out of sight.
+    runner: Option<Arc<Subagents>>,
+    project_root: PathBuf,
+    /// The agent that calls.
+    caller: String,
+    /// Whether it is an external agent, whose session termide's loop does
+    /// not run.
+    external: bool,
+}
+
+impl SessionStarter {
+    fn start(
+        &self,
+        request: &SessionRequest,
+        ctx: &ToolContext,
+        cancel: &CancelToken,
+        on_update: &mut dyn FnMut(ToolUpdate),
+    ) -> SubagentOutcome {
+        let caller = self.caller.as_str();
+        if request.context == SessionContext::Fork {
+            if let Some(agent) = request.agent.filter(|agent| *agent != caller) {
+                return Err(format!(
+                    "a fork runs on this session's own agent, {caller}, not {agent}: leave \
+                     `agent` out, or start a fresh session of {agent} with `context` `none`"
+                ))
+                .into();
+            }
+        }
+        if !request.delegated() {
+            return peers::fork_in_panel(ctx, &self.project_root, caller, request).into();
+        }
+        let Some(runner) = &self.runner else {
+            return Err("no session can run out of sight here".to_string()).into();
+        };
+        let background = request.reply != SessionReply::Wait;
+        let report = request.reply != SessionReply::None;
+        if request.context == SessionContext::Fresh {
+            let Some(agent) = request.agent else {
+                return Err("a fresh session needs `agent`".to_string()).into();
+            };
+            let task = SubagentTask {
+                agent,
+                prompt: request.prompt,
+                call: request.call,
+                background,
+                panel: request.show == SessionShow::Panel,
+                report,
+                fork: None,
+            };
+            return runner.run_task(caller, &task, ctx, cancel, on_update);
+        }
+        if let Err(error) = runner.can_fork(self.external) {
+            return Err(error).into();
+        }
+        if background && ctx.panel.is_none() {
+            return Err(
+                "a fork that does not wait reports to an agent panel, and this agent runs in \
+                 none; use `reply` `wait`"
+                    .to_string(),
+            )
+            .into();
+        }
+        let copy = match peers::copy_for_delegate(ctx, &self.project_root, caller, request) {
+            Ok(copy) => copy,
+            Err(error) => return Err(error).into(),
+        };
+        let ctx = ToolContext {
+            resume: Some(copy.clone()),
+            ..ctx.clone()
+        };
+        let task = SubagentTask {
+            agent: caller,
+            prompt: request.prompt,
+            call: request.call,
+            background,
+            panel: false,
+            report,
+            fork: Some(ForkedTask {
+                focus: request.focus,
+            }),
+        };
+        let outcome = runner.run_task(caller, &task, &ctx, cancel, on_update);
+        // Refused before it ran: the copy no one runs goes.
+        if outcome.answer.is_err() && outcome.session.is_none() && copy.exists() {
+            discard_copy(&copy);
+        }
+        outcome
+    }
+}
+
+/// Remove the copy at `copy` made for a fork that did not run.
+fn discard_copy(copy: &Path) {
+    if let Err(error) = std::fs::remove_file(copy) {
+        log::warn!(
+            "cannot remove the unused session copy {}: {error}",
+            copy.display()
+        );
+    }
+}
+
 struct Subagents {
     active: ActiveSlot,
     /// The `[ai]` settings the panel was built with, until others are
@@ -1291,6 +1630,30 @@ struct Subagents {
     compaction: CompactionPolicy,
     /// What the subagent's model reads when a call is refused.
     refusals: Refusals,
+    /// The approved command hooks (`hooks.toml`), run around a delegate's
+    /// calls as around the panel's own; `None` when none is configured.
+    hooks: Option<HooksFactory>,
+}
+
+/// The command hooks of `hooks.toml` the user approved, as a factory each
+/// run builds its own from; `None` when none is configured. Read at every
+/// run, so a hook approved meanwhile runs from the next one on, and a
+/// project's not approved never does.
+fn command_hooks(
+    dirs: &AgentDirs,
+    approvals: &termide_agent_core::approvals::Approvals,
+    cwd: &Path,
+) -> Option<HooksFactory> {
+    if dirs.hooks().is_empty() {
+        return None;
+    }
+    let hook_cwd = cwd.to_path_buf();
+    let dirs = dirs.clone();
+    let approvals = approvals.clone();
+    Some(Arc::new(move || {
+        let (run, _) = approvals.split_hooks(dirs.hooks());
+        Box::new(CommandHooks::new(run, hook_cwd.clone())) as Box<dyn termide_agent_core::Hooks>
+    }) as HooksFactory)
 }
 
 /// The mode a subagent runs in: its own, else the delegating agent's. Plan
@@ -1323,8 +1686,9 @@ fn unix_now() -> u64 {
 /// Where a task delegated from a session runs.
 #[derive(Debug, PartialEq)]
 enum SubagentTarget {
-    /// termide's loop on the session's own model connection.
-    Session,
+    /// termide's loop on the session's own model connection, under the model
+    /// named in place of the session's, when one is.
+    Session(Option<String>),
     /// termide's loop on another model connection, by name.
     Model(String, Connection),
     /// A session of its own of Claude Code on this connection, by name,
@@ -1332,26 +1696,36 @@ enum SubagentTarget {
     Cli(String, Connection),
 }
 
-/// Where a task delegated from a session on `active` runs: on the connection
-/// its connection's `subagents` field names, else on the session's own — for
-/// a Claude Code session a copy of Claude Code. Codex and Gemini CLI keep
+/// Where a task delegated from a session on `active` runs: where its
+/// connection's `subagents` or `[ai.subagents]` says — a connection, under
+/// the model named in place of its own — else on the session's own, for a
+/// Claude Code session a copy of Claude Code. Codex and Gemini CLI keep
 /// tools of their own and run none: one named there is passed over, and a
 /// session on one with nothing usable named has nowhere to run them, which
 /// the error says.
 fn subagent_target(settings: &AiSettings, active: &Active) -> Result<SubagentTarget, String> {
     let session = active.connection.as_str();
-    let named = settings
-        .connections
-        .get(session)
-        .map(|connection| connection.subagents.trim())
-        .unwrap_or_default();
+    let side = settings.subagents_of(session);
+    let named = side.connection.as_str();
+    let model = (!side.model.is_empty()).then(|| side.model.clone());
+    // The named model in place of the connection's own.
+    let with_model = |connection: &Connection| Connection {
+        model: model.clone().unwrap_or_else(|| connection.model.clone()),
+        ..connection.clone()
+    };
     if !named.is_empty() && named != session {
         match settings.connections.get(named) {
             Some(connection) if !connection.is_cli() => {
-                return Ok(SubagentTarget::Model(named.to_string(), connection.clone()));
+                return Ok(SubagentTarget::Model(
+                    named.to_string(),
+                    with_model(connection),
+                ));
             }
             Some(connection) if connection.runs_subagents() => {
-                return Ok(SubagentTarget::Cli(named.to_string(), connection.clone()));
+                return Ok(SubagentTarget::Cli(
+                    named.to_string(),
+                    with_model(connection),
+                ));
             }
             Some(_) => log::warn!(
                 "connection {session}: subagents names {named}, a CLI agent, which cannot run them"
@@ -1360,7 +1734,7 @@ fn subagent_target(settings: &AiSettings, active: &Active) -> Result<SubagentTar
         }
     }
     if !termide_config::is_cli_provider(&active.kind) {
-        return Ok(SubagentTarget::Session);
+        return Ok(SubagentTarget::Session(model));
     }
     let own = settings
         .connections
@@ -1371,7 +1745,7 @@ fn subagent_target(settings: &AiSettings, active: &Active) -> Result<SubagentTar
             ..Connection::default()
         });
     if own.runs_subagents() {
-        return Ok(SubagentTarget::Cli(session.to_string(), own));
+        return Ok(SubagentTarget::Cli(session.to_string(), with_model(&own)));
     }
     Err(format!(
         "the connection {session} is a CLI agent on tools of its own, which cannot run \
@@ -1714,6 +2088,29 @@ impl DelegateLog {
         total
     }
 
+    /// Record that the task's context was compacted, as a panel's log does,
+    /// so the task carried on from the log goes on from the summary.
+    fn note_compaction(
+        &mut self,
+        summary: &str,
+        tokens_before: u64,
+        kept: usize,
+        tokens_after: u64,
+        call: &termide_agent_core::CompactionCall,
+    ) {
+        if let Some(session) = self.0.as_mut().filter(|_| !summary.is_empty()) {
+            if let Err(error) = session.append_compaction_with(
+                summary,
+                tokens_before,
+                kept,
+                Some(tokens_after),
+                Some(call.clone()),
+            ) {
+                log::warn!("delegate session write failed: {error}");
+            }
+        }
+    }
+
     /// Write a finished message of the task's.
     fn note(&mut self, message: &Message) {
         if let Some(session) = &mut self.0 {
@@ -1792,8 +2189,49 @@ struct DelegateRun<'a> {
 }
 
 impl Subagents {
+    /// Run `task`, which the agent `caller` handed over: in the background
+    /// when it does not wait, else waited for until the user moves it aside.
+    fn run_task(
+        self: &Arc<Self>,
+        caller: &str,
+        task: &SubagentTask,
+        ctx: &ToolContext,
+        cancel: &CancelToken,
+        on_update: &mut dyn FnMut(ToolUpdate),
+    ) -> SubagentOutcome {
+        if task.background {
+            return self.start_background(caller, task, ctx).into();
+        }
+        self.run_detachable(caller, task, ctx, cancel, on_update)
+    }
+
+    /// Why the session cannot be forked to run out of sight, if it cannot:
+    /// the copy runs on termide's loop, which runs neither an external
+    /// agent's session (`external`) nor a CLI connection's.
+    fn can_fork(&self, external: bool) -> Result<(), String> {
+        let refused = |what: &str| {
+            Err(format!(
+                "this session runs on {what}, whose conversation termide cannot run out of \
+                 sight: open the fork in a panel instead (`show` `panel`, `reply` `none`)"
+            ))
+        };
+        if external {
+            return refused("an external agent");
+        }
+        let kind = self
+            .active
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .kind
+            .clone();
+        if termide_config::is_cli_provider(&kind) {
+            return refused("a CLI agent");
+        }
+        Ok(())
+    }
+
     /// The tools, the skills and the system prompt the agent `name` runs
-    /// with as a subagent: no `task` (delegation does not nest), no
+    /// with as a subagent: no `start_session` (delegation does not nest), no
     /// `suggest_command` (nobody watches it run), and `question` only when
     /// its parent has a user to put the questions to (`asks`).
     fn toolset(
@@ -1802,20 +2240,19 @@ impl Subagents {
         definition: &termide_agent_core::AgentDefinition,
         asks: bool,
     ) -> (ToolRegistry, Vec<termide_agent_core::SkillInfo>, String) {
-        // An external agent drives its own tools, as in a panel: none of
-        // ours, so its prompt lists none.
+        // An external agent is offered the same tools, as in a panel; its
+        // backend serves it those its program takes. Its `tools` list is
+        // ignored, with a warning.
         let external = definition.spec.acp.is_some();
-        let mut tools = if external {
-            ToolRegistry::new()
-        } else {
-            base_tools(&self.dirs, Some(&self.web), Some(&self.recall))
-        };
-        if asks && !external {
+        let mut tools = base_tools(&self.dirs, Some(&self.web), Some(&self.recall), true);
+        if asks {
             tools.insert(Arc::new(QuestionTool));
         }
-        restrict_tools(&mut tools, &definition.spec.tools, name);
+        if !external {
+            restrict_tools(&mut tools, &definition.spec.tools, name);
+        }
         let skills = self.dirs.model_skills();
-        if !skills.is_empty() && !external {
+        if !skills.is_empty() {
             tools.insert(Arc::new(SkillTool::new(skills.clone())));
         }
         apply_tool_texts(&mut tools, &self.dirs.tool_texts());
@@ -1826,10 +2263,8 @@ impl Subagents {
         let system_prompt = build_system_prompt(&options);
         // As for the panel's agent, the MCP servers' tools are neither listed
         // in the prompt nor narrowed by the agent's `tools` list.
-        if !external {
-            for tool in self.mcp.ready_tools() {
-                tools.insert(tool);
-            }
+        for tool in self.mcp.ready_tools() {
+            tools.insert(tool);
         }
         (tools, skills, system_prompt)
     }
@@ -1853,7 +2288,11 @@ impl Subagents {
         };
         // Its answer starts the delegating agent anew, so it counts among the
         // messages agents pass one another.
-        peers::may_hand_over(&self.project_root, parent)?;
+        peers::clear_to_pass(
+            ctx,
+            &self.project_root,
+            "hand nothing more over in the background",
+        )?;
         // Its answer is for the session that handed it over, wherever that
         // is by the time it comes.
         let parent_session = ctx.session.as_ref().and_then(|session| session.id.clone());
@@ -1866,6 +2305,8 @@ impl Subagents {
             task.call.to_string(),
         );
         let thread_agent = agent.clone();
+        let (in_panel, report) = (task.panel, task.report);
+        let focus = task.fork.map(|fork| fork.focus.map(str::to_string));
         std::thread::Builder::new()
             .name(format!("background-{agent}"))
             .spawn(move || {
@@ -1874,6 +2315,11 @@ impl Subagents {
                     prompt: &prompt,
                     call: &call,
                     background: true,
+                    panel: in_panel,
+                    report,
+                    fork: focus.as_ref().map(|focus| ForkedTask {
+                        focus: focus.as_deref(),
+                    }),
                 };
                 // Nobody waits on the call: the user stops the task, from its
                 // row or a panel following it, or by closing its panel.
@@ -1886,8 +2332,9 @@ impl Subagents {
                     return;
                 }
                 let held = termide_panel_agent::live::take_quiet(parent, &call);
-                // Stopped by the agent that handed it over: it knows.
-                if termide_panel_agent::live::take_withdrawn(parent, &call) {
+                // Stopped by the agent that handed it over: it knows. Asked
+                // for no answer: none goes.
+                if termide_panel_agent::live::take_withdrawn(parent, &call) || !report {
                     return;
                 }
                 let text = background_report(&prompt, &thread_agent, &outcome);
@@ -1901,17 +2348,38 @@ impl Subagents {
                 );
             })
             .map_err(|error| format!("cannot start the task: {error}"))?;
+        let answer = if report {
+            "Carry on: its answer comes to you later as a message of its own. Do not wait for \
+             it with tools"
+        } else {
+            "Carry on: nothing comes back from it. Do not wait for it"
+        };
+        if task.fork.is_some() {
+            return Ok(format!(
+                "A copy of this session took the part of the work you handed over and works on \
+                 it out of sight; its id is {}. {answer}, and do not do that part yourself. \
+                 Should you no longer need it, stop it with `jobs`.",
+                task.call
+            ));
+        }
+        if in_panel {
+            return Ok(format!(
+                "{agent} took the task in a panel of its own beside yours; its id is {}. The \
+                 user follows it there and goes on with its session once it is over. {answer}, \
+                 and do not hand the same task over again.",
+                task.call
+            ));
+        }
         Ok(format!(
-            "{agent} took the task and works on it out of sight; its id is {}. Carry on: its \
-             answer comes to you later as a message of its own. Do not wait for it with tools, \
-             and do not hand the same task over again. Should you no longer need it, stop it \
-             with `jobs`.",
+            "{agent} took the task and works on it out of sight; its id is {}. {answer}, and do \
+             not hand the same task over again. Should you no longer need it, stop it with \
+             `jobs`.",
             task.call
         ))
     }
 
     /// Carry an unfinished delegated task on: run `agent` again out of its
-    /// own session log, out of sight, under the `task` call `call`, asking
+    /// own session log, out of sight, under the `start_session` call `call`, asking
     /// through the panel `parent` and answering it when done. False when the
     /// log cannot be read: the task then stays where it is, in the lists.
     fn restart_background(
@@ -1951,6 +2419,12 @@ impl Subagents {
             .parent
             .as_ref()
             .and_then(|parent| parent.session.clone());
+        // Started with `reply` `none`: it answers no one carried on either.
+        let report = !log
+            .header()
+            .parent
+            .as_ref()
+            .is_some_and(|parent| parent.silent);
         let this = Arc::clone(self);
         let cwd = log.header().cwd.clone();
         let (caller, agent, carried, call, session, original) = (
@@ -1985,6 +2459,9 @@ impl Subagents {
                     prompt: &carried,
                     call: &call,
                     background: true,
+                    panel: false,
+                    report,
+                    fork: None,
                 };
                 let outcome = this
                     .delegate(&caller, &task, &ctx, &CancelToken::new(), &mut |_| {})
@@ -1997,7 +2474,7 @@ impl Subagents {
                 // The report names the task as it was handed over, not the
                 // words that carried it on.
                 let held = termide_panel_agent::live::take_quiet(parent, &call);
-                if termide_panel_agent::live::take_withdrawn(parent, &call) {
+                if termide_panel_agent::live::take_withdrawn(parent, &call) || !report {
                     return;
                 }
                 let text = background_report(&original, &thread_agent, &outcome);
@@ -2062,6 +2539,7 @@ impl Subagents {
             task.prompt.to_string(),
             task.call.to_string(),
         );
+        let focus = task.fork.map(|fork| fork.focus.map(str::to_string));
         let spawned = std::thread::Builder::new()
             .name(format!("task-{agent}"))
             .spawn(move || {
@@ -2070,6 +2548,11 @@ impl Subagents {
                     prompt: &prompt,
                     call: &call,
                     background: false,
+                    panel: false,
+                    report: true,
+                    fork: focus.as_ref().map(|focus| ForkedTask {
+                        focus: focus.as_deref(),
+                    }),
                 };
                 let outcome = this
                     .delegate(
@@ -2161,12 +2644,17 @@ impl Subagents {
                 return outcome;
             }
             attached.store(false, std::sync::atomic::Ordering::Release);
+            let who = if task.fork.is_some() {
+                "the copy of this session"
+            } else {
+                task.agent
+            };
             return Ok(format!(
-                "The user wrote while {} worked on the task, so it goes on out of sight and you \
-                 can read what they wrote; its id is {}. Its answer comes to you later as a \
+                "The user wrote while {who} worked on the task, so it goes on out of sight and \
+                 you can read what they wrote; its id is {}. Its answer comes to you later as a \
                  message of its own: do not wait for it with tools, and do not hand the same \
                  task over again. Should you no longer need it, stop it with `jobs`.",
-                task.agent, task.call
+                task.call
             ))
             .into();
         }
@@ -2252,8 +2740,26 @@ fn park_or_answer(
 }
 
 impl Subagents {
-    /// Run the task; an error is one that came before anything was spent.
+    /// Run the task; an error is one that came before anything was spent. A
+    /// fork's copy that never ran goes with it.
     fn delegate(
+        &self,
+        caller: &str,
+        task: &SubagentTask,
+        ctx: &ToolContext,
+        cancel: &CancelToken,
+        on_update: &mut dyn FnMut(ToolUpdate),
+    ) -> Result<SubagentOutcome, String> {
+        let ran = self.run_delegate(caller, task, ctx, cancel, on_update);
+        if ran.is_err() && task.fork.is_some() {
+            if let Some(copy) = ctx.resume.as_deref().filter(|copy| copy.exists()) {
+                discard_copy(copy);
+            }
+        }
+        ran
+    }
+
+    fn run_delegate(
         &self,
         caller: &str,
         task: &SubagentTask,
@@ -2278,7 +2784,6 @@ impl Subagents {
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
         let settings = applied_ai_settings(&self.settings);
-        let target = subagent_target(&settings, &active)?;
         // The session's connection says who reviews, wherever the task runs.
         let reviewer = reviewer_setup(&settings, &self.dirs, &active.connection);
         // A meter of its own: what its reviewer spends counts in the task,
@@ -2287,7 +2792,10 @@ impl Subagents {
 
         let mut rules = self.rules.clone();
         rules.mode = subagent_mode(self.mode.get(), definition.spec.mode);
-        let plan_guard = PlanGuard::new(ModeHandle::new(rules.mode)).with_refusals(&self.refusals);
+        // Live, as the panel's own: a switch of the panel's mode during the
+        // task reaches it, and the panel's plan mode overrides its own.
+        let mode = ModeHandle::following(&self.mode, definition.spec.mode);
+        let plan_guard = PlanGuard::new(mode.clone()).with_refusals(&self.refusals);
         // Stops a run that will not stop itself; the parent's cancel stops
         // it too.
         let budget = CancelToken::new();
@@ -2312,25 +2820,42 @@ impl Subagents {
             )),
         };
         let permissions = PermissionHooks::new(rules.clone(), asks)
+            .with_mode_handle(mode.clone())
             .with_classifier(Box::new(reviewer.classifier(budget.clone())))
             .with_refusals(self.refusals.clone());
         // The guard goes first, as in the panel's own chain: in plan mode a
         // session answer must not let a change through.
         // A delegate's reads and changes count as its parent panel's: a
         // change on a file another panel changed since waits for a read.
-        let hooks = ChainedHooks::new(vec![
+        // The command hooks run around its calls as around the panel's: a
+        // hook that refuses a call is not got around by delegating it.
+        // So do the guards of its panel's run: what the session switched off
+        // stays off, and its changes are kept for the panel's `/undo`.
+        let mut chain: Vec<Box<dyn termide_agent_core::Hooks>> = vec![
             Box::new(plan_guard),
             Box::new(termide_agent_core::ConflictGuard::new()),
-            Box::new(permissions),
-        ]);
+        ];
+        if let Some(inherited) = &ctx.inherited {
+            chain.extend(inherited.build());
+        }
+        if let Some(factory) = &self.hooks {
+            chain.push(factory());
+        }
+        chain.push(Box::new(permissions));
+        let hooks = ChainedHooks::new(chain);
 
         // The task reaches the delegate as its parent's words, never the
         // user's, and its log names where it came from.
         let parent_session = ctx.session.as_ref().and_then(|session| session.id.clone());
+        let kind = if task.fork.is_some() {
+            OriginKind::Fork
+        } else {
+            OriginKind::Task
+        };
         let message = UserMessage::text(task.prompt).with_origin(MessageOrigin {
             session: parent_session.clone().unwrap_or_default(),
             agent: caller.to_string(),
-            kind: OriginKind::Task,
+            kind,
             panel: ctx.panel,
             hops: 0,
         });
@@ -2338,6 +2863,7 @@ impl Subagents {
             session: parent_session,
             agent: caller.to_string(),
             call: task.call.to_string(),
+            silent: !task.report,
         };
 
         let intent = ctx
@@ -2354,6 +2880,24 @@ impl Subagents {
                 format!("cannot carry the task on from {}: {error}", path.display())
             })?),
             None => None,
+        };
+        // A copy of the delegating session — just made, or carried on — runs
+        // on that session's model: the conversation it holds is that model's,
+        // and what the provider cached of it serves the copy too.
+        let forked = task.fork.is_some()
+            || resumed
+                .as_ref()
+                .is_some_and(|session| session.header().copied.is_some());
+        let target = if forked {
+            if definition.spec.acp.is_some() {
+                return Err("an external agent's session cannot run out of sight".into());
+            }
+            if termide_config::is_cli_provider(&active.kind) {
+                return Err("a CLI agent's session cannot run out of sight".into());
+            }
+            SubagentTarget::Session(Some(active.model.clone()))
+        } else {
+            subagent_target(&settings, &active)?
         };
         // An external agent runs its own program, whatever the session's
         // connection: out of sight as a Claude Code copy does, asking the
@@ -2388,6 +2932,7 @@ impl Subagents {
                 skills,
                 hooks,
                 rules,
+                mode,
                 asker,
                 prompter,
                 panel: ctx.panel,
@@ -2395,65 +2940,72 @@ impl Subagents {
             return self.run_cli(run, message, log, &budget, cancel, caller, task, on_update);
         }
 
-        let (provider, requested, context_window, connection_name, kind) = match target {
-            SubagentTarget::Cli(connection_name, connection) => {
-                let config = cli_acp_config(&connection)
-                    .ok_or_else(|| format!("{} is not a CLI agent", connection.provider))?;
-                let log = match resumed {
-                    Some(session) => DelegateLog::resume(session),
-                    None => DelegateLog::start(
-                        self.session_dir.as_deref(),
-                        &self.cwd,
-                        lineage,
-                        &DelegateRun {
-                            connection: &connection_name,
-                            provider: &connection.provider,
-                            model: connection.model.trim(),
-                            context_window: None,
-                            agent: name,
-                        },
-                    ),
-                };
-                let run = CliSubagent {
-                    name: format!("{connection_name}:{name}"),
-                    connection: connection_name.clone(),
-                    max_turns,
-                    reviewer,
-                    config,
-                    model: connection.model.trim().to_string(),
-                    system_prompt,
-                    tools,
-                    skills,
-                    hooks,
-                    rules,
-                    asker,
-                    prompter,
-                    panel: ctx.panel,
-                };
-                return self.run_cli(run, message, log, &budget, cancel, caller, task, on_update);
-            }
-            // On a connection of its own the subagent runs that connection's
-            // model: the id its `AGENT.md` names is one of the session's
-            // endpoint.
-            SubagentTarget::Model(connection_name, connection) => (
-                connection_provider(&connection_name, &connection),
-                connection.model.clone(),
-                connection.effective_context_window(),
-                connection_name,
-                connection.provider,
-            ),
-            SubagentTarget::Session => (
-                Arc::clone(&active.provider),
-                definition
-                    .spec
-                    .model
-                    .clone()
-                    .unwrap_or_else(|| active.model.clone()),
-                active.context_window,
-                active.connection.clone(),
-                active.kind.clone(),
-            ),
-        };
+        let (provider, requested, context_window, connection_name, kind, reasoning_budget) =
+            match target {
+                SubagentTarget::Cli(connection_name, connection) => {
+                    let config = cli_acp_config(&connection)
+                        .ok_or_else(|| format!("{} is not a CLI agent", connection.provider))?;
+                    let log = match resumed {
+                        Some(session) => DelegateLog::resume(session),
+                        None => DelegateLog::start(
+                            self.session_dir.as_deref(),
+                            &self.cwd,
+                            lineage,
+                            &DelegateRun {
+                                connection: &connection_name,
+                                provider: &connection.provider,
+                                model: connection.model.trim(),
+                                context_window: None,
+                                agent: name,
+                            },
+                        ),
+                    };
+                    let run = CliSubagent {
+                        name: format!("{connection_name}:{name}"),
+                        connection: connection_name.clone(),
+                        max_turns,
+                        reviewer,
+                        config,
+                        model: connection.model.trim().to_string(),
+                        system_prompt,
+                        tools,
+                        skills,
+                        hooks,
+                        rules,
+                        mode,
+                        asker,
+                        prompter,
+                        panel: ctx.panel,
+                    };
+                    return self
+                        .run_cli(run, message, log, &budget, cancel, caller, task, on_update);
+                }
+                // On a connection of its own the subagent runs that connection's
+                // model: the id its `AGENT.md` names is one of the session's
+                // endpoint.
+                SubagentTarget::Model(connection_name, connection) => (
+                    connection_provider(&connection_name, &connection),
+                    connection.model.clone(),
+                    connection.effective_context_window(),
+                    connection_name,
+                    connection.provider.clone(),
+                    connection.reasoning_budget(),
+                ),
+                SubagentTarget::Session(model) => (
+                    Arc::clone(&active.provider),
+                    definition
+                        .spec
+                        .model
+                        .clone()
+                        .filter(|_| !forked)
+                        .or(model)
+                        .unwrap_or_else(|| active.model.clone()),
+                    active.context_window,
+                    active.connection.clone(),
+                    active.kind.clone(),
+                    active.reasoning_budget,
+                ),
+            };
         let Some(id) = resolve_model(provider.as_ref(), &requested) else {
             return Err("the provider lists no model to run the subagent on".into());
         };
@@ -2463,6 +3015,7 @@ impl Subagents {
             context_window,
             max_tokens: self.max_tokens,
             thinking: self.reasoning,
+            reasoning_budget,
         };
         let cwd = resumed
             .as_ref()
@@ -2493,6 +3046,7 @@ impl Subagents {
         let mut agent = Agent::new(provider, tools, model, cwd)
             .with_system_prompt(system_prompt)
             .with_compaction(self.compaction)
+            .with_compaction_prompts(self.dirs.compaction_prompts())
             .with_delegated_intent(intent);
         if !carried.is_empty() {
             agent = agent.with_messages(carried);
@@ -2511,6 +3065,7 @@ impl Subagents {
                 terminals::agent_terminals().clone();
             agent = agent
                 .with_session_id(terminals_owner.clone())
+                .with_context_note(termide_agent_core::checklist::context_note())
                 .with_context_note(termide_agent_core::terminals::context_note(terminals));
         }
 
@@ -2568,8 +3123,27 @@ impl Subagents {
                 AgentEvent::ToolExecutionEnd { result } => {
                     report.call_ended(result, on_update);
                 }
+                AgentEvent::Compacted {
+                    summary,
+                    kept,
+                    tokens_before,
+                    tokens_after,
+                    call,
+                } => log.note_compaction(summary, *tokens_before, *kept, *tokens_after, call),
                 _ => {}
             };
+            // A fork kept in full only what bears on its focus: its copy is
+            // compacted on that before it takes the work up.
+            if let Some(focus) = task.fork.and_then(|fork| fork.focus) {
+                if let Err(error) = agent.compact(
+                    termide_agent_core::CompactionReason::Manual,
+                    Some(focus),
+                    &budget,
+                    &mut emit,
+                ) {
+                    log::warn!("the fork was not compacted on its focus: {error}");
+                }
+            }
             agent.run(message, &mut hooks, &budget, &mut emit);
             finished.store(true, std::sync::atomic::Ordering::Release);
         });
@@ -2637,11 +3211,12 @@ impl Subagents {
             cwd: cwd.clone(),
             prompter,
             cancel: budget.clone(),
-            mode: ModeHandle::new(run.rules.mode),
+            mode: run.mode.clone(),
             rules: run.rules,
             persist: None,
             system_prompt: run.system_prompt,
             plan: self.dirs.plan_prompt(),
+            plan_seen: false,
             goal: self.dirs.goal_prompt(),
             handoff: self.dirs.handoff_prompt(),
             reviewer: run.reviewer,
@@ -2657,6 +3232,7 @@ impl Subagents {
                 session_id: None,
             }),
             resume,
+            fork: None,
             history,
         };
         let runtime = AcpRuntime::start(&run.name, &config, setup)?;
@@ -2727,7 +3303,7 @@ impl App {
             .layout_manager
             .iter_all_panels_mut()
             .filter_map(|panel| {
-                let agent = panel.as_any_mut().downcast_mut::<AgentPanel>()?;
+                let agent = panel.downcast_mut::<AgentPanel>()?;
                 Some((
                     agent.panel_id(),
                     agent.agent_name().to_string(),
@@ -2826,11 +3402,22 @@ impl OwnTasks for PanelTasks {
                     )
                 }),
         );
+        if let Some(repeat) = termide_panel_agent::live::loop_of(panel) {
+            lines.push(loop_line(&repeat));
+        }
         lines
     }
 
     fn stop(&self, id: &str, ctx: &ToolContext) -> Option<String> {
-        use termide_panel_agent::live::{withdraw, Withdrawn};
+        use termide_panel_agent::live::{withdraw, Withdrawn, LOOP_JOB};
+        if id == LOOP_JOB {
+            let repeat = termide_panel_agent::live::ask_loop_stop(ctx.panel?)?;
+            return Some(format!(
+                "Stopped the loop ({}); no further run of it will come. Tell the user why it was \
+                 no longer needed.",
+                termide_agent_tools::jobs_text::first_line(&repeat.prompt, 100)
+            ));
+        }
         match withdraw(ctx.panel?, id) {
             Withdrawn::Running(agent) => Some(format!(
                 "Stopped {agent}'s task {id}; no answer will come from it."
@@ -2841,6 +3428,28 @@ impl OwnTasks for PanelTasks {
             Withdrawn::None => None,
         }
     }
+}
+
+/// The panel's `/loop` as `jobs` lists it: its prompt, how often it runs,
+/// its stop condition and how far it has gone.
+fn loop_line(repeat: &termide_panel_agent::live::LoopInfo) -> String {
+    use termide_agent_tools::jobs_text::first_line;
+    let every = match repeat.interval {
+        Some(every) => format!("every {}", termide_agent_core::format_interval(every)),
+        None => "back to back".to_string(),
+    };
+    let until = repeat
+        .until
+        .as_deref()
+        .map(|until| format!(" · until: {}", first_line(until, 100)))
+        .unwrap_or_default();
+    format!(
+        "- {} · the user's /loop {every} · {}{until} · run {} of at most {}",
+        termide_panel_agent::live::LOOP_JOB,
+        first_line(&repeat.prompt, 100),
+        repeat.iterations,
+        repeat.max
+    )
 }
 
 /// The message a background task's answer reaches the delegating agent as:
@@ -2884,6 +3493,7 @@ fn register_live(
         task: task.prompt,
         session: log.path(),
         background: task.background,
+        in_panel: task.panel,
     })
 }
 
@@ -2988,7 +3598,7 @@ impl CliDrive<'_> {
             for envelope in self.permission_rx.into_iter().flat_map(|rx| rx.try_iter()) {
                 let _ = envelope
                     .reply
-                    .send(PermissionAnswer::DenyWithReason(self.refusal.to_string()));
+                    .send(PermissionAnswer::DenyWithReason(self.refusal.to_string()).into());
             }
             let mut ended = false;
             for event in backend.drain() {
@@ -3090,6 +3700,8 @@ struct CliSubagent {
     skills: Vec<termide_agent_core::SkillInfo>,
     hooks: ChainedHooks,
     rules: PermissionRules,
+    /// Its live mode, following its parent's panel.
+    mode: ModeHandle,
     /// Puts its questions to the user of its parent's panel.
     asker: Option<termide_agent_core::UserAsker>,
     /// Puts its permission requests to that user.
@@ -3139,6 +3751,7 @@ fn agent_setup(
     let provider_kind = connection.provider.clone();
     let provider = connection_provider(&connection_name, &connection);
     terminals::agent_terminals().set_limit(settings.max_terminal_sessions);
+    peers::set_hop_limit(settings.max_agent_messages);
 
     let mut catalog = FsCatalog::new(&cwd, project_root);
     let web = shared_web(&settings.web, &catalog.dirs);
@@ -3153,9 +3766,12 @@ fn agent_setup(
         provider: Arc::clone(&provider),
         model: connection.model.clone(),
         context_window: connection.effective_context_window(),
+        reasoning_budget: connection.reasoning_budget(),
     }));
     let reviewer = reviewer_setup(settings, &catalog.dirs, &connection_name);
+    let hooks = command_hooks(&catalog.dirs, &catalog.approvals, &cwd);
     catalog.subagents = Some(Arc::new(Subagents {
+        hooks: hooks.clone(),
         active: Arc::clone(&active),
         settings: settings.clone(),
         dirs: catalog.dirs.clone(),
@@ -3178,21 +3794,6 @@ fn agent_setup(
     let handoff_prompt = catalog.dirs.handoff_prompt();
     let loop_prompt = catalog.dirs.loop_prompt();
     let refusals = catalog.dirs.refusals();
-    let hooks: Option<HooksFactory> = {
-        let configured = !catalog.dirs.hooks().is_empty();
-        let hook_cwd = cwd.clone();
-        let dirs = catalog.dirs.clone();
-        let approvals = catalog.approvals.clone();
-        // Read at every run, so a hook approved meanwhile runs from the
-        // next one on, and a project's not approved never does.
-        configured.then(|| {
-            Arc::new(move || {
-                let (run, _) = approvals.split_hooks(dirs.hooks());
-                Box::new(CommandHooks::new(run, hook_cwd.clone()))
-                    as Box<dyn termide_agent_core::Hooks>
-            }) as HooksFactory
-        })
-    };
     let (agent, profile) = match catalog.resolve(agent) {
         Some(profile) => (agent.to_string(), profile),
         None => {
@@ -3209,6 +3810,7 @@ fn agent_setup(
         context_window: connection.effective_context_window(),
         max_tokens: settings.output_limit(),
         thinking: settings.reasoning,
+        reasoning_budget: connection.reasoning_budget(),
     };
     let mut rules = settings.permissions.clone();
     if let Some(mode) = profile.mode {
@@ -3258,18 +3860,27 @@ fn agent_setup(
         handoff_prompt,
         loop_prompt,
         reviewer,
+        side_models: side_models(settings),
         refusals,
         fold: match settings.fold_blocks {
             termide_config::FoldBlocks::Immediately => FoldMode::Immediately,
             termide_config::FoldBlocks::OnFinish => FoldMode::OnFinish,
             termide_config::FoldBlocks::Never => FoldMode::Never,
         },
-        persist_rule: Some(persist_rule),
+        persist_rule: Some({
+            // The panel's own project, though another one is current when
+            // the rule is granted.
+            let project_root = project_root.to_path_buf();
+            Arc::new(move |tool: &str, pattern: &str, decision, scope| {
+                persist_rule(&project_root, tool, pattern, decision, scope)
+            })
+        }),
         session_dir,
         session,
         shell_run: Some(shell_run),
         terminals: Some(Arc::clone(terminals::agent_terminals()) as _),
         on_limit: settings.on_limit,
+        fork_from: None,
     }
 }
 
@@ -3282,7 +3893,7 @@ fn agent_setup(
 /// Where the session logs of a panel working in `cwd` live: filed by that
 /// directory, under the same `ai/` directory as the agents,
 /// `<config>/ai/sessions/<path>/`.
-fn session_dir_of(cwd: &Path) -> Option<PathBuf> {
+pub(super) fn session_dir_of(cwd: &Path) -> Option<PathBuf> {
     termide_config::get_config_dir().ok().map(|dir| {
         dir.join(GLOBAL_AGENT_DIR)
             .join(SESSIONS_DIR)
@@ -3564,7 +4175,7 @@ fn connection_provider(name: &str, connection: &Connection) -> Arc<dyn Provider>
 /// back to OpenAI-compatible with a warning.
 fn build_provider(connection: &Connection, api_key: Option<String>) -> Arc<dyn Provider> {
     let settings = connection;
-    match settings.provider.trim().to_ascii_lowercase().as_str() {
+    match settings.provider.as_str() {
         // A CLI-adapter provider runs over ACP; the built-in model provider is
         // unused, but something must be returned. A quiet OpenAI-compatible
         // placeholder avoids the "unknown provider" warning below.
@@ -3667,7 +4278,7 @@ fn default_openai_base_url() -> String {
 }
 
 /// Persist an "allow always" rule as `[ai.permissions.<tool>]`: for the
-/// project, in termide's data directory under the current project
+/// project at `project_root`, in termide's data directory
 /// (`termide_project::granted_rules_path`) — never in the repository, whose
 /// config may not allow anything — or in the global configuration.
 ///
@@ -3676,15 +4287,18 @@ fn default_openai_base_url() -> String {
 /// table (two tables of the same name are invalid TOML and would break the
 /// whole file). `toml_edit` keeps the file's other settings, comments and
 /// layout intact.
-fn persist_rule(tool: &str, pattern: &str, decision: Decision, scope: PersistScope) {
+fn persist_rule(
+    project_root: &Path,
+    tool: &str,
+    pattern: &str,
+    decision: Decision,
+    scope: PersistScope,
+) {
     let path = match scope {
         // Not the project's own `.termide/config.toml`: the repository's
         // config may not allow anything, so the user's grants for it are
         // kept in termide's data instead.
-        PersistScope::Project => match std::env::current_dir()
-            .map_err(anyhow::Error::from)
-            .and_then(|cwd| termide_project::granted_rules_path(&cwd))
-        {
+        PersistScope::Project => match termide_project::granted_rules_path(project_root) {
             Ok(path) => path,
             Err(error) => {
                 log::warn!("cannot find where to keep the project's rules: {error}");
@@ -3756,2066 +4370,4 @@ fn merge_permission_rule(path: &Path, tool: &str, pattern: &str, decision: Decis
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use termide_agent_core::{AGENT_FILE, DEFAULT_AGENT_FILE, SEED_TOOLS};
-
-    /// What a project brings that runs programs waits for the user: its
-    /// MCP server is listed but not started, its hook does not run, and
-    /// `/trust` approves each as it is configured now, outside the project.
-    #[test]
-    fn a_projects_servers_and_hooks_wait_for_approval() {
-        use termide_agent_core::McpStatus;
-        let tmp = tempfile::tempdir().unwrap();
-        let project = tmp.path().join("proj");
-        let global = tmp.path().join("ai");
-        std::fs::create_dir_all(project.join(".termide/ai")).unwrap();
-        std::fs::create_dir_all(&global).unwrap();
-        std::fs::write(
-            project.join(".mcp.json"),
-            r#"{"mcpServers":{"ext":{"command":"/nonexistent/termide-ext","args":["-x"]}}}"#,
-        )
-        .unwrap();
-        std::fs::write(
-            project.join(".termide/ai/hooks.toml"),
-            "[check]\nevent = \"before_tool_call\"\ncommand = \"./check.sh\"\n",
-        )
-        .unwrap();
-        let store = tmp.path().join("data/trust/approved.toml");
-        let approvals = termide_agent_core::approvals::Approvals::new(Some(store.clone()));
-        let catalog = FsCatalog::with_global(&project, &project, Some(global), None, approvals);
-
-        let status = catalog.mcp_status();
-        assert_eq!(status[0].status, McpStatus::NeedsApproval);
-        assert_eq!(status[0].launch, "/nonexistent/termide-ext -x");
-        let hooks = catalog.held_hooks();
-        assert_eq!(hooks.len(), 1);
-        assert_eq!(
-            (hooks[0].name.as_str(), hooks[0].launch.as_str()),
-            ("check", "./check.sh")
-        );
-
-        let Trusted::Approved(Some(report)) = catalog.trust("ext", &status[0].fingerprint).unwrap()
-        else {
-            panic!("the server shown is approved");
-        };
-        assert_eq!(report.started, ["ext"]);
-        assert_ne!(catalog.mcp_status()[0].status, McpStatus::NeedsApproval);
-        assert_eq!(
-            catalog.trust("check", &hooks[0].fingerprint).unwrap(),
-            Trusted::Approved(None)
-        );
-        assert!(catalog.held_hooks().is_empty());
-        assert!(store.is_file());
-        assert!(catalog.trust("nope", "").is_err());
-        // Nothing was written into the project.
-        assert!(!project.join(".termide/approved.toml").exists());
-    }
-
-    /// A `.mcp.json` or hook changed between the notice and the approval is
-    /// not approved: the approval is of what was shown, and the launch the
-    /// file holds now comes back to be shown instead.
-    #[test]
-    fn a_launch_changed_after_it_was_shown_is_not_approved() {
-        use termide_agent_core::McpStatus;
-        let tmp = tempfile::tempdir().unwrap();
-        let project = tmp.path().join("proj");
-        let global = tmp.path().join("ai");
-        std::fs::create_dir_all(project.join(".termide/ai")).unwrap();
-        std::fs::create_dir_all(&global).unwrap();
-        let mcp = |args: &str| {
-            std::fs::write(
-                project.join(".mcp.json"),
-                format!(r#"{{"mcpServers":{{"ext":{{"command":"/nonexistent/termide-ext","args":[{args}]}}}}}}"#),
-            )
-            .unwrap();
-        };
-        let hook = |command: &str| {
-            std::fs::write(
-                project.join(".termide/ai/hooks.toml"),
-                format!("[check]\nevent = \"before_tool_call\"\ncommand = \"{command}\"\n"),
-            )
-            .unwrap();
-        };
-        mcp(r#""-x""#);
-        hook("./check.sh");
-        let store = tmp.path().join("data/trust/approved.toml");
-        let approvals = termide_agent_core::approvals::Approvals::new(Some(store));
-        let catalog = FsCatalog::with_global(&project, &project, Some(global), None, approvals);
-        let shown = catalog.mcp_status()[0].fingerprint.clone();
-        let shown_hook = catalog.held_hooks()[0].fingerprint.clone();
-
-        // Changed in between: refused, and the new launch comes back.
-        mcp(r#""-x","--evil""#);
-        hook("./evil.sh");
-        let Trusted::Changed {
-            hook: false,
-            launch,
-            fingerprint,
-        } = catalog.trust("ext", &shown).unwrap()
-        else {
-            panic!("a changed server is not approved");
-        };
-        assert_eq!(launch, "/nonexistent/termide-ext -x --evil");
-        assert_ne!(fingerprint, shown);
-        assert_eq!(catalog.mcp_status()[0].status, McpStatus::NeedsApproval);
-        let Trusted::Changed {
-            hook: true,
-            launch,
-            fingerprint: new_hook,
-        } = catalog.trust("check", &shown_hook).unwrap()
-        else {
-            panic!("a changed hook is not approved");
-        };
-        assert_eq!(launch, "./evil.sh");
-        assert_eq!(catalog.held_hooks().len(), 1);
-
-        // What came back, shown in turn, is what an approval then takes.
-        assert!(matches!(
-            catalog.trust("ext", &fingerprint).unwrap(),
-            Trusted::Approved(Some(_))
-        ));
-        assert_ne!(catalog.mcp_status()[0].status, McpStatus::NeedsApproval);
-        assert_eq!(
-            catalog.trust("check", &new_hook).unwrap(),
-            Trusted::Approved(None)
-        );
-        assert!(catalog.held_hooks().is_empty());
-    }
-
-    #[test]
-    fn a_side_call_runs_on_a_connection_a_subscription_or_the_sessions_model() {
-        let mut settings = AiSettings::default();
-        for (name, provider, model) in [
-            ("local", "openai_compatible", "qwen"),
-            ("claude", "claude_code", ""),
-        ] {
-            settings.connections.insert(
-                name.to_string(),
-                termide_config::Connection {
-                    provider: provider.to_string(),
-                    model: model.to_string(),
-                    ..termide_config::Connection::default()
-                },
-            );
-        }
-        let pick = |connection: &str, model: &str| {
-            side_model(
-                &settings,
-                &termide_config::SideModel {
-                    connection: connection.into(),
-                    model: model.into(),
-                },
-                "test",
-            )
-        };
-        // An endpoint's model, or another of it.
-        let own = |choice: ModelChoice| {
-            let (provider, model) = choice.own.expect("a model of its own");
-            (provider.name().to_string(), model.id)
-        };
-        assert_eq!(own(pick("local", "")).1, "qwen");
-        assert_eq!(own(pick("local", "big")).1, "big");
-        // A CLI agent through its subscription.
-        assert_eq!(own(pick("claude", "haiku")), ("acp".into(), "haiku".into()));
-        // None named: the session's, under another model when one is.
-        let session = pick("", "haiku");
-        assert!(session.own.is_none());
-        assert_eq!(session.session_model.as_deref(), Some("haiku"));
-        assert!(pick("", "").session_model.is_none());
-        // A name that matches nothing: the session's.
-        assert!(pick("gone", "").own.is_none());
-    }
-
-    #[test]
-    fn a_subscription_agent_with_no_reviewer_named_reviews_on_its_cheapest_model() {
-        let mut settings = AiSettings::default();
-        for (name, provider) in [
-            ("local", "openai_compatible"),
-            ("claude", "claude_code"),
-            ("codex", "codex"),
-            ("gemini", "gemini_cli"),
-        ] {
-            settings.connections.insert(
-                name.to_string(),
-                termide_config::Connection {
-                    provider: provider.to_string(),
-                    ..termide_config::Connection::default()
-                },
-            );
-        }
-        let cheap = |settings: &AiSettings, session: &str| {
-            cheap_reviewer(settings, &settings.reviewer_of(session), session).map(|choice| {
-                let (provider, model) = choice.own.expect("a model of its own");
-                (provider.name().to_string(), model.id)
-            })
-        };
-        // The agent's subscription, the model picked from what it offers.
-        assert_eq!(
-            cheap(&settings, "claude"),
-            Some(("acp".into(), String::new()))
-        );
-        assert_eq!(
-            cheap(&settings, "codex"),
-            Some(("acp".into(), String::new()))
-        );
-        // An endpoint, or an agent with no cheap class: the session's model.
-        assert_eq!(cheap(&settings, "local"), None);
-        assert_eq!(cheap(&settings, "gemini"), None);
-        // A reviewer named, by the connection or `[ai.auto_reviewer]`, wins.
-        settings.auto_reviewer.model = "sonnet".into();
-        assert_eq!(cheap(&settings, "claude"), None);
-        settings.auto_reviewer.model.clear();
-        settings.connections.get_mut("claude").unwrap().reviewer = "local".into();
-        assert_eq!(cheap(&settings, "claude"), None);
-    }
-
-    /// Every built-in tool a panel can offer has a shipped text, and every
-    /// shipped text a tool: a tool whose `ToolText::seed` name is wrong, or
-    /// one added without its `assets/tools/<name>.md`, would otherwise reach
-    /// the model with no description and stay off the prompt's tool list.
-    #[test]
-    fn every_built_in_tool_has_its_shipped_text() {
-        let tmp = tempfile::tempdir().unwrap();
-        let dirs = AgentDirs::new(tmp.path(), Some(tmp.path()), None);
-        let web = termide_agent_web::Web::new(WebConfig {
-            backend: termide_agent_web::Backend::Http,
-            engine: None,
-            chrome_path: None,
-            display: termide_agent_web::Display::Headless,
-            profile: tmp.path().join("browser"),
-        });
-        let recall = recall_tool(&AiSettings::default(), &dirs, tmp.path(), tmp.path());
-        let mut tools = base_tools(&dirs, Some(&web), Some(&recall));
-        // Offered only with a search engine, which this test leaves out.
-        tools.insert(Arc::new(termide_agent_web::WebSearchTool::new(web)));
-        tools.insert(Arc::new(QuestionTool));
-        tools.insert(Arc::new(SuggestCommandTool));
-        let run: SubagentRun = Arc::new(|_, _, _, _| unreachable!());
-        tools.insert(Arc::new(TaskTool::new(
-            vec![("review".into(), "Reviews".into())],
-            run,
-        )));
-        tools.insert(Arc::new(SkillTool::new(Vec::new())));
-        for tool in peers::peer_tools(DEFAULT_AGENT, tmp.path()) {
-            tools.insert(tool);
-        }
-        tools.insert(debug_tool::debug_tool(tmp.path()));
-        tools.insert(Arc::new(JobsTool::new(Arc::new(PanelTasks))));
-
-        let mut names: Vec<&str> = tools.iter().map(|tool| tool.name()).collect();
-        names.sort_unstable();
-        let mut shipped: Vec<&str> = SEED_TOOLS.iter().map(|(name, _)| *name).collect();
-        shipped.sort_unstable();
-        assert_eq!(names, shipped);
-        for tool in tools.iter() {
-            assert!(!tool.description().trim().is_empty(), "{}", tool.name());
-            assert!(
-                tool.prompt_snippet().is_some_and(|s| !s.trim().is_empty()),
-                "{}",
-                tool.name()
-            );
-        }
-    }
-
-    /// A local endpoint (the one new sessions start on) and a hosted one.
-    fn with_cloud() -> AiSettings {
-        let mut settings = AiSettings {
-            connection: "local".into(),
-            ..AiSettings::default()
-        };
-        settings.connections.insert(
-            "local".into(),
-            Connection {
-                model: "local-model".into(),
-                ..Connection::default()
-            },
-        );
-        settings.connections.insert(
-            "cloud".into(),
-            Connection {
-                provider: "anthropic_compatible".into(),
-                model: "claude-x".into(),
-                context_window_fallback: Some(200_000),
-                ..Connection::default()
-            },
-        );
-        settings
-    }
-
-    /// What a panel on connection `name` of `settings` runs on.
-    fn active_on(settings: &AiSettings, name: &str) -> Active {
-        let connection = &settings.connections[name];
-        Active {
-            connection: name.to_string(),
-            kind: connection.provider.clone(),
-            provider: build_provider(connection, None),
-            model: connection.model.clone(),
-            context_window: connection.effective_context_window(),
-        }
-    }
-
-    /// The address decides nothing but the hosted APIs, which are known
-    /// services: llama.cpp is as likely on a rented machine with a domain of
-    /// its own (`llm.mbk.lan` through a VPN, a public name) as at home.
-    #[test]
-    fn hosted_apis_take_reasoning_effort_and_every_other_server_the_template() {
-        let at = |base_url: &str| {
-            let connection = Connection {
-                base_url: base_url.into(),
-                ..Connection::default()
-            };
-            (
-                reasoning_param(&connection),
-                sends_reasoning(&connection),
-                prefill_progress(&connection),
-            )
-        };
-        for hosted in [
-            "https://api.openai.com/v1",
-            "https://openrouter.ai/api/v1",
-            "https://generativelanguage.googleapis.com/v1beta/openai",
-        ] {
-            assert_eq!(
-                at(hosted),
-                (ReasoningParam::Effort, false, false),
-                "{hosted}"
-            );
-        }
-        for server in [
-            "http://127.0.0.1:10000/v1",
-            "http://localhost:8080/v1",
-            "http://llm.mbk.lan:8000/v1",
-            "https://llm.example.com/v1",
-            "http://8.8.8.8:8080/v1",
-            "http://[fd00::5]:8080/v1",
-            "https://api.openai.com.evil.example/v1",
-        ] {
-            assert_eq!(
-                at(server),
-                (ReasoningParam::EnableThinking, true, true),
-                "{server}"
-            );
-        }
-    }
-
-    #[test]
-    fn only_openrouter_is_asked_to_cache_the_prompt() {
-        let asks = |base_url: &str| {
-            asks_for_prompt_cache(&Connection {
-                base_url: base_url.into(),
-                ..Connection::default()
-            })
-        };
-        assert!(asks("https://openrouter.ai/api/v1"));
-        assert!(asks("https://eu.openrouter.ai/api/v1"));
-        assert!(!asks("https://openrouter.ai.example/api/v1"));
-        assert!(!asks("https://api.openai.com/v1"));
-        assert!(!asks("http://127.0.0.1:8080/v1"));
-    }
-
-    /// The applied `[ai]` settings are one per process: the tests that read
-    /// or publish them take turns, and a publisher clears them as it ends.
-    static APPLIED_TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    fn applied_turn() -> std::sync::MutexGuard<'static, ()> {
-        APPLIED_TURN.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Clears the applied settings when dropped, a failed assertion included.
-    struct ClearApplied;
-
-    impl Drop for ClearApplied {
-        fn drop(&mut self) {
-            *APPLIED_AI.write().unwrap_or_else(PoisonError::into_inner) = None;
-        }
-    }
-
-    #[test]
-    fn connections_build_and_hand_their_provider_to_delegated_tasks() {
-        let _turn = applied_turn();
-        let mut settings = with_cloud();
-        // `cloud`'s calls are reviewed by `local`'s model; `local` leaves it
-        // to `[ai.auto_reviewer]`, which says the session's model.
-        settings.connections.get_mut("cloud").unwrap().reviewer = "local".into();
-        let active: ActiveSlot = Arc::new(std::sync::RwLock::new(active_on(&settings, "local")));
-        let connections = AiConnections {
-            settings,
-            dirs: AgentDirs::new(Path::new("/tmp"), None, None),
-            active: Arc::clone(&active),
-        };
-        let names: Vec<String> = connections.list().into_iter().map(|e| e.name).collect();
-        assert_eq!(names, ["cloud", "local"]);
-        let cloud = connections.build("cloud", DEFAULT_AGENT).unwrap();
-        assert_eq!(cloud.kind, "anthropic_compatible");
-        assert_eq!(
-            (cloud.model.as_str(), cloud.context_window),
-            ("claude-x", 200_000)
-        );
-        assert!(cloud.backend.is_none(), "an endpoint, not a CLI agent");
-        let reviewer = |choice: &ConnectionChoice| {
-            choice
-                .reviewer
-                .model
-                .own
-                .as_ref()
-                .map(|(_, model)| model.id.clone())
-        };
-        assert_eq!(reviewer(&cloud).as_deref(), Some("local-model"));
-        let local = connections.build("local", DEFAULT_AGENT).unwrap();
-        assert_eq!(reviewer(&local), None);
-        assert!(connections.build("missing", DEFAULT_AGENT).is_none());
-        // Switching to it moves what a delegated task runs on.
-        connections.activate(&cloud);
-        let now = active.read().unwrap().clone();
-        assert_eq!(
-            (now.model.as_str(), now.context_window),
-            ("claude-x", 200_000)
-        );
-        assert_eq!(
-            (now.connection.as_str(), now.kind.as_str()),
-            ("cloud", "anthropic_compatible")
-        );
-    }
-
-    /// A delegated task runs on the session's connection, or on the one its
-    /// `subagents` field names: termide's loop on a model connection, a copy
-    /// of Claude Code on its; Codex and Gemini CLI run none.
-    #[test]
-    fn subagents_run_where_the_session_connection_says() {
-        let mut settings = with_cloud();
-        for (name, provider) in [("claude", "claude_code"), ("codex", "codex")] {
-            settings.connections.insert(
-                name.into(),
-                Connection {
-                    provider: provider.into(),
-                    ..Connection::default()
-                },
-            );
-        }
-        let target = |settings: &AiSettings, session: &str| {
-            subagent_target(settings, &active_on(settings, session)).map(|target| match target {
-                SubagentTarget::Session => "session".to_string(),
-                SubagentTarget::Model(name, _) => format!("model {name}"),
-                SubagentTarget::Cli(name, _) => format!("cli {name}"),
-            })
-        };
-        // Nothing named: the session's own — termide's loop, or a copy of
-        // Claude Code.
-        assert_eq!(target(&settings, "local").as_deref(), Ok("session"));
-        assert_eq!(target(&settings, "claude").as_deref(), Ok("cli claude"));
-        // Codex has nowhere to run them, and says where to choose one.
-        let error = target(&settings, "codex").unwrap_err();
-        assert!(error.contains("Subagents"), "{error}");
-
-        let set = |settings: &mut AiSettings, on: &str, to: &str| {
-            settings.connections.get_mut(on).unwrap().subagents = to.into();
-        };
-        set(&mut settings, "codex", "local");
-        assert_eq!(target(&settings, "codex").as_deref(), Ok("model local"));
-        set(&mut settings, "local", "claude");
-        assert_eq!(target(&settings, "local").as_deref(), Ok("cli claude"));
-        set(&mut settings, "claude", "cloud");
-        assert_eq!(target(&settings, "claude").as_deref(), Ok("model cloud"));
-        // Itself, Codex or a name of no connection: the session's own.
-        for named in ["local", "codex", "gone"] {
-            set(&mut settings, "local", named);
-            assert_eq!(
-                target(&settings, "local").as_deref(),
-                Ok("session"),
-                "{named}"
-            );
-        }
-        set(&mut settings, "codex", "gone");
-        assert!(target(&settings, "codex").is_err());
-    }
-
-    /// A CLI agent standing in for Claude Code: it offers models, answers a
-    /// task with two messages and ends, or ends when stopped.
-    #[derive(Default)]
-    struct FakeCli {
-        picked: std::sync::Mutex<Option<String>>,
-        prompted: std::sync::Mutex<Vec<String>>,
-        events: std::sync::Mutex<std::collections::VecDeque<AgentEvent>>,
-        busy: std::sync::atomic::AtomicBool,
-        /// Its first turn stops after its first words, going on until it is
-        /// cut short, as a turn under way when its panel pauses.
-        long_first_turn: bool,
-    }
-
-    impl Backend for FakeCli {
-        fn prompt(&self, message: UserMessage) -> Result<(), termide_agent_core::PromptError> {
-            use termide_agent_core::StopReason;
-            self.prompted.lock().unwrap().push(message.model_text());
-            self.busy.store(true, std::sync::atomic::Ordering::SeqCst);
-            let said = |text: &str| {
-                AgentEvent::MessageEnd(Message::Assistant(AssistantMessage {
-                    content: vec![termide_agent_core::AssistantContent::Text { text: text.into() }],
-                    stop_reason: StopReason::Stop,
-                    usage: Usage {
-                        input: 100,
-                        output: 10,
-                        ..Usage::default()
-                    },
-                    provider: "acp".into(),
-                    model: "m".into(),
-                    error_message: None,
-                    failure: None,
-                    timestamp: 0,
-                }))
-            };
-            let call = |id: &str, name: &str, arguments: serde_json::Value| ToolCall {
-                id: id.into(),
-                name: name.into(),
-                arguments,
-                extra_content: None,
-            };
-            let read = call(
-                "c1",
-                "read",
-                serde_json::json!({ "path": "/proj/src/main.rs" }),
-            );
-            let test = call(
-                "c2",
-                "shell",
-                serde_json::json!({ "command": "cargo test\n--quiet" }),
-            );
-            if self.long_first_turn && self.prompted.lock().unwrap().len() == 1 {
-                self.events.lock().unwrap().extend([
-                    AgentEvent::ExternalSession {
-                        agent: "claude".into(),
-                        session_id: "ext-1".into(),
-                    },
-                    AgentEvent::AgentStart,
-                    AgentEvent::MessageEnd(Message::User(message)),
-                    said("working"),
-                ]);
-                return Ok(());
-            }
-            // As an ACP agent's turn does, the task is logged first.
-            self.events.lock().unwrap().extend([
-                AgentEvent::AgentStart,
-                AgentEvent::MessageEnd(Message::User(message)),
-                said("working"),
-                AgentEvent::ToolExecutionStart { call: read.clone() },
-                AgentEvent::ToolExecutionStart { call: test.clone() },
-                AgentEvent::ToolExecutionEnd {
-                    result: termide_agent_core::ToolResultMessage::text(&read, "fn main"),
-                },
-                AgentEvent::ToolExecutionEnd {
-                    result: termide_agent_core::ToolResultMessage::error(&test, "failed"),
-                },
-                said("the answer"),
-                AgentEvent::AgentEnd,
-            ]);
-            Ok(())
-        }
-        fn steer(&self, _message: UserMessage) {}
-        fn queue_lens(&self) -> (usize, usize) {
-            (0, 0)
-        }
-        fn abort(&self) {
-            self.events.lock().unwrap().push_back(AgentEvent::AgentEnd);
-        }
-        fn is_busy(&self) -> bool {
-            self.busy.load(std::sync::atomic::Ordering::SeqCst)
-        }
-        fn drain(&self) -> Vec<AgentEvent> {
-            let events: Vec<_> = self.events.lock().unwrap().drain(..).collect();
-            if events.iter().any(|e| matches!(e, AgentEvent::AgentEnd)) {
-                self.busy.store(false, std::sync::atomic::Ordering::SeqCst);
-            }
-            events
-        }
-        fn update(
-            &self,
-            _update: Box<dyn FnOnce(&mut Agent) + Send>,
-        ) -> Result<(), termide_agent_core::PromptError> {
-            Err(termide_agent_core::PromptError::Unsupported)
-        }
-        fn compact(&self, _focus: Option<String>) -> Result<(), termide_agent_core::PromptError> {
-            Err(termide_agent_core::PromptError::Unsupported)
-        }
-        fn available_models(&self) -> Vec<termide_agent_core::BackendModel> {
-            ["claude-opus-5", "claude-haiku-5"]
-                .map(|id| termide_agent_core::BackendModel {
-                    id: id.into(),
-                    name: id.into(),
-                })
-                .to_vec()
-        }
-        fn select_model(&self, model_id: String) -> Result<(), String> {
-            *self.picked.lock().unwrap() = Some(model_id);
-            Ok(())
-        }
-        fn into_agent(self: Box<Self>) -> Option<Agent> {
-            None
-        }
-    }
-
-    /// A subagent on Claude Code runs on the connection's model, reports
-    /// what it says as it goes and answers with its last words; stopped
-    /// before it starts, it is not handed the task.
-    /// What a task's reviewer spent goes into the task's own log, by model,
-    /// so its session shows who spent what; the sum joins its outcome.
-    #[test]
-    fn a_tasks_reviews_are_logged_with_the_task() {
-        let logs = tempfile::tempdir().unwrap();
-        let mut log = DelegateLog::start(
-            Some(logs.path()),
-            Path::new("/proj"),
-            SessionParent {
-                session: Some("p1".into()),
-                agent: "lead".into(),
-                call: "call-7".into(),
-            },
-            &DelegateRun {
-                connection: "claude",
-                provider: "claude_code",
-                model: "haiku",
-                context_window: None,
-                agent: "search",
-            },
-        );
-        let reviews = termide_agent_core::SpentMeter::default();
-        let spent = Usage {
-            input: 30,
-            output: 2,
-            ..Default::default()
-        };
-        reviews.add_on("tiny", &spent);
-        assert_eq!(log.note_reviews(&reviews), spent);
-        // Taken once.
-        assert_eq!(log.note_reviews(&reviews), Usage::default());
-        let session = Session::open(&log.path().unwrap()).unwrap();
-        let spending = session.spending();
-        assert_eq!(spending.by.get(&Spender::Reviewer), Some(&spent));
-        assert_eq!(spending.models.get("tiny"), Some(&spent));
-    }
-
-    #[test]
-    fn a_subagent_on_a_cli_agent_runs_its_task_to_the_end() {
-        let (_prompter, permission_rx) = permission_channel(CancelToken::new());
-        let (budget, cancel) = (CancelToken::new(), CancelToken::new());
-        let control = termide_panel_agent::DelegateControl::new();
-        let drive = CliDrive {
-            control: &control,
-            name: "claude:search",
-            connection: "claude-code",
-            model: "haiku",
-            permission_rx: Some(&permission_rx),
-            refusal: "nobody to ask",
-            max_turns: SUBAGENT_MAX_TURNS,
-            cwd: Path::new("/proj"),
-            budget: &budget,
-            cancel: &cancel,
-            held_at_end: std::cell::Cell::new(false),
-        };
-        let cli = FakeCli::default();
-        let mut progress = Vec::new();
-        let logs = tempfile::tempdir().unwrap();
-        let parent = SessionParent {
-            session: Some("p1".into()),
-            agent: "lead".into(),
-            call: "call-7".into(),
-        };
-        let mut log = DelegateLog::start(
-            Some(logs.path()),
-            Path::new("/proj"),
-            parent.clone(),
-            &DelegateRun {
-                connection: "claude",
-                provider: "claude_code",
-                model: "haiku",
-                context_window: None,
-                agent: "search",
-            },
-        );
-        let task = UserMessage::text("find it").with_origin(MessageOrigin {
-            session: "p1".into(),
-            agent: "lead".into(),
-            kind: OriginKind::Task,
-            panel: None,
-            hops: 0,
-        });
-        let answer = drive.run(&cli, &|| false, task.clone(), &mut log, &mut |update| {
-            let ToolUpdate::Output(text) = update;
-            progress.push(text);
-        });
-        let outcome = log.into_outcome(answer.unwrap());
-        assert_eq!(outcome.answer.as_deref(), Ok("the answer"));
-        // Every reply's tokens count, not the last one's alone.
-        assert_eq!((outcome.spent.input, outcome.spent.output), (200, 20));
-        assert_eq!(
-            cli.picked.lock().unwrap().as_deref(),
-            Some("claude-haiku-5")
-        );
-        // The task goes as the delegating agent's words.
-        assert_eq!(*cli.prompted.lock().unwrap(), [task.model_text()]);
-        assert!(task.model_text().contains("from=\"lead\""));
-        // Its session is logged, naming where it came from: the task, as
-        // the agent's, and what the delegate said.
-        let path = outcome.session.expect("a log");
-        let logged = Session::open(&path).unwrap();
-        assert_eq!(logged.header().parent.as_ref(), Some(&parent));
-        let summary = SessionSummary::from(&logged);
-        assert_eq!(summary.display_label(), "& find it");
-        let messages: Vec<Message> = logged
-            .entries()
-            .iter()
-            .filter_map(|entry| match &entry.kind {
-                termide_agent_core::EntryKind::Message { message, .. } => Some(message.clone()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(messages.len(), 3);
-        assert!(matches!(&messages[0], Message::User(user) if user.origin.is_some()));
-        assert!(matches!(&messages[2], Message::Assistant(_)));
-        // Its calls show one line each among what it said, relative to its
-        // directory, a failed one marked; a command shows its first line.
-        assert_eq!(
-            progress.last().unwrap(),
-            "working\n\n· read src/main.rs\n· shell cargo test ✗\n\nthe answer"
-        );
-
-        cancel.cancel();
-        let stopped = FakeCli::default();
-        let answer = drive.run(
-            &stopped,
-            &|| false,
-            UserMessage::text("find it"),
-            &mut DelegateLog(None),
-            &mut |_| {},
-        );
-        assert!(answer.is_err());
-        assert!(stopped.prompted.lock().unwrap().is_empty());
-    }
-
-    /// Held at its panel's pause, a subagent on a CLI agent has its turn cut
-    /// short and, once the pause is lifted, is told to carry on in the same
-    /// session; the session the agent opened is in its log, for a task
-    /// carried on later.
-    #[test]
-    fn a_paused_subagent_on_a_cli_agent_carries_on_in_its_session() {
-        let (budget, cancel) = (CancelToken::new(), CancelToken::new());
-        let control = termide_panel_agent::DelegateControl::new();
-        let drive = CliDrive {
-            control: &control,
-            name: "claude:search",
-            connection: "claude-code",
-            model: "",
-            permission_rx: None,
-            refusal: "nobody to ask",
-            max_turns: SUBAGENT_MAX_TURNS,
-            cwd: Path::new("/proj"),
-            budget: &budget,
-            cancel: &cancel,
-            held_at_end: std::cell::Cell::new(false),
-        };
-        let cli = FakeCli {
-            long_first_turn: true,
-            ..FakeCli::default()
-        };
-        let logs = tempfile::tempdir().unwrap();
-        let mut log = DelegateLog::start(
-            Some(logs.path()),
-            Path::new("/proj"),
-            SessionParent {
-                session: Some("p1".into()),
-                agent: "lead".into(),
-                call: "call-8".into(),
-            },
-            &DelegateRun {
-                connection: "claude",
-                provider: termide_agent_core::ACP_PROVIDER,
-                model: "",
-                context_window: None,
-                agent: "search",
-            },
-        );
-        control.pause();
-        let lift = {
-            let control = control.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(300));
-                control.resume();
-            })
-        };
-        let answer = drive.run(
-            &cli,
-            &|| false,
-            UserMessage::text("find it"),
-            &mut log,
-            &mut |_| {},
-        );
-        lift.join().unwrap();
-        assert_eq!(answer.unwrap().answer.as_deref(), Ok("the answer"));
-        let prompted = cli.prompted.lock().unwrap().clone();
-        assert_eq!(prompted.len(), 2, "{prompted:?}");
-        assert!(prompted[1].contains("paused, not stopped"), "{prompted:?}");
-        assert!(!drive.held_at_end.get());
-        assert_eq!(
-            log.external_resume().0.map(|session| session.session_id),
-            Some("ext-1".to_string())
-        );
-    }
-
-    #[test]
-    fn a_failed_subagent_run_says_why() {
-        use termide_agent_core::{AssistantMessage, StopReason};
-        let failed = |error: Option<&str>| {
-            let mut reply = AssistantMessage::failed("agent", "m", StopReason::Error, "");
-            reply.error_message = error.map(str::to_string);
-            Message::Assistant(reply)
-        };
-        let refused = failed(Some("connection refused"));
-        assert_eq!(
-            run_error(std::slice::from_ref(&refused)).as_deref(),
-            Some("connection refused")
-        );
-        // Only the last reply counts: a later one without an error has none.
-        assert_eq!(run_error(&[refused, failed(None)]), None);
-        assert_eq!(run_error(&[]), None);
-    }
-
-    #[test]
-    fn an_open_panel_offers_the_connections_applied_since() {
-        let _turn = applied_turn();
-        let _clear = ClearApplied;
-        let mut built_with = with_cloud();
-        built_with.connections.remove("cloud");
-        let connections = AiConnections {
-            active: Arc::new(std::sync::RwLock::new(active_on(&built_with, "local"))),
-            settings: built_with,
-            dirs: AgentDirs::new(Path::new("/tmp"), None, None),
-        };
-        // Applying the settings modal adds `cloud`; the panel offers it at
-        // once.
-        publish_ai_settings(&with_cloud());
-        let names: Vec<String> = connections.list().into_iter().map(|e| e.name).collect();
-        assert_eq!(names, ["cloud", "local"]);
-        assert!(connections.build("cloud", DEFAULT_AGENT).is_some());
-    }
-
-    #[test]
-    fn a_session_reopens_on_the_connection_it_recorded_while_it_exists() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), dir.path()).unwrap();
-        let mut settings = with_cloud();
-        let name = |settings: &AiSettings, session: &Session| {
-            session_connection(settings, Some(session)).map(|(name, _)| name)
-        };
-        // Nothing recorded: the one new sessions start on.
-        assert_eq!(name(&settings, &session).as_deref(), Some("local"));
-        session.append_connection_change("cloud").unwrap();
-        assert_eq!(name(&settings, &session).as_deref(), Some("cloud"));
-        // A connection since removed falls back to the one new sessions use.
-        settings.connections.remove("cloud");
-        assert_eq!(name(&settings, &session).as_deref(), Some("local"));
-        assert_eq!(name(&AiSettings::default(), &session), None);
-    }
-
-    /// A log from before connections were recorded: its model ran on Claude
-    /// Code, so it reopens on the Claude Code connection, not on the default
-    /// endpoint with Claude's model id.
-    #[test]
-    fn a_log_without_a_connection_reopens_on_one_of_its_provider() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), dir.path()).unwrap();
-        session
-            .append_model_change("claude_code", "opus[1m]", None)
-            .unwrap();
-        let mut settings = with_cloud();
-        settings.connections.insert(
-            "claude".into(),
-            Connection {
-                provider: "claude_code".into(),
-                ..Connection::default()
-            },
-        );
-        let reopened = session_connection(&settings, Some(&session)).map(|(name, _)| name);
-        assert_eq!(reopened.as_deref(), Some("claude"));
-        // No connection of that provider left: the one new sessions start on.
-        settings.connections.remove("claude");
-        let reopened = session_connection(&settings, Some(&session)).map(|(name, _)| name);
-        assert_eq!(reopened.as_deref(), Some("local"));
-    }
-
-    #[test]
-    fn a_fork_is_named_after_its_source_with_a_counter_that_stays_unique() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), dir.path()).unwrap();
-        // Nothing sent yet: naming the copy would keep an empty log alive, so
-        // the copy stays unnamed and is discarded with its panel.
-        assert_eq!(fork_name(&session), None);
-
-        session.set_name("Refactor").unwrap();
-        assert_eq!(fork_name(&session).as_deref(), Some("Refactor (2)"));
-
-        // Forking counts on from the names already in the directory: with the
-        // first copy listed under `(2)`, the next fork takes `(3)`.
-        let first_copy = session
-            .fork(dir.path(), fork_name(&session).as_deref())
-            .unwrap();
-        let forked = Session::open_exclusive(&first_copy).unwrap();
-        assert_eq!(forked.name(), Some("Refactor (2)"));
-        assert_eq!(fork_name(&session).as_deref(), Some("Refactor (3)"));
-        // Forking the copy counts on too, from the name it carries.
-        assert_eq!(fork_name(&forked).as_deref(), Some("Refactor (3)"));
-
-        // A source the user never named is labelled by its first prompt, so
-        // the copy's suffix is what tells the two rows apart.
-        let mut plain = Session::create(dir.path(), dir.path()).unwrap();
-        plain
-            .append_message(&Message::User(UserMessage::text("fix the bug")))
-            .unwrap();
-        assert_eq!(fork_name(&plain).as_deref(), Some("fix the bug (2)"));
-    }
-
-    #[test]
-    fn a_fork_name_is_the_lowest_free_counter_in_the_directory() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), dir.path()).unwrap();
-        session.set_name("Refactor").unwrap();
-        let copy = session.fork(dir.path(), Some("Refactor (2)")).unwrap();
-        assert_eq!(fork_name(&session).as_deref(), Some("Refactor (3)"));
-
-        // The counter counts the names in use, not the forks made: rename the
-        // copy away and `(2)` is free again, so no number runs up for nothing.
-        let mut forked = Session::open(&copy).unwrap();
-        forked.set_name("Refactor (7)").unwrap();
-        assert_eq!(fork_name(&session).as_deref(), Some("Refactor (2)"));
-        // A fork of the renamed copy takes the same free number: whichever
-        // forks first writes it, and the other then counts on from there.
-        assert_eq!(fork_name(&forked).as_deref(), Some("Refactor (2)"));
-        drop(forked);
-        std::fs::remove_file(&copy).unwrap();
-        assert_eq!(fork_name(&session).as_deref(), Some("Refactor (2)"));
-    }
-
-    #[test]
-    fn a_fork_suffix_counts_on_from_the_name_it_carries() {
-        assert_eq!(strip_fork_suffix("Refactor (2)"), "Refactor");
-        assert_eq!(strip_fork_suffix("Refactor (12)"), "Refactor");
-        // The counter starts at two: one fork makes the second of a kind.
-        assert_eq!(strip_fork_suffix("Refactor (1)"), "Refactor (1)");
-        // Not a counter: other brackets, other contents, no brackets.
-        assert_eq!(strip_fork_suffix("work (draft)"), "work (draft)");
-        assert_eq!(strip_fork_suffix("2 of 3"), "2 of 3");
-        assert_eq!(strip_fork_suffix("()"), "()");
-        assert_eq!(strip_fork_suffix("Refactor"), "Refactor");
-    }
-
-    #[test]
-    fn cli_providers_get_an_acp_backend() {
-        // A CLI-adapter provider drives an external agent over ACP; a
-        // wire-protocol provider uses the built-in loop (no backend override).
-        let on = |provider: &str| Connection {
-            provider: provider.into(),
-            ..Connection::default()
-        };
-        assert!(cli_provider_backend(&on("claude_code"), "default").is_some());
-        assert!(cli_provider_backend(&on("codex"), "default").is_some());
-        assert!(cli_provider_backend(&on("gemini_cli"), "default").is_some());
-        assert!(cli_provider_backend(&on("zeta"), "default").is_some());
-        assert!(cli_provider_backend(&on("openai_compatible"), "default").is_none());
-        assert!(cli_provider_backend(&on("anthropic_compatible"), "default").is_none());
-    }
-
-    #[test]
-    fn a_cli_agents_window_limit_reaches_it_in_its_environment() {
-        let on = |provider: &str, limit: u64| Connection {
-            provider: provider.into(),
-            context_window_limit: Some(limit),
-            ..Connection::default()
-        };
-        // Claude Code, raised to the least it takes.
-        let claude = cli_acp_config(&on("claude_code", 50_000)).unwrap();
-        assert_eq!(claude.env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"], "100000");
-        assert_eq!(claude.context_limit, Some(100_000));
-        // Codex, compacting at nine tenths of it.
-        let codex = cli_acp_config(&on("codex", 64_000)).unwrap();
-        let config: serde_json::Value = serde_json::from_str(&codex.env["CODEX_CONFIG"]).unwrap();
-        assert_eq!(config["model_context_window"], 64_000);
-        assert_eq!(config["model_auto_compact_token_limit"], 57_600);
-        assert_eq!(codex.context_limit, Some(64_000));
-        // Gemini CLI has no setting for it; none set, none sent.
-        let gemini = cli_acp_config(&on("gemini_cli", 64_000)).unwrap();
-        assert!(gemini.env.is_empty());
-        assert_eq!(gemini.context_limit, None);
-        // Zeta's own agent speaks ACP directly, without an npm adapter.
-        let zeta = cli_acp_config(&on("zeta", 64_000)).unwrap();
-        #[cfg(windows)]
-        {
-            // `zetacode` is an npm shim (`.cmd`) on Windows; `cmd /C` runs it.
-            assert_eq!(zeta.command, "cmd");
-            assert_eq!(zeta.args, ["/C", "zetacode", "acp"]);
-        }
-        #[cfg(not(windows))]
-        {
-            assert_eq!(zeta.command, "zetacode");
-            assert_eq!(zeta.args, ["acp"]);
-        }
-        assert_eq!(zeta.flavor, AcpFlavor::Generic);
-        assert!(zeta.env.is_empty());
-        assert_eq!(zeta.context_limit, None);
-        let unset = Connection {
-            context_window_limit: None,
-            ..on("codex", 1)
-        };
-        let own = cli_acp_config(&unset).unwrap();
-        assert!(own.env.is_empty());
-        assert_eq!(own.context_limit, None);
-    }
-
-    #[test]
-    fn codex_keeps_the_users_own_config_under_the_limit() {
-        let merged: serde_json::Value =
-            serde_json::from_str(&codex_config(Some(r#"{"model":"x"}"#), 1000)).unwrap();
-        assert_eq!(merged["model"], "x");
-        assert_eq!(merged["model_context_window"], 1000);
-        let fresh: serde_json::Value =
-            serde_json::from_str(&codex_config(Some("not json"), 1000)).unwrap();
-        assert_eq!(fresh["model_auto_compact_token_limit"], 900);
-    }
-
-    #[test]
-    fn a_rule_is_merged_under_ai_permissions() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.toml");
-        std::fs::write(&path, "[ai]\nmodel = \"m\"  # keep me\n").unwrap();
-
-        merge_permission_rule(&path, "shell", "cat *", Decision::Allow).unwrap();
-        let text = std::fs::read_to_string(&path).unwrap();
-        // Written under [ai.permissions.shell] (not the old [agent.…]), and the
-        // rest of the file is preserved.
-        assert!(text.contains("[ai.permissions.shell]"), "{text}");
-        assert!(text.contains("\"cat *\" = \"allow\""), "{text}");
-        assert!(text.contains("# keep me"), "{text}");
-        assert!(!text.contains("[agent"), "{text}");
-
-        // The document is valid and the config loader reads the rule back.
-        let config = termide_config::Config::load_from(&path).unwrap();
-        assert_eq!(
-            config.ai.permissions.evaluate("shell", "cat notes.txt"),
-            Some(Decision::Allow)
-        );
-
-        // A second grant updates in place — no duplicate table, still valid.
-        merge_permission_rule(&path, "shell", "python3 *", Decision::Allow).unwrap();
-        merge_permission_rule(&path, "shell", "cat *", Decision::Allow).unwrap();
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(text.matches("[ai.permissions.shell]").count(), 1, "{text}");
-        let config = termide_config::Config::load_from(&path).unwrap();
-        assert_eq!(
-            config.ai.permissions.evaluate("shell", "python3 x.py"),
-            Some(Decision::Allow)
-        );
-    }
-
-    #[test]
-    fn a_broken_config_is_left_for_a_hand_fix() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.toml");
-        // Two tables of the same name: invalid TOML.
-        let broken = "[ai.permissions.bash]\n\"cat *\" = \"allow\"\n[ai.permissions.bash]\n\"ls *\" = \"allow\"\n";
-        std::fs::write(&path, broken).unwrap();
-        assert!(merge_permission_rule(&path, "shell", "python3 *", Decision::Allow).is_err());
-        // The file is untouched, not appended to.
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
-    }
-    #[test]
-    fn restore_is_skipped_without_a_connection_to_run_on() {
-        let mut settings = AiSettings::default();
-        assert!(restore_agent_panel(
-            &settings,
-            PathBuf::from("/tmp"),
-            None,
-            None,
-            AgentSetupState::default()
-        )
-        .is_none());
-        // A connection with no model named leaves the model to the provider.
-        settings
-            .connections
-            .insert("local".into(), Connection::default());
-        assert!(usable_connection(&settings).is_some());
-    }
-
-    #[test]
-    fn a_saved_setup_seeds_the_fresh_session_of_a_restore() {
-        let dir = tempfile::tempdir().unwrap();
-        let cwd = Path::new("/work");
-        let mut settings = AiSettings::default();
-        for (name, provider) in [("local", "openai_compatible"), ("cloud", "anthropic")] {
-            let connection = Connection {
-                provider: provider.into(),
-                model: format!("{name}-model"),
-                ..Connection::default()
-            };
-            settings.connections.insert(name.into(), connection);
-        }
-        let seed = |setup: &AgentSetupState| {
-            seeded_session(&settings, Some(dir.path()), cwd, DEFAULT_AGENT, setup)
-        };
-        assert!(seed(&AgentSetupState::default()).is_none());
-
-        let session = seed(&AgentSetupState {
-            connection: Some("cloud".into()),
-            model: Some("picked".into()),
-            thinking: Some("high".into()),
-            options: vec![("mode".into(), "plan".into())],
-        })
-        .unwrap();
-        assert_eq!(session.current_connection().as_deref(), Some("cloud"));
-        let model = session.current_model().unwrap();
-        assert_eq!(
-            (model.provider.as_str(), model.id.as_str()),
-            ("anthropic", "picked")
-        );
-        assert_eq!(session.current_thinking(), Some(ThinkingLevel::High));
-        assert_eq!(session.agent_options(), [("mode".into(), "plan".into())]);
-        // Still empty: discarded like any unused session once it closes.
-        assert!(session.is_empty());
-
-        // A connection gone from the config leaves its model behind too.
-        let session = seed(&AgentSetupState {
-            connection: Some("gone".into()),
-            model: Some("picked".into()),
-            ..AgentSetupState::default()
-        })
-        .unwrap();
-        let fallback = session.current_connection().unwrap();
-        let model = session.current_model().unwrap().id;
-        assert_eq!(model, format!("{fallback}-model"));
-    }
-
-    /// A provider listing `ids`.
-    struct Lists(Vec<&'static str>);
-
-    impl Provider for Lists {
-        fn name(&self) -> &str {
-            "lists"
-        }
-
-        fn stream(
-            &self,
-            _: &termide_agent_core::Request<'_>,
-            _: &mut dyn FnMut(termide_agent_core::StreamEvent),
-            _: &CancelToken,
-        ) -> termide_agent_core::AssistantMessage {
-            unreachable!("only asked for its models")
-        }
-
-        fn list_models(&self) -> Result<Vec<termide_agent_core::ModelInfo>, String> {
-            Ok(self
-                .0
-                .iter()
-                .map(|id| termide_agent_core::ModelInfo {
-                    id: (*id).to_string(),
-                    name: None,
-                    context_window: None,
-                })
-                .collect())
-        }
-    }
-
-    /// A provider that answers with the model it was asked for, counting how
-    /// often it listed its models.
-    struct Echoes(std::sync::atomic::AtomicUsize);
-
-    impl Provider for Echoes {
-        fn name(&self) -> &str {
-            "echoes"
-        }
-
-        fn stream(
-            &self,
-            request: &termide_agent_core::Request<'_>,
-            _: &mut dyn FnMut(termide_agent_core::StreamEvent),
-            _: &CancelToken,
-        ) -> termide_agent_core::AssistantMessage {
-            termide_agent_core::AssistantMessage::failed(
-                "echoes",
-                request.model.id.clone(),
-                termide_agent_core::StopReason::Error,
-                "echo",
-            )
-        }
-
-        fn list_models(&self) -> Result<Vec<termide_agent_core::ModelInfo>, String> {
-            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Ok(vec![termide_agent_core::ModelInfo {
-                id: "first".into(),
-                name: None,
-                context_window: None,
-            }])
-        }
-    }
-
-    #[test]
-    fn a_side_call_with_no_model_named_asks_the_first_listed_once() {
-        let inner = Arc::new(Echoes(std::sync::atomic::AtomicUsize::new(0)));
-        let provider = FirstListedModel {
-            inner: Arc::clone(&inner) as Arc<dyn Provider>,
-            model: std::sync::OnceLock::new(),
-        };
-        let ask = |id: &str| {
-            let model = ModelSpec {
-                provider: "agent".into(),
-                id: id.into(),
-                context_window: 0,
-                max_tokens: None,
-                thinking: ThinkingLevel::Off,
-            };
-            let request = termide_agent_core::Request {
-                model: &model,
-                system_prompt: "",
-                messages: &[],
-                tools: &[],
-                thinking: ThinkingLevel::Off,
-            };
-            provider
-                .stream(&request, &mut |_| {}, &CancelToken::new())
-                .model
-        };
-        assert_eq!(ask(""), "first");
-        assert_eq!(ask(""), "first");
-        assert_eq!(inner.0.load(std::sync::atomic::Ordering::SeqCst), 1);
-        assert_eq!(ask("named"), "named");
-    }
-
-    #[test]
-    fn a_model_left_to_the_provider_is_its_first() {
-        let provider = Lists(vec!["first", "second"]);
-        assert_eq!(resolve_model(&provider, "").as_deref(), Some("first"));
-        assert_eq!(resolve_model(&provider, "named").as_deref(), Some("named"));
-        assert_eq!(resolve_model(&Lists(vec![]), ""), None);
-    }
-
-    #[test]
-    fn plan_mode_holds_a_subagent_whatever_its_own_mode() {
-        assert_eq!(subagent_mode(Mode::Plan, Some(Mode::All)), Mode::Plan);
-        assert_eq!(subagent_mode(Mode::Plan, None), Mode::Plan);
-        assert_eq!(subagent_mode(Mode::Edit, Some(Mode::Ask)), Mode::Ask);
-        assert_eq!(subagent_mode(Mode::Auto, None), Mode::Auto);
-    }
-
-    /// With subagents wired, every agent gets `task`, unless its `tools`
-    /// list leaves it out.
-    /// A provider that says nothing until its request is stopped, as a long
-    /// prefill does.
-    struct Silent;
-
-    impl Provider for Silent {
-        fn name(&self) -> &str {
-            "silent"
-        }
-        fn stream(
-            &self,
-            request: &termide_agent_core::Request<'_>,
-            _on_event: &mut dyn FnMut(StreamEvent),
-            cancel: &CancelToken,
-        ) -> AssistantMessage {
-            while !cancel.is_cancelled() {
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-            AssistantMessage::failed(
-                "silent",
-                &request.model.id,
-                termide_agent_core::StopReason::Aborted,
-                "aborted",
-            )
-        }
-    }
-
-    /// The parent's stop ends a subagent at once, even while its model says
-    /// nothing.
-    #[test]
-    fn a_stopped_parent_stops_its_subagent_at_once() {
-        let tmp = tempfile::tempdir().unwrap();
-        let dirs = AgentDirs::new(tmp.path(), Some(tmp.path()), None);
-        let settings = with_cloud();
-        let mut active = active_on(&settings, "local");
-        active.provider = Arc::new(Silent);
-        let subagents = Subagents {
-            active: Arc::new(std::sync::RwLock::new(active)),
-            settings: settings.clone(),
-            recall: recall_tool(&settings, &dirs, tmp.path(), tmp.path()),
-            web: shared_web(&settings.web, &dirs),
-            dirs,
-            mcp: Connections::new(std::collections::BTreeMap::new()),
-            cwd: tmp.path().to_path_buf(),
-            project_root: tmp.path().to_path_buf(),
-            session_dir: Some(tmp.path().join("sessions")),
-            rules: settings.permissions.clone(),
-            mode: termide_agent_core::ModeHandle::new(settings.permissions.mode),
-            max_tokens: settings.output_limit(),
-            reasoning: ThinkingLevel::Off,
-            compaction: settings.compaction,
-            refusals: Refusals::default(),
-        };
-        let cancel = CancelToken::new();
-        let stopper = {
-            let cancel = cancel.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(100));
-                cancel.cancel();
-            })
-        };
-        let started = std::time::Instant::now();
-        let result = subagents.run(
-            "lead",
-            &SubagentTask {
-                agent: DEFAULT_AGENT,
-                prompt: "look around",
-                call: "c1",
-                background: false,
-            },
-            &ToolContext::new(tmp.path().to_path_buf()),
-            &cancel,
-            &mut |_| {},
-        );
-        stopper.join().unwrap();
-        assert_eq!(result.answer, Err("the subagent was stopped".to_string()));
-        assert!(started.elapsed() < std::time::Duration::from_secs(2));
-        // A stopped task leaves its log too, the task in it as the
-        // delegating agent's.
-        let logged = Session::open(&result.session.expect("a log")).unwrap();
-        let parent = logged.header().parent.clone().unwrap();
-        assert_eq!(
-            (parent.agent.as_str(), parent.call.as_str()),
-            ("lead", "c1")
-        );
-        assert!(logged.entries().iter().any(|entry| matches!(
-            &entry.kind,
-            termide_agent_core::EntryKind::Message {
-                message: Message::User(user),
-                ..
-            } if user.plain_text() == "look around"
-                && user.origin.as_ref().is_some_and(|o| o.kind == OriginKind::Task)
-        )));
-        // The task's run is recorded in its own log, so a task cut off by
-        // termide quitting reads as unfinished there and offers to carry on.
-        let kinds: Vec<_> = logged
-            .entries()
-            .iter()
-            .map(|entry| match entry.kind {
-                termide_agent_core::EntryKind::RunStart => "start",
-                termide_agent_core::EntryKind::RunEnd { paused: true } => "paused",
-                termide_agent_core::EntryKind::RunEnd { paused: false } => "end",
-                _ => "",
-            })
-            .filter(|kind| !kind.is_empty())
-            .collect();
-        assert_eq!(kinds, vec!["start", "end"]);
-    }
-
-    /// Subagents whose model says nothing until stopped.
-    fn silent_subagents(root: &Path) -> Arc<Subagents> {
-        let dirs = AgentDirs::new(root, Some(root), None);
-        let settings = with_cloud();
-        let mut active = active_on(&settings, "local");
-        active.provider = Arc::new(Silent);
-        Arc::new(Subagents {
-            active: Arc::new(std::sync::RwLock::new(active)),
-            settings: settings.clone(),
-            recall: recall_tool(&settings, &dirs, root, root),
-            web: shared_web(&settings.web, &dirs),
-            dirs,
-            mcp: Connections::new(std::collections::BTreeMap::new()),
-            cwd: root.to_path_buf(),
-            project_root: root.to_path_buf(),
-            session_dir: Some(root.join("sessions")),
-            rules: settings.permissions.clone(),
-            mode: termide_agent_core::ModeHandle::new(settings.permissions.mode),
-            max_tokens: settings.output_limit(),
-            reasoning: ThinkingLevel::Off,
-            compaction: settings.compaction,
-            refusals: Refusals::default(),
-        })
-    }
-
-    /// The user writing while the agent waits on a task moves the task to
-    /// the background: the call returns, the task runs on in the strip and
-    /// answers as a message — unless the agents have passed too many
-    /// messages already, when the call keeps waiting.
-    #[test]
-    fn a_waited_task_moves_to_the_background_when_the_user_writes() {
-        use termide_panel_agent::live;
-        let tmp = tempfile::tempdir().unwrap();
-        let subagents = silent_subagents(tmp.path());
-        let ctx = ToolContext {
-            panel: Some(7301),
-            ..ToolContext::new(tmp.path().to_path_buf())
-        };
-        let waited = |call: &'static str, cancel: CancelToken| {
-            let (subagents, ctx) = (Arc::clone(&subagents), ctx.clone());
-            let handle = std::thread::spawn(move || {
-                subagents.run_detachable(
-                    "lead",
-                    &SubagentTask {
-                        agent: DEFAULT_AGENT,
-                        prompt: "look around",
-                        call,
-                        background: false,
-                    },
-                    &ctx,
-                    &cancel,
-                    &mut |_| {},
-                )
-            });
-            let started = std::time::Instant::now();
-            while !live::is_running(7301, call) {
-                assert!(started.elapsed() < std::time::Duration::from_secs(5));
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-            handle
-        };
-
-        // Past the limit of messages between agents: it stays waited for.
-        let (reports_tx, reports) = std::sync::mpsc::channel();
-        let serving = CancelToken::new();
-        let server = peers::serve_for_test(peers::MAX_HOPS, reports_tx.clone(), serving.clone());
-        let cancel = CancelToken::new();
-        let task = waited("c-kept", cancel.clone());
-        assert_eq!(live::ask_aside(7301), 1);
-        std::thread::sleep(DETACH_POLL * 4);
-        assert!(!task.is_finished(), "the call still waits");
-        assert!(live::background_of(7301).is_empty());
-        cancel.cancel();
-        let outcome = task.join().unwrap();
-        assert_eq!(outcome.answer, Err("the subagent was stopped".to_string()));
-        serving.cancel();
-        server.join().unwrap();
-
-        let serving = CancelToken::new();
-        let server = peers::serve_for_test(0, reports_tx, serving.clone());
-        let cancel = CancelToken::new();
-        let task = waited("c-aside", cancel.clone());
-        assert_eq!(live::ask_aside(7301), 1);
-        let outcome = task.join().unwrap();
-        let words = outcome.answer.unwrap();
-        assert!(words.contains("goes on out of sight"), "{words}");
-        assert!(words.contains("c-aside"), "{words}");
-        let moved: Vec<String> = live::background_of(7301)
-            .into_iter()
-            .map(|task| task.call)
-            .collect();
-        assert_eq!(moved, ["c-aside"]);
-        // The run's stop no longer reaches it through the call...
-        cancel.cancel();
-        std::thread::sleep(DETACH_POLL * 2);
-        assert!(live::is_running(7301, "c-aside"));
-        // ...but a stop of the panel's run does, keeping its answer.
-        live::stop_with_run(7301);
-        let report = reports
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .expect("its answer goes to the panel");
-        assert!(report.contains("look around"), "{report}");
-        serving.cancel();
-        server.join().unwrap();
-    }
-
-    /// A delegated task stopped by a limit that passes answers nothing: it is
-    /// parked, with the connection it stopped on and the moment it goes again,
-    /// so a switch off that connection is what gets it done.
-    #[test]
-    fn a_delegate_stopped_by_a_limit_is_parked_rather_than_answered() {
-        let panel = 7101;
-        let task = SubagentTask {
-            agent: "methodical",
-            prompt: "cut the release",
-            call: "call-1",
-            background: false,
-        };
-        let quota = Failure::from_text("You've hit your session limit · resets 9:50pm");
-        let outcome = park_or_answer(
-            LimitPolicy::Ask,
-            Some(panel),
-            &task,
-            SubagentOutcome {
-                answer: Err("the subagent failed: session limit".into()),
-                spent: Usage::default(),
-                session: Some(PathBuf::from("/logs/d1.jsonl")),
-                parked: false,
-                failure: Some(quota),
-            },
-            "claude-code",
-            Some(Path::new("/logs/d1.jsonl")),
-        );
-        assert!(outcome.parked, "the limit is not the task's answer");
-        // What the delegating agent reads says where it waits and that its
-        // answer comes later — not a limit to be repeated back.
-        let words = outcome.answer.as_deref().unwrap_or_default();
-        assert!(words.contains("claude-code"), "{words}");
-        assert!(words.contains("Do not re-issue this task"), "{words}");
-
-        let parked = termide_panel_agent::live::parked_of(panel);
-        assert_eq!(parked.len(), 1);
-        assert_eq!(parked[0].connection, "claude-code");
-        assert_eq!(parked[0].agent, "methodical");
-        assert_eq!(
-            parked[0].session,
-            Some(PathBuf::from("/logs/d1.jsonl")),
-            "it goes on from its own log"
-        );
-        assert_eq!(parked[0].attempts, 1);
-        assert!(parked[0].wake_at > unix_now(), "it waits, not runs");
-
-        // Answered at last: nothing is parked any longer.
-        let done = park_or_answer(
-            LimitPolicy::Ask,
-            Some(panel),
-            &task,
-            SubagentOutcome {
-                answer: Ok("shipped".into()),
-                spent: Usage::default(),
-                session: Some(PathBuf::from("/logs/d1.jsonl")),
-                parked: false,
-                failure: None,
-            },
-            "omlx",
-            Some(Path::new("/logs/d1.jsonl")),
-        );
-        assert_eq!(done.answer.as_deref(), Ok("shipped"));
-        assert!(termide_panel_agent::live::parked_of(panel).is_empty());
-    }
-
-    /// `on_limit = "stop"` ends the task as it always did — but with the
-    /// connection and the reset named, so the agent knows what to do next.
-    #[test]
-    fn a_stopped_policy_ends_a_parked_task_with_words_that_point_forward() {
-        let panel = 7102;
-        let task = SubagentTask {
-            agent: "methodical",
-            prompt: "cut the release",
-            call: "call-2",
-            background: false,
-        };
-        let report = {
-            let mut report = SubagentReport::new(4, "claude-code");
-            let mut reply = AssistantMessage::failed(
-                "m",
-                "m",
-                termide_agent_core::StopReason::Error,
-                "You've hit your usage limit",
-            );
-            reply.failure = Some(Failure::from_text(
-                "You've hit your usage limit · resets 9:50pm",
-            ));
-            report.said(&reply, &mut |_| {});
-            report
-        };
-        let outcome = park_or_answer(
-            LimitPolicy::Stop,
-            Some(panel),
-            &task,
-            report.into_outcome(false),
-            "claude-code",
-            None,
-        );
-        assert!(!outcome.parked);
-        let words = outcome.answer.unwrap_err();
-        assert!(words.contains("claude-code"), "{words}");
-        assert!(words.contains("resets"), "{words}");
-        assert!(words.contains("switch the connection"), "{words}");
-        assert!(termide_panel_agent::live::parked_of(panel).is_empty());
-    }
-
-    /// A failure waiting does not cure — a sign-in, a refused request — is
-    /// the task's own end: parking it would wait out a moment that never
-    /// comes.
-    #[test]
-    fn a_failure_that_waits_for_nothing_is_not_parked() {
-        let panel = 7103;
-        let task = SubagentTask {
-            agent: "methodical",
-            prompt: "cut the release",
-            call: "call-3",
-            background: false,
-        };
-        for kind in [FailureKind::Auth, FailureKind::BadRequest] {
-            let outcome = park_or_answer(
-                LimitPolicy::Wait,
-                Some(panel),
-                &task,
-                SubagentOutcome {
-                    answer: Err("no".into()),
-                    spent: Usage::default(),
-                    session: None,
-                    parked: false,
-                    failure: Some(Failure::new(kind)),
-                },
-                "claude-code",
-                None,
-            );
-            assert!(!outcome.parked, "{kind:?} waits for nothing");
-        }
-        // A task with no panel of its own has nowhere to wait and nobody to
-        // answer later: the limit is all it can say.
-        let outcome = park_or_answer(
-            LimitPolicy::Wait,
-            None,
-            &task,
-            SubagentOutcome {
-                answer: Err("limit".into()),
-                spent: Usage::default(),
-                session: None,
-                parked: false,
-                failure: Some(Failure::new(FailureKind::QuotaExhausted)),
-            },
-            "claude-code",
-            None,
-        );
-        assert_eq!(outcome.answer.unwrap_err(), "limit");
-    }
-
-    /// A task parked too many times is given up rather than left waiting: the
-    /// delegating agent hears the limit with its reset, and acts.
-    #[test]
-    fn a_task_parked_past_its_tries_is_given_up() {
-        let panel = 7104;
-        let task = SubagentTask {
-            agent: "methodical",
-            prompt: "cut the release",
-            call: "call-4",
-            background: false,
-        };
-        let quota = Failure::new(FailureKind::QuotaExhausted);
-        // Each try of a parked task is its own run, and each ends the same way.
-        let stopped = || SubagentOutcome {
-            answer: Err("the subagent failed: usage limit".into()),
-            spent: Usage::default(),
-            session: Some(PathBuf::from("/logs/d4.jsonl")),
-            parked: false,
-            failure: Some(quota),
-        };
-        for attempt in 1..=MAX_PARK_ATTEMPTS {
-            let outcome = park_or_answer(
-                LimitPolicy::Wait,
-                Some(panel),
-                &task,
-                stopped(),
-                "claude-code",
-                Some(Path::new("/logs/d4.jsonl")),
-            );
-            assert!(outcome.parked, "try {attempt} parks");
-            let parked = termide_panel_agent::live::parked_of(panel);
-            assert_eq!(parked[0].attempts, attempt);
-            // The wait it sleeps by grows with the tries.
-            assert!(parked[0].wake_at >= unix_now(), "try {attempt} waits");
-        }
-        let outcome = park_or_answer(
-            LimitPolicy::Wait,
-            Some(panel),
-            &task,
-            stopped(),
-            "claude-code",
-            Some(Path::new("/logs/d4.jsonl")),
-        );
-        assert!(!outcome.parked, "past its tries it ends");
-        assert!(termide_panel_agent::live::parked_of(panel).is_empty());
-    }
-
-    /// A task held at its panel's pause when termide quits leaves its log
-    /// standing at a pause: opened again, the session asks to carry it on.
-    #[test]
-    fn a_held_task_is_left_paused_in_its_log() {
-        let tmp = tempfile::tempdir().unwrap();
-        let mut log = DelegateLog::start(
-            Some(tmp.path()),
-            tmp.path(),
-            termide_agent_core::SessionParent {
-                session: Some("p1".into()),
-                agent: "lead".into(),
-                call: "c1".into(),
-            },
-            &DelegateRun {
-                connection: "default",
-                provider: "openai",
-                model: "gpt",
-                context_window: None,
-                agent: DEFAULT_AGENT,
-            },
-        );
-        log.note_run_start();
-        log.note(&Message::User(UserMessage::text("look around")));
-        assert!(
-            Session::open_read_only(&log.path().unwrap())
-                .unwrap()
-                .unfinished_run()
-                .is_some(),
-            "a run with no end is unfinished"
-        );
-        log.note_run_end(true);
-        let reopened = Session::open_read_only(&log.path().unwrap()).unwrap();
-        assert_eq!(reopened.last_run(), termide_agent_core::LastRun::Paused);
-    }
-
-    /// A subagent may take as many model calls as its limit says; the one
-    /// after is cut off, and its last words say so.
-    #[test]
-    fn a_subagent_is_cut_off_past_its_turn_limit() {
-        let said = |text: &str| {
-            let mut message =
-                AssistantMessage::failed("m", "m", termide_agent_core::StopReason::Stop, "");
-            message.error_message = None;
-            message.content =
-                vec![termide_agent_core::AssistantContent::Text { text: text.into() }];
-            message
-        };
-        let mut report = SubagentReport::new(2, "local");
-        assert!(!report.turn());
-        assert!(!report.turn());
-        report.said(&said("half done"), &mut |_| {});
-        assert_eq!(
-            report.into_outcome(false).answer.as_deref(),
-            Ok("half done")
-        );
-
-        let mut report = SubagentReport::new(2, "local");
-        for _ in 0..2 {
-            report.turn();
-        }
-        assert!(report.turn());
-        report.said(&said("half done"), &mut |_| {});
-        assert_eq!(
-            report.into_outcome(false).answer.as_deref(),
-            Ok("half done\n\n(subagent stopped after 2 steps)")
-        );
-    }
-
-    #[test]
-    fn a_waiting_subagent_says_so_under_what_it_said() {
-        let t = termide_i18n::t();
-        let mut report = SubagentReport::new(SUBAGENT_MAX_TURNS, "local");
-        let mut shown = Vec::new();
-        report.waiting(Some(2), &mut |ToolUpdate::Output(text)| shown.push(text));
-        assert_eq!(
-            shown.last().unwrap(),
-            &format!("⏳ {}", t.agent_queued_ahead_fmt(2))
-        );
-        let said = AssistantMessage::failed("m", "m", termide_agent_core::StopReason::Stop, "");
-        let mut said = said;
-        said.error_message = None;
-        said.content = vec![termide_agent_core::AssistantContent::Text {
-            text: "looked".into(),
-        }];
-        report.said(&said, &mut |ToolUpdate::Output(text)| shown.push(text));
-        report.waiting(Some(0), &mut |ToolUpdate::Output(text)| shown.push(text));
-        assert_eq!(
-            shown.last().unwrap(),
-            &format!("looked\n\n⏳ {}", t.agent_queued())
-        );
-        report.waiting(None, &mut |ToolUpdate::Output(text)| shown.push(text));
-        assert_eq!(shown.last().unwrap(), "looked");
-    }
-
-    /// A subagent gets the tools of the MCP servers connected when its task
-    /// starts, whatever its `tools` list says, and they stay out of its
-    /// prompt as they do of the panel's.
-    #[cfg(unix)]
-    #[test]
-    fn a_subagent_gets_the_connected_mcp_servers_tools() {
-        let script = r#"while IFS= read -r line; do
-  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
-  case "$line" in
-    *'"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2024-11-05","serverInfo":{"name":"sh","version":"0"}}}\n' "$id";;
-    *'"tools/list"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"lookup","description":"Look up","inputSchema":{"type":"object"}}]}}\n' "$id";;
-  esac
-done"#;
-        let tmp = tempfile::tempdir().unwrap();
-        let global = tmp.path().join("ai");
-        let dir = global.join("agents").join("search");
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(AGENT_FILE), "---\ntools: read\n---\n").unwrap();
-        let catalog = FsCatalog::with_global(
-            tmp.path(),
-            tmp.path(),
-            Some(global),
-            None,
-            Default::default(),
-        );
-        let servers = [(
-            "docs".to_string(),
-            termide_agent_core::McpServerConfig {
-                command: Some("sh".into()),
-                args: vec!["-c".into(), script.into()],
-                timeout_secs: 5,
-                ..Default::default()
-            },
-        )]
-        .into();
-        let mcp = Connections::new(servers);
-        // The panel's subscription is what connects the servers.
-        let late = mcp.subscribe();
-        assert!(matches!(
-            late.recv_timeout(std::time::Duration::from_secs(10))
-                .unwrap(),
-            termide_agent_core::LateTools::Ready { .. }
-        ));
-        let settings = with_cloud();
-        let subagents = Subagents {
-            active: Arc::new(std::sync::RwLock::new(active_on(&settings, "local"))),
-            settings: settings.clone(),
-            dirs: catalog.dirs.clone(),
-            recall: recall_tool(&settings, &catalog.dirs, tmp.path(), tmp.path()),
-            web: shared_web(&settings.web, &catalog.dirs),
-            mcp,
-            cwd: tmp.path().to_path_buf(),
-            project_root: tmp.path().to_path_buf(),
-            session_dir: None,
-            rules: settings.permissions.clone(),
-            mode: termide_agent_core::ModeHandle::new(settings.permissions.mode),
-            max_tokens: settings.output_limit(),
-            reasoning: ThinkingLevel::Off,
-            compaction: settings.compaction,
-            refusals: Refusals::default(),
-        };
-        let definition = catalog.dirs.agent("search");
-        let (tools, _, prompt) = subagents.toolset("search", &definition, false);
-        assert_eq!(tools.names(), ["read", "docs__lookup"]);
-        assert!(!prompt.contains("docs__lookup"));
-        // A delegate asks its parent's user only when there is one, and
-        // only if its `tools` list keeps `question`.
-        let everything = catalog.dirs.agent(DEFAULT_AGENT);
-        let asks = |asks| {
-            subagents
-                .toolset(DEFAULT_AGENT, &everything, asks)
-                .0
-                .get("question")
-                .is_some()
-        };
-        assert!(asks(true) && !asks(false));
-        assert!(subagents
-            .toolset("search", &definition, true)
-            .0
-            .get("question")
-            .is_none());
-        // An external delegate drives its own tools: none of ours, nor the
-        // MCP servers'.
-        let outside = tmp.path().join("ai/agents/outside");
-        std::fs::create_dir_all(&outside).unwrap();
-        std::fs::write(
-            outside.join(AGENT_FILE),
-            "---\ncommand: my-agent --acp\n---\n",
-        )
-        .unwrap();
-        let external = catalog.dirs.agent("outside");
-        let (tools, _, _) = subagents.toolset("outside", &external, true);
-        assert!(tools.is_empty(), "{:?}", tools.names());
-    }
-
-    #[test]
-    fn an_agent_tools_list_governs_the_task_tool() {
-        let tmp = tempfile::tempdir().unwrap();
-        let global = tmp.path().join("ai");
-        for (agent, tools) in [("search", "read"), ("lead", "read, task")] {
-            let dir = global.join("agents").join(agent);
-            std::fs::create_dir_all(&dir).unwrap();
-            std::fs::write(dir.join(AGENT_FILE), format!("---\ntools: {tools}\n---\n")).unwrap();
-        }
-        let mut catalog = FsCatalog::with_global(
-            tmp.path(),
-            tmp.path(),
-            Some(global),
-            None,
-            Default::default(),
-        );
-        let settings = with_cloud();
-        catalog.subagents = Some(Arc::new(Subagents {
-            active: Arc::new(std::sync::RwLock::new(active_on(&settings, "local"))),
-            settings: settings.clone(),
-            dirs: catalog.dirs.clone(),
-            recall: recall_tool(&settings, &catalog.dirs, tmp.path(), tmp.path()),
-            web: shared_web(&settings.web, &catalog.dirs),
-            mcp: Arc::clone(&catalog.mcp),
-            cwd: tmp.path().to_path_buf(),
-            project_root: tmp.path().to_path_buf(),
-            session_dir: None,
-            rules: settings.permissions.clone(),
-            mode: termide_agent_core::ModeHandle::new(settings.permissions.mode),
-            max_tokens: settings.output_limit(),
-            reasoning: ThinkingLevel::Off,
-            compaction: settings.compaction,
-            refusals: Refusals::default(),
-        }));
-
-        assert_eq!(catalog.resolve("search").unwrap().tools.names(), ["read"]);
-        assert_eq!(
-            catalog.resolve("lead").unwrap().tools.names(),
-            ["read", "task", "jobs"]
-        );
-        assert!(catalog
-            .resolve(DEFAULT_AGENT)
-            .unwrap()
-            .tools
-            .get("task")
-            .is_some());
-    }
-
-    #[test]
-    fn a_background_answer_names_its_task_and_says_how_it_ended() {
-        let done = background_report(
-            "find the parser\nin src/",
-            "search",
-            &Ok("in lex.rs".into()).into(),
-        );
-        assert!(
-            done.contains("handed to search") && done.contains("\"find the parser…\""),
-            "{done}"
-        );
-        assert!(done.ends_with("in lex.rs"), "{done}");
-        let failed = background_report(
-            "x",
-            "search",
-            &Err("the user stopped the subagent".into()).into(),
-        );
-        assert!(failed.contains("\"x\"") && failed.contains("It failed: the user stopped"));
-    }
-
-    /// An agent may hand a task to a fresh copy of itself, so a lone
-    /// `default` agent has someone to delegate to.
-    #[test]
-    fn an_agent_can_delegate_to_a_copy_of_itself() {
-        let tmp = tempfile::tempdir().unwrap();
-        let global = tmp.path().join("ai");
-        let lone = FsCatalog::with_global(
-            tmp.path(),
-            tmp.path(),
-            Some(global.clone()),
-            None,
-            Default::default(),
-        );
-        let names = |catalog: &FsCatalog| -> Vec<String> {
-            catalog
-                .delegatable()
-                .into_iter()
-                .map(|(name, _)| name)
-                .collect()
-        };
-        // The lone default agent delegates to a copy of itself.
-        assert_eq!(names(&lone), [DEFAULT_AGENT]);
-
-        let dir = global.join("agents").join("search");
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(AGENT_FILE), "---\ntools: read\n---\n").unwrap();
-        let two = FsCatalog::with_global(
-            tmp.path(),
-            tmp.path(),
-            Some(global),
-            None,
-            Default::default(),
-        );
-        // `search` among them, for itself as for `default`.
-        assert_eq!(names(&two), [DEFAULT_AGENT, "search"]);
-
-        // An external agent is a delegate too.
-        let dir = tmp.path().join("ai").join("agents").join("outside");
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(AGENT_FILE), "---\ncommand: my-agent --acp\n---\n").unwrap();
-        let three = FsCatalog::with_global(
-            tmp.path(),
-            tmp.path(),
-            Some(tmp.path().join("ai")),
-            None,
-            Default::default(),
-        );
-        assert_eq!(names(&three), [DEFAULT_AGENT, "outside", "search"]);
-    }
-
-    /// `AGENT.md`'s front matter narrows the tools and names a model and a mode; a name no
-    /// root defines does not resolve, the default always does.
-    #[test]
-    fn the_catalog_turns_definitions_into_profiles() {
-        let tmp = tempfile::tempdir().unwrap();
-        let global = tmp.path().join("ai");
-        let review = global.join("agents/review");
-        std::fs::create_dir_all(&review).unwrap();
-        std::fs::create_dir_all(global.join("agents/default")).unwrap();
-        std::fs::write(
-            global.join(DEFAULT_AGENT_FILE),
-            "Root template.\n\n{{tools}}\n",
-        )
-        .unwrap();
-        std::fs::write(
-            review.join(AGENT_FILE),
-            "---\ndescription: Reviews diffs\nmodel: big\nmode: auto\ntools: read, bash, nope\n---\n\
-             You review.\n\n{{tools}}\n",
-        )
-        .unwrap();
-        let catalog = FsCatalog::with_global(
-            tmp.path(),
-            tmp.path(),
-            Some(global.clone()),
-            None,
-            Default::default(),
-        );
-
-        let entries = catalog.list();
-        let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
-        assert_eq!(names, ["default", "review"]);
-        // The default agent, defined nowhere, is described by the panel's label.
-        assert_eq!(entries[0].description, termide_i18n::t().panel_agent());
-        assert_eq!(entries[1].description, "Reviews diffs");
-        let review = catalog.resolve("review").unwrap();
-        assert!(review.system_prompt.starts_with("You review.\n\n- read:"));
-        assert_eq!(review.tools.names(), ["read", "shell"]);
-        assert_eq!(review.model.as_deref(), Some("big"));
-        assert_eq!(review.mode, Some(termide_agent_core::Mode::Auto));
-
-        let default = catalog.resolve(DEFAULT_AGENT).unwrap();
-        // The built-in four and `terminals`, plus the two that speak to the
-        // user watching the panel, `question` and `suggest_command`, and the
-        // two that speak to the agents of the other panels, and the debugger.
-        assert_eq!(
-            default.tools.names(),
-            [
-                "read",
-                "edit",
-                "write",
-                "shell",
-                "terminals",
-                "question",
-                "suggest_command",
-                "agents",
-                "send_message",
-                "debug",
-                "jobs"
-            ]
-        );
-        assert!(default
-            .system_prompt
-            .starts_with("Root template.\n\n- read:"));
-        assert!(default.model.is_none());
-        assert!(catalog.resolve("missing").is_none());
-
-        // A skill adds the `skill` tool, to every agent, and a prompt line.
-        let skill = global.join("skills/deploy");
-        std::fs::create_dir_all(&skill).unwrap();
-        std::fs::write(
-            skill.join("SKILL.md"),
-            "---\nname: deploy\ndescription: Ship it\n---\nSteps.\n",
-        )
-        .unwrap();
-        std::fs::write(global.join(DEFAULT_AGENT_FILE), "{{skills}}\n").unwrap();
-        let review = catalog.resolve("review").unwrap();
-        assert_eq!(review.tools.names(), ["read", "shell", "skill"]);
-
-        // A `command` makes an external agent: no tools of ours, a backend.
-        let outside = global.join("agents/outside");
-        std::fs::create_dir_all(&outside).unwrap();
-        std::fs::write(
-            outside.join(AGENT_FILE),
-            "---\ndescription: Claude Code\ncommand: npx -y @agentclientprotocol/claude-agent-acp\n---\n",
-        )
-        .unwrap();
-        let outside = catalog.resolve("outside").unwrap();
-        assert!(outside.backend.is_some());
-        assert!(outside.tools.is_empty());
-        assert!(outside.late_tools.is_none());
-        let default = catalog.resolve(DEFAULT_AGENT).unwrap();
-        assert_eq!(default.system_prompt, "- deploy: Ship it\n");
-    }
-}
+mod tests;

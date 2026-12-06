@@ -16,7 +16,6 @@ use ratatui::{
     text::{Line, Span},
     widgets::Widget,
 };
-use std::any::Any;
 
 use termide_core::{PanelEvent, ReferenceLocation, RenderContext, ThemeColors, WidthPreference};
 use termide_theme::Theme;
@@ -90,10 +89,11 @@ impl ReferencesPanel {
 
     fn open_selected(&self) -> Vec<PanelEvent> {
         if let Some(item) = self.items.get(self.selected) {
-            vec![PanelEvent::OpenFileAt {
+            // Reference columns are a language server's: UTF-16 units.
+            vec![PanelEvent::OpenFileAtLsp {
                 path: item.path.clone(),
                 line: item.line,
-                column: item.column,
+                character: item.column,
             }]
         } else {
             vec![]
@@ -108,8 +108,8 @@ impl termide_core::Panel for ReferencesPanel {
 
     fn title(&self) -> String {
         match &self.symbol_name {
-            Some(name) => format!("References: {} ({})", name, self.items.len()),
-            None => format!("References ({})", self.items.len()),
+            Some(name) => termide_i18n::t().references_symbol_title_fmt(name, self.items.len()),
+            None => termide_i18n::t().references_title_fmt(self.items.len()),
         }
     }
 
@@ -153,7 +153,7 @@ impl termide_core::Panel for ReferencesPanel {
 
         if self.items.is_empty() {
             let msg = Line::from(Span::styled(
-                "No references found",
+                termide_i18n::t().references_none(),
                 Style::default().fg(theme.disabled),
             ));
             buf.set_line(inner.x, inner.y, &msg, inner.width);
@@ -273,14 +273,6 @@ impl termide_core::Panel for ReferencesPanel {
             _ => {}
         }
         vec![]
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
     }
 }
 

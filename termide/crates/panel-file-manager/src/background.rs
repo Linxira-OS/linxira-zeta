@@ -126,7 +126,16 @@ impl FileManager {
                     log::error!("remote create failed: {}", e);
                     if !self.is_stale {
                         let t = termide_i18n::t();
-                        self.show_info_modal(t.connection_error_title(), &format!("{}", e));
+                        if let termide_vfs::VfsError::AlreadyExists { path } = &e {
+                            // The name is taken: nothing is wrong with the
+                            // connection, so do not say so.
+                            self.show_info_modal(
+                                t.modal_error_title(),
+                                &format!("{}: {}", t.op_error_already_exists(), path.display()),
+                            );
+                        } else {
+                            self.show_info_modal(t.connection_error_title(), &format!("{}", e));
+                        }
                         events.push(PanelEvent::ClearStatus);
                         events.push(PanelEvent::NeedsRedraw);
                         return events;
@@ -152,11 +161,15 @@ impl FileManager {
             return events;
         }
 
-        // A remote login was refused: the app supplies a password, from
-        // the vault or the user.
-        if let Some((url, attempt)) = self.vfs.take_credential_request() {
+        // A remote login was refused: the app supplies a password or key
+        // passphrase, from the vault or the user.
+        if let Some(request) = self.vfs.take_credential_request() {
             events.push(PanelEvent::ClearStatus);
-            events.push(PanelEvent::CredentialsRequired { url, attempt });
+            events.push(PanelEvent::CredentialsRequired {
+                url: request.url,
+                attempt: request.attempt,
+                key: request.key,
+            });
             events.push(PanelEvent::NeedsRedraw);
             return events;
         }
@@ -197,8 +210,13 @@ impl FileManager {
 
         // Directory size scheduler. Each panel runs at most one worker,
         // but all panels share the process-wide cache, so overlapping
-        // directories are computed once.
-        if self.cached_config.dir_size_in_wide_view && self.cached_config.dir_size_budget_ms > 0 {
+        // directories are computed once. The walk reads the local disk, so a
+        // remote panel (or archive) has nothing for it: its paths name files
+        // elsewhere, and the listing shows no folder sizes for it anyway.
+        if self.cached_config.dir_size_in_wide_view
+            && self.cached_config.dir_size_budget_ms > 0
+            && !self.vfs.is_remote()
+        {
             let cache = utils::shared_dir_size_cache();
 
             // 1. Drain the completion signal for our own worker, if any.

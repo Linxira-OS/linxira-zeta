@@ -66,6 +66,7 @@ pub fn spawn_detached(project_root: &Path, args: &[OsString]) -> Result<String> 
 
     let id = paths::allocate_id(project_root)?;
     let socket = paths::socket_path(&id)?;
+    paths::check_socket_path(&socket)?;
 
     // Bind before forking so that a `--attach` racing the returning parent
     // finds a socket rather than "no such instance".
@@ -73,6 +74,8 @@ pub fn spawn_detached(project_root: &Path, args: &[OsString]) -> Result<String> 
         .with_context(|| format!("Failed to bind {}", socket.display()))?;
     restrict_socket(&socket)?;
 
+    // SAFETY: the caller guarantees no other thread exists yet (see above),
+    // so the child inherits no lock held by a thread it does not have.
     match unsafe { nix::unistd::fork() } {
         Ok(nix::unistd::ForkResult::Parent { child }) => {
             registry::write_info(&InstanceInfo {
@@ -484,15 +487,22 @@ fn serve_connection(instance: Arc<Instance>, stream: UnixStream) -> Result<()> {
 
             // One line the hosted process parses on reattach: the terminal it
             // is now being looked at through.
-            let _ = std::fs::write(
-                paths::term_path(&instance.id)?,
+            // Without it the process goes on drawing for the old terminal.
+            let term_path = paths::term_path(&instance.id)?;
+            if let Err(e) = std::fs::write(
+                &term_path,
                 format!(
                     "{term}\nkitty={}\nssh={}\nvs16={}\n",
                     u8::from(caps.kitty),
                     u8::from(caps.via_ssh),
                     u8::from(caps.vs16_wide)
                 ),
-            );
+            ) {
+                log::warn!(
+                    "Failed to tell the hosted process the new terminal ({}): {e}",
+                    term_path.display()
+                );
+            }
             let _ = registry::set_attached(&instance.id, true);
 
             instance.send(&ServerFrame::Attached);
@@ -600,6 +610,9 @@ mod tests {
     /// believe it is hosted in the outer instance.
     #[test]
     fn hosting_variables_do_not_reach_child_processes() {
+        let _spawning = crate::CHILD_SPAWN
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         std::env::set_var(SOCKET_ENV, "/run/termide/outer.sock");
         std::env::set_var(ID_ENV, "outer");
         assert_eq!(

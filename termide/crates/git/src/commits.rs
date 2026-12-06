@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use crate::command::git_command_stdout;
+use crate::command::{git_command_stdout, git_command_stdout_bytes};
 
 /// Commit information
 #[derive(Debug, Clone)]
@@ -23,19 +23,35 @@ pub struct CommitInfo {
     pub refs: Option<String>,
 }
 
+/// Options that keep a patch in git's own format whatever the user's config
+/// says: no external diff tool (`diff.external`, e.g. difftastic), no colour,
+/// and the `a/` `b/` prefixes `diff.noprefix` and `diff.mnemonicPrefix` would
+/// change. The diff panel parses what comes out.
+pub(crate) const PLAIN_PATCH: [&str; 4] = [
+    "--no-ext-diff",
+    "--no-color",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+];
+
 /// Get diff for a specific commit (with full patch)
 pub fn get_commit_diff(repo: &Path, hash: &str) -> Option<String> {
-    git_command_stdout(repo, &["show", "--stat", "--patch", hash])
+    let mut args = vec!["show", "--stat", "--patch"];
+    args.extend(PLAIN_PATCH);
+    args.push(hash);
+    git_command_stdout(repo, &args)
 }
 
 /// Get file diff (for diff viewer)
 pub fn get_file_diff(repo: &Path, file: &Path, staged: bool) -> Option<String> {
     let file_str = file.to_string_lossy();
+    let mut args = vec!["diff"];
     if staged {
-        git_command_stdout(repo, &["diff", "--cached", "--", &file_str])
-    } else {
-        git_command_stdout(repo, &["diff", "--", &file_str])
+        args.push("--cached");
     }
+    args.extend(PLAIN_PATCH);
+    args.extend(["--", &file_str]);
+    git_command_stdout(repo, &args)
 }
 
 /// Detailed commit information for modal display.
@@ -67,77 +83,20 @@ pub struct CommitDetails {
 pub fn get_commit_details(repo: &Path, short_hash: &str) -> Option<CommitDetails> {
     let output = git_command_stdout(
         repo,
-        &[
-            "show",
-            "--format=%H%n%an <%ae>%n%ai%n%B",
-            "--shortstat",
-            short_hash,
-        ],
+        &["show", "-s", "--format=%H%n%an <%ae>%n%ai%n%B", short_hash],
     )?;
-
-    // The output has: format lines, then diff content, then shortstat line at the end.
-    // Format: hash\nauthor\ndate\nmessage_lines...\n\n shortstat_line
     let mut lines = output.lines();
-
     let hash = lines.next()?.to_string();
     let author = lines.next()?.to_string();
     let date = lines.next()?.to_string();
+    let message = lines.collect::<Vec<_>>().join("\n").trim_end().to_string();
 
-    // Collect message lines until we hit an empty line followed by diff/shortstat.
-    // The %B format ends with an empty line, then git show appends diff output.
-    // We need to collect the message and find the shortstat line at the very end.
-    let remaining: Vec<&str> = lines.collect();
-
-    // The shortstat line is the last non-empty line.
-    // Message is everything between current position and the diff/shortstat section.
-    // Find shortstat line (contains "file(s) changed" or is empty for no changes).
-    let mut files_changed = 0;
-    let mut insertions = 0;
-    let mut deletions = 0;
-    let mut shortstat_idx = None;
-
-    for (i, line) in remaining.iter().enumerate().rev() {
-        let trimmed = line.trim();
-        if trimmed.contains("changed") && (trimmed.contains("file") || trimmed.contains("files")) {
-            // Parse shortstat: " 3 files changed, 10 insertions(+), 5 deletions(-)"
-            for part in trimmed.split(',') {
-                let part = part.trim();
-                if part.contains("file") {
-                    files_changed = part
-                        .split_whitespace()
-                        .next()
-                        .and_then(|n| n.parse().ok())
-                        .unwrap_or(0);
-                } else if part.contains("insertion") {
-                    insertions = part
-                        .split_whitespace()
-                        .next()
-                        .and_then(|n| n.parse().ok())
-                        .unwrap_or(0);
-                } else if part.contains("deletion") {
-                    deletions = part
-                        .split_whitespace()
-                        .next()
-                        .and_then(|n| n.parse().ok())
-                        .unwrap_or(0);
-                }
-            }
-            shortstat_idx = Some(i);
-            break;
-        }
-    }
-
-    // Message: lines from start of remaining until diff content begins.
-    // The message from %B ends with a trailing newline, so we trim trailing empty lines.
-    // After the message, there may be diff lines before shortstat.
-    // We take lines up to the first diff header ("diff --git") or shortstat.
-    let message_end = remaining
-        .iter()
-        .position(|line| line.starts_with("diff --git"))
-        .or(shortstat_idx)
-        .unwrap_or(remaining.len());
-
-    let message = remaining[..message_end].join("\n").trim_end().to_string();
+    // Counted from `--numstat`: the `--shortstat` summary is worded in the
+    // user's language.
+    let (files_changed, insertions, deletions) =
+        git_command_stdout_bytes(repo, &["show", "--format=", "--numstat", short_hash])
+            .map(|out| sum_numstat(&String::from_utf8_lossy(&out)))
+            .unwrap_or_default();
 
     // Get per-file status breakdown (added/deleted/modified)
     let (files_added, files_deleted, files_modified) = if let Some(output) = git_command_stdout(
@@ -179,6 +138,23 @@ pub fn get_commit_details(repo: &Path, short_hash: &str) -> Option<CommitDetails
     })
 }
 
+/// Files, insertions and deletions in `--numstat` output (`added\tdeleted\tpath`
+/// a line; `-` for both counts of a binary file).
+pub(crate) fn sum_numstat(output: &str) -> (usize, usize, usize) {
+    let mut totals = (0, 0, 0);
+    for line in output.lines() {
+        let mut fields = line.splitn(3, '\t');
+        let (Some(added), Some(deleted), Some(_)) = (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        totals.0 += 1;
+        totals.1 += added.parse::<usize>().unwrap_or(0);
+        totals.2 += deleted.parse::<usize>().unwrap_or(0);
+    }
+    totals
+}
+
 /// Diff statistics for a file.
 #[derive(Debug, Clone, Default)]
 pub struct DiffStats {
@@ -212,4 +188,107 @@ pub fn get_file_diff_stats(repo: &Path, file: &Path, staged: bool) -> DiffStats 
         }
     }
     DiffStats::default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    fn git(dir: &Path, args: &[&str]) {
+        let out = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    }
+
+    #[test]
+    fn numstat_sums_files_and_lines_whatever_the_language() {
+        let out = "3\t1\tsrc/a.rs\n-\t-\tlogo.png\n0\t2\told.rs => new.rs\n\n";
+        assert_eq!(sum_numstat(out), (3, 3, 3));
+        assert_eq!(sum_numstat(""), (0, 0, 0));
+    }
+
+    #[test]
+    fn commit_details_count_the_changes_and_keep_the_whole_message() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        git(repo, &["init", "-q", "-b", "main"]);
+        std::fs::write(repo.join("a.txt"), "one\ntwo\n").unwrap();
+        std::fs::write(repo.join("b.txt"), "gone\n").unwrap();
+        git(repo, &["add", "."]);
+        git(repo, &["commit", "-q", "-m", "init"]);
+        std::fs::write(repo.join("a.txt"), "one\nTWO\nthree\n").unwrap();
+        std::fs::remove_file(repo.join("b.txt")).unwrap();
+        std::fs::write(repo.join("c.txt"), "new\n").unwrap();
+        git(repo, &["add", "-A"]);
+        // A body line that reads like a summary must stay in the message.
+        git(
+            repo,
+            &[
+                "commit",
+                "-q",
+                "-m",
+                "Change",
+                "-m",
+                "2 files changed, 1 insertion(+)",
+            ],
+        );
+
+        let details = get_commit_details(repo, "HEAD").unwrap();
+        assert_eq!(details.message, "Change\n\n2 files changed, 1 insertion(+)");
+        assert_eq!(details.files_changed, 3);
+        assert_eq!(details.insertions, 3);
+        assert_eq!(details.deletions, 2);
+        assert_eq!(
+            (
+                details.files_added,
+                details.files_deleted,
+                details.files_modified
+            ),
+            (1, 1, 1)
+        );
+    }
+
+    /// The diff panel parses git's own patch format; a user's external diff
+    /// tool (difftastic is a common one), forced colour or dropped `a/` `b/`
+    /// prefixes would hand it something else.
+    #[test]
+    fn diffs_for_the_panel_ignore_the_user_s_diff_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        git(repo, &["init", "-q", "-b", "main"]);
+        std::fs::write(repo.join("f.txt"), "one\n").unwrap();
+        git(repo, &["add", "f.txt"]);
+        git(repo, &["commit", "-q", "-m", "one"]);
+        std::fs::write(repo.join("f.txt"), "one\ntwo\n").unwrap();
+        git(repo, &["add", "f.txt"]);
+        std::fs::write(repo.join("f.txt"), "one\ntwo\nthree\n").unwrap();
+        for (key, value) in [
+            ("diff.external", "echo EXTERNAL"),
+            ("color.diff", "always"),
+            ("color.ui", "always"),
+            ("diff.noprefix", "true"),
+            ("diff.mnemonicPrefix", "true"),
+        ] {
+            git(repo, &["config", key, value]);
+        }
+
+        let patches = [
+            get_file_diff(repo, Path::new("f.txt"), false),
+            get_file_diff(repo, Path::new("f.txt"), true),
+            get_commit_diff(repo, "HEAD"),
+        ];
+        for patch in patches {
+            let patch = patch.expect("a diff");
+            assert!(patch.contains("diff --git a/f.txt b/f.txt"), "{patch}");
+            assert!(patch.contains("+++ b/f.txt"), "{patch}");
+            assert!(!patch.contains("EXTERNAL"), "{patch}");
+            assert!(!patch.contains('\x1b'), "{patch}");
+        }
+    }
 }

@@ -25,7 +25,7 @@ The project file belongs to the current project root, so it can be committed and
 
 The two files do not override each other: a project command and a global command with the same identifier are two separate menu entries. Project commands are listed first and drawn in bold.
 
-Since the project file comes with the repository, a project command runs only once you have seen it. The first time one is started — from the menu, the palette, its hotkey or `F5` — a window shows what it runs (its `build`, then the command) and asks; agreeing runs it and approves it as it is, in termide's data directory under the project (`trust/<project path>/approved.toml`). If the repository changes the command, its mode, `build`, debugger or key, it asks again. Until a project command is approved, its hotkey asks only if it is held with `Ctrl` or `Alt` or is an F-key: pressing it shows the same window as the menu. A key text is typed with — a plain letter, `Shift`+letter, `Enter` — is bound only once the command is approved: start it once from the menu, and the key works from then on. A command you write in the `Add command...` or **Set up debugging** form is approved as you save it.
+Since the project file comes with the repository, a project command runs only once you have seen it. The first time one is started — from the menu, the palette, its hotkey or `F5` — a window shows what it runs (its `build`, then the command with its `env` and its debugger's arguments) and asks; agreeing runs it and approves it as it is, in termide's data directory under the project (`projects/<name>-<hash>/trust.toml`). If the repository changes the command, its mode, `build`, debugger, `env`, key or a parameter's default, it asks again. Until a project command is approved, its hotkey asks only if it is held with `Ctrl` or `Alt` or is an F-key and no termide action is bound to it: pressing it shows the same window as the menu. A key text is typed with — a plain letter, `Shift`+letter, `Enter` — or one termide already uses, such as the editor's `Ctrl+S`, is bound only once the command is approved: start it once from the menu, and the key works from then on. A command you write in the `Add command...` or **Set up debugging** form is approved as you save it.
 
 ## File format
 
@@ -61,21 +61,23 @@ mode = "background"
 | `group` | no | Puts the command into a submenu with this name |
 | `key` | no | Hotkey that runs the command, e.g. `Ctrl+Shift+D`, see [Hotkeys](#hotkeys) |
 | `params` | no | Values asked for before the command runs, see [Parameters](#parameters) |
+| `env` | no | Environment variables for the command, as a table: `env = { RUST_LOG = "debug" }`; values may hold [placeholders](#placeholders) |
 | `debugger` | no | `lldb-dap`, `gdb-dap`, `debugpy`, `dlv-dap`, `lldb`, `gdb`, `dlv` or `pdb`: the command runs under this debugger, see [Debugging](#debugging) |
+| `debugger_args` | no | With `debugger`: the debugger's own flags, as an array of words, see [Debugging](#debugging) |
 | `build` | no | With `debugger`: a shell command run first; the debugger starts only if it succeeds |
 | `console` | no | With a debug adapter: `terminal` (the default) runs the program in a terminal panel, where it reads the keyboard; `panel` shows its output in the debug panel |
 
-An unknown `mode` falls back to `terminal`. If a file cannot be parsed, none of its commands appear; the reason is written to the log.
+An unknown `mode` falls back to `terminal`, an unknown parameter `type` to `text` and an unknown `console` to `[debug] console`; a key termide does not know, such as a misspelt `comand`, is ignored. Each is written to the log. If a file cannot be parsed, none of its commands appear; the reason is written to the log.
 
 ## The Commands menu
 
 The `Commands` menu in the menu bar lists, from top to bottom:
 
 1. `Add command...` — opens the form for a new command.
-2. Project commands without a group, then project groups (bold).
-3. Global commands without a group, then global groups.
+2. Project groups, then project commands without a group (bold).
+3. Global groups, then global commands without a group.
 
-Within each part, commands and groups are sorted by identifier and group name. A group opens a submenu with its commands; clicking the group header again closes it. A command's hotkey is shown in the shortcut column. When the terminal supports emoji, each label is prefixed with its mode: 💻 terminal, ⚙ background, 📋 report, 🐞 a command with a `debugger`.
+Groups come first, as folders before files. Within each part, and within a group, commands are sorted by their label (`name`, or the identifier when there is none) and groups by name, alphabetically and ignoring case. A group opens a submenu with its commands; clicking the group header again closes it. A command's hotkey is shown in the shortcut column. When the terminal supports emoji, each label is prefixed with its mode: 💻 terminal, ⚙ background, 📋 report, 🐞 a command with a `debugger`, and a group with 📂.
 
 Keys on a selected command:
 
@@ -108,7 +110,7 @@ Saving from the form, renaming or deleting edits `commands.toml` in place: the o
 
 ## Execution modes
 
-A command with a `debugger` runs in the project root, in the debug panel or a terminal panel, whatever its `mode`, see [Debugging](#debugging). Every other command runs in the working directory of the focused panel (for example, the directory shown in a file manager or the current directory of a terminal), or in the project root if the panel has none. With `cwd = "project"` a command runs in the project root whatever panel is focused: that is the static point its relative paths are written against, the folder its own `commands.toml` sits in. Where a command runs is part of what an approval covers — changing `cwd` asks for the project's command again.
+A command with a `debugger` runs in the debug panel or a terminal panel, whatever its `mode`, see [Debugging](#debugging); it runs in the project root as with `cwd = "project"` (in the repository a linked `commands.toml` comes from, as below) unless `cwd = "panel"` sends it to the focused panel's directory. Every other command runs in the working directory of the focused panel (for example, the directory shown in a file manager or the current directory of a terminal), or in the project root if the panel has none. With `cwd = "project"` a command runs in the project root whatever panel is focused: that is the static point its relative paths are written against, the folder its own `commands.toml` sits in. A project over several repositories can take one repository's commands by linking its `.termide/commands.toml` (or the whole `.termide`) to that repository's: a project command with `cwd = "project"` then runs in the folder that holds the `.termide` the real file sits in — the repository its paths were written for — not in the project root. Where a command runs is part of what an approval covers — changing `cwd` asks for the project's command again.
 
 | Mode | How it runs | Output |
 |------|-------------|--------|
@@ -116,7 +118,7 @@ A command with a `debugger` runs in the project root, in the debug panel or a te
 | `background` | `sh -c "<command>"` without a panel | Discarded |
 | `report` | `sh -c "<command>"` without a panel | Captured and shown in a window when the command ends |
 
-Background and report commands appear in the [Operations](operations.md) panel, which opens when such a command starts. The entry disappears when the process exits; cancelling it there kills the process together with its children. A background command gives no other signal on completion, so redirect its output to a file if you need it. On Unix, when `direnv` is installed, background and report commands also get the environment that `direnv export json` returns for the working directory.
+Background and report commands appear in the [Operations](operations.md) panel, which opens when such a command starts. The entry disappears when the process exits; cancelling it there kills the process together with its children. A background command gives no other signal on completion, so redirect its output to a file if you need it. On Unix, when `direnv` is installed, background and report commands also get the environment that `direnv export json` returns for the working directory; the command's `env` and parameters take precedence over it.
 
 ### Report window
 
@@ -166,7 +168,7 @@ default = true
 | Type | Field | Value passed |
 |------|-------|--------------|
 | `text` | Text input | The text as typed |
-| `number` | Text input | The text as typed; it is not checked to be a number |
+| `number` | Text input | The text as typed; `Run` is refused, the field's label in red, while it holds anything but a number or nothing |
 | `bool` | Checkbox, toggled with `Space` / `Enter` or a click | `true` or `false` |
 | `select` | Choice switched with `←` / `→`; starts at `default`, otherwise at the first option | The selected option |
 
@@ -174,7 +176,7 @@ The form is shown however the command is started: from the `Commands` menu, by i
 
 ## Placeholders
 
-`{name}` in `command` (and in `build`) is replaced before the command runs: by the value of the parameter `name`, or by something of the focused panel's or the project's. A parameter of the same name takes precedence.
+`{name}` in `command` (and in `build` and the values of `env`) is replaced before the command runs: by the value of the parameter `name`, or by something of the focused panel's or the project's. A parameter of the same name takes precedence.
 
 | Placeholder | Value |
 |-------------|-------|
@@ -195,6 +197,7 @@ key = "Shift+F5"
 
 Each value is quoted for whatever reads the line, so a path with spaces, quotes or `;` stays one argument and is never run as a command:
 
+- A value of `env` gets the value as it is: no shell reads it.
 - `background` and `report` commands run through `sh -c`: POSIX quoting.
 - `terminal` commands are quoted for the terminal's shell: POSIX for sh, bash, zsh and the like, fish's own rules for fish, `'…'` for PowerShell, `"…"` for cmd. cmd has no literal quoting, so a `%name%` in a value is still expanded there. A control character in a value (a file name holding a tab, a newline or a Ctrl+U) would act as a key once typed, so bash, zsh and ksh get it as a `$'\NNN'` escape and fish as `\xHH`; for sh and other shells without such escapes, PowerShell and cmd, the command is not typed at all, and an error message names the shell.
 - A debug command's line is split into words first and the values put into them, each one word (`{files}` as many); its `build` gets POSIX quoting.
@@ -207,7 +210,7 @@ A placeholder may stand anywhere: as a word of its own (`p4 edit {file}`), in qu
 
 Commands with a hotkey are also listed in the command palette (`Ctrl+P`) as `Run command: <label>`.
 
-The form's `Hotkey:` field accepts `Ctrl`, `Alt` and `Shift` combined with a letter, a digit, `F1`–`F12` or a named key (`Enter`, `Tab`, `Space`, `Home`, `PageUp`, arrows and so on), and it rejects a hotkey that another command or a global Termide shortcut already uses (`Hotkey is already in use`). A hotkey written into the file by hand is not checked: if it matches a global shortcut, the shortcut wins and the command never runs from the keyboard. It takes effect the next time the `Commands` menu is opened or the file is saved from Termide.
+The form's `Hotkey:` field accepts `Ctrl`, `Alt` and `Shift` combined with a letter, a digit, `F1`–`F12` or a named key (`Enter`, `Tab`, `Space`, `Home`, `PageUp`, arrows and so on), and it rejects a hotkey that another command or a global Termide shortcut already uses (`Hotkey is already in use`). A panel's key is matched after a command's, so a command on it takes it in that panel: the form saves it but says whose key it was, as `F3 is also bound to file_manager.view`, and Settings → Keybindings names the command when that panel key is rebound onto it. A hotkey written into the file by hand is not checked: if it matches a global shortcut, the shortcut wins and the command never runs from the keyboard. It takes effect the next time the `Commands` menu is opened or the file is saved from Termide.
 
 ## Debugging
 
@@ -251,13 +254,25 @@ For a debug adapter, `command` is split into words as a shell would split it (qu
 
 Only breakpoints in files under the project root go in, each to the debugger for its language: Python files to debugpy and pdb, Go files to Delve and dlv-dap, the rest to lldb and gdb. Debug commands run in the project root, so a relative program path such as `target/debug/app` means the same wherever the focus is. Parameters work as for other commands; for a debug adapter they reach the build and the adapter as environment variables.
 
+Since no shell runs a debug adapter's `command`, `RUST_LOG=debug target/debug/app` would take `RUST_LOG=debug` for the program; the program's environment goes in `env` instead:
+
+```toml
+[debug-server]
+command = "target/debug/server"
+debugger = "lldb-dap"
+env = { RUST_LOG = "debug", PORT = "{port}" }
+params = [{ name = "port", default = "8080" }]
+```
+
+`env` reaches the build, the adapter and the program, and a command-line debugger's terminal. A launch through a debug adapter, with a command or without one, also gets the variables that `direnv export json` sets for its directory when `direnv` is installed (on Unix), under its own `env` and parameters; until direnv answers — evaluating a Nix flake can take a while — the session shows as building. A command-line debugger's terminal runs your shell, so there direnv applies only through your shell's direnv hook, as in any terminal.
+
 `F5` in the editor (`start_debug`), or **Start debugging** in the command palette, starts debugging: with one launch available it starts at once, with several it offers them as a list. The launches are the debug commands of the project and the global file and, when the focused editor holds a Python, Go or Rust file, that file itself, which needs no command:
 
 - a Python script runs under debugpy in the debug panel when debugpy is installed and under pdb in a terminal otherwise;
 - the package in a Go file's directory runs under `dlv dap` in the debug panel when Delve is installed and under `dlv debug` in a terminal otherwise;
 - a Rust file in a Cargo project offers the binaries found with `cargo metadata`: the one whose main file it is, or else those of its package, or else every binary of the workspace. Each is built with `cargo build -p <package> --bin <name>` and run from the workspace root under `lldb-dap`, or GDB's adapter, or `lldb` in a terminal, whichever is installed first.
 
-When a file could be debugged but its debugger is missing (no LLDB or GDB for Rust, no Delve for Go), a window says what to install. When there is nothing to launch at all, the **Set up debugging** form opens instead (see below). While a debug session is active, `F5` continues the program instead.
+When a file could be debugged but its debugger is missing (no LLDB or GDB for Rust, no Delve for Go), a window says what to install. When there is nothing to launch at all, the **Set up debugging** form opens instead (see below). While a debug session is active, `F5` starts no other: it continues the program when it is stopped, and while the session builds, starts or runs it says so in the status bar; end the session (`x` in the debug panel) to start another.
 
 **Set up debugging…**, in the editor's `[≡]` menu and the command palette, opens a form for a launch of your own: its name, the program and its arguments, the command to build it first, the debugger and its flags (split as a shell would), filled in for the file in the editor — for a Rust binary its path under `target/debug` and its `cargo build`. **Run** saves it as a debug command in the project's `.termide/commands.toml` and starts it; from then on `F5` offers it, and it can be edited there or in the Commands menu, for example to add arguments.
 
@@ -277,7 +292,7 @@ command = "/opt/homebrew/opt/llvm/bin/lldb-dap"  # in place of the one on PATH (
 args = ["--log"]                                 # flags for every launch
 ```
 
-- `command` names the debugger's program: a path (`~/` stands for the home directory), or a name looked up on `PATH`. For `debugpy` and `pdb` it is the Python to run. A path that does not exist makes the debugger count as not installed rather than falling back to another.
+- `command` names the debugger's program: a path (`~/` stands for the home directory), or a name looked up in the absolute directories of `PATH` (a relative entry such as `.` is skipped, so a project cannot plant a debugger termide would start). For `debugpy` and `pdb` it is the Python to run. A path that does not exist makes the debugger count as not installed rather than falling back to another.
 - `args` are the debugger's flags for every launch, in place of its default ones; a launch's `debugger_args` come after them. Unset keeps the defaults, `[]` drops them. The only default today is `--only-same-user=false` for `dlv-dap` where `/proc/net/tcp` cannot be read (Termux on Android): Delve's same-user check would refuse every connection there. Setting `args` for `dlv-dap` in such a system replaces it, so list it again if you still need it.
 - The arguments Termide needs to talk to an adapter (`dap --listen=…` for Delve, `-i dap` for GDB, `-m debugpy.adapter`) and its scripts for command-line debuggers are always given and cannot be changed.
 - `native` is tried in order for a Rust file debugged without a command; it takes `lldb-dap`, `gdb-dap`, `lldb` and `gdb`.

@@ -10,7 +10,6 @@ mod regex_fallback;
 pub mod symbols;
 mod treesitter;
 
-use std::any::Any;
 use std::path::PathBuf;
 
 use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -95,14 +94,15 @@ impl OutlinePanel {
 
     /// Update content from the active editor.
     ///
-    /// Skips re-parsing if the panel is stale (collapsed).
-    /// Resets selection when the tracked file changes.
+    /// Skips re-parsing if the panel is stale (collapsed): its symbols are
+    /// then out of date until it is refreshed, which reparses. Resets
+    /// selection when the tracked file changes. Returns whether it parsed.
     pub fn update_content(
         &mut self,
         file_path: Option<PathBuf>,
         content: &str,
         language: Option<&str>,
-    ) {
+    ) -> bool {
         if self.is_stale {
             let file_changed = self.tracked_file != file_path;
             self.tracked_file = file_path;
@@ -113,7 +113,7 @@ impl OutlinePanel {
                 self.selected_index = 0;
                 self.scroll_offset = 0;
             }
-            return;
+            return false;
         }
 
         let file_changed = self.tracked_file != file_path;
@@ -138,6 +138,12 @@ impl OutlinePanel {
         if !self.symbols.is_empty() && self.selected_index >= self.symbols.len() {
             self.selected_index = self.symbols.len() - 1;
         }
+        true
+    }
+
+    /// Whether the panel is collapsed and skips parsing until refreshed.
+    pub fn is_stale(&self) -> bool {
+        self.is_stale
     }
 
     /// Move selection up.
@@ -298,6 +304,13 @@ impl Panel for OutlinePanel {
 
     fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {
         match cmd {
+            // The global copy key: the selected symbol's name.
+            PanelCommand::Copy => {
+                if let Some(symbol) = self.symbols.get(self.selected_index) {
+                    let _ = termide_clipboard::copy(&symbol.name);
+                }
+                CommandResult::Handled(true)
+            }
             PanelCommand::MarkStale => {
                 self.is_stale = true;
                 CommandResult::None
@@ -305,7 +318,9 @@ impl Panel for OutlinePanel {
             PanelCommand::RefreshIfStale => {
                 if self.is_stale {
                     self.is_stale = false;
-                    if self.tracked_file.is_some() && self.symbols.is_empty() {
+                    // Whatever symbols it holds may predate edits made
+                    // while it was collapsed: parse the file again.
+                    if self.tracked_file.is_some() {
                         self.needs_repopulate = true;
                     }
                     CommandResult::NeedsRedraw(true)
@@ -508,11 +523,9 @@ impl Panel for OutlinePanel {
         // No text input here: every key is a shortcut, matched on the
         // layout-normalized form so it works on a Cyrillic layout too.
         let key = chord.canonical;
-        // Ctrl+C: copy selected symbol name to clipboard
+        // Ctrl+C reaches here only when the global copy key is bound to
+        // something else; the copy itself comes as `PanelCommand::Copy`.
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-            if let Some(symbol) = self.symbols.get(self.selected_index) {
-                let _ = termide_clipboard::copy(&symbol.name);
-            }
             return vec![];
         }
 
@@ -595,12 +608,37 @@ impl Panel for OutlinePanel {
     fn to_state(&self, _project_dir: &std::path::Path) -> Option<termide_core::PanelState> {
         Some(termide_core::PanelState::Outline)
     }
+}
 
-    fn as_any(&self) -> &dyn Any {
-        self
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BEFORE: &str = "# One\n\n# Two\n";
+    const AFTER: &str = "# Zero\n\n# One\n\n# Two\n";
+
+    fn md() -> Option<PathBuf> {
+        Some(PathBuf::from("/p/notes.md"))
     }
 
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
+    #[test]
+    fn a_collapsed_outline_reparses_when_expanded() {
+        let mut outline = OutlinePanel::new(Theme::default());
+        assert!(outline.update_content(md(), BEFORE, Some("markdown")));
+        let before = outline.symbol_lines();
+        assert!(!before.is_empty());
+
+        outline.handle_command(PanelCommand::MarkStale);
+        // Edited while collapsed: nothing parsed, so nothing to hand on.
+        assert!(!outline.update_content(md(), AFTER, Some("markdown")));
+        assert_eq!(outline.symbol_lines(), before);
+
+        outline.handle_command(PanelCommand::RefreshIfStale);
+        assert!(
+            outline.needs_repopulate(),
+            "symbols of the old text must be parsed again"
+        );
+        assert!(outline.update_content(md(), AFTER, Some("markdown")));
+        assert_ne!(outline.symbol_lines(), before);
     }
 }

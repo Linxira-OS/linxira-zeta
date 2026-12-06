@@ -9,6 +9,8 @@ use super::App;
 impl App {
     /// Poll LSP status for visible editors and completion for active editor
     pub(super) fn poll_lsp_completion(&mut self) {
+        self.ask_lsp_trust();
+
         // A restarted server knows none of the open documents: every editor
         // whose server is new opens its document again. Done only when a
         // server went live, not on every tick.
@@ -62,20 +64,14 @@ impl App {
         let mut published = Vec::new();
         if let Some(ref lsp_manager) = self.state.lsp_manager {
             while let Some(params) = lsp_manager.poll_diagnostics() {
-                // Convert URI to path - parse as URL then extract file path
-                let uri_str = params.uri.as_str();
-                if let Some(path_str) = uri_str.strip_prefix("file://") {
-                    // On Unix paths start with /, on Windows with drive letter
-                    #[cfg(unix)]
-                    let path = std::path::PathBuf::from(path_str);
-                    #[cfg(windows)]
-                    let path = std::path::PathBuf::from(path_str.trim_start_matches('/'));
-
+                // A file:// URI, percent-decoded, to a path.
+                if let Some(path) = termide_lsp::uri_to_path(&params.uri) {
                     published.push((path, params.diagnostics));
                 }
             }
         }
         for (path, diagnostics) in published {
+            self.note_lsp_report(&path, &diagnostics);
             self.state.lsp_diagnostics.insert(path.clone(), diagnostics);
             self.publish_diagnostics(path);
         }
@@ -95,8 +91,10 @@ impl App {
                 Ok(0) => {}
                 Ok(count) => self
                     .state
-                    .set_info(format!("Code action applied to {count} file(s)")),
-                Err(e) => self.state.set_error(format!("Code action failed: {e}")),
+                    .set_info(termide_i18n::t().lsp_code_action_applied_fmt(count)),
+                Err(e) => self
+                    .state
+                    .set_error(termide_i18n::t().lsp_code_action_failed_fmt(&e.to_string())),
             }
             self.state.needs_redraw = true;
         }
@@ -112,6 +110,12 @@ impl App {
                 let had_popup_before = editor.has_completion_popup();
                 editor.poll_completion();
                 let has_popup_now = editor.has_completion_popup();
+
+                // An incomplete list whose prefix changed is asked again,
+                // whether or not completion opens by itself.
+                if let Some(ref lsp_manager) = self.state.lsp_manager {
+                    editor.requery_incomplete_completion(lsp_manager);
+                }
 
                 // Check auto-completion timer if enabled
                 if self.state.config.lsp.auto_completion {
@@ -184,20 +188,22 @@ impl App {
                     }
                 }
 
+                // A fold from the menu asks here; the answer, or the wait
+                // running out, folds.
+                if editor.take_folding_request() {
+                    editor.request_folding_ranges(self.state.lsp_manager.as_ref());
+                    self.state.needs_redraw = true;
+                }
+                if editor.poll_folding_ranges() {
+                    self.state.needs_redraw = true;
+                }
+
                 // Poll for references response (Shift+F12)
                 if let Some(locations) = editor.poll_references() {
                     let ref_locations: Vec<termide_core::ReferenceLocation> = locations
                         .into_iter()
                         .filter_map(|loc| {
-                            let uri_str = loc.uri.as_str();
-                            if !uri_str.starts_with("file://") {
-                                return None;
-                            }
-                            let path_str = &uri_str[7..];
-                            #[cfg(unix)]
-                            let path = std::path::PathBuf::from(path_str);
-                            #[cfg(windows)]
-                            let path = std::path::PathBuf::from(path_str.trim_start_matches('/'));
+                            let path = termide_lsp::uri_to_path(&loc.uri)?;
                             Some(termide_core::ReferenceLocation {
                                 path,
                                 line: loc.range.start.line as usize,
@@ -222,7 +228,7 @@ impl App {
         if let Some(locations) = pending_references_event {
             let event = if locations.is_empty() {
                 termide_core::PanelEvent::SetStatusMessage {
-                    message: "No references found".to_string(),
+                    message: termide_i18n::t().references_none().to_string(),
                     is_error: false,
                 }
             } else {
@@ -241,11 +247,13 @@ impl App {
             match self.apply_workspace_edit(edit) {
                 Ok(0) => self
                     .state
-                    .set_info("Code action made no changes".to_string()),
+                    .set_info(termide_i18n::t().lsp_code_action_no_changes().to_string()),
                 Ok(count) => self
                     .state
-                    .set_info(format!("Code action applied to {count} file(s)")),
-                Err(e) => self.state.set_error(format!("Code action failed: {e}")),
+                    .set_info(termide_i18n::t().lsp_code_action_applied_fmt(count)),
+                Err(e) => self
+                    .state
+                    .set_error(termide_i18n::t().lsp_code_action_failed_fmt(&e.to_string())),
             }
         }
 
@@ -261,7 +269,7 @@ impl App {
                 Ok(n) => self.state.set_info(t.lsp_rename_result(n)),
                 Err(e) => {
                     log::error!("Rename failed: {}", e);
-                    self.show_error_modal(format!("Rename failed: {}", e));
+                    self.show_error_modal(termide_i18n::t().lsp_rename_failed_fmt(&e.to_string()));
                 }
             }
         }
@@ -269,6 +277,76 @@ impl App {
 }
 
 impl App {
+    /// Ask about the workspaces a language server was held back in, since
+    /// it would run their code: one window at a time, when none is open.
+    fn ask_lsp_trust(&mut self) {
+        if let Some(manager) = self.state.lsp_manager.as_mut() {
+            for withheld in manager.take_withheld() {
+                if !self.state.lsp_trust_asks.contains(&withheld) {
+                    self.state.lsp_trust_asks.push_back(withheld);
+                }
+            }
+        }
+        if self.state.active_modal.is_some() {
+            return;
+        }
+        let Some(withheld) = self.state.lsp_trust_asks.pop_front() else {
+            return;
+        };
+        let t = termide_i18n::t();
+        let modal = termide_modal::ConfirmModal::new(
+            t.lsp_trust_title(),
+            t.lsp_trust_fmt(&withheld.command, &withheld.root.display().to_string()),
+        )
+        // It comes up unasked, maybe while the user types: a stray Enter
+        // must not grant the trust.
+        .defaulting_to_no();
+        self.state.set_pending_action(
+            termide_state::PendingAction::TrustLanguageWorkspace {
+                lang: withheld.lang,
+                root: withheld.root,
+            },
+            crate::state::ActiveModal::Confirm(Box::new(modal)),
+        );
+        self.state.needs_redraw = true;
+    }
+
+    /// Trust the workspace at `root` with the language server of `lang`,
+    /// the user having agreed, and start it for the editors waiting on it.
+    pub(super) fn trust_language_workspace(&mut self, lang: &str, root: &std::path::Path) {
+        let approvals = crate::state::workspace_approvals(&self.project_root);
+        if let Err(e) = approvals.trust_workspace(root) {
+            log::warn!("Cannot keep the trust of {}: {e}", root.display());
+            self.state.set_error(e);
+            return;
+        }
+        let Some(manager) = self.state.lsp_manager.as_mut() else {
+            return;
+        };
+        manager.release(lang, root);
+        let parked = self
+            .open_projects
+            .parked_mut()
+            .flat_map(|(_, project)| project.panels_mut());
+        for panel in self.layout_manager.iter_all_panels_mut().chain(parked) {
+            let Some(editor) = panel.as_editor_mut() else {
+                continue;
+            };
+            let Some(path) = editor.file_path().map(std::path::Path::to_path_buf) else {
+                continue;
+            };
+            // Only the editors left without a server: one already opened in
+            // a server must not open its document there twice.
+            let waits = termide_lsp::LspManager::detect_language(&path)
+                .is_some_and(|l| l == lang && manager.server_generation(&l, &path).is_none());
+            if waits {
+                editor.detach_lsp();
+                editor.init_lsp(manager);
+            }
+        }
+        self.state.needs_redraw = true;
+    }
+
     /// Restart the language server that handles `file`; its editors open
     /// their documents in the new process once it is up.
     pub(super) fn restart_language_server(&mut self, file: Option<std::path::PathBuf>) {
@@ -326,5 +404,79 @@ impl App {
         } else {
             self.state.all_diagnostics.insert(path, diagnostics);
         }
+    }
+
+    /// Carry out a change of `lsp.enabled` or of the server list in the
+    /// running config. Turned off, the servers are shut
+    /// down and the editors detached; turned on, the editors open their
+    /// documents in new servers; with a server list changed, only the
+    /// servers of the languages whose entry changed are replaced, and only
+    /// their editors open their documents again. Shutting servers down
+    /// waits on them a bounded while, so it is done off this thread.
+    pub(super) fn reconfigure_lsp(&mut self) {
+        let config = std::sync::Arc::clone(&self.state.config);
+        let servers = crate::state::AppState::create_lsp_config(&config);
+        let retired = match (self.state.lsp_manager.is_some(), config.lsp.enabled) {
+            (true, true) => {
+                let Some(manager) = self.state.lsp_manager.as_mut() else {
+                    return;
+                };
+                // Their servers clear their diagnostics as they go.
+                Some(manager.set_config(servers))
+            }
+            (true, false) => {
+                if let Some(manager) = self.state.lsp_manager.take() {
+                    std::thread::spawn(move || drop(manager));
+                }
+                // The servers clear nothing when the manager goes.
+                let paths: Vec<_> = self.state.lsp_diagnostics.drain().map(|(p, _)| p).collect();
+                for path in paths {
+                    self.publish_diagnostics(path);
+                }
+                None
+            }
+            (false, true) => {
+                self.state.lsp_manager = Some(crate::state::AppState::new_lsp_manager(
+                    servers,
+                    &self.state.lsp_trust_root,
+                ));
+                None
+            }
+            (false, false) => return,
+        };
+        if retired.as_ref().is_some_and(|langs| langs.is_empty()) {
+            return;
+        }
+        self.forget_lsp_checks(retired.as_ref());
+
+        let parked = self
+            .open_projects
+            .parked_mut()
+            .flat_map(|(_, project)| project.panels_mut());
+        for panel in self.layout_manager.iter_all_panels_mut().chain(parked) {
+            let Some(editor) = panel.as_editor_mut() else {
+                continue;
+            };
+            let affected = retired.as_ref().is_none_or(|langs| {
+                editor
+                    .file_path()
+                    .and_then(termide_lsp::LspManager::detect_language)
+                    .is_some_and(|lang| langs.contains(&lang))
+            });
+            if !affected {
+                continue;
+            }
+            editor.detach_lsp();
+            if let Some(manager) = self.state.lsp_manager.as_mut() {
+                editor.init_lsp(manager);
+            } else if let Some(path) = editor.file_path() {
+                // A parked project's editors take diagnostics only from
+                // `all_diagnostics` when it comes back, which has no entry
+                // for a file left without any.
+                let left = self.state.all_diagnostics.get(path).cloned();
+                editor.update_diagnostics(left.unwrap_or_default());
+            }
+        }
+        self.state.needs_redraw = true;
     }
 }

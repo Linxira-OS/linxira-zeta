@@ -229,6 +229,14 @@ impl App {
             return Ok(());
         }
 
+        // An open project's menu, opened from its button
+        if self.state.ui.project_action_menu.open
+            && matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left))
+        {
+            self.handle_project_action_menu_click(mouse.column, mouse.row)?;
+            return Ok(());
+        }
+
         // Handle per-operation popup menu clicks when it's open
         if self.state.ui.operation_action_menu.open
             && matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left))
@@ -560,7 +568,8 @@ impl App {
         let bar = self.menu_bar();
 
         // A project button is held: released where it was pressed it
-        // switches to its project, dragged along the bar it moves.
+        // switches to its project, or opens the current one's menu; dragged
+        // along the bar it moves.
         if let Some(index) = bar.project_at(x) {
             self.begin_project_drag(ProjectDragSurface::Bar, index, x, 0);
             return Ok(());

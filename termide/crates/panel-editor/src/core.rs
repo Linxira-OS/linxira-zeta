@@ -73,6 +73,12 @@ mod editor_file_io;
 #[path = "editor_breakpoints.rs"]
 mod editor_breakpoints;
 
+#[path = "editor_changes.rs"]
+mod editor_changes;
+
+#[path = "editor_folding.rs"]
+mod editor_folding;
+
 #[cfg(test)]
 #[path = "core_tests.rs"]
 mod core_tests;
@@ -158,6 +164,14 @@ pub struct Editor {
     /// `line_marks_version` of the buffer last written to the breakpoint
     /// store, so only a change is written.
     breakpoints_synced: u64,
+    /// The breakpoint lines as of the last load or save, where they sit in
+    /// the text on disk: what discarding the edits puts back.
+    breakpoints_on_disk: std::collections::BTreeSet<usize>,
+
+    // === Folding ===
+    /// Ranges asked of the language server and a fold waiting on them; the
+    /// folds themselves live in the buffer.
+    pub(crate) folding: crate::folding::FoldingState,
 
     // === Stale-on-collapse optimization ===
     /// Whether panel is stale (collapsed, skipping background work)
@@ -165,8 +179,8 @@ pub struct Editor {
 
     /// Hotkey table for configurable keyboard shortcuts
     hotkeys: HotkeyTable,
-    /// Pointer of the last Arc<Config> used to build hotkeys (skip rebuild when unchanged)
-    last_config_ptr: usize,
+    /// The config the hotkeys were last built from.
+    last_config: termide_core::SeenArc<Config>,
 
     /// Per-editor tab_size override set at runtime (e.g. from the status bar
     /// Tab indicator modal). When `Some`, it wins over `config.editor.tab_size`
@@ -435,12 +449,6 @@ impl Editor {
         &self.viewport
     }
 
-    /// Set cursor to specific line (for log viewer scroll-to-end).
-    pub fn set_cursor_line(&mut self, line: usize) {
-        self.cursor.line = line.min(self.buffer.line_count().saturating_sub(1));
-        self.cursor.column = 0;
-    }
-
     /// Scroll to end of document (word-wrap aware).
     /// Used by JournalPanel for auto-scroll functionality.
     pub fn scroll_to_document_end(&mut self) {
@@ -466,6 +474,15 @@ impl Editor {
         self.viewport.top_line = target_line;
         self.viewport.top_visual_row_offset = 0;
         self.scroll_follows_cursor = true;
+    }
+
+    /// Go to a position a language server named: `character` counts UTF-16
+    /// code units, which differ from grapheme columns after an emoji or a
+    /// combining mark.
+    pub fn goto_lsp_position(&mut self, line: usize, character: usize) {
+        let max_line = self.buffer.line_count().saturating_sub(1);
+        let column = self.buffer.grapheme_column(line.min(max_line), character);
+        self.goto_position(line, column);
     }
 
     /// Handle backspace/delete key with selection awareness.
@@ -524,6 +541,9 @@ impl Editor {
         self.close_search();
 
         if let Some(new_cursor) = operation(&mut self.buffer)? {
+            // The text under a selection is gone or moved: keeping it would
+            // let the next keystroke delete whatever now sits there.
+            self.selection = None;
             self.cursor = new_cursor;
             self.clamp_cursor();
             // Invalidate entire highlighting cache after undo/redo

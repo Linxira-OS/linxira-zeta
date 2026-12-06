@@ -25,6 +25,7 @@ use command_dispatch::build_fm_hotkey_table;
 use dir_load::{AsyncDirReloadResult, PendingDirLoad};
 use expansion::PendingExpand;
 pub use file_info::FileInfo;
+pub use file_search::ReplaceOutcome;
 use navigation::NavigationState;
 pub use operations::{is_database_file, is_raster_image, CreateOutcome};
 use search_bar::{BarFocus, SearchBarKind};
@@ -63,7 +64,6 @@ fn sort_entries(entries: &mut [FileEntry]) {
 
 use anyhow::Result;
 use ratatui::{buffer::Buffer, layout::Rect, prelude::Widget, widgets::Paragraph};
-use std::any::Any;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -71,6 +71,7 @@ use std::sync::mpsc;
 use termide_config::{constants, Config, FileManagerSettings};
 use termide_core::{
     CommandResult, HotkeyTable, Panel, PanelCommand, PanelEvent, PanelState, RenderContext,
+    StatusSegment,
 };
 use termide_git::{GitStatus, GitStatusAsyncResult, GitStatusCache};
 use termide_modal::{ActionButton, ActiveModal, FindBar, InfoActionModal};
@@ -97,6 +98,13 @@ pub struct FileManager {
     scrollbars: termide_core::ScrollBars,
     /// Modal window request (action, modal)
     modal_request: Option<(PendingAction, ActiveModal)>,
+    /// The archive whose password this panel asked for and still waits on,
+    /// so the answer reaches it even when another panel has the focus by
+    /// the time the question shows.
+    archive_password_for: Option<termide_vfs::VfsPath>,
+    /// The ticket of the connection-lost dialog this panel raised and has
+    /// not been answered for, so the answer reaches this panel.
+    connection_question: Option<u64>,
     /// Visible area height (updated during rendering)
     visible_height: usize,
     /// Click tracker for double-click detection
@@ -114,7 +122,13 @@ pub struct FileManager {
     /// Memo of the last directory whose immediate child count was read for the
     /// status bar: `(path, count)`. Avoids a `read_dir` on every redraw while
     /// the cursor stays on the same folder; refreshed when it moves.
-    dir_item_count_memo: Option<(PathBuf, usize)>,
+    dir_item_count_memo: std::cell::RefCell<Option<(PathBuf, usize)>>,
+    /// Memo of what the status bar last read of a local file under the
+    /// cursor (`lstat`, `stat`, `readlink`, the owner's and group's names),
+    /// by path: each is a call that can hang on a stalled mount or a slow
+    /// directory service, and the bar is drawn every frame. Forgotten when
+    /// the listing is read again.
+    local_info_memo: std::cell::RefCell<Option<(PathBuf, Option<file_info::LocalInfo>)>>,
     /// Directories waiting for a bounded size walk, FIFO. Results land
     /// in the process-wide `utils::shared_dir_size_cache()`, not here.
     dir_size_queue: VecDeque<PathBuf>,
@@ -160,8 +174,8 @@ pub struct FileManager {
     search_results_area: Option<Rect>,
     /// Hotkey table for configurable keyboard shortcuts
     hotkeys: HotkeyTable,
-    /// Pointer of the last Arc<Config> used to build hotkeys (skip rebuild when unchanged)
-    last_config_ptr: usize,
+    /// The config the cached settings and hotkeys were taken from.
+    last_config: termide_core::SeenArc<Config>,
     /// Background directory reload result (watcher- or constructor-
     /// triggered, non-blocking).
     async_reload_receiver: Option<mpsc::Receiver<AsyncDirReloadResult>>,
@@ -175,6 +189,9 @@ pub struct FileManager {
     /// synchronous; cleared by `check_async_reload`. `None` means a
     /// watcher-triggered passive refresh — keep cursor where it is.
     pending_dir_load: Option<PendingDirLoad>,
+    /// Cursor and marks a reload could not place yet because their rows
+    /// sit in expanded folders still being listed.
+    path_restore: Option<dir_load::PathRestore>,
     /// In-flight directory listings for tree-expand. Keyed by the
     /// absolute path of the directory being expanded; while an entry is
     /// present the tree shows a synthetic loading placeholder underneath
@@ -300,6 +317,8 @@ impl FileManager {
             scroll_offset: 0,
             scrollbars: termide_core::ScrollBars::default(),
             modal_request: None,
+            archive_password_for: None,
+            connection_question: None,
             visible_height: 10, // Default value, will be updated during rendering
             click_tracker: IndexClickTracker::new(),
             selection: SelectionState::default(),
@@ -307,7 +326,8 @@ impl FileManager {
             plugin_statuses: Default::default(),
             git_status_receiver: None,
             dir_size_receiver: None,
-            dir_item_count_memo: None,
+            dir_item_count_memo: Default::default(),
+            local_info_memo: Default::default(),
             dir_size_queue: VecDeque::new(),
             dir_size_pending: None,
             dir_size_cache_generation: 0,
@@ -326,10 +346,11 @@ impl FileManager {
             bar_focus: BarFocus::Input,
             search_results_area: None,
             hotkeys: HotkeyTable::default(),
-            last_config_ptr: 0,
+            last_config: termide_core::SeenArc::default(),
             async_reload_receiver: None,
             reload_dirty: false,
             pending_dir_load: None,
+            path_restore: None,
             pending_expansions: HashMap::new(),
         }
     }
@@ -511,7 +532,8 @@ impl FileManager {
             // Explicit reload — drop cached sizes under the current path
             // so the user sees a fresh recomputation.
             utils::shared_dir_size_cache().invalidate_subtree(&self.current_path);
-            self.load_directory_inner(false)
+            self.reload_in_place(false);
+            Ok(())
         }
     }
 
@@ -520,25 +542,13 @@ impl FileManager {
         if let Some(parent) = path.parent() {
             self.current_path =
                 dunce::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
-            let _ = self.load_directory();
-
-            // Find and select the file in the list
+            // The listing is read on a worker; the cursor finds the file
+            // when it lands (`restore_cursor`), as for a new file.
             if let Some(file_name) = path.file_name() {
-                let name_str = file_name.to_string_lossy();
-                if let Some(idx) = self.find_entry_index(&name_str) {
-                    self.selected = idx;
-                    self.adjust_scroll_offset(self.visible_height);
-                }
+                self.navigation
+                    .set_newly_created_path(self.current_path.join(file_name));
             }
-        }
-    }
-
-    /// Select an entry by name in the current directory
-    pub fn select_by_name(&mut self, name: &std::ffi::OsStr) {
-        let name_str = name.to_string_lossy();
-        if let Some(idx) = self.find_entry_index(&name_str) {
-            self.selected = idx;
-            self.adjust_scroll_offset(self.visible_height);
+            let _ = self.load_directory();
         }
     }
 
@@ -561,7 +571,8 @@ impl FileManager {
 
         // Explicit reload — drop cached sizes under the current path.
         utils::shared_dir_size_cache().invalidate_subtree(&self.current_path);
-        self.load_directory_inner(true)
+        self.reload_in_place(true);
+        Ok(())
     }
 
     /// Get current directory path
@@ -578,6 +589,10 @@ impl FileManager {
 impl Panel for FileManager {
     fn name(&self) -> &'static str {
         "file_manager"
+    }
+
+    fn status_segments(&self) -> Vec<StatusSegment> {
+        self.status_bar_segments()
     }
 
     fn title(&self) -> String {
@@ -604,10 +619,9 @@ impl Panel for FileManager {
     fn prepare_render(&mut self, theme: &termide_theme::Theme, config: &std::sync::Arc<Config>) {
         self.cached_theme = *theme;
         self.vim_mode = config.general.vim_mode;
-        self.cached_vfs_timeout_secs = config.vfs.connection_timeout_secs;
-        let config_ptr = std::sync::Arc::as_ptr(config) as usize;
-        if self.last_config_ptr != config_ptr {
-            self.last_config_ptr = config_ptr;
+        // `0` in config.toml would give up on every connection at once.
+        self.cached_vfs_timeout_secs = config.vfs.connection_timeout_secs.max(1);
+        if self.last_config.changed(config) {
             // `FileManagerSettings` embeds ~32 keybinding Strings; only re-clone
             // when the config Arc actually changes, not every frame.
             self.cached_config = config.file_manager.clone();
@@ -753,7 +767,6 @@ impl Panel for FileManager {
         }
         match cmd {
             // Return git repository root (enables registration with watcher)
-            PanelCommand::GetRepoRoot => CommandResult::RepoRoot(self.git_root.clone()),
             PanelCommand::GetFsWatchInfo => CommandResult::FsWatchInfo {
                 watched_root: self.git_root.clone(),
                 current_path: self.current_path.clone(),
@@ -764,6 +777,11 @@ impl Panel for FileManager {
                 CommandResult::None
             }
             PanelCommand::OnFsUpdate { changed_path } => {
+                // The watcher reports the local disk; a remote panel's path
+                // names a directory on the server.
+                if self.vfs.is_remote() {
+                    return CommandResult::NeedsRedraw(false);
+                }
                 let current = self.current_path();
 
                 // For git repos: reload on any change within current directory tree
@@ -791,7 +809,7 @@ impl Panel for FileManager {
                 }
                 CommandResult::NeedsRedraw(false)
             }
-            PanelCommand::Reload | PanelCommand::RefreshDirectory => {
+            PanelCommand::Reload => {
                 if self.reload_directory().is_ok() {
                     CommandResult::NeedsRedraw(true)
                 } else {
@@ -827,8 +845,11 @@ impl Panel for FileManager {
             PanelCommand::RefreshIfStale => {
                 if self.is_stale {
                     self.is_stale = false;
-                    let _ = self.reload_directory();
-                    // Only refresh git status for local panels
+                    // The watcher's reload: the listing is read on a worker,
+                    // and one too soon after the last is retried once the
+                    // debounce passes instead of being dropped. A remote
+                    // panel is never marked stale.
+                    self.start_async_reload();
                     if !self.vfs.is_remote() {
                         self.refresh_git_status();
                     }
@@ -891,12 +912,8 @@ impl Panel for FileManager {
             // Commands not applicable to FileManager
             PanelCommand::CheckPendingGitDiff
             | PanelCommand::CheckGitDiffReceiver
-            | PanelCommand::CheckExternalModification
-            | PanelCommand::Resize { .. }
             | PanelCommand::SetHostFocus { .. }
             | PanelCommand::GetModificationStatus
-            | PanelCommand::Save
-            | PanelCommand::CloseWithoutSaving
             | PanelCommand::SetGitOperationInProgress { .. }
             | PanelCommand::UpdateRepoPaths { .. }
             | PanelCommand::ShowGitLog { .. }
@@ -943,19 +960,7 @@ impl Panel for FileManager {
             // Try to reconstruct the URL manually
             let vfs_path = self.vfs.current_path();
             let reconstructed = if vfs_path.protocol.is_remote() {
-                let mut url = format!("{}://", vfs_path.protocol.scheme());
-                if let Some(ref user) = vfs_path.username {
-                    url.push_str(user);
-                    url.push('@');
-                }
-                if let Some(ref host) = vfs_path.host {
-                    url.push_str(host);
-                }
-                if let Some(port) = vfs_path.port {
-                    url.push(':');
-                    url.push_str(&port.to_string());
-                }
-                url.push_str(&vfs_path.path.display().to_string());
+                let url = vfs_path.to_url_string();
                 log::info!("Reconstructed URL: {}", url);
                 url
             } else {
@@ -969,14 +974,6 @@ impl Panel for FileManager {
         } else {
             Some(PanelState::FileManager { path_or_url })
         }
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
     }
 
     fn get_working_directory(&self) -> Option<PathBuf> {
@@ -1032,10 +1029,15 @@ impl FileManager {
     }
 
     /// Show the dead-remote-session recovery dialog. The buttons report their
-    /// id back through `PendingAction::VfsMessage`, which the app routes to
-    /// [`Self::reconnect_remote`] / [`Self::switch_to_local_home`] / panel
-    /// close. Dismissing (Esc) leaves the panel on its last listing.
+    /// id back through `PendingAction::ConnectionLost`, whose ticket the app
+    /// matches with [`Self::raised_connection_question`] to route the answer
+    /// to [`Self::reconnect_remote`] / [`Self::switch_to_local_home`] / panel
+    /// close of this panel. Dismissing (Esc) leaves the panel on its last
+    /// listing.
     fn show_connection_error_modal(&mut self, message: &str) {
+        static NEXT_TICKET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let ticket = NEXT_TICKET.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.connection_question = Some(ticket);
         let t = termide_i18n::t();
         let modal = InfoActionModal::new(
             t.connection_error_title(),
@@ -1047,9 +1049,15 @@ impl FileManager {
             ],
         );
         self.modal_request = Some((
-            PendingAction::VfsMessage,
+            PendingAction::ConnectionLost { ticket },
             ActiveModal::InfoAction(Box::new(modal)),
         ));
+    }
+
+    /// Whether this panel raised the connection-lost dialog `ticket` and
+    /// has not been answered for it.
+    pub fn raised_connection_question(&self, ticket: u64) -> bool {
+        self.connection_question == Some(ticket)
     }
 
     /// Ask whether to trust the SSH server key that stopped the connection
@@ -1122,15 +1130,23 @@ impl FileManager {
         };
         let modal =
             termide_modal::InputModal::new(t.modal_archive_password_title(), &prompt).password();
+        self.archive_password_for = Some(archive.clone());
         self.modal_request = Some((
             PendingAction::ArchivePassword { archive },
             ActiveModal::Input(Box::new(modal)),
         ));
     }
 
+    /// Whether this panel asked for the password of `archive` and has not
+    /// been given one yet.
+    pub fn awaits_archive_password(&self, archive: &termide_vfs::VfsPath) -> bool {
+        self.archive_password_for.as_ref() == Some(archive)
+    }
+
     /// Open the encrypted archive whose root is `archive` with `password`,
     /// the answer to [`Self::request_archive_password`].
     pub fn open_archive_with_password(&mut self, archive: termide_vfs::VfsPath, password: String) {
+        self.archive_password_for = None;
         self.navigation.prepare_for_going_down();
         self.vfs.enter_archive_with_password(archive, password);
     }
@@ -1138,12 +1154,14 @@ impl FileManager {
     /// Reconnect the current remote path with a fresh session (drops the dead
     /// provider first). Driven by the recovery dialog's "Reconnect" button.
     pub fn reconnect_remote(&mut self) {
+        self.connection_question = None;
         self.vfs.reconnect();
     }
 
     /// Drop the remote connection and show the local home directory. Driven by
     /// the recovery dialog's "Open home (local)" button.
     pub fn switch_to_local_home(&mut self) {
+        self.connection_question = None;
         self.vfs.disconnect(); // evicts the provider and sets the local home path
         self.current_path = self.vfs.path_buf();
         let _ = self.load_directory();
@@ -1262,6 +1280,30 @@ mod tests {
             .get_selected_paths()
             .iter()
             .all(|p| !p.ends_with("__loading__")));
+    }
+
+    /// The status bar is drawn every frame; what it shows of the file under
+    /// the cursor is read from the file system once, and again only with
+    /// the next listing.
+    #[test]
+    fn the_status_bar_reads_a_file_once_per_listing() {
+        let temp_dir = TempDir::new().unwrap();
+        let file = temp_dir.path().join("a.txt");
+        std::fs::write(&file, "x").unwrap();
+        let mut fm = FileManager::new_with_path(temp_dir.path().to_path_buf());
+        fm.load_directory().unwrap();
+        wait_for_local_listing(&mut fm);
+        fm.selected = fm.find_entry_index("a.txt").unwrap();
+        let size = || fm.get_current_file_info().unwrap().size;
+        let first = size();
+
+        std::fs::write(&file, "x".repeat(4096)).unwrap();
+        assert_eq!(size(), first, "read again before the listing was");
+
+        fm.load_directory().unwrap();
+        wait_for_local_listing(&mut fm);
+        fm.selected = fm.find_entry_index("a.txt").unwrap();
+        assert_ne!(fm.get_current_file_info().unwrap().size, first);
     }
 
     fn wait_for_local_listing(fm: &mut FileManager) {
@@ -1501,6 +1543,49 @@ mod tests {
         );
     }
 
+    /// Inside an archive `current_path` is `/` plus the inner path: a search
+    /// there would walk the local disk from `/`, and a replace rewrite it.
+    #[test]
+    fn searching_inside_an_archive_refuses_and_opens_no_bar() {
+        use std::io::Write;
+        let temp_dir = TempDir::new().unwrap();
+        let archive = temp_dir.path().join("pack.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+        zip.start_file("inner.txt", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"x").unwrap();
+        zip.finish().unwrap();
+
+        let mut fm = FileManager::new_with_path(temp_dir.path().to_path_buf());
+        fm.load_directory().unwrap();
+        wait_for_local_listing(&mut fm);
+        fm.selected = fm.find_entry_index("pack.zip").unwrap();
+        assert!(fm.enter().is_none());
+        wait_for_vfs(&mut fm);
+        assert!(fm.vfs.at_archive_root(), "the panel is inside the archive");
+
+        for command in [
+            keyboard::FmCommand::Search,
+            keyboard::FmCommand::SearchContent,
+            keyboard::FmCommand::SearchReplace,
+        ] {
+            let name = format!("{command:?}");
+            fm.execute_command(command);
+            assert!(fm.search_bar.is_none(), "{name} opened a search bar");
+            let (_, modal) = fm.modal_request.take().expect("the refusal is said");
+            // A replace is refused earlier, as a change to a read-only archive.
+            let expected = if name == "SearchReplace" {
+                termide_i18n::t().fm_archive_read_only()
+            } else {
+                termide_i18n::t().fm_search_local_only()
+            };
+            match modal {
+                ActiveModal::InfoAction(m) => assert_eq!(m.message_text(), expected),
+                other => panic!("expected an info modal, got {other:?}"),
+            }
+        }
+    }
+
     /// A relative path resolves against the process working directory, not
     /// the panel's, so `exists()` can match some unrelated file and paste it
     /// under the wrong name. Only absolute paths are taken as files.
@@ -1641,6 +1726,49 @@ mod tests {
         );
     }
 
+    /// `delete` asks to move the selection to the trash and starts on "Yes";
+    /// `delete_permanently` asks to delete it for good and starts on "No".
+    #[test]
+    fn delete_goes_to_the_trash_and_delete_permanently_does_not() {
+        use termide_modal::{Modal, ModalResult};
+        let enter = || {
+            termide_core::KeyChord::identity(crossterm::event::KeyEvent::new(
+                crossterm::event::KeyCode::Enter,
+                crossterm::event::KeyModifiers::NONE,
+            ))
+        };
+        let temp_dir = TempDir::new().unwrap();
+        std::fs::write(temp_dir.path().join("a.txt"), "x").unwrap();
+        let mut fm = FileManager::new_with_path(temp_dir.path().to_path_buf());
+        fm.load_directory().unwrap();
+        wait_for_local_listing(&mut fm);
+        fm.selected = fm.find_entry_index("a.txt").unwrap();
+
+        fm.execute_command(keyboard::FmCommand::DeleteFiles);
+        let Some((PendingAction::TrashPath { paths }, ActiveModal::Confirm(mut modal))) =
+            fm.modal_request.take()
+        else {
+            panic!("a trash confirmation");
+        };
+        assert_eq!(paths.len(), 1);
+        assert!(paths[0].ends_with("a.txt"));
+        assert!(matches!(
+            modal.handle_key(enter()).unwrap(),
+            Some(ModalResult::Confirmed(true))
+        ));
+
+        fm.execute_command(keyboard::FmCommand::DeletePermanently);
+        let Some((PendingAction::DeletePath { .. }, ActiveModal::Confirm(mut modal))) =
+            fm.modal_request.take()
+        else {
+            panic!("a delete confirmation");
+        };
+        assert!(matches!(
+            modal.handle_key(enter()).unwrap(),
+            Some(ModalResult::Confirmed(false))
+        ));
+    }
+
     /// An archive inside an archive opens with Enter too, and `..` walks
     /// back out one level at a time, the cursor landing on what was left.
     #[test]
@@ -1728,8 +1856,12 @@ mod tests {
         fm.on_tick();
         let root = asked(&mut fm);
         assert!(fm.vfs.is_local(), "the panel stays in the directory");
+        // The answer is routed to the panel that asked, whichever has the
+        // focus when a waiting question finally shows.
+        assert!(fm.awaits_archive_password(&root));
 
-        fm.open_archive_with_password(root, "wrong".to_string());
+        fm.open_archive_with_password(root.clone(), "wrong".to_string());
+        assert!(!fm.awaits_archive_password(&root), "answered");
         wait_for_vfs(&mut fm);
         fm.on_tick();
         let root = asked(&mut fm);
@@ -1790,6 +1922,38 @@ mod tests {
             fm.modal_request.take(),
             Some((PendingAction::VfsMessage, ActiveModal::InfoAction(_)))
         ));
+    }
+
+    /// Each connection-lost dialog carries a ticket only the panel that
+    /// raised it answers to, so a dialog answered after the focus moved
+    /// still reaches it; answering clears it.
+    #[test]
+    fn a_connection_lost_dialog_names_the_panel_that_raised_it() {
+        let temp_dir = TempDir::new().unwrap();
+        let mut first = FileManager::new_with_path(temp_dir.path().to_path_buf());
+        let mut second = FileManager::new_with_path(temp_dir.path().to_path_buf());
+        let ticket_of = |fm: &mut FileManager| match fm.take_modal_request() {
+            Some((PendingAction::ConnectionLost { ticket }, ActiveModal::InfoAction(_))) => ticket,
+            other => panic!(
+                "expected the recovery dialog, got {:?}",
+                other.map(|(a, _)| a)
+            ),
+        };
+
+        first.show_connection_error_modal("gone");
+        let a = ticket_of(&mut first);
+        second.show_connection_error_modal("gone");
+        let b = ticket_of(&mut second);
+
+        assert_ne!(a, b);
+        assert!(first.raised_connection_question(a));
+        assert!(!first.raised_connection_question(b));
+        assert!(second.raised_connection_question(b));
+        assert!(!second.raised_connection_question(a));
+
+        second.switch_to_local_home();
+        assert!(!second.raised_connection_question(b), "answered");
+        assert!(first.raised_connection_question(a));
     }
 
     /// Alt+F9 hands the app the archives in the selection, leaving the rest
@@ -1927,6 +2091,7 @@ mod tests {
             terminal_width: 30,
             terminal_height: 12,
             border_right_x: Some(29),
+            border_left_x: None,
             border_bottom_y: Some(11),
         };
         let mut buf = Buffer::empty(Rect::new(0, 0, 30, 12));
@@ -2039,14 +2204,6 @@ mod tests {
     }
 
     #[test]
-    fn test_handle_command_refresh_directory() {
-        let (mut fm, _temp_dir) = create_file_manager_in_temp();
-
-        let result = fm.handle_command(PanelCommand::RefreshDirectory);
-        assert!(result.needs_redraw());
-    }
-
-    #[test]
     fn test_handle_command_reload() {
         let (mut fm, _temp_dir) = create_file_manager_in_temp();
 
@@ -2055,35 +2212,11 @@ mod tests {
     }
 
     #[test]
-    fn test_handle_command_get_repo_root() {
-        let (mut fm, _temp_dir) = create_file_manager_in_temp();
-
-        // GetRepoRoot returns None when not in git repo
-        let result = fm.handle_command(PanelCommand::GetRepoRoot);
-        assert!(matches!(result, CommandResult::RepoRoot(None)));
-
-        // Set git_root and verify it's returned
-        fm.git_root = Some(PathBuf::from("/test/repo"));
-        let result = fm.handle_command(PanelCommand::GetRepoRoot);
-        if let CommandResult::RepoRoot(Some(root)) = result {
-            assert_eq!(root, PathBuf::from("/test/repo"));
-        } else {
-            panic!("Expected RepoRoot result");
-        }
-    }
-
-    #[test]
     fn test_handle_command_not_applicable() {
         let (mut fm, _temp_dir) = create_file_manager_in_temp();
 
         // Commands not applicable to FileManager should return None
         let result = fm.handle_command(PanelCommand::GetModificationStatus);
-        assert!(matches!(result, CommandResult::None));
-
-        let result = fm.handle_command(PanelCommand::Save);
-        assert!(matches!(result, CommandResult::None));
-
-        let result = fm.handle_command(PanelCommand::Resize { rows: 24, cols: 80 });
         assert!(matches!(result, CommandResult::None));
     }
 
@@ -2101,6 +2234,248 @@ mod tests {
             full_path,
             shortened,
         );
+    }
+
+    /// Lists every expanded folder still in flight, as `tick()` would.
+    fn wait_for_expansions(fm: &mut FileManager) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !fm.pending_expansions.is_empty() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "expansion never landed"
+            );
+            fm.poll_pending_expansions();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    /// A watcher-driven reload, past the debounce window.
+    fn watcher_reload(fm: &mut FileManager) {
+        fm.navigation.last_reload_time = None;
+        fm.start_async_reload();
+        wait_for_local_listing(fm);
+        wait_for_expansions(fm);
+    }
+
+    fn cursor_path(fm: &FileManager) -> PathBuf {
+        fm.path_at(fm.selected).cloned().unwrap()
+    }
+
+    /// A file appearing above the marked ones must not shift the marks onto
+    /// other files: F8 would delete those.
+    #[test]
+    fn marks_stay_on_their_files_when_a_watcher_reload_adds_one_above() {
+        let (mut fm, temp_dir) = create_file_manager_in_temp();
+        let root = canonical_temp_path(&temp_dir);
+        for name in ["b.txt", "c.txt", "d.txt"] {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        fm.load_directory().unwrap();
+        wait_for_local_listing(&mut fm);
+        let c = fm.find_entry_index("c.txt").unwrap();
+        fm.selection.select(c);
+        fm.selected = fm.find_entry_index("d.txt").unwrap();
+
+        std::fs::write(root.join("a.txt"), "x").unwrap();
+        watcher_reload(&mut fm);
+
+        assert_eq!(names(&fm)[1], "a.txt", "the new file is listed first");
+        assert_eq!(fm.get_selected_paths(), vec![root.join("c.txt")]);
+        assert_eq!(cursor_path(&fm), root.join("d.txt"));
+    }
+
+    /// Inside an expanded folder, cursor and marks wait for the folder's
+    /// listing after a reload and land on their own entries, not on a
+    /// top-level entry of the same name nor on whatever row took their place.
+    #[test]
+    fn nested_cursor_and_marks_survive_reloads_of_an_expanded_tree() {
+        let (mut fm, temp_dir) = create_file_manager_in_temp();
+        let root = canonical_temp_path(&temp_dir);
+        std::fs::create_dir(root.join("sub")).unwrap();
+        for name in ["sub/inner.txt", "sub/z.txt", "inner.txt", "zz.txt"] {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        fm.load_directory().unwrap();
+        wait_for_local_listing(&mut fm);
+        fm.expand_dir(fm.find_entry_index("sub").unwrap());
+        wait_for_expansions(&mut fm);
+
+        let inner = fm
+            .visible_index_of_path(&root.join("sub/inner.txt"))
+            .unwrap();
+        fm.selection.select(inner);
+        fm.selected = fm.visible_index_of_path(&root.join("sub/z.txt")).unwrap();
+
+        // A folder sorting above `sub` shifts every row below it.
+        std::fs::create_dir(root.join("a_dir")).unwrap();
+        watcher_reload(&mut fm);
+        assert_eq!(cursor_path(&fm), root.join("sub/z.txt"));
+        assert_eq!(fm.get_selected_paths(), vec![root.join("sub/inner.txt")]);
+
+        // Ctrl+R keeps them by path too.
+        fm.navigation.last_reload_time = None;
+        fm.reload_directory().unwrap();
+        wait_for_local_listing(&mut fm);
+        wait_for_expansions(&mut fm);
+        assert_eq!(cursor_path(&fm), root.join("sub/z.txt"));
+        assert_eq!(fm.get_selected_paths(), vec![root.join("sub/inner.txt")]);
+    }
+
+    /// A reload (Ctrl+R, a watcher rescan) keeps the listing and the cursor
+    /// while the directory is read again, so keys pressed meanwhile act on
+    /// the rows shown; a cursor the user moves meanwhile stays where it went.
+    #[test]
+    fn a_reload_keeps_the_listing_while_the_directory_is_read() {
+        let (mut fm, temp_dir) = create_file_manager_in_temp();
+        let root = canonical_temp_path(&temp_dir);
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        fm.load_directory().unwrap();
+        wait_for_local_listing(&mut fm);
+        fm.selected = fm.find_entry_index("b.txt").unwrap();
+        let listed = names(&fm);
+
+        std::fs::write(root.join("0.txt"), "x").unwrap();
+        fm.navigation.last_reload_time = None;
+        fm.reload_directory().unwrap();
+        assert_eq!(names(&fm), listed);
+        assert_eq!(cursor_path(&fm), root.join("b.txt"));
+
+        fm.selected = fm.find_entry_index("c.txt").unwrap();
+        wait_for_local_listing(&mut fm);
+        assert!(names(&fm).contains(&"0.txt".to_string()));
+        assert_eq!(cursor_path(&fm), root.join("c.txt"));
+
+        // The reload at the end of an operation drops the marks at once.
+        fm.selection.select(fm.find_entry_index("a.txt").unwrap());
+        fm.force_reload_directory().unwrap();
+        assert!(fm.save_selection_paths().is_empty());
+        assert_eq!(cursor_path(&fm), root.join("c.txt"));
+        wait_for_local_listing(&mut fm);
+        assert_eq!(cursor_path(&fm), root.join("c.txt"));
+    }
+
+    /// Rows a folder's listing inserts above the cursor push it down with
+    /// its entry.
+    #[test]
+    fn an_expansion_landing_above_the_cursor_keeps_it_on_its_entry() {
+        let (mut fm, temp_dir) = create_file_manager_in_temp();
+        let root = canonical_temp_path(&temp_dir);
+        std::fs::create_dir(root.join("sub")).unwrap();
+        std::fs::write(root.join("sub/a.txt"), "x").unwrap();
+        std::fs::write(root.join("sub/b.txt"), "x").unwrap();
+        std::fs::write(root.join("top.txt"), "x").unwrap();
+        fm.load_directory().unwrap();
+        wait_for_local_listing(&mut fm);
+        fm.expand_dir(fm.find_entry_index("sub").unwrap());
+        fm.selected = fm.find_entry_index("top.txt").unwrap();
+        wait_for_expansions(&mut fm);
+        assert_eq!(cursor_path(&fm), root.join("top.txt"));
+    }
+
+    /// A local change at the path a remote panel (here an archive, rooted at
+    /// `/`) shows must not replace its listing with the local directory.
+    #[test]
+    fn a_remote_panel_ignores_local_changes_at_its_path() {
+        use std::io::Write;
+        let temp_dir = TempDir::new().unwrap();
+        let archive = temp_dir.path().join("pack.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+        zip.start_file("inner.txt", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"x").unwrap();
+        zip.add_directory("folder/", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.finish().unwrap();
+
+        let mut fm = FileManager::new_with_path(temp_dir.path().to_path_buf());
+        fm.load_directory().unwrap();
+        wait_for_local_listing(&mut fm);
+        fm.selected = fm.find_entry_index("pack.zip").unwrap();
+        assert!(fm.enter().is_none());
+        wait_for_vfs(&mut fm);
+        assert!(fm.vfs.at_archive_root());
+        let listed = names(&fm);
+
+        let changed_path = fm.current_path.join("some-local-file");
+        let result = fm.handle_command(PanelCommand::OnFsUpdate {
+            changed_path: &changed_path,
+        });
+        assert!(!result.needs_redraw());
+        fm.navigation.last_reload_time = None;
+        fm.start_async_reload();
+        assert!(fm.async_reload_receiver.is_none(), "no local read started");
+
+        // A local result landing for the same path is dropped too.
+        let (tx, rx) = mpsc::channel();
+        tx.send(dir_load::AsyncDirReloadResult::new(
+            fm.current_path.clone(),
+            vec![FileEntry {
+                name: "local.txt".to_string(),
+                os_name: None,
+                is_dir: false,
+                is_symlink: false,
+                is_executable: false,
+                is_readonly: false,
+                git_status: GitStatus::Unmodified,
+                size: Some(1),
+                modified: None,
+            }],
+        ))
+        .unwrap();
+        fm.async_reload_receiver = Some(rx);
+        assert!(!fm.check_async_reload());
+        assert_eq!(names(&fm), listed);
+
+        // Nor are folder sizes walked on the local disk under its paths.
+        fm.cached_config.dir_size_in_wide_view = true;
+        fm.cached_config.dir_size_budget_ms = 100;
+        fm.on_tick();
+        assert!(fm.dir_size_pending.is_none());
+        assert!(fm.dir_size_queue.is_empty());
+    }
+
+    /// A panel marked stale while collapsed or in a parked project re-reads
+    /// its directory on return even right after another reload: the
+    /// debounce defers that read instead of dropping it.
+    #[test]
+    fn refresh_if_stale_reloads_despite_a_recent_reload() {
+        let (mut fm, temp_dir) = create_file_manager_in_temp();
+        let root = canonical_temp_path(&temp_dir);
+        wait_for_local_listing(&mut fm);
+        assert!(fm.handle_command(PanelCommand::MarkStale).needs_redraw());
+        std::fs::write(root.join("added.txt"), "x").unwrap();
+
+        fm.navigation.last_reload_time = Some(std::time::Instant::now());
+        assert!(fm
+            .handle_command(PanelCommand::RefreshIfStale)
+            .needs_redraw());
+        assert!(!fm.is_stale);
+        assert!(fm.reload_dirty, "the debounced read waits for a retry");
+
+        fm.navigation.last_reload_time = None;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !names(&fm).iter().any(|name| name == "added.txt") {
+            assert!(std::time::Instant::now() < deadline, "never re-read");
+            fm.check_async_reload();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    /// Going to a file (Go to path, a search result) lands the cursor on it
+    /// once the listing, read on a worker, arrives.
+    #[test]
+    fn navigate_to_file_puts_the_cursor_on_the_file() {
+        let (mut fm, temp_dir) = create_file_manager_in_temp();
+        let root = canonical_temp_path(&temp_dir);
+        std::fs::create_dir(root.join("dir")).unwrap();
+        for name in ["dir/a.txt", "dir/b.txt", "dir/target.txt"] {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        fm.navigate_to_file(&root.join("dir/target.txt"));
+        wait_for_local_listing(&mut fm);
+        assert_eq!(cursor_path(&fm), root.join("dir/target.txt"));
     }
 
     #[test]

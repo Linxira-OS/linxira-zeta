@@ -6,8 +6,8 @@ use std::time::Instant;
 
 use termide_agent_core::{
     shell_parts, CommandScript, Decision, Failure, Mode, PermissionAnswer, PermissionEnvelope,
-    PersistScope, QuestionAnswer, QuestionEnvelope, QuestionReply, SuggestionEnvelope,
-    SuggestionReply,
+    PermissionReply, PersistScope, QuestionAnswer, QuestionEnvelope, QuestionReply,
+    SuggestionEnvelope, SuggestionKind, SuggestionReply,
 };
 use termide_core::PanelEvent;
 use termide_ui::{ChoiceAction, ChoiceForm};
@@ -21,10 +21,14 @@ use crate::{millis, AgentPanel, Item, NoticeKind};
 /// the project may run.
 pub(crate) enum Pending {
     Permission {
-        envelope: PermissionEnvelope,
+        envelope: Box<PermissionEnvelope>,
         form: ChoiceForm,
         /// What each of the form's rows answers, in their order.
         answers: Vec<PermissionAnswer>,
+        /// The second step, picking how far a lasting answer reaches: the
+        /// answer picked, and the first step's form to go back to. `form`
+        /// then lists the request's scopes.
+        scoping: Option<Box<(PermissionAnswer, ChoiceForm)>>,
     },
     /// The model's questions, asked one card at a time; `answers` holds one
     /// slot per question, filled as they are answered, and `form` asks
@@ -64,7 +68,9 @@ pub(crate) enum Pending {
     /// A command the `suggest_command` tool offered. It runs only on `[Run]`,
     /// through the panel's own runner — never as a tool call the agent makes —
     /// and `[Run]` is withheld where plan mode or a `deny` rule covers the
-    /// command, so the card cannot walk through the user's own rules.
+    /// command, so the card cannot walk through the user's own rules. A goal
+    /// or a loop offered by `suggest_goal` or `suggest_loop` comes the same
+    /// way, and starts only on `[Start]`.
     Suggestion {
         envelope: SuggestionEnvelope,
         form: ChoiceForm,
@@ -91,7 +97,7 @@ pub(crate) enum Pending {
     /// again now, keep waiting for the reset its row names, or give it up.
     DelegateLimit {
         form: ChoiceForm,
-        /// The `task` call the parked task was handed over under.
+        /// The `start_session` call the parked task was handed over under.
         call: String,
     },
 }
@@ -251,6 +257,51 @@ pub(crate) fn suggestion_form(
     (form, answers)
 }
 
+/// The card for a goal or a loop the `suggest_goal` or `suggest_loop` tool
+/// offered: its text in full, how often a loop runs, why it is offered, and
+/// what it would replace (`replaces`, the goal or loop under way). `[Start]`
+/// starts it as if the user had typed the `/goal` or `/loop` line, and
+/// `[Edit first]` puts that line in the input. Plan mode and the rules do
+/// not withhold `[Start]`: a goal's turns run under them like any request.
+pub(crate) fn autorun_form(
+    envelope: &SuggestionEnvelope,
+    replaces: Option<&str>,
+) -> (ChoiceForm, Vec<SuggestionReply>) {
+    let t = termide_i18n::t();
+    let suggestion = &envelope.suggestion;
+    let mut detail = suggestion.command.clone();
+    let title = match suggestion.kind {
+        SuggestionKind::Loop { interval } => {
+            detail.push('\n');
+            detail.push_str(&match interval {
+                Some(every) => t.agent_suggest_loop_every_fmt(&termide_i18n::duration(every)),
+                None => t.agent_suggest_loop_back_to_back().to_string(),
+            });
+            t.agent_suggest_loop_title()
+        }
+        _ => t.agent_suggest_goal_title(),
+    };
+    if !suggestion.why.is_empty() {
+        detail.push('\n');
+        detail.push_str(&t.agent_suggest_why_fmt(&suggestion.why));
+    }
+    if let Some(replaced) = replaces {
+        detail.push('\n');
+        detail.push_str(replaced);
+    }
+    detail.push('\n');
+    detail.push_str(t.agent_suggest_start_by_agent());
+    let answers = vec![SuggestionReply::Run, SuggestionReply::Edit];
+    let options = vec![
+        t.agent_suggest_start().to_string(),
+        t.agent_suggest_edit().to_string(),
+    ];
+    let form = ChoiceForm::new(title, options)
+        .with_detail(detail)
+        .with_cancel(t.agent_suggest_dont_start());
+    (form, answers)
+}
+
 /// A delegate's card on its way between panels: from the panel that
 /// delegated the task to one following it, and back when that one closes.
 pub enum Card {
@@ -260,7 +311,7 @@ pub enum Card {
 
 impl AgentPanel {
     /// The cards set aside for the panels following the tasks they come
-    /// from, each with its `task` call's id; taking them clears the list.
+    /// from, each with its `start_session` call's id; taking them clears the list.
     pub fn take_cards_out(&mut self) -> Vec<(String, Card)> {
         std::mem::take(&mut self.cards_out)
     }
@@ -277,7 +328,7 @@ impl AgentPanel {
         let mut cards: Vec<Card> = self.cards_in.drain(..).collect();
         let shown = match self.pending.take() {
             Some(Pending::Permission { envelope, .. }) if envelope.delegate.is_some() => {
-                Some(Card::Permission(Box::new(envelope)))
+                Some(Card::Permission(envelope))
             }
             Some(Pending::Question { envelope, .. }) if envelope.task.is_some() => {
                 Some(Card::Question(envelope))
@@ -331,17 +382,17 @@ impl AgentPanel {
                 .iter()
                 .position(|card| matches!(card, Card::Permission(_)));
             let envelope = match handed.and_then(|index| self.cards_in.remove(index)) {
-                Some(Card::Permission(envelope)) => *envelope,
+                Some(Card::Permission(envelope)) => envelope,
                 _ => {
                     let Ok(envelope) = self.permission_rx.try_recv() else {
                         break;
                     };
+                    let envelope = Box::new(envelope);
                     // A panel follows the delegate that asks: the card is
                     // its to show.
                     if let Some(call) = envelope.task.clone() {
                         if crate::live::is_viewed(self.panel_id, &call) {
-                            self.cards_out
-                                .push((call, Card::Permission(Box::new(envelope))));
+                            self.cards_out.push((call, Card::Permission(envelope)));
                             continue;
                         }
                     }
@@ -357,8 +408,8 @@ impl AgentPanel {
             // The status line still announces it for an unfocused panel.
             let request = &envelope.request;
             // The card shows the intent in its title and what exactly the agent
-            // wants to do in the detail block below. MCP tools and others
-            // without a path or command have no subject, so no detail.
+            // wants to do in the detail block below. A call that names
+            // nothing — no path, command or argument — has no detail.
             let has_subject = !request.subject.is_empty();
             let t = termide_i18n::t();
             let mut base = t.agent_permission_run_fmt(&request.tool);
@@ -383,7 +434,15 @@ impl AgentPanel {
             // when there is one to record; "always" only where the
             // configured rules count, and neither "session" nor "always" for
             // a command too broad or too destructive to trust sight unseen.
-            let pattern = &request.suggested_pattern;
+            // When the request offers a choice of how far the rule reaches,
+            // the rows name none: the second step lists them.
+            let named = |label: &str| {
+                if request.scopes.len() > 1 {
+                    format!("{label}…")
+                } else {
+                    format!("{label} ({})", request.suggested_pattern)
+                }
+            };
             let remember = request.can_remember();
             let mut rows: Vec<(PermissionAnswer, String)> = vec![(
                 PermissionAnswer::AllowOnce,
@@ -392,24 +451,24 @@ impl AgentPanel {
             if remember && request.can_allow_session {
                 rows.push((
                     PermissionAnswer::AllowSession,
-                    format!("{} ({pattern})", t.agent_perm_allow_session()),
+                    named(t.agent_perm_allow_session()),
                 ));
             }
             if remember && request.can_persist {
                 rows.push((
                     PermissionAnswer::AllowAlways,
-                    format!("{} ({pattern})", t.agent_perm_allow_always()),
+                    named(t.agent_perm_allow_always()),
                 ));
                 rows.push((
                     PermissionAnswer::AllowAlwaysGlobal,
-                    format!("{} ({pattern})", t.agent_perm_allow_always_global()),
+                    named(t.agent_perm_allow_always_global()),
                 ));
             }
             rows.push((PermissionAnswer::Deny, t.agent_perm_deny().to_string()));
             if remember {
                 rows.push((
                     PermissionAnswer::DenySession,
-                    format!("{} ({pattern})", t.agent_perm_deny_session()),
+                    named(t.agent_perm_deny_session()),
                 ));
             }
             let (answers, options): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
@@ -427,6 +486,7 @@ impl AgentPanel {
                 envelope,
                 form,
                 answers,
+                scoping: None,
             });
             self.raise_attention(true);
             // The question pauses the running call until it is answered.
@@ -611,10 +671,32 @@ impl AgentPanel {
                 let _ = envelope.reply.send(SuggestionReply::Declined);
                 continue;
             }
-            envelope.denied = self.suggestion_denied(&envelope.suggestion.command);
-            let (form, answers) = suggestion_form(&envelope, &self.cwd);
+            let t = termide_i18n::t();
+            let (form, answers, title) = match envelope.suggestion.kind {
+                SuggestionKind::Command => {
+                    envelope.denied = self.suggestion_denied(&envelope.suggestion.command);
+                    let (form, answers) = suggestion_form(&envelope, &self.cwd);
+                    (form, answers, t.agent_suggest_title())
+                }
+                SuggestionKind::Goal => {
+                    let replaces = self
+                        .goal_task
+                        .as_ref()
+                        .map(|task| t.agent_suggest_replaces_goal_fmt(&task.goal));
+                    let (form, answers) = autorun_form(&envelope, replaces.as_deref());
+                    (form, answers, t.agent_suggest_goal_title())
+                }
+                SuggestionKind::Loop { .. } => {
+                    let replaces = self
+                        .loop_task
+                        .as_ref()
+                        .map(|task| t.agent_suggest_replaces_loop_fmt(&task.prompt));
+                    let (form, answers) = autorun_form(&envelope, replaces.as_deref());
+                    (form, answers, t.agent_suggest_loop_title())
+                }
+            };
             events.push(PanelEvent::SetStatusMessage {
-                message: termide_i18n::t().agent_suggest_title().to_string(),
+                message: title.to_string(),
                 is_error: false,
             });
             self.pending = Some(Pending::Suggestion {
@@ -644,6 +726,10 @@ impl AgentPanel {
         // The card is answered, so the call's wait rests; what follows — the
         // command running, or nothing at all — is not a wait on the user.
         self.end_permission_wait();
+        if envelope.suggestion.kind != SuggestionKind::Command {
+            self.answer_autorun(reply, envelope);
+            return;
+        }
         match reply {
             SuggestionReply::Run => {
                 // The tool runs it; the panel does not run it a second time.
@@ -664,8 +750,123 @@ impl AgentPanel {
         }
     }
 
+    /// Answer an offered goal or loop. `[Start]` starts it here, as the
+    /// `/goal` or `/loop` line typed would — one under way is stopped first,
+    /// as `/goal stop` would — and only then lets the call return, so the
+    /// agent hears of it once it is set. `[Edit first]` puts the line in the
+    /// input.
+    fn answer_autorun(&mut self, reply: SuggestionReply, envelope: SuggestionEnvelope) {
+        let suggestion = &envelope.suggestion;
+        match reply {
+            SuggestionReply::Run => {
+                let events = match suggestion.kind {
+                    SuggestionKind::Goal => {
+                        if self.goal_task.is_some() {
+                            self.stop_goal();
+                        }
+                        self.start_goal(suggestion.command.clone(), Some(suggestion.typed()))
+                    }
+                    SuggestionKind::Loop { interval } => {
+                        if self.loop_task.is_some() {
+                            self.stop_loop();
+                        }
+                        // The offered prompt carries its stop condition as the
+                        // typed line would.
+                        let (prompt, until) = termide_agent_core::split_until(&suggestion.command);
+                        self.start_loop(prompt.to_string(), interval, until.map(str::to_string))
+                    }
+                    SuggestionKind::Command => Vec::new(),
+                };
+                self.pending_events.extend(events);
+                let _ = envelope.reply.send(SuggestionReply::Run);
+            }
+            SuggestionReply::Edit => {
+                self.set_input(&suggestion.typed());
+                let _ = envelope.reply.send(SuggestionReply::Edit);
+            }
+            SuggestionReply::Copied | SuggestionReply::Declined => {
+                let _ = envelope.reply.send(SuggestionReply::Declined);
+            }
+        }
+    }
+
+    /// An answer outlasting the call, on a request that offers a choice of
+    /// how far its rule reaches: turn the card to its second step, the
+    /// scopes from narrow to broad with the request's preferred one
+    /// selected. `false` when there is nothing to choose.
+    fn ask_scope(&mut self, answer: &PermissionAnswer, row: usize) -> bool {
+        let lasting = matches!(
+            answer,
+            PermissionAnswer::AllowSession
+                | PermissionAnswer::AllowAlways
+                | PermissionAnswer::AllowAlwaysGlobal
+                | PermissionAnswer::DenySession
+        );
+        let Some(Pending::Permission {
+            envelope,
+            form,
+            scoping,
+            ..
+        }) = &mut self.pending
+        else {
+            return false;
+        };
+        let request = &envelope.request;
+        if !lasting || request.scopes.len() < 2 {
+            return false;
+        }
+        let t = termide_i18n::t();
+        let picked = form
+            .options()
+            .get(row)
+            .map(|label| label.trim_end_matches('…').to_string())
+            .unwrap_or_default();
+        let options = request
+            .scopes
+            .iter()
+            .map(|scope| {
+                if scope == "./**" {
+                    format!("{scope} ({})", t.agent_perm_scope_project())
+                } else {
+                    scope.clone()
+                }
+            })
+            .collect();
+        let mut step = ChoiceForm::new(
+            format!("{picked} · {}", t.agent_perm_scope_title()),
+            options,
+        )
+        .with_steps(true, false)
+        .with_selected(request.preferred_scope.min(request.scopes.len() - 1));
+        if !request.subject.is_empty() {
+            step = step.with_detail(permission_detail(request));
+        }
+        let first = std::mem::replace(form, step);
+        *scoping = Some(Box::new((answer.clone(), first)));
+        true
+    }
+
+    /// `Esc` or `←` on the second step: back to the first.
+    fn leave_scope_step(&mut self) {
+        if let Some(Pending::Permission { form, scoping, .. }) = &mut self.pending {
+            if let Some(step) = scoping.take() {
+                *form = step.1;
+            }
+        }
+    }
+
     /// Answer the outstanding question; `false` when there is none.
     pub fn answer_permission(&mut self, answer: PermissionAnswer) -> bool {
+        self.answer_permission_scoped(answer, None)
+    }
+
+    /// [`Self::answer_permission`] with the scope picked on the card's
+    /// second step; one the request did not offer records its suggestion.
+    pub fn answer_permission_scoped(
+        &mut self,
+        answer: PermissionAnswer,
+        scope: Option<String>,
+    ) -> bool {
         let Some(Pending::Permission { envelope, .. }) = self.pending.take() else {
             return false;
         };
@@ -681,7 +882,7 @@ impl AgentPanel {
         let patterns = if envelope.delegate.is_some() {
             Vec::new()
         } else {
-            request.patterns()
+            request.patterns_for(scope.as_deref())
         };
         for pattern in patterns {
             match answer {
@@ -705,15 +906,16 @@ impl AgentPanel {
             }
         }
         self.end_permission_wait();
-        let _ = envelope.reply.send(answer);
+        let _ = envelope.reply.send(PermissionReply { answer, scope });
         true
     }
 
     /// In plan mode, once the agent has answered: offer to carry the plan
-    /// out, in accept-edits from a clean context or with the exploration in
-    /// it, or asking, or to keep planning. An external agent that follows
-    /// the panel's modes is offered the same, save the clean context: its
-    /// history is its own, so there is nothing of ours to clear.
+    /// out in the mode it was planned from (`configured` for `ask`, which
+    /// would ask about every step), from a clean context or with the
+    /// exploration in it, or accepting edits, or to keep planning. An
+    /// external agent that follows the panel's modes is offered the same;
+    /// its clean context is a new session of its own.
     pub(crate) fn offer_plan(&mut self) {
         if (self.external && !self.runtime.follows_mode())
             || self.mode.get() != Mode::Plan
@@ -736,21 +938,24 @@ impl AgentPanel {
             return;
         }
         let t = termide_i18n::t();
-        let mut rows = vec![
-            (t.agent_plan_clean_edits(), (Mode::Edit, true)),
-            (t.agent_plan_accept_edits(), (Mode::Edit, false)),
-            (t.agent_plan_configured(), (Mode::Configured, false)),
-        ];
-        if self.external {
-            rows.retain(|(_, (_, clean))| !clean);
+        let back = self.plan_carry_mode();
+        let mut rows = vec![(t.agent_plan_clean_mode_fmt(back.label()), (back, true))];
+        rows.push((t.agent_plan_mode_fmt(back.label()), (back, false)));
+        if back != Mode::Edit {
+            rows.push((t.agent_plan_accept_edits().to_string(), (Mode::Edit, false)));
         }
-        let (labels, choices): (Vec<_>, Vec<_>) = rows
-            .into_iter()
-            .map(|(label, choice)| (label.to_string(), choice))
-            .unzip();
+        let (labels, choices): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
         let form =
             ChoiceForm::new(t.agent_plan_carry_title(), labels).with_cancel(t.agent_plan_keep());
         self.pending = Some(Pending::Plan { form, choices });
+    }
+
+    /// The mode the plan card's first rows carry a plan out in.
+    pub(crate) fn plan_carry_mode(&self) -> Mode {
+        match self.working_mode {
+            Mode::Ask | Mode::Plan => Mode::Configured,
+            mode => mode,
+        }
     }
 
     /// The plan was accepted: leave plan mode for `mode` and send the
@@ -767,7 +972,14 @@ impl AgentPanel {
                     log::warn!("agent session write failed: {error}");
                 }
             }
-            if let Err(error) = self
+            if self.external {
+                // An external agent's history is its own: it starts a new
+                // session, told the recap of what the clearing kept, which the
+                // log no longer resumes past.
+                if !self.rebuild_keeping_prompt() {
+                    log::warn!("agent context not cleared: the agent could not restart");
+                }
+            } else if let Err(error) = self
                 .runtime
                 .update(Box::new(|agent| agent.prune_to_decisions()))
             {
@@ -799,12 +1011,33 @@ impl AgentPanel {
         match (&self.pending, action) {
             (_, ChoiceAction::Handled) => {}
             (_, ChoiceAction::NotHandled) => return false,
+            (
+                Some(Pending::Permission {
+                    envelope,
+                    scoping: Some(step),
+                    ..
+                }),
+                ChoiceAction::Chosen(index),
+            ) => {
+                let scope = envelope.request.scopes.get(index).cloned();
+                let answer = step.0.clone();
+                self.answer_permission_scoped(answer, scope);
+            }
+            // Back from the second step to the first.
+            (
+                Some(Pending::Permission {
+                    scoping: Some(_), ..
+                }),
+                ChoiceAction::Cancelled | ChoiceAction::Back | ChoiceAction::Custom(_),
+            ) => self.leave_scope_step(),
             (Some(Pending::Permission { answers, .. }), ChoiceAction::Chosen(index)) => {
                 let answer = answers
                     .get(index)
                     .cloned()
                     .unwrap_or(PermissionAnswer::Deny);
-                self.answer_permission(answer);
+                if !self.ask_scope(&answer, index) {
+                    self.answer_permission(answer);
+                }
             }
             (Some(Pending::Permission { .. }), ChoiceAction::Custom(reason)) => {
                 self.answer_permission(PermissionAnswer::DenyWithReason(reason));
@@ -857,7 +1090,7 @@ impl AgentPanel {
                     }
                     2 => {
                         self.rules.add("command", &script.name, Decision::Allow);
-                        if let Some(persist) = self.persist_rule {
+                        if let Some(persist) = &self.persist_rule {
                             persist(
                                 "command",
                                 &script.name,
@@ -896,7 +1129,7 @@ impl AgentPanel {
                 let (mode, clean) = choices
                     .get(index)
                     .copied()
-                    .unwrap_or((Mode::Configured, false));
+                    .unwrap_or((self.plan_carry_mode(), false));
                 self.pending = None;
                 let events = self.carry_out_plan(mode, clean);
                 self.pending_events.extend(events);

@@ -16,8 +16,8 @@
 use serde_json::{json, Value};
 use termide_agent_core::ToolText;
 use termide_agent_core::{
-    CancelToken, Suggestion, SuggestionReply, Tool, ToolCall, ToolContext, ToolResultMessage,
-    ToolUpdate,
+    CancelToken, Suggestion, SuggestionKind, SuggestionReply, Tool, ToolCall, ToolContext,
+    ToolResultMessage, ToolUpdate,
 };
 
 use crate::args::{optional_str, required_str};
@@ -80,7 +80,11 @@ impl Tool for SuggestCommandTool {
             .unwrap_or_default()
             .trim()
             .to_string();
-        let suggestion = Suggestion { command, why };
+        let suggestion = Suggestion {
+            kind: SuggestionKind::Command,
+            command,
+            why,
+        };
         let Some(suggester) = &ctx.suggester else {
             return ToolResultMessage::error(
                 call,
@@ -180,6 +184,7 @@ mod tests {
             }
         });
         ToolContext {
+            runs_in: Default::default(),
             cwd: "/".into(),
             asker: None,
             prompter: None,
@@ -196,6 +201,7 @@ mod tests {
             tool: Default::default(),
             resume: None,
             running: None,
+            inherited: None,
         }
     }
 
@@ -208,6 +214,7 @@ mod tests {
             }
         });
         ToolContext {
+            runs_in: Default::default(),
             cwd: "/".into(),
             asker: None,
             prompter: None,
@@ -219,6 +226,7 @@ mod tests {
             tool: Default::default(),
             resume: None,
             running: None,
+            inherited: None,
         }
     }
 
@@ -263,6 +271,7 @@ mod tests {
     fn the_command_shows_trimmed() {
         let (suggester, rx) = suggestion_channel(CancelToken::new());
         let ctx = ToolContext {
+            runs_in: Default::default(),
             cwd: "/".into(),
             asker: None,
             prompter: None,
@@ -279,6 +288,7 @@ mod tests {
             tool: Default::default(),
             resume: None,
             running: None,
+            inherited: None,
         };
         let answerer = std::thread::spawn(move || {
             let envelope = rx.recv().unwrap();
@@ -356,6 +366,7 @@ mod tests {
         let (asker, _qrx) = question_channel(CancelToken::new());
         let (suggester, rx) = suggestion_channel(CancelToken::new());
         let ctx = ToolContext {
+            runs_in: Default::default(),
             cwd: "/".into(),
             asker: Some(asker),
             prompter: None,
@@ -372,6 +383,7 @@ mod tests {
             tool: Default::default(),
             resume: None,
             running: None,
+            inherited: None,
         };
         let answerer = std::thread::spawn(move || {
             let envelope = rx.recv().unwrap();
@@ -401,6 +413,7 @@ mod tests {
             }
         });
         let ctx = ToolContext {
+            runs_in: Default::default(),
             cwd: "/".into(),
             asker: None,
             prompter: None,
@@ -418,6 +431,7 @@ mod tests {
             tool: Default::default(),
             resume: None,
             running: None,
+            inherited: None,
         };
         let result = SuggestCommandTool.execute(
             &call(json!({ "command": "gh issue comment 59" })),
@@ -441,6 +455,7 @@ mod tests {
             }
         });
         let ctx = ToolContext {
+            runs_in: Default::default(),
             cwd: "/".into(),
             asker: None,
             prompter: None,
@@ -452,6 +467,7 @@ mod tests {
             tool: Default::default(),
             resume: None,
             running: None,
+            inherited: None,
         };
         let result = SuggestCommandTool.execute(
             &call(json!({ "command": "ls" })),

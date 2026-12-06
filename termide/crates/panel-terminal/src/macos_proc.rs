@@ -5,9 +5,9 @@
 //! child, `comm` for a process name. macOS has no `/proc`, so the same
 //! questions go through libproc's `proc_pidinfo` and `proc_listpids`.
 //!
-//! Cost matters here: `has_children` is on the key-input path via
-//! `captures_escape`, and the other two run on the render path behind a TTL
-//! cache. `PROC_PPID_ONLY` keeps the child lookup to a single syscall instead
+//! Cost matters here: `has_children` answers whether closing a panel or
+//! quitting must ask first, and the other two run on the render path behind
+//! a TTL cache. `PROC_PPID_ONLY` keeps the child lookup to a single syscall instead
 //! of a scan over every PID on the system.
 
 use std::path::PathBuf;
@@ -52,8 +52,12 @@ pub fn shell_cwd(pid: u32) -> Option<PathBuf> {
 /// Mirrors the Linux path, which reads the first entry of the kernel's
 /// `children` list and falls back to the shell's own `comm`.
 pub fn foreground_command(pid: u32) -> Option<String> {
-    let target = children(pid, 1).first().copied().unwrap_or(pid);
-    let info = bsdinfo(target)?;
+    // A child that has exited but is not reaped yet is a zombie, which
+    // libproc reports nothing about: the shell is what runs then.
+    let info = children(pid, 1)
+        .first()
+        .and_then(|&child| bsdinfo(child))
+        .or_else(|| bsdinfo(pid))?;
 
     // `pbi_name` holds up to 32 characters against `pbi_comm`'s 16, so a
     // longer command stays readable in the panel title. The kernel leaves it

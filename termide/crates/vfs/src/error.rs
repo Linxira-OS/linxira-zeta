@@ -71,6 +71,12 @@ pub enum VfsError {
     #[error("Wrong password")]
     WrongPassword,
 
+    /// SSH authentication needs this private key, which is encrypted: no
+    /// passphrase was given for it, or the one given did not decrypt it.
+    /// Connect again with `ConnectOptions::with_ssh_key`.
+    #[error("Passphrase required for key {}", .0.display())]
+    KeyPassphraseRequired(PathBuf),
+
     /// The SSH server offered a key that no `known_hosts` file records for
     /// the host. Nothing was sent to the server; trust the key with
     /// `VfsManager::trust_host_key` and connect again.
@@ -133,10 +139,10 @@ pub enum VfsError {
     #[error("SMB error: {0}")]
     Smb(String),
 
-    /// NFS/FUSE mount error.
+    /// NFS-specific error.
     #[cfg(feature = "nfs")]
-    #[error("NFS mount error: {0}")]
-    NfsMount(String),
+    #[error("NFS error: {0}")]
+    Nfs(String),
 
     /// An archive could not be read: corrupt, truncated, encrypted or using
     /// an unsupported compression method.

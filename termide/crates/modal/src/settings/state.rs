@@ -46,6 +46,7 @@ impl SettingsModal {
             lsp_server_edit: None,
             debugger_edit: None,
             debugger_defaults: Default::default(),
+            command_hotkeys: Vec::new(),
             plugin_names: Vec::new(),
             builtin_plugins: Default::default(),
             connection_edit: None,
@@ -123,8 +124,10 @@ impl SettingsModal {
     pub(super) fn calculate_size(screen: Rect) -> Rect {
         let w = ((screen.width as usize * 90) / 100).clamp(80, 140);
         let h = ((screen.height as usize * 85) / 100).clamp(20, 50);
-        let w = w.min(screen.width as usize).max(60);
-        let h = h.min(screen.height as usize).max(16);
+        // The screen bounds it last: a modal wider than a narrow terminal
+        // would be drawn outside the buffer.
+        let w = w.max(60).min(screen.width as usize);
+        let h = h.max(16).min(screen.height as usize);
         let x = (screen.width as usize).saturating_sub(w) / 2;
         let y = (screen.height as usize).saturating_sub(h) / 2;
         Rect::new(x as u16, y as u16, w as u16, h as u16)
@@ -510,27 +513,28 @@ impl SettingsModal {
         match self.field_tab() {
             SettingsTab::General => vec![
                 Header(t.settings_header_appearance()),
-                Field(1), // theme
-                Field(2), // language
-                Field(3), // icon_mode
+                Field(1),  // theme
+                Field(2),  // language
+                Field(3),  // icon_mode
+                Field(11), // git_log.unicode_graph
                 Spacer,
                 Header(t.settings_header_input()),
-                Field(0), // vim_mode
+                Field(0),  // vim_mode
+                Field(10), // report_all_keys
                 Spacer,
                 Header(t.settings_header_layout()),
                 Field(4), // auto_stack_threshold
                 Field(5), // min_panel_width
                 Spacer,
                 Header(t.settings_header_notifications()),
-                Field(7), // bell
+                Field(6), // bell
                 Spacer,
                 Header(t.settings_header_performance()),
-                Field(6), // project_retention
-                Field(8), // resource_monitor_interval
+                Field(7), // resource_monitor_interval
                 Spacer,
                 Header(t.settings_header_instance()),
-                Field(9),  // always_detachable
-                Field(10), // restore_projects
+                Field(8), // always_detachable
+                Field(9), // restore_projects
             ],
             SettingsTab::Editor => vec![
                 Header(t.settings_header_typing()),
@@ -555,7 +559,11 @@ impl SettingsModal {
                 Header(t.settings_header_search()),
                 Field(1), // content_search_max_file_size_mb
             ],
-            SettingsTab::Terminal => vec![Field(0)],
+            SettingsTab::Terminal => vec![
+                Field(0), // default_shell
+                Field(1), // scrollback_lines
+                Field(2), // shell_integration
+            ],
             SettingsTab::Lsp => {
                 let mut rows = vec![
                     Header(t.settings_header_general()),
@@ -584,12 +592,22 @@ impl SettingsModal {
                     Field(0),  // max_tokens
                     Field(1),  // reasoning
                     Field(10), // on a limit or an outage
+                    Field(11), // where delegated tasks run
+                    Field(12), // their model
+                    Field(13), // the /goal judge
+                    Field(14), // its model
+                    Field(15), // the /handoff brief
+                    Field(16), // its model
                     Spacer,
                     Header(t.settings_header_permissions()),
                     Field(7),  // permission mode for new sessions
                     Field(8),  // auto mode reviewer
                     Field(9),  // its model
-                    Field(11), // where delegated tasks run
+                    Field(17), // messages between agents without the user
+                    Field(19), // terminal sessions an agent session keeps open
+                    Spacer,
+                    Header(t.settings_header_notifications()),
+                    Field(18), // the bell when a panel waits for the user
                     Spacer,
                     Header(t.settings_header_transcript()),
                     Field(2), // autofold
@@ -760,9 +778,13 @@ impl SettingsModal {
 
         match desc.field_type {
             FieldType::Number => {
-                let val = self.edit_input.text().parse::<u64>().unwrap_or(0);
-                self.apply_number(tab, field_idx, val);
-                self.mark_dirty();
+                // Empty or mistyped input keeps the value: a `0` in its place
+                // would turn off the vault's auto-lock or time out every
+                // remote connection at once.
+                if let Ok(val) = self.edit_input.text().trim().parse::<u64>() {
+                    self.apply_number(tab, field_idx, val);
+                    self.mark_dirty();
+                }
             }
             FieldType::OptionalText => {
                 let text = self.edit_input.text().to_string();
@@ -805,17 +827,20 @@ impl SettingsModal {
 
     /// Whether field `index` of the tab shown is one a project may not set
     /// while the settings are stored in the project: a program termide
-    /// starts, a file it writes, where a key is sent, or the agent's mode.
-    /// The config loader drops these from a project file, so editing one
-    /// here would last only until the next load.
+    /// starts, a file it writes, where a key is sent, the agent's mode, or a
+    /// limit the user set (agent messages, the vault's lock time). The
+    /// config loader drops these from a project file, so editing one here
+    /// would last only until the next load.
     pub(super) fn is_global_only(&self, index: usize) -> bool {
         use super::{connection, debugger, fields, lsp_server};
         self.in_project
             && match self.field_tab() {
                 SettingsTab::Terminal | SettingsTab::Logging => index == 0,
+                SettingsTab::Vfs => index == 1,
                 SettingsTab::Ai => {
                     index == fields::AI_CHROME_PATH_FIELD
                         || index == fields::AI_PERMISSION_MODE_FIELD
+                        || index == fields::AI_MAX_AGENT_MESSAGES_FIELD
                 }
                 SettingsTab::Connection => {
                     index == connection::BASE_URL || index == connection::API_KEY_ENV
@@ -855,6 +880,12 @@ impl SettingsModal {
             self.debugger_edit_text(field_idx)
         } else if self.field_tab() == SettingsTab::Debug && field_idx == super::debugger::NATIVE {
             self.config.debug.native.join(", ")
+        } else if let Some((side, true)) = (self.field_tab() == SettingsTab::Ai)
+            .then(|| super::fields::side_field(&self.config, field_idx))
+            .flatten()
+        {
+            // A side model's own id, not the placeholder an empty one shows.
+            side.model.clone()
         } else {
             let mut value = self.field_value(field_idx);
             // Strip "(auto)" / "(none)" placeholders
@@ -868,40 +899,56 @@ impl SettingsModal {
     }
 
     fn apply_number(&mut self, tab: SettingsTab, index: usize, val: u64) {
+        // A value past the field's type keeps its largest, never wraps.
+        let u16_of = |val: u64| u16::try_from(val).unwrap_or(u16::MAX);
+        let usize_of = |val: u64| usize::try_from(val).unwrap_or(usize::MAX);
         match tab {
             SettingsTab::General => match index {
-                4 => self.config.general.auto_stack_threshold = val as u16,
-                5 => self.config.general.min_panel_width = val as u16,
-                6 => self.config.general.project_retention_days = val as u32,
-                8 => self.config.general.resource_monitor_interval = val,
+                4 => self.config.general.auto_stack_threshold = u16_of(val),
+                5 => self.config.general.min_panel_width = u16_of(val),
+                // Sampling on every pass of the loop costs CPU for nothing.
+                7 => self.config.general.resource_monitor_interval = val.max(100),
                 _ => {}
             },
             SettingsTab::Editor => match index {
-                0 => self.config.editor.tab_size = val as usize,
+                0 => self.config.editor.tab_size = usize_of(val).max(1),
                 6 => self.config.editor.large_file_threshold_mb = val,
                 _ => {}
             },
             SettingsTab::FileManager => match index {
-                0 => self.config.file_manager.extended_view_width = val as usize,
+                0 => self.config.file_manager.extended_view_width = usize_of(val),
                 1 => self.config.file_manager.content_search_max_file_size_mb = val,
                 3 => self.config.file_manager.dir_size_budget_ms = val,
                 _ => {}
             },
+            SettingsTab::Terminal => {
+                if index == 1 {
+                    self.config.terminal.scrollback_lines =
+                        usize::try_from(val).unwrap_or(usize::MAX);
+                }
+            }
             SettingsTab::Lsp => match index {
                 2 => self.config.lsp.completion_delay_ms = val,
                 3 => self.config.lsp.hover_delay_ms = val,
                 _ => {}
             },
             SettingsTab::Vfs => match index {
-                0 => self.config.vfs.connection_timeout_secs = val,
+                0 => self.config.vfs.connection_timeout_secs = val.max(1),
                 1 => self.config.vault.lock_after_mins = val,
                 _ => {}
             },
-            SettingsTab::Ai => {
-                if index == 0 {
-                    self.config.ai.max_tokens_per_turn = i64::try_from(val).unwrap_or(i64::MAX);
+            SettingsTab::Ai => match index {
+                0 => self.config.ai.max_tokens_per_turn = i64::try_from(val).unwrap_or(i64::MAX),
+                super::fields::AI_MAX_AGENT_MESSAGES_FIELD => {
+                    self.config.ai.max_agent_messages = u32::try_from(val).unwrap_or(u32::MAX);
                 }
-            }
+                super::fields::AI_MAX_TERMINAL_SESSIONS_FIELD => {
+                    // The agent keeps one at least, whatever the field says.
+                    self.config.ai.max_terminal_sessions =
+                        usize::try_from(val).unwrap_or(usize::MAX).max(1);
+                }
+                _ => {}
+            },
             SettingsTab::Connection => self.apply_connection_number(index, val),
             _ => {}
         }
@@ -942,8 +989,12 @@ impl SettingsModal {
             SettingsTab::Ai => {
                 if index == super::fields::AI_CHROME_PATH_FIELD {
                     self.config.ai.web.chrome_path = text.to_string();
-                } else if index == super::fields::AI_AUTO_REVIEWER_MODEL_FIELD {
-                    self.config.ai.auto_reviewer.model = text.trim().to_string();
+                } else if super::fields::side_field(&self.config, index)
+                    .is_some_and(|(_, is_model)| is_model)
+                {
+                    if let Some(side) = super::fields::side_field_mut(&mut self.config, index) {
+                        side.model = text.trim().to_string();
+                    }
                 }
             }
             SettingsTab::Connection => self.apply_connection_text(index, text),
@@ -959,6 +1010,17 @@ impl SettingsModal {
 mod content_row_tests {
     use super::*;
     use crate::settings::fields::fields_for_tab;
+
+    /// On a terminal smaller than the modal's least size the modal takes
+    /// the screen, not more: drawn past it, it panicked.
+    #[test]
+    fn the_modal_stays_on_a_small_screen() {
+        let screen = Rect::new(0, 0, 48, 12);
+        let modal = SettingsModal::calculate_size(screen);
+        assert_eq!(modal, screen);
+        let large = SettingsModal::calculate_size(Rect::new(0, 0, 200, 60));
+        assert_eq!((large.width, large.height), (140, 50));
+    }
 
     /// `content_rows` lists the fields to render by hand, one `Field(i)` per
     /// entry, while `fields_for_tab` declares what exists. Nothing connects
@@ -1000,6 +1062,119 @@ mod content_row_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_scrollback_field_edits_the_terminal_setting() {
+        let mut modal = SettingsModal::new(Config::default(), Config::default(), false);
+        modal.active_tab = SettingsTab::Terminal;
+        modal.field_cursor = modal
+            .content_rows()
+            .iter()
+            .position(|row| *row == ContentRow::Field(1))
+            .expect("the scrollback field is shown");
+        assert_eq!(modal.field_value(1), "10000");
+
+        modal.start_edit();
+        modal.edit_input = termide_ui::TextInput::with_text("2500".to_string());
+        modal.commit_edit();
+        assert_eq!(modal.config.terminal.scrollback_lines, 2500);
+        assert_eq!(modal.config.terminal.default_shell, None);
+    }
+
+    /// An emptied or mistyped number was saved as `0`: the vault's auto-lock
+    /// went off and every remote connection timed out at once.
+    #[test]
+    fn a_number_field_left_empty_or_mistyped_keeps_its_value() {
+        let mut modal = SettingsModal::new(Config::default(), Config::default(), false);
+        modal.active_tab = SettingsTab::Vfs;
+        for (field, text) in [(0, ""), (1, "15m"), (0, "0")] {
+            modal.field_cursor = modal
+                .content_rows()
+                .iter()
+                .position(|row| *row == ContentRow::Field(field))
+                .expect("the field is shown");
+            modal.start_edit();
+            modal.edit_input = termide_ui::TextInput::with_text(text.to_string());
+            modal.commit_edit();
+        }
+        assert_eq!(
+            modal.config.vault.lock_after_mins,
+            Config::default().vault.lock_after_mins
+        );
+        // A typed `0` is a value, but no timeout is shorter than a second.
+        assert_eq!(modal.config.vfs.connection_timeout_secs, 1);
+
+        modal.active_tab = SettingsTab::General;
+        modal.apply_number(SettingsTab::General, 5, 65_536);
+        assert_eq!(modal.config.general.min_panel_width, u16::MAX);
+    }
+
+    #[test]
+    fn the_agent_messages_field_edits_the_limit_and_zero_lifts_it() {
+        let field = super::super::fields::AI_MAX_AGENT_MESSAGES_FIELD;
+        let mut modal = SettingsModal::new(Config::default(), Config::default(), false);
+        modal.active_tab = SettingsTab::Ai;
+        modal.field_cursor = modal
+            .content_rows()
+            .iter()
+            .position(|row| *row == ContentRow::Field(field))
+            .expect("the agent messages field is shown");
+        assert_eq!(modal.field_value(field), "10");
+
+        let set = |modal: &mut SettingsModal, text: &str| {
+            modal.start_edit();
+            modal.edit_input = termide_ui::TextInput::with_text(text.to_string());
+            modal.commit_edit();
+        };
+        set(&mut modal, "40");
+        assert_eq!(modal.config.ai.max_agent_messages, 40);
+        set(&mut modal, "0");
+        assert_eq!(modal.config.ai.max_agent_messages, 0);
+        assert_eq!(
+            modal.field_value(field),
+            termide_i18n::t().settings_value_no_limit()
+        );
+    }
+
+    #[test]
+    fn the_terminal_sessions_field_edits_the_limit_and_keeps_one() {
+        let field = super::super::fields::AI_MAX_TERMINAL_SESSIONS_FIELD;
+        let mut modal = SettingsModal::new(Config::default(), Config::default(), false);
+        modal.active_tab = SettingsTab::Ai;
+        modal.field_cursor = modal
+            .content_rows()
+            .iter()
+            .position(|row| *row == ContentRow::Field(field))
+            .expect("the terminal sessions field is shown");
+        assert_eq!(modal.field_value(field), "10");
+
+        let set = |modal: &mut SettingsModal, text: &str| {
+            modal.start_edit();
+            modal.edit_input = termide_ui::TextInput::with_text(text.to_string());
+            modal.commit_edit();
+        };
+        set(&mut modal, "4");
+        assert_eq!(modal.config.ai.max_terminal_sessions, 4);
+        set(&mut modal, "0");
+        assert_eq!(modal.config.ai.max_terminal_sessions, 1);
+        assert_eq!(
+            modal.config.ai.max_agent_messages,
+            Config::default().ai.max_agent_messages
+        );
+    }
+
+    #[test]
+    fn the_users_limits_are_global_only_in_a_project() {
+        let field = super::super::fields::AI_MAX_AGENT_MESSAGES_FIELD;
+        let mut modal = SettingsModal::new(Config::default(), Config::default(), false);
+        modal.active_tab = SettingsTab::Ai;
+        assert!(!modal.is_global_only(field));
+        modal.in_project = true;
+        assert!(modal.is_global_only(field));
+        modal.active_tab = SettingsTab::Vfs;
+        assert!(modal.is_global_only(1), "the vault's lock time");
+        assert!(!modal.is_global_only(0), "the connection timeout");
     }
 }
 

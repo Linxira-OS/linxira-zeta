@@ -11,7 +11,7 @@ use log::{Level, LevelFilter, Log, Metadata, Record};
 use std::collections::VecDeque;
 use std::fs::{self, OpenOptions};
 use std::io::Write as IoWrite;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 // Re-export log macros for convenient use
@@ -110,32 +110,78 @@ struct Logger {
     min_level: LogLevel,
     /// Log file path
     file_path: PathBuf,
+    /// Where the log goes when no file is set in the config.
+    default_path: PathBuf,
 }
 
 impl Logger {
-    /// Create new logger instance
-    fn new(file_path: PathBuf, max_entries: usize, min_level: LogLevel) -> Self {
-        // Create parent directory if it doesn't exist
-        if let Some(parent) = file_path.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-
-        // Clear log file on startup
-        if let Ok(mut file) = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&file_path)
-        {
-            let _ = writeln!(file, "=== Termide Log Start ===");
-        }
-
-        Self {
+    /// Create new logger instance: the log goes to `file_override` when
+    /// set, else to `default_path`, and that file starts empty.
+    fn new(
+        default_path: PathBuf,
+        file_override: Option<PathBuf>,
+        max_entries: usize,
+        min_level: LogLevel,
+    ) -> Self {
+        let file_path = file_override.unwrap_or_else(|| default_path.clone());
+        let mut logger = Self {
             entries: VecDeque::new(),
             max_entries,
             min_level,
             file_path,
+            default_path,
+        };
+        logger.start_file(true, "=== Termide Log Start ===");
+        logger
+    }
+
+    /// Open the log file with `header` as its first new line, emptied first
+    /// when `truncate`. The journal panel still shows the entries kept in
+    /// memory; a file that cannot be written is said there.
+    fn start_file(&mut self, truncate: bool, header: &str) {
+        let opened = self
+            .file_path
+            .parent()
+            .map_or(Ok(()), fs::create_dir_all)
+            .and_then(|()| {
+                let file = log_options()
+                    .write(true)
+                    .truncate(truncate)
+                    .append(!truncate)
+                    .open(&self.file_path)?;
+                // Termide's own log, started afresh, is the user's alone
+                // whatever mode an older one had; one the user names keeps
+                // its own.
+                #[cfg(unix)]
+                if truncate {
+                    use std::os::unix::fs::PermissionsExt as _;
+                    file.set_permissions(fs::Permissions::from_mode(0o600))?;
+                }
+                Ok(file)
+            })
+            .and_then(|mut file| writeln!(file, "{header}"));
+        if let Err(error) = opened {
+            let message = format!(
+                "cannot write the log file {}: {error}",
+                self.file_path.display()
+            );
+            self.add_entry(LogLevel::Error, message);
         }
+    }
+
+    /// Send the log to `file_override`, or back to the default file when
+    /// `None`. The new file is appended to, not emptied: it may be a log
+    /// the user keeps. Nothing happens when the file stays the same.
+    fn set_file(&mut self, file_override: Option<PathBuf>) {
+        let path = file_override.unwrap_or_else(|| self.default_path.clone());
+        if path == self.file_path {
+            return;
+        }
+        let previous = std::mem::replace(&mut self.file_path, path);
+        self.start_file(
+            false,
+            &format!("=== Termide Log continued from {} ===", previous.display()),
+        );
     }
 
     /// Add entry to log
@@ -161,12 +207,11 @@ impl Logger {
         }
 
         // Write to file (create if deleted)
-        if let Ok(mut file) = OpenOptions::new()
-            .append(true)
-            .create(true)
-            .open(&self.file_path)
-        {
+        if let Ok(mut file) = log_options().append(true).open(&self.file_path) {
             let _ = writeln!(file, "[{}] {}: {}", timestamp, level.to_str(), message);
+            if file.metadata().is_ok_and(|m| m.len() > MAX_LOG_BYTES) {
+                rotate(&self.file_path);
+            }
         }
     }
 
@@ -179,6 +224,31 @@ impl Logger {
     fn get_entries_from(&self, start_idx: usize) -> Vec<LogEntry> {
         self.entries.iter().skip(start_idx).cloned().collect()
     }
+}
+
+/// The size past which the log file is set aside as `<name>.1`, replacing
+/// the one set aside before, and a new one begun: a long session's log
+/// does not fill the disk.
+const MAX_LOG_BYTES: u64 = 10 * 1024 * 1024;
+
+/// How the log file is opened: created when missing, readable by the user
+/// alone, since what it says of the projects and the agents is theirs.
+fn log_options() -> OpenOptions {
+    let mut options = OpenOptions::new();
+    options.create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    options
+}
+
+/// Set the full log file `path` aside as `<path>.1`.
+fn rotate(path: &Path) {
+    let mut aside = path.as_os_str().to_owned();
+    aside.push(".1");
+    let _ = fs::rename(path, aside);
 }
 
 /// Global logger instance that persists for the application lifetime.
@@ -232,12 +302,28 @@ fn get_logger() -> &'static Mutex<Logger> {
 ///
 /// # Arguments
 ///
-/// * `file_path` - Path to the log file
+/// * `default_path` - Path to the log file when the config sets none
+/// * `file_override` - Path to the log file the config sets, if any
 /// * `max_entries` - Maximum number of log entries to keep in memory
 /// * `min_level` - Minimum log level to record (Debug, Info, Warn, Error)
-pub fn init(file_path: PathBuf, max_entries: usize, min_level: LogLevel) {
-    let _ = LOG_FILE.set(file_path.clone());
-    LOGGER.get_or_init(|| Mutex::new(Logger::new(file_path, max_entries, min_level)));
+pub fn init(
+    default_path: PathBuf,
+    file_override: Option<PathBuf>,
+    max_entries: usize,
+    min_level: LogLevel,
+) {
+    let effective = file_override
+        .clone()
+        .unwrap_or_else(|| default_path.clone());
+    let _ = LOG_FILE.set(effective);
+    LOGGER.get_or_init(|| {
+        Mutex::new(Logger::new(
+            default_path,
+            file_override,
+            max_entries,
+            min_level,
+        ))
+    });
     // Register with log crate (ignore error if already set)
     let _ = log::set_logger(&TERMIDE_LOGGER);
     log::set_max_level(log_level_to_filter(min_level));
@@ -251,6 +337,43 @@ pub fn init(file_path: PathBuf, max_entries: usize, min_level: LogLevel) {
 #[must_use]
 pub fn file_path() -> Option<PathBuf> {
     LOG_FILE.get().cloned()
+}
+
+/// Change the minimum level recorded, from now on.
+pub fn set_min_level(min_level: LogLevel) {
+    if let Some(logger) = LOGGER.get() {
+        if let Ok(mut logger) = logger.lock() {
+            logger.min_level = min_level;
+        }
+    }
+    log::set_max_level(log_level_to_filter(min_level));
+}
+
+/// Write the log to `file_override` from now on, or back to the default
+/// file given to [`init`] when `None`. What was written so far stays where
+/// it is.
+pub fn set_file_path(file_override: Option<PathBuf>) {
+    if let Some(logger) = LOGGER.get() {
+        if let Ok(mut logger) = logger.lock() {
+            logger.set_file(file_override);
+        }
+    }
+}
+
+/// Follow the log file when the directory `from` holding it moves to `to`:
+/// it is opened by path for every line, which would otherwise bring the old
+/// directory back.
+pub fn relocate_file(from: &std::path::Path, to: &std::path::Path) {
+    if let Some(logger) = LOGGER.get() {
+        if let Ok(mut logger) = logger.lock() {
+            if let Ok(rel) = logger.file_path.strip_prefix(from) {
+                logger.file_path = to.join(rel);
+            }
+            if let Ok(rel) = logger.default_path.strip_prefix(from) {
+                logger.default_path = to.join(rel);
+            }
+        }
+    }
 }
 
 /// Get the total number of log entries
@@ -273,5 +396,123 @@ pub fn get_entries_from(start_idx: usize) -> Vec<LogEntry> {
         logger.get_entries_from(start_idx)
     } else {
         Vec::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_log_file_that_cannot_be_written_is_reported_in_the_journal() {
+        let dir = std::env::temp_dir().join(format!("termide-logger-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        // A plain file where the log's directory should be.
+        let blocker = dir.join("not-a-dir");
+        fs::write(&blocker, "").unwrap();
+        let logger = Logger::new(blocker.join("termide.log"), None, 10, LogLevel::Info);
+        let entries = logger.get_entries_from(0);
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].level, LogLevel::Error);
+        assert!(entries[0].message.contains("cannot write the log file"));
+    }
+
+    #[test]
+    fn the_log_file_can_be_changed_and_set_back_to_the_default() {
+        let dir = tempfile_dir("switch");
+        let default = dir.join("default.log");
+        let custom = dir.join("sub").join("custom.log");
+        let mut logger = Logger::new(default.clone(), None, 10, LogLevel::Info);
+        logger.add_entry(LogLevel::Info, "first".into());
+
+        logger.set_file(Some(custom.clone()));
+        logger.add_entry(LogLevel::Info, "second".into());
+        logger.set_file(None);
+        logger.add_entry(LogLevel::Info, "third".into());
+
+        let default_text = fs::read_to_string(&default).unwrap();
+        let custom_text = fs::read_to_string(&custom).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(default_text.contains("first") && default_text.contains("third"));
+        assert!(!default_text.contains("second"));
+        assert!(default_text.contains("continued from"));
+        assert!(custom_text.contains("second") && !custom_text.contains("first"));
+        assert!(custom_text.contains("continued from"));
+        assert_eq!(logger.entry_count(), 3, "no file error was reported");
+    }
+
+    #[test]
+    fn a_configured_log_file_is_used_from_the_start() {
+        let dir = tempfile_dir("override");
+        let default = dir.join("default.log");
+        let custom = dir.join("custom.log");
+        let mut logger = Logger::new(default.clone(), Some(custom.clone()), 10, LogLevel::Info);
+        logger.add_entry(LogLevel::Info, "hello".into());
+        let custom_text = fs::read_to_string(&custom).unwrap();
+        let default_exists = default.exists();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(custom_text.contains("hello"));
+        assert!(!default_exists);
+    }
+
+    #[test]
+    fn a_raised_minimum_level_drops_lower_entries() {
+        let dir = tempfile_dir("level");
+        let mut logger = Logger::new(dir.join("l.log"), None, 10, LogLevel::Info);
+        logger.add_entry(LogLevel::Info, "kept".into());
+        logger.min_level = LogLevel::Warn;
+        logger.add_entry(LogLevel::Info, "dropped".into());
+        logger.add_entry(LogLevel::Warn, "warned".into());
+        fs::remove_dir_all(&dir).unwrap();
+        let messages: Vec<_> = logger
+            .get_entries_from(0)
+            .into_iter()
+            .map(|e| e.message)
+            .collect();
+        assert_eq!(messages, ["kept", "warned"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_log_file_is_readable_by_the_user_alone() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile_dir("mode");
+        let path = dir.join("l.log");
+        fs::write(&path, "old").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        let _logger = Logger::new(path.clone(), None, 10, LogLevel::Info);
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    #[test]
+    fn a_full_log_file_is_set_aside_and_begun_afresh() {
+        let dir = tempfile_dir("rotate");
+        let path = dir.join("l.log");
+        let mut logger = Logger::new(path.clone(), None, 10, LogLevel::Info);
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(MAX_LOG_BYTES)
+            .unwrap();
+        logger.add_entry(LogLevel::Info, "over the limit".into());
+        logger.add_entry(LogLevel::Info, "afresh".into());
+        let aside = fs::metadata(dir.join("l.log.1")).map(|m| m.len());
+        let text = fs::read_to_string(&path).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(aside.unwrap() > MAX_LOG_BYTES);
+        assert!(text.contains("afresh") && !text.contains("over the limit"));
+    }
+
+    /// A fresh directory for one test.
+    fn tempfile_dir(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("termide-logger-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
     }
 }

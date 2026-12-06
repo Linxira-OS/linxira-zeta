@@ -12,8 +12,8 @@
 //!
 //! Zeta deviation: embed the shared Zeta PE icon in the vendored TermIDE
 //! binaries (`zetaide` / `termide-editor`). Upstream TermIDE ships no Windows
-//! resource; see termide/VENDOR.md. Release windows-gnu builds fail if the
-//! resource cannot be compiled, so an iconless IDE is never published.
+//! icon resource; see termide/VENDOR.md. Release windows-gnu builds fail if
+//! the icon cannot be compiled, so an iconless IDE is never published.
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -32,7 +32,7 @@ fn main() {
         }
     }
 
-    let pkg = std::env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.0.0".to_owned());
+    let pkg = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.0.0".to_owned());
 
     let short_hash = Command::new("git")
         .args(["rev-parse", "--short=8", "HEAD"])
@@ -53,7 +53,7 @@ fn main() {
     let version = match short_hash {
         Some(hash) if dirty => format!("{pkg} ({hash}-dirty)"),
         Some(hash) => format!("{pkg} ({hash})"),
-        None => pkg,
+        None => pkg.clone(),
     };
 
     println!("cargo:rustc-env=TERMIDE_VERSION={version}");
@@ -62,8 +62,8 @@ fn main() {
     println!("cargo:rerun-if-changed=../assets/legacy/zetawork/icon.ico");
     println!("cargo:rerun-if-changed=npm/ide/package.json");
 
-    // The vendored TermIDE workspace keeps its upstream 0.49.0 crate version
-    // so future snapshots stay mergeable. The product-facing `--version` still
+    // The vendored TermIDE workspace keeps its upstream crate version so
+    // future snapshots stay mergeable. The product-facing `--version` still
     // follows the Zeta release line, with the upstream version kept in
     // parentheses for traceability.
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
@@ -74,6 +74,39 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
+
+    // Upstream 0.51 embeds version and product metadata into the executable so
+    // that Explorer shows them in the file properties and SignPath can enforce
+    // metadata restrictions on signed binaries. The target's OS, not the
+    // host's: a build script is compiled for the host, so `cfg(windows)` here
+    // would miss a cross-build and fire for a Windows host building for
+    // another target.
+    let parts: Vec<u64> = pkg.split('.').map(|s| s.parse().unwrap_or(0)).collect();
+    let (major, minor, patch) = (
+        *parts.first().unwrap_or(&0),
+        *parts.get(1).unwrap_or(&0),
+        *parts.get(2).unwrap_or(&0),
+    );
+    let mut res = winresource::WindowsResource::new();
+    res.set("ProductName", "zetaide");
+    res.set("FileDescription", "zetaide — Linxira Zeta IDE");
+    res.set("OriginalFilename", "zetaide.exe");
+    res.set("LegalCopyright", "MIT License; Linxira-OS/Zeta");
+    res.set_version_info(
+        winresource::VersionInfo::PRODUCTVERSION,
+        major << 48 | minor << 32 | patch << 16,
+    );
+    res.set_version_info(
+        winresource::VersionInfo::FILEVERSION,
+        major << 48 | minor << 32 | patch << 16,
+    );
+    // Metadata only: a missing resource compiler (`rc.exe`, or
+    // `llvm-rc`/`windres` when cross-building) leaves the binary without it
+    // rather than failing the build.
+    if let Err(error) = res.compile() {
+        println!("cargo:warning=no Windows version resource embedded: {error}");
+    }
+
     if env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("gnu") {
         return;
     }

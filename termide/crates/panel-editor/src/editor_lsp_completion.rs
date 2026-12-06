@@ -2,7 +2,7 @@
 
 use unicode_segmentation::UnicodeSegmentation;
 
-use termide_buffer::Cursor;
+use termide_buffer::{columns, Cursor};
 
 use crate::completion_popup;
 
@@ -30,27 +30,8 @@ impl Editor {
     ///
     /// Used to determine the prefix when triggering completion.
     fn find_word_start_column(&self) -> usize {
-        let line_text = self.buffer.line(self.cursor.line).unwrap_or_default();
-
-        let cursor_col = self.cursor.column;
-        if cursor_col == 0 || line_text.is_empty() {
-            return 0;
-        }
-
-        // Walk backwards from cursor to find word start
-        let chars: Vec<char> = line_text.chars().collect();
-        let mut start = cursor_col.min(chars.len());
-
-        while start > 0 {
-            let ch = chars[start - 1];
-            // Stop at non-identifier characters
-            if !ch.is_alphanumeric() && ch != '_' {
-                break;
-            }
-            start -= 1;
-        }
-
-        start
+        let line_text = self.buffer.line_cow(self.cursor.line).unwrap_or_default();
+        word_start_column(&line_text, self.cursor.column)
     }
 
     /// Check if completion was requested and clear the flag.
@@ -91,25 +72,52 @@ impl Editor {
                 popup.set_filter(&prefix);
             }
 
-            if !popup.is_empty() {
-                self.lsp.completion_popup = Some(popup);
-            }
+            // The latest answer stands, an empty one too: under an
+            // incomplete list it replaces the list asked again for.
+            self.lsp.completion_popup = (!popup.is_empty()).then_some(popup);
         }
+    }
+
+    /// Ask the server again for an incomplete list whose prefix changed
+    /// since (LSP `TriggerForIncompleteCompletions`): it may hold items it
+    /// left out. Several keys typed between two ticks make one request.
+    /// Returns whether a request went out.
+    pub fn requery_incomplete_completion(&mut self, lsp_manager: &LspManager) -> bool {
+        if !std::mem::take(&mut self.lsp.completion_requery) {
+            return false;
+        }
+        // Typed back past the start of the word: that completion is over.
+        if self.cursor.column < self.lsp.completion_trigger_column {
+            return false;
+        }
+        let Some(path) = self.buffer.file_path().map(|p| p.to_path_buf()) else {
+            return false;
+        };
+        // The server completes the text it has: the keys typed come first.
+        self.flush_lsp_changes(lsp_manager);
+        let character = self
+            .buffer
+            .utf16_column(self.cursor.line, self.cursor.column);
+        self.lsp.request_completion(
+            &path,
+            self.cursor.line,
+            character,
+            CompletionTriggerKind::TRIGGER_FOR_INCOMPLETE_COMPLETIONS,
+            None,
+            lsp_manager,
+        );
+        true
     }
 
     /// Get the prefix text for completion (from trigger column to cursor).
     fn get_completion_prefix(&self) -> String {
-        let line_text = self.buffer.line(self.cursor.line).unwrap_or_default();
-
         let trigger_col = self.lsp.completion_trigger_column;
         let cursor_col = self.cursor.column;
-
-        if cursor_col > trigger_col && cursor_col <= line_text.chars().count() {
-            line_text
-                .chars()
-                .skip(trigger_col)
-                .take(cursor_col - trigger_col)
-                .collect()
+        if cursor_col > trigger_col
+            && cursor_col <= self.buffer.line_len_graphemes(self.cursor.line)
+        {
+            self.buffer
+                .text_range(&Cursor::at(self.cursor.line, trigger_col), &self.cursor)
         } else {
             String::new()
         }
@@ -156,6 +164,7 @@ impl Editor {
             }
         }
         self.lsp.completion_popup = None;
+        self.lsp.completion_requery = false;
     }
 
     /// Apply a set of LSP `TextEdit`s to the buffer.
@@ -170,7 +179,10 @@ impl Editor {
             return;
         };
 
-        if let Some(cursor) = apply_text_edits(&mut self.buffer, edits) {
+        self.buffer.begin_undo_group();
+        let cursor = apply_text_edits(&mut self.buffer, edits);
+        self.buffer.end_undo_group();
+        if let Some(cursor) = cursor {
             self.cursor = cursor;
         }
         self.clamp_cursor();
@@ -202,7 +214,10 @@ impl Editor {
             })
             .sum();
 
+        // One undo step, however many edits and files the server sent.
+        self.buffer.begin_undo_group();
         apply_text_edits(&mut self.buffer, edits);
+        self.buffer.end_undo_group();
 
         if line_delta != 0 {
             self.cursor.line = (self.cursor.line as i64 + line_delta).max(0) as usize;
@@ -214,6 +229,7 @@ impl Editor {
     /// Cancel completion popup.
     pub fn cancel_completion(&mut self) {
         self.lsp.completion_popup = None;
+        self.lsp.completion_requery = false;
     }
 
     /// Select next completion item.
@@ -240,7 +256,11 @@ impl Editor {
         // Update popup filter
         if let Some(popup) = &mut self.lsp.completion_popup {
             popup.append_filter(ch);
-            // Close popup if no matches
+            if popup.is_incomplete() {
+                self.lsp.completion_requery = true;
+            }
+            // Close popup if no matches; an incomplete list asked again
+            // may bring some back.
             if popup.is_empty() {
                 self.lsp.completion_popup = None;
             }
@@ -257,6 +277,9 @@ impl Editor {
         // Update popup filter
         if let Some(popup) = &mut self.lsp.completion_popup {
             popup.backspace_filter();
+            if popup.is_incomplete() {
+                self.lsp.completion_requery = true;
+            }
         }
     }
 
@@ -353,18 +376,9 @@ impl Editor {
 
     /// Get the column where current word starts (for completion prefix).
     fn get_word_start_column(&self) -> usize {
-        if let Some(line_text) = self.buffer.line(self.cursor.line) {
-            let prefix: String = line_text.chars().take(self.cursor.column).collect();
-            // Find start of current word (alphanumeric + underscore)
-            let word_start = prefix
-                .char_indices()
-                .rev()
-                .find(|(_, c)| !c.is_alphanumeric() && *c != '_')
-                .map(|(i, _)| i + 1)
-                .unwrap_or(0);
-            word_start
-        } else {
-            self.cursor.column
+        match self.buffer.line_cow(self.cursor.line) {
+            Some(line_text) => word_start_column(&line_text, self.cursor.column),
+            None => self.cursor.column,
         }
     }
 
@@ -374,6 +388,24 @@ impl Editor {
     pub fn take_last_inserted_char(&mut self) -> Option<char> {
         self.lsp.last_inserted_char.take()
     }
+}
+
+/// Grapheme column where the identifier ending at grapheme column `column`
+/// of `line` starts: identifiers are letters, digits and `_`, a cluster
+/// counting as its base char.
+fn word_start_column(line: &str, column: usize) -> usize {
+    let line = columns::trim_line_ending(line);
+    let before = columns::grapheme_slice(line, 0, column);
+    let word_len = before
+        .graphemes(true)
+        .rev()
+        .take_while(|g| {
+            g.chars()
+                .next()
+                .is_some_and(|c| c.is_alphanumeric() || c == '_')
+        })
+        .count();
+    before.graphemes(true).count() - word_len
 }
 
 /// Apply LSP `TextEdit`s to `buffer`, returning where the caret should land.
@@ -496,6 +528,55 @@ fn char_triggers_completion(ch: char, server_triggers: &[String]) -> bool {
 }
 
 #[cfg(test)]
+mod incomplete_tests {
+    use lsp_types::{CompletionItem, CompletionList, CompletionResponse};
+
+    use crate::completion_popup::CompletionPopup;
+    use crate::Editor;
+
+    fn popup(is_incomplete: bool) -> CompletionPopup {
+        CompletionPopup::from_response(CompletionResponse::List(CompletionList {
+            is_incomplete,
+            items: ["foo", "foobar", "fox"]
+                .into_iter()
+                .map(|label| CompletionItem {
+                    label: label.into(),
+                    ..Default::default()
+                })
+                .collect(),
+        }))
+    }
+
+    /// Typing under an incomplete list asks the server again; under a
+    /// complete one it only filters.
+    #[test]
+    fn typing_under_an_incomplete_list_asks_again() {
+        let mut e = Editor::from_text("", "t".into());
+        e.lsp.completion_popup = Some(popup(false));
+        e.filter_completion('f');
+        assert!(!e.lsp.completion_requery);
+
+        e.lsp.completion_popup = Some(popup(true));
+        e.filter_completion('o');
+        assert!(e.lsp.completion_requery);
+        e.lsp.completion_requery = false;
+        e.backspace_completion();
+        assert!(e.lsp.completion_requery);
+
+        // No match left: the popup closes, the question still goes out.
+        e.lsp.completion_requery = false;
+        e.filter_completion('z');
+        e.filter_completion('z');
+        assert!(e.lsp.completion_popup.is_none());
+        assert!(e.lsp.completion_requery);
+
+        // Esc ends it.
+        e.cancel_completion();
+        assert!(!e.lsp.completion_requery);
+    }
+}
+
+#[cfg(test)]
 mod text_edit_tests {
     use super::apply_text_edits;
     use lsp_types::{Position, Range, TextEdit};
@@ -590,6 +671,20 @@ mod text_edit_tests {
         assert_eq!(buffer.to_string(), "<?php\nuse App\\Order;\n\nOrder");
         // Completion was on line 2; the import added one line above it -> line 3.
         assert_eq!((cursor.line, cursor.column), (3, 5));
+    }
+}
+
+#[cfg(test)]
+mod word_start_tests {
+    use super::word_start_column;
+
+    #[test]
+    fn the_word_start_counts_graphemes_not_chars() {
+        assert_eq!(word_start_column("foo.bar", 7), 4);
+        assert_eq!(word_start_column("🇩🇪 caf", 5), 2);
+        assert_eq!(word_start_column("x = cafe\u{301}", 8), 4);
+        assert_eq!(word_start_column("abc\n", 99), 0);
+        assert_eq!(word_start_column("", 3), 0);
     }
 }
 

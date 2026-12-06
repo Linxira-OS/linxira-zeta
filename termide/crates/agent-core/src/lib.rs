@@ -22,8 +22,8 @@ pub mod acp;
 pub mod agent;
 pub mod approvals;
 pub mod ask;
-pub mod atomic_write;
 pub mod cancel;
+pub mod checklist;
 pub mod checkpoints;
 pub mod classifier;
 pub mod commands;
@@ -49,7 +49,7 @@ pub mod prune;
 pub mod recall;
 pub mod recap;
 pub mod refusals;
-mod retired_tools;
+pub mod relocate;
 pub mod runtime;
 pub mod session;
 pub mod shell;
@@ -58,23 +58,24 @@ pub mod suggest;
 pub mod terminals;
 pub mod tool;
 pub mod tool_text;
+pub mod usage;
 
 pub use acp::{companion_tools, AcpConfig, AcpFlavor, ACP_PROVIDER, COMPANION_TOOLS, MODEL_OPTION};
 pub use agent::{
-    execute_tool, judge_tool_call, run_judged_call, unanswered_calls, Agent, AgentConfig,
-    AgentEvent, ChainedHooks, ContextNote, Hooks, JudgedCall, Judgment, NoHooks, QueueHandle,
-    QueueMode, ToolDecision,
+    execute_tool, judge_tool_call, panic_is_contained, run_judged_call, unanswered_calls, Agent,
+    AgentConfig, AgentEvent, ChainedHooks, ContextNote, Hooks, JudgedCall, Judgment, NoHooks,
+    QueueHandle, QueueMode, ToolDecision,
 };
 pub use ask::{
     question_channel, Question, QuestionAnswer, QuestionEnvelope, QuestionOption, QuestionReply,
     UserAsker,
 };
-pub use atomic_write::write_atomic;
 pub use cancel::{CancelToken, PauseGate};
+pub use checklist::{ChecklistItem, ChecklistStatus};
 pub use checkpoints::{Checkpoint, CheckpointHooks, CheckpointStore, SavedFile, Undone};
 pub use classifier::{
     parse_classification, Classifier, ClassifyPrompt, IntentEntry, IntentLog, ModelChoice,
-    ModelClassifier, ReviewerSetup, SessionView, SpentMeter, Verdict, SEED_CLASSIFY,
+    ModelClassifier, ReviewerSetup, SessionView, SideModels, SpentMeter, Verdict, SEED_CLASSIFY,
 };
 pub use commands::{CommandScript, COMMANDS_DIR};
 pub use compaction::{CompactionCall, CompactionPolicy, CompactionPrompts, CompactionReason};
@@ -108,11 +109,11 @@ pub use message::{
     SUBAGENT_SESSION_KEY,
 };
 pub use permissions::{
-    is_read_only_call, permission_channel, shell_parts, shell_parts_in, subject_of, AskedPart,
-    AutoDenyPrompter, ChannelPrompter, DecidedBy, Decision, Lasting, Mode, ModeHandle,
-    PermissionAnswer, PermissionEnvelope, PermissionHooks, PermissionNote, PermissionPrompter,
-    PermissionRequest, PermissionRules, PersistRule, PersistScope, PlanGuard, RuleTables,
-    ShellPart,
+    is_read_only_call, permission_channel, shell_parts, shell_parts_in, starts_delegate,
+    subject_of, AskedPart, AutoDenyPrompter, ChannelPrompter, DecidedBy, Decision, Lasting, Mode,
+    ModeHandle, PermissionAnswer, PermissionEnvelope, PermissionHooks, PermissionNote,
+    PermissionPrompter, PermissionReply, PermissionRequest, PermissionRules, PersistRule,
+    PersistScope, PlanGuard, RuleTables, ShellPart,
 };
 pub use plan::{PlanPrompt, SEED_PLAN};
 pub use provider::{
@@ -124,8 +125,8 @@ pub use recall::{RecallPrompt, SEED_RECALL};
 pub use recap::{handoff, recap, RECAP_LIMIT};
 pub use refusals::{Refusals, SEED_PERMISSIONS};
 pub use runtime::{
-    AgentCommand, AgentRuntime, Backend, BackendModel, BackendOption, BackendSetup, BackgroundCall,
-    HostTools, PromptError,
+    choice_wanted, AgentCommand, AgentRuntime, Backend, BackendModel, BackendOption, BackendSetup,
+    BackgroundCall, ChoiceOutcome, ForkSource, HostTools, PromptError,
 };
 pub use session::{
     Autorun, Entry, EntryKind, ExternalSessionRef, GoalRecord, HistoryStep, LastRun, LoggedMessage,
@@ -133,9 +134,10 @@ pub use session::{
     Timing,
 };
 pub use shell::{ShellOutput, ShellRunner};
-pub use spend::{Spender, Spending};
+pub use spend::{Spender, Spending, Timeline, MILLIS_PER_HOUR};
 pub use suggest::{
-    suggestion_channel, CommandSuggester, Suggestion, SuggestionEnvelope, SuggestionReply,
+    format_interval, join_until, parse_interval, split_until, suggestion_channel, CommandSuggester,
+    Suggestion, SuggestionEnvelope, SuggestionKind, SuggestionReply,
 };
 pub use terminals::{
     TerminalEntry, TerminalOutput, TerminalRun, TerminalRunEnd, TerminalRunOutcome,
@@ -143,8 +145,7 @@ pub use terminals::{
     TerminalState,
 };
 pub use tool::{
-    canonical_tool_name, de_tool_name, de_tool_names, CallsBeside, LateTools, RunningCall,
-    RunningCalls, ShellSyntax, Tool, ToolContext, ToolRegistry, ToolTraits, ToolUpdate,
-    LEGACY_SHELL_TOOL, PLUGIN_TOOL_SOURCE, SHELL_TOOL,
+    CallsBeside, CommandDir, InheritedHooks, LateTools, RunningCall, RunningCalls, ShellSyntax,
+    Tool, ToolContext, ToolRegistry, ToolTraits, ToolUpdate, PLUGIN_TOOL_SOURCE, SHELL_TOOL,
 };
 pub use tool_text::{apply_tool_texts, is_known_tool_name, ToolText, SEED_TOOLS, TOOLS_DIR};

@@ -176,7 +176,7 @@ pub trait Panel {
 - ANSI 颜色支持
 - 调整大小处理
 
-**日志查看器** (`crates/panel-misc/src/journal.rs`)
+**日志查看器** (`crates/panel-misc/src/journal/`)
 - 应用日志查看器
 - 面板信息
 - 系统资源监控
@@ -214,11 +214,10 @@ pub trait Panel {
 - 原生图片渲染（Kitty、iTerm2、Sixel 协议）
 - 回退到 Unicode 块字符
 
-**帮助** (`crates/panel-misc/src/help.rs`)
-- 基于快捷键配置动态生成的帮助内容
-- 带全宽布局的伪图形表格
-- 支持键盘和鼠标滚动
-- 打开其他面板时自动关闭
+**帮助窗口** (`crates/modal/src/help.rs`) — 模态窗口，而非面板
+- 基于快捷键配置动态生成的帮助内容（`crates/modal/src/help_content.rs`）
+- 打开时定位到当前焦点面板的章节
+- 可按输入的文字筛选；带全宽布局的伪图形表格
 
 ### 3. 事件处理
 
@@ -275,7 +274,7 @@ while !state.should_quit {
 - 点击标题区域 → 激活面板（双击文件管理器 → 目录选择器）
 - **拖拽标题区域** → 双模式手势：
   - 在源组所在列内释放 → 垂直 resize：被拖面板上方的分隔线跟随光标。
-  - 在另一列或两列之间释放 → 移动面板：ghost 跟随光标，drop 区高亮；释放在另一个面板的标题上则插入到该组，释放在两组之间则创建新组。`Escape` 取消。
+  - 在另一列或两列之间释放 → 移动面板：一条粗线显示面板将落在何处；释放在另一个面板的标题上则插入到该组，释放在两组之间则创建新组。`Escape` 取消。
 
 **面板内容：**
 - 点击转发到 `panel.handle_mouse()`
@@ -313,7 +312,7 @@ while !state.should_quit {
 
 #### 4.1 主渲染
 
-**位置：** `crates/ui-render/src/layout.rs`
+**位置：** `src/ui.rs` (`render_layout_with_accordion`)
 
 渲染流程：
 
@@ -359,7 +358,7 @@ fn render_main_area(frame, layout_manager, state) {
 
 #### 4.2 面板渲染
 
-**位置：** `crates/ui-render/src/panel.rs`
+**位置：** `crates/ui-render/src/panel_rendering.rs`
 
 **完整面板（height ≥ 2 行）：**
 - 带 `[≡]` 操作按钮、emoji 与标题的边框（例如 `[≡] 📁 文件`）
@@ -379,7 +378,7 @@ fn render_main_area(frame, layout_manager, state) {
 - `unicode` — 无图标、无箭头，仅 `[≡]`
 
 **Drag Overlay：**
-拖拽面板顶部边框时，`render_drag_overlay()`（在 `src/ui.rs`）在主面板渲染之后、dropdowns/modals 之前运行。它高亮 drop 目标（`IntoGroup` 是目标面板的顶部边框，`NewGroup` 是组间的垂直线）并在光标下绘制 ghost 图标。命中测试重用 `termide_layout` 中的自由函数 `calculate_panel_rects` / `compute_drop_target`，因此鼠标处理器和渲染器对几何一致。
+拖拽面板顶部边框时，`render_drag_overlay()`（在 `src/ui.rs`）在主面板渲染之后、dropdowns/modals 之前运行。绘制内容由意图决定（`PanelDragIntent::ResizeAbove`、`PanelDragIntent::Move { target: IntoGroup, drop_y }` 或 `PanelDragIntent::Move { target: NewGroup, .. }`）：对 `ResizeAbove` 和 `IntoGroup`，在 `drop_y` 行画一条粗线 `━`（将来的分隔线 / 拆分行）；对 `NewGroup`，在间隔列画一条粗线 `┃`。没有 ghost 图标——用户从线的形状和位置读出操作。命中测试重用 `termide_layout` 中的 `calculate_panel_rects` / `classify_panel_drag` / `compute_drop_target`，因此鼠标处理器和渲染器对几何一致。另有一个 `render_v_divider_ghost` 覆盖层处理组内底部边框的拖拽（`Vertical­Divider­Drag­State`），在受影响组的整个宽度上画一条 `━` 线。
 
 **边框渲染：**
 边框和按钮由 `panel_rendering.rs` 绘制，然后面板的 `render()` 方法在内部区域绘制内容。
@@ -411,20 +410,29 @@ pub struct AppState {
 
 #### 5.2 配置
 
-**位置：** `crates/config/src/lib.rs`
+**位置：** `crates/config/src/settings.rs`
 
 从 TOML 加载的用户配置：
 
 ```rust
 pub struct Config {
-    pub general: GeneralSettings,         // 主题、语言、icon_mode、vim_mode、快捷键
-    pub editor: EditorSettings,           // 制表符大小、自动换行、git diff、自动缩进
-    pub file_manager: FileManagerSettings, // 扩展视图宽度、快捷键
-    pub git_status: GitStatusSettings,    // 快捷键
-    pub terminal: TerminalSettings,       // 快捷键
-    pub lsp: LspSettings,                // LSP 服务器、补全、悬停
-    pub logging: LoggingSettings,         // 日志级别、资源监控间隔
-    pub vfs: VfsSettings,                // VFS 连接超时
+    pub general: GeneralSettings,                  // 通用：主题、语言、icon_mode、vim_mode、资源监控间隔、快捷键
+    pub editor: EditorSettings,                    // 制表符大小、自动换行、git diff、自动缩进、blame
+    pub file_manager: FileManagerSettings,         // 扩展视图宽度、目录大小、快捷键
+    pub git_status: GitStatusSettings,             // 快捷键
+    pub git_diff: GitDiffSettings,                 // 快捷键
+    pub git_log: GitLogSettings,                   // 快捷键、Unicode 图形
+    pub database: DatabaseSettings,                // 快捷键
+    pub viewer: ViewerSettings,                    // 快捷键
+    pub terminal: TerminalSettings,                // Shell、回滚、Shell 集成、快捷键
+    pub lsp: LspSettings,                          // LSP 服务器、补全、悬停
+    pub debug: DebugSettings,                      // 调试器启动设置
+    pub logging: LoggingSettings,                  // 日志文件、最低级别
+    pub vfs: VfsSettings,                          // VFS 连接超时
+    pub vault: VaultSettings,                      // 密码库自动锁定
+    pub highlight: HighlightSettings,              // 自定义关键字语言
+    pub ai: AiSettings,                            // 模型连接与编码代理
+    pub plugins: BTreeMap<String, PluginSettings>, // 各插件的开关与设置
 }
 ```
 
@@ -437,7 +445,7 @@ pub struct Config {
 
 **位置：** `crates/theme/src/lib.rs`
 
-**内置主题：** 38 款主题（Dracula、Nord、Monokai、Matrix、Pip-Boy 等）
+**内置主题：** 44 款主题（Dracula、Nord、Monokai、Matrix、Pip-Boy 等）
 
 **自定义主题：** 从 `~/.config/termide/themes/*.toml` 加载
 
@@ -494,7 +502,124 @@ crates/i18n/
 2. `LANG` / `LC_ALL` 系统变量
 3. 默认为英语
 
-### 8. 关键依赖
+### 8. 项目布局
+
+**位置：** `crates/project/src/lib.rs`
+
+每个项目的面板布局都会被保存和恢复（`ProjectLayout`）：
+
+**存储位置：** termide 为项目保存的一切（代理会话除外）都放在每个项目一个的扁平目录中（`crates/project/src/store.rs`）：
+
+- Linux: `~/.local/share/termide/projects/<名称>-<哈希>/`
+- macOS: `~/Library/Application Support/termide/projects/<名称>-<哈希>/`
+
+`<名称>` 是根目录名精简为 `[A-Za-z0-9_-]` 后的结果，`<哈希>` 是根目录规范路径的 12 位十六进制摘要，因此路径中的任何字符都无需转义。根目录本身从 `project.toml` 读取，而不是从名称推断。
+
+```
+projects/<名称>-<哈希>/
+├── project.toml   # root = "/路径"; [layout]
+├── trust.toml     # [ai.permissions] “始终允许”规则; [approved]
+├── owner.lock     # 由打开该项目的实例持有
+├── owner.toml     # 是哪个实例
+├── logs/          # <日期>-<时间>.log，每次运行一个，保留 24 小时
+└── buffers/       # <日期>-<时间>.txt，编辑器中未保存的内容
+```
+
+代理会话仍保存在 `ai/sessions/<项目路径>/` 中，与代理放在一起。项目的存在取决于用户：在“项目”菜单或切换器中删除它（`F8`）会移除其目录，用户选择时也会一并删除代理会话。除日志外，不会按时间删除任何内容；空目录在启动时清除。
+
+删除或移动会先占用项目的 `owner.lock`，因此在另一个实例中打开的项目不会被抢走，锁文件最后删除，删除时仍被持有。
+
+旧布局的数据目录——`sessions/`，或按项目路径组织成树、含 `session.toml`、`session-*.log` 和 `unsaved-*` 文件的 `projects/`，以及 `trust/` 和 `locks/` 树——会在首次启动时合并到新布局中；每次迁移及失败都会记录在 **日志** 面板中。与新版同时运行的旧版 termide 看不到新版的锁。
+
+**功能特性：**
+- 退出时自动保存布局
+- 启动时恢复面板布局
+- 通过“项目”菜单切换项目
+- 根目录已不存在的项目在菜单中以 ✗ 标记
+
+`project.toml` 以原子方式替换（写入临时文件、同步、重命名），未保存的缓冲区也是如此，因此崩溃不会留下半个文件。
+
+**布局文件格式：**
+```toml
+root = "/home/user/project"
+
+[layout]
+focused_group = 0
+
+[[layout.panel_groups]]
+expanded_index = 1            # 组内聚焦面板
+width = 80                    # 列宽（None = 自动分配）
+split_heights = [12, 6]       # 每面板高度（无缓存时省略）
+fullscreen_cache = [10, 8]    # Alt+F11 关闭时恢复的高度
+
+[[layout.panel_groups.panels]]
+type = "file_manager"
+path_or_url = "/home/user/project"
+
+[[layout.panel_groups.panels]]
+type = "editor"
+path = "/home/user/project/main.rs"
+```
+
+旧项目布局中的 `mode = "accordion"` 字段仍会被读取，并在加载时一次性迁移为全屏预设（当前代码不再写入该字段）。
+
+### 9. VFS（远程文件系统）
+
+**位置：** `crates/vfs/src/`
+
+一个纯 Rust 的 VFS 层让远程服务器在应用的其余部分看来像本地目录。无需原生
+OpenSSL 或 libssh——SFTP 运行在 `russh` + `russh-sftp` 上，FTPS 运行在 `rustls`
+上，SMB 运行在 `smb2` 上，NFSv3 运行在 `nfs3_client` 上。构建可在 Alpine / musl 上静态完成。
+
+**支持的协议：** `sftp://`、`ftp://`、`ftps://`、`smb://`、`nfs://`。
+
+**关键组件：**
+- **`VfsProvider` trait**（`crates/vfs/src/traits.rs`）——供 FileManager、
+  file-ops、编辑器使用的抽象文件系统 API：`list_dir`、`read_file`、`write_file`、
+  `delete`、`upload`、`upload_with_progress` 等。每次调用返回一个
+  `VfsOperation<T>`，调用方轮询其 receiver——没有阻塞变体。
+- **`VfsManager`**（`crates/vfs/src/lib.rs`）——按 `(scheme, host, port, user)`
+  为键的 provider 缓存；淘汰其 actor 已死的条目。
+- **SFTP actor**（`crates/vfs/src/sftp/`）——单个 tokio 任务拥有
+  `russh-sftp` 会话，处理小的原子命令（`OpenRead` / `ReadChunk` / `WriteChunk` /
+  `CloseHandle` / `Stat` / `ListDir` / `MkdirRecursive` / …）。分块循环位于同步
+  工作线程一侧，在分发之间轮询暂停/取消。
+- **SMB 与 NFS**（`crates/vfs/src/smb.rs`、`nfs.rs`）——运行在同一个共享 tokio
+  运行时（`rt.rs`）上的异步客户端。它们的上传和下载（单个文件或整棵树）在
+  `chunked.rs` 中于独立线程上进行，每次阻塞调用传一块，块与块之间报告进度、
+  响应暂停和取消。
+- **URL 解析**（`crates/vfs/src/url.rs`）——UTF-8 往返并对路径做百分号解码，
+  使非 ASCII 文件名得以保留。
+- **认证**——SSH agent → `~/.ssh/config` 的 `IdentityFile` → 默认密钥
+  （`id_ed25519` / `id_rsa` / `id_ecdsa` / `id_dsa`）→ 密码；这四种都可作为显式的
+  `AuthMethod` 变体选择，供不想使用自动链的用户。
+
+**取消安全：** 传输在分块之间取消；部分文件会弹出“删除部分上传？”模态框，使
+服务器不会留下滞留的字节。同连接内的重命名保持在服务器端（无需先下载再上传）。
+用户视角见 `doc/zh/vfs.md`，取消流程见 `doc/zh/operations.md`。
+
+### 10. 密码库
+
+**位置：** `crates/secrets/`（存储）、`crates/app/src/app/vault.rs`（提示与路由）、
+`crates/core/src/credentials.rs`（契约）。
+
+`termide-secrets` 是不含 UI 的密码库：一个 TOML 文件，其中的机密密封到一个 X25519
+公钥，私钥则用由 Argon2id 派生的主密钥加密。保存只需要公钥；读取需要已解锁的私钥。
+写入在锁文件下执行“读取-修改-写入”，然后原子重命名。
+
+面板永远看不到密码库。登录被拒绝的面板发出 `PanelEvent::CredentialsRequired { url, attempt }`，
+其中的 URL 不含密码。应用以两种方式之一作答：
+
+- 从密码库中取得，若密码库已锁定则先询问主密码；
+- 询问用户。
+
+随后应用广播 `PanelCommand::ProvideCredentials`（或 `CancelCredentials`），等待该 URL
+的面板接收它。成功后面板发出 `CredentialsAccepted`，只有此时用户要求保存的密码才会被
+写入。Git 网络操作从应用侧走同一路径：根据 git 的 stderr 识别失败，并通过 askpass 辅助
+程序重试。每个密码库提示的待处理动作都只是 `PendingAction::Vault`；提示的用途（包括
+机密）保存在应用的 `VaultState` 中。用户视角见 `doc/zh/passwords.md`。
+
+### 11. 关键依赖
 
 **Ratatui** - 终端 UI 框架
 - 基于组件的渲染
@@ -514,7 +639,7 @@ crates/i18n/
 **Ropey** - 文本缓冲区
 - 高效的基于行的文本存储
 - UTF-8 感知
-- 内部采用 Gap buffer
+- 内部采用 rope（文本块组成的 B 树）
 
 **Portable-pty** - PTY 实现
 - 跨平台伪终端
@@ -536,7 +661,7 @@ crates/i18n/
 - 默认每个面板都可见；用户通过鼠标拖动（面板下边框或标题栏）、`Alt+Shift+=` / `Alt+Shift+-` 或它们的任意组合来调整高度。
 - `Alt+F11` 切换「聚焦面板全屏」预设，模拟旧的手风琴视图（一个面板占满整列，其余缩为一行），先前的高度被保存以便瞬间恢复。
 - 高度被缓存，并在终端尺寸变化时按比例重缩放。
-- 终端过窄时（`min_panel_width`）仍会自动堆叠到同一组中。
+- 终端过窄时（`auto_stack_threshold`）仍会自动堆叠到同一组中。
 
 ### 为什么选择动态面板？
 
@@ -593,108 +718,14 @@ crates/i18n/
 | FileManager 子树展开             | `crates/panel-file-manager/src/lib.rs` (`start_listing`)        | 同一路径的 `poll_pending_expansions`；占位行在解析前显示 `…`                   |
 | FileManager 每条目 git 状态      | `crates/panel-file-manager/src/git_status.rs`                   | `check_git_status_async`；若目录读取抢先，`apply_git_statuses` 会重新应用      |
 | Git 状态/日志面板刷新            | `crates/panel-git-status/src/lib.rs`、`panel-git-log/src/lib.rs`| 各面板 `tick` 中的 `poll_refresh`                                             |
-| Git 子模块发现（RepoManager）    | `crates/git/src/repo_manager.rs` (`spawn_submodule_walk`)       | git 面板 `tick` 中的 `RepoManager::poll`                                       |
+| Git 仓库发现（RepoManager）      | `crates/git/src/repo_manager.rs` (`spawn_repo_walk`)            | git 面板 `tick` 中的 `RepoManager::poll`；嵌套仓库与子模块深度至 3，仓库忽略或未跟踪的克隆来自一次 `git ls-files --others --directory`，包含项目的外层仓库在遍历结束时剔除 |
 | 布局恢复——并行构建面板           | `crates/app/src/layout_store.rs`（每面板 `construct_panel`）  | 启动后同步 join，因此最慢的面板仍决定首帧                                     |
 | 监视器仓库注册                   | `crates/watcher/src/lib.rs` (`watch_repository`)                | 主循环中的 `poll_pending`；inotify 每帧按 `INSTALL_CHUNK` 分块安装，FSEvents（macOS）为单个递归根监视，投递时按 `.gitignore` 过滤 |
 | 目录大小遍历（宽视图）           | `crates/panel-file-manager/src/utils.rs` (`shared_dir_size_cache`) | 对共享缓存逐帧 `try_recv`；每次遍历有预算限制                              |
 
 SFTP/FTP 后端使用不同的模式——一个专用的 tokio 运行时拥有连接和一个“分块即命令”
-actor（见 `crates/vfs/src/sftp.rs`）。同步工作线程驱动分块循环，并在分发之间
+actor（见 `crates/vfs/src/sftp/`）。同步工作线程驱动分块循环，并在分发之间
 轮询暂停/取消标志，因此暂停的传输会让 actor 空闲以服务其他面板的元数据请求。
-
-### 8. 项目布局
-
-**位置：** `crates/project/src/lib.rs`
-
-每个项目的面板布局都会被保存和恢复（`ProjectLayout`）：
-
-**存储位置：**
-- Linux: `~/.local/share/termide/projects/<project_path>/session.toml`
-- macOS: `~/Library/Application Support/termide/projects/<project_path>/session.toml`
-
-重命名之前的数据目录 `sessions/` 会在首次启动时迁移到 `projects/`。此后旧版 termide 再写入 `sessions/` 的内容，会在下次启动时合并到 `projects/`，同名文件保留较新的一份。每次迁移及失败都会记录在 **日志** 面板中。
-
-**功能特性：**
-- 退出时自动保存布局
-- 启动时恢复面板布局
-- 通过“项目”菜单切换项目
-- 保留期限（`project_retention_days`），自动清理旧布局
-
-该文件沿用历史名称 `session.toml`。
-
-**布局文件格式：**
-```toml
-focused_group = 0
-
-[[panel_groups]]
-expanded_index = 1            # 组内聚焦面板
-width = 80                    # 列宽（None = 自动分配）
-split_heights = [12, 6]       # 每面板高度（无缓存时省略）
-fullscreen_cache = [10, 8]    # Alt+F11 关闭时恢复的高度
-
-[[panel_groups.panels]]
-type = "file_manager"
-path_or_url = "/home/user/project"
-
-[[panel_groups.panels]]
-type = "editor"
-path = "/home/user/project/main.rs"
-```
-
-旧项目布局中的 `mode = "accordion"` 字段仍会被读取，并在加载时一次性迁移为全屏预设（当前代码不再写入该字段）。
-
-### 9. VFS（远程文件系统）
-
-**位置：** `crates/vfs/src/`
-
-一个纯 Rust 的 VFS 层让远程服务器在应用的其余部分看来像本地目录。无需原生
-OpenSSL 或 libssh——SFTP 运行在 `russh` + `russh-sftp` 上，FTPS 运行在 `rustls`
-上。构建可在 Alpine / musl 上静态完成。
-
-**支持的协议：** `sftp://`、`ftp://`、`ftps://`（URL 解析也识别 `smb://` /
-`nfs://`，但尚未提供相应的 provider）。
-
-**关键组件：**
-- **`VfsProvider` trait**（`crates/vfs/src/traits.rs`）——供 FileManager、
-  file-ops、编辑器使用的抽象文件系统 API：`list_dir`、`read_file`、`write_file`、
-  `delete`、`upload`、`upload_with_progress` 等。每次调用返回一个
-  `VfsOperation<T>`，调用方轮询其 receiver——没有阻塞变体。
-- **`VfsManager`**（`crates/vfs/src/lib.rs`）——按 `(scheme, host, port, user)`
-  为键的 provider 缓存；淘汰其 actor 已死的条目。
-- **SFTP actor**（`crates/vfs/src/sftp.rs`）——单个 tokio 任务拥有
-  `russh-sftp` 会话，处理小的原子命令（`OpenRead` / `ReadChunk` / `WriteChunk` /
-  `CloseHandle` / `Stat` / `ListDir` / `MkdirRecursive` / …）。分块循环位于同步
-  工作线程一侧，在分发之间轮询暂停/取消。
-- **URL 解析**（`crates/vfs/src/url.rs`）——UTF-8 往返并对路径做百分号解码，
-  使非 ASCII 文件名得以保留。
-- **认证**——SSH agent → `~/.ssh/config` 的 `IdentityFile` → 默认密钥
-  （`id_ed25519` / `id_rsa` / `id_ecdsa` / `id_dsa`）→ 密码；这四种都可作为显式的
-  `AuthMethod` 变体选择，供不想使用自动链的用户。
-
-**取消安全：** 传输在分块之间取消；部分文件会弹出“删除部分上传？”模态框，使
-服务器不会留下滞留的字节。同连接内的重命名保持在服务器端（无需先下载再上传）。
-用户视角见 `doc/zh/vfs.md`，取消流程见 `doc/zh/operations.md`。
-
-### 10. 密码库
-
-**位置：** `crates/secrets/`（存储）、`crates/app/src/app/vault.rs`（提示与路由）、
-`crates/core/src/credentials.rs`（契约）。
-
-`termide-secrets` 是不含 UI 的密码库：一个 TOML 文件，其中的机密密封到一个 X25519
-公钥，私钥则用由 Argon2id 派生的主密钥加密。保存只需要公钥；读取需要已解锁的私钥。
-写入在锁文件下执行“读取-修改-写入”，然后原子重命名。
-
-面板永远看不到密码库。登录被拒绝的面板发出 `PanelEvent::CredentialsRequired { url, attempt }`，
-其中的 URL 不含密码。应用以两种方式之一作答：
-
-- 从密码库中取得，若密码库已锁定则先询问主密码；
-- 询问用户。
-
-随后应用广播 `PanelCommand::ProvideCredentials`（或 `CancelCredentials`），等待该 URL
-的面板接收它。成功后面板发出 `CredentialsAccepted`，只有此时用户要求保存的密码才会被
-写入。Git 网络操作从应用侧走同一路径：根据 git 的 stderr 识别失败，并通过 askpass 辅助
-程序重试。每个密码库提示的待处理动作都只是 `PendingAction::Vault`；提示的用途（包括
-机密）保存在应用的 `VaultState` 中。用户视角见 `doc/zh/passwords.md`。
 
 ## 未来架构考虑
 
@@ -705,7 +736,7 @@ OpenSSL 或 libssh——SFTP 运行在 `russh` + `russh-sftp` 上，FTPS 运行�
    - 带进度指示器的后台任务
 
 2. **插件面板**
-   - 插件（`crates/plugins`，见 `plugins-design.md`）作为进程在 termide 旁运行；
+   - 插件（`crates/plugins`，见 `doc/en/plugins-design.md`）作为进程在 termide 旁运行；
      由插件发送的富文本模型绘制的插件自有面板是下一阶段
 
 3. **网络面板**
@@ -716,10 +747,10 @@ OpenSSL 或 libssh——SFTP 运行在 `russh` + `russh-sftp` 上，FTPS 运行�
 ## 调试架构
 
 **日志系统：**
-- 所有日志写入配置目录中的 `termide.log`
-- 级别：INFO、ERROR、DEBUG
+- 每次运行写入项目 `logs/` 目录中各自的日志文件，或写入 `[logging] file_path`（见开发者指南）
+- 级别：trace、debug、info、warn、error
 - 时间戳和组件前缀
-- 日志轮转防止无限增长
+- 启动时删除超过 24 小时的日志
 
 **调试面板：**
 - 应用状态实时查看
@@ -744,16 +775,16 @@ OpenSSL 或 libssh——SFTP 运行在 `russh` + `russh-sftp` 上，FTPS 运行�
 - 操作前进行权限检查
 
 **资源限制：**
-- 编辑器文件大小限制（100 MB）
+- 编辑器文件大小限制（50 MB）
 - 终端回滚缓冲区限制
-- 日志轮转防止磁盘耗尽
+- 超过 10 MB 的日志文件被另存为 `<名称>.1` 并重新开始
 
 **不受信任的项目：**
 项目的文件随仓库而来，因此其中的任何内容都不能决定 termide 运行什么、密钥发往何处，或代理行事的自由程度。
-- `.termide/config.toml` 经过 `config::layer_rules`：其中的程序（调试器、LSP 服务器、shell、浏览器）、日志文件、连接的地址和密钥变量、代理的模式和 `allow` 规则都会被丢弃；设置模态框将这些字段显示为仅限全局
+- `.termide/config.toml` 经过 `config::layer_rules`：其中的程序（调试器、LSP 服务器、shell、浏览器）、日志文件、连接的地址和密钥变量、代理的模式和 `allow` 规则、代理之间消息数的上限以及密码库的锁定时间都会被丢弃；设置模态框将这些字段显示为仅限全局
 - 插件只存在于全局插件目录中；项目只能在全局配置给定的模式范围内开关插件
 - 项目的 MCP 服务器、钩子和 `commands.toml` 命令只有在按其当前配置获得批准后才会启动（`agent_core::approvals`），其代理只能以 `plan` 或 `ask` 启动，且绝不是外部代理
-- 用户为项目作出的决定——批准、“始终允许”规则——保存在 termide 数据目录的 `trust/` 下，绝不保存在项目中
+- 用户为项目作出的决定——批准、“始终允许”规则——保存在 termide 数据目录中该项目的 `trust.toml` 里，绝不保存在项目中
 
 ## 总结
 

@@ -58,44 +58,67 @@ nix build
 nix flake check
 ```
 
-开发 shell 从 `rust-toolchain.toml` 读取编译器版本，与 rustup 和 CI 使用同一个
+开发 shell 和 `nix build` 从 `rust-toolchain.toml` 读取编译器版本，与 rustup 和 CI 使用同一个
 文件，因此 Nix 与非 Nix 检出使用相同的编译器构建。
 
 #### 平台说明
 
-CI 在 Linux 和 macOS 上运行 fmt / check / clippy / test 门禁；Windows 和交叉编译
+CI 在 Linux 和 macOS 上运行 fmt / clippy / test 门禁；Windows 和交叉编译
 目标在发布时构建。使用平台设施的代码需要为每个平台写一个分支——现有的例子有进程
 自省（Linux 上的 `/proc`、macOS 上的 libproc、Windows 上的 ToolHelp 快照）、挂载表
 （`/proc/mounts` 与 `getmntinfo`）以及键盘增强标志。
 
+在 Linux 上，构建使用工具链默认的链接器：x86_64 上是 rust-lld，其他架构上是系统的
+`ld`。链接本程序用 lld 约需一秒，用 [mold](https://github.com/rui314/mold) 只需一半，
+而 GNU `ld` 需要六秒；若想让自己的构建使用 mold（或 `lld`），请安装它并在
+`~/.cargo/config.toml` 中加入：
+
+```toml
+[target.aarch64-unknown-linux-gnu]   # 或 x86_64-unknown-linux-gnu
+rustflags = ["-C", "link-arg=-fuse-ld=mold"]
+```
+
 ### 运行测试
 
 ```bash
-# 运行所有测试
-cargo test
+# 运行所有测试（根 crate 本身也是一个包：不加 --workspace 只运行它自己的测试）
+cargo test --workspace
 
 # 运行测试并显示输出
-cargo test -- --nocapture
+cargo test --workspace -- --nocapture
 
 # 运行特定测试
-cargo test test_name
+cargo test --workspace test_name
+
+# 更快，与 pre-commit 钩子和 CI 一样（cargo install cargo-nextest）
+cargo nextest run --workspace
+```
+
+界面和代理的行为用 [`tools/tui-harness`](../../tools/tui-harness/README.md) 实地检查：它在 pty 中以无界面方式运行构建好的二进制文件，按场景脚本（按键、等待、对屏幕内容的检查）执行，使用一次性的 HOME、演示项目以及模拟模型或 ACP 代理。
+
+```bash
+cargo build
+tools/tui-harness/run.sh           # 全部场景
+tools/tui-harness/run.sh agent     # 其中一个
 ```
 
 ### 代码质量检查
 
 ```bash
-# 检查编译错误
-cargo check
-
-# 运行 clippy 代码检查器
-cargo clippy
+# 运行 clippy 代码检查器（包含编译器检查，无需单独的 cargo check）
+cargo clippy --workspace --all-targets -- -D warnings
 
 # 格式化代码
-cargo fmt
+cargo fmt --all
 
 # 检查格式但不修改文件
-cargo fmt --check
+cargo fmt --all -- --check
+
+# 查找未使用的依赖声明（cargo install cargo-machete）
+cargo machete
 ```
+
+这些就是 pre-commit 钩子（`.githooks/pre-commit`，通过 `git config core.hooksPath .githooks` 启用）的检查项：文档标题和版本检查、fmt、machete、clippy 和测试。CI 还会运行 `cargo deny check` 和文档测试（`cargo test --workspace --doc`，nextest 会跳过它们）；钩子不运行这些。
 
 ## 项目结构
 
@@ -113,6 +136,7 @@ termide/
 │   ├── agent-hooks/          # 命令钩子：在工具调用时运行的外部程序
 │   ├── agent-mcp/            # MCP 客户端（来自服务器的工具）及 termide 自身的 MCP 服务器
 │   ├── agent-providers/      # 模型提供商（OpenAI 兼容的 chat completions）
+│   ├── agent-recall/         # recall 工具：对代理会话、git 历史和代码的排序搜索
 │   ├── agent-tools/          # 内置智能体工具：read、edit、write、shell
 │   ├── agent-web/            # 网络工具：fetch 和 web_search，经 HTTP 或本地 Chrome
 │   ├── app/                  # 应用编排器、事件处理、面板管理
@@ -122,13 +146,16 @@ termide/
 │   ├── config/               # 配置管理（TOML）
 │   ├── core/                 # 核心 Panel trait 与共享类型
 │   ├── db/                   # 数据库访问核心（SQLite、PostgreSQL、MySQL）
+│   ├── debug/                # 断点与命令行调试器的启动
 │   ├── detach/               # 可分离（守护进程化）实例托管
 │   ├── fetch/                # 供查看器面板使用的最小化、受安全约束的 HTTP(S) GET
 │   ├── file-ops/             # 文件操作队列（复制、移动、删除、上传、下载）
+│   ├── fsutil/               # 编辑器、代理与项目存储共用的崩溃安全原子写入
 │   ├── git/                  # Git 集成（状态、diff、日志）
 │   ├── highlight/            # 语法高亮（tree-sitter）
 │   ├── html/                 # HTML 到终端伪图形的渲染器
 │   ├── html-markdown/        # HTML 转 Markdown（智能体 fetch、HTML 查看器导出）
+│   ├── http/                 # 共享的 HTTP 客户端设置（内置与系统 TLS 根证书）
 │   ├── i18n/                 # 国际化（15 种语言）
 │   ├── keyboard/             # 键盘处理与布局转换
 │   ├── layout/               # 面板组、分屏布局、全屏预设
@@ -140,6 +167,7 @@ termide/
 │   ├── panel-binary/         # 二进制文件查看/编辑面板（hex/ASCII）
 │   ├── panel-csv/            # CSV/TSV 表格查看面板
 │   ├── panel-db/             # 数据库查看面板
+│   ├── panel-debug/          # 调试会话面板（DAP 调用栈、变量、输出）
 │   ├── panel-diagnostics/    # LSP 诊断面板
 │   ├── panel-editor/         # 文本编辑器面板
 │   ├── panel-file-manager/   # 文件管理器面板
@@ -150,20 +178,24 @@ termide/
 │   ├── panel-image/          # 图片查看面板（原生图形）
 │   ├── panel-markdown/       # 渲染后的 Markdown 预览面板
 │   ├── panel-mermaid/        # Mermaid 图表查看面板（实验性）
-│   ├── panel-misc/           # 帮助、日志（Journal）与引用面板
+│   ├── panel-misc/           # 日志（Journal）与引用面板
 │   ├── panel-operations/     # 后台操作面板
 │   ├── panel-outline/        # 大纲面板
+│   ├── panel-plugin-list/    # 以行列表形式绘制、带操作的插件面板
 │   ├── panel-terminal/       # 终端模拟器面板（PTY）
+│   ├── plugin-perforce/      # 内置 Perforce 插件（`termide --plugin perforce`）
 │   ├── plugins/              # 插件：清单、JSON-RPC 与进程宿主
 │   ├── project/              # 已保存的项目布局
 │   ├── richtext/             # 富文本布局引擎（样式片段转为自动换行的行）
+│   ├── secrets/              # 以主密码加密的凭据库
 │   ├── state/                # 应用状态（batch、layout、operations、ui）
 │   ├── system-monitor/       # CPU/RAM/磁盘监控
-│   ├── theme/                # 主题系统与 38 个内置主题
+│   ├── theme/                # 主题系统与 44 个内置主题
 │   ├── ui/                   # UI 组件与路径格式化
 │   ├── ui-render/            # UI 渲染（菜单、状态栏、面板）
 │   ├── unicode-width-fix/    # 修补版 unicode-width（东亚字符宽度修正）
-│   ├── vfs/                  # 虚拟文件系统（SFTP、FTP、SMB）
+│   ├── vfs/                  # 虚拟文件系统（SFTP、FTP、FTPS、SMB、NFS）
+│   ├── viewer/               # HTML 与 Markdown 面板共用的查看器核心
 │   ├── walk/                 # 遵循 .gitignore 的项目树遍历
 │   └── watcher/              # 文件系统与 git 监视器
 ├── doc/                       # 文档
@@ -324,9 +356,9 @@ WARN Missing translation key: my_key (using English fallback)
 4. **充分测试**（参见上面的清单）
 5. **运行代码质量检查：**
    ```bash
-   cargo fmt
-   cargo clippy
-   cargo test
+   cargo fmt --all
+   cargo clippy --workspace --all-targets -- -D warnings
+   cargo test --workspace
    ```
 6. **提交** 带有清晰、描述性的提交消息
 7. **推送** 到您的 fork
@@ -340,10 +372,15 @@ WARN Missing translation key: my_key (using English fallback)
 
 ### 日志
 
-Termide 将日志写入：
-- Linux: `~/.cache/termide/termide.log`
-- macOS: `~/Library/Caches/termide/termide.log`
-- Windows: `%LOCALAPPDATA%\\termide\\cache\\termide.log`
+每次运行都把日志写入项目数据目录中的 `logs/YYYYMMDD-HHMMSS-mmm.log`（Linux 上为 `~/.local/share/termide/projects/<名称>-<哈希>/`，macOS 上为 `~/Library/Application Support/termide/projects/<名称>-<哈希>/`）；超过 24 小时的日志在启动时删除，超过 10 MB 的日志被另存为 `<名称>.1` 并重新开始。该文件只有你可以读取。`[logging]` 部分可以改变这一点：
+
+```toml
+[logging]
+file_path = "/tmp/termide.log"  # 改为一个固定文件；仅限全局配置
+min_level = "info"              # trace、debug、info、warn 或 error（默认：info）
+```
+
+`--log-level` 在单次运行中覆盖 `min_level`，不会保存。同样的记录也显示在日志面板（`Alt+L`）中。
 
 在代码中使用日志：
 ```rust
@@ -391,7 +428,7 @@ state.log_debug("Debug message");
 - 适当时使用异步操作
 - 对文件系统事件实施防抖
 - 限制目录遍历深度
-- 优雅处理大文件（100 MB 限制）
+- 优雅处理大文件（50 MB 限制）
 
 ### 终端操作
 

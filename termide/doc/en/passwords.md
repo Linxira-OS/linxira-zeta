@@ -6,7 +6,8 @@ to contain them.
 
 The vault serves:
 
-- **Remote file systems** — SFTP, FTP, FTPS (see [VFS](vfs.md)).
+- **Remote file systems** — SFTP, FTP, FTPS, SMB (see [VFS](vfs.md)),
+  and the passphrases of the SSH keys SFTP logs in with.
 - **Databases** — PostgreSQL and MySQL (see [Database Viewer](database.md)).
 - **Git over HTTPS** — user name and password or token for push, pull and
   fetch.
@@ -17,8 +18,8 @@ The vault serves:
 ## How it works
 
 1. A connection is refused: SFTP after the SSH agent and keys, FTP after
-   the anonymous login, a database without a password, git without
-   credentials.
+   the anonymous login, SMB or a database without a password, git
+   without credentials.
 2. If the vault holds a password for that server and user, Termide uses it.
    When the vault is locked, it asks for the master password first.
 3. Otherwise Termide asks for the password. Tick **Save in password vault**
@@ -38,7 +39,8 @@ Termide asks for the login password itself instead.
 Passwords are filed by server: scheme, host and port (default ports are
 left out) plus the user name. A database password belongs to the server
 login, not to one database, so switching databases in a panel keeps
-finding it. The passphrase of the SSH key used by git is kept as one entry.
+finding it. The passphrase of the SSH key used by git is kept as one entry;
+an SFTP key's passphrase is filed by the key's path.
 
 ## Bookmarks with a password in the URL
 
@@ -77,12 +79,16 @@ lock_after_mins = 15   # 0 keeps it unlocked until termide exits
 
 **Lock password vault** in the command palette locks it at once.
 
+Locking takes the master key out of memory, not the secrets already handed
+out: an API key a connection has used and the passphrase of an SSH key stay
+in termide's memory until it exits.
+
 A [detached instance](detached-instances.md) holds the unlocked vault in the
 server process; clients never receive it.
 
 ## The vault file
 
-The vault is `~/.config/termide/vault.toml` (owner-only permissions). There
+The vault is `~/.config/termide/vault.toml` on Linux, `~/Library/Application Support/termide/vault.toml` on macOS, `%APPDATA%\termide\vault.toml` on Windows (owner-only permissions). There
 is one vault per user, never one per project.
 
 - **Secrets are encrypted.** They are sealed to an X25519 key pair, using
@@ -100,7 +106,8 @@ is one vault per user, never one per project.
   vault. Writes are atomic and serialised by a lock file.
 
 **A forgotten master password cannot be recovered.** Delete `vault.toml` to
-start over; the stored passwords are lost with it.
+start over; the stored passwords are lost with it. A termide that is running
+notices: the next password it saves asks for a new master password.
 
 ## What it protects against
 

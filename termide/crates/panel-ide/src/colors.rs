@@ -4,8 +4,6 @@
 //! instead of guessed. Colours are drawn as a real swatch, and Enter copies the
 //! textual value — hex for RGB entries, the ANSI name otherwise.
 
-use std::any::Any;
-
 use crossterm::event::{KeyCode, MouseEvent, MouseEventKind};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -244,14 +242,6 @@ impl Panel for ColorPickerPanel {
             }
         }
         Vec::new()
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
     }
 }
 

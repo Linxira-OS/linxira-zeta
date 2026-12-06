@@ -63,9 +63,11 @@ impl Editor {
             vim,
             symbol_lines: Vec::new(),
             breakpoints_synced: 0,
+            breakpoints_on_disk: Default::default(),
+            folding: Default::default(),
             is_stale: false,
             hotkeys: HotkeyTable::default(),
-            last_config_ptr: 0,
+            last_config: termide_core::SeenArc::default(),
             tab_size_override: None,
             syntax_picker: None,
         }
@@ -152,9 +154,11 @@ impl Editor {
             vim,
             symbol_lines: Vec::new(),
             breakpoints_synced: 0,
+            breakpoints_on_disk: Default::default(),
+            folding: Default::default(),
             is_stale: false,
             hotkeys: HotkeyTable::default(),
-            last_config_ptr: 0,
+            last_config: termide_core::SeenArc::default(),
             tab_size_override: None,
             syntax_picker: None,
         };
@@ -202,9 +206,11 @@ impl Editor {
             vim: None, // view_only mode doesn't have vim
             symbol_lines: Vec::new(),
             breakpoints_synced: 0,
+            breakpoints_on_disk: Default::default(),
+            folding: Default::default(),
             is_stale: false,
             hotkeys: HotkeyTable::default(),
-            last_config_ptr: 0,
+            last_config: termide_core::SeenArc::default(),
             tab_size_override: None,
             syntax_picker: None,
         }

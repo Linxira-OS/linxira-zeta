@@ -7,7 +7,6 @@
 //! machine already has (`aspell` or `hunspell`) and says so plainly when
 //! neither is installed.
 
-use std::any::Any;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -253,14 +252,6 @@ impl Panel for SpellPanel {
             }
         }
         Vec::new()
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
     }
 }
 

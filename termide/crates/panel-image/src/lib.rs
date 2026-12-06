@@ -10,7 +10,6 @@
 pub mod inline;
 mod view;
 
-use std::any::Any;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -23,7 +22,7 @@ use ratatui::{
     style::{Color, Style},
     widgets::Paragraph,
 };
-use ratatui_image::{picker::Picker, protocol::StatefulProtocol, Resize, StatefulImage};
+use ratatui_image::{protocol::StatefulProtocol, Resize, StatefulImage};
 
 use termide_core::{
     CommandResult, Config, Panel, PanelCommand, PanelEvent, PanelState, RenderContext, SegmentKind,
@@ -38,8 +37,8 @@ pub struct ImagePanel {
     file_path: PathBuf,
     /// Display title (filename)
     title: String,
-    /// Graphics protocol picker (detects best available protocol)
-    picker: Option<Picker>,
+    /// The terminal's graphics protocol and cell size.
+    graphics: Option<inline::Graphics>,
     /// Decoded image; crops of it are handed to the protocol as the view moves.
     source: Option<DynamicImage>,
     /// Encoded protocol for the source window it was built from `(x, y, w, h)`.
@@ -67,7 +66,7 @@ impl ImagePanel {
         let mut panel = Self {
             file_path: path.clone(),
             title,
-            picker: None,
+            graphics: None,
             source: None,
             encoded: None,
             view: Viewport::default(),
@@ -106,13 +105,12 @@ impl ImagePanel {
     /// Load image from file path.
     fn load_image(&mut self, path: &Path) {
         // Initialize picker if not already done
-        if self.picker.is_none() {
+        if self.graphics.is_none() {
             match inline::Graphics::detect() {
-                Some(graphics) => self.picker = Some(graphics.into_picker()),
+                Some(graphics) => self.graphics = Some(graphics),
                 None => {
                     let t = termide_i18n::t();
-                    self.error =
-                        Some(t.image_error_fmt("the terminal did not answer the graphics query"));
+                    self.error = Some(t.image_error_fmt(t.image_no_graphics_reply()));
                     return;
                 }
             }
@@ -139,9 +137,9 @@ impl ImagePanel {
 
     /// Cell size in pixels reported by the terminal.
     fn font(&self) -> (u16, u16) {
-        self.picker
+        self.graphics
             .as_ref()
-            .map(|p| p.font_size())
+            .map(inline::Graphics::cell_px)
             .unwrap_or((1, 1))
     }
 
@@ -209,9 +207,17 @@ impl Panel for ImagePanel {
             return;
         }
 
-        let (Some(picker), Some(source)) = (self.picker.as_ref(), self.source.as_ref()) else {
+        // The cell size changes with the font or the screen; the picture
+        // encoded for the old one would take the wrong number of cells.
+        if let Some(graphics) = self.graphics.as_mut() {
+            if graphics.refresh_cell_px() {
+                self.encoded = None;
+            }
+        }
+        let (Some(graphics), Some(source)) = (self.graphics.as_ref(), self.source.as_ref()) else {
             return;
         };
+        let picker = graphics.picker();
         let dims = (source.width(), source.height());
         let Some(layout) = self.view.layout(dims, area, picker.font_size()) else {
             return;
@@ -277,10 +283,11 @@ impl Panel for ImagePanel {
     }
 
     fn status_segments(&self) -> Vec<StatusSegment> {
-        let (Some(dims), Some(picker)) = (self.dims(), self.picker.as_ref()) else {
+        let t = termide_i18n::t();
+        let Some(dims) = self.dims().filter(|_| self.graphics.is_some()) else {
             return vec![];
         };
-        let Some(layout) = self.view.layout(dims, self.last_area, picker.font_size()) else {
+        let Some(layout) = self.view.layout(dims, self.last_area, self.font()) else {
             return vec![];
         };
         let fit_kind = if self.view.is_fit() {
@@ -292,14 +299,14 @@ impl Panel for ImagePanel {
             StatusSegment::new(" ", SegmentKind::Label),
             StatusSegment::new(format!("{}×{}", dims.0, dims.1), SegmentKind::Value),
             StatusSegment::new(" │ ", SegmentKind::Label),
-            StatusSegment::new("Zoom: ", SegmentKind::Label),
+            StatusSegment::new(format!("{} ", t.status_zoom()), SegmentKind::Label),
             StatusSegment::new(format!("{}%", layout.percent), SegmentKind::Value),
             StatusSegment::new(" ", SegmentKind::Label),
             StatusSegment::clickable("[−]", SegmentKind::Active, "zoom_out"),
             StatusSegment::new(" ", SegmentKind::Label),
             StatusSegment::clickable("[+]", SegmentKind::Active, "zoom_in"),
             StatusSegment::new(" ", SegmentKind::Label),
-            StatusSegment::clickable("Fit", fit_kind, "zoom_fit"),
+            StatusSegment::clickable(t.status_zoom_fit(), fit_kind, "zoom_fit"),
         ]
     }
 
@@ -328,15 +335,33 @@ impl Panel for ImagePanel {
         })
     }
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
-
     fn get_working_directory(&self) -> Option<PathBuf> {
         self.file_path.parent().map(|p| p.to_path_buf())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Every extension the file manager routes to this panel must decode.
+    #[test]
+    fn the_routed_raster_formats_decode() {
+        let dir = std::env::temp_dir().join(format!("termide-image-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let img = image::RgbaImage::from_pixel(4, 4, image::Rgba([10, 20, 30, 255]));
+        for ext in ["png", "jpg", "gif", "webp", "bmp", "ico", "tiff"] {
+            let path = dir.join(format!("pixel.{ext}"));
+            // JPEG has no alpha channel; the rest take RGBA as found in the wild.
+            let saved = if ext == "jpg" {
+                image::DynamicImage::ImageRgba8(img.clone())
+                    .to_rgb8()
+                    .save(&path)
+            } else {
+                img.save(&path)
+            };
+            saved.unwrap_or_else(|e| panic!("encode {ext}: {e}"));
+            let back = image::open(&path).unwrap_or_else(|e| panic!("decode {ext}: {e}"));
+            assert_eq!((back.width(), back.height()), (4, 4), "{ext}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

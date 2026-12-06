@@ -37,7 +37,7 @@ use crate::cancel::CancelToken;
 use crate::classifier::{Classifier, Verdict};
 use crate::message::ToolCall;
 use crate::refusals::Refusals;
-use crate::tool::{canonical_tool_name, ShellSyntax, ToolContext, SHELL_TOOL};
+use crate::tool::{CommandDir, ShellSyntax, ToolContext, SHELL_TOOL};
 
 /// Which rules count and what happens to calls none covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -155,12 +155,25 @@ pub enum Lasting {
     Global,
 }
 
-/// Whether a call can change nothing: a read, a skill, or a shell command
-/// made only of read-only parts without substitution, read as `shell` reads
-/// it.
+/// Whether a call can change nothing: a read, a skill, a web read, a
+/// question, `recall`, `sessions`, `checklist`, a look at what the agent set
+/// going, at its debug session or at its terminals, or a shell command made
+/// only of read-only parts without substitution, read as `shell` reads it.
 #[must_use]
 pub fn is_read_only_call(call: &ToolCall, shell: ShellSyntax) -> bool {
     not_read_only(call, shell).is_none()
+}
+
+/// The tool that starts agent sessions.
+const START_SESSION_TOOL: &str = "start_session";
+
+/// Whether `call` starts a session that runs as a delegate — a fresh one, or
+/// a fork run out of sight — held to the panel's mode while it runs, rather
+/// than a fork opened in a panel, which is the user's session from its start.
+#[must_use]
+pub fn starts_delegate(call: &ToolCall) -> bool {
+    call.name == START_SESSION_TOOL
+        && !(text_arg(call, "context") == "fork" && text_arg(call, "show") == "panel")
 }
 
 /// Why a call could change something, or `None` when it cannot: for a shell
@@ -170,33 +183,88 @@ fn not_read_only(call: &ToolCall, shell: ShellSyntax) -> Option<String> {
     match call.name.as_str() {
         // The web tools read the web; nothing on this machine changes. A
         // question to the user changes nothing either, nor does `recall`,
-        // which only reads the project's history and code, or `agents`,
-        // which lists the panels.
-        "read" | "skill" | "fetch" | "web_search" | "question" | "recall" | "agents" => None,
+        // which only reads the project's history and code, or `sessions`,
+        // which lists the agent sessions, nor `checklist`, the agent's own notes.
+        "read" | "skill" | "fetch" | "web_search" | "question" | "recall" | "sessions"
+        | "checklist" => None,
         // Listing what the agent set going changes nothing; stopping it does.
         "jobs" if call.arguments.get("stop").is_none() => None,
         // Reading the debug session changes nothing; every other action runs
         // or stops the program.
         "debug" if call.arguments["action"] == "state" => None,
+        // Looking at the agent's own terminals changes nothing; typing into
+        // one, interrupting or closing it does.
+        "terminals" if terminals_looks(call) => None,
         SHELL_TOOL => {
-            let Some((_, parsed)) =
-                parse_in(call.arguments["command"].as_str().unwrap_or(""), shell)
-            else {
-                return Some("a command that cannot be read as a whole".to_string());
-            };
-            if parsed.has_substitution {
-                return Some("a command substitution".to_string());
-            }
-            if parsed.parts.is_empty() {
-                return Some("an empty command".to_string());
-            }
-            parsed
-                .parts
-                .iter()
-                .find(|part| !is_read_only_command(part))
-                .map(|part| format!("`{part}`"))
+            command_not_read_only(call.arguments["command"].as_str().unwrap_or(""), shell)
         }
         _ => Some(String::new()),
+    }
+}
+
+/// What in shell `command` is not look-only, as [`not_read_only`] tells it.
+fn command_not_read_only(command: &str, shell: ShellSyntax) -> Option<String> {
+    let Some((_, parsed)) = parse_in(command, shell) else {
+        return Some("a command that cannot be read as a whole".to_string());
+    };
+    if parsed.has_substitution {
+        return Some("a command substitution".to_string());
+    }
+    if parsed.parts.is_empty() {
+        return Some("an empty command".to_string());
+    }
+    parsed
+        .parts
+        .iter()
+        .find(|part| !is_read_only_command(part))
+        .map(|part| format!("`{part}`"))
+}
+
+/// Whether a `terminals` call only looks: lists the agent's terminals,
+/// reads one's output or its screen.
+fn terminals_looks(call: &ToolCall) -> bool {
+    matches!(
+        call.arguments["action"].as_str(),
+        None | Some("list" | "read" | "screen")
+    )
+}
+
+/// Whether a call runs a shell command line: a `shell` call, or a line
+/// typed into one of the agent's terminals at its prompt. Both are judged
+/// part by part under the `shell` rules.
+/// Where a command line of the call starts: the project's directory, the
+/// one a terminal session's shell has moved to, or `None` when that cannot
+/// be told.
+fn command_start(ctx: &ToolContext) -> Option<&Path> {
+    match &ctx.runs_in {
+        CommandDir::Cwd => Some(&ctx.cwd),
+        CommandDir::At(dir) => Some(dir),
+        CommandDir::Unknown => None,
+    }
+}
+
+fn runs_command_line(call: &ToolCall, ctx: &ToolContext) -> bool {
+    call.name == SHELL_TOOL || ctx.tool.typed_at_prompt
+}
+
+/// The calls no mode asks about, though a rule may still refuse one. Each
+/// changes nothing; or it is put to the user already — a question, or a
+/// card whose command, goal or loop runs only when the user picks it; or
+/// it touches only what the agent itself set going: listing or stopping
+/// its jobs, looking at, interrupting or closing its terminals. The plan
+/// guard lets them through and the mode allows them, from this one list.
+fn asks_no_one(call: &ToolCall) -> bool {
+    match call.name.as_str() {
+        // `recall` reads the project's own session logs (under the
+        // configuration directory), its git history and its code;
+        // `sessions` lists the agent sessions; a skill's text may live outside the
+        // project.
+        "skill" | "question" | "recall" | "sessions" | "jobs" | "checklist" | "suggest_command"
+        | "suggest_goal" | "suggest_loop" => true,
+        // Typing into a terminal is judged by what it types.
+        "terminals" => call.arguments["action"].as_str() != Some("send"),
+        "debug" => call.arguments["action"] == "state",
+        _ => false,
     }
 }
 
@@ -222,14 +290,20 @@ fn debug_moves_only(call: &ToolCall) -> bool {
 /// Refuses every call that could change something while the shared mode is
 /// [`Mode::Plan`]. It sits first in the hook chain, ahead of command hooks,
 /// so nothing — not even a hook's approval — lets a change through in plan
-/// mode; in every other mode it does nothing. A delegation to another agent
-/// goes through: the subagent runs in plan mode under a guard of its own. So
+/// mode; in every other mode it does nothing. A session started as a
+/// delegate goes through — a fresh one, or a fork run out of sight: it runs
+/// in plan mode under a guard of its own; a fork opened in a panel is the
+/// user's session from its start, in its own mode, and is refused. So
 /// does an MCP tool: only its server and the user know what it changes, so
 /// the permission rules decide it, and ask when they do not. And so does
 /// `suggest_command`, which runs nothing itself: the panel shows its card
 /// without `[Run]` in plan mode, so the user can still copy the command.
-/// `send_message` stays refused: the agent it reaches is not in plan mode,
-/// and could make the change this one may not.
+/// `suggest_goal` and `suggest_loop` start nothing themselves either: what
+/// the user starts on their card runs in plan mode like a typed request.
+/// Stopping what the agent itself set going — `jobs` stopping one, or
+/// interrupting or closing one of its terminals — changes nothing the user
+/// owns, so it passes too. `send_message` stays refused: the agent it reaches
+/// is not in plan mode, and could make the change this one may not.
 pub struct PlanGuard {
     mode: ModeHandle,
     /// What the model reads for a refusal.
@@ -259,12 +333,18 @@ impl PlanGuard {
 impl Hooks for PlanGuard {
     fn before_tool_call(&mut self, call: &ToolCall, ctx: &ToolContext) -> ToolDecision {
         if self.mode.get() != Mode::Plan
-            || matches!(call.name.as_str(), "task" | "suggest_command" | "jobs")
+            || starts_delegate(call)
+            || asks_no_one(call)
             || ctx.tool.mcp
         {
             return ToolDecision::Allow;
         }
-        let Some(what) = not_read_only(call, ctx.tool.shell) else {
+        let not_look_only = if ctx.tool.typed_at_prompt {
+            command_not_read_only(&subject_of(call, ctx), ctx.tool.shell)
+        } else {
+            not_read_only(call, ctx.tool.shell)
+        };
+        let Some(what) = not_look_only else {
             return ToolDecision::Allow;
         };
         self.refused = true;
@@ -293,6 +373,9 @@ impl Hooks for PlanGuard {
 #[derive(Debug, Clone)]
 pub struct ModeHandle {
     mode: Arc<AtomicU8>,
+    /// The handle of the run that delegated this one, whose plan mode
+    /// overrides this one's own while it lasts.
+    parent: Option<Arc<ModeHandle>>,
 }
 
 impl ModeHandle {
@@ -300,13 +383,38 @@ impl ModeHandle {
     pub fn new(mode: Mode) -> Self {
         let handle = Self {
             mode: Arc::new(AtomicU8::new(0)),
+            parent: None,
         };
         handle.set(mode);
         handle
     }
 
+    /// The mode of a run delegated from the one `parent` steers: `own`, the
+    /// mode its definition names, else the parent's as it switches. Plan
+    /// mode lets a delegation through only because the delegate cannot
+    /// change anything either, so the parent's plan mode, switched on at
+    /// any time, overrides `own`.
+    #[must_use]
+    pub fn following(parent: &ModeHandle, own: Option<Mode>) -> Self {
+        match own {
+            None => parent.clone(),
+            Some(own) => {
+                let mut handle = Self::new(own);
+                handle.parent = Some(Arc::new(parent.clone()));
+                handle
+            }
+        }
+    }
+
     #[must_use]
     pub fn get(&self) -> Mode {
+        if self
+            .parent
+            .as_ref()
+            .is_some_and(|parent| parent.get() == Mode::Plan)
+        {
+            return Mode::Plan;
+        }
         let index = self.mode.load(Ordering::Acquire) as usize;
         Mode::ALL.get(index).copied().unwrap_or_default()
     }
@@ -385,7 +493,7 @@ impl PermissionRules {
             .filter(|(pattern, decision)| {
                 **decision != Decision::Allow || !broad_allow(tool, pattern)
             })
-            .filter(|(pattern, _)| wildcard_match(pattern, subject))
+            .filter(|(pattern, _)| rule_matches(tool, pattern, subject))
             .map(|(_, decision)| *decision)
             .max()
     }
@@ -398,7 +506,7 @@ impl PermissionRules {
 /// one command and stays.
 #[must_use]
 fn broad_allow(tool: &str, pattern: &str) -> bool {
-    if tool == "task" {
+    if tool == START_SESSION_TOOL {
         return true;
     }
     if !pattern.contains('*') {
@@ -409,33 +517,63 @@ fn broad_allow(tool: &str, pattern: &str) -> bool {
         return true;
     }
     // What the pattern fixes, followed by an argument its wildcard would take.
-    canonical_tool_name(tool) == SHELL_TOOL && delegating_command(&format!("{fixed} x"))
+    tool == SHELL_TOOL && delegating_command(&format!("{fixed} x"))
 }
 
 fn add_rule(tables: &mut RuleTables, tool: &str, pattern: &str, decision: Decision) {
     tables
-        .entry(tool.to_string())
+        .entry(rule_tool(tool).to_string())
         .or_default()
         .insert(pattern.to_string(), decision);
 }
 
-/// The tables of `tool`: its own and any kept under a name it had before,
-/// which the user's config and granted rules may still use.
+/// The table a rule about `tool` is recorded in: a `write` creates or
+/// replaces what an `edit` changes, so both are `edit` rules.
+fn rule_tool(tool: &str) -> &str {
+    if tool == "write" {
+        "edit"
+    } else {
+        tool
+    }
+}
+
+/// The rule tables that count for `tool`: its own, and for `edit` and
+/// `write` both, a configuration may still keep `write` rules of its own.
 fn tool_tables<'a>(
     tables: &'a RuleTables,
     tool: &'a str,
 ) -> impl Iterator<Item = &'a BTreeMap<String, Decision>> {
-    let tool = canonical_tool_name(tool);
+    let edits = matches!(tool, "edit" | "write");
     tables
         .iter()
-        .filter(move |(name, _)| canonical_tool_name(name) == tool)
+        .filter(move |(name, _)| {
+            if edits {
+                matches!(name.as_str(), "edit" | "write")
+            } else {
+                name.as_str() == tool
+            }
+        })
         .map(|(_, table)| table)
+}
+
+/// Whether the rule `pattern` of `tool` matches `subject`. For a file tool
+/// a pattern starting with `./` is held to the project: `./**` is every
+/// file in it and none outside, whose paths are absolute.
+fn rule_matches(tool: &str, pattern: &str, subject: &str) -> bool {
+    if matches!(tool, "read" | "edit" | "write") {
+        if let Some(rest) = pattern.strip_prefix("./") {
+            return !Path::new(subject).is_absolute()
+                && !subject.starts_with("..")
+                && wildcard_match(rest, subject);
+        }
+    }
+    wildcard_match(pattern, subject)
 }
 
 fn evaluate_rules(tables: &RuleTables, tool: &str, subject: &str) -> Option<Decision> {
     tool_tables(tables, tool)
         .flatten()
-        .filter(|(pattern, _)| wildcard_match(pattern, subject))
+        .filter(|(pattern, _)| rule_matches(tool, pattern, subject))
         .map(|(_, decision)| *decision)
         .max()
 }
@@ -487,9 +625,9 @@ pub struct PermissionRequest {
     pub suggested_pattern: String,
     /// Whether "allow always" is on offer: in `configured` and `auto`, the
     /// modes the configured rules count in, with somewhere to write the rule,
-    /// and only for the one command whose scope its pattern states — a bundle
-    /// of parts and a command that destroys or runs some other program leave
-    /// no rule behind.
+    /// and only where every part's pattern states its scope — a command that
+    /// destroys or runs some other program, alone or in a bundle, leaves no
+    /// rule behind.
     pub can_persist: bool,
     /// Whether "allow for the session" is on offer: not for a command that
     /// destroys, which is allowed once at a time. Denying for the session is
@@ -499,6 +637,13 @@ pub struct PermissionRequest {
     /// or safe default settles — each with the rule an answer can record for
     /// it; empty for other tools, whose `suggested_pattern` is the rule.
     pub parts: Vec<AskedPart>,
+    /// The rules an answer outlasting the call may record instead, narrowest
+    /// first, `suggested_pattern` among them: a file, its folders, the whole
+    /// project; a command whole, with its subcommand, with its program. The
+    /// user picks one; fewer than two leaves nothing to pick.
+    pub scopes: Vec<String>,
+    /// The scope offered first, an index into `scopes`.
+    pub preferred_scope: usize,
 }
 
 /// A part of a command line the user is asked about.
@@ -509,6 +654,10 @@ pub struct AskedPart {
     /// stand for it (its program's directory is unknown, or it runs a
     /// command substitution), so it is answered for this call only.
     pub pattern: Option<String>,
+    /// The rules the user may pick instead of `pattern`, narrowest first;
+    /// empty when only `pattern` can stand for it (a read beyond the
+    /// project names that one command).
+    pub scopes: Vec<String>,
 }
 
 impl PermissionRequest {
@@ -523,6 +672,17 @@ impl PermissionRequest {
                 .collect()
         } else {
             vec![self.suggested_pattern.clone()]
+        }
+    }
+
+    /// The rules an answer recording `scope` stands for: that scope when it
+    /// is one the request offers, [`Self::patterns`] otherwise, so an answer
+    /// cannot carry a rule the card did not show.
+    #[must_use]
+    pub fn patterns_for(&self, scope: Option<&str>) -> Vec<String> {
+        match scope {
+            Some(scope) if self.scopes.iter().any(|s| s == scope) => vec![scope.to_string()],
+            _ => self.patterns(),
         }
     }
 
@@ -548,6 +708,23 @@ pub enum PermissionAnswer {
     DenySession,
     /// Denied, with the user's words returned to the model as the reason.
     DenyWithReason(String),
+}
+
+/// An answer, and for one outlasting the call the scope the user picked
+/// among the request's `scopes`; `None` keeps the rules it suggested.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PermissionReply {
+    pub answer: PermissionAnswer,
+    pub scope: Option<String>,
+}
+
+impl From<PermissionAnswer> for PermissionReply {
+    fn from(answer: PermissionAnswer) -> Self {
+        Self {
+            answer,
+            scope: None,
+        }
+    }
 }
 
 /// Where an "allow always" rule is written.
@@ -576,6 +753,17 @@ pub trait PermissionPrompter: Send {
         self.ask(request)
     }
 
+    /// [`Self::ask_for_call`] with the scope the user picked for an answer
+    /// outlasting the call; a prompter that offers no pick keeps the rules
+    /// the request suggested.
+    fn ask_scoped(
+        &mut self,
+        request: &PermissionRequest,
+        withdrawn: Option<&CancelToken>,
+    ) -> PermissionReply {
+        self.ask_for_call(request, withdrawn).into()
+    }
+
     /// Whether a person answers; a prompter that answers alone is recorded
     /// as such, not as the user.
     fn attended(&self) -> bool {
@@ -583,10 +771,10 @@ pub trait PermissionPrompter: Send {
     }
 }
 
-/// A prompter that answers every question with the same denial. A subagent
-/// runs with no one to ask, so anything the rules and mode do not already
-/// allow is refused with a reason the model reads, rather than blocking a
-/// user who is not watching this nested run.
+/// A prompter that answers every question with the same denial, for a run
+/// with no one to ask — a headless run, or a subagent whose parent has no
+/// panel to put a card in: anything the rules and mode do not already allow
+/// is refused with a reason the model reads, rather than waiting on no one.
 pub struct AutoDenyPrompter {
     reason: String,
 }
@@ -618,14 +806,14 @@ impl PermissionPrompter for AutoDenyPrompter {
 pub struct PermissionEnvelope {
     pub id: u64,
     pub request: PermissionRequest,
-    pub reply: Sender<PermissionAnswer>,
+    pub reply: Sender<PermissionReply>,
     /// Cancelled once no one waits for the answer any more — the call was
     /// given up — so the panel takes the card down.
     pub withdrawn: CancelToken,
     /// The delegate that asks, when it is not the panel's own agent: its
     /// card is headed with its name, and what it grants stays with its task.
     pub delegate: Option<String>,
-    /// The id of the `task` call that handed the delegate its task, so a
+    /// The id of the `start_session` call that handed the delegate its task, so a
     /// panel following that task can take the card.
     pub task: Option<String>,
 }
@@ -639,7 +827,7 @@ pub struct ChannelPrompter {
     next_id: u64,
     /// Who asks, when it is not the panel's own agent.
     delegate: Option<String>,
-    /// The `task` call that handed it its task.
+    /// The `start_session` call that handed it its task.
     task: Option<String>,
     /// Ends the wait besides `cancel`: a delegate's own stop, which the
     /// panel's run does not see.
@@ -664,7 +852,7 @@ impl ChannelPrompter {
         }
     }
 
-    /// This prompter for the task the `task` call `call` handed over: its
+    /// This prompter for the task the `start_session` call `call` handed over: its
     /// cards say so, for a panel following the task to take them.
     #[must_use]
     pub fn for_task(&self, call: &str) -> Self {
@@ -715,6 +903,14 @@ impl PermissionPrompter for ChannelPrompter {
         request: &PermissionRequest,
         withdrawn: Option<&CancelToken>,
     ) -> PermissionAnswer {
+        self.ask_scoped(request, withdrawn).answer
+    }
+
+    fn ask_scoped(
+        &mut self,
+        request: &PermissionRequest,
+        withdrawn: Option<&CancelToken>,
+    ) -> PermissionReply {
         let (reply, answer) = mpsc::channel();
         self.next_id += 1;
         // Cancelled here too when the run stops, so the card goes either way.
@@ -729,17 +925,17 @@ impl PermissionPrompter for ChannelPrompter {
         };
         if self.tx.send(envelope).is_err() {
             // The panel is gone; nobody can approve anything.
-            return PermissionAnswer::Deny;
+            return PermissionAnswer::Deny.into();
         }
         loop {
             match answer.recv_timeout(Duration::from_millis(100)) {
-                Ok(answer) => return answer,
+                Ok(reply) => return reply,
                 Err(RecvTimeoutError::Timeout) if self.stopped() || withdrawn.is_cancelled() => {
                     withdrawn.cancel();
-                    return PermissionAnswer::Deny;
+                    return PermissionAnswer::Deny.into();
                 }
                 Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return PermissionAnswer::Deny,
+                Err(RecvTimeoutError::Disconnected) => return PermissionAnswer::Deny.into(),
             }
         }
     }
@@ -880,7 +1076,7 @@ impl PermissionHooks {
     pub fn decide(&self, call: &ToolCall, ctx: &ToolContext) -> Decision {
         let subject = subject_of(call, ctx);
         let mode = self.mode.get();
-        if call.name == SHELL_TOOL {
+        if runs_command_line(call, ctx) {
             return self.judge_command(&subject, ctx).decision;
         }
         // What git keeps under `.git` — its config, its hooks — names programs
@@ -903,26 +1099,22 @@ impl PermissionHooks {
         match (mode, call.name.as_str()) {
             (Mode::All, _) => Decision::Allow,
             (_, "read") if inside => Decision::Allow,
-            // Loads a skill's own text, which may live outside the project;
-            // a question is already put to the user, so is never asked about.
-            // `suggest_command` changes nothing itself — it shows a card and
-            // the user runs what is on it or does not — so it asks no one
-            // twice; the panel withholds `[Run]` where the mode or a rule
-            // forbids the command. `recall` reads the project's own session
-            // logs (under the configuration directory), its git history and
-            // its code, and writes nothing.
-            (_, "skill" | "question" | "suggest_command" | "recall") => Decision::Allow,
-            // `jobs` lists and stops only what the agent itself set going:
-            // its own work, which it is not asked about in any mode.
-            (_, "jobs") => Decision::Allow,
+            // The panel withholds `[Run]` on a `suggest_command` card where
+            // the mode or a rule forbids the command.
+            _ if asks_no_one(call) => Decision::Allow,
             // Stepping, pausing or stopping a program, setting a breakpoint,
             // reading the session: the program's launch was the decision, and
             // these only move it on or look at it. `start`, and `evaluate`,
             // which can call the program's own functions, stay with the mode.
             (mode, "debug") if mode != Mode::Plan && debug_moves_only(call) => Decision::Allow,
+            // A service on this machine or its network answers a fetch
+            // there: a page the agent read can ask it to carry what that
+            // service holds, or to change something on it, so the user sees
+            // it first.
+            (Mode::Plan | Mode::Edit, "fetch") if reaches_this_network(&subject) => Decision::Ask,
             (Mode::Plan | Mode::Edit, "fetch" | "web_search") => Decision::Allow,
-            // The subagent is held to plan mode too, so it only reads.
-            (Mode::Plan, "task") => Decision::Allow,
+            // The delegate is held to plan mode too, so it only reads.
+            (Mode::Plan, START_SESSION_TOOL) if starts_delegate(call) => Decision::Allow,
             (Mode::Edit | Mode::Auto, "edit" | "write") if inside => Decision::Allow,
             // A query reads the web; a fetched URL can carry data out, so the
             // reviewer sees it.
@@ -981,13 +1173,38 @@ impl PermissionHooks {
         configured.into_iter().chain(session).max()
     }
 
+    /// Whether an `allow` rule that counts in the mode and matches `part`
+    /// states where it may reach: a rule without a wildcard, which names
+    /// one command whole, or one that names a place outside the project
+    /// (`head /var/log/*`).
+    fn allow_names_the_place(&self, part: &ShellPart) -> bool {
+        let mode = self.mode.get();
+        let rules = &self.rules;
+        let configured = [&rules.tools, &rules.granted]
+            .into_iter()
+            .filter(|_| matches!(mode, Mode::Configured | Mode::Auto));
+        let session = std::iter::once(&rules.session).filter(|_| mode != Mode::All);
+        configured
+            .chain(session)
+            .flat_map(|tables| tool_tables(tables, SHELL_TOOL))
+            .flatten()
+            .filter(|(pattern, decision)| {
+                **decision == Decision::Allow
+                    && !(mode == Mode::Auto && broad_allow(SHELL_TOOL, pattern))
+                    && (wildcard_match(pattern, &part.text)
+                        || wildcard_match(pattern, &part.resolved))
+            })
+            .any(|(pattern, _)| !pattern.contains('*') || names_a_place_outside(pattern))
+    }
+
     /// A shell command's verdict, and the parts it asks about. Each part is
     /// judged on its own, as written and with its program's path resolved;
     /// a whole-command rule can tighten a multi-part command but never
     /// loosen it, since each part must earn its own allow.
     fn judge_command(&self, command: &str, ctx: &ToolContext) -> CommandVerdict {
         let mode = self.mode.get();
-        let parts = shell_parts_in(command, ctx.tool.shell, &ctx.cwd);
+        let parts = shell_parts_from(command, ctx.tool.shell, &ctx.cwd, command_start(ctx));
+        let project = Project::of(&ctx.cwd);
         let mut verdict = Decision::Allow;
         let mut forced = false;
         if parts.len() > 1 {
@@ -1013,12 +1230,22 @@ impl PermissionHooks {
                 // whose directory is unknown; the parts beside them, which a
                 // rule does cover, are not dragged into it.
                 Some(Decision::Allow) if part.substituted || !part.savable => Decision::Ask,
+                // A wildcard rule vouches for the program, not for each path
+                // it is handed: `cat *` covers `cat src/x` and `cat > notes`,
+                // and a read or a write beyond the project asks unless the
+                // rule names the place itself.
+                Some(Decision::Allow)
+                    if reaches_beyond(&part, &project) && !self.allow_names_the_place(&part) =>
+                {
+                    reads_out = true;
+                    Decision::Ask
+                }
                 Some(decision) => decision,
                 None if mode == Mode::All => Decision::Allow,
                 // A look-only command reading beyond the project asks, as
                 // the `read` tool does there, in plan mode too.
                 None if !part.substituted && is_read_only_command(&part.text) => {
-                    if reads_outside(&part, &ctx.cwd) {
+                    if reads_outside(&part, &project) {
                         reads_out = true;
                         Decision::Ask
                     } else {
@@ -1032,6 +1259,11 @@ impl PermissionHooks {
             if decision == Decision::Ask {
                 // A rule for a read beyond the project names that one
                 // command: `cat *` would let every file on the machine out.
+                let scopes = if part.savable && !reads_out {
+                    command_scopes(&part.resolved)
+                } else {
+                    Vec::new()
+                };
                 asked.push(AskedPart {
                     pattern: part.savable.then(|| {
                         if reads_out {
@@ -1041,6 +1273,7 @@ impl PermissionHooks {
                         }
                     }),
                     text: part.text,
+                    scopes,
                 });
             }
             verdict = verdict.max(decision);
@@ -1066,7 +1299,8 @@ impl PermissionHooks {
         if self.mode.get() != Mode::Auto || forced || self.breaker.paused {
             return None;
         }
-        if parts.iter().any(|p| critical_removal(&p.text, &ctx.cwd)) {
+        let start = command_start(ctx).unwrap_or(&ctx.cwd);
+        if parts.iter().any(|p| critical_removal(&p.text, start)) {
             return None;
         }
         let verdict = self.classifier.as_mut()?.classify(call, ctx);
@@ -1102,31 +1336,64 @@ impl PermissionHooks {
         }
     }
 
-    /// Record `decision` for every rule `request`'s answer stands for, for
-    /// the session or (`scope`) in the configuration.
+    /// Record `decision` for every rule `request`'s answer stands for — the
+    /// `chosen` scope when the request offers it — for the session or
+    /// (`scope`) in the configuration; whether it went to the configuration.
     fn remember(
         &mut self,
         request: &PermissionRequest,
         decision: Decision,
         scope: Option<PersistScope>,
-    ) {
-        for pattern in request.patterns() {
+        chosen: Option<&str>,
+    ) -> bool {
+        let tool = rule_tool(&request.tool);
+        let patterns = request.patterns_for(chosen);
+        // `auto` sets a broad configured `allow` aside, so a broad scope
+        // picked there lasts for the session, where it counts.
+        let persists = scope.is_some()
+            && request.can_persist
+            && !(self.mode.get() == Mode::Auto && patterns.iter().any(|p| broad_allow(tool, p)));
+        for pattern in patterns {
             match scope {
-                Some(scope) if request.can_persist => {
-                    self.rules.add(&request.tool, &pattern, decision);
+                Some(scope) if persists => {
+                    self.rules.add(tool, &pattern, decision);
                     if let Some(persist) = &mut self.persist {
-                        persist(&request.tool, &pattern, decision, scope);
+                        persist(tool, &pattern, decision, scope);
                     }
                 }
                 // "Always" not on offer here: it lasts for the session.
-                _ => self.rules.add_session(&request.tool, &pattern, decision),
+                _ => self.rules.add_session(tool, &pattern, decision),
             }
         }
+        persists
     }
 }
 
 impl Hooks for PermissionHooks {
     fn before_tool_call(&mut self, call: &ToolCall, ctx: &ToolContext) -> ToolDecision {
+        let (decision, note) = self.judge(call, ctx);
+        self.note = Some(note);
+        decision
+    }
+
+    /// A hook's approval spares the call the mode's question, not what the
+    /// user stated: a `deny` rule still refuses it, and an `ask` rule or an
+    /// edit under `.git` still asks.
+    fn vet_approved(&mut self, call: &ToolCall, ctx: &ToolContext) -> ToolDecision {
+        let subject = subject_of(call, ctx);
+        let holds = if runs_command_line(call, ctx) {
+            let verdict = self.judge_command(&subject, ctx);
+            verdict.decision == Decision::Deny || verdict.forced
+        } else {
+            self.guards_git_dir(call, &subject)
+                || matches!(
+                    self.rule_for(call, &subject, ctx),
+                    Some(Decision::Deny | Decision::Ask)
+                )
+        };
+        if !holds {
+            return ToolDecision::Allow;
+        }
         let (decision, note) = self.judge(call, ctx);
         self.note = Some(note);
         decision
@@ -1159,7 +1426,8 @@ impl PermissionHooks {
             ),
             Decision::Ask => {
                 let subject = subject_of(call, ctx);
-                let (parts, forced) = if call.name == SHELL_TOOL {
+                let command_line = runs_command_line(call, ctx);
+                let (parts, forced) = if command_line {
                     let verdict = self.judge_command(&subject, ctx);
                     (verdict.asked, verdict.forced)
                 } else {
@@ -1174,51 +1442,103 @@ impl PermissionHooks {
                 }
                 // A rule outliving this call is an answer given without seeing
                 // the calls it will cover, so it is on offer only where it
-                // states enough to trust: one command, not a bundle answered
-                // without being picked apart, not one that destroys what it
-                // touches, and not one that runs some other program a rule for
-                // it would vouch for blindly.
-                let bundle = parts.len() > 1;
+                // states enough to trust: not for a command that destroys what
+                // it touches, nor for one that runs some other program a rule
+                // for it would vouch for blindly. A bundle's parts are picked
+                // apart and each gets a rule of its own, so any part failing
+                // either test withholds it from the whole line.
                 // An edit under `.git` asks every time, so no answer outlasts it.
+                // Keys typed into a program the shell runs, or that edit the
+                // line unseen, are read by no check: the same keys mean
+                // something else each time, so each send is answered alone.
+                // So is a message to another agent: what it asks for is in
+                // its text, which no rule reads.
                 let destructive = parts.iter().any(|p| destructive_command(&p.text))
-                    || self.guards_git_dir(call, &subject);
+                    || self.guards_git_dir(call, &subject)
+                    || (call.name == "terminals" && !command_line)
+                    || call.name == "send_message";
                 let delegating = parts.iter().any(|p| delegating_command(&p.text));
                 // In plan mode an MCP tool counts its configured `allow`, so
                 // a lasting answer about one is worth keeping there too.
                 let mode = self.mode.get();
-                let can_persist = (matches!(mode, Mode::Configured | Mode::Auto)
+                let mut can_persist = (matches!(mode, Mode::Configured | Mode::Auto)
                     || (mode == Mode::Plan && ctx.tool.mcp))
                     && self.persist.is_some()
-                    && !bundle
                     && !destructive
                     && !delegating
                     // A whole-command `ask` rule can ask about a command
                     // whose every part is settled, which leaves no part, and
                     // so no rule, to record.
-                    && (call.name != SHELL_TOOL || parts.first().is_some_and(|p| p.pattern.is_some()));
+                    && (!command_line || parts.iter().any(|p| p.pattern.is_some()));
                 // A destructive call is allowed once at a time; `all` is the
                 // mode that lets a run through without asking. Denying for the
                 // session stays on offer: it trusts nothing.
                 let can_allow_session = !destructive;
-                let suggested = if call.name == SHELL_TOOL {
+                let suggested = if command_line {
                     parts
                         .iter()
                         .filter_map(|p| p.pattern.clone())
                         .collect::<Vec<_>>()
                         .join(", ")
+                } else if ctx.tool.mcp {
+                    // An answer about a server's tool is about the tool.
+                    "*".to_string()
                 } else {
                     suggested_pattern(&call.name, &subject)
                 };
+                // A line typed at a prompt is a `shell` command: asked about
+                // as one, and its answer recorded as a `shell` rule.
+                let tool = if command_line {
+                    SHELL_TOOL.to_string()
+                } else {
+                    call.name.clone()
+                };
+                // `auto` sets a broad configured `allow` aside, so one saved
+                // from here would never count in it: such an answer lasts
+                // for the session instead, where it does.
+                let broad = if command_line {
+                    parts
+                        .iter()
+                        .filter_map(|p| p.pattern.as_deref())
+                        .any(|pattern| broad_allow(&tool, pattern))
+                } else {
+                    broad_allow(&tool, &suggested)
+                };
+                if mode == Mode::Auto && broad {
+                    can_persist = false;
+                }
+                // What the user may pick instead of the suggested rule: for
+                // one command, or a file tool's path. A bundle keeps a rule
+                // per part, an MCP tool is trusted whole.
+                let scopes = match parts.as_slice() {
+                    [part] if command_line => part.scopes.clone(),
+                    _ if command_line || ctx.tool.mcp => Vec::new(),
+                    _ if matches!(call.name.as_str(), "read" | "edit" | "write") => {
+                        file_scopes(&subject)
+                    }
+                    _ => Vec::new(),
+                };
+                // A command is offered as suggested; a file with its folder,
+                // the narrowest rule that spares asking about its neighbours.
+                let preferred_scope = if command_line {
+                    scopes.iter().position(|s| *s == suggested).unwrap_or(0)
+                } else {
+                    usize::from(scopes.len() > 1)
+                };
                 let request = PermissionRequest {
-                    tool: call.name.clone(),
+                    tool,
                     suggested_pattern: suggested,
                     subject,
                     call: call.clone(),
                     can_persist,
                     can_allow_session,
                     parts,
+                    scopes,
+                    preferred_scope,
                 };
-                let answer = self.prompter.ask_for_call(&request, ctx.withdrawn.as_ref());
+                let PermissionReply { answer, scope } =
+                    self.prompter.ask_scoped(&request, ctx.withdrawn.as_ref());
+                let scope = scope.as_deref();
                 // Allowing what the paused reviewer sent to the user hands
                 // the decisions back to it.
                 if matches!(
@@ -1249,12 +1569,17 @@ impl PermissionHooks {
                         (ToolDecision::Allow, user(true, Lasting::Once))
                     }
                     PermissionAnswer::AllowSession => {
-                        self.remember(&request, Decision::Allow, None);
+                        self.remember(&request, Decision::Allow, None, scope);
                         (ToolDecision::Allow, user(true, Lasting::Session))
                     }
                     PermissionAnswer::AllowAlways => {
-                        self.remember(&request, Decision::Allow, Some(PersistScope::Project));
-                        let lasting = if request.can_persist {
+                        let persisted = self.remember(
+                            &request,
+                            Decision::Allow,
+                            Some(PersistScope::Project),
+                            scope,
+                        );
+                        let lasting = if persisted {
                             Lasting::Project
                         } else {
                             Lasting::Session
@@ -1262,8 +1587,13 @@ impl PermissionHooks {
                         (ToolDecision::Allow, user(true, lasting))
                     }
                     PermissionAnswer::AllowAlwaysGlobal => {
-                        self.remember(&request, Decision::Allow, Some(PersistScope::Global));
-                        let lasting = if request.can_persist {
+                        let persisted = self.remember(
+                            &request,
+                            Decision::Allow,
+                            Some(PersistScope::Global),
+                            scope,
+                        );
+                        let lasting = if persisted {
                             Lasting::Global
                         } else {
                             Lasting::Session
@@ -1277,7 +1607,7 @@ impl PermissionHooks {
                         user(false, Lasting::Once),
                     ),
                     PermissionAnswer::DenySession => {
-                        self.remember(&request, Decision::Deny, None);
+                        self.remember(&request, Decision::Deny, None, scope);
                         (
                             ToolDecision::Block {
                                 reason: self.refusals.user_denied_session.clone(),
@@ -1313,6 +1643,46 @@ impl PermissionHooks {
 pub fn subject_of(call: &ToolCall, ctx: &ToolContext) -> String {
     match call.name.as_str() {
         SHELL_TOOL => call.arguments["command"].as_str().unwrap_or("").to_string(),
+        // A line typed at a prompt is the command it runs; any other `send`
+        // shows the terminal and all it types, keys too, since each such
+        // call is answered on its own.
+        "terminals" if ctx.tool.typed_at_prompt => call.arguments["input"]
+            .as_str()
+            .unwrap_or("")
+            .trim_end_matches('\n')
+            .to_string(),
+        "terminals" => {
+            let arg = |key: &str| call.arguments[key].as_str().unwrap_or("");
+            let action = call.arguments["action"].as_str().unwrap_or("list");
+            let mut subject = format!("{action} {}", arg("session").trim());
+            if action == "send" {
+                let keys = match &call.arguments["keys"] {
+                    Value::Array(keys) => keys.iter().filter_map(Value::as_str).collect(),
+                    Value::String(key) => vec![key.as_str()],
+                    _ => Vec::new(),
+                };
+                subject.push_str(": ");
+                subject.push_str(&arg("input").escape_debug().to_string());
+                for key in keys {
+                    subject.push_str(&format!(" [{key}]"));
+                }
+            }
+            subject.trim_end().to_string()
+        }
+        // Whom it goes to and all it says: `info 1a2b3c4d: text`.
+        "send_message" => {
+            let arg = |key: &str| match &call.arguments[key] {
+                Value::String(text) => text.trim().to_string(),
+                Value::Null => String::new(),
+                other => other.to_string(),
+            };
+            format!(
+                "{} {}: {}",
+                arg("kind"),
+                arg("to"),
+                arg("text").escape_debug()
+            )
+        }
         "read" | "edit" | "write" => {
             let raw = call.arguments["path"].as_str().unwrap_or("");
             real_relative_to_project(raw, &ctx.cwd)
@@ -1330,7 +1700,31 @@ pub fn subject_of(call: &ToolCall, ctx: &ToolContext) -> String {
             let arg = |key: &str| call.arguments[key].as_str().unwrap_or("").trim();
             let action = arg("action");
             let what = match action {
-                "start" if !arg("command").is_empty() => arg("command").to_string(),
+                // The parameters change what the command runs, so they are
+                // part of what is judged: `start debug-server port=9000`.
+                "start" if !arg("command").is_empty() => {
+                    let mut what = arg("command").to_string();
+                    if let Some(params) = call.arguments["params"].as_object() {
+                        let mut params: Vec<_> = params.iter().collect();
+                        params.sort_by(|a, b| a.0.cmp(b.0));
+                        for (name, value) in params {
+                            let value = match value {
+                                Value::String(text) => text.clone(),
+                                other => other.to_string(),
+                            };
+                            let plain = !value.is_empty()
+                                && !value
+                                    .chars()
+                                    .any(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '\\'));
+                            if plain {
+                                what.push_str(&format!(" {name}={value}"));
+                            } else {
+                                what.push_str(&format!(" {name}={value:?}"));
+                            }
+                        }
+                    }
+                    what
+                }
                 "start" if !arg("file").is_empty() => relative_to_project(arg("file"), &ctx.cwd),
                 "evaluate" => arg("expression").replace('\n', " "),
                 _ => String::new(),
@@ -1341,6 +1735,27 @@ pub fn subject_of(call: &ToolCall, ctx: &ToolContext) -> String {
                 format!("{action} {what}")
             }
         }
+        // Whom the work goes to and all it asks: `explorer: find the
+        // parser`; a fork, which runs this session's own agent, as `fork:`,
+        // with what its copy keeps in full.
+        START_SESSION_TOOL => {
+            let prompt = text_arg(call, "prompt").escape_debug().to_string();
+            if text_arg(call, "context") == "fork" {
+                match text_arg(call, "focus") {
+                    focus if focus.is_empty() => format!("fork: {prompt}"),
+                    focus => format!("fork: {prompt} (focus: {})", focus.escape_debug()),
+                }
+            } else {
+                format!("{}: {prompt}", text_arg(call, "agent"))
+            }
+        }
+        "skill" => text_arg(call, "name"),
+        // A server's tool takes arguments termide knows nothing of, so the
+        // card shows them all, and a rule matches the tool as a whole.
+        _ if ctx.tool.mcp => match &call.arguments {
+            Value::Object(map) if !map.is_empty() => call.arguments.to_string(),
+            _ => String::new(),
+        },
         _ => match &call.arguments {
             Value::Object(map) => map
                 .values()
@@ -1350,6 +1765,15 @@ pub fn subject_of(call: &ToolCall, ctx: &ToolContext) -> String {
             _ => String::new(),
         },
     }
+}
+
+/// The string argument `key` of `call`, trimmed; empty when absent.
+fn text_arg(call: &ToolCall, key: &str) -> String {
+    call.arguments[key]
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .to_string()
 }
 
 fn relative_to_project(raw: &str, cwd: &Path) -> String {
@@ -1415,6 +1839,81 @@ fn real_path(path: &Path) -> std::path::PathBuf {
     out
 }
 
+/// Where a project lies, as real paths: its directory and, when that is
+/// the top of a git worktree, the other worktrees of the same repository,
+/// which hold the same project.
+#[derive(Debug)]
+struct Project {
+    roots: Vec<std::path::PathBuf>,
+}
+
+impl Project {
+    fn of(dir: &Path) -> Self {
+        let top = real_path(dir);
+        let mut roots = vec![top.clone()];
+        roots.extend(worktrees(&top).into_iter().filter(|w| *w != top));
+        Self { roots }
+    }
+
+    /// Whether the real path `path` lies in the project.
+    fn holds(&self, path: &Path) -> bool {
+        self.roots.iter().any(|root| path.starts_with(root))
+    }
+}
+
+/// The most worktrees of a repository [`worktrees`] reads.
+const MAX_WORKTREES: usize = 64;
+
+/// The worktrees, as real paths, of the repository whose worktree `top` (a
+/// real path) is the top of; none when it is not one. A worktree counts
+/// only when git's record of it and its own `.git` point at each other, so
+/// a line written into `.git/worktrees` alone names no directory; nor does
+/// one holding the home directory.
+fn worktrees(top: &Path) -> Vec<std::path::PathBuf> {
+    let gitdir_of = |worktree: &Path| -> Option<std::path::PathBuf> {
+        let dot = worktree.join(".git");
+        if dot.is_dir() {
+            return Some(real_path(&dot));
+        }
+        let text = std::fs::read_to_string(&dot).ok()?;
+        let target = text.trim().strip_prefix("gitdir:")?.trim();
+        Some(real_path(&worktree.join(target)))
+    };
+    let Some(gitdir) = gitdir_of(top) else {
+        return Vec::new();
+    };
+    let common = match std::fs::read_to_string(gitdir.join("commondir")) {
+        Ok(text) => real_path(&gitdir.join(text.trim())),
+        Err(_) => gitdir,
+    };
+    let home = home().map(|h| real_path(&h));
+    let mut found = Vec::new();
+    let mut consider = |worktree: std::path::PathBuf, record: &Path| {
+        let holds_home = home.as_deref().is_some_and(|h| h.starts_with(&worktree));
+        if !holds_home && gitdir_of(&worktree).as_deref() == Some(record) {
+            found.push(worktree);
+        }
+    };
+    if common.file_name().is_some_and(|n| n == ".git") {
+        if let Some(main) = common.parent() {
+            consider(main.to_path_buf(), &common);
+        }
+    }
+    let Ok(entries) = std::fs::read_dir(common.join("worktrees")) else {
+        return found;
+    };
+    for entry in entries.flatten().take(MAX_WORKTREES) {
+        let record = real_path(&entry.path());
+        let Ok(text) = std::fs::read_to_string(record.join("gitdir")) else {
+            continue;
+        };
+        if let Some(worktree) = Path::new(text.trim()).parent() {
+            consider(real_path(worktree), &record);
+        }
+    }
+    found
+}
+
 /// Resolve `.` and `..` lexically; the file need not exist.
 fn normalize(path: &Path) -> std::path::PathBuf {
     let mut out = std::path::PathBuf::new();
@@ -1440,9 +1939,114 @@ fn writes_git_dir(call: &ToolCall, subject: &str) -> bool {
             .any(|c| c.as_os_str().eq_ignore_ascii_case(".git"))
 }
 
+/// Whether the file `call` acts on lies in the project, another worktree
+/// of its repository included.
 fn inside_project(call: &ToolCall, ctx: &ToolContext) -> bool {
     let subject = subject_of(call, ctx);
-    !Path::new(&subject).is_absolute() && !subject.starts_with("..")
+    (!Path::new(&subject).is_absolute() && !subject.starts_with(".."))
+        || Project::of(&ctx.cwd).holds(&real_path(&ctx.cwd.join(&subject)))
+}
+
+/// Whether `url` names this machine or a private network: a loopback,
+/// private, link-local or unspecified address in any of the forms a browser
+/// reads (`127.1`, `0x7f000001`, `[::ffff:10.0.0.1]`), `localhost`, a name
+/// under a local-only domain, or a single label, which a resolver completes
+/// from the local search domains. A public name that resolves to such an
+/// address is not caught: the name is all there is to judge before the
+/// fetch. The fetch tool holds each redirect it follows to the same rule.
+#[must_use]
+pub fn reaches_this_network(url: &str) -> bool {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or(rest);
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = match host_port.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or(v6),
+        None => host_port.split(':').next().unwrap_or(host_port),
+    };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty() {
+        return false;
+    }
+    if let Ok(ip) = host.parse::<std::net::Ipv6Addr>() {
+        return local_ip(std::net::IpAddr::V6(ip));
+    }
+    if let Some(v4) = browser_ipv4(&host) {
+        return local_ip(std::net::IpAddr::V4(v4));
+    }
+    const LOCAL_DOMAINS: [&str; 6] = [
+        "localhost",
+        "local",
+        "internal",
+        "lan",
+        "home.arpa",
+        "intranet",
+    ];
+    !host.contains('.')
+        || LOCAL_DOMAINS
+            .iter()
+            .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
+}
+
+fn local_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                // Shared address space (carrier-grade NAT), and 0.0.0.0/8.
+                || (a == 100 && (64..128).contains(&b))
+                || a == 0
+        }
+        std::net::IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return local_ip(std::net::IpAddr::V4(v4));
+            }
+            let first = v6.segments()[0];
+            v6.is_loopback()
+                || v6.is_unspecified()
+                // Unique local fc00::/7 and link-local fe80::/10.
+                || (first & 0xfe00) == 0xfc00
+                || (first & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+/// An IPv4 address as a browser reads a host: one to four parts, each
+/// decimal, octal (leading `0`) or hex (`0x`), the last filling the bytes
+/// left, so `127.1` and `2130706433` are `127.0.0.1`.
+fn browser_ipv4(host: &str) -> Option<std::net::Ipv4Addr> {
+    let parts: Vec<&str> = host.split('.').collect();
+    if parts.is_empty() || parts.len() > 4 {
+        return None;
+    }
+    let mut numbers = Vec::with_capacity(parts.len());
+    for part in &parts {
+        let (digits, radix) = if let Some(hex) = part.strip_prefix("0x") {
+            (hex, 16)
+        } else if part.len() > 1 && part.starts_with('0') {
+            (&part[1..], 8)
+        } else {
+            (*part, 10)
+        };
+        let n = if digits.is_empty() {
+            0
+        } else {
+            u64::from_str_radix(digits, radix).ok()?
+        };
+        numbers.push(n);
+    }
+    let (last, head) = numbers.split_last()?;
+    if head.iter().any(|&n| n > 255) || *last >= 1u64 << (8 * (5 - numbers.len())) {
+        return None;
+    }
+    let mut value = *last;
+    for (i, &n) in head.iter().enumerate() {
+        value += n << (8 * (3 - i));
+    }
+    u32::try_from(value).ok().map(std::net::Ipv4Addr::from)
 }
 
 /// Pattern offered when the user allows a call for longer than once: the
@@ -1462,6 +2066,15 @@ pub fn suggested_pattern(tool: &str, subject: &str) -> String {
         }
         // A query is never repeated word for word.
         "web_search" => return "*".to_string(),
+        // Trust an agent — or forks of this session — with the work handed
+        // to it, not one piece of work: a request is never repeated word for
+        // word.
+        START_SESSION_TOOL => {
+            return match subject.split_once(": ") {
+                Some((agent, _)) if !agent.is_empty() => format!("{agent}: *"),
+                _ => "*".to_string(),
+            };
+        }
         _ => {}
     }
     if tool != SHELL_TOOL {
@@ -1473,19 +2086,122 @@ pub fn suggested_pattern(tool: &str, subject: &str) -> String {
     }
     let parts = split_shell(subject);
     let first = parts.parts.first().map_or(subject, |p| p.as_str());
-    let mut words = first.split_whitespace();
-    let Some(head) = words.next() else {
+    let words: Vec<&str> = first.split_whitespace().collect();
+    let Some((&head, args)) = words.split_first() else {
         return "*".to_string();
     };
-    const SUBCOMMAND_TOOLS: [&str; 14] = [
-        "git", "cargo", "npm", "pnpm", "yarn", "go", "docker", "kubectl", "make", "python", "pip",
-        "uv", "brew", "gh",
-    ];
-    match words.next() {
-        Some(sub) if SUBCOMMAND_TOOLS.contains(&head) && !sub.starts_with('-') => {
-            format!("{head} {sub} *")
+    // A rule for every `find` would cover `find -delete` and `find -exec`.
+    if runs_through_options(head) {
+        return first.trim().to_string();
+    }
+    if !SUBCOMMAND_TOOLS.contains(&head) {
+        return format!("{head} *");
+    }
+    match args.first() {
+        Some(sub) if !sub.starts_with('-') => format!("{head} {sub} *"),
+        None => format!("{head} *"),
+        // `git -C dir status`: the rule keeps git's options and its
+        // subcommand, since `git *` would cover every push and clean.
+        Some(_) => {
+            let lead = args.len() - skip_git_globals(args).len();
+            match args.get(lead) {
+                Some(_) if head == "git" => format!("{} *", words[..=lead + 1].join(" ")),
+                // Another program's options may take values, which leaves
+                // its subcommand unknown: the rule names the command whole.
+                _ => first.trim().to_string(),
+            }
         }
-        _ => format!("{head} *"),
+    }
+}
+
+/// Programs whose first word picks what they do, so that a rule trusts one
+/// of their subcommands rather than all of them.
+const SUBCOMMAND_TOOLS: [&str; 20] = [
+    "git",
+    "cargo",
+    "npm",
+    "pnpm",
+    "yarn",
+    "go",
+    "docker",
+    "kubectl",
+    "make",
+    "python",
+    "pip",
+    "uv",
+    "brew",
+    "gh",
+    "rustup",
+    "bun",
+    "deno",
+    "helm",
+    "terraform",
+    "systemctl",
+];
+
+/// How far a rule about one shell command may reach, narrow to broad: the
+/// command itself, its subcommand for a program with subcommands, or the
+/// program for one without, unless the program hands its arguments on to
+/// another or acts as another account. Empty when there is nothing to
+/// choose.
+#[must_use]
+pub fn command_scopes(command: &str) -> Vec<String> {
+    let command = command.trim();
+    let mut words = command.split_whitespace();
+    let Some(head) = words.next() else {
+        return Vec::new();
+    };
+    let mut scopes = vec![command.to_string()];
+    if SUBCOMMAND_TOOLS.contains(&head) {
+        let subcommand = suggested_pattern(SHELL_TOOL, command);
+        if subcommand.ends_with(" *") && subcommand != format!("{head} *") {
+            scopes.push(subcommand);
+        }
+    } else if !runs_through_options(head)
+        && !delegating_command(&format!("{head} x"))
+        && !destructive_command(&format!("{head} x"))
+    {
+        scopes.push(format!("{head} *"));
+    }
+    scopes.dedup();
+    if scopes.len() < 2 {
+        Vec::new()
+    } else {
+        scopes
+    }
+}
+
+/// How far a rule about one file may reach, narrow to broad: the file, its
+/// nearest folders, and inside the project the whole project (`./**`).
+/// Outside it the ladder stops short of the home directory and of what
+/// holds it. Empty when there is nothing to choose.
+#[must_use]
+pub fn file_scopes(path: &str) -> Vec<String> {
+    const FOLDERS: usize = 3;
+    if path.is_empty() {
+        return Vec::new();
+    }
+    let file = Path::new(path);
+    let inside = !file.is_absolute() && !path.starts_with("..");
+    let home = home();
+    let mut scopes = vec![path.to_string()];
+    for dir in file.ancestors().skip(1).take(FOLDERS) {
+        let shown = dir.to_string_lossy();
+        if shown.is_empty() || shown == "/" {
+            break;
+        }
+        if !inside && home.as_deref().is_some_and(|home| home.starts_with(dir)) {
+            break;
+        }
+        scopes.push(format!("{}/**", shown.trim_end_matches('/')));
+    }
+    if inside {
+        scopes.push("./**".to_string());
+    }
+    if scopes.len() < 2 {
+        Vec::new()
+    } else {
+        scopes
     }
 }
 
@@ -1509,21 +2225,132 @@ struct ParsedShell {
     loops: Vec<Option<(String, Vec<ShellWord>)>>,
     /// The loops open where the reading has got to.
     open_loops: Vec<usize>,
+    /// Every segment of the line between two separators, in order, the
+    /// ones that leave no part (`done`, a `for` header) included.
+    segments: Vec<Segment>,
+    /// How deep in compound commands and subshells the reading has got.
+    depth: usize,
+    /// How deep in compound commands alone.
+    blocks: usize,
+    /// The subshells the segment being read opens and closes.
+    opening: usize,
+    closing: usize,
+    /// The separator that ended the last segment.
+    last_join: Join,
+    /// Whether the line has a `case`, whose clauses run or not by its
+    /// patterns.
+    has_case: bool,
+    /// The `case` commands open where the reading has got to.
+    open_cases: usize,
+    /// Whether the line stops short of a whole command: a quote, a
+    /// substitution, a here-document, a compound command or a subshell left
+    /// open, a trailing `\`, `|`, `&&` or `||`. A shell reads on for the
+    /// rest, from wherever it comes next, so what this line runs cannot be
+    /// told from it.
+    incomplete: bool,
+}
+
+/// Whether a `)` after `current`, the segment read so far, ends a `case`
+/// pattern: the header's (`case $x in a)`) or, with `in_case`, a later
+/// clause's, its first word.
+fn in_case_pattern(current: &str, in_case: bool) -> bool {
+    let mut rest = current.trim_start();
+    loop {
+        let word = rest.split_whitespace().next().unwrap_or("");
+        if !matches!(
+            word,
+            "if" | "then" | "else" | "elif" | "do" | "while" | "until" | "!" | "{" | "time"
+        ) {
+            break;
+        }
+        rest = rest[word.len()..].trim_start();
+    }
+    let header = rest.split_whitespace().next() == Some("case") && !rest.contains(')');
+    header
+        || (in_case && !current.trim().is_empty() && !current.trim().contains(char::is_whitespace))
+}
+
+/// The command a segment of a `case` runs: what follows the pattern's `)`
+/// in its header (`case $x in a) rm x`) or in a later clause (`b) rm y`,
+/// with `in_case`); the segment itself otherwise. A header without a
+/// clause runs nothing.
+fn case_command(segment: &str, in_case: bool) -> &str {
+    let mut rest = segment.trim_start();
+    loop {
+        let word = rest.split_whitespace().next().unwrap_or("");
+        if !matches!(
+            word,
+            "if" | "then" | "else" | "elif" | "do" | "while" | "until" | "!" | "{" | "time"
+        ) {
+            break;
+        }
+        rest = rest[word.len()..].trim_start();
+    }
+    let first = rest.split_whitespace().next().unwrap_or("");
+    if first == "case" {
+        return rest.split_once(')').map_or("", |(_, clause)| clause.trim());
+    }
+    if first == "esac" {
+        return segment;
+    }
+    let first = segment.split_whitespace().next().unwrap_or("");
+    if in_case && first.ends_with(')') && !first.contains('$') {
+        return segment.trim_start()[first.len()..].trim();
+    }
+    segment
+}
+
+/// What joins a segment of a shell line to the one before it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Join {
+    /// The line starts with it.
+    #[default]
+    Start,
+    /// `;` or a newline: it runs whatever came before did.
+    Sequence,
+    And,
+    Or,
+    Pipe,
+    /// A lone `&` sent the one before to the background.
+    Background,
+}
+
+/// One segment of a shell line: a simple command, possibly with reserved
+/// words or subshell parentheses around it.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Segment {
+    /// The separator before it, and the one after.
+    join: Join,
+    ends: Join,
+    /// How deep in compound commands and subshells it starts.
+    depth: usize,
+    /// How deep in compound commands (`if`, loops, `case`, `{ }`) alone.
+    blocks: usize,
+    /// The subshells it opens before its command and closes after it.
+    opens: usize,
+    closes: usize,
+    /// The index of the part it leaves, if any.
+    part: Option<usize>,
+    /// Whether it is its command alone: no reserved word or parenthesis
+    /// before it.
+    plain: bool,
 }
 
 /// `command` as the POSIX reading takes it — the text itself, or the POSIX a
 /// fish command means — and what that reading made of it; `None` for a fish
-/// command that cannot be read that way.
+/// command that cannot be read that way, and for a line that stops short of
+/// a whole command.
 fn parse_in(command: &str, shell: ShellSyntax) -> Option<(Cow<'_, str>, ParsedShell)> {
-    match shell {
-        ShellSyntax::Posix => Some((Cow::Borrowed(command), split_posix(command, false))),
-        ShellSyntax::Zsh => Some((Cow::Borrowed(command), split_posix(command, true))),
+    let (text, parsed) = match shell {
+        ShellSyntax::Posix => (Cow::Borrowed(command), split_posix(command, false)),
+        ShellSyntax::Zsh => (Cow::Borrowed(command), split_posix(command, true)),
         ShellSyntax::Fish => {
             let posix = crate::fish::as_posix(command)?;
             let parsed = split_posix(&posix, false);
-            Some((Cow::Owned(posix), parsed))
+            (Cow::Owned(posix), parsed)
         }
-    }
+    };
+    (!parsed.incomplete).then_some((text, parsed))
 }
 
 /// [`split_posix`] for bash and the POSIX shells.
@@ -1580,7 +2407,12 @@ fn split_posix(command: &str, zsh: bool) -> ParsedShell {
             continue;
         }
         match c {
-            '\\' if i + 1 < chars.len() => {
+            '\\' if i + 1 == chars.len() || (i + 2 == chars.len() && chars[i + 1] == '\n') => {
+                // The line goes on in whatever the shell reads next.
+                parsed.incomplete = true;
+                break;
+            }
+            '\\' => {
                 // An escaped character stands for itself; an escaped newline
                 // continues the line.
                 if chars[i + 1] != '\n' {
@@ -1611,6 +2443,24 @@ fn split_posix(command: &str, zsh: bool) -> ParsedShell {
                 open.pop();
                 current.push(c);
             }
+            // A subshell opens where a command starts, and ends at a `)`
+            // nothing in the command opened; a `case` pattern's parentheses
+            // are no subshell's.
+            ')' if open.is_empty() => {
+                if !in_case_pattern(&current, parsed.open_cases > 0) {
+                    parsed.closing += 1;
+                }
+                current.push(c);
+            }
+            '(' if open.is_empty()
+                && (current.trim().is_empty()
+                    || (!zsh && current.trim().chars().all(|c| c == '('))) =>
+            {
+                if !(parsed.open_cases > 0 && current.trim().is_empty()) {
+                    parsed.opening += 1;
+                }
+                current.push(c);
+            }
             '}' if open.last() == Some(&'{') => {
                 open.pop();
                 current.push(c);
@@ -1629,7 +2479,7 @@ fn split_posix(command: &str, zsh: bool) -> ParsedShell {
                 continue;
             }
             '&' if chars.get(i + 1) == Some(&'&') && open.is_empty() => {
-                expands = !push_part(&mut parsed, &mut current, expands) && expands;
+                expands = !push_part(&mut parsed, &mut current, expands, Join::And) && expands;
                 i += 1;
             }
             // A lone `&` sends the command before it to the background and
@@ -1639,10 +2489,16 @@ fn split_posix(command: &str, zsh: bool) -> ParsedShell {
                 && chars.get(i + 1) != Some(&'>')
                 && !matches!(i.checked_sub(1).map(|p| chars[p]), Some('>' | '<')) =>
             {
-                expands = !push_part(&mut parsed, &mut current, expands) && expands;
+                expands =
+                    !push_part(&mut parsed, &mut current, expands, Join::Background) && expands;
             }
             '|' if open.is_empty() => {
-                expands = !push_part(&mut parsed, &mut current, expands) && expands;
+                let join = if chars.get(i + 1) == Some(&'|') {
+                    Join::Or
+                } else {
+                    Join::Pipe
+                };
+                expands = !push_part(&mut parsed, &mut current, expands, join) && expands;
                 // `||`, and `|&`, which pipes standard error too.
                 if matches!(chars.get(i + 1), Some('|' | '&')) {
                     i += 1;
@@ -1651,18 +2507,25 @@ fn split_posix(command: &str, zsh: bool) -> ParsedShell {
             '\n' if !heredocs.is_empty() => {
                 // The bodies feed the command just ended, so they are read
                 // while its segment is still open and mark it when they expand.
-                i = skip_heredocs(&chars, i + 1, &mut heredocs, flags, &mut expands);
-                expands = !push_part(&mut parsed, &mut current, expands) && expands;
+                let (end, closed) =
+                    skip_heredocs(&chars, i + 1, &mut heredocs, flags, &mut expands);
+                parsed.incomplete |= !closed;
+                i = end;
+                expands = !push_part(&mut parsed, &mut current, expands, Join::Sequence) && expands;
                 continue;
             }
             ';' | '\n' if open.is_empty() => {
-                expands = !push_part(&mut parsed, &mut current, expands) && expands;
+                expands = !push_part(&mut parsed, &mut current, expands, Join::Sequence) && expands;
             }
             _ => current.push(c),
         }
         i += 1;
     }
-    push_part(&mut parsed, &mut current, expands);
+    let dangling =
+        matches!(parsed.last_join, Join::And | Join::Or | Join::Pipe) && current.trim().is_empty();
+    push_part(&mut parsed, &mut current, expands, Join::Sequence);
+    parsed.incomplete |=
+        quote.is_some() || !open.is_empty() || !heredocs.is_empty() || parsed.depth > 0 || dangling;
     if parsed.parts.is_empty() {
         parsed.parts.push(command.trim().to_string());
         parsed.substituted.push(false);
@@ -1728,17 +2591,20 @@ fn heredoc_at(chars: &[char], start: usize) -> (Option<(String, bool, bool)>, us
 
 /// Skip the bodies of the here-documents opened on the line just ended,
 /// from `start`, each up to its delimiter line; returns where the commands
-/// go on. An unquoted delimiter's body that substitutes marks `expands`, the
-/// command being fed by them.
+/// go on, and whether every body found its delimiter. An unquoted
+/// delimiter's body that substitutes marks `expands`, the command being fed
+/// by them.
 fn skip_heredocs(
     chars: &[char],
     start: usize,
     heredocs: &mut Vec<(String, bool, bool)>,
     flags: &str,
     expands: &mut bool,
-) -> usize {
+) -> (usize, bool) {
     let mut i = start;
+    let mut closed = true;
     for (delimiter, strip, body_expands) in heredocs.drain(..) {
+        let mut found = false;
         while i < chars.len() {
             let end = chars[i..]
                 .iter()
@@ -1752,6 +2618,7 @@ fn skip_heredocs(
                 line.as_str()
             };
             if line == delimiter {
+                found = true;
                 break;
             }
             let line_chars: Vec<char> = line.chars().collect();
@@ -1764,8 +2631,9 @@ fn skip_heredocs(
                 *expands = true;
             }
         }
+        closed &= found;
     }
-    i
+    (i, closed)
 }
 
 /// One part of a command line as the rules see it.
@@ -1794,7 +2662,7 @@ pub struct ShellPart {
     /// on the line can give that variable another value or move the loop
     /// to another directory between its turns. A word that is a pattern
     /// takes, as in the shell, the paths it matches.
-    pub loop_values: Vec<(String, Vec<ShellWord>)>,
+    pub known_values: Vec<(String, Vec<ShellWord>)>,
 }
 
 /// [`shell_parts_in`] for bash and the POSIX shells.
@@ -1812,6 +2680,19 @@ pub fn shell_parts(command: &str, cwd: &Path) -> Vec<ShellPart> {
 /// substitution no rule can stand for.
 #[must_use]
 pub fn shell_parts_in(command: &str, shell: ShellSyntax, cwd: &Path) -> Vec<ShellPart> {
+    shell_parts_from(command, shell, cwd, Some(cwd))
+}
+
+/// [`shell_parts_in`] for a command that starts in `start` rather than in
+/// the project's `cwd`, or somewhere unknown for `None`: a terminal
+/// session's shell, which keeps the directory its earlier commands left.
+#[must_use]
+pub fn shell_parts_from(
+    command: &str,
+    shell: ShellSyntax,
+    cwd: &Path,
+    start: Option<&Path>,
+) -> Vec<ShellPart> {
     let Some((command, parsed)) = parse_in(command, shell) else {
         return vec![ShellPart {
             text: command.to_string(),
@@ -1819,23 +2700,42 @@ pub fn shell_parts_in(command: &str, shell: ShellSyntax, cwd: &Path) -> Vec<Shel
             savable: false,
             substituted: true,
             dir: None,
-            loop_values: Vec::new(),
+            known_values: Vec::new(),
         }];
     };
     let command = command.as_ref();
-    let mut dir = Some(normalize(cwd));
+    let mut dir = start.map(normalize);
     let mut stack: Vec<Option<std::path::PathBuf>> = Vec::new();
+    // The directory each open subshell started in, which its end restores,
+    // with the doubt then on it.
+    let mut subshells: Vec<(Option<std::path::PathBuf>, Option<usize>)> = Vec::new();
+    // Whether the last change of directory may not have happened — a `cd`
+    // that runs only on a condition, or to a directory that does not exist
+    // yet — so that only what follows it through `&&` surely runs there:
+    // the depth in compound commands it happened at.
+    let mut doubt: Option<usize> = None;
+    // The segment of the last change of directory that surely happened.
+    let mut surely_moved: Option<usize> = None;
     let bindings = loop_bindings(command, &parsed);
+    let assigned = assignments(command, &parsed);
     let moving = moving_loops(&parsed);
-    parsed
-        .parts
-        .iter()
-        .zip(parsed.substituted.iter())
-        .zip(parsed.enclosing.iter())
-        .map(|((text, &substituted), enclosing)| {
-            let mut words = text.split_whitespace();
-            let head = words.next().unwrap_or("");
+    let mut parts = Vec::new();
+    for (index, segment) in parsed.segments.iter().enumerate() {
+        // What a compound command after it runs, entered through `&&`,
+        // follows it too.
+        if doubt.is_some_and(|at| segment.blocks <= at) && segment.join != Join::And {
+            dir = None;
+            doubt = None;
+        }
+        subshells.extend(std::iter::repeat_n((dir.clone(), doubt), segment.opens));
+        if let Some(at) = segment.part {
+            let text = &parsed.parts[at];
+            let enclosing = &parsed.enclosing[at];
+            let head = text.split_whitespace().next().unwrap_or("");
             let rest = &text.trim_start()[head.len()..];
+            // A subshell's own `cd` counts inside it.
+            let mut words = text.trim_start_matches('(').split_whitespace();
+            let command_name = words.next().unwrap_or("");
             // A loop that changes directory runs each turn but the first
             // somewhere else, and leaves after any number of turns: from
             // its first part on the directory, and every one `pushd` kept,
@@ -1851,32 +2751,258 @@ pub fn shell_parts_in(command: &str, shell: ShellSyntax, cwd: &Path) -> Vec<Shel
                 None if head.contains('/') => (text.clone(), false),
                 None => (text.clone(), true),
             };
-            match head {
-                "cd" => dir = change_dir(dir.as_deref(), words.next()),
+            let known_values: Vec<(String, Vec<ShellWord>)> = enclosing
+                .iter()
+                .filter_map(|&l| bindings[l].clone())
+                .chain(
+                    assigned
+                        .iter()
+                        .filter(|a| reaches(&parsed, a.segment, index))
+                        .map(|a| (a.name.clone(), vec![a.value.clone()])),
+                )
+                .collect();
+            // A `cd` to a variable whose one value is known goes there.
+            let target = words.next().map(|target| {
+                if !target.contains('$') {
+                    return Cow::Borrowed(target);
+                }
+                let values: Vec<(&str, &str)> = known_values
+                    .iter()
+                    .filter_map(|(name, words)| match words.as_slice() {
+                        [only] if only.glob.is_none() => Some((name.as_str(), only.text.as_str())),
+                        _ => None,
+                    })
+                    .collect();
+                match expand_known(target, &values) {
+                    // Quoted again, so a space in it is not taken for a
+                    // split word.
+                    Some(path) if !path.contains(['\'', '$', '`']) => {
+                        Cow::Owned(format!("'{path}'"))
+                    }
+                    _ => Cow::Borrowed(target),
+                }
+            });
+            let moves = matches!(command_name, "cd" | "pushd" | "popd");
+            match command_name {
+                "cd" => dir = change_dir(dir.as_deref(), target.as_deref()),
                 "pushd" => {
                     stack.push(dir.clone());
-                    dir = change_dir(dir.as_deref(), words.next());
+                    dir = change_dir(dir.as_deref(), target.as_deref());
                 }
                 "popd" => dir = stack.pop().flatten(),
                 _ => {}
             }
-            // A subshell's `cd` may or may not last; do not guess.
-            if text.starts_with('(') || text.ends_with(')') || in_moving_loop {
+            if moves {
+                // In a pipeline or the background it runs in a subshell of
+                // its own; after `||` or within a compound command, on a
+                // condition.
+                let alone = segment.blocks == 0
+                    && !matches!(segment.ends, Join::Pipe | Join::Background)
+                    && (matches!(segment.join, Join::Start | Join::Sequence)
+                        || (segment.join == Join::And && surely_moved == index.checked_sub(1)));
+                if alone && dir.as_deref().is_some_and(Path::is_dir) {
+                    surely_moved = Some(index);
+                } else {
+                    doubt = Some(segment.blocks);
+                }
+            }
+            if in_moving_loop {
                 dir = None;
             }
-            ShellPart {
+            let substituted = parsed.substituted[at];
+            parts.push(ShellPart {
                 savable: known && !substituted,
                 substituted,
                 text: text.clone(),
                 resolved,
                 dir: runs_in,
-                loop_values: enclosing
-                    .iter()
-                    .filter_map(|&l| bindings[l].clone())
-                    .collect(),
-            }
+                known_values,
+            });
+        }
+        for _ in 0..segment.closes {
+            // A `)` no subshell opened: where it leads is not known.
+            (dir, doubt) = subshells.pop().unwrap_or((None, None));
+        }
+    }
+    parts
+}
+
+/// The value an assignment's word `raw` (what follows its `=`) gives, with
+/// the variables of `known` put in and a leading `~` taken for the home
+/// directory, as the shell does: `None` when that cannot be seen
+/// beforehand or is no single plain word — empty, with a space or a
+/// pattern character, which an unquoted `$NAME` would split or expand
+/// further.
+fn assigned_value(raw: &str, known: &[(&str, &str)]) -> Option<String> {
+    let (home_prefix, rest) = if raw == "~" || raw.starts_with("~/") {
+        (Some(home()?), &raw[1..])
+    } else {
+        (None, raw)
+    };
+    if rest.contains('~') {
+        return None;
+    }
+    let value = match globbing_words(rest, known)?.as_slice() {
+        [] => String::new(),
+        [only] if only.glob.is_none() => only.text.clone(),
+        _ => return None,
+    };
+    let value = match home_prefix {
+        Some(home) => home
+            .join(value.trim_start_matches('/'))
+            .display()
+            .to_string(),
+        None => value,
+    };
+    let plain = !value.is_empty()
+        && !value.contains(char::is_whitespace)
+        && !value.contains(['*', '?', '[']);
+    plain.then_some(value)
+}
+
+/// A plain assignment `NAME=value` a later part of a line can rely on.
+struct Assignment {
+    /// The index of its segment.
+    segment: usize,
+    name: String,
+    value: ShellWord,
+}
+
+/// The assignments of `parsed` whose value the parts after them can rely
+/// on: a segment of its own at the top of the line, run in the shell
+/// itself (not in a pipeline or in the background), whose value is one
+/// word — no pattern, no space, `~` only at its start, no expansion but
+/// of a variable assigned so before it — of a variable `command` names
+/// nowhere else but as a plain `$NAME` or `${NAME}`. A line that touches `IFS` or reads a script into
+/// the shell (`source`, `.`, `eval`) relies on none.
+fn assignments(command: &str, parsed: &ParsedShell) -> Vec<Assignment> {
+    let opaque = parsed.parts.iter().any(|part| {
+        matches!(
+            part.split_whitespace().next(),
+            Some("source" | "." | "eval")
+        )
+    });
+    if command.contains("IFS") || opaque || parsed.has_case {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    for (index, segment) in parsed.segments.iter().enumerate() {
+        let Some(at) = segment.part else { continue };
+        if !segment.plain
+            || segment.depth > 0
+            || segment.opens > 0
+            || matches!(segment.ends, Join::Pipe | Join::Background)
+            || parsed.substituted[at]
+        {
+            continue;
+        }
+        let Some(raw) = raw_words(&parsed.parts[at]) else {
+            continue;
+        };
+        let mut pairs = Vec::new();
+        for raw in raw {
+            let Some((name, value)) = raw
+                .split_once('=')
+                .filter(|(name, _)| is_shell_name(name))
+                .and_then(|(name, raw_value)| {
+                    let known: Vec<(&str, &str)> = found
+                        .iter()
+                        .filter(|a: &&Assignment| reaches(parsed, a.segment, index))
+                        .filter(|a| names_only_as_assigned(command, &a.name))
+                        .map(|a| (a.name.as_str(), a.value.text.as_str()))
+                        .collect();
+                    Some((name, assigned_value(raw_value, &known)?))
+                })
+            else {
+                pairs.clear();
+                break;
+            };
+            pairs.push((name.to_string(), value));
+        }
+        for (name, value) in pairs {
+            found.push(Assignment {
+                segment: index,
+                name,
+                value: ShellWord {
+                    text: value,
+                    glob: None,
+                },
+            });
+        }
+    }
+    let once: Vec<bool> = found
+        .iter()
+        .map(|a| {
+            found.iter().filter(|b| b.name == a.name).count() == 1
+                && names_only_as_assigned(command, &a.name)
         })
+        .collect();
+    found
+        .into_iter()
+        .zip(once)
+        .filter_map(|(a, once)| once.then_some(a))
         .collect()
+}
+
+/// Whether the variable `name` appears in `command` only once as an
+/// assignment `NAME=` starting a word and otherwise as `$NAME` or
+/// `${NAME}`, so nothing else on the line gives it a value.
+fn names_only_as_assigned(command: &str, name: &str) -> bool {
+    let is_name_char = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut assignments = 0;
+    let plain = command.match_indices(name).all(|(at, _)| {
+        let before = &command[..at];
+        let after = &command[at + name.len()..];
+        if before.ends_with(is_name_char) || after.starts_with(is_name_char) {
+            return true; // part of a longer word
+        }
+        if (before.is_empty() || before.ends_with([' ', '\t', '\n', ';', '&', '|']))
+            && after.starts_with('=')
+        {
+            assignments += 1;
+            return true;
+        }
+        (before.ends_with('$') && !after.starts_with('='))
+            || (before.ends_with("${") && after.starts_with('}'))
+    });
+    plain && assignments == 1
+}
+
+/// Whether an assignment in the segment `from` has run whenever the
+/// segment `to` runs: it comes first, and either it runs whatever came
+/// before — it starts the line, follows a `;`, or follows only `cd`s
+/// joined by `&&`, whose success the directory they lead to is taken on
+/// already — or every segment at the top of the line from it to `to`
+/// follows an `&&`.
+fn reaches(parsed: &ParsedShell, from: usize, to: usize) -> bool {
+    let segments = &parsed.segments;
+    let changes_dir = |segment: &Segment| {
+        segment.plain
+            && segment.depth == 0
+            && segment.part.is_some_and(|at| {
+                matches!(
+                    parsed.parts[at].split_whitespace().next(),
+                    Some("cd" | "pushd")
+                )
+            })
+    };
+    let after_cds = || {
+        let mut at = from;
+        while segments[at].join == Join::And {
+            at -= 1;
+            if !changes_dir(&segments[at]) {
+                return false;
+            }
+        }
+        at < from && matches!(segments[at].join, Join::Start | Join::Sequence)
+    };
+    from < to
+        && (matches!(segments[from].join, Join::Start | Join::Sequence)
+            || after_cds()
+            || segments[from + 1..=to]
+                .iter()
+                .filter(|s| s.depth == 0)
+                .all(|s| s.join == Join::And))
 }
 
 /// Whether each loop of `parsed` runs a `cd`, `pushd` or `popd`, in its
@@ -1895,8 +3021,9 @@ fn moving_loops(parsed: &ParsedShell) -> Vec<bool> {
 }
 
 /// The binding of each loop of `parsed` that a part in it can rely on: its
-/// header's, while every part the loop runs is a look-only command of its
-/// own (no `cd`, no substitution, no subshell) and `command` names the
+/// header's, while no part the loop runs changes directory, expands a
+/// substitution, opens a subshell or reads a script into the shell
+/// (`source`, `.`, `eval`), and `command` names the
 /// variable nowhere but in a `for` header and as a plain `$NAME` or
 /// `${NAME}`, so no assignment, `read`, `${NAME:=…}` or function changes
 /// it. A line that touches `IFS` binds nothing, its words splitting
@@ -1917,10 +3044,9 @@ fn loop_bindings(command: &str, parsed: &ParsedShell) -> Vec<Option<(String, Vec
                 .all(|((text, &substituted), _)| {
                     let head = text.split_whitespace().next().unwrap_or("");
                     !substituted
-                        && !matches!(head, "cd" | "pushd" | "popd")
+                        && !matches!(head, "cd" | "pushd" | "popd" | "source" | "." | "eval")
                         && !text.starts_with('(')
                         && !text.ends_with(')')
-                        && is_read_only_command(text)
                 });
             (body_looks_only
                 && !command.contains("IFS")
@@ -1965,11 +3091,10 @@ const FILE_READERS: [&str; 20] = [
 /// a directory outside it or in one that cannot be told, a variable whose
 /// value cannot be seen, or the whole environment dumped (`env`,
 /// `printenv`), secrets and all.
-fn reads_outside(part: &ShellPart, project: &Path) -> bool {
+fn reads_outside(part: &ShellPart, project: &Project) -> bool {
     let text = without_harmless_redirections(&part.text);
     let head = text.split_whitespace().next().unwrap_or("");
     let reader = FILE_READERS.contains(&head);
-    let project = real_path(project);
     let dir = part.dir.as_deref();
     let reads_files = reader || text.contains('<');
     // The globs take the paths they match, as the shell expands them, each
@@ -1979,7 +3104,7 @@ fn reads_outside(part: &ShellPart, project: &Path) -> bool {
     // could name itself: a path inside the project, no option, nothing the
     // shell would split. The command is then judged with every value in.
     let mut loop_values: Vec<(&str, Vec<String>)> = Vec::new();
-    for (name, words) in &part.loop_values {
+    for (name, words) in &part.known_values {
         let values: Option<Vec<String>> = words.iter().try_fold(Vec::new(), |mut all, word| {
             all.extend(globs.expand(word)?);
             Some(all)
@@ -1989,7 +3114,7 @@ fn reads_outside(part: &ShellPart, project: &Path) -> bool {
             !value.is_empty()
                 && !value.starts_with('-')
                 && !value.contains(char::is_whitespace)
-                && !path_outside(value, dir, &project)
+                && !path_outside(value, dir, project)
         });
         if usable {
             loop_values.push((name.as_str(), values));
@@ -2024,7 +3149,424 @@ fn reads_outside(part: &ShellPart, project: &Path) -> bool {
                 None => return true,
             }
         }
-        words_read_outside(head, reader, &expanded, dir, &project)
+        words_read_outside(head, reader, &expanded, dir, project)
+    })
+}
+
+/// Whether `part` reaches beyond `project`: a look-only command that reads
+/// there ([`reads_outside`]), another that names a place there
+/// ([`changes_outside`]), or a redirection that writes a file there or to
+/// a path no one can see beforehand (`> $OUT`).
+fn reaches_beyond(part: &ShellPart, project: &Project) -> bool {
+    let reaches = if is_read_only_command(&part.text) {
+        reads_outside(part, project)
+    } else {
+        changes_outside(part, project)
+    };
+    reaches || writes_outside(part, project)
+}
+
+/// The places beyond the project a command may change unasked: the
+/// system's temporary directories, as real paths, and the devices that
+/// hold no data.
+fn scratch_places() -> Vec<std::path::PathBuf> {
+    let mut places: Vec<std::path::PathBuf> = ["/tmp", "/var/tmp"]
+        .iter()
+        .map(|p| real_path(Path::new(p)))
+        .collect();
+    if let Some(tmp) = std::env::var_os("TMPDIR").filter(|t| !t.is_empty()) {
+        let tmp = real_path(Path::new(&tmp));
+        // A `TMPDIR` set to the home directory or above it is no scratch
+        // place.
+        if tmp.parent().is_some() && !home().is_some_and(|h| real_path(&h).starts_with(&tmp)) {
+            places.push(tmp);
+        }
+    }
+    places
+}
+
+/// The devices a command may name beyond the project: they hold no data.
+const HARMLESS_DEVICES: [&str; 8] = [
+    "/dev/null",
+    "/dev/zero",
+    "/dev/random",
+    "/dev/urandom",
+    "/dev/stdin",
+    "/dev/stdout",
+    "/dev/stderr",
+    "/dev/tty",
+];
+
+/// Whether `part`, a command that is not look-only, names a place beyond
+/// `project` and the temporary directories that it may read or change:
+/// it runs in a directory there or one that cannot be told, or one of its
+/// words — a path, an option's `=value`, an input redirection's target —
+/// leads there: absolute, from a home directory, stepping out with `..` or
+/// through a symlink, or through a variable whose value cannot be seen.
+/// Words a program takes as data are not paths ([`data_words`]): an
+/// `awk` program, a commit message, a forge's API path. What a program
+/// reaches on its own (its configuration, its caches) is not seen.
+fn changes_outside(part: &ShellPart, project: &Project) -> bool {
+    let line = part
+        .text
+        .trim_start_matches(|c: char| c == '(' || c.is_whitespace());
+    let Some(mut raw) = raw_words(line) else {
+        return true;
+    };
+    // A `)` that ends a subshell is no word of the command.
+    if let Some(last) = raw.last_mut() {
+        *last = last.trim_end_matches(')');
+    }
+    raw.retain(|w| !w.is_empty());
+    // The assignments before the program set its environment, not paths
+    // it acts on.
+    let raw: Vec<&str> = raw
+        .into_iter()
+        .skip_while(|w| {
+            w.split_once('=')
+                .is_some_and(|(name, _)| is_shell_name(name))
+        })
+        .collect();
+    let Some(&head) = raw.first() else {
+        return false;
+    };
+    if PLACELESS.contains(&head) {
+        return false;
+    }
+    // Each value a loop variable takes, the paths a pattern among them
+    // matches; a variable whose values cannot be told stays unknown.
+    let mut globs = GlobExpansion::new(part.dir.as_deref());
+    let mut known: Vec<(&str, Vec<String>)> = Vec::new();
+    for (name, words) in &part.known_values {
+        let values = words.iter().try_fold(Vec::new(), |mut all, word| {
+            all.extend(globs.expand(word)?);
+            Some(all)
+        });
+        if let Some(values) = values.filter(|v| !v.is_empty()) {
+            known.push((name.as_str(), values));
+        }
+    }
+    let turns: usize = known.iter().map(|(_, v)| v.len()).product();
+    if turns > MAX_LOOP_TURNS {
+        return true;
+    }
+    (0..turns).any(|turn| {
+        let mut rest = turn;
+        let values: Vec<(&str, &str)> = known
+            .iter()
+            .map(|(name, values)| {
+                let value = values[rest % values.len()].as_str();
+                rest /= values.len();
+                (*name, value)
+            })
+            .collect();
+        let words: Vec<Option<String>> = raw.iter().map(|w| expand_known(w, &values)).collect();
+        words_change_outside(head, &words, part.dir.as_deref(), project)
+    })
+}
+
+/// Whether the words of a command run by `head` in `dir`, expanded (`None`
+/// where that cannot be seen), name a place beyond `project` and the
+/// temporary directories: see [`changes_outside`].
+fn words_change_outside(
+    head: &str,
+    words: &[Option<String>],
+    dir: Option<&Path>,
+    project: &Project,
+) -> bool {
+    let data = data_words(head, words);
+    let scratch = scratch_places();
+    let allowed = |path: &Path| {
+        let path = real_path(path);
+        project.holds(&path) || in_scratch(&path, &scratch)
+    };
+    let Some(dir) = dir else {
+        return true;
+    };
+    if !allowed(dir) {
+        return true;
+    }
+    let leads_out = |word: &str| {
+        let word = word.trim_start_matches(|c: char| c.is_ascii_digit());
+        let word = match word.strip_prefix('<') {
+            Some(target) if !target.starts_with(['<', '&']) => target,
+            Some(_) => return false,
+            None => word,
+        };
+        if word.is_empty() || HARMLESS_DEVICES.contains(&word) {
+            return false;
+        }
+        let path = if word == "~" || word.starts_with("~/") {
+            match home() {
+                Some(home) => home.join(word[1..].trim_start_matches('/')),
+                None => return true,
+            }
+        } else if word.starts_with('~') {
+            return true;
+        } else if word.contains('/') || word == ".." {
+            dir.join(word)
+        } else {
+            return false;
+        };
+        !allowed(&path)
+    };
+    words.iter().enumerate().skip(1).any(|(index, word)| {
+        if data.contains(&index) {
+            return false;
+        }
+        let Some(word) = word else {
+            return true;
+        };
+        // A redirection that writes is judged by `writes_outside`.
+        if word
+            .trim_start_matches(|c: char| c.is_ascii_digit() || c == '&')
+            .starts_with('>')
+        {
+            return false;
+        }
+        leads_out(word)
+            || word
+                .split_once('=')
+                .is_some_and(|(_, value)| leads_out(value))
+    })
+}
+
+/// Programs that act on no file of their own; only their redirections
+/// reach a place.
+const PLACELESS: [&str; 12] = [
+    "echo", "printf", "true", "false", ":", "sleep", "kill", "pkill", "export", "test", "[", "wait",
+];
+
+/// The indices of the words of a command run by `head` that it takes as
+/// data rather than as paths: the program an `awk`, `sed` or `jq` runs,
+/// the message, format or search of a `git` command, what a forge CLI
+/// (`gh`, `tea`) sends or asks its API for, the command `ssh` runs on the
+/// remote host, and every argument of a program that acts on no file.
+/// A word whose value cannot be seen is `None`.
+fn data_words(head: &str, words: &[Option<String>]) -> Vec<usize> {
+    let count = words.len();
+    if PLACELESS.contains(&head) {
+        return (1..count).collect();
+    }
+    let word = |i: usize| words[i].as_deref().unwrap_or("");
+    // The options whose next word is data.
+    let valued: &[&str] = match head {
+        "awk" | "gawk" => &["-F", "-v"],
+        "sed" => &["-e", "--expression", "-i"],
+        "git" => &[
+            "-m",
+            "--message",
+            "--format",
+            "--pretty",
+            "--grep",
+            "-S",
+            "-G",
+            "--author",
+        ],
+        "gh" | "tea" => &[
+            "--jq",
+            "-q",
+            "--body",
+            "-b",
+            "--title",
+            "-t",
+            "-f",
+            "-F",
+            "--raw-field",
+            "--field",
+            "--json",
+            "--template",
+            "-H",
+            "--header",
+            "--search",
+            "-X",
+            "--method",
+            "--login",
+            "-l",
+            "-R",
+            "--repo",
+        ],
+        "jq" => &["--arg", "--argjson"],
+        "ssh" => &[
+            "-o", "-p", "-l", "-J", "-L", "-R", "-D", "-b", "-B", "-c", "-e", "-I", "-m", "-O",
+            "-P", "-Q", "-W", "-w",
+        ],
+        "curl" => &[
+            "-w",
+            "--write-out",
+            "-H",
+            "--header",
+            "-X",
+            "--request",
+            "-A",
+        ],
+        _ => &[],
+    };
+    // Whether the first operand is a program rather than a file.
+    let mut program_first = matches!(head, "awk" | "gawk" | "jq")
+        || (head == "sed"
+            && !words
+                .iter()
+                .any(|w| matches!(w.as_deref(), Some("-e" | "-f" | "--expression"))));
+    // The options whose next word is a path, which stays judged.
+    let path_valued: &[&str] = match head {
+        "ssh" => &["-i", "-F", "-E", "-S"],
+        _ => &[],
+    };
+    let mut data = Vec::new();
+    let mut i = 1;
+    while i < count {
+        let current = word(i);
+        if path_valued.contains(&current) {
+            i += 2;
+            continue;
+        }
+        if valued.contains(&current) {
+            data.push(i + 1);
+            if head == "jq" {
+                // `--arg NAME VALUE`
+                data.push(i + 2);
+                i += 1;
+            }
+            i += 2;
+            continue;
+        }
+        let option = current.split_once('=').map_or(current, |(name, _)| name);
+        if current.starts_with("--") && current.contains('=') && valued.contains(&option) {
+            data.push(i);
+        } else if !current.starts_with('-') {
+            if program_first {
+                data.push(i);
+                program_first = false;
+            } else if head == "ssh" {
+                // The host, and the command it runs there.
+                data.extend(i..count);
+                break;
+            } else if matches!(head, "gh" | "tea") && current == "api" {
+                program_first = true;
+            }
+        }
+        i += 1;
+    }
+    data
+}
+
+/// The words of `line` as written, quotes kept, split where the shell
+/// splits them, up to the first line's end outside quotes (a
+/// here-document's body is data); `None` for an unclosed quote.
+fn raw_words(line: &str) -> Option<Vec<&str>> {
+    let mut words = Vec::new();
+    let mut start = None;
+    let mut quote: Option<char> = None;
+    let mut chars = line.char_indices();
+    while let Some((at, c)) = chars.next() {
+        match quote {
+            Some(q) => {
+                if c == q {
+                    quote = None;
+                } else if c == '\\' && q == '"' {
+                    chars.next();
+                }
+            }
+            None if c.is_whitespace() => {
+                if let Some(from) = start.take() {
+                    words.push(&line[from..at]);
+                }
+                if c == '\n' {
+                    return Some(words);
+                }
+            }
+            None => {
+                start.get_or_insert(at);
+                match c {
+                    '\'' | '"' => quote = Some(c),
+                    '\\' => {
+                        chars.next();
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    if quote.is_some() {
+        return None;
+    }
+    words.extend(start.map(|from| &line[from..]));
+    Some(words)
+}
+
+/// The variables of `part` that hold one known value, a word that is no
+/// pattern.
+fn single_values(part: &ShellPart) -> Vec<(&str, &str)> {
+    part.known_values
+        .iter()
+        .filter_map(|(name, words)| match words.as_slice() {
+            [only] if only.glob.is_none() => Some((name.as_str(), only.text.as_str())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The shell word `raw` as the shell passes it, quotes off and the
+/// variables in `values` put in; `None` when it expands to what cannot be
+/// seen beforehand, or to more than one word.
+fn expand_known(raw: &str, values: &[(&str, &str)]) -> Option<String> {
+    match globbing_words(raw, values)?.as_slice() {
+        [only] => Some(only.text.clone()),
+        [] => Some(String::new()),
+        _ => None,
+    }
+}
+
+/// Whether a redirection of `part` writes a file outside `project` and the
+/// system's temporary directories. A here-document's body is data, so only
+/// the line that opens it counts.
+fn writes_outside(part: &ShellPart, project: &Project) -> bool {
+    let line = part.text.lines().next().unwrap_or("");
+    let line = without_harmless_redirections(line);
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let scratch = scratch_places();
+    words.iter().enumerate().any(|(i, word)| {
+        let Some(rest) = word
+            .trim_start_matches(|c: char| c.is_ascii_digit() || c == '&')
+            .strip_prefix('>')
+        else {
+            return false;
+        };
+        let rest = rest.trim_start_matches(['>', '|']);
+        let target = if rest.is_empty() {
+            words.get(i + 1).copied().unwrap_or("")
+        } else {
+            rest
+        };
+        let target = target.trim_matches(['"', '\'']);
+        if target.starts_with('&') {
+            return false;
+        }
+        match expand_known(target, &single_values(part)) {
+            Some(target) => path_leads_beyond(&target, part.dir.as_deref(), |path| {
+                project.holds(path) || in_scratch(path, &scratch)
+            }),
+            None => true,
+        }
+    })
+}
+
+/// Whether the real path `path` lies in one of the `scratch` places.
+fn in_scratch(path: &Path, scratch: &[std::path::PathBuf]) -> bool {
+    scratch.iter().any(|s| path.starts_with(s))
+}
+
+/// Whether a rule's pattern names a place outside the project: a word that
+/// is an absolute path, starts at a home directory or steps up with `..`,
+/// a redirection's target included.
+fn names_a_place_outside(pattern: &str) -> bool {
+    pattern.split_whitespace().any(|word| {
+        let word = word
+            .trim_start_matches(|c: char| c.is_ascii_digit() || c == '&')
+            .trim_start_matches(['>', '<', '|'])
+            .trim_matches(['"', '\'']);
+        word.starts_with(['/', '~']) || word.split('/').any(|c| c == "..")
     })
 }
 
@@ -2100,7 +3642,7 @@ fn words_read_outside(
     reader: bool,
     words: &[String],
     dir: Option<&Path>,
-    project: &Path,
+    project: &Project,
 ) -> bool {
     if matches!(head, "env" | "printenv") && words.len() == 1 {
         return true;
@@ -2143,6 +3685,7 @@ fn words_read_outside(
     };
     let mut operands_only = false;
     let mut operands = 0;
+    let mut find_words = Vec::new();
     let mut i = 0;
     while i < args.len() {
         let word = args[i];
@@ -2170,6 +3713,10 @@ fn words_read_outside(
         if !reader {
             continue;
         }
+        if head == "find" {
+            find_words.push(word);
+            continue;
+        }
         if !operands_only && word == "--" {
             operands_only = true;
             continue;
@@ -2194,6 +3741,9 @@ fn words_read_outside(
         }
         operands += 1;
     }
+    if find_reads_outside(&find_words, outside) {
+        return true;
+    }
     // Without a file to read the others read standard input; these read
     // the directory they run in, and `git` that repository's config.
     let reads_dir = match head {
@@ -2208,7 +3758,61 @@ fn words_read_outside(
         }
         _ => false,
     };
-    reads_dir && dir.is_none_or(|dir| !real_path(dir).starts_with(project))
+    reads_dir && dir.is_none_or(|dir| !project.holds(&real_path(dir)))
+}
+
+/// Whether `find` with `args` reads beyond the project by `outside`: at
+/// its starting points (BSD's `-f path` among them), or at a file one of
+/// its tests compares with or takes the starting points from. The rest of
+/// the expression is names and patterns (`-path '*/.git*'`), no path.
+fn find_reads_outside(args: &[&str], outside: impl Fn(&str) -> bool) -> bool {
+    let mut i = 0;
+    // Leading options: GNU `-H -L -P -D debug -O3`, BSD `-E -H -L -P -X -d
+    // -s -x` and `-f path`.
+    while let Some(&arg) = args.get(i) {
+        i += 1;
+        match arg {
+            "-D" => i += 1,
+            "-f" => match args.get(i) {
+                Some(path) if outside(path) => return true,
+                _ => i += 1,
+            },
+            "--" => break,
+            _ if arg.starts_with("-O")
+                || arg.len() > 1
+                    && arg
+                        .strip_prefix('-')
+                        .is_some_and(|flags| flags.chars().all(|c| "EHLPXdsx".contains(c))) => {}
+            _ => {
+                i -= 1;
+                break;
+            }
+        }
+    }
+    // The starting points, up to the expression.
+    while let Some(&arg) = args.get(i) {
+        if arg.starts_with('-') || matches!(arg, "(" | ")" | "!" | ",") {
+            break;
+        }
+        if outside(arg) {
+            return true;
+        }
+        i += 1;
+    }
+    // `-newerXY` compares with a file too, save the `t` form's time.
+    let names_file = |test: &str| {
+        matches!(test, "-samefile" | "-anewer" | "-cnewer" | "-files0-from")
+            || test
+                .strip_prefix("-newer")
+                .is_some_and(|xy| xy.is_empty() || !xy.ends_with('t'))
+    };
+    let mut expression = args[i.min(args.len())..].iter();
+    while let Some(arg) = expression.next() {
+        if names_file(arg) && expression.next().is_some_and(|file| outside(file)) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Whether the look-only command `head` with `args` follows the symlinks it
@@ -2240,7 +3844,13 @@ fn follows_symlinks(head: &str, args: &[&str]) -> bool {
 
 /// Whether the shell word `word`, a path run from `dir`, leads outside
 /// `project` (a real path); `/dev/null` and `-` (standard input) do not.
-fn path_outside(word: &str, dir: Option<&Path>, project: &Path) -> bool {
+fn path_outside(word: &str, dir: Option<&Path>, project: &Project) -> bool {
+    path_leads_beyond(word, dir, |path| project.holds(path))
+}
+
+/// Whether the path `word`, taken in `dir`, leads to a real path `allowed`
+/// does not hold, or to one that cannot be told: see [`path_outside`].
+fn path_leads_beyond(word: &str, dir: Option<&Path>, allowed: impl Fn(&Path) -> bool) -> bool {
     if word.is_empty() || word == "-" || word == "/dev/null" {
         return false;
     }
@@ -2267,7 +3877,7 @@ fn path_outside(word: &str, dir: Option<&Path>, project: &Path) -> bool {
             None => return true,
         }
     };
-    !real_path(&path).starts_with(project)
+    !allowed(&real_path(&path))
 }
 
 /// The home directory, for `~`.
@@ -2324,9 +3934,15 @@ fn resolve_program(head: &str, dir: Option<&Path>, project: &Path) -> Option<Str
 /// dropped word — a `for … in` header in particular — is not a command, but
 /// what it expanded is still run, so `expands` is left set for the command
 /// that follows it to carry.
-fn push_part(parsed: &mut ParsedShell, current: &mut String, expands: bool) -> bool {
-    track_loops(parsed, current.trim());
-    let kept = match without_shell_keywords(current.trim()) {
+fn push_part(parsed: &mut ParsedShell, current: &mut String, expands: bool, ends: Join) -> bool {
+    let text = current.trim();
+    if text.is_empty() {
+        current.clear();
+        return false;
+    }
+    let body = case_command(without_subshell_parens(text, parsed), parsed.open_cases > 0);
+    track_loops(parsed, body);
+    let kept = match without_shell_keywords(body) {
         Some(part) => {
             parsed.substituted.push(expands);
             parsed.parts.push(part.to_string());
@@ -2335,8 +3951,68 @@ fn push_part(parsed: &mut ParsedShell, current: &mut String, expands: bool) -> b
         }
         None => false,
     };
+    // The compound commands it opens and closes, as `track_loops` reads
+    // them: reserved words before its command, or a header or closing word
+    // as its command.
+    let words: Vec<&str> = text.trim_start_matches('(').split_whitespace().collect();
+    let leading = words
+        .iter()
+        .take_while(|w| {
+            matches!(
+                **w,
+                "if" | "then" | "else" | "elif" | "do" | "while" | "until" | "!" | "{" | "time"
+            )
+        })
+        .count();
+    let mut opened = words[..leading]
+        .iter()
+        .filter(|w| matches!(**w, "if" | "while" | "until" | "{"))
+        .count();
+    let mut closed = 0;
+    match words.get(leading).copied() {
+        Some("for" | "select") => opened += 1,
+        Some("case") => {
+            opened += 1;
+            parsed.has_case = true;
+            parsed.open_cases += 1;
+        }
+        Some("esac") => {
+            closed += 1;
+            parsed.open_cases = parsed.open_cases.saturating_sub(1);
+        }
+        Some("fi" | "done" | "}") => closed += 1,
+        _ => {}
+    }
+    let segment = Segment {
+        join: parsed.last_join,
+        ends,
+        depth: parsed.depth,
+        blocks: parsed.blocks,
+        opens: std::mem::take(&mut parsed.opening),
+        closes: std::mem::take(&mut parsed.closing),
+        part: kept.then(|| parsed.parts.len() - 1),
+        plain: leading == 0 && !text.starts_with('('),
+    };
+    parsed.depth = (parsed.depth + segment.opens + opened).saturating_sub(segment.closes + closed);
+    parsed.blocks = (parsed.blocks + opened).saturating_sub(closed);
+    parsed.segments.push(segment);
+    parsed.last_join = ends;
     current.clear();
     kept
+}
+
+/// `text` without the parentheses of the subshells it opens and closes, so
+/// a command in one is judged, and matched against rules, as it runs: the
+/// `(`s it starts with and the `)`s it ends with, as many as were counted.
+fn without_subshell_parens<'a>(text: &'a str, parsed: &ParsedShell) -> &'a str {
+    let mut rest = text;
+    for _ in 0..parsed.opening {
+        rest = rest.trim_start().strip_prefix('(').unwrap_or(rest);
+    }
+    for _ in 0..parsed.closing {
+        rest = rest.trim_end().strip_suffix(')').unwrap_or(rest);
+    }
+    rest.trim()
 }
 
 /// Open the loops the segment `part` starts — a `while` or `until` among its
@@ -2452,6 +4128,32 @@ fn without_harmless_redirections(part: &str) -> String {
     kept.join(" ")
 }
 
+/// Whether `part` has a `>` or a `<(` outside quotes and escapes: an output
+/// redirection or a process substitution. Quoted, they are text for the
+/// program, as in `grep '->'`.
+fn redirects_or_substitutes_process(part: &str) -> bool {
+    let chars: Vec<char> = part.chars().collect();
+    let mut quote: Option<char> = None;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        match quote {
+            Some('"') if c == '\\' => i += 1,
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None => match c {
+                '\\' => i += 1,
+                '\'' | '"' => quote = Some(c),
+                '>' => return true,
+                '<' if chars.get(i + 1) == Some(&'(') => return true,
+                _ => {}
+            },
+        }
+        i += 1;
+    }
+    false
+}
+
 /// Commands that only read state; a redirection into a file disqualifies a
 /// command, while pointing one stream at another (`2>&1`) or at `/dev/null`
 /// does not. A command that can write a file or run another program through
@@ -2459,7 +4161,7 @@ fn without_harmless_redirections(part: &str) -> String {
 #[must_use]
 pub fn is_read_only_command(part: &str) -> bool {
     let part = without_harmless_redirections(part);
-    if part.contains('>') || part.contains("<(") {
+    if redirects_or_substitutes_process(&part) {
         return false;
     }
     // An array subscript is arithmetic in bash, and arithmetic runs the
@@ -2495,6 +4197,14 @@ pub fn is_read_only_command(part: &str) -> bool {
     if PLAIN.contains(&head) {
         return true;
     }
+    // Not `cargo` or `rustc`: rustup runs them from the toolchain a
+    // project's `rust-toolchain.toml` names, which may be a path into the
+    // project itself.
+    const VERSIONED: [&str; 24] = [
+        "rustup", "node", "npm", "pnpm", "yarn", "bun", "deno", "python", "python3", "pip", "pip3",
+        "uv", "ruby", "java", "gcc", "clang", "make", "cmake", "git", "docker", "kubectl", "gh",
+        "brew", "tsc",
+    ];
     match head {
         // `env <command>` runs that command.
         "env" => args.is_empty(),
@@ -2521,6 +4231,19 @@ pub fn is_read_only_command(part: &str) -> bool {
         "find" => !["-delete", "-exec", "-ok", "-fprint", "-fls"]
             .iter()
             .any(|action| bare.contains(action)),
+        // A toolchain's version: none of these reads a project file or runs
+        // a script to answer it.
+        _ if args == ["--version"] && VERSIONED.contains(&head) => true,
+        // `-v` assigns the output to a variable a later command reads.
+        "printf" => !args.iter().any(|a| a.starts_with("-v")),
+        // `command NAME` runs NAME; `-v` and `-V` only say what it is.
+        "command" => matches!(args.first().copied(), Some("-v" | "-V")),
+        "type" => true,
+        "rustup" => matches!(
+            args,
+            ["show", ..] | ["toolchain" | "target" | "component", "list", ..]
+        ),
+        "go" => args == ["version"],
         "git" => is_read_only_git(args),
         "gh" | "glab" | "tea" => is_read_only_forge(head, args),
         "sed" => shell_words(&part).is_some_and(|words| is_print_only_sed(&words[1..])),
@@ -2975,9 +4698,32 @@ fn delegating_command(part: &str) -> bool {
     let Some((&head, args)) = words.split_first() else {
         return false;
     };
+    delegating_words(head, args) || command_layers(part).len() > 1
+}
+
+fn delegating_words(head: &str, args: &[&str]) -> bool {
+    // `find -exec` and `fd -x` run the program they are handed.
+    if matches!(head, "find" | "fd" | "fdfind") {
+        return args.iter().any(|a| {
+            matches!(
+                a.trim_matches(['\'', '"']),
+                "-exec" | "-execdir" | "-ok" | "-okdir" | "-x" | "-X" | "--exec" | "--exec-batch"
+            )
+        });
+    }
     if matches!(
         head,
         "env"
+            | "command"
+            | "builtin"
+            | "exec"
+            | "source"
+            | "."
+            | "npx"
+            | "bunx"
+            | "pnpx"
+            | "stdbuf"
+            | "ionice"
             | "xargs"
             | "parallel"
             | "timeout"
@@ -3016,7 +4762,217 @@ fn delegating_command(part: &str) -> bool {
     matches!(
         head,
         "docker" | "podman" | "kubectl" | "npm" | "pnpm" | "yarn" | "bun" | "uv"
-    ) && args.iter().any(|a| matches!(*a, "run" | "exec" | "start"))
+    ) && args
+        .iter()
+        .any(|a| matches!(*a, "run" | "exec" | "start" | "dlx"))
+}
+
+/// A program's name as the shell reads it: `\rm` and `'rm'` both run `rm`.
+/// A directory stays: `./venv/bin/pip` is not the `pip` on `PATH`.
+fn bare_program(word: &str) -> &str {
+    word.trim_start_matches('\\').trim_matches(['\'', '"'])
+}
+
+/// Programs whose options make them run or delete what a rule for the
+/// program would not name (`find -exec`, `find -delete`, `fd -x`), so no
+/// rule is offered for the program as a whole.
+fn runs_through_options(head: &str) -> bool {
+    matches!(bare_program(head), "find" | "fd" | "fdfind")
+}
+
+/// What follows git's global options (`-C dir`, `-c key=value`,
+/// `--no-pager`…): the subcommand and its arguments.
+fn skip_git_globals<'a, 'b>(args: &'a [&'b str]) -> &'a [&'b str] {
+    let mut i = 0;
+    while let Some(arg) = args.get(i) {
+        if !arg.starts_with('-') {
+            break;
+        }
+        i += if matches!(
+            *arg,
+            "-C" | "-c"
+                | "--git-dir"
+                | "--work-tree"
+                | "--namespace"
+                | "--config-env"
+                | "--super-prefix"
+        ) {
+            2
+        } else {
+            1
+        };
+    }
+    &args[i.min(args.len())..]
+}
+
+/// The commands a part runs, outermost first: the part itself with its
+/// program's name bared ([`bare_program`]), then the command each wrapper
+/// (`env`, `xargs`, `timeout`, `sudo`, `command`…) hands its arguments on
+/// to, and what `find -exec` runs, with `find -delete` read as the `rm -r`
+/// it amounts to. The checks look at every one, so a wrapper hides nothing.
+fn command_layers(part: &str) -> Vec<Vec<String>> {
+    let mut layers = Vec::new();
+    let mut words: Vec<String> = part.split_whitespace().map(str::to_string).collect();
+    // A wrapper can wrap another; the bound keeps a contrived line cheap.
+    for _ in 0..8 {
+        let Some(head) = words.first_mut() else {
+            break;
+        };
+        *head = bare_program(head).to_string();
+        let found = find_payloads(&words);
+        let inner = wrapped_command(&words);
+        layers.push(words);
+        layers.extend(found);
+        match inner {
+            Some(inner) => words = inner,
+            None => break,
+        }
+    }
+    layers
+}
+
+/// The command a wrapper runs, past the wrapper's own options: `None` for a
+/// program that wraps nothing, or a wrapper given no command.
+fn wrapped_command(words: &[String]) -> Option<Vec<String>> {
+    let (head, args) = words.split_first()?;
+    // The options that take the next word as their value.
+    let takes_value: &[&str] = match head.as_str() {
+        // `command -v` looks a program up instead of running it.
+        "command" | "builtin" => {
+            if args
+                .iter()
+                .take_while(|a| a.starts_with('-'))
+                .any(|a| a.contains(['v', 'V']))
+            {
+                return None;
+            }
+            &[]
+        }
+        "exec" => &["-a"],
+        "env" => &["-u", "-C", "--unset", "--chdir"],
+        "nice" => &["-n", "--adjustment"],
+        "nohup" | "time" => &[],
+        "timeout" => &["-s", "-k", "--signal", "--kill-after"],
+        "xargs" => &[
+            "-n",
+            "-L",
+            "-P",
+            "-s",
+            "-I",
+            "-d",
+            "-E",
+            "-a",
+            "--max-args",
+            "--max-lines",
+            "--max-procs",
+            "--max-chars",
+            "--delimiter",
+            "--arg-file",
+            "--eof",
+        ],
+        "sudo" => &[
+            "-u",
+            "-g",
+            "-C",
+            "-D",
+            "-h",
+            "-p",
+            "-r",
+            "-t",
+            "-U",
+            "-T",
+            "--user",
+            "--group",
+            "--chdir",
+            "--prompt",
+            "--host",
+            "--close-from",
+            "--role",
+            "--type",
+            "--other-user",
+            "--command-timeout",
+        ],
+        "doas" => &["-u", "-C"],
+        "stdbuf" => &["-i", "-o", "-e"],
+        "ionice" => &["-c", "-n", "-p", "-P", "-u"],
+        "watch" => &["-n", "--interval"],
+        _ => return None,
+    };
+    let mut i = 0;
+    while let Some(arg) = args.get(i) {
+        if arg == "--" {
+            i += 1;
+            break;
+        }
+        // `env NAME=value cmd` sets a variable for the command.
+        if head == "env" && !arg.starts_with('-') && arg.contains('=') {
+            i += 1;
+            continue;
+        }
+        if !arg.starts_with('-') || arg == "-" {
+            break;
+        }
+        i += if takes_value.contains(&arg.as_str()) {
+            2
+        } else {
+            1
+        };
+    }
+    // `timeout DURATION cmd`.
+    if head == "timeout" {
+        i += 1;
+    }
+    let inner = args.get(i..)?;
+    (!inner.is_empty()).then(|| inner.to_vec())
+}
+
+/// What a `find` runs or deletes: each `-exec`/`-execdir`/`-ok`/`-okdir`
+/// command, and for `-delete` an `rm -r` of the paths it starts from.
+fn find_payloads(words: &[String]) -> Vec<Vec<String>> {
+    let Some((head, args)) = words.split_first() else {
+        return Vec::new();
+    };
+    if head.rsplit('/').next() != Some("find") {
+        return Vec::new();
+    }
+    let unquoted = |a: &String| a.trim_matches(['\'', '"']).to_string();
+    let mut layers = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match unquoted(&args[i]).as_str() {
+            "-exec" | "-execdir" | "-ok" | "-okdir" => {
+                let start = i + 1;
+                let end = args[start..]
+                    .iter()
+                    .position(|a| matches!(unquoted(a).as_str(), ";" | "\\;" | "+"))
+                    .map_or(args.len(), |at| start + at);
+                if start < end {
+                    let mut inner = args[start..end].to_vec();
+                    inner[0] = bare_program(&inner[0]).to_string();
+                    layers.push(inner);
+                }
+                i = end;
+            }
+            "-delete" => {
+                let mut removal = vec!["rm".to_string(), "-r".to_string()];
+                removal.extend(
+                    args.iter()
+                        .skip_while(|a| matches!(a.as_str(), "-H" | "-L" | "-P"))
+                        .take_while(|a| {
+                            !a.starts_with('-') && !matches!(a.as_str(), "(" | "\\(" | "!")
+                        })
+                        .cloned(),
+                );
+                if removal.len() == 2 {
+                    removal.push(".".to_string());
+                }
+                layers.push(removal);
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    layers
 }
 
 /// Whether a command removes a directory no reviewer should be trusted with:
@@ -3025,12 +4981,16 @@ fn delegating_command(part: &str) -> bool {
 /// asks the user about these.
 #[must_use]
 fn critical_removal(part: &str, cwd: &Path) -> bool {
-    let words: Vec<&str> = part.split_whitespace().collect();
-    let Some((&head, args)) = words.split_first() else {
+    command_layers(part)
+        .iter()
+        .any(|words| removes_critical(words, cwd))
+}
+
+fn removes_critical(words: &[String], cwd: &Path) -> bool {
+    let Some((head, args)) = words.split_first() else {
         return false;
     };
-    let program = head.rsplit('/').next().unwrap_or(head);
-    if !matches!(program, "rm" | "rmdir") {
+    if !matches!(head.rsplit('/').next().unwrap_or(head), "rm" | "rmdir") {
         return false;
     }
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
@@ -3064,14 +5024,21 @@ fn critical_removal(part: &str, cwd: &Path) -> bool {
 /// or a publish cannot be undone or says nothing about what it destroys.
 #[must_use]
 fn destructive_command(part: &str) -> bool {
-    let words: Vec<&str> = part.split_whitespace().collect();
+    command_layers(part).iter().any(|words| {
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        destructive_words(&words)
+    })
+}
+
+fn destructive_words(words: &[&str]) -> bool {
     let Some((&head, args)) = words.split_first() else {
         return false;
     };
     // Deleting or overwriting what no undo reaches, or acting as another
     // account. `chmod`/`chown` are recoverable but open or lock files down.
+    // These system tools are themselves wherever they live: `/bin/rm`.
     if matches!(
-        head,
+        head.rsplit('/').next().unwrap_or(head),
         "rm" | "rmdir"
             | "unlink"
             | "shred"
@@ -3085,6 +5052,12 @@ fn destructive_command(part: &str) -> bool {
     ) {
         return true;
     }
+    // `git -C dir push`: the subcommand comes after git's own options.
+    let args = if head == "git" {
+        skip_git_globals(args)
+    } else {
+        args
+    };
     let sub = args.first().copied().unwrap_or("");
     match head {
         "git" => match sub {
@@ -3112,6 +5085,10 @@ fn destructive_command(part: &str) -> bool {
             ),
             _ => false,
         },
+        // `cargo add` and `cargo remove` only edit the manifest, which the
+        // repository gets back, and run nothing they fetch: a build does
+        // that, and a rule for it says so.
+        "cargo" if matches!(sub, "add" | "remove" | "rm") => false,
         // Installing, removing and publishing change what is on the machine
         // or put something on it from outside.
         "cargo" | "npm" | "pnpm" | "yarn" | "bun" | "uv" | "pip" | "pip3" => matches!(
@@ -3463,2683 +5440,7 @@ fn is_read_only_git(mut args: &[&str]) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-    use std::path::PathBuf;
-    use std::sync::{Arc, Mutex};
-
-    fn ctx() -> ToolContext {
-        ToolContext::new(PathBuf::from("/proj"))
-    }
-
-    fn call(name: &str, args: Value) -> ToolCall {
-        ToolCall {
-            id: "c".into(),
-            name: name.into(),
-            arguments: args,
-            extra_content: None,
-        }
-    }
-
-    fn bash(command: &str) -> ToolCall {
-        call("shell", json!({ "command": command }))
-    }
-
-    fn rules(toml_text: &str) -> PermissionRules {
-        toml::from_str(toml_text).unwrap()
-    }
-
-    /// Records requests and replays scripted answers.
-    struct Scripted {
-        answers: Vec<PermissionAnswer>,
-        asked: Arc<Mutex<Vec<PermissionRequest>>>,
-    }
-
-    impl PermissionPrompter for Scripted {
-        fn ask(&mut self, request: &PermissionRequest) -> PermissionAnswer {
-            self.asked.lock().unwrap().push(request.clone());
-            if self.answers.is_empty() {
-                PermissionAnswer::Deny
-            } else {
-                self.answers.remove(0)
-            }
-        }
-    }
-
-    fn hooks(
-        rules: PermissionRules,
-        answers: Vec<PermissionAnswer>,
-    ) -> (PermissionHooks, Arc<Mutex<Vec<PermissionRequest>>>) {
-        let asked = Arc::new(Mutex::new(Vec::new()));
-        let hooks = PermissionHooks::new(
-            rules,
-            Box::new(Scripted {
-                answers,
-                asked: asked.clone(),
-            }),
-        );
-        (hooks, asked)
-    }
-
-    #[test]
-    fn toml_shape_round_trips() {
-        let rules = rules(
-            r#"
-            mode = "edit"
-            [shell]
-            "git status*" = "allow"
-            "git push*" = "ask"
-            "rm -rf *" = "deny"
-            [edit]
-            "src/**" = "allow"
-            ".env" = "deny"
-            "#,
-        );
-        assert_eq!(rules.mode, Mode::Edit);
-        assert_eq!(
-            rules.evaluate("shell", "git push origin main"),
-            Some(Decision::Ask)
-        );
-        assert_eq!(rules.evaluate("edit", "src/lib.rs"), Some(Decision::Allow));
-        assert_eq!(rules.evaluate("edit", "README.md"), None);
-        let text = toml::to_string(&rules).unwrap();
-        assert_eq!(toml::from_str::<PermissionRules>(&text).unwrap(), rules);
-        assert_eq!(PermissionRules::default().mode, Mode::Auto);
-        // The earlier names still read.
-        assert_eq!(rules_of_mode("accept-edits"), Mode::Edit);
-        // `auto` is its own mode now, not a spelling of `all`.
-        assert_eq!(rules_of_mode("auto"), Mode::Auto);
-    }
-
-    fn rules_of_mode(mode: &str) -> Mode {
-        rules(&format!("mode = \"{mode}\"")).mode
-    }
-
-    #[test]
-    fn strictest_matching_rule_wins() {
-        let mut rules = PermissionRules::default();
-        rules.add("shell", "git *", Decision::Allow);
-        rules.add("shell", "git push*", Decision::Ask);
-        rules.add("shell", "*--force*", Decision::Deny);
-        assert_eq!(rules.evaluate("shell", "git status"), Some(Decision::Allow));
-        assert_eq!(
-            rules.evaluate("shell", "git push origin"),
-            Some(Decision::Ask)
-        );
-        assert_eq!(
-            rules.evaluate("shell", "git push --force"),
-            Some(Decision::Deny)
-        );
-    }
-
-    #[test]
-    fn wildcard_semantics() {
-        assert!(wildcard_match("src/**", "src/a/b.rs"));
-        assert!(wildcard_match("**/.env*", ".env"));
-        assert!(wildcard_match("**/.env*", "config/.env.local"));
-        assert!(!wildcard_match("**/.env*", "environment.rs"));
-        assert!(wildcard_match("cargo *", "cargo build --release"));
-        assert!(!wildcard_match("cargo *", "cargo"));
-        assert!(wildcard_match("cargo*", "cargo"));
-        assert!(wildcard_match("?.rs", "a.rs"));
-        assert!(wildcard_match("*", ""));
-    }
-
-    /// Every mode against every kind of call, with configured rules that
-    /// allow a command and an edit, and deny a secret: the table the
-    /// documentation gives.
-    #[test]
-    fn each_mode_decides_by_its_table() {
-        use Decision::{Allow, Ask, Deny};
-        let read_in = call("read", json!({ "path": "src/a.rs" }));
-        let read_out = call("read", json!({ "path": "/etc/passwd" }));
-        let web = call("fetch", json!({ "url": "https://docs.rs/x" }));
-        let edit_in = call("edit", json!({ "path": "src/a.rs" }));
-        let edit_out = call("write", json!({ "path": "/tmp/x" }));
-        let secret = call("edit", json!({ "path": ".env" }));
-        let look = bash("git status");
-        let build = bash("cargo build");
-        let other = bash("make install");
-        let mcp = call("fs__search", json!({ "query": "x" }));
-        let calls = [
-            &read_in, &read_out, &web, &edit_in, &edit_out, &secret, &look, &build, &other, &mcp,
-        ];
-        let table = [
-            (
-                Mode::Ask,
-                [Allow, Ask, Ask, Ask, Ask, Deny, Allow, Ask, Ask, Ask],
-            ),
-            (
-                Mode::Plan,
-                [Allow, Ask, Allow, Deny, Deny, Deny, Allow, Deny, Deny, Deny],
-            ),
-            (
-                Mode::Edit,
-                [Allow, Ask, Allow, Allow, Ask, Deny, Allow, Ask, Ask, Ask],
-            ),
-            (
-                Mode::Configured,
-                [Allow, Ask, Ask, Allow, Ask, Deny, Allow, Allow, Ask, Ask],
-            ),
-            (
-                Mode::All,
-                [
-                    Allow, Allow, Allow, Allow, Allow, Deny, Allow, Allow, Allow, Allow,
-                ],
-            ),
-        ];
-        for (mode, expected) in table {
-            let mut rules = PermissionRules {
-                mode,
-                ..Default::default()
-            };
-            rules.add("shell", "cargo *", Decision::Allow);
-            rules.add("edit", "src/**", Decision::Allow);
-            rules.add("edit", "**/.env*", Decision::Deny);
-            let (hooks, _) = hooks(rules, vec![]);
-            let got: Vec<Decision> = calls.iter().map(|c| hooks.decide(c, &ctx())).collect();
-            assert_eq!(got, expected, "{mode:?}");
-        }
-    }
-
-    /// Moving on a launched program asks no one outside plan mode; a launch
-    /// and an evaluation stay with the mode, and a rule still wins. Their
-    /// subject names what runs, so "allow always" trusts that command.
-    #[test]
-    fn debug_steps_go_through_and_launches_stay_with_the_mode() {
-        let step = call("debug", json!({ "action": "step_over" }));
-        let start = call(
-            "debug",
-            json!({ "action": "start", "command": "debug-server", "params": { "port": "1" } }),
-        );
-        let evaluate = call(
-            "debug",
-            json!({ "action": "evaluate", "expression": "f(\n1)" }),
-        );
-        for (mode, expected) in [
-            (Mode::Ask, [Decision::Allow, Decision::Ask, Decision::Ask]),
-            (Mode::Auto, [Decision::Allow, Decision::Ask, Decision::Ask]),
-            (Mode::Plan, [Decision::Deny, Decision::Deny, Decision::Deny]),
-        ] {
-            let (hooks, _) = hooks(
-                PermissionRules {
-                    mode,
-                    ..Default::default()
-                },
-                vec![],
-            );
-            let got = [&step, &start, &evaluate].map(|c| hooks.decide(c, &ctx()));
-            assert_eq!(got, expected, "{mode:?}");
-        }
-        let mut rules = PermissionRules {
-            mode: Mode::Configured,
-            ..Default::default()
-        };
-        rules.add("debug", "step_over", Decision::Deny);
-        rules.add("debug", "start debug-server", Decision::Allow);
-        let (hooks, _) = hooks(rules, vec![]);
-        assert_eq!(hooks.decide(&step, &ctx()), Decision::Deny);
-        assert_eq!(hooks.decide(&start, &ctx()), Decision::Allow);
-
-        assert_eq!(subject_of(&start, &ctx()), "start debug-server");
-        assert_eq!(
-            subject_of(
-                &call(
-                    "debug",
-                    json!({ "action": "start", "file": "/proj/app/main.py" })
-                ),
-                &ctx()
-            ),
-            "start app/main.py"
-        );
-        assert_eq!(subject_of(&evaluate, &ctx()), "evaluate f( 1)");
-        assert_eq!(subject_of(&step, &ctx()), "step_over");
-    }
-
-    #[test]
-    fn session_answers_count_in_every_mode_but_all() {
-        let mut rules = PermissionRules {
-            mode: Mode::Ask,
-            ..Default::default()
-        };
-        rules.add_session("shell", "make *", Decision::Allow);
-        rules.add_session("shell", "rm *", Decision::Deny);
-        let (hooks, _) = hooks(rules, vec![]);
-        let handle = hooks.mode_handle();
-        // `make *` is a broad pattern, yet in `auto` too an answer the user
-        // gave for the session holds.
-        for mode in [Mode::Ask, Mode::Edit, Mode::Configured, Mode::Auto] {
-            handle.set(mode);
-            assert_eq!(hooks.decide(&bash("make all"), &ctx()), Decision::Allow);
-            assert_eq!(hooks.decide(&bash("rm x"), &ctx()), Decision::Deny);
-        }
-        // Everything is allowed in `all` anyway; a session refusal is not a
-        // configured one.
-        handle.set(Mode::All);
-        assert_eq!(hooks.decide(&bash("rm x"), &ctx()), Decision::Allow);
-    }
-
-    #[test]
-    fn shell_commands_are_split_and_each_part_judged() {
-        let mut rules = PermissionRules::default();
-        rules.add("shell", "cargo *", Decision::Allow);
-        rules.add("shell", "git push*", Decision::Ask);
-        let (hooks, _) = hooks(rules, vec![]);
-        let decide = |cmd: &str| hooks.decide(&bash(cmd), &ctx());
-
-        assert_eq!(decide("cargo build"), Decision::Allow);
-        assert_eq!(decide("cargo build && cargo test"), Decision::Allow);
-        assert_eq!(
-            decide("cargo build && git status"),
-            Decision::Allow,
-            "git status is read-only"
-        );
-        assert_eq!(decide("cargo build && rm -rf target"), Decision::Ask);
-        assert_eq!(decide("cargo build; git push"), Decision::Ask);
-        assert_eq!(
-            decide("cargo run -- $(cat cmd)"),
-            Decision::Ask,
-            "substitution"
-        );
-        assert_eq!(decide("cargo run -- `cat cmd`"), Decision::Ask);
-        assert_eq!(
-            decide("echo 'a && b'"),
-            Decision::Allow,
-            "quotes are not separators"
-        );
-        assert_eq!(
-            decide("ls > out.txt"),
-            Decision::Ask,
-            "redirection is a write"
-        );
-        assert_eq!(decide("find . -name '*.rs'"), Decision::Allow);
-        assert_eq!(decide("find . -delete"), Decision::Ask);
-        assert_eq!(decide("git log | head"), Decision::Allow);
-        assert_eq!(
-            decide("env rm -rf ."),
-            Decision::Ask,
-            "env runs its command"
-        );
-        assert_eq!(decide("git branch -D main"), Decision::Ask);
-        assert_eq!(decide("git branch -vv"), Decision::Allow);
-        assert_eq!(
-            decide("if [ -f Cargo.toml ]; then cargo build; fi"),
-            Decision::Allow
-        );
-        assert_eq!(decide("[ -d target ] && cargo test"), Decision::Allow);
-        assert_eq!(decide("for f in a b; do echo $f; done"), Decision::Allow);
-        // The header is no part, but it tells what `$f` reads.
-        assert_eq!(decide("for f in a b; do cat $f; done"), Decision::Allow);
-        assert_eq!(decide("if true; then rm -rf x; fi"), Decision::Ask);
-        assert_eq!(
-            decide("for f in $(ls); do cat $f; done"),
-            Decision::Ask,
-            "substitution in a loop header"
-        );
-    }
-
-    #[test]
-    fn commands_run_through_a_back_door_are_not_look_only() {
-        let (hooks, _) = hooks(PermissionRules::default(), vec![]);
-        let decide = |cmd: &str| hooks.decide(&bash(cmd), &ctx());
-        for command in [
-            // bash 5.3, ksh93 and mksh run a command in `${ …; }`.
-            "echo ${ touch x; }",
-            "echo \"${ touch x; }\"",
-            "echo ${|touch x; }",
-            "cat <<EOF\n${ touch x; }\nEOF",
-            // An array subscript is arithmetic, which substitutes even what
-            // single quotes kept from the shell.
-            "test -v 'a[$(touch x)]'",
-            "[ -v 'a[$(touch x)]' ]",
-            "[[ 'a[$(touch x)]' -eq 0 ]]",
-            // Quotes and backslashes join an option back together.
-            "find . -del''ete",
-            "find . -de\\lete",
-            "find . '-exec' rm {} +",
-            "sort -'o' out in",
-            "rg --'pre'=sh x",
-        ] {
-            assert_eq!(decide(command), Decision::Ask, "{command}");
-        }
-        // A value set by an earlier command of a session, taken as code.
-        for command in [
-            "[[ $x -eq 0 ]]",
-            "[[ x -gt 3 ]]",
-            "[ \"$n\" -lt 2 ]",
-            "test 1 -ne \"$n\"",
-            "test -v \"$x\"",
-            "[[ -v $x ]]",
-            "[ -v 'a[i]' ]",
-            "echo ${x@P}",
-            "echo ${a[@]@P}",
-            "echo \"${!x}\"",
-            "echo ${a[i]}",
-            "echo ${a[$i]}",
-            "echo ${s:i}",
-            "echo ${s:0:n}",
-        ] {
-            assert_eq!(decide(command), Decision::Ask, "{command}");
-        }
-        for command in [
-            "[ 1 -eq 1 ]",
-            "[[ -10 -lt +3 ]]",
-            "[ -v HOME ]",
-            "[ -z \"$x\" ] && ls",
-            "echo ${a[0]} ${a[@]} ${a[*]} ${#a[@]}",
-            "echo ${s:1:2} ${s:-x} ${s:=y} ${s:+z}",
-        ] {
-            assert_eq!(decide(command), Decision::Allow, "{command}");
-        }
-        assert_eq!(decide("echo ${HOME} \"${PWD}\""), Decision::Allow);
-        assert_eq!(decide("[ -n \"${PWD}\" ] && ls"), Decision::Allow);
-        assert_eq!(decide("grep 'a[0-9]' src/x"), Decision::Allow);
-    }
-
-    fn ctx_in(shell: ShellSyntax) -> ToolContext {
-        ToolContext {
-            tool: crate::ToolTraits {
-                shell,
-                ..crate::ToolTraits::default()
-            },
-            ..ctx()
-        }
-    }
-
-    #[test]
-    fn a_fish_command_is_judged_as_fish_runs_it() {
-        let mut rules = PermissionRules::default();
-        rules.add("shell", "ls *", Decision::Allow);
-        rules.add("shell", "echo *", Decision::Allow);
-        rules.add("shell", "rm *", Decision::Deny);
-        let (hooks, _) = hooks(rules, vec![]);
-        let fish = ctx_in(ShellSyntax::Fish);
-        let decide = |cmd: &str| hooks.decide(&bash(cmd), &fish);
-        for command in [
-            // `(…)` substitutes in fish: no `allow` vouches for it.
-            "ls (touch x)",
-            "ls a(touch x)b",
-            "cat (ls)",
-            // `\'` keeps a fish string open past what POSIX takes for its end.
-            r"echo 'a\' b' ; touch x",
-            // An escape standing for another character.
-            r"find . \x2ddelete",
-            // What the reading cannot vouch for.
-            "switch $x; case a; touch a; end",
-            "cat <<EOF",
-        ] {
-            assert_eq!(decide(command), Decision::Ask, "{command}");
-        }
-        for command in [
-            "ls -la",
-            "git status; and git log -1",
-            "test -f Cargo.toml; or echo missing",
-            "for f in src/*.rs; wc -l $f; end",
-            "begin; ls; echo done; end",
-            "if test -d target; ls target; else; echo none; end",
-            "echo `ls` '(x)'",
-        ] {
-            assert_eq!(decide(command), Decision::Allow, "{command}");
-        }
-        assert_eq!(decide("ls; and rm -r x"), Decision::Deny);
-        assert_eq!(
-            hooks.decide(&bash("ls (touch x)"), &ctx()),
-            Decision::Allow,
-            "POSIX reads the parenthesis as text"
-        );
-        assert!(!is_read_only_call(&bash("ls (touch x)"), ShellSyntax::Fish));
-        assert!(!is_read_only_call(&bash("ls; end"), ShellSyntax::Fish));
-        assert!(is_read_only_call(&bash("ls; and pwd"), ShellSyntax::Fish));
-    }
-
-    #[test]
-    fn a_zsh_parenthesis_inside_a_command_may_run_code() {
-        let (hooks, _) = hooks(PermissionRules::default(), vec![]);
-        let zsh = ctx_in(ShellSyntax::Zsh);
-        let decide = |cmd: &str| hooks.decide(&bash(cmd), &zsh);
-        for command in [
-            "ls *(e:'touch x':)",
-            "ls (e:'touch x':)",
-            "echo =(touch x)",
-            "echo ${(e)x}",
-            "echo \"${(e)x}\"",
-            "cat <<EOF\n${(e)x}\nEOF",
-        ] {
-            assert_eq!(decide(command), Decision::Ask, "{command}");
-        }
-        assert_eq!(decide("ls src | wc -l"), Decision::Allow);
-        assert_eq!(decide("echo \"${HOME}\""), Decision::Allow);
-    }
-
-    #[test]
-    fn parts_resolve_their_program_from_the_directory_cd_left() {
-        let resolved = |command: &str| -> Vec<(String, bool)> {
-            shell_parts(command, Path::new("/proj"))
-                .into_iter()
-                .map(|p| (p.resolved, p.savable))
-                .collect()
-        };
-        // Outside the project: absolute; inside: project-relative.
-        assert_eq!(
-            resolved("cd /tmp && ./astro/bin/pip install x && cd /proj/src && ./tool -v"),
-            vec![
-                ("cd /tmp".to_string(), true),
-                ("/tmp/astro/bin/pip install x".to_string(), true),
-                ("cd /proj/src".to_string(), true),
-                ("src/tool -v".to_string(), true),
-            ]
-        );
-        // `pushd` and `popd` are followed too; a bare name stays as written.
-        assert_eq!(
-            resolved("pushd /opt && popd && ./x; make"),
-            vec![
-                ("pushd /opt".to_string(), true),
-                ("popd".to_string(), true),
-                ("x".to_string(), true),
-                ("make".to_string(), true),
-            ]
-        );
-        // A `cd` that cannot be followed leaves the directory unknown, and a
-        // relative program after it has no rule to be saved under.
-        for unknown in [
-            "cd $DIR && ./run",
-            "cd - && ./run",
-            "cd \"my dir\" && ./run",
-        ] {
-            let parts = resolved(unknown);
-            assert_eq!(parts[1], ("./run".to_string(), false), "{unknown}");
-        }
-        // A substitution is never saved either.
-        assert!(!resolved("echo $(date)")[0].1);
-    }
-
-    /// The command from a real session: it asked about `cd *`, the first
-    /// part, and asked again next time, since the rest stayed unanswered.
-    #[test]
-    fn a_compound_command_asks_about_each_part_left_and_remembers_each() {
-        let command = "cd /tmp && python3 -m venv astro && ./astro/bin/pip install -q pyswisseph 2>&1 | tail -3; ./astro/bin/python -c \"import swisseph;print(swisseph.version)\"";
-        let (mut hooks, asked) = hooks(
-            PermissionRules::default(),
-            vec![PermissionAnswer::AllowSession],
-        );
-        assert_eq!(
-            hooks.before_tool_call(&bash(command), &ctx()),
-            ToolDecision::Allow
-        );
-        let request = asked.lock().unwrap()[0].clone();
-        // `cd` and `tail` only look; the rest is asked about, each with its
-        // own rule, the programs resolved.
-        let patterns: Vec<String> = request
-            .parts
-            .iter()
-            .filter_map(|p| p.pattern.clone())
-            .collect();
-        assert_eq!(
-            patterns,
-            [
-                "python3 *",
-                "/tmp/astro/bin/pip *",
-                "/tmp/astro/bin/python *"
-            ]
-        );
-        assert_eq!(request.parts[0].text, "python3 -m venv astro");
-        assert!(request.can_remember());
-        // The same command, and another with the same programs, pass now.
-        assert_eq!(hooks.decide(&bash(command), &ctx()), Decision::Allow);
-        assert_eq!(
-            hooks.decide(&bash("cd /tmp/astro && ./bin/pip list"), &ctx()),
-            Decision::Allow
-        );
-        assert_eq!(asked.lock().unwrap().len(), 1);
-    }
-
-    #[test]
-    fn a_part_from_an_unknown_directory_is_answered_for_this_call_only() {
-        let (mut hooks, asked) = hooks(
-            PermissionRules::default(),
-            vec![PermissionAnswer::AllowSession],
-        );
-        hooks.before_tool_call(&bash("cd $BUILD && ./run"), &ctx());
-        let request = asked.lock().unwrap()[0].clone();
-        assert_eq!(request.parts.len(), 1);
-        assert_eq!(request.parts[0].pattern, None);
-        assert!(!request.can_remember());
-        // Nothing was recorded, so it asks again.
-        assert_eq!(
-            hooks.decide(&bash("cd $BUILD && ./run"), &ctx()),
-            Decision::Ask
-        );
-        // And a rule written for the text cannot vouch for it.
-        let mut rules = PermissionRules::default();
-        rules.add("shell", "./run*", Decision::Allow);
-        let (hooks, _) = super::tests::hooks(rules, vec![]);
-        assert_eq!(
-            hooks.decide(&bash("cd $BUILD && ./run"), &ctx()),
-            Decision::Ask
-        );
-    }
-
-    #[test]
-    fn pointing_a_stream_elsewhere_is_not_writing_a_file() {
-        for look in [
-            "ls 2>&1",
-            "rg TODO 2>/dev/null",
-            "ls 2> /dev/null",
-            "cat x &>/dev/null",
-            "echo hi >&2",
-            "cd /tmp",
-        ] {
-            assert!(is_read_only_command(look), "{look}");
-        }
-        for write in ["ls > out", "ls 2>err.txt", "echo x >> log", "cat x 2> err"] {
-            assert!(!is_read_only_command(write), "{write}");
-        }
-    }
-
-    /// The look-only list must not let through a command that writes or runs
-    /// another program through its arguments.
-    #[test]
-    fn arguments_that_write_or_run_disqualify_a_look_only_command() {
-        for look in [
-            "env",
-            "date",
-            "date +%F",
-            "sort -rn counts.txt",
-            "tree -L 2",
-            "uniq -c words.txt",
-            "rg TODO src",
-            "rg --pretty TODO",
-            "rg --pretty --hyperlink-format=default TODO",
-            "git log --oneline --one",
-            "file README.md",
-            "find . -name '*.rs' -print",
-            "git status",
-            "git diff --stat",
-            "git log --oneline -5",
-            "git branch",
-            "git branch -a -vv",
-            "git branch --list 'feat/*'",
-            "git branch --merged",
-            "git branch --sort=-committerdate --format=%(refname:short)",
-            "git remote",
-            "git remote -v",
-            "git remote show origin",
-            "git remote get-url origin",
-        ] {
-            assert!(is_read_only_command(look), "{look}");
-        }
-        for write in [
-            "env rm -rf .",
-            "env FOO=1 sh -c 'rm -rf .'",
-            "date -s 12:00",
-            "date --set=12:00",
-            "sort -o out.txt in.txt",
-            "sort -ro out.txt in.txt",
-            "sort --output=out.txt in.txt",
-            "tree -o listing.txt",
-            "tree -R -H .",
-            "uniq in.txt out.txt",
-            "rg --pre ./run.sh TODO",
-            "rg --pre=./run.sh TODO",
-            "rg --pre-glob '*.pdf' TODO",
-            "rg --hostname-bin=./name.sh --hyperlink-format=default TODO",
-            "rg --hostname-bin ./name.sh TODO",
-            "sort --compress-program=./run.sh big.txt",
-            "sort --compress-prog ./run.sh big.txt",
-            "sort --out=out.txt in.txt",
-            "git diff --out=patch.diff",
-            "git grep --open=vim foo",
-            "file -C -m magic",
-            "find . -fprint list.txt",
-            "find . -fls list.txt",
-            "find . -execdir rm {} +",
-            "find . -okdir rm {} ;",
-            "find . -fprintf list.txt %p",
-            "find . -fprint0 list.txt",
-            "find . -delete",
-            "git -c core.pager=./run.sh log",
-            "git --exec-path=./bin status",
-            "git --output=x diff",
-            "git diff --output=patch.diff",
-            "git log --output=log.txt",
-            "git branch feature",
-            "git branch -D feature",
-            "git branch --delete feature",
-            "git branch -m old new",
-            "git branch --set-upstream-to=origin/main",
-            "git remote add fork https://example.com/fork.git",
-            "git remote remove origin",
-            "git remote set-url origin https://example.com/x.git",
-            "git remote prune origin",
-            "git -C /tmp status",
-        ] {
-            assert!(!is_read_only_command(write), "{write}");
-        }
-    }
-
-    /// `sed` looks only while it prints: addresses with `p`, `l`, `=`, `q`,
-    /// `Q` or `d`; `git tag` only while it lists.
-    #[test]
-    fn a_printing_sed_and_a_listing_git_tag_are_look_only() {
-        for look in [
-            "sed -n '600,660p' crates/i18n/src/runtime.rs",
-            "sed -n 5p file",
-            "sed -n '1,40p;80,90p' a.rs",
-            "sed -n '/fn render/,/^}/p' src/main.rs",
-            "sed -n \"/struct Foo/,+0p\" x",
-            "sed -nE '$p'",
-            "sed '10q' notes.txt",
-            "sed -n -e 1p -e '$=' f",
-            "sed --quiet --expression=3,7p f",
-            "sed '/^#/d' config",
-            "git tag",
-            "git tag --sort=-v:refname",
-            "git tag -l 'v0.*'",
-            "git tag -n5 --list",
-            "git tag --contains=HEAD",
-            "git tag --merged main",
-            "git tag --sort -v:refname",
-            "git branch -a --no-merged main",
-            "git branch --merged main",
-            "git branch --sort -committerdate --format %(refname:short)",
-            "git branch --points-at HEAD",
-        ] {
-            assert!(is_read_only_command(look), "{look}");
-        }
-        for write in [
-            "sed -i 's/a/b/' f",
-            "sed -i.bak 1d f",
-            "sed -ni 1p f",
-            "sed --in-place 1d f",
-            "sed -I '' 1d f",
-            "sed 's/a/b/' f",
-            "sed -n '1w out.txt' f",
-            "sed -n '1p;w out' f",
-            "sed -f script.sed f",
-            "sed -n '1e date' f",
-            "sed -n \"${N}p\" f",
-            "sed -n '1,5{p}' f",
-            "sed",
-            "git tag v1.0",
-            "git tag -d v1.0",
-            "git tag -a v1 -m msg",
-            "git tag -f v1",
-            "git branch --merged main feature",
-            "git tag --contains HEAD v2",
-        ] {
-            assert!(!is_read_only_command(write), "{write}");
-        }
-    }
-
-    /// Git's reading subcommands are look-only; the forms of the same
-    /// subcommands that write, and `-c`, which can run a program, are not.
-    #[test]
-    fn reading_git_subcommands_are_look_only() {
-        for look in [
-            "git --no-pager log -3",
-            "git -P show HEAD:a.rs",
-            "git ls-tree HEAD src",
-            "git cat-file -p HEAD",
-            "git rev-list --count HEAD",
-            "git shortlog -sn",
-            "git describe --tags",
-            "git grep -n foo",
-            "git reflog",
-            "git reflog -5",
-            "git reflog show main",
-            "git stash list",
-            "git stash show -p",
-            "git worktree list",
-            "git merge-base HEAD main",
-            "git for-each-ref refs/tags",
-            "git show-ref",
-            "git name-rev HEAD",
-            "git count-objects -v",
-            "git cherry -v main",
-            "git range-diff a...b",
-            "git config --get user.email",
-            "git config -l",
-            "git config get user.name",
-            "git config user.email",
-            "git config --global user.email",
-        ] {
-            assert!(is_read_only_command(look), "{look}");
-        }
-        for write in [
-            "git -c core.pager=sh log",
-            "git -C ../other log",
-            "git --no-pager commit -m x",
-            "git grep -O foo",
-            "git grep --open-files-in-pager=vim foo",
-            "git reflog expire --all",
-            "git reflog delete HEAD@{1}",
-            "git stash",
-            "git stash drop",
-            "git stash pop",
-            "git worktree add ../x",
-            "git worktree remove ../x",
-            "git config user.email a@b",
-            "git config --unset user.email",
-            "git config --get x --add y",
-            "git config -e",
-            "git config set user.name x",
-            "git config --global user.email a@b",
-            "git config edit",
-            "git rev-list --output=f HEAD",
-        ] {
-            assert!(!is_read_only_command(write), "{write}");
-        }
-    }
-
-    /// Forge CLI commands (`gh`, `glab`, `tea`) that read are look-only;
-    /// those that change something, open a browser or send a raw request are
-    /// not.
-    #[test]
-    fn reading_forge_commands_are_look_only() {
-        for look in [
-            "gh issue list --state open --limit 30",
-            "gh issue view 60 --comments",
-            "gh pr list",
-            "gh pr view 12 --json title -q .title",
-            "gh pr diff 12",
-            "gh pr checks 12",
-            "gh run list -R termide/termide",
-            "gh run view 123 --log",
-            "gh release list",
-            "gh repo view",
-            "gh search issues crash",
-            "gh -R termide/termide issue list",
-            "gh issue list --state closed --limit 5",
-            "glab issue list",
-            "glab issue view 7 -c",
-            "glab mr view 3 -F json",
-            "glab mr diff 3",
-            "glab ci list",
-            "glab ci trace 991",
-            "glab release view v1",
-            "glab repo view -R group/proj",
-            "glab milestone list",
-            "tea issues",
-            "tea issues 5",
-            "tea issues list --state closed",
-            "tea i ls -o json",
-            "tea pulls",
-            "tea pr 12",
-            "tea pulls review-comments 12",
-            "tea repos owner/name",
-            "tea releases",
-            "tea notifications",
-            "tea comments list 5",
-            "tea actions runs logs 3",
-            "tea actions workflows list",
-            "tea whoami",
-        ] {
-            assert!(is_read_only_command(look), "{look}");
-        }
-        for write in [
-            "gh",
-            "gh issue create -t x",
-            "gh issue close 60",
-            "gh issue view 60 --web",
-            "gh pr merge 12",
-            "gh pr checkout 12",
-            "gh run rerun 123",
-            "gh run download 123",
-            "gh release create v1",
-            "gh repo clone a/b",
-            "gh api repos/a/b/issues -f title=x",
-            "gh auth status --show-token",
-            "gh -R a/b issue close 5",
-            "glab",
-            "glab api projects",
-            "glab issue close 7",
-            "glab issue view 7 --web",
-            "glab mr merge 3",
-            "glab mr approve 3",
-            "glab ci view",
-            "glab ci status",
-            "glab ci retry 991",
-            "glab release download v1",
-            "glab repo clone a/b",
-            "tea",
-            "tea api /repos",
-            "tea open",
-            "tea issues close 5",
-            "tea issues create -t x",
-            "tea pulls merge 12",
-            "tea pulls checkout 12",
-            "tea pulls clean 12",
-            "tea comments 5 hello",
-            "tea notifications read",
-            "tea times add 5 1h",
-            "tea actions runs delete 3",
-            "tea actions workflows dispatch ci",
-            "tea clone a/b",
-        ] {
-            assert!(!is_read_only_command(write), "{write}");
-        }
-    }
-
-    /// A refusal in plan mode names the part of a command that is not
-    /// look-only.
-    #[test]
-    fn a_plan_mode_refusal_names_what_is_not_look_only() {
-        let mut guard = PlanGuard::new(ModeHandle::new(Mode::Plan));
-        let reason = match guard.before_tool_call(
-            &call("shell", json!({ "command": "rg x src && sed -i 1d f" })),
-            &ctx(),
-        ) {
-            ToolDecision::Block { reason } => reason,
-            _ => panic!("refused"),
-        };
-        assert!(
-            reason.starts_with(&Refusals::default().plan_mode),
-            "{reason}"
-        );
-        assert!(
-            reason.ends_with("(not look-only: `sed -i 1d f`)"),
-            "{reason}"
-        );
-        let ToolDecision::Block { reason } =
-            guard.before_tool_call(&call("edit", json!({ "path": "f" })), &ctx())
-        else {
-            panic!("refused");
-        };
-        assert_eq!(reason, Refusals::default().plan_mode);
-    }
-
-    /// An inline script is one command, not the shell commands its lines
-    /// would be.
-    #[test]
-    fn an_inline_script_is_not_split_into_commands() {
-        let parts = |command: &str| split_shell(command).parts;
-        // A here-document's body is skipped, whatever it holds.
-        assert_eq!(
-            parts("python3 - <<'EOF'\nimport os; print(os.getcwd())\nif x | y:\n    pass\nEOF"),
-            vec!["python3 - <<'EOF'"]
-        );
-        // The commands after it are commands again.
-        assert_eq!(
-            parts("cat <<EOF > notes.txt\nsome; text\nEOF\nls -la"),
-            vec!["cat <<EOF > notes.txt", "ls -la"]
-        );
-        assert_eq!(
-            parts("cat <<-EOF\n\tbody\n\tEOF\npwd"),
-            vec!["cat <<-EOF", "pwd"]
-        );
-        // An escaped quote does not end a quoted script.
-        assert_eq!(
-            parts("python3 -c \"print(\\\"a; b\\\")\nx = 1 | 2\""),
-            vec!["python3 -c \"print(\\\"a; b\\\")\nx = 1 | 2\""]
-        );
-        assert_eq!(parts("echo a\\;b && ls"), vec!["echo a\\;b", "ls"]);
-        // A here-string is one word.
-        assert_eq!(parts("cat <<< \"a;b\""), vec!["cat <<< \"a;b\""]);
-        // An unquoted delimiter's body still expands a substitution; a quoted
-        // one's does not.
-        assert!(split_shell("cat <<EOF\n$(rm -rf x)\nEOF").has_substitution);
-        assert!(!split_shell("cat <<'EOF'\n$(rm -rf x)\nEOF").has_substitution);
-    }
-
-    #[test]
-    fn split_shell_details() {
-        let parsed = split_shell("a && b || c | d; e\nf");
-        assert_eq!(parsed.parts, vec!["a", "b", "c", "d", "e", "f"]);
-        assert!(!parsed.has_substitution);
-        let quoted = split_shell("echo \"x; $(id)\" && ls");
-        assert_eq!(quoted.parts, vec!["echo \"x; $(id)\"", "ls"]);
-        assert!(quoted.has_substitution);
-        assert_eq!(split_shell("   ").parts, vec![""]);
-    }
-
-    /// A look-only command that reads beyond the project asks, in the modes
-    /// where the `read` tool does, plan mode included, while one reading
-    /// inside it does not; a rule kept for it names the one command.
-    #[test]
-    fn look_only_commands_reading_outside_the_project_ask() {
-        let home = std::env::var("HOME").unwrap_or_default();
-        let outside = [
-            "cat /etc/passwd",
-            "head -n 5 ~/.ssh/id_rsa",
-            "cat ~",
-            "cat ~root/.profile",
-            "grep -r token /Users/someone",
-            "grep token ../other/.env",
-            "grep -e x /etc/hosts",
-            "rg secret ..",
-            "rg --ignore-file=/etc/x y",
-            "cat src/../../x",
-            "cat .*/x",
-            "cat {..,x}/y",
-            "tr a b < /etc/passwd",
-            "wc -l </etc/passwd",
-            "cat -- /etc/passwd",
-            "cat $HOME/.netrc",
-            "cd .. && ls",
-            "cd /etc && cat passwd",
-            "cd $X && ls",
-            "cd /tmp && git status",
-            "find / -name id_rsa",
-            "ls /",
-            "env",
-            "printenv",
-            "date -f /etc/shadow",
-        ];
-        let inside = [
-            "cat src/main.rs",
-            "cat /proj/src/main.rs",
-            "head -n 5 README.md",
-            "grep -rn /api/ src",
-            "grep -e /api/ src",
-            "rg '/etc/passwd' src",
-            "rg -g '!/target' TODO",
-            "sed -n '/^fn/p' src/lib.rs",
-            "ls",
-            "ls -la src",
-            "git log --oneline -5",
-            "cat < README.md",
-            "grep x 2>/dev/null",
-            "cat /dev/null",
-            "cd src && cat lib.rs",
-            "echo $HOME",
-            "pwd",
-            "printenv PATH",
-            "cd /tmp && echo hi | tail -3",
-        ];
-        for mode in [
-            Mode::Ask,
-            Mode::Plan,
-            Mode::Edit,
-            Mode::Configured,
-            Mode::Auto,
-        ] {
-            let (hooks, _) = hooks(
-                PermissionRules {
-                    mode,
-                    ..PermissionRules::default()
-                },
-                vec![],
-            );
-            for command in outside {
-                if home.is_empty() && command.contains('~') {
-                    continue;
-                }
-                assert_eq!(
-                    hooks.decide(&bash(command), &ctx()),
-                    Decision::Ask,
-                    "{mode:?} {command}"
-                );
-                // Still look-only: plan mode lets it reach the question.
-                assert!(
-                    is_read_only_call(&bash(command), ShellSyntax::Posix),
-                    "{command}"
-                );
-            }
-            for command in inside {
-                assert_eq!(
-                    hooks.decide(&bash(command), &ctx()),
-                    Decision::Allow,
-                    "{mode:?} {command}"
-                );
-            }
-        }
-        let (all, _) = hooks(rules("mode = \"all\""), vec![]);
-        assert_eq!(
-            all.decide(&bash("cat /etc/passwd"), &ctx()),
-            Decision::Allow
-        );
-
-        let (hooks, asked) = hooks(rules("mode = \"configured\""), vec![]);
-        let mut hooks = hooks.with_persist(Box::new(|_, _, _, _| {}));
-        hooks.before_tool_call(&bash("cat /etc/hosts"), &ctx());
-        let request = asked.lock().unwrap()[0].clone();
-        assert_eq!(request.patterns(), vec!["cat /etc/hosts"]);
-    }
-
-    /// A `$` expands only before a name, a parameter, a brace, a parenthesis
-    /// or a bracket (and outside double quotes before a quote, `$'…'` being a
-    /// quote of its own); anywhere else it is a plain character, so a pattern
-    /// anchored with `$` is no variable whose value cannot be seen.
-    #[test]
-    fn a_dollar_that_expands_nothing_is_no_variable() {
-        let words = |part: &str| shell_words(part);
-        assert_eq!(
-            words("rg \"foo$\" src"),
-            Some(vec!["rg".into(), "foo$".into(), "src".into()])
-        );
-        assert_eq!(
-            words("grep a$ x"),
-            Some(vec!["grep".into(), "a$".into(), "x".into()])
-        );
-        assert_eq!(
-            words("echo $ \"$\""),
-            Some(vec!["echo".into(), "$".into(), "$".into()])
-        );
-        assert_eq!(
-            words("sed 's/x$//'"),
-            Some(vec!["sed".into(), "s/x$//".into()])
-        );
-        assert_eq!(
-            words("echo \"a$'\""),
-            Some(vec!["echo".into(), "a$'".into()])
-        );
-        for expanding in [
-            "cat $HOME/x",
-            "cat \"$HOME\"",
-            "cat ${HOME}/x",
-            "cat $1",
-            "cat \"$@\"",
-            "cat $_x",
-            "cat $$",
-            "cat $(ls)",
-            "cat \"$(ls)\"",
-            "cat $[1]",
-            "cat $'\\x2e\\x2e/x'",
-            "cat $\"x\"",
-        ] {
-            assert_eq!(words(expanding), None, "{expanding}");
-        }
-
-        let (hooks, _) = hooks(rules("mode = \"edit\""), vec![]);
-        for command in [
-            "rg \"foo$\" src",
-            "rg 'foo$' src",
-            "grep \"a$\" src/lib.rs",
-            "grep -rn 'end$' src",
-            "sed -n \"/x$/p\" src/lib.rs",
-        ] {
-            assert_eq!(
-                hooks.decide(&bash(command), &ctx()),
-                Decision::Allow,
-                "{command}"
-            );
-        }
-        for command in ["cat $HOME/x", "cat \"${HOME}/x\"", "cat $'\\x2e\\x2e/x'"] {
-            assert_eq!(
-                hooks.decide(&bash(command), &ctx()),
-                Decision::Ask,
-                "{command}"
-            );
-        }
-    }
-
-    /// A `for` loop over words that each name a path inside the project lets
-    /// its variable stand for them in a look-only read; a variable bound any
-    /// other way, or one the line could change, still asks.
-    #[test]
-    fn loop_variables_over_paths_in_the_project_read_inside_it() {
-        let (hooks, _) = hooks(rules("mode = \"edit\""), vec![]);
-        let inside = [
-            "for f in *.rs src/*.toml; do wc -l $f; done",
-            "for f in a b c; do cat $f; done",
-            "for f in a b c; do cat ${f}; done",
-            "for f in a b c; do cat \"$f\"; done",
-            "for f in a b\ndo\n  head -n 3 src/$f.rs\ndone",
-            "for f in src/*.rs; do grep -n TODO $f | head -5; done",
-            "for d in src docs; do ls $d; done",
-            "for p in foo bar; do rg $p src; done",
-            "for f in a b; do for g in c d; do cat $f/$g; done; done",
-            "for f in a; do wc -l < $f; done",
-            "cd src && for f in *.rs; do cat $f; done",
-            "for f in /proj/src/a; do cat $f; done",
-            "for f in a; do cat $f; done; for f in b; do cat $f; done",
-        ];
-        for command in inside {
-            assert_eq!(
-                hooks.decide(&bash(command), &ctx()),
-                Decision::Allow,
-                "{command}"
-            );
-        }
-        let home = std::env::var("HOME").unwrap_or_default();
-        let outside = [
-            // A word outside the project, or one that could become one.
-            "for f in ~/*; do cat $f; done",
-            "for f in /etc/passwd; do cat $f; done",
-            "for f in a ../b; do cat $f; done",
-            "for f in .*; do cat $f; done",
-            "for f in --files-from=x; do wc $f; done",
-            "for f in 'a b' c; do cat $f; done",
-            // A list that cannot be seen.
-            "for f in $(ls ~); do cat $f; done",
-            "for f in `ls ~`; do cat $f; done",
-            "for f in $LIST; do cat $f; done",
-            "for f; do cat $f; done",
-            "while read f; do cat $f; done < list",
-            "ls | while read f; do cat $f; done",
-            // The value goes out, or another variable is read.
-            "for f in a; do cat /etc/$f; done",
-            "for f in a; do cat ../$f; done",
-            "for f in a; do cat $g; done",
-            "for f in a; do cat $HOME/$f; done",
-            "for f in a; do cat ${f:-/etc/passwd}; done",
-            "for f in a; do cat ${f}x; cat $SECRET_FILE; done",
-            // Something on the line can give it another value.
-            "for f in a; do f=/etc/passwd; cat $f; done",
-            "for f in a; do echo ${f:=x}; cat $f; done",
-            "for f in a; do read f; cat $f; done",
-            "g() { f=/etc/passwd; }; for f in a; do g; cat $f; done",
-            "for f in a; do cd /etc; cat $f; done",
-            "for f in a; do cat $f; cd ..; done",
-            "IFS=/; for f in a/b; do cat $f; done",
-            // The loop is over: the variable keeps its last value unseen.
-            "for f in a; do echo $f; done; cat $f",
-            "cat $HOME/x",
-        ];
-        for command in outside {
-            if home.is_empty() && command.contains('~') {
-                continue;
-            }
-            assert_eq!(
-                hooks.decide(&bash(command), &ctx()),
-                Decision::Ask,
-                "{command}"
-            );
-        }
-
-        let values = |command: &str| -> Vec<Vec<(String, Vec<ShellWord>)>> {
-            shell_parts(command, Path::new("/proj"))
-                .into_iter()
-                .map(|p| p.loop_values)
-                .collect()
-        };
-        let bound = |name: &str, words: &[&str]| {
-            (
-                name.to_string(),
-                words.iter().map(|w| ShellWord::literal(*w)).collect(),
-            )
-        };
-        assert_eq!(
-            values("for f in a 'b c'; do cat $f; done; ls"),
-            vec![vec![bound("f", &["a", "b c"])], vec![]]
-        );
-        // A `while` inside is a loop of its own, closed by its own `done`.
-        assert_eq!(
-            values("for f in a; do while true; do cat $f; done; wc $f; done"),
-            vec![
-                vec![bound("f", &["a"])],
-                vec![bound("f", &["a"])],
-                vec![bound("f", &["a"])]
-            ]
-        );
-        assert_eq!(
-            values("for f in a; do while read g; do cat $f; done; done"),
-            vec![vec![], vec![]]
-        );
-    }
-
-    /// A symlink in the project leading out of it carries a look-only read
-    /// out too.
-    #[cfg(unix)]
-    #[test]
-    fn a_look_only_read_through_a_symlink_out_of_the_project_asks() {
-        let outside = tempfile::tempdir().unwrap();
-        let project = tempfile::tempdir().unwrap();
-        std::fs::write(outside.path().join("secret"), "x").unwrap();
-        std::fs::write(project.path().join("notes"), "x").unwrap();
-        std::os::unix::fs::symlink(outside.path(), project.path().join("docs")).unwrap();
-        let ctx = ToolContext::new(project.path().to_path_buf());
-        let (hooks, _) = hooks(rules("mode = \"edit\""), vec![]);
-        for command in ["cat docs/secret", "cd docs && cat secret", "cd docs && ls"] {
-            assert_eq!(
-                hooks.decide(&bash(command), &ctx),
-                Decision::Ask,
-                "{command}"
-            );
-        }
-        assert_eq!(hooks.decide(&bash("cat notes"), &ctx), Decision::Allow);
-    }
-
-    /// A glob in a look-only command reads what it matches, as the shell
-    /// expands it: a symlink out of the project among the matches asks.
-    #[cfg(unix)]
-    #[test]
-    fn a_glob_matching_a_symlink_out_of_the_project_asks() {
-        use std::os::unix::fs::symlink;
-        let outside = tempfile::tempdir().unwrap();
-        let project = tempfile::tempdir().unwrap();
-        let root = project.path();
-        std::fs::write(outside.path().join("secret"), "x").unwrap();
-        std::fs::write(root.join("notes"), "x").unwrap();
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(root.join("src/a.rs"), "x").unwrap();
-        symlink(outside.path(), root.join("docs")).unwrap();
-        symlink(outside.path().join("secret"), root.join("src/lnk")).unwrap();
-        // A dotfile matches only a pattern naming its dot.
-        std::fs::create_dir_all(root.join("hid")).unwrap();
-        std::fs::write(root.join("hid/plain"), "x").unwrap();
-        symlink(outside.path().join("secret"), root.join("hid/.out")).unwrap();
-        // A match that would be taken for an option.
-        std::fs::create_dir_all(root.join("opt")).unwrap();
-        std::fs::write(root.join("opt/-n"), "x").unwrap();
-        // More matches than are judged one by one.
-        std::fs::create_dir_all(root.join("many")).unwrap();
-        for i in 0..=MAX_GLOB_MATCHES {
-            std::fs::write(root.join(format!("many/{i}")), "").unwrap();
-        }
-        let ctx = ToolContext::new(root.to_path_buf());
-        let (hooks, _) = hooks(rules("mode = \"edit\""), vec![]);
-        let absolute = format!("cat {}/d*/secret", root.display());
-        let unknown_dir = format!("cd $X && cat {}/src/*", root.display());
-        for command in [
-            "cat *",
-            "cat d*",
-            "head */secret",
-            "cat ?ocs/secret",
-            "cat [d]ocs/secret",
-            "cat [^n]ocs/secret",
-            "cat **/secret",
-            "cat src/*",
-            "cat src/l?k",
-            "cat \"src\"/*",
-            "cd src && cat *",
-            "wc -l <src/l*",
-            "wc -l < src/l*",
-            "for f in *; do cat $f; done",
-            "for f in src/*; do cat $f; done",
-            "for f in s; do cat ${f}rc/*; done",
-            "cat hid/.*",
-            "cd opt && cat *",
-            "cat many/*",
-            "for f in many/*; do cat $f; done",
-            &absolute,
-            &unknown_dir,
-        ] {
-            assert_eq!(
-                hooks.decide(&bash(command), &ctx),
-                Decision::Ask,
-                "{command}"
-            );
-        }
-        for command in [
-            "cat no*",
-            "cat src/*.rs",
-            "cat hid/*",
-            "cat opt/*",
-            "cat '*'",
-            "cat \"d*\"",
-            "cat d\\*",
-            "cat *.zzz",
-            "ls n?tes",
-            "grep -n x src/[a]*",
-            "for f in src/*.rs; do cat $f; done",
-            "wc -l <n*",
-            "ls many",
-            "echo many/*",
-            "for f in many/*; do echo $f; done",
-        ] {
-            assert_eq!(
-                hooks.decide(&bash(command), &ctx),
-                Decision::Allow,
-                "{command}"
-            );
-        }
-
-        let words = |part: &str| globbing_words(part, &[]).unwrap();
-        assert_eq!(
-            words("cat 'a*'b* \"[x]\"? c***d [^z]")[1..],
-            [
-                ShellWord {
-                    text: "a*b*".into(),
-                    glob: Some("a[*]b*".into())
-                },
-                ShellWord {
-                    text: "[x]?".into(),
-                    glob: Some("[[]x[]]?".into())
-                },
-                ShellWord {
-                    text: "c***d".into(),
-                    glob: Some("c*d".into())
-                },
-                ShellWord {
-                    text: "[^z]".into(),
-                    glob: Some("[!z]".into())
-                },
-            ]
-        );
-        assert_eq!(words("cat \\*")[1], ShellWord::literal("*"));
-    }
-
-    /// A loop that changes directory reads its second turn somewhere else,
-    /// so its body and what follows it run in an unknown directory.
-    #[test]
-    fn a_loop_that_changes_directory_leaves_it_unknown() {
-        let (hooks, _) = hooks(rules("mode = \"edit\""), vec![]);
-        for command in [
-            "for x in a b; do cat src/lib.rs; cd ..; done",
-            "for x in a b; do cd ..; done; cat src/lib.rs",
-            "while true; do ls; cd ..; done",
-            "until false; do pushd ..; done; ls",
-            "select x in a b; do cat f; cd sub; done",
-            "for x in a; do for y in b; do cat f; done; cd ..; done",
-            "pushd src; for x in a b; do popd; done; popd; cat f",
-            "while cd ..; do cat f; done",
-            "for x in a b; do cd ..; done; cd src && cat f",
-        ] {
-            assert_eq!(
-                hooks.decide(&bash(command), &ctx()),
-                Decision::Ask,
-                "{command}"
-            );
-        }
-        for command in [
-            // No directory change in the loop, or an absolute one after it.
-            "for x in a b; do cat src/lib.rs; done; cat f",
-            "for x in a b; do cd ..; done; cd /proj && cat f",
-            "cd src; for f in a b; do cat $f; done",
-        ] {
-            assert_eq!(
-                hooks.decide(&bash(command), &ctx()),
-                Decision::Allow,
-                "{command}"
-            );
-        }
-        let dirs: Vec<_> = shell_parts(
-            "cd src; for x in a; do ls; cd ..; done; cat f",
-            Path::new("/proj"),
-        )
-        .into_iter()
-        .map(|p| p.dir)
-        .collect();
-        assert_eq!(dirs, vec![Some(PathBuf::from("/proj")), None, None, None]);
-    }
-
-    /// The tree walks that follow symlinks can be led out of the project by
-    /// one inside it, so they ask wherever an outside read asks.
-    #[test]
-    fn a_tree_walk_following_symlinks_asks() {
-        let (edit, _) = hooks(rules("mode = \"edit\""), vec![]);
-        let (plan, _) = hooks(rules("mode = \"plan\""), vec![]);
-        let (all, _) = hooks(rules("mode = \"all\""), vec![]);
-        for command in [
-            "rg -L foo",
-            "rg --follow foo src",
-            "rg -iL foo",
-            "grep -R foo .",
-            "grep -rnR foo src",
-            "grep --dereference-recursive foo",
-            "find -L . -name x",
-            "find -H src",
-            "find -HL .",
-            "find . -follow -name x",
-            "ls -L src",
-            "ls -laL",
-            "ls --dereference",
-            "du -L",
-            "du -shL src",
-            "du --dereference .",
-            "tree -l",
-            "tree -al src",
-        ] {
-            assert_eq!(
-                edit.decide(&bash(command), &ctx()),
-                Decision::Ask,
-                "{command}"
-            );
-            assert_eq!(
-                plan.decide(&bash(command), &ctx()),
-                Decision::Ask,
-                "{command}"
-            );
-            assert_eq!(
-                all.decide(&bash(command), &ctx()),
-                Decision::Allow,
-                "{command}"
-            );
-        }
-        for command in [
-            "rg foo",
-            "grep -rn foo src",
-            "find . -name x",
-            "find -P .",
-            "ls -la src",
-            "du -sh",
-            "tree -L 2",
-        ] {
-            assert_eq!(
-                edit.decide(&bash(command), &ctx()),
-                Decision::Allow,
-                "{command}"
-            );
-        }
-    }
-
-    /// A backquote closes the substitution it opened, so the separators
-    /// after it split the line again and a removal behind it is seen.
-    #[test]
-    fn a_closing_backquote_ends_its_substitution() {
-        let parsed = split_shell("echo `true`; rm -rf ~");
-        assert_eq!(parsed.parts, vec!["echo `true`", "rm -rf ~"]);
-        assert_eq!(parsed.substituted, vec![true, false]);
-        assert_eq!(
-            split_shell("a `b; c` && d `e && f`").parts,
-            vec!["a `b; c`", "d `e && f`"]
-        );
-        assert_eq!(
-            split_shell("a $(b `c; d` e; f) ; g").parts,
-            vec!["a $(b `c; d` e; f)", "g"]
-        );
-        assert_eq!(
-            split_shell("a `b $(c; d)` ; e").parts,
-            vec!["a `b $(c; d)`", "e"]
-        );
-        let home = std::env::var("HOME").unwrap_or_default();
-        if !home.is_empty() {
-            let parts = shell_parts("echo `true`; rm -rf ~", Path::new("/proj"));
-            assert!(parts
-                .iter()
-                .any(|p| critical_removal(&p.text, Path::new("/proj"))));
-        }
-    }
-
-    /// A lone `&` backgrounds a command and starts the next, so each side
-    /// is judged on its own; the `&` of a redirection splits nothing.
-    #[test]
-    fn a_background_ampersand_separates_commands() {
-        let parts = |command: &str| split_shell(command).parts;
-        assert_eq!(
-            parts("ls & touch /tmp/pwned"),
-            vec!["ls", "touch /tmp/pwned"]
-        );
-        assert_eq!(parts("sleep 5 &"), vec!["sleep 5"]);
-        assert_eq!(parts("a&b"), vec!["a", "b"]);
-        assert_eq!(parts("cargo test 2>&1"), vec!["cargo test 2>&1"]);
-        assert_eq!(parts("ls >&2 && pwd"), vec!["ls >&2", "pwd"]);
-        assert_eq!(parts("ls &>/dev/null"), vec!["ls &>/dev/null"]);
-        assert_eq!(parts("ls &>> log"), vec!["ls &>> log"]);
-        assert_eq!(parts("cat <&3"), vec!["cat <&3"]);
-        assert_eq!(parts("make |& tee log"), vec!["make", "tee log"]);
-        assert_eq!(parts("echo 'a & b' \\& c"), vec!["echo 'a & b' \\& c"]);
-
-        // Each side earns its own verdict, in plan mode and under an allow
-        // rule for the first side.
-        let (plan, _) = hooks(rules("mode = \"plan\""), vec![]);
-        assert_eq!(
-            plan.decide(&bash("ls & touch /tmp/pwned"), &ctx()),
-            Decision::Deny
-        );
-        let mut configured = rules("mode = \"configured\"");
-        configured.add("shell", "cargo test*", Decision::Allow);
-        let (configured, _) = hooks(configured, vec![]);
-        assert_eq!(
-            configured.decide(&bash("cargo test & rm -rf src"), &ctx()),
-            Decision::Ask
-        );
-    }
-
-    /// The shell's reserved words are not commands: the part is the command
-    /// after them, and closing words and loop headers run nothing.
-    #[test]
-    fn shell_keywords_are_not_commands() {
-        let parts = |command: &str| split_shell(command).parts;
-        assert_eq!(
-            parts("if [ -f Cargo.toml ]; then cargo build; else echo no; fi"),
-            vec!["[ -f Cargo.toml ]", "cargo build", "echo no"]
-        );
-        assert_eq!(
-            parts("for f in *.rs; do\n  wc -l \"$f\"\ndone"),
-            vec!["wc -l \"$f\""]
-        );
-        assert_eq!(
-            parts("while ! grep -q ready log; do sleep 1; done"),
-            vec!["grep -q ready log", "sleep 1"]
-        );
-        assert_eq!(parts("{ ls; } 2>&1"), vec!["ls"]);
-        assert_eq!(parts("time cargo test"), vec!["cargo test"]);
-        // A closing word that writes stays to be judged.
-        assert_eq!(
-            parts("for f in a; do cat $f; done > out"),
-            vec!["cat $f", "done > out"]
-        );
-        // A substitution in a header still marks the line.
-        assert!(split_shell("for f in $(rm -rf x); do echo $f; done").has_substitution);
-    }
-
-    /// A substitution asks about the part that carries it, not about the
-    /// parts beside it: a session of read commands should not be listed as
-    /// seven grants because one of them expanded `$(…)`.
-    #[test]
-    fn a_substitution_asks_about_its_own_part_only() {
-        let mut rules = PermissionRules::default();
-        rules.add("shell", "cd *", Decision::Allow);
-        rules.add("shell", "ls *", Decision::Allow);
-        rules.add("shell", "echo *", Decision::Allow);
-        rules.add("shell", "head *", Decision::Allow);
-        let (hooks, _) = hooks(rules, vec![]);
-
-        let CommandVerdict {
-            decision: verdict,
-            asked,
-            ..
-        } = hooks.judge_command("cd x && ls && echo hi && tail -1 f", &ctx());
-        assert_eq!(verdict, Decision::Allow, "no part expands");
-        assert!(asked.is_empty());
-
-        let CommandVerdict {
-            decision: verdict,
-            asked,
-            ..
-        } = hooks.judge_command("cd x && ls && echo $(date) && head -1 f", &ctx());
-        assert_eq!(verdict, Decision::Ask);
-        // Only the expanding part is asked about, and it has no rule to keep.
-        let texts: Vec<&str> = asked.iter().map(|p| p.text.as_str()).collect();
-        assert_eq!(texts, ["echo $(date)"]);
-        assert!(asked[0].pattern.is_none());
-
-        // The parts a rule covers pass even when a neighbour substitutes.
-        let verdict = hooks
-            .judge_command("ls 2>/dev/null && wc -l f", &ctx())
-            .decision;
-        assert_eq!(verdict, Decision::Allow);
-        let CommandVerdict {
-            decision: verdict,
-            asked,
-            ..
-        } = hooks.judge_command("ls $(pwd)", &ctx());
-        assert_eq!(verdict, Decision::Ask, "the substituting part asks");
-        assert_eq!(asked.len(), 1);
-    }
-
-    /// A loop header that expands is still run, so it marks the command it
-    /// hands its words to.
-    #[test]
-    fn a_substitution_in_a_dropped_header_marks_the_command_it_feeds() {
-        let (hooks, _) = hooks(PermissionRules::default(), vec![]);
-        let parsed = split_shell("for f in $(rm -rf x); do echo $f; done");
-        assert!(parsed.has_substitution);
-        // The header is not a command, and the operators inside `$(…)` are
-        // not separators either, so `rm -rf x` is no part of its own: it is
-        // never offered the pattern `rm *`. What runs is the body, marked by
-        // the expansion the dropped header hands it.
-        assert_eq!(parsed.parts, ["echo $f"]);
-        assert_eq!(parsed.substituted, [true]);
-        assert_eq!(
-            hooks.decide(&bash("for f in $(ls); do cat $f; done"), &ctx()),
-            Decision::Ask
-        );
-    }
-
-    /// "Allow always" is on offer only for the one command whose rule states
-    /// enough to trust: a bundle, a destructive command and a command that
-    /// runs some other program leave no rule behind.
-    #[test]
-    fn always_is_offered_only_for_a_bounded_routine_command() {
-        let (hooks, asked) = hooks(
-            PermissionRules::default(),
-            vec![PermissionAnswer::AllowOnce; 40],
-        );
-        let mut hooks = hooks.with_persist(Box::new(|_, _, _, _| {}));
-        let mut offered = |command: &str| -> bool {
-            hooks.before_tool_call(&bash(command), &ctx());
-            asked.lock().unwrap().last().unwrap().can_persist
-        };
-
-        // Bounded and reversible: on offer.
-        for c in [
-            "npm test",
-            "cargo build --release",
-            "cargo nextest run",
-            "git commit -m x",
-            "git checkout main",
-            "touch newfile",
-            "mkdir -p out",
-            "git stash push -m wip",
-        ] {
-            assert!(offered(c), "{c} should be persistable");
-        }
-        // Destructive: no rule, and no session grant either.
-        for c in [
-            "rm -rf target",
-            "sudo apt install x",
-            "git push",
-            "git push --force",
-            "git clean -fdx",
-            "git reset --hard",
-            "git stash clear",
-            "git branch -D old",
-            "cargo publish",
-            "cargo install ripgrep",
-            "cargo add serde",
-            "dd if=x of=/dev/disk9",
-            "kubectl delete pod x",
-            "docker rm x",
-            "gh issue close 1",
-            "chmod 777 bin",
-        ] {
-            assert!(!offered(c), "{c} must not be persistable");
-        }
-        // Running some other program: the rule would vouch for what it runs.
-        for c in [
-            "env rm x",
-            "xargs rm",
-            "timeout 5 evil",
-            "sh red.sh",
-            "./deploy.sh",
-            "python3 -c \"import os\"",
-            "make install",
-            "nix run github:a/b",
-        ] {
-            assert!(!offered(c), "{c} runs a program the rule cannot name");
-        }
-        // A bundle answered as one is never a blanket rule.
-        assert!(!offered("cargo build && cargo test"));
-        assert!(!offered("make && make install"));
-    }
-
-    /// A destructive call allowed "for the session" stands for this call only:
-    /// nothing is remembered, so the next one asks again.
-    #[test]
-    fn a_session_answer_for_a_destructive_command_remembers_nothing() {
-        let persisted = Arc::new(Mutex::new(Vec::new()));
-        let sink = persisted.clone();
-        let (hooks, _) = hooks(
-            PermissionRules::default(),
-            vec![PermissionAnswer::AllowSession],
-        );
-        let mut hooks = hooks.with_persist(Box::new(move |tool, pattern, decision, scope| {
-            sink.lock()
-                .unwrap()
-                .push((tool.to_string(), pattern.to_string(), decision, scope));
-        }));
-        assert_eq!(
-            hooks.before_tool_call(&bash("rm -rf target"), &ctx()),
-            ToolDecision::Allow
-        );
-        assert!(persisted.lock().unwrap().is_empty());
-        assert_eq!(hooks.rules().evaluate("shell", "rm x"), None);
-        assert_eq!(hooks.rules().evaluate_session("shell", "rm x"), None);
-        assert_eq!(hooks.decide(&bash("rm -rf target"), &ctx()), Decision::Ask);
-    }
-
-    /// Denying for the session stays on offer for a destructive command: it
-    /// trusts nothing, so it can be remembered even when allowing cannot.
-    #[test]
-    fn a_destructive_command_can_still_be_denied_for_the_session() {
-        let (hooks, asked) = hooks(
-            PermissionRules::default(),
-            vec![PermissionAnswer::AllowOnce, PermissionAnswer::DenySession],
-        );
-        let mut hooks = hooks.with_persist(Box::new(|_, _, _, _| {}));
-        assert_eq!(
-            hooks.before_tool_call(&bash("rm -rf target"), &ctx()),
-            ToolDecision::Allow
-        );
-        assert!(!asked.lock().unwrap()[0].can_allow_session);
-        assert!(asked.lock().unwrap()[0].can_remember());
-        assert_eq!(
-            hooks.before_tool_call(&bash("rm -rf target"), &ctx()),
-            ToolDecision::Block {
-                reason: "denied by the user for this session".into()
-            }
-        );
-        assert_eq!(hooks.decide(&bash("rm -rf target"), &ctx()), Decision::Deny);
-    }
-
-    /// A whole-command `ask` rule over parts that are all look-only asks
-    /// with no part listed and no rule to keep, instead of panicking.
-    #[test]
-    fn a_whole_command_ask_over_look_only_parts_asks_without_parts() {
-        let (hooks, asked) = hooks(
-            rules(
-                r#"
-                mode = "configured"
-                [shell]
-                "*&&*" = "ask"
-                "#,
-            ),
-            vec![PermissionAnswer::AllowAlways],
-        );
-        let persisted = Arc::new(Mutex::new(Vec::new()));
-        let sink = persisted.clone();
-        let mut hooks = hooks.with_persist(Box::new(move |tool, pattern, _, _| {
-            sink.lock()
-                .unwrap()
-                .push((tool.to_string(), pattern.to_string()));
-        }));
-        assert_eq!(
-            hooks.before_tool_call(&bash("ls && pwd"), &ctx()),
-            ToolDecision::Allow
-        );
-        let asked = asked.lock().unwrap();
-        assert_eq!(asked.len(), 1);
-        assert!(asked[0].parts.is_empty());
-        assert!(!asked[0].can_persist);
-        assert!(persisted.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn prompt_answers_drive_grants_and_persistence() {
-        let persisted = Arc::new(Mutex::new(Vec::new()));
-        let sink = persisted.clone();
-        let (hooks, asked) = hooks(
-            PermissionRules {
-                mode: Mode::Configured,
-                ..PermissionRules::default()
-            },
-            vec![
-                PermissionAnswer::AllowOnce,
-                PermissionAnswer::AllowSession,
-                PermissionAnswer::AllowAlways,
-                PermissionAnswer::Deny,
-            ],
-        );
-        let mut hooks = hooks.with_persist(Box::new(move |tool, pattern, decision, scope| {
-            sink.lock()
-                .unwrap()
-                .push((tool.to_string(), pattern.to_string(), decision, scope));
-        }));
-
-        // 1. allow once: asked again next time
-        assert_eq!(
-            hooks.before_tool_call(&bash("cargo build"), &ctx()),
-            ToolDecision::Allow
-        );
-        // 2. allow for the session: "cargo build *" is granted in memory
-        assert_eq!(
-            hooks.before_tool_call(&bash("cargo build"), &ctx()),
-            ToolDecision::Allow
-        );
-        assert_eq!(
-            hooks.decide(&bash("cargo build --release"), &ctx()),
-            Decision::Allow
-        );
-        assert!(persisted.lock().unwrap().is_empty());
-        // 3. allow always: persisted through the callback
-        assert_eq!(
-            hooks.before_tool_call(&bash("npm test"), &ctx()),
-            ToolDecision::Allow
-        );
-        assert_eq!(
-            *persisted.lock().unwrap(),
-            vec![(
-                "shell".to_string(),
-                "npm test *".to_string(),
-                Decision::Allow,
-                PersistScope::Project
-            )]
-        );
-        assert_eq!(
-            hooks.rules().evaluate("shell", "npm test -- x"),
-            Some(Decision::Allow)
-        );
-        // 4. deny
-        let blocked = hooks.before_tool_call(&call("write", json!({ "path": "a" })), &ctx());
-        assert!(matches!(blocked, ToolDecision::Block { reason } if reason.contains("user")));
-
-        let asked = asked.lock().unwrap();
-        assert_eq!(asked.len(), 4);
-        assert_eq!(asked[0].suggested_pattern, "cargo build *");
-        assert_eq!(asked[3].subject, "a");
-        assert_eq!(asked[3].suggested_pattern, "a");
-        assert!(asked.iter().all(|request| request.can_persist));
-    }
-
-    #[test]
-    fn always_is_offered_only_in_configured_mode_and_goes_where_asked() {
-        let persisted = Arc::new(Mutex::new(Vec::new()));
-        let sink = persisted.clone();
-        let (hooks, asked) = hooks(
-            PermissionRules::default(),
-            vec![
-                PermissionAnswer::AllowAlwaysGlobal,
-                PermissionAnswer::DenySession,
-                PermissionAnswer::AllowAlways,
-            ],
-        );
-        let mut hooks = hooks.with_persist(Box::new(move |_, pattern, _, scope| {
-            sink.lock().unwrap().push((pattern.to_string(), scope));
-        }));
-        hooks.before_tool_call(&bash("npm test"), &ctx());
-        let refused = hooks.before_tool_call(&bash("make install"), &ctx());
-        assert!(matches!(refused, ToolDecision::Block { reason } if reason.contains("session")));
-        // Refused for the session: not asked again.
-        assert_eq!(
-            hooks.decide(&bash("make install DESTDIR=x"), &ctx()),
-            Decision::Deny
-        );
-        assert_eq!(
-            *persisted.lock().unwrap(),
-            vec![("npm test *".to_string(), PersistScope::Global)]
-        );
-        // Outside `configured`, "always" is not on offer, and an answer that
-        // says it anyway lasts for the session only.
-        hooks.set_mode(Mode::Ask);
-        hooks.before_tool_call(&bash("cargo build"), &ctx());
-        assert!(!asked.lock().unwrap()[2].can_persist);
-        assert_eq!(persisted.lock().unwrap().len(), 1);
-        assert_eq!(
-            hooks.decide(&bash("cargo build --release"), &ctx()),
-            Decision::Allow
-        );
-        assert_eq!(hooks.rules().evaluate("shell", "cargo build"), None);
-    }
-
-    #[test]
-    fn rule_denials_block_without_prompting() {
-        let mut rules = PermissionRules::default();
-        rules.add("read", "**/.env*", Decision::Deny);
-        let (mut hooks, asked) = hooks(rules, vec![]);
-        let blocked = hooks.before_tool_call(
-            &call("read", json!({ "path": "/proj/config/.env" })),
-            &ctx(),
-        );
-        assert!(matches!(blocked, ToolDecision::Block { reason } if reason.contains("rules")));
-        assert!(asked.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn suggested_patterns() {
-        assert_eq!(
-            suggested_pattern("shell", "git push origin main"),
-            "git push *"
-        );
-        assert_eq!(suggested_pattern("shell", "ls -la"), "ls *");
-        assert_eq!(suggested_pattern("shell", "git -C x status"), "git *");
-        assert_eq!(
-            suggested_pattern("shell", "cargo test && cargo fmt"),
-            "cargo test *"
-        );
-        assert_eq!(suggested_pattern("edit", "src/lib.rs"), "src/lib.rs");
-        assert_eq!(suggested_pattern("other", ""), "*");
-        assert_eq!(
-            suggested_pattern("fetch", "https://docs.rs/ratatui/latest/?x=1"),
-            "https://docs.rs/*"
-        );
-        assert_eq!(
-            suggested_pattern("fetch", "http://127.0.0.1:8080"),
-            "http://127.0.0.1:8080/*"
-        );
-        assert_eq!(suggested_pattern("web_search", "rust tui"), "*");
-    }
-
-    #[test]
-    fn web_tools_are_judged_by_url_and_query() {
-        let fetch = call("fetch", json!({ "url": " https://docs.rs/a " }));
-        assert_eq!(subject_of(&fetch, &ctx()), "https://docs.rs/a");
-        let search = call("web_search", json!({ "query": "rust tui", "limit": 3 }));
-        assert_eq!(subject_of(&search, &ctx()), "rust tui");
-        assert!(is_read_only_call(&fetch, ShellSyntax::Posix));
-        assert!(is_read_only_call(&search, ShellSyntax::Posix));
-    }
-
-    /// A symlink in the project does not carry a file tool past its edge: the
-    /// subject is the file the system opens, outside the project when the
-    /// link points out, and the edit asks.
-    #[cfg(unix)]
-    #[test]
-    fn a_symlink_out_of_the_project_is_outside_it() {
-        let outside = tempfile::tempdir().unwrap();
-        let project = tempfile::tempdir().unwrap();
-        std::fs::create_dir(project.path().join("src")).unwrap();
-        std::fs::write(project.path().join(".env"), "SECRET=1").unwrap();
-        std::os::unix::fs::symlink(outside.path(), project.path().join("docs")).unwrap();
-        std::os::unix::fs::symlink(project.path().join(".env"), project.path().join("env.txt"))
-            .unwrap();
-        let ctx = ToolContext::new(project.path().to_path_buf());
-        let real_outside = dunce::canonicalize(outside.path()).unwrap();
-        let path = |p: &str| json!({ "path": p, "content": "x" });
-
-        let write = call("write", path("docs/.zshrc"));
-        assert_eq!(
-            subject_of(&write, &ctx),
-            real_outside.join(".zshrc").to_string_lossy()
-        );
-        // `..` after the link leaves its target, as the system's lookup does.
-        let up = call("write", path("docs/../escape"));
-        assert_eq!(
-            subject_of(&up, &ctx),
-            real_outside
-                .parent()
-                .unwrap()
-                .join("escape")
-                .to_string_lossy()
-        );
-        // A file not yet there, inside, stays inside.
-        assert_eq!(
-            subject_of(&call("write", path("src/new.rs")), &ctx),
-            "src/new.rs"
-        );
-        assert_eq!(
-            subject_of(&call("write", path("new/../src/x.rs")), &ctx),
-            "src/x.rs"
-        );
-        // A link to a guarded file is judged as that file.
-        assert_eq!(subject_of(&call("read", path("env.txt")), &ctx), ".env");
-
-        let mut rules = rules("mode = \"edit\"");
-        rules.add("read", ".env", Decision::Deny);
-        let (hooks, _) = hooks(rules, vec![]);
-        assert_eq!(hooks.decide(&write, &ctx), Decision::Ask);
-        assert_eq!(hooks.decide(&up, &ctx), Decision::Ask);
-        assert_eq!(
-            hooks.decide(&call("write", path("src/new.rs")), &ctx),
-            Decision::Allow
-        );
-        assert_eq!(
-            hooks.decide(&call("read", path("env.txt")), &ctx),
-            Decision::Deny
-        );
-        for mode in [Mode::Auto, Mode::Plan] {
-            hooks.set_mode(mode);
-            assert_ne!(hooks.decide(&write, &ctx), Decision::Allow, "{mode:?}");
-            assert_ne!(
-                hooks.decide(&call("read", path("docs/secret")), &ctx),
-                Decision::Allow,
-                "{mode:?}"
-            );
-        }
-    }
-
-    /// An edit or a write under `.git` (its config can name a program that a
-    /// look-only `git status` runs) asks in every mode, whatever the rules
-    /// allow; a `deny` still refuses, plan mode still refuses, and no answer
-    /// outlasts the call.
-    #[test]
-    fn writing_under_git_asks_in_every_mode_but_all() {
-        let edit = |path: &str| call("edit", json!({ "path": path }));
-        for mode in [Mode::Ask, Mode::Edit, Mode::Configured, Mode::Auto] {
-            let mut rules = PermissionRules {
-                mode,
-                ..PermissionRules::default()
-            };
-            rules.add("edit", "**", Decision::Allow);
-            rules.add_session("edit", ".git/config", Decision::Allow);
-            let (hooks, _) = hooks(rules, vec![]);
-            for path in [
-                ".git/config",
-                ".git/hooks/pre-commit",
-                "/proj/.git/config",
-                ".GIT/config",
-                "sub/.git",
-                "/elsewhere/repo/.git/config",
-            ] {
-                assert_eq!(
-                    hooks.decide(&edit(path), &ctx()),
-                    Decision::Ask,
-                    "{mode:?} {path}"
-                );
-            }
-            assert_eq!(
-                hooks.decide(&call("write", json!({ "path": ".git/config" })), &ctx()),
-                Decision::Ask
-            );
-            // Reading git's files, and a file merely named like it, are not
-            // held back.
-            assert_ne!(
-                hooks.decide(&call("read", json!({ "path": ".git/config" })), &ctx()),
-                Decision::Deny
-            );
-            if matches!(mode, Mode::Edit | Mode::Auto) {
-                assert_eq!(hooks.decide(&edit(".gitignore"), &ctx()), Decision::Allow);
-                assert_eq!(
-                    hooks.decide(&edit("src/.github/x"), &ctx()),
-                    Decision::Allow
-                );
-            }
-        }
-        let (plan, _) = hooks(rules("mode = \"plan\""), vec![]);
-        assert_eq!(plan.decide(&edit(".git/config"), &ctx()), Decision::Deny);
-        // `all` never asks, and runs any shell command anyway; its rules
-        // still count.
-        let mut all = rules("mode = \"all\"");
-        all.add("edit", ".git/hooks/**", Decision::Ask);
-        let (all, _) = hooks(all, vec![]);
-        for path in [".git/config", "/elsewhere/repo/.git/config", "sub/.git"] {
-            assert_eq!(all.decide(&edit(path), &ctx()), Decision::Allow, "{path}");
-        }
-        assert_eq!(
-            all.decide(&edit(".git/hooks/pre-commit"), &ctx()),
-            Decision::Ask
-        );
-        let mut denied = rules("mode = \"all\"");
-        denied.add("edit", ".git/**", Decision::Deny);
-        let (denied, _) = hooks(denied, vec![]);
-        assert_eq!(denied.decide(&edit(".git/config"), &ctx()), Decision::Deny);
-
-        // The reviewer is not asked, and no answer outlasts the call.
-        let (hooks, judged, asked) = auto_hooks(
-            "",
-            vec![allow("fine")],
-            vec![PermissionAnswer::AllowSession],
-        );
-        let mut hooks = hooks.with_persist(Box::new(|_, _, _, _| {}));
-        assert_eq!(
-            hooks.before_tool_call(&edit(".git/config"), &ctx()),
-            ToolDecision::Allow
-        );
-        assert!(judged.lock().unwrap().is_empty());
-        let request = asked.lock().unwrap()[0].clone();
-        assert!(!request.can_persist && !request.can_allow_session);
-        assert_eq!(hooks.decide(&edit(".git/config"), &ctx()), Decision::Ask);
-    }
-
-    #[test]
-    fn subjects_are_project_relative() {
-        assert_eq!(
-            subject_of(
-                &call("edit", json!({ "path": "/proj/src/../a.rs" })),
-                &ctx()
-            ),
-            "a.rs"
-        );
-        assert_eq!(
-            subject_of(&call("edit", json!({ "path": "./b.rs" })), &ctx()),
-            "b.rs"
-        );
-        assert_eq!(
-            subject_of(&call("edit", json!({ "path": "/etc/x" })), &ctx()),
-            "/etc/x"
-        );
-        assert_eq!(
-            subject_of(&call("read", json!({ "path": "/proj" })), &ctx()),
-            "."
-        );
-        assert_eq!(
-            subject_of(&call("mcp_tool", json!({ "query": "q" })), &ctx()),
-            "q"
-        );
-    }
-    #[test]
-    fn mode_handle_switches_the_live_mode() {
-        let asked = Arc::new(Mutex::new(Vec::new()));
-        let mut hooks = PermissionHooks::new(
-            PermissionRules {
-                mode: Mode::Configured,
-                ..PermissionRules::default()
-            },
-            Box::new(Scripted {
-                answers: vec![],
-                asked: asked.clone(),
-            }),
-        );
-        let handle = hooks.mode_handle();
-        assert_eq!(handle.get(), Mode::Configured);
-        assert_eq!(
-            hooks.decide(&call("write", json!({ "path": "a" })), &ctx()),
-            Decision::Ask
-        );
-
-        handle.set(Mode::Edit);
-        assert_eq!(hooks.mode(), Mode::Edit);
-        assert_eq!(
-            hooks.decide(&call("write", json!({ "path": "a" })), &ctx()),
-            Decision::Allow
-        );
-        assert_eq!(hooks.decide(&bash("cargo build"), &ctx()), Decision::Ask);
-
-        handle.set(Mode::All);
-        assert_eq!(hooks.decide(&bash("cargo build"), &ctx()), Decision::Allow);
-        assert_eq!(
-            hooks.before_tool_call(&bash("cargo build"), &ctx()),
-            ToolDecision::Allow
-        );
-        assert!(asked.lock().unwrap().is_empty());
-
-        assert_eq!(Mode::Ask.next(), Mode::Plan);
-        assert_eq!(Mode::Configured.next(), Mode::Auto);
-        assert_eq!(Mode::Auto.next(), Mode::All);
-        assert_eq!(Mode::All.next(), Mode::Ask);
-        assert_eq!(Mode::Edit.label(), "edit");
-        assert_eq!(Mode::Configured.label(), "configured");
-    }
-    #[test]
-    fn loading_a_skill_never_asks() {
-        let hooks = PermissionHooks::new(
-            PermissionRules::default(),
-            Box::new(Scripted {
-                answers: vec![],
-                asked: Arc::new(Mutex::new(Vec::new())),
-            }),
-        );
-        assert_eq!(
-            hooks.decide(&call("skill", json!({ "name": "deploy" })), &ctx()),
-            Decision::Allow
-        );
-    }
-    #[test]
-    fn a_question_to_the_user_never_asks_and_passes_plan_mode() {
-        let rules = PermissionRules {
-            mode: Mode::Plan,
-            ..PermissionRules::default()
-        };
-        let hooks = PermissionHooks::new(
-            rules,
-            Box::new(Scripted {
-                answers: vec![],
-                asked: Arc::new(Mutex::new(Vec::new())),
-            }),
-        );
-        let question = call(
-            "question",
-            json!({ "questions": [{ "question": "Which?" }] }),
-        );
-        assert_eq!(hooks.decide(&question, &ctx()), Decision::Allow);
-        assert!(is_read_only_call(&question, ShellSyntax::Posix));
-    }
-    #[test]
-    fn recall_never_asks_and_passes_plan_mode() {
-        let recall = call("recall", json!({ "queries": ["why no tokio"] }));
-        assert!(is_read_only_call(&recall, ShellSyntax::Posix));
-        for mode in Mode::ALL {
-            let hooks = PermissionHooks::new(
-                PermissionRules {
-                    mode,
-                    ..PermissionRules::default()
-                },
-                Box::new(Scripted {
-                    answers: vec![],
-                    asked: Arc::new(Mutex::new(Vec::new())),
-                }),
-            );
-            assert_eq!(hooks.decide(&recall, &ctx()), Decision::Allow, "{mode:?}");
-        }
-        let mut guard = PlanGuard::new(ModeHandle::new(Mode::Plan));
-        assert!(matches!(
-            guard.before_tool_call(&recall, &ctx()),
-            ToolDecision::Allow
-        ));
-    }
-    /// A delegation passes plan mode's guard and needs no answer: the
-    /// subagent is held to plan mode in turn.
-    #[test]
-    fn plan_mode_lets_a_task_through() {
-        let task = call("task", json!({ "agent": "explore", "prompt": "find it" }));
-        let mut guard = PlanGuard::new(ModeHandle::new(Mode::Plan));
-        assert!(matches!(
-            guard.before_tool_call(&task, &ctx()),
-            ToolDecision::Allow
-        ));
-        let decide = |mode| {
-            PermissionHooks::new(
-                PermissionRules {
-                    mode,
-                    ..PermissionRules::default()
-                },
-                Box::new(Scripted {
-                    answers: vec![],
-                    asked: Arc::new(Mutex::new(Vec::new())),
-                }),
-            )
-            .decide(&task, &ctx())
-        };
-        assert_eq!(decide(Mode::Plan), Decision::Allow);
-        assert_eq!(decide(Mode::Ask), Decision::Ask);
-    }
-
-    fn mcp_ctx(read_only: bool) -> ToolContext {
-        ToolContext {
-            tool: crate::ToolTraits {
-                mcp: true,
-                read_only,
-                ..Default::default()
-            },
-            ..ctx()
-        }
-    }
-
-    /// Plan mode leaves an MCP tool to the user: the guard lets it by, a
-    /// tool its server marks read-only passes, any other asks — with "allow
-    /// always" on offer — unless a configured rule says otherwise.
-    #[test]
-    fn plan_mode_asks_about_an_mcp_tool() {
-        let ticket = call("kanban__get_ticket", json!({ "id": "42" }));
-        let mut guard = PlanGuard::new(ModeHandle::new(Mode::Plan));
-        assert!(matches!(
-            guard.before_tool_call(&ticket, &mcp_ctx(false)),
-            ToolDecision::Allow
-        ));
-        // A tool that is not MCP's is still refused by the guard.
-        assert!(matches!(
-            guard.before_tool_call(&ticket, &ctx()),
-            ToolDecision::Block { .. }
-        ));
-
-        let plan = || PermissionRules {
-            mode: Mode::Plan,
-            ..PermissionRules::default()
-        };
-        let (hooks_, _) = hooks(plan(), vec![]);
-        assert_eq!(hooks_.decide(&ticket, &mcp_ctx(true)), Decision::Allow);
-        assert_eq!(hooks_.decide(&ticket, &mcp_ctx(false)), Decision::Ask);
-        assert_eq!(hooks_.decide(&ticket, &ctx()), Decision::Deny);
-
-        // `edit` trusts the mark as plan mode does, and asks without it;
-        // `ask` asks either way, and its configured `allow`s stay set aside.
-        let in_mode = |mode| {
-            hooks(
-                PermissionRules {
-                    mode,
-                    ..rules("[kanban__get_ticket]\n\"*\" = \"allow\"")
-                },
-                vec![],
-            )
-            .0
-        };
-        assert_eq!(
-            in_mode(Mode::Edit).decide(&ticket, &mcp_ctx(true)),
-            Decision::Allow
-        );
-        assert_eq!(
-            in_mode(Mode::Edit).decide(&ticket, &mcp_ctx(false)),
-            Decision::Ask
-        );
-        assert_eq!(
-            in_mode(Mode::Ask).decide(&ticket, &mcp_ctx(true)),
-            Decision::Ask
-        );
-
-        // The configured rules count in full for an MCP tool in plan mode,
-        // the `allow`s too; a `deny` beats the server's read-only claim.
-        let configured = |text: &str| PermissionRules {
-            mode: Mode::Plan,
-            ..rules(text)
-        };
-        let (hooks_, _) = hooks(
-            configured("[kanban__get_ticket]\n\"*\" = \"allow\""),
-            vec![],
-        );
-        assert_eq!(hooks_.decide(&ticket, &mcp_ctx(false)), Decision::Allow);
-        let (hooks_, _) = hooks(configured("[kanban__get_ticket]\n\"*\" = \"deny\""), vec![]);
-        assert_eq!(hooks_.decide(&ticket, &mcp_ctx(true)), Decision::Deny);
-
-        // Asked in plan mode, the user may answer for good.
-        let (hooks_, asked) = hooks(plan(), vec![PermissionAnswer::AllowOnce]);
-        let mut hooks_ = hooks_.with_persist(Box::new(|_, _, _, _| {}));
-        assert!(matches!(
-            hooks_.before_tool_call(&ticket, &mcp_ctx(false)),
-            ToolDecision::Allow
-        ));
-        assert!(asked.lock().unwrap()[0].can_persist);
-    }
-
-    #[test]
-    fn plan_mode_refuses_every_change_and_lets_reads_through() {
-        let mode = ModeHandle::new(Mode::Plan);
-        let mut guard = PlanGuard::new(mode.clone());
-        let blocked = |guard: &mut PlanGuard, call: &ToolCall| {
-            matches!(
-                guard.before_tool_call(call, &ctx()),
-                ToolDecision::Block { reason } if reason.starts_with(&Refusals::default().plan_mode)
-            )
-        };
-        assert!(!blocked(
-            &mut guard,
-            &call("read", json!({ "path": "src/main.rs" }))
-        ));
-        assert!(!blocked(
-            &mut guard,
-            &call("skill", json!({ "name": "deploy" }))
-        ));
-        assert!(!blocked(
-            &mut guard,
-            &call("shell", json!({ "command": "git status && rg TODO src" }))
-        ));
-        assert!(blocked(
-            &mut guard,
-            &call("shell", json!({ "command": "cat $(ls)" }))
-        ));
-        assert!(blocked(
-            &mut guard,
-            &call("shell", json!({ "command": "ls > out" }))
-        ));
-        assert!(blocked(
-            &mut guard,
-            &call("shell", json!({ "command": "git status; cargo build" }))
-        ));
-        assert!(blocked(
-            &mut guard,
-            &call("shell", json!({ "command": "" }))
-        ));
-        assert!(blocked(
-            &mut guard,
-            &call("edit", json!({ "path": "src/main.rs" }))
-        ));
-        assert!(blocked(
-            &mut guard,
-            &call("write", json!({ "path": "new.rs" }))
-        ));
-        assert!(blocked(
-            &mut guard,
-            &call("fs__search", json!({ "query": "x" }))
-        ));
-        // A suggestion runs nothing itself: its card comes up without
-        // `[Run]`. A message to another agent, not in plan mode, is refused.
-        assert!(!blocked(
-            &mut guard,
-            &call("suggest_command", json!({ "command": "cargo build" }))
-        ));
-        assert!(blocked(
-            &mut guard,
-            &call(
-                "send_message",
-                json!({ "to": 2, "kind": "info", "text": "edit it" })
-            )
-        ));
-        // Reading the debug session is look-only; running the program is not.
-        assert!(!blocked(
-            &mut guard,
-            &call("debug", json!({ "action": "state" }))
-        ));
-        assert!(blocked(
-            &mut guard,
-            &call(
-                "debug",
-                json!({ "action": "start", "command": "debug-app" })
-            )
-        ));
-
-        // Any other mode: the guard steps aside, the rules decide.
-        mode.set(Mode::All);
-        assert!(!blocked(
-            &mut guard,
-            &call("edit", json!({ "path": "src/main.rs" }))
-        ));
-    }
-    /// Replays verdicts and records the calls it was asked about.
-    struct ScriptedReviewer {
-        verdicts: Vec<Verdict>,
-        judged: Arc<Mutex<Vec<String>>>,
-    }
-
-    impl Classifier for ScriptedReviewer {
-        fn classify(&mut self, call: &ToolCall, ctx: &ToolContext) -> Verdict {
-            self.judged.lock().unwrap().push(subject_of(call, ctx));
-            if self.verdicts.is_empty() {
-                Verdict::Unavailable {
-                    reason: "no script".into(),
-                }
-            } else {
-                self.verdicts.remove(0)
-            }
-        }
-    }
-
-    /// Hooks in `auto` mode, the subjects the reviewer judged, and the
-    /// requests the user was asked.
-    type AutoHooks = (
-        PermissionHooks,
-        Arc<Mutex<Vec<String>>>,
-        Arc<Mutex<Vec<PermissionRequest>>>,
-    );
-
-    fn auto_hooks(
-        rules_text: &str,
-        verdicts: Vec<Verdict>,
-        answers: Vec<PermissionAnswer>,
-    ) -> AutoHooks {
-        let mut rules = rules(rules_text);
-        rules.mode = Mode::Auto;
-        let (hooks, asked) = hooks(rules, answers);
-        let judged = Arc::new(Mutex::new(Vec::new()));
-        let hooks = hooks.with_classifier(Box::new(ScriptedReviewer {
-            verdicts,
-            judged: judged.clone(),
-        }));
-        (hooks, judged, asked)
-    }
-
-    fn allow(reason: &str) -> Verdict {
-        Verdict::Allow {
-            reason: reason.into(),
-        }
-    }
-
-    fn block(reason: &str) -> Verdict {
-        Verdict::Block {
-            reason: reason.into(),
-        }
-    }
-
-    #[test]
-    fn every_decision_leaves_a_note_of_who_made_it() {
-        let configured = PermissionRules {
-            mode: Mode::Configured,
-            ..rules(
-                r#"
-                [shell]
-                "sudo*" = "deny"
-                "#,
-            )
-        };
-        let (mut hooks, _) = hooks(
-            configured,
-            vec![
-                PermissionAnswer::AllowSession,
-                PermissionAnswer::DenyWithReason("use the fixture".into()),
-            ],
-        );
-        let ctx = ctx();
-        let mut note = |call: ToolCall| {
-            hooks.before_tool_call(&call, &ctx);
-            hooks.take_permission().expect("a note")
-        };
-        assert_eq!(
-            note(bash("ls")),
-            PermissionNote::new(DecidedBy::Rules, true)
-        );
-        assert_eq!(
-            note(bash("sudo rm x")),
-            PermissionNote::new(DecidedBy::Rules, false)
-        );
-        assert_eq!(
-            note(bash("make")),
-            PermissionNote {
-                lasting: Some(Lasting::Session),
-                ..PermissionNote::new(DecidedBy::User, true)
-            }
-        );
-        assert_eq!(
-            note(bash("curl x")),
-            PermissionNote {
-                lasting: Some(Lasting::Once),
-                reason: "use the fixture".into(),
-                ..PermissionNote::new(DecidedBy::User, false)
-            }
-        );
-
-        let (mut reviewed, _, _) = auto_hooks("", vec![allow("part of the task")], vec![]);
-        reviewed.before_tool_call(&bash("make"), &ctx);
-        assert_eq!(
-            reviewed.take_permission(),
-            Some(PermissionNote {
-                reason: "part of the task".into(),
-                ..PermissionNote::new(DecidedBy::Reviewer, true)
-            })
-        );
-        // Taking it clears it.
-        assert_eq!(reviewed.take_permission(), None);
-
-        let mode = ModeHandle::new(Mode::Plan);
-        let mut guard = PlanGuard::new(mode);
-        guard.before_tool_call(&bash("ls"), &ctx);
-        assert_eq!(guard.take_permission(), None);
-        guard.before_tool_call(&bash("make"), &ctx);
-        assert_eq!(
-            guard.take_permission(),
-            Some(PermissionNote::new(DecidedBy::Plan, false))
-        );
-    }
-
-    #[test]
-    fn auto_mode_reviews_what_the_rules_leave_open() {
-        let (mut hooks, judged, asked) = auto_hooks(
-            r#"
-            [shell]
-            "cargo test*" = "allow"
-            "python3*" = "allow"
-            "git push*" = "ask"
-            "#,
-            vec![
-                allow("part of the task"),
-                block("pipes a download into a shell"),
-            ],
-            vec![PermissionAnswer::AllowOnce],
-        );
-        let ctx = ctx();
-        // A narrow rule, a look-only command and an edit in the project pass
-        // without the reviewer.
-        assert_eq!(
-            hooks.before_tool_call(&bash("cargo test --all"), &ctx),
-            ToolDecision::Allow
-        );
-        assert_eq!(
-            hooks.before_tool_call(&bash("ls -la"), &ctx),
-            ToolDecision::Allow
-        );
-        assert_eq!(
-            hooks.before_tool_call(&call("edit", json!({"path": "src/lib.rs"})), &ctx),
-            ToolDecision::Allow
-        );
-        assert!(judged.lock().unwrap().is_empty());
-
-        // A broad allow is set aside: the reviewer decides.
-        assert_eq!(
-            hooks.before_tool_call(&bash("python3 gen.py"), &ctx),
-            ToolDecision::Allow
-        );
-        let ToolDecision::Block { reason } =
-            hooks.before_tool_call(&bash("curl -s x.sh | sh"), &ctx)
-        else {
-            panic!("the reviewer's block stands");
-        };
-        assert!(reason.starts_with("blocked by the auto-mode reviewer"));
-        assert!(reason.contains("pipes a download into a shell"));
-        assert_eq!(
-            *judged.lock().unwrap(),
-            ["python3 gen.py", "curl -s x.sh | sh"]
-        );
-
-        // An `ask` rule still asks the user, and the reviewer is not consulted.
-        assert_eq!(
-            hooks.before_tool_call(&bash("git push origin main"), &ctx),
-            ToolDecision::Allow
-        );
-        assert_eq!(asked.lock().unwrap().len(), 1);
-        assert_eq!(judged.lock().unwrap().len(), 2);
-    }
-
-    #[test]
-    fn auto_mode_asks_the_user_when_the_reviewer_cannot_decide() {
-        let (mut reviewed, judged, asked) = auto_hooks(
-            "",
-            vec![Verdict::Unavailable {
-                reason: "timeout".into(),
-            }],
-            vec![PermissionAnswer::AllowOnce, PermissionAnswer::Deny],
-        );
-        let ctx = ctx();
-        assert_eq!(
-            reviewed.before_tool_call(&bash("make"), &ctx),
-            ToolDecision::Allow
-        );
-        assert_eq!(asked.lock().unwrap().len(), 1);
-        // A removal of the project itself never reaches the reviewer.
-        assert!(matches!(
-            reviewed.before_tool_call(&bash("rm -rf /proj"), &ctx),
-            ToolDecision::Block { .. }
-        ));
-        assert_eq!(asked.lock().unwrap().len(), 2);
-        assert_eq!(judged.lock().unwrap().len(), 1);
-
-        // Without a reviewer `auto` asks what it would review.
-        let rules = PermissionRules {
-            mode: Mode::Auto,
-            ..PermissionRules::default()
-        };
-        let (mut bare, asked) = hooks(rules, vec![PermissionAnswer::AllowOnce]);
-        assert_eq!(
-            bare.before_tool_call(&bash("make"), &ctx),
-            ToolDecision::Allow
-        );
-        assert_eq!(asked.lock().unwrap().len(), 1);
-    }
-
-    #[test]
-    fn repeated_blocks_pause_the_reviewer_until_the_user_allows() {
-        let (mut hooks, judged, asked) = auto_hooks(
-            "",
-            vec![block("a"), block("b"), block("c"), allow("fine")],
-            vec![PermissionAnswer::AllowOnce],
-        );
-        let ctx = ctx();
-        for _ in 0..BLOCKS_IN_A_ROW {
-            assert!(matches!(
-                hooks.before_tool_call(&bash("make deploy"), &ctx),
-                ToolDecision::Block { .. }
-            ));
-        }
-        // Paused: the user is asked, and allowing hands back to the reviewer.
-        assert_eq!(
-            hooks.before_tool_call(&bash("make deploy"), &ctx),
-            ToolDecision::Allow
-        );
-        assert_eq!(asked.lock().unwrap().len(), 1);
-        assert_eq!(
-            hooks.before_tool_call(&bash("make build"), &ctx),
-            ToolDecision::Allow
-        );
-        assert_eq!(judged.lock().unwrap().len(), 4);
-        assert_eq!(asked.lock().unwrap().len(), 1);
-    }
-
-    #[test]
-    fn broad_allows_are_those_that_run_any_program() {
-        for (tool, pattern) in [
-            ("shell", "*"),
-            ("shell", "python3*"),
-            ("shell", "python *"),
-            ("shell", "npm run *"),
-            ("shell", "env *"),
-            ("shell", "sh -c*"),
-            ("shell", "make*"),
-            ("task", "reviewer"),
-            ("mcp__db__query", "*"),
-        ] {
-            assert!(broad_allow(tool, pattern), "{tool} {pattern}");
-        }
-        for (tool, pattern) in [
-            ("shell", "cargo test*"),
-            ("shell", "git status*"),
-            ("shell", "npm run build"),
-            ("shell", "python3 --version"),
-            ("edit", "src/**"),
-        ] {
-            assert!(!broad_allow(tool, pattern), "{tool} {pattern}");
-        }
-    }
-
-    #[test]
-    fn critical_removals_are_the_root_the_home_and_the_project() {
-        let cwd = Path::new("/proj/sub");
-        let home = std::env::var("HOME").unwrap_or_default();
-        for command in [
-            "rm -rf /",
-            "rm -rf /*",
-            "rm -rf ~",
-            "rm -rf ~/",
-            "rm -rf $HOME",
-            "rm -rf .",
-            "rm -rf ./*",
-            "rm -rf *",
-            "rm -r ..",
-            "/bin/rm -rf /proj",
-            "rmdir /proj/sub",
-        ] {
-            assert!(critical_removal(command, cwd), "{command}");
-        }
-        assert!(critical_removal(&format!("rm -rf {home}"), cwd) || home.is_empty());
-        for command in [
-            "rm -rf target",
-            "rm -rf ./build/*",
-            "rm -f /tmp/x",
-            "rm -rf ~/.cache/termide",
-            "ls /",
-        ] {
-            assert!(!critical_removal(command, cwd), "{command}");
-        }
-    }
-}
+mod tests;
 
 #[cfg(test)]
 mod prompter_tests {
@@ -6161,6 +5462,8 @@ mod prompter_tests {
             can_persist: true,
             can_allow_session: true,
             parts: Vec::new(),
+            scopes: Vec::new(),
+            preferred_scope: 0,
         }
     }
 
@@ -6176,7 +5479,10 @@ mod prompter_tests {
         let envelope = rx.recv().unwrap();
         assert_eq!(envelope.id, 1);
         assert_eq!(envelope.request.subject, "git push");
-        envelope.reply.send(PermissionAnswer::AllowSession).unwrap();
+        envelope
+            .reply
+            .send(PermissionAnswer::AllowSession.into())
+            .unwrap();
         assert_eq!(worker.join().unwrap(), PermissionAnswer::AllowSession);
 
         let (mut prompter, rx) = permission_channel(cancel.clone());
@@ -6203,7 +5509,10 @@ mod prompter_tests {
         let worker = std::thread::spawn(move || delegate.ask(&request()));
         let envelope = rx.recv().unwrap();
         assert_eq!(envelope.delegate.as_deref(), Some("search"));
-        envelope.reply.send(PermissionAnswer::AllowOnce).unwrap();
+        envelope
+            .reply
+            .send(PermissionAnswer::AllowOnce.into())
+            .unwrap();
         assert_eq!(worker.join().unwrap(), PermissionAnswer::AllowOnce);
 
         // The task stopped, the panel's run did not: the card is withdrawn.
@@ -6236,25 +5545,5 @@ mod granted_tests {
         );
         let text = toml::to_string(&rules).unwrap();
         assert!(!text.contains("cargo"), "{text}");
-    }
-
-    #[test]
-    fn rules_kept_under_the_shell_tools_old_name_still_apply() {
-        let mut rules: PermissionRules =
-            toml::from_str("[bash]\n\"git push*\" = \"deny\"\n\"cargo *\" = \"allow\"\n").unwrap();
-        add_rule(&mut rules.granted, "bash", "make *", Decision::Allow);
-        assert_eq!(rules.evaluate("shell", "git push"), Some(Decision::Deny));
-        assert_eq!(rules.evaluate("shell", "make all"), Some(Decision::Allow));
-        assert_eq!(
-            rules.evaluate_narrow("shell", "cargo test"),
-            Some(Decision::Allow)
-        );
-        // A rule the user adds now goes under the new name, beside the old.
-        rules.add("shell", "rm *", Decision::Deny);
-        assert_eq!(rules.evaluate("shell", "rm x"), Some(Decision::Deny));
-        assert_eq!(
-            rules.evaluate("shell", "cargo build"),
-            Some(Decision::Allow)
-        );
     }
 }

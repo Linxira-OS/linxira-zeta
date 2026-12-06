@@ -38,6 +38,13 @@ pub enum VimKeyResult {
     },
     /// Execute a linewise operator (dd, yy, cc).
     LinewiseOperator { operator: VimOperator, count: usize },
+    /// Execute an operator on the whole lines from the cursor's to the one
+    /// `motion` reaches, either way (dj, dk, dG, dgg).
+    LinewiseMotion {
+        operator: VimOperator,
+        motion: VimMotion,
+        count: usize,
+    },
     /// Execute operator on visual selection.
     VisualOperator { operator: VimOperator },
     /// Enter insert mode at position.
@@ -58,10 +65,27 @@ pub enum VimKeyResult {
     Redo,
     /// Panel navigation (Ctrl+w h/j/k/l).
     PanelNavigation(PanelDirection),
+    /// Fold command (za, zc, zo, zR, zM).
+    Fold(VimFold),
     /// Pass through to standard editor (for insert mode).
     PassThrough,
     /// Key not recognized.
     Unhandled,
+}
+
+/// A fold command of the `z` family.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VimFold {
+    /// Toggle the fold at the cursor (za).
+    Toggle,
+    /// Fold the block at the cursor (zc).
+    Close,
+    /// Open the fold at the cursor (zo).
+    Open,
+    /// Open every fold (zR).
+    OpenAll,
+    /// Fold every block (zM).
+    CloseAll,
 }
 
 /// Position for entering insert mode.

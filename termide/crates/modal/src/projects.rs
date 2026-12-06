@@ -32,6 +32,8 @@ use crate::{
 pub const CURRENT_MARK: &str = "●";
 /// Marks a project open in the background.
 pub const OPEN_MARK: &str = "○";
+/// The mark of a project whose root is gone.
+pub const MISSING_MARK: &str = "✗";
 
 /// Action returned by the projects modal
 #[derive(Debug, Clone)]
@@ -64,6 +66,8 @@ pub struct ProjectItem {
     /// Not loaded yet, and another instance has opened it since it was
     /// reopened here: it cannot be entered (drawn crossed out).
     pub taken: bool,
+    /// Its root is gone: moved or deleted outside termide.
+    pub missing: bool,
 }
 
 impl ProjectItem {
@@ -76,6 +80,8 @@ impl ProjectItem {
             format!("{CURRENT_MARK} ")
         } else if self.is_open {
             format!("{OPEN_MARK} ")
+        } else if self.missing {
+            format!("{MISSING_MARK} ")
         } else {
             "  ".to_string()
         };
@@ -185,8 +191,8 @@ impl ProjectsModal {
             .max()
             .unwrap_or(40);
 
-        // Filter row needs space for "  Filter: " prefix + input text
-        let filter_prefix_width = 12u16; // "  Filter: ".width()
+        // Filter row needs space for its label and a little input text
+        let filter_prefix_width = str_display_width(&crate::base::filter_label()) as u16 + 2;
 
         calculate_modal_width(
             [title_width, max_row_width, filter_prefix_width].into_iter(),
@@ -305,8 +311,8 @@ impl Modal for ProjectsModal {
         let inner = render_modal_block(modal_area, buf, &self.title, theme);
 
         // --- Filter input row (row 0 is blank padding) ---
-        let filter_label = "  Filter: ";
-        let label_width = (str_display_width(filter_label) as u16).min(inner.width);
+        let filter_label = crate::base::filter_label();
+        let label_width = (str_display_width(&filter_label) as u16).min(inner.width);
         Paragraph::new(filter_label)
             .style(Style::default().fg(theme.fg))
             .render(
@@ -541,6 +547,7 @@ mod tests {
             is_open,
             attention: false,
             taken: false,
+            missing: false,
         }
     }
 

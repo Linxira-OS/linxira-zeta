@@ -65,7 +65,18 @@ impl Editor {
     ///
     /// Returns true if result was applied and needs_redraw should be set.
     pub fn check_git_diff_receiver(&mut self) -> bool {
-        git::check_git_diff_receiver(&mut self.git.diff_receiver, &mut self.git.diff_cache)
+        let applied =
+            git::check_git_diff_receiver(&mut self.git.diff_receiver, &mut self.git.diff_cache);
+        // The result is diffed against the file on disk; unsaved text, such
+        // as a change just staged from it, is what the gutter has to show.
+        if applied && self.buffer.is_modified() {
+            if let Some(cache) = self.git.diff_cache.as_mut() {
+                if let Err(e) = cache.update_from_buffer(&self.buffer.to_string()) {
+                    log::warn!("git diff against the buffer failed: {e}");
+                }
+            }
+        }
+        applied
     }
 
     /// Schedule git diff update with debounce (300ms delay)
@@ -97,7 +108,7 @@ impl Editor {
         let Some(file_path) = self.buffer.file_path().map(Path::to_path_buf) else {
             return;
         };
-        if !file_io::was_modified_externally(&file_path, self.file_state.mtime) {
+        if !self.file_state.changed_on_disk(&file_path) {
             return;
         }
         // A buffer without unsaved work follows the file, as VS Code, Zed and
@@ -106,6 +117,8 @@ impl Editor {
         if self.buffer.is_modified() {
             self.file_state.external_change_detected = true;
         } else if let Err(error) = self.reload_from_disk() {
+            // A file grown past the size limit lands here too: the buffer
+            // keeps the old text and shows the conflict.
             log::warn!("cannot reload {}: {error}", file_path.display());
             self.file_state.external_change_detected = true;
         }

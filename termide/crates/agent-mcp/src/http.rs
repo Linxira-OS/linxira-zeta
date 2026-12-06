@@ -16,6 +16,9 @@
 //!   the server may answer either way;
 //! - `initialize`'s answer may carry `Mcp-Session-Id`; every later request
 //!   sends it back, since without it a session-keeping server answers 404;
+//!   a 404 to a request that carried it means the server dropped the
+//!   session, so a new one is opened with a fresh `initialize` and the
+//!   request sent again in it;
 //! - once the version is agreed, every request carries `MCP-Protocol-Version`;
 //! - a notification is owed `202 Accepted` with no body, so there is nothing to
 //!   parse and nothing to wait for;
@@ -33,13 +36,13 @@
 
 use std::io::{BufRead, BufReader, Read};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use termide_agent_core::{expand_env, CancelToken, McpServerConfig};
 
-use crate::client::{answer_server_request, McpTransport, OnMessage};
+use crate::client::{answer_server_request, cancelled, wait, McpTransport, OnMessage, WaitError};
 use crate::oauth::{self, Grant, TokenStore};
 
 /// The largest answer accepted. A tool's result is text a model reads, so
@@ -84,6 +87,12 @@ struct Inner {
     auth: Option<Auth>,
     /// The server refused us and no kept sign-in could change its mind.
     needs_login: AtomicBool,
+    /// The params of the `initialize` that opened the session, to open a
+    /// new one with when the server drops it.
+    init_params: Mutex<Option<Value>>,
+    /// Held while a new session is opened, so requests that all find the
+    /// old one gone open one between them, not one each.
+    reopening: Mutex<()>,
 }
 
 struct Auth {
@@ -97,7 +106,20 @@ struct Auth {
 /// for any other reason.
 enum PostError {
     Unauthorized(String),
+    /// `404` to a request that carried this `Mcp-Session-Id`: the server
+    /// dropped the session, and a new one is to be opened.
+    SessionGone(String, String),
     Other(String),
+}
+
+impl PostError {
+    fn into_message(self) -> String {
+        match self {
+            Self::Unauthorized(message) | Self::SessionGone(message, _) | Self::Other(message) => {
+                message
+            }
+        }
+    }
 }
 
 impl HttpClient {
@@ -154,7 +176,7 @@ impl HttpClient {
                 url,
                 headers,
                 timeout,
-                agent: ureq::AgentBuilder::new()
+                agent: termide_http::agent_builder()
                     .timeout_connect(timeout)
                     .timeout_read(timeout)
                     .timeout_write(timeout)
@@ -166,6 +188,8 @@ impl HttpClient {
                 on_message: Mutex::new(None),
                 auth,
                 needs_login: AtomicBool::new(false),
+                init_params: Mutex::new(None),
+                reopening: Mutex::new(()),
             }),
             stop: Arc::new(AtomicBool::new(false)),
         })
@@ -278,36 +302,128 @@ impl Inner {
     /// One POST of one message, and the JSON-RPC message it answers with;
     /// once more after a refusal a renewed sign-in may cure.
     fn post(&self, message: &Value) -> Result<Value, String> {
+        self.post_until(message, &|| false)
+    }
+
+    /// [`Self::post`], dropping a streamed answer between events once
+    /// `stop` says nobody waits for it any more.
+    ///
+    /// A `404` to a request that carried the session means the server
+    /// dropped it: as the specification asks, a new session is opened with
+    /// a fresh `initialize` and the request is sent once more in it.
+    fn post_until(&self, message: &Value, stop: &dyn Fn() -> bool) -> Result<Value, String> {
+        match self.post_signed_in(message, stop) {
+            Err(PostError::SessionGone(error, gone)) => {
+                let is_initialize =
+                    message.get("method").and_then(Value::as_str) == Some("initialize");
+                if is_initialize {
+                    return Err(error);
+                }
+                if let Err(reason) = self.reopen(&gone, stop) {
+                    return Err(format!(
+                        "{error}; a new session could not be opened: {reason}"
+                    ));
+                }
+                self.post_signed_in(message, stop)
+                    .map_err(PostError::into_message)
+            }
+            other => other.map_err(PostError::into_message),
+        }
+    }
+
+    /// One POST, once more after a refusal a renewed sign-in may cure.
+    fn post_signed_in(&self, message: &Value, stop: &dyn Fn() -> bool) -> Result<Value, PostError> {
         let sent = self.bearer();
-        let refused = match self.post_once(message, sent.as_deref()) {
-            Ok(reply) => return Ok(reply),
-            Err(PostError::Other(error)) => return Err(error),
+        let refused = match self.post_once(message, sent.as_deref(), stop) {
             Err(PostError::Unauthorized(error)) => error,
+            other => return other,
         };
         if self.auth.is_none() {
-            return Err(refused);
+            return Err(PostError::Other(refused));
         }
         if self.renew(sent.as_deref()) {
-            match self.post_once(message, self.bearer().as_deref()) {
-                Ok(reply) => return Ok(reply),
-                Err(PostError::Other(error)) => return Err(error),
+            match self.post_once(message, self.bearer().as_deref(), stop) {
                 Err(PostError::Unauthorized(_)) => {}
+                other => return other,
             }
         }
         self.needs_login.store(true, Ordering::Relaxed);
-        Err(format!(
+        Err(PostError::Other(format!(
             "HTTP 401: the server wants a sign-in; run /mcp login {}",
             self.name
-        ))
+        )))
     }
 
-    fn post_once(&self, message: &Value, bearer: Option<&str>) -> Result<Value, PostError> {
+    /// Open a new session in place of `gone`, the one the server dropped:
+    /// `initialize` again, with no session id, then `initialized`. Nothing
+    /// to do when another request already opened one.
+    fn reopen(&self, gone: &str, stop: &dyn Fn() -> bool) -> Result<(), String> {
+        let _reopening = self
+            .reopening
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        {
+            let mut session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+            if *session != gone {
+                return Ok(());
+            }
+            session.clear();
+        }
+        let params = self
+            .init_params
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .ok_or("the session was never opened")?;
+        *self.protocol.lock().unwrap_or_else(PoisonError::into_inner) =
+            crate::client::PROTOCOL_VERSION.to_string();
+        log::info!(
+            "mcp {}: the server dropped the session; opening a new one",
+            self.name
+        );
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let reply = self
+            .post_signed_in(
+                &json!({ "jsonrpc": "2.0", "id": id, "method": "initialize", "params": params }),
+                stop,
+            )
+            .map_err(PostError::into_message)?;
+        if reply.get("error").is_some() {
+            return Err(jsonrpc_error(&reply));
+        }
+        self.agree_protocol(&reply);
+        self.post_signed_in(
+            &json!({ "jsonrpc": "2.0", "method": "notifications/initialized", "params": {} }),
+            stop,
+        )
+        .map_err(PostError::into_message)?;
+        Ok(())
+    }
+
+    /// Take the protocol version an `initialize` answer agrees to.
+    fn agree_protocol(&self, reply: &Value) {
+        if let Some(version) = reply["result"]["protocolVersion"].as_str() {
+            *self.protocol.lock().unwrap_or_else(PoisonError::into_inner) = version.to_string();
+        }
+    }
+
+    fn post_once(
+        &self,
+        message: &Value,
+        bearer: Option<&str>,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<Value, PostError> {
         let call = self
             .agent
             .post(&self.url)
             .set("Content-Type", "application/json")
             // Either answer is allowed, so both are offered.
             .set("Accept", "application/json, text/event-stream");
+        let sent_session = self
+            .session
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
         let response = match self
             .decorate(call, bearer)
             .send_string(&message.to_string())
@@ -318,6 +434,12 @@ impl Inner {
             Err(ureq::Error::Status(200 | 202 | 204, _)) => return Ok(Value::Null),
             Err(ureq::Error::Status(401, response)) => {
                 return Err(PostError::Unauthorized(http_error(401, &brief(response))))
+            }
+            Err(ureq::Error::Status(404, response)) if !sent_session.is_empty() => {
+                return Err(PostError::SessionGone(
+                    http_error(404, &brief(response)),
+                    sent_session,
+                ))
             }
             Err(ureq::Error::Status(code, response)) => {
                 return Err(PostError::Other(http_error(code, &brief(response))))
@@ -336,8 +458,10 @@ impl Inner {
         let content_type = response.content_type().to_ascii_lowercase();
         let id = message.get("id").and_then(Value::as_u64);
         if content_type.contains("text/event-stream") {
-            return reply_from_stream(response.into_reader(), id, |other| self.dispatch(&other))
-                .map_err(PostError::Other);
+            return reply_from_stream(response.into_reader(), id, stop, |other| {
+                self.dispatch(&other);
+            })
+            .map_err(PostError::Other);
         }
         let text = read_capped(response.into_reader()).map_err(PostError::Other)?;
         if text.trim().is_empty() {
@@ -348,6 +472,26 @@ impl Inner {
                 "the server answered with that is not JSON: {error}"
             ))
         })
+    }
+
+    /// Tell the server we stopped waiting for request `id`, so it can stop
+    /// working on it. Best effort, on a thread of its own: the caller has
+    /// already given up on this server once.
+    fn cancel_on_server(self: &Arc<Self>, id: u64, why: &WaitError) {
+        let inner = Arc::clone(self);
+        let message = json!({
+            "jsonrpc": "2.0", "method": "notifications/cancelled", "params": cancelled(id, why)
+        });
+        let spawned = std::thread::Builder::new()
+            .name(format!("termide-mcp-{}-cancel", self.name))
+            .spawn(move || {
+                if let Err(error) = inner.post(&message) {
+                    log::debug!("mcp {}: cannot cancel request {id}: {error}", inner.name);
+                }
+            });
+        if let Err(error) = spawned {
+            log::debug!("mcp: cannot cancel request {id}: {error}");
+        }
     }
 
     /// A message the server sent unasked: a request is answered, a
@@ -379,7 +523,7 @@ impl Inner {
     /// again when it drops, resuming from the last event seen, until `stop`.
     /// A server that offers none answers `405`, and that is the end of it.
     fn push_stream(&self, stop: &AtomicBool) {
-        let agent = ureq::AgentBuilder::new()
+        let agent = termide_http::agent_builder()
             .timeout_connect(self.timeout)
             .timeout_read(STREAM_IDLE)
             .user_agent(concat!("termide-agent/", env!("CARGO_PKG_VERSION")))
@@ -450,6 +594,10 @@ impl Inner {
 impl McpTransport for HttpClient {
     /// One POST, and the `result` out of the answer it comes back with. The
     /// session and the protocol version are learned inside `post`.
+    ///
+    /// The POST runs on a thread of its own, so the wait for it notices a
+    /// cancelled run and ends at the timeout even while a streamed answer
+    /// keeps trickling in; the thread drops the stream at its next event.
     fn request(
         &self,
         method: &str,
@@ -461,19 +609,56 @@ impl McpTransport for HttpClient {
         }
         let inner = &self.inner;
         let id = inner.next_id.fetch_add(1, Ordering::Relaxed);
+        if method == "initialize" {
+            *inner
+                .init_params
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some(params.clone());
+        }
         let message = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-        let reply = inner.post(&message)?;
+        let (tx, rx) = mpsc::channel();
+        let worker = Arc::clone(inner);
+        let token = cancel.cloned();
+        let deadline = Instant::now() + inner.timeout;
+        let spawned = std::thread::Builder::new()
+            .name(format!("termide-mcp-{}-request", inner.name))
+            .spawn(move || {
+                let stop = || {
+                    token.as_ref().is_some_and(CancelToken::is_cancelled)
+                        || Instant::now() >= deadline
+                };
+                let _ = tx.send(worker.post_until(&message, &stop));
+            });
+        if let Err(error) = spawned {
+            return Err(format!("{method}: cannot start the request: {error}"));
+        }
+        let outcome = match wait(&rx, inner.timeout, cancel) {
+            // The thread can see the cancel, or the deadline, before the wait
+            // does and end with an error of its own.
+            Err(WaitError::Failed(_)) if cancel.is_some_and(CancelToken::is_cancelled) => {
+                Err(WaitError::Aborted)
+            }
+            Err(WaitError::Failed(_)) if Instant::now() >= deadline => {
+                Err(WaitError::TimedOut(inner.timeout))
+            }
+            other => other,
+        };
+        let reply = match outcome {
+            Ok(reply) => reply,
+            Err(WaitError::Failed(error)) => return Err(error),
+            Err(error) => {
+                if error.gave_up() {
+                    inner.cancel_on_server(id, &error);
+                }
+                return Err(format!("{method}: {error}"));
+            }
+        };
         match &reply {
             Value::Null => Err(format!("{method}: the server answered with no result")),
             reply if reply.get("error").is_some() => Err(jsonrpc_error(reply)),
             reply => {
                 if method == "initialize" {
-                    if let Some(version) = reply["result"]["protocolVersion"].as_str() {
-                        *inner
-                            .protocol
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner) = version.to_string();
-                    }
+                    inner.agree_protocol(reply);
                 }
                 Ok(reply.get("result").cloned().unwrap_or(Value::Null))
             }
@@ -532,7 +717,7 @@ impl Drop for HttpClient {
         let spawned = std::thread::Builder::new()
             .name(format!("termide-mcp-{}-close", inner.name))
             .spawn(move || {
-                let agent = ureq::AgentBuilder::new()
+                let agent = termide_http::agent_builder()
                     .timeout_connect(Duration::from_secs(2))
                     .timeout_read(Duration::from_secs(2))
                     .build();
@@ -600,13 +785,19 @@ impl<R: Read> Events<R> {
 /// Read an event stream until the event answering `id`, handing every other
 /// message to `other`: a server may send its notifications, and requests of
 /// its own, ahead of the answer. A stream that ends first has no answer.
+/// `stop` is asked after each event: a stream may run on well past the point
+/// where nobody waits for its answer.
 fn reply_from_stream(
     stream: impl Read,
     id: Option<u64>,
+    stop: &dyn Fn() -> bool,
     mut other: impl FnMut(Value),
 ) -> Result<Value, String> {
     let mut events = Events::new(stream);
     while let Some(data) = events.next()? {
+        if stop() {
+            return Err("nobody waits for the answer any more".to_string());
+        }
         let Ok(message) = serde_json::from_str::<Value>(&data) else {
             continue;
         };
@@ -657,9 +848,10 @@ fn jsonrpc_error(reply: &Value) -> String {
 /// Read an answer up to [`MAX_BODY`], so a server that streams forever cannot
 /// grow the process until it dies. A TLS close without `close_notify` is
 /// tolerated, as in the web tools: the bytes that arrived are the answer.
-fn read_capped(mut body: impl Read) -> Result<String, String> {
+fn read_capped(body: impl Read) -> Result<String, String> {
     let mut buf = Vec::new();
-    if let Err(error) = body.read_to_end(&mut buf) {
+    // One byte past the cap tells an answer over it from one that fits.
+    if let Err(error) = body.take(MAX_BODY + 1).read_to_end(&mut buf) {
         if error.kind() != std::io::ErrorKind::UnexpectedEof {
             return Err(format!("cannot read the answer: {error}"));
         }
@@ -759,17 +951,17 @@ mod tests {
     fn a_stream_is_read_until_the_answer_in_it() {
         let stream = b"event: message\r\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\r\n\r\n\
                       event: message\r\ndata: {\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"ok\":true}}\r\n\r\n";
-        let reply = reply_from_stream(stream as &[u8], Some(7), |_| {}).unwrap();
+        let reply = reply_from_stream(stream as &[u8], Some(7), &|| false, |_| {}).unwrap();
         assert_eq!(reply["result"]["ok"], true);
         // An id that never comes is an ended stream, not a hang.
         let only_other = b"data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\r\n\r\n";
-        assert!(reply_from_stream(only_other as &[u8], Some(9), |_| {}).is_err());
+        assert!(reply_from_stream(only_other as &[u8], Some(9), &|| false, |_| {}).is_err());
     }
 
     #[test]
     fn a_multiline_event_is_joined_before_it_is_parsed() {
         let stream = b"data: {\"jsonrpc\":\"2.0\",\ndata: \"id\":4,\"result\":{\"a\":1}}\r\n\r\n";
-        let reply = reply_from_stream(stream as &[u8], Some(4), |_| {}).unwrap();
+        let reply = reply_from_stream(stream as &[u8], Some(4), &|| false, |_| {}).unwrap();
         assert_eq!(reply["result"]["a"], 1);
     }
 
@@ -830,5 +1022,194 @@ mod tests {
         // The session is still ended, off the dropping thread.
         let request = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(request.starts_with("DELETE "), "{request}");
+    }
+
+    #[test]
+    fn an_endless_answer_is_cut_at_the_cap() {
+        let error = read_capped(std::io::repeat(b'x')).unwrap_err();
+        assert!(error.contains("is over"), "{error}");
+        assert_eq!(read_capped(&b"{}"[..]).unwrap(), "{}");
+    }
+
+    /// One HTTP request off `stream`: its `Mcp-Session-Id` and its body.
+    fn read_request(stream: &mut std::net::TcpStream) -> (Option<String>, Value) {
+        let mut reader = BufReader::new(stream);
+        let mut session = None;
+        let mut length = 0;
+        loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let line = line.trim_end();
+            if line.is_empty() {
+                break;
+            }
+            if let Some((key, value)) = line.split_once(':') {
+                match key.to_ascii_lowercase().as_str() {
+                    "mcp-session-id" => session = Some(value.trim().to_string()),
+                    "content-length" => length = value.trim().parse().unwrap(),
+                    _ => {}
+                }
+            }
+        }
+        let mut body = vec![0; length];
+        reader.read_exact(&mut body).unwrap();
+        (
+            session,
+            serde_json::from_slice(&body).unwrap_or(Value::Null),
+        )
+    }
+
+    /// A server that drops the session (404 to a request carrying it) is
+    /// sent a new `initialize` with no session, then the request again.
+    #[test]
+    fn a_dropped_session_is_opened_again_and_the_request_retried() {
+        use std::io::Write;
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+        let (tx, rx) = mpsc::channel::<String>();
+        std::thread::spawn(move || {
+            let mut sessions = 0;
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let (session, body) = read_request(&mut stream);
+                let method = body["method"].as_str().unwrap_or("").to_string();
+                let _ = tx.send(format!("{method} {}", session.as_deref().unwrap_or("-")));
+                let id = body["id"].clone();
+                let (status, headers, reply) = match (method.as_str(), session.as_deref()) {
+                    ("initialize", None) => {
+                        sessions += 1;
+                        (
+                            "200 OK",
+                            format!("Mcp-Session-Id: s{sessions}\r\n"),
+                            json!({ "jsonrpc": "2.0", "id": id, "result": {
+                                "protocolVersion": "2025-06-18", "serverInfo": { "name": "x" } } })
+                            .to_string(),
+                        )
+                    }
+                    ("notifications/initialized", _) => {
+                        ("202 Accepted", String::new(), String::new())
+                    }
+                    // The first session is dropped as soon as it is used.
+                    (_, Some("s1")) => ("404 Not Found", String::new(), String::new()),
+                    (_, Some("s2")) => (
+                        "200 OK",
+                        String::new(),
+                        json!({ "jsonrpc": "2.0", "id": id, "result": { "tools": [] } })
+                            .to_string(),
+                    ),
+                    _ => ("400 Bad Request", String::new(), String::new()),
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\n{headers}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                    reply.len()
+                );
+            }
+        });
+        let config = McpServerConfig {
+            url: Some(url),
+            timeout_secs: 5,
+            ..Default::default()
+        };
+        let client = HttpClient::new("dropping", &config).unwrap();
+        client.initialize().unwrap();
+        let result = client.request("tools/list", json!({}), None).unwrap();
+        assert_eq!(result["tools"], json!([]));
+        let seen: Vec<String> = rx.try_iter().collect();
+        assert_eq!(
+            seen,
+            [
+                "initialize -",
+                "notifications/initialized s1",
+                "tools/list s1",
+                "initialize -",
+                "notifications/initialized s2",
+                "tools/list s2",
+            ]
+        );
+        drop(client);
+    }
+
+    #[test]
+    fn a_stream_is_dropped_between_events_once_nobody_waits() {
+        let stream = b"data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\n\
+                      data: {\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{}}\n\n";
+        let error = reply_from_stream(stream as &[u8], Some(7), &|| true, |_| {}).unwrap_err();
+        assert!(error.contains("nobody waits"), "{error}");
+    }
+
+    /// A tool call whose answer streams on without end stops at a cancel,
+    /// and the server is told the request is cancelled.
+    #[test]
+    fn a_cancel_ends_a_streaming_answer_and_reaches_the_server() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+        let (tx, rx) = mpsc::channel::<String>();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let tx = tx.clone();
+                std::thread::spawn(move || {
+                    let mut seen = Vec::new();
+                    let mut buf = [0u8; 4096];
+                    // Headers and the small body arrive together, or nearly.
+                    stream
+                        .set_read_timeout(Some(Duration::from_millis(300)))
+                        .unwrap();
+                    while let Ok(n) = stream.read(&mut buf) {
+                        if n == 0 {
+                            break;
+                        }
+                        seen.extend_from_slice(&buf[..n]);
+                        if seen.ends_with(b"}") {
+                            break;
+                        }
+                    }
+                    let request = String::from_utf8_lossy(&seen).into_owned();
+                    if request.contains("notifications/cancelled") {
+                        let _ = stream.write_all(
+                            b"HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                        );
+                        let _ = tx.send(request);
+                        return;
+                    }
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+                    );
+                    for _ in 0..100 {
+                        let progress = b"data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\n";
+                        if stream.write_all(progress).is_err() {
+                            return;
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                });
+            }
+        });
+        let config = McpServerConfig {
+            url: Some(url),
+            timeout_secs: 30,
+            ..Default::default()
+        };
+        let client = HttpClient::new("streaming", &config).unwrap();
+        let cancel = CancelToken::new();
+        let canceller = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            canceller.cancel();
+        });
+        let started = Instant::now();
+        let error = client
+            .request("tools/call", json!({ "name": "slow" }), Some(&cancel))
+            .unwrap_err();
+        assert!(error.contains("aborted"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(3));
+        let notice = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(notice.contains("\"requestId\":1"), "{notice}");
     }
 }

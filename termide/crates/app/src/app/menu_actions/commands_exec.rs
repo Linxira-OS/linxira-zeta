@@ -128,7 +128,7 @@ impl App {
                 return Ok(());
             }
         };
-        let env = param_env(params);
+        let env = command_env(command, &values, params);
         if command.debugger().is_some() {
             return self.run_debug_command(&expand_debug_command(command, &values), &env);
         }
@@ -138,8 +138,12 @@ impl App {
             expand_placeholders(&line, &values, Quoting::Posix)
         };
         // A command runs where it says: the focused panel's directory, or the
-        // project root — the static point its relative paths are written against.
+        // project root — the static point its relative paths are written against;
+        // for a project command, where its linked `commands.toml` really lives.
         let cwd = match command.cwd {
+            CommandCwd::Project if command.is_project => {
+                termide_config::commands::project_commands_root(&self.project_root)
+            }
             CommandCwd::Project => self.project_root.clone(),
             CommandCwd::Panel => self.get_focused_panel_cwd(),
         };
@@ -162,7 +166,6 @@ impl App {
                 });
             }
             CommandMode::Terminal => {
-                self.close_help_panels();
                 let term_height = self.state.terminal.height.saturating_sub(3);
                 let term_width = self.state.terminal.width.saturating_sub(2);
                 match Terminal::new_with_cwd_env(term_height, term_width, Some(cwd), &env) {
@@ -360,7 +363,16 @@ impl App {
             .iter()
             .map(|(name, value)| (name.clone(), PlaceholderValue::One(value.clone())))
             .collect();
-        (expand_debug_command(command, &values), param_env(params))
+        let env = command_env(command, &values, params);
+        (expand_debug_command(command, &values), env)
+    }
+
+    /// The names of the placeholders `command` uses anywhere: its line, its
+    /// build and its `env`.
+    pub(in crate::app) fn command_placeholder_names(command: &CommandItem) -> Vec<&str> {
+        placeholder_texts(command)
+            .flat_map(termide_config::placeholder_names)
+            .collect()
     }
 
     /// The values of the placeholders `command` uses: its parameters', then
@@ -371,18 +383,11 @@ impl App {
         command: &CommandItem,
         params: &HashMap<String, String>,
     ) -> Result<HashMap<String, PlaceholderValue>, String> {
-        let meta = command.metadata.as_ref();
-        let texts = [
-            command.command.as_deref(),
-            meta.and_then(|m| m.build.as_deref()),
-        ];
         let mut values: HashMap<String, PlaceholderValue> = params
             .iter()
             .map(|(name, value)| (name.clone(), PlaceholderValue::One(value.clone())))
             .collect();
-        let used: Vec<&str> = texts
-            .into_iter()
-            .flatten()
+        let used: Vec<&str> = placeholder_texts(command)
             .flat_map(termide_config::placeholder_names)
             .filter(|name| CONTEXT_PLACEHOLDERS.contains(name) && !values.contains_key(*name))
             .collect();
@@ -428,7 +433,7 @@ impl App {
     }
 
     /// Get the working directory from the focused panel
-    fn get_focused_panel_cwd(&self) -> PathBuf {
+    pub(in crate::app) fn get_focused_panel_cwd(&self) -> PathBuf {
         // Use the Panel::get_working_directory() method
         if let Some(panel) = self.layout_manager.active_panel() {
             if let Some(cwd) = panel.get_working_directory() {
@@ -454,10 +459,27 @@ fn command_label(command: &CommandItem) -> String {
         .unwrap_or_else(|| command.name.clone())
 }
 
-/// The environment variables a command's parameters become:
-/// `TERMIDE_PARAM_<NAME>`, upper-cased, with `-` as `_`.
-fn param_env(params: &HashMap<String, String>) -> Vec<(String, String)> {
-    let mut env: Vec<(String, String)> = params
+/// The texts of `command` that may hold placeholders: its line, its build
+/// and the values of its `env`.
+fn placeholder_texts(command: &CommandItem) -> impl Iterator<Item = &str> {
+    let meta = command.metadata.as_ref();
+    command
+        .command
+        .as_deref()
+        .into_iter()
+        .chain(meta.and_then(|m| m.build.as_deref()))
+        .chain(command.env().map(|(_, value)| value))
+}
+
+/// The environment `command` runs with: its `env`, the placeholders in its
+/// values filled from `values`, then its parameters as `TERMIDE_PARAM_<NAME>`
+/// (upper-cased, with `-` as `_`).
+fn command_env(
+    command: &CommandItem,
+    values: &HashMap<String, PlaceholderValue>,
+    params: &HashMap<String, String>,
+) -> Vec<(String, String)> {
+    let mut param_env: Vec<(String, String)> = params
         .iter()
         .map(|(name, value)| {
             (
@@ -466,8 +488,17 @@ fn param_env(params: &HashMap<String, String>) -> Vec<(String, String)> {
             )
         })
         .collect();
-    env.sort();
-    env
+    param_env.sort();
+    command
+        .env()
+        .map(|(name, value)| {
+            (
+                name.to_string(),
+                termide_config::expand_placeholder_text(value, values),
+            )
+        })
+        .chain(param_env)
+        .collect()
 }
 
 /// The parameters `command` declares, with no values yet: what its
@@ -532,6 +563,8 @@ fn build_command_command(
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
+        // SAFETY: the hook runs in the forked child before exec and calls only
+        // setsid, which is async-signal-safe.
         unsafe {
             cmd.pre_exec(|| {
                 libc::setsid();
@@ -559,7 +592,7 @@ fn build_command_command(
 /// Everything a command runs, as one line: what its approval is for.
 fn command_spec(command: &CommandItem) -> String {
     let meta = command.metadata.as_ref();
-    serde_json::json!({
+    let mut spec = serde_json::json!({
         "command": command.command,
         "mode": command.mode.as_str(),
         // Where it runs is part of what was approved: the same line in another
@@ -570,12 +603,40 @@ fn command_spec(command: &CommandItem) -> String {
         "debugger_args": meta.map(|m| &m.debugger_args),
         // A key bound later is asked about again: it decides what a press runs.
         "key": meta.and_then(|m| m.key.as_ref()),
-    })
-    .to_string()
+    });
+    // The environment changes what runs (`LD_PRELOAD`, `PATH`); left out when
+    // empty, so the approvals given before it existed still hold.
+    if let Some(env) = meta.map(|m| &m.env).filter(|env| !env.is_empty()) {
+        spec["env"] = serde_json::json!(env);
+    }
+    // The agent starts a command on its parameters' defaults, with no form
+    // to show them: a changed default changes what runs. Left out when there
+    // are none, as `env` is.
+    if let Some(params) = meta.map(|m| &m.params).filter(|p| !p.is_empty()) {
+        spec["params"] = params
+            .iter()
+            .map(|p| serde_json::json!([p.name, p.default]))
+            .collect();
+    }
+    spec.to_string()
+}
+
+/// `word` as a shell would take it whole: bare when nothing in it needs
+/// quoting, so `-ex` reads as written.
+fn readable_word(word: &str) -> String {
+    let plain = !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./=:,+@%".contains(c));
+    if plain {
+        word.to_string()
+    } else {
+        Quoting::Posix.quote(word)
+    }
 }
 
 /// What a command runs, for a person to read: its build first, if any.
-fn command_text(command: &CommandItem) -> String {
+pub(in crate::app) fn command_text(command: &CommandItem) -> String {
     let meta = command.metadata.as_ref();
     let mut lines = Vec::new();
     if let Some(build) = meta.and_then(|m| m.build.as_deref()) {
@@ -583,7 +644,23 @@ fn command_text(command: &CommandItem) -> String {
     }
     let mut run = command.command.clone().unwrap_or_default();
     if let Some(debugger) = meta.and_then(|m| m.debugger.as_deref()) {
-        run = format!("{debugger}: {run}");
+        // Its arguments can run commands of their own (gdb `-ex 'shell …'`).
+        let args: Vec<String> = meta
+            .map(|m| m.debugger_args.iter().map(|a| readable_word(a)).collect())
+            .unwrap_or_default();
+        run = if args.is_empty() {
+            format!("{debugger}: {run}")
+        } else {
+            format!("{debugger} {}: {run}", args.join(" "))
+        };
+    }
+    // As a shell would read it, before what runs with it.
+    let env: Vec<String> = command
+        .env()
+        .map(|(name, value)| format!("{name}={}", Quoting::Posix.quote(value)))
+        .collect();
+    if !env.is_empty() {
+        run = format!("{} {run}", env.join(" "));
     }
     lines.push(run);
     lines.join("\n")
@@ -647,6 +724,54 @@ mod approval_tests {
             command_text(&command("./run", Some("cargo build"))),
             "cargo build\n./run"
         );
+    }
+
+    // An environment is part of what runs (`LD_PRELOAD`); none at all keeps
+    // the approvals given before `env` existed.
+    #[test]
+    fn the_debugger_arguments_are_shown_with_the_command() {
+        let mut with_args = command("./run", None);
+        let meta = with_args.metadata.as_mut().unwrap();
+        meta.debugger = Some("gdb".into());
+        meta.debugger_args = vec!["-ex".into(), "shell id".into()];
+        assert_eq!(command_text(&with_args), "gdb -ex 'shell id': ./run");
+    }
+
+    #[test]
+    fn a_changed_parameter_default_asks_again() {
+        use termide_config::commands::{CommandParam, CommandParamType};
+        let with_default = |default: &str| {
+            let mut c = command("./run {target}", None);
+            c.metadata.as_mut().unwrap().params = vec![CommandParam {
+                name: "target".into(),
+                label: String::new(),
+                param_type: CommandParamType::Text,
+                options: Vec::new(),
+                default: Some(default.into()),
+            }];
+            c
+        };
+        assert_ne!(
+            command_spec(&with_default("staging")),
+            command_spec(&with_default("prod"))
+        );
+        // No parameters: the spec approvals were given for stays as it was.
+        assert!(!command_spec(&command("./run", None)).contains("params"));
+    }
+
+    #[test]
+    fn the_environment_is_approved_with_the_command() {
+        let plain = command("./run", None);
+        let mut with_env = command("./run", None);
+        with_env
+            .metadata
+            .as_mut()
+            .unwrap()
+            .env
+            .insert("LD_PRELOAD".into(), "/tmp/x.so".into());
+        assert!(!command_spec(&plain).contains("env"));
+        assert_ne!(command_spec(&plain), command_spec(&with_env));
+        assert_eq!(command_text(&with_env), "LD_PRELOAD='/tmp/x.so' ./run");
     }
 }
 
@@ -724,6 +849,34 @@ mod placeholder_tests {
         assert_eq!(
             expanded.metadata.unwrap().build.as_deref(),
             Some(r"make 'a b'\''s.py'")
+        );
+    }
+
+    // A value goes into a variable as it is, with no shell to quote for; the
+    // parameters come after, as `TERMIDE_PARAM_<NAME>`.
+    #[test]
+    fn env_values_take_placeholders_literally() {
+        let mut command = debug_command("app", None);
+        let env = &mut command.metadata.as_mut().unwrap().env;
+        env.insert("TARGET".into(), "{file}:{port}".into());
+        env.insert("PLAIN".into(), "$HOME {other}".into());
+        let v = values(&[
+            ("file", PlaceholderValue::One("a b's.py".into())),
+            ("port", PlaceholderValue::One("8091".into())),
+        ]);
+        let params = HashMap::from([("port".to_string(), "8091".to_string())]);
+        assert_eq!(
+            command_env(&command, &v, &params),
+            [
+                ("PLAIN".to_string(), "$HOME {other}".to_string()),
+                ("TARGET".to_string(), "a b's.py:8091".to_string()),
+                ("TERMIDE_PARAM_PORT".to_string(), "8091".to_string()),
+            ]
+        );
+        assert_eq!(
+            App::command_placeholder_names(&command),
+            ["other", "file", "port"],
+            "a panel placeholder in `env` is asked of the panel too"
         );
     }
 

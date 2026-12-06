@@ -1,7 +1,3 @@
-// Allow clippy lints for status bar
-#![allow(clippy::too_many_arguments)]
-#![allow(clippy::vec_init_then_push)]
-
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
@@ -13,10 +9,6 @@ use std::borrow::Cow;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use termide_core::{SegmentKind, StatusSegment};
-use termide_i18n as i18n;
-use termide_panel_editor::EditorInfo;
-use termide_panel_file_manager::FileInfo;
-use termide_panel_terminal::TerminalInfo;
 use termide_system_monitor::{DiskSpaceInfo, DiskSpaceInfoExt};
 use termide_theme::Theme;
 
@@ -45,6 +37,7 @@ fn segment_style(kind: SegmentKind, theme: &Theme) -> Style {
         SegmentKind::Value => base.fg(theme.accented_fg),
         // Clickable / changeable value: normal colour, bold to signal it.
         SegmentKind::Active => base.fg(theme.accented_fg).add_modifier(Modifier::BOLD),
+        SegmentKind::Success => base.fg(theme.success).add_modifier(Modifier::BOLD),
         SegmentKind::Warn => base.fg(theme.warning).add_modifier(Modifier::BOLD),
         SegmentKind::Error => base.fg(theme.error).add_modifier(Modifier::BOLD),
     }
@@ -182,10 +175,10 @@ pub fn segment_hit_areas(segments: &[StatusSegment], start_x: u16, width: u16) -
     )
     .into_iter()
     .filter_map(|(x, text, action)| {
-        let start = start_x + x as u16;
+        let start = start_x.saturating_add(u16::try_from(x).unwrap_or(u16::MAX));
         Some(SegmentHit {
             start,
-            end: start + text.width() as u16,
+            end: start.saturating_add(u16::try_from(text.width()).unwrap_or(u16::MAX)),
             action: action?,
         })
     })
@@ -204,7 +197,9 @@ pub fn status_trailing_width(
         .filter(|ops| ops.has_operations)
         .map_or(0, |ops| " | ".width() + background_ops_text(ops).width());
     let disk = disk_space.map_or(0, |disk| disk_text(disk).width());
-    (plugins + ops + disk) as u16
+    // Saturated, not cast: a long plugin text must not wrap the sum to a
+    // small width that leaves the segments room they do not have.
+    u16::try_from(plugins.saturating_add(ops).saturating_add(disk)).unwrap_or(u16::MAX)
 }
 
 /// Summary of background file operations (for status bar display).
@@ -224,11 +219,6 @@ pub struct StatusBarParams<'a> {
     pub theme: &'a Theme,
     /// Status message (message, is_error)
     pub status_message: Option<&'a (String, bool)>,
-    /// Terminal dimensions
-    pub terminal_width: u16,
-    pub terminal_height: u16,
-    /// Recommended layout string (for Debug panel)
-    pub recommended_layout: &'a str,
     /// Background file operations summary (if any)
     pub background_ops: Option<BackgroundOpsSummary>,
     /// Whether disk indicator is selected via menu navigation
@@ -314,28 +304,15 @@ impl StatusBar {
         area: Rect,
         params: &StatusBarParams<'_>,
         panel_title: &str,
-        selected_count: Option<usize>,
-        file_info: Option<&FileInfo>,
         disk_space: Option<&DiskSpaceInfo>,
-        editor_info: Option<&EditorInfo>,
-        terminal_info: Option<&TerminalInfo>,
-        segments: Option<&[StatusSegment]>,
+        segments: &[StatusSegment],
     ) {
         if area.height == 0 {
             return;
         }
 
-        let status_text = Self::get_status_text(
-            params,
-            panel_title,
-            selected_count,
-            file_info,
-            disk_space,
-            editor_info,
-            terminal_info,
-            segments,
-            area.width,
-        );
+        let status_text =
+            Self::get_status_text(params, panel_title, disk_space, segments, area.width);
 
         // Fill entire line with background color from theme
         // Pre-compute style outside loop to avoid per-pixel allocation
@@ -373,19 +350,14 @@ impl StatusBar {
     fn get_status_text<'a>(
         params: &'a StatusBarParams<'a>,
         panel_title: &'a str,
-        selected_count: Option<usize>,
-        file_info: Option<&'a FileInfo>,
         disk_space: Option<&'a DiskSpaceInfo>,
-        editor_info: Option<&'a EditorInfo>,
-        terminal_info: Option<&'a TerminalInfo>,
-        segments: Option<&'a [StatusSegment]>,
+        segments: &'a [StatusSegment],
         total_width: u16,
     ) -> Vec<Span<'a>> {
-        let t = i18n::t();
         let theme = params.theme;
 
-        // If there's an ERROR message, show it with priority
-        // Info messages don't block file_info display (unless git operation in progress)
+        // An error message takes priority over everything; info messages
+        // give way to a panel's own segments.
         if let Some((message, is_error)) = params.status_message {
             if *is_error {
                 let msg_style = Style::default()
@@ -407,191 +379,38 @@ impl StatusBar {
             )
         };
 
-        // Generic path: a focused panel that contributes its own segments takes
-        // precedence over the typed editor/FM/terminal layouts.
-        if let Some(segs) = segments.filter(|s| !s.is_empty()) {
-            let (left, right) = split_segments(segs);
+        // A panel that contributes its own segments shows them.
+        if !segments.is_empty() {
+            let (left, right) = split_segments(segments);
             let mut right = segment_spans(right, theme);
             right.extend(trailing_spans(params, disk_space));
             return align_right(segment_spans(left, theme), right, total_width, theme);
         }
-
-        let base_style = Style::default().fg(theme.disabled).bg(theme.accented_bg);
 
         let highlight_style = Style::default()
             .fg(theme.accented_fg)
             .bg(theme.accented_bg)
             .add_modifier(Modifier::BOLD);
 
-        // Show different information depending on panel type
-        // If terminal_info is passed, this is Terminal
-        if let Some(info) = terminal_info {
-            // Terminal: user@host | /path on the left, disk space on the right
-            let mut spans = vec![];
-
-            spans.push(Span::styled(" ", base_style));
-            spans.push(Span::styled(info.user_host.as_str(), highlight_style));
-            spans.push(Span::styled(" | ", base_style));
-            spans.push(Span::styled(info.cwd.as_str(), highlight_style));
-
-            finish(spans)
-        } else if let Some(info) = file_info {
-            // File manager: show information about current file
-            let mut spans = vec![];
-
-            // Layout: "Dir:/File: name [→ target] | Mod: 0755 | Owner: nvn:users | Size: …"
-            // where Size is the byte size for files and "<size> (N items)" for
-            // directories.
-
-            if info.file_type == "Directory" || (info.file_type == "Symlink" && info.target_is_dir)
-            {
-                spans.push(Span::styled(format!(" {} ", t.status_dir()), base_style));
-            } else {
-                spans.push(Span::styled(format!(" {} ", t.status_file()), base_style));
-            }
-            spans.push(Span::styled(info.name.as_str(), highlight_style));
-
-            if let Some(ref target) = info.symlink_target {
-                spans.push(Span::styled(" → ", base_style));
-                spans.push(Span::styled(target.as_str(), highlight_style));
-            }
-
-            spans.push(Span::styled(
-                format!("{}{} ", t.ui_hint_separator(), t.status_mod()),
-                base_style,
-            ));
-            spans.push(Span::styled(info.mode.as_str(), highlight_style));
-
-            spans.push(Span::styled(
-                format!("{}{} ", t.ui_hint_separator(), t.status_owner()),
-                base_style,
-            ));
-            spans.push(Span::styled(
-                format!("{}:{}", info.owner, info.group),
-                highlight_style,
-            ));
-
-            // Size, to the right of Owner. Files: byte size. Directories:
-            // "<recursive size> (N items)" (same as the info modal).
-            spans.push(Span::styled(
-                format!("{}{} ", t.ui_hint_separator(), t.status_size()),
-                base_style,
-            ));
-            spans.push(Span::styled(info.size.as_str(), highlight_style));
-
-            // If there are selected files, add their count
-            if let Some(count) = selected_count {
-                if count > 0 {
-                    spans.push(Span::styled(
-                        format!("{}{} ", t.ui_hint_separator(), t.status_selected()),
-                        base_style,
-                    ));
-                    spans.push(Span::styled(
-                        format!("{}", count),
-                        Style::default()
-                            .fg(theme.success)
-                            .bg(theme.accented_bg)
-                            .add_modifier(Modifier::BOLD),
-                    ));
-                }
-            }
-
-            finish(spans)
-        } else if let Some(info) = editor_info {
-            // Editor: cursor position, tab size, encoding, file type, modes on the left
-            // disk space on the right
-            let mut spans = vec![];
-
-            // Position
-            spans.push(Span::styled(format!(" {} ", t.status_pos()), base_style));
-            spans.push(Span::styled(
-                format!("{}:{}", info.line, info.column),
-                highlight_style,
-            ));
-
-            // Tab size
-            spans.push(Span::styled(
-                format!("{}{} ", t.ui_hint_separator(), t.status_tab()),
-                base_style,
-            ));
-            spans.push(Span::styled(format!("{}", info.tab_size), highlight_style));
-
-            // Line ending
-            spans.push(Span::styled(t.ui_hint_separator(), base_style));
-            spans.push(Span::styled(info.line_ending.as_str(), highlight_style));
-
-            // Encoding
-            spans.push(Span::styled(t.ui_hint_separator(), base_style));
-            spans.push(Span::styled(info.encoding.as_str(), highlight_style));
-
-            // File type
-            spans.push(Span::styled(t.ui_hint_separator(), base_style));
-            if info.syntax_highlighting {
-                spans.push(Span::styled(info.file_type.as_str(), highlight_style));
-            } else {
-                spans.push(Span::styled(t.status_plain_text(), highlight_style));
-            }
-
-            // Read-only indicator
-            if info.read_only {
-                spans.push(Span::styled(t.ui_hint_separator(), base_style));
-                spans.push(Span::styled(t.status_readonly(), highlight_style));
-            }
-
-            // Vim mode indicator
-            if let Some(mode) = info.vim_mode {
-                spans.push(Span::styled(t.ui_hint_separator(), base_style));
-                spans.push(Span::styled(
-                    mode,
-                    Style::default()
-                        .fg(theme.warning)
-                        .bg(theme.accented_bg)
-                        .add_modifier(Modifier::BOLD),
-                ));
-            }
-
-            finish(spans)
-        } else {
-            // No panel-specific info - check for info messages (e.g., VFS connection status)
-            if let Some((message, _is_error)) = params.status_message {
-                return vec![Span::styled(format!(" {} ", message), highlight_style)];
-            }
-
-            // Fall through to disk_space or default handling
-            if disk_space.is_some() {
-                // Panels with disk space info (like git status): show title + disk info
-                return finish(vec![Span::styled(
-                    format!(" {}", panel_title),
-                    highlight_style,
-                )]);
-            }
-
-            // Default: simple title display
-            match panel_title {
-                "Debug" => {
-                    // Debug: layout mode and dimensions
-                    let terminal_info =
-                        format!("{}x{}", params.terminal_width, params.terminal_height);
-
-                    finish(vec![
-                        Span::styled(format!(" {} ", t.status_terminal()), base_style),
-                        Span::styled(terminal_info, highlight_style),
-                        Span::styled(
-                            format!("{}{} ", t.ui_hint_separator(), t.status_layout()),
-                            base_style,
-                        ),
-                        Span::styled(params.recommended_layout.to_string(), highlight_style),
-                    ])
-                }
-                _ => {
-                    // Default: simple title display
-                    finish(vec![Span::styled(
-                        format!(" {}", panel_title),
-                        highlight_style,
-                    )])
-                }
-            }
+        // No panel-specific info - check for info messages (e.g., VFS connection status)
+        if let Some((message, _is_error)) = params.status_message {
+            return vec![Span::styled(format!(" {} ", message), highlight_style)];
         }
+
+        // Fall through to disk_space or default handling
+        if disk_space.is_some() {
+            // Panels with disk space info (like git status): show title + disk info
+            return finish(vec![Span::styled(
+                format!(" {}", panel_title),
+                highlight_style,
+            )]);
+        }
+
+        // Default: simple title display
+        finish(vec![Span::styled(
+            format!(" {}", panel_title),
+            highlight_style,
+        )])
     }
 }
 
@@ -741,15 +560,31 @@ mod tests {
         assert_eq!(line(&spans), " p     1G ");
     }
 
+    /// A panel without segments shows its title, whatever the title says:
+    /// the debug panel, titled "Debug" in English only, once showed the
+    /// terminal size instead — in that one language.
+    #[test]
+    fn a_panel_without_segments_shows_its_title() {
+        let theme = Theme::default();
+        let params = StatusBarParams {
+            theme: &theme,
+            status_message: None,
+            background_ops: None,
+            disk_selected: false,
+            plugin_status: None,
+        };
+        for title in ["Debug", "Отладка"] {
+            let spans = StatusBar::get_status_text(&params, title, None, &[], 30);
+            assert_eq!(line(&spans).trim_end(), format!(" {title}"));
+        }
+    }
+
     #[test]
     fn plugin_status_sits_before_the_other_indicators() {
         let theme = Theme::default();
         let params = StatusBarParams {
             theme: &theme,
             status_message: None,
-            terminal_width: 30,
-            terminal_height: 10,
-            recommended_layout: "",
             background_ops: Some(BackgroundOpsSummary {
                 has_operations: true,
                 status_text: "Copy".into(),
@@ -759,12 +594,18 @@ mod tests {
             plugin_status: Some("PROBE"),
         };
         let segs = vec![StatusSegment::new("left", SegmentKind::Value)];
-        let spans =
-            StatusBar::get_status_text(&params, "", None, None, None, None, None, Some(&segs), 30);
+        let spans = StatusBar::get_status_text(&params, "", None, &segs, 30);
         let drawn = line(&spans);
         assert!(drawn.ends_with(" | PROBE  | ⟳ Copy "), "{drawn:?}");
         let trailing = status_trailing_width(Some("PROBE"), params.background_ops.as_ref(), None);
         assert_eq!(usize::from(trailing), " | PROBE  | ⟳ Copy ".width());
+    }
+
+    #[test]
+    fn a_huge_plugin_status_saturates_the_trailing_width() {
+        // 70 000 columns wrapped to 4 464 as `u16`.
+        let text = "x".repeat(70_000);
+        assert_eq!(status_trailing_width(Some(&text), None, None), u16::MAX);
     }
 
     #[test]
@@ -773,9 +614,6 @@ mod tests {
         let params = StatusBarParams {
             theme: &theme,
             status_message: None,
-            terminal_width: 25,
-            terminal_height: 10,
-            recommended_layout: "",
             background_ops: Some(BackgroundOpsSummary {
                 has_operations: true,
                 status_text: "Copy".into(),
@@ -789,8 +627,7 @@ mod tests {
             StatusSegment::spacer(),
             StatusSegment::clickable("12k", SegmentKind::Value, "k"),
         ];
-        let spans =
-            StatusBar::get_status_text(&params, "", None, None, None, None, None, Some(&segs), 25);
+        let spans = StatusBar::get_status_text(&params, "", None, &segs, 25);
         let drawn = line(&spans);
         assert_eq!(drawn, "Agent: defa…12k | ⟳ Copy ");
         let width = 25 - status_trailing_width(None, params.background_ops.as_ref(), None);
@@ -819,9 +656,6 @@ mod tests {
         let params = StatusBarParams {
             theme: &theme,
             status_message: None,
-            terminal_width: 20,
-            terminal_height: 5,
-            recommended_layout: "",
             background_ops: None,
             disk_selected: false,
             plugin_status: None,
@@ -833,18 +667,7 @@ mod tests {
         ];
         let area = Rect::new(0, 0, 20, 1);
         let mut buf = Buffer::empty(area);
-        StatusBar::render(
-            &mut buf,
-            area,
-            &params,
-            "",
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(&segs),
-        );
+        StatusBar::render(&mut buf, area, &params, "", None, &segs);
 
         assert_eq!(buf[(0, 0)].symbol(), "漢");
         assert_eq!(buf[(2, 0)].symbol(), "字");

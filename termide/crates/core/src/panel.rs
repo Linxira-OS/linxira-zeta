@@ -65,6 +65,8 @@ pub struct RenderContext<'a> {
     pub terminal_width: u16,
     /// Terminal height
     pub terminal_height: u16,
+    /// X position of the left border, for marks drawn on it.
+    pub border_left_x: Option<u16>,
     /// X position of right border (for scrollbar rendering on border)
     pub border_right_x: Option<u16>,
     /// Y position of the bottom border (for a horizontal scrollbar drawn on the
@@ -77,7 +79,7 @@ pub struct RenderContext<'a> {
 ///
 /// This is a subset of the full Theme, containing only
 /// the colors needed for panel rendering.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ThemeColors {
     pub fg: Color,
     pub bg: Color,
@@ -116,6 +118,62 @@ impl Default for ThemeColors {
             error: Color::Red,
             info: Color::Cyan,
         }
+    }
+}
+
+/// The color that stands for field `index` of [`ThemeColors::SLOTS`]. No
+/// theme draws with these: lines rendered with the slot palette carry them
+/// until [`ThemeColors::resolve_slot`] puts in the real colors.
+const fn theme_slot(index: u8) -> Color {
+    Color::Rgb(0x01, 0x02, index)
+}
+
+impl ThemeColors {
+    /// A palette of stand-ins, one per field. Text laid out with it does not
+    /// depend on the theme, so a change of theme only resolves the colors on
+    /// output rather than laying the text out again.
+    pub const SLOTS: Self = Self {
+        fg: theme_slot(0),
+        bg: theme_slot(1),
+        selection_bg: theme_slot(2),
+        selection_fg: theme_slot(3),
+        border: theme_slot(4),
+        border_focused: theme_slot(5),
+        line_numbers: theme_slot(6),
+        cursor: theme_slot(7),
+        status_bar_bg: theme_slot(8),
+        status_bar_fg: theme_slot(9),
+        disabled: theme_slot(10),
+        success: theme_slot(11),
+        warning: theme_slot(12),
+        error: theme_slot(13),
+        info: theme_slot(14),
+    };
+
+    /// This palette's color for `color` when it is one of [`Self::SLOTS`].
+    #[must_use]
+    pub fn resolve_slot(&self, color: Color) -> Option<Color> {
+        let Color::Rgb(0x01, 0x02, index) = color else {
+            return None;
+        };
+        Some(match index {
+            0 => self.fg,
+            1 => self.bg,
+            2 => self.selection_bg,
+            3 => self.selection_fg,
+            4 => self.border,
+            5 => self.border_focused,
+            6 => self.line_numbers,
+            7 => self.cursor,
+            8 => self.status_bar_bg,
+            9 => self.status_bar_fg,
+            10 => self.disabled,
+            11 => self.success,
+            12 => self.warning,
+            13 => self.error,
+            14 => self.info,
+            _ => return None,
+        })
     }
 }
 
@@ -237,6 +295,8 @@ pub enum SegmentKind {
     Active,
     /// Inactive option of a toggle.
     Inactive,
+    /// Good-news emphasis (e.g. a count of selected items).
+    Success,
     /// Warning emphasis.
     Warn,
     /// Error emphasis.
@@ -476,12 +536,6 @@ pub trait Panel: Any {
         None
     }
 
-    /// Downcast to concrete type (immutable).
-    fn as_any(&self) -> &dyn Any;
-
-    /// Downcast to concrete type (mutable).
-    fn as_any_mut(&mut self) -> &mut dyn Any;
-
     // === Additional methods for application integration ===
 
     /// Get current working directory (for file manager and terminals).
@@ -509,11 +563,6 @@ pub trait Panel: Any {
 
     /// Terminate all child processes (for terminal).
     fn kill_processes(&mut self) {}
-
-    /// Check if this is a Help panel.
-    fn is_help_panel(&self) -> bool {
-        false
-    }
 
     /// Width preference for auto-stacking into existing groups.
     fn width_preference(&self) -> WidthPreference {
@@ -547,3 +596,38 @@ pub trait Panel: Any {
         Line::from(Span::styled(truncated.to_string(), base_style))
     }
 }
+
+/// Reaching the concrete panel behind a `dyn Panel`, through the trait's
+/// `Any` supertrait.
+macro_rules! panel_downcasts {
+    ($($dyn:ty),*) => {$(
+        impl $dyn {
+            /// This panel as `Any`.
+            pub fn as_any(&self) -> &dyn Any {
+                self
+            }
+
+            /// This panel as mutable `Any`.
+            pub fn as_any_mut(&mut self) -> &mut dyn Any {
+                self
+            }
+
+            /// The panel as a `T`, if it is one.
+            pub fn downcast_ref<T: Panel>(&self) -> Option<&T> {
+                self.as_any().downcast_ref()
+            }
+
+            /// The panel as a mutable `T`, if it is one.
+            pub fn downcast_mut<T: Panel>(&mut self) -> Option<&mut T> {
+                self.as_any_mut().downcast_mut()
+            }
+
+            /// Whether the panel is a `T`.
+            pub fn is<T: Panel>(&self) -> bool {
+                self.as_any().is::<T>()
+            }
+        }
+    )*};
+}
+
+panel_downcasts!(dyn Panel, dyn Panel + Send);

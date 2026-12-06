@@ -177,50 +177,6 @@ impl App {
         closed
     }
 
-    /// Close all Help panels (called before opening new panel)
-    pub(super) fn close_help_panels(&mut self) {
-        let mut groups_to_remove = Vec::new();
-
-        for group_idx in (0..self.layout_manager.panel_groups.len()).rev() {
-            if let Some(group) = self.layout_manager.panel_groups.get_mut(group_idx) {
-                let mut panels_to_remove = Vec::new();
-
-                for panel_idx in (0..group.len()).rev() {
-                    if let Some(panel) = group.panels().get(panel_idx) {
-                        if panel.is_help_panel() {
-                            panels_to_remove.push(panel_idx);
-                        }
-                    }
-                }
-
-                for panel_idx in panels_to_remove {
-                    group.remove_panel(panel_idx);
-                }
-
-                if group.is_empty() {
-                    groups_to_remove.push(group_idx);
-                }
-            }
-        }
-
-        let groups_were_removed = !groups_to_remove.is_empty();
-        for group_idx in groups_to_remove {
-            self.layout_manager.panel_groups.remove(group_idx);
-        }
-
-        if !self.layout_manager.panel_groups.is_empty()
-            && self.layout_manager.focus >= self.layout_manager.panel_groups.len()
-        {
-            self.layout_manager.focus = self.layout_manager.panel_groups.len() - 1;
-        }
-
-        if groups_were_removed {
-            let terminal_width = self.state.terminal.width;
-            self.layout_manager
-                .redistribute_widths_proportionally(terminal_width);
-        }
-    }
-
     /// Alt+PageUp: move panel up in group, or move group left if at top
     pub(super) fn handle_swap_panel_left(&mut self) -> Result<()> {
         let terminal_width = self.state.terminal.width;
@@ -370,13 +326,21 @@ impl App {
     }
 
     /// Handle the projects modal result
-    pub(super) fn handle_switch_project(&mut self, value: Box<dyn std::any::Any>) -> Result<()> {
+    pub(super) fn handle_switch_project(
+        &mut self,
+        value: termide_modal::ModalOutput,
+    ) -> Result<()> {
         use termide_modal::ProjectAction;
 
-        if let Some(action) = value.downcast_ref::<ProjectAction>() {
+        if let Some(action) = value.get::<ProjectAction>() {
             match action {
                 ProjectAction::Switch(path) => {
-                    self.switch_to_project(path.clone())?;
+                    let open = self.open_projects.is_open(path);
+                    if super::parked_projects::is_gone(path, open) {
+                        self.prompt_project_relink(path.clone(), ProjectsOrigin::Switcher);
+                    } else {
+                        self.switch_to_project(path.clone())?;
+                    }
                 }
                 ProjectAction::Close(path) => {
                     self.confirm_close_project(path.clone(), ProjectsOrigin::Switcher)
@@ -416,8 +380,9 @@ impl App {
         Ok(())
     }
 
-    /// Ask before deleting the saved layout of the project at `path`, then
-    /// return `from` where it was asked.
+    /// Ask before deleting what termide keeps of the project at `path` —
+    /// and, when it has agent sessions, whether they go too — then return
+    /// `from` where it was asked.
     pub(super) fn confirm_delete_project(
         &mut self,
         path: std::path::PathBuf,
@@ -427,34 +392,81 @@ impl App {
         let message = t.projects_delete_fmt(&termide_core::util::shorten_home_path(
             &path.display().to_string(),
         ));
-        let modal = termide_modal::ConfirmModal::new(t.projects_delete_title(), message);
-        self.state.set_pending_action(
-            PendingAction::DeleteProject { path, from },
-            ActiveModal::Confirm(Box::new(modal)),
-        );
+        let has_sessions = super::agent_panel::session_dir_of(&path)
+            .is_some_and(|dir| termide_agent_core::relocate::has_sessions(&dir));
+        let modal = if has_sessions {
+            ActiveModal::Choice(Box::new(termide_modal::ChoiceModal::new(
+                t.projects_delete_title(),
+                Some(format!(
+                    "{message}\n\n{}",
+                    t.projects_delete_sessions_question()
+                )),
+                vec![
+                    t.projects_delete_with_sessions().to_string(),
+                    t.projects_delete_keep_sessions().to_string(),
+                    t.editor_cancel().to_string(),
+                ],
+            )))
+        } else {
+            ActiveModal::Confirm(Box::new(termide_modal::ConfirmModal::new(
+                t.projects_delete_title(),
+                message,
+            )))
+        };
+        self.state
+            .set_pending_action(PendingAction::DeleteProject { path, from }, modal);
     }
 
+    /// Delete what termide keeps of the project at `path`, its agent
+    /// sessions too when `sessions` says so, then return `from`.
     pub(super) fn handle_delete_project(
         &mut self,
         path: &std::path::Path,
+        sessions: bool,
         from: ProjectsOrigin,
     ) -> Result<()> {
-        if let Err(e) = termide_project::ProjectLayout::delete_layout(path) {
-            log::error!("Failed to delete project layout for {:?}: {}", path, e);
+        // The project first: it refuses while the project is open elsewhere,
+        // and its sessions are then in no one's use.
+        match termide_project::delete_project(path) {
+            Ok(()) => {}
             // Keep the error on screen instead of reopening over it.
-            self.show_error_modal(i18n::t().projects_delete_failed_fmt(&e.to_string()));
-            return Ok(());
+            Err(termide_project::DeleteError::Open(owner)) => {
+                self.show_error_modal(super::parked_projects::open_elsewhere_message(path, &owner));
+                return Ok(());
+            }
+            Err(e) => {
+                log::error!("Failed to delete project {:?}: {}", path, e);
+                self.show_error_modal(i18n::t().projects_delete_failed_fmt(&e.to_string()));
+                return Ok(());
+            }
         }
-        log::info!("Deleted project layout for {:?}", path);
+        log::info!("Deleted the stored state of project {:?}", path);
+        if sessions {
+            // A session belongs to the directory, not the project: one may be
+            // open in a panel of another project working there, and stays.
+            if let Some(dir) = super::agent_panel::session_dir_of(path) {
+                match termide_agent_core::relocate::delete_closed_sessions(&dir) {
+                    Ok(0) => {}
+                    Ok(kept) => self
+                        .state
+                        .set_info(i18n::t().ai_sessions_kept_open_fmt(kept)),
+                    Err(e) => {
+                        log::error!("Failed to delete the sessions of {:?}: {}", path, e);
+                        self.show_error_modal(i18n::t().projects_delete_failed_fmt(&e.to_string()));
+                        return Ok(());
+                    }
+                }
+            }
+        }
         self.return_to_projects(from)
     }
 
     /// Handle new project modal result - create/switch to a project in selected directory
     pub(super) fn handle_new_project_result(
         &mut self,
-        value: Box<dyn std::any::Any>,
+        value: termide_modal::ModalOutput,
     ) -> Result<()> {
-        if let Some(project_path) = value.downcast_ref::<std::path::PathBuf>() {
+        if let Some(project_path) = value.get::<std::path::PathBuf>() {
             self.create_new_project(project_path.clone())?;
         }
         Ok(())
@@ -484,9 +496,8 @@ impl App {
         }
 
         // 1. Clear any existing layout of the target directory
-        if let Ok(project_dir) = ProjectLayout::get_project_dir(&new_project_root) {
+        if let Ok(layout_file) = ProjectLayout::get_project_path(&new_project_root) {
             // Remove the layout file if it exists (this clears the layout)
-            let layout_file = project_dir.join("session.toml");
             if layout_file.exists() {
                 if let Err(e) = std::fs::remove_file(&layout_file) {
                     log::error!(
@@ -531,108 +542,6 @@ impl App {
         {
             log::debug!("failed to set terminal title: {e}");
         }
-    }
-
-    /// Handle change root path modal result - move the project to a new directory
-    pub(super) fn handle_change_root_path_result(
-        &mut self,
-        value: Box<dyn std::any::Any>,
-    ) -> Result<()> {
-        if let Some(new_path) = value.downcast_ref::<std::path::PathBuf>() {
-            self.move_project_to(new_path.clone())?;
-        }
-        Ok(())
-    }
-
-    /// Move the current project's stored state to a new directory
-    fn move_project_to(&mut self, new_project_root: std::path::PathBuf) -> Result<()> {
-        use termide_project::ProjectLayout;
-
-        let new_project_root = super::parked_projects::project_root_of(new_project_root);
-
-        let old_project_root = self.project_root.clone();
-
-        // Don't do anything if same directory
-        if old_project_root == new_project_root {
-            return Ok(());
-        }
-        // Another open project lives there: two would share one root.
-        if self.open_projects.is_open(&new_project_root) {
-            self.show_error_modal(i18n::t().projects_already_open().to_string());
-            return Ok(());
-        }
-        // Nor may it land on a project another instance has open; the old
-        // root is let go once the move is done.
-        if !self.claim_project(&new_project_root) {
-            return Ok(());
-        }
-
-        // 1. Save the current layout
-        self.auto_save_layout();
-
-        // 2. Copy all project data to new location (including unsaved buffers)
-        if let Ok(old_project_dir) = ProjectLayout::get_project_dir(&old_project_root) {
-            if let Ok(new_project_dir) = ProjectLayout::get_project_dir(&new_project_root) {
-                // Create the new project directory if needed
-                if let Err(e) = std::fs::create_dir_all(&new_project_dir) {
-                    log::error!(
-                        "Failed to create project directory {}: {}",
-                        new_project_dir.display(),
-                        e
-                    );
-                }
-
-                // Copy all files from the old project directory
-                if let Ok(entries) = std::fs::read_dir(&old_project_dir) {
-                    for entry in entries.flatten() {
-                        let path = entry.path();
-                        if path.is_file() {
-                            if let Some(filename) = path.file_name() {
-                                let new_path = new_project_dir.join(filename);
-                                if let Err(e) = std::fs::copy(&path, &new_path) {
-                                    log::error!(
-                                        "Failed to copy project file {} -> {}: {}",
-                                        path.display(),
-                                        new_path.display(),
-                                        e
-                                    );
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Remove the old project directory
-                if let Err(e) = std::fs::remove_dir_all(&old_project_dir) {
-                    log::warn!(
-                        "Failed to remove old project directory {}: {}",
-                        old_project_dir.display(),
-                        e
-                    );
-                }
-            }
-        }
-
-        // 3. Change working directory
-        std::env::set_current_dir(&new_project_root)?;
-        log::info!(
-            "Moved project from {:?} to {:?}",
-            old_project_root,
-            new_project_root
-        );
-
-        // 4. Update project_root
-        self.open_projects.move_current(new_project_root.clone());
-        self.set_project_root(new_project_root);
-        self.sync_open_projects();
-
-        // 5. Save the layout in the new location
-        self.auto_save_layout();
-
-        let t = termide_i18n::t();
-        self.state.set_info(t.project_moved().to_string());
-
-        Ok(())
     }
 
     /// Open a file in a new editor panel with LSP initialization.
@@ -728,10 +637,13 @@ impl App {
     }
 
     /// Handle switch directory modal result - change active panel's working directory
-    pub(super) fn handle_switch_directory(&mut self, value: Box<dyn std::any::Any>) -> Result<()> {
+    pub(super) fn handle_switch_directory(
+        &mut self,
+        value: termide_modal::ModalOutput,
+    ) -> Result<()> {
         use crate::panel_ext::PanelExt;
 
-        if let Some(path) = value.downcast_ref::<std::path::PathBuf>() {
+        if let Some(path) = value.get::<std::path::PathBuf>() {
             let t = i18n::t();
 
             // Get active panel and switch based on panel type
@@ -740,8 +652,9 @@ impl App {
                 if let Some(file_manager) = panel.as_file_manager_mut() {
                     let _ = file_manager.navigate_to(path.clone());
                     self.state.needs_watcher_registration = true;
-                    self.state
-                        .set_info(format!("Switched to: {}", path.display()));
+                    self.state.set_info(
+                        termide_i18n::t().status_switched_to_fmt(&path.display().to_string()),
+                    );
                     return Ok(());
                 }
 
@@ -785,7 +698,7 @@ impl App {
         match Terminal::new_with_cwd(term_height, term_width, cwd) {
             Ok(terminal) => Ok(terminal),
             Err(e) => {
-                let error_msg = format!("Failed to create terminal: {}", e);
+                let error_msg = termide_i18n::t().terminal_create_failed_fmt(&e.to_string());
                 log::error!("{}", error_msg);
                 self.show_error_modal(error_msg.clone());
                 anyhow::bail!(error_msg)

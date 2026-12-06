@@ -3,11 +3,13 @@
 //! This module provides a full-featured terminal emulator with PTY support.
 
 mod csi_handlers;
+pub mod marks;
 mod osc_cwd;
 pub mod vt100_parser;
 
 use ratatui::style::Color;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::LazyLock;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 /// Static lookup table for 256-color palette.
@@ -115,6 +117,16 @@ impl Cell {
         }
     }
 
+    /// A space drawn the same as no cell at all: on the panel's own
+    /// background, neither underlined nor reversed.
+    fn looks_blank(&self) -> bool {
+        self.ch == ' '
+            && self.extra.is_none()
+            && self.style.bg == Color::Reset
+            && !self.style.underline
+            && !self.style.reverse
+    }
+
     fn continuation(style: CellStyle) -> Self {
         Self {
             ch: CONTINUATION,
@@ -220,6 +232,56 @@ pub fn ansi_256_to_color(code: u16) -> Color {
         .unwrap_or(Color::Reset)
 }
 
+/// A character set designated into G0 or G1 (`ESC ( 0`, `ESC ) B`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Charset {
+    #[default]
+    Ascii,
+    /// DEC Special Graphics: lower-case letters and some punctuation draw
+    /// lines and symbols, as `tmux`, `mc` and ncurses programs without UTF-8
+    /// line drawing (`NCURSES_NO_UTF8_ACS` unset) use it.
+    DecSpecialGraphics,
+}
+
+/// The character DEC Special Graphics shows for `ch`, as xterm maps it.
+fn dec_special_graphics(ch: char) -> char {
+    match ch {
+        '_' => ' ',
+        '`' => '◆',
+        'a' => '▒',
+        'b' => '␉',
+        'c' => '␌',
+        'd' => '␍',
+        'e' => '␊',
+        'f' => '°',
+        'g' => '±',
+        'h' => '␤',
+        'i' => '␋',
+        'j' => '┘',
+        'k' => '┐',
+        'l' => '┌',
+        'm' => '└',
+        'n' => '┼',
+        'o' => '⎺',
+        'p' => '⎻',
+        'q' => '─',
+        'r' => '⎼',
+        's' => '⎽',
+        't' => '├',
+        'u' => '┤',
+        'v' => '┴',
+        'w' => '┬',
+        'x' => '│',
+        'y' => '≤',
+        'z' => '≥',
+        '{' => 'π',
+        '|' => '≠',
+        '}' => '£',
+        '~' => '·',
+        ch => ch,
+    }
+}
+
 /// How long a synchronized update (`CSI ? 2026 h`) may hold back rendering.
 /// A program killed mid-frame, or a file containing the sequence sent to
 /// the terminal with `cat`, would otherwise freeze the panel for good;
@@ -237,10 +299,19 @@ pub struct TerminalScreen {
     pub use_alt_screen: bool,
     /// Cursor position (row, col)
     pub cursor: (usize, usize),
-    /// Saved cursor position
+    /// The main screen's saved cursor position (DECSC, and on entering
+    /// the alternate screen with `CSI ? 1049 h`)
     pub saved_cursor: Option<(usize, usize)>,
     /// Style saved together with the cursor (DECSC)
     pub saved_style: CellStyle,
+    /// The alternate screen's own saved cursor and style: as in xterm, a
+    /// DECSC in a full-screen program leaves the main screen's alone.
+    pub alt_saved_cursor: Option<(usize, usize)>,
+    pub alt_saved_style: CellStyle,
+    /// The character sets in G0 and G1
+    pub charsets: [Charset; 2],
+    /// Shift Out (SO, `^N`) put G1 in use; Shift In (SI, `^O`) G0 again
+    pub shift_out: bool,
     /// Cursor visibility
     pub cursor_visible: bool,
     /// Screen dimensions
@@ -329,6 +400,17 @@ pub struct TerminalScreen {
     /// sideband, waiting for the host to take it. It never touches the grid:
     /// the body is opaque to this crate.
     pub sidebar_apc: Option<Vec<u8>>,
+    /// The shell's commands, as its OSC 133 marks report them.
+    pub marks: marks::ShellMarks,
+}
+
+/// How many lines a new screen keeps in its scrollback: the
+/// `terminal.scrollback_lines` setting, published by the app.
+static SCROLLBACK_LINES: AtomicUsize = AtomicUsize::new(10_000);
+
+/// Set how many scrollback lines the terminals opened from now on keep.
+pub fn set_scrollback_lines(lines: usize) {
+    SCROLLBACK_LINES.store(lines, Ordering::Relaxed);
 }
 
 /// Prefix of the zeta sidebar snapshot APC body (`ESC _ zeta;sidebar; <body> ESC \`):
@@ -353,6 +435,10 @@ impl TerminalScreen {
             cursor: (0, 0),
             saved_cursor: None,
             saved_style: CellStyle::default(),
+            alt_saved_cursor: None,
+            alt_saved_style: CellStyle::default(),
+            charsets: [Charset::Ascii; 2],
+            shift_out: false,
             cursor_visible: true,
             rows,
             cols,
@@ -370,7 +456,7 @@ impl TerminalScreen {
             alt_lines_wrapped: std::collections::VecDeque::from(vec![false; rows]),
             scrollback_wrapped: std::collections::VecDeque::new(),
             scroll_offset: 0,
-            max_scrollback: 10000,
+            max_scrollback: SCROLLBACK_LINES.load(Ordering::Relaxed),
             wrap_pending: false,
             zwj_base: None,
             dirty: true,
@@ -388,6 +474,7 @@ impl TerminalScreen {
             cell_px: (0, 0),
             graphics: crate::kitty::Graphics::new(),
             sidebar_apc: None,
+            marks: marks::ShellMarks::default(),
         }
     }
 
@@ -514,6 +601,10 @@ impl TerminalScreen {
     /// therefore advances exactly as the application and the host terminal
     /// expect, which keeps relative cursor motion and erasing in sync.
     pub fn put_char(&mut self, ch: char) {
+        let ch = match self.charsets[usize::from(self.shift_out)] {
+            Charset::Ascii => ch,
+            Charset::DecSpecialGraphics => dec_special_graphics(ch),
+        };
         let width = match ch.width() {
             None => return,
             Some(0) => {
@@ -788,14 +879,25 @@ impl TerminalScreen {
         self.graphics.scroll_up(top, bottom);
     }
 
-    /// Append a line that left the top of the main screen to the scrollback.
-    fn push_scrollback(&mut self, line: Vec<Cell>, wrapped: bool) {
+    /// Append a line that left the top of the main screen to the scrollback,
+    /// without the blank cells at its end: a line is as wide as the screen,
+    /// mostly blank, and the scrollback keeps thousands. Its lines already
+    /// differ in width from the grid once the panel is resized, so every
+    /// reader takes a short one.
+    fn push_scrollback(&mut self, mut line: Vec<Cell>, wrapped: bool) {
+        let kept = line
+            .iter()
+            .rposition(|cell| !cell.looks_blank())
+            .map_or(0, |last| last + 1);
+        line.truncate(kept);
+        line.shrink_to_fit();
         self.scrollback.push_back(line);
         self.scrollback_wrapped.push_back(wrapped);
 
         // Limit scrollback size - O(1) with VecDeque
         if self.scrollback.len() > self.max_scrollback {
             self.scrollback.pop_front();
+            self.marks.drop_front(1);
         }
         if self.scrollback_wrapped.len() > self.max_scrollback {
             self.scrollback_wrapped.pop_front();
@@ -921,18 +1023,31 @@ impl TerminalScreen {
         self.cursor.1 = next_tab.min(self.cols.saturating_sub(1));
     }
 
-    /// Save the cursor position and the current style (DECSC, `CSI s`).
+    /// Save the cursor position and the current style (DECSC, `CSI s`),
+    /// in the slot of the screen showing.
     pub fn save_cursor(&mut self) {
-        self.saved_cursor = Some(self.cursor);
-        self.saved_style = self.current_style;
+        let (cursor, style) = (self.cursor, self.current_style);
+        if self.use_alt_screen {
+            self.alt_saved_cursor = Some(cursor);
+            self.alt_saved_style = style;
+        } else {
+            self.saved_cursor = Some(cursor);
+            self.saved_style = style;
+        }
     }
 
-    /// Restore what `save_cursor` saved (DECRC, `CSI u`). The position is
-    /// clamped to the grid: the screen may have shrunk since it was saved.
+    /// Restore what `save_cursor` saved on the screen showing (DECRC,
+    /// `CSI u`). The position is clamped to the grid: the screen may have
+    /// shrunk since it was saved.
     pub fn restore_cursor(&mut self) {
-        if let Some((row, col)) = self.saved_cursor {
+        let (saved, style) = if self.use_alt_screen {
+            (self.alt_saved_cursor, self.alt_saved_style)
+        } else {
+            (self.saved_cursor, self.saved_style)
+        };
+        if let Some((row, col)) = saved {
             self.move_cursor(row, col);
-            self.current_style = self.saved_style;
+            self.current_style = style;
         }
     }
 
@@ -946,6 +1061,9 @@ impl TerminalScreen {
         fresh.max_scrollback = self.max_scrollback;
         fresh.reported_cwd = self.reported_cwd.take();
         fresh.bell = self.bell;
+        fresh.marks = std::mem::take(&mut self.marks);
+        let top = fresh.marks.stable(fresh.scrollback.len());
+        fresh.marks.screen_cleared(top);
         fresh.sync_output_ended = self.sync_output;
         fresh.force_cache_invalidation = true;
         *self = fresh;
@@ -1030,10 +1148,45 @@ impl TerminalScreen {
         self.reset_scroll_region();
         self.cursor.0 = self.cursor.0.min(rows - 1);
         self.cursor.1 = self.cursor.1.min(cols - 1);
-        if let Some((row, col)) = self.saved_cursor {
-            self.saved_cursor = Some((row.min(rows - 1), col.min(cols - 1)));
+        for saved in [&mut self.saved_cursor, &mut self.alt_saved_cursor] {
+            if let Some((row, col)) = *saved {
+                *saved = Some((row.min(rows - 1), col.min(cols - 1)));
+            }
         }
         self.dirty = true;
+    }
+
+    /// An OSC 133 mark of `kind` (`A` prompt, `C` output, `D` end, with
+    /// its exit code) at the cursor. Full-screen programs have no prompts:
+    /// marks in the alternate screen are ignored.
+    pub fn shell_mark(&mut self, kind: u8, exit: Option<i32>) {
+        if self.use_alt_screen {
+            return;
+        }
+        let row = self.marks.stable(self.scrollback.len() + self.cursor.0);
+        match kind {
+            b'A' => self.marks.prompt_start(row),
+            b'C' => self.marks.command_start(row),
+            b'D' => {
+                let col = if self.wrap_pending {
+                    self.cols
+                } else {
+                    self.cursor.1
+                };
+                self.marks.command_end(row, col, exit);
+            }
+            _ => return,
+        }
+        self.dirty = true;
+    }
+
+    /// The main screen was erased from row `row` down: the commands on it
+    /// went with it.
+    pub fn erased_below(&mut self, row: usize) {
+        if !self.use_alt_screen {
+            let top = self.marks.stable(self.scrollback.len() + row);
+            self.marks.screen_cleared(top);
+        }
     }
 
     /// Convert visual row (0-based on screen) to absolute buffer index
@@ -1192,6 +1345,29 @@ mod tests {
         screen.scroll_up();
         assert_eq!(screen.scrollback.len(), 8);
         assert_eq!(screen.scroll_offset, 8);
+    }
+
+    #[test]
+    fn the_scrollback_keeps_a_line_up_to_its_last_visible_cell() {
+        let mut screen = TerminalScreen::new(3, 80);
+        screen.lines[0][0].ch = 'a';
+        screen.lines[0][1].ch = 'b';
+        // A space on a coloured background is seen, so it stays.
+        screen.lines[1][0].ch = 'c';
+        screen.lines[1][5].style.bg = Color::Blue;
+        fill_scrollback(&mut screen, 3);
+
+        let widths: Vec<usize> = screen.scrollback.iter().map(Vec::len).collect();
+        assert_eq!(widths, [2, 6, 0]);
+        assert!(screen
+            .scrollback
+            .iter()
+            .all(|line| line.capacity() == line.len()));
+
+        // A taller screen takes them back at full width.
+        screen.resize(6, 80);
+        assert!(screen.lines.iter().all(|line| line.len() == 80));
+        assert_eq!(row_text(&screen, 0), "ab");
     }
 
     fn row_text(screen: &TerminalScreen, row: usize) -> String {

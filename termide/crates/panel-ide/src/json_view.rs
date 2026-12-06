@@ -9,7 +9,6 @@
 //! The parser is deliberately small (JSON only, no comments, no trailing
 //! commas) and reports the 1-based line/column of the first error.
 
-use std::any::Any;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -874,14 +873,6 @@ impl Panel for JsonPanel {
             kind: termide_core::panel::SegmentKind::Label,
             action: None,
         }]
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
     }
 }
 

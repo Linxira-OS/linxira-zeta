@@ -50,9 +50,24 @@ struct RemoteLogin {
     /// it comes. Its URL is the key the app answers with.
     waiting: Option<VfsPath>,
     /// Raised on refusal; taken by the FileManager on the next tick.
-    request: Option<(String, CredentialAttempt)>,
+    request: Option<CredentialRequest>,
+    /// The encrypted SSH key whose passphrase is waited for or in flight;
+    /// `None` when the login wants the account's password.
+    key: Option<PathBuf>,
     /// Raised when a password-authenticated connection succeeded.
     accepted: Option<String>,
+}
+
+/// A refused remote login waiting for a secret.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CredentialRequest {
+    /// The login URL the answer names.
+    pub url: String,
+    /// Which secret the refused attempt used.
+    pub attempt: CredentialAttempt,
+    /// The encrypted SSH key whose passphrase is wanted; `None` for the
+    /// account's password.
+    pub key: Option<PathBuf>,
 }
 
 /// A connection stopped on an SSH server key no `known_hosts` file records.
@@ -162,6 +177,8 @@ pub struct VfsState {
     /// An archive that needs a password: its root, and whether a password
     /// was given and rejected. Taken by the FileManager on the next tick.
     password_request: Option<(VfsPath, bool)>,
+    /// This panel's id among the views sharing `manager`.
+    view: u64,
 }
 
 impl Default for VfsState {
@@ -176,26 +193,15 @@ impl VfsState {
         let current_path = std::env::current_dir()
             .map(VfsPath::local)
             .unwrap_or_else(|_| VfsPath::local("/"));
-
-        Self {
-            manager: Arc::new(VfsManager::new()),
-            current_path,
-            previous_path: None,
-            pending_operation: None,
-            connection_status: None,
-            login: RemoteLogin::default(),
-            host_key: HostKeyQuestion::default(),
-            connection_started: None,
-            resolved_file_open: None,
-            completed_create: None,
-            password_request: None,
-        }
+        Self::with_path(current_path, None)
     }
 
     /// Create VFS state for a specific path.
     pub fn with_path(path: VfsPath, manager: Option<Arc<VfsManager>>) -> Self {
-        Self {
-            manager: manager.unwrap_or_else(|| Arc::new(VfsManager::new())),
+        let manager = manager.unwrap_or_else(|| Arc::new(VfsManager::new()));
+        let view = manager.register_view();
+        let state = Self {
+            manager,
             current_path: path,
             previous_path: None,
             pending_operation: None,
@@ -206,7 +212,20 @@ impl VfsState {
             resolved_file_open: None,
             completed_create: None,
             password_request: None,
-        }
+            view,
+        };
+        state.note_view_connection();
+        state
+    }
+
+    /// Tell the manager which connection this panel shows, so that another
+    /// panel sharing it does not close it under this one.
+    fn note_view_connection(&self) {
+        let key = self
+            .current_path
+            .is_remote()
+            .then(|| self.current_path.connection_key());
+        self.manager.set_view_connection(self.view, key);
     }
 
     /// Get reference to the VFS manager.
@@ -283,9 +302,8 @@ impl VfsState {
         self.login.waiting.is_some()
     }
 
-    /// Take the request for a remote password: the login URL and which
-    /// password was just refused.
-    pub fn take_credential_request(&mut self) -> Option<(String, CredentialAttempt)> {
+    /// Take the request for a remote password or key passphrase.
+    pub fn take_credential_request(&mut self) -> Option<CredentialRequest> {
         self.login.request.take()
     }
 
@@ -426,8 +444,10 @@ impl VfsState {
         }
         let archive = self.current_path.container()?.clone();
         let directory = archive.parent()?;
-        // An extraction still running keeps its own handle on the archive.
-        self.manager.disconnect(&self.current_path.connection_key());
+        // An extraction still running keeps its own handle on the archive,
+        // and a panel cloned from this one may still show it.
+        self.manager
+            .release_view_connection(self.view, &self.current_path.connection_key());
         self.previous_path = None;
         self.current_path = directory;
         archive
@@ -496,6 +516,9 @@ impl VfsState {
 
     /// Start a connection to a remote path.
     fn start_connect(&mut self, path: VfsPath) -> VfsResult<()> {
+        // Callers connect remote paths only; a local one is a bug, reported
+        // as an error in release builds.
+        debug_assert!(path.is_remote(), "start_connect on a local path");
         // Start async connection based on protocol
         let operation = match path.protocol {
             VfsProtocol::Sftp => {
@@ -506,11 +529,7 @@ impl VfsState {
                 self.manager.connect_ftp(&path, ConnectOptions::default())
             }
             VfsProtocol::Smb => self.manager.connect_smb(&path, ConnectOptions::default()),
-            VfsProtocol::Nfs => {
-                return Err(VfsError::NotSupported(
-                    "NFS connections not yet fully implemented".to_string(),
-                ));
-            }
+            VfsProtocol::Nfs => self.manager.connect_nfs(&path, ConnectOptions::default()),
             VfsProtocol::Archive => self
                 .manager
                 .connect_archive(&path, ConnectOptions::default()),
@@ -533,6 +552,7 @@ impl VfsState {
     /// For remote paths, this will automatically start a connection first if not connected.
     /// The connection completion will trigger directory listing in tick().
     pub fn start_list_dir(&mut self) {
+        self.note_view_connection();
         // For remote paths, check if connected and start connection if needed
         if self.current_path.is_remote() && !self.manager.is_connected(&self.current_path) {
             self.connection_status = Some(connecting_status(&self.current_path));
@@ -590,6 +610,7 @@ impl VfsState {
                 match op.try_recv() {
                     Some(Ok(())) => {
                         // Connection succeeded, start listing
+                        self.login.key = None;
                         if matches!(
                             self.login.attempt.take(),
                             Some(CredentialAttempt::Stored | CredentialAttempt::Typed)
@@ -618,18 +639,28 @@ impl VfsState {
                         // Ask for a password instead of reporting an error;
                         // the panel shows where it was meanwhile.
                         log::info!("VfsState: authentication refused: {msg}");
-                        let attempt = self
-                            .login
-                            .attempt
-                            .take()
-                            .unwrap_or(CredentialAttempt::Initial);
-                        self.login.request = Some((login_url(&self.current_path), attempt));
-                        self.login.waiting = Some(self.current_path.clone());
-                        self.connection_status = None;
-                        self.clear_connection_tracking();
-                        if let Some(prev) = self.previous_path.take() {
-                            self.current_path = prev;
-                        }
+                        // A passphrase that opened its key says nothing
+                        // about the account's password.
+                        let attempt = self.login.attempt.take();
+                        let attempt = if self.login.key.take().is_some() {
+                            None
+                        } else {
+                            attempt
+                        };
+                        self.ask_for_credential(attempt, None);
+                        None
+                    }
+                    Some(Err(VfsError::KeyPassphraseRequired(key)))
+                        if self.current_path.protocol == VfsProtocol::Sftp =>
+                    {
+                        log::info!("VfsState: SSH key {} needs its passphrase", key.display());
+                        let attempt = self.login.attempt.take();
+                        let attempt = if self.login.key.as_ref() == Some(&key) {
+                            attempt
+                        } else {
+                            None
+                        };
+                        self.ask_for_credential(attempt, Some(key));
                         None
                     }
                     Some(Err(VfsError::UnknownHostKey(key))) => {
@@ -646,6 +677,7 @@ impl VfsState {
                         self.host_key.request = Some((url, (*key).clone()));
                         self.host_key.waiting = Some((self.current_path.clone(), *key));
                         self.login.attempt = None;
+                        self.login.key = None;
                         self.connection_status = None;
                         self.clear_connection_tracking();
                         if let Some(prev) = self.previous_path.take() {
@@ -669,6 +701,8 @@ impl VfsState {
                     }
                     Some(Err(e)) => {
                         log::error!("VfsState: Connection failed: {}", e);
+                        self.login.attempt = None;
+                        self.login.key = None;
                         // Connection failed - clear status (error shown via modal)
                         self.connection_status = None;
                         self.clear_connection_tracking();
@@ -739,8 +773,27 @@ impl VfsState {
         }
     }
 
-    /// Retry the refused login for `url` with `password`. Returns false when
-    /// this panel is not waiting for `url`.
+    /// Park the refused login on the current path until a secret comes:
+    /// the account's password, or the passphrase of `key`. `attempt` is
+    /// the secret just refused, `None` for none of the kind asked for.
+    fn ask_for_credential(&mut self, attempt: Option<CredentialAttempt>, key: Option<PathBuf>) {
+        self.login.request = Some(CredentialRequest {
+            url: login_url(&self.current_path),
+            attempt: attempt.unwrap_or(CredentialAttempt::Initial),
+            key: key.clone(),
+        });
+        self.login.key = key;
+        self.login.waiting = Some(self.current_path.clone());
+        self.connection_status = None;
+        self.clear_connection_tracking();
+        if let Some(prev) = self.previous_path.take() {
+            self.current_path = prev;
+        }
+    }
+
+    /// Retry the refused login for `url` with `password`: the passphrase of
+    /// the key it asked for, else the account's password. Returns false
+    /// when this panel is not waiting for `url`.
     pub fn provide_password(
         &mut self,
         url: &str,
@@ -750,7 +803,12 @@ impl VfsState {
         let Some(path) = self.login.waiting.take_if(|p| login_url(p) == url) else {
             return false;
         };
-        let options = ConnectOptions::with_password(password.expose());
+        let options = match &self.login.key {
+            Some(key) => {
+                ConnectOptions::with_ssh_key(key.clone(), Some(password.expose().to_string()))
+            }
+            None => ConnectOptions::with_password(password.expose()),
+        };
         let operation = match path.protocol {
             VfsProtocol::Sftp => self.manager.connect_sftp(&path, options),
             VfsProtocol::Ftp | VfsProtocol::Ftps => self.manager.connect_ftp(&path, options),
@@ -768,10 +826,15 @@ impl VfsState {
 
     /// The user declined to give a password for `url`.
     pub fn cancel_password(&mut self, url: &str) -> bool {
-        self.login
+        let cancelled = self
+            .login
             .waiting
             .take_if(|p| login_url(p) == url)
-            .is_some()
+            .is_some();
+        if cancelled {
+            self.login.key = None;
+        }
+        cancelled
     }
 
     /// Drop the (possibly dead) provider for the current remote path and start
@@ -896,11 +959,12 @@ impl Drop for VfsState {
         // Cancel any pending operation (ignore returned message)
         let _ = self.cancel_pending();
 
-        // Disconnect from any remote connections
+        // Close the connection unless a panel sharing the manager shows it.
         if self.current_path.is_remote() {
             let key = self.current_path.connection_key();
-            self.manager.disconnect(&key);
+            self.manager.release_view_connection(self.view, &key);
         }
+        self.manager.set_view_connection(self.view, None);
     }
 }
 
@@ -1063,6 +1127,30 @@ mod tests {
     }
 
     #[test]
+    fn a_clone_sharing_the_manager_keeps_the_connection_until_the_last_leaves() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("pack.zip");
+        write_zip(&archive);
+        let mut first = VfsState::with_path(VfsPath::local(dir.path()), None);
+        first.enter_archive(VfsPath::local(&archive));
+        tick_until_done(&mut first).unwrap().unwrap();
+        let root = first.current_path().clone();
+
+        // A cloned panel: same URL, same manager.
+        let clone = VfsState::with_path(root.clone(), Some(first.manager_arc()));
+        drop(clone);
+        assert!(first.manager().is_connected(&root), "closing the clone");
+
+        let clone = VfsState::with_path(root.clone(), Some(first.manager_arc()));
+        assert_eq!(first.leave_archive(), Some("pack.zip".to_string()));
+        assert!(clone.manager().is_connected(&root), "leaving in the first");
+
+        let manager = clone.manager_arc();
+        drop(clone);
+        assert!(!manager.is_connected(&root), "the last one closes it");
+    }
+
+    #[test]
     fn a_broken_archive_returns_to_the_directory() {
         let dir = tempfile::tempdir().unwrap();
         let archive = dir.path().join("broken.zip");
@@ -1160,6 +1248,48 @@ mod tests {
         assert!(state.is_connecting());
         assert_eq!(state.current_path(), &path);
         assert_eq!(state.login.attempt, Some(CredentialAttempt::Stored));
+    }
+
+    /// An encrypted key asks for its passphrase; the passphrase given goes
+    /// to that key, a wrong one asks again as refused, and a password
+    /// refusal after it asks for the password afresh.
+    #[test]
+    fn an_encrypted_key_asks_for_its_passphrase() {
+        let mut state = VfsState::with_path(VfsPath::local("/tmp"), None);
+        let path = VfsPath::remote(VfsProtocol::Sftp, "127.0.0.1", "/srv").with_port(1);
+        let key = PathBuf::from("/keys/id_ed25519");
+        let refuse = |state: &mut VfsState, error: VfsError| {
+            state.previous_path = Some(state.current_path.clone());
+            state.current_path = path.clone();
+            state.pending_operation =
+                Some(PendingVfsOperation::Connect(VfsOperation::error(error)));
+            assert!(state.tick().is_none(), "no error reaches the panel");
+            state.take_credential_request().expect("a request")
+        };
+
+        let request = refuse(&mut state, VfsError::KeyPassphraseRequired(key.clone()));
+        assert_eq!(
+            request,
+            CredentialRequest {
+                url: login_url(&path),
+                attempt: CredentialAttempt::Initial,
+                key: Some(key.clone()),
+            }
+        );
+        assert_eq!(state.current_path(), &VfsPath::local("/tmp"));
+        let pp = SecretText::new("pp");
+        assert!(state.provide_password(&request.url, &pp, CredentialAttempt::Typed));
+        assert_eq!(state.login.key.as_ref(), Some(&key), "in flight");
+
+        let again = refuse(&mut state, VfsError::KeyPassphraseRequired(key.clone()));
+        assert_eq!(again.attempt, CredentialAttempt::Typed, "wrong passphrase");
+        assert!(state.provide_password(&again.url, &pp, CredentialAttempt::Typed));
+
+        let password = refuse(&mut state, VfsError::AuthenticationFailed("no".into()));
+        assert_eq!(password.attempt, CredentialAttempt::Initial);
+        assert_eq!(password.key, None);
+        assert_eq!(state.login.key, None);
+        assert!(state.cancel_password(&password.url));
     }
 
     fn host_key(host: &str, port: u16) -> HostKey {

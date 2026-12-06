@@ -3,6 +3,7 @@
 //! This crate provides configuration loading, saving, and validation
 //! with support for TOML format and XDG directory conventions.
 
+mod backup;
 pub mod bookmarks;
 pub mod commands;
 pub mod conflicts;
@@ -15,7 +16,6 @@ pub mod lsp_servers_generated;
 mod overrides;
 mod placeholders;
 mod plugins;
-mod retired_tools;
 mod settings;
 mod words;
 mod xdg;
@@ -23,8 +23,8 @@ mod xdg;
 pub use bookmarks::{Bookmark, BookmarkType, BookmarksConfig};
 pub use conflicts::{
     actions_reachable_only_by_function_key, binding_requires_kitty,
-    binding_requires_macos_all_keys, enumerate_bindings, find_conflicts, BindingLocation,
-    ConflictKind, HotkeyConflict,
+    binding_requires_macos_all_keys, dispatch_table, enumerate_bindings, find_conflicts,
+    BindingLocation, ConflictKind, HotkeyConflict,
 };
 pub use diff::{diff_toml, merge_partial};
 pub use keybindings::{
@@ -36,8 +36,8 @@ pub use keybindings::{
 use layer_rules::Layer;
 pub use overrides::{RuntimeOverrides, CONSOLE_THEME};
 pub use placeholders::{
-    expand_placeholder_line, expand_placeholders, placeholder_names, PlaceholderValue, Quoting,
-    CONTEXT_PLACEHOLDERS,
+    expand_placeholder_line, expand_placeholder_text, expand_placeholders, placeholder_names,
+    PlaceholderValue, Quoting, CONTEXT_PLACEHOLDERS,
 };
 pub use plugins::{builtin_plugin_enabled, plugin_enabled, PluginMode, PluginSettings};
 pub use settings::{attribution_of, url_host, ATTRIBUTION_HOSTS};
@@ -61,11 +61,10 @@ use std::path::{Path, PathBuf};
 
 /// Default values as constants
 pub mod defaults {
-    pub const THEME_NAME: &str = "default";
+    pub const THEME_NAME: &str = "windows-xp";
     pub const LANGUAGE: &str = "auto";
     pub const AUTO_STACK_THRESHOLD: u16 = 80;
     pub const MIN_PANEL_WIDTH: u16 = 20;
-    pub const PROJECT_RETENTION_DAYS: u32 = 30;
     pub const TAB_SIZE: usize = 4;
     pub const SHOW_GIT_DIFF: bool = true;
     pub const WORD_WRAP: bool = true;
@@ -134,12 +133,7 @@ const LEGACY_AI_CONNECTION: &str = "default";
 /// file into the serialised defaults, which already hold the new name, and a
 /// table with both a field and its alias is rejected as a duplicate — so the
 /// old spelling is renamed in the raw file before it is merged.
-const RENAMED_KEYS: [(&[&str], &str, &str); 4] = [
-    (
-        &["general"],
-        "session_retention_days",
-        "project_retention_days",
-    ),
+const RENAMED_KEYS: [(&[&str], &str, &str); 3] = [
     (
         &["general", "keybindings"],
         "open_sessions",
@@ -238,7 +232,6 @@ fn granted_rules_from(
     path: &Path,
     warnings: &mut Vec<String>,
 ) -> termide_agent_core::permissions::RuleTables {
-    retired_tools::rename_in_file(path);
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Default::default(),
@@ -287,9 +280,6 @@ pub struct LayeredConfig {
 fn overlay_file(value: &mut toml::Value, path: &Path, layer: Layer, warnings: &mut Vec<String>) {
     if !path.exists() {
         return;
-    }
-    if layer == Layer::Global {
-        retired_tools::rename_in_file(path);
     }
     let parsed = std::fs::read_to_string(path)
         .map_err(|e| e.to_string())
@@ -429,6 +419,55 @@ fn parse_error(value: &toml::Value) -> Option<String> {
         .map(|e| e.message().to_string())
 }
 
+/// Tables of named entries, in which `<name> = false` removes an entry a
+/// lower layer (the defaults, or the global file under a project's) defined.
+/// Diffing alone cannot say it: a key missing from the config is left out
+/// of the diff, so the entry would come back from the layer below.
+const REMOVABLE_ENTRIES: &[&[&str]] = &[
+    &["ai", "connections"],
+    &["debug", "debuggers"],
+    &["lsp", "servers"],
+];
+
+/// Mark in `actual` as `false` each entry of [`REMOVABLE_ENTRIES`] that
+/// `baseline` has and `actual` does not.
+fn mark_removed_entries(actual: &mut toml::Value, baseline: &toml::Value) {
+    for path in REMOVABLE_ENTRIES {
+        let Some(before) = path
+            .iter()
+            .try_fold(baseline, |v, key| v.get(*key))
+            .and_then(toml::Value::as_table)
+        else {
+            continue;
+        };
+        let Some(after) = table_at_mut(actual, path) else {
+            continue;
+        };
+        for name in before.keys() {
+            after
+                .entry(name.clone())
+                .or_insert(toml::Value::Boolean(false));
+        }
+    }
+}
+
+/// The table at `path` inside `value`, made where missing.
+fn table_at_mut<'a>(
+    value: &'a mut toml::Value,
+    path: &[&str],
+) -> Option<&'a mut toml::value::Table> {
+    let table = value.as_table_mut()?;
+    match path {
+        [] => Some(table),
+        [first, rest @ ..] => table_at_mut(
+            table
+                .entry((*first).to_string())
+                .or_insert_with(|| toml::Value::Table(toml::value::Table::new())),
+            rest,
+        ),
+    }
+}
+
 /// The value at the dotted `path` inside `value`.
 fn value_at<'a>(value: &'a toml::Value, path: &[String]) -> Option<&'a toml::Value> {
     path.iter().try_fold(value, |v, key| v.get(key.as_str()))
@@ -448,7 +487,6 @@ impl Config {
         let config_path = Self::config_file_path()?;
 
         if config_path.exists() {
-            retired_tools::rename_in_file(&config_path);
             let original_content = std::fs::read_to_string(&config_path)?;
 
             // Try parsing as new structured format first
@@ -573,34 +611,34 @@ impl Config {
             std::fs::create_dir_all(parent)?;
         }
 
-        let actual_value = toml::Value::try_from(self)?;
-        let baseline_value = toml::Value::try_from(baseline)?;
-        let diff = diff_toml(&actual_value, &baseline_value)
+        let diff = self
+            .diff_from(baseline)?
             .unwrap_or_else(|| toml::Value::Table(Default::default()));
 
         let content = toml::to_string_pretty(&diff)?;
         // Settings save on every change, so a crash or a full disk mid-write
-        // must not leave a truncated file: write a sibling, then rename it
-        // over the target, which replaces it in one step.
-        let tmp = path.with_extension("toml.tmp");
-        std::fs::write(&tmp, content)?;
-        if let Err(e) = std::fs::rename(&tmp, path) {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(e.into());
-        }
+        // must not leave a truncated file, and two saves at once (a project's
+        // settings and the global ones, two termide windows) must not share a
+        // temporary file: a synced, uniquely named sibling is renamed over the
+        // target — through a symlink, as a dotfiles checkout keeps it.
+        termide_fsutil::write_atomic(path, content.as_bytes())?;
         Ok(())
     }
 
     /// Whether this config differs from `baseline` in anything that would be
     /// saved.
     pub fn differs_from(&self, baseline: &Config) -> bool {
-        let Ok(actual) = toml::Value::try_from(self) else {
-            return false;
-        };
-        let Ok(baseline) = toml::Value::try_from(baseline) else {
-            return false;
-        };
-        crate::diff::diff_toml(&actual, &baseline).is_some()
+        self.diff_from(baseline).is_ok_and(|diff| diff.is_some())
+    }
+
+    /// What [`Config::save_to`] writes over `baseline`: the fields that
+    /// differ, and `<name> = false` for each named entry of `baseline`
+    /// (see [`REMOVABLE_ENTRIES`]) this config no longer has.
+    fn diff_from(&self, baseline: &Config) -> Result<Option<toml::Value>> {
+        let mut actual = toml::Value::try_from(self)?;
+        let baseline = toml::Value::try_from(baseline)?;
+        mark_removed_entries(&mut actual, &baseline);
+        Ok(diff_toml(&actual, &baseline))
     }
 
     /// Whether the `[ai]` sections of the two configs differ.
@@ -747,6 +785,31 @@ mod save_baseline_tests {
             written.trim().is_empty(),
             "an untouched config should write an empty file, got:\n{written}"
         );
+    }
+
+    /// A config kept in a dotfiles checkout and linked into place stays
+    /// linked, and a save leaves no temporary file behind.
+    #[cfg(unix)]
+    #[test]
+    fn saving_writes_through_a_symlink_and_leaves_no_temporary_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("dotfiles.toml");
+        std::fs::write(&real, "").unwrap();
+        let link = dir.path().join("config.toml");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+
+        let baseline = Config::default();
+        let mut config = Config::default();
+        config.general.language = "ru".to_string();
+        config.save_to(&link, &baseline).unwrap();
+
+        assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+        assert!(std::fs::read_to_string(&real).unwrap().contains("ru"));
+        let left: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(left.len(), 2, "{left:?}");
     }
 
     /// What the user did change still round-trips.
@@ -1006,18 +1069,17 @@ mod layered_load_tests {
         );
     }
 
-    /// The defaults already hold `project_retention_days`; merging the old
-    /// spelling next to it used to be a duplicate field that reset the whole
-    /// config to defaults.
+    /// Saved layouts are no longer deleted by age: a file still setting how
+    /// long to keep them, in either spelling, loads as before, the key left
+    /// unread.
     #[test]
-    fn the_old_retention_key_is_read_on_the_layered_path() {
-        let (loaded, _dir) = layered(
-            "[general]\ntheme = \"nord\"\nsession_retention_days = 7\n",
-            None,
-        );
-        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
-        assert_eq!(loaded.effective.general.project_retention_days, 7);
-        assert_eq!(loaded.effective.general.theme, "nord");
+    fn the_retired_retention_key_is_left_alone() {
+        for key in ["session_retention_days", "project_retention_days"] {
+            let (loaded, _dir) =
+                layered(&format!("[general]\ntheme = \"nord\"\n{key} = 7\n"), None);
+            assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+            assert_eq!(loaded.effective.general.theme, "nord");
+        }
     }
 
     #[test]
@@ -1038,16 +1100,6 @@ mod layered_load_tests {
     }
 
     #[test]
-    fn with_both_spellings_the_new_one_wins() {
-        let (loaded, _dir) = layered(
-            "[general]\nsession_retention_days = 7\nproject_retention_days = 9\n",
-            None,
-        );
-        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
-        assert_eq!(loaded.effective.general.project_retention_days, 9);
-    }
-
-    #[test]
     fn the_limit_policy_reads_from_the_ai_table() {
         let (loaded, _dir) = layered("[ai]\non_limit = \"wait\"\n", None);
         assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
@@ -1060,33 +1112,26 @@ mod layered_load_tests {
     }
 
     #[test]
-    fn the_old_auto_reviewer_string_is_left_out_with_a_warning() {
+    fn the_old_auto_reviewer_string_reads_as_the_connection_it_named() {
         let text = "[ai]\nauto_reviewer = \"cloud\"\nbell_on_attention = false\n";
         let (loaded, _dir) = layered(text, None);
-        assert_eq!(loaded.effective.ai.auto_reviewer, SideModel::default());
+        assert_eq!(loaded.effective.ai.auto_reviewer, SideModel::from("cloud"));
         assert!(!loaded.effective.ai.bell_on_attention);
-        assert_eq!(loaded.warnings.len(), 1);
-        assert!(
-            loaded.warnings[0].contains("ai.auto_reviewer"),
-            "{:?}",
-            loaded.warnings
-        );
+        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
     }
 
     #[test]
     fn an_invalid_value_leaves_out_only_itself() {
-        let text = "[general]\ntheme = \"nord\"\nproject_retention_days = \"many\"\n[editor]\ntab_size = 8\n";
+        let text =
+            "[general]\ntheme = \"nord\"\nmin_panel_width = \"many\"\n[editor]\ntab_size = 8\n";
         let (loaded, dir) = layered(text, None);
         let config = &loaded.effective;
         assert_eq!(config.general.theme, "nord");
         assert_eq!(config.editor.tab_size, 8);
-        assert_eq!(
-            config.general.project_retention_days,
-            defaults::PROJECT_RETENTION_DAYS
-        );
+        assert_eq!(config.general.min_panel_width, defaults::MIN_PANEL_WIDTH);
         assert_eq!(loaded.warnings.len(), 1);
         assert!(
-            loaded.warnings[0].contains("general.project_retention_days"),
+            loaded.warnings[0].contains("general.min_panel_width"),
             "{:?}",
             loaded.warnings
         );
@@ -1215,6 +1260,83 @@ mod lsp_servers_tests {
                 .collect::<Vec<_>>(),
             ["command"]
         );
+    }
+
+    fn defaults() -> Config {
+        let mut config = Config::default();
+        config.normalize();
+        config
+    }
+
+    /// Save `config` over `baseline` and read the file back over it, as the
+    /// next start does.
+    fn save_and_reload(config: &Config, baseline: &Config) -> (String, Config) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        config.save_to(&path, baseline).unwrap();
+        let written = std::fs::read_to_string(&path).unwrap();
+        let mut value = toml::Value::try_from(baseline).unwrap();
+        merge_partial(&mut value, &toml::from_str(&written).unwrap());
+        (written, value.try_into().unwrap())
+    }
+
+    #[test]
+    fn a_removed_builtin_server_stays_removed() {
+        let mut config = defaults();
+        config.lsp.servers.remove("rust");
+        let (written, reloaded) = save_and_reload(&config, &defaults());
+        assert!(written.contains("rust = false"), "{written}");
+        assert!(!reloaded.lsp.servers.contains_key("rust"));
+        assert!(reloaded.lsp.servers.contains_key("go"));
+        // Parsed directly, as `--config` and the editor do, too.
+        let parsed = Config::validate_content(&written).unwrap();
+        assert!(!parsed.lsp.servers.contains_key("rust"));
+        assert!(!parsed.differs_from(&config));
+    }
+
+    #[test]
+    fn a_renamed_builtin_server_leaves_one_entry() {
+        let mut config = defaults();
+        let server = config.lsp.servers.remove("rust").unwrap();
+        config.lsp.servers.insert("rust2".into(), server);
+        let (_, reloaded) = save_and_reload(&config, &defaults());
+        assert!(!reloaded.lsp.servers.contains_key("rust"));
+        assert!(reloaded.lsp.servers.contains_key("rust2"));
+    }
+
+    #[test]
+    fn a_project_removes_what_the_global_file_defines() {
+        let global = Config::validate_content(
+            "[ai.connections.work]\nmodel = \"m\"\n\
+             [debug.debuggers.gdb]\ncommand = \"/opt/gdb\"\n\
+             [lsp.servers.zig]\ncommand = \"zls\"\n",
+        )
+        .unwrap();
+        let mut project = global.clone();
+        project.ai.connections.remove("work");
+        project.debug.debuggers.remove("gdb");
+        project.lsp.servers.remove("zig");
+        assert!(project.differs_from(&global));
+        let (written, reloaded) = save_and_reload(&project, &global);
+        assert!(!reloaded.ai.connections.contains_key("work"), "{written}");
+        assert!(!reloaded.debug.debuggers.contains_key("gdb"), "{written}");
+        assert!(!reloaded.lsp.servers.contains_key("zig"), "{written}");
+        // Through the layered loader, as the project is opened.
+        let dir = tempfile::tempdir().unwrap();
+        let (global_path, project_path) = (dir.path().join("g.toml"), dir.path().join("p.toml"));
+        global.save_to(&global_path, &defaults()).unwrap();
+        std::fs::write(&project_path, &written).unwrap();
+        let loaded = Config::load_layers(Some(&global_path), &project_path).unwrap();
+        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+        assert!(!loaded.effective.ai.connections.contains_key("work"));
+        assert!(!loaded.effective.debug.debuggers.contains_key("gdb"));
+        assert!(loaded.global_layer.debug.debuggers.contains_key("gdb"));
+    }
+
+    #[test]
+    fn only_false_removes_an_entry() {
+        let error = Config::validate_content("[lsp.servers]\nrust = true\n").unwrap_err();
+        assert!(format!("{error:#}").contains("rust"), "{error:#}");
     }
 
     #[test]

@@ -112,7 +112,7 @@ pub struct AiSettings {
     pub connection: String,
 
     /// The connections, by name.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "map_with_removals")]
     pub connections: std::collections::BTreeMap<String, Connection>,
 
     /// Upper bound on the model's output tokens per turn (one response). Zero
@@ -130,7 +130,7 @@ pub struct AiSettings {
     )]
     pub reasoning: termide_agent_core::ThinkingLevel,
 
-    /// Permission rules: a mode (`configured` unless the file names another)
+    /// Permission rules: a mode (`auto` unless the file names another)
     /// plus one `pattern = decision` table per tool.
     #[serde(default)]
     pub permissions: termide_agent_core::PermissionRules,
@@ -139,6 +139,25 @@ pub struct AiSettings {
     /// Left empty, the model the session runs on reviews.
     #[serde(default)]
     pub auto_reviewer: SideModel,
+
+    /// `[ai.subagents]`: where the agents a session delegates to with `start_session`
+    /// run, unless its connection names its own. Left empty, on the session's
+    /// connection.
+    #[serde(default)]
+    pub subagents: SideModel,
+
+    /// `[ai.goal_judge]`: the model that judges whether a `/goal` is reached.
+    /// Left empty, the model the session runs on. termide's own loop only: a
+    /// CLI agent's session is judged by the agent, which holds the
+    /// conversation.
+    #[serde(default)]
+    pub goal_judge: SideModel,
+
+    /// `[ai.handoff]`: the model that writes a `/handoff` brief. Left empty,
+    /// the model the session runs on; termide's own loop only, as for
+    /// `goal_judge`.
+    #[serde(default)]
+    pub handoff: SideModel,
 
     /// Context compaction policy.
     #[serde(default)]
@@ -172,6 +191,13 @@ pub struct AiSettings {
     /// an agent session may have open at once.
     #[serde(default = "agent_defaults::max_terminal_sessions")]
     pub max_terminal_sessions: usize,
+
+    /// How many messages the agents of the panels may pass one another —
+    /// `send_message`, a fork, a background task's answer — before the
+    /// user writes again. Past it the agent asks the user whether to allow
+    /// as many more; zero sets no limit. Open panels take a change at once.
+    #[serde(default = "agent_defaults::max_agent_messages")]
+    pub max_agent_messages: u32,
 }
 
 /// One connection to a model: the wire protocol or CLI agent, where it
@@ -187,8 +213,12 @@ pub struct Connection {
     /// `openai_compatible` (omlx, llama.cpp, OpenAI, OpenRouter and most
     /// gateways), `anthropic_compatible` (the Messages API), or a CLI agent
     /// driven over ACP: `claude_code`, `codex`, `gemini_cli`, or Zeta's own
-    /// `zeta`.
-    #[serde(default = "agent_defaults::provider")]
+    /// `zeta`. Read trimmed and lowercased, so every comparison sees one
+    /// spelling.
+    #[serde(
+        default = "agent_defaults::provider",
+        deserialize_with = "provider_name"
+    )]
     pub provider: String,
     /// Base URL including the API prefix, e.g. `http://127.0.0.1:10000/v1`.
     /// For `anthropic_compatible` it is left at the default unless a gateway
@@ -218,21 +248,38 @@ pub struct Connection {
     /// Gemini CLI has no such setting. Unset leaves the agent's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_window_limit: Option<u64>,
-    /// The connection, by name, the agents this one delegates to with
-    /// `task` run on; empty runs them on this one. A subagent runs the
-    /// built-in loop, so it needs a model connection, not a CLI agent.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub subagents: String,
+    /// Where the agents this one delegates to with `start_session` run, over
+    /// `[ai.subagents]`: a connection and a model of it, or a connection's
+    /// bare name. Unset leaves it to `[ai.subagents]`. A subagent runs the
+    /// built-in loop or a copy of Claude Code, so not Codex or Gemini CLI.
+    #[serde(
+        default,
+        skip_serializing_if = "SideModel::is_unset",
+        serialize_with = "SideModel::serialize_compact"
+    )]
+    pub subagents: SideModel,
     /// How many requests the connection serves at once across the termide
     /// process — the panels' agents, their subagents and side calls — the
     /// rest waiting their turn; 0 sets no limit. A local server usually runs
     /// one at a time (or llama.cpp's `--parallel` many).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub max_concurrent_requests: u32,
-    /// The connection, by name, whose model reviews the calls of this one's
-    /// sessions in `auto` mode; empty leaves it to `[ai.auto_reviewer]`.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub reviewer: String,
+    /// How many tokens one model call may spend reasoning before the loop
+    /// cuts it and asks again without reasoning; 0 sets no bound. For a
+    /// model that sometimes reasons until the output limit stops it, which
+    /// at a local server's speed is minutes with nothing to show. termide's
+    /// own loop only; a session takes a change from its next call.
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub reasoning_budget: u64,
+    /// The model that reviews the calls of this one's sessions in `auto`
+    /// mode, over `[ai.auto_reviewer]`: a connection and a model of it, or a
+    /// connection's bare name. Unset leaves it to `[ai.auto_reviewer]`.
+    #[serde(
+        default,
+        skip_serializing_if = "SideModel::is_unset",
+        serialize_with = "SideModel::serialize_compact"
+    )]
+    pub reviewer: SideModel,
     /// Whether to identify termide to the endpoint, so its usage is filed
     /// under termide there rather than as unattributed. On by default, and
     /// offered only for the endpoints that keep such a breakdown
@@ -246,6 +293,10 @@ pub struct Connection {
 }
 
 fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+fn is_zero_u64(n: &u64) -> bool {
     *n == 0
 }
 
@@ -268,6 +319,17 @@ where
     })
 }
 
+/// A connection's provider name as written, trimmed and lowercased:
+/// `Claude_Code` is `claude_code` everywhere it is compared.
+fn provider_name<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(String::deserialize(deserializer)?
+        .trim()
+        .to_ascii_lowercase())
+}
+
 impl Default for Connection {
     fn default() -> Self {
         Self {
@@ -277,9 +339,10 @@ impl Default for Connection {
             api_key_env: String::new(),
             context_window_fallback: None,
             context_window_limit: None,
-            subagents: String::new(),
+            subagents: SideModel::default(),
             max_concurrent_requests: 0,
-            reviewer: String::new(),
+            reasoning_budget: 0,
+            reviewer: SideModel::default(),
             app_attribution: agent_defaults::app_attribution(),
         }
     }
@@ -334,6 +397,12 @@ impl Connection {
     pub fn effective_context_window(&self) -> u64 {
         self.context_window_fallback
             .unwrap_or(DEFAULT_CONTEXT_WINDOW_FALLBACK)
+    }
+
+    /// The reasoning budget a model spec takes: `None` for no bound.
+    #[must_use]
+    pub fn reasoning_budget(&self) -> Option<u64> {
+        (self.reasoning_budget > 0).then_some(self.reasoning_budget)
     }
 
     /// Whether it drives a CLI agent over ACP rather than an endpoint.
@@ -446,16 +515,78 @@ impl FoldBlocks {
     }
 }
 
-/// A model for a side call — the `auto` reviewer, the recall solver: a
-/// connection, a model or a CLI agent's subscription, and the model of it to
-/// use. An empty connection means the model the session runs on; an empty
-/// model, the connection's own.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// A model for side work — the `auto` reviewer, subagents, the `/goal`
+/// judge, the `/handoff` brief: a connection, a model or a CLI agent's
+/// subscription, and the model of it to use. An empty connection means the
+/// session's; an empty model, the connection's own.
+///
+/// Written as a table; a bare string reads as a connection's name, the form
+/// a connection's `reviewer` and `subagents` took before they could name a
+/// model, and the one they are still written in when they name none.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct SideModel {
-    #[serde(default)]
     pub connection: String,
-    #[serde(default)]
     pub model: String,
+}
+
+impl SideModel {
+    /// Neither a connection nor a model: whoever is asked falls back.
+    #[must_use]
+    pub fn is_unset(&self) -> bool {
+        self.connection.trim().is_empty() && self.model.trim().is_empty()
+    }
+
+    /// The same, trimmed.
+    #[must_use]
+    pub fn trimmed(&self) -> Self {
+        Self {
+            connection: self.connection.trim().to_string(),
+            model: self.model.trim().to_string(),
+        }
+    }
+
+    /// A connection's bare name when no model is named, else the table.
+    fn serialize_compact<S: serde::Serializer>(
+        side: &Self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        if side.model.is_empty() {
+            serializer.serialize_str(&side.connection)
+        } else {
+            side.serialize(serializer)
+        }
+    }
+}
+
+impl From<&str> for SideModel {
+    fn from(connection: &str) -> Self {
+        Self {
+            connection: connection.to_string(),
+            model: String::new(),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for SideModel {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Table {
+            #[serde(default)]
+            connection: String,
+            #[serde(default)]
+            model: String,
+        }
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum NameOrTable {
+            Name(String),
+            Table(Table),
+        }
+        Ok(match NameOrTable::deserialize(deserializer)? {
+            NameOrTable::Name(connection) => Self::from(connection.as_str()),
+            NameOrTable::Table(Table { connection, model }) => Self { connection, model },
+        })
+    }
 }
 
 /// `[ai.recall]`: how long each source of a `recall` search may take, and whether it
@@ -508,7 +639,9 @@ mod recall_defaults {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WebSettings {
     /// `auto` (Chrome when found, else plain HTTP), `chrome` or `http`.
-    /// Plain HTTP reads pages but cannot search.
+    /// Plain HTTP reads pages and searches through the engine's results
+    /// page, which works only with an engine that does not build its results
+    /// with JavaScript (DuckDuckGo, the default).
     #[serde(default = "web_defaults::backend")]
     pub backend: String,
     /// Search engine: the name of a file under `ai/web/engines/`.
@@ -574,16 +707,34 @@ impl AiSettings {
     }
 
     /// The model that reviews `auto` mode calls of a session on connection
-    /// `session`: the connection its `reviewer` names, on that connection's
-    /// model, else `[ai.auto_reviewer]`.
+    /// `session`: what its `reviewer` names, else `[ai.auto_reviewer]`.
     #[must_use]
     pub fn reviewer_of(&self, session: &str) -> SideModel {
-        match self.connections.get(session) {
-            Some(connection) if !connection.reviewer.trim().is_empty() => SideModel {
-                connection: connection.reviewer.trim().to_string(),
-                model: String::new(),
-            },
-            _ => self.auto_reviewer.clone(),
+        self.side_of(
+            session,
+            |connection| &connection.reviewer,
+            &self.auto_reviewer,
+        )
+    }
+
+    /// Where the agents a session on connection `session` delegates to run:
+    /// what its `subagents` names, else `[ai.subagents]`.
+    #[must_use]
+    pub fn subagents_of(&self, session: &str) -> SideModel {
+        self.side_of(session, |connection| &connection.subagents, &self.subagents)
+    }
+
+    /// The side model connection `session` names in `own`, else `fallback`;
+    /// trimmed either way.
+    fn side_of(
+        &self,
+        session: &str,
+        own: impl Fn(&Connection) -> &SideModel,
+        fallback: &SideModel,
+    ) -> SideModel {
+        match self.connections.get(session).map(own) {
+            Some(side) if !side.is_unset() => side.trimmed(),
+            _ => fallback.trimmed(),
         }
     }
 
@@ -597,7 +748,7 @@ impl AiSettings {
     }
 
     /// The permission mode new sessions start in, as configuration spells it
-    /// (`ask`, `plan`, `edit`, `configured`, `all`).
+    /// (`ask`, `plan`, `edit`, `configured`, `auto`, `all`).
     #[must_use]
     pub fn permission_mode(&self) -> &'static str {
         self.permissions.mode.label()
@@ -645,6 +796,9 @@ impl Default for AiSettings {
             reasoning: agent_defaults::reasoning(),
             permissions: termide_agent_core::PermissionRules::default(),
             auto_reviewer: SideModel::default(),
+            subagents: SideModel::default(),
+            goal_judge: SideModel::default(),
+            handoff: SideModel::default(),
             compaction: termide_agent_core::CompactionPolicy::default(),
             fold_blocks: FoldBlocks::default(),
             web: WebSettings::default(),
@@ -652,6 +806,7 @@ impl Default for AiSettings {
             bell_on_attention: agent_defaults::bell_on_attention(),
             on_limit: termide_agent_core::LimitPolicy::default(),
             max_terminal_sessions: agent_defaults::max_terminal_sessions(),
+            max_agent_messages: agent_defaults::max_agent_messages(),
         }
     }
 }
@@ -703,10 +858,10 @@ pub struct CustomLanguage {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GeneralSettings {
     /// Selected theme name
-    #[serde(default = "default_theme_name")]
+    #[serde(default = "default_theme_name", deserialize_with = "theme_name")]
     pub theme: String,
 
-    /// Interface language (en, de, es, fr, hi, pt, ru, th, zh, or auto)
+    /// Interface language: a code of `termide_i18n::SUPPORTED_LANGUAGES`, or `auto`
     #[serde(default = "default_language")]
     pub language: String,
 
@@ -717,15 +872,6 @@ pub struct GeneralSettings {
     /// Minimum panel width during resize operations
     #[serde(default = "default_min_panel_width")]
     pub min_panel_width: u16,
-
-    /// How long a project's saved layout is kept, in days. The old
-    /// `session_retention_days` spelling is still accepted so configs written
-    /// before the rename keep working.
-    #[serde(
-        default = "default_project_retention_days",
-        alias = "session_retention_days"
-    )]
-    pub project_retention_days: u32,
 
     /// Enable Vim mode globally (disabled by default)
     /// - In editor: NORMAL/INSERT/VISUAL modes, operators, motions
@@ -909,14 +1055,37 @@ pub struct ViewerSettings {
 }
 
 /// Terminal panel settings.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TerminalSettings {
     /// Default shell path (None = auto-detect)
     #[serde(default)]
     pub default_shell: Option<String>,
+    /// Lines of output a terminal keeps above its screen; 0 keeps none.
+    /// Terminals opened after a change take it.
+    #[serde(default = "default_scrollback_lines")]
+    pub scrollback_lines: usize,
+    /// Start bash, zsh and fish so that they mark their prompts and
+    /// commands (OSC 133). Terminals opened after a change take it.
+    #[serde(default = "default_true")]
+    pub shell_integration: bool,
     /// Terminal keyboard shortcuts
     #[serde(default)]
     pub keybindings: TerminalKeybindings,
+}
+
+impl Default for TerminalSettings {
+    fn default() -> Self {
+        Self {
+            default_shell: None,
+            scrollback_lines: default_scrollback_lines(),
+            shell_integration: true,
+            keybindings: TerminalKeybindings::default(),
+        }
+    }
+}
+
+fn default_scrollback_lines() -> usize {
+    10_000
 }
 
 /// Logging settings.
@@ -926,7 +1095,7 @@ pub struct LoggingSettings {
     #[serde(default)]
     pub file_path: Option<String>,
 
-    /// Minimum log level (debug, info, warn, error)
+    /// Minimum log level (trace, debug, info, warn, error)
     #[serde(default = "default_min_level")]
     pub min_level: String,
 }
@@ -990,7 +1159,11 @@ pub struct DebugSettings {
 
     /// Per-debugger settings, keyed by the name `commands.toml` uses
     /// (`lldb-dap`, `dlv-dap`, `gdb`…).
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "std::collections::BTreeMap::is_empty",
+        deserialize_with = "map_with_removals"
+    )]
     pub debuggers: std::collections::BTreeMap<String, DebuggerSettings>,
 }
 
@@ -1057,8 +1230,14 @@ pub struct LspSettings {
     /// Per-language server configurations: the generated builtins with the
     /// shared `~/.zeta/lsp.json` override (see [`crate::lsp`]) and each
     /// `[lsp.servers.<lang>]` entry laid over the built-in of the same
-    /// language or added beside them.
-    #[serde(default = "default_lsp_servers", deserialize_with = "lsp_servers")]
+    /// language or added beside them. A built-in left out is written as
+    /// `<language> = false`, so that it stays removed when the config is read
+    /// back.
+    #[serde(
+        default = "default_lsp_servers",
+        deserialize_with = "lsp_servers",
+        serialize_with = "serialize_lsp_servers"
+    )]
     pub servers: std::collections::HashMap<String, LspServerSettings>,
 }
 
@@ -1102,6 +1281,21 @@ fn default_theme_name() -> String {
     defaults::THEME_NAME.to_string()
 }
 
+/// A theme name as written, with the old stock `default` read as the
+/// default theme it always fell back to, so the settings window finds it in
+/// the theme list.
+fn theme_name<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let name = String::deserialize(deserializer)?;
+    Ok(if name == "default" {
+        default_theme_name()
+    } else {
+        name
+    })
+}
+
 mod agent_defaults {
     pub fn provider() -> String {
         "openai_compatible".to_string()
@@ -1125,6 +1319,9 @@ mod agent_defaults {
     pub fn max_terminal_sessions() -> usize {
         10
     }
+    pub fn max_agent_messages() -> u32 {
+        10
+    }
     /// On: termide names itself to an endpoint that files usage by app, since
     /// it already sends its name in `User-Agent` to every endpoint. See
     /// [`Connection::app_attribution`].
@@ -1146,10 +1343,6 @@ fn default_auto_stack_threshold() -> u16 {
 
 fn default_min_panel_width() -> u16 {
     defaults::MIN_PANEL_WIDTH
-}
-
-fn default_project_retention_days() -> u32 {
-    defaults::PROJECT_RETENTION_DAYS
 }
 
 fn default_bell_on_operation_complete() -> bool {
@@ -1228,7 +1421,8 @@ fn default_lsp_servers() -> std::collections::HashMap<String, LspServerSettings>
 /// layered loader overlays files: an entry for a built-in language changes
 /// only the fields it sets, any other entry is added. Without this a single
 /// entry would replace the whole built-in table whenever a config is parsed
-/// directly (`--config`, saving the config file from the editor).
+/// directly (`--config`, saving the config file from the editor). An entry
+/// written as `false` removes the server, built-in or not.
 fn lsp_servers<'de, D>(
     deserializer: D,
 ) -> Result<std::collections::HashMap<String, LspServerSettings>, D::Error>
@@ -1236,9 +1430,12 @@ where
     D: serde::Deserializer<'de>,
 {
     use serde::de::Error;
-    let entries = std::collections::HashMap::<String, toml::Value>::deserialize(deserializer)?;
     let mut servers = default_lsp_servers();
-    for (lang, entry) in entries {
+    for (lang, entry) in entries_with_removals::<D>(deserializer)? {
+        let Some(entry) = entry else {
+            servers.remove(&lang);
+            continue;
+        };
         let mut merged = match servers.remove(&lang) {
             Some(builtin) => {
                 let mut value = toml::Value::try_from(builtin).map_err(D::Error::custom)?;
@@ -1263,10 +1460,83 @@ where
     Ok(servers)
 }
 
+/// The servers, and `<language> = false` for each built-in among
+/// [`default_lsp_servers`] that is not there: without it a removed built-in
+/// would come back from the defaults when the config is read again.
+fn serialize_lsp_servers<S>(
+    servers: &std::collections::HashMap<String, LspServerSettings>,
+    serializer: S,
+) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    #[derive(Serialize)]
+    #[serde(untagged)]
+    enum Entry<'a> {
+        Server(&'a LspServerSettings),
+        Removed(bool),
+    }
+    let mut entries: std::collections::BTreeMap<&str, Entry> = servers
+        .iter()
+        .map(|(lang, server)| (lang.as_str(), Entry::Server(server)))
+        .collect();
+    let builtins = default_lsp_servers();
+    for lang in builtins.keys() {
+        entries
+            .entry(lang.as_str())
+            .or_insert(Entry::Removed(false));
+    }
+    serializer.collect_map(entries)
+}
+
+/// A table of named entries in which `<name> = false` removes the entry
+/// a lower layer defined: the project file removing a connection or a
+/// debugger of the global one. What is left must parse as `T`.
+fn map_with_removals<'de, D, T>(
+    deserializer: D,
+) -> Result<std::collections::BTreeMap<String, T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    use serde::de::Error;
+    let mut map = std::collections::BTreeMap::new();
+    for (name, entry) in entries_with_removals::<D>(deserializer)? {
+        if let Some(entry) = entry {
+            let value = entry.try_into().map_err(|e: toml::de::Error| {
+                D::Error::custom(format!("{name}: {}", e.message()))
+            })?;
+            map.insert(name, value);
+        }
+    }
+    Ok(map)
+}
+
+/// The entries of a table of named entries, `None` for one written as
+/// `false` — the removal marker [`crate::Config::save_to`] writes.
+fn entries_with_removals<'de, D>(
+    deserializer: D,
+) -> Result<Vec<(String, Option<toml::Value>)>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::de::Error;
+    std::collections::BTreeMap::<String, toml::Value>::deserialize(deserializer)?
+        .into_iter()
+        .map(|(name, entry)| match entry {
+            toml::Value::Boolean(false) => Ok((name, None)),
+            toml::Value::Boolean(true) => Err(D::Error::custom(format!(
+                "{name}: expected a table, or `false` to remove it"
+            ))),
+            entry => Ok((name, Some(entry))),
+        })
+        .collect()
+}
+
 /// Legacy flat config format for migration.
 #[derive(Debug, Clone, Deserialize)]
 pub struct LegacyConfig {
-    #[serde(default = "default_theme_name")]
+    #[serde(default = "default_theme_name", deserialize_with = "theme_name")]
     pub theme: String,
     #[serde(default = "default_tab_size")]
     pub tab_size: usize,
@@ -1282,12 +1552,6 @@ pub struct LegacyConfig {
     pub show_git_diff: bool,
     #[serde(default = "default_extended_view_width")]
     pub fm_extended_view_width: usize,
-    // A pre-sections config file only ever spelled this the old way.
-    #[serde(
-        default = "default_project_retention_days",
-        rename = "session_retention_days"
-    )]
-    pub project_retention_days: u32,
     #[serde(default = "default_word_wrap")]
     pub word_wrap: bool,
     #[serde(default = "default_min_level")]
@@ -1304,7 +1568,6 @@ impl From<LegacyConfig> for Config {
                 language: legacy.language,
                 auto_stack_threshold: legacy.min_panel_width, // migrate old field
                 min_panel_width: default_min_panel_width(),
-                project_retention_days: legacy.project_retention_days,
                 vim_mode: default_vim_mode(),
                 bell_on_operation_complete: default_bell_on_operation_complete(),
                 icon_mode: IconMode::default(),
@@ -1361,7 +1624,6 @@ impl Default for GeneralSettings {
             language: default_language(),
             auto_stack_threshold: default_auto_stack_threshold(),
             min_panel_width: default_min_panel_width(),
-            project_retention_days: default_project_retention_days(),
             vim_mode: default_vim_mode(),
             bell_on_operation_complete: default_bell_on_operation_complete(),
             icon_mode: IconMode::default(),
@@ -1452,8 +1714,39 @@ impl Config {
 }
 
 #[cfg(test)]
+mod terminal_settings_tests {
+    use super::*;
+
+    #[test]
+    fn scrollback_lines_default_to_ten_thousand_and_are_read() {
+        let config = |text: &str| toml::from_str::<Config>(text).unwrap().terminal;
+        assert_eq!(config("").scrollback_lines, 10_000);
+        assert_eq!(
+            config("[terminal]\ndefault_shell = \"/bin/zsh\"\n").scrollback_lines,
+            10_000
+        );
+        assert_eq!(
+            config("[terminal]\nscrollback_lines = 500\n").scrollback_lines,
+            500
+        );
+    }
+}
+
+#[cfg(test)]
 mod ai_settings_tests {
     use super::*;
+
+    #[test]
+    fn agent_messages_default_to_ten_and_are_read() {
+        let ai = |text: &str| toml::from_str::<Config>(text).unwrap().ai;
+        assert_eq!(ai("").max_agent_messages, 10);
+        assert_eq!(
+            ai("[ai]\nbell_on_attention = false\n").max_agent_messages,
+            10
+        );
+        assert_eq!(ai("[ai]\nmax_agent_messages = 0\n").max_agent_messages, 0);
+        assert_eq!(ai("[ai]\nmax_agent_messages = 40\n").max_agent_messages, 40);
+    }
 
     #[test]
     fn a_pasted_key_is_told_from_a_variable_name() {
@@ -1588,6 +1881,17 @@ mod ai_settings_tests {
         assert!(toml::from_str::<AiSettings>("reasoning = \"extreme\"\n").is_err());
     }
 
+    #[test]
+    fn a_connection_reads_its_reasoning_budget_and_saves_none_by_default() {
+        let parsed: AiSettings =
+            toml::from_str("[connections.local]\nreasoning_budget = 12000\n").unwrap();
+        assert_eq!(parsed.connections["local"].reasoning_budget(), Some(12_000));
+        let parsed: AiSettings = toml::from_str("[connections.local]\n").unwrap();
+        assert_eq!(parsed.connections["local"].reasoning_budget(), None);
+        let saved = toml::to_string(&parsed.connections["local"]).unwrap();
+        assert!(!saved.contains("reasoning_budget"), "{saved}");
+    }
+
     /// The settings that chose the reasoning field and the echo by hand are
     /// gone — the server's own answer decides — and a config that still
     /// names them loads, the keys read past.
@@ -1604,6 +1908,25 @@ mod ai_settings_tests {
         assert!(!saved.contains("reasoning_param"), "{saved}");
         assert!(!saved.contains("send_reasoning"), "{saved}");
         assert!(!saved.contains("prefill_progress"), "{saved}");
+    }
+
+    /// The old stock `theme = "default"` names no theme; it reads as the one
+    /// it always fell back to, and another name stays as written.
+    #[test]
+    fn the_old_default_theme_name_reads_as_the_default_theme() {
+        let theme = |text: &str| toml::from_str::<Config>(text).unwrap().general.theme;
+        assert_eq!(theme("[general]\ntheme = \"default\"\n"), "windows-xp");
+        assert_eq!(theme("[general]\ntheme = \"dracula\"\n"), "dracula");
+        assert_eq!(theme(""), "windows-xp");
+    }
+
+    /// However the file spells the provider, every check sees one name: a
+    /// `Claude_Code` connection is a CLI agent, not an unknown model API.
+    #[test]
+    fn a_connections_provider_is_read_in_one_spelling() {
+        let connection: Connection = toml::from_str("provider = \" Claude_Code \"\n").unwrap();
+        assert_eq!(connection.provider, "claude_code");
+        assert!(connection.is_cli());
     }
 
     #[test]
@@ -1645,16 +1968,54 @@ mod ai_settings_tests {
             .insert("local".into(), Connection::default());
         assert_eq!(settings.reviewer_of("local"), settings.auto_reviewer);
         assert_eq!(settings.reviewer_of("gone"), settings.auto_reviewer);
-        settings.connections.get_mut("local").unwrap().reviewer = "claude".into();
+        settings.connections.get_mut("local").unwrap().reviewer = " claude ".into();
+        assert_eq!(settings.reviewer_of("local"), SideModel::from("claude"));
+        let text = toml::to_string(&settings.connections["local"]).unwrap();
+        assert!(text.contains("reviewer = \" claude \""), "{text}");
+    }
+
+    /// A connection's `reviewer` and `subagents` name a model as the global
+    /// keys do, and a bare name, the form they had before, still reads.
+    #[test]
+    fn a_connections_side_model_reads_as_a_name_or_a_table() {
+        let text = "reviewer = \"claude\"\n\
+                    subagents = { connection = \"local\", model = \"qwen\" }\n";
+        let connection: Connection = toml::from_str(text).unwrap();
+        assert_eq!(connection.reviewer, SideModel::from("claude"));
         assert_eq!(
-            settings.reviewer_of("local"),
+            connection.subagents,
             SideModel {
-                connection: "claude".into(),
-                model: String::new(),
+                connection: "local".into(),
+                model: "qwen".into(),
             }
         );
-        let text = toml::to_string(&settings.connections["local"]).unwrap();
-        assert!(text.contains("reviewer = \"claude\""), "{text}");
+        let saved = toml::to_string(&connection).unwrap();
+        assert!(saved.contains("reviewer = \"claude\""), "{saved}");
+        assert_eq!(toml::from_str::<Connection>(&saved).unwrap(), connection);
+    }
+
+    /// Subagents run where the connection says, else where `[ai.subagents]`
+    /// says; the judge and the handoff have a key each.
+    #[test]
+    fn subagents_fall_back_to_the_global_key() {
+        let mut settings: AiSettings = toml::from_str(
+            "[subagents]\nconnection = \"cloud\"\n\
+             [goal_judge]\nmodel = \"big\"\n\
+             [handoff]\nconnection = \"local\"\n",
+        )
+        .unwrap();
+        assert_eq!(settings.goal_judge.model, "big");
+        assert_eq!(settings.handoff, SideModel::from("local"));
+        settings
+            .connections
+            .insert("local".into(), Connection::default());
+        assert_eq!(settings.subagents_of("local"), SideModel::from("cloud"));
+        settings.connections.get_mut("local").unwrap().subagents = SideModel {
+            connection: String::new(),
+            model: "small".into(),
+        };
+        assert_eq!(settings.subagents_of("local").model, "small");
+        assert_eq!(settings.subagents_of("gone"), SideModel::from("cloud"));
     }
 
     /// The identification comes from the endpoint and the switch together:
@@ -1897,35 +2258,23 @@ mod lsp_default_tests {
                 "terraform",
                 "terraform-ls",
                 &["serve"],
-                &[
-                    ".terraform",
-                    ".terraform.lock.hcl",
-                    "terraform.tfstate",
-                    "*.tf",
-                ],
+                &[".terraform.lock.hcl", ".terraform"],
             ),
             (
                 "terraform-vars",
                 "terraform-ls",
                 &["serve"],
-                &[
-                    ".terraform",
-                    ".terraform.lock.hcl",
-                    "terraform.tfstate",
-                    "*.tf",
-                ],
+                &[".terraform.lock.hcl", ".terraform"],
             ),
             (
                 "dockerfile",
                 "docker-language-server",
                 &["start", "--stdio"],
                 &[
-                    "Dockerfile",
                     "compose.yaml",
                     "compose.yml",
-                    "docker-compose.yml",
                     "docker-compose.yaml",
-                    ".dockerignore",
+                    "docker-compose.yml",
                 ],
             ),
             (
@@ -1933,12 +2282,10 @@ mod lsp_default_tests {
                 "docker-language-server",
                 &["start", "--stdio"],
                 &[
-                    "Dockerfile",
                     "compose.yaml",
                     "compose.yml",
-                    "docker-compose.yml",
                     "docker-compose.yaml",
-                    ".dockerignore",
+                    "docker-compose.yml",
                 ],
             ),
         ];

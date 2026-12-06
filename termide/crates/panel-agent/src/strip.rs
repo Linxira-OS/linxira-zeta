@@ -1,6 +1,7 @@
 //! The state strip above the input: what holds right now rather than what
-//! happened — a pause asked for or a retry waited for, the queued messages,
-//! an active `/goal` or `/loop`, the running subagents and the commands the
+//! happened — the agent's checklist, under its title on the strip's rule, a
+//! pause asked for or a retry waited for, the queued messages, an active
+//! `/goal` or `/loop`, the running subagents and the commands the
 //! agent moved to the background, and the session's terminals. Every row reads the same way: its glyph
 //! and what it is, in the accent; what it works on, dim; at the right edge
 //! how long it has gone on and, where it can be called off, `✕`. No row
@@ -10,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use termide_agent_core::{TerminalState, ToolCall};
+use termide_agent_core::{ChecklistStatus, TerminalState, ToolCall};
 use termide_core::ThemeColors;
 
 use crate::render::{capitalized, Autorun, GOAL_GLYPH, LOOP_GLYPH, STATE_QUEUED_ROWS};
@@ -42,6 +43,9 @@ pub(crate) enum StripTarget {
     /// among the panel's restored delegates: the row above the input, which
     /// opens that session, where its own card asks to carry it on.
     DelegateSession(usize),
+    /// A step of the agent's checklist, or a count of its steps left out:
+    /// it only shows.
+    Checklist,
     /// The count of rows left out.
     More,
     /// The count of subagents' rows left out, which shows them all; or,
@@ -68,6 +72,17 @@ pub(crate) struct StripRow {
     /// Whether `✕` calls it off.
     pub stop: bool,
     pub target: StripTarget,
+    pub look: RowLook,
+}
+
+/// How a row is coloured.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RowLook {
+    /// The glyph and label in the accent, the rest dim.
+    Accent,
+    /// A step of the checklist: the step in progress in the accent, the
+    /// pending ones plain, the done ones dim behind a green check.
+    Checklist(ChecklistStatus),
 }
 
 impl StripRow {
@@ -81,6 +96,7 @@ impl StripRow {
             time: None,
             stop: false,
             target,
+            look: RowLook::Accent,
         }
     }
 
@@ -98,6 +114,145 @@ impl StripRow {
     fn more(glyph: &str, text: String) -> Self {
         Self::new(glyph, String::new(), text, StripTarget::More)
     }
+}
+
+/// Where a delegated task stands, as its row says it. Every kind of
+/// delegate row — waited for, handed over in the background, parked, left
+/// unfinished — is drawn from one of these by [`delegate_row`], so they read
+/// alike and only what differs shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum DelegateState {
+    /// Working; what it did last, before the time.
+    Running { status: String },
+    /// Held at the delegating panel's pause, until the pause lifts.
+    Paused,
+    /// Stopped by a limit that passes on its own; goes again at `wakes_at`
+    /// (unix seconds). Drawn with the retry wait's glyph: it waits as the
+    /// panel's own run does at a limit.
+    Parked { wakes_at: u64 },
+    /// Left unfinished when termide closed; its own session carries it on.
+    Unfinished,
+}
+
+/// The row of a task delegated to `agent`, its first line as the body.
+/// The time and `✕` are the caller's: they differ by where the task runs.
+pub(crate) fn delegate_row(
+    agent: String,
+    task: &str,
+    state: DelegateState,
+    target: StripTarget,
+) -> StripRow {
+    let t = termide_i18n::t();
+    let (glyph, label) = match state {
+        DelegateState::Parked { .. } => (crate::failure::WAIT_GLYPH, t.agent_parked_strip()),
+        _ => ("&", t.agent_tool_start_session()),
+    };
+    let mut row = StripRow::new(glyph, label.to_string(), first_line(task), target);
+    row.notes.push(agent);
+    match state {
+        DelegateState::Running { status } => row.status = status,
+        DelegateState::Paused => row.notes.push(t.agent_strip_paused().to_string()),
+        DelegateState::Parked { wakes_at } => row.notes.push(crate::failure::clock(wakes_at)),
+        DelegateState::Unfinished => row.notes.push(t.agent_strip_left_unfinished().to_string()),
+    }
+    row
+}
+
+/// How many rows the checklist takes at most: a longer one shows the steps
+/// around the first one not done, the rest folded into counts.
+pub(crate) const STRIP_CHECKLIST_ROWS: usize = 6;
+
+/// The glyph of a checklist step.
+fn checklist_glyph(status: ChecklistStatus) -> &'static str {
+    match status {
+        ChecklistStatus::Done => "✓",
+        ChecklistStatus::InProgress => "▸",
+        ChecklistStatus::Pending => "○",
+    }
+}
+
+/// The rows of the checklist `items`: one per step, at most
+/// [`STRIP_CHECKLIST_ROWS`]. A longer list keeps in sight the last step done and
+/// what follows it, the steps before and after folded into `+N` counts.
+pub(crate) fn checklist_rows(items: &[termide_agent_core::ChecklistItem]) -> Vec<StripRow> {
+    let row = |glyph: &str, body: String, status: ChecklistStatus| {
+        let mut row = StripRow::new(glyph, String::new(), body, StripTarget::Checklist);
+        row.look = RowLook::Checklist(status);
+        row
+    };
+    let step = |item: &termide_agent_core::ChecklistItem| {
+        row(
+            checklist_glyph(item.status),
+            single_line(&item.text),
+            item.status,
+        )
+    };
+    if items.len() <= STRIP_CHECKLIST_ROWS {
+        return items.iter().map(step).collect();
+    }
+    let shown = STRIP_CHECKLIST_ROWS - 2;
+    let open = items
+        .iter()
+        .position(|item| item.status != ChecklistStatus::Done)
+        .unwrap_or(items.len());
+    let start = open.saturating_sub(1).min(items.len() - shown);
+    let after = items.len() - start - shown;
+    let mut rows = Vec::new();
+    if start > 0 {
+        rows.push(row("✓", format!("+{start}"), ChecklistStatus::Done));
+    }
+    rows.extend(items[start..start + shown].iter().map(step));
+    if after > 0 {
+        rows.push(row("○", format!("+{after}"), ChecklistStatus::Pending));
+    }
+    rows
+}
+
+/// The strip's rule carrying the checklist's title and how many of its
+/// `total` steps are `done`: `╌╌ Tasks 2/5 ╌╌╌…`, as wide as the plain rule.
+fn checklist_rule(
+    title: &str,
+    done: usize,
+    total: usize,
+    width: u16,
+    colors: &ThemeColors,
+) -> Line<'static> {
+    let dim = Style::default().fg(colors.disabled);
+    let accent = Style::default()
+        .fg(colors.info)
+        .add_modifier(Modifier::BOLD);
+    let width = width.saturating_sub(1) as usize;
+    let lead = "╌╌ ";
+    let count = format!(" {done}/{total} ");
+    let title = termide_ui::path_utils::truncate_right(
+        title,
+        width.saturating_sub(lead.chars().count() + count.chars().count()),
+    );
+    let used = lead.chars().count() + termide_ui::str_display_width(&title) + count.chars().count();
+    Line::from(vec![
+        Span::styled(lead, dim),
+        Span::styled(title, accent),
+        Span::styled(count, dim),
+        Span::styled("╌".repeat(width.saturating_sub(used)), dim),
+    ])
+}
+
+/// The dim dashed rule closing the checklist off from the rows after it, as
+/// wide as the rule above.
+fn dashed_rule(width: u16, colors: &ThemeColors) -> Line<'static> {
+    Line::from(Span::styled(
+        "╌".repeat(width.saturating_sub(1) as usize),
+        Style::default().fg(colors.disabled),
+    ))
+}
+
+/// The first line of `text` that holds anything, trimmed.
+fn first_line(text: &str) -> String {
+    text.lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("")
+        .trim()
+        .to_string()
 }
 
 /// How many rows the subagents, the background commands and the terminals
@@ -134,6 +289,16 @@ pub(crate) fn strip_lines(
     let w = termide_ui::str_display_width;
     rows.iter()
         .map(|row| {
+            let (head_style, body_style) = match row.look {
+                RowLook::Accent => (accent, dim),
+                RowLook::Checklist(ChecklistStatus::InProgress) => (accent, accent),
+                RowLook::Checklist(ChecklistStatus::Pending) => {
+                    (dim, Style::default().fg(colors.fg))
+                }
+                RowLook::Checklist(ChecklistStatus::Done) => {
+                    (Style::default().fg(colors.success), dim)
+                }
+            };
             let head = if row.label.is_empty() {
                 format!("{} ", row.glyph)
             } else {
@@ -167,9 +332,9 @@ pub(crate) fn strip_lines(
             let body = cut(&row.body, width.saturating_sub(fixed));
             let used = fixed - 1 + w(&body);
             let mut spans = vec![
-                Span::styled(head, accent),
+                Span::styled(head, head_style),
                 Span::styled(notes, dim),
-                Span::styled(format!("{gap}{body}"), dim),
+                Span::styled(format!("{gap}{body}"), body_style),
                 Span::raw(" ".repeat(width.saturating_sub(used + 1))),
                 Span::styled(status, dim),
                 Span::styled(time, dim),
@@ -185,13 +350,14 @@ pub(crate) fn strip_lines(
 }
 
 impl AgentPanel {
-    /// The strip's rows, in order: a retry waited for or a pause asked for,
-    /// the queued messages (oldest first, as the agent takes them), the goal
-    /// and the loop, then the subagents, the background commands and the
+    /// The strip's rows, in order: the agent's checklist (first, under the
+    /// title its rule carries), a retry waited for or a pause asked for, the
+    /// queued messages (oldest first, as the agent takes them), the goal and
+    /// the loop, then the subagents, the background commands and the
     /// terminals (each newest first). Empty when nothing holds.
     pub(crate) fn strip_rows(&mut self, width: u16) -> Vec<StripRow> {
         let t = termide_i18n::t();
-        let mut rows = Vec::new();
+        let mut rows = checklist_rows(&self.checklist);
         if let Some(wait) = &self.retry_wait {
             rows.push(
                 StripRow::new(
@@ -223,13 +389,21 @@ impl AgentPanel {
             rows.push(row);
         }
         let queued_label = capitalized(t.agent_state_queued());
-        for (text, since) in self.queued_texts.iter().take(STATE_QUEUED_ROWS) {
+        let sent_label = capitalized(t.agent_state_sent());
+        // The oldest ones an external agent may already hold, offered to its
+        // running turn: they show until the turn logs them, but nothing can
+        // take them back, so they have no `✕`.
+        let handed = self.runtime.handed_over();
+        for (i, (text, since)) in self.queued_texts.iter().enumerate().take(STATE_QUEUED_ROWS) {
             let first = text.trim().lines().next().unwrap_or("").to_string();
-            rows.push(
+            let row = if i < handed {
+                StripRow::new("›", sent_label.clone(), first, StripTarget::Queued).since(*since)
+            } else {
                 StripRow::new("›", queued_label.clone(), first, StripTarget::Queued)
                     .since(*since)
-                    .stoppable(),
-            );
+                    .stoppable()
+            };
+            rows.push(row);
         }
         if self.queued_texts.len() > STATE_QUEUED_ROWS {
             rows.push(StripRow::more(
@@ -268,6 +442,9 @@ impl AgentPanel {
             .stoppable();
             row.notes
                 .push(format!("{}/{LOOP_MAX_ITERATIONS}", task.iterations));
+            if task.judging {
+                row.notes.push(t.agent_strip_checking().to_string());
+            }
             if let Some(wait) = self.loop_wait() {
                 row.notes.push(t.agent_strip_next_fmt(&wait));
             }
@@ -359,20 +536,16 @@ impl AgentPanel {
     /// is answered; a task carried on leaves its row, and the strip's live
     /// rows take it.
     fn restored_rows(&self) -> Vec<StripRow> {
-        let t = termide_i18n::t();
         self.restored_delegates
             .iter()
             .enumerate()
             .map(|(index, delegate)| {
-                let mut row = StripRow::new(
-                    "&",
-                    t.agent_tool_task().to_string(),
-                    single_line(&delegate.task),
+                delegate_row(
+                    delegate.agent.clone(),
+                    &delegate.task,
+                    DelegateState::Unfinished,
                     StripTarget::DelegateSession(index),
-                );
-                row.notes.push(delegate.agent.clone());
-                row.notes.push(t.agent_strip_left_unfinished().to_string());
-                row
+                )
             })
             .collect()
     }
@@ -381,30 +554,25 @@ impl AgentPanel {
     /// last step before the time. The clock of each starts when it is first
     /// seen, and is dropped once the call has returned.
     fn running_tasks(&mut self) -> Vec<(Duration, StripRow)> {
-        let t = termide_i18n::t();
         let now = Instant::now();
         let mut seen = Vec::new();
         let mut rows = Vec::new();
         for (index, call, live) in self.transcript.running_tasks() {
             let start = *self.task_clocks.entry(call.id.clone()).or_insert(now);
             seen.push(call.id.clone());
-            let arg = |key: &str| call.arguments[key].as_str().unwrap_or("").to_string();
-            let last_line = |text: &str, rev: bool| {
-                let mut lines: Box<dyn Iterator<Item = &str>> = if rev {
-                    Box::new(text.lines().rev())
-                } else {
-                    Box::new(text.lines())
-                };
-                lines
-                    .find(|l| !l.trim().is_empty())
-                    .unwrap_or("")
-                    .trim()
-                    .to_string()
-            };
-            let mut row = StripRow::new(
-                "&",
-                t.agent_tool_task().to_string(),
-                last_line(&arg("prompt"), false),
+            let arg = |key: &str| call.arguments[key].as_str().unwrap_or("");
+            let status = live
+                .unwrap_or("")
+                .lines()
+                .rev()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let mut row = delegate_row(
+                arg("agent").to_string(),
+                arg("prompt"),
+                DelegateState::Running { status },
                 StripTarget::Task(index),
             )
             .since(start);
@@ -412,8 +580,6 @@ impl AgentPanel {
             if crate::live::is_running(self.panel_id, &call.id) {
                 row = row.stoppable();
             }
-            row.notes.push(arg("agent"));
-            row.status = last_line(live.unwrap_or(""), true);
             rows.push((now.saturating_duration_since(start), row));
         }
         self.task_clocks.retain(|id, _| seen.contains(id));
@@ -424,7 +590,6 @@ impl AgentPanel {
     /// still run: worded as a running subagent's, with a `✕` that stops it.
     /// Their calls have returned, so no running block stands for them.
     fn background_tasks(&mut self) -> Vec<(Duration, StripRow)> {
-        let t = termide_i18n::t();
         let now = Instant::now();
         let tasks = crate::live::background_of(self.panel_id);
         self.strip_delegates = tasks.iter().map(|task| task.call.clone()).collect();
@@ -432,30 +597,18 @@ impl AgentPanel {
             .into_iter()
             .enumerate()
             .map(|(index, task)| {
-                let first = task
-                    .task
-                    .lines()
-                    .find(|line| !line.trim().is_empty())
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
-                let mut row = StripRow::new(
-                    "&",
-                    t.agent_tool_task().to_string(),
-                    first,
-                    StripTarget::Delegate(index),
-                )
-                .since(task.started)
-                .stoppable();
-                row.notes.push(task.agent);
                 // Held at the panel's pause, its last step no longer stands:
                 // what it does is wait.
-                if task.paused {
-                    row.notes.push(t.agent_strip_paused().to_string());
-                    row.status = String::new();
+                let state = if task.paused {
+                    DelegateState::Paused
                 } else {
-                    row.status = task.status;
-                }
+                    DelegateState::Running {
+                        status: task.status,
+                    }
+                };
+                let row = delegate_row(task.agent, &task.task, state, StripTarget::Delegate(index))
+                    .since(task.started)
+                    .stoppable();
                 (now.saturating_duration_since(task.started), row)
             })
             .collect()
@@ -466,7 +619,6 @@ impl AgentPanel {
     /// it at once — and answers where a running one would. `✕` gives the task
     /// up; elsewhere on the row its session opens, where it stands paused.
     fn parked_tasks(&mut self) -> Vec<(Duration, StripRow)> {
-        let t = termide_i18n::t();
         let now = crate::failure::unix_now();
         let parked = crate::live::parked_of(self.panel_id);
         self.strip_parked = parked.iter().map(|p| p.call.clone()).collect();
@@ -474,25 +626,19 @@ impl AgentPanel {
             .into_iter()
             .enumerate()
             .map(|(index, p)| {
-                let first = p
-                    .task
-                    .lines()
-                    .find(|line| !line.trim().is_empty())
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
-                let mut row = StripRow::new(
-                    "⏸",
-                    t.agent_parked_strip().to_string(),
-                    first,
+                // When it goes again: the reset it named, else the backoff.
+                let wakes_at = p
+                    .failure
+                    .resets_at
+                    .filter(|at| *at > now)
+                    .unwrap_or(p.wake_at);
+                let row = delegate_row(
+                    p.agent,
+                    &p.task,
+                    DelegateState::Parked { wakes_at },
                     StripTarget::Parked(index),
                 )
                 .stoppable();
-                row.notes.push(p.agent);
-                // When it goes again: the reset it named, else the backoff.
-                let at = p.failure.resets_at.filter(|at| *at > now);
-                row.notes
-                    .push(crate::failure::clock(at.unwrap_or(p.wake_at)));
                 (Duration::from_secs(now.saturating_sub(p.since)), row)
             })
             .collect()
@@ -533,19 +679,57 @@ impl AgentPanel {
     #[cfg(test)]
     pub(crate) fn state_lines(&mut self, width: u16) -> Vec<Line<'static>> {
         let rows = self.strip_rows(width);
-        self.strip_with_rule(&rows, width)
+        self.strip_with_rule(&rows, width).0
     }
 
-    pub(crate) fn strip_with_rule(&self, rows: &[StripRow], width: u16) -> Vec<Line<'static>> {
+    /// The strip's lines: its rule, titled with the checklist's name and
+    /// progress when the list heads the strip, then its rows, the checklist
+    /// set apart from the rows after it by a dashed rule. With them, the
+    /// line each row is drawn on, for a click on it.
+    pub(crate) fn strip_with_rule(
+        &self,
+        rows: &[StripRow],
+        width: u16,
+    ) -> (Vec<Line<'static>>, Vec<usize>) {
         if rows.is_empty() {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
-        let mut lines = vec![transcript::separator(width, &self.colors)];
-        lines.extend(strip_lines(rows, width, &self.colors));
-        lines
+        let rule = if self.checklist.is_empty() {
+            transcript::separator(width, &self.colors)
+        } else {
+            let done = self
+                .checklist
+                .iter()
+                .filter(|item| item.status == ChecklistStatus::Done)
+                .count();
+            checklist_rule(
+                termide_i18n::t().agent_strip_checklist(),
+                done,
+                self.checklist.len(),
+                width,
+                &self.colors,
+            )
+        };
+        let steps = rows
+            .iter()
+            .take_while(|row| row.target == StripTarget::Checklist)
+            .count();
+        let mut lines = vec![rule];
+        let mut at = Vec::with_capacity(rows.len());
+        for (i, line) in strip_lines(rows, width, &self.colors)
+            .into_iter()
+            .enumerate()
+        {
+            if i == steps && steps > 0 {
+                lines.push(dashed_rule(width, &self.colors));
+            }
+            at.push(lines.len());
+            lines.push(line);
+        }
+        (lines, at)
     }
 
-    /// Ask before stopping the subagent the `task` call `call` handed over.
+    /// Ask before stopping the subagent the `start_session` call `call` handed over.
     fn ask_stop_task(&self, call: &str) -> PanelEvent {
         crate::live::ask_stop(
             self.panel_id,
@@ -714,7 +898,10 @@ impl AgentPanel {
             }
             // `+N` shows the subagents left out, `▴` folds them back.
             StripTarget::MoreTasks => self.strip_tasks_open = !self.strip_tasks_open,
-            StripTarget::RetryWait | StripTarget::Queued | StripTarget::More => {}
+            StripTarget::RetryWait
+            | StripTarget::Queued
+            | StripTarget::Checklist
+            | StripTarget::More => {}
         }
         vec![PanelEvent::NeedsRedraw]
     }

@@ -55,10 +55,15 @@ impl Tool for EditTool {
         call: &ToolCall,
         ctx: &ToolContext,
         _on_update: &mut dyn FnMut(ToolUpdate),
-        _cancel: &CancelToken,
+        cancel: &CancelToken,
     ) -> ToolResultMessage {
         match edit(call, ctx) {
-            Ok((text, details)) => ToolResultMessage::text(call, text).with_details(details),
+            Ok((mut text, details)) => {
+                if let Some(path) = details["path"].as_str() {
+                    text.extend(crate::lsp::errors_after_change(path.as_ref(), cancel));
+                }
+                ToolResultMessage::text(call, text).with_details(details)
+            }
             Err(message) => ToolResultMessage::error(call, message),
         }
     }
@@ -90,10 +95,11 @@ fn edit(call: &ToolCall, ctx: &ToolContext) -> Result<(String, Value), String> {
         Some(rest) => ("\u{feff}", rest),
         None => ("", original.as_str()),
     };
-    let crlf = body.contains("\r\n");
-    let haystack = normalize(body, crlf);
-    let needle = normalize(old, crlf);
-    let replacement = normalize(new, crlf);
+    // Matching runs on `\n` endings; each line gets its own ending back when
+    // the file is written, so a file mixing both keeps them.
+    let haystack = normalize(body);
+    let needle = normalize(old);
+    let replacement = normalize(new);
 
     let matches = find_matches(&haystack, &needle);
     if matches.is_empty() {
@@ -129,12 +135,8 @@ fn edit(call: &ToolCall, ctx: &ToolContext) -> Result<(String, Value), String> {
         .to_string();
 
     let mut output = String::from(bom);
-    output.push_str(&if crlf {
-        updated.replace('\n', "\r\n")
-    } else {
-        updated
-    });
-    termide_agent_core::write_atomic(&path, output.as_bytes())
+    output.push_str(&restore_endings(body, &haystack, &updated));
+    termide_fsutil::write_atomic(&path, output.as_bytes())
         .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
 
     let strategy = matches[0].strategy.label();
@@ -168,12 +170,52 @@ fn edit(call: &ToolCall, ctx: &ToolContext) -> Result<(String, Value), String> {
     ))
 }
 
-fn normalize(text: &str, crlf: bool) -> String {
-    if crlf || text.contains("\r\n") {
-        text.replace("\r\n", "\n")
-    } else {
-        text.to_string()
+fn normalize(text: &str) -> String {
+    text.replace("\r\n", "\n")
+}
+
+/// `updated`, the edited `haystack`, with the line endings of `original`
+/// (the file before [`normalize`]) put back: a line the edit left alone
+/// keeps its own, a line in place of others takes theirs in order (the last
+/// one's past their count), and an inserted line takes the one of the line
+/// before it, or after it at the start of the file.
+fn restore_endings(original: &str, haystack: &str, updated: &str) -> String {
+    if !original.contains("\r\n") {
+        return updated.to_string();
     }
+    if !original.replace("\r\n", "").contains('\n') {
+        // CRLF throughout.
+        return updated.replace('\n', "\r\n");
+    }
+    let crlf: Vec<bool> = original
+        .split_inclusive('\n')
+        .map(|line| line.ends_with("\r\n"))
+        .collect();
+    let old_lines: Vec<&str> = haystack.split_inclusive('\n').collect();
+    let new_lines: Vec<&str> = updated.split_inclusive('\n').collect();
+    let ending_at = |index: usize| crlf.get(index).copied().unwrap_or(false);
+    let mut out = String::with_capacity(updated.len() + updated.len() / 16);
+    for op in similar::capture_diff_slices(similar::Algorithm::Myers, &old_lines, &new_lines) {
+        let old = op.old_range();
+        for (offset, line) in new_lines[op.new_range()].iter().enumerate() {
+            let crlf_here = match op {
+                DiffOp::Equal { .. } => ending_at(old.start + offset),
+                DiffOp::Replace { .. } => ending_at((old.start + offset).min(old.end - 1)),
+                DiffOp::Insert { .. } if old.start > 0 => ending_at(old.start - 1),
+                DiffOp::Insert { .. } => ending_at(old.start),
+                // A deletion adds no lines.
+                DiffOp::Delete { .. } => false,
+            };
+            match line.strip_suffix('\n') {
+                Some(text) if crlf_here => {
+                    out.push_str(text);
+                    out.push_str("\r\n");
+                }
+                _ => out.push_str(line),
+            }
+        }
+    }
+    out
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -230,7 +272,9 @@ fn leading_whitespace(text: &str) -> &str {
     &text[..end]
 }
 
-/// Swap `from` for `to` at the start of every non-blank line of `text`.
+/// Swap `from` for `to` at the start of every non-blank line of `text`. A
+/// line indented less than `from` keeps its outdent relative to it: a
+/// `return` after a block stays out of the block.
 fn reindent(text: &str, from: &str, to: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for (index, line) in text.split('\n').enumerate() {
@@ -243,11 +287,40 @@ fn reindent(text: &str, from: &str, to: &str) -> String {
             out.push_str(to);
             out.push_str(rest);
         } else {
-            out.push_str(to);
-            out.push_str(line.trim_start_matches([' ', '\t']));
+            let indent = leading_whitespace(line);
+            out.push_str(&outdented(indent, from, to));
+            out.push_str(&line[indent.len()..]);
         }
     }
     out
+}
+
+/// The file's indentation for a line indented `indent` where the needle's
+/// first line was indented `from` and the file's `to`, `indent` being less
+/// than `from`.
+fn outdented(indent: &str, from: &str, to: &str) -> String {
+    let Some(dropped) = from.strip_prefix(indent) else {
+        // Not on the needle's indentation at all: the first line's it is.
+        return to.to_string();
+    };
+    if let Some(kept) = to.strip_suffix(dropped) {
+        return kept.to_string();
+    }
+    // Different indentation characters (spaces for tabs, or another
+    // width): scale the depth, when both are of one character each.
+    let uniform = |text: &str| {
+        let mut chars = text.chars();
+        let first = chars.next()?;
+        chars.all(|c| c == first).then_some(first)
+    };
+    match (uniform(from), uniform(to)) {
+        (Some(_), Some(unit)) => {
+            let depth = (to.len() * indent.len() + from.len() / 2) / from.len();
+            unit.to_string().repeat(depth)
+        }
+        // Already at the margin, or mixed: the first line's indentation.
+        _ => to.to_string(),
+    }
 }
 
 fn find_matches(haystack: &str, needle: &str) -> Vec<Found> {
@@ -470,6 +543,35 @@ mod tests {
         assert_eq!(result.details.unwrap()["strategy"], "ignoring indentation");
     }
 
+    /// A replacement line indented less than the needle's first line keeps
+    /// that outdent in the file: the `return` stays out of the `if`.
+    #[test]
+    fn a_reindented_replacement_keeps_its_relative_outdent() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = file(
+            dir.path(),
+            "def f(xs):\n    for x in xs:\n        if x:\n            go(x)\n",
+        );
+        let result = run(
+            dir.path(),
+            json!({
+                "path": "f.rs",
+                "old_string": "    if x:\n        go(x)",
+                "new_string": "    if x:\n        go(x)\nreturn xs"
+            }),
+        );
+        assert!(!result.is_error, "{}", result.plain_text());
+        assert_eq!(
+            std::fs::read_to_string(path).unwrap(),
+            "def f(xs):\n    for x in xs:\n        if x:\n            go(x)\n    return xs\n"
+        );
+        // Spaces in the needle, tabs in the file: the depth is scaled.
+        assert_eq!(outdented("    ", "        ", "\t\t"), "\t");
+        assert_eq!(outdented("", "    ", "\t"), "");
+        // Already at the file's margin, the line can go no further out.
+        assert_eq!(outdented("", "    ", ""), "");
+    }
+
     #[test]
     fn crlf_and_bom_are_preserved() {
         let dir = tempfile::tempdir().unwrap();
@@ -483,6 +585,44 @@ mod tests {
             std::fs::read_to_string(path).unwrap(),
             "\u{feff}one\r\n2\r\nthree\r\n"
         );
+    }
+
+    #[test]
+    fn a_mixed_file_keeps_each_lines_ending() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = file(dir.path(), "one\r\ntwo\nthree\r\nfour\nfive\r\n");
+        // A line replaced in place keeps its ending; lines added take the
+        // ending of the line they replace or follow; the rest stay as they were.
+        let result = run(
+            dir.path(),
+            json!({ "path": "f.rs", "old_string": "two\nthree\n", "new_string": "2\n2.5\n3\n" }),
+        );
+        assert!(!result.is_error, "{}", result.plain_text());
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "one\r\n2\n2.5\r\n3\r\nfour\nfive\r\n"
+        );
+        let result = run(
+            dir.path(),
+            json!({ "path": "f.rs", "old_string": "four\n", "new_string": "four\nfour and a half\n" }),
+        );
+        assert!(!result.is_error, "{}", result.plain_text());
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "one\r\n2\n2.5\r\n3\r\nfour\nfour and a half\nfive\r\n"
+        );
+    }
+
+    #[test]
+    fn an_lf_file_stays_lf_and_a_lone_cr_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = file(dir.path(), "a\rb\nc\n");
+        let result = run(
+            dir.path(),
+            json!({ "path": "f.rs", "old_string": "c", "new_string": "d\ne" }),
+        );
+        assert!(!result.is_error, "{}", result.plain_text());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "a\rb\nd\ne\n");
     }
 
     #[cfg(unix)]

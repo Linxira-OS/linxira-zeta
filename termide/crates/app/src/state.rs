@@ -7,7 +7,7 @@
 //! state management and modal handling.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc};
 
 use termide_config::{BookmarksConfig, Config};
@@ -35,10 +35,77 @@ pub use termide_modal::ActiveModal;
 // paths under `crate::state` remain unchanged.
 pub use crate::state_types::{
     kill_process_tree, BatchOperationState, CacheState, CommandOperationHandle,
-    CommandOperationResult, GitOperationHandle, GitOperationResult, PendingBatchUpload,
-    PendingCommandLaunch, PendingEditorDownload, PendingRemoteDelete, ResourceModalKind,
-    ScrollBarDrag, StashState,
+    CommandOperationResult, EditorUpload, GitOperationHandle, GitOperationResult,
+    PendingBatchUpload, PendingCommandLaunch, PendingEditorDownload, PendingRemoteDelete,
+    ResourceModalKind, ScrollBarDrag, SizeScan, StashState,
 };
+
+/// The key prefix of a Sessions row in the AI menu, before the directory
+/// its sessions are filed in.
+pub(crate) const SESSION_LOCATION_KEY: &str = "location:";
+
+/// Where agent session logs are filed, `<config>/ai/sessions`.
+pub(crate) fn ai_sessions_root() -> Option<PathBuf> {
+    termide_config::get_config_dir().ok().map(|dir| {
+        dir.join(termide_agent_core::GLOBAL_AGENT_DIR)
+            .join(termide_agent_core::SESSIONS_DIR)
+    })
+}
+
+/// What a git job started from the interface does, which decides how its end
+/// is reported.
+#[derive(Debug, Clone, PartialEq)]
+pub enum GitJobKind {
+    /// A commit from the commit window; answers with the new short hash.
+    Commit,
+    StashPush,
+    StashPop(usize),
+    StashApply(usize),
+    StashDrop(usize),
+    StashRename,
+    Stage,
+    Unstage,
+    /// One file's changes reverted.
+    Revert,
+    /// Every change unstaged and reverted.
+    RevertAll,
+    /// The stash list for the stash dropdown, which opens when it answers
+    /// if the project it was asked in is still the one shown.
+    StashList {
+        button_area: ratatui::layout::Rect,
+        has_changes: bool,
+        project_root: PathBuf,
+    },
+    /// The details of stash `index` for its window, which opens when they
+    /// come if the stash dropdown is still open on the project it was asked
+    /// in.
+    StashInfo {
+        index: usize,
+        project_root: PathBuf,
+    },
+}
+
+/// What a git job answers with when it succeeds.
+#[derive(Debug)]
+pub enum GitJobOutput {
+    Done,
+    /// The new commit's short hash.
+    Committed(String),
+    Stashes(Vec<termide_git::StashEntry>),
+    /// A stash's details; `None` when git could not tell them.
+    StashDetails(Option<termide_git::StashInfo>),
+}
+
+/// A git command started from the interface, in flight: a commit's hooks may
+/// run for minutes and any command can wait on a slow disk or a large
+/// repository, so it runs on a worker thread that answers with its output or
+/// the message to show for its failure, already worded.
+#[derive(Debug)]
+pub struct GitJob {
+    pub repo_path: PathBuf,
+    pub kind: GitJobKind,
+    pub receiver: mpsc::Receiver<Result<GitJobOutput, String>>,
+}
 
 /// A viewer URL fetch in flight: the id its viewer waits under and the channel
 /// the worker thread answers on, with the document or a readable error.
@@ -70,10 +137,17 @@ pub struct AppState {
     /// waits here until the screen is clear. Bounded — the oldest goes when
     /// full, since a stale build report is worth less than a live question.
     pub queued_info_modals: Vec<ActiveModal>,
+    /// Questions raised in the background (a host key, an archive password)
+    /// while another question was open, oldest first. Each has a panel
+    /// waiting for its answer, so none is ever dropped: they take the screen
+    /// one by one as it clears, ahead of the queued reports.
+    pub queued_questions: std::collections::VecDeque<(PendingAction, ActiveModal)>,
     /// Action pending modal result
     pub pending_action: Option<PendingAction>,
     /// Receiver channel for background directory size calculation results
     pub dir_size_receiver: Option<mpsc::Receiver<DirSizeResult>>,
+    /// The agents' usage window's counting of the logs, and what it keeps.
+    pub(crate) usage: crate::app::usage::UsageState,
     /// Viewer URL fetches in flight (`Ctrl+G` with an `http(s)://` address, a
     /// followed link, a history step), each delivered to the viewer that
     /// waits under its id.
@@ -82,6 +156,12 @@ pub struct AppState {
     pub next_view_fetch_id: u64,
     /// Handle for background git operation (allows cancellation)
     pub git_operation_handle: Option<GitOperationHandle>,
+    /// Git commands started from the interface still running: commits,
+    /// stash, stage and revert actions, the stash dropdown's list.
+    pub git_jobs: Vec<GitJob>,
+    /// Sources of finished moves from a remote, still being deleted there:
+    /// a source that stays is reported, since the move then only copied.
+    pub remote_move_deletes: Vec<(termide_vfs::VfsPath, termide_vfs::VfsOperation<()>)>,
     /// SSH key passphrase entered for git network operations, cached in memory
     /// for the session so repeated push/fetch don't re-prompt. Never persisted.
     pub git_ssh_passphrase: Option<String>,
@@ -95,11 +175,9 @@ pub struct AppState {
     pub pending_editor_download: Option<PendingEditorDownload>,
     /// Grouped state for an in-flight batch operation (upload/delete/tracking).
     pub batch: BatchOperationState,
-    /// Close editor after current upload completes (for "save and close" flow).
-    /// Stores the file path of the editor to close (to find the correct panel).
-    pub close_editor_after_upload: Option<PathBuf>,
-    /// Skip file manager refresh after upload (for editor saves - file already exists)
-    pub skip_refresh_after_upload: bool,
+    /// Remote editors' saves being uploaded, each settled when its own
+    /// operation ends
+    pub editor_uploads: Vec<EditorUpload>,
     /// Unified watcher for filesystem and git changes
     pub watcher: Option<UnifiedWatcher>,
     /// Watches the app holds on `watcher`: one per panel wanting the target.
@@ -124,6 +202,9 @@ pub struct AppState {
     pub system_monitor: SystemMonitor,
     /// Last time system resources were updated
     pub last_resource_update: std::time::Instant,
+    /// The menu bar clock's time at the last resource update: a new minute
+    /// is redrawn on the next update, as nothing else redraws the clock.
+    pub clock_shown: String,
     /// Currently open resource modal (for auto-refresh in tick)
     pub resource_modal_kind: Option<ResourceModalKind>,
     /// Last time resource modal was refreshed
@@ -147,6 +228,13 @@ pub struct AppState {
     pub last_git_spinner_update: Option<std::time::Instant>,
     /// LSP manager for language server integration
     pub lsp_manager: Option<LspManager>,
+    /// The root of the project open now, whose approvals say which
+    /// workspaces a language server that runs their code may start in;
+    /// shared with the manager, which asks at each start.
+    pub lsp_trust_root: std::sync::Arc<std::sync::Mutex<PathBuf>>,
+    /// Workspaces whose language server was held back, still to be asked
+    /// about, one window at a time.
+    pub lsp_trust_asks: std::collections::VecDeque<termide_lsp::WithheldServer>,
     /// All diagnostics from LSP servers, keyed by file path
     pub all_diagnostics: HashMap<PathBuf, Vec<lsp_types::Diagnostic>>,
     /// What the language servers last published for each file; with
@@ -200,6 +288,14 @@ pub struct AppState {
     pub cache: CacheState,
 }
 
+/// The approvals of the project rooted at `project_root`: its launches and
+/// trusted workspaces, kept in termide's data directory.
+pub(crate) fn workspace_approvals(project_root: &Path) -> termide_agent_core::approvals::Approvals {
+    termide_agent_core::approvals::Approvals::new(
+        termide_project::approvals_path(project_root).ok(),
+    )
+}
+
 impl Default for AppState {
     fn default() -> Self {
         Self::new()
@@ -234,12 +330,12 @@ impl AppState {
         };
 
         // Create LSP manager if enabled
-        let lsp_manager = if config.lsp.enabled {
-            let lsp_config = Self::create_lsp_config(&config);
-            Some(LspManager::new(lsp_config))
-        } else {
-            None
-        };
+        let project_root = std::env::current_dir().unwrap_or_default();
+        let lsp_trust_root = std::sync::Arc::new(std::sync::Mutex::new(project_root.clone()));
+        let lsp_manager = config
+            .lsp
+            .enabled
+            .then(|| Self::new_lsp_manager(Self::create_lsp_config(&config), &lsp_trust_root));
 
         // Load bookmarks from data directory
         let bookmarks = BookmarksConfig::load();
@@ -253,11 +349,15 @@ impl AppState {
             layout_info,
             active_modal: None,
             queued_info_modals: Vec::new(),
+            queued_questions: std::collections::VecDeque::new(),
             pending_action: None,
             dir_size_receiver: None,
+            usage: crate::app::usage::UsageState::default(),
             view_fetches: Vec::new(),
             next_view_fetch_id: 0,
             git_operation_handle: None,
+            git_jobs: Vec::new(),
+            remote_move_deletes: Vec::new(),
             git_ssh_passphrase: None,
             command_operation_handles: Vec::new(),
             bg_command_handles: Vec::new(),
@@ -267,8 +367,7 @@ impl AppState {
                 id_counter: u64::MAX / 2,
                 ..Default::default()
             },
-            close_editor_after_upload: None,
-            skip_refresh_after_upload: false,
+            editor_uploads: Vec::new(),
             watcher: None,
             held_watches: HashMap::new(),
             theme,
@@ -277,6 +376,7 @@ impl AppState {
             runtime_overrides: termide_config::RuntimeOverrides::default(),
             system_monitor: SystemMonitor::new(),
             last_resource_update: std::time::Instant::now(),
+            clock_shown: termide_ui_render::menu::clock_text(),
             resource_modal_kind: None,
             last_resource_modal_refresh: None,
             last_layout_save: None,
@@ -291,7 +391,9 @@ impl AppState {
             plugin_diagnostics: HashMap::new(),
             bookmarks,
             project_bookmarks: None,
-            project_root: std::env::current_dir().unwrap_or_default(),
+            project_root,
+            lsp_trust_root,
+            lsp_trust_asks: std::collections::VecDeque::new(),
             open_projects: Vec::new(),
             held_project_button: None,
             reopenable_projects: Vec::new(),
@@ -310,13 +412,32 @@ impl AppState {
         }
     }
 
+    /// A language server manager for `config`. A server that runs the code
+    /// of the workspace it analyses ([`termide_lsp::runs_workspace_code`])
+    /// starts only in a workspace the project open at the time trusts.
+    pub(crate) fn new_lsp_manager(
+        config: LspConfig,
+        project_root: &std::sync::Arc<std::sync::Mutex<PathBuf>>,
+    ) -> LspManager {
+        let mut manager = LspManager::new(config);
+        let project_root = std::sync::Arc::clone(project_root);
+        manager.set_workspace_trust(Box::new(move |root| {
+            let project = project_root
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone();
+            workspace_approvals(&project).workspace_trusted(root)
+        }));
+        manager
+    }
+
     /// Create LSP configuration from app config.
     ///
     /// Each language's candidate chain is resolved here, once: the first
     /// command that exists is the one the manager spawns. A language whose
     /// chain resolves to nothing is left out with a logged reason, rather than
     /// failing at spawn time.
-    fn create_lsp_config(config: &Config) -> LspConfig {
+    pub(crate) fn create_lsp_config(config: &Config) -> LspConfig {
         let mut servers = std::collections::HashMap::new();
 
         for (lang, server_config) in &config.lsp.servers {
@@ -393,26 +514,26 @@ impl AppState {
     /// Open submenu (e.g., Preferences dropdown)
     pub fn open_submenu(&mut self) {
         self.ui.close_all_submenus();
-        self.ui.options_submenu.open();
+        self.ui.options_submenu.open_unchosen();
     }
 
     /// Open Projects submenu
     pub fn open_projects_submenu(&mut self) {
         self.ui.close_all_submenus();
-        self.ui.projects_submenu.open();
+        self.ui.projects_submenu.open_unchosen();
         self.load_known_projects();
     }
 
     /// Open Tools submenu
     pub fn open_tools_submenu(&mut self) {
         self.ui.close_all_submenus();
-        self.ui.tools_submenu.open();
+        self.ui.tools_submenu.open_unchosen();
     }
 
     /// Open Commands submenu
     pub fn open_commands_submenu(&mut self) {
         self.ui.close_all_submenus();
-        self.ui.commands_submenu.open();
+        self.ui.commands_submenu.open_unchosen();
         // Force fresh load — the cache may have been populated before the
         // filesystem made command files visible (FUSE/autofs on NixOS, etc.).
         self.cache.commands_registry = None;
@@ -446,13 +567,23 @@ impl AppState {
     /// Open the AI submenu (Agents / Sessions / Skills / Prompts).
     pub fn open_ai_submenu(&mut self) {
         self.ui.close_all_submenus();
-        self.ui.ai_submenu.open();
+        self.ui.ai_submenu.open_unchosen();
     }
 
     /// Open the AI nested submenu for `section` (the section's item list).
     pub fn open_ai_nested_submenu(&mut self, section: termide_state::AiSection) {
         self.ui.ai_nested.open();
         self.ui.current_ai_section = Some(section);
+        if section == termide_state::AiSection::Sessions {
+            self.load_session_locations();
+        }
+    }
+
+    /// Read the directories agent sessions are filed for.
+    pub(crate) fn load_session_locations(&mut self) {
+        self.cache.session_locations = ai_sessions_root()
+            .map(|root| termide_agent_core::relocate::session_locations(&root))
+            .unwrap_or_default();
     }
 
     /// Close the AI nested submenu.
@@ -475,42 +606,45 @@ impl AppState {
         .with_home(dirs::home_dir().as_deref())
     }
 
-    /// The session-log directory for this project (`<config>/ai/sessions/<key>`).
-    pub(crate) fn ai_sessions_dir(&self) -> Option<PathBuf> {
-        let dir = termide_config::get_config_dir().ok()?;
-        Some(
-            dir.join(termide_agent_core::GLOBAL_AGENT_DIR)
-                .join(termide_agent_core::SESSIONS_DIR)
-                .join(termide_project::project_key(&self.project_root)),
-        )
-    }
-
-    /// The Sessions section's rows: the project's session logs, newest first.
-    /// Each carries its last change as a dimmed date and time before the
-    /// title, the way the panel's welcome banner dates them.
+    /// The Sessions section's rows: the directories sessions worked in,
+    /// newest first, each led like a Projects menu row — a mark (✗ for a
+    /// directory gone), then dimmed the time of its newest session and how
+    /// many it has — and named by its path, losing its start when too long.
     fn ai_session_items(&self) -> Vec<termide_ui_render::DropdownItem> {
         use termide_ui_render::DropdownItem;
-        let sessions = self
-            .ai_sessions_dir()
-            .and_then(|dir| termide_agent_core::Session::list(&dir).ok())
-            .unwrap_or_default();
-        if sessions.is_empty() {
+        let locations = &self.cache.session_locations;
+        if locations.is_empty() {
             return vec![DropdownItem::new(
                 termide_i18n::t().ai_empty(),
                 String::new(),
             )];
         }
-        sessions
-            .into_iter()
-            .map(|s| {
+        let width = locations
+            .iter()
+            .map(|location| location.count.to_string().len())
+            .max()
+            .unwrap_or(1);
+        locations
+            .iter()
+            .map(|location| {
+                let mark = if location.cwd.is_dir() {
+                    " "
+                } else {
+                    crate::projects_menu::MISSING_MARK
+                };
+                let time = location
+                    .modified
+                    .map(termide_project::format_local_minute)
+                    .unwrap_or_default();
                 DropdownItem::new(
-                    s.display_label(),
-                    format!("session:{}", s.path.to_string_lossy()),
+                    termide_core::util::shorten_home_path(&location.cwd.display().to_string()),
+                    format!("{SESSION_LOCATION_KEY}{}", location.dir.to_string_lossy()),
                 )
                 .with_prefix(
-                    "",
-                    format!("{}  ", termide_panel_agent::local_minute(s.modified)),
+                    format!("{mark} "),
+                    format!("{time} {:>width$}  ", location.count),
                 )
+                .cut_at_start()
             })
             .collect()
     }
@@ -518,7 +652,8 @@ impl AppState {
     /// Build one AI section's dropdown rows. Called by both the renderer and the
     /// action handler so they address the same rows by index. Agents, skills and prompts get
     /// two "New …" rows and a separator before the merged, source-marked items
-    /// (project-local first, in bold); sessions list the project's logs only.
+    /// (project-local first, in bold); sessions list the directories sessions
+    /// worked in, project or not.
     pub fn ai_section_items(
         &self,
         section: termide_state::AiSection,
@@ -651,11 +786,6 @@ impl AppState {
         self.layout_mode = self.layout_info.mode;
     }
 
-    /// Get recommended layout based on terminal width
-    pub fn get_recommended_layout(&self) -> &'static str {
-        self.layout_info.recommended_layout_str()
-    }
-
     /// Close modal window
     pub fn close_modal(&mut self) {
         self.active_modal = None;
@@ -695,6 +825,46 @@ impl AppState {
     pub fn set_pending_action(&mut self, action: PendingAction, modal: ActiveModal) {
         self.pending_action = Some(action);
         self.active_modal = Some(modal);
+    }
+
+    /// Whether a question is on screen: a modal whose answer a
+    /// `pending_action` waits for.
+    pub fn is_asking(&self) -> bool {
+        self.active_modal.is_some() && self.pending_action.is_some()
+    }
+
+    /// Ask a question nobody just asked for: one a panel raised in the
+    /// background. Over an open question it waits its turn instead of
+    /// replacing it — which would lose that question, what was typed into
+    /// it and the answer its panel waits for. Otherwise it shows now, as
+    /// [`Self::set_pending_action`] does. Returns whether it shows now.
+    pub fn ask_when_free(&mut self, action: PendingAction, modal: ActiveModal) -> bool {
+        if self.is_asking() || !self.queued_questions.is_empty() {
+            self.queued_questions.push_back((action, modal));
+            log::debug!(
+                "A question is open; queued another behind it ({} waiting)",
+                self.queued_questions.len()
+            );
+            false
+        } else {
+            self.resource_modal_kind = None;
+            self.set_pending_action(action, modal);
+            true
+        }
+    }
+
+    /// Give the screen to the next waiting question, then to the next
+    /// waiting report, if the screen is clear. Returns whether it did.
+    pub fn deliver_queued_modal(&mut self) -> bool {
+        if self.active_modal.is_some() {
+            return false;
+        }
+        if let Some((action, modal)) = self.queued_questions.pop_front() {
+            self.resource_modal_kind = None;
+            self.set_pending_action(action, modal);
+            return true;
+        }
+        self.deliver_queued_message_modal()
     }
 
     /// Show a message that interrupts nothing: a report, an error, a result.
@@ -817,17 +987,18 @@ impl AppState {
         self.last_layout_save = Some(std::time::Instant::now());
     }
 
-    /// Save bookmarks to data directory
-    pub fn save_bookmarks(&self) {
+    /// Save bookmarks to data directory; a failure shows on the status bar,
+    /// since the change made in the menu is then gone at the next start.
+    pub fn save_bookmarks(&mut self) {
         if let Err(e) = self.bookmarks.save() {
-            log::error!("Failed to save bookmarks: {}", e);
+            self.set_error(termide_i18n::t().bookmarks_save_failed_fmt(&e.to_string()));
         }
     }
 
     /// Open bookmarks submenu
     pub fn open_bookmarks_submenu(&mut self) {
         self.ui.close_all_submenus();
-        self.ui.bookmarks_submenu.open();
+        self.ui.bookmarks_submenu.open_unchosen();
     }
 
     /// Open bookmarks nested submenu (for a group)
@@ -992,5 +1163,132 @@ mod message_queue_tests {
         s.show_message_modal(report("build"));
 
         assert!(s.resource_modal_kind.is_none());
+    }
+
+    fn host_key(fingerprint: &str) -> PendingAction {
+        PendingAction::HostKey {
+            url: "sftp://h/".to_string(),
+            fingerprint: fingerprint.to_string(),
+        }
+    }
+
+    /// A question a panel raises in the background must not replace the
+    /// one on screen: that one's answer — and its panel waiting on it —
+    /// would be lost. It waits, then shows once the screen clears, each
+    /// waiting question in turn, ahead of the waiting reports.
+    #[test]
+    fn a_background_question_waits_behind_an_open_one() {
+        let mut s = state();
+        s.set_pending_action(PendingAction::QuitApplication, question("Quit?"));
+
+        assert!(!s.ask_when_free(host_key("first"), question("Trust first?")));
+        assert!(!s.ask_when_free(host_key("second"), question("Trust second?")));
+        s.show_message_modal(report("build"));
+
+        assert!(matches!(
+            s.pending_action,
+            Some(PendingAction::QuitApplication)
+        ));
+        assert!(format!("{:?}", s.active_modal()).contains("Quit?"));
+        assert!(!s.deliver_queued_modal(), "the screen is not free yet");
+
+        s.close_modal();
+        s.pending_action = None;
+        assert!(s.deliver_queued_modal());
+        assert!(
+            matches!(&s.pending_action, Some(PendingAction::HostKey { fingerprint, .. }) if fingerprint == "first")
+        );
+        assert!(!s.deliver_queued_modal(), "one question at a time");
+
+        s.close_modal();
+        s.pending_action = None;
+        assert!(s.deliver_queued_modal());
+        assert!(
+            matches!(&s.pending_action, Some(PendingAction::HostKey { fingerprint, .. }) if fingerprint == "second")
+        );
+
+        s.close_modal();
+        s.pending_action = None;
+        assert!(s.deliver_queued_modal(), "the report comes last");
+        assert!(format!("{:?}", s.active_modal()).contains("build"));
+        assert!(s.queued_questions.is_empty() && s.queued_info_modals.is_empty());
+    }
+
+    /// With no question open a background question shows at once, over a
+    /// plain report as before.
+    #[test]
+    fn a_background_question_with_none_open_shows_at_once() {
+        let mut s = state();
+        s.show_message_modal(report("build"));
+
+        assert!(s.ask_when_free(host_key("k"), question("Trust?")));
+        assert!(matches!(
+            s.pending_action,
+            Some(PendingAction::HostKey { .. })
+        ));
+        assert!(s.queued_questions.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod session_location_tests {
+    use super::{AppState, SESSION_LOCATION_KEY};
+    use std::path::PathBuf;
+    use std::time::{Duration, SystemTime};
+    use termide_agent_core::relocate::SessionLocation;
+    use termide_state::AiSection;
+
+    fn state() -> AppState {
+        let mut config = termide_config::Config::default();
+        config.normalize();
+        let theme = termide_theme::Theme::get_by_name(&config.general.theme);
+        AppState::with_config_and_theme(config.clone(), config, theme)
+    }
+
+    fn location(cwd: PathBuf, count: usize) -> SessionLocation {
+        SessionLocation {
+            dir: PathBuf::from("/store").join(cwd.strip_prefix("/").unwrap_or(&cwd)),
+            cwd,
+            count,
+            modified: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(60)),
+        }
+    }
+
+    /// A Sessions row leads with a mark — ✗ for a directory gone — then
+    /// dims the time and the count, right-aligned to the widest, before
+    /// the path; its key names where the sessions are filed.
+    #[test]
+    fn a_location_row_dims_its_time_and_count_before_the_path() {
+        let here = tempfile::tempdir().unwrap();
+        let gone = PathBuf::from("/nonexistent/termide/gone");
+        let mut state = state();
+        state.cache.session_locations = vec![
+            location(here.path().to_path_buf(), 519),
+            location(gone.clone(), 5),
+        ];
+
+        let items = state.ai_section_items(AiSection::Sessions);
+
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].lead, "  ");
+        assert!(items[0].muted.ends_with(" 519  "), "{:?}", items[0].muted);
+        assert_eq!(
+            items[1].lead,
+            format!("{} ", crate::projects_menu::MISSING_MARK)
+        );
+        assert!(items[1].muted.ends_with("   5  "), "{:?}", items[1].muted);
+        assert_eq!(items[1].label, gone.display().to_string());
+        assert_eq!(
+            items[1].key,
+            format!("{SESSION_LOCATION_KEY}/store/nonexistent/termide/gone")
+        );
+    }
+
+    /// With no sessions anywhere the section says it is empty.
+    #[test]
+    fn no_locations_is_an_empty_section() {
+        let items = state().ai_section_items(AiSection::Sessions);
+        assert_eq!(items.len(), 1);
+        assert!(items[0].key.is_empty());
     }
 }

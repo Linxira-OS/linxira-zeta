@@ -2,13 +2,21 @@
 name = "termide-agent-hooks"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Command hooks of the termide coding agent: external programs on tool calls, JSON in, JSON out"
+publish = false
 
 [dependencies]
 log.workspace = true
 serde_json.workspace = true
 
 termide-agent-core = { path = "../agent-core" }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

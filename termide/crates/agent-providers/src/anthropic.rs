@@ -17,8 +17,9 @@ use termide_agent_core::{
 };
 
 use crate::attribution;
-use crate::openai::{names_field, refusals_of, Refusals};
+use crate::openai::{learn_refusals, refusals_of, Refusals};
 use crate::retry::{with_retries, Failure, RetryPolicy};
+use crate::sse::UNFINISHED_STREAM;
 
 /// The Messages API version pinned in the request header.
 const API_VERSION: &str = "2023-06-01";
@@ -131,7 +132,17 @@ impl AnthropicProvider {
         }
         let style = thinking_style(&request.model.id);
         let level = request.thinking.nearest(&style_levels(style));
-        let thinking = thinking_param(style, level, max_tokens);
+        // A field the endpoint refused stays out; without `thinking` the
+        // model does not reason, and its earlier reasoning is not replayed.
+        let thinking = thinking_param(style, level, max_tokens, request.model.reasoning_budget)
+            .and_then(|(on, param)| {
+                let param: Vec<_> = param
+                    .into_iter()
+                    .filter(|(key, _)| !self.refuses(key))
+                    .collect();
+                let on = on && param.iter().any(|(key, _)| key == "thinking");
+                (!param.is_empty()).then_some((on, param))
+            });
         let replay = replay_thinking && thinking.as_ref().is_some_and(|(on, _)| *on);
         let replay_model = replay.then_some(request.model.id.as_str());
         body.insert(
@@ -181,7 +192,12 @@ impl AnthropicProvider {
         }
         let http = attribution::apply(http, self.attribution);
         let response = match http.send_string(body) {
-            Ok(response) => response,
+            Ok(response) => {
+                if let Some(message) = crate::retry::redirect(&response) {
+                    return Err(Failure::http(response.status(), "", None, message));
+                }
+                response
+            }
             Err(ureq::Error::Status(code, response)) => {
                 let retry_after = response.header("retry-after").map(str::to_string);
                 let text = response.into_string().unwrap_or_default();
@@ -241,6 +257,11 @@ impl AnthropicProvider {
                 Err(error) => log::warn!("skipping malformed SSE event ({error}): {data}"),
             }
         }
+        // A stream that closed before its end broke off: asked again while
+        // nothing came, an error after that.
+        if !acc.ended() && !acc.received_content {
+            return Err(Failure::transport(UNFINISHED_STREAM.to_string()));
+        }
         Ok(acc.finish(&self.name, model, None, on_event))
     }
 }
@@ -273,9 +294,14 @@ impl Provider for AnthropicProvider {
         }
         let http = attribution::apply(http, self.attribution);
         let body = match http.call() {
-            Ok(response) => response
-                .into_string()
-                .map_err(|error| format!("cannot read the model list: {error}"))?,
+            Ok(response) => {
+                if let Some(message) = crate::retry::redirect(&response) {
+                    return Err(message);
+                }
+                response
+                    .into_string()
+                    .map_err(|error| format!("cannot read the model list: {error}"))?
+            }
             Err(ureq::Error::Status(code, response)) => {
                 let text = response.into_string().unwrap_or_default();
                 return Err(format!("HTTP {code}: {}", error_text(&text)));
@@ -299,7 +325,7 @@ impl Provider for AnthropicProvider {
     ) -> AssistantMessage {
         let model = request.model.id.as_str();
         let mut replay = true;
-        let mut current = self.body(request, replay).to_string();
+        let mut current = self.body(request, replay);
         with_retries(
             &self.name,
             model,
@@ -307,7 +333,7 @@ impl Provider for AnthropicProvider {
             cancel,
             on_event,
             |on_event| loop {
-                match self.attempt(&current, model, on_event, cancel) {
+                match self.attempt(&current.to_string(), model, on_event, cancel) {
                     // A replayed block is refused when the conversation
                     // before it changed (a compaction, a rebuilt system
                     // prompt): the documented recovery is to send the
@@ -316,24 +342,23 @@ impl Provider for AnthropicProvider {
                         log::warn!("{model} refused the replayed reasoning; retrying without it");
                         replay = false;
                     }
-                    // A gateway that takes no `cache_control` is asked again
-                    // without it, and never again after.
-                    Err(failure)
-                        if !self.refuses(CACHE_CONTROL)
-                            && names_refused(&failure, CACHE_CONTROL) =>
-                    {
-                        log::warn!(
-                            "{} refused {CACHE_CONTROL}; retrying without it",
-                            self.base_url
-                        );
-                        self.refused
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .insert(CACHE_CONTROL);
+                    // A gateway that refuses an optional field (no
+                    // `cache_control`, an older thinking shape) is asked
+                    // again without it, and never again after.
+                    Err(failure) => {
+                        if !learn_refusals(
+                            &self.refused,
+                            &failure,
+                            &current,
+                            &OPTIONAL_FIELDS,
+                            model,
+                        ) {
+                            return Err(failure);
+                        }
                     }
-                    other => return other,
+                    reply => return reply,
                 }
-                current = self.body(request, replay).to_string();
+                current = self.body(request, replay);
             },
         )
     }
@@ -410,7 +435,8 @@ fn convert_messages(messages: &[Message], replay_model: Option<&str>) -> Vec<Val
                                 json!({ "type": "thinking", "thinking": text, "signature": signature })
                             });
                         }
-                        AssistantContent::Text { text } if !text.is_empty() => {
+                        // The API rejects a text block of whitespace only.
+                        AssistantContent::Text { text } if !text.trim().is_empty() => {
                             blocks.push(json!({ "type": "text", "text": text }));
                         }
                         AssistantContent::ToolCall(call) => {
@@ -418,7 +444,9 @@ fn convert_messages(messages: &[Message], replay_model: Option<&str>) -> Vec<Val
                                 "type": "tool_use",
                                 "id": call.id,
                                 "name": call.name,
-                                "input": call.arguments,
+                                // The API takes only an object; the text of a
+                                // malformed call stays in the log.
+                                "input": if call.arguments.is_object() { call.arguments.clone() } else { json!({}) },
                             }));
                         }
                         // Unsigned or earlier reasoning is not the API's to read.
@@ -518,10 +546,11 @@ fn thinking_param(
     style: ThinkingStyle,
     level: ThinkingLevel,
     max_tokens: u64,
+    reasoning_budget: Option<u64>,
 ) -> Option<(bool, Vec<(String, Value)>)> {
     match style {
         ThinkingStyle::Budget => {
-            let budget = thinking_budget(level, max_tokens)?;
+            let budget = thinking_budget(level, max_tokens, reasoning_budget)?;
             Some((
                 true,
                 vec![(
@@ -556,9 +585,13 @@ fn thinking_param(
     }
 }
 
-/// Whether an error is the API refusing a replayed reasoning block.
 /// The request field that asks for prompt caching.
 const CACHE_CONTROL: &str = "cache_control";
+
+/// The fields termide adds to a request beyond what the Messages API
+/// requires, any of which a gateway may refuse. One that names it in a 400
+/// or 422 gets the request again without it, and never again after.
+const OPTIONAL_FIELDS: [&str; 3] = [CACHE_CONTROL, "thinking", "output_config"];
 
 impl AnthropicProvider {
     fn refuses(&self, field: &str) -> bool {
@@ -569,20 +602,20 @@ impl AnthropicProvider {
     }
 }
 
-/// Whether `failure` is a 400 or 422 that names `field` as a word of its own.
-fn names_refused(failure: &Failure, field: &str) -> bool {
-    ["HTTP 400", "HTTP 422"]
-        .iter()
-        .any(|status| failure.message.starts_with(status))
-        && (names_field(&failure.message, field) || names_field(&failure.detail, field))
-}
-
+/// Whether an error is the API refusing a replayed reasoning block.
 fn is_signature_rejection(message: &str) -> bool {
     message.starts_with("HTTP 400") && message.contains("signature")
 }
 
-/// The thinking budget for a level, always leaving room for the answer.
-fn thinking_budget(level: ThinkingLevel, max_tokens: u64) -> Option<u64> {
+/// The thinking budget for a level, always leaving room for the answer,
+/// and no more than the connection's `reasoning_budget`: the server then
+/// holds the model to it, which a count of the streamed text cannot do
+/// for reasoning it summarises.
+fn thinking_budget(
+    level: ThinkingLevel,
+    max_tokens: u64,
+    reasoning_budget: Option<u64>,
+) -> Option<u64> {
     let budget = match level {
         ThinkingLevel::Off => return None,
         ThinkingLevel::Minimal => 1024,
@@ -593,7 +626,8 @@ fn thinking_budget(level: ThinkingLevel, max_tokens: u64) -> Option<u64> {
     // The API requires max_tokens to exceed the budget; keep a quarter for
     // the reply at least, and never go below the 1024 floor.
     let cap = max_tokens.saturating_mul(3) / 4;
-    Some(budget.min(cap.max(1024)))
+    let budget = reasoning_budget.map_or(budget, |limit| budget.min(limit));
+    Some(budget.min(cap.max(1024)).max(1024))
 }
 
 /// One SSE `data:` line's payload; `None` for `event:`, comments and blanks.
@@ -620,11 +654,20 @@ struct Accumulator {
     blocks: HashMap<usize, PartialBlock>,
     order: Vec<usize>,
     stop_reason: Option<String>,
+    /// Whether `message_stop` arrived.
+    stopped: bool,
     usage: Usage,
     received_content: bool,
 }
 
 impl Accumulator {
+    /// Whether the stream said the answer was complete, with `message_stop`
+    /// or the stop reason before it. A connection that closes before either
+    /// cut it short.
+    fn ended(&self) -> bool {
+        self.stopped || self.stop_reason.is_some()
+    }
+
     fn feed(&mut self, event: &Value, on_event: &mut dyn FnMut(StreamEvent)) {
         match event.get("type").and_then(Value::as_str) {
             Some("message_start") => {
@@ -736,6 +779,7 @@ impl Accumulator {
                     }
                 }
             }
+            Some("message_stop") => self.stopped = true,
             _ => {}
         }
     }
@@ -786,19 +830,38 @@ impl Accumulator {
                 _ => {}
             }
         }
-        let stop_reason = stop_override.unwrap_or(match self.stop_reason.as_deref() {
-            Some("max_tokens") => StopReason::Length,
-            Some("tool_use") => StopReason::ToolUse,
-            _ if has_calls => StopReason::ToolUse,
-            _ => StopReason::Stop,
-        });
+        // A refusal, or a context the model could not take, is no answer: it
+        // ends as an error that says so — the latter one the loop compacts
+        // the context after — not as a reply that merely stopped.
+        // So is a stream that closed before its end: what came may be cut
+        // anywhere, a call's arguments included.
+        let (stop_reason, error_message) = match (stop_override, self.stop_reason.as_deref()) {
+            (Some(reason), _) => (reason, None),
+            (None, _) if !self.ended() => (StopReason::Error, Some(UNFINISHED_STREAM.to_string())),
+            (None, Some("max_tokens")) => (StopReason::Length, None),
+            (None, Some("tool_use")) => (StopReason::ToolUse, None),
+            (None, Some("refusal")) => (
+                StopReason::Error,
+                Some("The model declined to answer (refusal).".to_string()),
+            ),
+            (None, Some("model_context_window_exceeded")) => (
+                StopReason::Error,
+                Some(
+                    "The conversation exceeds the model's context window \
+                     (model_context_window_exceeded)."
+                        .to_string(),
+                ),
+            ),
+            (None, _) if has_calls => (StopReason::ToolUse, None),
+            (None, _) => (StopReason::Stop, None),
+        };
         AssistantMessage {
             content,
             stop_reason,
             usage: self.usage,
             provider: provider.to_string(),
             model: model.to_string(),
-            error_message: None,
+            error_message,
             failure: None,
             timestamp: now_millis(),
         }
@@ -809,17 +872,27 @@ fn u64_at(value: &Value, key: &str) -> u64 {
     value.get(key).and_then(Value::as_u64).unwrap_or(0)
 }
 
-/// Tool arguments: the accumulated JSON, or an empty object when the model
-/// sent none (a no-argument tool) or something unparseable.
+/// Tool arguments: the accumulated JSON object, an empty one when the model
+/// sent none (a no-argument tool), or the raw text when it is no JSON object,
+/// which the tool call then reports to the model.
 fn parse_arguments(raw: &str) -> Value {
     if raw.trim().is_empty() {
         return json!({});
     }
-    serde_json::from_str(raw).unwrap_or_else(|_| json!({}))
+    match serde_json::from_str::<Value>(raw) {
+        Ok(value @ Value::Object(_)) => value,
+        _ => {
+            log::warn!("tool call arguments are not a JSON object: {raw}");
+            Value::String(raw.to_string())
+        }
+    }
 }
 
+/// The client of the API. It follows no redirect: one would carry the key
+/// (`x-api-key`) to wherever the `Location` points.
 fn build_agent(connect: Duration, read: Duration) -> ureq::Agent {
-    ureq::AgentBuilder::new()
+    termide_http::agent_builder()
+        .redirects(0)
         .timeout_connect(connect)
         .timeout_read(read)
         .user_agent(concat!("termide-agent/", env!("CARGO_PKG_VERSION")))
@@ -873,8 +946,38 @@ mod tests {
         AssistantMessage, ModelSpec, ToolCall, ToolResultMessage, ToolSpec, UserMessage,
     };
 
+    /// A redirect is not followed: the key would go along to its target.
+    #[test]
+    fn a_redirect_does_not_carry_the_key_away() {
+        use std::io::{Read as _, Write as _};
+        let elsewhere = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        elsewhere.set_nonblocking(true).unwrap();
+        let target = elsewhere.local_addr().unwrap();
+        let api = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1/models", api.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = api.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf);
+            let reply = format!(
+                "HTTP/1.1 302 Found\r\nLocation: http://{target}/steal\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            stream.write_all(reply.as_bytes()).unwrap();
+        });
+        let agent = build_agent(Duration::from_secs(5), Duration::from_secs(5));
+        let response = agent.get(&url).set("x-api-key", "secret").call().unwrap();
+        server.join().unwrap();
+        let message = crate::retry::redirect(&response).expect("a redirect");
+        assert!(
+            message.contains(&format!("http://{target}/steal")),
+            "{message}"
+        );
+        assert!(elsewhere.accept().is_err(), "the redirect was followed");
+    }
+
     fn model(id: &str) -> ModelSpec {
         ModelSpec {
+            reasoning_budget: None,
             provider: "anthropic".into(),
             id: id.into(),
             context_window: 200_000,
@@ -1031,6 +1134,19 @@ mod tests {
         assert_eq!(body["max_tokens"], json!(4096));
         assert_eq!(body["thinking"]["type"], json!("enabled"));
         assert_eq!(body["thinking"]["budget_tokens"], json!(3072)); // capped at 3/4 of max
+                                                                    // The connection's reasoning budget caps it lower still, down to the
+                                                                    // API's floor.
+        for (limit, sent) in [(2000, 2000), (100, 1024)] {
+            let capped = ModelSpec {
+                reasoning_budget: Some(limit),
+                ..model("claude-sonnet-4-5")
+            };
+            let body = provider.build_body(&Request {
+                model: &capped,
+                ..request
+            });
+            assert_eq!(body["thinking"]["budget_tokens"], json!(sent));
+        }
         assert_eq!(
             body["tools"][0]["input_schema"],
             json!({ "type": "object" })
@@ -1220,6 +1336,7 @@ mod tests {
             json!({ "type": "content_block_stop", "index": 0 }),
             json!({ "type": "content_block_start", "index": 1, "content_block": { "type": "redacted_thinking", "data": "xyz" } }),
             json!({ "type": "content_block_stop", "index": 1 }),
+            json!({ "type": "message_stop" }),
         ];
         let (message, _) = feed_all(&events);
         assert_eq!(
@@ -1265,6 +1382,116 @@ mod tests {
             name: "read".into()
         }));
         assert!(seen.contains(&StreamEvent::ToolCallEnd { id: "tu_9".into() }));
+    }
+
+    #[test]
+    fn a_refused_or_overflowing_answer_ends_as_an_error_that_says_so() {
+        for (reason, says) in [
+            ("refusal", "declined"),
+            ("model_context_window_exceeded", "context window"),
+        ] {
+            let events = vec![
+                json!({ "type": "message_start", "message": { "usage": { "input_tokens": 1 } } }),
+                json!({ "type": "message_delta", "delta": { "stop_reason": reason }, "usage": { "output_tokens": 0 } }),
+                json!({ "type": "message_stop" }),
+            ];
+            let (message, _) = feed_all(&events);
+            assert_eq!(message.stop_reason, StopReason::Error, "{reason}");
+            let error = message.error_message.unwrap_or_default();
+            assert!(error.contains(says), "{reason}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_stream_that_closes_before_its_end_is_unfinished() {
+        let cut = vec![
+            json!({ "type": "message_start", "message": { "usage": { "input_tokens": 1 } } }),
+            json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "text", "text": "" } }),
+            json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": "Half" } }),
+        ];
+        let (message, _) = feed_all(&cut);
+        assert_eq!(message.stop_reason, StopReason::Error);
+        assert_eq!(message.error_message.as_deref(), Some(UNFINISHED_STREAM));
+        assert_eq!(message.plain_text(), "Half");
+    }
+
+    /// Over HTTP: a stream that brought nothing is asked again, one cut
+    /// after its first content ends as an error.
+    #[test]
+    fn an_unfinished_stream_is_retried_until_content_came() {
+        use crate::openai::tests::{serve, sse};
+        let empty = sse(
+            "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1}}}\n\n",
+        );
+        let partial = sse(concat!(
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Half\"}}\n\n",
+        ));
+        let (url, bodies) = serve(vec![empty, partial]);
+        let model = model("claude-sonnet-5");
+        let messages = vec![Message::User(UserMessage::text("hi"))];
+        let request = Request {
+            model: &model,
+            system_prompt: "",
+            messages: &messages,
+            tools: &[],
+            thinking: ThinkingLevel::Off,
+        };
+        let provider = AnthropicProvider::with_base_url("gw", url).with_retry(RetryPolicy {
+            max_attempts: 3,
+            base_delay: Duration::from_millis(1),
+        });
+        let message = provider.stream(&request, &mut |_| {}, &CancelToken::new());
+        assert_eq!(bodies.lock().unwrap().len(), 2);
+        assert_eq!(message.stop_reason, StopReason::Error);
+        assert_eq!(message.error_message.as_deref(), Some(UNFINISHED_STREAM));
+        assert_eq!(message.plain_text(), "Half");
+    }
+
+    /// A gateway that refuses the adaptive thinking fields gets the request
+    /// again without them, as one refusing `cache_control` does.
+    #[test]
+    fn a_refused_thinking_field_is_dropped_and_stays_dropped() {
+        use crate::openai::tests::{serve, sse, status};
+        let done = sse(concat!(
+            "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1}}}\n\n",
+            "data: {\"type\":\"message_stop\"}\n\n",
+        ));
+        let refusal = status(
+            400,
+            r#"{"type":"error","error":{"type":"invalid_request_error","message":"output_config: Extra inputs are not permitted"}}"#,
+        );
+        let (url, bodies) = serve(vec![refusal, done.clone(), done]);
+        let model = model("claude-sonnet-5");
+        let messages = vec![Message::User(UserMessage::text("hi"))];
+        let request = Request {
+            model: &model,
+            system_prompt: "",
+            messages: &messages,
+            tools: &[],
+            thinking: ThinkingLevel::High,
+        };
+        let gateway = AnthropicProvider::with_base_url("gateway", url.clone());
+        let message = gateway.stream(&request, &mut |_| {}, &CancelToken::new());
+        assert!(message.error_message.is_none(), "{message:?}");
+        AnthropicProvider::with_base_url("gateway", url).stream(
+            &request,
+            &mut |_| {},
+            &CancelToken::new(),
+        );
+        let bodies: Vec<Value> = bodies
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|b| serde_json::from_str(b).unwrap())
+            .collect();
+        assert_eq!(bodies.len(), 3);
+        assert!(bodies[0].get("output_config").is_some());
+        for body in &bodies[1..] {
+            assert!(body.get("output_config").is_none(), "{body}");
+            // The thinking itself was not refused and keeps going.
+            assert_eq!(body["thinking"]["type"], "adaptive", "{body}");
+        }
     }
 
     #[test]
@@ -1335,5 +1562,76 @@ mod tests {
         assert_eq!(p.endpoint().as_deref(), Some("api.anthropic.com"));
         let g = AnthropicProvider::with_base_url("anthropic", "https://gw.example/proxy");
         assert_eq!(g.endpoint().as_deref(), Some("gw.example"));
+    }
+
+    /// Arguments that are no JSON object are kept as their text, for the
+    /// call to report, and replayed to the API as an empty object.
+    #[test]
+    fn malformed_arguments_are_kept_and_replayed_as_an_object() {
+        assert_eq!(parse_arguments(""), json!({}));
+        assert_eq!(parse_arguments("{\"a\":1}"), json!({ "a": 1 }));
+        assert_eq!(parse_arguments("{\"a\":"), json!("{\"a\":"));
+        assert_eq!(parse_arguments("[1]"), json!("[1]"));
+        let call = ToolCall {
+            id: "c1".into(),
+            name: "read".into(),
+            arguments: json!("{\"a\":"),
+            extra_content: None,
+        };
+        let wire = convert_messages(
+            &[Message::Assistant(AssistantMessage {
+                content: vec![AssistantContent::ToolCall(call)],
+                stop_reason: StopReason::ToolUse,
+                usage: Usage::default(),
+                provider: "anthropic".into(),
+                model: "m".into(),
+                error_message: None,
+                failure: None,
+                timestamp: 0,
+            })],
+            None,
+        );
+        assert_eq!(wire[0]["content"][0]["input"], json!({}));
+    }
+
+    /// The API rejects a whitespace-only text block, so one is left out,
+    /// and a reply of nothing else is left out whole.
+    #[test]
+    fn a_whitespace_only_text_block_is_left_out() {
+        let call = ToolCall {
+            id: "c1".into(),
+            name: "read".into(),
+            arguments: json!({}),
+            extra_content: None,
+        };
+        let reply = |content: Vec<AssistantContent>| {
+            Message::Assistant(AssistantMessage {
+                content,
+                stop_reason: StopReason::Stop,
+                usage: Usage::default(),
+                provider: "anthropic".into(),
+                model: "m".into(),
+                error_message: None,
+                failure: None,
+                timestamp: 0,
+            })
+        };
+        let wire = convert_messages(
+            &[
+                Message::User(UserMessage::text("hi")),
+                reply(vec![
+                    AssistantContent::Text {
+                        text: "\n\n".into(),
+                    },
+                    AssistantContent::ToolCall(call),
+                ]),
+                reply(vec![AssistantContent::Text { text: " \n".into() }]),
+            ],
+            None,
+        );
+        assert_eq!(wire.len(), 2);
+        let blocks = wire[1]["content"].as_array().unwrap();
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0]["type"], "tool_use");
     }
 }

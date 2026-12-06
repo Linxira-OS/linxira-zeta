@@ -29,7 +29,7 @@ use crate::protocol::RequestId;
 mod transport;
 
 /// Configuration for a specific LSP server
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LspServerConfig {
     /// Command to start the server
     pub command: String,
@@ -93,6 +93,9 @@ struct Pending {
     waiting: HashMap<RequestId, mpsc::Sender<Value>>,
     /// Set once the connection is lost; no request is accepted after it.
     closed: bool,
+    /// The id of the `initialize` request, whose reply alone carries the
+    /// server's capabilities.
+    initialize_id: Option<RequestId>,
 }
 
 type PendingRequests = Arc<Mutex<Pending>>;
@@ -136,6 +139,7 @@ impl LspServer {
         let mut process = Command::new(&config.command)
             .args(&config.args)
             .current_dir(&workspace_root)
+            .env("PATH", crate::workspace::absolute_path_var())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -146,9 +150,17 @@ impl LspServer {
             })
             .with_context(|| format!("Failed to start LSP server: {}", config.command))?;
 
-        let stdin = process.stdin.take().context("Failed to get stdin")?;
-        let stdout = process.stdout.take().context("Failed to get stdout")?;
-        let stderr = process.stderr.take().context("Failed to get stderr")?;
+        let (stdin, stdout, stderr) = match (
+            process.stdin.take(),
+            process.stdout.take(),
+            process.stderr.take(),
+        ) {
+            (Some(stdin), Some(stdout), Some(stderr)) => (stdin, stdout, stderr),
+            _ => {
+                kill_and_reap(&mut process);
+                anyhow::bail!("Failed to get the LSP server's pipes: {}", config.command);
+            }
+        };
 
         // Stderr reader thread - captures server error output to journal
         let stderr_handle = {
@@ -207,7 +219,17 @@ impl LspServer {
         };
 
         // Send initialize request
-        let initialize_rx = server.initialize(workspace_root, &config.command)?;
+        // A server that could not be initialized is not handed out, so
+        // nothing would ever shut it down: end it here.
+        let initialize_rx = match server.initialize(workspace_root, &config.command) {
+            Ok(rx) => rx,
+            Err(e) => {
+                *server.status.lock().unwrap_or_else(|e| e.into_inner()) =
+                    ServerStatus::ShuttingDown;
+                kill_and_reap(&mut server.process);
+                return Err(e);
+            }
+        };
 
         // Writer thread - sends messages to server
         {
@@ -258,6 +280,11 @@ impl LspServer {
                         ..Default::default()
                     }),
                     definition: Some(lsp_types::GotoCapability::default()),
+                    // Folds cover whole lines here; ask for no column ranges.
+                    folding_range: Some(lsp_types::FoldingRangeClientCapabilities {
+                        line_folding_only: Some(true),
+                        ..Default::default()
+                    }),
                     synchronization: Some(lsp_types::TextDocumentSyncClientCapabilities {
                         dynamic_registration: Some(false),
                         will_save: Some(false),
@@ -423,6 +450,36 @@ impl LspServer {
             work_done_progress_params: Default::default(),
         };
         let _ = self.send_request::<Value>("workspace/executeCommand", params);
+    }
+
+    /// Whether the server answers `textDocument/foldingRange`.
+    pub fn supports_folding_range(&self) -> bool {
+        match self
+            .capabilities
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .and_then(|caps| caps.folding_range_provider.as_ref())
+        {
+            Some(lsp_types::FoldingRangeProviderCapability::Simple(enabled)) => *enabled,
+            Some(_) => true,
+            None => false,
+        }
+    }
+
+    /// Request the foldable ranges of a document.
+    pub fn folding_range(&self, uri: Uri) -> mpsc::Receiver<Option<Vec<lsp_types::FoldingRange>>> {
+        let params = lsp_types::FoldingRangeParams {
+            text_document: TextDocumentIdentifier { uri },
+            work_done_progress_params: Default::default(),
+            partial_result_params: Default::default(),
+        };
+
+        self.send_request("textDocument/foldingRange", params)
+            .unwrap_or_else(|_| {
+                let (_, rx) = mpsc::channel();
+                rx
+            })
     }
 
     /// Request hover at position
@@ -666,6 +723,12 @@ impl LspServer {
     }
 }
 
+/// End a server process that will not be handed out, and reap it.
+fn kill_and_reap(process: &mut Child) {
+    let _ = process.kill();
+    let _ = process.wait();
+}
+
 #[cfg(test)]
 mod tests {
     use super::{effective_status, ServerStatus};
@@ -727,6 +790,45 @@ mod tests {
             (server, crash_rx)
         }
 
+        /// A server that fails `initialize` — here a workspace root that is
+        /// no file URI — is ended and reaped, not left running as an orphan
+        /// nobody will ever shut down.
+        #[test]
+        fn a_server_that_fails_to_initialize_is_ended() {
+            let (diagnostics_tx, _) = mpsc::channel();
+            let (apply_edit_tx, _) = mpsc::channel();
+            let (crash_tx, _) = mpsc::channel();
+            let marker = "61.4173";
+            let config = LspServerConfig {
+                command: "sh".into(),
+                args: vec!["-c".into(), format!("exec sleep {marker}")],
+                root_markers: Vec::new(),
+            };
+            let started = LspServer::start(
+                "test".into(),
+                config,
+                // Relative: it exists for the spawn, but has no file URI.
+                ".".into(),
+                diagnostics_tx,
+                apply_edit_tx,
+                CrashNotice::new(crash_tx, 7),
+            );
+            assert!(started.is_err());
+
+            let ours = std::process::id().to_string();
+            let out = std::process::Command::new("ps")
+                .args(["-A", "-o", "ppid=,command="])
+                .output()
+                .unwrap();
+            let left: Vec<String> = String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .filter(|l| l.split_whitespace().next() == Some(ours.as_str()))
+                .filter(|l| l.contains(marker))
+                .map(str::to_string)
+                .collect();
+            assert!(left.is_empty(), "left behind: {left:?}");
+        }
+
         fn hover(server: &LspServer, dir: &Path) -> mpsc::Receiver<Option<lsp_types::Hover>> {
             let uri = crate::path_to_uri(&dir.join("a.rs")).unwrap();
             server.hover(uri, lsp_types::Position::new(0, 0))
@@ -768,7 +870,9 @@ mod tests {
         #[test]
         fn a_crash_is_reported_once_and_a_shutdown_not_at_all() {
             let dir = tempfile::tempdir().unwrap();
-            let (server, crashes) = start_noticed(dir.path(), "exit 0");
+            // The stand-in exits once `initialize` reaches it: one that exits
+            // at once can be gone before `start` sends it, and `start` fails.
+            let (server, crashes) = start_noticed(dir.path(), "read -r _; exit 0");
             assert_eq!(crashes.recv_timeout(Duration::from_secs(5)), Ok(7));
             server.shutdown_within(Duration::from_secs(5), Duration::from_secs(5));
             assert!(crashes.try_recv().is_err());
@@ -784,7 +888,7 @@ mod tests {
         #[test]
         fn requests_to_a_crashed_server_fail_fast() {
             let dir = tempfile::tempdir().unwrap();
-            let server = start(dir.path(), "exit 0");
+            let server = start(dir.path(), "read -r _; exit 0");
             wait_for(&server, ServerStatus::Crashed);
 
             for _ in 0..50 {

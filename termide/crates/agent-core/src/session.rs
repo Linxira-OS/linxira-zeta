@@ -18,6 +18,7 @@ use std::sync::{Mutex, OnceLock};
 use serde::{Deserialize, Serialize};
 
 use crate::acp::ACP_PROVIDER;
+use crate::checklist::ChecklistItem;
 use crate::compaction::{context_tokens, CompactionCall, CompactionPrompts};
 use crate::context::file_timestamp;
 use crate::failure::Failure;
@@ -27,7 +28,7 @@ use crate::message::{now_millis, Message, StopReason, Usage, UserMessage};
 use crate::permissions::Mode;
 use crate::provider::ThinkingLevel;
 use crate::prune::{prune_by, prune_to_decisions};
-use crate::spend::{Spender, Spending};
+use crate::spend::{Spender, Spending, Timeline};
 
 /// Bumped when a line shape changes incompatibly.
 pub const SESSION_FORMAT_VERSION: u32 = 1;
@@ -74,8 +75,12 @@ pub struct SessionParent {
     pub session: Option<String>,
     /// The delegating agent's name.
     pub agent: String,
-    /// The id of the `task` call that handed the task over.
+    /// The id of the `start_session` call (`task` in older logs) that
+    /// handed the task over.
     pub call: String,
+    /// Its answer goes back to no one: the call said `reply` `none`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub silent: bool,
 }
 
 /// How long a logged message took to produce, recorded by the UI so a
@@ -191,10 +196,7 @@ pub enum EntryKind {
     /// What the session switched off from here: tools, skills (`skill:<name>`)
     /// and MCP servers (`mcp:<name>`), kept out of the model's context or
     /// refused, so a reopened session comes back with the same set.
-    Toolset {
-        #[serde(deserialize_with = "crate::tool::de_tool_names")]
-        disabled: Vec<String>,
-    },
+    Toolset { disabled: Vec<String> },
     /// The connection (`[ai.connections.<name>]`) the branch runs on from
     /// here, so a reopened session reconnects to the same endpoint.
     ConnectionChange { connection: String },
@@ -204,6 +206,10 @@ pub enum EntryKind {
     /// The user undid a request: the branch continues from this entry's
     /// parent, the undone messages stay in the file on a dead branch.
     Rewind,
+    /// The failed reply that ended the context, with no calls, was left
+    /// out of it to try its request again, as [`crate::Agent::retry`] drops
+    /// it. It stays in the file and in the history shown.
+    ReplyDropped,
     /// A plan was carried out from a clean context: the messages before
     /// this entry are cut down to the decisions, see
     /// [`crate::prune::prune_to_decisions`]. They stay in the file whole.
@@ -285,6 +291,13 @@ pub enum EntryKind {
     /// they spent, not the fill, so a reopened session reads it from here.
     /// Changes nothing on the branch; see [`Session::context_fill`].
     ContextFill { used: u64, size: u64 },
+    /// The agent's checklist from here, the whole of it; empty once it was
+    /// cleared. Changes nothing on the branch; a reopened session shows the
+    /// list from here, see [`Session::checklist`].
+    Checklist {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        items: Vec<ChecklistItem>,
+    },
 }
 
 /// How much of a judge's answer a [`EntryKind::GoalVerdict`] keeps.
@@ -325,6 +338,10 @@ pub struct LoopRecord {
     /// interval, so a reopen waits only what is left of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub due_ms: Option<u64>,
+    /// The condition a judge checks after each run, the loop ending once it
+    /// is met; `None` for a loop that runs until it is stopped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<String>,
 }
 
 /// A run the branch left unfinished, see [`Session::unfinished_run`].
@@ -486,6 +503,28 @@ fn last_retry<'a>(branch: impl IntoIterator<Item = &'a Entry>) -> Option<Failure
         .flatten()
 }
 
+/// Clear the usage of the replies a compaction kept, as the live compaction
+/// does: it measured the context before the summary replaced its head, and
+/// left in place the replayed context would read as its old size.
+fn forget_usage<'a>(messages: impl Iterator<Item = &'a mut Message>) {
+    for message in messages {
+        if let Message::Assistant(assistant) = message {
+            assistant.usage = Usage::default();
+        }
+    }
+}
+
+/// Replay [`EntryKind::ReplyDropped`]: take the failed reply that ends
+/// `messages` out, as [`crate::Agent::retry`] did. Anything else at the end
+/// is left alone.
+pub(crate) fn drop_failed_reply<T>(messages: &mut Vec<T>, message: impl Fn(&T) -> &Message) {
+    if messages.last().is_some_and(|last| {
+        matches!(message(last), Message::Assistant(reply) if reply.stop_reason == StopReason::Error)
+    }) {
+        messages.pop();
+    }
+}
+
 /// The entries from the root to `leaf`, oldest first; `path` names the log
 /// in the warning about a dangling parent.
 ///
@@ -622,43 +661,6 @@ fn take_lease(log: &Path) -> Leased {
 /// file locked on Windows cannot.
 fn lease_holder_id(path: &Path) -> Option<u32> {
     std::fs::read_to_string(path).ok()?.trim().parse().ok()
-}
-
-/// A brief hold on a session log for rewriting it in place: no panel of this
-/// process, and no other termide, has it open while the claim lasts.
-pub(crate) struct LogClaim {
-    key: PathBuf,
-    _lease: Option<Lease>,
-}
-
-impl Drop for LogClaim {
-    fn drop(&mut self) {
-        open_registry()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&self.key);
-    }
-}
-
-/// Claim the log at `path`; an error when a panel here or another termide
-/// holds it.
-pub(crate) fn claim_log(path: &Path) -> std::io::Result<LogClaim> {
-    let key = lock_key(path);
-    let held = || std::io::Error::new(std::io::ErrorKind::WouldBlock, "the session is open");
-    if !open_registry()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(key.clone())
-    {
-        return Err(held());
-    }
-    let mut claim = LogClaim { key, _lease: None };
-    match take_lease(path) {
-        Leased::Taken(lease) => claim._lease = Some(lease),
-        Leased::Held(_) => return Err(held()),
-        Leased::Unavailable => {}
-    }
-    Ok(claim)
 }
 
 /// Paths currently open exclusively, so the same session log cannot back two
@@ -887,6 +889,27 @@ impl Session {
     /// discardable. The copy is not claimed, so the caller opens it as it
     /// would any other session.
     pub fn fork(&self, cwd: &Path, name: Option<&str>) -> std::io::Result<PathBuf> {
+        self.fork_with(cwd, name, self.header.parent.clone())
+    }
+
+    /// [`Session::fork`] for a delegate that runs out of sight: the copy names
+    /// the session and the call that started it, as a delegate's own log does,
+    /// so it lists among that session's delegates and is carried on as one.
+    pub fn fork_delegate(
+        &self,
+        cwd: &Path,
+        name: Option<&str>,
+        parent: SessionParent,
+    ) -> std::io::Result<PathBuf> {
+        self.fork_with(cwd, name, Some(parent))
+    }
+
+    fn fork_with(
+        &self,
+        cwd: &Path,
+        name: Option<&str>,
+        parent: Option<SessionParent>,
+    ) -> std::io::Result<PathBuf> {
         let dir = self.path.parent().ok_or_else(|| {
             std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
@@ -901,6 +924,7 @@ impl Session {
         header.created = created;
         header.cwd = cwd.to_path_buf();
         header.name = name.map(str::to_string);
+        header.parent = parent;
         let branch = self.branch();
         header.copied = Some(branch.len());
         // `create_new` first: the file is removed on a failed copy only once
@@ -1209,12 +1233,14 @@ impl Session {
                 | EntryKind::GoalVerdict { .. }
                 | EntryKind::Spent { .. }
                 | EntryKind::ContextFill { .. }
+                | EntryKind::Checklist { .. }
                 | EntryKind::CompactionFailed { .. } => {}
                 EntryKind::Compaction {
                     summary, keep_last, ..
                 } => {
                     let start = messages.len().saturating_sub(*keep_last);
-                    let tail = messages.split_off(start);
+                    let mut tail = messages.split_off(start);
+                    forget_usage(tail.iter_mut());
                     messages = vec![prompts.summary_message(summary)];
                     messages.extend(tail);
                 }
@@ -1222,6 +1248,7 @@ impl Session {
                 EntryKind::Fitted {
                     budget, keep_tail, ..
                 } => messages = fit(&messages, *budget, *keep_tail).messages,
+                EntryKind::ReplyDropped => drop_failed_reply(&mut messages, |m| m),
             }
         }
         messages
@@ -1260,12 +1287,14 @@ impl Session {
                 | EntryKind::GoalVerdict { .. }
                 | EntryKind::Spent { .. }
                 | EntryKind::ContextFill { .. }
+                | EntryKind::Checklist { .. }
                 | EntryKind::CompactionFailed { .. } => {}
                 EntryKind::Compaction {
                     summary, keep_last, ..
                 } => {
                     let start = messages.len().saturating_sub(*keep_last);
-                    let tail = messages.split_off(start);
+                    let mut tail = messages.split_off(start);
+                    forget_usage(tail.iter_mut().map(|logged| &mut logged.message));
                     messages = vec![LoggedMessage {
                         message: prompts.summary_message(summary),
                         timestamp: entry.timestamp,
@@ -1300,6 +1329,9 @@ impl Session {
                             },
                         })
                         .collect();
+                }
+                EntryKind::ReplyDropped => {
+                    drop_failed_reply(&mut messages, |logged| &logged.message);
                 }
                 EntryKind::Pruned => {
                     messages = prune_by(&messages, |logged| &logged.message)
@@ -1341,7 +1373,8 @@ impl Session {
                     tokens_before,
                     ..
                 } => {
-                    let tail = context.split_off(context.len().saturating_sub(*keep_last));
+                    let mut tail = context.split_off(context.len().saturating_sub(*keep_last));
+                    forget_usage(tail.iter_mut());
                     context = vec![prompts.summary_message(summary)];
                     context.extend(tail);
                     steps.push(HistoryStep::Compacted {
@@ -1362,6 +1395,7 @@ impl Session {
                     });
                 }
                 EntryKind::Pruned => context = prune_to_decisions(&context),
+                EntryKind::ReplyDropped => drop_failed_reply(&mut context, |m| m),
                 EntryKind::ModelChange { .. }
                 | EntryKind::SessionName { .. }
                 | EntryKind::AgentChange { .. }
@@ -1381,6 +1415,7 @@ impl Session {
                 | EntryKind::GoalVerdict { .. }
                 | EntryKind::Spent { .. }
                 | EntryKind::ContextFill { .. }
+                | EntryKind::Checklist { .. }
                 | EntryKind::CompactionFailed { .. } => {}
             }
         }
@@ -1400,6 +1435,27 @@ impl Session {
             })
             .or(self.header.name.as_deref())
             .filter(|name| !name.is_empty())
+    }
+
+    /// A name split into its base and the fork counter a fork's copy is
+    /// named with: `Refactor (2)` → (`Refactor`, `Some(2)`). Only the suffix
+    /// forks write counts — digits in brackets after a space, two or more —
+    /// so a name the user gave, `work (draft)` or `fix (1)`, is all base.
+    #[must_use]
+    pub fn split_fork_counter(name: &str) -> (&str, Option<u32>) {
+        let trimmed = name.trim_end();
+        let counter = trimmed
+            .strip_suffix(')')
+            .and_then(|head| head.rsplit_once('('))
+            .and_then(|(before, digits)| {
+                let n = digits.parse::<u32>().ok()?;
+                (n >= 2 && before.ends_with(' ') && !digits.starts_with('+'))
+                    .then(|| (before.trim_end(), n))
+            });
+        match counter {
+            Some((base, n)) => (base, Some(n)),
+            None => (name, None),
+        }
     }
 
     /// Name (or rename) the conversation. An empty name clears it.
@@ -1477,6 +1533,12 @@ impl Session {
         self.append(EntryKind::Pruned)
     }
 
+    /// Record that the failed reply ending the context was left out of it
+    /// to try its request again: see [`EntryKind::ReplyDropped`].
+    pub fn append_reply_dropped(&mut self) -> std::io::Result<String> {
+        self.append(EntryKind::ReplyDropped)
+    }
+
     /// Model recorded last on the current branch.
     #[must_use]
     pub fn current_model(&self) -> Option<SessionModel> {
@@ -1498,6 +1560,7 @@ impl Session {
                 | EntryKind::SessionName { .. }
                 | EntryKind::AgentChange { .. }
                 | EntryKind::Rewind
+                | EntryKind::ReplyDropped
                 | EntryKind::Pruned
                 | EntryKind::ReasoningChange { .. }
                 | EntryKind::ThinkingChange { .. }
@@ -1515,6 +1578,7 @@ impl Session {
                 | EntryKind::GoalVerdict { .. }
                 | EntryKind::Spent { .. }
                 | EntryKind::ContextFill { .. }
+                | EntryKind::Checklist { .. }
                 | EntryKind::Fitted { .. } => None,
             })
     }
@@ -1585,6 +1649,35 @@ impl Session {
             })
     }
 
+    /// Whether the current branch ever switched to `mode`.
+    #[must_use]
+    pub fn had_mode(&self, mode: Mode) -> bool {
+        self.branch()
+            .into_iter()
+            .any(|entry| matches!(entry.kind, EntryKind::ModeChange { mode: m } if m == mode))
+    }
+
+    /// The permission mode the last user message outside plan mode was sent
+    /// in on the current branch: the mode a plan made now was planned from.
+    /// A mode only passed through on the way to another is not one. `None`
+    /// when no such message was sent after a recorded mode change.
+    #[must_use]
+    pub fn working_mode(&self) -> Option<Mode> {
+        let mut mode = None;
+        let mut working = None;
+        for entry in self.branch() {
+            match &entry.kind {
+                EntryKind::ModeChange { mode: changed } => mode = Some(*changed),
+                EntryKind::Message {
+                    message: Message::User(_),
+                    ..
+                } if mode != Some(Mode::Plan) => working = mode.or(working),
+                _ => {}
+            }
+        }
+        working
+    }
+
     /// Record that the external agent `agent` opened its own session
     /// `session_id` for this branch.
     pub fn append_external_session(
@@ -1653,6 +1746,8 @@ impl Session {
                 | EntryKind::GoalVerdict { .. }
                 | EntryKind::Spent { .. }
                 | EntryKind::ContextFill { .. }
+                | EntryKind::Checklist { .. }
+                | EntryKind::ReplyDropped
                 | EntryKind::CompactionFailed { .. } => {}
             }
         }
@@ -1714,6 +1809,28 @@ impl Session {
         self.append(EntryKind::ContextFill { used, size })
     }
 
+    /// Record the agent's checklist as it stands (empty: cleared), see
+    /// [`EntryKind::Checklist`].
+    pub fn append_checklist(&mut self, items: &[ChecklistItem]) -> std::io::Result<String> {
+        self.append(EntryKind::Checklist {
+            items: items.to_vec(),
+        })
+    }
+
+    /// The agent's checklist as the branch last left it: empty when it
+    /// never had one or it was cleared.
+    #[must_use]
+    pub fn checklist(&self) -> Vec<ChecklistItem> {
+        self.branch()
+            .into_iter()
+            .rev()
+            .find_map(|entry| match &entry.kind {
+                EntryKind::Checklist { items } => Some(items.clone()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
     /// How full the context stood when the branch was last written to, as
     /// far as the log tells: the latest of an external agent's reported
     /// fill (with the window it reported), the size a compaction left, or
@@ -1752,6 +1869,13 @@ impl Session {
     #[must_use]
     pub fn spending_with_subagents(&self) -> Spending {
         Spending::with_subagents(&self.entries, self.own_start())
+    }
+
+    /// [`Self::spending_with_subagents`] hour by hour, and the delegates'
+    /// logs read for it; see [`Timeline::with_delegates`].
+    #[must_use]
+    pub fn timeline_with_delegates(&self) -> (Timeline, HashSet<PathBuf>) {
+        Timeline::with_delegates(&self.entries, self.own_start())
     }
 
     /// The entries this log wrote itself, after those a fork copied from its
@@ -1867,6 +1991,28 @@ impl Session {
         Ok(last_retry(&branch))
     }
 
+    /// Bring a fork made in the middle of a run to rest: each call of the
+    /// last reply still without a result gets `result(call)`, and the run
+    /// left open gets its end. The copy then opens as a conversation between
+    /// requests — nothing offered to carry on, no call run a second time —
+    /// rather than as a run cut off. A paused run keeps its pause.
+    ///
+    /// # Errors
+    ///
+    /// When the log cannot be written.
+    pub fn settle(
+        &mut self,
+        result: impl Fn(&crate::message::ToolCall) -> crate::message::ToolResultMessage,
+    ) -> std::io::Result<()> {
+        for call in crate::agent::unanswered_calls(&self.context_messages()) {
+            self.append_message(&Message::ToolResult(result(&call)))?;
+        }
+        if self.last_run() == LastRun::CutOff {
+            self.append_run_end(false)?;
+        }
+        Ok(())
+    }
+
     /// How the current branch's last run ended, see [`Self::unfinished_run`].
     #[must_use]
     pub fn last_run(&self) -> LastRun {
@@ -1976,24 +2122,157 @@ impl Session {
     }
 
     /// Summaries of every session in `dir`, newest first.
+    ///
+    /// A summary takes reading its whole log, and a project gathers hundreds
+    /// of them, so summaries are kept while their file keeps its size and
+    /// modification time: in memory for the run, and in the directory's
+    /// index across runs, read the first time the run lists the directory
+    /// and written again when a summary in it changed. Only the logs changed
+    /// since are read, side by side. Calls wait for one another: panels
+    /// restored together then read a directory once instead of each on its
+    /// own.
     pub fn list(dir: &Path) -> std::io::Result<Vec<SessionSummary>> {
-        let mut summaries = Vec::new();
         let Ok(read_dir) = std::fs::read_dir(dir) else {
-            return Ok(summaries);
+            return Ok(Vec::new());
         };
-        for entry in read_dir.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
-                continue;
-            }
-            match Session::open(&path) {
-                Ok(session) => summaries.push(SessionSummary::from(&session)),
-                Err(error) => log::warn!("skipping {}: {error}", path.display()),
+        let logs: Vec<(PathBuf, SummaryStamp)> = read_dir
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().and_then(|e| e.to_str()) == Some("jsonl"))
+            .filter_map(|path| {
+                let stamp = SummaryStamp::of(&path)?;
+                Some((path, stamp))
+            })
+            .collect();
+        let mut guard = summary_cache()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let SummaryCache {
+            logs: cache,
+            indexed,
+        } = &mut *guard;
+        if indexed.insert(dir.to_path_buf()) {
+            for (path, kept) in index::load(dir) {
+                cache.entry(path).or_insert(kept);
             }
         }
+        let unread: Vec<&Path> = logs
+            .iter()
+            .filter(|(path, stamp)| cache.get(path).is_none_or(|(kept, _)| kept != stamp))
+            .map(|(path, _)| path.as_path())
+            .collect();
+        let changed = !unread.is_empty();
+        for (path, summary) in read_summaries(&unread) {
+            match summary {
+                Ok(summary) => {
+                    // Stamped as listed: a log written to meanwhile is read
+                    // again next time.
+                    if let Some((_, stamp)) = logs.iter().find(|(listed, _)| *listed == path) {
+                        cache.insert(path, (*stamp, summary));
+                    }
+                }
+                Err(error) => {
+                    cache.remove(&path);
+                    log::warn!("skipping {}: {error}", path.display());
+                }
+            }
+        }
+        // Logs gone from the directory leave the cache with it.
+        let kept_before = cache.len();
+        cache.retain(|path, _| path.parent() != Some(dir) || logs.iter().any(|(p, _)| p == path));
+        if changed || cache.len() < kept_before {
+            index::save(dir, cache);
+        }
+        let mut summaries: Vec<SessionSummary> = logs
+            .iter()
+            .filter_map(|(path, stamp)| {
+                cache
+                    .get(path)
+                    .filter(|(kept, _)| kept == stamp)
+                    .map(|(_, summary)| summary.clone())
+            })
+            .collect();
+        drop(guard);
         summaries.sort_by(|a, b| b.modified.cmp(&a.modified).then(b.created.cmp(&a.created)));
         Ok(summaries)
     }
+}
+
+/// What tells a session log apart from the one a summary was read from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+struct SummaryStamp {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+}
+
+impl SummaryStamp {
+    fn of(path: &Path) -> Option<Self> {
+        let metadata = std::fs::metadata(path).ok()?;
+        Some(Self {
+            len: metadata.len(),
+            modified: metadata.modified().ok(),
+        })
+    }
+}
+
+type KeptSummaries = HashMap<PathBuf, (SummaryStamp, SessionSummary)>;
+
+/// The summaries kept for the run, and the directories whose index this run
+/// has read into them.
+#[derive(Default)]
+struct SummaryCache {
+    logs: KeptSummaries,
+    indexed: HashSet<PathBuf>,
+}
+
+/// Drop what this run keeps of `dir`, as a new run would start: the next
+/// list reads its index again.
+#[cfg(test)]
+fn forget_summaries(dir: &Path) {
+    let mut cache = summary_cache()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    cache.logs.retain(|path, _| path.parent() != Some(dir));
+    cache.indexed.remove(dir);
+}
+
+fn summary_cache() -> &'static Mutex<SummaryCache> {
+    static CACHE: OnceLock<Mutex<SummaryCache>> = OnceLock::new();
+    CACHE.get_or_init(Mutex::default)
+}
+
+/// The summaries of `paths`, read on several threads: each log is parsed
+/// whole, and one large log must not hold up the others.
+fn read_summaries(paths: &[&Path]) -> Vec<(PathBuf, std::io::Result<SessionSummary>)> {
+    let read = |path: &Path| Session::open(path).map(|session| SessionSummary::from(&session));
+    let workers = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(8)
+        .min(paths.len());
+    if workers <= 1 {
+        return paths
+            .iter()
+            .map(|path| (path.to_path_buf(), read(path)))
+            .collect();
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut done = Vec::new();
+                    while let Some(path) = paths.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        done.push((path.to_path_buf(), read(path)));
+                    }
+                    done
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|handle| handle.join().unwrap_or_default())
+            .collect()
+    })
 }
 
 impl SessionSummary {
@@ -2029,15 +2308,20 @@ impl SessionSummary {
 }
 
 /// What a session picker shows.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionSummary {
+    /// Not in the index, which keys summaries by file name: a directory
+    /// moved with its index keeps it.
+    #[serde(skip)]
     pub path: PathBuf,
     pub id: String,
     pub name: Option<String>,
     pub created: u64,
     /// Timestamp of the last entry, or `created` for an empty session.
     pub modified: u64,
-    /// The first user prompt, as a title fallback.
+    /// The first user prompt, as a title fallback: its first
+    /// 500 characters, which is more than a title shows,
+    /// so a large pasted prompt does not stay in memory for every list.
     pub first_prompt: Option<String>,
     pub message_count: usize,
     /// The session was left with work to carry on: a run cut off or
@@ -2059,6 +2343,7 @@ impl From<&Session> for SessionSummary {
             | EntryKind::SessionName { .. }
             | EntryKind::AgentChange { .. }
             | EntryKind::Rewind
+            | EntryKind::ReplyDropped
             | EntryKind::Pruned
             | EntryKind::ReasoningChange { .. }
             | EntryKind::ThinkingChange { .. }
@@ -2076,10 +2361,13 @@ impl From<&Session> for SessionSummary {
             | EntryKind::GoalVerdict { .. }
             | EntryKind::Spent { .. }
             | EntryKind::ContextFill { .. }
+            | EntryKind::Checklist { .. }
             | EntryKind::Fitted { .. } => None,
         });
         let first_prompt = messages.clone().find_map(|m| match m {
-            Message::User(user) => Some(user.plain_text()),
+            Message::User(user) => {
+                Some(user.plain_text().chars().take(FIRST_PROMPT_CHARS).collect())
+            }
             _ => None,
         });
         Self {
@@ -2122,1178 +2410,14 @@ fn write_line(file: &mut File, line: &Line) -> std::io::Result<()> {
     file.flush()
 }
 
+/// How much of the first prompt a [`SessionSummary`] keeps.
+const FIRST_PROMPT_CHARS: usize = 500;
+
+mod index;
+
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::agent::test_support::text_reply;
-    use crate::failure::FailureKind;
-    use crate::message::{AssistantMessage, UserMessage};
+mod tests;
 
-    #[test]
-    fn is_empty_tracks_conversation_and_discard_removes_the_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/work")).unwrap();
-        // Setup entries alone (model, agent) leave the session empty.
-        session
-            .append_model_change("local", "qwen", Some(32_000))
-            .unwrap();
-        session.append_agent_change("default").unwrap();
-        assert!(session.is_empty());
-        // A user-given name marks intent to keep it.
-        session.set_name("keep me").unwrap();
-        assert!(!session.is_empty());
-        // Clearing the name gives the default label back and the intent up.
-        session.set_name(" ").unwrap();
-        assert_eq!(session.name(), None);
-        assert!(session.is_empty());
-        let reopened = Session::open(session.path()).unwrap();
-        assert_eq!(reopened.name(), None);
-        assert_eq!(SessionSummary::from(&reopened).name, None);
-        session.set_name("keep me").unwrap();
-        assert!(!session.is_empty());
-
-        // A fresh session with a message is not empty either.
-        let mut chatted = Session::create(dir.path(), Path::new("/work")).unwrap();
-        chatted
-            .append_message(&Message::User(UserMessage::text("hi")))
-            .unwrap();
-        assert!(!chatted.is_empty());
-
-        // Discard deletes the file (and a missing file is not an error).
-        let path = chatted.path().to_path_buf();
-        assert!(path.exists());
-        chatted.discard().unwrap();
-        assert!(!path.exists());
-    }
-
-    /// A reply of the external agent, as its backend logs it.
-    fn agent_reply(text: &str) -> Message {
-        Message::Assistant(AssistantMessage {
-            provider: ACP_PROVIDER.into(),
-            ..text_reply(text)
-        })
-    }
-
-    #[test]
-    fn runs_and_unattended_work_survive_a_reopen() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/work")).unwrap();
-        assert_eq!(session.last_run(), LastRun::Ended);
-        let before = session
-            .append_message(&Message::User(UserMessage::text("one")))
-            .unwrap();
-        session.append_run_start().unwrap();
-        let autorun = Autorun {
-            goal: Some(GoalRecord {
-                goal: "ship".into(),
-                iterations: 2,
-            }),
-            repeat: Some(LoopRecord {
-                prompt: "check".into(),
-                interval_ms: None,
-                iterations: 5,
-                due_ms: None,
-            }),
-        };
-        session.append_autorun(&autorun).unwrap();
-        let path = session.path().to_path_buf();
-        drop(session);
-
-        let mut session = Session::open(&path).unwrap();
-        assert_eq!(session.last_run(), LastRun::CutOff);
-        assert_eq!(session.autorun(), autorun);
-        // None of it reaches the model.
-        assert_eq!(session.context_messages().len(), 1);
-        session.append_run_end(true).unwrap();
-        assert_eq!(session.last_run(), LastRun::Paused);
-        session.append_autorun(&Autorun::default()).unwrap();
-        assert!(Session::open(&path).unwrap().autorun().is_empty());
-        // Undone back to before the run, the branch holds none of it.
-        session.rewind_to(Some(&before)).unwrap();
-        assert_eq!(session.last_run(), LastRun::Ended);
-    }
-
-    #[test]
-    fn a_run_whose_last_reply_finished_counts_as_ended() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/work")).unwrap();
-        session
-            .append_message(&Message::User(UserMessage::text("one")))
-            .unwrap();
-        session.append_run_start().unwrap();
-        assert_eq!(session.last_run(), LastRun::CutOff);
-        // The reply came in whole; only the run's end was not written.
-        session.append_message(&agent_reply("answer")).unwrap();
-        assert_eq!(session.last_run(), LastRun::Ended);
-        assert!(!SessionSummary::from(&session).unfinished);
-    }
-
-    /// The external agent closes its text before a call and logs the call
-    /// only with its result: a run cut off while that call ran ends on the
-    /// text, which waits on the call, so the run is still open.
-    #[test]
-    fn a_run_cut_off_in_an_external_agents_call_stays_open() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/work")).unwrap();
-        session
-            .append_message(&Message::User(UserMessage::text("deploy")))
-            .unwrap();
-        session.append_run_start().unwrap();
-        session
-            .append_message(&Message::Assistant(AssistantMessage {
-                provider: ACP_PROVIDER.into(),
-                stop_reason: StopReason::ToolUse,
-                ..text_reply("Running the script.")
-            }))
-            .unwrap();
-        assert_eq!(session.last_run(), LastRun::CutOff);
-        assert!(SessionSummary::from(&session).unfinished);
-    }
-
-    /// The answers held for the next request survive a reopen, and the
-    /// last record wins: once they went, none is held.
-    #[test]
-    fn held_reports_survive_reopen_until_they_go() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/work")).unwrap();
-        assert!(session.held_reports().is_empty());
-        let report = UserMessage::text("The background task is over");
-        session
-            .append_held_reports(std::slice::from_ref(&report))
-            .unwrap();
-        let path = session.path().to_path_buf();
-        drop(session);
-
-        let mut reopened = Session::open(&path).unwrap();
-        assert_eq!(reopened.held_reports(), vec![report]);
-        assert_eq!(reopened.last_run(), LastRun::Ended, "no run of its own");
-        reopened.append_held_reports(&[]).unwrap();
-        drop(reopened);
-        assert!(Session::open(&path).unwrap().held_reports().is_empty());
-    }
-
-    /// A held request survives a reopen and is taken back when it is
-    /// retried or given up; the branch's own end says nothing about it.
-    #[test]
-    fn a_held_retry_survives_reopen_and_is_taken_back() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/work")).unwrap();
-        session
-            .append_message(&Message::User(UserMessage::text("build it")))
-            .unwrap();
-        session.append_run_start().unwrap();
-        session.append_run_end(false).unwrap();
-        assert_eq!(session.pending_retry(), None);
-        assert!(!SessionSummary::from(&session).unfinished);
-
-        let failure = Failure {
-            kind: FailureKind::QuotaExhausted,
-            resets_at: Some(1_800),
-        };
-        session.append_retry(Some(failure)).unwrap();
-        let path = session.path().to_path_buf();
-        assert_eq!(session.pending_retry(), Some(failure));
-        assert!(SessionSummary::from(&session).unfinished);
-        drop(session);
-
-        // Read without opening, as a project not loaded yet is asked.
-        assert_eq!(Session::pending_retry_at(&path).unwrap(), Some(failure));
-        let reopened = Session::open(&path).unwrap();
-        assert_eq!(reopened.pending_retry(), Some(failure));
-        // The run itself ended: the held request is a choice, not a run.
-        assert_eq!(reopened.last_run(), LastRun::Ended);
-        drop(reopened);
-
-        let mut session = Session::open(&path).unwrap();
-        session.append_retry(None).unwrap();
-        assert_eq!(session.pending_retry(), None);
-        assert_eq!(Session::pending_retry_at(&path).unwrap(), None);
-        assert!(!SessionSummary::from(&session).unfinished);
-    }
-
-    #[test]
-    fn an_external_session_is_resumed_while_the_branch_is_still_its_own() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/work")).unwrap();
-        session.append_agent_change("claude").unwrap();
-        assert_eq!(session.external_session(), None);
-        session.append_external_session("claude", "s1").unwrap();
-        let start = session
-            .append_message(&Message::User(UserMessage::text("one")))
-            .unwrap();
-        session.append_message(&agent_reply("answer")).unwrap();
-        // What the session holds does not change with these.
-        session.append_toolset(&["shell".into()]).unwrap();
-        session.set_name("named").unwrap();
-        let expected = Some(ExternalSessionRef {
-            agent: "claude".into(),
-            session_id: "s1".into(),
-        });
-        assert_eq!(session.external_session(), expected);
-        // It survives a reopen.
-        let path = session.path().to_path_buf();
-        drop(session);
-        let mut session = Session::open(&path).unwrap();
-        assert_eq!(session.external_session(), expected);
-
-        // An undone request is still in the agent's session.
-        session.rewind_to(Some(&start)).unwrap();
-        assert_eq!(session.external_session(), None);
-        // A new one after it is resumed again.
-        session.append_external_session("claude", "s2").unwrap();
-        assert_eq!(
-            session.external_session().map(|r| r.session_id),
-            Some("s2".into())
-        );
-        // The built-in loop answered in between: the agent never saw it.
-        session
-            .append_message(&Message::Assistant(text_reply("built-in")))
-            .unwrap();
-        assert_eq!(session.external_session(), None);
-    }
-
-    #[test]
-    fn an_external_agents_settings_are_kept_until_another_agent_runs() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/work")).unwrap();
-        session.append_agent_change("claude").unwrap();
-        session.append_external_session("claude", "s1").unwrap();
-        session.append_agent_option("effort", "low").unwrap();
-        session.append_agent_option("model", "opus").unwrap();
-        session.append_agent_option("effort", "high").unwrap();
-        let expected = vec![
-            ("model".to_string(), "opus".to_string()),
-            ("effort".to_string(), "high".to_string()),
-        ];
-        assert_eq!(session.agent_options(), expected);
-        // They change nothing the agent's own session holds.
-        assert!(session.external_session().is_some());
-        let path = session.path().to_path_buf();
-        drop(session);
-        let mut session = Session::open(&path).unwrap();
-        assert_eq!(session.agent_options(), expected);
-        // Another agent's settings are its own.
-        session.append_agent_change("codex").unwrap();
-        assert!(session.agent_options().is_empty());
-    }
-
-    #[test]
-    fn another_agent_a_compaction_a_fork_or_a_move_leave_the_external_session_behind() {
-        let dir = tempfile::tempdir().unwrap();
-        let fresh = |dir: &Path| {
-            let mut session = Session::create(dir, Path::new("/work")).unwrap();
-            session.append_external_session("claude", "s1").unwrap();
-            session
-                .append_message(&Message::User(UserMessage::text("one")))
-                .unwrap();
-            assert!(session.external_session().is_some());
-            session
-        };
-        let mut switched = fresh(dir.path());
-        switched.append_agent_change("default").unwrap();
-        assert_eq!(switched.external_session(), None);
-        let mut reconnected = fresh(dir.path());
-        reconnected.append_connection_change("cloud").unwrap();
-        assert_eq!(reconnected.external_session(), None);
-        let mut compacted = fresh(dir.path());
-        compacted.append_compaction("gist", 100, 1).unwrap();
-        assert_eq!(compacted.external_session(), None);
-        let mut cleared = fresh(dir.path());
-        cleared.append_pruned().unwrap();
-        assert_eq!(cleared.external_session(), None);
-
-        let original = fresh(dir.path());
-        let fork = Session::open(&original.fork(Path::new("/work"), None).unwrap()).unwrap();
-        assert_eq!(fork.external_session(), None);
-        assert!(original.external_session().is_some());
-        let elsewhere = tempfile::tempdir().unwrap();
-        let moved = original
-            .move_into(elsewhere.path(), Path::new("/elsewhere"))
-            .unwrap();
-        assert_eq!(Session::open(&moved).unwrap().external_session(), None);
-    }
-
-    #[test]
-    fn create_append_reopen_round_trip() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/work")).unwrap();
-        session
-            .append_model_change("local", "qwen", Some(32_000))
-            .unwrap();
-        session.append_agent_change("review").unwrap();
-        session
-            .append_message(&Message::User(UserMessage::text("hi")))
-            .unwrap();
-        session
-            .append_message(&Message::Assistant(text_reply("hello")))
-            .unwrap();
-
-        let reopened = Session::open(session.path()).unwrap();
-        assert_eq!(reopened.id(), session.id());
-        assert_eq!(reopened.header().cwd, PathBuf::from("/work"));
-        assert_eq!(reopened.entries().len(), 4);
-        assert_eq!(reopened.current_agent().as_deref(), Some("review"));
-        assert_eq!(reopened.leaf_id(), session.leaf_id());
-        assert_eq!(
-            reopened.current_model(),
-            Some(SessionModel {
-                provider: "local".into(),
-                id: "qwen".into(),
-                context_window: Some(32_000),
-            })
-        );
-        let messages = reopened.context_messages();
-        assert_eq!(messages.len(), 2);
-        assert!(matches!(&messages[0], Message::User(u) if u.plain_text() == "hi"));
-
-        let first_line = std::fs::read_to_string(session.path())
-            .unwrap()
-            .lines()
-            .next()
-            .unwrap()
-            .to_string();
-        assert!(first_line.starts_with("{\"type\":\"session\""));
-    }
-
-    #[test]
-    fn moving_the_leaf_starts_a_branch() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/w")).unwrap();
-        let first = session
-            .append_message(&Message::User(UserMessage::text("one")))
-            .unwrap();
-        session
-            .append_message(&Message::Assistant(text_reply("answer one")))
-            .unwrap();
-        session.set_leaf(Some(&first)).unwrap();
-        session
-            .append_message(&Message::Assistant(text_reply("answer two")))
-            .unwrap();
-
-        let branch = session.context_messages();
-        assert_eq!(branch.len(), 2);
-        assert!(matches!(&branch[1], Message::Assistant(a) if a.plain_text() == "answer two"));
-        assert_eq!(session.entries().len(), 3, "nothing was rewritten");
-        assert!(session.set_leaf(Some("nope")).is_err());
-        session.set_leaf(None).unwrap();
-        assert!(session.context_messages().is_empty());
-    }
-
-    #[test]
-    fn a_pruned_entry_replays_as_the_live_pruning_and_a_rewind_past_it_undoes_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/w")).unwrap();
-        let read = crate::message::ToolCall {
-            id: "r1".into(),
-            name: "read".into(),
-            arguments: serde_json::json!({}),
-            extra_content: None,
-        };
-        let mut looking = text_reply("looking");
-        looking
-            .content
-            .push(crate::message::AssistantContent::ToolCall(read.clone()));
-        session
-            .append_message(&Message::User(UserMessage::text("plan it")))
-            .unwrap();
-        session
-            .append_message(&Message::Assistant(looking))
-            .unwrap();
-        session
-            .append_message(&Message::ToolResult(
-                crate::message::ToolResultMessage::text(&read, "contents"),
-            ))
-            .unwrap();
-        let plan = session
-            .append_message(&Message::Assistant(text_reply("the plan")))
-            .unwrap();
-        let whole = session.context_messages();
-        session.append_pruned().unwrap();
-        // One message, logged and expected alike: two would differ in their
-        // timestamps whenever a millisecond passes between them.
-        let next = Message::User(UserMessage::text("do it"));
-        session.append_message(&next).unwrap();
-
-        let mut expected = prune_to_decisions(&whole);
-        expected.push(next);
-        assert_eq!(expected.len(), 3);
-        assert_eq!(session.context_messages(), expected);
-        let timed: Vec<Message> = session
-            .context_messages_with_times(&CompactionPrompts::default())
-            .into_iter()
-            .map(|logged| logged.message)
-            .collect();
-        assert_eq!(timed, expected);
-
-        session.rewind_to(Some(&plan)).unwrap();
-        assert_eq!(session.context_messages(), whole);
-
-        // A request made right after a clearing undoes to before it.
-        let cleared = session.append_pruned().unwrap();
-        assert_eq!(session.leaf_id(), Some(cleared.as_str()));
-        let point = session.undo_point().map(str::to_string);
-        assert_ne!(point.as_deref(), Some(cleared.as_str()));
-        session.rewind_to(point.as_deref()).unwrap();
-        assert_eq!(session.context_messages(), whole);
-    }
-
-    #[test]
-    fn read_branch_gives_the_live_path_and_leaves_dead_branches_out() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/w")).unwrap();
-        let first = session
-            .append_message(&Message::User(UserMessage::text("one")))
-            .unwrap();
-        session
-            .append_message(&Message::Assistant(text_reply("undone")))
-            .unwrap();
-        session.rewind_to(Some(&first)).unwrap();
-        session
-            .append_message(&Message::Assistant(text_reply("kept")))
-            .unwrap();
-        let path = session.path().to_path_buf();
-
-        // Read while the session is still open for appending.
-        let (header, branch) = Session::read_branch(&path).unwrap();
-        assert_eq!(&header.id, session.id());
-        let texts: Vec<String> = branch
-            .iter()
-            .filter_map(|entry| match &entry.kind {
-                EntryKind::Message {
-                    message: Message::User(user),
-                    ..
-                } => Some(user.plain_text()),
-                EntryKind::Message {
-                    message: Message::Assistant(reply),
-                    ..
-                } => Some(reply.plain_text()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(texts, ["one", "kept"]);
-        assert!(branch.iter().any(|e| matches!(e.kind, EntryKind::Rewind)));
-    }
-
-    /// A crash mid-write leaves a torn last line. Reopening finishes it, so
-    /// the next entry starts its own line, and the conversation before the
-    /// tear stays whole.
-    #[test]
-    fn a_torn_last_line_does_not_swallow_the_next_entry() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/w")).unwrap();
-        for text in ["one", "two"] {
-            session
-                .append_message(&Message::User(UserMessage::text(text)))
-                .unwrap();
-        }
-        let path = session.path().to_path_buf();
-        drop(session);
-        // Torn inside a two-byte character, as a crash may leave it.
-        let mut file = OpenOptions::new().append(true).open(&path).unwrap();
-        file.write_all(b"{\"id\":\"lost\",\"parent_id\":null,\"text\":\"\xd0")
-            .unwrap();
-        drop(file);
-
-        let mut reopened = Session::open(&path).unwrap();
-        assert_eq!(reopened.entries().len(), 2);
-        assert!(std::fs::read(&path).unwrap().ends_with(b"\xd0\n"));
-        reopened
-            .append_message(&Message::User(UserMessage::text("three")))
-            .unwrap();
-        drop(reopened);
-
-        let again = Session::open(&path).unwrap();
-        let texts: Vec<_> = again
-            .context_messages()
-            .iter()
-            .map(|m| match m {
-                Message::User(user) => user.plain_text(),
-                _ => String::new(),
-            })
-            .collect();
-        assert_eq!(texts, ["one", "two", "three"]);
-    }
-
-    /// A log written before the mend has the next entry glued to the torn
-    /// line: that entry is recovered, and when an entry is lost outright the
-    /// branch carries on from the one written before it rather than ending.
-    #[test]
-    fn a_glued_entry_is_recovered_and_a_lost_parent_does_not_cut_the_branch() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/w")).unwrap();
-        let first = session
-            .append_message(&Message::User(UserMessage::text("one")))
-            .unwrap();
-        let path = session.path().to_path_buf();
-        drop(session);
-
-        let entry = |id: &str, parent: &str, text: &str| {
-            let entry = Entry {
-                id: id.into(),
-                parent_id: Some(parent.into()),
-                timestamp: 1,
-                kind: EntryKind::Message {
-                    message: Message::User(UserMessage::text(text)),
-                    timing: None,
-                },
-            };
-            serde_json::to_string(&Line::Entry(entry)).unwrap()
-        };
-        let mut file = OpenOptions::new().append(true).open(&path).unwrap();
-        // A torn write with "two" glued on, then "three" on it.
-        writeln!(file, "{{\"id\":\"torn\",\"pa{}", entry("b", &first, "two")).unwrap();
-        writeln!(file, "{}", entry("c", "b", "three")).unwrap();
-        // "four" lost outright; "five" names it as its parent.
-        writeln!(file, "{{\"id\":\"d\",\"parent_id\":\"c\",\"tim").unwrap();
-        writeln!(file, "{}", entry("e", "d", "five")).unwrap();
-        drop(file);
-
-        let reopened = Session::open(&path).unwrap();
-        let texts: Vec<_> = reopened
-            .context_messages()
-            .iter()
-            .map(|m| match m {
-                Message::User(user) => user.plain_text(),
-                _ => String::new(),
-            })
-            .collect();
-        assert_eq!(texts, ["one", "two", "three", "five"]);
-    }
-
-    #[test]
-    fn malformed_lines_are_skipped_and_missing_header_is_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/w")).unwrap();
-        session
-            .append_message(&Message::User(UserMessage::text("ok")))
-            .unwrap();
-        let path = session.path().to_path_buf();
-        drop(session);
-        let mut file = OpenOptions::new().append(true).open(&path).unwrap();
-        writeln!(file, "{{ this is not json").unwrap();
-        let reopened = Session::open(&path).unwrap();
-        assert_eq!(reopened.entries().len(), 1);
-
-        let headerless = dir.path().join("bad.jsonl");
-        std::fs::write(&headerless, "{\"id\":\"x\",\"parent_id\":null,\"timestamp\":1,\"type\":\"model_change\",\"provider\":\"p\",\"model\":\"m\"}\n").unwrap();
-        assert!(Session::open(&headerless).is_err());
-    }
-
-    #[test]
-    fn a_compactions_details_are_optional_and_a_refused_call_changes_nothing() {
-        // A line written before the details existed still reads.
-        let old: EntryKind = serde_json::from_str(
-            r#"{"type":"compaction","summary":"s","tokens_before":5,"keep_last":1}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            old,
-            EntryKind::Compaction {
-                summary: "s".into(),
-                tokens_before: 5,
-                keep_last: 1,
-                tokens_after: None,
-                call: None,
-            }
-        );
-        // Without details it is written as before.
-        assert_eq!(
-            serde_json::to_string(&old).unwrap(),
-            r#"{"type":"compaction","summary":"s","tokens_before":5,"keep_last":1}"#
-        );
-
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/work")).unwrap();
-        session.append_external_session("claude", "s1").unwrap();
-        session
-            .append_message(&Message::User(UserMessage::text("one")))
-            .unwrap();
-        session.append_message(&agent_reply("answer")).unwrap();
-        let before = session.context_messages();
-        let call = CompactionCall {
-            reason: crate::compaction::CompactionReason::Threshold,
-            stop_reason: StopReason::ToolUse,
-            duration_ms: 198_000,
-            usage: crate::message::Usage::default(),
-            thinking_chars: 0,
-            tool_calls: vec!["shell".into()],
-            input_cut: Vec::new(),
-        };
-        session
-            .append_compaction_failed("degenerate", 247_861, call.clone(), "Looking:")
-            .unwrap();
-        let path = session.path().to_path_buf();
-        drop(session);
-        let session = Session::open(&path).unwrap();
-        assert_eq!(session.context_messages(), before);
-        assert!(session.external_session().is_some());
-        assert!(session.branch().iter().any(|e| e.kind
-            == EntryKind::CompactionFailed {
-                error: "degenerate".into(),
-                tokens_before: 247_861,
-                call: call.clone(),
-                reply: "Looking:".into(),
-            }));
-    }
-
-    #[test]
-    fn the_judges_answers_are_logged_and_the_ending_one_survives_reopen() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/work")).unwrap();
-        session
-            .append_message(&Message::User(UserMessage::text("work")))
-            .unwrap();
-        session.append_message(&agent_reply("did it")).unwrap();
-        let before = session.context_messages();
-        // A failed check and a verdict to go on end no goal.
-        session
-            .append_goal_verdict(Err("the judge gave no verdict"), "`DONE` if the goal…")
-            .unwrap();
-        assert_eq!(session.goal_ending(), None);
-        session
-            .append_goal_verdict(
-                Ok((GoalOutcome::Continue, "tests fail")),
-                "CONTINUE\ntests fail",
-            )
-            .unwrap();
-        assert_eq!(session.goal_ending(), None);
-        session
-            .append_goal_verdict(Ok((GoalOutcome::Done, "tests pass")), "DONE\ntests pass")
-            .unwrap();
-        session.append_run_end(false).unwrap();
-        let path = session.path().to_path_buf();
-        drop(session);
-
-        let mut session = Session::open(&path).unwrap();
-        // The entries change nothing in the context.
-        assert_eq!(session.context_messages(), before);
-        let logged: Vec<&EntryKind> = session
-            .branch()
-            .into_iter()
-            .map(|e| &e.kind)
-            .filter(|kind| matches!(kind, EntryKind::GoalVerdict { .. }))
-            .collect();
-        assert_eq!(
-            logged,
-            [
-                &EntryKind::GoalVerdict {
-                    outcome: None,
-                    reason: String::new(),
-                    error: "the judge gave no verdict".into(),
-                    reply: "`DONE` if the goal…".into(),
-                },
-                &EntryKind::GoalVerdict {
-                    outcome: Some(GoalOutcome::Continue),
-                    reason: "tests fail".into(),
-                    error: String::new(),
-                    reply: "CONTINUE\ntests fail".into(),
-                },
-                &EntryKind::GoalVerdict {
-                    outcome: Some(GoalOutcome::Done),
-                    reason: "tests pass".into(),
-                    error: String::new(),
-                    reply: "DONE\ntests pass".into(),
-                },
-            ]
-        );
-        assert_eq!(
-            session.goal_ending(),
-            Some((GoalOutcome::Done, "tests pass".into()))
-        );
-        // Once the conversation goes on, the ending is behind it.
-        session
-            .append_message(&Message::User(UserMessage::text("more")))
-            .unwrap();
-        assert_eq!(session.goal_ending(), None);
-
-        // On disk, with a stable tag; an older log has none and reads as before.
-        let line = std::fs::read_to_string(&path).unwrap();
-        assert!(
-            line.contains(r#""type":"goal_verdict","outcome":"done""#),
-            "{line}"
-        );
-    }
-
-    #[test]
-    fn a_fitted_entry_replays_the_cut_on_reopen() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/work")).unwrap();
-        session.append_external_session("claude", "s1").unwrap();
-        for i in 0..10 {
-            session
-                .append_message(&Message::User(UserMessage::text(format!(
-                    "request {i} {}",
-                    "x".repeat(100)
-                ))))
-                .unwrap();
-            session
-                .append_message(&agent_reply(&format!("answer {i}")))
-                .unwrap();
-        }
-        let whole = session.context_messages();
-        let expected = crate::fit::fit(&whole, 600, 50);
-        assert!(expected.changed());
-        session
-            .append_fitted(600, 50, expected.steps.clone(), 1_000)
-            .unwrap();
-        let path = session.path().to_path_buf();
-        drop(session);
-        let session = Session::open(&path).unwrap();
-        assert_eq!(session.context_messages(), expected.messages);
-        // The external agent's session holds what was there before.
-        assert_eq!(session.external_session(), None);
-        let timed = session.context_messages_with_times(&CompactionPrompts::default());
-        let plain: Vec<Message> = timed.iter().map(|l| l.message.clone()).collect();
-        assert_eq!(plain, expected.messages);
-        // The note takes the time of the first message; the rest keep theirs.
-        let all = Session::open(&path).unwrap();
-        let first = all
-            .branch()
-            .into_iter()
-            .find(|e| matches!(e.kind, EntryKind::Message { .. }))
-            .unwrap()
-            .timestamp;
-        assert_eq!(timed[0].timestamp, first);
-        assert!(timed.windows(2).all(|w| w[0].timestamp <= w[1].timestamp));
-    }
-
-    #[test]
-    fn compaction_entry_rebuilds_the_context() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/w")).unwrap();
-        for text in ["one", "two", "three"] {
-            session
-                .append_message(&Message::User(UserMessage::text(text)))
-                .unwrap();
-            session
-                .append_message(&Message::Assistant(text_reply(&format!("answer {text}"))))
-                .unwrap();
-        }
-        session.append_compaction("the gist", 5000, 2).unwrap();
-        session
-            .append_message(&Message::User(UserMessage::text("four")))
-            .unwrap();
-
-        let reopened = Session::open(session.path()).unwrap();
-        let context = reopened.context_messages();
-        assert_eq!(context.len(), 4);
-        assert!(matches!(
-            &context[0],
-            Message::User(u) if u.plain_text().contains("the gist")
-        ));
-        assert!(matches!(&context[1], Message::User(u) if u.plain_text() == "three"));
-        assert!(matches!(&context[3], Message::User(u) if u.plain_text() == "four"));
-        assert_eq!(SessionSummary::from(&reopened).message_count, 7);
-    }
-
-    #[test]
-    fn history_keeps_what_a_compaction_or_a_fitting_took_out() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/w")).unwrap();
-        for text in ["one", "two", "three"] {
-            session
-                .append_message(&Message::User(UserMessage::text(text)))
-                .unwrap();
-            session
-                .append_message(&Message::Assistant(text_reply(&format!("answer {text}"))))
-                .unwrap();
-        }
-        session.append_compaction("the gist", 5000, 2).unwrap();
-        session
-            .append_message(&Message::User(UserMessage::text("four")))
-            .unwrap();
-        session.append_fitted(1_000, 10, Vec::new(), 900).unwrap();
-
-        let reopened = Session::open(session.path()).unwrap();
-        let prompts = CompactionPrompts::default();
-        let steps = reopened.history_with_times(&prompts);
-        let texts: Vec<String> = steps
-            .iter()
-            .map(|step| match step {
-                HistoryStep::Message(logged) => match &logged.message {
-                    Message::User(user) => user.plain_text(),
-                    Message::Assistant(assistant) => assistant.plain_text(),
-                    Message::ToolResult(_) => "tool result".into(),
-                },
-                HistoryStep::Compacted {
-                    tokens_before,
-                    kept,
-                } => {
-                    format!("compacted {tokens_before}, kept {kept}")
-                }
-                HistoryStep::Fitted { tokens_before, .. } => format!("fitted {tokens_before}"),
-            })
-            .collect();
-        assert_eq!(
-            texts,
-            [
-                "one",
-                "answer one",
-                "two",
-                "answer two",
-                "three",
-                "answer three",
-                "compacted 5000, kept 2",
-                "four",
-                "fitted 900"
-            ]
-        );
-        // A fitting's size after it is the context's, as the agent measured it.
-        let Some(HistoryStep::Fitted { tokens_after, .. }) = steps.last() else {
-            panic!("no fitting")
-        };
-        assert_eq!(
-            *tokens_after,
-            context_tokens(&reopened.context_messages_with(&prompts))
-        );
-    }
-
-    /// Another termide's claim, as this process sees one: the lock of the
-    /// lease file taken on a handle of its own, with the holder's id in it.
-    fn hold_elsewhere(log: &Path, pid: u32) -> File {
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(lease_path(log))
-            .unwrap();
-        file.try_lock().unwrap();
-        write!(file, "{pid}").unwrap();
-        file
-    }
-
-    #[test]
-    fn a_session_held_by_another_termide_opens_only_to_be_read() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), dir.path()).unwrap();
-        session
-            .append_message(&Message::User(UserMessage::text("hi")))
-            .unwrap();
-        let path = session.path().to_path_buf();
-        drop(session);
-
-        let other = hold_elsewhere(&path, 4242);
-        assert_eq!(Session::held_elsewhere(&path), Some(Some(4242)));
-        assert!(Session::is_open(&path));
-        let error = Session::open_exclusive(&path).unwrap_err();
-        assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock);
-        assert!(error.to_string().contains("4242"), "{error}");
-        // The refusal leaves no claim behind in this process.
-        assert!(!open_registry().lock().unwrap().contains(&lock_key(&path)));
-
-        // Read, it shows the conversation, and nothing is written to it.
-        let mut view = Session::open_read_only(&path).unwrap();
-        assert!(view.is_read_only());
-        assert_eq!(view.context_messages().len(), 1);
-        let before = std::fs::read_to_string(&path).unwrap();
-        assert!(view
-            .append_message(&Message::User(UserMessage::text("more")))
-            .is_err());
-        view.discard().unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
-
-        // Once the other lets it go, it is this one's to take.
-        drop(other);
-        assert_eq!(Session::held_elsewhere(&path), None);
-        let taken = Session::open_exclusive(&path).unwrap();
-        assert!(!taken.is_read_only());
-        assert_eq!(
-            lease_holder_id(&lease_path(&path)),
-            Some(std::process::id())
-        );
-        // This process's own claim is not another termide's.
-        assert_eq!(Session::held_elsewhere(&path), None);
-        drop(taken);
-        assert!(
-            !lease_path(&path).exists(),
-            "the lease file goes with the claim"
-        );
-    }
-
-    #[test]
-    fn a_new_session_is_leased_from_the_start() {
-        let dir = tempfile::tempdir().unwrap();
-        let session = Session::create_exclusive(dir.path(), dir.path()).unwrap();
-        let lock = lease_path(session.path());
-        assert_eq!(lease_holder_id(&lock), Some(std::process::id()));
-        // Another process trying for it now finds it taken.
-        let probe = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&lock)
-            .unwrap();
-        assert!(matches!(
-            probe.try_lock(),
-            Err(std::fs::TryLockError::WouldBlock)
-        ));
-        drop(probe);
-        drop(session);
-        assert!(!lock.exists());
-    }
-
-    #[test]
-    fn list_sorts_newest_first_with_first_prompt() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut older = Session::create(dir.path(), Path::new("/w")).unwrap();
-        older
-            .append_message(&Message::User(UserMessage::text("first task")))
-            .unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        let mut newer = Session::create(dir.path(), Path::new("/w")).unwrap();
-        newer
-            .append_message(&Message::User(UserMessage::text("second task")))
-            .unwrap();
-        std::fs::write(dir.path().join("notes.txt"), "ignored").unwrap();
-
-        newer.set_name("the important one").unwrap();
-
-        let list = Session::list(dir.path()).unwrap();
-        assert_eq!(list.len(), 2);
-        assert_eq!(list[0].first_prompt.as_deref(), Some("second task"));
-        assert_eq!(list[1].first_prompt.as_deref(), Some("first task"));
-        assert_eq!(list[0].message_count, 1);
-        // A named session shows its name; an unnamed one its first prompt.
-        assert_eq!(list[0].label(), "the important one");
-        assert_eq!(list[1].label(), "first task");
-        assert!(Session::list(&dir.path().join("missing"))
-            .unwrap()
-            .is_empty());
-    }
-
-    #[test]
-    fn a_message_timing_survives_reopen_and_is_optional() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/work")).unwrap();
-        session
-            .append_message(&Message::User(UserMessage::text("hi")))
-            .unwrap();
-        let timing = Timing::Turn {
-            prefill_ms: 800,
-            gen_ms: 2400,
-        };
-        session
-            .append_timed_message(&Message::Assistant(text_reply("hello")), Some(timing))
-            .unwrap();
-        let reopened = Session::open(session.path()).unwrap();
-        let logged = reopened.context_messages_with_times(&CompactionPrompts::default());
-        assert_eq!(logged.len(), 2);
-        assert_eq!(logged[0].timing, None);
-        assert_eq!(logged[1].timing, Some(timing));
-        // An untimed entry writes no `timing` key, so older logs read the same.
-        let text = std::fs::read_to_string(session.path()).unwrap();
-        assert_eq!(text.matches("\"timing\"").count(), 1, "{text}");
-    }
-
-    #[test]
-    fn the_connection_survives_reopen() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/work")).unwrap();
-        assert_eq!(session.current_connection(), None);
-        session.append_connection_change("cloud").unwrap();
-        let reopened = Session::open(session.path()).unwrap();
-        assert_eq!(reopened.current_connection(), Some("cloud".to_string()));
-    }
-
-    #[test]
-    fn the_reasoning_level_survives_reopen_and_reads_the_old_switch() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/work")).unwrap();
-        assert_eq!(session.current_thinking(), None);
-        // A log written before levels holds the on/off switch.
-        session
-            .append(EntryKind::ReasoningChange { reasoning: false })
-            .unwrap();
-        let reopened = Session::open(session.path()).unwrap();
-        assert_eq!(reopened.current_thinking(), Some(ThinkingLevel::Off));
-        session
-            .append(EntryKind::ReasoningChange { reasoning: true })
-            .unwrap();
-        let reopened = Session::open(session.path()).unwrap();
-        assert_eq!(reopened.current_thinking(), Some(ThinkingLevel::High));
-
-        session
-            .append_thinking_change(ThinkingLevel::XHigh)
-            .unwrap();
-        let reopened = Session::open(session.path()).unwrap();
-        assert_eq!(reopened.current_thinking(), Some(ThinkingLevel::XHigh));
-    }
-
-    #[test]
-    fn the_permission_mode_survives_reopen() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/work")).unwrap();
-        assert_eq!(session.current_mode(), None);
-        session.append_mode_change(Mode::Plan).unwrap();
-        session.append_mode_change(Mode::Edit).unwrap();
-        let reopened = Session::open(session.path()).unwrap();
-        assert_eq!(reopened.current_mode(), Some(Mode::Edit));
-        // A setup entry: the session stays empty.
-        assert!(reopened.is_empty());
-    }
-
-    #[test]
-    fn the_toolset_survives_reopen() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/work")).unwrap();
-        assert_eq!(session.current_toolset(), None);
-        session.append_toolset(&["shell".into()]).unwrap();
-        session
-            .append_toolset(&["shell".into(), "mcp:github".into()])
-            .unwrap();
-        let reopened = Session::open(session.path()).unwrap();
-        assert_eq!(
-            reopened.current_toolset(),
-            Some(vec!["shell".to_string(), "mcp:github".to_string()])
-        );
-    }
-
-    #[test]
-    fn ids_are_unique() {
-        let ids: std::collections::HashSet<String> = (0..1000).map(|_| new_id()).collect();
-        assert_eq!(ids.len(), 1000);
-        assert!(ids.iter().all(|id| id.len() == 8));
-    }
-
-    #[test]
-    fn a_fork_copies_the_branch_under_a_new_id_and_leaves_the_source_alone() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create_exclusive(dir.path(), Path::new("/work")).unwrap();
-        session.append_connection_change("cloud").unwrap();
-        session
-            .append_message(&Message::User(UserMessage::text("one")))
-            .unwrap();
-        session
-            .append_message(&Message::Assistant(text_reply("a")))
-            .unwrap();
-        session.set_name("keep me").unwrap();
-        let source = session.path().to_path_buf();
-
-        let copy = session
-            .fork(Path::new("/other"), Some("keep me (2)"))
-            .unwrap();
-        assert_ne!(copy, source);
-        let forked = Session::open_exclusive(&copy).unwrap();
-        // A new log of its own: new id, the asking panel's cwd, and the name
-        // it was given — not the source's, which would leave two alike rows.
-        assert_ne!(forked.id(), session.id());
-        assert_eq!(forked.header().cwd, PathBuf::from("/other"));
-        assert_eq!(forked.name(), Some("keep me (2)"));
-        // The conversation came across whole, entries and ids included.
-        assert_eq!(forked.current_connection().as_deref(), Some("cloud"));
-        // The copy's leaf is the name entry it was given, hanging off the
-        // source's leaf: what came across keeps its ids and its shape.
-        assert_eq!(forked.entries().len(), session.entries().len() + 1);
-        let names: Vec<&str> = forked
-            .entries()
-            .iter()
-            .rev()
-            .filter_map(|e| match &e.kind {
-                EntryKind::SessionName { name } => Some(name.as_str()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(names, ["keep me (2)", "keep me"]);
-        let texts: Vec<String> = forked
-            .context_messages()
-            .iter()
-            .map(|m| match m {
-                Message::User(u) => u.plain_text(),
-                Message::Assistant(a) => a.plain_text(),
-                Message::ToolResult(_) => String::new(),
-            })
-            .collect();
-        assert_eq!(texts, ["one", "a"]);
-
-        // Writing to one log leaves the other where it was: the source is
-        // still claimed by this panel and still holds two messages.
-        assert!(Session::is_open(&source));
-        session
-            .append_message(&Message::User(UserMessage::text("later")))
-            .unwrap();
-        assert_eq!(Session::open(&copy).unwrap().context_messages().len(), 2);
-        assert_eq!(Session::open(&source).unwrap().context_messages().len(), 3);
-    }
-
-    #[test]
-    fn a_fork_takes_the_current_branch_only() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/w")).unwrap();
-        let keep = session
-            .append_message(&Message::User(UserMessage::text("keep")))
-            .unwrap();
-        session
-            .append_message(&Message::Assistant(text_reply("a")))
-            .unwrap();
-        session.rewind_to(Some(&keep)).unwrap();
-
-        let forked = Session::open(&session.fork(Path::new("/w"), None).unwrap()).unwrap();
-        let texts: Vec<String> = forked
-            .context_messages()
-            .iter()
-            .map(|m| match m {
-                Message::User(u) => u.plain_text(),
-                Message::Assistant(a) => a.plain_text(),
-                Message::ToolResult(_) => String::new(),
-            })
-            .collect();
-        assert_eq!(texts, ["keep"]);
-    }
-
-    #[test]
-    fn a_move_refiles_the_whole_log_under_the_new_cwd_and_removes_the_old_one() {
-        let root = tempfile::tempdir().unwrap();
-        let mut session = Session::create(&root.path().join("a"), Path::new("/a")).unwrap();
-        session.append_connection_change("cloud").unwrap();
-        session.set_name("named").unwrap();
-        let source = session.path().to_path_buf();
-        let other = root.path().join("b");
-
-        let moved = session.move_into(&other, Path::new("/b")).unwrap();
-        assert_eq!(moved, other.join(source.file_name().unwrap()));
-        assert!(!source.exists());
-        let reopened = Session::open(&moved).unwrap();
-        assert_eq!(reopened.id(), session.id());
-        assert_eq!(reopened.header().cwd, PathBuf::from("/b"));
-        assert_eq!(reopened.current_connection().as_deref(), Some("cloud"));
-        assert_eq!(reopened.name(), Some("named"));
-    }
-
-    #[test]
-    fn a_rewind_drops_the_undone_messages_from_the_branch_and_survives_reopen() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session = Session::create(dir.path(), Path::new("/work")).unwrap();
-        session
-            .append_message(&Message::User(UserMessage::text("one")))
-            .unwrap();
-        let keep = session
-            .append_message(&Message::Assistant(text_reply("a")))
-            .unwrap();
-        session
-            .append_message(&Message::User(UserMessage::text("two")))
-            .unwrap();
-        session
-            .append_message(&Message::Assistant(text_reply("b")))
-            .unwrap();
-        session.rewind_to(Some(&keep)).unwrap();
-        assert_eq!(session.context_messages().len(), 2);
-        session
-            .append_message(&Message::User(UserMessage::text("three")))
-            .unwrap();
-        let reopened = Session::open(session.path()).unwrap();
-        let texts: Vec<String> = reopened
-            .context_messages()
-            .iter()
-            .map(|m| match m {
-                Message::User(u) => u.plain_text(),
-                Message::Assistant(a) => a.plain_text(),
-                Message::ToolResult(_) => String::new(),
-            })
-            .collect();
-        assert_eq!(texts, ["one", "a", "three"]);
-        assert!(session.rewind_to(Some("missing")).is_err());
-    }
-}
 #[cfg(test)]
 mod lock_tests {
     use super::*;
@@ -3329,6 +2453,33 @@ mod lock_tests {
         drop(session);
         assert!(!Session::is_open(&path));
         assert_ne!(Session::open_generation(), claimed);
+    }
+
+    /// The checklist reads back as last logged; an undo goes back past it.
+    #[test]
+    fn the_checklist_reads_back_from_the_log() {
+        use crate::checklist::ChecklistStatus;
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = Session::create(dir.path(), Path::new("/work")).unwrap();
+        assert!(session.checklist().is_empty());
+        session
+            .append_message(&Message::User(UserMessage::text("one")))
+            .unwrap();
+        let first = vec![ChecklistItem::new("step", ChecklistStatus::Pending)];
+        session.append_checklist(&first).unwrap();
+        let undo = session.undo_point().map(str::to_string);
+        session
+            .append_message(&Message::User(UserMessage::text("two")))
+            .unwrap();
+        session
+            .append_checklist(&[ChecklistItem::new("step", ChecklistStatus::Done)])
+            .unwrap();
+        let reopened = Session::open(session.path()).unwrap();
+        assert_eq!(reopened.checklist()[0].status, ChecklistStatus::Done);
+        session.rewind_to(undo.as_deref()).unwrap();
+        assert_eq!(session.checklist(), first);
+        session.append_checklist(&[]).unwrap();
+        assert!(session.checklist().is_empty());
     }
 
     /// The context's fill reads back from the latest that tells it: an

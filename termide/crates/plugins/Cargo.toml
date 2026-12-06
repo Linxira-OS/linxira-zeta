@@ -2,10 +2,12 @@
 name = "termide-plugins"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "termide plugins: global programs run beside the editor, spoken to over JSON-RPC on stdio"
+publish = false
 
 [dependencies]
 log.workspace = true

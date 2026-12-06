@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
-# Build the synthetic project every screenshot shows, under /tmp/demo.
+# Build the synthetic project every screenshot shows, under /tmp/demo (or
+# $DEMO_ROOT: tools/tui-harness builds it in a scratch directory on the host).
 # Everything here is invented: names, data, history, author. Runs inside the
 # recording container only; the dates are fixed so each run is identical.
 set -euo pipefail
 
-ROOT=/tmp/demo
+ROOT=${DEMO_ROOT:-/tmp/demo}
 PROJECT=$ROOT/inventory
 rm -rf "$ROOT"
 mkdir -p "$PROJECT"
 cd "$PROJECT"
+
+# `sed -i` in the form both GNU and BSD (macOS) sed accept.
+sedi() {
+    sed -i.orig "$1" "$2" && rm "$2.orig"
+}
 
 commit() {
     # commit <iso-date> <message>
@@ -278,6 +284,38 @@ INSERT INTO orders (store, sku, quantity, status, created_at) VALUES
  ('north','PL-6020',15,'ordered','2026-09-26 06:01'),
  ('east','PT-2210',16,'draft','2026-09-27 06:00');
 EOF
+# A stock count exported from the stores, for the CSV table viewer.
+python3 - <<'PY'
+import csv
+items = [
+    ("HX-1001", "Hex bolt M8x40 (box of 50)", "Fasteners", 7.90, 20),
+    ("HX-1002", "Wing nut M8 (box of 100)", "Fasteners", 5.40, 25),
+    ("HX-1040", "Wood screw 4x50 (box of 200)", "Fasteners", 9.80, 30),
+    ("PT-2210", "Exterior paint, white 5 l", "Paint", 39.00, 8),
+    ("PT-2211", "Exterior paint, slate 5 l", "Paint", 41.50, 6),
+    ("PT-2300", "Primer, universal 2.5 l", "Paint", 18.20, 10),
+    ("TL-3105", "Cordless drill 18 V", "Tools", 129.00, 4),
+    ("TL-3120", "Impact driver 18 V", "Tools", 149.00, 3),
+    ("TL-3300", "Spirit level 60 cm", "Tools", 17.50, 6),
+    ("GD-4001", "Garden hose 25 m", "Garden", 34.90, 5),
+    ("GD-4010", "Pruning shears", "Garden", 21.00, 8),
+    ("EL-5002", "Extension cord 10 m", "Electrical", 16.40, 12),
+    ("EL-5050", "LED bulb E27 9 W (4-pack)", "Electrical", 11.90, 24),
+    ("PL-6007", "PVC pipe 32 mm x 2 m", "Plumbing", 6.30, 15),
+    ("PL-6020", 'Ball valve 1/2"', "Plumbing", 8.70, 10),
+]
+stores = [("north", "22:00"), ("east", "21:30"), ("south", "22:15"), ("west", "21:45")]
+with open("data/stock-count.csv", "w", newline="") as out:
+    writer = csv.writer(out)
+    writer.writerow(["store", "sku", "item", "category", "on_hand",
+                     "reorder_point", "unit_price", "stock_value", "counted_at"])
+    for s, (store, time) in enumerate(stores):
+        for i, (sku, name, category, price, reorder) in enumerate(items):
+            on_hand = (i * 17 + s * 29 + 7) % 61
+            writer.writerow([store, sku, name, category, on_hand, reorder,
+                             f"{price:.2f}", f"{on_hand * price:.2f}",
+                             f"2026-09-26 {time}"])
+PY
 git add -A
 commit "2026-08-05T14:40:00Z" "Add sample SQLite database"
 
@@ -388,13 +426,13 @@ git branch feature/csv-export
 git worktree add -q "$ROOT/inventory-csv-export" feature/csv-export
 (
     cd "$ROOT/inventory-csv-export"
-    sed -i 's/^def to_csv(rows: list\[tuple\]) -> str:/def to_csv(rows: list[tuple], delimiter: str = ",") -> str:/' inventory/report.py
-    sed -i 's/    writer = csv.writer(buffer)/    writer = csv.writer(buffer, delimiter=delimiter)/' inventory/report.py
+    sedi 's/^def to_csv(rows: list\[tuple\]) -> str:/def to_csv(rows: list[tuple], delimiter: str = ",") -> str:/' inventory/report.py
+    sedi 's/    writer = csv.writer(buffer)/    writer = csv.writer(buffer, delimiter=delimiter)/' inventory/report.py
     git add -A
     commit "2026-09-10T13:15:00Z" "Allow a custom CSV delimiter"
 )
 
-sed -i 's/__version__ = "0.4.0"/__version__ = "0.4.1"/' inventory/__init__.py
+sedi 's/__version__ = "0.4.0"/__version__ = "0.4.1"/' inventory/__init__.py
 git add -A
 commit "2026-09-15T17:02:00Z" "Release 0.4.1"
 GIT_COMMITTER_DATE="2026-09-15T17:02:00Z" git tag -a v0.4.1 -m "0.4.1"
@@ -411,7 +449,7 @@ def low_stock(items: list[Item], ratio: float = 0.25) -> list[Item]:
     """Items at or below `ratio` of their reorder point."""
     return [item for item in items if item.on_hand <= item.reorder_point * ratio]
 EOF
-sed -i 's/Stock levels are counted nightly; the report runs at 06:00 UTC./Stock levels are counted nightly at 22:00; the report runs at 06:00 UTC./' README.md
+sedi 's/Stock levels are counted nightly; the report runs at 06:00 UTC./Stock levels are counted nightly at 22:00; the report runs at 06:00 UTC./' README.md
 git add README.md
 cat > inventory/suppliers.py <<'EOF'
 SUPPLIERS = {
@@ -424,9 +462,15 @@ EOF
 # Fixed timestamps, so the file manager shows the same dates on every run.
 # libfaketime shifts the times stat() reports by the fake clock's offset but
 # leaves utimensat() alone, so stamp each file with the target minus it.
-offset=$(( $(date +%s) - $(LD_PRELOAD= date +%s) ))
-stamp=$(( $(date -d "2026-09-27 09:58:00" +%s) - offset ))
-find "$ROOT" -path '*/.git/*' -prune -o -exec touch -h -d "@$stamp" {} +
+# BSD date has no -d and there is no fake clock outside the container: a
+# host run stamps the target time as it is.
+if date -d @0 >/dev/null 2>&1; then
+    offset=$(( $(date +%s) - $(LD_PRELOAD= date +%s) ))
+    stamp=$(( $(date -d "2026-09-27 09:58:00" +%s) - offset ))
+    find "$ROOT" -path '*/.git/*' -prune -o -exec touch -h -d "@$stamp" {} +
+else
+    find "$ROOT" -path '*/.git/*' -prune -o -exec touch -h -t 202609270958 {} +
+fi
 git status -s >/dev/null  # refresh the index stat cache after the touch
 
 # Named launchers for the demo services, so a process list reads

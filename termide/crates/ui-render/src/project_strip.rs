@@ -2,8 +2,9 @@
 //! the indicators.
 //!
 //! Every button is a bare `name`, kept apart by a dim `" | "` that belongs
-//! to no button of its own. The strip starts two columns after the menu
-//! titles, so it reads as a block of its own. When the
+//! to no button of its own. Each opens the menu of what can be done with its
+//! project, as a menu title opens its dropdown. The strip starts two columns
+//! after the menu titles, so it reads as a block of its own. When the
 //! names do not fit, they lose their start, and the room is shared fairly:
 //! a short name keeps what it needs and the long ones split what is left.
 //! When even cut names do not fit, buttons drop out — the one the user acts
@@ -35,7 +36,7 @@ pub struct ProjectButton {
 pub struct PlacedButton {
     /// Which of the buttons given this is.
     pub index: usize,
-    /// First column of the button.
+    /// First column of the button's label.
     pub x: u16,
     /// The text drawn: the name, after its attention mark when it waits.
     pub label: String,
@@ -131,11 +132,10 @@ fn share(all: &[ProjectButton], buttons: &[usize], avail: usize) -> Option<Vec<u
     )
 }
 
-/// Lay `buttons` out in `width` columns from column `start`. Nothing is
-/// shown for fewer than two projects: one button would only repeat what
-/// the screen shows.
+/// Lay `buttons` out in `width` columns from column `start`. A single
+/// project gets its button too: its menu opens there.
 pub fn fit_project_strip(buttons: &[ProjectButton], start: u16, width: usize) -> ProjectStrip {
-    if buttons.len() < 2 {
+    if buttons.is_empty() {
         return ProjectStrip::default();
     }
     let rank = |i: usize| {
@@ -215,11 +215,24 @@ mod tests {
     }
 
     #[test]
-    fn a_single_project_shows_no_buttons() {
-        assert_eq!(
-            fit_project_strip(&[button("termide")], 0, 80),
-            ProjectStrip::default()
-        );
+    fn no_project_shows_no_buttons() {
+        assert_eq!(fit_project_strip(&[], 0, 80), ProjectStrip::default());
+    }
+
+    /// The current project's button is a bare name like the others, a
+    /// single project's too.
+    #[test]
+    fn the_current_project_is_a_bare_name() {
+        let mut current = button("termide");
+        current.current = true;
+        let strip = fit_project_strip(std::slice::from_ref(&current), 4, 80);
+        assert_eq!(labels(&strip), ["termide"]);
+        assert_eq!(strip.buttons[0].x, 4);
+
+        // 3 for the separator, 6 for the names.
+        let strip = fit_project_strip(&[current, button("web")], 0, 9);
+        assert_eq!(labels(&strip), ["…de", "web"]);
+        assert_eq!(strip.buttons[1].x, 6);
     }
 
     #[test]

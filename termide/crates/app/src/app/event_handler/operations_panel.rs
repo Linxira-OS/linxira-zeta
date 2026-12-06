@@ -54,7 +54,11 @@ impl App {
             // All operations finished — close the panel entirely
             self.state.operations_panel_dirty = false;
             self.state.last_operations_elapsed_redraw = None;
-            self.close_operations_panel();
+            // Nothing else may redraw: a copy cancelled at its first
+            // conflict changes no file.
+            if self.close_operations_panel().is_some() {
+                self.state.needs_redraw = true;
+            }
             return;
         }
         self.state.operations_panel_dirty = true;
@@ -82,9 +86,8 @@ impl App {
         // Find operations panel and update its data
         for group in &mut self.layout_manager.panel_groups {
             for panel in group.panels_mut() {
-                if let Some(ops_panel) = panel
-                    .as_any_mut()
-                    .downcast_mut::<termide_panel_operations::OperationsPanel>()
+                if let Some(ops_panel) =
+                    panel.downcast_mut::<termide_panel_operations::OperationsPanel>()
                 {
                     let ops_list = self.state.operations_list();
                     ops_panel.update_operations(&ops_list, &self.project_root);
@@ -154,7 +157,7 @@ impl App {
         self.state.needs_redraw = true;
     }
 
-    /// Handle CancelOperation event - cancel an operation
+    /// Cancel an operation, once the user confirmed it.
     pub(in crate::app) fn event_cancel_operation(&mut self, op_id: termide_file_ops::OperationId) {
         // Check if this is a command operation (not managed by OperationManager)
         if let Some(op) = self.state.active_operations.get(&op_id) {
@@ -240,9 +243,8 @@ impl App {
         // Find the operations panel, update its data and select the operation
         for group in self.layout_manager.panel_groups.iter_mut() {
             for panel in group.panels_mut().iter_mut() {
-                if let Some(ops_panel) = panel
-                    .as_any_mut()
-                    .downcast_mut::<termide_panel_operations::OperationsPanel>()
+                if let Some(ops_panel) =
+                    panel.downcast_mut::<termide_panel_operations::OperationsPanel>()
                 {
                     // Update operations snapshot
                     let ops_list = self.state.operations_list();

@@ -2,10 +2,12 @@
 name = "termide-lsp"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Language Server Protocol integration for termide"
+publish = false
 
 [dependencies]
 anyhow.workspace = true
@@ -14,8 +16,9 @@ glob.workspace = true
 log.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
-lsp-types = "0.97"
-url = "2"
+lsp-types.workspace = true
+url.workspace = true
+termide-fsutil = { path = "../fsutil" }
 
 [dev-dependencies]
 tempfile.workspace = true

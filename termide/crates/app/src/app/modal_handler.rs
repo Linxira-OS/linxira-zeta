@@ -77,18 +77,31 @@ impl App {
 
             // If modal window returned result, handle it
             if let Some(result) = modal_result {
+                if matches!(modal, ActiveModal::Usage(_)) {
+                    return self.finish_usage(result);
+                }
+                if matches!(modal, ActiveModal::Help(_)) {
+                    self.finish_help();
+                    return Ok(());
+                }
+                let result = conflict_dismissal_as_cancel(modal, result);
                 // Check modal type before taking state references
                 let is_rename_pattern = matches!(modal, ActiveModal::RenamePattern(_));
 
                 // Handle cancellation from RenamePattern - return to ConflictModal
                 if is_rename_pattern && matches!(result, ModalResult::Cancelled) {
                     // Take operation from pending action and return to ConflictModal
-                    #[allow(clippy::collapsible_match)]
-                    if let Some(action) = self.state.take_pending_action() {
-                        if let termide_state::PendingAction::RenameWithPattern {
+                    match self.state.take_pending_action() {
+                        // A running worker still waits: asked again, not left.
+                        Some(termide_state::PendingAction::RenameOperationConflict {
+                            conflict,
+                        }) => {
+                            self.ask_worker_conflict(conflict, None);
+                            return Ok(());
+                        }
+                        Some(termide_state::PendingAction::RenameWithPattern {
                             operation, ..
-                        } = action
-                        {
+                        }) => {
                             use termide_modal::ConflictModal;
 
                             if let Some(source) = operation.current_source() {
@@ -114,6 +127,7 @@ impl App {
                                 return Ok(());
                             }
                         }
+                        _ => {}
                     }
                 }
 
@@ -153,9 +167,17 @@ impl App {
                                 return Ok(());
                             }
                             PendingAction::DeleteProject { from, .. }
-                            | PendingAction::CloseProject { from, .. } => {
+                            | PendingAction::CloseProject { from, .. }
+                            | PendingAction::TransferProject { from, .. }
+                            | PendingAction::RelinkProject { from, .. }
+                            | PendingAction::ConfirmProjectMove { from, .. } => {
                                 self.state.close_modal();
                                 self.return_to_projects(from)?;
+                                return Ok(());
+                            }
+                            PendingAction::RelinkSessions { .. } => {
+                                self.state.close_modal();
+                                self.reopen_ai_menu(termide_state::AiSection::Sessions);
                                 return Ok(());
                             }
                             PendingAction::Vault => {
@@ -176,6 +198,10 @@ impl App {
                             // Settings save as they change; closing is all
                             // that is left of them.
                             PendingAction::Settings => {}
+                            // Declined: the edits stay unsaved in the editor.
+                            PendingAction::OverwriteRemoteSave { .. } => {}
+                            // Dismissed: the panel stays on its last listing.
+                            PendingAction::ConnectionLost { .. } => {}
                             other => self.state.pending_action = Some(other),
                         }
                     }
@@ -200,6 +226,7 @@ impl App {
         self.deliver_checklist_presses();
         self.flush_settings_save();
         self.try_apply_permissions_live();
+        self.fill_usage();
         Ok(())
     }
 
@@ -220,7 +247,7 @@ impl App {
         if pressed.is_empty() {
             return;
         }
-        if let Some(panel) = self.layout_manager.active_panel_mut() {
+        if let Some(panel) = self.asking_panel_mut() {
             for id in pressed {
                 panel.handle_command(termide_core::PanelCommand::ChecklistButton {
                     action: action.clone(),
@@ -229,6 +256,17 @@ impl App {
             }
         }
         self.state.needs_redraw = true;
+    }
+
+    /// The panel a panel prompt (input, selection, checklist, confirmation)
+    /// came from: a view shown over the layout when one is up — it has the
+    /// keys — else the focused panel.
+    fn asking_panel_mut(&mut self) -> Option<&mut Box<dyn termide_core::Panel>> {
+        if self.layout_manager.overlay.is_some() {
+            self.layout_manager.overlay.as_mut()
+        } else {
+            self.layout_manager.active_panel_mut()
+        }
     }
 
     /// Hand a bracketed paste to the open modal; `false` when none is open
@@ -256,6 +294,14 @@ impl App {
 
             // If modal window returned result, handle it
             if let Some(result) = modal_result {
+                if matches!(modal, termide_modal::ActiveModal::Usage(_)) {
+                    return self.finish_usage(result);
+                }
+                if matches!(modal, termide_modal::ActiveModal::Help(_)) {
+                    self.finish_help();
+                    return Ok(());
+                }
+                let result = conflict_dismissal_as_cancel(modal, result);
                 // Check if this is a git push/pull action that should keep modal open
                 if self.handle_git_push_pull_from_modal(&result)? {
                     return Ok(());
@@ -296,29 +342,44 @@ impl App {
         self.deliver_checklist_presses();
         self.flush_settings_save();
         self.try_apply_permissions_live();
+        self.fill_usage();
         Ok(())
     }
 
-    /// Route the dead-remote-session recovery dialog's button to the active
-    /// file manager (reconnect / open local) or close the panel. Plain VFS
-    /// "OK" modals return id "ok" and fall through to the no-op arm.
-    fn handle_vfs_message_action(&mut self, value: Box<dyn std::any::Any>) {
+    /// Answer the connection-lost dialog `ticket` on the file manager that
+    /// raised it: a dialog that waited behind another may be answered after
+    /// the focus moved to another panel. When that panel is gone the answer
+    /// has nothing to act on, and no other panel is reconnected or closed
+    /// in its place.
+    fn handle_connection_lost_answer(&mut self, ticket: u64, value: termide_modal::ModalOutput) {
         use termide_modal::InfoActionResult;
-        let Some(InfoActionResult::Action(id)) = value.downcast_ref::<InfoActionResult>() else {
+        let Some(InfoActionResult::Action(id)) = value.get::<InfoActionResult>() else {
             return;
         };
+        let asked = |panel: &dyn termide_core::Panel| {
+            panel
+                .downcast_ref::<termide_panel_file_manager::FileManager>()
+                .is_some_and(|fm| fm.raised_connection_question(ticket))
+        };
         match id.as_str() {
-            "reconnect" => {
-                if let Some(fm) = self.active_file_manager_mut() {
+            "reconnect" | "go_local" => {
+                let Some(fm) = self
+                    .layout_manager
+                    .iter_all_panels_mut()
+                    .filter_map(|panel| panel.as_file_manager_mut())
+                    .find(|fm| fm.raised_connection_question(ticket))
+                else {
+                    return;
+                };
+                if id == "reconnect" {
                     fm.reconnect_remote();
-                }
-            }
-            "go_local" => {
-                if let Some(fm) = self.active_file_manager_mut() {
+                } else {
                     fm.switch_to_local_home();
                 }
             }
-            "close" => self.close_panel_at_index(),
+            "close" if self.layout_manager.focus_panel_where(asked) => {
+                self.close_panel_at_index();
+            }
             _ => {}
         }
     }
@@ -357,7 +418,7 @@ impl App {
     }
 
     /// Handle modal window result
-    pub(super) fn handle_modal_result(&mut self, value: Box<dyn std::any::Any>) -> Result<()> {
+    pub(super) fn handle_modal_result(&mut self, value: termide_modal::ModalOutput) -> Result<()> {
         use termide_state::PendingAction;
 
         if let Some(action) = self.state.take_pending_action() {
@@ -365,8 +426,8 @@ impl App {
                 PendingAction::PanelChecklist { action } => {
                     // Like a selection, to the focused panel that raised it;
                     // cancelling changes nothing.
-                    if let Some(outcome) = value.downcast_ref::<termide_core::ChecklistOutcome>() {
-                        if let Some(panel) = self.layout_manager.active_panel_mut() {
+                    if let Some(outcome) = value.get::<termide_core::ChecklistOutcome>() {
+                        if let Some(panel) = self.asking_panel_mut() {
                             panel.handle_command(termide_core::PanelCommand::ChecklistDone {
                                 action,
                                 checked: outcome.checked.clone(),
@@ -382,10 +443,10 @@ impl App {
                     // first that happens to handle it, so with several panels of
                     // the same kind open the answer lands where it was asked.
                     if let Some(index) = value
-                        .downcast_ref::<Vec<usize>>()
+                        .get::<Vec<usize>>()
                         .and_then(|picked| picked.first().copied())
                     {
-                        if let Some(panel) = self.layout_manager.active_panel_mut() {
+                        if let Some(panel) = self.asking_panel_mut() {
                             panel.handle_command(termide_core::PanelCommand::SelectionMade {
                                 action,
                                 index,
@@ -399,8 +460,8 @@ impl App {
                     // prompt (e.g. renaming a session), not the first panel that
                     // recognises the action — otherwise, with several agent
                     // panels open, the wrong session would be renamed.
-                    if let Some(text) = value.downcast_ref::<String>() {
-                        if let Some(panel) = self.layout_manager.active_panel_mut() {
+                    if let Some(text) = value.get::<String>() {
+                        if let Some(panel) = self.asking_panel_mut() {
                             panel.handle_command(termide_core::PanelCommand::InputSubmitted {
                                 action,
                                 text: text.clone(),
@@ -413,13 +474,8 @@ impl App {
                     // Only an accepted confirmation reaches the panel; on cancel
                     // it stays as it was. As with the input and selection
                     // prompts, deliver to the focused panel that raised it.
-                    if value.downcast_ref::<bool>().copied().unwrap_or(false) {
-                        // A view shown over the layout raised it if one is up.
-                        let panel = match self.layout_manager.overlay.as_mut() {
-                            Some(overlay) => Some(overlay),
-                            None => self.layout_manager.active_panel_mut(),
-                        };
-                        if let Some(panel) = panel {
+                    if value.get::<bool>().copied().unwrap_or(false) {
+                        if let Some(panel) = self.asking_panel_mut() {
                             panel.handle_command(termide_core::PanelCommand::Confirmed { action });
                         }
                         self.state.needs_redraw = true;
@@ -432,13 +488,16 @@ impl App {
                     self.handle_view_path(base_dir, value)?;
                 }
                 PendingAction::Vault => {
-                    self.vault_prompt_confirmed(value.as_ref());
+                    self.vault_prompt_confirmed(&value);
                 }
                 PendingAction::CreateDirectory { directory } => {
                     self.handle_create_directory(directory, value)?;
                 }
                 PendingAction::DeletePath { paths } => {
-                    self.handle_delete_path(paths, value)?;
+                    self.handle_delete_path(paths, value, false)?;
+                }
+                PendingAction::TrashPath { paths } => {
+                    self.handle_delete_path(paths, value, true)?;
                 }
                 PendingAction::DeleteRemotePath { paths, vfs_manager } => {
                     self.handle_delete_remote_path(paths, vfs_manager, value)?;
@@ -450,7 +509,7 @@ impl App {
                     // when cancel arrived before any byte hit the
                     // server) go to the log instead of a modal so
                     // the user isn't bothered with an expected outcome.
-                    if value.downcast_ref::<bool>().copied().unwrap_or(false) {
+                    if value.get::<bool>().copied().unwrap_or(false) {
                         let op = vfs_manager.delete(&path);
                         match op.recv() {
                             Ok(()) => log::info!(
@@ -480,12 +539,17 @@ impl App {
                 PendingAction::SaveContentAs { directory, content } => {
                     self.handle_save_content_as(directory, content, value)?;
                 }
+                PendingAction::ConfirmSaveFileAs { path, executable } => {
+                    self.handle_confirm_save_file_as(path, executable, value)?;
+                }
+                PendingAction::ConfirmSaveContentAs { path, content } => {
+                    self.handle_confirm_save_content_as(path, content, value)?;
+                }
                 PendingAction::SaveBinary => {
-                    if value.downcast_ref::<bool>().copied().unwrap_or(false) {
+                    if value.get::<bool>().copied().unwrap_or(false) {
                         if let Some(panel) = self.layout_manager.active_panel_mut() {
-                            if let Some(bin) = panel
-                                .as_any_mut()
-                                .downcast_mut::<termide_panel_binary::BinaryPanel>()
+                            if let Some(bin) =
+                                panel.downcast_mut::<termide_panel_binary::BinaryPanel>()
                             {
                                 match bin.save() {
                                     Ok(Some(bak)) => {
@@ -493,10 +557,14 @@ impl App {
                                             .file_name()
                                             .map(|n| n.to_string_lossy().into_owned())
                                             .unwrap_or_default();
-                                        self.state.set_info(format!("Saved (backup: {name})"))
+                                        self.state.set_info(
+                                            termide_i18n::t().status_saved_backup_fmt(&name),
+                                        )
                                     }
                                     Ok(None) => {}
-                                    Err(e) => self.show_error_modal(format!("Save failed: {e}")),
+                                    Err(e) => self.show_error_modal(
+                                        termide_i18n::t().status_error_save(&e.to_string()),
+                                    ),
                                 }
                             }
                         }
@@ -509,7 +577,7 @@ impl App {
                     self.handle_close_editor_with_save(value)?;
                 }
                 PendingAction::StopEditing { path } => {
-                    if let Some(&choice) = value.downcast_ref::<usize>() {
+                    if let Some(&choice) = value.get::<usize>() {
                         self.stop_editing(&path, choice);
                     }
                 }
@@ -518,6 +586,15 @@ impl App {
                 }
                 PendingAction::CloseEditorConflict => {
                     self.handle_close_editor_conflict(value)?;
+                }
+                PendingAction::OverwriteRemoteSave {
+                    editor_path,
+                    server_mtime,
+                    close_after,
+                } => {
+                    if value.get::<bool>().copied().unwrap_or(false) {
+                        self.overwrite_remote_save(editor_path, server_mtime, close_after);
+                    }
                 }
                 PendingAction::CopyPath {
                     sources,
@@ -542,8 +619,7 @@ impl App {
                     // gone. Only on a confirmed Yes: cancelling keeps the cut
                     // alive, and only for a matching list, so renaming an
                     // unrelated file does not drop a live cut.
-                    if *value.downcast_ref::<bool>().unwrap_or(&false)
-                        && termide_clipboard::is_cut(&sources)
+                    if *value.get::<bool>().unwrap_or(&false) && termide_clipboard::is_cut(&sources)
                     {
                         termide_clipboard::clear_cut();
                     }
@@ -562,21 +638,36 @@ impl App {
                     self.handle_unpack_password(plan, value)?;
                 }
                 PendingAction::SelectByMask { select } => {
-                    if let Some(mask) = value.downcast_ref::<String>() {
+                    if let Some(mask) = value.get::<String>() {
                         if let Some(fm) = self.active_file_manager_mut() {
                             fm.apply_selection_mask(mask, select);
                         }
                     }
                 }
                 PendingAction::ArchivePassword { archive } => {
-                    if let Some(password) = value.downcast_ref::<String>() {
-                        if let Some(fm) = self.active_file_manager_mut() {
+                    if let Some(password) = value.get::<String>() {
+                        // To the panel that asked: a question that waited
+                        // behind another may show after the focus moved.
+                        let asker = self
+                            .layout_manager
+                            .iter_all_panels_mut()
+                            .filter_map(|panel| panel.as_file_manager_mut())
+                            .position(|fm| fm.awaits_archive_password(&archive));
+                        let fm = match asker {
+                            Some(at) => self
+                                .layout_manager
+                                .iter_all_panels_mut()
+                                .filter_map(|panel| panel.as_file_manager_mut())
+                                .nth(at),
+                            None => self.active_file_manager_mut(),
+                        };
+                        if let Some(fm) = fm {
                             fm.open_archive_with_password(archive, password.clone());
                         }
                     }
                 }
                 PendingAction::HostKey { url, fingerprint } => {
-                    self.answer_host_key(&url, &fingerprint, host_key_answer(&*value));
+                    self.answer_host_key(&url, &fingerprint, host_key_answer(&value));
                 }
                 PendingAction::BatchFileOperation { operation } => {
                     self.process_batch_operation(operation);
@@ -587,11 +678,12 @@ impl App {
                 PendingAction::RenameWithPattern {
                     operation,
                     original_name,
+                    all,
                 } => {
-                    self.handle_rename_with_pattern(operation, original_name, value)?;
+                    self.handle_rename_with_pattern(operation, original_name, all, value)?;
                 }
                 PendingAction::ChangeEditorTabSize => {
-                    if let Some(text) = value.downcast_ref::<String>() {
+                    if let Some(text) = value.get::<String>() {
                         if let Ok(n) = text.trim().parse::<usize>() {
                             let n = n.clamp(1, 16);
                             if let Some(panel) = self.layout_manager.active_panel_mut() {
@@ -603,7 +695,7 @@ impl App {
                     }
                 }
                 PendingAction::GotoLine => {
-                    if let Some(text) = value.downcast_ref::<String>() {
+                    if let Some(text) = value.get::<String>() {
                         // Accept "line" or "line:column" (1-based, matching the
                         // status-bar Pos display).
                         let raw = text.trim();
@@ -627,7 +719,7 @@ impl App {
                     // this match checks that bool and this one did not, so a
                     // quit the user refused — or an answer from any other modal
                     // — ended the application.
-                    if quit_is_confirmed(&*value) {
+                    if quit_is_confirmed(&value) {
                         self.state.quit();
                     }
                 }
@@ -635,18 +727,31 @@ impl App {
                 PendingAction::Settings => {}
                 PendingAction::CancelOperation(op_id) => {
                     // User confirmed cancelling the background operation.
-                    if value.downcast_ref::<bool>().copied().unwrap_or(false) {
+                    if value.get::<bool>().copied().unwrap_or(false) {
                         self.event_cancel_operation(op_id);
                     }
                 }
                 PendingAction::ReplaceInContent { replace_with } => {
                     // User confirmed replacing all content-search matches.
-                    if value.downcast_ref::<bool>().copied().unwrap_or(false) {
+                    if value.get::<bool>().copied().unwrap_or(false) {
                         if let Some(fm) = self.active_file_manager_mut() {
-                            let (files, count) = fm.replace_all_in_content_results(&replace_with);
+                            let outcome = fm.replace_all_in_content_results(&replace_with);
                             fm.close_file_search();
                             let t = termide_i18n::t();
-                            let lines = vec![(String::new(), t.replace_done_fmt(count, files))];
+                            let mut lines = vec![(
+                                String::new(),
+                                t.replace_done_fmt(outcome.occurrences, outcome.files),
+                            )];
+                            if let Some((path, error)) = outcome.failed.first() {
+                                lines.push((
+                                    String::new(),
+                                    t.replace_failed_fmt(
+                                        outcome.failed.len(),
+                                        &path.display().to_string(),
+                                        error,
+                                    ),
+                                ));
+                            }
                             let modal =
                                 termide_modal::InfoModal::new(t.replace_done_title(), lines);
                             self.state.active_modal =
@@ -658,8 +763,23 @@ impl App {
                     self.handle_switch_project(value)?;
                 }
                 PendingAction::CloseProject { root, from } => {
-                    if value.downcast_ref::<bool>().copied().unwrap_or(false) {
+                    if value.get::<bool>().copied().unwrap_or(false) {
                         self.close_project(&root, from)?;
+                    } else {
+                        self.return_to_projects(from)?;
+                    }
+                }
+                PendingAction::TransferProject { root, copy, from } => {
+                    match value.get::<String>().cloned() {
+                        Some(input) => {
+                            self.handle_transfer_project_input(root, copy, &input, from)?
+                        }
+                        None => self.return_to_projects(from)?,
+                    }
+                }
+                PendingAction::ConfirmProjectMove { root, target, from } => {
+                    if value.get::<bool>().copied().unwrap_or(false) {
+                        self.start_project_transfer(root, target, false)?;
                     } else {
                         self.return_to_projects(from)?;
                     }
@@ -668,10 +788,16 @@ impl App {
                     self.handle_new_project_result(value)?;
                 }
                 PendingAction::DeleteProject { path, from } => {
-                    if value.downcast_ref::<bool>().copied().unwrap_or(false) {
-                        self.handle_delete_project(&path, from)?;
-                    } else {
-                        self.return_to_projects(from)?;
+                    // A confirmation when the project has no agent sessions,
+                    // else a choice: with them, without them, or cancel.
+                    let sessions = match (value.get::<bool>(), value.get::<usize>()) {
+                        (Some(true), _) | (_, Some(1)) => Some(false),
+                        (_, Some(0)) => Some(true),
+                        _ => None,
+                    };
+                    match sessions {
+                        Some(sessions) => self.handle_delete_project(&path, sessions, from)?,
+                        None => self.return_to_projects(from)?,
                     }
                 }
                 PendingAction::DeleteBookmark {
@@ -680,16 +806,15 @@ impl App {
                     group,
                     selected,
                 } => {
-                    if value.downcast_ref::<bool>().copied().unwrap_or(false) {
+                    if value.get::<bool>().copied().unwrap_or(false) {
                         if is_project {
                             if let Some(ref mut proj) = self.state.project_bookmarks {
                                 proj.remove_in_group(&path, group.as_deref());
                                 let proj_dir = self.state.project_root.join(".termide");
                                 if let Err(e) = proj.save_to_dir(&proj_dir) {
-                                    log::error!(
-                                        "Failed to save project bookmarks to {}: {}",
-                                        proj_dir.display(),
-                                        e
+                                    self.state.set_error(
+                                        termide_i18n::t()
+                                            .bookmarks_save_project_failed_fmt(&e.to_string()),
                                     );
                                 }
                             }
@@ -707,16 +832,15 @@ impl App {
                     is_project,
                     selected,
                 } => {
-                    if value.downcast_ref::<bool>().copied().unwrap_or(false) {
+                    if value.get::<bool>().copied().unwrap_or(false) {
                         if is_project {
                             if let Some(ref mut proj) = self.state.project_bookmarks {
                                 proj.remove_group(&group);
                                 let proj_dir = self.state.project_root.join(".termide");
                                 if let Err(e) = proj.save_to_dir(&proj_dir) {
-                                    log::error!(
-                                        "Failed to save project bookmarks to {}: {}",
-                                        proj_dir.display(),
-                                        e
+                                    self.state.set_error(
+                                        termide_i18n::t()
+                                            .bookmarks_save_project_failed_fmt(&e.to_string()),
                                     );
                                 }
                             }
@@ -736,14 +860,12 @@ impl App {
                 } => {
                     use termide_modal::BookmarkAddResult;
                     let result_group = value
-                        .downcast_ref::<BookmarkAddResult>()
+                        .get::<BookmarkAddResult>()
                         .and_then(|r| r.group.clone());
                     let result_is_project = value
-                        .downcast_ref::<BookmarkAddResult>()
+                        .get::<BookmarkAddResult>()
                         .is_some_and(|r| r.is_project);
-                    let result_path = value
-                        .downcast_ref::<BookmarkAddResult>()
-                        .map(|r| r.path.clone());
+                    let result_path = value.get::<BookmarkAddResult>().map(|r| r.path.clone());
                     if let Some(err) = self.handle_edit_bookmark_result(
                         value,
                         &original_path,
@@ -763,8 +885,17 @@ impl App {
                     }
                     self.reopen_bookmarks_menu(result_group, result_is_project, selected);
                 }
-                PendingAction::ChangeRootPath => {
-                    self.handle_change_root_path_result(value)?;
+                PendingAction::RelinkProject { root, from } => {
+                    match value.get::<std::path::PathBuf>().cloned() {
+                        Some(target) => self.relink_project(root, target, from)?,
+                        None => self.return_to_projects(from)?,
+                    }
+                }
+                PendingAction::RelinkSessions { dir, cwd } => {
+                    match value.get::<std::path::PathBuf>().cloned() {
+                        Some(target) => self.relink_sessions(dir, cwd, target)?,
+                        None => self.reopen_ai_menu(termide_state::AiSection::Sessions),
+                    }
                 }
                 // Navigation actions are handled in key_handler, should not get here
                 PendingAction::NextPanel | PendingAction::PrevPanel => {}
@@ -805,14 +936,12 @@ impl App {
                 PendingAction::AddBookmark { selected, .. } => {
                     use termide_modal::BookmarkAddResult;
                     let result_group = value
-                        .downcast_ref::<BookmarkAddResult>()
+                        .get::<BookmarkAddResult>()
                         .and_then(|r| r.group.clone());
                     let result_is_project = value
-                        .downcast_ref::<BookmarkAddResult>()
+                        .get::<BookmarkAddResult>()
                         .is_some_and(|r| r.is_project);
-                    let result_path = value
-                        .downcast_ref::<BookmarkAddResult>()
-                        .map(|r| r.path.clone());
+                    let result_path = value.get::<BookmarkAddResult>().map(|r| r.path.clone());
                     if let Some(err) = self.handle_add_bookmark_result(value)? {
                         self.show_bookmark_error(&err);
                     } else if let Some(path) = result_path {
@@ -834,8 +963,9 @@ impl App {
                 // VFS message / connection-error recovery dialog. Plain "OK"
                 // modals return id "ok" (ignored); the dead-session dialog
                 // returns reconnect / go_local / close.
-                PendingAction::VfsMessage => {
-                    self.handle_vfs_message_action(value);
+                PendingAction::VfsMessage => {}
+                PendingAction::ConnectionLost { ticket } => {
+                    self.handle_connection_lost_answer(ticket, value);
                 }
                 // Handle cancelled copy/move operation cleanup
                 PendingAction::CancelCopyCleanup {
@@ -859,8 +989,11 @@ impl App {
                     self.handle_follow_symlink(value, &target_path)?;
                 }
                 // Handle conflict resolution for OperationManager operations
-                PendingAction::ResolveOperationConflict { operation_id } => {
-                    self.handle_resolve_operation_conflict(operation_id, value)?;
+                PendingAction::ResolveOperationConflict { conflict, renamed } => {
+                    self.handle_resolve_operation_conflict(conflict, renamed, value);
+                }
+                PendingAction::RenameOperationConflict { conflict } => {
+                    self.handle_rename_operation_conflict(conflict, value);
                 }
                 // LSP rename symbol: user confirmed new name in the input modal
                 PendingAction::LspRenameSymbol {
@@ -884,18 +1017,15 @@ impl App {
                 }
                 // Git stash rename: change message
                 PendingAction::GitStashRename { repo_path, index } => {
-                    if let Some(new_message) = value.downcast_ref::<String>() {
+                    if let Some(new_message) = value.get::<String>() {
                         let new_message = new_message.trim();
                         if !new_message.is_empty() {
-                            match termide_git::stash_rename(&repo_path, index, new_message) {
-                                Ok(()) => {
-                                    self.state.set_info("Stash renamed".to_string());
-                                    self.send_git_update(&repo_path);
-                                }
-                                Err(e) => {
-                                    self.show_error_modal(format!("Stash rename error: {}", e));
-                                }
-                            }
+                            let new_message = new_message.to_string();
+                            self.spawn_git_command(
+                                &repo_path,
+                                crate::state::GitJobKind::StashRename,
+                                move |repo| termide_git::stash_rename(repo, index, &new_message),
+                            );
                         }
                     }
                 }
@@ -909,7 +1039,7 @@ impl App {
                 }
                 PendingAction::CreateCommand => {
                     use termide_modal::CommandConfigResult;
-                    if let Some(result) = value.downcast_ref::<CommandConfigResult>() {
+                    if let Some(result) = value.get::<CommandConfigResult>() {
                         self.handle_command_config_result(result)?;
                     }
                     self.state.cache.commands_registry = None;
@@ -921,7 +1051,7 @@ impl App {
                     ..
                 } => {
                     use termide_modal::CommandConfigResult;
-                    if let Some(result) = value.downcast_ref::<CommandConfigResult>() {
+                    if let Some(result) = value.get::<CommandConfigResult>() {
                         self.handle_edit_command_config_result(command_name, is_project, result)?;
                     }
                 }
@@ -930,24 +1060,34 @@ impl App {
                 }
                 PendingAction::DebugSetup => {
                     use termide_modal::CommandParamsResult;
-                    if let Some(result) = value.downcast_ref::<CommandParamsResult>() {
+                    if let Some(result) = value.get::<CommandParamsResult>() {
                         self.handle_debug_setup(&result.values)?;
                     }
                 }
                 PendingAction::PluginWindow { request } => {
-                    self.answer_plugin_window(request, &*value);
+                    self.answer_plugin_window(request, &value);
                 }
                 PendingAction::ConfirmProjectCommand { command } => {
-                    if value.downcast_ref::<bool>().copied().unwrap_or(false) {
+                    if value.get::<bool>().copied().unwrap_or(false) {
                         // The command as it was shown, not as the file may
                         // read by now.
                         self.approve_shown_command(&command);
                         self.start_command(command)?;
                     }
                 }
+                PendingAction::TrustLanguageWorkspace { lang, root } => {
+                    if value.get::<bool>().copied().unwrap_or(false) {
+                        self.trust_language_workspace(&lang, &root);
+                    }
+                }
+                PendingAction::ApproveProjectCommand { command } => {
+                    if value.get::<bool>().copied().unwrap_or(false) {
+                        self.approve_shown_command(&command);
+                    }
+                }
                 PendingAction::RunCommandWithParams { command } => {
                     use termide_modal::CommandParamsResult;
-                    if let Some(result) = value.downcast_ref::<CommandParamsResult>() {
+                    if let Some(result) = value.get::<CommandParamsResult>() {
                         self.run_command_with_params(&command, &result.values)?;
                     }
                 }
@@ -956,7 +1096,7 @@ impl App {
                     is_project,
                     ..
                 } => {
-                    if value.downcast_ref::<bool>().copied().unwrap_or(false) {
+                    if value.get::<bool>().copied().unwrap_or(false) {
                         let config_dir = if is_project {
                             self.project_root.join(".termide")
                         } else {
@@ -967,7 +1107,10 @@ impl App {
                             termide_config::commands::CommandsMetadata::load(&config_dir);
                         metadata.entries.remove(&command_name);
                         if let Err(e) = metadata.save(&config_dir) {
-                            log::error!("Failed to save commands.toml: {}", e);
+                            self.state.set_error(
+                                termide_i18n::t()
+                                    .settings_save_failed_fmt(&format!("commands.toml: {e}")),
+                            );
                         }
                         self.state.cache.commands_registry = None;
                         self.state.cache.hotkey_table = None;
@@ -981,7 +1124,7 @@ impl App {
                     selected,
                 } => {
                     let mut taken = None;
-                    if let Some(new_name) = value.downcast_ref::<String>() {
+                    if let Some(new_name) = value.get::<String>() {
                         let sanitized = termide_modal::sanitize_filename(new_name.trim());
                         if !sanitized.is_empty() && sanitized != command_name {
                             let config_dir = if is_project {
@@ -998,7 +1141,11 @@ impl App {
                             } else if let Some(entry) = metadata.entries.remove(&command_name) {
                                 metadata.entries.insert(sanitized, entry);
                                 if let Err(e) = metadata.save(&config_dir) {
-                                    log::error!("Failed to save commands.toml: {}", e);
+                                    self.state.set_error(
+                                        termide_i18n::t().settings_save_failed_fmt(&format!(
+                                            "commands.toml: {e}"
+                                        )),
+                                    );
                                 }
                             }
                             self.state.cache.commands_registry = None;
@@ -1016,18 +1163,18 @@ impl App {
                     section,
                     scope_global,
                 } => {
-                    if let Some(name) = value.downcast_ref::<String>() {
+                    if let Some(name) = value.get::<String>() {
                         self.ai_create_item(section, scope_global, name)?;
                     }
                 }
                 PendingAction::AiDelete { section, path } => {
-                    if value.downcast_ref::<bool>().copied().unwrap_or(false) {
+                    if value.get::<bool>().copied().unwrap_or(false) {
                         self.ai_delete_item(section, &path)?;
                         self.reopen_ai_menu(section);
                     }
                 }
                 PendingAction::AiRename { section, path } => {
-                    if let Some(new_name) = value.downcast_ref::<String>() {
+                    if let Some(new_name) = value.get::<String>() {
                         self.ai_rename_item(section, &path, new_name)?;
                     }
                     self.reopen_ai_menu(section);
@@ -1038,7 +1185,7 @@ impl App {
                     is_project,
                     selected,
                 } => {
-                    if let Some(new_name) = value.downcast_ref::<String>() {
+                    if let Some(new_name) = value.get::<String>() {
                         if !new_name.is_empty() {
                             let config = if is_project {
                                 self.state.project_bookmarks.as_mut()
@@ -1050,9 +1197,8 @@ impl App {
                                     bm.description = Some(new_name.clone());
                                 }
                                 if let Err(e) = config.save() {
-                                    log::error!(
-                                        "Failed to save bookmark config after rename: {}",
-                                        e
+                                    self.state.set_error(
+                                        termide_i18n::t().bookmarks_save_failed_fmt(&e.to_string()),
                                     );
                                 }
                             }
@@ -1062,12 +1208,9 @@ impl App {
                 }
                 PendingAction::DbFilter => {
                     use termide_modal::DbFilterResult;
-                    if let Some(result) = value.downcast_ref::<DbFilterResult>() {
+                    if let Some(result) = value.get::<DbFilterResult>() {
                         if let Some(panel) = self.layout_manager.active_panel_mut() {
-                            if let Some(db) = panel
-                                .as_any_mut()
-                                .downcast_mut::<termide_panel_db::DbPanel>()
-                            {
+                            if let Some(db) = panel.downcast_mut::<termide_panel_db::DbPanel>() {
                                 db.apply_filter_result(result.clone());
                             }
                         }
@@ -1080,7 +1223,7 @@ impl App {
                     insert,
                 } => {
                     use termide_modal::DbRowEditResult;
-                    if let Some(result) = value.downcast_ref::<DbRowEditResult>() {
+                    if let Some(result) = value.get::<DbRowEditResult>() {
                         // A copy button reports itself instead of changes; the
                         // formats travelled with the action so no call back into
                         // the panel is needed.
@@ -1100,10 +1243,7 @@ impl App {
                                 }
                             }
                         } else if let Some(panel) = self.layout_manager.active_panel_mut() {
-                            if let Some(db) = panel
-                                .as_any_mut()
-                                .downcast_mut::<termide_panel_db::DbPanel>()
-                            {
+                            if let Some(db) = panel.downcast_mut::<termide_panel_db::DbPanel>() {
                                 db.apply_row_edit(row, result.clone());
                             }
                         }
@@ -1111,15 +1251,12 @@ impl App {
                 }
                 PendingAction::DbConnectionError => {
                     use termide_modal::InfoActionResult;
-                    if let Some(InfoActionResult::Action(id)) =
-                        value.downcast_ref::<InfoActionResult>()
-                    {
+                    if let Some(InfoActionResult::Action(id)) = value.get::<InfoActionResult>() {
                         match id.as_str() {
                             "reconnect" => {
                                 if let Some(panel) = self.layout_manager.active_panel_mut() {
-                                    if let Some(db) = panel
-                                        .as_any_mut()
-                                        .downcast_mut::<termide_panel_db::DbPanel>()
+                                    if let Some(db) =
+                                        panel.downcast_mut::<termide_panel_db::DbPanel>()
                                     {
                                         db.reconnect();
                                     }
@@ -1142,8 +1279,8 @@ impl App {
 /// value means the answer did not come from that confirmation — an
 /// `InfoModal` reports `()` — and quitting on it would end the application
 /// on a keystroke that only dismissed a message.
-fn quit_is_confirmed(value: &dyn std::any::Any) -> bool {
-    value.downcast_ref::<bool>().copied().unwrap_or(false)
+fn quit_is_confirmed(value: &termide_modal::ModalOutput) -> bool {
+    value.get::<bool>().copied().unwrap_or(false)
 }
 
 /// Give a paste to the open modal, if any. An open modal takes the paste
@@ -1159,11 +1296,29 @@ fn paste_into_modal(modal: Option<&mut termide_modal::ActiveModal>, text: &str) 
     }
 }
 
+/// A conflict question closed without an answer (Esc, the close button)
+/// stands for Cancel. Left pending, a batch came straight back to the same
+/// question, and a copy worker waiting on the answer waited forever.
+fn conflict_dismissal_as_cancel(
+    modal: &ActiveModal,
+    result: ModalResult<termide_modal::ModalOutput>,
+) -> ModalResult<termide_modal::ModalOutput> {
+    use termide_modal::{ConflictResolution, ModalPayload};
+    match result {
+        ModalResult::Cancelled if matches!(modal, ActiveModal::Conflict(_)) => {
+            ModalResult::Confirmed(ConflictResolution::Cancel.wrap())
+        }
+        other => other,
+    }
+}
+
 /// The host-key answer a dialog result stands for: the button pressed, and
 /// Cancel for anything else.
-fn host_key_answer(value: &dyn std::any::Any) -> termide_panel_file_manager::HostKeyAnswer {
+fn host_key_answer(
+    value: &termide_modal::ModalOutput,
+) -> termide_panel_file_manager::HostKeyAnswer {
     use termide_panel_file_manager::HostKeyAnswer;
-    match value.downcast_ref::<termide_modal::InfoActionResult>() {
+    match value.get::<termide_modal::InfoActionResult>() {
         Some(termide_modal::InfoActionResult::Action(id)) => HostKeyAnswer::from_action(id),
         _ => HostKeyAnswer::Cancel,
     }
@@ -1188,7 +1343,7 @@ fn dismissed_host_key(
 #[cfg(test)]
 mod tests {
     use super::{dismissed_host_key, host_key_answer, paste_into_modal, quit_is_confirmed};
-    use termide_modal::{ActiveModal, ConfirmModal};
+    use termide_modal::{ActiveModal, ConfirmModal, ModalPayload};
 
     #[test]
     fn an_open_modal_swallows_a_paste_it_has_no_field_for() {
@@ -1217,7 +1372,7 @@ mod tests {
         assert_eq!(url, "sftp://example.com:2222/");
         assert_eq!(fingerprint, "SHA256:abc");
         assert_eq!(answer, HostKeyAnswer::Cancel);
-        assert_eq!(answer, host_key_answer(&()));
+        assert_eq!(answer, host_key_answer(&().wrap()));
 
         // Other actions are left alone.
         assert!(dismissed_host_key(&PendingAction::QuitApplication).is_none());
@@ -1227,16 +1382,43 @@ mod tests {
     fn host_key_buttons_give_their_answers() {
         use termide_modal::InfoActionResult;
         use termide_panel_file_manager::HostKeyAnswer;
-        let pressed = |id: &str| host_key_answer(&InfoActionResult::Action(id.to_string()));
+        let pressed = |id: &str| host_key_answer(&InfoActionResult::Action(id.to_string()).wrap());
         assert_eq!(pressed(HostKeyAnswer::REMEMBER), HostKeyAnswer::Remember);
         assert_eq!(pressed(HostKeyAnswer::ONCE), HostKeyAnswer::Once);
         assert_eq!(pressed(HostKeyAnswer::CANCEL), HostKeyAnswer::Cancel);
     }
 
+    /// Esc on a conflict question answers Cancel; other modals' dismissals
+    /// stay dismissals.
+    #[test]
+    fn a_dismissed_conflict_question_answers_cancel() {
+        use super::conflict_dismissal_as_cancel;
+        use termide_modal::{ConflictModal, ConflictResolution, ModalResult};
+        let conflict = ActiveModal::Conflict(Box::new(ConflictModal::new(
+            std::path::Path::new("/src/a.txt"),
+            std::path::Path::new("/dst/a.txt"),
+            2,
+        )));
+        match conflict_dismissal_as_cancel(&conflict, ModalResult::Cancelled) {
+            ModalResult::Confirmed(value) => {
+                assert_eq!(
+                    value.get::<ConflictResolution>(),
+                    Some(&ConflictResolution::Cancel)
+                );
+            }
+            ModalResult::Cancelled => panic!("Esc must answer the conflict"),
+        }
+        let confirm = ActiveModal::Confirm(Box::new(ConfirmModal::new("Delete", "Sure?")));
+        assert!(matches!(
+            conflict_dismissal_as_cancel(&confirm, ModalResult::Cancelled),
+            ModalResult::Cancelled
+        ));
+    }
+
     #[test]
     fn only_an_accepted_confirmation_quits() {
-        assert!(quit_is_confirmed(&true));
-        assert!(!quit_is_confirmed(&false));
+        assert!(quit_is_confirmed(&true.wrap()));
+        assert!(!quit_is_confirmed(&false.wrap()));
     }
 
     /// The report of a finished command is an `InfoModal`, whose Enter
@@ -1244,7 +1426,7 @@ mod tests {
     /// earlier used to stay pending, and the next modal's Enter ran it.
     #[test]
     fn a_message_modal_answering_nothing_does_not_quit() {
-        assert!(!quit_is_confirmed(&()));
-        assert!(!quit_is_confirmed(&String::from("yes")));
+        assert!(!quit_is_confirmed(&().wrap()));
+        assert!(!quit_is_confirmed(&String::from("yes").wrap()));
     }
 }

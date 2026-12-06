@@ -122,6 +122,8 @@ impl AgentPanel {
                 });
                 self.busy = false;
                 self.activity = None;
+                // An external agent's own `/compact` is a run of its own.
+                self.fork_compacted();
                 // A settings change asked for during the run is taken now that
                 // the turn is over: the run kept the endpoint it started on.
                 if self.connection_refresh {
@@ -170,6 +172,7 @@ impl AgentPanel {
                         .unwrap_or_else(PoisonError::into_inner)
                         .end_run();
                 }
+                self.end_review();
                 if self.prompt_stale {
                     self.sync_system_prompt();
                 }
@@ -196,7 +199,7 @@ impl AgentPanel {
                 };
                 // A delegated task this session carried on is over: its answer
                 // goes back to the panel that delegated it, which is what the
-                // `task` call was made for. A run that stops at a pause, or on
+                // `start_session` call was made for. A run that stops at a pause, or on
                 // a failure that is retried, waited on or asked about, is not
                 // over: the answer is owed at its real end.
                 if !self.run_paused && !held {
@@ -205,15 +208,15 @@ impl AgentPanel {
                 self.offer_plan();
                 // A loop schedules its next iteration once the run ends, unless
                 // it was paused (then it waits for `/continue`), a card is up
-                // or a failed request waits to be tried again.
+                // or a failed request waits to be tried again. A loop with a
+                // stop condition has the judge check it first.
                 if !self.paused && self.pending.is_none() && self.retry_wait.is_none() {
-                    if let Some(task) = self.loop_task.as_mut() {
-                        task.next_at =
-                            Some(Instant::now() + task.interval.unwrap_or(Duration::ZERO));
-                        task.due_ms = task.interval.map(|wait| {
-                            termide_agent_core::now_millis()
-                                .saturating_add(u64::try_from(wait.as_millis()).unwrap_or(u64::MAX))
-                        });
+                    match self.loop_task.as_mut() {
+                        Some(task) if task.until.is_some() => {
+                            task.judge_at = Some(Instant::now());
+                        }
+                        Some(_) => self.schedule_loop_run(),
+                        None => {}
                     }
                 }
                 // A goal judges the finished work turn next, unless it was
@@ -250,13 +253,26 @@ impl AgentPanel {
                     .goal_task
                     .as_ref()
                     .is_some_and(|t| t.judge_at.is_some())
-                    || self.loop_task.as_ref().is_some_and(|t| t.next_at.is_some());
+                    || self
+                        .loop_task
+                        .as_ref()
+                        .is_some_and(|t| t.next_at.is_some() || t.judge_at.is_some());
                 if !goes_on {
                     self.raise_attention(ring);
                 }
             }
             AgentEvent::TurnStart => {}
             AgentEvent::TurnEnd => self.log_context_fill(),
+            // The agent took a failed reply out of its context to try the
+            // request again: the log records it, so a reopened session
+            // replays the same context. The reply stays on show.
+            AgentEvent::ReplyDropped => {
+                if let Some(session) = &mut self.session {
+                    if let Err(error) = session.append_reply_dropped() {
+                        log::warn!("agent session write failed: {error}");
+                    }
+                }
+            }
             AgentEvent::MessageStart { prompt_tokens } => {
                 // The reasoning and answer blocks are created lazily on their
                 // first delta, so the reasoning lands above the answer and a
@@ -459,6 +475,9 @@ impl AgentPanel {
                     self.pending_events
                         .push(PanelEvent::FileChangedOnDisk(path));
                 }
+                if let Some(items) = termide_agent_core::checklist::of_result(&result) {
+                    self.set_checklist(items);
+                }
                 let id = result.tool_call_id.clone();
                 let finished = now_hms();
                 // A wait on a permission answer is the call's pause, not its
@@ -540,10 +559,18 @@ impl AgentPanel {
                 tokens_after,
                 call,
             } => {
+                // An agent that says nothing of the context it compacted, in a
+                // session it has not yet reported on (a fork's copy branched
+                // a moment ago), compacted what the log last stood at.
+                let tokens_before = match tokens_before {
+                    0 => self.context_tokens,
+                    tokens => tokens,
+                };
                 // The next reply's usage would correct the figure only once
                 // the next turn finishes.
                 self.context_tokens = tokens_after;
                 self.end_compaction();
+                self.fork_compacted();
                 // The summary's tokens count with the session's; the log
                 // keeps them with the compaction.
                 self.count_spent(&call.usage);
@@ -574,6 +601,8 @@ impl AgentPanel {
                 reply,
             } => {
                 self.end_compaction();
+                // A fork's first request goes on the copy left whole.
+                self.fork_compacted();
                 if let Some(call) = &call {
                     self.count_spent(&call.usage);
                 }
@@ -614,6 +643,7 @@ impl AgentPanel {
                 }
             }
             AgentEvent::Spent { by, model, usage } => self.log_spent(by, &model, usage),
+            AgentEvent::Checklist { items } => self.set_checklist(items),
             AgentEvent::ExternalSession { agent, session_id } => {
                 if let Some(session) = &mut self.session {
                     if let Err(error) = session.append_external_session(&agent, &session_id) {
@@ -629,13 +659,22 @@ impl AgentPanel {
                 reply,
             } => {
                 self.end_judging();
-                self.log_goal_verdict(Ok((outcome, &reason)), &reply);
-                self.on_goal_verdict(outcome, &reason);
+                // A loop's stop condition was checked, not the goal.
+                if std::mem::take(&mut self.loop_judging) {
+                    self.on_loop_verdict(outcome, &reason);
+                } else {
+                    self.log_goal_verdict(Ok((outcome, &reason)), &reply);
+                    self.on_goal_verdict(outcome, &reason);
+                }
             }
             AgentEvent::GoalJudgeFailed { error, reply } => {
                 self.end_judging();
-                self.log_goal_verdict(Err(&error), &reply);
-                self.on_goal_judge_failed(&error);
+                if std::mem::take(&mut self.loop_judging) {
+                    self.on_loop_judge_failed(&error);
+                } else {
+                    self.log_goal_verdict(Err(&error), &reply);
+                    self.on_goal_judge_failed(&error);
+                }
             }
             AgentEvent::Handoff { brief } => match brief {
                 Ok(text) => {
@@ -683,6 +722,35 @@ impl AgentPanel {
                         t.agent_notice_thinking_loop_stopped_fmt(&thoughts),
                         NoticeKind::Warn,
                     );
+                }
+            }
+            AgentEvent::EmptyCutOff { retrying } => {
+                let t = termide_i18n::t();
+                if retrying {
+                    self.notice(t.agent_notice_empty_cut_off_retry(), NoticeKind::Warn);
+                } else {
+                    // As after a second loop: the user decides what comes next.
+                    if self.goal_task.take().is_some() {
+                        self.end_judging();
+                        self.notice(t.agent_notice_goal_stopped(), NoticeKind::Info);
+                    }
+                    self.notice(t.agent_notice_empty_cut_off_stopped(), NoticeKind::Warn);
+                }
+            }
+            AgentEvent::MalformedToolCall => self.notice(
+                termide_i18n::t().agent_notice_malformed_call_retry(),
+                NoticeKind::Warn,
+            ),
+            AgentEvent::ReasoningBudget { retrying, .. } => {
+                let t = termide_i18n::t();
+                if retrying {
+                    self.notice(t.agent_notice_reasoning_budget_retry(), NoticeKind::Warn);
+                } else {
+                    if self.goal_task.take().is_some() {
+                        self.end_judging();
+                        self.notice(t.agent_notice_goal_stopped(), NoticeKind::Info);
+                    }
+                    self.notice(t.agent_notice_reasoning_budget_stopped(), NoticeKind::Warn);
                 }
             }
         }
@@ -745,6 +813,8 @@ impl AgentPanel {
             self.apply(event);
             changed = true;
         }
+        self.settle_fork_focus();
+        changed |= self.release_fork_first();
         changed |= self.restart_after_early_stop();
         changed |= self.take_reviewer_spent();
         let mut events = self.poll_permissions();
@@ -796,6 +866,9 @@ impl AgentPanel {
                 self.acp_has_models = true;
                 changed = true;
             }
+            // The user's picks the agent settled, told before the settings
+            // are taken anew so a setting is named as it was picked.
+            changed |= self.take_choice_outcomes();
             // The agent's settings may change on their own (a model it falls
             // back to, the efforts a new model offers).
             let options = self.runtime.config_options();
@@ -826,6 +899,12 @@ impl AgentPanel {
                 }
             }
         }
+        // The panel's agent stopped the loop through `jobs`: before anything
+        // could start its next run.
+        if crate::live::take_loop_stop(self.panel_id) {
+            self.stop_loop_by_agent();
+            changed = true;
+        }
         // A loop whose wait has elapsed starts its next iteration once the
         // panel is free (no run in flight, no card waiting for an answer).
         // The wall clock decides as well, so a sleep does not put it off.
@@ -850,10 +929,27 @@ impl AgentPanel {
             .goal_task
             .as_ref()
             .is_some_and(|t| !t.judging && t.judge_at.is_some_and(|at| at <= Instant::now()));
-        if judge_due && !self.is_busy() && self.pending.is_none() {
+        if judge_due && !self.loop_judging && !self.is_busy() && self.pending.is_none() {
             events.extend(self.run_goal_judge());
             changed = true;
         }
+        // A loop with a stop condition has its finished run checked the
+        // same way, one judge call at a time.
+        let goal_judging = self.goal_task.as_ref().is_some_and(|t| t.judging);
+        let loop_judge_due = self
+            .loop_task
+            .as_ref()
+            .is_some_and(|t| t.judge_at.is_some_and(|at| at <= Instant::now()));
+        if loop_judge_due
+            && !self.loop_judging
+            && !goal_judging
+            && !self.is_busy()
+            && self.pending.is_none()
+        {
+            events.extend(self.run_loop_judge());
+            changed = true;
+        }
+        self.publish_loop();
         // While the agent works, keep the ticking timer and the block's
         // spinner moving without waiting for an event (throttled to ~10 fps).
         // A `/compact` between runs leaves the runtime idle but still works;
@@ -874,6 +970,14 @@ impl AgentPanel {
         }
         changed |= self.settle_restored();
         changed |= self.settle_watch();
+        // The tasks handed over to show in panels of their own get them.
+        for (call, session) in crate::live::take_wanted(self.panel_id) {
+            events.push(PanelEvent::ShowDelegate {
+                panel: self.panel_id,
+                call,
+                session,
+            });
+        }
         // A goal or loop started, stepped or stopped is written to the log,
         // so a session reopened later offers to carry it on — between runs,
         // so nothing comes between a request's start and its message.
@@ -957,6 +1061,34 @@ impl AgentPanel {
             if let Err(error) = session.append_context_fill(fill.0, fill.1) {
                 log::warn!("agent session write failed: {error}");
             }
+        }
+    }
+
+    /// Take `items` as the agent's checklist, logged when it changed, so a
+    /// reopened session shows it as it stood.
+    pub(crate) fn set_checklist(&mut self, items: Vec<termide_agent_core::ChecklistItem>) {
+        if items == self.checklist {
+            return;
+        }
+        if let Some(session) = &mut self.session {
+            if let Err(error) = session.append_checklist(&items) {
+                log::warn!("agent session write failed: {error}");
+            }
+            // The agent's reminder reads the same list.
+            termide_agent_core::checklist::remember(session.id(), &items);
+        }
+        self.checklist = items;
+    }
+
+    /// Start the checklist at what the log says it last was.
+    pub(crate) fn seed_checklist(&mut self) {
+        self.checklist = self
+            .session
+            .as_ref()
+            .map(crate::Session::checklist)
+            .unwrap_or_default();
+        if let Some(session) = &self.session {
+            termide_agent_core::checklist::remember(session.id(), &self.checklist);
         }
     }
 

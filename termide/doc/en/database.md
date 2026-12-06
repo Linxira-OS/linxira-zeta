@@ -46,6 +46,11 @@ saved with the layout: when the panel is restored, it takes the password
 from the vault or asks for it, as above. When you save such a URL as a
 bookmark, Termide offers to move the password into the vault.
 
+The vault keeps a password for the server, port and user in the URL's
+address, so a PostgreSQL URL may not name others in its query: one with
+`?host=`, `?hostaddr=`, `?port=`, `?user=` or `?password=` is refused.
+A Unix socket directory (`?host=/run/postgresql`) is still accepted.
+
 ## Layout
 
 ```
@@ -80,7 +85,7 @@ shows the current range, total row count, active sort and filter, e.g.
 | `Home` / `End` | Jump to the first / last row |
 | `S` | Sort by the current column — cycles ascending → descending → unsorted |
 | `Ctrl+F` / `F3` | Filter the current column (opens the filter dialog) |
-| `Alt+F` | Clear all filters |
+| `Shift+F3` | Clear all filters |
 | `Enter` (on grid) | Edit the current cell in place (`Enter` saves, `Escape` discards) |
 | `Space` / `F12` (on grid) | Open the row dialog: edit any value, or copy the row |
 | `Ctrl+C` | Copy the current cell value |
@@ -88,11 +93,14 @@ shows the current range, total row count, active sort and filter, e.g.
 | `Ctrl+R` | Refresh the table list and reload the current view |
 
 These action keys are configurable under `[database.keybindings]` in the config
-and appear in the Help panel. Navigation keys (Tab, arrows, PageUp/Down,
+and appear in the help window (`F1`). Navigation keys (Tab, arrows, PageUp/Down,
 Home/End) are fixed.
 
 **Mouse:** click the table selector to open it, click a column header to cycle
-its sort, and click a data cell to move the cursor there.
+its sort, and click a data cell to move the cursor there. The wheel moves the
+cursor three rows a notch, paging the window as the arrows do, `Shift`+wheel
+moves it across columns, and over an open selector list the wheel moves the
+list's cursor.
 
 ## Sorting
 
@@ -101,9 +109,10 @@ Press `s` on a column to sort by it server-side. The cycle is
 the cheapest option on large tables. The sorted column shows a `↑`/`↓` arrow in
 its header. One column at a time.
 
-> On PostgreSQL, paging through an *unsorted* table can return rows in a
-> slightly different order between pages (the engine's natural order isn't
-> stable across `OFFSET`s). Apply a sort if you need a stable order.
+> On PostgreSQL, whose natural order is not stable across pages (an edited row
+> moves), rows are also ordered by the table's primary key — alone when the
+> table is unsorted, after the chosen column otherwise. A table without a
+> primary key keeps the server's order; apply a sort if you need a stable one.
 
 ## Filtering
 
@@ -121,7 +130,7 @@ Typing a value auto-selects a default operator if the column was still `—`, so
 you can just type. Bottom buttons: **Apply**, **Clear filters**, **Cancel**.
 Applying replaces the whole filter set; conditions on different columns combine
 with **AND**; an operator left without a value is ignored. `contains`/`starts
-with`/`ends with` are case-insensitive. `Alt+F` clears all filters without
+with`/`ends with` are case-insensitive. `Shift+F3` clears all filters without
 opening the dialog. Values are always sent as bound parameters; if a filter
 produces a database error (e.g. a non-numeric value on a numeric column) it is
 shown as a non-fatal warning in the status bar and the current data stays.
@@ -169,8 +178,10 @@ so there is no error loop.
 
 ## Limitations (current)
 
-- Read-only — no editing, no arbitrary SQL.
+- No arbitrary SQL: values are edited one cell at a time.
 - Exotic column types (JSON, arrays, UUID, timestamps, unsigned integers) are
-  shown as empty/`NULL` in this version; common scalar types render fully.
+  shown as empty/`NULL` in this version, in a row's copies too; common scalar
+  types render fully. A row whose primary key has such a type cannot be edited:
+  the edit finds no row.
 - Database selection is supported when the URL omits it; schema selection
   (PostgreSQL) still defaults to the current schema.

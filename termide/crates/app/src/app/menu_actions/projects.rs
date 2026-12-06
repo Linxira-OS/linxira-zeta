@@ -3,14 +3,14 @@
 use anyhow::Result;
 use std::path::PathBuf;
 
-use super::super::parked_projects::ProjectStep;
+use super::super::parked_projects::{is_gone, ProjectStep};
 use super::super::App;
 use crate::projects_menu::{ProjectRow, ProjectsTarget};
 use crate::state::{ActiveModal, PendingAction, ProjectsOrigin};
 use crate::PanelExt;
 use termide_app_core::Panel;
 use termide_i18n as i18n;
-use termide_ui_render::{PROJECTS_SUBMENU_CHANGE_ROOT, PROJECTS_SUBMENU_NEW};
+use termide_ui_render::PROJECTS_SUBMENU_NEW;
 
 impl App {
     /// Open the projects modal to switch between projects. It lists the
@@ -38,6 +38,7 @@ impl App {
                 is_open: project.open,
                 attention: project.attention,
                 taken: project.taken,
+                missing: project.missing,
                 project_path: project.root,
             })
             .collect();
@@ -202,13 +203,31 @@ impl App {
             Some(ProjectRow::Project(project)) => Some(project.clone()),
             _ => None,
         };
+        if let crossterm::event::KeyCode::F(n @ (5 | 6)) = key.code {
+            if let Some(project) = removable {
+                let selection = menu.selected;
+                drop(menu);
+                self.state.close_menu();
+                let from = ProjectsOrigin::Menu(selection);
+                // Its files moved outside termide: only its state follows.
+                if n == 6 && is_gone(&project.root, project.open) {
+                    self.prompt_project_relink(project.root, from);
+                } else {
+                    self.prompt_project_transfer(project.root, n == 5, from);
+                }
+            }
+            return Ok(());
+        }
         let mut cursor = termide_state::SubmenuState {
             open: true,
             selected: menu.selected,
+            chosen: self.state.ui.projects_submenu.chosen,
         };
         let action = navigate_submenu(&key, &mut cursor, menu.items.len(), &menu.separators());
         drop(menu);
-        self.state.ui.projects_submenu.selected = cursor.selected;
+        if cursor.chosen {
+            self.state.ui.projects_submenu.select(cursor.selected);
+        }
 
         match action {
             SubmenuNavAction::Close => self.state.close_menu(),
@@ -248,7 +267,7 @@ impl App {
         };
         drop(menu);
         if let Some(place) = self.move_open_project(&root, step) {
-            self.state.ui.projects_submenu.selected = first + place;
+            self.state.ui.projects_submenu.select(first + place);
             self.state.needs_redraw = true;
         }
     }
@@ -297,8 +316,11 @@ impl App {
         match target {
             ProjectsTarget::None => {}
             ProjectsTarget::Project(path) => {
+                let selection = self.state.ui.projects_submenu.selected;
                 self.state.close_menu();
-                if path != self.project_root {
+                if is_gone(&path, self.open_projects.is_open(&path)) {
+                    self.prompt_project_relink(path, ProjectsOrigin::Menu(selection));
+                } else if path != self.project_root {
                     self.switch_to_project(path)?;
                 }
             }
@@ -309,10 +331,6 @@ impl App {
             ProjectsTarget::Action(PROJECTS_SUBMENU_NEW) => {
                 self.state.close_menu();
                 self.handle_new_project()?;
-            }
-            ProjectsTarget::Action(PROJECTS_SUBMENU_CHANGE_ROOT) => {
-                self.state.close_menu();
-                self.handle_change_root_path()?;
             }
             ProjectsTarget::Action(_) => {}
         }
@@ -340,28 +358,6 @@ impl App {
         .with_keybindings(&self.state.config.file_manager.keybindings);
         self.state.set_pending_action(
             PendingAction::NewProject,
-            ActiveModal::DirectoryPicker(Box::new(modal)),
-        );
-
-        Ok(())
-    }
-
-    /// Open directory picker for changing root path of the current project
-    pub(in crate::app) fn handle_change_root_path(&mut self) -> Result<()> {
-        use termide_modal::DirectoryPickerModal;
-
-        let t = i18n::t();
-        // Get current project root as starting directory
-        let initial_dir = self.project_root.clone();
-
-        let modal = DirectoryPickerModal::new(
-            initial_dir,
-            t.projects_change_root().to_string(),
-            t.directory_picker_move().to_string(),
-        )
-        .with_keybindings(&self.state.config.file_manager.keybindings);
-        self.state.set_pending_action(
-            PendingAction::ChangeRootPath,
             ActiveModal::DirectoryPicker(Box::new(modal)),
         );
 

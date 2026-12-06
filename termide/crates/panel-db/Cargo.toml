@@ -2,9 +2,11 @@
 name = "termide-panel-db"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+publish = false
 
 [dependencies]
 crossterm.workspace = true
@@ -25,9 +27,9 @@ termide-ui = { path = "../ui" }
 termide-ui-render = { path = "../ui-render" }
 
 [dev-dependencies]
-sqlx = { version = "0.8", default-features = false, features = [
+sqlx = { workspace = true, features = [
     "runtime-tokio",
     "sqlite",
 ] }
 tempfile.workspace = true
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

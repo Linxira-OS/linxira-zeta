@@ -13,7 +13,7 @@ use termide_agent_core::{
 
 use crate::attribution;
 use crate::retry::{with_retries, Failure, RetryPolicy};
-use crate::sse::Accumulator;
+use crate::sse::{Accumulator, UNFINISHED_STREAM};
 
 /// The fields termide adds to a request beyond the plain chat completion, any
 /// of which a server may refuse: the top-level ones and, on assistant
@@ -184,7 +184,7 @@ impl OpenAiCompatProvider {
                 Message::ToolResult(result) => tool_images.extend(result.images().map(image_part)),
                 _ => flush_tool_images(&mut messages, &mut tool_images),
             }
-            messages.push(self.convert(message, index >= turn_start));
+            messages.extend(self.convert(message, index >= turn_start));
         }
         flush_tool_images(&mut messages, &mut tool_images);
 
@@ -289,9 +289,12 @@ impl OpenAiCompatProvider {
     }
 
     /// One message in the wire shape; `in_turn` says an assistant message
-    /// belongs to the current turn, whose reasoning may go back.
-    fn convert(&self, message: &Message, in_turn: bool) -> Value {
-        match message {
+    /// belongs to the current turn, whose reasoning may go back. An
+    /// assistant message with nothing to send — no text, no calls, no
+    /// reasoning going back — is `None`: servers reject an assistant message
+    /// with null content and no calls.
+    fn convert(&self, message: &Message, in_turn: bool) -> Option<Value> {
+        Some(match message {
             // Plain text stays a string, which every compatible server takes;
             // only a message with images needs the list of parts.
             Message::User(user) if user.images().next().is_none() => {
@@ -358,9 +361,12 @@ impl OpenAiCompatProvider {
                         object.insert("reasoning".into(), json!(reasoning));
                     }
                 }
+                if object.len() == 2 && object["content"].is_null() {
+                    return None;
+                }
                 Value::Object(object)
             }
-        }
+        })
     }
 
     fn attempt(
@@ -382,7 +388,12 @@ impl OpenAiCompatProvider {
         let http = attribution::apply(http, self.attribution);
 
         let response = match http.send_string(body) {
-            Ok(response) => response,
+            Ok(response) => {
+                if let Some(message) = crate::retry::redirect(&response) {
+                    return Err(Failure::http(response.status(), "", None, message));
+                }
+                response
+            }
             Err(ureq::Error::Status(code, response)) => {
                 let retry_after = response.header("retry-after").map(str::to_string);
                 let text = response.into_string().unwrap_or_default();
@@ -430,6 +441,7 @@ impl OpenAiCompatProvider {
                 continue;
             };
             let Some(data) = payload else {
+                acc.mark_done();
                 break;
             };
             match serde_json::from_str::<Value>(data) {
@@ -447,6 +459,11 @@ impl OpenAiCompatProvider {
                 }
                 Err(error) => log::warn!("skipping malformed SSE chunk ({error}): {data}"),
             }
+        }
+        // A stream that closed before it said the answer was complete broke
+        // off: asked again while nothing came, an error after that.
+        if !acc.ended() && !acc.received_content {
+            return Err(Failure::transport(UNFINISHED_STREAM.to_string()));
         }
         Ok(acc.finish(&self.name, model, None, on_event))
     }
@@ -486,9 +503,14 @@ impl Provider for OpenAiCompatProvider {
         }
         let http = attribution::apply(http, self.attribution);
         let body = match http.call() {
-            Ok(response) => response
-                .into_string()
-                .map_err(|error| format!("cannot read the model list: {error}"))?,
+            Ok(response) => {
+                if let Some(message) = crate::retry::redirect(&response) {
+                    return Err(message);
+                }
+                response
+                    .into_string()
+                    .map_err(|error| format!("cannot read the model list: {error}"))?
+            }
             Err(ureq::Error::Status(code, response)) => {
                 let text = response.into_string().unwrap_or_default();
                 return Err(format!("HTTP {code}: {}", error_text(&text)));
@@ -517,21 +539,12 @@ impl Provider for OpenAiCompatProvider {
             |on_event| loop {
                 match self.attempt(&body.to_string(), model, on_event, cancel) {
                     Err(failure) => {
-                        let fields = refused_in(&failure, &body);
                         // Only a field not refused before is news: one that
                         // `extra_body` puts back would otherwise go round.
-                        let added = {
-                            let mut refused =
-                                self.refused.lock().unwrap_or_else(PoisonError::into_inner);
-                            fields.iter().filter(|f| refused.insert(**f)).count()
-                        };
-                        if added == 0 {
+                        if !learn_refusals(&self.refused, &failure, &body, &OPTIONAL_FIELDS, model)
+                        {
                             return Err(failure);
                         }
-                        log::warn!(
-                            "{model} refused {}; leaving it out from now on",
-                            fields.join(", ")
-                        );
                         body = self.build_body(request);
                     }
                     reply => return reply,
@@ -568,11 +581,35 @@ pub(crate) fn refusals_of(base_url: &str) -> Refusals {
     )
 }
 
-/// The optional fields of `body` that `failure` refuses: a 400 or 422 whose
-/// error names them. Only fields the body carries count, so a rejection can
-/// not loop, and a name counts only as a whole word (`reasoning` is not
-/// named by `reasoning_effort`).
-fn refused_in(failure: &Failure, body: &Value) -> Vec<&'static str> {
+/// Note in `refused` the fields among `optional` that `failure` refuses in
+/// `body`, for the request to go again without them; `false` when it names
+/// none not refused before, and the failure stands.
+pub(crate) fn learn_refusals(
+    refused: &Refusals,
+    failure: &Failure,
+    body: &Value,
+    optional: &[&'static str],
+    model: &str,
+) -> bool {
+    let fields = refused_in(failure, body, optional);
+    let added = {
+        let mut refused = refused.lock().unwrap_or_else(PoisonError::into_inner);
+        fields.iter().filter(|f| refused.insert(**f)).count()
+    };
+    if added > 0 {
+        log::warn!(
+            "{model} refused {}; leaving it out from now on",
+            fields.join(", ")
+        );
+    }
+    added > 0
+}
+
+/// The fields among `optional` of `body` that `failure` refuses: a 400 or
+/// 422 whose error names them. Only fields the body carries count, so a
+/// rejection can not loop, and a name counts only as a whole word
+/// (`reasoning` is not named by `reasoning_effort`).
+fn refused_in(failure: &Failure, body: &Value, optional: &[&'static str]) -> Vec<&'static str> {
     let rejected = ["HTTP 400", "HTTP 422"]
         .iter()
         .any(|status| failure.message.starts_with(status));
@@ -585,8 +622,9 @@ fn refused_in(failure: &Failure, body: &Value) -> Vec<&'static str> {
                 .as_array()
                 .is_some_and(|messages| messages.iter().any(|m| m.get(field).is_some()))
     };
-    OPTIONAL_FIELDS
-        .into_iter()
+    optional
+        .iter()
+        .copied()
         .filter(|field| carries(field))
         .filter(|field| names_field(&failure.message, field) || names_field(&failure.detail, field))
         .collect()
@@ -634,8 +672,11 @@ fn flush_tool_images(messages: &mut Vec<Value>, images: &mut Vec<Value>) {
     messages.push(json!({ "role": "user", "content": parts }));
 }
 
+/// The client of the API. It follows no redirect: one would carry the key
+/// (`Authorization`) to wherever the `Location` points.
 fn build_agent(connect: Duration, read: Duration) -> ureq::Agent {
-    ureq::AgentBuilder::new()
+    termide_http::agent_builder()
+        .redirects(0)
         .timeout_connect(connect)
         .timeout_read(read)
         .user_agent(concat!("termide-agent/", env!("CARGO_PKG_VERSION")))
@@ -764,10 +805,12 @@ pub(crate) mod tests {
     #[test]
     fn a_message_with_images_goes_as_parts() {
         let provider = OpenAiCompatProvider::new("p", "http://x/v1/");
-        let plain = provider.convert(&Message::User(UserMessage::text("hi")), false);
+        let plain = provider
+            .convert(&Message::User(UserMessage::text("hi")), false)
+            .unwrap();
         assert_eq!(plain, json!({ "role": "user", "content": "hi" }));
         let shot = UserMessage::text("see").with_images(vec![("image/png".into(), "QUJD".into())]);
-        let wire = provider.convert(&Message::User(shot), false);
+        let wire = provider.convert(&Message::User(shot), false).unwrap();
         assert_eq!(
             wire["content"],
             json!([
@@ -814,6 +857,7 @@ pub(crate) mod tests {
 
     fn model() -> ModelSpec {
         ModelSpec {
+            reasoning_budget: None,
             provider: "test".into(),
             id: "qwen".into(),
             context_window: 32_000,
@@ -1179,6 +1223,54 @@ pub(crate) mod tests {
         assert_eq!(body["messages"][3]["reasoning"], "check");
     }
 
+    #[test]
+    fn an_assistant_message_with_nothing_to_send_is_left_out() {
+        let reply = |content: Vec<AssistantContent>| {
+            Message::Assistant(AssistantMessage {
+                content,
+                stop_reason: StopReason::Stop,
+                usage: Usage::default(),
+                provider: "p".into(),
+                model: "m".into(),
+                error_message: None,
+                failure: None,
+                timestamp: 0,
+            })
+        };
+        let messages = vec![
+            Message::User(UserMessage::text("hi")),
+            reply(vec![]),
+            Message::User(UserMessage::text("again")),
+            reply(vec![AssistantContent::thinking("only thought")]),
+        ];
+        let request = Request {
+            model: &model(),
+            system_prompt: "",
+            messages: &messages,
+            tools: &[],
+            thinking: ThinkingLevel::Off,
+        };
+        // Reasoning not sent back: neither reply has anything to carry.
+        let quiet = OpenAiCompatProvider::new("p", "http://x/v1");
+        let body = quiet.build_body(&request);
+        let roles: Vec<&str> = body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["role"].as_str().unwrap())
+            .collect();
+        assert_eq!(roles, ["user", "user"]);
+        // Sent back, the current turn's reasoning-only reply goes.
+        let echoing = OpenAiCompatProvider::new("p", "http://x/v1").with_compat(Compat {
+            send_reasoning: true,
+            ..Compat::default()
+        });
+        let body = echoing.build_body(&request);
+        let wire = body["messages"].as_array().unwrap();
+        assert_eq!(wire.len(), 3);
+        assert_eq!(wire[2]["reasoning_content"], "only thought");
+    }
+
     /// The switch that sends reasoning back is the user's word, so it reaches
     /// the chat template even where the reasoning level went elsewhere: a
     /// server whose host is not recognized takes no `enable_thinking` at all,
@@ -1434,6 +1526,37 @@ data: [DONE]\n";
             e,
             StreamEvent::Retry { attempt: 1, max_attempts: 3, error, .. } if error.contains("overloaded")
         )));
+    }
+
+    /// A stream that closes before its end is asked again while it brought
+    /// nothing, and ends as an error once it brought part of an answer.
+    #[test]
+    fn a_stream_that_closes_before_its_end_is_retried_or_fails() {
+        let empty =
+            sse("data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"}}]}\n\n");
+        let partial =
+            sse("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Half\"}}]}\n\n");
+        let (url, bodies) = serve(vec![empty, partial]);
+        let provider = provider(&url);
+        let messages = vec![Message::User(UserMessage::text("hi"))];
+        let request = Request {
+            model: &model(),
+            system_prompt: "",
+            messages: &messages,
+            tools: &[],
+            thinking: ThinkingLevel::Off,
+        };
+        let mut events = Vec::new();
+        let message = provider.stream(&request, &mut |e| events.push(e), &CancelToken::new());
+
+        assert_eq!(bodies.lock().unwrap().len(), 2);
+        assert!(events.iter().any(|e| matches!(
+            e,
+            StreamEvent::Retry { error, .. } if error == UNFINISHED_STREAM
+        )));
+        assert_eq!(message.stop_reason, StopReason::Error, "{message:?}");
+        assert_eq!(message.error_message.as_deref(), Some(UNFINISHED_STREAM));
+        assert_eq!(message.plain_text(), "Half");
     }
 
     /// A server that refuses a field termide adds gets the request again

@@ -547,15 +547,69 @@ pub struct ChecklistOutcome {
     pub checked: Vec<String>,
 }
 
+/// A piece of another panel's text handed to an agent panel: an editor's
+/// selection or a terminal's output. The agent's prompt holds it under a
+/// short placeholder and splices it in when the message is sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentSnippet {
+    /// Where the text was taken from, for the placeholder and the header.
+    pub source: SnippetSource,
+    /// The text itself.
+    pub text: String,
+}
+
+/// Where an [`AgentSnippet`] was taken from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SnippetSource {
+    /// An editor's selection, over 1-based lines `first..=last` of `path`
+    /// (`None` for an unsaved buffer).
+    Editor {
+        path: Option<PathBuf>,
+        first: usize,
+        last: usize,
+    },
+    /// A terminal's output, the `part` of it the snippet holds. `title`
+    /// names the terminal in full, `name` short (the program running in
+    /// it), for the placeholder.
+    Terminal {
+        title: String,
+        name: String,
+        part: TerminalPart,
+    },
+}
+
+/// Which part of a terminal's output a [`SnippetSource::Terminal`] holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TerminalPart {
+    /// The terminal's selection.
+    Selection,
+    /// The last command the shell ran: its prompt line and its output, of
+    /// which the first `omitted` lines are left out. `exit` is its exit
+    /// code, when the shell reported one; `None` too while it runs.
+    Command {
+        running: bool,
+        exit: Option<i32>,
+        omitted: usize,
+    },
+    /// The last lines of the screen and the scrollback.
+    Tail,
+}
+
+/// What an agent panel asks for with [`PanelEvent::WantSnippet`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnippetWanted {
+    /// The selection of the editor last used.
+    Selection,
+    /// The output of the terminal last used.
+    Terminal,
+}
+
 /// Events emitted by panels to communicate with the application.
 #[derive(Debug, Clone)]
 pub enum PanelEvent {
     // === General events ===
     /// Request a UI redraw
     NeedsRedraw,
-
-    /// Request application quit
-    Quit,
 
     /// The panel's working directory changed on its own — a `cd` inside a
     /// terminal shell, which no navigation event covers. The app re-collects
@@ -576,14 +630,27 @@ pub enum PanelEvent {
         column: usize,
     },
 
+    /// Open a file at a position a language server named: 0-based `line`,
+    /// and `character` counted in UTF-16 code units, which the opened buffer
+    /// turns into its own grapheme column.
+    OpenFileAtLsp {
+        path: PathBuf,
+        line: usize,
+        character: usize,
+    },
+
+    /// Open path in new file manager panel, optionally selecting a file.
+    /// `line`/`col` carry a cursor position when the source link knew one
+    /// (OSC 8 hyperlinks, `path:line:col` display text).
+    OpenPath {
+        path: PathBuf,
+        select_file: Option<std::ffi::OsString>,
+        line: Option<u32>,
+        col: Option<u32>,
+    },
+
     /// Execute file in a new terminal
     ExecuteFile(PathBuf),
-
-    /// Run command in a new terminal
-    RunCommand {
-        command: String,
-        cwd: Option<PathBuf>,
-    },
 
     /// Start a debugger with the breakpoints set; `file` is the file the
     /// request came from, for a launch that needs no configuration.
@@ -688,42 +755,16 @@ pub enum PanelEvent {
     /// Open a remote file via VFS (URL format: "sftp://user@host/path")
     OpenRemoteFile(String),
 
-    /// Save file to disk
-    SaveFile(PathBuf),
-
-    /// Close current file/panel
-    CloseFile,
-
     /// Request close panel (with confirmation if needed)
     ClosePanel,
-
-    // === Navigation ===
-    /// Navigate file manager to path
-    NavigateTo(PathBuf),
-
-    /// Open path in new file manager panel, optionally selecting a file.
-    /// `line`/`col` carry a cursor position when the source link knew one
-    /// (OSC 8 hyperlinks, `path:line:col` display text).
-    OpenPath {
-        path: PathBuf,
-        select_file: Option<std::ffi::OsString>,
-        line: Option<u32>,
-        col: Option<u32>,
-    },
-
-    /// Go to specific line in editor
-    GotoLine(usize),
 
     // === Modal dialogs ===
     /// Show informational message
     ShowMessage(String),
 
-    /// Show a read-only info modal: a title and key/value rows, rendered as a
-    /// table (used for the agent panel's session summary).
-    ShowInfo {
-        title: String,
-        rows: Vec<(String, String)>,
-    },
+    /// Open the usage window on the panel's session: its summary as
+    /// key/value rows, beside what the project and every project spent.
+    ShowSessionUsage { rows: Vec<(String, String)> },
 
     /// Show error message
     ShowError(String),
@@ -774,13 +815,6 @@ pub enum PanelEvent {
     /// `action` is open, so a panel may raise it whenever it notices.
     RefreshChecklist(ChecklistRefresh),
 
-    /// Show file conflict resolution modal
-    ShowConflict {
-        source: PathBuf,
-        destination: PathBuf,
-        remaining: usize,
-    },
-
     // === Status bar ===
     /// Set status bar message
     SetStatusMessage { message: String, is_error: bool },
@@ -788,13 +822,7 @@ pub enum PanelEvent {
     /// Clear status bar message
     ClearStatus,
 
-    // === File watcher registration ===
-    /// Register path for watching
-    WatchPath(PathBuf),
-
-    /// Unregister path from watching
-    UnwatchPath(PathBuf),
-
+    // === File watcher ===
     /// `path` was changed on disk by a panel acting for the user (the
     /// agent's `edit` and `write`). Delivered to panels as a filesystem
     /// update at once, without waiting for the watcher, which may also drop
@@ -802,9 +830,6 @@ pub enum PanelEvent {
     FileChangedOnDisk(PathBuf),
 
     // === Git integration ===
-    /// Request git status refresh for path
-    RefreshGitStatus(PathBuf),
-
     /// Execute git operation (push/pull) in background
     GitOperation {
         operation: GitOperationType,
@@ -822,6 +847,10 @@ pub enum PanelEvent {
         commit_hash: Option<String>,
         file_path: Option<PathBuf>,
     },
+
+    /// Open the diff panel's review of the changes the agent of `session`
+    /// made in the repository at `repo_path`.
+    OpenAgentReview { repo_path: PathBuf, session: String },
 
     /// Commit the staged changes in `repo_path` with `message`.
     ///
@@ -844,25 +873,7 @@ pub enum PanelEvent {
     /// Copy text to clipboard
     CopyToClipboard(String),
 
-    /// Request paste from clipboard
-    RequestPaste,
-
     // === Panel management ===
-    /// Request focus on specific panel by name
-    FocusPanel(String),
-
-    /// Request panel split
-    SplitPanel {
-        direction: SplitDirection,
-        panel_name: String,
-    },
-
-    /// Request next panel focus
-    NextPanel,
-
-    /// Request previous panel focus
-    PrevPanel,
-
     /// Open diagnostics panel (e.g., when clicking on diagnostic virtual line)
     OpenDiagnosticsPanel,
 
@@ -874,24 +885,15 @@ pub enum PanelEvent {
 
     // === Operations panel ===
     /// Toggle pause/resume for a file operation
-    ToggleOperationPause(termide_file_ops::OperationId),
-
-    /// Cancel a file operation
-    CancelOperation(termide_file_ops::OperationId),
+    ToggleOperationPause(crate::OperationId),
 
     /// Open the per-operation popup menu (Pause/Resume/Cancel) anchored
     /// at the operation type icon on its card.
     OpenOperationActionMenu {
-        op_id: termide_file_ops::OperationId,
+        op_id: crate::OperationId,
         anchor_x: u16,
         anchor_y: u16,
     },
-
-    /// Open or focus the operations panel
-    OpenOperationsPanel,
-
-    /// Open or focus the outline panel
-    OpenOutlinePanel,
 
     /// Open stash dropdown at button position
     OpenStashDropdown {
@@ -914,8 +916,13 @@ pub enum PanelEvent {
     /// copy in a new agent panel working in `cwd`, leaving the panel that
     /// asked at its own session. Emitted by the agent panel; the app does the
     /// copying, since it owns panel creation and the configuration a new panel
-    /// runs on.
-    ForkAgentSession { session: PathBuf, cwd: PathBuf },
+    /// runs on. With `focus`, the copy is compacted on it first, so that only
+    /// what bears on it stays in the copy's context.
+    ForkAgentSession {
+        session: PathBuf,
+        cwd: PathBuf,
+        focus: Option<String>,
+    },
 
     /// Open the agent session logged at the path: the panel already showing
     /// it comes to the front, else a new agent panel opens on it. Emitted by
@@ -928,7 +935,7 @@ pub enum PanelEvent {
     OpenAgentTerminal { session: String, name: String },
     /// The user asked, from the panel that delegated them, to carry these
     /// unfinished delegated tasks on: each runs again out of sight on the
-    /// panel's own runner, under the `task` call that handed it over, and
+    /// panel's own runner, under the `start_session` call that handed it over, and
     /// answers back there as any background task does.
     RestartDelegates {
         panel: u64,
@@ -946,11 +953,21 @@ pub enum PanelEvent {
         text: String,
     },
 
-    /// Bring forward the agent panel following the task that the `task`
-    /// call `call` of the agent panel `panel` handed over, else open one on
+    /// Bring forward the agent panel following the task that the
+    /// `start_session` call `call` of the agent panel `panel` handed over, else open one on
     /// it while it runs. Emitted by the agent panel when its row for a
     /// running task is clicked, or `o` pressed on its block.
     FocusDelegate { panel: u64, call: String },
+
+    /// Open an agent panel beside the others, without taking the focus, on
+    /// the task that the `start_session` call `call` of the agent panel
+    /// `panel` asked to show in one (`show` `panel`): following it while it runs, else on
+    /// its `session` log. Emitted by the delegating panel on its tick.
+    ShowDelegate {
+        panel: u64,
+        call: String,
+        session: Option<PathBuf>,
+    },
 
     /// Move the view shown over the layout into a panel of its own beside
     /// the others. Emitted by an agent panel shown over the layout.
@@ -960,6 +977,16 @@ pub enum PanelEvent {
     /// Emitted by a panel following another agent's task when its input, which
     /// names the delegating agent, is clicked: focus goes back to that agent.
     FocusAgentPanel(u64),
+
+    /// Hand `AgentSnippet` to the agent panel last used, opening one when
+    /// none is, and focus it. Emitted by an editor or a terminal for its
+    /// "Send to agent" action.
+    SendToAgent(AgentSnippet),
+
+    /// Fetch what `wanted` names from the editor or terminal last used and
+    /// hand it to the agent panel `panel`. Emitted by an agent panel when
+    /// `@selection` or `@term` is picked in its `@` list.
+    WantSnippet { panel: u64, wanted: SnippetWanted },
 
     /// Let the user pick another working directory for a fresh agent panel
     /// working in `cwd`, on the session log at `session`. On a pick the app
@@ -972,10 +999,13 @@ pub enum PanelEvent {
     },
 
     /// The connection to `url` (password-free) was refused; `attempt` says
-    /// which password it used. See [`crate::credentials`].
+    /// which password it used. `key` is the encrypted SSH private key whose
+    /// passphrase it wants instead of the account's password. See
+    /// [`crate::credentials`].
     CredentialsRequired {
         url: String,
         attempt: crate::CredentialAttempt,
+        key: Option<PathBuf>,
     },
 
     /// The connection to `url` succeeded with the password last provided.
@@ -990,7 +1020,7 @@ pub struct DelegateRestart {
     pub agent: String,
     /// Its session log, which holds what it did before.
     pub session: PathBuf,
-    /// The id of the `task` call that handed it over.
+    /// The id of the `start_session` call that handed it over.
     pub call: String,
     /// The task as it was handed over, asked again and named in the answer.
     pub task: String,
@@ -1019,26 +1049,11 @@ pub enum VimPanelDirection {
 /// Confirmation dialog actions.
 #[derive(Debug, Clone)]
 pub enum ConfirmAction {
-    /// Delete file at path
-    DeleteFile(PathBuf),
-
-    /// Delete multiple paths
-    DeletePaths(Vec<PathBuf>),
-
-    /// Delete directory at path
-    DeleteDirectory(PathBuf),
-
-    /// Discard unsaved changes
-    DiscardChanges(PathBuf),
-
-    /// Close panel without saving
-    CloseWithoutSaving,
-
     /// Quit application
     QuitApplication,
 
     /// Cancel a running background operation
-    CancelOperation(termide_file_ops::OperationId),
+    CancelOperation(crate::OperationId),
 
     /// Replace every content-search match in the file manager with this text.
     ReplaceInContent(String),
@@ -1057,31 +1072,10 @@ pub enum ConfirmAction {
 /// Input dialog actions.
 #[derive(Debug, Clone)]
 pub enum InputAction {
-    /// Rename file
-    RenameFile { from: PathBuf },
-
-    /// Create new file in directory
-    CreateFile { in_dir: PathBuf },
-
-    /// Create new directory
-    CreateDirectory { in_dir: PathBuf },
-
-    /// Go to line number
-    GotoLine,
-
     /// Open a path (or, later, URL) typed in a viewer's "go to" prompt,
     /// routed to the appropriate viewer by type. Relative paths resolve
     /// against `base_dir`.
     ViewPath { base_dir: PathBuf },
-
-    /// Save file as (new name)
-    SaveFileAs { directory: PathBuf },
-
-    /// Copy files to destination
-    CopyTo { sources: Vec<PathBuf> },
-
-    /// Move files to destination
-    MoveTo { sources: Vec<PathBuf> },
 
     /// Text a panel asked for itself; the entered value comes back as
     /// `PanelCommand::InputSubmitted` carrying this action string.
@@ -1098,18 +1092,6 @@ pub enum InputAction {
 /// Selection dialog actions.
 #[derive(Debug, Clone)]
 pub enum SelectAction {
-    /// Select theme
-    SelectTheme,
-
-    /// Select language
-    SelectLanguage,
-
-    /// Select encoding
-    SelectEncoding,
-
-    /// Close editor with save/discard/cancel choice
-    CloseEditorChoice,
-
     /// Custom selection action
     Custom(String),
 }
@@ -1137,11 +1119,4 @@ pub enum ConflictResolution {
 
     /// Cancel the entire operation
     Cancel,
-}
-
-/// Direction for panel splits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SplitDirection {
-    Horizontal,
-    Vertical,
 }

@@ -2,7 +2,7 @@
 
 The file manager panel provides an intuitive interface for navigating the file system and performing operations on files and directories.
 
-Remote filesystems (SFTP / FTP / FTPS) appear in the same panel as
+Remote filesystems (SFTP / FTP / FTPS / SMB / NFS) appear in the same panel as
 local paths — see [Remote Filesystems](vfs.md) for URL syntax and
 authentication setup. ZIP and tar archives open like read-only
 directories — see [Archives](vfs.md#archives).
@@ -18,9 +18,8 @@ directories — see [Archives](vfs.md#archives).
 | `PageUp` / `PageDown` | Scroll list by one page                |
 | `Home` / `End`    | Go to beginning/end of list                |
 | `.`               | Toggle hidden files visibility             |
-| `→` / `l`       | Expand directory (tree view)                |
-| `←` / `h`       | Collapse directory (tree view)              |
-| `/`              | In-tree incremental search                  |
+| `→` (`l` in vim mode) | Expand directory (tree view)            |
+| `←` (`h` in vim mode) | Collapse directory (tree view)          |
 | `Ctrl+\` / `Alt+F1` | Open directory switcher                    |
 | `Ctrl+G`          | Go to path/URL, with [suggestions](ui.md#open-prompt); a file is selected in its directory |
 | `Alt+B`           | Add bookmark                               |
@@ -58,7 +57,8 @@ In tree view, selecting a directory with `Insert` cascades the selection to all 
 |-------------------|--------------------------------------------|
 | `F` / `Ctrl+N` / `Shift+F4` | Create new file                            |
 | `D` / `F7`        | Create new directory                       |
-| `Delete` / `F8`   | Delete selected files/directories          |
+| `Delete` / `F8`   | Move selected files/directories to the trash |
+| `Shift+Delete` / `Shift+F8` | Delete selected files/directories permanently |
 | `C` / `F5`        | Copy selected files/directories            |
 | `M` / `F6`        | Move/rename files/directories              |
 | `P` / `Alt+F5`    | Pack selected files/directories into an [archive](vfs.md#packing) |
@@ -67,7 +67,7 @@ In tree view, selecting a directory with `Insert` cascades the selection to all 
 | `R` / `F2`        | Rename file/directory                      |
 | `V` / `F3`        | View file (preview without executing)      |
 | `Ctrl+R`          | Refresh current directory contents         |
-| `Space`           | Show file/directory information            |
+| `Space` / `F12`  | Show file/directory information            |
 
 Copy and move work between panels the way they do in two-pane file managers:
 open a second file manager beside the first, select files in one and press
@@ -76,6 +76,15 @@ the nearest other file manager (another panel's directory when there is none);
 the source directory is offered only when no panel sits anywhere else. The
 path stays editable, and `Tab` opens a [directory tree](#destination-path)
 under it that starts with the other panels' directories.
+
+`Delete` moves the selection to the system trash — the Trash on macOS, the
+freedesktop.org trash on Linux, the Recycle Bin on Windows — after a prompt
+that starts on **Yes**; take items back with the system's own tools.
+`Shift+Delete` deletes them for good, and its prompt starts on **No**. Remote
+locations (SFTP, FTP, SMB, NFS) have no trash: there `Delete` deletes for good too,
+and the prompt says so. A file system the system cannot trash on, such as
+some network mounts, reports an error; `Shift+Delete` deletes there. The keys
+are `delete` and `delete_permanently` under `[file_manager.keybindings]`.
 
 Copying or pasting an item into the directory it already lives in makes a
 copy next to it named `name (1).ext` (the next free number) instead of
@@ -90,6 +99,22 @@ original as it was. A symbolic link at the destination is replaced by
 the copy, never written through. Copies and moves between filesystems
 keep the permission bits and the modification and access times of files,
 directories and links.
+
+A symbolic link is copied as the link itself, a dangling one too, and
+anything already at the destination — a dangling link included — is asked
+about before it is replaced. Pipes, sockets and devices are not copied: the
+copy stops with an error naming the entry. Sent to a server, a selected
+pipe, socket or device is refused the same way, and those inside a folder
+are left out, as links are. A file whose name is not valid
+UTF-8 is not sent to a server, since the name could not be kept there; it
+is reported instead. Creating a file under a name that is taken fails with
+"already exists" and leaves the existing entry alone.
+
+When a copy of several items is cancelled, **Delete copied** removes only
+what this copy created — under the name it was written as, a rename
+included — never an entry that was already there (an overwritten file or a
+directory it was merged into). A cancelled move offers nothing to delete:
+the items it moved no longer have their originals.
 
 ### Destination path
 
@@ -132,7 +157,6 @@ those that do not exist yet, or are remote, carry no `▶` and do not expand.
 | `Ctrl+F` / `Alt+F7` | Search files by name (glob patterns)       |
 | `Ctrl+Shift+F`    | Search in file contents                    |
 | `Ctrl+Shift+H`    | Search & replace in file contents          |
-| `/`              | In-tree incremental search (filter as you type) |
 
 These searches use an **inline bar docked at the bottom of the panel** (not a
 floating modal), with a titled top border (`─ Find ─`) dividing it from the
@@ -193,15 +217,6 @@ many occurrences in how many files (nothing selected shows a hint instead). With
 `[.*] Regex` on, the replacement supports `$1` / `${name}` capture groups;
 otherwise it is inserted verbatim. Replacements are written to disk.
 
-### In-tree Search (/)
-
-Press `/` to start incremental search within the current directory tree:
-- Filters the file list as you type, showing only matching entries
-- Parent directories of matching files remain visible for context
-- Press `Enter` to confirm and navigate to the match
-- Press `Escape` to cancel and restore the full tree
-- Works together with the tree view — matched directories auto-expand
-
 ## Clipboard
 
 | Shortcut           | Action                                     |
@@ -255,7 +270,9 @@ then a folded `… N` — over the destination, so it says which files land and
 not only how many.
 
 Over SSH or on a headless host there is no display server, so the file
-flavor is unavailable and copying falls back to path text.
+flavor is unavailable and copying falls back to path text. That text goes to
+your terminal's clipboard through OSC 52, which termide cannot read back, so
+termide also keeps it: `Ctrl+V` inside termide pastes what it last copied.
 
 ### Cut and paste
 
@@ -305,8 +322,8 @@ The file manager can preview images and videos using console image viewers.
 
 | File type | Action |
 |-----------|--------|
-| Raster images (PNG, JPG, JPEG, GIF, WebP, BMP, TIFF) | ImagePanel (native graphics) or xdg-open fallback |
-| Vector images (SVG, ICO) | xdg-open (system viewer) |
+| Raster images (PNG, JPG, JPEG, GIF, WebP, BMP, ICO, TIFF) | ImagePanel (native graphics) or xdg-open fallback |
+| Vector images (SVG) | xdg-open (system viewer) |
 | Videos (MP4, MKV, AVI, MOV, WebM, FLV, WMV, M4V) | xdg-open (system player) |
 | Binary files | xdg-open (system default) |
 | Text files | Editor panel |

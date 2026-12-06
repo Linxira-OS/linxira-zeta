@@ -6,7 +6,7 @@ use anyhow::Result;
 use std::path::PathBuf;
 
 use super::super::App;
-use super::batch_handler::{make_copy_or_move_request, source_name};
+use super::batch_handler::{make_copy_or_move_request, name_is_not_utf8, source_name};
 use crate::state::{
     ActiveModal, BatchOperation, BatchOperationType, PendingAction, SourceLocation,
 };
@@ -43,10 +43,11 @@ impl App {
 
     /// Where the entries selected in the active panel live.
     fn active_panel_source_location(&self) -> SourceLocation {
-        let Some(fm) = self.layout_manager.active_panel().and_then(|p| {
-            p.as_any()
-                .downcast_ref::<termide_panel_file_manager::FileManager>()
-        }) else {
+        let Some(fm) = self
+            .layout_manager
+            .active_panel()
+            .and_then(|p| p.downcast_ref::<termide_panel_file_manager::FileManager>())
+        else {
             return SourceLocation::Unknown;
         };
         if fm.is_remote() {
@@ -65,7 +66,7 @@ impl App {
             Ok(path) => Some(path),
             Err(e) => {
                 log::error!("Invalid remote URL '{}': {}", remote_url, e);
-                self.show_error_modal(format!("Invalid remote URL: {}", e));
+                self.show_error_modal(termide_i18n::t().fv_invalid_remote_url_fmt(&e.to_string()));
                 None
             }
         }
@@ -77,26 +78,25 @@ impl App {
         operation_type: BatchOperationType,
         sources: Vec<PathBuf>,
         target_directory: Option<PathBuf>,
-        value: Box<dyn std::any::Any>,
+        value: termide_modal::ModalOutput,
     ) -> Result<()> {
         // A typed destination answers the copy/move prompt of the active
         // panel, the one the sources were selected in. A bare confirmation
         // answers a paste, which runs in the destination panel instead.
-        let source_location = if value.is::<String>() {
+        let source_location = if value.get::<String>().is_some() {
             self.active_panel_source_location()
         } else {
             SourceLocation::Unknown
         };
 
         // Extract destination string first to check if it's a remote URL
-        let destination_str: Option<String> = if let Some(confirmed) = value.downcast_ref::<bool>()
-        {
+        let destination_str: Option<String> = if let Some(confirmed) = value.get::<bool>() {
             if !confirmed {
                 return Ok(()); // Operation cancelled by user
             }
             // Use target_directory as string for Ctrl+V confirmation
             target_directory.as_ref().map(|p| p.display().to_string())
-        } else if let Some(s) = value.downcast_ref::<String>() {
+        } else if let Some(s) = value.get::<String>() {
             Some(s.clone())
         } else {
             return Ok(()); // Invalid response type
@@ -117,7 +117,8 @@ impl App {
             let td_str = td.display().to_string();
             if termide_vfs::is_vfs_url(&td_str) && !termide_vfs::is_vfs_url(&dest_str) {
                 let base = td_str.trim_end_matches('/');
-                let tail = dest_str.trim_start_matches('/');
+                // The typed name is plain text; the URL is percent-encoded.
+                let tail = termide_vfs::encode_url_path(dest_str.trim_start_matches('/'));
                 dest_str = format!("{base}/{tail}");
             }
         }
@@ -130,10 +131,7 @@ impl App {
             let active_is_remote = self
                 .layout_manager
                 .active_panel()
-                .and_then(|p| {
-                    p.as_any()
-                        .downcast_ref::<termide_panel_file_manager::FileManager>()
-                })
+                .and_then(|p| p.downcast_ref::<termide_panel_file_manager::FileManager>())
                 .map(|fm| fm.is_remote())
                 .unwrap_or(false);
 
@@ -200,6 +198,19 @@ impl App {
             return Ok(());
         }
 
+        // A name that is not UTF-8 has no faithful form on the server:
+        // lossily, two such names could land on one remote file.
+        if let Some(bad) = sources.iter().find(|s| name_is_not_utf8(s)) {
+            log::error!(
+                "Not uploading {}: its name is not valid UTF-8",
+                bad.display()
+            );
+            self.show_error_modal(
+                termide_i18n::t().op_name_not_utf8_fmt(&bad.display().to_string()),
+            );
+            return Ok(());
+        }
+
         // Parse the remote URL
         let remote_path = match self.parse_remote_url(remote_url) {
             Some(path) => path,
@@ -214,7 +225,7 @@ impl App {
                     "No active connection to remote host: {}",
                     remote_path.log_safe_key()
                 );
-                self.show_error_modal("No active connection to remote host".to_string());
+                self.show_error_modal(termide_i18n::t().remote_no_connection().to_string());
                 return Ok(());
             }
         };
@@ -248,7 +259,8 @@ impl App {
                 remaining,
             );
             self.state.pending_action = Some(PendingAction::ContinueBatchOperation {
-                operation: BatchOperation::new(operation_type, sources, PathBuf::from(remote_url)),
+                operation: BatchOperation::new(operation_type, sources, PathBuf::from(remote_url))
+                    .with_source_location(SourceLocation::Local),
             });
             self.state.active_modal = Some(ActiveModal::Conflict(Box::new(modal)));
             return Ok(());
@@ -284,6 +296,7 @@ impl App {
             is_move,
             current_source: source,
             current_remote_target: Some(cancel_target),
+            operation_id: None,
         });
 
         // Start tracked upload operation (opens Operations panel)
@@ -297,17 +310,53 @@ impl App {
             0, // bytes will be updated during progress
         ) {
             Ok(operation_id) => {
+                if let Some(upload) = &mut self.state.batch.pending_upload {
+                    upload.operation_id = Some(operation_id);
+                }
                 // Store operation ID for pause/resume
                 self.state.active_operation_id = Some(operation_id);
             }
             Err(e) => {
                 log::error!("Failed to start upload operation: {}", e);
                 self.state.batch.pending_upload = None;
-                self.show_error_modal(format!("Upload failed: {}", e));
+                self.show_error_modal(termide_i18n::t().op_upload_failed_fmt(&e.to_string()));
             }
         }
 
         Ok(())
+    }
+
+    /// A file of a batch upload whose name is taken on the server: the rest
+    /// of the batch, from that file on, becomes a batch operation waiting on
+    /// the conflict dialog, as the first file's conflict does.
+    pub(in crate::app) fn ask_about_upload_conflict(
+        &mut self,
+        upload: crate::state::PendingBatchUpload,
+        source: PathBuf,
+        remote: &VfsPath,
+    ) {
+        let operation_type = if upload.is_move {
+            BatchOperationType::Move
+        } else {
+            BatchOperationType::Copy
+        };
+        let mut operation = BatchOperation::new(
+            operation_type,
+            upload.all_sources,
+            PathBuf::from(upload.dest_base_url),
+        )
+        .with_source_location(SourceLocation::Local);
+        for _ in 0..upload.current_index {
+            operation.advance();
+        }
+        let remaining = operation
+            .sources
+            .len()
+            .saturating_sub(operation.current_index + 1);
+        let modal = ConflictModal::new(&source, &PathBuf::from(remote.to_url_string()), remaining);
+        self.state.close_modal();
+        self.state.pending_action = Some(PendingAction::ContinueBatchOperation { operation });
+        self.state.active_modal = Some(ActiveModal::Conflict(Box::new(modal)));
     }
 
     /// Start a remote-to-remote copy/move on the same server.
@@ -339,6 +388,18 @@ impl App {
         // (user URL may omit username/port that were resolved from SSH config)
         let remote_dest = Self::vfs_path_with_connection(&vfs_current_path, parsed_dest.path);
 
+        // The request below carries one entry; several go one by one through
+        // the batch, which asks the server about each destination.
+        if sources.len() > 1 {
+            let operation = BatchOperation::new(operation_type, sources, PathBuf::from(remote_url))
+                .with_source_location(SourceLocation::Vfs {
+                    manager: vfs_manager,
+                    directory: vfs_current_path,
+                });
+            self.process_batch_operation(operation);
+            return Ok(());
+        }
+
         let is_move = operation_type == BatchOperationType::Move;
         let total_files = sources.len();
 
@@ -362,7 +423,11 @@ impl App {
             let modal =
                 ConflictModal::new(source, &PathBuf::from(vfs_dest.to_url_string()), remaining);
             self.state.pending_action = Some(PendingAction::ContinueBatchOperation {
-                operation: BatchOperation::new(operation_type, sources, PathBuf::from(remote_url)),
+                operation: BatchOperation::new(operation_type, sources, PathBuf::from(remote_url))
+                    .with_source_location(SourceLocation::Vfs {
+                        manager: vfs_manager,
+                        directory: vfs_current_path,
+                    }),
             });
             self.state.active_modal = Some(ActiveModal::Conflict(Box::new(modal)));
             return Ok(());
@@ -399,7 +464,7 @@ impl App {
             }
             Err(e) => {
                 log::error!("Failed to start remote copy operation: {}", e);
-                self.show_error_modal(format!("Remote copy failed: {}", e));
+                self.show_error_modal(termide_i18n::t().remote_copy_failed_fmt(&e.to_string()));
             }
         }
 
@@ -415,7 +480,7 @@ impl App {
     ///    - If it exists as a file or a dangling symlink — conflict (return
     ///      dest path + exists=true)
     ///    - If doesn't exist — use as-is (rename)
-    fn resolve_remote_dest(
+    pub(in crate::app::modal) fn resolve_remote_dest(
         &self,
         remote_dest: &VfsPath,
         source_name: &str,
@@ -463,7 +528,7 @@ impl App {
     /// Find VFS manager from an existing connected FileManager panel.
     /// Returns None if no panel is connected to the target remote.
     /// Also returns the panel's VfsPath for connection info normalization.
-    fn find_connected_vfs_manager(
+    pub(in crate::app::modal) fn find_connected_vfs_manager(
         &self,
         remote_path: &termide_vfs::VfsPath,
     ) -> Option<(
@@ -472,10 +537,7 @@ impl App {
     )> {
         for group in &self.layout_manager.panel_groups {
             for panel in group.panels() {
-                if let Some(fm) = panel
-                    .as_any()
-                    .downcast_ref::<termide_panel_file_manager::FileManager>()
-                {
+                if let Some(fm) = panel.downcast_ref::<termide_panel_file_manager::FileManager>() {
                     if fm.is_remote() {
                         let fm_path = fm.vfs_state().current_path();
                         // Check if same connection (protocol + host + username)
@@ -496,7 +558,7 @@ impl App {
         target_directory: Option<PathBuf>,
         create_symlink: bool,
         create_relative_symlink: bool,
-        value: Box<dyn std::any::Any>,
+        value: termide_modal::ModalOutput,
     ) -> Result<()> {
         if create_symlink {
             return self.handle_create_symlinks(
@@ -514,7 +576,7 @@ impl App {
         &mut self,
         sources: Vec<PathBuf>,
         target_directory: Option<PathBuf>,
-        value: Box<dyn std::any::Any>,
+        value: termide_modal::ModalOutput,
     ) -> Result<()> {
         self.handle_file_operation(BatchOperationType::Move, sources, target_directory, value)
     }

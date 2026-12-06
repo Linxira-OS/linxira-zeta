@@ -27,7 +27,7 @@ pub(super) enum FileOpenMode {
     ForceEdit,
     /// View mode (F3): similar to Default but executables are treated as text
     View,
-    /// Open with system default app (Shift+Enter)
+    /// Open with system default app (O / Alt+Enter)
     External,
 }
 
@@ -158,12 +158,12 @@ fn get_extension(filename: &str) -> String {
 pub fn is_raster_image(filename: &str) -> bool {
     matches!(
         get_extension(filename).as_str(),
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tiff" | "tif"
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico" | "tiff" | "tif"
     )
 }
 
 fn is_vector_image(filename: &str) -> bool {
-    matches!(get_extension(filename).as_str(), "svg" | "ico")
+    get_extension(filename) == "svg"
 }
 
 fn is_video(filename: &str) -> bool {
@@ -516,7 +516,7 @@ impl FileManager {
         determine_file_open_event(entry, &full_path, FileOpenMode::View)
     }
 
-    /// Force open file with system default application (Shift+Enter)
+    /// Force open file with system default application (O / Alt+Enter)
     pub(crate) fn open_external(&mut self) -> Option<PanelEvent> {
         let te = self.entry_under_cursor()?;
         let full_path = te.full_path.clone();
@@ -580,11 +580,13 @@ impl FileManager {
         if self.vfs.is_remote() {
             let base = vfs_target.unwrap_or_else(|| self.vfs.current_path().clone());
             let new_path = base.join(&name);
-            let operation = self.vfs.manager().write_file(&new_path, &[]);
+            // Refuses a taken name: SFTP, SMB and NFS on the server in one
+            // step, FTP (which cannot) after a lookup.
+            let operation = self.vfs.manager_arc().create_file(&new_path);
             return self.start_remote_create(operation, target_full_path, false);
         }
 
-        fs::write(&target_full_path, "")?;
+        create_local_file_exclusive(&target_full_path)?;
         self.navigation.set_newly_created_path(target_full_path);
         self.load_directory()?;
         Ok(CreateOutcome::Done)
@@ -629,6 +631,23 @@ impl FileManager {
     }
 }
 
+/// Create an empty file, refusing when anything — a file, a directory, a
+/// link, dangling or not — already has the name. `create_new` is `O_EXCL`,
+/// which neither truncates nor follows a final symlink.
+fn create_local_file_exclusive(path: &std::path::Path) -> Result<()> {
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+    {
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            bail!("{}", termide_i18n::t().op_error_already_exists())
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -669,5 +688,54 @@ mod tests {
                 "Enter on {name} should open the DB viewer"
             );
         }
+    }
+
+    /// "New file" on a taken name must refuse, never truncate what is there
+    /// nor write through a link.
+    #[test]
+    fn creating_a_file_refuses_a_taken_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("notes.txt");
+        fs::write(&file, "keep me").unwrap();
+        assert!(create_local_file_exclusive(&file).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "keep me");
+
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("dangling");
+            std::os::unix::fs::symlink(dir.path().join("target"), &link).unwrap();
+            assert!(create_local_file_exclusive(&link).is_err());
+            assert!(!dir.path().join("target").exists());
+        }
+
+        let fresh = dir.path().join("fresh.txt");
+        create_local_file_exclusive(&fresh).unwrap();
+        assert_eq!(fs::read(&fresh).unwrap(), b"");
+    }
+
+    /// The remote path asks the VFS for an exclusive create; run it through
+    /// the VFS manager's local provider, which keeps the same contract.
+    #[test]
+    fn remote_create_refuses_a_taken_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("notes.txt");
+        fs::write(&file, "keep me").unwrap();
+        let manager = termide_vfs::VfsManager::new();
+
+        let taken = manager
+            .create_file(&termide_vfs::VfsPath::local(&file))
+            .recv();
+        assert!(matches!(
+            taken,
+            Err(termide_vfs::VfsError::AlreadyExists { .. })
+        ));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "keep me");
+
+        let fresh = dir.path().join("fresh.txt");
+        manager
+            .create_file(&termide_vfs::VfsPath::local(&fresh))
+            .recv()
+            .unwrap();
+        assert!(fresh.exists());
     }
 }

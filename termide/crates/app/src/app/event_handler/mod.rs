@@ -21,7 +21,6 @@ mod git_ops;
 mod navigation;
 mod operations_panel;
 mod prompts;
-mod watch;
 
 impl App {
     /// Process events emitted by a panel.
@@ -48,7 +47,15 @@ impl App {
             }
 
             PanelEvent::OpenFileAt { path, line, column } => {
-                self.event_open_file_at(path, line, column)?;
+                self.event_open_file_at(path, line, column, false)?;
+            }
+
+            PanelEvent::OpenFileAtLsp {
+                path,
+                line,
+                character,
+            } => {
+                self.event_open_file_at(path, line, character, true)?;
             }
 
             PanelEvent::ExecuteFile(path) => {
@@ -65,10 +72,6 @@ impl App {
             PanelEvent::ClearBreakpoints => self.clear_breakpoints(),
             PanelEvent::RestartLanguageServer { file } => {
                 self.restart_language_server(Some(file));
-            }
-
-            PanelEvent::RunCommand { command, cwd } => {
-                self.event_run_command(command, cwd)?;
             }
 
             PanelEvent::PreviewMedia(path) => {
@@ -174,11 +177,8 @@ impl App {
                 self.state.set_info(message);
             }
 
-            PanelEvent::ShowInfo { title, rows } => {
-                let modal = termide_modal::InfoModal::new(title, rows);
-                self.state
-                    .show_message_modal(crate::state::ActiveModal::Info(Box::new(modal)));
-                self.state.needs_redraw = true;
+            PanelEvent::ShowSessionUsage { rows } => {
+                self.open_usage(Some(rows));
             }
 
             PanelEvent::ShowError(message) => {
@@ -202,16 +202,6 @@ impl App {
             }
 
             // === Panel navigation ===
-            PanelEvent::NextPanel => {
-                self.layout_manager.next_group();
-                self.notify_outline_file_opened();
-            }
-
-            PanelEvent::PrevPanel => {
-                self.layout_manager.prev_group();
-                self.notify_outline_file_opened();
-            }
-
             PanelEvent::VimPanelNavigation { direction } => {
                 use termide_core::VimPanelDirection;
                 match direction {
@@ -244,37 +234,10 @@ impl App {
                 self.state.needs_redraw = true;
             }
 
-            PanelEvent::Quit => {
-                self.handle_quit_request()?;
-            }
-
             PanelEvent::WorkingDirectoryChanged => {
                 // Re-register watchers and re-sync the git panels' repository
                 // paths, the same as after an explicit navigation.
                 self.state.needs_watcher_registration = true;
-            }
-
-            PanelEvent::SaveFile(path) => {
-                self.event_save_file(path)?;
-            }
-
-            PanelEvent::CloseFile => {
-                // Same as ClosePanel for now
-                self.handle_close_panel_request()?;
-            }
-
-            PanelEvent::NavigateTo(path) => {
-                self.event_navigate_to(path)?;
-            }
-
-            PanelEvent::OpenPath {
-                path, select_file, ..
-            } => {
-                self.event_open_path(path, select_file)?;
-            }
-
-            PanelEvent::GotoLine(line) => {
-                self.event_goto_line(line);
             }
 
             PanelEvent::ShowConfirm {
@@ -317,40 +280,8 @@ impl App {
                 self.event_refresh_checklist(refresh);
             }
 
-            PanelEvent::ShowConflict {
-                source,
-                destination,
-                remaining,
-            } => {
-                self.event_show_conflict(source, destination, remaining);
-            }
-
-            PanelEvent::WatchPath(path) => {
-                self.event_watch_path(path);
-            }
-
-            PanelEvent::UnwatchPath(path) => {
-                self.event_unwatch_path(path);
-            }
-
             PanelEvent::FileChangedOnDisk(path) => {
                 self.fan_out_fs_changes(&std::collections::HashSet::from([path]));
-            }
-
-            PanelEvent::RefreshGitStatus(path) => {
-                self.event_refresh_git_status(path);
-            }
-
-            PanelEvent::RequestPaste => {
-                self.event_paste_to_active_panel()?;
-            }
-
-            PanelEvent::FocusPanel(name) => {
-                self.event_focus_panel(&name);
-            }
-
-            PanelEvent::SplitPanel { direction, .. } => {
-                self.event_split_panel(direction);
             }
 
             PanelEvent::GitOperation {
@@ -360,8 +291,8 @@ impl App {
                 self.event_git_operation(operation, repo_path, None)?;
             }
 
-            PanelEvent::CredentialsRequired { url, attempt } => {
-                self.event_credentials_required(url, attempt);
+            PanelEvent::CredentialsRequired { url, attempt, key } => {
+                self.event_credentials_required(url, attempt, key);
             }
 
             PanelEvent::CredentialsAccepted { url } => {
@@ -378,6 +309,16 @@ impl App {
                 file_path,
             } => {
                 self.event_open_git_diff(repo_path, commit_hash, file_path)?;
+            }
+
+            PanelEvent::OpenAgentReview { repo_path, session } => {
+                self.event_open_agent_review(repo_path, session);
+            }
+
+            PanelEvent::OpenPath {
+                path, select_file, ..
+            } => {
+                self.event_open_path(path, select_file)?;
             }
 
             PanelEvent::GitCommit { repo_path, message } => {
@@ -405,29 +346,12 @@ impl App {
                 button_area,
                 has_changes,
             } => {
-                // Toggle: if already open, close
-                if self.state.ui.stash_submenu.open {
-                    self.state.ui.stash_submenu.close();
-                    self.state.needs_redraw = true;
-                } else {
-                    // Load stash entries and open dropdown
-                    let entries = termide_git::stash_list(&repo_path);
-                    self.state.stash.entries = entries;
-                    self.state.ui.stash_button_area = Some(button_area);
-                    self.state.stash.repo_path = Some(repo_path);
-                    self.state.stash.has_changes = has_changes;
-                    self.state.ui.stash_submenu.open();
-                    self.state.needs_redraw = true;
-                }
+                self.toggle_stash_dropdown(repo_path, button_area, has_changes);
             }
 
             // === Operations panel ===
             PanelEvent::ToggleOperationPause(op_id) => {
                 self.event_toggle_operation_pause(op_id);
-            }
-
-            PanelEvent::CancelOperation(op_id) => {
-                self.event_cancel_operation(op_id);
             }
 
             PanelEvent::OpenOperationActionMenu {
@@ -449,14 +373,6 @@ impl App {
                 self.state.needs_redraw = true;
             }
 
-            PanelEvent::OpenOperationsPanel => {
-                self.open_operations_panel()?;
-            }
-
-            PanelEvent::OpenOutlinePanel => {
-                self.handle_open_outline()?;
-            }
-
             PanelEvent::OpenReferencesPanel {
                 locations,
                 symbol_name,
@@ -468,8 +384,12 @@ impl App {
                 self.handle_open_directory_switcher()?;
             }
 
-            PanelEvent::ForkAgentSession { session, cwd } => {
-                self.fork_agent_session(&session, &cwd)?;
+            PanelEvent::ForkAgentSession {
+                session,
+                cwd,
+                focus,
+            } => {
+                self.fork_agent_session(&session, &cwd, focus)?;
             }
 
             PanelEvent::ChangeAgentCwd { session, cwd } => {
@@ -492,7 +412,6 @@ impl App {
                     .iter_all_panels_mut()
                     .find_map(|candidate| {
                         candidate
-                            .as_any_mut()
                             .downcast_mut::<termide_panel_agent::AgentPanel>()
                             .filter(|agent| agent.panel_id() == panel)
                             .map(|agent| (agent.catalog(), agent.agent().to_string()))
@@ -516,7 +435,6 @@ impl App {
                             .iter_all_panels_mut()
                             .find_map(|candidate| {
                                 candidate
-                                    .as_any_mut()
                                     .downcast_mut::<termide_panel_agent::AgentPanel>()
                                     .filter(|agent| agent.panel_id() == panel)
                             })
@@ -537,7 +455,6 @@ impl App {
             PanelEvent::FocusDelegate { panel, call } => {
                 let found = self.layout_manager.focus_panel_where(|candidate| {
                     candidate
-                        .as_any()
                         .downcast_ref::<termide_panel_agent::AgentPanel>()
                         .is_some_and(|agent| agent.runs_task(panel, &call))
                 });
@@ -547,13 +464,20 @@ impl App {
                     self.state.needs_redraw = true;
                 }
             }
+            PanelEvent::ShowDelegate {
+                panel,
+                call,
+                session,
+            } => self.show_delegate(panel, &call, session)?,
             // A view shown over the layout moves into a panel of its own.
             PanelEvent::DockOverlay => self.dock_overlay(),
+
+            PanelEvent::SendToAgent(snippet) => self.send_to_agent(snippet)?,
+            PanelEvent::WantSnippet { panel, wanted } => self.want_snippet(panel, wanted),
 
             PanelEvent::FocusAgentPanel(id) => {
                 let found = self.layout_manager.focus_panel_where(|candidate| {
                     candidate
-                        .as_any()
                         .downcast_ref::<termide_panel_agent::AgentPanel>()
                         .is_some_and(|agent| agent.panel_id() == id)
                 });

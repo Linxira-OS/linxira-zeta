@@ -13,14 +13,16 @@ mod commits;
 mod discovery;
 mod files;
 pub mod graph;
+mod lines;
 mod log_stream;
 mod operations;
+mod patch;
 mod remote_url;
 mod repo_manager;
 mod repo_tree;
+mod review;
 mod stash;
 mod status;
-mod utils;
 
 // Public submodules
 pub mod diff;
@@ -41,16 +43,21 @@ pub use discovery::{
     get_repo_name, repo_paths_overlap, without_ancestor_repos,
 };
 pub use files::{get_staged_files, get_unstaged_files, StagedFile, UnstagedFile};
-pub use log_stream::{LogChunk, LogStream};
-pub use operations::{
-    commit, init_repo, revert_all, revert_file, stage_all, stage_file, stage_files, unstage_all,
-    unstage_file, unstage_files,
+pub use lines::{
+    index_file_content, index_version, revert_lines, stage_lines, unstage_lines, LineRevert,
 };
+pub use log_stream::{LogChunk, LogSearch, LogStream};
+pub use operations::{
+    commit, init_repo, revert_all, revert_file, revert_staged_file, stage_all, stage_file,
+    stage_files, unstage_all, unstage_file, unstage_files,
+};
+pub use patch::{apply_part, restore_blob, save_blob, PatchAction, PatchError, PatchPart};
 pub use remote_url::{get_commit_web_url, remote_host};
 pub use repo_manager::{project_repos, RepoManager};
 pub use repo_tree::{
     flat_rows, relative_name, repo_tree, repo_tree_indexed, tree_prefixes, RepoFolds, RepoRow,
 };
+pub use review::{Rejected, Review, ReviewDiff};
 pub use stash::{
     stash_apply, stash_diff, stash_drop, stash_info, stash_list, stash_pop, stash_push,
     stash_rename, StashEntry, StashInfo,
@@ -59,7 +66,6 @@ pub use status::{
     get_git_status, get_git_status_async, get_repo_status, GitRepoStatus, GitStatus,
     GitStatusAsyncResult, GitStatusCache,
 };
-pub use utils::{truncate_left, truncate_right, truncate_to_width};
 
 // Re-export diff types
 pub use diff::{
@@ -75,6 +81,7 @@ pub fn is_available() -> bool {
     *GIT_AVAILABLE.get_or_init(|| {
         Command::new("git")
             .arg("--version")
+            .env("PATH", termide_fsutil::absolute_path_var())
             .output()
             .map(|output| output.status.success())
             .unwrap_or(false)

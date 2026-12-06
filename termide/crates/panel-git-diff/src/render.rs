@@ -3,7 +3,6 @@
 use ratatui::{buffer::Buffer, layout::Rect, style::Style};
 use unicode_width::UnicodeWidthStr;
 
-use termide_git::{self as git};
 use termide_ui::{diff_line_bg, ScrollBar};
 
 use crate::{FileStatus, GitDiffPanel, LineKind};
@@ -57,6 +56,20 @@ impl GitDiffPanel {
 
         let line_num_width = 4; // Width for each line number column
 
+        // The cursor's row and the selected lines take the selection's
+        // background over their own colours.
+        let (cursor, selection) = (self.cursor, self.selection());
+        let marked = |row: usize| {
+            is_focused && (row == cursor || selection.is_some_and(|(a, b)| (a..=b).contains(&row)))
+        };
+        let mark = |style: Style, row: usize| {
+            if marked(row) {
+                style.bg(theme.selection_bg)
+            } else {
+                style
+            }
+        };
+
         let mut current_line = 0usize;
         let mut y = content_area.y;
         let max_y = content_area.y + content_area.height;
@@ -68,8 +81,8 @@ impl GitDiffPanel {
 
             // File header line
             if current_line >= self.scroll && y < max_y {
-                let is_selected = is_focused && file_idx == self.selected_file;
-                let is_collapsed = self.collapsed.contains(&file_idx);
+                let is_selected = is_focused && current_line == cursor;
+                let is_collapsed = self.is_collapsed(file_idx);
 
                 // Use same style for entire line (text + lines) for uniformity
                 // Selected: inverted colors for whole line
@@ -91,11 +104,14 @@ impl GitDiffPanel {
                     FileStatus::Deleted => "-",
                     FileStatus::Modified => "~",
                     FileStatus::Renamed => "R",
+                    FileStatus::Untracked => "?",
                 };
                 let stats = format!("(+{} -{})", diff.additions, diff.deletions);
                 let t = termide_i18n::t();
                 let staged_marker = if diff.staged {
                     format!(" [{}]", t.git_diff_staged_marker())
+                } else if self.edited_by_both(&diff.path) {
+                    format!(" [{}]", t.git_diff_edited_by_both())
                 } else {
                     String::new()
                 };
@@ -135,7 +151,7 @@ impl GitDiffPanel {
             current_line += 1;
 
             // Skip content if collapsed
-            if self.collapsed.contains(&file_idx) {
+            if self.is_collapsed(file_idx) {
                 continue;
             }
 
@@ -149,11 +165,21 @@ impl GitDiffPanel {
                 if current_line >= self.scroll && y < max_y {
                     // Truncate hunk header to fit
                     let header = if hunk.header.width() > content_area.width as usize {
-                        git::truncate_to_width(&hunk.header, content_area.width as usize)
+                        termide_ui::path_utils::truncate_to_width(
+                            &hunk.header,
+                            content_area.width as usize,
+                        )
                     } else {
                         hunk.header.clone()
                     };
-                    buf.set_string(content_area.x, y, &header, hunk_header_style);
+                    let style = mark(hunk_header_style, current_line);
+                    for x in content_area.x..content_area.x + content_area.width {
+                        if let Some(cell) = buf.cell_mut((x, y)) {
+                            cell.set_char(' ');
+                            cell.set_style(style);
+                        }
+                    }
+                    buf.set_string(content_area.x, y, &header, style);
                     y += 1;
                 }
                 current_line += 1;
@@ -171,6 +197,8 @@ impl GitDiffPanel {
                             LineKind::Context => (context_style, " "),
                             LineKind::HunkHeader => (hunk_header_style, " "),
                         };
+                        let style = mark(style, current_line);
+                        let line_number_style = mark(line_number_style, current_line);
 
                         // Clear line with appropriate background
                         for x in content_area.x..content_area.x + content_area.width {
@@ -214,7 +242,7 @@ impl GitDiffPanel {
                             (content_area.x + content_area.width).saturating_sub(x) as usize;
                         let expanded = termide_ui::expand_tabs(&line.content, self.tab_size);
                         let content = if expanded.width() > remaining_width {
-                            git::truncate_to_width(&expanded, remaining_width)
+                            termide_ui::path_utils::truncate_to_width(&expanded, remaining_width)
                         } else {
                             expanded.into_owned()
                         };

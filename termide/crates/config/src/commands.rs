@@ -2,11 +2,11 @@
 //!
 //! Each TOML section key is a command identifier. The `command` field is the
 //! shell command to run. Optional metadata: `name` (display name),
-//! `mode`, `key` (hotkey), `group`, `params`.
+//! `mode`, `key` (hotkey), `group`, `params`, `env`.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::path::Path;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
 
 use super::get_config_dir;
 
@@ -54,6 +54,33 @@ pub enum CommandCwd {
     /// The project root, whatever panel is focused: the static point a command's
     /// relative paths are written against — the folder its `commands.toml` sits in.
     Project,
+}
+
+/// The folder a project's commands with `cwd = "project"` run in: the project
+/// root, unless its `.termide/commands.toml` (or `.termide` itself) is a link.
+/// Then it is the folder that holds the `.termide` directory the real file sits
+/// in (the real file's own folder when that is not a `.termide`), since that
+/// is where the commands' relative paths were written from: a project over
+/// several repositories takes one repository's commands by linking to them.
+pub fn project_commands_root(project_root: &Path) -> PathBuf {
+    let file = project_root.join(".termide").join("commands.toml");
+    let (Ok(real), Ok(root)) = (
+        dunce::canonicalize(&file),
+        dunce::canonicalize(project_root),
+    ) else {
+        return project_root.to_path_buf();
+    };
+    let Some(dir) = real.parent() else {
+        return project_root.to_path_buf();
+    };
+    if dir == root.join(".termide") {
+        return project_root.to_path_buf();
+    }
+    if dir.file_name().is_some_and(|name| name == ".termide") {
+        dir.parent().unwrap_or(dir).to_path_buf()
+    } else {
+        dir.to_path_buf()
+    }
 }
 
 impl CommandCwd {
@@ -120,9 +147,38 @@ pub struct CommandParam {
     /// For Select type: list of options.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<String>,
-    /// Default value as a string.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Default value as a string. Read from a string, a boolean or a number
+    /// (a plugin's form fields send `true` or `3`), as `commands.toml` reads
+    /// it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "scalar_as_text"
+    )]
     pub default: Option<String>,
+}
+
+/// A string, boolean or number as the text a form field holds.
+fn scalar_as_text<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Scalar {
+        Text(String),
+        Bool(bool),
+        Integer(i64),
+        Float(f64),
+    }
+    Ok(
+        Option::<Scalar>::deserialize(deserializer)?.map(|scalar| match scalar {
+            Scalar::Text(text) => text,
+            Scalar::Bool(b) => b.to_string(),
+            Scalar::Integer(i) => i.to_string(),
+            Scalar::Float(f) => f.to_string(),
+        }),
+    )
 }
 
 impl CommandParam {
@@ -146,7 +202,7 @@ impl CommandParam {
     }
 
     /// Whether `value` is one this parameter can take from its form.
-    fn accepts(&self, value: &str) -> Result<(), String> {
+    pub fn accepts(&self, value: &str) -> Result<(), String> {
         let fits = match self.param_type {
             CommandParamType::Text => true,
             CommandParamType::Number => value.trim().parse::<f64>().is_ok(),
@@ -242,6 +298,10 @@ pub struct CommandMetadata {
     /// in the debug panel.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub console: Option<String>,
+    /// Environment variables the command, its build and the program it
+    /// debugs get, on top of termide's; values may hold placeholders.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
 }
 
 /// Parsed contents of a commands.toml file.
@@ -250,6 +310,25 @@ pub struct CommandsMetadata {
     /// Map from command name to its metadata.
     pub entries: HashMap<String, CommandMetadata>,
 }
+
+/// The keys a command's section of `commands.toml` takes.
+const COMMAND_KEYS: &[&str] = &[
+    "command",
+    "name",
+    "mode",
+    "cwd",
+    "key",
+    "params",
+    "group",
+    "debugger",
+    "debugger_args",
+    "build",
+    "console",
+    "env",
+];
+
+/// The keys one of a command's `params` takes.
+const PARAM_KEYS: &[&str] = &["name", "label", "type", "options", "default"];
 
 impl CommandsMetadata {
     /// Load metadata from `commands.toml` in the given directory.
@@ -305,17 +384,26 @@ impl CommandsMetadata {
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string());
 
+            Self::warn_unknown_keys(section, COMMAND_KEYS, section_name, "");
             let mode = section
                 .get("mode")
                 .and_then(|v| v.as_str())
-                .and_then(CommandMode::from_str);
+                .and_then(|raw| {
+                    CommandMode::from_str(raw).or_else(|| {
+                        log::warn!(
+                            "commands.toml: unknown `mode` {raw:?} of `{section_name}`; \
+                         the default is used"
+                        );
+                        None
+                    })
+                });
 
             let key = section
                 .get("key")
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string());
 
-            let params = Self::parse_params(section);
+            let params = Self::parse_params(section, section_name);
 
             let group = section
                 .get("group")
@@ -335,6 +423,7 @@ impl CommandsMetadata {
             let build = text("build");
             let console = text("console");
             let cwd = Self::parse_cwd(section, section_name);
+            let env = Self::parse_env(section, section_name);
 
             entries.insert(
                 section_name.clone(),
@@ -350,6 +439,7 @@ impl CommandsMetadata {
                     debugger_args,
                     build,
                     console,
+                    env,
                 },
             );
         }
@@ -401,7 +491,58 @@ impl CommandsMetadata {
         })
     }
 
-    fn parse_params(section: &toml::map::Map<String, toml::Value>) -> Vec<CommandParam> {
+    /// `env` of a section: a table of strings. A variable whose value is not
+    /// a string, or a name no environment can hold, is reported and left
+    /// out; anything but a table leaves out the whole `env`.
+    fn parse_env(
+        section: &toml::map::Map<String, toml::Value>,
+        command: &str,
+    ) -> BTreeMap<String, String> {
+        let Some(value) = section.get("env") else {
+            return BTreeMap::new();
+        };
+        let Some(table) = value.as_table() else {
+            log::warn!(
+                "commands.toml: `env` of `{command}` must be a table of strings, \
+                 such as {{ RUST_LOG = \"debug\" }}; ignored"
+            );
+            return BTreeMap::new();
+        };
+        table
+            .iter()
+            .filter_map(|(name, value)| {
+                let fits = !name.is_empty() && !name.contains(['=', '\0']);
+                match value.as_str() {
+                    Some(v) if fits && !v.contains('\0') => Some((name.clone(), v.to_string())),
+                    _ => {
+                        log::warn!(
+                            "commands.toml: `env.{name}` of `{command}` must be a string \
+                             under a name without `=`; ignored"
+                        );
+                        None
+                    }
+                }
+            })
+            .collect()
+    }
+
+    /// Report each key of `table` not in `known`: a typo such as `comand`
+    /// would otherwise leave a command that silently lacks what it names.
+    fn warn_unknown_keys(
+        table: &toml::map::Map<String, toml::Value>,
+        known: &[&str],
+        command: &str,
+        within: &str,
+    ) {
+        for key in table.keys().filter(|key| !known.contains(&key.as_str())) {
+            log::warn!("commands.toml: unknown key `{within}{key}` in `{command}`; ignored");
+        }
+    }
+
+    fn parse_params(
+        section: &toml::map::Map<String, toml::Value>,
+        command: &str,
+    ) -> Vec<CommandParam> {
         let params_array = match section.get("params").and_then(|v| v.as_array()) {
             Some(a) => a,
             None => return Vec::new(),
@@ -425,10 +566,19 @@ impl CommandsMetadata {
                 .unwrap_or(&name)
                 .to_string();
 
+            Self::warn_unknown_keys(table, PARAM_KEYS, command, "params.");
             let param_type = table
                 .get("type")
                 .and_then(|v| v.as_str())
-                .and_then(CommandParamType::from_str)
+                .and_then(|raw| {
+                    CommandParamType::from_str(raw).or_else(|| {
+                        log::warn!(
+                            "commands.toml: unknown `type` {raw:?} of parameter `{name}` \
+                             in `{command}`; taken as text"
+                        );
+                        None
+                    })
+                })
                 .unwrap_or(CommandParamType::Text);
 
             let options = table
@@ -466,14 +616,18 @@ impl CommandsMetadata {
     /// The file is edited in place rather than rewritten: commands keep
     /// their order and the comments around them, a changed command has only
     /// its changed fields rewritten, and new commands go at the end. A file
-    /// that does not parse is replaced.
+    /// that does not parse is replaced, after a copy of it is kept as
+    /// `commands.toml.bak`. The write is atomic.
     pub fn save(&self, config_dir: &Path) -> std::io::Result<()> {
         let toml_path = config_dir.join("commands.toml");
         if let Some(parent) = toml_path.parent() {
             std::fs::create_dir_all(parent)?;
         }
+        crate::backup::back_up_unloadable(&toml_path, |text| {
+            text.parse::<toml_edit::DocumentMut>().is_ok()
+        })?;
         let original = std::fs::read_to_string(&toml_path).unwrap_or_default();
-        std::fs::write(&toml_path, self.render_over(&original))
+        termide_fsutil::write_atomic(&toml_path, self.render_over(&original).as_bytes())
     }
 
     /// The text of `original` edited to hold exactly these entries.
@@ -571,6 +725,31 @@ fn write_fields(
     }
     set(table, "build", meta.build.as_deref());
     set(table, "console", meta.console.as_deref());
+    let old_env: BTreeMap<&str, &str> = table
+        .get("env")
+        .and_then(toml_edit::Item::as_table_like)
+        .map(|t| {
+            t.iter()
+                .filter_map(|(k, v)| v.as_str().map(|v| (k, v)))
+                .collect()
+        })
+        .unwrap_or_default();
+    let new_env: BTreeMap<&str, &str> = meta
+        .env
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    if old_env != new_env {
+        if meta.env.is_empty() {
+            table.remove("env");
+        } else {
+            let mut env = toml_edit::InlineTable::new();
+            for (name, value) in &meta.env {
+                env.insert(name, value.as_str().into());
+            }
+            table.insert("env", toml_edit::value(env));
+        }
+    }
 
     if old_params == Some(&meta.params) {
         return;
@@ -618,6 +797,19 @@ pub struct CommandItem {
 }
 
 impl CommandItem {
+    /// The label the menu shows: `name`, or the identifier without one.
+    pub fn label(&self) -> &str {
+        self.metadata
+            .as_ref()
+            .and_then(|m| m.display_name.as_deref())
+            .unwrap_or(&self.name)
+    }
+
+    /// The order of the menu: by label ignoring case, then as written.
+    fn sort_key(&self) -> (String, String) {
+        (self.label().to_lowercase(), self.label().to_string())
+    }
+
     /// The debugger this command runs under, as written in `commands.toml`.
     pub fn debugger(&self) -> Option<&str> {
         self.metadata.as_ref()?.debugger.as_deref()
@@ -629,6 +821,14 @@ impl CommandItem {
             .as_ref()
             .map(|m| m.debugger_args.as_slice())
             .unwrap_or_default()
+    }
+
+    /// The variables of its `env`, as written in `commands.toml`.
+    pub fn env(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.metadata
+            .iter()
+            .flat_map(|m| &m.env)
+            .map(|(k, v)| (k.as_str(), v.as_str()))
     }
 }
 
@@ -800,10 +1000,15 @@ impl CommandsRegistry {
             }
         }
 
-        registry.root_items.sort_by(|a, b| a.name.cmp(&b.name));
-        registry.groups.sort_by(|a, b| a.name.cmp(&b.name));
+        // The menu lists them as the user reads them: by label, ignoring case.
+        registry
+            .root_items
+            .sort_by_cached_key(CommandItem::sort_key);
+        registry
+            .groups
+            .sort_by_cached_key(|g| (g.name.to_lowercase(), g.name.clone()));
         for group in &mut registry.groups {
-            group.items.sort_by(|a, b| a.name.cmp(&b.name));
+            group.items.sort_by_cached_key(CommandItem::sort_key);
         }
 
         log::debug!(
@@ -1035,6 +1240,23 @@ mode = "report"
         assert!(meta.entries.is_empty());
     }
 
+    /// Saving over a commands file that does not parse replaces it, but a
+    /// copy of it stays as `commands.toml.bak`.
+    #[test]
+    fn saving_over_an_unparsable_file_keeps_a_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let broken = "not valid toml [[[[";
+        std::fs::write(dir.path().join("commands.toml"), broken).unwrap();
+
+        let meta = CommandsMetadata::load(dir.path());
+        meta.save(dir.path()).unwrap();
+
+        let backup = dir.path().join("commands.toml.bak");
+        assert_eq!(std::fs::read_to_string(backup).unwrap(), broken);
+        let saved = std::fs::read_to_string(dir.path().join("commands.toml")).unwrap();
+        assert!(saved.parse::<toml_edit::DocumentMut>().is_ok());
+    }
+
     #[test]
     fn command_menu_keys_encode_scope_and_kind() {
         let command_key = encode_command_menu_key(CommandMenuKeyKind::Command, "build", true);
@@ -1149,5 +1371,140 @@ debugger_args = ["--only-same-user=false", "--log"]
         assert!(CommandsMetadata::parse(wrong).entries["go"]
             .debugger_args
             .is_empty());
+    }
+
+    #[test]
+    fn env_is_a_table_of_strings() {
+        let original = r#"[app]
+command = "target/debug/app"
+debugger = "lldb-dap"
+env = { RUST_LOG = "debug", PORT = "{port}" }
+"#;
+        let mut meta = CommandsMetadata::parse(original);
+        let env: Vec<(&str, &str)> = meta.entries["app"]
+            .env
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        assert_eq!(env, [("PORT", "{port}"), ("RUST_LOG", "debug")]);
+        assert_eq!(meta.render_over(original), original, "unchanged, untouched");
+
+        let entry = meta.entries.get_mut("app").unwrap();
+        entry.env.remove("PORT");
+        let changed = meta.render_over(original);
+        assert!(
+            changed.contains("env = { RUST_LOG = \"debug\" }"),
+            "{changed}"
+        );
+        meta.entries.get_mut("app").unwrap().env.clear();
+        assert!(!meta.render_over(original).contains("env"));
+
+        // A value that is not a string, or a name with `=`, is left out alone;
+        // anything but a table leaves out the whole `env`.
+        let mixed = "[a]\ncommand = \"x\"\nenv = { N = 1, OK = \"y\", \"A=B\" = \"z\" }\n";
+        let env = &CommandsMetadata::parse(mixed).entries["a"].env;
+        assert_eq!(env.len(), 1);
+        assert_eq!(env["OK"], "y");
+        let wrong = "[a]\ncommand = \"x\"\nenv = \"RUST_LOG=debug\"\n";
+        assert!(CommandsMetadata::parse(wrong).entries["a"].env.is_empty());
+    }
+
+    #[test]
+    fn project_commands_run_where_their_file_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join(".termide")).unwrap();
+        std::fs::write(root.join(".termide/commands.toml"), "").unwrap();
+        assert_eq!(project_commands_root(root), root);
+        // No commands file at all: the project root.
+        let bare = tempfile::tempdir().unwrap();
+        assert_eq!(project_commands_root(bare.path()), bare.path());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn linked_project_commands_run_in_the_repository_they_come_from() {
+        let dir = tempfile::tempdir().unwrap();
+        let org = dunce::canonicalize(dir.path()).unwrap();
+        let repo = org.join("repo");
+        std::fs::create_dir_all(repo.join(".termide")).unwrap();
+        std::fs::write(repo.join(".termide/commands.toml"), "").unwrap();
+
+        // The file linked into the project's own `.termide`.
+        std::fs::create_dir_all(org.join(".termide")).unwrap();
+        std::os::unix::fs::symlink(
+            "../repo/.termide/commands.toml",
+            org.join(".termide/commands.toml"),
+        )
+        .unwrap();
+        assert_eq!(project_commands_root(&org), repo);
+
+        // The whole `.termide` linked.
+        let other = org.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        std::os::unix::fs::symlink(repo.join(".termide"), other.join(".termide")).unwrap();
+        assert_eq!(project_commands_root(&other), repo);
+
+        // A file kept outside any `.termide`: its own folder.
+        let shared = org.join("shared");
+        std::fs::create_dir_all(&shared).unwrap();
+        std::fs::write(shared.join("cmds.toml"), "").unwrap();
+        let third = org.join("third");
+        std::fs::create_dir_all(third.join(".termide")).unwrap();
+        std::os::unix::fs::symlink(
+            shared.join("cmds.toml"),
+            third.join(".termide/commands.toml"),
+        )
+        .unwrap();
+        assert_eq!(project_commands_root(&third), shared);
+    }
+
+    #[test]
+    fn commands_are_listed_by_label_ignoring_case() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("commands.toml"),
+            r#"
+[a-last]
+command = "true"
+name = "Zebra"
+
+[z-first]
+command = "true"
+name = "apple"
+
+[m-middle]
+command = "true"
+
+[[m-middle.params]]
+name = "x"
+
+[g-two]
+command = "true"
+name = "Stop"
+group = "bench"
+
+[g-one]
+command = "true"
+name = "start"
+group = "bench"
+
+[other]
+command = "true"
+group = "Alpha"
+"#,
+        )
+        .unwrap();
+        let registry = CommandsRegistry::load_from_dir(dir.path()).unwrap();
+        let labels: Vec<&str> = registry.root_items.iter().map(CommandItem::label).collect();
+        assert_eq!(labels, ["apple", "m-middle", "Zebra"]);
+        let groups: Vec<&str> = registry.groups.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(groups, ["Alpha", "bench"]);
+        let bench: Vec<&str> = registry.groups[1]
+            .items
+            .iter()
+            .map(CommandItem::label)
+            .collect();
+        assert_eq!(bench, ["start", "Stop"]);
     }
 }

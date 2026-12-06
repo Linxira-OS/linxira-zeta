@@ -80,11 +80,15 @@ cargo build
 # Run the application
 cargo run
 
-# Run tests
-cargo test
+# Run tests (the root crate is a package too, so plain `cargo test` covers
+# only it; --workspace covers every crate)
+cargo test --workspace
 
 # Run specific test
-cargo test test_name
+cargo test --workspace test_name
+
+# Run one crate's tests
+cargo test -p termide-git
 
 # Build for release
 cargo build --release
@@ -95,11 +99,19 @@ cargo build --release
 The repository ships a pre-commit hook that runs the same gates as CI before
 each commit:
 
+- ✅ Documentation headings (`tools/docs/headings.sh`) and the version in every
+  file that repeats it (`tools/release/version.sh --check`), for a commit of
+  documentation alone as well
 - ✅ Code formatting check (`cargo fmt --check`)
 - ✅ Unused dependency declarations (`cargo machete`, when installed)
-- ✅ Compilation and Clippy lints (`cargo clippy -- -D warnings`; CI's separate
-  `cargo check` is covered by it)
-- ✅ Test suite (`cargo nextest run`, or `cargo test` without nextest)
+- ✅ Compilation and Clippy lints (`cargo clippy --workspace --all-targets -- -D warnings`,
+  which runs the compiler checks, so there is no separate `cargo check`)
+- ✅ Test suite (`cargo nextest run --workspace`, or `cargo test --workspace`
+  without nextest)
+
+CI also runs `cargo deny check`, the doctests (`cargo test --workspace --doc`)
+and a release-mode test of the grammars on Linux, which the hook leaves out as
+too slow for a commit.
 
 The hook lives at `.githooks/pre-commit` and is versioned with the code, so it
 is present in every clone — but git only runs it once you point the repository
@@ -135,7 +147,7 @@ We use Clippy in **strict mode** to maintain code quality:
 
 ```bash
 # Run clippy
-cargo clippy -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 **Important:**
@@ -149,13 +161,13 @@ All new features and bug fixes must include tests:
 
 ```bash
 # Run all tests
-cargo test
+cargo test --workspace
 
 # Run tests with output
-cargo test -- --nocapture
+cargo test --workspace -- --nocapture
 
 # Run tests for a specific module
-cargo test git::diff
+cargo test -p termide-git diff
 ```
 
 **Test Requirements:**
@@ -178,7 +190,7 @@ We follow the [Conventional Commits](https://www.conventionalcommits.org/) speci
 ### Format
 
 ```
-<type>: <description>
+<type>(<scope>): <description>
 
 [optional body]
 
@@ -195,10 +207,14 @@ We follow the [Conventional Commits](https://www.conventionalcommits.org/) speci
 - `test:` - Adding or updating tests
 - `perf:` - Performance improvements
 - `style:` - Code style changes (formatting, whitespace)
+- `revert:` - Reverting an earlier commit
+
+The scope names the area changed (`fix(fm): …`, `feat(agent): …`); leave it
+out when no single area fits.
 
 ### Rules
 
-- First line: ≤ 50 characters
+- Keep the first line short (about 50 characters, 72 at most)
 - Use lowercase after the colon
 - Use imperative mood ("add" not "added")
 - No period at the end of the first line
@@ -231,12 +247,15 @@ Add instructions for installing on Raspberry Pi and ARM servers.
 
 1. **Ensure code quality:**
    ```bash
-   cargo fmt
-   cargo clippy -- -D warnings
-   cargo test
+   cargo fmt --all
+   cargo clippy --workspace --all-targets -- -D warnings
+   cargo test --workspace
    ```
 
-2. **Update documentation** if your changes affect user-facing behavior
+2. **Update documentation** if your changes affect user-facing behavior, and
+   add a CHANGELOG entry for a user-visible change as a fragment under
+   `changelog.d/<section>/` rather than editing `CHANGELOG.md` (see
+   [changelog.d/README.md](changelog.d/README.md))
 
 3. **Add tests** for new features or bug fixes
 
@@ -266,10 +285,15 @@ Add instructions for installing on Raspberry Pi and ARM servers.
 
 All pull requests are automatically checked by our CI pipeline:
 
-- ✅ **Formatting** - `cargo fmt --check`
-- ✅ **Compilation** - `cargo check`
-- ✅ **Clippy** - `cargo clippy -- -D warnings` (strict mode)
-- ✅ **Tests** - `cargo test`
+- ✅ **Formatting** - `cargo fmt --all -- --check`
+- ✅ **Clippy** - `cargo clippy --workspace --all-targets -- -D warnings` (strict mode; it covers compilation)
+- ✅ **Tests** - `cargo nextest run --workspace --profile ci` on Linux and macOS, plus
+  `cargo test --release -p termide-highlight` on Linux (the grammars' C code optimised as released)
+- ✅ **Doctests** - `cargo test --workspace --doc` (nextest does not run them)
+- ✅ **Unused dependencies** - `cargo machete`
+- ✅ **Version** - `tools/release/version.sh --check` (the release version agrees in every copy)
+- ✅ **Translated docs** - `tools/docs/headings.sh` (`doc/ru/` keeps the headings of `doc/en/`)
+- ✅ **Supply chain** - `cargo deny check`
 
 Your PR must pass all checks before it can be merged.
 
@@ -311,13 +335,17 @@ Use the [Bug Report template](.github/ISSUE_TEMPLATE/bug_report.md) when reporti
 
 **Log locations:**
 
-Each run writes its own `session-<date>-<time>.log` into the project directory
-for the project you opened, under the data directory:
+Each run writes its own `logs/YYYYMMDD-HHMMSS-mmm.log` (`mmm` being
+milliseconds) into the directory of
+the project you opened, `projects/<name>-<hash>/` under the data directory:
 
-- Linux: `~/.local/share/termide/projects/<project path>/`
-  (or `$XDG_DATA_HOME/termide/projects/<project path>/`)
-- macOS: `~/Library/Application Support/termide/projects/<project path>/`
-- Windows: `%APPDATA%\termide\projects\<project path>\`
+- Linux: `~/.local/share/termide/projects/<name>-<hash>/logs/`
+  (or `$XDG_DATA_HOME/termide/projects/<name>-<hash>/logs/`)
+- macOS: `~/Library/Application Support/termide/projects/<name>-<hash>/logs/`
+- Windows: `%APPDATA%\termide\projects\<name>-<hash>\logs\`
+
+`<name>` is the last component of the project's path and `<hash>` a hash of
+the whole path.
 
 `termide --diagnostics` prints the exact project directory for the current
 project. Logs older than 24 hours are removed automatically. Setting
@@ -353,7 +381,7 @@ To add support for a new language:
 
 1. Create a new TOML file in `crates/i18n/i18n/` (e.g., `ja.toml` for Japanese), using `en.toml` as a template
 2. Add the language to `SUPPORTED_LANGUAGES` in `crates/i18n/src/lib.rs`
-3. Add the new keys to the `i18n_get_string_methods!` macro in `crates/i18n/src/runtime.rs`
+3. Embed the file: add its code to the `match` in `load_language` in `crates/i18n/src/loader.rs`, and to the list in its `test_load_all_languages` test
 4. Create documentation in `doc/<lang>/README.md` (optional but appreciated)
 5. Test thoroughly, especially:
    - UI text rendering
@@ -376,7 +404,9 @@ Termide has a flexible theming system. You can create and contribute new themes.
 ### Creating a New Theme
 
 1. Create `crates/theme/themes/your-theme-name.toml`, using an existing theme
-   such as `dracula.toml` or `nord.toml` as a starting point
+   such as `dracula.toml` or `nord.toml` as a starting point, and register it
+   in `crates/theme/src/lib.rs`: an `include_str!` constant, a `OnceLock`
+   static and a `BuiltinThemeEntry` in `BUILTIN_THEMES`, alongside the others
 2. Test your theme with different panels:
    - File Manager
    - Text Editor
@@ -394,7 +424,9 @@ The theme file format and its color keys are described in
 
 1. (Optional) Render its preview with `tools/screenshots/run.sh themes`; the
    website repository's `sync-shots.sh` takes it into the theme gallery
-2. Update the theme list in `README.md`
+2. Add it to the theme table in `doc/en/themes.md`, `doc/ru/themes.md` and
+   `doc/zh/themes.md`, and update the theme count there and in `README.md`,
+   `README.ru.md` and `README.zh.md`
 3. Submit a pull request with the title: `feat: add [theme name] theme`
 
 ## File Locations
@@ -422,7 +454,8 @@ Contains:
 
 Logs live in the project directory, not in a cache directory — see
 [Log locations](#bug-reports) above. One file per run,
-`session-<date>-<time>.log`, pruned after 24 hours.
+`projects/<name>-<hash>/logs/YYYYMMDD-HHMMSS-mmm.log`, pruned after 24 hours;
+a log past 10 MB is set aside as `<name>.1` and begun afresh.
 
 ## Development Resources
 

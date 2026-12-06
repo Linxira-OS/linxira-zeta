@@ -44,7 +44,8 @@ Termide канонизирует каждое событие клавиатур�
 - `Alt+буква`, `Ctrl+буква` (буквы → ASCII control 0x01–0x1A).
 - `F1`–`F12` и `F1`–`F12` с **одним** модификатором (`Shift+F*`,
   `Alt+F*`, `Ctrl+F*`).
-- Стрелки с **одним** модификатором (`Shift+Up`, `Ctrl+Up`, `Alt+Up`).
+- Стрелки с **одним** модификатором (`Shift+Up`, `Ctrl+Up`, `Alt+Up`),
+  а также с `Ctrl+Shift` (`Ctrl+Shift+Up` приходит как `\e[1;6A`).
 - `Home`, `End`, `PgUp`, `PgDn` + один модификатор.
 - `Enter`, `Tab`, `Esc`, `Backspace`, `Delete`, `Insert` + один
   модификатор.
@@ -53,7 +54,10 @@ Termide канонизирует каждое событие клавиатур�
 
 ### Расширенные (требуют Kitty keyboard protocol)
 
-- `Ctrl+пунктуация` (`Ctrl+/`, `Ctrl+-`, `Ctrl+=`, `Ctrl+,`, `Ctrl+.`).
+- `Ctrl+пунктуация`, с `Shift` или без (`Ctrl+-`, `Ctrl+=`, `Ctrl+,`, `Ctrl+.`,
+  `Ctrl+Shift+-`) — кроме
+  `Ctrl+/` и `Ctrl+\`, которые доходят до termide и на legacy-терминалах
+  (см. примечание под дефолтами ниже).
 - `Ctrl+Shift+буква`.
 - `Ctrl+Alt+что-либо`.
 - `Alt+Shift+буква` и `Alt+Shift+стрелка` — VTE в legacy режиме отдаёт
@@ -61,11 +65,26 @@ Termide канонизирует каждое событие клавиатур�
   `Alt+Shift+...` не сможет совпасть.
 - Модификаторы `Super` / `Meta` / `Hyper`.
 
-Дефолты расширенного уровня (`Ctrl+/` для `toggle_comment`,
-`Ctrl+\` для `switch_directory`, `Ctrl+Alt+R` для `replace_all`) сохраняются как
-де-факто стандарты редакторов. На терминале без Kitty proto termide
-журналирует на старте предупреждение со списком затронутых биндов;
-пользователь может перепривязать их через Settings → Keybindings.
+Дефолты расширенного уровня сохраняются как де-факто стандарты
+редакторов:
+
+| Бинд | Действие | Секция | Универсальная альтернатива |
+|---|---|---|---|
+| `Ctrl+Alt+R` | `replace_all` | `editor` | `Alt+R` |
+| `Ctrl+.` | `toggle_comment` | `editor` | `Ctrl+/` |
+| `Ctrl+Shift+Z` | `redo` | `editor` | `Ctrl+Y` |
+| `Ctrl+Shift+S` | `save_as` | `editor` | — |
+| `Ctrl+Shift+R` | `reload` | `editor` | — |
+| `Ctrl+Shift+F` | `search_content` | `file_manager` | — |
+| `Ctrl+Shift+H` | `search_replace` | `file_manager` | — |
+
+Терминал без Kitty proto присылает `Ctrl+Shift+<буква>` как простой
+`Ctrl+<буква>`, и клавиша достаётся действию, привязанному к нему:
+`Ctrl+Shift+S` сохраняет на месте, `Ctrl+Shift+Z` отменяет,
+`Ctrl+Shift+R` заменяет текущее совпадение, пока идёт замена, а
+`Ctrl+Shift+F` открывает поиск по имени в файловом менеджере. На таком
+терминале termide журналирует на старте предупреждение со списком
+затронутых биндов; перепривяжите их через Settings → Keybindings.
 
 ## macOS: Option — это не Alt
 
@@ -73,8 +92,10 @@ Termide канонизирует каждое событие клавиатур�
 **композиции текста**: Ghostty `macos-option-as-alt=false`, kitty
 `macos_option_as_alt no`, iTerm2 Option=Normal, в Terminal.app «Use
 Option as Meta key» выключено. Поэтому `Option+F` приходит составным
-символом `ƒ` без бита ALT, и все дефолты `Alt+<буква>` (около 25
-глобальных действий) недостижимы. Клавиши, не производящие текста, это
+символом `ƒ` без бита ALT, и все дефолты `Alt+<символ>` недостижимы:
+глобальные действия на `Alt+<буква>`, `Alt+1`…`Alt+9` (переход к
+проекту), `Alt+\`, `Alt+-` и `Alt+=`, а в редакторе `Alt+,`, `Alt+.` и
+`Alt+R`. Клавиши, не производящие текста, это
 затрагивает по-разному в разных терминалах: в Ghostty клавиши, не
 производящие текста, сохраняют бит ALT, поэтому `Option+F9`,
 `Option+Up/Down` и `Option+Backspace` работают, а Terminal.app снимает
@@ -90,6 +111,9 @@ Option as Meta key» выключено. Поэтому `Option+F` приход�
 [general]
 report_all_keys = true  # по умолчанию
 ```
+
+Она же — *Option как Alt* в группе «Ввод» на странице «Общие» окна настроек;
+изменение вступает в силу при следующем запуске termide.
 
 Цена одна: композиция через dead key и IME больше не доходит до
 termide, то есть `Option+E` `E` → `é` внутри приложения перестаёт
@@ -246,8 +270,18 @@ Char('Ω') + SHIFT      ← бита ALT нет вовсе
 | Переименовать символ | `F4` | `editor` |
 | Поставить или снять точку останова | `Ctrl+F8` | `editor` |
 | Начать отладку | `F5` | `editor` |
+| Следующее изменение | `F7` | `editor` |
+| Предыдущее изменение | `Shift+F7` | `editor` |
+| Распаковка архивов | `Alt+F9` | `file_manager` |
 | Просмотр файла | `F3` | `git_status` |
 | Редактирование файла | `F4` | `git_status` |
+| Сброс фильтра | `Shift+F3` | `database` |
+
+Собственные клавиши панели агента `F2`–`F8` фиксированы, и с ними то же
+самое; их заменяют другие пути: `/rename` — `F2`, `/usage` — `F3`, `Esc`
+в пустом поле ввода — `F4`, `/fork` — `F5`, список сессий на баннере
+новой сессии — `F6`, `/new` — `F7` и `/clear` — `F8` (см.
+[Агент](agent.md)).
 
 При старте на macOS termide пишет предупреждение с их перечнем. Либо
 включите настройку, либо перепривяжите эти действия через
@@ -292,7 +326,15 @@ Settings → Keybindings показывает inline-предупреждени�
   только активная панель получит событие, обычно безопасно, но
   стоит знать.
 
-Конфликты в одной секции также журналируются при старте.
+Если у хорда несколько владельцев, предупреждение называет самого
+важного: сначала действие той же секции, затем глобальное действие,
+которое перехватывает хорд раньше любой панели. Горячая клавиша команды
+весит столько же, сколько глобальное действие, и называется как
+`commands.<имя>`.
+
+Конфликты в одной секции и перекрытия глобальными хордами также
+журналируются при старте — конфликт в одной секции даже тогда, когда
+хорд назначен и в других секциях.
 
 ## Переопределение дефолтов
 
@@ -324,8 +366,15 @@ control-байты `\x1F` и `\x1C`, которые crossterm парсит в `C
 `Ctrl+4`, а нормализатор переводит обратно в слэш / обратный слэш.
 
 Для любого действия поддерживается несколько альтернатив — перечислите
-их в массиве. Первая форма — канональная строка, отображаемая в
-панелях помощи.
+их в массиве. Окно справки показывает их все, меню — первую.
+
+Три действия настраиваются в одном разделе, а работают и в другом. Журнал
+git открывает файл вне termide по `open_external` из
+`[file_manager.keybindings]` (по умолчанию `O` и `Alt+Enter`), так что
+клавиша, переназначенная или снятая там, меняется в обеих панелях. Редактор
+сменяет себя шестнадцатеричным видом своего файла по `toggle_hex` из
+`[viewer.keybindings]` (`Ctrl+L`), а переключается между просмотром и
+правкой по `toggle_view` из того же раздела (`Ctrl+E`).
 
 То же самое настраивается и без правки файла: в Settings → Keybindings
 в каждой строке перечислены все клавиши действия, `Left`/`Right`
@@ -341,12 +390,17 @@ control-байты `\x1F` и `\x1C`, которые crossterm парсит в `C
 переключают рабочие столы в ряде Linux-окружений, а `Alt+.` в bash вставляет
 последний аргумент. `goto_panel_1` … `goto_panel_9` отдали `Alt+1` … `Alt+9`
 действиям `goto_project_1` … `goto_project_9`, которые переключают на открытый
-проект с этим номером. Назначьте их на то, что свободно в вашей системе:
+проект с этим номером. Назначьте их на то, что свободно в вашей системе. У действий редактора и
+терминала в таблице клавиши тоже нет; их предлагает меню панели (`Alt+K`) там, где они применимы:
 
 | Действие | Что делает |
 |----------|------------|
 | `prev_project` / `next_project` | Переключает на предыдущий / следующий открытый проект в том порядке, в каком их перечисляет меню `Проекты` |
 | `goto_panel_1` … `goto_panel_9` | Переводит фокус в группу панелей (колонку) с этим номером |
+| `fold_all` / `unfold_all` (`[editor.keybindings]`) | Сворачивает / разворачивает все блоки файла |
+| `stage_change` / `unstage_change` / `revert_change` (`[editor.keybindings]`) | Индексирует, убирает из индекса или откатывает изменение под курсором или в выделенных строках |
+| `send_to_agent` (`[editor.keybindings]`, `[terminal.keybindings]`) | Вставляет выделение (в терминале также последнюю команду или последние строки) в промпт агента |
+| `copy_command_output` (`[terminal.keybindings]`) | Копирует вывод последней команды |
 
 ```toml
 [general.keybindings]
@@ -367,3 +421,215 @@ goto_project_1 = "Shift+F1"
 ```
 
 Клавиша `goto_project_N` показывается рядом с проектом в меню `Проекты`.
+
+### Все действия
+
+Все действия каждой секции с клавишами из коробки. Settings → Keybindings показывает те же имена. Клавиша в `config.toml` заменяет весь список своего действия; `[]` оставляет действие без клавиши.
+
+#### `[general.keybindings]`
+
+| Действие | Клавиши по умолчанию |
+|---|---|
+| `toggle_menu` | `Alt+M`, `F9` |
+| `new_file_manager` | `Alt+F` |
+| `new_terminal` | `Alt+T` |
+| `new_editor` | `Alt+E` |
+| `new_journal` | `Alt+L` |
+| `open_help` | `Alt+H`, `F1` |
+| `open_preferences` | `Alt+P` |
+| `open_projects` | `Alt+\` |
+| `new_project` | `Alt+N` |
+| `open_git_status` | `Alt+G` |
+| `open_bookmark_add` | `Alt+B` |
+| `open_outline` | `Alt+O` |
+| `open_agent` | `Alt+A` |
+| `open_diagnostics` | `Alt+I` |
+| `open_git_log` | `Alt+C` |
+| `close_panel` | `Alt+W`, `Alt+X`, `F10` |
+| `toggle_stack` | `Alt+Backspace`, `F11` |
+| `swap_left` | `Alt+PageUp` |
+| `swap_right` | `Alt+PageDown` |
+| `move_first` | `Alt+Home` |
+| `move_last` | `Alt+End` |
+| `resize_smaller` | `Alt+-` |
+| `resize_larger` | `Alt+=` |
+| `toggle_fullscreen_panel` | `Alt+F11` |
+| `panel_grow_vertical` | `Alt+Shift+=` |
+| `panel_shrink_vertical` | `Alt+Shift+-` |
+| `panel_action_menu` | `Alt+K`, `Shift+F10` |
+| `prev_group` | `Alt+Left` |
+| `next_group` | `Alt+Right` |
+| `prev_panel` | `Alt+Up` |
+| `next_panel` | `Alt+Down` |
+| `goto_panel_1` | — (без клавиши) |
+| `goto_panel_2` | — (без клавиши) |
+| `goto_panel_3` | — (без клавиши) |
+| `goto_panel_4` | — (без клавиши) |
+| `goto_panel_5` | — (без клавиши) |
+| `goto_panel_6` | — (без клавиши) |
+| `goto_panel_7` | — (без клавиши) |
+| `goto_panel_8` | — (без клавиши) |
+| `goto_panel_9` | — (без клавиши) |
+| `prev_project` | — (без клавиши) |
+| `next_project` | — (без клавиши) |
+| `goto_project_1` | `Alt+1` |
+| `goto_project_2` | `Alt+2` |
+| `goto_project_3` | `Alt+3` |
+| `goto_project_4` | `Alt+4` |
+| `goto_project_5` | `Alt+5` |
+| `goto_project_6` | `Alt+6` |
+| `goto_project_7` | `Alt+7` |
+| `goto_project_8` | `Alt+8` |
+| `goto_project_9` | `Alt+9` |
+| `quit` | `Alt+Q` |
+| `detach_instance` | `Alt+D` |
+| `open_command_palette` | `Ctrl+P` |
+| `open_path` | `Ctrl+G` |
+| `copy` | `Ctrl+C` |
+| `cut` | `Ctrl+X` |
+| `paste` | `Ctrl+V` |
+
+#### `[editor.keybindings]`
+
+| Действие | Клавиши по умолчанию |
+|---|---|
+| `save` | `F2`, `Ctrl+S` |
+| `save_as` | `Ctrl+Shift+S` |
+| `reload` | `Ctrl+Shift+R` |
+| `undo` | `Ctrl+Z` |
+| `redo` | `Ctrl+Y`, `Ctrl+Shift+Z` |
+| `duplicate_line` | `Ctrl+D` |
+| `delete_line` | `F8` |
+| `toggle_comment` | `Ctrl+/`, `Ctrl+.` |
+| `search` | `Ctrl+F` |
+| `search_next` | `F3` |
+| `search_prev` | `Shift+F3` |
+| `replace` | `Ctrl+H` |
+| `replace_current` | `Ctrl+R` |
+| `replace_all` | `Ctrl+Alt+R`, `Alt+R` |
+| `select_all` | `Ctrl+A` |
+| `trigger_completion` | `Ctrl+J`, `Ctrl+Space` |
+| `show_hover` | `Ctrl+K` |
+| `goto_definition` | `F12` |
+| `find_references` | `Shift+F12`, `F24` |
+| `rename_symbol` | `F4` |
+| `code_action` | `Alt+Enter` |
+| `toggle_breakpoint` | `Ctrl+F8` |
+| `start_debug` | `F5` |
+| `next_change` | `F7` |
+| `prev_change` | `Shift+F7` |
+| `stage_change` | — (без клавиши) |
+| `unstage_change` | — (без клавиши) |
+| `revert_change` | — (без клавиши) |
+| `send_to_agent` | — (без клавиши) |
+| `fold` | `Alt+,` |
+| `unfold` | `Alt+.` |
+| `fold_all` | — (без клавиши) |
+| `unfold_all` | — (без клавиши) |
+
+#### `[file_manager.keybindings]`
+
+| Действие | Клавиши по умолчанию |
+|---|---|
+| `rename` | `F2`, `R` |
+| `view` | `F3`, `V` |
+| `edit` | `F4`, `E` |
+| `copy` | `F5`, `C` |
+| `move_item` | `F6`, `M` |
+| `create_dir` | `F7`, `D` |
+| `create_file` | `F`, `Ctrl+N`, `Shift+F4` |
+| `delete` | `Delete`, `F8` |
+| `delete_permanently` | `Shift+Delete`, `Shift+F8` |
+| `info` | `F12`, `Space` |
+| `pack` | `P`, `Alt+F5` |
+| `unpack` | `Alt+F9` |
+| `search` | `Ctrl+F`, `Alt+F7` |
+| `search_content` | `Ctrl+Shift+F` |
+| `search_replace` | `Ctrl+Shift+H` |
+| `refresh` | `Ctrl+R` |
+| `go_parent` | `Backspace` |
+| `go_home` | `~` |
+| `switch_directory` | `Ctrl+\`, `Alt+F1` |
+| `go_to_path` | `Ctrl+G` |
+| `toggle_selection` | `Insert` |
+| `select_all` | `Ctrl+A` |
+| `select_group` | `+` |
+| `unselect_group` | `-` |
+| `invert_selection` | `*` |
+| `open_external` | `O`, `Alt+Enter` |
+| `toggle_hidden` | `.` |
+
+#### `[git_status.keybindings]`
+
+| Действие | Клавиши по умолчанию |
+|---|---|
+| `stage` | `S` |
+| `unstage` | `U` |
+| `view` | `F3` |
+| `edit` | `F4` |
+| `info` | `Space`, `F12` |
+| `revert` | `Backspace`, `Delete` |
+| `refresh` | `Ctrl+R` |
+| `toggle_folds` | `Ctrl+O` |
+
+#### `[git_diff.keybindings]`
+
+| Действие | Клавиши по умолчанию |
+|---|---|
+| `toggle_collapse` | `Enter` |
+| `toggle_folds` | `Ctrl+O` |
+| `edit` | `F4`, `E` |
+| `refresh` | `F5`, `Ctrl+R` |
+| `scroll_half_up` | `Ctrl+U` |
+| `scroll_half_down` | `Ctrl+D` |
+| `toggle_stage` | `Space` |
+| `discard` | `D` |
+| `undo_discard` | `U` |
+| `select_lines` | `V` |
+| `prev_hunk` | `[` |
+| `next_hunk` | `]` |
+| `keep_all` | `A` |
+| `reject_all` | `X` |
+
+#### `[git_log.keybindings]`
+
+| Действие | Клавиши по умолчанию |
+|---|---|
+| `info` | `Space` |
+| `view_diff` | `D` |
+| `refresh` | `Ctrl+R` |
+| `search` | `Ctrl+F` |
+
+#### `[terminal.keybindings]`
+
+| Действие | Клавиши по умолчанию |
+|---|---|
+| `scroll_up` | `Shift+PageUp` |
+| `scroll_down` | `Shift+PageDown` |
+| `scroll_top` | `Shift+Home` |
+| `scroll_bottom` | `Shift+End` |
+| `search` | `Ctrl+F` |
+| `switch_directory` | `Ctrl+\` |
+| `send_to_agent` | — (без клавиши) |
+| `prev_prompt` | `Ctrl+Shift+Up` |
+| `next_prompt` | `Ctrl+Shift+Down` |
+| `copy_command_output` | — (без клавиши) |
+
+#### `[database.keybindings]`
+
+| Действие | Клавиши по умолчанию |
+|---|---|
+| `sort` | `S` |
+| `filter` | `Ctrl+F`, `F3` |
+| `clear_filter` | `Shift+F3` |
+| `detail` | `Space`, `F12` |
+| `copy_row` | `Ctrl+Y` |
+| `refresh` | `Ctrl+R` |
+
+#### `[viewer.keybindings]`
+
+| Действие | Клавиши по умолчанию |
+|---|---|
+| `toggle_hex` | `Ctrl+L` |
+| `toggle_view` | `Ctrl+E` |
+| `open_external` | `O`, `Alt+Enter` |

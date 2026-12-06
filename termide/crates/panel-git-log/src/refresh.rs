@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use termide_git::{self as git, CommitInfo, LogChunk, LogStream};
+use termide_git::{self as git, CommitInfo, LogChunk, LogSearch, LogStream};
 
 use crate::GitLogPanel;
 
@@ -15,9 +15,17 @@ const END_PAGE: usize = 5000;
 /// Read ahead while fewer than this many screens are left below the view.
 const AHEAD_SCREENS: usize = 2;
 
-/// What a log stream shows: the repository, the branch (`None` = HEAD) and
-/// the graph style. A refresh of the same view keeps the reader's place.
-pub(crate) type LogView = (PathBuf, Option<String>, bool, Option<PathBuf>);
+/// What a log stream shows: the repository, the branch (`None` = HEAD), the
+/// graph style, the file the commits are narrowed to and the search the
+/// commits are filtered by. A refresh of the same view keeps the reader's
+/// place.
+pub(crate) type LogView = (
+    PathBuf,
+    Option<String>,
+    bool,
+    Option<PathBuf>,
+    Option<LogSearch>,
+);
 
 /// A restarted stream of the view already shown: the old rows stay up until
 /// the new ones arrive, then the selected commit is found again.
@@ -64,6 +72,7 @@ impl GitLogPanel {
         self.scroll = 0;
         self.follow_end = false;
         self.scroll_target = None;
+        self.scanned = 0;
     }
 
     pub fn refresh(&mut self) {
@@ -143,9 +152,25 @@ impl GitLogPanel {
             self.selected_branch.clone(),
             self.unicode_graph,
             self.file_filter.clone(),
+            self.search.clone(),
         );
-        let stream =
-            LogStream::start_filtered(&view.0, view.1.as_deref(), view.2, view.3.as_deref());
+        let stream = if let Some(path) = view.3.as_deref() {
+            LogStream::start_filtered(&view.0, view.1.as_deref(), view.2, Some(path))
+        } else {
+            match &view.4 {
+                Some(search) => LogStream::search(&view.0, view.1.as_deref(), search),
+                None => LogStream::start(&view.0, view.1.as_deref(), view.2),
+            }
+        };
+        // A search does not count the history: it is the one already counted.
+        let same_history = self
+            .log_view
+            .as_ref()
+            .is_some_and(|shown| (&shown.0, &shown.1) == (&view.0, &view.1));
+        if view.4.is_none() || !same_history {
+            self.total_commits = None;
+        }
+        self.seek = None;
         if self.log_view.as_ref() == Some(&view) {
             stream.request(self.loaded_commits.max(PAGE));
             self.reload = Some(Reload {
@@ -164,7 +189,6 @@ impl GitLogPanel {
         self.log_view = Some(view);
         self.log_waiting = true;
         self.log_done = false;
-        self.total_commits = None;
     }
 
     /// Fold in what the log stream sent, then ask for more if the view is
@@ -175,6 +199,12 @@ impl GitLogPanel {
             changed = true;
             match chunk {
                 LogChunk::Total(total) => self.total_commits = Some(total),
+                LogChunk::Failed(error) => self.status_message = Some(error),
+                LogChunk::Scanned(scanned) => self.scanned = scanned,
+                LogChunk::Found { rows } => {
+                    let commits = rows.len();
+                    self.take_rows(rows, commits);
+                }
                 LogChunk::Rows {
                     rows,
                     commits,
@@ -220,6 +250,16 @@ impl GitLogPanel {
             self.commits.extend(rows);
             self.loaded_commits += commits;
         }
+        if let Some(hash) = self.seek.as_deref() {
+            if let Some(index) = self.commits.iter().position(|c| c.hash == hash) {
+                self.selected = index;
+                // Ahead of it, a third of the view for context.
+                self.scroll = index.saturating_sub(self.visible_rows() / 3);
+                self.seek = None;
+            } else if self.log_done {
+                self.seek = None;
+            }
+        }
         let last = self.commits.len().saturating_sub(1);
         if self.follow_end {
             self.selected = last;
@@ -234,20 +274,6 @@ impl GitLogPanel {
                 self.selected = self.selected.clamp(self.scroll, last.max(self.scroll));
             }
         }
-    }
-
-    /// Read the next batch on demand (`L` in the history list), keeping every
-    /// row already read. Returns false when the stream is busy or finished.
-    pub(crate) fn load_older(&mut self) -> bool {
-        if self.log_done || self.log_waiting || self.reload.is_some() {
-            return false;
-        }
-        let Some(stream) = &self.log else {
-            return false;
-        };
-        stream.request(PAGE);
-        self.log_waiting = true;
-        true
     }
 
     /// Ask the stream for more when fewer than [`AHEAD_SCREENS`] screens are
@@ -265,7 +291,7 @@ impl GitLogPanel {
             .max(self.selected + 1)
             .max(self.scroll_target.map_or(0, |t| t + visible));
         let wanted = bottom + AHEAD_SCREENS * visible;
-        let request = if self.follow_end {
+        let request = if self.follow_end || self.seek.is_some() {
             END_PAGE
         } else if self.commits.len() < wanted {
             PAGE.max(wanted - self.commits.len())
@@ -278,8 +304,9 @@ impl GitLogPanel {
 
     /// Rows the scrollbar spans: those read, and while more remain, one per
     /// commit not read yet (a graph's connector rows are not known ahead).
+    /// How many commits a search will find is not known: it spans its rows.
     pub(crate) fn content_rows(&self) -> usize {
-        let rest = if self.log_done {
+        let rest = if self.log_done || self.search.is_some() {
             0
         } else {
             self.total_commits
@@ -293,6 +320,20 @@ impl GitLogPanel {
         self.log.is_some() && !self.log_done
     }
 
+    /// Read the next batch on demand (`L` in the history list), keeping every
+    /// row already read. Returns false when the stream is busy or finished.
+    pub(crate) fn load_older(&mut self) -> bool {
+        if self.log_done || self.log_waiting || self.reload.is_some() {
+            return false;
+        }
+        let Some(stream) = &self.log else {
+            return false;
+        };
+        stream.request(PAGE);
+        self.log_waiting = true;
+        true
+    }
+
     /// If a refresh was requested while a worker was in flight, run the single
     /// coalesced follow-up pass now that the receiver is free.
     fn run_pending_refresh(&mut self) {
@@ -304,7 +345,7 @@ impl GitLogPanel {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::Write;
     use std::path::Path;
     use std::process::{Command, Stdio};
@@ -312,12 +353,15 @@ mod tests {
 
     use ratatui::layout::Rect;
 
+    use termide_config::{Config, KeyBinding};
+    use termide_core::PanelEvent;
+
     use super::PAGE;
     use crate::GitLogPanel;
 
     /// A repository whose `main` holds `n` commits, written in one
     /// `git fast-import` so a long history costs no time.
-    fn repo(n: usize) -> tempfile::TempDir {
+    pub(crate) fn repo(n: usize) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         let git = |args: &[&str]| {
             Command::new("git")
@@ -358,14 +402,14 @@ mod tests {
         dir
     }
 
-    fn panel(repo: &Path) -> GitLogPanel {
+    pub(crate) fn panel(repo: &Path) -> GitLogPanel {
         let mut panel = GitLogPanel::new_for_repo(repo.to_path_buf(), None);
         panel.last_area = Rect::new(0, 0, 80, 22);
         panel
     }
 
     /// Tick until `done` holds.
-    fn settle(panel: &mut GitLogPanel, done: impl Fn(&GitLogPanel) -> bool) {
+    pub(crate) fn settle(panel: &mut GitLogPanel, done: impl Fn(&GitLogPanel) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(20);
         while !done(panel) {
             crate::Panel::tick(panel);
@@ -374,7 +418,7 @@ mod tests {
         }
     }
 
-    fn idle(panel: &GitLogPanel) -> bool {
+    pub(crate) fn idle(panel: &GitLogPanel) -> bool {
         panel.refresh_rx.is_none() && !panel.log_waiting && panel.reload.is_none()
     }
 
@@ -401,16 +445,54 @@ mod tests {
         );
     }
 
+    /// The commit keys come from `[git_log.keybindings]`: a rebound key
+    /// works and the default it replaced does not.
     #[test]
-    fn load_older_appends_without_dropping_rows() {
-        let dir = repo(1200);
+    fn the_commit_keys_follow_the_settings() {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let dir = repo(3);
         let mut panel = panel(dir.path());
         settle(&mut panel, |p| idle(p) && p.log.is_some());
-        let first = panel.commits[0].message.clone();
-        assert!(panel.load_older());
-        settle(&mut panel, idle);
-        assert!(panel.loaded_commits > PAGE, "a full page arrived");
-        assert_eq!(panel.commits[0].message, first, "the first row stays");
+        let opens_diff = |events: Vec<PanelEvent>| {
+            events
+                .iter()
+                .any(|event| matches!(event, PanelEvent::OpenGitDiff { .. }))
+        };
+        let plain = |c: char| KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
+
+        let mut config = Config::default();
+        config.normalize();
+        panel.hotkeys = crate::build_git_log_hotkey_table(&config);
+        assert!(opens_diff(panel.handle_key_inner(plain('d'))));
+
+        config.git_log.keybindings.view_diff = Some(KeyBinding::Single("X".into()));
+        panel.hotkeys = crate::build_git_log_hotkey_table(&config);
+        assert!(opens_diff(panel.handle_key_inner(plain('x'))));
+        assert!(!opens_diff(panel.handle_key_inner(plain('d'))));
+        // Enter opens the diff whatever the binding.
+        let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+        assert!(opens_diff(panel.handle_key_inner(enter)));
+    }
+
+    /// `git_log.unicode_graph` switched in the settings reaches an open
+    /// panel: its rows are read again in the graph style now chosen.
+    #[test]
+    fn switching_the_graph_style_reads_the_log_again() {
+        let dir = repo(3);
+        let mut panel = panel(dir.path());
+        settle(&mut panel, |p| idle(p) && p.log.is_some());
+        let graph = |p: &GitLogPanel| p.commits[0].graph.clone().unwrap_or_default();
+        assert!(graph(&panel).contains('●'), "{:?}", graph(&panel));
+
+        let mut config = Config::default();
+        config.git_log.unicode_graph = false;
+        let config = std::sync::Arc::new(config);
+        let theme = termide_theme::Theme::default();
+        crate::Panel::prepare_render(&mut panel, &theme, &config);
+        settle(&mut panel, |p| {
+            idle(p) && p.log.is_some() && !p.commits.is_empty() && !graph(p).contains('●')
+        });
+        assert!(graph(&panel).contains('*'), "{:?}", graph(&panel));
     }
 
     #[test]
@@ -423,27 +505,6 @@ mod tests {
         assert_eq!(panel.commits.len(), 1200);
         assert_eq!(panel.selected, 1199);
         assert_eq!(panel.commits[1199].message, "commit 0");
-    }
-    #[test]
-    fn the_per_file_history_passes_its_filter_to_the_diff() {
-        let dir = repo(3);
-        let mut panel = panel(dir.path());
-        settle(&mut panel, |p| idle(p) && p.log.is_some());
-        panel.file_filter = Some(std::path::PathBuf::from("src/main.rs"));
-        let events = panel.view_diff();
-        let termide_core::event::PanelEvent::OpenGitDiff {
-            commit_hash,
-            file_path,
-            ..
-        } = &events[0]
-        else {
-            panic!("a diff request expected");
-        };
-        assert!(commit_hash.is_some());
-        assert_eq!(
-            file_path.as_deref(),
-            Some(std::path::Path::new("src/main.rs"))
-        );
     }
 
     #[test]

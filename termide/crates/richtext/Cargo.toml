@@ -2,10 +2,12 @@
 name = "termide-richtext"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Parser-agnostic rich-text layout engine for termide (styled runs to wrapped ratatui lines)"
+publish = false
 
 [dependencies]
 ratatui.workspace = true

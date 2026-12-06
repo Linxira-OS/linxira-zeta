@@ -123,7 +123,7 @@ impl CommandPaletteModal {
 
     fn calculate_modal_width(&self, screen_width: u16) -> u16 {
         // Title
-        let title_width = "Command Palette".len() as u16 + 4;
+        let title_width = termide_i18n::t().help_desc_command_palette().width() as u16 + 4;
 
         // Max entry width: "▶ " + label + "  " + category + "  " + keybinding
         let max_entry_width = self
@@ -133,7 +133,7 @@ impl CommandPaletteModal {
             .max()
             .unwrap_or(50) as u16;
 
-        let filter_prefix = "  Filter: ".width() as u16;
+        let filter_prefix = crate::base::filter_label().width() as u16;
 
         calculate_modal_width(
             [title_width, max_entry_width + 2, filter_prefix].into_iter(),
@@ -156,10 +156,15 @@ impl Modal for CommandPaletteModal {
         let modal_height = 2 + FILTER_ROWS + list_height.max(1);
 
         let modal_area = centered_rect_with_size(modal_width, modal_height, area);
-        let inner = render_modal_block(modal_area, buf, "Command Palette", theme);
+        let inner = render_modal_block(
+            modal_area,
+            buf,
+            termide_i18n::t().help_desc_command_palette(),
+            theme,
+        );
 
         // --- Filter input ---
-        let filter_label = "  Filter: ";
+        let filter_label = crate::base::filter_label();
         let label_width = (filter_label.width() as u16).min(inner.width);
         let label_area = Rect {
             x: inner.x,
@@ -167,7 +172,7 @@ impl Modal for CommandPaletteModal {
             width: label_width,
             height: 1,
         };
-        ratatui::widgets::Paragraph::new(filter_label)
+        ratatui::widgets::Paragraph::new(filter_label.as_str())
             .style(Style::default().fg(theme.fg))
             .render(label_area, buf);
         let field_area = Rect {
@@ -283,9 +288,8 @@ impl Modal for CommandPaletteModal {
         }
 
         if list_items.is_empty() {
-            // Show "No commands found" hint
             let hint = Line::from(Span::styled(
-                "  No commands found",
+                format!("  {}", termide_i18n::t().command_palette_no_commands()),
                 Style::default()
                     .fg(theme.accented_bg)
                     .add_modifier(Modifier::DIM),

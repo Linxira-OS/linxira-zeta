@@ -25,20 +25,28 @@ The application uses interactive modal windows for various operations:
 - Live preview for search/replace operations
 - State preservation (last entered text saved)
 
+### Help Window
+
+`F1` or `Alt+H` (menu **Options → Help**) opens every key termide binds, as set in the config, in a window over the panels. It opens on the section of the panel in focus — the git status panel's keys from the git status panel — with the general keys above it.
+
+- Typing filters the list: an entry stays when its keys or description hold the text, a whole section when its title does; `Backspace` and `Ctrl+U` take the text back.
+- `Tab` / `Shift+Tab` go to the next or previous section; the arrows, `PgUp` / `PgDn`, `Home` / `End` and the mouse wheel scroll.
+- `F1`, `Alt+H`, `Esc` or a click outside close it.
+
 ### Settings Modal
 
-Opened with `Alt+P` or menu **Options → Edit preferences**. The previous horizontal-tab layout has been replaced by a **sidebar layout**:
+Opened with `Alt+P` or menu **Options → Settings**. The previous horizontal-tab layout has been replaced by a **sidebar layout**:
 
 **Three zones:**
 - **Left sidebar** (18 columns wide) — section list, navigated with Up/Down
 - **Content area** — fields of the selected section, organised under `── Group ──` subheaders and separated by blank spacers
 - **Bottom buttons** — `Stored: Global / Project`, `Reset`, `Close`
 
-**Saving.** Every change applies and saves at once: a switch or a dropdown when it is set, a text or number field on `Enter`. There is no Apply button and nothing to cancel.
+**Saving.** Every change applies and saves at once: a switch or a dropdown when it is set, a text or number field on `Enter`. There is no Apply button and nothing to cancel. A number field left empty or holding something else than a number keeps its value. A few agent settings reach only the agent panels opened after the change (see [Configuring a model](agent.md#configuring-a-model)).
 
 **Where settings are stored.** The first button switches storage:
-- **Global** — `~/.config/termide/config.toml`, shared by every project.
-- **Project** — `<project>/.termide/config.toml`, holding only what differs from the global settings. Switching to it creates the file; the settings themselves do not change.
+- **Global** — `~/.config/termide/config.toml` on Linux, `~/Library/Application Support/termide/config.toml` on macOS, `%APPDATA%\termide\config.toml` on Windows, shared by every project.
+- **Project** — `<project>/.termide/config.toml`, holding only what differs from the global settings. Switching to it creates the file; the settings themselves do not change. A connection, debugger or LSP server the global settings (or, for LSP, the built-ins) define and the project deletes is written as `<name> = false` under its table, which removes it for that project.
 - Switching back to global deletes the project file and asks what to do with its settings: **Discard** them (the global ones apply) or **Move to Global** (they become the global settings for every project).
 
 **Reset** asks first and acts where the settings are stored: a project goes back to the global settings, the global settings to the defaults.
@@ -52,13 +60,23 @@ repository, so it may not name a program termide starts, a file it writes or
 where a key is sent, nor loosen the agent: the terminal's default shell, the
 log file, the web tools' browser, an LSP server's or a debugger's command and
 arguments, a connection's base URL and API key variable, and the agent's
-permission mode. Stored in the project, these fields show their value with
-"set in the global settings" and cannot be changed; found in a project file,
-they are ignored, with a line in the log.
+permission mode; nor lift a limit the user set: the cap on an agent's messages
+to other agents (`ai.max_agent_messages`) and the vault's auto-lock
+(`vault.lock_after_mins`). A plugin's mode is the user's too: a project only
+switches the plugin within it. Stored in the project, these fields show their
+value with "set in the global settings" and cannot be changed; found in a
+project file, they are ignored, with a line in the log. A project's permission
+rules may make the agent ask or refuse but never let a call through: every
+`allow` among them is dropped the same way.
 
 **Sidebar sections:**
-- General, Editor, File Manager, Terminal, LSP, Logging, VFS — plain leaves
-- **Keybindings** — expandable group (▶/▼) with 7 sub-sections (Global, Editor, FileManager, GitStatus, GitDiff, GitLog, Terminal)
+- General, Editor, File Manager, Terminal, LSP, Debug, Logging, VFS, AI, Plugins — plain leaves
+- **Keybindings** — expandable group (▶/▼), last in the list, with 9 sub-sections (Global, Editor, FileManager, GitStatus, GitDiff, GitLog, Terminal, Database, Viewer)
+
+**Layout and icons** (General section, `[general]` in `config.toml`):
+- **Icon mode** (`icon_mode`) — icons in panel titles: `auto` (default) shows emoji when the terminal draws them, `emoji` always, `unicode` none
+- **Auto stack threshold** (`auto_stack_threshold`, default `80`) — a new panel goes under the active one instead of into a new column when a column would be narrower than this many characters
+- **Min panel width** (`min_panel_width`, default `20`) — resizing a panel stops at this width
 
 **Navigation:**
 
@@ -96,23 +114,11 @@ The active section highlight in the sidebar is cleared when focus leaves it — 
 
 The menu bar is located at the top of the window and includes: menu items on the left, buttons of the open projects after them, system resource indicators (network speed, CPU, RAM and — when a battery is present — its charge), and a clock in HH:MM format on the right.
 Menu activation/deactivation and each item can be accessed by mouse click or [keyboard shortcuts](#keyboard-navigation-and-panel-management).
+A dropdown opens with no item chosen — a menu item's, a project button's, a panel's `[≡]` (`Alt+K`), an operation's and the stash button's: `←`/`→` walk on along the menu bar, `↓` chooses the first item and `↑` the last, and `Enter` acts only once an item is chosen. A submenu opened from an item with `▶` starts on its first item.
 
 **Menu items:**
 - `Bookmarks` — saved locations (directories, files, SSH, SFTP, web links). Opening one routes by type: directories and remote paths in the file manager, HTML/Markdown/Mermaid/CSV/image files and `http(s)` links in the built-in viewer (see [HTML preview](html.md); `O` there hands a page on to the browser), other text files in the editor, SSH in a terminal, databases in the DB viewer. Clicking a group header toggles its submenu, as in Commands.
 - `Commands` — user-defined commands, project ones (bold) first, with group submenus; `Add command...` at the top creates one. Clicking a group header expands the submenu; clicking the same header again collapses it (toggle). See [Custom Commands](actions.md).
-- `Projects` — project management submenu:
-  - New project — start a project in another directory
-  - Change root path — move the current project to another directory
-
-    Both pick the directory in a tree: `→`/`←` expand and collapse a branch, `Enter` enters a directory, `Backspace` goes to the parent, `.` shows or hides hidden directories, `Ctrl+Enter` confirms from anywhere
-
-    The file manager's keys work on directories there too: `create_dir` (`F7`/`D`, or the `New folder` button) opens a name row beside the entry under the cursor — at its level, not inside it, even when it is expanded; `rename` (`F2`/`R`) edits a name in place; `delete` (`F8`/`Delete`) removes an empty directory only. `Enter` applies the name, `Esc` drops it; a name that cannot be used keeps the row open and says why above the tree
-  - Reopen projects of the last run (N) — shown after a run in which more than one project was open, until you use it or open another project yourself. It opens those projects in the background and leaves you where you are; each loads its layout the first time you switch to it — one whose agent left work unfinished (a run cut off or paused, a `/goal` or `/loop`, a request waiting to be tried again) loads at once, so its card rings and marks the project 🔔 — with new shells in its terminals. The list is saved whenever the set of open projects changes, so it survives a crash; a run that never opens a second project leaves it as it was. With several instances running, the one that changed its set last wins. A project another instance has open is left to it and not reopened. Every launch does the same on its own (`restore_projects`, on by default; **Reopen the last run's projects** in Settings → General): the directory you start in becomes the current project — added to the set when it was not in it — and the last run's projects open in the background around it; an agent's unfinished work in them waits until you enter its project. `--no-restore` skips it for one launch. `termide --restore` (`-r`) restores even with the setting off, as the menu item does, and starts in the project that run was in; started from a directory of that set, it stays there, so starting it elsewhere does not add that directory to the set. Without a saved set either starts as usual; a launch given a path (`termide <file>`, as `$EDITOR`, or `termide <dir>`) never restores
-  - Below a separator, every project you have worked on. The ones open in this instance come first, in the order you keep them — a new one goes last, and the keys that move a panel between groups move the selected one: `Alt+PgUp`/`Alt+PgDn` one place up or down, `Alt+Home`/`Alt+End` to the start or the end; the mouse drags one over the others, and `Esc` during the drag puts it back; the order numbers them for `goto_project_N` and is restored with them — then — below another separator — the others, the most recently used first; a long list scrolls. Each row reads as in the project switcher: the mark, the time a project not open was last worked on (dimmed), the path — losing its start when too long — and 🔔. ● marks the current project, ○ one open in the background, and 🔔 one whose panel waits for you (an agent's question or finished work, a terminal bell); while any does and its button is not on the menu bar, 🔔 precedes the `Projects` title. Switching to a project with 🔔 moves the focus to its waiting panel. With emoji icons off, `!` stands for 🔔 here and in panel headers. `Enter` or a click switches. `Delete`/`F8` closes a project open in the background, which stops the programs running in it, or deletes the saved layout of one that is not open, dropping it from the list (its files are not touched); both ask first. On the current project it switches to the project you left last and closes the current one, asking first only when programs run in it or files have unsaved changes; with no other project open the current one stays
-  - Switching to another project leaves the one you were in open in the background: programs in its terminals keep running, agents keep working, and unsaved edits stay as they were. A project stays open until you close it or Termide quits. New project on a directory that is already open switches to it. Quitting names the background projects that still run something. `Alt+1`…`Alt+9` switch to the open project with that number, in the order the `Projects` menu lists them; `prev_project` and `next_project` step through them and ship unbound, see [Unbound actions](keybindings.md#unbound-actions)
-  - A project is open in one Termide at a time, so that two never save its layout over each other or run its language servers and agents twice. Switching to, creating or moving a project onto a directory another instance has open is refused, and the status line names that instance: its pid, or the detached instance to attach to. Starting `termide` in such a directory ends before the UI with the same message — or, when a [detached instance](detached-instances.md) has the project and the launch has a terminal, attaches to that instance. A project reopened from the last run is taken only when it first loads, so another instance may open it first; it is then drawn crossed out in the menu bar and the project lists, entering it is refused the same way, and it stays in the list. A project is let go when it is closed or its Termide ends, however it ends. `$EDITOR` launches (`termide <file>`), `--prompt` and `--recall` take no project and are never refused
-  - `Alt+\` opens the project switcher, a modal listing the projects as this menu does, one row each — the mark, when a project not open was last worked on (dimmed), its path and 🔔 — with the row under the cursor inverted. Typing filters the list by path. The cursor starts on the project you left last: `Alt+\` then `Enter` goes back to it. `Delete`/`F8` works as in the menu, and so do the keys that move an open project while nothing is typed in the filter
-- `AI` — the coding agent's agents, sessions, skills and prompts, and a switch for the agents' browser window; see [The AI menu](agent.md#the-ai-menu)
 - `Windows` — panel creation submenu:
   - Open… — open a file, directory or URL through a prompt with suggestions (`Ctrl+G`)
   - Terminal — terminal panel (has submenu for choosing a shell: lists all available shells on the system, the default shell is marked with ●)
@@ -125,15 +131,29 @@ Menu activation/deactivation and each item can be accessed by mouse click or [ke
   - [Operations](operations.md) — background operations panel
   - Outline — structural code navigation panel
   - [Agent](agent.md) — coding agent panel
+- `AI` — the coding agent's agents, sessions, skills and prompts, and a switch for the agents' browser window; see [The AI menu](agent.md#the-ai-menu)
 - `Options` — settings submenu:
   - Themes — theme selection with live preview
   - Language — UI language with live preview
   - Settings — open the settings modal
-  - Help — open help panel
+  - Help — open the help window
   - Detach instance — leave this instance running in the background (shown only when it can detach; see [Detached Instances](detached-instances.md))
   - Quit — exit application
+- `Projects` — project management submenu:
+  - New project — start a project in another directory
 
-**Project buttons:** while more than one project is open, each has a button `name` between the menu items and the indicators: the project's directory name, with its parent when two open projects share a name, after 🔔 for one that waits. The current project's button has the menu items' colour, the others are dimmed. They follow the order of the `Projects` menu, kept apart by a dim `" | "` — none before the first and after the last — and start two columns after the last menu item, so the strip reads as a block of its own. When they do not fit, the names lose their start — a short name keeps its width and the long ones share the rest equally; when even cut names do not fit, buttons drop out — the selected or dragged one last, before it the current project and the waiting ones — and `+N` counts the hidden ones. A click switches to the project; a click on the current project's button selects it as `←`/`→` would, and a second click lets it go; dragging a button along the bar moves its project, and `Esc` during the drag puts it back. In the open menu `←`/`→` walk the buttons after the menu items and before the indicators; a selected button opens nothing and shows the project's full path in the status bar, and `Enter` switches to it. `Alt+PgUp`/`Alt+PgDn` move the selected button one place left or right, `Alt+Home`/`Alt+End` to the start or the end, as in the `Projects` menu; `Delete`/`F8` closes its project as the menu does, and the selection stays on the button now in its place.
+    It picks the directory in a tree, as `F6` on a project whose directory is gone (see below) does: `→`/`←` expand and collapse a branch, `Enter` enters a directory, `Backspace` goes to the parent, `.` shows or hides hidden directories, `Ctrl+Enter` confirms from anywhere
+
+    The file manager's keys work on directories there too: `create_dir` (`F7`/`D`, or the `New folder` button) opens a name row beside the entry under the cursor — at its level, not inside it, even when it is expanded; `rename` (`F2`/`R`) edits a name in place; `delete` (`F8`/`Delete`) removes an empty directory only. `Enter` applies the name, `Esc` drops it; a name that cannot be used keeps the row open and says why above the tree
+  - Reopen projects of the last run (N) — shown after a run in which more than one project was open, until you use it or open another project yourself. It opens those projects in the background and leaves you where you are; each loads its layout the first time you switch to it — one whose agent left work unfinished (a run cut off or paused, a `/goal` or `/loop`, a request waiting to be tried again) loads at once, so its card rings and marks the project 🔔 — with new shells in its terminals. The list is saved whenever the set of open projects changes, so it survives a crash; a run that never opens a second project leaves it as it was. With several instances running, the one that changed its set last wins. A project another instance has open is left to it and not reopened. Every launch does the same on its own (`restore_projects`, on by default; **Reopen the last run's projects** in Settings → General): the directory you start in becomes the current project — added to the set when it was not in it — and the last run's projects open in the background around it; an agent's unfinished work in them waits until you enter its project. `--no-restore` skips it for one launch. `termide --restore` (`-r`) restores even with the setting off, as the menu item does, and starts in the project that run was in; started from a directory of that set, it stays there, so starting it elsewhere does not add that directory to the set. Without a saved set either starts as usual; a launch given a path (`termide <file>`, as `$EDITOR`, or `termide <dir>`) never restores
+  - Below a separator, every project you have worked on. The ones open in this instance come first, in the order you keep them — a new one goes last, and the keys that move a panel between groups move the selected one: `Alt+PgUp`/`Alt+PgDn` one place up or down, `Alt+Home`/`Alt+End` to the start or the end; the mouse drags one over the others, and `Esc` during the drag puts it back; the order numbers them for `goto_project_N` and is restored with them — then — below another separator — the others, the most recently used first; a long list scrolls. Each row reads as in the project switcher: the mark, the time a project not open was last worked on (dimmed), the path — losing its start when too long — and 🔔. ● marks the current project, ○ one open in the background, ✗ one whose directory no longer exists (moved or deleted outside Termide), and 🔔 one whose panel waits for you (an agent's question or finished work, a terminal bell); while any does and its button is not on the menu bar, 🔔 precedes the `Projects` title. Switching to a project with 🔔 moves the focus to its waiting panel. With emoji icons off, `!` stands for 🔔 here and in panel headers. `Enter` or a click switches. `Delete`/`F8` closes a project open in the background, which stops the programs running in it, or deletes one that is not open: everything Termide keeps of it — the saved layout, unsaved buffers, logs and the permissions granted to it — dropping it from the list (its files are not touched); when it has agent sessions, the question offers to delete them too or keep them. Sessions belong to the directory, not the project, so one open in a panel — of another project working in that directory, or in another instance — stays, and the status line says how many stayed. Both ask first; a project open in another instance is not deleted. On the current project it switches to the project you left last and closes the current one, asking first only when programs run in it or files have unsaved changes; with no other project open the current one stays
+  - Switching to another project leaves the one you were in open in the background: programs in its terminals keep running, agents keep working, and unsaved edits stay as they were. A project stays open until you close it or Termide quits. New project on a directory that is already open switches to it. Quitting names the background projects that still run something. `Alt+1`…`Alt+9` switch to the open project with that number, in the order the `Projects` menu lists them; `prev_project` and `next_project` step through them and ship unbound, see [Unbound actions](keybindings.md#unbound-actions)
+  - A project is open in one Termide at a time, so that two never save its layout over each other or run its language servers and agents twice. Switching to, creating or moving a project onto a directory another instance has open is refused, and the status line names that instance: its pid, or the detached instance to attach to. Starting `termide` in such a directory ends before the UI with the same message — or, when a [detached instance](detached-instances.md) has the project and the launch has a terminal, attaches to that instance. A project reopened from the last run is taken only when it first loads, so another instance may open it first; it is then drawn crossed out in the menu bar and the project lists, entering it is refused the same way, and it stays in the list. A project is let go when it is closed or its Termide ends, however it ends. `$EDITOR` launches (`termide <file>`), `--prompt` and `--recall` take no project and are never refused
+  - `Alt+\` opens the project switcher, a modal listing the projects as this menu does, one row each — the mark, when a project not open was last worked on (dimmed), its path and 🔔 — with the row under the cursor inverted. Typing filters the list by path. The cursor starts on the project you left last: `Alt+\` then `Enter` goes back to it. `Delete`/`F8` works as in the menu, and so do the keys that move an open project while nothing is typed in the filter
+  - `F6` on a project's row moves the project and `F5` copies it — its directory with its files, and with it what Termide keeps of it elsewhere: the saved layout with unsaved buffers, the agent sessions with their checkpoints, the breakpoints and, for a move, the permissions you granted it and Claude Code's own sessions and memory of the directory (in `~/.claude/projects`, or `CLAUDE_CONFIG_DIR`), so a Claude Code panel resumes its session at the new path. The prompt is the file manager's copy and move prompt, with the project's path to edit; the target must not exist yet. The files go through a background [operation](operations.md), with its progress and cancel button. A project open here closes for the move, asking first when programs run in it or files have unsaved changes, and opens again at the new path in its place in the list — the current one stays current, showing only the operations panel while it moves; a repository's links to its git worktrees are mended afterwards. A copy is a project of its own: it opens in the background after the original, its agent sessions under new ids, and nothing granted to the original is granted to it. A move is refused while another open project lies inside the directory, or another instance has the target open. When the operation fails or is cancelled, the project opens again where it was and what reached the target stays there
+  - On a project marked ✗, whose directory was moved outside Termide, `F6` and `Enter` — here and in the project switcher — ask instead where it is now, picking the directory in a tree. What Termide keeps of it follows there as after a move: the saved layout with its paths, unsaved buffers, agent sessions with their checkpoints and Claude Code's own sessions, breakpoints and permissions, and a repository's links to its git worktrees are mended; no file moves. A directory that has a project of its own is refused: delete that one first or pick another
+
+**Project buttons:** each open project has a button `name`, the only one included, between the menu items and the indicators: the project's directory name, with its parent when two open projects share a name, after 🔔 for one that waits. The current project's button has the menu items' colour; the others are dimmed. They follow the order of the `Projects` menu, kept apart by a dim `" | "` — none before the first and after the last — and start two columns after `Projects`, the last menu item, so the strip reads as a block of its own. When they do not fit, the names lose their start — a short name keeps its width and the long ones share the rest equally; when even cut names do not fit, buttons drop out — the selected or dragged one last, before it the current project and the waiting ones — and `+N` counts the hidden ones. A button opens its project's menu as a menu item opens its dropdown: **Switch to project** for another project, **Move project…** (`F6`), **Copy project…** (`F5`) and **Close** (`F8`, `Delete`), on the current project only while another is open; a close closes the menu with the project. A click switches to another project; a click on the current project's button opens its menu, and a second click closes it; dragging a button along the bar moves its project, and `Esc` during the drag puts it back. In the open menu `←`/`→` walk the buttons after the menu items and before the indicators, each opening its menu, and the status bar shows the project's full path, which its button may have cut. `Alt+PgUp`/`Alt+PgDn` move the selected button one place left or right, `Alt+Home`/`Alt+End` to the start or the end, as in the `Projects` menu.
 
 **System Resource Indicators** (clickable indicators open a details modal):
 
@@ -148,6 +168,8 @@ Menu activation/deactivation and each item can be accessed by mouse click or [ke
 Clicking the same indicator again closes the window it opened (toggle); the same behaviour applies to the disk indicator in the status bar.
 
 Color coding (CPU / RAM): green < 50%, yellow 50–75%, red > 75%. Battery uses the same scale inverted (green when charging or above 50%, red below 25%). The battery reading is cached for 5 seconds so the per-frame render path never touches `/sys`.
+
+The indicators, and a details window while it is open, are sampled every `resource_monitor_interval` milliseconds under `[general]` (default `2000`; **General → Resource monitor interval (ms)** in the settings).
 
 **Network activity modal** shows:
 - **Application** — process name
@@ -173,7 +195,6 @@ The layout adapts to the terminal width, showing more panel groups on wider scre
 - [coding agent](agent.md) — `Alt+A`
 - [operations](operations.md)
 - image viewer
-- help — `Alt+H`
 - journal — `Alt+L`
 
 The **git status** panel has two selectors on top: the repository and the
@@ -207,10 +228,22 @@ Choosing a branch never checks it out — it only changes what the panel shows:
 branch selector marks branches the same way and only picks whose history to
 show; after a checkout a log that follows HEAD moves to the new branch.
 
+On a changed file, `S` stages it (a directory too) and `U` unstages it, `F3`
+opens it to view and `F4` in the editor, `Space` or `F12` shows its
+properties, and `Backspace` or `Delete` discards its changes after asking.
+`Ctrl+R` reloads the status and fetches from the remote. `Ctrl+O` folds every
+folder of both lists, at every depth, when any is open, and opens them all
+when none is; folders a later refresh brings follow suit. These are `stage`,
+`unstage`, `view`, `edit`, `info`, `revert`, `refresh` and `toggle_folds`
+under `[git_status.keybindings]`. The global copy key (`Ctrl+C`) copies the
+path of the file or folder under the cursor, relative to the repository.
+
 The **git log** panel draws the commit graph with box-drawing pseudographics
 (`● │ ├ ╮ ╯`) laid out from each commit's parents, with each lane coloured so a
 branch can be followed by colour. To fall back to git's native ASCII `--graph`
-instead, set it in `config.toml`:
+instead, untick *Box-drawing graph in the git log* on the settings window's
+General page, or set it in `config.toml`; an open log is read again in the
+style chosen:
 
 ```toml
 [git_log]
@@ -224,6 +257,75 @@ history, however long, and keeps the selection on the last commit as it goes.
 The scrollbar spans the whole history from the start. When the log reloads —
 after a commit, a checkout, a rebase — the selected commit stays selected, in
 the same place on screen.
+
+On a commit, `Enter` or `D` opens its diff and `Space` its details; `Ctrl+R`
+reloads the log. All three but `Enter` are `info`, `view_diff` and `refresh`
+under `[git_log.keybindings]`. Checking a branch out is done from the git
+status panel.
+
+`Ctrl+F` (`search` under `[git_log.keybindings]`) opens a find bar at the
+bottom of the log that filters it: as you type, the list keeps only the
+commits whose message — subject or body — author name, e-mail or hash
+holds the text. `[Aa]` makes the match case-sensitive and `[.*]` takes the
+text as a regular expression; with `[files]` on, a commit also matches when
+the path of a file it changes holds the text. The search reads the history
+as the log does, as far as the view needs, so the first matches show at
+once even in a long history; the bar counts the commits found and, while
+the search goes on, how many of the history's commits it has looked at.
+The graph is left out while the list is filtered. `Enter` or `Tab` moves
+from the bar to the found commits, where the keys act as on the whole log,
+and `Tab` or `Ctrl+F` moves back. `Esc` closes the bar and shows the whole
+history again, on the commit that was selected among the found ones.
+
+The **git diff** panel (`[Diff]` in git status) shows the working tree's
+changes, unstaged first, then staged ones marked `[staged]`, and stages or
+discards them a hunk or a line at a time. The cursor walks the rows as drawn:
+on a file's header it stands for the whole file, on a hunk's `@@` header for
+the hunk, on a line for that line. `[` and `]` jump between hunks; `V` starts
+a selection of lines and `Shift+↑↓` extends one, kept within a hunk, `Esc`
+drops it.
+
+- `Space` stages what the cursor stands for; on the staged side it unstages
+  it. A selected line of context changes nothing, and says so.
+- `D` discards it from the working tree, after asking; on the staged side it
+  unstages instead. `U` brings back what the last discard took, while the
+  panel stays open: the file is kept in git's object store first.
+- Untracked, renamed and binary files go whole. Discarding an untracked file
+  deletes it, so it always asks.
+
+The panel cuts each patch from a diff git writes at that moment, so carriage
+returns and a missing final newline survive; when the file changed since it
+was drawn, the action is refused and the panel reloads. `Enter` folds a
+file, `E`/`F4` opens it. `Ctrl+O` folds every file when any is open and
+unfolds them all when none is; files a later refresh brings follow suit, and
+a file folded by hand stays folded across refreshes. A commit's or a stash's
+diff only shows changes, and `Space` folds there as `Enter` does. The keys are
+under `[git_diff.keybindings]`: `toggle_stage`, `discard`, `undo_discard`,
+`select_lines`, `prev_hunk`, `next_hunk`, `toggle_collapse`, `toggle_folds`,
+`edit`, `refresh`, `scroll_half_up` and `scroll_half_down`. `F5` or `Ctrl+R`
+reloads the diff, and `Ctrl+U` / `Ctrl+D` scroll half a screen up or down.
+
+The same panel reviews an agent's changes: `/changes` in the agent panel, or
+**Review changes** in its menu, opens it on what the agent changed since you
+last accepted, and nothing else — your own edits made between requests stay
+out of it. Each request snapshots the working tree into git (trees under
+`refs/termide/review/`, which no log shows), so what shell commands and
+external agents change is covered too. The agent keeps working meanwhile;
+the review is after the fact.
+
+- `Space` keeps what the cursor stands for: it leaves the review and stays
+  in the file. Staging or committing a change keeps it as well.
+- `D` rejects it: it is undone in the working tree, and the agent hears of
+  it in its next request, in a short note appended to your message. `U`
+  takes the last rejection back, and the agent is not told of it.
+- `A` keeps everything; `X` rejects everything, after asking.
+- A file you edited between requests as well is marked `edited by you too`:
+  rejecting in it asks first, since your changes may be in the hunk, and `X`
+  leaves such files as they are.
+
+What you change while a request runs counts as the agent's. The keys are
+`keep_all` and `reject_all` under `[git_diff.keybindings]`, with
+`toggle_stage`, `discard`, `undo_discard` and `select_lines` reused.
 
 Opening a **binary file** (with `Enter` or `F3` in the file manager) shows a
 read-only **hex viewer** — `offset │ hex │ ASCII`, with the row width adapting to
@@ -256,7 +358,7 @@ toggle_hex = "Ctrl+L"
 
 **Features of closeable panels:**
 - Have `[≡]` action button in panel title (click to open context menu with Close / Split / Merge / Move)
-- Can be closed with Escape, Alt+W, Alt+X, or F10
+- Can be closed with Alt+W, Alt+X, or F10, and with Escape when the panel has nothing of its own to leave (a search bar, a selection, vim insert mode); a running terminal passes Escape to its program and the agent panel never closes on it; closing the last panel opens a file manager at the project root in its place
 - Column width adjustable with `Alt+=` / `Alt+-`
 - Per-panel height adjustable inside a stacked column with `Alt+Shift+=` / `Alt+Shift+-` (1-row step), by dragging the panel's bottom border with the mouse, or by dragging the panel header up/down within the column
 - `Alt+F11` toggles the "fullscreen current panel" preset (one panel fills the column, others collapse to one row); pressing it again restores the previous heights
@@ -348,7 +450,7 @@ The disk window lists one row per storage pool, with the filesystem type as a se
 | `Alt+H` / `F1`    | Open help window                           |
 | `Alt+Q`           | Close application                          |
 | `Alt+D`           | Detach the instance (when it can detach)   |
-| `Escape`          | Close panel / Close modal                  |
+| `Escape`          | Close panel (not a running terminal or the agent) / Close modal |
 | `Alt+W` / `Alt+X` / `F10` | Close panel                        |
 | `Alt+Left`        | Go to previous panel group (horizontal)    |
 | `Alt+Right`       | Go to next panel group (horizontal)        |
@@ -371,6 +473,7 @@ The disk window lists one row per storage pool, with the filesystem type as a se
 | `Alt+B`           | Add bookmark                               |
 | `Ctrl+P`          | Open command palette                       |
 | `Ctrl+G`          | Open a file, directory or URL              |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste in the focused panel |
 | `Alt+1-9`         | Switch to open project by number           |
 
 ### Command palette
@@ -414,5 +517,7 @@ The practical effect:
 - Bindings like `Alt+T` keep working with Caps Lock pressed (without this, the event would arrive as `{Char('T'), Alt|Shift}` and miss the `{Char('t'), Alt}` binding).
 - Intentional `Shift+letter` bindings (e.g. `Ctrl+Shift+F` for content search) stay distinct from their unshifted counterparts — Shift is only ignored when Caps Lock is actually reported.
 - Terminals without Kitty protocol support (Caps Lock bit not delivered) fall back to strict modifier comparison, so behaviour there is unchanged — use those terminals without Caps Lock for best results.
+
+On macOS termide also requests `REPORT_ALL_KEYS_AS_ESCAPE_CODES`, so that `Option+<letter>` arrives as `Alt+<letter>`; it costs dead-key and IME composition and is turned off with `general.report_all_keys = false` — see [keybindings.md](keybindings.md#macos-option-is-not-alt).
 
 Modified arrow keys and Home/End are encoded for the embedded terminal emulator — see [terminal.md](terminal.md#interaction).

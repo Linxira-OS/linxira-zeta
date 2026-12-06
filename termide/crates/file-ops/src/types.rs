@@ -7,22 +7,7 @@ use std::sync::Arc;
 use termide_vfs::archive::pack::CompressionLevel;
 use termide_vfs::VfsPath;
 
-/// Unique identifier for an operation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct OperationId(pub u64);
-
-impl OperationId {
-    /// Create a new operation ID.
-    pub fn new(id: u64) -> Self {
-        Self(id)
-    }
-}
-
-impl std::fmt::Display for OperationId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "op-{}", self.0)
-    }
-}
+pub use termide_core::OperationId;
 
 /// Phase of an operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +35,8 @@ pub enum OperationType {
     Move,
     /// Delete file(s).
     Delete,
+    /// Move local file(s) to the system trash.
+    Trash,
     /// Download from remote to local (single or multiple files).
     Download,
     /// Upload from local to remote (single or multiple files).
@@ -423,6 +410,11 @@ pub enum OperationError {
     /// A directory cannot be copied or moved into its own subtree.
     #[error("Cannot copy or move {} into itself", .0.display())]
     DestinationInsideSource(PathBuf),
+
+    /// A pipe, socket or device: reading one may block forever or never
+    /// end, so it is not copied.
+    #[error("Cannot copy {}: not a regular file (a pipe, socket or device)", .0.display())]
+    SpecialFile(PathBuf),
 }
 
 /// Events emitted by the operation system.
@@ -578,6 +570,14 @@ impl OperationRequest {
             conflict_mode: ConflictMode::Ask,
             archive_passwords: ArchivePasswords::default(),
             compression: CompressionLevel::Normal,
+        }
+    }
+
+    /// Create a request moving local files to the system trash.
+    pub fn trash(sources: Vec<OperationPath>) -> Self {
+        Self {
+            op_type: OperationType::Trash,
+            ..Self::delete(sources)
         }
     }
 
@@ -1000,31 +1000,29 @@ impl BackgroundOperationSummary {
             return String::new();
         }
 
-        let percent = (self.percentage() * 100.0) as u8;
+        let t = termide_i18n::t();
+        let percent = (self.percentage() * 100.0) as usize;
 
         if self.active_count == 1 && self.queued_count == 0 {
             // Single active operation, no queue
             if let Some(ref activity) = self.current_activity {
-                format!("{} {}%", activity, percent)
+                t.op_status_activity_fmt(activity, percent)
             } else {
-                format!("Operation {}%", percent)
+                t.op_status_generic_fmt(percent)
             }
         } else if self.active_count == 0 && self.queued_count > 0 {
             // Only queued operations (waiting)
-            format!("{} queued", self.queued_count)
+            t.op_status_queued_fmt(self.queued_count)
         } else if self.queued_count > 0 {
             // Active + queued
             if let Some(ref activity) = self.current_activity {
-                format!("{} {}% (+{} queued)", activity, percent, self.queued_count)
+                t.op_status_activity_queued_fmt(activity, percent, self.queued_count)
             } else {
-                format!(
-                    "{} active {}% (+{} queued)",
-                    self.active_count, percent, self.queued_count
-                )
+                t.op_status_active_queued_fmt(self.active_count, percent, self.queued_count)
             }
         } else {
             // Multiple active, no queue
-            format!("{} ops {}%", self.active_count, percent)
+            t.op_status_ops_fmt(self.active_count, percent)
         }
     }
 

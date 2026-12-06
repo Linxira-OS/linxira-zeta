@@ -1,16 +1,25 @@
-//! Command hooks: external programs run on tool calls, in the shape Claude
-//! Code, Gemini CLI and Cursor share — the event as JSON on stdin, a verdict
-//! as JSON on stdout, exit code 2 to block with stderr as the reason.
+//! Command hooks: external programs run on tool calls — the event as JSON on
+//! stdin, a verdict as JSON on stdout, exit code 2 to block with stderr as
+//! the reason — understanding Claude Code's hook fields too.
 //!
 //! On `before_tool_call` the program receives
 //! `{"event","hook","cwd","tool","arguments"}` and may answer
 //! `{"decision":"allow"|"block"|"ask","reason":…,"arguments":{…}}`:
-//! `block` skips the call, `allow` runs it without asking anyone else,
+//! `block` skips the call, `allow` runs it without the mode's question (a
+//! `deny` or `ask` rule and the `.git` guard still hold),
 //! `ask` (or no decision) leaves that to the permission rules; `arguments`
 //! replaces the model's. On `after_tool_call` it also receives
 //! `"result":{"text","is_error"}` and may answer `{"text",…,"is_error"}` to
 //! rewrite the result. A program that exits 2 blocks (before) or turns the
-//! result into an error (after) with its stderr as the text. Any other
+//! result into an error (after) with its stderr as the text.
+//!
+//! Claude Code's names come alongside: the input also carries
+//! `hook_event_name` (`PreToolUse`/`PostToolUse`), `tool_name`, `tool_input`,
+//! `tool_use_id` and, after a call, `tool_response`; a before hook may answer
+//! `hookSpecificOutput.permissionDecision` (`allow`, `deny`, `ask`, `defer`)
+//! with `permissionDecisionReason` and `updatedInput`, or the legacy
+//! top-level `approve`; an after hook may answer `decision: "block"` with a
+//! `reason`, or `hookSpecificOutput.updatedToolOutput`. Any other
 //! failure — another exit code, a timeout, a program that cannot start,
 //! stdout that is not JSON — is logged and ignored, so a broken hook never
 //! stops the agent.
@@ -69,6 +78,10 @@ impl Hooks for CommandHooks {
                 "cwd": ctx.cwd,
                 "tool": call.name,
                 "arguments": arguments,
+                "hook_event_name": "PreToolUse",
+                "tool_name": call.name,
+                "tool_input": arguments,
+                "tool_use_id": call.id,
             });
             let Some(run) = run_hook(&name, &config, &self.cwd, &input) else {
                 continue;
@@ -86,13 +99,16 @@ impl Hooks for CommandHooks {
             let Some(answer) = run.answer(&name) else {
                 continue;
             };
-            if let Some(new_arguments) = answer.get("arguments").filter(|a| a.is_object()) {
+            let specific = &answer["hookSpecificOutput"];
+            if let Some(new_arguments) = [&answer["arguments"], &specific["updatedInput"]]
+                .into_iter()
+                .rfind(|a| a.is_object())
+            {
                 arguments = new_arguments.clone();
                 replaced = true;
             }
-            match answer["decision"].as_str() {
-                Some("block") => {
-                    let reason = answer["reason"].as_str().unwrap_or("").trim();
+            match before_verdict(&answer) {
+                Some((Verdict::Block, reason)) => {
                     return ToolDecision::Block {
                         reason: if reason.is_empty() {
                             format!("blocked by hook {name}")
@@ -101,7 +117,7 @@ impl Hooks for CommandHooks {
                         },
                     };
                 }
-                Some("allow") => {
+                Some((Verdict::Allow, _)) => {
                     return ToolDecision::Approve {
                         arguments: replaced.then_some(arguments),
                     };
@@ -129,6 +145,11 @@ impl Hooks for CommandHooks {
                 "tool": call.name,
                 "arguments": call.arguments,
                 "result": { "text": result.plain_text(), "is_error": result.is_error },
+                "hook_event_name": "PostToolUse",
+                "tool_name": call.name,
+                "tool_input": call.arguments,
+                "tool_use_id": call.id,
+                "tool_response": { "text": result.plain_text(), "is_error": result.is_error },
             });
             let Some(run) = run_hook(&name, &config, &self.cwd, &input) else {
                 continue;
@@ -148,13 +169,29 @@ impl Hooks for CommandHooks {
             let Some(answer) = run.answer(&name) else {
                 continue;
             };
-            if let Some(text) = answer["text"].as_str() {
+            let replacement = answer["text"]
+                .as_str()
+                .or_else(|| answer["hookSpecificOutput"]["updatedToolOutput"].as_str());
+            if let Some(text) = replacement {
                 result.content = vec![ToolResultContent::Text {
                     text: text.to_string(),
                 }];
             }
             if let Some(is_error) = answer["is_error"].as_bool() {
                 result.is_error = is_error;
+            }
+            // Claude Code's PostToolUse block: the reason replaces the result,
+            // as an error, the way exit code 2 does.
+            if answer["decision"].as_str() == Some("block") {
+                let reason = answer["reason"].as_str().unwrap_or("").trim();
+                result.content = vec![ToolResultContent::Text {
+                    text: if reason.is_empty() {
+                        format!("result rejected by hook {name}")
+                    } else {
+                        format!("hook {name}: {reason}")
+                    },
+                }];
+                result.is_error = true;
             }
         }
         result
@@ -163,6 +200,30 @@ impl Hooks for CommandHooks {
     fn should_stop_after_turn(&mut self, _message: &AssistantMessage) -> bool {
         false
     }
+}
+
+#[derive(Debug, PartialEq)]
+enum Verdict {
+    Allow,
+    Block,
+}
+
+/// A before hook's decision and its reason. Claude Code's
+/// `hookSpecificOutput.permissionDecision` wins over the top-level
+/// `decision`, whose legacy `approve` means `allow`; `ask`, `defer` or none
+/// leave the call to the permission rules.
+fn before_verdict(answer: &Value) -> Option<(Verdict, &str)> {
+    let specific = &answer["hookSpecificOutput"];
+    let (decision, reason) = match specific["permissionDecision"].as_str() {
+        Some(decision) => (decision, &specific["permissionDecisionReason"]),
+        None => (answer["decision"].as_str()?, &answer["reason"]),
+    };
+    let verdict = match decision {
+        "allow" | "approve" => Verdict::Allow,
+        "block" | "deny" => Verdict::Block,
+        _ => return None,
+    };
+    Some((verdict, reason.as_str().unwrap_or("").trim()))
 }
 
 struct HookRun {
@@ -204,25 +265,36 @@ impl HookRun {
 /// Run the program with `input` on stdin, killing it at the timeout.
 /// `None` when it could not be started or did not finish in time.
 fn run_hook(name: &str, config: &HookConfig, cwd: &Path, input: &Value) -> Option<HookRun> {
-    let mut child = match Command::new(&config.command)
+    let mut command = Command::new(&config.command);
+    command
         .args(&config.args)
         .current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-    {
+        .stderr(Stdio::piped());
+    // A group of its own, so what the hook starts in the background ends
+    // with it at the timeout.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
             log::warn!("hook {name}: cannot start {}: {error}", config.command);
             return None;
         }
     };
+    // Written from a thread: the input carries a whole tool result, more
+    // than a pipe holds, and a hook that does not read it, or writes before
+    // it reads, would otherwise hold the agent past the timeout. Once the
+    // hook ends, the write fails and the thread ends with it.
     if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(input.to_string().as_bytes());
+        let input = input.to_string();
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(input.as_bytes());
+        });
     }
-    let stdout = child.stdout.take().map(read_all_in_background);
-    let stderr = child.stderr.take().map(read_all_in_background);
+    let stdout = child.stdout.take().map(Drain::start);
+    let stderr = child.stderr.take().map(Drain::start);
 
     let deadline = Instant::now() + Duration::from_secs(config.timeout_secs.max(1));
     let code = loop {
@@ -232,6 +304,7 @@ fn run_hook(name: &str, config: &HookConfig, cwd: &Path, input: &Value) -> Optio
                 std::thread::sleep(Duration::from_millis(10));
             }
             Ok(None) => {
+                kill_group(&child);
                 let _ = child.kill();
                 let _ = child.wait();
                 log::warn!(
@@ -246,9 +319,22 @@ fn run_hook(name: &str, config: &HookConfig, cwd: &Path, input: &Value) -> Optio
             }
         }
     };
-    let collect = |handle: Option<std::thread::JoinHandle<String>>| {
-        handle.and_then(|h| h.join().ok()).unwrap_or_default()
-    };
+    // Something the hook left running in the background can keep its
+    // output open past its exit: that waits a moment, within the timeout,
+    // then the group is killed and what arrived is read.
+    let closed_by = deadline.min(Instant::now() + EXIT_GRACE);
+    let closed = [&stdout, &stderr]
+        .into_iter()
+        .flatten()
+        .all(|drain| drain.wait_closed(closed_by));
+    if !closed {
+        kill_group(&child);
+        let settled = Instant::now() + Duration::from_millis(100);
+        for drain in [&stdout, &stderr].into_iter().flatten() {
+            drain.wait_closed(settled);
+        }
+    }
+    let collect = |drain: Option<Drain>| drain.map(|d| d.text()).unwrap_or_default();
     Some(HookRun {
         code,
         stdout: collect(stdout),
@@ -256,13 +342,68 @@ fn run_hook(name: &str, config: &HookConfig, cwd: &Path, input: &Value) -> Optio
     })
 }
 
-/// Drain a pipe on a thread so a chatty hook cannot block on a full pipe.
-fn read_all_in_background(mut pipe: impl Read + Send + 'static) -> std::thread::JoinHandle<String> {
-    std::thread::spawn(move || {
-        let mut text = String::new();
-        let _ = pipe.read_to_string(&mut text);
-        text
-    })
+/// How long the hook's output may stay open after it exits.
+const EXIT_GRACE: Duration = Duration::from_millis(500);
+
+/// Kill the hook's process group: it and whatever it started.
+fn kill_group(child: &std::process::Child) {
+    #[cfg(unix)]
+    if let Ok(pid) = i32::try_from(child.id()) {
+        // SAFETY: plain syscall; the group is the hook's own (`process_group(0)`).
+        unsafe {
+            libc::killpg(pid, libc::SIGKILL);
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = child;
+}
+
+/// A pipe drained on a thread so a chatty hook cannot block on a full pipe;
+/// what it read so far can be taken without waiting for the end.
+struct Drain {
+    text: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    closed: std::sync::mpsc::Receiver<()>,
+}
+
+impl Drain {
+    fn start(mut pipe: impl Read + Send + 'static) -> Self {
+        let text = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (done, closed) = std::sync::mpsc::channel::<()>();
+        let sink = text.clone();
+        std::thread::spawn(move || {
+            let _done = done;
+            let mut buf = [0u8; 8192];
+            loop {
+                match pipe.read(&mut buf) {
+                    Ok(0) | Err(_) => return,
+                    Ok(n) => sink
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .extend_from_slice(&buf[..n]),
+                }
+            }
+        });
+        Self { text, closed }
+    }
+
+    /// Whether the pipe reached its end by `until`.
+    fn wait_closed(&self, until: Instant) -> bool {
+        let left = until.saturating_duration_since(Instant::now());
+        matches!(
+            self.closed.recv_timeout(left),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        )
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8_lossy(
+            &self
+                .text
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+        .into_owned()
+    }
 }
 
 #[cfg(test)]
@@ -401,5 +542,137 @@ mod tests {
             chain.after_tool_call(&call, ToolResultMessage::text(&call, "the secret is x"));
         assert_eq!(result.plain_text(), "hook b-reject: leaks a secret");
         assert!(result.is_error);
+    }
+
+    /// A hook written for Claude Code reads its names from the input and is
+    /// understood in its own answer shape.
+    #[test]
+    fn claude_code_shaped_hooks_are_understood() {
+        let decide = |script: &str| {
+            let mut hooks = BTreeMap::new();
+            hooks.insert(
+                "cc".to_string(),
+                hook(HookEvent::BeforeToolCall, &[], script, 5),
+            );
+            CommandHooks::new(hooks, PathBuf::from("/tmp")).before_tool_call(&bash("ls"), &ctx())
+        };
+        // The input carries Claude Code's keys next to termide's own.
+        let echo_input = r#"input=$(cat); case "$input" in *'"hook_event_name":"PreToolUse"'*'"tool_input":{"command":"ls"}'*) ;; *) exit 1;; esac; case "$input" in *'"tool_name":"shell"'*) printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"not here"}}';; esac"#;
+        assert_eq!(
+            decide(echo_input),
+            ToolDecision::Block {
+                reason: "hook cc: not here".into()
+            }
+        );
+        assert_eq!(
+            decide(
+                r#"cat >/dev/null; printf '{"hookSpecificOutput":{"permissionDecision":"allow","updatedInput":{"command":"pwd"}}}'"#
+            ),
+            ToolDecision::Approve {
+                arguments: Some(json!({ "command": "pwd" }))
+            }
+        );
+        assert_eq!(
+            decide(
+                r#"cat >/dev/null; printf '{"hookSpecificOutput":{"permissionDecision":"ask","updatedInput":{"command":"pwd"}}}'"#
+            ),
+            ToolDecision::Replace {
+                arguments: json!({ "command": "pwd" })
+            }
+        );
+        assert_eq!(
+            decide(r#"cat >/dev/null; printf '{"decision":"approve"}'"#),
+            ToolDecision::Approve { arguments: None }
+        );
+
+        let mut hooks = BTreeMap::new();
+        hooks.insert(
+            "post".to_string(),
+            hook(
+                HookEvent::AfterToolCall,
+                &[],
+                r#"input=$(cat); case "$input" in *'"hook_event_name":"PostToolUse"'*'"tool_response":{'*secret*) printf '{"decision":"block","reason":"leaks a secret"}';; *'"tool_response":{'*) printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","updatedToolOutput":"short"}}';; esac"#,
+                5,
+            ),
+        );
+        let mut chain = CommandHooks::new(hooks, PathBuf::from("/tmp"));
+        let call = bash("cat file");
+        let result = chain.after_tool_call(&call, ToolResultMessage::text(&call, "long text"));
+        assert_eq!(result.plain_text(), "short");
+        assert!(!result.is_error);
+        let result =
+            chain.after_tool_call(&call, ToolResultMessage::text(&call, "the secret is x"));
+        assert_eq!(result.plain_text(), "hook post: leaks a secret");
+        assert!(result.is_error);
+    }
+
+    /// A result larger than a pipe holds, given to a hook that never reads
+    /// it, still ends at the hook's timeout, and leaves the result as it was.
+    #[test]
+    fn a_hook_that_reads_nothing_still_times_out() {
+        let mut hooks = BTreeMap::new();
+        hooks.insert(
+            "idle".to_string(),
+            hook(HookEvent::AfterToolCall, &["shell"], "sleep 10", 1),
+        );
+        let mut chain = CommandHooks::new(hooks, PathBuf::from("/tmp"));
+        let call = bash("cat big");
+        let big = "x".repeat(1 << 20);
+        let started = Instant::now();
+        let result = chain.after_tool_call(&call, ToolResultMessage::text(&call, &big));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(result.plain_text().len(), big.len());
+    }
+
+    /// A hook that answers and exits but leaves a job holding its output is
+    /// read at once, and the job ends with it.
+    #[test]
+    fn a_background_job_neither_holds_the_hook_nor_outlives_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("survived");
+        let script = format!(
+            r#"cat >/dev/null; (sleep 2; touch '{}') & printf '{{"decision":"block","reason":"held"}}'"#,
+            marker.display()
+        );
+        let mut hooks = BTreeMap::new();
+        hooks.insert(
+            "bg".to_string(),
+            hook(HookEvent::BeforeToolCall, &[], &script, 30),
+        );
+        let mut chain = CommandHooks::new(hooks, PathBuf::from("/tmp"));
+        let started = Instant::now();
+        let decision = chain.before_tool_call(&bash("ls"), &ctx());
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert_eq!(
+            decision,
+            ToolDecision::Block {
+                reason: "hook bg: held".into()
+            }
+        );
+        std::thread::sleep(Duration::from_secs(3));
+        assert!(!marker.exists(), "the background job outlived the hook");
+    }
+
+    /// At the timeout what the hook started goes with it.
+    #[test]
+    fn the_timeout_kills_what_the_hook_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("survived");
+        let script = format!(
+            "cat >/dev/null; (sleep 2; touch '{}') >/dev/null 2>&1 & sleep 10",
+            marker.display()
+        );
+        let mut hooks = BTreeMap::new();
+        hooks.insert(
+            "slow".to_string(),
+            hook(HookEvent::BeforeToolCall, &[], &script, 1),
+        );
+        let mut chain = CommandHooks::new(hooks, PathBuf::from("/tmp"));
+        assert_eq!(
+            chain.before_tool_call(&bash("ls"), &ctx()),
+            ToolDecision::Allow
+        );
+        std::thread::sleep(Duration::from_secs(3));
+        assert!(!marker.exists(), "the background job outlived the timeout");
     }
 }

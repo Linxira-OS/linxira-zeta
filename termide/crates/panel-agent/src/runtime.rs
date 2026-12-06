@@ -8,11 +8,11 @@ use std::sync::{Arc, Mutex};
 use termide_agent_core::{
     permission_channel, question_channel, suggestion_channel, Agent, AgentRuntime, Backend,
     BackendSetup, CancelToken, ChainedHooks, CheckpointHooks, CheckpointStore, CompactionPolicy,
-    CompactionPrompts, GoalPrompt, HandoffPrompt, HistoryStep, Hooks, HostTools, LoggedMessage,
-    LoopPrompt, Message, Mode, ModeHandle, ModelInfo, ModelSpec, PermissionEnvelope,
+    CompactionPrompts, ForkSource, GoalPrompt, HandoffPrompt, HistoryStep, Hooks, HostTools,
+    LoggedMessage, LoopPrompt, Message, Mode, ModeHandle, ModelInfo, ModelSpec, PermissionEnvelope,
     PermissionHooks, PermissionRules, PersistRule, PlanGuard, PlanPrompt, Provider,
-    QuestionEnvelope, Refusals, ReviewerSetup, Session, ShellRunner, SkillInfo, SuggestionEnvelope,
-    TerminalSessions, Timing, ToolContext, ToolRegistry, MODEL_OPTION,
+    QuestionEnvelope, Refusals, ReviewerSetup, Session, ShellRunner, SideModels, SkillInfo,
+    SuggestionEnvelope, TerminalSessions, Timing, ToolContext, ToolRegistry, MODEL_OPTION,
 };
 
 use crate::toolset::{Blocked, ToolsetGuard};
@@ -83,18 +83,18 @@ pub(crate) fn start_session(
 /// What `session` switched off, and the profile to run it with when that
 /// differs from what is running: another agent than `current`, or another
 /// set switched off than `built_without` (what the running profile was built
-/// without). `None` keeps the running profile.
+/// without). `None` keeps the running profile. A session that recorded no
+/// set takes `inherited`.
 pub(crate) fn session_agent(
     catalog: &dyn AgentCatalog,
     current: &str,
     built_without: &BTreeSet<String>,
+    inherited: &BTreeSet<String>,
     session: Option<&Session>,
 ) -> (BTreeSet<String>, Option<(String, AgentProfile)>) {
     let off: BTreeSet<String> = session
         .and_then(Session::current_toolset)
-        .unwrap_or_default()
-        .into_iter()
-        .collect();
+        .map_or_else(|| inherited.clone(), |set| set.into_iter().collect());
     let recorded = session
         .and_then(Session::current_agent)
         .filter(|name| name != current);
@@ -191,6 +191,7 @@ pub(crate) fn spawn_runtime(
     handoff_prompt: &HandoffPrompt,
     loop_prompt: &LoopPrompt,
     reviewer: &ReviewerSetup,
+    side_models: &SideModels,
     refusals: &Refusals,
     persist_rule: Option<PersistFn>,
     extra_hooks: Option<&HooksFactory>,
@@ -203,6 +204,7 @@ pub(crate) fn spawn_runtime(
     terminals: Option<&Arc<dyn TerminalSessions>>,
     skills: Vec<SkillInfo>,
     panel: u64,
+    fork: Option<ForkSource>,
 ) -> Spawned {
     let cancel = CancelToken::new();
     let (prompter, permission_rx) = permission_channel(cancel.clone());
@@ -212,6 +214,9 @@ pub(crate) fn spawn_runtime(
     // The `suggest_command` tool offers commands through this, and waits for
     // the card; it reaches an external agent the same way.
     let (suggester, suggestion_rx) = suggestion_channel(cancel.clone());
+    // An external backend gets the prompt without plan mode's instructions:
+    // one that fixes it for the session is told them as notes instead.
+    let backend_prompt = system_prompt.to_string();
     let system_prompt = if rules.mode == Mode::Plan {
         plan_prompt.apply(system_prompt)
     } else {
@@ -222,15 +227,15 @@ pub(crate) fn spawn_runtime(
     // permission requests get the built-in agent's treatment (read-only
     // commands and matching rules pass without a prompt).
     let backend_rules = rules.clone();
-    // The delegates of the panel's `task` calls ask its user on the same
+    // The delegates of the panel's `start_session` calls ask its user on the same
     // channel, on cards headed with their names.
     let delegate_prompter = prompter.clone();
     let mut hooks = PermissionHooks::new(rules, Box::new(prompter))
         .with_classifier(Box::new(reviewer.classifier(cancel.clone())))
         .with_refusals(refusals.clone());
     let mode = hooks.mode_handle();
-    if let Some(persist) = persist_rule {
-        hooks = hooks.with_persist(Box::new(persist) as PersistRule);
+    if let Some(persist) = &persist_rule {
+        hooks = hooks.with_persist(persist_hook(persist));
     }
     // The chain every call of termide's tools runs through, before the
     // permission decision: what the session switched off goes first, refused
@@ -283,20 +288,28 @@ pub(crate) fn spawn_runtime(
                 .with_mode_handle(mode.clone())
                 .with_classifier(Box::new(reviewer.classifier(cancel.clone())))
                 .with_refusals(refusals.clone());
-        if let Some(persist) = persist_rule {
-            host_permissions = host_permissions.with_persist(Box::new(persist) as PersistRule);
+        if let Some(persist) = &persist_rule {
+            host_permissions = host_permissions.with_persist(persist_hook(persist));
         }
         let mut host_chain = guards(checkpoints.clone());
         host_chain.push(Box::new(host_permissions));
+        // The conversation goes on in the agent's own session when it
+        // still holds it, else the agent is told a recap of it. One with
+        // nothing said yet opens anew, on the tools and prompt of now.
+        let resume = session
+            .filter(|_| !messages.is_empty())
+            .and_then(Session::external_session);
+        let resume_none = resume.is_none();
         match factory(BackendSetup {
             cwd: cwd.to_path_buf(),
             prompter: external_prompter.clone(),
             cancel: cancel.clone(),
             rules: backend_rules,
-            persist: persist_rule.map(|f| Box::new(f) as PersistRule),
+            persist: persist_rule.as_ref().map(persist_hook),
             mode: mode.clone(),
-            system_prompt: system_prompt.to_string(),
+            system_prompt: backend_prompt,
             plan: plan_prompt.clone(),
+            plan_seen: session.is_some_and(|s| s.had_mode(Mode::Plan)),
             goal: goal_prompt.clone(),
             handoff: handoff_prompt.clone(),
             reviewer: reviewer.clone(),
@@ -314,9 +327,10 @@ pub(crate) fn spawn_runtime(
                 skills,
                 session_id: session.map(|s| s.id().to_string()),
             }),
-            // The conversation goes on in the agent's own session when it
-            // still holds it, else the agent is told a recap of it.
-            resume: session.and_then(Session::external_session),
+            resume,
+            // A fork's copy, which holds no session of its own yet, branches
+            // off the one its source runs on.
+            fork: fork.filter(|_| resume_none),
             history: messages.clone(),
         }) {
             Ok(runtime) => {
@@ -348,18 +362,36 @@ pub(crate) fn spawn_runtime(
     .with_compaction_prompts(compaction_prompts.clone())
     .with_goal_prompt(goal_prompt.clone())
     .with_handoff_prompt(handoff_prompt.clone())
+    .with_side_models(side_models.clone())
     .with_loop_prompt(loop_prompt.clone())
     .with_messages(messages)
     .with_session_id(session.map(|s| s.id().to_string()))
     .with_panel(panel)
     .with_asker(asker)
     .with_prompter(delegate_prompter)
-    .with_suggester(suggester);
+    .with_suggester(suggester)
+    .with_inherited_hooks({
+        // A delegate is held to what the session switched off, and what it
+        // changes is kept for the panel's `/undo`, as the panel's own calls.
+        let blocked = Arc::clone(blocked);
+        let checkpoints = checkpoints.clone();
+        termide_agent_core::InheritedHooks(Arc::new(move || {
+            let mut hooks: Vec<Box<dyn Hooks>> = vec![Box::new(ToolsetGuard {
+                blocked: Arc::clone(&blocked),
+            })];
+            if let Some(store) = &checkpoints {
+                hooks.push(Box::new(CheckpointHooks::new(Arc::clone(store))));
+            }
+            hooks
+        }))
+    });
     if let Some(run) = shell_run {
         // A command the user confirms on the card runs through this, in the
         // middle of the call that asked.
         agent = agent.with_shell_run(run);
     }
+    // The agent hears of its unfinished checklist at each model call.
+    agent = agent.with_context_note(termide_agent_core::checklist::context_note());
     if let Some(terminals) = terminals {
         // The agent hears of its open terminal sessions at each model call.
         agent = agent.with_context_note(termide_agent_core::terminals::context_note(Arc::clone(
@@ -535,4 +567,10 @@ pub(crate) fn hms_from_millis(ms: u64) -> String {
         chrono::offset::LocalResult::Single(dt) => dt.format("%H:%M:%S").to_string(),
         _ => String::new(),
     }
+}
+
+/// The permission hooks' handle on the panel's `persist`.
+fn persist_hook(persist: &PersistFn) -> PersistRule {
+    let persist = Arc::clone(persist);
+    Box::new(move |tool, pattern, decision, scope| persist(tool, pattern, decision, scope))
 }

@@ -24,6 +24,9 @@ const KEPT: usize = 8;
 #[derive(Clone)]
 pub struct Graphics {
     picker: Picker,
+    /// Whether the cell size follows the terminal: false for the made-up
+    /// graphics of tests, whose cell size is fixed.
+    live: bool,
 }
 
 impl Graphics {
@@ -40,16 +43,44 @@ impl Graphics {
     #[must_use]
     pub fn detect() -> Option<Self> {
         static DETECTED: OnceLock<Option<Picker>> = OnceLock::new();
-        DETECTED
+        let mut graphics = DETECTED
             .get_or_init(|| Picker::from_query_stdio().ok())
             .clone()
-            .map(|picker| Self { picker })
+            .map(|picker| Self { picker, live: true })?;
+        graphics.refresh_cell_px();
+        Some(graphics)
+    }
+
+    /// Take the cell size the terminal reports now, when it differs from
+    /// the one asked at first: a font size change or a move to a screen of
+    /// another density changes it, and a stale size draws the picture on
+    /// more or fewer cells than it is given, cut or shrunk. Read from the
+    /// window size, which reads no input, unlike the query. Returns whether
+    /// it changed.
+    pub fn refresh_cell_px(&mut self) -> bool {
+        if !self.live {
+            return false;
+        }
+        let Some(cell) = current_cell_px() else {
+            return false;
+        };
+        if cell == self.picker.font_size() {
+            return false;
+        }
+        let protocol = self.picker.protocol_type();
+        // The only constructor that takes a cell size; it detects tmux from
+        // the environment as the query does, and the protocol is set back.
+        #[allow(deprecated)]
+        let mut picker = Picker::from_fontsize(cell);
+        picker.set_protocol_type(protocol);
+        self.picker = picker;
+        true
     }
 
     /// The picker, for a widget that draws through `ratatui-image` itself.
     #[must_use]
-    pub fn into_picker(self) -> Picker {
-        self.picker
+    pub fn picker(&self) -> &Picker {
+        &self.picker
     }
 
     /// Half-block pictures, without asking the terminal.
@@ -57,6 +88,7 @@ impl Graphics {
     pub fn halfblocks() -> Self {
         Self {
             picker: Picker::halfblocks(),
+            live: false,
         }
     }
 
@@ -83,12 +115,49 @@ impl Graphics {
     pub fn sixel() -> Self {
         let mut picker = Picker::halfblocks();
         picker.set_protocol_type(ProtocolType::Sixel);
-        Self { picker }
+        Self {
+            picker,
+            live: false,
+        }
     }
 }
 
-fn decode_bytes(data: &str) -> Option<Vec<u8>> {
+/// The cell size in pixels from the terminal's window size; `None` where
+/// the terminal reports no pixel size (tmux, some Windows consoles).
+fn current_cell_px() -> Option<(u16, u16)> {
+    let size = crossterm::terminal::window_size().ok()?;
+    if size.columns == 0 || size.rows == 0 || size.width == 0 || size.height == 0 {
+        return None;
+    }
+    Some((size.width / size.columns, size.height / size.rows)).filter(|(w, h)| *w > 0 && *h > 0)
+}
+
+/// The bytes of the picture in base64 `data`, as its file holds them.
+#[must_use]
+pub fn picture_bytes(data: &str) -> Option<Vec<u8>> {
     base64::engine::general_purpose::STANDARD.decode(data).ok()
+}
+
+/// The file extension for picture `bytes`, read from the format they are
+/// in, when that is one the image panel opens: a raster image, never a
+/// vector or document format, whatever media type came with the bytes.
+#[must_use]
+pub fn picture_extension(bytes: &[u8]) -> Option<&'static str> {
+    use image::ImageFormat;
+    Some(match image::guess_format(bytes).ok()? {
+        ImageFormat::Png => "png",
+        ImageFormat::Jpeg => "jpg",
+        ImageFormat::Gif => "gif",
+        ImageFormat::WebP => "webp",
+        ImageFormat::Bmp => "bmp",
+        ImageFormat::Ico => "ico",
+        ImageFormat::Tiff => "tiff",
+        _ => return None,
+    })
+}
+
+fn decode_bytes(data: &str) -> Option<Vec<u8>> {
+    picture_bytes(data)
 }
 
 fn decode(data: &str) -> Option<DynamicImage> {
@@ -158,6 +227,11 @@ impl InlinePictures {
         self.frame += 1;
     }
 
+    /// Forget every encoded picture, so each is encoded again when drawn.
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
+
     /// Draw the picture in base64 `data`, keyed `key`, fitted into `area`.
     pub fn draw(
         &mut self,
@@ -208,6 +282,21 @@ mod tests {
     fn the_size_comes_from_the_header() {
         assert_eq!(picture_size(&png(30, 20)), Some((30, 20)));
         assert_eq!(picture_size("not base64!"), None);
+    }
+
+    /// The extension follows the bytes, and only a raster format the image
+    /// panel opens gets one.
+    #[test]
+    fn the_extension_comes_from_the_bytes() {
+        let bytes = picture_bytes(&png(3, 2)).unwrap();
+        assert_eq!(picture_extension(&bytes), Some("png"));
+        assert_eq!(picture_extension(b"GIF89a\x01\x00\x01\x00"), Some("gif"));
+        assert_eq!(picture_extension(b"\xff\xd8\xff\xe0"), Some("jpg"));
+        assert_eq!(picture_extension(b"<svg xmlns=\"x\"></svg>"), None);
+        assert_eq!(picture_extension(b"<!DOCTYPE html><html>"), None);
+        // A format `image` knows but the image panel does not open.
+        assert_eq!(picture_extension(b"qoif\x00\x00\x00\x01"), None);
+        assert_eq!(picture_extension(b""), None);
     }
 
     #[test]

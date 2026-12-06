@@ -1,29 +1,52 @@
-//! `agents` and `send_message` for the agents in the panels: the calls run on
-//! the agents' threads, the panels live on the UI thread, so a call sends its
-//! request down a process-wide channel and the app answers it on its tick.
+//! `sessions`, `send_message` and the forks `start_session` makes, for the
+//! agents in the panels: the calls run on the agents' threads, the panels
+//! live on the UI thread, so a call sends its request down a process-wide
+//! channel and the app answers it on its tick.
 //!
 //! A message goes to a session, not a panel: to the panel the session is
 //! open in when it arrives, or, when it is open in none, into its log, to go
 //! with its next request once the user opens it again. It goes in as the
 //! sending agent's, headed with its name and panel, and counts how many messages agents have passed one another since the user
-//! last wrote: past [`MAX_HOPS`] the next is refused, so two agents cannot
-//! keep each other going without anyone watching.
+//! last wrote: past `ai.max_agent_messages` the agent asks the user whether
+//! to allow as many more, and without a yes the next is refused, so two
+//! agents cannot keep each other going without anyone watching.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
-use termide_agent_core::{MessageOrigin, OriginKind, Session, Tool, ToolContext, UserMessage};
-use termide_agent_tools::{AgentsTool, PeerInfo, SendMessageTool};
+use termide_agent_core::{
+    MessageOrigin, OriginKind, Question, QuestionOption, QuestionReply, Session, Tool, ToolContext,
+    UserMessage,
+};
+use termide_agent_tools::{PeerInfo, SendMessageTool, SessionReply, SessionRequest, SessionsTool};
 use termide_panel_agent::AgentPanel;
 
+use super::Handover;
 use crate::app::App;
 
 /// How many messages agents may pass one another before the user writes
-/// again.
+/// again, until the settings say otherwise.
 pub(super) const MAX_HOPS: u32 = 10;
+
+/// The applied `ai.max_agent_messages`; zero sets no limit.
+static HOP_LIMIT: AtomicU32 = AtomicU32::new(MAX_HOPS);
+
+/// Apply `ai.max_agent_messages`: open panels take it at once.
+pub(super) fn set_hop_limit(limit: u32) {
+    HOP_LIMIT.store(limit, Ordering::Relaxed);
+}
+
+/// How many messages agents may pass one another before the user writes
+/// again; `None` for no limit.
+fn hop_limit() -> Option<u32> {
+    match HOP_LIMIT.load(Ordering::Relaxed) {
+        0 => None,
+        limit => Some(limit),
+    }
+}
 
 /// How long a call waits for the app to answer.
 const REPLY_WAIT: Duration = Duration::from_secs(10);
@@ -64,12 +87,54 @@ enum Request {
         /// the panel's next request rather than start one.
         held: bool,
     },
+    /// A fork opened in a panel: copy the session of panel `from` into a
+    /// panel of its own, which takes `prompt` up as the sending agent's
+    /// message.
+    Fork {
+        from: Option<u64>,
+        /// The forking session.
+        session: Option<String>,
+        agent: String,
+        project_root: PathBuf,
+        /// The `start_session` call's id.
+        call: String,
+        prompt: String,
+        focus: Option<String>,
+        /// The name the agent gave the fork, if any.
+        title: Option<String>,
+        /// What the call answers, and — when the copy branches off the
+        /// agent's session — what is dropped once it has.
+        reply: Sender<Result<Forked, String>>,
+    },
+    /// A fork run out of sight: copy the session of panel `from` into a log
+    /// of its own, for the delegate that runs it.
+    Copy {
+        from: Option<u64>,
+        /// The forking session.
+        session: Option<String>,
+        agent: String,
+        project_root: PathBuf,
+        /// The `start_session` call's id.
+        call: String,
+        /// The name the copy takes.
+        title: String,
+        /// Its answer goes back to the forking session.
+        report: bool,
+        reply: Sender<Result<PathBuf, String>>,
+    },
     /// How many messages agents passed one another to get the run of a
     /// panel going.
     Hops {
         project_root: PathBuf,
         panel: u64,
         reply: Sender<Result<u32, String>>,
+    },
+    /// The user allowed the agents more: start the count of panel `panel`
+    /// again.
+    Renew {
+        project_root: PathBuf,
+        panel: u64,
+        reply: Sender<Result<(), String>>,
     },
 }
 
@@ -86,7 +151,17 @@ static SERVED: AtomicBool = AtomicBool::new(false);
 
 /// Send `request` and wait for the answer `answer` brings.
 fn ask<T>(request: Request, answer: &Receiver<Result<T, String>>) -> Result<T, String> {
-    if !SERVED.load(Ordering::Acquire) {
+    ask_if_served(SERVED.load(Ordering::Acquire), request, answer)
+}
+
+/// [`ask`] with whether an app answers given: the flag is process-wide, and
+/// other tests in the same process set it.
+fn ask_if_served<T>(
+    served: bool,
+    request: Request,
+    answer: &Receiver<Result<T, String>>,
+) -> Result<T, String> {
+    if !served {
         return Err("no agent panels are open to message here".into());
     }
     port()
@@ -101,7 +176,7 @@ fn ask<T>(request: Request, answer: &Receiver<Result<T, String>>) -> Result<T, S
     }
 }
 
-/// `agents` and `send_message` for the agent `caller` of a panel in the
+/// `sessions` and `send_message` for the agent `caller` of a panel in the
 /// project at `project_root`.
 pub(super) fn peer_tools(caller: &str, project_root: &Path) -> [Arc<dyn Tool>; 2] {
     let root = project_root.to_path_buf();
@@ -120,6 +195,7 @@ pub(super) fn peer_tools(caller: &str, project_root: &Path) -> [Arc<dyn Tool>; 2
     let agent = caller.to_string();
     let send = Arc::new(
         move |ctx: &ToolContext, to: &str, kind: OriginKind, text: &str| {
+            clear_to_pass(ctx, &root, "send no more")?;
             let (reply, answer) = mpsc::channel();
             ask(
                 Request::Send {
@@ -137,31 +213,166 @@ pub(super) fn peer_tools(caller: &str, project_root: &Path) -> [Arc<dyn Tool>; 2
         },
     );
     [
-        Arc::new(AgentsTool::new(list)),
+        Arc::new(SessionsTool::new(list)),
         Arc::new(SendMessageTool::new(send)),
     ]
 }
 
-/// Whether panel `panel` may hand a task over in the background: its
-/// answer is one more message passed without the user, refused past
-/// [`MAX_HOPS`] as any other.
-pub(super) fn may_hand_over(project_root: &Path, panel: u64) -> Result<(), String> {
+/// A fork's answer, and what is dropped once its copy has branched off the
+/// agent's session.
+type Forked = (String, Option<Receiver<()>>);
+
+/// How long a fork waits, at most, for its copy to branch off the agent's
+/// session: the agent's start and one request.
+const FORK_BRANCH_WAIT: Duration = Duration::from_secs(60);
+
+/// Open the fork `request` asks the agent `caller` of the panel `ctx` comes
+/// from for, in the project at `project_root`, in a panel of its own: what to
+/// tell the model once it is open, or why it was not.
+pub(super) fn fork_in_panel(
+    ctx: &ToolContext,
+    project_root: &Path,
+    caller: &str,
+    request: &SessionRequest,
+) -> Result<String, String> {
+    clear_to_pass(ctx, project_root, "fork no more")?;
     let (reply, answer) = mpsc::channel();
-    let hops = ask(
+    let (text, branched) = ask(
+        Request::Fork {
+            from: ctx.panel,
+            session: ctx.session.as_ref().and_then(|session| session.id.clone()),
+            agent: caller.to_string(),
+            project_root: project_root.to_path_buf(),
+            call: request.call.to_string(),
+            prompt: request.prompt.to_string(),
+            focus: request.focus.map(str::to_string),
+            title: request.title.map(str::to_string),
+            reply,
+        },
+        &answer,
+    )?;
+    // The agent branches its session at its last message, which this call
+    // is part of: its run goes on, past this answer, only once the copy has
+    // branched off. A copy that cannot branch drops it at once.
+    if let Some(branched) = branched {
+        let _ = branched.recv_timeout(FORK_BRANCH_WAIT);
+    }
+    Ok(text)
+}
+
+/// Copy the session of the panel `ctx` comes from into a log of its own, for
+/// the delegate that runs the fork `request` of the agent `caller` asks for
+/// out of sight: the copy's path, or why there is none.
+pub(super) fn copy_for_delegate(
+    ctx: &ToolContext,
+    project_root: &Path,
+    caller: &str,
+    request: &SessionRequest,
+) -> Result<PathBuf, String> {
+    let (reply, answer) = mpsc::channel();
+    ask(
+        Request::Copy {
+            from: ctx.panel,
+            session: ctx.session.as_ref().and_then(|session| session.id.clone()),
+            agent: caller.to_string(),
+            project_root: project_root.to_path_buf(),
+            call: request.call.to_string(),
+            title: super::fork_title(request.title, request.prompt),
+            report: request.reply != SessionReply::None,
+            reply,
+        },
+        &answer,
+    )
+}
+
+/// How many messages agents passed one another to get the run of panel
+/// `panel` going.
+fn hops_of(project_root: &Path, panel: u64) -> Result<u32, String> {
+    let (reply, answer) = mpsc::channel();
+    ask(
         Request::Hops {
             project_root: project_root.to_path_buf(),
             panel,
             reply,
         },
         &answer,
-    )?;
-    next_hops(hops).map(drop).map_err(|_| {
-        format!(
-            "the agents have passed {MAX_HOPS} messages to one another without the user: \
-             hand nothing more over in the background, finish what you can and tell the user \
-             where things stand"
-        )
-    })
+    )
+}
+
+/// Whether panel `panel` may hand a task over in the background without
+/// asking anyone: its answer is one more message passed without the user.
+pub(super) fn may_hand_over(project_root: &Path, panel: u64) -> Result<(), String> {
+    next_hops(hops_of(project_root, panel)?).map(drop)
+}
+
+/// Before the agent of the panel `ctx` comes from passes one more message
+/// without the user — `refused` says what it is to stop doing otherwise:
+/// past the limit, the user is asked whether to allow as many more, which
+/// starts the count again as a message of theirs would. With no one to ask,
+/// or no yes, the message is refused.
+pub(super) fn clear_to_pass(
+    ctx: &ToolContext,
+    project_root: &Path,
+    refused: &str,
+) -> Result<(), String> {
+    let (Some(panel), Some(limit)) = (ctx.panel, hop_limit()) else {
+        return Ok(());
+    };
+    if hops_of(project_root, panel)? < limit {
+        return Ok(());
+    }
+    let refusal = |why: &str| format!("{}{why}", spent(limit, refused));
+    let Some(asker) = &ctx.asker else {
+        return Err(refusal(""));
+    };
+    let t = termide_i18n::t();
+    let allow = t.agent_hop_limit_allow_fmt(limit as usize);
+    let question = Question {
+        header: t.agent_hop_limit_header().to_string(),
+        question: t.agent_hop_limit_question_fmt(limit as usize),
+        options: vec![
+            QuestionOption {
+                label: allow.clone(),
+                description: t.agent_hop_limit_allow_description().to_string(),
+            },
+            QuestionOption {
+                label: t.agent_hop_limit_stop().to_string(),
+                description: t.agent_hop_limit_stop_description().to_string(),
+            },
+        ],
+        multi_select: false,
+    };
+    match asker.ask(vec![question]) {
+        QuestionReply::Answered(answers) => {
+            let answer = answers.into_iter().next().unwrap_or_default();
+            if answer.chosen.contains(&allow) {
+                let (reply, answer) = mpsc::channel();
+                return ask(
+                    Request::Renew {
+                        project_root: project_root.to_path_buf(),
+                        panel,
+                        reply,
+                    },
+                    &answer,
+                );
+            }
+            match answer.custom {
+                Some(words) => Err(refusal(&format!(" The user answered: {words}"))),
+                None => Err(refusal(" The user chose to stop here.")),
+            }
+        }
+        QuestionReply::Declined => Err(refusal(" The user dismissed the question.")),
+    }
+}
+
+/// Why one more message may not go: `limit` were passed without the user,
+/// and the agent is to stop doing what `refused` says.
+fn spent(limit: u32, refused: &str) -> String {
+    format!(
+        "the agents have passed {limit} messages to one another without the user \
+         (`ai.max_agent_messages`): {refused}, finish what you can and tell the user where \
+         things stand."
+    )
 }
 
 /// Hand the answer of a background task the delegate `agent` ran to the
@@ -247,6 +458,57 @@ impl App {
                     }
                     let _ = reply.send(result);
                 }
+                Request::Fork {
+                    from,
+                    session,
+                    agent,
+                    project_root,
+                    call,
+                    prompt,
+                    focus,
+                    title,
+                    reply,
+                } => {
+                    let fork = Fork {
+                        from,
+                        session,
+                        agent,
+                        call,
+                        prompt,
+                        focus,
+                        title,
+                    };
+                    let result = self
+                        .in_project(&project_root, |app| app.fork_for_agent(fork))
+                        .and_then(|forked| forked);
+                    if result.is_ok() {
+                        self.state.needs_redraw = true;
+                    }
+                    let _ = reply.send(result);
+                }
+                Request::Copy {
+                    from,
+                    session,
+                    agent,
+                    project_root,
+                    call,
+                    title,
+                    report,
+                    reply,
+                } => {
+                    let parent = termide_agent_core::SessionParent {
+                        session,
+                        agent,
+                        call,
+                        silent: !report,
+                    };
+                    let copied = self
+                        .in_project(&project_root, |app| {
+                            app.copy_for_agent(from, parent, &title, report)
+                        })
+                        .and_then(|copied| copied);
+                    let _ = reply.send(copied);
+                }
                 Request::Hops {
                     project_root,
                     panel,
@@ -254,6 +516,16 @@ impl App {
                 } => {
                     let hops = self.in_project(&project_root, |app| app.agent_hops_of(panel));
                     let _ = reply.send(hops);
+                }
+                Request::Renew {
+                    project_root,
+                    panel,
+                    reply,
+                } => {
+                    let renewed = self
+                        .in_project(&project_root, |app| app.renew_agent_hops(panel))
+                        .and_then(|renewed| renewed);
+                    let _ = reply.send(renewed);
                 }
                 Request::Report {
                     project_root,
@@ -280,7 +552,7 @@ impl App {
     fn agent_panels(&mut self) -> impl Iterator<Item = &mut AgentPanel> {
         self.layout_manager
             .iter_all_panels_mut()
-            .filter_map(|panel| panel.as_any_mut().downcast_mut::<AgentPanel>())
+            .filter_map(|panel| panel.downcast_mut::<AgentPanel>())
     }
 
     fn list_peers(&mut self, from: Option<u64>) -> Result<Vec<PeerInfo>, String> {
@@ -309,11 +581,8 @@ impl App {
     /// open: the project's own sessions are looked through first, then
     /// those of directories outside it that its panels worked in.
     fn leave_in_log(&self, id: &str, message: UserMessage) -> Result<(), String> {
-        let root = termide_config::get_config_dir().ok().map(|dir| {
-            dir.join(termide_agent_core::GLOBAL_AGENT_DIR)
-                .join(termide_agent_core::SESSIONS_DIR)
-        });
-        let dirs = self.state.ai_sessions_dir().into_iter().chain(root);
+        let own = super::session_dir_of(&self.state.project_root);
+        let dirs = own.into_iter().chain(crate::state::ai_sessions_root());
         leave_in_log(dirs, id, message)
     }
 
@@ -323,6 +592,50 @@ impl App {
         self.agent_panels()
             .find(|panel| panel.panel_id() == id)
             .map_or(0, |panel| panel.agent_hops())
+    }
+
+    /// The user allowed the agents more: start the count of panel `id`
+    /// again, as a message of theirs would.
+    fn renew_agent_hops(&mut self, id: u64) -> Result<(), String> {
+        self.agent_panels()
+            .find(|panel| panel.panel_id() == id)
+            .map(AgentPanel::renew_agent_hops)
+            .ok_or_else(|| "the panel this call comes from is gone".to_string())
+    }
+
+    /// Deliver to the session `id` the message `message` makes from the
+    /// count of messages the run of the panel it is open in got going on —
+    /// `None` when no panel has it open, and it waits in its log for the
+    /// session's next request. `refuse` says why the panel it is open in may
+    /// not take it, if it may not. `held`: it waits in the panel for the
+    /// next request too, rather than starting a run. The one way a message
+    /// reaches a session, whether an agent sent it or a delegate's answer
+    /// goes back.
+    fn deliver_to_session(
+        &mut self,
+        id: &str,
+        message: impl FnOnce(Option<u32>) -> UserMessage,
+        held: bool,
+        refuse: impl FnOnce(&AgentPanel) -> Result<(), String>,
+    ) -> Result<Delivered, String> {
+        let Some(target) = self.panel_of_session(id) else {
+            // The user left the session: it is not the one any panel shows
+            // now, so the message waits in the session's log.
+            self.leave_in_log(id, message(None))?;
+            return Ok(Delivered::Log);
+        };
+        refuse(target)?;
+        let message = message(Some(target.agent_hops()));
+        if held {
+            target.deliver_held(message)?;
+        } else {
+            target.deliver(message)?;
+        }
+        Ok(Delivered::Panel {
+            panel: target.panel_id(),
+            agent: target.agent_name().to_string(),
+            state: target.peer_state().label(),
+        })
     }
 
     /// Deliver a background task's answer to the session `parent` that
@@ -338,28 +651,26 @@ impl App {
         text: String,
         held: bool,
     ) -> Result<(), String> {
-        let origin = |hops| MessageOrigin {
-            session: String::new(),
-            agent,
-            kind: OriginKind::Reply,
-            panel: None,
-            hops,
+        // In a log, the count it started on is gone with the panel's run.
+        let message = |hops: Option<u32>| {
+            UserMessage::text(text).with_origin(MessageOrigin {
+                session: String::new(),
+                agent,
+                kind: OriginKind::Reply,
+                panel: None,
+                hops: hops.map_or(1, |hops| hops + 1),
+            })
         };
-        let target = match parent {
-            Some(id) => self.panel_of_session(id),
-            None => self.agent_panels().find(|p| p.panel_id() == to),
-        };
-        let Some(target) = target else {
-            return match parent {
-                Some(id) => {
-                    // The count it started on is gone with the panel's run.
-                    let message = UserMessage::text(text).with_origin(origin(1));
-                    self.leave_in_log(id, message)
-                }
-                None => Err(format!("panel {to} that handed it over is closed")),
-            };
-        };
-        let message = UserMessage::text(text).with_origin(origin(target.agent_hops() + 1));
+        if let Some(id) = parent {
+            return self
+                .deliver_to_session(id, message, held, |_| Ok(()))
+                .map(drop);
+        }
+        let target = self
+            .agent_panels()
+            .find(|p| p.panel_id() == to)
+            .ok_or_else(|| format!("panel {to} that handed it over is closed"))?;
+        let message = message(Some(target.agent_hops()));
         if held {
             target.deliver_held(message)
         } else {
@@ -369,7 +680,7 @@ impl App {
 
     /// A delegated task carried on in a panel of its own after termide closed
     /// is over: its answer goes back to the panel that delegated it, which is
-    /// what the `task` call was made for. Panel numbers are born anew each
+    /// what the `start_session` call was made for. Panel numbers are born anew each
     /// start of termide, so the delegating session names its panel here; with
     /// no panel holding that session, the delegate's own panel says the
     /// answer has nowhere to go, and it stays in its log.
@@ -402,6 +713,62 @@ impl App {
         self.state.needs_redraw = true;
     }
 
+    /// Fork the session of the panel a `start_session` call came from into a panel of
+    /// its own, which takes the part of the work handed over as the agent's
+    /// message: one more passed without the user, so a chain of forks is cut
+    /// off as one of messages is.
+    fn fork_for_agent(&mut self, fork: Fork) -> Result<Forked, String> {
+        let source = self
+            .agent_panels()
+            .find(|panel| Some(panel.panel_id()) == fork.from)
+            .ok_or("the panel this call comes from is gone")?;
+        // The reply that made this call may still wait among the runtime's
+        // events: applied now, the copy holds it.
+        source.flush_runtime();
+        let session = source
+            .session_path()
+            .ok_or("this session keeps no log to copy")?
+            .to_path_buf();
+        let cwd = source.cwd().to_path_buf();
+        let hops = next_hops(source.agent_hops())?;
+        let title = super::fork_title(fork.title.as_deref(), &fork.prompt);
+        let first = UserMessage::text(fork.prompt).with_origin(MessageOrigin {
+            session: fork.session.unwrap_or_default(),
+            agent: fork.agent,
+            kind: OriginKind::Fork,
+            panel: fork.from,
+            hops,
+        });
+        let focused = fork.focus.is_some();
+        let (opened, branched) = mpsc::channel();
+        let (id, panel) = self.open_fork(
+            &session,
+            &cwd,
+            fork.focus,
+            Some(Handover {
+                call: fork.call,
+                first,
+                title,
+            }),
+            Some(opened),
+        )?;
+        // Compacting a copy goes by its agent: the built-in loop always can,
+        // an external one when the copy branched off its session.
+        let context = if focused {
+            "this conversation, compacted on your focus where its agent can"
+        } else {
+            "this conversation"
+        };
+        Ok((
+            format!(
+                "Forked into session {id} (panel {panel}). It holds {context} and takes your \
+                 prompt as its first request; it works with the user from now on. Nothing comes \
+                 back from it: leave the part you handed it to it."
+            ),
+            Some(branched),
+        ))
+    }
+
     fn send_to_peer(&mut self, message: Outgoing) -> Result<String, String> {
         let to = message.to;
         let from = message.from;
@@ -420,37 +787,50 @@ impl App {
             panel: from,
             hops,
         });
-        let Some(target) = self.panel_of_session(&to) else {
-            // The user left the session the message is for: it is not the
-            // one the panel shows now, so it waits in the session's log.
-            self.leave_in_log(&to, delivered)?;
-            return Ok(format!(
+        let refuse = |target: &AgentPanel| {
+            let panel = target.panel_id();
+            if Some(panel) == from {
+                return Err(format!("session {to} is this one"));
+            }
+            // A task's answer goes back as the delegate's last message; one
+            // sent as well would reach the delegating agent twice.
+            if let Some((_, Some(by))) = sender {
+                if by == panel {
+                    return Err(format!(
+                        "you run a task session {to} handed you: your answer goes back to it \
+                         as your final message, so do not message it"
+                    ));
+                }
+            }
+            Ok(())
+        };
+        match self.deliver_to_session(&to, |_| delivered, false, refuse)? {
+            Delivered::Log => Ok(format!(
                 "Session {to} is open in no panel: the message waits in its log, and its agent \
                  reads it when the user opens the session again. Do not wait for an answer."
-            ));
-        };
-        let panel = target.panel_id();
-        if Some(panel) == from {
-            return Err(format!("session {to} is this one"));
+            )),
+            Delivered::Panel {
+                panel,
+                agent,
+                state,
+            } => Ok(format!(
+                "Delivered to session {to} ({agent}, {state}, panel {panel}). An answer, if any, \
+                 comes as a message of its own."
+            )),
         }
-        // A task's answer goes back as the delegate's last message; one sent
-        // as well would reach the delegating agent twice.
-        if let Some((_, Some(by))) = sender {
-            if by == panel {
-                return Err(format!(
-                    "you run a task session {to} handed you: your answer goes back to it as \
-                     your final message, so do not message it"
-                ));
-            }
-        }
-        let state = target.peer_state().label();
-        let agent = target.agent_name().to_string();
-        target.deliver(delivered)?;
-        Ok(format!(
-            "Delivered to session {to} ({agent}, {state}, panel {panel}). An answer, if any, \
-             comes as a message of its own."
-        ))
     }
+}
+
+/// Where [`App::deliver_to_session`] put a message.
+enum Delivered {
+    /// To the panel the session is open in.
+    Panel {
+        panel: u64,
+        agent: String,
+        state: &'static str,
+    },
+    /// In the session's log, for its next request.
+    Log,
 }
 
 /// Leave `message` in the log of the session `id`, found in the first of
@@ -466,7 +846,7 @@ fn leave_in_log(
         .into_iter()
         .find_map(|dir| termide_agent_recall::find_log(&dir, id))
         .ok_or_else(|| {
-            format!("no session {id} is open in a panel or kept; `agents` lists the open ones")
+            format!("no session {id} is open in a panel or kept; `sessions` lists the open ones")
         })?;
     let mut session = Session::open_exclusive(&path)
         .map_err(|error| format!("session {id} cannot take the message: {error}"))?;
@@ -481,14 +861,27 @@ fn leave_in_log(
 /// The count a message from a panel whose run `sent` messages got going
 /// carries, or why it may not go.
 fn next_hops(sent: u32) -> Result<u32, String> {
-    let hops = sent + 1;
-    if hops > MAX_HOPS {
-        return Err(format!(
-            "the agents have passed {MAX_HOPS} messages to one another without the user: \
-             send no more, finish what you can and tell the user where things stand"
-        ));
+    next_hops_within(sent, hop_limit())
+}
+
+/// [`next_hops`] under `limit`, `None` for none.
+fn next_hops_within(sent: u32, limit: Option<u32>) -> Result<u32, String> {
+    let hops = sent.saturating_add(1);
+    match limit {
+        Some(limit) if hops > limit => Err(spent(limit, "send no more")),
+        _ => Ok(hops),
     }
-    Ok(hops)
+}
+
+/// A fork opened in a panel, on its way to the app.
+struct Fork {
+    from: Option<u64>,
+    session: Option<String>,
+    agent: String,
+    call: String,
+    prompt: String,
+    focus: Option<String>,
+    title: Option<String>,
 }
 
 /// A message on its way to another panel.
@@ -522,6 +915,9 @@ pub(super) fn serve_for_test(
                 Ok(Request::Hops { reply, .. }) => {
                     let _ = reply.send(Ok(hops));
                 }
+                Ok(Request::Renew { reply, .. }) => {
+                    let _ = reply.send(Ok(()));
+                }
                 Ok(Request::Report { text, .. }) => {
                     let _ = reports.send(text);
                 }
@@ -534,15 +930,80 @@ pub(super) fn serve_for_test(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use termide_agent_core::{CancelToken, ToolCall};
+    use termide_agent_core::CancelToken;
 
     #[test]
     fn a_chain_of_messages_without_the_user_is_cut_off() {
-        assert_eq!(next_hops(0), Ok(1));
-        assert_eq!(next_hops(MAX_HOPS - 1), Ok(MAX_HOPS));
-        assert!(next_hops(MAX_HOPS)
-            .unwrap_err()
-            .contains("without the user"));
+        let limit = Some(MAX_HOPS);
+        assert_eq!(next_hops_within(0, limit), Ok(1));
+        assert_eq!(next_hops_within(MAX_HOPS - 1, limit), Ok(MAX_HOPS));
+        let refused = next_hops_within(MAX_HOPS, limit).unwrap_err();
+        assert!(refused.contains("without the user"), "{refused}");
+        assert!(refused.contains("ai.max_agent_messages"), "{refused}");
+        assert!(next_hops_within(40, Some(50)).is_ok());
+        // No limit: the chain goes on.
+        assert_eq!(next_hops_within(u32::MAX, None), Ok(u32::MAX));
+    }
+
+    /// Past the limit the agent asks its user: a yes starts the count again
+    /// and lets the message go, anything else refuses it, and with no one
+    /// to ask it is refused outright.
+    #[test]
+    fn past_the_limit_the_user_is_asked_whether_to_allow_more() {
+        let (reports, _) = mpsc::channel();
+        let serving = CancelToken::new();
+        let server = serve_for_test(MAX_HOPS, reports, serving.clone());
+        let root = Path::new("/proj");
+        let with_asker = || {
+            let (asker, questions) = termide_agent_core::question_channel(CancelToken::new());
+            let mut ctx = ToolContext::new("/proj");
+            ctx.panel = Some(7);
+            ctx.asker = Some(asker);
+            (ctx, questions)
+        };
+        let answering = |questions: Receiver<termide_agent_core::QuestionEnvelope>,
+                         pick: Option<usize>| {
+            std::thread::spawn(move || {
+                let envelope = questions.recv().unwrap();
+                let question = &envelope.questions[0];
+                assert!(question.question.contains(&MAX_HOPS.to_string()));
+                let reply = match pick {
+                    Some(index) => {
+                        QuestionReply::Answered(vec![termide_agent_core::QuestionAnswer {
+                            chosen: vec![question.options[index].label.clone()],
+                            custom: None,
+                        }])
+                    }
+                    None => QuestionReply::Declined,
+                };
+                envelope.reply.send(reply).unwrap();
+            })
+        };
+
+        let (ctx, questions) = with_asker();
+        let user = answering(questions, Some(0));
+        assert_eq!(clear_to_pass(&ctx, root, "send no more"), Ok(()));
+        user.join().unwrap();
+
+        let (ctx, questions) = with_asker();
+        let user = answering(questions, Some(1));
+        let refused = clear_to_pass(&ctx, root, "send no more").unwrap_err();
+        assert!(refused.contains("chose to stop"), "{refused}");
+        user.join().unwrap();
+
+        let (ctx, questions) = with_asker();
+        let user = answering(questions, None);
+        let refused = clear_to_pass(&ctx, root, "send no more").unwrap_err();
+        assert!(refused.contains("dismissed"), "{refused}");
+        user.join().unwrap();
+
+        let (mut ctx, _questions) = with_asker();
+        ctx.asker = None;
+        let refused = clear_to_pass(&ctx, root, "fork no more").unwrap_err();
+        assert!(refused.contains("fork no more"), "{refused}");
+
+        serving.cancel();
+        server.join().unwrap();
     }
 
     fn from_peer(text: &str) -> UserMessage {
@@ -587,31 +1048,33 @@ mod tests {
     }
 
     #[test]
-    fn without_an_app_the_tools_say_there_is_no_one_to_message() {
-        let [agents, send] = peer_tools("default", Path::new("/proj"));
-        let call = |name: &str, args| ToolCall {
-            id: "c".into(),
-            name: name.into(),
-            arguments: args,
-            extra_content: None,
-        };
-        let ctx = ToolContext::new("/proj");
-        let listed = agents.execute(
-            &call("agents", serde_json::json!({})),
-            &ctx,
-            &mut |_| {},
-            &CancelToken::new(),
+    fn without_an_app_there_is_no_one_to_message() {
+        let (reply, answer) = mpsc::channel();
+        let listed = ask_if_served(
+            false,
+            Request::List {
+                from: None,
+                project_root: PathBuf::from("/proj"),
+                reply,
+            },
+            &answer,
         );
-        assert!(listed.is_error && listed.plain_text().contains("no agent panels"));
-        let sent = send.execute(
-            &call(
-                "send_message",
-                serde_json::json!({ "to": "1a2b3c4d", "kind": "info", "text": "hi" }),
-            ),
-            &ctx,
-            &mut |_| {},
-            &CancelToken::new(),
+        assert!(listed.unwrap_err().contains("no agent panels"));
+        let (reply, answer) = mpsc::channel();
+        let sent = ask_if_served(
+            false,
+            Request::Send {
+                from: None,
+                session: None,
+                agent: "default".into(),
+                project_root: PathBuf::from("/proj"),
+                to: "1a2b3c4d".into(),
+                kind: OriginKind::Info,
+                text: "hi".into(),
+                reply,
+            },
+            &answer,
         );
-        assert!(sent.is_error);
+        assert!(sent.unwrap_err().contains("no agent panels"));
     }
 }

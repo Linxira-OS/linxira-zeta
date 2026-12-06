@@ -101,7 +101,7 @@ impl App {
             Some(pp) => match write_askpass_secret(pp) {
                 Ok(path) => Some(path),
                 Err(e) => {
-                    self.show_error_modal(format!("Failed to prepare SSH askpass: {e}"));
+                    self.show_error_modal(termide_i18n::t().git_askpass_failed_fmt(&e.to_string()));
                     return Ok(());
                 }
             },
@@ -124,7 +124,7 @@ impl App {
                 if let Some(sf) = &secret_file {
                     let _ = std::fs::remove_file(sf);
                 }
-                self.show_error_modal(format!("Failed to spawn git: {}", e));
+                self.show_error_modal(termide_i18n::t().git_spawn_failed_fmt(&e.to_string()));
                 return Ok(());
             }
         };
@@ -241,14 +241,13 @@ impl App {
     ) -> Result<()> {
         use termide_panel_git_diff::GitDiffPanel;
 
-        self.close_help_panels();
-
         // Check if a matching GitDiffPanel is already open
         let file_filter_str = file_path.as_ref().map(|p| p.to_string_lossy().to_string());
         for (group_idx, group) in self.layout_manager.panel_groups.iter_mut().enumerate() {
             for (panel_idx, panel) in group.panels().iter().enumerate() {
-                if let Some(diff) = panel.as_any().downcast_ref::<GitDiffPanel>() {
+                if let Some(diff) = panel.downcast_ref::<GitDiffPanel>() {
                     if diff.loads_from_git()
+                        && diff.review_session().is_none()
                         && diff.repo_path() == repo_path
                         && diff.commit_hash() == commit_hash.as_deref()
                         && diff.file_filter() == file_filter_str.as_deref()
@@ -273,5 +272,24 @@ impl App {
         self.auto_save_layout();
 
         Ok(())
+    }
+
+    /// Open the review of the agent session's changes, or bring forward the
+    /// panel that shows it already.
+    pub(super) fn event_open_agent_review(&mut self, repo_path: PathBuf, session: String) {
+        use termide_panel_git_diff::GitDiffPanel;
+
+        for (group_idx, group) in self.layout_manager.panel_groups.iter_mut().enumerate() {
+            for (panel_idx, panel) in group.panels().iter().enumerate() {
+                if let Some(diff) = panel.downcast_ref::<GitDiffPanel>() {
+                    if diff.review_session() == Some(session.as_str()) {
+                        self.layout_manager.focus = group_idx;
+                        group.set_expanded(panel_idx);
+                        return;
+                    }
+                }
+            }
+        }
+        self.add_panel(Box::new(GitDiffPanel::new_for_review(repo_path, session)));
     }
 }

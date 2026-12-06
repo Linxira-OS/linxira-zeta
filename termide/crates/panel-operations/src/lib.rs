@@ -7,7 +7,6 @@
 
 pub mod rendering;
 
-use std::any::Any;
 use std::path::Path;
 use std::time::Instant;
 
@@ -22,8 +21,6 @@ use termide_core::{
 use termide_file_ops::OperationId;
 use termide_state::{ActiveOperation, OperationProgress, OperationType};
 use termide_theme::Theme;
-
-pub use rendering::format_bytes;
 
 /// Lightweight snapshot of an operation for rendering.
 /// Copied from ActiveOperation to avoid borrowing issues.
@@ -123,14 +120,28 @@ impl OperationsPanel {
     /// `current_project` the root of the project on screen.
     /// Should be called before rendering.
     pub fn update_operations(&mut self, operations: &[&ActiveOperation], current_project: &Path) {
+        let selected = self.selected_operation_id();
+        let previous_index = self.selected_index;
         self.operations = operations
             .iter()
             .map(|op| OperationSnapshot::from_active(op, current_project))
             .collect();
 
-        // Ensure selected index is valid
+        // The selection follows its operation when others finish or start
+        // around it; when it finished itself, the one now in its place is
+        // selected.
+        if let Some(index) =
+            selected.and_then(|id| self.operations.iter().position(|op| op.id == id))
+        {
+            self.selected_index = index;
+        }
         if !self.operations.is_empty() && self.selected_index >= self.operations.len() {
             self.selected_index = self.operations.len() - 1;
+        }
+        if self.selected_index != previous_index {
+            let total = self.operations.len();
+            self.ensure_cursor_visible_up();
+            self.ensure_cursor_visible(total);
         }
     }
 
@@ -237,6 +248,40 @@ impl OperationsPanel {
         if self.selected_index < self.scroll_offset {
             self.scroll_offset = self.selected_index;
         }
+    }
+
+    /// The first card shown when the list is scrolled to its end: the last
+    /// cards that fit the viewport, at least the last one.
+    fn max_scroll(&self) -> usize {
+        let height = self.last_area.height;
+        let mut used = 0u16;
+        let mut first = self.operations.len();
+        for op in self.operations.iter().rev() {
+            let h = op.card_height();
+            if used.saturating_add(h) > height && first < self.operations.len() {
+                break;
+            }
+            used = used.saturating_add(h);
+            first -= 1;
+        }
+        first.min(self.operations.len().saturating_sub(1))
+    }
+
+    /// Scroll the list by `delta` cards, keeping the selection on screen.
+    fn scroll_by(&mut self, delta: i32) {
+        let total = self.operations.len();
+        if total == 0 {
+            return;
+        }
+        let step = delta.unsigned_abs() as usize;
+        self.scroll_offset = if delta < 0 {
+            self.scroll_offset.saturating_sub(step)
+        } else {
+            (self.scroll_offset + step).min(self.max_scroll())
+        };
+        let visible = self.count_visible_cards(self.last_area.height).max(1);
+        let last_shown = (self.scroll_offset + visible - 1).min(total - 1);
+        self.selected_index = self.selected_index.clamp(self.scroll_offset, last_shown);
     }
 }
 
@@ -416,6 +461,11 @@ impl Panel for OperationsPanel {
         vec![]
     }
 
+    fn handle_scroll(&mut self, delta: i32, _panel_area: Rect) -> Vec<PanelEvent> {
+        self.scroll_by(delta);
+        vec![PanelEvent::NeedsRedraw]
+    }
+
     fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {
         let _ = cmd;
         CommandResult::None
@@ -424,14 +474,6 @@ impl Panel for OperationsPanel {
     fn to_state(&self, _project_dir: &Path) -> Option<PanelState> {
         // Operations panel is transient, don't persist to the layout
         None
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
     }
 }
 
@@ -540,7 +582,7 @@ mod tests {
     }
 
     /// Cancelling is always gated behind a confirmation modal: the key must
-    /// emit `ShowConfirm(CancelOperation)` and never cancel directly.
+    /// emit `ShowConfirm(CancelOperation)`, the only way to cancel.
     fn assert_requests_confirmation(code: KeyCode, id: u64) {
         // The cancel path pulls the confirmation message from i18n.
         let _ = termide_i18n::init();
@@ -557,12 +599,63 @@ mod tests {
             )),
             "{code:?} should emit ShowConfirm(CancelOperation), got {events:?}"
         );
-        assert!(
-            !events
-                .iter()
-                .any(|e| matches!(e, PanelEvent::CancelOperation(_))),
-            "{code:?} must not cancel without confirmation, got {events:?}"
-        );
+    }
+
+    /// The wheel scrolls a list taller than the panel a card at a time,
+    /// stops at either end, and keeps the selection among the cards shown.
+    #[test]
+    fn the_wheel_scrolls_the_cards() {
+        let mut panel = panel_with_one_op(1);
+        let card = panel.operations[0].card_height();
+        for id in 2..=5 {
+            let next = panel.operations[0].clone();
+            panel.operations.push(OperationSnapshot {
+                id: OperationId(id),
+                ..next
+            });
+        }
+        // Two cards fit.
+        panel.last_area = Rect::new(0, 0, 40, 2 * card);
+        panel.handle_scroll(1, panel.last_area);
+        assert_eq!((panel.scroll_offset, panel.selected_index), (1, 1));
+        panel.handle_scroll(10, panel.last_area);
+        assert_eq!((panel.scroll_offset, panel.selected_index), (3, 3));
+        panel.handle_scroll(-1, panel.last_area);
+        assert_eq!((panel.scroll_offset, panel.selected_index), (2, 3));
+        panel.handle_scroll(-10, panel.last_area);
+        assert_eq!((panel.scroll_offset, panel.selected_index), (0, 1));
+    }
+
+    /// The selection stays on its operation when one above it finishes or a
+    /// new one appears above it; when it finishes itself, the next one in
+    /// its place is selected.
+    #[test]
+    fn the_selection_follows_its_operation_as_others_come_and_go() {
+        let here = Path::new("/work");
+        let op = |id| {
+            ActiveOperation::new(
+                OperationId(id),
+                OperationType::Copy,
+                "a".into(),
+                "b".into(),
+                1,
+                1,
+                here.into(),
+            )
+        };
+        let (one, two, three, four) = (op(1), op(2), op(3), op(4));
+        let mut panel = OperationsPanel::new();
+        panel.update_operations(&[&one, &two, &three], here);
+        panel.set_selected(1);
+
+        panel.update_operations(&[&two, &three], here);
+        assert_eq!(panel.selected_operation_id(), Some(OperationId(2)));
+
+        panel.update_operations(&[&four, &two, &three], here);
+        assert_eq!(panel.selected_operation_id(), Some(OperationId(2)));
+
+        panel.update_operations(&[&four, &three], here);
+        assert_eq!(panel.selected_operation_id(), Some(OperationId(3)));
     }
 
     #[test]

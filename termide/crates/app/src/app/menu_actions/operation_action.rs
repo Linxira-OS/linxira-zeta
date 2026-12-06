@@ -75,16 +75,14 @@ impl App {
                 self.state.needs_redraw = true;
             }
             KeyCode::Up => {
-                let sel = &mut self.state.ui.operation_action_menu.selected;
-                *sel = if *sel == 0 { count - 1 } else { *sel - 1 };
+                self.state.ui.operation_action_menu.choose_prev(count);
                 self.state.needs_redraw = true;
             }
             KeyCode::Down => {
-                let sel = &mut self.state.ui.operation_action_menu.selected;
-                *sel = (*sel + 1) % count;
+                self.state.ui.operation_action_menu.choose_next(count);
                 self.state.needs_redraw = true;
             }
-            KeyCode::Enter => {
+            KeyCode::Enter if self.state.ui.operation_action_menu.chosen => {
                 self.execute_operation_action_menu_action()?;
             }
             _ => {}
@@ -111,7 +109,7 @@ impl App {
         // Route through the same PanelEvent path the keyboard shortcuts
         // (Space / Esc / Delete) use, so popup-menu and key-driven cancels
         // run identical follow-up logic — e.g. the "Delete partial upload?"
-        // modal is wired to the PanelEvent::CancelOperation handler.
+        // modal follows the confirmed cancel (`event_cancel_operation`).
         match key.as_str() {
             OPERATION_ACTION_PAUSE | OPERATION_ACTION_RESUME => {
                 self.process_panel_events(vec![PanelEvent::ToggleOperationPause(op_id)])?;

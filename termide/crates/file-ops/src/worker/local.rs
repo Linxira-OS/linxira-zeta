@@ -117,6 +117,41 @@ fn canonicalize_lenient(path: &Path) -> Option<PathBuf> {
     }
 }
 
+/// Progress of a copy at `source`, with the speed and the time left
+/// reckoned from `start_time`.
+fn transfer_progress(
+    source: &Path,
+    bytes_copied: u64,
+    total_bytes: u64,
+    files_copied: usize,
+    total_files: usize,
+    start_time: Instant,
+) -> OperationProgress {
+    let elapsed = start_time.elapsed().as_secs_f64();
+    let speed_bps = if elapsed > 0.0 {
+        bytes_copied as f64 / elapsed
+    } else {
+        0.0
+    };
+    let remaining_bytes = total_bytes.saturating_sub(bytes_copied);
+    let eta_seconds = (speed_bps > 0.0).then(|| (remaining_bytes as f64 / speed_bps) as u64);
+    OperationProgress {
+        phase: OperationPhase::Transferring,
+        bytes_transferred: bytes_copied,
+        total_bytes,
+        files_completed: files_copied,
+        total_files,
+        current_item: source
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(String::from),
+        speed_bps,
+        eta_seconds,
+        individual_file_bytes: 0,
+        individual_file_total: 0,
+    }
+}
+
 /// Whether a failed `rename` means source and destination are on different
 /// filesystems, so a move has to fall back to copy + delete. std reports
 /// EXDEV (Unix) and ERROR_NOT_SAME_DEVICE (Windows) as `CrossesDevices`.
@@ -125,6 +160,14 @@ fn canonicalize_lenient(path: &Path) -> Option<PathBuf> {
 fn is_cross_device(e: &std::io::Error) -> bool {
     e.kind() == std::io::ErrorKind::CrossesDevices
         || (cfg!(not(unix)) && e.kind() == std::io::ErrorKind::Other)
+}
+
+/// Whether a source (of lstat `metadata`) is a real folder and `dest` a real
+/// folder already there, so a move into it has to merge.
+fn merges_into_directory(metadata: &fs::Metadata, dest: &Path) -> bool {
+    metadata.is_dir()
+        && !metadata.is_symlink()
+        && fs::symlink_metadata(dest).is_ok_and(|m| m.is_dir() && !m.is_symlink())
 }
 
 /// Access and modification times of `metadata` (from lstat).
@@ -162,7 +205,14 @@ pub struct LocalCopyWorker {
     destination: PathBuf,
     /// Whether to delete source after copy (move).
     is_move: bool,
+    /// When the copy last reported a file or folder done; see
+    /// [`Self::entry_progress_due`].
+    last_entry_progress: std::cell::Cell<Option<Instant>>,
 }
+
+/// How often a copy reports the files and folders it finishes: one message
+/// per entry would allocate a name per entry for a tree of small ones.
+const COPY_ENTRY_PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
 impl LocalCopyWorker {
     /// Create a new local copy worker.
@@ -171,7 +221,23 @@ impl LocalCopyWorker {
             sources,
             destination,
             is_move,
+            last_entry_progress: std::cell::Cell::new(None),
         }
+    }
+
+    /// Whether a finished file or folder is to be reported: the first one
+    /// and then one per [`COPY_ENTRY_PROGRESS_INTERVAL`]. Empty files,
+    /// links and folders carry no chunk of data, so without this a tree of
+    /// them would keep showing the scan until the copy ends.
+    fn entry_progress_due(&self) -> bool {
+        let due = self
+            .last_entry_progress
+            .get()
+            .is_none_or(|t| t.elapsed() >= COPY_ENTRY_PROGRESS_INTERVAL);
+        if due {
+            self.last_entry_progress.set(Some(Instant::now()));
+        }
+        due
     }
 
     /// Scan directory to count files and total size with progress reporting.
@@ -257,6 +323,10 @@ impl LocalCopyWorker {
                 fs::copy(source, dest)?;
             }
             *files_copied += 1;
+        } else if !metadata.is_file() {
+            // Opening a FIFO blocks until a writer comes; a device such as
+            // /dev/zero never ends; a socket cannot be opened at all.
+            return Err(OperationError::SpecialFile(source.to_path_buf()));
         } else {
             // Copy regular file with chunked reading
             let file_size = metadata.len();
@@ -281,36 +351,14 @@ impl LocalCopyWorker {
                 file_bytes_copied += bytes_read as u64;
                 *bytes_copied += bytes_read as u64;
 
-                // Calculate speed and ETA
-                let elapsed = start_time.elapsed().as_secs_f64();
-                let speed_bps = if elapsed > 0.0 {
-                    *bytes_copied as f64 / elapsed
-                } else {
-                    0.0
-                };
-                let remaining_bytes = total_bytes.saturating_sub(*bytes_copied);
-                let eta_seconds = if speed_bps > 0.0 {
-                    Some((remaining_bytes as f64 / speed_bps) as u64)
-                } else {
-                    None
-                };
-
-                // Send progress
-                let _ = progress_tx.send(OperationProgress {
-                    phase: OperationPhase::Transferring,
-                    bytes_transferred: *bytes_copied,
+                let _ = progress_tx.send(transfer_progress(
+                    source,
+                    *bytes_copied,
                     total_bytes,
-                    files_completed: *files_copied,
+                    *files_copied,
                     total_files,
-                    current_item: source
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .map(String::from),
-                    speed_bps,
-                    eta_seconds,
-                    individual_file_bytes: 0,
-                    individual_file_total: 0,
-                });
+                    start_time,
+                ));
             }
 
             *files_copied += 1;
@@ -346,6 +394,17 @@ impl LocalCopyWorker {
             dest_file.persist(dest).map_err(|e| e.error)?;
         }
 
+        if self.entry_progress_due() {
+            let _ = progress_tx.send(transfer_progress(
+                source,
+                *bytes_copied,
+                total_bytes,
+                *files_copied,
+                total_files,
+                start_time,
+            ));
+        }
+
         Ok(())
     }
 
@@ -376,6 +435,16 @@ impl LocalCopyWorker {
 
         // Create destination directory
         fs::create_dir_all(dest)?;
+        if self.entry_progress_due() {
+            let _ = progress_tx.send(transfer_progress(
+                source,
+                *bytes_copied,
+                total_bytes,
+                *files_copied,
+                total_files,
+                start_time,
+            ));
+        }
 
         for entry in fs::read_dir(source)? {
             control.check_cancelled()?;
@@ -589,10 +658,16 @@ impl OperationWorker for LocalCopyWorker {
                         // Already moved — no need to track for delete phase
                         continue;
                     }
-                    Err(e) if is_cross_device(&e) => {
-                        // Cross-device move — fall through to copy+delete. This
-                        // source really will be walked, so account for it now:
-                        // drop the placeholder count of 1 and scan it for real.
+                    // Cross-device, or a folder moved with Overwrite onto a
+                    // folder that is there already (`rename` takes only an
+                    // empty one): fall through to copy+delete, merging into
+                    // it as a copy does. The source goes only once all of it
+                    // is copied. This source really will be walked, so
+                    // account for it now: drop the placeholder count of 1
+                    // and scan it for real.
+                    Err(e)
+                        if is_cross_device(&e) || merges_into_directory(&metadata, &final_dest) =>
+                    {
                         total_files = total_files.saturating_sub(1);
                         match self.scan_source(
                             source,
@@ -1017,6 +1092,56 @@ mod tests {
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 2);
     }
 
+    /// A folder moved with Overwrite onto a folder of the same name that
+    /// holds files merges into it, as a copy does, and leaves no source;
+    /// `rename` alone refused with "Directory not empty".
+    #[test]
+    fn move_overwriting_a_non_empty_directory_merges_into_it() {
+        let tmp = TempDir::new().unwrap();
+        let source = tmp.path().join("src/proj");
+        tree(&source);
+        let dest_parent = tmp.path().join("dst");
+        fs::create_dir_all(dest_parent.join("proj/sub")).unwrap();
+        fs::write(dest_parent.join("proj/a.txt"), b"old").unwrap();
+        fs::write(dest_parent.join("proj/kept.txt"), b"kept").unwrap();
+        fs::write(dest_parent.join("proj/sub/b.txt"), b"old").unwrap();
+
+        assert_success(&run_overwriting(LocalCopyWorker::new(
+            vec![source.clone()],
+            dest_parent.clone(),
+            true,
+        )));
+
+        let merged = dest_parent.join("proj");
+        assert_eq!(fs::read(merged.join("a.txt")).unwrap(), b"a");
+        assert_eq!(fs::read(merged.join("sub/b.txt")).unwrap(), b"bb");
+        assert_eq!(fs::read(merged.join("sub/deeper/c.txt")).unwrap(), b"ccc");
+        assert_eq!(fs::read(merged.join("kept.txt")).unwrap(), b"kept");
+        assert!(!source.exists(), "the moved folder is gone from its place");
+    }
+
+    /// When the merge cannot finish, the source stays whole.
+    #[test]
+    fn a_failed_merge_keeps_the_source() {
+        let tmp = TempDir::new().unwrap();
+        let source = tmp.path().join("src/proj");
+        tree(&source);
+        let dest_parent = tmp.path().join("dst");
+        // A file where the source has a folder: the copy cannot put it there.
+        fs::create_dir_all(dest_parent.join("proj")).unwrap();
+        fs::write(dest_parent.join("proj/sub"), b"file").unwrap();
+
+        let result = run_overwriting(LocalCopyWorker::new(
+            vec![source.clone()],
+            dest_parent.clone(),
+            true,
+        ));
+
+        assert!(!result.is_success(), "{result:?}");
+        assert_eq!(fs::read(source.join("sub/deeper/c.txt")).unwrap(), b"ccc");
+        assert_eq!(fs::read(source.join("a.txt")).unwrap(), b"a");
+    }
+
     #[test]
     fn directory_into_its_own_subtree_is_refused() {
         let tmp = TempDir::new().unwrap();
@@ -1083,8 +1208,9 @@ mod tests {
     }
 
     /// A failed copy over an existing file must leave the original intact
-    /// and no temporary sibling behind. A FIFO source fails deterministically
-    /// mid-copy: it reports size 0 but yields bytes, a size mismatch.
+    /// and no temporary sibling behind. A FIFO source fails deterministically:
+    /// it is refused as a special file, and must not be opened — the writer
+    /// would otherwise feed the copy, and without one the open would block.
     #[cfg(unix)]
     #[test]
     fn failed_overwrite_keeps_the_original() {
@@ -1103,7 +1229,13 @@ mod tests {
         fs::create_dir(&dest_dir).unwrap();
         fs::write(dest_dir.join("src"), b"original").unwrap();
 
-        let result = run_overwriting(LocalCopyWorker::new(vec![fifo], dest_dir.clone(), false));
+        let result = run_overwriting(LocalCopyWorker::new(
+            vec![fifo.clone()],
+            dest_dir.clone(),
+            false,
+        ));
+        // The copy left the FIFO alone; drain it so the writer finishes.
+        assert_eq!(fs::read(&fifo).unwrap(), b"surprise");
         writer.join().unwrap();
 
         assert!(matches!(result, OperationResult::Failed(_)), "{result:?}");
@@ -1371,6 +1503,46 @@ mod tests {
         assert_eq!(scanned.total_bytes, 1 + 2 + 3);
     }
 
+    /// A tree of empty files and folders carries no chunk of data, yet the
+    /// copy reports it under way rather than leaving the scan shown to its
+    /// end; throttled, as the delete is.
+    #[test]
+    fn a_copy_of_empty_files_reports_the_transfer() {
+        let tmp = TempDir::new().unwrap();
+        let source = tmp.path().join("empty");
+        for i in 0..500 {
+            let dir = source.join(format!("d{i}"));
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("f.txt"), b"").unwrap();
+        }
+        let dest_parent = tmp.path().join("dest");
+        fs::create_dir_all(&dest_parent).unwrap();
+
+        let (result, updates) = run(LocalCopyWorker::new(
+            vec![source.clone()],
+            dest_parent.clone(),
+            false,
+        ));
+
+        assert!(
+            matches!(
+                result,
+                OperationResult::Success | OperationResult::SuccessWithPath(_)
+            ),
+            "{result:?}"
+        );
+        assert!(dest_parent.join("empty/d499/f.txt").exists());
+        let transfers = updates
+            .iter()
+            .filter(|u| matches!(u.phase, OperationPhase::Transferring))
+            .count();
+        assert!(transfers > 0, "the copy never left the scan");
+        assert!(
+            transfers < 50,
+            "expected a handful of throttled updates, got {transfers} for 1000 entries"
+        );
+    }
+
     /// Cross-device moves fall back to copy+delete, and only then does the
     /// source get scanned — the totals must still add up for the progress bar.
     #[cfg(unix)]
@@ -1410,5 +1582,109 @@ mod tests {
         assert!(source_gone, "cross-device move left the source behind");
         let last = updates.last().expect("progress updates");
         assert_eq!(last.total_files, 3, "placeholder count was not replaced");
+    }
+
+    /// A socket (like a pipe or a device) is refused with a clear error
+    /// rather than opened: a FIFO would block the copy forever, /dev/zero
+    /// would never end.
+    #[cfg(unix)]
+    #[test]
+    fn special_files_are_refused() {
+        let tmp = TempDir::new().unwrap();
+        let socket = tmp.path().join("s.sock");
+        let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let dest = tmp.path().join("dest");
+        fs::create_dir(&dest).unwrap();
+
+        let (result, _) = run(LocalCopyWorker::new(vec![socket], dest.clone(), false));
+        match result {
+            OperationResult::Failed(message) => {
+                assert!(message.contains("not a regular file"), "{message}")
+            }
+            other => panic!("socket copy was not refused: {other:?}"),
+        }
+        assert!(fs::symlink_metadata(dest.join("s.sock")).is_err());
+    }
+
+    /// A dangling symlink at the destination is a conflict: with "skip all"
+    /// it stays, and an auto-renamed copy does not take its name.
+    #[cfg(unix)]
+    #[test]
+    fn a_dangling_destination_link_is_a_conflict() {
+        use crate::types::{ConflictMode, OperationId};
+        let tmp = TempDir::new().unwrap();
+        let link = tmp.path().join("a.txt");
+        std::os::unix::fs::symlink(tmp.path().join("gone"), &link).unwrap();
+        let (event_tx, _events) = mpsc::channel();
+        let (_resolution_tx, resolution_rx) = mpsc::channel();
+        let mut ctx = ConflictContext {
+            operation_id: OperationId::new(1),
+            conflict_mode: ConflictMode::SkipAll,
+            event_tx,
+            resolution_rx,
+        };
+        assert!(matches!(
+            ctx.check_conflict(Path::new("/src/a.txt"), &link, 0),
+            Ok(ConflictAction::Skip)
+        ));
+
+        std::os::unix::fs::symlink(tmp.path().join("gone"), tmp.path().join("a (1).txt")).unwrap();
+        assert_eq!(generate_unique_path(&link), tmp.path().join("a (2).txt"));
+    }
+
+    /// A conflict answered Rename with a name copies the item under that
+    /// name beside the taken one, which keeps its content.
+    #[test]
+    fn a_conflict_answered_with_a_name_copies_under_it() {
+        use crate::types::{ConflictMode, ConflictResolution, OperationEvent, OperationId};
+        let tmp = TempDir::new().unwrap();
+        let source = tmp.path().join("a.txt");
+        fs::write(&source, b"new").unwrap();
+        let dest = tmp.path().join("dest");
+        fs::create_dir(&dest).unwrap();
+        fs::write(dest.join("a.txt"), b"old").unwrap();
+
+        let (event_tx, events) = mpsc::channel();
+        let (resolution_tx, resolution_rx) = mpsc::channel();
+        // Answers the conflict the way the app does once the name is typed.
+        let answerer = std::thread::spawn(move || {
+            let event = events.recv().unwrap();
+            assert!(matches!(event, OperationEvent::ConflictDetected(..)));
+            resolution_tx
+                .send(ConflictResolution::Rename("a_new.txt".to_string()))
+                .unwrap();
+        });
+        let mut ctx = ConflictContext {
+            operation_id: OperationId::new(1),
+            conflict_mode: ConflictMode::Ask,
+            event_tx,
+            resolution_rx,
+        };
+        let control = OperationControl::new();
+        let (tx, _rx) = mpsc::channel();
+        let mut worker = LocalCopyWorker::new(vec![source], dest.clone(), false);
+        assert_success(&worker.execute_with_conflicts(&control, &tx, Some(&mut ctx)));
+        answerer.join().unwrap();
+
+        assert_eq!(fs::read(dest.join("a.txt")).unwrap(), b"old");
+        assert_eq!(fs::read(dest.join("a_new.txt")).unwrap(), b"new");
+    }
+
+    /// A dangling symlink source is copied as the link itself.
+    #[cfg(unix)]
+    #[test]
+    fn a_dangling_source_link_is_copied_as_a_link() {
+        let tmp = TempDir::new().unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink("nowhere", &link).unwrap();
+        let dest = tmp.path().join("dest");
+        fs::create_dir(&dest).unwrap();
+
+        let (result, _) = run(LocalCopyWorker::new(vec![link], dest.clone(), false));
+        assert_success(&result);
+        assert_eq!(
+            fs::read_link(dest.join("link")).unwrap(),
+            Path::new("nowhere")
+        );
     }
 }

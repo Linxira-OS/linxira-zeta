@@ -14,8 +14,8 @@
 //! Remote paths are specified using URLs:
 //! - `sftp://user@host:port/path` - SFTP (SSH File Transfer Protocol)
 //! - `ftp://host/path` - FTP
-//! - `smb://server/share/path` - SMB/CIFS
-//! - `nfs://server/export/path` - NFS (via FUSE)
+//! - `smb://server/share/path` - SMB2/3
+//! - `nfs://server/export/path` - NFSv3
 //! - `archive:///local/a.zip!/inner/path` - inside a zip or tar archive (read-only)
 //! - `/local/path` - Local filesystem
 //!
@@ -52,11 +52,19 @@ pub mod ssh_config;
 #[cfg(feature = "ftp")]
 pub mod ftp;
 
+#[cfg(any(feature = "sftp", feature = "ftp", feature = "smb", feature = "nfs"))]
+mod local_part;
+
+#[cfg(any(feature = "smb", feature = "nfs"))]
+mod chunked;
+#[cfg(any(feature = "smb", feature = "nfs"))]
+mod rt;
+
 #[cfg(feature = "smb")]
 pub mod smb;
 
 #[cfg(feature = "nfs")]
-pub mod fuse_mount;
+pub mod nfs;
 
 #[cfg(feature = "archive")]
 pub mod archive;
@@ -71,7 +79,7 @@ pub use types::{
     UploadProgress, VfsCopyOperation, VfsDownloadOperation, VfsEntry, VfsFileType, VfsMetadata,
     VfsOperation, VfsPath, VfsProtocol, VfsUploadOperation,
 };
-pub use url::{is_vfs_url, parse_vfs_url, UrlComponents};
+pub use url::{encode_url_path, is_vfs_url, parse_vfs_url, UrlComponents};
 
 /// Maximum directory nesting depth for recursive operations (safety guard).
 pub const MAX_RECURSION_DEPTH: usize = 100;
@@ -93,6 +101,11 @@ pub struct VfsManager {
     cache: DirCache,
     /// Pending authentication requests.
     pending_auth: Arc<RwLock<Vec<AuthRequest>>>,
+    /// The connection each view (a panel sharing this manager) shows, by
+    /// view id: a panel cloned from a remote one shares its manager, so a
+    /// connection is only closed when no other view still shows it.
+    views: std::sync::Mutex<HashMap<u64, String>>,
+    next_view: std::sync::atomic::AtomicU64,
 }
 
 impl std::fmt::Debug for VfsManager {
@@ -131,7 +144,41 @@ impl VfsManager {
             remote_providers: Arc::new(RwLock::new(HashMap::new())),
             cache: DirCache::new(),
             pending_auth: Arc::new(RwLock::new(Vec::new())),
+            views: std::sync::Mutex::new(HashMap::new()),
+            next_view: std::sync::atomic::AtomicU64::new(0),
         }
+    }
+
+    /// A new view id for a panel using this manager; it shows no
+    /// connection until [`VfsManager::set_view_connection`].
+    pub fn register_view(&self) -> u64 {
+        self.next_view
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Record the connection `view` shows, `None` for a local directory.
+    pub fn set_view_connection(&self, view: u64, connection_key: Option<String>) {
+        if let Ok(mut views) = self.views.lock() {
+            match connection_key {
+                Some(key) => views.insert(view, key),
+                None => views.remove(&view),
+            };
+        }
+    }
+
+    /// Stop showing a connection in `view` and close it unless another view
+    /// still shows it. Returns whether it was closed.
+    pub fn release_view_connection(&self, view: u64, connection_key: &str) -> bool {
+        let shared = self.views.lock().is_ok_and(|mut views| {
+            if views.get(&view).is_some_and(|key| key == connection_key) {
+                views.remove(&view);
+            }
+            views.values().any(|key| key == connection_key)
+        });
+        if !shared {
+            self.disconnect(connection_key);
+        }
+        !shared
     }
 
     /// Get the local filesystem provider.
@@ -158,6 +205,7 @@ impl VfsManager {
         feature = "sftp",
         feature = "ftp",
         feature = "smb",
+        feature = "nfs",
         feature = "archive"
     ))]
     fn spawn_connect<P, F>(
@@ -268,7 +316,8 @@ impl VfsManager {
         })
     }
 
-    /// Connect to an SMB/CIFS server.
+    /// Connect to an SMB server. The provider is the server's: the share is
+    /// the first component of each path, `smb://host/` lists the shares.
     #[cfg(feature = "smb")]
     pub fn connect_smb(&self, path: &VfsPath, options: ConnectOptions) -> VfsOperation<()> {
         use crate::smb::SmbProvider;
@@ -276,42 +325,38 @@ impl VfsManager {
         if !matches!(path.protocol, VfsProtocol::Smb) {
             return VfsOperation::error(VfsError::InvalidPath("Expected SMB path".to_string()));
         }
-
-        let host = match &path.host {
-            Some(h) => h.clone(),
-            None => {
-                return VfsOperation::error(VfsError::InvalidPath(
-                    "Missing host in SMB path".to_string(),
-                ))
-            }
+        let Some(host) = path.host.clone() else {
+            return VfsOperation::error(VfsError::InvalidPath(
+                "Missing host in SMB path".to_string(),
+            ));
         };
-
         let port = path.effective_port();
         let username = path.username.clone();
-
-        // Extract share from first path component: /share/rest/of/path
-        let path_str = path.path.display().to_string();
-        let trimmed = path_str.trim_start_matches('/');
-        let share = trimmed.split('/').next().filter(|s| !s.is_empty());
-
-        let share_owned = share.map(String::from);
         self.spawn_connect(options, path, move || {
-            SmbProvider::new(
-                &host,
-                port,
-                share_owned.as_deref(),
-                username.as_deref(),
-                None,
-            )
+            SmbProvider::new(&host, port, username.as_deref())
         })
     }
 
-    /// Connect to an SMB/CIFS server (stub when smb feature is disabled).
-    #[cfg(not(feature = "smb"))]
-    pub fn connect_smb(&self, _path: &VfsPath, _options: ConnectOptions) -> VfsOperation<()> {
-        VfsOperation::error(VfsError::NotSupported(
-            "SMB support not compiled. Enable the 'smb' feature.".to_string(),
-        ))
+    /// Connect to an NFSv3 server. The provider is the server's: it mounts
+    /// each export the first time a path on it is used, starting with the
+    /// one `path` is on, so a refused export fails the connection.
+    #[cfg(feature = "nfs")]
+    pub fn connect_nfs(&self, path: &VfsPath, options: ConnectOptions) -> VfsOperation<()> {
+        use crate::nfs::NfsProvider;
+
+        if !matches!(path.protocol, VfsProtocol::Nfs) {
+            return VfsOperation::error(VfsError::InvalidPath("Expected NFS path".to_string()));
+        }
+        let Some(host) = path.host.clone() else {
+            return VfsOperation::error(VfsError::InvalidPath(
+                "Missing host in NFS path".to_string(),
+            ));
+        };
+        let port = path.port;
+        let initial = path.path.clone();
+        self.spawn_connect(options, path, move || {
+            NfsProvider::new(&host, port, &initial)
+        })
     }
 
     /// Open an archive: read its table of contents on a background thread.
@@ -529,6 +574,24 @@ impl VfsManager {
             |p| {
                 self.cache.invalidate_with_parent(path);
                 p.write_file(path, data)
+            },
+            || VfsOperation::error(VfsError::NotConnected),
+        )
+    }
+
+    /// Create an empty file where nothing has the name yet; see
+    /// [`VfsProvider::create_file`].
+    pub fn create_file(&self, path: &VfsPath) -> VfsOperation<()> {
+        if path.is_local() {
+            self.cache.invalidate_with_parent(path);
+            return self.local.create_file(path);
+        }
+
+        self.dispatch_remote(
+            path,
+            |p| {
+                self.cache.invalidate_with_parent(path);
+                p.create_file(path)
             },
             || VfsOperation::error(VfsError::NotConnected),
         )

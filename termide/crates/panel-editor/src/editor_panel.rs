@@ -5,7 +5,6 @@
 //! input dispatch (handle_key, handle_mouse, handle_scroll), and the
 //! cross-panel command bus (handle_command).
 
-use std::any::Any;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -23,8 +22,9 @@ use termide_theme::Theme;
 
 use crate::keyboard;
 use crate::{
-    CLEAR_BREAKPOINTS_ACTION, CONFIGURE_DEBUG_ACTION, RESTART_LANGUAGE_SERVER_ACTION,
-    START_DEBUG_ACTION,
+    CLEAR_BREAKPOINTS_ACTION, CONFIGURE_DEBUG_ACTION, FOLD_ALL_ACTION,
+    RESTART_LANGUAGE_SERVER_ACTION, REVERT_CHANGE_ACTION, SEND_TO_AGENT_ACTION,
+    STAGE_CHANGE_ACTION, START_DEBUG_ACTION, UNFOLD_ALL_ACTION, UNSTAGE_CHANGE_ACTION,
 };
 
 use super::{build_editor_hotkey_table, Editor};
@@ -103,9 +103,9 @@ impl Panel for Editor {
         let modified = if self.buffer.is_modified() { "*" } else { "" };
 
         let external_change = if self.file_state.external_change_detected {
-            " [changed on disk]"
+            format!(" [{}]", termide_i18n::t().editor_title_changed_on_disk())
         } else {
-            ""
+            String::new()
         };
 
         let search_info = if let Some(ref search) = self.search.state {
@@ -179,9 +179,7 @@ impl Panel for Editor {
             .set_light_theme(theme.is_light_theme());
         self.render_cache.highlight.set_default_fg(theme.fg);
 
-        let config_ptr = Arc::as_ptr(config) as usize;
-        if self.last_config_ptr != config_ptr {
-            self.last_config_ptr = config_ptr;
+        if self.last_config.changed(config) {
             self.hotkeys = build_editor_hotkey_table(config);
             self.sync_custom_highlight(config);
         }
@@ -324,42 +322,59 @@ impl Panel for Editor {
         // bold (Active) and carry the action on both segments so the whole
         // field is a click target, info values are plain (Value).
         let sep = || StatusSegment::new(" │ ", SegmentKind::Label);
+        // Labels come translated with their colon ("View:", "Vue :").
         let clickable = |label: &str, value: String, action: &'static str| {
             [
-                StatusSegment::clickable(format!("{label}: "), SegmentKind::Label, action),
+                StatusSegment::clickable(format!("{label} "), SegmentKind::Label, action),
                 StatusSegment::clickable(value, SegmentKind::Active, action),
             ]
         };
         let info_field = |label: &str, value: String| {
             [
-                StatusSegment::new(format!("{label}: "), SegmentKind::Label),
+                StatusSegment::new(format!("{label} "), SegmentKind::Label),
                 StatusSegment::new(value, SegmentKind::Value),
             ]
         };
 
         let mut s = vec![StatusSegment::new(" ", SegmentKind::Label)];
         // View: Text — clicking swaps to the hex viewer.
-        s.extend(clickable("View", "Text".to_string(), "to_hex"));
+        s.extend(clickable(
+            t.status_view(),
+            t.status_view_text().to_string(),
+            "to_hex",
+        ));
         s.push(sep());
-        // Edit: Yes/No — read-only toggle; pad "No " so the width stays stable.
-        let edit = if info.read_only { "No " } else { "Yes" };
-        s.extend(clickable("Edit", edit.to_string(), "toggle_edit"));
+        // Edit: Yes/No — read-only toggle; the shorter word is padded to the
+        // longer one so the width stays stable.
+        let (yes, no) = (t.ui_yes(), t.ui_no());
+        let width = termide_ui::str_display_width(yes).max(termide_ui::str_display_width(no));
+        let edit = if info.read_only { no } else { yes };
+        let pad = width - termide_ui::str_display_width(edit);
+        s.extend(clickable(
+            t.status_edit(),
+            format!("{edit}{}", " ".repeat(pad)),
+            "toggle_edit",
+        ));
         s.push(sep());
         let ftype = if info.syntax_highlighting {
             info.file_type.clone()
         } else {
             t.status_plain_text().to_string()
         };
-        s.extend(clickable("Highlight", ftype, "pick_syntax"));
-        s.push(sep());
-        s.extend(clickable("Tab", info.tab_size.to_string(), "tab_size"));
-        s.push(sep());
-        s.extend(info_field("EOL", info.line_ending.clone()));
-        s.push(sep());
-        s.extend(info_field("Encoding", info.encoding.clone()));
+        s.extend(clickable(t.status_highlight(), ftype, "pick_syntax"));
         s.push(sep());
         s.extend(clickable(
-            "Pos",
+            t.status_tab(),
+            info.tab_size.to_string(),
+            "tab_size",
+        ));
+        s.push(sep());
+        s.extend(info_field(t.status_eol(), info.line_ending.clone()));
+        s.push(sep());
+        s.extend(info_field(t.status_encoding(), info.encoding.clone()));
+        s.push(sep());
+        s.extend(clickable(
+            t.status_pos(),
             format!("{}:{}", info.line, info.column),
             "goto_line",
         ));
@@ -372,7 +387,42 @@ impl Panel for Editor {
 
     fn context_menu_items(&self) -> Vec<(String, String)> {
         let t = t();
-        let mut items = vec![
+        let mut items = Vec::new();
+        // The changes on the lines under the cursor come first: the menu is
+        // where they are reached without a key of their own.
+        let (unstaged, staged) = self.change_actions();
+        if unstaged {
+            items.push((
+                t.help_desc_stage_change().to_string(),
+                STAGE_CHANGE_ACTION.into(),
+            ));
+        }
+        if staged {
+            items.push((
+                t.help_desc_unstage_change().to_string(),
+                UNSTAGE_CHANGE_ACTION.into(),
+            ));
+        }
+        if unstaged && !self.config.read_only {
+            items.push((
+                t.help_desc_revert_change().to_string(),
+                REVERT_CHANGE_ACTION.into(),
+            ));
+        }
+        if self.selection.as_ref().is_some_and(|s| !s.is_empty()) {
+            items.push((
+                t.help_desc_send_to_agent().to_string(),
+                SEND_TO_AGENT_ACTION.into(),
+            ));
+        }
+        items.push((t.help_desc_fold_all().to_string(), FOLD_ALL_ACTION.into()));
+        if self.has_folds() {
+            items.push((
+                t.help_desc_unfold_all().to_string(),
+                UNFOLD_ALL_ACTION.into(),
+            ));
+        }
+        items.extend([
             (
                 t.menu_view_as_diagram().to_string(),
                 "view_as_diagram".into(),
@@ -389,7 +439,7 @@ impl Panel for Editor {
                 t.help_desc_clear_breakpoints().to_string(),
                 CLEAR_BREAKPOINTS_ACTION.into(),
             ),
-        ];
+        ]);
         if (self.lsp.enabled || self.lsp.server_start_failed) && self.file_path().is_some() {
             items.push((
                 t.lsp_restart_server().to_string(),
@@ -402,7 +452,8 @@ impl Panel for Editor {
     fn handle_status_action(&mut self, action: &str) -> Vec<PanelEvent> {
         match action {
             "goto_line" => {
-                let modal = InputModal::with_default("Go to line", "", String::new());
+                let modal =
+                    InputModal::with_default(t().editor_goto_line_title(), "", String::new());
                 self.modal_request =
                     Some((PendingAction::GotoLine, ActiveModal::Input(Box::new(modal))));
                 vec![]
@@ -428,7 +479,7 @@ impl Panel for Editor {
                 if let Some(ev) = self.preview_swap_event() {
                     if self.buffer_is_modified() {
                         return vec![PanelEvent::ShowMessage(
-                            "Save the file before switching to preview".to_string(),
+                            t().editor_save_before_preview().to_string(),
                         )];
                     }
                     return vec![ev];
@@ -439,7 +490,7 @@ impl Panel for Editor {
                 if let Some(path) = self.file_path().map(|p| p.to_path_buf()) {
                     if self.buffer_is_modified() {
                         vec![PanelEvent::ShowMessage(
-                            "Save the file before switching to hex view".to_string(),
+                            t().editor_save_before_hex().to_string(),
                         )]
                     } else {
                         vec![PanelEvent::SwapActiveToHex(path)]
@@ -457,6 +508,18 @@ impl Panel for Editor {
                 vec![PanelEvent::ConfigureDebug { file }]
             }
             CLEAR_BREAKPOINTS_ACTION => vec![PanelEvent::ClearBreakpoints],
+            STAGE_CHANGE_ACTION => self.stage_change(),
+            UNSTAGE_CHANGE_ACTION => self.unstage_change(),
+            REVERT_CHANGE_ACTION => self.revert_change(),
+            SEND_TO_AGENT_ACTION => self.send_to_agent(),
+            FOLD_ALL_ACTION => {
+                self.fold_all();
+                vec![PanelEvent::NeedsRedraw]
+            }
+            UNFOLD_ALL_ACTION => {
+                self.unfold_all();
+                vec![PanelEvent::NeedsRedraw]
+            }
             RESTART_LANGUAGE_SERVER_ACTION => match self.file_path() {
                 Some(file) => vec![PanelEvent::RestartLanguageServer {
                     file: file.to_path_buf(),
@@ -501,10 +564,6 @@ impl Panel for Editor {
             return result;
         }
         match cmd {
-            PanelCommand::GetRepoRoot => {
-                let repo_root = self.get_or_compute_repo_root().cloned();
-                CommandResult::RepoRoot(repo_root)
-            }
             PanelCommand::OnGitUpdate { repo_paths } => {
                 if let Some(file_path) = self.file_path() {
                     // Check if any updated repo contains this file
@@ -522,10 +581,6 @@ impl Panel for Editor {
             PanelCommand::CheckGitDiffReceiver => {
                 let needs_redraw = self.check_git_diff_receiver();
                 CommandResult::NeedsRedraw(needs_redraw)
-            }
-            PanelCommand::CheckExternalModification => {
-                self.check_external_modification();
-                CommandResult::NeedsRedraw(self.follow_disk_permissions())
             }
             PanelCommand::GetFsWatchInfo => {
                 // For Editor, return file path info for watcher registration
@@ -564,44 +619,17 @@ impl Panel for Editor {
                 }
                 CommandResult::NeedsRedraw(false)
             }
+            // Sent to every panel after a git fetch, pull or push: follow the
+            // file as an external change does, never discarding unsaved work.
             PanelCommand::Reload => {
-                if self.reload_from_disk().is_ok() {
-                    CommandResult::NeedsRedraw(true)
-                } else {
-                    CommandResult::NeedsRedraw(false)
-                }
+                self.update_git_diff();
+                self.check_external_modification();
+                CommandResult::NeedsRedraw(true)
             }
             PanelCommand::GetModificationStatus => CommandResult::ModificationStatus {
                 is_modified: self.buffer.is_modified(),
                 has_external_change: self.file_state.external_change_detected,
             },
-            PanelCommand::Save => match self.save() {
-                Ok(None) => CommandResult::SaveResult {
-                    success: true,
-                    error: None,
-                },
-                Ok(Some(_remote_info)) => {
-                    // PanelCommand::Save is only used for synchronous save probes
-                    // (tests, internal callers). App-driven remote saves bypass this
-                    // path and call `editor.save()` directly to retrieve the upload
-                    // tuple and queue it via `queue_remote_editor_upload`.
-                    // Report success so `SaveResult` remains a pure sync signal.
-                    CommandResult::SaveResult {
-                        success: true,
-                        error: None,
-                    }
-                }
-                Err(e) => CommandResult::SaveResult {
-                    success: false,
-                    error: Some(e.to_string()),
-                },
-            },
-            PanelCommand::CloseWithoutSaving => {
-                // Clear external change flag - the panel is being closed without saving
-                self.file_state.external_change_detected = false;
-                // Note: buffer.modified stays true but caller handles closing directly
-                CommandResult::None
-            }
             PanelCommand::MarkStale => {
                 self.is_stale = true;
                 CommandResult::None
@@ -676,9 +704,7 @@ impl Panel for Editor {
 
             // Commands not applicable to Editor
             PanelCommand::SetFsWatchRoot { .. }
-            | PanelCommand::Resize { .. }
             | PanelCommand::SetHostFocus { .. }
-            | PanelCommand::RefreshDirectory
             | PanelCommand::SetGitOperationInProgress { .. }
             | PanelCommand::SelectionMade { .. }
             | PanelCommand::ChecklistDone { .. }
@@ -693,9 +719,13 @@ impl Panel for Editor {
 
     fn needs_close_confirmation(&self) -> Option<String> {
         if self.buffer.is_modified() {
-            Some("File has unsaved changes. Close anyway?".to_string())
+            Some(termide_i18n::t().panel_close_unsaved_question().to_string())
         } else if self.file_state.external_change_detected {
-            Some("File changed on disk. Close anyway?".to_string())
+            Some(
+                termide_i18n::t()
+                    .editor_close_external_question()
+                    .to_string(),
+            )
         } else {
             None
         }
@@ -703,7 +733,8 @@ impl Panel for Editor {
 
     fn captures_escape(&self) -> bool {
         // Capture Escape when the inline find bar is open, search is active,
-        // popups are open, the language picker is open, or vim is in INSERT mode
+        // popups are open, the language picker is open, vim is in INSERT mode
+        // or waits on the rest of a command (Esc drops what it typed)
         self.syntax_picker.is_some()
             || self.find_bar.is_some()
             || self.search.state.is_some()
@@ -712,7 +743,7 @@ impl Panel for Editor {
             || self
                 .vim
                 .as_ref()
-                .map(|v| v.mode.is_insert())
+                .map(|v| v.mode.is_insert() || v.has_pending())
                 .unwrap_or(false)
     }
 
@@ -730,7 +761,8 @@ impl Panel for Editor {
                         Ok(()) => Some(filename.to_string()),
                         Err(e) => {
                             log::warn!("Failed to save the unsaved changes: {e}");
-                            None
+                            termide_project::has_unsaved_buffer(project_dir, filename)
+                                .then(|| filename.to_string())
                         }
                     }
                 });
@@ -751,7 +783,11 @@ impl Panel for Editor {
             // Save content to the project directory
             if let Err(e) = termide_project::save_unsaved_buffer(project_dir, &filename, &content) {
                 log::warn!("Failed to save unsaved buffer: {}", e);
-                return None;
+                // The backup written before stays named, or the layout's
+                // cleanup would delete it.
+                if !termide_project::has_unsaved_buffer(project_dir, &filename) {
+                    return None;
+                }
             }
 
             Some(PanelState::Editor {
@@ -762,14 +798,6 @@ impl Panel for Editor {
             // Unnamed buffer without changes - don't save
             None
         }
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
     }
 
     fn get_working_directory(&self) -> Option<PathBuf> {
@@ -840,7 +868,7 @@ impl Editor {
             if let Some(path) = self.file_path().map(|p| p.to_path_buf()) {
                 if self.buffer_is_modified() {
                     return vec![PanelEvent::ShowMessage(
-                        "Save the file before switching to hex view".to_string(),
+                        t().editor_save_before_hex().to_string(),
                     )];
                 }
                 return vec![PanelEvent::SwapActiveToHex(path)];
@@ -854,7 +882,7 @@ impl Editor {
             if let Some(ev) = self.preview_swap_event() {
                 if self.buffer_is_modified() {
                     return vec![PanelEvent::ShowMessage(
-                        "Save the file before switching to preview".to_string(),
+                        t().editor_save_before_preview().to_string(),
                     )];
                 }
                 return vec![ev];
@@ -897,6 +925,44 @@ impl Editor {
         if self.hotkeys.matches("start_debug", &key) {
             let file = self.file_path().map(|p| p.to_path_buf());
             return vec![PanelEvent::StartDebug { file }];
+        }
+        // So do stepping through the git changes and moving them in and out
+        // of the index; a revert edits the text, so view mode refuses it.
+        if self.hotkeys.matches("next_change", &key) {
+            return self.goto_change(true);
+        }
+        if self.hotkeys.matches("prev_change", &key) {
+            return self.goto_change(false);
+        }
+        if self.hotkeys.matches("stage_change", &key) {
+            return self.stage_change();
+        }
+        if self.hotkeys.matches("unstage_change", &key) {
+            return self.unstage_change();
+        }
+        if self.hotkeys.matches("revert_change", &key) {
+            return self.revert_change();
+        }
+        if self.hotkeys.matches("send_to_agent", &key) {
+            return self.send_to_agent();
+        }
+        // Folding hides text without changing it: view mode and every Vim
+        // mode have it too.
+        if self.hotkeys.matches("fold", &key) {
+            self.fold();
+            return vec![PanelEvent::NeedsRedraw];
+        }
+        if self.hotkeys.matches("unfold", &key) {
+            self.unfold();
+            return vec![PanelEvent::NeedsRedraw];
+        }
+        if self.hotkeys.matches("fold_all", &key) {
+            self.fold_all();
+            return vec![PanelEvent::NeedsRedraw];
+        }
+        if self.hotkeys.matches("unfold_all", &key) {
+            self.unfold_all();
+            return vec![PanelEvent::NeedsRedraw];
         }
 
         // Collect events from internal state
@@ -1027,6 +1093,26 @@ mod hover_key_tests {
                     .into(),
             }),
             range: None,
+        }
+    }
+
+    /// Escape drops a half-typed Vim command in the editor instead of
+    /// reaching the app, which would offer to close the panel.
+    #[test]
+    fn escape_after_a_half_typed_vim_command_stays_in_the_editor() {
+        let mut e = editor(true);
+        assert!(!e.captures_escape(), "nothing pending: Escape is the app's");
+        let key = |c| KeyChord::identity(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+        for typed in [&['d'][..], &['g'], &['2'], &['z']] {
+            for &c in typed {
+                e.handle_key(key(c));
+            }
+            assert!(e.captures_escape(), "after {typed:?}");
+            e.handle_key(KeyChord::identity(KeyEvent::new(
+                KeyCode::Esc,
+                KeyModifiers::NONE,
+            )));
+            assert!(!e.captures_escape(), "Escape dropped {typed:?}");
         }
     }
 

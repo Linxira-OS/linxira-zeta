@@ -470,7 +470,6 @@ impl Default for LayoutManager {
 mod tests {
     use super::*;
     use ratatui::{buffer::Buffer, layout::Rect};
-    use std::any::Any;
     use termide_core::{PanelEvent, RenderContext, WidthPreference};
 
     /// Minimal mock panel for layout tests.
@@ -501,12 +500,6 @@ mod tests {
         fn handle_key(&mut self, _chord: termide_core::KeyChord) -> Vec<PanelEvent> {
             vec![]
         }
-        fn as_any(&self) -> &dyn Any {
-            self
-        }
-        fn as_any_mut(&mut self) -> &mut dyn Any {
-            self
-        }
         fn width_preference(&self) -> WidthPreference {
             self.width_pref
         }
@@ -533,6 +526,22 @@ mod tests {
             lm.panel_groups.push(group);
         }
         lm
+    }
+
+    /// Widths read from a hand-edited layout file sum past `u16::MAX`:
+    /// computing and redistributing them must not overflow.
+    #[test]
+    fn huge_saved_widths_do_not_overflow() {
+        let mut lm = groups_with_widths(&[Some(60_000), Some(60_000), None]);
+        let widths = lm.calculate_actual_widths(120);
+        assert_eq!(widths, vec![60_000, 60_000, 0]);
+        lm.redistribute_widths_proportionally(120);
+        let total: u32 = lm
+            .panel_groups
+            .iter()
+            .map(|g| u32::from(g.width.unwrap()))
+            .sum();
+        assert!(total <= 120, "{total}");
     }
 
     /// Regression: dividers were placed at the sum of the stored widths,

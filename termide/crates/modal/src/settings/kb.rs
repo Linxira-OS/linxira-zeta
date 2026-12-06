@@ -55,6 +55,7 @@ pub(super) fn kb_binding_names(section: usize) -> &'static [&'static str] {
             "open_git_status",
             "open_bookmark_add",
             "open_outline",
+            "open_agent",
             "open_diagnostics",
             "open_git_log",
             "close_panel",
@@ -122,8 +123,19 @@ pub(super) fn kb_binding_names(section: usize) -> &'static [&'static str] {
             "goto_definition",
             "find_references",
             "rename_symbol",
+            "code_action",
             "toggle_breakpoint",
             "start_debug",
+            "next_change",
+            "prev_change",
+            "stage_change",
+            "unstage_change",
+            "revert_change",
+            "send_to_agent",
+            "fold",
+            "unfold",
+            "fold_all",
+            "unfold_all",
         ],
         2 => &[
             "rename",
@@ -134,6 +146,7 @@ pub(super) fn kb_binding_names(section: usize) -> &'static [&'static str] {
             "create_dir",
             "create_file",
             "delete",
+            "delete_permanently",
             "info",
             "pack",
             "unpack",
@@ -154,16 +167,32 @@ pub(super) fn kb_binding_names(section: usize) -> &'static [&'static str] {
             "toggle_hidden",
         ],
         3 => &[
-            "stage", "unstage", "view", "edit", "info", "revert", "refresh",
+            "stage",
+            "unstage",
+            "view",
+            "edit",
+            "info",
+            "revert",
+            "refresh",
+            "toggle_folds",
         ],
         4 => &[
             "toggle_collapse",
+            "toggle_folds",
             "edit",
             "refresh",
             "scroll_half_up",
             "scroll_half_down",
+            "toggle_stage",
+            "discard",
+            "undo_discard",
+            "select_lines",
+            "prev_hunk",
+            "next_hunk",
+            "keep_all",
+            "reject_all",
         ],
-        5 => &["info", "view_diff", "checkout"],
+        5 => &["info", "view_diff", "refresh", "search"],
         6 => &[
             "scroll_up",
             "scroll_down",
@@ -171,6 +200,10 @@ pub(super) fn kb_binding_names(section: usize) -> &'static [&'static str] {
             "scroll_bottom",
             "search",
             "switch_directory",
+            "send_to_agent",
+            "prev_prompt",
+            "next_prompt",
+            "copy_command_output",
         ],
         7 => &[
             "sort",
@@ -203,6 +236,7 @@ pub(super) fn get_kb_value(config: &Config, section: usize, name: &str) -> Strin
             open_git_status,
             open_bookmark_add,
             open_outline,
+            open_agent,
             open_diagnostics,
             open_git_log,
             close_panel,
@@ -272,8 +306,19 @@ pub(super) fn get_kb_value(config: &Config, section: usize, name: &str) -> Strin
             goto_definition,
             find_references,
             rename_symbol,
+            code_action,
             toggle_breakpoint,
-            start_debug
+            start_debug,
+            next_change,
+            prev_change,
+            stage_change,
+            unstage_change,
+            revert_change,
+            send_to_agent,
+            fold,
+            unfold,
+            fold_all,
+            unfold_all
         ),
         2 => kb_get!(
             config.file_manager.keybindings,
@@ -286,6 +331,7 @@ pub(super) fn get_kb_value(config: &Config, section: usize, name: &str) -> Strin
             create_dir,
             create_file,
             delete,
+            delete_permanently,
             info,
             pack,
             unpack,
@@ -314,18 +360,35 @@ pub(super) fn get_kb_value(config: &Config, section: usize, name: &str) -> Strin
             edit,
             info,
             revert,
-            refresh
+            refresh,
+            toggle_folds
         ),
         4 => kb_get!(
             config.git_diff.keybindings,
             name,
             toggle_collapse,
+            toggle_folds,
             edit,
             refresh,
             scroll_half_up,
-            scroll_half_down
+            scroll_half_down,
+            toggle_stage,
+            discard,
+            undo_discard,
+            select_lines,
+            prev_hunk,
+            next_hunk,
+            keep_all,
+            reject_all
         ),
-        5 => kb_get!(config.git_log.keybindings, name, info, view_diff, checkout),
+        5 => kb_get!(
+            config.git_log.keybindings,
+            name,
+            info,
+            view_diff,
+            refresh,
+            search
+        ),
         6 => kb_get!(
             config.terminal.keybindings,
             name,
@@ -334,7 +397,11 @@ pub(super) fn get_kb_value(config: &Config, section: usize, name: &str) -> Strin
             scroll_top,
             scroll_bottom,
             search,
-            switch_directory
+            switch_directory,
+            send_to_agent,
+            prev_prompt,
+            next_prompt,
+            copy_command_output
         ),
         7 => kb_get!(
             config.database.keybindings,
@@ -425,6 +492,7 @@ pub(super) fn set_kb_value(config: &mut Config, section: usize, name: &str, valu
             open_git_status,
             open_bookmark_add,
             open_outline,
+            open_agent,
             open_diagnostics,
             open_git_log,
             close_panel,
@@ -495,8 +563,19 @@ pub(super) fn set_kb_value(config: &mut Config, section: usize, name: &str, valu
             goto_definition,
             find_references,
             rename_symbol,
+            code_action,
             toggle_breakpoint,
-            start_debug
+            start_debug,
+            next_change,
+            prev_change,
+            stage_change,
+            unstage_change,
+            revert_change,
+            send_to_agent,
+            fold,
+            unfold,
+            fold_all,
+            unfold_all
         ),
         2 => kb_set!(
             config.file_manager.keybindings,
@@ -510,6 +589,7 @@ pub(super) fn set_kb_value(config: &mut Config, section: usize, name: &str, valu
             create_dir,
             create_file,
             delete,
+            delete_permanently,
             info,
             pack,
             unpack,
@@ -539,17 +619,27 @@ pub(super) fn set_kb_value(config: &mut Config, section: usize, name: &str, valu
             edit,
             info,
             revert,
-            refresh
+            refresh,
+            toggle_folds
         ),
         4 => kb_set!(
             config.git_diff.keybindings,
             name,
             value,
             toggle_collapse,
+            toggle_folds,
             edit,
             refresh,
             scroll_half_up,
-            scroll_half_down
+            scroll_half_down,
+            toggle_stage,
+            discard,
+            undo_discard,
+            select_lines,
+            prev_hunk,
+            next_hunk,
+            keep_all,
+            reject_all
         ),
         5 => kb_set!(
             config.git_log.keybindings,
@@ -557,7 +647,8 @@ pub(super) fn set_kb_value(config: &mut Config, section: usize, name: &str, valu
             value,
             info,
             view_diff,
-            checkout
+            refresh,
+            search
         ),
         6 => kb_set!(
             config.terminal.keybindings,
@@ -568,7 +659,11 @@ pub(super) fn set_kb_value(config: &mut Config, section: usize, name: &str, valu
             scroll_top,
             scroll_bottom,
             search,
-            switch_directory
+            switch_directory,
+            send_to_agent,
+            prev_prompt,
+            next_prompt,
+            copy_command_output
         ),
         7 => kb_set!(
             config.database.keybindings,
@@ -705,6 +800,49 @@ mod tests {
                     get_kb_value(&config, section, name),
                     "Ctrl+Alt+F19",
                     "{label}.{name} did not take a new binding"
+                );
+            }
+        }
+    }
+
+    /// doc/en/keybindings.md lists every action of every section with its
+    /// default keys ("All actions"); a new action, or a changed default,
+    /// has to show up there too.
+    #[test]
+    fn the_keybindings_doc_lists_every_action_with_its_defaults() {
+        let doc = include_str!("../../../../doc/en/keybindings.md");
+        let mut config = Config::default();
+        config.normalize();
+        for section in 0..KB_SECTIONS.len() {
+            let heading = format!("#### `[{}.keybindings]`\n", kb_section_key(section));
+            let start = doc
+                .find(&heading)
+                .unwrap_or_else(|| panic!("no {heading:?} in doc/en/keybindings.md"));
+            let body = &doc[start + heading.len()..];
+            let body = &body[..body.find("\n#").unwrap_or(body.len())];
+            let rows: Vec<&str> = body.lines().filter(|l| l.starts_with("| `")).collect();
+            let names = kb_binding_names(section);
+            assert_eq!(rows.len(), names.len(), "rows under {heading:?}");
+            for name in names {
+                let prefix = format!("| `{name}` | ");
+                let row = rows
+                    .iter()
+                    .find(|r| r.starts_with(&prefix))
+                    .unwrap_or_else(|| panic!("{heading:?} lacks `{name}`"));
+                // "`a`, `b`", or "— (no key)" for an unbound action.
+                let cell = row[prefix.len()..].trim_end_matches(" |");
+                let documented: Vec<String> = if cell.starts_with('—') {
+                    Vec::new()
+                } else {
+                    cell.trim_matches('`')
+                        .split("`, `")
+                        .map(|k| k.replace("\\|", "|"))
+                        .collect()
+                };
+                assert_eq!(
+                    documented,
+                    kb_keys_of(&config, section, name),
+                    "default keys of {heading:?} `{name}`"
                 );
             }
         }
