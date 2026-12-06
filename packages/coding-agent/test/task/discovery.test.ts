@@ -176,8 +176,13 @@ describe("discoverAgents", () => {
 			expect(await warm.load(file, "project")).toEqual(original);
 			expect(parse).not.toHaveBeenCalled();
 
-			await fs.writeFile(file, ZETA_AGENT_MD.replace("You are", "You use"));
-			await fs.utimes(file, mtime, mtime);
+			// Mirror an editor that writes a temp file and renames it over the
+			// original. The inode/ctime change must invalidate the cache even though
+			// the content has the same size and the mtime is restored.
+			const replacement = `${file}.edit`;
+			await fs.writeFile(replacement, ZETA_AGENT_MD.replace("You are", "You use"));
+			await fs.utimes(replacement, mtime, mtime);
+			await fs.rename(replacement, file);
 			const edited = createAgentFileCache(snapshot);
 			expect((await edited.load(file, "project"))?.systemPrompt).toBe("You use an Zeta task agent.");
 			expect(parse).toHaveBeenCalledTimes(1);
