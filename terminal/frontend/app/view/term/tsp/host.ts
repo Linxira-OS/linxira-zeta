@@ -40,6 +40,12 @@ import {
 	type TspScrollBy,
 } from "./protocol";
 import { sha256Hex } from "./sha256";
+import {
+	TSP_MAX_STYLESHEET_BYTES,
+	TSP_MAX_STYLESHEET_TOTAL_BYTES,
+	isStylesheetName,
+	utf8ByteLength,
+} from "./style-scope";
 import { isRecord } from "./type-guards";
 
 export const SURFACE_INPUT_FEATURE = "zeta-input";
@@ -912,7 +918,7 @@ export class TspHost {
 
 	#onStylesheet(body: string): void {
 		const sheet = this.#parseObject(body);
-		if (!sheet || typeof sheet.name !== "string" || !sheet.name) {
+		if (!sheet || !isStylesheetName(sheet.name)) {
 			return;
 		}
 		const sf = typeof sheet.sf === "string" ? sheet.sf : this.#activeSurfaceId;
@@ -920,9 +926,22 @@ export class TspHost {
 		if (!sf || !surface) {
 			return;
 		}
-		const css = typeof sheet.css === "string" ? sheet.css.slice(0, 64 * 1024) : undefined;
+		let css: string | undefined;
+		if (typeof sheet.css === "string" && sheet.css !== "") {
+			const bytes = utf8ByteLength(sheet.css);
+			// Drop an oversized update whole. Truncating CSS would leave a
+			// syntactically broken tail in the document and still spend the
+			// surface's budget on it.
+			if (bytes > TSP_MAX_STYLESHEET_BYTES) return;
+			let total = 0;
+			for (const [name, value] of surface.styles) {
+				if (name !== sheet.name) total += utf8ByteLength(value);
+			}
+			if (total + bytes > TSP_MAX_STYLESHEET_TOTAL_BYTES) return;
+			css = sheet.css;
+		}
 		const styles = new Map(surface.styles);
-		if (css === undefined || css === "") styles.delete(sheet.name);
+		if (css === undefined) styles.delete(sheet.name);
 		else styles.set(sheet.name, css);
 		this.#surfaces.set(sf, { ...surface, styles, revision: surface.revision + 1 });
 		this.#emit();
