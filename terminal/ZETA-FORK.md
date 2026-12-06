@@ -97,6 +97,7 @@ and REQ-149.
 
 | 2026-12-03 | `frontend/app/view/term/term-model.ts`, `frontend/i18n/index.ts`, `pkg/acp/bundled.go`, `pkg/util/shellutil/shellutil.go`, `pkg/blockcontroller/blockcontroller.go`, `pkg/service/agentservice/panel.go`, `pkg/wconfig/`, `electron-builder.config.cjs` | Terminal settings now switch agent rendering (TSP/TUI via `PI_TUI_NATIVE`) and language (English/中文, system-detected on first run). The app prefers a bundled `zetacode` in `resources/` or beside the executable before PATH, and the packager ships it. |
 | 2026-12-06 | `electron-builder.config.cjs`, `build/linxira-zeta-terminal.desktop`, `.github/workflows/terminal-release.yml`, `pkg/wconfig/settingsconfig_test.go` | Linux packaging pins the Zeta icon set, ships a stable `.desktop` entry and PNG icon beside the archives, and adds Linux AppImage and Windows NSIS assets; NSIS creates the desktop shortcut. The default `agent:renderer: "tui"` is now guarded by a config test. |
+| 2026-12-06 | `pkg/util/shellutil/shellutil.go`, `pkg/blockcontroller/blockcontroller.go` | Local PTYs and swap tokens share one terminal environment helper. TUI mode now exports `TERN_TSP=0` (plus `PI_TUI_NATIVE=0`, `ZETA_AGENT_RENDERER=tui`) so generic Tern SDK guests never probe TSP; explicit TSP mode exports `1`/`tsp`/`1`. The token no longer duplicates the renderer contract. |
 
 When further JavaScript, Go, build, or asset files are modified, add one row per
 material change and keep the upstream `LICENSE`/`NOTICE` intact.

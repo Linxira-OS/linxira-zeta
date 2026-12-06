@@ -77,11 +77,15 @@ assigned to one side instead of guessed at:
 
 1. Start `zetacode` normally: Zeta Terminal sets `TERM_PROGRAM=tern`
    (Tern-compatible) and is detected automatically; no environment variable is
-   required. Older Zeta Terminal builds are recognized through their
-   `WAVETERM` executable path. Set `PI_TUI_TSP_RECORD=<path>.jsonl` to append
-   every outbound and inbound TSP message with `ts`, `dir` (`send` or `recv`),
-   `verb`, parameters and body. `PI_TUI_NATIVE=1` remains available to force
-   the probe inside a multiplexer or test runtime.
+   required. TSP must still be enabled for the pane: the default
+   `agent:renderer: "tui"` exports `PI_TUI_NATIVE=0` and `TERN_TSP=0`, so both
+   `zetacode` and generic Tern SDK guests stay on the ANSI path. Use
+   `agent:renderer: "tsp"` (or pass `PI_TUI_NATIVE=1 TERN_TSP=1`) when
+   diagnosing the handshake. Older Zeta Terminal builds are recognized through
+   their `WAVETERM` executable path. Set `PI_TUI_TSP_RECORD=<path>.jsonl` to
+   append every outbound and inbound TSP message with `ts`, `dir` (`send` or
+   `recv`), `verb`, parameters and body. `PI_TUI_NATIVE=1` remains available to
+   force the probe inside a multiplexer or test runtime.
 2. In Zeta Terminal, open the block's developer console. The host logs
    `[tsp] hello received`, `[tsp] open surface`, or `[tsp] hello received but no
    surface opened before the activation timeout`.
