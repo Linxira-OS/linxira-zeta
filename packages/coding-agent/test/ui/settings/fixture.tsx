@@ -82,10 +82,6 @@ export function buildSettings(corpus: CorpusCase): Driven {
 					}}
 					callbacks={{
 						onChange: () => {},
-						onThemePreview: name => {
-							preview = name;
-						},
-						currentThemeName: () => "<in-memory>",
 						onStatusLinePreview: s => {
 							preview = JSON.stringify(s).slice(0, 30);
 						},

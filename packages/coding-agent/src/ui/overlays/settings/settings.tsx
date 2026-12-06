@@ -111,10 +111,6 @@ export type StatusLinePreview = Readonly<Record<string, unknown>>;
 /** What the window reports to its host. */
 export interface SettingsCallbacks {
 	onChange(path: string, value: unknown): void;
-	/** Preview a theme while its menu highlights it (and restore the active one when it closes). */
-	onThemePreview?(name: string): void | Promise<void>;
-	/** The theme active before a preview started. */
-	currentThemeName?(): string | undefined;
 	onStatusLinePreview?(settings: StatusLinePreview): void;
 	/** The status line as it renders now, for the Appearance preview. */
 	getStatusLinePreview?(): readonly TspSpan[];
@@ -211,7 +207,7 @@ interface Item {
 }
 
 type Editing =
-	| { readonly kind: "menu"; readonly row: string; readonly option: string; readonly before: string }
+	| { readonly kind: "menu"; readonly row: string; readonly option: string }
 	| { readonly kind: "text"; readonly row: string; readonly line: LineState; readonly error?: string }
 	| { readonly kind: "multi"; readonly row: string; readonly option: string }
 	| { readonly kind: "limits"; readonly row: string; readonly editor: ProviderLimitsEditor };
@@ -613,15 +609,13 @@ export function SettingsWindow(props: {
 	};
 
 	const preview = (path: string, value: string): void => {
-		if (path === "theme.dark" || path === "theme.light") void callbacks.onThemePreview?.(value);
-		else if (path === "statusLine.separator") callbacks.onStatusLinePreview?.({ separator: value });
+		if (path === "statusLine.separator") callbacks.onStatusLinePreview?.({ separator: value });
 		else if (path === "statusLine.contextLine") callbacks.onStatusLinePreview?.({ contextLine: value });
 		else if (path === "statusLine.preset") callbacks.onStatusLinePreview?.({ preset: value });
 	};
 
-	const cancelPreview = (path: string, before: string): void => {
-		if (path === "theme.dark" || path === "theme.light") void callbacks.onThemePreview?.(before);
-		else if (path === "statusLine.separator")
+	const cancelPreview = (path: string): void => {
+		if (path === "statusLine.separator")
 			callbacks.onStatusLinePreview?.({ separator: settings.get("statusLine.separator") });
 		else if (path === "statusLine.contextLine")
 			callbacks.onStatusLinePreview?.({ contextLine: settings.get("statusLine.contextLine") });
@@ -710,7 +704,7 @@ export function SettingsWindow(props: {
 	const cancelEditor = (): void => {
 		const open = editing();
 		if (!open) return;
-		if (open.kind === "menu") cancelPreview(open.row, open.before);
+		if (open.kind === "menu") cancelPreview(open.row);
 		closeEditor();
 	};
 
@@ -747,15 +741,10 @@ export function SettingsWindow(props: {
 			case "boolean":
 				return;
 			case "enum":
-				editing.set({ kind: "menu", row: id, option: item.shown, before: item.shown });
+				editing.set({ kind: "menu", row: id, option: item.shown });
 				return;
 			case "submenu":
-				editing.set({
-					kind: "menu",
-					row: id,
-					option: item.shown,
-					before: def.path.startsWith("theme.") ? (callbacks.currentThemeName?.() ?? item.shown) : item.shown,
-				});
+				editing.set({ kind: "menu", row: id, option: item.shown });
 				return;
 			case "text": {
 				const text = textValue(settings.get(def.path));
