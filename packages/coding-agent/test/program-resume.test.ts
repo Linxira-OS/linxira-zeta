@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import * as crypto from "node:crypto";
+import * as path from "node:path";
 import {
 	clearProgramResume,
 	disposeProgramResume,
@@ -110,7 +111,7 @@ describe("OSC 7577 program resume reporting", () => {
 		expect(writes).toHaveLength(1);
 		const first = parseOsc7577(writes[0], SPEC_TOKEN);
 		expect(decodeArgv(first.argv)).toEqual(["/usr/local/bin/omp", "--model", "opus"]);
-		expect(Buffer.from(first.cwd, "base64").toString("utf8")).toBe("/tmp/work-a");
+		expect(Buffer.from(first.cwd, "base64").toString("utf8")).toBe(path.resolve("/tmp/work-a"));
 
 		// Calling again with unchanged state emits nothing.
 		reportProgramResume();
@@ -124,10 +125,10 @@ describe("OSC 7577 program resume reporting", () => {
 		const second = parseOsc7577(writes[1], SPEC_TOKEN);
 		expect(decodeArgv(second.argv)).toEqual([
 			"/usr/local/bin/omp",
+			"--restore",
+			path.resolve("/tmp/sessions/abc.jsonl"),
 			"--model",
 			"opus",
-			"--restore",
-			"/tmp/sessions/abc.jsonl",
 		]);
 
 		// Moving cwd re-reports with the updated cwd.
@@ -136,7 +137,7 @@ describe("OSC 7577 program resume reporting", () => {
 		reportProgramResume();
 		expect(writes).toHaveLength(3);
 		const third = parseOsc7577(writes[2], SPEC_TOKEN);
-		expect(Buffer.from(third.cwd, "base64").toString("utf8")).toBe("/tmp/work-b");
+		expect(Buffer.from(third.cwd, "base64").toString("utf8")).toBe(path.resolve("/tmp/work-b"));
 
 		// Resending after SIGCONT emits a fresh timestamp even when command and cwd are unchanged.
 		state.now += 10;

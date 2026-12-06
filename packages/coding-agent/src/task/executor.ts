@@ -11,6 +11,7 @@ import path from "node:path";
 import type { AgentEvent, AgentIdentity, AgentMessage, AgentTelemetryConfig } from "@linxiraos/pi-agent-core";
 import { AgentBusyError, extractIntent, recordHandoff, resolveTelemetry } from "@linxiraos/pi-agent-core";
 import type { Api, AssistantMessageEvent, Model, ServiceTierByFamily, ToolCall, Usage } from "@linxiraos/pi-ai";
+import type { Effort } from "@linxiraos/pi-catalog/effort";
 import { SERVICE_TIER_FAMILIES } from "@linxiraos/pi-ai/types";
 import { isCursorExecResolved } from "@linxiraos/pi-ai/utils/block-symbols";
 import {
@@ -4758,6 +4759,33 @@ export function runSubagentRunRequest(request: SubagentRunRequest): Promise<Sing
 	return runSubprocessOnThisThread(request.options);
 }
 
+/** Inputs of a spawn's {@link createDispatchModelGuard}; each field is plain data or process-wide state. */
+interface DispatchModelGuardInputs {
+	/** `models.offline`: the provider every dispatch must use; `null` when no parent provider resolved. */
+	allowedProvider: string | null | undefined;
+	perCallModelGrants: PerCallModelGrants | undefined;
+	modelRegistry: ModelRegistry;
+	effortCeiling: Effort | undefined;
+}
+
+/**
+ * Dispatch-model guard for a spawn's {@link SubagentSessionSpec}. The spec outlives the run inside
+ * the lifecycle reviver, so the guard is built at module scope: a closure created inside the run
+ * would keep the run's scope — its monitor and the session it disposes on park — reachable.
+ */
+function createDispatchModelGuard(inputs: DispatchModelGuardInputs): (model: Model) => void {
+	const { allowedProvider, perCallModelGrants, modelRegistry, effortCeiling } = inputs;
+	return model => {
+		if (allowedProvider !== undefined && model.provider !== allowedProvider) {
+			throw new Error("Offline mode: subagent dispatch must use the active parent provider.");
+		}
+		if (perCallModelGrants) {
+			assertPerCallModelApproved(model, perCallModelGrants, modelRegistry);
+			if (effortCeiling) assertModelSupportsEffortCeiling(model, effortCeiling);
+		}
+	};
+}
+
 /**
  * Run a single agent on the calling thread: create the child session here, drive and
  * monitor it, and finalize its lifecycle. {@link runSubprocess} routes here.
@@ -5319,16 +5347,12 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 					thinkingLevel: effectiveThinkingLevel,
 					...(perCallModelGrants || allowedProvider !== undefined
 						? {
-								assertDispatchModel: (dispatchModel: Model) => {
-									if (allowedProvider !== undefined && dispatchModel.provider !== allowedProvider) {
-										throw new Error("Offline mode: subagent dispatch must use the active parent provider.");
-									}
-									if (perCallModelGrants) {
-										assertPerCallModelApproved(dispatchModel, perCallModelGrants, modelRegistry);
-										if (spawnEffortCeiling)
-											assertModelSupportsEffortCeiling(dispatchModel, spawnEffortCeiling);
-									}
-								},
+								assertDispatchModel: createDispatchModelGuard({
+									allowedProvider,
+									perCallModelGrants,
+									modelRegistry,
+									effortCeiling: spawnEffortCeiling,
+								}),
 								...(perCallModelGrants ? { disableModelFallback: true } : {}),
 								disableServerSideFallback: true,
 							}

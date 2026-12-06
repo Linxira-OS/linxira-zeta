@@ -23,7 +23,14 @@ import { defaultEvalSessionId } from "../eval/session-id";
 import type { EvalCellResult, EvalLanguage, EvalStatusEvent, EvalToolDetails, EvalViewEntry } from "./details/eval";
 import evalDescription from "../prompts/tools/eval.md" with { type: "text" };
 import { type EvalToolDescriptionOptions, evalTemplateContext, getEvalDocTopics } from "./eval-doc-topics";
-import { DEFAULT_MAX_BYTES, findColumnCapped, OutputSink, type OutputSummary, TailBuffer } from "./streaming-output";
+import {
+	DEFAULT_MAX_BYTES,
+	findColumnCapped,
+	OutputSink,
+	type OutputSummary,
+	TailBuffer,
+	truncateTail,
+} from "./streaming-output";
 import { sessionDelegationBias } from "../task/prompt-policy";
 import { canSpawnAtDepth } from "../task/types";
 import { webpExclusionForModel } from "../utils/image-input";
@@ -722,6 +729,9 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
 				status: "pending",
 			}));
 			const cellOutputs: string[] = [];
+			// What the model reads, which adds each cell's `log()` lines to `cellOutputs`
+			// (the transcript and metadata keep the printed text only).
+			const modelOutputs: string[] = [];
 			// The cell currently inside backend.execute(). Streamed stdout is
 			// appended to its rendered `output` live so a long-running cell (e.g. a
 			// sleep loop) shows progress instead of nothing until it returns. Its
@@ -880,6 +890,7 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
 				const cellStatus: StatusEventLog = {};
 				const cellViews: EvalViewEntry[] = [];
 				const cellImageNotes: string[] = [];
+				let loggedLines = 0;
 				for (const output of result.displayOutputs) {
 					if (output.type === "view") {
 						// Views only restyle text already in stdout; dropped ones still show as that text.
@@ -914,6 +925,7 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
 						}
 					}
 					if (output.type === "status") {
+						if (output.event.op === "log") loggedLines++;
 						const event: EvalStatusEvent = {
 							...output.event,
 							resolvedThinkingLevel: parseConfiguredThinkingLevel(
@@ -941,22 +953,45 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
 				cellResult.statusEvents = cellStatus.statusEvents;
 				cellResult.statusEventsElided = cellStatus.statusEventsElided;
 
+				const exitCode = result.exitCode;
+				const failed = result.cancelled || (exitCode !== 0 && exitCode !== undefined);
+				const aborted = failed && (result.cancelled || exitCode === undefined);
+				const exitNotice = failed && !aborted && exitCode !== undefined ? formatExitCodeNotice(exitCode) : "";
+				// An aborted cell still opens with its raw output or `[aborted]`, then its log lines.
+				const leading = aborted ? cellOutput || result.output || "[aborted]" : cellOutput;
+				// The log block gets what the printed text around it, an exit notice and the notice
+				// opening the whole result leave of the inline budget.
+				const priorModelOutput = modelOutputs.join("\n\n");
+				const logText =
+					loggedLines > 0
+						? formatLogLines(
+								cellStatus.statusEvents ?? [],
+								loggedLines,
+								DEFAULT_MAX_BYTES -
+									(notice ? Buffer.byteLength(notice, "utf-8") + 2 : 0) -
+									(priorModelOutput ? Buffer.byteLength(priorModelOutput, "utf-8") + 2 : 0) -
+									(leading ? Buffer.byteLength(leading, "utf-8") + 2 : 0) -
+									(exitNotice ? Buffer.byteLength(exitNotice, "utf-8") + 2 : 0),
+							)
+						: "";
+				const cellModelOutput = [leading, logText].filter(Boolean).join("\n\n");
+
 				if (cellOutput) {
 					cellOutputs.push(cellOutput);
 					tailBuffer.append(cellOutput);
 				}
+				if (cellModelOutput) modelOutputs.push(cellModelOutput);
 
-				if (result.cancelled || (result.exitCode !== 0 && result.exitCode !== undefined)) {
+				if (failed) {
 					cellResult.status = "error";
 					pushUpdate();
 					const combinedOutput = cellOutputs.join("\n\n");
-					const exitCode = result.exitCode;
-					const outputText =
-						result.cancelled || exitCode === undefined
-							? combinedOutput || result.output || "[aborted]"
-							: combinedOutput
-								? `${combinedOutput}\n\n${formatExitCodeNotice(exitCode)}`
-								: formatExitCodeNotice(exitCode);
+					const combinedModelOutput = modelOutputs.join("\n\n");
+					const outputText = aborted
+						? combinedModelOutput || "[aborted]"
+						: combinedModelOutput
+							? `${combinedModelOutput}\n\n${exitNotice}`
+							: exitNotice;
 
 					const summaryForMeta = await summarizeFinal(combinedOutput, finalizeOutput);
 					const details: EvalToolDetails = {
@@ -983,9 +1018,10 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
 			}
 
 			const combinedOutput = cellOutputs.join("\n\n");
+			const combinedModelOutput = modelOutputs.join("\n\n");
 			const hasImages = images.length > 0;
 			const outputText =
-				combinedOutput ||
+				combinedModelOutput ||
 				(hasImages ? `(${images.length} image${images.length === 1 ? "" : "s"}; no text output)` : "(no output)");
 			const summaryForMeta = await summarizeFinal(combinedOutput, finalizeOutput);
 
@@ -1010,6 +1046,28 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
 			}
 		}
 	}
+}
+
+const LOG_BLOCK_HEADER = "log():";
+const LOG_BLOCK_OMITTED = "… earlier log() lines not shown; print() to read them";
+
+/**
+ * The cell's `log()` lines, so the model reads what the user's status display shows, held to
+ * `budgetBytes`. When the budget or the bounded status log ({@link recordStatusEvent}) left lines
+ * out, the block keeps the newest that fit and says so. Printed text that leaves no room for that
+ * line leaves the lines on the user's display only.
+ */
+function formatLogLines(events: readonly EvalStatusEvent[], logged: number, budgetBytes: number): string {
+	const messages = events.filter(event => event.op === "log").map(event => sanitizeText(String(event.message ?? "")));
+	const body = messages.join("\n");
+	const whole = `${LOG_BLOCK_HEADER}\n${body}`;
+	if (messages.length === logged && Buffer.byteLength(whole, "utf-8") <= budgetBytes) return whole;
+	const marked = `${LOG_BLOCK_HEADER}\n${LOG_BLOCK_OMITTED}`;
+	// Room for kept lines after the newline that would precede them.
+	const room = budgetBytes - Buffer.byteLength(marked, "utf-8") - 1;
+	if (room < -1) return "";
+	const content = room > 0 ? truncateTail(body, { maxBytes: room, maxLines: Number.MAX_SAFE_INTEGER }).content : "";
+	return content ? `${marked}\n${content}` : marked;
 }
 
 /**

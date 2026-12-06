@@ -552,7 +552,7 @@ mod tests {
 		path::{Path, PathBuf},
 		process::{Command, Stdio},
 		sync::atomic::{AtomicU64, Ordering},
-		time::{SystemTime, UNIX_EPOCH},
+		time::{Duration, SystemTime, UNIX_EPOCH},
 	};
 
 	use super::*;
@@ -593,12 +593,15 @@ mod tests {
 		Link(&'static str),
 	}
 
-	fn write_tree(root: &Path, entries: &[(&str, Entry)]) {
+	fn write_tree(root: &Path, entries: &[(&str, Entry)], modified: SystemTime) {
 		fs::create_dir_all(root).expect("create test tree root");
 		for (name, entry) in entries {
 			match entry {
 				Entry::File(contents) => {
-					fs::write(root.join(name), contents).expect("write test file");
+					let path = root.join(name);
+					fs::write(&path, contents).expect("write test file");
+					fs::set_times(&path, fs::FileTimes::new().set_modified(modified))
+						.expect("set test file mtime");
 				},
 				Entry::Link(target) => {
 					std::os::unix::fs::symlink(target, root.join(name)).expect("create test symlink");
@@ -611,9 +614,8 @@ mod tests {
 	/// through the real `git apply` against a fresh copy of `lower`. Returns
 	/// the applied target tree and the emitted patch text.
 	///
-	/// Entry contents are chosen so regular files and link targets differ in
-	/// size, keeping second-granularity mtime equality from collapsing the
-	/// Modified cases into "unchanged".
+	/// Give regular files distinct mtimes across the trees so comparisons
+	/// exercise the content check even when the files are the same size.
 	fn apply_plain_diff(
 		lower: &[(&str, Entry)],
 		merged: &[(&str, Entry)],
@@ -621,10 +623,12 @@ mod tests {
 		let lower_dir = TempDirGuard::new();
 		let merged_dir = TempDirGuard::new();
 		let target_dir = TempDirGuard::new();
-		write_tree(lower_dir.path(), lower);
-		write_tree(merged_dir.path(), merged);
+		let lower_time = UNIX_EPOCH + Duration::from_secs(60);
+		let merged_time = UNIX_EPOCH + Duration::from_secs(120);
+		write_tree(lower_dir.path(), lower, lower_time);
+		write_tree(merged_dir.path(), merged, merged_time);
 		// `git apply` starts from the lower state.
-		write_tree(target_dir.path(), lower);
+		write_tree(target_dir.path(), lower, lower_time);
 
 		let diff = walk_diff_blocking(lower_dir.path(), merged_dir.path())
 			.expect("plain walk should produce a diff");
@@ -737,8 +741,20 @@ mod tests {
 			patch.contains("diff --git a/link b/link\nnew file mode 120000\n"),
 			"added symlink patch must carry the git header before the mode line:\n{patch}"
 		);
+		assert!(
+			!patch.contains("keep.txt"),
+			"mtime-only change must not appear in the patch:\n{patch}"
+		);
 		assert_entry_matches(target.path(), "link", &Entry::Link("data.bin"));
 		assert_entry_matches(target.path(), "keep.txt", &Entry::File("keep\n"));
+	}
+
+	#[test]
+	fn empty_file_changes_apply_without_hunks() {
+		let (target, _) =
+			apply_plain_diff(&[("removed", Entry::File(""))], &[("added", Entry::File(""))]);
+		assert_entry_matches(target.path(), "added", &Entry::File(""));
+		assert_absent(target.path(), "removed");
 	}
 
 	#[test]

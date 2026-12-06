@@ -87,9 +87,12 @@ export function buildResumeArgv(
 	const activeProfile = getActiveProfile();
 	const cmd = [
 		...(options?.baseCmd ?? resolveRestartCmd()),
+		// `--restore <file>` goes directly after the base command so trust rules can match
+		// `<base> --restore <under-pattern>` with kept launch flags following (OSC 7577).
+		...(sessionFile ? ["--restore", path.resolve(sessionFile)] : []),
 		...restartArgv(
 			options?.launchArgs ?? process.argv.slice(2),
-			sessionFile ? path.resolve(sessionFile) : undefined,
+			undefined,
 			activeProfile ? { "--profile": true } : undefined,
 		),
 	];
