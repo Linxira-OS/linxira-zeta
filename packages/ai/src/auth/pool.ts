@@ -1,7 +1,7 @@
 import { authPolicyFor } from "@linxiraos/pi-catalog/compat/auth";
 import { providerPauseReason, providerPauseRevision } from "../registry/oauth";
 import { logger } from "@linxiraos/pi-utils";
-import { resolveCredentialIdentityKey, serializeCredential } from "./sqlite-credential-store";
+import { credentialDataMatches, resolveCredentialIdentityKey, serializeCredential } from "./sqlite-credential-store";
 import type { BlockStoreHealth } from "./blocks";
 import type { AccountPolicies } from "./policy";
 import type { AuthCredentialStore } from "./store";
@@ -549,6 +549,32 @@ export class CredentialPool implements CredentialsApi {
 		updated[index] = { id, credential };
 		this.replace(provider, updated);
 		return index;
+	}
+
+	/**
+	 * Compare-and-set disable for the auth-broker `POST
+	 * /v1/credential/:id/disable-if-matches` route. `expectedWireData` is the
+	 * serialized credential a broker client mirrors, i.e. the
+	 * {@link redactCredentialForWire} form, so the row's redacted form is
+	 * compared first; the store CAS then runs against the raw row, so a rotation
+	 * landing between the two also wins.
+	 */
+	disableIfWireMatches(
+		id: number,
+		expectedWireData: string,
+		disabledCause: string,
+	): "disabled" | "mismatch" | "missing" {
+		this.#syncPause();
+		for (const [provider, entries] of this.#data) {
+			const index = entries.findIndex(entry => entry.id === id);
+			if (index === -1) continue;
+			const { credential } = entries[index]!;
+			if (!credentialDataMatches(provider, redactCredentialForWire(credential), expectedWireData)) return "mismatch";
+			return this.#tryDisableCredentialAtIfMatches(provider, index, credential, disabledCause)
+				? "disabled"
+				: "mismatch";
+		}
+		return "missing";
 	}
 
 	/**

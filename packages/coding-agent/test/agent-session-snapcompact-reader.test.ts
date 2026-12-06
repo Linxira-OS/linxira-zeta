@@ -41,6 +41,8 @@ const gpt = bundled("openai", "gpt-5.4");
 const claude = bundled("anthropic", "claude-opus-5-5");
 // Takes no image input.
 const deepseek = bundled("fireworks", "deepseek-v4-flash");
+const deepseekFlash = bundled("fireworks", "deepseek-v4.1-flash");
+const gemini = bundled("google", "gemini-3.5-flash");
 
 function assistant(model: Model, content: AssistantMessage["content"]): AssistantMessage {
 	return {
@@ -280,6 +282,42 @@ describe("snapcompact archive read by another model", () => {
 		await resumed.session.prompt("Continue.");
 		expect(render).not.toHaveBeenCalled();
 		expectVariantSent(resumedManager, original, resumed.mock.calls[0]?.context, variantFrames);
+	});
+
+	it("re-renders the archive in the reader's frame shape and restores the original after a switch back", async () => {
+		const sessionManager = SessionManager.inMemory();
+		const original = await seedArchive(sessionManager);
+		const { session, mock } = startSession(sessionManager, gpt);
+		const edgeOf = (data: string) => Buffer.from(data, "base64").readUInt32BE(16);
+		const readerEdge = snapcompact.resolveShape(gemini).frameSize;
+		expect(readerEdge).not.toBe(snapcompact.resolveShape(gpt).frameSize);
+
+		await session.setModel(gemini);
+		await session.prompt("Continue.");
+		const rendered = requestContent(mock.calls[0]?.context.messages);
+		expect(rendered.text).toContain(REASONING);
+		expect(rendered.images.length).toBeGreaterThan(0);
+		expect(rendered.images.map(edgeOf)).toEqual(rendered.images.map(() => readerEdge));
+		expectOriginalIntact(latestCompaction(sessionManager), original);
+
+		await session.setModel(gpt);
+		await session.prompt("Continue again.");
+		const { images } = requestContent(mock.calls[1]?.context.messages);
+		const originalEdge = snapcompact.resolveShape(gpt).frameSize;
+		expect(images.length).toBeGreaterThan(0);
+		expect(images.map(edgeOf)).toEqual(images.map(() => originalEdge));
+	});
+
+	it("gives a model ruled to read text its archive text instead of frames", async () => {
+		const sessionManager = SessionManager.inMemory();
+		const original = await seedArchive(sessionManager);
+		const { session, mock } = startSession(sessionManager, deepseekFlash);
+
+		await session.prompt("Continue.");
+		const { text, images } = requestContent(mock.calls[0]?.context.messages);
+		expect(images).toEqual([]);
+		expect(text).toContain("HISTORY");
+		expectOriginalIntact(latestCompaction(sessionManager), original);
 	});
 
 	it("gives a side request to Claude the no-reasoning view while GPT stays active", async () => {

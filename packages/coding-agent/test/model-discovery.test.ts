@@ -11,6 +11,8 @@ import { streamOpenAICompletions } from "@linxiraos/pi-ai/providers/openai-compl
 import { streamSimple } from "@linxiraos/pi-ai/stream";
 import { buildModel } from "@linxiraos/pi-catalog/build";
 import { Effort, THINKING_EFFORTS } from "@linxiraos/pi-catalog/effort";
+import * as bundledReferences from "@linxiraos/pi-catalog/identity/bundled";
+import { buildModelReferenceIndex } from "@linxiraos/pi-catalog/identity/reference";
 import { writeModelCache } from "@linxiraos/pi-catalog/model-cache";
 import { fingerprintStaticModels } from "@linxiraos/pi-catalog/model-manager";
 import { getBundledModel, getBundledModels } from "@linxiraos/pi-catalog/models";
@@ -2848,7 +2850,7 @@ describe("ModelRegistry runtime discovery", () => {
 		});
 		const bundled = getBundledModels("openai")[0];
 		writeModelCache(
-			`${provider}:proxy-v2-${advertisedReasoning ? "" : "advertised-off-"}context-v7`,
+			`${provider}:proxy-v2-${advertisedReasoning ? "" : "advertised-off-"}context-v8`,
 			Date.now(),
 			[{ ...bundled, provider, baseUrl, id: "offline-only" }],
 			true,
@@ -3364,6 +3366,101 @@ describe("ModelRegistry runtime discovery", () => {
 		expect(maxTokensById["openai-test/output-over-context"]).toBe(8_192);
 		expect(maxTokensById["openai-test/no-limits"]).toBe(32_768);
 	});
+
+	/** Discover `vendor/host-pinned-model` as provider "custom" against one bundled reference row. */
+	async function discoverWithReference(
+		type: "openai-models-list" | "proxy",
+		referenceProvider: string,
+		compat: OpenAICompat,
+	): Promise<Model> {
+		const reference = buildModel({
+			id: "host-pinned-model",
+			name: "Host Pinned Model",
+			provider: referenceProvider,
+			api: "openai-completions",
+			baseUrl: "https://pinned-host.example/v1",
+			reasoning: true,
+			input: ["text"],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 128_000,
+			maxTokens: 16_384,
+			compat,
+		});
+		vi.spyOn(bundledReferences, "getBundledModelReferenceIndex").mockReturnValue(
+			buildModelReferenceIndex([reference]),
+		);
+		const baseUrl = type === "proxy" ? "http://127.0.0.1:9992/v1" : "http://127.0.0.1:9993/v1";
+		const fetchMock: FetchImpl = async input => {
+			if (String(input) !== `${baseUrl}/models`) throw new Error(`Unexpected URL: ${String(input)}`);
+			return Response.json({
+				data: [
+					type === "proxy"
+						? { id: "vendor/host-pinned-model", supported_endpoint_types: ["openai"] }
+						: { id: "vendor/host-pinned-model" },
+				],
+			});
+		};
+		const config: DiscoveryProviderConfig = {
+			provider: "custom",
+			api: "openai-completions",
+			baseUrl,
+			discovery: { type },
+		};
+		const ctx = { fetch: fetchMock, getBearerApiKeyResolver: async () => undefined };
+		const [model] =
+			type === "proxy" ? await discoverProxyModels(config, ctx) : await discoverOpenAIModelsList(config, ctx);
+		expect(model?.reasoning).toBe(true);
+		return model!;
+	}
+
+	/** Send one discovery-built model a request and report the `reasoning_effort` it carried. */
+	async function sentReasoningEffort(model: Model): Promise<unknown> {
+		let payload: Record<string, unknown> | undefined;
+		const fetch: FetchImpl = async (_input, init) => {
+			payload = JSON.parse(String(init?.body)) as Record<string, unknown>;
+			const chunks = [{ delta: { role: "assistant", content: "OK" } }, { finish_reason: "stop", delta: {} }];
+			const events = chunks.map(
+				choice => `data: ${JSON.stringify({ id: "chatcmpl-1", choices: [{ index: 0, ...choice }] })}`,
+			);
+			return new Response(`${events.join("\n\n")}\n\ndata: [DONE]\n\n`, {
+				headers: { "content-type": "text/event-stream" },
+			});
+		};
+		const stream = streamOpenAICompletions(
+			model as Model<"openai-completions">,
+			{ messages: [{ role: "user", content: "Reply with exactly OK.", timestamp: Date.now() }] },
+			{ apiKey: "TEST_KEY", fetch, reasoning: Effort.High },
+		);
+		await stream.result();
+		if (!payload) throw new Error("stream fixture did not make a request");
+		return payload.reasoning_effort;
+	}
+
+	// The reference row's `supportsReasoningEffort: false` is its host's contract,
+	// not the model's: a "custom" reference is the discovering host and binds it,
+	// while a gateway serving another host's model keeps its own default.
+	test.each([
+		["openai-models-list", "pinned-host", "high"],
+		["proxy", "pinned-host", "high"],
+		["openai-models-list", "custom", undefined],
+		["proxy", "custom", undefined],
+	] as const)("%s discovery from a %s reference sends %p as reasoning_effort", async (type, provider, expected) => {
+		const model = await discoverWithReference(type, provider, { supportsReasoningEffort: false });
+		expect(await sentReasoningEffort(model)).toBe(expected);
+	});
+
+	test.each([
+		["pinned-host", "high"],
+		["custom", "max"],
+	] as const)(
+		"openai-models-list discovery from a %s reference applies its reasoning-effort map only on its own host",
+		async (provider, expected) => {
+			const model = await discoverWithReference("openai-models-list", provider, {
+				reasoningEffortMap: { [Effort.High]: "max" },
+			});
+			expect(await sentReasoningEffort(model)).toBe(expected);
+		},
+	);
 
 	test("openai-models-list discovery keeps anthropic-messages providers at the 8192 default", async () => {
 		// Anthropic's stream converter sends `max_tokens` as `(model.maxTokens / 3) | 0`.

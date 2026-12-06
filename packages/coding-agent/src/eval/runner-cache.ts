@@ -9,7 +9,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { logger } from "@linxiraos/pi-utils";
+import { hasFsCode, isEnoent, logger } from "@linxiraos/pi-utils";
 import { assertOwnerPrivateDir } from "../utils/owner-private-dir";
 
 // Memoized staged path per cache directory. The value is re-validated on every
@@ -45,11 +45,41 @@ export async function stageRunnerScript(dirName: string, ext: string, script: st
 	const dir = await resolveStagingDir(dirName);
 	const hash = Bun.hash(script).toString(36);
 	const target = path.join(dir, `runner-${hash}.${ext}`);
-	if (!fs.existsSync(target)) {
-		await Bun.write(target, script);
-	}
+	if (!fs.existsSync(target)) await publishStagedFile(target, script);
 	stagedPaths.set(dirName, target);
 	return target;
+}
+
+/**
+ * Publish `content` at `target` so a concurrent reader never sees a partial
+ * file, reusing a byte-identical file another eval already published. Windows
+ * may refuse to replace a file that appeared between the existence check and
+ * the rename (`EPERM`); that file is accepted only when its bytes match, and
+ * any staging file is removed on every path.
+ */
+export async function publishStagedFile(target: string, content: string): Promise<void> {
+	const existing = await fs.promises.readFile(target, "utf8").catch(error => {
+		if (isEnoent(error)) return undefined;
+		throw error;
+	});
+	if (existing !== undefined) {
+		if (existing === content) return;
+		throw new Error(`Refusing to replace staged file ${target}: its contents differ`);
+	}
+	const staging = `${target}.${process.pid}.${crypto.randomUUID()}.tmp`;
+	await Bun.write(staging, content);
+	try {
+		await fs.promises.rename(staging, target);
+	} catch (error) {
+		// Windows may refuse to replace the file another caller just published.
+		if (process.platform !== "win32" || !hasFsCode(error, "EPERM")) throw error;
+		const published = await fs.promises.readFile(target, "utf8").catch(readError => {
+			if (!isEnoent(readError)) throw readError;
+		});
+		if (published !== content) throw error;
+	} finally {
+		await fs.promises.rm(staging, { force: true }).catch(() => {});
+	}
 }
 
 /**

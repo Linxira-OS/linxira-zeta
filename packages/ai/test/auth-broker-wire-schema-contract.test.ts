@@ -119,6 +119,7 @@ const schemaNames = [
 	"credentialRefreshResponseSchema",
 	"credentialDisableRequestSchema",
 	"credentialDisableResponseSchema",
+	"credentialDisableIfMatchesRequestSchema",
 	"disabledCredentialSummarySchema",
 	"disabledCredentialsResponseSchema",
 	"credentialBlockRequestSchema",
@@ -181,6 +182,7 @@ const validSamples: Record<SchemaName, unknown> = {
 	credentialRefreshResponseSchema: { entry: CREDENTIAL_ENTRY },
 	credentialDisableRequestSchema: {},
 	credentialDisableResponseSchema: { ok: true },
+	credentialDisableIfMatchesRequestSchema: { cause: "refresh failed", expectedData: '{"access":"a"}' },
 	disabledCredentialSummarySchema: {
 		id: 7,
 		provider: "anthropic",
@@ -218,7 +220,7 @@ function reject(schema: unknown, input: unknown): void {
 }
 
 describe("auth-broker public wire schemas", () => {
-	test("exports all 32 real callable ArkType values with canonical behavior", () => {
+	test("exports all 33 real callable ArkType values with canonical behavior", () => {
 		expect(Object.keys(wireSchemas).sort()).toEqual([...schemaNames].sort());
 		for (const name of schemaNames) {
 			const schema = wireSchemas[name];
@@ -270,6 +272,8 @@ describe("auth-broker public wire schemas", () => {
 		accept(wireSchemas.credentialDisableRequestSchema, {});
 		reject(wireSchemas.credentialDisableRequestSchema, { cause: 1 });
 		reject(wireSchemas.credentialDisableRequestSchema, { extra: true });
+		reject(wireSchemas.credentialDisableIfMatchesRequestSchema, { cause: "refresh failed" });
+		reject(wireSchemas.credentialDisableIfMatchesRequestSchema, { expectedData: "{}", extra: true });
 		reject(wireSchemas.snapshotResponseSchema, { ...SNAPSHOT, generation: 1.5 });
 		reject(wireSchemas.snapshotEntrySchema, { ...SNAPSHOT_ENTRY, id: 1.5 });
 		reject(wireSchemas.snapshotStreamEventSchema, { ...STREAM_ENTRY, kind: "snapshot" });

@@ -125,6 +125,11 @@ export function resolveSnapcompactVariant(target: ImageTokenizationTarget): stri
 	return typeof variant === "string" ? variant : undefined;
 }
 
+/** Whether the reader reads a snapcompact archive as text instead of image frames. */
+export function resolveSnapcompactTextArchive(target: ImageTokenizationTarget): boolean {
+	return resolveImageAxes(target).snapcompactTextArchive === true;
+}
+
 /**
  * Scale `size` down (never up) so its longest side is at most `maxEdge`: what a host's `image-max-edge` does to
  * an image, and how a caller sizes one to pass such a host untouched.

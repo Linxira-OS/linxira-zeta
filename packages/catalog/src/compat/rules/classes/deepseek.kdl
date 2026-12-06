@@ -95,6 +95,10 @@ class "deepseek" {
 	family "flash" {
 		revision ">=4.1 <4.2" priority=10 {
 			strip-image-input #false
+			// V4.1 Flash reads the archive's kept text far better than its frames
+			// (recall .587 -> .893, exact identifiers .300 -> .893), so it gets the
+			// same text view a model without image input reads.
+			snapcompact-text-archive #true
 		}
 	}
 	// V4.1 Flash is natively multimodal (vision encoder + projector, image-text

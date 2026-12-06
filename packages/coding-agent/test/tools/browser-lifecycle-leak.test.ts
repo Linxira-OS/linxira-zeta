@@ -26,7 +26,8 @@ import {
 	releaseTab,
 	releaseTabsForOwner,
 } from "@linxiraos/zeta/tools/browser/tab-supervisor";
-import { ToolAbortError } from "@linxiraos/zeta/tools/tool-errors";
+import { ToolAbortError, ToolError } from "@linxiraos/zeta/tools/tool-errors";
+import { rejectionOf } from "../helpers/rejection";
 import { createBrowserPrelude } from "@linxiraos/zeta/tools/browser";
 import { Settings } from "@linxiraos/zeta/config/settings";
 import type { ToolSession } from "@linxiraos/zeta/tools";
@@ -39,6 +40,29 @@ function makeSession(ownerId?: string): ToolSession {
 		getSessionSpawns: () => "*",
 		getEvalKernelOwnerId: ownerId ? () => ownerId : undefined,
 		settings: Settings.isolated({ "browser.enabled": true }),
+	};
+}
+
+function makeOwnedSession(
+	kernelOwnerId: string,
+	agentId: string,
+	agentKey: string,
+): ToolSession {
+	return {
+		cwd: "/tmp",
+		hasUI: true,
+		getSessionFile: () => null,
+		getSessionSpawns: () => "*",
+		getEvalKernelOwnerId: () => kernelOwnerId,
+		getAgentId: () => agentId,
+		getAgentSession: () => ({ instanceKey: agentKey }) as never,
+		settings: Settings.isolated({
+			"browser.enabled": true,
+			"browser.cmux": true,
+			"browser.tern": false,
+			"browser.webkit": false,
+			"browser.headless": false,
+		}),
 	};
 }
 
@@ -184,8 +208,18 @@ describe("browser lifecycle — session-scoped teardown reaps owned tabs", () =>
 		const kind = makeKind("reuse");
 		const browser = await acquireBrowser(kind, { cwd: "/tmp" });
 
-		const first = await acquireTab("reuse-tab", browser, { timeoutMs: 1_000, ownerSessionId: "session-A" });
-		const second = await acquireTab("reuse-tab", browser, { timeoutMs: 1_000, ownerSessionId: "session-B" });
+		const first = await acquireTab("reuse-tab", browser, {
+			timeoutMs: 1_000,
+			ownerSessionId: "session-A",
+			ownerAgentKey: "key-A",
+		});
+		// A subagent of the agent that opened the tab takes it over by name.
+		const second = await acquireTab("reuse-tab", browser, {
+			timeoutMs: 1_000,
+			ownerSessionId: "session-B",
+			ownerAgentKey: "key-B",
+			ancestorAgentKeys: ["key-A"],
+		});
 
 		expect(first.tab).toBe(second.tab);
 		expect(second.created).toBe(false);
@@ -228,6 +262,92 @@ describe("browser lifecycle — session-scoped teardown reaps owned tabs", () =>
 		expect(result.content).toEqual([{ type: "text", text: "Released 1 managed tab" }]);
 		expect(getTabsMapForTest().has("subagent-tab")).toBe(false);
 		expect(getTabsMapForTest().has("parent-tab")).toBe(true);
+	});
+
+	it("refuses another agent's tab under the same name and leaves it alive", async () => {
+		mockCmuxClient();
+		const browser = await acquireBrowser(makeKind("owned"), { cwd: "/tmp" });
+		const first = await acquireTab("owned-name", browser, {
+			timeoutMs: 1_000,
+			ownerSessionId: "kernel-A",
+			ownerAgentId: "Lister",
+			ownerAgentKey: "key-Lister",
+		});
+
+		const error = await rejectionOf(
+			acquireTab("owned-name", browser, {
+				timeoutMs: 1_000,
+				ownerSessionId: "kernel-B",
+				ownerAgentId: "Packer",
+				ownerAgentKey: "key-Packer",
+			}),
+		);
+		expect(error).toBeInstanceOf(ToolError);
+		expect(error).toMatchObject({
+			message: expect.stringContaining("open in another agent (Lister); open your own tab under another name"),
+		});
+		expect(getTabsMapForTest().get("owned-name")).toBe(first.tab);
+		expect(first.tab.state).toBe("alive");
+	});
+
+	it("lets a subagent reuse its ancestor's tab but not close it to reopen", async () => {
+		mockCmuxClient();
+		const browser = await acquireBrowser(makeKind("ancestor"), { cwd: "/tmp" });
+		const first = await acquireTab("ancestor-name", browser, {
+			timeoutMs: 1_000,
+			ownerSessionId: "kernel-A",
+			ownerAgentId: "Main",
+			ownerAgentKey: "key-Main",
+		});
+
+		const reuse = await acquireTab("ancestor-name", browser, {
+			timeoutMs: 1_000,
+			ownerSessionId: "kernel-B",
+			ownerAgentId: "Lister",
+			ownerAgentKey: "key-Lister",
+			ancestorAgentKeys: ["key-Main"],
+		});
+		expect(reuse.tab).toBe(first.tab);
+
+		const error = await rejectionOf(
+			acquireTab("ancestor-name", browser, {
+				timeoutMs: 1_000,
+				ownerSessionId: "kernel-B",
+				ownerAgentId: "Lister",
+				ownerAgentKey: "key-Lister",
+				ancestorAgentKeys: ["key-Main"],
+				userAgent: "probe",
+			}),
+		);
+		expect(error).toBeInstanceOf(ToolError);
+		expect(error).toMatchObject({
+			message: expect.stringContaining("descends from (Main); reopen it with the app and options it was opened with"),
+		});
+	});
+
+	it("browser.open refuses a name another agent's live tab holds", async () => {
+		mockCmuxClient();
+		const browser = await acquireBrowser(makeKind("open-owned"), { cwd: "/tmp" });
+		const first = await acquireTab("shared", browser, {
+			timeoutMs: 1_000,
+			ownerSessionId: "kernel-A",
+			ownerAgentId: "Lister",
+			ownerAgentKey: "key-Lister",
+		});
+
+		const second = makeOwnedSession("kernel-B", "Packer", "key-Packer");
+		const error = await rejectionOf(
+			createBrowserPrelude(second).invoke(
+				{ action: "open", name: "shared", app: "cmux" },
+				{ session: second, toolCallId: "test-owned-open-2" },
+			),
+		);
+		expect(error).toBeInstanceOf(ToolError);
+		expect(error).toMatchObject({
+			message: expect.stringContaining("open in another agent (Lister); open your own tab under another name"),
+		});
+		expect(getTabsMapForTest().get("shared")).toBe(first.tab);
+		expect(first.tab.state).toBe("alive");
 	});
 
 	it("browser.close({ all: true }) from a caller with no owner id releases every tab", async () => {

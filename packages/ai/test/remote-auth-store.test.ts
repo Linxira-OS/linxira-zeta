@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
 import { type } from "@linxiraos/zeta-schema";
 import { AuthStorage, REMOTE_REFRESH_SENTINEL, SqliteAuthCredentialStore } from "@linxiraos/pi-ai";
+import { serializeCredential } from "@linxiraos/pi-ai/auth/sqlite-credential-store";
 import {
 	AuthBrokerClient,
 	type AuthBrokerServerHandle,
@@ -2303,6 +2304,110 @@ describe("RemoteAuthCredentialStore + AuthStorage integration", () => {
 			expect(remoteStore.snapshot.credentials).toEqual([]);
 		} finally {
 			remoteStore.close();
+		}
+	});
+
+	/** A client that never syncs in the background, so broker-side rotations stay unseen here. */
+	async function unsyncedBrokerStore() {
+		const client = new AuthBrokerClient({ url: handle!.url, token });
+		const initial = await client.fetchSnapshot();
+		if (initial.status !== 200) throw new Error("expected snapshot");
+		const store = new RemoteAuthCredentialStore({
+			client,
+			streamSnapshots: false,
+			backgroundIdleMs: 0,
+			initialSnapshot: initial.snapshot,
+		});
+		const [row] = store.listAuthCredentials("anthropic");
+		if (!row) throw new Error("expected mirrored credential");
+		const expectedData = serializeCredential("anthropic", row.credential)!.data;
+		const disableIfMatches = vi.spyOn(client, "disableCredentialIfMatches");
+		const disable = vi.spyOn(client, "disableCredential");
+		const refreshSnapshot = vi.spyOn(store, "refreshSnapshot");
+		return { store, id: row.id, expectedData, disableIfMatches, disable, refreshSnapshot };
+	}
+
+	test("the broker refuses to disable a row a peer rotated", async () => {
+		const { store, id, expectedData, disableIfMatches, disable, refreshSnapshot } = await unsyncedBrokerStore();
+		const [row] = serverStore!.listAuthCredentials("anthropic");
+		if (row?.credential.type !== "oauth") throw new Error("expected OAuth credential");
+		serverStore!.updateAuthCredential(row.id, {
+			...row.credential,
+			access: "server-access-rotated",
+			expires: Date.now() + 3_600_000,
+		});
+		await serverStorage!.credentials.reload();
+
+		try {
+			// The client never saw the rotation, so only the broker's compare-and-set can catch it.
+			expect(store.tryDisableAuthCredentialIfMatches(id, expectedData, "refresh failed")).toBe(true);
+			expect(await disableIfMatches.mock.results[0]!.value).toBe("mismatch");
+			await refreshSnapshot.mock.results[0]!.value;
+
+			expect(disable).not.toHaveBeenCalled();
+			expect(serverStore!.listAuthCredentials("anthropic").map(entry => entry.credential)).toEqual([
+				expect.objectContaining({ access: "server-access-rotated" }),
+			]);
+			expect(store.listAuthCredentials("anthropic").map(entry => entry.credential)).toEqual([
+				expect.objectContaining({ access: "server-access-rotated", refresh: REMOTE_REFRESH_SENTINEL }),
+			]);
+		} finally {
+			store.close();
+		}
+	});
+
+	test("the broker disables a row still matching the client's snapshot", async () => {
+		const { store, id, expectedData, disableIfMatches, disable, refreshSnapshot } = await unsyncedBrokerStore();
+
+		try {
+			expect(store.tryDisableAuthCredentialIfMatches(id, expectedData, "refresh failed")).toBe(true);
+			expect(await disableIfMatches.mock.results[0]!.value).toBe("disabled");
+
+			expect(disable).not.toHaveBeenCalled();
+			expect(refreshSnapshot).not.toHaveBeenCalled();
+			expect(serverStore!.listAuthCredentials("anthropic")).toEqual([]);
+			expect(store.listAuthCredentials("anthropic")).toEqual([]);
+		} finally {
+			store.close();
+		}
+	});
+
+	test("tryDisableAuthCredentialIfMatches leaves a rotated row and disables a matching one", () => {
+		const stale = {
+			type: "oauth" as const,
+			access: "stale-access",
+			refresh: REMOTE_REFRESH_SENTINEL,
+			expires: Date.now() + 60_000,
+			accountId: "account-1",
+			email: "a@example.com",
+		};
+		const rotated = { ...stale, access: "rotated-access" };
+		const now = Date.now();
+		const client = new AuthBrokerClient({ url: "http://127.0.0.1:9", token: "unused" });
+		const store = new RemoteAuthCredentialStore({
+			client,
+			streamSnapshots: false,
+			initialSnapshot: {
+				generation: 1,
+				generatedAt: now,
+				serverNowMs: now,
+				refresher: { enabled: false, intervalMs: 0, skewMs: 0, nextSweepInMs: Number.MAX_SAFE_INTEGER },
+				credentials: [{ id: 1, provider: "anthropic", credential: rotated, identityKey: "email:a@example.com", rotatesInMs: null }],
+			},
+		});
+		const disable = vi.spyOn(client, "disableCredentialIfMatches").mockResolvedValue("disabled");
+		const expectedData = (credential: typeof stale) => serializeCredential("anthropic", credential)!.data;
+
+		try {
+			expect(store.tryDisableAuthCredentialIfMatches(1, expectedData(stale), "refresh failed")).toBe(false);
+			expect(disable).not.toHaveBeenCalled();
+			expect(store.listAuthCredentials("anthropic").map(row => row.id)).toEqual([1]);
+
+			expect(store.tryDisableAuthCredentialIfMatches(1, expectedData(rotated), "refresh failed")).toBe(true);
+			expect(disable).toHaveBeenCalledWith(1, expectedData(rotated), "refresh failed");
+			expect(store.listAuthCredentials("anthropic")).toEqual([]);
+		} finally {
+			store.close();
 		}
 	});
 });

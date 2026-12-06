@@ -275,14 +275,13 @@ export function remoteLoginSshArgs(provider: string, via: string): string[] {
 			`No known OAuth callback port for '${provider}'. Use device-code flow on the broker host directly.`,
 		);
 	}
-	const env = configurable ? `env ${BROKER_CALLBACK_PORT_ENV}=${port} ` : "";
 	return [
 		"-L",
 		`${port}:127.0.0.1:${port}`,
 		"-o",
 		"ExitOnForwardFailure=yes",
 		via,
-		`${env}${CLI_BIN_NAME} auth-broker login ${provider}`,
+		`env ${BROKER_CALLBACK_PORT_ENV}=${port} ${CLI_BIN_NAME} auth-broker login ${provider}`,
 	];
 }
 

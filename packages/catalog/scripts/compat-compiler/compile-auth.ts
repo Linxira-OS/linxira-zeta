@@ -431,6 +431,7 @@ function callback(node: KdlNodeView): CompiledCallback {
 		"redirect-uri",
 		"redirect-uri-env",
 		"port-fallback",
+		"fallback-port",
 		"manual-only",
 		"native-scheme",
 	]);
@@ -445,6 +446,11 @@ function callback(node: KdlNodeView): CompiledCallback {
 		manualOnly: propBool(node, "manual-only") ?? false,
 		nativeScheme: propBool(node, "native-scheme") ?? false,
 	};
+	const fallbackPort = propInt(node, "fallback-port");
+	if (fallbackPort !== undefined) {
+		if (fallbackPort < 1 || fallbackPort > 65_535) malformed(node, "callback fallback-port");
+		result.fallbackPort = fallbackPort;
+	}
 	const portEnv = propString(node, "port-env");
 	if (portEnv !== undefined) {
 		if (!portEnv) malformed(node);
