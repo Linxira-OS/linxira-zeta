@@ -653,7 +653,7 @@ describe("wrapLeakedThinkingStream", () => {
 				inner.push({ type: "done", reason: "stop", message: terminal });
 			});
 
-			expect(result.content).toEqual([block]);
+			expect(withoutThinkingDuration(result.content)).toEqual(withoutThinkingDuration([block]));
 			expect(events.filter(event => event.type === "thinking_delta").map(event => event.delta)).toEqual(
 				[streamed, text.slice(streamed.length)].filter(Boolean),
 			);
