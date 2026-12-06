@@ -11,6 +11,7 @@ import type { ExtensionAPI } from "@linxiraos/zeta/extensibility/extensions/type
 import { AgentSession } from "@linxiraos/zeta/session/agent-session";
 import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { SessionMemory } from "@linxiraos/zeta/session/session-memory";
 import { EventBus } from "@linxiraos/zeta/utils/event-bus";
 import { TempDir } from "@linxiraos/pi-utils";
 import { assistantMsg } from "./utilities";
@@ -523,6 +524,75 @@ describe("AgentSession.newSession boundary", () => {
 		} finally {
 			release.resolve();
 			await operation;
+		}
+	});
+
+	it("keeps answering when the new session's memory context reset fails", async () => {
+		const reset = spyOn(SessionMemory.prototype, "resetContextForNewTranscript").mockRejectedValueOnce(
+			new Error("forced memory reset failure"),
+		);
+		const { agent, session } = await createHarness();
+		try {
+			expect(await session.newSession()).toBe(true);
+			const observed: string[] = [];
+			const unsubscribe = session.subscribe(event => observed.push(event.type));
+			try {
+				agent.emitExternalEvent({ type: "message_end", message: assistantMsg("after failed reset") });
+				await session.settleInFlightMessagePersistence();
+				expect(observed).toContain("message_end");
+			} finally {
+				unsubscribe();
+			}
+		} finally {
+			reset.mockRestore();
+		}
+	});
+
+	it("reconnects after a post-commit failure so the new session keeps answering", async () => {
+		const { agent, session, sessionManager } = await createHarness();
+		const failure = new Error("forced post-commit failure");
+		const append = spyOn(sessionManager, "appendThinkingLevelChange").mockImplementation(() => {
+			throw failure;
+		});
+		try {
+			await expect(session.newSession()).rejects.toBe(failure);
+		} finally {
+			append.mockRestore();
+		}
+		const observed: string[] = [];
+		const unsubscribe = session.subscribe(event => observed.push(event.type));
+		try {
+			agent.emitExternalEvent({ type: "message_end", message: assistantMsg("after post-commit failure") });
+			await session.settleInFlightMessagePersistence();
+			expect(observed).toContain("message_end");
+		} finally {
+			unsubscribe();
+		}
+	});
+
+	it("does not reattach agent events when the session is disposed during the new-session reset", async () => {
+		const entered = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const reset = spyOn(SessionMemory.prototype, "resetContextForNewTranscript").mockImplementation(async () => {
+			entered.resolve();
+			await release.promise;
+		});
+		const { agent, session } = await createHarness();
+		try {
+			const operation = session.newSession();
+			await entered.promise;
+			session.beginDispose();
+			release.resolve();
+			await operation.catch(() => {});
+
+			const observed: string[] = [];
+			session.subscribe(event => observed.push(event.type));
+			agent.emitExternalEvent({ type: "message_end", message: assistantMsg("after dispose") });
+			await Promise.resolve();
+			expect(observed).toEqual([]);
+		} finally {
+			release.resolve();
+			reset.mockRestore();
 		}
 	});
 

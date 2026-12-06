@@ -5,8 +5,8 @@ import type { EvalDisplayOutput } from "@linxiraos/zeta/eval/types";
 import * as pyKernel from "@linxiraos/zeta/eval/py/kernel";
 import type { ToolSession } from "@linxiraos/zeta/tools";
 import { EvalTool } from "@linxiraos/zeta/tools/eval";
-import { splitEvalOutput } from "@linxiraos/zeta/tools/details/eval";
-import { OutputSink } from "@linxiraos/zeta/tools/streaming-output";
+import { MAX_STATUS_EVENTS, splitEvalOutput } from "@linxiraos/zeta/tools/details/eval";
+import { DEFAULT_MAX_BYTES, OutputSink } from "@linxiraos/zeta/tools/streaming-output";
 
 function makeSession(): ToolSession {
 	return {
@@ -18,7 +18,11 @@ function makeSession(): ToolSession {
 	};
 }
 
-function baseResult(output: string, displayOutputs: EvalDisplayOutput[] = []) {
+function baseResult(
+	output: string,
+	displayOutputs: EvalDisplayOutput[] = [],
+	overrides: Partial<{ exitCode: number | undefined; cancelled: boolean }> = {},
+) {
 	return {
 		output,
 		exitCode: 0,
@@ -30,6 +34,7 @@ function baseResult(output: string, displayOutputs: EvalDisplayOutput[] = []) {
 		outputLines: 0,
 		outputBytes: 0,
 		displayOutputs,
+		...overrides,
 	};
 }
 
@@ -174,5 +179,102 @@ describe("EvalTool printed views", () => {
 		const text = modelText(result);
 		expect(text).toContain("original 2400x1200");
 		expect(text).not.toContain(base64);
+	});
+});
+
+const OMITTED = "… earlier log() lines not shown; print() to read them";
+
+describe("EvalTool log() lines in model results", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	async function execute(
+		output: string,
+		displayOutputs: EvalDisplayOutput[] = [],
+		overrides: Partial<{ exitCode: number | undefined; cancelled: boolean }> = {},
+	) {
+		vi.spyOn(pyKernel, "checkPythonKernelAvailability").mockResolvedValue({ ok: true });
+		vi.spyOn(evalIndex.jsBackend, "execute").mockResolvedValue(
+			baseResult(output, displayOutputs, overrides) as never,
+		);
+		return new EvalTool(makeSession()).execute("display", { language: "js", code: "print(value)" });
+	}
+
+	const logged: EvalDisplayOutput[] = [
+		{ type: "status", event: { op: "log", message: "rows: 7" } },
+		{ type: "status", event: { op: "phase", title: "Scan" } },
+		{ type: "status", event: { op: "log", message: "done" } },
+	];
+
+	it("gives the model a cell's log() lines after its printed text", async () => {
+		const silent = modelText(await execute("", logged));
+		expect(silent).toMatch(/rows: 7\ndone$/);
+		expect(silent).not.toContain("Scan");
+
+		const printed = modelText(await execute("visible\n", logged));
+		expect(printed.startsWith("visible\n")).toBe(true);
+		expect(printed).toMatch(/rows: 7\ndone$/);
+
+		const cancelled = modelText(await execute("", logged, { cancelled: true, exitCode: undefined }));
+		expect(cancelled.startsWith("[aborted]\n")).toBe(true);
+		expect(cancelled).toMatch(/rows: 7\ndone$/);
+	});
+
+	it("leaves the cell card's output free of log() lines", async () => {
+		const result = await execute("visible\n", logged);
+		expect(result.details?.cells?.[0]?.output).toBe("visible");
+		expect(modelText(result)).toContain("rows: 7");
+	});
+
+	it("marks the log() lines the cell's bounded status log dropped", async () => {
+		const many: EvalDisplayOutput[] = Array.from({ length: MAX_STATUS_EVENTS + 3 }, (_, i) => ({
+			type: "status",
+			event: { op: "log", message: `line ${i}` },
+		}));
+		const lines = modelText(await execute("", many)).split("\n");
+		expect(lines[1]).toBe(OMITTED);
+		expect(lines).not.toContain("line 2");
+		expect(lines.at(-1)).toBe(`line ${MAX_STATUS_EVENTS + 2}`);
+	});
+
+	it("keeps the newest log() lines that fit the inline budget the printed text left", async () => {
+		const printed = `${"p".repeat(DEFAULT_MAX_BYTES - 2048)}\n`;
+		const huge: EvalDisplayOutput[] = [
+			{ type: "status", event: { op: "log", message: "x".repeat(DEFAULT_MAX_BYTES) } },
+			{ type: "status", event: { op: "log", message: "newest" } },
+		];
+		const text = modelText(await execute(printed, huge));
+		expect(Buffer.byteLength(text)).toBeLessThanOrEqual(DEFAULT_MAX_BYTES);
+		expect(text).toContain(`\nlog():\n${OMITTED}\nx`);
+		expect(text.endsWith("x\nnewest")).toBe(true);
+
+		// Printed whitespace the result trims away leaves the whole budget to the log lines.
+		const blank = `${" ".repeat(DEFAULT_MAX_BYTES - 16)}\n`;
+		expect(modelText(await execute(blank, [{ type: "status", event: { op: "log", message: "done" } }]))).toBe(
+			"log():\ndone",
+		);
+
+		// A sole line that fills the budget exactly is shown whole.
+		const exact = "x".repeat(DEFAULT_MAX_BYTES - "log():\n".length);
+		expect(modelText(await execute("", [{ type: "status", event: { op: "log", message: exact } }]))).toBe(
+			`log():\n${exact}`,
+		);
+
+		// Room for exactly the omission line keeps it, with no line after it.
+		const marked = `log():\n${OMITTED}`;
+		const tight = "p".repeat(DEFAULT_MAX_BYTES - 2 - Buffer.byteLength(marked));
+		expect(modelText(await execute(`${tight}\n`, huge.slice(0, 1)))).toBe(`${tight}\n\n${marked}`);
+
+		// Printed text and an exit notice that leave no room for the omission line leave the log lines out.
+		const full = `${"p".repeat(DEFAULT_MAX_BYTES - 40)}\n`;
+		const failed = modelText(await execute(full, huge, { exitCode: 1 }));
+		expect(Buffer.byteLength(failed)).toBeLessThanOrEqual(DEFAULT_MAX_BYTES);
+		expect(failed).not.toContain("log()");
+	});
+
+	it("still answers (no output) for a cell whose only events are not log() lines", async () => {
+		const result = await execute("", [{ type: "status", event: { op: "phase", title: "Scan" } }]);
+		expect(modelText(result)).toBe("(no output)");
 	});
 });

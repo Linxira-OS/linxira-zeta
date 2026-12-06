@@ -2326,6 +2326,7 @@ mod tests {
 	use tempfile::TempDir;
 
 	use super::*;
+	use crate::types::CommitOptions;
 
 	// Diff oracles pass `--no-ext-diff`: a developer's `diff.external` (e.g.
 	// difftastic) would otherwise replace git's patch with its own output.
@@ -2387,6 +2388,70 @@ mod tests {
 	fn reset(path: &Path) {
 		git(path, &["reset", "--hard", "-q", "HEAD"]);
 		git(path, &["clean", "-fdq"]);
+	}
+
+	#[test]
+	fn selective_commit_keeps_an_independently_staged_rename_target() {
+		let add = "diff --git a/new.txt b/new.txt\nnew file mode 100644\n--- /dev/null\n+++ \
+		           b/new.txt\n@@ -0,0 +1 @@\n+committed\n";
+		let delete_old = "diff --git a/old.txt b/old.txt\ndeleted file mode 100644\n--- \
+		                  a/old.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-original\n";
+		let delete_other = "diff --git a/other.txt b/other.txt\ndeleted file mode 100644\n--- \
+		                    a/other.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-original\n";
+		let rename = "diff --git a/old.txt b/moved.txt\nsimilarity index 100%\nrename from \
+		              old.txt\nrename to moved.txt\n";
+		for (label, source_patch, second_source, second_destination) in [
+			("unique move", delete_old.to_owned(), false, false),
+			("rename elsewhere", rename.to_owned(), false, false),
+			("two sources", format!("{delete_old}{delete_other}"), true, false),
+			("two destinations", delete_old.to_owned(), false, true),
+		] {
+			let mut files = vec![("old.txt", b"original\n".as_slice())];
+			if second_source {
+				files.push(("other.txt", b"original\n"));
+			}
+			let temp = init(&files);
+			let root = temp.path();
+			git(root, &["mv", "old.txt", "new.txt"]);
+			if second_source {
+				git(root, &["rm", "other.txt"]);
+			}
+			if second_destination {
+				fs::write(root.join("moved.txt"), b"original\n").expect("write second destination");
+				git(root, &["add", "moved.txt"]);
+			}
+			let repository = repo(root);
+			let index = root.join(".git").join("selection.index");
+			let selection = format!("{source_patch}{add}");
+			let expected_head = git(root, &["rev-parse", "HEAD"]).trim().to_owned();
+			repository
+				.read_tree("HEAD", Some(&index))
+				.expect("seed private index");
+			repository
+				.apply_patch(&selection, &ApplyOptions {
+					cached: true,
+					index_path: Some(index.clone()),
+					..Default::default()
+				})
+				.expect("apply selection");
+			let (_, notes) = repository
+				.commit_reconciled(
+					"selective commit",
+					&CommitOptions {
+						index_path: Some(index),
+						expected_head: Some(expected_head),
+						no_verify: true,
+						..Default::default()
+					},
+					&selection,
+				)
+				.unwrap_or_else(|error| panic!("{label}: {error}"));
+			assert_eq!(git(root, &["show", "HEAD:new.txt"]), "committed\n", "{label}");
+			// The independently staged rename target keeps its own content and is
+			// reported.
+			assert_eq!(git(root, &["show", ":new.txt"]), "original\n", "{label}");
+			assert!(notes.iter().any(|note| note.starts_with("new.txt:")), "{label}: {notes:?}");
+		}
 	}
 
 	#[test]
