@@ -69,12 +69,14 @@ workflows: it cannot be mirrored on the Linux Gitea runner, and it has no
 release path to verify.
 
 - **Runner/scope:** `macos-15` (stock GitHub-hosted Apple silicon) →
-  `bun-install` → `bazel-cache` → `//:natives-darwin-arm64` (host Xcode
-  toolchain) → Bun addon runtime smoke → narrow native/desktop tests that need
-  no TCC/AX → artifact-only `zetacode` CLI. x64 is deferred to a second
-  `macos-15-intel` leg; Apple Foundation Models bridge verification is deferred
-  to the upstream self-hosted Xcode 27 runner (the stock image lacks Swift 6.4
-  + the macOS 27 SDK), so neither is a red condition in this lane.
+  `bun-install` → pinned bazelisk (downloaded to `RUNNER_TEMP` and SHA-256
+  checked; the macOS image's preinstall is not trusted) → `bazel-cache` →
+  `//:natives-darwin-arm64` (host Xcode toolchain) → Bun addon runtime smoke →
+  narrow native/desktop tests that need no TCC/AX → artifact-only `zetacode`
+  CLI. x64 is deferred to a second `macos-15-intel` leg; Apple Foundation Models
+  bridge verification is deferred to the upstream self-hosted Xcode 27 runner
+  (the stock image lacks Swift 6.4 + the macOS 27 SDK), so neither is a red
+  condition in this lane.
 - **Trigger:** `main` push paths that touch native/Bazel/Rust/desktop inputs,
   plus `workflow_dispatch`. Docs-only pushes never run it.
 - **Non-publishing rule:** `contents: read` only; no repository secrets, no

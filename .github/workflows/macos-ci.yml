@@ -92,6 +92,47 @@ jobs:
       steps:
          - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
          - uses: ./.github/actions/bun-install
+         # scripts/bazel-natives.ts resolves bazelisk/bazel from PATH. The
+         # Linux CI image ships bazelisk, but GitHub's macOS images are not a
+         # guaranteed source; install a pinned, checksummed release here so the
+         # addon build never depends on the image's mutable tool set. The
+         # checksums are the release assets' published sha256 digests for
+         # v1.31.0 (arm64 and x86_64 are both carried for a future x64 leg).
+         - name: Setup pinned bazelisk
+           env:
+              BAZELISK_VERSION: v1.31.0
+           run: |
+              set -euo pipefail
+              case "$(uname -m)" in
+                arm64)
+                  asset=bazelisk-darwin-arm64
+                  sha=c3e737c6728970d967a9b0a06d1314fe1b829224f13ffc2360b9b97dae8db0d8
+                  ;;
+                x86_64)
+                  asset=bazelisk-darwin-amd64
+                  sha=27d346ae674aed387a9b6b8f3b6ebd2aca43af9cf0f751b9544def0c95aeda67
+                  ;;
+                *)
+                  echo "::error::unsupported macOS architecture: $(uname -m)"
+                  exit 1
+                  ;;
+              esac
+              dir="$RUNNER_TEMP/macos-ci-bazelisk"
+              mkdir -p "$dir"
+              dest="$dir/bazelisk"
+              if [ ! -x "$dest" ]; then
+                tmp="$dest.tmp.$$"
+                curl -fsSL --retry 3 --retry-delay 2 \
+                  -o "$tmp" \
+                  "https://github.com/bazelbuild/bazelisk/releases/download/${BAZELISK_VERSION}/${asset}"
+                printf '%s  %s\n' "$sha" "$tmp" | shasum -a 256 -c -
+                chmod +x "$tmp"
+                mv "$tmp" "$dest"
+              fi
+              echo "$dir" >> "$GITHUB_PATH"
+              # Fail here, not in the addon build, if the binary cannot run or
+              # the pinned Bazel release is unreachable.
+              "$dest" --version
          - name: Build darwin-arm64 native addon (bazel)
            uses: ./.github/actions/bazel-natives
            with:

@@ -34,6 +34,7 @@ interface Step {
 	uses?: unknown;
 	run?: unknown;
 	with?: Record<string, unknown>;
+	env?: Record<string, unknown>;
 	[key: string]: unknown;
 }
 
@@ -66,7 +67,7 @@ function scalars(value: unknown): string[] {
 }
 
 const stepText = jobIds
-	.flatMap(jobId => (jobs[jobId].steps ?? []).flatMap(step => [step.uses, step.run, step.with]))
+	.flatMap(jobId => (jobs[jobId].steps ?? []).flatMap(step => [step.uses, step.run, step.with, step.env]))
 	.flatMap(scalars)
 	.join("\n");
 
@@ -152,6 +153,21 @@ describe("macOS CI lane stays non-publishing", () => {
 		expect(stepText).toContain("bun-runtime-smoke.ts");
 		expect(stepText).toContain("ci:release:build-binaries");
 		expect(stepText).toContain("check-release-artifact.ts");
+
+		// The macOS image is not a guaranteed bazelisk source; the lane must
+		// install a pinned, checksummed one before the Bazel action runs.
+		const steps = jobIds.flatMap(jobId => jobs[jobId].steps ?? []);
+		const setupIndex = steps.findIndex(step => scalars(step.run).join("\n").includes("bazelisk-darwin"));
+		const buildIndex = steps.findIndex(step => scalars(step.uses).includes("./.github/actions/bazel-natives"));
+		expect(setupIndex).toBeGreaterThanOrEqual(0);
+		expect(buildIndex).toBeGreaterThan(setupIndex);
+		const setup = steps[setupIndex];
+		const setupRun = scalars(setup.run).join("\n");
+		expect(String(setup.env?.BAZELISK_VERSION)).toMatch(/^v\d+\.\d+\.\d+$/);
+		expect(setupRun).toContain("shasum -a 256 -c");
+		expect(setupRun).toContain("https://github.com/bazelbuild/bazelisk/releases/download/");
+		expect(setupRun).toContain("GITHUB_PATH");
+		expect((setupRun.match(/\b[0-9a-f]{64}\b/g) ?? []).length).toBeGreaterThanOrEqual(2);
 
 		const uploads = jobIds
 			.flatMap(jobId => jobs[jobId].steps ?? [])
