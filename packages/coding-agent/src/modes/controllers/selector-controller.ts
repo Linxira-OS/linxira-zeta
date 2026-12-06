@@ -176,7 +176,6 @@ import { cfgCycleOrder, cfgDisabledProviders, cfgModelRoleStorage } from "../../
 import { cfgDefaultThinkingLevel, cfgRetryFallbackChains, cfgSessionWorktreeScope } from "../../session/settings";
 import { cfgTreeFilterMode } from "../settings";
 import { cfgTaskAgentModelOverrides } from "../../task/settings";
-import { previewTheme } from "../../ui/theme/service";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { listThemes } from "@linxiraos/pi-tui/theme/loader";
 
@@ -477,9 +476,6 @@ export class SelectorController {
 											);
 										}
 									}
-								},
-								onThemePreview: async themeName => {
-									await previewTheme(themeName);
 								},
 								onStatusLinePreview: preview => this.ctx.statusLine.previewSettings(statusLinePreview(preview)),
 								getStatusLinePreview: () => this.#statusLinePreviewSpans(),

@@ -80,9 +80,7 @@ pickerSuite({
 	mount(caseName) {
 		const [current, themes] = caseName === "theme" ? ["light", THEMES] : ["x", []];
 		return {
-			view: () => (
-				<ThemeSelector current={current} themes={themes} onSelect={noop} onCancel={noop} onPreview={noop} />
-			),
+			view: () => <ThemeSelector current={current} themes={themes} onSelect={noop} onCancel={noop} />,
 			steps: listSteps(true),
 		};
 	},
