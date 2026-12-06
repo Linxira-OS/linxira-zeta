@@ -84,8 +84,11 @@ function writeAndObserveLiveSettings(id: string): WeakRef<Settings> {
 	return new WeakRef(session.settings);
 }
 
-/** Runs `AGENT_ID` to a finished keep-alive state; `release` drops the mock's session-bound recordings. */
-async function runKeptAliveSubagent(): Promise<{ release(): void; close(): void }> {
+/**
+ * Runs `AGENT_ID` to a finished keep-alive state; `release` drops the mock's session-bound recordings.
+ * `offline` runs under `models.offline`, which installs a dispatch-model guard on the session spec.
+ */
+async function runKeptAliveSubagent(opts: { offline?: boolean } = {}): Promise<{ release(): void; close(): void }> {
 	// Under the isolated HOME: project discovery walks up from cwd and stops at os.homedir(). On Windows
 	// os.tmpdir() lives under the real home, so a cwd outside the fake HOME would walk into the real
 	// ~/.zeta and load the developer's installed plugins as project plugins.
@@ -128,10 +131,12 @@ async function runKeptAliveSubagent(): Promise<{ release(): void; close(): void 
 				"todo.reminders": false,
 				"advisor.enabled": false,
 				modelRoles: { default: "mock/mock-model" },
+				...(opts.offline ? { "models.offline": true } : {}),
 			}),
 			enableLsp: false,
 			enableMCP: false,
 			enableIrc: false,
+			...(opts.offline ? { parentActiveProvider: "mock" } : {}),
 		});
 		expect(result.exitCode).toBe(0);
 	} catch (error) {
@@ -148,22 +153,29 @@ async function runKeptAliveSubagent(): Promise<{ release(): void; close(): void 
 	};
 }
 
-it("releases a parked keep-alive subagent's session while the agent stays revivable", async () => {
-	const run = await runKeptAliveSubagent();
-	try {
-		const sessionRef = weakRefToLiveSession(AGENT_ID);
-		await AgentLifecycleManager.global().park(AGENT_ID);
-		expect(AgentRegistry.global().get(AGENT_ID)).toMatchObject({ status: "parked", session: null });
-		expect(AgentLifecycleManager.global().has(AGENT_ID)).toBe(true);
+it.each([
+	{ name: "default", offline: false },
+	{ name: "models.offline dispatch guard", offline: true },
+])(
+	"releases a parked keep-alive subagent's session while the agent stays revivable ($name)",
+	async ({ offline }) => {
+		const run = await runKeptAliveSubagent({ offline });
+		try {
+			const sessionRef = weakRefToLiveSession(AGENT_ID);
+			await AgentLifecycleManager.global().park(AGENT_ID);
+			expect(AgentRegistry.global().get(AGENT_ID)).toMatchObject({ status: "parked", session: null });
+			expect(AgentLifecycleManager.global().has(AGENT_ID)).toBe(true);
 
-		run.release();
-		expect(await collected(sessionRef, COLLECT_DEADLINE_MS)).toBe(true);
-		// Still adopted after collection: the release did not come from dropping the reviver.
-		expect(AgentLifecycleManager.global().has(AGENT_ID)).toBe(true);
-	} finally {
-		run.close();
-	}
-}, 30_000);
+			run.release();
+			expect(await collected(sessionRef, COLLECT_DEADLINE_MS)).toBe(true);
+			// Still adopted after collection: the release did not come from dropping the reviver.
+			expect(AgentLifecycleManager.global().has(AGENT_ID)).toBe(true);
+		} finally {
+			run.close();
+		}
+	},
+	30_000,
+);
 
 it("parks without retaining the run's settings overlay and revives with the settings it wrote", async () => {
 	const run = await runKeptAliveSubagent();
