@@ -1099,6 +1099,7 @@ mod tests {
             panel_index: 0,
             terminal_width: 60,
             terminal_height: 12,
+            border_left_x: None,
             border_right_x: None,
             border_bottom_y: None,
         };

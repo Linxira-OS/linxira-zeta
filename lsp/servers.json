@@ -71,14 +71,7 @@
 			"command": "docker-language-server",
 			"args": ["start", "--stdio"],
 			"fileTypes": [".dockerfile", "Dockerfile"],
-			"rootMarkers": [
-				"Dockerfile",
-				"compose.yaml",
-				"compose.yml",
-				"docker-compose.yml",
-				"docker-compose.yaml",
-				".dockerignore"
-			],
+			"rootMarkers": ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"],
 			"languages": ["dockercompose", "dockerfile"],
 			"candidates": [
 				{
@@ -435,7 +428,7 @@
 			"command": "terraform-ls",
 			"args": ["serve"],
 			"fileTypes": [".tf", ".tfvars"],
-			"rootMarkers": [".terraform", ".terraform.lock.hcl", "terraform.tfstate", "*.tf"],
+			"rootMarkers": [".terraform.lock.hcl", ".terraform"],
 			"languages": ["terraform", "terraform-vars"]
 		},
 		"texlab": {
