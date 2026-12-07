@@ -36,14 +36,13 @@ function rgb(hex: string): [number, number, number] {
 
 function surface(theme: ZetaTheme): Record<string, string> {
 	const color = (key: string) => resolveColor(theme, theme.colors[key] ?? "");
-	const light = theme.name === "light";
 	return {
 		bg: theme.terminal.background,
 		fg: theme.terminal.foreground,
 		accented_bg: theme.export.cardBg ?? theme.export.infoBg ?? theme.terminal.background,
 		accented_fg: color("accent"),
 		selected_bg: color("selectedBg"),
-		selected_fg: light ? theme.terminal.foreground : theme.terminal.foreground,
+		selected_fg: theme.terminal.foreground,
 		disabled: color("dim"),
 		success: color("success"),
 		warning: color("warning"),
