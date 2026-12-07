@@ -3087,7 +3087,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (this.#vibeModeState?.enabled) throw new Error("Exit vibe mode first.");
 
 		const previousTools = this.getEnabledToolNames().filter(name => name !== "goal");
-		const goalTools = [...new Set([...previousTools, "goal"])];
+		// Goal turns are autonomous; ask would block forever because ask.timeout
+		// defaults to disabled. The pre-goal interview still has ask.
+		const goalTools = [...new Set([...previousTools.filter(name => name !== "ask"), "goal"])];
 		this.#goalModePreviousTools = previousTools;
 		const state = options.resume
 			? await this.goalRuntime.resumeGoal()

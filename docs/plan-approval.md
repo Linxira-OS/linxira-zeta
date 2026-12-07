@@ -63,8 +63,10 @@ the synthetic prompt, not after the first turn.
 
 While the goal is active, after every turn that ends without the goal being
 completed the host starts a **hidden continuation turn** (the
-`goal-continuation` prompt; not rendered in the transcript). Continuation stops
-on its own when:
+`goal-continuation` prompt; not rendered in the transcript). Goal turns are
+autonomous: `ask` is removed from the active toolset and refused at execution;
+the agent resolves preference gaps with evidence and a stated conservative
+default instead of waiting for the user. Continuation stops on its own when:
 
 - the agent completes the goal (`goal` tool, `op: "complete"`) — goal mode exits
   and the `goal` tool is removed from the active set;

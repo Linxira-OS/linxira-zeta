@@ -180,6 +180,27 @@ describe("AskTool form dialog", () => {
 		expect(timeouts).toEqual([undefined, 30_000, undefined]);
 	});
 
+	it("refuses to ask while goal mode is autonomous", async () => {
+		const goalState = {
+			enabled: true as const,
+			mode: "active" as const,
+			goal: {
+				id: "goal-1",
+				objective: "Ship the release",
+				status: "active" as const,
+				tokensUsed: 0,
+				timeUsedSeconds: 0,
+				createdAt: 1,
+				updatedAt: 1,
+			},
+		};
+		const tool = new AskTool(createSession({ getGoalModeState: () => goalState }));
+
+		await expect(
+			tool.execute("goal-ask", { html: DB_FORM }, undefined, undefined, createContext({})),
+		).rejects.toThrow("Goal mode is autonomous");
+	});
+
 	it("reports a timed-out submission as the form's current values", async () => {
 		const notes = [
 			{ name: "store", question: "Session store", option: "SQLite", value: "sqlite", text: "no service needed" },

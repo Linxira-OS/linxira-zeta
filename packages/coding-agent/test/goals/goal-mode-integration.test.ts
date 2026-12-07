@@ -16,6 +16,7 @@ import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { BUILTIN_MODE_SLASH_COMMANDS } from "@linxiraos/zeta/slash-commands/builtin-modes";
 import { executeBuiltinSlashCommand } from "@linxiraos/zeta/slash-commands/builtin-registry";
 import { createTools, type Tool, type ToolSession } from "@linxiraos/zeta/tools";
+import { AskTool } from "@linxiraos/zeta/tools/ask";
 import type { TodoPhase } from "@linxiraos/zeta/tools/details/todo";
 import { TempDir } from "@linxiraos/pi-utils";
 import { initTheme } from "../../src/ui/theme/service";
@@ -233,6 +234,23 @@ describe("InteractiveMode goal mode integration", () => {
 		expect(harness.mode.goalModeEnabled).toBe(false);
 		expect(harness.mode.goalModePaused).toBe(true);
 		expect(harness.session.getGoalModeState()?.goal.status).toBe("paused");
+		expect(await toolNamesFor(harness)).not.toContain("goal");
+	});
+
+	it("removes ask from the TUI goal roster and restores it on pause", async () => {
+		harness.toolSession.hasUI = true;
+		harness.toolSession.canPromptUser = true;
+		harness.toolRegistry.set("ask", new AskTool(harness.toolSession) as unknown as Tool);
+		await harness.session.setActiveToolsByName(["read", "ask"]);
+		expect(await toolNamesFor(harness)).toContain("ask");
+
+		await harness.mode.handleGoalModeCommand("Ship the release");
+		expect(await toolNamesFor(harness)).toContain("goal");
+		expect(await toolNamesFor(harness)).not.toContain("ask");
+
+		vi.spyOn(harness.mode, "showHookSelector").mockResolvedValue("Pause");
+		await harness.mode.handleGoalModeCommand();
+		expect(await toolNamesFor(harness)).toContain("ask");
 		expect(await toolNamesFor(harness)).not.toContain("goal");
 	});
 

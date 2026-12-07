@@ -168,7 +168,7 @@ describe("RPC goal command", () => {
 		});
 
 		let goalState: GoalModeState | undefined;
-		let tools: string[] = ["read"];
+		let tools: string[] = ["read", "ask"];
 		const session = {
 			settings: Settings.isolated({ "goal.continuationModes": [] }),
 			sessionManager: {
@@ -231,8 +231,10 @@ describe("RPC goal command", () => {
 		const toolNames = (): string[] => [...tools];
 
 		expect(toolNames()).not.toContain("goaltest_late_tool");
+		expect(toolNames()).toContain("ask");
 		await controller.handle({ op: "create", objective: "keep the late tool" });
 		expect(toolNames()).toContain("goal");
+		expect(toolNames()).not.toContain("ask");
 		expect(toolNames()).not.toContain("goaltest_late_tool");
 
 		// A deferred extension enables its tool only after goal entry.
@@ -242,6 +244,7 @@ describe("RPC goal command", () => {
 
 		await controller.handle({ op: "pause" });
 		expect(toolNames()).toContain("goaltest_late_tool");
+		expect(toolNames()).toContain("ask");
 		expect(toolNames()).not.toContain("goal");
 
 		await controller.handle({ op: "resume" });
@@ -674,6 +677,25 @@ describe("RpcGoalController continuation gate", () => {
 		// Host input re-arms it; the next yield continues exactly once.
 		controller.observe(hostInput);
 		controller.observe(agentEnd);
+		controller.observe(agentEnd);
+		await nextMacrotask();
+		expect(admitted).toEqual(["goal-continuation"]);
+	});
+
+	test("does not admit a continuation while a run is open on background work", async () => {
+		const admitted: string[] = [];
+		const { session, controller } = fakeSession(async customType => {
+			admitted.push(customType);
+			return true;
+		});
+
+		session.isRunActive = true;
+		controller.observe(agentEnd);
+		await nextMacrotask();
+		expect(admitted).toEqual([]);
+
+		session.isRunActive = false;
+		controller.observe(hostInput);
 		controller.observe(agentEnd);
 		await nextMacrotask();
 		expect(admitted).toEqual(["goal-continuation"]);

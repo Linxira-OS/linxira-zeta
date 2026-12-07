@@ -12,6 +12,16 @@ Budget:
 - Tokens remaining: {{remainingTokens}}
 - Time used: {{timeUsedSeconds}} seconds
 
+## Autonomy
+
+The user may be away. NEVER call `ask` or end the turn waiting for user input.
+Resolve decisions from code, config, docs, history, and conventions. If a
+preference is ambiguous, choose the conservative/standard option, state the
+assumption in the final report, and continue. If an action truly needs live
+user consent, credentials, or an unavailable external state, leave only that
+action undone, continue independent work, and report the blocker. Do not ask a
+question in prose either.
+
 `goal` tool:
 
 - `goal({op:"get"})`: current goal and budget state.
