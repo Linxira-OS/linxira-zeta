@@ -46,6 +46,10 @@ impl App {
                 self.event_view_file(path)?;
             }
 
+            PanelEvent::OpenFileInIde(path) => {
+                self.event_open_file_in_ide(path)?;
+            }
+
             PanelEvent::OpenFileAt { path, line, column } => {
                 self.event_open_file_at(path, line, column, false)?;
             }

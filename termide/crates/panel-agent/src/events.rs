@@ -472,6 +472,10 @@ impl AgentPanel {
                 // context fill stays as it is.
                 self.count_spent(&termide_agent_core::Spending::of_result(&result));
                 if let Some(path) = changed_file(&result) {
+                    if report_artifact(&path) {
+                        self.pending_events
+                            .push(PanelEvent::OpenFileInIde(path.clone()));
+                    }
                     self.pending_events
                         .push(PanelEvent::FileChangedOnDisk(path));
                 }
@@ -988,6 +992,33 @@ impl AgentPanel {
             events.push(PanelEvent::NeedsRedraw);
         }
         events
+    }
+}
+
+/// Whether a written file is the user-facing report a tool produced. The
+/// name is the contract the security report producers already use
+/// (`report.md` / `report.html`); other Markdown stays a normal edit.
+fn report_artifact(path: &std::path::Path) -> bool {
+    path.file_stem()
+        .and_then(|stem| stem.to_str())
+        .is_some_and(|stem| stem.eq_ignore_ascii_case("report"))
+        && path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "md" | "html" | "mmd"))
+}
+
+#[cfg(test)]
+mod report_artifact_tests {
+    use super::report_artifact;
+    use std::path::Path;
+
+    #[test]
+    fn only_named_report_documents_open_themselves() {
+        assert!(report_artifact(Path::new("/tmp/report.md")));
+        assert!(report_artifact(Path::new("/tmp/REPORT.HTML")));
+        assert!(!report_artifact(Path::new("/tmp/notes.md")));
+        assert!(!report_artifact(Path::new("/tmp/report.txt")));
     }
 }
 

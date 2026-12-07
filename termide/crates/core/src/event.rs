@@ -623,6 +623,10 @@ pub enum PanelEvent {
     /// Open a file in view-only mode (read-only)
     ViewFile(PathBuf),
 
+    /// Open a user-facing report artifact in the standard IDE tab strip.
+    /// The app falls back to the plain editor when no IDE page is open.
+    OpenFileInIde(PathBuf),
+
     /// Open a file at specific location (for go-to-definition)
     OpenFileAt {
         path: PathBuf,

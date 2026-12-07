@@ -27,6 +27,23 @@ impl App {
         Ok(())
     }
 
+    /// Open a report artifact in the IDE page when one is open. Without an
+    /// IDE page this falls back to the normal editor, so the artifact is
+    /// never silently dropped.
+    pub(super) fn event_open_file_in_ide(&mut self, file_path: PathBuf) -> Result<()> {
+        for (group_idx, group) in self.layout_manager.panel_groups.iter_mut().enumerate() {
+            for (panel_idx, panel) in group.panels_mut().iter_mut().enumerate() {
+                if let Some(page) = panel.downcast_mut::<termide_panel_ide::IdePage>() {
+                    page.open(file_path);
+                    self.layout_manager.focus = group_idx;
+                    group.set_expanded(panel_idx);
+                    return Ok(());
+                }
+            }
+        }
+        self.event_open_file(file_path)
+    }
+
     /// Handle OpenFileAt event - open file in editor at specific location (for go-to-definition).
     /// `utf16` marks `column` as an LSP `character`, in UTF-16 code units.
     pub(super) fn event_open_file_at(
