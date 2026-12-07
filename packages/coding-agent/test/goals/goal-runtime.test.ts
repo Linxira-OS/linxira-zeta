@@ -339,6 +339,8 @@ describe("goal runtime", () => {
 		expect(renderTrustedObjective(objective)).toBe("<objective>\nFix &lt;root&gt;&amp;keep&gt;safe\n</objective>");
 		expect(prompt).toContain("Fix &lt;root&gt;&amp;keep&gt;safe");
 		expect(prompt).not.toContain(objective);
+		expect(prompt).toContain("NEVER call `ask`");
+		expect(renderGoalPrompt("continuation", goal)).toContain("NEVER call `ask`");
 	});
 
 	it("escapeXmlText escapes only the XML-significant trio and leaves other characters untouched", () => {

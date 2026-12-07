@@ -503,6 +503,11 @@ export class AskTool implements AgentTool<typeof askSchema, AskToolDetails> {
 		_onUpdate?: AgentToolUpdateCallback<AskToolDetails>,
 		context?: AgentToolContext,
 	): Promise<AgentToolResult<AskToolDetails>> {
+		if (this.session.getGoalModeState?.()?.enabled) {
+			throw new ToolError(
+				"Goal mode is autonomous: do not ask the user. Decide from evidence, choose the conservative default, state the assumption, and continue.",
+			);
+		}
 		// Headless fallback
 		if (!context?.hasUI || !context.ui) {
 			// A headless fork (`/tan`) keeps `ask` advertised only to share the parent's

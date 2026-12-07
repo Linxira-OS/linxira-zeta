@@ -371,6 +371,7 @@ import { hasNativeJudge } from "../judgment";
 import { setTableCharts } from "../session/transcript/table-chart";
 import {
 	cfgArchiveEnabled,
+	cfgAskEnabled,
 	cfgCommitEnabled,
 	cfgComputerEnabled,
 	cfgRatchetEnabled,
@@ -1347,6 +1348,8 @@ export class InteractiveMode implements InteractiveModeContext {
 	#planModePreviousToolPresentation: { enabled: string[]; mounted: string[]; registered: string[] } | undefined;
 	/** True while goal mode owns the `goal` tool in the live roster; exit strips only that tool. */
 	#goalToolAddedByMode = false;
+	/** True while goal mode removed `ask`; exit restores it when still enabled. */
+	#askRemovedByMode = false;
 	// True from `/guided-goal` kickoff until the interview ends: a goal record
 	// appears, a turn makes tool calls (the interview itself is tool-free, so
 	// tool use means it was abandoned for real work), the kickoff fails, or the
@@ -5019,10 +5022,16 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.goalModePaused = restored?.enabled !== true && restored?.goal.status === "paused";
 			// sdk.ts excludes "goal" from the initial active tool set unconditionally.
 			// Re-add it now so the agent can call resume, complete, or drop on this goal.
+			// An active goal is autonomous, so keep ask out; a paused goal may ask.
+			this.#askRemovedByMode = false;
 			if (restored?.goal) {
 				const enabledTools = this.session.getEnabledToolNames();
+				const askRemoved = restored.enabled === true && enabledTools.includes("ask");
+				this.#askRemovedByMode = askRemoved;
 				if (!enabledTools.includes("goal")) this.#goalToolAddedByMode = true;
-				await this.session.setActiveToolsByName([...new Set([...enabledTools, "goal"])]);
+				await this.session.setActiveToolsByName([
+					...new Set([...(askRemoved ? enabledTools.filter(name => name !== "ask") : enabledTools), "goal"]),
+				]);
 			}
 			this.#updateGoalModeStatus();
 			return;
@@ -5409,7 +5418,9 @@ export class InteractiveMode implements InteractiveModeContext {
 			return;
 		}
 		const enabledTools = this.session.getEnabledToolNames();
-		const goalTools = [...new Set([...enabledTools, "goal"])];
+		// Goal turns are autonomous; ask would block because ask.timeout defaults
+		// to disabled. The pre-goal interview still has ask.
+		const goalTools = [...new Set([...enabledTools.filter(name => name !== "ask"), "goal"])];
 		const ownedGoalTool = this.#goalToolAddedByMode;
 		if (!enabledTools.includes("goal")) this.#goalToolAddedByMode = true;
 		let state: GoalModeState | undefined;
@@ -5436,6 +5447,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.goalModePaused = false;
 		this.session.setGoalModeState(state);
 		this.goalModeEnabled = true;
+		this.#askRemovedByMode = enabledTools.includes("ask");
 		this.#resetGoalContinuationSuppression();
 		this.#updateGoalModeStatus();
 		if (this.session.isStreaming) {
@@ -5448,10 +5460,15 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	/** Undo only goal mode's own tool change; tools registered or enabled after entry stay live. */
 	async #removeGoalToolPreservingRoster(): Promise<void> {
-		if (!this.#goalToolAddedByMode) return;
+		const askedToolRemoved = this.#askRemovedByMode;
+		this.#askRemovedByMode = false;
+		if (!this.#goalToolAddedByMode && !askedToolRemoved) return;
 		const liveTools = this.session.getEnabledToolNames();
-		if (liveTools.includes("goal")) {
-			await this.session.setActiveToolsByName(liveTools.filter(name => name !== "goal"));
+		const next = new Set(liveTools);
+		if (this.#goalToolAddedByMode) next.delete("goal");
+		if (askedToolRemoved && cfgAskEnabled.get(this.session.settings)) next.add("ask");
+		if (next.size !== liveTools.length || [...next].some((name, index) => name !== liveTools[index])) {
+			await this.session.setActiveToolsByName([...next]);
 		}
 	}
 

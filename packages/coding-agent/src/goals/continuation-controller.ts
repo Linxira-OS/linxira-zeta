@@ -10,6 +10,7 @@
  */
 import type { Goal } from "../tools/details/goal";
 import { logger } from "@linxiraos/pi-utils";
+import { cfgAskEnabled } from "../tools/settings";
 import { cfgGoalContinuationModes, cfgGoalEnabled } from "./settings";
 import { type GoalModeState, goalContinuationActivity, goalFromModeData } from "./state";
 import type { AgentSession, AgentSessionEvent } from "../session/agent-session";
@@ -46,6 +47,7 @@ export type RpcGoalSession = Pick<
 	| "promptCustomMessage"
 	| "waitForIdle"
 	| "isStreaming"
+	| "isRunActive"
 	| "isDisposed"
 	| "isSessionTransitioning"
 	| "hasAdmittedSubmission"
@@ -57,6 +59,8 @@ export class RpcGoalController {
 	readonly #continuationMode: string;
 	/** Whether goal mode added `goal` to the live roster; exit strips only that tool. */
 	#goalToolAddedByMode = false;
+	/** Whether goal mode removed `ask`; exit restores it when still enabled. */
+	#askRemovedByMode = false;
 	/** Continuation turns submitted whose run has not reached its `agent_end`. */
 	#pendingContinuationTurns = 0;
 	#previousContinuationActivity: string | undefined;
@@ -292,7 +296,8 @@ export class RpcGoalController {
 		const enabledTools = this.#session.getEnabledToolNames();
 		const state = await start();
 		this.#goalToolAddedByMode = !enabledTools.includes("goal");
-		await this.#session.setActiveToolsByName([...new Set([...enabledTools, "goal"])]);
+		this.#askRemovedByMode = enabledTools.includes("ask");
+		await this.#session.setActiveToolsByName([...new Set([...enabledTools.filter(name => name !== "ask"), "goal"])]);
 		this.#session.setGoalModeState(state);
 		this.#resetContinuation();
 		if (this.#session.isStreaming) {
@@ -305,12 +310,17 @@ export class RpcGoalController {
 	/** Undo only goal mode's own tool change, preserving the live roster. Idempotent. */
 	async #exit(): Promise<void> {
 		const ownedGoalTool = this.#goalToolAddedByMode;
+		const askedToolRemoved = this.#askRemovedByMode;
 		this.#goalToolAddedByMode = false;
+		this.#askRemovedByMode = false;
 		this.#resetContinuation();
-		if (ownedGoalTool) {
+		if (ownedGoalTool || askedToolRemoved) {
 			const liveTools = this.#session.getEnabledToolNames();
-			if (liveTools.includes("goal")) {
-				await this.#session.setActiveToolsByName(liveTools.filter(name => name !== "goal"));
+			const next = new Set(liveTools);
+			if (ownedGoalTool) next.delete("goal");
+			if (askedToolRemoved && cfgAskEnabled.get(this.#session.settings)) next.add("ask");
+			if (next.size !== liveTools.length || [...next].some((name, index) => name !== liveTools[index])) {
+				await this.#session.setActiveToolsByName([...next]);
 			}
 		}
 	}
@@ -466,8 +476,12 @@ export class RpcGoalController {
 			}
 			this.#continuationScheduled = false;
 			const session = this.#session;
+			// An open run counts even while it is paused on background jobs or
+			// subagents and nothing streams: it still ends with its own agent_end,
+			// which counts the turn off and schedules the next continuation.
 			const idle =
 				!session.isStreaming &&
+				!session.isRunActive &&
 				!session.hasAdmittedSubmission &&
 				session.queuedMessageCount === 0 &&
 				!session.isSessionTransitioning;

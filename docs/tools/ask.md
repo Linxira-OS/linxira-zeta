@@ -36,7 +36,7 @@ The form is plain semantic HTML. Controls: `<input type="radio">` (one-of), `typ
 
 ## Flow
 
-1. Registration requires `ask.enabled` and `AskTool.createIf()` requires `session.canPromptUser ?? session.hasUI` (or a headless fork advertising `ask`).
+1. Registration requires `ask.enabled` and `AskTool.createIf()` requires `session.canPromptUser ?? session.hasUI` (or a headless fork advertising `ask`). Goal mode never exposes `ask`: it is filtered from the active toolset and `execute()` refuses while a goal is active, so an unattended goal cannot block on a form.
 2. `execute()` requires `context.hasUI` and `context.ui`. Without them a headless fork gets a `ToolError` telling its model to put open questions in its final answer; any other session aborts the context and throws `ToolAbortError("Ask tool requires interactive mode")`.
 3. The form is parsed. A form without a named control returns an error text result rather than throwing.
 4. It reads `ask.timeout` (seconds; `0` disables) and disables the timeout entirely while plan mode is enabled.

@@ -744,6 +744,15 @@ async function buildBuiltinToolPlan(
 			: undefined;
 	const goalEnabled = cfgGoalEnabled.get(session.settings);
 	const goalModeActive = !restrictToolNames && goalEnabled && session.getGoalModeState?.()?.enabled === true;
+	// Goal mode is autonomous: a blocking question would park the turn forever
+	// (ask.timeout defaults to disabled). Keep ask for the pre-goal interview,
+	// but never expose it while a goal is active.
+	const goalModeBlocksAsk = (): boolean =>
+		!restrictToolNames && goalEnabled && session.getGoalModeState?.()?.enabled === true;
+	if (goalModeBlocksAsk() && requestedTools) {
+		const askIndex = requestedTools.indexOf("ask");
+		if (askIndex >= 0) requestedTools.splice(askIndex, 1);
+	}
 	const externalThinkingActive =
 		cfgExternalThinking.get(session.settings) && supportsExternalThinking(session.getActiveModel?.());
 	if (goalModeActive && requestedTools && !requestedTools.includes("goal")) {
@@ -876,7 +885,7 @@ async function buildBuiltinToolPlan(
 		if (name === "web_search") return cfgWebSearchEnabled.get(session.settings);
 		if (name === "security_scan") return cfgSecurityEnabled.get(session.settings);
 		if (name === "think") return externalThinkingActive;
-		if (name === "ask") return cfgAskEnabled.get(session.settings);
+		if (name === "ask") return !goalModeBlocksAsk() && cfgAskEnabled.get(session.settings);
 		if (name === "context_notes" || name === "new_context")
 			return cfgCompactionExperimentalContextManagement.get(session.settings);
 		if (name === "checkpoint" || name === "rewind")
@@ -935,7 +944,7 @@ async function buildBuiltinToolPlan(
 		initialAutoFind === undefined || cfgFindEnabled.get(session.settings) !== "auto"
 			? isToolAllowed
 			: (name: string) => (name === "find" ? initialAutoFind : isToolAllowed(name));
-	const names = requestedTools?.filter(
+	const candidates = requestedTools?.filter(
 		name => (name in BUILTIN_TOOLS || name in HIDDEN_TOOLS) && isAllowedForCreation(name),
 	) ?? [
 		...Object.keys(BUILTIN_TOOLS).filter(isAllowedForCreation),
@@ -943,6 +952,7 @@ async function buildBuiltinToolPlan(
 		...(includeYield ? ["yield"] : []),
 		...(goalModeActive ? ["goal"] : []),
 	];
+	const names = candidates.filter(name => name !== "ask" || !goalModeBlocksAsk());
 	return { requestedTools, names, isAllowed: isToolAllowed };
 }
 

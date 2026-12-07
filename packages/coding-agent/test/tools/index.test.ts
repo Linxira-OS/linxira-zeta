@@ -325,6 +325,23 @@ describe("createTools", () => {
 		expect(names).toEqual(["read", "goal"]);
 	});
 
+	it("never exposes ask while a goal is active", async () => {
+		const session = createTestSession({
+			hasUI: true,
+			canPromptUser: true,
+			settings: createSettingsWithOverrides({
+				"ask.enabled": true,
+				"goal.enabled": true,
+			}),
+			getGoalModeState: () => createActiveGoalState(),
+		});
+
+		const tools = await createTools(session, ["read", "ask"]);
+		const names = tools.map(t => t.name);
+
+		expect(names).toEqual(["read", "goal"]);
+	});
+
 	it("presents report_issue top-level when Auto-QA is on and bash is not requested", async () => {
 		const session = createTestSession({ settings: Settings.isolated({ "dev.autoqa": true }) });
 		const tools = await createTools(session, ["read"]);
