@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -105,6 +105,10 @@ type PendingRequests = Arc<Mutex<Pending>>;
 /// on quit and project close, on the UI thread.
 const SHUTDOWN_REPLY_TIMEOUT: Duration = Duration::from_secs(1);
 const EXIT_TIMEOUT: Duration = Duration::from_secs(1);
+/// How long shutdown waits after the process exits for the reader thread to
+/// drain what the pipe still holds, so a last diagnostics notification is
+/// forwarded before the server is marked stopped.
+const READER_DRAIN_GRACE: Duration = Duration::from_millis(500);
 
 /// LSP server instance
 pub struct LspServer {
@@ -124,6 +128,8 @@ pub struct LspServer {
     active_progress: Arc<Mutex<HashSet<String>>>,
     /// Documents with diagnostics from this server
     published: Published,
+    /// Set by the reader thread once its pipe is drained.
+    reader_done: Arc<AtomicBool>,
 }
 
 impl LspServer {
@@ -183,7 +189,9 @@ impl LspServer {
         // Reader thread - receives messages from server. Neither it nor the
         // writer is joined: a grandchild still holding the server's stdout
         // would keep the reader blocked past the server's own exit.
+        let reader_done = Arc::new(AtomicBool::new(false));
         {
+            let reader_done = reader_done.clone();
             let pending = pending.clone();
             let status = status.clone();
             let capabilities = capabilities.clone();
@@ -204,6 +212,7 @@ impl LspServer {
             };
             thread::spawn(move || {
                 Self::reader_loop(stdout, connection, inbound);
+                reader_done.store(true, Ordering::Release);
             });
         }
 
@@ -216,6 +225,7 @@ impl LspServer {
             capabilities,
             active_progress,
             published,
+            reader_done,
         };
 
         // Send initialize request
@@ -712,6 +722,14 @@ impl LspServer {
                     break;
                 }
             }
+        }
+
+        // Let the reader forward what the pipe still held: the process is
+        // reaped, but its last notification may not have been parsed yet.
+        // Bounded because a grandchild can keep the pipe open past the exit.
+        let drained = Instant::now() + READER_DRAIN_GRACE;
+        while !self.reader_done.load(Ordering::Acquire) && Instant::now() < drained {
+            thread::sleep(Duration::from_millis(5));
         }
 
         // Under the lock the reader forwards diagnostics with, so none of
