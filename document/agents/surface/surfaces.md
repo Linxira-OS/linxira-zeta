@@ -32,5 +32,9 @@ Zeta 有三个产品入口；`zetacode serve` 是它们共享的 headless backen
 
 - `terminal/` 是独立工具链，不入根 workspace、根 lockfile 或根 CI。
 - `packages/stats` 保持独立。
-- 旧 GUI / 外壳仅归档，不构建、不发布、不被产品 import。
+- `retired/zetawork/`、`desktop/`、`retired/web-app/`、`retired/web-ui/` 已放弃：
+  它们不是 `zetacode`、`zetaide`、Zeta Terminal、MyGo、TSP host/renderer 或
+  `zeta-pages`，不构建、不发布、不被产品 import、不进入 CI。原工作负载见
+  [`document/archived-surfaces.md`](../../archived-surfaces.md)；只使用这四个路径名。
+- Zeta Terminal 的前端替换目标是 MyGo；MyGo 不属于上述归档产物，也不替代 `zetaide`。
 - `zetacode serve` 里的 `studio-host` 是后端 API 基建；不是产品面。

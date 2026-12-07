@@ -40,7 +40,7 @@ invites another sync attempt.
    own release tags (`termide/VENDOR.md`).
 4. **Pi / Pi Web** remain semantic port sources; **OMP Web** remains a frozen
    snapshot. None of them is a merge source.
-5. **README and the backport ledger follow this matrix.** A future browser
+5. **README and the manual implementation ledger follow this matrix.** A future browser
    surface, if ever approved, is built on Zeta's TSP / `studio-host` contract,
    not on a new OMP Studio fork.
 
@@ -67,5 +67,5 @@ invites another sync attempt.
 - [README — Built on](../../README.md)
 - [Wave fork policy](../../terminal/ZETA-FORK.md)
 - [TermIDE vendor record](../../termide/VENDOR.md)
-- [Upstream backport ledger](../upstream-backports.md)
+- [Upstream manual implementation ledger](../upstream-manual-implementations.md)
 - [Third-party notices](../../THIRD-PARTY-NOTICES.txt)

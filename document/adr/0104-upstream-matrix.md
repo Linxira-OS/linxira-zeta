@@ -55,7 +55,7 @@ Use one policy per upstream, not one policy for all:
 
 Every intake still follows [0103](0103-freeze-19-2-and-fork-presentation.md):
 PR-level provenance, tests, ledger, and no user-profile access. The upstream
-matrix is recorded in `document/upstream-backports.md`; a backport names the
+matrix is recorded in `document/upstream-manual-implementations.md`; a backport names the
 upstream it belongs to.
 
 ## Consequences
@@ -86,5 +86,5 @@ upstream it belongs to.
 - [README — Built on](../../README.md)
 - [Ownership and attribution](../../rep-docs/ownership.md)
 - [Third-party notices](../../THIRD-PARTY-NOTICES.txt)
-- [Upstream backport ledger](../upstream-backports.md)
+- [Upstream manual implementation ledger](../upstream-manual-implementations.md)
 - [TermIDE vendor record](../../termide/VENDOR.md)

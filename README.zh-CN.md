@@ -303,7 +303,7 @@ v19.4 及以后不是同步目标。原因是架构性的：上游后来的 prom
 Zeta 保留这些层，不承诺与后续 OMP 版本 API 兼容。
 
 安全、数据丢失和 provider/session 兼容性修复仍可以按单个 PR 回移，并带上上游测试，
-记录在 [`document/upstream-backports.md`](./document/upstream-backports.md)。这不等于
+记录在 [`document/upstream-manual-implementations.md`](./document/upstream-manual-implementations.md)。这不等于
 重新开启整树同步。决策记录见
 [ADR-0108](./document/adr/0108-omp-19-3-product-fork.md)。
 

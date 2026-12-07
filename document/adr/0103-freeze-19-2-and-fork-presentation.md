@@ -3,7 +3,7 @@
 - **Status:** Superseded
 - **Date:** 2026-11-28
 - **Deciders:** Zeta owner
-- **Links:** [0108](0108-omp-19-3-product-fork.md) (moves the freeze baseline to 19.3.0), [0005](0005-adr-and-release-traceability.md), [0100](0100-terminal-product-line-work-studio-retirement.md), [upstream sync ledger](../upstream-sync.md), [backport ledger](../upstream-backports.md)
+- **Links:** [0108](0108-omp-19-3-product-fork.md) (moves the freeze baseline to 19.3.0), [0005](0005-adr-and-release-traceability.md), [0100](0100-terminal-product-line-work-studio-retirement.md), [upstream sync ledger](../upstream-sync.md), [manual implementation ledger](../upstream-manual-implementations.md)
 
 ## Context
 
@@ -59,7 +59,7 @@ layer.
    backport step.
 5. **Enforcement.** A backport lands on a short-lived `backport/<topic>` branch
    from `main`, runs the targeted contract tests plus `bun check`, and updates
-   `document/upstream-backports.md`. The Zeta feature ledger and behavior tests
+   `document/upstream-manual-implementations.md`. The Zeta feature ledger and behavior tests
    (`tracking`, Team gate, Runtime pages, `/cd`, resume hierarchy, TSP
    hello/open/frame/ack) are merge-gate inputs: deleting a feature or its test
    is a red build, not a silent regression.
@@ -92,6 +92,6 @@ layer.
 ## Links
 
 - [Upstream sync ledger](../upstream-sync.md)
-- [Backport ledger](../upstream-backports.md)
+- [Manual implementation ledger](../upstream-manual-implementations.md)
 - [TSP host](../../terminal/frontend/app/view/term/tsp/host.ts)
 - [Feature audit evidence](../requirements-ledger.md)

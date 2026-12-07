@@ -1,16 +1,32 @@
-# Upstream backport ledger (post-19.3)
+# Upstream manual implementation ledger (post-19.3)
 
-Policy: [ADR-0108](adr/0108-omp-19-3-product-fork.md), which supersedes the 19.2.x
-freeze in [ADR-0103](adr/0103-freeze-19-2-and-fork-presentation.md), and
-[ADR-0105](adr/0105-tsp-open-implementation.md). The runtime tree is fixed at OMP
+This is **not** an upstream pull, patch, or merge ledger. Upstream is a
+read-only reference; every behavior below is written manually in Zeta-owned
+files and proved by Zeta tests.
+
+Policy: [ADR-0115](adr/0115-upstream-reference-manual-implementation.md), which
+replaces the earlier “PR-level backport” intake wording; [ADR-0108](adr/0108-omp-19-3-product-fork.md)
+fixes the product line at OMP v19.3.0, and [ADR-0105](adr/0105-tsp-open-implementation.md)
+owns the TSP contract. The runtime tree is fixed at OMP
 **v19.3.0**. It is the last full upstream tree and it will not move again.
-`omp-upstream/main` and v19.4+ tags are not merge sources.
+`omp-upstream/main` and v19.4+ tags are not sources.
 
-**Owner ruling 2026-12-06:** upstream PRs are **references only**. Never fetch
-`refs/pull/*`, never cherry-pick, rebase, `git am`, or merge an upstream commit.
-Read the upstream tag/code/release note, then implement the behavior manually in
-Zeta with our own tests. Upstream PR numbers in this file are locators, not
-instructions to apply a patch.
+**Owner ruling 2026-12-06:** upstream PRs, commits, files, diffs, and tests are
+**references only**. Never fetch/clone/checkout upstream into this repository;
+never `refs/pull/*`, cherry-pick, rebase, `git am`, apply, merge, or copy a file
+as a code input. Read the upstream tag/source/release note, then implement the
+behavior manually in Zeta with our own tests. Upstream PR/issue numbers in this
+file are locators, not instructions to apply a patch.
+
+## Integration is Zeta-only
+
+1. Create a short-lived Zeta branch from `main`.
+2. Write the behavior in Zeta-owned source and add Zeta tests.
+3. Run the targeted tests, then `bun check`; review the diff.
+4. Integrate that Zeta branch into local `main` with a normal Zeta branch merge
+   or fast-forward. This is a merge of our own commits only.
+5. Push `main` normally. No upstream commit ever enters Zeta's history or becomes
+   an ancestor; no upstream code migration occurs at any step.
 
 ## Upstream matrix
 
@@ -44,10 +60,16 @@ the protocol (ADR-0105).
 
 ## Allowed lanes
 
-- Model/catalog data (`models.json`, `rules.json`, provider catalogs).
-- Provider/auth/security fixes with their tests.
+Only self-contained behavior fixes in these lanes, manually implemented with
+Zeta tests:
+
+- Provider/auth/security fixes.
 - Session/format compatibility fixes.
-- Self-contained bug fixes that do not touch the Zeta presentation stack.
+- Data-loss fixes.
+- Other self-contained bug fixes that do not touch the Zeta presentation stack.
+
+No upstream model/catalog data, product features, prompt-engine changes, or
+presentation code are input.
 
 ## Forbidden lanes
 
@@ -57,7 +79,8 @@ the protocol (ADR-0105).
   `packages/coding-agent/src/modes/**`
 - The Zeta Terminal TSP host/renderer (`terminal/frontend/app/view/term/tsp/**`)
 
-Port an idea from those files semantically. Never apply an upstream patch there.
+Implement the behavior manually in Zeta-owned files. Never apply an upstream
+patch there.
 
 ## Upstream product convergence (2026-12-01 probe)
 
@@ -79,8 +102,9 @@ Terminal + Linux suite, not the protocol alone.
    Cite the upstream tag plus PR/issue number only as a locator; never fetch the
    PR ref or apply its patch.
 2. Implement manually on a short-lived Zeta-owned branch named `fix/omp-<topic>`
-   or `feat/omp-<topic>` from `main`. Do not use `backport/*` branches.
-3. Write or adapt Zeta tests for the behavior. A missing or skipped test is red.
+   or `feat/omp-<topic>` from `main`.
+3. Write Zeta tests for the behavior; do not import an upstream test file as
+   code. A missing or skipped test is red.
 4. Run the targeted tests plus `bun check`; record the exact commands/results here.
 5. Never read, copy, rewrite or delete the user profile (`C:\Users\...`,
    `~/.zeta`, credentials, sessions, local settings). Intake touches repository

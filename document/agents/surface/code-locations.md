@@ -28,5 +28,7 @@
 
 ## 归档
 
-`retired/web-app/`、`desktop/`、`retired/web-ui/`、`retired/zetawork/` 只作归档参考，
-不构建、不发布、不作为产品 import 源。不要在这些目录里新增产品代码。
+`retired/zetawork/`、`desktop/`、`retired/web-app/`、`retired/web-ui/` 已放弃，
+只作历史与恢复参考；它们不是 `zetacode`、`zetaide`、Zeta Terminal、MyGo、TSP
+host/renderer 或 `zeta-pages`，不构建、不发布、不作为产品 import 源。不要在这些
+目录里新增产品代码。原工作负载见 [`document/archived-surfaces.md`](../../archived-surfaces.md)。
