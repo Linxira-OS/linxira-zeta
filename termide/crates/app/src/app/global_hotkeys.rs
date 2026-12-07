@@ -455,6 +455,7 @@ impl App {
             "new_file_manager" => self.handle_new_file_manager()?,
             "new_terminal" => self.handle_new_terminal()?,
             "new_editor" => self.handle_new_editor()?,
+            "new_document" => self.handle_new_document()?,
             "new_journal" => self.handle_new_journal()?,
             "open_help" => self.handle_new_help()?,
             // As its key and the menu do: the settings window.

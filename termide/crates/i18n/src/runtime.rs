@@ -381,6 +381,7 @@ impl Translation for RuntimeTranslation {
         help_section_git_log,
         help_desc_new_file_manager,
         help_desc_new_editor,
+        help_desc_new_document,
         help_desc_new_journal,
         help_desc_open_preferences,
         help_desc_open_projects,
