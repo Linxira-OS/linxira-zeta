@@ -88,28 +88,20 @@ describe("resource links in assistant replies", () => {
 		await fs.rm(tempDir, { recursive: true, force: true });
 	});
 
-	it("expands labeled, reference, and table links to real local and spill files", async () => {
-		const localFile = path.join(tempDir, "local", "reviewed findings#.json");
-		const artifactFile = path.join(tempDir, "local", "42.log");
-		await Bun.write(localFile, '{"reviewed":true}');
-		await Bun.write(artifactFile, "artifact output");
+	it("keeps local:// scratch out of clickable links", async () => {
+		await Bun.write(path.join(tempDir, "local", "reviewed findings#.json"), '{"reviewed":true}');
+		await Bun.write(path.join(tempDir, "local", "42.log"), "artifact output");
 		const href = "local://reviewed%20findings%23.json";
-		const text = [
-			`[Reviewed findings](${href})`,
-			"",
-			"| Report |",
-			"| --- |",
-			"| [Artifact][output] |",
-			"",
-			"[output]: local://42.log",
-		].join("\n");
+		const text = [`[Reviewed findings](${href})`, "", "[output]: local://42.log"].join("\n");
 		const targets = await replyLinkTargets(text, { localProtocolOptions: { getArtifactsDir: () => tempDir } });
-		const localUri = url.pathToFileURL(await fs.realpath(localFile)).href;
-		const artifactUri = url.pathToFileURL(await fs.realpath(artifactFile)).href;
-		expect(Object.fromEntries(targets)).toEqual({ [href]: localUri, "local://42.log": artifactUri });
-		const rendered = linked(text, targets);
-		expect(rendered).toContain(`[Reviewed findings](${localUri})`);
-		expect(rendered).toContain(`[output]: ${artifactUri}`);
+		expect([...targets]).toEqual([]);
+		expect(linked(text, targets)).toBe(text);
+	});
+
+	it("shows that local:// stays linkable for sandbox roots but not for the UI", () => {
+		const local = new LocalProtocolHandler().spec;
+		expect(local.linkable).toBe(true);
+		expect(local.uiLinkable).toBe(false);
 	});
 
 	it("links ordinary paths against the session cwd while preserving source anchors", async () => {
@@ -168,20 +160,16 @@ describe("resource links in assistant replies", () => {
 		expect(linked(text, targets)).toBe(text);
 	});
 
-	it("pins identical local links to their calling sessions", async () => {
+	it("never exposes a session's local root through a reply link", async () => {
 		const text = "[Report](local://report.json)";
-		const outputs: string[] = [];
 		for (const session of ["a", "b"]) {
 			const artifactsDir = path.join(tempDir, session);
-			const file = path.join(artifactsDir, "local", "report.json");
-			await Bun.write(file, session);
+			await Bun.write(path.join(artifactsDir, "local", "report.json"), session);
 			const targets = await replyLinkTargets(text, {
 				localProtocolOptions: { getArtifactsDir: () => artifactsDir },
 			});
-			const output = linked(text, targets);
-			expect(output).toBe(`[Report](${url.pathToFileURL(await fs.realpath(file)).href})`);
-			outputs.push(output);
+			expect([...targets]).toEqual([]);
+			expect(linked(text, targets)).toBe(text);
 		}
-		expect(outputs[0]).not.toBe(outputs[1]);
 	});
 });

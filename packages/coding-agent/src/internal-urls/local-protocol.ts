@@ -476,6 +476,7 @@ export class LocalProtocolHandler implements ProtocolHandler {
 		unspilledPages: true,
 		pathAuthority: true,
 		linkable: true,
+		uiLinkable: false,
 		imageQuestion: true,
 		singleSlashAlias: true,
 		write: { via: "file", payload: "text", scope: "sandbox", tier: () => "read" },
