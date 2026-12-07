@@ -31,11 +31,7 @@ function resolveColor(theme: ZetaTheme, value: string): string {
 
 function rgb(hex: string): [number, number, number] {
 	if (!/^#[0-9a-f]{6}$/i.test(hex)) throw new Error(`not a six-digit hex colour: ${hex}`);
-	return [1, 3, 5].map(index => Number.parseInt(hex.slice(index, index + 2), 16)) as [
-		number,
-		number,
-		number,
-	];
+	return [1, 3, 5].map(index => Number.parseInt(hex.slice(index, index + 2), 16)) as [number, number, number];
 }
 
 function surface(theme: ZetaTheme): Record<string, string> {
@@ -72,7 +68,9 @@ function toml(theme: ZetaTheme): string {
 
 mkdirSync(OUT, { recursive: true });
 for (const name of ["dark", "light"] as const) {
-	const theme = JSON.parse(readFileSync(join(ROOT, "packages", "tui", "src", "theme", "data", `${name}.json`), "utf8")) as ZetaTheme;
+	const theme = JSON.parse(
+		readFileSync(join(ROOT, "packages", "tui", "src", "theme", "data", `${name}.json`), "utf8"),
+	) as ZetaTheme;
 	writeFileSync(join(OUT, `zeta-${name}.toml`), toml(theme));
 }
 console.log(`wrote ${join(OUT, "zeta-dark.toml")} and ${join(OUT, "zeta-light.toml")}`);
