@@ -22,8 +22,12 @@ export async function resolveMarkdownLinkHrefs(
 		if (!href || /[\x00-\x1f\x7f]/.test(href) || /^(?:#|\?|\/\/)/.test(href)) continue;
 		const scheme = extractUriScheme(href);
 		// Rendering must not fetch remote resources or materialize secrets:
-		// only linkable schemes locate locally and cheaply.
-		if (!scheme || scheme === "file" || (router.spec(scheme)?.linkable && router.canHandle(href))) {
+		// only linkable schemes locate locally and cheaply. `uiLinkable` lets a
+		// sandbox scheme keep locating for write-root validation while its
+		// model scratch stays out of clicks (`local://`).
+		const spec = scheme ? router.spec(scheme) : undefined;
+		const uiLinkable = spec?.linkable === true && spec.uiLinkable !== false;
+		if (!scheme || scheme === "file" || (uiLinkable && router.canHandle(href))) {
 			urls.add(href);
 		}
 	}
