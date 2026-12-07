@@ -6,8 +6,8 @@ use std::sync::Arc;
 use super::super::App;
 use termide_ui_render::{
     TOOLS_SUBMENU_AGENT, TOOLS_SUBMENU_DIAGNOSTICS, TOOLS_SUBMENU_EDITOR, TOOLS_SUBMENU_FILES,
-    TOOLS_SUBMENU_GIT_LOG, TOOLS_SUBMENU_GIT_STATUS, TOOLS_SUBMENU_JOURNAL, TOOLS_SUBMENU_OPEN,
-    TOOLS_SUBMENU_OPERATIONS, TOOLS_SUBMENU_OUTLINE, TOOLS_SUBMENU_SEPARATOR,
+    TOOLS_SUBMENU_GIT_LOG, TOOLS_SUBMENU_GIT_STATUS, TOOLS_SUBMENU_IDE, TOOLS_SUBMENU_JOURNAL,
+    TOOLS_SUBMENU_OPEN, TOOLS_SUBMENU_OPERATIONS, TOOLS_SUBMENU_OUTLINE, TOOLS_SUBMENU_SEPARATOR,
     TOOLS_SUBMENU_TERMINAL,
 };
 
@@ -126,6 +126,10 @@ impl App {
             TOOLS_SUBMENU_EDITOR => {
                 self.state.close_menu();
                 self.handle_new_editor()?;
+            }
+            TOOLS_SUBMENU_IDE => {
+                self.state.close_menu();
+                self.handle_open_ide()?;
             }
             TOOLS_SUBMENU_GIT_STATUS => {
                 self.state.close_menu();

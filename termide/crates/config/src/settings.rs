@@ -1915,9 +1915,9 @@ mod ai_settings_tests {
     #[test]
     fn the_old_default_theme_name_reads_as_the_default_theme() {
         let theme = |text: &str| toml::from_str::<Config>(text).unwrap().general.theme;
-        assert_eq!(theme("[general]\ntheme = \"default\"\n"), "windows-xp");
+        assert_eq!(theme("[general]\ntheme = \"default\"\n"), "zeta-dark");
         assert_eq!(theme("[general]\ntheme = \"dracula\"\n"), "dracula");
-        assert_eq!(theme(""), "windows-xp");
+        assert_eq!(theme(""), "zeta-dark");
     }
 
     /// However the file spells the provider, every check sees one name: a

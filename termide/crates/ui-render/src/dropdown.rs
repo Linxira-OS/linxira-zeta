@@ -571,6 +571,7 @@ pub fn get_tools_items(kb: Option<&termide_config::GlobalKeybindings>) -> Vec<Dr
             .with_shortcut(shortcut("terminal")),
         DropdownItem::new(t.tools_files(), "files").with_shortcut(shortcut("files")),
         DropdownItem::new(t.tools_editor(), "editor").with_shortcut(shortcut("editor")),
+        DropdownItem::new(t.tools_ide(), "ide").with_shortcut(shortcut("ide")),
         DropdownItem::new(t.tools_git_status(), "git_status").with_shortcut(shortcut("git_status")),
         DropdownItem::new(t.tools_git_log(), "git_log").with_shortcut(shortcut("git_log")),
         DropdownItem::new(t.tools_journal(), "journal").with_shortcut(shortcut("journal")),
@@ -583,7 +584,7 @@ pub fn get_tools_items(kb: Option<&termide_config::GlobalKeybindings>) -> Vec<Dr
 }
 
 /// Number of items in Tools submenu (including the separator row).
-pub const TOOLS_SUBMENU_ITEM_COUNT: usize = 12;
+pub const TOOLS_SUBMENU_ITEM_COUNT: usize = 13;
 
 /// Index of the (non-selectable) separator row in the Tools submenu.
 pub const TOOLS_SUBMENU_SEPARATOR: usize = 1;
@@ -593,13 +594,14 @@ pub const TOOLS_SUBMENU_OPEN: usize = 0;
 pub const TOOLS_SUBMENU_TERMINAL: usize = 2;
 pub const TOOLS_SUBMENU_FILES: usize = 3;
 pub const TOOLS_SUBMENU_EDITOR: usize = 4;
-pub const TOOLS_SUBMENU_GIT_STATUS: usize = 5;
-pub const TOOLS_SUBMENU_GIT_LOG: usize = 6;
-pub const TOOLS_SUBMENU_JOURNAL: usize = 7;
-pub const TOOLS_SUBMENU_DIAGNOSTICS: usize = 8;
-pub const TOOLS_SUBMENU_OPERATIONS: usize = 9;
-pub const TOOLS_SUBMENU_OUTLINE: usize = 10;
-pub const TOOLS_SUBMENU_AGENT: usize = 11;
+pub const TOOLS_SUBMENU_IDE: usize = 5;
+pub const TOOLS_SUBMENU_GIT_STATUS: usize = 6;
+pub const TOOLS_SUBMENU_GIT_LOG: usize = 7;
+pub const TOOLS_SUBMENU_JOURNAL: usize = 8;
+pub const TOOLS_SUBMENU_DIAGNOSTICS: usize = 9;
+pub const TOOLS_SUBMENU_OPERATIONS: usize = 10;
+pub const TOOLS_SUBMENU_OUTLINE: usize = 11;
+pub const TOOLS_SUBMENU_AGENT: usize = 12;
 
 /// Get shell picker submenu items from discovered shells.
 ///
@@ -640,6 +642,7 @@ pub fn menu_shortcut(kb: &termide_config::GlobalKeybindings, key: &str) -> Optio
         "terminal" => &kb.new_terminal,
         "files" => &kb.new_file_manager,
         "editor" => &kb.new_editor,
+        "ide" => &kb.open_ide,
         "git_status" => &kb.open_git_status,
         "git_log" => &kb.open_git_log,
         "journal" => &kb.new_journal,
@@ -1479,6 +1482,7 @@ mod menu_shortcut_tests {
             (TOOLS_SUBMENU_TERMINAL, "terminal"),
             (TOOLS_SUBMENU_FILES, "files"),
             (TOOLS_SUBMENU_EDITOR, "editor"),
+            (TOOLS_SUBMENU_IDE, "ide"),
             (TOOLS_SUBMENU_GIT_STATUS, "git_status"),
             (TOOLS_SUBMENU_GIT_LOG, "git_log"),
             (TOOLS_SUBMENU_JOURNAL, "journal"),

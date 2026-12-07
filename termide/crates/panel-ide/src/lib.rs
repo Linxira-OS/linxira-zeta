@@ -500,7 +500,7 @@ impl IdePage {
         };
         self.open_preview(
             Box::new(JsonPanel::from_path(path)),
-            "JSON · readonly · Esc back",
+            termide_i18n::t().ide_json_hint(),
         );
     }
 
@@ -513,7 +513,7 @@ impl IdePage {
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
         self.open_preview(
             Box::new(TodoPanel::new(root)),
-            "TODO · Enter opens · Esc back",
+            termide_i18n::t().ide_todo_hint(),
         );
     }
 
@@ -618,7 +618,7 @@ impl IdePage {
                         }
                         (None, None) => Box::new(GitDiffPanel::new(repo_path)),
                     };
-                    self.open_preview(panel, "diff · Esc back to the editor");
+                    self.open_preview(panel, termide_i18n::t().ide_diff_hint());
                     rest.push(PanelEvent::NeedsRedraw);
                 }
                 other => rest.push(other),
@@ -724,10 +724,11 @@ impl Panel for IdePage {
             }
             if box_rows == 1 && self.view == LeftView::Changes {
                 let row = layout.git.y + layout.git.height - 1;
+                let t = termide_i18n::t();
                 let text = if self.commit.active {
-                    format!("Commit: {}", self.commit.text)
+                    format!("{} {}", t.ide_commit_label(), self.commit.text)
                 } else {
-                    "Commit: (Ctrl+Enter to write a message)".to_owned()
+                    t.ide_commit_placeholder().to_owned()
                 };
                 let ink = if self.commit.active {
                     ctx.theme.selection_fg
@@ -961,9 +962,10 @@ impl Panel for IdePage {
     }
 
     fn context_menu_items(&self) -> Vec<(String, String)> {
+        let t = termide_i18n::t();
         vec![
-            ("JSON viewer".to_owned(), "ide-json".to_owned()),
-            ("TODO scanner".to_owned(), "ide-todo".to_owned()),
+            (t.ide_json_viewer().to_owned(), "ide-json".to_owned()),
+            (t.ide_todo_scanner().to_owned(), "ide-todo".to_owned()),
         ]
     }
 
@@ -1000,7 +1002,7 @@ impl Panel for IdePage {
             }
         }
         vec![StatusSegment {
-            text: "Ln 1, Col 1".to_owned(),
+            text: termide_i18n::t().ide_status_placeholder().to_owned(),
             kind: SegmentKind::Label,
             action: None,
         }]

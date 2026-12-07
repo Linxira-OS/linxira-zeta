@@ -83,6 +83,16 @@ pub trait Translation: Send + Sync {
     // Operations panel
     fn no_active_operations(&self) -> &str;
 
+    // Standard IDE page
+    fn ide_json_viewer(&self) -> &str;
+    fn ide_todo_scanner(&self) -> &str;
+    fn ide_diff_hint(&self) -> &str;
+    fn ide_json_hint(&self) -> &str;
+    fn ide_todo_hint(&self) -> &str;
+    fn ide_commit_label(&self) -> &str;
+    fn ide_commit_placeholder(&self) -> &str;
+    fn ide_status_placeholder(&self) -> &str;
+
     // Editor
     fn editor_close_unsaved(&self) -> &str;
     fn editor_close_unsaved_question(&self) -> &str;
@@ -590,6 +600,7 @@ pub trait Translation: Send + Sync {
     fn tools_files(&self) -> &str;
     fn tools_terminal(&self) -> &str;
     fn tools_editor(&self) -> &str;
+    fn tools_ide(&self) -> &str;
     fn tools_git_status(&self) -> &str;
     fn tools_git_log(&self) -> &str;
     fn stash_new(&self) -> &str;
