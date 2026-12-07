@@ -565,21 +565,19 @@ impl Perform for VtPerformer {
                             // Force cache invalidation to show cleared screen immediately
                             screen.force_cache_invalidation = true;
                         }
-                        3 => {
+                        3 if !screen.use_alt_screen => {
                             // Erase the saved lines (xterm): the scrollback
                             // only; the screen and the cursor stay. `clear`
                             // sends `CSI 2 J` before it for the screen. The
                             // scrollback is the main screen's: a full-screen
                             // program leaves it alone.
-                            if !screen.use_alt_screen {
-                                let dropped = screen.scrollback.len();
-                                screen.marks.drop_front(dropped);
-                                screen.scrollback.clear();
-                                screen.scrollback_wrapped.clear();
-                                screen.scroll_offset = 0;
-                                // Force cache invalidation to show the change immediately
-                                screen.force_cache_invalidation = true;
-                            }
+                            let dropped = screen.scrollback.len();
+                            screen.marks.drop_front(dropped);
+                            screen.scrollback.clear();
+                            screen.scrollback_wrapped.clear();
+                            screen.scroll_offset = 0;
+                            // Force cache invalidation to show the change immediately
+                            screen.force_cache_invalidation = true;
                         }
                         _ => {}
                     }
