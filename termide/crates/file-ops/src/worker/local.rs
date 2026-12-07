@@ -134,7 +134,11 @@ fn transfer_progress(
         0.0
     };
     let remaining_bytes = total_bytes.saturating_sub(bytes_copied);
-    let eta_seconds = (speed_bps > 0.0).then(|| (remaining_bytes as f64 / speed_bps) as u64);
+    let eta_seconds = if speed_bps > 0.0 {
+        Some((remaining_bytes as f64 / speed_bps) as u64)
+    } else {
+        None
+    };
     OperationProgress {
         phase: OperationPhase::Transferring,
         bytes_transferred: bytes_copied,
