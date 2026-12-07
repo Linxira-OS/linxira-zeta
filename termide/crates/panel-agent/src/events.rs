@@ -1008,20 +1008,6 @@ fn report_artifact(path: &std::path::Path) -> bool {
             .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "md" | "html" | "mmd"))
 }
 
-#[cfg(test)]
-mod report_artifact_tests {
-    use super::report_artifact;
-    use std::path::Path;
-
-    #[test]
-    fn only_named_report_documents_open_themselves() {
-        assert!(report_artifact(Path::new("/tmp/report.md")));
-        assert!(report_artifact(Path::new("/tmp/REPORT.HTML")));
-        assert!(!report_artifact(Path::new("/tmp/notes.md")));
-        assert!(!report_artifact(Path::new("/tmp/report.txt")));
-    }
-}
-
 /// The file a successful `edit` or `write` changed, from the result details,
 /// so open editors can follow it without waiting for the watcher.
 pub(crate) fn changed_file(result: &ToolResultMessage) -> Option<PathBuf> {
@@ -1148,5 +1134,19 @@ impl AgentPanel {
         self.session_input = total.uncached();
         self.session_cached = total.cache_read;
         self.session_output = total.output;
+    }
+}
+
+#[cfg(test)]
+mod report_artifact_tests {
+    use super::report_artifact;
+    use std::path::Path;
+
+    #[test]
+    fn only_named_report_documents_open_themselves() {
+        assert!(report_artifact(Path::new("/tmp/report.md")));
+        assert!(report_artifact(Path::new("/tmp/REPORT.HTML")));
+        assert!(!report_artifact(Path::new("/tmp/notes.md")));
+        assert!(!report_artifact(Path::new("/tmp/report.txt")));
     }
 }
