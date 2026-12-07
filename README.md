@@ -332,7 +332,7 @@ does not promise API compatibility with later OMP releases.
 
 Security, data-loss and provider/session compatibility fixes may still be
 backported one PR at a time, with their tests, as recorded in
-[`document/upstream-backports.md`](./document/upstream-backports.md). That is
+[`document/upstream-manual-implementations.md`](./document/upstream-manual-implementations.md). That is
 not a reopening of whole-tree sync. The decision record is
 [ADR-0108](./document/adr/0108-omp-19-3-product-fork.md).
 

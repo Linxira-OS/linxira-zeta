@@ -21,9 +21,12 @@ Zeta Terminal 作为 TSP 的开源实现。运行时树、包布局、Bun 工作
 | OMP Web（`omp-web-upstream`） | **冻结**：`retired/web-ui/` 只作快照（2026-11-05 起非产品面），不再同步 |
 | OMP Studio（`the-snowpear/omp-studio`） | 已退出产品面；归档，不再同步或作为上游输入 |
 
-分支：`main` = 产品分支；`sync/omp` = 上游未改镜像（只快进，永不并入 `main`）；
-旧 GUI/桌面外壳只作归档，不构建、不发布。`zetacode serve` 是 headless backend；
-呈现层是 `terminal/frontend/app/view/term/tsp/`（开源 TSP host）。
+分支：`main` = 产品分支；`sync/omp` = 上游未改镜像（只快进，永不并入 `main`）。
+`retired/zetawork/`、`desktop/`、`retired/web-app/`、`retired/web-ui/` 已放弃：它们不是
+`zetacode`、`zetaide`、Zeta Terminal、MyGo、TSP host/renderer 或 `zeta-pages`，不构建、
+不发布、不被 import、不进入 CI；原工作负载见 `document/archived-surfaces.md`。只使用这四个
+路径名，不使用统称。`zetacode serve` 是 headless backend；呈现层是
+`terminal/frontend/app/view/term/tsp/`（开源 TSP host）。
 
 `temp/` = 仓库内 scratch（gitignore，永不提交）：外部参考克隆 + 自己的 worktree
 （`temp/<topic>`）。**必须在仓库路径内**，绝不用系统临时目录（重启即清空）。
@@ -41,10 +44,11 @@ Zeta Terminal 作为 TSP 的开源实现。运行时树、包布局、Bun 工作
   `~/.zeta/run/daemon.log`。只有测试可以开可见终端。
 - **产品面。** `zetacode` = CLI/TUI agent（含 Team/IM）；`zetaide` = Rust 终端 IDE
   （当前 TUI，未来 GUI 需独立 renderer/ADR）；**Zeta Terminal** = `terminal/` 的 TSP
-  终端产品线。`zetacode serve` 是 headless backend/API，并托管范围受控的
-  Team/Rooms/IM/Models/Board 页面；这些页面是保底，不是第四个产品面。
-  旧 GUI/外壳仅归档，不构建、不发布。详细边界见
-  `document/agents/surface/surfaces.md`。
+  终端产品线，其前端替换目标是 MyGo，MyGo 不是归档产物。`zetacode serve` 是 headless
+  backend/API，并托管范围受控的 Team/Rooms/IM/Models/Board 页面；这些页面是保底，
+  不是第四个产品面。`retired/zetawork/`、`desktop/`、`retired/web-app/`、
+  `retired/web-ui/` 已放弃，不构建、不发布、不被 import；详细边界见
+  `document/agents/surface/surfaces.md` 和 `document/archived-surfaces.md`。
 - **品牌面不许被上游改回。** `.zeta` / `~/.zeta`；**已发布 bin 名**保留
   `zetawork` / `zetacode` / `zetaide`（`zetawork` 是 `@linxiraos/main` 的暂停面，
   不代表产品形态）；内部文档协议 `zeta://`；npm scope `@linxiraos/*`；release 资产名
@@ -131,42 +135,39 @@ Risks 之类填充是噪声。计划文件写进会话 artifacts（`local://` �
 **不进仓库工作树**；开启 Tracking 时由 tracking 层镜像到 `<project>/.zeta/tracking/`
 （唯一项目内副本）。落地后删除，结论沉淀进本文件或 `roadmap.md`。
 
-## 6. 上游同步（硬约束）
+## 6. 上游源码参考（硬约束）
 
-只在需要具体修复 / 特性时同步，**没有定期同步**。用户必须点名确切 tag
-（如 `v17.2.11`）；不得推断"最新"，不得用 `omp-upstream/main`。
+上游是**只读参考**，不是同步源、不是合并源、不是 PR 来源。没有定期同步。
+用户必须点名确切 tag/行为；不得推断“最新”，不得把上游 `main` 当输入。
 
 > **2026-12-01 用户裁决（ADR-0108）：产品线在 OMP 19.3.0 分叉。**
-> 19.3.0 是最后一棵完整上游树；`omp-upstream/main` 和 v19.4+ 永不是合并源，不再做
-> 整树同步。只接受**显式 PR 级回移**（安全、数据丢失、provider/协议、会话兼容），
-> 且必须带上游测试；commit 级、文件级、部分 diff 一律不支持。呈现层（`packages/tui`、
-> `packages/wire/src/tsp.ts`、`coding-agent` 的 `src/ui/**` 与 `src/modes/**` 呈现控制器、
-> `terminal` TSP host/renderer）归 Zeta 自有，只做 Zeta 自己的实现，不接上游补丁。
-> 回移台账：`document/upstream-backports.md`。用户目录（`C:\Users`/`~/.zeta`/凭据/会话）永不被读写。
+> 19.3.0 是最后一棵完整上游树；`omp-upstream/main` 和 v19.4+ 永远不进入 Zeta。
+> 上游 PR、commit、文件、diff、测试都不进入 Zeta 的 Git 历史。
+> 我们只读上游源码/发布说明，然后在 Zeta 自己的文件里**手工实现行为**，用 Zeta 自己
+> 的测试证明；即使照着上游代码抄写，也不执行任何上游代码迁移。
+> 呈现层（`packages/tui`、`packages/wire/src/tsp.ts`、`coding-agent` 的 `src/ui/**` 与
+> `src/modes/**` 呈现控制器、`terminal` TSP host/renderer）归 Zeta 自有，只做 Zeta
+> 自己的实现。
 
-- 合并前与开始合并时各查一次远端：`git ls-remote --tags omp-upstream refs/tags/<tag>`。
-  tag 被重切是正常的——以远端为准，`git fetch --force omp-upstream --no-filter tag <tag>`
-  对齐，old→new SHA 记进台账。只有"已开始合并之后才移动"才停下报告，绝不悄悄合完。
-- 从 `main` 开短命 `sync/omp-release/<release>`（最好在独立 worktree），对已验证的
-  tag 做**真 merge（禁 squash）**；完成后 `git merge-base --is-ancestor <tag-commit> HEAD`
-  必须成立。
-- 除 ADR-0103 的 PR 级回移外，禁止：上游原始 commit、任意 SHA、单文件、部分 diff、
-  cherry-pick、rebase、squash；禁止为省事跳过 incoming 文件。PR 级回移仍须保留
-  `cherry-pick -x`/`am -3` 的提交来源并登记台账。
-- 测试按**契约**合并：上游同时改实现与测试的，整对接受；不要保留 Zeta 旧断言配新行为。
-- **外部来源门禁是 Zeta-owned 覆盖层**：合并不得把「外来项目级配置默认加载」「外来
+- **禁止**：`git fetch`/`clone`/`checkout` 上游到本仓库；`refs/pull/*`；`cherry-pick`、
+  `rebase`、`git am`、`apply`、`merge`、整树同步；上游 commit/SHA/文件/diff/测试作为
+  代码输入。上游 tag、PR、issue 只作文档 locator，不作为 Git 来源。
+- **允许**：阅读上游源码、发布说明、测试意图；在 Zeta 分支上从头实现同样的可观察
+  行为，并写 Zeta 测试。只做安全、数据丢失、provider/协议、会话兼容这类自包含修复；
+  不搬产品功能、目录数据、提示引擎或展示层。
+- **落点**：从 `main` 开短命 `fix/<topic>` 分支或 worktree；只改 Zeta 自有文件；
+  先跑该切片测试，再跑 `bun check`；主代理审查后合并回 `main`。
+- **“合并”只指 Zeta 分支**：Zeta 分支正常合入本地 `main`；上游代码从不参与这个合并，
+  也不产生上游祖先。推送 `main` 用普通 push，不改写历史。
+- **台账**：`document/upstream-manual-implementations.md` 只记录“读到什么、Zeta 手工实现了什么、
+  哪些 Zeta 测试证明”；不代表回移/合并流程。
+- **外部来源门禁是 Zeta-owned 覆盖层**：实现不得把「外来项目级配置默认加载」「外来
   `SYSTEM.md` 自动替换提示」带回。上游若改了 capability 默认值，按损伤类处理并在
   `document/external-sources-and-tool-exposure.md` 记录。
-- 产品前门（README、logo、名称、主页、安装文档）是 Zeta 的：完整合并后单独做
-  branding-overlay commit。
-- 每轮同步更新 `document/upstream-sync.md` 台账（baseline、source tag/SHA、Zeta 起点、
-  冲突决策、门禁、最终 merge commit）。同步自动化必须要求显式 `--tag <tag>`，拒绝分支名
-  与裸 SHA。
+- 用户目录（`C:\Users`/`~/.zeta`/凭据/会话）永不被读写。
 
-**动手前必读**：`document/merge-playbook.md`（逐阶段操作）、
-`document/merge-review.md`（合并前 checklist、决策记录模板、守卫矩阵）。
-同步细节：`document/agents/merge/sync-procedure.md`；
-合并后损伤排查：`document/agents/merge/damage-classes.md`。
+**动手前必读**：`document/upstream-manual-implementations.md`（只读参考、手工实现台账与测试证据）。
+归档产物边界：`document/archived-surfaces.md`。
 
 ## 7. 分支、工作树与推送
 
@@ -180,7 +181,7 @@ Risks 之类填充是噪声。计划文件写进会话 artifacts（`local://` �
   用户操作；开 PR 的标题和正文仍须事先批准。
 - **源码整合与验收分开记录。** 本轮用户明确要求无论 CI 结果均整合近期独有改动；失败、
   skipped、cancelled 与未执行项如实登记，不因此冒充验收成功。发布仍遵守 §8 的完整 CI 门禁。
-- 上游同步仍必须走 §6 的确切 release tag、真 merge 与台账，不因主线开发改变来源约束。
+- 上游行为实现遵守 §6：只读参考、Zeta 手工实现、Zeta 测试；不拉取上游、不做上游 merge。
 - **一轮落地 ≤1 次 push**；在途 run 不推同一分支（先看 `gh run list --branch <b>`）；
   `cancelled` 不是失败也不是通过——**它没有信号**，不得当绿。
 - **分支登记**：每条本地分支都要登记在

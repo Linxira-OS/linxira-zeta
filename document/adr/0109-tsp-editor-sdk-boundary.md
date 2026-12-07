@@ -4,7 +4,7 @@
 - **Date:** 2026-12-02
 - **Deciders:** Zeta owner
 - **Supersedes:** the 2026-12-01 "do not fork the SDK" draft of this ADR
-- **Links:** [TSP host](../../terminal/frontend/app/view/term/tsp/host.ts), [TSP renderer](../../terminal/frontend/app/view/term/tsp/renderer.tsx), [Tern SDK](https://github.com/stencil-hq/tern-sdk), [Zeta SDK fork](https://github.com/Linxira-OS/TSP-sdk), [wire types](../../packages/wire/src/tsp.ts), [backport ledger](../upstream-backports.md)
+- **Links:** [TSP host](../../terminal/frontend/app/view/term/tsp/host.ts), [TSP renderer](../../terminal/frontend/app/view/term/tsp/renderer.tsx), [Tern SDK](https://github.com/stencil-hq/tern-sdk), [Zeta SDK fork](https://github.com/Linxira-OS/TSP-sdk), [wire types](../../packages/wire/src/tsp.ts), [manual implementation ledger](../upstream-manual-implementations.md)
 
 ## Context
 
@@ -27,7 +27,7 @@ the TypeScript SDK directly.
 
 1. The SDK is the TSP **contract source**. Field names, types, comments and
    examples are read from it, not from the OMP tree. OMP 19.4+ TSP changes are
-   never applied as patches (forbidden lanes in the backport ledger).
+   never applied as patches (forbidden lanes in the manual implementation ledger).
 2. Zeta keeps its own SDK fork (MIT attribution kept, recorded in
    `THIRD-PARTY-NOTICES.txt`). When the contract lacks something Zeta needs, the
    order is: change the fork, then `packages/wire/src/tsp.ts`, then the host and
@@ -45,7 +45,7 @@ the TypeScript SDK directly.
 ## Consequences
 
 - Zeta no longer depends on upstream's TSP direction; its gaps are tracked in the
-  TSP gap table of the backport ledger and implemented from the SDK contract.
+  TSP gap table of the manual implementation ledger and implemented from the SDK contract.
 - Zeta carries a fork to maintain: it must be rebased on the SDK intentionally,
   never automatically.
 - A Rust editor cannot reuse the TSX API; it must emit the same TSP wire frames or

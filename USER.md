@@ -11,7 +11,7 @@ and [`AGENTS.md`](AGENTS.md) §6.
   Terminal presentation layer are maintained here.
 - **Backports only by decision:** explicit, self-contained security,
   data-loss, provider/protocol or session-compatibility fixes, each with its
-  upstream test, recorded in [`document/upstream-backports.md`](document/upstream-backports.md).
+  upstream test, recorded in [`document/upstream-manual-implementations.md`](document/upstream-manual-implementations.md).
 
 The older v18.9.1 cut point and its Stencil build-service notes are historical;
 `git log USER.md` retains them. They no longer describe this product line.

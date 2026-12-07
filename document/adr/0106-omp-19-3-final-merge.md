@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-29
 - **Deciders:** Zeta owner
-- **Links:** [Upstream backports](../upstream-backports.md), [OMP 19.3 merge](https://github.com/Linxira-OS/linxira-zeta/commit/164e78b593)
+- **Links:** [Upstream backports](../upstream-manual-implementations.md), [OMP 19.3 merge](https://github.com/Linxira-OS/linxira-zeta/commit/164e78b593)
 
 ## Context
 

@@ -3,7 +3,12 @@
 - **Status:** Accepted
 - **Date:** 2026-12-01
 - **Deciders:** Zeta owner
-- **Links:** [README](../../README.md), [upstream ledger](../upstream-sync.md), [backport ledger](../upstream-backports.md), [TSP host](../../terminal/frontend/app/view/term/tsp/host.ts)
+- **Links:** [README](../../README.md), [upstream ledger](../upstream-sync.md), [manual implementation ledger](../upstream-manual-implementations.md), [TSP host](../../terminal/frontend/app/view/term/tsp/host.ts)
+
+> **2026-12-07 amendment:** [ADR-0115](0115-upstream-reference-manual-implementation.md)
+> replaces the “PR-level backport” intake wording. Upstream is read-only; Zeta
+> implements behavior manually and never merges upstream code. The historical
+> wording below is retained only as decision history and is not operative.
 
 ## Context
 
@@ -33,7 +38,7 @@ every later OMP release.
 4. Explicit, self-contained fixes may still be backported PR by PR when they
    address security, data loss, a provider/protocol break, or a session
    compatibility bug. Each backport must carry its upstream test change and is
-   recorded in [`upstream-backports.md`](../upstream-backports.md). Backports
+   recorded in [`upstream-manual-implementations.md`](../upstream-manual-implementations.md). Backports
    do not change the baseline or reopen whole-tree sync.
 5. Presentation, Tern/Studio UI, prompt-engine and task-recursion changes are
    not backported. They are product decisions for Zeta.
@@ -62,5 +67,5 @@ every later OMP release.
 
 - [README fork point](../../README.md)
 - [Upstream sync ledger](../upstream-sync.md)
-- [Backport ledger](../upstream-backports.md)
+- [Manual implementation ledger](../upstream-manual-implementations.md)
 - [Terminal fork policy](../../terminal/ZETA-FORK.md)
