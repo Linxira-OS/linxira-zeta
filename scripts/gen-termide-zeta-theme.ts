@@ -8,7 +8,7 @@
  * nine-colour surface and writes `zeta-dark` / `zeta-light`.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
 const OUT = join(ROOT, "termide", "crates", "theme", "themes");
