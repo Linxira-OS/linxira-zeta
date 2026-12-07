@@ -59,28 +59,20 @@ impl App {
         }
 
         match &mut self.state.active_modal {
-            Some(ActiveModal::Info(ref mut modal)) => {
-                // Update spinner only if calculation is still ongoing
-                if self.state.dir_size_receiver.is_some() {
-                    modal.advance_spinner();
-                    self.state.last_spinner_update = Some(std::time::Instant::now());
-                    self.state.needs_redraw = true;
-                }
+            Some(ActiveModal::Info(modal)) if self.state.dir_size_receiver.is_some() => {
+                modal.advance_spinner();
+                self.state.last_spinner_update = Some(std::time::Instant::now());
+                self.state.needs_redraw = true;
             }
-            Some(ActiveModal::Usage(ref mut modal)) => {
-                if modal.is_counting() {
-                    modal.advance_spinner();
-                    self.state.last_spinner_update = Some(std::time::Instant::now());
-                    self.state.needs_redraw = true;
-                }
+            Some(ActiveModal::Usage(modal)) if modal.is_counting() => {
+                modal.advance_spinner();
+                self.state.last_spinner_update = Some(std::time::Instant::now());
+                self.state.needs_redraw = true;
             }
-            Some(ActiveModal::InfoAction(ref mut modal)) => {
-                // Update spinner only if operation is still ongoing
-                if modal.is_operation_in_progress() {
-                    modal.advance_spinner();
-                    self.state.last_spinner_update = Some(std::time::Instant::now());
-                    self.state.needs_redraw = true;
-                }
+            Some(ActiveModal::InfoAction(modal)) if modal.is_operation_in_progress() => {
+                modal.advance_spinner();
+                self.state.last_spinner_update = Some(std::time::Instant::now());
+                self.state.needs_redraw = true;
             }
             _ => {}
         }
