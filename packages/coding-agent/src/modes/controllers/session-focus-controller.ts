@@ -303,8 +303,9 @@ export class SessionFocusController {
 
 	/** Session entries when the view object exposes them; test stubs and torn-down handles may not. */
 	#entries(session: AgentViewSession): readonly SessionEntry[] | undefined {
-		const read = session.sessionManager.getEntries as (() => SessionEntry[]) | undefined;
-		return typeof read === "function" ? read.call(session.sessionManager) : undefined;
+		const manager = session.sessionManager as { getEntries?: () => SessionEntry[] } | undefined;
+		const read = manager?.getEntries;
+		return typeof read === "function" ? read.call(manager) : undefined;
 	}
 
 	/** Remember where the user left a session before switching the view away. */
