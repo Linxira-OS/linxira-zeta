@@ -114,7 +114,16 @@ restored from local storage after a restart; the block's `url` meta still tracks
 the active tab for compatibility with older clients.
 
 
-## Ultra plan mode## Ultra plan mode
+## Design bridge (OpenDesign)
+
+Design is an **opt-in workspace bridge**, not a global setting: enabling
+`.zeta/design.yml` registers the single `design` tool and `/design` lifecycle
+commands for that workspace only. A workspace without the marker pays no
+OpenDesign startup cost and never sees the tool. The bridge adapts OpenDesign's
+MCP server and `od` CLI; it does not register the 22 raw MCP tools, install the
+daemon, or add a Work Studio panel. See [design.md](./design.md).
+
+## Ultra plan mode
 
 Plan mode has three workflows: `/plan` (parallel, the default), `/plan-ultra`
 (fan-out scouting, incremental plan writes, and the deepest decision floor), and
