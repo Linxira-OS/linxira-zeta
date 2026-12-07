@@ -10,6 +10,7 @@ import {
 } from "../../registry/agent-registry";
 import { returnDigest, returnDigestLine } from "../../session/attention";
 import { type AgentViewSession, isAgentViewSession } from "../../session/agent-session-handle";
+import type { SessionEntry } from "../../session/session-entries";
 import type { AgentSessionEvent } from "../../session/agent-session";
 import { sameMessageContent, sessionMessagePersistenceKey } from "../../session/turn-persistence";
 import { setRunStatus } from "../../utils/run-status";
@@ -300,19 +301,28 @@ export class SessionFocusController {
 		}
 	}
 
+	/** Session entries when the view object exposes them; test stubs and torn-down handles may not. */
+	#entries(session: AgentViewSession): readonly SessionEntry[] | undefined {
+		const read = session.sessionManager.getEntries as (() => SessionEntry[]) | undefined;
+		return typeof read === "function" ? read.call(session.sessionManager) : undefined;
+	}
+
 	/** Remember where the user left a session before switching the view away. */
 	#markSeen(session: AgentViewSession | undefined): void {
-		if (session) this.#seenEntries.set(session.sessionId, session.sessionManager.getEntries().length);
+		if (!session) return;
+		const entries = this.#entries(session);
+		if (entries) this.#seenEntries.set(session.sessionId, entries.length);
 	}
 
 	/** One status line for what arrived in a session the user returns to; no transcript rows, no DB. */
 	#showReturnDigest(target: AgentViewSession): void {
+		const entries = this.#entries(target);
+		if (!entries) return;
 		const seen = this.#seenEntries.get(target.sessionId);
 		if (seen === undefined) {
-			this.#markSeen(target);
+			this.#seenEntries.set(target.sessionId, entries.length);
 			return;
 		}
-		const entries = target.sessionManager.getEntries();
 		const line = returnDigestLine(returnDigest(entries, seen));
 		this.#seenEntries.set(target.sessionId, entries.length);
 		if (line) this.ctx.showStatus(line);
