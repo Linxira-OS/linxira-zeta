@@ -2011,6 +2011,38 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		}
 	});
 
+	it("does not register the workspace design bridge without its marker", async () => {
+		const tempDir = makeTempDir();
+
+		const { session } = await createAgentSession({
+			...baseOptions(tempDir),
+		});
+
+		try {
+			expect(session.getToolByName("design")).toBeUndefined();
+			expect(session.getAllToolNames()).not.toContain("design");
+		} finally {
+			await session.dispose();
+		}
+	});
+
+	it("registers the workspace design bridge when .zeta/design.yml enables it", async () => {
+		const tempDir = makeTempDir();
+		fs.mkdirSync(path.join(tempDir, ".zeta"), { recursive: true });
+		fs.writeFileSync(path.join(tempDir, ".zeta", "design.yml"), "enabled: true\n");
+
+		const { session } = await createAgentSession({
+			...baseOptions(tempDir),
+		});
+
+		try {
+			expect(session.getToolByName("design")).toBeDefined();
+			expect(session.getAllToolNames()).toContain("design");
+		} finally {
+			await session.dispose();
+		}
+	});
+
 	it("keeps the stable MCP tool-name collision winner during SDK startup and warns", async () => {
 		const tempDir = makeTempDir();
 		const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
