@@ -6065,6 +6065,7 @@ dependencies = [
  "termide-clipboard",
  "termide-config",
  "termide-core",
+ "termide-i18n",
  "termide-panel-editor",
  "termide-panel-file-manager",
  "termide-panel-git-diff",

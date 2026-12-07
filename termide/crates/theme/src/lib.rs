@@ -106,6 +106,8 @@ const THEME_FIREFLIES_TOML: &str = include_str!("../themes/fireflies.toml");
 const THEME_DRY_PATH_TOML: &str = include_str!("../themes/dry-path.toml");
 const THEME_MORNING_MIST_TOML: &str = include_str!("../themes/morning-mist.toml");
 const THEME_SUMMER_MEADOW_TOML: &str = include_str!("../themes/summer-meadow.toml");
+const THEME_ZETA_DARK_TOML: &str = include_str!("../themes/zeta-dark.toml");
+const THEME_ZETA_LIGHT_TOML: &str = include_str!("../themes/zeta-light.toml");
 
 // Static theme instances
 static THEME_ATOM_ONE_LIGHT: OnceLock<Theme> = OnceLock::new();
@@ -152,6 +154,8 @@ static THEME_FIREFLIES: OnceLock<Theme> = OnceLock::new();
 static THEME_DRY_PATH: OnceLock<Theme> = OnceLock::new();
 static THEME_MORNING_MIST: OnceLock<Theme> = OnceLock::new();
 static THEME_SUMMER_MEADOW: OnceLock<Theme> = OnceLock::new();
+static THEME_ZETA_DARK: OnceLock<Theme> = OnceLock::new();
+static THEME_ZETA_LIGHT: OnceLock<Theme> = OnceLock::new();
 
 /// Entry in the built-in themes registry.
 /// Single source of truth for all built-in theme configurations.
@@ -385,6 +389,16 @@ static BUILTIN_THEMES: &[BuiltinThemeEntry] = &[
         content: THEME_WINDOWS_XP_TOML,
         storage: &THEME_WINDOWS_XP,
     },
+    BuiltinThemeEntry {
+        name: "zeta-dark",
+        content: THEME_ZETA_DARK_TOML,
+        storage: &THEME_ZETA_DARK,
+    },
+    BuiltinThemeEntry {
+        name: "zeta-light",
+        content: THEME_ZETA_LIGHT_TOML,
+        storage: &THEME_ZETA_LIGHT,
+    },
 ];
 
 // Cache for user-loaded themes
@@ -448,9 +462,9 @@ fn get_builtin_theme(name: &str) -> Option<&'static Theme> {
         })
 }
 
-/// Get the default theme (windows-xp).
+/// Get the default theme (Zeta dark; the explicit light theme is `zeta-light`).
 fn get_default_theme() -> &'static Theme {
-    get_builtin_theme("windows-xp").expect("windows-xp theme must exist")
+    get_builtin_theme("zeta-dark").expect("zeta-dark theme must exist")
 }
 
 /// Try to load user theme from config directory.
@@ -534,7 +548,15 @@ impl Theme {
             }
         }
 
-        names.sort();
+        // Dark themes first, then light ones; each group alphabetical. The
+        // picker is one flat list, so grouping keeps a light theme from
+        // flashing between two dark ones as the selection moves.
+        names.sort_by(|a, b| {
+            Theme::get_by_name(a)
+                .is_light_theme()
+                .cmp(&Theme::get_by_name(b).is_light_theme())
+                .then_with(|| a.cmp(b))
+        });
         names
     }
 }
@@ -551,9 +573,24 @@ mod tests {
         let midnight = Theme::get_by_name("midnight");
         assert_eq!(midnight.name, "midnight");
 
-        // Test fallback for unknown theme (should return windows-xp as default)
+        // Test fallback for unknown theme (should return zeta-dark as default)
         let unknown = Theme::get_by_name("nonexistent");
-        assert_eq!(unknown.name, "windows-xp");
+        assert_eq!(unknown.name, "zeta-dark");
+    }
+
+    #[test]
+    fn theme_names_put_dark_before_light() {
+        let names = Theme::all_theme_names();
+        let first_light = names
+            .iter()
+            .position(|name| Theme::get_by_name(name).is_light_theme())
+            .expect("one light theme");
+        assert!(
+            names[first_light..]
+                .iter()
+                .all(|name| Theme::get_by_name(name).is_light_theme()),
+            "dark and light themes are not grouped: {names:?}"
+        );
     }
 
     /// A broken built-in TOML would silently fall back to the default theme,

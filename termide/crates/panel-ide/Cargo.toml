@@ -20,6 +20,7 @@ termide-panel-file-manager = { path = "../panel-file-manager" }
 termide-panel-editor = { path = "../panel-editor" }
 termide-theme = { path = "../theme" }
 termide-config = { path = "../config" }
+termide-i18n = { path = "../i18n" }
 termide-panel-git-status = { path = "../panel-git-status" }
 termide-panel-git-log = { path = "../panel-git-log" }
 termide-panel-git-diff = { path = "../panel-git-diff" }

@@ -150,6 +150,14 @@ impl Translation for RuntimeTranslation {
 
     // Generate the trivial `fn name(&self) -> &str` wrappers over get_string("name").
     i18n_get_string_methods! {
+        ide_json_viewer,
+        ide_todo_scanner,
+        ide_diff_hint,
+        ide_json_hint,
+        ide_todo_hint,
+        ide_commit_label,
+        ide_commit_placeholder,
+        ide_status_placeholder,
         agent_input_placeholder,
         agent_input_placeholder_shell,
         agent_info_session,
@@ -653,6 +661,7 @@ impl Translation for RuntimeTranslation {
         tools_files,
         tools_terminal,
         tools_editor,
+        tools_ide,
         tools_git_status,
         tools_git_log,
         stash_new,
