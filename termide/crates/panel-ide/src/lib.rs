@@ -30,6 +30,7 @@
 
 pub mod board;
 mod colors;
+pub mod document;
 mod formatters;
 mod json_view;
 mod notepad;
@@ -39,6 +40,7 @@ mod todo;
 
 pub use board::BoardPanel;
 pub use colors::ColorPickerPanel;
+pub use document::{DocumentKind, DocumentPanel};
 pub use json_view::{JsonPanel, JsonValue};
 pub use notepad::NotepadPanel;
 pub use ports::PortsPanel;

@@ -219,6 +219,7 @@
 | `vendor/termide-0.49.0` | vendor | TermIDE 0.49.0 vendor 分支；保留原分支 | user | 2026-11-12 | owner 决定；不删 |
 | `sync/termide-0.51` | sync | TermIDE 0.51.0 vendor sync（tag `0.51.0` = `05a90636…`，peeled `3a176ead…`；base `c3d153f659`，0.49.0 → 0.51.0）；三向重放、冲突与验证记录见 `termide/VENDOR.md`；worktree `temp/termide-0.51-sync` | agent | 2026-12-07 | 合入 `main` 后删（删前记 SHA） |
 | `feat/zetaide-phase3` | feat | Phase 3：Zeta dark/light 主题生成与默认、IDE 菜单入口、IDE 页面中英化；基于 `sync/termide-0.51` 并合入 `fix/zeta-theme-preview`；worktree `temp/zetaide-phase3` | agent | 2026-12-07 | 合入 `main` 后删（删前记 SHA） |
+| `feat/zetaide-phase4` | feat | Phase 4：document surface / attention / artifact governance；worktree `temp/zetaide-phase4` | agent | 2026-12-07 | 合入 `main` 后删（删前记 SHA） |
 | `archive/web-ui-zetawork-gui-2026-11-12` | archive | 用户侧快照分支；未审查内容，不得合并/删除 | user | 2026-11-12 | owner 决定；不删 |
 | `docs/maintenance` | docs | 用户侧文档维护分支；未审查内容 | user | 2026-11-12 | owner 决定；不删 |
 | `feat/webui-model-config` | feat | 用户侧 WebUI 模型配置分支；未审查内容 | user | 2026-11-12 | owner 决定；不删 |
