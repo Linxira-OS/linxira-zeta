@@ -8,6 +8,7 @@ import {
 	type AgentRef,
 	type RegistryEvent,
 } from "../../registry/agent-registry";
+import { returnDigest, returnDigestLine } from "../../session/attention";
 import { type AgentViewSession, isAgentViewSession } from "../../session/agent-session-handle";
 import type { AgentSessionEvent } from "../../session/agent-session";
 import { sameMessageContent, sessionMessagePersistenceKey } from "../../session/turn-persistence";
@@ -78,6 +79,8 @@ export class SessionFocusController {
 	#focusRequestSeq = 0;
 	/** Agent last reported through `agent_view_changed`; undefined for the main session. */
 	#shownAgentId: string | undefined;
+	/** Session id → entries already seen in this process; a return digest is memory-only. */
+	#seenEntries = new Map<string, number>();
 
 	constructor(
 		private ctx: InteractiveModeContext,
@@ -123,6 +126,7 @@ export class SessionFocusController {
 			if (!attachment) return;
 		} else {
 			++this.#attachGeneration;
+			this.#markSeen(this.#attachedSession);
 			this.#focusedAgentId = id;
 			this.#attachedSession = session;
 			this.#registryUnsubscribe ??= this.registry.onChange(e => this.#onRegistryEvent(e));
@@ -165,6 +169,7 @@ export class SessionFocusController {
 	 */
 	async #detachToMain(): Promise<void> {
 		if (!this.#focusedAgentId) return;
+		this.#markSeen(this.#attachedSession);
 		this.#focusedAgentId = undefined;
 		this.#attachedSession = undefined;
 		await this.#attach(this.ctx.session);
@@ -274,6 +279,7 @@ export class SessionFocusController {
 			this.ctx.updatePendingMessagesDisplay();
 			this.ctx.updateEditorBorderColor();
 			this.#reportViewChange(target);
+			this.#showReturnDigest(target);
 		} catch (error) {
 			if (generation === this.#attachGeneration) {
 				this.#focusedAgentId = undefined;
@@ -292,6 +298,24 @@ export class SessionFocusController {
 			}
 			throw error;
 		}
+	}
+
+	/** Remember where the user left a session before switching the view away. */
+	#markSeen(session: AgentViewSession | undefined): void {
+		if (session) this.#seenEntries.set(session.sessionId, session.sessionManager.getEntries().length);
+	}
+
+	/** One status line for what arrived in a session the user returns to; no transcript rows, no DB. */
+	#showReturnDigest(target: AgentViewSession): void {
+		const seen = this.#seenEntries.get(target.sessionId);
+		if (seen === undefined) {
+			this.#markSeen(target);
+			return;
+		}
+		const entries = target.sessionManager.getEntries();
+		const line = returnDigestLine(returnDigest(entries, seen));
+		this.#seenEntries.set(target.sessionId, entries.length);
+		if (line) this.ctx.showStatus(line);
 	}
 
 	/** Tell the main session's extensions which agent the view now shows, once per actual change. */

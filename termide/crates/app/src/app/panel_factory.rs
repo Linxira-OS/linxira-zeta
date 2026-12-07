@@ -363,6 +363,29 @@ impl App {
         Ok(())
     }
 
+    /// Open a prompt/Markdown document. The first document is
+    /// `.zeta/documents/untitled.md`; later ones get a numbered name.
+    pub(super) fn handle_new_document(&mut self) -> Result<()> {
+        let dir = self.project_root.join(".zeta").join("documents");
+        std::fs::create_dir_all(&dir)?;
+        let mut name = "untitled.md".to_owned();
+        for n in 2.. {
+            if !dir.join(&name).exists() {
+                break;
+            }
+            name = format!("untitled-{n}.md");
+        }
+        let relative = format!(".zeta/documents/{name}");
+        let panel = termide_panel_ide::DocumentPanel::open(
+            &self.project_root,
+            &relative,
+            termide_panel_ide::DocumentKind::Markdown,
+        )?;
+        self.add_panel(Box::new(panel));
+        self.auto_save_layout();
+        Ok(())
+    }
+
     /// Open the workspace note (`<workspace>/.zeta/notepad.md`, singleton).
     pub(super) fn handle_open_notepad(&mut self) -> Result<()> {
         if !self.find_and_focus_panel_by_name("notepad") {

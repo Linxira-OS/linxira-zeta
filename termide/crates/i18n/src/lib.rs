@@ -184,6 +184,7 @@ pub trait Translation: Send + Sync {
     // Additional help key descriptions
     fn help_desc_new_file_manager(&self) -> &str;
     fn help_desc_new_editor(&self) -> &str;
+    fn help_desc_new_document(&self) -> &str;
     fn help_desc_new_journal(&self) -> &str;
     fn help_desc_open_preferences(&self) -> &str;
     fn help_desc_open_projects(&self) -> &str;

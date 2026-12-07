@@ -31,6 +31,14 @@ impl App {
                 },
             ),
             (
+                "new_document",
+                CommandEntry {
+                    label: t.help_desc_new_document().into(),
+                    category: t.palette_category_panels(),
+                    keybinding: String::new(),
+                },
+            ),
+            (
                 "new_file_manager",
                 CommandEntry {
                     label: t.help_desc_new_file_manager().into(),

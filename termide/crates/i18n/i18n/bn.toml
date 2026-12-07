@@ -75,6 +75,7 @@ help_desc_page_scroll = "পৃষ্ঠা দ্বারা স্ক্র�
 help_desc_quit = "অ্যাপ্লিকেশন বন্ধ করুন"
 help_desc_select = "নির্বাচন টগল করুন"
 help_desc_new_file_manager = "ফাইল ম্যানেজার প্যানেল খুলুন"
+help_desc_new_document = "Open a document (prompt/Markdown)"
 help_desc_new_editor = "খালি এডিটর খুলুন"
 help_desc_new_journal = "জার্নাল খুলুন"
 help_desc_open_preferences = "পছন্দ খুলুন"
