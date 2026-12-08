@@ -78,6 +78,9 @@ help_desc_new_journal = "जर्नल खोलें"
 help_desc_open_preferences = "प्राथमिकताएं खोलें"
 help_desc_open_projects = "प्रोजेक्ट बदलें"
 help_desc_open_git_status = "Git स्थिति खोलें"
+help_desc_open_zeta_git = "Zeta Code Git खोलें"
+help_desc_open_zeta_agent_hub = "Zeta Code एजेंट हब खोलें"
+zeta_agent_hub_select_session = "एजेंट हब का समर्थन करने वाली सक्रिय Zeta Code बातचीत पर फ़ोकस करें।"
 help_desc_open_outline = "रूपरेखा खोलें"
 help_desc_open_agent = "एजेंट खोलें"
 help_desc_open_diagnostics = "डायग्नोस्टिक्स खोलें"
@@ -1363,6 +1366,7 @@ p4_needs_description = "बदलाव के लिए विवरण चा�
 p4_no_files_picked = "कोई फ़ाइल नहीं चुनी गई।"
 p4_status_not_in_depot = "डिपो में नहीं"
 p4_status_locked = "लॉक किया हुआ"
+git_branch_needs_checkout = "चुनी गई ब्रांच चेक आउट नहीं है। Zeta Code Git खोलने से पहले उसे चेक आउट करें।"
 
 [formats]
 editor_modified_on_disk_fmt = "डिस्क पर फ़ाइल बदल गई है। रीलोड ({reload}) डिस्क वाला संस्करण लोड करके आपके बदलाव हटा देता है; इस रूप में सहेजें ({save_as}) किसी दूसरी फ़ाइल में लिखता है।"
