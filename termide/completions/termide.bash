@@ -25,7 +25,7 @@ _termide() {
     --completions|--install-completions)
       COMPREPLY=($(compgen -W "bash zsh fish" -- "$cur"))
       return ;;
-    --config)
+    --config|--view-markdown)
       COMPREPLY=($(compgen -f -- "$cur"))
       return ;;
     --attach)
@@ -47,7 +47,7 @@ _termide() {
   esac
 
   if [[ "$cur" == -* ]]; then
-    COMPREPLY=($(compgen -W "--log-level --no-lsp -r --restore --no-restore --config --diagnostics \
+    COMPREPLY=($(compgen -W "--log-level --no-lsp -r --restore --no-restore --ide --view-markdown --config --diagnostics \
       -d --detached --no-attach --attach -f --force --kill --list-instances --completions --install-completions \
       --prompt --recall --agent --output -h --help -V --version" -- "$cur"))
   else
