@@ -189,7 +189,9 @@ describe("threshold snapcompact with a legacy reasoning archive", () => {
 		expect(sent).toContain("Continue after compaction.");
 		expect(sent).not.toContain(UNRENDERABLE);
 		expect(
-			mock.calls[0]!.context.messages.flatMap(message => message.content).some(part => part.type === "image"),
+			mock.calls[0]!.context.messages.some(
+				message => Array.isArray(message.content) && message.content.some(part => part.type === "image"),
+			),
 		).toBe(true);
 	});
 });
