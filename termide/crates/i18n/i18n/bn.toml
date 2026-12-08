@@ -81,6 +81,9 @@ help_desc_new_journal = "জার্নাল খুলুন"
 help_desc_open_preferences = "পছন্দ খুলুন"
 help_desc_open_projects = "প্রকল্প পরিবর্তন"
 help_desc_open_git_status = "Git স্ট্যাটাস খুলুন"
+help_desc_open_zeta_git = "Zeta Code Git খুলুন"
+help_desc_open_zeta_agent_hub = "Zeta Code এজেন্ট হাব খুলুন"
+zeta_agent_hub_select_session = "এজেন্ট হাব সমর্থন করে এমন একটি সক্রিয় Zeta Code কথোপকথনে ফোকাস করুন।"
 help_desc_open_outline = "আউটলাইন খুলুন"
 help_desc_open_agent = "এজেন্ট খুলুন"
 help_desc_open_diagnostics = "ডায়াগনস্টিকস খুলুন"
@@ -1363,6 +1366,7 @@ p4_needs_description = "পরিবর্তনের একটি বিবর
 p4_no_files_picked = "কোনো ফাইল বাছাই করা হয়নি।"
 p4_status_not_in_depot = "ডিপোতে নেই"
 p4_status_locked = "লক করা"
+git_branch_needs_checkout = "নির্বাচিত ব্রাঞ্চটি চেকআউট করা নেই। Zeta Code Git খোলার আগে এটি চেকআউট করুন।"
 
 [formats]
 editor_modified_on_disk_fmt = "ফাইলটি ডিস্কে পরিবর্তিত হয়েছে। রিলোড ({reload}) ডিস্কের সংস্করণ লোড করে আপনার পরিবর্তন বাতিল করে; অন্য নামে সংরক্ষণ ({save_as}) অন্য ফাইলে লেখে।"

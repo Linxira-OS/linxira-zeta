@@ -78,6 +78,9 @@ help_desc_new_journal = "เปิดสมุดบันทึก"
 help_desc_open_preferences = "เปิดค่ากำหนด"
 help_desc_open_projects = "เปลี่ยนโปรเจกต์"
 help_desc_open_git_status = "เปิด Git สถานะ"
+help_desc_open_zeta_git = "เปิด Zeta Code Git"
+help_desc_open_zeta_agent_hub = "เปิดศูนย์เอเจนต์ Zeta Code"
+zeta_agent_hub_select_session = "โฟกัสการสนทนา Zeta Code ที่กำลังทำงานและรองรับศูนย์เอเจนต์"
 help_desc_open_outline = "เปิดโครงร่าง"
 help_desc_open_agent = "เปิดเอเจนต์"
 help_desc_open_diagnostics = "เปิดการวินิจฉัย"
@@ -1363,6 +1366,7 @@ p4_needs_description = "การเปลี่ยนแปลงต้อง�
 p4_no_files_picked = "ไม่ได้เลือกไฟล์ใด"
 p4_status_not_in_depot = "ไม่อยู่ในดีโป"
 p4_status_locked = "ล็อกอยู่"
+git_branch_needs_checkout = "สาขาที่เลือกยังไม่ได้เช็กเอาต์ โปรดเช็กเอาต์ก่อนเปิด Zeta Code Git"
 
 [formats]
 editor_modified_on_disk_fmt = "ไฟล์ถูกแก้ไขบนดิสก์ โหลดใหม่ ({reload}) จะใช้เวอร์ชันบนดิสก์และทิ้งการแก้ไขของคุณ ส่วนบันทึกเป็น ({save_as}) จะเขียนลงไฟล์อื่น"
