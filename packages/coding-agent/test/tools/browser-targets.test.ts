@@ -295,7 +295,9 @@ describe("browser open with a mirrored WSL relay", () => {
 					return Response.json({ zetaRelayVersion: "1.0.0", zetaRelayInstance: replacementKind.windowsInstance });
 				},
 			});
-			await expect(invoke(tool, open)).rejects.toThrow(/bound Windows zetacode browser relay.*did not answer from WSL/);
+			await expect(invoke(tool, open)).rejects.toThrow(
+				/bound Windows zetacode browser relay.*did not answer from WSL/,
+			);
 			expect(windows).toHaveBeenCalledTimes(2);
 			windows.mockResolvedValue(replacementKind);
 			await expect(invoke(tool, open)).rejects.toThrow(/bound to a different browser/);

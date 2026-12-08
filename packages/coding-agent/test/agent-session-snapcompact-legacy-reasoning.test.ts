@@ -8,6 +8,7 @@ import { Settings } from "@linxiraos/zeta/config/settings";
 import { AgentSession } from "@linxiraos/zeta/session/agent-session";
 import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { convertToLlm } from "@linxiraos/zeta/session/messages";
 import { resolveThresholdTokens } from "@linxiraos/pi-agent-core/compaction";
 import { cfgCompaction } from "@linxiraos/zeta/session/context-settings";
 import * as snapcompact from "@linxiraos/zeta-compact";
@@ -121,6 +122,7 @@ describe("threshold snapcompact with a legacy reasoning archive", () => {
 				tools: [],
 				messages: sessionManager.buildSessionContext().messages,
 			},
+			convertToLlm,
 			streamFn: mock.stream,
 		});
 		const settings = Settings.isolated({
