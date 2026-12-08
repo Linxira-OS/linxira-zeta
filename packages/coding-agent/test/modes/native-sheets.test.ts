@@ -6,6 +6,7 @@ import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings"
 import type { ReviewDiffFile } from "@linxiraos/zeta/extensibility/custom-commands/bundled/annotate/annotation-types";
 import type { ExtensionRows } from "@linxiraos/zeta/extensibility/extensions/render-types";
 import { resolveLocalUrlToPath } from "@linxiraos/zeta/internal-urls";
+import { InputController } from "@linxiraos/zeta/modes/controllers/input-controller";
 import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
 import { AgentSession } from "@linxiraos/zeta/session/agent-session";
 import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
@@ -185,6 +186,37 @@ describe("sheets Tern draws", () => {
 		});
 		await withTimeout(ready.promise, 1000, "Ultrafast completion did not open").finally(dispose);
 		expect(ui.node("item", "ultrafast").p.icon).toBe("rocket");
+	});
+
+	it("opens the slash menu from a committed Chinese prefix and returns focus after running a clicked command", async () => {
+		await using ui = await nativeShell(mode.shell, { features: ["zeta-input"] });
+		mode.shell.setHome(mode.composer.field);
+		const input = new InputController(mode);
+		input.setupEditorSubmitHandler();
+		mode.composer.setDisableSubmit(false);
+		await mode.refreshSlashCommandState(undefined, []);
+		const hotkeys = vi.spyOn(mode, "handleHotkeysCommand");
+		const prompt = vi.spyOn(session, "prompt");
+		const editor = ui.node("editor", "input");
+		ui.send({ ev: "edit", sf: ui.sf, id: editor.id, from: 0, to: 0, len: 0, text: "、", cursor: 1 });
+		expect(ui.node("editor", "input").p.text).toBe("、");
+		expect(ui.node("item", "hotkeys").p.label).toEqual([{ t: "hotkeys" }]);
+		ui.type("hotk");
+		ui.send({ ev: "select", sf: ui.sf, id: ui.node("list", "list").id, item: ui.node("item", "hotkeys").id });
+		expect(ui.node("editor", "input").p.text).toBe("/hotkeys ");
+		expect(hotkeys).not.toHaveBeenCalled();
+		ui.send({ ev: "key", sf: ui.sf, seq: ENTER });
+		await input.waitForSubmissionDispatches();
+		expect(hotkeys).toHaveBeenCalledTimes(1);
+		expect(sheetOf(ui).props.role).toBe("zeta.overlay.hotkeys");
+		ui.click("button", "close");
+		expect(mode.shell.overlays.open()).toBe(false);
+		expect(ui.surface().focus).toBe(editor.id);
+
+		const text = "第一行\n第二行 🙂";
+		ui.send({ ev: "paste", sf: ui.sf, id: editor.id, text, cursor: 0 });
+		expect(ui.node("editor", "input").p.text).toBe(text);
+		expect(prompt).not.toHaveBeenCalled();
 	});
 
 	it("mounts the jobs sheet as Background jobs and closes it from its Close control", async () => {

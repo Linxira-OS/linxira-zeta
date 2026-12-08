@@ -7,6 +7,8 @@ import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
 import { currentTheme, setCurrentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import type { ResolvedTheme } from "@linxiraos/pi-tui/theme/theme";
 import type { TspSpan, TspText } from "@linxiraos/pi-wire";
+import { describeTree } from "@linxiraos/pi-tui/testing/corpus";
+import { currentLanguage, setLanguage } from "../../../../src/i18n";
 import type { NotificationRule } from "../../../../src/session/transcript/ttsr-notification";
 import {
 	MessageNotice,
@@ -38,6 +40,22 @@ test("the tangent status breadcrumb uses the ASCII dash", () => {
 	const node = single(<TangentDispatch details={{ jobId: "task-1", work: "Review results" }} />);
 	const rows = paintNode(staticEnvironment(theme), node, 80).rows.map(stripEscapes);
 	expect(rows.find(row => row.includes("task-1"))).toContain("[task] task-1 - Review results");
+});
+
+test("Chinese notice labels and recap title preserve the message text", () => {
+	const originalLanguage = currentLanguage();
+	const env = staticEnvironment(loadThemeSync("dark"));
+	try {
+		setLanguage("zh");
+		const notice = single(<NoticeLine tone="warning" message="Check src/$&.ts" />);
+		expect(paintNode(env, notice, 80).rows.map(stripEscapes).join("\n")).toContain("警告：Check src/$&.ts");
+		const recap = single(<Recap recap="Check src/$&.ts" />);
+		expect(describeTree(recap, env)).toMatchObject({ p: { title: "离开期间的会话摘要" } });
+		setLanguage("en");
+		expect(describeTree(recap, env)).toMatchObject({ p: { title: "Recap while you were away" } });
+	} finally {
+		setLanguage(originalLanguage);
+	}
 });
 
 const BOLD = (text: string) => `\x1b[1m${text}\x1b[22m`;

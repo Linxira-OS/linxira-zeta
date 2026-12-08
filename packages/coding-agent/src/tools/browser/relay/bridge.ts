@@ -645,7 +645,7 @@ export class RelayBridge {
 		let hasCompatibleExtension = false;
 		// The oldest connected extension's installing zeta, so a current browser cannot hide a stale one.
 		// A stamp of unknown age yields to any other, so it cannot hide one either.
-		let oldestExtensionOmp: string | undefined;
+		let oldestExtensionVersion: string | undefined;
 		for (const instance of this.#instances.values()) {
 			if (!instance.socket || instance.info?.discardedTabsProtocol !== DISCARDED_TABS_PROTOCOL_VERSION) continue;
 			// Its files are being rewritten; it says which version it runs once it is back.
@@ -653,11 +653,11 @@ export class RelayBridge {
 			hasCompatibleExtension = true;
 			const zetaVersion = instance.info.zetaVersion ?? "";
 			if (
-				oldestExtensionOmp === undefined ||
-				isOlderOmpVersion(zetaVersion, oldestExtensionOmp) ||
-				(oldestExtensionOmp !== "" && !isOmpVersion(oldestExtensionOmp))
+				oldestExtensionVersion === undefined ||
+				isOlderOmpVersion(zetaVersion, oldestExtensionVersion) ||
+				(oldestExtensionVersion !== "" && !isOmpVersion(oldestExtensionVersion))
 			) {
-				oldestExtensionOmp = zetaVersion;
+				oldestExtensionVersion = zetaVersion;
 			}
 		}
 		const ua = info?.userAgent ?? "";
@@ -668,11 +668,11 @@ export class RelayBridge {
 			"V8-Version": "",
 			"WebKit-Version": "",
 			webSocketDebuggerUrl: wsUrl,
-			ompRelayVersion: VERSION,
-			ompRelayDiscardedTabsProtocol: String(DISCARDED_TABS_PROTOCOL_VERSION),
-			ompExtensionDiscardedTabsProtocol: String(hasCompatibleExtension ? DISCARDED_TABS_PROTOCOL_VERSION : 0),
-			ompRelayCdpClients: this.#conns.size,
-			ompExtensionVersion: oldestExtensionOmp ?? "",
+			zetaRelayVersion: VERSION,
+			zetaRelayDiscardedTabsProtocol: String(DISCARDED_TABS_PROTOCOL_VERSION),
+			zetaExtensionDiscardedTabsProtocol: String(hasCompatibleExtension ? DISCARDED_TABS_PROTOCOL_VERSION : 0),
+			zetaRelayCdpClients: this.#conns.size,
+			zetaExtensionVersion: oldestExtensionVersion ?? "",
 		};
 	}
 

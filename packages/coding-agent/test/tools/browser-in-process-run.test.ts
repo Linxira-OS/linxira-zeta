@@ -358,7 +358,10 @@ describe("in-process browser runs", () => {
 	it("navigates a Tern tab via action 'call' and tab reuse while another tab holds tab.run", async () => {
 		let nextBlock = 10;
 		let seq = 0;
-		const blockState = new Map<number, { url: string; events: Array<Record<string, unknown>> }>();
+		const blockState = new Map<
+			number,
+			{ url: string; width: number; height: number; events: Array<Record<string, unknown>> }
+		>();
 		const daemon = await startFakeDaemon((op): FakeAnswer => {
 			const block = typeof op.block === "number" ? op.block : undefined;
 			switch (op.op) {
@@ -366,6 +369,8 @@ describe("in-process browser runs", () => {
 					const id = ++nextBlock;
 					blockState.set(id, {
 						url: "about:blank",
+						width: 800,
+						height: 600,
 						events: [{ seq: ++seq, type: "loaded", url: "about:blank" }],
 					});
 					return { ok: { block: id, url: "about:blank" } };
@@ -376,6 +381,14 @@ describe("in-process browser runs", () => {
 					if (state) {
 						state.url = url;
 						state.events.push({ seq: ++seq, type: "committed", url }, { seq: ++seq, type: "loaded", url });
+					}
+					return { ok: {} };
+				}
+				case "viewport": {
+					const state = block !== undefined ? blockState.get(block) : undefined;
+					if (state && typeof op.width === "number" && typeof op.height === "number") {
+						state.width = op.width;
+						state.height = op.height;
 					}
 					return { ok: {} };
 				}
@@ -393,8 +406,8 @@ describe("in-process browser runs", () => {
 							title: "",
 							loading: false,
 							shown: true,
-							width: 800,
-							height: 600,
+							width: state?.width ?? 800,
+							height: state?.height ?? 600,
 						},
 					};
 				}
@@ -454,12 +467,14 @@ describe("in-process browser runs", () => {
 				"http://127.0.0.1:3921/ascii.html",
 			);
 
-			// Reusing the tab with a new URL also navigates directly instead of queuing behind `e2e-holder`.
+			// Reusing the tab changes its viewport and URL while e2e-holder's run is still parked.
 			const reused = await acquireTab("e2e-caller", browser, {
 				url: "http://127.0.0.1:3921/nerd.html",
+				viewport: { width: 960, height: 720 },
 				timeoutMs: 5_000,
 			});
 			expect(reused.tab.info.url).toBe("http://127.0.0.1:3921/nerd.html");
+			expect(reused.tab.info.viewport).toMatchObject({ width: 960, height: 720 });
 
 			release.resolve();
 			expect((await holding).returnValue).toBe("held");

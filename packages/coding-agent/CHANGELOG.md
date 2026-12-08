@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Fixed
+
+- Chinese mode translates slash-menu descriptions and completion hints, default session and model labels, and recap and status notices. New idle recaps follow the selected language.
+- Typing `、` or `／` at the start of the composer now opens the slash-command menu, like `/`. Punctuation in a message stays unchanged.
+- Resumed sessions can continue when a saved image is missing. The model sees a text notice in its place; other images and the saved transcript are preserved.
+- Team workspace repositories can be opened while their Git summaries are still loading. Slow status scans no longer overlap the next automatic refresh.
+
 ## [1.5.23] - 2026-12-06
 
 ### Added

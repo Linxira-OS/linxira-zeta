@@ -6,7 +6,7 @@ import type { EffectiveExtensionRoots } from "../capability/types";
 import { appendInlineArgsFallback, templateUsesInlineArgPlaceholders } from "../config/prompt-templates";
 import type { SlashCommand } from "../discovery";
 import { loadCapability } from "../discovery";
-import { EMBEDDED_COMMAND_TEMPLATES } from "../task/commands";
+import { EMBEDDED_COMMAND_DESCRIPTION_KEYS, EMBEDDED_COMMAND_TEMPLATES } from "../task/commands";
 import { parseCommandArgs, substituteArgs } from "../utils/command-args";
 
 export type SlashCommandSource = "extension" | "prompt" | "skill";
@@ -113,7 +113,9 @@ export async function loadSlashCommands(options: LoadSlashCommandsOptions = {}):
 		});
 		fileCommands.push({
 			name,
-			description,
+			get description() {
+				return EMBEDDED_COMMAND_DESCRIPTION_KEYS[name]?.() ?? description;
+			},
 			argumentHint,
 			content: body,
 			...(side ? { side } : {}),

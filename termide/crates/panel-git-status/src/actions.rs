@@ -641,6 +641,11 @@ mod tests {
             Some("main")
         );
         assert!(panel.viewing_unchecked_branch());
+        assert!(panel.selected_checkout().is_err());
+        assert_eq!(
+            panel.get_working_directory().as_deref(),
+            Some(repo.as_path())
+        );
         assert_eq!((panel.ahead, panel.behind), (1, 0));
         assert_eq!(
             panel.get_visible_buttons(),
@@ -676,7 +681,10 @@ mod tests {
         let events = panel.view_branch(index_of(&panel, "wt"));
         assert!(matches!(&events[..], [PanelEvent::WorkingDirectoryChanged]));
         settle(&mut panel);
-        let work_dir = panel.work_dir().map(|d| dunce::canonicalize(d).unwrap());
+        let work_dir = panel
+            .selected_checkout()
+            .ok()
+            .map(|d| dunce::canonicalize(d).unwrap());
         assert_eq!(work_dir, Some(worktree.clone()));
         let files: Vec<_> = panel.unstaged_files.iter().map(|f| &f.path).collect();
         assert_eq!(files, vec![Path::new("new.txt")]);
@@ -686,6 +694,19 @@ mod tests {
         settle(&mut panel);
         assert_eq!(panel.viewed, None);
         assert!(panel.unstaged_files.is_empty());
+    }
+
+    #[test]
+    fn opening_the_workspace_in_a_linked_checkout_keeps_that_checkout() {
+        let (_root, _repo, worktree) = repo();
+        let cwd = worktree.join("nested");
+        std::fs::create_dir(&cwd).unwrap();
+        let mut panel = GitStatusPanel::for_workspace(cwd);
+        assert_eq!(panel.selected_checkout(), Ok(worktree.clone()));
+        settle(&mut panel);
+        assert_eq!(panel.selected_checkout(), Ok(worktree));
+        assert_eq!(panel.shown_branch(), Some("wt"));
+        assert_eq!(panel.unstaged_files[0].path, Path::new("new.txt"));
     }
 
     /// git refuses to check out a branch another worktree holds; its words

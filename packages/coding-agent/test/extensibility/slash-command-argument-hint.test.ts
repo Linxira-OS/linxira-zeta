@@ -3,6 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { loadSlashCommands } from "@linxiraos/zeta/extensibility/slash-commands";
+import { currentLanguage, setLanguage } from "../../src/i18n";
 
 describe("loadSlashCommands argument-hint", () => {
 	test("parses argument-hint frontmatter into FileSlashCommand.argumentHint", async () => {
@@ -56,6 +57,21 @@ describe("loadSlashCommands argument-hint", () => {
 			expect(commands.find(command => command.name === "sitrep")?.side).toBe(true);
 			expect(commands.find(command => command.name === "quoted")?.side).toBeUndefined();
 		} finally {
+			await fs.rm(cwd, { recursive: true, force: true });
+		}
+	});
+
+	test("reuses the embedded init command with the current description language", async () => {
+		const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-init-i18n-"));
+		const originalLanguage = currentLanguage();
+		try {
+			setLanguage("en");
+			const init = (await loadSlashCommands({ cwd })).find(command => command.name === "init");
+			expect(init?.description).toBe("Generate AGENTS.md for current codebase");
+			setLanguage("zh");
+			expect(init?.description).toBe("为当前代码库生成 AGENTS.md");
+		} finally {
+			setLanguage(originalLanguage);
 			await fs.rm(cwd, { recursive: true, force: true });
 		}
 	});

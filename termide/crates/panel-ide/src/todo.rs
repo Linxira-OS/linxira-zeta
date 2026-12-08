@@ -16,6 +16,7 @@ use crossterm::event::{KeyCode, MouseEvent, MouseEventKind};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
+use termide_buffer::columns::byte_to_grapheme;
 use termide_core::event::PanelEvent;
 use termide_core::key_chord::KeyChord;
 use termide_core::panel::{Panel, RenderContext, SegmentKind, StatusSegment};
@@ -34,7 +35,7 @@ pub struct TodoItem {
     pub path: PathBuf,
     /// 1-based.
     pub line: usize,
-    /// 1-based character column of the marker.
+    /// 1-based grapheme column of the marker.
     pub column: usize,
     /// `TODO`, `FIXME`, `HACK` or `XXX` (upper case).
     pub kind: String,
@@ -77,7 +78,7 @@ pub fn scan(root: &Path, cancel: &AtomicBool) -> Vec<TodoItem> {
                 items.push(TodoItem {
                     path: path.to_path_buf(),
                     line: index + 1,
-                    column: line[..found.start()].chars().count() + 1,
+                    column: byte_to_grapheme(line, found.start()) + 1,
                     kind: found.as_str().to_ascii_uppercase(),
                     text: line.trim().chars().take(200).collect(),
                 });
@@ -179,8 +180,8 @@ impl TodoPanel {
         };
         vec![PanelEvent::OpenFileAt {
             path: item.path.clone(),
-            line: item.line,
-            column: item.column,
+            line: item.line - 1,
+            column: item.column - 1,
         }]
     }
 
@@ -392,7 +393,7 @@ mod tests {
         std::fs::write(root.join(".gitignore"), "target/\n").unwrap();
         std::fs::write(
             root.join("src/main.rs"),
-            "fn main() {\n    // TODO: wire this up\n    let x = 1; // FIXME later\n}\n",
+            "fn main() {\n    // e\u{301} TODO: wire this up\n    let x = 1; // FIXME later\n}\n",
         )
         .unwrap();
         std::fs::write(root.join("target/skip.rs"), "// TODO hidden\n").unwrap();
@@ -407,7 +408,15 @@ mod tests {
         assert_eq!(items[0].line, 2);
         assert_eq!(items[1].kind, "FIXME");
         assert_eq!(items[1].line, 3);
-        assert!(items.iter().all(|item| item.column > 1));
+        assert_eq!(items[0].column, 10);
+        let mut panel = TodoPanel::new(root.to_path_buf());
+        panel.items = items;
+        let event = panel.open_selected().pop().unwrap();
+        assert!(matches!(
+            event,
+            PanelEvent::OpenFileAt { path, line: 1, column: 9 }
+                if path == root.join("src/main.rs")
+        ));
     }
 
     #[test]

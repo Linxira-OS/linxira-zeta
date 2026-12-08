@@ -7,7 +7,7 @@ import type {
 	ActiveTeamRepoSnapshot,
 } from "../modes/view-model/overlays/active-team-hub";
 import { AgentRegistry, type AgentRegistryApi } from "../registry/agent-registry";
-import { type GitCatalogCache, type GitTargetRow, loadTeamGitCatalog } from "../team/git-catalog";
+import { type GitCatalogCache, type GitTarget, type GitTargetRow, loadTeamGitCatalog } from "../team/git-catalog";
 import { VibeSessionRegistry, type VibeOwnerScope, type VibeWorkerView } from "./runtime";
 import { post, snapshot, type TeamRoomSnapshot } from "./team-rooms";
 
@@ -126,22 +126,20 @@ export interface ActiveTeamHubSourceOptions {
 	readonly repoCache?: GitCatalogCache;
 }
 
-function repoRow(row: GitTargetRow): ActiveTeamRepoRow | null {
-	if (row.kind === "checkout") return null;
-	return {
-		path: row.path,
-		name: row.name,
-		kind: row.kind,
-		readOnly: row.readOnly,
-		branch: row.branch,
-		staged: row.staged,
-		unstaged: row.unstaged,
-		untracked: row.untracked,
-		headShortSha: row.headShortSha,
-		headSubject: row.headSubject,
-		error: row.error,
-		...(row.detail ? { detail: row.detail } : {}),
-	};
+function repoSnapshot(rows: readonly (GitTarget | GitTargetRow)[], truncated: boolean): ActiveTeamRepoSnapshot {
+	const repos: ActiveTeamRepoRow[] = [];
+	for (const row of rows) {
+		if (row.kind === "checkout") continue;
+		repos.push({
+			path: row.path,
+			name: row.name,
+			kind: row.kind,
+			readOnly: row.readOnly,
+			summary: "staged" in row ? row : null,
+			...(row.detail ? { detail: row.detail } : {}),
+		});
+	}
+	return { repos, truncated };
 }
 
 /** Captures the source scope once: /resume never retargets this open Hub to another Team. */
@@ -160,18 +158,14 @@ export function createActiveTeamHubSource(
 			),
 		...(cwd
 			? {
-					loadRepos: async (): Promise<ActiveTeamRepoSnapshot> => {
+					loadRepos: async (publishTargets): Promise<ActiveTeamRepoSnapshot> => {
 						const catalog = await loadTeamGitCatalog({
 							cwd,
 							maxTargets: options.repoLimit,
 							cache: options.repoCache,
+							onTargets: ({ targets, truncated }) => publishTargets(repoSnapshot(targets, truncated)),
 						});
-						const repos: ActiveTeamRepoRow[] = [];
-						for (const row of catalog.rows) {
-							const repo = repoRow(row);
-							if (repo) repos.push(repo);
-						}
-						return { repos, truncated: catalog.truncated };
+						return repoSnapshot(catalog.rows, catalog.truncated);
 					},
 				}
 			: {}),

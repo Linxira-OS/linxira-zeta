@@ -401,6 +401,10 @@ pub trait Backend: Send {
     fn agent_commands(&self) -> Vec<AgentCommand> {
         Vec::new()
     }
+    /// The owning backend's live Agent Hub, if it advertised the capability.
+    fn agent_hub(&self) -> Option<crate::acp::AgentHubLink> {
+        None
+    }
     /// Set option `id` to `value`, at any time — during a run too, where the
     /// agent applies it as soon as it can; reports the agent's own error.
     fn set_option(&self, _id: String, _value: String) -> Result<(), String> {

@@ -29,7 +29,7 @@
   工作区、原生叶包和官方插件使用 `ci.yml`。Editor 与 TermIDE 同属
   zetaide 独立线：`zetaide-release.yml` 在 `zetaide-v*` tag 上 dispatch
   `editor-publish.yml` / `ide-publish.yml`，实际执行 `npm publish` 的文件仍是
-  这两个；暂停的 zetawork 使用 `main-publish.yml`。用
+  这两个。用
   `bun scripts/setup-npm-trust.ts --dry-run` 查看逐包配置。
 - **新包的引导顺序固定**：先由维护者**手动**发第一个版本（npm 后台 + 2FA），
   再在 npm 后台为该包配置 repository + workflow，之后才允许 CI 自动发布。
@@ -38,12 +38,9 @@
   （2026-11-05 改名后：`packages/omptype` 发 `@linxiraos/zeta-schema`、
   `packages/snapcompact` 发 `@linxiraos/zeta-compact`）；以包内 `name` 为准，
   目录名不随包名改。
-- **冻结 / 暂停面只在 dispatch 时发**：`web-ui`（`@linxiraos/zeta-web`）自
-  2026-11-05 冻结，`release_web_ui_packages` 只在 `publish_web_ui` 输入为真时运行；
-  `@linxiraos/main`（zetawork）暂停，`release_main_packages` 只在
-  `publish_zetawork` 为真时派发 `main-publish.yml`。"链路已接线"不等于"每轮发布"。
-- **产品渲染器不单独发 npm**：`retired/web-app`（`@linxiraos/zeta-web-app`，`private`）
-  随 `zeta serve` / 安装包分发；它的构建门禁在 CI `check` job，不在发布链。
+- **归档产物不进入发布链**：`retired/zetawork/`、`desktop/`、`retired/web-app/`、
+  `retired/web-ui/` 不构建、不打包、不发布。产品的受控兜底页面来自
+  `terminal/frontend/zeta-pages/`，由 `zetacode serve` 托管。
 
 ## GitHub Packages（结论：不启用）
 

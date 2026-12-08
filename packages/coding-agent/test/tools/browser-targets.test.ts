@@ -24,7 +24,7 @@ const BLOCKS = [
 const ENV_KEYS = [
 	"ZETA_PANE_SOCKET",
 	"ZETA_PANE",
-	"PI_BROWSER_TERN",
+	"ZETA_BROWSER_TERN",
 	"PI_BROWSER_RELAY",
 	"PI_PANEL_RELAY_URL",
 ] as const;
@@ -82,7 +82,7 @@ async function startWindow(blocks: readonly Record<string, unknown>[]): Promise<
 	});
 	process.env.ZETA_PANE_SOCKET = daemon.socketPath;
 	process.env.ZETA_PANE = String(PANE);
-	delete process.env.PI_BROWSER_TERN;
+	delete process.env.ZETA_BROWSER_TERN;
 	return daemon;
 }
 
@@ -110,7 +110,7 @@ async function invoke(tool: ToolSession, parameters: Record<string, unknown>) {
 }
 
 describe("browser targets in Tern", () => {
-	it("lists the window's browser blocks and names the omp tab holding an adopted one", async () => {
+	it("lists the window's browser blocks and names the zetacode tab holding an adopted one", async () => {
 		await startWindow(BLOCKS);
 		const tool = session();
 		opened.push("docs");
@@ -131,7 +131,7 @@ describe("browser targets in Tern", () => {
 		]);
 		expect(text).toStartWith("Tern browser blocks (adopt one with target set to its id):\n");
 		expect(text).toContain('- 5 "Docs A" https://docs.example/a (docked, not on screen)');
-		expect(text).toContain('- 7 "Docs C" https://docs.example/c (docked, on screen, driven by omp tab "docs")');
+		expect(text).toContain('- 7 "Docs C" https://docs.example/c (docked, on screen, driven by zetacode tab "docs")');
 	});
 
 	it("omits shown and driven an older Tern does not report", async () => {
@@ -292,10 +292,10 @@ describe("browser open with a mirrored WSL relay", () => {
 				port: old.port,
 				fetch(request) {
 					requests.push(`${request.method} ${new URL(request.url).pathname}`);
-					return Response.json({ ompRelayVersion: "1.0.0", ompRelayInstance: replacementKind.windowsInstance });
+					return Response.json({ zetaRelayVersion: "1.0.0", zetaRelayInstance: replacementKind.windowsInstance });
 				},
 			});
-			await expect(invoke(tool, open)).rejects.toThrow(/bound Windows omp browser relay.*did not answer from WSL/);
+			await expect(invoke(tool, open)).rejects.toThrow(/bound Windows zetacode browser relay.*did not answer from WSL/);
 			expect(windows).toHaveBeenCalledTimes(2);
 			windows.mockResolvedValue(replacementKind);
 			await expect(invoke(tool, open)).rejects.toThrow(/bound to a different browser/);

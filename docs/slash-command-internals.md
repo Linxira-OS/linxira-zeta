@@ -2,7 +2,7 @@
 
 This document describes how slash commands are discovered, deduplicated, surfaced in interactive mode, and expanded at prompt time in `coding-agent`.
 
-In the interactive composer, a leading `、` or `／` (common Chinese IME output for the slash key) is accepted as `/` when the result names a registered command. The alias only applies at command position; unknown aliases remain ordinary text, and mid-prompt punctuation is never rewritten.
+At the start of the interactive composer, `/`, `、`, and `／` all open the command menu. Select a command or type its name (for example, `、settings`). A lone `、` or `／` submitted without choosing a command, unknown aliases, and punctuation inside a message remain ordinary text.
 
 ## Implementation files
 

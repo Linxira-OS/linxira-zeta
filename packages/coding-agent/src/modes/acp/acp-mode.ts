@@ -4,12 +4,15 @@ import { getLogsDir, postmortem } from "@linxiraos/pi-utils";
 import { AgentSideConnection, ndJsonStream, type Stream } from "@linxiraos/pi-utils/acp";
 import type { ExtensionUIContext } from "../../extensibility/extensions/types";
 import type { AgentSession } from "../../session/agent-session";
+import type { EventBus } from "../../utils/event-bus";
 import { AcpAgent } from "./acp-agent";
 
 /** Session and deferred tool UI hook created for an ACP client workspace. */
 export interface AcpSessionHandle {
 	session: AgentSession;
 	setToolUIContext: (uiContext: ExtensionUIContext, hasUI: boolean) => void;
+	eventBus?: EventBus;
+	subagentEventBus?: EventBus;
 }
 
 /**

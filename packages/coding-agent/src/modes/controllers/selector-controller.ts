@@ -1179,8 +1179,12 @@ export class SelectorController {
 				const releaseDefaultMutation = role === "default" ? await this.#acquireDefaultRoleMutation() : undefined;
 				const configuredStorage = cfgModelRoleStorage.get(this.ctx.settings);
 				const targetScope = configuredStorage === "project" ? (scope ?? "project") : "global";
-				const scopeLabel =
-					configuredStorage === "project" ? `${targetScope === "project" ? "Project" : "Global"} ` : "";
+				const clearedRoleFmt =
+					configuredStorage !== "project"
+						? M.statusModelRoleClearedFmt
+						: targetScope === "project"
+							? M.statusProjectModelRoleClearedFmt
+							: M.statusGlobalModelRoleClearedFmt;
 				try {
 					const previousEffectiveRoleValue =
 						role === "default" ? this.ctx.settings.getModelRole("default") : undefined;
@@ -1190,9 +1194,8 @@ export class SelectorController {
 						this.ctx.settings.setModelRole(role, undefined);
 					}
 					const roleInfo = getRoleInfo(role, settings);
-					this.ctx.showStatus(
-						`${scopeLabel}${roleInfo?.tag ?? roleInfo?.name ?? role} role cleared — auto-selection applies`,
-					);
+					const roleLabel = role === "default" ? M.statusDefaultRole : (roleInfo.tag ?? roleInfo.name);
+					this.ctx.showStatus(clearedRoleFmt.replace("%s", () => roleLabel));
 					// Clearing either persisted scope can also remove a captured
 					// runtime override. When that changes the effective default, or
 					// the live session runs a different model than it (an earlier
@@ -1240,7 +1243,9 @@ export class SelectorController {
 								}
 								this.ctx.statusLine.refresh();
 								this.ctx.updateEditorBorderColor();
-								this.ctx.showStatus(`Default model: ${fallbackModel.provider}/${fallbackModel.id}`);
+								this.ctx.showStatus(
+									M.statusDefaultModelFmt.replace("%s", () => `${fallbackModel.provider}/${fallbackModel.id}`),
+								);
 							}
 						}
 					}

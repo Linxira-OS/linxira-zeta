@@ -151,32 +151,21 @@ Publication requires the verified source CI run and the standard scope and artif
   and GitHub Release. `desktop/` stays frozen and off every line. `1.6.0` is
   reserved for explicit manual owner confirmation, and no component script may
   select it automatically. The migration matrix is
-  [`release-lines.md`](./release-lines.md).
+  [historical cutover record](./release-lines.md).
+  For 1.6.0, record Linux and Windows results from the current packaged Zeta
+  Terminal host matrix and the separate open SDK/wire check in
+  [TSP acceptance](./tsp-acceptance.md).
   A Terminal payload carries the matching `zetacode` in `resources/` (and a
   standalone CLI folder beside the app); the app prefers it over PATH, so no
   npm install or `ZETACODE_PATH` is needed. `agent:renderer` selects TSP or the
   plain TUI for new panes. `terminal-release.yml` builds that CLI for each
   matrix platform before electron-builder packages the zip.
-- **Two publish legs are suspended (2026-11-05)**: `release_web_ui_packages`
-  (`@linxiraos/zeta-web`) and `release_main_packages` (`@linxiraos/main` +
-  leaves) only run when a dispatch sets `publish_web_ui` / `publish_zetawork`.
-  The renderer moved to `web-app` inside the CLI and `zetawork` is paused
-  (roadmap P0, 2026-11-05); the `web_ui_build` job was retired with its gate.
-  The manual `main-publish.yml` / `ci:release:publish-web-ui` paths are intact.
-  The same ruling took zetawork's **release assets** off the surface: the
-  `zeta-work-*` and `zetawork-gui-*` legs are gone from every release matrix;
-  the paused zetawork path `release_desktop_archives` remains dispatch-only
-  (`build_desktop_archives`). The npm line stays publishable through the manual
-  `publish_zetawork` gate.
-- `.github/workflows/ci.yml` is the **only** workflow for the Zetacode line. It
-  covers the Bun workspace, crates, and install methods. The component lines
-  have their own root workflows (`zetaide-release.yml`, `terminal-release.yml`);
-  nested/subdirectory workflows are still never triggered. `web-ui/` must never add its own `.github/` workflow; new web-ui checks go into the root CI. The
-  same rule fixes where its publish leg can live: `release_web_ui_packages`
-  runs as a job inside `ci.yml` (damage class 12), so the npm trusted publisher
-  for `@linxiraos/zeta-web` binds to `ci.yml`. The job installs and builds
-  web-ui itself — the published tarball's `files` list ships `.next`, and a
-  bare `npm publish` from a fresh checkout would ship a stale or missing build.
+- `retired/zetawork/`, `desktop/`, `retired/web-app/` and `retired/web-ui/` are
+  outside all active build and publish paths. `zetacode serve` hosts scoped
+  fallback pages from `terminal/frontend/zeta-pages/`. See [product surfaces](./agents/surface/surfaces.md).
+- `.github/workflows/ci.yml` owns the Zetacode line. The component lines have
+  their own root workflows, `.github/workflows/zetaide-release.yml` and
+  `.github/workflows/terminal-release.yml`.
 - Coding-agent `prepack` rebuilds the bundle, then `check:bundle` executes the
   resulting `dist/cli.js --smoke-test` and compares its embedded source commit
   with `ZETA_EXPECTED_COMMIT`, `GITHUB_SHA`, or the checkout's HEAD. A missing,
@@ -184,10 +173,9 @@ Publication requires the verified source CI run and the standard scope and artif
   `--allow-unknown` keeps git-less source packs usable; it cannot override a
   release's expected commit. Operators can run `bun run check:bundle` from
   `packages/coding-agent` to check an existing local dist without rebuilding it.
-- The `check` job runs `bun run ci:check:full` plus the web build. Desktop
-  jobs install web-ui with `npm ci`, which resolves `@linxiraos/pi-*` from the npm
-  registry — so **the `@linxiraos` npm publish chain is a hard dependency of
-  desktop CI**.
+- The root `check` job, **Lint & type check**, runs static guards on ordinary
+  and release runs, plus `bun run ci:check:full` on ordinary runs. The Terminal
+  frontend and SDK contract have a separate `.github/workflows/terminal-ci.yml`.
 - **npm publishing uses trusted publishing (OIDC)**: `permissions: id-token: write`
   in the workflow, cloud-hosted runners, **npm CLI ≥ 11.5.1** (the hard floor for
   `npm publish` OIDC + provenance — an older CLI cannot authenticate through the
@@ -196,8 +184,8 @@ Publication requires the verified source CI run and the standard scope and artif
   floor (current: 12.2.0). On npmjs.com, bind each package to the repository
   `Linxira-OS/linxira-zeta` and the workflow that executes `npm publish`.
   Workspace packages, native leaves and the official plugin use `ci.yml`.
-  Editor, TermIDE and the paused workbench use `editor-publish.yml`,
-  `ide-publish.yml` and `main-publish.yml`, respectively. Run
+  The zetaide release workflow dispatches `editor-publish.yml` and
+  `ide-publish.yml` for their npm groups. Run
   `bun scripts/setup-npm-trust.ts --dry-run` for the package-to-workflow mapping.
 - **No npm tokens, ever (2026-10-19 裁定).** `NPM_TOKEN`/`NODE_AUTH_TOKEN` are
   not used anywhere in this repository: npm is retiring token publishes
@@ -222,14 +210,8 @@ Publication requires the verified source CI run and the standard scope and artif
   （或账号级默认）配置 Publishing access：Repository `Linxira-OS/linxira-zeta`、
   Workflow filename 按包对应上文的发布 workflow，Environment 留空。工作区发布清单 =
   `workspaces.catalog` 的 `@linxiraos/*` 13 个键 + 2 个已发布 `pi-natives-<tag>`
-  leaf（`linux-x64` / `win32-x64`，见 `SHIPPED_LEAF_TAGS`）+
-  `zeta-web` / `pi-messenger`。新 leaf 包出现时同步补 npm 配置。
-  `@linxiraos/zeta-web` 自 2026-10-14 起随发布线（不再是独立线）：发布腿是
-  ci.yml 的 `release_web_ui_packages`，所以它的 trusted publisher **必须**绑
-  `.github/workflows/ci.yml`——npm 匹配的是真正执行发布的那个 workflow 文件名
-  （web-ui 不能自带 workflow，见上），发版前在 npmjs.com → `@linxiraos/zeta-web`
-  → Publishing access 核对这一行；绑定缺失时 OIDC 会静默回退 `NODE_AUTH_TOKEN`
-  （`PUT 404` / `E403`），run 红在 tag 之后。
+  leaf（`linux-x64` / `win32-x64`，见 `SHIPPED_LEAF_TAGS`）及官方插件 `pi-messenger`。
+  新 leaf 包出现时同步补 npm 配置。
   `@linxiraos/pi-channels` 与 `@linxiraos/pi-messenger` 自 2026-10-14 起同样随
   发布线（`release-v2.ts` / `set-version.ts` 的版本线早已含二者），二者也都
   **必须**把 trusted publisher 绑到 `.github/workflows/ci.yml`：`pi-channels`
@@ -394,28 +376,19 @@ watch` on the headSha+`event=push` run, poll ≥60 s, max 90 min) and aborts
      `document/**`, `README.md`, `UPDATE-LOG.md`, `nix/**`, `flake.nix` and
      `flake.lock` are listed for exactly that reason — keep them when trimming
      the lists.
-- Publish jobs (`release_github`, `release_native_leaves`, `release_npm`) are
-  gated on `release_gate` (release-state validation: the `check` guard job —
-  brand/sentinel/CI-surface/scope guards — plus lockfile freshness, native
-  addons and install methods) plus `release_binary` / `desktop_*`
-  artifacts and `!inputs.skip_npm`. They also require the release-freeze
-  outputs from `release_metadata`: `assets-allowed == 'true'` for
-  `release_github`, `publish-allowed == 'true'` for every npm leg (see
-  [Stable release policy](#stable-release-policy-adr-0072)). The web-ui
-  leg (`release_web_ui_packages`, damage class 12) is gated on the same
-  `release_gate` + `publish-allowed` + `!inputs.skip_npm` but waits on no
-  artifact: it installs and builds web-ui in-job and publishes
-  `@linxiraos/zeta-web` from `ci.yml` itself (no dispatch, no separate workflow
-  file — the npm trusted-publisher binding must name `ci.yml`).
+- `release_github` waits for `release_gate` and `release_binary` and requires
+  `assets-allowed`. `release_native_leaves` and `release_plugin_packages`
+  wait for `release_gate`. `release_npm` waits for the CLI and native leaf
+  jobs. The automatic npm legs honor `publish-allowed` and `skip_npm`.
+  See [stable release policy](#stable-release-policy-adr-0072).
 - `check:ts` (and the rest of the local pre-commit gates) remain mandatory
   before every merge/release regardless of mode — the dual-mode skip only
   removes the _duplicated CI_ run, never the local gate. On a release run the
   `check` job still runs its guard steps; only its workspace type-check step is
   skipped (it duplicates the source commit's push run).
-- Test-suite failures in a push run are environment flakes (e.g. singleton
-  `broker-idle-shutdown`, julia prelude kernel) unless proven otherwise; a
-  release run relies on the green push run of the release source commit it was
-  cut from, never on unrelated push runs.
+- Release evidence is the green push run for the release source commit, or
+  the docs-only exception above. Investigate failed jobs before classifying
+  them; never substitute an unrelated run.
 
 ### CI watching discipline (no polling)
 

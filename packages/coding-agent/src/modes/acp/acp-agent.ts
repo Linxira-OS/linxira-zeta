@@ -74,6 +74,7 @@ import { SessionManager } from "../../session/session-manager";
 import { executeAcpBuiltinSlashCommand } from "../../slash-commands/acp-builtins";
 import { buildAvailableSlashCommands, toAcpAvailableCommands } from "../../slash-commands/available-commands";
 import { DEFAULT_STT_MODEL_KEY, STT_MODELS } from "../../stt/models";
+import { SessionObserverRegistry } from "../../task/session-observer-registry";
 import { refreshAgentDiscovery } from "../../task";
 import { AUTO_THINKING, parseConfiguredThinkingLevel } from "../../thinking/levels";
 import {
@@ -106,6 +107,8 @@ import {
 	mapAgentSessionEventToAcpSessionUpdates,
 	normalizeReplayToolArguments,
 } from "./acp-event-mapper";
+import { AcpAgentHubPage } from "./agent-hub-page";
+import type { AcpSessionHandle } from "./acp-mode";
 import { ACP_TERMINAL_AUTH_FLAG } from "./terminal-auth";
 import { cfgDisabledExtensions, cfgExtensions } from "../../extensibility/settings";
 import { cfgMcpStartupTimeoutMs } from "../../mcp/settings";
@@ -382,6 +385,8 @@ type ManagedSessionRecord = {
 	/** Stable ACP handle, independent of the underlying durable session. */
 	readonly protocolSessionId: string;
 	session: AgentSession;
+	hubObservers: SessionObserverRegistry;
+	hubPage?: AcpAgentHubPage;
 	setToolUIContext: ((uiContext: ExtensionUIContext, hasUI: boolean) => void) | undefined;
 	mcpManager: MCPManager | undefined;
 	// Ordered queue of MCP tool refreshes for this record. Rebuilt per
@@ -449,21 +454,15 @@ type MCPSourceMap = {
 	[name: string]: MCPSource;
 };
 
-type AcpSessionHandle = {
-	session: AgentSession;
-	setToolUIContext: (uiContext: ExtensionUIContext, hasUI: boolean) => void;
-};
+type CreatedSession = Pick<AcpSessionHandle, "session"> & Partial<AcpSessionHandle>;
 
 type CreateAcpSession = (
 	cwd: string,
 	options?: { interactivePrompts?: boolean },
 ) => Promise<AgentSession | AcpSessionHandle>;
 
-function normalizeCreatedAcpSession(created: AgentSession | AcpSessionHandle): {
-	session: AgentSession;
-	setToolUIContext: AcpSessionHandle["setToolUIContext"] | undefined;
-} {
-	return "session" in created ? created : { session: created, setToolUIContext: undefined };
+function normalizeCreatedAcpSession(created: AgentSession | AcpSessionHandle): CreatedSession {
+	return "session" in created ? created : { session: created };
 }
 
 type AcpSpeechOption = {
@@ -1075,6 +1074,7 @@ export class AcpAgent implements Agent {
 			// agent-shell gate `_session/steering` on it.
 			_meta: {
 				steering: { supported: true },
+				zetaAgentHub: 1,
 			},
 		};
 	}
@@ -1650,6 +1650,8 @@ export class AcpAgent implements Agent {
 		switch (method) {
 			case SPEECH_MODELS_LIST_METHOD:
 				return buildAcpSpeechModelsCatalog();
+			case "_zeta/agentHub":
+				return this.#handleAgentHub(params);
 			case "_omp/sessions/listAll": {
 				const limit = typeof params.limit === "number" ? Math.max(1, Math.min(5000, params.limit as number)) : 1000;
 				const sessions = await SessionManager.listAll();
@@ -1731,6 +1733,32 @@ export class AcpAgent implements Agent {
 			default:
 				throw new Error(`Unknown ACP ext method: ${method}`);
 		}
+	}
+
+	#handleAgentHub(params: Record<string, unknown>): Record<string, unknown> {
+		if (!params || typeof params !== "object" || typeof params.sessionId !== "string") {
+			throw RequestError.invalidParams(undefined, "ACP sessionId required");
+		}
+		const record = this.#getSessionRecord(params.sessionId);
+		this.#throwIfRecordClosed(record);
+		if (params.action === "open") {
+			const page = new AcpAgentHubPage(record.session, record.hubObservers, params);
+			record.hubPage?.close();
+			record.hubPage = page;
+			return page.frame();
+		}
+		if (params.action !== "update" && params.action !== "close") {
+			throw RequestError.invalidParams(undefined, "unknown Agent Hub action");
+		}
+		const page = record.hubPage;
+		if (!page || params.viewId !== page.id) return { closed: true };
+		if (params.action === "update" && page.matches(record.session)) {
+			const frame = page.update(params);
+			if (!frame.closed) return frame;
+		}
+		page.close();
+		record.hubPage = undefined;
+		return { closed: true };
 	}
 
 	/**
@@ -1834,18 +1862,19 @@ export class AcpAgent implements Agent {
 	}
 
 	async #createNewSessionRecord(cwd: string, mcpServers: McpServer[]): Promise<ManagedSessionRecord> {
-		const { session, setToolUIContext } = normalizeCreatedAcpSession(
+		const created = normalizeCreatedAcpSession(
 			await this.#createSession(path.resolve(cwd), {
 				interactivePrompts: this.#clientCapabilities?.elicitation?.form != null,
 			}),
 		);
+		const { session } = created;
 		try {
 			await session.sessionManager.ensureOnDisk();
 		} catch (error) {
 			await this.#disposeStandaloneSession(session);
 			throw error;
 		}
-		return await this.#registerPreparedSession(session, mcpServers, setToolUIContext);
+		return await this.#registerPreparedSession(created, mcpServers);
 	}
 
 	async #loadManagedSession(sessionId: string, cwd: string, mcpServers: McpServer[]): Promise<ManagedSessionRecord> {
@@ -1900,11 +1929,12 @@ export class AcpAgent implements Agent {
 
 	async #forkManagedSession(params: ForkSessionRequest): Promise<ManagedSessionRecord> {
 		const sourcePath = await this.#resolveForkSourceSessionPath(params.sessionId);
-		const { session, setToolUIContext } = normalizeCreatedAcpSession(
+		const created = normalizeCreatedAcpSession(
 			await this.#createSession(path.resolve(params.cwd), {
 				interactivePrompts: this.#clientCapabilities?.elicitation?.form != null,
 			}),
 		);
+		const { session } = created;
 		try {
 			const success = await session.switchSession(sourcePath);
 			if (!success) {
@@ -1918,7 +1948,7 @@ export class AcpAgent implements Agent {
 			await this.#disposeStandaloneSession(session);
 			throw error;
 		}
-		return await this.#registerPreparedSession(session, params.mcpServers ?? [], setToolUIContext);
+		return await this.#registerPreparedSession(created, params.mcpServers ?? []);
 	}
 
 	async #openStoredSession(
@@ -1927,11 +1957,12 @@ export class AcpAgent implements Agent {
 		mcpServers: McpServer[],
 		protocolSessionId: string,
 	): Promise<ManagedSessionRecord> {
-		const { session, setToolUIContext } = normalizeCreatedAcpSession(
+		const created = normalizeCreatedAcpSession(
 			await this.#createSession(path.resolve(cwd), {
 				interactivePrompts: this.#clientCapabilities?.elicitation?.form != null,
 			}),
 		);
+		const { session } = created;
 		try {
 			const success = await session.switchSession(sessionPath);
 			if (!success) {
@@ -1941,18 +1972,23 @@ export class AcpAgent implements Agent {
 			await this.#disposeStandaloneSession(session);
 			throw error;
 		}
-		return await this.#registerPreparedSession(session, mcpServers, setToolUIContext, protocolSessionId);
+		return await this.#registerPreparedSession(created, mcpServers, protocolSessionId);
 	}
 
 	async #registerPreparedSession(
-		session: AgentSession,
+		{ session, setToolUIContext, eventBus, subagentEventBus }: CreatedSession,
 		mcpServers: McpServer[],
-		setToolUIContext: ((uiContext: ExtensionUIContext, hasUI: boolean) => void) | undefined,
 		protocolSessionId = session.sessionId,
 	): Promise<ManagedSessionRecord> {
 		const record = this.#createManagedSessionRecord(session, setToolUIContext, protocolSessionId);
 		// Registered before extensions start: a `session_start` handler can already replace the durable session.
-		session.registerSessionChangeCallback(() => this.#rememberHandleSession(record));
+		if (eventBus) record.hubObservers.subscribeToEventBus(eventBus, subagentEventBus ?? eventBus);
+		session.registerSessionChangeCallback(() => {
+			record.hubPage?.close();
+			record.hubPage = undefined;
+			record.hubObservers.resetSessions();
+			this.#rememberHandleSession(record);
+		});
 		session.setClientBridge({
 			...createAcpClientBridge(this.#connection, record.protocolSessionId, this.#clientCapabilities),
 			get deferAgentInitiatedTurns() {
@@ -1987,6 +2023,7 @@ export class AcpAgent implements Agent {
 		return {
 			protocolSessionId,
 			session,
+			hubObservers: new SessionObserverRegistry(),
 			setToolUIContext,
 			mcpManager: undefined,
 			mcpRefreshChain: undefined,
@@ -3538,6 +3575,9 @@ export class AcpAgent implements Agent {
 	}
 
 	async #disposeSessionRecord(record: ManagedSessionRecord, reason?: postmortem.Reason): Promise<void> {
+		record.hubPage?.close();
+		record.hubPage = undefined;
+		record.hubObservers.dispose();
 		record.lifetimeUnsubscribe?.();
 		record.commandMetadataUnsubscribe?.();
 		record.pendingCompactionNotifications = undefined;

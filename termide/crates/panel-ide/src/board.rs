@@ -854,8 +854,8 @@ impl Panel for BoardPanel {
             KeyCode::Enter => match self.selected_card() {
                 Some(card) => vec![PanelEvent::OpenFileAt {
                     path: card.path.clone(),
-                    line: 1,
-                    column: 1,
+                    line: 0,
+                    column: 0,
                 }],
                 None => Vec::new(),
             },

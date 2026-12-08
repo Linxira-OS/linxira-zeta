@@ -83,7 +83,8 @@ const RELAY_RECORD: JsonValue = {
 	last_update_time: "13439648642412859",
 	location: 4,
 	newAllowFileAccess: true,
-	path: "/Users/can/.zeta/browser-relay/extension",
+	// Keep the captured path as Chrome hashed it.
+	path: "/Users/can/.omp/browser-relay/extension",
 	preferences: {},
 	regular_only_preferences: {},
 	serviceworkerevents: [],

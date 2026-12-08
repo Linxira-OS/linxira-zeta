@@ -97,12 +97,13 @@ function controllerFor(ctx: InteractiveModeContext) {
 }
 
 describe("input controller — slash command history (#3148)", () => {
-	it("records a plain handled command (/hotkeys) that has no per-handler history call", async () => {
+	it.each(["/hotkeys", "、hotkeys", "／hotkeys"])("runs %s locally and records its canonical command", async input => {
 		const { ctx, editor, addToHistory } = makeCtx();
 		controllerFor(ctx);
 
-		await editor.onSubmit?.("/hotkeys");
+		await editor.onSubmit?.(input);
 
+		expect(ctx.handleHotkeysCommand).toHaveBeenCalledTimes(1);
 		expect(addToHistory).toHaveBeenCalledWith("/hotkeys");
 	});
 

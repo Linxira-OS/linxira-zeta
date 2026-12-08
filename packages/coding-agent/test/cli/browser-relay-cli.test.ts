@@ -167,7 +167,7 @@ describe("zetacode browser-relay install", () => {
 		expect(manifest.manifest_version).toBe(3);
 	});
 
-	it("reports the omp that installed the running script when Chrome restarts onto a newer manifest", async () => {
+	it("reports the zetacode version that installed the running script when Chrome restarts onto a newer manifest", async () => {
 		// After reinstalling, a Chrome restart re-reads manifest.json but keeps running the old service worker.
 		const port = await findFreeCdpPort();
 		const settled = Promise.withResolvers<void>();
@@ -181,12 +181,13 @@ describe("zetacode browser-relay install", () => {
 				if (message === "extension update stopped") settled.resolve();
 			},
 		});
-		const runningScript = (await relayExtensionFiles("18.6.1"))["background.js"]!;
+		const olderVersion = "1.4.0";
+		const runningScript = (await relayExtensionFiles(olderVersion))["background.js"]!;
 		const manifestOnDisk = JSON.parse((await relayExtensionFiles(VERSION))["manifest.json"]!);
 		stopWorker = runExtensionWorker(runningScript, port, manifestOnDisk);
 		await settled.promise;
 		expect(await relayExtensionNotice(`http://127.0.0.1:${port}`)).toContain(
-			`installed by omp 18.6.1; this is omp ${VERSION}`,
+			`installed by zetacode ${olderVersion}; this is zeta ${VERSION}`,
 		);
 	});
 });

@@ -71,6 +71,8 @@ export const BACKEND_ATTACH_LOCAL_COMMANDS: Record<string, true> = {
 	im: true,
 	// Opens a `local://` file in the local editor: the TUI owns the editor.
 	local: true,
+	ide: true,
+	markdown: true,
 	debug: true,
 };
 

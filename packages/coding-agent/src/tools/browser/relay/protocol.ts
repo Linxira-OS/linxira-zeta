@@ -246,9 +246,9 @@ export type ExtToRelayMessage =
 			/** Present when snapshots include Chrome's discarded state. Absent in older extensions. */
 			discardedTabsProtocol?: number;
 			/** Runtime version stamped into the extension; absent on older extensions. */
-			ompVersion?: string;
+			zetaVersion?: string;
 			/** Runtime build stamped into the extension; absent on older extensions. */
-			ompBuild?: string;
+			zetaBuild?: string;
 			/**
 			 * Stable per-install browser identity (persisted in `chrome.storage.local`).
 			 * Lets the relay serve several browsers at once: tabs are namespaced per

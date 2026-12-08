@@ -18,7 +18,7 @@ const ENV_KEYS = [
 	"PI_BROWSER_WEBKIT",
 	"PI_BROWSER_WEBKIT_PATH",
 	"PI_BROWSER_RELAY",
-	"PI_BROWSER_TERN",
+	"ZETA_BROWSER_TERN",
 	"PI_BROWSER_CMUX",
 	"ZETA_PANE_SOCKET",
 	"ZETA_PANE",
@@ -79,7 +79,7 @@ function pageMessage(body: Record<string, unknown>): Record<string, unknown> {
 		world: "page",
 		main: true,
 		url: "https://site.example/",
-		body: JSON.stringify({ omp: "tern", ...body }),
+		body: JSON.stringify({ zeta: "tern", ...body }),
 	};
 }
 

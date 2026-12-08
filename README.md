@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Linxira-OS/linxira-zeta/releases"><img src="https://img.shields.io/badge/zeta-1.5.23-8B5CF6?style=flat-square" alt="Zeta 1.5.21"></a>
+  <a href="https://github.com/Linxira-OS/linxira-zeta/releases"><img src="https://img.shields.io/badge/zeta-1.5.23-8B5CF6?style=flat-square" alt="Zeta 1.5.23"></a>
   <a href="https://github.com/Linxira-OS/linxira-zeta/actions"><img src="https://img.shields.io/github/actions/workflow/status/Linxira-OS/linxira-zeta/ci.yml?style=flat-square" alt="CI"></a>
   <img src="https://img.shields.io/badge/runtime-Bun-black?style=flat-square&logo=bun&logoColor=white" alt="Runtime: Bun">
   <img src="https://img.shields.io/badge/language-TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="Language: TypeScript">
@@ -22,7 +22,7 @@
 Zeta is a **terminal-first** agent workspace. The coding agent
 ([`zetacode`](./packages/coding-agent)), the terminal IDE
 ([`zetaide`](./termide)) and **Zeta Terminal** ([`terminal/`](./terminal)) are
-the product. Work Studio and the Electron desktop shell are retired from
+the product. The older Work Studio and the shell under `desktop/` are retired from
 release; `zetacode serve` remains the headless Host behind sessions, remote
 clients, Terminal integration and a small set of high-interaction fallback
 pages (Team, Rooms, IM).
@@ -40,8 +40,9 @@ There is no Rust desktop UI.
 | **`zetaide`** | Rust terminal IDE (vendored TermIDE): files, search, git diff, editor, panels. | `npm i -g @linxiraos/ide` |
 | **Zeta Terminal** | The terminal product line: panes, PTYs, an embedded Chromium, and the open TSP presentation host. | [Terminal releases](https://github.com/Linxira-OS/linxira-zeta/releases) |
 
-Each command runs on its own and has its own `--help`. They meet through the
-Host instead of one becoming a chat pane inside another.
+`zetacode` opens Agent directly and `zetaide` opens the IDE directly. The
+planned IDE sidebar connects to Zeta Code over ACP. Cross-entry page access
+uses the same workspace context ([ADR-0117](./document/adr/0117-agent-and-ide-entry-points.md)).
 
 ## Status, honestly
 
@@ -78,8 +79,11 @@ and TypeScript (`@linxiraos/tsp`) libraries. Zeta Terminal is its first host.
 
 The SDK tracks the open **Tern Surface Protocol** wire format. Upstream
 ([`stencil-hq/tern-sdk`](https://github.com/stencil-hq/tern-sdk)) is the
-specification and conformance oracle, not the code we ship as the UI. SDK
-updates are infrequent; we periodically sync selected upstream protocol and
+specification and conformance oracle, not the code we ship as the UI. Zeta
+targets **Zeta Terminal** as the product host; matching the upstream
+closed-source Tern app's private rendering, layout or extensions is explicitly
+not a requirement ([ADR-0116](./document/adr/0116-tsp-zeta-host-not-tern-parity.md)).
+SDK updates are infrequent; we periodically sync selected upstream protocol and
 feature changes and maintain Zeta's own additions in the same repository. A
 program describes its UI once; a TSP host draws it natively, and the same
 program falls back to plain text elsewhere.
@@ -100,10 +104,10 @@ Five choices are deliberate:
 | **TSP is the presentation layer** | The agent describes a typed surface tree; Zeta Terminal hosts it and draws it natively. Outside a TSP terminal the same program falls back to plain text. There is no web renderer in the default path. |
 | **One Host, many clients** | `zetacode serve` is a machine-wide backend. CLI, TUI, ACP clients and Zeta Terminal attach to the same session and tool runtime instead of starting separate agents. |
 | **The terminal is the workspace** | Zeta Terminal combines PTYs, panes, a TSP page and an embedded Chromium. The agent browser defaults to that Chromium over loopback CDP, not a second browser process. |
-| **The IDE and the agent are peers** | `zetaide` is a Rust terminal IDE; `zetacode` is the agent. Both stay usable alone and meet through the Host. |
+| **Direct Agent and IDE entry points** | `zetacode` opens the primary Agent surface and `zetaide` opens IDE. The roadmap adds IDE editing and document viewing to Agent, and a Zeta Code ACP sidebar with access to Git and Agent Hub in IDE. [ADR-0117](./document/adr/0117-agent-and-ide-entry-points.md) |
 | **TUI first while TSP matures** | The native surface is opt-in until it is as boring as the TUI. This is a product quality decision, not an admission that TSP is the wrong direction. |
 
-These are product boundaries, not roadmap claims. The runtime is forked at OMP **v19.3.0**; the presentation layer and the TSP host are Zeta-owned.
+The runtime is forked at OMP **v19.3.0**. Zeta owns the presentation layer and TSP host.
 
 ## Collaboration and planning
 
@@ -257,6 +261,9 @@ paused workbench launcher and is not a product install target today.
 - keep localization live in both directions, including slash help, tips and the
   Runtime pages.
 
+Release requires owner confirmation, the Zeta Terminal host matrix on current
+Linux and Windows builds, and the open SDK/wire check. See [TSP acceptance](./document/tsp-acceptance.md).
+
 It does **not** bring back a browser-first renderer, a Rust desktop UI, or a
 Work Studio release. Those surfaces are archived by decision, not waiting for a
 polish pass.
@@ -330,11 +337,10 @@ Tern/Studio presentation surface would either replace or permanently sit in
 front of the TSP host and TUI that Zeta maintains. Zeta keeps those layers and
 does not promise API compatibility with later OMP releases.
 
-Security, data-loss and provider/session compatibility fixes may still be
-backported one PR at a time, with their tests, as recorded in
-[`document/upstream-manual-implementations.md`](./document/upstream-manual-implementations.md). That is
-not a reopening of whole-tree sync. The decision record is
-[ADR-0108](./document/adr/0108-omp-19-3-product-fork.md).
+For security, data-loss and provider/session compatibility fixes, Zeta reads
+the upstream behavior as a reference and implements it in Zeta-owned files
+with Zeta tests. See [ADR-0115](./document/adr/0115-upstream-reference-manual-implementation.md)
+and the [implementation ledger](./document/upstream-manual-implementations.md).
 
 ## Built on
 
@@ -344,8 +350,8 @@ Four projects make Zeta possible, and we thank their authors and contributors.
 | --- | --- | --- |
 | [OMP](https://github.com/can1357/oh-my-pi) (Zeta), MIT | `v19.3.0`, integrated as `a6548c0891` | the runtime tree: agent, tools, TUI, model catalog, wire protocol |
 | [Wave Terminal](https://github.com/wavetermdev/waveterm), Apache-2.0 | snapshot `9f1c9670` (upstream `0.14.5`), policy in [`terminal/ZETA-FORK.md`](./terminal/ZETA-FORK.md) | **Zeta Terminal**: the terminal host, panes and the TSP surface renderer |
-| [TermIDE](https://github.com/termide/termide), MIT | `0.49.0` | `zetaide` and the built-in editor pane |
-| [Tern SDK](https://github.com/stencil-hq/tern-sdk) | `@stencil-hq/tern` `0.2.0` | TSP protocol definitions and the conformance/interop oracle; not a UI upstream |
+| [TermIDE](https://github.com/termide/termide), MIT | [`0.51.0` source snapshot](./termide/VENDOR.md) | `zetaide` and the built-in editor pane |
+| [Tern SDK](https://github.com/stencil-hq/tern-sdk) | `@stencil-hq/tern` `0.2.0` | TSP protocol definitions and the conformance/interop oracle; not a UI or host-compatibility target |
 
 Further upstreams shaped earlier work and stay credited:
 [Pi](https://github.com/earendil-works/pi) / [Pi Web](https://github.com/agegr/pi-web)

@@ -642,7 +642,7 @@ export const SETTINGS_SCHEMA = {
 			tab: "appearance",
 			group: "General",
 			label: "Language",
-			description: "Language for CLI text and automatic session/task names (system prompts stay English)",
+			description: "Language for UI text, automatic session and task names, and idle recaps",
 			options: [
 				{ value: "en", label: "English", description: "English UI text (default)" },
 				{ value: "zh", label: "中文", description: "Simplified Chinese UI" },

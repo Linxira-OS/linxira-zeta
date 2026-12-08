@@ -15,16 +15,7 @@ import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
 import type { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { TempDir } from "@linxiraos/pi-utils";
-import {
-	type Client,
-	ClientSideConnection,
-	type CreateTerminalRequest,
-	type CreateTerminalResponse,
-	ndJsonStream,
-	type RequestPermissionRequest,
-	type RequestPermissionResponse,
-	type SessionNotification,
-} from "@linxiraos/pi-utils/acp";
+import { ndJsonStream, type InitializeResponse, type NewSessionResponse, RpcConnection } from "@linxiraos/pi-utils/acp";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 import { cfgAsyncEnabled, cfgAsyncMaxJobs } from "@linxiraos/zeta/tools/settings";
@@ -58,22 +49,6 @@ afterAll(async () => {
 
 function emptyWorkspaceTree(cwd: string) {
 	return { rootPath: cwd, rendered: ".\n", truncated: false, totalLines: 1, agentsMdFiles: [] };
-}
-
-class TestClient implements Client {
-	readonly updates: SessionNotification[] = [];
-
-	async requestPermission(_params: RequestPermissionRequest): Promise<RequestPermissionResponse> {
-		return { outcome: { outcome: "selected", optionId: "allow_once" } };
-	}
-
-	async sessionUpdate(params: SessionNotification): Promise<void> {
-		this.updates.push(params);
-	}
-
-	async createTerminal(_params: CreateTerminalRequest): Promise<CreateTerminalResponse> {
-		return { terminalId: "test-terminal" };
-	}
 }
 
 class LazyFakeSession {
@@ -374,7 +349,6 @@ describe("ACP lazy startup", () => {
 	it("answers initialize before creating the first AgentSession", async () => {
 		const clientToAgent = new TransformStream();
 		const agentToClient = new TransformStream();
-		const client = new TestClient();
 		let createCalls = 0;
 		const creationStarted = Promise.withResolvers<void>();
 		const blockedCreation = Promise.withResolvers<{
@@ -382,9 +356,9 @@ describe("ACP lazy startup", () => {
 			setToolUIContext: () => void;
 		}>();
 
-		const agentConnection = new ClientSideConnection(
-			() => client,
+		const agentConnection = new RpcConnection(
 			ndJsonStream(clientToAgent.writable, agentToClient.readable),
+			async () => undefined,
 		);
 		const serverConnection = createAcpConnection(
 			ndJsonStream(agentToClient.writable, clientToAgent.readable),
@@ -402,7 +376,10 @@ describe("ACP lazy startup", () => {
 		);
 
 		try {
-			const initializeResponse = await agentConnection.initialize({ protocolVersion: 1, clientCapabilities: {} });
+			const initializeResponse = await agentConnection.request<InitializeResponse>("initialize", {
+				protocolVersion: 1,
+				clientCapabilities: {},
+			});
 			expect(initializeResponse).toEqual(
 				expect.objectContaining({
 					protocolVersion: 1,
@@ -410,7 +387,10 @@ describe("ACP lazy startup", () => {
 			);
 			expect(createCalls).toBe(0);
 
-			const newSessionPromise = agentConnection.newSession({ cwd: "/tmp/acp-lazy-startup", mcpServers: [] });
+			const newSessionPromise = agentConnection.request<NewSessionResponse>("session/new", {
+				cwd: "/tmp/acp-lazy-startup",
+				mcpServers: [],
+			});
 			await creationStarted.promise;
 			expect(createCalls).toBe(1);
 
@@ -420,6 +400,26 @@ describe("ACP lazy startup", () => {
 			});
 			const sessionResponse = await newSessionPromise;
 			expect(sessionResponse.sessionId).toEqual(expect.any(String));
+			const hub = await agentConnection.request<Record<string, unknown>>("_zeta/agentHub", {
+				sessionId: sessionResponse.sessionId,
+				action: "open",
+				columns: 80,
+				rows: 24,
+			});
+			expect(Bun.stripANSI(Array.isArray(hub.lines) ? hub.lines.join("\n") : "")).toContain(
+				"No agents in this session",
+			);
+			expect(
+				await agentConnection.request("_zeta/agentHub", {
+					sessionId: sessionResponse.sessionId,
+					action: "update",
+					viewId: hub.viewId,
+					columns: 80,
+					rows: 24,
+					key: { id: "escape" },
+				}),
+			).toEqual({ closed: true });
+			expect(createCalls).toBe(1);
 		} finally {
 			await closeTransport(clientToAgent.writable);
 			await closeTransport(agentToClient.writable);

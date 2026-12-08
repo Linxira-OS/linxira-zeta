@@ -119,20 +119,20 @@ impl RepoManager {
 
     /// Create a repo manager for a specific repository.
     ///
-    /// Walks up from `repo_path` to find the top-level repo root the
-    /// same way [`Self::new`] does, then spawns the submodule walk in
-    /// the background. Returns an empty manager if `repo_path` does
-    /// not live under a git repository.
+    /// Preserve an explicitly opened linked working copy; otherwise use the
+    /// top-level repository, as [`Self::new`] does. The submodule walk runs
+    /// in the background. Returns an empty manager if `repo_path` is not
+    /// inside a repository.
     ///
     /// With a `project_root`, the panel still opens on that repository,
     /// but the walk also scans the project's plane from the project root,
     /// so the dropdown offers the sibling repositories too. Without one,
     /// only this repository and its submodules are ever in the list.
     pub fn for_repo(repo_path: PathBuf, project_root: Option<&Path>) -> Self {
-        let roots = match find_toplevel_repo(&repo_path) {
-            Some(root) => vec![root],
-            None => Vec::new(),
-        };
+        let root = crate::find_repo_root(&repo_path)
+            .filter(|root| crate::is_linked_worktree(root))
+            .or_else(|| find_toplevel_repo(&repo_path));
+        let roots: Vec<_> = root.into_iter().collect();
         // Scan downward from the project root, never from `repo_path`: that
         // is a repository itself, and the walk skips repo roots, so passing
         // it would find nothing beyond this repo's own submodules.

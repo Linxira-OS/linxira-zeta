@@ -1741,6 +1741,11 @@ impl AgentPanel {
             .map(|session| session.id().to_string())
     }
 
+    /// Observe this panel's existing ACP conversation, never its saved copy.
+    pub fn agent_hub(&self) -> Option<termide_agent_core::acp::AgentHubLink> {
+        self.runtime.agent_hub()
+    }
+
     /// What was set up on a session nothing was sent in yet: the
     /// connection, the model when it is not the one the panel was configured
     /// with (a model left to the provider stays so), and what the log

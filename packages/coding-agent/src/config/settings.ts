@@ -57,6 +57,7 @@ import {
 	type ValueCacheEntry,
 	type WarnState,
 } from "./registry";
+import { editSettingsYaml } from "./settings-yaml";
 // Registers every setting before any instance is read (definitions live next to their domains).
 import "./all-settings";
 import { cfgDisabledProviders, cfgModelRoles, cfgModelRoleStorage } from "./model-settings";
@@ -210,15 +211,23 @@ function getByPath(obj: RawSettings, segments: readonly string[]): unknown {
 /**
  * Set a nested value in an object by path segments.
  * Creates intermediate objects as needed, replacing whatever non-record (a malformed `[]` included) is in the way.
+ * Copy parents when staging or writing persisted settings: YAML aliases can share them.
  */
-function setByPath(obj: RawSettings, segments: readonly string[], value: unknown): void {
+function setByPath(obj: RawSettings, segments: readonly string[], value: unknown, copyParents = false): void {
 	let current = obj;
 	for (let i = 0; i < segments.length - 1; i++) {
 		const segment = segments[i];
-		if (!isRecord(current[segment])) current[segment] = {};
-		current = current[segment] as RawSettings;
+		let child = Object.hasOwn(current, segment) ? current[segment] : undefined;
+		if (!isRecord(child)) {
+			child = {};
+			setOwn(current, segment, child);
+		} else if (copyParents) {
+			child = { ...child };
+			setOwn(current, segment, child);
+		}
+		current = child as RawSettings;
 	}
-	current[segments[segments.length - 1]] = value;
+	setOwn(current, segments[segments.length - 1], value);
 }
 
 /**
@@ -1375,7 +1384,7 @@ export class Settings {
 		const key = JSON.stringify(segments);
 		this.#captureGlobalMutation(key, this.#modifiedPathMutations, getByPath(this.#global, segments));
 		if (value === undefined) deleteByPath(this.#global, segments);
-		else setByPath(this.#global, segments, value);
+		else setByPath(this.#global, segments, value, true);
 		this.#persistedMutationGeneration++;
 		this.#modified.set(key, segments);
 	}
@@ -4153,6 +4162,21 @@ export class Settings {
 		await writeFileAtomically(filePath, content);
 	}
 
+	async #writeMergedYaml(filePath: string, generation: YamlGeneration, settings: RawSettings): Promise<void> {
+		if (generation.kind !== "content") {
+			await this.#writeYamlAtomically(filePath, stringifyYamlConfig(settings));
+			return;
+		}
+
+		let content: string;
+		try {
+			content = editSettingsYaml(generation.source, settings);
+		} catch (error) {
+			throw new Error(`Cannot safely update settings YAML at ${filePath}: ${String(error)}`, { cause: error });
+		}
+		if (content !== generation.source) await this.#writeYamlAtomically(filePath, content);
+	}
+
 	#queueSave(): void {
 		if (!this.#persist || !this.#configPath) return;
 
@@ -4220,7 +4244,7 @@ export class Settings {
 					}
 					const value = getByPath(this.#global, segments);
 					if (value === undefined) deleteByPath(current, segments);
-					else setByPath(current, segments, value);
+					else setByPath(current, segments, value, true);
 					writtenPaths.push(segments);
 					shouldWrite = true;
 				}
@@ -4276,14 +4300,7 @@ export class Settings {
 					shouldWrite = true;
 				}
 
-				if (shouldWrite) {
-					// Merging pending changes can reproduce the file exactly (a change reverted before the
-					// debounce fired, an external edit that already holds the value): leave it untouched.
-					const content = stringifyYamlConfig(current);
-					if (loaded.generation.kind !== "content" || loaded.generation.source !== content) {
-						await this.#writeYamlAtomically(writePath, content);
-					}
-				}
+				if (shouldWrite) await this.#writeMergedYaml(writePath, loaded.generation, current);
 				this.#quarantinedYamlTargets.delete(configPath);
 				// This write changed the file only at `writtenPaths`. A change staged after this save's snapshot at
 				// an overlapping path (the same one, an entry of a record written whole, or the reverse) is dropped
@@ -4380,7 +4397,7 @@ export class Settings {
 		if (this.#modifiedGlobalModelRoles.size > 0) {
 			const liveRoles = getByPath(this.#global, ["modelRoles"]);
 			const targetRoles = getByPath(target, ["modelRoles"]);
-			const roles: Record<string, unknown> = isRecord(targetRoles) ? targetRoles : {};
+			const roles: Record<string, unknown> = isRecord(targetRoles) ? { ...targetRoles } : {};
 			for (const role of this.#modifiedGlobalModelRoles) {
 				if (isRecord(liveRoles) && Object.hasOwn(liveRoles, role)) roles[role] = liveRoles[role];
 				else delete roles[role];
@@ -4390,7 +4407,7 @@ export class Settings {
 		for (const segments of this.#modified.values()) {
 			const value = getByPath(this.#global, segments);
 			if (value === undefined) deleteByPath(target, segments);
-			else setByPath(target, segments, value);
+			else setByPath(target, segments, value, true);
 		}
 	}
 
@@ -4398,7 +4415,7 @@ export class Settings {
 	#applyPendingProjectWrites(target: RawSettings): void {
 		const liveRoles = getByPath(this.#project, ["modelRoles"]);
 		for (const role of this.#modifiedProjectModelRoles) {
-			setByPath(target, ["modelRoles", role], isRecord(liveRoles) ? liveRoles[role] : undefined);
+			setByPath(target, ["modelRoles", role], isRecord(liveRoles) ? liveRoles[role] : undefined, true);
 		}
 	}
 
@@ -4440,10 +4457,10 @@ export class Settings {
 				const projectRoles = getByPath(this.#project, ["modelRoles"]);
 				for (const role of modifiedModelRoles) {
 					const value = isRecord(projectRoles) ? projectRoles[role] : undefined;
-					setByPath(projectSettings, ["modelRoles", role], value);
+					setByPath(projectSettings, ["modelRoles", role], value, true);
 				}
 
-				await this.#writeYamlAtomically(writePath, stringifyYamlConfig(projectSettings));
+				await this.#writeMergedYaml(writePath, loaded.generation, projectSettings);
 				this.#projectFileSettings = structuredClone(projectSettings);
 				this.#quarantinedYamlTargets.delete(projectConfigPath);
 			});

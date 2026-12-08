@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo"
+)
+
+//go:embed preload.js
+var preloadScript string
+
+var fullscreen = mygo.NewEvent[bool]("zeta:fullscreen")
+
+func main() {
+	dist := flag.String("dist", "", "Terminal build directory containing frontend/ and bin/")
+	profile := flag.String("profile", "", "empty directory or a previously initialized MyGo trial profile")
+	smoke := flag.Bool("smoke-test", false, "check renderer startup in a hidden window and exit")
+	flag.Parse()
+	if err := run(*dist, *profile, *smoke); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(dist, profile string, smoke bool) error {
+	if dist == "" || profile == "" {
+		return errors.New("both -dist and -profile are required")
+	}
+	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
+		return fmt.Errorf("MyGo trial is not supported on %s", runtime.GOOS)
+	}
+	if !mygo.WebViewAvailable() {
+		return errors.New("MyGo cannot load the system WebView runtime")
+	}
+	dist, err := filepath.Abs(dist)
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(filepath.Join(dist, "frontend"))
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if info, err := root.Stat("index.html"); err != nil || !info.Mode().IsRegular() {
+		return errors.New("-dist must contain frontend/index.html")
+	}
+	backendPath, err := wavesrvPath(dist)
+	if err != nil {
+		return err
+	}
+	profile, err = prepareProfile(profile)
+	if err != nil {
+		return err
+	}
+	mygo.App.SetName("Zeta Terminal MyGo Trial")
+	mygo.App.SetPath(mygo.PathUserData, filepath.Join(profile, "webview"))
+	mygo.App.SetPath(mygo.PathCache, filepath.Join(profile, "cache"))
+	mygo.App.SetPath(mygo.PathLogs, filepath.Join(profile, "logs"))
+	if runtime.GOOS == "windows" {
+		if err := os.Setenv("WEBVIEW2_USER_DATA_FOLDER", filepath.Join(profile, "webview")); err != nil {
+			return err
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	b, err := startBackend(ctx, backendPath, dist, profile)
+	if err != nil {
+		return err
+	}
+	defer b.close()
+	cancel()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	bridge := newBridge(ln.Addr().String(), randomKey(), root.FS(), b)
+	server := &http.Server{
+		Handler: bridge, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second,
+		MaxHeaderBytes: 32 << 10,
+	}
+	defer server.Close()
+	go func() {
+		if err := server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("MyGo renderer bridge: %v", err)
+			mygo.App.Quit()
+		}
+	}()
+
+	launch := bridge.origin + bridge.prefix + "/"
+	platform := runtime.GOOS
+	if platform == "windows" {
+		platform = "win32"
+	}
+	config, err := json.Marshal(struct {
+		Base, Platform, ConfigDir, DataDir, HomeDir string
+	}{launch, platform, filepath.Join(profile, "config"), filepath.Join(profile, "data"), filepath.Join(profile, "home")})
+	if err != nil {
+		return err
+	}
+	mygo.BindAs("TrialHost", &trialHost{backend: b, launch: launch})
+	var loadErr error
+	var smokeResult <-chan error
+	mygo.App.WhenReady(func() {
+		w := mygo.NewWindow(mygo.WindowOptions{
+			Title: "Zeta Terminal MyGo Trial", Width: 1180, Height: 780, Hidden: true,
+			Page: mygo.PageOptions{
+				TrustedOrigins: []string{bridge.origin}, DevTools: mygo.DevToolsDisabled,
+				PreloadScript: "const __zetaTrial = " + string(config) + ";\n" + preloadScript,
+			},
+		})
+		p := w.Page()
+		p.SetPermissionHandler(func(mygo.PermissionRequest) bool { return false })
+		p.OnWillDownload(func(e *mygo.DownloadEvent) { e.PreventDefault() })
+		p.SetWindowOpenHandler(func(r mygo.WindowOpenRequest) *mygo.WindowOptions {
+			if r.UserInitiated {
+				if err := openExternal(r.URL, launch); err != nil {
+					log.Printf("MyGo external link: %v", err)
+				}
+			}
+			return nil
+		})
+		p.OnWillNavigate(func(e *mygo.NavigateEvent) {
+			if !samePage(e.URL, launch) {
+				e.PreventDefault()
+			}
+		})
+		p.OnDidFailLoad(func(*mygo.LoadError) {
+			loadErr = errors.New("system WebView failed to load the trial renderer")
+			mygo.App.Quit()
+		})
+		w.OnEnterFullScreen(func() { _ = fullscreen.Emit(w, true) })
+		w.OnLeaveFullScreen(func() { _ = fullscreen.Emit(w, false) })
+		if smoke {
+			result := make(chan error, 1)
+			smokeResult = result
+			go func() {
+				result <- checkRenderer(p)
+				mygo.App.Quit()
+			}()
+		} else {
+			w.OnReadyToShow(w.Show)
+		}
+		w.OnClosed(mygo.App.Quit)
+		if err := p.LoadURL(launch); err != nil {
+			loadErr = errors.New("cannot open MyGo trial renderer")
+			mygo.App.Quit()
+		}
+	})
+	stopped := make(chan struct{})
+	defer close(stopped)
+	go func() {
+		select {
+		case <-b.done:
+			mygo.App.Quit()
+		case <-stopped:
+		}
+	}()
+	if err := mygo.App.Run(); err != nil {
+		return err
+	}
+	if loadErr != nil {
+		return loadErr
+	}
+	select {
+	case <-b.done:
+		return fmt.Errorf("wavesrv stopped while the trial was open: %v", b.exitErr)
+	case err := <-smokeResult:
+		return err
+	default:
+		if smoke {
+			return errors.New("MyGo exited before the renderer smoke test completed")
+		}
+		return nil
+	}
+}
+
+func checkRenderer(p *mygo.Page) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		ready, err := p.EvalContext(ctx, `return Boolean(window.globalWS?.open && document.querySelector('#main')?.firstElementChild && document.body.style.visibility !== 'hidden')`)
+		if err == nil && ready == true {
+			log.Print("MyGo smoke passed: React workspace mounted and wavesrv WebSocket connected")
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return errors.New("MyGo renderer did not mount with a connected wavesrv WebSocket")
+		case <-ticker.C:
+		}
+	}
+}
+
+func wavesrvPath(dist string) (string, error) {
+	arch := runtime.GOARCH
+	if arch == "amd64" {
+		arch = "x64"
+	}
+	name := "wavesrv." + arch
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	bin := filepath.Join(dist, "bin", name)
+	if info, err := os.Stat(bin); err != nil || !info.Mode().IsRegular() {
+		return "", fmt.Errorf("missing wavesrv binary: %s", bin)
+	}
+	return bin, nil
+}
+
+const profileMarker = ".zeta-mygo-trial"
+const markerContents = "Zeta Terminal MyGo trial profile\n"
+
+func prepareProfile(profile string) (string, error) {
+	abs, err := filepath.Abs(profile)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(abs, 0700); err != nil {
+		return "", err
+	}
+	root, err := os.OpenRoot(abs)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	marker, err := fs.ReadFile(root.FS(), profileMarker)
+	if errors.Is(err, fs.ErrNotExist) {
+		entries, err := fs.ReadDir(root.FS(), ".")
+		if err != nil {
+			return "", err
+		}
+		if len(entries) != 0 {
+			return "", errors.New("-profile must be empty or already initialized by the MyGo trial")
+		}
+		f, err := root.OpenFile(profileMarker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			return "", err
+		}
+		_, writeErr := f.WriteString(markerContents)
+		if err := errors.Join(writeErr, f.Close()); err != nil {
+			return "", err
+		}
+	} else if err != nil || string(marker) != markerContents {
+		return "", errors.New("invalid MyGo trial profile marker")
+	}
+	for _, dir := range []string{"home", "config", "data", "webview", "cache", "logs", "appdata", "xdg-config", "xdg-data", "state", "agent"} {
+		if err := root.Mkdir(dir, 0700); err != nil && !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+		st, err := root.Lstat(dir)
+		if err != nil || !st.IsDir() {
+			return "", fmt.Errorf("invalid trial profile directory: %s", dir)
+		}
+	}
+	return abs, nil
+}
+
+func samePage(raw, launch string) bool {
+	page, _, _ := strings.Cut(raw, "#")
+	return page == launch
+}

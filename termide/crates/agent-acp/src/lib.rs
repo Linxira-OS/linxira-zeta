@@ -303,6 +303,7 @@ struct Shared {
     /// (`_session/steering`, which its `initialize` result announces under
     /// `_meta.steering.supported`), as the built-in loop does at a step.
     steering: AtomicBool,
+    agent_hub: AtomicBool,
     /// Set while a `session/prompt` is out: the window in which a message
     /// can steer the turn.
     turn_running: AtomicBool,
@@ -626,6 +627,7 @@ impl AcpRuntime {
             windows: windows::windows_file().map_or_else(OnceLock::new, OnceLock::from),
             replaying: AtomicBool::new(false),
             steering: AtomicBool::new(false),
+            agent_hub: AtomicBool::new(false),
             turn_running: AtomicBool::new(false),
             steered: Mutex::new(Vec::new()),
             steering_out: Mutex::new(HashMap::new()),
@@ -860,6 +862,18 @@ impl Backend for AcpRuntime {
 
     fn drain(&self) -> Vec<AgentEvent> {
         std::iter::from_fn(|| self.events.try_recv().ok()).collect()
+    }
+
+    fn agent_hub(&self) -> Option<termide_agent_core::acp::AgentHubLink> {
+        if !self.shared.agent_hub.load(Ordering::Acquire) || self.shared.service {
+            return None;
+        }
+        let session_id = self.shared.session_id().ok()?;
+        let shared = Arc::clone(&self.shared);
+        Some(Box::new(move |mut params| {
+            params["sessionId"] = json!(session_id);
+            shared.request("_zeta/agentHub", params, Duration::from_secs(5))
+        }))
     }
 
     fn update(&self, _update: Box<dyn FnOnce(&mut Agent) + Send>) -> Result<(), PromptError> {
@@ -1190,6 +1204,7 @@ impl Shared {
             .is_ok_and(|result| result["_meta"]["steering"]["supported"] == true);
         self.steering.store(steers, Ordering::Release);
         if let Ok(init) = &outcome {
+            self.agent_hub.store(init["_meta"]["zetaAgentHub"].as_u64() == Some(1), Ordering::Release);
             let sessions = &init["agentCapabilities"]["sessionCapabilities"];
             self.can_fork
                 .store(sessions["fork"].is_object(), Ordering::Release);

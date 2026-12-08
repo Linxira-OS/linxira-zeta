@@ -162,20 +162,22 @@ export interface ActiveTeamHubSnapshot {
 /** Where a Team repository row comes from: a canonical base or a linked worktree. */
 export type ActiveTeamRepoKind = "base" | "worktree";
 
-/** One bounded Team checkout row, summarized for the workspace. */
+/** A selectable Team checkout; Git facts arrive after discovery. */
 export interface ActiveTeamRepoRow {
 	readonly path: string;
 	readonly name: string;
 	readonly kind: ActiveTeamRepoKind;
 	/** Canonical base repositories stay review-only in `/git`. */
 	readonly readOnly: boolean;
-	readonly branch: string | null;
-	readonly staged: number;
-	readonly unstaged: number;
-	readonly untracked: number;
-	readonly headShortSha: string | null;
-	readonly headSubject: string | null;
-	readonly error: string | null;
+	readonly summary: {
+		readonly branch: string | null;
+		readonly staged: number;
+		readonly unstaged: number;
+		readonly untracked: number;
+		readonly headShortSha: string | null;
+		readonly headSubject: string | null;
+		readonly error: string | null;
+	} | null;
 	/** Extra Team context (worktree task name); never required for selection. */
 	readonly detail?: string;
 }
@@ -192,8 +194,8 @@ export const ACTIVE_TEAM_REPO_LIMIT = 40;
 
 export interface ActiveTeamHubSource {
 	load(): Promise<ActiveTeamHubSnapshot>;
-	/** Optional bounded Team base/worktree catalog; absent when the host has no Team layout. */
-	loadRepos?(): Promise<ActiveTeamRepoSnapshot>;
+	/** Optional Team catalog. Publish selectable targets before reading their Git summaries. */
+	loadRepos?(publishTargets: (snapshot: ActiveTeamRepoSnapshot) => void): Promise<ActiveTeamRepoSnapshot>;
 	/**
 	 * Posts only as the owner captured by this source; the UI cannot impersonate workers.
 	 * `targets` is an optional list of first-level member ids; undefined keeps the room default.
@@ -255,7 +257,11 @@ export function activeTeamRepoEntries(
 			id: `repo:${repo.path}`,
 			kind: "repo",
 			label: sanitizeText(repo.name).replace(/\s+/g, " "),
-			annotation: sanitizeText(`${repo.kind} · ${repo.branch ?? "detached"} · ${marker}`).replace(/\s+/g, " "),
+			annotation: sanitizeText(
+				[repo.kind, repo.summary ? (repo.summary.branch ?? "detached") : undefined, marker]
+					.filter(Boolean)
+					.join(" · "),
+			).replace(/\s+/g, " "),
 			repoPath: repo.path,
 		});
 	}
@@ -534,10 +540,14 @@ export class ActiveTeamHubModel {
 		this.#reposLoading = true;
 		this.#reposReady = (async () => {
 			try {
-				const snapshot = await load.call(this.#deps.source);
+				const snapshot = await load.call(this.#deps.source, discovered => {
+					if (this.#disposed || this.#reposLoaded) return;
+					this.#setRepos(discovered);
+					this.#rebuild();
+					this.#requestRender();
+				});
 				if (this.#disposed) return;
-				this.#repos = snapshot.repos.slice(0, ACTIVE_TEAM_REPO_LIMIT);
-				this.#reposTruncated = snapshot.truncated || snapshot.repos.length > this.#repos.length;
+				this.#setRepos(snapshot);
 				this.#reposError = undefined;
 				this.#reposLoaded = true;
 			} catch (error) {
@@ -549,6 +559,11 @@ export class ActiveTeamHubModel {
 			}
 		})();
 		return this.#reposReady;
+	}
+
+	#setRepos(snapshot: ActiveTeamRepoSnapshot): void {
+		this.#repos = snapshot.repos.slice(0, ACTIVE_TEAM_REPO_LIMIT);
+		this.#reposTruncated = snapshot.truncated || snapshot.repos.length > this.#repos.length;
 	}
 
 	/** Explicit refresh (r): rooms plus the repo catalog. */

@@ -125,17 +125,17 @@ export const createAutoresearchExtension: ExtensionFactory = api => {
 	api.registerTool(createUpdateNotesTool({ dashboard, getRuntime, pi: api }));
 
 	api.registerCommand("autoresearch", {
-		description: M.cmdAutoresearch,
+		description: () => M.cmdAutoresearch,
 		getArgumentCompletions(argumentPrefix: string): AutocompleteItem[] | null {
 			if (argumentPrefix.includes(" ")) return null;
 			const normalized = argumentPrefix.trim().toLowerCase();
 			if (normalized.length === 0) return null;
 			const completions: AutocompleteItem[] = [
-				{ label: "off", value: "off", description: "Leave autoresearch mode" },
+				{ label: "off", value: "off", description: M.cmdAutoresearchOff },
 				{
 					label: "clear",
 					value: "clear",
-					description: "Reset worktree to baseline and close the active session",
+					description: M.cmdAutoresearchClear,
 				},
 			];
 			const filtered = completions.filter(item => item.label.startsWith(normalized));

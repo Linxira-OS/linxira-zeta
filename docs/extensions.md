@@ -31,6 +31,7 @@ Extensions can combine all of the following in one module:
 - event handlers (`pi.on(...)`)
 - LLM-callable tools (`pi.registerTool(...)`)
 - slash commands (`pi.registerCommand(...)`)
+  A command `description` can be a string or a function. Use a function if the description depends on the active language.
 - keyboard shortcuts and flags
 - custom message rendering
 - session/message injection APIs (`sendMessage`, `sendUserMessage`, `appendEntry`)

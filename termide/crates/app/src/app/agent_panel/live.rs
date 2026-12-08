@@ -376,6 +376,13 @@ impl App {
         let Some(panel) = self.layout_manager.overlay.as_mut() else {
             return Ok(());
         };
+        if let Some(terminal) = panel.downcast_mut::<termide_panel_terminal::Terminal>() {
+            if terminal.try_wait().is_some_and(|status| status.success()) {
+                self.close_overlay();
+                return Ok(());
+            }
+            self.state.needs_redraw |= terminal.has_pending_output();
+        }
         let events = panel.tick();
         if !events.is_empty() {
             self.state.needs_redraw = true;

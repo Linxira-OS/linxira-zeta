@@ -172,19 +172,15 @@ impl Editor {
             // Record the file as loaded, for later external changes
             self.file_state.update_mtime(&path);
 
-            let last_line = self.buffer.line_count().saturating_sub(1);
             self.clamp_cursor();
             self.selection = None;
-            if self.viewport.top_line > last_line {
-                self.viewport.top_line = last_line;
-                self.viewport.top_visual_row_offset = 0;
-            }
 
             // Update git diff
             self.update_git_diff();
 
             // Invalidate rendering cache so new content is displayed immediately
             self.render_cache.invalidate_wrap_cache();
+            self.fit_reloaded_viewport();
             self.render_cache
                 .highlight
                 .invalidate_range(0, self.buffer.line_count());

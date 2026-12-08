@@ -367,6 +367,10 @@ Use `--prompt-cache-key <key>` to pin the provider prompt-cache identity explici
 
 ## Resume and continue
 
+When a saved image is missing from session storage, the next model request uses
+a text notice in its place. Readable images still replay, and resuming does not
+rewrite the saved reference.
+
 ## Interactive `/resume [value]`
 
 Without an argument:

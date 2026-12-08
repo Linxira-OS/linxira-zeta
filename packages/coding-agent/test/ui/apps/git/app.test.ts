@@ -1,5 +1,8 @@
 import { afterAll, beforeAll, expect, it } from "bun:test";
+import * as fs from "node:fs/promises";
 import type { MouseEvent } from "@linxiraos/pi-tui/driver/contract";
+import * as path from "node:path";
+import { TempDir } from "@linxiraos/pi-utils";
 import type { GitTuiHost } from "../../../../src/cli/git-tui/model/git-tui";
 import type {
 	AssetFileContents,
@@ -9,9 +12,10 @@ import type {
 	GitViewState,
 } from "../../../../src/cli/git-tui/model/state";
 import { GitApp, GitAppModel } from "../../../../src/ui/apps/git";
-import { presentGitApp } from "../../../../src/cli/git-tui";
+import { presentGitApp, showGitOverlay } from "../../../../src/cli/git-tui";
 import { setKeyHintPlatform } from "@linxiraos/pi-tui/theme/keys";
 import { ensureTheme } from "../../../../src/ui/theme/service";
+import { initWorktreeFixture } from "../../../helpers/git-worktree";
 import { createModeTerminal, type ModeTerminal } from "../../../helpers/mode-terminal";
 import { nativeShell } from "../../../helpers/native-shell";
 import { type AppDriver, appSuite } from "../harness";
@@ -147,6 +151,47 @@ async function withGitScreen(run: (term: ModeTerminal, app: GitAppModel, closed:
 	}
 }
 
+it("joins timer refreshes to a running Git read and rereads once for a forced refresh", async () => {
+	const model = fakeModel({
+		model: { cwd: "/fixture", branch: "test", clean: true, unstaged: [], staged: [], headCommit: null },
+		contents: { kind: "text", oldText: "", newText: "" },
+	});
+	const reads: PromiseWithResolvers<boolean>[] = [];
+	model.refresh = () => {
+		const read = Promise.withResolvers<boolean>();
+		reads.push(read);
+		return read.promise;
+	};
+	const app = new GitAppModel(
+		{
+			model,
+			createAvatarSource: () => ({ get: () => null }),
+			aiStage: async () => {
+				throw new Error("unexpected AI stage");
+			},
+			generateCommitMessage: async () => {
+				throw new Error("unexpected commit generation");
+			},
+		},
+		{ columns: () => 120 },
+	);
+	try {
+		const first = app.refresh(false);
+		const tick = app.refresh(false);
+		const forced = app.refresh(true);
+		expect(reads).toHaveLength(1);
+		reads[0]!.resolve(false);
+		await Promise.all([first, tick]);
+		await settle();
+		expect(reads).toHaveLength(2);
+		reads[1]!.resolve(false);
+		await forced;
+		expect(reads).toHaveLength(2);
+	} finally {
+		app.dispose();
+	}
+});
+
 it("draws the shortcuts as bare text over four fifths of the screen, hiding the app beneath", () =>
 	withGitScreen(async (term, app, closed) => {
 		term.feed("?");
@@ -196,6 +241,53 @@ it("keeps Git keyboard focus across the responsive breakpoint, including under h
 		expect(shell.focused()).toBe(term.frame.composer.field);
 		expect(hover()).not.toBe(""); // The session's all-motion reporting is back.
 	}));
+
+it("stages only the selected diff file in the linked checkout and returns to the composer", async () => {
+	const scratch = path.resolve(import.meta.dir, "../../../../../../temp");
+	await fs.mkdir(scratch, { recursive: true });
+	await using temp = await TempDir.create(path.join(scratch, "zeta-git-handoff-"));
+	const { cwd: base, paths } = await initWorktreeFixture(temp, [{ name: "linked", branch: "linked" }], {
+		files: { "a.txt": "a before\n", "b.txt": "b before\n" },
+	});
+	const cwd = paths.linked!;
+	await Promise.all([
+		Bun.write(path.join(cwd, "a.txt"), "a worktree change\n"),
+		Bun.write(path.join(cwd, "b.txt"), "b worktree change\n"),
+	]);
+	ensureTheme();
+	const term = createModeTerminal({ columns: 140, rows: 32 });
+	const shell = term.frame.shell;
+	await term.start();
+	const closed = showGitOverlay(shell, { cwd });
+	try {
+		await term.waitFor(screen => screen.some(row => row.includes("a worktree change")), 2_500);
+		term.feed("]");
+		await term.waitFor(screen => screen.some(row => row.includes("b worktree change")), 2_500);
+		term.press("tab");
+		term.feed("s");
+		await term.waitFor(screen => screen[0]?.includes("Staged b.txt") === true, 2_500);
+		term.feed("q");
+		await closed;
+		expect(shell.focused()).toBe(term.frame.composer.field);
+		const status = async (checkout: string) => {
+			const child = Bun.spawn(["git", "-C", checkout, "status", "--porcelain"], {
+				stdin: "ignore",
+				stdout: "pipe",
+				stderr: "pipe",
+			});
+			const [out, stderr, code] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
+			if (code !== 0) throw new Error(stderr);
+			return out.replaceAll("\r", "");
+		};
+		expect(await status(cwd)).toBe(" M a.txt\nM  b.txt\n");
+		expect(await status(base)).toBe("");
+	} finally {
+		term.feed("q");
+		await shell.stop();
+		shell.surface.dispose();
+		term.dispose();
+	}
+}, 10_000);
 
 it("routes bracketed paste to the active Git field only", () =>
 	withGitScreen(async (term, app) => {

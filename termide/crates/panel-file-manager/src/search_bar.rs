@@ -102,7 +102,7 @@ impl FileManager {
             }
             SelectedSearchResult::OpenAtLine { path, line } => Some(PanelEvent::OpenFileAt {
                 path,
-                line,
+                line: line - 1,
                 column: 0,
             }),
             SelectedSearchResult::OpenDir(path) => {
@@ -571,6 +571,50 @@ mod tests {
             KeyModifiers::NONE,
         )));
         assert_eq!(fm.bar_focus, BarFocus::Results);
+    }
+
+    #[test]
+    fn opening_a_content_result_targets_the_matching_line() {
+        use crate::file_search::{ContentMatch, FileSearchState, ResultTreeNode};
+
+        let (mut fm, dir) = create_file_manager_in_temp();
+        let path = dir.path().join("result.txt");
+        let mut state = FileSearchState::new_content(dir.path().to_path_buf(), 1024);
+        let header = ResultTreeNode {
+            name: "result.txt".into(),
+            full_path: path.clone(),
+            depth: 0,
+            is_dir: false,
+            git_status: termide_git::GitStatus::Unmodified,
+            content_match: None,
+            is_file_header: true,
+            match_count: 1,
+            collapsed: false,
+        };
+        state.tree_nodes = vec![
+            header.clone(),
+            ResultTreeNode {
+                depth: 1,
+                is_file_header: false,
+                content_match: Some(ContentMatch {
+                    line_number: 2,
+                    matched_line: "found".into(),
+                    match_start: 0,
+                    match_end: 5,
+                }),
+                ..header
+            },
+        ];
+        fm.file_search = Some(state);
+
+        assert!(matches!(
+            fm.close_search_with_selection(),
+            Some(PanelEvent::OpenFileAt {
+                path: target,
+                line: 1,
+                column: 0,
+            }) if target == path
+        ));
     }
 
     #[test]

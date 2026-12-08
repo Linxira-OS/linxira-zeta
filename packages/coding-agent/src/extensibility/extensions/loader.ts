@@ -269,7 +269,7 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 	registerCommand(
 		name: string,
 		options: {
-			description?: string | (() => string);
+			description?: RegisteredCommand["description"];
 			getArgumentCompletions?: RegisteredCommand["getArgumentCompletions"];
 			handler: RegisteredCommand["handler"];
 		},

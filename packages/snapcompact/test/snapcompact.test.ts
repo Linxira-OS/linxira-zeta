@@ -1787,6 +1787,29 @@ describe("archive helpers", () => {
 		expect((blocks[2] as { text: string }).text).toContain("tail text");
 	});
 
+	describe("renderabilityProbeText", () => {
+		it("filters unsupported legacy reasoning for models that cannot read it", () => {
+			const text = "¶user: Inspect the old archive.\n¶think:\u{10FFFF}\n¶ai: The response remains readable.";
+			const archive: snapcompact.Archive = {
+				frames: [],
+				totalChars: text.length,
+				truncatedChars: 0,
+				text,
+			};
+			const serialized = "¶user: Continue.";
+
+			const filtered = snapcompact.renderabilityProbeText(
+				serialized,
+				{ [snapcompact.PRESERVE_KEY]: archive },
+				undefined,
+				false,
+			);
+			expect(filtered).toBe("¶user: Inspect the old archive.\n¶ai: The response remains readable.█¶user: Continue.");
+			expect(snapcompact.renderabilityProbeText(serialized, { [snapcompact.PRESERVE_KEY]: archive })).toContain(
+				"\u{10FFFF}",
+			);
+		});
+	});
 	it("caps images at the deployment's budget and unknown hosts at the safe floor", () => {
 		const ramp = buildModel({ ...toModelSpec(getBundledModel("anthropic", "claude-opus-5-5")), provider: "ramp" });
 		expect(snapcompact.providerImageBudget(ramp)).toBe(snapcompact.DEFAULT_PROVIDER_IMAGE_BUDGET);

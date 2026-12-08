@@ -3786,7 +3786,7 @@ describe("RelayBridge busy extension", () => {
 					userAgent: "test",
 					browserVersion: "Chrome/151.0.0.0",
 					discardedTabsProtocol: 1,
-					ompVersion: "1.0.0",
+					zetaVersion: "1.0.0",
 					reloadProtocol: 1,
 					tabs: [tab({ tabId: 1 })],
 					attachedTabIds: [],

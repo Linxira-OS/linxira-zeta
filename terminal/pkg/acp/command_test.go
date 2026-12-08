@@ -50,3 +50,32 @@ func TestResolveScriptCommandRejectsForeignShim(t *testing.T) {
 		t.Fatal("expected a foreign shim to be rejected")
 	}
 }
+
+func TestBundledZetaCodeUsesPackagedResourcesBeforeBackendNeighbors(t *testing.T) {
+	resources := filepath.Join(t.TempDir(), "resources")
+	backendDir := filepath.Join(resources, "app.asar.unpacked", "dist", "bin")
+	if err := os.MkdirAll(backendDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	name := "zetacode"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	packaged := filepath.Join(resources, name)
+	adjacent := filepath.Join(backendDir, name)
+	for _, path := range []string{packaged, adjacent} {
+		if err := os.WriteFile(path, nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	backend := func() (string, error) { return filepath.Join(backendDir, "wavesrv.x64"), nil }
+	if path, ok := findBundledZetcode(resources, backend); !ok || path != packaged {
+		t.Fatalf("packaged lookup = %q, %v; want %q", path, ok, packaged)
+	}
+	if err := os.Remove(packaged); err != nil {
+		t.Fatal(err)
+	}
+	if path, ok := findBundledZetcode(resources, backend); !ok || path != adjacent {
+		t.Fatalf("fallback lookup = %q, %v; want %q", path, ok, adjacent)
+	}
+}

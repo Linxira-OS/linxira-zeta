@@ -23,6 +23,10 @@ use crate::Terminal;
 /// attribute that survives as-is and is what makes PSReadLine's inline
 /// prediction read as a dimmed suffix rather than typed text.
 fn cell_style(cell: &Cell, theme: &Theme) -> Style {
+    terminal_style(cell, theme.fg, theme.bg)
+}
+
+fn terminal_style(cell: &Cell, default_fg: Color, default_bg: Color) -> Style {
     let (mut fg, mut bg) = if cell.style.reverse {
         (cell.style.bg, cell.style.fg)
     } else {
@@ -31,10 +35,10 @@ fn cell_style(cell: &Cell, theme: &Theme) -> Style {
 
     // Apply theme colors during rendering (not post-processing)
     if fg == Color::White || fg == Color::Reset {
-        fg = theme.fg;
+        fg = default_fg;
     }
     if bg == Color::Reset {
-        bg = theme.bg;
+        bg = default_bg;
     }
 
     let mut style = Style::default().fg(fg).bg(bg);
@@ -56,6 +60,34 @@ fn cell_style(cell: &Cell, theme: &Theme) -> Style {
     }
 
     style
+}
+
+/// Paint a non-PTY terminal frame in an existing panel rectangle.
+pub fn paint_terminal_screen(
+    screen: &crate::TerminalScreen,
+    area: ratatui::layout::Rect,
+    buf: &mut ratatui::buffer::Buffer,
+    theme: &termide_core::ThemeColors,
+) {
+    let mut text = String::with_capacity(8);
+    for (row, line) in screen
+        .active_buffer()
+        .iter()
+        .take(area.height.into())
+        .enumerate()
+    {
+        for (col, cell) in line.iter().take(area.width.into()).enumerate() {
+            if cell.is_continuation() {
+                continue;
+            }
+            if let Some(dest) = buf.cell_mut((area.x + col as u16, area.y + row as u16)) {
+                text.clear();
+                cell.push_text(&mut text);
+                dest.set_symbol(&text)
+                    .set_style(terminal_style(cell, theme.fg, theme.bg));
+            }
+        }
+    }
 }
 
 impl Terminal {

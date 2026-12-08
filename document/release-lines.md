@@ -1,5 +1,9 @@
 # Decoupled product release lines — decision and migration plan
 
+> Historical cutover proposal and pre-cutover audit. Use [the current release
+> policy](./release.md#ci-and-release) and the active workflow files for release
+> preparation and version checks.
+
 **Status:** owner direction recorded 2026-12-02; the ADR draft remains Proposed
 until its number and index row land. No product code, workflow, release
 automation, build, tag, or publish was changed by this document. The owner

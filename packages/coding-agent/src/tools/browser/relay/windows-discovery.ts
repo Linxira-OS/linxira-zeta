@@ -68,9 +68,9 @@ try {
         $response.Dispose()
       }
     } catch { continue }
-    if ($info.ompRelayVersion -isnot [string] -or !$info.ompRelayVersion -or
-        $info.ompRelayInstance -isnot [string] -or $info.ompRelayInstance -notmatch '\A${UUID}\z') { continue }
-    [Console]::Out.WriteLine("$port $($info.ompRelayInstance)")
+    if ($info.zetaRelayVersion -isnot [string] -or !$info.zetaRelayVersion -or
+        $info.zetaRelayInstance -isnot [string] -or $info.zetaRelayInstance -notmatch '\A${UUID}\z') { continue }
+    [Console]::Out.WriteLine("$port $($info.zetaRelayInstance)")
     return
   }
 } finally {

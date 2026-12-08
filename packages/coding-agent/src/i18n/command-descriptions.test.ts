@@ -6,7 +6,9 @@ import { GreenCommand } from "../extensibility/custom-commands/bundled/ci-green"
 import { ReviewCommand } from "../extensibility/custom-commands/bundled/review";
 import type { CustomCommandAPI } from "../extensibility/custom-commands/types";
 import { BUILTIN_SLASH_COMMANDS_INTERNAL } from "../slash-commands/builtin-registry";
+import { resolveCommandDescription } from "../slash-commands/helpers/description";
 import { EMBEDDED_COMMAND_DESCRIPTION_KEYS, EMBEDDED_COMMANDS } from "../task/embedded-commands";
+import { currentLanguage, setLanguage } from "./index";
 
 /**
  * Guard: every command description that reaches a user-visible command list MUST
@@ -235,18 +237,22 @@ describe("command descriptions go through the catalogue", () => {
 		expect(offenders).toEqual([]);
 	});
 
-	test("bundled custom command descriptions are thunks", () => {
-		// The bundled factories only touch their API in `execute`, so an empty
-		// stand-in is safe for reading the description metadata.
+	test("bundled commands follow a language switch after registration", () => {
 		const api = {} as CustomCommandAPI;
+		const originalLanguage = currentLanguage();
 		const bundled = [new GreenCommand(api), new AnnotateCommand(api), new ReviewCommand(api)];
-		const offenders = bundled
-			.filter(command => {
-				const description: unknown = command.description;
-				return typeof description !== "function" && typeof description !== "string";
-			})
-			.map(command => command.name);
-		expect(offenders).toEqual([]);
+		const descriptions = () => bundled.map(command => resolveCommandDescription(command.description));
+		try {
+			setLanguage("en");
+			const english = descriptions();
+			expect(english[1]).toContain("Annotate a diff");
+			setLanguage("zh");
+			for (const description of descriptions()) expect(description).toMatch(/\p{Script=Han}/u);
+			setLanguage("en");
+			expect(descriptions()).toEqual(english);
+		} finally {
+			setLanguage(originalLanguage);
+		}
 	});
 
 	test("embedded workflow commands resolve their description from the catalogue", () => {
@@ -273,17 +279,10 @@ describe("command descriptions go through the catalogue", () => {
 		expect(violations).toEqual([]);
 	});
 
-	test("nested argument-completion hints are the only excluded in-src description surface", () => {
-		// `AutocompleteItem.description` reaches a *dropdown row*, not a command
-		// list; the hint text is a different surface with no `M.*` family today
-		// (tracked by the coverage table). Pinned so the exclusion is a recorded
-		// list of live sites rather than an open-ended allowlist.
-		const sites: string[] = [];
-		for (const { file, scan } of SOURCE_SCANS) {
-			for (const hint of scan.nested) {
-				sites.push(`${relativeTo(SOURCE_ROOT, file)}:${hint.line}`);
-			}
-		}
-		expect(sites).toEqual(["autoresearch/index.ts:134", "autoresearch/index.ts:138"]);
+	test("registered command argument hints are localized", () => {
+		const sites = SOURCE_SCANS.flatMap(({ file, scan }) =>
+			scan.nested.map(hint => `${relativeTo(SOURCE_ROOT, file)}:${hint.line} ${hint.value}`),
+		);
+		expect(sites).toEqual([]);
 	});
 });

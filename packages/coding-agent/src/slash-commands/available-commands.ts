@@ -6,6 +6,7 @@ import type { LoadedCustomCommand } from "../extensibility/custom-commands";
 import type { ExtensionRunner } from "../extensibility/extensions";
 import { getSkillSlashCommandName, type Skill } from "../extensibility/skills";
 import { type FileSlashCommand, loadSlashCommands } from "../extensibility/slash-commands";
+import { M } from "../i18n";
 import { ACP_BUILTIN_RESERVED_NAMES, isAcpBuiltinShadowedName } from "./acp-builtins";
 import { resolveCommandDescription } from "./helpers/description";
 import { BUILTIN_SLASH_COMMANDS_INTERNAL } from "./builtin-registry";
@@ -94,7 +95,7 @@ export async function buildAvailableSlashCommands(
 				name: command.name,
 				description:
 					command.description === undefined
-						? "(extension command)"
+						? M.slashExtensionCommand
 						: resolveCommandDescription(command.description),
 				input: { hint: "arguments" },
 				source: "extension",

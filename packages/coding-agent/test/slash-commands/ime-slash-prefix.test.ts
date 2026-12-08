@@ -30,8 +30,11 @@ describe("Chinese IME slash prefix", () => {
 
 	test("completion accepts the alias and replaces it with the canonical slash", async () => {
 		const provider = new CombinedAutocompleteProvider([{ name: "help" }, { name: "hello" }], process.cwd());
-		expect(provider.trySyncSlashCompletion("、")).toBeNull();
-		expect(await provider.getSuggestions(["、"], 0, 1)).toBeNull();
+		for (const prefix of ["、", "／"]) {
+			const expected = { items: provider.trySyncSlashCompletion("/")!.items, prefix };
+			expect(provider.trySyncSlashCompletion(prefix)).toEqual(expected);
+			expect(await provider.getSuggestions([prefix], 0, 1)).toEqual(expected);
+		}
 		expect(await provider.getSuggestions(["、这个"], 0, 3)).toBeNull();
 		expect(provider.trySyncSlashCompletion("、he")?.items.map(item => item.value)).toEqual(["help", "hello"]);
 		expect(provider.trySyncSlashCompletion("  ／he")?.items.map(item => item.value)).toEqual(["help", "hello"]);

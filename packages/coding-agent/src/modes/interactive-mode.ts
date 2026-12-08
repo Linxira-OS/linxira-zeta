@@ -2843,7 +2843,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.session.extensionRunner?.getRegisteredCommands(BUILTIN_SLASH_COMMAND_RESERVED_NAMES) ?? []
 		).map(cmd => ({
 			name: cmd.name,
-			description: cmd.description === undefined ? "(hook command)" : resolveCommandDescription(cmd.description),
+			description: cmd.description === undefined ? M.slashHookCommand : resolveCommandDescription(cmd.description),
 			icon: slashCommandIcon("extension"),
 			iconName: "extension",
 			getArgumentCompletions: cmd.getArgumentCompletions,

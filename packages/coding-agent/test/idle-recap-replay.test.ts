@@ -14,6 +14,7 @@ import { closeSessionIndex, recordSessionRecap } from "@linxiraos/zeta/session/s
 import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { __resetDirsFromEnvForTests, removeSyncWithRetries, setAgentDir } from "@linxiraos/pi-utils";
 import { createInteractiveModeContext, renderTranscript } from "./helpers/interactive-mode-context";
+import { currentLanguage, setLanguage } from "../src/i18n";
 
 const originalAgentDir = process.env.ZETA_CODING_AGENT_DIR;
 let root: string;
@@ -73,14 +74,20 @@ function sessionWithRecaps(): {
 function replayRecaps(sessionManager: SessionManager): string[] {
 	const ctx = createInteractiveModeContext({ sessionManager });
 	new UiHelpers(ctx).renderSessionContext(sessionManager.buildSessionContext({ transcript: true }));
-	return renderTranscript(ctx, 200).filter(line => /\brecap\b/.test(line));
+	return renderTranscript(ctx, 200).filter(line => line.includes("※"));
 }
 
 describe("idle recap across a transcript replay", () => {
 	it("re-shows only the newest journaled recap when it follows the conversation", () => {
-		const recaps = replayRecaps(sessionWithRecaps().sessionManager);
-		expect(recaps).toHaveLength(1);
-		expect(recaps[0]).toContain("latest recap");
+		const originalLanguage = currentLanguage();
+		try {
+			setLanguage("zh");
+			const recaps = replayRecaps(sessionWithRecaps().sessionManager);
+			expect(recaps).toHaveLength(1);
+			expect(recaps[0]).toContain("※ 会话摘要：latest recap");
+		} finally {
+			setLanguage(originalLanguage);
+		}
 	});
 
 	it.each([

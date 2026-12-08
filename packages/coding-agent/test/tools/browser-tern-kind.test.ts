@@ -24,10 +24,10 @@ describe("resolveTernKind", () => {
 		expect(resolveTernKind(null, { ...TERN_ENV, ZETA_PANE: "pane-1" })).toBeNull();
 	});
 
-	it("lets PI_BROWSER_TERN override the setting in both directions", () => {
-		expect(resolveTernKind({ settingEnabled: true }, { ...TERN_ENV, PI_BROWSER_TERN: "0" })).toBeNull();
+	it("lets ZETA_BROWSER_TERN override the setting in both directions", () => {
+		expect(resolveTernKind({ settingEnabled: true }, { ...TERN_ENV, ZETA_BROWSER_TERN: "0" })).toBeNull();
 		expect(resolveTernKind({ settingEnabled: false }, TERN_ENV)).toBeNull();
-		expect(resolveTernKind({ settingEnabled: false }, { ...TERN_ENV, PI_BROWSER_TERN: "1" })).toEqual(TERN);
+		expect(resolveTernKind({ settingEnabled: false }, { ...TERN_ENV, ZETA_BROWSER_TERN: "1" })).toEqual(TERN);
 	});
 });
 
@@ -130,7 +130,7 @@ describe("resolveBrowserKind in a terminal another omp owns", () => {
 		const env = { ...paneEnv, ...otherOwner };
 		expect(await resolveBrowserKind({ action: "open", app: "tern" }, session(), env)).toEqual(TERN);
 		expect(await resolveBrowserKind({ action: "open", target: "github" }, session(), env)).toEqual(TERN);
-		expect(await resolveBrowserKind({ action: "open" }, session(), { ...env, PI_BROWSER_TERN: "1" })).toEqual(TERN);
+		expect(await resolveBrowserKind({ action: "open" }, session(), { ...env, ZETA_BROWSER_TERN: "1" })).toEqual(TERN);
 		expect(
 			(
 				await resolveBrowserKind({ action: "open" }, session(), {

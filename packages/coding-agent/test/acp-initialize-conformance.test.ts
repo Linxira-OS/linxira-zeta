@@ -269,6 +269,6 @@ describe("ACP initialize conformance", () => {
 		// Top-level `_meta` (sibling of `agentCapabilities`) is the
 		// claude-agent-acp / codex-acp advertisement that gates clients'
 		// `_session/steering` calls (agent-shell, spec proposal `session/inject`).
-		expect(response._meta).toEqual({ steering: { supported: true } });
+		expect(response._meta).toEqual({ steering: { supported: true }, zetaAgentHub: 1 });
 	});
 });

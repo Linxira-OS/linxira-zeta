@@ -263,6 +263,7 @@ pub struct IdePage {
 impl IdePage {
     /// A page with the default geometry and no file open.
     pub fn new() -> Self {
+        let cwd = std::env::current_dir().ok();
         Self {
             tabs: Vec::new(),
             active: None,
@@ -270,9 +271,8 @@ impl IdePage {
             git_height: DEFAULT_GIT,
             drag: None,
             left: Box::new(termide_panel_file_manager::FileManager::new()),
-            git: Box::new(GitStatusPanel::new(
-                &[std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))],
-                None,
+            git: Box::new(GitStatusPanel::for_workspace(
+                cwd.clone().unwrap_or_else(|| PathBuf::from(".")),
             )),
             git_log: None,
             view: LeftView::Changes,
@@ -282,7 +282,7 @@ impl IdePage {
             focus: Focus::Editor,
             preview: None,
             message: None,
-            repo: std::env::current_dir().ok(),
+            repo: cwd,
             commit: CommitBox::default(),
         }
     }
@@ -385,9 +385,9 @@ impl IdePage {
         self.repo = Some(repo);
     }
 
-    /// The repository the commit box targets.
-    pub fn repo(&self) -> Option<&PathBuf> {
-        self.repo.as_ref()
+    /// The Changes pane's current selection, independent of the commit box.
+    pub fn git_status(&self) -> Option<&GitStatusPanel> {
+        self.git.downcast_ref::<GitStatusPanel>()
     }
 
     /// Open (or focus) `path` as a tab.
@@ -1245,6 +1245,23 @@ mod tests {
         let _ = page.handle_key(key(KeyCode::Esc));
         assert!(!page.commit.active, "commit editing cancels, page stays");
         assert_eq!(page.titles(), titles);
+    }
+
+    #[test]
+    fn board_opens_the_card_at_the_first_line_and_column() {
+        let dir = tempfile::tempdir().unwrap();
+        let card = dir.path().join(".zeta/board/card.md");
+        std::fs::create_dir_all(card.parent().unwrap()).unwrap();
+        std::fs::write(&card, "---\ntitle: Fixture card\n---\n").unwrap();
+        let mut page = IdePage::new();
+        page.set_repo(dir.path().to_path_buf());
+        page.toggle_board_view();
+        page.focus = Focus::Git;
+        page.handle_key(key(KeyCode::Enter));
+        let editor = page.active_editor_mut().unwrap();
+        assert_eq!(editor.file_path(), Some(card.as_path()));
+        let info = editor.get_editor_info();
+        assert_eq!((info.line, info.column), (1, 1));
     }
 
     /// A left pane that answers every interaction with `OpenFile`, standing in

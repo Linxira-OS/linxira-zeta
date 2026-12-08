@@ -2189,11 +2189,11 @@ export interface ExtensionAPI {
 	// Command, Shortcut, Flag Registration
 	// =========================================================================
 
-	/** Register a custom command. */
+	/** Register a custom command. A function description is read when the command is listed. */
 	registerCommand(
 		name: string,
 		options: {
-			description?: string;
+			description?: RegisteredCommand["description"];
 			getArgumentCompletions?: RegisteredCommand["getArgumentCompletions"];
 			handler: RegisteredCommand["handler"];
 		},

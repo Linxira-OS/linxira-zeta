@@ -26,6 +26,7 @@ mod windows_proc;
 
 mod hyperlink;
 pub use shell_integration::set_shell_integration;
+pub use render::paint_terminal_screen;
 pub use tap::{OutputTap, TapChunk};
 pub use terminal::set_scrollback_lines;
 pub use terminal_info::TerminalInfo;

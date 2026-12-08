@@ -4711,6 +4711,7 @@ export class SessionMaintenance {
 				text,
 				preparation.previousPreserveData,
 				preparation.previousSummary,
+				includeThinking,
 			);
 			return snapcompact.resolveShapeAndScan(probeText, this.#model, shapeSetting);
 		});

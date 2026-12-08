@@ -58,11 +58,11 @@ describe("Windows relay acquisition", () => {
 		const windowsInstance = crypto.randomUUID();
 		const protocol = String(DISCARDED_TABS_PROTOCOL_VERSION);
 		const ready = {
-			ompRelayVersion: "1.0.0",
-			ompRelayInstance: windowsInstance,
-			ompRelayDiscardedTabsProtocol: protocol,
-			ompExtensionDiscardedTabsProtocol: protocol,
-			ompRelayCdpClients: 0,
+			zetaRelayVersion: "1.0.0",
+			zetaRelayInstance: windowsInstance,
+			zetaRelayDiscardedTabsProtocol: protocol,
+			zetaExtensionDiscardedTabsProtocol: protocol,
+			zetaRelayCdpClients: 0,
 		};
 		let version: Record<string, unknown> = {};
 		const requests: string[] = [];
@@ -94,13 +94,13 @@ describe("Windows relay acquisition", () => {
 		const opts = { cwd: process.cwd(), signal: AbortSignal.timeout(3_000) };
 		for (const unverified of [
 			{ Browser: "Chrome/151" },
-			{ ...ready, ompRelayVersion: "" },
-			{ ...ready, ompRelayInstance: crypto.randomUUID() },
+			{ ...ready, zetaRelayVersion: "" },
+			{ ...ready, zetaRelayInstance: crypto.randomUUID() },
 		]) {
 			version = unverified;
 			await expect(acquireBrowser(kind, opts)).rejects.toThrow(/verified Windows relay did not answer/);
 		}
-		version = { ...ready, ompRelayDiscardedTabsProtocol: "" };
+		version = { ...ready, zetaRelayDiscardedTabsProtocol: "" };
 		await expect(acquireBrowser(kind, opts)).rejects.toThrow(/Windows relay or Chrome extension is incompatible/);
 		expect(requests.splice(0)).toEqual(Array(4).fill("GET /json/version"));
 
@@ -121,7 +121,7 @@ describe("Windows relay acquisition", () => {
 describe("browser prelude relay guidance", () => {
 	const ENV_KEYS = [
 		"PI_BROWSER_RELAY",
-		"PI_BROWSER_TERN",
+		"ZETA_BROWSER_TERN",
 		"PI_BROWSER_CMUX",
 		"ZETA_PANE_SOCKET",
 		"ZETA_PANE",
@@ -183,7 +183,7 @@ describe("browser prelude relay guidance", () => {
 				settings: {},
 				env: { ZETA_PANE_SOCKET: "/tmp/tern.sock", ZETA_PANE: "1" },
 				kind: "tern",
-				says: "zeta's own Tern picture-in-picture instead",
+				says: "open in this Tern pane's native browser surface",
 			},
 			{
 				settings: {},
@@ -239,8 +239,8 @@ describe("resolveBrowserKind in a subagent", () => {
 		).toBe("connected");
 	});
 
-	it("skips Tern and cmux even when PI_BROWSER_TERN=1 or PI_BROWSER_CMUX=1 forces them for the parent", async () => {
-		const forced = { ...pane, PI_BROWSER_TERN: "1", PI_BROWSER_CMUX: "1" };
+	it("skips Tern and cmux even when ZETA_BROWSER_TERN=1 or PI_BROWSER_CMUX=1 forces them for the parent", async () => {
+		const forced = { ...pane, ZETA_BROWSER_TERN: "1", PI_BROWSER_CMUX: "1" };
 		expect((await resolveBrowserKind({ action: "open" }, subagent({}), forced)).kind).toBe("headless");
 		expect(
 			(

@@ -15,6 +15,7 @@ import { combine } from "../config/registry";
 import { cfgRecap } from "../modes/settings";
 import idleRecapPrompt from "../prompts/system/recap-user.md" with { type: "text" };
 import { nextActionableTask } from "../tools/todo";
+import { cfgLanguage } from "../zeta-settings";
 import type { AgentSession } from "./agent-session";
 import type { AgentSessionEvent } from "./agent-session-events";
 import { getCacheWarmingDelayMs } from "./cache-warmer";
@@ -320,6 +321,7 @@ export class IdleMaintenance {
 			const promptText = prompt.render(idleRecapPrompt, {
 				goal: this.#goalText() ?? "",
 				task: nextActionableTask(session.getTodoPhases())?.content ?? "",
+				zh: cfgLanguage.get(session.settings) === "zh",
 			});
 			const { replyText } = await session.runEphemeralTurn({ promptText, purpose: "recap", signal: run.signal });
 			if (this.#recapRun !== run || run.signal.aborted) return;

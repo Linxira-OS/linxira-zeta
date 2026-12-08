@@ -9,6 +9,7 @@ import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { formatDuration, formatNumber } from "@linxiraos/pi-utils";
 import type { TspSpan, TspTone } from "@linxiraos/pi-wire";
 import type { StatusLineSegmentId } from "../../config/status-line-schema";
+import { M } from "../../i18n";
 import { STATUS_LINE_PRESETS } from "../../modes/view-model/status-line/presets";
 import type { StatusLineSegmentOptions, StatusLineSettings } from "../../modes/view-model/status-line/types";
 import { sanitizeStatusText } from "../../modes/view-model/chrome/shared";
@@ -130,7 +131,7 @@ function thinkingPieces(facts: StatusFacts, s: string): [] | [IconPiece, ...Text
  */
 function modelLabel(facts: StatusFacts, options: StatusLineSegmentOptions["model"] = {}): string {
 	const model = facts.model;
-	const id = model?.id || "no-model";
+	const id = model?.id || M.statusNoModel;
 	const raw = model?.name || id;
 	const name = raw.startsWith("Claude ") ? raw.slice(7) : raw;
 	let label = name;

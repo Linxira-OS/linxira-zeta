@@ -35,6 +35,7 @@ import { extensionLinkClicksAvailable } from "../../extensibility/extensions/lin
 import type { ExtensionHostUIContext } from "../../extensibility/extensions/runner";
 import type { ExtensionUiHost } from "../../extensibility/extensions/render-types";
 import { cfgExtensionAssistantTextRenderers } from "../../extensibility/settings";
+import { M } from "../../i18n";
 import type { ComposerOwner, InteractiveModeContext, InteractiveSelectorDialogOptions } from "../../modes/types";
 import { normalizeCustomMessagePayload, USER_INTERRUPT_LABEL } from "../../session/messages";
 import { launchTerminal } from "../../subprocess/terminal-launch";
@@ -428,7 +429,7 @@ export class ExtensionUiController {
 				await this.ctx.renderInitialMessages({ clearTerminalHistory: true });
 				await this.ctx.reloadTodos();
 				this.ctx.composer.setDraft(result.selectedText, result.selectedImages);
-				this.ctx.showStatus("Branched to new session");
+				this.ctx.showStatus(M.statusBranchedToNewSession);
 
 				return { cancelled: false };
 			},
@@ -535,7 +536,7 @@ export class ExtensionUiController {
 
 	#presentNewSessionNotice(): void {
 		const theme = currentTheme();
-		const text = theme.fg("accent", `${theme.symbols.symbol("status.success")} New session started`);
+		const text = theme.fg("accent", `${theme.symbols.symbol("status.success")} ${M.ccNewSessionStarted}`);
 		this.ctx.present(() => AnsiText({ text, padX: 1, padY: 1 }));
 	}
 

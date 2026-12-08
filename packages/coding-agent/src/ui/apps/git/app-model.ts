@@ -105,6 +105,7 @@ export class GitAppModel {
 	#layout: GitLayout = gitLayout(120, 30);
 	#headerHits: readonly ChromeHit[] = [];
 	#toolbarHits: readonly ChromeHit[] = [];
+	#refreshing: Promise<void> | null = null;
 
 	constructor(host: GitTuiHost, options: GitAppOptions) {
 		this.host = host;
@@ -145,16 +146,33 @@ export class GitAppModel {
 
 	// ── data ───────────────────────────────────────────────────────────────
 
-	/** Re-read the repository (`force`: even when nothing changed). */
+	/** Re-read the repository (`force`: even when nothing changed). Timer ticks join a read already running. */
 	async refresh(force: boolean): Promise<void> {
 		if (this.#disposed) return;
+		const running = this.#refreshing;
+		if (running) {
+			await running;
+			// An action's forced refresh must see the repository after its own write.
+			if (force) await this.refresh(true);
+			return;
+		}
+		const read = this.#readRepository(force);
+		this.#refreshing = read;
+		try {
+			await read;
+		} finally {
+			if (this.#refreshing === read) this.#refreshing = null;
+		}
+	}
+
+	async #readRepository(force: boolean): Promise<void> {
 		try {
 			const changed = await this.model.refresh();
-			if (!changed && !force) return;
+			if (this.#disposed || (!changed && !force)) return;
 			this.#syncSidebar(true);
 			this.#loadDeferredDetails();
 		} catch (error) {
-			this.#setError(error);
+			if (!this.#disposed) this.#setError(error);
 		}
 	}
 

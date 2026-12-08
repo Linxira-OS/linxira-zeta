@@ -145,7 +145,7 @@ describe("browser relay install registry", () => {
 async function connectExtension(
 	port: number,
 	extensionId: string,
-	stamp: { ompVersion: string; ompBuild?: string } = { ompVersion: OLD },
+	stamp: { zetaVersion: string; zetaBuild?: string } = { zetaVersion: OLD },
 ): Promise<{ reloaded: Promise<void> }> {
 	const ws = new WebSocket(`ws://127.0.0.1:${port}/ext`, {
 		headers: { Origin: `chrome-extension://${extensionId}` },
@@ -243,8 +243,8 @@ describe("outdated extension reload", () => {
 		});
 
 		const { reloaded } = await connectExtension(port, extensionIdForPath(dir), {
-			ompVersion: VERSION,
-			ompBuild: "0000000000000000",
+			zetaVersion: VERSION,
+			zetaBuild: "0000000000000000",
 		});
 		await reloaded;
 		expect(await Bun.file(path.join(dir, "background.js")).text()).toBe(script);
@@ -295,7 +295,7 @@ describe("Chrome native host install", () => {
 			for (const target of targets) {
 				expect(await Bun.file(target).json()).toEqual({
 					name: "sh.zeta.browser",
-					description: "omp browser native messaging host",
+					description: "zeta browser native messaging host",
 					path: path.join(dir, platform === "win32" ? "native-host.cmd" : "native-host"),
 					type: "stdio",
 					allowed_origins: [

@@ -571,6 +571,30 @@ impl App {
         }
     }
 
+    /// Focus a file in the live workspace without reopening an existing editor.
+    pub fn focus_cli_file(&mut self, target: &crate::OpenedTarget) -> Result<()> {
+        if self.focus_editor_by_path(&target.path) {
+            if let Some(line) = target.line {
+                self.event_goto_position(
+                    line.saturating_sub(1),
+                    target.col.unwrap_or(1).saturating_sub(1),
+                );
+            }
+            return Ok(());
+        }
+        self.open_cli_path_at(target.path.clone(), target.line, target.col)
+    }
+
+    /// Show the full IDE page, retaining other workspace panels.
+    pub fn open_ide_workspace(&mut self) -> Result<()> {
+        self.handle_open_ide()
+    }
+
+    /// Open a startup target in the existing rendered Markdown viewer.
+    pub fn open_cli_markdown(&mut self, path: std::path::PathBuf) -> Result<()> {
+        self.event_view_markdown(path)
+    }
+
     /// Open one empty editor panel, with no file attached yet.
     ///
     /// The editor-only entry point (`src/bin/termide-editor.rs`) uses this

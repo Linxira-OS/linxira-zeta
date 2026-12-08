@@ -42,6 +42,17 @@ export interface Messages {
 	languageZhLabel: string; // local name of Chinese
 	cmdLanguage: string; // /language menu description
 
+	// /ide and /markdown terminal handoff
+	cmdIde: string;
+	cmdMarkdown: string;
+	markdownUsage: string;
+	ideNotFound: string;
+	ideRemoteWorkspace: string;
+	ideTextOnly: string;
+	ideHandoffActive: string;
+	ideChildExitFmt: string;
+	ideLaunchFailedFmt: string;
+
 	// /design command
 	cmdDesign: string;
 	cmdDesignAcp: string;
@@ -198,8 +209,19 @@ export interface Messages {
 	statusFailedToCopyToClipboard: string; // Failed to copy to clipboard
 	statusModelThinkingApplyToTheMainSessionPressToReturnFirst: string; // Model/thinking apply to the main session — press ←← to return first
 	statusCurrentModelDoesNotSupportThinking: string; // Current model does not support thinking
+	statusDefaultModelFmt: string; // %s = provider/model ID
+	statusNoModel: string;
+	statusNoDefaultModel: string;
+	statusNoMatchingModelFmt: string; // %s = enabledModels selectors
+	statusDefaultRole: string;
+	statusModelRoleClearedFmt: string; // %s = role label
+	statusProjectModelRoleClearedFmt: string; // %s = role label
+	statusGlobalModelRoleClearedFmt: string; // %s = role label
 	statusOnlyOneRoleModelAvailable: string; // Only one role model available
 	statusThinkingIsOffEnableThinkingToShowBlocks: string; // Thinking is off — enable thinking to show blocks
+	composerThinkingEffortHint: string;
+	composerOneRunningAgentHint: string;
+	composerRunningAgentsHintFmt: string; // %s = agent count
 	statusNoEditorConfiguredSetVISUALOrEDITOREnvironmentVariable: string; // No editor configured. Set $VISUAL or $EDITOR environment variable.
 	mcpStatusLabel: string; // "Status:" row label
 	statusNoMessagesToBranchFrom: string; // No messages to branch from
@@ -846,6 +868,7 @@ export interface Messages {
 	ccQuotaTitle: string;
 	ccSpendTitle: string;
 	ccNewSessionStarted: string;
+	ccNewSessionInFmt: string; // %s = path
 	ccWaitForResponseRefresh: string;
 	ccProviderState: string;
 	ccProviderStates: string;
@@ -1366,6 +1389,8 @@ export interface Messages {
 	slashSourceBundled: string;
 	slashSourceUser: string;
 	slashSourceProject: string;
+	slashHookCommand: string;
+	slashExtensionCommand: string;
 	adshSourceProject: string;
 	adshSourceUser: string;
 	adshSourceBundled: string;
@@ -2512,6 +2537,12 @@ export interface Messages {
 	statusOperationAborted: string; // "Operation aborted"
 	statusAbortedAfterRetryOneFmt: string; // "Aborted after %d retry attempt"
 	statusAbortedAfterRetryManyFmt: string; // "Aborted after %d retry attempts"
+	noticeWarning: string;
+	noticeError: string;
+	noticeWarningFmt: string; // %s = notice body
+	noticeErrorFmt: string; // %s = notice body
+	recapLineFmt: string; // %s = recap body
+	recapTitle: string;
 	execRunningEscCancel: string; // "Running… (esc to cancel)"
 	execColumnsOmittedFmt: string; // "… [%s visible columns omitted]"
 	execMoreLinesHintFmt: string; // "… %s more lines (ctrl+o to expand)"
@@ -2983,6 +3014,7 @@ export interface Messages {
 	// ── Session selector (session-selector.ts) ─────────────────────────────
 	ssEmptyNoSessions: string; // "No sessions found" (no indent)
 	ssEmptyNoFolderSessions: string; // no indent
+	ssUntitled: string;
 	ssLoadingProjects: string; // "Loading all projects…" (no indent)
 	ssCurrentMark: string; // "current"
 	ssTitleWithScopeFmt: string; // "%s (%s)"
@@ -3324,6 +3356,8 @@ export interface Messages {
 	// catalogue keys that already existed for them (`cmdInitGenerateAgentsMd`,
 	// `cmdDumpAcp`) instead of growing near-duplicate entries.
 	cmdAutoresearch: string; // Toggle builtin autoresearch mode, or pass off / clear, or a goal message.
+	cmdAutoresearchOff: string;
+	cmdAutoresearchClear: string;
 	cmdGreen: string; // Generate a prompt to iterate on CI failures until the branch is green
 	cmdReview: string; // Launch interactive code review
 	cmdAnnotate: string; // Annotate a diff or text from a file, prompt, latest reply, or session
@@ -3399,6 +3433,7 @@ export interface Messages {
 	activeTeamHubRepoOpenHint: string;
 	activeTeamHubRepoStatusFmt: (staged: number, unstaged: number, untracked: number) => string;
 	activeTeamHubRepoNoCommits: string;
+	activeTeamHubRepoLoading: string;
 	teamHubLoading: string;
 	teamHubNoTeam: string;
 	teamHubNoRooms: string;

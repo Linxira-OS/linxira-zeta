@@ -515,6 +515,29 @@ fn a_clean_buffer_follows_the_file_on_disk_and_keeps_its_place() {
 }
 
 #[test]
+fn an_external_rewrite_to_one_line_does_not_hide_it_above_the_viewport() {
+    use ratatui::{buffer::Buffer, layout::Rect};
+
+    let (mut editor, file) = create_editor_with_content("alpha\nbeta\ngamma\n");
+    editor.goto_position(1, 1);
+    let area = Rect::new(0, 0, 40, 10);
+    let theme = *termide_theme::Theme::get_by_name("github-light");
+    let config = termide_config::Config::default();
+    editor.render_content(area, &mut Buffer::empty(area), &theme, &config, true, None);
+
+    rewrite_later(&file, "external replacement\n");
+    editor.handle_command(PanelCommand::OnFsUpdate {
+        changed_path: file.path(),
+    });
+
+    let mut buf = Buffer::empty(area);
+    editor.render_content(area, &mut buf, &theme, &config, true, None);
+    let first_row: String = (0..area.width).map(|x| buf[(x, 0)].symbol()).collect();
+    assert!(first_row.contains("external replacement"), "{first_row:?}");
+    assert_eq!((editor.cursor.line, editor.cursor.column), (1, 0));
+}
+
+#[test]
 fn a_buffer_with_unsaved_work_keeps_it_and_flags_the_conflict() {
     let (mut editor, file) = create_editor_with_content("a\nb\n");
     editor.insert_text("x").unwrap();
