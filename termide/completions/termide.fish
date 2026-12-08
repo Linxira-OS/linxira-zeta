@@ -19,6 +19,8 @@ complete -c termide -l log-level -d 'Minimum log level' -x -a 'trace debug info 
 complete -c termide -l no-lsp -d 'Disable LSP support'
 complete -c termide -s r -l restore -d "Start in the last run's project instead of this directory"
 complete -c termide -l no-restore -d "Start with this directory's project alone this time"
+complete -c termide -l ide -d 'Open the workspace in the IDE, optionally focusing one existing file'
+complete -c termide -l view-markdown -d 'Render one Markdown file without restoring or saving the project layout' -r -F
 complete -c termide -l config -d 'Path to config file' -r -F
 complete -c termide -l diagnostics -d 'Run pre-flight diagnostics and exit'
 complete -c termide -s d -l detached -d 'Start a detached instance and attach to it'

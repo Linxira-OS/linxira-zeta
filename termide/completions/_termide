@@ -30,6 +30,8 @@ _arguments \
   '--no-lsp[Disable LSP support]' \
   '(-r --restore --no-restore)'{-r,--restore}'[Start in the last run'"'"'s project instead of this directory]' \
   '(-r --restore)--no-restore[Start with this directory'"'"'s project alone this time]' \
+  '--ide[Open the workspace in the IDE, optionally focusing one existing file]' \
+  '--view-markdown[Render one Markdown file without restoring or saving the project layout]:file:_files' \
   '--config[Path to config file]:path:_files' \
   '--diagnostics[Run pre-flight diagnostics and exit]' \
   '(-d --detached)'{-d,--detached}'[Start a detached instance and attach to it]' \

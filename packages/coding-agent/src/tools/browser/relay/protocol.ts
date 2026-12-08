@@ -245,10 +245,6 @@ export type ExtToRelayMessage =
 			attachedTabIds: number[];
 			/** Present when snapshots include Chrome's discarded state. Absent in older extensions. */
 			discardedTabsProtocol?: number;
-			/** Runtime version stamped into the extension; absent on older extensions. */
-			zetaVersion?: string;
-			/** Runtime build stamped into the extension; absent on older extensions. */
-			zetaBuild?: string;
 			/**
 			 * Stable per-install browser identity (persisted in `chrome.storage.local`).
 			 * Lets the relay serve several browsers at once: tabs are namespaced per
