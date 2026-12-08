@@ -358,7 +358,11 @@ impl App {
         let git = self.layout_manager.active_panel().and_then(|panel| {
             panel
                 .downcast_ref::<termide_panel_git_status::GitStatusPanel>()
-                .or_else(|| panel.downcast_ref::<termide_panel_ide::IdePage>()?.git_status())
+                .or_else(|| {
+                    panel
+                        .downcast_ref::<termide_panel_ide::IdePage>()?
+                        .git_status()
+                })
         });
         let cwd = if let Some(git) = git {
             match git.selected_checkout() {
@@ -381,7 +385,10 @@ impl App {
                 area.width.saturating_sub(2).max(1),
                 &argv,
                 Some(cwd),
-                &[("TERN_TSP".into(), "0".into()), ("PI_TUI_NATIVE".into(), "0".into())],
+                &[
+                    ("TERN_TSP".into(), "0".into()),
+                    ("PI_TUI_NATIVE".into(), "0".into()),
+                ],
             )
         })();
         match result {
@@ -390,9 +397,9 @@ impl App {
                 self.layout_manager.overlay = Some(Box::new(terminal));
                 self.state.needs_redraw = true;
             }
-            Err(error) => self.show_error_modal(
-                termide_i18n::t().command_run_failed_fmt(&error.to_string()),
-            ),
+            Err(error) => {
+                self.show_error_modal(termide_i18n::t().command_run_failed_fmt(&error.to_string()))
+            }
         }
     }
 
@@ -476,7 +483,11 @@ impl App {
 fn zeta_git_program() -> Result<Vec<String>> {
     use termide_config::lsp::find_in_path;
 
-    let name = if cfg!(windows) { "zetacode.exe" } else { "zetacode" };
+    let name = if cfg!(windows) {
+        "zetacode.exe"
+    } else {
+        "zetacode"
+    };
     let path = std::env::var_os("PATH");
     let bundled = std::env::current_exe().ok().and_then(|exe| {
         let dir = exe.parent()?;
@@ -485,22 +496,23 @@ fn zeta_git_program() -> Result<Vec<String>> {
             .find(|file| file.is_file())
     });
     if let Some(binary) = bundled.or_else(|| find_in_path(name, path.as_deref())) {
-        return Ok(vec![binary.into_os_string().into_string().map_err(|_| {
-            anyhow::anyhow!("zetacode executable path is not UTF-8")
-        })?]);
+        return Ok(vec![binary.into_os_string().into_string().map_err(
+            |_| anyhow::anyhow!("zetacode executable path is not UTF-8"),
+        )?]);
     }
 
     #[cfg(windows)]
     if let Some(shim) = find_in_path("zetacode.cmd", path.as_deref()) {
         if let Some(dir) = shim.parent() {
             let script = dir.join("node_modules/@linxiraos/zeta/dist/cli.js");
-            if let Some(bun) = find_in_path("bun.exe", path.as_deref()).filter(|_| script.is_file()) {
+            if let Some(bun) = find_in_path("bun.exe", path.as_deref()).filter(|_| script.is_file())
+            {
                 return [bun, script]
                     .into_iter()
                     .map(|file| {
-                        file.into_os_string().into_string().map_err(|_| {
-                            anyhow::anyhow!("zetacode launcher path is not UTF-8")
-                        })
+                        file.into_os_string()
+                            .into_string()
+                            .map_err(|_| anyhow::anyhow!("zetacode launcher path is not UTF-8"))
                     })
                     .collect();
             }

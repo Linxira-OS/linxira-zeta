@@ -1204,7 +1204,10 @@ impl Shared {
             .is_ok_and(|result| result["_meta"]["steering"]["supported"] == true);
         self.steering.store(steers, Ordering::Release);
         if let Ok(init) = &outcome {
-            self.agent_hub.store(init["_meta"]["zetaAgentHub"].as_u64() == Some(1), Ordering::Release);
+            self.agent_hub.store(
+                init["_meta"]["zetaAgentHub"].as_u64() == Some(1),
+                Ordering::Release,
+            );
             let sessions = &init["agentCapabilities"]["sessionCapabilities"];
             self.can_fork
                 .store(sessions["fork"].is_object(), Ordering::Release);

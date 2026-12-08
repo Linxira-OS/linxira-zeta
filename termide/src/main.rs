@@ -1123,8 +1123,8 @@ mod cli_tests {
 
     #[test]
     fn handoff_modes_keep_their_target_separate_from_restore_and_headless() {
-        let cli =
-            Cli::try_parse_from(["zetaide", "--ide", "--no-restore", "--", "file name:2:3"]).unwrap();
+        let cli = Cli::try_parse_from(["zetaide", "--ide", "--no-restore", "--", "file name:2:3"])
+            .unwrap();
         assert!(cli.ide && cli.no_restore);
         assert_eq!(cli.files, ["file name:2:3"]);
         let viewer = Cli::try_parse_from(["zetaide", "--view-markdown=-preview.md"]).unwrap();
@@ -1135,7 +1135,8 @@ mod cli_tests {
         assert!(Cli::try_parse_from(["zetaide", "--ide", "--restore"]).is_err());
         assert!(Cli::try_parse_from(["zetaide", "--view-markdown=notes.md", "other.md"]).is_err());
         assert!(
-            Cli::try_parse_from(["zetaide", "--view-markdown=notes.md", "--prompt", "edit"]).is_err()
+            Cli::try_parse_from(["zetaide", "--view-markdown=notes.md", "--prompt", "edit"])
+                .is_err()
         );
     }
 
