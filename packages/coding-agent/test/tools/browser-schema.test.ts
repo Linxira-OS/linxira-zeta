@@ -164,7 +164,7 @@ describe("browser prelude", () => {
 				return {} as any;
 			};
 			const tab = { waitForSelector };
-			const code = opts.callChain ? renderTabCall(opts.callChain as any) : opts.code;
+			const code = opts.callChain ? renderTabCall(opts.callChain) : opts.code;
 			const returnValue = await runInContext(`(async () => { ${code} })()`, createContext({ tab }));
 			return { displays: [], returnValue, screenshots: [] };
 		});

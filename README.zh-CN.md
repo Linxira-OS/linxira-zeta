@@ -21,8 +21,8 @@
 
 Zeta 是**终端优先**的 agent 工作区。 编码 Agent
 （[`zetacode`](./packages/coding-agent)）、终端 IDE（[`zetaide`](./termide)）和
-**Zeta Terminal**（[`terminal/`](./terminal)）就是产品。Work Studio 和 Electron
-桌面壳已退出发布；`zetacode serve` 保留为面向会话、远程客户端、Terminal 集成和
+**Zeta Terminal**（[`terminal/`](./terminal)）就是产品。旧 Work Studio 和 `desktop/` 下的客户端
+已退出发布；`zetacode serve` 保留为面向会话、远程客户端、Terminal 集成和
 少量高交互兜底页面（Team、Rooms、IM）的 headless Host。
 
 它是 **agent 开发环境（ADE）**，不是带聊天侧栏的 IDE：会话是工作单元，每个面板
@@ -37,8 +37,8 @@ Zeta 是**终端优先**的 agent 工作区。 编码 Agent
 | **`zetaide`** | Rust 终端 IDE（vendored TermIDE）：文件、搜索、git diff、编辑器、面板。 | `npm i -g @linxiraos/ide` |
 | **Zeta Terminal** | 终端产品线：pane、PTY、内嵌 Chromium，以及开源的 TSP 呈现 host。 | [Terminal 发布页](https://github.com/Linxira-OS/linxira-zeta/releases) |
 
-每条命令都能独立运行，并带自己的 `--help`。它们通过 Host 会合，而不是把 Agent
-塞进 IDE 的聊天侧栏。
+`zetacode` 直达 Agent，`zetaide` 直达 IDE。计划中的 IDE 侧栏通过 ACP 连接 Zeta Code，
+跨入口打开页面时沿用同一工作区上下文（[ADR-0117](./document/adr/0117-agent-and-ide-entry-points.md)）。
 
 ## 当前状态，如实说
 
@@ -69,11 +69,11 @@ Runtime（含 IM 与 Two-Factor）、Git、slash、对话框、TSP 调色板以�
 （`tsp-sdk`）、Python（`tsp-sdk`）、Go（`github.com/Linxira-OS/TSP-sdk/go/tsp`）
 与 TypeScript（`@linxiraos/tsp`）库。Zeta Terminal 是它的第一个 host。
 
-SDK 跟随开放的 **Tern Surface Protocol** wire format。上游
-[`stencil-hq/tern-sdk`](https://github.com/stencil-hq/tern-sdk) 是规范与一致性
-oracle，不是我们作为 UI 发布的代码。SDK 更新不频繁；我们会定期同步选定的上游
-协议与特性改动，并在同一仓库维护 Zeta 自己的新增。程序只描述一次 UI；TSP host
-原生绘制，离开 TSP 时同一个程序回退纯文本。
+SDK 跟随开放的 **Tern Surface Protocol** 线协议。上游
+[`stencil-hq/tern-sdk`](https://github.com/stencil-hq/tern-sdk) 提供规范和一致性参考。
+产品宿主是 Zeta Terminal，验收覆盖自有宿主及开放 SDK/线协议互操作。闭源 Tern 的私有
+渲染、布局及扩展已退出验收范围，见 [ADR-0116](./document/adr/0116-tsp-zeta-host-not-tern-parity.md)。
+Zeta 在同一 SDK 仓库维护协议改动。程序描述一次 UI，TSP 宿主负责呈现，普通终端显示文本界面。
 
 ## 为什么是这个形状
 
@@ -91,11 +91,10 @@ oracle，不是我们作为 UI 发布的代码。SDK 更新不频繁；我们会
 | **TSP 是呈现层** | Agent 描述一棵带类型的 surface 树；Zeta Terminal 托管并原生绘制。离开 TSP 终端时，同一个程序回退纯文本。默认路径里没有 Web 渲染器。 |
 | **一个 Host，多客户端** | `zetacode serve` 是机器级后端。CLI、TUI、ACP 客户端和 Zeta Terminal 连接同一会话与工具运行时，不再各自启动 Agent。 |
 | **终端就是工作区** | Zeta Terminal 组合 PTY、pane、TSP 页面和内嵌 Chromium。Agent 浏览器默认走该 Chromium 的 loopback CDP，而不是再开第二个浏览器进程。 |
-| **IDE 与 Agent 是平级** | `zetaide` 是 Rust 终端 IDE，`zetacode` 是 Agent；两者都能独立使用，通过 Host 会合。 |
+| **Agent 和 IDE 各有直达入口** | `zetacode` 直达主 Agent 界面，`zetaide` 直达 IDE。计划让 Agent 打开 IDE 和文档查看器，在 IDE 中用 ACP 侧栏使用 Zeta Code，并打开 Git 页和实时 Agent Hub。[ADR-0117](./document/adr/0117-agent-and-ide-entry-points.md) |
 | **TSP 成熟前 TUI 优先** | 原生 surface 在像 TUI 一样稳定之前保持可选。这是质量决策，不是承认 TSP 方向错误。 |
 
-这些是产品边界，不是路线图承诺。运行时在 OMP `v19.3.0` 分叉；呈现层和 TSP host
-归 Zeta 所有。
+运行时在 OMP `v19.3.0` 分叉。呈现层和 TSP 宿主由 Zeta 维护。
 
 ## 协作与计划
 
@@ -233,6 +232,9 @@ fail closed。
   可复现的路径；
 - 保持双向实时本地化：slash 帮助、提示和 Runtime 页面。
 
+发布需由 owner 确认，并通过当前 Linux 和 Windows 构建的宿主矩阵与开放 SDK/线协议检查。
+见 [TSP 验收](./document/tsp-acceptance.md)。
+
 它**不会**带回浏览器优先的渲染器、Rust 桌面 UI 或 Work Studio 发布。那些面已经
 按决策归档，不是在等某次打磨。
 
@@ -302,10 +304,9 @@ v19.4 及以后不是同步目标。原因是架构性的：上游后来的 prom
 和 Tern/Studio 呈现面，会替换 Zeta 自有的 TSP host 与 TUI，或者永久挡在它们前面。
 Zeta 保留这些层，不承诺与后续 OMP 版本 API 兼容。
 
-安全、数据丢失和 provider/session 兼容性修复仍可以按单个 PR 回移，并带上上游测试，
-记录在 [`document/upstream-manual-implementations.md`](./document/upstream-manual-implementations.md)。这不等于
-重新开启整树同步。决策记录见
-[ADR-0108](./document/adr/0108-omp-19-3-product-fork.md)。
+安全、数据丢失和 provider/session 兼容性修复以可观察的上游行为作参考，在 Zeta 自有文件中
+手工实现，并用 Zeta 测试验收。见 [ADR-0115](./document/adr/0115-upstream-reference-manual-implementation.md)
+及 [实现台账](./document/upstream-manual-implementations.md)。
 
 ## 构建于
 
@@ -315,7 +316,7 @@ Zeta 保留这些层，不承诺与后续 OMP 版本 API 兼容。
 | --- | --- | --- |
 | [OMP](https://github.com/can1357/oh-my-pi)（Zeta），MIT | `v19.3.0`，集成为 `a6548c0891` | 运行时树：agent、工具、TUI、模型 catalog、wire 协议 |
 | [Wave Terminal](https://github.com/wavetermdev/waveterm)，Apache-2.0 | 快照 `9f1c9670`（上游 `0.14.5`），策略见 [`terminal/ZETA-FORK.md`](./terminal/ZETA-FORK.md) | **Zeta Terminal**：终端宿主、pane 与 TSP surface renderer |
-| [TermIDE](https://github.com/termide/termide)，MIT | `0.49.0` | `zetaide` 和内置编辑器 pane |
+| [TermIDE](https://github.com/termide/termide)，MIT | [`0.51.0` 源码快照](./termide/VENDOR.md) | `zetaide` 和内置编辑器 pane |
 | [Tern SDK](https://github.com/stencil-hq/tern-sdk) | `@stencil-hq/tern` `0.2.0` | TSP 协议定义与一致性/互操作 oracle；不是 UI 上游 |
 
 更多上游影响了早期工作并继续署名：

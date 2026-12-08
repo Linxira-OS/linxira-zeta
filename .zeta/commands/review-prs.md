@@ -1,3 +1,7 @@
+---
+description: 审查拉取请求并处理合并阻塞项
+---
+
 # Review PRs
 
 Parallel PR triage: decide merge-worthiness, prepare rebased worktrees, fix blockers, return them for human merge.

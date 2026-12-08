@@ -187,6 +187,16 @@ impl GitStatusPanel {
         Self::create(RepoManager::new(paths, project_root), paths.to_vec())
     }
 
+    /// Open the Git pane in the IDE's startup directory. A linked checkout is
+    /// an explicit target; a directory outside Git still discovers nested repos.
+    pub fn for_workspace(cwd: PathBuf) -> Self {
+        if let Some(root) = git::find_repo_root(&cwd).filter(|p| git::is_linked_worktree(p)) {
+            Self::new_for_repo(root, None)
+        } else {
+            Self::new(&[cwd], None)
+        }
+    }
+
     /// Create panel for a specific repository, keeping the project's plane in
     /// the dropdown when `project_root` is one of its ancestors or a container
     /// around it. The panel opens on `repo_path`; the rest of the project is
@@ -299,6 +309,19 @@ impl GitStatusPanel {
     /// Whether the panel shows a branch checked out in no working copy.
     pub(crate) fn viewing_unchecked_branch(&self) -> bool {
         self.repo_manager.current().is_some() && self.work_dir().is_none()
+    }
+
+    /// The exact checkout an external Git view may act on. Unlike a general
+    /// working-directory hint, this never falls back from an unbound branch.
+    pub fn selected_checkout(&self) -> Result<PathBuf, &'static str> {
+        self.work_dir().ok_or_else(|| {
+            let t = termide_i18n::t();
+            if self.repo_manager.current().is_some() {
+                t.git_branch_needs_checkout()
+            } else {
+                t.git_no_repo()
+            }
+        })
     }
 
     /// Get disk space information for the current repository.

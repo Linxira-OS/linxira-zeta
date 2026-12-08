@@ -6,17 +6,23 @@ import { ABKIT_BUILD, ENGINE_VERSION_FILE, installWebKitEngine } from "@linxirao
 import { TempDir, tryAcquireFileLock } from "@linxiraos/pi-utils";
 import { $ } from "bun";
 
+const BUILD_SERVICE = "https://build.test";
 const DOWNLOAD = "https://r2.test/abkit.tar.gz";
 /** The newest stable ABKit build the fake build service answers. */
 const LATEST = "0.2.0";
 
 let temp: TempDir;
+let previousBuildUrl: string | undefined;
 
 beforeEach(async () => {
 	temp = await TempDir.create("@omp-webkit-install-");
+	previousBuildUrl = process.env.PI_BUILD_URL;
+	process.env.PI_BUILD_URL = BUILD_SERVICE;
 });
 
 afterEach(async () => {
+	if (previousBuildUrl === undefined) delete process.env.PI_BUILD_URL;
+	else process.env.PI_BUILD_URL = previousBuildUrl;
 	await temp.remove();
 });
 
@@ -40,6 +46,7 @@ async function buildService(bytes: Uint8Array, requests: string[]): Promise<Fetc
 		requests.push(url);
 		const asked = new URL(url);
 		if (
+			asked.origin === BUILD_SERVICE &&
 			asked.pathname === `/api/products/abkit/latest/${host.target}` &&
 			asked.searchParams.get("channel") === "stable"
 		) {

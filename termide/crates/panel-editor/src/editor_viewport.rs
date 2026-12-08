@@ -380,6 +380,48 @@ impl Editor {
         }
     }
 
+    /// Keep the scroll anchor unless the new document no longer fills the view below it.
+    pub(crate) fn fit_reloaded_viewport(&mut self) {
+        let lines = self.buffer.line_count();
+        let height = self.viewport.height.max(1);
+        if !self.should_use_visual_movement() {
+            self.viewport.top_line = self.viewport.top_line.min(lines.saturating_sub(height));
+            self.viewport.top_visual_row_offset = 0;
+            return;
+        }
+
+        if self.viewport.top_line >= lines {
+            self.viewport.top_line = lines.saturating_sub(1);
+            self.viewport.top_visual_row_offset = 0;
+        }
+        let layout = self.wrap_layout();
+        let top = self.viewport.top_line;
+        let rows =
+            word_wrap::get_visual_rows_cached(&mut self.render_cache, &self.buffer, top, layout);
+        let offset = self
+            .viewport
+            .top_visual_row_offset
+            .min(rows.saturating_sub(1));
+        self.viewport.top_visual_row_offset = offset;
+
+        let mut missing = height.saturating_sub(rows.saturating_sub(offset));
+        for line in top + 1..lines {
+            if missing == 0 {
+                return;
+            }
+            let rows = word_wrap::get_visual_rows_cached(
+                &mut self.render_cache,
+                &self.buffer,
+                line,
+                layout,
+            );
+            missing = missing.saturating_sub(rows);
+        }
+        if missing != 0 {
+            self.scroll_visual_rows_up(missing);
+        }
+    }
+
     /// Scroll up by visual rows (accounting for word wrap).
     /// Used for mouse scroll and other visual-based navigation.
     pub(crate) fn scroll_visual_rows_up(&mut self, count: usize) {

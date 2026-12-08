@@ -33,6 +33,10 @@
 
 | 分支 | 类别 | 内容 | 负责人 | 建立 | 何时删 |
 |---|---|---|---|---|---|
+| `fix/b1-missing-session-image` | fix | REQ-201，增量已回收到 `main` 并核对；原始补丁 `local://b1-missing-session-image.patch`，工作树 `temp/b1-missing-session-image` | ResumeImages | 2026-12-08 | 主线提交后退役，删前记 SHA |
+| `fix/b1-yaml-comments` | fix | REQ-202，回归复现；原始补丁 `local://b1-yaml-comments-repro.patch`，工作树 `temp/b1-yaml-comments` | SettingsYaml | 2026-12-08 | ADR-0118 决定且复现回收后退役，删前记 SHA |
+| `fix/b1-yaml-roundtrip` | fix | REQ-202 按 ADR-0118 实现 YAML 注释保留，工作树 `temp/b1-yaml-roundtrip` | YamlRoundtrip | 2026-12-08 | 回收并验证后退役，删前记 SHA |
+| `fix/b1-stop-settle` | fix | REQ-203 B1 会话终止通知与 Todo 恢复，工作树 `temp/b1-stop-settle` | SessionSettle | 2026-12-08 | 回收并验证后退役，删前记 SHA |
 | `fix/zetaide-theme-flash` | fix | Stop TermIDE theme motion preview and remove the preview state; worktree `temp/zetaide-theme-flash` | agent | 2026-12-07 | 并入 `main` 后删（删前记 SHA） |
 | `fix/zeta-theme-preview` | fix | Zeta Code 主题设置/选择器取消逐项实时预览，只在确认时应用；worktree `temp/zeta-theme-preview` | agent | 2026-12-07 | 并入 `main` 后删（删前记 SHA） |
 | `research/upstream-tui-20261205` | research | OMP v19.3.0→v19.4.1/v19.4.4 TUI 变更调查与回迁候选；worktree `temp/upstream-tui-research` | agent | 2026-12-05 | 调查归档后删（删前记 SHA） |
@@ -253,6 +257,22 @@
 
 | `vendor/termide-0.49.0` | vendor | TermIDE `0.49.0` vendor bump（annotated tag `0.49.0` = `4cc014fb…`，commit `057eb55e…`；base `ddb44711b5d`）；三向重放与测试记录见 `termide/VENDOR.md`；worktree `temp/termide-0.49.0-sync` | agent | 2026-11-12 | 合入 `main` 后删（删前记 SHA） |
 
+### 2026-12-07 收编的未登记分支
+
+| 分支 | 类别 | 内容 | 负责人 | 建立 | 何时删 |
+|---|---|---|---|---|---|
+| `feat/cd-picker` | feat | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-11-28 | owner 复核后删除；删前记 SHA `f6328366d42bd770afa62c4e5ff93bc468a1090b` |
+| `feat/google-interactions` | feat | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-11-29 | owner 复核后删除；删前记 SHA `28ca2f2ad67f2682ad12abb42b0f9fa38cb09126` |
+| `feat/settings-runtime` | feat | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-11-28 | owner 复核后删除；删前记 SHA `7c7b7e6b5e94741ca95465ad2a84c7da122ac339` |
+| `feat/tsp-guest` | feat | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-11-28 | owner 复核后删除；删前记 SHA `b17700e8a76e23ae5b791543d0c9df4fed8c17c9` |
+| `feat/tsp-host-core` | feat | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-11-28 | owner 复核后删除；删前记 SHA `3928a3a084bd18eb43a6dfe7fcc92c99f704d0ba` |
+| `feat/tsp-render` | feat | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-11-28 | owner 复核后删除；删前记 SHA `ddb50bddb6680bb0d1d2640b69122c579f194b18` |
+| `fix/cli-plugin-fix` | fix | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-12-01 | owner 复核后删除；删前记 SHA `bcaf1695af645fb90c83752362bdd44fad56b201` |
+| `fix/protocol-singleton` | fix | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-12-02 | owner 复核后删除；删前记 SHA `b8b232af5c36935f6d71049d6518c6cc1a0587be` |
+| `fix/session-lifecycle` | fix | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-12-01 | owner 复核后删除；删前记 SHA `5d0770c3c2cff1df6e393fada27f1563eb5f0c7f` |
+| `sync/omp-19.3-final` | sync | OMP 19.3.0 最终整合分支；已合入 `main`，保留作上游 ancestry 恢复引用 | main/cleanup | 2026-11-29 | 不作为普通孤儿删除；仅在 owner 明确退役后记 SHA `164e78b593586c66be831c02f50c7e30464caa33` |
+| `zeta/work/kitty-images` | work | 2026-12-07 清理时发现的未登记 terminal lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-12-02 | owner 复核后删除；删前记 SHA `d7bf3c3dba26336a0e6fde4dfcca38bdd56e6f68` |
+
 ## 已退役（删除前登记）
 
 | 分支 | SHA | 退役日期 | 原因 |
@@ -316,6 +336,52 @@
 - 远端引用：127。
 - 证据目录：`~/.zeta/parked-evidence/2026-11-21/branch-audit/`（`merged.txt`、`unmerged.txt`、`branch-vv.txt`、`remotes.txt`）。
 - 本次**不删除任何分支**；删除前按上表登记 SHA，并先处理 dirty worktree / evidence。
+
+### 2026-12-07 孤儿分支批量退役
+
+| 分支 | SHA | 退役日期 | 原因 |
+|---|---|---|---|
+| `feat/cd-picker-complete` | `450b33751bd2438f4c095996ba2615959a746afc` | 2026-12-07 | 已合入 `main`（ancestor 校验），无 worktree |
+| `feat/side-questions` | `8c2dd81fffc82f0f231cdfc281ffef1d8911e30c` | 2026-12-07 | 已合入 `main`（ancestor 校验），无 worktree |
+| `feat/sidebar-integration` | `3ec6f04f566a00865256dcef002271b2cf2ccf75` | 2026-12-07 | 已合入 `main`（ancestor 校验），无 worktree |
+| `feat/sidebar-mount` | `1a1c87618445bacad13d4230265d3faa0c26a7a3` | 2026-12-07 | 已合入 `main`（ancestor 校验），无 worktree |
+| `feat/sidebar-surface` | `4962a250a8c97af65b4b3ef0d1f1b4bf243dc996` | 2026-12-07 | 已合入 `main`（ancestor 校验），无 worktree |
+| `feat/team-hub-full` | `80e5ede66563dbf824666688fb198a8b9ee8c7b6` | 2026-12-07 | 已合入 `main`（ancestor 校验），无 worktree |
+| `feat/team-tui-restore` | `d750be140b5584da5566d9d634f5145aaef13462` | 2026-12-07 | 已合入 `main`（ancestor 校验），无 worktree |
+| `feat/terminal-remove-waveai` | `80469df46af0fc3fdca0c0608d485836e17de7ff` | 2026-12-07 | 已合入 `main`（ancestor 校验），无 worktree |
+| `fix/compaction-mcp-fix` | `a8f111c86ae1695a13b6ef4f6688db9cdad358f5` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `fix/composer-prediction` | `ac30d383f88fc91d0814e4fc023cfb3eead9fbf4` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `fix/discovery-semantics` | `48a3149cd97c7aa6c6a71fa43f26ea823ff64735` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `fix/export-html-fix` | `558f79d3936476fd5d8eedce1bc127a313b71486` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `fix/hindsight-outbox-prefix` | `b8397591f1878c05dfeac138790a38ec22ce08b6` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `fix/internal-urls` | `5c1a1653cac46517f9908229cd757ea0f185e1d3` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `fix/mcp-model-settings-clusters` | `e080fa8fcf455caa8cfccef67e9732366d56e6f0` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `fix/mention-plan-fix` | `4e71f3fc5ade6a51dcfc23ab628738eb4b732b70` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `fix/misc-native` | `8710522d53f5b4a8261f2c7e24daaffc6b0d0b5b` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `fix/model-selection` | `fee4e4a332d2a809d0459eb2dcacf081d8d1dbf3` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `fix/native-singles` | `3a627f87879d54fae3da7d88f228c991a8541dca` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `fix/release-upgrade-gate` | `99628572d1d1bbdd40d107581c0701d74610b54b` | 2026-12-07 | 已合入 `main`（ancestor 校验），无 worktree |
+| `fix/runtime-cluster` | `4fbc905b07f53efe3ec517717ff5dc60fd773c30` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `fix/session-path-ci` | `543e77f28baf99500c57a29b6b542033e33d9c63` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `fix/singleton-advisor` | `9a2d6bd61da737209ec3075292fec18ef31aa46f` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `fix/singleton-bucket` | `e81d66ecaaf9df6a8e1288265981c8d6401ba9f7` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `fix/workpool-schema` | `434e332ac61affe5256ae92f875d302dbc1cce23` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `ui-cluster-fix` | `f26c9f733bb0e2942d0971a93a514a30c74fb338` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `zeta/work/ambient-signal` | `cfcf40ecc48b01123a96435004c81cf7fc8aa8a6` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `zeta/work/ambient-tank` | `935442988ea2622e73d7c9828cff90aff32d4a66` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `zeta/work/browser-bridge` | `ddc2b01a96757df04ad5006f6ce655bcbf182f93` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `zeta/work/browser-container` | `45e0bf74f9ff7bc10cb17fc9446d53077d363c83` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `zeta/work/integration-1` | `7add6754508527c49c1f61e1b2017c94224bb31c` | 2026-12-07 | 已合入 `main`（ancestor 校验），无 worktree |
+| `zeta/work/kitty-full` | `ffe38740ae8723717e0b8cef860491727f013279` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `zeta/work/nushell` | `1b4a3d1b3679b03b65bfee5de24b5981d88df7d4` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `zeta/work/release-cutover` | `69769718e986d3928aa1717ebb1ec946855acbfa` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `zeta/work/release-lines` | `56fed081ed50a9de9c925d90ecf7ec6567d7f048` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `zeta/work/theme-renderer` | `cfda1aa2de1ce5dbd240b3265e368727edcbb691` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `zeta/work/tsp-annotation` | `e62ec953defe4d12ef43e91730ae5521f3bafc3e` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `zeta/work/tsp-core` | `2a49bf08cc9a58729cec18d398c9e304e5ba0aaf` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `zeta/work/tsp-editor` | `b5f4f0e28ad0848c6c677892b47ce189ac192adc` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `zeta/work/tsp-markdown` | `c02bcf48f6b042259575c8c3414e1988aac0be14` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `zeta/work/tsp-surface-ux` | `13d0a1b3d847995b6f0c40997b407a3b0f6fd4cb` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
 
 ## 定期动作
 

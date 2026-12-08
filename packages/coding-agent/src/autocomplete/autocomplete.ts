@@ -571,15 +571,12 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 				: leadingSlashStart;
 		if (slashStart !== null) {
 			const commandText = textBeforeCursor.slice(slashStart);
-			// A lone alias character is ordinary punctuation until a command name
-			// follows; `/` alone keeps its existing "show everything" behavior.
-			if (commandText.length === 1 && commandText !== "/") return null;
 			const spaceIndex = commandText.indexOf(" ");
 			const isMidPromptSkillLookup = hasPromptTextBeforeTrailingSlash;
 
 			if (spaceIndex === -1) {
 				// No space yet - complete command names
-				const prefix = commandText.slice(1); // Remove the "/"
+				const prefix = commandText.slice(1);
 				const lowerPrefix = prefix.toLowerCase();
 
 				const matches = isMidPromptSkillLookup
@@ -1224,7 +1221,6 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 		const slashStart = findLeadingSlashCommandStart(textBeforeCursor);
 		if (slashStart === null) return null;
 		const commandText = textBeforeCursor.slice(slashStart);
-		if (commandText.length === 1 && commandText !== "/") return null;
 		if (commandText.includes(" ")) return null; // Only complete command name, not args
 
 		const lowerPrefix = commandText.slice(1).toLowerCase();

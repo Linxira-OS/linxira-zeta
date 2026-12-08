@@ -1,3 +1,7 @@
+---
+description: 为新建的 GitHub 问题分类并添加标签
+---
+
 # Triage Command
 
 Classify/label newly opened GitHub issues missing labels.

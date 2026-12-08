@@ -46,6 +46,7 @@ use super::App;
 mod debug_tool;
 pub(in crate::app) use debug_tool::Waiter as DebugWaiter;
 mod headless;
+mod hub;
 pub(crate) mod live;
 mod lsp_check;
 pub(in crate::app) use lsp_check::LspChecks;

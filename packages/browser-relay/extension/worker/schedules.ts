@@ -170,7 +170,7 @@ export function installSchedules(ctx: WorkerContext): void {
 				}),
 				chrome.notifications.create(`${NOTICE_PREFIX}${tab?.id ?? "none"}:${crypto.randomUUID()}`, {
 					type: "basic",
-					iconUrl: "icons/omp-128.png",
+					iconUrl: "icons/zeta-128.png",
 					title: failure === undefined ? `zetacode · /${shortcut.name} finished` : `zetacode · /${shortcut.name} failed`,
 					message: failure === undefined ? "Click to open the session." : failure.slice(0, 250),
 				}),

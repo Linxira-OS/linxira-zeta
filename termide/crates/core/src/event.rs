@@ -627,7 +627,7 @@ pub enum PanelEvent {
     /// The app falls back to the plain editor when no IDE page is open.
     OpenFileInIde(PathBuf),
 
-    /// Open a file at specific location (for go-to-definition)
+    /// Open a file at a zero-based line and grapheme column.
     OpenFileAt {
         path: PathBuf,
         line: usize,

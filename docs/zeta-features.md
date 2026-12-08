@@ -30,7 +30,7 @@ backend.
 - **Command surface.** The attached TUI runs client-side commands locally
   (`/language`, `/settings`, `/2fa`, `/channels`, `/im`, `/ambient`,
   `/hotkeys`, `/tool`, `/time`, `/tracking`, `/changelog`, `/stats`, `/git`,
-  `/copy`, `/export`, `/dump`, `/agents`, `/extensions`, `/hub`, `/pause`,
+  `/copy`, `/export`, `/dump`, `/agents`, `/extensions`, `/hub`, `/pause`, `/ide`, `/markdown`,
   `/record`, `/open`, `/debug`, `/quit`, `/exit`) and mirrors replica switches to the
   backend (`/model`, `/modelpreset`, `/switch`, `/effort`, `/plan`,
   `/plan-ultra`, `/plan-review`, `/goal`, `/vibe`). `/fast` and `/slow` are
@@ -65,6 +65,20 @@ backend.
   backend.
 - **Dialogs** (`select`/`confirm`/`input`/`editor`/`ask`) fan out to every
   attached surface; the first answer wins.
+
+## IDE and Markdown handoff
+
+In the full Agent TUI, run `/ide` to open the current workspace in Zeta IDE,
+or `/ide src/file.ts:12:4` to focus a file at a 1-based line and column. Run
+`/markdown docs/My Notes.md` to open a file in the IDE's rendered, read-only
+Markdown viewer. For both commands the remainder of the line is one path,
+including spaces, relative to the Agent workspace unless it is absolute.
+
+Quit Zeta IDE to return to the same Agent session. The IDE owns file saves;
+the Markdown launch does not overwrite the workspace layout. The commands
+need a local workspace and a matching `zetaide` on `PATH` or in `ZETA_BIN_DIR`.
+The direct IDE equivalents are `zetaide --ide --no-restore` and
+`zetaide --view-markdown <file>`. The existing `/editor` command is unchanged.
 
 ## RPC control plane
 
@@ -224,6 +238,13 @@ read-only preview instead of the file.
   returns to the file. Binary files say `binary file — no textual diff`, a rename
   shows its new path, and an empty result says `no changes to show`.
 - Changes keeps the commit box and stages/unstages only the selected paths.
+- **Open Zeta Code Git** in the command palette opens the Agent's staging and
+  split-diff view for the checkout selected in the Git pane. A branch with no
+  checkout cannot open the view. Quit the view to return to the same editor tab
+  and buffer. Install Zeta Code alongside the IDE or on `PATH`.
+- With a live Zeta Code ACP conversation focused, **Open Zeta Code Agent Hub**
+  opens its live roster and transcripts. Close the Hub to return to the same
+  conversation. Older ACP agents that do not advertise Hub support cannot open it.
 - `Ctrl+D` — TODO/FIXME/HACK/XXX list for the workspace. It honours
   `.gitignore`, skips binary and large files, can be cancelled, and `Enter`
   opens the hit in the editor at its line and column.

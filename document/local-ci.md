@@ -39,8 +39,7 @@ reddens the GitHub run too.
 
 | GitHub CI job | Local mirror | Notes |
 | --- | --- | --- |
-| `check` | `check` | type check + brand/sentinel/CI-surface/scope/release-asset guards + i18n guards + collab web build + **web-app build (`npm ci` + `npm run build`)** + **parity guard** |
-| `web_ui_build` | — | retired 2026-11-05 with the frozen `web-ui/` tree; `web-app` builds inside the `check` job (`npm ci` + `npm run build`) |
+| `check` | `check` | workspace type check + brand/sentinel/CI-surface/scope/release-asset guards + i18n guards + parity guard |
 | `bazel_lock` | `bazel_lock` | crate-coverage guard + `--check`; no failure-refresh/upload (GitHub-side convenience, registered in `ENTRY_EXCEPTIONS`) |
 | `rust_validate` | `rust_validate` | bazel `test //crates/...`, three clippy scopes, rustfmt |
 | `native_addons` | `native_addons` | linux-x64 pair only, built straight into `packages/natives/native/` (no artifact round-trip, registered in `ENTRY_EXCEPTIONS`) |
@@ -54,9 +53,8 @@ reddens the GitHub run too.
 | `test_smoke` | same id | CLI smoke |
 | `install_methods` | same id | |
 | `termide_tests` | `termide_tests` | fmt / check / clippy / nextest (zetaide) |
-| `main_tests` | `main_tests` | fmt / check / clippy + `cargo nextest run` (GitHub has no nextest, registered in `ENTRY_EXCEPTIONS`) |
-| `web_desktop_tests` | `desktop_tests` | the desktop contract suites + the CLI's Web UI launcher resolution |
-| `release_*`, `release_metadata`, `release_gate`, `native_addons_cross` | — | excluded by design: release chain（1.3.1 起 `release_desktop_archives` 也在其中：桌面归档要两条 Linux 腿的产物，镜像跑不动）, Windows/macOS legs |
+| `main_tests` | `main_tests` | retired; disabled on both workflows |
+| `release_*`, `release_metadata`, `release_gate`, `native_addons_cross` | — | excluded by design: release chain and cross-platform artifact legs |
 
 Local-only jobs: `preflight` (tag guard) and `toolchains` (persistent toolchain
 store + `bun install`).
@@ -122,9 +120,12 @@ The runner workspace is persistent, so:
   round-trip and no `actions/cache` key bookkeeping.
 
 On Windows, run ordinary editing and lightweight checks on the Windows checkout.
-When a Linux build or test is needed, copy the candidate inputs to a WSL-native
-filesystem first and run there. In one `ci:test:ts` dry run, the ext4 copy
-generated the identical 277-command plan in 0.98 s versus 15.93 s on `/mnt/c`.
+For builds and tests executed in WSL, copy the source snapshot into a reusable
+directory on the distro’s native filesystem. Keep the toolchain, dependency
+caches, build directory and test scratch there too. Check that toolchain links,
+including Rust cross-target libraries, resolve on the native filesystem. Copy
+back only the logs and verified artifacts. In one `ci:test:ts` dry run, the ext4
+copy generated the identical 277-command plan in 0.98 s versus 15.93 s on `/mnt/c`.
 
 Deliberate deviations from `ci.yml`, all documented inline in the workflow:
 

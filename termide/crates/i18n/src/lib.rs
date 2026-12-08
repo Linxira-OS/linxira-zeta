@@ -189,6 +189,9 @@ pub trait Translation: Send + Sync {
     fn help_desc_open_preferences(&self) -> &str;
     fn help_desc_open_projects(&self) -> &str;
     fn help_desc_open_git_status(&self) -> &str;
+    fn help_desc_open_zeta_git(&self) -> &str;
+    fn help_desc_open_zeta_agent_hub(&self) -> &str;
+    fn zeta_agent_hub_select_session(&self) -> &str;
     fn help_desc_open_outline(&self) -> &str;
     fn help_desc_open_agent(&self) -> &str;
     fn help_desc_open_diagnostics(&self) -> &str;
@@ -2076,6 +2079,7 @@ pub trait Translation: Send + Sync {
     /// A branch checked out nowhere: how far it is from `base`, the branch
     /// checked out in the main copy.
     fn git_branch_not_checked_out_fmt(&self, ahead: usize, behind: usize, base: &str) -> String;
+    fn git_branch_needs_checkout(&self) -> &str;
     fn git_init_failed_fmt(&self, error: &str) -> String;
     fn git_log_title_fmt(&self, repo: &str, branch: &str) -> String;
     /// Git log find bar: the commits a finished search found

@@ -90,6 +90,7 @@ import {
 	type MarketplaceAutoUpdateOptions,
 } from "./extensibility/plugins/marketplace-auto-update";
 import type { MCPManager } from "./mcp";
+import type { AcpSessionHandle } from "./modes/acp/acp-mode";
 import type { InteractiveMode } from "./modes/interactive-mode";
 import { formatSessionContinuationNotice } from "./modes/persistence-failure";
 import type { PrintModeOptions } from "./modes/print-mode";
@@ -561,11 +562,6 @@ export async function submitInteractiveInput(
 	}
 }
 
-interface AcpSessionHandle {
-	session: AgentSession;
-	setToolUIContext: (uiContext: ExtensionUIContext, hasUI: boolean) => void;
-}
-
 type AcpSessionFactory = (cwd: string, options?: { interactivePrompts?: boolean }) => Promise<AcpSessionHandle>;
 
 const API_KEY_REQUIRES_MODEL =
@@ -702,6 +698,7 @@ export function createAcpSessionFactory(args: AcpSessionFactoryOptions): AcpSess
 			const titleSystemPromptSource = discoverTitleSystemPromptFile(cwd);
 			const titleSystemPrompt = await resolvePromptInput(titleSystemPromptSource, "title system prompt");
 			const eventBus = new EventBus();
+			const subagentEventBus = new EventBus();
 			const trustedExtensions =
 				args.parsedArgs.trustedExtensions && args.parsedArgs.trustedExtensions.length > 0
 					? await loadTrustedSessionExtensions(args.baseOptions, cwd, eventBus)
@@ -730,6 +727,7 @@ export function createAcpSessionFactory(args: AcpSessionFactoryOptions): AcpSess
 				enableMCP: false,
 				titleSystemPrompt,
 				eventBus,
+				subagentEventBus,
 				preloadedExtensions: trustedExtensions,
 			});
 			// Test fakes may omit addDisposer; a real AgentSession always has it.
@@ -785,7 +783,7 @@ export function createAcpSessionFactory(args: AcpSessionFactoryOptions): AcpSess
 					nextSettings,
 				).catch(error => logger.warn("Scoped model rebuild after discovery failed", { error: String(error) }));
 			}
-			return { session: nextSession, setToolUIContext };
+			return { session: nextSession, setToolUIContext, eventBus, subagentEventBus };
 		} catch (error) {
 			// Failed session/new (validation, model, extension, or createSession)
 			// must not leave the worktree owned by a session that never existed.

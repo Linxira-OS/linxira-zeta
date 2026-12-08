@@ -123,6 +123,11 @@
 
 发布 job 自己用的方法(`scripts/ci-release-build-binaries.ts`):
 
+在 WSL 构建时先将当前源码与依赖输入复制到发行版的原生文件系统。Rust
+工具链、Cargo registry/cache 和 `CARGO_TARGET_DIR` 也放在该文件系统，可在
+后续构建复用。产物校验通过后再拷回 Windows checkout 的暂存目录。见
+[本地 CI 的 WSL 构建约定](../document/local-ci.md#why-it-is-faster-than-github-ci-and-where-it-deliberately-differs)。
+
 ```
 # termide/ 内,Windows(GNU target)
 cargo build --release --locked -p termide --target x86_64-pc-windows-gnu

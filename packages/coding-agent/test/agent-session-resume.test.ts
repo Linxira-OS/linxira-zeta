@@ -15,9 +15,11 @@ import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
 import { Settings } from "@linxiraos/zeta/config/settings";
 import { AgentSession } from "@linxiraos/zeta/session/agent-session";
 import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
+import { BlobStore } from "@linxiraos/zeta/session/blob-store";
 import { convertToLlm, SKILL_PROMPT_MESSAGE_TYPE } from "@linxiraos/zeta/session/messages";
+import { CURRENT_SESSION_VERSION, type FileEntry } from "@linxiraos/zeta/session/session-entries";
 import { SessionManager } from "@linxiraos/zeta/session/session-manager";
-import { TempDir } from "@linxiraos/pi-utils";
+import { __resetDirsFromEnvForTests, getBlobsDir, setAgentDir, TempDir } from "@linxiraos/pi-utils";
 import manualContinuePrompt from "../src/prompts/system/manual-continue.md" with { type: "text" };
 
 /** A response that stalls until aborted; `started` resolves once the request is in flight. */
@@ -66,18 +68,24 @@ describe("AgentSession.resume", () => {
 		{
 			registry = modelRegistry,
 			settings = {},
-		}: { registry?: ModelRegistry; settings?: Record<string, unknown> } = {},
+			manager = SessionManager.inMemory(),
+		}: { registry?: ModelRegistry; settings?: Record<string, unknown>; manager?: SessionManager } = {},
 	): { session: AgentSession; mock: MockModel } {
 		const mock = createMockModel({ responses });
 		const agent = new Agent({
 			getApiKey: () => "test-key",
-			initialState: { model: getBundledModel("anthropic", "claude-sonnet-4-5")!, systemPrompt: ["Test"], tools: [] },
+			initialState: {
+				model: getBundledModel("anthropic", "claude-sonnet-4-5")!,
+				systemPrompt: ["Test"],
+				tools: [],
+				messages: manager.buildSessionContext().messages,
+			},
 			convertToLlm,
 			streamFn: mock.stream,
 		});
 		session = new AgentSession({
 			agent,
-			sessionManager: SessionManager.inMemory(),
+			sessionManager: manager,
 			settings: Settings.isolated({ "compaction.enabled": false, ...settings }),
 			modelRegistry: registry,
 		});
@@ -104,6 +112,107 @@ describe("AgentSession.resume", () => {
 			["user", "do the thing"],
 			["assistant", "answer"],
 		]);
+	});
+
+	it("continues a persisted turn despite a missing historical image blob", async () => {
+		const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
+		const previousAgentDir = process.env.ZETA_CODING_AGENT_DIR;
+		setAgentDir(tempDir.join("agent"));
+		try {
+			const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+			const store = new BlobStore(getBlobsDir());
+			const readable = store.putSync(Buffer.from(png, "base64")).ref;
+			const missing = `blob:sha256:${"0".repeat(64)}`;
+			const timestamp = new Date(0).toISOString();
+			const entries: FileEntry[] = [
+				{ type: "session", version: CURRENT_SESSION_VERSION, id: "image-resume", cwd: tempDir.path(), timestamp },
+				{
+					type: "message",
+					id: "prompt",
+					parentId: null,
+					timestamp,
+					message: {
+						role: "user",
+						content: [
+							{ type: "text", text: "Compare these images" },
+							{ type: "image", data: missing, mimeType: "image/png" },
+							{ type: "image", data: readable, mimeType: "image/png" },
+							{ type: "text", text: "Describe what is available" },
+						],
+						timestamp: 0,
+					},
+				},
+				{
+					type: "message",
+					id: "answer",
+					parentId: "prompt",
+					timestamp,
+					message: {
+						role: "assistant",
+						api: model.api,
+						provider: model.provider,
+						model: model.id,
+						content: [{ type: "text", text: "I have seen the images." }],
+						stopReason: "stop",
+						usage: {
+							input: 1,
+							output: 1,
+							cacheRead: 0,
+							cacheWrite: 0,
+							totalTokens: 2,
+							cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+						},
+						timestamp: 1,
+					},
+				},
+			];
+			const file = tempDir.join("missing-image.jsonl");
+			const journal = `${entries.map(entry => JSON.stringify(entry)).join("\n")}\n`;
+			await Bun.write(file, journal);
+			const manager = await SessionManager.open(file, undefined, undefined, {
+				suppressBreadcrumb: true,
+				throwIfMissing: true,
+			});
+			expect(await Bun.file(file).text()).toBe(journal);
+			const { session, mock } = createSession(
+				[
+					context =>
+						JSON.stringify(context.messages).includes(missing)
+							? { throw: "Provider rejected an unresolved blob reference" }
+							: { content: ["I can describe the remaining image."] },
+				],
+				{ manager },
+			);
+
+			await expect(session.resume()).resolves.toBe("continue");
+			await session.waitForIdle();
+			await manager.flush();
+
+			expect(mock.calls).toHaveLength(1);
+			expect(mock.calls[0]?.context.messages.map(message => message.role)).toEqual([
+				"user",
+				"assistant",
+				"developer",
+			]);
+			expect(mock.calls[0]?.context.messages[0]).toMatchObject({
+				role: "user",
+				content: [
+					{ type: "text", text: "Compare these images" },
+					{ type: "text", text: expect.stringContaining("missing from session storage") },
+					{ type: "image", data: png, mimeType: "image/png" },
+					{ type: "text", text: "Describe what is available" },
+				],
+			});
+			expect(session.agent.state.messages.at(-1)).toMatchObject({ role: "assistant", stopReason: "stop" });
+			expect(textOf(session.agent.state.messages.at(-1)!)).toBe("I can describe the remaining image.");
+			expect((await Bun.file(file).text()).split("\n")).toContain(JSON.stringify(entries[1]));
+		} finally {
+			await session?.dispose();
+			session = undefined;
+			if (previousAgentDir === undefined) delete process.env.ZETA_CODING_AGENT_DIR;
+			else process.env.ZETA_CODING_AGENT_DIR = previousAgentDir;
+			__resetDirsFromEnvForTests();
+		}
 	});
 
 	it("hands the re-run prompt to the turn observer as the turn's trigger", async () => {

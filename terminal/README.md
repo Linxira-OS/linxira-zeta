@@ -51,6 +51,11 @@ Build prerequisites and packaging details are in [BUILD.md](./BUILD.md). Zeta
 Terminal is not a member of the root Zeta workspace and does not participate in
 the root release or npm publish flows.
 
+### MyGo trial
+
+The opt-in [MyGo trial](mygo-trial/README.md) runs the existing renderer and
+`wavesrv` with a separate test profile. The standard build still uses Electron.
+
 ## Shell support
 
 | Platform | Recommended | Also supported | Not supported |

@@ -209,12 +209,15 @@ function agentView(agent: ActiveTeamAgentRow): JSXNode {
 	);
 }
 
+function repoHead(summary: NonNullable<ActiveTeamRepoRow["summary"]>): string {
+	return summary.headShortSha === null
+		? M.activeTeamHubRepoNoCommits
+		: `${summary.headShortSha} ${summary.headSubject ?? ""}`.trim();
+}
+
 function repoView(repo: ActiveTeamRepoRow): JSXNode {
 	const marker = repo.readOnly ? M.activeTeamHubRepoReadOnly : M.activeTeamHubRepoActionable;
-	const head =
-		repo.headShortSha === null
-			? M.activeTeamHubRepoNoCommits
-			: `${repo.headShortSha} ${repo.headSubject ?? ""}`.trim();
+	const summary = repo.summary;
 	return (
 		<col key="repo" role="zeta.team.workspace.repo" gap="xs">
 			<row gap="sm" align="center">
@@ -222,18 +225,24 @@ function repoView(repo: ActiveTeamRepoRow): JSXNode {
 				<badge text={repo.kind} tone="accent" />
 				<badge text={marker} tone={repo.readOnly ? "muted" : "success"} />
 			</row>
-			<text
-				spans={[
-					{
-						s: "muted",
-						t: `${repo.branch ?? "detached"} · ${M.activeTeamHubRepoStatusFmt(repo.staged, repo.unstaged, repo.untracked)}`,
-					},
-				]}
-			/>
-			<text spans={[{ s: "dim", t: head }]} wrap="word" />
+			{summary ? (
+				<>
+					<text
+						spans={[
+							{
+								s: "muted",
+								t: `${summary.branch ?? "detached"} · ${M.activeTeamHubRepoStatusFmt(summary.staged, summary.unstaged, summary.untracked)}`,
+							},
+						]}
+					/>
+					<text spans={[{ s: "dim", t: repoHead(summary) }]} wrap="word" />
+				</>
+			) : (
+				<text spans={[{ s: "dim", t: M.activeTeamHubRepoLoading }]} />
+			)}
 			<text spans={[{ s: "muted", t: repo.path }]} truncate="end" />
 			{repo.detail ? <text spans={[{ s: "dim", t: repo.detail }]} wrap="word" /> : null}
-			{repo.error ? <text spans={[{ s: "error", t: repo.error }]} wrap="word" /> : null}
+			{summary?.error ? <text spans={[{ s: "error", t: summary.error }]} wrap="word" /> : null}
 			<text spans={[{ s: "dim", t: M.activeTeamHubRepoOpenHint }]} wrap="word" />
 		</col>
 	);
@@ -375,16 +384,21 @@ function inspector(model: ActiveTeamHubModel): JSXNode {
 	const repo = model.selectedRepo;
 	if (repo) {
 		const marker = repo.readOnly ? M.activeTeamHubRepoReadOnly : M.activeTeamHubRepoActionable;
-		const head =
-			repo.headShortSha === null
-				? M.activeTeamHubRepoNoCommits
-				: `${repo.headShortSha} ${repo.headSubject ?? ""}`.trim();
+		const summary = repo.summary;
 		return (
 			<col key="inspector" role="zeta.team.workspace.inspector" gap="xs">
 				<text spans={[{ s: "dim", t: M.activeTeamHubInspectorLabel }]} />
 				<text spans={[{ s: "strong", t: repo.name }]} truncate="end" />
 				<text spans={[{ s: "muted", t: `${repo.kind} · ${marker}` }]} />
-				<text spans={[{ s: "dim", t: `${repo.branch ?? "detached"} · ${head}` }]} wrap="word" />
+				<text
+					spans={[
+						{
+							s: "dim",
+							t: summary ? `${summary.branch ?? "detached"} · ${repoHead(summary)}` : M.activeTeamHubRepoLoading,
+						},
+					]}
+					wrap="word"
+				/>
 				<text spans={[{ s: "muted", t: repo.path }]} wrap="word" />
 				{repo.detail ? <text spans={[{ s: "dim", t: repo.detail }]} wrap="word" /> : null}
 			</col>

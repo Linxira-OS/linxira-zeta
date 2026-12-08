@@ -148,14 +148,19 @@ function statusSpan(status: SessionSelectorStatus | undefined): TspSpan | undefi
 	}
 }
 
+function firstDisplayedMessage(session: SessionSelectorEntry): string {
+	if (session.firstMessage === "(no messages)" && !session.allMessagesText.startsWith(session.firstMessage)) return "";
+	return session.firstMessage;
+}
+
 const HAS_HAN = /[\u3400-\u9fff]/;
 
 /** The title shown in Chinese UI: a Chinese first request beats an English generated title. */
 export function sessionLabel(session: SessionSelectorEntry): string {
 	const title = session.title?.trim();
-	const first = session.firstMessage.replace(/\s+/g, " ").trim();
+	const first = firstDisplayedMessage(session).replace(/\s+/g, " ").trim();
 	if (currentLanguage() === "zh" && title && first && !HAS_HAN.test(title) && HAS_HAN.test(first)) return first;
-	return title || first || session.id;
+	return title || first || M.ssUntitled;
 }
 
 /** Query edits that delete backward: a session-delete key that is one of these edits a typed query. */
@@ -620,7 +625,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		const grouped = browseProjects();
 		const cwd = showCwd() && !grouped;
 		const sessionItem = (session: SessionSelectorEntry): TspPickerItem => {
-			const first = session.firstMessage.replace(/\s+/g, " ").trim();
+			const first = firstDisplayedMessage(session).replace(/\s+/g, " ").trim();
 			const label = sessionLabel(session);
 			const badges: NonNullable<TspPickerItem["badges"]>[number][] = [
 				{ text: sessionModeLabel(session.mode), tone: sessionModeTone(session.mode), title: M.ssMode },
@@ -755,7 +760,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			facts.push({ k: [{ t: M.ssOriginalTitle, s: "muted" }], v: shown.title });
 		if (shown.parentSessionPath)
 			facts.push({ k: [{ t: M.ssForkedFrom, s: "muted" }], v: parentLabel(shown.parentSessionPath) });
-		const first = shown.firstMessage.trim();
+		const first = firstDisplayedMessage(shown).trim();
 		const rest = shown.allMessagesText.startsWith(shown.firstMessage)
 			? shown.allMessagesText.slice(shown.firstMessage.length).trim()
 			: "";
@@ -814,7 +819,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 				return {
 					id: session.path,
 					title: sessionLabel(session),
-					first: replaceTabs(session.firstMessage.replace(/\n/g, " ").trim()),
+					first: replaceTabs(firstDisplayedMessage(session).replace(/\n/g, " ").trim()),
 					age: sessionAge(session.modified, at),
 					size: formatBytes(session.size),
 					current: session.path === props.currentSessionPath,

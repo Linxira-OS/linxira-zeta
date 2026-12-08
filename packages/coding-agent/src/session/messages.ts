@@ -62,7 +62,15 @@ import {
 	registerMessageCacheInvalidator,
 } from "@linxiraos/pi-agent-core/compaction/message-cache";
 import { convertMessageToLlm } from "@linxiraos/pi-agent-core/compaction/messages";
-import type { AssistantMessage, ImageContent, Message, Model, TextContent, UserMessage } from "@linxiraos/pi-ai";
+import type {
+	AssistantMessage,
+	ImageContent,
+	Message,
+	Model,
+	ProviderPayload,
+	TextContent,
+	UserMessage,
+} from "@linxiraos/pi-ai";
 import { copyPerCallContextMessage } from "@linxiraos/pi-ai/utils/block-symbols";
 import { isRecord, logger, prompt } from "@linxiraos/pi-utils";
 import { COLLAB_PROMPT_MESSAGE_TYPE } from "@linxiraos/pi-wire";
@@ -72,6 +80,7 @@ import voiceRequestTemplate from "../live/prompts/voice-request.md" with { type:
 import userInterjectionTemplate from "../prompts/steering/user-interjection.md" with { type: "text" };
 import { cleanTinyMessage, formatTitleConversationContext, type TitleConversationTurn } from "../tiny/message-preproc";
 import { stripXdUrlPrefix } from "../tools/xd-url";
+import { isBlobRef } from "./blob-store";
 import { type ImUserMessageMetadata, isImUserMessageMetadata, normalizeImMessageMetadata } from "./session-im";
 
 export {
@@ -1195,9 +1204,112 @@ registerMessageCacheInvalidator(message => {
 	convertGeneration++;
 });
 
+const MISSING_HISTORY_IMAGE = "[Image omitted: its data is missing from session storage.]";
+
+function replaceMissingImageBlocks<T extends { type: string; data?: unknown }>(
+	content: readonly T[],
+): (T | TextContent)[] | undefined {
+	let rewritten: (T | TextContent)[] | undefined;
+	for (let i = 0; i < content.length; i++) {
+		const block = content[i]!;
+		if (block.type !== "image" || typeof block.data !== "string" || !isBlobRef(block.data)) continue;
+		rewritten ??= content.slice();
+		rewritten[i] = { type: "text", text: MISSING_HISTORY_IMAGE };
+	}
+	return rewritten;
+}
+
+function replaceMissingResponsesImages(parts: unknown): unknown[] | undefined {
+	if (!Array.isArray(parts)) return undefined;
+	let rewritten: unknown[] | undefined;
+	for (let i = 0; i < parts.length; i++) {
+		const part: unknown = parts[i];
+		if (!isRecord(part) || part.type !== "input_image" || typeof part.image_url !== "string") continue;
+		if (!isBlobRef(part.image_url)) continue;
+		rewritten ??= parts.slice();
+		rewritten[i] = { type: "input_text", text: MISSING_HISTORY_IMAGE };
+	}
+	return rewritten;
+}
+
+function replaceMissingResponsesImageItem(item: Record<string, unknown>): Record<string, unknown> {
+	if (item.type === "image_generation_call" && typeof item.result === "string" && isBlobRef(item.result)) {
+		return { type: "message", role: "assistant", content: MISSING_HISTORY_IMAGE };
+	}
+	if (
+		item.type === "computer_call_output" &&
+		isRecord(item.output) &&
+		typeof item.output.image_url === "string" &&
+		isBlobRef(item.output.image_url)
+	) {
+		// Native computer output requires a screenshot; replay already repairs unmatched calls.
+		return {
+			type: "message",
+			role: "assistant",
+			content: `[Previous computer result; call_id=${String(item.call_id)}]: ${MISSING_HISTORY_IMAGE}`,
+		};
+	}
+	if (item.type === "input_image" && typeof item.image_url === "string" && isBlobRef(item.image_url)) {
+		return { type: "message", role: "user", content: MISSING_HISTORY_IMAGE };
+	}
+	const content = replaceMissingResponsesImages(item.content);
+	const output = replaceMissingResponsesImages(item.output);
+	return content || output ? { ...item, ...(content ? { content } : {}), ...(output ? { output } : {}) } : item;
+}
+
+function replaceMissingResponsesImagesInPayload(payload: ProviderPayload | undefined): ProviderPayload | undefined {
+	if (payload?.type !== "openaiResponsesHistory" || !Array.isArray(payload.items)) return undefined;
+	let items: typeof payload.items | undefined;
+	for (let i = 0; i < payload.items.length; i++) {
+		const item = payload.items[i];
+		if (!isRecord(item)) continue;
+		const rewritten = replaceMissingResponsesImageItem(item);
+		if (rewritten === item) continue;
+		items ??= payload.items.slice();
+		items[i] = rewritten;
+	}
+	return items ? { ...payload, items } : undefined;
+}
+
+/** The send and context views share this projection; leave storage references in the transcript. */
+function replaceMissingHistoryImages(message: Message): Message {
+	if (message.role === "toolResult") {
+		const rewritten = replaceMissingImageBlocks(message.content);
+		const screenshot = message.providerMetadata?.screenshot?.image_url;
+		if (typeof screenshot === "string" && isBlobRef(screenshot)) {
+			// Without a native screenshot, Responses replays the textual tool result.
+			const content = rewritten ?? [...message.content, { type: "text" as const, text: MISSING_HISTORY_IMAGE }];
+			return { ...message, content, providerMetadata: undefined };
+		}
+		return rewritten ? { ...message, content: rewritten } : message;
+	}
+
+	const providerPayload = replaceMissingResponsesImagesInPayload(message.providerPayload);
+	if (message.role === "assistant") {
+		const content = replaceMissingImageBlocks(message.content);
+		return content || providerPayload
+			? {
+					...message,
+					content: content ?? message.content,
+					providerPayload: providerPayload ?? message.providerPayload,
+				}
+			: message;
+	}
+	const content = typeof message.content === "string" ? undefined : replaceMissingImageBlocks(message.content);
+	return content || providerPayload
+		? { ...message, content: content ?? message.content, providerPayload: providerPayload ?? message.providerPayload }
+		: message;
+}
+
+function convertOne(m: AgentMessage, interruptedNext: boolean): Message[] {
+	const fragment = projectMessage(m, interruptedNext);
+	for (let i = 0; i < fragment.length; i++) fragment[i] = replaceMissingHistoryImages(fragment[i]!);
+	return fragment;
+}
+
 /** Convert one message to its LLM fragment. `interruptedNext` is true only for an
  *  assistant turn immediately followed by its interrupted-thinking marker. */
-function convertOne(m: AgentMessage, interruptedNext: boolean): Message[] {
+function projectMessage(m: AgentMessage, interruptedNext: boolean): Message[] {
 	switch (m.role) {
 		case "bashExecution":
 			if (m.excludeFromContext) {

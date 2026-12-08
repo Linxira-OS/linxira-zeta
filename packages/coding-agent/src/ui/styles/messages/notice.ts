@@ -8,7 +8,7 @@
  *   wrapped under the row's indent.
  * - `toast` / `col` `zeta.toast.status`: a blank row, then the inset message (the `col` is a
  *   status kept out of native toasts).
- * - `row` `zeta.recap`: a blank row, then a dim italic `※ recap: …`.
+ * - `row` `zeta.recap`: a blank row, then the dim italic recap line.
  * - `text` `zeta.tool.elided`: the dim italic note with the standard inset.
  * - `card` / `section` / `checklist` `zeta.notice.*` boxed notices: a blank
  *   row (unless `leadingSpace` is off), then a box one row and one cell in on
@@ -19,12 +19,13 @@ import type { UiNode } from "@linxiraos/pi-tui";
 import { type Block, defineRolePainter, EMPTY_BLOCK, type PaintContext } from "@linxiraos/pi-tui/term/paint";
 import { stack } from "@linxiraos/pi-tui/term/painters/layout";
 import { padTo, replaceTabs, wrap } from "@linxiraos/pi-tui/text/width";
+import { M } from "../../../i18n";
 import { terminalPaddingX } from "../terminal-padding";
 import type { NoticeBox, StatusRow } from "../../transcript/messages/notices";
 import { fillRow, paddedText, propsOf, termOf } from "./fill";
 
 interface LineTerm {
-	line?: { label?: string; message: string };
+	line?: { tone: "warning" | "error"; message: string };
 	alt?: UiNode | readonly UiNode[];
 }
 
@@ -40,8 +41,9 @@ function paintNoticeRow(node: UiNode, cx: PaintContext): Block {
 			0,
 		);
 	if (!term.line) return EMPTY_BLOCK;
-	const tone = propsOf<{ tone: string }>(node).tone ?? "warning";
-	const text = term.line.label ? `${term.line.label}: ${term.line.message}` : term.line.message;
+	const { tone, message } = term.line;
+	const format = tone === "warning" ? M.noticeWarningFmt : M.noticeErrorFmt;
+	const text = format.replace("%s", () => message);
 	return { rows: ["", ...paddedText(cx.theme.fg(tone, text), cx.width)] };
 }
 
@@ -71,8 +73,9 @@ function paintStatusToast(node: UiNode, cx: PaintContext): Block {
 
 function paintRecap(node: UiNode, cx: PaintContext): Block {
 	const recap = termOf<{ recap: string }>(node).recap ?? "";
+	const text = M.recapLineFmt.replace("%s", () => recap);
 	return {
-		rows: ["", ...paddedText(cx.theme.style("dim em", `※ recap: ${recap}`), cx.width)],
+		rows: ["", ...paddedText(cx.theme.style("dim em", text), cx.width)],
 	};
 }
 

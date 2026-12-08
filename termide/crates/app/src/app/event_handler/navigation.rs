@@ -10,7 +10,12 @@ use termide_core::PanelCommand;
 impl App {
     /// Handle bracketed paste event - paste text directly to active panel
     pub fn handle_paste_event(&mut self, text: String) -> Result<()> {
-        if let Some(panel) = self.layout_manager.active_panel_mut() {
+        let panel = if self.layout_manager.overlay.is_some() {
+            self.layout_manager.overlay.as_mut()
+        } else {
+            self.layout_manager.active_panel_mut()
+        };
+        if let Some(panel) = panel {
             panel.handle_command(PanelCommand::PasteText { text });
         }
         Ok(())

@@ -98,6 +98,8 @@ Setting-specific normalization and validation still apply after parsing. For exa
 
 Saves are debounced and re-read the file under a lock. Disjoint external edits are preserved. If an external writer changed the same global setting or model role after a local change was staged, the stale local change is skipped with a warning rather than overwriting the newer file value.
 
+When updating an existing YAML file, saves preserve hand-written comments and line endings. If a change cannot be applied without changing unrelated values, the save reports an error and leaves the file untouched.
+
 Saves through a symlinked main config preserve the link and update its resolved target. Targets containing `.` or `..` follow the operating system's rules: Windows collapses those segments before following intermediate links, while POSIX traverses each component on disk. A target such as `alias/../config.yml` can therefore name different files on the two platforms.
 
 ### Live file changes

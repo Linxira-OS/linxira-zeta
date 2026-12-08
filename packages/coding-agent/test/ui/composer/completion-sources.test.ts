@@ -135,6 +135,24 @@ describe("composer completion sources", () => {
 		expect(typeof label === "string" ? label : label?.map(span => span.t).join("")).toBe("🚀 :rocket:");
 	});
 
+	test.each(["、", "／"])("opens the command picker on %s and runs a matching command in one Enter", prefix => {
+		const sent: string[] = [];
+		const composer = new Composer({
+			autocomplete: new PromptActionAutocompleteProvider([{ name: "hotkeys" }], process.cwd(), []),
+			onSubmit: text => sent.push(text.trim()),
+		});
+		// A committed IME edit takes this route in a native pane.
+		composer.field.handlers.onEdit?.({ type: "edit", key: "input", from: 0, to: 0, text: prefix, cursor: 1, len: 0 });
+		expect(offers(composer.node, "hotkeys")).toBe(true);
+		type(composer, "\r");
+		expect(sent).toEqual([prefix]);
+
+		type(composer, `${prefix}hotk`);
+		expect(offers(composer.node, "hotkeys")).toBe(true);
+		type(composer, "\r");
+		expect(sent).toEqual([prefix, "/hotkeys"]);
+	});
+
 	test("offers submitted commands and their arguments but only skills after prompt text", async () => {
 		const provider = new PromptActionAutocompleteProvider(
 			[

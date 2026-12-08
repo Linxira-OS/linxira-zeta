@@ -406,28 +406,15 @@ describe("InteractiveMode todo HUD persistence", () => {
 	it("persists dismissal and explicit reveal across fresh session loads without losing tasks", async () => {
 		await replaceMode();
 		vi.useFakeTimers();
-		const phases: TodoPhase[] = [{ name: "Done", tasks: [{ content: "ship", status: "completed" }] }];
+		const phases: TodoPhase[] = [{ name: "Delivery", tasks: [{ content: "Ship the plan", status: "completed" }] }];
 		cfgTasksTodoClearDelay.override(session.settings, 0);
-		session.sessionManager.appendMessage({
-			role: "assistant",
-			content: [{ type: "text", text: "Finished the plan." }],
-			api: "anthropic-messages",
-			provider: "anthropic",
-			model: "claude-sonnet-4-5",
-			usage: {
-				input: 0,
-				output: 0,
-				cacheRead: 0,
-				cacheWrite: 0,
-				totalTokens: 0,
-				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-			},
-			stopReason: "stop",
-			timestamp: Date.now(),
-		});
-		session.sessionManager.appendCustomEntry("user_todo_edit", { phases });
-		session.setTodoPhases(phases);
-		mode.setTodos(phases);
+		await session.sessionManager.ensureOnDisk();
+		await mode.handleTodoCommand("append Delivery Ship the plan");
+		expect(session.getTodoPhases()[0]?.tasks[0]?.status).toBe("pending");
+		expect(renderTodos(mode)).toContain("Ship the plan");
+		await mode.handleTodoCommand("start Ship the plan");
+		expect(session.getTodoPhases()[0]?.tasks[0]?.status).toBe("in_progress");
+		await mode.handleTodoCommand("done Ship the plan");
 		vi.advanceTimersByTime(0);
 		await session.settleInFlightMessagePersistence();
 		await session.sessionManager.flush();
@@ -438,13 +425,13 @@ describe("InteractiveMode todo HUD persistence", () => {
 		await mode.reloadTodos();
 		expect(renderTodos(mode)).toBe("");
 		expect(session.getTodoPhases()).toEqual(phases);
-		mode.todoExpanded = true;
 		await mode.handleTodoCommand("expand");
-		expect(renderTodos(mode)).toContain("ship");
+		expect(mode.todoExpanded).toBe(true);
+		expect(renderTodos(mode)).toContain("Ship the plan");
 		await session.sessionManager.flush();
 		await replaceMode(await SessionManager.open(file));
 		await mode.reloadTodos();
-		expect(renderTodos(mode)).toContain("ship");
+		expect(renderTodos(mode)).toContain("Ship the plan");
 		expect(session.getTodoPhases()).toEqual(phases);
 	});
 });

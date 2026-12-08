@@ -97,6 +97,26 @@ describe("inline click-to-focus geometry", () => {
 		await term.waitFor(() => term.screen().some(row => row.includes(id)));
 	}
 
+	it("opens Chinese slash completions in ANSI and keeps a multiline paste in the composer", async () => {
+		await mode.init({ suppressWelcomeIntro: true });
+		const prompt = vi.spyOn(session, "prompt");
+		term.feed("、");
+		await term.waitFor(() => mode.composer.completing());
+		term.type("hotk");
+		await term.waitFor(rows => rows.some(row => row.includes("hotkeys")));
+		term.press("tab");
+		await term.waitFor(() => mode.composer.text() === "/hotkeys ");
+		term.press("enter");
+		await term.waitFor(rows => rows.some(row => row.includes("Keyboard Shortcuts")));
+		if (mode.shell.overlays.open()) term.press("escape");
+		await term.waitFor(() => mode.shell.focused() === mode.composer.field);
+
+		const text = "第一行\n第二行 🙂";
+		term.paste(text);
+		await term.waitFor(() => mode.composer.expandedText() === text);
+		expect(prompt).not.toHaveBeenCalled();
+	});
+
 	it("focuses the agent whose live task row is clicked in the transcript", async () => {
 		cfgTuiMouse.set(mode.settings, true);
 		await mode.init({ suppressWelcomeIntro: true });

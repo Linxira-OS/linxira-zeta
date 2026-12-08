@@ -19,6 +19,7 @@ import { stripEscapes } from "@linxiraos/pi-tui/text/ansi";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { formatDuration } from "@linxiraos/pi-utils";
 import type { TspChecklistItem, TspPreview, TspSpan, TspText, TspTone } from "@linxiraos/pi-wire";
+import { M } from "../../../i18n";
 import type { BackgroundTanDispatchDetails, TanResultDetails } from "../../../session/transcript/messages";
 import type { NotificationRule } from "../../../session/transcript/ttsr-notification";
 import { expandKeyLabel } from "../../keys/hints";
@@ -28,10 +29,11 @@ import { ansiSpans } from "./spans";
 export type NoticeTone = "info" | "success" | "warning" | "error";
 
 /** The word a warning or error leads with in a text terminal (natively the icon's name for screen readers). */
-const TONE_LABEL: Partial<Record<NoticeTone, string>> = {
-	warning: "Warning",
-	error: "Error",
-};
+function toneLabel(tone: NoticeTone): string | undefined {
+	if (tone === "warning") return M.noticeWarning;
+	if (tone === "error") return M.noticeError;
+	return undefined;
+}
 
 /** A toned notice row. */
 export interface NoticeProps {
@@ -76,7 +78,7 @@ export function Notice(props: NoticeProps): JSXNode {
 				...(terminal !== undefined ? { alt: terminal } : {}),
 			}}
 		>
-			<icon name={props.icon ?? tone} tone={tone === "info" ? undefined : tone} aria={TONE_LABEL[tone]} />
+			<icon name={props.icon ?? tone} tone={tone === "info" ? undefined : tone} aria={() => toneLabel(tone)} />
 			{body !== undefined ? (
 				<col grow={1} shrink={1}>
 					<text
@@ -105,7 +107,7 @@ export function NoticeLine(props: { tone: "warning" | "error"; message: string }
 		<Notice
 			tone={props.tone}
 			message={ansiSpans(props.message)}
-			term={{ line: { label: TONE_LABEL[props.tone], message: props.message } }}
+			term={{ line: { tone: props.tone, message: props.message } }}
 		/>
 	);
 }
@@ -186,7 +188,7 @@ export function StatusNotice(props: {
 /** The idle recap: where the session stands, written while the user was away. */
 export function Recap(props: { recap: string }): JSXNode {
 	return (
-		<row gap="sm" align="start" role="zeta.recap" title="Recap while you were away" term={{ recap: props.recap }}>
+		<row gap="sm" align="start" role="zeta.recap" title={() => M.recapTitle} term={{ recap: props.recap }}>
 			<icon key="icon" name="history" />
 			<text text={props.recap} wrap="word" />
 		</row>

@@ -30,6 +30,9 @@ pub const ACP_PROVIDER: &str = "acp";
 /// offers its models.
 pub const MODEL_OPTION: &str = "model";
 
+/// An off-thread request link pinned to one live ACP conversation.
+pub type AgentHubLink = Box<dyn Fn(serde_json::Value) -> Result<serde_json::Value, String> + Send>;
+
 /// Seconds to wait for an external agent to start when its file names none.
 pub const DEFAULT_TIMEOUT_SECS: u64 = 120;
 

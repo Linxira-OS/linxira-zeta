@@ -7,7 +7,12 @@ import {
 } from "@linxiraos/pi-agent-core";
 import type { ImageContent, Message, TextContent } from "@linxiraos/pi-ai";
 import { inferCopilotInitiator } from "@linxiraos/pi-ai/providers/github-copilot-headers";
-import { convertToLlm, SKILL_PROMPT_MESSAGE_TYPE, wrapSteeringForModel } from "@linxiraos/zeta/session/messages";
+import {
+	convertMessagesForContextView,
+	convertToLlm,
+	SKILL_PROMPT_MESSAGE_TYPE,
+	wrapSteeringForModel,
+} from "@linxiraos/zeta/session/messages";
 import { COLLAB_PROMPT_MESSAGE_TYPE } from "@linxiraos/pi-wire";
 
 function expectAttribution(message: Message | undefined, expected: "user" | "agent" | undefined): void {
@@ -59,6 +64,91 @@ describe("convertToLlm compaction summary", () => {
 		expect(converted[0]).toBeDefined();
 		expect((converted[0]!.content as unknown[]).length).toBe(1);
 	});
+});
+
+it("keeps tool result pairing and readable native images when history contains missing images", () => {
+	const missing = `blob:sha256:${"1".repeat(64)}`;
+	const omitted = expect.stringContaining("missing from session storage");
+	const nativeImage = { type: "input_image", image_url: "data:image/png;base64,YQ==" };
+	const nativeMissing = { type: "input_image", image_url: missing };
+	const compaction = { type: "compaction", encrypted_content: "opaque" };
+	const call = { type: "function_call", call_id: "read-image", name: "read", arguments: "{}" };
+	const history: AgentMessage[] = [
+		{
+			role: "compactionSummary",
+			summary: "summary",
+			tokensBefore: 10,
+			timestamp: 1,
+			providerPayload: {
+				type: "openaiResponsesHistory",
+				provider: "openai",
+				items: [
+					compaction,
+					{ type: "message", role: "user", content: [nativeMissing, nativeImage] },
+					call,
+					{ type: "function_call_output", call_id: call.call_id, output: [nativeMissing, nativeImage] },
+					{ type: "image_generation_call", id: "ig_missing", result: missing },
+					{ type: "image_generation_call", id: "ig_readable", result: "YQ==" },
+					{
+						type: "computer_call_output",
+						call_id: "native-capture",
+						output: { type: "computer_screenshot", image_url: missing },
+					},
+				],
+			},
+		},
+		{
+			role: "toolResult",
+			toolName: "computer",
+			toolCallId: "capture",
+			content: [
+				{ type: "image", data: missing, mimeType: "image/png" },
+				{ type: "text", text: "Captured the window" },
+			],
+			providerMetadata: {
+				type: "computer",
+				screenshot: { type: "computer_screenshot", image_url: missing },
+				acknowledgedSafetyChecks: [],
+			},
+			isError: false,
+			timestamp: 2,
+		},
+	];
+	const original = structuredClone(history);
+	const converted = convertToLlm(history);
+	expect(convertMessagesForContextView(history).map(record => record.message)).toEqual(converted);
+	expect(history).toEqual(original);
+	expect(converted[0]).toMatchObject({
+		role: "user",
+		providerPayload: {
+			provider: "openai",
+			items: [
+				compaction,
+				{ type: "message", role: "user", content: [{ type: "input_text", text: omitted }, nativeImage] },
+				call,
+				{
+					type: "function_call_output",
+					call_id: call.call_id,
+					output: [{ type: "input_text", text: omitted }, nativeImage],
+				},
+				{ type: "message", role: "assistant", content: omitted },
+				{ type: "image_generation_call", id: "ig_readable", result: "YQ==" },
+				{ type: "message", role: "assistant", content: expect.stringContaining("call_id=native-capture") },
+			],
+		},
+	});
+	expect(converted[1]).toMatchObject({
+		role: "toolResult",
+		toolCallId: "capture",
+		toolName: "computer",
+		content: [
+			{ type: "text", text: omitted },
+			{ type: "text", text: "Captured the window" },
+		],
+		isError: false,
+		timestamp: 2,
+	});
+	expect(JSON.stringify(converted)).not.toContain(missing);
 });
 
 describe("assistant refusal replay policy", () => {

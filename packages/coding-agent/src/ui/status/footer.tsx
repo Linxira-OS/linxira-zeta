@@ -12,6 +12,7 @@ import { type Accessor, computed, For, type JSXNode, Show } from "@linxiraos/pi-
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { formatNumber } from "@linxiraos/pi-utils";
 import type { TspSpan, TspTone } from "@linxiraos/pi-wire";
+import { M } from "../../i18n";
 import { sanitizeStatusText } from "../../modes/view-model/chrome/shared";
 import { shortenPath } from "../../utils/render-utils";
 import "../styles/status";
@@ -86,7 +87,7 @@ export function footerSegs(facts: FooterFacts): FooterSeg[] {
 	if (facts.autoCompact && auto) context.push({ t: ` ${auto}`, s: "dim" });
 	const tone = contextTone(level);
 	segs.push({ key: "context", side: "left", priority: 4, icon: "context", spans: context, ...(tone ? { tone } : {}) });
-	let model = facts.model?.id || "no-model";
+	let model = facts.model?.id || M.statusNoModel;
 	if (facts.model?.thinking) {
 		const level = facts.autoThinking
 			? `${symbols.symbol("thinking.autoPending")} ${facts.autoResolvedLevel ?? "auto"}`

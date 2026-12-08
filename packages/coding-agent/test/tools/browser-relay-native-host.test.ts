@@ -224,10 +224,10 @@ const HELLO = {
 	discardedTabsProtocol: 1,
 } as const;
 
-/** The `ompRelayInstance` of the relay answering on `port`. */
+/** The `zetaRelayInstance` of the relay answering on `port`. */
 async function relayInstance(port: number): Promise<unknown> {
 	const body: unknown = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
-	return typeof body === "object" && body !== null ? Reflect.get(body, "ompRelayInstance") : undefined;
+	return typeof body === "object" && body !== null ? Reflect.get(body, "zetaRelayInstance") : undefined;
 }
 
 /** Links `host` as browser `instanceId` and says hello once the host reports a relay. */

@@ -299,8 +299,8 @@ export interface RunInTabOptions {
 	waitsForDownload?: boolean;
 	/** Work Studio WebMCP operation to execute in the tab. */
 	webmcp?: TabWebMcpRequest;
-	/** Tool call chain owning this request. */
-	callChain?: unknown;
+	/** Allowlisted tab helper chain for a direct call. */
+	callChain?: readonly TabCallStep[];
 }
 
 export interface ReleaseTabOptions {
@@ -725,7 +725,8 @@ async function acquireTabImpl(
 				if (opts.viewport && existing.backend === "worker" && existing.openOptions) {
 					existing.openOptions.viewport = opts.viewport;
 				}
-				const reuseSteps: string[] = [];
+				let viewportCode: string | undefined;
+				let viewportCall: readonly TabCallStep[] | undefined;
 				if (
 					opts.viewport &&
 					browser.kind.kind !== "cmux" &&
@@ -735,21 +736,24 @@ async function acquireTabImpl(
 					// Only a hidden headless tab has an emulated scale to fall back on; other windows keep their own (0).
 					const ownScale = browser.kind.kind === "headless" && browser.kind.headless ? undefined : 0;
 					const dsf = opts.viewport.deviceScaleFactor ?? ownScale;
-					reuseSteps.push(
-						`await page.setViewport({ width: ${opts.viewport.width}, height: ${opts.viewport.height}, deviceScaleFactor: ${dsf === undefined ? "undefined" : String(dsf)}, isMobile: ${opts.viewport.isMobile === true}, hasTouch: ${opts.viewport.hasTouch === true} });`,
-					);
+					viewportCode = `await page.setViewport({ width: ${opts.viewport.width}, height: ${opts.viewport.height}, deviceScaleFactor: ${dsf === undefined ? "undefined" : String(dsf)}, isMobile: ${opts.viewport.isMobile === true}, hasTouch: ${opts.viewport.hasTouch === true} });`;
 				}
 				if (opts.viewport && (existing.backend === "tern" || existing.backend === "webkit")) {
-					reuseSteps.push(
-						`await tab.emulate({ viewport: ${JSON.stringify({ width: opts.viewport.width, height: opts.viewport.height, scale: opts.viewport.deviceScaleFactor, isMobile: opts.viewport.isMobile, hasTouch: opts.viewport.hasTouch })} });`,
-					);
+					const { width, height, deviceScaleFactor, isMobile, hasTouch } = opts.viewport;
+					viewportCall = [
+						{
+							method: "emulate",
+							args: [{ viewport: { width, height, scale: deviceScaleFactor, isMobile, hasTouch } }],
+						},
+					];
 				}
 				const reuse = async (): Promise<string | undefined> => {
-					if (reuseSteps.length) {
+					if (viewportCode !== undefined || viewportCall !== undefined) {
 						await runInTabWithSnapshot(
 							name,
 							{
-								code: reuseSteps.join("\n"),
+								code: viewportCode,
+								callChain: viewportCall,
 								timeoutMs: opts.timeoutMs,
 								signal: opts.signal,
 							},
@@ -973,7 +977,7 @@ async function navigateOpenedTab(
 		await runInTabWithSnapshot(
 			name,
 			{
-				code: `await tab.goto(${JSON.stringify(url)}, { waitUntil: ${JSON.stringify(opts.waitUntil ?? "load")} });`,
+				callChain: [{ method: "goto", args: [url, { waitUntil: opts.waitUntil ?? "load" }] }],
 				// tab.goto bounds itself to the cell budget less CELL_BUDGET_SLACK_MS.
 				timeoutMs: gotoMs + CELL_BUDGET_SLACK_MS,
 				signal: opts.signal,
@@ -1364,12 +1368,11 @@ function notAliveMessage(name: string): string {
 
 export async function runInTab(name: string, opts: RunInTabOptions): Promise<RunResultOk> {
 	const model = opts.session.getActiveModel?.();
-	const code =
-		opts.code ?? (opts.callChain === undefined ? "" : renderTabCall(opts.callChain as readonly TabCallStep[]));
 	const result = await runInTabWithSnapshot(
 		name,
 		{
-			code,
+			code: opts.code,
+			callChain: opts.callChain,
 			timeoutMs: opts.timeoutMs,
 			signal: opts.signal,
 			session: opts.session,
@@ -1400,6 +1403,7 @@ export async function runInTab(name: string, opts: RunInTabOptions): Promise<Run
 
 interface RunTabOptions {
 	code?: string;
+	callChain?: readonly TabCallStep[];
 	timeoutMs: number;
 	signal?: AbortSignal;
 	session?: ToolSession;
@@ -1560,24 +1564,21 @@ async function dispatchRun(
 		);
 		return await Promise.race([promise, Promise.reject(replaced)]);
 	}
+	const callChain = opts.code === undefined ? opts.callChain : undefined;
 	if (tab.backend === "cmux" || tab.backend === "tern" || tab.backend === "webkit") {
 		const runSignal = opts.signal ? AbortSignal.any([opts.signal, closeAc.signal]) : closeAc.signal;
 		try {
 			// In-process runners stay out of worker-backed tabs. A close during
 			// this import aborts `runSignal` and rejects `promise` first.
-			const { runInProcessTab } = await import("./in-process-run");
-			// `runInProcessTab.then(resolve, reject)` publishes the run's real
-			// outcome to `promise`, but `releaseTab` may have already
-			// rejected it — `Promise.withResolvers` settles on the first
-			// call and later resolve/reject are no-ops, so the tab-close
-			// error still wins the race.
-			runInProcessTab(tab.backend === "cmux" ? tab.cmuxTab : tab.ternTab, {
-				code: opts.code ?? "",
-				timeoutMs: opts.timeoutMs,
-				signal: runSignal,
-				session: pending.session,
-				snapshot,
-			}).then(pending.resolve, pending.reject);
+			const { callInProcessTab, runInProcessTab } = await import("./in-process-run");
+			const inProcessTab = tab.backend === "cmux" ? tab.cmuxTab : tab.ternTab;
+			const context = { timeoutMs: opts.timeoutMs, signal: runSignal, snapshot };
+			const running =
+				callChain === undefined
+					? runInProcessTab(inProcessTab, { ...context, code: opts.code ?? "", session: pending.session })
+					: callInProcessTab(inProcessTab, { ...context, chain: callChain });
+			// A close may already have rejected the registered promise, so that error still wins.
+			running.then(pending.resolve, pending.reject);
 			return await boundInProcessRun(promise, closeAc, name, opts.timeoutMs, opts.signal);
 		} finally {
 			// Completion is use too: a run outlasting the idle timeout must
@@ -1610,7 +1611,7 @@ async function dispatchRun(
 				type: "run",
 				id,
 				name,
-				code: opts.code ?? "",
+				code: callChain === undefined ? (opts.code ?? "") : renderTabCall(callChain),
 				timeoutMs: opts.timeoutMs,
 				session: snapshot,
 			});

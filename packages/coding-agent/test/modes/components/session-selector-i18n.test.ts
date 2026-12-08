@@ -23,4 +23,25 @@ describe("Chinese resume picker", () => {
 		expect(screen).toContain("普通");
 		expect(screen).toContain("修复中文标题问题");
 	});
+
+	it("shows a localized default name without replacing a real first message", () => {
+		setLanguage("zh");
+		const picker = mountSessionSelector({
+			sessions: [
+				sessionEntry("empty", undefined, "2024-01-03T00:00:00Z", {
+					firstMessage: "(no messages)",
+					allMessagesText: "",
+				}),
+				sessionEntry("prompt", undefined, "2024-01-02T00:00:00Z", {
+					firstMessage: "Review src/main.ts",
+					allMessagesText: "Review src/main.ts",
+				}),
+			],
+		});
+		expect(picker.screen()).toContain("未命名会话");
+		expect(picker.screen()).toContain("Review src/main.ts");
+		expect(picker.screen()).not.toContain("(no messages)");
+		setLanguage("en");
+		expect(picker.screen()).toContain("Untitled");
+	});
 });

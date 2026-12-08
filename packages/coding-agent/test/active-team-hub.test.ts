@@ -16,6 +16,7 @@ import {
 	type ActiveTeamHubSnapshot,
 	type ActiveTeamHubSource,
 	type ActiveTeamRepoRow,
+	type ActiveTeamRepoSnapshot,
 } from "../src/modes/view-model/overlays/active-team-hub";
 
 const now = new Date("2026-12-04T09:30:00Z").toISOString();
@@ -74,17 +75,23 @@ function source(): ActiveTeamHubSource & { posted: Array<{ body: string; room: "
 	};
 }
 
-function repo(patch: Partial<ActiveTeamRepoRow> & Pick<ActiveTeamRepoRow, "path" | "name">): ActiveTeamRepoRow {
+function repo(
+	patch: Partial<ActiveTeamRepoRow> & Pick<ActiveTeamRepoRow, "path" | "name">,
+	summary: Partial<NonNullable<ActiveTeamRepoRow["summary"]>> = {},
+): ActiveTeamRepoRow {
 	return {
 		kind: "worktree",
 		readOnly: false,
-		branch: "feature",
-		staged: 0,
-		unstaged: 0,
-		untracked: 0,
-		headShortSha: "abc1234",
-		headSubject: "initial",
-		error: null,
+		summary: {
+			branch: "feature",
+			staged: 0,
+			unstaged: 0,
+			untracked: 0,
+			headShortSha: "abc1234",
+			headSubject: "initial",
+			error: null,
+			...summary,
+		},
 		...patch,
 	};
 }
@@ -386,16 +393,10 @@ describe("active Team hub", () => {
 	});
 
 	test("bounds Team repo rows and opens the selected base through /git", async () => {
-		const base = repo({
-			path: "/team/repos/api",
-			name: "api",
-			kind: "base",
-			readOnly: true,
-			branch: "main",
-			staged: 1,
-			unstaged: 2,
-			untracked: 3,
-		});
+		const base = repo(
+			{ path: "/team/repos/api", name: "api", kind: "base", readOnly: true },
+			{ branch: "main", staged: 1, unstaged: 2, untracked: 3 },
+		);
 		const worktree = repo({ path: "/team/worktrees/api/eng/home", name: "api/eng/home" });
 		const many = Array.from({ length: 200 }, (_, index) => repo({ path: `/repos/r${index}`, name: `r${index}` }));
 
@@ -442,8 +443,39 @@ describe("active Team hub", () => {
 		model.dispose();
 	});
 
+	test("opens a discovered worktree before summary scans finish and keeps the selection when they do", async () => {
+		const target = repo({ path: "/team/worktrees/api/eng/home", name: "api/eng/home" });
+		const summaries = Promise.withResolvers<ActiveTeamRepoSnapshot>();
+		const opened: string[] = [];
+		const model = new ActiveTeamHubModel({
+			source: {
+				...source(),
+				loadRepos: publish => {
+					publish({ repos: [{ ...target, summary: null }], truncated: false });
+					return summaries.promise;
+				},
+			},
+			openGit: row => {
+				opened.push(row.path);
+			},
+		});
+		try {
+			await model.ready;
+			model.select(`repo:${target.path}`);
+			expect(model.selectedRepo?.summary).toBeNull();
+			await model.activate();
+			expect(opened).toEqual([target.path]);
+
+			summaries.resolve({ repos: [target], truncated: false });
+			await model.loadRepos();
+			expect(model.selectedRepo).toEqual(target);
+		} finally {
+			model.dispose();
+		}
+	});
+
 	test("exposes the repo path when the host has no /git action", async () => {
-		const base = repo({ path: "/team/repos/api", name: "api", kind: "base", readOnly: true, branch: "main" });
+		const base = repo({ path: "/team/repos/api", name: "api", kind: "base", readOnly: true }, { branch: "main" });
 		const model = new ActiveTeamHubModel({ source: repoSource([base]), refreshMs: 1_000_000 });
 		await model.ready;
 		await model.loadRepos();
@@ -456,16 +488,10 @@ describe("active Team hub", () => {
 	});
 
 	test("renders the Repos section, read-only base facts, and the Open /git action", async () => {
-		const base = repo({
-			path: "/team/repos/api",
-			name: "api",
-			kind: "base",
-			readOnly: true,
-			branch: "main",
-			staged: 1,
-			unstaged: 2,
-			untracked: 3,
-		});
+		const base = repo(
+			{ path: "/team/repos/api", name: "api", kind: "base", readOnly: true },
+			{ branch: "main", staged: 1, unstaged: 2, untracked: 3 },
+		);
 		const worktree = repo({ path: "/team/worktrees/api/eng/home", name: "api/eng/home" });
 		const opened: string[] = [];
 		const rev = signal(0);

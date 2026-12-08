@@ -12,7 +12,7 @@ import type { RelayExtensionStamp, RelayToExtMessage, TabSnapshot } from "@linxi
 import { TempDir } from "@linxiraos/pi-utils";
 import { VERSION } from "@linxiraos/pi-utils/dirs";
 
-const OLD = "18.6.1";
+const OLD = "1.4.0";
 const EXTENSION_ID = "abcdefghijklmnopabcdefghijklmnop";
 
 class FakeExtSocket implements RelaySocket {
@@ -398,7 +398,7 @@ describe("relay extension self-update decisions", () => {
 		expect(again.reloads).toBe(0);
 		bridge.extClosed(again);
 		const newer = new FakeExtSocket();
-		hello(bridge, newer, { zetaVersion: "18.7.0" });
+		hello(bridge, newer, { zetaVersion: "1.5.0" });
 		await finish(true);
 		expect(newer.reloads).toBe(1);
 		const back = new FakeExtSocket();
@@ -560,7 +560,7 @@ describe("writing the omp extension", () => {
 
 	it("repairs a corrupted nested icon even when the installed version matches", async () => {
 		const dir = home.join("extension");
-		const icon = home.join("extension/icons/omp-32.png");
+		const icon = home.join("extension/icons/zeta-32.png");
 		await writeRelayExtension(dir, VERSION);
 		const original = await Bun.file(icon).bytes();
 		await Bun.write(icon, original.with(0, 0));

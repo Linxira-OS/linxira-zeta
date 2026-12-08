@@ -95,6 +95,22 @@ impl App {
                 },
             ),
             (
+                "open_zeta_git",
+                CommandEntry {
+                    label: t.help_desc_open_zeta_git().into(),
+                    category: t.palette_category_git(),
+                    keybinding: String::new(),
+                },
+            ),
+            (
+                "open_zeta_agent_hub",
+                CommandEntry {
+                    label: t.help_desc_open_zeta_agent_hub().into(),
+                    category: t.palette_category_panels(),
+                    keybinding: String::new(),
+                },
+            ),
+            (
                 "open_git_log",
                 CommandEntry {
                     label: t.help_desc_open_git_log().into(),

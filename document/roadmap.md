@@ -1,25 +1,240 @@
 # Zeta Development Roadmap
 
-> **执行计划状态（2026-10-16 更新）**：原「UI 迁移 / 桌面交接」执行计划
+> **执行计划状态（2026-10-16 制定，2026-12-07 收口）**：原「UI 迁移 / 桌面交接」执行计划
 > （`webui-desktop-overhaul-plan.md`，2026-10-02 起）**已被 2026-10-16 的裁决取代并关闭**，
-> 其唯一未完项（跨端来源标记）已收编进下文的「Cross-client provenance」条目。GUI 开发启动时，
-> 执行细节的载体是**本文档 + 项目 tracking**（`<project>/.zeta/tracking/`）。
-> 文档规范：`document/` 只放三类（①当前执行计划 ②未开发的后期规划 ③架构设计文档）；
-> 旧计划随新计划生效即删；未开发的后期规划一律登记在本文档的 Deferred Queue。
+> 其唯一未完项（跨端来源标记）已收编进下文的「Cross-client provenance」条目。
+> 最近的交付顺序只维护在下方链接的 12 月主线。本文记录长期方向、已知现状和发布门槛。
 
-Zeta is an OMP downstream distribution: the runtime tree, package layout, Bun
-workflow, and internal `@linxiraos/*` names intentionally follow OMP so upstream
-releases remain mergeable. This roadmap covers **Zeta-owned product surface
-only** — capabilities built on top of the OMP runtime, never changes to the
-sync tree itself.
+Zeta is an OMP downstream distribution **frozen at OMP v19.3.0**. The runtime
+tree, package layout, Bun workflow, and internal `@linxiraos/*` names follow
+that tree for provenance, but upstream is now a **read-only reference**:
+no OMP fetch, merge, cherry-pick, apply, or file copy enters Zeta
+([ADR-0108](adr/0108-omp-19-3-product-fork.md),
+[ADR-0115](adr/0115-upstream-reference-manual-implementation.md)). This roadmap
+covers **Zeta-owned product surface only** — capabilities built on top of the
+frozen runtime, never changes to the frozen tree.
 
 ## Upstream Position
 
-Verified against `zeta-upstream` (can1357/linxira-zeta) and `pi-upstream`
-(earendil-works/pi): **neither upstream has a product roadmap document** (pi
-carries only a technical `tui-plan.md`). We track upstream release tags, not
-feature plans; re-check for roadmaps at each release sync and adjust if the
-upstream position changes.
+Verified against OMP (`can1357/oh-my-pi`) and `pi-upstream`
+(`earendil-works/pi`): **neither upstream has a product roadmap document** (pi
+carries only a technical `tui-plan.md`). Upstream tags are read-only intake
+locators, not sync targets; re-check them only when a specific self-contained
+behavior is being evaluated under ADR-0115.
+
+## Current execution plan — 2026-12-07 audit
+
+The December workstream covers the desktop report, zetacode reliability and
+localization, IDE integration, MyGo, and release preparation. Its execution
+order lives in `local://december-2026-workstream.md`, mirrored to
+`.zeta/tracking/plans/december-2026-workstream.md`. Read the evidence and
+phase gates here when deciding what can ship.
+
+### Terminal — MyGo native-frontend migration (P0–P6)
+
+MyGo is the direction for the Terminal frontend. The first trial keeps the
+existing React/TSP surface in a system WebView and keeps the Electron entry
+available. The Go backend continues to own projects, blocks and PTYs.
+
+| Phase | Scope | Estimated added or modified lines | Acceptance |
+|---|---|---:|---|
+| **P0** | Pin MyGo and Go in a decision record. Map preload calls and identify Linux WebKitGTK and Windows WebView2 requirements. Record the browser and packaging decisions when their phases need them. | 300–600 | Confirm every bridge call needed to open a workspace, use a terminal and display a TSP page. |
+| **P1** | Go app, window and menu. Load the existing React/TSP build in `ui.WebView` and connect the `window.api` bridge to the current backend. | 4,000–6,000 | Opt-in launcher opens a workspace, uses an existing session, runs a local terminal and displays a healthy TSP pane. Users can switch back to the Electron entry. |
+| **P2** | Move tabs, splits, sidebar and window controls to MyGo using the existing workspace model and persisted IDs. | 8,000–12,000 | Switch workspaces, open and move panes, then restart and recover the same layout. |
+| **P3** | Attach a MyGo terminal view to the existing PTY via `Conn`. Parse raw TSP APC before VT rendering and route replies to the same PTY. | 5,000–8,000 | One local block passes input, IME, clipboard, resize and reconnect on Linux PTY and Windows ConPTY before expanding to remote sessions, images and scrollback parity. |
+| **P4** | Migrate file tree, Markdown, diffs, tables and settings. Use the integrated IDE for editing. Replace the Electron browser block as its browsing and CDP requirements are decided. | 12,000–18,000 | Daily panel and browser tasks work in MyGo with persisted workspace data and supported shortcuts. |
+| **P5** | Decide whether to render TSP outside the WebView based on observed product use and concrete interaction gaps. | Conditional | Record a decision before changing the renderer and run the real product matrix on any replacement. |
+| **P6** | Package the app and matching `zetacode`, with runtime prerequisites, signing and updates where supported. | 2,000–4,000 | Linux and Windows install, launch, update and reopen existing workspaces. |
+
+The desktop report estimated 31,300–48,600 added or modified lines and
+8,500–14,300 removed or replaced for P0–P4 plus packaging, a total of
+39,800–62,900. It excluded a native TSP renderer. The December target is an
+opt-in P1 trial, with P3 limited to one experimental block once the PTY seam works.
+
+### Agent and IDE entry points with access to each other's pages
+
+`zetacode` starts on the primary Agent page. `zetaide` starts on the IDE
+workspace and presents a Zeta Code sidebar over ACP. Initial cross-entry
+routes cover Agent → IDE and document viewing, and IDE → zetacode Git and
+live Agent Hub. Each route returns to the origin. See
+[ADR-0117](adr/0117-agent-and-ide-entry-points.md).
+
+From Agent, preview a Markdown document in the IDE viewer or open a file at
+a line, edit and save it, then return to the same conversation and workspace.
+Exercise an unsaved pane close and an external disk edit. From IDE, `zetacode
+git` and `/git` already share the split diff and staging view. The live hub
+uses the selected agent session and its observers. Closing either page
+restores the IDE with its buffer intact.
+
+TermIDE's `IdePage`, `panel-editor`, `buffer`, `highlight`, search and
+`LspManager` provide the IDE capabilities. Its `Panel` trait renders to
+ratatui and handles terminal events. The editor-only entry runs a blocking
+TUI. TermIDE already opens Markdown in `MarkdownPanel` and connects its
+AgentPanel to `zetacode acp` through `provider = "zeta"`. Use ACP for the
+sidebar's conversation. Evaluate how to open Git and Agent Hub as pages
+with the same workspace and session identity. Verify one owner per buffer
+and LSP workspace, and focus return.
+
+Completion covers the current `zetaide` file tree, tabs, search with jumps,
+Git status/diff/history, editor commands, panel actions and language services.
+Open the existing page with its workspace context and verify it through both
+entry points. The host draws the surface. The owning IDE or Agent page keeps
+its state. Reuse existing TSP nodes and exercise the same flow in plain TUI.
+
+### Team Agent Git review with multiple repositories
+
+The Team page opens `/git` for the selected repo through
+`active-team-workspace.ts`. A resolved checkout takes the single-repo path.
+The Team page lists selectable checkouts after discovery, while summaries
+load branch, HEAD, latest subject and `git status --untracked-files=all`.
+Opening `/git` from the Team root is a separate multi-repository picker.
+
+TypeScript in `ui/apps/git/` owns page state, the file tree and diff assembly.
+`ui/styles/apps/git/` paints ANSI. Rust provides VCS and diff computation through
+`@linxiraos/pi-natives` and normally runs the Git CLI for porcelain status.
+Zeta Terminal's React renderer turns TSP diff text into DOM rows.
+
+The reported slowdown is in the Team Agent page with several child repos.
+Separate the wait for the repo list, the selected repo's initial file list,
+and diff rendering. Timer refreshes on an open Git page join a running status
+read; an explicit refresh after a write still rereads the checkout. Accept the
+fix on the reported workload by opening Team, switching repos, viewing a diff,
+staging in a worktree, and returning with the selection intact. A Team base
+repo remains read-only.
+
+The pre-fix December spot check used real Team and Git views in memory ANSI
+with one linked worktree and two small changed files. Growing from one base
+repo to six moved the first usable repo list from 116 ms to 243 ms. Across
+three trials per layout, opening the selected worktree took 72–95 ms and
+switching to the second diff took 13–20 ms. The small fixture isolates the
+catalog wait. Current-build TSP behavior on the reported workspace is pending.
+
+### Links and TUI mouse — current status
+
+| Surface | Status |
+|---|---|
+| `local://` | Session scratch has `uiLinkable = false`. `/local` selects it explicitly and currently opens an external editor. |
+| `out://` | Implemented; write-only, 64 KiB cap, displayed as assistant reply |
+| Ordinary local paths / `file://` / `#Lx` | `hyperlink-targets.ts` resolves links in agent text. The previous Windows check hit `EPERM` when creating a test symlink. |
+| Terminal PTY paths → editor | `term-links.ts` currently opens an external app or a block. Target the active embedded IDE, with one-based line/column when available and an explicit external-open action. |
+| zetaide terminal pane | OSC 8 local targets carry line/column. Ordinary text paths still need that parsing. |
+| zetaide editor navigation | `open_path_in_editor_at` and `OpenFileAt` are available. Ctrl+D jumps to a source TODO. |
+| zetacode native TUI mouse | `tui.mouse` defaults to false. Test specific controls and preserve terminal selection and scroll. The older WinPTY result applies to the standalone IDE's menu and file row. |
+| TSP slash menu click | The TSP peer fixture covers single-click completion, Enter, close and focus return; current packaged host and real IME input still need a run. |
+
+Do **not** fix “TUI mouse unresponsive” by defaulting `tui.mouse` to true: that
+would break native text selection and wheel behavior. Target the actual surface
+and add a hit-test/click route only where requested.
+
+### Upstream OMP manual-intake verification (2026-12-07)
+
+Eight items listed by the desktop report were re-checked. All have code and
+targeted tests in the tree; 341 passed / 1 failed across 17 test files:
+
+| Item | Zeta evidence | Remaining verification |
+|---|---|---|
+| Subagent empty turn / report retention | `task/executor.ts` (`resultDelivered`, `stepReport`, `lastReportTurnText`); `executor-result-acceptance`, `peer-message-after-report` | Real spawn/revive; peer message during the final report turn on Windows |
+| Credential-store write lock | `sqlite-credential-store.ts` (`busy_timeout`, `BEGIN IMMEDIATE`); `auth-storage-sqlite-busy` (#7298), `auth-storage-block-persistence` | Windows two-process/WAL startup soak; simultaneous `serve` + CLI writes |
+| Anthropic thinking replay protection | `anthropic.ts` (`replayUnsignedThinkingDisabled`, `thinkingReplayDisabled`); `anthropic-prior-turn-thinking`, `anthropic-abandoned-tooluse-replay` | Claude→GLM→Claude proxy matrix; live 400 invalid-signature rejection |
+| Compaction retry / eval compaction | `compaction-v2-streaming.ts` retry; `oneshotRetry`; `agent-session-eval-compaction-fork` | 429/5xx during compaction; real long session |
+| Gateway model cache | `model-registry-cache-headers`, `model-cache`, `model-registry.ts` pi-native roster | Live `/v1/pi/models` refresh; cold cache vs gateway roster |
+| `models` command safety | `models-cli.ts` `extraBody` redaction; `models-cli-listing`, `models-cli-image-support` | Full `--json` secret redaction; live provider config |
+| ACP empty session | `acp-agent.test.ts -t empty` (3 pass) covers empty prompts; `close-drop-empty`/`create-empty-session-file` (17 pass) cover empty session files | Missing a dedicated `session/new` empty-cwd/workspace test |
+| OpenAI 5xx fallback | `error-body-rate-limit` in-band 429/5xx; `agent-session-retry-fallback` | **1 real regression** below; full 5xx fallback-chain matrix |
+
+`agent-session-retry-fallback.test.ts` case `drops classifier refusal messages
+before later prompts` expected `sessionStopCalls = [1, 2]` and got `[1]` in the
+file run and the targeted repeat. Trace why the second call is absent at the
+assertion before changing emission, ordering or replay.
+
+### Post-19.3 upstream intake — synced vs not
+
+Read-only audit recorded in
+[`document/upstream-manual-implementations.md`](./upstream-manual-implementations.md)
+(“Post-19.3 audit — 2026-12-07”). The local `temp/headfmt` tree is **not** a
+post-19.3 snapshot (it is Zeta-branded v18.22/19.2); the audit used
+`temp/omp-19.3/` plus `temp/omp-v19.4.*` extracts. v19.4.6–v19.4.8 release
+notes were read on 2026-12-07; package-level changelog text remains partial.
+
+- **Already implemented, not ledger-recorded:** 20 behaviors, including
+  compaction reset boundaries, remote-compaction model switch, OAuth CAS,
+  OSC7577 token scrub, RPC input/output caps, MCP HTTP fallback, subagent id
+  collisions, SQLite salvage, and Windows 8.3 paths. They need provenance rows,
+  not reimplementation.
+- **B1 session recovery:** unresolved historical image refs now degrade to text
+  for model replay (`#20906`), without changing the saved transcript. Settings
+  writes still need to preserve hand-edited `config.yml` comments (`#21119`).
+- **P1:** Responses replay still needs the `created_by` check (`#20617`),
+  and `auth-gateway` drops `response_format` (`#20815`). The evicted-job filter
+  treats undefined owner as unrestricted (`#21268`); verify cross-session
+  reachability. Native early-stop output reporting (`#18250`) is unverified.
+- **P2 candidates:** ACP empty-session list/close (`#22033`), transcript
+  staging freshness (`#21102`), snapcompact missing-glyph tolerance
+  (`#21004`/`#20999`), and several unverified subagent/restart cases.
+- **Watch:** YAML comment preservation, Responses replay
+  metadata, evicted-job ownership, ACP empty sessions, SQLite schema under
+  contention, auth-broker startup recovery, and subsequent release notes.
+
+#### 19.4.6–19.4.8 (2026-12-07)
+
+Release refs: v19.4.6 `e8c0917`, v19.4.7 `b9b6b55`, v19.4.8 `72d16a4`.
+Full matrix and file ownership:
+[`document/upstream-manual-implementations.md`](./upstream-manual-implementations.md)
+§“19.4.6–19.4.8 intake — 2026-12-07”.
+
+- **Source-confirmed gaps:** credential `unlock` and `rekey` await the vault
+  under the SQLite write lock (`#21953`). ACP empty-session list/close still
+  needs the `#22033` behavior. The blob and YAML cases above predate this intake.
+- **Reproduce before fixing:** missing WAL sidecars (`#21986`), mixed valid and
+  invalid `models.yml` entries (`#21837`), same-message conflict resolutions
+  (`#22018`), earlier writes before `yield` (`#21685`), and discarded speculative
+  children that remain parked (`#22001`/`#22005`).
+- **Existing paths need case-specific evidence:** session delete purge
+  (`#21804`), large encrypted compaction state (`#21619`), RPC settlement
+  (`#21770`/`#21801`) and inline tool descriptors (`#21939`).
+- **P1/P2:** `#21933`/`#21936` signingEndpoint thinking, `#21930` pi-native
+  gateway cache, `#21885` remote-compaction method advance, `#22023` Codex quota
+  during background compaction, `#21811` session lease, `#21793` prompt cache,
+  `#22062` JSON separators, `#21926` eval compaction rewrite, `#21323` edit
+  >4 MB, `#22013`/`#22014`/`#22012` disposal, shell/native group.
+- The ledger groups later implementation into candidate waves of four and
+  three slices. Each wave starts after it is scheduled and assigns one owner
+  per shared file, including `session-maintenance.ts`, `agent-session.ts` and
+  `model-registry.ts`.
+
+### Completed items that must not be re-scheduled
+
+The following were still written as open/design items in older roadmap text,
+but the tree and the ledger now prove them; they are not new work:
+
+- **Super agent Rooms**: `packages/coding-agent/src/rooms/` and the
+  `local_room_*` tools; REQ-070 `VERIFIED`.
+- **Compaction service / fidelity**: `compaction-v2-streaming.ts`,
+  `compaction-service.test.ts`; REQ-051/REQ-058 `VERIFIED`.
+- **Context learning windows**: five `window-learning` suites; REQ-056
+  `VERIFIED`.
+- **Cross-client provenance**: `session-client.ts` uses one `client` field;
+  REQ-050 `VERIFIED`.
+- **Memory-pressure shed**: `task/memory-shed.ts`, `memoryPressureLevel`;
+  REQ-063 `VERIFIED`. The remaining memory item is `bun.lock` v2, not the hook.
+- **Tool profiles**: `tools.profile` in `config/settings-schema.ts` and
+  `tools/settings.ts`.
+- **Context-file hot reload**: `session/context-reload.ts` and
+  `agent-session-context-file-reload.test.ts`.
+- **Agent-authored plugins / pages**: `extensibility/plugins/dev/`,
+  `plugin_manager`, `/api/agent-pages`, `docs/agent-pages.md`.
+- **Terminal CI/release**: `terminal/ZETA-FORK.md`, `terminal-ci.yml`,
+  `terminal-release.yml`, `zeta-terminal-v*`.
+
+If a future roadmap edit reopens one of these, it must name the failed evidence
+first; otherwise treat it as done.
+
+### Pending product decisions
+
+1. MyGo P0 selects a source revision and Go version after checking the required APIs and supported platforms.
+2. MyGo P4 chooses a browser embedding route that covers ordinary browsing and the agent's required CDP connection. P6 records the Linux AppImage decision.
+3. Decide the runtime boundary and cross-page routing after testing the shared workspace, buffer and session behavior.
+4. TUI keeps keyboard navigation and targeted click/focus fixes. Broader mouse support needs an explicit product choice.
 
 ## Owner holds (2026-11-12)
 
@@ -77,16 +292,26 @@ instruction naming that item.
 
 ## Legacy migration
 
-- **Legacy `web-ui` / `zetawork-gui`:** the single tracker is
-  [`document/legacy-webui-migration.md`](./legacy-webui-migration.md). Archive
-  `archive/web-ui-zetawork-gui-2026-11-12` is an orphan at `e528e6c18dea`;
-  `main@381acebe` still carries `web-ui/` (1,081 files) and
-  `main/crates/zetawork-gui/` (92 files). Migration status and deletion gates
-  live in that ledger. This is a legacy migration record, not an owner hold.
+- **Legacy `web-ui` / `web-app` / `zetawork-gui`:** the source is under
+  `retired/web-ui/`, `retired/web-app/` and `retired/zetawork/`; the root has no
+  `web-ui/` or `main/crates/` tree. `desktop/` remains at the root but is
+  owner-held (no new development). The archive branch
+  `archive/web-ui-zetawork-gui-2026-11-12` is an orphan at `e528e6c18dea`.
+  These are historical references only: do not build, release, import, or
+  schedule work against them. The live trackers are
+  [`document/legacy-webui-migration.md`](./legacy-webui-migration.md) and
+  [`document/archived-surfaces.md`](./archived-surfaces.md).
 
 ## Shipped (Zeta-originated capabilities)
 
-These exist today (headline capabilities are marked in the root `README.md`):
+These exist today (headline capabilities are marked in the root `README.md`).
+
+> **2026-12-07 reconciliation:** rows whose `Where` names `web-ui/`,
+> `main/crates/zetawork-gui/`, `web-app/` or `desktop/` describe historical
+> surfaces retired by [ADR-0100](adr/0100-terminal-product-line-work-studio-retirement.md).
+> They are kept as provenance, not as active product surfaces; new work must
+> target `zetacode`, `zetaide`, Zeta Terminal, or the scoped `serve` pages.
+> The active inventory is [`document/archived-surfaces.md`](./archived-surfaces.md).
 
 | Capability                                     | Where                                                                       | Notes                                                                                                                                                    |
 | ---------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -144,6 +369,11 @@ These exist today (headline capabilities are marked in the root `README.md`):
 
 ## Priorities
 
+> **2026-12-07:** read the “Completed items that must not be re-scheduled” list
+> above before scheduling anything in this section. Several older paragraphs
+> describe retired surfaces or already-verified behavior; the requirements
+> ledger is canonical when they disagree.
+
 ### P0 — Model control, layer by layer (2026-11-26, ADR-0102)
 
 模型控制不一次做成大页面。先做可测试的 **provider/fallback kernel**，之后再叠 UI。
@@ -166,6 +396,10 @@ These exist today (headline capabilities are marked in the root `README.md`):
 
 
 ### P0 — Zeta Terminal 产品线；Work Studio 退出发布（2026-11-26，ADR-0100）
+
+**2026-12-07:** this section's 2026-11-05/06 detail is historical. The current
+Terminal plan is the MyGo P0–P6 table above; `web-app`/Work Studio are retired,
+not an alternative renderer.
 
 **2026-11-26 裁决（Superseding）**：`web-app`/Work Studio 与 `desktop/` 不再构建、
 不随 release 发布；`terminal/`（Wave fork）成为下一产品线，以 TSP 为呈现协议；
@@ -197,99 +431,25 @@ These exist today (headline capabilities are marked in the root `README.md`):
 `web-app/` 由 `zetacode serve` 托管，见 `packages/coding-agent/src/server/studio-web-app.ts`）。
 历史原文见 git 历史（本文件 2026-11-05 之前的版本）。
 
-### P0 — GUI 按 HTML 稿重做（`main/crates/zetawork-gui`）
+### Retired/Paused GUI work (do not schedule)
 
-**2026-11-06 作废（不是暂挂）**：这条要求把 HTML 稿做进 Rust GUI（egui + WebView2），
-而 2026-11-06 的形态规范明确「不存在 Rust UI」。设计稿的实现面改为 **Work Studio**
-（`web-app/`），它已经接管了工作台/布局/面板的呈现；`zetawork-gui` 的代码保留在树里
-作为历史，不构建、不发布、不恢复。需要复用设计稿时，改 `web-app/src/studio/`，不要动
-`main/crates/zetawork-gui`。
+- **GUI HTML rewrite (`main/crates/zetawork-gui`)**: retired on 2026-11-06. There
+  is no Rust UI; `retired/zetawork/` is historical only. See ADR-0100 and
+  `document/archived-surfaces.md`.
+- **Workspace ↔ session binding / workbench layout**: paused with `zetawork`.
+  The live product surfaces are `zetacode`, `zetaide` and Zeta Terminal; layout
+  work belongs to the MyGo P2 phase if Terminal needs it. Do not schedule the
+  old `~/.zeta/workbench.toml` design.
 
-- **唯一基准 = 用户的两份 HTML 稿**：`Downloads/index.html` 与 `Downloads/workspace-v2.html`；
-  两份**各有侧重、按各自侧重开发** —— 信息面（右栏四页·含上下文页、设置/用量模态、状态栏）
-  与工作区组织（项目→工作区→大标签页→面板的增删改与切换、TUI 形态）。
-- **实现语言**：Rust 原生 GUI（egui/eframe，现 0.33.3）；HTML 仅设计参照，**不得引入 web 前端**。
-- **渲染路线 A**：面板内容用**虚拟终端**承载（pty + VT）；两套 TUI（`zetacode` 的 TS TUI 与
-  zetawork 自己的 ratatui）都只当面板内容；zetawork 侧沿用 `ratatui Buffer → blit → egui`。
-- **反馈闭环**：改完用仓库里的**离屏截图 harness**（`main/crates/zetawork-gui/tests/shots.rs`）
-  出图自证（**不弹窗、不抢焦点**），逐项与稿子对图；稿子上的元件**不得错位**
-  （旧 spike 版是错位反例，其截图不作为基准）。
-- **边界**：TUI 只保基本功能（减法为主）；web-ui 降级为"服务端 + 插件接口"。
+### Existing zetaide capabilities
 
-### P0 — 工作区 ↔ 会话绑定与布局持久化（布局与会话分离）
-
-**2026-11-05 暂挂**：本项是 zetawork 的布局面，随 zetawork 一并暂停；`main/crates/zeta-main/src/settings.rs`
-至今只写 `shell`/`drag`/`focus_follows_mouse`/`close_confirmation` + `[[slots]]`，没有 `[[workspace]]`。
-重启条件 = zetawork 恢复（`publish_zetawork` 重新自动发布）。
-
-**核心原则**：**布局与会话分离** —— 工作区/面板/面板内标签属于**布局**；会话只是面板上的一个
-**可空引用**。因此删会话永远不毁布局。
-
-- **绑定文件**：`~/.zeta/workbench.toml`（userdata 路径；现只存 `shell`/`drag`/
-  `focus_follows_mouse`/`close_confirmation` + `[[slots]]`，需新增 `[[workspace]]`）。
-- **模型**：一条 = 一个工作区（= 一个大标签页）：`id`（`"1-1"` = 项目一 · 第一个大标签页）、
-  `project`（规范化路径）、`remote`（git remote 哈希，作次键 —— 仓库被移动/换机克隆还能认回来）、
-  `left`（左栏当前项）、`right`（右栏当前页），以及每个**面板**的 `tabs`/`active` 与
-  **`agents`（会话引用列表 + 当前指针）** —— **左右两侧各跑一个 agent 会话时分别记**。
-- **生命周期与兜底**（保证"永不空白、永不报错"）：
-
-  | 事件 | 行为 |
-  |---|---|
-  | 首次进项目（无记录） | 在该 cwd 找最近会话；没有则新建；写一条 `[[workspace]]` |
-  | 用户换会话（例如新开一个） | 只改指针，旧记录保留（**列表 + 当前指针**，不是单值） |
-  | 一个标签页里有多个会话 | 按**面板**分别记，恢复时逐面板 `--restore` |
-  | 用户删除会话 / 会话被 GC | 指针失效 → ① 同工作区其余会话中最近一次 → ② 该 cwd 下最近一次（会话库本就按项目 slug 分目录） → ③ 在该面板新建 |
-  | 工作区 / 项目被移除 | 整条移除，不留半条 |
-
-- **恢复开关**：`zetacode --restore`（恢复指定会话并继续它被打断的那一轮；要求交互式）/
-  `--resume <id>` / `--continue`。
-- **复用既有零件**：`session/session-listing.ts`（列会话）、`cli/gc-cli.ts`（会话 GC）、
-  `channels/session-router.ts` + `im-control.ts` 的**选择器语义**（裸 id / `{n}` / `[id]`，已支持
-  删除会话）—— 直接作为绑定记录的解析规则，不另发明一套。
-- **信任边界**：仓库自带指令（`AGENTS.md` / `.zeta/*`）会被喂给 YOLO 权限的 agent；自动装配
-  **只对用户显式加过的工作区**生效，未信任的仓库只起裸 shell（一次性在"加工作区"时确认，
-  不逐次弹窗）。
-
-### P1 — 标准 IDE 页（`panel-ide`）与编辑器能力补齐（2026-10-17 修订）
-
-**2026-11-05 状态**：GUI 侧的「在 pane 里渲染同一个面板」随 zetawork 暂挂；`termide`/`zetaide`
-这条发布线独立（`.github/workflows/ide-publish.yml`），本项继续，已落地部分为
-`termide/crates/panel-ide/src/{formatters,notepad,ports,spell,board}.rs`。
-
-**方向修正**：早先"专业编辑器、**明确不含补全**"是**自研渲染层**的口径。现在改为**复用
-termide 的 Rust 编辑器核心**（`panel-editor` + `lsp` + `highlight` + `buffer`），只换渲染层
-（ratatui 网格 → egui blit）——LSP/补全/悬停/跳转/引用/重命名/诊断随核心一起来了；自研的
-玩具高亮退役。
-
-**形态**：新增复合面板 `termide/crates/panel-ide`，固定版式（不再自由拖拽）：
-
-```
-顶：文件标签条（多文件，＋ / ×）
-左：文件树（可切 Find 搜索）+ Git 更改 / 历史（纵向堆叠）
-右：编辑器（每个标签一个 panel-editor 实例）
-底：状态栏（Ln/Col、缩进、编码、EOL）
-```
-
-只有两条可拖动分割线（左栏宽度、左栏 Git 高度），其余固定。**TUI 与 GUI 渲染同一个面板**
-（GUI 走 `Panel::render` → `Buffer` → blit，与终端面板同一手法）。
-
-**四批**：
-
-1. **标准页**：`panel-ide` 固定版式 + 标签条 + 文件树/编辑器接入；TUI 用一个 `PanelGroup`
-   装它，GUI 在 pane 里渲染它（TUI 编辑器同时接上 `LspManager`，去掉"本版未接语言服务"）。
-2. **Git 中心**：Changes（提交框/文件列表/暂存）、History 分页（Load older）、分支列表 +
-   数量、**逐文件历史 + inline diff**（`panel-git-log` 的逐文件视角）。
-3. **Formatter 层**：保存/快捷键调外部格式化器（rustfmt / prettier / black / gofmt / stylua /
-   clang-format / shfmt），一个层 + 七条配置。
-4. **小工具**：JSON Viewer、TODO Scanner、Bookmarks、Notepad、Port Finder、Spell、
-   Color Picker。
-
-**不做**（只登记 Deferred Queue）：Vim/Emacs 兼容层、Docker Manager、Go Test Runner（我们不写
-Go）、cheat-sheet/http-client 类玩具。**PDF** 已落地为 GUI 页（1.4.0，见 Shipped；TUI 永不渲染，
-已由 `zeta-main` 的 `the_workbench_never_renders_a_pdf` 钉住）。
-
-参考物：`temp/ttt`（TTT 上游原版，`github.com/eugenioenko/ttt`）的形态与
-`community-plugins.json`（45 条 = 24 `lsp-*` + 7 `formatter-*` + 14 功能插件）。
+The `termide/` snapshot provides the reference UI and editor behaviors for the
+embedded IDE. Its `panel-ide` page combines tabs, file tree, Git changes and
+history, inline diff and the editor. Include formatters, diagnostics and
+navigation, TODO/bookmarks, board, terminal, JSON, notepad, ports, spelling and
+color helpers in the capability inventory. Check the actual shipped entry and
+shortcuts when mapping these features to an embedded surface. See
+`termide/VENDOR.md` for the separately packaged `zetaide` and editor payload.
 
 ### P0 — Cross-client provenance (last open item of the deleted Web workbench plan)
 
@@ -302,11 +462,11 @@ the locked design/typography/port-boundary contracts; the full spec lived in the
 now-deleted `document/webui-desktop-overhaul-plan.md` §14. Its desktop half is
 moot since `desktop/` is paused (2026-11-05). One item remains open:
 
-- **Cross-client provenance (item 4)**: session/run provenance must record the
-  initiating client — `cli`, `web`, `desktop`, or non-interactive `automation`
-  — rather than letting another UI infer it from a cwd or URL (no
-  `initiatedBy`/`clientKind` field exists yet). Define it as durable metadata
-  or a compatible event before adding presentation badges.
+- **Cross-client provenance (item 4)**: **DONE 2026-12-07.** The durable field
+  is `client` on the session header/run record (`session/session-client.ts`);
+  there is intentionally no parallel `initiatedBy`/`clientKind` authority.
+  REQ-050 is `VERIFIED`. Presentation badges are a separate, optional UI task
+  and must not reopen the storage contract.
 
 ### P0 — Compaction as a service (not a command)
 
@@ -317,10 +477,11 @@ and a dedicated **compaction agent** produces the summary
 streaming compaction in `packages/agent/src/compaction/` but the same
 service/agent split is not complete.
 
-- **Status**: the shared manual/auto pipeline and the session `promptCacheKey`
-  reuse are done (`session-maintenance.ts`, `compaction-v2-streaming.ts`).
-- **Remaining acceptance**: a dedicated compaction agent split, and granular
-  per-phase progress events (today only `auto_compaction_start`/`_end`).
+- **Status 2026-12-07: DONE.** The shared manual/auto pipeline and the session
+  `promptCacheKey` reuse are in `session-maintenance.ts` and
+  `compaction-v2-streaming.ts`; the dedicated-compaction-agent and per-phase
+  progress work is recorded as REQ-051 `VERIFIED` (`compaction-service.test.ts`,
+  8/8). Do not reopen this as a new service design.
 
 ### P1 — Migrate OpenCode's official commands (all three categories)
 
@@ -386,6 +547,11 @@ decision. Right-size Zeta's tool schemas and consider two-phase selection.
 
 ### P1 — Agent-authored plugins / page-host protocol（2026-11-02）
 
+**2026-12-07 status:** core is implemented and shipped in-tree:
+`extensibility/plugins/dev/` (scaffold/validate/load/reload/promote/export),
+`plugin_manager`, `/api/agent-pages`, `docs/agent-pages.md`. Remaining work is
+acceptance evidence and any page-protocol gaps, not a new lifecycle design.
+
 让 agent 在不改仓库源码的前提下创建、验证、加载、提升自己的插件，并给
 HTML 页面定一个版本化宿主协议。设计见
 [`document/agent-authored-plugins.md`](./agent-authored-plugins.md)。
@@ -411,6 +577,12 @@ HTML 页面定一个版本化宿主协议。设计见
   可用；HTML 页面能 `callTool` 并拿到结果。
 
 ### P1 — Super agent rooms / resident agents / contacts UI（2026-11-03）
+
+**2026-12-07 status:** the Room primitive is implemented:
+`packages/coding-agent/src/rooms/` (context/db/delivery/resident/service/
+transport/types) and `local_room_*` tools. REQ-070 is `VERIFIED`; only the
+contacts/UI and any delivery hardening remain. The old “all-tree zero
+`SuperRoom`/`RepoRoom`” note is superseded.
 
 把“用户 ↔ 多个仓库主代理 ↔ 各自团队/子代理”做成 Room 原语，实验性、默认关闭。
 设计见 [`document/super-agent-rooms.md`](./super-agent-rooms.md)。
@@ -439,6 +611,10 @@ PR #233/#234）。11-05 裁决暂停的是 `@linxiraos/main` 这条**包线**，
   暂挂后它停止自动发布，恢复时以「宿主」为语义重新实现 `bin`，不要在新包名下重开第二条线。
 
 ### P1 — Context learning modes: sliding windows / window batch（2026-11-03）
+
+**2026-12-07 status:** implemented and verified (REQ-056; five
+`window-learning` test suites). The design below is the contract, not a new
+implementation task.
 
 明确滑动窗口压缩与 memory/taste/tracking 的频率、成本、作用域，并设计可选的
 窗口批处理。设计见 [`document/context-learning-modes.md`](./context-learning-modes.md)。
@@ -479,6 +655,10 @@ PR #233/#234）。11-05 裁决暂停的是 `@linxiraos/main` 这条**包线**，
 
 ### P1 — Context-file and prompt hot updates (agent-doc awareness)
 
+**2026-12-07 status:** implemented in `session/context-reload.ts` with
+`agent-session-context-file-reload.test.ts`; prompt rebuild and prompt-cache
+invalidation remain the contract. No new watcher design is needed.
+
 Today the session system prompt is a signature-driven snapshot
 (`session-tools.ts`): active tool names, tool labels/descriptions, MCP
 projection, and MCP instruction text form a signature, and the prompt is only
@@ -498,6 +678,10 @@ other trigger rebuilds the prompt.
 
 ### P3 — Compaction fidelity (QA detail retention)
 
+**2026-12-07 status:** implemented and verified (REQ-058; `compaction-service`
+suite 8/8). The regression corpus remains useful, but this is not an open
+design task.
+
 Compacted summaries lose specifics that later turns need. Design distillation
 with the tracking document as the durable store, so compaction never
 singlesources context that must survive long sessions.
@@ -509,6 +693,11 @@ singlesources context that must survive long sessions.
 * ~~P1 — pi-vcs restage race: apply-to-index silently no-ops for new files~~ 已解决：restage race 已修复，`issue-966-repro.test.ts` 隔离解除（文件内已无 skip，恢复为守卫）。
 
 ### P1 — Memory stability track (Windows OOM / render retention)
+
+**2026-12-07 status:** the `memoryPressure` shed hook is implemented
+(`task/memory-shed.ts`, REQ-063 `VERIFIED`); the profiling harness exists
+(REQ-062). The remaining concrete item in this repo is `bun.lock` v1 → v2;
+desktop-side memory visibility stays owner-held with `desktop/`.
 
 Background: v18-era Windows crashes — the process commits 64–72 GB until the
 system commit limit breaks, then whichever native thread allocates first
@@ -551,7 +740,13 @@ The v18.1.10 sync has merged (PR #8) and rides the 1.1.9 release; everything
 lands as Zeta overlay commits on that baseline, except item 1, which is
 build-infra and can land independently.
 
-### P0 — LSP memory discipline & multi-language server strategy (zetawork prerequisite)
+### P0 — LSP memory discipline & multi-language server strategy
+
+The agent LSP path (`lsp/client.ts`, `lsp/config.ts`) has idle eviction and
+idle-file closing. The TermIDE `LspManager` manages servers per language and
+workspace and handles crash notifications and restarts. The IDE integration
+must pick its LSP owner and cover duplicate-server prevention, idle teardown
+and resource limits before wider rollout.
 
 User ruling (2026-10-15): **this must be optimised — it is a high-level roadmap
 goal, not a nice-to-have.** Once the IDE/workbench is real, LSP servers are
@@ -721,11 +916,11 @@ protocols and auth flows.
 
 - **Terminal：Wave Apache-2.0 fork（2026-11-23 导入，ADR-0097 / REQ-149）**：
   `terminal/` 已导入 Wave `0.14.5` 快照（上游 `9f1c967`），保留 `LICENSE`/`NOTICE`。
-  当前阶段不进入根 workspace、CI、release、npm 或安装包；也不向 Wave 上游提交任何
-  Zeta 专属 issue/PR。后续按序做：① 替换资源/名称/logo；② 建立显式 zh-CN 文案目录；
-  ③ 接独立 lockfile、CI、构建和独立 tag（`zeta-terminal-v*`）。完成①前 `terminal/`
-  继续从品牌扫描排除，完成③前不进入任何发布链。等 OMP v19.1 CI 与 v19.1.1
-  快同步验证完成后再开工。组件 tag 拆分见 ADR-0098。
+  资源/名称/logo、zh-CN 文案和独立 lockfile/CI/构建/tag 已落地：
+  `.github/workflows/terminal-ci.yml`、`terminal-release.yml`、`zeta-terminal-v*`。
+  当前主线不再是“是否进入发布链”，而是 **MyGo 原生前端迁移 P0–P6**（见
+  “Current execution plan”）；仍不向 Wave 上游提交 Zeta 专属 issue/PR。组件 tag
+  拆分见 ADR-0098。
 
 - **Attach 会话生命周期命令仍在 replica 上执行（2026-10-22 登记）**：附着 TUI 的控制面
   已走 RPC WebSocket（prompt/steer/follow-up/abort、对话框、plan_approve、模型/思考/
@@ -940,17 +1135,12 @@ protocols and auth flows.
   PI 内核**不换**。本队列登记三项:①**自建完整统一后端**(opencode 2.0 形态:全机
   daemon + 固定端口 + HTTP/SSE + 服务发现)——押后,启动时再评估;②**跟进 omp² /
   pi-durable**——两者均未发布(omp² `omp2` 分支仍 pre-release,pi-durable 为
-  Experimental 且无网络外壳),等上游稳定后再评估对接;③**档 1 反向 cherry-pick
-  候选清单**——方向已定(保留为候选,量级 8–20 agent-日),但具体挑哪些能力待裁断,
-  开工时从本队列移入执行计划。
+  Experimental 且无网络外壳),等上游稳定后再评估对接;③**档 1 候选清单**留作历史参考。
+  只有明确点名的独立行为可按 ADR-0115 重新审查。
 
-- **pi 0.61.1 → v1.2.0「选择性拉取」冲突面登记(2026-10-13 用户裁决:本轮不开工,只列清单与路线图)**:接续上条 ③,
-  本条把「挑哪些能力」的冲突面与候选清单完整登记下来,便于将来开工时直接移入执行计划。历史同步点
-  `b21b42d0`(= pi 0.61.1,2026-03-22),对照面 pi `v1.2.0` = `06a4669355`(2026-10-12),欠账
-  `git rev-list --count b21b42d0..pi-v1.2.0` = **3,562 commits / 95 个版本条目 / +352,211 −91,355 行**
-  (其中 `packages/` 1,874 文件 / +335,563 / −84,041)。
-  **可行性结论**:差异化拉取**能做且是唯一可行形态**,但它只吃下 pi 这半年增量的「表层能力」,pi 1.2.0 的
-  「架构增量」拿不动。分桶(110 个细粒度评估项):我方已覆盖 23%、可直接取 26%、需适配 38%、不可取 13%
+- **历史审计：Pi 0.61.1 → v1.2.0 冲突面（2026-10-13）**：比较了
+  `b21b42d0`（Pi 0.61.1）与 `v1.2.0`（`06a4669355`）。原「选择性拉取」方案已失效，
+  数量只记录当时审计。原分桶共 110 项：已覆盖 23%、可直接取 26%、需适配 38%、不可取 13%
   ——按条目约 **60–65% 可落地**;按代码量约 **40–55% 落在不可取侧**(pi 7 个新系统层包 105,267 行 + 内核重写块)
   `[推断]`。**最大障碍 = 三处契约层分叉**:①会话数据模型(pi 的 lane-based `Session` v4 / `SessionRepo` /
   `TranscriptContext` / `finishTurn` / `ContextEditEntry` 在我方全库 0 命中,我们只有 `SessionStorage` 接缝);
@@ -958,11 +1148,8 @@ protocols and auth flows.
   `exposure`/`namespace`/`reachesTools` ↔ 我们 `hidden`/`loadMode`/`approval`);③pi 的系统层新包中
   `chord`(chord2 宿主运行时)/`durable`/`env` 形成自闭合依赖链,且 `durable`(63,985 行)与我们
   `session/`+`compaction` 正面重叠。
-  **取法(硬约束)**:不 merge —— `git merge pi-v1.2.0` 已实测不可行(201 冲突文件 / 1,263 冲突块 /
-  98.7% 真语义);真实冲突面只有 **168 个同名文件(`src/` 生产码 62 个**,pi 78,239 行 vs 我们 148,510 行),
-  一律走 `port/pi/<scope>` 分支 cherry-pick。本仓库已有 24–25 次同类 port 提交先例,最近一次为
-  `7fb18faf4c6`「backported pi-mono changes (1feccfed..b21b42d0)」;门禁沿用
-  `scripts/check-merge-lineage.ts` 与 `document/merge-playbook.md`。
+  当时的合并实验记录 201 个冲突文件与 1,263 个冲突块。同名文件 168 个，生产源码 62 个。
+  本记录只用于理解分叉。现行受理规则见 [ADR-0115](adr/0115-upstream-reference-manual-implementation.md)。
   **取证产物(本地,`temp/` 不随仓库发布)**:`temp/.omp-tmp/pi-pull-surface-report.md`(完整报告,含分组
   热力表、同名文件榜、复现命令)与 `temp/.omp-tmp/pi-pull-surface-summary.md`。
 
@@ -1228,25 +1415,24 @@ protocols and auth flows.
   来源快照：<https://frontierharness.org/live>；原始长条目已归档于
   `~/.zeta/parked-evidence/2026-11-17/main-consolidation/worktrees/toolcall-deferred-1400eb09/tracked.patch`。
 
-## Version and release gate (2026-11-27)
+## Version and release gate (2026-12-07)
 
-- The next patch is **1.5.16**. 1.6.0 is explicitly gated on both TSP
-  acceptance gates in [`tsp-acceptance.md`](./tsp-acceptance.md): ANSI/TSP
-  selectable rendering in Zeta Terminal, and zetacode rendered correctly inside
-  upstream Tern.
-- Until Gate A and Gate B both pass on real builds, no 1.6.0 release is made,
-  regardless of other feature readiness.
-- In 1.6.0, rename the CI job `Lint, type check & web build` to
-  `Lint, type check & static gates` and update branch protection with it. The
-  web build part has been retired since ADR-0100.
+- The current release line is **1.5.x**. The `zetacode` manifest is **1.5.23**.
+  For the next patch, pin the verified source, changelog and release notes and
+  check the component's actual Linux/Windows and npm/GitHub artifacts.
+- **1.6.0** is the owner-confirmed TSP quality release. Its evidence is the
+  current Linux and Windows packaged Zeta Terminal matrix and a separate open
+  SDK/wire check, with TUI/TSP selection, input and reconnect covered. See
+  [TSP acceptance](./tsp-acceptance.md) and [release policy](./release.md#ci-and-release).
+- The root `check` job is **Lint & type check**. It runs the release guards and
+  ordinary-run workspace checks without building the retired renderer. See
+  [the workflow](../.github/workflows/ci.yml).
 
 ## Notes
 
-- Everything here must land as Zeta-branded overlay/brand commits after
-  release merges, never inside the sync tree.
-- `document/upstream-sync.md` records the release-baseline ledger; this document
-  is the product-side counterpart.
-- Re-check upstream for competing roadmaps before each priority starts.
+- Implement product work and eligible upstream behavior in Zeta-owned files
+  with Zeta tests. `document/upstream-sync.md` records historic integration
+  baselines. `document/upstream-manual-implementations.md` records current intake.
 - **2026-11-05 审计记录（删掉的条目及其理由；roadmap 只留未建计划）**：
   - **被新裁决取代**：2026-10-15/16「`zetawork` 是唯一桌面应用」两段裁决整段删除 —— 由 2026-11-05
     渲染器裁决取代（zetawork / desktop 暂挂，渲染器 `web-app/`，`packages/coding-agent/src/server/studio-web-app.ts`）。

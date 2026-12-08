@@ -1,3 +1,7 @@
+---
+description: 复现并修复指定的 GitHub 问题
+---
+
 # Fix Issues Command
 
 Diagnose, reproduce, then fix reproducible open GitHub issues in parallel: one clean worktree/issue; symlink build artifacts to avoid rebuilds.

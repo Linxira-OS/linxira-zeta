@@ -7,6 +7,7 @@ import * as autoThinkingClassifier from "@linxiraos/zeta/auto-thinking/classifie
 import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
 import { formatModelStringWithRouting, parseModelPattern } from "@linxiraos/zeta/config/model-resolver";
 import { type RawSettings, Settings } from "@linxiraos/zeta/config/settings";
+import { currentLanguage, setLanguage } from "../../../src/i18n";
 import { SelectorController } from "@linxiraos/zeta/modes/controllers/selector-controller";
 import { SecretObfuscator } from "@linxiraos/zeta/secrets";
 import { AgentSession } from "@linxiraos/zeta/session/agent-session";
@@ -59,7 +60,7 @@ describe("SelectorController model selector writes", () => {
 		settings: Settings,
 		initial: Model,
 		scope?: Pick<AgentSessionConfig, "scopedModels" | "scopedModelsFromSettings">,
-	): { controller: SelectorController; showError: () => unknown } {
+	): { controller: SelectorController; showError: () => unknown; showStatus: () => unknown } {
 		const live = new AgentSession({
 			agent: new Agent({ initialState: { model: initial, systemPrompt: ["Test"], tools: [], messages: [] } }),
 			sessionManager: SessionManager.inMemory(),
@@ -70,6 +71,7 @@ describe("SelectorController model selector writes", () => {
 		});
 		session = live;
 		const showError = vi.fn();
+		const showStatus = vi.fn();
 		const focused = signal<UiNode | null>(null);
 		const ctx = {
 			session: live,
@@ -86,12 +88,12 @@ describe("SelectorController model selector writes", () => {
 			statusLine: { refresh: () => {} },
 			updateEditorBorderColor: () => {},
 			showModelCycleTrack: () => {},
-			showStatus: () => {},
+			showStatus,
 			showWarning: () => {},
 			showError,
 		} as unknown as InteractiveModeContext;
 		const controller = new SelectorController(ctx);
-		return { controller, showError };
+		return { controller, showError, showStatus };
 	}
 
 	function openModelHub(controller: SelectorController): modelHubModule.ModelHubProps["callbacks"] {
@@ -277,12 +279,20 @@ describe("SelectorController model selector writes", () => {
 		);
 		const settings = await Settings.init({ agentDir: tempDir.join("agent"), cwd: tempDir.path() });
 		const sonnet = model("claude-sonnet-4-5");
-		const { controller, showError } = start(settings, sonnet, {
+		const { controller, showError, showStatus } = start(settings, sonnet, {
 			scopedModels: [{ model: sonnet }],
 			scopedModelsFromSettings: true,
 		});
 
-		await openModelHub(controller).onUnassign("default");
+		const originalLanguage = currentLanguage();
+		try {
+			setLanguage("zh");
+			await openModelHub(controller).onUnassign("default");
+			expect(showStatus).toHaveBeenCalledWith("已清除「默认」角色，将自动选择模型");
+			expect(showStatus).toHaveBeenCalledWith("默认模型：anthropic/claude-opus-4-5");
+		} finally {
+			setLanguage(originalLanguage);
+		}
 
 		expect(showError).not.toHaveBeenCalled();
 		expect(session?.model?.id).toBe("claude-opus-4-5");

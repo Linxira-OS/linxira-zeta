@@ -1,16 +1,16 @@
+import * as fsSync from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { getProjectTrackingDir } from "@linxiraos/pi-utils";
+import { getProjectTrackingDir, isFullyQualifiedPath } from "@linxiraos/pi-utils";
 import type { Settings } from "../config/settings";
 import { handleDesignCommand } from "../design/command";
-import { createActiveTeamHubSource } from "../vibe/team-hub-data";
-import { cfgLanguage } from "../zeta-settings";
-import { cfgSessionTimeInjectEvery, cfgTrackingEnabled } from "../tools/settings";
 import { currentLanguage, LANGUAGE_TAGS, languageLabel, M, setLanguage, type ZetaLanguage } from "../i18n";
+import { resolveStdioSpawnCommand } from "../mcp/transports/stdio";
 import indexTemplate from "../prompts/tracking/index-template.md" with { type: "text" };
 import { TRACKING_TOGGLE_NOTICE_TYPE } from "../session/todo-tracker";
 import { readTrackingActionRows } from "../tools/tracking-actions-log";
 import type { TrackingStatus } from "../tools/tracking";
+import { cfgSessionTimeInjectEvery, cfgTrackingEnabled } from "../tools/settings";
 import {
 	activeModeId,
 	buildDynamicToolNotice,
@@ -20,8 +20,12 @@ import {
 	isDynamicToolEnabled,
 	toggleDynamicTool,
 } from "../tools/dynamic-tools";
+import { discoverBin } from "../utils/bin-discovery";
+import { createActiveTeamHubSource } from "../vibe/team-hub-data";
+import { cfgLanguage } from "../zeta-settings";
+import { restoreDetachedDraft } from "./helpers/draft";
 import { commandConsumed, usage } from "./helpers/parse";
-import type { ParsedSlashCommand, SlashCommandSpec } from "./types";
+import type { ParsedSlashCommand, SlashCommandSpec, TuiSlashCommandRuntime } from "./types";
 
 /**
  * Zeta-originated slash commands.
@@ -32,6 +36,25 @@ import type { ParsedSlashCommand, SlashCommandSpec } from "./types";
  */
 
 export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
+	{
+		name: "ide",
+		description: () => M.cmdIde,
+		inlineHint: "[file[:line[:col]]]",
+		allowArgs: true,
+		handleTui: (command, runtime) => {
+			const args = ["--ide", "--no-restore"];
+			if (command.args) args.push("--", command.args);
+			return openInZetaIde(command, runtime, args);
+		},
+	},
+	{
+		name: "markdown",
+		description: () => M.cmdMarkdown,
+		inlineHint: "<file>",
+		allowArgs: true,
+		handleTui: (command, runtime) =>
+			openInZetaIde(command, runtime, command.args ? [`--view-markdown=${command.args}`] : []),
+	},
 	{
 		name: "design",
 		description: () => M.cmdDesign,
@@ -319,6 +342,63 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		},
 	},
 ];
+
+const ideHandoffs = new WeakSet<TuiSlashCommandRuntime["ctx"]>();
+
+async function openInZetaIde(
+	parsed: ParsedSlashCommand,
+	runtime: TuiSlashCommandRuntime,
+	args: string[],
+): Promise<void> {
+	const { ctx, input } = runtime;
+	if (input?.images?.length || input?.imageLinks?.length) {
+		restoreDetachedDraft(ctx.composer, parsed.text, input.images, input.imageLinks);
+		ctx.showWarning(M.ideTextOnly);
+		return;
+	}
+	if (args.length === 0) {
+		ctx.showWarning(M.markdownUsage);
+		return;
+	}
+	if (ctx.backendAttach?.isLocal === false) {
+		ctx.showError(M.ideRemoteWorkspace);
+		return;
+	}
+	if (ideHandoffs.has(ctx)) {
+		ctx.showWarning(M.ideHandoffActive);
+		return;
+	}
+	const cwd = ctx.sessionManager.getCwd();
+	const command = discoverBin(["zetaide"], {
+		exists: candidate => isFullyQualifiedPath(candidate) && fsSync.existsSync(candidate),
+	});
+	if (!command) {
+		ctx.showError(M.ideNotFound);
+		return;
+	}
+	ideHandoffs.add(ctx);
+	try {
+		const { cmd, windowsVerbatimArguments } = await resolveStdioSpawnCommand(
+			{ command, args },
+			{ cwd, env: process.env, platform: process.platform, hostHasInheritableConsole: true },
+		);
+		const exitCode = await ctx.suspend(
+			() =>
+				Bun.spawn(cmd, {
+					cwd,
+					stdin: "inherit",
+					stdout: "inherit",
+					stderr: "inherit",
+					windowsVerbatimArguments,
+				}).exited,
+		);
+		if (exitCode !== 0) ctx.showError(M.ideChildExitFmt.replace("%s", String(exitCode)));
+	} catch (error) {
+		ctx.showError(M.ideLaunchFailedFmt.replace("%s", () => (error instanceof Error ? error.message : String(error))));
+	} finally {
+		ideHandoffs.delete(ctx);
+	}
+}
 
 /** Operator text plus the optional model notice for one `/tracking` invocation. */
 interface TrackingCommandOutcome {

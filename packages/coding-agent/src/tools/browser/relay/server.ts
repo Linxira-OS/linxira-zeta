@@ -5,12 +5,12 @@
  * any puppeteer client) can connect with a plain `browserURL`:
  * - `GET /json/version` → 200 with `webSocketDebuggerUrl` once an extension
  *   said hello, 503 with a {@link RelayUnavailableInfo} body before that. Both
- *   name this server's `ompRelayInstance`, which tells a restarted relay apart.
+ *   name this server's `zetaRelayInstance`, which tells a restarted relay apart.
  * - `GET /json` / `/json/list` → attachable page targets (debugging aid).
  * - `WS /cdp` → downstream CDP clients (puppeteer); an zetacode tab worker adds `?claim=<targetId>` for the tab it drives.
  * - `WS /ext` → extension links of other browsers, forwarded by their own native hosts (`native-host.ts`); the
  *   browser whose host runs this server links in-process through {@link RelayServer.bridge}.
- * - `POST /omp/extensions/recheck`, `POST /omp/relay/restart` → install-sync and upgrade hooks for the zetacode CLI.
+ * - `POST /zeta/extensions/recheck`, `POST /zeta/relay/restart` → install-sync and upgrade hooks for the zetacode CLI.
  *
  * Binds loopback only: anything that can reach this port can drive the
  * user's logged-in browser.
@@ -31,7 +31,7 @@ export interface RelayServerOptions {
 	/** Work Studio managed-relay control channel. */
 	studio?: { token: string; control(mode: "agent" | "human"): Promise<void> };
 	/**
-	 * A `POST /omp/relay/restart` from zetacode `version`; `idleOnly` asks only when no CDP client is connected. Returns
+	 * A `POST /zeta/relay/restart` from zetacode `version`; `idleOnly` asks only when no CDP client is connected. Returns
 	 * whether the server is going away; absent, every restart is refused.
 	 */
 	onRestart?(request: { version: string; idleOnly: boolean }): boolean;
@@ -47,13 +47,13 @@ const EXTENSION_ORIGIN = /^chrome-extension:\/\/([a-p]{32})$/;
 
 /** Body of the 503 `/json/version` answer while no extension is connected. */
 export interface RelayUnavailableInfo {
-	/** Version of the OMP binary serving this relay. */
-	ompRelayVersion: string;
+	/** Version of the zetacode binary serving this relay. */
+	zetaRelayVersion: string;
 	/** Random id of this server, fixed for its life. */
-	ompRelayInstance: string;
+	zetaRelayInstance: string;
 	error: string;
 	/** Downstream CDP clients connected to this relay. */
-	ompRelayCdpClients: number;
+	zetaRelayCdpClients: number;
 }
 
 /** A running relay server. */
@@ -199,16 +199,16 @@ export function startRelayServer(opts: RelayServerOptions): RelayServer {
 			if (path === "/json/version") {
 				if (!bridge.ready) {
 					const info: RelayUnavailableInfo = {
-						ompRelayVersion: VERSION,
-						ompRelayInstance: instance,
+						zetaRelayVersion: VERSION,
+						zetaRelayInstance: instance,
 						error: "relay extension is not connected",
-						ompRelayCdpClients: bridge.cdpClientCount,
+						zetaRelayCdpClients: bridge.cdpClientCount,
 					};
 					return Response.json(info, { status: 503 });
 				}
 				return Response.json({
 					...bridge.versionInfo(`ws://${host}${prefix}/cdp`),
-					ompRelayInstance: instance,
+					zetaRelayInstance: instance,
 				});
 			}
 			if (path === "/json" || path === "/json/list") {

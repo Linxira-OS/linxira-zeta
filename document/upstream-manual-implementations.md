@@ -157,6 +157,146 @@ Terminal + Linux suite, not the protocol alone.
 - [#354](https://github.com/Linxira-OS/linxira-zeta/issues/354) manual 19.4 provider/auth/native intake
 - [#355](https://github.com/Linxira-OS/linxira-zeta/issues/355) `/cd` must switch workspace/session, not move the transcript
 
+## Post-19.3 audit — 2026-12-07
+
+Method: read-only source/changelog comparison. The exact baseline is
+`temp/omp-19.3/` (OMP v19.3.0); the post-freeze references are
+`temp/omp-v19.4.0.md` … `temp/omp-v19.4.5.md`, `temp/omp-19.4-notes.md`,
+`temp/pr22033.diff`, and the v19.4.7 `#21789` row above. `temp/headfmt` is
+**not** a post-19.3 upstream snapshot (it is Zeta-branded v18.22/19.2), so it
+was not used as the post-freeze source. v19.4.6–v19.4.8 release notes were read
+on 2026-12-07; package-level changelog text for 19.4.6/7 remains partial. This
+audit ran source/test inspection only.
+
+### Implemented in Zeta but not recorded above
+
+These are present in Zeta source/tests; their absence from the ledger is a
+provenance-recording gap, not a missing behavior.
+
+| Upstream locator | Zeta evidence | Status |
+|---|---|---|
+| v19.4.0 `#20993` | `packages/agent/src/compaction/{entries,compaction}.ts`; `compact-reset-boundary.test.ts` — pre-`/clear` turns do not resurrect | implemented |
+| v19.4.0 `#20342` | `agent-session-remote-compaction-switch.test.ts`; `session-context.ts` / `session-maintenance.ts` replay history behind the opaque payload | implemented |
+| v19.4.0 `#20602` | `sqlite-credential-store.ts` `credentialDataMatches`; `remote-auth-store.test.ts` CAS/self-lease case | implemented |
+| v19.4.0 `#21056`/`#21062` | `utils/program-resume-token.ts`, `cli.ts`; `program-resume.test.ts` OSC7577 token capture/scrub | implemented |
+| v19.4.0 `#18709` | `tools/bash.ts` `redactPersistedShellTrace`; `bash-failure-result.test.ts` | implemented (test coverage thin) |
+| v19.4.0 `#20410` / v19.4.4 `#21437` | `modes/rpc/rpc-frame.ts`, `rpc-input.ts`, `rpc-output.ts`; malformed-input/output tests | implemented |
+| v19.4.4 `#21689` | `packages/ai/src/error/flags.ts` `EPROTO`/TLS transient classification | implemented (source only) |
+| v19.4.3 `#21053`/`#21699` | `mcp-host/upstream-http.test.ts` handshake fallback and id-less legacy stream | implemented |
+| v19.4.2 `#21130` | `mcp/client.ts`, `manager.ts`; `mcp-resource-templates-missing.test.ts` | implemented |
+| v19.4.2 `#21518` | `task/output-manager.ts`; `task/output-manager.test.ts` reserved ids/device names | implemented |
+| v19.4.5 `#21839`, v19.4.0 `#20619` | `auth/blocks.ts`, `auth/usage-cache.ts`, `auth/resets.ts`; `auth-storage-claude-reset.test.ts` | implemented |
+| v19.4.2 `#21361` | `debug/report-bundle.ts`; `report-bundle-artifact-cache.test.ts` | implemented |
+| v19.4.0 `#20740` | `session-manager.ts` `#adoptForeignEntries`; `session-manager-atomic-rewrite-race.test.ts` | implemented |
+| v19.4.0 `#16144` | `packages/utils/src/sqlite.ts` salvage; `utils/test/sqlite.test.ts` | implemented |
+| v19.4.0 `#21127` | `utils/dirs.ts`, `session/session-paths.ts`; 8.3-specific case absent | implemented (test gap) |
+| v19.4.1 `#16084` | `packages/ai/src/auth/usage.ts` probes the key inference sends | implemented |
+| v19.4.0 `#17968` | `sqlite-credential-store.ts` busy handler before DDL, `BEGIN IMMEDIATE`; still `CREATE TABLE IF NOT EXISTS` on open | implemented (partial) |
+| v19.4.0 `#19236` | `auth-broker/remote-store.ts` retry/backoff/long-poll; startup with no cache still fail-closed | implemented (startup caveat) |
+| v19.4.1 `#21184` | `utils/retry-after.ts` `Date.parse`; asctime-without-zone untested | partial |
+| v19.4.0 `#20906` | Zeta's `session/messages.ts` replaces missing images in the replay view, not the journal. `agent-session-resume.test.ts` resumes a persisted turn and retains the readable image; `session-messages.test.ts` exercises tool and native replay. | implemented |
+| v19.4.0 `#21119` | Zeta edits the locked YAML source and verifies the result with Bun before saving. `settings-noop-saves.test.ts` covers comments, CRLF, disjoint external edits, project model roles and an unsafe anchor edit that leaves the file untouched. See [ADR-0118](adr/0118-preserve-settings-yaml-comments.md). | implemented |
+
+### Missing / unverified in allowed lanes
+
+| Priority | Upstream locator | Behavior | Zeta gap | Status |
+|---|---|---|---|---|
+| **P1** | v19.4.0 `#20617` | Replayed Responses history drops output-only `created_by` | `packages/ai/src/utils.ts` sanitizer deletes internal metadata/id but not `created_by` | **MISSING** |
+| **P1** | v19.4.0 `#20815` | `auth-gateway` passes structured `response_format` or rejects with 400 | `auth-gateway/server.ts` logs and drops `responseFormat` | **MISSING** |
+| **P1** | v19.4.2 `#21268` | Sessions without an agent id must not see other agents' evicted jobs | `getEvictedJob(s)` treats undefined owner as unrestricted. The `proc://` and `wait` callers can pass an absent ID. Verify which records are reachable across sessions. | **UNVERIFIED** |
+| **P1** | v19.4.3 `#18250` | Native output stream stopping early reports `outputIncomplete` + notice | No `outputIncomplete` field in shell/native/TS paths | **UNVERIFIED** |
+| **P2** | v19.4.7 `#22033` | ACP `session/list` hides never-prompted stubs and `close` drops them | `isEmptySession` and `dropOnCloseIfEmpty` exist outside the ACP list/close flow | **MISSING** |
+| **P2** | v19.4.0 `#21102` | Check publish freshness before staging a large temp transcript | `session-storage.ts` always stages before the in-lock size check | **MISSING / PARTIAL** |
+| **P2** | v19.4.0 `#21004`/`#20999` | Snapcompact tolerates a small missing-glyph ratio / Nerd Font icons | `snapcompact.ts` returns `unrenderableRatio: 1` and falls back to text | **MISSING** |
+| **P2** | v19.4.2 `#21366` | Switching a snapcompacted session to a text-only model preserves recent instructions | text archive path exists; no switch-preservation test | **UNVERIFIED** |
+| **P2** | v19.4.4 `#21739` | Restored subagent `yield` reaches parent once | restore registers under the same id; no dedupe coverage found | **UNVERIFIED** |
+| **P2** | v19.4.4 `#21806` | Advisor-restarted kept-alive subagent delivers its revised result | no dedicated test found | **UNVERIFIED** |
+| **P2** | v19.4.4 `#21748` | Bash children do not inherit restart-supervisor IPC (`NODE_CHANNEL_FD`) | no env scrub found | **UNVERIFIED** |
+| **P2** | v19.4.2 `#21257` | `/restart` and OSC 7577 use the active cwd, not startup `--cwd` | `restartArgv` keeps `--cwd`; OSC sends cwd separately | **UNVERIFIED** |
+| **N/A** | v19.4.x `#21756`/`#21656`/`#21332` | Claude Code diagnostics / thinking probes / Kiro effort | 19.4-only features absent from the 19.3 runtime | **N/A** |
+
+### Genuinely worth watching
+
+1. **`#20906` blob placeholders** — implemented in the replay view; verify packaged session recovery separately.
+2. **`#21119` YAML comment preservation** — implemented for settings saves; unsupported source edits fail without rewriting the file.
+3. **`#20617` Responses replay metadata** — recurring Azure/Codex replay-rejection class.
+4. **`#21268` evicted-job ownership** — check `proc://` and `wait` in two test sessions.
+5. **`#22033` ACP empty-session lifecycle** — close a never-prompted session and verify it disappears from the list while prompted sessions remain.
+6. **`#17968` SQLite schema under contention** — Zeta mitigates the lock but still runs DDL on open.
+7. **`#19236` auth-broker recovery** — startup without cache remains fail-closed.
+8. **Subsequent release notes** — v19.4.6–v19.4.8 are now covered; re-read the
+   next tag before the following intake pass.
+
+No upstream fetch, merge, cherry-pick, apply, or file copy was performed.
+
+## 19.4.6–19.4.8 intake — 2026-12-07
+
+Release references read from the GitHub release pages:
+
+- v19.4.6 — `e8c0917` (2026-12-06)
+- v19.4.7 — `b9b6b55` (2026-12-06)
+- v19.4.8 — `72d16a4` (2026-12-07)
+
+Only allowed lanes are considered. Presentation-only fixes (Tern composer,
+What's New, row labels, terminal frames, resume key labels) and 19.4-only
+features (thinking probes, Claude Code diagnostics, Kiro effort) are excluded.
+
+### Already present, needs test evidence
+
+| Locator | Zeta evidence | Status |
+|---|---|---|
+| v19.4.8 `#21804` | `session/session-db-purge.ts`, `session-storage.test.ts`, `session-delete-purge-order.test.ts` | present; verify partial-failure ordering |
+| v19.4.8 `#21619` | `session/codex-session-store.ts` preserves imported `openaiRemoteCompaction` state and compaction/switch tests cover regular cases | Large encrypted payload save/reload in a Zeta session remains unverified. |
+| v19.4.8 `#21770`/`#21801` | `modes/rpc/rpc-mode.ts`, `rpc-client.ts` `promptResult`/`session_settled` | present; verify every prompt gets its own result on abort/queue removal |
+| v19.4.7 `#22005` | `task/speculative-launch.ts` aborts invalid, changed or unadopted launches | Exercise the parked-child case from `#22001`. |
+| v19.4.7 `#21939` | `config/inline-tool-descriptors-mode.ts`, `system-prompt.ts` (`{{toolInventory}}`) | Verify custom prompts without inventory keep wire descriptors. |
+
+### Missing / unverified — P0
+
+| Locator | Behavior | Zeta gap |
+|---|---|---|
+| v19.4.6 `#21953` | `SqliteAuthCredentialStore.unlock()`/`rekey()` must not hold the DB write lock while waiting on the OS credential vault | `unlock()` runs `BEGIN IMMEDIATE` around `loadCredentialCipher({create:true})`; `rekey()` runs `BEGIN IMMEDIATE` around `storeCredentialMasterKey()`; a keyring prompt can block every other start |
+| v19.4.7 `#21986` | Legacy memory banks with missing WAL sidecars remain recallable | `mnemopi/config.ts` skips a bank after a read-only probe error. Reproduce the missing-sidecar scenario separately. |
+| v19.4.8 `#21837` | One invalid `models.yml` entry must be reported/skipped without discarding valid providers/keys/headers | validation currently surfaces warnings; the whole-file discard path needs proof or a fix |
+| v19.4.8 `#22018` | Multiple `conflict://` writes in one message must preserve all resolutions; no-op resolves error | conflict tool has bulk/per-id resolution but no same-message ordering guarantee |
+| v19.4.8 `#21685` | A subagent's final `yield` must not cancel writes/other tool calls earlier in the same message | `task/executor.ts` has terminal-yield turn-stop; same-message cancellation is unverified |
+| v19.4.7 `#22001`/`#22005` | A discarded speculative launch leaves no parked child | Abort path exists. Exercise a batch with a child that parked before the finished call dropped it. |
+
+Earlier findings `#20906`, `#21119` and `#21268` remain in the post-19.3 table above.
+
+### Missing / unverified — P1/P2
+
+| Priority | Locator | Behavior | Zeta gap |
+|---|---|---|---|
+| P1 | v19.4.6 `#21933`, v19.4.8 `#21936` | `compat.signingEndpoint` must not send another model's unsigned thinking; Claude↔Cursor switch drops unsigned reasoning | `signingEndpoint` logic exists; cross-wire/unsigned cases unverified |
+| P1 | v19.4.7 `#21930` | pi-native gateway keeps gateway-listed models after restart from cache | model-registry has pi-native roster/cache; cold-cache path unverified |
+| P1 | v19.4.6 `#21885` | Failed Anthropic server-side compaction advances to the next method after one failure | method-order/retry exists; remote failure replay unverified |
+| P1 | v19.4.8 `#22023` | Codex quota/provider failure during background compaction triggers retry/fallback | background handoff failure path unverified |
+| P1 | v19.4.8 `#21811` | Failed session switch/reload keeps the active session lease | `sessionClaimed` exists; takeover path unverified |
+| P2 | v19.4.8 `#21793` | Tool-gating changes that keep the active tool set must not invalidate prompt cache | prompt signature/cache key unverified |
+| P2 | v19.4.8 `#22062` | JSON/RPC/ACP escape U+0085/U+2028/U+2029 in tool output | partial escaping exists; all three surfaces unverified |
+| P2 | v19.4.7 `#21926` | Eval compaction must not rewrite the whole session file to correct token count | eval-state note path unverified |
+| P2 | v19.4.8 `#21323` | `edit` over 4 MB must skip syntax checks/context instead of stalling | edit tool threshold unverified |
+| P2 | v19.4.8 `#22013`/`#22014`/`#22012` | Tool cards, bash results and edit sessions must release on transcript disposal | memory-retention path unverified |
+| P2 | v19.4.8 shell/native group | `pgrep -f` empty cmdline, `read -t` regular file, `BASH_FUNC` both spellings, Windows `rm` read-only, gVisor children, shell output/named-pipe retention, worktree clear | `crates/shell`/`crates/natives`; self-contained but lower user impact |
+
+### Parallel intake slices
+
+| Wave | Slice | Files / ownership | Items |
+|---|---|---|---|
+| 1 | **Auth/provider** | `packages/ai/src/auth/**`, `providers/anthropic*`, catalog and model registry as assigned | `#21953`, `#21933`/`#21936`, `#21930` |
+| 1 | **Session persistence** | `session/{blob-store,session-loader,session-db-purge}`, `utils/yaml-config`, `config/settings`, `mnemopi/config` | `#20906`, `#21119`, `#21804`, `#21986` |
+| 1 | **Task/subagent** | `task/**`, `async/job-manager`, `session/agent-session` job owner seams | `#21685`, `#22001`/`#22005`, `#21268`, `#21945`/`#21946`/`#21947` |
+| 1 | **Config/tools/ACP** | `config/model-*`, `tools/conflict-detect`, `modes/acp` | `#21837`, `#22018`, `#22033` |
+| 2 | **Compaction** | `agent/src/compaction/**`, `session-maintenance.ts`, `model-registry.ts` | `#21885`, `#22023`, `#21926`, `#21939` |
+| 2 | **RPC/JSON/memory** | `modes/rpc/**`, `utils/json*`, `session/**` disposal seams | `#21770`/`#21801` verify, `#22062`, `#22013`/`#22014`/`#22012`, `#21323` |
+| 2 | **Shell/native** | `crates/shell/**`, `crates/natives/**` | shell/native group above |
+
+Candidate waves have four slices and three slices respectively. Assign shared
+files (`session-maintenance.ts`, `agent-session.ts`, `model-registry.ts`) to
+one owner per wave. The main integrator schedules isolated Zeta worktrees and
+reviews their Zeta tests before integration.
+
 ## Freeze record
 
 - Baseline line: upstream **19.3.0** (`828ffec8b1250c7da95df78d6ce27857ae9a8df7`), merged into

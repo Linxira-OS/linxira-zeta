@@ -48,7 +48,7 @@ struct Cli {
     /// running — with every shell, LSP server and job inside it — after
     /// `Alt+D` or the terminal that started it is closed.
     #[cfg(unix)]
-    #[arg(short, long)]
+    #[arg(short, long, conflicts_with_all = ["ide", "view_markdown"])]
     detached: bool,
 
     /// With `--detached`: only start the instance and print its id, for
@@ -64,7 +64,7 @@ struct Cli {
         value_name = "ID",
         num_args = 0..=1,
         default_missing_value = "",
-        conflicts_with = "restore"
+        conflicts_with_all = ["restore", "ide", "view_markdown"]
     )]
     attach: Option<String>,
 
@@ -145,6 +145,18 @@ struct Cli {
     /// directory's project alone.
     #[arg(long, conflicts_with = "restore")]
     no_restore: bool,
+
+    /// Open the workspace in the IDE, optionally focusing one existing file.
+    #[arg(long, conflicts_with_all = ["restore", "headless", "diagnostics"])]
+    ide: bool,
+
+    /// Render one Markdown file without restoring or saving the project layout.
+    #[arg(
+        long,
+        value_name = "FILE",
+        conflicts_with_all = ["ide", "files", "restore", "headless", "diagnostics"]
+    )]
+    view_markdown: Option<std::path::PathBuf>,
 
     /// File(s) to open, optionally with a `file:line[:col]` position suffix.
     /// An existing directory becomes the project root. Given any file,
@@ -588,6 +600,18 @@ fn main() -> Result<()> {
     let invoke_cwd = std::env::current_dir()
         .unwrap_or_else(|_| dirs::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/")));
     let targets = termide_app::parse_positional_args(&cli.files, &invoke_cwd);
+    if cli.ide && (targets.len() > 1 || targets.iter().any(|target| !target.path.is_file())) {
+        anyhow::bail!("--ide accepts at most one existing file in the current workspace");
+    }
+    let markdown_path = if let Some(path) = &cli.view_markdown {
+        let path = invoke_cwd.join(path);
+        if !path.is_file() {
+            anyhow::bail!("Markdown file not found: {}", path.display());
+        }
+        Some(path)
+    } else {
+        None
+    };
     if let Some(dir) = targets.iter().find(|t| t.is_dir_root) {
         if let Err(e) = std::env::set_current_dir(&dir.path) {
             eprintln!(
@@ -735,11 +759,16 @@ fn main() -> Result<()> {
     // only looks: the host claims it, and must find it free. `$EDITOR`
     // launches and the headless runs take no project.
     #[cfg(unix)]
-    let spawns_host = config.general.always_detachable && !hosted;
+    let spawns_host =
+        config.general.always_detachable && !hosted && !cli.ide && markdown_path.is_none();
     #[cfg(not(unix))]
     let spawns_host = false;
     let mut start_claim = None;
-    if file_targets.is_empty() && cli.prompt.is_none() && cli.recall.is_none() {
+    if (cli.ide || file_targets.is_empty())
+        && markdown_path.is_none()
+        && cli.prompt.is_none()
+        && cli.recall.is_none()
+    {
         let taken = if spawns_host {
             termide_project::project_owner(&project_root)
         } else {
@@ -756,7 +785,7 @@ fn main() -> Result<()> {
             }
         };
         if let Some(owner) = taken {
-            std::process::exit(project_taken(&project_root, &owner, !hosted));
+            std::process::exit(project_taken(&project_root, &owner, !hosted && !cli.ide));
         }
     }
 
@@ -964,35 +993,39 @@ fn main() -> Result<()> {
     // Log git availability to journal (not to stderr)
     app.log_git_status(git_available);
 
-    // With explicit file arguments, behave like a plain $EDITOR invocation:
-    // open just those files in a clean view and don't touch the project's
-    // layout (restoring or overwriting it when editing e.g. a commit message
-    // would be surprising and could clobber the real layout).
-    if file_targets.is_empty() {
-        app.hold_start_project(start_claim);
-        app.load_layout_or_default();
-        // `--restore` is asked for this launch, and goes as the menu item
-        // does. The setting restores around the directory started in, and
-        // leaves agents' unfinished work until its project is entered: a
-        // plain `termide` must not set requests going in other projects.
-        if cli.restore {
-            app.restore_projects_on_start(true);
-        } else if config_restores_projects && !cli.no_restore {
-            app.restore_projects_on_start(false);
-        }
-    } else {
-        app.set_layout_persistence(false);
-        for target in file_targets {
-            if let Err(e) = app.open_cli_path_at(target.path.clone(), target.line, target.col) {
-                log::error!("Failed to open '{}' from CLI: {e}", target.path.display());
+    let result = (|| {
+        if let Some(path) = markdown_path {
+            app.set_layout_persistence(false);
+            app.open_cli_markdown(path)?;
+        } else if cli.ide || file_targets.is_empty() {
+            app.hold_start_project(start_claim);
+            app.load_layout_or_default();
+            if cli.ide {
+                if let Some(target) = file_targets.first() {
+                    app.focus_cli_file(target)?;
+                } else {
+                    app.open_ide_workspace()?;
+                }
+            } else if cli.restore {
+                app.restore_projects_on_start(true);
+            } else if config_restores_projects && !cli.no_restore {
+                // Reopen other projects without resuming their agents' work.
+                app.restore_projects_on_start(false);
+            }
+        } else {
+            // Explicit $EDITOR-style files never restore or save the workspace layout.
+            app.set_layout_persistence(false);
+            for target in file_targets {
+                if let Err(e) = app.open_cli_path_at(target.path.clone(), target.line, target.col) {
+                    log::error!("Failed to open '{}' from CLI: {e}", target.path.display());
+                }
             }
         }
-    }
 
-    // Run application
-    let result = app.run(&mut terminal, |frame, state, layout_manager| {
-        ui::render_layout_with_accordion(frame, state, layout_manager);
-    });
+        app.run(&mut terminal, |frame, state, layout_manager| {
+            ui::render_layout_with_accordion(frame, state, layout_manager);
+        })
+    })();
 
     // Restore terminal
     if keyboard_enhanced {
@@ -1086,6 +1119,24 @@ mod cli_tests {
         assert!(cli.no_restore);
         #[cfg(unix)]
         assert_eq!(super::hosted_args(&cli, &[]), vec!["--no-restore"]);
+    }
+
+    #[test]
+    fn handoff_modes_keep_their_target_separate_from_restore_and_headless() {
+        let cli =
+            Cli::try_parse_from(["zetaide", "--ide", "--no-restore", "--", "file name:2:3"]).unwrap();
+        assert!(cli.ide && cli.no_restore);
+        assert_eq!(cli.files, ["file name:2:3"]);
+        let viewer = Cli::try_parse_from(["zetaide", "--view-markdown=-preview.md"]).unwrap();
+        assert_eq!(
+            viewer.view_markdown.unwrap(),
+            std::path::Path::new("-preview.md")
+        );
+        assert!(Cli::try_parse_from(["zetaide", "--ide", "--restore"]).is_err());
+        assert!(Cli::try_parse_from(["zetaide", "--view-markdown=notes.md", "other.md"]).is_err());
+        assert!(
+            Cli::try_parse_from(["zetaide", "--view-markdown=notes.md", "--prompt", "edit"]).is_err()
+        );
     }
 
     /// `--no-attach` qualifies `--detached` and never reaches the instance.

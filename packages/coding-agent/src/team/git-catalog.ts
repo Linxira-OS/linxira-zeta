@@ -126,6 +126,8 @@ export interface TeamGitCatalogOptions {
 	readonly maxTargets?: number;
 	readonly cache?: GitCatalogCache;
 	readonly signal?: AbortSignal;
+	/** Called after target discovery, before Git summaries begin. */
+	readonly onTargets?: (discovery: GitTargetDiscovery) => void;
 }
 
 export interface TeamGitCatalog {
@@ -492,6 +494,7 @@ export async function resolveTeamGitTargets(options: TeamGitTargetDiscoveryOptio
 export async function loadTeamGitCatalog(options: TeamGitCatalogOptions = {}): Promise<TeamGitCatalog> {
 	const maxTargets = Math.max(1, Math.min(options.maxTargets ?? TEAM_GIT_CATALOG_MAX_ROWS, GIT_CATALOG_MAX_TARGETS));
 	const discovery = await resolveTeamGitTargets({ cwd: options.cwd, maxTargets });
+	if (discovery.targets.length > 0) options.onTargets?.(discovery);
 	const rows =
 		discovery.targets.length === 0
 			? []

@@ -33,6 +33,8 @@ import type { ClientBridge } from "@linxiraos/zeta/session/client-bridge";
 import { closeSessionIndex } from "@linxiraos/zeta/session/session-index";
 import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { TaskTool } from "@linxiraos/zeta/task";
+import { TASK_SUBAGENT_LIFECYCLE_CHANNEL } from "../src/task/session-observer-registry";
+import { EventBus } from "../src/utils/event-bus";
 import type { ToolSession } from "@linxiraos/zeta/tools";
 import { getConfigRootDir, setAgentDir } from "@linxiraos/pi-utils";
 import type {
@@ -144,6 +146,11 @@ class FakeAgentSession {
 	forcedToolChoice: string | undefined;
 	get settings(): Settings {
 		return Settings.instance;
+	}
+	readonly hubEvents = new EventBus();
+	readonly rootAgentId = `fixture-acp-${crypto.randomUUID()}`;
+	getAgentId(): string {
+		return this.rootAgentId;
 	}
 	promptCalls: string[] = [];
 	steerCalls: Array<{ text: string; images: unknown[] }> = [];
@@ -642,7 +649,7 @@ async function createHarness(
 		sessions.push(session);
 		setToolUIContextSpies.push(setToolUIContext);
 		sessionFactoryOptions.push(factoryOptions);
-		return { session: session as unknown as AgentSession, setToolUIContext };
+		return { session: session as unknown as AgentSession, setToolUIContext, eventBus: session.hubEvents };
 	};
 
 	const agent = new AcpAgent(connection, factory, initialSession as unknown as AgentSession);
@@ -676,6 +683,79 @@ async function advanceBootstrapGuard(): Promise<void> {
 }
 
 describe("ACP agent", () => {
+	it("opens the Hub for the selected ACP session without mixing or closing conversations", async () => {
+		const harness = await createHarness();
+		const registry = AgentRegistry.global();
+		const refs: AgentRef[] = [];
+		const call = (sessionId: string, action: string, args: Record<string, unknown> = {}) =>
+			harness.agent.extMethod("_zeta/agentHub", { sessionId, action, columns: 120, rows: 30, ...args });
+		const text = (frame: Record<string, unknown>) =>
+			Bun.stripANSI(Array.isArray(frame.lines) ? frame.lines.join("\n") : "");
+		const add = (sessionId: string, label: string, status: AgentRef["status"], file: boolean) => {
+			const session = harness.findSession(sessionId)!;
+			const root = session.sessionManager.getSessionFile()!.slice(0, -".jsonl".length);
+			const ref = registry.register({
+				id: `${sessionId}-${label}`,
+				displayName: label,
+				kind: "sub",
+				status,
+				parentId: session.rootAgentId,
+				session: null,
+				sessionFile: file ? path.join(root, `${label}.jsonl`) : null,
+			});
+			refs.push(ref);
+			return ref;
+		};
+		try {
+			// Same directory: selecting by cwd or using the last loaded journal is wrong.
+			const a = (await harness.agent.newSession({ cwd: harness.cwdA, mcpServers: [] })).sessionId;
+			const b = (await harness.agent.newSession({ cwd: harness.cwdA, mcpServers: [] })).sessionId;
+			add(a, "Amber running", "running", true);
+			add(a, "Amber finished", "parked", true);
+			add(b, "Blue running", "running", true);
+			add(b, "Unowned fileless", "running", false);
+			const [first, second] = await Promise.all([call(a, "open"), call(b, "open")]);
+			expect(text(first)).toContain("Amber running");
+			expect(text(first)).toContain("Amber finished");
+			expect(text(first)).not.toContain("Blue running");
+			expect(text(first)).not.toContain("Unowned fileless");
+			expect(text(second)).toContain("Blue running");
+			expect(text(second)).not.toContain("Amber running");
+			vi.useFakeTimers();
+			const child = add(a, "Amber live arrival", "running", false);
+			harness.findSession(a)!.hubEvents.emit(TASK_SUBAGENT_LIFECYCLE_CHANNEL, {
+				id: child.id,
+				agent: "fixture",
+				agentSource: "bundled",
+				index: 2,
+				status: "started",
+			});
+			vi.advanceTimersByTime(150);
+			const updated = text(
+				await call(a, "update", { viewId: first.viewId, revision: first.revision, columns: 119 }),
+			);
+			vi.useRealTimers();
+			expect(updated).toContain(child.displayName);
+			expect(text(await call(b, "update", { viewId: second.viewId }))).not.toContain(child.displayName);
+			expect(await call(b, "close", { viewId: first.viewId })).toEqual({ closed: true });
+			expect(await call(b, "update", { viewId: second.viewId, columns: 119 })).toHaveProperty(
+				"viewId",
+				second.viewId,
+			);
+			expect(await call(a, "update", { viewId: first.viewId, key: { id: "escape" } })).toEqual({ closed: true });
+			const next = await call(a, "open");
+			await harness.findSession(a)!.newSession();
+			expect(await call(a, "update", { viewId: next.viewId })).toEqual({ closed: true });
+			expect(
+				await harness.agent.prompt({ sessionId: a, prompt: [{ type: "text", text: "still here" }] }),
+			).toMatchObject({ stopReason: "end_turn" });
+			expect(harness.findSession(b)?.disposed).toBe(false);
+		} finally {
+			await harness.agent.dispose();
+			for (const ref of refs) registry.unregister(ref.id, ref);
+		}
+	});
+
 	it("keeps the ACP handle after the durable session changes", async () => {
 		const elicitations: CreateElicitationRequest[] = [];
 		const permissions: RequestPermissionRequest[] = [];

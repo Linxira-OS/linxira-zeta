@@ -6,6 +6,7 @@ import { describe, expect, it } from "bun:test";
 import { createRoot, signal } from "@linxiraos/pi-tui";
 import { paintNode, staticEnvironment } from "@linxiraos/pi-tui/term/paint";
 import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
+import { currentLanguage, setLanguage } from "../../../src/i18n";
 import type { StatusLineSegmentOptions, StatusLineSettings } from "../../../src/modes/view-model/status-line/types";
 import type { StatusFacts } from "../../../src/ui/status/facts";
 import { effectiveStatusSettings, segmentView } from "../../../src/ui/status/segments";
@@ -37,6 +38,16 @@ const gateway: StatusFacts = {
 describe("status line model segment", () => {
 	it("shows the display name without the Claude prefix by default", () => {
 		expect(text(opus)).toBe("Opus 4.8");
+	});
+
+	it("uses a localized label before a session has a model", () => {
+		const originalLanguage = currentLanguage();
+		try {
+			setLanguage("zh");
+			expect(text({ ...opus, model: undefined })).toBe("未选模型");
+		} finally {
+			setLanguage(originalLanguage);
+		}
 	});
 
 	it("prefixes the provider when showProvider is on", () => {

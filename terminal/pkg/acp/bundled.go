@@ -6,7 +6,8 @@ package acp
 import (
 	"os"
 	"path/filepath"
-	"strings"
+
+	"github.com/wavetermdev/waveterm/pkg/wavebase"
 )
 
 // BundledZetcode returns the native CLI shipped with the Terminal application.
@@ -14,7 +15,14 @@ import (
 // so installed users never need an npm launcher or a PATH entry. An explicit
 // ZETACODE_PATH still wins at the call sites.
 func BundledZetcode() (string, bool) {
-	exe, err := os.Executable()
+	return findBundledZetcode(wavebase.GetWaveAppResourcesPath(), os.Executable)
+}
+
+func findBundledZetcode(resources string, executable func() (string, error)) (string, bool) {
+	if path, ok := zetaCodeInDir(resources); ok {
+		return path, true
+	}
+	exe, err := executable()
 	if err != nil {
 		return "", false
 	}
@@ -22,24 +30,26 @@ func BundledZetcode() (string, bool) {
 		exe = resolved
 	}
 	dir := filepath.Dir(exe)
-	names := []string{"zetacode", "zetacode.exe"}
-	dirs := []string{
+	for _, candidateDir := range [...]string{
 		filepath.Join(dir, "resources"),
 		dir,
 		filepath.Join(dir, "cli"),
 		filepath.Join(filepath.Dir(dir), "zetacode"),
+	} {
+		if path, ok := zetaCodeInDir(candidateDir); ok {
+			return path, true
+		}
 	}
-	for _, candidateDir := range dirs {
-		for _, name := range names {
-			path := filepath.Join(candidateDir, name)
-			info, err := os.Stat(path)
-			if err != nil || info.IsDir() {
-				continue
-			}
-			switch strings.ToLower(filepath.Ext(path)) {
-			case ".cmd", ".bat", ".ps1":
-				continue
-			}
+	return "", false
+}
+
+func zetaCodeInDir(dir string) (string, bool) {
+	if !filepath.IsAbs(dir) {
+		return "", false
+	}
+	for _, name := range [...]string{"zetacode", "zetacode.exe"} {
+		path := filepath.Join(dir, name)
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
 			return path, true
 		}
 	}

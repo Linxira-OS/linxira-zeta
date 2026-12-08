@@ -9,6 +9,7 @@
  */
 import type { TspSpan } from "@linxiraos/pi-wire";
 import type { KeybindingsManager } from "../../../config/keybindings/keybindings";
+import { M } from "../../../i18n";
 import { formatDoubleTap, formatKeyHint } from "../../../ui/keys/hints";
 
 /** Stable hint ids; persisted as usage-counter keys, so never rename one. */
@@ -45,7 +46,10 @@ const COMPOSER_HINTS: readonly ComposerHint[] = [
 			if (ctx.runningAgents === 0 || ctx.focusedOnAgent) return undefined;
 			return {
 				key: formatDoubleTap("left"),
-				label: `to see ${ctx.runningAgents} running ${ctx.runningAgents === 1 ? "agent" : "agents"}`,
+				label:
+					ctx.runningAgents === 1
+						? M.composerOneRunningAgentHint
+						: M.composerRunningAgentsHintFmt.replace("%s", String(ctx.runningAgents)),
 			};
 		},
 	},
@@ -55,7 +59,7 @@ const COMPOSER_HINTS: readonly ComposerHint[] = [
 		resolve: ctx => {
 			if (ctx.conversationStarted) return undefined;
 			const key = ctx.keybindings.keysFor("app.thinking.cycle")[0];
-			return key ? { key: formatKeyHint(key), label: "to change thinking effort" } : undefined;
+			return key ? { key: formatKeyHint(key), label: M.composerThinkingEffortHint } : undefined;
 		},
 	},
 ];

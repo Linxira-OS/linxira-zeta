@@ -91,6 +91,8 @@ export class LeftoverProcessTracker {
 
 	/** Leftover roots; undefined when the service registry cannot be read (nothing is safe to act on). */
 	async #list(): Promise<LeftoverProcess[] | undefined> {
+		// Native process scans cannot find tagged or held processes on Windows.
+		if (process.platform === "win32") return [];
 		const sessionId = this.#host.sessionManager.getSessionId();
 		const excluded: number[] = [];
 		for (const job of this.#host.asyncJobManager()?.getAllJobs() ?? []) {

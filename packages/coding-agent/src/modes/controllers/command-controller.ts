@@ -1423,7 +1423,7 @@ export class CommandController {
 		}
 	}
 
-	async #runNewSessionFlow(options?: NewSessionOptions, label: string = "New session started"): Promise<boolean> {
+	async #runNewSessionFlow(options?: NewSessionOptions, label: string = M.ccNewSessionStarted): Promise<boolean> {
 		this.ctx.clearTransientSessionUi();
 
 		if (this.ctx.session.isCompacting) {
@@ -1795,7 +1795,10 @@ export class CommandController {
 			this.ctx.sessionManager.setCwdWithoutRelocation(current);
 			return;
 		}
-		const created = await this.#runNewSessionFlow(undefined, `Started new session in ${target}`);
+		const created = await this.#runNewSessionFlow(
+			undefined,
+			M.ccNewSessionInFmt.replace("%s", () => target),
+		);
 		if (!created) {
 			this.ctx.sessionManager.setCwdWithoutRelocation(current);
 			try {

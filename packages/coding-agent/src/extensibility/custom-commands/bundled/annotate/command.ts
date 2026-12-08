@@ -1,10 +1,11 @@
+import { M } from "../../../../i18n";
 import type { CustomCommand, CustomCommandAPI, CustomCommandContext } from "../../types";
 import type * as Runtime from "./index";
 
 /** Metadata advertised at startup; the annotation UI loads on completion or execution. */
 export class AnnotateCommand implements CustomCommand {
 	readonly name = "annotate";
-	readonly description = "Annotate a diff or text from a file, prompt, latest reply, or session";
+	readonly description = () => M.cmdAnnotate;
 	#runtime: Runtime.AnnotationRuntime | undefined;
 
 	constructor(private readonly api: CustomCommandAPI) {}

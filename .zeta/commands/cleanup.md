@@ -1,3 +1,7 @@
+---
+description: 选一处代码清理目标，完成修改并验证
+---
+
 # Cleanup Command
 
 Autonomous cleanup-loop iteration: discover ONE target → complete execution → verify → report. Runs stateless: derive from current tree; assume prior runs left it consistent.

@@ -11,6 +11,7 @@ import { LRUCache } from "@linxiraos/pi-utils/lru";
 import { parseJsonlLenient } from "@linxiraos/pi-utils/stream";
 import { toError } from "@linxiraos/pi-utils/type-guards";
 import { EVAL_STATE_CONTEXT_TYPE } from "../eval/state";
+import { M } from "../i18n";
 import { parseSessionOrigin } from "./session-entries";
 import type { SessionClient } from "./session-client";
 import type { SessionOrigin } from "./session-origin";
@@ -182,13 +183,15 @@ export function sessionDisplayName(info: SessionInfo): string {
 	const title = sanitizeSessionName(info.title);
 	if (title) return title;
 	const first =
-		info.firstMessage && info.firstMessage !== "(no messages)" ? sanitizeSessionName(info.firstMessage) : undefined;
+		info.firstMessage === "(no messages)" && !info.allMessagesText.startsWith(info.firstMessage)
+			? undefined
+			: sanitizeSessionName(info.firstMessage);
 	if (first) return first;
 	const created = info.created.getTime();
 	const ts = Number.isFinite(created) ? created : info.modified.getTime();
 	const date = new Date(ts);
 	const time = date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-	return `Untitled · ${time}`;
+	return `${M.ssUntitled} · ${time}`;
 }
 
 /** Exact `type` value of a persisted mode transition record. */

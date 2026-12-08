@@ -62,6 +62,7 @@ import { MENTION_STYLES } from "../../autocomplete/mentions/style";
 import type { MentionItem, MentionPaletteView, MentionScopeId } from "../../autocomplete/mentions/types";
 import {
 	extractAtFilePrefix,
+	findLeadingSlashCommandStart,
 	isDirectoryCompletionValue,
 	MODEL_MENTION_CONTEXT_RE,
 	SKILL_NAMESPACE,
@@ -1698,12 +1699,15 @@ export class Composer {
 		const { lines, line, col, before } = this.#position();
 		const enter = via === "enter";
 		const slash = inSubmittedSlashContext(before, lines, line);
+		const prefixStart = findLeadingSlashCommandStart(open.prefix);
 		const name =
 			slash &&
-			open.prefix.trimStart().startsWith("/") &&
+			prefixStart !== null &&
 			!/\s/.test(before.trimStart()) &&
 			!value.startsWith("/") &&
 			!value.startsWith('"');
+		// Opening on an IME punctuation mark alone should not turn an unchosen row into a command.
+		const bareAlias = slash && prefixStart === open.prefix.length - 1 && open.prefix[prefixStart] !== "/";
 		const typedArg =
 			slash &&
 			col === lines[line]!.length &&
@@ -1711,7 +1715,10 @@ export class Composer {
 			value.trimEnd() === open.prefix.trimEnd() &&
 			!item.hint?.replace(/\[[^\]]*]/g, "").includes("<");
 		// A pending refresh can leave old rows on screen. Never apply one to different text.
-		if (open.revision !== this.#revision || (enter && ((!open.chosen && item.descriptionMatch) || typedArg))) {
+		if (
+			open.revision !== this.#revision ||
+			(enter && ((!open.chosen && (item.descriptionMatch || bareAlias)) || typedArg))
+		) {
 			this.#closeCompletion();
 			if (enter) this.submit();
 			return;
@@ -2142,10 +2149,13 @@ export class Composer {
 	}
 
 	/** The typed part a popup item's label starts with, lowercased (marked natively): the token's last path segment, without its sigil. */
-	#completionMark(prefix: string): string {
+	#completionMark(prefix: string, slashStart: number | null): string {
 		let typed = prefix;
-		if (typed.startsWith("@")) typed = extractAtFilePrefix(untrack(() => this.#position()).before) ?? typed;
-		typed = typed.replace(/^[/@:#$^]"?/, "");
+		if (slashStart !== null) typed = typed.slice(slashStart + 1);
+		else {
+			if (typed.startsWith("@")) typed = extractAtFilePrefix(untrack(() => this.#position()).before) ?? typed;
+			typed = typed.replace(/^[/@:#$^]"?/, "");
+		}
 		return typed.slice(typed.lastIndexOf("/") + 1).toLowerCase();
 	}
 
@@ -2628,14 +2638,14 @@ export class Composer {
 				);
 			}
 
-			const mark = this.#completionMark(open.prefix);
+			const slashStart = findLeadingSlashCommandStart(open.prefix);
+			const mark = this.#completionMark(open.prefix, slashStart);
 			const pick = (value: string) => {
 				const index = open.items.findIndex(item => item.value === value);
 				if (index !== -1) this.#accept(open, "complete", index);
 			};
-			const popupTerm: PopupTerm = open.prefix.startsWith("/")
-				? { columns: [12, 32], descriptionRows: 2 }
-				: { columns: [32, 32] };
+			const popupTerm: PopupTerm =
+				slashStart !== null ? { columns: [12, 32], descriptionRows: 2 } : { columns: [32, 32] };
 			return (
 				<overlay key="complete" role="zeta.autocomplete" anchor={{ caret: "line/input" }} term={popupTerm}>
 					<col role="zeta.select">
