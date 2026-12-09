@@ -1,7 +1,7 @@
 import { ArrowRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { getOverviewStats, getRecentRequests } from "../api";
-import { t } from "../i18n";
+import { t, type MessageKey } from "../i18n";
 import { Legend, ShareBar, TimeChart } from "../charts";
 import { OTHER_COLOR } from "../data/colors";
 import {
@@ -56,7 +56,11 @@ const ACTIVITY_OPTIONS = [
 	{ value: "cost" as const, label: "Cost" },
 ];
 
-const AGENT_LABEL: Record<AgentType, string> = { main: "Main agent", subagent: "Subagents", advisor: "Advisor" };
+const AGENT_LABEL_KEY: Record<AgentType, "overview.main-agent" | "overview.subagents" | "overview.advisor"> = {
+	main: "overview.main-agent",
+	subagent: "overview.subagents",
+	advisor: "overview.advisor",
+};
 const AGENT_COLOR: Record<AgentType, string> = {
 	main: "var(--chart-primary)",
 	subagent: "var(--chart-secondary)",
@@ -64,10 +68,10 @@ const AGENT_COLOR: Record<AgentType, string> = {
 };
 
 const TOKEN_MIX = [
-	{ key: "input", label: "Uncached input", color: "#5b8cff" },
-	{ key: "cacheRead", label: "Cache read", color: "var(--chart-primary)" },
-	{ key: "cacheWrite", label: "Cache write", color: "#f5b54a" },
-	{ key: "output", label: "Output", color: "var(--chart-secondary)" },
+	{ key: "input", labelKey: "overview.uncached-input" as const, color: "#5b8cff" },
+	{ key: "cacheRead", labelKey: "overview.cache-read" as const, color: "var(--chart-primary)" },
+	{ key: "cacheWrite", labelKey: "overview.cache-write" as const, color: "#f5b54a" },
+	{ key: "output", labelKey: "overview.output" as const, color: "var(--chart-secondary)" },
 ] as const;
 
 export function OverviewRoute({ active, range, onRequestClick }: OverviewRouteProps) {
@@ -268,26 +272,26 @@ export function OverviewRoute({ active, range, onRequestClick }: OverviewRoutePr
 								<div className="stack" style={{ gap: 18 }}>
 									<div className="stack" style={{ gap: 10 }}>
 										<ShareBar
-											segments={TOKEN_MIX.map(t => ({
-												key: t.key,
-												label: t.label,
-												value: mix[t.key],
-												color: t.color,
+											segments={TOKEN_MIX.map(item => ({
+												key: item.key,
+												label: t(item.labelKey),
+												value: mix[item.key],
+												color: item.color,
 											}))}
 										/>
 										<Legend
-											items={TOKEN_MIX.map(t => ({
-												key: t.key,
-												label: t.label,
-												color: t.color,
-												value: total > 0 ? formatPercent(mix[t.key] / total, 0) : "–",
+											items={TOKEN_MIX.map(item => ({
+												key: item.key,
+												label: t(item.labelKey),
+												color: item.color,
+												value: total > 0 ? formatPercent(mix[item.key] / total, 0) : "–",
 											}))}
 										/>
 									</div>
 									{attribution && (
 										<div className="stack" style={{ gap: 10 }}>
 											<div className="section-label" style={{ marginBottom: 0 }}>
-												By source
+												{t("overview.by-source")}
 											</div>
 											<ShareBreakdown view={attribution.usage} />
 										</div>
@@ -302,8 +306,8 @@ export function OverviewRoute({ active, range, onRequestClick }: OverviewRoutePr
 			{attribution && attribution.decisions.segments.length > 0 && (
 				<Card
 					index={3}
-					title="Decision models"
-					description="Where decision-model tokens went, by use case"
+					title={t("overview.decision-models")}
+					description={t("overview.decision-models-description")}
 					stale={overview.stale}
 				>
 					<ShareBreakdown view={attribution.decisions} wide />
@@ -314,13 +318,13 @@ export function OverviewRoute({ active, range, onRequestClick }: OverviewRoutePr
 				index={4}
 				title={
 					<>
-						<Dot tone="live" pulse /> Latest requests
+						<Dot tone="live" pulse /> {t("overview.latest-requests")}
 					</>
 				}
-				description="Most recent model calls across every session"
+				description={t("overview.latest-requests-description")}
 				actions={
 					<a className="btn" data-size="sm" data-variant="ghost" href={`#/requests?range=${range}`}>
-						All requests <ArrowRight size={13} />
+						{t("overview.all-requests")} <ArrowRight size={13} />
 					</a>
 				}
 				flush
@@ -331,7 +335,7 @@ export function OverviewRoute({ active, range, onRequestClick }: OverviewRoutePr
 							rows={rows}
 							rowKey={row => row.id ?? `${row.sessionFile}:${row.entryId}`}
 							onRowClick={row => row.id !== undefined && onRequestClick(row.id)}
-							columns={REQUEST_COLUMNS}
+							columns={REQUEST_COLUMNS.map(column => ({ ...column, header: t(column.headerKey as MessageKey) }))}
 							dense
 						/>
 					)}
@@ -342,7 +346,7 @@ export function OverviewRoute({ active, range, onRequestClick }: OverviewRoutePr
 }
 
 function segmentLabel(segment: TokenShareSegment): string {
-	if (segment.kind === "agent") return AGENT_LABEL[segment.agentType];
+	if (segment.kind === "agent") return t(AGENT_LABEL_KEY[segment.agentType]);
 	return segment.category.charAt(0).toUpperCase() + segment.category.slice(1);
 }
 
@@ -393,37 +397,41 @@ function ShareBreakdown({ view, wide = false }: { view: TokenShareView; wide?: b
 const REQUEST_COLUMNS = [
 	{
 		key: "model",
-		header: "Model",
+		headerKey: "overview.model",
 		render: (row: MessageStats) => <LabelCell primary={row.model} secondary={row.provider} />,
 	},
 	{
 		key: "time",
-		header: "When",
+		headerKey: "overview.when",
 		render: (row: MessageStats) => <span className="muted">{formatRelativeTime(row.timestamp)}</span>,
 	},
 	{
 		key: "tokens",
-		header: "Tokens",
+		headerKey: "overview.tokens-legend",
 		align: "right" as const,
 		render: (row: MessageStats) => <span className="num">{formatInteger(row.usage.totalTokens)}</span>,
 	},
 	{
 		key: "cost",
-		header: "Cost",
+		headerKey: "overview.metric-cost",
 		align: "right" as const,
 		render: (row: MessageStats) => <span className="num">{formatMessageCost(row, 4)}</span>,
 	},
 	{
 		key: "duration",
-		header: "Duration",
+		headerKey: "overview.duration",
 		align: "right" as const,
 		render: (row: MessageStats) => <span className="num">{formatDurationMs(row.duration)}</span>,
 	},
 	{
 		key: "status",
-		header: "Status",
+		headerKey: "overview.status",
 		align: "right" as const,
 		render: (row: MessageStats) =>
-			row.errorMessage ? <Badge tone="bad">Failed</Badge> : <Badge tone="ok">OK</Badge>,
+			row.errorMessage ? (
+				<Badge tone="bad">{t("overview.failed")}</Badge>
+			) : (
+				<Badge tone="ok">{t("overview.ok")}</Badge>
+			),
 	},
 ];
