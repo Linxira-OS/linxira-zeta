@@ -950,6 +950,29 @@ override。`learn` 走三段式：扫描旧宿主 → 候选画像 → 用户勾
 每个入站都带 platform / instance / chatId / threadId / sender / chatName 与路由
 sessionId；出站由 `im_control` 按渠道回发，因此 Vibe 与 Team 可由来源区分。
 
+### P1 — 1.6.0: cross-agent collaboration with Zeta as the orchestrator (2026-12-09)
+
+调研结论（ORCA / Antumi / PiBot 三个宿主）：ACP 是事实上标准；完成权必须归程序；并发与幂等靠存储。
+
+首批接入（一个 ACP client + 一张 descriptor 表 + 一个 CLI 包装）：
+
+- `zetacode acp`（自有，参考实现）、Claude Code、Gemini CLI、OpenCode 走 ACP；
+- Codex 走 `codex exec` CLI 包装；
+- OMP、Pi、DeepSeek Harness 按同一 descriptor 接入（ACP 优先，CLI 兜底）。
+
+分层不变：**Vibe 是运行时，Team 是治理层**，不新增第三个模式。
+
+- 协作方抽象：`CollaboratorDescriptor`（身份/能力/权限/默认模型）+ transport（ACP client / stdio / CLI）。已有半成品 `modes/acp/acp-client-bridge.ts` 提升为 transport。
+- 派发状态机：`worker_done(outcome, task, dispatch)` 作为唯一完成凭据；`trigger_key` 幂等；每个协作者同时一个 running；重启把 running 标中断、重建 queued。
+- 程序验收：步骤带 owner / dependsOn / deliverables / acceptance，落在 `.zeta/tracking`，board 只做展示。
+- 权限：ACP `session/request_permission` 映射到现有审批与审计；外部 agent 只用自己的凭据，绝不传我们的 key；外部 agent 永远拿不到派发工具。
+- 层级：默认一级平级（主代理直接派发）；需要时由 Zeta worker 当组长带二级，深度 ≤2，外部 agent 不能再往下带人。
+- 群聊：复用 room 与现有 recipient 策略（main / 直接一级子代理 / room）；`im_control` 的来源标注继续区分入口。
+
+同批次的既有缺口：`/relay` 升级为 builtin（才能硬拒绝 goal/vibe 并读取 Team 状态）、`team attach`（team 身份改为 owner 稳定）、`/strategy` 的 user/taste/learn、飞书 + Discord 三形态 IM。
+
+明确不做：群聊圆桌、跨机器 peer、DAG 可视化编辑、第三方 agent 携带技能。
+
 ## Deferred Queue(未开发的后期规划;开发启动时移入执行计划)
 
 - **Terminal：Wave Apache-2.0 fork（2026-11-23 导入，ADR-0097 / REQ-149）**：
