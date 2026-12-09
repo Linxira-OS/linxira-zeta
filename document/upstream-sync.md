@@ -3529,3 +3529,7 @@ Automation completion checks (2026-11-15): fixed quick profile passed 3/3; autom
 - Push is pending because the local checkout is a partial clone missing upstream
   blobs; remote `sync/omp-release/v19.2.0` does not exist yet. This entry does
   **not** claim remote CI, tag, or release.
+
+## Release source candidates
+
+- `1.5.24`: `aed6bf7c7537f69200f852cbb2b47c04762111a4` on `main`; push run `48230199017` green (every job success or skipped).

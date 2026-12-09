@@ -147,6 +147,7 @@ refactors. A refactor needs an ADR only when it changes one of the contracts abo
 | [0119](0119-mygo-isolated-terminal-host.md) | Trial MyGo with the existing Terminal backend and renderer | Accepted | 2026-12-08 | — | [REQ-204](../requirements-ledger.md), [TSP acceptance](../tsp-acceptance.md) |
 | [0120](0120-agent-foreground-ide-handoff.md) | Hand the Agent terminal to the IDE in the foreground | Proposed | 2026-12-08 | Implements the entry points in [0117](0117-agent-and-ide-entry-points.md) | [Zeta features](../../docs/zeta-features.md#ide-and-markdown-handoff), [requirements](../requirements-ledger.md) |
 | [0121](0121-acp-session-agent-hub.md) | Open the Agent Hub on its owning ACP session | Proposed | 2026-12-08 | Implements the Agent Hub route in [0117](0117-agent-and-ide-entry-points.md) | [REQ-194 and REQ-195](../requirements-ledger.md) |
+| [0122](0122-agent-relay-handoff-document.md) | `/relay` writes a handoff document instead of extending the session | Accepted | 2026-12-09 | Extends the handoff path in [0117](0117-agent-and-ide-entry-points.md); Team exit reuses [0119](0119-mygo-isolated-terminal-host.md) session rules | [relay command](../../packages/coding-agent/src/extensibility/custom-commands/bundled/relay/index.ts), [REQ-214](../requirements-ledger.md) |
 
 ## File and numbering rules
 
