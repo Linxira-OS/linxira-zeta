@@ -1212,14 +1212,42 @@ export class TermBackend {
 				const skip = skipAt(live);
 				const settled = isSettled(node);
 				const stable = settled ? block.rows.length : block.stable;
-				if (stable !== undefined && stable > skip) {
-					let liveRows = 0;
-					for (let i = live; i < count; i++) liveRows += shownRows(i);
-					// Only the pressure: the separator written with the first rows relieves it too (it may
-					// alone; the block's rows then stay live).
+				const eligible = stable !== undefined && stable > skip;
+				const available = block.rows.length - skip;
+				// A single live block taller than the whole viewport (one long answer still streaming)
+				// would lose the rows above its tail window: neither on screen nor in history. Freeze
+				// exactly the rows the allocator will not show. A block with a stable head keeps the old
+				// prefix contract; a pending batch already owns the frontier.
+				const freezes =
+					!eligible &&
+					capacity > 0 &&
+					rowWise &&
+					available > capacity &&
+					this.#pending === undefined &&
+					live + 1 === count &&
+					// An anchored image cannot be split across history and the viewport: the image
+					// policy drops and re-adds its rows (see `dropCutImages`), so leave it live.
+					!block.rows.some(holdsImage);
+				if (eligible || freezes) {
 					const lead = leadAt(live);
-					const overflow = Math.max(0, liveRows - capacity - lead);
-					const take = overflow === 0 ? 0 : rowWise ? Math.min(stable - skip, overflow) : stable - skip;
+					let take: number;
+					if (eligible) {
+						let liveRows = 0;
+						for (let i = live; i < count; i++) liveRows += shownRows(i);
+						// Only the pressure: the separator written with the first rows relieves it too (it may
+						// alone; the block's rows then stay live).
+						const overflow = Math.max(0, liveRows - capacity - lead);
+						take =
+							overflow === 0
+								? 0
+								: rowWise
+									? Math.min(Math.max(0, stable - skip), overflow)
+									: Math.max(0, stable - skip);
+					} else {
+						const preview: number[] = [];
+						this.#allocate(main, first, live, count, capacity, shownRows, preview);
+						take = Math.min(available, Math.max(0, available - (preview[live] ?? 0)));
+					}
 					if (settled && skip + take >= block.rows.length) retireWhole();
 					else if (take > 0 || lead > 0) {
 						for (let i = lead; i > 0; i--) rows.push("");

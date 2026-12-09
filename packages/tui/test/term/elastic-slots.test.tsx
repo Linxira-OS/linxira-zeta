@@ -364,7 +364,9 @@ describe("exactly-once in-order ledger (ECH, Lemma 4.6, Corollary 4.14)", () => 
 			output.set("final");
 			driver.ack = true;
 			backend.renderNow();
-			expect(driver.transcript).toEqual([...lines("final", 3), ...lines("later", laterRows).slice(-6)]);
+			// The deferred card and the tail both survive: a row the viewport cannot show is frozen
+			// into history instead of being dropped, so `later0` is reachable in the scrollback.
+			expect(driver.transcript).toEqual([...lines("final", 3), ...lines("later", laterRows)]);
 			expect(backend.contentInHistory(card)).toBe(true);
 		} finally {
 			backend.stop();
@@ -1087,4 +1089,33 @@ describe("final look", () => {
 			}
 		},
 	);
+});
+
+describe("oversized live blocks (§2.6)", () => {
+	// Every row a tall block holds must be reachable: in history or on screen.
+	it("keeps every row of a still-streaming tall block reachable", () => {
+		// The coding agent settles resizes with `rebuild` (history replay), which is what lets a
+		// frozen head be re-mapped at the new width.
+		const driver = new VtDriver({ rows: 6, resizeScrollback: "rebuild" });
+		const { backend } = mount(driver, () => [<rows key="a" lines={lines("a", 12)} />]);
+		try {
+			backend.renderNow();
+			expect(driver.vt.transcript()).toEqual(lines("a", 12));
+		} finally {
+			backend.stop();
+		}
+	});
+
+	it("commits the head of a tall block once it settles", () => {
+		const driver = new VtDriver({ rows: 6 });
+		const { surface, backend } = mount(driver, () => [<rows key="a" lines={lines("a", 12)} />]);
+		try {
+			backend.renderNow();
+			settle(surface.main()[0]!);
+			backend.renderNow();
+			expect(driver.vt.transcript()).toEqual(lines("a", 12));
+		} finally {
+			backend.stop();
+		}
+	});
 });
