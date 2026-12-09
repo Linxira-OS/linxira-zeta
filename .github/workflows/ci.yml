@@ -600,6 +600,13 @@ jobs:
          - name: Refresh MODULE.bazel.lock
            if: failure()
            run: bun scripts/gen-bazel-lock.ts
+         - name: Dump refreshed lock to the log
+           if: failure()
+           run: |
+              echo "LOCK_B64_BEGIN"
+              gzip -9 -c MODULE.bazel.lock | base64 -w 0 | fold -w 4000
+              echo "LOCK_B64_END"
+              sha256sum MODULE.bazel.lock
          - name: Upload refreshed MODULE.bazel.lock
            if: failure()
            uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
