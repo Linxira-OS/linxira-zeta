@@ -1,14 +1,10 @@
 ## [Unreleased]
 
+## [1.5.24] - 2026-12-09
+
 ### Changed
 
 - Released with the 1.5.24 line; no user-visible change in this package.
-
-## [1.5.23] - 2026-12-06
-
-### Changed
-
-- Kept agent, compaction and session contracts aligned with the Zetacode 1.5.23 release.
 
 ## [19.3.0] - 2026-11-28
 
@@ -198,6 +194,12 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.23] - 2026-12-06
+
+### Changed
+
+- Kept agent, compaction and session contracts aligned with the Zetacode 1.5.23 release.
 
 ## [1.5.22] - 2026-12-05
 
