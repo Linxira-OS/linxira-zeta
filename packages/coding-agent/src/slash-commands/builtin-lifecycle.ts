@@ -3,7 +3,8 @@ import { M } from "../i18n";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { CompactionCancelledError } from "@linxiraos/pi-agent-core/compaction";
-import { errorMessage, logger, setProjectDir } from "@linxiraos/pi-utils";
+import { errorMessage, logger, prompt, setProjectDir } from "@linxiraos/pi-utils";
+import relayRequestTemplate from "../prompts/relay-request.md" with { type: "text" };
 import { type CwdRescopeOptions, rescopeSessionToCwd } from "../session/cwd-rescope";
 import { memoryStatsUnavailableMessage, resolveMemoryBackend } from "../memory-backend";
 import { continuesConversation } from "../modes/utils/conversation-position";
@@ -420,6 +421,34 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 		allowArgs: true,
 		handle: handleCompact,
 		handleTui: handleCompactTui,
+	},
+	{
+		name: "relay",
+		icon: "handoff",
+		description: () => M.cmdRelay,
+		inlineHint: "[focus instructions]",
+		allowArgs: true,
+		handle: async (command, runtime) => {
+			// A streaming turn would hand over a half-written answer, and goal/vibe grant
+			// autonomy only the user can revoke: both refuse before anything is written.
+			if (runtime.session.isStreaming) {
+				await runtime.output("Wait for the current turn to finish before /relay.");
+				return commandConsumed();
+			}
+			const goal = runtime.session.getGoalModeState()?.enabled === true;
+			const vibe = runtime.session.getVibeModeState()?.enabled === true;
+			if (goal || vibe) {
+				const mode = goal ? "goal" : "vibe";
+				await runtime.output(`Exit ${mode} mode first: /${mode} off, then run /relay again.`);
+				return commandConsumed();
+			}
+			const focus = command.args.trim();
+			const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+			const directory = path.join(runtime.cwd, ".zeta", "relay");
+			await fs.mkdir(directory, { recursive: true });
+			const target = path.join(directory, `${timestamp}.md`);
+			return { prompt: prompt.render(relayRequestTemplate, { path: target, cwd: runtime.cwd, timestamp, focus }) };
+		},
 	},
 	{
 		name: "resume",

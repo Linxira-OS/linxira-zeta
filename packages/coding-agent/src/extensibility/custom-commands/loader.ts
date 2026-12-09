@@ -23,7 +23,6 @@ import * as typebox from "../legacy-typebox";
 import { assertBunCanImport } from "../module-path";
 import { GreenCommand } from "./bundled/ci-green";
 import { AnnotateCommand } from "./bundled/annotate/command";
-import { RelayCommand } from "./bundled/relay";
 import { ReviewCommand } from "./bundled/review";
 import type {
 	CustomCommand,
@@ -229,12 +228,6 @@ function loadBundledCommands(sharedApi: CustomCommandAPI): LoadedCustomCommand[]
 		path: "bundled:annotate",
 		resolvedPath: "bundled:annotate",
 		command: new AnnotateCommand(sharedApi),
-		source: "bundled",
-	});
-	bundled.push({
-		path: "bundled:relay",
-		resolvedPath: "bundled:relay",
-		command: new RelayCommand(sharedApi),
 		source: "bundled",
 	});
 
