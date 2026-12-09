@@ -604,7 +604,7 @@ jobs:
            if: failure()
            run: |
               echo "LOCK_B64_BEGIN"
-              gzip -9 -c MODULE.bazel.lock | base64 -w 0 | fold -w 4000
+              xz -9e -c MODULE.bazel.lock | base64 -w 0 | fold -w 4000
               echo "LOCK_B64_END"
               sha256sum MODULE.bazel.lock
          - name: Upload refreshed MODULE.bazel.lock
