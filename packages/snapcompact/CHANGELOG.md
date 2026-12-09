@@ -1,14 +1,10 @@
 ## [Unreleased]
 
+## [1.5.24] - 2026-12-09
+
 ### Changed
 
 - Released with the 1.5.24 line; no user-visible change in this package.
-
-## [1.5.23] - 2026-12-06
-
-### Changed
-
-- Archives are re-rendered in the current reader’s frame shape; readers that take text receive the kept archive text instead of frames.
 
 ## [19.3.0] - 2026-11-28
 
@@ -32,6 +28,12 @@
 ### Added
 
 - `resolveShape()` uses a model's configured `snapcompactShape` in place of its model-line default; an explicit variant still wins and billing still follows the model ([#19591](https://github.com/can1357/oh-my-pi/pull/19591) by [@ryanskidmore](https://github.com/ryanskidmore))
+
+## [1.5.23] - 2026-12-06
+
+### Changed
+
+- Archives are re-rendered in the current reader’s frame shape; readers that take text receive the kept archive text instead of frames.
 
 ## [1.5.22] - 2026-12-05
 

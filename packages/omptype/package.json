@@ -1,6 +1,6 @@
 {
 	"name": "@linxiraos/zeta-schema",
-	"version": "1.5.23",
+	"version": "1.5.24",
 	"description": "ArkType-compatible runtime schema validation with lazy JIT compilation",
 	"keywords": [
 		"arktype",

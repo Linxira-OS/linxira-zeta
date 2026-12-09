@@ -1,6 +1,6 @@
 {
   "name": "@linxiraos/zeta",
-  "version": "1.5.23",
+  "version": "1.5.24",
   "description": "Coding agent CLI with read, bash, edit, write tools and session management",
   "keywords": [
     "agent",

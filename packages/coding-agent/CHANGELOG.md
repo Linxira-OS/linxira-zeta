@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.24] - 2026-12-09
+
 ### Added
 
 - `/relay [focus]` writes a ten-section handoff document at `.zeta/relay/<timestamp>.md`; ordinary sessions continue with `/new`, Team mode with `/clear` so the session id and workers survive.
@@ -10,20 +12,6 @@
 - Typing `、` or `／` at the start of the composer now opens the slash-command menu, like `/`. Punctuation in a message stays unchanged.
 - Resumed sessions can continue when a saved image is missing. The model sees a text notice in its place; other images and the saved transcript are preserved.
 - Team workspace repositories can be opened while their Git summaries are still loading. Slow status scans no longer overlap the next automatic refresh.
-
-## [1.5.23] - 2026-12-06
-
-### Added
-
-- Composer attachment chips appear as soon as an image paste starts, show loading progress, and keep input responsive while large images or OSC 5522 transfers finish; submitting waits for the image.
-
-### Fixed
-
-- `/cd` switches workspace/session without moving the current transcript; `/move` remains the explicit relocation command.
-- Fleet wait-card tiles open live job output, agent rows open their chat, and finished items leave a receipt.
-- The working row keeps the last tool intent after `turn_start` and hands off to the newest still-running tool.
-- Eval model results include the cell’s `log()` lines within the inline budget.
-- A failed memory reset no longer stops a new session from answering; rotated provider credentials use compare-and-set disable.
 
 ## [19.3.0] - 2026-11-28
 
@@ -183,6 +171,20 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.23] - 2026-12-06
+
+### Added
+
+- Composer attachment chips appear as soon as an image paste starts, show loading progress, and keep input responsive while large images or OSC 5522 transfers finish; submitting waits for the image.
+
+### Fixed
+
+- `/cd` switches workspace/session without moving the current transcript; `/move` remains the explicit relocation command.
+- Fleet wait-card tiles open live job output, agent rows open their chat, and finished items leave a receipt.
+- The working row keeps the last tool intent after `turn_start` and hands off to the newest still-running tool.
+- Eval model results include the cell’s `log()` lines within the inline budget.
+- A failed memory reset no longer stops a new session from answering; rotated provider credentials use compare-and-set disable.
 
 ## [1.5.22] - 2026-12-05
 
