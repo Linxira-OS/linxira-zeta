@@ -3361,6 +3361,7 @@ export interface Messages {
 	cmdGreen: string; // Generate a prompt to iterate on CI failures until the branch is green
 	cmdReview: string; // Launch interactive code review
 	cmdAnnotate: string; // Annotate a diff or text from a file, prompt, latest reply, or session
+	cmdRelay: string; // Write a handoff document for a new conversation
 
 	// ACP-only copy for slash commands whose `acpDescription` was a literal.
 	// Commands whose ACP copy is byte-identical to an existing key reuse that

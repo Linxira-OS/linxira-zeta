@@ -3373,6 +3373,7 @@ export const en = {
 	cmdGreen: "Generate a prompt to iterate on CI failures until the branch is green",
 	cmdReview: "Launch interactive code review",
 	cmdAnnotate: "Annotate a diff or text from a file, prompt, latest reply, or session",
+	cmdRelay: "Write a handoff document that carries this session into a new conversation",
 	cmdModelpresetAcp: "Manage model presets",
 	cmdEffortAcp: "Set or show reasoning effort (thinking level, intelligence)",
 	restoreModelRestoredFmt: (p: string, m: string) => `Restored model: ${p}/${m}`,

@@ -3315,6 +3315,7 @@ export const zh = {
 	cmdGreen: "生成一段提示词，反复迭代修复 CI 失败，直到分支变绿",
 	cmdReview: "启动交互式代码审查",
 	cmdAnnotate: "为来自文件、提示词、最新回复或会话的 diff 或文本添加批注",
+	cmdRelay: "生成一份交接文档，把当前会话带到一个新对话",
 	cmdModelpresetAcp: "管理模型预设",
 	cmdEffortAcp: "设置或查看推理强度（思考级别、智能度）",
 	restoreModelRestoredFmt: (p: string, m: string) => `已恢复模型：${p}/${m}`,
