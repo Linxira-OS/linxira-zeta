@@ -1,6 +1,6 @@
 # 0123. Team identity is stable across the lead's sessions
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-09
 - **Deciders:** Zeta owner
 - **Links:** [Agent relay](0122-agent-relay-handoff-document.md), [Vibe runtime](../../packages/coding-agent/src/vibe/runtime.ts), [requirements](../requirements-ledger.md)
@@ -23,32 +23,35 @@ a crashed or restarted lead session.
 
 ## Decision
 
-Give a Team an identity independent of the lead session: a `teamId` persisted
-per repository (under the Team store, next to the room log). The owner scope
-keeps `ownerId` and the repository root; `parentSessionId` becomes the *current
-lead binding* rather than the identity. `team attach <teamId>` re-adopts a Team
-from another session in the same repository:
+A Team's durable identity is its room-store `teamKey` (the hash persisted in the
+`team_<key>` room id and every worker record), not the current lead session.
+`team attach <teamKey>` re-adopts that stored owner scope from another session in
+the same workspace process:
 
-- activate the existing scope and ensure the Team exists;
-- rebind the lead to the current session id/file and rewrite the worker records'
-  parent binding;
-- replay the room log tail so the new lead sees pending deliveries;
-- keep workers running; never kill them on attach.
+- `VibeSessionRegistry.bindOwnerScope(session, scope)` makes every lookup for the
+  new session (`ownerScope`, spawns, kill, sync) resolve the stored scope;
+- `attachTeamMode` verifies the owner id, refuses while the process still admits
+  that scope (`isTeamScopeActive`) unless `--takeover` deactivates the previous
+  holder, enters Team mode through the normal path (`ensureTeam` re-puts the room
+  member with the new `homeSessionId`) and replays unread Team-room events;
+- workers keep their records and processes; attach never kills them.
 
 Session identity stays the default: `enterTeamMode` continues to create a team
-scoped to the current session unless `attach` names one. Detach (session ends
-without `/team off`) marks the Team `orphaned` with the last known lead, so a
-later `attach` can report what it inherits.
+scoped to the current session unless `attach` names one. `/team off` unbinds the
+session and leaves the Team; the room log stays durable, so a later attach by key
+still works. `/team hub` prints the key.
 
 ## Consequences
 
-- A crashed lead no longer strands workers, tracking, or the board.
-- Team state becomes repository-scoped, so two leads can target one team; the
-  attach path must refuse while another live lead holds it (single-lead rule)
-  unless the owner explicitly takes over.
-- Worker records need a migration step for the rebinding; a team created before
-  this change can only be attached by its original session.
-- Cross-repository attach stays impossible: the scope check keeps the root.
+- A crashed lead no longer strands rooms, tracking, or the board; the attach key
+  survives in the durable room ids.
+- Single-lead enforcement is process-local: a lead in another process cannot be
+  detected yet, so attach from a second process is the operator's explicit call.
+- The key replaces a repository check; the Team store is local, and possession of
+  the key is what authorizes attach.
+- Worker records need no rewrite: their parent binding is the stored scope the
+  new session now resolves to. Teams created before this change attach with the
+  same key.
 
 ## Alternatives
 

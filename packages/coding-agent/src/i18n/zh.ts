@@ -2124,7 +2124,9 @@ export const zh = {
 	cmdTeamOn: "进入 Team 模式（Vibe 承载的 worker、会话级追踪）",
 	cmdTeamOff: "退出 Team 模式并恢复原有工具集",
 	cmdTeamHub: "打开活动 Team 源会话的 worker 与房间历史",
-	teamHubUsage: "用法：/team [on|off|hub] —— 进入或退出 Vibe 承载的 Team 模式，或打开其实时房间与 worker。",
+	cmdTeamAttach: "按 Team 键把当前会话接入已有 Team（重绑 lead，保留 worker）",
+	teamHubUsage:
+		"用法：/team [on|off|attach <键> [--takeover]|hub] —— 进入或退出 Vibe 承载的 Team 模式，接入已有 Team，或打开其实时房间与 worker。",
 	cmdFork: "分叉此会话，或在新终端面板 / 多路复用窗口中打开",
 	cmdForkPane: "在新终端面板中打开分叉",
 	cmdForkWindow: "在新多路复用窗口中打开分叉",

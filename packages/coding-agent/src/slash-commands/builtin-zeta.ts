@@ -74,17 +74,19 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		name: "team",
 		description: () => M.cmdTeam,
 		icon: "agents",
-		inlineHint: "[on|off|hub]",
+		inlineHint: "[on|off|hub|attach <key>]",
 		subcommands: [
 			{ name: "home", description: () => M.cmdTeamHome },
 			{ name: "hub", description: () => M.cmdTeamHub },
+			{ name: "attach", description: () => M.cmdTeamAttach },
 			{ name: "on", description: () => M.cmdTeamOn },
 			{ name: "off", description: () => M.cmdTeamOff },
 		],
 		subcommandOptional: true,
 		allowArgs: true,
 		handle: async (command, runtime) => {
-			const [sub = ""] = command.args.trim().split(/\s+/).filter(Boolean);
+			const parts = command.args.trim().split(/\s+/).filter(Boolean);
+			const [sub = ""] = parts;
 			const subName = sub.toLowerCase();
 			if (subName === "on" || subName === "off") {
 				try {
@@ -103,6 +105,25 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				} catch (error) {
 					await runtime.output(
 						`Could not change Team mode: ${error instanceof Error ? error.message : String(error)}`,
+					);
+					return { consumed: true, failed: true };
+				}
+				return commandConsumed();
+			}
+			if (subName === "attach") {
+				const teamKey = parts[1];
+				if (!teamKey) {
+					await runtime.output(M.teamHubUsage);
+					return { consumed: true, failed: true };
+				}
+				try {
+					await runtime.session.attachTeamMode(teamKey, { takeover: parts.includes("--takeover") });
+					await runtime.output(
+						`Attached to Team ${teamKey}: the lead is rebound to this session; workers and rooms continue.`,
+					);
+				} catch (error) {
+					await runtime.output(
+						`Could not attach to Team: ${error instanceof Error ? error.message : String(error)}`,
 					);
 					return { consumed: true, failed: true };
 				}
@@ -129,7 +150,7 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				const snapshot = await source.load();
 				await runtime.output(
 					[
-						`Team · ${snapshot.label}`,
+						`Team · ${snapshot.label} · attach key ${snapshot.teamKey}`,
 						...snapshot.agents.map(
 							agent => `${agent.kind} ${agent.label} · ${agent.status} · ${agent.activity ?? "—"}`,
 						),
@@ -158,6 +179,23 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			}
 			if (sub === "help") {
 				runtime.ctx.presentCommandOutput(() => M.teamHubUsage);
+				runtime.ctx.composer.setText("");
+				return;
+			}
+			if (sub === "attach") {
+				const parts = command.args.trim().split(/\s+/).filter(Boolean);
+				const teamKey = parts[1];
+				if (!teamKey) {
+					runtime.ctx.showWarning(M.teamHubUsage);
+					runtime.ctx.composer.setText("");
+					return;
+				}
+				if (!runtime.ctx.handleTeamAttachCommand) {
+					runtime.ctx.showError("Team attach is unavailable in this host build.");
+					runtime.ctx.composer.setText("");
+					return;
+				}
+				await runtime.ctx.handleTeamAttachCommand(teamKey, parts.includes("--takeover"));
 				runtime.ctx.composer.setText("");
 				return;
 			}

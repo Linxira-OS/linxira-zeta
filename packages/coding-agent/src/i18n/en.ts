@@ -2153,8 +2153,9 @@ export const en = {
 	cmdTeamOn: "Enter Team mode (Vibe-backed workers, session-scoped tracking)",
 	cmdTeamOff: "Exit Team mode and restore the previous toolset",
 	cmdTeamHub: "Open the active Team's source-bound workers and room history",
+	cmdTeamAttach: "Attach this session to an existing Team by key (rebinds the lead, keeps workers)",
 	teamHubUsage:
-		"Usage: /team [on|off|hub] — enter or leave Vibe-backed Team mode, or open its live rooms and workers.",
+		"Usage: /team [on|off|attach <key> [--takeover]|hub] — enter or leave Vibe-backed Team mode, attach to an existing Team, or open its live rooms and workers.",
 	cmdFork: "Fork this session, or open it in a multiplexer pane or window",
 	cmdForkPane: "Open the fork in a new terminal pane",
 	cmdForkWindow: "Open the fork in a new multiplexer window",
