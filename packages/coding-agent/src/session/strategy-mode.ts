@@ -5,7 +5,7 @@
 import { prompt } from "@linxiraos/pi-utils";
 import strategyModePrompt from "../prompts/system/strategy-mode-active.md" with { type: "text" };
 
-export const STRATEGY_PROFILES = ["review", "qa", "speed", "delete-half", "gremlin"] as const;
+export const STRATEGY_PROFILES = ["review", "qa", "speed", "delete-half", "gremlin", "user", "taste", "learn"] as const;
 export type StrategyProfile = (typeof STRATEGY_PROFILES)[number];
 
 export interface StrategyModeSnapshot {
