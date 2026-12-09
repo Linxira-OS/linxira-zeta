@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- A live block taller than the viewport freezes the rows it cannot show into terminal history instead of dropping them; settling it writes the full transcript once, in order.
+
 ## [1.5.23] - 2026-12-06
 
 ### Changed
