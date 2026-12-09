@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- `/relay [focus]` writes a ten-section handoff document at `.zeta/relay/<timestamp>.md`; ordinary sessions continue with `/new`, Team mode with `/clear` so the session id and workers survive.
+
 ### Fixed
 
 - Chinese mode translates slash-menu descriptions and completion hints, default session and model labels, and recap and status notices. New idle recaps follow the selected language.
