@@ -64,6 +64,9 @@ export class StrategyMode {
 			speed: active.has("speed"),
 			deleteHalf: active.has("delete-half"),
 			gremlin: active.has("gremlin"),
+			user: active.has("user"),
+			taste: active.has("taste"),
+			learn: active.has("learn"),
 		});
 	}
 }
