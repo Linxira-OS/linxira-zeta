@@ -1,6 +1,7 @@
 import { ArrowRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { getOverviewStats, getRecentRequests } from "../api";
+import { t } from "../i18n";
 import { Legend, ShareBar, TimeChart } from "../charts";
 import { OTHER_COLOR } from "../data/colors";
 import {
@@ -104,17 +105,33 @@ export function OverviewRoute({ active, range, onRequestClick }: OverviewRoutePr
 		metric === "requests"
 			? [
 					{ key: "ok", label: "Succeeded", color: "var(--chart-primary)", values: series.requests },
-					{ key: "err", label: "Failed", color: "var(--bad)", values: series.errors },
+					{ key: "err", label: t("overview.failed"), color: "var(--bad)", values: series.errors },
 				]
 			: metric === "tokens"
-				? [{ key: "tokens", label: "Tokens", color: "var(--chart-primary)", values: series.tokens }]
-				: [{ key: "cost", label: "API-equivalent", color: "var(--chart-secondary)", values: series.cost }];
+				? [
+						{
+							key: "tokens",
+							label: t("overview.tokens-legend"),
+							color: "var(--chart-primary)",
+							values: series.tokens,
+						},
+					]
+				: [
+						{
+							key: "cost",
+							label: t("overview.api-equivalent"),
+							color: "var(--chart-secondary)",
+							values: series.cost,
+						},
+					];
 
 	return (
 		<div className="page">
 			<PageHeader
-				title="Overview"
-				description={`Everything Zeta did across your sessions in ${meta.windowLabel}.`}
+				title={t("overview.title")}
+				description={t("overview.description", {
+					window: meta.windowKey ? t(meta.windowKey) : (meta.windowLabel ?? ""),
+				})}
 			/>
 
 			<QueryView query={overview} skeleton={<ChartSkeleton height={112} />}>
@@ -122,58 +139,74 @@ export function OverviewRoute({ active, range, onRequestClick }: OverviewRoutePr
 					<div data-stale={overview.stale} className="stack" style={{ gap: 16 }}>
 						<StatGrid min={190}>
 							<Stat
-								label="API-equivalent cost"
-								title="What this usage would cost at public API rates"
+								label={t("overview.api-equivalent-cost")}
+								title={t("overview.api-cost-title")}
 								value={formatEstimatedCost(overall.totalCost, overall.unpricedRequests)}
 								hint={
 									overall.unpricedRequests > 0
-										? `${formatInteger(overall.unpricedRequests)} unpriced`
+										? t("overview.unpriced-n", { count: formatInteger(overall.unpricedRequests) })
 										: undefined
 								}
 								spark={series.cost}
 								sparkColor="var(--chart-secondary)"
 							/>
 							<Stat
-								label="Requests"
+								label={t("overview.requests")}
 								value={formatInteger(overall.totalRequests)}
-								hint={`${formatInteger(overall.failedRequests)} failed`}
+								hint={t("overview.failed-n", { count: formatInteger(overall.failedRequests) })}
 								spark={series.all}
 							/>
 							<Stat
-								label="Conversation tokens"
-								title="Uncached input + cache reads + cache writes + output"
+								label={t("overview.conversation-tokens")}
+								title={t("overview.tokens-title")}
 								value={formatCompact(sumConversationTokens(overall))}
-								hint={`${formatCompact(overall.totalOutputTokens)} output`}
+								hint={t("overview.output-n", { count: formatCompact(overall.totalOutputTokens) })}
 								spark={series.tokens}
 							/>
 							<Stat
-								label="Cache rate"
-								title="Cache reads ÷ (uncached input + cache reads)"
+								label={t("overview.cache-rate")}
+								title={t("overview.cache-rate-title")}
 								value={formatPercent(overall.cacheRate)}
-								hint={`${formatPercent(overall.cacheSavings)} saved`}
+								hint={t("overview.cache-saved", { value: formatPercent(overall.cacheSavings) })}
 							/>
 							<Stat
-								label="Error rate"
+								label={t("overview.error-rate")}
 								value={formatErrorRate(overall.errorRate)}
-								hint={`${formatInteger(overall.successfulRequests)} succeeded`}
+								hint={t("overview.succeeded-n", { count: formatInteger(overall.successfulRequests) })}
 								spark={series.errors}
 								sparkColor="var(--bad)"
 							/>
 						</StatGrid>
 						<StatGrid min={140}>
-							<Stat size="sm" label="Uncached input" value={formatCompact(overall.totalInputTokens)} />
-							<Stat size="sm" label="Cache read" value={formatCompact(overall.totalCacheReadTokens)} />
-							<Stat size="sm" label="Cache write" value={formatCompact(overall.totalCacheWriteTokens)} />
-							<Stat size="sm" label="Output" value={formatCompact(overall.totalOutputTokens)} />
 							<Stat
 								size="sm"
-								label="Premium requests"
+								label={t("overview.uncached-input")}
+								value={formatCompact(overall.totalInputTokens)}
+							/>
+							<Stat
+								size="sm"
+								label={t("overview.cache-read")}
+								value={formatCompact(overall.totalCacheReadTokens)}
+							/>
+							<Stat
+								size="sm"
+								label={t("overview.cache-write")}
+								value={formatCompact(overall.totalCacheWriteTokens)}
+							/>
+							<Stat size="sm" label={t("overview.output")} value={formatCompact(overall.totalOutputTokens)} />
+							<Stat
+								size="sm"
+								label={t("overview.premium-requests")}
 								value={formatInteger(Math.round(overall.totalPremiumRequests * 100) / 100)}
 							/>
-							<Stat size="sm" label="AI credits" value={formatAiCredits(overall.totalAiuNano)} />
-							<Stat size="sm" label="Tokens/s" value={formatTokensPerSecond(overall.avgTokensPerSecond)} />
-							<Stat size="sm" label="Avg latency" value={formatDurationMs(overall.avgDuration)} />
-							<Stat size="sm" label="Avg TTFT" value={formatDurationMs(overall.avgTtft)} />
+							<Stat size="sm" label={t("overview.ai-credits")} value={formatAiCredits(overall.totalAiuNano)} />
+							<Stat
+								size="sm"
+								label={t("overview.tokens-per-second")}
+								value={formatTokensPerSecond(overall.avgTokensPerSecond)}
+							/>
+							<Stat size="sm" label={t("overview.avg-latency")} value={formatDurationMs(overall.avgDuration)} />
+							<Stat size="sm" label={t("overview.avg-ttft")} value={formatDurationMs(overall.avgTtft)} />
 						</StatGrid>
 					</div>
 				)}
@@ -182,9 +215,25 @@ export function OverviewRoute({ active, range, onRequestClick }: OverviewRoutePr
 			<div className="grid grid-main-side">
 				<Card
 					index={1}
-					title="Activity"
-					description={`Per ${meta.bucketMs < 3_600_000 ? "5 minutes" : meta.bucketMs < 86_400_000 ? "hour" : "day"}`}
-					actions={<Segmented size="sm" options={ACTIVITY_OPTIONS} value={metric} onChange={setMetric} />}
+					title={t("overview.activity")}
+					description={
+						meta.bucketMs < 3_600_000
+							? t("overview.per-5m")
+							: meta.bucketMs < 86_400_000
+								? t("overview.per-hour")
+								: t("overview.per-day")
+					}
+					actions={
+						<Segmented
+							size="sm"
+							options={ACTIVITY_OPTIONS.map(option => ({
+								...option,
+								label: t(`overview.metric-${option.value}`),
+							}))}
+							value={metric}
+							onChange={setMetric}
+						/>
+					}
 					stale={overview.stale}
 				>
 					<QueryView query={overview} skeleton={<ChartSkeleton height={260} />}>
@@ -200,7 +249,12 @@ export function OverviewRoute({ active, range, onRequestClick }: OverviewRoutePr
 					</QueryView>
 				</Card>
 
-				<Card index={2} title="Token mix" description="Where conversation tokens went" stale={overview.stale}>
+				<Card
+					index={2}
+					title={t("overview.token-mix")}
+					description={t("overview.token-mix-description")}
+					stale={overview.stale}
+				>
 					<QueryView query={overview} skeleton={<ChartSkeleton height={260} />}>
 						{({ overall }) => {
 							const mix = {
