@@ -439,7 +439,13 @@ export class VibeSessionRegistry {
 		record.expiryTimer.unref?.();
 	}
 
+	/** Session id → Team owner scope bound by team attach (ADR 0123). */
+	readonly #scopeOverrides = new Map<string, VibeOwnerScope>();
+
 	ownerScope(session: VibeParentSession): VibeOwnerScope {
+		const boundId = session.getSessionId?.();
+		const bound = boundId ? this.#scopeOverrides.get(boundId) : undefined;
+		if (bound) return bound;
 		const parentSessionId = session.getSessionId?.();
 		if (!parentSessionId) {
 			throw new ToolError("Vibe sessions require a stable parent session id.");
@@ -450,6 +456,23 @@ export class VibeSessionRegistry {
 			parentSessionId,
 			parentSessionFile: parentSessionFile ? path.resolve(parentSessionFile) : null,
 		};
+	}
+
+	/** Bind one session to an existing Team scope (ADR 0123 attach). */
+	bindOwnerScope(session: VibeParentSession, scope: VibeOwnerScope): void {
+		const id = session.getSessionId?.();
+		if (!id) throw new ToolError("Team attach requires a stable parent session id.");
+		this.#scopeOverrides.set(id, scope);
+	}
+
+	unbindOwnerScope(session: VibeParentSession): void {
+		const id = session.getSessionId?.();
+		if (id) this.#scopeOverrides.delete(id);
+	}
+
+	/** Whether this process currently admits spawns for a Team scope (any lead). */
+	isTeamScopeActive(scope: VibeOwnerScope): boolean {
+		return this.#teamScopes.has(scopeKey(scope, ""));
 	}
 
 	/** Re-open spawn admission after an explicit Vibe-mode entry. */

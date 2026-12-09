@@ -6293,6 +6293,33 @@ export class InteractiveMode implements InteractiveModeContext {
 		return true;
 	}
 
+	/** `/team attach <key> [--takeover]`: reuse the stored Team scope in this session. */
+	async handleTeamAttachCommand(teamKey: string, takeover: boolean): Promise<boolean> {
+		if (this.planModeEnabled || this.planModePaused) {
+			this.#warnPlanModeBlocks();
+			return false;
+		}
+		if (this.goalModeEnabled || this.goalModePaused) {
+			this.showWarning("Exit goal mode first.");
+			return false;
+		}
+		if (this.vibeModeEnabled) {
+			this.showWarning("Exit vibe mode first.");
+			return false;
+		}
+		try {
+			await this.session.attachTeamMode(teamKey, { takeover });
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : String(error);
+			this.showError(`Team attach failed: ${reason}`);
+			return false;
+		}
+		this.teamModeEnabled = true;
+		this.#updateTeamModeStatus();
+		this.showStatus(`Attached to Team ${teamKey}.`);
+		return true;
+	}
+
 	async handlePlanModeCommand(
 		initialPrompt?: string,
 		input?: Pick<SubmittedUserInput, "images" | "imageLinks">,

@@ -17,8 +17,13 @@ layer. Model routing for the bundled `sonic`/`task` workers follows
 
 ## Team mode
 
-`/team` (or `/team on`) enters Team mode; `/team off` exits it. Team mode reuses the
-Vibe worker runtime with a hierarchy rather than a flat director:
+`/team` (or `/team on`) enters Team mode; `/team off` exits it. `/team hub` prints the
+durable attach key. `/team attach <key>` re-adopts that Team from another session in the
+same process: the stored owner scope is rebound to the current session, workers keep
+running, the room membership's lead binding moves over, and unread Team-room events are
+replayed. It refuses while another live lead holds the Team unless `--takeover` is
+passed. Team mode reuses the Vibe worker runtime with a hierarchy rather than a flat
+director:
 
 - `vibe_spawn` requires a stable module `role` (a lowercase slug such as `planner`), separate
   from the assignment text; ids default to `<role>-<generation>`.

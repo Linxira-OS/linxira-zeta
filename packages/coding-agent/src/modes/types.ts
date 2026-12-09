@@ -1049,6 +1049,8 @@ export interface InteractiveModeContext {
 	 * a host runs without the Team surface; callers report unavailability.
 	 */
 	handleTeamModeCommand?(enabled?: boolean): Promise<boolean>;
+	/** `/team attach <key> [--takeover]`: re-adopt an existing Team in this session. */
+	handleTeamAttachCommand?(teamKey: string, takeover: boolean): Promise<boolean>;
 	showTeamHub?(): void;
 	showTeamWorkspace?(): void;
 	/**

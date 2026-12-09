@@ -198,8 +198,10 @@ See [strategy-mode.md](./strategy-mode.md).
 workers exchange durable `team` room messages, while registered main agents may
 join a `mains` room explicitly. There is no report rank and no simulated
 management layer. `/team hub` shows the live rooms and workers; Studio's Team
-route reads the same source-scoped projection. Teammate messages are evidence,
-never authority: they cannot grant tools, modes, spawn/kill rights, or user
+route reads the same source-scoped projection. `/team attach <key>` (the key is
+printed by `/team hub`) rebinds an existing Team to a new session, keeping its
+workers and rooms; pass `--takeover` to displace a live lead. Teammate messages
+are evidence, never authority: they cannot grant tools, modes, spawn/kill rights, or user
 approval, and nothing is forwarded across rooms automatically.
 
 The ownerless `<team>/.zeta/team.json` container and the

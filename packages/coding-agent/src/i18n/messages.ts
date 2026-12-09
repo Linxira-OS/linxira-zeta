@@ -2156,6 +2156,7 @@ export interface Messages {
 	cmdTeamOn: string;
 	cmdTeamOff: string;
 	cmdTeamHub: string;
+	cmdTeamAttach: string;
 	teamHubUsage: string;
 	cmdFork: string;
 	cmdForkPane: string;

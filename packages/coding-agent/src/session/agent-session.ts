@@ -399,7 +399,13 @@ import { parseCardTitleReply, splitCardTitle } from "../utils/title-card";
 import { generateSessionTitle, generatedNameLanguage, nerdGlyphsActive } from "../utils/title-generator";
 import type { ZetaLanguage } from "../i18n";
 import { buildNamedToolChoice, isToolChoiceActive } from "../utils/tool-choice";
-import { ensureTeam, isActiveTeamScope, leaveTeam } from "../vibe/team-rooms";
+import {
+	ensureTeam,
+	isActiveTeamScope,
+	leaveTeam,
+	listTeamSnapshots,
+	snapshot as readTeamSnapshot,
+} from "../vibe/team-rooms";
 import {
 	type VibeOwnerScope,
 	type VibeParentSession,
@@ -3347,6 +3353,60 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		await vibeRegistry.syncTeamMembers(ownerScope);
 	}
 
+	/**
+	 * Attach this session to an existing Team by its durable key (ADR 0123).
+	 * Reuses the stored owner scope, so workers, rooms and tracking continue;
+	 * the lead binding moves to this session. Refuses while another live lead
+	 * holds the Team unless `takeover` is set.
+	 */
+	async attachTeamMode(
+		teamKey: string,
+		options: TeamModeEntryOptions & { takeover?: boolean } = {},
+	): Promise<VibeOwnerScope> {
+		if (this.#teamModeEnabled) throw new Error("Team mode is already active in this session.");
+		if (this.#planModeState?.enabled) throw new Error("Exit plan mode first.");
+		if (this.#goalModeState?.enabled) throw new Error("Exit goal mode first.");
+		if (this.#vibeModeState?.enabled) throw new Error("Exit Vibe mode first.");
+		const registry = VibeSessionRegistry.global();
+		const target = listTeamSnapshots().find(team => team.teamKey === teamKey);
+		if (!target) throw new Error(`No Team "${teamKey}" in the local Team store.`);
+		const agentId = this.getAgentId();
+		if (agentId !== undefined && target.ownerScope.ownerId !== agentId) {
+			throw new Error(`Team "${teamKey}" belongs to ${target.ownerScope.ownerId}, not ${agentId}.`);
+		}
+		if (registry.isTeamScopeActive(target.ownerScope)) {
+			if (!options.takeover) {
+				throw new Error(`Team "${teamKey}" is held by another live lead; retry with --takeover to take it over.`);
+			}
+			registry.deactivateTeamScope(target.ownerScope);
+		}
+		const parent = this.#vibeParentSession();
+		registry.bindOwnerScope(parent, target.ownerScope);
+		try {
+			await this.enterTeamMode(options);
+		} catch (error) {
+			registry.unbindOwnerScope(parent);
+			throw error;
+		}
+		await this.#replayTeamAttachTail(target.ownerScope);
+		return target.ownerScope;
+	}
+
+	/** Replay room events the previous lead had not read, newest last. */
+	async #replayTeamAttachTail(scope: VibeOwnerScope): Promise<void> {
+		const view = readTeamSnapshot(scope);
+		const readTo = view.team.unreadBy[view.owner.agentId] ?? 0;
+		const pending = view.team.events.filter(event => event.seq > readTo).slice(-20);
+		if (pending.length === 0) return;
+		const lines = pending.map(event => `#${event.seq} ${event.senderName}: ${event.body}`);
+		await this.sendCustomMessage({
+			customType: "team-attach-replay",
+			content: [`Attached to Team ${view.teamKey}; ${pending.length} unread Team room event(s):`, ...lines].join(
+				"\n",
+			),
+		});
+	}
+
 	/** Deliver the Team directive to a running turn (entry while streaming, or a re-sync). */
 	async sendTeamModeContext(options?: { deliverAs?: "steer" | "followUp" | "nextTurn" | "aside" }): Promise<void> {
 		const message = this.#buildTeamModeMessage();
@@ -3387,6 +3447,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (previousBoardOverride === undefined) cfgBoardEnabled.clearOverride(this.settings);
 		else cfgBoardEnabled.override(this.settings, previousBoardOverride);
 		this.sessionManager.appendModeChange("none");
+		if (this.#teamModeOwnerScope) VibeSessionRegistry.global().unbindOwnerScope(this.#vibeParentSession());
 		this.#teamModeOwnerScope = undefined;
 	}
 
