@@ -19,7 +19,13 @@ export class RelayCommand implements CustomCommand {
 
 	constructor(private api: CustomCommandAPI) {}
 
-	async execute(args: string[], _ctx: HookCommandContext): Promise<string> {
+	async execute(args: string[], ctx: HookCommandContext): Promise<string | undefined> {
+		// The document must describe a settled conversation: a streaming turn would hand
+		// over a half-written answer and could be rewritten under the summary.
+		if (!ctx.isIdle()) {
+			ctx.ui.notify("Wait for the current turn to finish before /relay.", "warning");
+			return undefined;
+		}
 		const focus = args.join(" ").trim();
 		const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
 		const directory = path.join(this.api.cwd, ".zeta", "relay");
