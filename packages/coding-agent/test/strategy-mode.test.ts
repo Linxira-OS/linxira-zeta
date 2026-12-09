@@ -12,7 +12,7 @@ describe("strategy mode", () => {
 
 	it("rejects unknown profiles instead of silently ignoring them", () => {
 		expect(parseStrategyProfiles("qa, fast")).toEqual({
-			error: "Unknown strategy: fast. Use review, qa, speed, delete-half, gremlin or off.",
+			error: "Unknown strategy: fast. Use review, qa, speed, delete-half, gremlin, user, taste, learn or off.",
 		});
 	});
 
@@ -26,6 +26,16 @@ describe("strategy mode", () => {
 		expect(text).not.toContain("Review:");
 		expect(text).not.toContain("Delete-half:");
 		expect(text).not.toContain("Gremlin:");
+	});
+
+	it("renders the user-model, taste and onboarding directives when enabled", () => {
+		const mode = new StrategyMode();
+		mode.set(["user", "taste", "learn"]);
+		const text = mode.render(true);
+		expect(text).toContain("User model:");
+		expect(text).toContain("Taste:");
+		expect(text).toContain("Onboarding:");
+		expect(text).not.toContain("Review:");
 	});
 
 	it("drops the directive when prompt injection is off", () => {
