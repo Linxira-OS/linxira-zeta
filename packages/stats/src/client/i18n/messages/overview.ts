@@ -20,6 +20,11 @@ export const overview = {
 		"overview.cache-saved": "{value} saved",
 		"overview.succeeded-n": "{count} succeeded",
 		"overview.uncached-input": "Uncached input",
+		"overview.model": "Model",
+		"overview.duration": "Duration",
+		"overview.decision-models-description": "Where decision-model tokens went, by use case",
+		"overview.decision-models": "Decision models",
+		"overview.by-source": "By source",
 		"overview.avg-latency": "Avg latency",
 		"overview.avg-ttft": "Avg TTFT",
 		// ── activity card ───────────────────────────────────────────────────
