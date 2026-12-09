@@ -912,6 +912,44 @@ each is an adapter over the same minimal channel interface; add on demand,
 reference `temp/openclaw-ref` (checked out for this survey) for wire
 protocols and auth flows.
 
+### P1 — Agent relay: handoff into a new conversation (2026-12-09)
+
+`/relay [focus]` 已作为 bundled 自定义命令落地（`src/extensibility/custom-commands/bundled/relay`）：
+路径由命令计算为 `<cwd>/.zeta/relay/<timestamp>.md`，模板十段（用户原话 / 目标 /
+已完成 / 当前状态 / 待办 / 关键文件 ≤10 / 决策 / 约束 / 续接上下文 / 丢弃项）。后续：
+
+1. 普通会话 = 文档 + `/new`；团队模式 = 文档 + `/clear`（`resetSessionContext` 原地
+   重置，保留 session id，team / worker / room / tracking / board 全部存活）。团队下
+   禁止 `/new`：新 session id 会让 `ownerScope`（`vibe/runtime.ts:442-453`）失配，
+   worker 全部孤立。
+2. 主代理崩溃兜底：`team attach <teamId>` 收养 worker，需要把 team 身份从
+   `parentSessionId` 改为 owner 稳定（仓库 + teamId）；未落地前只能冷重启（kill all +
+   worker brief 重建）。
+3. 子代理不 relay：`cancel_subagent` + 新 worker + 文本交接，同角色、同文件所有权。
+
+### P1 — `/strategy` profiles for user model and taste (2026-12-09)
+
+在现有 prompt-only 模式（`session/strategy-mode.ts`）上新增 `user` / `taste` / `learn`
+三个 profile。文件落 `~/.zeta/profile/`：`persona.md`、`human.md`、`boundaries.md`、
+`people/*.md`、`observations.md`、`taste.md`。规则：只记观察与用户原话并带来源
+（`[YYYY-MM-DD] 内容 <!-- src: ... -->`），人物卡只允许身份/属性/关系/指示四类，禁止
+行为模式推断；启用前检查 memory 后端与写入位置，缺项用 `ask` 请用户批准，只写会话
+override。`learn` 走三段式：扫描旧宿主 → 候选画像 → 用户勾选 → 幂等写入。
+
+### P1 — IM binding: three shapes over one router (2026-12-09)
+
+现状已支持：workspace 绑定、Team room 绑定（recipient = main / 直接一级子代理 / room
+本身）、Team 关闭时明确报错（`channels/session-router.ts:166-215`）。飞书与 Discord 先做
+成完整参考适配面，其余渠道按同一接口质检。三种绑定：
+
+1. Team room：外部消息进房间，只有目标 agent 处理；适合“所有人都知道、只有负责人接”。
+2. 主代理：收到消息后回复并自行派发子任务。
+3. 专职对外一级 worker：多群聊或消息过密时，由它汇总后再交给主代理，避免主代理频繁
+   压缩导致对任务与 worker 的掌控下降。
+
+每个入站都带 platform / instance / chatId / threadId / sender / chatName 与路由
+sessionId；出站由 `im_control` 按渠道回发，因此 Vibe 与 Team 可由来源区分。
+
 ## Deferred Queue(未开发的后期规划;开发启动时移入执行计划)
 
 - **Terminal：Wave Apache-2.0 fork（2026-11-23 导入，ADR-0097 / REQ-149）**：
