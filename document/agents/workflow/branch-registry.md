@@ -362,6 +362,7 @@
 | `fix/native-singles` | `3a627f87879d54fae3da7d88f228c991a8541dca` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
 | `fix/release-upgrade-gate` | `99628572d1d1bbdd40d107581c0701d74610b54b` | 2026-12-07 | 已合入 `main`（ancestor 校验），无 worktree |
 | `fix/runtime-cluster` | `4fbc905b07f53efe3ec517717ff5dc60fd773c30` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+| `fix/startup-gate` | `14cb81acfe197ce03628dbfd8929d832f0cfcccf` | 2026-12-10 | 已合入 `main`（fast-forward），无 worktree |
 | `fix/session-path-ci` | `543e77f28baf99500c57a29b6b542033e33d9c63` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
 | `fix/singleton-advisor` | `9a2d6bd61da737209ec3075292fec18ef31aa46f` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
 | `fix/singleton-bucket` | `e81d66ecaaf9df6a8e1288265981c8d6401ba9f7` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
