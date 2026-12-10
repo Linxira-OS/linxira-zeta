@@ -56,9 +56,9 @@ export class BackendAttachError extends Error {
  * The backend attach request for this launch, or undefined when the launch
  * keeps its in-process session.
  *
- * Only explicit flags select backend mode. A bare `zetacode` stays local even
- * when a serve instance is running — operators must be able to open a pure
- * single-window TUI without it becoming a client of somebody else's backend.
+ * Explicit flags select backend mode; with `backend.enabled` a bare
+ * `zetacode` also runs on the host, which is started on demand when no
+ * instance answers. `--standalone` is the explicit local escape hatch.
  */
 export function backendAttachIntent(
 	args: Args,
@@ -74,13 +74,15 @@ export function backendAttachIntent(
 		args.backend === true ||
 		args.backendUrl !== undefined;
 	if (!explicit && options.backendEnabled !== true) return undefined;
-	const address = args.attachSession?.trim();
+	const resumeId = typeof args.resume === "string" ? args.resume.trim() : "";
+	const address = args.attachSession?.trim() || resumeId || undefined;
 	// `--backend` means "this launch runs on a backend", not "join whatever
 	// session happens to be newest". Give each terminal its own conversation
 	// unless the operator explicitly asked to attach to an existing one.
 	// `--attach`/`--attach-session` keep connection semantics; `--attach-new`
 	// stays an explicit create-and-attach spelling.
-	const attachExisting = args.attach === true || address !== undefined;
+	const attachExisting =
+		args.attach === true || address !== undefined || args.resume !== undefined;
 	const newSession = args.attachNew === true || (args.backend === true && !attachExisting);
 	return {
 		...(address ? { sessionId: address } : {}),
@@ -298,7 +300,22 @@ export async function resolveStartupTransport(
 ): Promise<StartupTransport> {
 	const intent = backendAttachIntent(args, rawArgs, options);
 	if (!intent) return { kind: "in-process" };
-	const target = await resolveBackendTarget(intent, options);
+	let target = await resolveBackendTarget(intent, options);
+	// Backend mode is on by default: when nothing answers, start the hidden
+	// host instead of silently downgrading to an in-process session. That
+	// keeps CD/new/resume and every attached surface on one owner.
+	if (!target && options.backendEnabled === true) {
+		try {
+			const { ensureHost } = await import("./ensure-host");
+			await ensureHost({ cwd: options.cwd ?? process.cwd(), env: options.env, channels: false });
+		} catch (error) {
+			throw new BackendAttachError(
+				"unavailable",
+				`Backend mode is enabled but the Zeta host could not start: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		}
+		target = await resolveBackendTarget(intent, options);
+	}
 	if (!target) {
 		// Backend mode is on by default, but a missing backend is not a
 		// startup error for an implicit launch: keep the TUI usable by

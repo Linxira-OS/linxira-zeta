@@ -51,10 +51,17 @@ Build prerequisites and packaging details are in [BUILD.md](./BUILD.md). Zeta
 Terminal is not a member of the root Zeta workspace and does not participate in
 the root release or npm publish flows.
 
-### MyGo trial
+### MyGo host (1.5.25 default)
 
-The opt-in [MyGo trial](mygo-trial/README.md) runs the existing renderer and
-`wavesrv` with a separate test profile. The standard build still uses Electron.
+Since 1.5.25 the product host is the [MyGo host](mygo-trial/README.md): one Go
+binary loading the existing renderer in the system web view (WebView2 on
+Windows, GTK4 + WebKitGTK 6.0 on Linux), talking to `wavesrv` through a private
+loopback bridge. It carries no Chromium. Electron remains in the tree as the
+rollback reference and is not packaged.
+
+Release payloads are built by `scripts/package-terminal-mygo.ts` (Windows zip +
+NSIS; Linux zip + tar.zst). Web blocks open managed browser windows, and file
+previews hand text to zetaide and other formats to a managed browser window.
 
 ## Shell support
 

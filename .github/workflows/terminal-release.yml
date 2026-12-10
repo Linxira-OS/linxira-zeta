@@ -1,10 +1,10 @@
 name: Terminal release
 
-# Zeta Terminal is an independent product line. It packages the Electron/Go
-# fork on its own `zeta-terminal-vX.Y.Z` tag and creates its own GitHub
-# Release; nothing here attaches assets to the Zetacode `v*` release
-# (supersedes ADR-0107 decision 3). The upstream Wave publish workflow is
-# intentionally not used: Zeta ships its own product identity.
+# Zeta Terminal is an independent product line on its own
+# `zeta-terminal-vX.Y.Z` tag. Since ADR-0124 the release ships the MyGo host
+# (system WebView2 / WebKitGTK) instead of Electron: a Go binary plus the
+# frontend, wavesrv and the matching zetacode CLI. Windows gets zip + NSIS,
+# Linux zip + tar.zst; nothing attaches to the Zetacode `v*` release.
 on:
    push:
       tags: ["zeta-terminal-v*"]
@@ -33,10 +33,8 @@ jobs:
             include:
                - platform: linux-x64
                  runner: ubuntu-22.04
-                 build_args: "--linux zip AppImage"
                - platform: win-x64
                  runner: windows-latest
-                 build_args: "--win nsis zip"
       env:
          WAVETERM_SKIP_APP_DEPS: "1"
          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -55,6 +53,10 @@ jobs:
            with:
               go-version-file: terminal/go.mod
               cache-dependency-path: terminal/go.sum
+         - uses: actions/setup-go@v5
+           with:
+              go-version-file: terminal/mygo-trial/go.mod
+              cache: false
          - uses: arduino/setup-task@v2
            with:
               version: 3.x
@@ -90,17 +92,46 @@ jobs:
               else
                  CROSS_TARGET=linux-x64 bun --cwd=packages/coding-agent run build
               fi
-         - name: Package
-           working-directory: terminal
-           run: npm exec electron-builder -- -c electron-builder.config.cjs -p never ${{ matrix.build_args }}
+         - name: Install NSIS (Windows)
+           if: matrix.platform == 'win-x64'
+           shell: powershell
+           run: choco install nsis -y --no-progress
+         - name: Build MyGo host
            shell: bash
+           run: |
+              set -euo pipefail
+              suffix=""
+              if [ "${{ matrix.platform }}" = "win-x64" ]; then suffix=".exe"; fi
+              cd terminal/mygo-trial
+              go build -o "../../terminal/make/zeta-terminal${suffix}" .
+         - name: Smoke the MyGo host (Windows)
+           if: matrix.platform == 'win-x64'
+           shell: bash
+           run: |
+              set -euo pipefail
+              profile="$RUNNER_TEMP/zeta-smoke"
+              rm -rf "$profile"
+              ./terminal/make/zeta-terminal.exe -smoke-test -dist terminal/dist -profile "$profile"
+         - name: Package MyGo payload
+           shell: bash
+           run: |
+              set -euo pipefail
+              tag="${{ inputs.tag || github.ref_name }}"
+              version="${tag#zeta-terminal-v}"
+              suffix=""
+              cli="packages/coding-agent/dist/zeta-cli-linux-x64"
+              if [ "${{ matrix.platform }}" = "win-x64" ]; then
+                 suffix=".exe"
+                 cli="packages/coding-agent/dist/zeta-cli-win32-x64.exe"
+              fi
+              bun scripts/package-terminal-mygo.ts                  --platform "${{ matrix.platform }}" --version "$version"                  --host "terminal/make/zeta-terminal${suffix}"                  --dist terminal/dist --cli "$cli" --out terminal/make
          - name: Upload Terminal package
            uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
            with:
               name: terminal-${{ matrix.platform }}
               path: |
                  terminal/make/*.zip
-                 terminal/make/*.AppImage
+                 terminal/make/*.tar.zst
                  terminal/make/*.exe
               if-no-files-found: error
 
@@ -129,20 +160,20 @@ jobs:
               linux_count=$(ls terminal/make/linxira-zeta-terminal-linux-x64-*.zip 2>/dev/null | wc -l)
               win_count=$(ls terminal/make/linxira-zeta-terminal-win-x64-*.zip 2>/dev/null | wc -l)
               win_installer_count=$(ls terminal/make/linxira-zeta-terminal-win-x64-*.exe 2>/dev/null | wc -l)
-              appimage_count=$(ls terminal/make/linxira-zeta-terminal-linux-x64-*.AppImage 2>/dev/null | wc -l)
-              if [ "$linux_count" -lt 1 ] || [ "$win_count" -lt 1 ] || [ "$win_installer_count" -lt 1 ] || [ "$appimage_count" -lt 1 ]; then
-                 echo "::error::Expected Linux zip/AppImage and Windows zip/installer for ${version} (linux=${linux_count} win=${win_count} win-installer=${win_installer_count} appimage=${appimage_count})"
+              tar_count=$(ls terminal/make/linxira-zeta-terminal-linux-x64-*.tar.zst 2>/dev/null | wc -l)
+              if [ "$linux_count" -lt 1 ] || [ "$tar_count" -lt 1 ] || [ "$win_count" -lt 1 ] || [ "$win_installer_count" -lt 1 ]; then
+                 echo "::error::Expected Linux zip/tar.zst and Windows zip/installer for ${version} (linux=${linux_count} tar=${tar_count} win=${win_count} win-installer=${win_installer_count})"
                  exit 1
               fi
-              for asset in terminal/make/*.zip terminal/make/*.AppImage terminal/make/*.exe; do
-                 if ! echo "$asset" | grep -q -- "-${version}\.\(zip\|AppImage\|exe\)$"; then
+              for asset in terminal/make/*.zip terminal/make/*.tar.zst terminal/make/*.exe; do
+                 if ! echo "$asset" | grep -q -- "-${version}\.\(zip\|tar\.zst\|exe\)$"; then
                     echo "::error::Terminal asset $asset does not carry the tag version ${version}"
                     exit 1
                  fi
               done
               # Stable desktop metadata ships beside the archives so the Arch
               # package can install the menu entry and icon without unpacking
-              # an AppImage.
+              # the payload archive.
               cp terminal/build/linxira-zeta-terminal.desktop terminal/make/
               cp terminal/assets/zeta/zeta-terminal-256.png terminal/make/linxira-zeta-terminal.png
               test -s terminal/make/linxira-zeta-terminal.desktop
@@ -151,7 +182,7 @@ jobs:
            run: |
               bun run ci:release:checksums SHA256SUMS.txt \
                 terminal/make/*.zip \
-                terminal/make/*.AppImage \
+                terminal/make/*.tar.zst \
                 terminal/make/*.exe \
                 terminal/make/linxira-zeta-terminal.desktop \
                 terminal/make/linxira-zeta-terminal.png \
@@ -164,7 +195,7 @@ jobs:
               name: Zeta Terminal ${{ inputs.tag || github.ref_name }}
               files: |
                  terminal/make/*.zip
-                 terminal/make/*.AppImage
+                 terminal/make/*.tar.zst
                  terminal/make/*.exe
                  terminal/make/linxira-zeta-terminal.desktop
                  terminal/make/linxira-zeta-terminal.png

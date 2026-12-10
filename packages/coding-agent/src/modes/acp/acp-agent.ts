@@ -107,6 +107,7 @@ import {
 	mapAgentSessionEventToAcpSessionUpdates,
 	normalizeReplayToolArguments,
 } from "./acp-event-mapper";
+import { HostAcpBridge } from "./host-bridge";
 import { AcpAgentHubPage } from "./agent-hub-page";
 import type { AcpSessionHandle } from "./acp-mode";
 import { ACP_TERMINAL_AUTH_FLAG } from "./terminal-auth";
@@ -1004,6 +1005,9 @@ export function createAcpExtensionUiContext(
 
 export class AcpAgent implements Agent {
 	#connection: AgentSideConnection;
+	#hostMode: boolean;
+	#host?: HostAcpBridge;
+	#hostSessions = new Set<string>();
 	#initialSession: AgentSession | undefined;
 	#createSession: CreateAcpSession;
 	#sessions = new Map<string, ManagedSessionRecord>();
@@ -1015,10 +1019,20 @@ export class AcpAgent implements Agent {
 	#cancelCleanupTimeoutMs = ACP_CANCEL_CLEANUP_TIMEOUT_MS;
 	#blobs = new BlobStore(getBlobsDir());
 
-	constructor(connection: AgentSideConnection, createSession: CreateAcpSession, initialSession?: AgentSession) {
+	constructor(
+		connection: AgentSideConnection,
+		createSession: CreateAcpSession,
+		initialSession?: AgentSession,
+		options: { hostMode?: boolean } = {},
+	) {
 		this.#connection = connection;
 		this.#initialSession = initialSession;
 		this.#createSession = createSession;
+		this.#hostMode = options.hostMode === true;
+	}
+
+	#isHostSession(sessionId: string): boolean {
+		return this.#hostSessions.has(sessionId);
 	}
 
 	setCancelCleanupTimeoutForTesting(timeoutMs: number): void {
@@ -1028,6 +1042,16 @@ export class AcpAgent implements Agent {
 	async initialize(params: InitializeRequest): Promise<InitializeResponse> {
 		this.#registerConnectionCleanup();
 		this.#clientCapabilities = params.clientCapabilities;
+		if (this.#hostMode) {
+			// Host mode owns the loop. A missing host is a startup failure, never
+			// a silent fallback to a second local session.
+			this.#host = await HostAcpBridge.connect(process.cwd(), {
+				sessionUpdate: notification => this.#connection.sessionUpdate(notification),
+				requestPermission: request => this.#connection.requestPermission(request),
+				createElicitation: request => this.#connection.unstable_createElicitation(request),
+				elicitationForm: params.clientCapabilities?.elicitation?.form != null,
+			});
+		}
 		const authMethods: AuthMethod[] = [
 			{
 				id: "agent",
@@ -1093,6 +1117,11 @@ export class AcpAgent implements Agent {
 
 	async newSession(params: NewSessionRequest): Promise<NewSessionResponse> {
 		this.#assertAbsoluteCwd(params.cwd);
+		if (this.#host) {
+			const sessionId = await this.#host.newSession(params.cwd);
+			this.#hostSessions.add(sessionId);
+			return { sessionId, configOptions: [] };
+		}
 		const record = await this.#createNewSessionRecord(params.cwd, params.mcpServers);
 		await record.session.modelRegistry.awaitBackgroundRefresh();
 		const response: NewSessionResponse = {
@@ -1106,6 +1135,11 @@ export class AcpAgent implements Agent {
 
 	async loadSession(params: LoadSessionRequest): Promise<LoadSessionResponse> {
 		this.#assertAbsoluteCwd(params.cwd);
+		if (this.#host) {
+			await this.#host.loadSession(params.sessionId);
+			this.#hostSessions.add(params.sessionId);
+			return { configOptions: [] };
+		}
 		const record = await this.#loadManagedSession(params.sessionId, params.cwd, params.mcpServers);
 		await this.#replaySessionHistory(record);
 		await record.session.modelRegistry.awaitBackgroundRefresh();
@@ -1120,6 +1154,20 @@ export class AcpAgent implements Agent {
 	async listSessions(params: ListSessionsRequest): Promise<ListSessionsResponse> {
 		if (params.cwd) {
 			this.#assertAbsoluteCwd(params.cwd);
+		}
+		if (this.#host) {
+			const sessions = await this.#host.listSessions();
+			const filtered = params.cwd
+				? sessions.filter(session => path.resolve(session.cwd) === path.resolve(params.cwd!))
+				: sessions;
+			return {
+				sessions: filtered.map(session => ({
+					sessionId: session.id,
+					cwd: session.cwd,
+					title: session.name ?? session.firstMessage ?? null,
+					updatedAt: session.modified ?? null,
+				})),
+			};
 		}
 		for (const record of this.#sessions.values()) {
 			await record.session.sessionManager.flush();
@@ -1136,6 +1184,11 @@ export class AcpAgent implements Agent {
 
 	async resumeSession(params: ResumeSessionRequest): Promise<ResumeSessionResponse> {
 		this.#assertAbsoluteCwd(params.cwd);
+		if (this.#host) {
+			await this.#host.resumeSession(params.sessionId);
+			this.#hostSessions.add(params.sessionId);
+			return { configOptions: [] };
+		}
 		const record = await this.#resumeManagedSession(params.sessionId, params.cwd, params.mcpServers ?? []);
 		await record.session.modelRegistry.awaitBackgroundRefresh();
 		const response: ResumeSessionResponse = {
@@ -1148,6 +1201,11 @@ export class AcpAgent implements Agent {
 
 	async unstable_forkSession(params: ForkSessionRequest): Promise<ForkSessionResponse> {
 		this.#assertAbsoluteCwd(params.cwd);
+		if (this.#isHostSession(params.sessionId)) {
+			const sessionId = await this.#host!.forkSession(params.sessionId);
+			this.#hostSessions.add(sessionId);
+			return { sessionId, configOptions: [] };
+		}
 		const record = await this.#forkManagedSession(params);
 		await record.session.modelRegistry.awaitBackgroundRefresh();
 		const response: ForkSessionResponse = {
@@ -1160,6 +1218,11 @@ export class AcpAgent implements Agent {
 	}
 
 	async closeSession(params: CloseSessionRequest): Promise<CloseSessionResponse> {
+		if (this.#isHostSession(params.sessionId)) {
+			await this.#host?.cancel(params.sessionId);
+			this.#hostSessions.delete(params.sessionId);
+			return {};
+		}
 		const record = this.#sessions.get(params.sessionId);
 		if (!record) {
 			return {};
@@ -1180,6 +1243,13 @@ export class AcpAgent implements Agent {
 	}
 
 	async setSessionConfigOption(params: SetSessionConfigOptionRequest): Promise<SetSessionConfigOptionResponse> {
+		if (this.#isHostSession(params.sessionId)) {
+			if (typeof params.value === "boolean") {
+				throw new Error(`Unsupported boolean ACP config option: ${params.configId}`);
+			}
+			await this.#host!.setConfigOption(params.sessionId, params.configId, params.value);
+			return { configOptions: [] };
+		}
 		const record = this.#getSessionRecord(params.sessionId);
 		if (typeof params.value === "boolean") {
 			throw new Error(`Unsupported boolean ACP config option: ${params.configId}`);
@@ -1230,6 +1300,13 @@ export class AcpAgent implements Agent {
 	}
 
 	async prompt(params: PromptRequest): Promise<PromptResponse> {
+		if (this.#isHostSession(params.sessionId)) {
+			const converted = this.#convertPromptBlocks(params.prompt);
+			await this.#host!.prompt(params.sessionId, converted.text, {
+				images: converted.images.map(image => ({ data: image.data, mimeType: image.mimeType })),
+			});
+			return { stopReason: "end_turn" };
+		}
 		const record = this.#getSessionRecord(params.sessionId);
 		this.#activateLifetimeUpdates(record);
 		const activeTurn = record.promptTurn;
@@ -1549,6 +1626,10 @@ export class AcpAgent implements Agent {
 	}
 
 	async cancel(params: { sessionId: string }): Promise<void> {
+		if (this.#isHostSession(params.sessionId)) {
+			await this.#host!.cancel(params.sessionId);
+			return;
+		}
 		const record = this.#getSessionRecord(params.sessionId);
 		// Stop means stop everything accepted on this session: prompts still
 		// inside the dispatch window or queued behind the running turn must not

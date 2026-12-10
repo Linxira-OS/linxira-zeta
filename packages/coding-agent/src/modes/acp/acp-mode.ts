@@ -26,15 +26,22 @@ export type AcpSessionFactory = (
 	options?: { interactivePrompts?: boolean },
 ) => Promise<AgentSession | AcpSessionHandle>;
 
+/** How this ACP process serves sessions. */
+export interface AcpModeOptions {
+	/** Serve host-owned sessions through the gateway instead of a local agent loop. */
+	hostMode?: boolean;
+}
+
 /** Creates an ACP connection and exposes its agent when process-level teardown must own it. */
 export function createAcpConnection(
 	transport: Stream,
 	createSession: AcpSessionFactory,
 	initialSession?: AgentSession,
 	onAgent?: (agent: AcpAgent) => void,
+	options: AcpModeOptions = {},
 ): AgentSideConnection {
 	return new AgentSideConnection(connection => {
-		const agent = new AcpAgent(connection, createSession, initialSession);
+		const agent = new AcpAgent(connection, createSession, initialSession, options);
 		onAgent?.(agent);
 		return agent;
 	}, transport);
@@ -74,7 +81,11 @@ function formatConsoleArgs(args: unknown[]): string {
 }
 
 /** Serves ACP over stdio until the peer disconnects, then awaits session teardown before exit. */
-export async function runAcpMode(createSession: AcpSessionFactory, initialSession?: AgentSession): Promise<void> {
+export async function runAcpMode(
+	createSession: AcpSessionFactory,
+	initialSession?: AgentSession,
+	options: AcpModeOptions = {},
+): Promise<void> {
 	// Humans who run `zetacode acp` by hand see a silent process and assume it is
 	// broken (stdout is the JSON-RPC transport, so nothing may be printed
 	// there). When stdin is a TTY no ACP client is attached — say so on stderr
@@ -92,9 +103,15 @@ export async function runAcpMode(createSession: AcpSessionFactory, initialSessio
 	const input = stream.Writable.toWeb(isolateProtocolStdout());
 	const output = stream.Readable.toWeb(process.stdin);
 	const transport = ndJsonStream(input, output);
-	const connection = createAcpConnection(transport, createSession, initialSession, createdAgent => {
-		agent = createdAgent;
-	});
+	const connection = createAcpConnection(
+		transport,
+		createSession,
+		initialSession,
+		createdAgent => {
+			agent = createdAgent;
+		},
+		options,
+	);
 	await connection.closed;
 	await postmortem.quit(0);
 }

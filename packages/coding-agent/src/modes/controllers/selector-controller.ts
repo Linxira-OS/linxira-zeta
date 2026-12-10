@@ -65,7 +65,7 @@ import { findSessionContinuation, readSessionInfo } from "../../session/session-
 import { SessionManager } from "../../session/session-manager";
 import { loadPinnedSessionIds, setSessionPinned } from "../../session/session-pins";
 import { sameResumePath } from "../../resume/paths";
-import { FileSessionStorage } from "../../session/session-storage";
+import { FileSessionStorage, localResumeLeaseRefusal, probeSessionLeases } from "../../session/session-storage";
 import { listLogoutAccounts, logoutCredential } from "../../slash-commands/helpers/logout";
 import { connectedProviderName } from "../view-model/chrome/format";
 import type { LogoutAccount, LogoutAccountAction } from "../view-model/overlays/logout-account-selector";
@@ -2127,7 +2127,7 @@ export class SelectorController {
 					created: new Date(info.created ?? 0),
 					modified: new Date(info.modified ?? 0),
 					size: 0,
-					status: running.has(info.id) ? "pending" : undefined,
+					status: running.has(info.id) ? "running" : undefined,
 					parentSessionPath: info.parentSessionId ? `backend:${info.parentSessionId}` : undefined,
 					firstMessage: info.firstMessage ?? "",
 					allMessagesText: "",
@@ -2160,6 +2160,9 @@ export class SelectorController {
 				loadPinnedSessionIds(),
 			]);
 			sessions = listing.sessions;
+			const leaseReport = probeSessionLeases(sessions.map(session => session.id));
+			const liveIds = new Set(leaseReport.held);
+			sessions = sessions.map(session => (liveIds.has(session.id) ? { ...session, status: "running" } : session));
 			const historyStorage = this.ctx.historyStorage;
 			const historyMatcher = historyStorage
 				? (query: string) => historyStorage.matchingSessionIds(query)
@@ -2312,6 +2315,15 @@ export class SelectorController {
 		sessionPath: string,
 		options?: ResumeSessionOptions & { settingsFlushed?: boolean },
 	): Promise<boolean> {
+		const currentFile = this.ctx.sessionManager.getSessionFile();
+		if (currentFile !== sessionPath) {
+			const info = await readSessionInfo(sessionPath);
+			const refusal = info?.id ? localResumeLeaseRefusal(info.id, sessionPath, currentFile ?? null) : undefined;
+			if (refusal) {
+				this.ctx.showError(refusal);
+				return false;
+			}
+		}
 		const previousCwd = this.ctx.sessionManager.getCwd();
 		// Flush pending settings writes before switching sessions so a save
 		// failure leaves the session, process project dir, and Settings in the

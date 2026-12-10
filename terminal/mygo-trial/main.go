@@ -28,8 +28,8 @@ var preloadScript string
 var fullscreen = mygo.NewEvent[bool]("zeta:fullscreen")
 
 func main() {
-	dist := flag.String("dist", "", "Terminal build directory containing frontend/ and bin/")
-	profile := flag.String("profile", "", "empty directory or a previously initialized MyGo trial profile")
+	dist := flag.String("dist", "", "Terminal build directory containing frontend/ and bin/ (default: <exe>/dist)")
+	profile := flag.String("profile", "", "profile directory (default: the per-user zeta-terminal directory)")
 	smoke := flag.Bool("smoke-test", false, "check renderer startup in a hidden window and exit")
 	flag.Parse()
 	if err := run(*dist, *profile, *smoke); err != nil {
@@ -38,8 +38,18 @@ func main() {
 }
 
 func run(dist, profile string, smoke bool) error {
-	if dist == "" || profile == "" {
-		return errors.New("both -dist and -profile are required")
+	if dist == "" {
+		dist = defaultDist()
+	}
+	if dist == "" {
+		return errors.New("cannot find the Terminal build: pass -dist or install dist/ beside the executable")
+	}
+	if profile == "" {
+		var err error
+		profile, err = defaultProfile()
+		if err != nil {
+			return err
+		}
 	}
 	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
 		return fmt.Errorf("MyGo trial is not supported on %s", runtime.GOOS)
@@ -67,7 +77,7 @@ func run(dist, profile string, smoke bool) error {
 	if err != nil {
 		return err
 	}
-	mygo.App.SetName("Zeta Terminal MyGo Trial")
+	mygo.App.SetName("Zeta Terminal")
 	mygo.App.SetPath(mygo.PathUserData, filepath.Join(profile, "webview"))
 	mygo.App.SetPath(mygo.PathCache, filepath.Join(profile, "cache"))
 	mygo.App.SetPath(mygo.PathLogs, filepath.Join(profile, "logs"))
@@ -119,7 +129,7 @@ func run(dist, profile string, smoke bool) error {
 	var smokeResult <-chan error
 	mygo.App.WhenReady(func() {
 		w := mygo.NewWindow(mygo.WindowOptions{
-			Title: "Zeta Terminal MyGo Trial", Width: 1180, Height: 780, Hidden: true,
+			Title: "Zeta Terminal", Width: 1180, Height: 780, Hidden: true,
 			Page: mygo.PageOptions{
 				TrustedOrigins: []string{bridge.origin}, DevTools: mygo.DevToolsDisabled,
 				PreloadScript: "const __zetaTrial = " + string(config) + ";\n" + preloadScript,
@@ -142,7 +152,7 @@ func run(dist, profile string, smoke bool) error {
 			}
 		})
 		p.OnDidFailLoad(func(*mygo.LoadError) {
-			loadErr = errors.New("system WebView failed to load the trial renderer")
+			loadErr = errors.New("system WebView failed to load the Terminal renderer")
 			mygo.App.Quit()
 		})
 		w.OnEnterFullScreen(func() { _ = fullscreen.Emit(w, true) })
@@ -159,7 +169,7 @@ func run(dist, profile string, smoke bool) error {
 		}
 		w.OnClosed(mygo.App.Quit)
 		if err := p.LoadURL(launch); err != nil {
-			loadErr = errors.New("cannot open MyGo trial renderer")
+			loadErr = errors.New("cannot open the Terminal renderer")
 			mygo.App.Quit()
 		}
 	})
@@ -208,6 +218,36 @@ func checkRenderer(p *mygo.Page) error {
 		case <-ticker.C:
 		}
 	}
+}
+
+// defaultDist resolves the payload layout used by the packaged app: the host
+// binary and dist/ sit beside each other. An installed layout that puts
+// frontend/ directly beside the binary is accepted too.
+func defaultDist() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	dir := filepath.Dir(exe)
+	candidate := filepath.Join(dir, "dist")
+	if info, err := os.Stat(filepath.Join(candidate, "frontend", "index.html")); err == nil && info.Mode().IsRegular() {
+		return candidate
+	}
+	if info, err := os.Stat(filepath.Join(dir, "frontend", "index.html")); err == nil && info.Mode().IsRegular() {
+		return dir
+	}
+	return ""
+}
+
+// defaultProfile keeps the host's config/data beside the existing
+// zeta-terminal directories so a later Electron rollback still sees its own
+// files untouched.
+func defaultProfile() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "zeta-terminal", "mygo"), nil
 }
 
 func wavesrvPath(dist string) (string, error) {

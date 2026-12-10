@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -18,6 +19,54 @@ import (
 type trialHost struct {
 	backend *backend
 	launch  string
+	browsers map[int]*mygo.Window
+}
+
+// OpenBrowser opens a managed browser window for a web block. The window is
+// owned by Terminal, not the user's browser; it is a viewer, not the
+// automation target.
+func (h *trialHost) OpenBrowser(ctx context.Context, raw string) (int, error) {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		return 0, errors.New("only HTTP(S) URLs can open in a Terminal browser window")
+	}
+	return h.openWindow(u.Host, u.String()), nil
+}
+
+// OpenLocalFile shows a local file (PDF, image, Office export) in a managed
+// Terminal window, so the shell still owns the surface.
+func (h *trialHost) OpenLocalFile(ctx context.Context, raw string) (int, error) {
+	abs, err := filepath.Abs(raw)
+	if err != nil {
+		return 0, err
+	}
+	info, err := os.Stat(abs)
+	if err != nil || !info.Mode().IsRegular() {
+		return 0, errors.New("only regular local files can open in a Terminal window")
+	}
+	return h.openWindow(filepath.Base(abs), fileURL(abs)), nil
+}
+
+func (h *trialHost) openWindow(title, target string) int {
+	w := mygo.NewWindow(mygo.WindowOptions{
+		Title: title, URL: target, Width: 1100, Height: 800,
+		Page: mygo.PageOptions{Untrusted: true, DevTools: mygo.DevToolsDisabled},
+	})
+	id := w.ID()
+	if h.browsers == nil {
+		h.browsers = make(map[int]*mygo.Window)
+	}
+	h.browsers[id] = w
+	w.OnClosed(func() { delete(h.browsers, id) })
+	return id
+}
+
+func fileURL(abs string) string {
+	slash := filepath.ToSlash(abs)
+	if !strings.HasPrefix(slash, "/") {
+		slash = "/" + slash
+	}
+	return (&url.URL{Scheme: "file", Path: slash}).String()
 }
 
 func (h *trialHost) caller(ctx context.Context) (*mygo.Window, error) {

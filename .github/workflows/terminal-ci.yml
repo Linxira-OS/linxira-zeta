@@ -105,3 +105,21 @@ jobs:
          - name: Test shell detection
            working-directory: terminal
            run: go test ./pkg/util/shellutil
+
+   mygo-host:
+      name: Terminal MyGo host (${{ matrix.os }})
+      runs-on: ${{ matrix.os }}
+      timeout-minutes: 30
+      strategy:
+         fail-fast: false
+         matrix:
+            os: [ubuntu-22.04, windows-latest]
+      steps:
+         - uses: actions/checkout@v4
+         - uses: actions/setup-go@v5
+           with:
+              go-version-file: terminal/mygo-trial/go.mod
+              cache: false
+         - name: Test the MyGo host
+           working-directory: terminal/mygo-trial
+           run: go test ./...

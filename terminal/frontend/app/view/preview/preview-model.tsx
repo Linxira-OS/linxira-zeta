@@ -7,19 +7,19 @@ import { createBlock } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
 import type { TabModel } from "@/app/store/tab-model";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
-import { getOverrideConfigAtom, refocusNode } from "@/store/global";
+import { getApi, getOverrideConfigAtom, refocusNode } from "@/store/global";
 import * as WOS from "@/store/wos";
-import { t } from "../../../i18n";
+import { t, useI18n } from "../../../i18n";
 import { goHistory, goHistoryBack, goHistoryForward } from "@/util/historyutil";
 import { checkKeyPressed } from "@/util/keyutil";
 import { addOpenMenuItems } from "@/util/previewutil";
 import { base64ToString, fireAndForget, isBlank, jotaiLoadableValue, stringToBase64 } from "@/util/util";
 import { formatRemoteUri } from "@/util/waveutil";
 import clsx from "clsx";
-import { Atom, atom, Getter, PrimitiveAtom, WritableAtom } from "jotai";
+import { Atom, atom, Getter, PrimitiveAtom, WritableAtom, useAtomValue } from "jotai";
 import { loadable } from "jotai/utils";
 import type * as MonacoTypes from "monaco-editor";
-import { createRef } from "react";
+import { createRef, memo } from "react";
 import { PreviewView } from "./preview";
 import { makeDirectoryDefaultMenuItems } from "./preview-directory-utils";
 import { buildZetaIdeBlockDef } from "./preview-handoff";
@@ -62,6 +62,56 @@ function iconForFile(mimeType: string): string {
         return "file";
     }
 }
+
+/**
+ * MyGo host fallback: no embedded Chromium preview. Text goes to zetaide,
+ * other formats go to a managed browser window; remote paths stay copy-only.
+ */
+const ManagedPreview = memo(({ model }: { model: PreviewModel }) => {
+    const { t } = useI18n();
+    const path = useAtomValue(model.metaFilePath);
+    const blockData = useAtomValue(model.blockAtom);
+    const remote = Boolean(blockData?.meta?.connection);
+    const textLike = /\.(md|markdown|txt|json|ya?ml|toml|tsx?|jsx?|py|rs|go|sh|bash|zsh|css|scss|html?|xml|csv|ini|cfg|conf|log)$/i.test(
+        path ?? ""
+    );
+    const open = () => {
+        if (!path || remote) {
+            return;
+        }
+        if (textLike) {
+            void model.openInZetaIde();
+            return;
+        }
+        const api = getApi();
+        if (api.openLocalFile) {
+            void api.openLocalFile(path).catch((error) => console.error("managed preview", error));
+        }
+    };
+    const copy = () => {
+        if (path) {
+            void navigator.clipboard.writeText(path);
+        }
+    };
+    return (
+        <div className="flex h-full w-full flex-col gap-3 bg-panel p-6">
+            <div className="text-sm font-semibold text-foreground">{t("preview.managedTitle")}</div>
+            <div className="max-w-[720px] text-xs text-muted">{t("preview.managedDescription")}</div>
+            <div className="max-w-[720px] break-all rounded-md border border-border bg-background px-3 py-2 font-mono text-xs text-foreground">
+                {path || "—"}
+            </div>
+            {remote && <div className="max-w-[720px] text-xs text-muted">{t("preview.managedRemote")}</div>}
+            <div className="flex gap-2">
+                <button className="btn" onClick={open} disabled={!path || remote}>
+                    {textLike ? t("preview.managedOpenIde") : t("preview.managedOpenBrowser")}
+                </button>
+                <button className="btn" onClick={copy} disabled={!path}>
+                    {t("preview.managedCopyPath")}
+                </button>
+            </div>
+        </div>
+    );
+});
 
 export class PreviewModel implements ViewModel {
     viewType: string;
@@ -443,7 +493,7 @@ export class PreviewModel implements ViewModel {
     }
 
     get viewComponent(): ViewComponent {
-        return PreviewView;
+        return getApi()?.isMyGoHost?.() ? ManagedPreview : PreviewView;
     }
 
     async getSpecializedView(getFn: Getter): Promise<{ specializedView?: string; errorStr?: string }> {

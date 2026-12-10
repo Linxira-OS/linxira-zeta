@@ -1,7 +1,8 @@
 # Zeta Terminal MyGo trial
 
-This local trial reuses the built React renderer and `wavesrv`. Electron stays
-the default. See [ADR-0119](../../document/adr/0119-mygo-isolated-terminal-host.md).
+Since 1.5.25 this host is the default: it reuses the built React renderer and
+`wavesrv`, with no bundled Chromium. Electron remains the rollback reference.
+See [ADR-0124](../../document/adr/0124-terminal-1-5-25-mygo-host.md).
 
 Use Go 1.27.3 and a matching Zeta Terminal `dist` containing `frontend/index.html`
 and `bin/wavesrv.*`. Linux requires GTK 4 and WebKitGTK 6.0; Windows requires
@@ -40,6 +41,8 @@ instance, set `ZETA_TERMINAL_CONFIG_HOME` to `<profile>/config` and
 `ZETA_TERMINAL_DATA_HOME` to `<profile>/data`. Do not run both hosts against the
 same data directory. The standard Electron entry point needs no changes.
 
-This is not an Electron feature replacement. Embedded Chromium browser blocks,
-streamed file previews, and package updates are outside the trial. A launch
+This is the 1.5.25 product host. Web blocks open managed browser windows
+(MyGo cannot nest a web view inside a page), text previews open in zetaide,
+and PDF/Office/image previews open in a managed window; package updates stay
+disabled. A launch
 smoke does not cover PTY input, TSP interaction, or packaged-host acceptance.

@@ -592,6 +592,7 @@ export const zh = {
 	ssStatusAborted: "已中止",
 	ssStatusError: "错误",
 	ssStatusPending: "进行中",
+	ssStatusRunning: "运行中",
 	ssNoSessionsFound: "  未找到会话",
 	ssJustNow: "刚刚",
 	ssMinuteAgoFmt: "%s 分钟前",
