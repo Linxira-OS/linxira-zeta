@@ -81,8 +81,7 @@ export function backendAttachIntent(
 	// unless the operator explicitly asked to attach to an existing one.
 	// `--attach`/`--attach-session` keep connection semantics; `--attach-new`
 	// stays an explicit create-and-attach spelling.
-	const attachExisting =
-		args.attach === true || address !== undefined || args.resume !== undefined;
+	const attachExisting = args.attach === true || address !== undefined || args.resume !== undefined;
 	const newSession = args.attachNew === true || (args.backend === true && !attachExisting);
 	return {
 		...(address ? { sessionId: address } : {}),

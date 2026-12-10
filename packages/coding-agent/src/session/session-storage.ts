@@ -681,8 +681,13 @@ export function localResumeLeaseRefusal(
 	currentFile: string | null,
 ): string | undefined {
 	if (currentFile === sessionPath) return undefined;
-	const report = probeSessionLeases([sessionId]);
-	if (!report.held.includes(sessionId)) return undefined;
+	// Claiming is reentrant for this process's own lease, so a session this
+	// process just wrote (a switch target) is allowed; a foreign owner is not.
+	const release = new FileSessionStorage().claimSession(sessionId, sessionPath);
+	if (release) {
+		release();
+		return undefined;
+	}
 	return `Session ${sessionId} is running in another zetacode process. Start/wait for the Zeta host and attach (--attach-session), or fork the conversation.`;
 }
 
