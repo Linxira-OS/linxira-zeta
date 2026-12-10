@@ -641,6 +641,9 @@ describe("Agent hub row ordering", () => {
 			hub.handleInput(leftClick(alphaRow + 1));
 			await Promise.resolve();
 			expect(selectedAgentId(hub)).toBe("Alpha");
+			expect(focused).toEqual([]);
+			hub.handleInput("o");
+			await Promise.resolve();
 			expect(focused).toEqual(["Alpha"]);
 			expect(done).toHaveBeenCalledTimes(1);
 		} finally {

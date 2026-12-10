@@ -596,10 +596,17 @@ export function AgentHub<T extends AgentRecordLike>(
 		touch();
 	};
 
+	/** Enter opens the agent's DM pane; it never replaces the Hub with the coding page. */
 	const activate = (ref: T): void => {
 		notice = undefined;
+		openChat(ref.id);
+		touch();
+	};
+
+	/** `o`: explicitly observe the agent's coding session (the old Enter behavior). */
+	const observe = (ref: T): void => {
+		notice = undefined;
 		const focusAgent = props.focusAgent;
-		// An advisor is a read-only transcript with nothing to revive.
 		if (ref.kind === "advisor" || props.remote || !focusAgent) {
 			openChat(ref.id);
 			touch();
@@ -846,6 +853,11 @@ export function AgentHub<T extends AgentRecordLike>(
 			case "enter": {
 				const ref = rows[selectedRow];
 				if (ref) activate(ref);
+				return true;
+			}
+			case "o": {
+				const ref = rows[selectedRow];
+				if (ref) observe(ref);
 				return true;
 			}
 			case "r":
