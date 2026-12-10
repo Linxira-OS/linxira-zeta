@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Fixed
+
+- The stats overview follows the selected language for its labels, window controls, and empty states.
+
+
 ## [1.5.24] - 2026-12-09
 
 ### Changed
