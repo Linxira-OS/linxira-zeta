@@ -1,6 +1,7 @@
 Update project tracking documents in `<project>/.zeta/tracking/`. Use this to maintain a persistent record of project progress, status, decisions, and actions across sessions.
 
 <instruction>
+- `todo` is the session execution checklist; `tracking_update` is the project log. Use both: initialize `todo` for multi-step work, then `sync_todo` when a phase completes. NEVER use tracking as a substitute for todo.
 - SHOULD call `tracking_update` after completing significant milestones or when blockers are resolved.
 - SHOULD log important decisions with `log_action` so the project history is traceable.
 - SHOULD sync plans to the tracking directory with `sync_plan` for cross-session visibility.
@@ -53,3 +54,7 @@ Append a timestamped action entry to the project action log (rotated: `actions.<
 Copy a plan file from the agent's session directory into the tracking `sessions/` folder so it persists across sessions.
 
 - `plan_path`: absolute path to the plan `.md` file
+
+### `sync_todo`
+
+No payload. The runtime derives stage and phases from the current session `todo` list and refuses when no todo exists. Call `todo init` first; never hand-describe phases here.

@@ -32,8 +32,8 @@ Keep every section factual and independently readable. Tracking stores *project 
 | `action` | `string` | No | Action description (for `log_action`). |
 | `detail` | `string` | No | Extended action detail (for `log_action`). |
 | `plan_path` | `string` | No | Absolute path to a plan `.md` file to sync (for `sync_plan`). |
-| `current_phase` | `string` | No | Current todo phase name (for `sync_todo`). |
-| `phases` | `string[]` | No | Ordered todo phase names (for `sync_todo`). |
+| `current_phase` | `string` | No | Ignored; `sync_todo` derives the stage from the session todo. |
+| `phases` | `string[]` | No | Ignored; `sync_todo` derives the rows from the session todo. |
 
 ## Operations
 
@@ -50,7 +50,7 @@ Appends a timestamped JSON entry to the project action log (`actions.<day>.jsonl
 Copies a plan `.md` file from the agent's session directory into `tracking/sessions/` so it persists across sessions.
 
 ### `sync_todo` (v2)
-Mirrors todo phases into `status.json`: `stage` = current phase name, `phases` = ordered `[{name, status}]` rows (phases before the current one are marked `completed`). When the stage advances, a `phase_complete` entry is appended to the action log. Call this when a todo phase completes instead of re-describing phases by hand — the Web UI panel and INDEX.md stay aligned with the live todo list.
+Mirrors the **current session todo** into `status.json`: `stage` = the in-progress phase (else the first pending phase), `phases` = ordered `[{name, status}]` rows derived from the todo tasks. It refuses when no todo list exists; call `todo init` first. When the stage advances, a `phase_complete` entry is appended to the action log. There is no phase payload — the todo list is the only source.
 
 ## Outputs
 - `content[0].type = "text"`

@@ -95,7 +95,7 @@ adds or removes the tool in a running session.
 | `update_index` | Overwrite the project overview | `INDEX.md` |
 | `log_action` | Append a timestamped action entry | `actions.<day>.jsonl.log` |
 | `sync_plan` | Copy a plan file to the tracking directory | `sessions/` |
-| `sync_todo` (v2) | Mirror todo phases: `stage` + ordered `phases` rows; logs `phase_complete` when the stage advances | `status.json` + `actions.<day>.jsonl.log` |
+| `sync_todo` (v2) | Mirror the current session todo: `stage` + ordered `phases` rows; derives everything from `todo` and refuses when no todo exists; logs `phase_complete` when the stage advances | `status.json` + `actions.<day>.jsonl.log` |
 
 ### Schema
 
@@ -110,8 +110,8 @@ adds or removes the tool in a running session.
   action?: string,         // action description (for log_action)
   detail?: string,         // action detail (for log_action)
   plan_path?: string,      // plan file path (for sync_plan)
-  current_phase?: string,  // current todo phase name (for sync_todo)
-  phases?: string[],       // ordered todo phase names (for sync_todo)
+  current_phase?: string,  // ignored; sync_todo derives from the session todo
+  phases?: string[],       // ignored; sync_todo derives from the session todo
 }
 ```
 
