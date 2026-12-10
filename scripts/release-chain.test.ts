@@ -236,9 +236,9 @@ describe("release asset surfaces", () => {
 	it("creates the Terminal release on zeta-terminal-v* with archives and desktop metadata", () => {
 		const terminal = workflowAt(".github/workflows/terminal-release.yml");
 		const releaseFiles = fileList(terminal, "create_release", "Create Terminal GitHub Release");
-		expect(releaseFiles).toContain("terminal/make/*.zip");
-		expect(releaseFiles).toContain("terminal/make/*.tar.zst");
-		expect(releaseFiles).toContain("terminal/make/*.exe");
+		expect(releaseFiles).toContain("terminal/make/linxira-zeta-terminal-*.zip");
+		expect(releaseFiles).toContain("terminal/make/linxira-zeta-terminal-*.tar.zst");
+		expect(releaseFiles).toContain("terminal/make/linxira-zeta-terminal-*.exe");
 		expect(releaseFiles).toContain("terminal/make/linxira-zeta-terminal.desktop");
 		expect(releaseFiles).toContain("terminal/make/linxira-zeta-terminal.png");
 		expect(releaseFiles).not.toContain("zeta-cli-");
