@@ -96,7 +96,7 @@ jobs:
               tmp="$RUNNER_TEMP/native-leaf"
               mkdir -p "$tmp" packages/natives/native
               npm pack "@linxiraos/pi-natives-${leaf}@${version}" --pack-destination "$tmp"
-              tar -xzf "$tmp"/*.tgz -C "$tmp"
+              ( cd "$tmp" && tar -xzf ./*.tgz )
               cp "$tmp"/package/*.node packages/natives/native/
          - name: Build matching Zeta Code CLI
            shell: bash
