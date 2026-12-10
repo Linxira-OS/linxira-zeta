@@ -975,6 +975,31 @@ sessionId；出站由 `im_control` 按渠道回发，因此 Vibe 与 Team 可由
 
 ## Deferred Queue(未开发的后期规划;开发启动时移入执行计划)
 
+- **团队智能的元数据与行级溯源（2026-12-10 调查完成；决定搁置，不在 12 月范围）**：
+  这一层是明年“团队智能”的基础设施，不是 12 月可随手加的功能。已完成的调查结论：
+  - **标准面**：任务协作看 **A2A（Agent2Agent，Linux Foundation）**；工具看 MCP；编辑器
+    看 ACP（已接）；追踪以 **OpenTelemetry + GenAI semantic conventions** 为底座，跨进程用
+    **W3C Trace Context/Baggage** 传 run/task/agent；溯源模型用 **W3C PROV**；证明用
+    **in-toto/SLSA/DSSE + Sigstore**；身份用 **SPIFFE/SPIRE** 与 **OAuth Token Exchange
+    (RFC 8693)**；事件用 **CloudEvents**；文件所有权用 **CODEOWNERS**。
+  - **行业面**：Multica 证明“agent 作为团队成员 + issue/run/权限/成本归因”是产品形态；
+    Anthropic 的 subagent/agent teams 与 OpenAI 的 trace/span/turn 证明运行级可观测是
+    共识；Microsoft Entra Agent ID 把 agent 身份交给 IdP。**行级归属没有行业标准**，必须
+    由我们自己的 provenance 服务补。
+  - **建议架构（未实现）**：独立 `work.db` 的 Run Ledger（task/run/edit/check）＋编辑事件
+    （file/line range/hunk hash）＋旁路载体（commit trailer、`refs/notes/zeta`、
+    `zeta/provenance` 孤儿分支、CI Checks/PR 注解）＋外部 provenance 服务；Git 不扩展对象，
+    author 只放 agent 身份，committer 放整合者/用户。
+  - **为什么不在 12 月做**：横跨 Git/GitHub/Gitea/CI/身份/存储/隐私，且会改动 task/vibe/team
+    的派发与 tracking 的职责边界；当前 tracking/todo 不应承担执行账本。需要与 1.6.0 跨 agent
+    协作一起设计，避免两套真源。
+  - **重启触发条件**：团队智能工作流正式立项；多 person × 多 agent 的权限/归属需求出现；
+    1.6.0 外部 agent 协作落地；审计/合规要求逐行或逐 run 证明；评审需要在 PR 行上看到
+    agent/run 归属。
+  - **明确不做（搁置期内）**：不向 Git commit 对象加自定义字段；不把 agent/run 元数据塞进
+    author；不做逐行 trailer；不选单一 observability 厂商；不把 provenance 写进 tracking/todo。
+
+
 - **Terminal：Wave Apache-2.0 fork（2026-11-23 导入，ADR-0097 / REQ-149）**：
   `terminal/` 已导入 Wave `0.14.5` 快照（上游 `9f1c967`），保留 `LICENSE`/`NOTICE`。
   资源/名称/logo、zh-CN 文案和独立 lockfile/CI/构建/tag 已落地：
