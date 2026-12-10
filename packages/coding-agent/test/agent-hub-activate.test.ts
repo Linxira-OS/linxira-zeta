@@ -170,13 +170,13 @@ describe("Agent hub Enter activation", () => {
 		resetSettingsForTest();
 	});
 
-	it("Enter focuses the selected agent and closes the hub", async () => {
+	it("o focuses the selected agent and closes the hub", async () => {
 		const focusedIds: string[] = [];
 		const { hub, doneCalls, done } = makeHub(async id => {
 			focusedIds.push(id);
 		});
 
-		hub.press("enter");
+		hub.press("o");
 		await done; // activation is fire-and-forget async; onDone signals completion
 
 		expect(focusedIds).toEqual([AGENT_ID]);
@@ -188,7 +188,7 @@ describe("Agent hub Enter activation", () => {
 		const message = 'Agent "X" is aborted and cannot be revived';
 		const { hub, doneCalls } = makeHub(() => Promise.reject(new Error(message)));
 
-		hub.press("enter");
+		hub.press("o");
 		// The rejection lands after the activation's microtasks: wait for the notice to paint.
 		for (let i = 0; i < 20 && !hub.text().includes(message); i++) await Promise.resolve();
 
@@ -197,7 +197,39 @@ describe("Agent hub Enter activation", () => {
 		hub.dispose();
 	});
 
-	it("Enter focuses a killed agent so focus revives it instead of opening a read-only transcript", async () => {
+	it("Enter opens the DM pane instead of replacing the Hub with the coding session", async () => {
+		const agents = new AgentRegistry();
+		agents.register({
+			id: AGENT_ID,
+			displayName: AGENT_ID,
+			kind: "sub",
+			parentId: "Main",
+			session: null,
+			sessionFile: null,
+			status: "aborted",
+		});
+		const focusAgent = vi.fn(async (_id: string) => {});
+		const openTranscript = vi.fn();
+		const hub = mountAgentHub({
+			...createAgentHubRuntime({
+				settings: Settings.isolated(),
+				registry: agents,
+			}),
+			onDone: vi.fn(),
+			registry: agents,
+			irc: new IrcBus(agents),
+			focusAgent,
+			openTranscript,
+		});
+
+		hub.press("enter");
+
+		expect(openTranscript).toHaveBeenCalledWith(AGENT_ID, undefined);
+		expect(focusAgent).not.toHaveBeenCalled();
+		hub.dispose();
+	});
+
+	it("o explicitly observes the agent's coding session", async () => {
 		const agents = new AgentRegistry();
 		agents.register({
 			id: AGENT_ID,
@@ -211,20 +243,19 @@ describe("Agent hub Enter activation", () => {
 		const focusAgent = vi.fn(async (_id: string) => {});
 		const openTranscript = vi.fn();
 		const done = Promise.withResolvers<void>();
-		const onDone = vi.fn(() => done.resolve());
 		const hub = mountAgentHub({
 			...createAgentHubRuntime({
 				settings: Settings.isolated(),
 				registry: agents,
 			}),
-			onDone,
+			onDone: () => done.resolve(),
 			registry: agents,
 			irc: new IrcBus(agents),
 			focusAgent,
 			openTranscript,
 		});
 
-		hub.press("enter");
+		hub.press("o");
 		await done.promise;
 
 		expect(focusAgent).toHaveBeenCalledWith(AGENT_ID);

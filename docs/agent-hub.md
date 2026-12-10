@@ -23,6 +23,10 @@ The double-`←` gesture is not a keybinding action. While focused on a subagent
 
 ## Roster and inspector
 
+Fullscreen pickers (including Agent Hub and `/resume`) capture the pointer while
+they are open, so a left click selects a row even when `tui.mouse` is off; the
+setting still governs the main transcript.
+
 The roster updates from the session's agent registry and progress events. Its responsive rows show:
 
 - status (`running`, `idle`, `parked`, or `aborted`), agent identity, parent, and unread IRC count;
@@ -34,7 +38,9 @@ Registry changes (spawn, status, removal), lifecycle/message events and the live
 
 The header aggregates status and usage across measured agents. Press `t` to switch between the operationally ordered flat roster and a parent/child tree. Press `/` to filter agents by id or display name.
 
-On a wide terminal, the selected agent's inspector appears beside the roster. On a narrow terminal, press `Tab` to replace the roster with it. The inspector adds:
+Selecting a row changes the right-hand pane only; it never replaces the Hub with
+the coding-agent page. Use `o` when you explicitly want that page. On a wide
+terminal, the selected agent's inspector appears beside the roster. On a narrow terminal, press `Tab` to replace the roster with it. The inspector adds:
 
 - the current tool and arguments, last intent, and retry state;
 - context-window use when available;
@@ -48,7 +54,8 @@ Metrics depend on the progress or persisted usage data available for that agent.
 | Key or input                | Action                                                                       |
 | --------------------------- | ---------------------------------------------------------------------------- |
 | `j` / `k`, `↑` / `↓`, wheel | Select an agent.                                                             |
-| `Enter` or click            | Open the selected agent.                                                     |
+| `Enter` or click            | Open the selected agent's DM pane; the Hub stays mounted.                    |
+| `o`                         | Observe the selected agent's coding session (the explicit full-session view). |
 | `t`                         | Toggle flat and parent/child views.                                          |
 | `/`                         | Filter agents by id or display name.                                         |
 | `1` / `2`                   | Switch between Agents and Activity sections.                                 |
