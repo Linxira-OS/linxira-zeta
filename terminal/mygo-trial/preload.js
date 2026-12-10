@@ -48,6 +48,9 @@
 
     Object.defineProperty(window, "api", { value: Object.freeze({
         getIsDev: () => false,
+        isMyGoHost: () => true,
+        openBrowserWindow: (url) => call("TrialHost.OpenBrowser", url),
+        openLocalFile: (path) => call("TrialHost.OpenLocalFile", path),
         getEnv: (key) => key === "WAVE_SERVER_WEB_ENDPOINT" || key === "WAVE_SERVER_WS_ENDPOINT" ? endpoint : null,
         getPlatform: () => platform,
         getConfigDir: () => configDir,

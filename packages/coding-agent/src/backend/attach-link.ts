@@ -503,6 +503,17 @@ export class BackendAttachLink {
 		return out;
 	}
 
+	/**
+	 * Create a fresh backend session and move this client to it (local `/new`).
+	 * The previous session keeps running; nothing is aborted or cancelled.
+	 */
+	async newSession(): Promise<string> {
+		const cwd = this.#ctx.sessionManager.getCwd();
+		const id = await this.client.createSession(cwd, workspaceBranch(cwd));
+		await this.reattach(id);
+		return id;
+	}
+
 	/** Fork the backend session at its current leaf (local `/fork`). */
 	async forkSession(): Promise<string> {
 		const detail = await this.client.getSession(this.#sessionId, this.#abort.signal);

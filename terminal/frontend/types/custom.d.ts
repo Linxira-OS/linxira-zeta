@@ -96,6 +96,9 @@ declare global {
         onIframeNavigate: (callback: (url: string) => void) => void;
         downloadFile: (path: string) => void; // download
         openExternal: (url: string) => void; // open-external
+        isMyGoHost?: () => boolean; // managed-host marker
+        openBrowserWindow?: (url: string) => Promise<number>; // managed browser window
+        openLocalFile?: (path: string) => Promise<number>; // managed file window
         onFullScreenChange: (callback: (isFullScreen: boolean) => void) => void; // fullscreen-change
         onZoomFactorChange: (callback: (zoomFactor: number) => void) => void; // zoom-factor-change
         onUpdaterStatusChange: (callback: (status: UpdaterStatus) => void) => void; // app-update-status

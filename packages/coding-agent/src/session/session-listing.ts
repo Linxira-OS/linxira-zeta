@@ -38,7 +38,7 @@ export type { SessionMode, SessionModeDetail } from "../modes/view-model/overlay
  * - `unknown` — status could not be determined (empty/header-only session, or the
  *   final message was larger than the tail window that was read).
  */
-export type SessionStatus = "complete" | "interrupted" | "aborted" | "error" | "pending" | "unknown";
+export type SessionStatus = "complete" | "interrupted" | "aborted" | "error" | "pending" | "running" | "unknown";
 
 export interface SessionInfo {
 	path: string;

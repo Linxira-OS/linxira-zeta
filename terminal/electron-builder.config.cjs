@@ -110,7 +110,11 @@ const config = {
     },
     win: {
         icon: "build/icon.ico",
-        target: ["nsis", "msi", "zip"],
+        // NSIS only: MSI has no standalone uninstaller and Microsoft is moving
+        // away from it. The release workflow passes `--win nsis zip` anyway;
+        // keeping the default aligned stops local builds from producing a
+        // format we never publish.
+        target: ["nsis", "zip"],
         signtoolOptions: windowsShouldSign && {
             signingHashAlgorithms: ["sha256"],
             publisherName: "Linxira OS",

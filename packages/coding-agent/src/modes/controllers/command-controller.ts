@@ -1432,7 +1432,18 @@ export class CommandController {
 				await Bun.sleep(10);
 			}
 		}
-		if (!(await this.ctx.session.newSession(options))) return false;
+		if (this.ctx.backendAttach) {
+			// The backend owns the previous session; /new opens a fresh one there
+			// and detaches this view instead of aborting the running turn.
+			try {
+				await this.ctx.backendAttach.newSession();
+			} catch (error) {
+				this.ctx.showError(error instanceof Error ? error.message : String(error));
+				return false;
+			}
+		} else if (!(await this.ctx.session.newSession(options))) {
+			return false;
+		}
 		// A focused subagent view keeps its own history: return to the main session
 		// first so the transcript below cannot rebuild from the subagent's surviving
 		// conversation, then drop any turn-scoped anchors (coalescing timers,

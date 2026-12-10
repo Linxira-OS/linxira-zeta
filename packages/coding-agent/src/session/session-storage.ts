@@ -670,6 +670,22 @@ export function isSessionLeaseHeld(sessionId: string): boolean | null {
 	}
 }
 
+/**
+ * Why resuming `sessionId` in this process would fork the conversation instead
+ * of joining it, or undefined when a local resume is safe. A host-owned
+ * session is attached through the host, never opened as a second local file.
+ */
+export function localResumeLeaseRefusal(
+	sessionId: string,
+	sessionPath: string,
+	currentFile: string | null,
+): string | undefined {
+	if (currentFile === sessionPath) return undefined;
+	const report = probeSessionLeases([sessionId]);
+	if (!report.held.includes(sessionId)) return undefined;
+	return `Session ${sessionId} is running in another zetacode process. Start/wait for the Zeta host and attach (--attach-session), or fork the conversation.`;
+}
+
 /** Session ids whose lease is held, and those whose lease could not be probed; the rest are free. */
 export interface SessionLeaseReport {
 	held: string[];

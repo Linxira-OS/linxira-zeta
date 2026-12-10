@@ -62,6 +62,16 @@ signed repository indexes and release assets, not from the package API.
 | npm | `@linxiraos/main-linux-x64` | 1.4.10 | paused platform leaf |
 | npm | `zeta-desktop` | private | desktop shell identity; **not published**, so no npm upgrade path |
 
+> **Terminal 1.5.25 artifacts (MyGo host, not yet published).** The Terminal
+> release now ships `linxira-zeta-terminal-linux-x64-<version>.tar.zst` (and a
+> zip), plus Windows `linxira-zeta-terminal-win-x64-<version>.zip` and
+> `linxira-zeta-terminal-win-x64-<version>.exe` (NSIS). The Linux payload is one
+> Go binary, `dist/` and `zetacode`; the pacman package should install it under
+> `/opt/linxira-zeta-terminal`, link `/usr/bin/zeta-terminal`, and depend on
+> `gtk4` and `webkitgtk-6.0` instead of `fuse2`/AppImage. The external
+> `linxira-zeta-terminal` PKGBUILD and the meta dependency switch still land in
+> the packages repository; this repository only publishes the artifacts.
+
 > **Next Linux batch (not yet published).** The downstream `linxira-zeta`
 > PKGBUILD moves `linxira-zeta-terminal` from `optdepends` to a mandatory
 > `depends`, and the Terminal package consumes the `zeta-terminal-v*` Linux

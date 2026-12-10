@@ -630,6 +630,7 @@ export interface Messages {
 	ssStatusAborted: string; // aborted
 	ssStatusError: string; // error
 	ssStatusPending: string; // pending
+	ssStatusRunning: string; // running
 	ssNoSessionsFound: string; //   No sessions found
 	ssJustNow: string; // just now
 	ssMinuteAgoFmt: string; // %s minute%s ago

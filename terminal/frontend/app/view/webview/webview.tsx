@@ -400,7 +400,7 @@ export class WebViewModel implements ViewModel {
     }
 
     get viewComponent(): ViewComponent {
-        return WebView;
+        return getApi()?.isMyGoHost?.() ? ManagedWebView : WebView;
     }
 
     /**
@@ -1231,6 +1231,53 @@ function WebViewPreviewFallback({ url }: { url?: string | null }) {
         </div>
     );
 }
+
+/**
+ * MyGo host fallback: no embedded Chromium, so a web block owns a managed
+ * browser window instead of an in-page <webview>.
+ */
+const ManagedWebView = memo(({ model }: { model: WebViewModel }) => {
+    const { t } = useI18n();
+    const blockData = useAtomValue(model.blockAtom);
+    const defaultUrl = useAtomValue(model.homepageUrl);
+    const metaUrl = blockData?.meta?.url || defaultUrl || "";
+    const [url, setUrl] = useState(metaUrl);
+    useEffect(() => setUrl(metaUrl), [metaUrl]);
+    const openInZeta = useCallback(() => {
+        if (!url) return;
+        const api = getApi();
+        if (api.openBrowserWindow) {
+            void api.openBrowserWindow(url).catch((error) => console.error("managed browser window", error));
+        } else {
+            api.openExternal(url);
+        }
+    }, [url]);
+    const openExternal = useCallback(() => {
+        if (url) getApi().openExternal(url);
+    }, [url]);
+    return (
+        <div className="flex h-full w-full flex-col gap-3 bg-panel p-6">
+            <div className="text-sm font-semibold text-foreground">{t("webview.managedTitle")}</div>
+            <div className="max-w-[720px] text-xs text-muted">{t("webview.managedDescription")}</div>
+            <input
+                className="max-w-[720px] rounded-md border border-border bg-background px-3 py-2 font-mono text-xs text-foreground"
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+                onKeyDown={(event) => {
+                    if (event.key === "Enter") openInZeta();
+                }}
+            />
+            <div className="flex gap-2">
+                <button className="btn" onClick={openInZeta} disabled={!url}>
+                    {t("webview.managedOpen")}
+                </button>
+                <button className="btn" onClick={openExternal} disabled={!url}>
+                    {t("webview.managedExternal")}
+                </button>
+            </div>
+        </div>
+    );
+});
 
 function userAgentForType(userAgentType: string): string | undefined {
     if (userAgentType === "mobile:iphone") return USER_AGENT_IPHONE;

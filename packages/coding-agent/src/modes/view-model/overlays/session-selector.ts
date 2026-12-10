@@ -1,7 +1,7 @@
 import { FuzzyText } from "../../../utils/fuzzy";
 
 /** Session lifecycle status presented by the picker. */
-export type SessionSelectorStatus = "complete" | "interrupted" | "aborted" | "error" | "pending" | "unknown";
+export type SessionSelectorStatus = "complete" | "interrupted" | "aborted" | "error" | "pending" | "running" | "unknown";
 
 /**
  * Primary working mode of a resumable session, always shown as one picker

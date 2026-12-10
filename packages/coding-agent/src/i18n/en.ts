@@ -590,6 +590,7 @@ export const en = {
 	ssStatusAborted: "aborted",
 	ssStatusError: "error",
 	ssStatusPending: "pending",
+	ssStatusRunning: "running",
 	ssNoSessionsFound: "  No sessions found",
 	ssJustNow: "just now",
 	ssMinuteAgoFmt: "%s minute%s ago",

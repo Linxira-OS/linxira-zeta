@@ -326,6 +326,8 @@ function statusWord(status: SessionSelectorStatus | undefined): string | undefin
 			return tuiText("ssStatusError", "error");
 		case "pending":
 			return tuiText("ssStatusPending", "pending");
+		case "running":
+			return tuiText("ssStatusRunning", "running");
 		default:
 			return undefined;
 	}
@@ -342,6 +344,8 @@ function statusTone(status: SessionSelectorStatus | undefined): TspTone | undefi
 			return "error";
 		case "pending":
 			return "pending";
+		case "running":
+			return "success";
 		default:
 			return undefined;
 	}
@@ -359,6 +363,8 @@ function statusDot(status: SessionSelectorStatus | undefined): string | undefine
 			return currentTheme().symbols.symbol("status.error");
 		case "pending":
 			return currentTheme().symbols.symbol("status.pending");
+		case "running":
+			return currentTheme().symbols.symbol("status.success");
 		default:
 			return undefined;
 	}
