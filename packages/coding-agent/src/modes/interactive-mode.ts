@@ -8604,7 +8604,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				// here describes a different, legacy product; never present it as
 				// this session's active Team, even when one is present on disk.
 				const result = await presentAttachedTeamWorkspace(this, attached, {
-					openAgentHub: () => this.showAgentHub(),
+					openAgentHub: agentId => this.showAgentHub(agentId ? { activityAgentId: agentId } : {}),
 				});
 				if (result.kind === "unavailable") {
 					this.showWarning(result.message);
@@ -8615,7 +8615,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			}
 			if (this.session.getTeamModeState()?.enabled) {
 				const presentation = presentActiveTeamWorkspaceFromSession(this, this.session, {
-					openAgentHub: () => this.showAgentHub(),
+					openAgentHub: agentId => this.showAgentHub(agentId ? { activityAgentId: agentId } : {}),
 				});
 				this.#activeTeamWorkspaceHandle = presentation.handle;
 				return;

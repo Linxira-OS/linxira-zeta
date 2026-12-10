@@ -37,7 +37,7 @@ export interface PresentActiveTeamWorkspaceOptions {
 	/** Test seam; production reads the live Vibe Team projection. */
 	readonly source?: ActiveTeamHubSource;
 	/** Open Agent Hub; the workspace closes first. Omitted in a standalone mount. */
-	readonly openAgentHub?: () => void;
+	readonly openAgentHub?: (agentId?: string) => void;
 	/**
 	 * Whether Enter may attach to the selected agent. An attached replica does
 	 * not own the backend's worker sessions, so its workspace disables it.
@@ -112,13 +112,20 @@ export function presentActiveTeamWorkspace(
 			? {}
 			: {
 					observeAgent: async (agent: ActiveTeamAgentRow) => {
+						// Team Hub is a chat surface: Enter hands the selected worker to
+						// Agent Hub, not to the coding page. `o` in Agent Hub observes.
+						if (options.openAgentHub) {
+							close();
+							options.openAgentHub(agent.id);
+							return;
+						}
 						await host.focusAgentSession(agent.id);
 						close();
 					},
 				}),
-		openAgentHub: () => {
+		openAgentHub: (agentId?: string) => {
 			close();
-			options.openAgentHub?.();
+			options.openAgentHub?.(agentId);
 		},
 		openGit: options.openGit ?? (repo => openGitInShell(host.shell, repo)),
 	});
