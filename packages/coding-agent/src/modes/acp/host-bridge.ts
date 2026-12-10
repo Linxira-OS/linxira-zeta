@@ -173,7 +173,10 @@ export class HostAcpBridge {
 				return;
 			}
 			const selected = Number(response.outcome.optionId);
-			await respond({ value: Number.isInteger(selected) && selected >= 0 && selected < options.length ? options[selected] : undefined });
+			await respond({
+				value:
+					Number.isInteger(selected) && selected >= 0 && selected < options.length ? options[selected] : undefined,
+			});
 			return;
 		}
 		if (method === "confirm") {
@@ -190,8 +193,7 @@ export class HostAcpBridge {
 				],
 			});
 			await respond({
-				confirmed:
-					response.outcome.outcome === "selected" && response.outcome.optionId === "allow",
+				confirmed: response.outcome.outcome === "selected" && response.outcome.optionId === "allow",
 			});
 			return;
 		}
@@ -203,7 +205,11 @@ export class HostAcpBridge {
 				requestedSchema: {
 					type: "object",
 					properties: {
-						value: { type: "string", title, ...(typeof event.placeholder === "string" ? { description: event.placeholder } : {}) },
+						value: {
+							type: "string",
+							title,
+							...(typeof event.placeholder === "string" ? { description: event.placeholder } : {}),
+						},
 					},
 					required: ["value"],
 				},
