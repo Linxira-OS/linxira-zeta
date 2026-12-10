@@ -83,6 +83,21 @@ jobs:
            shell: bash
          - name: Install root workspace dependencies
            run: bun install --frozen-lockfile
+         - name: Install native addons for the CLI build
+           shell: bash
+           run: |
+              set -euo pipefail
+              if [ "${{ matrix.platform }}" = "win-x64" ]; then
+                 leaf=win32-x64
+              else
+                 leaf=linux-x64
+              fi
+              version="$(node -p "require('./packages/natives/package.json').version")"
+              tmp="$RUNNER_TEMP/native-leaf"
+              mkdir -p "$tmp" packages/natives/native
+              npm pack "@linxiraos/pi-natives-${leaf}@${version}" --pack-destination "$tmp"
+              tar -xzf "$tmp"/*.tgz -C "$tmp"
+              cp "$tmp"/package/*.node packages/natives/native/
          - name: Build matching Zeta Code CLI
            shell: bash
            run: |
