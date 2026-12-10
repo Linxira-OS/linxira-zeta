@@ -1,8 +1,8 @@
 /**
  * `SelectorController.showAgentHub`: the hub opens fullscreen and takes the keys,
- * Enter on an agent focuses it and gives the keys back to the editor area, and
- * the editor's double-← gesture (`requireContent`) opens it only when there is
- * an agent to show.
+ * Enter opens the agent chat without leaving the hub, `o` observes the coding
+ * session, and the editor's double-← gesture (`requireContent`) opens it only
+ * when there is an agent to show.
  */
 import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 import * as path from "node:path";
@@ -112,7 +112,26 @@ describe("SelectorController.showAgentHub", () => {
 		overlays.closeAll();
 	});
 
-	it("restores focus to the editor area after Enter focuses an agent", async () => {
+	it("keeps the hub mounted after Enter opens the agent chat", async () => {
+		const agents = new AgentRegistry();
+		registerSub(agents, AGENT_ID, "running");
+		const focusedIds: string[] = [];
+		const { controller, overlays, press } = setup(agents, {
+			focusAgent: async id => {
+				focusedIds.push(id);
+			},
+		});
+
+		controller.showAgentHub(new SessionObserverRegistry());
+		press("enter", "\r");
+		await Promise.resolve();
+
+		expect(focusedIds).toEqual([]);
+		expect(overlays.open()).toBe(true);
+		overlays.closeAll();
+	});
+
+	it("o explicitly observes the agent and restores editor focus", async () => {
 		const agents = new AgentRegistry();
 		registerSub(agents, AGENT_ID, "running");
 		const focusedIds: string[] = [];
@@ -125,9 +144,8 @@ describe("SelectorController.showAgentHub", () => {
 		});
 
 		controller.showAgentHub(new SessionObserverRegistry());
-		press("enter", "\r");
+		press("o", "o");
 		await activated.promise;
-		// Activation settles its focus promise before the hub closes.
 		await Promise.resolve();
 
 		expect(focusedIds).toEqual([AGENT_ID]);
