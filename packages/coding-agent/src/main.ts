@@ -2073,8 +2073,10 @@ interface RunRootCommandDependencies {
 	createForeignSessionStore?: (source: ForeignSessionSource) => ForeignSessionStore;
 	settings?: Settings;
 	forceSetupWizard?: boolean;
+	/** Production launches may start the host on demand; injected harnesses stay local. */
+	startBackendOnDemand?: boolean;
 }
-const DEFAULT_RUN_ROOT_DEPENDENCIES: RunRootCommandDependencies = {};
+const DEFAULT_RUN_ROOT_DEPENDENCIES: RunRootCommandDependencies = { startBackendOnDemand: true };
 
 /**
  * Settle the session's dispose promise without letting a failure the caller has
@@ -3248,10 +3250,19 @@ export async function runRootCommand(
 					interactive: true,
 					backendEnabled: cfgBackendEnabled.get(settingsInstance),
 					cwd: process.cwd(),
-					ensureHost: async ({ cwd }) => {
-						const { ensureHost } = await import("./backend/ensure-host");
-						await ensureHost({ cwd, channels: false });
-					},
+					// `--no-session`, injected harnesses, tests and CI stay local: none
+					// may start a host behind a startup test's back.
+					...(parsedArgs.noSession ||
+					deps.startBackendOnDemand !== true ||
+					process.env.NODE_ENV === "test" ||
+					process.env.CI === "true"
+						? {}
+						: {
+								ensureHost: async ({ cwd }: { cwd: string }) => {
+									const { ensureHost } = await import("./backend/ensure-host");
+									await ensureHost({ cwd, channels: false });
+								},
+							}),
 				});
 				const backendTarget = transport.kind === "backend" ? transport.target : undefined;
 				try {
