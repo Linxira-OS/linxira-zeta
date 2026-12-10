@@ -58,7 +58,7 @@ function targetLabel(target: ImChatSwitchTarget | undefined): string | undefined
   return parts.length > 0 ? parts.join(" · ") : target.targetKey;
 }
 
-function Bubble({ bubble }: { bubble: ImChatBubble }) {
+export function Bubble({ bubble }: { bubble: ImChatBubble }) {
   const source = originLabel(bubble.origin);
   if (bubble.text === "") {
     return (

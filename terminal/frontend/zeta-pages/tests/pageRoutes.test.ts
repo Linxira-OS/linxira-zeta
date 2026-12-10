@@ -17,7 +17,9 @@ describe("external page routes", () => {
 		expect(pageRouteFromPath("/board/")).toBe("board");
 	});
 
-	test("rooms, IM and models keep their own paths", () => {
+	test("agent, rooms, IM and models keep their own paths", () => {
+		expect(pageRouteFromPath("/agent")).toBe("agent");
+		expect(pageRouteFromPath("/agent/")).toBe("agent");
 		expect(pageRouteFromPath("/rooms")).toBe("rooms");
 		expect(pageRouteFromPath("/rooms/")).toBe("rooms");
 		expect(pageRouteFromPath("/im")).toBe("im");
@@ -28,6 +30,7 @@ describe("external page routes", () => {
 
 	test("the mounted and alias prefixes resolve to the same pages", () => {
 		expect(pageRouteFromPath("/zeta-pages/team")).toBe("team");
+		expect(pageRouteFromPath("/zeta-pages/agent")).toBe("agent");
 		expect(pageRouteFromPath("/zeta-pages/rooms")).toBe("rooms");
 		expect(pageRouteFromPath("/zeta-pages/im")).toBe("im");
 		expect(pageRouteFromPath("/zeta-pages/im/")).toBe("im");
@@ -49,6 +52,7 @@ describe("external page routes", () => {
 describe("page navigation paths", () => {
 	test("a direct page mount pushes URLs the host serves", () => {
 		expect(pagePathFor("team", "/")).toBe("/team");
+		expect(pagePathFor("agent", "/team")).toBe("/agent");
 		expect(pagePathFor("rooms", "/team")).toBe("/rooms");
 		expect(pagePathFor("im", "/team")).toBe("/zeta-pages/im");
 		expect(pagePathFor("models", "/team")).toBe("/models");
@@ -57,6 +61,7 @@ describe("page navigation paths", () => {
 	test("navigation keeps the /pages or /zeta-pages mount", () => {
 		expect(pagePathFor("team", "/pages/rooms")).toBe("/pages/team");
 		expect(pagePathFor("im", "/pages/rooms")).toBe("/pages/im");
+		expect(pagePathFor("agent", "/zeta-pages/im")).toBe("/zeta-pages/agent");
 		expect(pagePathFor("rooms", "/zeta-pages/im")).toBe("/zeta-pages/rooms");
 		expect(pagePathFor("models", "/pages/rooms")).toBe("/pages/models");
 		expect(pagePathFor("models", "/zeta-pages/team")).toBe("/zeta-pages/models");
