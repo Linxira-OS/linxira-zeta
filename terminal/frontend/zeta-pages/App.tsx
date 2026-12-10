@@ -17,6 +17,7 @@ import { pagePathFor, pageRouteFromPath, type PageRoute } from "./pageRoutes";
 import { RoomsPage } from "./RoomsPage";
 import { ImPage } from "./ImPage";
 import { TeamPage } from "./TeamPage";
+import { AgentChatPage } from "./AgentChatPage";
 import { installStepUpPrompt, StudioHttpError, type StudioWebClient } from "./client";
 import "./styles/tokens.css";
 import "./styles/base.css";
@@ -184,6 +185,7 @@ export function App({ client, pairCode }: { client: StudioWebClient; pairCode: s
 				</div>
 			);
 		}
+		if (route === "agent") return <AgentChatPage client={client} />;
 		if (route === "models") return <ModelsPage />;
 		if (route === "board") return <BoardPage />;
 		if (route === "rooms") return <RoomsPage client={client} />;
@@ -203,6 +205,14 @@ export function App({ client, pairCode }: { client: StudioWebClient; pairCode: s
 						onClick={() => navigate("team")}
 					>
 						{t("teamPages.nav.team")}
+					</button>
+					<button
+						type="button"
+						className={route === "agent" ? "active" : undefined}
+						aria-current={route === "agent" ? "page" : undefined}
+						onClick={() => navigate("agent")}
+					>
+						{pickLocale("聊天", "Chat")}
 					</button>
 					<button
 						type="button"
