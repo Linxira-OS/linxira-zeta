@@ -11,6 +11,8 @@ CLI flavor by task:
 skills, permissions, memory scope and scoped plugin pack are prepended to `prompt`.
 Repository `AGENTS.md` remains repository guidance, never the persona.
 
+`role` is the worker's DURABLE module identity (`docs`, `tests`, `registry`, `signing`, `ui`, `ci`) — never an assignment (`docs-fix`, `registry-audit`, `task-1`). Call `vibe_list` first. If the role already exists, continue it with `vibe_send`; NEVER spawn a second worker for the same role. The first spawn of a new module role must pass `newRole: true`. `newGeneration: true` is only for replacing an idle or dead role, not for a new task.
+
 Returns session id immediately. On worker completion, turn result—activity trace + worker response—delivered automatically. Do not wait unless blocked; direct other sessions.
 
 Session persists after turn; remembers whole conversation. Same-workstream follow-up: `vibe_send`; NEVER spawn second session.

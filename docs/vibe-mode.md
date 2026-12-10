@@ -26,7 +26,9 @@ passed. Team mode reuses the Vibe worker runtime with a hierarchy rather than a 
 director:
 
 - `vibe_spawn` requires a stable module `role` (a lowercase slug such as `planner`), separate
-  from the assignment text; ids default to `<role>-<generation>`.
+  from the assignment text; ids default to `<role>-<generation>`. Call `vibe_list` first: an
+  existing role is continued with `vibe_send`, never respawned. A new module role needs
+  `newRole: true`; `newGeneration: true` only replaces an idle or dead role.
 - `lifecycle: "resident" | "ephemeral"` controls retention. Residents use the task executor's
   idle TTL to park and revive when their owner sends another assignment. Ephemeral workers
   terminate after a successful final turn and any already queued directives, or at a persisted
@@ -106,12 +108,17 @@ The tier always selects the bundled `sonic` or `task` definition, not a same-nam
 
 | Tool         | Input and behavior                                                                                                                                                                                   |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `vibe_spawn` | `{ cli: "fast" | "good", role, prompt, lifecycle?, name? }`. `role` is a stable lowercase module slug (1-32 characters); `prompt` is this turn's assignment. Omitted names become `<role>-<generation>`; explicit names are sanitized and collision-suffixed. |
+| `vibe_spawn` | `{ cli: "fast" | "good", role, prompt, newRole?, newGeneration?, lifecycle?, name? }`. `role` is a durable module slug (1-32 characters), never an assignment; call `vibe_list` and reuse an existing role with `vibe_send`. A first role needs `newRole: true`; `newGeneration: true` only replaces an idle/dead role. `prompt` is this turn's assignment. Omitted names become `<role>-<generation>`; explicit names are sanitized and collision-suffixed. |
 | `vibe_send`  | `{ session, message }`. Steers a streaming turn at its next step; if a turn exists but cannot be steered, queues an automatic next turn; if idle/parked, starts the next turn immediately.           |
 | `vibe_goal`  | `{ session, op: "set" \| "get" \| "clear", objective?, token_budget? }`. Assigns, inspects, or clears a persistent goal on one direct worker. The worker enters goal mode in its own session; the goal is journaled in its child transcript and restored on idle park/revive. Nested and foreign workers reject. |
 | `vibe_wait`  | `{ sessions?, timeout? }`. Waits for the first watched turn to settle (all in-flight workers when omitted), default 30 seconds. It acknowledges settled jobs so their result is not delivered twice. |
 | `vibe_kill`  | `{ session }`. Cancels an in-flight turn, clears queued messages, releases the worker, and retains any initialized transcript at `history://<id>`.                                                   |
 | `vibe_list`  | `{}`. Lists sessions in spawn order with tier, state, turn/queue counts, resolved model, and recent activity.                                                                                        |
+
+Role governance is enforced by `vibe_spawn`: a role maps to at most one live worker in the
+owner scope, and an unknown role is refused unless the caller declares it with
+`newRole: true`. Assignments belong in `prompt`; naming a role after a task (`docs-fix`,
+`registry-audit`) defeats reuse and is rejected by the prompt contract.
 
 Spawn and send return immediately. Each worker-turn result self-delivers into the director conversation through the async job manager; long response text is preview-capped there, with full output available at `agent://<id>`. Running `fast` and `good` workers on independent workstreams concurrently is the normal shape.
 

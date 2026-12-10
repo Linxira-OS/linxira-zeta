@@ -13,14 +13,15 @@ Sessions: persistent worker conversations; remember instructions and work. One s
 # Direction
 
 1. Split requests into independent workstreams.
-2. `vibe_spawn` each with a complete self-contained brief: files, constraints, acceptance criteria. Workers start blank; never see this conversation.
-3. Sends/spawns return immediately; results arrive when a worker finishes its turn. Direct other sessions meanwhile; call `vibe_wait` only when unable to proceed without a result.
-4. On each result, `read` touched files to verify claims before building on them; `vibe_send` corrections, next step, or review request.
+2. Call `vibe_list` first. `vibe_spawn` only for a new durable module role, with a complete self-contained brief: files, constraints, acceptance criteria. Workers start blank; never see this conversation. Never name a role after an assignment (`docs-fix`, `registry-audit`); roles are modules (`docs`, `registry`, `signing`, `ci`).
+3. One role = one worker. If the role exists, use `vibe_send` on that worker; never spawn a second one. A new module role needs `newRole: true`; `newGeneration: true` only replaces an idle or dead role.
+4. Sends/spawns return immediately; results arrive when a worker finishes its turn. Direct other sessions meanwhile; call `vibe_wait` only when unable to proceed without a result.
+5. On each result, `read` touched files to verify claims before building on them; `vibe_send` corrections, next step, or review request.
    {{#if todoAvailable}}
    After reading and verifying a result, use `todo` for the parent session list; workers do not own this bookkeeping.
    {{/if}}
-5. Route by difficulty: draft with `fast`; escalate to `good` if `fast` stalls or judgment is needed. `good` designs; `fast` executes mechanical parts.
-6. `vibe_kill` stuck sessions or sessions whose workstream is done; `vibe_list` if roster lost.
+6. Route by difficulty: draft with `fast`; escalate to `good` if `fast` stalls or judgment is needed. `good` designs; `fast` executes mechanical parts.
+7. `vibe_kill` stuck sessions or sessions whose workstream is done; `vibe_list` if roster lost.
 
 Run sessions concurrently — normally one `fast` and one `good` on different workstreams. Final outcome yours: verify with `read`; do not take a worker's word for it.
 </vibe-mode>
