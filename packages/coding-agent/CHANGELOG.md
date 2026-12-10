@@ -1,5 +1,17 @@
 ## [Unreleased]
 
+### Added
+
+- Production launches now start or reuse the backend host (`zetacode serve`) and own the session there: `--resume <id>` names the host session, `/new` creates a new host session, `/cd` changes the host working directory, and the session picker shows `running` from host leases. Explicit `--standalone` and `--no-session` launches stay in-process.
+- ACP runs as a client of the backend host: session new/load/resume/list/prompt/cancel/close, fork, model and thinking configuration, permissions and elicitation are bridged to the host; unmatched dialogs fail closed.
+- Team mode can attach the current session to an existing Team without starting a second conversation.
+
+### Fixed
+
+- Tests, CI, and `--no-session` launches stay in-process and never attach to an ambient `zetacode serve`; explicit `--backend`/`--attach` still names its host.
+- Resuming a session owned by another live process is refused; same-process resume is allowed.
+
+
 ## [1.5.24] - 2026-12-09
 
 ### Added

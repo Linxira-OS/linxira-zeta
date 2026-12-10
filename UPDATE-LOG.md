@@ -2,6 +2,15 @@
 
 ## 下一版本（Unreleased）
 
+### Zeta 1.5.25 发布候选
+
+- 后端 host 拥有会话：生产启动复用或拉起 `zetacode serve`，`--resume`、`/new`、`/cd` 都在 host 上执行，选择器显示 `running`。
+- ACP 作为 host 客户端接入会话、分支、模型/思考配置、权限与 elicitation；未匹配对话框 fail closed。
+- Team 模式可把当前会话接入已有 Team，不再另起一套会话。
+- 测试、CI 与 `--no-session` 启动永不 attach 环境中的 `serve`；显式 `--backend`/`--attach` 仍按指定 host 连接。
+- stats 概览补齐所选语言的标签、窗口控件与空状态。
+- Terminal 随 1.5.25 线发布 MyGo host（独立 `zeta-terminal-v1.5.25` tag）。
+
 ### Zeta 1.5.24 发布候选
 
 - 长回复流式输出时，视口装不下的行会先冻结进回看，不再出现「屏幕上看不到、回看里也没有」的丢行；settle 之后按原样补齐。
