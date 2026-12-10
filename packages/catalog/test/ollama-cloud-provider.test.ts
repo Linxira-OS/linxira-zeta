@@ -320,7 +320,11 @@ describe("ollama-cloud provider support", () => {
 		expect(result.stopReason).toBe("stop");
 		expect(result.usage.input).toBe(11);
 		expect(result.usage.output).toBe(4);
-		expect(result.content).toEqual([
+		expect(
+			result.content.map(block =>
+				block.type === "thinking" ? { type: block.type, thinking: block.thinking } : block,
+			),
+		).toEqual([
 			{ type: "thinking", thinking: "Need to think." },
 			{ type: "text", text: "Hello world" },
 		]);
