@@ -3246,16 +3246,22 @@ export async function runRootCommand(
 					}
 				}
 				const startupLease = takeStartupComposerLease();
-				const transport = await resolveStartupTransport(parsedArgs, rawArgs, {
-					interactive: true,
-					backendEnabled: cfgBackendEnabled.get(settingsInstance),
-					cwd: process.cwd(),
-					// `--no-session`, injected harnesses, tests and CI stay local: none
-					// may start a host behind a startup test's back.
-					...(parsedArgs.noSession ||
+				// `--no-session`, injected harnesses, tests and CI stay local: none may
+				// start or attach to a host behind a startup test's back. Their in-process
+				// session is the contract; an ambient `serve` must not replace it (the
+				// replica switch aborts the session mid-startup). An explicit
+				// `--backend`/`--attach` still names its host.
+				const localOnly = Boolean(
+					parsedArgs.noSession ||
 					deps.startBackendOnDemand !== true ||
 					process.env.NODE_ENV === "test" ||
-					process.env.CI === "true"
+					process.env.CI === "true",
+				);
+				const transport = await resolveStartupTransport(parsedArgs, rawArgs, {
+					interactive: true,
+					backendEnabled: cfgBackendEnabled.get(settingsInstance) && !localOnly,
+					cwd: process.cwd(),
+					...(localOnly
 						? {}
 						: {
 								ensureHost: async ({ cwd }: { cwd: string }) => {
