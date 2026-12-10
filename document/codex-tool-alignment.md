@@ -148,3 +148,60 @@ standard profile for weaker models and for Team/Vibe governance surfaces.
 Do not remove `read`/`edit`/`grep` for every model, and do not treat Freehand's
 no-sandbox model as a Zeta security stance: Freehand itself says the human
 draws the boundary; Zeta's boundary remains the harness.
+
+## 8. FrontierHarness Eval: what the public board actually measures
+
+<https://frontierharness.org/live/> (v1.1, latest run 2026-11-16) runs 22
+harness configurations on 5 models × 62 command-line tasks × 4 scored
+attempts. It measures a **single coding agent**: pass rate, cost per pass and
+time per pass. It does not run Team/Vibe, multi-agent governance, leases or
+rooms.
+
+The relevant v1.1 rows (cost per pass, pass rate) are:
+
+| Harness | Cost per pass | Pass rate |
+| --- | ---: | ---: |
+| Codex CLI | $0.937 | 61.1% |
+| Pi | $0.976 | 57.7% |
+| OpenCode v2 | $0.978 | 57.3% |
+| Oh My Pi | $0.983 | 57.3% |
+| ZCode | $1.06 | 61.9% |
+| mini-SWE-agent | $1.29 | 58.6% |
+| Claude Code | $1.55 | 58.9% |
+
+Two observations matter for the tool-surface decision:
+
+- The spread between a full Codex surface and a bash-only mini-SWE-agent is a
+  few pass-rate points, and cost per pass is not ordered by tool count. This is
+  evidence for model/profile matching, not for deleting tools globally.
+- **Oh My Pi is already on the board** (`18.12.6`, 57.3%, $0.983). Zeta is an
+  OMP downstream, but there is **no Zeta submission** in the repository and no
+  public Runta dashboard link; do not claim a Zeta result from OMP's row.
+
+### Submitting Zeta (not done)
+
+The Arena procedure requires:
+
+1. Run the public `frontier-harness-eval/frontier-harness-eval-lite` dataset on
+   Runta with a custom external agent (Python `CustomAgent`), smoke first,
+   then the full run.
+2. Enable the public dashboard link.
+3. Open an issue/PR in `frontier-harness-eval/arena` with harness name/version,
+   model, and that link.
+
+This needs the owner's Runta credentials and a Zeta Harbor adapter; neither is
+in the repo. Until both exist, the board remains external evidence only.
+
+### Team mode is a different benchmark
+
+A team agent needs spawn/room/lease/role/tracking controls. Those are
+governance surfaces, not extra file I/O: a single `bash` can read and write,
+but it cannot enforce a path lease, a role catalog, room delivery or a
+writer boundary. Exposing them as one `team` CLI under `bash` reduces the
+model-facing schema count, but the governance logic still has to run in the
+host; an MCP server that registers six team tools is the same exposure as six
+native tools. The right split is:
+
+- **single coding profile**: 1–2 execution tools + optional structured edit;
+- **team profile**: the same execution surface plus the governance commands,
+  measured by a team benchmark, not by FrontierHarness.
