@@ -139,7 +139,14 @@ jobs:
                  suffix=".exe"
                  cli="packages/coding-agent/dist/zeta-cli-win32-x64.exe"
               fi
-              bun scripts/package-terminal-mygo.ts                  --platform "${{ matrix.platform }}" --version "$version"                  --host "terminal/make/zeta-terminal${suffix}"                  --dist terminal/dist --cli "$cli" --out terminal/make
+              args=(--platform "${{ matrix.platform }}" --version "$version"
+                --host "terminal/make/zeta-terminal${suffix}" --dist terminal/dist
+                --cli "$cli" --out terminal/make)
+              if [ "${{ matrix.platform }}" = "win-x64" ]; then
+                 # Chocolatey installs NSIS outside the step PATH; point the packager at it directly.
+                 args+=(--makensis "/c/Program Files (x86)/NSIS/makensis.exe")
+              fi
+              bun scripts/package-terminal-mygo.ts "${args[@]}"
          - name: Upload Terminal package
            uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
            with:
