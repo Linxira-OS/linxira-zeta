@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.25] - 2026-12-10
+
 ### Added
 
 - Production launches now start or reuse the backend host (`zetacode serve`) and own the session there: `--resume <id>` names the host session, `/new` creates a new host session, `/cd` changes the host working directory, and the session picker shows `running` from host leases. Explicit `--standalone` and `--no-session` launches stay in-process.
@@ -10,20 +12,6 @@
 
 - Tests, CI, and `--no-session` launches stay in-process and never attach to an ambient `zetacode serve`; explicit `--backend`/`--attach` still names its host.
 - Resuming a session owned by another live process is refused; same-process resume is allowed.
-
-
-## [1.5.24] - 2026-12-09
-
-### Added
-
-- `/relay [focus]` writes a ten-section handoff document at `.zeta/relay/<timestamp>.md`; ordinary sessions continue with `/new`, Team mode with `/clear` so the session id and workers survive.
-
-### Fixed
-
-- Chinese mode translates slash-menu descriptions and completion hints, default session and model labels, and recap and status notices. New idle recaps follow the selected language.
-- Typing `、` or `／` at the start of the composer now opens the slash-command menu, like `/`. Punctuation in a message stays unchanged.
-- Resumed sessions can continue when a saved image is missing. The model sees a text notice in its place; other images and the saved transcript are preserved.
-- Team workspace repositories can be opened while their Git summaries are still loading. Slow status scans no longer overlap the next automatic refresh.
 
 ## [19.3.0] - 2026-11-28
 
@@ -183,6 +171,19 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.24] - 2026-12-09
+
+### Added
+
+- `/relay [focus]` writes a ten-section handoff document at `.zeta/relay/<timestamp>.md`; ordinary sessions continue with `/new`, Team mode with `/clear` so the session id and workers survive.
+
+### Fixed
+
+- Chinese mode translates slash-menu descriptions and completion hints, default session and model labels, and recap and status notices. New idle recaps follow the selected language.
+- Typing `、` or `／` at the start of the composer now opens the slash-command menu, like `/`. Punctuation in a message stays unchanged.
+- Resumed sessions can continue when a saved image is missing. The model sees a text notice in its place; other images and the saved transcript are preserved.
+- Team workspace repositories can be opened while their Git summaries are still loading. Slow status scans no longer overlap the next automatic refresh.
 
 ## [1.5.23] - 2026-12-06
 

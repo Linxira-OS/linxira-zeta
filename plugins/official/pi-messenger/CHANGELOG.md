@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.25] - 2026-12-10
+
 ### Changed
 
 - Released with the 1.5.25 line; no user-visible change in this package.

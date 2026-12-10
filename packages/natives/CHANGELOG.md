@@ -1,15 +1,10 @@
 ## [Unreleased]
 
+## [1.5.25] - 2026-12-10
+
 ### Changed
 
 - Released with the 1.5.25 line; no user-visible change in this package.
-
-
-## [1.5.24] - 2026-12-09
-
-### Changed
-
-- Released with the 1.5.24 line; no user-visible change in this package.
 
 ## [19.3.0] - 2026-11-28
 
@@ -662,6 +657,12 @@
 ### Fixed
 
 - Fixed potential crashes when updating native binaries by using safe copy strategy that avoids overwriting in-memory binaries
+
+## [1.5.24] - 2026-12-09
+
+### Changed
+
+- Released with the 1.5.24 line; no user-visible change in this package.
 
 ## [1.5.23] - 2026-12-06
 

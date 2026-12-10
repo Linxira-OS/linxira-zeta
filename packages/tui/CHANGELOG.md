@@ -1,15 +1,10 @@
 ## [Unreleased]
 
+## [1.5.25] - 2026-12-10
+
 ### Changed
 
 - Released with the 1.5.25 line; no user-visible change in this package.
-
-
-## [1.5.24] - 2026-12-09
-
-### Fixed
-
-- A live block taller than the viewport freezes the rows it cannot show into terminal history instead of dropping them; settling it writes the full transcript once, in order.
 
 ## [19.3.0] - 2026-11-28
 
@@ -160,6 +155,12 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.24] - 2026-12-09
+
+### Fixed
+
+- A live block taller than the viewport freezes the rows it cannot show into terminal history instead of dropping them; settling it writes the full transcript once, in order.
 
 ## [1.5.23] - 2026-12-06
 
