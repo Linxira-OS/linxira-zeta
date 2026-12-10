@@ -103,3 +103,48 @@ requires evidence across model families, not just GPT.
 `BUILTIN_TOOL_NAMES`/`BUILTIN_TOOLS`. They are now registered so settings and
 `/tool` cannot advertise a tool the constructor cannot create. This is an
 injection correctness fix, not a Codex-alignment change.
+
+## 7. Freehand (2026-12): the one-Bash harness is real, but not Codex
+
+Microsoft Research's Freehand (arXiv `2612.02442`, MIT, `microsoft/FreeHand`)
+makes the leanest case yet: a ~200-word runtime description, **one `bash`
+tool**, a model-editable transcript, model-set command timeouts, and a meter
+(context, tokens, cost, elapsed) after every turn. Automatic compaction is
+optional and off by default.
+
+Reported results: across five benchmarks and three frontier model families
+(11 settings), highest score and lowest cost in every setting; +5.1 points and
+45% lower cost versus each model's first-party harness, 17-62% faster in a
+controlled rerun. The result **reverses for weaker models** (Codex, Claude Code
+and DeepSeek Harness beat Freehand on GPT-6 Sol, Claude Sonnet 5.5 and
+DeepSeek V4.1 Flash on Terminal-Bench 4). This is a pre-print and an Alpha
+project; it has no sandbox and no approval prompt.
+
+This does **not** mean Codex is one Bash. Codex's model boundary remains shell
+(`exec_command`/`write_stdin`) + `apply_patch` + `update_plan` +
+`view_image` + `web_search`, plus feature-gated tools; `apply_patch` is a
+freeform grammar tool, not a Bash subcommand. Freehand and Codex are two
+different bets:
+
+| Boundary | Freehand | Codex | Zeta today |
+|---|---|---|---|
+| Execution | one `bash` | shell + apply_patch | `bash` + structured `read`/`edit`/`grep`/… |
+| Editing | model writes via shell | freeform `apply_patch` | `hashline`/`replace`/`apply_patch` modes |
+| Planning | model decides | `update_plan` | todo/plan tools + prompts |
+| Context | model edits transcript | model + compaction | automatic/method-ordered compaction |
+
+Zeta's `bash` already has the *capability* to read, write, grep and run
+anything. The other tools are not missing capability; they are typed
+contracts, result envelopes, approval tiers, UI rendering and model-training
+compatibility. That is exactly why they should be a **profile**, not a global
+deletion.
+
+**Experiment to run (not enabled):** a `bash-only` profile that exposes one
+`bash` tool plus the meter, with `read`/`edit` optional and no `task`/`eval`,
+on frontier models only. Compare against the current 12-tool profile on the
+same fixtures: success, calls/task, tokens/task, edit failures, time. Keep the
+standard profile for weaker models and for Team/Vibe governance surfaces.
+
+Do not remove `read`/`edit`/`grep` for every model, and do not treat Freehand's
+no-sandbox model as a Zeta security stance: Freehand itself says the human
+draws the boundary; Zeta's boundary remains the harness.
