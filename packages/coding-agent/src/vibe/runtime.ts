@@ -1287,12 +1287,14 @@ export class VibeSessionRegistry {
 	findRole(session: ToolSession, role: string): { id: string; state: VibeSessionState } | undefined {
 		const scope = this.ownerScope(session);
 		const normalized = role.trim().toLowerCase();
+		let latest: VibeRecord | undefined;
 		for (const record of this.#records.values()) {
 			if (record.killed || record.identity.role !== normalized) continue;
 			if (!matchesScope(record, scope)) continue;
-			return { id: record.id, state: record.state };
+			// A role may have several generations after a replace; the newest one owns it.
+			if (!latest || record.identity.generation > latest.identity.generation) latest = record;
 		}
-		return undefined;
+		return latest ? { id: latest.id, state: latest.state } : undefined;
 	}
 
 	/** Spawn a persistent worker session and start its first turn in the background. */
