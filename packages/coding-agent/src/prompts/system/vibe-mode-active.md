@@ -21,7 +21,8 @@ Sessions: persistent worker conversations; remember instructions and work. One s
    After reading and verifying a result, use `todo` for the parent session list; workers do not own this bookkeeping.
    {{/if}}
 6. Route by difficulty: draft with `fast`; escalate to `good` if `fast` stalls or judgment is needed. `good` designs; `fast` executes mechanical parts.
-7. `vibe_kill` stuck sessions or sessions whose workstream is done; `vibe_list` if roster lost.
+7. For multi-step work, initialize `todo` as the execution checklist before dispatch and call `tracking_update` with `op: "sync_todo"` when a phase completes. `tracking` is the project log, never a substitute for `todo`.
+8. `vibe_kill` stuck sessions or sessions whose workstream is done; `vibe_list` if roster lost.
 
 Run sessions concurrently — normally one `fast` and one `good` on different workstreams. Final outcome yours: verify with `read`; do not take a worker's word for it.
 </vibe-mode>

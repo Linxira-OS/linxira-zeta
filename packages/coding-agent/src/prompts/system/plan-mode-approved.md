@@ -15,8 +15,7 @@ If `todo` fails: fix payload; retry before continuing.
 {{/has}}
 {{#has tools "tracking_update"}}
 When a todo phase becomes fully completed: call `tracking_update` with
-`op: "sync_todo"`, `current_phase` = the next phase name, `phases` = remaining
-ordered phase names — before starting the next phase.
+`op: "sync_todo"` (no phase payload; it derives from the todo list).
 {{/has}}
 </instruction>
 

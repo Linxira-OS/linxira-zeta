@@ -17,6 +17,7 @@ import { M } from "../i18n";
 import trackingDescription from "../prompts/tools/tracking.md" with { type: "text" };
 import indexTemplate from "../prompts/tracking/index-template.md" with { type: "text" };
 import { MAIN_AGENT_ID } from "../registry/agent-hub-types";
+import type { TodoPhase } from "./details/todo";
 import type { ToolSession } from "../sdk";
 import type { CompactionEntry } from "../session/session-entries";
 import { replaceFileAtomically } from "../utils/atomic-file";
@@ -78,8 +79,8 @@ const trackingSchema = type({
 	"action?": type("string").describe("action description (for log_action)"),
 	"detail?": type("string").describe("action detail (for log_action)"),
 	"plan_path?": type("string").describe("path to plan file to sync (for sync_plan)"),
-	"current_phase?": type("string").describe("current todo phase name (for sync_todo)"),
-	"phases?": type("string").array().describe("ordered todo phase names (for sync_todo)"),
+	"current_phase?": type("string").describe("ignored; sync_todo derives the stage from the session todo list"),
+	"phases?": type("string").array().describe("ignored; sync_todo derives phases from the session todo list"),
 }).describe("update project tracking documents");
 
 type TrackingSchema = typeof trackingSchema.infer;
@@ -324,10 +325,38 @@ async function handleUpdateStatus(cwd: string, params: TrackingSchema, sessionId
 /** Mirrors todo phases into status.json and logs a phase_complete action when
  *  the stage advanced. Keeps the tracking docs aligned with the live todo list
  *  without the agent re-describing phases by hand. */
-async function handleSyncTodo(cwd: string, params: TrackingSchema, sessionId: string | null): Promise<string> {
+/** Derive the tracking mirror from the session todo; the todo list is the only source. */
+export function todoTrackingMirror(todoPhases: readonly TodoPhase[]): {
+	currentPhase: string;
+	phases: TrackingPhase[];
+} {
+	if (todoPhases.length === 0) {
+		throw new ToolError("sync_todo requires an active todo list; initialize it with the todo tool first.");
+	}
+	const phases = todoPhases.map(phase => ({
+		name: phase.name,
+		status:
+			phase.tasks.length > 0 && phase.tasks.every(task => task.status === "completed" || task.status === "abandoned")
+				? ("completed" as const)
+				: phase.tasks.some(task => task.status === "in_progress")
+					? ("in_progress" as const)
+					: ("pending" as const),
+	}));
+	const currentPhase =
+		phases.find(phase => phase.status === "in_progress")?.name ??
+		phases.find(phase => phase.status === "pending")?.name ??
+		phases.at(-1)?.name ??
+		"";
+	return { currentPhase, phases };
+}
+
+async function handleSyncTodo(
+	cwd: string,
+	todoPhases: readonly TodoPhase[],
+	sessionId: string | null,
+): Promise<string> {
+	const { currentPhase, phases: mirrored } = todoTrackingMirror(todoPhases);
 	const dir = await ensureTrackingDir(cwd);
-	const currentPhase = params.current_phase ?? "";
-	const phaseNames = params.phases ?? [];
 
 	const status = await updateStatusLocked(
 		dir,
@@ -338,22 +367,7 @@ async function handleSyncTodo(cwd: string, params: TrackingSchema, sessionId: st
 				current.stage = currentPhase;
 				if (!current.phase) current.phase = currentPhase;
 			}
-			if (phaseNames.length > 0) {
-				const currentIndex = currentPhase ? phaseNames.indexOf(currentPhase) : -1;
-				current.phases = phaseNames.map((name, index) => ({
-					name,
-					status:
-						index < currentIndex
-							? ("completed" as const)
-							: index === currentIndex
-								? ("in_progress" as const)
-								: ("pending" as const),
-				}));
-				// A current phase outside the declared list still shows as in_progress.
-				if (currentIndex === -1 && currentPhase) {
-					current.phases.push({ name: currentPhase, status: "in_progress" });
-				}
-			}
+			current.phases = mirrored;
 			// Logged inside the critical section: only the serialized view of the
 			// previous stage can tell a real advance from a repeat call.
 			if (previousStage && currentPhase && previousStage !== currentPhase) {
@@ -509,7 +523,7 @@ export class TrackingTool implements AgentTool<typeof trackingSchema, TrackingTo
 					message = await handleSyncPlan(cwd, params);
 					break;
 				case "sync_todo":
-					message = await handleSyncTodo(cwd, params, sessionId);
+					message = await handleSyncTodo(cwd, this.session.getTodoPhases?.() ?? [], sessionId);
 					break;
 				default:
 					op = params.op;
