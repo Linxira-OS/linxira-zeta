@@ -293,6 +293,8 @@ export async function resolveStartupTransport(
 		registryFile?: string;
 		/** Workspace whose session should pick the backend when several run. */
 		cwd?: string;
+		/** Start the host when backend mode finds none (production only). */
+		ensureHost?: (options: { cwd: string }) => Promise<unknown>;
 		discover?: ResolveBackendOptions["discover"];
 		discoverAll?: typeof discoverBackends;
 	},
@@ -303,10 +305,9 @@ export async function resolveStartupTransport(
 	// Backend mode is on by default: when nothing answers, start the hidden
 	// host instead of silently downgrading to an in-process session. That
 	// keeps CD/new/resume and every attached surface on one owner.
-	if (!target && options.backendEnabled === true) {
+	if (!target && options.backendEnabled === true && options.ensureHost) {
 		try {
-			const { ensureHost } = await import("./ensure-host");
-			await ensureHost({ cwd: options.cwd ?? process.cwd(), env: options.env, channels: false });
+			await options.ensureHost({ cwd: options.cwd ?? process.cwd() });
 		} catch (error) {
 			throw new BackendAttachError(
 				"unavailable",

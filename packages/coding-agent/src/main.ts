@@ -3248,6 +3248,10 @@ export async function runRootCommand(
 					interactive: true,
 					backendEnabled: cfgBackendEnabled.get(settingsInstance),
 					cwd: process.cwd(),
+					ensureHost: async ({ cwd }) => {
+						const { ensureHost } = await import("./backend/ensure-host");
+						await ensureHost({ cwd, channels: false });
+					},
 				});
 				const backendTarget = transport.kind === "backend" ? transport.target : undefined;
 				try {
