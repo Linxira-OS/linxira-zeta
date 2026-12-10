@@ -108,7 +108,7 @@ export function OverviewRoute({ active, range, onRequestClick }: OverviewRoutePr
 	const chartSeries =
 		metric === "requests"
 			? [
-					{ key: "ok", label: "Succeeded", color: "var(--chart-primary)", values: series.requests },
+					{ key: "ok", label: t("overview.succeeded"), color: "var(--chart-primary)", values: series.requests },
 					{ key: "err", label: t("overview.failed"), color: "var(--bad)", values: series.errors },
 				]
 			: metric === "tokens"
@@ -345,9 +345,27 @@ export function OverviewRoute({ active, range, onRequestClick }: OverviewRoutePr
 	);
 }
 
+const SIDE_CHANNEL_LABEL_KEY: Record<string, MessageKey> = {
+	title: "overview.side.title",
+	progress: "overview.side.progress",
+	judge: "overview.side.judge",
+	find: "overview.side.find",
+	thinking: "overview.side.thinking",
+	visualization: "overview.side.visualization",
+	workflow: "overview.side.workflow",
+	memory: "overview.side.memory",
+	rules: "overview.side.rules",
+	composer: "overview.side.composer",
+	cache: "overview.side.cache",
+	recap: "overview.side.recap",
+	compaction: "overview.side.compaction",
+};
+
 function segmentLabel(segment: TokenShareSegment): string {
 	if (segment.kind === "agent") return t(AGENT_LABEL_KEY[segment.agentType]);
-	return segment.category.charAt(0).toUpperCase() + segment.category.slice(1);
+	const key = SIDE_CHANNEL_LABEL_KEY[segment.category];
+	if (key) return t(key);
+	return segment.category === "" ? t("overview.side.other") : segment.category;
 }
 
 function segmentColor(segment: TokenShareSegment, colors: ReadonlyMap<string, string>): string {
@@ -378,7 +396,7 @@ function ShareBreakdown({ view, wide = false }: { view: TokenShareView; wide?: b
 							<span className="swatch" style={{ background: segmentColor(s, categoryColors) }} />
 							<span className="truncate">{segmentLabel(s)}</span>
 							<span className="dim num" style={{ flexShrink: 0 }}>
-								{formatInteger(s.requests)} req
+								{t("overview.requests-short", { count: formatInteger(s.requests) })}
 							</span>
 						</span>
 						<span className="row" style={{ flexShrink: 0 }}>
