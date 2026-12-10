@@ -4985,3 +4985,118 @@ describe("ACP agent MCP server configuration (late-connecting servers)", () => {
 		}
 	}, 20_000);
 });
+
+describe("host session bridge", () => {
+	it("forwards a prompt through the host client", async () => {
+		const { HostAcpBridge } = await import("../src/modes/acp/host-bridge");
+		const sent: unknown[] = [];
+		const client = {
+			async send(_id: string, command: unknown) {
+				sent.push(command);
+			},
+			async *events() {
+				yield { type: "agent_end", messages: [] };
+			},
+			async createSession() {
+				return "host-session";
+			},
+			async getSession() {
+				return {};
+			},
+			async listSessions() {
+				return { sessions: [] };
+			},
+		};
+		const bridge = HostAcpBridge.fromClient(client as never, { sessionUpdate: () => {} }, "/work");
+		await bridge.prompt("s1", "hello");
+		expect(sent).toEqual([{ type: "prompt", message: "hello" }]);
+	});
+
+	it("maps host text updates and stops at agent_end", async () => {
+		const { HostAcpBridge } = await import("../src/modes/acp/host-bridge");
+		const updates: any[] = [];
+		const client = {
+			async send() {},
+			async *events() {
+				yield {
+					type: "message_update",
+					message: { role: "assistant", content: [] },
+					assistantMessageEvent: { type: "text_delta", delta: "hello" },
+				};
+				yield { type: "agent_end", messages: [] };
+				yield {
+					type: "message_update",
+					message: { role: "assistant", content: [] },
+					assistantMessageEvent: { type: "text_delta", delta: "late" },
+				};
+			},
+			async createSession() {
+				return "s";
+			},
+			async getSession() {
+				return {};
+			},
+			async listSessions() {
+				return { sessions: [] };
+			},
+		};
+		const bridge = HostAcpBridge.fromClient(client as never, { sessionUpdate: u => updates.push(u) }, "/work");
+		await bridge.prompt("s1", "hi");
+		expect(updates.filter(u => u.update.sessionUpdate === "agent_message_chunk")).toHaveLength(1);
+	});
+
+	it("answers a host confirmation through ACP permissions", async () => {
+		const { HostAcpBridge } = await import("../src/modes/acp/host-bridge");
+		const sent: any[] = [];
+		const client = {
+			async send(_id: string, command: unknown) {
+				sent.push(command);
+			},
+			async *events() {
+				yield { type: "extension_ui_request", id: "d1", method: "confirm", title: "Run it?" };
+				yield { type: "agent_end", messages: [] };
+			},
+			async createSession() {
+				return "s";
+			},
+			async getSession() {
+				return {};
+			},
+			async listSessions() {
+				return { sessions: [] };
+			},
+		};
+		const bridge = HostAcpBridge.fromClient(
+			client as never,
+			{
+				sessionUpdate: () => {},
+				requestPermission: async () => ({ outcome: { outcome: "selected", optionId: "allow" } }),
+			},
+			"/work",
+		);
+		await bridge.prompt("s1", "hi");
+		expect(sent).toContainEqual({ type: "extension_ui_response", id: "d1", confirmed: true });
+	});
+});
+
+describe("resume ownership", () => {
+	it("backend attach names the resumed session", async () => {
+		const { backendAttachIntent } = await import("../src/backend/attach-intent");
+		expect(
+			backendAttachIntent({ resume: "01abc" } as never, [], { interactive: true, backendEnabled: true }),
+		).toMatchObject({ sessionId: "01abc", newSession: false });
+	});
+
+	it("a live local lease refuses a second local resume", async () => {
+		const { localResumeLeaseRefusal, tryAcquireSessionLease } = await import("../src/session/session-storage");
+		const id = `lease-${crypto.randomUUID()}`;
+		const lease = tryAcquireSessionLease(id);
+		expect(lease).not.toBeNull();
+		try {
+			expect(localResumeLeaseRefusal(id, "/sessions/held.jsonl", null)).toContain("running in another");
+		} finally {
+			lease?.release();
+		}
+		expect(localResumeLeaseRefusal(id, "/sessions/free.jsonl", null)).toBeUndefined();
+	});
+});
