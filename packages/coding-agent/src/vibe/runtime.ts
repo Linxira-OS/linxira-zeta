@@ -1283,6 +1283,18 @@ export class VibeSessionRegistry {
 		return generation;
 	}
 
+	/** Existing non-terminal worker for a durable role in this owner scope. */
+	findRole(session: ToolSession, role: string): { id: string; state: VibeSessionState } | undefined {
+		const scope = this.ownerScope(session);
+		const normalized = role.trim().toLowerCase();
+		for (const record of this.#records.values()) {
+			if (record.killed || record.identity.role !== normalized) continue;
+			if (!matchesScope(record, scope)) continue;
+			return { id: record.id, state: record.state };
+		}
+		return undefined;
+	}
+
 	/** Spawn a persistent worker session and start its first turn in the background. */
 	async spawn(
 		session: ToolSession,

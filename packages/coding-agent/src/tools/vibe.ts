@@ -24,9 +24,16 @@ import vibeSendDescription from "../prompts/tools/vibe-send.md" with { type: "te
 import vibeSpawnDescription from "../prompts/tools/vibe-spawn.md" with { type: "text" };
 import vibeWaitDescription from "../prompts/tools/vibe-wait.md" with { type: "text" };
 
-import { type VibeGoalOp, type VibeGoalOutcome, type VibeScreenSnapshot, type VibeWaitOutcome } from "./details/vibe";
+import {
+	type VibeGoalOp,
+	type VibeGoalOutcome,
+	type VibeScreenSnapshot,
+	type VibeSessionState,
+	type VibeWaitOutcome,
+} from "./details/vibe";
 import { VibeSessionRegistry } from "../vibe/runtime";
 import type { Tool, ToolSession } from "./index";
+import { ToolError } from "./tool-errors";
 
 export const VIBE_TOOL_NAMES = ["vibe_spawn", "vibe_send", "vibe_goal", "vibe_wait", "vibe_kill", "vibe_list"] as const;
 
@@ -34,7 +41,15 @@ const vibeSpawnSchema = type({
 	cli: type("'fast' | 'good'").describe(
 		"worker flavor: fast = low-latency model for mechanical work; good = strong model for hard work",
 	),
-	role: type("string <= 32").describe("stable lowercase module slug, separate from each assignment"),
+	role: type("string <= 32").describe(
+		"durable module/function slug (docs, tests, registry), never an assignment name; call vibe_list first",
+	),
+	"newRole?": type("boolean").describe(
+		"declare this durable role when no worker with that role exists; omit when reusing one",
+	),
+	"newGeneration?": type("boolean").describe(
+		"start another generation only after the existing role's worker is idle or dead; prefer vibe_send",
+	),
 	"lifecycle?": type("'resident' | 'ephemeral'").describe("retention policy; defaults to resident"),
 	"name?": type("string <= 48").describe("optional display-id prefix; defaults to role-generation"),
 	prompt: type("string > 0").describe("assignment brief; the worker starts with no other context"),
@@ -93,6 +108,34 @@ function textResult(text: string, details: VibeToolDetails): AgentToolResult<Vib
 	return { content: [{ type: "text", text }], details };
 }
 
+/** Refuse a spawn that would create a second worker for the same durable role. */
+export function assertSpawnRole(
+	role: string,
+	existing: { id: string; state: VibeSessionState } | undefined,
+	options: { newRole?: boolean; newGeneration?: boolean },
+): void {
+	if (existing) {
+		if (!options.newGeneration) {
+			throw new ToolError(
+				`Role "${role}" already belongs to ${existing.id} (${existing.state}). ` +
+					`Use vibe_send "${existing.id}" for the next assignment; pass newGeneration:true only after that worker is idle or dead.`,
+			);
+		}
+		if (existing.state === "starting" || existing.state === "running") {
+			throw new ToolError(
+				`Role "${role}" has a live turn in ${existing.id}. Wait for it or use vibe_send; a new generation cannot overlap it.`,
+			);
+		}
+		return;
+	}
+	if (!options.newRole) {
+		throw new ToolError(
+			`Role "${role}" is not defined in this scope. Roles are durable module names (docs, tests, registry), not assignments. ` +
+				`Reuse a role from vibe_list, or pass newRole:true to create this module role.`,
+		);
+	}
+}
+
 export class VibeSpawnTool implements AgentTool<typeof vibeSpawnSchema, VibeToolDetails> {
 	readonly name = "vibe_spawn";
 	readonly approval = "exec" as const;
@@ -106,8 +149,12 @@ export class VibeSpawnTool implements AgentTool<typeof vibeSpawnSchema, VibeTool
 	}
 
 	async execute(_toolCallId: string, params: typeof vibeSpawnSchema.infer): Promise<AgentToolResult<VibeToolDetails>> {
-		const { id, jobId } = await VibeSessionRegistry.global().spawn(this.session, {
+		const role = params.role.trim().toLowerCase();
+		const registry = VibeSessionRegistry.global();
+		assertSpawnRole(role, registry.findRole(this.session, role), params);
+		const { id, jobId } = await registry.spawn(this.session, {
 			...params,
+			role,
 			prompt: params.prompt,
 		});
 		return textResult(
