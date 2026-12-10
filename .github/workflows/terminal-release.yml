@@ -152,9 +152,9 @@ jobs:
            with:
               name: terminal-${{ matrix.platform }}
               path: |
-                 terminal/make/*.zip
-                 terminal/make/*.tar.zst
-                 terminal/make/*.exe
+                 terminal/make/linxira-zeta-terminal-*.zip
+                 terminal/make/linxira-zeta-terminal-*.tar.zst
+                 terminal/make/linxira-zeta-terminal-*.exe
               if-no-files-found: error
 
    create_release:
@@ -187,7 +187,7 @@ jobs:
                  echo "::error::Expected Linux zip/tar.zst and Windows zip/installer for ${version} (linux=${linux_count} tar=${tar_count} win=${win_count} win-installer=${win_installer_count})"
                  exit 1
               fi
-              for asset in terminal/make/*.zip terminal/make/*.tar.zst terminal/make/*.exe; do
+              for asset in terminal/make/linxira-zeta-terminal-*.zip terminal/make/linxira-zeta-terminal-*.tar.zst terminal/make/linxira-zeta-terminal-*.exe; do
                  if ! echo "$asset" | grep -q -- "-${version}\.\(zip\|tar\.zst\|exe\)$"; then
                     echo "::error::Terminal asset $asset does not carry the tag version ${version}"
                     exit 1
@@ -203,9 +203,9 @@ jobs:
          - name: Generate checksums
            run: |
               bun run ci:release:checksums SHA256SUMS.txt \
-                terminal/make/*.zip \
-                terminal/make/*.tar.zst \
-                terminal/make/*.exe \
+                terminal/make/linxira-zeta-terminal-*.zip \
+                terminal/make/linxira-zeta-terminal-*.tar.zst \
+                terminal/make/linxira-zeta-terminal-*.exe \
                 terminal/make/linxira-zeta-terminal.desktop \
                 terminal/make/linxira-zeta-terminal.png \
                 LICENSE \
@@ -216,9 +216,9 @@ jobs:
               tag_name: ${{ inputs.tag || github.ref_name }}
               name: Zeta Terminal ${{ inputs.tag || github.ref_name }}
               files: |
-                 terminal/make/*.zip
-                 terminal/make/*.tar.zst
-                 terminal/make/*.exe
+                 terminal/make/linxira-zeta-terminal-*.zip
+                 terminal/make/linxira-zeta-terminal-*.tar.zst
+                 terminal/make/linxira-zeta-terminal-*.exe
                  terminal/make/linxira-zeta-terminal.desktop
                  terminal/make/linxira-zeta-terminal.png
                  LICENSE
