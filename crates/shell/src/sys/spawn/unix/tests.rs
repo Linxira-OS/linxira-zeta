@@ -319,8 +319,7 @@ fn measured_spawns_end_as_their_program() {
 		let mut p = s.spawn_measured(spec(&a, &env, NEW)).unwrap();
 		#[cfg(target_os = "linux")]
 		{
-			let program = child_of(p.pid() as i32);
-			assert_eq!(program.name, "sleep", "the helper's child is the program");
+			let program = child_named(p.pid() as i32, "sleep");
 			assert_eq!(program.pgid, pgid(p.pid()), "in the helper's group");
 		}
 		p.signal(Signal::Term).unwrap();
@@ -549,6 +548,21 @@ fn child_of(parent: i32) -> proc::ProcInfo {
 	let mut found = None;
 	until("grandchild forked", || {
 		found = proc::list().unwrap().into_iter().find(|p| p.ppid == parent);
+		found.is_some()
+	});
+	found.unwrap()
+}
+
+/// A child of `parent` that has already exec'd the named program. A measured
+/// spawn's helper vforks its child, so the first scan can still see the
+/// helper's inherited `comm` before `execve` replaces it.
+fn child_named(parent: i32, name: &str) -> proc::ProcInfo {
+	let mut found = None;
+	until("measured program exec'd", || {
+		found = proc::list()
+			.unwrap()
+			.into_iter()
+			.find(|p| p.ppid == parent && p.name.as_bytes() == name.as_bytes());
 		found.is_some()
 	});
 	found.unwrap()
