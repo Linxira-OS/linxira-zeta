@@ -53,6 +53,14 @@ async function main(): Promise<void> {
 	const cliName = isWin ? "zetacode.exe" : "zetacode";
 
 	const stage = path.join(out, `stage-${platform}`);
+	// A stale upstream `terminal/dist` must never be packaged as Zeta Terminal:
+	// its default web tab and Electron-only APIs do not belong to this host.
+	const indexHtml = await fs.readFile(path.join(dist, "frontend", "index.html"), "utf8");
+	if (!/<title>\s*Zeta Terminal\s*<\/title>/iu.test(indexHtml)) {
+		throw new Error(
+			`${dist}/frontend/index.html is not a Zeta Terminal build (title must be "Zeta Terminal"); rebuild terminal/frontend first`,
+		);
+	}
 	await fs.rm(stage, { recursive: true, force: true });
 	await fs.mkdir(stage, { recursive: true });
 	await fs.copyFile(host, path.join(stage, binary));
