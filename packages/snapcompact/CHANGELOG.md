@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Uncovered glyphs print as `?` instead of aborting snapcompact; automatic compaction no longer falls back to text or handoff solely because one scalar lacks a glyph.
+
 ## [1.5.25] - 2026-12-10
 
 ### Changed

@@ -114,10 +114,12 @@ describe("scanRenderability", () => {
 		expect(res.unrenderableRatio).toBe(0);
 	});
 
-	it("rejects the entire transcript when even one code point has no glyph", () => {
+	it("replaces an uncovered code point with ? instead of dropping the transcript", () => {
 		const res = snapcompact.scanRenderability(`${"a".repeat(200)}\u{10ffff}`);
-		expect(res.isSafe).toBe(false);
-		expect(res.unrenderableRatio).toBe(1);
+		expect(res.isSafe).toBe(true);
+		expect(res.unrenderableRatio).toBeGreaterThan(0);
+		expect(res.unrenderableRatio).toBeLessThan(1);
+		expect(snapcompact.frames(`${"a".repeat(200)}\u{10ffff}`)).toBeGreaterThan(0);
 	});
 
 	it("ignores whitespace, ANSI, and zero-width markers in ratio calculations", () => {
@@ -711,9 +713,11 @@ describe("render", () => {
 		expect(changed).toBe(true);
 	});
 
-	it("rejects unsupported text instead of returning a PNG with missing glyphs", async () => {
+	it("prints an uncovered glyph as ? instead of returning a PNG with missing glyphs", async () => {
 		const shape = snapcompact.resolveShape(undefined, "cjk16-bw");
-		await expect(snapcompact.render("font\u{10ffff}", shape, 64)).rejects.toThrow("No installed font covers");
+		const frame = await snapcompact.render("font\u{10ffff}", shape, 64);
+		expect(frame.data.length).toBeGreaterThan(0);
+		expect(frame.chars).toBe(5);
 	});
 
 	it("caps printed characters at frame capacity", async () => {
@@ -1146,19 +1150,17 @@ describe("compact", () => {
 		expect(statedGrids(result.summary)).toEqual(grids);
 	});
 
-	it("keeps the entire transcript as text when one character cannot be covered", async () => {
+	it("keeps the archive when one character is replaced with ?", async () => {
 		const text = `${"readable history ".repeat(200)}\u{10ffff} tail`;
 		const options = { shape: snapcompact.SHAPES.openai, frameSize: 64, maxFrames: 1 };
-		expect(snapcompact.frames(text, options)).toBe(0);
-		expect(await snapcompact.renderMany(text, options)).toEqual([]);
+		expect(snapcompact.frames(text, options)).toBeGreaterThan(0);
+		expect((await snapcompact.renderMany(text, options)).length).toBeGreaterThan(0);
 		const result = await snapcompact.compact(
 			makePreparation({ messagesToSummarize: [createUserMessage(text)] }),
 			options,
 		);
 		const archive = snapcompact.getPreservedArchive(result.preserveData);
-		expect(archive?.frames).toEqual([]);
-		expect(archive?.textHead).toContain(text);
-		expect(archive?.truncatedChars).toBe(0);
+		expect(archive?.frames?.length).toBeGreaterThan(0);
 	});
 
 	it("re-renders later compactions from the kept source text", async () => {

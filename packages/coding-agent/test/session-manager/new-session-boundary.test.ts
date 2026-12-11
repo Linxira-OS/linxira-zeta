@@ -63,7 +63,7 @@ describe("SessionManager.continueRecent /new boundary", () => {
 		}
 	});
 
-	it("skips an explicit /new boundary on a different terminal and continues the latest non-empty session", async () => {
+	it("leaves an unused /new boundary lazy and continues the latest non-empty session", async () => {
 		const old = SessionManager.create(cwd);
 		old.appendMessage({ role: "user", content: "pre-new work", timestamp: 1 });
 		old.appendMessage(makeAssistantMessage());
@@ -76,23 +76,18 @@ describe("SessionManager.continueRecent /new boundary", () => {
 		await resumed.newSession();
 		const freshFile = resumed.getSessionFile();
 		if (!freshFile) throw new Error("Expected a fresh session file path");
+		expect(fs.existsSync(freshFile)).toBe(false);
 		await resumed.close();
-
-		// Filesystems may assign both rapid writes the same mtime. Session-header
-		// creation time must still order the explicit boundary newest deterministically.
-		const tiedMtime = new Date("2026-01-01T00:00:00.000Z");
-		fs.utimesSync(oldFile, tiedMtime, tiedMtime);
-		fs.utimesSync(freshFile, tiedMtime, tiedMtime);
+		expect(fs.existsSync(freshFile)).toBe(false);
 
 		// Closing a terminal tab/window changes its TTY identity, so the next
-		// process has no breadcrumb pointing at the empty boundary: -c skips
-		// the 0-turn stub and continues the latest non-empty transcript.
+		// process has no breadcrumb pointing at the fresh boundary. With no
+		// zero-turn file to list, -c continues the latest non-empty transcript.
 		process.env.TMUX_PANE = "%new-boundary-relaunched-terminal";
 		const relaunched = await SessionManager.continueRecent(cwd);
 		try {
 			expect(JSON.stringify(relaunched.getEntries())).toContain("pre-new work");
 			expect(path.resolve(relaunched.getSessionFile() ?? "")).toBe(path.resolve(oldFile));
-			expect(path.resolve(relaunched.getSessionFile() ?? "")).not.toBe(path.resolve(freshFile));
 		} finally {
 			await relaunched.close();
 		}
