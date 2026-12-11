@@ -78,9 +78,11 @@ export function lifecycleStatus(
 ): SubagentLifecyclePayload["status"] {
 	if (row.taskStatus === "aborted" || row.status === "aborted") return "aborted";
 	if (row.taskStatus === "failed") return "failed";
+	// A live worker with an idle/parked last turn is still a listed subagent;
+	// only an actually terminal row disappears.
+	if (row.status === "idle" || row.status === "parked") return "started";
 	if (row.taskStatus === "completed") return "completed";
 	if (row.status === "running" || row.taskStatus === "pending" || row.taskStatus === "running") return "started";
-	// `idle` and `parked` are terminal for this run; a later turn emits `started` again.
 	return "completed";
 }
 
