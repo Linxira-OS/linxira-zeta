@@ -1632,7 +1632,14 @@ export class InputController {
 					}
 					if (!text.trim() && !plainImages) return;
 					this.ctx.composer.clearDraft();
-					backendAttach.sendPrompt(text, plainImages);
+					// The backend persists the canonical row only when it accepts the
+					// prompt; show the local submission immediately while it is queued
+					// behind the current turn/tool.
+					this.ctx.startPendingSubmission(
+						{ text, images: plainImages, imageLinks: inputImageLinks, streamingBehavior: "steer" },
+						{ clearEditor: false },
+					);
+					backendAttach.sendPrompt(text, plainImages, undefined, () => this.ctx.cancelPendingSubmission());
 					return;
 				}
 				if (verb !== undefined && !localCommand) {
