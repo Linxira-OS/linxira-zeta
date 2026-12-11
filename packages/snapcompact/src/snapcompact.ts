@@ -1378,6 +1378,13 @@ function applyPreparedText(text: string, dropped: ReadonlySet<string>): string {
 	return out;
 }
 
+/** Replace scalars no face can draw, except layout markers the archive needs. */
+function replaceUndrawableForArchive(text: string): string {
+	let out = "";
+	for (const ch of text) out += isLayoutCharacter(ch) || !UNRENDERABLE.test(ch) ? ch : RENDER_FALLBACK_GLYPH;
+	return out;
+}
+
 /** Whether a prepared transcript can become frames under the 5% fallback budget. */
 function fitsFrameFallback(prepared: PreparedRenderText): boolean {
 	return prepared.fontId != null && prepared.ratio <= MAX_FALLBACK_RATIO;
@@ -2697,8 +2704,11 @@ export async function compact<TMessage = Message>(
 		? withLoopPhase(COMPACT_LOOP_PHASE, () => planArchive(archiveText, high, source.low, source.maxFrames))
 		: undefined;
 	// Only the imaged middle needs a face. Text edges and the persisted source
-	// keep every character, so a later compaction on a machine with more fonts
-	// still sees the original; `?` is applied only to the page pixels.
+	// `?` is applied to page pixels below. Persisted text keeps the original
+	// characters so a later compaction on a machine with more fonts can still
+	// use them, except scalars that no face can ever draw: those become `?` in
+	// the archive too, so a legacy reasoning archive cannot leak U+10FFFF into
+	// the next request.
 	const fit =
 		plan && plan.frames.length > 0 ? prepareRenderText(plan.frames.map(frame => frame.text).join("")) : undefined;
 	const frameFit = fit && fitsFrameFallback(fit) ? fit : undefined;
@@ -2793,13 +2803,16 @@ export async function compact<TMessage = Message>(
 		layout.keptText.length > 0 && layout.textTail.length > 0
 			? `${layout.keptText.slice(0, layout.keptText.length - layout.textTail.length)}${textTail}`
 			: layout.keptText;
+	const storedText = replaceUndrawableForArchive(persistedText);
+	const storedHead = replaceUndrawableForArchive(textHead);
+	const storedTail = replaceUndrawableForArchive(textTail);
 	const archive: Archive = {
 		frames,
 		totalChars,
 		truncatedChars,
-		...(persistedText.length > 0 ? { text: persistedText } : {}),
-		...(textHead ? { textHead } : {}),
-		...(textTail ? { textTail } : {}),
+		...(storedText.length > 0 ? { text: storedText } : {}),
+		...(storedHead ? { textHead: storedHead } : {}),
+		...(storedTail ? { textTail: storedTail } : {}),
 	};
 
 	const textNote = textChars > 0 ? ` (+${textChars.toLocaleString()} chars as text)` : "";
