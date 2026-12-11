@@ -2713,23 +2713,16 @@ export class SessionManager {
 	}
 
 	/**
-	 * Start a new session and persist its header before returning, except for a
-	 * `drop` (/delete) successor.
-	 *
-	 * The durable empty boundary prevents a later process on another terminal
-	 * from selecting the previous conversation as the most recent session. The
-	 * drop path does not need it: the fresh terminal breadcrumb already pins
-	 * this terminal to the successor, and if deleting the predecessor failed,
-	 * that surviving non-empty transcript is the correct resume target.
-	 * Materializing the successor there would only leave a zero-turn stub
-	 * behind when the user quits, so it keeps the ordinary lazy gate and writes
-	 * once it has content.
+	 * Start a new session. Every successor, including `/new`, keeps the
+	 * ordinary lazy gate: nothing is written until the transcript has a
+	 * durable turn (or an explicit {@link ensureOnDisk} caller such as ACP
+	 * `session/new`). The terminal breadcrumb marks the fresh boundary, and
+	 * `continueRecent` skips zero-turn stubs, so quitting an unused session
+	 * cannot leave a resumable blank file behind.
 	 */
 	async newSession(options?: NewSessionOptions): Promise<string | undefined> {
 		await this.#drainAndCloseWriter();
-		const sessionFile = this.#resetToNewSession(options);
-		if (options?.drop !== true) await this.ensureOnDisk();
-		return sessionFile;
+		return this.#resetToNewSession(options);
 	}
 
 	/** Delete a session file and its artifact directory. ENOENT is treated as success. */
@@ -5003,9 +4996,9 @@ export class SessionManager {
 			// output). In its own cwd, honor the boundary rather than falling back to
 			// findMostRecentNonEmptySession(), which would resurrect an older
 			// transcript. From another cwd it names no transcript to resume or
-			// relocate, so this cwd's newest session wins.
-			// Explicit newSession() boundaries are materialized before it returns so
-			// this remains correct even when the relaunch has a different terminal id.
+			// relocate, so this cwd's newest session wins. An explicit /new
+			// boundary is lazy as well; a relaunch with a different terminal id
+			// skips its zero-turn stub and continues the newest non-empty session.
 			if (
 				path.resolve(breadcrumb.cwd) === resolvedCwd &&
 				(!sessionDir || pathIsWithin(dir, path.dirname(breadcrumb.sessionFile)))

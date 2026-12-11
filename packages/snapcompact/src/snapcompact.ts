@@ -1326,29 +1326,118 @@ export function normalize(text: string): string {
 	return out.join("").replace(/ +/g, " ").replace(EDGE_RUNS, "");
 }
 
+function isLayoutCharacter(ch: string): boolean {
+	return ch === " " || ch === "\n" || ch === DIM_ON || ch === DIM_OFF || ch === NEWLINE_GLYPH;
+}
+
 /** The renderer lays out by code point, so uncomposed marks cannot be drawn on their base glyph. */
 function fontForText(normalized: string): number | null | undefined {
 	const chars = new Set<string>();
 	for (const ch of normalized) {
-		if (ch === " " || ch === "\n" || ch === DIM_ON || ch === DIM_OFF || ch === NEWLINE_GLYPH) continue;
+		if (isLayoutCharacter(ch)) continue;
 		if (UNRENDERABLE.test(ch)) return null;
 		chars.add(ch);
 	}
 	return resolveSnapcompactFont([...chars].join(""));
 }
 
-/** Whether all printable text fits in one installed face. */
+/** Text after unknown glyphs are replaced with a printable placeholder. */
+interface PreparedRenderText {
+	text: string;
+	fontId: number | null;
+	/** Visible code points replaced with {@link RENDER_FALLBACK_GLYPH}. */
+	replaced: number;
+	/** Visible code points in the input, excluding layout markers and spaces. */
+	visible: number;
+}
+
+/** Printed where no installed face covers the original scalar. */
+const RENDER_FALLBACK_GLYPH = "?";
+
+/**
+ * Find one installed face for as much of the text as possible, then replace
+ * only the scalars that face cannot print with {@link RENDER_FALLBACK_GLYPH}.
+ *
+ * `fontForText` is the fast path: when one face covers everything, nothing is
+ * rewritten. The fallback grows an accepted set in frequency order, keeping
+ * the last successfully resolved face. Every accepted character was part of a
+ * string that face resolved for, so one face still covers the whole accepted
+ * set; rejected scalars become `?` instead of aborting the whole archive.
+ */
+function prepareRenderText(normalized: string): PreparedRenderText {
+	if (normalized.length === 0) return { text: "", fontId: null, replaced: 0, visible: 0 };
+	const covered = fontForText(normalized);
+	if (covered != null) {
+		let visible = 0;
+		for (const ch of normalized) if (!isLayoutCharacter(ch)) visible++;
+		return { text: normalized, fontId: covered, replaced: 0, visible };
+	}
+
+	const frequency = new Map<string, number>();
+	let visible = 0;
+	for (const ch of normalized) {
+		if (isLayoutCharacter(ch)) continue;
+		visible++;
+		frequency.set(ch, (frequency.get(ch) ?? 0) + 1);
+	}
+	const placeholderFace = resolveSnapcompactFont(RENDER_FALLBACK_GLYPH);
+	if (placeholderFace == null || visible === 0) {
+		return { text: normalized, fontId: null, replaced: 0, visible };
+	}
+
+	const accepted = new Set<string>([RENDER_FALLBACK_GLYPH]);
+	let acceptedText = RENDER_FALLBACK_GLYPH;
+	let fontId = placeholderFace;
+	const rejected = new Set<string>();
+	const ordered = [...frequency.entries()].sort((a, b) => b[1] - a[1]);
+	for (const [ch] of ordered) {
+		if (accepted.has(ch)) continue;
+		if (UNRENDERABLE.test(ch)) {
+			rejected.add(ch);
+			continue;
+		}
+		const candidate = acceptedText + ch;
+		const face = resolveSnapcompactFont(candidate);
+		if (face == null) {
+			rejected.add(ch);
+			continue;
+		}
+		accepted.add(ch);
+		acceptedText = candidate;
+		fontId = face;
+	}
+	if (rejected.size === 0) {
+		// A single face resolved every scalar; the fast path above missed only
+		// because an input scalar is classified as unrenderable by `fontForText`.
+		return { text: normalized, fontId, replaced: 0, visible };
+	}
+
+	let text = "";
+	let replaced = 0;
+	for (const ch of normalized) {
+		if (rejected.has(ch)) {
+			text += RENDER_FALLBACK_GLYPH;
+			replaced++;
+		} else {
+			text += ch;
+		}
+	}
+	return { text, fontId, replaced, visible };
+}
+
+/** Whether all printable text fits in one installed face, after placeholder substitution. */
 export interface RenderabilityScan {
 	isSafe: boolean;
-	/** 1 when the whole transcript must stay text, otherwise 0. */
+	/** Fraction of visible code points printed as {@link RENDER_FALLBACK_GLYPH}. */
 	unrenderableRatio: number;
 }
 
-/** Check whether the transcript can become PNGs without losing glyphs. */
+/** Check whether the transcript can become PNGs without falling back to text. */
 export function scanRenderability(text: string): RenderabilityScan {
-	const normalized = normalize(text);
-	const isSafe = normalized.length === 0 || fontForText(normalized) != null;
-	return { isSafe, unrenderableRatio: isSafe ? 0 : 1 };
+	const prepared = prepareRenderText(normalize(text));
+	if (prepared.visible === 0) return { isSafe: true, unrenderableRatio: 0 };
+	if (prepared.fontId == null) return { isSafe: false, unrenderableRatio: 1 };
+	return { isSafe: true, unrenderableRatio: prepared.replaced / prepared.visible };
 }
 
 // ============================================================================
@@ -1607,9 +1696,9 @@ function renderedChars(text: string, shape: Shape, geo: Geometry): number {
 /** Render one snapcompact frame from already-normalized text. Doc shapes
  *  (`columns === 2`) expect one page of `\n`-joined pre-wrapped lines. */
 export async function render(text: string, shape: Shape, size: number = shape.frameSize): Promise<RenderedFrame> {
-	const fontId = fontForText(text);
-	if (fontId == null) throw new Error("No installed font covers the snapcompact text");
-	return renderWithFont(text, shape, size, fontId);
+	const prepared = prepareRenderText(text);
+	if (prepared.fontId == null) throw new Error("No installed font can render the snapcompact text");
+	return renderWithFont(prepared.text, shape, size, prepared.fontId);
 }
 
 async function renderWithFont(text: string, shape: Shape, size: number, fontId: number): Promise<RenderedFrame> {
@@ -1646,16 +1735,17 @@ export interface RenderManyOptions {
 
 /**
  * Render arbitrary text into snapcompact PNG frames as LLM image blocks
- * (first page first). Empty input or text no single installed face covers yields no frames.
+ * (first page first). Empty input, or text with no printable font at all,
+ * yields no frames; individual uncovered glyphs print as `?`.
  */
 export async function renderMany(text: string, options?: RenderManyOptions): Promise<ImageContent[]> {
 	const shape = options?.shape ?? resolveShapeForText(text, options?.model);
 	const frameSize = options?.frameSize ?? shape.frameSize;
 	const geo = geometry(shape, frameSize);
-	const normalized = normalize(text);
-	if (!normalized) return [];
-	const fontId = fontForText(normalized);
-	if (fontId == null) return [];
+	const prepared = prepareRenderText(normalize(text));
+	if (!prepared.text || prepared.fontId == null) return [];
+	const normalized = prepared.text;
+	const fontId = prepared.fontId;
 	const cap = options?.maxFrames;
 	// Build the per-frame texts in order first (cheap, synchronous), then fan
 	// the native PNG renders out concurrently — render() is async/off-thread,
@@ -1689,8 +1779,9 @@ export async function renderMany(text: string, options?: RenderManyOptions): Pro
 export function frames(text: string, options?: Pick<RenderManyOptions, "shape" | "model" | "frameSize">): number {
 	const shape = options?.shape ?? resolveShapeForText(text, options?.model);
 	const geo = geometry(shape, options?.frameSize ?? shape.frameSize);
-	const normalized = normalize(text);
-	if (!normalized || fontForText(normalized) == null) return 0;
+	const prepared = prepareRenderText(normalize(text));
+	if (!prepared.text || prepared.fontId == null) return 0;
+	const normalized = prepared.text;
 	const wideCells = usesWideCells(shape);
 	if (shape.columns === 2) return Math.ceil(wrap(normalized, geo.cols, wideCells).length / (2 * geo.rows));
 	return paginateCells(normalized, geo.capacity, geo.cols, wideCells).length;
@@ -2559,7 +2650,8 @@ export async function compact<TMessage = Message>(
 	const { high, includedPreviousSummary } = source;
 	const planned = withLoopPhase(COMPACT_LOOP_PHASE, () => {
 		const { archiveText } = source;
-		const fontId = archiveText ? fontForText(archiveText) : null;
+		const prepared = prepareRenderText(archiveText);
+		const fontId = prepared.fontId;
 		const newFrames: Promise<Frame>[] = [];
 		if (fontId == null) {
 			const layout: ArchiveLayout = {
@@ -2571,7 +2663,7 @@ export async function compact<TMessage = Message>(
 			};
 			return { layout, newFrames, dimOpen: false };
 		}
-		const layout = planArchive(archiveText, high, source.low, source.maxFrames);
+		const layout = planArchive(prepared.text, high, source.low, source.maxFrames);
 		// Re-render the planned frames, carrying any open dim span across every
 		// boundary: textHead → frames → textTail.
 		let dimOpen = layout.textHead.lastIndexOf(DIM_ON) > layout.textHead.lastIndexOf(DIM_OFF);

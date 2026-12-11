@@ -585,11 +585,12 @@ function recordCustomSessionFile(cwd: string, sessionFile: string, scope: Custom
  * `fresh` marks a freshly minted, lazy session whose JSONL is not yet
  * materialized. A fresh breadcrumb is honored by
  * {@link readTerminalBreadcrumbEntry} even when its target file is still absent,
- * so a same-terminal relaunch does not fall back to an older transcript. Explicit
- * `SessionManager.newSession()` boundaries are materialized and therefore also
- * survive relaunches whose terminal identity changed. Once any lazy session
- * materializes, the caller rewrites the breadcrumb with `fresh:false` so a later
- * external delete is still treated as a genuinely stale crumb.
+ * so a same-terminal relaunch does not fall back to an older transcript. An
+ * explicit `SessionManager.newSession()` boundary stays lazy too; `continueRecent`
+ * skips its zero-turn stub on a relaunch whose terminal identity changed. Once
+ * any lazy session materializes, the caller rewrites the breadcrumb with
+ * `fresh:false` so a later external delete is still treated as a genuinely
+ * stale crumb.
  *
  * When `cwd` exists, the breadcrumb also records its device+inode so
  * `--continue` can tell a rename/move from a deleted or unmounted path.

@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Fixed
+
+- `zetacode update` now accepts the `zetacode/X.Y.Z` output printed by both npm launchers; a successful launcher update no longer falls through to the unsupported Stencil build service.
+- An unused `/new` boundary stays lazy: quitting without a turn no longer writes a blank, resumable session.
+
 ## [1.5.25] - 2026-12-10
 
 ### Added
