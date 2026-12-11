@@ -6,7 +6,7 @@
     "productName": "Zeta Terminal",
     "description": "Zeta Terminal — the TSP presentation surface for zetacode",
     "license": "Apache-2.0",
-    "version": "1.5.25",
+    "version": "1.5.26",
     "homepage": "https://waveterm.dev",
     "build": {
         "appId": "so.linxira.ZetaTerminal"
