@@ -1,12 +1,14 @@
 # Zeta 更新日志
 
-## 下一版本（Unreleased）
+## [1.5.27] - 2026-12-12
 
 - 新增 `zetacode --backend-own`：单次启动拥有独立实例目录、动态 loopback 端口和 per-pid registry 的 backend；默认关闭 IM、共享 MCP、browser relay/CDP，不读写全局 `serve.json`。
 - 同机不同版本的 backend 可并存：旧实例忙碌时新版本走 side-by-side；空闲时可 handoff；`zetacode backend status/handoff/restart [--force]` 提供状态、优雅交接和显式硬重启。
 - TODO HUD 补齐 owner 标签、attach/启动时隐藏已完成历史、丢弃 compaction 前已完成计划；sidebar 不再残留 `Release 1.5.26 4/4`。
 - TSP guest 改为直接 spawn，不经过 pane shell；Nu、PowerShell 7、Git Bash 均可完成 TSP hello/surface/输入回传。
 - TUI 连接模式提交普通消息时立即显示本地 pending 行，不再等上一轮 Bash/tool 结束；Alt+Up 可取回 backend 队列中的消息并显示恢复状态。
+- 新增 ACP stdio 接入文档，覆盖 initialize、session、prompt、权限与 resume 限制；`docs/acp.md` 可直接作为 SDK 客户端入口。
+- stats 面板在大整数端口下不再丢失端口绑定；secrets 在启用后 fail closed，自动修复只读回写，shell/console 不再弹出可见控制台窗口。
 
 ## [1.5.26] - 2026-12-11
 

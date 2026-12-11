@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.27] - 2026-12-12
+
 ### Added
 
 - `zetacode --backend-own` starts an invocation-owned backend with an isolated instance root, free loopback ports, and IM/MCP/browser-relay isolation; `zetacode backend status/handoff/restart [--force]` exposes and controls the lifecycle.
@@ -11,6 +13,8 @@
 - The TODO HUD now identifies a focused owner, hides completed history on attach/startup, drops a fully closed plan that predates the latest compaction, and no longer leaves a completed plan in the sidebar.
 - Agent/TSP blocks can direct-spawn a native guest instead of wrapping it in a pane shell, so Nu, PowerShell 7, and Git Bash deliver TSP frames without shell-specific patches.
 - Backend-attached prompts render an optimistic row immediately; the canonical replicated user entry replaces it when accepted. Alt+Up restores backend-owned queued prompts into the composer.
+- ACP stdio is documented in `docs/acp.md`: initialize, session, prompt, permissions, and resume limits.
+- The stats panel keeps large ports bound; enabled secrets fail closed, auto-repair only re-reads, and shell/console helpers never open a visible console window.
 
 ## [1.5.26] - 2026-12-11
 
