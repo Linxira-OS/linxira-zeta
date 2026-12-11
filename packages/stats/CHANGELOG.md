@@ -1,14 +1,10 @@
 ## [Unreleased]
 
+## [1.5.26] - 2026-12-11
+
 ### Changed
 
 - Released with Zeta 1.5.26; no package-specific API change.
-
-## [1.5.25] - 2026-12-10
-
-### Fixed
-
-- The stats overview follows the selected language for its labels, window controls, and empty states.
 
 ## [19.3.0] - 2026-11-28
 
@@ -54,6 +50,12 @@
 ### Changed
 
 - Version 1.5.18 lockstep release; no package-specific source change.
+
+## [1.5.25] - 2026-12-10
+
+### Fixed
+
+- The stats overview follows the selected language for its labels, window controls, and empty states.
 
 ## [1.5.24] - 2026-12-09
 

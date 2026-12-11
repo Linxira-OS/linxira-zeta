@@ -1,22 +1,11 @@
 ## [Unreleased]
 
+## [1.5.26] - 2026-12-11
+
 ### Fixed
 
 - `zetacode update` now accepts the `zetacode/X.Y.Z` output printed by both npm launchers; a successful launcher update no longer falls through to the unsupported Stencil build service.
 - An unused `/new` boundary stays lazy: quitting without a turn no longer writes a blank, resumable session.
-
-## [1.5.25] - 2026-12-10
-
-### Added
-
-- Production launches now start or reuse the backend host (`zetacode serve`) and own the session there: `--resume <id>` names the host session, `/new` creates a new host session, `/cd` changes the host working directory, and the session picker shows `running` from host leases. Explicit `--standalone` and `--no-session` launches stay in-process.
-- ACP runs as a client of the backend host: session new/load/resume/list/prompt/cancel/close, fork, model and thinking configuration, permissions and elicitation are bridged to the host; unmatched dialogs fail closed.
-- Team mode can attach the current session to an existing Team without starting a second conversation.
-
-### Fixed
-
-- Tests, CI, and `--no-session` launches stay in-process and never attach to an ambient `zetacode serve`; explicit `--backend`/`--attach` still names its host.
-- Resuming a session owned by another live process is refused; same-process resume is allowed.
 
 ## [19.3.0] - 2026-11-28
 
@@ -176,6 +165,19 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.25] - 2026-12-10
+
+### Added
+
+- Production launches now start or reuse the backend host (`zetacode serve`) and own the session there: `--resume <id>` names the host session, `/new` creates a new host session, `/cd` changes the host working directory, and the session picker shows `running` from host leases. Explicit `--standalone` and `--no-session` launches stay in-process.
+- ACP runs as a client of the backend host: session new/load/resume/list/prompt/cancel/close, fork, model and thinking configuration, permissions and elicitation are bridged to the host; unmatched dialogs fail closed.
+- Team mode can attach the current session to an existing Team without starting a second conversation.
+
+### Fixed
+
+- Tests, CI, and `--no-session` launches stay in-process and never attach to an ambient `zetacode serve`; explicit `--backend`/`--attach` still names its host.
+- Resuming a session owned by another live process is refused; same-process resume is allowed.
 
 ## [1.5.24] - 2026-12-09
 

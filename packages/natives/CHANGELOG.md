@@ -1,14 +1,10 @@
 ## [Unreleased]
 
+## [1.5.26] - 2026-12-11
+
 ### Changed
 
 - Released with Zeta 1.5.26; no package-specific API change.
-
-## [1.5.25] - 2026-12-10
-
-### Changed
-
-- Released with the 1.5.25 line; no user-visible change in this package.
 
 ## [19.3.0] - 2026-11-28
 
@@ -661,6 +657,12 @@
 ### Fixed
 
 - Fixed potential crashes when updating native binaries by using safe copy strategy that avoids overwriting in-memory binaries
+
+## [1.5.25] - 2026-12-10
+
+### Changed
+
+- Released with the 1.5.25 line; no user-visible change in this package.
 
 ## [1.5.24] - 2026-12-09
 

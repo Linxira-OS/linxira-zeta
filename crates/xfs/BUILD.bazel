@@ -13,7 +13,7 @@ rust_library(
     crate_name = "omp_xfs",
     edition = "2024",
     proc_macro_deps = all_crate_deps(proc_macro = True),
-    version = "1.5.25",
+    version = "1.5.26",
     deps = all_crate_deps(normal = True) + [
         "//crates/vfs",
         "//crates/vendor/grep-searcher",
