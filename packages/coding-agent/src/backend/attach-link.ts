@@ -422,11 +422,17 @@ export class BackendAttachLink {
 	 * Send user input to the backend. Enter steers a live turn (matching the
 	 * TUI's streaming semantics); Ctrl+Enter queues a follow-up.
 	 */
-	sendPrompt(text: string, images?: ImageContent[], behavior?: "steer" | "followUp"): void {
+	sendPrompt(
+		text: string,
+		images?: ImageContent[],
+		behavior?: "steer" | "followUp",
+		onError?: (error: unknown) => void,
+	): void {
 		if (this.#closed) throw new Error("Backend attachment is closed");
 		if (this.#wire) {
 			const effective = behavior ?? (this.#streaming ? "steer" : undefined);
 			void this.#wire.sendPrompt(text, { images, behavior: effective }).catch(error => {
+				onError?.(error);
 				this.#ctx.showError(`Backend prompt failed: ${error instanceof Error ? error.message : String(error)}`);
 			});
 			return;
@@ -440,6 +446,7 @@ export class BackendAttachLink {
 				? { type: "steer", text, ...payload }
 				: { type: "prompt", message: text, ...payload };
 		void this.client.send(this.#sessionId, command).catch(error => {
+			onError?.(error);
 			this.#ctx.showError(`Backend prompt failed: ${error instanceof Error ? error.message : String(error)}`);
 		});
 	}
@@ -1063,6 +1070,11 @@ export class BackendAttachLink {
 					// A durable backend write carries the runtime AgentMessage shape.
 					const message = entry.message as unknown as SessionMessageEntry["message"];
 					this.#ctx.session.agent.replaceMessages([...this.#ctx.session.messages, message]);
+					// The backend persists the canonical user row, but only a local
+					// optimistic submission needs it painted before the next turn event.
+					if (message.role === "user" && this.#ctx.optimisticUserMessageSignature !== undefined) {
+						await this.#ctx.eventController.dispatchSessionEvent({ type: "message_start", message } as never);
+					}
 				}
 				if (isTodoSessionEntry(sessionEntry)) await this.#ctx.reloadTodos();
 				return;
