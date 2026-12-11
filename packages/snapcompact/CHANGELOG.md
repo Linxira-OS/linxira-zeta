@@ -1,14 +1,10 @@
 ## [Unreleased]
 
+## [1.5.26] - 2026-12-11
+
 ### Fixed
 
 - Uncovered glyphs print as `?` instead of aborting snapcompact; automatic compaction no longer falls back to text or handoff solely because one scalar lacks a glyph.
-
-## [1.5.25] - 2026-12-10
-
-### Changed
-
-- Released with the 1.5.25 line; no user-visible change in this package.
 
 ## [19.3.0] - 2026-11-28
 
@@ -32,6 +28,12 @@
 ### Added
 
 - `resolveShape()` uses a model's configured `snapcompactShape` in place of its model-line default; an explicit variant still wins and billing still follows the model ([#19591](https://github.com/can1357/oh-my-pi/pull/19591) by [@ryanskidmore](https://github.com/ryanskidmore))
+
+## [1.5.25] - 2026-12-10
+
+### Changed
+
+- Released with the 1.5.25 line; no user-visible change in this package.
 
 ## [1.5.24] - 2026-12-09
 

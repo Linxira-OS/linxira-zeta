@@ -1,14 +1,10 @@
 ## [Unreleased]
 
+## [1.5.26] - 2026-12-11
+
 ### Changed
 
 - Released with Zeta 1.5.26; no package-specific API change.
-
-## [1.5.25] - 2026-12-10
-
-### Changed
-
-- Released with the 1.5.25 line; no user-visible change in this package.
 
 ## [19.3.0] - 2026-11-28
 
@@ -48,6 +44,12 @@
 - Added tray state and interaction properties, including focus, peek, quiet, main status, item references, card status and actions, and event state.
 - Added layout transition properties to nodes for coordinating layout animations.
 - Added support for folding a dock composer into its compact row.
+
+## [1.5.25] - 2026-12-10
+
+### Changed
+
+- Released with the 1.5.25 line; no user-visible change in this package.
 
 ## [1.5.24] - 2026-12-09
 
