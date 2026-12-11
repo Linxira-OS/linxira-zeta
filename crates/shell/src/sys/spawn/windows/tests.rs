@@ -131,10 +131,7 @@ fn shared_console_spawns_never_allocate_a_console() {
 	assert_eq!(shared_console_flags(true, false), 0);
 	assert_eq!(shared_console_flags(true, true), CREATE_NEW_PROCESS_GROUP);
 	assert_eq!(shared_console_flags(false, false), CREATE_NO_WINDOW);
-	assert_eq!(
-		shared_console_flags(false, true),
-		CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
-	);
+	assert_eq!(shared_console_flags(false, true), CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
 }
 
 /// Pids attached to this process's console (one is allocated when it has
