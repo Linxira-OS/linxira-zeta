@@ -4,10 +4,13 @@ import { BackendClient, BackendHttpError } from "@linxiraos/zeta/backend/client"
 describe("BackendClient.deleteSession", () => {
 	it("sends DELETE for the selected session id", async () => {
 		const calls: Array<{ url: string; method?: string }> = [];
-		const client = new BackendClient("http://127.0.0.1:43155", (async (input, init) => {
+		const client = new BackendClient("http://127.0.0.1:43155", (async (
+			input: string | URL | Request,
+			init?: RequestInit,
+		) => {
 			calls.push({ url: String(input), method: init?.method });
 			return Response.json({ ok: true });
-		}) as typeof fetch);
+		}) as unknown as typeof fetch);
 
 		await client.deleteSession("session/with space");
 
@@ -16,7 +19,7 @@ describe("BackendClient.deleteSession", () => {
 
 	it("surfaces the backend error", async () => {
 		const client = new BackendClient("http://127.0.0.1:43155", (async () =>
-			Response.json({ error: "session is busy" }, { status: 409 })) as typeof fetch);
+			Response.json({ error: "session is busy" }, { status: 409 })) as unknown as typeof fetch);
 
 		await expect(client.deleteSession("s1")).rejects.toThrow(BackendHttpError);
 		await expect(client.deleteSession("s1")).rejects.toThrow("session is busy");
