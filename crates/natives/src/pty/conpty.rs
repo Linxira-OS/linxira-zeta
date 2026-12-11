@@ -264,11 +264,11 @@ fn create_process(
 	info.lpAttributeList = attributes.as_mut_ptr();
 	let mut started = PROCESS_INFORMATION::default();
 	// The pseudoconsole attribute is this child's console: the conhost that
-	// `CreatePseudoConsole` opened, whose window stays hidden. `CREATE_NO_WINDOW`
-	// would give the child no console at all instead, defeating the attribute,
-	// so this deliberately windowless path is the one spawn without it.
-	// SAFETY: NUL-terminated application name, mutable command line,
-	// environment block and directory that outlive the call; an extended
+	// `CreatePseudoConsole` opened, whose window stays hidden.
+	// `CREATE_NO_WINDOW` would give the child no console at all instead,
+	// defeating the attribute, so this deliberately windowless path is the one
+	// spawn without it. SAFETY: NUL-terminated application name, mutable command
+	// line, environment block and directory that outlive the call; an extended
 	// startup record whose attribute list lives in `attributes`; no handle
 	// inherited.
 	let ok = unsafe {

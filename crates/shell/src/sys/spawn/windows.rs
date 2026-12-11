@@ -482,8 +482,16 @@ fn has_console() -> bool {
 /// background group of its own keeps the keyboard's Ctrl-C away and
 /// `CTRL_BREAK_EVENT` targetable only when a console is really shared.
 fn shared_console_flags(has_console: bool, own_group: bool) -> u32 {
-	let group = if own_group { CREATE_NEW_PROCESS_GROUP } else { 0 };
-	if has_console { group } else { group | CREATE_NO_WINDOW }
+	let group = if own_group {
+		CREATE_NEW_PROCESS_GROUP
+	} else {
+		0
+	};
+	if has_console {
+		group
+	} else {
+		group | CREATE_NO_WINDOW
+	}
 }
 
 /// A job's private pseudoconsole, open while processes run on it: opened for
