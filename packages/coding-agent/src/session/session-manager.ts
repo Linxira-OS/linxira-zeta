@@ -155,6 +155,15 @@ import { recordSessionRecap, recordSessionTitle } from "./session-index";
 
 const JSONL_SUFFIX_LENGTH = ".jsonl".length;
 const DRAFT_ONLY_SESSION_MARKER = ".draft-only-session";
+
+/** True when an otherwise metadata-only session owns durable extension state. */
+function hasPersistentSessionArtifactsSync(artifactsDir: string): boolean {
+	try {
+		return fs.readdirSync(artifactsDir).some(name => name !== DRAFT_ONLY_SESSION_MARKER);
+	} catch {
+		return false;
+	}
+}
 const DISCARDED_ENTRY_BRANCH_MARKER = "discarded-entry-branch";
 /** `model_usage` purpose carrying the billed usage of an assistant turn removed by `discardEntryDurably`. */
 const DISCARDED_TURN_USAGE_PURPOSE = "discarded-turn";
@@ -3187,8 +3196,13 @@ export class SessionManager {
 		try {
 			const artifactsDir = this.getArtifactsDir();
 			const deleted = await this.#storage.deleteSessionWithArtifactsIf(sessionFile, content => {
-				// An `/annotate` draft is work in progress the session must keep.
-				if (artifactsDir && hasAnnotationDraftsSync(artifactsDir, this.#header.id)) return false;
+				// An `/annotate` draft is work in progress the session must keep;
+				// advisor transcripts and other artifacts are durable state even
+				// when the primary JSONL has no turn yet.
+				if (artifactsDir) {
+					if (hasAnnotationDraftsSync(artifactsDir, this.#header.id)) return false;
+					if (hasPersistentSessionArtifactsSync(artifactsDir)) return false;
+				}
 				const onDisk = parseSessionContent(content);
 				return (
 					!onDisk.invalidHeader &&
