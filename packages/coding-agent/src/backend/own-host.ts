@@ -241,12 +241,12 @@ export function ownHostEnv(layout: OwnInstanceLayout, baseEnv: NodeJS.ProcessEnv
 /**
  * `ZETA_CONFIG_DIR` must be relative to the user's home. A production instance
  * root already sits under `<home>/.zeta/instances`, so mirror that relation; a
- * test-remapped root outside home keeps the standard instance name (the
- * explicit agent dir and registry paths still isolate the child's state).
+ * test-remapped root outside home uses a relative `..` path, which `dirs.ts`
+ * explicitly permits because every consumer still joins it to home.
  */
 function relativeConfigDir(root: string, id: string): string {
 	const relative = path.relative(os.homedir(), root);
-	if (relative && !relative.startsWith("..") && !path.isAbsolute(relative)) return relative;
+	if (relative && !path.isAbsolute(relative)) return relative;
 	return path.join(".zeta", OWN_INSTANCE_DIR, id);
 }
 

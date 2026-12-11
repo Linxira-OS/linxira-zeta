@@ -85,6 +85,19 @@ need a local workspace and a matching `zetaide` on `PATH` or in `ZETA_BIN_DIR`.
 The direct IDE equivalents are `zetaide --ide --no-restore` and
 `zetaide --view-markdown <file>`. The existing `/editor` command is unchanged.
 
+## ACP server
+
+`zetacode acp` runs Zeta as an Agent Client Protocol server over stdio. An ACP
+host launches the process, negotiates `initialize`, creates a session, sends
+prompts, streams tool updates, and answers `session/request_permission` cards;
+no TUI or Zeta-specific transport is required. See [acp.md](./acp.md) for the
+quick start, supported surface, approval rules, and the difference between ACP,
+the SDK, RPC and print mode.
+
+ACP is a protocol boundary, not an agent catalog: a host still needs its own
+descriptor to launch `zetacode acp`, and a host-owned conversation journal is not
+the same thing as Zeta's `~/.zeta/agent/sessions` history.
+
 ## RPC control plane
 
 `zetacode serve` exposes the same RPC protocol over WebSocket per session at
