@@ -9037,8 +9037,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		host.replayHistory();
 	}
 
-	handleDequeue(): void {
-		this.#inputController.handleDequeue();
+	handleDequeue(): Promise<void> {
+		return this.#inputController.handleDequeue();
 	}
 
 	restoreCompactionQueueToEditor(status?: string): void {

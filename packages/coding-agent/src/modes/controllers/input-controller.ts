@@ -2592,7 +2592,23 @@ export class InputController {
 			.finally(() => clearInterval(suspendKeepalive));
 	}
 
-	handleDequeue(): void {
+	async handleDequeue(): Promise<void> {
+		const backend = this.ctx.backendAttach;
+		const backendQueue = this.ctx.backendQueue;
+		if (backend && backendQueue && (backendQueue.steering.length > 0 || backendQueue.followUp.length > 0)) {
+			const queue = backendQueue.steering.length > 0 ? "steering" : "followUp";
+			const popped = await backend.removeQueuedMessage(queue);
+			if (!popped.removed || !popped.text) {
+				this.ctx.showStatus("No queued messages to restore");
+				return;
+			}
+			this.ctx.locallySubmittedUserSignatures.delete(`${popped.text}\u0000${popped.images?.length ?? 0}`);
+			this.#restoreEntriesToEditor([{ text: popped.text, images: popped.images }], {
+				queued: this.#restoresAsQueued({ text: popped.text, images: popped.images, queue }),
+			});
+			this.ctx.showStatus("Restored last queued message to editor");
+			return;
+		}
 		const popped = this.#popLastQueuedMessage();
 		if (!popped) {
 			this.ctx.showStatus("No queued messages to restore");
