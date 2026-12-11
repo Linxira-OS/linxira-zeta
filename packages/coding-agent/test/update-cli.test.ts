@@ -163,6 +163,11 @@ describe("parseReportedVersion", () => {
 		// binary repair.
 		expect(parseReportedVersion("zeta/18.0.6-canary.1")).toBe("18.0.6-canary.1");
 		expect(parseReportedVersion("zeta/18.0.5")).toBe("18.0.5");
+		// The CLI prints the executable's bin name, and npm installs both the
+		// `zeta` and `zetacode` shims. Treating only `zeta/` as valid made a
+		// correctly updated `zetacode/1.5.25` launcher look unverified.
+		expect(parseReportedVersion("zetacode/1.5.25")).toBe("1.5.25");
+		expect(parseReportedVersion("zetacode/1.5.25-canary.1")).toBe("1.5.25-canary.1");
 		expect(parseReportedVersion("not a version")).toBeUndefined();
 	});
 
