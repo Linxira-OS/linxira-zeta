@@ -1378,10 +1378,19 @@ function applyPreparedText(text: string, dropped: ReadonlySet<string>): string {
 	return out;
 }
 
+/** Unicode noncharacters are never drawable, independent of regex property support. */
+function isNoncharacterCodePoint(cp: number): boolean {
+	return (cp >= 0xfdd0 && cp <= 0xfdef) || (cp & 0xffff) >= 0xfffe;
+}
+
 /** Replace scalars no face can draw, except layout markers the archive needs. */
 function replaceUndrawableForArchive(text: string): string {
 	let out = "";
-	for (const ch of text) out += isLayoutCharacter(ch) || !UNRENDERABLE.test(ch) ? ch : RENDER_FALLBACK_GLYPH;
+	for (const ch of text) {
+		const cp = ch.codePointAt(0) ?? 0;
+		out +=
+			isLayoutCharacter(ch) || (!UNRENDERABLE.test(ch) && !isNoncharacterCodePoint(cp)) ? ch : RENDER_FALLBACK_GLYPH;
+	}
 	return out;
 }
 
