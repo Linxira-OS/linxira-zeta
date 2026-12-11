@@ -2142,6 +2142,18 @@ export class SelectorController {
 				return true;
 			};
 			selectorOptions = {
+				onDelete: async session => {
+					try {
+						if (session.id === attached.sessionId) await attached.deleteSession();
+						else await attached.client.deleteSession(session.id);
+						return true;
+					} catch (error) {
+						throw new Error(
+							`Failed to delete session: ${error instanceof Error ? error.message : String(error)}`,
+							{ cause: error },
+						);
+					}
+				},
 				projectName: path.basename(cwd),
 				loadAllSessions: async () => ({ sessions: allSessions }),
 				currentSessionPath: `backend:${attached.sessionId}`,

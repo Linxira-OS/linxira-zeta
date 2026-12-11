@@ -300,6 +300,11 @@ export class BackendClient {
 		};
 	}
 
+	/** Delete one backend session by id (`DELETE /api/sessions/:id`). */
+	async deleteSession(sessionId: string, signal?: AbortSignal): Promise<void> {
+		await this.request(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE", signal });
+	}
+
 	/** Newest session bound to `cwd` and, when given, the same branch. */
 	async findSessionForCwd(
 		cwd: string,
