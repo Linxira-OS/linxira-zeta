@@ -1,6 +1,8 @@
 # Zeta 更新日志
 
-## [1.5.27] - 2026-12-12
+## 下一版本（Unreleased）
+
+### Zeta 1.5.27 发布候选
 
 - 新增 `zetacode --backend-own`：单次启动拥有独立实例目录、动态 loopback 端口和 per-pid registry 的 backend；默认关闭 IM、共享 MCP、browser relay/CDP，不读写全局 `serve.json`。
 - 同机不同版本的 backend 可并存：旧实例忙碌时新版本走 side-by-side；空闲时可 handoff；`zetacode backend status/handoff/restart [--force]` 提供状态、优雅交接和显式硬重启。
