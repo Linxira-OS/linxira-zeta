@@ -179,7 +179,7 @@ describe("EventController + Cursor todo bridge", () => {
 		expect(f.blocks).toHaveLength(1);
 		expect(f.ctx.pendingTools.size).toBe(0);
 		// The mirror still ran: settling must not cost the panel refresh.
-		expect(f.ctx.setTodos).toHaveBeenCalledWith(phases);
+		expect(f.ctx.setTodos).toHaveBeenCalledWith(phases, f.ctx.viewSession);
 	});
 
 	it("settles a fast eval completion that outruns its streamed block", async () => {
@@ -305,7 +305,7 @@ describe("EventController + Cursor todo bridge", () => {
 
 		expect(f.blocks).toHaveLength(1);
 		expect(f.ctx.pendingTools.size).toBe(0);
-		expect(f.ctx.setTodos).toHaveBeenCalledWith(phases);
+		expect(f.ctx.setTodos).toHaveBeenCalledWith(phases, f.ctx.viewSession);
 	});
 
 	it("restores buffered results as held completions after transcript reset", async () => {

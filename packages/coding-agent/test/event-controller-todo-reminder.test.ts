@@ -56,7 +56,7 @@ describe("EventController todo reminder", () => {
 		// The reminder stays in history (no retroactive removal); only the sticky
 		// HUD updates via setTodos.
 		expect(present).toHaveBeenCalledTimes(1);
-		expect(ctx.setTodos).toHaveBeenCalledWith(phases);
+		expect(ctx.setTodos).toHaveBeenCalledWith(phases, ctx.viewSession);
 	});
 
 	it("does not reveal a dismissed HUD for a read-only todo view", async () => {
