@@ -6,6 +6,7 @@
 - 同机不同版本的 backend 可并存：旧实例忙碌时新版本走 side-by-side；空闲时可 handoff；`zetacode backend status/handoff/restart [--force]` 提供状态、优雅交接和显式硬重启。
 - TODO HUD 补齐 owner 标签、attach/启动时隐藏已完成历史、丢弃 compaction 前已完成计划；sidebar 不再残留 `Release 1.5.26 4/4`。
 - TSP guest 改为直接 spawn，不经过 pane shell；Nu、PowerShell 7、Git Bash 均可完成 TSP hello/surface/输入回传。
+- TUI 连接模式提交普通消息时立即显示本地 pending 行，不再等上一轮 Bash/tool 结束；Alt+Up 可取回 backend 队列中的消息并显示恢复状态。
 
 ## [1.5.26] - 2026-12-11
 
