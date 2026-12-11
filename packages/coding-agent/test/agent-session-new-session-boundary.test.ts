@@ -626,10 +626,7 @@ describe("AgentSession.newSession boundary", () => {
 		expect(reported?.sessionId).toBe(sessionManager.getSessionId());
 		expect(reported?.sessionId).not.toBe(previousSessionId);
 		const reportedFile = reported?.sessionFile;
-		const freshFile = sessionManager.getSessionFile();
-		if (!reportedFile || !freshFile) throw new Error("Expected session_switch to report the fresh session path");
-		// /new stays lazy: the path is allocated, but no zero-turn file exists.
-		expect(reportedFile).toBe(freshFile);
-		expect(await Bun.file(reportedFile).exists()).toBe(false);
+		if (!reportedFile) throw new Error("Expected session_switch to report a persisted session file");
+		expect(await Bun.file(reportedFile).exists()).toBe(true);
 	});
 });

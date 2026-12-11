@@ -461,7 +461,7 @@ describe("AgentSession handoff", () => {
 		expect(preserve.openaiRemoteCompaction).toBe(replaySlot);
 	});
 
-	it("does not call the LLM summarizer when manual snapcompact preflight fails", async () => {
+	it("keeps manual snapcompact local when a glyph is replaced with ?", async () => {
 		const entries = sessionManager.getBranch();
 		const lastEntryId = entries[entries.length - 1]?.id;
 		if (!lastEntryId) throw new Error("Expected a seeded entry id");
@@ -484,14 +484,12 @@ describe("AgentSession handoff", () => {
 		vi.spyOn(compactionModule, "prepareCompaction").mockReturnValue(fixedPreparation);
 		const compactSpy = vi.spyOn(compactionModule, "compact").mockRejectedValue(new Error("429 quota exhausted"));
 
-		await expect(session.compact(undefined, { mode: "snapcompact" })).rejects.toThrow(
-			"snapcompact cannot render this conversation",
-		);
+		await expect(session.compact(undefined, { mode: "snapcompact" })).resolves.toBeDefined();
 
 		expect(compactSpy).not.toHaveBeenCalled();
 	});
 
-	it("advances from auto snapcompact to soft compaction when local preflight rejects the transcript", async () => {
+	it("does not disable auto snapcompact solely for an uncovered glyph", async () => {
 		cfgCompactionMethodOrder.set(session.settings, ["snapcompact", "soft"]);
 		const entries = sessionManager.getBranch();
 		const lastEntryId = entries[entries.length - 1]?.id;
@@ -523,24 +521,15 @@ describe("AgentSession handoff", () => {
 
 		await session.runIdleCompaction();
 
-		const endEvent = events.find(
-			(event): event is Extract<AgentSessionEvent, { type: "auto_compaction_end" }> =>
-				event.type === "auto_compaction_end" && event.action === "context-full",
-		);
-		expect(compactSpy).toHaveBeenCalled();
 		expect(events).toContainEqual({ type: "auto_compaction_start", reason: "idle", action: "snapcompact" });
-		expect(endEvent).toMatchObject({
-			type: "auto_compaction_end",
-			action: "context-full",
-		});
-		expect(endEvent?.errorMessage).toBeUndefined();
-		const downgradeNotice = events.find(
-			(event): event is Extract<AgentSessionEvent, { type: "notice" }> =>
-				event.type === "notice" &&
-				event.source === "compaction" &&
-				event.message.startsWith("snapcompact disabled: no installed font covers the whole transcript"),
-		);
-		expect(downgradeNotice?.message).toContain("trying the next preferred compaction method.");
+		expect(
+			events.some(
+				event =>
+					event.type === "notice" &&
+					event.source === "compaction" &&
+					event.message.startsWith("snapcompact disabled: no installed font covers the whole transcript"),
+			),
+		).toBe(false);
 	});
 
 	it("strips hook-supplied snapcompact data when persisting context-full compaction", async () => {

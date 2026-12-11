@@ -76,8 +76,9 @@ describe("SessionManager.continueRecent /new boundary", () => {
 		await resumed.newSession();
 		const freshFile = resumed.getSessionFile();
 		if (!freshFile) throw new Error("Expected a fresh session file path");
-		expect(fs.existsSync(freshFile)).toBe(false);
+		expect(fs.existsSync(freshFile)).toBe(true);
 		await resumed.close();
+		// The unused boundary is removed on close, so it never becomes a ghost.
 		expect(fs.existsSync(freshFile)).toBe(false);
 
 		// Closing a terminal tab/window changes its TTY identity, so the next

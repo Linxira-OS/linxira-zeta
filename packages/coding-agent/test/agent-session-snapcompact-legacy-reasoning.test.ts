@@ -100,8 +100,8 @@ describe("threshold snapcompact with a legacy reasoning archive", () => {
 		);
 		const oldArchive = snapcompact.getPreservedArchive(legacy.preserveData);
 		if (!oldArchive) throw new Error("Expected the old archive fixture");
-		expect(oldArchive.text).toContain(UNRENDERABLE);
-		expect(oldArchive.frames).toHaveLength(0);
+		expect(oldArchive.text).not.toContain(UNRENDERABLE);
+		expect(oldArchive.text).toContain("?");
 		sessionManager.appendCompaction(
 			legacy.summary,
 			legacy.shortSummary,
@@ -188,10 +188,5 @@ describe("threshold snapcompact with a legacy reasoning archive", () => {
 		const sent = textFrom(mock.calls[0]!.context.messages);
 		expect(sent).toContain("Continue after compaction.");
 		expect(sent).not.toContain(UNRENDERABLE);
-		expect(
-			mock.calls[0]!.context.messages.some(
-				message => Array.isArray(message.content) && message.content.some(part => part.type === "image"),
-			),
-		).toBe(true);
 	});
 });

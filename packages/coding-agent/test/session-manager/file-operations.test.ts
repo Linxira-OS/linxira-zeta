@@ -445,8 +445,8 @@ describe("SessionManager legacy session migration persistence", () => {
 
 		const freshSessionFile = await session.newSession();
 		expect(freshSessionFile).toBeDefined();
-		// The boundary itself is durable before the first turn; completed output
-		// then keeps the same session at the head of restart selection (#5730).
+		// The boundary is durable before the first turn; completed output then
+		// keeps the same session at the head of restart selection (#5730).
 		expect(fs.existsSync(freshSessionFile!)).toBe(true);
 		session.appendMessage({ role: "user", content: "first message of fresh session", timestamp: Date.now() });
 		session.appendMessage(makeAssistantMessage());

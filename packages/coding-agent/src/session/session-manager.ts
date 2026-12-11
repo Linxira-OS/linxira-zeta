@@ -2713,16 +2713,20 @@ export class SessionManager {
 	}
 
 	/**
-	 * Start a new session. Every successor, including `/new`, keeps the
-	 * ordinary lazy gate: nothing is written until the transcript has a
-	 * durable turn (or an explicit {@link ensureOnDisk} caller such as ACP
-	 * `session/new`). The terminal breadcrumb marks the fresh boundary, and
-	 * `continueRecent` skips zero-turn stubs, so quitting an unused session
-	 * cannot leave a resumable blank file behind.
+	 * Start a new session. The durable boundary lets a later process on another
+	 * terminal avoid selecting the previous conversation as the most recent
+	 * session. It is armed for close-time cleanup: a boundary that never gains
+	 * a turn is removed instead of surviving as a resumable blank file. The
+	 * `drop` (/delete) successor stays lazy for the same reason.
 	 */
 	async newSession(options?: NewSessionOptions): Promise<string | undefined> {
 		await this.#drainAndCloseWriter();
-		return this.#resetToNewSession(options);
+		const sessionFile = this.#resetToNewSession(options);
+		if (options?.drop !== true) {
+			await this.ensureOnDisk();
+			this.#draftOnlySessionCleanupArmed = true;
+		}
+		return sessionFile;
 	}
 
 	/** Delete a session file and its artifact directory. ENOENT is treated as success. */
@@ -4997,8 +5001,8 @@ export class SessionManager {
 			// findMostRecentNonEmptySession(), which would resurrect an older
 			// transcript. From another cwd it names no transcript to resume or
 			// relocate, so this cwd's newest session wins. An explicit /new
-			// boundary is lazy as well; a relaunch with a different terminal id
-			// skips its zero-turn stub and continues the newest non-empty session.
+			// boundary is materialized for a different terminal and removed on
+			// close when it never gained a turn.
 			if (
 				path.resolve(breadcrumb.cwd) === resolvedCwd &&
 				(!sessionDir || pathIsWithin(dir, path.dirname(breadcrumb.sessionFile)))
