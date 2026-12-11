@@ -1028,6 +1028,11 @@ sessionId；出站由 `im_control` 按渠道回发，因此 Vibe 与 Team 可由
   paused：dead recovery、role similarity、assignment lease、mode transition。
 - **TSP topology / ring view** — planned：在 Terminal/TSP 面展示 agent/tool 拓扑或
   ring 视图；只用开放 SDK wire；TSP-quality 候选，1.6.0 scope 未定。
+- **Remote Host / SSH-owned sessions** — planned（`document/remote-host-design.md`）：
+  Host registry + `hostId` 进入 agent/session/room；远程 SSH 上运行 `zetacode serve`，
+  session、工具、模型调用、内存和 IM/MCP 均归远程 Host；本地只保留有界 UI 缓存；
+  resume 按 Host 分组并显示 live/connecting/offline；跨 Host room 只走 peer mail。
+  Orca 研究结论：Host 是所有权边界，不增加 organization/team 树。
 
 ## Deferred Queue(未开发的后期规划;开发启动时移入执行计划)
 
