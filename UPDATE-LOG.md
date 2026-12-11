@@ -1,13 +1,13 @@
 # Zeta 更新日志
 
-## 下一版本（Unreleased）
-
-### Zeta 1.5.26 发布候选
+## [1.5.26] - 2026-12-11
 
 - 修复 `zetacode update` 在 npm 全局安装下把正常的 `zetacode/1.5.25` launcher 判成不可用，并误走 Stencil build service 的失败链；更新校验同时接受 `zeta/` 与 `zetacode/` 前缀。
 - 未产生对话的 `/new` 不再落成可恢复的空白会话；未使用的 fresh boundary 保持懒写入，退出后不会出现在 Resume。
 - Snapcompact 遇到没有单一字体覆盖的字符时改为打印 `?`，不再整段退回文本/其他压缩方法。
 - Terminal 1.5.26 随独立 `zeta-terminal-v1.5.26` tag 发布 Windows/Linux MyGo 载荷，并携带匹配的 `zetacode` CLI。
+
+## 下一版本（Unreleased）
 
 ### Zeta 1.5.25 发布候选
 
