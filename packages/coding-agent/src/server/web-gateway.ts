@@ -19,6 +19,7 @@ import * as path from "node:path";
 import { refreshDirsFromEnv, ZETA_GATEWAY_PORT } from "@linxiraos/pi-utils";
 import { getMainSessionId } from "../channels";
 import { scheduleTrashSweep } from "../session/session-trash";
+import { resolveCliInvocation } from "../commands/daemon";
 import {
 	handleAgentCommand,
 	handleAgentEvents,
@@ -450,6 +451,25 @@ function parseHandoffRequest(body: unknown): ServeHandoffRequest | null {
 	if (typeof record.nonce !== "string" || !HANDOFF_NONCE_RE.test(record.nonce)) return null;
 	if (!Array.isArray(record.command) || record.command.length === 0 || record.command.length > 32) return null;
 	if (!record.command.every(arg => typeof arg === "string" && arg.length > 0)) return null;
+	// A loopback caller must not turn this endpoint into arbitrary process
+	// execution. Accept only this installation's CLI with the serve flags the
+	// handoff client actually sends; a different binary falls back to the
+	// side-by-side path.
+	const invocation = resolveCliInvocation();
+	const sameBin = path.resolve(record.command[0] as string);
+	const ownBin = path.resolve(invocation[0]!);
+	if (process.platform === "win32" ? sameBin.toLowerCase() !== ownBin.toLowerCase() : sameBin !== ownBin) return null;
+	if (record.command[1] !== "serve") return null;
+	for (let i = 2; i < record.command.length; i++) {
+		const arg = record.command[i] as string;
+		if (arg === "--no-browser") continue;
+		if (arg === "--web-port" || arg === "--stats-port" || arg === "--gateway-port") {
+			const value = record.command[++i];
+			if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
+			continue;
+		}
+		return null;
+	}
 	const timeoutMs =
 		typeof record.timeoutMs === "number" && Number.isFinite(record.timeoutMs)
 			? Math.min(Math.max(1_000, record.timeoutMs), 120_000)
