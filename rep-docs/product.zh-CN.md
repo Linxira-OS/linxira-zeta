@@ -10,6 +10,38 @@
 本页描述公开产品面和受支持平台。安装命令见 [README](../README.zh-CN.md)，仓库结构、
 构建/测试命令和覆盖率见[仓库与开发](development.zh-CN.md)。
 
+## 产品状态
+
+这是仓库的**权威状态表**。代码、分支、暂停包或内部文档存在，**不**等于产品。
+**OFFICIAL/PARTIAL 仍是官方产品面**，不是原型：它已经发布，缺失项会被列明。
+**PLANNED** 表示尚无已发布行为。**RETIRED** 表示已按决策归档，不构建、不打包、
+不发布。
+
+| 产品面 | 状态 | 现在发布什么 |
+| --- | --- | --- |
+| `zetacode` CLI/TUI、one-shot、ACP 与 `serve` Host | **OFFICIAL/IMPLEMENTED** | 编码 Agent、会话 Host、ACP 客户端、远程客户端 |
+| `zetaide` | **OFFICIAL/IMPLEMENTED** | 终端 IDE（TermIDE，vendored Rust） |
+| Zeta Terminal（`terminal/`） | **OFFICIAL/IMPLEMENTED** | Linux/Windows；1.5.25 起 MyGo host；托管浏览器窗口；原生 TSP surface 可选 |
+| Vibe 模式（`/vibe`） | **OFFICIAL/IMPLEMENTED** | 持久 worker 会话之上的硬导演 |
+| Team 模式（`/team`） | **OFFICIAL/PARTIAL** | main + 直接 Vibe worker、Team/mains 房间、TUI Team Hub + headless 文本投影、显式 IM 转发；入口 tracking 骨架与 canonical summary/revision/hash 未完成 |
+| Personal Harness | **OFFICIAL/PARTIAL** | 默认 workspace、persona/memory、relay/bot 会话；多个个人 main agent 与持久 chat → agent 绑定未完成 |
+| 原生 TSP surface | **OFFICIAL/PARTIAL** | 在 Zeta Terminal 中可选；TUI 仍是默认；1.6.0 继续打磨 |
+| TSP SDK（`Linxira-OS/TSP-sdk`） | **OFFICIAL/IMPLEMENTED，仅 Git 仓库** | Rust、Python、Go、TypeScript 库；从 Git 消费，不发 registry；基于 `@stencil-hq/tern` 0.2.0；上游功能同步 **PAUSED** |
+| Agent Hub、mesh、Rooms、IM 绑定 | **OFFICIAL/IMPLEMENTED** | TUI 名册、单机 mesh、持久 room 日志、聊天绑定 |
+| WeCom、QQ、TIM adapter | **PLANNED / 未发布** | WeCom 与 QQ 处于 owner-paused（ADR-0035）；TIM 无代码 |
+| Work Studio、Electron 桌面壳、Rust 桌面/工作台 | **RETIRED** | 按 ADR-0100 归档；`retired/` 与 `desktop/` 仅作参考源码 |
+
+本表的架构边界：[ADR-0100](../document/adr/0100-terminal-product-line-work-studio-retirement.md)
+（产品面与退役）、[ADR-0108](../document/adr/0108-omp-19-3-product-fork.md)
+（OMP 分叉点）、[ADR-0112](../document/adr/0112-peer-main-sessions-no-pm-leader.md)
+（peer main，无 PM/Leader 等级）、[ADR-0117](../document/adr/0117-agent-and-ide-entry-points.md)
+（Agent/IDE 入口）、[ADR-0124](../document/adr/0124-terminal-1-5-25-mygo-host.md)
+（MyGo host）、[ADR-0125](../document/adr/0125-zetacode-host-owns-sessions.md) 与
+[ADR-0126](../document/adr/0126-acp-is-a-host-client.md)（单一 Host，ACP 是客户端）、
+[ADR-0127](../document/adr/0127-vibe-roles-are-durable.md) 与
+[ADR-0128](../document/adr/0128-team-projects-modules-and-role-catalog.md)
+（持久 worker role 与 Team 项目）。
+
 ## Zeta 是什么
 
 Zeta 是**终端优先**的 agent 工作区：编码 Agent（`zetacode`）、终端 IDE
@@ -19,7 +51,7 @@ TSP 呈现 host）。它是 **agent 开发环境（ADE）**，不是带聊天侧
 
 运行时是 [OMP](https://github.com/can1357/oh-my-pi)（`v19.3.0`）的下游发行版；
 终端是 [Wave Terminal](https://github.com/wavetermdev/waveterm) 的 Apache-2.0 分支；
-`zetaide` vendored [TermIDE](https://github.com/termide/termide)（`0.49.0`）。
+`zetaide` vendored [TermIDE](https://github.com/termide/termide)（`0.51.0`）。
 OMP Studio 只作为归档 `retired/web-app/` 渲染器的 MIT 谱系保留，不是当前上游。
 署名、集成 tag 和逐组件差异记录在[归属与署名](ownership.zh-CN.md)和
 [`NOTICE`](../NOTICE)。
@@ -33,16 +65,36 @@ OMP Studio 只作为归档 `retired/web-app/` 渲染器的 MIT 谱系保留，�
 | `zetaide` | `@linxiraos/ide` | 终端 IDE（TermIDE，vendored Rust） |
 | Zeta Terminal | `terminal/` | 终端产品线（Wave 分支，开源 TSP host） |
 
-每条命令都能独立启动并带自己的 `--help`。`zetawork` bin 仍在暂停的
-`@linxiraos/main` 包中；`zeta` 是 local-first 编码 Agent 别名，不是旧工作台。
-`@linxiraos/editor` 是保留包名，目前不发布载荷：编辑器是工作台面板，不是独立命令。
+每个产品命令都能独立启动并带自己的 `--help`。`zeta` 是 `@linxiraos/zeta`
+提供的 local-first 别名，不是旧工作台。退役/暂停的 `@linxiraos/main` 包在
+`retired/zetawork/` 下仍带旧 `zetawork` 与旧 `zeta` bin；它不是产品安装目标，
+也不发布 Rust GUI。`@linxiraos/editor` 是保留包名，目前不发布载荷：编辑器是
+工作台面板，不是独立命令。
+
+## TSP SDK
+
+TSP 实现是 Zeta 的 SDK 分支
+[`Linxira-OS/TSP-sdk`](https://github.com/Linxira-OS/TSP-sdk/blob/main/README.md)：
+MIT，提供 Rust、Python、Go、TypeScript 库。它**只按 Git 仓库消费**：不发
+npm、crates.io、PyPI 或 Go module proxy。包名是本地标识，不是 registry 承诺。
+Zeta Terminal 是它的第一个产品 host，线格式与开放的 Tern Surface Protocol 兼容。
+上游 `stencil-hq/tern-sdk` 是规范/一致性 oracle，不是我们发布的 UI；OMP 后续的
+TSP 方向不跟随（[ADR-0108](../document/adr/0108-omp-19-3-product-fork.md)、
+[ADR-0109](../document/adr/0109-tsp-editor-sdk-boundary.md)、
+[ADR-0116](../document/adr/0116-tsp-zeta-host-not-tern-parity.md)）。
+
+该分支基于 `@stencil-hq/tern` 0.2.0。**上游功能同步已 PAUSED**，直到 owner 在
+1.6.0 TSP 质量过关后重新开启；现在不移植上游 `inline` / `inPlace`。只有安全、
+数据丢失或协议正确性修复可按个案申请并获批。Zeta 自己的 TSP 工作（host、
+renderer、TUI 与 Team surface）是另一条线，不需要上游功能同步也会继续。
 
 ## 已归档的面
 
 Work Studio 和 Electron 桌面壳已**归档并退出发布**（ADR-0100）。浏览器渲染器不再
-构建、打包或由 `zetacode serve` 服务；源码留在 `retired/web-app/` 仅作参考。
-历史渲染器的 `studio-host` host 代码只为 ADR-0101 定义的 Team/Rooms/IM 范围受控
-兜底页面保留。不存在桌面版，也不存在 Rust 桌面 UI。
+构建、打包或由 `zetacode serve` 服务；渲染器源码留在 `retired/web-app/`，
+Electron 壳源码留在 `desktop/`，都仅作参考。历史渲染器的 `studio-host` host
+代码只为 ADR-0101 定义的 Team/Rooms/IM 范围受控兜底页面保留。不存在桌面版，
+也不存在 Rust 桌面 UI。
 
 ## 编码 Agent
 
@@ -53,6 +105,29 @@ Work Studio 和 Electron 桌面壳已**归档并退出发布**（ADR-0100）。�
 - headless 后端（`zetacode serve`）供 Terminal 和远程客户端使用，共享同一会话树、
   同一设置模型和范围受控的 Team/Rooms/IM 兜底页面；
 - 在宿主平台支持时提供原生文本、图片、终端、浏览器和桌面能力工具。
+
+## Team、Vibe 与 Personal Harness
+
+这些是产品模式，不是独立引擎。状态以[产品状态](#产品状态)为准；运行时契约见
+[`docs/agent-modes.md`](../docs/agent-modes.md)、
+[`docs/vibe-mode.md`](../docs/vibe-mode.md)、
+[`docs/team-studio.md`](../docs/team-studio.md) 与
+[`docs/agent-hub.md`](../docs/agent-hub.md)。
+
+- **Vibe**（`/vibe`）是 **OFFICIAL/IMPLEMENTED**：顶层会话成为持久 worker
+  会话之上的硬导演。
+- **Team**（`/team`）是 **OFFICIAL/PARTIAL**：项目 main 会话拥有直接的 Vibe
+  worker 与持久 `team`/`mains` 房间。没有 PM/Leader 汇报线，也没有模拟管理层；
+  `mains` 中的 main 会话是 peer（[ADR-0112](../document/adr/0112-peer-main-sessions-no-pm-leader.md)）。
+  worker role 是持久模块角色，不是任务名（[ADR-0127](../document/adr/0127-vibe-roles-are-durable.md)、
+  [ADR-0128](../document/adr/0128-team-projects-modules-and-role-catalog.md)）。
+  缺失：入口 tracking 骨架与 canonical summary/revision/hash 执行。
+- **Team Hub** 是 `/team hub` 的 TUI 分屏视图**加上 ACP/IM 的 headless 纯文本
+  投影**，不只是 TUI。Work Studio 的 `#!team` 页已 **RETIRED**
+  （[ADR-0100](../document/adr/0100-terminal-product-line-work-studio-retirement.md)）。
+- **Personal Harness** 是 **OFFICIAL/PARTIAL**：保留的默认 workspace、
+  persona/memory、relay/bot 会话已发布；多个一等 personal main agent 与持久
+  chat → 单个 agent 绑定尚未完成。除非显式绑定，不要描述它拥有仓库。
 
 ## Agent 开发环境（ADE）
 
@@ -68,6 +143,13 @@ Work Studio 和 Electron 桌面壳已**归档并退出发布**（ADR-0100）。�
 
 - **范围受控兜底页面** —— `zetacode serve` 托管的 Team、Rooms、IM HTML 面
   （ADR-0101），不是通用浏览器工作台。
+- **Zeta Terminal host** —— 1.5.25 起产品 host 是 MyGo：一个 Go 二进制，跑在
+  系统 WebView 上（Windows 用 WebView2，Linux 用 GTK4 + WebKitGTK 6.0），
+  不捆绑 Chromium。Web block 打开托管 Terminal 窗口；文本与 Markdown 预览交给
+  `zetaide`；PDF、Office 文件与图片交给系统浏览器。MyGo 仍是 beta，Electron
+  保留为 rollback 参考，updater 保持禁用（`ZETA_UPDATER_DISABLED`）。见
+  [ADR-0124](../document/adr/0124-terminal-1-5-25-mygo-host.md)
+  与 [`terminal/README.md`](../terminal/README.md)。
 - **Web gateway** —— `/api/*` REST 面，每个资源一个 handler 模块，供远程客户端和
   兜底页面使用。
 - **项目 tracking** —— `.zeta/tracking/` 中的可选跨会话记录，通过
@@ -76,9 +158,10 @@ Work Studio 和 Electron 桌面壳已**归档并退出发布**（ADR-0100）。�
   [`docs/memory.md`](../docs/memory.md#taste-layer)。
 - **Ultra plan mode** —— `/plan-ultra` 在 plan mode 上增加并行 scouting 和增量
   计划写入；见 [`docs/plan-approval.md`](../docs/plan-approval.md)。
-- **Channel 运行时** —— 嵌入 `zetacode serve` 的 WeChat/Feishu/Telegram 桥，
-  支持 plan-image 路由和 workspace 范围执行工具；见
-  [`docs/channels.md`](../docs/channels.md)。
+- **Channel 运行时** —— 嵌入 `zetacode serve` 的 WeChat/Feishu/Telegram/Discord
+  桥，支持 plan-image 路由和 workspace 范围执行工具。WeCom 与 QQ **owner-paused、
+  未发布**；TIM 是 **PLANNED**，无代码。见 [`docs/channels.md`](../docs/channels.md)
+  与 [ADR-0035](../document/adr/0035-pause-qq-wecom-channels.md)。
 - **用量与统计扩展** —— `/api/usage/daily` 和 `usage.*` host 操作；统计数据库和
   `zetacode stats` dashboard 仍是基础。
 - **继承的上游能力**（非 Zeta 原创）：`autoresearch` 实验循环、自定义工具、

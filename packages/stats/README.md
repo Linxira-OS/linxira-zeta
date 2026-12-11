@@ -28,7 +28,7 @@ Subscription-backed models use matching public API prices when an exact public m
 ### Via CLI
 
 ```bash
-# Start dashboard server (default: http://localhost:3847)
+# Start dashboard server (default: http://localhost:43147)
 zetacode stats
 
 # Custom port

@@ -130,7 +130,8 @@ import {
 } from "./web-gateway/git-actions";
 import { handleMemoryItem, handleMemoryList, handleMemorySearch, handleMemoryWrite } from "./web-gateway/memory";
 import { handleServeIdentityGet, SERVE_IDENTITY_PATH } from "./web-gateway/identity";
-import { requestServeRestart } from "./serve-control";
+import { requestServeHandoff, requestServeRestart, type ServeHandoffRequest } from "./serve-control";
+import { backendWorkState, flushBackendSessions } from "./idle-state";
 import {
 	handleModels,
 	handleModelsConfigGet,
@@ -441,6 +442,26 @@ export async function authorizedForAccess(req: Request, remoteAddr?: string): Pr
 	return (await resolveCredential(req)) !== null;
 }
 
+const HANDOFF_NONCE_RE = /^[A-Za-z0-9._:-]{8,128}$/;
+
+function parseHandoffRequest(body: unknown): ServeHandoffRequest | null {
+	if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+	const record = body as Record<string, unknown>;
+	if (typeof record.nonce !== "string" || !HANDOFF_NONCE_RE.test(record.nonce)) return null;
+	if (!Array.isArray(record.command) || record.command.length === 0 || record.command.length > 32) return null;
+	if (!record.command.every(arg => typeof arg === "string" && arg.length > 0)) return null;
+	const timeoutMs =
+		typeof record.timeoutMs === "number" && Number.isFinite(record.timeoutMs)
+			? Math.min(Math.max(1_000, record.timeoutMs), 120_000)
+			: undefined;
+	return {
+		nonce: record.nonce,
+		command: record.command as string[],
+		...(typeof record.cwd === "string" ? { cwd: record.cwd } : {}),
+		...(timeoutMs !== undefined ? { timeoutMs } : {}),
+	};
+}
+
 /** In-process fetch handler; ZetaServer dispatches to this directly. */
 export async function webGatewayFetch(req: Request, remoteAddr?: string): Promise<Response> {
 	ensureAgentDirEnv();
@@ -503,6 +524,31 @@ export async function webGatewayFetch(req: Request, remoteAddr?: string): Promis
 	if (pathname === "/api/server/restart") {
 		if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 		return json(requestServeRestart());
+	}
+
+	// Work state + version handoff are host-owned control actions. A remote
+	// caller is never allowed to spawn a process or swap a backend, even with a
+	// valid token: only a genuine loopback socket may ask.
+	if (pathname === "/api/server/work-state") {
+		if (req.method !== "GET") return json({ error: "Method not allowed" }, 405);
+		return json(backendWorkState());
+	}
+
+	if (pathname === "/api/server/sessions/flush") {
+		if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+		if (!local) return json({ error: "Forbidden" }, 403);
+		return json(await flushBackendSessions());
+	}
+
+	if (pathname === "/api/server/handoff") {
+		if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+		if (!local) return json({ error: "Forbidden" }, 403);
+		const body = await req.json().catch(() => null);
+		const request = parseHandoffRequest(body);
+		if (!request) return json({ error: "invalid handoff request" }, 400);
+		const reply = await requestServeHandoff(request);
+		const status = reply.status === "ready" ? 200 : reply.status === "busy" ? 409 : 501;
+		return json(reply, status);
 	}
 
 	if (SESSION_LIST_RE.test(pathname)) {

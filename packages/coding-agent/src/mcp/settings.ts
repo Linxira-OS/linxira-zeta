@@ -33,6 +33,8 @@ export const cfgMcpShared = register({
 	id: "mcp.shared",
 	type: "boolean",
 	default: true,
+	/** Allow an isolated instance to keep MCP private: `ZETA_MCP_SHARED=0`. */
+	env: "ZETA_MCP_SHARED",
 	ui: {
 		tab: "tools",
 		group: "Discovery & MCP",

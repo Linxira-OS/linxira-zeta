@@ -19,7 +19,8 @@
 
 import { VERSION } from "@linxiraos/pi-utils";
 import type { Args } from "../cli/args";
-import { listServeRegistrations, serveRegistryPath } from "../server/serve-registry";
+import { listServeRegistrations, probeServeIdentity, serveRegistryPath } from "../server/serve-registry";
+import type { ServeIdentity } from "../server/web-gateway/identity";
 import { workspaceBranch } from "../session/workspace-branch";
 import type { BackendTarget } from "./client";
 import { BackendClient, discoverBackends } from "./client";
@@ -34,6 +35,11 @@ export interface BackendAttachIntent {
 	url?: string;
 	/** True when the user asked for this explicitly (controls warning copy). */
 	explicit: boolean;
+	/**
+	 * Start a backend this launch owns instead of discovering one
+	 * (`--backend-own`). No reuse, no attach to an existing host.
+	 */
+	own?: boolean;
 }
 
 /** Resolved attachment target handed to the TUI/print runners. */
@@ -46,6 +52,8 @@ export class BackendAttachError extends Error {
 	constructor(
 		readonly code: "unavailable" | "ambiguous" | "version-mismatch" | "session-not-found",
 		message: string,
+		/** Targets that caused a version-mismatch (handoff candidates). */
+		readonly targets?: readonly BackendTarget[],
 	) {
 		super(message);
 		this.name = "BackendAttachError";
@@ -67,7 +75,9 @@ export function backendAttachIntent(
 ): BackendAttachIntent | undefined {
 	if (!options.interactive) return undefined;
 	if (args.standalone === true) return undefined;
+	const own = args.backendOwn === true;
 	const explicit =
+		own ||
 		args.attach === true ||
 		args.attachSession !== undefined ||
 		args.attachNew === true ||
@@ -82,11 +92,13 @@ export function backendAttachIntent(
 	// `--attach`/`--attach-session` keep connection semantics; `--attach-new`
 	// stays an explicit create-and-attach spelling.
 	const attachExisting = args.attach === true || address !== undefined || args.resume !== undefined;
-	const newSession = args.attachNew === true || (args.backend === true && !attachExisting);
+	const newSession = args.attachNew === true || ((args.backend === true || own) && !attachExisting);
 	return {
 		...(address ? { sessionId: address } : {}),
 		newSession,
-		...(args.backendUrl ? { url: args.backendUrl } : {}),
+		// Own mode never addresses a discovered URL; --backend-url is rejected
+		// by the CLI parser, so the field stays absent here.
+		...(own ? { own: true } : args.backendUrl ? { url: args.backendUrl } : {}),
 		explicit,
 	};
 }
@@ -201,6 +213,7 @@ async function resolveOnce(
 			"version-mismatch",
 			`Backend ${describeTarget(targets[0]!)} runs a different zeta version (client ${VERSION}); ` +
 				`start a matching \`zetacode serve\` or upgrade the client.`,
+			targets,
 		);
 	}
 
@@ -273,12 +286,33 @@ export async function resolveBackendTarget(
 /** Startup transport decision used by the launch path (and its tests). */
 export type StartupTransport = { kind: "in-process" } | { kind: "backend"; target: ResolvedBackendTarget };
 
+/** The host fields an isolated start must return (see `backend/own-host.ts`). */
+export interface EnsuredHost {
+	pid: number;
+	webUrl: string;
+	gatewayUrl: string | null;
+	statsUrl?: string | null;
+	identity?: ServeIdentity;
+}
+
+export interface StartHandoffOptions {
+	/** Wrong-version targets that blocked the discovery path. */
+	targets: readonly BackendTarget[];
+	cwd: string;
+}
+
 /**
  * Resolve the interactive transport.
  *
  * Bare/local launches keep the in-process session. An explicit backend launch
  * is a contract: when no backend answers, startup fails with a diagnostic
  * instead of opening a second local session next to the operator's serve.
+ *
+ * Version coexistence: an implicit backend-mode launch that finds only a
+ * different-version backend first asks it for an idle handoff, then starts a
+ * same-version backend this launch owns. An explicit `--attach`/
+ * `--attach-session`/`--backend` stays fail-closed, and `--backend-own` never
+ * discovers at all.
  */
 export async function resolveStartupTransport(
 	args: Args,
@@ -294,20 +328,50 @@ export async function resolveStartupTransport(
 		/** Workspace whose session should pick the backend when several run. */
 		cwd?: string;
 		/** Start the host when backend mode finds none (production only). */
-		ensureHost?: (options: { cwd: string }) => Promise<unknown>;
+		ensureHost?: (options: { cwd: string; own?: boolean }) => Promise<EnsuredHost | unknown>;
+		/** Ask a wrong-version backend for an idle handoff (production only). */
+		handoff?: (options: StartHandoffOptions) => Promise<boolean>;
 		discover?: ResolveBackendOptions["discover"];
 		discoverAll?: typeof discoverBackends;
 	},
 ): Promise<StartupTransport> {
 	const intent = backendAttachIntent(args, rawArgs, options);
 	if (!intent) return { kind: "in-process" };
-	let target = await resolveBackendTarget(intent, options);
+	const cwd = options.cwd ?? process.cwd();
+
+	// Isolated mode: the backend is started by this launch, so discovery is
+	// never consulted (no reuse, no ambiguity, no version-mismatch throw).
+	if (intent.own) {
+		return { kind: "backend", target: await startOwnedTarget(intent, options, cwd) };
+	}
+
+	let target: ResolvedBackendTarget | undefined;
+	try {
+		target = await resolveBackendTarget(intent, options);
+	} catch (error) {
+		if (!(error instanceof BackendAttachError) || error.code !== "version-mismatch") throw error;
+		// Explicit attach flags are a contract: the operator named a backend
+		// (or this machine's) and a silent switch to a different one would be a
+		// surprise. Fail closed with the mismatch diagnostic.
+		if (intent.explicit) throw error;
+		if (options.backendEnabled !== true || !options.ensureHost) throw error;
+		// Implicit backend mode: try a safe idle handoff first; if the old
+		// backend is busy, start a same-version backend beside it.
+		const handedOff = options.handoff
+			? await options.handoff({ targets: error.targets ?? [], cwd }).catch(() => false)
+			: false;
+		if (handedOff) {
+			const retried = await resolveBackendTarget(intent, options).catch(() => undefined);
+			if (retried) return { kind: "backend", target: retried };
+		}
+		return { kind: "backend", target: await startOwnedTarget(intent, options, cwd) };
+	}
+
 	// Backend mode is on by default: when nothing answers, start the hidden
-	// host instead of silently downgrading to an in-process session. That
-	// keeps CD/new/resume and every attached surface on one owner.
+	// host instead of silently downgrading to an in-process session.
 	if (!target && options.backendEnabled === true && options.ensureHost) {
 		try {
-			await options.ensureHost({ cwd: options.cwd ?? process.cwd() });
+			await options.ensureHost({ cwd });
 		} catch (error) {
 			throw new BackendAttachError(
 				"unavailable",
@@ -330,4 +394,45 @@ export async function resolveStartupTransport(
 		throw new BackendAttachError("unavailable", message);
 	}
 	return { kind: "backend", target };
+}
+
+/** Start the isolated backend and address exactly it. */
+async function startOwnedTarget(
+	intent: BackendAttachIntent,
+	options: {
+		ensureHost?: (options: { cwd: string; own?: boolean }) => Promise<EnsuredHost | unknown>;
+	},
+	cwd: string,
+): Promise<ResolvedBackendTarget> {
+	if (!options.ensureHost) {
+		throw new BackendAttachError(
+			"unavailable",
+			"--backend-own needs a startable host; this launch was configured without one (test/CI/no-session mode).",
+		);
+	}
+	let host: EnsuredHost;
+	try {
+		host = (await options.ensureHost({ cwd, own: true })) as EnsuredHost;
+	} catch (error) {
+		throw new BackendAttachError(
+			"unavailable",
+			`--backend-own could not start an isolated backend: ${error instanceof Error ? error.message : String(error)}`,
+		);
+	}
+	const baseUrl = host.gatewayUrl ?? host.webUrl;
+	if (!baseUrl) {
+		throw new BackendAttachError("unavailable", "--backend-own started a backend without a gateway URL.");
+	}
+	let identity = host.identity;
+	if (!identity) identity = (await probeServeIdentity(baseUrl)) ?? undefined;
+	if (!identity) {
+		throw new BackendAttachError("unavailable", "--backend-own started a backend that did not answer its identity.");
+	}
+	if (identity.version !== VERSION) {
+		throw new BackendAttachError(
+			"version-mismatch",
+			`The isolated backend reports version ${identity.version}; this CLI is ${VERSION}.`,
+		);
+	}
+	return { ...intent, backend: { baseUrl, identity } };
 }

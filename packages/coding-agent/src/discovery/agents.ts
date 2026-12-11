@@ -58,12 +58,18 @@ const HOST_PROBE_TIMEOUT_MS = 500;
  */
 export function runHostProbe(cmd: string[], timeoutMs = HOST_PROBE_TIMEOUT_MS): string | undefined {
 	try {
-		const result = Bun.spawnSync(cmd, {
-			stdout: "pipe",
-			stderr: "ignore",
+		// bun-types omits `windowsHide` from `SpawnSyncOptions`, but Bun's docs
+		// and runtime take the same options as `Bun.spawn`; an options variable
+		// keeps the flag without an unchecked cast. The WSL `cmd.exe` probe is a
+		// console program a windowless host must not get a window for.
+		const options = {
+			stdout: "pipe" as const,
+			stderr: "ignore" as const,
 			timeout: timeoutMs,
-			killSignal: "SIGKILL",
-		});
+			killSignal: "SIGKILL" as const,
+			windowsHide: true,
+		};
+		const result = Bun.spawnSync(cmd, options);
 		if (result.exitCode !== 0) return undefined;
 		const resolved = result.stdout.toString().trim();
 		return resolved.length > 0 ? resolved : undefined;

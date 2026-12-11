@@ -306,6 +306,9 @@ async function createSnapshot(
 			stderr: "ignore",
 			timeout: timeoutMs,
 			killSignal: "SIGKILL",
+			// A snapshot helper, never the user's terminal: a console-less host
+			// (TUI, ACP) must not get a console window for the user's shell.
+			windowsHide: true,
 		});
 
 		await child.exited;

@@ -366,7 +366,7 @@ export class TodoCommandController {
 	#commit(nextPhases: TodoPhase[], action: string, opts?: { removed?: boolean }): void {
 		// Commit first so HUD visibility binds to the new canonical source.
 		this.ctx.session.commitTodoPhases(nextPhases);
-		this.ctx.setTodos(nextPhases);
+		this.ctx.setTodos(nextPhases, this.ctx.session);
 
 		// 3. Inject system reminder so the agent learns about the change next turn.
 		//    Removals carry explicit intent so the agent does not rebuild the

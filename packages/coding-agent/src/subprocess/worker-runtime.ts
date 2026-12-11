@@ -207,6 +207,8 @@ async function installOnnxRuntimeCudaProviders(packageDir: string, runtimeDir: s
 		env: { ...Bun.env, BUN_BE_BUN: "1", ONNXRUNTIME_NODE_INSTALL: ONNX_RUNTIME_CUDA_INSTALL },
 		stdout: "pipe",
 		stderr: "pipe",
+		// Background side-runtime install: never open a console window.
+		windowsHide: true,
 	});
 	const [stdout, stderr, exitCode] = await Promise.all([
 		readPipe(proc.stdout as ReadableStream<Uint8Array> | null),

@@ -1,6 +1,10 @@
 # Agent Hub
 
-Agent Hub is the interactive TUI for watching and controlling subagents associated with the current session. It combines a live roster, per-agent activity and usage, transcript access, steering, revive, and kill controls. The main agent is not listed because its conversation is the ambient session view.
+Agent Hub is the interactive TUI for watching and controlling subagents
+associated with the current session. It is **OFFICIAL/IMPLEMENTED**; `zetaide`
+can also open the live Agent Hub over ACP
+([ADR-0117](../document/adr/0117-agent-and-ide-entry-points.md)). Canonical
+status: [Product status](../rep-docs/product.md#product-status). It combines a live roster, per-agent activity and usage, transcript access, steering, revive, and kill controls. The main agent is not listed because its conversation is the ambient session view.
 
 The Hub also discovers parked subagents from the current session's persisted artifacts when a session is resumed. Advisor transcript files appear as read-only rows.
 
@@ -123,7 +127,8 @@ A draft that starts with a local agent mention (`agent://<id>`, inserted by `@` 
 
 Agent Hub is the human-facing live session view. Adjacent commands and internal URLs serve narrower purposes:
 
-- [Team Hub](./team-studio.md) (`/team hub`) shows the active Team rooms and the main/worker roster. It has no subagent control: pressing `a` closes it and opens Agent Hub.
+- [Team Hub](./team-studio.md) (`/team hub`) shows the active Team rooms and the main/worker roster. It is a TUI split view plus a headless text projection, not only TUI. It has no subagent control: pressing `a` closes it and opens Agent Hub. The Work Studio Team page is retired
+([ADR-0100](../document/adr/0100-terminal-product-line-work-studio-retirement.md)).
 
 `/agents` is a separate agent-definition/settings hub, not the live roster. It manages discovered agents, enable/disable state, model overrides, prewalk, and advisor selection.
 

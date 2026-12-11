@@ -19,6 +19,13 @@ Zeta Terminal is the first-party terminal of the Zeta project, forked from
 [Wave Terminal](https://github.com/wavetermdev/waveterm) under Apache-2.0. It is
 built as part of the Zeta product family, not as a separate upstream product.
 
+**Status: OFFICIAL/IMPLEMENTED.** Zeta Terminal is one of the three product
+surfaces, not an experiment. Its product host since 1.5.25 is MyGo; Electron is
+the rollback reference and is not packaged. The native TSP surface is still
+**OFFICIAL/PARTIAL** and opt-in; the TUI remains the default. Canonical status:
+[Product status](../rep-docs/product.md#product-status); host decision:
+[ADR-0124](../document/adr/0124-terminal-1-5-25-mygo-host.md).
+
 **Current platform scope: Linux and Windows.** macOS is not built or released in
 this phase; the target may return later. Linux x64 and Windows x64 are the default
 builds; arm64 is manual/nightly.
@@ -38,6 +45,11 @@ builds; arm64 is manual/nightly.
   settings surface is being reorganized from raw config files into usable pages.
 
 See [ZETA-FORK.md](./ZETA-FORK.md) for the fork policy and the change log.
+Product status is canonical in
+[`rep-docs/product.md`](../rep-docs/product.md#product-status); Work Studio and
+the Electron desktop are **RETIRED**
+([ADR-0100](../document/adr/0100-terminal-product-line-work-studio-retirement.md)),
+not alternative Terminal shells.
 
 ## Build
 
@@ -60,8 +72,11 @@ loopback bridge. It carries no Chromium. Electron remains in the tree as the
 rollback reference and is not packaged.
 
 Release payloads are built by `scripts/package-terminal-mygo.ts` (Windows zip +
-NSIS; Linux zip + tar.zst). Web blocks open managed browser windows, and file
-previews hand text to zetaide and other formats to a managed browser window.
+NSIS; Linux zip + tar.zst). Web blocks open managed Terminal windows. File
+previews hand text and Markdown to `zetaide`; PDF, Office files and images open
+in the system browser. There is no in-app Chromium and no in-app Office viewer.
+MyGo remains beta software, and the updater stays disabled
+(`ZETA_UPDATER_DISABLED`) as in the Electron line.
 
 ## Shell support
 

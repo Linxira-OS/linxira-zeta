@@ -34,7 +34,11 @@
 
 There is no `env` input. Every command and named service also gets `PI_SESSION_ID`, `PI_SESSION_FILE` (the transcript's absolute path, empty when the session is not persisted), and `PI_TOOL_CALL_ID` (the id of the running `bash` call), read when the call starts; see [environment variables](../environment-variables.md#set-for-session-commands). Named services otherwise inherit the configured shell environment; put command-specific assignments in `command`.
 
-Without `name`, `pty`, or a client terminal, commands run in the embedded bash engine (bash 5.3 semantics), even when `shellPath` points to PowerShell or another external shell. `shellPath` selects the external shell for named services, supported terminal routes, and interactive `!` commands; a bash path may still supply environment and rc snapshots to the embedded session. To use PowerShell syntax in a plain tool call, invoke `pwsh -Command '...'` explicitly, quoting so the embedded shell preserves PowerShell's `$` variables.
+Without `name`, `pty`, or an explicitly opted-in client terminal, commands run in the embedded bash engine (bash 5.3 semantics), even when `shellPath` points to PowerShell or another external shell. `shellPath` selects the external shell for named services, supported terminal routes, and interactive `!` commands; a bash path may still supply environment and rc snapshots to the embedded session. To use PowerShell syntax in a plain tool call, invoke `pwsh -Command '...'` explicitly, quoting so the embedded shell preserves PowerShell's `$` variables.
+
+### Terminal routing and focus
+
+Running the bash tool never creates or focuses an editor terminal by default. In an ACP session whose client advertises terminal support, a foreground non-PTY call uses the embedded shell unless `bash.clientTerminal` is explicitly `true`; that opt-in route delegates the command to the editor's terminal, and the editor then owns terminal focus and window activation. A TUI session never uses the client-terminal route regardless of advertised capabilities, and Windows always uses the embedded engine even when the setting is on, so no visible console window is opened.
 
 Named service example:
 
@@ -213,25 +217,26 @@ Choose the setting by the desired outcome:
 8. Execution path splits:
    1. `async: true` or `notify` -> `#startManagedBashJob()` registers a session async job and returns immediately. With `notify`, the job feeds its output to an `OutputNotifier` (`packages/coding-agent/src/async/notify.ts`), which sends matching lines through the session's `openAsyncNotify` channel.
    2. Non-PTY with `bash.autoBackground.enabled`, an async job manager below its running-job cap, and no client-terminal bridge available (the bridge wins when both apply) -> starts a managed job, waits up to `min(thresholdMs, max(0, timeoutMs - 1000))` when a deadline exists, and either returns the completed result or converts the run into a background job.
-   3. Non-PTY client-terminal bridge, when the session advertises terminal capability and `pty` is false -> creates a remote terminal, streams/polls current output, and releases the terminal after completion.
-   4. Otherwise runs foreground execution.
+   3. Non-PTY client-terminal bridge, only when `bash.clientTerminal` is `true`, the session is not a TUI session, the host is not Windows, the session advertises terminal capability, and `pty` is false -> creates a remote editor terminal, streams/polls current output, and releases the terminal after completion. The opt-in editor terminal owns focus while it runs.
+   4. Otherwise runs foreground execution in the embedded engine.
 9. Foreground non-PTY without client terminal calls `executeBash()` from `packages/coding-agent/src/exec/bash-executor.ts`; that path performs direnv/devenv preflight itself.
 10. Foreground PTY and client-terminal paths run the same direnv preflight in `BashTool` before dispatch. With `bash.direnv: "auto"` (the default), an allowed `.envrc` may merge environment changes into the command; `"off"` disables this. `bash.direnvLoadTimeoutMs` defaults to `30_000`, and a positive command timeout also bounds the preflight.
 11. Local non-PTY and PTY paths allocate an output artifact first when `session.allocateOutputArtifact` is available. The artifact path/id are passed into the sink so large output can spill to disk.
 12. `executeBash()` loads shell settings, optional shell snapshot, and shell minimizer settings, then runs via a persistent native `Shell` session or one-shot `executeShell()`. `docs/bash-tool-runtime.md` covers that path in detail.
 13. `runInteractiveBashPty()` creates a `PtySession`, overlays an xterm-backed console UI, forwards user key input into the PTY, captures output through `OutputSink`, and kills the PTY on dismiss/dispose.
-14. Client-terminal bridge mode calls `session.getClientBridge().createTerminal(...)`, emits `terminalId` updates, polls output until exit/timeout/abort, maps signal exits to `137`, and releases the handle in `finally`.
+14. Opt-in client-terminal bridge mode calls `session.getClientBridge().createTerminal(...)`, emits `terminalId` updates, polls output until exit/timeout/abort, maps signal exits to `137`, and releases the handle in `finally`. It is never entered by default; see [Terminal routing and focus](#terminal-routing-and-focus).
 15. On completion, `#buildCompletedResult()` formats `(no output)` when needed, attaches truncation metadata from the output summary, appends wall-time/timeout/exit notices, and re-checks unfinished status before returning.
 16. Local, PTY, and client-terminal timeout outcomes become `isError` results with `details.timedOut`. Client-terminal allocation/polling races the deadline; on timeout, late allocations are cleaned up or the live terminal is killed before a bounded final output read. Cancellation and missing exit status still throw.
 
 ## Modes / Variants
 
 1. Foreground non-PTY local
-   - Default path when no client terminal bridge is available.
+   - Default path: the embedded engine is always used unless the user explicitly opts into `bash.clientTerminal` in an ACP session.
    - Uses `executeBash()`.
    - Streams tail-only updates through `streamTailUpdates()` and `TailBuffer(DEFAULT_MAX_BYTES)`.
-2. Foreground non-PTY client terminal
-   - Used when `session.getClientBridge()?.capabilities.terminal` is true, `createTerminal` exists, and `pty` is false.
+2. Foreground non-PTY client terminal (opt-in)
+   - Used only when `bash.clientTerminal` is `true`, the session is not a TUI session, the host is not Windows, `session.getClientBridge()?.capabilities.terminal` is true, `createTerminal` exists, and `pty` is false.
+   - The editor owns focus and may activate its window; this route exists for users who explicitly want a live editor terminal card.
    - Streams current terminal output via polling updates with `details.terminalId`.
    - Enforces the same timeout and abort behavior, then releases the terminal handle.
 3. Foreground PTY
@@ -284,7 +289,7 @@ Choose the setting by the desired outcome:
 - Subprocesses / native bindings / client terminal
   - Non-PTY local execution uses native shell execution via `@linxiraos/pi-natives` (`Shell.run()` or `executeShell()`).
   - PTY uses native `PtySession.start()`.
-  - Client-terminal mode delegates process execution to the connected client terminal capability.
+  - The opt-in client-terminal mode (`bash.clientTerminal: true`, ACP only, non-Windows) delegates process execution to the connected client terminal capability and lets the editor own focus.
   - Named services run in the project-scoped launch broker and retain logs/status for `proc://`.
 - Session state
   - Reads session settings for async, auto-background, interceptor, direnv, global timeout cap, tool availability, and shell configuration.

@@ -3264,9 +3264,39 @@ export async function runRootCommand(
 					...(localOnly
 						? {}
 						: {
-								ensureHost: async ({ cwd }: { cwd: string }) => {
+								ensureHost: async ({ cwd, own }: { cwd: string; own?: boolean }) => {
+									if (own) {
+										const { startOwnHost } = await import("./backend/own-host");
+										return startOwnHost({ cwd });
+									}
 									const { ensureHost } = await import("./backend/ensure-host");
-									await ensureHost({ cwd, channels: false });
+									return ensureHost({ cwd, channels: false });
+								},
+								handoff: async ({
+									targets,
+									cwd,
+								}: {
+									targets: readonly {
+										baseUrl: string;
+										identity: {
+											pid: number;
+											version: string;
+											webUrl?: string;
+											statsUrl?: string;
+											gatewayUrl?: string | null;
+										};
+									}[];
+									cwd: string;
+								}) => {
+									const target = targets[0];
+									if (!target) return false;
+									const { requestBackendHandoff } = await import("./backend/handoff");
+									const outcome = await requestBackendHandoff({
+										identity: target.identity,
+										baseUrl: target.baseUrl,
+										cwd,
+									});
+									return outcome.status === "ready";
 								},
 							}),
 				});

@@ -42,7 +42,7 @@ function getNonLoopbackHostname(): string | undefined {
 
 const holderProcesses: Array<Subprocess<"ignore", "pipe", "pipe">> = [];
 
-async function startBunHolder(responseExpr: string, options?: { hostname?: string; statsOwned?: boolean }) {
+async function startBunHolder(responseExpr: string, options?: { hostname?: string; argvMarker?: string }) {
 	const hostname = options?.hostname ?? STATS_DASHBOARD_HOSTNAME;
 	const reservation = Bun.serve({
 		port: 0,
@@ -54,7 +54,7 @@ async function startBunHolder(responseExpr: string, options?: { hostname?: strin
 
 	const source = `Bun.serve({ port: ${port}, hostname: "${hostname}", fetch: () => ${responseExpr} }); process.stdout.write("ready"); await Promise.withResolvers().promise;`;
 	const args = [process.execPath, "-e", source];
-	if (options?.statsOwned) args.push("omp-stats");
+	if (options?.argvMarker) args.push(options.argvMarker);
 	const child = Bun.spawn(args, {
 		// The isolated environment, passed explicitly: a child must never resolve the user's stats database.
 		env: { ...process.env },
@@ -203,19 +203,19 @@ describe("startServer port conflicts", () => {
 			name: "reclaims a version 1 dashboard without command identity",
 			response: `Response.json([], { headers: { "${STATS_DASHBOARD_HEADER}": "1", "Access-Control-Allow-Origin": "*" } })`,
 			hostname: "0.0.0.0",
-			statsOwned: false,
+			argvMarker: undefined,
 		},
 		{
 			name: "reclaims a headerless legacy dashboard",
 			response: "Response.json([])",
 			hostname: STATS_DASHBOARD_HOSTNAME,
-			statsOwned: true,
+			argvMarker: "zeta-stats",
 		},
 	]) {
 		it(fixture.name, async () => {
 			const holder = await startBunHolder(fixture.response, {
 				hostname: fixture.hostname,
-				statsOwned: fixture.statsOwned,
+				argvMarker: fixture.argvMarker,
 			});
 			const server = await startServer(holder.port);
 
@@ -232,19 +232,23 @@ describe("startServer port conflicts", () => {
 		{
 			name: "a newer dashboard without command identity",
 			response: `Response.json([], { headers: { "${STATS_DASHBOARD_HEADER}": "${Number(STATS_DASHBOARD_SECURITY_VERSION) + 1}" } })`,
-			statsOwned: false,
+			argvMarker: undefined,
 		},
-		{ name: "a foreign 200 responder", response: 'Response.json({ app: "spa" })', statsOwned: false },
+		{ name: "a foreign 200 responder", response: 'Response.json({ app: "spa" })', argvMarker: undefined },
 		{
 			name: "an unrelated Bun listener that fails the probe",
 			response: 'new Response("foreign", { status: 404 })',
-			statsOwned: false,
+			argvMarker: undefined,
 		},
 		// Never answering is what a dashboard stalled mid-ingest looks like; stopping it would kill a live `zetacode stats`.
-		{ name: "a stats listener that never answers", response: "Promise.withResolvers().promise", statsOwned: true },
+		{
+			name: "a stats listener that never answers",
+			response: "Promise.withResolvers().promise",
+			argvMarker: "zeta-stats",
+		},
 	]) {
 		it(`serves on an ephemeral port beside ${fixture.name}`, async () => {
-			const holder = await startBunHolder(fixture.response, { statsOwned: fixture.statsOwned });
+			const holder = await startBunHolder(fixture.response, { argvMarker: fixture.argvMarker });
 			const server = await startServer(holder.port);
 
 			try {
@@ -258,12 +262,28 @@ describe("startServer port conflicts", () => {
 	}
 
 	it("reclaims a confirmed stats listener that fails the probe", async () => {
-		const holder = await startBunHolder('new Response("holder", { status: 404 })', { statsOwned: true });
+		const holder = await startBunHolder('new Response("holder", { status: 404 })', { argvMarker: "zeta-stats" });
 		const server = await startServer(holder.port);
 
 		try {
 			expect(server.port).toBe(holder.port);
 			expect(await holder.child.exited).not.toBe(0);
+		} finally {
+			server.stop();
+		}
+	});
+
+	it("never reclaims a side-by-side OMP dashboard", async () => {
+		// Upstream OMP owns its own process: its dashboard answers on this port
+		// with OMP-branded headers, so Zeta must serve elsewhere and leave it alive.
+		const response = `Response.json([], { headers: { "x-omp-stats-dashboard": "3", "x-omp-stats-hostname": "${STATS_DASHBOARD_HOSTNAME}" } })`;
+		const holder = await startBunHolder(response, { argvMarker: "omp-stats" });
+		const server = await startServer(holder.port);
+
+		try {
+			expect(server.port).not.toBe(holder.port);
+			expect(holder.child.exitCode).toBeNull();
+			await expectCurrentDashboard(server.port);
 		} finally {
 			server.stop();
 		}

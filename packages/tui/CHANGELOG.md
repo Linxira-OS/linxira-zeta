@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Shell completion and attention notifications use the report action by default; they no longer steal focus from the active pane.
+
 ## [1.5.26] - 2026-12-11
 
 ### Changed

@@ -196,6 +196,7 @@ provenance-recording gap, not a missing behavior.
 | v19.4.1 `#21184` | `utils/retry-after.ts` `Date.parse`; asctime-without-zone untested | partial |
 | v19.4.0 `#20906` | Zeta's `session/messages.ts` replaces missing images in the replay view, not the journal. `agent-session-resume.test.ts` resumes a persisted turn and retains the readable image; `session-messages.test.ts` exercises tool and native replay. | implemented |
 | v19.4.0 `#21119` | Zeta edits the locked YAML source and verifies the result with Bun before saving. `settings-noop-saves.test.ts` covers comments, CRLF, disjoint external edits, project model roles and an unsafe anchor edit that leaves the file untouched. See [ADR-0118](adr/0118-preserve-settings-yaml-comments.md). | implemented |
+| v19.4.0 `#21004`/`#20999` | Snapcompact admits ASCII first, then the most frequent remaining characters, and caps `?` substitution at 5% of visible glyphs; over budget the archive stays text. Only frame pixels receive `?`; the persisted source keeps every character. `snapcompact.test.ts` covers one-glyph replacement, the 5% rejection, source preservation, and over-budget text fallback. | implemented |
 
 ### Missing / unverified in allowed lanes
 
@@ -207,7 +208,6 @@ provenance-recording gap, not a missing behavior.
 | **P1** | v19.4.3 `#18250` | Native output stream stopping early reports `outputIncomplete` + notice | No `outputIncomplete` field in shell/native/TS paths | **UNVERIFIED** |
 | **P2** | v19.4.7 `#22033` | ACP `session/list` hides never-prompted stubs and `close` drops them | `isEmptySession` and `dropOnCloseIfEmpty` exist outside the ACP list/close flow | **MISSING** |
 | **P2** | v19.4.0 `#21102` | Check publish freshness before staging a large temp transcript | `session-storage.ts` always stages before the in-lock size check | **MISSING / PARTIAL** |
-| **P2** | v19.4.0 `#21004`/`#20999` | Snapcompact tolerates a small missing-glyph ratio / Nerd Font icons | `snapcompact.ts` returns `unrenderableRatio: 1` and falls back to text | **MISSING** |
 | **P2** | v19.4.2 `#21366` | Switching a snapcompacted session to a text-only model preserves recent instructions | text archive path exists; no switch-preservation test | **UNVERIFIED** |
 | **P2** | v19.4.4 `#21739` | Restored subagent `yield` reaches parent once | restore registers under the same id; no dedupe coverage found | **UNVERIFIED** |
 | **P2** | v19.4.4 `#21806` | Advisor-restarted kept-alive subagent delivers its revised result | no dedicated test found | **UNVERIFIED** |

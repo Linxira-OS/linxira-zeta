@@ -4,7 +4,11 @@ import type { AssistantMessage } from "@linxiraos/pi-ai";
 import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
 import { CursorExecHandlers } from "@linxiraos/zeta/cursor";
 import type { TodoPhase } from "@linxiraos/zeta/tools/details/todo";
-import { getLatestTodoPhasesFromEntries, USER_TODO_EDIT_CUSTOM_TYPE } from "@linxiraos/zeta/tools/todo";
+import {
+	getCurrentTodoPhasesFromEntries,
+	getLatestTodoPhasesFromEntries,
+	USER_TODO_EDIT_CUSTOM_TYPE,
+} from "@linxiraos/zeta/tools/todo";
 import { buildSessionContext } from "../src/session/session-context";
 import type { SessionEntry } from "../src/session/session-entries";
 import { toolText } from "./helpers/tool-text";
@@ -84,6 +88,38 @@ describe("todo snapshots saved with the retired blocked status", () => {
 		const expected: TodoPhase[] = [{ name: "Work", tasks: [{ content: "wait", status: "pending" }] }];
 		expect(getLatestTodoPhasesFromEntries([userEdit as SessionEntry])).toEqual(expected);
 		expect(getLatestTodoPhasesFromEntries([toolResult as SessionEntry])).toEqual(expected);
+	});
+});
+
+describe("current todo plan across compaction", () => {
+	const closed = [{ name: "Old plan", tasks: [{ content: "done", status: "completed" as const }] }];
+	const open = [{ name: "Current plan", tasks: [{ content: "next", status: "pending" as const }] }];
+	const oldTodo = {
+		id: "todo-old",
+		type: "custom",
+		customType: USER_TODO_EDIT_CUSTOM_TYPE,
+		data: { phases: closed },
+	} as SessionEntry;
+	const compaction = {
+		id: "compaction-1",
+		type: "compaction",
+		summary: "summary",
+	} as SessionEntry;
+	const openTodo = {
+		id: "todo-open",
+		type: "custom",
+		customType: USER_TODO_EDIT_CUSTOM_TYPE,
+		data: { phases: open },
+	} as SessionEntry;
+
+	it("drops a fully closed plan whose snapshot predates the latest compaction", () => {
+		expect(getCurrentTodoPhasesFromEntries([oldTodo, compaction])).toEqual([]);
+	});
+
+	it("keeps an open plan across compaction and a closed plan after it", () => {
+		expect(getCurrentTodoPhasesFromEntries([oldTodo, compaction, openTodo])).toEqual(open);
+		const closedAfter = { ...oldTodo, id: "todo-after" } as SessionEntry;
+		expect(getCurrentTodoPhasesFromEntries([oldTodo, compaction, closedAfter])).toEqual(closed);
 	});
 });
 

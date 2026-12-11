@@ -135,7 +135,12 @@ describe("edit auto-repair usage journal", () => {
 			["edit-repair", "stop", 0.1],
 			["edit-repair", "stop", 0.1],
 		]);
-		expect(journaled[1]?.completion?.reply).toBe("(((");
+		// Usage and timing are journaled, but the prompt (the file region) and the
+		// reply (the candidate file text) must not leak into `model_usage`.
+		expect(journaled.every(entry => entry.completion === undefined)).toBe(true);
+		const journaledText = JSON.stringify(journaled);
+		expect(journaledText).not.toContain("const doubled");
+		expect(journaledText).not.toContain("export function beta");
 		expect(sessionManager.getUsageStatistics().cost).toBeCloseTo(0.6, 10);
 	}, 20_000);
 });

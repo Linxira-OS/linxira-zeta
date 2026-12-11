@@ -7,16 +7,18 @@ differ:
 | --- | --- | --- |
 | **Coding Agent** | A project directory (the session cwd) | That project's code, tools, and project state |
 | **Personal Harness** | The kept default workspace | The person's conversations; a project only when explicitly bound |
-| **Team mode** (partial) | A project main-agent session (`/team`) | Vibe-backed workers with stable module roles and session-scoped tracking |
+| **Team mode** (**OFFICIAL/PARTIAL**) | A project main-agent session (`/team`) | Vibe-backed workers with stable module roles and session-scoped tracking |
 
 A mode is a product role, not a separate engine. A session, a workspace, a
 chat binding, and a relay are distinct concepts within these roles; this page
-defines them so they are not used interchangeably.
+defines them so they are not used interchangeably. The canonical repository
+status table is [Product status](../rep-docs/product.md#product-status).
 
 > Status labels on this page: **IMPLEMENTED** means the behavior ships in
-> `zetacode` / Work Studio today. **PARTIAL** means some pieces ship and the
-> missing ones are named. **PLANNED** means no shipped behavior yet — the text
-> describes the target only, never current behavior.
+> `zetacode` today. **PARTIAL** means some pieces ship and the missing ones are
+> named; in the canonical table this is **OFFICIAL/PARTIAL**, not a prototype.
+> **PLANNED** means no shipped behavior yet — the text describes the target
+> only, never current behavior.
 
 ## Naming glossary
 
@@ -30,19 +32,19 @@ defines them so they are not used interchangeably.
 
 | Area | Status | What exists now |
 | --- | --- | --- |
-| Coding Agent | **IMPLEMENTED** | Project cwd, normal coding prompt, existing tools and session behavior |
-| Personal Harness | **PARTIAL** | Kept default workspace, `PERSONA.md`, project-scoped memory, relay + bot sessions, IM hosting; first-class multiple personal main agents and persisted chat → agent bindings are incomplete |
-| Team mode | **PARTIAL** | `/team [on|off]`, module workers, private scratch, session tracking, Team/mains rooms, explicit IM forwarding, persistent TUI Hub and Studio graph exist; entry-time tracking skeleton and canonical summary/revision/hash remain incomplete |
+| Coding Agent | **OFFICIAL/IMPLEMENTED** | Project cwd, normal coding prompt, existing tools and session behavior |
+| Personal Harness | **OFFICIAL/PARTIAL** | Kept default workspace, `PERSONA.md`, project-scoped memory, relay + bot sessions, IM hosting; first-class multiple personal main agents and persisted chat → agent bindings are incomplete |
+| Team mode | **OFFICIAL/PARTIAL** | `/team [on|off]`, module workers, private scratch, session tracking, Team/mains rooms, explicit IM forwarding, persistent TUI Hub and headless text projection exist; entry-time tracking skeleton and canonical summary/revision/hash remain incomplete. The Work Studio Team page is retired ([ADR-0100](../document/adr/0100-terminal-product-line-work-studio-retirement.md)) |
 | Workspace, main agent, relay | **IMPLEMENTED** | Workspace container, top-level sessions, `agent://` messaging, relay fallback |
 | External binding | **PARTIAL** | Runtime chat → agent (`!agent use`) and persisted chat → workspace/bot-session bindings ship; persisted chat → `agentId` is planned |
 | Session origin | **IMPLEMENTED** | Optional `origin` header (`im` + channel/chat/bot session/agent/binding/workspace alias); absent means `local`; legacy `relay` / `bot` / `draft` tags remain the fallback |
-| IM visibility in local lists | **IMPLEMENTED** (local surfaces) / **PLANNED** (binding-scoped mobile) | Work Studio, History, the resume picker, and `history.list` hide IM conversations by default behind an explicit IM / Bot filter; alias labels replace absolute cwds. A mobile client scoped to one binding is planned |
+| IM visibility in local lists | **IMPLEMENTED** (local surfaces) / **PLANNED** (binding-scoped mobile) | History, the resume picker, and `history.list` hide IM conversations by default behind an explicit IM / Bot filter; alias labels replace absolute cwds. The retired Work Studio History view is not a current surface. A mobile client scoped to one binding is planned |
 | Context rotation | **PARTIAL** | A committed compaction starts a new JSONL sibling linked by `continuationOf`; JSONL is still not size-capped; `/handoff` summarizes in place; `/rotate` plus archive-and-link is planned |
 | Board and calendar tools | **IMPLEMENTED** | Both are built-in and project-scoped; subagents receive them only by explicit profile opt-in. No current calendar UI or gateway calendar route |
 
 ## 1. Runtime roles
 
-### Coding Agent — IMPLEMENTED
+### Coding Agent — OFFICIAL/IMPLEMENTED
 
 The Coding Agent is the existing repository-bound behavior.
 
@@ -56,7 +58,7 @@ The Coding Agent is the existing repository-bound behavior.
 - Nothing has to be registered for it, and no mode switch is required. A
   project is selected by cwd, not by a chat binding.
 
-### Personal Harness — PARTIAL
+### Personal Harness — OFFICIAL/PARTIAL
 
 The Personal Harness is for a person rather than a repository.
 
@@ -188,10 +190,11 @@ no binding.
 
 The rule:
 
-- Local personal surfaces — the Work Studio sidebar, Work Studio History, and
-  the TUI resume picker — show personal (`local`) conversations by default.
-  IM/relay/bot conversations appear only through an explicit **IM / Bot**
-  group or filter.
+- Local personal surfaces — History, the TUI resume picker, and `history.list`
+  — show personal (`local`) conversations by default. IM/relay/bot
+  conversations appear only through an explicit **IM / Bot** group or filter.
+  The retired Work Studio sidebar/History are not current surfaces
+  ([ADR-0100](../document/adr/0100-terminal-product-line-work-studio-retirement.md)).
 - A mobile/external client scoped to one binding shows only that binding's
   chat; it does not browse the machine's other conversations.
 - An IM row is labelled by workspace alias or `IM · <channel>`, never an

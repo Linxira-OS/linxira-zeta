@@ -215,6 +215,47 @@ describe("InteractiveMode todo HUD persistence", () => {
 		}
 	});
 
+	it("hides a completed plan loaded from history", async () => {
+		setTodoClearDelay(-1);
+		session.setTodoPhases([{ name: "Old plan", tasks: [{ content: "old completed task", status: "completed" }] }]);
+
+		await mode.reloadTodos();
+
+		expect(renderTodos(mode)).not.toContain("old completed task");
+	});
+
+	it("labels a focused plan and hides it once complete", async () => {
+		setTodoClearDelay(-1);
+		const focusedDir = TempDir.createSync("@pi-focused-todo-label-");
+		const model = modelRegistry.find("anthropic", "claude-sonnet-4-5");
+		if (!model) throw new Error("Expected claude-sonnet-4-5 to exist in registry");
+		const focusedSession = new AgentSession({
+			agent: new Agent({
+				initialState: { model, systemPrompt: ["Test"], tools: [], messages: [] },
+			}),
+			sessionManager: SessionManager.create(focusedDir.path(), focusedDir.path()),
+			settings: Settings.isolated(),
+			modelRegistry,
+		});
+		try {
+			focusedSession.setTodoPhases([
+				{ name: "Worker plan", tasks: [{ content: "current worker task", status: "in_progress" }] },
+			]);
+			await mode.reloadTodos(focusedSession);
+			expect(renderTodos(mode)).toContain("TODO · session ");
+			expect(renderTodos(mode)).toContain("current worker task");
+
+			focusedSession.setTodoPhases([
+				{ name: "Worker plan", tasks: [{ content: "finished worker task", status: "completed" }] },
+			]);
+			await mode.reloadTodos(focusedSession);
+			expect(renderTodos(mode)).not.toContain("finished worker task");
+		} finally {
+			await focusedSession.dispose();
+			focusedDir.removeSync();
+		}
+	});
+
 	it("clears closed todos after the configured delay", async () => {
 		setTodoClearDelay(1);
 		vi.useFakeTimers();

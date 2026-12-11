@@ -4,8 +4,9 @@
 
 This page describes the repository layout, documentation trees, development
 commands, and the measured coverage baseline. Product behavior and supported
-platforms are in [Product and platform](product.md); maintenance and upstream
-policy are in [Ownership and attribution](ownership.md).
+platforms are in [Product and platform](product.md); canonical product status
+labels are in [Product status](product.md#product-status). Maintenance and
+upstream policy are in [Ownership and attribution](ownership.md).
 
 ## Layers
 
@@ -20,20 +21,21 @@ contract; this is the orientation.
 | Core runtime | `packages/coding-agent/src/` (+ `packages/agent`, `packages/ai`, `packages/tui`, `packages/channels`, `packages/stats`) | Sessions, tools, extensions/plugins, memory, skills, IRC/mesh. Runs in-process; no HTTP, no UI. |
 | Host | `packages/coding-agent/src/server/` (`zeta-server.ts`), `packages/coding-agent/src/channels/` | Wires a session to its workspace, IM channels, the router, config and the default workspace. Nothing here serves HTTP. |
 | Front-ends | `retired/web-app/` (archived Work Studio), `packages/coding-agent/src/commands/` (CLI/TUI), `termide/` (`zetaide`) | Each one is a client of the host. IM bots are a front-end too. |
-| HTTP adapter | `packages/coding-agent/src/server/web-gateway/` | REST/SSE/WS over the host. `zetacode serve` starts it; the browser UI and remote clients consume it. |
+| HTTP adapter | `packages/coding-agent/src/server/web-gateway/` | REST/SSE/WS over the host. `zetacode serve` starts it; remote clients and the scoped fallback pages consume it. The general browser UI is retired. |
 
 ## Repository map
 
 | Path | Contents |
 | --- | --- |
 | `packages/` | The published runtime packages (`@linxiraos/*`): coding-agent, ai, agent, tui, catalog, stats, channels, wire, mnemopi, natives, utils, omptype, browser-relay. |
-| `main/` | Paused Rust line, its own Cargo workspace: the TUI (`crates/zeta-main`), the egui GUI (`crates/zetawork-gui`), `crates/sysmon`. Not a product surface; releases do not build it. |
+| `retired/zetawork/` | **RETIRED/PAUSED** Rust workbench line, its own Cargo workspace: the TUI (`crates/zeta-main`), the egui GUI (`crates/zetawork-gui`), `crates/sysmon`, and the paused `@linxiraos/main` npm package. Not a product surface; releases do not build it. |
 | `termide/` | Vendored TermIDE panel library — the panels both workbenches embed — plus the `zetaide` entry (`@linxiraos/ide`). Deviations from the vendored snapshot are logged in `termide/VENDOR.md`. |
 | `editor/` | The built-in editor pane's npm face. The payload is a `termide-editor` binary; the package declares no command. |
 | `crates/` | Rust runtime crates compiled as native addons (`pi-natives`, `pi-ast`, `pi-diff`, `pi-builtins`, …), built by Bazel. |
-| `retired/web-app/` | **Archived Work Studio**: the retired Vite + React renderer. Not built, packaged, or served; retained for reference only. |
-| `web-ui/` | Frozen OMP Web snapshot (2026-11-05): not built, not published, no new features. Not the current renderer. |
-| `desktop/` | Desktop packaging and shell for the Electron and browser editions. See `docs/desktop-app.md`. |
+| `retired/web-app/` | **RETIRED Work Studio**: the retired Vite + React renderer. Not built, packaged, or served; retained for reference only. |
+| `retired/README.md` | Retirement index and attribution for the archived surfaces above. |
+| `retired/web-ui/` | **RETIRED** frozen OMP Web snapshot (2026-11-05): not built, not published, no new features. Not the current renderer. |
+| `desktop/` | **RETIRED ([ADR-0100](../document/adr/0100-terminal-product-line-work-studio-retirement.md))** Electron/browser desktop packaging. Source remains for reference; not built, packaged or shipped. See `docs/desktop-app.md`. |
 | `plugins/` | `official/` first-party plugins (source in-tree, `INDEX.md` registry) and `community/` pointer files. |
 | `docs/` | Runtime documentation shipped with the product (`zeta://docs`). |
 | `document/` | Internal engineering docs: architecture contracts, merge playbook, release mechanics, roadmap. Never packaged. |
@@ -53,7 +55,7 @@ the surface needs, not by what the plugin is written in:
 | Behaviour | Any front-end (tools, commands, hooks, messaging) | Work the agent performs. Rendered by nobody; identical in every client. |
 | Panel | Not hosted yet | Zeta Terminal/TSP does not host plugin panels today. A plugin that needs a surface reaches it through the agent's own tools. |
 
-`zetaide` carries TermIDE's own upstream plugin layer from the 0.49 vendor
+`zetaide` carries TermIDE's own upstream plugin layer from the 0.51 vendor
 bump, separate from Zeta's plugin surface.
 
 ## Documentation trees
@@ -93,8 +95,8 @@ For Rust changes, use `bun run test:rs`; do not invoke `cargo test` directly.
 The primary application lives in `packages/coding-agent/`. Shared runtime
 packages include `packages/ai/`, `packages/catalog/`, `packages/agent/`,
 `packages/tui/`, and `packages/natives/`. The browser renderer lives in
-`retired/web-app/` (its own npm project); the paused Rust workbench lives in `main/`,
-and the vendored TermIDE tree under `termide/`.
+`retired/web-app/` (its own npm project); the retired/paused Rust workbench
+lives in `retired/zetawork/`, and the vendored TermIDE tree under `termide/`.
 
 Contribution requirements, including end-to-end verification and the
 human-written PR explanation, are in [`CONTRIBUTING.md`](../CONTRIBUTING.md).

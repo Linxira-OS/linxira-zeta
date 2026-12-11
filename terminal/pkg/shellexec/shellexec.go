@@ -44,6 +44,10 @@ type CommandOptsType struct {
 	ShellOpts   []string                  `json:"shellOpts,omitempty"`
 	SwapToken   *shellutil.TokenSwapEntry `json:"swapToken,omitempty"`
 	ForceJwt    bool                      `json:"forcejwt,omitempty"`
+	// Argv is set for a cmd block with cmd:shell=false. It is executed
+	// directly under the PTY, so a pane shell never relays the guest's TSP
+	// bytes. Empty means the existing shell / shell -c behavior.
+	Argv []string `json:"argv,omitempty"`
 }
 
 type ShellProc struct {
@@ -636,6 +640,13 @@ func StartLocalShellProc(logCtx context.Context, termSize waveobj.TermSize, cmdS
 		if shellType == shellutil.ShellType_zsh {
 			shellutil.UpdateCmdEnv(ecmd, map[string]string{"ZDOTDIR": shellutil.GetLocalZshZDotDir()})
 		}
+	} else if len(cmdOpts.Argv) > 0 {
+		// cmd:shell=false is a direct exec: the pane shell is not part of the
+		// process tree, so it cannot buffer or drop native guest output on the
+		// way to the PTY. Keep the same PTY/env/cwd/close path below.
+		isShell = false
+		ecmd = exec.Command(cmdOpts.Argv[0], cmdOpts.Argv[1:]...)
+		ecmd.Env = os.Environ()
 	} else {
 		isShell = false
 		shellOpts = append(shellOpts, "-c", cmdStr)

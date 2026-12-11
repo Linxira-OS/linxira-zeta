@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- The stats server defaults to port `43147` again; OMP-era `43147`/`43148` reclaim no longer steals another product's port.
+
 ## [1.5.26] - 2026-12-11
 
 ### Changed

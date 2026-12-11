@@ -950,7 +950,48 @@ override。`learn` 走三段式：扫描旧宿主 → 候选画像 → 用户勾
 每个入站都带 platform / instance / chatId / threadId / sender / chatName 与路由
 sessionId；出站由 `im_control` 按渠道回发，因此 Vibe 与 Team 可由来源区分。
 
+### P1 — 1.5.27: pending correctness batch（2026-12-11）
+
+前置：1.5.24 / 1.5.25 / 1.5.26 已发布（见「Version and release gate」）；本节只登记
+未提交的新批次。状态：**implemented-uncommitted / planned**。本节所有代码与文档改动
+仅存在于工作区，未提交、未打 tag、未发布；不得写成 completed。完整登记见
+`../.zeta/tracking/plans/december-2026-workstream.md` 的「主线变更日志」。
+
+- **Snapcompact 5% glyph budget + source-preserving frame fit** — implemented-uncommitted。
+  5% `?` 预算，archive source 保留原字符；174 focused tests 通过，两个包 type check clean。
+  关联 REQ-211；按 OMP 19.4.0 #21004/#20999 手写实现。
+- **Stats 端口冲突修复** — implemented-uncommitted。端口 `43147`；移除 OMP reclaim；
+  测试 3+1+2+13 通过；type checks clean。
+- **安全批次** — implemented-uncommitted。禁用后重启恢复 secret placeholder；auto-repair
+  并发保存 guard；journal 不落文件正文；测试为部分验证。
+- **Shell 焦点 / 可见控制台修复** — implemented-uncommitted。`bash.clientTerminal` 默认
+  `false`；TUI 与 Windows 永不走 client-terminal；通知只报告、不抢焦点；跨平台隐藏
+  console guard；因 no-shell 规则未跑全量测试。
+- **Product legibility docs** — implemented-uncommitted（仅文档；路径在提交时补登）。
+- **Terminal / TSP 验收（2026-12-11，investigation-complete）** — 本地 MyGo build 与
+  hidden WebView smoke 通过；zetacode 1.5.23 的 TSP hello/surface 在 Git Bash 下工作。
+  更正：Nushell 已安装（`nu 0.116.1`），验收 harness 的 pwsh 是 `term:localshellpath`
+  显式传入，不是默认 shell；pwsh 显式路径确实丢失 native guest 输出。Nu 默认路径尚未
+  复测；OMP 18.0.3 不是 TSP guest；闭源 Tern 不可用。
+- **TSP shell 独立性（REQ-222 / ADR-0130）** — local direct-spawn implemented-uncommitted：
+  Agent/TSP block 直接 spawn guest，不经过 `<shell> -c`；重建 wavesrv 后 Nu 与
+  PowerShell 7 均通过 hello/surface/input（`tspFrames=true`）；Git Bash 已验证。
+  fish/zsh、WSL/SSH、npm `.cmd` launcher 仍未覆盖。Nushell 只是 Linxira 发行版默认，
+  不是 TSP 协议依赖。标准判例见 `document/tsp-acceptance.md` S1–S6。
+- **Backend 独立端点 / 多版本 / 空闲交接** — implemented-uncommitted：`--backend-own`
+  使用独立实例目录、动态 loopback 端口与 per-pid registry；IM/MCP/browser relay 关闭；
+  旧版本 idle 时 handoff，busy 时 side-by-side；`backend status/handoff/restart --force`
+  与审计。26 个聚焦测试通过，typecheck clean。
+- **Update / npm 韧性** — planned，未实现：更新时已加载进程的 dist/sidecar 生命周期
+  与安装原子性仍需收口。
+- **发布阻断（未解除前 1.5.27 不发布）** — a–d、k 未提交；TSP fish/zsh/WSL/SSH/npm
+  launcher 未覆盖；TSP-sdk fetch 被 EPERM repo lock 阻塞。
+
 ### P1 — 1.6.0: cross-agent collaboration with Zeta as the orchestrator (2026-12-09)
+
+> **Scope conflict — OPEN（2026-12-11，待 owner 裁决）：** 本节把 1.6.0 定义为跨 agent
+> 协作；文末「Version and release gate」仍把 1.6.0 定义为 TSP quality release。两处
+> 均保留为待裁决陈述，裁决前不得按任一解读视为已定案。
 
 调研结论（ORCA / Antumi / PiBot 三个宿主）：ACP 是事实上标准；完成权必须归程序；并发与幂等靠存储。
 
@@ -962,18 +1003,38 @@ sessionId；出站由 `im_control` 按渠道回发，因此 Vibe 与 Team 可由
 
 分层不变：**Vibe 是运行时，Team 是治理层**，不新增第三个模式。
 
-- 协作方抽象：`CollaboratorDescriptor`（身份/能力/权限/默认模型）+ transport（ACP client / stdio / CLI）。已有半成品 `modes/acp/acp-client-bridge.ts` 提升为 transport。
+- 协作方抽象：`CollaboratorDescriptor`（身份/能力/权限/默认模型）+ transport（ACP client / stdio / CLI）。（2026-12-11 现状：`modes/acp/acp-client-bridge.ts` 是 host 会话的 `ClientBridge`，不是协作方 transport；descriptor 层尚未开始。）
 - 派发状态机：`worker_done(outcome, task, dispatch)` 作为唯一完成凭据；`trigger_key` 幂等；每个协作者同时一个 running；重启把 running 标中断、重建 queued。
 - 程序验收：步骤带 owner / dependsOn / deliverables / acceptance，落在 `.zeta/tracking`，board 只做展示。
 - 权限：ACP `session/request_permission` 映射到现有审批与审计；外部 agent 只用自己的凭据，绝不传我们的 key；外部 agent 永远拿不到派发工具。
 - 层级：默认一级平级（主代理直接派发）；需要时由 Zeta worker 当组长带二级，深度 ≤2，外部 agent 不能再往下带人。
 - 群聊：复用 room 与现有 recipient 策略（main / 直接一级子代理 / room）；`im_control` 的来源标注继续区分入口。
 
-同批次的既有缺口：`/relay` 升级为 builtin（才能硬拒绝 goal/vibe 并读取 Team 状态）、`team attach`（team 身份改为 owner 稳定）、`/strategy` 的 user/taste/learn、飞书 + Discord 三形态 IM。
+同批次的既有缺口（2026-12-11 更新：前三项已随 1.5.25 落地）：`/relay` builtin 与硬拒绝、`team attach`（owner 稳定，ADR-0123）、`/strategy` 的 user/taste/learn 已完成；飞书 + Discord 三形态 IM 待质检。
 
 明确不做：群聊圆桌、跨机器 peer、DAG 可视化编辑、第三方 agent 携带技能。
 
+### P1 — 1.6.0 candidate additions（2026-12-11，归属随 1.6.0 scope 裁决）
+
+> 以下条目已进入主线登记，但**不表示** 1.6.0 已选定跨 agent 或 TSP 任一解读；
+> 两处 1.6.0 陈述仍 OPEN。
+
+- **LEADER room** — planned，设计进行中：单窗口容纳 3–5 个 Team-mode 主代理；@mention
+  只路由被点名者；无 @ 时 fan-out 给全部成员；不创建 IM 绑定；room 不是层级。
+- **TODO HUD owner/archival** — planned：主 todo 带 owner 标签并可归档；subagent todo
+  按 run 限定；完成时清理。Composer 的 TODO 已确认是 `viewSession` projection，
+  不是 dual-store 回归。
+- **Vibe/Team registry/lease/dead recovery** — investigation complete，implementation
+  paused：dead recovery、role similarity、assignment lease、mode transition。
+- **TSP topology / ring view** — planned：在 Terminal/TSP 面展示 agent/tool 拓扑或
+  ring 视图；只用开放 SDK wire；TSP-quality 候选，1.6.0 scope 未定。
+
 ## Deferred Queue(未开发的后期规划;开发启动时移入执行计划)
+
+- **TSP-sdk 上游同步（2026-12-11 暂停）**：
+  上游 `7469fc9`，fork point `9a8766b`；must-sync 为 0，只有 optional inline。
+  上游 feature sync 已暂停；fetch 被 EPERM repo lock 阻塞，故未完成。恢复条件：
+  仓库锁解除且能读取上游；恢复前不计入 1.5.27/1.6.0。
 
 - **团队智能的元数据与行级溯源（2026-12-10 调查完成；决定搁置，不在 12 月范围）**：
   这一层是明年“团队智能”的基础设施，不是 12 月可随手加的功能。已完成的调查结论：
@@ -1503,12 +1564,20 @@ sessionId；出站由 `im_control` 按渠道回发，因此 Vibe 与 Team 可由
 
 ## Version and release gate (2026-12-07)
 
-- The current release line is **1.5.x**. The `zetacode` manifest is **1.5.23**.
-  For the next patch, pin the verified source, changelog and release notes and
-  check the component's actual Linux/Windows and npm/GitHub artifacts.
-- **1.6.0** is the owner-confirmed TSP quality release. Its evidence is the
-  current Linux and Windows packaged Zeta Terminal matrix and a separate open
-  SDK/wire check, with TUI/TSP selection, input and reconnect covered. See
+- The current release line is **1.5.x**. **1.5.24** (2026-12-09), **1.5.25**
+  (2026-12-10) and **1.5.26** (2026-12-11) are released; the `zetacode`
+  manifest is **1.5.26**. For the next patch, pin the verified source,
+  changelog and release notes and check the component's actual Linux/Windows
+  and npm/GitHub artifacts.
+- **1.5.27** is the next patch and remains unreleased: its correctness batch is
+  implemented-uncommitted (see "1.5.27: pending correctness batch"). Do not mark
+  it done until it is committed and tagged.
+- **1.6.0** — **scope unresolved (OPEN, 2026-12-11, owner decision required):**
+  this bullet records the owner-confirmed TSP quality release gate, while
+  "1.6.0: cross-agent collaboration" above records a different scope. Do not
+  implement either reading as settled. If the TSP reading stands, its evidence
+  is the current Linux and Windows packaged Zeta Terminal matrix and a separate
+  open SDK/wire check, with TUI/TSP selection, input and reconnect covered. See
   [TSP acceptance](./tsp-acceptance.md) and [release policy](./release.md#ci-and-release).
 - The root `check` job is **Lint & type check**. It runs the release guards and
   ordinary-run workspace checks without building the retired renderer. See

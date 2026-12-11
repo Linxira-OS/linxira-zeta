@@ -1,9 +1,11 @@
 # Zeta features that differ from the upstream CLI
 
 This page collects the product surfaces Zeta adds or changes relative to the
-upstream agent it is based on. Everything here ships with `zetacode` (the docs
-are embedded in the binary and served over `zeta://docs`) and with the npm
-package.
+upstream agent it is based on. Unless marked retired/archived, everything here
+ships with `zetacode` (the docs are embedded in the binary and served over
+`zeta://docs`) and with the npm package. Canonical status labels and missing
+pieces are in [Product status](../rep-docs/product.md#product-status);
+retired surfaces are history, not product.
 
 ## Terminal attach (backend-backed sessions)
 
@@ -110,7 +112,9 @@ path and how to undo it. See [daemon.md](./daemon.md).
 
 ## Work Studio (retired)
 
-Work Studio is retired from release (ADR-0100). `retired/web-app/` and the Electron
+Work Studio is retired from release
+([ADR-0100](../document/adr/0100-terminal-product-line-work-studio-retirement.md)).
+`retired/web-app/` and the Electron
 `desktop/` shell are archived: they are not built, packaged, or served by
 `@linxiraos/zeta`, and `zetacode serve` is now a headless backend/API for
 sessions and remote clients. There is no browser workbench to enable.
@@ -175,7 +179,9 @@ background model (the `memory`/`taste`/`judge` model roles are optional). See
 ## Agent hub and mesh
 
 Subagents are first-class: **Agent Hub** is the TUI roster with live activity,
-transcripts, steering, revive and kill (`Alt+A`, `Ctrl+S`); the **mesh**
+transcripts, steering, revive and kill (`Alt+A`, `Ctrl+S`); the live roster can
+also open from `zetaide` over ACP ([ADR-0117](../document/adr/0117-agent-and-ide-entry-points.md));
+the **mesh**
 extends `agent://` messaging across `zetacode serve` processes on one machine,
 using the same hub/`agent://`/`ctx.messaging` model. See
 [agent-hub.md](./agent-hub.md) and [agent-mesh.md](./agent-mesh.md).
@@ -183,24 +189,29 @@ using the same hub/`agent://`/`ctx.messaging` model. See
 ## Agent modes, workspaces, and IM routing
 
 Three product modes share one runtime: the **Coding Agent** (project cwd and
-the existing coding prompt), the **Personal Harness** (the kept default
-workspace, several main agents, computer control, and a project only when
-explicitly bound), and **Team mode** (a main session with Vibe-backed workers
-and durable Team/mains rooms). [agent-modes.md](./agent-modes.md) defines them
+the existing coding prompt; OFFICIAL/IMPLEMENTED), the **Personal Harness**
+(the kept default workspace, several main agents, computer control, and a
+project only when explicitly bound; OFFICIAL/PARTIAL), and **Team mode** (a main
+session with Vibe-backed workers and durable Team/mains rooms;
+OFFICIAL/PARTIAL). [agent-modes.md](./agent-modes.md) defines them
 together with workspace, main agent, external binding, session origin (`local`
-vs `im`), and relay, states which parts are IMPLEMENTED / PARTIAL / PLANNED, and
+vs `im`), and relay, states which parts are OFFICIAL/IMPLEMENTED,
+OFFICIAL/PARTIAL or PLANNED, and
 keeps Vibe, Advisor, `/review`, and the prompt-only `/strategy` mode distinct.
 See [strategy-mode.md](./strategy-mode.md).
 
 ## Team mode
 
-`/team on` enters a peer collaboration scope: the source main and its Vibe
-workers exchange durable `team` room messages, while registered main agents may
-join a `mains` room explicitly. There is no report rank and no simulated
-management layer. `/team hub` shows the live rooms and workers; Studio's Team
-route reads the same source-scoped projection. `/team attach <key>` (the key is
-printed by `/team hub`) rebinds an existing Team to a new session, keeping its
-workers and rooms; pass `--takeover` to displace a live lead. Teammate messages
+Team mode is **OFFICIAL/PARTIAL**. `/team on` enters a peer collaboration
+scope: the source main and its Vibe workers exchange durable `team` room
+messages, while registered main agents may join a `mains` room explicitly.
+There is no report rank and no simulated management layer
+([ADR-0112](../document/adr/0112-peer-main-sessions-no-pm-leader.md)).
+`/team hub` shows the live rooms and workers as a TUI split view **plus a
+headless text projection**; it is not only TUI. The retired Work Studio Team
+route is not a current surface ([ADR-0100](../document/adr/0100-terminal-product-line-work-studio-retirement.md)).
+`/team attach <key>` rebinds an existing Team to a new session, keeping its
+workers and rooms; pass `--takeover` to displace a live owner. Teammate messages
 are evidence, never authority: they cannot grant tools, modes, spawn/kill rights, or user
 approval, and nothing is forwarded across rooms automatically.
 
@@ -262,13 +273,16 @@ read-only preview instead of the file.
 
 ## Companions and config
 
-- Commands are `zetacode` (agent), `zetawork` (workbench) and `zetaide`
-  (TermIDE); bare `zeta` prints the workbench help.
+- Product commands are `zetacode` (agent; `zeta` is its local-first alias) and
+  `zetaide` (TermIDE). `zetawork`, and the legacy `zeta` bin retained by the
+  paused `@linxiraos/main` package, are not product commands.
 - Configuration lives under `.zeta` / `~/.zeta` only. The `OMP_*` and `PI_*`
   environment-variable prefixes are kept for compatibility with existing
   user configuration.
-- IM channels (WeChat, Feishu, Telegram) are hosted by `zetacode serve`, not
-  by the GUI: `zetacode channels` inspects, pairs and toggles them. See
-  [channels.md](./channels.md).
+- IM channels (WeChat, Feishu, Telegram, Discord) are hosted by `zetacode
+  serve`, not by the GUI: `zetacode channels` inspects, pairs and toggles them.
+  WeCom and QQ are owner-paused and not shipped; TIM is planned and has no code.
+  See [channels.md](./channels.md) and
+  [ADR-0035](../document/adr/0035-pause-qq-wecom-channels.md).
 - Agents can publish local pages and workflow DAGs with deny-by-default
   permissions; see [agent-pages.md](./agent-pages.md).

@@ -6,8 +6,11 @@ Vibe mode turns the top-level interactive session into a **director** for persis
 
 | Mode | Status | Behavior |
 | ---- | ------ | -------- |
-| Coding `/vibe` | **IMPLEMENTED** | Hard Director. The active toolset is reduced to `read`, optional parent-owned `todo`, and `vibe_spawn/send/goal/wait/kill/list`; `task`, `edit`, `write`, `bash`, `grep`, and `glob` are removed while the mode is on. |
-| Team mode | **PARTIAL** (ADR 0038) | `/team [on|off]` reuses Vibe worker tools, stable module roles and session-scoped tracking, with durable Team/mains rooms and TUI Hub/Studio projections. Entry-time tracking skeleton and canonical architecture summary/revision/hash enforcement remain incomplete. |
+| Coding `/vibe` | **OFFICIAL/IMPLEMENTED** | Hard Director. The active toolset is reduced to `read`, optional parent-owned `todo`, and `vibe_spawn/send/goal/wait/kill/list`; `task`, `edit`, `write`, `bash`, `grep`, and `glob` are removed while the mode is on. |
+| Team mode | **OFFICIAL/PARTIAL** (ADR 0038) | `/team [on|off]` reuses Vibe worker tools, stable module roles and session-scoped tracking, with durable Team/mains rooms, a TUI Hub and a headless text projection. Entry-time tracking skeleton and canonical architecture summary/revision/hash enforcement remain incomplete. The Work Studio Team page is retired ([ADR-0100](../document/adr/0100-terminal-product-line-work-studio-retirement.md)). |
+
+The canonical repository status table is
+[Product status](../rep-docs/product.md#product-status).
 
 Vibe is an execution/orchestration feature, not a Team role or an organization
 layer. Model routing for the bundled `sonic`/`task` workers follows
@@ -17,13 +20,15 @@ layer. Model routing for the bundled `sonic`/`task` workers follows
 
 ## Team mode
 
-`/team` (or `/team on`) enters Team mode; `/team off` exits it. `/team hub` prints the
-durable attach key. `/team attach <key>` re-adopts that Team from another session in the
-same process: the stored owner scope is rebound to the current session, workers keep
-running, the room membership's lead binding moves over, and unread Team-room events are
-replayed. It refuses while another live lead holds the Team unless `--takeover` is
-passed. Team mode reuses the Vibe worker runtime with a hierarchy rather than a flat
-director:
+`/team` (or `/team on`) enters Team mode; `/team off` exits it. `/team hub` opens the
+Team Hub; its headless projection prints the durable attach key. `/team attach <key>`
+re-adopts that Team from another session in the same process: the stored owner scope is
+rebound to the current session, workers keep running, the room membership's owner binding
+moves over, and unread Team-room events are replayed. It refuses while another live owner
+holds the Team unless `--takeover` is passed. Team mode reuses the Vibe worker runtime
+with a main + direct-worker structure rather than a flat director; there is no PM/Leader
+reporting line or rank
+([ADR-0112](../document/adr/0112-peer-main-sessions-no-pm-leader.md)):
 
 - `vibe_spawn` requires a stable module `role` (a lowercase slug such as `planner`), separate
   from the assignment text; ids default to `<role>-<generation>`. Call `vibe_list` first: an
@@ -38,7 +43,7 @@ director:
   override instead of writing the global setting.
 - The Team directive is injected as a hidden `team-mode-context` custom message (never
   persisted), and the `adr` skill body is loaded once per Team scope when it is installed.
-- The lead-owns-canonical-summary / `INDEX.md` rule and "workers write module notes only" are
+- The main-owns-canonical-summary / `INDEX.md` rule and "workers write module notes only" are
   **prompt-only**: worker `local://` writes are constrained to
   `local/agents/<worker-id>/`, but there is no canonical-summary entry kind, revision, or hash
   enforcement yet. The **PARTIAL** status above covers those missing pieces.
@@ -46,7 +51,7 @@ director:
 The source main and its Vibe workers are peers in durable rooms; no reporting
 line or rank exists.
 
-### Team Hub and Studio
+### Team Hub and headless projection
 
 While Team mode is active, `/team hub` opens a persistent split view of its
 Team/mains rooms and direct Vibe workers. Host-supplied worker rows carry module
@@ -55,10 +60,11 @@ time. Room history stays visible while selecting a worker. Enter observes an
 available worker and returning restores the same Hub selection and filter;
 ordinary `/resume` running-agent picker state remains independent.
 
-Work Studio's Team route (`#!team`) reads that same active room/runtime model.
-See
-[Team surfaces](./team-studio.md) for the concrete invocation/smoke steps and
-the per-message IM source labels in ordinary conversations.
+The retired Work Studio Team route (`#!team`) read that same active room/runtime
+model; it is not built or shipped
+([ADR-0100](../document/adr/0100-terminal-product-line-work-studio-retirement.md)). See
+[Team Hub and Team surfaces](./team-studio.md) for the current TUI/headless
+invocation and smoke steps.
 
 Room notifications posted while a Team worker is still starting stay pending in
 the durable room log. Once that exact source-owned child attaches, its lifecycle

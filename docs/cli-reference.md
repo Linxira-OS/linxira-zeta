@@ -97,6 +97,20 @@ persistence and cannot use `--no-session`. `--from-claude` and `--from-codex`
 are mutually exclusive and cannot be combined with `--continue`, `--resume`,
 or `--fork`.
 
+#### Backend mode
+
+| Flag | Description |
+| --- | --- |
+| `--standalone`, `--local` | Pure local process; never discovers, starts, or attaches to a backend. |
+| `--attach` | Attach to this workspace's backend. Missing or ambiguous backends are a startup error, never a silent local session. |
+| `--attach-session <id>` | Attach to that exact backend session. A wrong-version backend still fails closed. |
+| `--attach-new` | Attach and create a fresh backend session. |
+| `--backend` | Force backend transport for this launch (print/protocol modes may already use it). |
+| `--backend-url <url>` | Pin one backend gateway URL; discovery does not add other instances. |
+| `--backend-own` | Start an isolated backend this launch owns: fresh loopback ports, `~/.zeta/instances/<id>` runtime root, IM/MCP/browser integrations off, cleaned up on exit. Never reuses an existing backend, including one of another version. Cannot be combined with `--standalone` or `--backend-url`. |
+
+With backend mode enabled implicitly, discovering only a different-version backend first asks it for an idle handoff; when it is busy the launch starts a same-version isolated backend beside it instead of throwing `version-mismatch`. Explicit attach flags never switch targets. See [daemon/backend mode](./daemon.md#backend-mode).
+
 #### Model selection
 
 | Flag                         | Description                                                                                                                |

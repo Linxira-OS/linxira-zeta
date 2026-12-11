@@ -17,7 +17,14 @@ import { quotePosixArgv } from "../src/utils/shell-quote";
 /** Run `spec` as a shell process on pipes, feeding it `stdin`. */
 async function run(spec: ShellProcessSpec, stdin = ""): Promise<{ stdout: string; stderr: string; exitCode: number }> {
 	const { application, args } = shellProcessCommand(spec);
-	const child = Bun.spawn([application, ...args], { stdin: new Blob([stdin]), stdout: "pipe", stderr: "pipe" });
+	// The worker is a console program; a console-less test host must not get a
+	// window for it (its own externals are hidden natively as well).
+	const child = Bun.spawn([application, ...args], {
+		stdin: new Blob([stdin]),
+		stdout: "pipe",
+		stderr: "pipe",
+		windowsHide: true,
+	});
 	const [stdout, stderr, exitCode] = await Promise.all([
 		new Response(child.stdout).text(),
 		new Response(child.stderr).text(),
@@ -50,7 +57,7 @@ async function terminate(
 	execAs?: string,
 ): Promise<{ exitCode: number; printed: string }> {
 	const { application, args } = shellProcessCommand({ command });
-	const child = Bun.spawn([application, ...args], { stdout: "pipe", stderr: "pipe" });
+	const child = Bun.spawn([application, ...args], { stdout: "pipe", stderr: "pipe", windowsHide: true });
 	const reader = child.stdout.getReader();
 	const decoder = new TextDecoder();
 	let printed = "";
@@ -142,6 +149,7 @@ describe("shell process on pipes", () => {
 				{
 					stdout: "pipe",
 					stderr: "pipe",
+					windowsHide: true,
 				},
 			);
 			const [stdout, stderr, exitCode] = await Promise.all([
@@ -157,7 +165,11 @@ describe("shell process on pipes", () => {
 
 	it("refuses a malformed command line", async () => {
 		const { application, args } = shellProcessCommand({ command: "true" });
-		const malformed = Bun.spawn([application, ...args.slice(0, -2), "true"], { stdout: "pipe", stderr: "pipe" });
+		const malformed = Bun.spawn([application, ...args.slice(0, -2), "true"], {
+			stdout: "pipe",
+			stderr: "pipe",
+			windowsHide: true,
+		});
 
 		expect(await malformed.exited).toBe(2);
 	}, 60_000);

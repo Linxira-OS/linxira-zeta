@@ -104,7 +104,7 @@ function windowRows(theme: Theme, view: TodoWindow): ContentRow[] {
 }
 
 /** The HUD's rows at `width` (see the module docs). */
-export function todoHudRows(theme: Theme, view: TodoWindow, width: number): string[] {
+export function todoHudRows(theme: Theme, view: TodoWindow, width: number, ownerLabel?: string): string[] {
 	const tree = theme.symbols;
 	const vertical = tree.symbol("tree.vertical");
 	const content = windowRows(theme, view);
@@ -117,7 +117,10 @@ export function todoHudRows(theme: Theme, view: TodoWindow, width: number): stri
 	const paddingX = terminalPaddingX();
 	const pad = " ".repeat(paddingX);
 	const contentWidth = Math.max(1, width - 2 * paddingX);
-	const rows = ["", `${pad}${theme.style("strong", theme.fg("accent", "TODO"))}`];
+	const title = ownerLabel
+		? `${theme.style("strong", theme.fg("accent", "TODO"))}${theme.fg("dim", ` · ${ownerLabel}`)}`
+		: theme.style("strong", theme.fg("accent", "TODO"));
+	const rows = ["", `${pad}${title}`];
 	content.forEach((row, index) => {
 		const color = index < filled ? "accent" : "dim";
 		const spine = ` ${theme.fg(color, row.opens ? `${tree.symbol("tree.branch")} ` : `${vertical}  `)}`;
@@ -136,8 +139,11 @@ export function todoHudRows(theme: Theme, view: TodoWindow, width: number): stri
 }
 
 /** `TODO 2/5 · ☐ next task` (or `☑ done`): the plan folded into the status row. */
-export function todoCompactLine(theme: Theme, view: TodoWindow): string {
-	const header = `${theme.style("strong", theme.fg("accent", "TODO"))} ${theme.fg("dim", `${view.closed}/${view.total}`)}`;
+export function todoCompactLine(theme: Theme, view: TodoWindow, ownerLabel?: string): string {
+	const title = ownerLabel
+		? `${theme.style("strong", theme.fg("accent", "TODO"))}${theme.fg("dim", ` · ${ownerLabel}`)}`
+		: theme.style("strong", theme.fg("accent", "TODO"));
+	const header = `${title} ${theme.fg("dim", `${view.closed}/${view.total}`)}`;
 	const next = nextTodo(view.phases);
 	const task = next
 		? todoLine(theme, next, view.matched(next))
@@ -149,7 +155,7 @@ function paintTodoHud(node: UiNode, cx: PaintContext): Block {
 	const model = termOf<{ todo: TodoHudModel }>(node).todo;
 	const view = model?.window();
 	if (!model || !view || model.compact()) return EMPTY_BLOCK;
-	return { rows: todoHudRows(cx.theme, view, cx.width) };
+	return { rows: todoHudRows(cx.theme, view, cx.width, model.ownerLabel()) };
 }
 
 defineRolePainter("col", "zeta.hud.todo", paintTodoHud);

@@ -29,7 +29,7 @@ import {
 
 const HANDOFF_SECRET = "HANDOFF_SECRET_TOKEN_12345";
 const HANDOFF_ARTIFACTS = new Bun.Glob("**/handoff-*.md");
-const UNRENDERABLE_SNAPCOMPACT_TEXT = "\u{10FFFF}".repeat(10);
+const UNRENDERABLE_SNAPCOMPACT_TEXT = "\u{10FFFD}".repeat(10);
 
 describe("AgentSession handoff", () => {
 	// Immutable across the whole file: the model registry's synchronous bundled-model
@@ -470,22 +470,32 @@ describe("AgentSession handoff", () => {
 			messagesToSummarize: [
 				{
 					role: "user",
-					content: [{ type: "text", text: UNRENDERABLE_SNAPCOMPACT_TEXT.repeat(100) }],
+					content: [{ type: "text", text: `${"readable history ".repeat(2000)}${UNRENDERABLE_SNAPCOMPACT_TEXT}` }],
 					timestamp: 1,
 				},
 			],
 			turnPrefixMessages: [],
 			recentMessages: [],
 			isSplitTurn: false,
-			tokensBefore: 100,
+			tokensBefore: 10_000,
 			fileOps: { read: new Set(), written: new Set(), edited: new Set() },
 			settings: { ...compactionModule.DEFAULT_COMPACTION_SETTINGS, strategy: "snapcompact" },
 		};
 		vi.spyOn(compactionModule, "prepareCompaction").mockReturnValue(fixedPreparation);
 		const compactSpy = vi.spyOn(compactionModule, "compact").mockRejectedValue(new Error("429 quota exhausted"));
+		// This test targets the preflight decision, not frame pricing. A real
+		// 2576px frame can cost more than the fixture's short history and trip
+		// the projection guard, so return a prebuilt local archive.
+		const snapcompactSpy = vi.spyOn(snapcompact, "compact").mockResolvedValue({
+			summary: "snapcompact summary",
+			firstKeptEntryId: lastEntryId,
+			tokensBefore: 10_000,
+			details: { readFiles: [], modifiedFiles: [] },
+		});
 
 		await expect(session.compact(undefined, { mode: "snapcompact" })).resolves.toBeDefined();
 
+		expect(snapcompactSpy).toHaveBeenCalled();
 		expect(compactSpy).not.toHaveBeenCalled();
 	});
 
@@ -499,14 +509,14 @@ describe("AgentSession handoff", () => {
 			messagesToSummarize: [
 				{
 					role: "user",
-					content: [{ type: "text", text: UNRENDERABLE_SNAPCOMPACT_TEXT.repeat(100) }],
+					content: [{ type: "text", text: `${"readable history ".repeat(2000)}${UNRENDERABLE_SNAPCOMPACT_TEXT}` }],
 					timestamp: 1,
 				},
 			],
 			turnPrefixMessages: [],
 			recentMessages: [],
 			isSplitTurn: false,
-			tokensBefore: 100,
+			tokensBefore: 10_000,
 			fileOps: { read: new Set(), written: new Set(), edited: new Set() },
 			settings: { ...compactionModule.DEFAULT_COMPACTION_SETTINGS, strategy: "snapcompact" },
 		};

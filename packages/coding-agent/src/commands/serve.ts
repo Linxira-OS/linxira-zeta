@@ -17,10 +17,17 @@ import { readBackendAutostartSetting } from "../autostart/setting";
 import { readBackendEnabledSetting } from "../backend/setting";
 import { formatAccessUrl, resolveServeAccess } from "../server/serve-access";
 import { discoverServeInstance, planServeStart, serveRegistryPath } from "../server/serve-registry";
-import { registerServeRestartHandler } from "../server/serve-control";
+import { registerServeHandoffHandler, registerServeRestartHandler } from "../server/serve-control";
 import { ensureAgentDirEnv } from "../server/web-gateway";
 import type { ServeIdentity } from "../server/web-gateway/identity";
 import { startZetaServer, type ZetaServerInstance } from "../server/zeta-server";
+import { backendWorkState, flushBackendSessions } from "../server/idle-state";
+import { setGatewayDraining } from "../server/web-gateway/draining";
+import * as fs from "node:fs";
+import { runHandoffSwap } from "../server/serve-handoff";
+import { appendBackendAudit } from "../backend/audit";
+import * as path from "node:path";
+import { OWN_RETIRE_MARKER } from "../backend/own-host";
 
 /** Identity lines shared by the reuse / mismatch reports. */
 function reportInstance(identity: ServeIdentity): void {
@@ -89,6 +96,18 @@ export default class Serve extends Command {
 			description:
 				"Start IM channels (WeChat/Feishu/Telegram/Discord/QQ); also enabled when any channel is enabled in web.yml",
 			default: false,
+		}),
+		"no-channels": Flags.boolean({
+			description: "Force IM channels off even when web.yml enables one (isolated instances)",
+			default: false,
+		}),
+		"own-instance": Flags.string({
+			description:
+				"Isolated instance runtime root: publish a per-pid registration with own/instanceRoot and allow idle self-retire",
+		}),
+		"idle-retire-ms": Flags.integer({
+			description: "Idle time before a superseded isolated instance exits (default 60000ms)",
+			default: 60_000,
 		}),
 		autostart: Flags.boolean({
 			description:
@@ -252,6 +271,8 @@ export default class Serve extends Command {
 				statsOnly,
 				webOnly,
 				channels: flags.channels,
+				noChannels: flags["no-channels"],
+				...(flags["own-instance"] ? { instanceRoot: path.resolve(flags["own-instance"]) } : {}),
 			});
 
 			// `/restart` from any attached client lands here. Shut the listeners
@@ -270,6 +291,89 @@ export default class Serve extends Command {
 				child.unref();
 				process.exit(0);
 			});
+
+			// Version handoff: a newer client asks this process to step aside. The
+			// busy decision is answered synchronously; an accepted swap runs after
+			// the response flushes, flushes transcripts, releases the ports, starts
+			// the replacement, and re-execs this process if that fails.
+			let handoffInFlight = false;
+			const reexecSelf = (stdio: "inherit" | "ignore"): void => {
+				const child = Bun.spawn([process.execPath, ...process.argv.slice(1)], {
+					cwd: process.cwd(),
+					env: process.env,
+					stdio: [stdio, stdio, stdio],
+				});
+				child.unref();
+				process.exit(0);
+			};
+			registerServeHandoffHandler(async request => {
+				if (handoffInFlight) return { status: "busy", reasons: ["a handoff is already in progress"] };
+				const state = backendWorkState();
+				if (!state.idle) return { status: "busy", reasons: state.reasons };
+				handoffInFlight = true;
+				// Stop admitting work immediately; the swap itself runs after the
+				// HTTP response has flushed.
+				setGatewayDraining(true);
+				setTimeout(() => {
+					void (async () => {
+						const result = await runHandoffSwap({
+							request,
+							oldPid: process.pid,
+							gatewayUrl: instance?.gatewayUrl ?? `http://127.0.0.1:${gatewayPort}`,
+							oldVersion: VERSION,
+							flush: () => flushBackendSessions(),
+							shutdown: async () => {
+								registerServeHandoffHandler(null);
+								registerServeRestartHandler(null);
+								await instance?.shutdown().catch(() => {});
+							},
+							reexec: () => reexecSelf("ignore"),
+						});
+						if (result.status === "handed-off") process.exit(0);
+						handoffInFlight = false;
+					})();
+				}, 150);
+				return { status: "ready" };
+			});
+
+			// Idle self-retire: a newer own instance marks this runtime root as
+			// superseded. Exit only after the mark is older than the TTL and no
+			// client/session/turn/subagent remains; sessions stay on disk.
+			const ownRoot = flags["own-instance"] ? path.resolve(flags["own-instance"]) : null;
+			if (ownRoot) {
+				const retireTimer = setInterval(() => {
+					void (async () => {
+						let marker: { at?: string; byPid?: number; ttlMs?: number } | null = null;
+						try {
+							marker = JSON.parse(fs.readFileSync(path.join(ownRoot, OWN_RETIRE_MARKER), "utf8"));
+						} catch {
+							return;
+						}
+						if (!marker || typeof marker.byPid !== "number") return;
+						const markedAt = Date.parse(marker.at ?? "");
+						const ttl = Number.isFinite(marker.ttlMs) ? Number(marker.ttlMs) : flags["idle-retire-ms"];
+						if (!Number.isFinite(markedAt) || Date.now() - markedAt < ttl) return;
+						const state = backendWorkState();
+						// Live sessions include the internal coordinator; only an
+						// attached client (SSE/protocol) keeps a superseded instance up.
+						if (!state.idle || state.clients > 0) return;
+						appendBackendAudit({
+							action: "self-retire",
+							result: "exited",
+							from: { pid: process.pid, version: VERSION },
+							instanceRoot: ownRoot,
+							reasons: [`superseded by pid ${marker.byPid}`],
+						});
+						console.log(chalk.dim(`\n  Superseded and idle for ${ttl}ms; retiring (sessions kept on disk).`));
+						clearInterval(retireTimer);
+						registerServeHandoffHandler(null);
+						registerServeRestartHandler(null);
+						await instance?.shutdown().catch(() => {});
+						process.exit(0);
+					})();
+				}, 5_000);
+				retireTimer.unref?.();
+			}
 
 			if (!webOnly && instance.statsUrl) {
 				console.log(chalk.green(`  Stats Dashboard:  ${instance.statsUrl}`));
@@ -295,6 +399,7 @@ export default class Serve extends Command {
 			const shutdown = async () => {
 				console.log(chalk.dim("\n  Shutting down..."));
 				registerServeRestartHandler(null);
+				registerServeHandoffHandler(null);
 				if (instance) {
 					await instance.shutdown().catch(() => {});
 				}

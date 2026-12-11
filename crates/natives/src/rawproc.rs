@@ -134,6 +134,8 @@ pub fn spawn_raw(env: &Env, options: SpawnRawOptions) -> Result<RawChild> {
 		use std::os::windows::process::CommandExt;
 		const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 		const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+		// Pipe-only units start here, a shell worker included: without
+		// CREATE_NO_WINDOW a console-less host would get a console window.
 		command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
 	}
 	let mut child = command.spawn().map_err(|error| {

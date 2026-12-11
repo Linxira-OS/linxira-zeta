@@ -694,6 +694,9 @@ function buildUserShellPtyEnv(
  * embedded shell produces `can't change option: zle` noise and colorless
  * output. Raw bytes stream to `pty.onChunk` for virtual-terminal rendering;
  * the sink keeps the sanitized capture for the transcript and the model.
+ *
+ * On Windows `PtySession` is a ConPTY pseudoconsole: its console host window
+ * is hidden by construction, so this path never opens or focuses one.
  */
 async function executeUserShellPty(run: {
 	shell: string;

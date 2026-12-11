@@ -115,11 +115,19 @@ describe("scanRenderability", () => {
 	});
 
 	it("replaces an uncovered code point with ? instead of dropping the transcript", () => {
-		const res = snapcompact.scanRenderability(`${"a".repeat(200)}\u{10ffff}`);
+		const res = snapcompact.scanRenderability(`${"a".repeat(200)}\u{10fffd}`);
 		expect(res.isSafe).toBe(true);
 		expect(res.unrenderableRatio).toBeGreaterThan(0);
 		expect(res.unrenderableRatio).toBeLessThan(1);
-		expect(snapcompact.frames(`${"a".repeat(200)}\u{10ffff}`)).toBeGreaterThan(0);
+		expect(snapcompact.frames(`${"a".repeat(200)}\u{10fffd}`)).toBeGreaterThan(0);
+	});
+
+	it("keeps a transcript as text when replacements exceed the 5% budget", () => {
+		const text = `${"a".repeat(90)}${"\u{10fffd}".repeat(10)}`;
+		const res = snapcompact.scanRenderability(text);
+		expect(res.isSafe).toBe(false);
+		expect(res.unrenderableRatio).toBeCloseTo(0.1);
+		expect(snapcompact.frames(text)).toBe(0);
 	});
 
 	it("ignores whitespace, ANSI, and zero-width markers in ratio calculations", () => {
@@ -715,9 +723,9 @@ describe("render", () => {
 
 	it("prints an uncovered glyph as ? instead of returning a PNG with missing glyphs", async () => {
 		const shape = snapcompact.resolveShape(undefined, "cjk16-bw");
-		const frame = await snapcompact.render("font\u{10ffff}", shape, 64);
+		const frame = await snapcompact.render(`${"font ".repeat(50)}\u{10fffd}`, shape, 64);
 		expect(frame.data.length).toBeGreaterThan(0);
-		expect(frame.chars).toBe(5);
+		expect(frame.chars).toBeGreaterThan(0);
 	});
 
 	it("caps printed characters at frame capacity", async () => {
@@ -753,6 +761,13 @@ describe("renderMany", () => {
 			await snapcompact.renderMany("  \n\t  ", { shape: snapcompact.SHAPES.anthropic, frameSize: TEST_FRAME_SIZE }),
 		).toEqual([]);
 		expect(snapcompact.frames("", { shape: snapcompact.SHAPES.anthropic, frameSize: TEST_FRAME_SIZE })).toBe(0);
+	});
+
+	it("returns no frames when replacements exceed the 5% budget", async () => {
+		const text = `${"a".repeat(90)}${"\u{10fffd}".repeat(10)}`;
+		expect(
+			await snapcompact.renderMany(text, { shape: snapcompact.SHAPES.anthropic, frameSize: TEST_FRAME_SIZE }),
+		).toEqual([]);
 	});
 
 	it("pages text into image blocks matching the predicted frame count", async () => {
@@ -1150,8 +1165,8 @@ describe("compact", () => {
 		expect(statedGrids(result.summary)).toEqual(grids);
 	});
 
-	it("keeps the archive when one character is replaced with ?", async () => {
-		const text = `${"readable history ".repeat(200)}\u{10ffff} tail`;
+	it("keeps the archive when one character is replaced with ?, preserving the source", async () => {
+		const text = `${"readable history ".repeat(200)}\u{10fffd} tail`;
 		const options = { shape: snapcompact.SHAPES.openai, frameSize: 64, maxFrames: 1 };
 		expect(snapcompact.frames(text, options)).toBeGreaterThan(0);
 		expect((await snapcompact.renderMany(text, options)).length).toBeGreaterThan(0);
@@ -1161,6 +1176,21 @@ describe("compact", () => {
 		);
 		const archive = snapcompact.getPreservedArchive(result.preserveData);
 		expect(archive?.frames?.length).toBeGreaterThan(0);
+		// `?` is only applied to frame pixels; a later compaction on a machine
+		// with more fonts must still see the original character.
+		expect(archive?.text).toContain("\u{10fffd}");
+	});
+
+	it("keeps an over-5% archive as text without rewriting its source", async () => {
+		const text = `${"a".repeat(4500)}${"\u{10fffd}".repeat(500)}`;
+		const options = { shape: snapcompact.SHAPES.openai, frameSize: 64, maxFrames: 1 };
+		const result = await snapcompact.compact(
+			makePreparation({ messagesToSummarize: [createUserMessage(text)] }),
+			options,
+		);
+		const archive = snapcompact.getPreservedArchive(result.preserveData);
+		expect(archive?.frames).toHaveLength(0);
+		expect(archive?.text).toContain("\u{10fffd}");
 	});
 
 	it("re-renders later compactions from the kept source text", async () => {

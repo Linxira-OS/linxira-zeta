@@ -106,6 +106,8 @@ export interface Args {
 	attachNew?: boolean;
 	/** Explicit backend gateway URL (`ZETA_GATEWAY_URL` overrides discovery when unset). */
 	backendUrl?: string;
+	/** Start a backend this launch owns (isolated ports/root), never reusing one. */
+	backendOwn?: boolean;
 	/** Force a local process even when backend mode is enabled. */
 	standalone?: boolean;
 	export?: string;
@@ -430,6 +432,8 @@ export function parseArgs(inputArgs: string[], extensionFlags?: Map<string, { ty
 			result.printThoughts = true;
 		} else if (arg === "--backend") {
 			result.backend = true;
+		} else if (arg === "--backend-own") {
+			result.backendOwn = true;
 		} else if (arg === "--standalone" || arg === "--local") {
 			result.standalone = true;
 		} else if (arg === "--attach") {
@@ -511,6 +515,16 @@ export function parseArgs(inputArgs: string[], extensionFlags?: Map<string, { ty
 
 	if (result.systemPrompt !== undefined && result.systemPromptTemplate !== undefined) {
 		throw new CliUsageError("--system-prompt and --system-prompt-template cannot be combined");
+	}
+	if (result.backendOwn) {
+		if (result.standalone) {
+			throw new CliUsageError("--backend-own starts an isolated backend; it cannot be combined with --standalone");
+		}
+		if (result.backendUrl !== undefined) {
+			throw new CliUsageError(
+				"--backend-own starts its own backend; it cannot be combined with --backend-url (use --attach --backend-url to pin one)",
+			);
+		}
 	}
 	return result;
 }

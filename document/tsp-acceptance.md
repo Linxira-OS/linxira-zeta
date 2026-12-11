@@ -13,7 +13,8 @@ and a renderer change takes effect when opening a new pane.
 Pass criteria:
 
 - `zetacode` launched inside a Zeta Terminal pane performs the TSP `hello`
-  handshake: `app=zetacode`, negotiated version, kinds and features.
+  handshake: `app=zetacode`, negotiated version, kinds and features. For other
+  guests, a valid `hello` is sufficient; `app` is metadata, not an allowlist.
 - Transcript, model/status rows, tool cards, diff views, pickers, dialogs and
   the composer render from TSP nodes; no full-screen ANSI repaint path is used
   while the TSP surface is healthy.
@@ -64,6 +65,47 @@ journal. The native Linux pane took X11 focus and pasted Chinese through the
 system clipboard. The Windows desktop run still needs saved Agent recovery
 and a follow-up turn in the original journal, plus native pane focus, system
 clipboard, IME, and reattachment to the same shell. See [REQ-204](requirements-ledger.md).
+
+## Shell-independent transport: normative cases
+
+These are standard cases, not shell-specific exceptions. They implement
+[ADR-0130](adr/0130-tsp-transport-shell-independent.md). TSP is carried by the
+guest PTY; the pane shell is a launcher, not a relay. An Agent/TSP block must
+launch the guest directly under the PTY with the TSP environment and cwd; it
+must not be wrapped as `<shell> -c <guest>`. Shells remain supported for command
+blocks, and their startup files must preserve the terminal environment contract.
+
+Nushell is the default shell for our Linxira Linux distribution because it
+provides the shell-level visual and functional experience we want there. That is
+a distro/default-UX choice, not a TSP dependency and not evidence that other
+shells are unsupported. Zeta Terminal may select Nushell on Windows when it is
+present, and PowerShell 7 otherwise; neither selection defines TSP.
+
+Each case records: shell path, launch mode (direct spawn or explicit shell),
+renderer, `tspFrames`, hello reply, first surface, input round-trip, and first
+failing step. A shell-wrapper failure is a launcher/PTY bug, not an unsupported
+shell.
+
+| Case | Shell / guest | Required result |
+|---|---|---|
+| S1 | Nushell + `zetacode` TSP guest | hello, surface, input round-trip; this is the distro default, not a protocol prerequisite |
+| S2 | PowerShell 7 + `zetacode` TSP guest | same result; native child output must survive the pane shell |
+| S3 | Git Bash + `zetacode` TSP guest | same result |
+| S4 | fish or zsh on Linux + `zetacode` TSP guest | same result |
+| S5 | Generic TSP fixture with a valid `hello` and a different `app` | host answers hello; `app` is metadata, not an allowlist |
+| S6 | Guest that never emits TSP (for example OMP 18.0.3) | ANSI fallback, explicitly not counted as TSP recognition |
+
+2026-12-11 evidence:
+
+- Git Bash + `zetacode` 1.5.23: `tspFrames=true`, hello/surface/input passed.
+- Nushell + `zetacode`, direct spawn (`cmd:shell=false`), rebuilt wavesrv:
+  `tspFrames=true`, hello/surface/input round-trip passed (`nu 0.116.1`).
+- PowerShell 7 + `zetacode`, direct spawn (`cmd:shell=false`), rebuilt wavesrv:
+  `tspFrames=true`, hello/surface/input round-trip passed. The earlier failure was
+  the `<shell> -c` wrapper path, not the TSP host or PowerShell itself.
+- OMP 18.0.3: no TSP hello/strings; S6 is fallback, not recognition.
+- The existing dist wavesrv must be rebuilt to carry the direct-spawn path; a
+  stale binary still shows the old pwsh failure.
 
 ## Open SDK and wire conformance
 

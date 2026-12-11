@@ -118,7 +118,7 @@ class InputWaitWatch {
 			body: "Console waiting for input",
 			type: "console",
 			urgency: "normal",
-			actions: "focus",
+			actions: "report",
 		});
 	}
 

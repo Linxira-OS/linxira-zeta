@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Snapcompact now allows `?` fallback for at most 5% of visible characters, matching OMP 19.4 semantics. Above that budget it keeps the archive as text instead of producing a low-fidelity image archive; the persisted source keeps every original character and only frame pixels receive `?`.
+
 ## [1.5.26] - 2026-12-11
 
 ### Fixed

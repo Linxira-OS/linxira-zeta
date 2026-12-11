@@ -486,6 +486,47 @@ export class AgentSessionWrapper {
 		return this.#inner.isStreaming || this.#inner.isCompacting || this.#inner.isBashRunning;
 	}
 
+	/** Live UI transports attached to this session (SSE listeners + protocol clients). */
+	clientCount(): number {
+		return this.#listeners.size + this.#protocolListeners.size;
+	}
+
+	/** True while this session holds an unattended dialog or queued input. */
+	hasPendingWork(): boolean {
+		return (
+			this.#pendingUiRequests.size > 0 || this.#inner.hasAdmittedSubmission || this.#inner.agent.hasQueuedMessages()
+		);
+	}
+
+	activeSubagentCount(): number {
+		const snapshots = this.subagentSink?.snapshots();
+		if (!snapshots) return 0;
+		let active = 0;
+		for (const snapshot of snapshots.values()) {
+			if (snapshot.status === "pending" || snapshot.status === "running") active++;
+		}
+		return active;
+	}
+
+	/** Why this live session blocks an idle handoff; empty when it is idle. */
+	idleReasons(): string[] {
+		const reasons: string[] = [];
+		if (this.isRunning()) reasons.push(`session ${this.realSessionId} is running`);
+		if (this.#inner.hasAdmittedSubmission) reasons.push(`session ${this.realSessionId} has an admitted submission`);
+		if (this.#inner.agent.hasQueuedMessages()) reasons.push(`session ${this.realSessionId} has queued input`);
+		if (this.#pendingUiRequests.size > 0) {
+			reasons.push(`session ${this.realSessionId} is waiting on ${this.#pendingUiRequests.size} approval(s)`);
+		}
+		const subagents = this.activeSubagentCount();
+		if (subagents > 0) reasons.push(`session ${this.realSessionId} has ${subagents} active subagent(s)`);
+		return reasons;
+	}
+
+	/** Flush the session transcript before a handoff/restart. */
+	async flushToDisk(): Promise<void> {
+		await this.#inner.flushToDisk();
+	}
+
 	/**
 	 * Durable-entry frames with `seq > since`, oldest first. Returns `null`
 	 * when the cursor predates the ring buffer (replay impossible → the SSE

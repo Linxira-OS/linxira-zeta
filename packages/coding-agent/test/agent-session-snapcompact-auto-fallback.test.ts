@@ -12,7 +12,7 @@ import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { cfgCompaction } from "@linxiraos/zeta/session/context-settings";
 import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";
 
-const UNRENDERABLE_SNAPCOMPACT_TEXT = "\u{10FFFF}".repeat(10);
+const UNRENDERABLE_SNAPCOMPACT_TEXT = "\u{10FFFD}".repeat(10);
 
 interface Harness {
 	session: AgentSession;

@@ -61,7 +61,7 @@ import type { AgentSession } from "../session/agent-session";
 import { AgentRegistry } from "../registry/agent-registry";
 import { SessionManager } from "../session/session-manager";
 import { openPath } from "../utils/open";
-import { clearServeRegistration, writeServeRegistration } from "./serve-registry";
+import { clearServeRegistration, writeServeInstanceRegistration, writeServeRegistration } from "./serve-registry";
 import type { ServeTlsPaths } from "./serve-access";
 import { hostIsLoopback, startWebGateway, webGatewayFetch, type WebGatewayInstance } from "./web-gateway";
 import { checkRemoteAccess } from "./web-gateway/remote-access";
@@ -123,6 +123,18 @@ export interface ZetaServerOptions {
 	 * 纯 CLI 会话不会加载任何 channel 监听器。
 	 */
 	channels?: boolean;
+	/**
+	 * Hard-off channel adapters: neither `channels` nor an enabled web.yml
+	 * entry starts them. Isolated own backends use this so they never claim the
+	 * machine-wide bot lock or answer an existing IM bot's updates.
+	 */
+	noChannels?: boolean;
+	/**
+	 * Isolated own-backend runtime root. Publishes a per-pid registry record
+	 * (never rewriting the shared `serve.json` pointer) with `own`/`instanceRoot`
+	 * so supervisors and cleanup can find it.
+	 */
+	instanceRoot?: string;
 }
 
 export interface ZetaServerInstance {
@@ -456,6 +468,8 @@ export class ZetaServer {
 			webOnly: options.webOnly ?? false,
 			gatewayPort: options.gatewayPort ?? ZETA_GATEWAY_PORT,
 			channels: options.channels ?? false,
+			noChannels: options.noChannels ?? false,
+			instanceRoot: options.instanceRoot ?? "",
 		};
 	}
 
@@ -557,7 +571,7 @@ export class ZetaServer {
 			}
 			this.#server = this.#createMainServer();
 			if (!statsOnly) {
-				writeServeRegistration({
+				const registration = {
 					pid: process.pid,
 					...urls,
 					version: VERSION,
@@ -567,7 +581,13 @@ export class ZetaServer {
 					// shell adopts this to validate the tokens the gateway issues.
 					desktopOpenSecret: process.env.ZETA_DESKTOP_OPEN_SECRET || undefined,
 					studioPrivate: await studioPrivateResources(),
-				});
+					...(this.#options.instanceRoot ? { instanceRoot: this.#options.instanceRoot, own: true as const } : {}),
+				};
+				if (this.#options.instanceRoot) {
+					writeServeInstanceRegistration(registration);
+				} else {
+					writeServeRegistration(registration);
+				}
 			}
 
 			return {
@@ -943,6 +963,7 @@ export class ZetaServer {
 	 * bot and web-ui see one shared conversation.
 	 */
 	async #maybeStartChannels(): Promise<void> {
+		if (this.#options.noChannels) return;
 		// Register the live restart hook regardless of boot state: toggling a
 		// channel in the web UI must take effect immediately (QR login included)
 		// even when no channel was enabled at serve start.
@@ -982,6 +1003,10 @@ export class ZetaServer {
 
 	/** Start the channel runtime when any channel is enabled (fresh copy). */
 	async #startChannelRuntime(webConfig: WebConfig): Promise<void> {
+		if (this.#options.noChannels) {
+			await this.#stopChannelRuntime();
+			return;
+		}
 		const data = webConfig.getData();
 		const anyEnabled = data.channels.instances.some(instance => instance.enabled);
 		if (!this.#options.channels && !anyEnabled) {

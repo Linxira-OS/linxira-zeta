@@ -159,6 +159,14 @@ const OSC99_ACTIONS: Readonly<Record<NonNullable<TerminalNotification["actions"]
 };
 
 /**
+ * Kitty's implicit action is `focus`, which activates the terminal window when
+ * the user clicks the notification. Notifications must never steal focus by
+ * default, so an unspecified action is written as an explicit `report` (or
+ * `none` for callers that want no click handling at all).
+ */
+const DEFAULT_OSC99_ACTIONS: NonNullable<TerminalNotification["actions"]> = "report";
+
+/**
  * A structured notification as OSC 99 title and body payloads sharing one id;
  * the final title or body chunk displays it. Application name, types, icon
  * and sound are base64-encoded.
@@ -166,7 +174,9 @@ const OSC99_ACTIONS: Readonly<Record<NonNullable<TerminalNotification["actions"]
 function formatOsc99(n: TerminalNotification): string {
 	const id = osc99Id(n.id);
 	const meta = [`i=${id}`, `f=${base64(OSC99_APP_NAME)}`];
-	if (n.actions) meta.push(`a=${OSC99_ACTIONS[n.actions]}`);
+	// Always explicit: omitting `a` lets Kitty focus the window, the default this
+	// product invariant forbids.
+	meta.push(`a=${OSC99_ACTIONS[n.actions ?? DEFAULT_OSC99_ACTIONS]}`);
 	if (n.urgency) meta.push(`u=${OSC99_URGENCY[n.urgency]}`);
 	for (const type of n.type === undefined ? [] : [n.type].flat()) meta.push(`t=${base64(type)}`);
 	if (n.iconName) meta.push(`n=${base64(n.iconName)}`);

@@ -1,24 +1,33 @@
 # Zeta 更新日志
 
+## 下一版本（Unreleased）
+
+- 新增 `zetacode --backend-own`：单次启动拥有独立实例目录、动态 loopback 端口和 per-pid registry 的 backend；默认关闭 IM、共享 MCP、browser relay/CDP，不读写全局 `serve.json`。
+- 同机不同版本的 backend 可并存：旧实例忙碌时新版本走 side-by-side；空闲时可 handoff；`zetacode backend status/handoff/restart [--force]` 提供状态、优雅交接和显式硬重启。
+- TODO HUD 补齐 owner 标签、attach/启动时隐藏已完成历史、丢弃 compaction 前已完成计划；sidebar 不再残留 `Release 1.5.26 4/4`。
+- TSP guest 改为直接 spawn，不经过 pane shell；Nu、PowerShell 7、Git Bash 均可完成 TSP hello/surface/输入回传。
+
 ## [1.5.26] - 2026-12-11
 
 - 修复 `zetacode update` 在 npm 全局安装下把正常的 `zetacode/1.5.25` launcher 判成不可用，并误走 Stencil build service 的失败链；更新校验同时接受 `zeta/` 与 `zetacode/` 前缀。
 - 未产生对话的 `/new` 不再落成可恢复的空白会话；未使用的 fresh boundary 保持懒写入，退出后不会出现在 Resume。
 - Snapcompact 遇到没有单一字体覆盖的字符时改为打印 `?`，不再整段退回文本/其他压缩方法。
+- Vibe/Team 角色改为持久身份：一个角色最多一个存活或停靠 worker，已有角色用 `vibe_send` 继续，新角色需 `newRole`，`newGeneration` 只替换空闲/已死亡 worker（ADR-0127/0128）。
+- 新增 Agent chat 页面：左侧列出 Team room 与 agent，右侧显示房间事件或 agent 会话 transcript。
 - Terminal 1.5.26 随独立 `zeta-terminal-v1.5.26` tag 发布 Windows/Linux MyGo 载荷，并携带匹配的 `zetacode` CLI。
 
-## 下一版本（Unreleased）
-
-### Zeta 1.5.25 发布候选
+## [1.5.25] - 2026-12-10
 
 - 后端 host 拥有会话：生产启动复用或拉起 `zetacode serve`，`--resume`、`/new`、`/cd` 都在 host 上执行，选择器显示 `running`。
 - ACP 作为 host 客户端接入会话、分支、模型/思考配置、权限与 elicitation；未匹配对话框 fail closed。
-- Team 模式可把当前会话接入已有 Team，不再另起一套会话。
+- Team 模式可把当前会话接入已有 Team（`/team attach <key> [--takeover]`），不再另起一套会话。
+- `/relay` 升级为 builtin：拒绝流式回合，并在 goal/vibe 开启时硬拒绝、点名 `/goal off`/`/vibe off`。
+- `/strategy` 新增 `user` / `taste` / `learn` 三个 profile：观察带日期与来源，人物卡禁止行为推断，候选先批准后写入。
 - 测试、CI 与 `--no-session` 启动永不 attach 环境中的 `serve`；显式 `--backend`/`--attach` 仍按指定 host 连接。
 - stats 概览补齐所选语言的标签、窗口控件与空状态。
 - Terminal 随 1.5.25 线发布 MyGo host（独立 `zeta-terminal-v1.5.25` tag）。
 
-### Zeta 1.5.24 发布候选
+## [1.5.24] - 2026-12-09
 
 - 长回复流式输出时，视口装不下的行会先冻结进回看，不再出现「屏幕上看不到、回看里也没有」的丢行；settle 之后按原样补齐。
 - 新增 `/relay [focus]`：把当前会话写成十段交接文档（`<cwd>/.zeta/relay/<时间戳>.md`），普通会话随后 `/new`，团队模式随后 `/clear`，保证 session id 与 worker 不变。

@@ -1,0 +1,288 @@
+/**
+ * Backend control used by `zetacode backend status|handoff|restart`.
+ *
+ * Target selection is deliberately explicit: a pinned `--gateway-url` wins;
+ * otherwise every live registration is probed and ambiguity is an error rather
+ * than a silent pick. Handoff is the safe path (the old process must be idle
+ * and performs the swap itself); restart is the forced path (flush, terminate
+ * only the selected pid, start the current installed version on its ports).
+ */
+import { spawn } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { CLI_BIN_NAME, getBaseConfigRoot, VERSION, ZETA_GATEWAY_PORT } from "@linxiraos/pi-utils";
+import { resolveCliInvocation } from "../commands/daemon";
+import { appendBackendAudit } from "./audit";
+import {
+	flushBackendRemote,
+	fetchBackendWorkState,
+	requestBackendHandoff,
+	type HandoffIdentity,
+	type RemoteWorkState,
+} from "./handoff";
+import { portsFromIdentity, terminateProcessTree } from "./own-host";
+import { isPidAlive, listServeRegistrations, probeServeIdentity } from "../server/serve-registry";
+import type { ServeIdentity } from "../server/web-gateway/identity";
+
+export interface BackendTargetInfo {
+	identity: ServeIdentity;
+	baseUrl: string;
+	instanceRoot?: string;
+	own: boolean;
+}
+
+export interface SelectTargetOptions {
+	/** Explicit `--gateway-url` (or `--backend-url`). */
+	url?: string;
+	env?: NodeJS.ProcessEnv;
+	probe?: typeof probeServeIdentity;
+	/** Restrict to one pid (internal). */
+	pid?: number;
+}
+
+export interface SelectTargetResult {
+	target?: BackendTargetInfo;
+	/** Every live backend found when selection was ambiguous. */
+	candidates: BackendTargetInfo[];
+	error?: string;
+}
+
+function normalizeOrigin(url: string): string | null {
+	try {
+		return new URL(url).origin;
+	} catch {
+		return null;
+	}
+}
+
+/** Probe one URL; returns null when nothing Zeta answers there. */
+async function targetAt(url: string, probe: typeof probeServeIdentity): Promise<BackendTargetInfo | null> {
+	const identity = await probe(url, { timeoutMs: 2_000 });
+	if (!identity) return null;
+	const base = identity.gatewayUrl || identity.webUrl || url;
+	return { identity, baseUrl: base, own: false };
+}
+
+/** Every live backend: registry records first, then the default gateway. */
+export async function liveBackendTargets(
+	options: { env?: NodeJS.ProcessEnv; probe?: typeof probeServeIdentity; includeDefaultPort?: boolean } = {},
+): Promise<BackendTargetInfo[]> {
+	const env = options.env ?? process.env;
+	const probe = options.probe ?? probeServeIdentity;
+	const found = new Map<number, BackendTargetInfo>();
+	const urls: string[] = [];
+	for (const registration of listServeRegistrations({ env })) {
+		if (!isPidAlive(registration.pid)) continue;
+		urls.push(registration.gatewayUrl || registration.webUrl);
+	}
+	if (options.includeDefaultPort !== false) urls.push(`http://127.0.0.1:${ZETA_GATEWAY_PORT}`);
+	for (const url of urls) {
+		const target = await targetAt(url, probe);
+		if (!target || found.has(target.identity.pid)) continue;
+		const record = listServeRegistrations({ env }).find(entry => entry.pid === target.identity.pid);
+		found.set(target.identity.pid, {
+			...target,
+			...(record?.instanceRoot ? { instanceRoot: record.instanceRoot } : {}),
+			own: record?.own === true,
+		});
+	}
+	return [...found.values()].sort((a, b) => (b.identity.startedAt ?? "").localeCompare(a.identity.startedAt ?? ""));
+}
+
+/** Resolve the one backend a control command addresses. */
+export async function selectBackendTarget(options: SelectTargetOptions = {}): Promise<SelectTargetResult> {
+	const probe = options.probe ?? probeServeIdentity;
+	if (options.url) {
+		const origin = normalizeOrigin(options.url);
+		const target = origin ? await targetAt(origin, probe) : null;
+		return target
+			? { target, candidates: [target] }
+			: {
+					candidates: [],
+					error: `No Zeta backend answers at ${options.url}.`,
+				};
+	}
+	const candidates = await liveBackendTargets({ env: options.env, probe });
+	const filtered = options.pid === undefined ? candidates : candidates.filter(t => t.identity.pid === options.pid);
+	if (filtered.length === 1) return { target: filtered[0], candidates };
+	if (filtered.length === 0) return { candidates, error: "No live Zeta backend is registered." };
+	return {
+		candidates: filtered,
+		error:
+			`${filtered.length} backends are live:\n` +
+			filtered
+				.map(t => `  - pid ${t.identity.pid} v${t.identity.version} at ${t.identity.gatewayUrl ?? t.baseUrl}`)
+				.join("\n") +
+			"\nSelect one with --gateway-url <url>.",
+	};
+}
+
+export type ControlResult =
+	| { status: "ok"; message: string; newIdentity?: HandoffIdentity; workState?: RemoteWorkState }
+	| { status: "busy"; reasons: string[]; workState: RemoteWorkState }
+	| { status: "failed"; message: string; workState?: RemoteWorkState };
+
+/** Ask the selected backend for an idle handoff to this CLI's version. */
+export async function handoffBackend(target: BackendTargetInfo, cwd: string): Promise<ControlResult> {
+	const workState = await fetchBackendWorkState(target);
+	if (!workState) {
+		return { status: "failed", message: "Could not read the backend's work state; handoff not attempted." };
+	}
+	if (!workState.idle) return { status: "busy", reasons: workState.reasons, workState };
+	const outcome = await requestBackendHandoff({ identity: target.identity, baseUrl: target.baseUrl, cwd });
+	if (outcome.status === "busy") return { status: "busy", reasons: outcome.reasons, workState };
+	if (outcome.status === "unavailable") return { status: "failed", message: outcome.reason, workState };
+	appendBackendAudit({
+		action: "handoff",
+		result: "handed-off",
+		nonce: outcome.nonce,
+		from: { pid: target.identity.pid, version: target.identity.version },
+		to: { pid: outcome.newIdentity?.pid ?? null, version: outcome.newIdentity?.version },
+	});
+	return {
+		status: "ok",
+		message: `Handed off pid ${target.identity.pid} (v${target.identity.version}) to pid ${
+			outcome.newIdentity?.pid ?? "?"
+		} (v${outcome.newIdentity?.version ?? "?"}).`,
+		...(outcome.newIdentity ? { newIdentity: outcome.newIdentity } : {}),
+		workState: workState ?? undefined,
+	};
+}
+
+/** Flush transcripts, terminate only this pid, then start this CLI on its ports. */
+export interface RestartOptions {
+	cwd: string;
+	force?: boolean;
+	env?: NodeJS.ProcessEnv;
+	timeoutMs?: number;
+	fetchImpl?: typeof fetch;
+	/** Test seams. */
+	kill?: (pid: number) => void;
+	isAlive?: (pid: number) => boolean;
+	spawn?: (command: string[], cwd: string, env: NodeJS.ProcessEnv, logPath: string) => number;
+	probe?: typeof probeServeIdentity;
+	logPath?: string;
+	sleep?: (ms: number) => Promise<unknown>;
+	now?: () => number;
+}
+
+export async function restartBackend(target: BackendTargetInfo, options: RestartOptions): Promise<ControlResult> {
+	const env = options.env ?? process.env;
+	const workState = await fetchBackendWorkState(target, options.fetchImpl);
+	// An older backend may predate the work-state endpoint. A forced restart is
+	// the explicit operator override for exactly that case; without it, fail
+	// closed rather than kill work blindly.
+	if (!workState && options.force !== true) {
+		return {
+			status: "failed",
+			message: "Could not read the backend's work state; restart not attempted (use --force to override).",
+		};
+	}
+	if (workState && !workState.idle && options.force !== true) {
+		return { status: "busy", reasons: workState.reasons, workState };
+	}
+	if (options.force === true) await flushBackendRemote(target, options.fetchImpl);
+
+	const ports = portsFromIdentity(target.identity);
+	const baseAudit = {
+		action: "restart" as const,
+		from: { pid: target.identity.pid, version: target.identity.version },
+		force: options.force === true,
+		ports: ports ? { gateway: ports.gatewayPort } : undefined,
+	};
+
+	const isAlive = options.isAlive ?? isPidAlive;
+	const now = options.now ?? Date.now;
+	const sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms));
+	(options.kill ?? terminateProcessTree)(target.identity.pid);
+	const exitDeadline = now() + 10_000;
+	while (isAlive(target.identity.pid) && now() < exitDeadline) await sleep(100);
+	if (isAlive(target.identity.pid)) {
+		appendBackendAudit({ ...baseAudit, result: "stop-failed" });
+		return {
+			status: "failed",
+			message: `pid ${target.identity.pid} did not exit; nothing new was started.`,
+			workState: workState ?? undefined,
+		};
+	}
+
+	const invocation = resolveCliInvocation();
+	const command = [...invocation, "serve", "--no-browser"];
+	if (ports) {
+		command.push(
+			"--web-port",
+			String(ports.webPort),
+			"--stats-port",
+			String(ports.statsPort),
+			"--gateway-port",
+			String(ports.gatewayPort),
+		);
+	}
+	const logPath = options.logPath ?? path.join(getBaseConfigRoot(), "run", "backend-restart.log");
+	let pid: number;
+	try {
+		pid = (options.spawn ?? spawnDetached)(command, options.cwd, env, logPath);
+	} catch (error) {
+		appendBackendAudit({ ...baseAudit, result: "spawn-failed", error: String(error) });
+		return {
+			status: "failed",
+			message: `The old backend stopped, but \`${CLI_BIN_NAME} serve\` could not start: ${
+				error instanceof Error ? error.message : String(error)
+			}`,
+			workState: workState ?? undefined,
+		};
+	}
+	const probe = options.probe ?? probeServeIdentity;
+	const gateway = target.identity.gatewayUrl || target.baseUrl;
+	const deadline = now() + (options.timeoutMs ?? 30_000);
+	for (;;) {
+		const identity = await probe(gateway, { timeoutMs: 1_000 });
+		if (identity && identity.pid === pid) {
+			appendBackendAudit({ ...baseAudit, to: { pid, version: identity.version }, result: "started" });
+			return {
+				status: "ok",
+				message: `Restarted backend: pid ${target.identity.pid} -> ${pid} (v${identity.version}).`,
+				newIdentity: identity,
+				workState: workState ?? undefined,
+			};
+		}
+		if (!isAlive(pid)) {
+			appendBackendAudit({ ...baseAudit, to: { pid, version: VERSION }, result: "health-failed" });
+			return {
+				status: "failed",
+				message: `The replacement (pid ${pid}) exited before it was healthy. See ${logPath}.`,
+				workState: workState ?? undefined,
+			};
+		}
+		if (now() >= deadline) {
+			appendBackendAudit({ ...baseAudit, to: { pid, version: VERSION }, result: "health-timeout" });
+			return {
+				status: "failed",
+				message: `The replacement (pid ${pid}) did not answer within the health timeout. See ${logPath}.`,
+				workState: workState ?? undefined,
+			};
+		}
+		await sleep(150);
+	}
+}
+
+/** Spawn `serve` detached, appending its output to `logPath`. */
+export function spawnDetached(command: string[], cwd: string, env: NodeJS.ProcessEnv, logPath: string): number {
+	fs.mkdirSync(path.dirname(logPath), { recursive: true, mode: 0o700 });
+	const fd = fs.openSync(logPath, "a", 0o600);
+	try {
+		const child = spawn(command[0]!, command.slice(1), {
+			cwd,
+			env,
+			detached: true,
+			stdio: ["ignore", fd, fd],
+			windowsHide: true,
+		});
+		child.unref();
+		const pid = child.pid ?? 0;
+		if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error("the child did not report a pid");
+		return pid;
+	} finally {
+		fs.closeSync(fd);
+	}
+}

@@ -6,6 +6,7 @@ import {
 	type TodoCompletionTransition,
 	type TodoToolDetails,
 	todoTaskTargets,
+	isClosedTodo,
 } from "./details/todo";
 import { type } from "@linxiraos/zeta-schema";
 import type { AgentTool, AgentToolContext, AgentToolResult, AgentToolUpdateCallback } from "@linxiraos/pi-agent-core";
@@ -259,6 +260,26 @@ export function getLatestTodoPhasesFromEntries(entries: SessionEntry[]): TodoPha
 		if (phases) return clonePhases(phases);
 	}
 	return [];
+}
+
+/**
+ * The plan to present as current, not merely the newest todo snapshot.
+ *
+ * Compaction preserves old todo entries on the branch. A fully closed plan
+ * whose snapshot predates the latest compaction is history: the transcript
+ * keeps it, but reloading must not resurrect it as current work. An open plan
+ * that spans compaction is still current.
+ */
+export function getCurrentTodoPhasesFromEntries(entries: SessionEntry[]): TodoPhase[] {
+	const phases = getLatestTodoPhasesFromEntries(entries);
+	if (phases.length === 0) return phases;
+	const closed = phases.every(phase => phase.tasks.length === 0 || phase.tasks.every(isClosedTodo));
+	if (!closed) return phases;
+	const snapshot = getLatestTodoSnapshotIdentity(entries);
+	if (!snapshot) return phases;
+	const sourceIndex = entries.findIndex(entry => entry.id === snapshot.sourceEntryId);
+	const compactionIndex = entries.findLastIndex(entry => entry.type === "compaction");
+	return sourceIndex >= 0 && compactionIndex > sourceIndex ? [] : phases;
 }
 
 function resolveTaskOrError(

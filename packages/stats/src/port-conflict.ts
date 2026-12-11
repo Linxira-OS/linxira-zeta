@@ -18,9 +18,6 @@ const STATS_RUNTIME_IMAGES: Record<string, true> = {
 	// Zeta runtime images: the compiled CLI and the standalone npm bin.
 	zetacode: true,
 	"zeta-stats": true,
-	// Upstream OMP images kept so a leftover upstream dashboard is still reclaimable.
-	omp: true,
-	"omp-stats": true,
 };
 
 interface PortHolder {
@@ -258,7 +255,9 @@ async function terminatePortHolder(holder: PortHolder): Promise<void> {
 /**
  * Stop the stats dashboard answering `probe` on `port` so it can be rebound.
  * Holders that cannot be positively identified as a zeta stats dashboard, or
- * that refuse to stop, are left running and yield `"fallback"`.
+ * that refuse to stop, are left running and yield `"fallback"`. Upstream OMP
+ * dashboards are deliberately never identity matches: a side-by-side OMP
+ * install owns its own process, even when it squats the requested port.
  */
 async function reclaimStatsPort(port: number, probe: "replaceable" | "occupied"): Promise<StatsPortClaim> {
 	const holder = await findPortHolder(port);
@@ -274,12 +273,10 @@ async function reclaimStatsPort(port: number, probe: "replaceable" | "occupied")
 	const normalizedCommand = holder.commandLine.toLowerCase().replaceAll("\\", "/");
 	const hasStatsIdentity =
 		normalizedImage === "zeta-stats" ||
-		normalizedImage === "omp-stats" ||
-		/(?:^|[/"'\s])(?:zeta|omp)-stats(?:\.exe)?(?:["'\s]|$)/.test(normalizedCommand) ||
+		/(?:^|[/"'\s])zeta-stats(?:\.exe)?(?:["'\s]|$)/.test(normalizedCommand) ||
 		/\/packages\/stats\/src\/index\.ts(?:["'\s]|$)/.test(normalizedCommand) ||
-		((normalizedImage === "zetacode" || normalizedImage === "omp") &&
-			/(?:^|\s)stats(?:\s|$)/.test(normalizedCommand)) ||
-		/(?:^|\/)(?:zetacode|omp)(?:\.exe)?["'\s]+stats(?:["'\s]|$)/.test(normalizedCommand);
+		(normalizedImage === "zetacode" && /(?:^|\s)stats(?:\s|$)/.test(normalizedCommand)) ||
+		/(?:^|\/)zetacode(?:\.exe)?["'\s]+stats(?:["'\s]|$)/.test(normalizedCommand);
 	const hasDashboardIdentity = probe === "replaceable";
 	if (!STATS_RUNTIME_IMAGES[normalizedImage] || (!hasStatsIdentity && !hasDashboardIdentity)) {
 		logger.debug("Stats dashboard port held by an unidentified process", { port, holder });

@@ -1345,84 +1345,125 @@ function fontForText(normalized: string): number | null | undefined {
 interface PreparedRenderText {
 	text: string;
 	fontId: number | null;
+	/** Scalars the chosen face cannot print; {@link applyPreparedText} turns each into `?`. */
+	dropped: ReadonlySet<string>;
 	/** Visible code points replaced with {@link RENDER_FALLBACK_GLYPH}. */
 	replaced: number;
-	/** Visible code points in the input, excluding layout markers and spaces. */
+	/** Visible code points in the input, excluding layout markers and undrawable scalars. */
 	visible: number;
+	/** {@link replaced} divided by {@link visible}; 1 when no face covers even ASCII. */
+	ratio: number;
 }
 
 /** Printed where no installed face covers the original scalar. */
 const RENDER_FALLBACK_GLYPH = "?";
+const EMPTY_DROPPED: ReadonlySet<string> = new Set<string>();
+
+/**
+ * Most visible characters an archive may lose to `?` before it stays text.
+ * Upstream OMP uses the same 5% budget (19.4.0, #21004): a handful of stray
+ * Nerd Font icons or mixed-script glyphs must not veto a readable transcript,
+ * but a transcript that needs many replacements is not a faithful archive.
+ */
+const MAX_FALLBACK_RATIO = 0.05;
+
+/** Apply a fit produced by {@link prepareRenderText} to one frame's text. */
+function applyPreparedText(text: string, dropped: ReadonlySet<string>): string {
+	let out = "";
+	for (const ch of text) {
+		if (isLayoutCharacter(ch)) out += ch;
+		else if (UNRENDERABLE.test(ch)) continue;
+		else out += dropped.has(ch) ? RENDER_FALLBACK_GLYPH : ch;
+	}
+	return out;
+}
+
+/** Whether a prepared transcript can become frames under the 5% fallback budget. */
+function fitsFrameFallback(prepared: PreparedRenderText): boolean {
+	return prepared.fontId != null && prepared.ratio <= MAX_FALLBACK_RATIO;
+}
 
 /**
  * Find one installed face for as much of the text as possible, then replace
  * only the scalars that face cannot print with {@link RENDER_FALLBACK_GLYPH}.
  *
  * `fontForText` is the fast path: when one face covers everything, nothing is
- * rewritten. The fallback grows an accepted set in frequency order, keeping
- * the last successfully resolved face. Every accepted character was part of a
- * string that face resolved for, so one face still covers the whole accepted
- * set; rejected scalars become `?` instead of aborting the whole archive.
+ * rewritten. The fallback admits ASCII first, then the other characters most
+ * frequent first, keeping the last face that covers the admitted set. Rejected
+ * scalars become `?` instead of aborting the whole archive; undrawable scalars
+ * are removed without counting against the budget.
  */
 function prepareRenderText(normalized: string): PreparedRenderText {
-	if (normalized.length === 0) return { text: "", fontId: null, replaced: 0, visible: 0 };
 	const covered = fontForText(normalized);
 	if (covered != null) {
 		let visible = 0;
-		for (const ch of normalized) if (!isLayoutCharacter(ch)) visible++;
-		return { text: normalized, fontId: covered, replaced: 0, visible };
+		for (const ch of normalized) if (!isLayoutCharacter(ch) && !UNRENDERABLE.test(ch)) visible++;
+		return { text: normalized, fontId: covered, dropped: EMPTY_DROPPED, replaced: 0, visible, ratio: 0 };
 	}
 
 	const frequency = new Map<string, number>();
 	let visible = 0;
 	for (const ch of normalized) {
-		if (isLayoutCharacter(ch)) continue;
+		if (isLayoutCharacter(ch) || UNRENDERABLE.test(ch)) continue;
 		visible++;
 		frequency.set(ch, (frequency.get(ch) ?? 0) + 1);
 	}
-	const placeholderFace = resolveSnapcompactFont(RENDER_FALLBACK_GLYPH);
-	if (placeholderFace == null || visible === 0) {
-		return { text: normalized, fontId: null, replaced: 0, visible };
+	if (visible === 0) {
+		const fontId = resolveSnapcompactFont(RENDER_FALLBACK_GLYPH) ?? null;
+		return {
+			text: applyPreparedText(normalized, EMPTY_DROPPED),
+			fontId,
+			dropped: EMPTY_DROPPED,
+			replaced: 0,
+			visible,
+			ratio: fontId == null ? 1 : 0,
+		};
 	}
 
-	const accepted = new Set<string>([RENDER_FALLBACK_GLYPH]);
-	let acceptedText = RENDER_FALLBACK_GLYPH;
-	let fontId = placeholderFace;
-	const rejected = new Set<string>();
-	const ordered = [...frequency.entries()].sort((a, b) => b[1] - a[1]);
-	for (const [ch] of ordered) {
-		if (accepted.has(ch)) continue;
-		if (UNRENDERABLE.test(ch)) {
-			rejected.add(ch);
-			continue;
-		}
-		const candidate = acceptedText + ch;
+	const ascii: string[] = [];
+	const rest: [string, number][] = [];
+	for (const [ch, count] of frequency) {
+		const cp = ch.codePointAt(0);
+		if (cp !== undefined && cp < 0x80) ascii.push(ch);
+		else rest.push([ch, count]);
+	}
+	ascii.sort();
+	rest.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+
+	let admitted = RENDER_FALLBACK_GLYPH + ascii.join("");
+	let fontId = resolveSnapcompactFont(admitted);
+	if (fontId == null) {
+		return {
+			text: applyPreparedText(normalized, EMPTY_DROPPED),
+			fontId: null,
+			dropped: EMPTY_DROPPED,
+			replaced: 0,
+			visible,
+			ratio: 1,
+		};
+	}
+
+	const dropped = new Set<string>();
+	for (const [ch] of rest) {
+		const candidate = admitted + ch;
 		const face = resolveSnapcompactFont(candidate);
-		if (face == null) {
-			rejected.add(ch);
-			continue;
+		if (face == null) dropped.add(ch);
+		else {
+			admitted = candidate;
+			fontId = face;
 		}
-		accepted.add(ch);
-		acceptedText = candidate;
-		fontId = face;
-	}
-	if (rejected.size === 0) {
-		// A single face resolved every scalar; the fast path above missed only
-		// because an input scalar is classified as unrenderable by `fontForText`.
-		return { text: normalized, fontId, replaced: 0, visible };
 	}
 
-	let text = "";
 	let replaced = 0;
-	for (const ch of normalized) {
-		if (rejected.has(ch)) {
-			text += RENDER_FALLBACK_GLYPH;
-			replaced++;
-		} else {
-			text += ch;
-		}
-	}
-	return { text, fontId, replaced, visible };
+	for (const ch of dropped) replaced += frequency.get(ch) ?? 0;
+	return {
+		text: applyPreparedText(normalized, dropped),
+		fontId,
+		dropped,
+		replaced,
+		visible,
+		ratio: replaced / visible,
+	};
 }
 
 /** Whether all printable text fits in one installed face, after placeholder substitution. */
@@ -1432,12 +1473,13 @@ export interface RenderabilityScan {
 	unrenderableRatio: number;
 }
 
-/** Check whether the transcript can become PNGs without falling back to text. */
+/** Check whether the transcript can become PNGs without losing more than 5% of its glyphs. */
 export function scanRenderability(text: string): RenderabilityScan {
 	const prepared = prepareRenderText(normalize(text));
-	if (prepared.visible === 0) return { isSafe: true, unrenderableRatio: 0 };
+	if (prepared.visible === 0)
+		return { isSafe: prepared.fontId != null, unrenderableRatio: prepared.fontId == null ? 1 : 0 };
 	if (prepared.fontId == null) return { isSafe: false, unrenderableRatio: 1 };
-	return { isSafe: true, unrenderableRatio: prepared.replaced / prepared.visible };
+	return { isSafe: prepared.ratio <= MAX_FALLBACK_RATIO, unrenderableRatio: prepared.ratio };
 }
 
 // ============================================================================
@@ -1697,7 +1739,9 @@ function renderedChars(text: string, shape: Shape, geo: Geometry): number {
  *  (`columns === 2`) expect one page of `\n`-joined pre-wrapped lines. */
 export async function render(text: string, shape: Shape, size: number = shape.frameSize): Promise<RenderedFrame> {
 	const prepared = prepareRenderText(text);
-	if (prepared.fontId == null) throw new Error("No installed font can render the snapcompact text");
+	if (!fitsFrameFallback(prepared) || prepared.fontId == null) {
+		throw new Error("No installed font can render the snapcompact text within the 5% fallback budget");
+	}
 	return renderWithFont(prepared.text, shape, size, prepared.fontId);
 }
 
@@ -1735,15 +1779,16 @@ export interface RenderManyOptions {
 
 /**
  * Render arbitrary text into snapcompact PNG frames as LLM image blocks
- * (first page first). Empty input, or text with no printable font at all,
- * yields no frames; individual uncovered glyphs print as `?`.
+ * (first page first). Empty input, text with no printable font, or text that
+ * would lose more than 5% of its glyphs yields no frames; uncovered glyphs
+ * within that budget print as `?`.
  */
 export async function renderMany(text: string, options?: RenderManyOptions): Promise<ImageContent[]> {
 	const shape = options?.shape ?? resolveShapeForText(text, options?.model);
 	const frameSize = options?.frameSize ?? shape.frameSize;
 	const geo = geometry(shape, frameSize);
 	const prepared = prepareRenderText(normalize(text));
-	if (!prepared.text || prepared.fontId == null) return [];
+	if (!prepared.text || !fitsFrameFallback(prepared) || prepared.fontId == null) return [];
 	const normalized = prepared.text;
 	const fontId = prepared.fontId;
 	const cap = options?.maxFrames;
@@ -1780,7 +1825,7 @@ export function frames(text: string, options?: Pick<RenderManyOptions, "shape" |
 	const shape = options?.shape ?? resolveShapeForText(text, options?.model);
 	const geo = geometry(shape, options?.frameSize ?? shape.frameSize);
 	const prepared = prepareRenderText(normalize(text));
-	if (!prepared.text || prepared.fontId == null) return 0;
+	if (!prepared.text || !fitsFrameFallback(prepared) || prepared.fontId == null) return 0;
 	const normalized = prepared.text;
 	const wideCells = usesWideCells(shape);
 	if (shape.columns === 2) return Math.ceil(wrap(normalized, geo.cols, wideCells).length / (2 * geo.rows));
@@ -2647,48 +2692,61 @@ export async function compact<TMessage = Message>(
 	});
 	await Bun.sleep(0);
 
-	const { high, includedPreviousSummary } = source;
-	const planned = withLoopPhase(COMPACT_LOOP_PHASE, () => {
-		const { archiveText } = source;
-		const prepared = prepareRenderText(archiveText);
-		const fontId = prepared.fontId;
+	const { archiveText, high, includedPreviousSummary } = source;
+	const plan = archiveText
+		? withLoopPhase(COMPACT_LOOP_PHASE, () => planArchive(archiveText, high, source.low, source.maxFrames))
+		: undefined;
+	// Only the imaged middle needs a face. Text edges and the persisted source
+	// keep every character, so a later compaction on a machine with more fonts
+	// still sees the original; `?` is applied only to the page pixels.
+	const fit =
+		plan && plan.frames.length > 0 ? prepareRenderText(plan.frames.map(frame => frame.text).join("")) : undefined;
+	const frameFit = fit && fitsFrameFallback(fit) ? fit : undefined;
+	const rendered = withLoopPhase(COMPACT_LOOP_PHASE, () => {
 		const newFrames: Promise<Frame>[] = [];
-		if (fontId == null) {
-			const layout: ArchiveLayout = {
-				frames: [],
-				textHead: archiveText,
-				textTail: "",
-				keptText: archiveText,
-				truncatedChars: 0,
-			};
-			return { layout, newFrames, dimOpen: false };
+		const textOnlyLayout = (): ArchiveLayout => ({
+			frames: [],
+			textHead: archiveText,
+			textTail: "",
+			keptText: archiveText,
+			truncatedChars: 0,
+		});
+		if (!plan) return { layout: textOnlyLayout(), newFrames, dimOpen: false };
+		if (plan.frames.length === 0) return { layout: plan, newFrames, dimOpen: false };
+		if (!frameFit || frameFit.fontId == null) {
+			return { layout: textOnlyLayout(), newFrames, dimOpen: false };
 		}
-		const layout = planArchive(prepared.text, high, source.low, source.maxFrames);
+		const fontId = frameFit.fontId;
 		// Re-render the planned frames, carrying any open dim span across every
 		// boundary: textHead → frames → textTail.
-		let dimOpen = layout.textHead.lastIndexOf(DIM_ON) > layout.textHead.lastIndexOf(DIM_OFF);
-		for (const planned of layout.frames) {
-			let pageText: string = dimOpen ? DIM_ON + planned.text : planned.text;
+		let dimOpen = plan.textHead.lastIndexOf(DIM_ON) > plan.textHead.lastIndexOf(DIM_OFF);
+		for (const frame of plan.frames) {
+			let pageText: string = dimOpen ? DIM_ON + frame.text : frame.text;
 			dimOpen = pageText.lastIndexOf(DIM_ON) > pageText.lastIndexOf(DIM_OFF);
-			if (planned.shape.stopwordDim) pageText = dimStopwords(pageText);
+			if (frame.shape.stopwordDim) pageText = dimStopwords(pageText);
 			newFrames.push(
-				renderWithFont(pageText, planned.shape, planned.shape.frameSize, fontId).then(rendered => ({
+				renderWithFont(
+					applyPreparedText(pageText, frameFit.dropped),
+					frame.shape,
+					frame.shape.frameSize,
+					fontId,
+				).then(rendered => ({
 					data: rendered.data,
 					mimeType: "image/png",
 					cols: rendered.cols,
 					rows: rendered.rows,
 					chars: rendered.chars,
-					variant: planned.shape.variant,
-					lineRepeat: planned.shape.lineRepeat,
-					...(planned.shape.columns === 2 ? { columns: 2 } : {}),
-					...(planned.shape.stopwordDim ? { stopwordDim: true } : {}),
-					...(planned.shape.imageDetail ? { detail: planned.shape.imageDetail } : {}),
+					variant: frame.shape.variant,
+					lineRepeat: frame.shape.lineRepeat,
+					...(frame.shape.columns === 2 ? { columns: 2 } : {}),
+					...(frame.shape.stopwordDim ? { stopwordDim: true } : {}),
+					...(frame.shape.imageDetail ? { detail: frame.shape.imageDetail } : {}),
 				})),
 			);
 		}
-		return { layout, newFrames, dimOpen };
+		return { layout: plan, newFrames, dimOpen };
 	});
-	const { layout, newFrames, dimOpen } = planned;
+	const { layout, newFrames, dimOpen } = rendered;
 	const truncatedChars = source.droppedChars + layout.truncatedChars;
 
 	const textHead = layout.textHead;

@@ -175,13 +175,18 @@ interface GitResult {
 
 function runGit(cwd: string, args: string[], gitBinary = "git"): GitResult {
 	try {
-		const result = Bun.spawnSync({
+		// `git` is a console program; bun-types omits `windowsHide` from
+		// `SpawnSyncOptions` though the runtime takes it. An options variable
+		// avoids an unchecked cast and a window on a console-less host.
+		const options = {
 			cmd: [gitBinary, ...args],
 			cwd,
-			stdout: "pipe",
-			stderr: "pipe",
+			stdout: "pipe" as const,
+			stderr: "pipe" as const,
 			env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
-		});
+			windowsHide: true,
+		};
+		const result = Bun.spawnSync(options);
 		return {
 			ok: result.exitCode === 0,
 			stdout: result.stdout.toString().trim(),

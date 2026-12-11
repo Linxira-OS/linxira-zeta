@@ -22,6 +22,15 @@ import {
 	writeBackendWorkspaceSetting,
 } from "../backend/setting";
 import { resolveServeAccess } from "../server/serve-access";
+import {
+	handoffBackend,
+	liveBackendTargets,
+	restartBackend,
+	selectBackendTarget,
+	type BackendTargetInfo,
+	type ControlResult,
+} from "../backend/control";
+import { fetchBackendWorkState } from "../backend/handoff";
 import { recoverBackendReplicas, type BackendReplicaRecoveryResult } from "../session/backend-replica-recovery";
 import { isPidAlive, listServeRegistrations } from "../server/serve-registry";
 import {
@@ -36,7 +45,7 @@ import {
 	type DaemonStatus,
 } from "./daemon";
 
-const ACTIONS = ["status", "on", "off", "logs"] as const;
+const ACTIONS = ["status", "on", "off", "logs", "handoff", "restart"] as const;
 type BackendAction = (typeof ACTIONS)[number];
 
 function isAction(value: string): value is BackendAction {
@@ -128,7 +137,7 @@ export default class Backend extends Command {
 
 	static args = {
 		action: Args.string({
-			description: "status (default), on, off, or logs",
+			description: "status (default), on, off, logs, handoff, or restart",
 			required: false,
 			options: ACTIONS,
 		}),
@@ -142,7 +151,12 @@ export default class Backend extends Command {
 		timeout: Flags.integer({
 			description: "Seconds `off` waits for running turns before giving up; 0 waits forever (default 0)",
 		}),
-		force: Flags.boolean({ description: "`off`: stop immediately instead of draining running turns" }),
+		force: Flags.boolean({
+			description: "`off`/`restart`: stop without draining running turns (flushes transcripts first)",
+		}),
+		"gateway-url": Flags.string({
+			description: "Target one backend by gateway URL (required when several are live)",
+		}),
 	};
 
 	async run(): Promise<void> {
@@ -291,17 +305,134 @@ export default class Backend extends Command {
 			return;
 		}
 
+		if (action === "handoff" || action === "restart") {
+			const selected = await selectBackendTarget({ url: flags["gateway-url"] });
+			if (!selected.target) {
+				process.stderr.write(chalk.red(`${selected.error ?? "No live backend found."}\n`));
+				process.exitCode = 1;
+				return;
+			}
+			const target = selected.target;
+			const result =
+				action === "handoff"
+					? await handoffBackend(target, process.cwd())
+					: await restartBackend(target, {
+							cwd: process.cwd(),
+							force: flags.force === true,
+							...(flags.timeout !== undefined && flags.timeout > 0 ? { timeoutMs: flags.timeout * 1_000 } : {}),
+						});
+			if (flags.json === true) {
+				writeJson({ action, target: summarizeTarget(target), result });
+				if (result.status !== "ok") process.exitCode = 1;
+				return;
+			}
+			printControlResult(action, target, result);
+			if (result.status !== "ok") process.exitCode = 1;
+			return;
+		}
+
 		const enabled = await readBackendEnabledSetting();
 		const workspace = await readBackendWorkspaceSetting();
 		const status = await daemonStatus();
 		const ids = await runningSessions(status.gatewayUrl);
 		const draining = await drainState(status.gatewayUrl);
 		const liveBackends = listServeRegistrations().filter(entry => isPidAlive(entry.pid)).length;
+		const targets = await liveBackendTargets();
+		const targetStates = await Promise.all(
+			targets.map(async target => ({ target, workState: await fetchBackendWorkState(target) })),
+		);
 		if (flags.json === true) {
-			writeJson({ enabled, workspace, status, runningSessions: ids, liveBackends, draining });
+			writeJson({
+				enabled,
+				workspace,
+				status,
+				runningSessions: ids,
+				liveBackends,
+				draining,
+				targets: targetStates.map(({ target, workState }) => ({
+					pid: target.identity.pid,
+					version: target.identity.version,
+					baseUrl: target.baseUrl,
+					instanceRoot: target.instanceRoot ?? null,
+					own: target.own,
+					ports: {
+						web: target.identity.webUrl ?? null,
+						gateway: target.identity.gatewayUrl ?? null,
+						stats: target.identity.statsUrl ?? null,
+					},
+					workState,
+					handoffSafe: workState?.idle === true,
+					restartSafe: workState?.idle === true,
+				})),
+			});
 			return;
 		}
 		printStatus(enabled, workspace, status, ids, liveBackends, draining);
+		for (const { target, workState } of targetStates) {
+			printTarget(target, workState);
+		}
+	}
+}
+
+function summarizeTarget(target: BackendTargetInfo): Record<string, unknown> {
+	return {
+		pid: target.identity.pid,
+		version: target.identity.version,
+		baseUrl: target.baseUrl,
+		instanceRoot: target.instanceRoot ?? null,
+		own: target.own,
+		ports: {
+			web: target.identity.webUrl ?? null,
+			gateway: target.identity.gatewayUrl ?? null,
+			stats: target.identity.statsUrl ?? null,
+		},
+	};
+}
+
+function printTarget(
+	target: BackendTargetInfo,
+	workState: { idle: boolean; reasons: string[]; liveSessions: number } | null,
+): void {
+	console.log(
+		chalk.dim(
+			`  Instance:     pid ${target.identity.pid} v${target.identity.version}${
+				target.own ? " (isolated own backend)" : ""
+			}`,
+		),
+	);
+	console.log(chalk.dim(`  Gateway:      ${target.identity.gatewayUrl ?? target.baseUrl}`));
+	console.log(chalk.dim(`  Web:          ${target.identity.webUrl ?? "(none)"}`));
+	console.log(chalk.dim(`  Stats:        ${target.identity.statsUrl ?? "(none)"}`));
+	if (target.instanceRoot) console.log(chalk.dim(`  Root:         ${target.instanceRoot}`));
+	if (workState) {
+		console.log(
+			chalk.dim(
+				`  Active work:  ${workState.reasons.length} blocker(s), ${workState.liveSessions} live session(s) — ` +
+					`${workState.idle ? "handoff/restart safe" : "busy"}`,
+			),
+		);
+	} else {
+		console.log(chalk.dim("  Active work:  unknown (work-state endpoint unavailable)"));
+	}
+}
+
+function printControlResult(action: string, target: BackendTargetInfo, result: ControlResult): void {
+	if (result.status === "ok") {
+		console.log(chalk.green(result.message));
+		return;
+	}
+	if (result.status === "busy") {
+		console.log(chalk.yellow(`${action} refused: the backend is busy.`));
+		for (const reason of result.reasons) console.log(chalk.dim(`  - ${reason}`));
+		console.log(chalk.dim(`\n  Start a side-by-side backend:  zetacode --backend-own`));
+		if (action === "restart")
+			console.log(chalk.dim("  Force now (flushes sessions first): zetacode backend restart --force"));
+		else console.log(chalk.dim("  Force restart:                zetacode backend restart --force"));
+		return;
+	}
+	process.stderr.write(chalk.red(`${result.message}\n`));
+	if (result.workState && !result.workState.idle) {
+		for (const reason of result.workState.reasons) process.stderr.write(chalk.dim(`  - ${reason}\n`));
 	}
 }
 
