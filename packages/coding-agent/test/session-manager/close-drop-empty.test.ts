@@ -260,6 +260,26 @@ describe("SessionManager close() drops empty metadata-only sessions", () => {
 		expect(await fileExists(sessionFile)).toBe(true);
 	});
 
+	it("keeps a /new boundary after a single user turn and resumes it", async () => {
+		using tempDir = TempDir.createSync("@pi-session-close-keep-new-turn-");
+		const session = SessionManager.create(tempDir.path(), tempDir.path());
+		await session.newSession();
+		session.appendMessage({ role: "user", content: "one real turn", timestamp: 1 });
+
+		const sessionFile = session.getSessionFile();
+		if (!sessionFile) throw new Error("Expected a fresh session file");
+		await session.close();
+		expect(await fileExists(sessionFile)).toBe(true);
+
+		const resumed = await SessionManager.continueRecent(tempDir.path(), tempDir.path());
+		try {
+			expect(resumed.getSessionFile()).toBe(sessionFile);
+			expect(JSON.stringify(resumed.getEntries())).toContain("one real turn");
+		} finally {
+			await resumed.close();
+		}
+	});
+
 	it("drops an unused /new boundary on close", async () => {
 		using tempDir = TempDir.createSync("@pi-session-close-drop-new-boundary-");
 		const session = SessionManager.create(tempDir.path(), tempDir.path());
