@@ -1,7 +1,5 @@
 ## [Unreleased]
 
-## [1.5.27] - 2026-12-12
-
 ### Added
 
 - `zetacode --backend-own` starts an invocation-owned backend with an isolated instance root, free loopback ports, and IM/MCP/browser-relay isolation; `zetacode backend status/handoff/restart [--force]` exposes and controls the lifecycle.
