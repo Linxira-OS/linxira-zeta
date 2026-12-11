@@ -58,6 +58,7 @@ function printStatus(
 	status: DaemonStatus,
 	runningSessions: string[],
 	liveBackends: number,
+	ownBackends: number,
 	draining: boolean | null,
 ): void {
 	console.log(enabled ? chalk.green("Backend mode: enabled") : chalk.dim("Backend mode: disabled"));
@@ -76,7 +77,10 @@ function printStatus(
 	}
 	console.log(chalk.dim(`  Log:          ${status.logPath}`));
 	if (liveBackends > 1) {
-		console.log(chalk.red(`Warning: ${liveBackends} live backends are registered; keep exactly one.`));
+		console.log(chalk.red(`Warning: ${liveBackends} default backends are registered; keep exactly one.`));
+	}
+	if (ownBackends > 0) {
+		console.log(chalk.dim(`  Owned:        ${ownBackends} isolated instance(s)`));
 	}
 }
 
@@ -336,7 +340,9 @@ export default class Backend extends Command {
 		const status = await daemonStatus();
 		const ids = await runningSessions(status.gatewayUrl);
 		const draining = await drainState(status.gatewayUrl);
-		const liveBackends = listServeRegistrations().filter(entry => isPidAlive(entry.pid)).length;
+		const liveRegistrations = listServeRegistrations().filter(entry => isPidAlive(entry.pid));
+		const liveBackends = liveRegistrations.filter(entry => entry.own !== true).length;
+		const ownBackends = liveRegistrations.filter(entry => entry.own === true).length;
 		const targets = await liveBackendTargets();
 		const targetStates = await Promise.all(
 			targets.map(async target => ({ target, workState: await fetchBackendWorkState(target) })),
@@ -348,6 +354,7 @@ export default class Backend extends Command {
 				status,
 				runningSessions: ids,
 				liveBackends,
+				ownBackends,
 				draining,
 				targets: targetStates.map(({ target, workState }) => ({
 					pid: target.identity.pid,
@@ -367,7 +374,7 @@ export default class Backend extends Command {
 			});
 			return;
 		}
-		printStatus(enabled, workspace, status, ids, liveBackends, draining);
+		printStatus(enabled, workspace, status, ids, liveBackends, ownBackends, draining);
 		for (const { target, workState } of targetStates) {
 			printTarget(target, workState);
 		}
