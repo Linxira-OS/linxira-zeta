@@ -260,6 +260,19 @@ describe("SessionManager close() drops empty metadata-only sessions", () => {
 		expect(await fileExists(sessionFile)).toBe(true);
 	});
 
+	it("drops an unused /new boundary on close", async () => {
+		using tempDir = TempDir.createSync("@pi-session-close-drop-new-boundary-");
+		const session = SessionManager.create(tempDir.path(), tempDir.path());
+		await session.newSession();
+
+		const sessionFile = session.getSessionFile();
+		if (!sessionFile) throw new Error("Expected a fresh session file");
+		expect(await fileExists(sessionFile)).toBe(true);
+
+		await session.close();
+		expect(await fileExists(sessionFile)).toBe(false);
+	});
+
 	it("keeps an explicitly ensured empty session discoverable after close", async () => {
 		using tempDir = TempDir.createSync("@pi-session-close-keep-explicit-empty-");
 		const session = SessionManager.create(tempDir.path(), tempDir.path());

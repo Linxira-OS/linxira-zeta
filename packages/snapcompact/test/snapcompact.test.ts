@@ -770,7 +770,7 @@ describe("renderMany", () => {
 		expect(snapcompact.frames(text, { shape, frameSize: TEST_FRAME_SIZE })).toBe(3);
 	});
 
-	it.skipIf(!snapcompact.scanRenderability("你").isSafe)(
+	it.skipIf(snapcompact.scanRenderability("你").unrenderableRatio !== 0)(
 		"counts wide CJK as two cells on a narrow grid and one on a full-width grid",
 		() => {
 			const bitmap = snapcompact.resolveShape(undefined, "8on16-bw"); // cols 8 (even) at 64px

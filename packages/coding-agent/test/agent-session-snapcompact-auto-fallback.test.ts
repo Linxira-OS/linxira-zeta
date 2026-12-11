@@ -328,30 +328,33 @@ describe("AgentSession auto-snapcompact local-blocker fallback", () => {
 		expect(waitSpy).toHaveBeenCalledWith(7_200_000, expect.anything());
 	});
 
-	it("uses soft compaction for a default manual pass when no face covers the transcript", async () => {
-		const harness = await createHarness(modelRegistry, {
-			activeModel: { provider: "aimlapi", id: "claude-sonnet-4-5-20250929" },
-			seedMessages: [
-				{ role: "user", content: UNRENDERABLE_SNAPCOMPACT_TEXT.repeat(10), timestamp: 1 },
-				{ role: "user", content: "Keep this turn.", timestamp: 2 },
-			],
-		});
-		session = harness.session;
-
-		expect((await session.compact()).summary).toBe("compacted");
-		expect(compactionModule.compact).toHaveBeenCalledTimes(1);
-		expect(harness.notices.some(message => message.includes("no installed font covers the whole transcript"))).toBe(
-			true,
-		);
-	});
-
-	it("downgrades to context-full when unsupported glyphs make snapcompact unsafe", async () => {
+	it("keeps a default manual pass on snapcompact when a glyph is uncovered", async () => {
 		const harness = await createHarness(modelRegistry, {
 			activeModel: { provider: "aimlapi", id: "claude-sonnet-4-5-20250929" },
 			seedMessages: [
 				{
 					role: "user",
-					content: UNRENDERABLE_SNAPCOMPACT_TEXT.repeat(10),
+					content: `${"readable history ".repeat(2000)}${UNRENDERABLE_SNAPCOMPACT_TEXT}`,
+					timestamp: 1,
+				},
+				{ role: "user", content: "Keep this turn.", timestamp: 2 },
+			],
+		});
+		session = harness.session;
+
+		expect((await session.compact()).summary).toBeDefined();
+		expect(harness.notices.some(message => message.includes("no installed font covers the whole transcript"))).toBe(
+			false,
+		);
+	});
+
+	it("keeps automatic snapcompact when a glyph is replaced with ?", async () => {
+		const harness = await createHarness(modelRegistry, {
+			activeModel: { provider: "aimlapi", id: "claude-sonnet-4-5-20250929" },
+			seedMessages: [
+				{
+					role: "user",
+					content: `${"readable history ".repeat(2000)}${UNRENDERABLE_SNAPCOMPACT_TEXT}`,
 					timestamp: Date.now(),
 				},
 			],
@@ -360,16 +363,14 @@ describe("AgentSession auto-snapcompact local-blocker fallback", () => {
 		harness.triggerThreshold();
 
 		const result = await harness.awaitCompactionEnd();
-		expect(result.action).toBe("context-full");
 		expect(result.errorMessage).toBeUndefined();
-		expect(compactionModule.compact).toHaveBeenCalled();
-		const unsupportedGlyphNotice = harness.notices.find(message =>
-			message.startsWith("snapcompact disabled: no installed font covers the whole transcript"),
-		);
-		expect(unsupportedGlyphNotice).toContain("trying the next preferred compaction method.");
+		expect(
+			harness.notices.some(message =>
+				message.startsWith("snapcompact disabled: no installed font covers the whole transcript"),
+			),
+		).toBe(false);
 		expect(harness.sessionManager.getBranch().find(entry => entry.type === "compaction")).toMatchObject({
 			type: "compaction",
-			summary: "compacted",
 		});
 	});
 });

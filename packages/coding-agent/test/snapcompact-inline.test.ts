@@ -108,16 +108,18 @@ function imageCount(context: Context): number {
 }
 
 describe("SnapcompactInlineTransformer", () => {
-	it("keeps the system prompt and tool output as text when no face covers them", async () => {
+	it("renders around an uncovered glyph instead of keeping everything as text", async () => {
 		const text = `${LARGE} \u{10FFFF}`;
 		const options = withTestShape({ renderSystemPrompt: "all", renderToolResults: true });
 		const context = { systemPrompt: [text], messages: [userMessage("go"), toolResult("call_1", text)] };
 		const model = makeModel();
 		const render = spyOn(snapcompact, "renderMany");
 		try {
-			expect(await new SnapcompactInlineTransformer(options).transform(context, model)).toBe(context);
-			expect(estimateInlineSavings({ options, model, ...context }).savedTokens).toBe(0);
-			expect(render).not.toHaveBeenCalled();
+			const transformed = await new SnapcompactInlineTransformer(options).transform(context, model);
+			expect(transformed).not.toBe(context);
+			expect(imageCount(transformed)).toBeGreaterThan(0);
+			expect(estimateInlineSavings({ options, model, ...context }).savedTokens).toBeGreaterThan(0);
+			expect(render).toHaveBeenCalled();
 		} finally {
 			render.mockRestore();
 		}
