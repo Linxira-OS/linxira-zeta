@@ -977,15 +977,18 @@ function resolveOmpPath(): string | undefined {
 
 /**
  * Parse the version a launcher reports from `zetacode --version` output
- * (`zeta/X.Y.Z`, or a prerelease such as `zeta/X.Y.Z-canary.1`).
+ * (`zetacode/X.Y.Z`, or a prerelease such as `zetacode/X.Y.Z-canary.1`).
+ * Both published bin names are accepted because the launcher may resolve
+ * through either the `zeta` or `zetacode` shim.
  *
  * The prerelease suffix is preserved so a correctly installed canary build
  * verifies as up to date instead of appearing to report a stale `X.Y.Z` and
  * being mistaken for an unreplaced launcher.
  */
 export function parseReportedVersion(output: string): string | undefined {
-	if (!output.startsWith(`${APP_NAME}/`)) return undefined;
-	return output.slice(APP_NAME.length + 1).match(/^(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/)?.[1];
+	const bin = [APP_NAME, CLI_BIN_NAME].find(name => output.startsWith(`${name}/`));
+	if (!bin) return undefined;
+	return output.slice(bin.length + 1).match(/^(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/)?.[1];
 }
 
 async function reportedVersionAtPath(binaryPath: string): Promise<string | undefined> {
