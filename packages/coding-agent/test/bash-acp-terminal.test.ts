@@ -31,6 +31,10 @@ function makeSession(bridge: ClientBridge): ToolSession {
 			"async.enabled": false,
 			"bash.autoBackground.enabled": false,
 			"bash.autoBackground.thresholdMs": 60_000,
+			// These tests exercise the opt-in ACP editor-terminal route explicitly;
+			// the default-off and Windows/TUI gates are covered in
+			// bash-client-terminal.test.ts.
+			"bash.clientTerminal": true,
 			"bashInterceptor.enabled": false,
 			"astGrep.enabled": false,
 			"astEdit.enabled": false,
@@ -64,7 +68,7 @@ afterEach(() => {
 	mock.restore();
 });
 
-describe("BashTool ACP terminal routing", () => {
+describe.skipIf(process.platform === "win32")("BashTool ACP terminal routing", () => {
 	it("emits a live terminal update but releases it before the completed result", async () => {
 		const stubText = "hello from terminal\n";
 

@@ -100,6 +100,10 @@ export interface ServeRegistration {
 	 */
 	desktopOpenSecret?: string;
 	studioPrivate?: StudioPrivateResources;
+	/** Present for an own (`--backend-own`) instance: its isolated runtime root. */
+	instanceRoot?: string;
+	/** True when the instance was started in isolated own-backend mode. */
+	own?: boolean;
 }
 
 /** Where the registry lives unless `ZETA_SERVE_REGISTRY` overrides it. */
@@ -194,6 +198,10 @@ export function parseServeRegistration(raw: unknown): ServeRegistration | null {
 				? record.desktopOpenSecret
 				: undefined,
 		...(studioPrivate ? { studioPrivate } : {}),
+		...(typeof record.instanceRoot === "string" && path.isAbsolute(record.instanceRoot)
+			? { instanceRoot: record.instanceRoot }
+			: {}),
+		...(record.own === true ? { own: true } : {}),
 	};
 }
 
@@ -230,6 +238,28 @@ export function writeServeRegistration(
 	};
 	write(file);
 	write(serveInstancePath(entry.pid, dir));
+	return entry;
+}
+
+/**
+ * Publish only this pid's per-instance record. Own backends use this so they
+ * are discoverable without rewriting the compatibility `serve.json` pointer an
+ * older running backend still owns.
+ */
+export function writeServeInstanceRegistration(
+	entry: ServeRegistration,
+	dir: string = serveInstanceDir(),
+): ServeRegistration {
+	const target = serveInstancePath(entry.pid, dir);
+	fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+	const temp = `${target}.${process.pid}.tmp`;
+	fs.writeFileSync(temp, `${JSON.stringify(entry, null, "\t")}\n`, { mode: 0o600 });
+	fs.renameSync(temp, target);
+	try {
+		fs.chmodSync(target, 0o600);
+	} catch {
+		// Windows: no POSIX modes; the user-private directory carries the ACL.
+	}
 	return entry;
 }
 

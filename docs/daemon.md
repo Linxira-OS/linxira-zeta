@@ -47,6 +47,8 @@ enable a background service.
 zetacode backend status [--json]
 zetacode backend on [--workspace <dir>]
 zetacode backend off [--timeout <seconds>] [--force]
+zetacode backend handoff [--gateway-url <url>]
+zetacode backend restart [--force] [--gateway-url <url>]
 zetacode backend logs
 ```
 
@@ -61,6 +63,45 @@ The backend runs detached, so closing the terminal that launched it does not
 stop it. Only one backend is expected; a second live registration is an error
 to clean up, not a candidate for automatic selection. `daemon start` remains a
 low-level explicit command; `backend on` is the normal switch.
+
+### Safe version handoff and restart
+
+A newer client that finds an older backend endpoint does not kill it:
+
+| Action | Behaviour |
+| --- | --- |
+| Implicit backend launch | Discovers the old backend, asks `POST /api/server/handoff` for an idle handoff; if it answers `READY`, the old process flushes sessions, releases its ports, starts the new version, and exits. If it answers `BUSY`, the client starts a same-version backend beside it (`--backend-own` semantics, free ports). |
+| `backend handoff` | Same protocol from the command line. Refuses with the exact busy reasons; never forces. |
+| `backend restart` | Idle check first. Busy → refuses and prints the reasons plus the `--force` hint. `--force` flushes transcripts, terminates only the selected pid, starts the current installed version on its ports, waits for health, and reports failure. Never touches another instance. |
+| Explicit `--attach`/`--attach-session` | Fails closed on a version mismatch; it never switches to another backend. |
+| `--backend-own` | Starts an isolated backend on free ports and a private runtime root; never discovers or reuses one. |
+
+Every decision is appended to `<config root>/run/backend-audit.jsonl`
+(`action`, pids/versions, ports, flush counts, reasons, result).
+
+`backend status` reports each live instance's pid, version, ports, isolated
+instance root (for own backends), active work blockers, and whether
+handoff/restart is safe.
+
+Handoff request rules: only a genuine loopback request is accepted; the body
+carries a nonce and the replacement argv; the old process answers `BUSY` when a
+turn, admitted submission, queued input, approval dialog, or active subagent
+exists, and `READY` otherwise. A replacement that fails to answer within the
+timeout is killed and the old process re-execs itself, so service is restored.
+
+### Supervisor and idle self-retire
+
+For a long-lived server, run `zetacode serve` (or `zetacode daemon start`) under
+the platform supervisor: a user systemd unit, a launchd agent, or a Windows
+service wrapping the installed `zetacode`. The supervisor starts the installed
+version; upgrades then use `zetacode backend handoff` (safe, idle-only) or
+`backend restart` instead of a reboot.
+
+Isolated instances (`--backend-own`, `serve --own-instance <root>`) also
+self-retire: a newer instance writes `<root>/retire.json` for older own
+instances of a different version. The old process exits only after the marker's
+TTL (default 60s) *and* when it is idle with no live session, logging the reason
+to the audit trail and keeping session files on disk.
 
 ## Installation forms and autostart
 

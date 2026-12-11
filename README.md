@@ -13,24 +13,45 @@
   <img src="https://img.shields.io/badge/native-Rust-dea584?style=flat-square&logo=rust&logoColor=white" alt="Native: Rust">
   <img src="https://img.shields.io/badge/Terminal-Apache--2.0-8B5CF6?style=flat-square" alt="Zeta Terminal: Apache-2.0">
   <a href="https://discord.gg/Tt4jpEb2xF"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Community Discord"></a>
+  <a href="https://github.com/Linxira-OS/linxira-zeta/discussions"><img src="https://img.shields.io/badge/GitHub-Discussions-181717?style=flat-square&logo=github" alt="GitHub Discussions"></a>
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a> · <a href="https://discord.gg/Tt4jpEb2xF">Community Discord</a>
+  <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a> · <a href="https://discord.gg/Tt4jpEb2xF">Community Discord</a> · <a href="https://github.com/Linxira-OS/linxira-zeta/discussions">GitHub Discussions</a>
 </p>
 
 Zeta is a **terminal-first** agent workspace. The coding agent
 ([`zetacode`](./packages/coding-agent)), the terminal IDE
 ([`zetaide`](./termide)) and **Zeta Terminal** ([`terminal/`](./terminal)) are
-the product. The older Work Studio and the shell under `desktop/` are retired from
-release; `zetacode serve` remains the headless Host behind sessions, remote
-clients, Terminal integration and a small set of high-interaction fallback
-pages (Team, Rooms, IM).
+the product. The older Work Studio and the shell under `desktop/` are **RETIRED**
+from release ([ADR-0100](./document/adr/0100-terminal-product-line-work-studio-retirement.md));
+`zetacode serve` remains the headless Host behind sessions, remote clients,
+Terminal integration and a small set of high-interaction fallback pages (Team,
+Rooms, IM).
 
 It is an **agent development environment (ADE)**, not an IDE with a chat pane:
 the session is the unit of work, and every panel is a surface the agent can use.
 Linux is the primary platform; Windows x64 is supported; macOS is not built.
 There is no Rust desktop UI.
+
+## Product status at a glance
+
+| Status | Surfaces |
+| --- | --- |
+| **OFFICIAL/IMPLEMENTED** | `zetacode` (CLI/TUI, one-shot, ACP, `serve` Host), `zetaide`, Zeta Terminal (Linux/Windows; MyGo host since 1.5.25), Vibe mode (`/vibe`) |
+| **OFFICIAL/PARTIAL** | Team mode (`/team`), Personal Harness, native TSP surface (opt-in; TUI remains default) |
+| **PLANNED** | 1.6.0 TSP polish; TIM adapter. WeCom and QQ are owner-paused, not shipped |
+| **RETIRED** | Work Studio, the Electron desktop shell, the Rust desktop/workbench (`@linxiraos/main` is not an install target) |
+
+**OFFICIAL/PARTIAL still means an official product surface, not a prototype.**
+**PLANNED** means not shipped; **RETIRED** means archived by decision and not a
+product. The current install line is **1.5.x**; 1.6.0 is owner-gated. Team Hub is the TUI
+`/team hub` plus a headless text projection, not the retired Work Studio Team
+page. The TSP SDK is **repo-only** (no npm/crates.io/PyPI/Go proxy release);
+its **upstream feature sync is PAUSED** until the owner reopens it after the
+1.6.0 TSP quality pass.
+Canonical table, missing pieces and ADR links:
+[Product and platform](./rep-docs/product.md#product-status).
 
 ## What you get
 
@@ -38,13 +59,16 @@ There is no Rust desktop UI.
 | --- | --- | --- |
 | **`zetacode`** | Agent CLI and TUI, one-shot runs, ACP, and the machine-wide Host (`serve`). | `npm i -g @linxiraos/zeta` |
 | **`zetaide`** | Rust terminal IDE (vendored TermIDE): files, search, git diff, editor, panels. | `npm i -g @linxiraos/ide` |
-| **Zeta Terminal** | The terminal product line: panes, PTYs, an embedded Chromium, and the open TSP presentation host. | [Terminal releases](https://github.com/Linxira-OS/linxira-zeta/releases) |
+| **Zeta Terminal** | The terminal product line: panes, PTYs, the MyGo host, managed browser windows, and the open TSP presentation host. | [Terminal releases](https://github.com/Linxira-OS/linxira-zeta/releases) |
 
 `zetacode` opens Agent directly and `zetaide` opens the IDE directly. The
 planned IDE sidebar connects to Zeta Code over ACP. Cross-entry page access
 uses the same workspace context ([ADR-0117](./document/adr/0117-agent-and-ide-entry-points.md)).
 
 ## Status, honestly
+
+Canonical product labels are in [Product status](#product-status-at-a-glance)
+and [Product and platform](./rep-docs/product.md#product-status).
 
 The **1.5.x line is the current install**. **1.6.0 is in preparation** and is
 owner-gated: it ships when the TSP pass is signed off, not because a date was
@@ -73,20 +97,27 @@ default.
 ## TSP SDK
 
 The protocol is implemented by our own SDK:
-[**Linxira-OS/TSP-sdk**](https://github.com/Linxira-OS/TSP-sdk) — MIT, with
+[**Linxira-OS/TSP-sdk**](https://github.com/Linxira-OS/TSP-sdk/blob/main/README.md) — MIT, with
 Rust (`tsp-sdk`), Python (`tsp-sdk`), Go (`github.com/Linxira-OS/TSP-sdk/go/tsp`)
 and TypeScript (`@linxiraos/tsp`) libraries. Zeta Terminal is its first host.
+The SDK is **repo-only**: it is not published to npm, crates.io, PyPI or the Go
+module proxy. Consume it from Git; those package names are local identifiers,
+not registry promises.
 
-The SDK tracks the open **Tern Surface Protocol** wire format. Upstream
+The SDK is wire-compatible with the open **Tern Surface Protocol**. Upstream
 ([`stencil-hq/tern-sdk`](https://github.com/stencil-hq/tern-sdk)) is the
 specification and conformance oracle, not the code we ship as the UI. Zeta
 targets **Zeta Terminal** as the product host; matching the upstream
 closed-source Tern app's private rendering, layout or extensions is explicitly
-not a requirement ([ADR-0116](./document/adr/0116-tsp-zeta-host-not-tern-parity.md)).
-SDK updates are infrequent; we periodically sync selected upstream protocol and
-feature changes and maintain Zeta's own additions in the same repository. A
-program describes its UI once; a TSP host draws it natively, and the same
-program falls back to plain text elsewhere.
+not a requirement ([ADR-0116](./document/adr/0116-tsp-zeta-host-not-tern-parity.md);
+[ADR-0109](./document/adr/0109-tsp-editor-sdk-boundary.md)).
+The fork is based on `@stencil-hq/tern` 0.2.0. **Upstream feature sync is
+PAUSED** until the owner reopens it after the 1.6.0 TSP quality pass; no
+`inline`/`inPlace` port now. Only security, data-loss or protocol-correctness
+fixes may be considered case-by-case with approval. Zeta's own TSP polish is
+separate and continues in the same repository. A program describes its UI once;
+a TSP host draws it natively, and the same program falls back to plain text
+elsewhere.
 
 ## Why this shape
 
@@ -102,12 +133,14 @@ Five choices are deliberate:
 | Choice | What it means in the product |
 | --- | --- |
 | **TSP is the presentation layer** | The agent describes a typed surface tree; Zeta Terminal hosts it and draws it natively. Outside a TSP terminal the same program falls back to plain text. There is no web renderer in the default path. |
-| **One Host, many clients** | `zetacode serve` is a machine-wide backend. CLI, TUI, ACP clients and Zeta Terminal attach to the same session and tool runtime instead of starting separate agents. |
-| **The terminal is the workspace** | Zeta Terminal combines PTYs, panes, a TSP page and an embedded Chromium. The agent browser defaults to that Chromium over loopback CDP, not a second browser process. |
+| **One Host, many clients** | `zetacode serve` is a machine-wide backend. CLI, TUI, ACP clients and Zeta Terminal attach to the same session and tool runtime instead of starting separate agents ([ADR-0125](./document/adr/0125-zetacode-host-owns-sessions.md), [ADR-0126](./document/adr/0126-acp-is-a-host-client.md)). |
+| **The terminal is the workspace** | Zeta Terminal combines PTYs, panes, a TSP page and managed browser windows on the MyGo host. Since 1.5.25 there is no bundled Chromium; browser automation stays on external Chromium over CDP ([ADR-0124](./document/adr/0124-terminal-1-5-25-mygo-host.md)). |
 | **Direct Agent and IDE entry points** | `zetacode` opens the primary Agent surface and `zetaide` opens IDE. The roadmap adds IDE editing and document viewing to Agent, and a Zeta Code ACP sidebar with access to Git and Agent Hub in IDE. [ADR-0117](./document/adr/0117-agent-and-ide-entry-points.md) |
 | **TUI first while TSP matures** | The native surface is opt-in until it is as boring as the TUI. This is a product quality decision, not an admission that TSP is the wrong direction. |
 
-The runtime is forked at OMP **v19.3.0**. Zeta owns the presentation layer and TSP host.
+The runtime is forked at OMP **v19.3.0**
+([ADR-0108](./document/adr/0108-omp-19-3-product-fork.md)). Zeta owns the
+presentation layer and TSP host.
 
 ## Collaboration and planning
 
@@ -139,7 +172,7 @@ progress.
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/collaboration.en.dark.svg">
-  <img src="./assets/readme/collaboration.en.light.svg" width="960" alt="Collaboration: one user, Super/Repo/Main rooms, main agents and residents, one-repo Team, and IM bindings.">
+  <img src="./assets/readme/collaboration.en.light.svg" width="960" alt="Collaboration: one user, Super/Repo/Main rooms, peer main agents, Team workers and rooms, and IM bindings.">
 </picture>
 </p>
 
@@ -147,10 +180,15 @@ progress.
   messages do not auto-forward between rooms. Super rooms federate main agents
   across repositories, repo rooms stay inside one repository, and main rooms
   hold one main agent plus explicitly promoted residents.
-- **Team** is the single-repository `Lead + direct teammates` shape; teammates
-  are continuable subagents. The active Team hub reads the Team and mains room
-  projections, showing workers, lifecycle and ordered history. Fan-out stays in
-  `task`/`workpool`; a room only chooses recipients and order.
+- **Team** is **OFFICIAL/PARTIAL**: a project main session plus direct Vibe
+  workers, with durable `team`/`mains` rooms and no PM/Leader reporting line
+  ([ADR-0112](./document/adr/0112-peer-main-sessions-no-pm-leader.md)). Worker
+  roles are durable module roles ([ADR-0127](./document/adr/0127-vibe-roles-are-durable.md),
+  [ADR-0128](./document/adr/0128-team-projects-modules-and-role-catalog.md)).
+  The Team Hub is the TUI `/team hub` plus a headless text projection; the
+  Work Studio Team page is **RETIRED**
+  ([ADR-0100](./document/adr/0100-terminal-product-line-work-studio-retirement.md)).
+  Fan-out stays in `task`/`workpool`; a room only chooses recipients and order.
 - **IM** binds a platform chat to a session through an Agent Profile and target.
   Bindings are `answer`, `mention` or `observe`; sharing a session across
   entries is explicit, and the conversation picker uses names, not internal IDs.
@@ -221,7 +259,7 @@ three minutes, and never silently enabled by a package install.
 | `zetacode` | `@linxiraos/zeta` | Coding agent CLI; `serve` is the headless Host |
 | `zeta` | `@linxiraos/zeta` | Local-first alias; bare launch stays standalone |
 | `zetaide` | `@linxiraos/ide` | Terminal IDE (TermIDE, vendored Rust) |
-| Zeta Terminal | `terminal/` | Terminal product line (Wave fork, TSP) |
+| Zeta Terminal | `terminal/` | Terminal product line (Wave fork, MyGo host, TSP) |
 
 <details>
 <summary><strong>npm package map</strong></summary>
@@ -245,13 +283,16 @@ three minutes, and never silently enabled by a package install.
 | `@linxiraos/pi-wire` | Wire protocol and TSP types |
 
 The public package set is the workspace line above. `@linxiraos/main` is the
-paused workbench launcher and is not a product install target today.
+**RETIRED/PAUSED** legacy workbench launcher and is not a product install
+target.
 
 </details>
 
 ## What 1.6.0 is for
 
-1.6.0 is the **TSP quality pass**, not a second product line. The work is:
+The published 1.6.0 gate is the **TSP quality pass**, not a second product
+line. The broader 1.6.0 scope remains owner-gated and unresolved in the
+roadmap; the work in this gate is:
 
 - finish the native surface's interaction details (focus, split/narrow layout,
   close/drag affordances) until it no longer needs special handling;
@@ -327,6 +368,11 @@ Report vulnerabilities through the private advisory described in
 ([简体中文](./.github/SECURITY.zh-CN.md)), never a public issue or pull request.
 The advisory form is
 <https://github.com/Linxira-OS/linxira-zeta/security/advisories/new>.
+
+For questions, ideas and general community discussion, use
+[GitHub Discussions](https://github.com/Linxira-OS/linxira-zeta/discussions).
+Maintainer replies in Discussions may be slower than on Issues; report bugs and
+regressions through [Issues](https://github.com/Linxira-OS/linxira-zeta/issues).
 
 ## Upstream fork point
 

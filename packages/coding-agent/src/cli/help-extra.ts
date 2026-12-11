@@ -102,6 +102,15 @@ ${renderBuiltinTools("optional")}
   Browser and computer use run inside eval: toggle with the browser.enabled
   (default on) and computer.enabled (default off) settings.
 
+${chalk.bold("Backend Options:")}
+  --standalone              Pure local process; never discovers or starts a backend
+  --attach                  Attach to this workspace's backend (fails if missing/ambiguous)
+  --attach-session <id>     Attach to one backend session id
+  --backend-url <url>       Pin one backend gateway URL for --attach/--backend
+  --backend-own             Start an isolated backend this CLI owns: free ports,
+                            ~/.zeta/instances/<id>, IM/MCP/browser integrations off,
+                            loopback only; cleaned up on exit
+
 ${chalk.bold("Plugin Options:")}
   --plugin-dir <path>        Load plugin from directory (repeatable)
 

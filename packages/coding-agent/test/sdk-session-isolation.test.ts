@@ -535,6 +535,112 @@ describe("createAgentSession session storage isolation", () => {
 		});
 	});
 
+	it("restores a persisted tool-argument placeholder on resume with secrets disabled", async () => {
+		await withClearedSecretEnv(async () => {
+			await withTempConfigRoot(async () => {
+				const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), `pi-sdk-session-secrets-off-${Snowflake.next()}-`));
+				tempDirs.push(tempDir);
+				const cwd = path.join(tempDir, "project");
+				const agentDir = path.join(tempDir, "agent");
+				const configuredSecret = "resume-secret-token-123456";
+				fs.mkdirSync(path.join(cwd, ".zeta"), { recursive: true });
+				fs.writeFileSync(path.join(cwd, ".zeta", "secrets.yml"), `- type: plain\n  content: ${configuredSecret}\n`);
+
+				const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+				if (!model) throw new Error("Expected anthropic model");
+
+				const obfuscator = new secrets.SecretObfuscator(
+					[{ type: "plain", content: configuredSecret }],
+					await secrets.getSecretPlaceholderKey(agentDir),
+				);
+				const placeholder = obfuscator.obfuscate(`token ${configuredSecret}`);
+				expect(placeholder).toContain("$$");
+				const initialManager = SessionManager.create(cwd, path.join(agentDir, "sessions"));
+				initialManager.appendMessage({ role: "user", content: "read the config", timestamp: Date.now() });
+				initialManager.appendMessage({
+					role: "assistant",
+					content: [
+						{
+							type: "toolCall",
+							id: "call_resume_1",
+							name: "read",
+							arguments: { path: placeholder },
+						},
+					],
+					api: model.api,
+					provider: model.provider,
+					model: model.id,
+					usage: {
+						input: 0,
+						output: 0,
+						cacheRead: 0,
+						cacheWrite: 0,
+						totalTokens: 0,
+						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+					},
+					stopReason: "toolUse",
+					timestamp: Date.now(),
+				});
+				initialManager.appendMessage({
+					role: "toolResult",
+					toolCallId: "call_resume_1",
+					toolName: "read",
+					content: [{ type: "text", text: "config read" }],
+					isError: false,
+					timestamp: Date.now(),
+				});
+				await initialManager.ensureOnDisk();
+				await initialManager.flush();
+				const sessionFile = initialManager.getSessionFile();
+				if (!sessionFile) throw new Error("Expected persisted session file");
+				await initialManager.close();
+
+				const resumedManager = await SessionManager.open(sessionFile, path.dirname(sessionFile));
+				const { session } = await createAgentSession({
+					cwd,
+					agentDir,
+					modelRegistry: sharedModelRegistry,
+					sessionManager: resumedManager,
+					model,
+					settings: Settings.isolated({ "secrets.enabled": false }),
+					disableExtensionDiscovery: true,
+					skills: [],
+					contextFiles: [],
+					promptTemplates: [],
+					slashCommands: [],
+					enableMCP: false,
+					enableLsp: false,
+				});
+				try {
+					// The obfuscator exists while disabled, but outbound text stays unredacted.
+					expect(session.obfuscator).toBeDefined();
+					expect(session.obfuscator?.obfuscates()).toBe(false);
+					expect(session.obfuscator?.obfuscate(configuredSecret)).toBe(configuredSecret);
+					// The persisted placeholder is reversible even while redaction is off.
+					expect(session.obfuscator?.deobfuscate(placeholder)).toBe(`token ${configuredSecret}`);
+					// The SDK applies the same deobfuscation to the resumed tool call,
+					// so the tool receives the restored argument rather than the token.
+					const restored = secrets.deobfuscateSessionContext(
+						resumedManager.buildSessionContext(),
+						session.obfuscator,
+					);
+					const message = restored.messages.find(
+						(candidate): candidate is AssistantMessage =>
+							candidate.role === "assistant" &&
+							candidate.content.some(block => block.type === "toolCall" && block.id === "call_resume_1"),
+					);
+					if (!message) throw new Error("Expected the persisted tool call");
+					const toolCall = message.content.find(block => block.type === "toolCall");
+					expect(toolCall).toMatchObject({
+						arguments: { path: `token ${configuredSecret}` },
+					});
+				} finally {
+					await session.dispose();
+				}
+			});
+		});
+	});
+
 	it("creates the placeholder key only when an obfuscate-mode secret is configured", async () => {
 		await withClearedSecretEnv(async () => {
 			const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), `pi-sdk-secrets-key-${Snowflake.next()}-`));

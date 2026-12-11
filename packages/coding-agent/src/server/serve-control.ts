@@ -48,3 +48,53 @@ export function requestServeRestart(): { accepted: boolean; reason?: string } {
 	timer.unref?.();
 	return { accepted: true };
 }
+
+// ---------------------------------------------------------------------------
+// Version handoff
+// ---------------------------------------------------------------------------
+
+/** Body a newer client posts to `/api/server/handoff`. */
+export interface ServeHandoffRequest {
+	/** Caller-generated id echoed in the audit trail and the response. */
+	nonce: string;
+	/** Full argv of the replacement `serve` process (absolute executable first). */
+	command: string[];
+	cwd?: string;
+	/** Budget for the replacement to answer its identity. */
+	timeoutMs?: number;
+}
+
+export type ServeHandoffReply =
+	| { status: "ready"; nonce: string }
+	| { status: "busy"; nonce: string; reasons: string[] }
+	| { status: "unavailable"; nonce: string; reason: string };
+
+export type ServeHandoffHandler = (
+	request: ServeHandoffRequest,
+) => Promise<{ status: "ready" | "busy"; reasons?: string[] }>;
+
+let handoffHandler: ServeHandoffHandler | null = null;
+
+/** Install the current serve process's handoff action. */
+export function registerServeHandoffHandler(handler: ServeHandoffHandler | null): void {
+	handoffHandler = handler;
+}
+
+/** Whether this process participates in version handoff. */
+export function canHandoffServe(): boolean {
+	return handoffHandler !== null;
+}
+
+/**
+ * Decide immediately (busy answers must reach the client before anything is
+ * torn down), then run an accepted handoff in the background so the HTTP
+ * response can flush first.
+ */
+export async function requestServeHandoff(request: ServeHandoffRequest): Promise<ServeHandoffReply> {
+	const handler = handoffHandler;
+	if (!handler)
+		return { status: "unavailable", nonce: request.nonce, reason: "handoff is not supported by this backend" };
+	const decision = await handler(request);
+	if (decision.status === "busy") return { status: "busy", nonce: request.nonce, reasons: decision.reasons ?? [] };
+	return { status: "ready", nonce: request.nonce };
+}

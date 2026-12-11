@@ -9,6 +9,8 @@ import { EditTool, magicEditSchema } from "@linxiraos/zeta/edit";
 import { applyDescribedChange, parseMagicInput } from "@linxiraos/zeta/edit/magic";
 import { applyReplace, readBufferLines } from "@linxiraos/zeta/edit/magic-tools";
 import { fileViews } from "@linxiraos/zeta/edit/magic-view";
+import type { ModelUsageEntry } from "@linxiraos/zeta/session/session-entries";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import type { ToolSession } from "@linxiraos/zeta/tools";
 import { initWorktreeFixture } from "./helpers/git-worktree";
 import { TempDir } from "@linxiraos/pi-utils";
@@ -494,7 +496,11 @@ describe("edit tool in magic mode", () => {
 	});
 
 	/** A session in `magic` mode whose apply model answers each completion turn through `respond`. */
-	function magicTool(cwd: string, respond: (messages: Message[], tools: Tool[] | undefined) => AssistantMessage) {
+	function magicTool(
+		cwd: string,
+		respond: (messages: Message[], tools: Tool[] | undefined) => AssistantMessage,
+		extra: Partial<ToolSession> = {},
+	) {
 		const settings = Settings.isolated({ "edit.mode": "magic" });
 		settings.setModelRole("smol", "llama.cpp/apply-model");
 		const session = makeSession(cwd, settings, {
@@ -503,6 +509,7 @@ describe("edit tool in magic mode", () => {
 				getApiKey: async () => "test-key",
 				resolver: () => async () => "test-key",
 			} as unknown as ModelRegistry,
+			...extra,
 		});
 		const calls: Array<{ messages: Message[]; tools: Tool[] | undefined }> = [];
 		vi.spyOn(ai, "completeSimple").mockImplementation((_model, context) => {
@@ -532,6 +539,46 @@ describe("edit tool in magic mode", () => {
 		expect(await Bun.file(file).text()).toBe(SOURCE.replace("return sum;", "return sum + 1;"));
 		expect(result.isError).toBeFalsy();
 		expect(result.details?.diff).toContain("return sum + 1;");
+	});
+
+	it("journals magic-edit usage without the prompt or reply file text", async () => {
+		using tempDir = TempDir.createSync("@omp-magic-edit-journal-");
+		const file = path.join(tempDir.path(), "sample.ts");
+		await Bun.write(file, SOURCE);
+		const sessionManager = SessionManager.inMemory();
+		let turn = 0;
+		const { tool } = magicTool(
+			tempDir.path(),
+			() => {
+				turn += 1;
+				const message =
+					turn === 1
+						? toolMsg([
+								{
+									name: "replace",
+									arguments: { old_string: "return sum;", new_string: "return sum + 1;" },
+								},
+							])
+						: textMsg("DONE");
+				message.usage.totalTokens = turn === 1 ? 11 : 7;
+				message.usage.cost.total = turn === 1 ? 0.01 : 0.02;
+				return message;
+			},
+			{ sessionManager },
+		);
+
+		await tool.execute("call", { input: "# sample.ts\n- Make total return sum + 1." });
+
+		const journaled = sessionManager
+			.getEntries()
+			.filter((entry): entry is ModelUsageEntry => entry.type === "model_usage" && entry.purpose === "magic-edit");
+		expect(journaled).toHaveLength(2);
+		expect(journaled.map(entry => entry.usage.totalTokens)).toEqual([11, 7]);
+		expect(journaled.every(entry => entry.completion === undefined)).toBe(true);
+		const journaledText = JSON.stringify(journaled);
+		expect(journaledText).not.toContain("let sum = 0;");
+		expect(journaledText).not.toContain("Make total return sum + 1.");
+		expect(journaledText).not.toContain("return sum + 1;");
 	});
 
 	it("edits an oversized file through search even when the description names no lines", async () => {

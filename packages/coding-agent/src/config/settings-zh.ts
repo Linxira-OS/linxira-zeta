@@ -1467,6 +1467,11 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		label: "允许复合命令",
 		description: "按命令逐段评估字面量 && 链；未匹配的段沿用常规 bash 审批策略与模式",
 	},
+	"bash.clientTerminal": {
+		label: "使用编辑器终端",
+		description:
+			"在 ACP 编辑器的终端中运行前台 bash 调用，而不是嵌入式 shell。默认关闭：运行 shell 永远不会创建或聚焦编辑器终端。启用后终端焦点交给编辑器；Windows 始终使用嵌入式引擎，TUI 会话永不走此路径",
+	},
 	"bash.patterns": {
 		label: "Bash 审批模式",
 		description: "有序的 bash 命令审批规则。每个条目包含 match 和 approval 字段；仅支持 '*' 通配符。",

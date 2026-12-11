@@ -57,12 +57,41 @@ zetacode attach --list    # sessions across repositories: id, cwd @ branch, age,
 zetacode attach <id>      # plain terminal client for one session
 zetacode --attach-session <id>   # full TUI on that session
 zetacode --backend-url http://127.0.0.1:43143   # pin one backend
+zetacode --backend-own    # isolated backend owned by this launch (see below)
 ```
 
 `--attach`/`--backend` never fall back to a local session: if no backend is
 reachable, the client exits with a diagnostic. With multiple live backends,
 pass `--backend-url` or `--attach-session`; the client refuses to pick one
 silently.
+
+### Isolated backends (`--backend-own`)
+
+`--backend-own` starts a backend that this invocation owns and never reuses an
+existing host — including one of another version:
+
+```bash
+zetacode --backend-own            # TUI on a fresh, isolated backend
+```
+
+Each instance gets:
+
+- three freshly allocated loopback ports (`--web-port`, `--gateway-port`,
+  `--stats-port`), so an older backend keeps its ports and pid untouched;
+- its own runtime root `~/.zeta/instances/<id>/` holding `agent/` (sessions,
+  auth/state/cache), `meta.json`, and `serve.log`; the shared `serve.json`
+  pointer is never rewritten — only the per-pid `serve/<pid>.json` record is
+  published, marked `own: true` with its `instanceRoot`;
+- IM channel adapters hard off (`--no-channels`), the daemon-shared MCP pool
+  off (`ZETA_MCP_SHARED=0`), and the browser relay/CDP disabled — no second
+  bot, no shared MCP process, no relay port;
+- a loopback-only web bind (`--host 127.0.0.1`).
+
+The child is stopped when the CLI exits and its own registry record removed.
+Session files stay under the instance root; dead roots are garbage-collected
+after seven days. Because the root is isolated, credentials stored in the
+machine-wide `agent.db` are not visible to it — export provider keys in the
+environment, or log in through that instance's web UI.
 
 ## Model configuration
 

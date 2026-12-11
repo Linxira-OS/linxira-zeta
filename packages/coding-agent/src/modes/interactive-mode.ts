@@ -4600,6 +4600,27 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 	}
 
+	/** A plan that is fully closed: history, not current work. */
+	#isCompletedPlan(): boolean {
+		const phases = this.todoPhases.filter(phase => phase.tasks.length > 0);
+		return phases.length > 0 && phases.every(phase => phase.tasks.every(isClosedTodo));
+	}
+
+	/** A focused non-main completed plan: do not present it as current work. */
+	#isForeignCompletedPlan(owner: AgentViewSession | undefined): boolean {
+		return owner !== undefined && owner !== this.session && this.#isCompletedPlan();
+	}
+
+	/** Owner shown next to TODO only when it is not the main session. */
+	#todoOwnerLabel(): string | undefined {
+		const owner = this.#todoPhasesOwner;
+		if (!owner || owner === this.session) return undefined;
+		const name = owner.sessionManager.getSessionName()?.trim();
+		const id = owner.sessionManager.getSessionId();
+		const short = id.length > 8 ? id.slice(0, 8) : id;
+		return name ? `${name} · ${short}` : `session ${short}`;
+	}
+
 	/** Feed the todo HUD: the plan, its expansion, dismissal, the short-terminal fold and the subagents at work. */
 	#renderTodoList(): void {
 		const descriptions = this.#getActiveSubagentDescriptions();
@@ -4610,6 +4631,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			todo.expanded.set(this.todoExpanded);
 			todo.hidden.set(this.#todoHudHidden);
 			todo.descriptions.set(descriptions);
+			todo.ownerLabel.set(this.#todoOwnerLabel());
 		});
 		// Collapsed transcript todo cards light the pending tasks the running subagents work on.
 		setActiveTodoDescriptions(descriptions);
@@ -4620,6 +4642,15 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.todoPhases = source.getTodoPhases();
 		this.#todoPhasesOwner = source;
 		this.#syncTodoHudState(source);
+		// A plan loaded from history (startup or focus switch) that is already
+		// fully closed is not the current plan. Hide it immediately instead of
+		// waiting for the auto-clear delay; an explicit persisted reveal still
+		// wins, and `/todo expand` can reveal it again.
+		const persisted = getTodoHudVisibility(source.sessionManager.getBranch(), this.todoPhases);
+		if (this.#isCompletedPlan() && persisted !== "revealed") {
+			this.#cancelTodoAutoClearTimer();
+			this.#todoHudHidden = true;
+		}
 		this.#renderTodoList();
 	}
 
@@ -9231,7 +9262,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#renderTodoList();
 	}
 
-	setTodos(todos: TodoItem[] | TodoPhase[]): void {
+	setTodos(todos: TodoItem[] | TodoPhase[], owner: AgentViewSession = this.viewSession): void {
 		if (todos.length > 0 && "tasks" in todos[0]) {
 			this.todoPhases = todos as TodoPhase[];
 		} else {
@@ -9242,8 +9273,12 @@ export class InteractiveMode implements InteractiveModeContext {
 				},
 			];
 		}
-		this.#todoPhasesOwner = this.viewSession;
-		this.#syncTodoHudState(this.viewSession);
+		this.#todoPhasesOwner = owner;
+		this.#syncTodoHudState(owner);
+		if (this.#isForeignCompletedPlan(owner)) {
+			this.#cancelTodoAutoClearTimer();
+			this.#todoHudHidden = true;
+		}
 		this.#renderTodoList();
 	}
 

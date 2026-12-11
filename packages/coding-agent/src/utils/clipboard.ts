@@ -40,6 +40,9 @@ async function spawnCapture(
 		stderr: "pipe",
 		stdin: options.input !== undefined ? Buffer.from(options.input) : "ignore",
 		...(options.env ? { env: options.env } : {}),
+		// Clipboard helpers are console programs on Windows/WSL interop
+		// (PowerShell): never give a console-less host a console window.
+		windowsHide: true,
 	});
 	let timedOut = false;
 	const timer = setTimeout(() => {
@@ -240,6 +243,9 @@ async function readImageViaPowerShell(): Promise<ClipboardImage | null> {
 				stdout: "pipe",
 				stderr: "ignore",
 				stdin: "ignore",
+				// PowerShell is a console program: a TUI/ACP host without a
+				// console must not get a window for a clipboard read.
+				windowsHide: true,
 			},
 		);
 		const timer = setTimeout(() => proc.kill(), POWERSHELL_TIMEOUT_MS);
@@ -298,6 +304,7 @@ async function readTextViaPowerShell(): Promise<string | null> {
 			stdout: "pipe",
 			stderr: "ignore",
 			stdin: "ignore",
+			windowsHide: true,
 		});
 		const timer = setTimeout(() => proc.kill(), POWERSHELL_TIMEOUT_MS);
 		let stdout = "";

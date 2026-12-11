@@ -7,6 +7,12 @@
  * file-backed URL schemes its command may name are mounted by the script it
  * sources first ({@link shellMounts}): `local://` (spills included),
  * `skill://` and `attachment://`. Every other scheme is missing there.
+ *
+ * Whatever starts this command line keeps it windowless: a PTY session runs it
+ * on a ConPTY pseudoconsole (a hidden console host, never a window), and a pipe
+ * session's process is created hidden (`CREATE_NO_WINDOW`/`windowsHide`). A
+ * shell process without a console passes that on to its externals (see
+ * `crates/shell/src/sys/spawn/windows.rs`).
  */
 import * as fs from "node:fs/promises";
 import type { ToolTier } from "@linxiraos/pi-agent-core";

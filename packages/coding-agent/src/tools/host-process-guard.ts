@@ -951,7 +951,17 @@ interface ProcessRow {
 
 function runSnapshotCommand(argv: readonly string[]): string | null {
 	try {
-		const result = Bun.spawnSync(argv as string[], { stdout: "pipe", stderr: "ignore", timeout: 5000 });
+		// The Windows fallback is PowerShell/CIM, a console program: hide it so
+		// a TUI/ACP host does not flash a window while guarding a bash call.
+		// bun-types omits `windowsHide` from `SpawnSyncOptions`; an options
+		// variable keeps the runtime flag without an unchecked cast.
+		const options = {
+			stdout: "pipe" as const,
+			stderr: "ignore" as const,
+			timeout: 5000,
+			windowsHide: true,
+		};
+		const result = Bun.spawnSync(argv as string[], options);
 		return result.exitCode === 0 ? result.stdout.toString("utf8") : null;
 	} catch {
 		return null;

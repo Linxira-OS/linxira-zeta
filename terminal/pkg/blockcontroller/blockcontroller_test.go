@@ -4,9 +4,11 @@
 package blockcontroller
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/wavetermdev/waveterm/pkg/util/shellutil"
+	"github.com/wavetermdev/waveterm/pkg/waveobj"
 )
 
 func TestSwapTokenEnvMatchesWaveshellEnv(t *testing.T) {
@@ -19,6 +21,36 @@ func TestSwapTokenEnvMatchesWaveshellEnv(t *testing.T) {
 	}
 	if got, ok := tokenEnv["TERM"]; ok {
 		t.Errorf("swap token must not set TERM, got %q", got)
+	}
+}
+
+func TestCreateCmdStrAndOptsDirectArgv(t *testing.T) {
+	meta := waveobj.MetaMapType{
+		waveobj.MetaKey_Cmd:      "zetacode",
+		waveobj.MetaKey_CmdShell: false,
+		waveobj.MetaKey_CmdArgs:  []any{"--standalone", "a b"},
+	}
+	_, opts, err := createCmdStrAndOpts("test-block", meta, "local")
+	if err != nil {
+		t.Fatalf("createCmdStrAndOpts: %v", err)
+	}
+	want := []string{"zetacode", "--standalone", "a b"}
+	if !reflect.DeepEqual(opts.Argv, want) {
+		t.Fatalf("Argv = %#v, want %#v", opts.Argv, want)
+	}
+}
+
+func TestCreateCmdStrAndOptsShellHasNoArgv(t *testing.T) {
+	meta := waveobj.MetaMapType{
+		waveobj.MetaKey_Cmd:      "echo hi",
+		waveobj.MetaKey_CmdShell: true,
+	}
+	_, opts, err := createCmdStrAndOpts("test-block", meta, "local")
+	if err != nil {
+		t.Fatalf("createCmdStrAndOpts: %v", err)
+	}
+	if len(opts.Argv) != 0 {
+		t.Fatalf("Argv = %#v, want empty for shell command", opts.Argv)
 	}
 }
 

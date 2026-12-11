@@ -1,9 +1,10 @@
+import { ZETA_STATS_PORT } from "@linxiraos/pi-utils";
 import * as stats from "@linxiraos/pi-stats";
 import { currentLanguage } from "../../i18n";
 import * as openUtils from "../../utils/open";
 
-/** Match the `zetacode stats` command's standalone dashboard default. */
-export const DEFAULT_STATS_DASHBOARD_PORT = 3847;
+/** Canonical Zeta stats dashboard port; `zetacode stats` and `/stats` share it. */
+export const DEFAULT_STATS_DASHBOARD_PORT = ZETA_STATS_PORT;
 
 interface StatsDashboardServer {
 	hostname: string;

@@ -1,5 +1,16 @@
 ## [Unreleased]
 
+### Added
+
+- `zetacode --backend-own` starts an invocation-owned backend with an isolated instance root, free loopback ports, and IM/MCP/browser-relay isolation; `zetacode backend status/handoff/restart [--force]` exposes and controls the lifecycle.
+- A different-version backend is no longer an unconditional attach failure: an idle backend can hand off in place, while busy work starts a side-by-side instance and leaves the old one running.
+
+### Fixed
+
+- Snapcompact enforces the upstream 5% glyph-fallback budget and preserves the original archive source; a transcript that would lose more than 5% of its visible characters to `?` advances to the next compaction method instead of producing a degraded image archive.
+- The TODO HUD now identifies a focused owner, hides completed history on attach/startup, drops a fully closed plan that predates the latest compaction, and no longer leaves a completed plan in the sidebar.
+- Agent/TSP blocks can direct-spawn a native guest instead of wrapping it in a pane shell, so Nu, PowerShell 7, and Git Bash deliver TSP frames without shell-specific patches.
+
 ## [1.5.26] - 2026-12-11
 
 ### Fixed

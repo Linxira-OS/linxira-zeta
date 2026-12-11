@@ -32,6 +32,11 @@ export async function runShellProcess(args: readonly string[]): Promise<never> {
 		process.stderr.write("zeta: malformed shell process arguments\n");
 		process.exit(2);
 	}
+	// `process: true` keeps externals in this process's console session. When
+	// this worker was started without a console (pipe units, hidden tests),
+	// the native spawner passes `CREATE_NO_WINDOW` to every external instead of
+	// letting Windows allocate a visible console; on a ConPTY the pseudoconsole
+	// is already windowless.
 	const shell = new Shell({
 		process: true,
 		// A relaunch may outlive the script its first start was given.

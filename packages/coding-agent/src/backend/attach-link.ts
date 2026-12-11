@@ -48,6 +48,18 @@ interface PendingDialog {
 	abort: AbortController;
 }
 
+/** Whether a replicated entry can change the todo projection. */
+function isTodoSessionEntry(entry: SessionEntry): boolean {
+	if (entry.type === "custom") {
+		return entry.customType === "user_todo_edit" || entry.customType === "todo_hud_state";
+	}
+	if (entry.type === "message") {
+		const message = entry.message;
+		return message.role === "toolResult" && message.toolName === "todo" && message.isError !== true;
+	}
+	return false;
+}
+
 /** Replica ids currently leased by this process, used to keep the sweep from deleting a live mirror. */
 const ATTACH_ACTIVE_REPLICA_IDS = new Set<string>();
 
@@ -249,8 +261,11 @@ export class BackendAttachLink {
 			this.#ctx.resetObserverRegistry();
 			this.#ctx.statusLine.refresh();
 			await this.#ctx.renderInitialMessages({ clearTerminalHistory: true });
-			await this.#ctx.reloadTodos();
 		}
+		// The replica's tracker can already hold the backend's todo state while
+		// the HUD projection still holds the previous view. Attach must refresh
+		// both, not only the switching path.
+		await this.#ctx.reloadTodos();
 		if (this.#closed) {
 			await events.return(undefined);
 			return;
@@ -1042,12 +1057,14 @@ export class BackendAttachLink {
 				if (!isRecord(entry) || typeof entry.id !== "string") return;
 				if (this.#knownEntryIds.has(entry.id)) return;
 				this.#knownEntryIds.add(entry.id);
-				this.#ctx.sessionManager.ingestReplicatedEntry(entry as unknown as SessionEntry);
+				const sessionEntry = entry as unknown as SessionEntry;
+				this.#ctx.sessionManager.ingestReplicatedEntry(sessionEntry);
 				if (entry.type === "message" && isRecord(entry.message)) {
 					// A durable backend write carries the runtime AgentMessage shape.
 					const message = entry.message as unknown as SessionMessageEntry["message"];
 					this.#ctx.session.agent.replaceMessages([...this.#ctx.session.messages, message]);
 				}
+				if (isTodoSessionEntry(sessionEntry)) await this.#ctx.reloadTodos();
 				return;
 			}
 			case "extension_ui_request":
@@ -1338,6 +1355,7 @@ export class BackendAttachLink {
 				}
 				if (Array.isArray(state.todoPhases)) {
 					session.setTodoPhases(state.todoPhases as never);
+					await this.#ctx.reloadTodos();
 				}
 				this.#applyQueue(state.queuedMessages);
 				this.#ctx.setGuidedGoalInterviewActive?.(state.guidedGoalInterview === true);

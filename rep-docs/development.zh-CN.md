@@ -3,7 +3,9 @@
 [English](development.md) · **简体中文**
 
 本页说明仓库布局、文档树、开发命令与实测覆盖率基线。产品行为与受支持平台见
-[产品与平台](product.zh-CN.md)；维护与上游政策见[维护与归属](ownership.zh-CN.md)。
+[产品与平台](product.zh-CN.md)；权威产品状态标签见
+[产品状态](product.zh-CN.md#产品状态)；维护与上游政策见
+[维护与归属](ownership.zh-CN.md)。
 
 ## 分层
 
@@ -16,20 +18,21 @@ HTTP 网关是适配器，不是中枢——它存在是为了让浏览器能和
 | 核心运行时 | `packages/coding-agent/src/`（以及 `packages/agent`、`packages/ai`、`packages/tui`、`packages/channels`、`packages/stats`） | 会话、工具、扩展/插件、记忆、技能、IRC/mesh。进程内运行；无 HTTP、无 UI。 |
 | Host | `packages/coding-agent/src/server/`（`zeta-server.ts`）、`packages/coding-agent/src/channels/` | 把会话接到工作区、IM 频道、路由器、配置与默认工作区。这里不服务 HTTP。 |
 | 前端 | `retired/web-app/`（归档的 Work Studio，浏览器）、`packages/coding-agent/src/commands/`（CLI/TUI）、`termide/`（`zetaide`） | 每个都是 Host 的客户端。IM bot 也是前端。 |
-| HTTP 适配器 | `packages/coding-agent/src/server/web-gateway/` | Host 之上的 REST/SSE/WS。`zetacode serve` 启动它；浏览器 UI 与远程客户端消费它。 |
+| HTTP 适配器 | `packages/coding-agent/src/server/web-gateway/` | Host 之上的 REST/SSE/WS。`zetacode serve` 启动它；远程客户端与范围受控兜底页面消费它。通用浏览器 UI 已退役。 |
 
 ## 仓库地图
 
 | 路径 | 内容 |
 | --- | --- |
 | `packages/` | 已发布的运行时包（`@linxiraos/*`）：coding-agent、ai、agent、tui、catalog、stats、channels、wire、mnemopi、natives、utils、omptype、browser-relay。 |
-| `main/` | 暂停的 Rust 线，独立 Cargo workspace：TUI（`crates/zeta-main`）、egui GUI（`crates/zetawork-gui`）、`crates/sysmon`。不是产品面；release 不构建它。 |
+| `retired/zetawork/` | **RETIRED/PAUSED** Rust 工作台线，独立 Cargo workspace：TUI（`crates/zeta-main`）、egui GUI（`crates/zetawork-gui`）、`crates/sysmon`，以及暂停的 `@linxiraos/main` npm 包。不是产品面；release 不构建它。 |
 | `termide/` | vendored TermIDE 面板库——两个工作台都嵌入的面板——加上 `zetaide` 入口（`@linxiraos/ide`）。对快照的偏离登记在 `termide/VENDOR.md`。 |
 | `editor/` | 内置编辑器面板的 npm 面。载荷是 `termide-editor` 二进制；包不声明命令。 |
 | `crates/` | 以原生 addon 编译的 Rust 运行时 crate（`pi-natives`、`pi-ast`、`pi-diff`、`pi-builtins` 等），由 Bazel 构建。 |
-| `retired/web-app/` | **归档的 Work Studio**：已退役的 Vite + React 渲染器。不构建、不打包、不服务，仅作参考。 |
-| `web-ui/` | 冻结的 OMP Web 快照（2026-11-05）：不构建、不发布、不加功能。不是当前渲染器。 |
-| `desktop/` | Electron 与浏览器版的桌面打包和外壳。见 `docs/desktop-app.md`。 |
+| `retired/web-app/` | **RETIRED Work Studio**：已退役的 Vite + React 渲染器。不构建、不打包、不服务，仅作参考。 |
+| `retired/README.md` | 归档面的退役索引与署名。 |
+| `retired/web-ui/` | **RETIRED** 冻结的 OMP Web 快照（2026-11-05）：不构建、不发布、不加功能。不是当前渲染器。 |
+| `desktop/` | **RETIRED（[ADR-0100](../document/adr/0100-terminal-product-line-work-studio-retirement.md)）** Electron/浏览器桌面打包。源码保留作参考；不构建、不打包、不发布。见 `docs/desktop-app.md`。 |
 | `plugins/` | `official/` 第一方插件（源码在树内，`INDEX.md` 登记）与 `community/` 指针文件。 |
 | `docs/` | 随产品打包的运行时文档（`zeta://docs`）。 |
 | `document/` | 内部工程文档：架构契约、合并手册、发布机制、路线图。永不打包。 |
@@ -49,7 +52,7 @@ HTTP 网关是适配器，不是中枢——它存在是为了让浏览器能和
 | 行为 | 任意前端（工具、命令、钩子、消息） | agent 执行的工作。没有谁渲染它；每个客户端表现一致。 |
 | 面板 | 尚无宿主 | Zeta Terminal/TSP 今天不托管插件面板。需要界面的插件通过 agent 自己的工具触达。 |
 
-`zetaide` 带有 TermIDE 自己从 0.49 vendor bump 来的上游插件层，与 Zeta 的插件面
+`zetaide` 带有 TermIDE 自己从 0.51 vendor bump 来的上游插件层，与 Zeta 的插件面
 分离。
 
 ## 文档树
@@ -87,8 +90,8 @@ bun run dev
 Rust 改动使用 `bun run test:rs`；不要直接调用 `cargo test`。主应用位于
 `packages/coding-agent/`。共享运行时包包括 `packages/ai/`、`packages/catalog/`、
 `packages/agent/`、`packages/tui/` 与 `packages/natives/`。浏览器渲染器在
-`retired/web-app/`（独立 npm 工程）；暂停的 Rust 工作台在 `main/`，vendored TermIDE 树在
-`termide/`。
+`retired/web-app/`（独立 npm 工程）；退役/暂停的 Rust 工作台在
+`retired/zetawork/`，vendored TermIDE 树在 `termide/`。
 
 贡献要求（包括端到端验证与人工撰写的 PR 说明）见
 [`CONTRIBUTING.md`](../CONTRIBUTING.md)（[简体中文](../CONTRIBUTING.zh-CN.md)）。

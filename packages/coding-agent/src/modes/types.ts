@@ -979,7 +979,7 @@ export interface InteractiveModeContext {
 	updateEditorBorderColor(): void;
 	/** Redraw the transcript from the viewed session (the in-flight reply and its pending calls stay live in place). */
 	rebuildChatFromMessages(): void;
-	setTodos(todos: TodoItem[] | TodoPhase[]): void;
+	setTodos(todos: TodoItem[] | TodoPhase[], owner?: AgentViewSession): void;
 	reloadTodos(source?: AgentViewSession): Promise<void>;
 	toggleTodoExpansion(): void;
 	setTodoExpanded(expanded: boolean): void;

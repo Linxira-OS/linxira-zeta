@@ -28,6 +28,7 @@ import chalk from "@linxiraos/pi-utils/chalk";
 import { type FileLockHandle, tryAcquireFileLock, withFileLock } from "@linxiraos/pi-utils/file-lock";
 import { $ } from "bun";
 import { Settings, settings } from "../config/settings";
+import { hostHasInheritableConsole } from "../eval/py/spawn-options";
 import {
 	isTimeoutError,
 	isUnsupportedProxyError,
@@ -1420,7 +1421,17 @@ async function runInstaller(
 ): Promise<number> {
 	const bin = $which(name);
 	if (!bin) throw new Error(`${name} not found in PATH`);
-	const child = Bun.spawn({ cmd: [bin, ...args], env, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
+	const child = Bun.spawn({
+		cmd: [bin, ...args],
+		env,
+		stdin: "inherit",
+		stdout: "inherit",
+		stderr: "inherit",
+		// The installer is a console program. Share the user's console when there
+		// is one; a windowless host must not get a new console window just to
+		// update. Inherited stdio handles keep the installer's output visible.
+		windowsHide: process.platform === "win32" && !hostHasInheritableConsole(),
+	});
 	return await child.exited;
 }
 

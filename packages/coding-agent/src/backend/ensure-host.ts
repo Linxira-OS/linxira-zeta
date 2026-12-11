@@ -18,9 +18,16 @@ import {
 	type ServeRegistration,
 } from "../server/serve-registry";
 import type { ServeIdentity } from "../server/web-gateway/identity";
+import { startOwnHost } from "./own-host";
 
 export interface EnsureHostOptions {
 	cwd?: string;
+	/**
+	 * Start an isolated backend this invocation owns (`--backend-own`): unique
+	 * ports and runtime root, no discovery, no reuse, and no attach to any
+	 * existing host — including one of another version.
+	 */
+	own?: boolean;
 	/** Force IM hosting even when web.yml leaves every instance disabled. */
 	channels?: boolean;
 	webPort?: number;
@@ -40,6 +47,8 @@ export interface EnsureHostOptions {
 
 export interface EnsureHostResult {
 	action: "reused" | "started";
+	/** Present for an isolated own backend. */
+	identity?: import("../server/web-gateway/identity").ServeIdentity;
 	pid: number;
 	webUrl: string;
 	gatewayUrl: string | null;
@@ -80,6 +89,29 @@ async function liveRegistrations(
  */
 export async function ensureHost(options: EnsureHostOptions = {}): Promise<EnsureHostResult> {
 	const env = options.env ?? process.env;
+	if (options.own === true) {
+		// Isolated mode: never read another registration. The returned identity
+		// is the process this call spawned, on this call's ports.
+		const own = await startOwnHost({
+			cwd: options.cwd,
+			env,
+			...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+			...(options.cliInvocation ? { cliInvocation: options.cliInvocation } : {}),
+			...(options.probe ? { probe: options.probe } : {}),
+			// Channels are off for an owned backend; it must never answer an IM
+			// bot's updates for the long-lived host.
+			supersede: true,
+		});
+		return {
+			action: "started",
+			pid: own.pid,
+			webUrl: own.webUrl,
+			gatewayUrl: own.gatewayUrl,
+			statsUrl: own.statsUrl,
+			registration: null,
+			identity: own.identity,
+		};
+	}
 	const probe = options.probe ?? probeServeIdentity;
 	const wanted = options.timeoutMs ?? 1_500;
 	const live = await liveRegistrations(probe, wanted);

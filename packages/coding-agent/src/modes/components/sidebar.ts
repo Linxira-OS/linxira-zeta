@@ -123,6 +123,10 @@ function todoPanel(
 	if (phases.length === 0) return null;
 	const total = phases.reduce((sum, phase) => sum + phase.tasks.length, 0);
 	const closed = phases.reduce((sum, phase) => sum + phase.tasks.filter(isClosedTodo).length, 0);
+	// A fully closed plan is history. Keep it in the transcript/session, but do
+	// not leave it in the live sidebar as if it were current work; `/todo` and
+	// the transcript still show it.
+	if (total > 0 && closed === total) return null;
 	const planMode = ctx.planMode?.enabled === true;
 	const symbols = currentTheme().symbols;
 	const header = `${symbols.icon("plan")} ${planMode ? M.sidebarPlanMode : M.sidebarTodos} · ${closed}/${total}`;

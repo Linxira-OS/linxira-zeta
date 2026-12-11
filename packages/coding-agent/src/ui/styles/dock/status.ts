@@ -41,7 +41,7 @@ function paintActivity(node: UiNode, cx: PaintContext): Block {
 	const view = todo?.compact() ? todo.window() : undefined;
 	if (view) {
 		const lines = block.rows;
-		const right = todoCompactLine(cx.theme, view);
+		const right = todoCompactLine(cx.theme, view, todo?.ownerLabel());
 		const lead = lines.length > 1 ? lines.slice(0, -1) : [""];
 		return { rows: [...lead, dockRight(lines.at(-1) ?? "", right, cx.width)] };
 	}

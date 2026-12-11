@@ -366,7 +366,16 @@ function typescriptSpeaksLsp(tscPath: string, cwd: string): boolean {
 	const packageDir = typescriptPackageDir(tscPath);
 	if (packageDir !== null) return !fs.existsSync(path.join(packageDir, "lib", "tsserver.js"));
 	try {
-		const { stdout } = Bun.spawnSync([tscPath, "--version"], { cwd, stderr: "ignore", timeout: 3_000 });
+		// `tsc` is a console program. bun-types omits `windowsHide` from
+		// `SpawnSyncOptions` though the runtime takes it; the options variable
+		// avoids an unchecked cast. LSP startup must not open a console window.
+		const options = {
+			cwd,
+			stderr: "ignore" as const,
+			timeout: 3_000,
+			windowsHide: true,
+		};
+		const { stdout } = Bun.spawnSync([tscPath, "--version"], options);
 		const major = /^Version (\d+)\./.exec(stdout.toString())?.[1];
 		return major !== undefined && Number(major) >= 7;
 	} catch {

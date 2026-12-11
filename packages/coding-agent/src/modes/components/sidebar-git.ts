@@ -226,6 +226,9 @@ async function runGitBounded(
 		// credential prompt.
 		env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" },
 		signal,
+		// Automatic sidebar git status: never flash a console window on a
+		// console-less Windows host.
+		windowsHide: true,
 	});
 	const { text, truncated } = await readBounded(proc.stdout as ReadableStream<Uint8Array>, maxBytes);
 	if (truncated) proc.kill();

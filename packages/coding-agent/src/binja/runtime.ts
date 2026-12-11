@@ -101,6 +101,8 @@ export async function probeBinjaRuntime(
 			stderr: "pipe",
 			timeout: timeoutMs,
 			killSignal: "SIGKILL",
+			// Headless Python probe: no console window for a windowless host.
+			windowsHide: true,
 		});
 		const [exitCode, stderr] = await Promise.all([
 			probe.exited,

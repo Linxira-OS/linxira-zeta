@@ -392,6 +392,7 @@ export const VALUELESS_FLAGS: ReadonlySet<string> = new Set([
 	"--print",
 	"--print-thoughts",
 	"--backend",
+	"--backend-own",
 	"--attach",
 	"--attach-new",
 	"--standalone",

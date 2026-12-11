@@ -48,6 +48,8 @@ export class TodoHudModel {
 	readonly compact = signal(false);
 	/** Descriptions of the running subagents: a pending task they match lights up. */
 	readonly descriptions = signal<readonly string[]>([]);
+	/** Owner label for a focused attached/subagent plan; undefined on the main session. */
+	readonly ownerLabel = signal<string | undefined>(undefined);
 
 	/** The window to show, or undefined while hidden or empty (reactive). */
 	readonly window: Accessor<TodoWindow | undefined> = computed(() =>
@@ -238,7 +240,12 @@ export function TodoHud(props: { readonly model: TodoHudModel }): JSXNode {
 		return (
 			<col key="todo" role="zeta.hud.todo" term={{ todo: model }}>
 				<row gap="sm" align="center">
-					<text spans={[{ t: "TODO", s: "accent strong" }]} />
+					<text
+						spans={[
+							{ t: "TODO", s: "accent strong" },
+							...(model.ownerLabel() ? [{ t: ` · ${model.ownerLabel()!}`, s: "dim" }] : []),
+						]}
+					/>
 					<progress value={view.closed / view.total} label={`${view.closed}/${view.total}`} />
 				</row>
 				<tree nodes={todoTreeNodes(view)} />

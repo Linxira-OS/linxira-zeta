@@ -14,6 +14,40 @@ install commands, see the [README](../README.md). For repository structure,
 build/test commands, and coverage, see
 [Repository and development](development.md).
 
+## Product status
+
+This is the canonical status table for the repository. Presence of code, a
+branch, a parked package or an internal document does **not** make a surface a
+product. **OFFICIAL/PARTIAL is still an official product surface**, not a
+prototype: it ships, and the missing pieces are named. **PLANNED** means no
+shipped behavior yet. **RETIRED** means archived by decision and not built,
+packaged or shipped.
+
+| Surface | Status | What ships now |
+| --- | --- | --- |
+| `zetacode` CLI/TUI, one-shot, ACP and `serve` Host | **OFFICIAL/IMPLEMENTED** | Coding agent, session Host, ACP client, remote clients |
+| `zetaide` | **OFFICIAL/IMPLEMENTED** | Terminal IDE (TermIDE, vendored Rust) |
+| Zeta Terminal (`terminal/`) | **OFFICIAL/IMPLEMENTED** | Linux/Windows; MyGo host since 1.5.25; managed browser windows; native TSP surface opt-in |
+| Vibe mode (`/vibe`) | **OFFICIAL/IMPLEMENTED** | Hard director over persistent worker sessions |
+| Team mode (`/team`) | **OFFICIAL/PARTIAL** | Main plus direct Vibe workers, Team/mains rooms, TUI Team Hub plus headless text projection, explicit IM forwarding; entry tracking skeleton and canonical summary/revision/hash incomplete |
+| Personal Harness | **OFFICIAL/PARTIAL** | Default workspace, persona/memory, relay and bot sessions; multiple personal main agents and persisted chat → agent binding incomplete |
+| Native TSP surface | **OFFICIAL/PARTIAL** | Opt-in in Zeta Terminal; TUI remains the default; 1.6.0 polish |
+| TSP SDK (`Linxira-OS/TSP-sdk`) | **OFFICIAL/IMPLEMENTED, repo-only** | Rust, Python, Go and TypeScript libraries; consumed from Git, not registries; based on `@stencil-hq/tern` 0.2.0; upstream feature sync **PAUSED** |
+| Agent Hub, mesh, Rooms, IM bindings | **OFFICIAL/IMPLEMENTED** | TUI roster, one-machine mesh, durable room logs, chat bindings |
+| WeCom, QQ, TIM adapters | **PLANNED / not shipped** | WeCom and QQ are owner-paused (ADR-0035); TIM has no code |
+| Work Studio, Electron desktop, Rust desktop/workbench | **RETIRED** | Archived by ADR-0100; source is reference-only under `retired/` and `desktop/` |
+
+Architecture boundaries for this table: [ADR-0100](../document/adr/0100-terminal-product-line-work-studio-retirement.md)
+(product surfaces and retirement), [ADR-0108](../document/adr/0108-omp-19-3-product-fork.md)
+(OMP fork point), [ADR-0112](../document/adr/0112-peer-main-sessions-no-pm-leader.md)
+(peer mains, no PM/Leader ranks), [ADR-0117](../document/adr/0117-agent-and-ide-entry-points.md)
+(Agent/IDE entries), [ADR-0124](../document/adr/0124-terminal-1-5-25-mygo-host.md)
+(MyGo host), [ADR-0125](../document/adr/0125-zetacode-host-owns-sessions.md) and
+[ADR-0126](../document/adr/0126-acp-is-a-host-client.md) (one Host, ACP as a
+client), [ADR-0127](../document/adr/0127-vibe-roles-are-durable.md) and
+[ADR-0128](../document/adr/0128-team-projects-modules-and-role-catalog.md)
+(durable worker roles and Team projects).
+
 ## What Zeta is
 
 Zeta is a **terminal-first** agent workspace: the coding agent (`zetacode`),
@@ -25,7 +59,7 @@ the unit of work, and every panel is a surface the agent can use.
 The runtime is a downstream distribution of
 [OMP](https://github.com/can1357/oh-my-pi) (`v19.3.0`), the terminal is an
 Apache-2.0 fork of [Wave Terminal](https://github.com/wavetermdev/waveterm),
-and `zetaide` vendors [TermIDE](https://github.com/termide/termide) (`0.49.0`).
+and `zetaide` vendors [TermIDE](https://github.com/termide/termide) (`0.51.0`).
 OMP Studio is retained only as the MIT lineage of the archived `retired/web-app/`
 renderer; it is not a current upstream. Attribution, integrated tags, and
 per-component differences are recorded in
@@ -36,21 +70,46 @@ per-component differences are recorded in
 | Command    | Package           | What it is                                                |
 | ---------- | ----------------- | --------------------------------------------------------- |
 | `zetacode` | `@linxiraos/zeta` | Coding agent CLI; `zetacode serve` is the headless backend |
+| `zeta` | `@linxiraos/zeta` | Local-first alias; bare launch stays standalone |
 | `zetaide`  | `@linxiraos/ide`  | Terminal IDE (TermIDE, vendored Rust)                     |
-| Zeta Terminal | `terminal/`    | Terminal product line (Wave fork, open-source TSP host)   |
+| Zeta Terminal | `terminal/`    | Terminal product line (Wave fork, MyGo host, open-source TSP host) |
 
-Every command launches standalone with its own `--help`. The `zetawork` /
-`zeta` bins still exist in the paused `@linxiraos/main` package; the name is
-reserved for the main/super-agent surface, and no Rust GUI ships under it.
-`@linxiraos/editor` is a reserved package name whose payload is not published
-today: the editor is a workbench pane, not a standalone command.
+Every product command launches standalone with its own `--help`. `zeta` is the
+local-first alias shipped by `@linxiraos/zeta`, not the old workbench. The
+retired/paused `@linxiraos/main` package still carries a legacy `zetawork` bin and a
+legacy `zeta` bin under `retired/zetawork/`; that package is not a product
+install target, and no Rust GUI ships under it. `@linxiraos/editor` is a
+reserved package name whose payload is not published today: the editor is a
+workbench pane, not a standalone command.
+
+## TSP SDK
+
+The TSP implementation is Zeta's SDK fork,
+[`Linxira-OS/TSP-sdk`](https://github.com/Linxira-OS/TSP-sdk/blob/main/README.md): MIT, with Rust,
+Python, Go and TypeScript libraries. It is **repo-only**: there is no npm,
+crates.io, PyPI or Go module proxy release. Consume it from Git; the package
+names are local identifiers, not registry promises. Zeta Terminal is its first
+product host, and the wire format stays compatible with the open Tern Surface
+Protocol. Upstream `stencil-hq/tern-sdk` is the specification/conformance
+oracle, not the UI we ship; OMP's later TSP direction is not followed
+([ADR-0108](../document/adr/0108-omp-19-3-product-fork.md),
+[ADR-0109](../document/adr/0109-tsp-editor-sdk-boundary.md),
+[ADR-0116](../document/adr/0116-tsp-zeta-host-not-tern-parity.md)).
+
+The fork is based on `@stencil-hq/tern` 0.2.0. **Upstream feature sync is
+PAUSED** until the owner reopens it after the 1.6.0 TSP quality pass; do not
+port upstream `inline` or `inPlace` now. Only security, data-loss or
+protocol-correctness fixes may be considered case-by-case with approval.
+Zeta's own TSP work (host, renderer, TUI and Team surfaces) is a separate line
+and continues without upstream feature sync.
 
 ## Archived surfaces
 
 Work Studio and the Electron desktop shell are **archived and retired from
 release** (ADR-0100). The browser renderer is not built, packaged, or served by
-`zetacode serve`; its source remains under `retired/web-app/` for reference
-only. The historical renderer's host code under `studio-host` survives only for
+`zetacode serve`; the renderer source remains under `retired/web-app/`, and the
+Electron shell source remains under `desktop/`, for reference only. The
+historical renderer's host code under `studio-host` survives only for
 the scoped Team/Rooms/IM fallback pages described in ADR-0101. There are no
 desktop editions, and no Rust desktop UI.
 
@@ -67,6 +126,34 @@ desktop editions, and no Rust desktop UI.
   pages;
 - native text, image, terminal, browser, and desktop-capable tooling where the
   host platform supports it.
+
+## Team, Vibe and Personal Harness
+
+These are product modes, not separate engines. The status labels are canonical
+in [Product status](#product-status); the runtime contracts are in
+[`docs/agent-modes.md`](../docs/agent-modes.md),
+[`docs/vibe-mode.md`](../docs/vibe-mode.md),
+[`docs/team-studio.md`](../docs/team-studio.md) and
+[`docs/agent-hub.md`](../docs/agent-hub.md).
+
+- **Vibe** (`/vibe`) is **OFFICIAL/IMPLEMENTED**: the top-level session becomes
+  a hard director over persistent worker sessions.
+- **Team** (`/team`) is **OFFICIAL/PARTIAL**: a project main session owns
+  direct Vibe workers and durable `team`/`mains` rooms. There is no PM/Leader
+  reporting line and no simulated management layer; main sessions in `mains`
+  are peers ([ADR-0112](../document/adr/0112-peer-main-sessions-no-pm-leader.md)).
+  Worker roles are durable module roles, not task names
+  ([ADR-0127](../document/adr/0127-vibe-roles-are-durable.md),
+  [ADR-0128](../document/adr/0128-team-projects-modules-and-role-catalog.md)).
+  Missing: entry-time tracking skeleton and canonical summary/revision/hash
+  enforcement.
+- **Team Hub** is the `/team hub` TUI split view **plus a headless plain-text
+  projection** for ACP/IM; it is not only TUI. The Work Studio `#!team` page is
+  **RETIRED** ([ADR-0100](../document/adr/0100-terminal-product-line-work-studio-retirement.md)).
+- **Personal Harness** is **OFFICIAL/PARTIAL**: the kept default workspace,
+  persona/memory, relay and bot sessions ship; multiple first-class personal
+  main agents and persisted chat → individual agent bindings are incomplete.
+  Do not describe it as owning a repository unless explicitly bound.
 
 ## An agent development environment (ADE)
 
@@ -97,6 +184,14 @@ page is the runtime documentation for that surface:
 
 - **Scoped fallback pages** — Team, Rooms, and IM HTML surfaces served by
   `zetacode serve` (ADR-0101), not a general browser workbench.
+- **Zeta Terminal host** — since 1.5.25 the product host is MyGo: one Go binary
+  on the system web view (WebView2 on Windows, GTK4 + WebKitGTK 6.0 on Linux),
+  with no bundled Chromium. Web blocks open managed Terminal windows; text and
+  Markdown previews open in `zetaide`; PDF, Office files and images open in the
+  system browser. MyGo remains beta, Electron stays as the rollback
+  reference, and the updater stays disabled (`ZETA_UPDATER_DISABLED`). See
+  [ADR-0124](../document/adr/0124-terminal-1-5-25-mygo-host.md)
+  and [`terminal/README.md`](../terminal/README.md).
 - **Web gateway** — the `/api/*` REST surface, one handler module per resource,
   consumed by remote clients and the scoped fallback pages.
 - **Project tracking** — an opt-in cross-session record in `.zeta/tracking/`
@@ -108,9 +203,11 @@ page is the runtime documentation for that surface:
 - **Ultra plan mode** — `/plan-ultra` adds fan-out scouting and incremental
   plan writes to plan mode; see
   [`docs/plan-approval.md`](../docs/plan-approval.md).
-- **Channel runtime** — WeChat/Feishu/Telegram bridges embedded in
+- **Channel runtime** — WeChat/Feishu/Telegram/Discord bridges embedded in
   `zetacode serve`, with plan-image routing and workspace-scoped execution
-  tools; see [`docs/channels.md`](../docs/channels.md).
+  tools. WeCom and QQ are **owner-paused and not shipped**; TIM is **PLANNED**
+  with no code. See [`docs/channels.md`](../docs/channels.md) and
+  [ADR-0035](../document/adr/0035-pause-qq-wecom-channels.md).
 - **Usage and statistics extensions** — `/api/usage/daily` and the `usage.*`
   host operations; the stats database and `zetacode stats` dashboard remain the base.
 - **Inherited upstream capabilities** (not Zeta-originated): the `autoresearch`

@@ -13,12 +13,14 @@ use windows_sys::Win32::{
 	System::{
 		Console::{AllocConsole, GetConsoleProcessList, GetConsoleWindow, SetConsoleCtrlHandler},
 		Threading::{
-			OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+			CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, OpenProcess,
+			PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
 			TerminateProcess, WaitForSingleObject,
 		},
 	},
 };
 
+use super::shared_console_flags;
 use crate::{
 	bash::{
 		CmdTag, EnvView, ExitStatus, ExtProc, JobId, Lineage, PgroupSpec, RunId, SigSet, Signal,
@@ -120,6 +122,19 @@ fn spawn_with(
 
 fn spawner(sessions: Sessions, grace: Duration) -> NativeSpawner {
 	NativeSpawner::new(SpawnConfig { grace, sessions, ..SpawnConfig::default() })
+}
+
+/// A shared-console spawn only shares a console that exists; a host without
+/// one must not let Windows allocate a visible console window for the child.
+#[test]
+fn shared_console_spawns_never_allocate_a_console() {
+	assert_eq!(shared_console_flags(true, false), 0);
+	assert_eq!(shared_console_flags(true, true), CREATE_NEW_PROCESS_GROUP);
+	assert_eq!(shared_console_flags(false, false), CREATE_NO_WINDOW);
+	assert_eq!(
+		shared_console_flags(false, true),
+		CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+	);
 }
 
 /// Pids attached to this process's console (one is allocated when it has

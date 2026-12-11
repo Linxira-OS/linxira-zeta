@@ -200,7 +200,11 @@ describe.skipIf(process.platform === "win32")("tool commands in the bash tool", 
 		await Bun.write(shellPath, "");
 		const tool = new BashTool(
 			bashSession([flagTool("fake")], {
-				settings: Settings.isolated({ "bash.autoBackground.enabled": false, shellPath }),
+				settings: Settings.isolated({
+					"bash.autoBackground.enabled": false,
+					"bash.clientTerminal": true,
+					shellPath,
+				}),
 				getClientBridge: () => bridge,
 			}),
 		);

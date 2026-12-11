@@ -58,6 +58,7 @@ import {
 import { PipeTextSources, TextTap } from "../job-widgets";
 import bashDescription from "../prompts/tools/bash.md" with { type: "text" };
 import type {
+	ClientBridge,
 	ClientBridgeTerminalExitStatus,
 	ClientBridgeTerminalHandle,
 	ClientBridgeTerminalOutput,
@@ -127,6 +128,7 @@ import {
 	cfgBashAllowedEnvVars,
 	cfgBashAllowCompoundCommands,
 	cfgBashAutoBackgroundEnabled,
+	cfgBashClientTerminal,
 	cfgBashAutoBackgroundThresholdMs,
 	cfgBashDirenv,
 	cfgBashDirenvLoadTimeoutMs,
@@ -169,6 +171,48 @@ export function wrapShellLineForClientTerminal(
 ): { command: string; args: string[] } {
 	const finalLine = shellConfig.prefix ? `${shellConfig.prefix} ${line}` : line;
 	return { command: shellConfig.shell, args: [...shellConfig.args, finalLine] };
+}
+
+export interface ClientTerminalRouteInput {
+	settings: ToolSession["settings"];
+	clientBridge?: ClientBridge | undefined;
+	/** True for the top-level interactive session (terminal or Tern). */
+	tuiTranscript?: boolean | undefined;
+	pty?: boolean | undefined;
+	virtualCwd?: string | undefined;
+	invokedCommand?: string | undefined;
+	/** Test seam; defaults to the host platform. */
+	platform?: string | undefined;
+}
+
+/**
+ * Whether a foreground bash call may run in the ACP client's editor terminal.
+ *
+ * Product invariant: running the shell must never create or focus an editor
+ * terminal unless the user opted in with `bash.clientTerminal: true`. The
+ * embedded engine is the default everywhere, Windows never routes even when
+ * the setting is on (no visible console window), and a TUI session never
+ * routes regardless of the capabilities its client bridge advertises.
+ */
+export function clientTerminalRouteAvailable({
+	settings,
+	clientBridge,
+	tuiTranscript,
+	pty,
+	virtualCwd,
+	invokedCommand,
+	platform = process.platform,
+}: ClientTerminalRouteInput): boolean {
+	if (platform === "win32") return false;
+	if (tuiTranscript === true) return false;
+	if (!cfgBashClientTerminal.get(settings)) return false;
+	return Boolean(
+		clientBridge?.capabilities.terminal &&
+		clientBridge.createTerminal &&
+		!pty &&
+		virtualCwd === undefined &&
+		invokedCommand === undefined,
+	);
 }
 
 // Scan complete operands so a protected target can follow ordinary paths, but
@@ -2391,18 +2435,21 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			});
 		}
 
-		// The client-bridge terminal provides a live terminal card in the editor;
-		// when available it wins over auto-backgrounding (both are opt-in, and
-		// auto-background would otherwise silently disable the terminal route).
-		// A line naming a tool command stays on the embedded shell, the only one that has them.
+		// The client-bridge terminal provides a live terminal card in the editor.
+		// It is strictly opt-in (`bash.clientTerminal`) because creating it opens
+		// and focuses an editor terminal; when enabled it wins over
+		// auto-backgrounding (auto-background would otherwise silently disable
+		// the terminal route). Windows and TUI sessions never route. A line
+		// naming a tool command stays on the embedded shell, the only one that has them.
 		const clientBridge = this.session.getClientBridge?.();
-		const bridgeTerminalAvailable = Boolean(
-			clientBridge?.capabilities.terminal &&
-			clientBridge.createTerminal &&
-			!pty &&
-			virtualCwd === undefined &&
-			invokedCommand === undefined,
-		);
+		const bridgeTerminalAvailable = clientTerminalRouteAvailable({
+			settings: this.session.settings,
+			clientBridge,
+			tuiTranscript: this.session.tuiTranscript,
+			pty,
+			virtualCwd,
+			invokedCommand,
+		});
 
 		const autoBgManager = this.session.asyncJobManager;
 		// At the running-job cap, fall through to direct foreground execution

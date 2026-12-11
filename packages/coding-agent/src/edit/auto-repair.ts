@@ -381,7 +381,12 @@ export async function attemptEditAutoRepair(options: {
 	const timeout = AbortSignal.timeout(REPAIR_TIMEOUT_MS);
 	const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
 	const complete = async (builtPrompt: string): Promise<string> => {
-		const journal = journalCompletion(session.sessionManager, { purpose: "edit-repair", role: "smol" });
+		const journal = journalCompletion(session.sessionManager, {
+			purpose: "edit-repair",
+			role: "smol",
+			// The prompt and reply carry file text; journal spend and timing only.
+			usageOnly: true,
+		});
 		const response = await retryTransientCompletion(
 			async () => {
 				session.costGate?.admit();
@@ -397,7 +402,7 @@ export async function attemptEditAutoRepair(options: {
 					},
 				);
 				session.costGate?.record(attempt.usage.cost.total);
-				journal?.(attempt, builtPrompt);
+				journal?.(attempt);
 				return attempt;
 			},
 			{ signal, provider: model.provider },
@@ -419,6 +424,19 @@ export async function attemptEditAutoRepair(options: {
 
 	const repair = await repairParseRegression({ ...snapshot, next: current }, complete);
 	if (!repair) return undefined;
+
+	// The model call can take tens of seconds; a save during it must win. Commit
+	// only while the file still matches the bytes the repair was computed against.
+	let latest: string;
+	try {
+		latest = await Bun.file(snapshot.path).text();
+	} catch {
+		return undefined;
+	}
+	if (latest !== current) {
+		logger.debug("Edit auto-repair skipped: file changed during the repair", { path: snapshot.path });
+		return undefined;
+	}
 
 	const written = await writethrough(snapshot.path, repair.content, options.signal, Bun.file(snapshot.path));
 	session.recordFileChange?.({ path: snapshot.path, tool: "edit", before: current, after: written.finalContent });

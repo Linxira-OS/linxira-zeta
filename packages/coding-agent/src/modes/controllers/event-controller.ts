@@ -2078,7 +2078,7 @@ export class EventController {
 					owner.sessionManager.getSessionId() === sessionId &&
 					owner.sessionManager.getSessionFile() === sessionFile
 				) {
-					this.ctx.setTodos(owner.getTodoPhases());
+					this.ctx.setTodos(owner.getTodoPhases(), owner);
 				}
 			}
 		}
@@ -2556,7 +2556,7 @@ export class EventController {
 		if (syntheticFailureCard) this.#syntheticFailureCards.set(event.toolCallId, syntheticFailureCard);
 		if (event.toolName === "todo" && !event.isError) {
 			const details = event.result.details as { op?: string; phases?: TodoPhase[] } | undefined;
-			if (details?.op !== "view" && details?.phases) this.ctx.setTodos(details.phases);
+			if (details?.op !== "view" && details?.phases) this.ctx.setTodos(details.phases, this.ctx.viewSession);
 		}
 		if (event.toolName === "eval" && hasNestedTodo(event.result.details)) {
 			this.ctx.setTodos(this.ctx.viewSession.getTodoPhases());
@@ -3112,7 +3112,7 @@ export class EventController {
 			title: sessionName || "zetacode",
 			body: "Stopped with error",
 			type: "error",
-			actions: "focus",
+			actions: "report",
 		});
 	}
 
@@ -3137,7 +3137,7 @@ export class EventController {
 			title: sessionName || "zetacode",
 			body: "Complete",
 			type: "completion",
-			actions: "focus",
+			actions: "report",
 		});
 	}
 }

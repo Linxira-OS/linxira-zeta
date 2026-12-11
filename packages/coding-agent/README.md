@@ -1,6 +1,12 @@
 # @linxiraos/zeta
 
-Core implementation package for the `zetacode` coding agent in the `zetacode` monorepo.
+Core implementation package for the `zetacode` coding agent in the `zetacode`
+monorepo.
+
+**Status: OFFICIAL/IMPLEMENTED.** `zetacode` is a product surface. Team mode and
+Personal Harness are **OFFICIAL/PARTIAL**; Work Studio and the desktop shell are
+**RETIRED**. Canonical status and missing pieces:
+[Product status](../../rep-docs/product.md#product-status).
 
 For installation, setup, provider configuration, model roles, slash commands, and full CLI reference, see:
 
@@ -19,7 +25,7 @@ Package-specific references:
 
 Embedded-shell calls default to Python-like **Pseudo**; switch to **Raw** for the original command. Syntax appears incrementally as the shell compiles it. Active commands retain their colors while inactive code fades; only failures get `×`. Values appear beside each variable's latest observed setter.
 
-In Tern, the toggle and menu stay in the command segment; replay controls live in the inspector. In the inspector, `v` toggles Raw/Pseudo; `c/i/d/e/u` toggle color, inline variables, idioms, effects and embedded programs; `s` splits original/Pseudo. Space plays or pauses retained execution, arrows step, `r` resets, `l` returns live, and `−/+` changes speed. Escape closes.
+In the TSP surface, the toggle and menu stay in the command segment; replay controls live in the inspector. In the inspector, `v` toggles Raw/Pseudo; `c/i/d/e/u` toggle color, inline variables, idioms, effects and embedded programs; `s` splits original/Pseudo. Space plays or pauses retained execution, arrows step, `r` resets, `l` returns live, and `−/+` changes speed. Escape closes.
 
 Replay retains up to 20,000 records, 2 MiB output and 8 MiB payload; evictions are indicated. Effect badges are heuristic, not safety guarantees. Remote-script interiors are marked untraced; PTY/user-shell calls keep their plain command view.
 

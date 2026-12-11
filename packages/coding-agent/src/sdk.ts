@@ -2412,12 +2412,24 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	// key is resolved lazily per request via ModelRegistry.resolver.
 	const hasModelAuth = (candidate: Model): boolean => modelRegistry.hasConfiguredAuth(candidate);
 
-	// Load and create secret obfuscator early so resumed session state and prompt warnings
-	// reflect actual loaded secrets, not just the setting toggle. Reassigned when
-	// `secrets.enabled` first turns on mid-session (see the watch after session creation).
-	let obfuscator: SecretObfuscator | undefined = cfgSecretsEnabled.get(settings)
-		? await buildSecretObfuscator(cwd, agentDir, options.agentDir)
-		: undefined;
+	// Build the secret obfuscator whenever secret configuration exists, not only
+	// while `secrets.enabled` is on: after a restart with secrets disabled,
+	// persisted placeholders in resumed history must still deobfuscate before a
+	// tool sees them. The toggle only controls OUTBOUND redaction through
+	// `setObfuscating`; deobfuscation stays active either way. Reassigned when a
+	// first switch-on arrives and nothing was built (see the watch after
+	// session creation).
+	const secretsEnabledAtStartup = cfgSecretsEnabled.get(settings);
+	let obfuscator: SecretObfuscator | undefined;
+	try {
+		obfuscator = await buildSecretObfuscator(cwd, agentDir, options.agentDir);
+		obfuscator?.setObfuscating(secretsEnabledAtStartup);
+	} catch (error) {
+		// Fail closed when the user asked for redaction: silently starting
+		// unredacted is worse than failing the session.
+		if (secretsEnabledAtStartup) throw error;
+		logger.warn("Secret obfuscator not built", { error: String(error) });
+	}
 
 	// An abnormal process exit after a non-terminal message tail is durable
 	// evidence that the old process can no longer finish that turn. Preserve the
@@ -6007,8 +6019,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		if (ownsAuthStorage) createAuthStorageSettingsSync(session, authStorage, modelRegistry);
 		// One coalesced prompt rebuild for every prompt input (rule bucketing, the
 		// `tools.format` catalog dialect, personality, …), so a bulk change rebuilds once.
-		// Hide Secrets first switches outbound obfuscation on the live obfuscator (earlier
-		// placeholders keep deobfuscating, the first switch-on builds it): the prompt
+		// Hide Secrets switches outbound obfuscation on the live obfuscator: it is
+		// built at startup even while disabled so resumed placeholders keep
+		// deobfuscating, and a failed startup build is retried here. The prompt
 		// reports its state.
 		cfgSystemPromptInputs.listen(session, async (next, previous) => {
 			if (next.secretsEnabled !== previous.secretsEnabled) {

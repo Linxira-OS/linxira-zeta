@@ -19,7 +19,10 @@
 //!   ignored, or is a background job under job control) leads a process group
 //!   of its own, which turns Ctrl-C off in it; the others stay in the shell's
 //!   group, where Ctrl-C reaches them as `SIGINT` reaches the foreground of a
-//!   Unix terminal.
+//!   Unix terminal. A host with no console at all (a pipe-only shell process,
+//!   an ACP host behind an editor) has none to share: its externals are started
+//!   with `CREATE_NO_WINDOW` too, so Windows never allocates a visible console
+//!   window for them.
 //! - **Jobs.** `PgroupSpec::New` creates a job; `Join(pid)` adds the stage to
 //!   the job led by `pid` (and its console). Signals map to the job: KILL =
 //!   `TerminateJobObject` (members exit 137, reported as `Signaled(KILL)`). On
@@ -66,7 +69,7 @@ use windows_sys::Win32::{
 	System::{
 		Console::{
 			COORD, CTRL_BREAK_EVENT, ClosePseudoConsole, CreatePseudoConsole,
-			GenerateConsoleCtrlEvent, HPCON,
+			GenerateConsoleCtrlEvent, GetConsoleCP, GetConsoleOutputCP, GetConsoleWindow, HPCON,
 		},
 		IO::{CreateIoCompletionPort, GetQueuedCompletionStatus, PostQueuedCompletionStatus},
 		JobObjects::{
@@ -436,7 +439,9 @@ impl Job {
 
 /// Where a job's processes attach, by the spawner's ownership of the job.
 enum JobConsole {
-	/// The host's console (`Sessions::Share`, `Sessions::Inherit`).
+	/// The host's console (`Sessions::Share`, `Sessions::Inherit`); a host
+	/// without one gets `CREATE_NO_WINDOW` instead (see
+	/// [`shared_console_flags`]).
 	Shared,
 	/// A pseudoconsole the spawner holds while the job's processes run: owned
 	/// externals under `Sessions::Detach`, which must not outlive the shell.
@@ -454,6 +459,31 @@ impl JobConsole {
 			_ => Self::Shared,
 		}
 	}
+}
+
+/// Whether this process has a console a child spawned without
+/// `CREATE_NO_WINDOW` would join.
+///
+/// `GetConsoleWindow` names a classic console's window and, hidden, a
+/// pseudoconsole host's. Some ConPTY-backed hosts report no window though
+/// they are attached to a console, so the console code pages decide too: they
+/// exist exactly when a console is attached. `0` from both means no console,
+/// and Windows would allocate a new one, with a visible window, for a console
+/// program started without `CREATE_NO_WINDOW`.
+fn has_console() -> bool {
+	// SAFETY: plain queries of this process's own console; no pointers.
+	unsafe { !GetConsoleWindow().is_null() || GetConsoleCP() != 0 || GetConsoleOutputCP() != 0 }
+}
+
+/// `CreateProcessW` console flags for an external on the host's console.
+///
+/// A host without a console has none to pass on: the external is started with
+/// `CREATE_NO_WINDOW` instead of getting a new, visible console window. A
+/// background group of its own keeps the keyboard's Ctrl-C away and
+/// `CTRL_BREAK_EVENT` targetable only when a console is really shared.
+fn shared_console_flags(has_console: bool, own_group: bool) -> u32 {
+	let group = if own_group { CREATE_NEW_PROCESS_GROUP } else { 0 };
+	if has_console { group } else { group | CREATE_NO_WINDOW }
 }
 
 /// A job's private pseudoconsole, open while processes run on it: opened for
@@ -1021,10 +1051,9 @@ fn create(
 	si.lpAttributeList = attrs.list();
 	let mut pi = PROCESS_INFORMATION::default();
 	let console = match job.con {
-		// A group of its own keeps the keyboard's Ctrl-C away and
-		// CTRL_BREAK targetable.
-		JobConsole::Shared if own_group => CREATE_NEW_PROCESS_GROUP,
-		JobConsole::Shared => 0,
+		// Shared only when the host has a console: one that does not is given
+		// CREATE_NO_WINDOW rather than a new, visible console window.
+		JobConsole::Shared => shared_console_flags(has_console(), own_group),
 		// Ctrl-C reaches every process of the pseudoconsole.
 		JobConsole::Private(_) => 0,
 		JobConsole::Own => CREATE_NO_WINDOW,

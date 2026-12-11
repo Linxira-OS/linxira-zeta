@@ -1,11 +1,12 @@
 import { describe, expect, it } from "bun:test";
+import { ZETA_STATS_PORT } from "@linxiraos/pi-utils";
 import { parseStandaloneStatsArgs } from "../src/index";
 import { formatStatsDashboardUrl } from "../src/server";
 
 describe("standalone stats CLI", () => {
 	it("keeps the production parser loopback-only by default", () => {
 		expect(parseStandaloneStatsArgs([])).toEqual({
-			port: 3847,
+			port: ZETA_STATS_PORT,
 			host: "127.0.0.1",
 			json: false,
 			sync: false,

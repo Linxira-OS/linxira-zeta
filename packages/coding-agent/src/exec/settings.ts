@@ -147,6 +147,19 @@ export const cfgBashAllowCompoundCommands = register({
 	},
 });
 
+export const cfgBashClientTerminal = register({
+	id: "bash.clientTerminal",
+	type: "boolean",
+	default: false,
+	ui: {
+		tab: "shell",
+		group: "Bash",
+		label: "Use Editor Terminal",
+		description:
+			"Run foreground bash calls in the ACP editor's terminal instead of the embedded shell. Off by default: running the shell never creates or focuses an editor terminal. Opting in hands terminal focus to the editor; Windows always uses the embedded engine, and TUI sessions never use this route",
+	},
+});
+
 export const cfgBashAutoBackgroundEnabled = register({
 	id: "bash.autoBackground.enabled",
 	protocolDefault: ["rpc"],

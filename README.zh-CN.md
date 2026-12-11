@@ -13,21 +13,40 @@
   <img src="https://img.shields.io/badge/native-Rust-dea584?style=flat-square&logo=rust&logoColor=white" alt="原生：Rust">
   <img src="https://img.shields.io/badge/Terminal-Apache--2.0-8B5CF6?style=flat-square" alt="Zeta Terminal：Apache-2.0">
   <a href="https://discord.gg/Tt4jpEb2xF"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=flat-square&logo=discord&logoColor=white" alt="社区 Discord"></a>
+  <a href="https://github.com/Linxira-OS/linxira-zeta/discussions"><img src="https://img.shields.io/badge/GitHub-Discussions-181717?style=flat-square&logo=github" alt="GitHub Discussions"></a>
 </p>
 
 <p align="center">
-  <a href="./README.md">English</a> · <strong>简体中文</strong> · <a href="https://discord.gg/Tt4jpEb2xF">社区 Discord</a>
+  <a href="./README.md">English</a> · <strong>简体中文</strong> · <a href="https://discord.gg/Tt4jpEb2xF">社区 Discord</a> · <a href="https://github.com/Linxira-OS/linxira-zeta/discussions">GitHub Discussions</a>
 </p>
 
 Zeta 是**终端优先**的 agent 工作区。 编码 Agent
 （[`zetacode`](./packages/coding-agent)）、终端 IDE（[`zetaide`](./termide)）和
 **Zeta Terminal**（[`terminal/`](./terminal)）就是产品。旧 Work Studio 和 `desktop/` 下的客户端
-已退出发布；`zetacode serve` 保留为面向会话、远程客户端、Terminal 集成和
+已 **RETIRED**、退出发布（[ADR-0100](./document/adr/0100-terminal-product-line-work-studio-retirement.md)）；
+`zetacode serve` 保留为面向会话、远程客户端、Terminal 集成和
 少量高交互兜底页面（Team、Rooms、IM）的 headless Host。
 
 它是 **agent 开发环境（ADE）**，不是带聊天侧栏的 IDE：会话是工作单元，每个面板
 都是 agent 可以使用的 surface。Linux 是首要平台；支持 Windows x64；不构建 macOS。
 不存在 Rust 桌面 UI。
+
+## 产品状态一览
+
+| 状态 | 产品面 |
+| --- | --- |
+| **OFFICIAL/IMPLEMENTED** | `zetacode`（CLI/TUI、one-shot、ACP、`serve` Host）、`zetaide`、Zeta Terminal（Linux/Windows；1.5.25 起 MyGo host）、Vibe 模式（`/vibe`） |
+| **OFFICIAL/PARTIAL** | Team 模式（`/team`）、Personal Harness、原生 TSP surface（可选；TUI 仍是默认） |
+| **PLANNED** | 1.6.0 TSP 打磨；TIM adapter。WeCom 与 QQ 处于 owner-paused，未发布 |
+| **RETIRED** | Work Studio、Electron 桌面壳、Rust 桌面/工作台（`@linxiraos/main` 不是安装目标） |
+
+**OFFICIAL/PARTIAL 仍是官方产品面，不是原型。** **PLANNED** 表示尚未发布；
+**RETIRED** 表示已按决策归档、不是产品。当前安装线是 **1.5.x**；1.6.0 由 owner
+决定发布时机。Team Hub 是 TUI `/team hub` 加 headless 文本投影，不是已
+退役的 Work Studio Team 页。TSP SDK **只按 Git 仓库消费**（不发
+npm/crates.io/PyPI/Go proxy）；**上游功能同步已 PAUSED**，直到 owner 在 1.6.0
+TSP 质量过关后重新开启。权威状态表、缺失项与 ADR 链接见
+[产品与平台](./rep-docs/product.zh-CN.md#产品状态)。
 
 ## 你会得到什么
 
@@ -35,12 +54,15 @@ Zeta 是**终端优先**的 agent 工作区。 编码 Agent
 | --- | --- | --- |
 | **`zetacode`** | Agent CLI 与 TUI、一次性运行、ACP，以及机器级 Host（`serve`）。 | `npm i -g @linxiraos/zeta` |
 | **`zetaide`** | Rust 终端 IDE（vendored TermIDE）：文件、搜索、git diff、编辑器、面板。 | `npm i -g @linxiraos/ide` |
-| **Zeta Terminal** | 终端产品线：pane、PTY、内嵌 Chromium，以及开源的 TSP 呈现 host。 | [Terminal 发布页](https://github.com/Linxira-OS/linxira-zeta/releases) |
+| **Zeta Terminal** | 终端产品线：pane、PTY、MyGo host、托管浏览器窗口，以及开源的 TSP 呈现 host。 | [Terminal 发布页](https://github.com/Linxira-OS/linxira-zeta/releases) |
 
 `zetacode` 直达 Agent，`zetaide` 直达 IDE。计划中的 IDE 侧栏通过 ACP 连接 Zeta Code，
 跨入口打开页面时沿用同一工作区上下文（[ADR-0117](./document/adr/0117-agent-and-ide-entry-points.md)）。
 
 ## 当前状态，如实说
+
+权威产品标签见[产品状态一览](#产品状态一览)和
+[产品与平台](./rep-docs/product.zh-CN.md#产品状态)。
 
 **1.5.x 是当前可安装的产品线。1.6.0 正在准备中**，由 owner 决定发布时机：
 TSP 这一轮打磨签字之后才发，不按日期发。仅合并代码不会自动产生 release。
@@ -65,15 +87,21 @@ Runtime（含 IM 与 Two-Factor）、Git、slash、对话框、TSP 调色板以�
 ## TSP SDK
 
 协议由我们自己的 SDK 实现：
-[**Linxira-OS/TSP-sdk**](https://github.com/Linxira-OS/TSP-sdk) — MIT，提供 Rust
+[**Linxira-OS/TSP-sdk**](https://github.com/Linxira-OS/TSP-sdk/blob/main/README.md) — MIT，提供 Rust
 （`tsp-sdk`）、Python（`tsp-sdk`）、Go（`github.com/Linxira-OS/TSP-sdk/go/tsp`）
 与 TypeScript（`@linxiraos/tsp`）库。Zeta Terminal 是它的第一个 host。
+SDK **只按 Git 仓库消费**：不发 npm、crates.io、PyPI 或 Go module proxy；
+这些包名是本地标识，不是 registry 承诺。
 
-SDK 跟随开放的 **Tern Surface Protocol** 线协议。上游
+SDK 的线格式与开放的 **Tern Surface Protocol** 兼容。上游
 [`stencil-hq/tern-sdk`](https://github.com/stencil-hq/tern-sdk) 提供规范和一致性参考。
 产品宿主是 Zeta Terminal，验收覆盖自有宿主及开放 SDK/线协议互操作。闭源 Tern 的私有
-渲染、布局及扩展已退出验收范围，见 [ADR-0116](./document/adr/0116-tsp-zeta-host-not-tern-parity.md)。
-Zeta 在同一 SDK 仓库维护协议改动。程序描述一次 UI，TSP 宿主负责呈现，普通终端显示文本界面。
+渲染、布局及扩展已退出验收范围，见 [ADR-0116](./document/adr/0116-tsp-zeta-host-not-tern-parity.md)
+与 [ADR-0109](./document/adr/0109-tsp-editor-sdk-boundary.md)。
+该分支基于 `@stencil-hq/tern` 0.2.0。**上游功能同步已 PAUSED**，直到 owner 在
+1.6.0 TSP 质量过关后重新开启；现在不移植 `inline`/`inPlace`。只有安全、数据丢失
+或协议正确性修复可按个案申请并获批。Zeta 自己的 TSP 打磨是另一条线，仍在同一
+仓库继续。程序描述一次 UI，TSP 宿主负责呈现，普通终端显示文本界面。
 
 ## 为什么是这个形状
 
@@ -89,12 +117,13 @@ Zeta 在同一 SDK 仓库维护协议改动。程序描述一次 UI，TSP 宿主
 | 选择 | 产品中的含义 |
 | --- | --- |
 | **TSP 是呈现层** | Agent 描述一棵带类型的 surface 树；Zeta Terminal 托管并原生绘制。离开 TSP 终端时，同一个程序回退纯文本。默认路径里没有 Web 渲染器。 |
-| **一个 Host，多客户端** | `zetacode serve` 是机器级后端。CLI、TUI、ACP 客户端和 Zeta Terminal 连接同一会话与工具运行时，不再各自启动 Agent。 |
-| **终端就是工作区** | Zeta Terminal 组合 PTY、pane、TSP 页面和内嵌 Chromium。Agent 浏览器默认走该 Chromium 的 loopback CDP，而不是再开第二个浏览器进程。 |
+| **一个 Host，多客户端** | `zetacode serve` 是机器级后端。CLI、TUI、ACP 客户端和 Zeta Terminal 连接同一会话与工具运行时，不再各自启动 Agent（[ADR-0125](./document/adr/0125-zetacode-host-owns-sessions.md)、[ADR-0126](./document/adr/0126-acp-is-a-host-client.md)）。 |
+| **终端就是工作区** | Zeta Terminal 组合 PTY、pane、TSP 页面和 MyGo host 上的托管浏览器窗口。1.5.25 起不再捆绑 Chromium；浏览器自动化走外部 Chromium 的 CDP（[ADR-0124](./document/adr/0124-terminal-1-5-25-mygo-host.md)）。 |
 | **Agent 和 IDE 各有直达入口** | `zetacode` 直达主 Agent 界面，`zetaide` 直达 IDE。计划让 Agent 打开 IDE 和文档查看器，在 IDE 中用 ACP 侧栏使用 Zeta Code，并打开 Git 页和实时 Agent Hub。[ADR-0117](./document/adr/0117-agent-and-ide-entry-points.md) |
 | **TSP 成熟前 TUI 优先** | 原生 surface 在像 TUI 一样稳定之前保持可选。这是质量决策，不是承认 TSP 方向错误。 |
 
-运行时在 OMP `v19.3.0` 分叉。呈现层和 TSP 宿主由 Zeta 维护。
+运行时在 OMP `v19.3.0` 分叉（[ADR-0108](./document/adr/0108-omp-19-3-product-fork.md)）。
+呈现层和 TSP 宿主由 Zeta 维护。
 
 ## 协作与计划
 
@@ -121,16 +150,20 @@ artifact，不是工作树文件；批准前代码保持只读。审查可以批
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/collaboration.zh.dark.svg">
-  <img src="./assets/readme/collaboration.zh.light.svg" width="960" alt="协作：一个用户，Super/Repo/Main 房间，主代理与常驻代理，单仓库 Team，以及 IM 绑定。">
+  <img src="./assets/readme/collaboration.zh.light.svg" width="960" alt="协作：一个用户，Super/Repo/Main 房间，peer 主代理，Team worker 与房间，以及 IM 绑定。">
 </picture>
 </p>
 
 - **Room** 是持久、有序的日志。宿主分配 `seq` 与 `sentAt`；消息不会自动跨
   Room 传播。Super Room 跨仓库联邦主代理，Repo Room 限定单仓库，Main Room 是
   一个主代理加显式提升的常驻代理。
-- **Team** 是单仓库的 `Lead + 直接 teammates` 形态；teammate 是可持续的子代理。
-  活跃的 Team hub 读取 Team 与 mains 的 room 投影，展示 worker、生命周期和有
-  序历史。扇出仍归 `task`/`workpool`；Room 只决定接收者与顺序。
+- **Team** 是 **OFFICIAL/PARTIAL**：项目 main 会话加直接 Vibe worker，拥有持久
+  `team`/`mains` 房间，没有 PM/Leader 汇报线（[ADR-0112](./document/adr/0112-peer-main-sessions-no-pm-leader.md)）。
+  worker role 是持久模块角色（[ADR-0127](./document/adr/0127-vibe-roles-are-durable.md)、
+  [ADR-0128](./document/adr/0128-team-projects-modules-and-role-catalog.md)）。
+  Team Hub 是 TUI `/team hub` 加 headless 文本投影；Work Studio Team 页已
+  **RETIRED**（[ADR-0100](./document/adr/0100-terminal-product-line-work-studio-retirement.md)）。
+  扇出仍归 `task`/`workpool`；Room 只决定接收者与顺序。
 - **IM** 通过 Agent Profile 和目标把平台聊天绑定到会话。绑定有 `answer`、
   `mention`、`observe` 三种；跨入口共享会话必须显式选择，会话选择器按名称
   而不是内部 ID。平台凭据只写不读。TUI 在 Settings → Runtime → IM runtime 与
@@ -194,7 +227,7 @@ fail closed。
 | `zetacode` | `@linxiraos/zeta` | 编码 Agent CLI；`serve` 是 headless Host |
 | `zeta` | `@linxiraos/zeta` | local-first 别名；裸启动保持 standalone |
 | `zetaide` | `@linxiraos/ide` | 终端 IDE（TermIDE，vendored Rust） |
-| Zeta Terminal | `terminal/` | 终端产品线（Wave 分支，TSP） |
+| Zeta Terminal | `terminal/` | 终端产品线（Wave 分支，MyGo host，TSP） |
 
 <details>
 <summary><strong>npm 包地图</strong></summary>
@@ -217,14 +250,15 @@ fail closed。
 | `@linxiraos/pi-utils` | 路径、日志等共享工具 |
 | `@linxiraos/pi-wire` | Wire 协议与 TSP 类型 |
 
-公开包以上面的 workspace 版本线为准。`@linxiraos/main` 是暂停的工作台 launcher，
-当前不是产品安装目标。
+公开包以上面的 workspace 版本线为准。`@linxiraos/main` 是 **RETIRED/PAUSED**
+的旧工作台 launcher，不是产品安装目标。
 
 </details>
 
 ## 1.6.0 做什么
 
-1.6.0 是 **TSP 质量过关**，不是第二条产品线。工作包括：
+已公布的 1.6.0 门槛是 **TSP 质量过关**，不是第二条产品线。更广的 1.6.0 范围仍由
+owner 决定，路线图中尚未收口；这个门槛内的工作包括：
 
 - 把原生 surface 的交互细节（焦点、分屏/窄屏、关闭与拖动）打磨到不再需要特殊处理；
 - 过渡期间保持 TUI 默认、TSP 可选；
@@ -296,6 +330,11 @@ bun run test:rs    # Rust 测试（nextest + doctest）
 （[简体中文](./.github/SECURITY.zh-CN.md)）描述的私有 advisory 报告，绝不使用
 公开 issue 或 pull request。advisory 表单：
 <https://github.com/Linxira-OS/linxira-zeta/security/advisories/new>。
+
+问题、想法和一般社区讨论请使用
+[GitHub Discussions](https://github.com/Linxira-OS/linxira-zeta/discussions)。
+维护者在 Discussions 的回复可能比 Issues 慢；bug 和回归请走
+[Issues](https://github.com/Linxira-OS/linxira-zeta/issues)。
 
 ## 上游分叉点
 

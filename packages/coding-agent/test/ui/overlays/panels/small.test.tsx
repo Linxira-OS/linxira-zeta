@@ -59,7 +59,7 @@ panelSuite({
 });
 
 const STATS_LONG =
-	"Stats dashboard running at http://localhost:3847 — opening in your browser; a long line that wraps 日本語";
+	"Stats dashboard running at http://localhost:43147 — opening in your browser; a long line that wraps 日本語";
 
 panelSuite({
 	dir: "overlays/stats-notice",
@@ -68,7 +68,7 @@ panelSuite({
 			caseName === "stats"
 				? ["Stats at http://localhost:1", "http://localhost:1"]
 				: caseName === "stats-long"
-					? [STATS_LONG, "http://localhost:3847"]
+					? [STATS_LONG, "http://localhost:43147"]
 					: ["", ""];
 		return { view: () => <StatsNotice message={message} url={url} /> };
 	},
