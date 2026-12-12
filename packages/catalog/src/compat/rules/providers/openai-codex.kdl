@@ -175,6 +175,18 @@ provider "openai-codex" {
 		}
 		max-context-window 922000
 	}
+	// GPT-6.3 Astra keeps GPT-6.2's API card; Codex ships no Ultrafast tier.
+	// https://openai.com/index/introducing-gpt-6-3-astra/ (2026-12-11).
+	models "gpt-6.3-astra" "gpt-6.3-astra-wm" {
+		cost-patch {
+			input 8.0
+			output 40.0
+			cache-read 0.4
+			cache-write 0
+		}
+		max-context-window 922000
+	}
+
 	models "gpt-6.2-sol" "gpt-6.2-sol-wm" {
 		cost-patch {
 			input 2.0
@@ -191,6 +203,12 @@ provider "openai-codex" {
 			flex 0.5
 			priority 2
 			ultrafast 6
+		}
+	}
+	models "gpt-6.3-astra" "gpt-6.3-astra-wm" {
+		service-tier-cost {
+			flex 0.5
+			priority 2
 		}
 	}
 	class "openai" {
