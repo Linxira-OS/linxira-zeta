@@ -580,6 +580,15 @@ describe("ProcessTerminalInput probe replies", () => {
 		]);
 	});
 
+	it("does not mark TSP from an incomplete or arbitrary hello-shaped APC", () => {
+		const h = setup({ hello: '\x1b_tsp;q;{"q":"hello","v":[1],"app":"anything"}\x1b\\' });
+		void h.input.start();
+		h.bytes('\x1b_tsp;r;{"r":"hello"}\x1b\\');
+		expect(h.input.capabilities.tsp).toBe(false);
+		h.bytes('\x1b_tsp;r;{"r":"hello","v":1,"term":"anything","kinds":[]}\x1b\\');
+		expect(h.input.capabilities.tsp).toBe(true);
+	});
+
 	it("extracts a TSP reply wrapped in a bracketed paste", () => {
 		const h = setup();
 		void h.input.start();
