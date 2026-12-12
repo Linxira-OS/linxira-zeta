@@ -1591,6 +1591,58 @@ sessionId；出站由 `im_control` 按渠道回发，因此 Vibe 与 Team 可由
   来源快照：<https://frontierharness.org/live>；原始长条目已归档于
   `~/.zeta/parked-evidence/2026-11-17/main-consolidation/worktrees/toolcall-deferred-1400eb09/tracked.patch`。
 
+### P1 — Terminal restart recovery: layout + session（2026-12-12 owner 提出）
+
+> 目标不是照搬 Pi 的 OSC 7577 命令恢复，而是恢复 **Zeta Terminal 自己的工作区**：
+> 布局和会话都要回来。该项不进入 1.5.27，登记为 1.6.0 Terminal/TSP 候选。
+
+- **布局恢复**：持久化每个窗口/工作区的 tab、pane tree、split 比例、active pane、焦点、
+  cwd、滚动位置和 pane 类型；重启后先恢复布局，再恢复内容。布局属于窗口，不写进
+  agent session 文件。
+- **会话恢复**：按 pane 记录 `zetacode` 本地会话、backend-owned session（host + id）、
+  TSP block、编辑器/文档和终端 shell 的恢复身份。恢复顺序为：live backend → attach；
+  已停止的本地 session → resume/fork 选择；不可恢复 → 明确占用该 pane 并给出
+  `resume`/`fork`/`new`，绝不静默 fork backend-owned session。
+- **所有权与并发**：同一 session 同时只能有一个 writer；恢复前校验 replica/lease，
+  处理 stale lock、两个窗口争同一 session、backend 版本不匹配和 handoff 失败。
+- **安全边界**：布局 manifest 只存路径、session id、host 和 UI 状态，不存凭据；
+  恢复 backend 会话必须重新走现有认证/授权，不缓存提权。
+- **验收**：布局 round-trip；进程崩溃后恢复；stale session；backend live/offline；
+  双窗口争用；不可恢复 pane 的用户选择；Windows/Linux 各一条真实 Terminal smoke。
+- **参考**：Pi 1.7 的 OSC 7577 只恢复启动命令/session，不恢复终端布局；本项是更高一层的
+  workspace recovery，不能把 Pi 的 program-resume 当作完成。
+
+### P2 — Pi 1.10 upstream review: 可移入 / 只观察（2026-12-12 只读调查）
+
+> 最新上游是 `earendil-works/pi` **v1.10.0（2026-12-11）**。按 AGENTS §6，只读源码/发布说明，
+> 在 Zeta 自有文件手工实现，不 fetch/merge/cherry-pick。
+
+- **Decision models / `classify()`**：Pi 1.6–1.9 把 typed decisions（`choice`/`score`/`bool`，
+  带概率/置信度）接到 codemode 与扩展 `ctx.modelRegistry.classify()`；Radius 也提供
+  `POST /v1/decision`。Zeta 已有 auto-thinking、prewalk、eval 等分类需求，但缺统一的
+  provider-neutral decision-model 接口。**建议 P2 先做接口和 provider 适配，不先做 UI**。
+- **Codemode pending namespaces / lazy MCP**：Pi 1.10 让脚本启动不等待 MCP；未就绪的 namespace
+  用 `registerPendingNamespace()`，只有真正调用它的脚本等待。Zeta 的 codemode 引擎仍在 roadmap
+  大项中（L，5–12 agent-日），**该项应作为开工设计输入，不单独立项**。
+- **llama.cpp thinking levels from chat template**：Pi 1.10 读取
+  `chat_template_caps.reasoning_effort_levels`，只提供模型真实支持的 level，并在请求中同时发
+  `enable_thinking`。Zeta 已有 llama.cpp discovery，但未接这套模板能力；**S 级兼容性修复，
+  优先于 codemode**。
+- **Pi 1.9 模型标签/排序**：picker 标记 `preset` / `hf cache` / `draft for <preset>` 并按 rank
+  排序。Zeta Model Hub 可评估；在本地模型多、缓存/草稿易混淆时价值最高，**P3**。
+- **Radius Inference（只观察，不绑定）**：Earendil 2026-12-10 把 Radius 转正，提供
+  `$15–$195/月` membership、PAYG、API key/service account、虚拟模型、routing/rewrite rules、
+  budgets、web search、artifacts、Radius MCP；底层由 OpenRouter 等承接，不是 Earendil 自研模型。
+  Zeta 可把它当普通第三方 provider/MCP 评估，**不把商业服务写成核心依赖**，也不复制其品牌/端点。
+- **不单独移入**：Pi 1.10 长 transcript 行复用（Zeta 已有自己的 reconciler，先 benchmark）；
+  OSC 7577 program resume（Zeta 已有 `program-resume` 路径）；MCP 2026-07-28（Zeta 已支持）；
+  codemode 图像生成/Radius 图像模型（等 codemode 立项后再评估）。
+- **来源**：[Pi 1.10.0](https://pi.dev/changelog/releases/1.10.0)、
+  [Pi 1.9.1](https://pi.dev/changelog/releases/1.9.1)、
+  [Radius 发布文](https://earendil.com/posts/radius/)、
+  [Radius 文档](https://radius.earendil.com/docs)、
+  [Decision models](https://radius.earendil.com/docs/decision-models)。
+
 ## Version and release gate (2026-12-07)
 
 - The current release line is **1.5.x**. **1.5.24** (2026-12-09), **1.5.25**
