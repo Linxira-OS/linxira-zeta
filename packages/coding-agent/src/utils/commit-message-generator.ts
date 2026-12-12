@@ -114,7 +114,7 @@ export async function generateCommitMessage(
 
 		try {
 			const maxTokens = COMMIT_MAX_TOKENS;
-			const journal = journalCompletion(usageLedger, { purpose: "commit:message", role: "smol" });
+			const journal = journalCompletion(usageLedger, { purpose: "commit:message", role: "smol", usageOnly: true });
 			const response = await retryTransientCompletion(
 				async () => {
 					const attempt = await completeSimple(
