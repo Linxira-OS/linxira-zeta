@@ -1028,6 +1028,13 @@ sessionId；出站由 `im_control` 按渠道回发，因此 Vibe 与 Team 可由
   paused：dead recovery、role similarity、assignment lease、mode transition。
 - **TSP topology / ring view** — planned：在 Terminal/TSP 面展示 agent/tool 拓扑或
   ring 视图；只用开放 SDK wire；TSP-quality 候选，1.6.0 scope 未定。
+- **TUI connected vs standalone parity** — 1.6.0 主项：同一语义场景分别在
+  standalone 与 backend-attached（`--backend` / `--backend-own` / `serve`）下录制
+  semantic tree、状态转换与关键动画，覆盖启动、resume/delete、TODO owner/archive、
+  sidebar/subagents、tool cards、pickers、queue/steering、status/animation、reconnect/
+  handoff、empty/error、attachments。像素不要求相同，节点语义与流程必须相同。
+  由 `document/capability-inventory.md` 的 C12 跟踪；未补齐前 release strict 不允许
+  把 partial 当通过。
 - **Subagent preset / catalog** — deferred：在 ADR-0128 的 role catalog 上提供项目/模块
   角色与 `agents init --preset`；先落地 schema v2、scope/lease 和迁移，不在当前批次内。
 - **Remote BOT / Team resume** — deferred：Remote Host 拥有 session 后，resume 按 Host
