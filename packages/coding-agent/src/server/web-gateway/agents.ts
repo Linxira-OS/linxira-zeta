@@ -253,7 +253,8 @@ export interface AgentState {
 	isCompacting: boolean;
 	extensionStatuses: { key: string; text: string }[];
 	extensionWidgets: { key: string; lines: string[]; placement: "aboveEditor" | "belowEditor" }[];
-	queuedMessages: { steering: string[]; followUp: string[] };
+	/** Pending input; `liveSteered` counts the leading `steering` entries the streaming response already took. */
+	queuedMessages: { steering: string[]; followUp: string[]; liveSteered: number };
 	planModeEnabled: boolean;
 	/** True while `/guided-goal` is interviewing; the client must treat bare "c" as text. */
 	guidedGoalInterview: boolean;
@@ -279,6 +280,19 @@ export interface AgentState {
 	contextUsage: ContextUsage | null;
 	/** Monotonic counter bumped whenever mode or model state changes. */
 	stateVersion: number;
+}
+
+/**
+ * Normalize a runtime queue snapshot to the `get_state` / `queue_update` wire
+ * shape. Both surfaces must carry the live-steered count the runtime reports,
+ * so clients never have to infer it from an older push.
+ */
+export function queueState(queued: {
+	steering: readonly string[];
+	followUp: readonly string[];
+	liveSteered: number;
+}): AgentState["queuedMessages"] {
+	return { steering: [...queued.steering], followUp: [...queued.followUp], liveSteered: queued.liveSteered };
 }
 
 export interface ToolEntry {
@@ -606,8 +620,9 @@ export class AgentSessionWrapper {
 	}
 
 	#emitQueuedMessages(): void {
-		const queued = this.#inner.getQueuedMessages();
-		this.#emit({ type: "queue_update", steering: [...queued.steering], followUp: [...queued.followUp] });
+		// `get_state` and this synthesized push share one shape: `liveSteered`
+		// is the current count, never a client-side carry-over.
+		this.#emit({ type: "queue_update", ...queueState(this.#inner.getQueuedMessages()) });
 	}
 
 	#onInnerEvent(event: AgentSessionEvent): void {
@@ -729,7 +744,7 @@ export class AgentSessionWrapper {
 				lines: widget.lines,
 				placement: widget.placement,
 			})),
-			queuedMessages: { steering: [...queued.steering], followUp: [...queued.followUp] },
+			queuedMessages: queueState(queued),
 			planModeEnabled: planEnabled,
 			guidedGoalInterview: inner.isGuidedGoalInterviewActive(),
 			planFilePath,

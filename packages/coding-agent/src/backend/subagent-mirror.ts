@@ -88,16 +88,20 @@ export function lifecycleStatus(
 
 /** Project one roster row onto the lifecycle payload the observer registry consumes. */
 export function lifecycleFromRow(row: BackendSubagentRow): SubagentLifecyclePayload {
+	const status = lifecycleStatus(row);
 	return {
 		id: row.id,
 		agent: row.agent ?? row.displayName ?? row.kind ?? "subagent",
 		agentSource: agentSource(row.agentSource),
 		description: row.description ?? row.task,
-		status: lifecycleStatus(row),
+		status,
 		sessionFile: row.sessionFile ?? undefined,
 		parentToolCallId: row.parentToolCallId,
 		index: row.index ?? 0,
 		detached: row.detached,
+		...(status === "started" && (row.status === "running" || row.status === "idle" || row.status === "parked")
+			? { activity: row.status }
+			: {}),
 	};
 }
 

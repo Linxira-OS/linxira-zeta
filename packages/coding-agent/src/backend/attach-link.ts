@@ -147,6 +147,12 @@ export class BackendAttachLink {
 	#streaming = false;
 	/** In-flight `state_changed` refresh (coalesces bursts). */
 	#stateRefresh: Promise<void> | undefined;
+	/** A refresh was requested while one was running; run once more afterwards. */
+	#stateRefreshPending = false;
+	/** Bumped whenever a pushed frame can change `get_state`; a stale snapshot is discarded. */
+	#stateRevision = 0;
+	/** A `resync` frame is already rebuilding the replica. */
+	#resyncing = false;
 	/** Protocol control plane; absent when the backend predates the WS plane. */
 	#wire: AttachWire | undefined;
 	/** Mirrors the replica's own model/thinking switches to the backend. */
@@ -286,11 +292,30 @@ export class BackendAttachLink {
 		this.#joined = true;
 		this.#ctx.backendAttach = this;
 		// Pick up state that is not part of the transcript snapshot (an active
-		// loop, todos, the backend model) before the first frame arrives.
-		this.#scheduleStateRefresh();
+		// loop, todos, the backend model, the queue) before `join` returns and
+		// the UI presents the attached session as live.
+		await this.#scheduleStateRefreshNow();
 		// The replica is a real session: `/model` and `/thinking` switch it. When
 		// a control plane is attached, the backend owns the turn, so the same
 		// switches must reach it; otherwise the UI and the run disagree.
+		this.#mirrorLocalSession();
+
+		setSessionTerminalTitle(
+			detail.info?.name ?? detail.info?.firstMessage ?? this.#ctx.sessionManager.getSessionName(),
+			detail.info?.cwd ?? this.#ctx.sessionManager.getCwd(),
+		);
+		const where = sessionBranch ? ` · ${sessionBranch}` : "";
+		this.#ctx.showStatus(`Attached to backend session ${sessionId}${where}`, { dim: true });
+	}
+
+	/**
+	 * Mirror the replica's own model/thinking/mode switches to the backend.
+	 * The replica is a real session (`/model`, `/thinking`, mode keys all act on
+	 * it); when a control plane is attached the backend owns the turn, so the
+	 * same switches must reach it or the UI and the run disagree.
+	 */
+	#mirrorLocalSession(): void {
+		this.#unsubscribeLocal?.();
 		const session = this.#ctx.session;
 		this.#lastModes.plan = Boolean(session.getPlanModeState()?.enabled);
 		this.#lastModes.goal = Boolean(session.getGoalModeState()?.enabled);
@@ -395,13 +420,6 @@ export class BackendAttachLink {
 				}
 			}
 		});
-
-		setSessionTerminalTitle(
-			detail.info?.name ?? detail.info?.firstMessage ?? this.#ctx.sessionManager.getSessionName(),
-			detail.info?.cwd ?? this.#ctx.sessionManager.getCwd(),
-		);
-		const where = sessionBranch ? ` · ${sessionBranch}` : "";
-		this.#ctx.showStatus(`Attached to backend session ${sessionId}${where}`, { dim: true });
 	}
 
 	/** Start the backend session's `/guided-goal` interview. */
@@ -709,6 +727,8 @@ export class BackendAttachLink {
 		this.#pendingDialogs.clear();
 		this.#lastSeq = 0;
 		this.#streaming = false;
+		this.#stateRevision = 0;
+		this.#stateRefreshPending = false;
 		this.#assistantStreamSynced = false;
 		this.#lastModes = { plan: null, goal: null, vibe: null, team: null };
 		this.#pausedGoalId = undefined;
@@ -1034,12 +1054,19 @@ export class BackendAttachLink {
 			this.#reconnectAttempts = 0;
 			await this.#connectWire(this.#sessionId);
 			if (signal.aborted) return;
+			// Resume the stream first so transitions that happen during the
+			// snapshot request are queued, not lost; the revision guard keeps a
+			// late snapshot from overwriting them.
+			void this.#pumpEvents();
+			// Reconnected is only honest once the derived state is refreshed:
+			// otherwise the first frame paints the replica's stale model, queue
+			// and streaming flag as if it were the backend's live state.
+			await this.#scheduleStateRefreshNow();
+			if (signal.aborted || this.#closed) return;
 			if (this.#reconnectNoticeShown) {
 				this.#reconnectNoticeShown = false;
 				this.#ctx.showStatus("Backend reconnected.", { dim: true });
 			}
-			void this.#pumpEvents();
-			this.#scheduleStateRefresh();
 		} catch (error) {
 			if (signal.aborted) return;
 			this.#reconnectAttempts += 1;
@@ -1048,14 +1075,99 @@ export class BackendAttachLink {
 		}
 	}
 
+	/**
+	 * The backend discarded its durable-entry replay buffer: the replica is
+	 * missing entries the stream can no longer replay. Replace the local
+	 * transcript with the authoritative snapshot and replay it, instead of
+	 * leaving the stale replica painted as live. Runs inside the apply chain
+	 * so no live frame lands halfway through the rebuild.
+	 */
+	async #resyncFromSnapshot(): Promise<void> {
+		if (this.#closed || this.#resyncing) return;
+		this.#resyncing = true;
+		this.#ctx.showStatus("Backend stream fell behind; rebuilding the local view…", { dim: true });
+		try {
+			const detail = await this.client.getSession(this.#sessionId, this.#abort.signal);
+			if (this.#closed) return;
+			// The superseded replica is replaced wholesale; keep its lease while
+			// `#activateReplica` switches (it may still flush the old file) and
+			// drop it only after the switch. The local mirror is detached for the
+			// switch so replacing the transcript cannot be mistaken for the
+			// operator switching modes off.
+			this.#unsubscribeLocal?.();
+			this.#unsubscribeLocal = undefined;
+			const previousLease = this.#replicaLease;
+			const previousReplicaPath = this.replicaPath;
+			this.#knownEntryIds.clear();
+			try {
+				await this.#activateReplica(detail);
+			} catch (error) {
+				// Activation may have installed a lease for a replica it could not
+				// switch to; the old session is still current, so restore its lease.
+				if (this.#replicaLease !== previousLease) {
+					this.#replicaLease?.();
+					this.#replicaLease = previousLease;
+				}
+				throw error;
+			}
+			// Remove the superseded mirror while this client still holds its
+			// lease, so no other process can adopt it mid-delete.
+			if (previousReplicaPath && previousReplicaPath !== this.replicaPath) {
+				await fs.unlink(previousReplicaPath).catch(() => undefined);
+			}
+			previousLease?.();
+			if (this.#closed) return;
+			this.#ctx.clearTransientSessionUi();
+			this.#ctx.resetObserverRegistry();
+			this.#ctx.statusLine.refresh();
+			await this.#ctx.renderInitialMessages({ clearTerminalHistory: true });
+			await this.#ctx.reloadTodos();
+			await this.#scheduleStateRefreshNow();
+			this.#mirrorLocalSession();
+		} catch (error) {
+			logger.warn("backend attach resync failed", { error: String(error) });
+			if (!this.#closed) {
+				this.#ctx.showWarning("Backend stream fell behind; reconnecting to the live view.");
+				this.#scheduleReconnect();
+			}
+		} finally {
+			this.#resyncing = false;
+			if (!this.#closed && this.#joined && !this.#unsubscribeLocal) this.#mirrorLocalSession();
+		}
+	}
+
 	async #applyEvent(event: BackendEvent): Promise<void> {
+		// A detach/resync may win the race against an already-queued frame; a
+		// closed link must never paint another session's state.
+		if (this.#closed) return;
+		// Mark state-bearing pushes so a `get_state` snapshot that started
+		// before them cannot overwrite their newer values.
+		if (
+			event.type === "agent_start" ||
+			event.type === "agent_end" ||
+			event.type === "running" ||
+			event.type === "not-running" ||
+			event.type === "queue_update" ||
+			event.type === "mode_changed" ||
+			event.type === "loop_state" ||
+			event.type === "model_changed" ||
+			event.type === "thinking_level_changed" ||
+			event.type === "state_changed"
+		) {
+			this.#stateRevision += 1;
+		}
 		if (event.type === "agent_start" || event.type === "running") this.#streaming = true;
 		if (event.type === "agent_end" || event.type === "not-running") this.#streaming = false;
 		switch (event.type) {
 			case "connected":
 				return;
 			case "resync":
-				this.#ctx.showWarning("Backend stream fell behind; reconnecting to the live view.");
+				// A user-driven session switch is already rebuilding the replica.
+				if (this.#switching) return;
+				// The backend dropped its replay buffer, so entries missing from the
+				// replica cannot be recovered from this stream. Rebuild from a fresh
+				// snapshot; never keep showing the stale replica as live.
+				await this.#resyncFromSnapshot();
 				return;
 			case "session_entry": {
 				const seq = typeof event.seq === "number" ? event.seq : undefined;
@@ -1120,13 +1232,10 @@ export class BackendAttachLink {
 				this.#streaming = false;
 				return;
 			case "queue_update":
-				this.#applyQueue({
-					steering: Array.isArray(event.steering) ? event.steering : [],
-					followUp: Array.isArray(event.followUp) ? event.followUp : [],
-					// The push carries no live-steered count; keep the last snapshot's
-					// value so a refresh can still correct it.
-					liveSteered: this.#queue?.liveSteered ?? 0,
-				});
+				// The push carries the backend's current live-steered count. Only a
+				// pre-v2 backend omits it, and then the last snapshot is the best
+				// fallback rather than a fabricated zero.
+				this.#applyQueue(event);
 				return;
 			case "connected_state":
 				return;
@@ -1337,56 +1446,90 @@ export class BackendAttachLink {
 	 * replica does not learn them from transcript entries alone.
 	 */
 	#scheduleStateRefresh(): void {
-		if (this.#closed || this.#stateRefresh) return;
+		if (this.#closed) return;
+		if (this.#stateRefresh) {
+			// Do not drop a refresh requested mid-flight: the snapshot in flight
+			// predates whatever `state_changed` announced. Run one more pass after.
+			this.#stateRefreshPending = true;
+			return;
+		}
 		this.#stateRefresh = (async () => {
-			const loopSeq = this.#loopStateSeq;
-			try {
-				const state = (await this.client.send(this.#sessionId, { type: "get_state" }, this.#abort.signal)) as {
-					model?: { provider?: string; modelId?: string } | null;
-					thinkingLevel?: string | null;
-					isStreaming?: unknown;
-					todoPhases?: unknown;
-					queuedMessages?: unknown;
-					modes?: unknown;
-					guidedGoalInterview?: unknown;
-					loop?: unknown;
-				};
-				if (this.#closed) return;
-				if (typeof state.isStreaming === "boolean") this.#streaming = state.isStreaming;
-				const session = this.#ctx.session;
-				const modelState = state.model;
-				if (modelState?.provider && modelState.modelId) {
-					const model = session.modelRegistry.find(modelState.provider, modelState.modelId);
-					const current = session.agent.state.model;
-					if (model && (current?.id !== model.id || current?.provider !== model.provider)) {
-						session.agent.setModel(model);
-					}
-				}
-				if (typeof state.thinkingLevel === "string") {
-					session.agent.setThinkingLevel(toReasoningEffort(state.thinkingLevel as never));
-				}
-				if (Array.isArray(state.todoPhases)) {
-					session.setTodoPhases(state.todoPhases as never);
-					await this.#ctx.reloadTodos();
-				}
-				this.#applyQueue(state.queuedMessages);
-				this.#ctx.setGuidedGoalInterviewActive?.(state.guidedGoalInterview === true);
-				if (isRecord(state.modes)) {
-					for (const mode of ["plan", "goal", "vibe", "team"] as const) {
-						const modeState = state.modes[mode];
-						if (isRecord(modeState)) this.#applyModeEvent({ type: "mode_changed", mode, state: modeState });
-					}
-				}
-				// A reconnect misses the transition events that produced the loop;
-				// the snapshot is authoritative unless a pushed frame landed while
-				// the request was in flight.
-				if (loopSeq === this.#loopStateSeq) this.#applyLoopSnapshot(state.loop);
-			} catch (error) {
-				logger.debug("backend attach state refresh failed", { error: String(error) });
-			} finally {
-				this.#stateRefresh = undefined;
+			do {
+				this.#stateRefreshPending = false;
+				await this.#refreshStateOnce();
+			} while (this.#stateRefreshPending && !this.#closed);
+		})().finally(() => {
+			this.#stateRefresh = undefined;
+		});
+	}
+
+	async #refreshStateOnce(): Promise<void> {
+		const loopSeq = this.#loopStateSeq;
+		const stateRevision = this.#stateRevision;
+		try {
+			const state = (await this.client.send(this.#sessionId, { type: "get_state" }, this.#abort.signal)) as {
+				model?: { provider?: string; modelId?: string } | null;
+				thinkingLevel?: string | null;
+				isStreaming?: unknown;
+				todoPhases?: unknown;
+				todos?: unknown;
+				queuedMessages?: unknown;
+				modes?: unknown;
+				guidedGoalInterview?: unknown;
+				loop?: unknown;
+				autoCompactionEnabled?: unknown;
+				autoRetryEnabled?: unknown;
+			};
+			if (this.#closed) return;
+			// Any state-bearing push that landed while the request was in flight
+			// is newer than this snapshot: discard it and run one more pass
+			// rather than presenting a partially stale state as live.
+			if (stateRevision !== this.#stateRevision) {
+				this.#stateRefreshPending = true;
+				return;
 			}
-		})();
+			if (typeof state.isStreaming === "boolean") this.#streaming = state.isStreaming;
+			const session = this.#ctx.session;
+			const modelState = state.model;
+			if (modelState?.provider && modelState.modelId) {
+				const model = session.modelRegistry.find(modelState.provider, modelState.modelId);
+				const current = session.agent.state.model;
+				if (model && (current?.id !== model.id || current?.provider !== model.provider)) {
+					session.agent.setModel(model);
+				}
+			}
+			if (typeof state.thinkingLevel === "string") {
+				session.agent.setThinkingLevel(toReasoningEffort(state.thinkingLevel as never));
+			}
+			// `get_state` names the todo mirror `todos`; accept the legacy
+			// `todoPhases` spelling too, then repaint the HUD from either.
+			const todoPhases = Array.isArray(state.todos) ? state.todos : state.todoPhases;
+			if (Array.isArray(todoPhases)) {
+				session.setTodoPhases(todoPhases as never);
+				await this.#ctx.reloadTodos();
+			}
+			this.#applyQueue(state.queuedMessages);
+			// Status flags the backend owns; the TUI reads them off the replica.
+			if (typeof state.autoCompactionEnabled === "boolean") {
+				session.setAutoCompactionEnabled(state.autoCompactionEnabled);
+			}
+			if (typeof state.autoRetryEnabled === "boolean") {
+				session.setAutoRetryEnabled(state.autoRetryEnabled);
+			}
+			this.#ctx.setGuidedGoalInterviewActive?.(state.guidedGoalInterview === true);
+			if (isRecord(state.modes)) {
+				for (const mode of ["plan", "goal", "vibe", "team"] as const) {
+					const modeState = state.modes[mode];
+					if (isRecord(modeState)) this.#applyModeEvent({ type: "mode_changed", mode, state: modeState });
+				}
+			}
+			// A reconnect misses the transition events that produced the loop;
+			// the snapshot is authoritative unless a pushed frame landed while
+			// the request was in flight.
+			if (loopSeq === this.#loopStateSeq) this.#applyLoopSnapshot(state.loop);
+		} catch (error) {
+			logger.debug("backend attach state refresh failed", { error: String(error) });
+		}
 	}
 
 	/** Enter a mode on the backend (the same switch the replica mirrors). */

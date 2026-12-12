@@ -174,7 +174,9 @@ export async function presentAttachedTeamWorkspace(
 	if (!hub.active) return { kind: "unavailable", message: attachedTeamHubInactiveMessage(hub.reason) };
 	const presentation = presentActiveTeamWorkspace(host, {
 		source: createAttachedTeamHubSource(link, hub.snapshot),
-		canObserveAgents: false,
+		// The backend owns the workers, but the mirrored roster is enough to open
+		// Agent Hub. Standalone and attached Enter must not diverge here.
+		canObserveAgents: options.openAgentHub !== undefined,
 		...(options.openAgentHub ? { openAgentHub: options.openAgentHub } : {}),
 	});
 	return { kind: "opened", presentation };

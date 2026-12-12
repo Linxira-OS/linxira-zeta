@@ -3,6 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { createRoot } from "@linxiraos/pi-tui";
+import type { BackendSessionInfo } from "@linxiraos/zeta/backend/client";
 import { Settings } from "@linxiraos/zeta/config/settings";
 import { SelectorController } from "@linxiraos/zeta/modes/controllers/selector-controller";
 import * as SessionSelectorScreen from "../../../src/ui/overlays/pickers/session-selector";
@@ -62,6 +63,7 @@ function createResumeContext(opts: { flushFails?: boolean; sourceCwd?: string; p
 			getRecordedCwd: () => state.cwd,
 			getSessionDir: () => "/tmp",
 			getSessionFile: () => state.file,
+			setSessionName: vi.fn(async () => true),
 			moveTo,
 		},
 		settings,
@@ -99,6 +101,31 @@ function createResumeContext(opts: { flushFails?: boolean; sourceCwd?: string; p
 		flush,
 		getPicker: () => picker,
 	};
+}
+
+/** Attach a fake backend whose resume picker rows and delete/rename routes are observable. */
+function attachBackend(
+	ctx: InteractiveModeContext,
+	sessions: readonly BackendSessionInfo[],
+	options: { runningSessionIds?: string[]; sessionId?: string } = {},
+) {
+	const sessionId = options.sessionId ?? "active-session";
+	const listSessions = vi.fn(async () => ({
+		sessions,
+		runningSessionIds: options.runningSessionIds ?? [],
+	}));
+	const deleteOther = vi.fn(async () => {});
+	const deleteActive = vi.fn(async () => "replacement-session");
+	const renameSession = vi.fn(async (_id: string, _name: string) => {});
+	Object.assign(ctx, {
+		backendAttach: {
+			sessionId,
+			isLocal: false,
+			client: { baseUrl: "http://backend.test", listSessions, deleteSession: deleteOther, renameSession },
+			deleteSession: deleteActive,
+		},
+	});
+	return { listSessions, deleteOther, deleteActive, renameSession };
 }
 
 describe("SelectorController.handleResumeSession preflight flush", () => {
@@ -318,9 +345,116 @@ describe("SelectorController.handleResumeSession preflight flush", () => {
 		expect(picker.onDelete).toBeDefined();
 		expect(await picker.onDelete!(other)).toBe(true);
 		expect(deleteOther).toHaveBeenCalledWith("other-session");
+		expect(deleteActive).not.toHaveBeenCalled();
 
 		expect(await picker.onDelete!(active)).toBe(true);
 		expect(deleteActive).toHaveBeenCalledTimes(1);
+		// The active path deletes and reattaches on the backend; it never
+		// double-deletes through the stateless session route.
+		expect(deleteOther).toHaveBeenCalledTimes(1);
+	});
+
+	it("presents backend rows with the standalone run/current/pin/title/cwd semantics", async () => {
+		const { ctx, getPicker } = createResumeContext();
+		attachBackend(
+			ctx,
+			[
+				{
+					id: "other-session",
+					cwd: "/tmp/source-project",
+					name: "Other session",
+					created: "2024-01-01T00:00:00.000Z",
+					modified: "2024-01-02T00:00:00.000Z",
+					firstMessage: "other first",
+					parentSessionId: "active-session",
+					messageCount: 2,
+				},
+				{
+					id: "active-session",
+					cwd: "/tmp/source-project",
+					name: "Active session",
+					created: "2024-01-01T00:00:00.000Z",
+					modified: "2024-01-03T00:00:00.000Z",
+					firstMessage: "active first",
+					messageCount: 1,
+				},
+				{
+					id: "elsewhere",
+					cwd: "/tmp/elsewhere",
+					name: "Elsewhere",
+					modified: "2024-01-04T00:00:00.000Z",
+					worktreeBranch: "feature/worktree",
+				},
+			],
+			{ runningSessionIds: ["active-session"] },
+		);
+		const controller = new SelectorController(ctx);
+		await controller.showSessionSelector();
+		const picker = getPicker();
+		if (!picker) throw new Error("Expected the session picker");
+
+		// Same folder scope, recency order, and row fields as the standalone picker.
+		expect(picker.sessions.map(session => session.id)).toEqual(["active-session", "other-session"]);
+		expect(picker.sessions.find(session => session.id === "active-session")).toMatchObject({
+			path: "backend:active-session",
+			cwd: "/tmp/source-project",
+			title: "Active session",
+			firstMessage: "active first",
+			size: 0,
+			status: "running",
+		});
+		expect(picker.sessions.find(session => session.id === "other-session")).toMatchObject({
+			title: "Other session",
+			status: undefined,
+			parentSessionPath: "backend:active-session",
+		});
+		expect(picker.currentSessionPath).toBe("backend:active-session");
+		expect(picker.pinnedIds).toBeInstanceOf(Set);
+		expect(picker.onDelete).toBeDefined();
+		expect(picker.onRename).toBeDefined();
+
+		// All projects keeps the rows the folder scope hides, with the linked worktree branch.
+		const all = await picker.loadAllSessions!();
+		expect(all.sessions.map(session => session.id)).toContain("elsewhere");
+		expect(all.sessions.find(session => session.id === "elsewhere")?.branch).toBe("feature/worktree");
+	});
+
+	it("renames a backend session through the gateway, never through the replica file", async () => {
+		const { ctx, getPicker } = createResumeContext();
+		const backend = attachBackend(ctx, [
+			{ id: "active-session", cwd: "/tmp/source-project", name: "Active" },
+			{ id: "other-session", cwd: "/tmp/source-project", name: "Other" },
+		]);
+		const controller = new SelectorController(ctx);
+		await controller.showSessionSelector();
+		const picker = getPicker();
+		if (!picker) throw new Error("Expected the session picker");
+		const other = picker.sessions.find(session => session.id === "other-session");
+		if (!other) throw new Error("Expected the other backend session");
+
+		await expect(picker.onRename!(other, "Renamed on backend")).resolves.toBe("Renamed on backend");
+
+		expect(backend.renameSession).toHaveBeenCalledTimes(1);
+		expect(backend.renameSession).toHaveBeenCalledWith("other-session", "Renamed on backend");
+		// The backend owns the title; the attached replica's file stays untouched.
+		expect(ctx.sessionManager.setSessionName).not.toHaveBeenCalled();
+	});
+
+	it("refuses a backend rename the owner rejects and keeps the replica title", async () => {
+		const { ctx, getPicker } = createResumeContext();
+		const backend = attachBackend(ctx, [{ id: "active-session", cwd: "/tmp/source-project", name: "Active" }]);
+		backend.renameSession.mockRejectedValueOnce(new Error("Session not found"));
+		const controller = new SelectorController(ctx);
+		await controller.showSessionSelector();
+		const picker = getPicker();
+		if (!picker) throw new Error("Expected the session picker");
+		const active = picker.sessions.find(session => session.id === "active-session");
+		if (!active) throw new Error("Expected the active backend session");
+
+		await expect(picker.onRename!(active, "Nope")).rejects.toThrow("Failed to rename session: Session not found");
+		expect(ctx.sessionManager.setSessionName).not.toHaveBeenCalled();
+		// A failed rename leaves the picker row and the backend title as they were.
+		expect(active.title).toBe("Active");
 	});
 
 	it("closes the selector and restores editor focus when switching rejects after preflight", async () => {

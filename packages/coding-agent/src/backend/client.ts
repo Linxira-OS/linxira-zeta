@@ -305,6 +305,15 @@ export class BackendClient {
 		await this.request(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE", signal });
 	}
 
+	/** Rename the backend-owned session title (`PATCH /api/sessions/:id`). */
+	async renameSession(sessionId: string, name: string, signal?: AbortSignal): Promise<void> {
+		await this.request(`/api/sessions/${encodeURIComponent(sessionId)}`, {
+			method: "PATCH",
+			body: JSON.stringify({ name }),
+			signal,
+		});
+	}
+
 	/** Newest session bound to `cwd` and, when given, the same branch. */
 	async findSessionForCwd(
 		cwd: string,

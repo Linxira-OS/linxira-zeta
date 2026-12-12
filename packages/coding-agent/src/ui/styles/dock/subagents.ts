@@ -31,7 +31,10 @@ const MAX_DETAIL = 40;
 
 function headLine(theme: Theme, entry: SubagentEntry, width: number): string {
 	const accent = (text: string): string => theme.fg("accent", text);
-	const dot = theme.fg(entry.waiting ? "muted" : "accent", theme.symbols.symbol("status.running"));
+	const dot =
+		entry.activity && entry.activity !== "running"
+			? theme.fg("muted", theme.symbols.symbol(entry.activity === "parked" ? "status.pending" : "status.success"))
+			: theme.fg(entry.waiting ? "muted" : "accent", theme.symbols.symbol("status.running"));
 	const id = truncate(entry.displayId, Math.max(0, width - 2));
 	const type = entry.agent?.trim();
 	const badge =
@@ -46,6 +49,7 @@ function headLine(theme: Theme, entry: SubagentEntry, width: number): string {
 		? styledModelBadge(theme, entry.model, Math.min(FEED_MODEL_BADGE_WIDTH, titleRoom - 1))
 		: "";
 	let line = `${dot} ${model ? `${model} ` : ""}${theme.style("strong", accent(id))}${badge}`;
+	if (entry.activity && entry.activity !== "running") line += ` ${theme.fg("muted", `(${entry.activity})`)}`;
 	if (entry.description) {
 		const room = width - visibleWidth(line) - 2;
 		if (room > 0) line += `${accent(":")} ${accent(truncate(entry.description, room))}`;

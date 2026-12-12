@@ -1242,6 +1242,8 @@ export interface AvailableCommandsUpdateEvent {
 
 export type SubagentLifecycleStatus = "started" | "completed" | "failed" | "aborted";
 
+export type SubagentActivity = "running" | "idle" | "parked";
+
 export interface SubagentLifecyclePayload {
 	id: string;
 	agent: string;
@@ -1253,6 +1255,8 @@ export interface SubagentLifecyclePayload {
 	parentToolCallId?: string;
 	/** The subagent runs as a detached background job. */
 	detached?: boolean;
+	/** Finer activity while the lifecycle stays `started`. */
+	activity?: SubagentActivity;
 }
 
 export interface SubagentProgressPayload {

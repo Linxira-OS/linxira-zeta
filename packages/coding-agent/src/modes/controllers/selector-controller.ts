@@ -2125,10 +2125,13 @@ export class SelectorController {
 					path: `backend:${info.id}`,
 					id: info.id,
 					cwd: info.cwd,
-					branch: info.branch,
+					// The gateway's branch is the one recorded when the session
+					// started; a worktree session falls back to its linked branch,
+					// exactly as attach target resolution does.
+					branch: info.branch ?? info.worktreeBranch,
 					title: info.name,
 					created: new Date(info.created ?? 0),
-					modified: new Date(info.modified ?? 0),
+					modified: new Date(info.modified ?? info.created ?? 0),
 					size: 0,
 					status: running.has(info.id) ? "running" : undefined,
 					parentSessionPath: info.parentSessionId ? `backend:${info.parentSessionId}` : undefined,
@@ -2158,7 +2161,23 @@ export class SelectorController {
 				loadAllSessions: async () => ({ sessions: allSessions }),
 				currentSessionPath: `backend:${attached.sessionId}`,
 				pinnedIds,
+				onRename: async (session, title) => {
+					try {
+						await attached.client.renameSession(session.id, title);
+						return title;
+					} catch (error) {
+						// The picker renders the failure itself; the replica file is
+						// never touched, so the row keeps the stored title.
+						throw new Error(
+							`Failed to rename session: ${error instanceof Error ? error.message : String(error)}`,
+							{ cause: error },
+						);
+					}
+				},
 				onSetPinned: async (session, pinned) => {
+					// Pins are client preferences keyed by session id, not session
+					// content: the same local pin store the standalone picker uses
+					// marks backend rows, so there is no replica write to avoid.
 					await setSessionPinned(session.id, pinned);
 					this.ctx.applySessionPin(session.id, pinned);
 				},

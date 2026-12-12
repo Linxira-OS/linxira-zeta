@@ -63,6 +63,8 @@ export interface SubagentEntry {
 	readonly completionPercent?: number;
 	/** It runs, but only waits on its own agents or jobs ({@link isWaitingOnOwnWork}). */
 	readonly waiting?: boolean;
+	/** Running, or a live agent between turns / parked but still listed. */
+	readonly activity?: "running" | "idle" | "parked";
 }
 
 /** What the HUD shows; the controller feeds it from the observer registry. */
@@ -166,6 +168,7 @@ export function subagentEntries(sessions: readonly ObservableSession[], modelBad
 			...(progress?.stage ? { stage: oneLine(progress.stage) } : {}),
 			...(progress?.completionPercent === undefined ? {} : { completionPercent: progress.completionPercent }),
 			...(isWaitingOnOwnWork(progress) ? { waiting: true } : {}),
+			activity: session.activity ?? "running",
 		});
 	}
 	return out;
@@ -198,7 +201,7 @@ export function SubagentHud(props: { readonly model: SubagentHudModel }): JSXNod
 							<agent
 								key={entry.id}
 								name={entry.displayId}
-								status="running"
+								status={entry.activity ?? "running"}
 								task={entry.stage ?? entry.description ?? entry.preview}
 								tool={entry.call?.live ? { name: entry.call.tool, intent: entry.call.detail } : undefined}
 								stats={
