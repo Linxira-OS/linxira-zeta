@@ -1153,6 +1153,12 @@ export class SessionManager {
 	#entries: SessionEntry[] = [];
 	#index = new SessionEntryIndex();
 	/**
+	 * Backend-owned compaction count for an attach replica. The replica's
+	 * transcript contains only the latest compaction context, not one entry per
+	 * historical compaction, so the normal index cannot recover the count.
+	 */
+	#compactionCountOverride: number | undefined;
+	/**
 	 * Index of the first `#entries` element this segment's file persists.
 	 * Zero for a session's first segment. A committed compaction makes the
 	 * next sibling start at the compaction's retained boundary: the discarded
@@ -4281,7 +4287,12 @@ export class SessionManager {
 
 	/** How many times the active branch's context was compacted (the status line's `1M ×2`). */
 	getCompactionCount(): number {
-		return this.#index.compactionCount();
+		return this.#compactionCountOverride ?? this.#index.compactionCount();
+	}
+
+	/** Set the backend-owned count on a replica; `undefined` restores index-derived counting. */
+	setCompactionCountOverride(count: number | undefined): void {
+		this.#compactionCountOverride = count;
 	}
 
 	/** All direct children of an entry. */

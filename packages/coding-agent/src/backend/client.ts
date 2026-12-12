@@ -76,6 +76,8 @@ export interface BackendSessionDetail {
 		entryIds?: string[];
 		thinkingLevel?: string;
 		model?: { provider: string; modelId: string } | null;
+		/** Compactions on the backend's active branch. */
+		compactionCount?: number;
 	};
 }
 

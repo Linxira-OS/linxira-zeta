@@ -278,6 +278,8 @@ export interface AgentState {
 	autoRetryEnabled: boolean;
 	/** Live context usage for the active model (tokens / window / percent). */
 	contextUsage: ContextUsage | null;
+	/** Compactions on the active branch; the attached status line prints it as `1M ×N`. */
+	compactionCount: number;
 	/** Monotonic counter bumped whenever mode or model state changes. */
 	stateVersion: number;
 }
@@ -757,6 +759,7 @@ export class AgentSessionWrapper {
 			autoCompactionEnabled: inner.autoCompactionEnabled,
 			autoRetryEnabled: inner.autoRetryEnabled,
 			contextUsage: inner.getContextUsage() ?? null,
+			compactionCount: inner.sessionManager.getCompactionCount?.() ?? 0,
 			stateVersion: inner.getStateVersion(),
 		};
 	}
