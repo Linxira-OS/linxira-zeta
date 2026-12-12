@@ -10,6 +10,7 @@
 - TSP guest 改为直接 spawn，不经过 pane shell；Nu、PowerShell 7、Git Bash 均可完成 TSP hello/surface/输入回传。
 - TUI 连接模式提交普通消息时立即显示本地 pending 行，不再等上一轮 Bash/tool 结束；Alt+Up 可取回 backend 队列中的消息并显示恢复状态。
 - TUI 连接 backend 时先水合 model/TODO/queue/modes 再展示；队列 live-steered、idle/parked 子代理、Team Hub 观察、resume 重命名和 Runtime 设置都按 backend owner 处理，standalone/attach 状态不再分叉。
+- TUI 重连后输入框的 `1M ×N` 保留 backend 实际压缩轮次；replica 只保存最新压缩上下文，计数改由 backend 的 active-branch compaction count 提供。
 - 新增 GPT-6.3 Astra 目录条目：1.05M context、$8/$40、272K 长上下文倍率、int 64/tps 63.7；基础 text/image 走通用 Responses 路径。
 - 新增 ACP stdio 接入文档，覆盖 initialize、session、prompt、权限与 resume 限制；`docs/acp.md` 可直接作为 SDK 客户端入口。
 - stats 面板在大整数端口下不再丢失端口绑定；secrets 在启用后 fail closed，自动修复只读回写，shell/console 不再弹出可见控制台窗口。
