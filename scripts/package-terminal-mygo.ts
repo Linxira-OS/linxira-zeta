@@ -65,7 +65,12 @@ async function main(): Promise<void> {
 	await fs.mkdir(stage, { recursive: true });
 	await fs.copyFile(host, path.join(stage, binary));
 	await fs.copyFile(cli, path.join(stage, cliName));
-	await fs.cp(dist, path.join(stage, "dist"), { recursive: true });
+	await fs.cp(dist, path.join(stage, "dist"), {
+		recursive: true,
+		// Source maps are development artifacts; shipping them inflates the
+		// installer and exposes server source. Copy only runtime assets.
+		filter: source => !source.endsWith(".map"),
+	});
 	for (const name of ["LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt"]) {
 		await fs.copyFile(path.join(ROOT, name), path.join(stage, name));
 	}
