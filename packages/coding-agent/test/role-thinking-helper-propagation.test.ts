@@ -53,6 +53,35 @@ describe("role thinking helper propagation", () => {
 		});
 	});
 
+	it("journals commit usage without storing the diff prompt or reply", async () => {
+		const model = getModelOrThrow("claude-sonnet-4-5");
+		const settings = createSettings({ smol: `${model.provider}/${model.id}` });
+		const registry = createRegistry(model);
+		vi.spyOn(ai, "completeSimple").mockResolvedValue({
+			stopReason: "end_turn",
+			content: [{ type: "text", text: "fix scope handling" }],
+		} as never);
+		const appendModelUsage = vi.fn();
+		const usageLedger = {
+			appendModelUsage,
+			getSessionId: () => "session-1",
+			getLeafId: () => "leaf-1",
+		};
+
+		await generateCommitMessage(
+			`diff --git a/secret.txt b/secret.txt\n+TOKEN=secret\n`,
+			registry as never,
+			settings,
+			undefined,
+			undefined,
+			usageLedger,
+		);
+
+		expect(appendModelUsage).toHaveBeenCalledTimes(1);
+		expect(appendModelUsage.mock.calls[0]?.[0]).toMatchObject({ purpose: "commit:message" });
+		expect(appendModelUsage.mock.calls[0]?.[0]).not.toHaveProperty("completion");
+	});
+
 	it("keeps the commit budget reasoning-safe when the catalog disables reasoning", async () => {
 		const model = { ...getModelOrThrow("claude-sonnet-4-5"), reasoning: false };
 		const settings = createSettings({
