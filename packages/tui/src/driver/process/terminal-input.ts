@@ -28,6 +28,7 @@ import type {
 	TerminalPort,
 } from "../io";
 import { isTernPane, isZetaTerminalPane, TERMINAL_PROFILES } from "../caps/identity";
+import { decodeTspReply } from "../../native/apc";
 import {
 	type Env,
 	hasMultiplexerSession,
@@ -818,12 +819,9 @@ export class ProcessTerminalInput implements TerminalInput {
 		if (event.type === "focus" && event.focused) this.reassertInputModes();
 		if (event.type === "paste" && event.paste.text === "" && isZetaTerminalPane(this.#env)) return;
 		if (event.type === "tsp" && event.verb === "r" && !this.#capabilities.tsp) {
-			try {
-				const reply = JSON.parse(event.body) as { r?: unknown };
-				if (reply.r === "hello") this.#update({ tsp: true });
-			} catch {
-				// Not JSON: not a hello reply.
-			}
+			// Validate the full hello reply, not just `{"r":"hello"}`: arbitrary
+			// APC output must not flip the terminal into TSP mode.
+			if (decodeTspReply(event.body)?.r === "hello") this.#update({ tsp: true });
 		}
 		for (const listener of this.#inputListeners) listener(event);
 	}
