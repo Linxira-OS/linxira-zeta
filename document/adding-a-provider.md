@@ -59,7 +59,9 @@ factory only if the provider supports model listing.
    For a provider-only catalog update, use `bun run gen:models --provider <id>`
    to regenerate that provider while preserving every other provider's committed
    snapshot. Cross-provider reference data remains available to the generator.
-   Do not edit these generated files by hand.
+   Refresh the pinned models.dev snapshot first with `bun run gen:catalog-snapshot`
+   (or verify it with `bun scripts/update-catalog-snapshot.ts --check`), then
+   review the generated slice. Do not edit these generated files by hand.
 
 For example, a static OpenAI-compatible gateway can declare its catalog row as:
 
