@@ -884,6 +884,10 @@ export class BackendAttachLink {
 			await this.#sweepStaleReplicas(standardMirrorDir, "");
 		}
 		this.#applyContextState(detail);
+		// The replica holds only the latest compaction's context window, not one
+		// entry per historical compaction; keep the backend's count for `1M ×N`.
+		this.#ctx.sessionManager.setCompactionCountOverride(detail.context?.compactionCount);
+		this.#ctx.statusLine.refresh();
 		this.#ctx.showStatus(
 			snapshot > 0
 				? `Attached to backend session (${snapshot} message${snapshot === 1 ? "" : "s"})`
@@ -1177,7 +1181,17 @@ export class BackendAttachLink {
 				if (this.#knownEntryIds.has(entry.id)) return;
 				this.#knownEntryIds.add(entry.id);
 				const sessionEntry = entry as unknown as SessionEntry;
+				// Capture before ingest: the replica override may already report N,
+				// while its index has no historical compaction entries.
+				const priorCompactionCount =
+					sessionEntry.type === "compaction" ? this.#ctx.sessionManager.getCompactionCount() : undefined;
 				this.#ctx.sessionManager.ingestReplicatedEntry(sessionEntry);
+				if (priorCompactionCount !== undefined) {
+					// The backend's count is authoritative, but a live compaction can
+					// arrive before the next state refresh; keep the marker moving.
+					this.#ctx.sessionManager.setCompactionCountOverride(priorCompactionCount + 1);
+					this.#ctx.statusLine.refresh();
+				}
 				if (entry.type === "message" && isRecord(entry.message)) {
 					// A durable backend write carries the runtime AgentMessage shape.
 					const message = entry.message as unknown as SessionMessageEntry["message"];
@@ -1479,6 +1493,7 @@ export class BackendAttachLink {
 				loop?: unknown;
 				autoCompactionEnabled?: unknown;
 				autoRetryEnabled?: unknown;
+				compactionCount?: unknown;
 			};
 			if (this.#closed) return;
 			// Any state-bearing push that landed while the request was in flight
@@ -1515,6 +1530,10 @@ export class BackendAttachLink {
 			}
 			if (typeof state.autoRetryEnabled === "boolean") {
 				session.setAutoRetryEnabled(state.autoRetryEnabled);
+			}
+			if (typeof state.compactionCount === "number" && Number.isFinite(state.compactionCount)) {
+				this.#ctx.sessionManager.setCompactionCountOverride(Math.max(0, Math.trunc(state.compactionCount)));
+				this.#ctx.statusLine.refresh();
 			}
 			this.#ctx.setGuidedGoalInterviewActive?.(state.guidedGoalInterview === true);
 			if (isRecord(state.modes)) {

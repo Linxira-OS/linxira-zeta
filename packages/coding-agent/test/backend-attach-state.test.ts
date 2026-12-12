@@ -102,6 +102,7 @@ function harness(options: { state?: StateSnapshot; messages?: AgentMessage[] } =
 	let loopStatus: unknown;
 	let autoCompaction = true;
 	let autoRetry = true;
+	let compactionCount = 0;
 	let displayCalls = 0;
 
 	function changed(): void {
@@ -156,6 +157,7 @@ function harness(options: { state?: StateSnapshot; messages?: AgentMessage[] } =
 			loop: { enabled: true, paused: false, prompt: "loop" },
 			autoCompactionEnabled: false,
 			autoRetryEnabled: false,
+			compactionCount: 2,
 		}) as StateSnapshot,
 	};
 	const detail = {
@@ -167,6 +169,7 @@ function harness(options: { state?: StateSnapshot; messages?: AgentMessage[] } =
 				entryIds: (options.messages ?? []).map((_message, index) => `entry-${index + 1}`),
 				model: { provider: "test", modelId: "model-1" },
 				thinkingLevel: "high",
+				compactionCount: 2,
 			},
 		},
 	};
@@ -233,9 +236,16 @@ function harness(options: { state?: StateSnapshot; messages?: AgentMessage[] } =
 		sessionManager: {
 			getCwd: () => temp.path(),
 			getSessionName: () => "Local replica",
+			getCompactionCount: () => compactionCount,
+			setCompactionCountOverride: (count: number | undefined) => {
+				compactionCount = count ?? compactionCount;
+			},
 			ingestReplicatedEntry: (entry: SessionEntry) => ingested.push(entry),
 		},
-		statusLine: { refresh: () => {}, setTeamMode: () => {} },
+		statusLine: {
+			refresh: () => changed(),
+			setTeamMode: () => {},
+		},
 		eventBus: new EventBus(),
 		subagentEventBus: new EventBus(),
 		reloadTodos: async () => changed(),
@@ -347,6 +357,9 @@ function harness(options: { state?: StateSnapshot; messages?: AgentMessage[] } =
 		get autoRetry() {
 			return autoRetry;
 		},
+		get compactionCount() {
+			return compactionCount;
+		},
 		get displayCalls() {
 			return displayCalls;
 		},
@@ -379,6 +392,7 @@ describe("backend attach state", () => {
 		expect(h.autoRetry).toBe(false);
 		expect(h.displayCalls).toBeGreaterThan(0);
 		expect(h.stateRequests).toBe(1);
+		expect(h.compactionCount).toBe(2);
 
 		await h.link.detach();
 	});
@@ -566,6 +580,30 @@ describe("backend attach state", () => {
 			h.statuses.indexOf("Backend reconnected."),
 		);
 
+		await h.link.detach();
+	});
+});
+
+describe("backend attach compaction marker", () => {
+	it("advances the count when a live compaction entry arrives", async () => {
+		const h = harness();
+		await h.link.join();
+		expect(h.compactionCount).toBe(2);
+		h.feeds.at(-1)!.push({
+			type: "session_entry",
+			seq: 1,
+			entry: {
+				type: "compaction",
+				id: "compaction-live",
+				parentId: null,
+				timestamp: "2026-12-12T00:00:00.000Z",
+				summary: "live",
+				firstKeptEntryId: "entry-1",
+				tokensBefore: 10,
+			},
+		});
+		await h.waitFor(() => h.compactionCount === 3);
+		expect(h.compactionCount).toBe(3);
 		await h.link.detach();
 	});
 });

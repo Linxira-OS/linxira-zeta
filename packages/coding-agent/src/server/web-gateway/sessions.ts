@@ -493,6 +493,8 @@ interface SessionBranch {
 	readonly contextEntries: readonly SessionEntry[];
 	readonly thinkingLevel: string;
 	readonly model: { provider: string; modelId: string } | null;
+	/** Compactions on the active branch, including ones outside the context window. */
+	readonly compactionCount: number;
 }
 
 /** Active branch of the transcript, before any windowing. */
@@ -503,7 +505,8 @@ function sessionBranch(entries: RuntimeSessionEntry[], leafId: string | null | u
 	const pathEntries = buildSessionPath(webEntries, leafId, byId);
 	const contextEntries = buildContextEntries(pathEntries);
 	const { thinkingLevel, model } = sessionSettingsFromPath(pathEntries);
-	return { contextEntries, thinkingLevel, model };
+	const compactionCount = pathEntries.reduce((count, entry) => count + Number(entry.type === "compaction"), 0);
+	return { contextEntries, thinkingLevel, model, compactionCount };
 }
 
 function projectContextWindow(
@@ -538,6 +541,7 @@ function projectContextWindow(
 		entryIds,
 		thinkingLevel: branch.thinkingLevel,
 		model: branch.model,
+		...(branch.compactionCount > 0 ? { compactionCount: branch.compactionCount } : {}),
 		...(messageMetadata.some(metadata => metadata !== null) ? { messageMetadata } : {}),
 		...(messageClients.some(client => client !== null) ? { messageClients } : {}),
 		...(controlEvents.length > 0 ? { controlEvents } : {}),

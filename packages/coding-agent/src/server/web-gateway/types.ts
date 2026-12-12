@@ -252,6 +252,8 @@ export interface SessionContext {
 	entryIds: string[];
 	thinkingLevel: string;
 	model: { provider: string; modelId: string } | null;
+	/** Compactions on the active branch; absent means none. */
+	compactionCount?: number;
 	/**
 	 * IM provenance parallel to {@link messages}; present when at least one row
 	 * carries it. `null` marks a message without IM metadata.
