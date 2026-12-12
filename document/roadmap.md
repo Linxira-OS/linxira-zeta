@@ -1028,6 +1028,16 @@ sessionId；出站由 `im_control` 按渠道回发，因此 Vibe 与 Team 可由
   paused：dead recovery、role similarity、assignment lease、mode transition。
 - **TSP topology / ring view** — planned：在 Terminal/TSP 面展示 agent/tool 拓扑或
   ring 视图；只用开放 SDK wire；TSP-quality 候选，1.6.0 scope 未定。
+- **Subagent preset / catalog** — deferred：在 ADR-0128 的 role catalog 上提供项目/模块
+  角色与 `agents init --preset`；先落地 schema v2、scope/lease 和迁移，不在当前批次内。
+- **Remote BOT / Team resume** — deferred：Remote Host 拥有 session 后，resume 按 Host
+  分组并显示 live/connecting/offline；设计见 `document/remote-host-design.md`，实现随
+  Remote Host 一起做。
+- **TSP shell / launcher matrix** — deferred：fish/zsh/WSL/SSH/npm `.cmd` 在完整
+  Linux/Windows Zeta Terminal 主机上逐项记录；当前只有 Git Bash、Nu、pwsh 证据，
+  不把缺主机当成通过。
+- **Orca external integration** — deferred by owner：CLI 识别、右侧 session provider、
+  upstream TUI/BOT/ACP PR 与合同测试都需要 owner 批准上游写操作；不在当前 release 内。
 - **Remote Host / SSH-owned sessions** — planned（`document/remote-host-design.md`）：
   Host registry + `hostId` 进入 agent/session/room；远程 SSH 上运行 `zetacode serve`，
   session、工具、模型调用、内存和 IM/MCP 均归远程 Host；本地只保留有界 UI 缓存；
@@ -1036,6 +1046,13 @@ sessionId；出站由 `im_control` 按渠道回发，因此 Vibe 与 Team 可由
 
 ## Deferred Queue(未开发的后期规划;开发启动时移入执行计划)
 
+- **Orca 外部集成（2026-12-12 暂停；owner 决定不阻塞当前 release）**：
+  只记录为外部方向，不提交 issue/PR、不把 Orca 的识别或历史索引当作 Zeta 验收；
+  恢复需要 owner 明确批准目标仓库、文本与上游 PR 范围。相关设计与研究见
+  `document/remote-host-design.md` 和 ADR-0132。
+- **活动 TODO 的边界（2026-12-12 owner 裁定）**：
+  暂停、外部阻塞和 1.6.0 方向只放 roadmap/ADR/requirements，不留在 TODO；
+  见 ADR-0132。TODO 只服务当前可执行批次。
 - **TSP-sdk 上游同步（2026-12-11 暂停）**：
   上游 `7469fc9`，fork point `9a8766b`；must-sync 为 0，只有 optional inline。
   上游 feature sync 已暂停；fetch 被 EPERM repo lock 阻塞，故未完成。恢复条件：
