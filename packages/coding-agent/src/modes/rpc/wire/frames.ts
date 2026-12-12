@@ -61,6 +61,7 @@ export const frameDefs = {
 		"Slash-command catalog, pushed at startup and whenever command metadata changes.",
 	),
 	SubagentLifecycleStatus: "'started' | 'completed' | 'failed' | 'aborted'",
+	SubagentActivity: "'running' | 'idle' | 'parked'",
 	SubagentLifecyclePayload: {
 		id: "string",
 		agent: "string",
@@ -71,6 +72,7 @@ export const frameDefs = {
 		"parentToolCallId?": "string",
 		index: "number.integer",
 		"detached?": doc("boolean", "The subagent runs as a detached background job."),
+		"activity?": doc("SubagentActivity", "Finer activity while the lifecycle stays `started`."),
 	},
 	SubagentProgressPayload: {
 		index: "number.integer",

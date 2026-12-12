@@ -4514,6 +4514,27 @@ impl SubagentLifecycleStatus {
 	}
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SubagentActivity {
+	#[serde(rename = "running")]
+	Running,
+	#[serde(rename = "idle")]
+	Idle,
+	#[serde(rename = "parked")]
+	Parked,
+}
+
+impl SubagentActivity {
+	/// Wire value.
+	pub fn as_str(self) -> &'static str {
+		match self {
+			Self::Running => "running",
+			Self::Idle => "idle",
+			Self::Parked => "parked",
+		}
+	}
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SubagentLifecyclePayload {
 	pub id: String,
@@ -4531,6 +4552,9 @@ pub struct SubagentLifecyclePayload {
 	/// The subagent runs as a detached background job.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub detached: Option<bool>,
+	/// Finer activity while the lifecycle stays `started`.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub activity: Option<SubagentActivity>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

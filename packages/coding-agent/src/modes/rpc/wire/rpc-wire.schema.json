@@ -5107,6 +5107,14 @@
 			],
 			"type": "string"
 		},
+		"SubagentActivity": {
+			"enum": [
+				"running",
+				"idle",
+				"parked"
+			],
+			"type": "string"
+		},
 		"SubagentLifecyclePayload": {
 			"type": "object",
 			"properties": {
@@ -5137,6 +5145,10 @@
 				"detached": {
 					"type": "boolean",
 					"description": "The subagent runs as a detached background job."
+				},
+				"activity": {
+					"$ref": "#/$defs/SubagentActivity",
+					"description": "Finer activity while the lifecycle stays `started`."
 				}
 			},
 			"required": [

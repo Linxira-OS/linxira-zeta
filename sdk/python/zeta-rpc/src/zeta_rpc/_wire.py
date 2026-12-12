@@ -196,6 +196,11 @@ _SUBAGENT_LIFECYCLE_STATUS_VALUES: Final[frozenset[str]] = frozenset({"started",
 _decode_subagent_lifecycle_status = cast("Decoder[SubagentLifecycleStatus]", literal(_SUBAGENT_LIFECYCLE_STATUS_VALUES))
 
 
+SubagentActivity: TypeAlias = Literal["running", "idle", "parked"]
+_SUBAGENT_ACTIVITY_VALUES: Final[frozenset[str]] = frozenset({"running", "idle", "parked"})
+_decode_subagent_activity = cast("Decoder[SubagentActivity]", literal(_SUBAGENT_ACTIVITY_VALUES))
+
+
 LivePhase: TypeAlias = Literal["connecting", "listening", "working", "speaking", "muted", "error"]
 _LIVE_PHASE_VALUES: Final[frozenset[str]] = frozenset({"connecting", "listening", "working", "speaking", "muted", "error"})
 _decode_live_phase = cast("Decoder[LivePhase]", literal(_LIVE_PHASE_VALUES))
@@ -1481,6 +1486,8 @@ class SubagentLifecyclePayload:
     parent_tool_call_id: str | None = None
     detached: bool | None = None
     """The subagent runs as a detached background job."""
+    activity: SubagentActivity | None = None
+    """Finer activity while the lifecycle stays `started`."""
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -3100,6 +3107,7 @@ def parse_subagent_lifecycle_payload(value: object, path: str = "SubagentLifecyc
         session_file=optional(payload, "sessionFile", decode_str, path),
         parent_tool_call_id=optional(payload, "parentToolCallId", decode_str, path),
         detached=optional(payload, "detached", decode_bool, path),
+        activity=optional(payload, "activity", _decode_subagent_activity, path),
     )
 
 
@@ -4580,6 +4588,7 @@ __all__ = [
     "StateVersionChangedEvent",
     "StopReason",
     "StreamingBehavior",
+    "SubagentActivity",
     "SubagentEvent",
     "SubagentEventPayload",
     "SubagentLifecycleEvent",

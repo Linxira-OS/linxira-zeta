@@ -20,6 +20,9 @@ export interface SubagentProgressPayload {
 	detached?: boolean;
 }
 
+/** Live activity of a listed subagent; lifecycle stays `started` for idle/parked. */
+export type SubagentActivity = "running" | "idle" | "parked";
+
 /** Payload emitted on TASK_SUBAGENT_LIFECYCLE_CHANNEL */
 export interface SubagentLifecyclePayload {
 	id: string;
@@ -37,6 +40,8 @@ export interface SubagentLifecyclePayload {
 	 * unset — surfaces like the subagent HUD only list detached spawns.
 	 */
 	detached?: boolean;
+	/** Finer activity for a `started` agent; absent means running. */
+	activity?: SubagentActivity;
 }
 
 /** Minimal event subscription surface supplied by the host. */
@@ -51,6 +56,8 @@ export interface ObservableSession {
 	agent?: string;
 	description?: string;
 	status: "active" | "completed" | "failed" | "aborted";
+	/** Finer activity while active; absent means running. */
+	activity?: SubagentActivity;
 	sessionFile?: string;
 	parentToolCallId?: string;
 	/**
@@ -221,6 +228,7 @@ export class SessionObserverRegistry {
 						const existing = this.#sessions.get(payload.id);
 						if (existing) {
 							existing.status = status;
+							existing.activity = status === "active" ? (payload.activity ?? existing.activity) : undefined;
 							existing.lastUpdate = Date.now();
 							existing.index = payload.index;
 							existing.parentToolCallId = payload.parentToolCallId ?? existing.parentToolCallId;
@@ -238,6 +246,7 @@ export class SessionObserverRegistry {
 								agent: payload.agent,
 								description: payload.description,
 								status,
+								...(status === "active" && payload.activity ? { activity: payload.activity } : {}),
 								sessionFile: payload.sessionFile,
 								parentToolCallId: payload.parentToolCallId,
 								detached: payload.detached,

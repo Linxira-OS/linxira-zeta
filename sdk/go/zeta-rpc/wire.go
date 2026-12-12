@@ -5399,6 +5399,27 @@ func (v *SubagentLifecycleStatus) UnmarshalJSON(data []byte) error {
 	return unknownValue("SubagentLifecycleStatus", s)
 }
 
+type SubagentActivity string
+
+const (
+	SubagentActivityRunning SubagentActivity = "running"
+	SubagentActivityIdle    SubagentActivity = "idle"
+	SubagentActivityParked  SubagentActivity = "parked"
+)
+
+func (v *SubagentActivity) UnmarshalJSON(data []byte) error {
+	s, err := decodeString(data, "SubagentActivity")
+	if err != nil {
+		return err
+	}
+	switch value := SubagentActivity(s); value {
+	case SubagentActivityRunning, SubagentActivityIdle, SubagentActivityParked:
+		*v = value
+		return nil
+	}
+	return unknownValue("SubagentActivity", s)
+}
+
 type SubagentLifecyclePayload struct {
 	ID               string                  `json:"id"`
 	Agent            string                  `json:"agent"`
@@ -5410,6 +5431,8 @@ type SubagentLifecyclePayload struct {
 	ParentToolCallID *string                 `json:"parentToolCallId,omitempty"`
 	// The subagent runs as a detached background job.
 	Detached *bool `json:"detached,omitempty"`
+	// Finer activity while the lifecycle stays `started`.
+	Activity *SubagentActivity `json:"activity,omitempty"`
 }
 
 func (v *SubagentLifecyclePayload) UnmarshalJSON(data []byte) error {
@@ -5428,6 +5451,7 @@ func (v *SubagentLifecyclePayload) decodeFrom(raw map[string]json.RawMessage) er
 	d.optional("sessionFile", &out.SessionFile)
 	d.optional("parentToolCallId", &out.ParentToolCallID)
 	d.optional("detached", &out.Detached)
+	d.optional("activity", &out.Activity)
 	if d.err != nil {
 		return d.err
 	}

@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { signal, type UiNode } from "@linxiraos/pi-tui";
-import { activeTeamWorkspaceView, presentActiveTeamWorkspace } from "../src/modes/controllers/active-team-workspace";
+import {
+	activeTeamWorkspaceView,
+	presentActiveTeamWorkspace,
+	presentAttachedTeamWorkspace,
+} from "../src/modes/controllers/active-team-workspace";
 import { M } from "../src/i18n";
 import { mountOverlay } from "./helpers/overlay-terminal";
 import { createInteractiveModeContext } from "./helpers/interactive-mode-context";
@@ -214,6 +218,24 @@ describe("active Team hub", () => {
 		expect(entries.some(entry => entry.kind === "room")).toBe(true);
 		expect(entries.map(entry => entry.id)).toContain("agent:Worker");
 		expect(entries.map(entry => entry.id)).not.toContain("agent:Main");
+	});
+
+	test("attached Team Hub keeps Enter wired to Agent Hub", async () => {
+		const ctx = createInteractiveModeContext();
+		const opened: Array<string | undefined> = [];
+		const presentation = await presentAttachedTeamWorkspace(
+			{ shell: ctx.shell, focusAgentSession: ctx.focusAgentSession },
+			{
+				readTeamHub: async () => ({ active: true, snapshot: snapshot() }),
+				postTeamRoom: async () => ({ seq: 1 }),
+			},
+			{ openAgentHub: id => opened.push(id) },
+		);
+		if (presentation.kind !== "opened") throw new Error("expected opened");
+		presentation.presentation.model.select("agent:Worker");
+		expect(presentation.presentation.model.activation()).toMatchObject({ kind: "observe" });
+		await presentation.presentation.model.activate();
+		expect(opened).toEqual(["Worker"]);
 	});
 
 	test("opens as a zeta.team.workspace TSP page", async () => {
