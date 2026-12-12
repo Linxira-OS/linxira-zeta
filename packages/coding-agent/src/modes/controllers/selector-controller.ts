@@ -145,6 +145,7 @@ import { ThinkingSelector } from "../../ui/overlays/pickers/thinking-selector";
 import { TreeSelector } from "../../ui/overlays/pickers/tree-selector";
 import { PluginSelector } from "../../ui/overlays/plugins/selector";
 import { createPluginSettingsPage } from "../../ui/overlays/plugins/settings";
+import { RuntimeSettingsClient } from "../components/runtime-settings-client";
 import { M } from "../../i18n";
 import { SettingsWindow, type StatusLinePreview } from "../../ui/overlays/settings/settings";
 import {
@@ -408,6 +409,10 @@ export class SelectorController {
 		const themes = this.ctx.session.hasPendingDeferredExtensions
 			? Promise.all([listThemes(), this.ctx.session.loadDeferredExtensions()]).then(([names]) => names)
 			: listThemes();
+		// Runtime settings are owned by the serve instance that owns this session.
+		// An isolated/remote backend must not write through the default localhost port.
+		const runtimeBaseUrl = this.ctx.backendAttach?.client.baseUrl;
+		const runtimeClient = () => new RuntimeSettingsClient(runtimeBaseUrl ? { baseUrl: runtimeBaseUrl } : {});
 		themes
 			.then(availableThemes => {
 				if (this.#openMenus.get("settings") !== menu) return;
@@ -443,7 +448,7 @@ export class SelectorController {
 									description: M.settingsRuntimeLead,
 									icon: "settings",
 									listed: true,
-									create: options => createRuntimeSettingsPage(options),
+									create: options => createRuntimeSettingsPage(options, runtimeClient),
 								},
 								{
 									id: "identity",
@@ -451,7 +456,7 @@ export class SelectorController {
 									description: M.settingsRuntimeIdentityHint,
 									icon: "shield",
 									listed: false,
-									create: options => createTwoFactorRuntimeSettingsPage(options),
+									create: options => createTwoFactorRuntimeSettingsPage(options, runtimeClient()),
 								},
 								{
 									id: "im",
@@ -459,7 +464,7 @@ export class SelectorController {
 									description: M.settingsRuntimeImHint,
 									icon: "chat",
 									listed: false,
-									create: options => createImRuntimeSettingsPage(options),
+									create: options => createImRuntimeSettingsPage(options, runtimeClient()),
 								},
 							],
 							initialRuntimePage,
