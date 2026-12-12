@@ -288,6 +288,41 @@ describe("SelectorController.handleResumeSession preflight flush", () => {
 		expect(close).toHaveBeenCalledTimes(1);
 	});
 
+	it("wires backend resume deletion through to the backend client", async () => {
+		const { ctx, getPicker } = createResumeContext();
+		const listSessions = vi.fn(async () => ({
+			sessions: [
+				{ id: "active-session", cwd: "/tmp/source-project" },
+				{ id: "other-session", cwd: "/tmp/source-project" },
+			],
+			runningSessionIds: [],
+		}));
+		const deleteOther = vi.fn(async () => {});
+		const deleteActive = vi.fn(async () => "replacement-session");
+		Object.assign(ctx, {
+			backendAttach: {
+				sessionId: "active-session",
+				isLocal: false,
+				client: { listSessions, deleteSession: deleteOther },
+				deleteSession: deleteActive,
+			},
+		});
+		const controller = new SelectorController(ctx);
+		await controller.showSessionSelector();
+		const picker = getPicker();
+		if (!picker) throw new Error("Expected the session picker");
+		const other = picker.sessions.find(session => session.id === "other-session");
+		const active = picker.sessions.find(session => session.id === "active-session");
+		if (!other || !active) throw new Error("Expected both backend sessions");
+
+		expect(picker.onDelete).toBeDefined();
+		expect(await picker.onDelete!(other)).toBe(true);
+		expect(deleteOther).toHaveBeenCalledWith("other-session");
+
+		expect(await picker.onDelete!(active)).toBe(true);
+		expect(deleteActive).toHaveBeenCalledTimes(1);
+	});
+
 	it("closes the selector and restores editor focus when switching rejects after preflight", async () => {
 		const session: SessionInfo = {
 			path: "/tmp/rejected-resume.jsonl",
