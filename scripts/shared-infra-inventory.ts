@@ -145,7 +145,11 @@ export const INVENTORY: Placement[] = [
 		domain: "https://catalog.stencil.so",
 		status: "keep",
 		kind: "runtime-data",
-		files: ["packages/catalog/scripts/generate-models.ts", "packages/catalog/src/provider-models/openai-compat.ts"],
+		files: [
+			"packages/catalog/scripts/generate-models.ts",
+			"packages/catalog/src/provider-models/openai-compat.ts",
+			"scripts/update-catalog-snapshot.ts",
+		],
 		why: "model-discovery data source; replacing it needs a self-hosted catalog service, not planned",
 	},
 	{

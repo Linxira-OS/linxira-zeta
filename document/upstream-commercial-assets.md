@@ -39,7 +39,7 @@ bun scripts/brand/brand-check.ts
 | 服务 | 非测试落点 | 依据 |
 |---|---|---|
 | `my.omp.sh` — 已退役 | 无（`packages/collab-web/` 与 `packages/wire/src/index.ts` 的协作类型已删除） | live-session 协作于 2026-11-07 完全退役；产品不发布中继常量、客户端或默认端点 |
-| `catalog.stencil.so/models.json.zstd` | `packages/catalog/scripts/generate-models.ts`、`packages/catalog/src/provider-models/openai-compat.ts` | 模型发现数据源；替换需自建模型目录服务，未列入计划。注意 `packages/catalog/src/compat/rules.json` 是生成物 |
+| `catalog.stencil.so/models.json.zstd` | `packages/catalog/scripts/generate-models.ts`、`packages/catalog/src/provider-models/openai-compat.ts`、`scripts/update-catalog-snapshot.ts` | 模型发现数据源；替换需自建模型目录服务，未列入计划。注意 `packages/catalog/src/compat/rules.json` 是生成物 |
 | `docs.stencil.so/tern/protocol/` | `packages/tui/src/native/node.ts`、`packages/wire/src/tsp.ts` | 协议文档出处（注释），不是 API 调用 |
 
 > `scl.so/tern` 推广链接**已移除**（2026-10-14 用户裁决）：欢迎页 tips 的
