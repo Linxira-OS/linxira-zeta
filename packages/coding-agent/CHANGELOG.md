@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.27] - 2026-12-12
+
 ### Added
 
 - `zetacode --backend-own` starts an invocation-owned backend with an isolated instance root, free loopback ports, and IM/MCP/browser-relay isolation; `zetacode backend status/handoff/restart [--force]` exposes and controls the lifecycle.
@@ -13,13 +15,6 @@
 - Backend-attached prompts render an optimistic row immediately; the canonical replicated user entry replaces it when accepted. Alt+Up restores backend-owned queued prompts into the composer.
 - ACP stdio is documented in `docs/acp.md`: initialize, session, prompt, permissions, and resume limits.
 - The stats panel keeps large ports bound; enabled secrets fail closed, auto-repair only re-reads, and shell/console helpers never open a visible console window.
-
-## [1.5.26] - 2026-12-11
-
-### Fixed
-
-- `zetacode update` now accepts the `zetacode/X.Y.Z` output printed by both npm launchers; a successful launcher update no longer falls through to the unsupported Stencil build service.
-- An unused `/new` boundary stays lazy: quitting without a turn no longer writes a blank, resumable session.
 
 ## [19.3.0] - 2026-11-28
 
@@ -179,6 +174,13 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.26] - 2026-12-11
+
+### Fixed
+
+- `zetacode update` now accepts the `zetacode/X.Y.Z` output printed by both npm launchers; a successful launcher update no longer falls through to the unsupported Stencil build service.
+- An unused `/new` boundary stays lazy: quitting without a turn no longer writes a blank, resumable session.
 
 ## [1.5.25] - 2026-12-10
 

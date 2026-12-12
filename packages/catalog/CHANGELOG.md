@@ -1,15 +1,11 @@
 ## [Unreleased]
 
+## [1.5.27] - 2026-12-12
+
 ### Changed
 
 - Added the GPT-6.3 Astra API row (`gpt-6.3-astra`): 1.05M context, $8/$40 with cached input, 272K long-context pricing, and catalog metrics `int=64`/`tps=63.7`.
 - Released with Zeta 1.5.27; no package-specific API change.
-
-## [1.5.26] - 2026-12-11
-
-### Changed
-
-- Released with Zeta 1.5.26; no package-specific API change.
 
 ## [19.3.0] - 2026-11-28
 
@@ -73,6 +69,12 @@
 ### Changed
 
 - Version 1.5.18 lockstep release; no package-specific source change.
+
+## [1.5.26] - 2026-12-11
+
+### Changed
+
+- Released with Zeta 1.5.26; no package-specific API change.
 
 ## [1.5.25] - 2026-12-10
 

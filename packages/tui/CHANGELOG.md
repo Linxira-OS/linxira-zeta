@@ -1,14 +1,10 @@
 ## [Unreleased]
 
+## [1.5.27] - 2026-12-12
+
 ### Fixed
 
 - Shell completion and attention notifications use the report action by default; they no longer steal focus from the active pane.
-
-## [1.5.26] - 2026-12-11
-
-### Changed
-
-- Released with Zeta 1.5.26; no package-specific API change.
 
 ## [19.3.0] - 2026-11-28
 
@@ -159,6 +155,12 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.26] - 2026-12-11
+
+### Changed
+
+- Released with Zeta 1.5.26; no package-specific API change.
 
 ## [1.5.25] - 2026-12-10
 
