@@ -227,7 +227,7 @@ POST  /api/agent/:id/memory                  → 501 { error, unsupported, messa
   `packages/*` 工作区依赖、`tsc` 的 `rootDir: src`、CLI 以不透明二进制交付）而必须
   自带"读取/探活/判定"这一半；两份读**同一个**注册文件与**同一个**端点，写入侧由
   CLI 独占。两个文件头部互相注明对方路径。
-- 漂移守卫：`scripts/check-serve-discovery-parity.ts` 从两份源码抽取**动作名集合、
+- 桌面镜像已退役；原先的 serve-discovery 漂移守卫随 `desktop/` 退役删除。
   每个动作携带的字段、版本比较（严格 `!==`）与分支顺序**做对比（不做整文件 diff，
   注释/格式/桌面特有字段不算漂移），并强制 `DIFFERENCES` 里记录的刻意差异
   （CLI `start` ↔ 桌面 `spawn`、`stale` ↔ `stalePid`、只有 CLI 有 `occupiesTarget`
