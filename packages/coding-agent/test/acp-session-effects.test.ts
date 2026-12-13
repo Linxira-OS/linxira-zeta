@@ -1,4 +1,6 @@
 import { afterAll, describe, expect, it } from "bun:test";
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
 import type { Api, Model, ModelSpec } from "@linxiraos/pi-ai";
 import { clearCustomApis, registerCustomApi } from "@linxiraos/pi-ai";
 import { redactSensitiveCredentials } from "@linxiraos/pi-ai/providers/transform-messages";
@@ -40,6 +42,70 @@ afterAll(() => {
 // An ACP client keeps several `session/new` sessions alive at once, each possibly for a
 // different workspace. Each session's outbound requests must be credential-redacted per its
 // own project's `secrets.enabled`, whichever session currently holds process-wide effects.
+describe("ACP session rule discovery", () => {
+	it("re-reads a rule edited between two session/new calls", async () => {
+		using launchDir = TempDir.createSync("@pi-acp-rules-launch-");
+		using projectDir = TempDir.createSync("@pi-acp-rules-project-");
+		const agentDir = launchDir.join("agent");
+		const rulePath = path.join(agentDir, "rules", "acp-probe.md");
+		await fs.mkdir(path.dirname(rulePath), { recursive: true });
+		const writeRule = (body: string) =>
+			Bun.write(rulePath, `---\ndescription: ACP probe\ncondition: ACP_PROBE\ninterruptMode: never\n---\n${body}\n`);
+		await writeRule("before-edit-marker");
+
+		const launchSettings = await Settings.loadIsolated({ cwd: launchDir.path(), agentDir });
+		const releaseLaunch = bindEffects(launchSettings);
+		const factory = createAcpSessionFactory({
+			baseOptions: {
+				agentDir,
+				model,
+				disableExtensionDiscovery: true,
+				skills: [],
+				contextFiles: [],
+				promptTemplates: [],
+				slashCommands: [],
+				enableLsp: false,
+				skipPythonPreflight: true,
+			},
+			settings: launchSettings,
+			sessionDir: launchDir.join("sessions"),
+			authStorage,
+			modelRegistry,
+			parsedArgs: { invalidFlagValues: [] },
+			rawArgs: [],
+			createSession: createAgentSession,
+		});
+		const readRule = async (session: AgentSession): Promise<string> => {
+			await session.refreshBaseSystemPrompt();
+			const readTool = session.getToolByName("read");
+			const result = await readTool!.execute(
+				"rule-read",
+				{ path: "rule://acp-probe" },
+				new AbortController().signal,
+			);
+			return result.content.map(block => (block.type === "text" ? block.text : "")).join("\n");
+		};
+		const sessions: AgentSession[] = [];
+		try {
+			const first = (await factory(projectDir.path())).session;
+			sessions.push(first);
+			expect(await readRule(first)).toContain("before-edit-marker");
+
+			await writeRule("after-edit-marker");
+			const second = (await factory(projectDir.path())).session;
+			sessions.push(second);
+			expect(await readRule(second)).toContain("after-edit-marker");
+		} finally {
+			for (const session of sessions.reverse()) {
+				if (!session.isDisposed) await session.dispose();
+			}
+			releaseLaunch();
+			launchSettings.cancelPendingSaves();
+			AgentStorage.close();
+		}
+	});
+});
+
 describe("concurrent ACP sessions", () => {
 	it("redact each session's requests per its own project's secrets.enabled", async () => {
 		using launchDir = TempDir.createSync("@pi-acp-effects-launch-");

@@ -100,6 +100,9 @@ function speedToggle(name: "fast" | "ultrafast", copy: string): SlashCommandSpec
 			? (!enable && !ultrafastEnabled) || session.setUltrafastMode(enable)
 			: session.setFastMode(enable);
 		if (!applied) return `${label} mode is unavailable for the current model.`;
+		if (ultra && enable && !session.isUltrafastModeEnabled()) {
+			return "Ultrafast is unavailable for the current model; Fast (priority) mode is enabled instead.";
+		}
 		return `${label} mode ${enable ? "enabled" : "disabled"}.`;
 	}
 	return {

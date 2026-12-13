@@ -1444,6 +1444,15 @@ export class ModelControls {
 			return true;
 		}
 		if (!model || serviceTierFamily(model) !== "openai" || !shouldSendServiceTier("ultrafast", model)) {
+			if (model && serviceTierFamily(model) === "openai" && shouldSendServiceTier("priority", model)) {
+				this.setServiceTierFamily("openai", "priority");
+				this.#host.emitNotice(
+					"info",
+					"The current model does not offer Ultrafast; Fast (priority) is enabled instead.",
+					"priority",
+				);
+				return true;
+			}
 			this.#host.emitNotice("info", "The current model does not offer the Ultrafast service tier.", "priority");
 			return false;
 		}

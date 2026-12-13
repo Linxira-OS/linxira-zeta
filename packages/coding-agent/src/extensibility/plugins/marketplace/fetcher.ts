@@ -8,7 +8,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as vcs from "@linxiraos/pi-natives/vcs";
-import { isEnoent, logger } from "@linxiraos/pi-utils";
+import { isEnoent, logger, renameWithRetries } from "@linxiraos/pi-utils";
 
 import {
 	isBarePluginSourceName,
@@ -340,6 +340,7 @@ async function cloneAndReadCatalog(url: string, source: string, cacheDir: string
 export async function promoteCloneToCache(tmpDir: string, cacheDir: string, name: string): Promise<string> {
 	const finalDir = path.join(cacheDir, name);
 	await fs.rm(finalDir, { recursive: true, force: true });
-	await fs.rename(tmpDir, finalDir);
+	// Windows scanners can hold the files of a fresh clone for a few seconds.
+	await renameWithRetries(tmpDir, finalDir);
 	return finalDir;
 }

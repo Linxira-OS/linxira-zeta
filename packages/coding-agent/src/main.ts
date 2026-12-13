@@ -668,6 +668,10 @@ export function createAcpSessionFactory(args: AcpSessionFactoryOptions): AcpSess
 		apiKeyProvider = provider;
 	};
 	return async (cwd, factoryOptions) => {
+		// ACP hosts outlive many sessions. Rule/context discovery reads through
+		// the process-lifetime capability file cache, so clear it or a rule edit
+		// made while the host runs is invisible to the next session/new.
+		resetCapabilities();
 		// ACP workspaces are real agent cwds: lease the Team worktree for the
 		// session's lifetime and refuse a base repository before any header is
 		// written. `session.new` for an already-owned worktree fails here.

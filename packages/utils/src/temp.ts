@@ -153,3 +153,33 @@ function sleepSync(ms: number): void {
 export function symlinkDirectorySync(target: string, linkPath: string): void {
 	fs.symlinkSync(target, linkPath, process.platform === "win32" ? "junction" : "dir");
 }
+
+// A just-written directory can stay locked on Windows while an antivirus
+// scanner or the search indexer reads its new files. Renaming it then fails
+// with EACCES, EBUSY, or EPERM; retry with a bounded backoff.
+const kRenameRetryDelaysMs = [100, 200, 400, 800, 1000, 1000, 1000, 1000, 1000, 1000, 1000] as const;
+const kRetryableRenameErrorCodes = new Set(["EACCES", "EBUSY", "EPERM"]);
+
+/** Rename a path, retrying transient Windows lock failures with a bounded backoff. */
+export async function renameWithRetries(from: string, to: string): Promise<void> {
+	for (let attempt = 0; ; attempt++) {
+		try {
+			await fsPromises.rename(from, to);
+			return;
+		} catch (err) {
+			const delay = kRenameRetryDelaysMs[attempt];
+			if (delay === undefined || process.platform !== "win32" || !isRetryableRenameError(err)) throw err;
+			await Bun.sleep(delay);
+		}
+	}
+}
+
+function isRetryableRenameError(err: unknown): boolean {
+	return (
+		typeof err === "object" &&
+		err !== null &&
+		"code" in err &&
+		typeof err.code === "string" &&
+		kRetryableRenameErrorCodes.has(err.code)
+	);
+}
