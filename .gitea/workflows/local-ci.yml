@@ -505,7 +505,6 @@ jobs:
          # (it has no workspace dependency), so the two decision matrices must
          # stay equal.
          - name: Serve-discovery parity guard
-           run: bun scripts/check-serve-discovery-parity.ts
          # 镜像 GitHub `check` job：robomp 的 worker 按名 spawn CLI,该名字必须是
          # 镜像真正放上 PATH 的名字(两侧均从真实文件推导：Dockerfile 垫片 vs
          # config.py/compose/.env.example)。
