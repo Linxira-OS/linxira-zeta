@@ -950,42 +950,45 @@ override。`learn` 走三段式：扫描旧宿主 → 候选画像 → 用户勾
 每个入站都带 platform / instance / chatId / threadId / sender / chatName 与路由
 sessionId；出站由 `im_control` 按渠道回发，因此 Vibe 与 Team 可由来源区分。
 
-### P1 — 1.5.27: pending correctness batch（2026-12-11）
+### P1 — 1.5.27/1.5.28: shipped correctness batches（2026-12-14）
 
-前置：1.5.24 / 1.5.25 / 1.5.26 已发布（见「Version and release gate」）；本节只登记
-未提交的新批次。状态：**implemented-uncommitted / planned**。本节所有代码与文档改动
-仅存在于工作区，未提交、未打 tag、未发布；不得写成 completed。完整登记见
+前置：1.5.24 / 1.5.25 / 1.5.26 已发布（见「Version and release gate」）。
+**1.5.27**（`v1.5.27`）包含本节 correctness batch；**1.5.28**（`v1.5.28`）是
+bash 控制台/backend 平滑 handoff 的热修。下列条目记录已交付行为，不再表示
+工作区未提交状态。完整登记见
 `../.zeta/tracking/plans/december-2026-workstream.md` 的「主线变更日志」。
 
-- **Snapcompact 5% glyph budget + source-preserving frame fit** — implemented-uncommitted。
+- **Snapcompact 5% glyph budget + source-preserving frame fit** — released。
   5% `?` 预算，archive source 保留原字符；174 focused tests 通过，两个包 type check clean。
   关联 REQ-211；按 OMP 19.4.0 #21004/#20999 手写实现。
-- **Stats 端口冲突修复** — implemented-uncommitted。端口 `43147`；移除 OMP reclaim；
+- **Stats 端口冲突修复** — released。端口 `43147`；移除 OMP reclaim；
   测试 3+1+2+13 通过；type checks clean。
-- **安全批次** — implemented-uncommitted。禁用后重启恢复 secret placeholder；auto-repair
+- **安全批次** — released。禁用后重启恢复 secret placeholder；auto-repair
   并发保存 guard；journal 不落文件正文；测试为部分验证。
-- **Shell 焦点 / 可见控制台修复** — implemented-uncommitted。`bash.clientTerminal` 默认
+- **Shell 焦点 / 可见控制台修复** — released。`bash.clientTerminal` 默认
   `false`；TUI 与 Windows 永不走 client-terminal；通知只报告、不抢焦点；跨平台隐藏
   console guard；因 no-shell 规则未跑全量测试。
-- **Product legibility docs** — implemented-uncommitted（仅文档；路径在提交时补登）。
+- **Product legibility docs** — released（仅文档；路径在提交时补登）。
 - **Terminal / TSP 验收（2026-12-11，investigation-complete）** — 本地 MyGo build 与
   hidden WebView smoke 通过；zetacode 1.5.23 的 TSP hello/surface 在 Git Bash 下工作。
   更正：Nushell 已安装（`nu 0.116.1`），验收 harness 的 pwsh 是 `term:localshellpath`
   显式传入，不是默认 shell；pwsh 显式路径确实丢失 native guest 输出。Nu 默认路径尚未
   复测；OMP 18.0.3 不是 TSP guest；闭源 Tern 不可用。
-- **TSP shell 独立性（REQ-222 / ADR-0130）** — local direct-spawn implemented-uncommitted：
+- **TSP shell 独立性（REQ-222 / ADR-0130）** — local direct-spawn released：
   Agent/TSP block 直接 spawn guest，不经过 `<shell> -c`；重建 wavesrv 后 Nu 与
   PowerShell 7 均通过 hello/surface/input（`tspFrames=true`）；Git Bash 已验证。
   fish/zsh、WSL/SSH、npm `.cmd` launcher 仍未覆盖。Nushell 只是 Linxira 发行版默认，
   不是 TSP 协议依赖。标准判例见 `document/tsp-acceptance.md` S1–S6。
-- **Backend 独立端点 / 多版本 / 空闲交接** — implemented-uncommitted：`--backend-own`
+- **Backend 独立端点 / 多版本 / 空闲交接** — released：`--backend-own`
   使用独立实例目录、动态 loopback 端口与 per-pid registry；IM/MCP/browser relay 关闭；
   旧版本 idle 时 handoff，busy 时 side-by-side；`backend status/handoff/restart --force`
   与审计。26 个聚焦测试通过，typecheck clean。
 - **Update / npm 韧性** — planned，未实现：更新时已加载进程的 dist/sidecar 生命周期
   与安装原子性仍需收口。
-- **发布阻断（未解除前 1.5.27 不发布）** — a–d、k 未提交；TSP fish/zsh/WSL/SSH/npm
-  launcher 未覆盖；TSP-sdk fetch 被 EPERM repo lock 阻塞。
+- **1.5.28 热修** — `v1.5.28` 已发布：backend/attach 的 PTY 能力改为显式
+  `supportsCustomView`；backend handoff 可 drain 当前 turn/dialog/queue/subagent，
+  超时恢复接收并保留旧 host。TSP fish/zsh/WSL/SSH/npm launcher 覆盖与 TSP-sdk
+  fetch 仍是后续验收，不阻塞本热修。
 
 ### P1 — 1.6.0: cross-agent collaboration with Zeta as the orchestrator (2026-12-09)
 
@@ -1646,13 +1649,14 @@ sessionId；出站由 `im_control` 按渠道回发，因此 Vibe 与 Team 可由
 ## Version and release gate (2026-12-07)
 
 - The current release line is **1.5.x**. **1.5.24** (2026-12-09), **1.5.25**
-  (2026-12-10) and **1.5.26** (2026-12-11) are released; the `zetacode`
-  manifest is **1.5.26**. For the next patch, pin the verified source,
+  (2026-12-10), **1.5.26** (2026-12-11), **1.5.27** (2026-12-12) and
+  **1.5.28** (2026-12-14) are released; the `zetacode` manifest and npm
+  `@linxiraos/zeta` are **1.5.28**. For the next patch, pin the verified source,
   changelog and release notes and check the component's actual Linux/Windows
   and npm/GitHub artifacts.
-- **1.5.27** is the next patch and remains unreleased: its correctness batch is
-  implemented-uncommitted (see "1.5.27: pending correctness batch"). Do not mark
-  it done until it is committed and tagged.
+- **1.5.29** is the next candidate; it is not scoped or tagged. IDE
+  (`@linxiraos/ide` 1.5.20) and Terminal (`zeta-terminal-v1.5.26`) remain on
+  their own lines and are not bumped by a Zetacode patch.
 - **1.6.0** — **scope unresolved (OPEN, 2026-12-11, owner decision required):**
   this bullet records the owner-confirmed TSP quality release gate, while
   "1.6.0: cross-agent collaboration" above records a different scope. Do not
