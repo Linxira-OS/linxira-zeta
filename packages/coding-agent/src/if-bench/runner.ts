@@ -88,7 +88,7 @@ export interface IfBenchRunOptions {
 	observer?: IfBenchObserver<IfBenchTurnRecord, IfBenchModelReport>;
 	/** Sleep between refusal-retry attempts; tests inject a no-op. Defaults to `Bun.sleep`. */
 	sleep?: (ms: number) => Promise<void>;
-	/** Cancellation for a studio evaluation run; checked between models and turns. */
+	/** Cancellation for a pages evaluation run; checked between models and turns. */
 	signal?: AbortSignal;
 }
 

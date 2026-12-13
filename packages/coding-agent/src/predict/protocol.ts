@@ -22,7 +22,7 @@ export const TEXT_PREDICT_SOCKET_ENV = "ZETA_TEXT_PREDICT_SOCKET";
 /** Environment key carrying the agent directory whose history and state the daemon serves. */
 export const TEXT_PREDICT_AGENT_DIR_ENV = "ZETA_TEXT_PREDICT_AGENT_DIR";
 export const TEXT_PREDICT_PROFILE_ENV = "ZETA_TEXT_PREDICT_PROFILE";
-export type TextPredictProfile = "default" | "studio";
+export type TextPredictProfile = "default" | "pages";
 
 /** Broker readiness regex matched against {@link textPredictReadyBanner}. */
 export const TEXT_PREDICT_READY_PATTERN = String.raw`zetacode text-predict listening on \S+`;
@@ -66,7 +66,7 @@ export function textPredictDaemon(
 	agentDir: string,
 	profile: TextPredictProfile = "default",
 ): { name: string; endpoint: string } {
-	const identity = path.resolve(agentDir) + (profile === "studio" ? "|studio" : "");
+	const identity = path.resolve(agentDir) + (profile === "pages" ? "|pages" : "");
 	const key = Bun.hash.wyhash(identity).toString(16).padStart(16, "0").slice(0, 12);
 	return { name: `zeta.text-predict.${key}`, endpoint: ipcEndpoint(runtimeDir, `text-predict-${key}`) };
 }

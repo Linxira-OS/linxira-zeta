@@ -3,14 +3,14 @@
  *
  * An agent turn does not name the message it answers, so a bridge that keeps a
  * global FIFO and shifts it on every `turn_end` sends one chat's answer to
- * another chat — and a Studio/attach prompt on the same session (which also
+ * another chat — and a TUI/Web attach prompt on the same session (which also
  * ends turns) steals a waiting IM reply.
  *
  * This correlator keys every delivered message by the IRC record id it was
  * injected with, and matches the turn that actually answers it through the
  * session's IRC wake-turn observer (`AgentSession.setIrcWakeTurnObserver`),
  * which receives exactly the records a wake turn was started for. Turns that
- * answer no delivered record (Studio/attach prompts, agent-to-agent IRC) are
+ * answer no delivered record (TUI/Web attach prompts, agent-to-agent IRC) are
  * ignored. The auto-reply hook correlates exactly by the message id it hands
  * back. Sessions without the observer (stubs, older embeddings) fall back to
  * ordered per-session consumption, preserving the previous behavior.
@@ -131,7 +131,7 @@ export class ReplyCorrelator {
 	/**
 	 * Session wake-turn observer: claim the pending replies whose records this
 	 * turn answers. Returns `undefined` for a turn that answers no delivered
-	 * message (Studio/attach prompt, agent-to-agent traffic).
+	 * message (TUI/Web attach prompt, agent-to-agent traffic).
 	 */
 	observe(records: readonly unknown[]): ((error?: unknown) => void) | undefined {
 		this.#prune();

@@ -33,6 +33,6 @@ Native prediction behavior and provider accounting stay shared with the TUI. Stu
 
 - [Native prediction client](../../packages/coding-agent/src/predict/client.ts)
 - [Native composer controller](../../packages/coding-agent/src/modes/controllers/composer-prediction-controller.ts)
-- [Studio private resources](../../packages/coding-agent/src/server/studio-host/private-resources.ts)
+- [Studio private resources](../../packages/coding-agent/src/server/pages-host/private-resources.ts)
 - [Desktop private IPC](../../desktop/src/private-ipc.ts)
-- [Studio surfaces](../../docs/studio-surfaces.md)
+- [Studio surfaces](../../docs/work-studio-archive.md)

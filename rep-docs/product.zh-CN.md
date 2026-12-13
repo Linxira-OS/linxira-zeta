@@ -111,7 +111,7 @@ Electron 壳源码留在 `desktop/`，都仅作参考。历史渲染器的 `stud
 这些是产品模式，不是独立引擎。状态以[产品状态](#产品状态)为准；运行时契约见
 [`docs/agent-modes.md`](../docs/agent-modes.md)、
 [`docs/vibe-mode.md`](../docs/vibe-mode.md)、
-[`docs/team-studio.md`](../docs/team-studio.md) 与
+[`docs/team-hub.md`](../docs/team-hub.md) 与
 [`docs/agent-hub.md`](../docs/agent-hub.md)。
 
 - **Vibe**（`/vibe`）是 **OFFICIAL/IMPLEMENTED**：顶层会话成为持久 worker

@@ -133,7 +133,7 @@ These are product modes, not separate engines. The status labels are canonical
 in [Product status](#product-status); the runtime contracts are in
 [`docs/agent-modes.md`](../docs/agent-modes.md),
 [`docs/vibe-mode.md`](../docs/vibe-mode.md),
-[`docs/team-studio.md`](../docs/team-studio.md) and
+[`docs/team-hub.md`](../docs/team-hub.md) and
 [`docs/agent-hub.md`](../docs/agent-hub.md).
 
 - **Vibe** (`/vibe`) is **OFFICIAL/IMPLEMENTED**: the top-level session becomes

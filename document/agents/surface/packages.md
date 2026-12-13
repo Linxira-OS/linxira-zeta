@@ -27,11 +27,12 @@
 
 ---
 
-`retired/web-app/`（Studio 渲染器）与 `web-ui/`（冻结快照）**都不是** workspace 包：各自带
-`package.json` + 锁文件，按 `npm ci` 安装。落点规则见 `code-locations.md`。
+`retired/web-app/`（旧 Work Studio 渲染器）与 `retired/web-ui/`（冻结快照）都只作历史参考，
+不构建、不发布、不被产品 import。当前兜底页面在 `terminal/frontend/zeta-pages/`，
+是 Terminal 独立工具链的一部分，不属于根 Bun workspace。落点规则见 `code-locations.md`。
 
 所有 upstream 的固定 tag/commit 与状态见 `document/upstream-baselines.md`；
-`termide/`、OMP、Studio 与冻结的 `web-ui/` 各有一行。
+`termide/`、OMP 与冻结的 `retired/web-*` 各有一行。
 
 ### `plugins/` — 插件目录（两层）
 

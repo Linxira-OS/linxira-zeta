@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-21
 - **Deciders:** Zeta owner
-- **Links:** [BTW runtime](../../packages/coding-agent/src/server/studio-host/services/main-btw-runtime.ts), [Studio BTW panel](../../web-app/src/studio/btw/BtwPanel.tsx)
+- **Links:** [BTW runtime](../../packages/coding-agent/src/server/pages-host/services/main-btw-runtime.ts), [Studio BTW panel](../../web-app/src/studio/btw/BtwPanel.tsx)
 
 ## Context
 

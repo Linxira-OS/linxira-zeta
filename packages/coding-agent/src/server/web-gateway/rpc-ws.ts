@@ -35,8 +35,8 @@ import { hostIsLoopback, isAllowedOrigin } from "../web-gateway";
 /** WebSocket `data` for this plane: structurally the terminal plane's shape:
  *  one listener serves both and `kind` routes the socket. */
 export interface RpcWsData {
-	/** `studio` sockets belong to the renderer event feed; never dispatched here. */
-	kind?: "terminal" | "rpc" | "studio";
+	/** `pages` sockets belong to the renderer event feed; never dispatched here. */
+	kind?: "terminal" | "rpc" | "pages";
 	sessionId: string;
 	/** Client kind the socket handshake declared; provenance only, never authorization. */
 	client?: SessionClient;

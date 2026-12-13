@@ -20,7 +20,7 @@ must name evidence (commit, run, file, or asset), not a promise.
 | Release text | The GitHub release draft has a summary first, then user-visible changes grouped by product surface, then compatibility/known limits, then traceability. No "TBD", "pending", "coming soon", or unsupported claims. |
 | Docs sync | README badge and upstream table, `docs/` runtime pages, `docs/zeta-features.md` index, `NOTICE`, third-party notices, and branch registry match the tree. |
 | Artifacts | Asset names and counts are checked against `scripts/check-release-asset-names.ts`; npm dist-tags resolve to this version; the desktop/IDE/native assets are the ones actually built from this SHA. |
-| Cross-client | TUI, Work Studio, and desktop share one Host and one session id; send/stop/interrupt is exercised across at least two clients. |
+| Cross-client | TUI, Web pages, and Terminal/TSP share one Host and one session id; send/stop/interrupt is exercised across at least two clients. |
 | Post-release | Tag ancestry is proven; GitHub Release and npm are verified; README and `document/upstream-sync.md` are updated in the release commit or an immediate docs commit. |
 
 ### Post-tag documentation sync
@@ -113,7 +113,7 @@ Stable releases starting at `1.5.10` follow the normal public workflow without a
 - Historical `1.5.2`–`1.5.9` code-only tags remain annotated. ADR-0033 preserves the exact `1.5.2` assets-only review.
 - **Default is fail-closed.** `release_metadata` evaluates the policy for the
   tag at HEAD and exposes `publish-allowed` / `assets-allowed` outputs. Every
-  publish job (`release_npm`, `release_native_leaves`, editor/ide/web-ui/main/
+  publish job (`release_npm`, `release_native_leaves`, editor/ide/main/
   plugin legs) requires `publish-allowed == 'true'`; `release_github` requires
   `assets-allowed == 'true'`. Code-only tags run the build/package chain and skip publishing.
 - **Standalone republish workflows** (`main-publish.yml`, `ide-publish.yml`,
@@ -242,9 +242,8 @@ plugins/official/pi-messenger`，把插件目录原样打包）发布——两�
    桌面产物的唯一打包点是 Zeta-only 的 `release_desktop_archives`
    （Windows NSIS 安装器 + GUI-only zip、Linux AppImage + Arch 包）。自
    2026-11-05 zetawork 暂停起，该 job 只保留手动 `build_desktop_archives`。
-   Work Studio 的桌面产物走 `release_desktop`：Electron 版（Windows NSIS/zip、
-   Linux AppImage/deb/tar.gz）与无浏览器引擎版（`linxira-zeta-<v>-workstudio-browser-*`），
-   两者都由同一 staged runtime（编译后的内核 + 原生 addon + `web-app`）打包。
+   Work Studio / Electron 桌面已退役（ADR-0100），不再产生发布资产；`serve`
+   只为 CLI、Terminal 与兜底 pages 提供 headless 后端。
    派发路径，普通 release 不再运行它，`release_github` 也不再依赖它的产物
    （见下方损伤类别 5）。
 
@@ -527,12 +526,10 @@ repository MUST name its upstreams with working links:
   in the same round that integrates an upstream tag. A stale baseline is a
   release blocker, not a docs nit: it misstates what the artifact contains.
 - `THIRD-PARTY-NOTICES.txt` is copied into desktop archives, Linux packages and
-  npm payloads (`scripts/package-desktop-archives.ts`,
-  `scripts/ci-release-publish.ts`). Verify it is present in the built artifact,
-  not only in the repository.
-- `bun scripts/check-license-map.ts` must pass, and the packaging tests
-  (`scripts/package-desktop-archives.test.ts`, `scripts/installer-platforms.test.ts`,
-  `scripts/release-chain.test.ts`) must confirm the file is staged.
+  npm payloads (`scripts/ci-release-publish.ts`). Verify it is present in the
+  built artifact, not only in the repository.
+- `bun scripts/check-license-map.ts` must pass, and `scripts/release-chain.test.ts`
+  must confirm the file is staged.
 - `NOTICE` and `README.md` must list OMP, OMP Studio, TermIDE and the credited
   semantic-port sources (Pi, Pi Web, OMP Web) with their repository URLs; the
   Desktop About dialog repeats the same links.
@@ -595,7 +592,7 @@ Always move the version with a script:
 
 | Script                                             | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `bun scripts/set-version.ts <version> [--dry-run]` | Move the whole version line. Touches the 15 published `@linxiraos/*` packages, the root `workspaces.catalog` keys, the Cargo workspace version, `desktop/package.json` + its lockfile, the vendored npm distributions (editor / main / termide: launcher, platform leaves, **and** the launcher's exact `optionalDependencies` pins — a stale pin silently installs the previous release's binary), and the standalone web-ui snapshot (`web-ui/package.json` + the `web-ui/package-lock.json` root/`packages[""]` version; the manifest declares no `@linxiraos/*` dependency, so there is no range to move). `release-v2.ts` bumps the same set (`VERSION_ONLY_PACKAGES`) so a tag run never republishes a stale web UI. **Does not** touch changelogs, commit, tag or push. |
+| `bun scripts/set-version.ts <version> [--dry-run]` | Move the whole version line. Touches the 15 published `@linxiraos/*` packages, the root `workspaces.catalog` keys, the Cargo workspace version, `desktop/package.json` + its lockfile, and the vendored npm distributions (editor / main / termide: launcher, platform leaves, **and** the launcher's exact `optionalDependencies` pins — a stale pin silently installs the previous release's binary). `release-v2.ts` bumps the same set (`VERSION_ONLY_PACKAGES`). **Does not** touch changelogs, commit, tag or push. |
 | `bun scripts/sync-versions.ts`                     | Re-sync every `@linxiraos/*` dependency range to the current package versions.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `bun scripts/check-version-consistency.ts`         | Verify the line is consistent (packages, catalog, Rust workspace, natives stamp, desktop app, vendored npm distribution leaf pins, README badge). Run before tagging.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `bun scripts/release-v2.ts <version>`              | The real release: preflight, bump, changelog, consistency check, fixed-subject commit, verify the release source commit's push run is green, atomic branch+tag push (`--no-ci-wait` skips the source-commit check).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -738,21 +735,6 @@ texts); `zeta-ide-*` and `linxira-zeta-terminal-*` belong to their component
 releases, and `zetawork` / `zetawork-desktop` are named unshipped so a staged
 leg for one fails.
 Every asset name carries the numeric version (`v` stripped).
-**Work Studio desktop (2026-11-07 ruling).** `release_desktop` builds the
-desktop application in two editions from one staged runtime — the compiled
-`zeta` kernel, target native addons and `web-app/dist`:
-
-- **Electron edition** (bundled Chromium): `zeta-desktop-<v>-win32-x64.exe`
-  (NSIS), `zeta-desktop-<v>-win32-x64.zip`, `zeta-desktop-<v>-linux-x64.AppImage`,
-  `.deb`, `.tar.gz`; built on windows-latest and ubuntu-22.04.
-- **Browser edition** (no bundled engine): `linxira-zeta-<v>-workstudio-browser-windows-x64.zip`
-  and `...-linux-x64.tar.gz`, with a launcher that starts `zetacode serve` and
-  opens the default browser.
-
-`release_github` waits on `release_desktop`, downloads both artifact sets into
-`packages/coding-agent/binaries`, and hashes/uploads them with the other release
-assets. The old zetawork archives stay retired.
-
 
 **Windows icon surface** — all shipped `.exe` files (GUI, TUI, `zetacode`,
 `zetaide`, `termide-editor`) embed the same committed logo from

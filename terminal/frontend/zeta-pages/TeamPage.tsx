@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type {
-  StudioClient,
+  PagesClient,
   TeamEdgeKind,
   TeamGraphGap,
   TeamExecutionMode,
@@ -16,7 +16,7 @@ import type {
   TeamNodeLifetime,
   TeamRoomNode,
   WorkspaceId,
-} from "@linxiraos/studio-contract";
+} from "@linxiraos/pages-contract";
 import { hostErrorMessage, waitReceipt } from "./hostError";
 import { Icon } from "./icons";
 import { useI18n } from "./i18n";
@@ -155,7 +155,7 @@ function TeamRoomComposer({
   members,
   onPosted,
 }: {
-  client: StudioClient;
+  client: PagesClient;
   room: TeamRoomNode;
   members: readonly TeamMentionMember[];
   onPosted: () => void;
@@ -342,7 +342,7 @@ function TeamRoomComposer({
   );
 }
 
-export function TeamPage({ client }: { client: StudioClient }) {
+export function TeamPage({ client }: { client: PagesClient }) {
   const { t, resolvedLanguage } = useI18n();
   const [phase, setPhase] = useState<Phase>("loading");
   const [graph, setGraph] = useState<TeamGraphReadModel | undefined>(undefined);

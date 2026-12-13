@@ -39,7 +39,7 @@ const WORKER_TOKEN_ENV = "OMP_DISASM_WORKER_TOKEN";
 
 /** RPC methods shared by disassembler workers. */
 export type WorkerMethod =
-	| "studio"
+	| "pages"
 	| "open"
 	| "status"
 	| "view"

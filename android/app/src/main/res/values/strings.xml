@@ -13,7 +13,7 @@
     <string name="pair_invalid_host">Enter an https host URL; cleartext HTTP is not accepted.</string>
     <string name="pair_invalid_code">Enter the one-time pairing code.</string>
     <string name="pair_invalid_payload">That QR is not a Zeta pairing QR.</string>
-    <string name="pair_legacy_payload">This is a legacy machine-token QR. Generate a fresh pairing code in Work Studio and use that instead.</string>
+    <string name="pair_legacy_payload">This is a legacy machine-token QR. Generate a fresh pairing code in the Web pages and use that instead.</string>
     <string name="pair_camera_denied">Camera permission was denied. Enter the code manually.</string>
     <string name="pair_network">Could not reach the host. Check the URL, TLS certificate, and network.</string>
     <string name="pair_expired">The pairing code expired or was already used. Generate a new one.</string>

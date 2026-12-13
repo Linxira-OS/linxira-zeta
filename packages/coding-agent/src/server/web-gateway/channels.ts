@@ -96,7 +96,7 @@ const QR_IMAGE_PAYLOAD = /^(data:image\/|https?:\/\/[^\s]*\.(?:png|jpe?g|gif|web
 
 /**
  * The WeChat login QR as SVG, for surfaces that must draw a scannable symbol
- * without a QR library of their own (Work Studio, the desktop shell).
+ * without a QR library of their own (the Web pages).
  *
  * `qrcodeUrl` is the content WeChat expects a phone to read, so encoding it
  * locally is what the terminal login does with block characters. Image

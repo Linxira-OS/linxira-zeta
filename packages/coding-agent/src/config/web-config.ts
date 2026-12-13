@@ -88,13 +88,13 @@ export interface BotSessionEntry {
 	/**
 	 * Canonical transcript id from the session header. Present once the file
 	 * exists and its id is known; equal to {@link id} for a conversation
-	 * attached from an existing Studio/TUI transcript. Diagnostic only: the
+	 * attached from an existing TUI/Web transcript. Diagnostic only: the
 	 * gateway transcript route resolves this id, while bindings keep the stable
 	 * registry key in `sessionId`.
 	 */
 	nativeSessionId?: string;
 	/**
-	 * The transcript was created outside IM (Studio/TUI/main) and is attached,
+	 * The transcript was created outside IM (TUI/Web/main) and is attached,
 	 * not owned. IM must never delete or relocate it; detaching removes only the
 	 * registry entry and bindings.
 	 */

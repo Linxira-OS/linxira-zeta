@@ -2,9 +2,9 @@ import type {
   CommandReceipt,
   CommandRequestId,
   CommandState,
-  StudioClient,
+  PagesClient,
   Unsubscribe,
-} from "@linxiraos/studio-contract";
+} from "@linxiraos/pages-contract";
 import { pickLocale } from "./i18n";
 
 const RECEIPT_TIMEOUT_MS = 120_000;
@@ -17,13 +17,13 @@ export class HostReceiptTimeout extends Error {
   }
 }
 
-type ReceiptClient = Pick<StudioClient, "subscribe">;
+type ReceiptClient = Pick<PagesClient, "subscribe">;
 
 function commandStateOf(client: ReceiptClient, requestId: string): CommandState | undefined {
   const getState = (client as { getState?: () => { readonly commands?: Readonly<Record<string, CommandState>> } }).getState;
   if (typeof getState !== "function") return undefined;
   try {
-    // StudioClientImpl.getState reads `this.state`. An unbound extract throws
+    // PagesClientImpl.getState reads `this.state`. An unbound extract throws
     // "Cannot read properties of undefined (reading 'state')".
     return getState.call(client)?.commands?.[requestId];
   } catch {

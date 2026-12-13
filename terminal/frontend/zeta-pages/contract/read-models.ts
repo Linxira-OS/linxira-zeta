@@ -1,7 +1,7 @@
 /**
  * Local read-model subset for the zeta-owned Team/Rooms pages.
  *
- * Copied from the Host contract (`packages/coding-agent/src/server/studio-host/contract/read-models.ts`)
+ * Copied from the Host contract (`packages/coding-agent/src/server/pages-host/contract/read-models.ts`)
  * so this standalone entry has no dependency on web-app or packages/* source.
  * Shapes are type-only and must stay byte-compatible with the Host.
  */
@@ -34,7 +34,7 @@ interface TeamGraphNodeBase {
 	readonly clusterId: string;
 	/** Structural parent, when the producer knows one. */
 	readonly parentNodeId?: string;
-	/** Hashed Studio workspace id; never a path. */
+	/** Hashed Web workspace id; never a path. */
 	readonly workspaceId?: WorkspaceId;
 	/** Workspace basename from the Host inventory; never a path. */
 	readonly workspaceName?: string;

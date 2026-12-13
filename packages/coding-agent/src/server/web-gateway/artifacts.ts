@@ -73,8 +73,8 @@ const MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
 	".mp4": "video/mp4",
 	".webm": "video/webm",
 	".mov": "video/quicktime",
-	".cast": "application/x-studio-terminalcast",
-	".studiocast": "application/x-studio-terminalcast",
+	".cast": "application/x-pages-terminalcast",
+	".pagescast": "application/x-pages-terminalcast",
 	".tar": "application/x-tar",
 	".zip": "application/zip",
 };
@@ -117,7 +117,7 @@ async function localOptions(sessionId: string): Promise<LocalProtocolOptions | n
  * `GET /api/sessions/:id/artifacts[?kind=&limit=&cursor=]`
  *
  * The entry shape is additive: `name`/`url`/`size`/`mtimeMs` stay (the legacy
- * Next panel reads them), and the Studio host consumes `artifactId`, `kind`,
+ * Next panel reads them), and the Pages host consumes `artifactId`, `kind`,
  * `mimeType`, `bytes`, `createdAt` and `sha256` on top. `cursor` is the last
  * name of the previous page, so pages stay stable while files are added.
  */

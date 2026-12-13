@@ -234,7 +234,7 @@ launch safety and `/git`: a base repository is never an agent cwd, and one live
 session owns a worker/task worktree. The TSP IM tab consumes the IM backend
 selector candidates and the canonical gateway transcript; it keeps no second
 transcript or local numbering. See [vibe-mode.md](./vibe-mode.md) and
-[team-studio.md](./team-studio.md). Board rows, channel bindings, and Vibe
+[team-hub.md](./team-hub.md). Board rows, channel bindings, and Vibe
 auto-start are not included.
 
 ## Plugin registry

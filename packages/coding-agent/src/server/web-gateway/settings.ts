@@ -477,7 +477,7 @@ export async function handleSettingsGet(req: Request): Promise<Response> {
  *
  * The panel payload (`GET /api/settings`) is a UI document: it lists only rows
  * the panel can render. Callers that compose state instead of rendering it —
- * the Studio host toggling one entry of `disabledProviders`, or carrying the
+ * the Pages host toggling one entry of `disabledProviders`, or carrying the
  * user's `cycleOrder` into a read model — need the stored value even when the
  * row is intentionally hidden. Unknown paths answer `null`.
  */
@@ -520,7 +520,7 @@ export async function handleSettingsPut(req: Request): Promise<Response> {
 		// `ui` metadata decides what the settings PANEL lists, not what an
 		// authenticated caller may write: model provider order and the enabled
 		// provider set are registered settings without a `ui` block, and the
-		// Studio host writes them like any other setting.
+		// Pages host writes them like any other setting.
 		if (path === "backend.autostart" && detectInstallForm() !== "bundled") {
 			return json({ error: "Autostart is only supported for the bundled Zeta desktop app." }, 400);
 		}

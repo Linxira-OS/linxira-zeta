@@ -226,7 +226,7 @@ import { handleRpcWsUpgrade, isRpcWsUpgradeRequest, rpcWebSocketHandler, type Rp
 import { hostIsLoopback, isAllowedOrigin, isAllowedRequestOrigin } from "./web-gateway/origin";
 import { bindingDecision, bindingScopeResponse } from "./web-gateway/binding-guard";
 import { classifyOperation, scopeSatisfies } from "./web-gateway/scope";
-import { isStudioRequest, isStudioWsUpgradeRequest, studioHost } from "./studio-host";
+import { isPagesRequest, isPagesWsUpgradeRequest, pagesHost } from "./pages-host";
 
 /** Both data planes share one listener; `kind` routes a socket to its handler. */
 type GatewayWsData = TerminalWsData | RpcWsData;
@@ -631,7 +631,7 @@ export async function webGatewayFetch(req: Request, remoteAddr?: string): Promis
 		return json({ error: "Method not allowed" }, 405);
 	}
 
-	// Read surface for the Studio Git page: status, diff, remotes, one commit,
+	// Read surface for the Pages Git page: status, diff, remotes, one commit,
 	// worktrees. All literal paths, matched before the generic captures below.
 	if (pathname === "/api/git/status") {
 		if (req.method === "GET") return handleGitStatus(req);
@@ -1244,12 +1244,12 @@ export async function webGatewayFetch(req: Request, remoteAddr?: string): Promis
 			const response = await handleDevicesRevokeAllPost(req);
 			if (response.ok) {
 				// Revoking a device must also destroy the authority already granted
-				// to it: its persisted sessions, its live Studio sockets, and its
+				// to it: its persisted sessions, its live Pages sockets, and its
 				// 2FA grants. Otherwise an upgraded WebSocket keeps receiving events.
 				const dropped = await sessionStore().deleteAll();
 				forgetAllVerifications();
 				dropDeviceTerminalSockets();
-				for (const deviceId of dropped.deviceIds) studioHost().dropDeviceSessions(deviceId);
+				for (const deviceId of dropped.deviceIds) pagesHost().dropDeviceSessions(deviceId);
 			}
 			return response;
 		}
@@ -1260,13 +1260,13 @@ export async function webGatewayFetch(req: Request, remoteAddr?: string): Promis
 	if (deviceId) {
 		if (req.method === "DELETE") {
 			const response = await handleDeviceDelete(req, deviceId[0]);
-			// Drop that device's live Studio sessions and event sockets. Harmless
+			// Drop that device's live Pages sessions and event sockets. Harmless
 			// when the row was already revoked (there is nothing left to drop) and
 			// essential when it was active: the gate stops its token, and this stops
 			// an already-upgraded socket from receiving more events.
 			if (response.ok) {
 				await sessionStore().deleteByDevice(deviceId[0]);
-				studioHost().dropDeviceSessions(deviceId[0]);
+				pagesHost().dropDeviceSessions(deviceId[0]);
 				forgetDeviceVerification(deviceId[0]);
 				dropDeviceTerminalSockets(deviceId[0]);
 			}
@@ -1472,21 +1472,21 @@ export async function startWebGateway(port?: number): Promise<WebGatewayInstance
 		idleTimeout: 0,
 		websocket: {
 			open(ws) {
-				if (ws.data.kind === "studio") {
-					studioHost().attachSocket(ws.data.sessionId, ws);
+				if (ws.data.kind === "pages") {
+					pagesHost().attachSocket(ws.data.sessionId, ws);
 					return;
 				}
 				if (ws.data.kind === "rpc") rpcWebSocketHandler.open(ws);
 				else terminalWebSocketHandler.open?.(ws);
 			},
 			message(ws, message) {
-				if (ws.data.kind === "studio") return;
+				if (ws.data.kind === "pages") return;
 				if (ws.data.kind === "rpc") rpcWebSocketHandler.message(ws, message);
 				else terminalWebSocketHandler.message?.(ws, message);
 			},
 			close(ws) {
-				if (ws.data.kind === "studio") {
-					studioHost().detachSocket(ws.data.sessionId, ws);
+				if (ws.data.kind === "pages") {
+					pagesHost().detachSocket(ws.data.sessionId, ws);
 					return;
 				}
 				if (ws.data.kind === "rpc") rpcWebSocketHandler.close(ws);
@@ -1496,13 +1496,13 @@ export async function startWebGateway(port?: number): Promise<WebGatewayInstance
 		fetch: async (req, srv) => {
 			// Data-plane upgrades bypass webGatewayFetch (it can only return
 			// Responses); auth lives in each upgrade handler.
-			if (isStudioWsUpgradeRequest(req)) {
-				const response = await studioHost().upgrade(req, srv, srv?.requestIP(req)?.address);
+			if (isPagesWsUpgradeRequest(req)) {
+				const response = await pagesHost().upgrade(req, srv, srv?.requestIP(req)?.address);
 				return response ?? new Response(null);
 			}
-			// The Studio host owns `/health` and `/api/v1/*` on this listener too:
+			// The Pages host owns `/health` and `/api/v1/*` on this listener too:
 			// `vite dev` proxies `/api` and `/health` here.
-			if (isStudioRequest(req)) return studioHost().handle(req, srv?.requestIP(req)?.address);
+			if (isPagesRequest(req)) return pagesHost().handle(req, srv?.requestIP(req)?.address);
 			if (isTerminalWsUpgradeRequest(req)) {
 				const remoteAddr = srv?.requestIP(req)?.address;
 				const response = await handleTerminalWsUpgrade(req, srv, remoteAddr);

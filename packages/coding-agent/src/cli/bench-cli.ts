@@ -317,7 +317,7 @@ export interface BenchDependencies {
 	random?: () => number;
 	readTextFile?: (path: string, maxBytes: number) => Promise<string>;
 	stdoutIsTTY?: boolean;
-	/** Cancels in-flight provider requests (studio evaluations abort their runs). */
+	/** Cancels in-flight provider requests (pages evaluations abort their runs). */
 	signal?: AbortSignal;
 	/** Structured per-row measurements for host consumers; no terminal output parsing. */
 	onProgress?: (rows: readonly BenchTableRow[]) => void;
@@ -1233,7 +1233,7 @@ export async function runBenchCommand(command: BenchCommandArgs, deps: BenchDepe
 		});
 	const upstreamStreamFn = deps.streamSimple ?? streamSimple;
 	const baseStreamFn: StreamSimpleFn = (model, context, options) => {
-		// A cancelled Studio evaluation must not schedule another provider request:
+		// A cancelled pages evaluation must not schedule another provider request:
 		// providers that only react to a later `abort` event would leave the run
 		// (and the coordinator awaiting it) pending forever.
 		deps.signal?.throwIfAborted();

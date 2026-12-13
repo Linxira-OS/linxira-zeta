@@ -65,7 +65,6 @@ bun scripts/dev-isolated.ts --check --json
 | `ZETA_TRASH_DIR`         | `~/.zeta-dev/trash/sessions`               | Deleted-session trash stays inside the dev root.                                                                             |
 | `ZETA_WEB_GATEWAY_PORT`  | `44143`                                    | Gateway clients (`attach`, backend discovery) target the dev gateway.                                                        |
 | `ZETA_GATEWAY_URL`       | `http://127.0.0.1:44143`                   | Default `zetacode attach` target.                                                                                            |
-| `ZETA_WEB_APP_DIR`       | `<checkout>/retired/web-app/dist`          | `serve` ships the checkout's renderer build, not a packaged one.                                                             |
 | `ZETA_SERVE_COMMAND`     | desktop mode only: this launcher's `serve` | If desktop discovery ever falls back to spawning, it spawns the dev launcher, never a production-port service.               |
 
 On Linux/macOS the launcher also clears `XDG_DATA_HOME`, `XDG_STATE_HOME`, and

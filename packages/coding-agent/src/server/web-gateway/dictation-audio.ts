@@ -1,5 +1,5 @@
 /**
- * Loopback audio transport for Studio draft dictation.
+ * Loopback audio transport for Pages draft dictation.
  *
  * The Renderer never posts audio itself: Electron Main owns the preload bridge
  * (`attachLiveAudio` / `appendLiveAudio` / `detachLiveAudio`) and forwards the
@@ -12,7 +12,7 @@ import {
 	attachDictationAudio,
 	detachDictationAudio,
 	DictationAudioReject,
-} from "../studio-host/dictation-audio";
+} from "../pages-host/dictation-audio";
 
 const MAX_FRAME_BYTES = 65_536;
 const AUDIO_ID_RE = /^[a-f0-9-]{36}$/u;

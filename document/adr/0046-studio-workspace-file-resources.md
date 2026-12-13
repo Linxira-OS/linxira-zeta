@@ -28,6 +28,6 @@ The file viewer and editor use one Host implementation across browser, Electron 
 
 ## Links
 
-- [Host file family](../../packages/coding-agent/src/server/studio-host/ops/files.ts)
+- [Host file family](../../packages/coding-agent/src/server/pages-host/ops/files.ts)
 - [Renderer file contract](../../web-app/src/vendor/client-contract/src/files.ts)
-- [Studio surfaces](../../docs/studio-surfaces.md)
+- [Studio surfaces](../../docs/work-studio-archive.md)

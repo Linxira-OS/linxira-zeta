@@ -24,7 +24,7 @@ surface preserves the performance and maintenance problem.
 - Team, Rooms, and Team IM pages move to a **zeta-owned page surface** served by
   `zetacode serve` without `web-app/dist`. The exact package layout is chosen
   during implementation; the Host contracts remain in
-  `packages/coding-agent/src/server/studio-host/`.
+  `packages/coding-agent/src/server/pages-host/`.
 - The remaining `web-app/` renderer is frozen, excluded from default packaging
   and release, and then archived under `retired/` with its MIT/NOTICE
   attribution. It is not deleted while any page still depends on it.

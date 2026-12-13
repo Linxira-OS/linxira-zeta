@@ -24,7 +24,7 @@ import {
 // Upstream v18.0.9 deleted src/utils/git.ts — git discovery now lives in the
 // pi-vcs native addon (crates/pi-vcs, exposed through pi-natives/vcs).
 import { git, gitInfo } from "@linxiraos/pi-natives/vcs";
-import { workspaceIdFor } from "../studio-host/ops/workspace-id.js";
+import { workspaceIdFor } from "../pages-host/ops/workspace-id.js";
 
 export interface ProjectInfo {
 	projectRoot: string;

@@ -10,7 +10,9 @@ export interface SessionCompactionState extends SessionCompactionRead {
 	automatic: boolean;
 }
 
-export const SESSION_COMPACTION_ENTRY = "studio.compaction-threshold";
+export const SESSION_COMPACTION_ENTRY = "pages.compaction-threshold";
+/** Pre-rename entry accepted when reading existing transcripts. */
+const LEGACY_SESSION_COMPACTION_ENTRY = "studio.compaction-threshold";
 
 /** Bare values below 100 are percentages; a unit always means tokens. Empty restores inheritance. */
 export function parseSessionCompactionInput(input: string): SessionCompactionThreshold | null {
@@ -53,7 +55,11 @@ export function readSessionCompactionThreshold(
 ): SessionCompactionThreshold | null {
 	for (let index = entries.length - 1; index >= 0; index--) {
 		const entry = entries[index]!;
-		if (entry.type !== "custom" || entry.customType !== SESSION_COMPACTION_ENTRY) continue;
+		if (
+			entry.type !== "custom" ||
+			(entry.customType !== SESSION_COMPACTION_ENTRY && entry.customType !== LEGACY_SESSION_COMPACTION_ENTRY)
+		)
+			continue;
 		const data = entry.data as { sessionId?: string; input?: string } | undefined;
 		if (data?.sessionId === sessionId && typeof data.input === "string")
 			return parseSessionCompactionInput(data.input);

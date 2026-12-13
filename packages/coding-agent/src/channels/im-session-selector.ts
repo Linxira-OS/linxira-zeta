@@ -65,7 +65,7 @@ export function createImSessionSelectorState(): ImSessionSelectorState {
 
 export interface BuildSessionListOptions {
 	now?: number;
-	/** Default 3 days; older conversations stay in Studio/history. */
+	/** Default 3 days; older conversations stay in TUI/Web history. */
 	maxAgeMs?: number;
 	/** Newest conversations shown per workspace; default 3. */
 	maxPerWorkspace?: number;

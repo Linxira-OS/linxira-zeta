@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-12
 - **Deciders:** Zeta owner (explicit scope ruling, 2026-11-12)
-- **Links:** [roadmap](../roadmap.md), [requirements ledger](../requirements-ledger.md), [Studio surfaces](../../docs/studio-surfaces.md), [Android Tier 1](../../docs/android-tier1.md), [release scope ADR 0033](0033-1-5-2-owner-asset-review.md), [freeze ADR 0006](0006-release-freeze-internal-line.md)
+- **Links:** [roadmap](../roadmap.md), [requirements ledger](../requirements-ledger.md), [Studio surfaces](../../docs/work-studio-archive.md), [Android Tier 1](../../docs/android-tier1.md), [release scope ADR 0033](0033-1-5-2-owner-asset-review.md), [freeze ADR 0006](0006-release-freeze-internal-line.md)
 
 ## Context
 
@@ -99,7 +99,7 @@ does not authorize a release, version bump, tag, push, PR, or main merge.
 
 - [Roadmap: Owner holds (2026-11-12)](../roadmap.md)
 - [Requirements ledger: REQ-018, REQ-030, REQ-066, REQ-089, REQ-090](../requirements-ledger.md)
-- [Work Studio surfaces](../../docs/studio-surfaces.md)
+- [Work Studio surfaces](../../docs/work-studio-archive.md)
 - [Android Tier 1](../../docs/android-tier1.md)
 - [ADR 0006](0006-release-freeze-internal-line.md) — release freeze
 - [ADR 0033](0033-1-5-2-owner-asset-review.md) — exact 1.5.2 asset review

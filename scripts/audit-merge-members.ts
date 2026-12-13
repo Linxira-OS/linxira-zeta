@@ -292,7 +292,7 @@ const ZETA_REMOVALS: Record<string, readonly string[] | "*"> = {
 	"packages/coding-agent/src/session/session-storage.ts": ["moveSessionWithArtifactsToTrash"],
 	"packages/coding-agent/src/config.ts": ["export discoverAppendSystemPromptPath"],
 	// Seance was removed by the official runtime release and from Zeta's Host/renderer.
-	"packages/coding-agent/src/server/studio-host/protocol/contracts/runtime-features.ts": ["export SeanceResult"],
+	"packages/coding-agent/src/server/pages-host/protocol/contracts/runtime-features.ts": ["export SeanceResult"],
 };
 
 /**

@@ -14,7 +14,6 @@
  *   inside the dev root
  * - own web/gateway/stats ports so browser origins and local services do not
  *   collide with an installed instance
- * - `ZETA_WEB_APP_DIR` -> the checkout's `retired/web-app/dist`
  * - Electron `--user-data-dir` and `ZETA_SERVE_COMMAND` for the desktop shell
  *
  * `stats.db` has no dedicated environment override in this release; it is
@@ -177,8 +176,6 @@ export interface DevIsolation {
 	workspaceDir: string;
 	/** Electron `--user-data-dir`. */
 	desktopUserData: string;
-	/** `ZETA_WEB_APP_DIR` -> `<repo>/retired/web-app/dist`. */
-	webAppDir: string;
 	ports: { web: number; gateway: number; stats: number };
 	urls: { web: string; gateway: string; stats: string };
 	/** Environment variables the launcher exports. */
@@ -208,7 +205,6 @@ export function resolveDevIsolation(input: DevIsolationInput = {}): DevIsolation
 	const trashDir = path.join(configRoot, "trash", "sessions");
 	const workspaceDir = path.join(configRoot, "workspace");
 	const desktopUserData = path.join(configRoot, "desktop-user-data");
-	const webAppDir = path.join(repoRoot, "web-app", "dist");
 
 	const urls = {
 		web: `http://127.0.0.1:${ports.web}`,
@@ -225,7 +221,6 @@ export function resolveDevIsolation(input: DevIsolationInput = {}): DevIsolation
 		ZETA_TRASH_DIR: trashDir,
 		ZETA_WEB_GATEWAY_PORT: String(ports.gateway),
 		ZETA_GATEWAY_URL: urls.gateway,
-		ZETA_WEB_APP_DIR: webAppDir,
 	};
 
 	return {
@@ -240,7 +235,6 @@ export function resolveDevIsolation(input: DevIsolationInput = {}): DevIsolation
 		trashDir,
 		workspaceDir,
 		desktopUserData,
-		webAppDir,
 		ports,
 		urls,
 		env,
@@ -300,10 +294,6 @@ export function verifyDevIsolation(isolation: DevIsolation): string[] {
 		}
 	}
 
-	if (path.resolve(isolation.webAppDir) !== path.join(isolation.repoRoot, "web-app", "dist")) {
-		failures.push(`ZETA_WEB_APP_DIR must point at <repo>/retired/web-app/dist: ${isolation.webAppDir}`);
-	}
-
 	const ports = isolation.ports;
 	const seen = new Set<number>();
 	for (const [name, port] of Object.entries(ports) as Array<[string, number]>) {
@@ -326,7 +316,6 @@ export function verifyDevIsolation(isolation: DevIsolation): string[] {
 		ZETA_TRASH_DIR: isolation.trashDir,
 		ZETA_WEB_GATEWAY_PORT: String(isolation.ports.gateway),
 		ZETA_GATEWAY_URL: isolation.urls.gateway,
-		ZETA_WEB_APP_DIR: isolation.webAppDir,
 	};
 	for (const [key, value] of Object.entries(expectedEnv)) {
 		if (isolation.env[key] !== value)

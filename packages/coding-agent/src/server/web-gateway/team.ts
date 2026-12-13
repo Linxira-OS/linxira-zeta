@@ -1,10 +1,10 @@
 /**
  * Web Gateway — live main-agent facts for the Team graph.
  *
- * `GET /api/agents` is the read face the Studio `team.graph.get` operation uses
+ * `GET /api/agents` is the read face the Pages `team.graph.get` operation uses
  * to learn which top-level agents exist in this process. It deliberately stays
  * a fact route: the graph projection (clusters, edges, gaps) lives in
- * `studio-host/ops/team.ts`, while subagent parentage/assignment continues to
+ * `pages-host/ops/team.ts`, while subagent parentage/assignment continues to
  * come from the existing roster family (`api/agent/[id]/subagents*`).
  *
  * Only root refs register (`AgentRegistry.isRootAgentRef`: `kind === "main"`,
@@ -71,7 +71,7 @@ export interface TeamRootAgentFact {
 	readonly vibeEnabled: boolean;
 	readonly teamEnabled: boolean;
 	readonly modeKnown: boolean;
-	/** Internal hop only: `ops/team.ts` hashes it into a Studio WorkspaceId. */
+	/** Internal hop only: `ops/team.ts` hashes it into a Pages WorkspaceId. */
 	readonly cwd?: string;
 	readonly activity?: string;
 }

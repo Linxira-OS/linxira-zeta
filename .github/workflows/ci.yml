@@ -310,7 +310,7 @@ jobs:
            run: |
               bun scripts/check-model-control.ts
               bun test packages/coding-agent/test/fallback-normalize.test.ts packages/coding-agent/test/provider-capabilities.test.ts
-         # Work Studio is retired (ADR-0100): no web-app renderer build here.
+         # Retired Work Studio has no web-app renderer build in this workflow.
          - name: Verify Rust license compliance (cargo-deny 0.20.2)
            run: |
               # Prebuilt release binary checked against digests pinned here:
@@ -425,11 +425,6 @@ jobs:
          # against synthetic catalogue files.
          - name: Unit-test the i18n guards
            run: bun test scripts/check-i18n-consistency.test.ts scripts/check-i18n-commands.test.ts scripts/check-i18n-guide.test.ts
-         # The desktop shell mirrors the CLI's serve-discovery decision module
-         # (it has no workspace dependency), so the two decision matrices must
-         # stay equal.
-         - name: Serve-discovery parity guard
-           run: bun scripts/check-serve-discovery-parity.ts
          # robomp's worker spawns the coding-agent CLI by name, so the name it
          # resolves must be a name the image actually puts on PATH. Both sides
          # are parsed from the real files (Dockerfile shims vs
@@ -558,10 +553,6 @@ jobs:
            working-directory: plugins/official/pi-messenger
            continue-on-error: true
            run: npm install --no-audit --no-fund && npx vitest run
-   # Standalone web-ui build matrix: npm-only project — no bun-install, no
-   # native addons, no Rust. Catches platform-specific breakage in the Next
-   # build that the single-Linux `check` job cannot see.
-   #
    # windows-2022 (restored 2026-10-20): the leg was cut on 2026-09-22 when
    # `next build` hit upstream's compile-phase EPERM scandir of the runner's
    # junctioned 'C:\Users\...\Application Data' (vercel/next.js#40760 family).
@@ -1911,37 +1902,6 @@ jobs:
            # same tests with the features the release binary ships.
            run: cargo test -p zetawork-gui --features tray,os-notify
 
-   # Publishes the standalone web-ui package (@linxiraos/zeta-web) on release
-   # tags via npm trusted publishing. The publish leg lives INSIDE ci.yml rather
-   # than in a dedicated workflow file: npm binds a trusted publisher to the
-   # workflow FILE that executes the publish, and web-ui must never carry its
-   # own workflow — GitHub only executes root workflows (document/release.md),
-   # so ci.yml is the binding the npm-side entry for `@linxiraos/zeta-web` has
-   # to name (damage class 12).
-   #
-   # web-ui is deliberately NOT a root Bun workspace member (AGENTS.md: a
-   # standalone OMP Web snapshot with its own package manager), so this job
-   # brings its own `npm ci` + `next build` before packing: the manifest's
-   # `files` list ships `.next`, and a bare `npm publish` from a fresh checkout
-   # would publish a missing or stale build against a new gateway.
-   #
-   # needs: [release_metadata, release_gate] mirrors the vendored
-   # main/ide publish jobs — release_metadata supplies is-release (this
-   # job must not run on ordinary pushes) and release_gate carries the
-   # release-state prerequisite: `check`'s guard steps run on a release run, and
-   # publishing before they pass must be impossible. There is no build-artifact
-   # dependency to wait on: everything in the tarball is produced inside this
-   # job from the tagged tree, so nothing can race an upload (unlike
-   # release_npm, whose prepack loads the native_addons artifact). web-ui's own
-   # verification legs (`web_ui_build`, retired 2026-11-05 with the frozen tree: type check / lint / colour guard / unit
-   # tests / build) gate the PUSH run of the release source commit, not this
-   # job — publishing never depends on a sibling test job (damage class 12), and
-   # release-v2.ts refuses to tag until that push run is green.
-   #
-   # Re-run safe: `ci-release-publish.ts --web-ui` packs through the shared
-   # publish path, which preflights `npm view <name>@<version>` and skips a
-   # version already on the registry (and treats npm's E409 /
-   # "previously published versions" output as already published).
    release_plugin_packages_manual:
       name: Publish official plugin npm packages (manual)
       if: ${{ !cancelled() && !inputs.skip_npm && inputs.publish_plugins &&

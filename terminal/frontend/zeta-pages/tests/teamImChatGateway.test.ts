@@ -4,7 +4,7 @@
  * the transcript must keep each message's own immutable IM route.
  */
 import { describe, expect, test } from "vitest";
-import type { SessionId } from "@linxiraos/studio-contract";
+import type { SessionId } from "@linxiraos/pages-contract";
 import type { GatewayFetch } from "../gatewayRequest";
 import { loadImChatCandidates, loadImChatTranscript } from "../teamImChatGateway";
 

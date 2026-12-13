@@ -41,7 +41,7 @@ invites another sync attempt.
 4. **Pi / Pi Web** remain semantic port sources; **OMP Web** remains a frozen
    snapshot. None of them is a merge source.
 5. **README and the manual implementation ledger follow this matrix.** A future browser
-   surface, if ever approved, is built on Zeta's TSP / `studio-host` contract,
+   surface, if ever approved, is built on Zeta's TSP / `pages-host` contract,
    not on a new OMP Studio fork.
 
 ## Consequences

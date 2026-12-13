@@ -415,7 +415,7 @@ not an alternative renderer.
 
 - 产品渲染层 = `web-app/`（我们自己的 Vite 7 构建），由 `zetacode serve` 直接托管
   （`server/studio-web-app.ts`，CSP / immutable 资产 / history fallback）。宿主契约
-  `/api/v1/*` 由 `server/studio-host/` 回答，能力清单只广播已实现的操作。
+  `/api/v1/*` 由 `server/pages-host/` 回答，能力清单只广播已实现的操作。
 - **`zetawork`（`main/crates/zeta-main` 的 TUI + `zetawork-gui` 的 GUI）与 `desktop/`
   Electron 壳一并暂挂**：不新增代码、不随 release 构建、不再发 npm。Rust 侧 i18n
   相关工作随之搁置（`zeta-main` 零 i18n 不是缺陷，是暂挂面的状态）。
@@ -589,7 +589,7 @@ contacts/UI and any delivery hardening remain. The old “all-tree zero
 
 **2026-11-06 状态（修正 11-05 的宿主判断）**：Room 原语在代码里还没有实现（全树无
 `SuperRoom`/`RepoRoom` 标识），但**宿主已经存在**：`zeta serve` 从 2026-11-06 起随
-`@linxiraos/zeta` 出货（`server/studio-host/` 回答 `/api/v1/*`，渲染器是 `web-app/`，
+`@linxiraos/zeta` 出货（`server/pages-host/` 回答 `/api/v1/*`，渲染器是 `web-app/`，
 PR #233/#234）。11-05 裁决暂停的是 `@linxiraos/main` 这条**包线**，不是宿主；把它写成
 "重启条件 = 装进 @linxiraos/main" 等于给一条已被裁决停掉的路径当门槛，条件永远不会触发。
 真正的门槛见 `document/super-agent-rooms.md` §12：有效基线 `v18.16.0` + 四项实现前置。

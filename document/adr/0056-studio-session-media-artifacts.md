@@ -30,5 +30,5 @@ Standalone serve remains the artifact and session authority for browser, local D
 ## Links
 
 - [Session artifacts](../../packages/coding-agent/src/server/web-gateway/artifacts.ts)
-- [Studio artifact operations](../../packages/coding-agent/src/server/studio-host/ops/files.ts)
+- [Studio artifact operations](../../packages/coding-agent/src/server/pages-host/ops/files.ts)
 - [Desktop Host connection](../../desktop/src/host-http.ts)

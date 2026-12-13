@@ -47,7 +47,7 @@ import type { PlanModeState } from "../../plan-mode/state";
 import { sameResumePath } from "../../resume/paths";
 import { createAgentSession } from "../../sdk";
 import { type AgentSession, type ModeId } from "../../session/agent-session";
-import { attachStudioTimeTravel } from "../studio-host/services/time-travel-boundary";
+import { attachPagesTimeTravel } from "../pages-host/services/time-travel-boundary";
 import type { AgentSessionEvent } from "../../session/agent-session-events";
 import type { SessionClient } from "../../session/session-entries";
 import { SESSION_CLIENT_HEADER, clientFromHeaderValue } from "../../session/session-client";
@@ -408,7 +408,7 @@ export class AgentSessionWrapper {
 		this.#inner = inner;
 		this.realSessionId = realSessionId;
 		this.sessionFile = sessionFile;
-		attachStudioTimeTravel(inner);
+		attachPagesTimeTravel(inner);
 		this.#loopController = new LoopContinuationController(inner, {
 			onChange: state => {
 				if (!this.#destroyed) this.#emit({ type: "loop_state", state });
@@ -1601,7 +1601,7 @@ async function openSessionManagerForAgent(
  * mode) supplies them. `client` stamps provenance on a session created here
  * (the default covers the gateway's own browser callers; the serve coordinator
  * passes what its process is). `origin` stamps an IM/bot conversation so
- * Studio and the resume picker keep it out of personal lists; personal
+ * Pages and the resume picker keep it out of personal lists; personal
  * sessions omit it.
  */
 export interface SessionChannelHooks {

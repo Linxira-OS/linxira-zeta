@@ -188,7 +188,7 @@ export interface BrowserAccessDecision {
  *
  * `local` is a genuine loopback socket; `machine` is the machine-wide
  * `remote.token`; `device` is a per-device `zdt_…` header; `session` is the
- * device-bound `studio_session` cookie. Cookies are checked **first** and never
+ * device-bound pages session cookie. Cookies are checked **first** and never
  * fall back to a stronger credential: a revoked cookie must not silently regain
  * access through a still-valid machine token.
  */
@@ -247,7 +247,7 @@ export function credentialBinding(credential: RemoteCredential): DeviceBinding |
  * Device `lastSeenAt` is refreshed on header use (throttled inside the registry).
  */
 export async function resolveCredential(req: Request): Promise<RemoteCredential | null> {
-	const cookie = readCookie(req, "studio_session");
+	const cookie = readCookie(req, "pages_session") ?? readCookie(req, "studio_session");
 	if (cookie !== undefined) {
 		const session = await sessionStore().get(cookie);
 		if (session === undefined) return null;

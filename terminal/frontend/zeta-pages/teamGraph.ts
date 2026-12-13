@@ -15,7 +15,7 @@ import type {
   TeamGraphReadModel,
   TeamNodeLifetime,
   TeamNodeStatus,
-} from "@linxiraos/studio-contract";
+} from "@linxiraos/pages-contract";
 
 /** Agent/subagent nodes carry an AgentId; path objects do not. */
 export function isAgentNode(node: TeamGraphNode): node is TeamAgentNode {

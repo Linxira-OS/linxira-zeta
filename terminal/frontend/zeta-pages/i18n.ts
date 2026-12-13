@@ -1,7 +1,7 @@
 /**
  * Page-local i18n shim over the terminal dictionary.
  *
- * The moved pages were written against the Studio `useI18n()` shape. Terminal
+ * The moved pages were written against the Pages `useI18n()` shape. Terminal
  * owns the catalogue (`terminal/frontend/i18n/index.ts`), so this shim exposes
  * `resolvedLanguage` and accepts the pages' dynamic keys while keeping every
  * string in that dictionary.

@@ -18,7 +18,7 @@ import { RoomsPage } from "./RoomsPage";
 import { ImPage } from "./ImPage";
 import { TeamPage } from "./TeamPage";
 import { AgentChatPage } from "./AgentChatPage";
-import { installStepUpPrompt, StudioHttpError, type StudioWebClient } from "./client";
+import { installStepUpPrompt, PagesHttpError, type PagesWebClient } from "./client";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/components.css";
@@ -31,7 +31,7 @@ interface StepUpRequest {
 	readonly resolve: (code: string | null) => void;
 }
 
-export function App({ client, pairCode }: { client: StudioWebClient; pairCode: string | null }) {
+export function App({ client, pairCode }: { client: PagesWebClient; pairCode: string | null }) {
 	const { t, locale, setLocale } = useI18n();
 	const [phase, setPhase] = useState<Phase>("connecting");
 	const [error, setError] = useState("");
@@ -69,7 +69,7 @@ export function App({ client, pairCode }: { client: StudioWebClient; pairCode: s
 
 	useEffect(() => {
 		if (phase !== "ready") return;
-		// Rooms and IM can sit without a Studio query; a low-frequency bootstrap
+		// Rooms and IM can sit without a Pages query; a low-frequency bootstrap
 		// notices a device revoke even when the user is only reading a transcript.
 		const timer = setInterval(() => void client.bootstrap().catch(() => {}), 15_000);
 		return () => clearInterval(timer);
@@ -93,7 +93,7 @@ export function App({ client, pairCode }: { client: StudioWebClient; pairCode: s
 				await client.bootstrap();
 				setPhase("ready");
 			} catch (cause) {
-				if (cause instanceof StudioHttpError && (cause.status === 401 || cause.status === 403)) {
+				if (cause instanceof PagesHttpError && (cause.status === 401 || cause.status === 403)) {
 					setPhase("pair");
 					setError(pairingError !== undefined ? hostErrorMessage(pairingError, t("teamPages.pair.failed")) : "");
 					return;

@@ -30,4 +30,4 @@ Snapshots add disk use and turn latency when enabled. Retention and exclusions a
 ## Links
 
 - [Native session](../../packages/coding-agent/src/session/agent-session.ts)
-- [Studio Host](../../packages/coding-agent/src/server/studio-host/server.ts)
+- [Studio Host](../../packages/coding-agent/src/server/pages-host/server.ts)

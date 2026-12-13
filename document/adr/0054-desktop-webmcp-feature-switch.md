@@ -56,4 +56,4 @@ review are accepted.
 - [Headless launcher](../../packages/coding-agent/src/tools/browser/launch.ts)
 - [Desktop managed browser](../../desktop/src/managed-browser.ts)
 - [WebMCP helper](../../desktop/src/managed-browser-webmcp.ts)
-- [Host managed browser](../../packages/coding-agent/src/server/studio-host/services/managed-browser.ts)
+- [Host managed browser](../../packages/coding-agent/src/server/pages-host/services/managed-browser.ts)

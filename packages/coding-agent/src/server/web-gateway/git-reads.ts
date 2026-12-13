@@ -1,5 +1,5 @@
 /**
- * Web Gateway — git read handlers for the Studio Git surface.
+ * Web Gateway — git read handlers for the Pages Git surface.
  *
  * GET /api/git/status?cwd=            → { isGitRepository, current, unborn, ahead, behind, stashCount?, changes, truncated }
  * GET /api/git/diff?cwd=&path=&staged= → { diff } (one working-tree/index file)

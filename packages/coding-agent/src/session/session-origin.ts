@@ -3,7 +3,7 @@
  *
  * An IM/bot/relay conversation is still an ordinary transcript: the agent can
  * be used through it exactly like a personal session. What distinguishes it is
- * this header stamp, not a separate store, so Studio, the resume picker and the
+ * this header stamp, not a separate store, so the TUI/Web pages, the resume picker and the
  * gateway can keep it out of the personal lists while still offering it in an
  * "IM / Bot" group.
  *
@@ -38,7 +38,7 @@ export interface ImSessionOrigin {
 	/**
 	 * Channel/chat binding identity of the main agent's conversation in the
 	 * default workspace. A mobile client scoped to one binding filters by this
-	 * field; the local Studio list instead groups by {@link kind}.
+	 * field; the local TUI/Web list instead groups by {@link kind}.
 	 */
 	readonly bindingId?: string;
 	/**

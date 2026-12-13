@@ -47,7 +47,6 @@ import { renderPlanToPng } from "../channels/plan-image";
 import { type ChannelToolContext, type ImDeliveryContext, SessionRouter } from "../channels/session-router";
 import { buildImUserMessageMetadata } from "../session/session-im";
 import { routeWorkspaceCommand } from "../channels/workspace-router";
-import { spawnWebUi } from "../commands/web-ui-launcher";
 import { Settings } from "../config/settings";
 import { WebConfig } from "../config/web-config";
 import { defaultCoordinatorWorkspace, initializeDefaultWorkspace } from "../default-workspace";
@@ -73,23 +72,18 @@ import {
 	type TerminalWsData,
 } from "./web-gateway/terminal";
 import { registerServeInstanceUrls } from "./web-gateway/identity";
-import {
-	resolvePagesSurfacePath,
-	resolveStudioPagesDir,
-	resolveStudioWebAppDir,
-	serveStudioWebApp,
-} from "./studio-web-app";
-import { isStudioRequest, isStudioWsUpgradeRequest, studioHost } from "./studio-host";
-import { shutdownStudioEvaluations } from "./studio-host/services/evaluation-runtime";
-import { shutdownComputerPrivateResources } from "./studio-host/services/computer-runtime";
-import { shutdownPredictionPrivateResources } from "./studio-host/services/prediction-runtime";
-import { shutdownStudioMedia } from "./studio-host/services/media-runtime.js";
+import { resolvePagesDir, resolvePagesSurfacePath, servePagesWebApp } from "./pages-web-app";
+import { isPagesRequest, isPagesWsUpgradeRequest, pagesHost } from "./pages-host";
+import { shutdownPagesEvaluations } from "./pages-host/services/evaluation-runtime";
+import { shutdownComputerPrivateResources } from "./pages-host/services/computer-runtime";
+import { shutdownPredictionPrivateResources } from "./pages-host/services/prediction-runtime";
+import { shutdownPagesMedia } from "./pages-host/services/media-runtime.js";
 import { sessions, startRpcSession } from "./web-gateway/agents";
-import { cleanupSessionWorktreesOnShutdown } from "./studio-host/services/session-worktrees-runtime";
+import { cleanupSessionWorktreesOnShutdown } from "./pages-host/services/session-worktrees-runtime";
 import { serveSessionClient } from "./web-gateway/desktop";
 import { getSharedModelRegistry } from "./web-gateway/auth";
 import { setBotSessionDispose } from "./web-gateway/running-sessions";
-import { studioPrivateResources } from "./studio-host/private-resources.js";
+import { pagesPrivateResources } from "./pages-host/private-resources.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -152,32 +146,17 @@ export interface ZetaServerInstance {
 
 /** The classification result for an incoming request path. */
 export interface ZetaServerRoute {
-	type: "stats" | "gateway" | "webui" | "webapp" | "studio" | "unavailable";
+	type: "stats" | "gateway" | "pages" | "pages-static" | "unavailable";
 }
 
 /**
- * `/api/*` prefixes that stay in Next.js (pure Node, no runtime imports).
- *
- * `/api/tracking` is deliberately NOT listed: it is gateway-owned (read +
- * `events` SSE), and the Next-side `beforeFiles` rewrite that used to bridge it
- * keeps the destination frozen into the web-ui *build* output. Dispatching it
- * in-process here is therefore what keeps it working when `zeta serve` runs the
- * gateway on a non-default `--gateway-port` — the baked rewrite would still
- * target the default `127.0.0.1:43143` and fail with `ECONNREFUSED` (HTTP 500).
- * The `/api/git/` family stays in Next because Next serves it end to end:
- * `status`/`diff` locally, `branches`/`checkout`/`branch` as request-time
- * gateway proxies that follow the injected gateway origin.
+ * What a browser sees when the fallback-pages bundle is absent. Reaching this
+ * page proves the backend is alive; the terminal, gateway and stats surfaces
+ * keep working. It never offers a retired Work Studio renderer.
  */
-/**
- * What a browser sees when the backend runs without a Web UI build. Reaching
- * this page proves the backend is alive; the terminal and the gateway keep
- * working. Work Studio is retired (ADR-0100); the renderer is archived under
- * `retired/web-app` and is not built or packaged. This page points users at the
- * terminal and API surfaces instead of promising a renderer download.
- */
-export const NO_WEB_UI_PAGE = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+export const NO_PAGES_PAGE = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Linxira Zeta · Web UI</title>
+<title>Linxira Zeta · Pages</title>
 <style>
 :root{color-scheme:light dark}
 body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;min-height:100vh;
@@ -195,10 +174,9 @@ color:color-mix(in srgb,CanvasText 65%,Canvas);margin-bottom:.6rem}
 </style>
 <main>
 <span class="tag">Linxira Zeta</span>
-<h1>Web UI 构建未找到 · Web UI build not found</h1>
-<p class="sub">Work Studio 已退出产品面（ADR-0100），源码归档在 <code>retired/web-app/</code>，
-     不再构建、随包发布或由此服务提供。请使用终端、Gateway、Stats 或范围受控的
-     Team/Rooms/IM/Board 页面。</p>
+<h1>兜底页面未构建 · Pages build not found</h1>
+<p class="sub">旧 Work Studio 渲染器已退役（ADR-0100），不再构建或随包发布。请使用终端、
+     Gateway、Stats，或构建 Team/Rooms/IM/Models/Board 兜底页面。</p>
 <div class="card">
 <p>现在可以继续使用：</p>
 <ul>
@@ -210,39 +188,26 @@ color:color-mix(in srgb,CanvasText 65%,Canvas);margin-bottom:.6rem}
 </main></html>`;
 
 /** Short page entries the scoped bundle also serves directly. */
-const PAGES_DIRECT_ENTRY_PATHS: ReadonlySet<string> = new Set(["/team", "/rooms", "/im", "/models", "/board"]);
-
-const NEXT_OWNED_API_PREFIXES = [
-	// The workspace/file family moved in-process (web-gateway/files.ts,
-	// cwd.ts, file-index.ts) and so did the git read family (git-reads.ts):
-	// the renderer is served from this origin and must not depend on a Next
-	// child that may not be running.
-	"/api/home",
-	"/api/worktrees",
-	"/api/webui/",
-	// Plugin pages moved in-process too: discovery (`/api/plugin-pages`) and
-	// the package's own assets (`/api/plugin-assets/<plugin>/<path>`) are
-	// served by `web-gateway/assets.ts`, so the renderer no longer depends on
-	// a Next child for manifest-declared plugin HTML.
-];
+const PAGES_DIRECT_ENTRY_PATHS: Readonly<Record<string, true>> = {
+	"/team": true,
+	"/rooms": true,
+	"/im": true,
+	"/models": true,
+	"/board": true,
+};
 
 /**
  * Classify an incoming request based on its URL path.
  * Extracted as a standalone function so routing logic can be tested without
  * a running Bun.serve server.
  */
-export function classifyRequest(
-	req: Request,
-	webUiPort: number,
-	gatewayRunning = false,
-	webAppAvailable = false,
-): ZetaServerRoute {
+export function classifyRequest(req: Request, gatewayRunning = false, pagesAvailable = false): ZetaServerRoute {
 	const path = new URL(req.url).pathname;
 
-	// The Studio host owns `/health` and the whole `/api/v1/*` surface the
-	// renderer speaks; no other route may answer them.
-	if (isStudioRequest(req)) {
-		return { type: "studio" };
+	// The Pages host owns `/health` and the whole `/api/v1/*` surface the
+	// fallback pages speak; no other route may answer them.
+	if (isPagesRequest(req)) {
+		return { type: "pages" };
 	}
 
 	if (path.startsWith("/api/stats") || path === "/api/sync" || path.startsWith("/api/request/")) {
@@ -250,23 +215,20 @@ export function classifyRequest(
 	}
 
 	if (path.startsWith("/api/")) {
-		const staysInNext = NEXT_OWNED_API_PREFIXES.some(prefix => path.startsWith(prefix));
-		if (staysInNext) {
-			return webUiPort > 0 ? { type: "webui" } : { type: "unavailable" };
-		}
 		return gatewayRunning ? { type: "gateway" } : { type: "unavailable" };
 	}
 
-	// Only scoped page entries are served from disk. The Work Studio renderer
-	// is retired (ADR-0100); the legacy Next child is never started.
+	// Only scoped page entries are served from disk. The retired Work Studio
+	// renderer is never served; there is no Next child.
 	if (
-		webAppAvailable &&
-		(path.startsWith("/pages/") ||
+		pagesAvailable &&
+		(path === "/" ||
+			path.startsWith("/pages/") ||
 			path === "/zeta-pages" ||
 			path.startsWith("/zeta-pages/") ||
-			PAGES_DIRECT_ENTRY_PATHS.has(path))
+			PAGES_DIRECT_ENTRY_PATHS[path] === true)
 	) {
-		return { type: "webapp" };
+		return { type: "pages-static" };
 	}
 
 	return { type: "unavailable" };
@@ -275,12 +237,6 @@ export function classifyRequest(
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function getRandomPort(): number {
-	// Use a random port in the ephemeral range (49152-65535)
-
-	return Math.floor(Math.random() * 16384) + 49152;
-}
 
 /** Loopback bind hosts (IPv4/IPv6 literals + localhost). `0.0.0.0` is a
  *  bind-all address, NOT loopback — binding it must trigger the token warning. */
@@ -429,7 +385,6 @@ export async function resolveCoordinatorFile(
 export class ZetaServer {
 	readonly #options: Required<ZetaServerOptions>;
 	#server: ReturnType<typeof Bun.serve> | null = null;
-	#webUiChild: { kill: () => void } | null = null;
 	#statsServer: { stop: () => void } | null = null;
 	#gateway: WebGatewayInstance | null = null;
 	#channelRuntime: ChannelRuntime | null = null;
@@ -449,10 +404,7 @@ export class ZetaServer {
 
 	/** Upper bound a remote plan waits for an approval reply before expiring. */
 	static readonly PLAN_APPROVAL_TTL_MS = 30 * 60_000;
-	#webUiPort = 0;
-	/** Retired renderer build directory: always `null` after ADR-0100. */
-	readonly #webAppDir: string | null = null;
-	readonly #pagesDir = resolveStudioPagesDir();
+	readonly #pagesDir = resolvePagesDir();
 	#running = false;
 
 	constructor(options: ZetaServerOptions = {}) {
@@ -462,7 +414,7 @@ export class ZetaServer {
 			tls: options.tls ?? null,
 			allowPlainHttp: options.allowPlainHttp ?? false,
 			statsPort: options.statsPort ?? ZETA_STATS_PORT,
-			// 默认不打开系统浏览器：服务仅监听端口，由 UI 壳（Electron/web-ui）消费。
+			// 默认不打开系统浏览器：服务仅监听端口，由 UI 壳（Terminal/pages）消费。
 			noBrowser: options.noBrowser ?? true,
 			statsOnly: options.statsOnly ?? false,
 			webOnly: options.webOnly ?? false,
@@ -580,7 +532,7 @@ export class ZetaServer {
 					// Only a desktop-spawned instance has an open bridge; a reusing
 					// shell adopts this to validate the tokens the gateway issues.
 					desktopOpenSecret: process.env.ZETA_DESKTOP_OPEN_SECRET || undefined,
-					studioPrivate: await studioPrivateResources(),
+					pagesPrivate: await pagesPrivateResources(),
 					...(this.#options.instanceRoot ? { instanceRoot: this.#options.instanceRoot, own: true as const } : {}),
 				};
 				if (this.#options.instanceRoot) {
@@ -626,7 +578,7 @@ export class ZetaServer {
 		const exitingSessions = exiting.map(wrapper => wrapper.getSession());
 		await gatewayShutdown?.catch(() => {});
 		shutdownPredictionPrivateResources();
-		await Promise.all([shutdownStudioEvaluations(), shutdownComputerPrivateResources(), shutdownStudioMedia()]);
+		await Promise.all([shutdownPagesEvaluations(), shutdownComputerPrivateResources(), shutdownPagesMedia()]);
 
 		await this.#stopChannelRuntime();
 		registerRestartChannels(null);
@@ -650,11 +602,6 @@ export class ZetaServer {
 			this.#router = null;
 		}
 		setBotSessionDispose(null);
-
-		if (this.#webUiChild) {
-			this.#webUiChild.kill();
-			this.#webUiChild = null;
-		}
 
 		await Promise.all(exitingSessions.map(session => session.abort().catch(() => {})));
 		for (const message of await cleanupSessionWorktreesOnShutdown(exitingSessions))
@@ -691,52 +638,6 @@ export class ZetaServer {
 		}
 	}
 
-	async #startWebUi(): Promise<void> {
-		// The current renderer is the in-repo/package `web-app` build. The old
-		// Next `web-ui` child is retained only as a legacy fallback for an
-		// install with no web-app build; spawning it beside web-app made `serve`
-		// depend on an obsolete runtime and produced the Bun 1.4.3 startup error.
-		if (this.#webAppDir) {
-			this.#webUiPort = 0;
-			this.#webUiChild = null;
-			logger.info("Legacy renderer served from an explicit build", { dir: this.#webAppDir });
-			return;
-		}
-		this.#webUiPort = getRandomPort();
-		try {
-			// NEXT_PUBLIC_STATS_URL lets the web-ui Stats iframe tab target the
-			// in-process stats dashboard.
-			// ZETA_WEB_GATEWAY_URL is the base of web-ui's Next-side `/api/*`
-			// proxies (next.config beforeFiles rewrites + route handlers). The
-			// gateway listener is loopback-only, and its port is configurable
-			// (`--gateway-port`), so the child must be handed this origin —
-			// otherwise it proxies to the default 43143 and fails with
-			// ECONNREFUSED whenever serve runs on non-default ports.
-			this.#webUiChild = await spawnWebUi(
-				this.#webUiPort,
-				formatServerUrl("127.0.0.1", this.#options.statsPort),
-				formatServerUrl("127.0.0.1", this.#options.gatewayPort),
-			);
-			logger.info("Web UI backend started", { internalPort: this.#webUiPort });
-		} catch (err) {
-			// Degrade, never abort: the gateway, stats and the coordinator are
-			// what terminals and `attach` consume, and a install that ships no
-			// Web UI build must still have a backend. Port 0 makes every web
-			// route answer the "no Web UI" page instead of proxying a socket
-			// that does not exist.
-			logger.warn("Failed to start Web UI backend", {
-				error: err instanceof Error ? err.message : String(err),
-			});
-			this.#webUiPort = 0;
-			this.#webUiChild = null;
-		}
-	}
-
-	/**
-	 * Ensure the shared coordinator session + router exist (always, even when
-	 * no channel is enabled): the web-ui default chat and CLI attach target
-	 * this session. Idempotent; created once per serve process.
-	 */
 	async #ensureMainSession(webConfig?: WebConfig): Promise<void> {
 		if (this.#channelCoordinator) return;
 		const config = webConfig ?? (await WebConfig.shared());
@@ -784,7 +685,7 @@ export class ZetaServer {
 			},
 			serveSessionClient(),
 			// The coordinator is the default relay conversation: an IM session,
-			// never a personal coding session in Studio/History/resume.
+			// never a personal coding session in Pages/History/resume.
 			{ kind: "im", botSessionId: "relay" },
 		);
 		this.#channelCoordinator = session.getSession();
@@ -811,7 +712,7 @@ export class ZetaServer {
 			// a duplicate live session on the same transcript.
 			createBotSessionRuntime: async entry => {
 				// An attached native conversation may already be resident in the
-				// gateway (Studio/TUI). A live non-IM runtime cannot be re-owned
+				// gateway (Pages/TUI). A live non-IM runtime cannot be re-owned
 				// under a binding profile; fail explicitly rather than running two
 				// writers or silently claiming the existing runtime.
 				if (entry.reusesExistingTranscript) {
@@ -819,7 +720,7 @@ export class ZetaServer {
 					const origin = live?.isAlive() ? live.getSession().sessionManager?.getOrigin() : undefined;
 					if (live?.isAlive() && origin?.kind !== "im") {
 						throw new Error(
-							`Conversation "${entry.name}" is live in Studio/TUI. Close it there before using it from IM.`,
+							`Conversation "${entry.name}" is live in the TUI/Web pages. Close it there before using it from IM.`,
 						);
 					}
 				}
@@ -1446,13 +1347,9 @@ export class ZetaServer {
 
 	#createMainServer(): ReturnType<typeof Bun.serve> {
 		const { port, statsPort } = this.#options;
-		const webUiPort = this.#webUiPort;
-		const webAppDir = this.#webAppDir;
 		const pagesDir = this.#pagesDir;
-		const webUiInternal = `http://127.0.0.1:${webUiPort}`;
 		const statsInternal = `http://127.0.0.1:${statsPort}`;
-		// The gateway dispatcher lives in-process; the standalone listener is
-		// only for dev-mode Next access.
+		// The gateway dispatcher lives in-process; there is no second UI child.
 		const gatewayRunning = !this.#options.statsOnly;
 		// Loopback by default; operators may explicitly expose the server to the
 		// LAN (or WAN) via `--host`/`remote.host`/`ZETA_SERVE_HOSTNAME`. A
@@ -1483,23 +1380,23 @@ export class ZetaServer {
 			// (loopback / one-time ticket) lives in handleTerminalWsUpgrade.
 			websocket: {
 				open(ws) {
-					// Studio sockets are registered with the Studio host here too:
+					// Pages sockets are registered with the Pages host here too:
 					// the main listener owns the renderer's same-origin `/api/v1`
 					// events upgrade, and only the gateway used to attach them, so
 					// every command.receipt was emitted into an empty socket map.
-					if (ws.data.kind === "studio") {
-						studioHost().attachSocket(ws.data.sessionId, ws);
+					if (ws.data.kind === "pages") {
+						pagesHost().attachSocket(ws.data.sessionId, ws);
 						return;
 					}
 					terminalWebSocketHandler.open?.(ws);
 				},
 				message(ws, message) {
-					if (ws.data.kind === "studio") return;
+					if (ws.data.kind === "pages") return;
 					terminalWebSocketHandler.message?.(ws, message);
 				},
 				close(ws) {
-					if (ws.data.kind === "studio") {
-						studioHost().detachSocket(ws.data.sessionId, ws);
+					if (ws.data.kind === "pages") {
+						pagesHost().detachSocket(ws.data.sessionId, ws);
 						return;
 					}
 					terminalWebSocketHandler.close?.(ws, 1000, "");
@@ -1508,11 +1405,11 @@ export class ZetaServer {
 			async fetch(req, srv) {
 				const remoteAddr = srv?.requestIP(req)?.address;
 
-				// Studio event sockets, then terminal WS upgrades, short-circuit
+				// Pages event sockets, then terminal WS upgrades, short-circuit
 				// before classifyRequest: they are GETs that the REST handlers
 				// cannot answer.
-				if (isStudioWsUpgradeRequest(req)) {
-					const response = await studioHost().upgrade(req, srv, remoteAddr);
+				if (isPagesWsUpgradeRequest(req)) {
+					const response = await pagesHost().upgrade(req, srv, remoteAddr);
 					return response ?? new Response(null);
 				}
 				if (gatewayRunning && isTerminalWsUpgradeRequest(req)) {
@@ -1521,7 +1418,7 @@ export class ZetaServer {
 					return response ?? new Response(null);
 				}
 
-				const route = classifyRequest(req, webUiPort, gatewayRunning, pagesDir !== null);
+				const route = classifyRequest(req, gatewayRunning, pagesDir !== null);
 
 				switch (route.type) {
 					case "stats": {
@@ -1535,27 +1432,25 @@ export class ZetaServer {
 					}
 					case "gateway":
 						return webGatewayFetch(req, remoteAddr);
-					case "studio":
-						return studioHost().handle(req, remoteAddr);
-					case "webapp": {
+					case "pages":
+						return pagesHost().handle(req, remoteAddr);
+					case "pages-static": {
 						const pathname = new URL(req.url).pathname;
 						const pagePath = pagesDir ? resolvePagesSurfacePath(pathname) : null;
 						if (pagesDir && pagePath) {
 							const rewritten = new URL(req.url);
 							rewritten.pathname = pagePath;
-							return serveStudioWebApp(
+							return servePagesWebApp(
 								new Request(rewritten.toString(), { method: req.method, headers: req.headers }),
 								pagesDir,
 							);
 						}
 						return new Response("Not found", { status: 404 });
 					}
-					case "webui":
-						return proxyRequest(req, webUiInternal);
 					case "unavailable":
 						// A deliberate placeholder, not an outage: answer 200 so status
 						// checks and the browser treat it as the page it is.
-						return new Response(NO_WEB_UI_PAGE, {
+						return new Response(NO_PAGES_PAGE, {
 							status: 200,
 							headers: { "content-type": "text/html; charset=utf-8" },
 						});
@@ -1567,26 +1462,6 @@ export class ZetaServer {
 
 		return server;
 	}
-
-	/**
-	 * 等待 Web UI 后端就绪（通过轮询健康检查）。
-	 */
-	async waitForWebUiReady(timeoutMs = 15000): Promise<boolean> {
-		if (this.#webUiPort === 0) return false;
-		const deadline = Date.now() + timeoutMs;
-		const url = `http://127.0.0.1:${this.#webUiPort}`;
-
-		while (Date.now() < deadline) {
-			try {
-				const res = await fetch(url);
-				if (res.ok) return true;
-			} catch {
-				// Server not ready yet
-			}
-			await Bun.sleep(500);
-		}
-		return false;
-	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1596,11 +1471,6 @@ export class ZetaServer {
 export async function startZetaServer(options: ZetaServerOptions = {}): Promise<ZetaServerInstance> {
 	const server = new ZetaServer(options);
 	const instance = await server.start();
-
-	// Wait for Web UI to be ready, then optionally open browser
-	if (!options.statsOnly) {
-		await server.waitForWebUiReady();
-	}
 
 	if (!options.noBrowser) {
 		await Bun.sleep(500);

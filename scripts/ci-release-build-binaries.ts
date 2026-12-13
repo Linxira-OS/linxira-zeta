@@ -131,9 +131,7 @@ const targets: ReleaseTarget[] = [
 /** Cargo workspace roots per Rust product: package to build, produced bin. */
 const CARGO_PRODUCTS: Record<ProductBinaryTarget["product"], { dir: string; pkg: string; bin: string }> = {
 	// zetawork's TUI (`zeta-main`) and desktop (`zetawork-gui`) legs left the
-	// release surface with the 2026-11-05 pause ruling; only zetaide is staged
-	// here. The paused desktop packaging path stays dispatchable from
-	// scripts/package-desktop-archives.ts, which is fed by manual builds.
+	// release surface with the 2026-11-05 pause ruling; only zetaide is staged.
 	ide: { dir: "termide", pkg: "termide", bin: "termide" },
 };
 

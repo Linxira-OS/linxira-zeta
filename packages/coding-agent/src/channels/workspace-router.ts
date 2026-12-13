@@ -786,7 +786,7 @@ async function runSessionCommand(body: string, deps: WorkspaceRouterDeps): Promi
 			if (snapshot.candidates.length === 0) {
 				await sendSessionReply(
 					deps,
-					"近 3 天没有可选会话。更早的会话请在电脑上的 Studio 查看；!session new <name> 可新建。",
+					"近 3 天没有可选会话。更早的会话请在电脑上的 Web 页面查看；!session new <name> 可新建。",
 				);
 				return;
 			}
@@ -797,7 +797,7 @@ async function runSessionCommand(body: string, deps: WorkspaceRouterDeps): Promi
 			});
 			await sendSessionReply(
 				deps,
-				["Bot 会话（近 3 天）:", ...lines, "回复 !session use 1-1 切换；更早会话请在电脑 Studio 查看"].join("\n"),
+				["Bot 会话（近 3 天）:", ...lines, "回复 !session use 1-1 切换；更早会话请在电脑 Web 页面查看"].join("\n"),
 			);
 			return;
 		}

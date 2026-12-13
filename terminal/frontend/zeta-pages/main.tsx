@@ -9,7 +9,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-import { authFetch, createStepUpFetch, createStudioWebClient } from "./client";
+import { authFetch, createStepUpFetch, createPagesWebClient } from "./client";
 import type { WebSocketLike } from "./browser-transport";
 
 const PAIR_FRAGMENT_KEY = "zeta-pair";
@@ -34,7 +34,7 @@ const pairCode = takeFragment(PAIR_FRAGMENT_KEY);
 // screenshot or synced tab.
 takeFragment(LEGACY_FRAGMENT_KEY);
 
-const client = createStudioWebClient({
+const client = createPagesWebClient({
 	baseUrl: window.location.origin,
 	supportsContexts: true,
 	fetcher: createStepUpFetch(authFetch),

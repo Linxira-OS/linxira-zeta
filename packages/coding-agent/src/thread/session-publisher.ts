@@ -491,7 +491,7 @@ export class SessionPublisher {
 		const steering = session.agent.peekSteeringQueue().filter(isUserAuthoredQueuedMessage);
 		const followUp = session.agent.peekFollowUpQueue().filter(isUserAuthoredQueuedMessage);
 		return {
-			studioLinkSchemes: session.getStudioLinkSchemes(),
+			pagesLinkSchemes: session.getPagesLinkSchemes(),
 			providerSessionId: session.sessionId,
 			sessionName: manager.getSessionName(),
 			leafId: manager.getLeafId(),
@@ -569,7 +569,7 @@ function localModel(session: AgentSession, model: Model): Model {
 /** Worker-side implementation of {@link SessionHostProtocol}; commands flush state before their result posts. */
 export const SESSION_HOST_SERVE: RpcServe<SessionPublisher, SessionHostProtocol> = {
 	getArtifactContent: (publisher, id) => publisher.session.sessionManager.getArtifactContent(id),
-	activateStudioLink: async (publisher, url) => settle(publisher, publisher.session.activateStudioLink(url)),
+	activatePagesLink: async (publisher, url) => settle(publisher, publisher.session.activatePagesLink(url)),
 	prompt: async (publisher, text, options) => settle(publisher, publisher.session.prompt(text, options)),
 	steer: async (publisher, text, images, options) => settle(publisher, publisher.session.steer(text, images, options)),
 	abort: async (publisher, options) => settle(publisher, publisher.session.abort(options)),

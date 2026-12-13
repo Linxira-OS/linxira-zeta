@@ -1,5 +1,5 @@
 /**
- * Shell profiles for the embedded terminal (Work Studio browser panes).
+ * Shell profiles for the embedded terminal (Web pages browser panes).
  *
  * A profile is a *local* program the gateway is allowed to spawn: the closed
  * set is built here, from PATH and well-known install locations, or from the
@@ -11,7 +11,7 @@
  *
  * - win32: PowerShell 7 (`pwsh`), Windows PowerShell (`powershell.exe`),
  *   `cmd.exe`, Git Bash, Nushell (`nu`), then the distros `wsl.exe -l -q`
- *   reports. WSL probes run hidden (`windowsHide`) so opening Work Studio never
+ *   reports. WSL probes run hidden (`windowsHide`) so opening the Web pages never
  *   flashes a console window.
  * - POSIX: `$SHELL` first (it is the user's default), then bash, zsh, fish and
  *   nu. No WSL profiles: `wsl.exe` is a Windows host concept.

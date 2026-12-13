@@ -130,7 +130,7 @@ conversation with one transcript. The validator rejects a conflicting
 target/profile/model instead of rebinding or forking it. Distinct session ids
 never merge because their profiles match.
 
-Conversations may be attached from an existing Studio/TUI/main transcript:
+Conversations may be attached from an existing TUI/Web/main transcript:
 `POST /api/im/conversations/attach` records the same file and its canonical
 header id, without copying or rewriting the transcript. IM origin is stamped
 only when the conversation starts for an IM delivery. A live non-IM writer (or
@@ -163,7 +163,7 @@ others' history. Use different conversations when isolation is required. See
 | Channel + chat → agent target        | **IMPLEMENTED**               | In `serve`, each channel+chat resolves to exactly one target: `!agent use` override, active bot session/project, persisted workspace binding, channel-default workspace, else the relay coordinator (the default-workspace bot). See [Remote Workspaces & IM Relay](./remote-workspaces.md).                                                                             |
 | Relay answers only unbound chats     | **IMPLEMENTED**               | The relay coordinator is the fallback; a chat with any project/workspace/agent binding is not answered by the default workspace, and an unopenable binding returns an error instead of falling back.                                                                                                                                                                     |
 | Allowlist, dedupe, reply correlation | **IMPLEMENTED**               | `channels.allowedPeers` gate (`packages/channels/src/auth.ts`), durable per-channel message-id dedupe (`seen-store.ts`), and per-message reply correlation (`reply-correlator.ts`) are wired into every host.                                                                                                                                                            |
-| Local IM session visibility          | **IMPLEMENTED**               | IM/bot/relay transcripts are stamped with `SessionHeader.origin`. Studio, the resume picker, and `history.list` hide IM conversations by default; Work Studio History exposes an explicit **IM / Bot** (`includeIm`) view, and IM rows show the workspace alias or `IM · <channel>` instead of an absolute cwd. See [session origin](./session.md#header-sessionheader). |
+| Local IM session visibility          | **IMPLEMENTED**               | IM/bot/relay transcripts are stamped with `SessionHeader.origin`. The TUI/Web pages, the resume picker, and `history.list` hide IM conversations by default; the Web pages exposes an explicit **IM / Bot** (`includeIm`) view, and IM rows show the workspace alias or `IM · <channel>` instead of an absolute cwd. See [session origin](./session.md#header-sessionheader). |
 
 The CLI surface (`zetacode channels …`) only inspects, pairs, and configures;
 it never hosts the runtime. GUI parity is documented in

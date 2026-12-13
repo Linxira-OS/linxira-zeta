@@ -14,8 +14,8 @@ export interface RelayKind {
 	kind: "relay";
 	cdpUrl: string;
 	windowsInstance?: string;
-	/** Managed by the studio-host browser service. */
-	studioManaged?: boolean;
+	/** Managed by the pages-host browser service. */
+	pagesManaged?: boolean;
 }
 
 /** Whether `cdpUrl` names this machine; a browser behind any other endpoint may be on another OS. */

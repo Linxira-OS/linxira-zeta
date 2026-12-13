@@ -57,7 +57,7 @@ export interface BuildResumeDirectoryOptions {
 	/**
 	 * Keep IM/bot/relay conversations in the directory. Defaults to false: the
 	 * project registry and resume source describe personal coding sessions, so a
-	 * bot chat must not inflate a project's conversation count. Studio lists IM
+	 * bot chat must not inflate a project's conversation count. The TUI/Web pages list IM
 	 * sessions in their own group from the session endpoint instead.
 	 */
 	includeIm?: boolean;

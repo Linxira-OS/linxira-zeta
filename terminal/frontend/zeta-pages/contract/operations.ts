@@ -224,7 +224,7 @@ export interface ClientTransport {
 }
 
 /** The product client surface the pages consume. */
-export interface StudioClient {
+export interface PagesClient {
 	bootstrap(): Promise<ClientBootstrap>;
 	query<TName extends QueryName>(name: TName, input: QueryInput<TName>): Promise<QueryResult<TName>>;
 	command<TName extends CommandName>(

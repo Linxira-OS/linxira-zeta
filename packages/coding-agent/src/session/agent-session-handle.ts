@@ -305,9 +305,9 @@ export interface AgentViewSession extends AgentSessionHandle {
 	 * a session homed on another thread answers from its home session, never
 	 * from an ancestor's runner.
 	 */
-	getStudioLinkSchemes(): string[];
+	getPagesLinkSchemes(): string[];
 	/** Deliver a link click to this session's own home extension runner. */
-	activateStudioLink(url: string): Promise<boolean>;
+	activatePagesLink(url: string): Promise<boolean>;
 	/** Stable session id. */
 	readonly sessionId: string;
 	/** Generation tok/s meter of this session. */

@@ -48,7 +48,7 @@ class HostPolicyTest {
         assertNull(HostPolicy.parse("https://zeta.example/?x=1"))
         assertNull(HostPolicy.parse("https://zeta.example/#frag"))
         assertNull(HostPolicy.parse("https://zeta.example/a/../b"))
-        assertNull(HostPolicy.parse("https://zeta.example/studio/"))
+        assertNull(HostPolicy.parse("https://zeta.example/pages/"))
     }
 
     @Test

@@ -1,5 +1,5 @@
 /**
- * Device-bound browser sessions for remote Studio access.
+ * Device-bound browser sessions for remote Pages access.
  *
  * A remote browser/WebView cannot attach an `Authorization` header to a
  * WebSocket, and asking page JS to hold the machine token means every XSS is a

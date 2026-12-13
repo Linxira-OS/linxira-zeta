@@ -9,7 +9,7 @@
  *
  * A `read`-only device may list; revoking needs `write`. Nothing here ever
  * returns a token or its hash: the plaintext exists only in the response to
- * the pairing call that minted it (see `studio-host/server.ts`).
+ * the pairing call that minted it (see `pages-host/server.ts`).
  */
 
 import { WebConfig } from "../../config/web-config";

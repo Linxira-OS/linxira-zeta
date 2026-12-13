@@ -51,7 +51,7 @@ const BOUND_IDENTITY_ROUTES: Readonly<Record<string, true>> = {
 };
 
 /**
- * Real ownership lookups supplied by the Studio lane.
+ * Real ownership lookups supplied by the Pages lane.
  *
  * `workspaceOfSession` maps a conversation/session id to the canonical
  * workspace id; `workspaceOfCwd` maps a project directory to the same id. Both

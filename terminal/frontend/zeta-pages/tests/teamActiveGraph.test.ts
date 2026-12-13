@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { TeamGraphReadModel } from "@linxiraos/studio-contract";
+import type { TeamGraphReadModel } from "@linxiraos/pages-contract";
 import { buildTeamLanes, filterTeamGraph, nodeRole } from "../teamGraph";
 
 const base = { clusterId: "team:a", createdAt: "2026-11-14T12:00:00Z", lastActivityAt: "2026-11-14T12:00:00Z" };

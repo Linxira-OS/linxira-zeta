@@ -25,7 +25,7 @@ function normalizeHiddenIds(value: unknown): string[] {
  * stays exactly where it was, every surface reads this one file, and unhiding
  * is the inverse write. A missing file yields an empty set; a corrupt one
  * degrades to empty with a warning rather than breaking the resume picker or
- * the Work Studio sidebar.
+ * the TUI/Web sidebar.
  *
  * Keys are session ids, not file paths, so `/move` renames and project
  * relocation keep the hidden state attached to the conversation.

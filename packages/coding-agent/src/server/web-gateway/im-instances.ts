@@ -1,7 +1,7 @@
 /**
  * IM instance / agent-profile / binding gateway routes (ADR-IM-0007).
  *
- * These are the stable API for the Studio IM page. They read/write the same
+ * These are the stable API for the Pages IM page. They read/write the same
  * `web.yml` the runtime uses; no second store and no platform-wide credential
  * path.
  */
@@ -542,7 +542,7 @@ export async function handleImConversationsAttach(req: Request): Promise<Respons
 	if (running && liveOrigin?.kind !== "im" && session.origin?.kind !== "im") {
 		return json(
 			{
-				error: "This conversation is live in Studio/TUI. Close it there before attaching IM, so one transcript never has two writers.",
+				error: "This conversation is live in Pages/TUI. Close it there before attaching IM, so one transcript never has two writers.",
 				reason: "session-running",
 			},
 			409,

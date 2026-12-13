@@ -82,7 +82,7 @@ interface Prediction {
 type PredictionContext = Pick<InteractiveModeContext, "settings" | "viewSession" | "focusedAgentId"> & {
 	/** The live draft source: the interactive composer, or a private prediction channel's text. */
 	readonly editor: { getText(): string };
-	/** Repaint hook for hosts whose surface is not the composer's reactive signal (Studio). */
+	/** Repaint hook for hosts whose surface is not the composer's reactive signal (Web pages). */
 	readonly ui?: { requestRender(): void };
 };
 

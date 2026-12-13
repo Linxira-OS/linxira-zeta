@@ -127,7 +127,7 @@ A draft that starts with a local agent mention (`agent://<id>`, inserted by `@` 
 
 Agent Hub is the human-facing live session view. Adjacent commands and internal URLs serve narrower purposes:
 
-- [Team Hub](./team-studio.md) (`/team hub`) shows the active Team rooms and the main/worker roster. It is a TUI split view plus a headless text projection, not only TUI. It has no subagent control: pressing `a` closes it and opens Agent Hub. The Work Studio Team page is retired
+- [Team Hub](./team-hub.md) (`/team hub`) shows the active Team rooms and the main/worker roster. It is a TUI split view plus a headless text projection, not only TUI. It has no subagent control: pressing `a` closes it and opens Agent Hub. The Work Studio Team page is retired
 ([ADR-0100](../document/adr/0100-terminal-product-line-work-studio-retirement.md)).
 
 `/agents` is a separate agent-definition/settings hub, not the live roster. It manages discovered agents, enable/disable state, model overrides, prewalk, and advisor selection.

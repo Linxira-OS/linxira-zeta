@@ -63,7 +63,7 @@ ordinary `/resume` running-agent picker state remains independent.
 The retired Work Studio Team route (`#!team`) read that same active room/runtime
 model; it is not built or shipped
 ([ADR-0100](../document/adr/0100-terminal-product-line-work-studio-retirement.md)). See
-[Team Hub and Team surfaces](./team-studio.md) for the current TUI/headless
+[Team Hub and Team surfaces](./team-hub.md) for the current TUI/headless
 invocation and smoke steps.
 
 Room notifications posted while a Team worker is still starting stay pending in

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { PAGE_NAMES, pageUrlFromIdentity } from "../../src/cli/pages-cli";
 import { classifyRequest } from "../../src/server/zeta-server";
 import { registerServeInstanceUrls, serveIdentity } from "../../src/server/web-gateway/identity";
-import { resolvePagesSurfacePath } from "../../src/server/studio-web-app";
+import { resolvePagesSurfacePath } from "../../src/server/pages-web-app";
 
 function request(pathname: string): Request {
 	return new Request(`http://127.0.0.1:43143${pathname}`);
@@ -31,16 +31,20 @@ describe("resolvePagesSurfacePath", () => {
 		expect(resolvePagesSurfacePath("/pages/models/")).toBe("/models");
 		expect(resolvePagesSurfacePath("/pages/assets/app.js")).toBe("/assets/app.js");
 		expect(resolvePagesSurfacePath("/zeta-pages/assets/app.js")).toBe("/assets/app.js");
+		expect(resolvePagesSurfacePath("/")).toBe("/team");
 		expect(resolvePagesSurfacePath("/settings")).toBeNull();
 	});
 });
 
 describe("classifyRequest page entries", () => {
 	test("the board and the other direct entries stay on the pages surface", () => {
-		expect(classifyRequest(request("/pages/board/"), 0, true, true)).toEqual({ type: "webapp" });
-		expect(classifyRequest(request("/board"), 0, true, true)).toEqual({ type: "webapp" });
-		expect(classifyRequest(request("/zeta-pages/board"), 0, true, true)).toEqual({ type: "webapp" });
-		expect(classifyRequest(request("/pages/board/"), 0, true, false)).toEqual({ type: "unavailable" });
+		expect(classifyRequest(request("/pages/board/"), true, true)).toEqual({ type: "pages-static" });
+		expect(classifyRequest(request("/board"), true, true)).toEqual({ type: "pages-static" });
+		expect(classifyRequest(request("/zeta-pages/board"), true, true)).toEqual({ type: "pages-static" });
+		expect(classifyRequest(request("/pages/board/"), true, false)).toEqual({ type: "unavailable" });
+		expect(classifyRequest(request("/team"), true, true)).toEqual({ type: "pages-static" });
+		expect(classifyRequest(request("/"), true, true)).toEqual({ type: "pages-static" });
+		expect(classifyRequest(request("/settings"), true, true)).toEqual({ type: "unavailable" });
 	});
 });
 

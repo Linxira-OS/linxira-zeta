@@ -20,10 +20,10 @@ data class Credential(
         get() = !deviceToken.isNullOrBlank()
 
     val webViewCookie: String
-        get() = "studio_session=$sessionCookie; Path=/; Secure; HttpOnly; SameSite=Strict"
+        get() = "pages_session=$sessionCookie; Path=/; Secure; HttpOnly; SameSite=Strict"
 
     val nativeCookieHeader: String
-        get() = "studio_session=$sessionCookie"
+        get() = "pages_session=$sessionCookie"
 
     val bindingDescription: String
         get() = bindingWorkspaceId

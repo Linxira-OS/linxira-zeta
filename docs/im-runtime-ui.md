@@ -1,6 +1,6 @@
-# IM 运行时（Work Studio / TUI）
+# IM 运行时（Web 页面 / TUI）
 
-> 状态：Work Studio 已退役（ADR-0100）；TUI 的 Runtime / Identity & devices / IM runtime 页面已在 pi-tui 上恢复基础读写。真实扫码、外部平台全链路和旧页面的完整操作矩阵仍未验。
+> 状态：Work Studio 已退役（ADR-0100）；TUI 与 Web 兜底页面的 Runtime / Identity & devices / IM runtime 已恢复基础读写。真实扫码、外部平台全链路和旧页面的完整操作矩阵仍未验。
 > 后端契约见 [ADR 0029](../document/adr/0029-im-switch-gateway.md) / [ADR 0030](../document/adr/0030-im-secret-storage.md)；TUI 复用权威见 [ADR 0067](../document/adr/0067-tui-runtime-settings.md)（Proposed）。
 > 命令统一推荐 ASCII `!`；旧 `@` 别名仍兼容但不作为推荐入口。本页不记录临时分支或不存在的行为。
 
@@ -41,7 +41,7 @@
 - 允许的聊天（`peers`，必填，默认拒绝）与可选用户；
 - Agent Profile、启用开关、默认目标；
 - 平台凭据：留空表示保留已保存值，填入新值则替换。已保存密钥不会回传明文；
-  Work Studio 另有显式清除选项。TUI 在实例的“平台登录 / 凭据”临时子页输入，
+  Web 兜底页面另有显式清除选项。TUI 在实例的“平台登录 / 凭据”临时子页输入，
   选择“验证并保存”后才提交；返回会丢弃该页未保存的输入。
 - 每实例独立的微信登录二维码、重新连接、解绑。
 
@@ -80,8 +80,8 @@
   `!work workspace:` 等改路命令会被拒绝，`!model`、`!status`、`!lang`、
   `!help` 仍可用；模型只切换主会话，worker 保留各自模型；
 - 会话通过下拉框按**名称**选择，不要求输入内部 ID。可选范围来自后端
-  `GET /api/im/conversations`：已有 Bot 会话和现有 Studio/TUI/main 转录（名称、
-  工作区、入口数量、可用原因）。选中现有 Studio/TUI 转录时，后端
+  `GET /api/im/conversations`：已有 Bot 会话和现有 TUI/Web/main 转录（名称、
+  工作区、入口数量、可用原因）。选中现有 TUI/Web 转录时，后端
   `POST /api/im/conversations/attach` 只登记同一文件，不复制、不改写历史；
   真正启动/收到 IM 消息后才会写入 IM origin；
 - **显式共享**：多个入口（不同实例、不同聊天，或同一聊天的不同 thread/用户）
@@ -91,8 +91,8 @@
 - 共享后，所有入口读写同一历史、记忆与目标；会话目标/Profile/模型由会话锁定，
   单个入口不能改走。解除一条绑定只影响该入口，不关闭、不重命名、不切换其他
   入口或会话；
-- TUI 必须显式选择已有会话；尚无合适会话时，先在 Studio/TUI 创建并发送一条
-  消息，再回到绑定列表刷新选择。Work Studio 的新会话选项在首条消息后创建；
+- TUI 必须显式选择已有会话；尚无合适会话时，先在 TUI 或 Web 页面创建并发送一条
+  消息，再回到绑定列表刷新选择。Web 兜底页面的新会话选项在首条消息后创建；
   TUI 绑定页不会隐式创建会话。
 - 角色：
   - `answer`：自动回复该聊天（每个 platform + chatId 只允许一个）；

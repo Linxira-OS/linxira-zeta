@@ -751,7 +751,7 @@ export interface QueuedMessageEntry {
 }
 
 /** Compact display row for native queue indicators. */
-export interface StudioQueueSnapshotEntry {
+export interface PagesQueueSnapshotEntry {
 	id: string;
 	queue: "steering" | "followUp";
 	state: "pending" | "delivering";

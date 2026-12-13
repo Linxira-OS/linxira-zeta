@@ -234,7 +234,7 @@ class TextPredictDaemon {
 
 	constructor(agentDir: string, profile: TextPredictProfile = "default") {
 		this.#profile = profile;
-		this.#agentDir = profile === "studio" ? path.join(agentDir, "studio-predict") : agentDir;
+		this.#agentDir = profile === "pages" ? path.join(agentDir, "pages-predict") : agentDir;
 		this.#historyDbPath = getHistoryDbPath(agentDir);
 	}
 
@@ -364,7 +364,7 @@ class TextPredictDaemon {
 			await predictor.ready();
 			cursor = undefined;
 		}
-		const engine = new Engine(method, stateDir, predictor, cursor, this.#profile !== "studio");
+		const engine = new Engine(method, stateDir, predictor, cursor, this.#profile !== "pages");
 		const ingested = await engine.ingest(this.#historyDbPath);
 		if (ingested > 0) this.#persistCadence.touch();
 		logger.debug("text-predict: engine ready", {
@@ -395,7 +395,7 @@ export async function startTextPredictDaemonFromEnvironment(): Promise<void> {
 	if (!endpoint || !agentDir) {
 		throw new Error(`${TEXT_PREDICT_SOCKET_ENV} and ${TEXT_PREDICT_AGENT_DIR_ENV} must be set`);
 	}
-	await new TextPredictDaemon(agentDir, Bun.env[TEXT_PREDICT_PROFILE_ENV] === "studio" ? "studio" : "default").serve(
+	await new TextPredictDaemon(agentDir, Bun.env[TEXT_PREDICT_PROFILE_ENV] === "pages" ? "pages" : "default").serve(
 		endpoint,
 	);
 }

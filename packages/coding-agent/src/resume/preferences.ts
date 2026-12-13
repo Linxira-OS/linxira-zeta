@@ -262,7 +262,7 @@ export async function toggleWorkspacePin(workspaceKey: string, agentDir: string 
 
 /**
  * Hide or unhide a project. Hiding is shared display metadata: the resume
- * picker and Work Studio leave it out of their default lists, while the
+ * picker and the Web pages leave it out of their default lists, while the
  * transcripts and registry entry stay untouched. The default workspace project
  * is never hidden.
  */

@@ -7,7 +7,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
 
-/** One authenticated Studio event, reduced to the fields notifications need. */
+/** One authenticated Pages event, reduced to the fields notifications need. */
 data class HostEvent(
     val authorityEpoch: String,
     val cursor: Long,
@@ -45,7 +45,7 @@ class HostEventStream(
             .url(credential.host.apiUrl("/api/v1/events").replaceFirst("https://", "wss://"))
             .header("X-Zeta-Client", "android-native")
             .apply {
-                // Use the same studio_session as the WebView so command
+                // Use the same pages_session as the WebView so command
                 // receipts/interactions emitted for the page's session reach
                 // this socket. A device token authenticates but is stateless
                 // (session id ""), so it would not share that stream.

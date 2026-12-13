@@ -43,7 +43,7 @@ class PairingPayloadParserTest {
     @Test
     fun rejectsReverseProxyPathPrefix() {
         assertThrows(PairingPayloadException.Invalid::class.java) {
-            PairingPayloadParser.parse("https://zeta.example/studio/#zeta-pair=AB12")
+            PairingPayloadParser.parse("https://zeta.example/pages/#zeta-pair=AB12")
         }
     }
 }

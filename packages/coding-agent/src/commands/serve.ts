@@ -1,8 +1,8 @@
 /**
- * `zetacode serve` — 一键启动 Stats Dashboard + Web UI
+ * `zetacode serve` — 一键启动 Stats Dashboard + 兜底页面
  *
- * 使用 ZetaServer 统一 HTTP 反向代理，将 Web UI（Next.js）和 Stats Dashboard
- * 作为内部后端，用户只需访问一个端口。
+ * 使用 ZetaServer 统一 HTTP 反向代理，将 Stats Dashboard、Web Gateway 和
+ * Team/Rooms/IM/Models/Board 兜底页面放在同一个端口。
  *
  * 启动前先做实例发现（见 `../server/serve-registry.ts`）：本机已有健康且
  * **同版本**的实例占着目标端口时，复用而不重复监听；版本不符时明确拒绝并
@@ -39,7 +39,7 @@ function reportInstance(identity: ServeIdentity): void {
 		.filter(Boolean)
 		.join(", ");
 	console.log(chalk.dim(`    ${detail}`));
-	if (identity.webUrl) console.log(chalk.dim(`    Web UI:      ${identity.webUrl}`));
+	if (identity.webUrl) console.log(chalk.dim(`    Pages:       ${identity.webUrl}`));
 	if (identity.gatewayUrl) console.log(chalk.dim(`    Web Gateway: ${identity.gatewayUrl}`));
 	if (identity.statsUrl) console.log(chalk.dim(`    Stats:       ${identity.statsUrl}`));
 }
@@ -55,7 +55,7 @@ export default class Serve extends Command {
 		}),
 		"web-port": Flags.integer({
 			char: "w",
-			description: "Port for the Web UI",
+			description: "HTTP front-door port (pages and API)",
 			default: ZETA_WEB_PORT,
 		}),
 		host: Flags.string({
@@ -85,11 +85,11 @@ export default class Serve extends Command {
 			default: true,
 		}),
 		"stats-only": Flags.boolean({
-			description: "Start only the Stats Dashboard (no Web UI)",
+			description: "Start only the Stats Dashboard (no pages/front door)",
 			default: false,
 		}),
 		"web-only": Flags.boolean({
-			description: "Start only the Web UI (no Stats Dashboard)",
+			description: "Start only the HTTP front door (no Stats Dashboard)",
 			default: false,
 		}),
 		channels: Flags.boolean({
@@ -216,33 +216,6 @@ export default class Serve extends Command {
 			if (plan.identity.webUrl) {
 				console.log(chalk.dim(`    • keep using the running one:     open ${plan.identity.webUrl}`));
 			}
-			console.log(chalk.dim(`    Registry:                         ${serveRegistryPath()}\n`));
-			process.exitCode = 1;
-			return;
-		}
-
-		if (plan.action === "web-ui-unreachable") {
-			console.log(
-				chalk.yellow(
-					`  The ${CLI_BIN_NAME} instance holding ${targetUrl} answers its gateway but not its Web UI — refusing to reuse it.\n`,
-				),
-			);
-			reportInstance(plan.identity);
-			const probe = plan.probe;
-			const answer = probe.status === null ? (probe.error ?? "no answer") : `HTTP ${probe.status}`;
-			console.log(chalk.dim(`    Web UI probe: ${probe.url} → ${answer}`));
-			console.log(
-				chalk.dim(
-					`\n  That page is proxied to the serve process's Web UI child; a failure means the child is not running.`,
-				),
-			);
-			console.log(chalk.dim(`  Options:`));
-			console.log(chalk.dim(`    • stop that instance (pid ${plan.identity.pid}), then start serve again`));
-			console.log(
-				chalk.dim(
-					`    • start this one on other ports:  ${CLI_BIN_NAME} serve --web-port 30241 --gateway-port 30242`,
-				),
-			);
 			console.log(chalk.dim(`    Registry:                         ${serveRegistryPath()}\n`));
 			process.exitCode = 1;
 			return;
@@ -383,7 +356,7 @@ export default class Serve extends Command {
 				console.log(chalk.green(`  Stats Dashboard:  ${instance.statsUrl}`));
 			}
 			if (!statsOnly && instance.url) {
-				console.log(chalk.green(`  Web UI:           ${instance.url}`));
+				console.log(chalk.green(`  Pages:            ${instance.url}`));
 			}
 			if (!statsOnly && instance.gatewayUrl) {
 				console.log(chalk.green(`  Web Gateway:      ${instance.gatewayUrl}`));

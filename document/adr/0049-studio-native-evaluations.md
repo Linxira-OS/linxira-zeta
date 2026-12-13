@@ -29,5 +29,5 @@ Standalone serve remains the only authority. Evaluation cancellation must reach 
 
 ## Links
 
-- [Host operations](../../packages/coding-agent/src/server/studio-host/ops/evaluations.ts)
+- [Host operations](../../packages/coding-agent/src/server/pages-host/ops/evaluations.ts)
 - [Native session](../../packages/coding-agent/src/session/agent-session.ts)

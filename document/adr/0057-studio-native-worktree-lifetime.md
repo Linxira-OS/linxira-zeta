@@ -30,5 +30,5 @@ First turns cannot silently bypass a requested worktree choice. Removal and shut
 ## Links
 
 - [Native worktrees](../../packages/coding-agent/src/task/worktree.ts)
-- [Studio start boundary](../../packages/coding-agent/src/server/studio-host/services/time-travel-boundary.ts)
+- [Studio start boundary](../../packages/coding-agent/src/server/pages-host/services/time-travel-boundary.ts)
 - [Serve shutdown](../../packages/coding-agent/src/server/zeta-server.ts)

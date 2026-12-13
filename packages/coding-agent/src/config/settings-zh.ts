@@ -925,7 +925,7 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	"btw.inject": {
 		label: "/btw 引导注入",
 		description:
-			"当你向 /btw 询问引导提示词时，它会起草一个包裹在 <inject> 标签中的建议，并在回答中高亮显示；Alt+I（app.btw.inject）会将其发送到主会话。Z Work Studio 还支持按 C 发送最新回答，或从回答菜单发送完整/所选讨论。",
+			"当你向 /btw 询问引导提示词时，它会起草一个包裹在 <inject> 标签中的建议，并在回答中高亮显示；Alt+I（app.btw.inject）会将其发送到主会话。",
 	},
 	"loop.mode": {
 		label: "循环模式",

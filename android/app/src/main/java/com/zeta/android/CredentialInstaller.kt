@@ -16,7 +16,7 @@ object CredentialInstaller {
         val cookies = CookieManager.getInstance()
         val origin = credential?.host?.origin
         if (origin != null) {
-            cookies.setCookie(origin, "studio_session=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Strict")
+            cookies.setCookie(origin, "pages_session=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Strict")
             cookies.flush()
         }
         runCatching { WebStorage.getInstance().deleteAllData() }

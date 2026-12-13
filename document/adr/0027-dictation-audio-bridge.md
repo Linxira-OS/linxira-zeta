@@ -3,7 +3,7 @@
 - **Status:** Proposed (draft number; reservation list has not reached 0027)
 - **Date:** 2026-11-12
 - **Deciders:** Zeta voice lane (implementation review pending)
-- **Links:** [REQ-075](../requirements-ledger.md), [Studio surfaces](../../docs/studio-surfaces.md), [Desktop app](../../docs/desktop-app.md)
+- **Links:** [REQ-075](../requirements-ledger.md), [Studio surfaces](../../docs/work-studio-archive.md), [Desktop app](../../docs/desktop-app.md)
 
 ## Context
 
@@ -28,7 +28,7 @@ driven by external audio instead of the native microphone.
 ## Decision
 
 - **The Studio Host owns dictation semantics.** `dictation.*` is a normal
-  Studio Host family (`server/studio-host/ops/dictation.ts`); registering it is
+  Studio Host family (`server/pages-host/ops/dictation.ts`); registering it is
   what advertises the capability. No renderer-only state can claim dictation.
 - **The desktop shell owns audio capture and transport.** Chromium's
   `getUserMedia` + AudioWorklet produces ordered 16 kHz mono Float32 frames
@@ -93,6 +93,6 @@ driven by external audio instead of the native microphone.
 ## Links
 
 - [REQ-075](../requirements-ledger.md)
-- [Studio surfaces](../../docs/studio-surfaces.md)
+- [Studio surfaces](../../docs/work-studio-archive.md)
 - [Desktop app](../../docs/desktop-app.md)
-- [Host dictation ops](../../packages/coding-agent/src/server/studio-host/ops/dictation.ts)
+- [Host dictation ops](../../packages/coding-agent/src/server/pages-host/ops/dictation.ts)

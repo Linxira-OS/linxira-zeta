@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { TeamGraphReadModel } from "@linxiraos/studio-contract";
+import type { TeamGraphReadModel } from "@linxiraos/pages-contract";
 import {
 	buildTeamLanes,
 	filterTeamGraph,

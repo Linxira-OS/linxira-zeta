@@ -1,9 +1,9 @@
 /**
  * Origin guards shared by every browser-facing surface of `zeta serve`
- * (`/api/*` REST, the RPC and terminal WebSockets, and the Studio host).
+ * (`/api/*` REST, the RPC and terminal WebSockets, and the Pages host).
  *
  * They live in their own module so a surface can import the guard without
- * importing the whole gateway dispatcher — the Studio host is mounted by the
+ * importing the whole gateway dispatcher — the Pages host is mounted by the
  * gateway and would otherwise form an import cycle.
  */
 

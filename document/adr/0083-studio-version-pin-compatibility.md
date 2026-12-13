@@ -24,7 +24,7 @@ replacing Zeta's OMP 18.22.0 runtime with 18.20.2 would regress the product.
    it through an explicit Zeta compatibility adapter.
 2. **Separate renderer and Host ownership.** The renderer/contracts are
    upstream v0.2.4 semantics with Zeta naming and local product extensions.
-   The Host adapter lives in `packages/coding-agent/src/server/studio-host/`
+   The Host adapter lives in `packages/coding-agent/src/server/pages-host/`
    and exposes only operations Zeta can actually serve.
 3. **Port the v0.2.4 `omp-patch/overlay` semantically, not by copy.** The
    overlay targets OMP 18.20.2. New producers must be mapped onto Zeta's
@@ -64,4 +64,4 @@ replacing Zeta's OMP 18.22.0 runtime with 18.20.2 would regress the product.
 - [Studio v0.2.4 release](https://github.com/the-snowpear/omp-studio/releases/tag/v0.2.4)
 - [Studio v0.2.4 tag](https://github.com/the-snowpear/omp-studio/tree/v0.2.4)
 - [OMP baseline](../upstream-baselines.md)
-- [Studio Host](../../packages/coding-agent/src/server/studio-host/index.ts)
+- [Studio Host](../../packages/coding-agent/src/server/pages-host/index.ts)

@@ -1,7 +1,7 @@
 /**
  * Inline SVG subset used by the Team/Rooms pages.
  *
- * Ported from the Studio stroke icon set (16×16, CSS owns size/stroke). Only
+ * Ported from the Pages stroke icon set (16×16, CSS owns size/stroke). Only
  * the seven names these pages render are carried; `Icon` keeps the same
  * `name`/`extra` API so the moved markup is unchanged.
  */

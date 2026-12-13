@@ -1,5 +1,5 @@
 /**
- * Browser transport and the small StudioClient adapter the Team/Rooms pages
+ * Browser transport and the small PagesClient adapter the Team/Rooms pages
  * need: query, command, and `command.receipt` waiting.
  *
  * The Host answers a command with HTTP 202 (accepted); the terminal result
@@ -8,7 +8,7 @@
  * `hostError.waitReceipt` can settle from either the cache or a live event.
  *
  * It deliberately implements only that subset instead of the web-app
- * `StudioClientImpl` reducer. The copied `browser-transport.ts` owns HTTP,
+ * `PagesClientImpl` reducer. The copied `browser-transport.ts` owns HTTP,
  * CSRF and the event socket.
  */
 import type {
@@ -31,13 +31,13 @@ import type {
 	QueryInput,
 	QueryName,
 	QueryResult,
-	StudioClient,
+	PagesClient,
 	SubscriptionScope,
 	Unsubscribe,
-} from "@linxiraos/studio-contract";
+} from "@linxiraos/pages-contract";
 import {
 	BrowserWebClientTransport,
-	StudioHttpError,
+	PagesHttpError,
 	type BrowserWebClientOptions,
 	type FetchLike,
 	type WebSocketLike,
@@ -47,7 +47,7 @@ export interface ClientState {
 	readonly commands: Readonly<Record<string, CommandState>>;
 }
 
-export interface StudioWebClientOptions extends BrowserWebClientOptions {
+export interface PagesWebClientOptions extends BrowserWebClientOptions {
 	readonly webSocketFactory?: (url: string) => WebSocketLike;
 }
 
@@ -143,7 +143,7 @@ function newIdempotencyKey(): IdempotencyKey {
 }
 
 function asClientError(error: unknown): ClientError {
-	if (error instanceof StudioHttpError) {
+	if (error instanceof PagesHttpError) {
 		return { code: error.code ?? `http_${error.status}`, message: error.code ?? error.message };
 	}
 	if (error && typeof error === "object" && "message" in error && typeof error.message === "string") {
@@ -163,9 +163,9 @@ function eventMatchesScope(scope: SubscriptionScope, event: ClientEvent): boolea
 	return event.kind !== "command.receipt" && event.kind !== "command.accepted";
 }
 
-export class StudioWebClient implements StudioClient {
+export class PagesWebClient implements PagesClient {
 	#transport: BrowserWebClientTransport;
-	readonly #options: StudioWebClientOptions;
+	readonly #options: PagesWebClientOptions;
 	readonly #commands = new Map<string, CommandState>();
 	readonly #listeners = new Set<{ readonly scope: SubscriptionScope; readonly listener: (event: ClientEvent) => void }>();
 	readonly #authLostListeners = new Set<() => void>();
@@ -176,7 +176,7 @@ export class StudioWebClient implements StudioClient {
 	#transportEpoch = 0;
 	#closed = false;
 
-	constructor(options: StudioWebClientOptions) {
+	constructor(options: PagesWebClientOptions) {
 		this.#options = options;
 		this.#transport = new BrowserWebClientTransport(options);
 	}
@@ -221,7 +221,7 @@ export class StudioWebClient implements StudioClient {
 	}
 
 	#reportAuthLost(error: unknown): void {
-		if (!(error instanceof StudioHttpError) || error.status !== 401 || this.#authLostNotified) return;
+		if (!(error instanceof PagesHttpError) || error.status !== 401 || this.#authLostNotified) return;
 		this.#authLostNotified = true;
 		for (const listener of this.#authLostListeners) {
 			try {
@@ -369,9 +369,9 @@ export class StudioWebClient implements StudioClient {
 }
 
 /** Create the client the pages receive; `main.tsx` owns lifecycle. */
-export function createStudioWebClient(options: StudioWebClientOptions): StudioWebClient {
-	return new StudioWebClient(options);
+export function createPagesWebClient(options: PagesWebClientOptions): PagesWebClient {
+	return new PagesWebClient(options);
 }
 
-export { BrowserWebClientTransport, StudioHttpError };
+export { BrowserWebClientTransport, PagesHttpError };
 export type { ClientContextScope, FetchLike, WebSocketLike };

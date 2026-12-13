@@ -1,7 +1,7 @@
 /**
- * @linxiraos/studio-contract — local subset for terminal/frontend/zeta-pages.
+ * @linxiraos/pages-contract — local subset for terminal/frontend/zeta-pages.
  *
- * The Team/Rooms pages keep importing from `@linxiraos/studio-contract`; the
+ * The Team/Rooms pages keep importing from `@linxiraos/pages-contract`; the
  * Vite config and tsconfig map that specifier here, so the standalone entry
  * never reaches into web-app or packages/* source. Only the types the pages
  * and the local browser transport need are present.

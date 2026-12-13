@@ -208,7 +208,7 @@ after the bump commit is already on `main`.
 | `desktop/` (`zeta-desktop`) | Private and frozen at its last version. No release line, no version gate, no package-linkage bump. Archive separately when ADR-0100 cleanup lands. |
 | `web-app/` / Work Studio | Retired from release by ADR-0100; not revived by this plan. |
 | `@linxiraos/main*` | Paused; manual `publish_zetawork` only. |
-| `@linxiraos/zeta-web` | Suspended web-ui line; manual `publish_web_ui` only. |
+| `@linxiraos/zeta-web` | Retired with Work Studio; no release line and no publish job. |
 
 Do not create `desktop-v*`, `studio-v*`, `web-v*` or `editor-v*` tags.
 
