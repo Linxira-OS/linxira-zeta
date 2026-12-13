@@ -119,11 +119,52 @@ describe("GitProtocolHandler", () => {
 		expect(doc).toContain("git://commit/<sha>");
 		expect(doc).toContain("git://branch/<name>");
 		expect(doc).toContain("git://tag/<name>");
+		expect(doc).toContain("git://status");
+		expect(doc).toContain("git://log");
+		expect(doc).toContain("git://show/<rev>:<path>");
 
 		const router = InternalUrlRouter.instance();
 		expect(router.canHandle("git://")).toBe(true);
 		expect(router.canHandle("git://branch/feat/unified-selector")).toBe(true);
 		expect(router.getHandler("git")).toBeInstanceOf(GitProtocolHandler);
+	});
+
+	it("resolves git://status with porcelain buckets and path filters", async () => {
+		const clean = await handler.resolve(parseInternalUrl("git://status"), { cwd: repoDir });
+		expect(clean.content).toContain("Working tree clean.");
+
+		await Bun.write(path.join(repoDir, "staged.txt"), "staged\n");
+		git(repoDir, "add", "staged.txt");
+		await Bun.write(path.join(repoDir, "untracked.txt"), "untracked\n");
+		const dirty = await handler.resolve(parseInternalUrl("git://status?untracked=all"), { cwd: repoDir });
+		expect(dirty.content).toContain("staged.txt");
+		expect(dirty.content).toContain("untracked.txt");
+
+		const filtered = await handler.resolve(parseInternalUrl("git://status?path=untracked.txt"), {
+			cwd: repoDir,
+		});
+		expect(filtered.content).toContain("untracked.txt");
+		expect(filtered.content).not.toContain("staged.txt");
+	});
+
+	it("resolves git://log and ranged logs", async () => {
+		const recent = await handler.resolve(parseInternalUrl("git://log?limit=2"), { cwd: repoDir });
+		expect(recent.content).toContain("Update README on main");
+		expect(recent.content).toContain("Initial commit");
+
+		const ranged = await handler.resolve(parseInternalUrl(`git://log/${initialSha}..${mainSecondSha}`), {
+			cwd: repoDir,
+		});
+		expect(ranged.content).toContain("Update README on main");
+	});
+
+	it("resolves git://show for a file and a directory at a revision", async () => {
+		const file = await handler.resolve(parseInternalUrl("git://show/HEAD:README.md"), { cwd: repoDir });
+		expect(file.content).toContain("hello world");
+		expect(file.immutable).toBe(true);
+
+		const dir = await handler.resolve(parseInternalUrl("git://show/HEAD:"), { cwd: repoDir });
+		expect(dir.content).toContain("README.md");
 	});
 
 	it("resolves git://diff routes: uncommitted, staged vs unstaged split, and branch since base", async () => {

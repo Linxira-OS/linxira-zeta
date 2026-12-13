@@ -993,6 +993,40 @@ describe("Agent", () => {
 		expect(lastMessage.errorId).toBe(AIError.create(AIError.Flag.Transient, AIError.Flag.Timeout));
 	});
 
+	it("preserves streamed text when a watchdog timeout settles with an empty error", async () => {
+		const mock = createMockModel({ responses: [] });
+		const shown = createAssistantMessage([
+			{ type: "text", text: "kept" },
+			{ type: "toolCall", id: "unfinished", name: "echo", arguments: {} },
+		]);
+		const empty = {
+			...createAssistantMessage([], "error"),
+			errorId: AIError.create(AIError.Flag.Transient, AIError.Flag.Timeout),
+			errorMessage: "stream stalled",
+		};
+		const agent = new Agent({
+			initialState: { model: mock.model, systemPrompt: ["Test"], tools: [], messages: [] },
+			streamFn: () => {
+				const stream = new AssistantMessageEventStream();
+				queueMicrotask(() => {
+					stream.push({ type: "start", partial: shown });
+					stream.push({ type: "text_delta", contentIndex: 0, delta: "kept", partial: shown });
+					stream.push({ type: "done", reason: "stop", message: empty });
+				});
+				return stream;
+			},
+		});
+
+		await agent.prompt("trigger");
+
+		const lastMessage = agent.state.messages.at(-1);
+		expect(lastMessage?.role).toBe("assistant");
+		if (lastMessage?.role !== "assistant") throw new Error("Expected assistant error message");
+		expect(lastMessage.content).toEqual([{ type: "text", text: "kept" }]);
+		expect(lastMessage.stopReason).toBe("error");
+		expect(lastMessage.errorId).toBe(empty.errorId);
+	});
+
 	it("preserves abort errorId and clears errorStatus when an aborted run catches a rejected stream", async () => {
 		const makeAbortedAgent = () => {
 			const providerStarted = Promise.withResolvers<void>();
