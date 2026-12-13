@@ -204,10 +204,10 @@ describe("/fast targets the current model's service-tier family", () => {
 			serviceTiers,
 		});
 
-	it("refuses Ultrafast on a Codex model that does not advertise it", async () => {
+	it("falls back to Fast when Ultrafast is unavailable but priority is offered", async () => {
 		const session = await createSessionForModel(codexModel(["priority"]));
-		expect(session.setUltrafastMode(true)).toBe(false);
-		expect(session.serviceTierByFamily).toEqual({});
+		expect(session.setUltrafastMode(true)).toBe(true);
+		expect(session.serviceTierByFamily).toEqual({ openai: "priority" });
 		expect(session.isUltrafastModeEnabled()).toBe(false);
 	});
 
@@ -223,7 +223,8 @@ describe("/fast targets the current model's service-tier family", () => {
 		expect(session.setFastMode(true)).toBe(true);
 		expect(session.serviceTierByFamily).toEqual({ openai: "priority" });
 		expect(session.isFastModeActive()).toBe(true);
-		expect(session.setUltrafastMode(true)).toBe(false);
+		expect(session.setUltrafastMode(true)).toBe(true);
+		expect(session.isUltrafastModeEnabled()).toBe(false);
 	});
 
 	it("clears Ultrafast when the session API disables fast service", async () => {
