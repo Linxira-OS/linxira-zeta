@@ -42,13 +42,22 @@ Zeta Terminal 作为 TSP 的开源实现。运行时树、包布局、Bun 工作
   （Node/Bun）或 `CREATE_NO_WINDOW`（`std::process::Command`）。产品自启的 helper
   （serve、daemon、git 探测、LSP/MCP、eval、更新器）全静默，日志进
   `~/.zeta/run/daemon.log`。只有测试可以开可见终端。
-- **产品面。** `zetacode` = CLI/TUI agent（含 Team/IM）；`zetaide` = Rust 终端 IDE
-  （当前 TUI，未来 GUI 需独立 renderer/ADR）；**Zeta Terminal** = `terminal/` 的 TSP
-  终端产品线，其前端替换目标是 MyGo，MyGo 不是归档产物。`zetacode serve` 是 headless
-  backend/API，并托管范围受控的 Team/Rooms/IM/Models/Board 页面；这些页面是保底，
-  不是第四个产品面。`retired/zetawork/`、`desktop/`、`retired/web-app/`、
-  `retired/web-ui/` 已放弃，不构建、不发布、不被 import；详细边界见
-  `document/agents/surface/surfaces.md` 和 `document/archived-surfaces.md`。
+- **产品面。** `zeta` = 完整单进程本地 agent（session、工具、Team 都在本进程）；
+  `zetacode` = CLI/TUI agent（含 Team/IM 模式，可本地、attach 或启动 host）；
+  `zetaide` = Rust 终端 IDE（当前 TUI，未来 GUI 需独立 renderer/ADR）；
+  **Zeta Terminal** = `terminal/` 的 TSP 终端产品线，其前端替换目标是 MyGo，
+  MyGo 不是归档产物。`zetacode serve` 是**可选**的 headless backend/API，负责
+  共享/常驻会话、IM 入口、2FA，并托管范围受控的 Team/Rooms/IM/Models/Board
+  页面；这些页面是保底，不是第四个产品面。`retired/zetawork/`、`desktop/`、
+  `retired/web-app/`、`retired/web-ui/` 已放弃，不构建、不发布、不被 import；
+  详细边界见 `document/agents/surface/surfaces.md` 和
+  `document/archived-surfaces.md`。
+- **Agent 进程形态（ADR-0139）。** 单进程 `zeta`/`zetacode` 是完整形态；`serve`
+  可选。Team 永远在 agent runtime 内（由 serve 托管会话时也一样），不是 serve
+  控制面功能。IM 每个外部账号只能有一个机器级 owner，只有 serve 加载 channel
+  adapter；standalone 进程绝不监听 IM。2FA 状态只在 serve。`zeta` 裸启动不隐式
+  启动或发现 host。standalone TUI 是验收基线，attach/TSP 的显示缺陷不能反过来
+  改变单进程语义。详见 `document/adr/0139-standalone-first-serve-optional.md`。
 - **品牌面不许被上游改回。** `.zeta` / `~/.zeta`；**已发布 bin 名**保留
   `zetawork` / `zetacode` / `zetaide`（`zetawork` 是 `@linxiraos/main` 的暂停面，
   不代表产品形态）；内部文档协议 `zeta://`；npm scope `@linxiraos/*`；release 资产名

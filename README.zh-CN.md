@@ -22,10 +22,15 @@
 
 Zeta 是**终端优先**的 agent 工作区。 编码 Agent
 （[`zetacode`](./packages/coding-agent)）、终端 IDE（[`zetaide`](./termide)）和
-**Zeta Terminal**（[`terminal/`](./terminal)）就是产品。旧 Work Studio 和 `desktop/` 下的客户端
-已 **RETIRED**、退出发布（[ADR-0100](./document/adr/0100-terminal-product-line-work-studio-retirement.md)）；
-`zetacode serve` 保留为面向会话、远程客户端、Terminal 集成和
-少量高交互兜底页面（Team、Rooms、IM）的 headless Host。
+**Zeta Terminal**（[`terminal/`](./terminal)）就是产品。Agent 有两种一等形态：
+**`zeta` standalone**（单进程内包含 session、工具与 Team；不启动 Host，不监听
+IM，也不开放 2FA 端口）和 **`zetacode`**（CLI/TUI，可本地运行、attach 到长期
+Host，或启动 Host）。`zetacode serve` 是**可选**的机器级 Host，负责共享/常驻
+会话、IM 入口、2FA 和少量高交互兜底页面（Team、Rooms、IM），不是单个本地
+Agent 的前置条件（[ADR-0139](./document/adr/0139-standalone-first-serve-optional.md)）。
+
+旧 Work Studio 和 `desktop/` 下的客户端已 **RETIRED**、退出发布
+（[ADR-0100](./document/adr/0100-terminal-product-line-work-studio-retirement.md)）。
 
 它是 **agent 开发环境（ADE）**，不是带聊天侧栏的 IDE：会话是工作单元，每个面板
 都是 agent 可以使用的 surface。Linux 是首要平台；支持 Windows x64；不构建 macOS。
@@ -35,7 +40,7 @@ Zeta 是**终端优先**的 agent 工作区。 编码 Agent
 
 | 状态 | 产品面 |
 | --- | --- |
-| **OFFICIAL/IMPLEMENTED** | `zetacode`（CLI/TUI、one-shot、ACP、`serve` Host）、`zetaide`、Zeta Terminal（Linux/Windows；1.5.25 起 MyGo host）、Vibe 模式（`/vibe`） |
+| **OFFICIAL/IMPLEMENTED** | `zeta`（单进程本地 Agent）、`zetacode`（CLI/TUI、one-shot、ACP、可选 `serve` Host）、`zetaide`、Zeta Terminal（Linux/Windows；1.5.25 起 MyGo host）、Vibe 模式（`/vibe`） |
 | **OFFICIAL/PARTIAL** | Team 模式（`/team`）、Personal Harness、原生 TSP surface（可选；TUI 仍是默认） |
 | **PLANNED** | 1.6.0 TSP 打磨；TIM adapter。WeCom 与 QQ 处于 owner-paused，未发布 |
 | **RETIRED** | Work Studio、Electron 桌面壳、Rust 桌面/工作台（`@linxiraos/main` 不是安装目标） |
@@ -48,16 +53,38 @@ npm/crates.io/PyPI/Go proxy）；**上游功能同步已 PAUSED**，直到 owner
 TSP 质量过关后重新开启。权威状态表、缺失项与 ADR 链接见
 [产品与平台](./rep-docs/product.zh-CN.md#产品状态)。
 
+### Agent 进程形态
+
+这些是权威形态，不是发布阶段；全部都是有效产品。Team 始终在 Agent 进程内运行，
+即使该进程由 `serve` 托管。
+
+| 形态 | 进程 | 会话 / Team | IM 与 2FA |
+| --- | --- | --- | --- |
+| **`zeta` standalone** | 单个 `zeta` 进程 | 本地 / 本地 | 无；绝不监听 IM 或开放 2FA |
+| **`zetacode` 本地** | 单个 `zetacode` 进程 | 本地 / 本地 | 无；绝不监听 IM 或开放 2FA |
+| **`zetacode` attach** | TUI 客户端 + `serve` host | host 持有 / host 内的 Agent runtime | 由 `serve` 持有 |
+| **`zetacode serve`** | 单个机器级 host | host 会话 / host 内的 Agent runtime | 由 `serve` 持有 |
+
+**每个外部 IM 账号只有一个 owner。** 只有 `serve` 加载 channel adapter。单独的
+`zeta`/`zetacode` 进程绝不打开 IM listener；多个本地 Agent 需要同一账号时，必须
+向唯一的 `serve` 注册显式 session target。**2FA 是 host 状态**，不是本地状态。
+单个本地 Agent 不会隐式启动 Host；只有需要共享会话、IM 或 2FA 时才启动
+`serve`（[ADR-0139](./document/adr/0139-standalone-first-serve-optional.md)）。
+在本地注册端点落地前，唯一安全的多 Agent IM 形态是一个 `serve` owner；
+standalone Agent 保持不监听 IM。
+
 ## 你会得到什么
 
 | Surface | 是什么 | 从哪开始 |
 | --- | --- | --- |
-| **`zetacode`** | Agent CLI 与 TUI、一次性运行、ACP，以及机器级 Host（`serve`）。 | `npm i -g @linxiraos/zeta` |
+| **`zeta`** | 单进程本地 Agent：session、工具与 Team；不启动 `serve`，不监听 IM、不开放 2FA。 | `npm i -g @linxiraos/zeta` |
+| **`zetacode`** | Agent CLI 与 TUI、一次性运行、ACP；可本地运行，也可 attach 到可选 Host（`serve`）。 | `npm i -g @linxiraos/zeta` |
 | **`zetaide`** | Rust 终端 IDE（vendored TermIDE）：文件、搜索、git diff、编辑器、面板。 | `npm i -g @linxiraos/ide` |
 | **Zeta Terminal** | 终端产品线：pane、PTY、MyGo host、托管浏览器窗口，以及开源的 TSP 呈现 host。 | [Terminal 发布页](https://github.com/Linxira-OS/linxira-zeta/releases) |
 
-`zetacode` 直达 Agent，`zetaide` 直达 IDE。计划中的 IDE 侧栏通过 ACP 连接 Zeta Code，
-跨入口打开页面时沿用同一工作区上下文（[ADR-0117](./document/adr/0117-agent-and-ide-entry-points.md)）。
+`zeta` 启动完整的 standalone Agent；`zetacode` 以本地或 attach 模式启动 Agent，
+`zetaide` 直达 IDE。计划中的 IDE 侧栏通过 ACP 连接 Zeta Code，跨入口打开页面时
+沿用同一工作区上下文（[ADR-0117](./document/adr/0117-agent-and-ide-entry-points.md)）。
 
 ## 当前状态，如实说
 
@@ -108,7 +135,7 @@ SDK 的线格式与开放的 **Tern Surface Protocol** 兼容。上游
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/architecture.zh.dark.svg">
-  <img src="./assets/readme/architecture.zh.light.svg" width="960" alt="Zeta 架构：Terminal、zetacode 与 zetaide 共享一个 headless Host">
+  <img src="./assets/readme/architecture.zh.light.svg" width="960" alt="Zeta 架构：standalone zeta/zetacode、可选 serve Host、Zeta Terminal 与 zetaide">
 </picture>
 </p>
 
@@ -117,7 +144,7 @@ SDK 的线格式与开放的 **Tern Surface Protocol** 兼容。上游
 | 选择 | 产品中的含义 |
 | --- | --- |
 | **TSP 是呈现层** | Agent 描述一棵带类型的 surface 树；Zeta Terminal 托管并原生绘制。离开 TSP 终端时，同一个程序回退纯文本。默认路径里没有 Web 渲染器。 |
-| **一个 Host，多客户端** | `zetacode serve` 是机器级后端。CLI、TUI、ACP 客户端和 Zeta Terminal 连接同一会话与工具运行时，不再各自启动 Agent（[ADR-0125](./document/adr/0125-zetacode-host-owns-sessions.md)、[ADR-0126](./document/adr/0126-acp-is-a-host-client.md)）。 |
+| **Standalone 优先，Host 可选** | `zeta` 是完整的单进程 Agent。`zetacode serve` 是可选的机器级 Host，用于共享/常驻会话和机器服务；Team 仍在 Agent 进程内运行，standalone 进程绝不打开 IM adapter（[ADR-0139](./document/adr/0139-standalone-first-serve-optional.md)、[ADR-0125](./document/adr/0125-zetacode-host-owns-sessions.md)、[ADR-0126](./document/adr/0126-acp-is-a-host-client.md)）。 |
 | **终端就是工作区** | Zeta Terminal 组合 PTY、pane、TSP 页面和 MyGo host 上的托管浏览器窗口。1.5.25 起不再捆绑 Chromium；浏览器自动化走外部 Chromium 的 CDP（[ADR-0124](./document/adr/0124-terminal-1-5-25-mygo-host.md)）。 |
 | **Agent 和 IDE 各有直达入口** | `zetacode` 直达主 Agent 界面，`zetaide` 直达 IDE。计划让 Agent 打开 IDE 和文档查看器，在 IDE 中用 ACP 侧栏使用 Zeta Code，并打开 Git 页和实时 Agent Hub。[ADR-0117](./document/adr/0117-agent-and-ide-entry-points.md) |
 | **TSP 成熟前 TUI 优先** | 原生 surface 在像 TUI 一样稳定之前保持可选。这是质量决策，不是承认 TSP 方向错误。 |
@@ -166,9 +193,12 @@ artifact，不是工作树文件；批准前代码保持只读。审查可以批
   扇出仍归 `task`/`workpool`；Room 只决定接收者与顺序。
 - **IM** 通过 Agent Profile 和目标把平台聊天绑定到会话。绑定有 `answer`、
   `mention`、`observe` 三种；跨入口共享会话必须显式选择，会话选择器按名称
-  而不是内部 ID。平台凭据只写不读。TUI 在 Settings → Runtime → IM runtime 与
-  Identity & devices 中提供页面；少量 HTML 兜底页面是范围受控的支撑面，不是
-  Work Studio 回归。
+  而不是内部 ID。平台凭据只写不读。**只有 `serve` 加载 IM adapter**，每个外部
+  账号只有一把机器级 lease，因此两个 Agent 不能监听同一平台账号，也不能重复
+  投递同一条消息。standalone `zeta`/`zetacode` 绝不打开 IM listener；多个本地
+  Agent 通过向唯一 `serve` 注册显式 session target 来共享入口。TUI 在 Settings
+  → Runtime → IM runtime 与 Identity & devices 中提供页面；少量 HTML 兜底页面
+  是范围受控的支撑面，不是 Work Studio 回归。
 
 Home 仓库的指令与 tracking 永远高于 Room 文本。外部消息是证据，不是权威；
 一个仓库的 tracking、taste 或 memory 不会注入另一个仓库。完整契约见
@@ -178,16 +208,20 @@ Home 仓库的指令与 tracking 永远高于 Room 文本。外部消息是证�
 ## 安装
 
 ```sh
-# 编码 Agent：zetacode，以及 local-first 的 `zeta` 别名
+# 编码 Agent：zetacode，以及 standalone 的 `zeta`
 npm i -g @linxiraos/zeta
 
 # 终端 IDE：zetaide
 npm i -g @linxiraos/ide
 
 # 验证
+zeta --version
 zetacode --version
 zetaide --version
 ```
+
+`zeta` 裸启动是单个本地进程，不会启动 Host。只有需要共享/常驻会话、IM 或 2FA
+时，才显式启动 `zetacode serve`。
 
 Bun 同样可用：
 
@@ -212,10 +246,12 @@ tag 上。
 
 ## 运行 Host
 
-`zetacode serve` 是 headless Host：它拥有面向 CLI 客户端和 Zeta Terminal 的机器级
-会话服务，不服务浏览器渲染器。后端模式**默认开启**：裸 `zetacode` 会连接可达的
-Host，只有没有 Host 时才回退到本地进程；显式 `--backend` / `--attach` 仍然
-fail closed。
+`zetacode serve` 是**可选**的 headless Host。它可以提供机器级服务（IM 入口、
+2FA、远程/兜底页面），并在被选中时提供面向 attach 的 CLI/Terminal 客户端的
+会话服务；它不服务浏览器渲染器。对 `zetacode` 而言，后端模式默认开启：裸
+`zetacode` 会连接可达的 Host，只有没有 Host 时才回退到本地进程；显式
+`--backend` / `--attach` 仍然 fail closed。`zeta` 始终 standalone，绝不会隐式
+启动这个 Host。
 
 每个用户只有一个后端；重复启动是 no-op；客户端 attach 到同一会话。Autostart
 只对打包版开放，由 `backend.autostart` 控制，延迟三分钟，安装包不会静默打开它。
@@ -224,8 +260,8 @@ fail closed。
 
 | 命令 | 包 | 是什么 |
 | --- | --- | --- |
-| `zetacode` | `@linxiraos/zeta` | 编码 Agent CLI；`serve` 是 headless Host |
-| `zeta` | `@linxiraos/zeta` | local-first 别名；裸启动保持 standalone |
+| `zeta` | `@linxiraos/zeta` | 单进程本地 Agent；不隐式启动 Host |
+| `zetacode` | `@linxiraos/zeta` | 编码 Agent CLI/TUI；本地或 attach；`serve` 是可选 Host |
 | `zetaide` | `@linxiraos/ide` | 终端 IDE（TermIDE，vendored Rust） |
 | Zeta Terminal | `terminal/` | 终端产品线（Wave 分支，MyGo host，TSP） |
 

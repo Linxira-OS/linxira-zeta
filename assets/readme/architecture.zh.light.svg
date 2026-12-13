@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" role="img" aria-labelledby="title desc">
-  <title id="title">一个 Host，三个客户端，一套呈现协议</title>
-  <desc id="desc">Zeta Terminal、zetacode 与 zetaide 连接同一个 headless Host；TSP 是呈现协议，Zeta Terminal 是开源 TSP host。</desc>
+  <title id="title">Standalone Agent 或可选 Host，一套呈现协议</title>
+  <desc id="desc">zeta 与 zetacode 均可作为完整的 standalone 进程；zetacode serve 是可选的 Host，用于共享会话、IM 与 2FA。TSP 是呈现协议，Zeta Terminal 是开源 TSP host。</desc>
   <defs>
     <style>
       .bg { fill: #fbfaff; }

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" role="img" aria-labelledby="title desc">
-  <title id="title">One Host, three clients, one presentation protocol</title>
-  <desc id="desc">Zeta Terminal, zetacode and zetaide attach to one headless Host; TSP is the presentation protocol and Zeta Terminal is the open TSP host.</desc>
+  <title id="title">Standalone agent or optional Host, one presentation protocol</title>
+  <desc id="desc">zeta and zetacode are valid standalone processes; zetacode serve is an optional Host for shared sessions, IM and 2FA. TSP is the presentation protocol and Zeta Terminal is the open TSP host.</desc>
   <defs>
     <style>
       .bg { fill: #0b0c12; }

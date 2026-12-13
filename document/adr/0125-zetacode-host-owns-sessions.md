@@ -1,6 +1,6 @@
 # 0125. One Zeta host owns sessions; clients attach
 
-- **Status:** Accepted
+- **Status:** Accepted; host-only scope clarified by [0139](0139-standalone-first-serve-optional.md)
 - **Date:** 2026-12-10
 - **Deciders:** Zeta owner
 - **Links:** [Backend attach](0122-agent-relay-handoff-document.md), [Terminal TSP host](0116-tsp-zeta-host-not-tern-parity.md), [requirements](../requirements-ledger.md)

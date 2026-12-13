@@ -462,8 +462,8 @@ that derivation.
   Copyright (c) 2026 Linxira-OS and Zeta contributors (Zeta modifications and additions)
 
 Local modifications: the product renderer moved to `web-app/` (Vite 7) with
-its own node project, and the host contract is Zeta's `studio-host` rather than
-Studio's server. `@omp-studio/client-contract` and
+its own node project, and the host contract is Zeta's `pages-host` (formerly
+`studio-host`) rather than Studio's server. `@omp-studio/client-contract` and
 `@omp-studio/studio-protocol` imports were rewritten to the vendored copies in
 both trees; `@omp-studio/client` is replaced by `web-ui/lib/studio-client` (the
 frozen snapshot) and by the host-backed transport in `web-app/`. The wire

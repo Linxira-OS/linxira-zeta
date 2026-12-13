@@ -2,9 +2,12 @@
 
 [English](product.md) · **简体中文**
 
-> **产品复位（2026-11-26，ADR-0100；上游复位 2026-11-28，ADR-0105）。**
+> **产品复位（2026-11-26，ADR-0100；上游复位 2026-11-28，ADR-0105；
+> 进程形态更正 2026-12-13，ADR-0139）。**
 > Work Studio、它的 OMP Studio 渲染器谱系和 Electron 桌面壳已归档，不再构建或发布。
-> 当前产品是 `zetacode`、`zetaide` 和 **Zeta Terminal**（`terminal/` 的 Wave 分支）。
+> 当前产品是 `zeta`/`zetacode`、`zetaide` 和 **Zeta Terminal**（`terminal/` 的
+> Wave 分支）。`zeta` standalone 是完整的单进程 Agent；`zetacode serve` 是
+> 可选的机器级 Host，负责共享会话、IM 与 2FA。Team 始终在 Agent 进程内运行。
 > 当前呈现面是 Zeta Terminal 的开源 TSP host。
 
 本页描述公开产品面和受支持平台。安装命令见 [README](../README.zh-CN.md)，仓库结构、
@@ -19,7 +22,8 @@
 
 | 产品面 | 状态 | 现在发布什么 |
 | --- | --- | --- |
-| `zetacode` CLI/TUI、one-shot、ACP 与 `serve` Host | **OFFICIAL/IMPLEMENTED** | 编码 Agent、会话 Host、ACP 客户端、远程客户端 |
+| `zeta` standalone | **OFFICIAL/IMPLEMENTED** | 单进程：Agent 循环、会话、工具、Team；不启动 Host，不监听 IM，也不开放 2FA 端口 |
+| `zetacode` CLI/TUI、one-shot、ACP 与可选 `serve` Host | **OFFICIAL/IMPLEMENTED** | 编码 Agent；本地或 attach；`serve` 负责共享会话、IM、2FA 和远程客户端 |
 | `zetaide` | **OFFICIAL/IMPLEMENTED** | 终端 IDE（TermIDE，vendored Rust） |
 | Zeta Terminal（`terminal/`） | **OFFICIAL/IMPLEMENTED** | Linux/Windows；1.5.25 起 MyGo host；托管浏览器窗口；原生 TSP surface 可选 |
 | Vibe 模式（`/vibe`） | **OFFICIAL/IMPLEMENTED** | 持久 worker 会话之上的硬导演 |
@@ -36,18 +40,36 @@
 （OMP 分叉点）、[ADR-0112](../document/adr/0112-peer-main-sessions-no-pm-leader.md)
 （peer main，无 PM/Leader 等级）、[ADR-0117](../document/adr/0117-agent-and-ide-entry-points.md)
 （Agent/IDE 入口）、[ADR-0124](../document/adr/0124-terminal-1-5-25-mygo-host.md)
-（MyGo host）、[ADR-0125](../document/adr/0125-zetacode-host-owns-sessions.md) 与
-[ADR-0126](../document/adr/0126-acp-is-a-host-client.md)（单一 Host，ACP 是客户端）、
-[ADR-0127](../document/adr/0127-vibe-roles-are-durable.md) 与
+（MyGo host）、[ADR-0125](../document/adr/0125-zetacode-host-owns-sessions.md)
+（`--host` 模式的 host 持有会话）、[ADR-0126](../document/adr/0126-acp-is-a-host-client.md)
+（ACP 是客户端）、[ADR-0127](../document/adr/0127-vibe-roles-are-durable.md) 与
 [ADR-0128](../document/adr/0128-team-projects-modules-and-role-catalog.md)
-（持久 worker role 与 Team 项目）。
+（持久 worker role 与 Team 项目）、
+[ADR-0139](../document/adr/0139-standalone-first-serve-optional.md)
+（standalone 优先的进程形态）。
+
+### Agent 进程形态
+
+| 形态 | 进程 | 会话 / Team | IM 与 2FA |
+| --- | --- | --- | --- |
+| `zeta` standalone | 单个 `zeta` 进程 | 本地 / 本地 | 无；绝不监听 IM 或开放 2FA |
+| `zetacode` 本地 | 单个 `zetacode` 进程 | 本地 / 本地 | 无；绝不监听 IM 或开放 2FA |
+| `zetacode` attach | TUI 客户端 + `serve` host | host 持有 / host 内的 Agent runtime | `serve` |
+| `zetacode serve` | 单个机器级 host | host 会话 / host 内的 Agent runtime | `serve` |
+
+每个外部 IM 账号只有一个 owner。只有 `serve` 加载 channel adapter；standalone
+进程绝不打开 IM listener。多个本地 Agent 需要同一账号时，向唯一的 `serve` 注册
+显式 session target；消息投递给命名目标或排队，绝不广播。Team 始终属于 Agent
+runtime，不是 `serve` 控制面功能。
 
 ## Zeta 是什么
 
-Zeta 是**终端优先**的 agent 工作区：编码 Agent（`zetacode`）、终端 IDE
-（`zetaide`）和 **Zeta Terminal**（`terminal/` 的 Wave 分支，也是 Zeta 的开源
-TSP 呈现 host）。它是 **agent 开发环境（ADE）**，不是带聊天侧栏的 IDE：会话是
-工作单元，每个面板都是 agent 可以使用的 surface。
+Zeta 是**终端优先**的 agent 工作区：编码 Agent（`zeta` standalone 或
+`zetacode` 本地/attach）、终端 IDE（`zetaide`）和 **Zeta Terminal**（`terminal/`
+的 Wave 分支，也是 Zeta 的开源 TSP 呈现 host）。它是 **agent 开发环境（ADE）**，
+不是带聊天侧栏的 IDE：会话是工作单元，每个面板都是 agent 可以使用的 surface。
+单个 `zeta` 进程就是完整形态；`zetacode serve` 可选，使用它时才由 serve 持有
+IM 入口与 2FA。
 
 运行时是 [OMP](https://github.com/can1357/oh-my-pi)（`v19.3.0`）的下游发行版；
 终端是 [Wave Terminal](https://github.com/wavetermdev/waveterm) 的 Apache-2.0 分支；
@@ -60,13 +82,14 @@ OMP Studio 只作为归档 `retired/web-app/` 渲染器的 MIT 谱系保留，�
 
 | 命令 | 包 | 是什么 |
 | --- | --- | --- |
-| `zetacode` | `@linxiraos/zeta` | 编码 Agent CLI；`zetacode serve` 是 headless 后端 |
-| `zeta` | `@linxiraos/zeta` | local-first 别名；裸启动保持 standalone |
+| `zeta` | `@linxiraos/zeta` | 完整单进程 Agent；不隐式启动 Host |
+| `zetacode` | `@linxiraos/zeta` | 编码 Agent CLI/TUI；本地或 attach；`zetacode serve` 是可选 Host |
 | `zetaide` | `@linxiraos/ide` | 终端 IDE（TermIDE，vendored Rust） |
 | Zeta Terminal | `terminal/` | 终端产品线（Wave 分支，开源 TSP host） |
 
 每个产品命令都能独立启动并带自己的 `--help`。`zeta` 是 `@linxiraos/zeta`
-提供的 local-first 别名，不是旧工作台。退役/暂停的 `@linxiraos/main` 包在
+提供的完整单进程形态，不是旧工作台；`zetacode` 是本地/attach 的 CLI/TUI。
+退役/暂停的 `@linxiraos/main` 包在
 `retired/zetawork/` 下仍带旧 `zetawork` 与旧 `zeta` bin；它不是产品安装目标，
 也不发布 Rust GUI。`@linxiraos/editor` 是保留包名，目前不发布载荷：编辑器是
 工作台面板，不是独立命令。
@@ -92,8 +115,9 @@ renderer、TUI 与 Team surface）是另一条线，不需要上游功能同步�
 
 Work Studio 和 Electron 桌面壳已**归档并退出发布**（ADR-0100）。浏览器渲染器不再
 构建、打包或由 `zetacode serve` 服务；渲染器源码留在 `retired/web-app/`，
-Electron 壳源码留在 `desktop/`，都仅作参考。历史渲染器的 `studio-host` host
-代码只为 ADR-0101 定义的 Team/Rooms/IM 范围受控兜底页面保留。不存在桌面版，
+Electron 壳源码留在 `desktop/`，都仅作参考。历史渲染器的 host 代码现在位于
+`pages-host`，只为 ADR-0101 定义的 Team/Rooms/IM/Models/Board 范围受控兜底页面
+保留。不存在桌面版，
 也不存在 Rust 桌面 UI。
 
 ## 编码 Agent
@@ -102,8 +126,9 @@ Electron 壳源码留在 `desktop/`，都仅作参考。历史渲染器的 `stud
 
 - 终端编码工作区：读文件、搜索、打补丁、shell、git、任务委派和结构化工具输出；
 - 多 provider 模型访问、本地配置、OAuth、模型发现、会话恢复和可控重试；
-- headless 后端（`zetacode serve`）供 Terminal 和远程客户端使用，共享同一会话树、
-  同一设置模型和范围受控的 Team/Rooms/IM 兜底页面；
+- headless 后端（`zetacode serve`）供共享/常驻会话、Terminal、远程客户端、IM 入口
+  和 2FA 使用；它是可选的，单个 `zeta` 进程仍是完整的本地形态。即使由 `serve`
+  托管会话，Team 仍在 Agent runtime 内运行；
 - 在宿主平台支持时提供原生文本、图片、终端、浏览器和桌面能力工具。
 
 ## Team、Vibe 与 Personal Harness

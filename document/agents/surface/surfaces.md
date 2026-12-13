@@ -1,17 +1,33 @@
 # 产品面
 
-Zeta 有三个产品入口；`zetacode serve` 是它们共享的 headless backend，不是第四个产品。
+Zeta 有三个产品面：agent（`zeta` / `zetacode`）、`zetaide`、Zeta Terminal。
+`zetacode serve` 是**可选**的机器级 Host，不是第四个产品。单进程 `zeta` 是完整
+形态；`zetacode` 可本地、attach 或启动 host。
+
+Agent 进程形态（ADR-0139）：
+
+| 形态 | 进程 | 会话 / Team | IM 与 2FA |
+|---|---|---|---|
+| `zeta` standalone | 单个 `zeta` | 本地 / 本地 | 无；绝不监听 IM |
+| `zetacode` 本地 | 单个 `zetacode` | 本地 / 本地 | 无；绝不监听 IM |
+| `zetacode` attach | TUI + `serve` | host / host 内 agent runtime | `serve` |
+| `zetacode serve` | 单个 host | host / host 内 agent runtime | `serve` |
+
+Team 永远在 agent runtime 内；IM 每个外部账号只有一个 owner，只有 `serve`
+加载 channel adapter；2FA 状态只在 `serve`。
 
 | 产品面 | 入口 | 形态 | 技术 | 代码落点 | 发布 |
 |---|---|---|---|---|---|
-| **zetacode** | `zetacode` | CLI / TUI agent，含 Team、Rooms、IM 模式 | Bun + TS | `packages/coding-agent/` | `@linxiraos/zeta` |
+| **agent (`zeta` / `zetacode`)** | `zeta`, `zetacode` | 单进程本地 agent，或 attach 到可选 host；含 Team、Rooms、IM 模式 | Bun + TS | `packages/coding-agent/` | `@linxiraos/zeta` |
 | **zetaide** | `zetaide` | 终端 IDE；当前为 TUI，未来 Rust GUI 需要独立 renderer 与 ADR | Rust `termide/`（ratatui + crossterm）+ `@linxiraos/editor` | `termide/crates/*` | `ide-publish.yml` → `@linxiraos/ide` |
 | **Zeta Terminal** | `terminal/` | 终端产品线；TSP 是呈现协议 | 独立 Electron/Vite/Go 工具链 | `terminal/` | 独立 Terminal 发布线 |
 
-## `zetacode serve` 与外部页面
+## 可选 `zetacode serve` 与外部页面
 
-`zetacode serve` 保留为 headless backend / API host，负责会话、远程客户端、Terminal
-集成和范围受控的外部页面。外部页面是复杂交互的保底，不是另一个产品面：
+`zetacode serve` 是可选的 headless backend / API host。它可负责共享/常驻会话、
+IM 入口、2FA、远程客户端、Terminal 集成和范围受控的外部页面；它不是单进程
+`zeta` 的前置条件，也不接管 Team 逻辑。外部页面是复杂交互的保底，不是另一个
+产品面：
 
 | 页面 | 路由 | 数据 |
 |---|---|---|

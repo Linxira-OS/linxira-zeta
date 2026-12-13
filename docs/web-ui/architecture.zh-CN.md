@@ -113,12 +113,10 @@ Web Gateway 还暴露一个独立的 `127.0.0.1` 监听端口
 - 侧栏的「今日」用量行（其数字来自面板的
   `/api/stats/overview?range=today`）。
 
-两者都调用 `openStandaloneStats()`（`web-ui/lib/standalone-stats.ts`）：
-经 `GET /api/webui/stats-url` 解析地址（该路由读取启动时由
-`packages/coding-agent/src/commands/web-ui-launcher.ts` 的
-`spawnWebUi(port, statsUrl)` 注入的 `NEXT_PUBLIC_STATS_URL`，并回退到文档
-默认值），探测可达性后在独立标签页打开。若无服务应答，外壳的短暂提示会给出
-地址与启动命令，而不是留下一个打不开的标签页。
+两者都调用退役快照中的 `openStandaloneStats()`。`spawnWebUi` launcher 及其
+`NEXT_PUBLIC_STATS_URL` 注入已删除；当前兜底页面通过 serve gateway 解析统计
+地址。若无服务应答，短暂提示会给出地址与启动命令，而不是留下一个打不开的
+标签页。
 
 ## Settings 客户端桥
 
