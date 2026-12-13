@@ -3,21 +3,18 @@ import { $env } from "@linxiraos/pi-utils/env";
 /** Minimal UI-capability fields needed to decide whether bash can use the local PTY overlay. */
 export interface BashPtyContext {
 	hasUI?: boolean;
-	ui?: unknown;
+	ui?: { supportsCustomView?: boolean } | null;
 }
 
 /** Return whether a bash tool call should use the local interactive PTY overlay. */
 export function canUseInteractiveBashPty(pty: boolean, ctx: BashPtyContext | undefined): boolean {
 	if (!pty) return false;
 	if ($env.PI_NO_PTY === "1") return false;
-	if (ctx?.hasUI !== true || ctx.ui === undefined) return false;
-	// A gateway-hosted session declares `hasUI` for AskTool/select, but its
-	// `custom()` rejects: a PTY created there has nowhere to draw and only
-	// spawns a console host on Windows.
-	if (typeof ctx.ui === "object" && ctx.ui !== null && "supportsCustomView" in ctx.ui) {
-		return ctx.ui.supportsCustomView !== false;
-	}
-	return true;
+	if (ctx?.hasUI !== true || ctx.ui == null) return false;
+	// `hasUI` only means dialogs are reachable. A PTY needs a real custom view:
+	// the web gateway and attached sessions declare `hasUI` for AskTool/select
+	// but cannot draw one, and a ConPTY there only spawns a console window.
+	return ctx.ui.supportsCustomView === true;
 }
 
 /**

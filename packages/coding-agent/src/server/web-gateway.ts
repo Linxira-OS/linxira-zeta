@@ -474,11 +474,17 @@ function parseHandoffRequest(body: unknown): ServeHandoffRequest | null {
 		typeof record.timeoutMs === "number" && Number.isFinite(record.timeoutMs)
 			? Math.min(Math.max(1_000, record.timeoutMs), 120_000)
 			: undefined;
+	const waitTimeoutMs =
+		typeof record.waitTimeoutMs === "number" && Number.isFinite(record.waitTimeoutMs)
+			? Math.min(Math.max(1_000, record.waitTimeoutMs), 24 * 60 * 60_000)
+			: undefined;
 	return {
 		nonce: record.nonce,
 		command: record.command as string[],
 		...(typeof record.cwd === "string" ? { cwd: record.cwd } : {}),
 		...(timeoutMs !== undefined ? { timeoutMs } : {}),
+		...(record.waitForIdle === true ? { waitForIdle: true } : {}),
+		...(waitTimeoutMs !== undefined ? { waitTimeoutMs } : {}),
 	};
 }
 

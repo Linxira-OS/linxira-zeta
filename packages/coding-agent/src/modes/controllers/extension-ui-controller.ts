@@ -257,6 +257,8 @@ export class ExtensionUiController {
 		// Create and set hook & tool UI context
 		const uiContext: ExtensionHostUIContext = {
 			timeoutStartsOnPresentation: true,
+			// This is the local TUI: `custom()` can draw a PTY in the transcript.
+			supportsCustomView: true,
 			supportsEditor: true,
 			select: (title, options, dialogOptions) => this.showCollabAwareSelector(title, options, dialogOptions),
 			confirm: (title, message, dialogOptions) => this.showHookConfirm(title, message, dialogOptions),

@@ -80,6 +80,40 @@ sessions, IM or 2FA ([ADR-0139](./document/adr/0139-standalone-first-serve-optio
 Until the local registration endpoint ships, the only safe multi-agent IM shape
 is one `serve` owner; standalone agents remain IM-free.
 
+### Current releases
+
+The three product lines release independently. A Zeta Code patch does not bump
+the IDE or Terminal line, and a component release does not bump Zeta Code.
+
+| Product | Current line |
+| --- | --- |
+| **Zeta Code** | [![Zeta Code](https://img.shields.io/npm/v/@linxiraos/zeta?label=Zeta%20Code&color=8B5CF6)](https://www.npmjs.com/package/@linxiraos/zeta) |
+| **IDE** | [![IDE](https://img.shields.io/npm/v/@linxiraos/ide?label=IDE&color=8B5CF6)](https://www.npmjs.com/package/@linxiraos/ide) |
+| **Zeta Terminal** | [![Terminal](https://img.shields.io/github/v/release/Linxira-OS/linxira-zeta?label=Terminal&filter=zeta-terminal-v*&color=8B5CF6)](https://github.com/Linxira-OS/linxira-zeta/releases?q=zeta-terminal-v) |
+
+Terminal archive sizes are shown on its release assets; they are not duplicated
+in this README.
+
+<details>
+<summary><strong>Zeta Code runtime package versions</strong></summary>
+
+These packages ship in lockstep with the Zeta Code line:
+
+[`pi-agent-core`](https://www.npmjs.com/package/@linxiraos/pi-agent-core) [![pi-agent-core](https://img.shields.io/npm/v/@linxiraos/pi-agent-core?label=%20&color=6D28D9)](https://www.npmjs.com/package/@linxiraos/pi-agent-core) ·
+[`pi-ai`](https://www.npmjs.com/package/@linxiraos/pi-ai) [![pi-ai](https://img.shields.io/npm/v/@linxiraos/pi-ai?label=%20&color=6D28D9)](https://www.npmjs.com/package/@linxiraos/pi-ai) ·
+[`pi-catalog`](https://www.npmjs.com/package/@linxiraos/pi-catalog) [![pi-catalog](https://img.shields.io/npm/v/@linxiraos/pi-catalog?label=%20&color=6D28D9)](https://www.npmjs.com/package/@linxiraos/pi-catalog) ·
+[`pi-channels`](https://www.npmjs.com/package/@linxiraos/pi-channels) [![pi-channels](https://img.shields.io/npm/v/@linxiraos/pi-channels?label=%20&color=6D28D9)](https://www.npmjs.com/package/@linxiraos/pi-channels) ·
+[`pi-mnemopi`](https://www.npmjs.com/package/@linxiraos/pi-mnemopi) [![pi-mnemopi](https://img.shields.io/npm/v/@linxiraos/pi-mnemopi?label=%20&color=6D28D9)](https://www.npmjs.com/package/@linxiraos/pi-mnemopi) ·
+[`pi-natives`](https://www.npmjs.com/package/@linxiraos/pi-natives) [![pi-natives](https://img.shields.io/npm/v/@linxiraos/pi-natives?label=%20&color=6D28D9)](https://www.npmjs.com/package/@linxiraos/pi-natives) ·
+[`pi-stats`](https://www.npmjs.com/package/@linxiraos/pi-stats) [![pi-stats](https://img.shields.io/npm/v/@linxiraos/pi-stats?label=%20&color=6D28D9)](https://www.npmjs.com/package/@linxiraos/pi-stats) ·
+[`pi-tui`](https://www.npmjs.com/package/@linxiraos/pi-tui) [![pi-tui](https://img.shields.io/npm/v/@linxiraos/pi-tui?label=%20&color=6D28D9)](https://www.npmjs.com/package/@linxiraos/pi-tui) ·
+[`pi-utils`](https://www.npmjs.com/package/@linxiraos/pi-utils) [![pi-utils](https://img.shields.io/npm/v/@linxiraos/pi-utils?label=%20&color=6D28D9)](https://www.npmjs.com/package/@linxiraos/pi-utils) ·
+[`pi-wire`](https://www.npmjs.com/package/@linxiraos/pi-wire) [![pi-wire](https://img.shields.io/npm/v/@linxiraos/pi-wire?label=%20&color=6D28D9)](https://www.npmjs.com/package/@linxiraos/pi-wire) ·
+[`zeta-schema`](https://www.npmjs.com/package/@linxiraos/zeta-schema) [![zeta-schema](https://img.shields.io/npm/v/@linxiraos/zeta-schema?label=%20&color=6D28D9)](https://www.npmjs.com/package/@linxiraos/zeta-schema) ·
+[`zeta-compact`](https://www.npmjs.com/package/@linxiraos/zeta-compact) [![zeta-compact](https://img.shields.io/npm/v/@linxiraos/zeta-compact?label=%20&color=6D28D9)](https://www.npmjs.com/package/@linxiraos/zeta-compact)
+
+</details>
+
 ## What you get
 
 | Surface | What it is | Start with |

@@ -1389,9 +1389,9 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		return asyncEnabled ? bashSchemaWithAsyncNoPty : bashSchemaBaseNoPty;
 	}
 
-	/** Whether `pty: true` can get a terminal: only an interactive UI hosts one. */
+	/** Whether `pty: true` can get a terminal: only a host with a real custom view. */
 	get #ptyAvailable(): boolean {
-		return this.session.hasUI && $env.PI_NO_PTY !== "1";
+		return this.session.supportsCustomView === true && $env.PI_NO_PTY !== "1";
 	}
 	// Non-pty calls run alongside each other (the executor isolates overlapping
 	// runs on the same shell session); pty takes over the terminal UI and must

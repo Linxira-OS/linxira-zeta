@@ -35,6 +35,10 @@ export interface RequestHandoffOptions extends HandoffTarget {
 	cwd: string;
 	/** Budget for the replacement to answer its identity (default 30s). */
 	timeoutMs?: number;
+	/** Drain an active turn before swapping instead of refusing a busy host. */
+	waitForIdle?: boolean;
+	/** How long the old host may drain before answering busy (default 30m). */
+	waitTimeoutMs?: number;
 	/** Full argv of the replacement; defaults to this CLI + `serve` on the same ports. */
 	command?: string[];
 	fetchImpl?: typeof fetch;
@@ -75,6 +79,9 @@ function controlUrl(options: HandoffTarget): string {
 export async function requestBackendHandoff(options: RequestHandoffOptions): Promise<HandoffOutcome> {
 	const nonce = randomUUID();
 	const timeoutMs = Math.max(1_000, options.timeoutMs ?? 30_000);
+	const waitTimeoutMs = options.waitForIdle
+		? Math.min(Math.max(1_000, options.waitTimeoutMs ?? 30 * 60_000), 24 * 60 * 60_000)
+		: undefined;
 	const command = options.command ?? handoffCommandFor(options.identity);
 	const doFetch = options.fetchImpl ?? fetch;
 	let reply: { status?: unknown; reasons?: unknown; reason?: unknown };
@@ -82,8 +89,16 @@ export async function requestBackendHandoff(options: RequestHandoffOptions): Pro
 		const response = await doFetch(`${controlUrl(options)}/api/server/handoff`, {
 			method: "POST",
 			headers: { "content-type": "application/json", accept: "application/json" },
-			body: JSON.stringify({ nonce, command, cwd: options.cwd, timeoutMs }),
-			signal: AbortSignal.timeout(10_000),
+			body: JSON.stringify({
+				nonce,
+				command,
+				cwd: options.cwd,
+				timeoutMs,
+				...(waitTimeoutMs === undefined ? {} : { waitForIdle: true, waitTimeoutMs }),
+			}),
+			// A draining handoff intentionally holds this request until the active
+			// turn finishes; leave room for the replacement's identity probe too.
+			signal: AbortSignal.timeout(Math.max(10_000, (waitTimeoutMs ?? 0) + timeoutMs + 5_000)),
 		});
 		reply = (await response.json().catch(() => ({}))) as typeof reply;
 		if (response.status === 409) {

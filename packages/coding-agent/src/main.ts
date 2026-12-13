@@ -3313,6 +3313,10 @@ export async function runRootCommand(
 										identity: target.identity,
 										baseUrl: target.baseUrl,
 										cwd,
+										// Let a normal in-flight turn finish before replacing the
+										// host; a longer job gets the side-by-side path instead.
+										waitForIdle: true,
+										waitTimeoutMs: 5 * 60_000,
 									});
 									return outcome.status === "ready";
 								},

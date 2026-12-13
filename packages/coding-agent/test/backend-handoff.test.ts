@@ -74,6 +74,8 @@ describe("handoff protocol", () => {
 		const outcome = await requestBackendHandoff({
 			...target(),
 			cwd: process.cwd(),
+			waitForIdle: true,
+			waitTimeoutMs: 120_000,
 			fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
 				calls.push({ url: String(input), body: JSON.parse(String(init?.body)) });
 				return Response.json({ status: "ready", nonce: "x" });
@@ -85,6 +87,7 @@ describe("handoff protocol", () => {
 		expect(calls[0].url).toBe("http://127.0.0.1:53003/api/server/handoff");
 		const body = calls[0].body;
 		expect(body && typeof body === "object" && "nonce" in body ? typeof body.nonce : undefined).toBe("string");
+		expect(body).toMatchObject({ waitForIdle: true, waitTimeoutMs: 120_000 });
 		expect(outcome.status).toBe("ready");
 		if (outcome.status === "ready") expect(outcome.newIdentity?.pid).toBe(2000);
 	});

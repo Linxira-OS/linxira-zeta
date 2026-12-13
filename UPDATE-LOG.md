@@ -1,5 +1,13 @@
 # Zeta 更新日志
 
+## 下一版本（Unreleased）
+
+### Zeta 1.5.28
+
+- 修复 serve/attach 模式下 bash/terminal 工具在 Windows 新建 console/ConPTY 窗口并抢走焦点的问题：PTY 只允许由显式声明 `supportsCustomView` 的宿主创建，backend/attach 默认退化为管道。
+- 新版本 backend 会先停止接收新提示，等待当前 turn、dialog、队列和 subagent 完成，再刷新 transcript 并 handoff；超时则恢复接收并保留旧 host，不杀任务。超过自动等待窗口的长任务仍走 side-by-side。
+- IDE 与 Terminal 继续独立发布；本版只发布 Zeta Code，不 bump `@linxiraos/ide` 或 `zeta-terminal-v*`。
+
 ## [1.5.27] - 2026-12-12
 
 ### Zeta 1.5.27

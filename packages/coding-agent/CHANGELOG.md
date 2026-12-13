@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Fixed
+
+- Backend-attached bash and named services no longer create a local PTY when the host cannot draw a custom view; they run on pipes instead of flashing a Windows console or stealing focus ([ADR-0140](../../document/adr/0140-hosted-tools-require-explicit-custom-view.md)).
+- A newer backend drains the active turn, dialog, queue and subagents before handoff; a bounded timeout reopens admissions and keeps the old host instead of killing work ([ADR-0141](../../document/adr/0141-backend-upgrades-drain-active-work.md)).
+
 ## [1.5.27] - 2026-12-12
 
 ### Added

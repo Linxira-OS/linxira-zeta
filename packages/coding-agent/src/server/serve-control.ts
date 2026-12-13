@@ -62,6 +62,10 @@ export interface ServeHandoffRequest {
 	cwd?: string;
 	/** Budget for the replacement to answer its identity. */
 	timeoutMs?: number;
+	/** Drain active work instead of refusing a busy backend. */
+	waitForIdle?: boolean;
+	/** How long to keep draining before answering busy (default 30m, max 24h). */
+	waitTimeoutMs?: number;
 }
 
 export type ServeHandoffReply =
