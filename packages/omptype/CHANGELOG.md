@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+## [1.5.28] - 2026-12-13
+
+## [1.5.28] - 2026-12-13
+
 ### Fixed
 
 - Released with Zeta 1.5.28; no package-specific API change.
