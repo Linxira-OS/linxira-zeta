@@ -408,10 +408,11 @@ export class SelectorController {
 	showSettingsSelector(): void {
 		if (this.#focusOpenMenu("settings")) return;
 		const menu = this.#claimMenu("settings");
-		// Startup-deferred extensions bind first, so the todo backend row lists their backends.
-		const themes = this.ctx.session.hasPendingDeferredExtensions
-			? Promise.all([listThemes(), this.ctx.session.loadDeferredExtensions()]).then(([names]) => names)
-			: listThemes();
+		// Do not hold the settings overlay on extension discovery: themes are files,
+		// and the plugin page owns its own manager. Deferred extensions keep loading
+		// in the background so the todo backend row can update when they bind.
+		if (this.ctx.session.hasPendingDeferredExtensions) void this.ctx.session.loadDeferredExtensions();
+		const themes = listThemes();
 		// Runtime settings are owned by the serve instance that owns this session.
 		// An isolated/remote backend must not write through the default localhost port.
 		const runtimeBaseUrl = this.ctx.backendAttach?.client.baseUrl;
