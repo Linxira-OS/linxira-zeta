@@ -96,6 +96,7 @@
         "html-to-image": "^1.11.13",
         "immer": "^10.2.0",
         "jotai": "2.9.3",
+        "katex": "^0.16.47",
         "mermaid": "^11.17.2",
         "monaco-editor": "^0.55.1",
         "monaco-yaml": "^5.5.1",

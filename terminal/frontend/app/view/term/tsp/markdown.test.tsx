@@ -6,28 +6,48 @@ import { describe, expect, it } from "vitest";
 import { MarkdownView } from "./markdown";
 
 function render(text: string): string {
-    return renderToStaticMarkup(<MarkdownView text={text} />);
+    return renderToStaticMarkup(
+        <MarkdownView
+            text={text}
+            mermaid={{ label: "Mermaid diagram", loading: "Rendering diagram…", error: "Diagram failed." }}
+        />
+    );
 }
 
 describe("markdown inline math", () => {
-    it("renders $...$ as an escaped code fallback", () => {
+    it("renders $...$ with KaTeX", () => {
         const markup = render("Mass-energy: $E=mc^2$ is famous.");
-        expect(markup).toContain('<code class="tsp-md-code tsp-md-math">E=mc^2</code>');
+        expect(markup).toContain('class="tsp-math"');
+        expect(markup).toContain('class="katex"');
+        expect(markup).toContain(">E=mc^2</annotation>");
         expect(markup).toContain("Mass-energy:");
+        expect(markup).not.toContain("tsp-md-math");
     });
 
     it("escapes markup inside math instead of emitting HTML", () => {
         const markup = render("$<script>alert(1)</script>$");
-        expect(markup).toContain("tsp-md-math");
-        expect(markup).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+        expect(markup).toContain('class="tsp-math"');
         expect(markup).not.toContain("<script>");
     });
 
     it("leaves currency amounts and escaped dollars alone", () => {
         const markup = render("Cost is $5 and $10, or \\$20.");
-        expect(markup).not.toContain("tsp-md-math");
+        expect(markup).not.toContain("tsp-math");
         expect(markup).toContain("$5 and $10");
         expect(markup).toContain("$20");
+    });
+
+    it("does not emit trusted links from math", () => {
+        const markup = render("$\\href{javascript:alert(1)}{x}$");
+        expect(markup).not.toContain("href=\"javascript:");
+        expect(markup).not.toContain("<a ");
+    });
+
+    it("typesets math and latex fences as display math", () => {
+        const markup = render(["```math", "\\frac{1}{2}", "```", "", "```latex", "x^2", "```"].join("\n"));
+        expect((markup.match(/class="tsp-math tsp-math-display"/g) ?? []).length).toBe(2);
+        expect(markup).toContain('data-math="display"');
+        expect(markup).toContain("x^2");
     });
 });
 
@@ -148,12 +168,13 @@ describe("markdown nested list content", () => {
 });
 
 describe("markdown mermaid fences", () => {
-    it("falls back to a labeled code block without emitting SVG", () => {
+    it("keeps an escaped source fallback until the lazy renderer runs", () => {
         const markup = render(
             ["```mermaid", "graph TD", "  A-->B", "```", "", "```js", "const a = 1;", "```"].join("\n")
         );
         expect(markup).toContain('class="tsp-md-mermaid"');
         expect(markup).toContain('data-lang="mermaid"');
+        expect(markup).toContain('data-state="loading"');
         expect(markup).toContain("Mermaid diagram");
         expect(markup).toContain("graph TD");
         expect(markup).toContain('data-lang="js"');

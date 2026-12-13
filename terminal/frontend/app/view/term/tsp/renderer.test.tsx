@@ -1071,9 +1071,10 @@ describe("TspSurface fallback", () => {
 });
 
 describe("TspSurface math, tree, json, doc, shell and empty", () => {
-	it("renders math source in a semantic math region", () => {
+	it("typesets math in a semantic math region", () => {
 		const markup = render([node("m1", "math", { text: "E = mc^2", display: true })]);
 		expect(markup).toContain("tsp-math");
+		expect(markup).toContain("katex");
 		expect(markup).toContain('role="math"');
 		expect(markup).toContain('data-display="true"');
 		expect(markup).toContain("E = mc^2");
