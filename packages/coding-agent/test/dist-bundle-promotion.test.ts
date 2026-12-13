@@ -36,6 +36,8 @@ async function buildStagedBundle(stagingDir: string, payload: { text: string }):
 		plugins: [createJsonParsePlugin(0)],
 	});
 	if (!result.success) throw new AggregateError(result.logs, "staged bundle build failed");
+	// The real release builds both published entries; promotion requires both.
+	await Bun.write(path.join(stagingDir, "cli-standalone.js"), await Bun.file(path.join(stagingDir, "cli.js")).text());
 	return (await fs.readdir(stagingDir)).filter(name => name.endsWith(".zst"));
 }
 
