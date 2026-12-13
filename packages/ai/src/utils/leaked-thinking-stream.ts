@@ -126,7 +126,11 @@ export function wrapLeakedThinkingStream(
 					}
 					case "text_end": {
 						const block = event.partial.content[event.contentIndex];
-						projector?.textEnd(event.contentIndex, block?.type === "text" ? block.textSignature : undefined);
+						projector?.textEnd(
+							event.contentIndex,
+							event.content,
+							block?.type === "text" ? block.textSignature : undefined,
+						);
 						break;
 					}
 					case "thinking_delta": {
@@ -363,11 +367,22 @@ class LeakedThinkingProjector {
 	 * from it. Gemini signs a reply with an empty part after its last text chunk,
 	 * so the signature is absent while the reply's deltas stream.
 	 */
-	textEnd(srcIndex: number, signature: string | undefined): void {
-		if (signature === undefined) return;
-		if (this.#activeTextSourceIndex === srcIndex) this.#lastTextSignature = signature;
-		const projected = this.#textBlocksBySource.get(srcIndex);
-		if (projected) for (const block of projected) block.textSignature = signature;
+	textEnd(srcIndex: number, content: string, signature: string | undefined): void {
+		this.#syncFinalText(srcIndex, content, signature);
+		if (this.#activeTextSourceIndex === srcIndex) this.#closeTextSource();
+	}
+
+	/** Adopt a source block's terminal content/signature before closing it. */
+	#syncFinalText(srcIndex: number, content: string, signature: string | undefined): void {
+		if (signature !== undefined) {
+			// Gemini can sign a reply after its last text delta; sign every
+			// block projected from the same source.
+			if (this.#activeTextSourceIndex === srcIndex) this.#lastTextSignature = signature;
+			const projected = this.#textBlocksBySource.get(srcIndex);
+			if (projected) for (const block of projected) block.textSignature = signature;
+		}
+		const fedLength = this.#fedTextLengths.get(srcIndex) ?? 0;
+		if (content.length > fedLength) this.text(srcIndex, content.slice(fedLength), signature);
 	}
 
 	/** Forward a native tool call's start, releasing any held-back text first. */
@@ -442,7 +457,7 @@ class LeakedThinkingProjector {
 		for (let srcIndex = 0; srcIndex < message.content.length; srcIndex++) {
 			const block = message.content[srcIndex];
 			if (block?.type !== "text") continue;
-			this.textEnd(srcIndex, block.textSignature);
+			this.textEnd(srcIndex, block.text, block.textSignature);
 			const fedLength = this.#fedTextLengths.get(srcIndex) ?? 0;
 			if (block.text.length <= fedLength) continue;
 			if (this.#activeTextSourceIndex !== undefined && this.#activeTextSourceIndex !== srcIndex) {
@@ -571,6 +586,13 @@ class LeakedThinkingProjector {
 			this.#apply(events, this.#lastTextSignature, srcIndex);
 		}
 		this.#activeTextSourceIndex = undefined;
+	}
+
+	/** Flush a source text block's scanner, then close its projected text and thinking. */
+	#closeTextSource(): void {
+		this.#flushHealer();
+		this.#closeText();
+		this.#closeThinking();
 	}
 
 	#anchor(index: number, srcIndex: number): void {

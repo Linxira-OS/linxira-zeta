@@ -55,6 +55,30 @@ async function runWrapper(
 	return { events, result };
 }
 
+describe("leaked thinking text_end", () => {
+	it("closes the projected text block when the source block ends", async () => {
+		const inner = new AssistantMessageEventStream();
+		const out = wrapLeakedThinkingStream(inner);
+		const partial = msg({ content: [{ type: "text", text: "" }] });
+		inner.push({ type: "start", partial });
+		inner.push({ type: "text_start", contentIndex: 0, partial });
+		const block = partial.content[0] as TextContent;
+		block.text = "Alpha beta gamma delta.";
+		inner.push({ type: "text_delta", contentIndex: 0, delta: block.text, partial });
+		inner.push({ type: "text_end", contentIndex: 0, content: block.text, partial });
+
+		await Bun.sleep(0);
+		expect(out.queue.map(event => event.type)).toContain("text_end");
+		expect(out.queue.map(event => event.type)).not.toContain("done");
+
+		inner.push({ type: "done", reason: "stop", message: { ...partial, content: [...partial.content] } });
+		for await (const _event of out) {
+			// Drain.
+		}
+		expect((await out.result()).content).toEqual([{ type: "text", text: "Alpha beta gamma delta." }]);
+	});
+});
+
 function texts(message: AssistantMessage): string[] {
 	return message.content.filter((b): b is TextContent => b.type === "text").map(b => b.text);
 }
