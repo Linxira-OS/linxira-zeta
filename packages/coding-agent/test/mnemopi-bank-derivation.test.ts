@@ -179,3 +179,74 @@ describe("extendRecallWithLegacyBanks edge cases", () => {
 		expect(open).toEqual([]);
 	});
 });
+
+describe("extendRecallWithLegacyBanks with missing WAL sidecars (#21986)", () => {
+	// A bank copied/restored without its `-wal`/`-shm` still carries a WAL-mode header.
+	// SQLite cannot read it read-only without creating the sidecars again, so the probe
+	// must use an immutable snapshot instead of skipping (or mutating) the bank.
+	function createWalBankFixture(bank: string, metadataRows: readonly Record<string, unknown>[]): string {
+		const bankDir = path.join(banksDir, bank);
+		const dbPath = path.join(bankDir, "mnemopi.db");
+		fsSync.mkdirSync(bankDir, { recursive: true });
+		const db = new Database(dbPath, { create: true });
+		try {
+			db.exec("PRAGMA journal_mode = WAL");
+			db.exec(`
+				CREATE TABLE IF NOT EXISTS working_memory (
+					id TEXT PRIMARY KEY,
+					content TEXT,
+					metadata_json TEXT
+				)
+			`);
+			{
+				using insert = db.prepare("INSERT INTO working_memory (id, content, metadata_json) VALUES (?, ?, ?)");
+				for (const [index, meta] of metadataRows.entries()) {
+					insert.run(`row-${bank}-${index}`, "content", JSON.stringify(meta));
+				}
+			}
+			db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+		} finally {
+			db.close();
+		}
+		for (const suffix of ["-wal", "-shm"]) {
+			Bun.gc(true);
+			fsSync.rmSync(`${dbPath}${suffix}`, { force: true });
+		}
+		return dbPath;
+	}
+
+	it("recalls a WAL-mode bank with matching rows without recreating its sidecars", () => {
+		const cwd = path.join(rootDir.path(), "projects", "wal-matching");
+		const dbPath = createWalBankFixture("wal-matching-A", [{ cwd }]);
+		const extended = extendRecallWithLegacyBanks(["active-bank"], mainDbPath, cwd);
+		expect(extended).toContain("wal-matching-A");
+		// Reading the bank must not write lock files into the user's bank directory.
+		expect(fsSync.existsSync(`${dbPath}-wal`)).toBe(false);
+		expect(fsSync.existsSync(`${dbPath}-shm`)).toBe(false);
+	});
+
+	it("still excludes a WAL-mode bank that holds another cwd", () => {
+		const cwd = path.join(rootDir.path(), "projects", "wal-other");
+		createWalBankFixture("wal-other-B", [{ cwd: path.join(rootDir.path(), "projects", "elsewhere") }]);
+		const extended = extendRecallWithLegacyBanks(["active-bank"], mainDbPath, cwd);
+		expect(extended).not.toContain("wal-other-B");
+	});
+
+	it("still excludes an empty WAL-mode bank", () => {
+		const cwd = path.join(rootDir.path(), "projects", "wal-empty");
+		createWalBankFixture("wal-empty-C", []);
+		const extended = extendRecallWithLegacyBanks(["active-bank"], mainDbPath, cwd);
+		expect(extended).not.toContain("wal-empty-C");
+	});
+
+	it("recalls a matching bank when SQLite cannot create the missing sidecars", () => {
+		const cwd = path.join(rootDir.path(), "projects", "wal-blocked");
+		const dbPath = createWalBankFixture("wal-blocked-D", [{ cwd }]);
+		// Stands in for a read-only bank directory on every platform: the plain read-only
+		// open needs to create these files and fails with SQLITE_CANTOPEN instead.
+		fsSync.mkdirSync(`${dbPath}-wal`);
+		fsSync.mkdirSync(`${dbPath}-shm`);
+		const extended = extendRecallWithLegacyBanks(["active-bank"], mainDbPath, cwd);
+		expect(extended).toContain("wal-blocked-D");
+	});
+});

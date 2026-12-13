@@ -15,6 +15,7 @@ function createRuntime() {
 	const showError = vi.fn();
 	const showStatus = vi.fn();
 	const setText = vi.fn();
+	const reloadModelsConfigIfChanged = vi.fn(async () => false);
 	const settings = Settings.isolated();
 	return {
 		showModelSelector,
@@ -22,13 +23,18 @@ function createRuntime() {
 		showError,
 		setText,
 		settings,
+		reloadModelsConfigIfChanged,
 		runtime: {
 			ctx: {
 				composer: { setText } as unknown as InteractiveModeContext["composer"],
 				settings,
 				session: {
 					scopedModels: [],
-					modelRegistry: { getAll: () => MODELS, getAvailable: () => MODELS },
+					modelRegistry: {
+						getAll: () => MODELS,
+						getAvailable: () => MODELS,
+						reloadModelsConfigIfChanged,
+					},
 				},
 				showModelSelector,
 				switchSessionModel,
@@ -40,10 +46,22 @@ function createRuntime() {
 }
 
 describe("/model slash command", () => {
-	it("opens the model setup picker for role and thinking assignment", async () => {
+	it("opens the temporary model picker so one pick switches the session", async () => {
 		const harness = createRuntime();
 
 		const handled = await executeBuiltinSlashCommand("/model", harness.runtime);
+
+		expect(handled).toBe(true);
+		expect(harness.showModelSelector).toHaveBeenCalledWith({ temporaryOnly: true });
+		expect(harness.setText).toHaveBeenCalledWith("");
+	});
+});
+
+describe("/modelroles slash command", () => {
+	it("opens the role and thinking setup picker", async () => {
+		const harness = createRuntime();
+
+		const handled = await executeBuiltinSlashCommand("/modelroles", harness.runtime);
 
 		expect(handled).toBe(true);
 		expect(harness.showModelSelector.mock.calls).toEqual([[]]);

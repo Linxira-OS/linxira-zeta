@@ -223,6 +223,29 @@ describe("version coexistence", () => {
 		if (transport.kind === "backend") expect(transport.target.backend.identity.pid).toBe(44_444);
 	});
 
+	it("replaces an idle wrong-version host when the handoff declines", async () => {
+		const old = target({ version: "0.0.1" });
+		const fresh = target({ pid: 45_555, version: VERSION });
+		let discovered = 0;
+		let recovered = 0;
+		const transport = await resolveStartupTransport({} as never, [], {
+			interactive: true,
+			backendEnabled: true,
+			ensureHost: async () => {
+				throw new Error("must not start a side-by-side backend after recovery");
+			},
+			discoverAll: async () => (discovered++ === 0 ? [old] : [fresh]),
+			handoff: async () => false,
+			recoverHost: async ({ targets }) => {
+				recovered += 1;
+				return targets[0]?.identity.version === "0.0.1";
+			},
+		});
+		expect(recovered).toBe(1);
+		expect(transport.kind).toBe("backend");
+		if (transport.kind === "backend") expect(transport.target.backend.identity.pid).toBe(45_555);
+	});
+
 	it("an explicit --attach still fails closed on a wrong version", async () => {
 		await expect(
 			resolveStartupTransport({ attach: true } as never, [], {

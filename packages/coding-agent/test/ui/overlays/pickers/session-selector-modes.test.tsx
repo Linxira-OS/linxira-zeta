@@ -81,12 +81,16 @@ function badgesByPath(tree: Described): Map<string, string[]> {
 	return new Map(items.map(item => [item.id, (item.badges ?? []).map(badge => badge.text)]));
 }
 
-function modeFact(tree: Described): string | undefined {
+function kvFact(tree: Described, label: string): string | undefined {
 	const kv = tree.c?.find(child => child.k === "kv");
 	const items = (kv?.p?.items ?? []) as { k: { t: string }[]; v: string | { t: string }[] }[];
-	const item = items.find(entry => entry.k[0]?.t === "Mode");
+	const item = items.find(entry => entry.k[0]?.t === label);
 	if (!item) return undefined;
 	return typeof item.v === "string" ? item.v : item.v.map(span => span.t).join("");
+}
+
+function modeFact(tree: Described): string | undefined {
+	return kvFact(tree, "Mode");
 }
 
 async function settle(): Promise<void> {
@@ -119,9 +123,9 @@ describe("session picker mode badges", () => {
 	});
 
 	test("grouped project rows keep the primary badge", async () => {
-		const folder = [entry("local", { cwd: "/w/current", mode: "vibe" })];
+		const folder = [entry("local", { cwd: "/w/current", mode: "vibe", model: "anthropic/claude-opus-4-6" })];
 		const global = [
-			entry("local", { cwd: "/w/current", mode: "vibe" }),
+			entry("local", { cwd: "/w/current", mode: "vibe", model: "anthropic/claude-opus-4-6" }),
 			entry("team", { cwd: "/w/other", mode: "team" }),
 			entry("plain", { cwd: "/w/third", mode: "normal" }),
 		];
@@ -135,9 +139,16 @@ describe("session picker mode badges", () => {
 			expect(badges.get("/w/plain.jsonl")).toEqual(["Normal"]);
 			const screen = picker.screen();
 			expect(screen.some(row => row.includes("/w/current") && row.includes("[1]"))).toBe(true);
-			expect(screen.some(row => row.includes("local") && row.includes("Vibe"))).toBe(true);
-			expect(screen.some(row => row.includes("team") && row.includes("Team"))).toBe(true);
-			expect(screen.some(row => row.includes("plain") && row.includes("Normal"))).toBe(true);
+			for (const [title, mode] of [
+				["local", "Vibe"],
+				["team", "Team"],
+				["plain", "Normal"],
+			] as const) {
+				const line = screen.findIndex(row => row.includes(title));
+				expect(line).toBeGreaterThanOrEqual(0);
+				expect(screen[line + 1]).toContain(mode);
+				if (title === "local") expect(screen[line + 1]).toContain("anthropic/claude-opus-4-6");
+			}
 		} finally {
 			picker.dispose();
 		}
@@ -152,6 +163,15 @@ describe("session picker mode badges", () => {
 			const screen = picker.screen();
 			expect(screen.some(row => row.includes("Team") && row.includes("current"))).toBe(true);
 			expect(screen.some(row => row.includes("Normal"))).toBe(true);
+		} finally {
+			picker.dispose();
+		}
+	});
+
+	test("the preview names the model of the newest assistant reply", () => {
+		const picker = mount([entry("modeled", { model: "anthropic/claude-opus-4-6" })]);
+		try {
+			expect(kvFact(picker.picker(), "Model")).toBe("anthropic/claude-opus-4-6");
 		} finally {
 			picker.dispose();
 		}

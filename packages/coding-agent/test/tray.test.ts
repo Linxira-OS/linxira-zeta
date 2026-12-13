@@ -299,6 +299,14 @@ describe("tray items", () => {
 		]);
 	});
 
+	it("shows a live but idle worker as a finished card, not background work", () => {
+		const f = fixture();
+		f.sessions.push({ ...observed("Idle", "active"), activity: "idle" });
+		f.refs.push(ref("Idle", "idle"));
+		expect(cards(f)).toEqual(["agent:Idle:done"]);
+		expect(buildTrayItems(input(f), new TrayMemory()).quiet).toBe(true);
+	});
+
 	it("reads an agent being revived to be viewed as still finished, and its dot as it ended", () => {
 		const f = fixture();
 		const memory = new TrayMemory();

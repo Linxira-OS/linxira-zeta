@@ -21,7 +21,8 @@ import { parseModelString } from "../../config/model-selector";
 import { type BotSessionEntry, WebConfig } from "../../config/web-config";
 import { exportFromFile } from "../../export/html";
 import type { SessionEntry as RuntimeSessionEntry } from "../../session/session-entries";
-import { listAllSessions as listRuntimeSessions } from "../../session/session-listing";
+import { collapseSessionContinuations, listAllSessions as listRuntimeSessions } from "../../session/session-listing";
+import { isAttachReplicaPath } from "../../session/attach-replica-path";
 import { normalizeImMessageMetadata, normalizeImSwitchControlMetadata } from "../../session/session-im";
 import { normalizeSessionClient } from "../../session/session-client";
 import { parseSessionContent } from "../../session/session-loader";
@@ -192,7 +193,11 @@ function isTempCwd(cwd: string): boolean {
 async function loadAllSessions(): Promise<SessionInfo[]> {
 	// The runtime listing scans the full agent sessions dir (title-slot aware)
 	// with an mtime/size memoized cache, so no extra fallback scan is needed.
-	const runtimeSessions = await listRuntimeSessions();
+	// A client's attach mirror is a recovery copy, not a conversation: listing it
+	// would show one session twice and let a new attach auto-select the mirror.
+	const runtimeSessions = collapseSessionContinuations(
+		(await listRuntimeSessions()).filter(session => !isAttachReplicaPath(session.path)),
+	);
 
 	const pathToId = new Map<string, string>();
 	for (const s of runtimeSessions) {
@@ -242,6 +247,9 @@ async function loadAllSessions(): Promise<SessionInfo[]> {
 			modified: s.modified instanceof Date ? s.modified.toISOString() : String(s.modified),
 			messageCount: s.messageCount,
 			firstMessage: s.firstMessage || "(no messages)",
+			size: s.size,
+			...(s.continuationCount ? { continuationCount: s.continuationCount } : {}),
+			...(s.model ? { model: s.model } : {}),
 			parentSessionId: s.parentSessionPath ? pathToId.get(sessionPathKey(s.parentSessionPath)) : undefined,
 			projectRoot: project?.projectRoot ?? s.cwd,
 			// The branch recorded when the session was created wins: after a

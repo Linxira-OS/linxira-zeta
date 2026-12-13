@@ -1452,6 +1452,8 @@ export function createGatewayUiContext(
 		// `cancelled: true` — treat that as user cancellation, not a timeout,
 		// so the ask tool reports "cancelled by the user" instead of aborting.
 		timeoutStartsOnPresentation: false,
+		// `custom()` throws below; a tool must not create a PTY it cannot show.
+		supportsCustomView: false,
 		rerenderMessage: () => {},
 		// The gateway streams transcript updates itself; extension-driven refreshes are a no-op.
 		refreshTranscript: () => {},

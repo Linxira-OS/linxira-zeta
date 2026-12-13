@@ -12,6 +12,7 @@
  * session while forwarding prompts and control actions over the gateway.
  */
 
+import * as fsSync from "node:fs";
 import * as fs from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import * as path from "node:path";
@@ -22,6 +23,7 @@ import { toReasoningEffort } from "../thinking";
 import type { ExtensionAskDialogQuestion } from "../extensibility/extensions/types";
 import type { InteractiveModeContext } from "../modes/types";
 import { mintSessionId } from "../session/session-manager";
+import { visitEntriesFromFile } from "../session/session-loader";
 import {
 	CURRENT_SESSION_VERSION,
 	type SessionEntry,
@@ -46,6 +48,40 @@ type PlanApproveMode = "preserve" | "compact" | "fresh" | "cancel";
 
 interface PendingDialog {
 	abort: AbortController;
+}
+
+/** A tool-call block as the web gateway projects it (runtime fields dropped). */
+interface ProjectedToolCallBlock {
+	toolCallId?: string;
+	toolName?: string;
+	input?: Readonly<Record<string, unknown>>;
+	id?: string;
+	name?: string;
+	arguments?: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * The gateway's conversation DTO rewrites runtime tool calls to the web shape
+ * (`toolCallId`/`toolName`/`input`). A replica is a native session, so restore
+ * the runtime fields; otherwise `buildSessionContext` cannot pair the call
+ * with its `toolResult` and the whole history renders as elided calls.
+ */
+function normalizeAttachToolCalls(message: AgentMessage): AgentMessage {
+	if (message.role !== "assistant") return message;
+	let changed = false;
+	const content = message.content.map(block => {
+		if (block.type !== "toolCall") return block;
+		if (typeof block.id === "string" && typeof block.name === "string") return block;
+		const projected = block as unknown as ProjectedToolCallBlock;
+		changed = true;
+		return {
+			type: "toolCall" as const,
+			id: projected.toolCallId ?? projected.id ?? "",
+			name: projected.toolName ?? projected.name ?? "",
+			arguments: projected.input ?? projected.arguments ?? {},
+		};
+	});
+	return changed ? { ...message, content } : message;
 }
 
 /** Whether a replicated entry can change the todo projection. */
@@ -123,6 +159,12 @@ export interface BackendAttachJoinOptions {
 	 * `/resume` can recover them.
 	 */
 	replicaDir?: string;
+	/**
+	 * Called after the stream has been down long enough that a restart is more
+	 * likely than a transient drop. Returns true when a host now answers the
+	 * same address; the normal reconnect loop then resumes.
+	 */
+	recoverHost?: () => Promise<boolean>;
 }
 
 /**
@@ -138,6 +180,8 @@ export class BackendAttachLink {
 	#closed = false;
 	#joined = false;
 	#switching = false;
+	/** Bumped on every attach/re-attach; a delayed snapshot from an older generation is discarded. */
+	#sessionGeneration = 0;
 	#sessionId = "";
 	#knownEntryIds = new Set<string>();
 	#pendingDialogs = new Map<string, PendingDialog>();
@@ -174,6 +218,10 @@ export class BackendAttachLink {
 	#queue: { steering: string[]; followUp: string[]; liveSteered: number } | undefined;
 	/** Roster tail; aborted with the attach socket. */
 	#subagentAbort: AbortController | undefined;
+	/** Completion of the roster tail; awaited before a new session's roster starts. */
+	#subagentTask: Promise<void> | undefined;
+	/** Backend canonical transcript path, when the gateway reported one. */
+	#canonicalSessionPath: string | undefined;
 	/** Backoff state for an unexpected stream drop (backend restart included). */
 	#reconnectTimer: NodeJS.Timeout | undefined;
 	#reconnectAttempts = 0;
@@ -187,10 +235,13 @@ export class BackendAttachLink {
 		this.client = new BackendClient(target.backend.baseUrl, attachClientFetch);
 		this.#replicaDir = options.replicaDir ?? path.join(getConfigRootDir(), "backend");
 		this.#replicaDirExplicit = options.replicaDir !== undefined;
+		this.#recoverHost = options.recoverHost;
 	}
 
 	readonly #replicaDir: string;
 	readonly #replicaDirExplicit: boolean;
+	readonly #recoverHost: (() => Promise<boolean>) | undefined;
+	#recovering = false;
 
 	get sessionId(): string {
 		return this.#sessionId;
@@ -214,6 +265,11 @@ export class BackendAttachLink {
 		return this.#joined && !this.#closed;
 	}
 
+	/** The backend's canonical transcript path; the Agent Hub scopes its roster by this, not the replica. */
+	get canonicalSessionPath(): string | undefined {
+		return this.#canonicalSessionPath;
+	}
+
 	get switching(): boolean {
 		return this.#switching;
 	}
@@ -223,9 +279,39 @@ export class BackendAttachLink {
 		return this.#streaming;
 	}
 
+	/**
+	 * (Re)start the backend roster tail for `sessionId`. A reconnect or resync
+	 * must re-open this stream too: its snapshot is the only source that
+	 * re-registers rows and retires stale observer sessions.
+	 */
+	async #restartSubagentMirror(sessionId: string): Promise<void> {
+		this.#subagentAbort?.abort();
+		this.#subagentAbort = undefined;
+		await this.#subagentTask?.catch(() => undefined);
+		this.#subagentTask = undefined;
+		this.#ctx.resetObserverRegistry();
+		const abort = new AbortController();
+		this.#subagentAbort = abort;
+		this.#subagentTask = mirrorSubagents({
+			client: this.client,
+			sessionId,
+			eventBus: this.#ctx.eventBus,
+			subagentEventBus: this.#ctx.subagentEventBus,
+			signal: abort.signal,
+		});
+	}
+
 	/** Resolve/create the backend session, mirror it, and start the event stream. */
 	async join(): Promise<void> {
 		if (this.#joined) return;
+
+		// A switch/rejoin must retire the previous session's roster before the
+		// new snapshot arrives. Its terminal rows would otherwise stay in the
+		// process-global registry and the HUD/hub would mix two sessions.
+		this.#subagentAbort?.abort();
+		this.#subagentAbort = undefined;
+		await this.#subagentTask?.catch(() => undefined);
+		this.#subagentTask = undefined;
 
 		const cwd = this.#ctx.sessionManager.getCwd();
 		const branch = workspaceBranch(cwd);
@@ -271,6 +357,7 @@ export class BackendAttachLink {
 		// The replica's tracker can already hold the backend's todo state while
 		// the HUD projection still holds the previous view. Attach must refresh
 		// both, not only the switching path.
+		this.#ctx.session.syncTodoPhasesFromBranch?.();
 		await this.#ctx.reloadTodos();
 		if (this.#closed) {
 			await events.return(undefined);
@@ -281,14 +368,7 @@ export class BackendAttachLink {
 		// The Agent Hub reads the local observer bus. Tail the backend roster and
 		// re-emit its frames there, so /agents, /hub, the subagent HUD and the
 		// running badge all describe the backend session rather than the replica.
-		this.#subagentAbort = new AbortController();
-		void mirrorSubagents({
-			client: this.client,
-			sessionId,
-			eventBus: this.#ctx.eventBus,
-			subagentEventBus: this.#ctx.subagentEventBus,
-			signal: this.#subagentAbort.signal,
-		});
+		await this.#restartSubagentMirror(sessionId);
 		this.#joined = true;
 		this.#ctx.backendAttach = this;
 		// Pick up state that is not part of the transcript snapshot (an active
@@ -720,6 +800,7 @@ export class BackendAttachLink {
 
 	async #switchAttachment(sessionId: string): Promise<void> {
 		await this.detach();
+		this.#sessionGeneration += 1;
 		this.#closed = false;
 		this.#joined = false;
 		this.#abort = new AbortController();
@@ -757,6 +838,8 @@ export class BackendAttachLink {
 		this.#reconnectNoticeShown = false;
 		this.#subagentAbort?.abort();
 		this.#subagentAbort = undefined;
+		await this.#subagentTask?.catch(() => undefined);
+		this.#subagentTask = undefined;
 		for (const dialog of this.#pendingDialogs.values()) dialog.abort.abort();
 		this.#pendingDialogs.clear();
 		await this.#applyChain.catch(() => undefined);
@@ -764,7 +847,10 @@ export class BackendAttachLink {
 		this.#replicaLease?.();
 		this.#replicaLease = undefined;
 		this.#ctx.setGuidedGoalInterviewActive?.(false);
-		if (!this.#switching) this.#ctx.backendAttach = undefined;
+		if (!this.#switching) {
+			this.#ctx.backendAttach = undefined;
+			this.#canonicalSessionPath = undefined;
+		}
 		this.#queue = undefined;
 		this.#ctx.backendQueue = undefined;
 		this.#ctx.updatePendingMessagesDisplay();
@@ -778,14 +864,76 @@ export class BackendAttachLink {
 		// dir; leave it on disk (same contract as a collab replica).
 	}
 
+	/**
+	 * Seed a replica from the backend's canonical journal when it is on this
+	 * machine. The gateway's `context` is a compaction window in web-DTO shapes;
+	 * copying the journal preserves the full tree, compaction entries and the
+	 * runtime tool-call fields the local transcript reader pairs on.
+	 */
+	async #seedReplicaFromFile(sourcePath: string, header: SessionHeader, tempPath: string): Promise<boolean> {
+		let fd: number | undefined;
+		let buffer = "";
+		try {
+			const out = fsSync.openSync(tempPath, "w");
+			fd = out;
+			// Batch writes: a large canonical journal has tens of thousands of
+			// entries, and one synchronous syscall per entry stalls the UI during
+			// attach. The buffer bounds memory while keeping the seed I/O local.
+			const flush = (): void => {
+				if (buffer.length === 0) return;
+				fsSync.writeSync(out, buffer);
+				buffer = "";
+			};
+			buffer = `${JSON.stringify(header)}\n`;
+			await visitEntriesFromFile(sourcePath, entry => {
+				if (entry.type === "session") return;
+				if ("id" in entry && typeof entry.id === "string") this.#knownEntryIds.add(entry.id);
+				buffer += `${JSON.stringify(entry)}\n`;
+				if (buffer.length >= 1_048_576) flush();
+			});
+			flush();
+			return true;
+		} catch (error) {
+			logger.warn("attach replica journal seed failed; using projected context", {
+				path: sourcePath,
+				error: String(error),
+			});
+			return false;
+		} finally {
+			if (fd !== undefined) fsSync.closeSync(fd);
+		}
+	}
+
 	async #activateReplica(detail: BackendSessionDetail): Promise<void> {
 		const now = new Date().toISOString();
-		const entries: SessionEntry[] = [];
-		let parentId: string | null = null;
 		const messages = detail.context?.messages ?? [];
 		const entryIds = detail.context?.entryIds ?? [];
+		const backendCwd = detail.info?.cwd || this.#ctx.sessionManager.getCwd();
+		const backendPath = (detail.filePath ?? detail.info?.path) || undefined;
+		this.#canonicalSessionPath = backendPath;
+		// A loopback backend writes the canonical transcript into the same
+		// sessions tree. Do not require the file to exist yet: `resolveSession`
+		// can return the id before the first save, and the old check then put the
+		// mirror in the picker's scan, leaving two rows for one conversation
+		// after the canonical file appeared.
+		const canonicalLocal =
+			backendIsLoopback(this.#target.backend.baseUrl) &&
+			backendPath !== undefined &&
+			// The file is intentionally absent at first attach; resolve through
+			// the deepest existing ancestor so a symlinked sessions root compares
+			// equal before and after the first save.
+			pathIsWithin(getSessionsDir(), backendPath, { throughMissing: true });
+		const replicaDir =
+			this.#replicaDirExplicit || canonicalLocal
+				? this.#replicaDir
+				: computeDefaultSessionDir(backendCwd, new FileSessionStorage());
+
+		// Fallback: the gateway's compaction-window projection. Tool calls are
+		// converted back to the runtime shape so results still pair locally.
+		const entries: SessionEntry[] = [];
+		let parentId: string | null = null;
 		for (let index = 0; index < messages.length; index++) {
-			const message = messages[index] as AgentMessage;
+			const message = normalizeAttachToolCalls(messages[index] as AgentMessage);
 			const id = entryIds[index] ?? mintSessionId();
 			const entry: SessionMessageEntry = {
 				type: "message",
@@ -800,26 +948,6 @@ export class BackendAttachLink {
 		}
 
 		const snapshot = detail.context?.messages?.length ?? 0;
-		// A loopback backend whose transcript already lives under this client's
-		// standard sessions root is the canonical local record: `/resume` already
-		// finds that file, so the live mirror stays outside the picker's scan.
-		// Any other backend (remote host, different store) gets its mirror in the
-		// standard sessions tree, so `/resume` can recover the conversation after
-		// a disconnect instead of only finding a hidden backend/ file.
-		const backendCwd = detail.info?.cwd || this.#ctx.sessionManager.getCwd();
-		const backendPath = (detail.filePath ?? detail.info?.path) || undefined;
-		const canonicalLocal =
-			backendIsLoopback(this.#target.backend.baseUrl) &&
-			backendPath !== undefined &&
-			pathIsWithin(getSessionsDir(), backendPath) &&
-			(await fs.access(backendPath).then(
-				() => true,
-				() => false,
-			));
-		const replicaDir =
-			this.#replicaDirExplicit || canonicalLocal
-				? this.#replicaDir
-				: computeDefaultSessionDir(backendCwd, new FileSessionStorage());
 		await fs.mkdir(replicaDir, { recursive: true });
 		const header: SessionHeader = {
 			type: "session",
@@ -843,10 +971,15 @@ export class BackendAttachLink {
 			ATTACH_ACTIVE_REPLICA_IDS.delete(header.id);
 			lease();
 		};
-		const body = [header, ...entries].map(entry => JSON.stringify(entry)).join("\n");
 		const tempPath = `${replicaPath}.${mintSessionId()}.tmp`;
 		try {
-			await Bun.write(tempPath, `${body}\n`);
+			const seeded =
+				canonicalLocal && backendPath !== undefined
+					? await this.#seedReplicaFromFile(backendPath, header, tempPath)
+					: false;
+			if (!seeded) {
+				await Bun.write(tempPath, `${[header, ...entries].map(entry => JSON.stringify(entry)).join("\n")}\n`);
+			}
 			await fs.rename(tempPath, replicaPath);
 		} catch (error) {
 			await fs.unlink(tempPath).catch(() => undefined);
@@ -883,7 +1016,7 @@ export class BackendAttachLink {
 			const standardMirrorDir = computeDefaultSessionDir(backendCwd, new FileSessionStorage());
 			await this.#sweepStaleReplicas(standardMirrorDir, "");
 		}
-		this.#applyContextState(detail);
+		await this.#applyContextState(detail);
 		// The replica holds only the latest compaction's context window, not one
 		// entry per historical compaction; keep the backend's count for `1M ×N`.
 		this.#ctx.sessionManager.setCompactionCountOverride(detail.context?.compactionCount);
@@ -939,8 +1072,23 @@ export class BackendAttachLink {
 		}
 	}
 
+	/**
+	 * The backend's catalog is authoritative. A model added to `models.yml`
+	 * after this client started must be reloaded before a backend state shows
+	 * it, or the replica silently keeps the previous model and `/model` lists
+	 * stale providers.
+	 */
+	async #findBackendModel(session: InteractiveModeContext["session"], provider: string, modelId: string) {
+		let model = session.modelRegistry.find(provider, modelId);
+		if (!model) {
+			await session.modelRegistry.reloadModelsConfigIfChanged();
+			model = session.modelRegistry.find(provider, modelId);
+		}
+		return model;
+	}
+
 	/** Mirror model/thinking state without writing local session entries. */
-	#applyContextState(detail: BackendSessionDetail): void {
+	async #applyContextState(detail: BackendSessionDetail): Promise<void> {
 		const session = this.#ctx.session;
 		// An empty backend session (created by ensure_session but without its
 		// first save) reports `model: {}`; a truthiness-only check would call
@@ -950,7 +1098,7 @@ export class BackendAttachLink {
 		const provider = contextModel?.provider;
 		const modelId = contextModel?.modelId;
 		if (typeof provider === "string" && provider.length > 0 && typeof modelId === "string" && modelId.length > 0) {
-			const model = session.modelRegistry.find(provider, modelId);
+			const model = await this.#findBackendModel(session, provider, modelId);
 			if (
 				model &&
 				(session.agent.state.model?.id !== model.id || session.agent.state.model?.provider !== model.provider)
@@ -960,7 +1108,7 @@ export class BackendAttachLink {
 		}
 		const thinkingLevel = detail.context?.thinkingLevel;
 		if (thinkingLevel) {
-			session.agent.setThinkingLevel(toReasoningEffort(thinkingLevel as never));
+			session.restoreThinkingLevel(toReasoningEffort(thinkingLevel as never));
 		}
 	}
 
@@ -1058,6 +1206,8 @@ export class BackendAttachLink {
 			this.#reconnectAttempts = 0;
 			await this.#connectWire(this.#sessionId);
 			if (signal.aborted) return;
+			await this.#restartSubagentMirror(this.#sessionId);
+			if (signal.aborted) return;
 			// Resume the stream first so transitions that happen during the
 			// snapshot request are queued, not lost; the revision guard keeps a
 			// late snapshot from overwriting them.
@@ -1075,7 +1225,27 @@ export class BackendAttachLink {
 			if (signal.aborted) return;
 			this.#reconnectAttempts += 1;
 			logger.debug("backend attach reconnect failed", { error: String(error) });
+			// A backend that died and did not come back needs a replacement, not
+			// an infinite retry against a closed port. Try once per outage after
+			// a short grace period; reconnect continues while it runs.
+			if (this.#reconnectAttempts === 3) void this.#attemptHostRecovery();
 			this.#scheduleReconnect();
+		}
+	}
+
+	async #attemptHostRecovery(): Promise<void> {
+		if (this.#closed || this.#recovering || !this.#recoverHost) return;
+		this.#recovering = true;
+		try {
+			const recovered = await this.#recoverHost();
+			if (recovered && !this.#closed) {
+				this.#reconnectAttempts = 0;
+				this.#scheduleReconnect();
+			}
+		} catch (error) {
+			logger.debug("backend attach host recovery failed", { error: String(error) });
+		} finally {
+			this.#recovering = false;
 		}
 	}
 
@@ -1123,6 +1293,7 @@ export class BackendAttachLink {
 			if (this.#closed) return;
 			this.#ctx.clearTransientSessionUi();
 			this.#ctx.resetObserverRegistry();
+			await this.#restartSubagentMirror(this.#sessionId);
 			this.#ctx.statusLine.refresh();
 			await this.#ctx.renderInitialMessages({ clearTerminalHistory: true });
 			await this.#ctx.reloadTodos();
@@ -1202,7 +1373,12 @@ export class BackendAttachLink {
 						await this.#ctx.eventController.dispatchSessionEvent({ type: "message_start", message } as never);
 					}
 				}
-				if (isTodoSessionEntry(sessionEntry)) await this.#ctx.reloadTodos();
+				if (isTodoSessionEntry(sessionEntry)) {
+					// `ingestReplicatedEntry` records the branch entry but does not
+					// advance the replica's TodoTracker; re-read it before painting.
+					this.#ctx.session.syncTodoPhasesFromBranch?.();
+					await this.#ctx.reloadTodos();
+				}
 				return;
 			}
 			case "extension_ui_request":
@@ -1478,6 +1654,7 @@ export class BackendAttachLink {
 	}
 
 	async #refreshStateOnce(): Promise<void> {
+		const generation = this.#sessionGeneration;
 		const loopSeq = this.#loopStateSeq;
 		const stateRevision = this.#stateRevision;
 		try {
@@ -1495,7 +1672,7 @@ export class BackendAttachLink {
 				autoRetryEnabled?: unknown;
 				compactionCount?: unknown;
 			};
-			if (this.#closed) return;
+			if (this.#closed || generation !== this.#sessionGeneration) return;
 			// Any state-bearing push that landed while the request was in flight
 			// is newer than this snapshot: discard it and run one more pass
 			// rather than presenting a partially stale state as live.
@@ -1507,14 +1684,14 @@ export class BackendAttachLink {
 			const session = this.#ctx.session;
 			const modelState = state.model;
 			if (modelState?.provider && modelState.modelId) {
-				const model = session.modelRegistry.find(modelState.provider, modelState.modelId);
+				const model = await this.#findBackendModel(session, modelState.provider, modelState.modelId);
 				const current = session.agent.state.model;
 				if (model && (current?.id !== model.id || current?.provider !== model.provider)) {
 					session.agent.setModel(model);
 				}
 			}
 			if (typeof state.thinkingLevel === "string") {
-				session.agent.setThinkingLevel(toReasoningEffort(state.thinkingLevel as never));
+				session.restoreThinkingLevel(toReasoningEffort(state.thinkingLevel as never));
 			}
 			// `get_state` names the todo mirror `todos`; accept the legacy
 			// `todoPhases` spelling too, then repaint the HUD from either.

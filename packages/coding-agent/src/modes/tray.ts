@@ -221,11 +221,14 @@ function registryRunning(input: TrayInput, ref: AgentRecordLike | undefined): bo
 /** The card state an agent's observer session and registry ref add up to; undefined when it gets no card of that kind. */
 function agentStatus(session: ObservableSession | undefined, running: boolean): TspTrayStatus | undefined {
 	const pending = session?.status === "active" && session.progress?.status === "pending";
+	const activity = session?.activity ?? "running";
 	// The registry also hears agents a message woke or revived, which the observer never sees start.
 	if (running) return pending ? "queued" : "running";
 	switch (session?.status) {
 		case "active":
-			return pending ? "queued" : "running";
+			// A live but idle/parked worker is settled for the tray: it has no
+			// turn in flight and must not keep counting as background work.
+			return activity === "running" ? (pending ? "queued" : "running") : "done";
 		case "completed":
 			return "done";
 		case "failed":

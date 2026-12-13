@@ -12,6 +12,7 @@
  * has seen start, so a terminal row is emitted once and then left alone.
  */
 
+import { AgentRegistry, type AgentRegistryApi } from "../registry/agent-registry";
 import type { AgentStatus } from "../registry/agent-hub-types";
 import { TASK_SUBAGENT_LIFECYCLE_CHANNEL, TASK_SUBAGENT_PROGRESS_CHANNEL } from "../task/session-observer-registry";
 import type { AgentProgress, AgentSource } from "../task/task-details";
@@ -27,6 +28,8 @@ export interface BackendSubagentRow {
 	kind?: "sub" | "advisor";
 	status: AgentStatus;
 	taskStatus?: AgentProgress["status"];
+	parentId?: string | null;
+	depth?: number;
 	index?: number;
 	agent?: string;
 	agentSource?: string;
@@ -34,8 +37,16 @@ export interface BackendSubagentRow {
 	task?: string;
 	assignment?: string;
 	sessionFile?: string | null;
+	/** Registry row with no live session (finished and pruned). */
+	persisted?: boolean;
 	detached?: boolean;
 	parentToolCallId?: string;
+	createdAt?: number;
+	lastActivity?: number;
+	activity?: string;
+	lifecycle?: { responseAt?: number; acceptedAt?: number; terminalAt?: number };
+	/** Accepted-but-still-running leak the backend flags for a finished run. */
+	staleAcceptedRun?: boolean;
 	progress?: Partial<AgentProgress> & {
 		lastIntent?: string;
 		currentTool?: string;
@@ -74,15 +85,27 @@ function agentSource(value: string | undefined): AgentSource {
 
 /** Registry status → observer lifecycle status. */
 export function lifecycleStatus(
-	row: Pick<BackendSubagentRow, "status" | "taskStatus">,
+	row: Pick<BackendSubagentRow, "status" | "taskStatus" | "persisted" | "lifecycle" | "staleAcceptedRun">,
 ): SubagentLifecyclePayload["status"] {
+	// The task record is authoritative for a terminal outcome; the roster
+	// status only says where the worker sits between turns (`idle`/`parked`).
+	// Checking idle/parked first reported every finished parked agent as
+	// "started", so the HUD counted them as running forever.
 	if (row.taskStatus === "aborted" || row.status === "aborted") return "aborted";
 	if (row.taskStatus === "failed") return "failed";
+	if (row.taskStatus === "completed") return "completed";
+	// The registry's terminal stamp survives the later idle/parked status frame;
+	// without reading it, that frame resurrects a finished row as "started" and
+	// the running HUD keeps the agent until the session is parked for good.
+	if (row.staleAcceptedRun === true) return "completed";
+	if (row.lifecycle?.terminalAt !== undefined && row.status !== "running") return "completed";
+	// A pruned registry row has no live session to run another turn: its idle
+	// or parked status is the tombstone of a finished run, not activity.
+	if (row.persisted === true && (row.status === "idle" || row.status === "parked")) return "completed";
 	// A live worker with an idle/parked last turn is still a listed subagent;
 	// only an actually terminal row disappears.
-	if (row.status === "idle" || row.status === "parked") return "started";
-	if (row.taskStatus === "completed") return "completed";
-	if (row.status === "running" || row.taskStatus === "pending" || row.taskStatus === "running") return "started";
+	if (row.status === "running" || row.status === "idle" || row.status === "parked") return "started";
+	if (row.taskStatus === "pending" || row.taskStatus === "running") return "started";
 	return "completed";
 }
 
@@ -145,12 +168,65 @@ export function progressFromRow(row: BackendSubagentRow): SubagentProgressPayloa
 	};
 }
 
+/**
+ * Mirror one backend roster row into the process-global agent registry. The
+ * Agent Hub lists registry refs, not observer sessions, so a video of the
+ * roster is not enough: without this, the HUD shows agents while the hub says
+ * "No agents in this session". `register` mints a generation on first sight;
+ * later frames only update status/activity so a progress snapshot cannot reset
+ * a live run.
+ */
+function syncRegistryRow(registry: AgentRegistryApi | undefined, row: BackendSubagentRow): void {
+	if (!registry) return;
+	const id = row.id;
+	const existing = registry.get(id);
+	// Never mutate a local ref that happens to share an id; mirror-owned refs
+	// carry the backend transcript path from their first frame.
+	if (existing && row.sessionFile != null && existing.sessionFile !== row.sessionFile) return;
+	const status = row.staleAcceptedRun === true && row.status === "running" ? "idle" : row.status;
+	if (!existing) {
+		registry.register({
+			id,
+			displayName: row.displayName ?? row.agent ?? id,
+			kind: row.kind ?? "sub",
+			...(row.parentId ? { parentId: row.parentId } : {}),
+			status,
+			session: null,
+			sessionFile: row.sessionFile ?? null,
+			...(row.createdAt !== undefined ? { createdAt: row.createdAt } : {}),
+			...(row.lastActivity !== undefined ? { lastActivity: row.lastActivity } : {}),
+			...(row.activity || row.progress?.currentTool
+				? { activity: row.activity ?? row.progress?.currentTool ?? "" }
+				: {}),
+		});
+		return;
+	}
+	if (existing.status !== status) registry.setStatus(id, status);
+	const activity = row.activity ?? row.progress?.currentTool;
+	if (activity) registry.setActivity(id, activity);
+}
+
+/** Drop the refs this mirror owns; used when its stream closes or a session is left. */
+function releaseRegistryRows(
+	registry: AgentRegistryApi | undefined,
+	known: ReadonlyMap<string, BackendSubagentRow>,
+): void {
+	if (!registry) return;
+	for (const [id, row] of known) {
+		const ref = registry.get(id);
+		// A local ref with the same id is not ours to delete.
+		if (!ref || (row.sessionFile != null && ref.sessionFile !== row.sessionFile)) continue;
+		registry.unregister(id, ref);
+	}
+}
+
 /** Feed one parsed SSE frame into the local observer buses. */
 export function applySubagentFrame(
 	frame: MirrorFrame,
 	eventBus: EventBus | undefined,
 	subagentEventBus: EventBus | undefined,
 	known: Map<string, BackendSubagentRow>,
+	registry: AgentRegistryApi | undefined = AgentRegistry.global(),
 ): void {
 	switch (frame.type) {
 		case "subagent_snapshot": {
@@ -158,10 +234,21 @@ export function applySubagentFrame(
 			const seen = new Set<string>();
 			for (const row of rows) {
 				seen.add(row.id);
+				const previous = known.get(row.id);
 				known.set(row.id, row);
-				if (lifecycleStatus(row) === "started") {
-					emitSubagentFrame(eventBus, subagentEventBus, TASK_SUBAGENT_LIFECYCLE_CHANNEL, lifecycleFromRow(row));
+				syncRegistryRow(registry, row);
+				const status = lifecycleStatus(row);
+				if (status !== "started") {
+					// Retire a row that was previously live, but never resurrect a
+					// terminal one: the registry's progress handler creates unseen
+					// ids as active, so progress frames for finished rows must not
+					// be emitted.
+					if (previous && lifecycleStatus(previous) === "started") {
+						emitSubagentFrame(eventBus, subagentEventBus, TASK_SUBAGENT_LIFECYCLE_CHANNEL, lifecycleFromRow(row));
+					}
+					continue;
 				}
+				emitSubagentFrame(eventBus, subagentEventBus, TASK_SUBAGENT_LIFECYCLE_CHANNEL, lifecycleFromRow(row));
 				const progress = progressFromRow(row);
 				if (progress) {
 					emitSubagentFrame(eventBus, subagentEventBus, TASK_SUBAGENT_PROGRESS_CHANNEL, progress);
@@ -178,6 +265,8 @@ export function applySubagentFrame(
 					});
 				}
 				known.delete(id);
+				const ref = registry?.get(id);
+				if (ref) registry?.unregister(id, ref);
 			}
 			return;
 		}
@@ -207,6 +296,7 @@ export function applySubagentFrame(
 			const row = frame.subagent;
 			const previous = known.get(row.id);
 			known.set(row.id, row);
+			syncRegistryRow(registry, row);
 			// Status is the authoritative row state; emit a lifecycle transition
 			// only when it changed, so repeated snapshots do not restart rows.
 			if (!previous || lifecycleStatus(row) !== lifecycleStatus(previous)) {
@@ -217,6 +307,8 @@ export function applySubagentFrame(
 		case "subagent_removed": {
 			const row = known.get(frame.id);
 			known.delete(frame.id);
+			const ref = registry?.get(frame.id);
+			if (ref) registry?.unregister(frame.id, ref);
 			if (!row) return;
 			if (lifecycleStatus(row) === "started") {
 				emitSubagentFrame(eventBus, subagentEventBus, TASK_SUBAGENT_LIFECYCLE_CHANNEL, {
@@ -236,14 +328,24 @@ export async function mirrorSubagents(options: {
 	eventBus?: EventBus;
 	subagentEventBus?: EventBus;
 	signal: AbortSignal;
+	registry?: AgentRegistryApi;
 }): Promise<void> {
 	const known = new Map<string, BackendSubagentRow>();
+	const registry = options.registry ?? AgentRegistry.global();
 	try {
 		for await (const frame of options.client.subagentEvents(options.sessionId, { signal: options.signal })) {
-			applySubagentFrame(frame as unknown as MirrorFrame, options.eventBus, options.subagentEventBus, known);
+			applySubagentFrame(
+				frame as unknown as MirrorFrame,
+				options.eventBus,
+				options.subagentEventBus,
+				known,
+				registry,
+			);
 		}
 	} catch (error) {
 		if (options.signal.aborted) return;
 		logger.debug("backend subagent mirror closed", { error: String(error) });
+	} finally {
+		releaseRegistryRows(registry, known);
 	}
 }

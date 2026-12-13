@@ -116,6 +116,7 @@ export function createCommandUploader(template: string, spawnContext?: Destinati
 					stderr: "pipe",
 					env: { ...destinationSpawnContext(spawnContext).env },
 					cwd,
+					windowsHide: true,
 				});
 				const timeout = setTimeout(() => proc.kill(), UPLOAD_TIMEOUT_MS);
 				const [stdout, stderr, exitCode] = await Promise.all([

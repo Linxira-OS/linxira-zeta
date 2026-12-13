@@ -171,7 +171,7 @@ describe("session picker in the terminal", () => {
 			expect(rows[17]).toContain("select · ");
 			expect(rows[19]).toStartWith("╰");
 			expect(rows.some(row => row.includes("just now"))).toBe(false);
-			expect(rows.some(row => row.includes("1 minute ago"))).toBe(true);
+			expect(rows.some(row => row.includes("1m"))).toBe(true);
 		} finally {
 			term.dispose();
 		}

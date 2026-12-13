@@ -12,7 +12,7 @@ import * as path from "node:path";
 
 import { isImSession } from "../session/session-origin";
 import type { SessionInfo } from "../session/session-listing";
-import { sessionDisplayName } from "../session/session-listing";
+import { sessionDisplayName, type PickerListing } from "../session/session-listing";
 import { loadPinnedSessionIds } from "../session/session-pins";
 import { loadHiddenSessionIds } from "../session/session-visibility";
 import { SessionManager } from "../session/session-manager";
@@ -405,6 +405,8 @@ export async function buildResumeDirectory(options: BuildResumeDirectoryOptions)
 export interface LoadResumeDirectoryOptions extends Omit<BuildResumeDirectoryOptions, "sessions"> {
 	/** Explicit session list; otherwise `SessionManager.listAllForPicker`. */
 	sessions?: readonly SessionInfo[];
+	/** Test seam: the two-pass listing source; defaults to `SessionManager.listAllForPicker`. */
+	listSessions?: () => Promise<PickerListing>;
 	/** Sessions root to scan when `sessions` is absent; defaults to the agent sessions dir. */
 	sessionsRoot?: string;
 	storage?: SessionStorage;
@@ -480,8 +482,20 @@ export function filterHiddenResumeDirectory(directory: ResumeDirectory, showHidd
  * conversations, session pins and project preferences.
  */
 export async function loadResumeDirectory(options: LoadResumeDirectoryOptions = {}): Promise<ResumeDirectory> {
-	const [sessions, pinnedIds, preferences, hiddenIds] = await Promise.all([
-		options.sessions ?? (await SessionManager.listAllForPicker(options.storage)).sessions,
+	// The picker listing is two-pass: indexed-title rows arrive first and a
+	// `complete` promise settles with every scanned session. A resume directory
+	// is a snapshot used for counts and grouping, so it must wait for the full
+	// set; using the preliminary rows silently dropped older untitled sessions.
+	let sessions: readonly SessionInfo[];
+	if (options.sessions) {
+		sessions = options.sessions;
+	} else {
+		const listing = options.listSessions
+			? await options.listSessions()
+			: await SessionManager.listAllForPicker(options.storage);
+		sessions = listing.complete ? await listing.complete : listing.sessions;
+	}
+	const [pinnedIds, preferences, hiddenIds] = await Promise.all([
 		options.pinnedIds ?? loadPinnedSessionIds(options.agentDir),
 		options.preferences ?? loadResumePreferences(options.agentDir, options.preferencesOptions),
 		options.hiddenIds ?? loadHiddenSessionIds(options.agentDir),

@@ -62,6 +62,7 @@ async function archivedSessionInfo(archiveFile: string): Promise<SessionInfo | n
 			modified: stat.mtime.toISOString(),
 			messageCount: 0,
 			firstMessage: "(archived session)",
+			size: stat.size,
 			projectRoot: header.cwd ?? "",
 			archivedFrom: header.cwd ?? "",
 			...(header.origin ? { origin: header.origin } : {}),

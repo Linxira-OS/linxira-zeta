@@ -2683,6 +2683,7 @@ async function runInternalWshTabCommand(args: string[], opts: InternalWshRunOpti
 			stdin: "ignore",
 			signal,
 			killSignal: "SIGKILL",
+			windowsHide: true,
 		});
 	} catch (error) {
 		throw new ToolError(

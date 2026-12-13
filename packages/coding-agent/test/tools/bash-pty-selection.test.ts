@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { canUseInteractiveBashPty } from "@linxiraos/zeta/tools/bash-pty-selection";
+import { canUseInteractiveBashPty, serviceUsesPty } from "@linxiraos/zeta/tools/bash-pty-selection";
 
 const originalPlatform = process.platform;
 const originalNoPty = Bun.env.PI_NO_PTY;
@@ -43,6 +43,22 @@ describe("bash PTY selection", () => {
 		setNoPty(undefined);
 
 		expect(canUseInteractiveBashPty(true, interactiveContext())).toBe(true);
+	});
+
+	it("refuses a host whose custom view cannot render (backend gateway)", () => {
+		setPlatform("win32");
+		setNoPty(undefined);
+
+		expect(canUseInteractiveBashPty(true, { hasUI: true, ui: { supportsCustomView: false } })).toBe(false);
+		expect(canUseInteractiveBashPty(true, { hasUI: true, ui: { supportsCustomView: true } })).toBe(true);
+	});
+
+	it("defaults a named service to a PTY only where a surface can draw it", () => {
+		setPlatform("win32");
+		setNoPty(undefined);
+		expect(serviceUsesPty(undefined, interactiveContext())).toBe(true);
+		expect(serviceUsesPty(undefined, { hasUI: true, ui: { supportsCustomView: false } })).toBe(false);
+		expect(serviceUsesPty(true, { hasUI: true, ui: { supportsCustomView: false } })).toBe(true);
 	});
 
 	it("allows interactive PTY on non-Windows when requested with UI and not disabled", () => {

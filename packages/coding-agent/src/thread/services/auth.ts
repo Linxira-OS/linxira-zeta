@@ -386,6 +386,7 @@ function serveModelRegistry(state: PeerAuthState): RpcServe<ModelRegistry, Model
 		refreshInBackground: (registry, strategy) => registry.refreshInBackground(strategy),
 		isBackgroundRefreshPending: registry => registry.isBackgroundRefreshPending(),
 		awaitBackgroundRefresh: registry => registry.awaitBackgroundRefresh(),
+		reloadModelsConfigIfChanged: registry => registry.reloadModelsConfigIfChanged(),
 		refreshIfStale: registry => registry.refreshIfStale(),
 		awaitInitialBackgroundRefresh: (registry, signal) => registry.awaitInitialBackgroundRefresh(signal),
 	};

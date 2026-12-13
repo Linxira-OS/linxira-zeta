@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite";
+import { constants, Database } from "bun:sqlite";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { MnemopiOptions } from "@linxiraos/pi-mnemopi";
@@ -274,10 +274,60 @@ export function extendRecallWithLegacyBanks(
 	});
 }
 
+/**
+ * A WAL-mode database whose `-wal` file was removed (bank copied/restored, cleanup) cannot be
+ * opened read-only without SQLite creating `-wal`/`-shm` to build the wal-index. That creation
+ * fails on read-only media — `SQLITE_CANTOPEN`, which used to drop the bank — and otherwise
+ * leaves sidecar files inside the user's bank directory. With no `-wal` present the main file
+ * is authoritative, so an `immutable=1` read returns the same rows without touching the
+ * directory. Only used when the header says WAL and `-wal` is absent.
+ */
+function openLegacyBankProbe(dbPath: string): Database {
+	if (isWalModeDatabase(dbPath) && !hasRegularFile(`${dbPath}-wal`)) {
+		return new Database(immutableDatabaseUri(dbPath), constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI);
+	}
+	return new Database(dbPath, { readonly: true });
+}
+
+/** SQLite file-header bytes 18/19 are 2 in a WAL-mode database, even when `-wal` is gone. */
+function isWalModeDatabase(dbPath: string): boolean {
+	let fd: number | undefined;
+	try {
+		fd = fs.openSync(dbPath, "r");
+		const header = Buffer.alloc(20);
+		const read = fs.readSync(fd, header, 0, header.length, 0);
+		return read === header.length && header[18] === 2 && header[19] === 2;
+	} catch {
+		return false;
+	} finally {
+		if (fd !== undefined) {
+			try {
+				fs.closeSync(fd);
+			} catch {
+				// nothing to do — the read already resolved.
+			}
+		}
+	}
+}
+
+function hasRegularFile(filePath: string): boolean {
+	try {
+		return fs.statSync(filePath).isFile();
+	} catch {
+		return false;
+	}
+}
+
+/** `immutable=1` URI; `?`, `#` and `%` would otherwise start the query/fragment or escape. */
+function immutableDatabaseUri(dbPath: string): string {
+	const normalized = path.resolve(dbPath).replaceAll("\\", "/");
+	return `file:${normalized.replaceAll("%", "%25").replaceAll("?", "%3F").replaceAll("#", "%23")}?immutable=1`;
+}
+
 function bankOnlyHasCwd(dbPath: string, cwd: string): boolean {
 	let db: Database | undefined;
 	try {
-		db = new Database(dbPath, { readonly: true });
+		db = openLegacyBankProbe(dbPath);
 		// "Safe" = no row with a different/missing cwd AND at least one matching row. Both probes stop at
 		// the first hit, and CASE skips the matching probe once an unsafe row disqualifies the bank.
 		using statement = db.prepare<{ safe: number }, [string]>(`

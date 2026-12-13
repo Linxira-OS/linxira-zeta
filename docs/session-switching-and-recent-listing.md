@@ -41,8 +41,8 @@ There are two different listing pipelines:
 
 2. `SessionManager.list(...)` / `SessionManager.listAll()` (resume pickers and ID matching)
    - Normally reads a 4 KiB prefix plus a bounded 32 KiB tail per file. If neither window finds an assistant turn, a storage-provided fallback may scan body lines until it finds one, avoiding false empty-session classification.
-   - Builds `SessionInfo` (`path`, `id`, `cwd`, title/parent metadata, dates, size, message previews/count, and lifecycle status).
-   - Uses prefix parsing plus marker counting for list text, and tail parsing for final-message lifecycle status; later messages beyond the prefix may not be present in `allMessagesText`.
+   - Builds `SessionInfo` (`path`, `id`, `cwd`, title/parent metadata, dates, size, message previews/count, lifecycle status, and the newest assistant reply's `provider/model`).
+   - Uses prefix parsing plus marker counting for list text, and tail parsing for final-message lifecycle status and model; later messages beyond the prefix may not be present in `allMessagesText`.
    - Status is `complete`, `interrupted`, `aborted`, `error`, `pending`, or `unknown`.
    - The underlying scans sort by `modified` descending; manager APIs put pinned sessions first. Stat-keyed scan results are cached; large listings use bounded parallel workers.
 
@@ -64,7 +64,7 @@ For `SessionInfo` list entries:
 
 - `title` is the fixed title-slot value when present, otherwise `header.title`, otherwise the last compaction `shortSummary` seen in the prefix
 - `firstMessage` is first user message text discoverable from the prefix or `"(no messages)"`
-- the picker also shows modified time, file size, a `current` marker on the live session, lifecycle status (except `unknown`), fork marker, and cwd in all-projects scope
+- the picker also shows modified time, file size, the newest assistant reply's `provider/model`, a `current` marker on the live session, lifecycle status (except `unknown`), fork marker, and cwd in all-projects scope
 
 ### Running agents in `/resume`
 
@@ -169,6 +169,8 @@ Flow:
 ### All projects
 
 In `/resume` or `zetacode --resume`, press Tab or choose **All projects**. Each working directory has a heading with its path and conversation count. Projects with the latest activity appear first. Conversations within each path are sorted by their last update, and the picker starts on the newest conversation. Saved pins still appear on their rows.
+
+Every conversation is two lines, in both scopes: a title line (selection cursor, pin, title, age, size) and a dim detail line (Normal/Vibe/Team and Plan/Goal, the newest assistant `provider/model`, current/status/fork badges, and the folder). All-projects headers keep their path and conversation count. Either line selects the conversation.
 
 Each path initially shows up to five conversations. Click **Show more** or select it and press Enter to reveal the rest of that path. Search can match conversations beyond the first five without expanding the group first.
 

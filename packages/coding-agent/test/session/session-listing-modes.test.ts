@@ -58,6 +58,56 @@ describe("session listing modes", () => {
 		]);
 	});
 
+	it("reads the newest assistant reply's provider and model, and omits a reply without identity", async () => {
+		const storage = new MemorySessionStorage();
+		const header = { type: "session", id: "modeled", cwd: "/repo", timestamp: "2026-06-27T00:00:00.000Z" };
+		storage.writeTextSync(
+			`${SESSION_DIR}/modeled.jsonl`,
+			[
+				JSON.stringify(header),
+				JSON.stringify({ type: "message", message: { role: "user", content: "hello" } }),
+				JSON.stringify({
+					type: "message",
+					message: {
+						role: "assistant",
+						provider: "anthropic",
+						model: "claude-opus-4-6",
+						content: "old",
+						stopReason: "stop",
+					},
+				}),
+				JSON.stringify({
+					type: "message",
+					message: {
+						role: "assistant",
+						provider: "openai",
+						model: "gpt-5.2",
+						content: "new",
+						stopReason: "stop",
+					},
+				}),
+				"",
+			].join("\n"),
+		);
+		const anonymous = { ...header, id: "anonymous" };
+		storage.writeTextSync(
+			`${SESSION_DIR}/anonymous.jsonl`,
+			[
+				JSON.stringify(anonymous),
+				JSON.stringify({
+					type: "message",
+					message: { role: "assistant", content: "no identity", stopReason: "stop" },
+				}),
+				"",
+			].join("\n"),
+		);
+		const sessions = (await listSessions(SESSION_DIR, storage)).toSorted((a, b) => a.id.localeCompare(b.id));
+		expect(sessions.map(session => [session.id, session.model])).toEqual([
+			["anonymous", undefined],
+			["modeled", "openai/gpt-5.2"],
+		]);
+	});
+
 	it("treats a retired lead journal entry as Normal so it cannot restore Lead mode", async () => {
 		const storage = new MemorySessionStorage();
 		writeSession(storage, "lead", [{ mode: "vibe" }, { mode: "lead" }]);

@@ -97,6 +97,7 @@ export function spawnRpcChild(command: readonly string[], cwd: string, relayUrl:
 		stdin: "pipe",
 		stdout: "pipe",
 		stderr: "pipe",
+		windowsHide: true,
 	});
 	return {
 		pid: child.pid,

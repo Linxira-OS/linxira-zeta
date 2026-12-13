@@ -124,6 +124,7 @@ export async function discoverWindowsRelay(
 			lazy: true,
 			signal: probeSignal,
 			killSignal: "SIGKILL",
+			windowsHide: true,
 		});
 		phase = "read";
 		const stdout = proc.stdout.getReader();

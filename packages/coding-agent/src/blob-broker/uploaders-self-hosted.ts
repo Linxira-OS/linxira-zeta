@@ -253,6 +253,7 @@ function createFtpUploader(config: DestinationRuntimeConfig): BlobUploader {
 					stderr: "pipe",
 					env: { ...spawn.env },
 					cwd: spawn.cwd,
+					windowsHide: true,
 				});
 				let timedOut = false;
 				const timer = setTimeout(() => {

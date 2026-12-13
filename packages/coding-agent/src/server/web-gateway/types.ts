@@ -221,6 +221,12 @@ export interface SessionInfo {
 	modified: string;
 	messageCount: number;
 	firstMessage: string;
+	/** On-disk JSONL size in bytes. */
+	size: number;
+	/** Earlier files this conversation rotated through; absent/0 when unrotated. */
+	continuationCount?: number;
+	/** `provider/model` of the newest persisted assistant reply; absent on header-only scans. */
+	model?: string;
 	parentSessionId?: string;
 	projectRoot?: string;
 	/** Branch the session's cwd sits on at listing time (null/absent outside git). */

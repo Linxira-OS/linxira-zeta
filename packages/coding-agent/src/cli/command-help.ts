@@ -81,7 +81,7 @@ export const daemonHelp = {
 
 export const backendHelp = {
 	description:
-		"Enable/disable backend mode and manage the default backend (status, handoff, restart); --backend-own starts an isolated backend",
+		"Enable/disable backend mode and manage the default backend (status, handoff, restart, migrate); --backend-own starts an isolated backend",
 } satisfies CommandMetadata;
 
 export const dryBalanceHelp = {

@@ -515,7 +515,7 @@ export class InputController {
 		const empty = this.ctx.composer.text().trim() === "";
 		// Left-arrow on an empty editor: the agent-hub double-tap gesture (in a focused subagent
 		// view, ←← returns to the main session). Plain "left" only.
-		if (key.id === "left" && empty) {
+		if (key.id === "left" && empty && key.kind === "press") {
 			this.#handleLeftAtStart();
 			return true;
 		}

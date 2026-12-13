@@ -38,6 +38,7 @@ export function createAgentHubRuntime(
 		remote?: AgentHubRemote;
 		settings?: Settings;
 		sessionFile?: string | null;
+		observers?: SessionObserverRegistry;
 	} = {},
 ): Pick<
 	AgentHubProps<AgentRef>,
@@ -52,7 +53,10 @@ export function createAgentHubRuntime(
 		// transcript paths never sit under the guest's replica session.
 		inSession:
 			rootSessionFile && !options.remote
-				? ref => isSessionTreeRef(ref, rootSessionFile) || copied.has(ref)
+				? ref =>
+						isSessionTreeRef(ref, rootSessionFile) ||
+						copied.has(ref) ||
+						options.observers?.getSession(ref.id) !== undefined
 				: undefined,
 		lifecycle: () => options.lifecycle ?? AgentLifecycleManager.global(),
 		irc: options.irc ?? IrcBus.global(),

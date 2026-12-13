@@ -1372,6 +1372,24 @@ export class ModelRegistry {
 	}
 
 	/**
+	 * Reload the static `models.yml` / web-config layer when either file
+	 * changed on disk since the last load. Offline only: unlike
+	 * {@link refreshIfStale}, this never starts an online discovery pass.
+	 * Resolves `true` when the catalog was rebuilt.
+	 */
+	async reloadModelsConfigIfChanged(): Promise<boolean> {
+		if (this.#owner) return this.#owner.reloadModelsConfigIfChanged();
+		if (
+			this.#modelsConfigFile.getMtimeMs() === this.#lastStaticLoadMtime &&
+			this.#modelsWebConfigMtime() === this.#lastWebConfigMtime
+		) {
+			return false;
+		}
+		await this.refresh("offline");
+		return true;
+	}
+
+	/**
 	 * Catch the catalog up for a view that just read it, rebuilding only when it
 	 * is actually stale: waits out an in-flight background refresh, then
 	 * re-runs discovery once the last online refresh is older than the
@@ -5905,6 +5923,8 @@ export interface ModelRegistryOwner {
 	isBackgroundRefreshPending(): boolean;
 	/** {@link ModelRegistry.awaitBackgroundRefresh} on the owner. */
 	awaitBackgroundRefresh(): Promise<void>;
+	/** {@link ModelRegistry.reloadModelsConfigIfChanged} on the owner. */
+	reloadModelsConfigIfChanged(): Promise<boolean>;
 	/** {@link ModelRegistry.refreshIfStale} on the owner. */
 	refreshIfStale(): Promise<boolean>;
 	/** {@link ModelRegistry.awaitInitialBackgroundRefresh} on the owner. */

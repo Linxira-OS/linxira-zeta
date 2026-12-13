@@ -212,16 +212,16 @@ describe("Settings no-op saves", () => {
 		);
 	});
 
-	it("leaves the locked file untouched when an anchor edit would change a sibling", async () => {
+	it("materializes values when an anchor edit would otherwise change a sibling", async () => {
 		const original = "startup: &startup {showSplash: false} # Anchor\nother: *startup # Alias\n";
 		await Bun.write(configPath(), original);
 		const settings = await Settings.loadIsolated({ agentDir, cwd });
-		const before = snapshotConfig();
 		cfgStartupShowSplash.set(settings, true);
-		await expect(settings.flush()).rejects.toThrow("The YAML edit changes values outside the intended settings");
-		expect({ text: fs.readFileSync(configPath(), "utf8"), mtimeMs: fs.statSync(configPath()).mtimeMs }).toEqual(
-			before,
-		);
+		await settings.flush();
+		expect(YAML.parse(fs.readFileSync(configPath(), "utf8"))).toEqual({
+			startup: { showSplash: true },
+			other: { showSplash: false },
+		});
 		expect(fs.readdirSync(agentDir).filter(name => name.includes(".broken-") || name.endsWith(".tmp"))).toEqual([]);
 	});
 

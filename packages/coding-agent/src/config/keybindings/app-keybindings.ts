@@ -129,11 +129,11 @@ export const KEYBINDINGS = {
 	},
 	"app.model.select": {
 		defaultKeys: "alt+m",
-		description: "Select model",
+		description: "Manage model roles",
 	},
 	"app.model.selectTemporary": {
 		defaultKeys: "alt+p",
-		description: "Select temporary model for current session",
+		description: "Switch model for this session",
 	},
 	"app.tools.expand": {
 		defaultKeys: "ctrl+o",

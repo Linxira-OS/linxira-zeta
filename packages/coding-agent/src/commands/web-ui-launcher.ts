@@ -161,7 +161,11 @@ export function buildWebUiLaunchArgs(target: WebUiLaunchTarget, port: number): s
  */
 export async function resolveWebUiPackageVersion(specifier: string = WEB_UI_NPX_SPECIFIER): Promise<string | null> {
 	try {
-		const child = Bun.spawn(["npm", "view", specifier, "version"], { stdout: "pipe", stderr: "ignore" });
+		const child = Bun.spawn(["npm", "view", specifier, "version"], {
+			stdout: "pipe",
+			stderr: "ignore",
+			windowsHide: true,
+		});
 		const timer = setTimeout(() => child.kill(), 15_000);
 		const stdout = await new Response(child.stdout).text();
 		clearTimeout(timer);

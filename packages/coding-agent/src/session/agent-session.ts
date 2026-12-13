@@ -4508,8 +4508,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				this.#planReferenceSent = false;
 			},
 			syncTodoPhasesFromBranch: () => {
-				this.#todo.syncFromBranch();
-				this.#modelMentions.syncFromBranch();
+				this.syncTodoPhasesFromBranch();
 			},
 			// Project-tracking mirror of a committed compaction summary. The
 			// recorder gates on `tracking.enabled` and swallows its own failures,
@@ -14723,6 +14722,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#todo.setPhases(phases);
 	}
 
+	/** Re-read the plan from the session branch after replicated entries changed it. */
+	syncTodoPhasesFromBranch(): void {
+		this.#todo.syncFromBranch();
+		this.#modelMentions.syncFromBranch();
+	}
+
 	/** Replace the list from outside the `todo` tool: update the cache and record a `user_todo_edit` entry so reloads keep it. */
 	commitTodoPhases(phases: TodoPhase[]): void {
 		this.#todo.setPhases(phases);
@@ -15962,6 +15967,16 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	setThinkingLevel(level: ConfiguredThinkingLevel | undefined, persist: boolean = false): void {
 		this.#prewalk.releaseHandoff();
 		this.#models.setThinkingLevel(level, persist);
+	}
+
+	/**
+	 * Restores a transcript's thinking level without appending a session entry.
+	 * Backend attach uses this so the configured selector (the cycle baseline)
+	 * and the agent state agree; `setThinkingLevel` would write to the replica.
+	 */
+	restoreThinkingLevel(level: ConfiguredThinkingLevel | undefined): void {
+		this.#prewalk.releaseHandoff();
+		this.#models.restoreThinkingLevel(level);
 	}
 
 	/** Advances through the thinking selectors supported by the active model. */

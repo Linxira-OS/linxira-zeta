@@ -1,13 +1,14 @@
 /**
  * The session picker's terminal look (`term.look = "zeta.sessions"`; the
  * rename card `zeta.overlay.sessions` too): a frame holding the load status or
- * error, the search field, and the sessions that fit the terminal, each a
- * heading row (bold behind a `❯` when selected), its first message under a
- * title, and a dim facts row (age, size, current, status, fork, folder), with
- * a scrollbar once they overflow. A delete question or the rename form takes
- * the list's place. The key hints close the frame, pinned to the terminal's
- * last rows in the fullscreen picker. The list scrolls at its edge; a new
- * search or scope opens it centred on the selection.
+ * error, the search field, and the sessions that fit the terminal, each two
+ * rows: a heading (bold behind a `❯` when selected) and a dim facts row
+ * (mode/detail, model, age, size, current, status, fork, folder), with a
+ * scrollbar once they overflow. All-projects mode prefixes each project with
+ * its rule and label. A delete question or the rename form takes the list's
+ * place. The key hints close the frame, pinned to the terminal's last rows in
+ * the fullscreen picker. The list scrolls at its edge; a new search or scope
+ * opens it centred on the selection.
  */
 import type { UiNode } from "@linxiraos/pi-tui";
 import { type Block, defineRolePainter, type Hit, type PaintContext } from "@linxiraos/pi-tui/term/paint";
@@ -47,6 +48,10 @@ export type SessionsLookRow =
 			readonly mode: SessionMode;
 			/** Secondary Plan/Goal annotation, never a substitute for the primary mode. */
 			readonly modeDetail?: SessionModeDetail;
+			/** Last model recorded in the session, when one was persisted. */
+			readonly model?: string;
+			/** Earlier files this conversation rotated through. */
+			readonly continuationCount?: number;
 			readonly fork: boolean;
 			/** The session's folder; empty when the picker does not show folders. */
 			readonly cwd: string;
@@ -196,7 +201,7 @@ function listRows(
 	const state = pickerState<{ start: number; key: string } | null>(node, PICKER_WINDOW, () => null);
 	const last = state.peek();
 	const grouped = term.grouped === true;
-	const heights = sessions.map(row => ("more" in row ? 1 : grouped ? (row.group ? 3 : 1) : row.title ? 4 : 3));
+	const heights = sessions.map(row => ("more" in row ? 1 : grouped && row.group ? 4 : 2));
 	const window = sessionWindow(
 		heights,
 		selectedIndex,
@@ -223,29 +228,21 @@ function listRows(
 			rows.push(theme.style("dim", "─".repeat(rowWidth)));
 			rows.push(truncate(`${theme.style("strong", label)} ${dim(count)}`, rowWidth));
 		}
+		const from = rows.length;
 		const pin = row.pinned ? `${theme.style("accent", theme.symbols.symbol("icon.pin"))} ` : "";
 		const room = Math.max(0, rowWidth - 2 - visibleWidth(pin));
-		const from = rows.length;
-		if (grouped) {
-			let facts = theme.style(sessionModeTone(row.mode), sessionModeLabel(row.mode));
-			const detail = row.modeDetail ? sessionModeDetailLabel(row.modeDetail) : undefined;
-			if (detail) facts += ` ${dot} ${dim(detail)}`;
-			if (rowWidth >= 40) facts += ` ${dot} ${dim(row.age)}`;
-			if (row.current && rowWidth >= 52) facts += ` ${dot} ${theme.style("accent", M.resumeCurrentLabel)}`;
-			facts = truncate(facts, rowWidth);
-			const label = truncate(row.title || row.first, Math.max(0, room - visibleWidth(facts) - 2));
-			const left = `${lead}${pin}${selected ? theme.style("strong", label) : label}`;
-			targets[from] = { item: row.id };
-			rows.push(facts ? padTo(left, rowWidth - visibleWidth(facts)) + facts : left);
-			continue;
-		}
 		const heading = truncate(row.title || row.first, room);
+		targets[from] = { item: row.id };
 		rows.push(`${lead}${pin}${selected ? theme.style("strong", heading) : heading}`);
-		if (row.title) rows.push(`  ${dim(truncate(row.first, Math.max(0, rowWidth - 2)))}`);
 		let facts = `  ${theme.style(sessionModeTone(row.mode), sessionModeLabel(row.mode))}`;
-		const modeDetail = row.modeDetail ? sessionModeDetailLabel(row.modeDetail) : undefined;
-		if (modeDetail) facts += ` ${dot} ${dim(modeDetail)}`;
-		facts += ` ${dot} ${dim(row.age)} ${dot} ${dim(row.size)}`;
+		const detail = row.modeDetail ? sessionModeDetailLabel(row.modeDetail) : undefined;
+		if (detail) facts += ` ${dot} ${dim(detail)}`;
+		if (row.model) facts += ` ${dot} ${dim(row.model)}`;
+		if (row.age) facts += ` ${dot} ${dim(row.age)}`;
+		if (row.size) facts += ` ${dot} ${dim(row.size)}`;
+		if (row.continuationCount && row.continuationCount > 0) {
+			facts += ` ${dot} ${dim(M.ssRotationsFmt.replace("%d", String(row.continuationCount)))}`;
+		}
 		if (row.current) facts += ` ${dot} ${theme.style("accent", M.resumeCurrentLabel)}`;
 		const status = row.status ? statusLook(row.status) : undefined;
 		if (status) {
@@ -254,13 +251,10 @@ function listRows(
 		}
 		if (row.fork) facts += ` ${dot} ${dim(`${theme.symbols.icon("branch")} ${M.ssForkLabel}`)}`;
 		if (row.cwd) facts += ` ${dot} ${dim(row.cwd)}`;
+		targets[rows.length] = { item: row.id };
 		rows.push(truncate(facts, rowWidth));
-		// The last session ends flush against the hints, whose blank row stands in for its own.
-		if (i < window.end - 1) rows.push("");
-		const target = { item: row.id };
-		for (let k = from; k < rows.length; k++) targets[k] = target;
 	}
-	const total = window.total - (grouped ? 0 : 1);
+	const total = window.total;
 	if (total <= rows.length) return { rows, targets };
 	const bar = scrollColumn(theme, rows.length, total, window.offset);
 	return { rows: rows.map((row, index) => `${padTo(truncate(row, width - 1, ""), width - 1)}${bar[index]}`), targets };

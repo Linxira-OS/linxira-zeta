@@ -188,34 +188,6 @@ function dayGroup(modified: number, startOfToday: number): { id: string; label: 
 	return { id: "earlier", label: M.ssEarlier };
 }
 
-/** BCP 47 tag from the POSIX locale variables (`LC_ALL`, then `LC_TIME`, then `LANG`), or undefined for the runtime default. */
-function systemDateLocale(env: Readonly<Record<string, string | undefined>>): string | undefined {
-	const raw = env.LC_ALL || env.LC_TIME || env.LANG;
-	const tag = raw?.replace(/[.@].*$/, "").replace(/_/g, "-");
-	if (!tag || tag === "C" || tag === "POSIX") return undefined;
-	try {
-		return Intl.DateTimeFormat.supportedLocalesOf(tag)[0];
-	} catch {
-		return undefined;
-	}
-}
-
-const dateLocale = systemDateLocale(process.env);
-
-/** Relative age of a session's last change for the terminal rows (`3 hours ago`), its date after a week. */
-function sessionAge(modified: Date, now: number): string {
-	const diff = now - modified.getTime();
-	const minutes = Math.floor(diff / 60_000);
-	const hours = Math.floor(diff / 3_600_000);
-	const days = Math.floor(diff / DAY_MS);
-	if (minutes < 1) return M.ssJustNow;
-	if (minutes < 60) return M.ssMinuteAgoFmt.replace("%s", String(minutes)).replace("%s", minutes === 1 ? "" : "s");
-	if (hours < 24) return M.ssHourAgoFmt.replace("%s", String(hours)).replace("%s", hours === 1 ? "" : "s");
-	if (days === 1) return M.ssDayAgo;
-	if (days < 7) return M.ssDaysAgoFmt.replace("%s", String(days));
-	return modified.toLocaleDateString(dateLocale);
-}
-
 const dirname = (file: string): string => file.slice(0, Math.max(0, file.lastIndexOf("/")));
 
 export function SessionSelector(props: SessionSelectorProps): JSXNode {
@@ -383,7 +355,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	const terminalRows = (): number => read(props.terminalRows) ?? 40;
 	/** Rows the session list may take: the frame, the search field, the hints and one spare row come off the terminal. */
 	const lineBudget = (): number => Math.max(8, terminalRows() - 8);
-	const pageSize = (): number => Math.max(2, Math.floor(lineBudget() / 4));
+	const pageSize = (): number => Math.max(2, Math.floor(lineBudget() / 2));
 
 	const setQuery = (line: LineState): void => {
 		const before = tokens().length > 0;
@@ -623,7 +595,6 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	const items = computed<TspPickerItem[]>(() => {
 		const at = now();
 		const grouped = browseProjects();
-		const cwd = showCwd() && !grouped;
 		const sessionItem = (session: SessionSelectorEntry): TspPickerItem => {
 			const first = firstDisplayedMessage(session).replace(/\s+/g, " ").trim();
 			const label = sessionLabel(session);
@@ -639,17 +610,26 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 				});
 			if (session.path === props.currentSessionPath) badges.push({ text: M.resumeCurrentLabel, tone: "accent" });
 			const when = pickerDate(session.modified.getTime());
-			const detail = cwd && session.cwd ? cwdSpans(session.cwd) : !grouped && label ? first : undefined;
+			const detailSpans: TspSpan[] = [];
+			if (session.model) detailSpans.push({ t: session.model, s: "dim" });
+			if (session.cwd) {
+				if (detailSpans.length > 0) detailSpans.push({ t: " · ", s: "dim" });
+				detailSpans.push(...cwdSpans(session.cwd));
+			}
+			const detail = detailSpans.length > 0 ? detailSpans : !grouped && label ? first : undefined;
 			const dot = statusTone(session.status);
 			return {
 				id: session.path,
 				label,
 				...(detail ? { detail } : {}),
-				facts: { when: pickerAge(session.modified.getTime(), at), size: formatBytes(session.size) },
+				facts: {
+					when: pickerAge(session.modified.getTime(), at),
+					size: session.size > 0 ? formatBytes(session.size) : "",
+				},
 				...(dot ? { dot } : {}),
 				...(pins().has(session.id) ? { icon: "pin" } : {}),
 				...(badges.length > 0 ? { badges } : {}),
-				title: (grouped || cwd) && first ? `${first}\n${when}` : when,
+				title: (grouped || session.cwd) && first ? `${first}\n${when}` : when,
 			};
 		};
 		if (!grouped) return all().map(sessionItem);
@@ -749,6 +729,13 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		const previewModeDetail = sessionModeDetailLabel(shown.modeDetail);
 		if (previewModeDetail) previewMode.push({ t: ` · ${previewModeDetail}`, s: "muted" });
 		facts.push({ k: [{ t: M.ssMode, s: "muted" }], v: previewMode });
+		if (shown.model) facts.push({ k: [{ t: M.ssModel, s: "muted" }], v: shown.model });
+		if (shown.continuationCount && shown.continuationCount > 0) {
+			facts.push({
+				k: [{ t: M.ssRotations, s: "muted" }],
+				v: M.ssRotationsFmt.replace("%d", String(shown.continuationCount)),
+			});
+		}
 		if (shown.cwd) facts.push({ k: [{ t: M.ssFolder, s: "muted" }], v: cwdSpans(shown.cwd) });
 		if (shown.created && !Number.isNaN(shown.created.getTime()))
 			facts.push({ k: [{ t: M.ssCreated, s: "muted" }], v: pickerDate(shown.created.getTime()) });
@@ -820,15 +807,17 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 					id: session.path,
 					title: sessionLabel(session),
 					first: replaceTabs(firstDisplayedMessage(session).replace(/\n/g, " ").trim()),
-					age: sessionAge(session.modified, at),
-					size: formatBytes(session.size),
+					age: pickerAge(session.modified.getTime(), at),
+					size: session.size > 0 ? formatBytes(session.size) : "",
 					current: session.path === props.currentSessionPath,
 					pinned: pins().has(session.id),
 					status: session.status,
 					mode: session.mode ?? "normal",
 					...(session.modeDetail ? { modeDetail: session.modeDetail } : {}),
+					...(session.model ? { model: session.model } : {}),
+					...(session.continuationCount ? { continuationCount: session.continuationCount } : {}),
 					fork: session.parentSessionPath !== undefined,
-					cwd: cwd && session.cwd && !grouped ? shortenPath(session.cwd) : "",
+					cwd: cwd && session.cwd ? shortenPath(session.cwd) : "",
 					group,
 				};
 			}),

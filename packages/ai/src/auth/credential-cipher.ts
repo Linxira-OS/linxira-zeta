@@ -132,9 +132,9 @@ async function vaultWritable(): Promise<boolean> {
  * missing key is generated and stored first. Memoized once found. `undefined`
  * when the vault is unavailable or, without `create`, holds no key. Callers that
  * create serialize across processes themselves (`SqliteAuthCredentialStore.unlock`
- * holds the database write lock), or two first runs could each seal rows under a
- * key the other overwrote. Test processes and {@link vaultTrusted untrusted}
- * builds get no cipher.
+ * holds a credential-key file lock, never the database write lock), or two first
+ * runs could each seal rows under a key the other overwrote. Test processes and
+ * {@link vaultTrusted untrusted} builds get no cipher.
  */
 export async function loadCredentialCipher(options: { create?: boolean } = {}): Promise<CredentialCipher | undefined> {
 	if (unlocked) return unlocked;
@@ -196,7 +196,8 @@ export async function readCredentialMasterKey(): Promise<string | null> {
 
 /**
  * Replace the master key in the OS vault and use it for the rest of this process.
- * `SqliteAuthCredentialStore.rekey` calls it while holding re-sealed rows uncommitted.
+ * `SqliteAuthCredentialStore.rekey` calls it before taking the database write lock,
+ * so the keyring prompt never blocks other instances.
  * @throws {Error} when the vault is unavailable, or in a test process.
  */
 export async function storeCredentialMasterKey(masterKey: Uint8Array): Promise<CredentialCipher> {

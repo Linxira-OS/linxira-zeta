@@ -383,7 +383,7 @@ export async function startService(
 		}),
 		env: { ...shell.env, ...params.env },
 		cwd: serviceDirectory(urlCwd === undefined ? params.cwd : undefined, session.cwd),
-		pty: params.mode === "detached" ? false : (params.pty ?? true),
+		pty: params.mode === "detached" ? false : (params.pty ?? false),
 		ready: ready
 			? {
 					log: ready.log,

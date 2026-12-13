@@ -82,7 +82,7 @@ import { applyPatchShellInput } from "./bash-apply-patch";
 import { hostCommandUrls, urlBacking } from "./bash-host-urls";
 import { bashInterception } from "./bash-interceptor";
 import { rewriteGitWorktreeAdd } from "./bash-worktree-rewrite";
-import { canUseInteractiveBashPty } from "./bash-pty-selection";
+import { canUseInteractiveBashPty, serviceUsesPty } from "./bash-pty-selection";
 import { resolveEvalBackends } from "./eval-backends";
 import { invalidateGithubCacheForBashCommand, invalidateGithubCacheForBashResult } from "./gh-cache-invalidation";
 import { serviceLogs, startService, type ServiceReady } from "../launch/services";
@@ -2347,7 +2347,10 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 					name,
 					command,
 					cwd: commandCwd,
-					pty: pty ?? true,
+					// A supervised service is headless unless the caller asked for a
+					// PTY or this process has a surface to draw one. A backend-hosted
+					// service has none; a ConPTY there can flash a console window.
+					pty: serviceUsesPty(pty, ctx),
 					ready,
 					notify: notifySource,
 					env: { ...seed.env, ...sessionEnv },

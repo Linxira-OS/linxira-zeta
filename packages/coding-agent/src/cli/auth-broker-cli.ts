@@ -49,6 +49,7 @@ import {
 	postmortem,
 	VERSION,
 } from "@linxiraos/pi-utils";
+import { hostHasInheritableConsole } from "../eval/py/spawn-options";
 import chalk from "@linxiraos/pi-utils/chalk";
 import { setTransports as setLoggerTransports } from "@linxiraos/pi-utils/logger";
 import { $ } from "bun";
@@ -300,6 +301,7 @@ async function runRemoteLogin(provider: string, via: string, dryRun: boolean): P
 		stdin: "inherit",
 		stdout: "inherit",
 		stderr: "inherit",
+		windowsHide: !hostHasInheritableConsole(),
 	});
 	const exitCode = await proc.exited;
 	if (exitCode !== 0) {
