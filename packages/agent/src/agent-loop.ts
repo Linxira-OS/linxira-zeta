@@ -2475,8 +2475,18 @@ async function streamAssistantResponse(
 
 					const event = next.value;
 					if (event.type === "done" || event.type === "error") {
+						const result = await response.result();
+						// A watchdog timeout can settle with an empty error result after
+						// text was already streamed. Keep what the user saw; the
+						// completed-call filter below drops only unfinished tool calls.
+						const timedOutAfterOutput =
+							result.stopReason === "error" &&
+							result.content.length === 0 &&
+							AIError.is(result.errorId, AIError.Flag.Timeout) &&
+							(turnSnapshot?.content.length ?? 0) > 0;
+						const finalResult = timedOutAfterOutput ? { ...result, content: turnSnapshot!.content } : result;
 						let finalMessage = recoverTransientErrorToolTurn(
-							retainCompletedToolCalls(await response.result(), completedToolCallIds),
+							retainCompletedToolCalls(finalResult, completedToolCallIds),
 							context.tools ?? [],
 						);
 						if (harmonyMitigationEnabled) {

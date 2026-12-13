@@ -8,6 +8,9 @@
  * - `git://tag/<name>` — tag target commit details and co-located tags.
  * - `git://diff` — uncommitted changes (HEAD → working tree); `git://diff/staged` (HEAD → index),
  *   `git://diff/unstaged` (index → working tree), `git://diff/<base>` (merge base with `<base>` → HEAD).
+ * - `git://status` — porcelain status; `?untracked=no|normal|all`, repeatable `?path=`.
+ * - `git://log[/<range>]` — recent commits, or commits in `base..head`.
+ * - `git://show/<rev>:<path>` — a file or directory at a revision.
  * - `git://<rev>` — friendly fallback resolving any revision as a commit.
  */
 import * as fs from "node:fs/promises";
@@ -18,9 +21,13 @@ import type {
 	VcsGitRepo,
 	VcsHeadState,
 	VcsNumstatEntry,
+	VcsShowResult,
+	VcsTreeEntry,
 } from "@linxiraos/pi-natives";
 import * as vcs from "@linxiraos/pi-natives/vcs";
 import gitDoc from "../prompts/internal-urls/git.md" with { type: "text" };
+import { decodeUtf8Text } from "../tools/read-format";
+import { contentTypeForPath, formatDirectoryListing } from "./filesystem-resource";
 import { resolveCwd } from "./forge-diff";
 import type {
 	InternalResource,
@@ -47,6 +54,9 @@ type ParsedGitUrl =
 	| { kind: "branch"; name: string }
 	| { kind: "tag"; name: string }
 	| { kind: "diff"; mode: GitDiffMode; base?: string }
+	| { kind: "status"; untracked: "no" | "normal" | "all"; paths: string[] }
+	| { kind: "log"; range?: { base: string; head: string }; limit: number }
+	| { kind: "show"; rev: string; path: string }
 	| { kind: "rev"; rev: string };
 
 /** What `git://diff[/…]` compares. */
@@ -172,6 +182,36 @@ function parseGitUrl(url: InternalUrl): ParsedGitUrl {
 		if (!targetPath) return { kind: "diff", mode: "uncommitted" };
 		if (targetPath === "staged" || targetPath === "unstaged") return { kind: "diff", mode: targetPath };
 		return { kind: "diff", mode: "branch", base: targetPath };
+	}
+	if (lowered === "status") {
+		const untracked = url.searchParams.get("untracked") ?? "normal";
+		if (untracked !== "no" && untracked !== "normal" && untracked !== "all") {
+			throw new Error("Invalid git://status URL: untracked must be no, normal, or all");
+		}
+		const paths = [...url.searchParams.getAll("path")];
+		if (targetPath) paths.unshift(targetPath);
+		return { kind: "status", untracked, paths };
+	}
+	if (lowered === "log") {
+		const limit = Number(url.searchParams.get("limit") ?? 20);
+		if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
+			throw new Error("Invalid git://log URL: limit must be an integer between 1 and 200");
+		}
+		if (!targetPath) return { kind: "log", limit };
+		const dots = targetPath.indexOf("..");
+		if (dots < 0) throw new Error("Invalid git://log URL: expected git://log/<base>..<head>");
+		const base = targetPath.slice(0, dots);
+		const head = targetPath.slice(dots + 2).replace(/^\./, "");
+		if (!base || !head) throw new Error("Invalid git://log URL: expected git://log/<base>..<head>");
+		return { kind: "log", range: { base, head }, limit };
+	}
+	if (lowered === "show") {
+		const sep = targetPath.indexOf(":");
+		if (sep <= 0) throw new Error("Invalid git://show URL: expected git://show/<rev>:<path>");
+		const rev = targetPath.slice(0, sep);
+		const path = targetPath.slice(sep + 1);
+		if (rev.startsWith("-")) throw new Error("Invalid git://show URL: revision must not start with '-'");
+		return { kind: "show", rev, path };
 	}
 	const rev = host ? (targetPath ? `${host}/${targetPath}` : host) : targetPath;
 	return { kind: "rev", rev };
@@ -368,6 +408,107 @@ async function resolveCommit(
 	});
 }
 
+async function resolveStatus(
+	repo: VcsGitRepo,
+	untracked: "no" | "normal" | "all",
+	paths: readonly string[],
+	url: InternalUrl,
+	signal: AbortSignal | undefined,
+): Promise<InternalResource> {
+	const [summary, raw] = await Promise.all([
+		repo.statusSummary(signal),
+		repo.statusPorcelain(
+			{
+				untracked,
+				...(paths.length > 0 ? { pathspecs: [...paths] } : {}),
+			},
+			signal,
+		),
+	]);
+	const lines: string[] = [
+		"# Git Status",
+		"",
+		`- Staged: ${summary.staged}`,
+		`- Unstaged: ${summary.unstaged}`,
+		`- Untracked: ${summary.untracked}`,
+	];
+	const status = raw.trimEnd();
+	if (status) lines.push("", "## Changes", "```text", status, "```");
+	else lines.push("", "Working tree clean.");
+	return buildResource(url, lines.join("\n"), { immutable: false });
+}
+
+async function resolveLog(
+	repo: VcsGitRepo,
+	range: { base: string; head: string } | undefined,
+	limit: number,
+	url: InternalUrl,
+	signal: AbortSignal | undefined,
+): Promise<InternalResource> {
+	const lines: string[] = ["# Git Log", ""];
+	if (!range) {
+		const entries = await repo.logOnelines(limit, signal);
+		if (entries.length === 0) lines.push("- (none)");
+		else {
+			for (const entry of entries) {
+				const space = entry.indexOf(" ");
+				lines.push(space < 0 ? `- \`${entry}\`` : `- \`${entry.slice(0, space)}\` ${entry.slice(space + 1)}`);
+			}
+		}
+		return buildResource(url, lines.join("\n"), { immutable: false });
+	}
+	lines.push(`- Range: \`${range.base}..${range.head}\``, "");
+	const shas = (await repo.revListRange(range.base, range.head, signal)).slice(0, limit);
+	if (shas.length === 0) {
+		lines.push("No commits.");
+		return buildResource(url, lines.join("\n"), { immutable: false });
+	}
+	for (const sha of shas) {
+		const details = await repo.commitDetails(sha, signal).catch(() => null);
+		lines.push(details ? `- \`${shortSha(sha)}\` ${commitSubject(details.message)}` : `- \`${shortSha(sha)}\``);
+	}
+	return buildResource(url, lines.join("\n"), { immutable: false });
+}
+
+async function resolveShow(
+	repo: VcsGitRepo,
+	rev: string,
+	target: string,
+	url: InternalUrl,
+	signal: AbortSignal | undefined,
+): Promise<InternalResource<string | Buffer>> {
+	const entries = await repo.lsTree(rev, target ? [target] : [], signal);
+	if (entries.length === 0) throw new Error(`git://show/${rev}:${target}: path not found`);
+	const exact = entries.find(entry => entry.path === target);
+	if (exact) {
+		const shown: VcsShowResult = await repo.showBlob(`${rev}:${target}`, MAX_COMMIT_PATCH_BYTES, signal);
+		const text = decodeUtf8Text(shown.data);
+		const notes = shown.truncated ? [`Truncated at ${MAX_COMMIT_PATCH_BYTES} bytes`] : undefined;
+		if (text !== null) {
+			return {
+				...buildResource(url, text, { immutable: true, ...(notes ? { notes } : {}) }),
+				contentType: contentTypeForPath(target),
+			};
+		}
+		return {
+			url: url.rawHref ?? url.href,
+			content: shown.data,
+			contentType: contentTypeForPath(target),
+			size: shown.data.byteLength,
+			immutable: true,
+			...(notes ? { notes } : {}),
+		};
+	}
+	const prefix = target.replace(/\/+$/, "");
+	const names = entries.map(entry => ({
+		name: prefix && entry.path.startsWith(`${prefix}/`) ? entry.path.slice(prefix.length + 1) : entry.path,
+		isDirectory: false,
+	}));
+	const listing = formatDirectoryListing(names);
+	const body = [`# \`git://show/${rev}:${target}\``, "", listing].join("\n");
+	return buildResource(url, body, { immutable: true });
+}
+
 async function resolveDiff(
 	repo: VcsGitRepo,
 	mode: GitDiffMode,
@@ -553,7 +694,7 @@ export class GitProtocolHandler implements ProtocolHandler {
 		return gitDoc.trim();
 	}
 
-	async resolve(url: InternalUrl, context?: ResolveContext): Promise<InternalResource> {
+	async resolve(url: InternalUrl, context?: ResolveContext): Promise<InternalResource<string | Buffer>> {
 		const parsed = parseGitUrl(url);
 		const cwd = resolveCwd(context);
 		const repo = vcs.git(cwd);
@@ -573,6 +714,12 @@ export class GitProtocolHandler implements ProtocolHandler {
 				return resolveTag(repo, parsed.name, url, signal);
 			case "diff":
 				return resolveDiff(repo, parsed.mode, parsed.base, url, signal);
+			case "status":
+				return resolveStatus(repo, parsed.untracked, parsed.paths, url, signal);
+			case "log":
+				return resolveLog(repo, parsed.range, parsed.limit, url, signal);
+			case "show":
+				return resolveShow(repo, parsed.rev, parsed.path, url, signal);
 		}
 	}
 
@@ -589,6 +736,8 @@ export class GitProtocolHandler implements ProtocolHandler {
 			]);
 
 			const candidates: UrlCompletion[] = [
+				{ value: "status", label: "status", description: "working tree status" },
+				{ value: "log", label: "log", description: "recent commits" },
 				{ value: "diff", label: "diff", description: "uncommitted changes" },
 				{ value: "diff/staged", label: "diff/staged", description: "staged changes" },
 				{ value: "diff/unstaged", label: "diff/unstaged", description: "unstaged changes" },
