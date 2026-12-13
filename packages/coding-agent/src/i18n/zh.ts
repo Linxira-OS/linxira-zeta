@@ -2071,6 +2071,8 @@ export const zh = {
 	cmdGoalBudget: "调整 token 预算",
 	cmdGuidedGoal: "让代理在对话中访谈你，然后设置目标模式",
 	cmdQueue: "在代理让出后排队发送消息",
+	cmdModelroles: "管理模型角色、回退和思考等级",
+	cmdModelrolesAcp: "管理模型角色",
 	cmdModel: "切换本会话模型",
 	cmdFast: "切换优先服务层级（OpenAI service_tier=priority、Anthropic speed=fast）",
 	cmdFastOn: "启用快速模式",

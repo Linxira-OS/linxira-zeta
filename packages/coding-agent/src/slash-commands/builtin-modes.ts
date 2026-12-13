@@ -62,7 +62,7 @@ async function resolveSessionModelSelector(
 	// session loaded it. Reload the static layer once before resolving, so
 	// `/model`, `/switch`, and `/prewalk` see the same catalog the backend's
 	// `set_model` path does. The mtime check is a no-op when unchanged.
-	await session.modelRegistry.reloadModelsConfigIfChanged();
+	await session.modelRegistry.reloadModelsConfigIfChanged?.();
 	const scoped = session.scopedModels.map(entry => entry.model);
 	return resolveCliModel({
 		cliModel: modelMentionSelector(selector),
@@ -936,7 +936,7 @@ async function runPresetsCommand(
 		}
 		case "switch": {
 			if (!name) return { message: "Usage: /modelpreset switch <name>", usage: true };
-			await session.modelRegistry.reloadModelsConfigIfChanged();
+			await session.modelRegistry.reloadModelsConfigIfChanged?.();
 			const result = await applyModelPreset(settings, session, name);
 			const message = formatModelPresetSwitch(name, result);
 			const wroteRoles = result.kind === "switched" || result.kind === "failed";

@@ -2100,6 +2100,8 @@ export const en = {
 	cmdGoalBudget: "Adjust the token budget",
 	cmdGuidedGoal: "Have the agent interview you in chat, then set up goal mode",
 	cmdQueue: "Queue a message for after the agent yields",
+	cmdModelroles: "Manage model roles, fallbacks, and thinking levels",
+	cmdModelrolesAcp: "Manage model roles",
 	cmdModel: "Switch model for this session",
 	cmdFast: "Toggle priority service tier (OpenAI service_tier=priority, Anthropic speed=fast)",
 	cmdFastOn: "Enable fast mode",
