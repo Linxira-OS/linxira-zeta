@@ -2,12 +2,16 @@
 
 **English** · [简体中文](product.zh-CN.md)
 
-> **Product reset (2026-11-26, ADR-0100; upstream reset 2026-11-28, ADR-0105).**
+> **Product reset (2026-11-26, ADR-0100; upstream reset 2026-11-28, ADR-0105;
+> process-form correction 2026-12-13, ADR-0139).**
 > Work Studio, its OMP Studio renderer lineage, and the Electron desktop shell
 > are archived and no longer built or released. The current product is
-> `zetacode`, `zetaide`, and **Zeta Terminal** (the Wave fork in `terminal/`).
-> The current presentation surface is Zeta Terminal's open-source TSP host.
-> Work Studio references below are archived history, not shipped surfaces.
+> `zeta`/`zetacode`, `zetaide`, and **Zeta Terminal** (the Wave fork in
+> `terminal/`). `zeta` standalone is a complete one-process agent;
+> `zetacode serve` is an optional machine-level Host for shared sessions, IM and 2FA.
+> Team always runs in the agent process. The current presentation surface is
+> Zeta Terminal's open-source TSP host. Work Studio references below are
+> archived history, not shipped surfaces.
 
 This page describes the public product surfaces and supported platforms. For
 install commands, see the [README](../README.md). For repository structure,
@@ -25,7 +29,8 @@ packaged or shipped.
 
 | Surface | Status | What ships now |
 | --- | --- | --- |
-| `zetacode` CLI/TUI, one-shot, ACP and `serve` Host | **OFFICIAL/IMPLEMENTED** | Coding agent, session Host, ACP client, remote clients |
+| `zeta` standalone | **OFFICIAL/IMPLEMENTED** | One process: agent loop, session, tools, Team; no host, IM listener or 2FA ports |
+| `zetacode` CLI/TUI, one-shot, ACP and optional `serve` Host | **OFFICIAL/IMPLEMENTED** | Coding agent; local or attached; `serve` for shared sessions, IM, 2FA and remote clients |
 | `zetaide` | **OFFICIAL/IMPLEMENTED** | Terminal IDE (TermIDE, vendored Rust) |
 | Zeta Terminal (`terminal/`) | **OFFICIAL/IMPLEMENTED** | Linux/Windows; MyGo host since 1.5.25; managed browser windows; native TSP surface opt-in |
 | Vibe mode (`/vibe`) | **OFFICIAL/IMPLEMENTED** | Hard director over persistent worker sessions |
@@ -42,19 +47,38 @@ Architecture boundaries for this table: [ADR-0100](../document/adr/0100-terminal
 (OMP fork point), [ADR-0112](../document/adr/0112-peer-main-sessions-no-pm-leader.md)
 (peer mains, no PM/Leader ranks), [ADR-0117](../document/adr/0117-agent-and-ide-entry-points.md)
 (Agent/IDE entries), [ADR-0124](../document/adr/0124-terminal-1-5-25-mygo-host.md)
-(MyGo host), [ADR-0125](../document/adr/0125-zetacode-host-owns-sessions.md) and
-[ADR-0126](../document/adr/0126-acp-is-a-host-client.md) (one Host, ACP as a
-client), [ADR-0127](../document/adr/0127-vibe-roles-are-durable.md) and
+(MyGo host), [ADR-0125](../document/adr/0125-zetacode-host-owns-sessions.md)
+(host-owned sessions, for `--host` mode), [ADR-0126](../document/adr/0126-acp-is-a-host-client.md)
+(ACP as a client), [ADR-0127](../document/adr/0127-vibe-roles-are-durable.md) and
 [ADR-0128](../document/adr/0128-team-projects-modules-and-role-catalog.md)
-(durable worker roles and Team projects).
+(durable worker roles and Team projects), and
+[ADR-0139](../document/adr/0139-standalone-first-serve-optional.md)
+(standalone-first process forms).
+
+### Agent process forms
+
+| Form | Process | Session / Team | IM and 2FA |
+| --- | --- | --- | --- |
+| `zeta` standalone | one `zeta` process | local / local | none; never binds IM or 2FA |
+| `zetacode` local | one `zetacode` process | local / local | none; never binds IM or 2FA |
+| `zetacode` attach | TUI client + `serve` host | host-owned / agent runtime in host | `serve` |
+| `zetacode serve` | one machine-level host | host sessions / agent runtime in host | `serve` |
+
+IM is a singleton per external account. Only `serve` loads channel adapters;
+standalone processes never open IM listeners. Several local agents that need the
+same account register explicit session targets with the one `serve`; messages
+are delivered to a named target or queued, never broadcast. Team is always part
+of the agent runtime, not a `serve` control-plane feature.
 
 ## What Zeta is
 
-Zeta is a **terminal-first** agent workspace: the coding agent (`zetacode`),
-the terminal IDE (`zetaide`), and **Zeta Terminal** (the Wave fork in
-`terminal/`, and Zeta's open-source TSP presentation host). It is an **agent
-development environment (ADE)**, not an IDE with a chat pane: the session is
-the unit of work, and every panel is a surface the agent can use.
+Zeta is a **terminal-first** agent workspace: the coding agent (`zeta`
+standalone or `zetacode` local/attached), the terminal IDE (`zetaide`), and
+**Zeta Terminal** (the Wave fork in `terminal/`, and Zeta's open-source TSP
+presentation host). It is an **agent development environment (ADE)**, not an IDE
+with a chat pane: the session is the unit of work, and every panel is a surface
+the agent can use. A single `zeta` process is complete; `zetacode serve` is
+optional and owns IM ingress and 2FA when used.
 
 The runtime is a downstream distribution of
 [OMP](https://github.com/can1357/oh-my-pi) (`v19.3.0`), the terminal is an
@@ -69,13 +93,14 @@ per-component differences are recorded in
 
 | Command    | Package           | What it is                                                |
 | ---------- | ----------------- | --------------------------------------------------------- |
-| `zetacode` | `@linxiraos/zeta` | Coding agent CLI; `zetacode serve` is the headless backend |
-| `zeta` | `@linxiraos/zeta` | Local-first alias; bare launch stays standalone |
+| `zeta` | `@linxiraos/zeta` | Complete single-process agent; no implicit Host |
+| `zetacode` | `@linxiraos/zeta` | Coding agent CLI/TUI; local or attach; `zetacode serve` is the optional Host |
 | `zetaide`  | `@linxiraos/ide`  | Terminal IDE (TermIDE, vendored Rust)                     |
 | Zeta Terminal | `terminal/`    | Terminal product line (Wave fork, MyGo host, open-source TSP host) |
 
-Every product command launches standalone with its own `--help`. `zeta` is the
-local-first alias shipped by `@linxiraos/zeta`, not the old workbench. The
+Each product command launches on its own and has its own `--help`. `zeta` is the
+complete single-process form shipped by `@linxiraos/zeta`, not the old
+workbench; `zetacode` is the local-or-attach CLI/TUI. The
 retired/paused `@linxiraos/main` package still carries a legacy `zetawork` bin and a
 legacy `zeta` bin under `retired/zetawork/`; that package is not a product
 install target, and no Rust GUI ships under it. `@linxiraos/editor` is a
@@ -109,8 +134,9 @@ Work Studio and the Electron desktop shell are **archived and retired from
 release** (ADR-0100). The browser renderer is not built, packaged, or served by
 `zetacode serve`; the renderer source remains under `retired/web-app/`, and the
 Electron shell source remains under `desktop/`, for reference only. The
-historical renderer's host code under `studio-host` survives only for
-the scoped Team/Rooms/IM fallback pages described in ADR-0101. There are no
+historical renderer's host code now lives under `pages-host` and survives
+only for the scoped Team/Rooms/IM/Models/Board fallback pages described in
+ADR-0101. There are no
 desktop editions, and no Rust desktop UI.
 
 ## The coding agent
@@ -121,9 +147,10 @@ desktop editions, and no Rust desktop UI.
   task delegation, and structured tool output;
 - multi-provider model access, local configuration, OAuth flows, model
   discovery, session recovery, and controllable retry behavior;
-- a headless backend (`zetacode serve`) for Terminal and remote clients, sharing
-  one session tree, one settings model, and the scoped Team/Rooms/IM fallback
-  pages;
+- a headless backend (`zetacode serve`) for shared/resident sessions, Terminal,
+  remote clients, IM ingress and 2FA; it is optional, and a single `zeta` process
+  remains the complete local form. Team stays in the agent runtime even when
+  `serve` hosts the session;
 - native text, image, terminal, browser, and desktop-capable tooling where the
   host platform supports it.
 

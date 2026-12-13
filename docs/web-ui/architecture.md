@@ -131,13 +131,11 @@ keeps the dashboard as an action entry instead of a second "statistics" pane:
 - the sidebar's "Today" usage line (whose numbers come from the dashboard's
   `/api/stats/overview?range=today`).
 
-Both call `openStandaloneStats()` (`web-ui/lib/standalone-stats.ts`), which
-resolves the origin through `GET /api/webui/stats-url` (the route reads
-`NEXT_PUBLIC_STATS_URL`, injected at spawn time by `spawnWebUi(port, statsUrl)`
-in `packages/coding-agent/src/commands/web-ui-launcher.ts`, and falls back to
-the documented default), probes it, and opens it in its own tab. When nothing
-answers, the shell's transient notice names the address and the command to
-start it instead of leaving a dead tab.
+Both call `openStandaloneStats()` in the retired snapshot. The `spawnWebUi`
+launcher and its `NEXT_PUBLIC_STATS_URL` injection are removed; the current
+fallback pages resolve stats through the serve gateway. When nothing answers,
+the transient notice names the address and the command to start it instead of
+leaving a dead tab.
 
 ## Settings client bridge
 

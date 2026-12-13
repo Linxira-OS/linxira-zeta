@@ -286,14 +286,17 @@ read-only preview instead of the file.
 
 ## Companions and config
 
-- Product commands are `zetacode` (agent; `zeta` is its local-first alias) and
-  `zetaide` (TermIDE). `zetawork`, and the legacy `zeta` bin retained by the
-  paused `@linxiraos/main` package, are not product commands.
+- Product commands are `zeta` (complete single-process agent), `zetacode`
+  (agent CLI/TUI; local, attach, or optional host), and `zetaide` (TermIDE).
+  `zetawork`, and the legacy `zeta` bin retained by the paused
+  `@linxiraos/main` package, are not product commands.
 - Configuration lives under `.zeta` / `~/.zeta` only. The `OMP_*` and `PI_*`
   environment-variable prefixes are kept for compatibility with existing
   user configuration.
 - IM channels (WeChat, Feishu, Telegram, Discord) are hosted by `zetacode
   serve`, not by the GUI: `zetacode channels` inspects, pairs and toggles them.
+  Only `serve` loads the adapters; each external account has one machine-wide
+  owner, and standalone `zeta`/`zetacode` never opens an IM listener.
   WeCom and QQ are owner-paused and not shipped; TIM is planned and has no code.
   See [channels.md](./channels.md) and
   [ADR-0035](../document/adr/0035-pause-qq-wecom-channels.md).
