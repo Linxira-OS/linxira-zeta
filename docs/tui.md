@@ -111,6 +111,17 @@ On Windows, a guest that sends only APC may fall back to ANSI. OMP v19.4.1 did s
 
 Native pickers, Settings, dialogs, app-screen overlays and closable pages render a move grip next to their close control. Dragging translates the panel inside the Terminal window with pointer capture, clamped to the viewport; it is an in-app position, not a separate OS window. The grip does not trigger the panel's own click action.
 
+## TSP Markdown math and diagrams
+
+`md` nodes may carry TeX and Mermaid fences. Zeta Terminal typesets inline
+`$...$` and fenced `math` / `latex` blocks with KaTeX (trust disabled, bounded
+macro expansion); a too-long or malformed expression falls back to its escaped
+source. Mermaid fences render lazily on first use with strict security, bounded
+text/edges and an escaped source fallback, so a surface without diagrams loads
+neither engine. `tikz` fences remain source code; the renderer does not run a
+TeX engine on the host. Wide Markdown tables keep their first column fixed
+while the remaining columns scroll.
+
 ## Component model (`@linxiraos/pi-tui`)
 
 - **Signals** (`packages/tui/src/reactive.ts`): `signal`, `computed`, `effect`, `batch`, `untrack`, `onCleanup`, contexts. Synchronous and glitch-free.

@@ -677,6 +677,43 @@
     white-space: pre;
 }
 
+.tsp-md-mermaid {
+    margin: 0.55em 0;
+    padding: var(--tsp-gap-sm);
+    overflow: auto;
+    border: 1px solid var(--border-color);
+    border-radius: var(--tsp-radius);
+    background: var(--block-bg-color);
+}
+
+.tsp-md-mermaid-label {
+    margin-bottom: var(--tsp-gap-xs);
+    color: var(--grey-text-color);
+    font-size: 0.8em;
+}
+
+.tsp-md-mermaid-canvas {
+    display: grid;
+    place-items: center;
+    min-height: 1.5em;
+    overflow: auto;
+}
+
+.tsp-md-mermaid-canvas svg {
+    max-width: 100%;
+    height: auto;
+}
+
+.tsp-md-mermaid-source {
+    margin: 0;
+}
+
+.tsp-md-mermaid-error {
+    margin: var(--tsp-gap-xs) 0 0;
+    color: var(--error-color);
+    font-size: 0.85em;
+}
+
 .tsp-md-link {
     color: var(--link-color);
     text-decoration: underline;
@@ -709,6 +746,20 @@
 .tsp-md-table-wrap {
     margin: 0.55em 0;
     overflow-x: auto;
+}
+
+/* Keep the row label in view while the remaining columns scroll. The
+   background must paint over scrolled cells, so use the surface canvas. */
+.tsp-md-table th:first-child,
+.tsp-md-table td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--tsp-canvas, var(--main-bg-color));
+}
+
+.tsp-md-table th:first-child {
+    z-index: 2;
 }
 
 .tsp-md-table,
@@ -3647,19 +3698,34 @@ input.tsp-input {
 
 /* ── mathematics ─────────────────────────────────────────────────────────── */
 
-.tsp-math {
-    font-family: var(--fixed-font);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
+.tsp-math-host {
+    display: inline;
 }
 
-.tsp-math[data-display="true"] {
+.tsp-math-host[data-display="true"] {
     display: block;
     padding: var(--tsp-gap-sm) var(--tsp-gap-md);
     border-radius: var(--tsp-radius);
     background: var(--block-bg-color);
+    overflow-x: auto;
     text-align: center;
+}
+
+.tsp-math {
     font-size: 1.05em;
+}
+
+.tsp-math-display {
+    display: block;
+    min-width: 0;
+}
+
+.tsp-math .katex {
+    font-size: 1em;
+}
+
+.tsp-math .katex-display {
+    margin: 0;
 }
 
 /* ── trees ───────────────────────────────────────────────────────────────── */

@@ -11,6 +11,8 @@
  */
 
 import { Fragment, type ReactNode } from "react";
+import { MathTex } from "./math";
+import { MermaidDiagram, type MermaidLabels } from "./mermaid";
 import type { TspSpan } from "./render-types";
 
 /** URL schemes a rendered link may use. */
@@ -474,11 +476,7 @@ export function parseInline(
         }
         if (rest[0] === "$" && (match = /^\$(?![\s$])((?:[^\\$\n]|\\.)*[^\\\s$])\$(?!\$)/.exec(rest))) {
             flush();
-            nodes.push(
-                <code key={nextKey()} className="tsp-md-code tsp-md-math">
-                    {match[1]}
-                </code>
-            );
+            nodes.push(<MathTex key={nextKey()} tex={match[1]} />);
             index += match[0].length;
             continue;
         }
@@ -573,12 +571,14 @@ function ListItems({
     depth = 0,
     marks,
     refs,
+    mermaid,
 }: {
     items: readonly MdListItem[];
     ordered: boolean;
     depth?: number;
     marks?: readonly TspSpan[];
     refs?: ReadonlyMap<string, string>;
+    mermaid?: MermaidLabels;
 }): ReactNode {
     if (items.length === 0) return null;
     const Tag = ordered ? "ol" : "ul";
@@ -601,7 +601,7 @@ function ListItems({
                         {item.task !== undefined ? " " : null}
                         {parseInline(item.text, `li-${key}`, marks, refs)}
                         {item.blocks.length > 0 ? (
-                            <MarkdownBlocks blocks={item.blocks} marks={marks} refs={refs} />
+                            <MarkdownBlocks blocks={item.blocks} marks={marks} refs={refs} mermaid={mermaid} />
                         ) : null}
                         {item.children.length > 0 ? (
                             <ListItems
@@ -610,6 +610,7 @@ function ListItems({
                                 depth={depth + 1}
                                 marks={marks}
                                 refs={refs}
+                                mermaid={mermaid}
                             />
                         ) : null}
                     </li>
@@ -623,10 +624,12 @@ function MarkdownBlocks({
     blocks,
     marks,
     refs,
+    mermaid,
 }: {
     blocks: readonly MdBlock[];
     marks?: readonly TspSpan[];
     refs?: ReadonlyMap<string, string>;
+    mermaid?: MermaidLabels;
 }): ReactNode {
     return (
         <>
@@ -634,15 +637,12 @@ function MarkdownBlocks({
                 const key = `b${index}`;
                 switch (block.type) {
                     case "code": {
-                        if (block.lang?.toLowerCase() === "mermaid") {
-                            return (
-                                <figure key={key} className="tsp-md-mermaid" data-lang="mermaid">
-                                    <figcaption className="tsp-md-mermaid-label">Mermaid diagram</figcaption>
-                                    <pre className="tsp-md-pre" data-lang={block.lang}>
-                                        <code>{block.text}</code>
-                                    </pre>
-                                </figure>
-                            );
+                        const lang = block.lang?.toLowerCase();
+                        if (lang === "math" || lang === "latex") {
+                            return <MathTex key={key} tex={block.text} display />;
+                        }
+                        if (lang === "mermaid") {
+                            return <MermaidDiagram key={key} code={block.text} labels={mermaid} />;
                         }
                         return (
                             <pre key={key} className="tsp-md-pre" data-lang={block.lang}>
@@ -674,6 +674,7 @@ function MarkdownBlocks({
                                 ordered={block.ordered}
                                 marks={marks}
                                 refs={refs}
+                                mermaid={mermaid}
                             />
                         );
                     case "table":
@@ -725,15 +726,22 @@ export interface MarkdownViewProps {
     text: string;
     marks?: readonly TspSpan[];
     streaming?: boolean;
+    /** Localized labels for lazy diagram chrome. */
+    mermaid?: MermaidLabels;
 }
 
 /** Render Markdown source as safe React nodes. */
-export function MarkdownView({ text, marks, streaming }: MarkdownViewProps) {
+export function MarkdownView({ text, marks, streaming, mermaid }: MarkdownViewProps) {
     const { body, refs } = collectReferences(text);
     const blocks = parseBlocks(body);
     return (
         <div className={streaming ? "tsp-md tsp-md-streaming" : "tsp-md"}>
-            <MarkdownBlocks blocks={blocks} marks={marks} refs={refs.size > 0 ? refs : undefined} />
+            <MarkdownBlocks
+                blocks={blocks}
+                marks={marks}
+                refs={refs.size > 0 ? refs : undefined}
+                mermaid={mermaid}
+            />
         </div>
     );
 }

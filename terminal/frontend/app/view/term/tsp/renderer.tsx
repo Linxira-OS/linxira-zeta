@@ -42,6 +42,7 @@ import { adaptFromReactOrNativeKeyEvent } from "@/util/keyutil";
 import zetaLogoUrl from "@/app/asset/logo.svg?url";
 import { useI18n, type MessageKey } from "../../../../i18n";
 import { MarkdownView, linkAttrs, safeHref, spanClasses } from "./markdown";
+import { MathTex } from "./math";
 import {
 	ANNOTATOR_FEATURE,
 	TspAnnotatorOverlay,
@@ -974,6 +975,11 @@ function MdNodeView({ node, ctx }: NodeProps) {
 				text={asString(props.text)}
 				marks={Array.isArray(props.marks) ? (props.marks as readonly TspSpan[]) : undefined}
 				streaming={props.stream === true}
+				mermaid={{
+					label: ctx.tt("tsp.mermaid.label"),
+					loading: ctx.tt("tsp.mermaid.loading"),
+					error: ctx.tt("tsp.mermaid.error"),
+				}}
 			/>
 		</div>
 	);
@@ -6336,22 +6342,16 @@ function QuestionsView({ node, ctx }: NodeProps) {
 // ═══════════════════════════════════════════════════════════════════════════
 
 /**
- * `math`: the TeX source in a semantic math region. Terminal renders it as
- * text (there is no TeX engine in the renderer); `display` gives it a block
- * row of its own.
+ * `math`: the TeX source rendered by the shared KaTeX path. The host keeps the
+ * wire node (and its display flag) while the engine emits accessible MathML.
  */
 function MathView({ node, ctx }: NodeProps) {
 	const text = asString(node.props.text);
 	const display = node.props.display === true;
 	const dom = domAttrs(node, ctx, { label: text || "math" });
 	return (
-		<span
-			{...dom}
-			className={clsx(dom.className, "tsp-math")}
-			data-display={display ? "true" : undefined}
-			role="math"
-		>
-			<span className="tsp-math-tex">{text}</span>
+		<span {...dom} className={clsx(dom.className, "tsp-math-host")} data-display={display ? "true" : undefined} role="math">
+			<MathTex tex={text} display={display} />
 		</span>
 	);
 }
@@ -6583,7 +6583,14 @@ function DocView({ node, ctx }: NodeProps) {
 					}}
 				/>
 			) : (
-				<MarkdownView text={text} />
+				<MarkdownView
+					text={text}
+					mermaid={{
+						label: ctx.tt("tsp.mermaid.label"),
+						loading: ctx.tt("tsp.mermaid.loading"),
+						error: ctx.tt("tsp.mermaid.error"),
+					}}
+				/>
 			)}
 			{comments.length > 0 ? (
 				<div className="tsp-doc-comments" role="list">
