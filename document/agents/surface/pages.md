@@ -49,20 +49,20 @@ terminal/frontend/zeta-pages/
 
 - 构建产物是 `terminal/dist/zeta-pages/`（Vite，base `/zeta-pages/`），
   `serve` 在 `/pages/*`、`/zeta-pages/*`、`/team` 等稳定入口托管。
-- 页面不 import `retired/web-app`、`workbench/` 或 `desktop/`，也不加载
+- 页面不依赖 `retired/web-app`、`workbench/` 或 `desktop/`，也不加载
   Work Studio shell。
 - `packages/stats` 保持独立，不进 `zeta-pages/`。
 - TSP 仍是主入口；HTML 页面是复杂交互和可访问性保底，界面按 Zeta 主题美化。
 
 ## Migration note
 
-The page move from `retired/web-app` is complete. The old renderer is
+The page move out of `retired/web-app` is complete. The old renderer is
 reference-only; no new page work imports it. Further migration is limited to
 individual page data logic, and each page keeps the local contract subset.
 
 ## 验收
 
-- `pages` 构建不 import `retired/web-app/src/studio/App*`、`workbench/`、`desktop/`。
+- `pages` 构建不依赖 `retired/web-app/src/studio/App*`、`workbench/`、`desktop/`。
 - `/pages/team/` 在无 `retired/web-app/dist`、无 Work Studio 的情况下加载并完成
   team graph/tasks/rooms 基本读写。
 - `/pages/rooms/`、`/pages/im/` 同样可用；IM 走 `/api/im/*`。
