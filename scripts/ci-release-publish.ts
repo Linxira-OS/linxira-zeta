@@ -225,7 +225,7 @@ export const packages: PublishPackage[] = [
 	{
 		dir: "packages/coding-agent",
 		kind: "typescript",
-		publishBin: { zetacode: "dist/cli.js", zeta: "dist/cli.js" },
+		publishBin: { zetacode: "dist/cli.js", zeta: "dist/cli-standalone.js" },
 		packLock: STATS_CLIENT_LOCK,
 	},
 ];

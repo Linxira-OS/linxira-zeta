@@ -361,7 +361,14 @@ export async function handleOpenPost(req: Request): Promise<Response> {
 
 		if (!args) return json({ error: "no_app_found" }, 404);
 
-		Bun.spawn(args, { cwd: dir, detached: true, stdio: ["ignore", "ignore", "ignore"] });
+		Bun.spawn(args, {
+			cwd: dir,
+			detached: true,
+			stdio: ["ignore", "ignore", "ignore"],
+			// Launchers are console programs; the editor/IDE window is the product,
+			// not a console flash from the gateway.
+			windowsHide: true,
+		});
 		return json({ spawned: true });
 	} catch (error) {
 		return json({ error: error instanceof Error ? error.message : String(error) }, 500);

@@ -331,6 +331,8 @@ export async function resolveStartupTransport(
 		ensureHost?: (options: { cwd: string; own?: boolean }) => Promise<EnsuredHost | unknown>;
 		/** Ask a wrong-version backend for an idle handoff (production only). */
 		handoff?: (options: StartHandoffOptions) => Promise<boolean>;
+		/** Force-replace an idle wrong-version backend on its own ports (production only). */
+		recoverHost?: (options: StartHandoffOptions) => Promise<boolean>;
 		discover?: ResolveBackendOptions["discover"];
 		discoverAll?: typeof discoverBackends;
 	},
@@ -361,6 +363,17 @@ export async function resolveStartupTransport(
 			? await options.handoff({ targets: error.targets ?? [], cwd }).catch(() => false)
 			: false;
 		if (handedOff) {
+			const retried = await resolveBackendTarget(intent, options).catch(() => undefined);
+			if (retried) return { kind: "backend", target: retried };
+		}
+		// A handoff can fail while the old host is idle (for example a
+		// half-released port or an older build without the handoff route).
+		// Replace it on the ports it advertised rather than starting a second
+		// backend on fresh ports and splitting the user's sessions.
+		const recovered = options.recoverHost
+			? await options.recoverHost({ targets: error.targets ?? [], cwd }).catch(() => false)
+			: false;
+		if (recovered) {
 			const retried = await resolveBackendTarget(intent, options).catch(() => undefined);
 			if (retried) return { kind: "backend", target: retried };
 		}

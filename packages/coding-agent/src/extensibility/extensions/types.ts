@@ -395,6 +395,12 @@ export type ExtensionApprovalAnswer =
 export interface ExtensionUIContext {
 	/** True when selector timeouts start only after the dialog is presented. */
 	timeoutStartsOnPresentation?: boolean;
+	/**
+	 * False when `custom()` cannot render a view on this host (the web gateway
+	 * rejects it). Terminal-backed tools use this to avoid creating a local PTY
+	 * that has no surface.
+	 */
+	supportsCustomView?: boolean;
 	/** True when pasteToEditor updates a local or remote composer; absent means unsupported. */
 	supportsEditor?: boolean;
 	/** Show a selector and return the selected label, even when an option also includes a description. */

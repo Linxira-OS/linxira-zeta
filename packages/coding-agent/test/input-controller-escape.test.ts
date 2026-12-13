@@ -1125,7 +1125,8 @@ describe("InputController double-tap ← gesture", () => {
 			ctx,
 			showAgentHub: ctx.showAgentHub as Spy,
 			unfocusSession: ctx.unfocusSession as Spy,
-			tap: () => input.press(ctx, "left"),
+			tap: (kind?: "press" | "repeat" | "release") =>
+				input.press(ctx, "left", kind === undefined ? undefined : { kind }),
 		};
 	}
 
@@ -1146,6 +1147,15 @@ describe("InputController double-tap ← gesture", () => {
 		// so all taps share the same millisecond timestamp.
 		now.mockReturnValue(1_000);
 		for (let i = 0; i < 6; i++) tap();
+		expect(showAgentHub).not.toHaveBeenCalled();
+	});
+
+	it("ignores auto-repeat Left events instead of treating them as a tap", () => {
+		const now = vi.spyOn(Date, "now");
+		const { showAgentHub, tap } = setup();
+		now.mockReturnValue(1_000);
+		tap();
+		tap("repeat");
 		expect(showAgentHub).not.toHaveBeenCalled();
 	});
 

@@ -95,11 +95,14 @@ import { createAgentsHubDeps } from "../agents-hub-deps";
 import { getEditorCommand, openInEditor } from "../../utils/external-editor";
 import { collapseSharedUsageReports } from "../../session/usage-display";
 import { loadDirectoryPickerSource } from "../directory-picker-source";
-import { compareSessionRecency, type SessionSelectorEntry } from "../view-model/overlays/session-selector";
+import { isAttachReplicaPath } from "../../session/attach-replica-path";
+import { mergeAttachSessions, sessionInfoToSelectorEntry } from "./attach-session-merge";
+import type { SessionSelectorEntry } from "../view-model/overlays/session-selector";
 import { limitMatchesActiveAccount } from "../../slash-commands/helpers/active-oauth-account";
 import { createAgentHubRuntime } from "../agent-hub-runtime";
 import { AgentLifecycleManager } from "../../registry/agent-lifecycle";
 import { type AgentRef, MAIN_AGENT_ID } from "../../registry/agent-registry";
+import { sessionFileBelongsToRoot } from "../../registry/persisted-agents";
 import { listLiveToolRecords, liveToolRecordFromSession } from "../../extensibility/inventory/live-tool-session";
 import { createExtensionDashboardRuntime } from "../components/extensions/dashboard-runtime";
 import { type ModelRoleSelectionScope } from "../view-model/overlays/model-hub";
@@ -2119,12 +2122,18 @@ export class SelectorController {
 			};
 		} else if (this.ctx.backendAttach) {
 			const attached = this.ctx.backendAttach;
-			const [{ sessions: backendSessions, runningSessionIds }, pinnedIds] = await Promise.all([
+			// A client attached to a host may still have a local session tree of
+			// its own (the previous standalone history, or a different backend's
+			// store). Show both: an empty backend picker must never hide local
+			// conversations that are still resumable.
+			const [backendListing, localListing, pinnedIds] = await Promise.all([
 				attached.client.listSessions(),
+				SessionManager.listAllForPicker(),
 				loadPinnedSessionIds(),
 			]);
-			const running = new Set(runningSessionIds);
-			const allSessions: SessionSelectorEntry[] = backendSessions
+			const running = new Set(backendListing.runningSessionIds);
+			const backendSessions: SessionSelectorEntry[] = backendListing.sessions
+				.filter(info => !isAttachReplicaPath(info.path))
 				.filter(info => !info.tag || info.id === attached.sessionId)
 				.map(info => ({
 					path: `backend:${info.id}`,
@@ -2137,20 +2146,45 @@ export class SelectorController {
 					title: info.name,
 					created: new Date(info.created ?? 0),
 					modified: new Date(info.modified ?? info.created ?? 0),
-					size: 0,
+					size: info.size ?? 0,
 					status: running.has(info.id) ? "running" : undefined,
+					...(info.model ? { model: info.model } : {}),
+					...(info.continuationCount ? { continuationCount: info.continuationCount } : {}),
 					parentSessionPath: info.parentSessionId ? `backend:${info.parentSessionId}` : undefined,
 					firstMessage: info.firstMessage ?? "",
 					allMessagesText: "",
 				}));
-			allSessions.sort(compareSessionRecency);
+			const localSessions = localListing.complete ? await localListing.complete : localListing.sessions;
+			const allSessions = mergeAttachSessions(backendSessions, localSessions.map(sessionInfoToSelectorEntry));
 			sessions = allSessions.filter(session => sameResumePath(session.cwd, cwd));
+			const historyStorage = this.ctx.historyStorage;
+			const historyMatcher = historyStorage
+				? (query: string) => historyStorage.matchingSessionIds(query)
+				: undefined;
 			onSelectSession = async session => {
+				if (!session.path.startsWith("backend:")) {
+					// A local conversation is not the backend's to drive. Leave the
+					// attach first so the switch cannot mix backend frames into it.
+					await attached.detach();
+					return this.handleResumeSession(session.path, { followContinuation: true });
+				}
 				if (session.id !== attached.sessionId) await attached.reattach(session.id);
 				return true;
 			};
 			selectorOptions = {
 				onDelete: async session => {
+					if (!session.path.startsWith("backend:")) {
+						if (!(await this.#detachActiveSessionBeforeDeletion(session.path))) return false;
+						try {
+							await new FileSessionStorage().deleteSessionWithArtifacts(session.path);
+							return true;
+						} catch (error) {
+							throw new Error(
+								`Failed to delete session: ${error instanceof Error ? error.message : String(error)}`,
+								{ cause: error },
+							);
+						}
+					}
 					try {
 						if (session.id === attached.sessionId) await attached.deleteSession();
 						else await attached.client.deleteSession(session.id);
@@ -2166,7 +2200,17 @@ export class SelectorController {
 				loadAllSessions: async () => ({ sessions: allSessions }),
 				currentSessionPath: `backend:${attached.sessionId}`,
 				pinnedIds,
+				historyMatcher,
 				onRename: async (session, title) => {
+					if (!session.path.startsWith("backend:")) {
+						const renamed = await SessionManager.renameSessionTitle(session.path, title, {
+							cwd: session.cwd,
+						});
+						if (!renamed) {
+							throw new Error("Failed to rename session: it is currently in use or no longer available");
+						}
+						return renamed;
+					}
 					try {
 						await attached.client.renameSession(session.id, title);
 						return title;
@@ -2929,12 +2973,17 @@ export class SelectorController {
 			...this.ctx.keybindings.keysFor("app.session.observe"),
 		];
 		const remote = this.ctx.collabGuest?.hubRemote;
-		const sessionFile = this.ctx.sessionManager.getSessionFile() ?? null;
+		// Attach mode switches the local manager to a replica with its own id.
+		// The backend's canonical transcript is the root the mirrored roster was
+		// scoped by; using the replica path made every hub row look foreign.
+		const sessionFile =
+			this.ctx.backendAttach?.canonicalSessionPath ?? this.ctx.sessionManager.getSessionFile() ?? null;
 		const runtime = createAgentHubRuntime({
 			settings: this.ctx.settings,
 			registry: this.ctx.collabGuest?.agentRegistry,
 			remote,
 			sessionFile,
+			observers,
 		});
 		const size = this.ctx.shell.size;
 		let cancelled = false;
@@ -2991,7 +3040,24 @@ export class SelectorController {
 						initialSection: options?.initialSection,
 						activityAgentId: options?.activityAgentId,
 						rows: () => size().rows,
-						focusAgent: id => this.ctx.focusAgentSession(id),
+						focusAgent: id => {
+							const ref = runtime.registry.get(id);
+							// In attach mode a backend row is readable, not locally
+							// revivable: focusing it would make this client a second
+							// writer of the backend transcript. Open its transcript instead.
+							if (
+								this.ctx.backendAttach &&
+								ref &&
+								(ref.session === null ||
+									(sessionFile !== null &&
+										ref.sessionFile !== null &&
+										sessionFileBelongsToRoot(ref.sessionFile, sessionFile)))
+							) {
+								openTranscript(id);
+								return Promise.resolve();
+							}
+							return this.ctx.focusAgentSession(id);
+						},
 						openTranscript,
 						remote,
 						sessionFile,

@@ -39,6 +39,7 @@ import {
 import { isNativeShell, runNativeShell } from "./cli/native-shell";
 import { extractProfileFlags } from "./cli/profile-bootstrap";
 import { scanPrepaintArgv } from "./cli/prepaint";
+import { standaloneEntryGlobal } from "./cli/standalone-entry";
 import {
 	AUTO_UPDATE_WORKER_ARG,
 	COMPUTER_WORKER_ARG,
@@ -465,23 +466,53 @@ async function runTinyWorker(): Promise<void> {
 let runningCommand: string | undefined;
 
 /**
+ * Top-level arguments the runner inspects before command parsing. A leading
+ * `--standalone` would hide them (and `--license` / `--smoke-test` return
+ * before the launch parser), so `zeta` passes them through untouched.
+ */
+const ZETA_META_ARGV: Readonly<Record<string, true>> = {
+	"--help": true,
+	"-h": true,
+	"--version": true,
+	"-v": true,
+	"--license": true,
+};
+
+/**
  * `zeta` is the local-first launcher; `zetacode` is the shared-Host TUI.
  * Resolve the basename before the command table so `zeta` never silently
  * adopts a machine Host, while `zeta serve|daemon|...` keeps its subcommand.
+ *
+ * `zeta` is standalone for *every* launch shape, not just a bare invocation:
+ * a prompt, a launch flag, or `-p` must not discover a backend. Subcommands
+ * still route normally because `resolveCliArgv` later hoists them and strips
+ * the launch-global `--standalone` before their own parsers see it.
  */
 export function resolveInvokedArgv(invokedName: string, argv: readonly string[]): string[] {
 	const out = [...argv];
 	if (invokedName.replace(/\.(exe|cmd|bat|js)$/iu, "") !== "zeta") return out;
-	if (out[0]?.toLowerCase() === "help") return ["--help"];
-	if (out.length === 0) out.push("--standalone");
+	const first = out[0];
+	if (first?.toLowerCase() === "help") return ["--help"];
+	if (first === undefined) return ["--standalone"];
+	// Selectors dispatch before flag parsing; a prepended launch flag would
+	// turn them into prompts.
+	if (isNativeShell(first) || first === SHELL_PROCESS_SELECTOR || isWorkerHostSelector(first)) return out;
+	if (ZETA_META_ARGV[first] === true || out[0]!.startsWith("--smoke-test")) return out;
+	if (!out.includes("--standalone") && !out.includes("--local")) out.unshift("--standalone");
 	return out;
 }
 
 /** Run the CLI with the given argv (no `process.argv` prefix). */
-export async function runCli(argv: string[], invokedName = process.argv[1] ?? ""): Promise<void> {
+export async function runCli(
+	argv: string[],
+	invokedName = process.argv[1] ?? "",
+	processEntry = isProcessEntry,
+): Promise<void> {
 	// The bin basename is the only signal that distinguishes the local-first
 	// `zeta` alias from `zetacode`; wire it before prepaint or command parsing.
-	argv = resolveInvokedArgv(invokedName.split(/[\\/]/).pop() ?? "", argv);
+	const invokedBasename = (invokedName.split(/[\\/]/).pop() ?? "").replace(/\.(exe|cmd|bat|js)$/iu, "");
+	argv = resolveInvokedArgv(invokedBasename, argv);
+	const binName = invokedBasename === "zeta" ? "zeta" : CLI_BIN_NAME;
 	// `zetacode zsh|bash|sh [args...]`: the whole argv belongs to the shell (`--help`,
 	// `--profile`, `-c` included), so it dispatches before profile bootstrap,
 	// prepaint, network setup and the command table.
@@ -543,7 +574,7 @@ export async function runCli(argv: string[], invokedName = process.argv[1] ?? ""
 	const isWorker = isWorkerHostSelector(workerSelector);
 	// A worker thread re-entering the CLI still hosts nested workers, even
 	// though Bun reports import.meta.main as false. SDK importers are not hosts.
-	if (isProcessEntry || (!Bun.isMainThread && isWorker)) declareWorkerHostEntry();
+	if (processEntry || (!Bun.isMainThread && isWorker)) declareWorkerHostEntry();
 
 	// Worker-thread entry dispatch must run before the first `await`: the
 	// stats sync worker's buffering onmessage handler is installed in the
@@ -564,10 +595,10 @@ export async function runCli(argv: string[], invokedName = process.argv[1] ?? ""
 	// The user waits on this process (startup, typing, redraws), not on its
 	// workers: on macOS its main thread runs above the default class a busy
 	// machine's builds compete in.
-	if (isProcessEntry) raiseInteractiveQos();
+	if (processEntry) raiseInteractiveQos();
 	// Before anything is spawned: worker subprocesses, shells and tools
 	// inherit the policy, so reads of cloud-only files download everywhere.
-	if (isProcessEntry) materializeDatalessFiles();
+	if (processEntry) materializeDatalessFiles();
 
 	if (resolvedArgv[0] === "--license") {
 		// Command boundary: bundled notices are read only when requested.
@@ -586,7 +617,7 @@ export async function runCli(argv: string[], invokedName = process.argv[1] ?? ""
 	// (issue #15586); OFD locks are not. Help and version open no store and load no addon.
 	// A failed install is reported once the launch has a warning sink (`main.ts`,
 	// `ensureSqliteLockShim`); this module stays free of pi-utils' env snapshot.
-	if (isProcessEntry && !helpOrVersion) {
+	if (processEntry && !helpOrVersion) {
 		const { installSqliteLockShim } = await import("@linxiraos/pi-natives/sqlite-locks");
 		installSqliteLockShim();
 	}
@@ -624,10 +655,34 @@ export async function runCli(argv: string[], invokedName = process.argv[1] ?? ""
 			return;
 		}
 		runningCommand = resolved.argv[0];
-		await run({ bin: CLI_BIN_NAME, version: VERSION, argv: resolved.argv, commands, metadataHelp: showHelp });
+		await run({ bin: binName, version: VERSION, argv: resolved.argv, commands, metadataHelp: showHelp });
 	} finally {
 		stopStartupComposer?.();
 	}
+}
+
+/**
+ * Boot a process-level CLI entry: postmortem handlers, the unsettled-entry
+ * report and the fatal boundary. `runCli` is also imported by tests and SDK
+ * embedders, so this is the only path that installs process handlers.
+ */
+export function runCliEntry(argv: string[], invokedName = process.argv[1] ?? ""): void {
+	const postmortem: typeof Postmortem = require("@linxiraos/pi-utils/postmortem.js");
+	postmortem.installProcessHandlers();
+	// A one-shot CLI run (`zetacode --help | head`, `zetacode --version | true`, `zetacode <sub> | grep -m1`)
+	// whose stdout consumer closes before the write drains gets an EPIPE that Bun surfaces as
+	// an unhandled rejection. Treat a vanished stdout peer as an ordinary Unix disconnect
+	// (graceful exit) rather than the fatal path. Interactive launches register their own
+	// terminal lifetime; help/version/subcommand launches never start one. See #10930. The
+	// registration lives for the process — a one-shot entry exits right after runCli settles.
+	postmortem.registerStdioDisconnectHandling();
+	const entry = runCli(argv, invokedName, true);
+	postmortem.reportUnsettledEntry(entry, () => runningCommand);
+	entry.catch(async error => {
+		// Failure boundary: inspector/postmortem is irrelevant to successful startup.
+		const { fatal } = await import("@linxiraos/pi-utils/postmortem");
+		fatal(error);
+	});
 }
 
 // Floating call instead of top-level await: TLA forces `--bytecode` (CJS
@@ -640,22 +695,10 @@ export async function runCli(argv: string[], invokedName = process.argv[1] ?? ""
 // Guarded so importing `runCli` (profile CLI tests, SDK embedding) does not
 // launch the agent as a side effect. Worker threads re-enter this module as
 // their entry with `import.meta.main === false`, so the worker-host dispatch
-// is admitted via `!Bun.isMainThread`.
-if (isProcessEntry || !Bun.isMainThread) {
-	const postmortem: typeof Postmortem = require("@linxiraos/pi-utils/postmortem.js");
-	postmortem.installProcessHandlers();
-	// A one-shot CLI run (`zetacode --help | head`, `zetacode --version | true`, `zetacode <sub> | grep -m1`)
-	// whose stdout consumer closes before the write drains gets an EPIPE that Bun surfaces as
-	// an unhandled rejection. Treat a vanished stdout peer as an ordinary Unix disconnect
-	// (graceful exit) rather than the fatal path. Interactive launches register their own
-	// terminal lifetime; help/version/subcommand launches never start one. See #10930. The
-	// registration lives for the process — a one-shot entry exits right after runCli settles.
-	postmortem.registerStdioDisconnectHandling();
-	const entry = runCli(process.argv.slice(2));
-	postmortem.reportUnsettledEntry(entry, () => runningCommand);
-	entry.catch(async error => {
-		// Failure boundary: inspector/postmortem is irrelevant to successful startup.
-		const { fatal } = await import("@linxiraos/pi-utils/postmortem");
-		fatal(error);
-	});
+// is admitted via `!Bun.isMainThread`. The standalone `zeta` wrapper sets its
+// marker before dynamically importing this module, so this entry does not run
+// twice.
+const zetaStandaloneEntry = standaloneEntryGlobal().__zetaStandaloneEntry === true;
+if (!zetaStandaloneEntry && (isProcessEntry || !Bun.isMainThread)) {
+	runCliEntry(process.argv.slice(2));
 }

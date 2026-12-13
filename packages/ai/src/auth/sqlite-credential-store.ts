@@ -20,6 +20,7 @@ import {
 	openQuarantinedStoreForSalvage,
 	openSqliteDatabase,
 	readSalvageableRows,
+	withFileLock,
 } from "@linxiraos/pi-utils";
 import {
 	CredentialCipher,
@@ -465,7 +466,22 @@ export interface SqliteAuthCredentialStoreOptions {
 	encrypt?: boolean;
 	/** Finalize this store's statements on close without closing the caller's database. */
 	borrowConnection?: boolean;
+	/** Test seam for the OS-vault key ring. */
+	keyRing?: CredentialKeyRing;
 }
+
+/** The OS-vault operations `unlock`/`rekey` need, injectable so tests never touch a real keyring. */
+export interface CredentialKeyRing {
+	/** The stored master key, or a newly created one when `create` is set. */
+	load(create?: boolean): Promise<CredentialCipher | undefined>;
+	/** Replace the vault's master key and return its cipher. */
+	store(masterKey: Uint8Array): Promise<CredentialCipher>;
+}
+
+const DEFAULT_KEY_RING: CredentialKeyRing = {
+	load: create => loadCredentialCipher(create === true ? { create: true } : {}),
+	store: storeCredentialMasterKey,
+};
 
 /**
  * Default SQLite-backed implementation of {@link AuthCredentialStore}.
@@ -485,6 +501,7 @@ export class SqliteAuthCredentialStore implements AuthCredentialStore {
 	readonly #statements: Statement[] = [];
 	#cipher: CredentialCipher | undefined;
 	#encrypt: boolean;
+	readonly #keyRing: CredentialKeyRing;
 	/** One warning per store for rows sealed under a key this machine does not hold. */
 	#warnedUnopenable = false;
 	#listActiveStmt: Statement;
@@ -532,6 +549,7 @@ export class SqliteAuthCredentialStore implements AuthCredentialStore {
 		this.#db = db;
 		this.#borrowConnection = options.borrowConnection === true;
 		this.#cipher = options.cipher;
+		this.#keyRing = options.keyRing ?? DEFAULT_KEY_RING;
 		this.#encrypt = options.encrypt === true && options.cipher !== undefined;
 		this.#initializeSchema();
 		this.#dataVersion = this.#readDataVersion();
@@ -660,7 +678,7 @@ export class SqliteAuthCredentialStore implements AuthCredentialStore {
 	 */
 	static async open(
 		dbPath: string = getAgentDbPath(),
-		options: { encrypt?: CredentialEncryption } = {},
+		options: { encrypt?: CredentialEncryption; keyRing?: CredentialKeyRing } = {},
 	): Promise<SqliteAuthCredentialStore> {
 		const dir = path.dirname(dbPath);
 		const dirExists = await fs
@@ -681,7 +699,7 @@ export class SqliteAuthCredentialStore implements AuthCredentialStore {
 					// Ignore chmod failures (e.g., Windows)
 				}
 				SqliteAuthCredentialStore.#ensureAuthCredentialRefreshLeasesTable(db);
-				return new SqliteAuthCredentialStore(db);
+				return new SqliteAuthCredentialStore(db, options.keyRing ? { keyRing: options.keyRing } : {});
 			},
 			{
 				recoverCorruption: true,
@@ -715,16 +733,15 @@ export class SqliteAuthCredentialStore implements AuthCredentialStore {
 					(await credentialVaultAvailable()));
 		}
 		if (!this.#cipher && (encrypt || sealedRows)) {
-			this.#cipher = await loadCredentialCipher();
+			this.#cipher = await this.#keyRing.load();
 			if (!this.#cipher && encrypt) {
 				// Concurrent first runs would each store a key and seal rows the other cannot
-				// open; the write lock lets the second find the first one's key.
-				this.#db.run("BEGIN IMMEDIATE");
-				try {
-					this.#cipher = await loadCredentialCipher({ create: true });
-				} finally {
-					this.#db.run("COMMIT");
-				}
+				// open. Serialize only the vault creation; the database write lock must never
+				// be held across a keyring prompt, or every other Zeta start fails "database
+				// is locked" until the user answers it.
+				await this.#withKeyLock(async () => {
+					this.#cipher = (await this.#keyRing.load()) ?? (await this.#keyRing.load(true));
+				});
 			}
 		}
 		this.#encrypt = encrypt && this.#cipher !== undefined;
@@ -761,41 +778,61 @@ export class SqliteAuthCredentialStore implements AuthCredentialStore {
 	 */
 	async rekey(masterKey: Uint8Array): Promise<number> {
 		const next = new CredentialCipher(masterKey);
-		this.#cipher ??= await loadCredentialCipher();
-		let resealed = 0;
-		this.#db.run("BEGIN IMMEDIATE");
-		try {
-			const rows = this.#db
-				.query("SELECT id, data, salt FROM auth_credentials WHERE salt IS NOT NULL")
-				.all() as Array<{ id: number; data: string; salt: string }>;
-			for (const row of rows) {
-				let plaintext: string | undefined;
-				for (const cipher of [this.#cipher, next]) {
-					if (!cipher || plaintext !== undefined) continue;
-					try {
-						plaintext = cipher.open(row);
-					} catch {}
-				}
-				if (plaintext === undefined) {
-					throw new Error(
-						`Credential ${row.id} is sealed under a key that is neither the current nor the new one`,
-					);
-				}
-				const sealed = next.seal(plaintext);
-				this.#db.run("UPDATE auth_credentials SET data = ?, salt = ? WHERE id = ?", [
-					sealed.data,
-					sealed.salt,
-					row.id,
-				]);
-				resealed++;
+		this.#cipher ??= await this.#keyRing.load();
+		const previous = this.#cipher;
+		const sealedRows = () =>
+			this.#db.query("SELECT id, data, salt FROM auth_credentials WHERE salt IS NOT NULL").all() as Array<{
+				id: number;
+				data: string;
+				salt: string;
+			}>;
+		const openWithEither = (row: { id: number; data: string; salt: string }): string => {
+			for (const cipher of [previous, next]) {
+				if (!cipher) continue;
+				try {
+					return cipher.open(row);
+				} catch {}
 			}
-			this.#cipher = await storeCredentialMasterKey(masterKey);
-			this.#db.run("COMMIT");
-		} catch (error) {
-			this.#db.run("ROLLBACK");
-			throw error;
-		}
-		return resealed;
+			throw new Error(`Credential ${row.id} is sealed under a key that is neither the current nor the new one`);
+		};
+		// Validate every row before the vault changes: a row neither key opens must
+		// abort while the old master key is still the only one.
+		for (const row of sealedRows()) openWithEither(row);
+		return this.#withKeyLock(async () => {
+			// Store the key before taking the database write lock. The keyring may
+			// prompt; holding `BEGIN IMMEDIATE` across that prompt blocks every other
+			// Zeta instance with "database is locked".
+			this.#cipher = await this.#keyRing.store(masterKey);
+			let resealed = 0;
+			try {
+				this.#db
+					.transaction(() => {
+						// Re-read after the vault write: a row another process sealed
+						// under the old key while the prompt was open is resealed too.
+						for (const row of sealedRows()) {
+							const sealed = next.seal(openWithEither(row));
+							this.#db.run("UPDATE auth_credentials SET data = ?, salt = ? WHERE id = ?", [
+								sealed.data,
+								sealed.salt,
+								row.id,
+							]);
+							resealed++;
+						}
+					})
+					.immediate();
+			} catch (error) {
+				this.#cipher = previous;
+				throw error;
+			}
+			return resealed;
+		});
+	}
+
+	/** Serialize credential-key creation/replacement without touching the database's write lock. */
+	async #withKeyLock<T>(fn: () => Promise<T>): Promise<T> {
+		const file = this.#db.filename;
+		if (!file || file === ":memory:") return fn();
+		return withFileLock(`${file}.credential-key`, fn);
 	}
 
 	/** `row` with sealed `data` opened; a row this machine cannot open reads as unparsable, like a corrupt one. */

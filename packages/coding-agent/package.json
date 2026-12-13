@@ -25,7 +25,7 @@
     "directory": "packages/coding-agent"
   },
   "bin": {
-    "zeta": "src/cli.ts",
+    "zeta": "src/cli-standalone.ts",
     "zetacode": "src/cli.ts"
   },
   "files": [
@@ -35,6 +35,8 @@
     "!src/export/html/template.js",
     "!src/export/html/share-loader.js",
     "dist/cli.js",
+    "dist/cli-standalone.js",
+    "dist/chunks",
     "dist/docs-index.generated.txt",
     "dist/CHANGELOG-*.md",
     "dist/*.node",

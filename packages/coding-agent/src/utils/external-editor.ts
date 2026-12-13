@@ -5,6 +5,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { $env, $which, Snowflake } from "@linxiraos/pi-utils";
+import { hostHasInheritableConsole } from "../eval/py/spawn-options";
 
 /**
  * Returns the user's preferred editor command, or a platform default.
@@ -119,6 +120,7 @@ export async function openEditorOnPath(editorCmd: string, filePath: string): Pro
 		stdout: "inherit",
 		stderr: "inherit",
 		windowsVerbatimArguments: spawnCommand.windowsVerbatimArguments,
+		windowsHide: !hostHasInheritableConsole(),
 	});
 	return child.exited;
 }

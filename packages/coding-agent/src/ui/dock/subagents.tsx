@@ -138,6 +138,9 @@ export function subagentEntries(sessions: readonly ObservableSession[], modelBad
 	const out: SubagentEntry[] = [];
 	for (const session of sessions) {
 		if (session.kind !== "subagent" || session.status !== "active") continue;
+		// Idle/parked workers are inspectable in the Agent Hub; the running HUD
+		// and its "N running" header list only work actually in flight.
+		if ((session.activity ?? "running") !== "running") continue;
 		const progress = session.progress;
 		const description = session.description?.trim() || progress?.description?.trim();
 		const distinct = description && !labelEchoesHandle(session.id, description) ? oneLine(description) : undefined;

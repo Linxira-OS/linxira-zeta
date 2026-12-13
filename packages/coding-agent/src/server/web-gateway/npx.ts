@@ -85,5 +85,6 @@ export async function runNpx(args: string[], opts: RunNpxOptions = {}): Promise<
 		timeout: opts.timeout,
 		cwd: opts.cwd,
 		env: opts.env,
+		windowsHide: true,
 	});
 }

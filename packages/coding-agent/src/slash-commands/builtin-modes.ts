@@ -53,11 +53,16 @@ export function refreshStatusLine(ctx: InteractiveModeContext): void {
  * mention completion) is accepted. Unqualified selectors prefer the session's
  * `--models` scope, else the authenticated set, before the full catalog.
  */
-function resolveSessionModelSelector(
+async function resolveSessionModelSelector(
 	selector: string,
 	session: AgentSession,
 	settings: Settings,
-): ResolveCliModelResult {
+): Promise<ResolveCliModelResult> {
+	// A selector may name a provider/model added to models.yml after this
+	// session loaded it. Reload the static layer once before resolving, so
+	// `/model`, `/switch`, and `/prewalk` see the same catalog the backend's
+	// `set_model` path does. The mtime check is a no-op when unchanged.
+	await session.modelRegistry.reloadModelsConfigIfChanged();
 	const scoped = session.scopedModels.map(entry => entry.model);
 	return resolveCliModel({
 		cliModel: modelMentionSelector(selector),
@@ -458,7 +463,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		handle: async (command, runtime) => {
 			if (command.args) {
 				const selector = command.args.trim();
-				const resolved = resolveSessionModelSelector(selector, runtime.session, runtime.settings);
+				const resolved = await resolveSessionModelSelector(selector, runtime.session, runtime.settings);
 				const match = resolved.model;
 				if (!match) {
 					return usage(
@@ -482,6 +487,20 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			await runtime.output(
 				model ? `Current model: ${model.provider}/${model.id}` : "No model is currently selected.",
 			);
+			return commandConsumed();
+		},
+		handleTui: (_command, runtime) => {
+			runtime.ctx.showModelSelector({ temporaryOnly: true });
+			clearSubmittedText(runtime);
+		},
+	},
+	{
+		name: "modelroles",
+		icon: "model",
+		description: "Manage model roles, fallbacks, and thinking levels",
+		acpDescription: "Manage model roles",
+		handle: async (_command, runtime) => {
+			await runtime.output("Open model roles with Alt+M in the TUI.");
 			return commandConsumed();
 		},
 		handleTui: (_command, runtime) => {
@@ -512,7 +531,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				);
 				return commandConsumed();
 			}
-			const resolved = resolveSessionModelSelector(selector, runtime.session, runtime.settings);
+			const resolved = await resolveSessionModelSelector(selector, runtime.session, runtime.settings);
 			if (!resolved.model) return usage(`Unknown model: ${selector}`, runtime);
 			try {
 				await runtime.session.setModelTemporary(resolved.model, resolved.thinkingLevel);
@@ -531,7 +550,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				runtime.ctx.showModelSelector({ temporaryOnly: true });
 				return;
 			}
-			const resolved = resolveSessionModelSelector(selector, runtime.ctx.session, runtime.ctx.settings);
+			const resolved = await resolveSessionModelSelector(selector, runtime.ctx.session, runtime.ctx.settings);
 			if (!resolved.model) {
 				runtime.ctx.showError(`Unknown model: ${selector}`);
 				return;
@@ -734,7 +753,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				return commandConsumed();
 			}
 			const into = (restart ? args[1] : args[0]) ?? cfgPrewalkInto.get(runtime.settings);
-			const target = resolveSessionModelSelector(into, runtime.session, runtime.settings);
+			const target = await resolveSessionModelSelector(into, runtime.session, runtime.settings);
 			if (target.error || !target.model) {
 				return usage(target.error ?? `Model "${into}" not found`, runtime);
 			}
@@ -744,7 +763,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			const targetLabel = `${into} (${target.model.provider}/${target.model.id})`;
 			if (restart) {
 				const from = args[0] ?? cfgPrewalkFrom.get(runtime.settings);
-				const source = resolveSessionModelSelector(from, runtime.session, runtime.settings);
+				const source = await resolveSessionModelSelector(from, runtime.session, runtime.settings);
 				if (source.error || !source.model) {
 					return usage(source.error ?? `Model "${from}" not found`, runtime);
 				}
@@ -917,6 +936,7 @@ async function runPresetsCommand(
 		}
 		case "switch": {
 			if (!name) return { message: "Usage: /modelpreset switch <name>", usage: true };
+			await session.modelRegistry.reloadModelsConfigIfChanged();
 			const result = await applyModelPreset(settings, session, name);
 			const message = formatModelPresetSwitch(name, result);
 			const wroteRoles = result.kind === "switched" || result.kind === "failed";

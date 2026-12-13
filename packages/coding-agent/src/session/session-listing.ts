@@ -52,6 +52,8 @@ export interface SessionInfo {
 	parentSessionPath?: string;
 	/** Id of the session whose conversation this one continues in a new file (header `continuationOf`). */
 	continuationOf?: string;
+	/** Number of earlier files this conversation was rotated through (0 for an unrotated session). */
+	continuationCount?: number;
 	created: Date;
 	modified: Date;
 	messageCount: number;
@@ -75,6 +77,8 @@ export interface SessionInfo {
 	mode?: SessionMode;
 	/** Plan/Goal annotation from the same journal snapshot; absent when none is active. */
 	modeDetail?: SessionModeDetail;
+	/** `provider/model` of the newest persisted assistant reply; absent on header-only scans. */
+	model?: string;
 	/** Client that created the session. */
 	client?: SessionClient;
 	/** Client that initiated the latest durable run. */
@@ -341,14 +345,17 @@ async function deriveSessionMode(
 }
 
 /**
- * Derive a {@link SessionStatus} from a tail window of a session file. Entries are
- * newline-terminated on write, so within the window only the first line can be a
- * partial fragment — it simply fails to parse and is skipped. We walk backwards to
- * the last `message` entry and classify by its role / stop reason.
+ * Derive the tail facts from a session file window: the status of the last
+ * `message` entry and the model of the newest assistant reply. Entries are
+ * newline-terminated on write, so within the window only the first line can be
+ * a partial fragment — it simply fails to parse and is skipped.
  */
-function deriveSessionStatus(suffix: string): SessionStatus {
-	if (!suffix) return "unknown";
+function deriveSessionTail(suffix: string): { status: SessionStatus; model?: string } {
+	if (!suffix) return { status: "unknown" };
 	const lines = suffix.split("\n");
+	let status: SessionStatus = "unknown";
+	let sawMessage = false;
+	let model: string | undefined;
 	for (let i = lines.length - 1; i >= 0; i--) {
 		const line = lines[i];
 		// Every persisted entry is `JSON.stringify(obj)` → starts with `{`. This
@@ -361,17 +368,31 @@ function deriveSessionStatus(suffix: string): SessionStatus {
 		} catch {
 			continue;
 		}
-		if (entry.type === "message" && entry.message) {
-			return statusFromTailMessage(entry.message);
+		if (entry.type !== "message" || !entry.message) continue;
+		if (!sawMessage) {
+			status = statusFromTailMessage(entry.message);
+			sawMessage = true;
 		}
+		if (!model && entry.message.role === "assistant") {
+			model = formatModelLabel(entry.message.provider, entry.message.model);
+		}
+		if (sawMessage && model) break;
 	}
-	return "unknown";
+	return model ? { status, model } : { status };
+}
+
+function formatModelLabel(provider: unknown, model: unknown): string | undefined {
+	if (typeof provider !== "string" || typeof model !== "string") return undefined;
+	const name = `${provider.trim()}/${model.trim()}`.replace(/\s+/g, " ");
+	return name.length > 3 && name.length <= 120 ? name : undefined;
 }
 
 interface TailMessage {
 	role?: string;
 	stopReason?: string;
 	content?: unknown;
+	provider?: unknown;
+	model?: unknown;
 }
 
 function isToolCallBlock(block: unknown): boolean {
@@ -710,6 +731,7 @@ async function scanSessionFile(
 		firstMessage ||= extractFirstDisplayMessageFromPrefix(content) ?? "";
 		const messageCount = Math.max(parsedMessageCount, countMessageMarkers(content));
 		const mode = withStatus ? await deriveSessionMode(file, storage, content, suffix, size) : undefined;
+		const tail = withStatus ? deriveSessionTail(suffix) : undefined;
 		const info: SessionInfo = {
 			path: file,
 			id: header.id,
@@ -725,7 +747,8 @@ async function scanSessionFile(
 			size,
 			firstMessage: firstMessage || "(no messages)",
 			allMessagesText: allMessages.length > 0 ? allMessages.join(" ") : firstMessage,
-			status: withStatus ? deriveSessionStatus(suffix) : undefined,
+			status: tail?.status,
+			...(tail?.model ? { model: tail.model } : {}),
 			...(mode ? { mode: mode.mode, ...(mode.detail ? { modeDetail: mode.detail } : {}) } : {}),
 		};
 		// The cache keeps its own shallow copy; hits also hand out copies, so
@@ -890,10 +913,21 @@ export async function listAllSessions(
 	storage: SessionStorage = new FileSessionStorage(),
 	sessionsRoot: string = getSessionsDir(),
 ): Promise<SessionInfo[]> {
+	return (await listAllSessionsReadOnly(storage, sessionsRoot)).filter(session => !isForeignSession(session));
+}
+
+/**
+ * Every session under the global buckets, including another client's
+ * (`origin`-stamped) sessions. Only an explicit `--resume <id|path>` uses
+ * this: the picker and `--continue` keep another client's sessions out.
+ */
+export async function listAllSessionsReadOnly(
+	storage: SessionStorage = new FileSessionStorage(),
+	sessionsRoot: string = getSessionsDir(),
+): Promise<SessionInfo[]> {
 	try {
 		const files = await dedupeRealPaths(await scanBucketFiles(sessionsRoot, "*.jsonl"));
-		const sessions = await collectSessionsFromFiles(files, storage, true);
-		return sessions.filter(session => !isForeignSession(session));
+		return await collectSessionsFromFiles(files, storage, true);
 	} catch {
 		return [];
 	}
@@ -928,10 +962,65 @@ export function isEmptySession(session: SessionInfo): boolean {
 	return true;
 }
 
-/** Picker-facing view of a session list: foreign sessions and unpinned empties dropped. */
+/**
+ * Collapse a conversation that rotated into sibling files (`continuationOf`)
+ * into one picker row. The row keeps the newest segment's identity so resume
+ * opens the live copy, but reports the oldest title/first prompt, the summed
+ * on-disk size, and the number of rotations. Forks have no `continuationOf`
+ * and stay separate.
+ */
+export function collapseSessionContinuations(sessions: readonly SessionInfo[]): SessionInfo[] {
+	if (sessions.length === 0) return [];
+	const byId = new Map(sessions.map(session => [session.id, session]));
+	const rootOf = (session: SessionInfo): string => {
+		let root = session;
+		const seen = new Set<string>([session.id]);
+		while (root.continuationOf) {
+			const parent = byId.get(root.continuationOf);
+			if (!parent || seen.has(parent.id)) break;
+			seen.add(parent.id);
+			root = parent;
+		}
+		return root.id;
+	};
+	const groups = new Map<string, SessionInfo[]>();
+	for (const session of sessions) {
+		const root = rootOf(session);
+		const group = groups.get(root);
+		if (group) group.push(session);
+		else groups.set(root, [session]);
+	}
+	const out: SessionInfo[] = [];
+	for (const group of groups.values()) {
+		if (group.length === 1) {
+			out.push(group[0]!);
+			continue;
+		}
+		const ordered = group.toSorted((a, b) => a.modified.getTime() - b.modified.getTime());
+		const oldest = ordered[0]!;
+		const newest = ordered[ordered.length - 1]!;
+		const size = ordered.reduce((sum, segment) => sum + segment.size, 0);
+		const allMessagesText = [...new Set(ordered.map(segment => segment.allMessagesText).filter(Boolean))].join(" ");
+		out.push({
+			...newest,
+			// A continuation is not a deliberate fork; do not surface its
+			// previous-segment parent as a fork marker in the picker.
+			parentSessionPath: undefined,
+			title: newest.title || oldest.title,
+			firstMessage: oldest.firstMessage,
+			created: oldest.created,
+			size,
+			allMessagesText,
+			continuationCount: ordered.length - 1,
+		});
+	}
+	return out.sort(compareNewestFirst);
+}
+
+/** Picker-facing view of a session list: foreign sessions and unpinned empties dropped, rotations collapsed. */
 function filterSessionsForPicker(sessions: SessionInfo[], pinnedIds: ReadonlySet<string>): SessionInfo[] {
-	return sessions.filter(
-		session => !isForeignSession(session) && (pinnedIds.has(session.id) || !isEmptySession(session)),
+	return collapseSessionContinuations(
+		sessions.filter(session => !isForeignSession(session) && (pinnedIds.has(session.id) || !isEmptySession(session))),
 	);
 }
 
@@ -1952,6 +2041,14 @@ export async function resolveResumableSession(
 	if (localMatch) {
 		return { session: localMatch, scope: "local" };
 	}
+	// Explicitly naming a session opens another client's (`origin`-stamped)
+	// session too; the filtered listings above only keep it out of pickers.
+	const localForeign = (await listSessionsReadOnly(localSessionDir, storage)).find(session =>
+		sessionMatchesResumeArg(session, sessionArg),
+	);
+	if (localForeign) {
+		return { session: localForeign, scope: "local" };
+	}
 
 	if (sessionDir && resolvedOptions.allowGlobalFallback !== true) {
 		return undefined;
@@ -1959,9 +2056,16 @@ export async function resolveResumableSession(
 
 	const globalSessions = await listAllSessions(storage);
 	const globalMatch = globalSessions.find(session => sessionMatchesResumeArg(session, sessionArg));
-	if (!globalMatch) {
+	if (globalMatch) {
+		return { session: globalMatch, scope: "global" };
+	}
+
+	const globalForeign = (await listAllSessionsReadOnly(storage)).find(session =>
+		sessionMatchesResumeArg(session, sessionArg),
+	);
+	if (!globalForeign) {
 		return undefined;
 	}
 
-	return { session: globalMatch, scope: "global" };
+	return { session: globalForeign, scope: "global" };
 }

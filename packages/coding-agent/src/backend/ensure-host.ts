@@ -12,13 +12,18 @@ import { VERSION, ZETA_GATEWAY_PORT, ZETA_STATS_PORT, ZETA_WEB_PORT } from "@lin
 import { WebConfig } from "../config/web-config";
 import { resolveServeAccess, type ServeAccess } from "../server/serve-access";
 import {
+	clearServeRegistration,
 	isPidAlive,
 	listServeRegistrations,
+	pruneStaleServeRegistrations,
 	probeServeIdentity,
 	type ServeRegistration,
 } from "../server/serve-registry";
 import type { ServeIdentity } from "../server/web-gateway/identity";
-import { startOwnHost } from "./own-host";
+import type { DaemonStartResult, startDaemon } from "../commands/daemon";
+import { handoffBackend, restartBackend } from "./control";
+import type { HandoffIdentity } from "./handoff";
+import { portsFromIdentity, startOwnHost, terminateProcessTree } from "./own-host";
 
 export interface EnsureHostOptions {
 	cwd?: string;
@@ -37,12 +42,23 @@ export interface EnsureHostOptions {
 	timeoutMs?: number;
 	/** Test seam: replace the live-registry probe. */
 	probe?: typeof probeServeIdentity;
+	/** Test seam: registrations to consider instead of the on-disk registry. */
+	registrations?: () => ServeRegistration[];
+	/** Test seam: pid liveness check. */
+	isAlive?: (pid: number) => boolean;
+	/** Test seam: idle handoff / non-forced restart for an older backend. */
+	handoff?: typeof handoffBackend;
+	restart?: typeof restartBackend;
 	/** Explicit CLI invocation for the spawned serve (tests/source runs). */
 	cliInvocation?: string[];
 	/** Test seam: replace the daemon starter. */
-	start?: (
-		options: Parameters<typeof import("../commands/daemon").startDaemon>[0],
-	) => Promise<import("../commands/daemon").DaemonStartResult>;
+	start?: (options: Parameters<typeof startDaemon>[0]) => Promise<DaemonStartResult>;
+	/**
+	 * Launch-time recovery: replace a wedged registration or an idle
+	 * different-version backend on its own ports with this CLI's version.
+	 * Default false; explicit control surfaces keep the never-kill contract.
+	 */
+	recover?: boolean;
 }
 
 export interface EnsureHostResult {
@@ -69,23 +85,93 @@ export class HostVersionConflictError extends Error {
 	}
 }
 
-/** A live registration that answers its identity probe, newest first. */
-async function liveRegistrations(
+interface ProbedRegistrations {
+	/** Registrations whose identity probe answered. */
+	readonly live: Array<{ registration: ServeRegistration; identity: ServeIdentity }>;
+	/** Registrations whose pid is alive but whose gateway never answered. */
+	readonly unresponsive: ServeRegistration[];
+}
+
+/** Probe every published registration once, newest first. */
+async function probeRegistrations(
 	probe: typeof probeServeIdentity,
 	timeoutMs: number,
-): Promise<Array<{ registration: ServeRegistration; identity: ServeIdentity }>> {
-	const found: Array<{ registration: ServeRegistration; identity: ServeIdentity }> = [];
-	for (const registration of listServeRegistrations()) {
-		if (!isPidAlive(registration.pid)) continue;
+	registrations: readonly ServeRegistration[],
+	isAlive: (pid: number) => boolean,
+): Promise<ProbedRegistrations> {
+	const live: Array<{ registration: ServeRegistration; identity: ServeIdentity }> = [];
+	const unresponsive: ServeRegistration[] = [];
+	for (const registration of registrations) {
+		if (!isAlive(registration.pid) || registration.pid === process.pid) continue;
 		const identity = await probe(registration.webUrl, { timeoutMs });
-		if (identity !== null) found.push({ registration, identity });
+		if (identity !== null) live.push({ registration, identity });
+		else unresponsive.push(registration);
 	}
-	return found;
+	return { live, unresponsive };
+}
+
+interface HostPorts {
+	readonly webPort: number;
+	readonly statsPort: number;
+	readonly gatewayPort: number;
+}
+
+function portOfUrl(url: string | null | undefined): number | undefined {
+	if (!url) return undefined;
+	try {
+		const port = Number(new URL(url).port);
+		return Number.isSafeInteger(port) && port > 0 ? port : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** The ports a registration advertises; missing values fall back to the defaults. */
+function portsFromRegistration(registration: ServeRegistration): HostPorts | null {
+	const webPort = portOfUrl(registration.webUrl);
+	if (webPort === undefined) return null;
+	return {
+		webPort,
+		statsPort: portOfUrl(registration.statsUrl) ?? ZETA_STATS_PORT,
+		gatewayPort: portOfUrl(registration.gatewayUrl) ?? ZETA_GATEWAY_PORT,
+	};
+}
+
+/** True when a registration is old enough that a silent gateway is a wedge, not a boot. */
+function isWedgeAged(registration: ServeRegistration): boolean {
+	const started = Date.parse(registration.startedAt);
+	return Number.isFinite(started) && Date.now() - started > 10_000;
+}
+
+/** Terminate one pid, wait for it to exit, then withdraw its registration. */
+async function reapRegistration(pid: number): Promise<boolean> {
+	if (pid === process.pid) return false;
+	terminateProcessTree(pid);
+	const deadline = Date.now() + 5_000;
+	while (isPidAlive(pid) && Date.now() < deadline) await Bun.sleep(100);
+	if (isPidAlive(pid)) return false;
+	clearServeRegistration(pid);
+	return true;
+}
+
+/** A live replacement identity as the reuse result. */
+function reusedIdentity(identity: HandoffIdentity, registration: ServeRegistration | null): EnsureHostResult {
+	return {
+		action: "reused",
+		pid: identity.pid,
+		webUrl: identity.webUrl ?? registration?.webUrl ?? "",
+		gatewayUrl: identity.gatewayUrl ?? registration?.gatewayUrl ?? null,
+		statsUrl: identity.statsUrl ?? registration?.statsUrl ?? null,
+		registration,
+	};
 }
 
 /**
  * Ensure the local Host is available. Returns the live/started instance URL
- * and pid. Never terminates an existing process.
+ * and pid. By default it never terminates an existing process; `recover`
+ * asks an idle different-version host to hand off (or performs a non-forced
+ * restart when its handoff route is missing) and replaces only a wedged
+ * registration whose gateway never answers.
  */
 export async function ensureHost(options: EnsureHostOptions = {}): Promise<EnsureHostResult> {
 	const env = options.env ?? process.env;
@@ -114,9 +200,12 @@ export async function ensureHost(options: EnsureHostOptions = {}): Promise<Ensur
 	}
 	const probe = options.probe ?? probeServeIdentity;
 	const wanted = options.timeoutMs ?? 1_500;
-	const live = await liveRegistrations(probe, wanted);
-	for (const { registration, identity } of live) {
-		if (identity.version !== VERSION) throw new HostVersionConflictError(identity);
+	if (!options.registrations) pruneStaleServeRegistrations();
+	const registrations = options.registrations?.() ?? listServeRegistrations();
+	const { live, unresponsive } = await probeRegistrations(probe, wanted, registrations, options.isAlive ?? isPidAlive);
+	const sameVersion = live.find(entry => entry.identity.version === VERSION);
+	if (sameVersion) {
+		const { registration, identity } = sameVersion;
 		return {
 			action: "reused",
 			pid: identity.pid,
@@ -127,20 +216,62 @@ export async function ensureHost(options: EnsureHostOptions = {}): Promise<Ensur
 		};
 	}
 
+	let recoveredPorts: HostPorts | null = null;
+	const busyConflicts: ServeIdentity[] = [];
+	const handoff = options.handoff ?? handoffBackend;
+	const restart = options.restart ?? restartBackend;
+	const cwd = options.cwd ?? process.cwd();
+	for (const { registration, identity } of live) {
+		if (options.recover !== true) {
+			busyConflicts.push(identity);
+			continue;
+		}
+		// Handoff is the only path that flushes the old instance and lets it
+		// re-exec this CLI on its own ports. Never signal a live host first.
+		const target = {
+			identity,
+			baseUrl: identity.gatewayUrl ?? registration.gatewayUrl ?? registration.webUrl,
+			own: false,
+		};
+		const handedOff = await handoff(target, cwd);
+		if (handedOff.status === "ok" && handedOff.newIdentity) {
+			return reusedIdentity(handedOff.newIdentity, registration);
+		}
+		// A missing/broken handoff route on an idle host is recoverable with the
+		// same non-forced restart `backend migrate` uses; BUSY stays untouched.
+		if (handedOff.status === "failed") {
+			const restarted = await restart(target, { cwd, force: false });
+			if (restarted.status === "ok" && restarted.newIdentity) {
+				return reusedIdentity(restarted.newIdentity, registration);
+			}
+		}
+		busyConflicts.push(identity);
+	}
+	if (busyConflicts.length > 0 && recoveredPorts === null) throw new HostVersionConflictError(busyConflicts[0]!);
+
+	if (options.recover === true) {
+		for (const registration of unresponsive) {
+			// A freshly started instance may still be compiling its first page.
+			// Only an aged silent pid is a wedge worth replacing.
+			if (!isWedgeAged(registration)) continue;
+			const ports = portsFromRegistration(registration);
+			if (!ports) continue;
+			if (await reapRegistration(registration.pid)) recoveredPorts ??= ports;
+		}
+	}
+
 	const config = await WebConfig.load();
 	const access = resolveServeAccess({ flags: {}, config: config.getData(), env });
 	if (!access.ok) throw new Error(`Cannot start Zeta Host: ${access.error}`);
 	const ports = {
-		webPort: options.webPort ?? ZETA_WEB_PORT,
-		statsPort: options.statsPort ?? ZETA_STATS_PORT,
-		gatewayPort: options.gatewayPort ?? ZETA_GATEWAY_PORT,
+		webPort: options.webPort ?? recoveredPorts?.webPort ?? ZETA_WEB_PORT,
+		statsPort: options.statsPort ?? recoveredPorts?.statsPort ?? ZETA_STATS_PORT,
+		gatewayPort: options.gatewayPort ?? recoveredPorts?.gatewayPort ?? ZETA_GATEWAY_PORT,
 	};
-	const start =
-		options.start ??
-		(async (input: Parameters<typeof import("../commands/daemon").startDaemon>[0]) => {
-			const { startDaemon } = await import("../commands/daemon");
-			return startDaemon(input);
-		});
+	// Lazy: a reuse path must not load the daemon command graph. The module
+	// specifier is static, so the bundler still checks it.
+	const start: (input: Parameters<typeof startDaemon>[0]) => Promise<DaemonStartResult> =
+		options.start ?? (async input => (await import("../commands/daemon")).startDaemon(input));
 	const result = await start({
 		...ports,
 		access: access.access satisfies ServeAccess,

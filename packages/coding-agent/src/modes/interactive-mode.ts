@@ -41,6 +41,7 @@ import {
 	sanitizeText,
 	setProjectDir,
 } from "@linxiraos/pi-utils";
+import { hostHasInheritableConsole } from "../eval/py/spawn-options";
 import chalk from "@linxiraos/pi-utils/chalk";
 
 import { restartArgv } from "../cli/flag-tables";
@@ -1868,7 +1869,14 @@ export class InteractiveMode implements InteractiveModeContext {
 						observers: this.#observerRegistry,
 						refs: getRunningSubagentBadgeRegistry(this.collabGuest, AgentRegistry.global())
 							.list()
-							.filter(ref => isCurrentSessionRosterRef(ref, this.sessionManager.getSessionFile() ?? undefined)),
+							.filter(ref =>
+								isCurrentSessionRosterRef(
+									ref,
+									this.backendAttach?.canonicalSessionPath ??
+										this.sessionManager.getSessionFile() ??
+										undefined,
+								),
+							),
 						manager: this.session.asyncJobManager,
 						snapshot: () => this.session.getAsyncJobSnapshot({ recentLimit: Number.POSITIVE_INFINITY }),
 						irc: IrcBus.existing(),
@@ -4350,7 +4358,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		const agentsChanged = this.statusLine.setRunningSubagents(agentIds);
 		let treeCost = 0;
 		if (!this.collabGuest) {
-			const rootSessionFile = this.sessionManager.getSessionFile() ?? undefined;
+			const rootSessionFile =
+				this.backendAttach?.canonicalSessionPath ?? this.sessionManager.getSessionFile() ?? undefined;
 			this.#hydratePersistedSubagentCosts(rootSessionFile);
 			treeCost = sumSubagentTreeCost({
 				refs: AgentRegistry.global().list(),
@@ -4507,7 +4516,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		const out: string[] = [];
 		for (const session of this.#observerRegistry.getSessions()) {
 			if (session.kind !== "subagent") continue;
-			if (session.status !== "active") continue;
+			if (session.status !== "active" || (session.activity ?? "running") !== "running") continue;
 			const candidate =
 				session.description?.trim() || session.progress?.description?.trim() || session.label?.trim();
 			if (candidate) out.push(candidate);
@@ -7747,6 +7756,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				stdin: "inherit",
 				stdout: "inherit",
 				stderr: "inherit",
+				windowsHide: !hostHasInheritableConsole(),
 			});
 			await postmortem.quit(await child.exited);
 		} catch (err) {

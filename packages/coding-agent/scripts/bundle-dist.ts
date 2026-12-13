@@ -92,6 +92,7 @@ function formatBytes(bytes: number): string {
 function isOwnedBundleEntry(entry: string): boolean {
 	return (
 		entry === "cli.js" ||
+		entry === "cli-standalone.js" ||
 		entry === "docs-index.generated.txt" ||
 		entry === "official-plugins" ||
 		entry === "official-plugins.generated.json" ||
@@ -225,7 +226,11 @@ async function promoteStagedBundleLocked(
 	}
 	await removeAbandonedStagingDirs(outDir);
 	await fs.mkdir(outDir, { recursive: true });
-	for (const entry of [...staged.filter(name => name !== "cli.js"), "cli.js"]) {
+	for (const entry of [
+		...staged.filter(name => name !== "cli.js" && name !== "cli-standalone.js"),
+		"cli-standalone.js",
+		"cli.js",
+	]) {
 		const source = path.join(stagingDir, entry);
 		const target = path.join(outDir, entry);
 		const stat = await fs.stat(source);
@@ -270,6 +275,7 @@ export async function bundleDist(outDir: string = defaultOutDir): Promise<void> 
 		`${stagingPrefix}${process.pid.toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
 	);
 	const stagedCliPath = path.join(stagingDir, "cli.js");
+	const stagedStandalonePath = path.join(stagingDir, "cli-standalone.js");
 	await fs.mkdir(stagingDir, { recursive: true });
 	try {
 		// The npm bundle ships no stats dashboard sources, so embed the dashboard
@@ -287,9 +293,13 @@ export async function bundleDist(outDir: string = defaultOutDir): Promise<void> 
 			// 128KiB per-argv-string cap, so it can never be passed as a CLI
 			// `--define` (posix_spawn fails with E2BIG).
 			const output = await Bun.build({
-				entrypoints: [path.join(packageDir, "src/cli.ts")],
+				entrypoints: [path.join(packageDir, "src/cli.ts"), path.join(packageDir, "src/cli-standalone.ts")],
 				outdir: stagingDir,
 				target: "bun",
+				// Two entrypoints share the 26 MB CLI graph; without splitting
+				// the npm tarball would carry it twice.
+				splitting: true,
+				naming: { chunk: "chunks/[name]-[hash].[ext]" },
 				plugins: [createJsonParsePlugin(), await createLegacyPiVirtualModulePlugin(), inlineNativeNoticesPlugin],
 				external: [...ALWAYS_EXTERNAL, ...RUNTIME_EXTERNAL],
 				define: {
@@ -313,6 +323,7 @@ export async function bundleDist(outDir: string = defaultOutDir): Promise<void> 
 				throw new Error(`CLI bundle failed:\n${output.logs.map(log => log.message).join("\n")}`);
 			}
 			await ensureShebang(stagedCliPath);
+			await ensureShebang(stagedStandalonePath);
 			await Bun.write(path.join(stagingDir, "docs-index.generated.txt"), docsPayload.payload);
 			// The official plugin sources ship inside the package so an npm install can
 			// materialize the built-in catalog offline; the define above is what a

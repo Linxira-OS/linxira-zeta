@@ -260,6 +260,7 @@ export async function spawnObsidian(
 		cmd: [bin, ...args],
 		stdout: "pipe",
 		stderr: "pipe",
+		windowsHide: true,
 	});
 	const stdout = new Response(proc.stdout as ReadableStream<Uint8Array>).text();
 	const stderr = new Response(proc.stderr as ReadableStream<Uint8Array>).text();

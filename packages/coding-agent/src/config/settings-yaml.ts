@@ -268,6 +268,13 @@ export function editSettingsYaml(source: string, expected: Record<string, unknow
 	edits.document(before, expected, root, doc?.range[0]);
 	const content = edits.apply();
 	if (!Bun.deepEquals(YAML.parse(content) ?? {}, expected)) {
+		// Anchors/aliases can make an in-place edit change a sibling that shares
+		// the anchor. A full document rewrite preserves every intended value
+		// (the sibling stays at its old value) at the cost of comments and
+		// formatting; refusing the save is worse: the setting never lands and
+		// the user sees "Cannot safely update settings YAML".
+		const rewritten = stringifyYamlConfig(expected);
+		if (Bun.deepEquals(YAML.parse(rewritten) ?? {}, expected)) return rewritten;
 		throw new Error("The YAML edit changes values outside the intended settings or could not apply a setting");
 	}
 	return content;

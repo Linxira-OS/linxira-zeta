@@ -98,7 +98,15 @@ function harness(options: { state?: StateSnapshot; messages?: AgentMessage[] } =
 	const statusWaiters: Array<{ match: RegExp; resolve: () => void }> = [];
 	let model: unknown;
 	let thinkingLevel: unknown;
+	const restoredThinkingLevels: unknown[] = [];
+	const warnings: string[] = [];
+	let localListener: ((event: { type: string }) => void) | undefined;
+	let setModelCalls = 0;
+	let modelReloads = 0;
+	let staleModel: { provider: string; id: string } | undefined;
+	let staleModelLoaded = false;
 	let todos: unknown;
+	let todoSyncs = 0;
 	let loopStatus: unknown;
 	let autoCompaction = true;
 	let autoRetry = true;
@@ -193,6 +201,12 @@ function harness(options: { state?: StateSnapshot; messages?: AgentMessage[] } =
 		get messages(): AgentMessage[] {
 			return messages;
 		},
+		restoreThinkingLevel: (value: unknown) => {
+			restoredThinkingLevels.push(value);
+			thinkingLevel = value;
+			session.agent.state.thinkingLevel = value;
+			changed();
+		},
 		get autoCompactionEnabled() {
 			return autoCompaction;
 		},
@@ -206,15 +220,38 @@ function harness(options: { state?: StateSnapshot; messages?: AgentMessage[] } =
 			autoRetry = enabled;
 		},
 		modelRegistry: {
-			find: (provider: string, modelId: string) => ({ provider, id: modelId }),
+			find: (provider: string, modelId: string) => {
+				if (staleModel && provider === staleModel.provider && modelId === staleModel.id && !staleModelLoaded) {
+					return undefined;
+				}
+				return { provider, id: modelId };
+			},
+			reloadModelsConfigIfChanged: async () => {
+				modelReloads += 1;
+				if (staleModel) staleModelLoaded = true;
+				return true;
+			},
 		},
-		subscribe: () => () => {},
+		get model() {
+			return session.agent.state.model;
+		},
+		subscribe: (listener: (event: { type: string }) => void) => {
+			localListener = listener;
+			return () => {
+				localListener = undefined;
+			};
+		},
 		getPlanModeState: () => undefined,
 		getGoalModeState: () => undefined,
 		getVibeModeState: () => undefined,
 		getTeamModeState: () => undefined,
 		setTodoPhases: (phases: unknown) => {
 			todos = phases;
+			changed();
+		},
+		syncTodoPhasesFromBranch: () => {
+			todoSyncs++;
+			todos = [{ id: "from-branch", status: "completed", content: "synced" }];
 			changed();
 		},
 		switchSession: async (replicaPath: string) => {
@@ -250,7 +287,7 @@ function harness(options: { state?: StateSnapshot; messages?: AgentMessage[] } =
 		subagentEventBus: new EventBus(),
 		reloadTodos: async () => changed(),
 		showStatus,
-		showWarning: () => {},
+		showWarning: (message: string) => warnings.push(message),
 		showError: () => {},
 		clearTransientSessionUi: () => {},
 		resetObserverRegistry: () => {},
@@ -321,6 +358,10 @@ function harness(options: { state?: StateSnapshot; messages?: AgentMessage[] } =
 			stateRequests += 1;
 			return state.value;
 		}
+		if (command.type === "set_model") {
+			setModelCalls += 1;
+			throw new Error("Model not found");
+		}
 		throw new Error(`unexpected backend command: ${command.type}`);
 	};
 
@@ -345,8 +386,14 @@ function harness(options: { state?: StateSnapshot; messages?: AgentMessage[] } =
 		get thinkingLevel() {
 			return thinkingLevel;
 		},
+		get restoredThinkingLevels() {
+			return restoredThinkingLevels;
+		},
 		get todos() {
 			return todos;
+		},
+		get todoSyncs() {
+			return todoSyncs;
 		},
 		get loopStatus() {
 			return loopStatus;
@@ -366,6 +413,22 @@ function harness(options: { state?: StateSnapshot; messages?: AgentMessage[] } =
 		get stateRequests() {
 			return stateRequests;
 		},
+		get setModelCalls() {
+			return setModelCalls;
+		},
+		get warnings() {
+			return warnings;
+		},
+		get modelReloads() {
+			return modelReloads;
+		},
+		stageModel(provider: string, id: string) {
+			staleModel = { provider, id };
+			staleModelLoaded = false;
+		},
+		emitLocal(event: { type: string }) {
+			localListener?.(event);
+		},
 	};
 }
 
@@ -381,6 +444,7 @@ describe("backend attach state", () => {
 
 		expect(h.model).toEqual({ provider: "test", id: "model-1" });
 		expect(h.thinkingLevel).toBe("high");
+		expect(h.restoredThinkingLevels).toContain("high");
 		expect(h.link.streaming).toBe(true);
 		expect(h.todos).toEqual([{ id: "1", status: "in_progress", content: "hydrate" }]);
 		expect(h.link.queuedMessages).toEqual({ steering: ["live"], followUp: ["after"], liveSteered: 1 });
@@ -472,6 +536,33 @@ describe("backend attach state", () => {
 		).toEqual(["first", "second", "third"]);
 		expect(h.ingested.map(entry => entry.id)).toEqual(["entry-1", "entry-2", "entry-3"]);
 
+		await h.link.detach();
+	});
+
+	it("re-reads the todo tracker when a replicated todo entry arrives", async () => {
+		const h = harness();
+		await h.link.join();
+		const feed = h.feeds.at(-1)!;
+		const before = h.todoSyncs;
+		const todoEntry = {
+			type: "message",
+			id: "todo-entry",
+			parentId: null,
+			timestamp: "2026-01-01T00:00:03.000Z",
+			message: {
+				role: "toolResult",
+				toolCallId: "todo-call",
+				toolName: "todo",
+				content: [{ type: "text", text: "updated" }],
+				isError: false,
+				timestamp: 1767225603000,
+			},
+		};
+		const waiting = h.nextChange();
+		feed.push({ type: "session_entry", seq: 1, entry: todoEntry as never });
+		await waiting;
+		expect(h.todoSyncs).toBeGreaterThan(before);
+		expect(h.todos).toEqual([{ id: "from-branch", status: "completed", content: "synced" }]);
 		await h.link.detach();
 	});
 
@@ -569,16 +660,65 @@ describe("backend attach state", () => {
 			todos: [],
 			queuedMessages: { steering: [], followUp: [], liveSteered: 0 },
 		};
+		const feedsBefore = h.feeds.length;
 		const reconnected = h.waitForStatus(/Backend reconnected\./);
 		h.feeds.at(-1)!.fail(new Error("stream dropped"));
 		await reconnected;
 
+		expect(h.feeds).toHaveLength(feedsBefore + 1);
 		expect(h.stateRequests).toBeGreaterThan(initialRequests);
 		expect(h.link.streaming).toBe(false);
 		expect(h.link.queuedMessages).toEqual({ steering: [], followUp: [], liveSteered: 0 });
 		expect(h.statuses.indexOf("Backend connection lost; reconnecting…")).toBeLessThan(
 			h.statuses.indexOf("Backend reconnected."),
 		);
+
+		await h.link.detach();
+	});
+
+	it("reloads models.yml before hydrating a backend model on join", async () => {
+		const h = harness();
+		h.stageModel("join-provider", "join-model");
+		h.detail.value.context.model = { provider: "join-provider", modelId: "join-model" };
+		h.state.value = { ...h.state.value, model: { provider: "join-provider", modelId: "join-model" } };
+
+		await h.link.join();
+
+		expect(h.model).toMatchObject({ provider: "join-provider", id: "join-model" });
+		expect(h.modelReloads).toBe(1);
+		await h.link.detach();
+	});
+
+	it("reloads models.yml before applying a model the backend added after attach", async () => {
+		const h = harness();
+		await h.link.join();
+		h.stageModel("new-provider", "new-model");
+		h.state.value = {
+			...h.state.value,
+			model: { provider: "new-provider", modelId: "new-model" },
+		};
+
+		h.feeds.at(-1)!.push({ type: "state_changed", stateVersion: 2 });
+		await h.waitFor(() => (h.model as { provider?: string } | undefined)?.provider === "new-provider");
+
+		expect(h.model).toMatchObject({ provider: "new-provider", id: "new-model" });
+		expect(h.modelReloads).toBe(1);
+		await h.link.detach();
+	});
+
+	it("a rejected model switch refreshes authority once and does not loop", async () => {
+		const h = harness();
+		await h.link.join();
+		const before = h.stateRequests;
+		h.ctx.session.agent.state.model = { provider: "bad", id: "bad" };
+
+		h.emitLocal({ type: "model_changed" });
+		await h.waitFor(() => h.warnings.length > 0);
+		await h.waitFor(() => h.stateRequests > before);
+
+		expect(h.setModelCalls).toBe(1);
+		expect(h.stateRequests).toBe(before + 1);
+		expect(h.ctx.session.agent.state.model).toMatchObject({ provider: "test", id: "model-1" });
 
 		await h.link.detach();
 	});

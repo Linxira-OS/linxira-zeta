@@ -995,13 +995,19 @@ type RpcModelLookupSession = Pick<AgentSession, "getAvailableModels" | "modelReg
  * the current catalog wait for in-flight background discovery first: on cold
  * start, discovery-backed providers (proxy / ollama / etc.) populate seconds
  * after session ready. Catalog hits skip the wait, so the RPC queue is not
- * stalled behind unrelated discovery.
+ * stalled behind unrelated discovery. A miss after discovery may instead be a
+ * `models.yml` / web-config entry added after this process loaded it, so the
+ * last step reloads only that static layer when its mtime changed — offline,
+ * never a new discovery pass.
  */
-async function findRpcModel(session: RpcModelLookupSession, provider: string, modelId: string) {
+export async function findRpcModel(session: RpcModelLookupSession, provider: string, modelId: string) {
 	const find = () => session.getAvailableModels().find(m => m.provider === provider && m.id === modelId);
-	const model = find();
+	let model = find();
 	if (model) return model;
 	await session.modelRegistry.awaitBackgroundRefresh();
+	model = find();
+	if (model) return model;
+	await session.modelRegistry.reloadModelsConfigIfChanged();
 	return find();
 }
 

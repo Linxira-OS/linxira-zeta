@@ -296,6 +296,48 @@ export function clearServeRegistration(
 	return removed;
 }
 
+/**
+ * Remove registration records whose pid is gone. A live pid is never touched,
+ * and an unparsable record is left for its owner: it may belong to another
+ * build. Returns the number of records removed.
+ */
+export function pruneStaleServeRegistrations(
+	options: { file?: string; dir?: string; env?: NodeJS.ProcessEnv; isAlive?: (pid: number) => boolean } = {},
+): number {
+	const env = options.env ?? process.env;
+	const file = options.file ?? serveRegistryPath(env);
+	const dir =
+		options.dir ?? (options.file ? path.join(path.dirname(file), SERVE_INSTANCE_DIR) : serveInstanceDir(env));
+	const alive = options.isAlive ?? isPidAlive;
+	let removed = 0;
+	const current = readServeRegistration(file);
+	if (current && current.pid !== process.pid && !alive(current.pid)) {
+		if (clearServeRegistration(current.pid, file, dir)) removed += 1;
+	}
+	try {
+		for (const name of fs.readdirSync(dir)) {
+			if (!name.endsWith(".json")) continue;
+			const target = path.join(dir, name);
+			let entry: ServeRegistration | null;
+			try {
+				entry = parseServeRegistration(JSON.parse(fs.readFileSync(target, "utf8")));
+			} catch {
+				continue;
+			}
+			if (!entry || entry.pid === process.pid || alive(entry.pid)) continue;
+			try {
+				fs.rmSync(target, { force: true });
+				removed += 1;
+			} catch {
+				// Leave it for the next sweep.
+			}
+		}
+	} catch {
+		// Missing directory: nothing to prune.
+	}
+	return removed;
+}
+
 /** Whether a pid is a live process (EPERM counts: it exists, just not ours). */
 export function isPidAlive(pid: number): boolean {
 	if (!Number.isSafeInteger(pid) || pid <= 0) return false;

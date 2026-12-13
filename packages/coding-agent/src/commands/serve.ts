@@ -287,6 +287,9 @@ export default class Serve extends Command {
 					cwd: process.cwd(),
 					env: process.env,
 					stdio: ["inherit", "inherit", "inherit"],
+					// The replacement is a console program; a windowless host must not
+					// give it a visible console window during restart/handoff.
+					windowsHide: true,
 				});
 				child.unref();
 				process.exit(0);
@@ -302,6 +305,7 @@ export default class Serve extends Command {
 					cwd: process.cwd(),
 					env: process.env,
 					stdio: [stdio, stdio, stdio],
+					windowsHide: true,
 				});
 				child.unref();
 				process.exit(0);

@@ -422,6 +422,11 @@ export const MUST_CONTAIN: Array<{ file: string; needle: string; why: string }> 
 		why: "the coding CLI installs exactly one bin (`zetacode`); the package manifest is what npm links",
 	},
 	{
+		file: "packages/coding-agent/package.json",
+		needle: '"zeta": "src/cli-standalone.ts"',
+		why: "`zeta` must keep its own standalone entry; the npm shim loses argv[1]",
+	},
+	{
 		file: "termide/npm/ide/package.json",
 		needle: '"zetaide": "bin/zetaide.js"',
 		why: "the terminal IDE's npm face (one bin, launcher file named after it)",

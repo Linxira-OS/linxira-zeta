@@ -6,6 +6,7 @@ import type { Settings } from "../config/settings";
 import { handleDesignCommand } from "../design/command";
 import { currentLanguage, LANGUAGE_TAGS, languageLabel, M, setLanguage, type ZetaLanguage } from "../i18n";
 import { resolveStdioSpawnCommand } from "../mcp/transports/stdio";
+import { hostHasInheritableConsole } from "../eval/py/spawn-options";
 import indexTemplate from "../prompts/tracking/index-template.md" with { type: "text" };
 import { TRACKING_TOGGLE_NOTICE_TYPE } from "../session/todo-tracker";
 import { readTrackingActionRows } from "../tools/tracking-actions-log";
@@ -416,9 +417,9 @@ async function openInZetaIde(
 	}
 	ideHandoffs.add(ctx);
 	try {
-		const { cmd, windowsVerbatimArguments } = await resolveStdioSpawnCommand(
+		const { cmd, windowsVerbatimArguments, windowsHide } = await resolveStdioSpawnCommand(
 			{ command, args },
-			{ cwd, env: process.env, platform: process.platform, hostHasInheritableConsole: true },
+			{ cwd, env: process.env, platform: process.platform, hostHasInheritableConsole: hostHasInheritableConsole() },
 		);
 		const exitCode = await ctx.suspend(
 			() =>
@@ -428,6 +429,7 @@ async function openInZetaIde(
 					stdout: "inherit",
 					stderr: "inherit",
 					windowsVerbatimArguments,
+					windowsHide: windowsHide,
 				}).exited,
 		);
 		if (exitCode !== 0) ctx.showError(M.ideChildExitFmt.replace("%s", String(exitCode)));

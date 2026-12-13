@@ -691,6 +691,9 @@ export interface Messages {
 	resumeWorkspaceCountOne: string; // 1 workspace
 	resumeWorkspaceCountFmt: string; // %d workspaces
 	resumeFullPathsWorkspaceHint: string; // Full paths matter outside this workspace
+	ssModel: string; // Model
+	ssRotationsFmt: string; // %d rotations
+	ssRotations: string; // Rotations
 	ssMode: string; // Mode
 	ssModeNormal: string; // Normal
 	ssModeVibe: string; // Vibe

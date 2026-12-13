@@ -48,6 +48,10 @@ export interface BackendSessionInfo {
 	modified?: string;
 	messageCount?: number;
 	firstMessage?: string;
+	size?: number;
+	continuationCount?: number;
+	/** `provider/model` of the newest persisted assistant reply. */
+	model?: string;
 	parentSessionId?: string;
 	projectRoot?: string;
 	/** Branch the session's cwd sat on when the backend listed it. */

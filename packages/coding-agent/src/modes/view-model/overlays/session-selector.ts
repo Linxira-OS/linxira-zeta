@@ -42,6 +42,8 @@ export interface SessionSelectorEntry {
 	branch?: string;
 	/** Last model recorded in the session, when one was persisted. */
 	model?: string;
+	/** Earlier files this conversation rotated through; absent/0 when unrotated. */
+	continuationCount?: number;
 }
 
 /**

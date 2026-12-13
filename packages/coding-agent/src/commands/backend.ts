@@ -25,14 +25,16 @@ import { resolveServeAccess } from "../server/serve-access";
 import {
 	handoffBackend,
 	liveBackendTargets,
+	migrateBackends,
 	restartBackend,
 	selectBackendTarget,
 	type BackendTargetInfo,
 	type ControlResult,
 } from "../backend/control";
+import { collectBackendDoctor } from "../backend/doctor";
 import { fetchBackendWorkState } from "../backend/handoff";
 import { recoverBackendReplicas, type BackendReplicaRecoveryResult } from "../session/backend-replica-recovery";
-import { isPidAlive, listServeRegistrations } from "../server/serve-registry";
+import { isPidAlive, listServeRegistrations, pruneStaleServeRegistrations } from "../server/serve-registry";
 import {
 	DAEMON_DEFAULT_GATEWAY_PORT,
 	DAEMON_DEFAULT_STATS_PORT,
@@ -45,7 +47,7 @@ import {
 	type DaemonStatus,
 } from "./daemon";
 
-const ACTIONS = ["status", "on", "off", "logs", "handoff", "restart"] as const;
+const ACTIONS = ["status", "on", "off", "logs", "handoff", "restart", "migrate", "doctor"] as const;
 type BackendAction = (typeof ACTIONS)[number];
 
 function isAction(value: string): value is BackendAction {
@@ -141,7 +143,7 @@ export default class Backend extends Command {
 
 	static args = {
 		action: Args.string({
-			description: "status (default), on, off, logs, handoff, or restart",
+			description: "status (default), on, off, logs, handoff, restart, migrate, or doctor",
 			required: false,
 			options: ACTIONS,
 		}),
@@ -161,14 +163,53 @@ export default class Backend extends Command {
 		"gateway-url": Flags.string({
 			description: "Target one backend by gateway URL (required when several are live)",
 		}),
+		wait: Flags.integer({
+			description: "`migrate`: keep retrying busy hosts for this many seconds (0 = one sweep)",
+		}),
 	};
 
 	async run(): Promise<void> {
+		// A crash leaves a registration behind; every control surface sweeps
+		// dead pids before counting or deciding which backend to talk to.
+		const pruned = pruneStaleServeRegistrations();
 		const { args, flags } = await this.parse(Backend);
 		const action = (args.action ?? "status") as string;
 		if (!isAction(action)) {
 			process.stderr.write(chalk.red(`Unknown backend action: ${action}\n`));
 			process.exitCode = 1;
+			return;
+		}
+
+		if (action === "doctor") {
+			const report = await collectBackendDoctor({ pruned });
+			if (flags.json === true) {
+				writeJson(report);
+				return;
+			}
+			console.log(`hosts: ${report.hostCount}`);
+			for (const host of report.live) {
+				console.log(
+					`  pid ${host.pid} v${host.version}${host.own ? " (own)" : ""} at ${host.gatewayUrl ?? host.webUrl ?? host.baseUrl}`,
+				);
+				if (host.instanceRoot) console.log(`    instance root: ${host.instanceRoot}`);
+			}
+			console.log(
+				`daemon: ${report.daemon.running ? `running pid ${report.daemon.pid}` : report.daemon.stale ? "stale record" : "stopped"}`,
+			);
+			console.log(`config root:  ${report.roots.config}`);
+			console.log(`sessions:     ${report.roots.sessions}`);
+			console.log(`replicas:     ${report.roots.replicas} (${report.replicas.length})`);
+			console.log(
+				`models.yml:   ${report.roots.models}${report.roots.modelsMtimeMs === null ? " (missing)" : ` @ ${new Date(report.roots.modelsMtimeMs).toISOString()}`}`,
+			);
+			console.log(`stale removed: ${report.staleRemoved}`);
+			if (report.modelsChangedAfterStart) {
+				console.log(
+					chalk.yellow(
+						"models.yml changed after the live host started; run `backend migrate`/restart if new models do not appear.",
+					),
+				);
+			}
 			return;
 		}
 
@@ -306,6 +347,44 @@ export default class Backend extends Command {
 				console.log(chalk.dim("Backend mode was re-enabled; draining cancelled and the backend is still running."));
 			else process.stderr.write(chalk.red(`${result.message ?? "Failed to stop the backend."}\n`));
 			if (result.exitCode !== 0) process.exitCode = result.exitCode;
+			return;
+		}
+
+		if (action === "migrate") {
+			const results = await migrateBackends({
+				cwd: process.cwd(),
+				...(flags.wait !== undefined && flags.wait > 0 ? { timeoutMs: flags.wait * 1_000 } : {}),
+			});
+			const recovered = await recoverBackendReplicas().catch(error => {
+				logger.warn("Failed to recover backend session replicas", { error: String(error) });
+				return undefined;
+			});
+			if (flags.json === true) {
+				writeJson({
+					action,
+					results: results.map(({ target, result }) => ({ target: summarizeTarget(target), result })),
+					recovered,
+				});
+			} else {
+				if (results.length === 0) console.log(chalk.dim("No live backend found."));
+				for (const { target, result } of results) {
+					if (result.status === "current" || result.status === "skipped") {
+						console.log(chalk.dim(`pid ${target.identity.pid} v${target.identity.version}: ${result.message}`));
+						continue;
+					}
+					printControlResult("migrate", target, result);
+				}
+				if (recovered && recovered.imported + recovered.updated > 0) {
+					console.log(
+						chalk.dim(
+							`Recovered ${recovered.imported + recovered.updated} backend session(s) into resume history.`,
+						),
+					);
+				}
+			}
+			if (results.some(({ result }) => result.status === "busy" || result.status === "failed")) {
+				process.exitCode = 1;
+			}
 			return;
 		}
 

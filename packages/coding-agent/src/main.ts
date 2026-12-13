@@ -911,7 +911,21 @@ async function runInteractiveMode(
 		// backend failure must degrade to the already-created in-process session.
 		if (backendTarget) {
 			const { BackendAttachLink } = await import("./backend/attach-link");
-			const link = new BackendAttachLink(mode as unknown as InteractiveModeContext, backendTarget);
+			const target = backendTarget.backend;
+			const link = new BackendAttachLink(mode as unknown as InteractiveModeContext, backendTarget, {
+				recoverHost: async () => {
+					const { probeServeIdentity } = await import("./server/serve-registry");
+					// A restarting host that already answers needs no kill; the
+					// reconnect loop will pick it up.
+					if (await probeServeIdentity(target.baseUrl, { timeoutMs: 1_000 })) return true;
+					const { restartBackend } = await import("./backend/control");
+					const result = await restartBackend(
+						{ identity: target.identity, baseUrl: target.baseUrl, own: false },
+						{ cwd: process.cwd(), force: true, timeoutMs: 15_000 },
+					);
+					return result.status === "ok";
+				},
+			});
 			try {
 				await link.join();
 				backendLink = link;
@@ -1463,7 +1477,7 @@ export function normalizeContinueSessionArgs(parsed: Args, rawArgs?: readonly st
 	parsed.messages.splice(messageIndex, 1);
 }
 const SESSION_NOT_FOUND_HINT =
-	"Run `zetacode --resume` without an argument to pick from recent sessions, or `zetacode` to start a new one.";
+	"Run `zetacode --resume` without an argument to pick from recent sessions, or `zetacode --attach-session <id>` when a running backend owns the session.";
 
 function validateSessionPersistenceArgs(parsed: Pick<Args, "continue" | "noSession" | "resume">): void {
 	if (!parsed.noSession) return;
@@ -3270,7 +3284,7 @@ export async function runRootCommand(
 										return startOwnHost({ cwd });
 									}
 									const { ensureHost } = await import("./backend/ensure-host");
-									return ensureHost({ cwd, channels: false });
+									return ensureHost({ cwd, channels: false, recover: true });
 								},
 								handoff: async ({
 									targets,
@@ -3297,6 +3311,30 @@ export async function runRootCommand(
 										cwd,
 									});
 									return outcome.status === "ready";
+								},
+								recoverHost: async ({ targets, cwd }) => {
+									const { fetchBackendWorkState } = await import("./backend/handoff");
+									const { restartBackend } = await import("./backend/control");
+									for (const target of targets) {
+										const work = await fetchBackendWorkState({
+											identity: target.identity,
+											baseUrl: target.baseUrl,
+										});
+										// Never kill a backend with a turn, dialog or
+										// subagent in flight; a busy old version keeps
+										// its course and this launch gets an isolated host.
+										if (work?.idle !== true) continue;
+										// Do not force here: work can start between the
+										// probe and the restart, and a forced restart would
+										// kill that turn. A non-forced restart re-reads the
+										// work state and refuses if the host became busy.
+										const result = await restartBackend(
+											{ identity: target.identity, baseUrl: target.baseUrl, own: false },
+											{ cwd, force: false },
+										);
+										if (result.status === "ok") return true;
+									}
+									return false;
 								},
 							}),
 				});

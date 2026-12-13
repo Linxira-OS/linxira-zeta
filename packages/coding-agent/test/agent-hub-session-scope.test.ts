@@ -67,6 +67,14 @@ describe("Agent Hub session scope", () => {
 			sessionFile: path.join(dir, "new", "NewLive.jsonl"),
 		});
 		registry.register({
+			id: "NewIdle",
+			displayName: "NewIdle",
+			kind: "sub",
+			session: null,
+			status: "idle",
+			sessionFile: path.join(dir, "new", "NewIdle.jsonl"),
+		});
+		registry.register({
 			id: "Memory",
 			displayName: "Memory",
 			kind: "sub",
@@ -114,6 +122,7 @@ describe("Agent Hub session scope", () => {
 	it("hides subagents persisted under a previous session's root", async () => {
 		const text = await renderHub();
 		expect(text).toContain("NewLive");
+		expect(text).toContain("NewIdle");
 		expect(text).toContain("Memory");
 		expect(text).not.toContain("OldParked");
 		expect(text).not.toContain("OldNested");

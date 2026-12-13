@@ -122,6 +122,74 @@ export type ControlResult =
 	| { status: "busy"; reasons: string[]; workState: RemoteWorkState }
 	| { status: "failed"; message: string; workState?: RemoteWorkState };
 
+/** One target's outcome in a machine-wide migration. */
+export interface BackendMigration {
+	readonly target: BackendTargetInfo;
+	readonly result:
+		| ControlResult
+		| { readonly status: "current"; readonly message: string }
+		| { readonly status: "skipped"; readonly message: string };
+}
+
+export interface MigrateBackendsOptions {
+	cwd: string;
+	targets?: readonly BackendTargetInfo[];
+	version?: string;
+	handoff?: typeof handoffBackend;
+	restart?: typeof restartBackend;
+	workState?: typeof fetchBackendWorkState;
+	/** Total time to keep retrying busy hosts; 0 (default) runs one sweep. */
+	timeoutMs?: number;
+	/** Delay between retries while waiting; default 5s. */
+	retryDelayMs?: number;
+	sleep?: (ms: number) => Promise<unknown>;
+	now?: () => number;
+}
+
+/**
+ * Replace every idle older-version backend with this CLI's version on the same
+ * ports. Busy hosts and isolated `--backend-own` instances stay untouched.
+ * Handoff runs first (it flushes and re-execs itself); a non-forced restart is
+ * the fallback for an old host whose handoff route is missing or unhealthy.
+ */
+export async function migrateBackends(options: MigrateBackendsOptions): Promise<BackendMigration[]> {
+	const targets = options.targets ?? (await liveBackendTargets());
+	const version = options.version ?? VERSION;
+	const handoff = options.handoff ?? handoffBackend;
+	const restart = options.restart ?? restartBackend;
+	const workState = options.workState ?? fetchBackendWorkState;
+	const results: BackendMigration[] = [];
+	const sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms));
+	const now = options.now ?? Date.now;
+	const deadline = now() + Math.max(0, options.timeoutMs ?? 0);
+	const retryDelay = Math.max(0, options.retryDelayMs ?? 5_000);
+	for (const target of targets) {
+		if (target.identity.version === version) {
+			results.push({ target, result: { status: "current", message: `Already on v${version}.` } });
+			continue;
+		}
+		if (target.own) {
+			results.push({ target, result: { status: "skipped", message: "Isolated backend left alone." } });
+			continue;
+		}
+		let result: ControlResult;
+		for (;;) {
+			result = await handoff(target, options.cwd);
+			if (result.status === "failed") {
+				const work = await workState(target);
+				// Never restart a host that is busy or whose work state is unknown.
+				if (work?.idle === true) result = await restart(target, { cwd: options.cwd, force: false });
+			}
+			// Only busy/failed hosts are worth retrying. A failed restart can
+			// still become possible after its work settles.
+			if (result.status === "ok" || now() >= deadline || retryDelay === 0) break;
+			await sleep(retryDelay);
+		}
+		results.push({ target, result });
+	}
+	return results;
+}
+
 /** Ask the selected backend for an idle handoff to this CLI's version. */
 export async function handoffBackend(target: BackendTargetInfo, cwd: string): Promise<ControlResult> {
 	const workState = await fetchBackendWorkState(target);
