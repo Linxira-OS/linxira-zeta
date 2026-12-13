@@ -234,14 +234,18 @@ function resolveEditorConfigMatch(absoluteFile: string): EditorConfigMatch | und
 			}
 
 			const style = section.properties.get("indent_style");
-			if (style === "space") {
+			if (style === "unset") {
+				delete match.indentStyle;
+			} else if (style === "space") {
 				match.indentStyle = IndentStyle.Space;
 			} else if (style === "tab") {
 				match.indentStyle = IndentStyle.Tab;
 			}
 
 			const rawSize = section.properties.get("indent_size");
-			if (rawSize === "tab") {
+			if (rawSize === "unset") {
+				delete match.indentSize;
+			} else if (rawSize === "tab") {
 				match.indentSize = { kind: "tab" };
 			} else if (rawSize !== undefined) {
 				const n = parsePositiveInteger(rawSize);
@@ -250,9 +254,14 @@ function resolveEditorConfigMatch(absoluteFile: string): EditorConfigMatch | und
 				}
 			}
 
-			const tw = parsePositiveInteger(section.properties.get("tab_width"));
-			if (tw !== undefined) {
-				match.tabWidth = tw;
+			const rawWidth = section.properties.get("tab_width");
+			if (rawWidth === "unset") {
+				delete match.tabWidth;
+			} else {
+				const tw = parsePositiveInteger(rawWidth);
+				if (tw !== undefined) {
+					match.tabWidth = tw;
+				}
 			}
 		}
 	}

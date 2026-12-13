@@ -88,6 +88,27 @@ describe("getEditorConfigFormatting", () => {
 		expect(getEditorConfigFormatting(overlong)).toEqual({});
 	});
 
+	it("clears inherited indent values set to unset", async () => {
+		await fs.writeFile(
+			path.join(tempDir, ".editorconfig"),
+			[
+				"root = true",
+				"",
+				"[*]",
+				"indent_style = tab",
+				"indent_size = 8",
+				"tab_width = 8",
+				"",
+				"[*.md]",
+				"indent_style = unset",
+				"indent_size = unset",
+				"tab_width = unset",
+				"",
+			].join("\n"),
+		);
+		expect(getEditorConfigFormatting(path.join(tempDir, "README.md"))).toEqual({});
+	});
+
 	it("tolerates filesystem errors while walking the editorconfig chain (ENOTDIR)", async () => {
 		const notADir = path.join(tempDir, "not-a-dir");
 		await fs.writeFile(notADir, "");

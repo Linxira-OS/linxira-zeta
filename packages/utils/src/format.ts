@@ -41,12 +41,14 @@ export function formatNumber(n: number, maxFractionDigits?: number): string {
 		if (maxFractionDigits === undefined || Number.isInteger(n)) return n.toString();
 		return Number(n.toFixed(maxFractionDigits)).toString();
 	}
-	if (n < 10_000) return `${trim1(n / 1_000)}K`;
-	if (n < 1_000_000) return `${Math.round(n / 1_000)}K`;
-	if (n < 10_000_000) return `${trim1(n / 1_000_000)}M`;
-	if (n < 1_000_000_000) return `${Math.round(n / 1_000_000)}M`;
-	if (n < 10_000_000_000) return `${trim1(n / 1_000_000_000)}B`;
-	return `${Math.round(n / 1_000_000_000)}B`;
+	const k = n / 1_000;
+	if (k < 10) return `${trim1(k)}K`;
+	if (k < 1_000 && Math.round(k) < 1_000) return `${Math.round(k)}K`;
+	const m = n / 1_000_000;
+	if (m < 10) return `${trim1(m)}M`;
+	if (m < 1_000 && Math.round(m) < 1_000) return `${Math.round(m)}M`;
+	const b = n / 1_000_000_000;
+	return b < 10 ? `${trim1(b)}B` : `${Math.round(b)}B`;
 }
 
 /** Format with up to 1 decimal place, dropping trailing `.0`. */
@@ -61,8 +63,10 @@ function trim1(n: number): string {
  */
 export function formatBytes(bytes: number): string {
 	if (bytes < 1024) return `${bytes}B`;
-	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`;
-	if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
+	const kb = bytes / 1024;
+	if (kb < 1024 && Number(kb.toFixed(1)) < 1024) return `${kb.toFixed(1)}KB`;
+	const mb = bytes / (1024 * 1024);
+	if (mb < 1024 && Number(mb.toFixed(1)) < 1024) return `${mb.toFixed(1)}MB`;
 	return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)}GB`;
 }
 
@@ -88,7 +92,11 @@ export function countNewlines(text: string): number {
  */
 export function truncate(str: string, maxLen: number, ellipsis = "…"): string {
 	if (str.length <= maxLen) return str;
-	const sliceLen = Math.max(0, maxLen - ellipsis.length);
+	let sliceLen = Math.max(0, maxLen - ellipsis.length);
+	// Never split a surrogate pair: the tail would render as one replacement
+	// character and corrupt the visible text.
+	const last = str.charCodeAt(sliceLen - 1);
+	if (last >= 0xd800 && last <= 0xdbff) sliceLen -= 1;
 	return `${str.slice(0, sliceLen)}${ellipsis}`;
 }
 

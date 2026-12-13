@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { formatAge, formatDuration } from "@linxiraos/pi-utils/format";
+import { formatAge, formatBytes, formatDuration, formatNumber, truncate } from "@linxiraos/pi-utils/format";
 
 describe("formatDuration", () => {
 	// Codex's wham/usage endpoint returns the prior window's reset_at until the
@@ -39,5 +39,22 @@ describe("formatAge", () => {
 		expect(formatAge(364 * day)).toBe("12mo ago");
 		expect(formatAge(365 * day)).toBe("1y ago");
 		expect(formatAge(8_600 * day)).toBe("23y ago");
+	});
+});
+
+describe("compact number and byte units", () => {
+	it("rolls just-under-boundary values into the next unit", () => {
+		expect(formatNumber(999_400)).toBe("999K");
+		expect(formatNumber(999_950)).toBe("1M");
+		expect(formatNumber(999_950_000)).toBe("1B");
+		expect(formatBytes(1_049_000)).toBe("1.0MB");
+		expect(formatBytes(1_073_800_000)).toBe("1.0GB");
+	});
+});
+
+describe("truncate", () => {
+	it("never splits a surrogate pair", () => {
+		const text = "a😀b";
+		expect(truncate(text, 2, "…")).toBe("a…");
 	});
 });
