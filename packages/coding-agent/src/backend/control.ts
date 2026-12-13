@@ -196,7 +196,11 @@ export async function migrateBackends(options: MigrateBackendsOptions): Promise<
  * is to let its active work settle, then restart it with this CLI. Never kill
  * a running turn.
  */
-async function restartAfterOldHostIdle(target: BackendTargetInfo, cwd: string, initial: RemoteWorkState | null): Promise<ControlResult> {
+async function restartAfterOldHostIdle(
+	target: BackendTargetInfo,
+	cwd: string,
+	initial: RemoteWorkState | null,
+): Promise<ControlResult> {
 	const deadline = Date.now() + 30 * 60_000;
 	let state = initial;
 	while (state !== null && !state.idle) {
