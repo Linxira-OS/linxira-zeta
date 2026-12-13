@@ -1,14 +1,10 @@
 ## [Unreleased]
 
+## [1.5.28] - 2026-12-13
+
 ### Fixed
 
 - Released with Zeta 1.5.28; no package-specific API change.
-
-## [1.5.27] - 2026-12-12
-
-### Fixed
-
-- Snapcompact now allows `?` fallback for at most 5% of visible characters, matching OMP 19.4 semantics. Above that budget it keeps the archive as text instead of producing a low-fidelity image archive; the persisted source keeps every original character and only frame pixels receive `?`.
 
 ## [19.3.0] - 2026-11-28
 
@@ -32,6 +28,12 @@
 ### Added
 
 - `resolveShape()` uses a model's configured `snapcompactShape` in place of its model-line default; an explicit variant still wins and billing still follows the model ([#19591](https://github.com/can1357/oh-my-pi/pull/19591) by [@ryanskidmore](https://github.com/ryanskidmore))
+
+## [1.5.27] - 2026-12-12
+
+### Fixed
+
+- Snapcompact now allows `?` fallback for at most 5% of visible characters, matching OMP 19.4 semantics. Above that budget it keeps the archive as text instead of producing a low-fidelity image archive; the persisted source keeps every original character and only frame pixels receive `?`.
 
 ## [1.5.26] - 2026-12-11
 

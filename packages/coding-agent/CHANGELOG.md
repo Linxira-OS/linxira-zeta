@@ -1,25 +1,11 @@
 ## [Unreleased]
 
+## [1.5.28] - 2026-12-13
+
 ### Fixed
 
 - Backend-attached bash and named services no longer create a local PTY when the host cannot draw a custom view; they run on pipes instead of flashing a Windows console or stealing focus ([ADR-0140](../../document/adr/0140-hosted-tools-require-explicit-custom-view.md)).
 - A newer backend drains the active turn, dialog, queue and subagents before handoff; a bounded timeout reopens admissions and keeps the old host instead of killing work ([ADR-0141](../../document/adr/0141-backend-upgrades-drain-active-work.md)).
-
-## [1.5.27] - 2026-12-12
-
-### Added
-
-- `zetacode --backend-own` starts an invocation-owned backend with an isolated instance root, free loopback ports, and IM/MCP/browser-relay isolation; `zetacode backend status/handoff/restart [--force]` exposes and controls the lifecycle.
-- A different-version backend is no longer an unconditional attach failure: an idle backend can hand off in place, while busy work starts a side-by-side instance and leaves the old one running.
-
-### Fixed
-
-- Snapcompact enforces the upstream 5% glyph-fallback budget and preserves the original archive source; a transcript that would lose more than 5% of its visible characters to `?` advances to the next compaction method instead of producing a degraded image archive.
-- The TODO HUD now identifies a focused owner, hides completed history on attach/startup, drops a fully closed plan that predates the latest compaction, and no longer leaves a completed plan in the sidebar.
-- Agent/TSP blocks can direct-spawn a native guest instead of wrapping it in a pane shell, so Nu, PowerShell 7, and Git Bash deliver TSP frames without shell-specific patches.
-- Backend-attached prompts render an optimistic row immediately; the canonical replicated user entry replaces it when accepted. Alt+Up restores backend-owned queued prompts into the composer.
-- ACP stdio is documented in `docs/acp.md`: initialize, session, prompt, permissions, and resume limits.
-- The stats panel keeps large ports bound; enabled secrets fail closed, auto-repair only re-reads, and shell/console helpers never open a visible console window.
 
 ## [19.3.0] - 2026-11-28
 
@@ -179,6 +165,22 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.27] - 2026-12-12
+
+### Added
+
+- `zetacode --backend-own` starts an invocation-owned backend with an isolated instance root, free loopback ports, and IM/MCP/browser-relay isolation; `zetacode backend status/handoff/restart [--force]` exposes and controls the lifecycle.
+- A different-version backend is no longer an unconditional attach failure: an idle backend can hand off in place, while busy work starts a side-by-side instance and leaves the old one running.
+
+### Fixed
+
+- Snapcompact enforces the upstream 5% glyph-fallback budget and preserves the original archive source; a transcript that would lose more than 5% of its visible characters to `?` advances to the next compaction method instead of producing a degraded image archive.
+- The TODO HUD now identifies a focused owner, hides completed history on attach/startup, drops a fully closed plan that predates the latest compaction, and no longer leaves a completed plan in the sidebar.
+- Agent/TSP blocks can direct-spawn a native guest instead of wrapping it in a pane shell, so Nu, PowerShell 7, and Git Bash deliver TSP frames without shell-specific patches.
+- Backend-attached prompts render an optimistic row immediately; the canonical replicated user entry replaces it when accepted. Alt+Up restores backend-owned queued prompts into the composer.
+- ACP stdio is documented in `docs/acp.md`: initialize, session, prompt, permissions, and resume limits.
+- The stats panel keeps large ports bound; enabled secrets fail closed, auto-repair only re-reads, and shell/console helpers never open a visible console window.
 
 ## [1.5.26] - 2026-12-11
 

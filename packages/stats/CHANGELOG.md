@@ -1,14 +1,10 @@
 ## [Unreleased]
 
+## [1.5.28] - 2026-12-13
+
 ### Fixed
 
 - Released with Zeta 1.5.28; no package-specific API change.
-
-## [1.5.27] - 2026-12-12
-
-### Fixed
-
-- The stats server defaults to port `43147` again; OMP-era `43147`/`43148` reclaim no longer steals another product's port.
 
 ## [19.3.0] - 2026-11-28
 
@@ -54,6 +50,12 @@
 ### Changed
 
 - Version 1.5.18 lockstep release; no package-specific source change.
+
+## [1.5.27] - 2026-12-12
+
+### Fixed
+
+- The stats server defaults to port `43147` again; OMP-era `43147`/`43148` reclaim no longer steals another product's port.
 
 ## [1.5.26] - 2026-12-11
 
