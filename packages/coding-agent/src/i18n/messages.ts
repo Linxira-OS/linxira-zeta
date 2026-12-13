@@ -2110,6 +2110,8 @@ export interface Messages {
 	cmdGoalBudget: string;
 	cmdGuidedGoal: string;
 	cmdQueue: string;
+	cmdModelroles: string;
+	cmdModelrolesAcp: string;
 	cmdModel: string;
 	cmdFast: string;
 	cmdFastOn: string;

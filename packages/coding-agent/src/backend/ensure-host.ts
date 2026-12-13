@@ -102,7 +102,7 @@ async function probeRegistrations(
 	const live: Array<{ registration: ServeRegistration; identity: ServeIdentity }> = [];
 	const unresponsive: ServeRegistration[] = [];
 	for (const registration of registrations) {
-		if (!isAlive(registration.pid) || registration.pid === process.pid) continue;
+		if (!isAlive(registration.pid)) continue;
 		const identity = await probe(registration.webUrl, { timeoutMs });
 		if (identity !== null) live.push({ registration, identity });
 		else unresponsive.push(registration);
