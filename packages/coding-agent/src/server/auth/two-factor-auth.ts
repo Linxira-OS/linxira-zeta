@@ -188,8 +188,8 @@ export async function twoFactorStepUpDenial(
 
 /**
  * Path-aware gate for `webGatewayFetch`. Only the surfaces named by the
- * contract are gated: device mutations, machine-token lifecycle, and Studio
- * pairing/command (the latter handled in `StudioHost`). Reads stay open so the
+ * contract are gated: device mutations, machine-token lifecycle, and Pages
+ * pairing/command (the latter handled in `PagesHost`). Reads stay open so the
  * UI can render a code prompt.
  */
 export async function guardGatewayTwoFactor(
@@ -207,13 +207,13 @@ export async function guardGatewayTwoFactor(
 }
 
 /**
- * Gate used inside `StudioHost` for commands (the twelve-hour write window).
+ * Gate used inside `PagesHost` for commands (the twelve-hour write window).
  *
  * Pairing is deliberately absent: a pairing code is a single-use, 60-second
  * presence credential, and a freshly paired device still has to pass 2FA for
  * every write it attempts afterwards.
  */
-export async function guardStudioTwoFactor(
+export async function guardPagesTwoFactor(
 	req: Request,
 	remoteAddr: string | undefined,
 	pathname: string,

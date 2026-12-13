@@ -76,9 +76,8 @@ await instance.shutdown();
 
 ## Lifecycle
 
-1. `start()`: Starts Stats Dashboard (if needed) → starts Web UI on random port → starts Bun.serve proxy
-2. `waitForWebUiReady(ms)`: Polls the Web UI health endpoint until ready (default 15s timeout)
-3. `shutdown()`: Stops all servers and kills child processes
+1. `start()`: Starts the Stats Dashboard (if needed) and the main `Bun.serve`
+2. `shutdown()`: Stops all servers and child processes
 
 ## Implementation
 
@@ -86,6 +85,6 @@ Source: `packages/coding-agent/src/server/zeta-server.ts`
 
 The `ZetaServer` class manages the full lifecycle:
 - Stats Dashboard is started via `@linxiraos/pi-stats`'s `startServer()`
-- Web UI is spawned as a child process via `spawnWebUi()` from `commands/web-ui-launcher`
+- The scoped fallback pages are served from `dist/zeta-pages`; no Next/Electron child is spawned
 - The main `Bun.serve` proxy strips hop-by-hop headers and forwards requests to the appropriate backend
 - All servers bind to `127.0.0.1` (localhost only) for security

@@ -1,6 +1,6 @@
 # Design bridge (OpenDesign)
 
-Zeta's design capability is an **opt-in workspace bridge** to a locally installed OpenDesign instance. Its integration surface is fixed (2026-11-06): **MCP + CLI only**. It is not a Work Studio panel, not a workbench panel, and not a global MCP registration.
+Zeta's design capability is an **opt-in workspace bridge** to a locally installed OpenDesign instance. Its integration surface is fixed (2026-11-06): **MCP + CLI only**. It is not a Web page panel, not a workbench panel, and not a global MCP registration.
 
 The bridge has one model-facing tool, `design`, and one workspace switch, `.zeta/design.yml`. A workspace without the switch keeps the normal Zeta tool surface: no design tool, no OpenDesign MCP child, no `od` subprocess.
 
@@ -12,11 +12,11 @@ The bridge has one model-facing tool, `design`, and one workspace switch, `.zeta
 - Keep MCP as MCP and the CLI as a CLI: the bridge adapts both; it does not turn one into the other.
 - Make installation and daemon state explicit instead of failing deep inside a design run.
 - Stay usable from any session surface without owning one: the same `/design` command and
-  `design` tool work in the CLI/TUI and in Work Studio, because the bridge is harness-level.
+  `design` tool work in the CLI/TUI and in the Web pages, because the bridge is harness-level.
 
 ## Non-goals
 
-- A web UI (Work Studio) panel, a workbench panel, or embedding OpenDesign's React UI and
+- A Web page panel, a workbench panel, or embedding OpenDesign's React UI and
   its artifact card. The bridge is MCP + CLI; UI integration is a settled non-goal.
 - Registering OpenDesign's MCP server in `~/.zeta/agent/mcp.json` or any user-level config.
 - Starting, installing, or upgrading OpenDesign automatically.

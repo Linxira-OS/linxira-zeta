@@ -20,9 +20,9 @@ agent, external binding, session origin, relay — is defined in
 | `channel_send` allowlist | **IMPLEMENTED** | Outbound targets are checked against `channels.allowedPeers`; an agent cannot message a peer the operator never authorized. |
 | Channel+chat → one agent | **IMPLEMENTED** (runtime) | `!agent use` binds a chat to one agent target for the life of the process; the override is in-memory and clears on restart. |
 | Confirm-gated workspace switch | **IMPLEMENTED** | `!workspace use/bind/relay/unbind` previews and writes nothing; `confirm` applies the target and resuming session in one atomic binding update. Pending state is scoped by instance+chat+thread+sender, replaces on a newer request, expires after 10 minutes, and survives a restart through the persisted `im_control` handshake. |
-| Stable session selectors | **IMPLEMENTED** | `!session list` and the Studio IM page share one typed candidate snapshot (`01-00001`). Workspace bases and per-workspace numbers never renumber or get reused when the 3-day window changes; a session that leaves the window keeps its number. |
+| Stable session selectors | **IMPLEMENTED** | `!session list` and the Web IM page share one typed candidate snapshot (`01-00001`). Workspace bases and per-workspace numbers never renumber or get reused when the 3-day window changes; a session that leaves the window keeps its number. |
 | Persisted channel+chat → `agentId` | **PLANNED** | Persisting the agent binding and hosting several main agents in the default workspace is design-only; today bindings persist as workspace/bot-session rows. |
-| Local IM session hiding | **IMPLEMENTED** | IM/bot/relay transcripts carry `SessionHeader.origin` (`kind: "im"` with channel/chat/bot/workspace fields). Studio, the resume picker, and `history.list` hide them by default; Work Studio History has an explicit **IM / Bot** (`includeIm`) view, and IM rows show an alias or `IM · <channel>` instead of an absolute cwd. The old `relay`/`bot`/`draft` tags remain the fallback for pre-origin transcripts. See [session origin](./session.md#header-sessionheader). |
+| Local IM session hiding | **IMPLEMENTED** | IM/bot/relay transcripts carry `SessionHeader.origin` (`kind: "im"` with channel/chat/bot/workspace fields). The TUI/Web pages, the resume picker, and `history.list` hide them by default; the Web pages has an explicit **IM / Bot** (`includeIm`) view, and IM rows show an alias or `IM · <channel>` instead of an absolute cwd. The old `relay`/`bot`/`draft` tags remain the fallback for pre-origin transcripts. See [session origin](./session.md#header-sessionheader). |
 
 Tool contracts: [`workspace_run`](./tools/workspace_run.md),
 [`channel_send`](./tools/channel_send.md), [`im_control`](./tools/im-control.md).
@@ -186,8 +186,8 @@ of the form `NN-00001`:
 - `00001` is a **stable per-workspace creation-order number**. It is assigned
   before the display window is applied, so a session that slides out of the 3
   days keeps its number; a new session takes the next number and numbers are
-  never reused. Older conversations stay visible in Studio/History.
-- `!session list`, the Studio IM page and the gateway consume **one typed
+  never reused. Older conversations stay visible in TUI/Web history.
+- `!session list`, the Web IM page and the gateway consume **one typed
   candidate snapshot** (`selector`, `canonicalSessionId`, `label`, `status`,
   `taskSummary`); there is no second numbering algorithm.
 
@@ -201,9 +201,9 @@ Session files carry a `SessionHeader.origin` (`kind: "im"` with channel, chat,
 bot-session, workspace and optional agent/binding fields) while the older
 `relay` / `bot` / `draft` registry tags remain the fallback for transcripts
 written before that stamp. Personal lists hide IM/bot/relay conversations by
-default: Work Studio History and the session sidebar, the TUI resume picker,
+default: the Web pages and the session sidebar, the TUI resume picker,
 `history.list`/`recentThreads`, and the resume directory.
-Work Studio History has an explicit **IM / Bot** (`includeIm`) view; IM rows
+the Web pages has an explicit **IM / Bot** (`includeIm`) view; IM rows
 show the workspace alias or `IM · <channel>` instead of an absolute cwd. The
 frozen `web-ui` sidebar still uses the legacy `remote.showBotSessions` toggle.
 See [session origin](./session.md#header-sessionheader).
@@ -330,7 +330,7 @@ token, so a config file that still shows an old value cannot re-enable it.
 
 ### Sessions, scopes and pairing
 
-Pairing exchanges the code for a **device-bound `studio_session` cookie**
+Pairing exchanges the code for a **device-bound `pages_session` cookie**
 (`HttpOnly; SameSite=Strict; Path=/`, plus `Secure` over HTTPS). The cookie is
 the browser's credential: a phone never holds the machine token in page JS, and
 the WebSocket event stream can authenticate with the same cookie (browsers
@@ -386,7 +386,7 @@ which identifies one phone, browser or app and is revoked on its own.
 - **Revoked**: `DELETE /api/remote/devices/:id` (idempotent; unknown id = 404;
   self-revocation allowed) and `POST /api/remote/devices/revoke-all`
   (`{keepCurrent?: boolean}`, default `false`). Revocation rejects that token
-  immediately and drops its live Studio sessions and event sockets in the
+  immediately and drops its live pages sessions and event sockets in the
   serving process.
 - **Scope**: `read` (bootstrap/query/events) and `write` (commands + device
   management). Issued with both; a read-only device gets `403 insufficient_scope`

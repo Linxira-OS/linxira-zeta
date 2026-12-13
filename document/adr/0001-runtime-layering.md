@@ -58,8 +58,8 @@ imports `packages/coding-agent/**`.
   the renderer is not an option.
 - Contract tests live in `desktop/scripts/*.test.mjs` (for example
   `serve-resolution.test.mjs`, `preload-bridge.test.mjs`); the backend contract
-  is covered by the `packages/coding-agent/test/studio-host-ops.test.ts`,
-  `studio-host-loopback-auth.test.ts`, and `studio-host-team.test.ts` suites.
+  is covered by the `packages/coding-agent/test/pages-host-ops.test.ts`,
+  `pages-host-loopback-auth.test.ts`, and `pages-host-team.test.ts` suites.
 
 ## Alternatives
 

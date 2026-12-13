@@ -45,5 +45,5 @@ A desktop can reuse standalone serve without creating a second private root or r
 ## Links
 
 - [Serve registry](../../packages/coding-agent/src/server/serve-registry.ts)
-- [Host registry](../../packages/coding-agent/src/server/studio-host/registry.ts)
+- [Host registry](../../packages/coding-agent/src/server/pages-host/registry.ts)
 - [Desktop discovery](../../desktop/src/serve-discovery.ts)

@@ -7,7 +7,7 @@
  * coding page; that page remains the workbench, not a contact.
  */
 import { useEffect, useMemo, useState } from "react";
-import type { StudioWebClient } from "./client";
+import type { PagesWebClient } from "./client";
 import type { SessionId, TeamAgentNode, TeamGraphReadModel, TeamRoomNode } from "./contract";
 import { loadImChatTranscript, type ImChatBubble } from "./teamImChatGateway";
 import { useI18n } from "./i18n";
@@ -30,7 +30,7 @@ function statusClass(status: string | undefined): string {
   return status === undefined ? "" : `tic-status status-${status}`;
 }
 
-export function AgentChatPage({ client }: { client: StudioWebClient }) {
+export function AgentChatPage({ client }: { client: PagesWebClient }) {
   const { locale } = useI18n();
   const [graph, setGraph] = useState<TeamGraphReadModel | undefined>(undefined);
   const [selected, setSelected] = useState<Selection | undefined>(undefined);

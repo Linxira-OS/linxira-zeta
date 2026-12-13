@@ -17,8 +17,8 @@ import type {
   LocalRoomMemberRole,
   LocalRoomSnapshotReadModel,
   LocalRoomSummaryReadModel,
-  StudioClient,
-} from "@linxiraos/studio-contract";
+  PagesClient,
+} from "@linxiraos/pages-contract";
 import { hostErrorMessage, waitReceipt } from "./hostError";
 import { Icon } from "./icons";
 import { useI18n } from "./i18n";
@@ -48,7 +48,7 @@ function statusClass(status: LocalRoomMemberReadModel["status"]): string {
   return `room-status status-${status}`;
 }
 
-export function RoomsPage({ client }: { client: StudioClient }) {
+export function RoomsPage({ client }: { client: PagesClient }) {
   const { t, resolvedLanguage } = useI18n();
   const [phase, setPhase] = useState<Phase>("loading");
   const [rooms, setRooms] = useState<ReadonlyArray<LocalRoomSummaryReadModel>>(

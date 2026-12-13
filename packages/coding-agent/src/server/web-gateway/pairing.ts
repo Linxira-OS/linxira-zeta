@@ -11,7 +11,7 @@
 import { WebConfig } from "../../config/web-config";
 import { deviceRegistry } from "../auth/device-registry";
 import { twoFactorStepUpDenial } from "../auth/two-factor-auth";
-import { studioHost } from "../studio-host/server";
+import { pagesHost } from "../pages-host/server";
 import { buildPairPayload, parsePairingPayload, renderPairingQrSvg, resolvePairingBaseUrl } from "../pairing";
 import { credentialAllows, type RemoteCredential } from "./remote-access";
 
@@ -44,7 +44,7 @@ export async function handleRemotePairingGet(
 		if (denial) return denial;
 	}
 	const config = await WebConfig.load();
-	const host = studioHost();
+	const host = pagesHost();
 	const code = host.pairingCode;
 	const expiresAtMs = host.pairingExpiresAt;
 	const requestUrl = new URL(req.url);

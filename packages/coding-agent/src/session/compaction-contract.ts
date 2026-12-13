@@ -53,7 +53,7 @@ export interface CompactionProgress {
 
 /**
  * Map one `compaction_phase` event to renderable progress. Single source of truth
- * for every surface (TUI loaders, RPC hosts, Studio); consumers never re-implement
+ * for every surface (TUI loaders, RPC hosts, Web pages); consumers never re-implement
  * phase→label rules.
  */
 export function compactionProgressOf(event: CompactionPhaseEvent): CompactionProgress {

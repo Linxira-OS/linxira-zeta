@@ -172,10 +172,7 @@ blockers, decisions, last updated — the v2 `stage`/`phases` mirror is stored b
 not yet drawn), and Summaries lists `summaries/compaction-*.md` newest first.
 `updatedAt` is the newest mtime among the tracked files, not the request clock,
 so polling an unchanged project reports a stable instant. The dock tracking
-entry itself is gated on `tracking.enabled`: the web shell reads
-`GET /api/settings` and only then renders the entry
-(`web-ui/components/AppShell.tsx`).
-
+entry itself is gated on `tracking.enabled`.
 ## Stats dashboard (read-only)
 
 `zetacode stats` serves a read-only tracking page at `#/tracking` and the JSON

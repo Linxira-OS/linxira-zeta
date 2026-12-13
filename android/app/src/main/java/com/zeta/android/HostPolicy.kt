@@ -7,7 +7,7 @@ private fun canonicalHost(raw: String): String {
 }
 
 /**
- * A paired host's fixed origin. Work Studio is served at the origin root; a
+ * A paired host's fixed origin. The Web pages are served at the origin root; a
  * reverse-proxy path prefix is rejected rather than pretended to work, because
  * the renderer and `/api/v1` contract address the root. The client never
  * accepts a second origin or a cleartext URL.

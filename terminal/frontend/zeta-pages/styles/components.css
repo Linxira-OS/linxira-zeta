@@ -566,7 +566,7 @@
 textarea.input { height: auto; min-height: 72px; padding: var(--sp-8) var(--sp-10); resize: vertical; }
 
 /* ---------- AppSelect ----------
-   Native select popups cannot follow Studio's theme on every platform. The
+   Native select popups cannot follow Pages's theme on every platform. The
    trigger keeps the existing `.select` contract while the listbox is a small
    portal surface with the same menu tokens as the rest of the app. */
 .app-select {

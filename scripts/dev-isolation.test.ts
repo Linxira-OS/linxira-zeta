@@ -42,7 +42,7 @@ describe("resolveDevIsolation", () => {
 		}
 	});
 
-	test("uses dedicated ports and points at the checkout renderer", () => {
+	test("uses dedicated ports", () => {
 		expect(isolation.ports).toEqual({ ...DEV_PORTS });
 		expect(new Set(Object.values(isolation.ports)).size).toBe(3);
 		for (const port of Object.values(isolation.ports)) {
@@ -50,7 +50,6 @@ describe("resolveDevIsolation", () => {
 		}
 		expect(isolation.env.ZETA_WEB_GATEWAY_PORT).toBe(String(DEV_PORTS.gateway));
 		expect(isolation.env.ZETA_GATEWAY_URL).toBe(isolation.urls.gateway);
-		expect(isolation.env.ZETA_WEB_APP_DIR).toBe(path.join(repoRoot, "web-app", "dist"));
 	});
 
 	test("passes the guard", () => {

@@ -28,8 +28,8 @@ import traceback
 import uuid
 from contextlib import redirect_stderr, redirect_stdout
 
-_STUDIO_IDENTITY = str(uuid.uuid4())
-_STUDIO_VERSION = 0
+_PAGES_IDENTITY = str(uuid.uuid4())
+_PAGES_VERSION = 0
 
 
 def _listen():
@@ -729,10 +729,10 @@ def _rpc_view(params):
 
 
 def _rpc_exec(params):
-    # Studio requests a checkpoint in this same serialized worker request: no
+    # Pages requests a checkpoint in this same serialized worker request: no
     # other process can edit between the checkpoint and the requested code.
-    if params.get("studioBackup"):
-        _rpc_save({"studioBackup": params["studioBackup"]})
+    if params.get("pagesBackup"):
+        _rpc_save({"pagesBackup": params["pagesBackup"]})
     code = params.get("code") or ""
     buf = io.StringIO()
     value = None
@@ -777,12 +777,12 @@ def _rpc_save(params):
     global _DIRTY
     _db()
     p = _idb_path()
-    backup = params.get("studioBackup")
+    backup = params.get("pagesBackup")
     if backup:
         if not isinstance(backup, str) or not os.path.isabs(backup):
-            raise ValueError("Studio checkpoint must be an absolute file path")
+            raise ValueError("Pages checkpoint must be an absolute file path")
         if os.path.realpath(backup) == os.path.realpath(p):
-            raise ValueError("Studio checkpoint cannot replace the database")
+            raise ValueError("Pages checkpoint cannot replace the database")
         # Exclusive creation preserves existing recovery copies. Keep the
         # original disk version before saving the current in-memory database.
         if os.path.isfile(p):
@@ -964,7 +964,7 @@ def _close_and_exit(save):
 
 
 def _handle(line):
-    global _STUDIO_VERSION
+    global _PAGES_VERSION
     _arm_sigint()
     req_id = None
     try:
@@ -974,27 +974,27 @@ def _handle(line):
         req_id = req.get("id")
         method = req.get("method")
         params = req.get("params") or {}
-        studio = method == "studio"
-        if studio:
+        pages = method == "pages"
+        if pages:
             envelope = params
             method = envelope.get("method")
             if method == "status":
-                _send({"id": req_id, "ok": True, "result": {"identity": _STUDIO_IDENTITY, "version": _STUDIO_VERSION, "result": {}}})
+                _send({"id": req_id, "ok": True, "result": {"identity": _PAGES_IDENTITY, "version": _PAGES_VERSION, "result": {}}})
                 return
-            if envelope.get("identity") != _STUDIO_IDENTITY or type(envelope.get("version")) is not int or envelope["version"] != _STUDIO_VERSION:
+            if envelope.get("identity") != _PAGES_IDENTITY or type(envelope.get("version")) is not int or envelope["version"] != _PAGES_VERSION:
                 raise ValueError("IDA database changed; review the current identity and version")
             if method not in ("view", "exec", "rename", "comment", "set_type", "make_function", "save", "close"):
-                raise ValueError("Unsupported Studio IDA method")
+                raise ValueError("Unsupported Pages IDA method")
             params = envelope.get("params") or {}
         if method in ("open", "exec", "rename", "comment", "set_type", "make_function", "save", "close"):
             # Failures and cancellation can leave partial edits; invalidate reviews before dispatch.
-            _STUDIO_VERSION += 1
+            _PAGES_VERSION += 1
         if method == "close":
             save = bool(params.get("save"))
             checkpoint = None
-            if studio and save and DB is not None:
-                checkpoint = os.path.abspath(_idb_path()) + ".studio-" + uuid.uuid4().hex + ".backup"
-                _rpc_save({"studioBackup": checkpoint})
+            if pages and save and DB is not None:
+                checkpoint = os.path.abspath(_idb_path()) + ".pages-" + uuid.uuid4().hex + ".backup"
+                _rpc_save({"pagesBackup": checkpoint})
             try:
                 if DB is not None:
                     DB.close(save=save)
@@ -1005,7 +1005,7 @@ def _handle(line):
             closed = {"closed": True, "saved": save}
             if checkpoint:
                 closed["backup"] = checkpoint
-            _send({"id": req_id, "ok": True, "result": {"identity": _STUDIO_IDENTITY, "version": _STUDIO_VERSION, "result": closed} if studio else closed})
+            _send({"id": req_id, "ok": True, "result": {"identity": _PAGES_IDENTITY, "version": _PAGES_VERSION, "result": closed} if pages else closed})
             sys.exit(0)
         handler = _METHODS.get(method)
         if handler is None:
@@ -1015,20 +1015,20 @@ def _handle(line):
     except BaseException as e:
         _send({"id": req_id, "ok": False, "error": _error(e)})
         return
-    if studio:
+    if pages:
         delegate = handler
         def guarded(params):
             checkpoint = None
             if method in ("exec", "rename", "comment", "set_type", "make_function", "save"):
-                checkpoint = os.path.abspath(_idb_path()) + ".studio-" + uuid.uuid4().hex + ".backup"
-                _rpc_save({"studioBackup": checkpoint})
+                checkpoint = os.path.abspath(_idb_path()) + ".pages-" + uuid.uuid4().hex + ".backup"
+                _rpc_save({"pagesBackup": checkpoint})
             if method == "view":
                 result = _view_page(params, envelope.get("offset", 0), envelope.get("limit", 100), delegate)
             else:
                 result = delegate(params)
                 if checkpoint:
                     result = {"result": result, "backup": checkpoint}
-            return {"identity": _STUDIO_IDENTITY, "version": _STUDIO_VERSION, "result": result}
+            return {"identity": _PAGES_IDENTITY, "version": _PAGES_VERSION, "result": result}
         handler = guarded
     ok, result = _run(req_id, handler, params)
     if ok:

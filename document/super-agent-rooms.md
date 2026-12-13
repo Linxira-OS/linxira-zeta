@@ -233,7 +233,7 @@ Resident 规则：
 ## 12. 初步诊断（2026-11-05）：呈现、基建缺口、契约面与上游起点
 
 > 本节是初步诊断，不改写 §1–§11 的任何裁决。证据取自 `web-app/` 与
-> `packages/coding-agent/src/server/studio-host/` 已经存在的那条在制品分支
+> `packages/coding-agent/src/server/pages-host/` 已经存在的那条在制品分支
 > （`feat/web-ui-studio-migration`）；`main` 上还没有这两个目录，所以下文
 > 路径都以该树为准。不能从这棵树验证的判断标 `[INFERENCE]`。
 
@@ -261,7 +261,7 @@ Resident 规则：
 | 有序日志 | 按宿主 `seq` 排列的事件；`replyTo` 渲染成引用，`mentions` 高亮 | 虚拟化复用 `ConversationVirtualList`（`web-app/src/studio/conversation/ConversationVirtualList.tsx`，只吃 `itemKeys` + `renderItem`）；行渲染器是新写的（事件不是 `ConversationItemView` 的形状） |
 | 常驻成员条 | 成员卡片：仓库、角色、状态、当前动作、模型 | 复用 `AgentCard`（`AgentHub.tsx:1031`）、`StatusDot`（`:947`）、`FlagChips`（`:956`）；状态词汇 `running\|idle\|parked\|aborted`（`:75`） |
 | park / revive | 仅 parked 可 revive；按钮的可用性由 manifest 决定 | 复用 `capsFor`/`missingCap`（`AgentHub.tsx:806-935`）；今天按钮显示 "Revive（暂未实现）"（`:226-235`），因为宿主没注册该命令，见 §12.2 第 3 行 |
-| 每房间 telemetry | 成员会话 token/cost 之和、最近一轮耗时；不定义新的成本模型 | 形状复用 `SessionTelemetrySnapshot`（`studio-host/protocol/contracts/telemetry.ts:4-35`）；`session.telemetry.read` 今天只声明未注册 |
+| 每房间 telemetry | 成员会话 token/cost 之和、最近一轮耗时；不定义新的成本模型 | 形状复用 `SessionTelemetrySnapshot`（`pages-host/protocol/contracts/telemetry.ts:4-35`）；`session.telemetry.read` 今天只声明未注册 |
 | 输入框 | 发一条 user 事件，可 @ 成员、可切本轮调度模式 | 文本域复用 `ComposerInput`（`web-app/src/studio/ComposerInput.tsx:25`）；提交走 `room.post`，**不走** `core.prompt` |
 
 **Web UI 不能变成什么**
@@ -288,7 +288,7 @@ Resident 规则：
 | i18n 文案 | 复用机制 | `en.ts` + `zh.ts` 两本字典，按语言动态加载（`i18n/I18nContext.tsx:21-29`，由 `i18n/lazyLocales.test.ts` 守住） |
 | `RoomsPage`（路由体）、`RoomList`（左栏）、`RoomLogRow`、`RoomResidentStrip`、`RoomComposer` | 新增 | 今日全树没有 room 相关组件（`grep -ri room web-app/src/studio` 只命中布局注释） |
 | 客户端房间 store（按 `roomId` 存事件、`seenThroughSeq`） | 新增 | 既有的 `state.clientState.entities.residents` 是 broker 会话行（`App.tsx:2047`、`contract/read-models.ts:219-238`），不是房间成员 |
-| `ops/rooms.ts` + `room.*` 操作 | 新增 | `STUDIO_FAMILIES` 今日九族无 rooms（`studio-host/ops/index.ts:18-28`） |
+| `ops/rooms.ts` + `room.*` 操作 | 新增 | `STUDIO_FAMILIES` 今日九族无 rooms（`pages-host/ops/index.ts:18-28`） |
 
 ### 12.2 基础设施缺口（逐原语映射到今日代码）
 
@@ -300,12 +300,12 @@ Resident 规则：
 | 房间成员资格与 home repo 隔离（§6、§8.2） | **缺失**。`residents.list` 已声明（`contract/operations.ts:113`）但未注册；`ResidentsReadModel` 描述的是 broker 里的 Runtime 会话（`contract/read-models.ts:219-238`），不是"谁在这个房间" | `ops/rooms.ts` + `rooms/membership.ts` | A 仓的 resident 加入房间 R，组装出的上下文标 home=A；把 B 仓 tracking 塞进事件正文，也只能以引用摘要出现，不能成为指令 |
 | 跨仓库 proposal / ack / 决策血缘（§6.4） | **缺失**。最接近的是 IM 多工作区中继与 `sessionMapping` 绑定（`channels/session-router.ts:12-16`）；没有 proposal、ack、stale 对象 | `rooms/ledger.ts` | 针对 B 仓的 proposal 不写 B 的 tracking；B 的 agent ack 后 `.zeta/tracking/` 才出现一条带房间 `seq` 溯源的决定；B 自己 supersede 后房间里那条标 stale |
 | 跨进程投递与房间寻址（§1 非目标：不新造协议） | **传输已有，寻址没有**。mesh 信封有 message/wake/ack（`mesh/types.ts:46`），离线邮箱按 `sentAt` 排序、至少一次投递（`mesh/mailbox.ts:1-10`）；但没有任何 room 地址 | `rooms/transport.ts`，只包装 `IrcBus`（`irc/bus.ts:51`）与 mesh | 第二个进程里的成员收到房间事件，回复以宿主 `seq` 落回同一日志 |
-| 设备配对 + 2FA（§9.2） | **部分**。已有配对码 + `studio_session` cookie + `x-studio-csrf`（`studio-host/server.ts:42-57`、`:160-216`），二维码把 token 放在 fragment（`server/pairing.ts:1-14`），远端 token 轮换/吊销与失败限速（`web-gateway/remote-access.ts:1-34`）。没有设备密钥、按设备吊销、TOTP/桌面确认（`packages/coding-agent/src` 下无 totp/2fa 实现） | `studio-host/server.ts` 的会话记录 + `utils/remote-token.ts` | 第二台设备配对得到独立 device id 并在设置里可见；吊销该 id 只让它的 cookie 失效；一条"敏感"房间命令在没有桌面确认时被拒 |
+| 设备配对 + 2FA（§9.2） | **部分**。已有配对码 + `pages_session` cookie + `x-pages-csrf`（`pages-host/server.ts:42-57`、`:160-216`），二维码把 token 放在 fragment（`server/pairing.ts:1-14`），远端 token 轮换/吊销与失败限速（`web-gateway/remote-access.ts:1-34`）。没有设备密钥、按设备吊销、TOTP/桌面确认（`packages/coding-agent/src` 下无 totp/2fa 实现） | `pages-host/server.ts` 的会话记录 + `utils/remote-token.ts` | 第二台设备配对得到独立 device id 并在设置里可见；吊销该 id 只让它的 cookie 失效；一条"敏感"房间命令在没有桌面确认时被拒 |
 | 每房间 telemetry | **部分**：per-session 形状在（`protocol/contracts/telemetry.ts:4-35`），`session.telemetry.read` 声明却未注册，房间聚合完全没有 | `ops/usage.ts`（per-session 落地）+ `rooms/telemetry.ts`（求和） | 一个两成员房间的 token/cost 等于两条 `session.telemetry.read` 之和，且没有新增成本模型 |
 
 ### 12.3 契约面
 
-- **族**：`rooms`。在 `STUDIO_FAMILIES`（`studio-host/ops/index.ts:18-28`）里加一项，
+- **族**：`rooms`。在 `STUDIO_FAMILIES`（`pages-host/ops/index.ts:18-28`）里加一项，
   一个家族一个文件：`ops/rooms.ts`，`StudioFamily.id = "rooms"`。
 - **查询（读、幂等）**：`rooms.list`、`room.get`、`room.log.read`、
   `room.telemetry.read`、`room.ledger.read`。
@@ -330,7 +330,7 @@ Resident 规则：
   （`contract/lifecycle.ts:256-260`）。房间流需要加 `{scope:"room", roomId}`；
   WS 升级通道已经就绪（`zeta-server.ts:1332-1338`）。在加 scope 之前，
   房间按 `room.log.read` 的 `seq` 做增量拉取。
-- **契约维护点**：操作契约由宿主 `studio-host/contract/operations.ts` 与
+- **契约维护点**：操作契约由宿主 `pages-host/contract/operations.ts` 与
   渲染器 `web-app/src/vendor/client-contract/src/operations.ts` 分别消费。
   Studio v0.2.1 切换已删除无调用方的 `web-app/src/protocol/` 副本与旧直连
   gateway 客户端；新增 `room.*` 要同步现用的 Host/vendor 契约，没有生成器。
@@ -350,7 +350,7 @@ Resident 规则：
 明确拒绝点名未来 tag——2026-11-03 的探测结论是"不要并 `main`，等下一个
 正式 tag"（`:33-40`）。所以对 Room 来说**没有**一个"必须等到的上游版本"。
 `[INFERENCE]` 房间表面在上游没有对应物：v18.15.0→v18.16.0 窗口里，
-`web-app/`、`studio-host/`、`mesh/`、`channels/`、`server/`、`tools/hub/`
+`web-app/`、`pages-host/`、`mesh/`、`channels/`、`server/`、`tools/hub/`
 这些路径在上游 `v18.16.0` 树里根本不存在（`git ls-tree v18.16.0 <path>`
 全为空）。Room 真正踩在上游拥有代码上的只有两个面：`irc/`
 （`IrcBus` 的信封与投递，本窗口 0 文件变动）和 `registry/`、`task/`

@@ -1,5 +1,5 @@
 /**
- * Per-device credentials for remote Studio access.
+ * Per-device credentials for remote Pages access.
  *
  * One machine-wide `remote.token` (see `utils/remote-token.ts`) is the bootstrap
  * secret a phone gets from the pairing QR, but it cannot be revoked for one

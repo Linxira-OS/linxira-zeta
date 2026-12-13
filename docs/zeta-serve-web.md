@@ -1,13 +1,12 @@
 # `zetacode serve` Command
 
-CLI commands for one-click startup of the Stats Dashboard and Web UI, backed by
-ZetaServer's unified reverse proxy.
+CLI commands for the Stats Dashboard, the headless backend, and the scoped
+fallback pages.
 
 > **Status (2026-11-26).** Work Studio is retired (ADR-0100). `zetacode serve`
 > is now a headless backend/API for sessions and remote clients; it does not
-> build or serve `retired/web-app/dist`, and `--web-only`/renderer static serving is not
-> a supported product path. The renderer sections below are kept as historical
-> implementation notes only. Zeta Terminal is the next terminal/TSP product
+> build or serve `retired/web-app/dist`; the scoped Team/Rooms/IM/Models/Board
+> pages are the only browser surface. Zeta Terminal is the next terminal/TSP product
 > line under `terminal/`.
 >
 > Ports stay the Zeta block, not OMP's: gateway `43143`
@@ -32,63 +31,44 @@ The scoped external page bundle is served from `ZETA_PAGES_DIR` (or the packaged
 navigation. `GET /api/server/identity` advertises the ADR-0101 URLs as
 `pages: {team, rooms, im, board}`; `/api/board*` backs the board page, and
 `/api/models/control` backs the model page and never returns credentials. The pages use the normal `/api/*` cookies, CSRF and event
-socket; they are not the retired Studio renderer.
+socket; they are not the retired Work Studio renderer.
 
-## Studio renderer and host (same origin)
+## Fallback pages bundle and host (same origin)
 
-`zetacode serve` also serves the Studio renderer build (`retired/web-app/`) on its own
-origin, so the browser needs no second process:
+`zetacode serve` serves the scoped Team/Rooms/IM/Models/Board bundle from
+`ZETA_PAGES_DIR` (or the packaged `dist/zeta-pages` build) on the same origin.
+It does not serve the retired Work Studio renderer (`retired/web-app/`), and
+there is no Next/Electron child process.
 
-- every path outside `/api/*` is served from the renderer directory — hashed
-  assets from `/assets/` are cached immutably, `index.html` never is, and any
-  other path falls back to `index.html` (client-side routing). A missing asset
-  is a 404, never the HTML entry;
-- the renderer directory is resolved in this order:
-  1. `ZETA_WEB_APP_DIR`, when set. It is authoritative — if that path has no
-     `index.html`, `serve` answers the placeholder rather than silently using
-     another build;
-  2. the packaged copy shipped inside the npm package:
-     `<package-root>/dist/retired/web-app/index.html`;
-  3. the repository checkout's `retired/web-app/dist`, for source installs;
-- the npm package always ships a build. A plain `bun install` in a checkout
-  resolves `retired/web-app/dist` and never needs the packaged copy, so a source
-  contributor runs `cd web-app && npm ci && npm run build` (types + bundle) as before;
-- packaging is automatic: the package's `prepack` runs `gen:web-app`
-  (`bun scripts/build-web-app.ts`), which builds `retired/web-app`, stages it at
-  `packages/coding-agent/dist/retired/web-app/`, and is also what `npm pack` and the
-  release publish use. To reproduce it by hand:
+- `/` serves the Team entry when the bundle is present. `/zeta-pages/*` is the
+  mounted bundle path; `/pages/*` and the short `/team`, `/rooms`, `/im`,
+  `/models`, `/board` entries are stable aliases.
+  Hashed assets are cached immutably; `index.html` is never cached; a missing
+  asset is a 404, not an HTML fallback.
+- without a build, page routes answer a small placeholder naming the terminal,
+  Gateway and Stats surfaces; `/api/*` keeps working.
+- static assets may ship `.br`/`.gz` sidecars; the server negotiates
+  `Accept-Encoding` (honouring q-values; `br` wins ties), sets
+  `Vary: Accept-Encoding`, and falls back to identity bytes.
 
-  ```bash
-  bun run --cwd packages/coding-agent gen:web-app
-  (cd packages/coding-agent && npm pack --dry-run)
-  ```
-
-- without a build (a truncated install, or a checkout before the first build)
-  `/` answers a placeholder page naming these three ways to get one, and every
-  `/api/*` route still works;
-- the renderer's Content-Security-Policy is sent as a response header and is
-  the same policy the packaged `index.html` carries as a meta tag;
-- static assets ship precompressed: the build writes `.br` (brotli q11) and
-  `.gz` (gzip q9) sidecars next to each asset, and the server negotiates
-  `Accept-Encoding` (honouring q-values; `br` wins ties) instead of compressing
-  per request. A response carries `Vary: Accept-Encoding` and the encoded
-  `content-length`; a coding whose sidecar is missing is skipped, and identity
-  is the fallback. Encoding of the same URL is part of the cache key.
-
-The renderer speaks the Studio host contract on the same origin:
+The bundle speaks the pages host contract on the same origin:
 
 | Route | Auth | Purpose |
 |---|---|---|
-| `GET /health` | none | `{ok:true, protocolVersion:1}` — "is this a Studio host" |
-| `POST /api/v1/pair` | pairing code (no token needed on this route) | Sets the `studio_session` cookie, returns `{csrf, expiresAt, device: {id, …}}`; `device.token` only when the client asked for a native token (`device.issueToken: true`) |
-| `POST /api/v1/session/revoke` | remote-access gate + cookie + `X-Studio-CSRF` | Drops the session |
+| `GET /health` | none | `{ok:true, protocolVersion:1}` — "is this the pages host" |
+| `POST /api/v1/pair` | pairing code (no token needed on this route) | Sets the `pages_session` cookie, returns `{csrf, expiresAt, device: {id, …}}`; `device.token` only when the client asked for a native token (`device.issueToken: true`) |
+| `POST /api/v1/session/revoke` | remote-access gate + cookie + `X-Pages-CSRF` | Drops the session |
 | `GET /api/v1/bootstrap` | remote-access gate + cookie | Identity, runtime status, surfaces, capability manifest |
 | `POST /api/v1/query` | remote-access gate + cookie | `ClientQueryRequest` → `ClientQueryResponse` |
-| `POST /api/v1/command` | remote-access gate + cookie + `X-Studio-CSRF` | `ClientCommandRequest` → 202 `ClientCommandAccepted` |
+| `POST /api/v1/command` | remote-access gate + cookie + `X-Pages-CSRF` | `ClientCommandRequest` → 202 `ClientCommandAccepted` |
 | `WS /api/v1/events` | remote-access gate + cookie | Event subscription (`ClientEvent`) |
 
-Both same-origin listeners that accept that upgrade — the main `serve` listener
-and the Web Gateway — register the socket with the Studio host on open and
+During the rename window the server also accepts the old `studio_session`
+cookie and `X-Studio-CSRF`/`X-Studio-Context` headers so an already paired
+browser is not logged out; new cookies and headers use the pages names.
+
+Both same-origin listeners that accept the upgrade — the main `serve` listener
+and the Web Gateway — register the socket with the pages host on open and
 detach it on close. Command outcomes (`command.receipt`, or `state.changed` when
 there is no result payload) are emitted to the session's registered sockets
 before the `202` acknowledgement returns. A socket whose upgrade succeeds but is

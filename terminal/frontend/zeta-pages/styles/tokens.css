@@ -511,7 +511,7 @@
   --switch-thumb-disabled: var(--border-float);
 }
 
-/* Compatibility names from older feature panes reuse the established Studio
+/* Compatibility names from older feature panes reuse the established Pages
    scale. They are aliases, not extra colors, font sizes, or corner styles. */
 :root {
   --danger: var(--red);

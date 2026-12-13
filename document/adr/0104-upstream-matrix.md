@@ -44,7 +44,7 @@ Use one policy per upstream, not one policy for all:
 2. **OMP Studio**: frozen at `v0.2.4` for attribution and archived reference.
    **Do not sync `v0.2.5+`**, including `v0.2.8`/`v0.2.9`. The browser Work Studio
    is retired; if a browser surface is ever revived, build it on Zeta's TSP /
-   `studio-host` contract, not on a fresh Studio fork.
+   `pages-host` contract, not on a fresh Studio fork.
 3. **TermIDE**: sync independently by its own release tags, only for a concrete
    `zetaide` need. A TermIDE sync is its own branch and vendor diff
    (`termide/VENDOR.md`), with no OMP tag in the same change. `0.49.0 → 0.50.0`

@@ -30,5 +30,5 @@ Standalone serve remains the only runtime/settings/session authority. A Desktop 
 ## Links
 
 - [Hindsight client](../../packages/coding-agent/src/hindsight/client.ts)
-- [Studio Host](../../packages/coding-agent/src/server/studio-host/server.ts)
+- [Studio Host](../../packages/coding-agent/src/server/pages-host/server.ts)
 - [Desktop Host connection](../../desktop/src/host-http.ts)

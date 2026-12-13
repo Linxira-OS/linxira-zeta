@@ -324,7 +324,7 @@ The shell always says which of its two modes it is in:
 
 Those tab rules belong to the retired zetawork shell, not the current product.
 A current `zetacode` TUI ensures/reuses the Host on launch in backend mode, and
-the same switch governs its runtime settings, Work Studio and print/protocol
+the same switch governs its runtime settings, the fallback pages and print/protocol
 access.
 
 A probe that cannot run at all — no `zetacode` beside the shell, or one too old

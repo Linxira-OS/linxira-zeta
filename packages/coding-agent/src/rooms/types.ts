@@ -115,7 +115,7 @@ export interface RoomProposal {
 	readonly resolvedAt?: string;
 }
 
-/** Compact contact-row projection for the Studio contacts list. */
+/** Compact contact-row projection for the Web contacts list. */
 export interface RoomContact {
 	readonly memberId: string;
 	readonly displayName: string;

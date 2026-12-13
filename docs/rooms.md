@@ -76,16 +76,16 @@ Agent replies use `local_room_reply` (or the host `room.reply` command). The
 reply gets a new host seq in the same room and advances a serial round. This is
 the real reply hook; no exported callback is left unconnected.
 
-## Studio and agent tools
+## Fallback pages and agent tools
 
-- Host family `rooms` (`server/studio-host/ops/rooms.ts`) serves
+- Host family `rooms` (`server/pages-host/ops/rooms.ts`) serves
   `rooms.list`, `room.get`, `room.log.read`, `room.contacts.list` and the
   `room.*` commands. The capability manifest advertises only registered
   handlers; there are no fixture rows.
 - `agent.send`, `agent.kill`, `agent.revive`, and `agent.release` are registered
   against `AgentRegistry`/`AgentLifecycleManager` with generation fencing.
   `agent.spawn` remains unregistered because the host has no spawn route.
-- Studio renders the real host data at route `rooms` (`retired/web-app/src/studio/RoomsPage.tsx`):
+- The Rooms fallback page renders the host data at route `rooms` (`terminal/frontend/zeta-pages/RoomsPage.tsx`):
   room list, contacts/member status, ordered events, quote/reply, @ insertion,
   unread, delivery mode, stop round, and resident park/revive.
 - SDK tools: `local_room_read`, `local_room_post`, `local_room_reply`.
@@ -133,18 +133,18 @@ exercised locally with Bun (no real LLM call):
 - `packages/coding-agent/test/rooms/room-delivery.test.ts`
 - `packages/coding-agent/test/rooms/room-resident.test.ts`
 - `packages/coding-agent/test/rooms/room-consumers.test.ts`
-- `packages/coding-agent/test/studio-host/rooms-manifest.test.ts`
+- `packages/coding-agent/test/pages-host/rooms-manifest.test.ts`
 
 They use real temp SQLite files and the real `AgentRegistry` /
 `AgentLifecycleManager`. The delivery tests record the injected context at the
-transport seam; they do not mock a model or assert source text. The Studio
+transport seam; they do not mock a model or assert source text. The pages host
 `RoomsPage` and the web-app typecheck were not built in this sparse worktree
 (the workspace hoists TypeScript 7 while `retired/web-app` pins 5.9), so the UI is
 source-reviewed but not browser-verified.
 
 ## Open gaps
 
-- `room.create` from Studio still accepts an explicit repository root string;
+- `room.create` from the Web pages still accepts an explicit repository root string;
   a path-free workspace-id resolver is future work.
 - `agent.spawn` is not a host command.
 - Turn-output auto-capture is not attached: a resident must call

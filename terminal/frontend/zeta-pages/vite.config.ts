@@ -7,7 +7,7 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 /**
  * Standalone Team/Rooms bundle.
  *
- * `@linxiraos/studio-contract` stays the import specifier in the moved pages;
+ * `@linxiraos/pages-contract` stays the import specifier in the moved pages;
  * it resolves to the local contract subset so nothing here reaches into
  * web-app or packages/* source.
  */
@@ -17,7 +17,7 @@ export default defineConfig({
 	publicDir: false,
 	resolve: {
 		alias: {
-			"@linxiraos/studio-contract": path.resolve(root, "contract/index.ts"),
+			"@linxiraos/pages-contract": path.resolve(root, "contract/index.ts"),
 		},
 	},
 	build: {

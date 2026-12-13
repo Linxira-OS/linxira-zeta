@@ -17,7 +17,7 @@
  * read here; a missing completed summary stays missing instead of borrowing a
  * first user message.
  */
-import type { SessionId } from "@linxiraos/studio-contract";
+import type { SessionId } from "@linxiraos/pages-contract";
 import { defaultGatewayFetch, gatewayJson, type GatewayFetch } from "./gatewayRequest";
 import { isRecord } from "./typeGuards";
 

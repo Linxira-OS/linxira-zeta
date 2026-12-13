@@ -1,5 +1,11 @@
 # Web Runtime Gateway (`zeta serve` → web-ui)
 
+> **Status (2026-12-13).** `web-ui/`, Work Studio and the Electron desktop are
+> retired. References below to `web-ui`, Next rewrites or `spawnWebUi` are
+> historical migration notes; the current browser surface is the scoped
+> Team/Rooms/IM/Models/Board fallback bundle served from `dist/zeta-pages`.
+
+
 > 背景与决策记录见 `roadmap.md` 「Web workbench foundation and desktop handoff」。
 > 用户已确认（2026-08）：web-ui (Node/Next) 无法 in-process 加载 Bun-only 的
 > `@linxiraos/zeta`（node_modules 内为 `.ts` 源码 + `bun:sqlite`/`Bun.*`，
@@ -40,20 +46,20 @@ web-ui 构建（或 dev server 启动）时就已知：`zeta serve` 不依赖它
 
 | 路径 | 归属 | 状态 |
 | --- | --- | --- |
-| `api/sessions`、`api/sessions/[id]`、`[id]/context`、`[id]/state`、`[id]/entries/[entryId]/thinking`、`[id]/export`、`[id]/artifacts`、`[id]/artifacts/[name]`（GET/PUT/**DELETE**） | Gateway | W1 ✅；`[id]/artifacts` 另带 `artifactId`/`kind`/`mimeType`/`bytes`/`createdAt`/`sha256` 与 `kind`/`limit`/`cursor` 分页（Studio 宿主契约要求），`DELETE` 走同一 realpath 包含校验 |
+| `api/sessions`、`api/sessions/[id]`、`[id]/context`、`[id]/state`、`[id]/entries/[entryId]/thinking`、`[id]/export`、`[id]/artifacts`、`[id]/artifacts/[name]`（GET/PUT/**DELETE**） | Gateway | W1 ✅；`[id]/artifacts` 另带 `artifactId`/`kind`/`mimeType`/`bytes`/`createdAt`/`sha256` 与 `kind`/`limit`/`cursor` 分页（pages host 契约要求），`DELETE` 走同一 realpath 包含校验 |
 | `api/agent/new`、`api/agent/[id]`、`[id]/events`、`api/agent/running/events` | Gateway（rpc-manager 迁移） | W2 ✅ |
 | `api/agent/[id]/memory`、`[id]/memory/search`、`[id]/memory/items/[memId]` | Gateway（`MemoryRuntimeContext` + 会话级 `MnemopiSessionState`） | W5 ✅（**只读**：列表 / 搜索 / 单条；`PATCH` item 与 `POST /memory` 已占位但返回 501） |
 | `api/agent/[id]/bash-output` | Gateway | W2 不实现（运行时会话无 `pi-bash-*.log` 临时文件，bash 全量输出走 session artifact；`role === "bashExecution"` 消息在运行时会话文件中不存在，web-ui 永远不会为此构建链接 → 保持 404） |
 | `api/extension-ui/response` | Gateway（新增，非迁移） | ✅ 无会话应答通道：`{id, value?｜confirmed?｜cancelled?｜timedOut?｜answers?｜decision?}` → 按 `uiRequestOwners` 转发到拥有该对话框的会话。仅 `POST`（其余 405）；未知 id 404；`answers` 非数组 / `decision` 非字符串 400。见下方「Ask 通道」 |
 | `api/agent/[id]/context` | Gateway（新增，非迁移） | ✅ 上下文统计面板数据源：窗口占用 + 分类占用 + 压缩阈值 + 会话累计 token/调用计数（`context-usage.ts`）。**仅活会话**：未运行时回 `{ running: false }`（同 `GET /api/agent/<id>`），仅 `GET`（其余 405） |
 | `api/agent/[id]/subagents`、`[id]/subagents/events`（SSE）、`[id]/subagents/[subId]/transcript`、`[id]/subagents/[subId]/output` | Gateway（新增，非迁移） | ✅ 子代理名册读面（`subagents.ts`）：快照 / 增量 SSE / 字节分页转写 / 已发布输出。仅 `GET`（其余 405）；本节下方「子代理名册」给出 DTO 与词表映射。动作面（`cancel`/`steer`）**未实现**，见该节末尾 |
-| `api/agents` | Gateway（新增，非迁移） | ✅ Studio 团队图的活主代理事实（`team.ts`）：仅 `GET`（其余 405），只返回 `AgentRegistry` 的根 ref（`kind:"main"`、无 `parentId`）。子代理仍走上面的名册路由；`cwd` 只在内进程 hop 中使用，Studio 契约把它哈希成 `WorkspaceId`，绝不返回路径。见下方「团队图事实」 |
+| `api/agents` | Gateway（新增，非迁移） | ✅ Web pages 团队图的活主代理事实（`team.ts`）：仅 `GET`（其余 405），只返回 `AgentRegistry` 的根 ref（`kind:"main"`、无 `parentId`）。子代理仍走上面的名册路由；`cwd` 只在内进程 hop 中使用，pages host 契约把它哈希成 `WorkspaceId`，绝不返回路径。见下方「团队图事实」 |
 | `api/auth/*`（5 条）、`api/models`、`api/models-config`、`models-config/test` | Gateway（AuthStorage/ModelRegistry） | W3 ✅ |
 | `api/skills/*`（5 条）、`api/plugins` | Gateway（`DefaultResourceLoader`/`DefaultPackageManager`） | W4 ✅ |
 | `api/channels/status` | Gateway（`im-instances.ts`） | ✅ 实例状态：`{instances:[{id,platform,label,enabled,configured,running,state,detail,lastError,agentProfileId,agentProfileLabel,targetDisplay,targetAvailable,targetReason?,qrPending?,boundPeers}],runtime}`；响应掩码密钥。 |
 | `api/channels/instances`（GET/PUT）、`instances/[id]/{validate,enable,disable}`、`instances/[id]/wechat/{qrcode,reconnect,unbind}` | Gateway（`im-instances.ts`） | ✅ 实例 CRUD 与分实例动作；`PUT` 校验全数组并重启运行时；`GET qrcode`、其余 `POST`；密钥 `••••`/省略保留、`null` 清除、值替换。 |
 | `api/channels/send` | Gateway（`web-gateway/channels.ts`） | ✅ **IM 写入口**：`{instanceId,to,text}`；200 回执 / 400 未配对 / 404 实例未知或未运行 / 500 平台拒绝；仅 `POST`。 |
-| `api/im/agents`（GET/PUT）、`api/im/bindings`（GET/PUT）、`api/im/conversations`（GET）、`api/im/conversations/attach`（POST）、`api/im/commands`（GET） | Gateway（`im-instances.ts`） | ✅ Agent Profile（persona/model/location/工具白名单/记忆）与绑定（instance+chat+profile+target+conversation+answer/mention/observe）；conversations 按名称汇总 registry + 现有 Studio/TUI 会话，attach 只登记原文件与 `nativeSessionId`（无复制/无转写写入）；commands 返回当前绑定/会话/模型/语音/示例。 |
+| `api/im/agents`（GET/PUT）、`api/im/bindings`（GET/PUT）、`api/im/conversations`（GET）、`api/im/conversations/attach`（POST）、`api/im/commands`（GET） | Gateway（`im-instances.ts`） | ✅ Agent Profile（persona/model/location/工具白名单/记忆）与绑定（instance+chat+profile+target+conversation+answer/mention/observe）；conversations 按名称汇总 registry + 现有 TUI/Web 会话，attach 只登记原文件与 `nativeSessionId`（无复制/无转写写入）；commands 返回当前绑定/会话/模型/语音/示例。 |
 | `api/board`、`api/board/[id]`、`[id]/move`、`[id]/handoff` | Gateway（新增，非迁移；`web-gateway/board.ts`） | ✅ 用户看板 CRUD：卡片 = `<cwd>/.zeta/board/<id>.md`，列表/单读/创建/更新/移动/删除 + `handoff` 返回 brief（**不代起会话**）；`assign: true` 记 `assignee: agent`。非法 id/字段/日期 400、缺卡 404、文件存在但无法解析 422 `{error:"not a card",reason}`；见 `docs/board.md` |
 | `api/tracking`、`api/tracking/events`（SSE） | Gateway（`tracking.ts`） | ✅ `zeta serve` 进程内分派（`classifyRequest`，不依赖 Next rewrite）；dev/standalone 经 Next rewrite |
 | `api/fs/directories`（GET/POST）、`api/files/[…path]`（GET/POST）、`api/cwd/{browse,validate}`、`api/default-cwd`、`api/file-index` | Gateway（`web-gateway/{cwd,files,file-index}.ts`，从 Next 迁移） | ✅ 文件树 / 编辑器读写 / 元数据 / 图片·音频·文档流 / DOCX 预览 / SSE 监听 / 上传 / 目录选择器 / @ 索引。JSON 与旧 Next 路由逐字段一致；路径按 allowed roots 双重校验（`realpath` 防符号链接逃逸），越界 403、文本超 256 KiB 与上传超限 413、重名文件夹/上传冲突 409 |
@@ -62,7 +68,7 @@ web-ui 构建（或 dev server 启动）时就已知：`zeta serve` 不依赖它
 | `api/settings/values?path=…` | Gateway（新增，非迁移；`web-gateway/settings.ts`） | ✅ 读任意**已注册**设置的当前值（`ui` 元数据可有可无），未知路径答 `null`。`GET /api/settings` 仍是「面板文档」（只列可渲染的行），组合状态的调用方用这条 |
 | `api/settings`（PUT） | Gateway | ✅ 写入放宽为「已注册即可」：`ui` 只决定面板是否列出，不再决定能否写（模型供应商顺序 / 启用集合本来就没有 `ui`）。未知路径仍 400 |
 | `api/skills/reveal` | Gateway（新增，非迁移） | ✅ 在系统文件管理器里打开**一个**技能目录：`{cwd, name, scope?}` 或 `{cwd, root:true, scope?}`。目录由服务端用 `GET /api/skills` 的同一扫描解析，客户端从不传路径；扫描里找不到 404，落在项目/agent 根之外 403 |
-| `health`、`api/v1/*` | Gateway（`studio-host/`，新增） | ✅ Studio 渲染器宿主契约：`/health`、`pair`、`session/revoke`、`bootstrap`、`query`、`command`、`events`（WS）。`zeta serve` 主监听器与网关监听器都挂载它（`vite dev` 的 `/api` 代理因此可用）。与 `/api/*` 同一道远程访问门：只有 **socket 为 loopback 且无代理转发头**（`forwarded`、`x-forwarded-*`、`x-real-ip` 等）的对等方才免 `remote.token`；反向代理/隧道下 `remote.token` 必需，失败尝试共用限流器。配对码 + `studio_session` cookie + `X-Studio-CSRF`；配错码与错 token 一样计入限流（超限 429）。隐式 loopback 配对只在未配置 `remote.token`/`remote.publicUrl` 的纯本地安装生效。能力清单由已注册操作生成，未实现的面在渲染器里不可达 |
+| `health`、`api/v1/*` | Gateway（`pages-host/`，新增） | ✅ 兜底页面 host 契约：`/health`、`pair`、`session/revoke`、`bootstrap`、`query`、`command`、`events`（WS）。`zeta serve` 主监听器与网关监听器都挂载它（`vite dev` 的 `/api` 代理因此可用）。与 `/api/*` 同一道远程访问门：只有 **socket 为 loopback 且无代理转发头**（`forwarded`、`x-forwarded-*`、`x-real-ip` 等）的对等方才免 `remote.token`；反向代理/隧道下 `remote.token` 必需，失败尝试共用限流器。配对码 + `pages_session` cookie + `X-Pages-CSRF`（兼容旧名）；配错码与错 token 一样计入限流（超限 429）。隐式 loopback 配对只在未配置 `remote.token`/`remote.publicUrl` 的纯本地安装生效。能力清单由已注册操作生成，未实现的面在渲染器里不可达 |
 
 ## 会话转写分页（`GET api/sessions/:id` 的窗口）
 
@@ -100,7 +106,7 @@ web-ui 构建（或 dev server 启动）时就已知：`zeta serve` 不依赖它
 - `sessions.ts` — W1：列表（`session-listing.listAllSessions` + 兜底文件扫描）、
   打开（`SessionManager.open` 语义 → DTO）、context（entryIds 配对）、
   state（running/streaming 状态）、thinking、export（`../export/html` + 递归补丁）。
-- `artifacts.ts` — 会话 `local://` 根：列表（recursive、新→旧；带 Studio 宿主要的
+- `artifacts.ts` — 会话 `local://` 根：列表（recursive、新→旧；带 pages host 需要的
   `artifactId`/`kind`/`mimeType`/`bytes`/`createdAt`/`sha256`，`kind` 按文件名派生并缓存
   摘要）、单文件读、单文件写、单文件删（28 MiB 上限；`InternalUrlRouter.locate` 做 realpath +
   根包含校验，穿越/逃逸符号链接返回 403）。
@@ -348,7 +354,7 @@ interface SubagentRosterEntry {
 
 ## 团队图事实（`api/agents`）
 
-`GET /api/agents` 是 Studio `team.graph.get` 的唯一主代理来源（`web-gateway/team.ts`）：
+`GET /api/agents` 是 Web pages `team.graph.get` 的唯一主代理来源（`web-gateway/team.ts`）：
 
 ```json
 { "agents": [ {
@@ -363,11 +369,11 @@ interface SubagentRosterEntry {
 - 只列 `AgentRegistry` 的根 ref（`kind === "main"` 且无 `parentId`）。子代理**不**在这里：
   团队图经 `api/agent/:sessionId/subagents` 读取它们，保持父级/任务文本的既有投影。
 - `sessionId` 取活会话的 session id；无活会话时读 transcript 头；都没有则省略（该主代理
-  的子代理树在图中缺失，Studio 用 `incompleteMainIds` 报告）。
+  的子代理树在图中缺失，Web pages 用 `incompleteMainIds` 报告）。
 - `vibeEnabled` 来自活会话的 `getVibeModeState()`；没有活会话时无法得知，返回 `false`，
-  Studio 侧映射为 `executionMode: "unknown"`，不猜测。
-- `cwd` 是内进程 hop 字段：`ops/team.ts` 用 `workspace-id.ts` 把它哈希成 Studio 的
-  `WorkspaceId`；Studio 读模型和渲染器都不会拿到路径。
+  Web pages 侧映射为 `executionMode: "unknown"`，不猜测。
+- `cwd` 是内进程 hop 字段：`ops/team.ts` 用 `workspace-id.ts` 把它哈希成 Web pages 的
+  `WorkspaceId`；Web pages 读模型和渲染器都不会拿到路径。
 - 注册表是进程级的：其他进程里的主代理不会出现。这是团队图声明的缺口，不是本路由的
   静默降级。
 - 团队图的 **Team 根本身不是 Agent 节点**：它是无主容器（无 Agent / workspace / Git /

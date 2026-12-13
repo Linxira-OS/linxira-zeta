@@ -54,7 +54,7 @@ interface PredictSession {
 
 /** Process-wide access shared by every editor and the submit hook. */
 export class TextPredictionClient {
-	/** Corpus read by this client; Studio passes its isolated directory. */
+	/** Corpus read by this client; The pages host passes its isolated directory. */
 	readonly agentDirectory: string;
 	/** Whether SmolLM's weights may be prefetched in this process. */
 	readonly downloadWeights: boolean;

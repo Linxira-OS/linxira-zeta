@@ -1,7 +1,7 @@
 /**
  * Static page contract: every RPC the pages call is declared in the local
  * transport contract, every literal label resolves in both locales, and the
- * pages do not reach into a retired Studio shell.
+ * pages do not reach into a retired Pages shell.
  *
  * The page source is the input; no browser or bundled renderer is required.
  */
@@ -72,7 +72,7 @@ describe("page copy contract", () => {
 });
 
 describe("external page boundary", () => {
-	test("pages do not import a retired Studio shell", () => {
+	test("pages do not import a retired Pages shell", () => {
 		for (const file of [...PAGE_FILES, "pageRoutes.ts"]) {
 			const text = source(file);
 			expect(text).not.toMatch(/from\s+"(?:web-app|desktop|retired)\//u);

@@ -28,8 +28,8 @@ export interface RelayServerOptions {
 	port: number;
 	/** Accept the browser only over its chat native messaging port. */
 	chatOnly?: boolean;
-	/** Work Studio managed-relay control channel. */
-	studio?: { token: string; control(mode: "agent" | "human"): Promise<void> };
+	/** Fallback-pages managed-relay control channel. */
+	pages?: { token: string; control(mode: "agent" | "human"): Promise<void> };
 	/**
 	 * A `POST /zeta/relay/restart` from zetacode `version`; `idleOnly` asks only when no CDP client is connected. Returns
 	 * whether the server is going away; absent, every restart is refused.
@@ -152,7 +152,7 @@ export function startRelayServer(opts: RelayServerOptions): RelayServer {
 					? req.url.slice(`http://${rawHost}`.length)
 					: req.url;
 			const url = new URL(requestUrl, `http://${fallback}`);
-			const prefix = opts.studio ? `/managed/${opts.studio.token}` : "";
+			const prefix = opts.pages ? `/managed/${opts.pages.token}` : "";
 			if (prefix && !url.pathname.startsWith(`${prefix}/`)) return new Response("Not found", { status: 404 });
 			const path = url.pathname.slice(prefix.length).replace(/\/+$/, "") || "/";
 			if (path === "/cdp") {
@@ -232,7 +232,7 @@ export function startRelayServer(opts: RelayServerOptions): RelayServer {
 			message(ws: RelayWebSocket, message: string | Buffer): void {
 				const text = typeof message === "string" ? message : new TextDecoder().decode(message);
 				if (ws.data.role === "ext") {
-					if (opts.studio) {
+					if (opts.pages) {
 						let control: { t?: string; id?: number; control?: string };
 						try {
 							control = JSON.parse(text);
@@ -240,7 +240,7 @@ export function startRelayServer(opts: RelayServerOptions): RelayServer {
 							ws.close();
 							return;
 						}
-						if (control?.t === "studioControl") {
+						if (control?.t === "pagesControl") {
 							if (
 								(control.control !== "human" && control.control !== "agent") ||
 								!Number.isSafeInteger(control.id)
@@ -248,16 +248,16 @@ export function startRelayServer(opts: RelayServerOptions): RelayServer {
 								ws.close();
 								return;
 							}
-							void opts.studio.control(control.control).then(
+							void opts.pages.control(control.control).then(
 								() => {
 									if (sockets.has(ws))
-										ws.send(JSON.stringify({ t: "studioControlResult", id: control.id, ok: true }));
+										ws.send(JSON.stringify({ t: "pagesControlResult", id: control.id, ok: true }));
 								},
 								error => {
 									if (sockets.has(ws))
 										ws.send(
 											JSON.stringify({
-												t: "studioControlResult",
+												t: "pagesControlResult",
 												id: control.id,
 												ok: false,
 												error: String(error),

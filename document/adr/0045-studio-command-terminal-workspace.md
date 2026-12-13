@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-11-15
 - **Deciders:** Zeta maintainers
-- **Links:** [REQ-099](../requirements-ledger.md), [terminal gateway](../../packages/coding-agent/src/server/web-gateway/terminal.ts), [Studio surfaces](../../docs/studio-surfaces.md)
+- **Links:** [REQ-099](../requirements-ledger.md), [terminal gateway](../../packages/coding-agent/src/server/web-gateway/terminal.ts), [Studio surfaces](../../docs/work-studio-archive.md)
 
 ## Context
 

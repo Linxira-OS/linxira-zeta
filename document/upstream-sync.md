@@ -3429,7 +3429,7 @@ Automation completion checks (2026-11-15): fixed quick profile passed 3/3; autom
   resident `AgentSession`, added the official `remoteTransport` scenarios
   (6/6), and made palette/terminal openers expand a collapsed bottom region.
 - Producer gaps found by the Host audit are recorded in
-  `docs/studio-surfaces.md` §Gaps and the requirements ledger: families with
+  `docs/work-studio-archive.md` §Gaps and the requirements ledger: families with
   contracts and renderer gates but no registered Host family stay hidden; they
   are not claimed as working. Skillshare stays retired (ADR-0047) and live
   audio stays owner-held (ADR-0034).

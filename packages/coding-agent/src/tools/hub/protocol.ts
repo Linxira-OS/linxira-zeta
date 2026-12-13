@@ -1,5 +1,5 @@
 /**
- * Hub data contracts shared by the tool half, renderers, and studio projections.
+ * Hub data contracts shared by the tool half, renderers, and Web-page projections.
  *
  * The old pi-tui `tools/hub` module also owned TUI components; 19.2 removed it.
  * These are the data-only definitions the coding agent still needs.

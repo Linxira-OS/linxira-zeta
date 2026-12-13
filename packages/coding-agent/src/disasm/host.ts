@@ -291,8 +291,8 @@ class DisasmHost {
 				return { references: this.#references.size };
 			}
 			case "call": {
-				if (request.method === "studio" && this.#config.backend !== "ida")
-					throw new ToolError("Studio database operations require the IDA backend");
+				if (request.method === "pages" && this.#config.backend !== "ida")
+					throw new ToolError("Pages database operations require the IDA backend");
 				const worker = await this.#liveWorker();
 				const controller = new AbortController();
 				calls.set(request.id, controller);

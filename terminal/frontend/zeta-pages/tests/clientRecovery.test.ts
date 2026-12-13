@@ -6,7 +6,7 @@
  */
 import { describe, expect, test } from "vitest";
 import { BrowserWebClientTransport } from "../browser-transport";
-import { StudioWebClient } from "../client";
+import { PagesWebClient } from "../client";
 
 function json(payload: unknown, status = 200, headers: Record<string, string> = {}): Response {
 	return new Response(JSON.stringify(payload), {
@@ -45,7 +45,7 @@ class FakeSocket {
 
 const BASE = "http://127.0.0.1:43143";
 
-describe("StudioWebClient session loss", () => {
+describe("PagesWebClient session loss", () => {
 	test("a 401 reports auth loss once and pairing uses a fresh transport", async () => {
 		let bootstrapCalls = 0;
 		let failNextQuery = false;
@@ -53,7 +53,7 @@ describe("StudioWebClient session loss", () => {
 			const url = String(input);
 			if (url.endsWith("/api/v1/bootstrap")) {
 				bootstrapCalls += 1;
-				return json({ contractVersion: 2 }, 200, { "x-studio-csrf": `csrf-${bootstrapCalls}` });
+				return json({ contractVersion: 2 }, 200, { "x-pages-csrf": `csrf-${bootstrapCalls}` });
 			}
 			if (url.endsWith("/api/v1/query")) {
 				if (failNextQuery) {
@@ -65,7 +65,7 @@ describe("StudioWebClient session loss", () => {
 			throw new Error(`unexpected request ${url}`);
 		};
 		const sockets: FakeSocket[] = [];
-		const client = new StudioWebClient({
+		const client = new PagesWebClient({
 			baseUrl: BASE,
 			fetcher,
 			webSocketFactory: () => {
@@ -99,11 +99,11 @@ describe("StudioWebClient session loss", () => {
 	test("a step-up 403 is not treated as a lost session", async () => {
 		const fetcher = async (input: RequestInfo | URL): Promise<Response> => {
 			const url = String(input);
-			if (url.endsWith("/api/v1/bootstrap")) return json({ contractVersion: 2 }, 200, { "x-studio-csrf": "csrf" });
+			if (url.endsWith("/api/v1/bootstrap")) return json({ contractVersion: 2 }, 200, { "x-pages-csrf": "csrf" });
 			if (url.endsWith("/api/v1/query")) return json({ error: "totp_required" }, 403);
 			throw new Error(`unexpected request ${url}`);
 		};
-		const client = new StudioWebClient({ baseUrl: BASE, fetcher, webSocketFactory: () => new FakeSocket() });
+		const client = new PagesWebClient({ baseUrl: BASE, fetcher, webSocketFactory: () => new FakeSocket() });
 		await client.bootstrap();
 		let lost = 0;
 		const off = client.onAuthLost(() => {
@@ -118,7 +118,7 @@ describe("StudioWebClient session loss", () => {
 
 describe("BrowserWebClientTransport event socket", () => {
 	test("reopens after the host drops the socket", async () => {
-		const fetcher = async (): Promise<Response> => json({ contractVersion: 2 }, 200, { "x-studio-csrf": "csrf" });
+		const fetcher = async (): Promise<Response> => json({ contractVersion: 2 }, 200, { "x-pages-csrf": "csrf" });
 		const sockets: FakeSocket[] = [];
 		const second = Promise.withResolvers<void>();
 		const transport = new BrowserWebClientTransport({

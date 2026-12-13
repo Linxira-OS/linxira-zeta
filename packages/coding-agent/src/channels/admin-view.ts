@@ -253,8 +253,8 @@ export function formatChannelsAdmin(snapshot: ChannelsAdminSnapshot, zh = false)
 	lines.push(
 		"",
 		zh
-			? "秘密只写不读：TUI 不接收 token/secret，请用 Studio 或 CLI 登录。"
-			: "Secrets are write-only: the TUI never accepts a token/secret; pair from Studio or the CLI.",
+			? "秘密只写不读：TUI 不接收 token/secret，请用 Web 页面或 CLI 登录。"
+			: "Secrets are write-only: the TUI never accepts a token/secret; pair from the Web pages or the CLI.",
 		"",
 	);
 	return lines.join("\n");

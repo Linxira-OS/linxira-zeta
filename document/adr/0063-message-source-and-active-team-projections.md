@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-14
 - **Deciders:** Zeta product owner
-- **Links:** [ADR0038](0038-two-lane-agent-hierarchy.md), [Team surfaces](../../docs/team-studio.md), REQ-098, REQ-100
+- **Links:** [ADR0038](0038-two-lane-agent-hierarchy.md), [Team surfaces](../../docs/team-hub.md), REQ-098, REQ-100
 
 ## Context
 
@@ -63,6 +63,6 @@ entry metadata are not copied to bubbles.
 ## Links
 
 - [Team ownership decision](0038-two-lane-agent-hierarchy.md)
-- [Team surfaces](../../docs/team-studio.md)
-- [Canonical conversation projection](../../packages/coding-agent/src/server/studio-host/conversation-projector.ts)
-- [Live conversation feed](../../packages/coding-agent/src/server/studio-host/conversation-feed.ts)
+- [Team surfaces](../../docs/team-hub.md)
+- [Canonical conversation projection](../../packages/coding-agent/src/server/pages-host/conversation-projector.ts)
+- [Live conversation feed](../../packages/coding-agent/src/server/pages-host/conversation-feed.ts)

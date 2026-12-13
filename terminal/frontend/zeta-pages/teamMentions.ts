@@ -5,7 +5,7 @@
  * direct Vibe workers. A subagent parented by another worker is nested and is
  * never offered, and the external IM transcript path cannot address members.
  */
-import type { TeamAgentNode, TeamGraphReadModel, TeamRoomNode } from "@linxiraos/studio-contract";
+import type { TeamAgentNode, TeamGraphReadModel, TeamRoomNode } from "@linxiraos/pages-contract";
 
 /** One member the Team room composer may address with `@`. */
 export interface TeamMentionMember {

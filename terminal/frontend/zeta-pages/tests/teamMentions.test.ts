@@ -4,7 +4,7 @@
  * enter the list, and the post command keeps targets optional.
  */
 import { describe, expect, test } from "vitest";
-import type { TeamGraphReadModel, TeamRoomNode } from "@linxiraos/studio-contract";
+import type { TeamGraphReadModel, TeamRoomNode } from "@linxiraos/pages-contract";
 import {
 	applyTeamMention,
 	filterTeamMentionMembers,

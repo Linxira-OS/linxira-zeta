@@ -9,9 +9,8 @@
  *
  * Publish targets whose manifests are already publish-ready pack as-authored
  * through `publishAsIsNpmDirs` instead of the steps below, each from its own
- * ci.yml job: `--editor`, `--ide`,
- * `--main`, `--web-ui` (vendored distributions) and `--plugin <dir>` (official
- * plugins, see that function).
+ * ci.yml job: `--editor`, `--ide`, `--main` (vendored distributions) and
+ * `--plugin <dir>` (official plugins, see that function).
  *
  * For each public TypeScript package we:
  *   1. Emit `.d.ts` declarations into `dist/types/` so consumers get
@@ -102,10 +101,6 @@ const isDryRun = process.argv.includes("--dry-run");
 const publishEditor = process.argv.slice(2).includes("--editor");
 const publishIde = process.argv.slice(2).includes("--ide");
 const publishMain = process.argv.slice(2).includes("--main");
-// web-ui is a standalone npm-only project (not a Bun workspace package), so it
-// packs/publishes through the vendored-dir path like main/termide. Its
-// `.next` build is produced by the invoking CI job before this runs.
-const publishWebUi = process.argv.slice(2).includes("--web-ui");
 // Official plugins (`plugins/official/<id>/`) ship the TS source their host
 // transpiles on load (`index.ts`, `install.mjs`, `crew/**`, `skills/**`);
 // `--plugin <dir>` packs one as-authored through the same path as the vendored
@@ -708,11 +703,8 @@ export async function prepareStandalonePackage(pkgDir: string, write: boolean): 
  * as-authored (platform leaves first, then the launcher package that pins them
  * via optionalDependencies). Two callers:
  *
- *   - Vendored distributions (termide/, web-ui/, main/) — not Bun
- *     workspace packages; only the legal payloads need staging before
- *     pack+publish. web-ui has no platform leaves and no `prepack` — its
- *     `.next` build is produced by the invoking CI job
- *     (`release_web_ui_packages` in ci.yml) before this path is called.
+ *   - Vendored distributions (termide/, main/) — not Bun workspace
+ *     packages; only the legal payloads need staging before pack+publish.
  *   - Official plugins (`plugins/official/pi-messenger`) — a workspace-shaped
  *     directory that deliberately ships TS source (`index.ts` entry, `bin` →
  *     `install.mjs`, `crew/**`, `skills/**`) for the host loader to transpile.
@@ -986,13 +978,11 @@ if (import.meta.main) {
 				? "termide/npm/ide"
 				: publishMain
 					? "main/npm/main"
-					: publishWebUi
-						? "web-ui"
-						: publishPluginDir
-							? publishPluginDir
-							: nativeLeafTag
-								? "packages/natives"
-								: "packages/coding-agent";
+					: publishPluginDir
+						? publishPluginDir
+						: nativeLeafTag
+							? "packages/natives"
+							: "packages/coding-agent";
 		const manifest = (await Bun.file(path.join(repoRoot, manifestDir, "package.json")).json()) as PackageManifest;
 		if (typeof manifest.version !== "string") {
 			console.error(`No version in ${manifestDir}/package.json. Refusing to publish.`);
@@ -1013,11 +1003,9 @@ if (import.meta.main) {
 				? await publishAsIsNpmDirs(["termide/npm/ide-windows-x64", "termide/npm/ide-linux-x64", "termide/npm/ide"])
 				: publishMain
 					? await publishMainDirs()
-					: publishWebUi
-						? await publishAsIsNpmDirs(["web-ui"])
-						: publishPluginDir
-							? await publishAsIsNpmDirs([publishPluginDir])
-							: await publishWorkspacePackages();
+					: publishPluginDir
+						? await publishAsIsNpmDirs([publishPluginDir])
+						: await publishWorkspacePackages();
 	if (failed.length > 0) {
 		console.error(`Failed to publish ${failed.length} package(s): ${failed.join(", ")}`);
 		process.exit(1);

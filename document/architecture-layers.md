@@ -1,5 +1,11 @@
 # 层级架构：谁拥有什么，谁只负责展示
 
+> **Status (2026-12-13).** `web-ui/`, Work Studio and the Electron desktop are
+> retired. References below to `web-ui`, Next rewrites or `spawnWebUi` are
+> historical migration notes; the current browser surface is the scoped
+> Team/Rooms/IM/Models/Board fallback bundle served from `dist/zeta-pages`.
+
+
 本文回答三件事：现在为什么乱、目标分层是什么、**插件能不能在 Rust GUI 里原生开发**。
 每一层都点名真实的文件，避免又出现"每个入口一套模型"。
 
@@ -10,17 +16,17 @@
 | 它做的 | 证据 |
 |---|---|
 | HTTP 网关（REST/SSE/WS） | `#createMainServer()`（:408） |
-| web-ui 静态与子进程托管 | `spawnWebUi`（:36 导入，:201 注释处的端口协商） |
+| 兜底页面静态托管 | `pages-web-app.ts`（只服务 `dist/zeta-pages`，没有 Next 子进程） |
 | IM 渠道运行时 | `startChannels`（:28）、`#startChannelRuntime` |
 | 协调者会话锚点（默认工作区） | :385 起的 `#ensureMainSession` |
 | stats 子进程、桌面端点、终端 WS | 同文件各段 |
 
-后果：所有前端（GUI、web-ui、bot）都要先有 `zeta serve` 才"完整"；GUI 少了它就没有
+后果：所有前端（TUI、Web pages、bot）都要先有 `zeta serve` 才"完整"；GUI 少了它就没有
 统计页（`main/crates/zetawork-gui/src/embed.rs` 的 `DEFAULT_STATS_URL`）、IM 回落
 （`notify.rs:115` 打 `127.0.0.1:43141`）、插件页。**这是耦合，不是设计**。
 
-web-ui 已经降级为两个职责（`web-ui/AGENTS.md` + 现状）：浏览器里的对话界面、
-以及宿主 HTML 插件页（`/plugins/view/<plugin>/<page>`）。它不再承担桌面职责。
+Work Studio 已退役。当前浏览器面只有范围受控的 Team/Rooms/IM/Models/Board
+兜底页面；它们不是通用 Web 渲染器，也不承担桌面职责。
 
 ## 2. 目标分层
 
@@ -42,7 +48,7 @@ graph TD
     GUI[GUI zetawork-gui]
     CLI[CLI 一次性命令]
     IM[IM bot]
-    WEB[web-ui 浏览器]
+    WEB[Web pages 浏览器]
   end
   HTTP["HTTP 适配器（gateway：REST/SSE/WS）"]
   S --> T

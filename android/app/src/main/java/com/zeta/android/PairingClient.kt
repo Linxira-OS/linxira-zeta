@@ -117,7 +117,7 @@ class PairingClient(private val client: OkHttpClient) {
     }
 
     private fun sessionCookie(setCookies: List<String>): String? {
-        val pattern = Regex("(?:^|;)\\s*studio_session=([^;]+)", RegexOption.IGNORE_CASE)
+        val pattern = Regex("(?:^|;)\\s*pages_session=([^;]+)", RegexOption.IGNORE_CASE)
         for (header in setCookies) {
             val value = pattern.find(header)?.groupValues?.getOrNull(1)?.trim()
             if (!value.isNullOrEmpty()) return value

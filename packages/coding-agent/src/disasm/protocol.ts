@@ -115,7 +115,7 @@ export const HOST_CALL_METHODS = [
 	"set_type",
 	"make_function",
 	"save",
-	"studio",
+	"pages",
 ] as const;
 
 /** A method forwarded with `call`. */

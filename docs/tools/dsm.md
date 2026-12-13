@@ -10,7 +10,7 @@ DSM is the database interface in JavaScript and Python Eval. Use [read](./read.m
 | `ida.installDir`, `ida.python` | Select a local idalib installation and its Python runtime. |
 | `ghidra.installDir`, `ghidra.python` | Select a local Ghidra installation and PyGhidra runtime. First explicit analysis may provision the configured Ghidra runtime when it is absent. |
 
-Managed databases leave source executables intact. Existing IDA `.i64` and `.idb` files open in place. Work Studio's IDA page requires the IDA backend.
+Managed databases leave source executables intact. Existing IDA `.i64` and `.idb` files open in place. The Web pages IDA page requires the IDA backend.
 
 Each Eval `dsm.open` or `dsm.get` holds one reference. Close it when finished. Retained references pin the database against eviction and idle closing. A portable string from `db.handle()` identifies a live database in its originating project on the same machine. A recipient must open its own reference. Expired handles fail and do not create or reopen databases. Session disposal and conversation or backend changes release the session's references.
 

@@ -31,4 +31,4 @@ The persisted override affects real native maintenance, not only a renderer prev
 
 - [Native AgentSession](../../packages/coding-agent/src/session/agent-session.ts)
 - [Context maintenance](../../packages/coding-agent/src/session/session-maintenance.ts)
-- [Studio surfaces](../../docs/studio-surfaces.md)
+- [Studio surfaces](../../docs/work-studio-archive.md)

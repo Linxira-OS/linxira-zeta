@@ -22,7 +22,7 @@ package directly (no channel listeners exist outside a `ZetaServer`).
   message id (some WeChat payloads) skip dedupe rather than guessing.
 - Replies are correlated with the delivered message via the session's IRC
   wake-turn observer (`ReplyCorrelator`): a turn answers the chat whose
-  message it was started for, and Studio/attach turns on the same session
+  message it was started for, and TUI/Web attach turns on the same session
   never consume an IM reply slot.
 
 ## Feishu / Lark inbound context and media

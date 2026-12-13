@@ -1,11 +1,9 @@
 # Web UI gateway API
 
-> **Frozen snapshot note (2026-11-06).** This describes the retired `web-ui/`
-> snapshot and its gateway. The shipped renderer is **Work Studio**
-> (`retired/web-app/`); its host contract is `/api/v1/*` (see
-> [`../zeta-serve-web.md`](../zeta-serve-web.md)). The gateway endpoints below are
-> still served by `zetacode serve`.
-
+> **Archived note.** This describes the retired `web-ui/` Next snapshot and the
+> removed `spawnWebUi` child. It is not built, packaged, or served. The current
+> browser surface is the scoped Team/Rooms/IM/Models/Board fallback bundle; see
+> [`../zeta-serve-web.md`](../zeta-serve-web.md).
 
 All endpoints below are served by the Web Gateway at
 `http://127.0.0.1:43141/api/*` (the port ZetaServer proxies). Unless noted,

@@ -1,5 +1,5 @@
-import type { ClientBootstrap, ClientCommandAccepted, ClientCommandRequest, ClientEvent, ClientQueryRequest, ClientQueryResponse, ClientTransport, CommandName, QueryName, SubscriptionScope, Unsubscribe } from '@linxiraos/studio-contract';
-import type { ClientContextScope } from '@linxiraos/studio-contract';
+import type { ClientBootstrap, ClientCommandAccepted, ClientCommandRequest, ClientEvent, ClientQueryRequest, ClientQueryResponse, ClientTransport, CommandName, QueryName, SubscriptionScope, Unsubscribe } from '@linxiraos/pages-contract';
+import type { ClientContextScope } from '@linxiraos/pages-contract';
 
 export interface WebSocketLike { send(data: string): void; close(): void; onopen?: () => void; onmessage?: (event: { data: string }) => void; onclose?: () => void; }
 
@@ -12,20 +12,20 @@ export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promis
 export interface BrowserWebClientOptions { baseUrl: string; contextId?: string; supportsContexts?: boolean; fetcher?: FetchLike; webSocketFactory?: (url: string) => WebSocketLike; /** Reconnect base delay; a test seam, production omits it (500 ms). */ reconnectBaseMs?: number; }
 
 /**
- * A non-2xx answer from the Studio host.
+ * A non-2xx answer from the Pages host.
  *
  * The status alone is not enough to act on: `403` may mean a CSRF refusal, a
  * scope refusal, or a `totp_required` challenge that the caller should answer.
  * `code` carries the host's own error word so a transport consumer can branch
  * without re-parsing a response that was already consumed.
  */
-export class StudioHttpError extends Error {
+export class PagesHttpError extends Error {
   readonly status: number;
   readonly code: string | undefined;
 
   constructor(status: number, code: string | undefined) {
     super(`http_${status}`);
-    this.name = 'StudioHttpError';
+    this.name = 'PagesHttpError';
     this.status = status;
     this.code = code;
   }
@@ -55,9 +55,9 @@ export class BrowserWebClientTransport implements ClientTransport {
   constructor(options: BrowserWebClientOptions) { this.#options = options; this.#base = options.baseUrl.replace(/\/$/, ''); this.#fetch = options.fetcher ?? globalThis.fetch.bind(globalThis); if (options.webSocketFactory) this.#wsFactory = options.webSocketFactory; }
   async pair(code: string): Promise<void> {
     const r = await this.#fetch(this.#base+'/api/v1/pair',{method:'POST',credentials:'include',headers:{'content-type':'application/json','Origin': this.#base},body:JSON.stringify({code})});
-    if(!r.ok) throw new StudioHttpError(r.status, await errorCode(r));
+    if(!r.ok) throw new PagesHttpError(r.status, await errorCode(r));
     const b=await r.json() as {csrf?:string};
-    if(typeof b.csrf!=='string') throw new StudioHttpError(500, 'pair_failed');
+    if(typeof b.csrf!=='string') throw new PagesHttpError(500, 'pair_failed');
     this.#csrf=b.csrf;
   }
   async openContext(scope: ClientContextScope): Promise<ClientTransport> {
@@ -79,10 +79,10 @@ export class BrowserWebClientTransport implements ClientTransport {
   }
   private async fetchBootstrap(): Promise<ClientBootstrap> {
     const headers: Record<string, string> = {};
-    if (this.#options.contextId) headers['X-Studio-Context'] = this.#options.contextId;
+    if (this.#options.contextId) headers['X-Pages-Context'] = this.#options.contextId;
     const r = await this.#fetch(this.#base+'/api/v1/bootstrap',{method:'GET',credentials:'include',headers});
-    if(!r.ok) throw new StudioHttpError(r.status, await errorCode(r));
-    const csrf = r.headers.get('x-studio-csrf');
+    if(!r.ok) throw new PagesHttpError(r.status, await errorCode(r));
+    const csrf = r.headers.get('x-pages-csrf');
     if(csrf) this.#csrf = csrf;
     const bootstrap = await r.json() as ClientBootstrap;
     if (this.#closed) throw new Error('transport_closed');
@@ -165,11 +165,11 @@ export class BrowserWebClientTransport implements ClientTransport {
   private async req(path:string, method:string, body?:unknown): Promise<unknown> {
     if(this.#closed) throw new Error('transport_closed');
     const headers: Record<string,string> = {};
-    if (this.#options.contextId) headers['X-Studio-Context'] = this.#options.contextId;
+    if (this.#options.contextId) headers['X-Pages-Context'] = this.#options.contextId;
     const init: RequestInit = {method,credentials:'include',headers};
-    if(body!==undefined){ headers['content-type']='application/json'; headers['X-Studio-CSRF']=this.#csrf ?? ''; init.body=JSON.stringify(body); }
+    if(body!==undefined){ headers['content-type']='application/json'; headers['X-Pages-CSRF']=this.#csrf ?? ''; init.body=JSON.stringify(body); }
     const r=await this.#fetch(this.#base+path,init);
-    if(!r.ok) throw new StudioHttpError(r.status, await errorCode(r));
+    if(!r.ok) throw new PagesHttpError(r.status, await errorCode(r));
     return r.json();
   }
 }

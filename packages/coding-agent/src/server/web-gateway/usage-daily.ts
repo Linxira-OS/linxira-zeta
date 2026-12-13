@@ -1,5 +1,5 @@
 /**
- * Web Gateway — daily usage series for the Studio home card.
+ * Web Gateway — daily usage series for the Pages home card.
  *
  * `GET /api/usage/daily` answers the same questions the native dashboard's
  * range queries answer, but already shaped for the home card:
@@ -25,12 +25,12 @@ import type {
 	TokenUsageModelDayPoint,
 	TokenUsageModelRef,
 	TokenUsageReadModel,
-} from "../studio-host/contract/read-models.js";
+} from "../pages-host/contract/read-models.js";
 
 /**
- * Bucket id for every model outside the year's top five. The Studio renderer
+ * Bucket id for every model outside the year's top five. The Web pages
  * keys its localized "other" legend entry and its own chart tone off this
- * exact id (`OTHER_MODEL_ID` in `web-app/src/studio/HomePage.tsx`), so it is a
+ * exact id (`OTHER_MODEL_ID` in `web-app/src/pages/HomePage.tsx`), so it is a
  * wire value, not a display label.
  */
 /**

@@ -153,8 +153,8 @@ export interface SessionQueuedEntry {
 export interface SessionViewState {
 	/** Provider-facing session id (`AgentSession.sessionId`). */
 	providerSessionId: string;
-	/** Schemes the session's extension tool links may use (`studio://` handlers). */
-	studioLinkSchemes: string[];
+	/** Schemes the session's extension tool links may use (schemes registered by extension tools). */
+	pagesLinkSchemes: string[];
 	sessionName: string | undefined;
 	leafId: string | null;
 	/** Effort applied to the agent loop (`agent.state.thinkingLevel`). */
@@ -260,7 +260,7 @@ export type SessionHostProtocol = {
 	appendCustomEntry: RpcMethod<[customType: string, data: unknown], void>;
 	appendModelUsage: RpcMethod<[usage: ModelUsageRecord, owner: { sessionId: string; parentId: string | null }], void>;
 	getArtifactContent: RpcMethod<[id: string], string | null>;
-	activateStudioLink: RpcMethod<[url: string], boolean>;
+	activatePagesLink: RpcMethod<[url: string], boolean>;
 	flushSession: RpcMethod<[], void>;
 	ensureOnDisk: RpcMethod<[], void>;
 	getArtifactPath: RpcMethod<[id: string], string | null>;

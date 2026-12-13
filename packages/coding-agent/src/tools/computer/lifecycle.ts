@@ -1,6 +1,6 @@
 import type { ComputerScreenshot } from "./protocol";
 
-/** Host-owned policy and telemetry. Absent outside Studio; never parses tool source or input. */
+/** Host-owned policy and telemetry. Absent outside the Web pages; never parses tool source or input. */
 export interface ComputerRunIdentity {
 	runId: string;
 	sessionId: string;

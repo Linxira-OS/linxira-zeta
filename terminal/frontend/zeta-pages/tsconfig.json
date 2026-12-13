@@ -14,7 +14,7 @@
 		"noEmit": true,
 		"forceConsistentCasingInFileNames": true,
 		"paths": {
-			"@linxiraos/studio-contract": ["./contract/index.ts"]
+			"@linxiraos/pages-contract": ["./contract/index.ts"]
 		},
 		"types": ["vite/client", "bun"]
 	},

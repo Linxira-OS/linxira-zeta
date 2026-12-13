@@ -13,7 +13,7 @@
     <string name="pair_invalid_host">请输入 https 主机 URL；不接受明文 HTTP。</string>
     <string name="pair_invalid_code">请输入一次性配对码。</string>
     <string name="pair_invalid_payload">这不是 Zeta 配对二维码。</string>
-    <string name="pair_legacy_payload">这是旧的机器令牌二维码。请在 Work Studio 生成新的配对码。</string>
+    <string name="pair_legacy_payload">这是旧的机器令牌二维码。请在 Web 页面生成新的配对码。</string>
     <string name="pair_camera_denied">相机权限被拒绝，请手动输入配对码。</string>
     <string name="pair_network">无法连接主机。请检查 URL、TLS 证书与网络。</string>
     <string name="pair_expired">配对码已过期或已被使用，请重新生成。</string>

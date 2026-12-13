@@ -1406,8 +1406,8 @@ export function isTerminalWsUpgradeRequest(req: Request): boolean {
 /** One socket's data. Both data planes register on the same listener, so the
  *  shape is shared and `kind` says which handler owns the socket. */
 export interface TerminalWsData {
-	/** `studio` sockets are the renderer event feed, dispatched by studio-host. */
-	kind?: "terminal" | "rpc" | "studio";
+	/** `pages` sockets are the renderer event feed, dispatched by pages-host. */
+	kind?: "terminal" | "rpc" | "pages";
 	sessionId: string;
 	/** Authenticated device owning this connection, for immediate revocation. */
 	deviceId?: string;

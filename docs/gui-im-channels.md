@@ -26,7 +26,7 @@
 The pane is a front-end over `/api/channels/instances` and `/api/im/*`. Device,
 pairing, remote-token and TOTP actions live next door in **Settings → 身份与设备**
 (`SecuritySettingsPane.tsx`); the surface matrix shared by both pages is
-documented in [Work Studio surfaces](./studio-surfaces.md). It keeps no state store of its own: `~/.zeta/agent/web.yml` and
+documented in [Work Studio surfaces](./work-studio-archive.md). It keeps no state store of its own: `~/.zeta/agent/web.yml` and
 the live `serve` channel runtime remain the only truth, shared with the TUI
 runtime settings and `zetacode channels …`. Opening the pane reads the gateway,
 a write re-reads it, and nothing renders a value the gateway did not send.
@@ -155,7 +155,7 @@ list (platform, scopes, last-seen, per-device 撤销 and 撤销所有设备), pa
 remote-token rotation/revocation, and the TOTP second factor
 (`/api/auth/2fa`; first enrollment is local-only, sensitive remote mutations
 need a step-up). Moving them out of the IM pane is what makes 2FA discoverable;
-see [Work Studio surfaces](./studio-surfaces.md) for the per-surface matrix.
+see [Work Studio surfaces](./work-studio-archive.md) for the per-surface matrix.
 
 ## Old surfaces
 

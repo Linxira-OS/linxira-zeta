@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-11-14
 - **Deciders:** Zeta maintainers
-- **Links:** [Studio surfaces](../../docs/studio-surfaces.md), [Studio host](../../packages/coding-agent/src/server/studio-host/index.ts)
+- **Links:** [Studio surfaces](../../docs/work-studio-archive.md), [Studio host](../../packages/coding-agent/src/server/pages-host/index.ts)
 
 ## Context
 
@@ -34,5 +34,5 @@ The contract affects HTTP routing, operation-handler state, browser transport, d
 ## Links
 
 - [Conversation context client](../../web-app/src/vendor/transport-web/src/browser-client.ts)
-- [Host authentication and event routing](../../packages/coding-agent/src/server/studio-host/server.ts)
+- [Host authentication and event routing](../../packages/coding-agent/src/server/pages-host/server.ts)
 - [Remote SSH bridge](../../desktop/src/remote/bridge.ts)

@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-11-12
 - **Deciders:** Zeta owner (REQ070 local super/repo/main rooms + resident contacts)
-- **Links:** [design](../super-agent-rooms.md), [runtime docs](../../docs/rooms.md), [room log](../../packages/coding-agent/src/rooms/db.ts), [delivery](../../packages/coding-agent/src/rooms/delivery.ts), [Studio family](../../packages/coding-agent/src/server/studio-host/ops/rooms.ts)
+- **Links:** [design](../super-agent-rooms.md), [runtime docs](../../docs/rooms.md), [room log](../../packages/coding-agent/src/rooms/db.ts), [delivery](../../packages/coding-agent/src/rooms/delivery.ts), [Studio family](../../packages/coding-agent/src/server/pages-host/ops/rooms.ts)
 
 ## Context
 
@@ -117,8 +117,8 @@ explicit `local_room_reply` tool is the contract.
 
 - Design: [super-agent-rooms.md](../super-agent-rooms.md)
 - Runtime docs: [docs/rooms.md](../../docs/rooms.md)
-- Code: `packages/coding-agent/src/rooms/`, `server/studio-host/ops/rooms.ts`,
-  `server/studio-host/ops/agents.ts`, `tools/local-rooms.ts`,
+- Code: `packages/coding-agent/src/rooms/`, `server/pages-host/ops/rooms.ts`,
+  `server/pages-host/ops/agents.ts`, `tools/local-rooms.ts`,
   `web-app/src/studio/RoomsPage.tsx`
 - Tests: `packages/coding-agent/test/rooms/`
 - Related: [0002](0002-four-data-store-boundaries.md) (store boundaries),

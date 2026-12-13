@@ -78,7 +78,7 @@ export type AttachPage =
 
 /** zetacode created the payload's page: closing the tab closes the page. */
 export function ownsPage(payload: WorkerInitPayload): boolean {
-	if (payload.mode === "attach" && payload.studioManaged) return false;
+	if (payload.mode === "attach" && payload.pagesManaged) return false;
 	return payload.mode === "headless" || payload.page.kind !== "borrowed";
 }
 
@@ -130,8 +130,8 @@ export type WorkerInitPayload =
 	  }
 	| {
 			mode: "attach";
-			/** This relay and page belong to a Studio-managed desktop browser; its pages are borrowed, never owned. */
-			studioManaged?: boolean;
+			/** This relay and page belong to a pages-managed desktop browser; its pages are borrowed, never owned. */
+			pagesManaged?: boolean;
 			browserWSEndpoint: string;
 			safeDir: string;
 			/** The tab's upload staging folder, which outlives a recycled worker; see `UploadStaging`. */
@@ -281,7 +281,7 @@ export interface Transport {
 	close(): void;
 }
 
-/** Work Studio WebMCP request envelope. */
+/** Web-pages WebMCP request envelope. */
 export interface TabWebMcpRequest {
 	action: string;
 	options?: unknown;

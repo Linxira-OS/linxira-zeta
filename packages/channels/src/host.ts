@@ -16,7 +16,7 @@
  *   `onAutoReply` hook.
  *
  * Replies are correlated per delivered message (`ReplyCorrelator`), not by a
- * global turn queue: two chats never swap answers, and a Studio/attach prompt
+ * global turn queue: two chats never swap answers, and a TUI/Web attach prompt
  * on the same session never consumes an IM reply slot.
  *
  * The agent can also push progress proactively with the `channel_send` tool

@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-12
 - **Deciders:** IM line (session/router/TUI host/gateway); Team renderer consumer: team-studio2
-- **Links:** [Team Studio](../../docs/team-studio.md), [session router](../../packages/coding-agent/src/channels/session-router.ts), [IM gateway](../../packages/coding-agent/src/server/web-gateway/im-instances.ts), ADR-IM-0007, REQ-080, REQ-084
+- **Links:** [Team Studio](../../docs/team-hub.md), [session router](../../packages/coding-agent/src/channels/session-router.ts), [IM gateway](../../packages/coding-agent/src/server/web-gateway/im-instances.ts), ADR-IM-0007, REQ-080, REQ-084
 
 ## Context
 
@@ -68,7 +68,7 @@ existing binding key.
 
 ## Links
 
-- [Team Studio docs](../../docs/team-studio.md)
+- [Team Studio docs](../../docs/team-hub.md)
 - [Session router](../../packages/coding-agent/src/channels/session-router.ts)
 - [IM gateway handlers](../../packages/coding-agent/src/server/web-gateway/im-instances.ts)
 - Consumers: `web-app/src/studio/TeamImChatPane.tsx`,

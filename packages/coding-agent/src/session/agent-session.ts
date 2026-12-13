@@ -458,7 +458,7 @@ import type {
 	SessionOAuthAccountList,
 	SessionStats,
 	SteerOptions,
-	StudioQueueSnapshotEntry,
+	PagesQueueSnapshotEntry,
 	UsageFallbackConfirmer,
 } from "./agent-session-types";
 // Zeta: the extension layer imports these from here; the merged import above makes
@@ -1533,12 +1533,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	readonly #messageClients = new WeakMap<AgentMessage, SessionClient>();
 	/**
 	 * Stable generation-local identities for prepared message objects. Duplicate
-	 * display text never shares one, so Studio edits/removals/promotions address
+	 * display text never shares one, so TUI/Web edits/removals/promotions address
 	 * the exact object they listed rather than matching text or position.
 	 */
 	readonly #queuedMessageIds = new WeakMap<AgentMessage, string>();
-	#studioQueueBarrier: string | undefined;
-	#studioQueueBarrierAbort: (() => void) | undefined;
+	#pagesQueueBarrier: string | undefined;
+	#pagesQueueBarrierAbort: (() => void) | undefined;
 	/**
 	 * Prepared user groups held outside the agent's executable queues. A group
 	 * keeps its hidden companions, images and order; `sessionId` is the
@@ -8996,8 +8996,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#isDisposed = true;
 		// Disposal is terminal: no transcript remains for held compaction input to
 		// return to, and no queued compaction may keep a barrier armed.
-		this.#studioQueueBarrier = undefined;
-		this.#studioQueueBarrierAbort = undefined;
+		this.#pagesQueueBarrier = undefined;
+		this.#pagesQueueBarrierAbort = undefined;
 		this.#heldQueueGroups.length = 0;
 		for (const dispose of this.#disposers.splice(0)) dispose();
 		if (this.#runActive) this.#closeRun();
@@ -11395,7 +11395,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 *
 	 * @returns `"restored"` when recovery had a turn to re-run, `"continue"` when
 	 * the hidden synthetic continue was sent. Callers that only drive the turn
-	 * may ignore it; the Studio host reports it as `ContinueTurnOutcome.mode`.
+	 * may ignore it; the pages host reports it as `ContinueTurnOutcome.mode`.
 	 * @throws {Error} when there is no conversation to resume.
 	 */
 	async resume(_options?: { onAdmitted?: () => void }): Promise<"restored" | "continue"> {
@@ -13219,7 +13219,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#messageNameLanguage.set(userMessage, language);
 		if (attribution !== "agent" && client) this.#messageClients.set(userMessage, client);
 		const group = [...companions, userMessage];
-		if (mode === "followUp" && this.#holdStudioFollowUp(group)) return group;
+		if (mode === "followUp" && this.#holdPagesFollowUp(group)) return group;
 		this.#allowQueuedMessageDrainRetry();
 		if (mode === "followUp") {
 			for (const message of group) this.agent.followUp(message);
@@ -13730,7 +13730,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		const preparedGroup = [...prependMessages, normalizedAppMessage];
 		// A user follow-up admitted behind a queued compaction waits outside the
 		// executable queue; its companions travel with it and keep their order.
-		if (deliverAs === "followUp" && this.#holdStudioFollowUp(preparedGroup)) {
+		if (deliverAs === "followUp" && this.#holdPagesFollowUp(preparedGroup)) {
 			onPromptQueued?.(preparedGroup);
 			onPromptAdmitted?.();
 			return;
@@ -13891,7 +13891,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				this.#irc.queueAside([normalizedAppMessage]);
 				return false;
 			}
-			if (options?.deliverAs === "followUp" && this.#holdStudioFollowUp([normalizedAppMessage])) return false;
+			if (options?.deliverAs === "followUp" && this.#holdPagesFollowUp([normalizedAppMessage])) return false;
 			this.#allowQueuedMessageDrainRetry();
 
 			if (options?.deliverAs === "followUp") {
@@ -14260,7 +14260,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 						...group,
 						queue: held.queue,
 						state: "held",
-						...(held.barrier && held.barrier === this.#studioQueueBarrier
+						...(held.barrier && held.barrier === this.#pagesQueueBarrier
 							? { heldFor: "compaction" as const }
 							: {}),
 					});
@@ -14268,7 +14268,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	}
 
 	/** Display rows for the TUI's native queue chips. Held groups stay in the typed entry surface. */
-	getStudioQueueSnapshot(): StudioQueueSnapshotEntry[] {
+	getPagesQueueSnapshot(): PagesQueueSnapshotEntry[] {
 		return this.#queuedMessageGroups()
 			.filter(row => row.state !== "held")
 			.map(({ id, queue, state, anchor }) => ({
@@ -14281,25 +14281,25 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	}
 
 	/** Editor-restorable draft for one queued entry, including images and the caller's raw text. */
-	getStudioQueueDraft(id: string): RestoredQueuedMessage | undefined {
+	getPagesQueueDraft(id: string): RestoredQueuedMessage | undefined {
 		const row = this.#queuedMessageGroups().find(row => row.id === id);
 		if (!row || row.state !== "queued") return undefined;
 		const draft = toRestoredQueuedMessage(row.anchor);
 		return { ...draft, text: this.#queuedMessageRawText.get(row.anchor) ?? draft.text };
 	}
 
-	steerStudioQueuedMessage(id: string): boolean {
+	steerPagesQueuedMessage(id: string): boolean {
 		const row = this.#queuedMessageGroups().find(row => row.id === id);
 		return !!row && row.state === "queued" && (row.queue === "steering" || this.promoteQueuedMessage({ id }));
 	}
 
-	removeStudioQueuedMessage(id: string): boolean {
+	removePagesQueuedMessage(id: string): boolean {
 		const row = this.#queuedMessageGroups().find(row => row.id === id);
 		return !!row && row.state === "queued" && this.removeQueuedMessage({ id }, row.queue);
 	}
 
 	/**
-	 * Typed Studio queue surface: every prepared user group, including those held
+	 * Typed pages queue surface: every prepared user group, including those held
 	 * outside the executable queues. `text` is display text; identity is `id`.
 	 */
 	getQueuedMessageEntries(): QueuedMessageEntry[] {
@@ -14346,7 +14346,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				group.messages.some(message => this.#queuedMessageIds.get(message) === id),
 		);
 		if (index < 0) return false;
-		if (this.#studioQueueBarrier) return false;
+		if (this.#pagesQueueBarrier) return false;
 		const [group] = this.#heldQueueGroups.splice(index, 1);
 		this.#advisors.autoResumeSuppressed = false;
 		if (group.queue === "steering")
@@ -14358,31 +14358,31 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	}
 
 	/** Hold every later user follow-up outside executable queues until native compaction settles. */
-	beginStudioQueueBarrier(id: string, onAbort: () => void): void {
-		this.#studioQueueBarrier = id;
-		this.#studioQueueBarrierAbort = onAbort;
+	beginPagesQueueBarrier(id: string, onAbort: () => void): void {
+		this.#pagesQueueBarrier = id;
+		this.#pagesQueueBarrierAbort = onAbort;
 	}
 
-	get hasStudioQueueBarrier(): boolean {
-		return this.#studioQueueBarrier !== undefined;
+	get hasPagesQueueBarrier(): boolean {
+		return this.#pagesQueueBarrier !== undefined;
 	}
 
-	#holdStudioFollowUp(messages: AgentMessage[]): boolean {
-		if (!this.#studioQueueBarrier || !messages.some(isUserAuthoredQueuedMessage)) return false;
+	#holdPagesFollowUp(messages: AgentMessage[]): boolean {
+		if (!this.#pagesQueueBarrier || !messages.some(isUserAuthoredQueuedMessage)) return false;
 		this.#heldQueueGroups.push({
 			sessionId: this.sessionId,
 			queue: "followUp",
 			messages,
-			barrier: this.#studioQueueBarrier,
+			barrier: this.#pagesQueueBarrier,
 		});
 		return true;
 	}
 
 	/** Release one barrier. `restore` returns its held groups only inside their own transcript. */
-	releaseStudioQueueBarrier(id: string, restore: boolean): void {
-		if (this.#studioQueueBarrier === id) {
-			this.#studioQueueBarrier = undefined;
-			this.#studioQueueBarrierAbort = undefined;
+	releasePagesQueueBarrier(id: string, restore: boolean): void {
+		if (this.#pagesQueueBarrier === id) {
+			this.#pagesQueueBarrier = undefined;
+			this.#pagesQueueBarrierAbort = undefined;
 		}
 		if (!restore) return;
 		const ids = this.#heldQueueGroups
@@ -15412,7 +15412,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		detachTools?: boolean;
 		/** Internal `/compact` startup keeps the manual-compaction marker alive while aborting the active turn. */
 		preserveCompaction?: boolean;
-		/** Studio keeps admitted input groups in the native hold surface instead of recording or dropping them. */
+		/** The pages host keeps admitted input groups in the native hold surface instead of recording or dropping them. */
 		preserveQueuedInput?: boolean;
 	}): Promise<void> {
 		const userInterrupt = options?.reason === USER_INTERRUPT_LABEL;
@@ -15420,10 +15420,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// first so no later turn starts while it is still queued. Input admitted
 		// behind that barrier is preserved for an explicit restore rather than
 		// auto-resumed or recorded into a transcript that never consumed it.
-		const studioBarrierActive = this.#studioQueueBarrier !== undefined;
-		if (!options?.preserveCompaction) this.#studioQueueBarrierAbort?.();
+		const pagesBarrierActive = this.#pagesQueueBarrier !== undefined;
+		if (!options?.preserveCompaction) this.#pagesQueueBarrierAbort?.();
 		const preserveQueuedInput =
-			options?.preserveQueuedInput === true || (studioBarrierActive && options?.preserveCompaction !== true);
+			options?.preserveQueuedInput === true || (pagesBarrierActive && options?.preserveCompaction !== true);
 		if (preserveQueuedInput) this.clearQueue({ forInterrupt: true, preserveGroups: true });
 		this.#pendingAbortErrorId = userInterrupt ? AIError.create(AIError.Flag.UserInterrupt) : undefined;
 		// Latch only when the interrupt stops something; an idle Esc would otherwise fold
@@ -19910,7 +19910,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * gates them on `extensionRenderers.assistantText`, so a host that renders
 	 * links itself still sees only the schemes native rendering enabled.
 	 */
-	getStudioLinkSchemes(): string[] {
+	getPagesLinkSchemes(): string[] {
 		return this.#extensionRunner?.getLinkSchemes() ?? [];
 	}
 
@@ -19918,7 +19918,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * Deliver a link click to this session's own extension runner and its own UI
 	 * context. Disposal is terminal: nothing may reach a handler afterwards.
 	 */
-	async activateStudioLink(url: string): Promise<boolean> {
+	async activatePagesLink(url: string): Promise<boolean> {
 		if (this.#isDisposed) return false;
 		const runner = this.#extensionRunner;
 		if (!runner) return false;

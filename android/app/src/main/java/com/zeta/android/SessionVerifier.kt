@@ -61,7 +61,7 @@ class SessionVerifier(
             return@withContext SessionCheck.NetworkError(error.message ?: "network")
         }
         response.use { result ->
-            val csrf = result.header("X-Studio-CSRF").orEmpty()
+            val csrf = result.header("X-Pages-CSRF").orEmpty()
             when {
                 result.isSuccessful -> {
                     if (csrf.isNotBlank()) {
@@ -168,7 +168,7 @@ class SessionVerifier(
         } else if (!token.isNullOrBlank()) {
             builder.header("Authorization", "Bearer $token")
         }
-        if (credential.csrf.isNotBlank()) builder.header("X-Studio-CSRF", credential.csrf)
+        if (credential.csrf.isNotBlank()) builder.header("X-Pages-CSRF", credential.csrf)
         return builder
     }
 

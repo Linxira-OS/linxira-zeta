@@ -4,7 +4,7 @@ import * as path from "node:path";
 import * as readline from "node:readline";
 /**
  * 本地补发包脚本（统一工具，保留）——本地向 npm registry 补发 @linxiraos/* 各包版本，
- * 用于 CI 发布中断后的缺口补发，或本地先行创建新包（pi-channels/zeta-web/pi-messenger）
+ * 用于 CI 发布中断后的缺口补发，或本地先行创建新包（pi-channels/pi-messenger）
  * 再让 CI 的 trusted publishing 接管后续发布。
  *
  *   - publish 遇到 EOTP（需要 2FA）→ npm CLI 在 TTY 下会打印授权 URL 并等你在浏览器完成
@@ -26,10 +26,6 @@ import * as readline from "node:readline";
  *   - 已发布版本跳过（npm view 命中；EPUBLISHCONFLICT 视为已发）
  *   - pi-messenger 不在默认链路里（虽是发布线成员，但由 ci.yml 的
  *     release_plugin_packages 原样打包发布）；如需补发，用 --only @linxiraos/pi-messenger。
- *   - zeta-web（web-ui）自 2026-10-14 起随发布线走：版本由 set-version.ts /
- *     release-v2.ts 一起 bump，CI 由 ci.yml 的 release_web_ui_packages 发布
- *     （自带 npm ci + next build）。本脚本的 TARGETS 里保留注释掉的 web-ui 项，
- *     只作为发布中断后的紧急本地补发手段——先取消注释再 --only。
  *   - 1.1.9（v1.1.9 release）: CI native-leaf job 在 win32-arm64 首发时 404 中断，
  *     主包 14 个 + musl leaf 全部未发；用本脚本补发核心包，musl/win32-arm64 leaf
  *     由 CI 的 trusted publishing 补（或 npmjs.com 网页端放行后重跑 release run）。
@@ -58,7 +54,6 @@ const deprecateVersion = (() => {
 const TARGETS: Array<{
 	dir: string;
 	name: string;
-	build?: boolean;
 	align?: boolean;
 	rename?: boolean;
 }> = [
@@ -88,12 +83,8 @@ const TARGETS: Array<{
 	{ dir: "termide/npm/ide-windows-x64", name: "@linxiraos/ide-windows-x64" },
 	{ dir: "termide/npm/ide-linux-x64", name: "@linxiraos/ide-linux-x64" },
 	{ dir: "termide/npm/ide", name: "@linxiraos/ide" },
-	// web-ui（@linxiraos/zeta-web）自 2026-10-14 起随发布线（set-version.ts /
-	// release-v2.ts bump，ci.yml 的 release_web_ui_packages 发布），默认不在此
-	// 列表；保留注释项仅供发布中断后的紧急本地补发。
 	// pi-messenger 随发布线，但由 ci.yml 的 release_plugin_packages
 	// （ci-release-publish.ts --plugin plugins/official/pi-messenger）发布。
-	// { dir: "web-ui", name: "@linxiraos/zeta-web", build: true, align: true },
 	// { dir: "plugins/official/pi-messenger", name: "@linxiraos/pi-messenger", rename: true },
 ];
 
@@ -274,7 +265,7 @@ async function deprecateBroken(version: string): Promise<void> {
 		];
 		message = "Broken: native addon sentinel mismatch (1.1.1 addon in 1.1.2). Use 1.1.3.";
 	} else {
-		// 14 个核心包 + zeta-web 的 1.1.0 都是坏的；pi-messenger@1.1.0 零依赖、完整，不处理。
+		// 14 个核心包的 1.1.0 都是坏的；pi-messenger@1.1.0 零依赖、完整，不处理。
 		names = TARGETS.filter(t => t.name !== "@linxiraos/pi-messenger").map(t => t.name);
 		message = "Broken in 1.1.0: dependencies use Bun's catalog: protocol which npm cannot resolve. Upgrade to 1.1.1.";
 	}
@@ -372,27 +363,6 @@ for (const t of TARGETS) {
 		console.log("  已发布，跳过");
 		results.push(`${t.name}@${version}: already published`);
 		continue;
-	}
-
-	if (t.build) {
-		console.log("  npm install（装 fastembed、更新 lock）...");
-		const r1 = await $`npm install`.cwd(path.join(repo, "web-ui")).quiet().nothrow();
-		if (r1.exitCode !== 0) {
-			console.log("  npm install 失败，重试一次...");
-			const r1b = await $`npm install`.cwd(path.join(repo, "web-ui")).quiet().nothrow();
-			if (r1b.exitCode !== 0) {
-				console.log("  npm install 仍失败（检查网络/registry/fastembed）");
-				results.push(`${t.name}: npm install FAIL`);
-				continue;
-			}
-		}
-		console.log("  next build...");
-		const r2 = await $`npm run build`.cwd(path.join(repo, "web-ui")).quiet().nothrow();
-		if (r2.exitCode !== 0) {
-			console.log("  next build 失败（检查 fastembed）");
-			results.push(`${t.name}: build FAIL`);
-			continue;
-		}
 	}
 
 	// pi-messenger 来自 OMP 上游（@earendil-works/*）：发布前把依赖/源码 import 改写为

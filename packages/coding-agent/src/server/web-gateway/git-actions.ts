@@ -1,5 +1,5 @@
 /**
- * Web Gateway — git mutations for the Studio Git surface.
+ * Web Gateway — git mutations for the Pages Git surface.
  *
  * The read side (`status`, `diff`, `remotes`, `show`, `worktrees`) lives in
  * `git-reads.ts`; both halves go through the pi-vcs native addon rather than

@@ -297,7 +297,7 @@ export interface RunInTabOptions {
 	session: ToolSession;
 	/** The call is a direct `tab.waitForDownload()`. */
 	waitsForDownload?: boolean;
-	/** Work Studio WebMCP operation to execute in the tab. */
+	/** Web-pages WebMCP operation to execute in the tab. */
 	webmcp?: TabWebMcpRequest;
 	/** Allowlisted tab helper chain for a direct call. */
 	callChain?: readonly TabCallStep[];
@@ -2847,7 +2847,7 @@ async function buildInitPayload(browser: PuppeteerBrowserHandle, opts: AcquireTa
 	}
 	return {
 		mode: "attach",
-		studioManaged: browser.kind.kind === "relay" && browser.kind.studioManaged === true,
+		pagesManaged: browser.kind.kind === "relay" && browser.kind.pagesManaged === true,
 		browserWSEndpoint:
 			page.kind === "create" ? browserWSEndpoint : adoptEndpoint(browserWSEndpoint, browser, page.targetId),
 		safeDir,
@@ -3135,7 +3135,7 @@ async function recycleTimedOutWorkerTab(
 		lastUrl && lastUrl !== "about:blank" ? { url: lastUrl, timeoutMs: Math.floor(timeoutMs / 2) } : undefined;
 	const payload: WorkerInitPayload = {
 		mode: "attach",
-		studioManaged: tab.browser.kind.kind === "relay" && tab.browser.kind.studioManaged === true,
+		pagesManaged: tab.browser.kind.kind === "relay" && tab.browser.kind.pagesManaged === true,
 		browserWSEndpoint: tab.connectionScoped
 			? browserWSEndpoint
 			: adoptEndpoint(browserWSEndpoint, tab.browser, tab.targetId),
@@ -3730,7 +3730,7 @@ function errorFromWorkerEvent(event: ErrorEvent): Error {
 	return new Error("Unknown tab worker error");
 }
 
-export async function createStudioBrowserObservation(tab: TabSession): Promise<CDPSession> {
+export async function createPagesBrowserObservation(tab: TabSession): Promise<CDPSession> {
 	if (tab.backend !== "worker" || tab.state !== "alive" || tabs.get(tab.name) !== tab)
 		throw new ToolError("This browser backend cannot be observed through CDP");
 	const target = await findTargetForTab(tab);
@@ -3738,11 +3738,11 @@ export async function createStudioBrowserObservation(tab: TabSession): Promise<C
 	return target.createCDPSession();
 }
 
-export async function resumeStudioBrowserControl(tab: TabSession): Promise<void> {
+export async function resumePagesBrowserControl(tab: TabSession): Promise<void> {
 	if (!(await unfreezeTabSession(tab))) throw new ToolError("Browser target could not be resumed for human control");
 	tab.lastActivityAt = Date.now();
 }
 
-export async function settleStudioBrowserControl(tab: TabSession): Promise<void> {
+export async function settlePagesBrowserControl(tab: TabSession): Promise<void> {
 	if (tabs.get(tab.name) === tab && tab.state === "alive") await setTabFrozen(tab, true);
 }

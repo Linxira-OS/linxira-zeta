@@ -21,7 +21,7 @@ import {
 	syncMembers,
 	type TeamRoomOwner,
 } from "../src/vibe/team-rooms";
-import { teamOps } from "../src/server/studio-host/ops/team";
+import { teamOps } from "../src/server/pages-host/ops/team";
 
 let tempDir: TempDir;
 let previousRoomsDb: string | undefined;
@@ -123,7 +123,7 @@ describe("internal Team room targets", () => {
 		expect(result.deliveries.map(item => item.agentId)).toEqual([peerMain]);
 	});
 
-	test("the Studio host route resolves the active room and forwards targets", async () => {
+	test("the pages host route resolves the active room and forwards targets", async () => {
 		const active = listTeamSnapshots().find(team => team.ownerScope.ownerId === mainId);
 		if (!active) throw new Error("expected an active Team");
 		const handler = teamOps.commands?.["team.room.post"];

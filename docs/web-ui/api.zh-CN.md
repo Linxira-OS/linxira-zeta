@@ -1,10 +1,9 @@
 # Web UI 网关 API
 
-> **冻结快照说明（2026-11-06）**：本文描述的是退役的 `web-ui/` 快照及其网关。
-> 出货的渲染器是 **Work Studio**（`retired/web-app/`），宿主契约是 `/api/v1/*`
-> （见 [`../zeta-serve-web.md`](../zeta-serve-web.md)）。下面的网关端点仍由
-> `zetacode serve` 提供。
-
+> **归档说明**：本文描述已退役的 `web-ui/` Next 快照和已删除的 `spawnWebUi`
+> 子进程，不构建、不打包、不提供服务。当前浏览器面是范围受控的
+> Team/Rooms/IM/Models/Board 兜底页面；见
+> [`../zeta-serve-web.md`](../zeta-serve-web.md)。
 
 以下端点均由 Web Gateway 在 `http://127.0.0.1:43141/api/*`（ZetaServer 代理
 的端口）提供。除非另有说明，请求与响应体均为 JSON。错误为 `{ "error":

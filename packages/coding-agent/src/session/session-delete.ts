@@ -1,6 +1,6 @@
 /**
  * The one conversation-deletion path shared by the TUI resume picker and the
- * Work Studio gateway.
+ * Web gateway.
  *
  * Both surfaces describe the same user intent ("delete this conversation") and
  * must reach the same storage semantics: by default the transcript, its

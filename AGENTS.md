@@ -98,8 +98,8 @@ Zeta Terminal 作为 TSP 的开源实现。运行时树、包布局、Bun 工作
 | 写什么 | 放哪里 |
 |---|---|
 | 外部页面（Team/Rooms/IM/Models/Board） | `terminal/frontend/zeta-pages/`；React/Vite；构建到 `dist/zeta-pages`，由 `zetacode serve` 的 `/pages/*` 托管 |
-| 后端操作 / Studio host 契约 | `packages/coding-agent/src/server/studio-host/`（`ops/` 一家族一文件；`zeta-server.ts` 只做路由分派） |
-| 页面静态服务 | `packages/coding-agent/src/server/studio-web-app.ts`（只服务构建产物；不是产品渲染壳） |
+| 后端操作 / 兜底页面 host 契约 | `packages/coding-agent/src/server/pages-host/`（`ops/` 一家族一文件；`zeta-server.ts` 只做路由分派） |
+| 页面静态服务 | `packages/coding-agent/src/server/pages-web-app.ts`（只服务构建产物；不是产品渲染壳） |
 | Gateway REST handler | `packages/coding-agent/src/server/web-gateway/`（路由在 `web-gateway.ts`） |
 | 频道 / 机器人运行时 | `packages/coding-agent/src/channels/` |
 | 配置层（web.yml） | `packages/coding-agent/src/config/web-config.ts` |
@@ -247,7 +247,7 @@ PR 只承担评审与 CI，**合并由用户点**——agent 不自行 merge 自
 | 同步流程、六阶段、合并前核对 | `document/agents/merge/sync-procedure.md`、`document/merge-review.md` |
 | 品牌残留、包名 / bin / 资产名 | `document/agents/brand/registry.md`、`document/brand-surface-rules.md` |
 | 代码该放哪个目录、包与插件布局 | `document/agents/surface/code-locations.md`、`document/agents/surface/packages.md` |
-| 外部页面 / 宿主 `/api/v1/*` / 渲染性能 | `document/agents/surface/code-locations.md`、`packages/coding-agent/src/server/studio-host/index.ts`、`document/agents/surface/web-app-performance.md` |
+| 外部页面 / 宿主 `/api/v1/*` / 渲染性能 | `document/agents/surface/code-locations.md`、`packages/coding-agent/src/server/pages-host/index.ts`、`document/agents/surface/web-app-performance.md` |
 | 分支 / 推送 / 整合批次 / worktree | `document/agents/workflow/branches.md` |
 | 发布链、tag、更新日志、版本线 | `document/release.md`、`document/agents/workflow/release-publish.md` |
 | 上游 issue→PR→发布哨兵自动化 | `document/agents/workflow/robomp.md` |

@@ -50,7 +50,7 @@ contract.
 ## Web page
 
 `zetacode serve` hosts the board as a scoped, standalone page (ADR-0101), not a
-TSP/Work Studio panel:
+TSP/pages panel:
 
 | Entry | URL |
 | --- | --- |

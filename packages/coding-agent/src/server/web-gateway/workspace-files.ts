@@ -1,4 +1,4 @@
-/** Workspace file semantics ported from official Studio v0.2.1; Zeta owns inventory and authorization. */
+/** Workspace file semantics ported from official Pages v0.2.1; Zeta owns inventory and authorization. */
 import { constants, type Stats } from "node:fs";
 import { access, lstat, open, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from "node:path";
@@ -13,7 +13,7 @@ import type {
 	WorkspaceFileText,
 	WorkspaceFileChunkInput,
 	WorkspaceFileChunk,
-} from "../studio-host/contract/files.js";
+} from "../pages-host/contract/files.js";
 
 export const FILE_CHUNK_BYTES = 512 * 1024;
 export const EDITABLE_FILE_BYTES = 8 * 1024 * 1024;

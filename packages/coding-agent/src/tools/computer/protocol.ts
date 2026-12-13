@@ -150,7 +150,7 @@ export function screenStateNotice(
 /** Screenshot or zoom emitted during one computer run, with its full input coordinate frame. */
 export interface ComputerScreenshot {
 	frameId?: string;
-	/** Original PNG digest, available before asynchronous Studio asset persistence. */
+	/** Original PNG digest, available before asynchronous Web-pages asset persistence. */
 	sha256?: string;
 	sessionId?: string;
 	toolCallId?: string;

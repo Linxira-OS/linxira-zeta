@@ -269,7 +269,7 @@ function isAddressablePluginId(id: string): boolean {
 function pageUrl(pluginId: string, entry: string, cwd: string): string {
 	const segments = entry.split("/").map(segment => encodeURIComponent(segment));
 	const base = `/api/plugin-assets/${encodeURIComponent(pluginId)}/${segments.join("/")}`;
-	// An iframe navigation cannot carry the Studio client's `x-zeta-cwd` header.
+	// An iframe navigation cannot carry the Web client's `x-zeta-cwd` header.
 	// The project query keeps project-scoped plugin roots resolvable at asset time.
 	return `${base}?cwd=${encodeURIComponent(cwd)}`;
 }

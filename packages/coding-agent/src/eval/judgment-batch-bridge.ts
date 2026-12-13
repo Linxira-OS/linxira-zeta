@@ -300,7 +300,7 @@ export class JudgmentBatch {
 		return this.#settled.slice(offset, offset + limit);
 	}
 
-	studioInput(): {
+	pagesInput(): {
 		items: Array<{ key: BatchKey; state: JudgmentState; images?: unknown }>;
 		questions: Record<string, Question>;
 		options: BatchOptions;

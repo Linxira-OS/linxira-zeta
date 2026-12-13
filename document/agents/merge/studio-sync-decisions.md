@@ -15,7 +15,7 @@ The uniform decision classes are:
 | Status | Decision |
 |---|---|
 | conflict / contract-review / adapted-addition / ready-merge | Zeta local adaptation, reviewed against ADR-0083 |
-| host-adaptation | upstream desktop/host file intentionally not vendored; Zeta desktop + studio-host own it |
+| host-adaptation | upstream desktop/host file intentionally not vendored; Zeta desktop + pages-host own it |
 | repository-review | upstream repository/CI/docs file intentionally not vendored |
 | configuration-review | Zeta owns package/build configuration |
 | missing-review | upstream test absent locally; behavior covered by Zeta suite or intentionally not vendored |

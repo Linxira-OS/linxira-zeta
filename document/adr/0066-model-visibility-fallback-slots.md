@@ -88,12 +88,12 @@
 ## Links
 
 - Implementation: `packages/coding-agent/src/config/fallback-slots.ts`,
-  `packages/coding-agent/src/server/studio-host/ops/models.ts`,
+  `packages/coding-agent/src/server/pages-host/ops/models.ts`,
   `packages/tui/src/overlays/model-hub.ts`,
   `web-app/src/studio/models/ModelVisibilityPane.tsx`,
   `web-app/src/studio/models/fallbackSlots.ts`.
 - Tests: `packages/coding-agent/test/fallback-slots.test.ts`,
-  `packages/coding-agent/test/studio-host-ops.test.ts`,
+  `packages/coding-agent/test/pages-host-ops.test.ts`,
   `packages/coding-agent/test/retry-fallback.test.ts`,
   `web-app/src/studio/models/fallbackSlots.test.ts`.
 - Docs: [settings](../settings.md), [models](../models.md),

@@ -179,7 +179,7 @@ export function emptyMirrorState(): SessionMirrorState {
 function emptyViewState(): SessionViewState {
 	return {
 		providerSessionId: "",
-		studioLinkSchemes: [],
+		pagesLinkSchemes: [],
 		sessionName: undefined,
 		leafId: null,
 		agentEffort: undefined,
@@ -760,13 +760,13 @@ export class RemoteAgentSession implements AgentViewSession {
 		return this.#command("resume");
 	}
 
-	getStudioLinkSchemes(): string[] {
-		return this.#view.studioLinkSchemes;
+	getPagesLinkSchemes(): string[] {
+		return this.#view.pagesLinkSchemes;
 	}
 
-	async activateStudioLink(url: string): Promise<boolean> {
+	async activatePagesLink(url: string): Promise<boolean> {
 		try {
-			return await this.#command("activateStudioLink", url);
+			return await this.#command("activatePagesLink", url);
 		} catch (error) {
 			if (error instanceof RpcClosedError) return false;
 			throw error;

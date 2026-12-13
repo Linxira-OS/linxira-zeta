@@ -35,5 +35,5 @@ Studio and CLI operate on the same processes and completion lifecycle. Stale bro
 
 - [Broker](../../packages/coding-agent/src/launch/broker.ts)
 - [Service API](../../packages/coding-agent/src/launch/services.ts)
-- [Studio operations](../../packages/coding-agent/src/server/studio-host/ops/services.ts)
-- [Studio surfaces](../../docs/studio-surfaces.md)
+- [Studio operations](../../packages/coding-agent/src/server/pages-host/ops/services.ts)
+- [Studio surfaces](../../docs/work-studio-archive.md)

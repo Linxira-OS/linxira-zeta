@@ -16,9 +16,9 @@
 | 写什么 | 放哪里 |
 |---|---|
 | Gateway REST handler | `packages/coding-agent/src/server/web-gateway/`；路由在 `web-gateway.ts` |
-| 后端操作 / Studio host 契约 | `packages/coding-agent/src/server/studio-host/`；`ops/` 一家族一文件 |
+| 后端操作 / 兜底页面 host 契约 | `packages/coding-agent/src/server/pages-host/`；`ops/` 一家族一文件 |
 | Team/Rooms/IM/Models/Board 页面源码 | `terminal/frontend/zeta-pages/`；React/Vite，构建到 `dist/zeta-pages` |
-| 页面静态托管 | `packages/coding-agent/src/server/zeta-server.ts` 与 `studio-web-app.ts`；`/pages/*` 只服务构建产物 |
+| 页面静态托管 | `packages/coding-agent/src/server/zeta-server.ts` 与 `pages-web-app.ts`；`/pages/*` 只服务构建产物 |
 | 配置层 | `packages/coding-agent/src/config/web-config.ts` |
 | 频道 / 机器人运行时 | `packages/coding-agent/src/channels/` |
 | Stats | `packages/stats/`，独立服务 |

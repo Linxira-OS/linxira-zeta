@@ -1960,7 +1960,7 @@ export class SessionRouter {
 	/**
 	 * Make the transcript's header agree with the registry: an IM origin stamp,
 	 * and the registry display name only when the transcript has none yet. A
-	 * title the operator set (in Studio or via `rename_session`) is never
+	 * title the operator set (in the TUI/Web or via `rename_session`) is never
 	 * overwritten by a later runtime start.
 	 */
 	async #syncBotSessionMetadata(entry: BotSessionEntry, session: AgentSession): Promise<void> {
@@ -2063,7 +2063,7 @@ export class SessionRouter {
 		await this.#webConfig.upsertBotSession(entry);
 		const ensured = await this.ensureBotSession(entry);
 		if (!ensured.ok) return ensured;
-		// Name the fresh transcript after the registry entry now, so Studio and
+		// Name the fresh transcript after the registry entry now, so TUI/Web and
 		// History show the requested name before the first message arrives.
 		const manager = ensured.session.sessionManager;
 		if (manager && manager.getSessionName() !== cleanName) {
@@ -2113,7 +2113,7 @@ export class SessionRouter {
 		const updated = { ...entry, name: cleanName };
 		await this.#webConfig.upsertBotSession(updated);
 		const handle = this.#botSessions.get(id);
-		// The transcript title is what Studio, History and the resume picker
+		// The transcript title is what TUI/Web, History and the resume picker
 		// display; the web.yml name alone left the old title on every list.
 		if (handle) handle.entry = updated;
 		if (handle?.session.sessionManager) {
@@ -2155,7 +2155,7 @@ export class SessionRouter {
 		if (entry.reusesExistingTranscript) {
 			return {
 				ok: false,
-				error: "该会话是复用的现有 Studio/TUI 转录；IM 不能迁移其文件，请在 Studio 中选择新的工作区会话。",
+				error: "该会话是复用的现有 TUI/Web 转录；IM 不能迁移其文件，请在 TUI 或 Web 页面中选择新的工作区会话。",
 			};
 		}
 		const resolved = await this.#resolveProject({ alias });
@@ -2224,7 +2224,7 @@ export class SessionRouter {
 			}
 		}
 		if (entry.reusesExistingTranscript) {
-			// The transcript belongs to Studio/TUI/main. Deleting the IM
+			// The transcript belongs to TUI/Web/main. Deleting the IM
 			// conversation detaches every entrance but keeps the user's history.
 			await this.#webConfig.removeBotSession(id);
 			await this.#webConfig.clearChatSessionReferences(id);
@@ -2253,7 +2253,7 @@ export class SessionRouter {
 	 * template. A missing profile or persona is an explicit error.
 	 */
 	async agentProfileForEntry(entry: BotSessionEntry): Promise<AgentProfileOptions | undefined> {
-		// Studio/legacy bot sessions predate profiles; they keep the product
+		// TUI/Web legacy bot sessions predate profiles; they keep the product
 		// default. An IM binding always carries the full identity.
 		if (!entry.agentProfileId || !entry.bindingId || !entry.instanceId) return undefined;
 		const profile = this.#webConfig.getImAgent(entry.agentProfileId);
@@ -2319,7 +2319,7 @@ export class SessionRouter {
 				? await this.#createBotSessionRuntime(entry)
 				: await this.#defaultBotSessionRuntime(entry);
 			// Record the canonical transcript id once. A conversation attached
-			// from an existing Studio/TUI file keeps that file and its header id;
+			// from an existing TUI/Web file keeps that file and its header id;
 			// a fresh IM file gets its own id, never a second transcript.
 			let effective = entry;
 			const nativeSessionId = session.sessionManager?.getSessionId?.();
@@ -2766,7 +2766,7 @@ export class SessionRouter {
 	#onBotSessionEvent(id: string, event: AgentSessionEvent): void {
 		if (event.type !== "turn_end") return;
 		// Correlated: only a turn that answers a delivered message replies to a
-		// chat; a Studio/attach turn on the same session consumes nothing.
+		// chat; a TUI/Web attach turn on the same session consumes nothing.
 		this.#bridges.get(id)?.onTurnText(assistantText(event.message));
 	}
 
@@ -3291,7 +3291,7 @@ export class SessionRouter {
 		if (event.type !== "turn_end") return;
 		// Correlated per delivered message: the delegation sink and the chat
 		// reply are both keyed by the record the wake turn answers, so two chats
-		// on one workspace never swap answers and a Studio/attach turn on the
+		// on one workspace never swap answers and a TUI/Web attach turn on the
 		// same session consumes no IM reply slot.
 		this.#bridges.get(dir)?.onTurnText(assistantText(event.message));
 	}

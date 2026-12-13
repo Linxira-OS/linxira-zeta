@@ -31,8 +31,8 @@ Shared contract changes no longer require updating an unused request table or ou
 
 ## Links
 
-- [Host registry](../../packages/coding-agent/src/server/studio-host/registry.ts)
-- [Service operations](../../packages/coding-agent/src/server/studio-host/ops/services.ts)
-- [Browser operations](../../packages/coding-agent/src/server/studio-host/ops/browser.ts)
-- [Computer operations](../../packages/coding-agent/src/server/studio-host/ops/computer.ts)
-- [Studio surfaces](../../docs/studio-surfaces.md)
+- [Host registry](../../packages/coding-agent/src/server/pages-host/registry.ts)
+- [Service operations](../../packages/coding-agent/src/server/pages-host/ops/services.ts)
+- [Browser operations](../../packages/coding-agent/src/server/pages-host/ops/browser.ts)
+- [Computer operations](../../packages/coding-agent/src/server/pages-host/ops/computer.ts)
+- [Studio surfaces](../../docs/work-studio-archive.md)

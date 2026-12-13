@@ -157,7 +157,7 @@ export const ZETA_SENTINELS: Sentinel[] = [
 	{
 		file: "packages/coding-agent/src/server/web-gateway/agents.ts",
 		symbol: "export async function startRpcSession(",
-		why: "web-gateway session lifecycle entry (web-ui startRpcSession mirror)",
+		why: "web-gateway session lifecycle entry (web-gateway startRpcSession mirror)",
 	},
 	{
 		file: "packages/coding-agent/src/server/web-gateway.ts",

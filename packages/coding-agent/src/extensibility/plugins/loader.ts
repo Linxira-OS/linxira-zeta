@@ -258,7 +258,7 @@ async function collectPluginsAtRoot(
 
 		const runtimeState = runtimeConfig.plugins[name];
 
-		// A disabled plugin is still installed: the Studio inventory lists it
+		// A disabled plugin is still installed: the pages inventory lists it
 		// (with `enabled: false`) so the user can turn it back on, while
 		// {@link getEnabledPlugins} filters it out of the load path. The two
 		// switches are the same two the CLI applies — the lockfile bit and the

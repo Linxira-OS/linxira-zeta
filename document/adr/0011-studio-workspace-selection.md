@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-11
 - **Deciders:** Zeta owner (REQ-001–004 / Work Studio report A0–A4)
-- **Links:** [Studio surfaces](../../docs/studio-surfaces.md), [Host workspace operations](../../packages/coding-agent/src/server/studio-host/ops/workspace.ts), [Host history operations](../../packages/coding-agent/src/server/studio-host/ops/usage.ts)
+- **Links:** [Studio surfaces](../../docs/work-studio-archive.md), [Host workspace operations](../../packages/coding-agent/src/server/pages-host/ops/workspace.ts), [Host history operations](../../packages/coding-agent/src/server/pages-host/ops/usage.ts)
 
 ## Context
 
@@ -74,5 +74,5 @@ cwd remain separate facts. No state migration or user-data rewrite is required.
 
 ## Links
 
-- [Workspace read-model contracts](../../packages/coding-agent/src/server/studio-host/contract/read-models.ts)
-- [Runtime behavior](../../docs/studio-surfaces.md)
+- [Workspace read-model contracts](../../packages/coding-agent/src/server/pages-host/contract/read-models.ts)
+- [Runtime behavior](../../docs/work-studio-archive.md)
