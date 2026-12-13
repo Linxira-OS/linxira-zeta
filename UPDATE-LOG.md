@@ -2,6 +2,8 @@
 
 ## 下一版本（Unreleased）
 
+## [1.5.28] - 2026-12-14
+
 ### Zeta 1.5.28
 
 - 修复 serve/attach 模式下 bash/terminal 工具在 Windows 新建 console/ConPTY 窗口并抢走焦点的问题：PTY 只允许由显式声明 `supportsCustomView` 的宿主创建，backend/attach 默认退化为管道。
