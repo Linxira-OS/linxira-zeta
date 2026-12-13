@@ -190,6 +190,16 @@ export async function migrateBackends(options: MigrateBackendsOptions): Promise<
 	return results;
 }
 
+export interface HandoffBackendOptions {
+	request?: typeof requestBackendHandoff;
+	workState?: typeof fetchBackendWorkState;
+	restart?: typeof restartBackend;
+	sleep?: (ms: number) => Promise<unknown>;
+	now?: () => number;
+	/** How long to let an older host drain before giving up. */
+	timeoutMs?: number;
+}
+
 /**
  * Wait for an older host that cannot drain: 1.5.27 and earlier reject the
  * newer binary argv (or the drain fields) with 400, so the only safe upgrade
@@ -200,28 +210,39 @@ async function restartAfterOldHostIdle(
 	target: BackendTargetInfo,
 	cwd: string,
 	initial: RemoteWorkState | null,
+	options: HandoffBackendOptions,
 ): Promise<ControlResult> {
-	const deadline = Date.now() + 30 * 60_000;
+	const now = options.now ?? Date.now;
+	const sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms));
+	const workState = options.workState ?? fetchBackendWorkState;
+	const restart = options.restart ?? restartBackend;
+	const deadline = now() + Math.max(1_000, options.timeoutMs ?? 30 * 60_000);
 	let state = initial;
 	while (state !== null && !state.idle) {
-		if (Date.now() >= deadline) {
+		if (now() >= deadline) {
 			return { status: "busy", reasons: state.reasons, workState: state };
 		}
-		await Bun.sleep(1_000);
-		state = await fetchBackendWorkState(target);
+		await sleep(1_000);
+		state = await workState(target);
 	}
 	if (state === null) {
 		return { status: "failed", message: "Could not read the older backend's work state; handoff not attempted." };
 	}
-	return restartBackend(target, { cwd, force: false });
+	return restart(target, { cwd, force: false });
 }
 
 /** Ask the selected backend for an idle handoff to this CLI's version. */
-export async function handoffBackend(target: BackendTargetInfo, cwd: string): Promise<ControlResult> {
-	const workState = await fetchBackendWorkState(target);
+export async function handoffBackend(
+	target: BackendTargetInfo,
+	cwd: string,
+	options: HandoffBackendOptions = {},
+): Promise<ControlResult> {
+	const fetchWorkState = options.workState ?? fetchBackendWorkState;
+	const request = options.request ?? requestBackendHandoff;
+	const workState = await fetchWorkState(target);
 	// A busy host is not a refusal: the replacement asks it to stop admitting
 	// new prompts and waits for the active turn/dialog/subagent to finish.
-	const outcome = await requestBackendHandoff({
+	const outcome = await request({
 		identity: target.identity,
 		baseUrl: target.baseUrl,
 		cwd,
@@ -238,7 +259,7 @@ export async function handoffBackend(target: BackendTargetInfo, cwd: string): Pr
 		// 1.5.27 and older do not understand the newer argv/drain request.
 		// Wait for their active work to finish, then use the compatible
 		// restart path instead of failing the update.
-		return restartAfterOldHostIdle(target, cwd, workState);
+		return restartAfterOldHostIdle(target, cwd, workState, options);
 	}
 	appendBackendAudit({
 		action: "handoff",

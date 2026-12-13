@@ -6,7 +6,7 @@ import { VERSION } from "@linxiraos/pi-utils";
 import { handoffCommandFor, requestBackendHandoff } from "../src/backend/handoff";
 import { registerServeHandoffHandler, requestServeHandoff } from "../src/server/serve-control";
 import { runHandoffSwap } from "../src/server/serve-handoff";
-import { restartBackend, type BackendTargetInfo } from "../src/backend/control";
+import { handoffBackend, restartBackend, type BackendTargetInfo } from "../src/backend/control";
 import { readBackendAudit } from "../src/backend/audit";
 import type { ServeIdentity } from "../src/server/web-gateway/identity";
 
@@ -90,6 +90,31 @@ describe("handoff protocol", () => {
 		expect(body).toMatchObject({ waitForIdle: true, waitTimeoutMs: 120_000 });
 		expect(outcome.status).toBe("ready");
 		if (outcome.status === "ready") expect(outcome.newIdentity?.pid).toBe(2000);
+	});
+
+	it("waits for an older backend's work, then restarts it", async () => {
+		let clock = 0;
+		const states = [
+			{ idle: false, reasons: ["session s1 is running"], liveSessions: 1, busySessions: 1 },
+			{ idle: false, reasons: ["session s1 is running"], liveSessions: 1, busySessions: 1 },
+			{ idle: true, reasons: [], liveSessions: 1, busySessions: 0 },
+		];
+		const restarts: Array<{ cwd: string; force?: boolean }> = [];
+		const result = await handoffBackend(target(), "/work", {
+			request: async () => ({ status: "unavailable", nonce: "nonce-12345678", reason: "HTTP 400" }),
+			workState: async () => states.shift() ?? { idle: true, reasons: [], liveSessions: 0, busySessions: 0 },
+			restart: async (_entry, options) => {
+				restarts.push({ cwd: options.cwd, force: options.force });
+				return { status: "ok", message: "restarted" };
+			},
+			sleep: async ms => {
+				clock += ms;
+			},
+			now: () => clock,
+			timeoutMs: 10_000,
+		});
+		expect(result.status).toBe("ok");
+		expect(restarts).toEqual([{ cwd: "/work", force: false }]);
 	});
 
 	it("surfaces BUSY without switching targets", async () => {
