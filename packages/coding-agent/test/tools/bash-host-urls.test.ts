@@ -112,7 +112,7 @@ describe("hostCommandUrls", () => {
 	});
 });
 
-type InteractiveUi = Pick<NonNullable<AgentToolContext["ui"]>, "custom">;
+type InteractiveUi = Pick<NonNullable<AgentToolContext["ui"]>, "custom" | "supportsCustomView">;
 
 /** A UI whose `custom()` runs the pty console's factory on a headless 100×30 host and resolves with its result. */
 function headlessUi(): InteractiveUi {
@@ -126,7 +126,7 @@ function headlessUi(): InteractiveUi {
 		);
 		return promise;
 	};
-	return { custom };
+	return { custom, supportsCustomView: true };
 }
 
 const ptyUnavailable = process.platform === "win32" || Bun.env.PI_NO_PTY === "1" || !fs.existsSync("/bin/bash");
@@ -236,7 +236,7 @@ describe("bash internal URLs outside the embedded shell", () => {
 			env: { PATH: Bun.env.PATH ?? "", HOME: tempDir, TERM: "dumb" },
 			prefix: undefined,
 		});
-		const result = await new BashTool({ ...session, hasUI: true } as ToolSession).execute(
+		const result = await new BashTool({ ...session, hasUI: true, supportsCustomView: true } as ToolSession).execute(
 			"pty",
 			{
 				command: `/bin/cat local://data.txt && '${process.execPath}' '${argvScript}' local://data.txt > local://pty-out.txt`,
@@ -267,7 +267,7 @@ describe("bash internal URLs outside the embedded shell", () => {
 			const empty = path.join(tempDir, "empty");
 			await fs.promises.mkdir(empty);
 			await fs.promises.writeFile(path.join(localRoot, "data.json"), '{"a":[40,2]}\n');
-			const tool = new BashTool({ ...session, hasUI: true } as ToolSession);
+			const tool = new BashTool({ ...session, hasUI: true, supportsCustomView: true } as ToolSession);
 			// An earlier call of the session leaves a function and an export behind.
 			await tool.execute("define", { command: 'label() { echo "sum=$1 $SEEDED"; }; export SEEDED=seeded' });
 
