@@ -117,6 +117,39 @@ describe("credential pool visibility across processes", () => {
 		expect(await storage.keys.get("anthropic", "session-1")).toBe("access-2");
 	});
 
+	it("concurrent polls wait for the in-flight reload instead of returning stale", async () => {
+		const rows: StoredAuthCredential[] = [];
+		const { store, commitExternally } = makeExternallyMutableStore(rows);
+		const storage = new AuthStorage(store, { configValueResolver: async value => value });
+		storages.push(storage);
+		await storage.credentials.reload();
+
+		const pool = storage.credentials as unknown as {
+			reload: () => Promise<void>;
+			poll: () => Promise<boolean>;
+		};
+		const original = pool.reload.bind(pool);
+		const gate = Promise.withResolvers<void>();
+		pool.reload = async () => {
+			await gate.promise;
+			await original();
+		};
+
+		commitExternally(oauthRow(1));
+		const first = pool.poll();
+		const second = pool.poll();
+		let secondSettled = false;
+		void second.then(() => {
+			secondSettled = true;
+		});
+		await Bun.sleep(0);
+		expect(secondSettled).toBe(false);
+
+		gate.resolve();
+		expect(await Promise.all([first, second])).toEqual([true, true]);
+		expect(await storage.keys.get("anthropic", "session-1")).toBe("access-1");
+	});
+
 	it("selects an account another process added, with no rotation in between", async () => {
 		const rows: StoredAuthCredential[] = [];
 		const { store, commitExternally } = makeExternallyMutableStore(rows);
