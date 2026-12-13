@@ -190,6 +190,28 @@ export async function migrateBackends(options: MigrateBackendsOptions): Promise<
 	return results;
 }
 
+/**
+ * Wait for an older host that cannot drain: 1.5.27 and earlier reject the
+ * newer binary argv (or the drain fields) with 400, so the only safe upgrade
+ * is to let its active work settle, then restart it with this CLI. Never kill
+ * a running turn.
+ */
+async function restartAfterOldHostIdle(target: BackendTargetInfo, cwd: string, initial: RemoteWorkState | null): Promise<ControlResult> {
+	const deadline = Date.now() + 30 * 60_000;
+	let state = initial;
+	while (state !== null && !state.idle) {
+		if (Date.now() >= deadline) {
+			return { status: "busy", reasons: state.reasons, workState: state };
+		}
+		await Bun.sleep(1_000);
+		state = await fetchBackendWorkState(target);
+	}
+	if (state === null) {
+		return { status: "failed", message: "Could not read the older backend's work state; handoff not attempted." };
+	}
+	return restartBackend(target, { cwd, force: false });
+}
+
 /** Ask the selected backend for an idle handoff to this CLI's version. */
 export async function handoffBackend(target: BackendTargetInfo, cwd: string): Promise<ControlResult> {
 	const workState = await fetchBackendWorkState(target);
@@ -208,8 +230,12 @@ export async function handoffBackend(target: BackendTargetInfo, cwd: string): Pr
 			workState: workState ?? { idle: false, reasons: outcome.reasons, liveSessions: 0, busySessions: 0 },
 		};
 	}
-	if (outcome.status === "unavailable")
-		return { status: "failed", message: outcome.reason, ...(workState ? { workState } : {}) };
+	if (outcome.status === "unavailable") {
+		// 1.5.27 and older do not understand the newer argv/drain request.
+		// Wait for their active work to finish, then use the compatible
+		// restart path instead of failing the update.
+		return restartAfterOldHostIdle(target, cwd, workState);
+	}
 	appendBackendAudit({
 		action: "handoff",
 		result: "handed-off",
