@@ -121,6 +121,8 @@ export class CredentialPool implements CredentialsApi {
 	#generation = 1;
 	#generationListeners: Set<(generation: number) => void> = new Set();
 	#closed = false;
+	/** In-flight external poll; concurrent callers wait for the same reload. */
+	#poll?: Promise<boolean>;
 
 	#store: AuthCredentialStore;
 	#options: CredentialPoolOptions;
@@ -186,7 +188,16 @@ export class CredentialPool implements CredentialsApi {
 	 * Reload state after another process commits to the backing store, then
 	 * notify snapshot consumers even when only credential blocks changed.
 	 */
-	async poll(): Promise<boolean> {
+	poll(): Promise<boolean> {
+		if (this.#poll) return this.#poll;
+		const poll = this.#pollOnce().finally(() => {
+			if (this.#poll === poll) this.#poll = undefined;
+		});
+		this.#poll = poll;
+		return poll;
+	}
+
+	async #pollOnce(): Promise<boolean> {
 		const pollExternalChanges = this.#store.pollExternalChanges?.bind(this.#store);
 		if (!pollExternalChanges?.()) return false;
 		const previousGeneration = this.#generation;

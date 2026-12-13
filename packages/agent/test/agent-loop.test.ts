@@ -4488,6 +4488,92 @@ describe("agentLoop with AgentMessage", () => {
 		expect(discarded?.message).toBe("later aside failed");
 	});
 
+	it("discards asides and rethrows when a follow-up rejection cannot be stringified", async () => {
+		const aside = createUserMessage("completion");
+		let discarded: Error | undefined;
+		Object.defineProperty(aside, ASIDE_MESSAGE_DISCARD, {
+			value: (error: Error) => {
+				discarded = error;
+			},
+		});
+		const thrown = {
+			toString(): string {
+				throw new Error("unstringifiable");
+			},
+		};
+		let delivered = false;
+		const mock = createMockModel({ responses: [{ content: ["done"] }] });
+		const context: AgentContext = { systemPrompt: [""], messages: [], tools: [] };
+		const stream = agentLoop(
+			[createUserMessage("hi")],
+			context,
+			{
+				model: mock.model,
+				convertToLlm: identityConverter,
+				getAsideMessages: async boundary => {
+					if (delivered || boundary !== "stop") return [];
+					delivered = true;
+					return [aside];
+				},
+				getFollowUpMessages: async () => {
+					throw thrown;
+				},
+			},
+			undefined,
+			mock.stream,
+		);
+
+		const drain = async () => {
+			for await (const _event of stream) {
+				// Drain the loop.
+			}
+		};
+		await expect(drain()).rejects.toBe(thrown);
+		expect(discarded).toBeInstanceOf(Error);
+	});
+
+	it("discards resolved asides and rethrows when an aside thunk throws an unstringifiable value", async () => {
+		const aside = createUserMessage("completion");
+		let discarded: Error | undefined;
+		Object.defineProperty(aside, ASIDE_MESSAGE_DISCARD, {
+			value: (error: Error) => {
+				discarded = error;
+			},
+		});
+		const thrown: object = Object.create(null);
+		let delivered = false;
+		const mock = createMockModel({ responses: [{ content: ["done"] }] });
+		const context: AgentContext = { systemPrompt: [""], messages: [], tools: [] };
+		const stream = agentLoop(
+			[createUserMessage("hi")],
+			context,
+			{
+				model: mock.model,
+				convertToLlm: identityConverter,
+				getAsideMessages: async () => {
+					if (delivered) return [];
+					delivered = true;
+					return [
+						() => aside,
+						() => {
+							throw thrown;
+						},
+					];
+				},
+			},
+			undefined,
+			mock.stream,
+		);
+
+		const drain = async () => {
+			for await (const _event of stream) {
+				// Drain the loop.
+			}
+		};
+		await expect(drain()).rejects.toBe(thrown);
+		expect(discarded).toBeInstanceOf(Error);
+	});
+
 	it("fails the stream instead of hanging when an initial aside commit hook throws", async () => {
 		// Regression #12545: the aside-commit loop ran before agentLoop's try, so a
 		// throwing host commit hook escaped as an unhandled rejection and left the

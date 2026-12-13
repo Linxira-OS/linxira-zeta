@@ -55,7 +55,7 @@ import {
 	signalListLabel,
 } from "@linxiraos/pi-ai/utils/harmony-leak";
 import { isDsmlLeakRecoveryTarget, removeDsmlToolMarkupLeak } from "@linxiraos/pi-ai/utils/dsml-leak";
-import { cloneJsonTree, Laps, logger, sanitizeText, structuredCloneJSON, toError } from "@linxiraos/pi-utils";
+import { cloneJsonTree, Laps, logger, sanitizeText, structuredCloneJSON } from "@linxiraos/pi-utils";
 import { INTENT_FIELD } from "@linxiraos/pi-wire";
 import { LiveSteeringChannel } from "./live-steering";
 import { agentPauseGate } from "./pause";
@@ -1277,10 +1277,20 @@ function resolveAsides(entries: AsideMessage[] | undefined): AgentMessage[] {
 			if (message) out.push(message);
 		}
 	} catch (error) {
-		discardAsides(out, toError(error));
+		discardAsides(out, discardReason(error));
 		throw error;
 	}
 	return out;
+}
+
+/** Convert a thrown value to a discard reason without throwing again. */
+function discardReason(value: unknown): Error {
+	if (value instanceof Error) return value;
+	try {
+		return new Error(String(value));
+	} catch {
+		return new Error("Non-error value thrown");
+	}
 }
 
 function discardAsides(messages: readonly AgentMessage[], error: Error): void {
@@ -1996,7 +2006,13 @@ async function runLoopBody(
 			yieldLaps.lap("steeringMs");
 			const asideMessages = signal?.aborted ? [] : resolveAsides(await config.getAsideMessages?.("stop"));
 			yieldLaps.lap("asidesMs");
-			const followUpMessages = signal?.aborted ? [] : (await config.getFollowUpMessages?.(signal)) || [];
+			let followUpMessages: AgentMessage[];
+			try {
+				followUpMessages = signal?.aborted ? [] : (await config.getFollowUpMessages?.(signal)) || [];
+			} catch (error) {
+				discardAsides(asideMessages, discardReason(error));
+				throw error;
+			}
 			yieldLaps.lap("followUpMs");
 			if (lateSteering.length > 0 || asideMessages.length > 0 || followUpMessages.length > 0) {
 				// Set as pending so the inner loop processes them before stopping.
