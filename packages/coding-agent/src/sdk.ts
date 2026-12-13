@@ -2903,9 +2903,15 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				activeToolNames.add(name);
 			}
 		};
+		// Updated by setToolUIContext once the mode installs its UI. A backend
+		// gateway declares hasUI for dialogs but cannot draw a PTY/custom view.
+		const toolUiCapabilities = { supportsCustomView: false };
 		const toolSession: ToolSession = {
 			get cwd() {
 				return sessionManager.getCwd();
+			},
+			get supportsCustomView() {
+				return toolUiCapabilities.supportsCustomView;
 			},
 			effectiveExtensionRoots: buildSessionExtensionRoots,
 			get costGate() {
@@ -5325,6 +5331,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		};
 
 		const setToolUIContext = (uiContext: ExtensionUIContext, hasUI: boolean) => {
+			toolUiCapabilities.supportsCustomView = hasUI && uiContext.supportsCustomView === true;
 			toolContextStore.setUIContext(uiContext, hasUI);
 		};
 

@@ -29,7 +29,7 @@ function setNoPty(value: string | undefined): void {
 }
 
 function interactiveContext() {
-	return { hasUI: true, ui: {} };
+	return { hasUI: true, ui: { supportsCustomView: true } };
 }
 
 describe("bash PTY selection", () => {
@@ -50,6 +50,7 @@ describe("bash PTY selection", () => {
 		setNoPty(undefined);
 
 		expect(canUseInteractiveBashPty(true, { hasUI: true, ui: { supportsCustomView: false } })).toBe(false);
+		expect(canUseInteractiveBashPty(true, { hasUI: true, ui: {} })).toBe(false);
 		expect(canUseInteractiveBashPty(true, { hasUI: true, ui: { supportsCustomView: true } })).toBe(true);
 	});
 

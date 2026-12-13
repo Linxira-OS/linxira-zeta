@@ -21,7 +21,7 @@ import { registerServeHandoffHandler, registerServeRestartHandler } from "../ser
 import { ensureAgentDirEnv } from "../server/web-gateway";
 import type { ServeIdentity } from "../server/web-gateway/identity";
 import { startZetaServer, type ZetaServerInstance } from "../server/zeta-server";
-import { backendWorkState, flushBackendSessions } from "../server/idle-state";
+import { backendWorkState, flushBackendSessions, waitForBackendIdle } from "../server/idle-state";
 import { setGatewayDraining } from "../server/web-gateway/draining";
 import * as fs from "node:fs";
 import { runHandoffSwap } from "../server/serve-handoff";
@@ -286,7 +286,22 @@ export default class Serve extends Command {
 			registerServeHandoffHandler(async request => {
 				if (handoffInFlight) return { status: "busy", reasons: ["a handoff is already in progress"] };
 				const state = backendWorkState();
-				if (!state.idle) return { status: "busy", reasons: state.reasons };
+				if (!state.idle) {
+					// A version update may wait for the current turn/dialog/subagent
+					// instead of killing it or forcing a side-by-side instance.
+					if (request.waitForIdle !== true) return { status: "busy", reasons: state.reasons };
+					handoffInFlight = true;
+					// Refuse new prompts while the existing work drains. State reads
+					// and aborts stay available, so a running turn can finish normally.
+					setGatewayDraining(true);
+					const waitMs = Math.min(Math.max(1_000, request.waitTimeoutMs ?? 30 * 60_000), 24 * 60 * 60_000);
+					const drained = await waitForBackendIdle({ timeoutMs: waitMs });
+					if (!drained.idle) {
+						handoffInFlight = false;
+						setGatewayDraining(false);
+						return { status: "busy", reasons: drained.reasons };
+					}
+				}
 				handoffInFlight = true;
 				// Stop admitting work immediately; the swap itself runs after the
 				// HTTP response has flushed.
@@ -308,6 +323,7 @@ export default class Serve extends Command {
 						});
 						if (result.status === "handed-off") process.exit(0);
 						handoffInFlight = false;
+						setGatewayDraining(false);
 					})();
 				}, 150);
 				return { status: "ready" };

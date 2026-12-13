@@ -193,13 +193,23 @@ export async function migrateBackends(options: MigrateBackendsOptions): Promise<
 /** Ask the selected backend for an idle handoff to this CLI's version. */
 export async function handoffBackend(target: BackendTargetInfo, cwd: string): Promise<ControlResult> {
 	const workState = await fetchBackendWorkState(target);
-	if (!workState) {
-		return { status: "failed", message: "Could not read the backend's work state; handoff not attempted." };
+	// A busy host is not a refusal: the replacement asks it to stop admitting
+	// new prompts and waits for the active turn/dialog/subagent to finish.
+	const outcome = await requestBackendHandoff({
+		identity: target.identity,
+		baseUrl: target.baseUrl,
+		cwd,
+		waitForIdle: true,
+	});
+	if (outcome.status === "busy") {
+		return {
+			status: "busy",
+			reasons: outcome.reasons,
+			workState: workState ?? { idle: false, reasons: outcome.reasons, liveSessions: 0, busySessions: 0 },
+		};
 	}
-	if (!workState.idle) return { status: "busy", reasons: workState.reasons, workState };
-	const outcome = await requestBackendHandoff({ identity: target.identity, baseUrl: target.baseUrl, cwd });
-	if (outcome.status === "busy") return { status: "busy", reasons: outcome.reasons, workState };
-	if (outcome.status === "unavailable") return { status: "failed", message: outcome.reason, workState };
+	if (outcome.status === "unavailable")
+		return { status: "failed", message: outcome.reason, ...(workState ? { workState } : {}) };
 	appendBackendAudit({
 		action: "handoff",
 		result: "handed-off",

@@ -68,6 +68,35 @@ export function backendWorkState(): BackendWorkState {
 	return { idle: reasons.length === 0, reasons, liveSessions, busySessions, clients };
 }
 
+/**
+ * Drain active work without interrupting it: wait until the backend reports
+ * idle, then let the caller swap the process. A timeout returns the latest
+ * blockers so the caller can refuse instead of killing a turn.
+ */
+export async function waitForBackendIdle(options: {
+	timeoutMs: number;
+	now?: () => number;
+	sleep?: (ms: number) => Promise<unknown>;
+	state?: () => BackendWorkState;
+}): Promise<{ idle: true } | { idle: false; reasons: string[] }> {
+	const state = options.state ?? backendWorkState;
+	const now = options.now ?? Date.now;
+	const sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms));
+	const deadline = now() + Math.max(0, options.timeoutMs);
+	let current = state();
+	while (!current.idle) {
+		if (now() >= deadline) {
+			return {
+				idle: false,
+				reasons: [...current.reasons, `handoff drain timed out after ${options.timeoutMs}ms`],
+			};
+		}
+		await sleep(250);
+		current = state();
+	}
+	return { idle: true };
+}
+
 /** Flush every live session transcript before stopping the process. */
 export async function flushBackendSessions(): Promise<{ flushed: number; failed: string[] }> {
 	let flushed = 0;
