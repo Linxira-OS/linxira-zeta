@@ -1,12 +1,8 @@
 ## [Unreleased]
 
+## [1.5.30] - 2026-12-14
+
 - Version follows the Zeta 1.5.30 release; no package-specific user-facing change.
-
-## [1.5.29] - 2026-12-14
-
-### Fixed
-
-- Native shell construction preserves the requested console-inheritance option; hosted one-shot shell execution uses the backend's hidden console on Windows instead of creating a ConPTY.
 
 ## [19.3.0] - 2026-11-28
 
@@ -659,6 +655,12 @@
 ### Fixed
 
 - Fixed potential crashes when updating native binaries by using safe copy strategy that avoids overwriting in-memory binaries
+
+## [1.5.29] - 2026-12-14
+
+### Fixed
+
+- Native shell construction preserves the requested console-inheritance option; hosted one-shot shell execution uses the backend's hidden console on Windows instead of creating a ConPTY.
 
 ## [1.5.28] - 2026-12-13
 
