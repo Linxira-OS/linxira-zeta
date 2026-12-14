@@ -113,7 +113,7 @@ it("names the recipient session on records of an IRC delivery another session se
 	expect(failures.map(record => record.sessionId)).toEqual(failures.map(() => recipient.sessionId));
 });
 
-it("follows a session moved off a contended file to its new id", async () => {
+it("keeps the canonical session id while moving off a contended file", async () => {
 	const { dir, logsDir } = useLogsDir();
 	const created = SessionManager.create(dir, dir);
 	await created.ensureOnDisk();
@@ -143,7 +143,8 @@ it("follows a session moved off a contended file to its new id", async () => {
 
 	await session.prompt("hello");
 
-	expect(session.sessionId).not.toBe(originalId);
+	expect(session.sessionManager.getSegmentId()).not.toBe(originalId);
+	expect(session.sessionId).toBe(originalId);
 	const probes = (await readRecords(logsDir)).filter(record => record.message === "log-context probe");
 	expect(probes.map(record => record.sessionId)).toEqual([session.sessionId]);
 });

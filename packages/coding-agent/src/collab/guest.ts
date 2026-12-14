@@ -29,7 +29,8 @@ import type { InteractiveModeContext } from "../modes/types";
 import { AgentRegistry } from "../registry/agent-registry";
 import type { AgentSessionEvent } from "../session/agent-session";
 import { fromWireEvent } from "../session/loop-end-wire";
-import type { SessionEntry } from "../session/session-entries";
+import { CURRENT_SESSION_VERSION, type SessionEntry } from "../session/session-entries";
+import { sessionIdentityHash } from "../session/session-identity";
 import { mintSessionId, SessionManager } from "../session/session-manager";
 import { FileSessionStorage } from "../session/session-storage";
 import { shouldDisableReasoning, toReasoningEffort } from "../thinking/levels";
@@ -517,10 +518,22 @@ export class CollabGuestLink {
 		this.#clearSnapshotProgressTimer();
 		if (!pending || this.#left) return;
 		const replicaPath = path.join(getConfigRootDir(), "collab", `${this.#roomId}-${this.#replicaId}.jsonl`);
-		// A child of the host's session, as a sibling move is.
+		// A child of the host's session, but a standalone local session: the
+		// replica owns its own conversation id and lease, never the host's.
+		const now = new Date().toISOString();
 		const header = {
 			...pending.header,
+			version: CURRENT_SESSION_VERSION,
 			id: this.#replicaId,
+			segmentId: this.#replicaId,
+			conversationId: this.#replicaId,
+			createdAt: now,
+			identityHash: sessionIdentityHash({
+				conversationId: this.#replicaId,
+				createdAt: now,
+				origin: pending.header.origin,
+			}),
+			timestamp: now,
 			parentSession: pending.header.id,
 			providerPromptCacheKey: SessionManager.getInheritedProviderPromptCacheKey(pending.header),
 		};
