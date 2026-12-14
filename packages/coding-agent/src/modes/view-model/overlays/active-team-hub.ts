@@ -231,6 +231,15 @@ export interface ActiveTeamHubEntry {
 	readonly repoPath?: string;
 }
 
+/** Compact dirty markers for a repository row; `+` staged, `~` unstaged, `?` untracked. */
+function repoDirtyLabel(summary: NonNullable<ActiveTeamRepoRow["summary"]>): string | undefined {
+	const parts: string[] = [];
+	if (summary.staged > 0) parts.push(`+${summary.staged}`);
+	if (summary.unstaged > 0) parts.push(`~${summary.unstaged}`);
+	if (summary.untracked > 0) parts.push(`?${summary.untracked}`);
+	return parts.length > 0 ? parts.join(" ") : undefined;
+}
+
 /** The bounded repository section: one row per target plus a cap/truncation label. */
 export function activeTeamRepoEntries(
 	repos: readonly ActiveTeamRepoRow[],
@@ -258,7 +267,12 @@ export function activeTeamRepoEntries(
 			kind: "repo",
 			label: sanitizeText(repo.name).replace(/\s+/g, " "),
 			annotation: sanitizeText(
-				[repo.kind, repo.summary ? (repo.summary.branch ?? "detached") : undefined, marker]
+				[
+					repo.kind,
+					repo.summary ? (repo.summary.branch ?? "detached") : undefined,
+					repo.summary ? repoDirtyLabel(repo.summary) : undefined,
+					marker,
+				]
 					.filter(Boolean)
 					.join(" · "),
 			).replace(/\s+/g, " "),

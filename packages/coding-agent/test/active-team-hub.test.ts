@@ -542,8 +542,8 @@ describe("active Team hub", () => {
 			const sidebar = term.screen().join("\n");
 			expect(sidebar).toContain(M.activeTeamHubReposLabel);
 			expect(sidebar).toContain("api");
-			expect(sidebar).toContain("base · main");
 			expect(sidebar).toContain("api/eng/home");
+			expect(activeTeamRepoEntries([base])[1]?.annotation).toBe("base · main · +1 ~2 ?3 · read-only");
 
 			model.select(`repo:${base.path}`);
 			term.render();
