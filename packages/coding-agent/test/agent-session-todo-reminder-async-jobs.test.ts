@@ -73,7 +73,7 @@ describe("AgentSession todo reminder async-job deferral", () => {
 	function textOnlyAssistantMessage(): AssistantMessage {
 		return {
 			role: "assistant",
-			content: [{ type: "text", text: "paused at your instruction" }],
+			content: [{ type: "text", text: "Continuing with the remaining work." }],
 			api: "anthropic-messages",
 			provider: "anthropic",
 			model: "claude-sonnet-4-5",

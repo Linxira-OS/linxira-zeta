@@ -85,7 +85,7 @@ describe("AgentSession mid-run todo reconciliation nudge", () => {
 	function textOnlyAssistant(): AssistantMessage {
 		return {
 			role: "assistant",
-			content: [{ type: "text", text: "paused for instruction" }],
+			content: [{ type: "text", text: "Continuing with the remaining work." }],
 			api: "anthropic-messages",
 			provider: "anthropic",
 			model: "claude-sonnet-4-5",
