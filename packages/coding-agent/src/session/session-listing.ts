@@ -824,8 +824,11 @@ function canonicalizeConversationRows(sessions: SessionInfo[]): SessionInfo[] {
 	const rows = sessions.map(session => ({ ...session }));
 	const bySegment = new Map<string, SessionInfo>();
 	for (const session of rows) {
-		if (session.segmentId) bySegment.set(session.segmentId, session);
-		bySegment.set(session.id, session);
+		// Continuation links name segment ids. Keep the first row for a key:
+		// canonical v4 rows share `id`, and a later segment must not replace the
+		// segment a legacy child points at.
+		const segmentId = session.segmentId ?? session.id;
+		if (!bySegment.has(segmentId)) bySegment.set(segmentId, session);
 	}
 	const canonical = new Map<SessionInfo, string>();
 	const resolve = (start: SessionInfo): string => {
@@ -837,12 +840,16 @@ function canonicalizeConversationRows(sessions: SessionInfo[]): SessionInfo[] {
 		}
 		const chain: SessionInfo[] = [];
 		let current: SessionInfo | undefined = start;
-		while (current && !current.conversationId) {
+		while (current) {
+			if (current.conversationId) break;
 			if (chain.includes(current)) break;
 			chain.push(current);
 			current = current.continuationOf ? bySegment.get(current.continuationOf) : undefined;
 		}
-		const id = current?.conversationId ?? current?.segmentId ?? current?.id ?? start.id;
+		// The root comes from the chain, not `current`: an unresolved legacy root
+		// leaves `current` undefined, while a v4 root leaves its canonical id.
+		const root = current ?? chain[chain.length - 1] ?? start;
+		const id = root.conversationId ?? root.segmentId ?? root.id;
 		for (const row of chain) {
 			row.id = id;
 			row.conversationId = id;
@@ -1099,7 +1106,26 @@ export function collapseSessionContinuations(sessions: readonly SessionInfo[]): 
 			out.push(group[0]!);
 			continue;
 		}
-		const ordered = group.toSorted((a, b) => a.modified.getTime() - b.modified.getTime());
+		// A continuation link is the segment order; file mtimes can tie when a
+		// session rotates several times within one filesystem tick. Prefer the
+		// leaf of the chain, then the newest write, then the path as a stable tie.
+		const depthOf = (session: SessionInfo): number => {
+			let depth = 0;
+			let cursor: SessionInfo | undefined = session;
+			const seen = new Set<SessionInfo>();
+			while (cursor?.continuationOf && !seen.has(cursor)) {
+				seen.add(cursor);
+				const parent = byAlias.get(cursor.continuationOf);
+				if (!parent) break;
+				depth++;
+				cursor = parent;
+			}
+			return depth;
+		};
+		const ordered = group.toSorted(
+			(a, b) =>
+				depthOf(a) - depthOf(b) || a.modified.getTime() - b.modified.getTime() || a.path.localeCompare(b.path),
+		);
 		const oldest = ordered[0]!;
 		const newest = ordered[ordered.length - 1]!;
 		const size = ordered.reduce((sum, segment) => sum + segment.size, 0);
@@ -2198,7 +2224,9 @@ export async function resolveResumableSession(
 	const localSessions = (await listSessions(localSessionDir, storage)).filter(
 		session => !isAttachReplicaPath(session.path),
 	);
-	const localMatch = localSessions.find(session => sessionMatchesResumeArg(session, sessionArg));
+	const localMatch = collapseSessionContinuations(localSessions).find(session =>
+		sessionMatchesResumeArg(session, sessionArg),
+	);
 	if (localMatch) {
 		return { session: localMatch, scope: "local" };
 	}
@@ -2216,7 +2244,9 @@ export async function resolveResumableSession(
 	}
 
 	const globalSessions = (await listAllSessions(storage)).filter(session => !isAttachReplicaPath(session.path));
-	const globalMatch = globalSessions.find(session => sessionMatchesResumeArg(session, sessionArg));
+	const globalMatch = collapseSessionContinuations(globalSessions).find(session =>
+		sessionMatchesResumeArg(session, sessionArg),
+	);
 	if (globalMatch) {
 		return { session: globalMatch, scope: "global" };
 	}
