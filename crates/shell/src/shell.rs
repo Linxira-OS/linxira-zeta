@@ -173,17 +173,13 @@ async fn requested_cwd(core: &ShellSessionCore, cwd: Option<&str>) -> Result<Opt
 
 #[derive(Clone)]
 struct ShellConfig {
-	session_env:     Option<HashMap<String, String>>,
-	snapshot_path:   Option<String>,
-	minimizer:       Option<minimizer::MinimizerConfig>,
-	filesystem:      Fs,
-	/// Externals share this process's console instead of receiving a private
-	/// pseudoconsole. A hosted backend has no UI console to draw, but it does
-	/// have a hidden one; sharing it avoids a conhost window per command.
-	inherit_console: bool,
+	session_env:   Option<HashMap<String, String>>,
+	snapshot_path: Option<String>,
+	minimizer:     Option<minimizer::MinimizerConfig>,
+	filesystem:    Fs,
 	/// The state a forked shell's session starts from ([`Shell::fork`]);
 	/// it replaces the env fallback and snapshot sourcing of a new session.
-	seed:            Option<Image>,
+	seed:          Option<Image>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -299,14 +295,18 @@ impl SessionHandles {
 }
 
 pub struct Shell {
-	session:     Arc<TokioMutex<Option<ShellSessionCore>>>,
-	abort_state: ShellAbortState,
-	config:      ShellConfig,
-	active:      ActiveSession,
+	session:         Arc<TokioMutex<Option<ShellSessionCore>>>,
+	abort_state:     ShellAbortState,
+	config:          ShellConfig,
+	active:          ActiveSession,
 	/// The shell is this process's own ([`Shell::for_process`]).
-	process:     bool,
+	process:         bool,
+	/// Externals share this process's console instead of receiving a private
+	/// pseudoconsole. A hosted backend has no UI console to draw, but it does
+	/// have a hidden one; sharing it avoids a conhost window per command.
+	inherit_console: bool,
 	/// The URL mounts of the session (`urlmap`); a fork starts with a copy.
-	mounts:      Mounts,
+	mounts:          Mounts,
 }
 
 impl Shell {
@@ -314,12 +314,11 @@ impl Shell {
 	pub fn new(options: Option<ShellOptions>) -> Self {
 		let config = match options {
 			None => ShellConfig {
-				session_env:     None,
-				snapshot_path:   None,
-				minimizer:       None,
-				filesystem:      Fs::native(),
-				inherit_console: false,
-				seed:            None,
+				session_env:   None,
+				snapshot_path: None,
+				minimizer:     None,
+				filesystem:    Fs::native(),
+				seed:          None,
 			},
 			Some(opt) => {
 				let minimizer = opt
@@ -331,12 +330,13 @@ impl Shell {
 					snapshot_path: opt.snapshot_path,
 					minimizer,
 					filesystem: opt.filesystem,
-					inherit_console: opt.inherit_console,
 					seed: None,
 				}
 			},
 		};
-		Self::with_config(config)
+		let mut shell = Self::with_config(config);
+		shell.inherit_console = inherit_console;
+		shell
 	}
 
 	/// A shell that is this process's own: a process that exists to run its
@@ -351,12 +351,11 @@ impl Shell {
 	#[must_use]
 	pub fn for_process(options: ShellOptions) -> Self {
 		let mut shell = Self::with_config(ShellConfig {
-			session_env:     options.session_env,
-			snapshot_path:   options.snapshot_path,
-			minimizer:       None,
-			filesystem:      options.filesystem,
-			inherit_console: false,
-			seed:            None,
+			session_env:   options.session_env,
+			snapshot_path: options.snapshot_path,
+			minimizer:     None,
+			filesystem:    options.filesystem,
+			seed:          None,
 		});
 		shell.process = true;
 		shell
@@ -369,6 +368,7 @@ impl Shell {
 			config,
 			active: ActiveSession::default(),
 			process: false,
+			inherit_console: false,
 			mounts: Mounts::default(),
 		}
 	}
@@ -388,6 +388,7 @@ impl Shell {
 			..self.config.clone()
 		});
 		fork.mounts = self.mounts.snapshot();
+		fork.inherit_console = self.inherit_console;
 		fork
 	}
 
@@ -442,6 +443,7 @@ impl Shell {
 			self.active.clone(),
 			self.config.clone(),
 			self.process,
+			self.inherit_console,
 			self.mounts.clone(),
 			run_config,
 			on_chunk,
@@ -516,12 +518,11 @@ pub async fn execute_shell(
 		.as_ref()
 		.map(minimizer::MinimizerConfig::from_options);
 	let config = ShellConfig {
-		session_env:     options.session_env,
-		snapshot_path:   options.snapshot_path,
-		minimizer:       minimizer.clone(),
-		filesystem:      options.filesystem,
-		inherit_console: false,
-		seed:            None,
+		session_env:   options.session_env,
+		snapshot_path: options.snapshot_path,
+		minimizer:     minimizer.clone(),
+		filesystem:    options.filesystem,
+		seed:          None,
 	};
 	let run_config = ShellRunConfig {
 		command: options.command,
@@ -560,12 +561,11 @@ pub async fn execute_shell_streams(
 	cancel_token: CancelToken,
 ) -> Result<ShellExecuteResult> {
 	let config = ShellConfig {
-		session_env:     options.session_env,
-		snapshot_path:   options.snapshot_path,
-		minimizer:       None,
-		filesystem:      options.filesystem,
-		inherit_console: false,
-		seed:            None,
+		session_env:   options.session_env,
+		snapshot_path: options.snapshot_path,
+		minimizer:     None,
+		filesystem:    options.filesystem,
+		seed:          None,
 	};
 	let run_config = ShellRunConfig {
 		command:    options.command,
@@ -666,6 +666,7 @@ async fn run_shell_session(
 	active: ActiveSession,
 	config: ShellConfig,
 	process: bool,
+	inherit_console: bool,
 	mounts: Mounts,
 	run_config: ShellRunConfig,
 	on_chunk: Option<Sender<String>>,
@@ -684,7 +685,9 @@ async fn run_shell_session(
 			let core = if let Some(core) = &mut *session_guard {
 				core
 			} else {
-				let core = create_session_as(&config, Some(&tokio_cancel), process, mounts).await?;
+				let core =
+					create_session_as(&config, Some(&tokio_cancel), process, inherit_console, mounts)
+						.await?;
 				*active.lock() = Some(SessionHandles::of(&core.session));
 				session_guard.insert(core)
 			};
@@ -1038,7 +1041,7 @@ async fn create_session_for_run(
 	config: &ShellConfig,
 	cancel_token: Option<&CancellationToken>,
 ) -> Result<ShellSessionCore> {
-	create_session_as(config, cancel_token, false, Mounts::default()).await
+	create_session_as(config, cancel_token, false, false, Mounts::default()).await
 }
 
 /// [`create_session_for_run`] with `mounts` in front of its filesystem; with
@@ -1047,6 +1050,7 @@ async fn create_session_as(
 	config: &ShellConfig,
 	cancel_token: Option<&CancellationToken>,
 	process: bool,
+	inherit_console: bool,
 	mounts: Mounts,
 ) -> Result<ShellSessionCore> {
 	let cancel = cancel_token.cloned().unwrap_or_default();
@@ -1075,7 +1079,7 @@ async fn create_session_as(
 		runtime,
 		output_decoding: None,
 	};
-	let sessions = if process || config.inherit_console {
+	let sessions = if process || inherit_console {
 		Sessions::Inherit
 	} else {
 		Sessions::Detach
