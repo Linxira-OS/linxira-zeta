@@ -1214,10 +1214,6 @@ export class BackendAttachLink {
 				(identity.pid !== this.#backendIdentity.pid ||
 					identity.version !== this.#backendIdentity.version ||
 					identity.startedAt !== this.#backendIdentity.startedAt);
-			if (identity) {
-				this.#backendIdentity = identity;
-				this.#target = { ...this.#target, backend: { ...this.#target.backend, identity } };
-			}
 			this.#reconnectAttempts = 0;
 			await this.#connectWire(this.#sessionId);
 			if (signal.aborted) return;
@@ -1242,11 +1238,18 @@ export class BackendAttachLink {
 				await this.#scheduleStateRefreshNow();
 			}
 			if (signal.aborted || this.#closed) return;
+			// Commit the generation only after the full rebuild succeeded. If the
+			// resync failed, the next reconnect must still see the replacement and
+			// retry, instead of falling back to a stale incremental refresh.
+			if (identity) {
+				this.#backendIdentity = identity;
+				this.#target = { ...this.#target, backend: { ...this.#target.backend, identity } };
+			}
 			if (this.#reconnectNoticeShown) {
 				this.#reconnectNoticeShown = false;
 				this.#ctx.showStatus(
-					replaced
-						? `Backend replaced (v${this.#backendIdentity.version}); view refreshed.`
+					replaced && identity
+						? `Backend replaced (v${identity.version}); view refreshed.`
 						: "Backend reconnected.",
 					{ dim: true },
 				);
