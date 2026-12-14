@@ -190,11 +190,7 @@ export async function resolveSessionIdentity(
 }
 
 /** Read one sibling segment header by its session id, without loading the transcript. */
-async function readSegmentHeader(
-	dir: string,
-	id: string,
-	storage: SessionStorage,
-): Promise<SessionHeader | undefined> {
+async function readSegmentHeader(dir: string, id: string, storage: SessionStorage): Promise<SessionHeader | undefined> {
 	let named: string[];
 	try {
 		named = storage.listFilesSync(dir, `*_${id}.jsonl`);

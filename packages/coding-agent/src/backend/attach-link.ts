@@ -779,9 +779,7 @@ export class BackendAttachLink {
 		const { sessions } = await this.client.listSessions();
 		const addresses = (session: BackendSessionInfo): string[] => [session.id, ...(session.aliases ?? [])];
 		const exact = sessions.find(session => addresses(session).includes(input));
-		const matches = exact
-			? [exact]
-			: sessions.filter(session => addresses(session).some(id => id.startsWith(input)));
+		const matches = exact ? [exact] : sessions.filter(session => addresses(session).some(id => id.startsWith(input)));
 		if (matches.length > 1) throw new Error(`Session prefix "${input}" is ambiguous`);
 		await this.reattach(matches[0]?.id ?? input);
 	}

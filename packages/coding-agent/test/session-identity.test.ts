@@ -158,7 +158,13 @@ describe("canonical session identity", () => {
 		const second = path.join(tempDir.path(), `${secondTimestamp.replace(/[:.]/g, "-")}_legacy-child.jsonl`);
 		writeJsonl(first, [
 			{ type: "session", version: 3, id: "legacy-parent", timestamp: firstTimestamp, cwd: tempDir.path() },
-			{ type: "message", id: "a", parentId: null, timestamp: firstTimestamp, message: { role: "user", content: "one" } },
+			{
+				type: "message",
+				id: "a",
+				parentId: null,
+				timestamp: firstTimestamp,
+				message: { role: "user", content: "one" },
+			},
 		]);
 		writeJsonl(second, [
 			{
