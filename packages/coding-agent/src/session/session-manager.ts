@@ -4698,7 +4698,11 @@ export class SessionManager {
 			segmentId: newSessionId,
 			conversationId: newSessionId,
 			createdAt: timestamp,
-			identityHash: sessionIdentityHash({ conversationId: newSessionId, createdAt: timestamp, origin: this.#origin }),
+			identityHash: sessionIdentityHash({
+				conversationId: newSessionId,
+				createdAt: timestamp,
+				origin: this.#origin,
+			}),
 			timestamp,
 			cwd: this.#cwd,
 			origin: this.#origin,
