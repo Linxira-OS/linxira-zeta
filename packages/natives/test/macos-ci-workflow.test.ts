@@ -82,26 +82,9 @@ describe("macOS CI lane stays non-publishing", () => {
 		}
 	});
 
-	test("triggers only on main native-input pushes and workflow_dispatch", () => {
+	test("is manual-only while macOS builds are paused", () => {
 		const triggers = workflow.on ?? {};
-		expect(Object.keys(triggers).sort()).toEqual(["push", "workflow_dispatch"]);
-
-		const push = triggers.push as { branches?: unknown; tags?: unknown; paths?: unknown } | undefined;
-		expect(push).toBeDefined();
-		expect(push?.branches).toEqual(["main"]);
-		expect(push).not.toHaveProperty("tags");
-
-		const paths = (push?.paths ?? []) as string[];
-		for (const required of ["crates/**", "bazel/**", "packages/natives/**", ".github/workflows/macos-ci.yml"]) {
-			expect(paths).toContain(required);
-		}
-		for (const forbidden of paths) {
-			// The lane is for code, not a docs/prose typo. A docs-only push must
-			// not spend a macOS runner minute.
-			expect(forbidden).not.toMatch(/^(?:docs|document)\//);
-			expect(forbidden).not.toMatch(/(?:^|\/)README(?:\.md)?$/);
-			expect(forbidden).not.toMatch(/\.md$/);
-		}
+		expect(Object.keys(triggers)).toEqual(["workflow_dispatch"]);
 	});
 
 	test("grants read-only repository access and uses no secrets", () => {
