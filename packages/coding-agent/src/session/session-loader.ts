@@ -23,6 +23,7 @@ import {
 } from "./blob-store";
 import { buildSessionContext } from "./session-context";
 import type { FileEntry, RawFileEntry, SessionEntry, SessionHeader } from "./session-entries";
+import { assertSessionIdentity } from "./session-identity";
 import { migrateToCurrentVersion } from "./session-migrations";
 import { isExternalizableImagePosition, isPersistenceTruncatedString } from "./session-persistence";
 import { FileSessionStorage, type SessionStorage } from "./session-storage";
@@ -517,6 +518,11 @@ export async function loadSessionFile(
 	try {
 		const statSize = storage.statSync(filePath).size;
 		const { loaded, sourceSize } = await loadWithKnownSize(filePath, storage, statSize, options);
+		// A v4 header records an integrity hash over its immutable identity
+		// inputs; a mismatch means the file was altered. Legacy headers carry
+		// none and are accepted (their canonical id is derived on open).
+		const header = loaded.entries.find(entry => entry.type === "session") as SessionHeader | undefined;
+		if (header) assertSessionIdentity(header, filePath);
 		return { ...loaded, sourceSize };
 	} catch (caught) {
 		// Windows reports ENOENT where POSIX reports ENOTDIR for a path running

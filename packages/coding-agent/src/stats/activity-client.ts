@@ -6,6 +6,7 @@ import { logger } from "@linxiraos/pi-utils";
 import { TempDir } from "@linxiraos/pi-utils/temp";
 import { workerHostEntry } from "@linxiraos/pi-utils/worker-host";
 import { CURRENT_SESSION_VERSION, type ModelUsageEntry, type SessionHeader } from "../session/session-entries";
+import { sessionIdentityHash } from "../session/session-identity";
 import {
 	STATS_ACTIVITY_WORKER_ARG,
 	type StatsActivityWorkerInbound,
@@ -119,10 +120,15 @@ export async function smokeTestStatsActivityWorker({
 	await fs.mkdir(home, { recursive: true });
 	await using temp = await TempDir.create(path.join(home, ".zeta-activity-smoke-"));
 	const timestamp = new Date().toISOString();
+	const sessionId = Bun.randomUUIDv7();
 	const header: SessionHeader = {
 		type: "session",
 		version: CURRENT_SESSION_VERSION,
-		id: Bun.randomUUIDv7(),
+		id: sessionId,
+		segmentId: sessionId,
+		conversationId: sessionId,
+		createdAt: timestamp,
+		identityHash: sessionIdentityHash({ conversationId: sessionId, createdAt: timestamp }),
 		timestamp,
 		cwd: temp.path(),
 	};

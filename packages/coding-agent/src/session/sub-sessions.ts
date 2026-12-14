@@ -13,6 +13,7 @@ import { isAdvisorTranscriptName } from "../advisor/transcript-names";
 
 import { getAgentTombstonePath } from "../registry/agent-tombstone";
 import { resolveSessionLeafId, type SessionEntry, type SessionHeader } from "./session-entries";
+import { assertSessionIdentity } from "./session-identity";
 import { loadSessionFile, parseSessionContent, type SessionLoadResult } from "./session-loader";
 
 const utf8Decoder = new TextDecoder();
@@ -117,7 +118,10 @@ export async function listSubSessionFiles(sessionFile: string, scope: SubSession
 async function loadCollectedSession(file: string): Promise<SessionLoadResult | null> {
 	if (!file.endsWith(".jsonl.gz")) return loadSessionFile(file);
 	try {
-		return parseSessionContent(utf8Decoder.decode(Bun.gunzipSync(await Bun.file(file).bytes())));
+		const loaded = parseSessionContent(utf8Decoder.decode(Bun.gunzipSync(await Bun.file(file).bytes())));
+		const header = loaded.entries.find(entry => entry.type === "session");
+		if (header) assertSessionIdentity(header, file);
+		return loaded;
 	} catch (err) {
 		// Match the plain loader when gc removes a transcript after discovery.
 		if (isEnoent(err)) return null;

@@ -440,7 +440,11 @@ describe("SessionManager.continueRecent relocation", () => {
 		});
 		try {
 			expect(followed).toEqual([sibling]);
-			expect(resumed.getSessionId()).toBe(newId);
+			// The sibling continues the same conversation: the canonical id stays
+			// the original segment's, while the file/segment id is the new one
+			// (ADR-0142). The fixture keeps the original `conversationId`.
+			expect(resumed.getSessionId()).toBe(oldId);
+			expect(resumed.getSegmentId()).toBe(newId);
 			expect(resumed.getCwd()).toBe(path.resolve(cwdB));
 			expect(JSON.stringify(resumed.getEntries())).toContain("after the move-off");
 			expect(fs.existsSync(oldFile)).toBe(true);

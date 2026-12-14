@@ -68,7 +68,7 @@ import {
 	removeRunningSession,
 	subscribeRunningSessions,
 } from "./running-sessions";
-import { cacheSessionPath, invalidateSessionListCache, resolveSessionPath } from "./sessions";
+import { cacheSessionPath, invalidateSessionListCache, resolveSessionIdByPath, resolveSessionPath } from "./sessions";
 import { SubagentSink } from "./subagents";
 import { postBackendTeamRoom, readBackendTeamHub } from "./team-hub";
 
@@ -628,6 +628,15 @@ export class AgentSessionWrapper {
 	}
 
 	#onInnerEvent(event: AgentSessionEvent): void {
+		// Compaction moves the conversation to a new segment without changing
+		// its canonical id, so the wrapper's id-keyed rekey never fires. Keep the
+		// canonical id -> current file mapping fresh instead (ADR-0142).
+		const file = this.#inner.sessionFile;
+		if (file && file !== this.sessionFile) {
+			this.sessionFile = file;
+			cacheSessionPath(this.realSessionId, file);
+			invalidateSessionListCache();
+		}
 		// Before every emit below: a goal continuation decided at this `agent_end`
 		// is claimed here, so the idle transition that follows reports the session
 		// with the pending turn already accounted for.
@@ -1789,18 +1798,19 @@ export async function handleAgentCommand(req: Request, sessionId: string): Promi
 		) {
 			return json({ error: "backend is draining; new work is not accepted" }, 503);
 		}
-		const existing = sessions.get(sessionId);
+		const filePath = await resolveSessionPath(sessionId);
+		const canonicalId = filePath ? ((await resolveSessionIdByPath(filePath)) ?? sessionId) : sessionId;
+		const existing = sessions.get(canonicalId);
 		if (existing?.isAlive()) {
 			const result = await existing.send(body, runClient);
 			return json({ success: true, data: result });
 		}
 
-		const filePath = await resolveSessionPath(sessionId);
 		if (!filePath) {
 			return json({ error: "Session not found" }, 404);
 		}
 
-		const { session } = await startRpcSession(sessionId, filePath, undefined, undefined, undefined, runClient);
+		const { session } = await startRpcSession(canonicalId, filePath, undefined, undefined, undefined, runClient);
 		const result = await session.send(body, runClient);
 		return json({ success: true, data: result });
 	} catch (error) {
@@ -1831,8 +1841,9 @@ export async function handleAgentEvents(req: Request, sessionId: string): Promis
 		if (!filePath) {
 			return new Response("Session not found", { status: 404 });
 		}
+		const canonicalId = (await resolveSessionIdByPath(filePath)) ?? sessionId;
 		try {
-			({ session } = await startRpcSession(sessionId, filePath, undefined, undefined, undefined, runClient));
+			({ session } = await startRpcSession(canonicalId, filePath, undefined, undefined, undefined, runClient));
 		} catch (error) {
 			return new Response(`Failed to start agent: ${String(error)}`, { status: 500 });
 		}

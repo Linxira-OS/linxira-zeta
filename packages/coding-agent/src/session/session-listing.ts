@@ -12,6 +12,7 @@ import { parseJsonlLenient } from "@linxiraos/pi-utils/stream";
 import { toError } from "@linxiraos/pi-utils/type-guards";
 import { EVAL_STATE_CONTEXT_TYPE } from "../eval/state";
 import { M } from "../i18n";
+import { isAttachReplicaPath } from "./attach-replica-path";
 import { parseSessionOrigin } from "./session-entries";
 import type { SessionClient } from "./session-client";
 import type { SessionOrigin } from "./session-origin";
@@ -42,7 +43,21 @@ export type SessionStatus = "complete" | "interrupted" | "aborted" | "error" | "
 
 export interface SessionInfo {
 	path: string;
+	/**
+	 * Canonical conversation id (ADR-0142). Every segment of a conversation
+	 * reports the same id; the newest segment's file is {@link path}.
+	 */
 	id: string;
+	/** Immutable conversation id; equals {@link id} after the listing canonicalizes legacy rows. */
+	conversationId?: string;
+	/** This file's segment id (`header.segmentId ?? header.id`), not the conversation id. */
+	segmentId?: string;
+	/**
+	 * Historical segment ids of this conversation (old files, previous
+	 * `continuationOf` targets). Resume/attach accepts any of them as an alias
+	 * for {@link id}. Never an attach-replica id.
+	 */
+	aliases?: string[];
 	/** Working directory where the session was started. Empty string for old sessions. */
 	cwd: string;
 	title?: string;
@@ -541,7 +556,11 @@ function extractFirstDisplayMessageFromPrefix(content: string): string | undefin
 
 interface SessionListHeader {
 	type: "session";
+	version?: number;
 	id: string;
+	conversationId?: string;
+	segmentId?: string;
+	createdAt?: string;
 	cwd?: string;
 	title?: string;
 	origin?: SessionOrigin;
@@ -562,7 +581,11 @@ function sessionListHeaderFromRecord(
 	if (record?.type !== "session" || typeof record.id !== "string") return undefined;
 	return {
 		type: "session",
+		version: typeof record.version === "number" ? record.version : undefined,
 		id: record.id,
+		conversationId: typeof record.conversationId === "string" ? record.conversationId : undefined,
+		segmentId: typeof record.segmentId === "string" ? record.segmentId : undefined,
+		createdAt: typeof record.createdAt === "string" ? record.createdAt : undefined,
 		cwd: typeof record.cwd === "string" ? record.cwd : undefined,
 		origin: parseSessionOrigin(record.origin) as unknown as SessionOrigin | undefined,
 		title:
@@ -582,6 +605,9 @@ function parseSessionListHeaderLine(line: string, titleOverride?: string | null)
 	return {
 		type: "session",
 		id,
+		conversationId: extractStringProperty(line, "conversationId"),
+		segmentId: extractStringProperty(line, "segmentId"),
+		createdAt: extractStringProperty(line, "createdAt"),
 		cwd: extractStringProperty(line, "cwd"),
 		origin: parseSessionOrigin(extractStringProperty(line, "origin")) as unknown as SessionOrigin | undefined,
 		title: titleOverride === null ? undefined : (titleOverride ?? extractStringProperty(line, "title")),
@@ -732,15 +758,23 @@ async function scanSessionFile(
 		const messageCount = Math.max(parsedMessageCount, countMessageMarkers(content));
 		const mode = withStatus ? await deriveSessionMode(file, storage, content, suffix, size) : undefined;
 		const tail = withStatus ? deriveSessionTail(suffix) : undefined;
+		// `id` is the authoritative segment id; v4 also records it as segmentId.
+		const segmentId = header.id;
 		const info: SessionInfo = {
 			path: file,
-			id: header.id,
+			// v4 headers carry the immutable conversation id; legacy rows start at
+			// their segment id and are canonicalized across the directory below.
+			id: header.conversationId ?? header.id,
+			conversationId: header.conversationId,
+			segmentId,
 			cwd: header.cwd ?? "",
 			origin: header.origin,
 			title: header.title ?? shortSummary,
 			parentSessionPath: header.parentSession,
 			continuationOf: header.continuationOf,
-			created: new Date(header.timestamp ?? ""),
+			// Conversation creation time when recorded (stable across segments);
+			// a legacy segment's own timestamp otherwise.
+			created: new Date(header.createdAt ?? header.timestamp ?? ""),
 			modified: mtime,
 			messageCount,
 			assistantTurns,
@@ -775,13 +809,68 @@ async function mapSessionFiles<T>(files: string[], visit: (file: string) => Prom
 	return results;
 }
 
+/**
+ * Give every scanned row the canonical conversation id (ADR-0142). A v4
+ * header records it; a legacy row derives it by walking `continuationOf` back
+ * to the earliest segment present in this scan. Old files are never rewritten.
+ * Also records each conversation's historical segment ids as `aliases` so a
+ * resume/attach key that names an old segment resolves to the live row.
+ */
+function canonicalizeConversationRows(sessions: SessionInfo[]): SessionInfo[] {
+	const bySegment = new Map<string, SessionInfo>();
+	for (const session of sessions) {
+		if (session.segmentId) bySegment.set(session.segmentId, session);
+		bySegment.set(session.id, session);
+	}
+	const canonical = new Map<SessionInfo, string>();
+	const resolve = (start: SessionInfo): string => {
+		const known = canonical.get(start);
+		if (known) return known;
+		if (start.conversationId) {
+			canonical.set(start, start.conversationId);
+			return start.conversationId;
+		}
+		const chain: SessionInfo[] = [];
+		let current: SessionInfo | undefined = start;
+		while (current && !current.conversationId) {
+			if (chain.includes(current)) break;
+			chain.push(current);
+			current = current.continuationOf ? bySegment.get(current.continuationOf) : undefined;
+		}
+		const id = current?.conversationId ?? current?.segmentId ?? current?.id ?? start.id;
+		for (const row of chain) {
+			row.id = id;
+			row.conversationId = id;
+			canonical.set(row, id);
+		}
+		if (current) canonical.set(current, id);
+		return id;
+	};
+	for (const session of sessions) resolve(session);
+
+	const segments = new Map<string, Set<string>>();
+	for (const session of sessions) {
+		let group = segments.get(session.id);
+		if (!group) segments.set(session.id, (group = new Set()));
+		if (session.segmentId) group.add(session.segmentId);
+		if (session.continuationOf) group.add(session.continuationOf);
+	}
+	for (const session of sessions) {
+		const group = segments.get(session.id);
+		if (!group) continue;
+		const aliases = [...group].filter(id => id !== session.id);
+		if (aliases.length > 0) session.aliases = aliases;
+	}
+	return sessions;
+}
+
 async function collectSessionsFromFiles(
 	files: string[],
 	storage: SessionStorage,
 	withStatus: boolean,
 ): Promise<SessionInfo[]> {
 	const sessions = await mapSessionFiles(files, file => scanSessionFile(file, storage, withStatus));
-	return sessions.filter(session => session !== undefined).sort(compareNewestFirst);
+	return canonicalizeConversationRows(sessions.filter(session => session !== undefined)).sort(compareNewestFirst);
 }
 
 /** Newest `modified` first; ties break on `created`, then path, so every listing orders alike. */
@@ -971,24 +1060,33 @@ export function isEmptySession(session: SessionInfo): boolean {
  */
 export function collapseSessionContinuations(sessions: readonly SessionInfo[]): SessionInfo[] {
 	if (sessions.length === 0) return [];
-	const byId = new Map(sessions.map(session => [session.id, session]));
-	const rootOf = (session: SessionInfo): string => {
+	// A canonical conversation id groups every segment (v4 rows all carry it);
+	// legacy rows without a canonical pass group by walking `continuationOf`.
+	const byAlias = new Map<string, SessionInfo>();
+	for (const session of sessions) {
+		byAlias.set(session.id, session);
+		if (session.segmentId) byAlias.set(session.segmentId, session);
+		for (const alias of session.aliases ?? []) byAlias.set(alias, session);
+	}
+	const keyOf = (session: SessionInfo): string => {
+		if (session.conversationId) return session.conversationId;
+		// Legacy fallback for callers that pass raw scans (no canonicalization).
 		let root = session;
 		const seen = new Set<string>([session.id]);
 		while (root.continuationOf) {
-			const parent = byId.get(root.continuationOf);
+			const parent = byAlias.get(root.continuationOf);
 			if (!parent || seen.has(parent.id)) break;
 			seen.add(parent.id);
 			root = parent;
 		}
-		return root.id;
+		return root.segmentId ?? root.id;
 	};
 	const groups = new Map<string, SessionInfo[]>();
 	for (const session of sessions) {
-		const root = rootOf(session);
-		const group = groups.get(root);
+		const key = keyOf(session);
+		const group = groups.get(key);
 		if (group) group.push(session);
-		else groups.set(root, [session]);
+		else groups.set(key, [session]);
 	}
 	const out: SessionInfo[] = [];
 	for (const group of groups.values()) {
@@ -1000,7 +1098,16 @@ export function collapseSessionContinuations(sessions: readonly SessionInfo[]): 
 		const oldest = ordered[0]!;
 		const newest = ordered[ordered.length - 1]!;
 		const size = ordered.reduce((sum, segment) => sum + segment.size, 0);
+		// Turns are per file; the conversation row reports the whole
+		// conversation, while the newest segment supplies mode/model/status/title.
+		const messageCount = ordered.reduce((sum, segment) => sum + segment.messageCount, 0);
+		const assistantTurns = ordered.some(segment => segment.assistantTurns !== undefined)
+			? ordered.reduce((sum, segment) => sum + (segment.assistantTurns ?? 0), 0)
+			: undefined;
 		const allMessagesText = [...new Set(ordered.map(segment => segment.allMessagesText).filter(Boolean))].join(" ");
+		const aliases = [
+			...new Set(ordered.flatMap(segment => [segment.segmentId, ...(segment.aliases ?? [])]).filter(Boolean)),
+		].filter((id): id is string => id !== undefined && id !== newest.id);
 		out.push({
 			...newest,
 			// A continuation is not a deliberate fork; do not surface its
@@ -1010,17 +1117,28 @@ export function collapseSessionContinuations(sessions: readonly SessionInfo[]): 
 			firstMessage: oldest.firstMessage,
 			created: oldest.created,
 			size,
+			messageCount,
+			...(assistantTurns === undefined ? {} : { assistantTurns }),
 			allMessagesText,
 			continuationCount: ordered.length - 1,
+			...(aliases.length > 0 ? { aliases } : {}),
 		});
 	}
 	return out.sort(compareNewestFirst);
 }
-
 /** Picker-facing view of a session list: foreign sessions and unpinned empties dropped, rotations collapsed. */
 function filterSessionsForPicker(sessions: SessionInfo[], pinnedIds: ReadonlySet<string>): SessionInfo[] {
 	return collapseSessionContinuations(
-		sessions.filter(session => !isForeignSession(session) && (pinnedIds.has(session.id) || !isEmptySession(session))),
+		sessions.filter(
+			session =>
+				!isForeignSession(session) &&
+				// A replica is a recovery mirror, not a resumable conversation.
+				!isAttachReplicaPath(session.path) &&
+				(pinnedIds.has(session.id) ||
+					(session.segmentId !== undefined && pinnedIds.has(session.segmentId)) ||
+					(session.aliases?.some(alias => pinnedIds.has(alias)) ?? false) ||
+					!isEmptySession(session)),
+		),
 	);
 }
 
@@ -1164,7 +1282,13 @@ function indexScannedTitles(sessions: readonly SessionInfo[], indexed: ReadonlyM
 		// Indexed titles become picker rows without a header read.
 		if (isForeignSession(session)) continue;
 		const title = sanitizeSessionName(session.title);
-		if (title && indexed.get(session.id) !== title) changed.set(session.id, title);
+		if (!title) continue;
+		if (indexed.get(session.id) !== title) changed.set(session.id, title);
+		// The fast picker row is keyed by the generated file name (segment id),
+		// so keep the current segment alias indexed as well.
+		if (session.segmentId && session.segmentId !== session.id && indexed.get(session.segmentId) !== title) {
+			changed.set(session.segmentId, title);
+		}
 	}
 	recordSessionTitles(changed);
 }
@@ -1379,14 +1503,17 @@ export async function findSessionContinuation(
 	const named = parseSessionFileName(target);
 	const replaced =
 		named !== undefined &&
-		(start ? options.matchedByFileName === true && start.id !== named.id : storage.existsSync(target));
+		(start
+			? options.matchedByFileName === true && (start.segmentId ?? start.id) !== named.id
+			: storage.existsSync(target));
 	let rootId: string;
 	let since: number;
 	if (replaced) {
 		rootId = named.id;
 		since = named.createdAt;
 	} else if (start) {
-		rootId = start.id;
+		// Continuation links name the file/segment id, never the conversation id.
+		rootId = start.segmentId ?? start.id;
 		since = start.created.getTime();
 	} else {
 		return undefined;
@@ -1400,7 +1527,7 @@ export async function findSessionContinuation(
 	const copies = replaced || !start ? [...children] : [start];
 	const seen = new Set([target, ...copies.map(copy => copy.path)]);
 	for (let i = 0; i < copies.length; i++) {
-		const next = continuations.get(copies[i].id);
+		const next = continuations.get(copies[i].segmentId ?? copies[i].id);
 		if (!next) continue;
 		const { id: newestTurn } = await activityOf(copies[i]);
 		for (const copy of next) {
@@ -1456,9 +1583,20 @@ export async function resolveResumeTarget(
 	options: ResolveResumableSessionOptions = {},
 ): Promise<ResumeTarget | undefined> {
 	const match = await resolveResumableSession(sessionArg, cwd, sessionDir, new FileSessionStorage(), options);
+	const ownIds = match
+		? [
+				match.session.id,
+				match.session.conversationId,
+				match.session.segmentId,
+				...((match.session.aliases ?? []) as string[]),
+			]
+		: [];
+	const matchedByIdentity = ownIds.some(
+		id => id !== undefined && id.toLowerCase().startsWith(sessionArg.toLowerCase()),
+	);
 	const continuation = match
 		? await findSessionContinuation(match.session.path, undefined, {
-				matchedByFileName: !match.session.id.toLowerCase().startsWith(sessionArg.toLowerCase()),
+				matchedByFileName: !matchedByIdentity,
 			})
 		: await findUnlistedSessionContinuation(sessionArg, cwd, sessionDir, options);
 	const session = continuation?.session ?? match?.session;
@@ -1529,7 +1667,7 @@ export async function findRecentSessionContinuation(
 		root = parent;
 	}
 	const continuations = await continuationsAfter(root.path, root.created.getTime(), storage);
-	if (root === picked && !continuations.has(root.id)) return undefined;
+	if (root === picked && !continuations.has(root.segmentId ?? root.id)) return undefined;
 	const activityOf = activityReader(storage);
 	const copies = [root];
 	const seen = new Set([root.path]);
@@ -1537,7 +1675,7 @@ export async function findRecentSessionContinuation(
 	const remaining: SessionInfo[] = [];
 	for (let i = 0; i < copies.length; i++) {
 		const copy = copies[i];
-		const children = (continuations.get(copy.id) ?? []).filter(child => !seen.has(child.path));
+		const children = (continuations.get(copy.segmentId ?? copy.id) ?? []).filter(child => !seen.has(child.path));
 		for (const child of children) {
 			seen.add(child.path);
 			parentOf.set(child.path, copy);
@@ -1592,9 +1730,11 @@ async function findSessionInDirectory(
 ): Promise<SessionInfo | undefined> {
 	const [namedFile] = storage.listFilesSync(dir, `*_${id}.jsonl`);
 	const named = namedFile ? await scanSessionFile(path.resolve(namedFile), storage, false) : undefined;
-	if (named?.id === id) return named;
+	if (named && (named.segmentId ?? named.id) === id) return named;
 	const otherNames = storage.listFilesSync(dir, "*.jsonl").filter(file => !parseSessionFileName(file));
-	return (await collectSessionsFromFiles(otherNames, storage, false)).find(session => session.id === id);
+	return (await collectSessionsFromFiles(otherNames, storage, false)).find(
+		session => (session.segmentId ?? session.id) === id || session.id === id,
+	);
 }
 
 /**
@@ -1989,7 +2129,10 @@ export async function getRecentSessions(
 		const info = await scanSessionFile(file, storage, true, stat);
 		if (!info || isForeignSession(info) || isEmptySession(info)) continue;
 		const title = sanitizeSessionName(info.title);
-		if (useIndex && title && info.id) recordSessionTitle(info.id, title);
+		if (useIndex && title && info.id) {
+			recordSessionTitle(info.id, title);
+			if (info.segmentId && info.segmentId !== info.id) recordSessionTitle(info.segmentId, title);
+		}
 		recent.push({ path: file, name: sessionDisplayName(info), timeAgo: formatTimeAgo(info.modified) });
 	}
 	return recent;
@@ -1997,10 +2140,11 @@ export async function getRecentSessions(
 
 function sessionMatchesResumeArg(session: SessionInfo, sessionArg: string): boolean {
 	const normalizedArg = sessionArg.toLowerCase();
-	const normalizedId = session.id.toLowerCase();
-	if (normalizedId.startsWith(normalizedArg)) {
-		return true;
-	}
+	const matches = (id: string | undefined): boolean => id !== undefined && id.toLowerCase().startsWith(normalizedArg);
+	if (matches(session.id) || matches(session.conversationId) || matches(session.segmentId)) return true;
+	// A historical segment id (old file, previous continuation target) is an
+	// accepted alias for the conversation; the current segment is opened.
+	if (session.aliases?.some(matches) || matches(session.continuationOf)) return true;
 
 	const fileName = path.basename(session.path, ".jsonl").toLowerCase();
 	if (fileName.startsWith(normalizedArg)) {
@@ -2036,15 +2180,19 @@ export async function resolveResumableSession(
 	const storage = isSessionStorage(storageOrOptions) ? storageOrOptions : new FileSessionStorage();
 	const resolvedOptions = isSessionStorage(storageOrOptions) ? options : storageOrOptions;
 	const localSessionDir = sessionDir ?? (await computeDefaultSessionDirAsync(cwd, storage));
-	const localSessions = await listSessions(localSessionDir, storage);
+	// An attach replica is a local recovery mirror, not a resumable
+	// conversation: its id must never resolve like a session id (ADR-0142).
+	const localSessions = (await listSessions(localSessionDir, storage)).filter(
+		session => !isAttachReplicaPath(session.path),
+	);
 	const localMatch = localSessions.find(session => sessionMatchesResumeArg(session, sessionArg));
 	if (localMatch) {
 		return { session: localMatch, scope: "local" };
 	}
 	// Explicitly naming a session opens another client's (`origin`-stamped)
 	// session too; the filtered listings above only keep it out of pickers.
-	const localForeign = (await listSessionsReadOnly(localSessionDir, storage)).find(session =>
-		sessionMatchesResumeArg(session, sessionArg),
+	const localForeign = (await listSessionsReadOnly(localSessionDir, storage)).find(
+		session => !isAttachReplicaPath(session.path) && sessionMatchesResumeArg(session, sessionArg),
 	);
 	if (localForeign) {
 		return { session: localForeign, scope: "local" };
@@ -2054,14 +2202,14 @@ export async function resolveResumableSession(
 		return undefined;
 	}
 
-	const globalSessions = await listAllSessions(storage);
+	const globalSessions = (await listAllSessions(storage)).filter(session => !isAttachReplicaPath(session.path));
 	const globalMatch = globalSessions.find(session => sessionMatchesResumeArg(session, sessionArg));
 	if (globalMatch) {
 		return { session: globalMatch, scope: "global" };
 	}
 
-	const globalForeign = (await listAllSessionsReadOnly(storage)).find(session =>
-		sessionMatchesResumeArg(session, sessionArg),
+	const globalForeign = (await listAllSessionsReadOnly(storage)).find(
+		session => !isAttachReplicaPath(session.path) && sessionMatchesResumeArg(session, sessionArg),
 	);
 	if (!globalForeign) {
 		return undefined;

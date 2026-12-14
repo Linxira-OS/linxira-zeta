@@ -568,9 +568,12 @@ describe("SessionManager cross-process rewrite freshness", () => {
 			expect(laterArtifactId).not.toBe(artifactId);
 			const laterArtifactPath = laterArtifactId && (await ours.getArtifactPath(laterArtifactId));
 			expect(laterArtifactPath && (await Bun.file(laterArtifactPath).text())).toBe("output after the move");
-			// The sibling is a new session pointing back, so one id never names two files.
-			const movedSessionId = ours.getSessionId();
+			// The sibling is a new segment pointing back to the previous segment;
+			// the canonical conversation id is preserved across the move even
+			// though one id never names two files (ADR-0142).
+			const movedSessionId = ours.getSegmentId();
 			expect(movedSessionId).not.toBe(ownedSessionId);
+			expect(ours.getSessionId()).toBe(ownedSessionId);
 			expect(path.basename(sibling)).toEndWith(`_${movedSessionId}.jsonl`);
 			await ours.close();
 
@@ -582,7 +585,8 @@ describe("SessionManager cross-process rewrite freshness", () => {
 				...firstTurns,
 				...ourTurnsAfter,
 			]);
-			expect(reopened.getSessionId()).toBe(movedSessionId);
+			expect(reopened.getSessionId()).toBe(ownedSessionId);
+			expect(reopened.getSegmentId()).toBe(movedSessionId);
 			expect(reopened.getHeader()?.parentSession).toBe(ownedSessionId);
 			await reopened.close();
 		},
