@@ -39,6 +39,21 @@ the console program.
    backend-hosted service therefore runs on pipes instead of a ConPTY with no
    surface, which is the service-path counterpart of the bash `pty` gate.
 
+## 2026-12-14 amendment: hosted embedded-shell externals
+
+The first implementation reused `Sessions::Inherit` for a hosted shell's
+embedded bash. That is the upstream standalone-process layout: it expects a
+visible terminal. On a detach-spawned Windows backend it let Git, `cmd.exe`,
+and Git Bash children attach to a hidden/console-less host; Windows could then
+allocate a visible console host for those console programs. PowerShell happened
+not to reproduce it, which made the failure look executable-specific.
+
+Backend embedded shells now use the Zeta-owned `Sessions::InheritHidden`
+layout (Windows `CREATE_NO_WINDOW` per external, same session layout on Unix).
+A real process shell (`Sessions::Inherit`) keeps the visible terminal and PTY
+behavior. This is intentionally a Zeta extension over upstream, whose
+`Sessions::Inherit` remains the standalone case only.
+
 ## Consequences
 
 - Backend `bash pty: true` degrades to the embedded shell; the attached TUI

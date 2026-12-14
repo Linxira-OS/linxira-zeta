@@ -175,6 +175,10 @@ pub enum Sessions {
 	/// job), so an interactive shell with `MONITOR` set runs every job in
 	/// its own group while its other externals stay in the shell's.
 	Inherit,
+	/// A hosted shell's externals share a hidden console instead of the
+	/// visible terminal. On Windows this is `CREATE_NO_WINDOW` per external;
+	/// on Unix it has `Inherit`'s session layout.
+	InheritHidden,
 }
 
 /// A process still alive in a group, session or job the spawner created.

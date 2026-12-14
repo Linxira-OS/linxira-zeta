@@ -1089,8 +1089,14 @@ async fn create_session_as(
 		runtime,
 		output_decoding: None,
 	};
-	let sessions = if process || (cfg!(windows) && inherit_console) {
+	let sessions = if process {
 		Sessions::Inherit
+	} else if cfg!(windows) && inherit_console {
+		// A hosted backend has no visible terminal. `Inherit` would make
+		// Windows attach Git/CMD children to its hidden console, which can
+		// allocate a visible console host; hidden mode gives every external
+		// its own `CREATE_NO_WINDOW` console instead.
+		Sessions::InheritHidden
 	} else {
 		Sessions::Detach
 	};

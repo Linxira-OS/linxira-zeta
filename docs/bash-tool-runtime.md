@@ -115,6 +115,8 @@ Before the local PTY/non-PTY choice, a foreground (`async: false`) call can rout
 
 Print mode and non-UI RPC/tool contexts cannot use the local interactive overlay. Named services have their own broker-owned PTY and do not require a TUI.
 
+A backend-hosted embedded shell is hidden: on Windows its externals use `CREATE_NO_WINDOW` so Git/CMD/Git Bash cannot allocate a visible console window. This is not PTY routing; `pty` remains unsupported without a custom view.
+
 ## Managed service execution
 
 A nonblank `name` routes to `startService()` before finite-command timeout, async, terminal, or output-sink selection.

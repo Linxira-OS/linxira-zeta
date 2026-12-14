@@ -369,7 +369,7 @@ impl Job {
 				return Ok(());
 			},
 			JobConsole::Private(pty) => return pty.interrupt(),
-			JobConsole::Own => return Err(io::ErrorKind::Unsupported.into()),
+			JobConsole::Own | JobConsole::Hidden => return Err(io::ErrorKind::Unsupported.into()),
 		}
 		let roots = self.roots.lock().clone();
 		let mut result = Ok(());
@@ -449,6 +449,10 @@ enum JobConsole {
 	/// A hidden console of the job's own: released (`nohup`) externals under
 	/// `Sessions::Detach`, which outlive the shell and its host process.
 	Own,
+	/// A hidden console shared by a hosted shell's externals: the backend has
+	/// no visible terminal to inherit, so every external gets
+	/// `CREATE_NO_WINDOW` rather than Windows allocating a visible console.
+	Hidden,
 }
 
 impl JobConsole {
@@ -456,6 +460,8 @@ impl JobConsole {
 		match (sessions, released) {
 			(Sessions::Detach, false) => Self::Private(Pty::new()),
 			(Sessions::Detach, true) => Self::Own,
+			(Sessions::InheritHidden, true) => Self::Own,
+			(Sessions::InheritHidden, false) => Self::Hidden,
 			_ => Self::Shared,
 		}
 	}
@@ -1047,7 +1053,7 @@ fn create(
 	// the console from under it.
 	let attached = match &job.con {
 		JobConsole::Private(pty) => Some(pty.attach()?),
-		JobConsole::Shared | JobConsole::Own => None,
+		JobConsole::Shared | JobConsole::Own | JobConsole::Hidden => None,
 	};
 	let mut attrs = Attributes::new(&list, attached.as_ref().map(|c| c.hpc))?;
 	let mut si = STARTUPINFOEXW::default();
@@ -1064,7 +1070,7 @@ fn create(
 		JobConsole::Shared => shared_console_flags(has_console(), own_group),
 		// Ctrl-C reaches every process of the pseudoconsole.
 		JobConsole::Private(_) => 0,
-		JobConsole::Own => CREATE_NO_WINDOW,
+		JobConsole::Own | JobConsole::Hidden => shared_console_flags(false, own_group),
 	};
 	let flags =
 		CREATE_SUSPENDED | console | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT;
