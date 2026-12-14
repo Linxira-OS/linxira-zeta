@@ -7,6 +7,7 @@
 - 会话现在有不可变的 canonical id：压缩或争用文件产生的新 segment 共用同一会话；恢复、attach、列表和历史 id alias 都解析到当前文件（ADR-0142）。
 - Team Git 仓库列表显示 staged/unstaged/untracked 紧凑标记；基础仓库保持只读，worktree 可操作。
 - Windows 上由 GUI backend 启动的 hosted shell 不再弹出可见 console。
+- 修复压缩后的 v4 会话被误判为「另一个 zetacode 进程正在运行」而无法 resume：租约按文件 segment id 检查，不再用 canonical conversation id。
 
 ## [1.5.29] - 2026-12-14
 

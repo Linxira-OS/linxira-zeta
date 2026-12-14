@@ -1,6 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { FileSessionStorage, isSessionLeaseHeld } from "@linxiraos/zeta/session/session-storage";
+import {
+	FileSessionStorage,
+	isSessionLeaseHeld,
+	localResumeLeaseRefusal,
+} from "@linxiraos/zeta/session/session-storage";
 import { TempDir } from "@linxiraos/pi-utils";
 
 const SESSION_STORAGE_MODULE = path.join(import.meta.dir, "../../src/session/session-storage.ts");
@@ -122,6 +126,31 @@ describe("session lease probe", () => {
 		expect(sawHeld).toBeGreaterThan(0);
 		expect(probes).toBeGreaterThan(sawHeld);
 	}, 60_000);
+
+	it("resumes a v4 conversation through its segment lease, not its canonical id", async () => {
+		using tempDir = TempDir.createSync("@omp-lease-v4-");
+		const segmentId = uniqueId("segment");
+		const conversationId = uniqueId("conversation");
+		const sessionPath = tempDir.join("rotated.jsonl");
+		await Bun.write(
+			sessionPath,
+			`${JSON.stringify({
+				type: "session",
+				version: 4,
+				id: segmentId,
+				segmentId,
+				conversationId,
+				timestamp: new Date().toISOString(),
+				createdAt: new Date().toISOString(),
+				cwd: tempDir.path(),
+			})}\n`,
+		);
+
+		expect(localResumeLeaseRefusal(conversationId, sessionPath, null)).toBeUndefined();
+		const release = new FileSessionStorage().claimSession(segmentId, sessionPath);
+		expect(release).not.toBeNull();
+		release?.();
+	});
 
 	it("`zetacode session lease --json` lists held ids and treats free and garbage ids as not held", async () => {
 		using tempDir = TempDir.createSync("@omp-lease-cli-");
