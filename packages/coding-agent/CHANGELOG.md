@@ -7,6 +7,7 @@
 ### Changed
 
 - Team Git rows show compact staged/unstaged/untracked markers beside the checkout kind and branch; base repositories remain read-only and worktrees actionable.
+- The start card now presents the update line as an interactive row: hovering paints a quiet band and clicking installs the offered version through the existing auto-update worker; without an offer it stays a static version label.
 
 ### Fixed
 
