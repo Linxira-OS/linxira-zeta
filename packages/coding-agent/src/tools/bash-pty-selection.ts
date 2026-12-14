@@ -24,5 +24,6 @@ export function canUseInteractiveBashPty(pty: boolean, ctx: BashPtyContext | und
  * console window (ADR 0137).
  */
 export function serviceUsesPty(pty: boolean | undefined, ctx: BashPtyContext | undefined): boolean {
+	if ($env.PI_NO_PTY === "1") return false;
 	return pty ?? canUseInteractiveBashPty(true, ctx);
 }

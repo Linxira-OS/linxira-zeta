@@ -186,7 +186,7 @@ import { copyToClipboard, readTextFromClipboard } from "../utils/clipboard";
 import type { EventBus } from "../utils/event-bus";
 import { getEditorCommand, openInEditor } from "../utils/external-editor";
 
-import { resumeCommand } from "../utils/resume-command";
+import { attachCommand, resumeCommand } from "../utils/resume-command";
 import { messageHasDisplayableThinking } from "../session/transcript/thinking-display";
 import type { TokenRateMeter } from "../utils/token-rate";
 import {
@@ -7637,12 +7637,18 @@ export class InteractiveMode implements InteractiveModeContext {
 			process.stderr.write(`${chalk.yellow(message)}\n`);
 		}
 
-		// Print resumption hint only if the session was actually materialized to
-		// durable storage — `--resume <id>` fails on a never-written file (see
-		// #resumableSessionId).
+		// A backend-owned session is addressed by its backend id, not the local
+		// attach replica's id: `--resume <replica-id>` would look for a journal
+		// that is not in the session store. Capture the owner before teardown.
+		const attachedSessionId = this.backendAttach?.sessionId;
 		const sessionId = this.#resumableSessionId();
-		if (sessionId) {
+		if (attachedSessionId) {
 			// Command on its own line so triple-click selects just the command (#11001).
+			process.stderr.write(
+				`\n${chalk.dim("Attach to this session with")}\n${chalk.dim(attachCommand(attachedSessionId))}\n`,
+			);
+		} else if (sessionId) {
+			// Print only for a journal actually materialized to durable storage.
 			process.stderr.write(`\n${chalk.dim("Resume this session with")}\n${chalk.dim(resumeCommand(sessionId))}\n`);
 		}
 

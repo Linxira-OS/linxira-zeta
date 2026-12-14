@@ -1481,7 +1481,7 @@ export function normalizeContinueSessionArgs(parsed: Args, rawArgs?: readonly st
 	parsed.messages.splice(messageIndex, 1);
 }
 const SESSION_NOT_FOUND_HINT =
-	"Run `zetacode --resume` without an argument to pick from recent sessions, or `zetacode --attach-session <id>` when a running backend owns the session.";
+	"Run `zeta --resume` without an argument to pick from recent sessions, or `zetacode --attach-session <id>` when a running backend owns the session.";
 
 function validateSessionPersistenceArgs(parsed: Pick<Args, "continue" | "noSession" | "resume">): void {
 	if (!parsed.noSession) return;
