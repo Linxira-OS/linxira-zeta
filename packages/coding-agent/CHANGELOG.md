@@ -1,5 +1,17 @@
 ## [Unreleased]
 
+### Added
+
+- A conversation now has an immutable canonical id shared by every compaction or contested-file segment; resume, attach, listings and aliases resolve historical segment ids to the live file (ADR-0142).
+
+### Changed
+
+- Team Git rows show compact staged/unstaged/untracked markers beside the checkout kind and branch; base repositories remain read-only and worktrees actionable.
+
+### Fixed
+
+- Hosted embedded shells on Windows no longer create a visible console when launched from a GUI-hosted backend.
+
 ## [1.5.29] - 2026-12-14
 
 ### Fixed
