@@ -21,6 +21,7 @@ describe("backend catch-up", () => {
 			[oldIdle.identity.pid, { idle: true, reasons: [], liveSessions: 0, busySessions: 0 }],
 		]);
 		const migrated: BackendTargetInfo[][] = [];
+		let migrateOptions: { waitForIdle?: boolean; allowRestart?: boolean } | undefined;
 		const idle = await migrateIdleBackendsOnce({
 			cwd: "/work",
 			version: "1.5.29",
@@ -28,12 +29,15 @@ describe("backend catch-up", () => {
 			workState: async entry => work.get(entry.identity.pid) ?? null,
 			migrate: async options => {
 				migrated.push([...(options.targets ?? [])]);
+				migrateOptions = options;
 				return [];
 			},
 		});
 		expect(idle.map(entry => entry.identity.pid)).toEqual([11]);
 		expect(migrated).toHaveLength(1);
 		expect(migrated[0]?.map(entry => entry.identity.pid)).toEqual([11]);
+		expect(migrateOptions?.waitForIdle).toBe(false);
+		expect(migrateOptions?.allowRestart).toBe(false);
 	});
 
 	it("does nothing when every default host is current", async () => {

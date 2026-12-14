@@ -2341,6 +2341,8 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			const seed = await this.#sessionSeed(sessionId, hostCwd, signal);
 			// Only a readiness wait can outlast a steer; without `ready` the start
 			// returns once the process spawns.
+			const servicePty = serviceUsesPty(pty, ctx);
+			if (pty === true && !servicePty) pendingNotices.push("[pty unavailable; ran without]");
 			const service = await startService(
 				this.session,
 				{
@@ -2350,7 +2352,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 					// A supervised service is headless unless the caller asked for a
 					// PTY or this process has a surface to draw one. A backend-hosted
 					// service has none; a ConPTY there can flash a console window.
-					pty: serviceUsesPty(pty, ctx),
+					pty: servicePty,
 					ready,
 					notify: notifySource,
 					env: { ...seed.env, ...sessionEnv },

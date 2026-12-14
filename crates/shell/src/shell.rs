@@ -263,15 +263,17 @@ pub struct ShellRunResult {
 
 #[derive(Debug, Clone, Default)]
 pub struct ShellExecuteOptions {
-	pub command:       String,
-	pub cwd:           Option<String>,
-	pub env:           Option<HashMap<String, String>>,
-	pub session_env:   Option<HashMap<String, String>>,
-	pub timeout_ms:    Option<u32>,
-	pub snapshot_path: Option<String>,
-	pub minimizer:     Option<minimizer::MinimizerOptions>,
+	pub command:         String,
+	pub cwd:             Option<String>,
+	pub env:             Option<HashMap<String, String>>,
+	pub session_env:     Option<HashMap<String, String>>,
+	pub timeout_ms:      Option<u32>,
+	pub snapshot_path:   Option<String>,
+	pub minimizer:       Option<minimizer::MinimizerOptions>,
 	/// Filesystem backing the command (native by default).
-	pub filesystem:    Fs,
+	pub filesystem:      Fs,
+	/// Share this process's console in one-shot runs (Windows only).
+	pub inherit_console: bool,
 }
 
 pub type ShellExecuteResult = ShellRunResult;
@@ -312,6 +314,7 @@ pub struct Shell {
 impl Shell {
 	#[must_use]
 	pub fn new(options: Option<ShellOptions>) -> Self {
+		let inherit_console = options.as_ref().is_some_and(|opt| opt.inherit_console);
 		let config = match options {
 			None => ShellConfig {
 				session_env:   None,
@@ -517,6 +520,7 @@ pub async fn execute_shell(
 		.minimizer
 		.as_ref()
 		.map(minimizer::MinimizerConfig::from_options);
+	let inherit_console = options.inherit_console;
 	let config = ShellConfig {
 		session_env:   options.session_env,
 		snapshot_path: options.snapshot_path,
@@ -535,7 +539,7 @@ pub async fn execute_shell(
 		speech: None,
 		commands: None,
 	};
-	run_shell_oneshot(config, run_config, on_chunk, cancel_token).await
+	run_shell_oneshot(config, run_config, on_chunk, cancel_token, inherit_console).await
 }
 
 /// Optional per-stream raw byte sinks for [`execute_shell_streams`].
@@ -560,6 +564,7 @@ pub async fn execute_shell_streams(
 	streams: StreamSinks,
 	cancel_token: CancelToken,
 ) -> Result<ShellExecuteResult> {
+	let inherit_console = options.inherit_console;
 	let config = ShellConfig {
 		session_env:   options.session_env,
 		snapshot_path: options.snapshot_path,
@@ -578,7 +583,7 @@ pub async fn execute_shell_streams(
 		speech:     None,
 		commands:   None,
 	};
-	run_shell_oneshot_streams(config, run_config, streams, cancel_token).await
+	run_shell_oneshot_streams(config, run_config, streams, cancel_token, inherit_console).await
 }
 
 /// How long a cancelled run waits for its task to wind down before aborting
@@ -745,13 +750,15 @@ async fn run_shell_oneshot(
 	run_config: ShellRunConfig,
 	on_chunk: Option<Sender<String>>,
 	ct: CancelToken,
+	inherit_console: bool,
 ) -> Result<ShellExecuteResult> {
 	let tokio_cancel = CancellationToken::new();
 	let mut task = tokio::spawn({
 		let tokio_cancel = tokio_cancel.clone();
 		async move {
 			// The session ends with this task: its background jobs end with it.
-			let mut session = create_session_for_run(&config, Some(&tokio_cancel)).await?;
+			let mut session =
+				create_session_for_run(&config, Some(&tokio_cancel), inherit_console).await?;
 			run_shell_command(&mut session, &run_config, on_chunk, tokio_cancel).await
 		}
 	});
@@ -779,12 +786,14 @@ async fn run_shell_oneshot_streams(
 	run_config: ShellRunConfig,
 	streams: StreamSinks,
 	ct: CancelToken,
+	inherit_console: bool,
 ) -> Result<ShellExecuteResult> {
 	let tokio_cancel = CancellationToken::new();
 	let mut task = tokio::spawn({
 		let tokio_cancel = tokio_cancel.clone();
 		async move {
-			let mut session = create_session_for_run(&config, Some(&tokio_cancel)).await?;
+			let mut session =
+				create_session_for_run(&config, Some(&tokio_cancel), inherit_console).await?;
 			run_shell_command_streams(&mut session, &run_config, streams, tokio_cancel).await
 		}
 	});
@@ -940,7 +949,7 @@ fn merge_path_values(_existing: &str, incoming: &str) -> String {
 
 #[cfg(test)]
 async fn create_session(config: &ShellConfig) -> Result<ShellSessionCore> {
-	create_session_for_run(config, None).await
+	create_session_for_run(config, None, false).await
 }
 
 /// Copies the host environment into `vars` (the shell's starting
@@ -1040,8 +1049,9 @@ fn initial_cwd() -> BString {
 async fn create_session_for_run(
 	config: &ShellConfig,
 	cancel_token: Option<&CancellationToken>,
+	inherit_console: bool,
 ) -> Result<ShellSessionCore> {
-	create_session_as(config, cancel_token, false, false, Mounts::default()).await
+	create_session_as(config, cancel_token, false, inherit_console, Mounts::default()).await
 }
 
 /// [`create_session_for_run`] with `mounts` in front of its filesystem; with
@@ -1079,7 +1089,7 @@ async fn create_session_as(
 		runtime,
 		output_decoding: None,
 	};
-	let sessions = if process || inherit_console {
+	let sessions = if process || (cfg!(windows) && inherit_console) {
 		Sessions::Inherit
 	} else {
 		Sessions::Detach

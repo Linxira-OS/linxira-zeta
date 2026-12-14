@@ -898,16 +898,25 @@ export async function executeBash(command: string, options?: BashExecutorOptions
 	const sessionEnv = options?.gitGuard
 		? { ...shellEnv, PI_GIT_GUARD: "1", PI_GIT_GUARD_OVNFS: options.ovnfs ?? "" }
 		: shellEnv;
+	const inheritConsole = process.platform === "win32" && $env.ZETA_HOSTED_SHELL === "1";
 	const shellOptions = {
 		sessionEnv,
 		snapshotPath: snapshotPath ?? undefined,
 		minimizer,
-		// A backend sets PI_NO_PTY (it has no drawable PTY). Share its hidden
-		// console instead of giving every external its own ConPTY, whose
-		// conhost can flash a visible window on Windows.
-		inheritConsole: process.platform === "win32" && $env.PI_NO_PTY === "1",
+		// Only a hosted backend shares its hidden console. `PI_NO_PTY` is a
+		// user-facing PTY kill-switch and must not select console inheritance
+		// for a standalone TUI.
+		inheritConsole,
 	};
-	const sessionKey = buildSessionKey(shell, prefix, snapshotPath, sessionEnv, options?.sessionKey, minimizer);
+	const sessionKey = buildSessionKey(
+		shell,
+		prefix,
+		snapshotPath,
+		sessionEnv,
+		options?.sessionKey,
+		minimizer,
+		inheritConsole,
+	);
 
 	// A persistent Shell runs one command at a time (the native session is a
 	// mutex-guarded queue and `abort()` kills every in-flight run on it). When
@@ -923,7 +932,15 @@ export async function executeBash(command: string, options?: BashExecutorOptions
 			options?.seedSessionKey === undefined
 				? undefined
 				: shellSessions.get(
-						buildSessionKey(shell, prefix, snapshotPath, sessionEnv, options.seedSessionKey, minimizer),
+						buildSessionKey(
+							shell,
+							prefix,
+							snapshotPath,
+							sessionEnv,
+							options.seedSessionKey,
+							minimizer,
+							inheritConsole,
+						),
 					);
 		shellSession = seed?.fork() ?? new Shell(shellOptions);
 		shellSessions.set(sessionKey, shellSession);
@@ -1172,12 +1189,19 @@ function buildSessionKey(
 	env: Record<string, string>,
 	agentSessionKey?: string,
 	minimizer?: MinimizerOptions,
+	inheritConsole = false,
 ): string {
 	const entries = Object.entries(env);
 	entries.sort(([a], [b]) => a.localeCompare(b));
 	const envSerialized = entries.map(([key, value]) => `${key}=${value}`).join("\n");
 	const minimizerSerialized = minimizer ? JSON.stringify(minimizer) : "";
-	return [agentSessionKey ?? "", shell, prefix ?? "", snapshotPath ?? "", envSerialized, minimizerSerialized].join(
-		"\n",
-	);
+	return [
+		agentSessionKey ?? "",
+		shell,
+		prefix ?? "",
+		snapshotPath ?? "",
+		envSerialized,
+		minimizerSerialized,
+		inheritConsole ? "host-console" : "detached",
+	].join("\n");
 }

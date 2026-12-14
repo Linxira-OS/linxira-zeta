@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Fixed
+
+- Attached TUIs wait for the backend subagent roster snapshot before the first frame, and a replacement backend rebuilds the replica before its identity is committed; subagent rows, model/queue state and the TODO HUD no longer disappear after a reconnect or resync.
+- `/todo expand` and `/todo collapse` now stay in the attached client instead of being refused by the backend.
+- Background backend catch-up no longer waits on a busy old host or restarts it; it retries on the next idle sweep.
+- Hosted one-shot shell commands share the backend's hidden console on Windows, matching persistent shell behavior and avoiding a ConPTY flash.
+
 ## [1.5.28] - 2026-12-13
 
 ### Fixed

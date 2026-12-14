@@ -447,5 +447,5 @@ async function startOwnedTarget(
 			`The isolated backend reports version ${identity.version}; this CLI is ${VERSION}.`,
 		);
 	}
-	return { ...intent, backend: { baseUrl, identity } };
+	return { ...intent, own: true, backend: { baseUrl, identity } };
 }

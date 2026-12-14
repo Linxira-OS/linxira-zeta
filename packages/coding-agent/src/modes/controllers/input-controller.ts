@@ -88,6 +88,7 @@ import { formatQueueShorthand, parseQueueShorthand, splitQueuedMessages } from "
 import {
 	backendAttachRefusalHint,
 	backendAttachTeamMode,
+	backendAttachTodoHudAction,
 	isBackendAttachLocalCommand,
 	isBackendAttachRefusedCommand,
 	isBackendAttachTuiOnlyBuiltin,
@@ -1919,6 +1920,15 @@ export class InputController {
 						}
 						this.ctx.composer.clearDraft();
 						backendAttach.sendBtw(question);
+						return;
+					}
+					// `/todo expand|collapse` only changes the local HUD. The backend
+					// ACP handler explicitly refuses these, so forwarding them makes
+					// attached TODO display diverge from standalone.
+					const todoHudAction = backendAttachTodoHudAction(text);
+					if (todoHudAction) {
+						this.ctx.composer.clearDraft();
+						this.ctx.setTodoExpanded(todoHudAction === "expand");
 						return;
 					}
 					if (!text.trim() && !images) return;
