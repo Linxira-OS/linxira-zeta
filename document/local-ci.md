@@ -75,8 +75,9 @@ release path to verify.
   bridge verification is deferred to the upstream self-hosted Xcode 27 runner
   (the stock image lacks Swift 6.4 + the macOS 27 SDK), so neither is a red
   condition in this lane.
-- **Trigger:** `main` push paths that touch native/Bazel/Rust/desktop inputs,
-  plus `workflow_dispatch`. Docs-only pushes never run it.
+- **Trigger:** `workflow_dispatch` only. Automatic `main` push triggers were
+  disabled on 2026-12-14 because recurring Darwin drawing/toolchain failures
+  spent macOS runner minutes without blocking the Linux-first product.
 - **Non-publishing rule:** `contents: read` only; no repository secrets, no
   tag/release trigger, no Developer ID signing, no notarization, no brew, no
   npm publish, no GitHub Release. Its `macos-ci-*` artifacts are CI diagnostics

@@ -32,43 +32,11 @@ name: macOS native CI (non-publishing)
 # (its save-needed output); an entry saved on a tag or branch is readable only
 # by that ref while still counting against the shared quota.
 
+# Owner decision 2026-12-14: automatic macOS builds are disabled. The lane
+# repeatedly spent macOS runner minutes on Darwin drawing/toolchain failures
+# that do not block the Linux-first product. Keep the file for an explicit
+# manual diagnostic run; no push, schedule, tag, or PR triggers.
 on:
-   push:
-      branches: [main]
-      paths:
-         # Native/Rust inputs: the addon graph and every workspace crate it
-         # links. Keep in sync with the bazel-cache key inputs.
-         - "crates/**"
-         - "bazel/**"
-         - "BUILD.bazel"
-         - "MODULE.bazel"
-         - "MODULE.bazel.lock"
-         - ".bazelrc"
-         - ".bazelignore"
-         - ".bazelversion"
-         - "Cargo.toml"
-         - "Cargo.lock"
-         - "rust-toolchain.toml"
-         - "rustfmt.toml"
-         # Native/desktop TypeScript and its build glue.
-         - "packages/natives/**"
-         - "packages/coding-agent/src/tools/computer/**"
-         - "packages/coding-agent/src/cli.ts"
-         - "packages/coding-agent/scripts/**"
-         - "scripts/bazel-natives.ts"
-         - "scripts/host-detect.ts"
-         - "scripts/stamp-native-version.ts"
-         - "scripts/ci-release-build-binaries.ts"
-         - "scripts/check-release-artifact.ts"
-         # Root dependency state changes both the addon build and the CLI.
-         - "package.json"
-         - "bun.lock"
-         - "bunfig.toml"
-         # Editing this lane or its composite actions must exercise them.
-         - ".github/workflows/macos-ci.yml"
-         - ".github/actions/bazel-cache/**"
-         - ".github/actions/bazel-natives/**"
-         - ".github/actions/bun-install/**"
    workflow_dispatch:
 
 # Dedicated group: this lane never shares ci.yml's branch/release group, so a
