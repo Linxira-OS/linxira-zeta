@@ -11,6 +11,7 @@
 ### Fixed
 
 - Hosted embedded shells on Windows no longer create a visible console when launched from a GUI-hosted backend.
+- Resuming a compacted v4 conversation now probes the file/segment lease instead of the canonical conversation id, so a valid local resume is not falsely rejected as another zetacode process.
 
 ## [1.5.29] - 2026-12-14
 

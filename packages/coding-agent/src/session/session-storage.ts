@@ -681,9 +681,13 @@ export function localResumeLeaseRefusal(
 	currentFile: string | null,
 ): string | undefined {
 	if (currentFile === sessionPath) return undefined;
+	// The lease names the file/segment id, not the canonical conversation id
+	// (ADR-0142). Resolve the on-disk header id before claiming; a v4 header's
+	// canonical id and its segment id legitimately differ after compaction.
+	const segmentId = readSessionHeaderIdSync(sessionPath) ?? sessionId;
 	// Claiming is reentrant for this process's own lease, so a session this
 	// process just wrote (a switch target) is allowed; a foreign owner is not.
-	const release = new FileSessionStorage().claimSession(sessionId, sessionPath);
+	const release = new FileSessionStorage().claimSession(segmentId, sessionPath);
 	if (release) {
 		release();
 		return undefined;
