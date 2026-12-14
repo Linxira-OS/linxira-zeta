@@ -9,6 +9,8 @@
 - 起始页的版本/更新行改为可交互：悬停显示灰色底，点击通过现有 auto-update worker 安装新版本；无更新时保持普通版本标签。
 - Windows 上由 GUI backend 启动的 hosted shell 不再弹出可见 console。
 - 修复压缩后的 v4 会话被误判为「另一个 zetacode 进程正在运行」而无法 resume：租约按文件 segment id 检查，不再用 canonical conversation id。
+- Computer use 默认仍走内置跨平台后端；启用后模型会询问一次是否改用可选的 DeepSeek Harness CUA（`dsh --profile cua-mcp`）或上游 Cua Driver MCP（`cua-driver mcp`），不会自动安装或切换。
+- 模型目录识别 DeepSeek V4.1 Flash 1214 的带日期 checkpoint（Factory Droid、Cline Pass、Cursor、OpenCode Go、CommandCode）；DeepSeek 第一方 API 继续使用 `deepseek-flash`，不伪造官方日期 id。
 
 ## [1.5.29] - 2026-12-14
 

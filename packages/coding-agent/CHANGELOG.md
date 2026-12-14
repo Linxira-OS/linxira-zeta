@@ -9,6 +9,11 @@
 - Team Git rows show compact staged/unstaged/untracked markers beside the checkout kind and branch; base repositories remain read-only and worktrees actionable.
 - The start card now presents the update line as an interactive row: hovering paints a quiet band and clicking installs the offered version through the existing auto-update worker; without an offer it stays a static version label.
 
+### Changed
+
+- Computer use asks once after it is enabled whether the user wants the optional DeepSeek Harness CUA MCP or upstream Cua Driver MCP; native remains the default and nothing is installed or switched automatically.
+- The model catalog recognizes DeepSeek V4.1 Flash 1214 dated checkpoints on Factory Droid, Cline Pass, Cursor, OpenCode Go, and CommandCode; DeepSeek's first-party API continues to use `deepseek-flash`.
+
 ### Fixed
 
 - Hosted embedded shells on Windows no longer create a visible console when launched from a GUI-hosted backend.
