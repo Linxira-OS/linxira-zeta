@@ -280,6 +280,24 @@ export class BackendClient {
 		return response;
 	}
 
+	/** The serving process's identity, or null when the port is not a healthy Zeta host. */
+	async serverIdentity(signal?: AbortSignal): Promise<ServeIdentity | null> {
+		try {
+			const response = await this.fetchImpl(`${this.baseUrl}/api/server/identity`, {
+				headers: { accept: "application/json" },
+				signal: signal ?? AbortSignal.timeout(2_000),
+			});
+			if (!response.ok) return null;
+			const body = (await response.json()) as Partial<ServeIdentity> | null;
+			if (!body || body.app !== "zeta" || typeof body.version !== "string" || typeof body.pid !== "number") {
+				return null;
+			}
+			return body as ServeIdentity;
+		} catch {
+			return null;
+		}
+	}
+
 	/**
 	 * Ask the serve process that owns this gateway to restart itself.
 	 * `accepted: false` means the listener was started by a library/embed (or

@@ -317,14 +317,18 @@ function harness(options: { state?: StateSnapshot; messages?: AgentMessage[] } =
 		eventController: { dispatchSessionEvent: async () => {} },
 	};
 
+	let backendIdentity = {
+		app: "zeta",
+		version: "0.0.0-test",
+		pid: 1,
+		startedAt: new Date().toISOString(),
+	};
+
 	const target = {
 		backend: {
 			baseUrl: "http://127.0.0.1:1",
 			identity: {
-				app: "zeta",
-				version: "0.0.0-test",
-				pid: 1,
-				startedAt: new Date().toISOString(),
+				...backendIdentity,
 				webUrl: "http://127.0.0.1:1",
 				gatewayUrl: "http://127.0.0.1:1",
 			},
@@ -337,6 +341,7 @@ function harness(options: { state?: StateSnapshot; messages?: AgentMessage[] } =
 	// The link owns a real client; replacing its transport methods is the test
 	// seam for the gateway HTTP/SSE surface (no local server needed).
 	const client = link.client as unknown as Record<string, unknown>;
+	client.serverIdentity = async () => backendIdentity;
 	const feeds: Feed[] = [];
 	let stateRequests = 0;
 	client.resolveSession = async () => ({ sessionId: "backend-session" });
@@ -425,6 +430,9 @@ function harness(options: { state?: StateSnapshot; messages?: AgentMessage[] } =
 		stageModel(provider: string, id: string) {
 			staleModel = { provider, id };
 			staleModelLoaded = false;
+		},
+		setBackendIdentity(next: typeof backendIdentity) {
+			backendIdentity = next;
 		},
 		emitLocal(event: { type: string }) {
 			localListener?.(event);
@@ -672,6 +680,28 @@ describe("backend attach state", () => {
 		expect(h.statuses.indexOf("Backend connection lost; reconnecting…")).toBeLessThan(
 			h.statuses.indexOf("Backend reconnected."),
 		);
+
+		await h.link.detach();
+	});
+
+	it("full-resyncs and clears history when the serving process was replaced", async () => {
+		const h = harness();
+		await h.link.join();
+		const replaysBefore = h.renderReplays.length;
+		h.setBackendIdentity({
+			app: "zeta",
+			pid: 2,
+			version: "0.0.0-next",
+			startedAt: new Date(Date.now() + 1_000).toISOString(),
+		});
+		const replaced = h.waitForStatus(/Backend replaced \(v0\.0\.0-next\); view refreshed\./);
+
+		h.feeds.at(-1)!.fail(new Error("handoff replaced the serving process"));
+		await replaced;
+
+		expect(h.renderReplays.length).toBeGreaterThan(replaysBefore);
+		expect(h.renderReplays.at(-1)).toEqual({ clearTerminalHistory: true });
+		expect(h.statuses.some(status => status.includes("Backend replaced"))).toBe(true);
 
 		await h.link.detach();
 	});
