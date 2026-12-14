@@ -3308,7 +3308,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		baseTools.push("tracking_update");
 		// Team messaging rides the durable local room log: the lead and workers
 		// exchange task/review events there instead of a second transcript.
-		for (const name of ["local_room_read", "local_room_post", "local_room_reply"]) {
+		for (const name of ["local_room_read", "local_room_post", "local_room_reply", "local_room_forward"]) {
 			if (this.hasBuiltInTool(name)) baseTools.push(name);
 		}
 		if (this.hasBuiltInTool("im_control")) baseTools.push("im_control");

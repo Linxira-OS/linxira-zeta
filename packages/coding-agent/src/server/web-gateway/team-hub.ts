@@ -15,7 +15,7 @@ import type { ActiveTeamHubSnapshot } from "../../modes/view-model/overlays/acti
 import { AgentRegistry, MAIN_AGENT_ID } from "../../registry/agent-registry";
 import { VibeSessionRegistry, type VibeOwnerScope } from "../../vibe/runtime";
 import { projectActiveTeamHub } from "../../vibe/team-hub-data";
-import { isActiveTeamScope, post, snapshot } from "../../vibe/team-rooms";
+import { ensureLeader, isActiveTeamScope, post, snapshot } from "../../vibe/team-rooms";
 
 /** The `AgentSession` surface the Team Hub needs; tests use a plain stub. */
 export interface TeamHubSession {
@@ -56,6 +56,11 @@ export function readBackendTeamHub(session: TeamHubSession): BackendTeamHubRead 
 	if (session.getTeamModeState()?.enabled !== true) return { active: false, reason: "not-in-team-mode" };
 	const scope = ownerScope(session);
 	if (scope === undefined || !isActiveTeamScope(scope)) return { active: false, reason: "no-active-team" };
+	try {
+		ensureLeader(scope);
+	} catch {
+		// The snapshot below still exposes the existing rooms; the next Hub read retries.
+	}
 	const rooms = snapshot(scope, { limit: 100 });
 	return {
 		active: true,
@@ -67,7 +72,7 @@ export function readBackendTeamHub(session: TeamHubSession): BackendTeamHubRead 
 export async function postBackendTeamRoom(
 	session: TeamHubSession,
 	body: string,
-	room: "team" | "mains",
+	room: "team" | "mains" | "leader",
 	targets?: readonly string[],
 ): Promise<{ readonly seq: number }> {
 	if (session.getTeamModeState()?.enabled !== true) {

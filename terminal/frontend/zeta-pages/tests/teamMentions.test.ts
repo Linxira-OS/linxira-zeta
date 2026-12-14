@@ -106,6 +106,8 @@ const graph: TeamGraphReadModel = {
 		{ edgeId: "r-nested", kind: "room", from: "nested", to: "room-team" },
 		{ edgeId: "m-owner", kind: "room", from: "owner", to: "room-mains" },
 		{ edgeId: "m-peer", kind: "room", from: "peer", to: "room-mains" },
+		{ edgeId: "l-owner", kind: "room", from: "owner", to: "room-leader" },
+		{ edgeId: "l-peer", kind: "room", from: "peer", to: "room-leader" },
 	],
 };
 
@@ -129,6 +131,16 @@ const mainsRoom: TeamRoomNode = {
 	memberCount: 2,
 };
 
+const leaderRoom: TeamRoomNode = {
+	...base,
+	nodeId: "room-leader",
+	kind: "db-room",
+	displayName: "#Leader",
+	objectId: "leader_a",
+	roomKind: "leader",
+	memberCount: 2,
+};
+
 describe("browser Team room member completion", () => {
 	test("lists the main and direct workers only", () => {
 		const members = teamRoomMentionMembers(graph, teamRoom);
@@ -139,6 +151,7 @@ describe("browser Team room member completion", () => {
 		]);
 		expect(members.map(member => member.agentId)).not.toContain("Nested");
 		expect(teamRoomMentionMembers(graph, mainsRoom).map(member => member.agentId)).toEqual(["Main", "Peer"]);
+		expect(teamRoomMentionMembers(graph, leaderRoom).map(member => member.agentId)).toEqual(["Main", "Peer"]);
 	});
 
 	test("filters by label and durable id", () => {
@@ -165,6 +178,11 @@ describe("browser Team room member completion", () => {
 			roomId: "team_a",
 			body: "hello",
 			targets: ["Main", "WorkerA"],
+		});
+		expect(teamRoomPostInput(leaderRoom, "hello", ["Main", "Peer"])).toEqual({
+			roomId: "leader_a",
+			body: "hello",
+			targets: ["Main", "Peer"],
 		});
 	});
 });

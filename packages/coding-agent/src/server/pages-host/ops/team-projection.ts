@@ -188,7 +188,7 @@ export function projectTeamGraph(facts: TeamGraphFacts, query: TeamGraphQuery): 
 				const memberNodeId = idFor(member.agentId);
 				if (!projectedIds.has(memberNodeId)) {
 					const peer = mainById.get(member.agentId);
-					if (room.room !== "mains") continue;
+					if (room.room !== "mains" && room.room !== "leader") continue;
 					nodes.push({
 						...base,
 						nodeId: memberNodeId,

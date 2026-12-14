@@ -114,6 +114,9 @@ export function activeTeamWorkspaceKey(model: ActiveTeamHubModel, key: KeyEvent,
 		case "m":
 			model.showRoom("mains");
 			return true;
+		case "l":
+			if (model.snapshot?.rooms.some(room => room.room === "leader")) model.showRoom("leader");
+			return true;
 		case "s":
 			model.beginCompose();
 			return true;

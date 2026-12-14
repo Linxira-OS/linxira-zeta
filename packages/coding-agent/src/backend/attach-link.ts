@@ -754,7 +754,7 @@ export class BackendAttachLink {
 	/** Post into the backend session's active Team room as its captured owner. */
 	async postTeamRoom(
 		body: string,
-		room: "team" | "mains",
+		room: "team" | "mains" | "leader",
 		targets?: readonly string[],
 	): Promise<{ readonly seq: number }> {
 		const result = await this.client.send(

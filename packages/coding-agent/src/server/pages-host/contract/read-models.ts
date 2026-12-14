@@ -335,7 +335,7 @@ export interface TeamRoomNode extends TeamGraphNodeBase {
 	readonly kind: "db-room";
 	/** Opaque room id, never a path. */
 	readonly objectId?: string;
-	readonly roomKind?: "team" | "mains";
+	readonly roomKind?: "team" | "mains" | "leader";
 	readonly memberCount?: number;
 	readonly lastSeq?: number;
 	readonly events?: ReadonlyArray<{

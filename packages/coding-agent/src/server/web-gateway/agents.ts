@@ -119,7 +119,7 @@ export type AgentCommand =
 	| { type: "continue" }
 	| { type: "get_state" }
 	| { type: "get_team_hub" }
-	| { type: "post_team_room"; body: string; room: "team" | "mains"; targets?: string[] }
+	| { type: "post_team_room"; body: string; room: "team" | "mains" | "leader"; targets?: string[] }
 	| { type: "set_model"; provider: string; modelId: string }
 	| { type: "fork"; entryId: string }
 	| { type: "navigate_tree"; entryId: string }
@@ -937,8 +937,8 @@ export class AgentSessionWrapper {
 			case "get_team_hub":
 				return readBackendTeamHub(this.#inner);
 			case "post_team_room":
-				if (command.room !== "team" && command.room !== "mains") {
-					throw new Error('room must be "team" or "mains"');
+				if (command.room !== "team" && command.room !== "mains" && command.room !== "leader") {
+					throw new Error('room must be "team", "mains", or "leader"');
 				}
 				if (typeof command.body !== "string") throw new Error("body must be a string");
 				if (
@@ -1858,12 +1858,25 @@ export async function handleAgentEvents(req: Request, sessionId: string): Promis
 
 	const stream = new ReadableStream({
 		start(controller) {
+			// A drain/restart closes the stream while an event callback can still
+			// be in flight. Treat a closed controller as a dropped SSE frame, not
+			// an unhandled rejection that can take down the backend replacement.
+			let closed = false;
+			let cleaned = false;
+			const send = (bytes: Uint8Array): void => {
+				if (closed) return;
+				try {
+					controller.enqueue(bytes);
+				} catch {
+					closed = true;
+				}
+			};
 			const encode = (data: unknown) => {
-				controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(data)}\n\n`));
+				send(new TextEncoder().encode(`data: ${JSON.stringify(data)}\n\n`));
 			};
 			const encodeSeq = (data: { seq?: number } & Record<string, unknown>) => {
 				const seq = data.seq;
-				controller.enqueue(
+				send(
 					new TextEncoder().encode(`${seq !== undefined ? `id: ${seq}\n` : ""}data: ${JSON.stringify(data)}\n\n`),
 				);
 			};
@@ -1886,17 +1899,20 @@ export async function handleAgentEvents(req: Request, sessionId: string): Promis
 			});
 
 			const heartbeat = setInterval(() => {
-				try {
-					controller.enqueue(new TextEncoder().encode(":\n\n"));
-				} catch {
-					// controller already closed
-				}
+				send(new TextEncoder().encode(":\n\n"));
 			}, 30_000);
 
 			const cleanup = () => {
+				if (cleaned) return;
+				cleaned = true;
+				closed = true;
 				clearInterval(heartbeat);
 				unsubscribe();
-				controller.close();
+				try {
+					controller.close();
+				} catch {
+					// already closed by the peer
+				}
 			};
 			req.signal?.addEventListener("abort", cleanup);
 		},

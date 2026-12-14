@@ -693,8 +693,8 @@ export interface Messages {
 	resumeWorkspaceCountFmt: string; // %d workspaces
 	resumeFullPathsWorkspaceHint: string; // Full paths matter outside this workspace
 	ssModel: string; // Model
-	ssRotationsFmt: string; // %d rotations
-	ssRotations: string; // Rotations
+	ssRotationsFmt: string; // %d transcript segments
+	ssRotations: string; // Transcript segments
 	ssMode: string; // Mode
 	ssModeNormal: string; // Normal
 	ssModeVibe: string; // Vibe

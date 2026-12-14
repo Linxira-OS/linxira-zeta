@@ -518,15 +518,19 @@ interface SessionBranch {
 }
 
 /** Active branch of the transcript, before any windowing. */
-function sessionBranch(entries: RuntimeSessionEntry[], leafId: string | null | undefined): SessionBranch {
+function sessionBranch(
+	entries: RuntimeSessionEntry[],
+	leafId: string | null | undefined,
+	compactionCount?: number,
+): SessionBranch {
 	const webEntries = entries as unknown as SessionEntry[];
 	const byId = new Map<string, SessionEntry>();
 	for (const entry of webEntries) byId.set(entry.id, entry);
 	const pathEntries = buildSessionPath(webEntries, leafId, byId);
 	const contextEntries = buildContextEntries(pathEntries);
 	const { thinkingLevel, model } = sessionSettingsFromPath(pathEntries);
-	const compactionCount = pathEntries.reduce((count, entry) => count + Number(entry.type === "compaction"), 0);
-	return { contextEntries, thinkingLevel, model, compactionCount };
+	const count = compactionCount ?? pathEntries.reduce((sum, entry) => sum + Number(entry.type === "compaction"), 0);
+	return { contextEntries, thinkingLevel, model, compactionCount: count };
 }
 
 function projectContextWindow(
@@ -596,8 +600,9 @@ export function buildWebSessionContext(
 	entries: RuntimeSessionEntry[],
 	leafId: string | null | undefined,
 	options: { deferThinking?: boolean; deferToolResultImages?: boolean } = {},
+	compactionCount?: number,
 ): SessionContext {
-	const branch = sessionBranch(entries, leafId);
+	const branch = sessionBranch(entries, leafId, compactionCount);
 	return projectContextWindow(branch, options, 0, branch.contextEntries.length);
 }
 
@@ -865,7 +870,7 @@ export async function handleGetSession(req: Request, sessionId: string): Promise
 				}
 				limit = parsed;
 			}
-			const branch = sessionBranch(entries, leafId);
+			const branch = sessionBranch(entries, leafId, sm.getCompactionCount());
 			// A cursor names the entry its window boundary addressed. Appending keeps
 			// that entry where it was; compaction and branch switches move it, which
 			// is exactly when the boundary would address different messages.
@@ -931,7 +936,7 @@ export async function handleGetSession(req: Request, sessionId: string): Promise
 		}
 
 		const tree = projectTreeForResponse(sm.getTree() as unknown as SessionTreeNode[]);
-		const context = buildWebSessionContext(entries, leafId, projection);
+		const context = buildWebSessionContext(entries, leafId, projection, sm.getCompactionCount());
 
 		const header = sm.getHeader();
 		let modified = header?.timestamp ?? new Date().toISOString();
@@ -1288,7 +1293,12 @@ export async function handleSessionContext(req: Request, sessionId: string): Pro
 		const deferToolResultImages = url.searchParams.has("deferMedia");
 
 		const sm = await openSessionManager(filePath);
-		const context = buildWebSessionContext(sm.getEntries(), leafId, { deferThinking, deferToolResultImages });
+		const context = buildWebSessionContext(
+			sm.getEntries(),
+			leafId,
+			{ deferThinking, deferToolResultImages },
+			sm.getCompactionCount(),
+		);
 
 		return json({ context });
 	} catch (error) {

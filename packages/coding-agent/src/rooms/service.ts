@@ -81,6 +81,18 @@ export interface PostMessageOptions {
 	mode?: string;
 	mentions?: readonly string[];
 	replyTo?: number;
+	metadata?: Readonly<Record<string, unknown>>;
+}
+
+export interface ForwardMessageOptions {
+	/** Existing event to relay; its room may belong to another repository. */
+	sourceRoomId: string;
+	sourceSeq: number;
+	/** Destination room; the forwarding agent must be a member. */
+	roomId: string;
+	actor: RoomActor;
+	/** Optional note placed before the quoted source event. */
+	note?: string;
 }
 
 export interface PostMessageResult {
@@ -240,6 +252,7 @@ export class RoomService {
 			body,
 			...(options.replyTo === undefined ? {} : { replyTo: options.replyTo }),
 			mentions,
+			...(options.metadata === undefined ? {} : { metadata: options.metadata }),
 		};
 		let event = this.log.appendEvent(input);
 
@@ -261,6 +274,46 @@ export class RoomService {
 			return { event, round, targets };
 		}
 		return { event, targets: [] };
+	}
+
+	/**
+	 * Relay one durable event into another room with immutable provenance. The
+	 * source and target may live under different repository roots in the same
+	 * local room database; no repository files or session transcripts are read.
+	 * The forwarding agent must belong to the destination room, and Team rooms
+	 * stay owner-scoped: relay into them through their Team API, never here.
+	 */
+	forwardMessage(options: ForwardMessageOptions): PostMessageResult {
+		const target = this.getRoom(options.roomId);
+		if (isTeamRoomId(target.id)) throw new RoomError("Forward Team messages through the owner-scoped Team room API");
+		const member = this.log.getMember(target.id, options.actor.id);
+		if (!member) throw new RoomError(`Agent "${options.actor.id}" is not a member of this room`);
+		const source = this.getRoom(options.sourceRoomId);
+		if (!Number.isSafeInteger(options.sourceSeq) || options.sourceSeq < 1) {
+			throw new RoomError("Forward source sequence must be a positive integer");
+		}
+		const sourceEvent = this.log.getEvent(source.id, options.sourceSeq);
+		if (!sourceEvent) throw new RoomError(`Unknown event #${options.sourceSeq} in room "${source.name}"`);
+		const note = options.note?.trim();
+		const provenance = `[forwarded from ${source.name} #${sourceEvent.seq} by ${sourceEvent.actor.name}]`;
+		const body = `${note ? `${note}\n\n` : ""}${provenance}\n${sourceEvent.body}`;
+		return this.postMessage({
+			roomId: target.id,
+			body,
+			actor: { kind: "agent", id: member.memberId, name: member.displayName },
+			metadata: {
+				forwardedFrom: {
+					roomId: source.id,
+					roomName: source.name,
+					...(source.repoRoot ? { repoRoot: source.repoRoot } : {}),
+					seq: sourceEvent.seq,
+					eventId: sourceEvent.eventId,
+					actorId: sourceEvent.actor.id,
+					actorName: sourceEvent.actor.name,
+					sentAt: sourceEvent.sentAt,
+				},
+			},
+		});
 	}
 
 	/**

@@ -9,6 +9,7 @@ import { createBlockSplitHorizontally } from "@/store/global";
 import type { TermWrap } from "../termwrap";
 import { AmbientTank } from "./ambient";
 import { activeAmbientSurface, AMBIENT_SESSION_ROLE, evaluateAmbientEligibility } from "./ambient-eligibility";
+import { WelcomeArt } from "./welcome";
 import type { TspHost, TspHostNode, TspHostSnapshot, TspSurfaceSnapshot } from "./host";
 import type { TspDocument, TspNode, TspSurfaceEvent } from "./render-types";
 import { TspSurface } from "./renderer";
@@ -44,6 +45,12 @@ export function useTspHostSnapshot(host: TspHost | null | undefined): TspHostSna
 	);
 }
 
+/** Hidden easter egg: `?welcome=aquarium` swaps the glyph backdrop for the tank. */
+function welcomeIsAquarium(): boolean {
+	if (typeof window === "undefined") return false;
+	return new URLSearchParams(window.location.search).get("welcome") === "aquarium";
+}
+
 /** Mount the pages owned by the terminal block. Keep the conversation mounted during navigation. */
 export function TspSurfaceMount({ termWrap, focused, transparency }: { termWrap: TermWrap | null; focused: boolean; transparency?: number }) {
 	const { t } = useI18n();
@@ -59,7 +66,8 @@ export function TspSurfaceMount({ termWrap, focused, transparency }: { termWrap:
 	const tabs = surfaces.filter(surface => surface.mode !== "inline" || !surfaces.some(other => other.mode === "screen"));
 	const active = activeAmbientSurface(snapshot);
 	const visible = surfaces.find(surface => surface.id === active?.id) ?? surfaces[0];
-	const showAmbient = visible?.id === active?.id && evaluateAmbientEligibility(snapshot).eligible;
+	const showWelcome = visible?.id === active?.id && evaluateAmbientEligibility(snapshot).eligible;
+	const showAquarium = showWelcome && welcomeIsAquarium();
 	const title = (surface: TspSurfaceSnapshot): string => {
 		if (surface.role === "zeta.git") return t("tsp.gitPage");
 		if (surface.role === "zeta.resume") return t("tsp.resumePage");
@@ -76,13 +84,21 @@ export function TspSurfaceMount({ termWrap, focused, transparency }: { termWrap:
 					: undefined
 			}
 		>
-			{showAmbient && createPortal(
-				<AmbientTank
-					container={termWrap.connectElem}
-					dark={snapshot.dark}
-					reduceMotion={snapshot.reduceMotion}
-					visible={snapshot.visible}
-				/>,
+			{showWelcome && createPortal(
+				showAquarium ? (
+					<AmbientTank
+						container={termWrap.connectElem}
+						dark={snapshot.dark}
+						reduceMotion={snapshot.reduceMotion}
+						visible={snapshot.visible}
+					/>
+				) : (
+					<WelcomeArt
+						dark={snapshot.dark}
+						reduceMotion={snapshot.reduceMotion}
+						visible={snapshot.visible}
+					/>
+				),
 				termWrap.connectElem,
 			)}
 			{tabs.length > 1 ? (

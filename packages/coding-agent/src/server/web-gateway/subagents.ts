@@ -681,8 +681,14 @@ export async function handleSubagentEvents(req: Request, sessionId: string): Pro
 	const stream = new ReadableStream<Uint8Array>({
 		start(controller) {
 			const encoder = new TextEncoder();
+			let closed = false;
 			const encode = (data: unknown): void => {
-				controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
+				if (closed) return;
+				try {
+					controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
+				} catch {
+					closed = true;
+				}
 			};
 			// Slow-consumer policy (see module header): progress frames are
 			// dropped while the connection buffer is full, keeping only the
@@ -694,15 +700,15 @@ export async function handleSubagentEvents(req: Request, sessionId: string): Pro
 				for (const payload of retained.values()) encode({ type: "subagent_progress", payload });
 				retained.clear();
 			};
-			let closed = false;
 			let unsubscribe: (() => void) | undefined;
 
 			const heartbeat = setInterval(() => {
+				if (closed) return;
 				try {
 					controller.enqueue(encoder.encode(":\n\n"));
 					flushRetained();
 				} catch {
-					// controller already closed
+					closed = true;
 				}
 			}, SSE_HEARTBEAT_MS);
 

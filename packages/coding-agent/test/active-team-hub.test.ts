@@ -67,8 +67,8 @@ function snapshot(): ActiveTeamHubSnapshot {
 	};
 }
 
-function source(): ActiveTeamHubSource & { posted: Array<{ body: string; room: "team" | "mains" }> } {
-	const posted: Array<{ body: string; room: "team" | "mains" }> = [];
+function source(): ActiveTeamHubSource & { posted: Array<{ body: string; room: "team" | "mains" | "leader" }> } {
+	const posted: Array<{ body: string; room: "team" | "mains" | "leader" }> = [];
 	return {
 		posted,
 		load: async () => snapshot(),
@@ -236,6 +236,22 @@ describe("active Team hub", () => {
 		expect(presentation.presentation.model.activation()).toMatchObject({ kind: "observe" });
 		await presentation.presentation.model.activate();
 		expect(opened).toEqual(["Worker"]);
+	});
+
+	test("standalone Enter focuses a worker as a direct chat", async () => {
+		const ctx = createInteractiveModeContext();
+		const focused: string[] = [];
+		const host = {
+			shell: ctx.shell,
+			focusAgentSession: async (id: string) => {
+				focused.push(id);
+			},
+		};
+		const presentation = presentActiveTeamWorkspace(host, { source: source() });
+		await presentation.ready;
+		presentation.model.select("agent:Worker");
+		await presentation.model.activate();
+		expect(focused).toEqual(["Worker"]);
 	});
 
 	test("opens as a zeta.team.workspace TSP page", async () => {
@@ -610,9 +626,9 @@ describe("active Team composer mentions", () => {
 	}
 
 	function mentionSource(): ActiveTeamHubSource & {
-		posted: Array<{ body: string; room: "team" | "mains"; targets?: readonly string[] }>;
+		posted: Array<{ body: string; room: "team" | "mains" | "leader"; targets?: readonly string[] }>;
 	} {
-		const posted: Array<{ body: string; room: "team" | "mains"; targets?: readonly string[] }> = [];
+		const posted: Array<{ body: string; room: "team" | "mains" | "leader"; targets?: readonly string[] }> = [];
 		return {
 			posted,
 			load: async () => mentionSnapshot(),

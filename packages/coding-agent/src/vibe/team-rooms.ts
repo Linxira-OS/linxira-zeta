@@ -15,7 +15,7 @@ import type { Room, RoomActor, RoomEvent, RoomEventKind, RoomMember } from "../r
 export { isTeamRoomId } from "../rooms/types";
 import type { VibeOwnerScope } from "./runtime";
 
-export type TeamRoomName = "team" | "mains";
+export type TeamRoomName = "team" | "mains" | "leader";
 export type TeamMemberRole = "owner" | "worker";
 export type TeamWorkerLifecycle = "resident" | "ephemeral";
 export type TeamRoomOwner = Readonly<VibeOwnerScope>;
@@ -74,6 +74,8 @@ export interface TeamRoomSnapshot {
 	readonly owner: TeamRoomMemberView;
 	readonly team: TeamRoomView;
 	readonly mains: TeamRoomView;
+	/** Present only after an eligible 3–5 main Leader room has been reconciled. */
+	readonly leader?: TeamRoomView;
 }
 
 export interface TeamRoomHistory {
@@ -189,7 +191,7 @@ function mirrorSenderRole(
 	senderId: string,
 ): TeamRoomEventNotice["senderRole"] | undefined {
 	if (senderId === owner.ownerId) return "main";
-	if (room === "mains") return "peer";
+	if (room === "mains" || room === "leader") return "peer";
 	const ref = AgentRegistry.global().get(senderId);
 	if (ref && (ref.kind !== "sub" || ref.parentId !== owner.ownerId)) return undefined;
 	return "worker";
@@ -235,7 +237,8 @@ export function teamKeyForScope(owner: TeamRoomOwner): string {
 }
 
 function roomId(owner: TeamRoomOwner, room: TeamRoomName): string {
-	if (room !== "team" && room !== "mains") throw new RoomError(`Unknown Team room "${String(room)}"`);
+	if (room !== "team" && room !== "mains" && room !== "leader")
+		throw new RoomError(`Unknown Team room "${String(room)}"`);
 	return `${room}_${teamKeyForScope(owner)}`;
 }
 
@@ -382,11 +385,95 @@ export function syncMains(owner: TeamRoomOwner, mainIds: readonly string[]): Tea
 	return snapshot(owner);
 }
 
+interface TeamModeSession {
+	getTeamModeState?: () => { enabled?: boolean } | undefined;
+}
+
+function teamModeEnabled(mainId: string): boolean {
+	const session = AgentRegistry.global().get(mainId)?.session as unknown as TeamModeSession | undefined;
+	return session?.getTeamModeState?.()?.enabled === true;
+}
+
+/**
+ * Reconcile the explicit Leader room membership. A Leader room is not `mains`:
+ * it has 3–5 live Team-mode roots, a member-matched mention rule, and an
+ * unmentioned post fans out to every member. Supplying more than five or fewer
+ * than three ids is an error; auto-discovery selects at most five in registry
+ * order and never invents members.
+ */
+export function syncLeader(owner: TeamRoomOwner, mainIds?: readonly string[]): TeamRoomSnapshot {
+	owner = normalizeOwner(owner);
+	requireActive(owner, "team");
+	const discovered = mainIds
+		? [owner.ownerId, ...mainIds]
+		: [
+				owner.ownerId,
+				...AgentRegistry.global()
+					.list()
+					.filter(ref => ref.kind === "main" && teamModeEnabled(ref.id))
+					.map(ref => ref.id),
+			];
+	const ids = [...new Set(discovered)];
+	if (ids.length < 3) throw new RoomError("A Leader room needs at least three live Team-mode main agents");
+	if (ids.length > 5) {
+		if (mainIds) throw new RoomError("A Leader room admits at most five main agents");
+		ids.length = 5;
+	}
+	for (const id of ids) {
+		requireMain(id);
+		if (!teamModeEnabled(id)) throw new RoomError(`"${id}" is not a live Team-mode main agent`);
+	}
+	const rooms = store();
+	const targetId = roomId(owner, "leader");
+	rooms.log.transaction(() => {
+		if (!rooms.log.getRoom(targetId)) {
+			rooms.log.insertRoom({ id: targetId, kind: "super", name: `leader-${teamKeyForScope(owner)}` });
+		}
+		const target = rooms.log.getRoom(targetId)!;
+		for (const member of rooms.log.listMembers(target.id)) {
+			if (!ids.includes(member.memberId)) retireMember(rooms, target.id, member.memberId);
+		}
+		for (const id of ids) {
+			const ref = AgentRegistry.global().get(id)!;
+			putMember(rooms, {
+				roomId: target.id,
+				memberId: id,
+				role: "main",
+				displayName: ref.displayName,
+				...(ref.session?.sessionManager.getSessionId()
+					? { homeSessionId: ref.session.sessionManager.getSessionId() }
+					: {}),
+				metadata: {
+					teamKey: teamKeyForScope(owner),
+					teamRole: "owner",
+					...(id === owner.ownerId ? { ownerScope: normalizeOwner(owner) } : {}),
+				},
+			});
+		}
+	});
+	return snapshot(owner);
+}
+
+/** Create the Leader room only when auto-discovery finds 3–5 eligible mains. */
+export function ensureLeader(owner: TeamRoomOwner): TeamRoomSnapshot {
+	owner = normalizeOwner(owner);
+	const current = snapshot(owner);
+	const eligible = [
+		owner.ownerId,
+		...AgentRegistry.global()
+			.list()
+			.filter(ref => ref.kind === "main" && ref.id !== owner.ownerId && teamModeEnabled(ref.id))
+			.map(ref => ref.id),
+	];
+	if (eligible.length < 3) return current;
+	return syncLeader(owner);
+}
+
 /** Revokes room admission; durable events remain readable after exit. */
 export function leaveTeam(owner: TeamRoomOwner): void {
 	const rooms = store();
 	rooms.log.transaction(() => {
-		for (const room of ["team", "mains"] as const) {
+		for (const room of ["team", "mains", "leader"] as const) {
 			const id = roomId(owner, room);
 			for (const round of rooms.log.listRounds(id))
 				if (round.status === "open") rooms.log.setRoundStatus(round.roundId, "stopped");
@@ -500,7 +587,7 @@ export function tailTeamRoomEvents(
 export function snapshot(owner: TeamRoomOwner, options: TeamRoomReadOptions = {}): TeamRoomSnapshot {
 	validateRead(options);
 	const rooms = store();
-	const view = (room: TeamRoomName): TeamRoomView => {
+	const view = (room: TeamRoomName, displayName: string): TeamRoomView => {
 		const id = roomId(owner, room);
 		const target = rooms.getRoom(id);
 		const lastSeq = rooms.log.lastEvent(id)?.seq ?? 0;
@@ -514,7 +601,7 @@ export function snapshot(owner: TeamRoomOwner, options: TeamRoomReadOptions = {}
 		return {
 			room,
 			roomId: target.id,
-			name: room === "team" ? "Team" : "Mains",
+			name: displayName,
 			members: members.map(memberView),
 			createdAt: target.createdAt,
 			updatedAt: target.updatedAt,
@@ -523,8 +610,9 @@ export function snapshot(owner: TeamRoomOwner, options: TeamRoomReadOptions = {}
 			unreadBy,
 		};
 	};
-	const team = view("team");
-	const mains = view("mains");
+	const team = view("team", "Team");
+	const mains = view("mains", "Mains");
+	const leader = rooms.log.getRoom(roomId(owner, "leader")) ? view("leader", "Leader") : undefined;
 	return {
 		teamKey: teamKeyForScope(owner),
 		ownerScope: normalizeOwner(owner),
@@ -535,6 +623,7 @@ export function snapshot(owner: TeamRoomOwner, options: TeamRoomReadOptions = {}
 		},
 		team,
 		mains,
+		...(leader ? { leader } : {}),
 	};
 }
 
@@ -577,7 +666,7 @@ function defaultRoomTargets(
 	room: TeamRoomName,
 	members: readonly RoomMember[],
 ): ReadonlySet<string> {
-	if (room === "mains") return new Set(members.map(member => member.memberId));
+	if (room === "mains" || room === "leader") return new Set(members.map(member => member.memberId));
 	return new Set([owner.ownerId]);
 }
 
@@ -595,13 +684,26 @@ async function appendAndDeliver(
 		const target = requireActive(owner, room);
 		const sender = rooms.log.getMember(target.id, senderId);
 		if (!sender) throw new RoomError(`"${senderId}" is not a member of this Team room`);
-		if (room === "mains") requireMain(senderId);
+		if (room === "mains" || room === "leader") requireMain(senderId);
 		if (options.replyTo !== undefined && !rooms.log.getEvent(target.id, options.replyTo))
 			throw new RoomError("Reply target is not in this Team room");
 		const members = rooms.listMembers(target.id);
+		// Leader is member-explicit: a resolved @id/@label selects only those
+		// members; no resolved mention keeps the room fan-out. Team/mains keep
+		// their existing explicit-target and default behavior.
+		let selectedTargets = options.targets;
+		if (room === "leader" && selectedTargets === undefined) {
+			const mentioned = new Set(extractRoomMentions(text).map(value => value.toLocaleLowerCase()));
+			const matched = members.filter(
+				member =>
+					mentioned.has(member.memberId.toLocaleLowerCase()) ||
+					mentioned.has(member.displayName.toLocaleLowerCase()),
+			);
+			if (matched.length > 0) selectedTargets = matched.map(member => member.memberId);
+		}
 		let recipients: RoomMember[];
-		if (options.targets !== undefined) {
-			const selected = new Set(options.targets);
+		if (selectedTargets !== undefined) {
+			const selected = new Set(selectedTargets);
 			for (const id of selected) {
 				if (!members.some(member => member.memberId === id))
 					throw new RoomError(`"${id}" is not a member of this Team room`);
@@ -613,7 +715,7 @@ async function appendAndDeliver(
 		}
 		const metadata =
 			options.metadata ??
-			(options.targets === undefined ? undefined : { targets: recipients.map(member => member.memberId) });
+			(selectedTargets === undefined ? undefined : { targets: recipients.map(member => member.memberId) });
 		const event = rooms.log.appendEvent({
 			roomId: target.id,
 			kind: "agent",
@@ -691,7 +793,8 @@ async function drainTeamRoom(owner: TeamRoomOwner, room: TeamRoomName): Promise<
 				if (!rooms.log.getMember(target.id, owner.ownerId) || !rooms.log.getMember(target.id, member.memberId))
 					return Promise.resolve("failed");
 				const ref = AgentRegistry.global().get(member.memberId);
-				if (room === "mains" && (!ref || !isRootAgentRef(ref))) return Promise.resolve("failed");
+				if ((room === "mains" || room === "leader") && (!ref || !isRootAgentRef(ref)))
+					return Promise.resolve("failed");
 				if (member.metadata?.teamRole === "worker" && ref && (ref.kind !== "sub" || ref.parentId !== owner.ownerId))
 					return Promise.resolve("failed");
 				const scope = ownerScopeMetadata(member.metadata?.ownerScope);
@@ -916,9 +1019,10 @@ export function teamRoomScopeForMember(
 		throw new RoomError("Worker belongs to another source transcript");
 	if (memberId === owner.ownerId && sourceSessionId !== owner.parentSessionId)
 		throw new RoomError("This Team belongs to another source transcript");
-	const room = id === roomId(owner, "team") ? "team" : "mains";
+	const room: TeamRoomName =
+		id === roomId(owner, "team") ? "team" : id === roomId(owner, "mains") ? "mains" : "leader";
 	if (id !== roomId(owner, room)) throw new RoomError("Invalid Team room scope");
-	if (room === "mains") requireMain(memberId);
+	if (room === "mains" || room === "leader") requireMain(memberId);
 	return { owner, room };
 }
 
