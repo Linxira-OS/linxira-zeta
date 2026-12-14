@@ -606,7 +606,7 @@ impl Session {
 		Self::start(config, Some(image), Sessions::Detach)
 	}
 
-	fn start(
+	pub(crate) fn start(
 		config: SessionConfig,
 		image: Option<&Image>,
 		sessions: Sessions,

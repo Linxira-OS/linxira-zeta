@@ -902,6 +902,10 @@ export async function executeBash(command: string, options?: BashExecutorOptions
 		sessionEnv,
 		snapshotPath: snapshotPath ?? undefined,
 		minimizer,
+		// A backend sets PI_NO_PTY (it has no drawable PTY). Share its hidden
+		// console instead of giving every external its own ConPTY, whose
+		// conhost can flash a visible window on Windows.
+		inheritConsole: process.platform === "win32" && $env.PI_NO_PTY === "1",
 	};
 	const sessionKey = buildSessionKey(shell, prefix, snapshotPath, sessionEnv, options?.sessionKey, minimizer);
 

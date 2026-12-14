@@ -340,27 +340,31 @@ impl From<MinimizerOptions> for minimizer::MinimizerOptions {
 #[napi(object, object_to_js = false)]
 pub struct ShellOptions {
 	/// Environment variables to apply once per session.
-	pub session_env:   Option<HashMap<String, String>>,
+	pub session_env:     Option<HashMap<String, String>>,
 	/// Optional snapshot file to source on session creation.
-	pub snapshot_path: Option<String>,
+	pub snapshot_path:   Option<String>,
 	/// Optional per-command output minimizer configuration.
-	pub minimizer:     Option<MinimizerOptions>,
+	pub minimizer:       Option<MinimizerOptions>,
 	/// Filesystem backing every run of this session (native when absent).
-	pub filesystem:    Option<ShellFilesystem>,
+	pub filesystem:      Option<ShellFilesystem>,
 	/// The shell is this process's own: every run reads the process's stdin
 	/// and writes its stdout and stderr directly (`run` streams no chunks and
 	/// minimizes nothing), and externals stay in the process's session and
 	/// process group, sharing its controlling terminal.
-	pub process:       Option<bool>,
+	pub process:         Option<bool>,
+	/// Share this process's console rather than creating a private ConPTY per
+	/// external; backend-hosted shells set this to avoid window flashes.
+	pub inherit_console: Option<bool>,
 }
 
 impl From<ShellOptions> for CoreShellOptions {
 	fn from(value: ShellOptions) -> Self {
 		Self {
-			session_env:   value.session_env,
-			snapshot_path: value.snapshot_path,
-			minimizer:     value.minimizer.map(Into::into),
-			filesystem:    value.filesystem.map_or_default(ShellFilesystem::into_fs),
+			session_env:     value.session_env,
+			snapshot_path:   value.snapshot_path,
+			minimizer:       value.minimizer.map(Into::into),
+			filesystem:      value.filesystem.map_or_default(ShellFilesystem::into_fs),
+			inherit_console: value.inherit_console.unwrap_or(false),
 		}
 	}
 }
