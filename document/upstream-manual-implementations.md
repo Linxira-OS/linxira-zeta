@@ -136,6 +136,56 @@ Terminal + Linux suite, not the protocol alone.
 | 2026-12-06 | post-19.4.4 `#21819` (merge `b372289cd3`) | Concurrent eval setup publishes a staged script atomically and reuses a byte-identical target when Windows refuses the second rename with `EPERM`, instead of failing or hanging one call. | Native/eval staging | `packages/coding-agent/src/eval/runner-cache.ts` (`publishStagedFile`, used by `stageRunnerScript`) | `packages/coding-agent/test/runner-cache-publish.test.ts`; `packages/coding-agent/test/runner-cache-restage.test.ts` | Zeta has no 19.4 `eval/touch-hook` module to patch; the same Windows atomic-publish race is fixed at Zeta's eval runner staging (the hook feature itself is not ported here). A mismatched existing target is refused rather than overwritten. | done |
 | 2026-12-06 | post-19.4.4 `#21676` (merge `72c62af51c`) | `browser.open` refuses a tab name another agent's live tab holds, naming that agent; a subagent may reuse an ancestor's tab as-is but may not close it to reopen it; queued opens check inside the per-name queue, and a WSL/WebKit/Tern fallback only releases its own agent's stale tab. | Browser tool | `packages/coding-agent/src/tools/browser/tab-supervisor.ts` (`claimTabName`, opener fields, `sameAllowedDomains` export), `packages/coding-agent/src/tools/browser/actions.ts` (`tabOpener`, pre-checks, `matchingTab`, `replacesTab`) | `packages/coding-agent/test/tools/browser-lifecycle-leak.test.ts` (sibling refusal, ancestor reuse/replace refusal, `browser.open` refusal), `packages/coding-agent/test/tools/browser-freeze-settle.test.ts` (owner/ancestor reuse) | Manual port; ancestor identity is the live session key + transcript nesting (`sessionFileBelongsToRoot`) or `parentSessionKey`, never a registry id alone. SDK callers without owner ids keep sharing names. | done |
 
+## Post-19.4.5 release audit — 2026-12-14
+
+Method: read the upstream **release tag pages directly** with
+`gh release view <tag> --repo can1357/oh-my-pi --json tagName,publishedAt,body`
+and the package changelogs (`packages/agent`, `packages/ai`,
+`packages/catalog`, `packages/coding-agent`). No upstream Git fetch, clone,
+checkout, patch, or test import was used. Baseline is the last recorded Zeta
+intake at **v19.4.5**; tags read were `v19.4.6` through `v19.6.0`
+(`v19.4.6`, `v19.4.7`, `v19.4.8`, `v19.4.9`, `v19.4.10`, `v19.4.11`,
+`v19.5.0`, `v19.5.1`, `v19.6.0`).
+
+### Already present in Zeta, previously not recorded here
+
+| Upstream locator | Zeta evidence | Status |
+|---|---|---|
+| v19.5.0/v19.5.1 `git://status`, `git://log`, `git://diff` ranges, `git://show/<rev>:<path>` | `packages/coding-agent/src/internal-urls/git-protocol.ts`; `docs/tools/read.md`; `packages/coding-agent/src/prompts/internal-urls/git.md` | implemented before this audit |
+| v19.6.0 `compat.uncachedInstructions` for OpenAI Responses proxies | `packages/catalog/src/compat/axes.ts`, `packages/catalog/src/compat/resolve.ts`, `packages/ai/src/providers/openai-responses.ts` | implemented before this audit |
+| v19.5.0 pending tool requirement retries without forcing unsupported tools | Zeta uses the same tool-choice/retry contract in `packages/coding-agent/src/session/agent-session.ts`; verify before claiming parity | source present; queue a focused oracle test |
+
+### Manual intake queue (not merged upstream code)
+
+Only self-contained provider/auth/security, session/format, data-loss, or native
+fixes are eligible; TUI/TSP/prompt-product features stay out.
+
+| Priority | Upstream locator | Behavior to implement manually | Lane | Status |
+|---|---|---|---|---|
+| P0 | v19.5.1 [#22536](https://github.com/can1357/oh-my-pi/issues/22536) | An MCP tool whose input schema has a parameter named `properties` must not make Codex reject every turn; preserve the parameter and emit a schema the provider accepts | Provider/protocol | queued |
+| P1 | v19.5.1 [#22511](https://github.com/can1357/oh-my-pi/pull/22511) | A stalled/aborted stream preserves already shown assistant text and discards unfinished tool calls before recovery | Data-loss / turn recovery | queued |
+| P1 | v19.6.0 [#22598](https://github.com/can1357/oh-my-pi/pull/22598) | A queued follow-up/aside failure with a non-string value must not lose the aside or mask the original error | Data-loss / queue | queued |
+| P1 | v19.6.0 (release note) | Shake must not rewrite tool-call arguments with placeholders/compacted excerpts; collapse the whole exchange instead | Context/data-loss | queued |
+| P1 | v19.6.0 [#22573](https://github.com/can1357/oh-my-pi/pull/22573) | Output-token fitting must inspect earlier conversation when the last response billed output but reported zero context occupancy | Context fitting | queued |
+| P2 | v19.6.0 [#22717](https://github.com/can1357/oh-my-pi/pull/22717), [#22582](https://github.com/can1357/oh-my-pi/pull/22582) | Side requests (prediction/title/recap) carry the parent conversation's session id for prompt-cache routing | Provider cache | queued |
+| P2 | v19.6.0 [#22555](https://github.com/can1357/oh-my-pi/pull/22555) | Persisted bash results must not retain arguments of programs the command started (secrets in `argv`) | Privacy/data-loss | queued |
+| P2 | v19.5.0 [#22426](https://github.com/can1357/oh-my-pi/pull/22426), post-19.6 ACP rule reload | ACP plan-mode resume restores model/effort; `session/new/load/fork` re-read rule/context files | ACP/session compatibility | queued |
+| P2 | v19.6.0 [#22661](https://github.com/can1357/oh-my-pi/pull/22661) | Windows git-marketplace add/update retries transient `EPERM` while AV scans the clone | Update/native (Windows second) | queued |
+| Deferred | v19.6.0 `ThinkingLevel.Persistent` / `/effort persistent` | Long-running reasoning and renewable task deadline | Product/provider feature | needs owner scope |
+| Not intake | v19.5.0/v19.6.0 Tern cards, `/precise`, `/handoff --local`, usage lines, sloppy edit, imports, `@int:` rename, `/tan` | Presentation/prompt/product surface | Forbidden by ADR-0108/0115 | excluded |
+
+### Queue policy
+
+1. Implement one row at a time on `fix/omp-<topic>` from `main`; add a Zeta test
+   that would fail without the behavior.
+2. Record the tag/PR locator and the Zeta test command/result above before
+   landing.
+3. Do not put these upstream items into 1.5.29. 1.5.29 is the hosted-session
+   correctness patch; this queue targets 1.5.30/1.6.0 unless the owner reopens a
+   specific item.
+4. Re-check the tag body on the release page after implementation; an upstream
+   release note is a locator, never a patch source.
+
 ## TSP gap table (implemented from the SDK contract, not merged)
 
 | Field / feature | Contract source | Status |
