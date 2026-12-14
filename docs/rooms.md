@@ -88,8 +88,11 @@ the real reply hook; no exported callback is left unconnected.
 - The Rooms fallback page renders the host data at route `rooms` (`terminal/frontend/zeta-pages/RoomsPage.tsx`):
   room list, contacts/member status, ordered events, quote/reply, @ insertion,
   unread, delivery mode, stop round, and resident park/revive.
-- SDK tools: `local_room_read`, `local_room_post`, `local_room_reply`.
-  `local_room_reply` appends to the durable log and advances serial delivery.
+- SDK tools: `local_room_read`, `local_room_post`, `local_room_reply`, `local_room_forward`.
+  `local_room_reply` appends to the durable log and advances serial delivery;
+  `local_room_forward` relays one existing event into another room with its
+  source room/sequence/actor/repo provenance, including cross-repository rooms
+  in the same local database.
 
 ## Active Team rooms (ADR0038)
 

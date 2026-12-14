@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import type { TeamGraphReadModel, TeamNodeLifetime, WorkspaceId } from "../contract/index.js";
 import { AgentRegistry, isRootAgentRef, type AgentRef } from "../../../registry/agent-registry.js";
 import { VibeSessionRegistry } from "../../../vibe/runtime.js";
-import { listTeamSnapshots, post, type TeamRoomSnapshot } from "../../../vibe/team-rooms.js";
+import { ensureLeader, listTeamSnapshots, post, type TeamRoomSnapshot } from "../../../vibe/team-rooms.js";
 import { RoomError } from "../../../rooms/errors.js";
 import { projectActiveTeamHub } from "../../../vibe/team-hub-data.js";
 import { readSessionInfo } from "../../../session/session-listing.js";
@@ -126,6 +126,9 @@ function teamGraphVersion(mainSignature: string, teams: readonly TeamRoomSnapsho
 				team.mains.roomId,
 				team.mains.lastSeq,
 				team.mains.updatedAt,
+				team.leader?.roomId ?? "",
+				team.leader?.lastSeq ?? 0,
+				team.leader?.updatedAt ?? "",
 				team.ownerScope.ownerId,
 				team.ownerScope.parentSessionId,
 				team.ownerScope.parentSessionFile ?? "",
@@ -170,6 +173,11 @@ async function buildTeamGraph(record: Readonly<Record<string, unknown>>, version
 	const teams = await Promise.all(
 		snapshots.map(async rooms => {
 			const source = rooms.ownerScope;
+			try {
+				ensureLeader(source);
+			} catch {
+				// A transient registry change must not take down the graph; the next poll retries.
+			}
 			const root = registry.get(source.ownerId);
 			const cwd =
 				root?.session?.sessionManager.getSessionId() === source.parentSessionId
@@ -263,11 +271,18 @@ async function postTeamRoom(input: unknown): Promise<{ readonly seq: number }> {
 	if (!body.trim()) throw invalid("body must not be empty");
 	const targets = optionalStringArray(record, "targets");
 	const found = listTeamSnapshots({ limit: 100 }).find(team => {
-		const room = team.team.roomId === roomId ? "team" : team.mains.roomId === roomId ? "mains" : undefined;
+		const room =
+			team.team.roomId === roomId
+				? "team"
+				: team.mains.roomId === roomId
+					? "mains"
+					: team.leader?.roomId === roomId
+						? "leader"
+						: undefined;
 		return room !== undefined;
 	});
 	if (!found) throw invalid("team.room.post: active Team room not found");
-	const room = found.team.roomId === roomId ? "team" : "mains";
+	const room = found.team.roomId === roomId ? "team" : found.mains.roomId === roomId ? "mains" : "leader";
 	try {
 		const result = await post(found.ownerScope, found.ownerScope.ownerId, body, room, targets);
 		return { seq: result.event.seq };

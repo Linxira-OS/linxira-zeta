@@ -45,6 +45,35 @@ describe("compaction transcript segments", () => {
 		await manager.close?.();
 	});
 
+	it("carries the compaction count across segment rotations", async () => {
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-segment-count-"));
+		dirs.push(dir);
+		const manager = SessionManager.create(dir, dir);
+		const user = manager.appendMessage({ role: "user", content: "first", timestamp: Date.now() });
+		manager.appendCompaction("summary one", undefined, user, 1000);
+		await manager.flush();
+		expect(manager.getCompactionCount()).toBe(1);
+		manager.segmentAfterCompaction();
+		const secondUser = manager.appendMessage({ role: "user", content: "second", timestamp: Date.now() });
+		manager.appendCompaction("summary two", undefined, secondUser, 1000);
+		await manager.flush();
+		expect(manager.getCompactionCount()).toBe(2);
+		if (!manager.getSessionFile()) throw new Error("Expected a current segment");
+		manager.segmentAfterCompaction();
+		const latestFile = manager.getSessionFile();
+		if (!latestFile) throw new Error("Expected the latest segment");
+		manager.appendMessage({ role: "user", content: "third segment", timestamp: Date.now() });
+		await manager.ensureOnDisk();
+		await manager.flush();
+		await manager.close?.();
+
+		// The later segment contains only the latest compaction entry; the
+		// header base keeps the status line at 2, not 1.
+		const reopened = await SessionManager.open(latestFile);
+		expect(reopened.getCompactionCount()).toBe(2);
+		await reopened.close?.();
+	});
+
 	it("writes only the post-compaction tail and leaves the old segment intact", async () => {
 		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-segment-tail-"));
 		dirs.push(dir);

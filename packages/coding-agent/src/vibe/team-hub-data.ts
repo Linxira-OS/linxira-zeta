@@ -9,7 +9,7 @@ import type {
 import { AgentRegistry, type AgentRegistryApi } from "../registry/agent-registry";
 import { type GitCatalogCache, type GitTarget, type GitTargetRow, loadTeamGitCatalog } from "../team/git-catalog";
 import { VibeSessionRegistry, type VibeOwnerScope, type VibeWorkerView } from "./runtime";
-import { post, snapshot, type TeamRoomSnapshot } from "./team-rooms";
+import { ensureLeader, post, snapshot, type TeamRoomSnapshot } from "./team-rooms";
 
 /** Join durable room membership with actual runtime/registry observations. */
 export function projectActiveTeamHub(
@@ -92,7 +92,7 @@ export function projectActiveTeamHub(
 		label: rooms.owner.label,
 		ownerId: rooms.owner.agentId,
 		agents,
-		rooms: [rooms.team, rooms.mains].map(room => ({
+		rooms: [rooms.team, rooms.mains, ...(rooms.leader ? [rooms.leader] : [])].map(room => ({
 			id: room.roomId,
 			room: room.room,
 			name: room.name,
@@ -150,12 +150,19 @@ export function createActiveTeamHubSource(
 	const source = { ...owner };
 	const cwd = options.cwd;
 	return {
-		load: async () =>
-			projectActiveTeamHub(
+		load: async () => {
+			try {
+				ensureLeader(source);
+			} catch {
+				// A transient registry change (a main leaving while the Hub opens)
+				// must not take down the whole Team view; the next refresh retries.
+			}
+			return projectActiveTeamHub(
 				snapshot(source, { limit: 100 }),
 				VibeSessionRegistry.global().view(source),
 				AgentRegistry.global(),
-			),
+			);
+		},
 		...(cwd
 			? {
 					loadRepos: async (publishTargets): Promise<ActiveTeamRepoSnapshot> => {

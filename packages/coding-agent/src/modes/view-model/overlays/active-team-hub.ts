@@ -44,7 +44,7 @@ export interface ActiveTeamEventRow {
 
 export interface ActiveTeamRoomRow {
 	readonly id: string;
-	readonly room: "team" | "mains";
+	readonly room: "team" | "mains" | "leader";
 	readonly name: string;
 	readonly members: readonly { readonly agentId: string; readonly label: string }[];
 	readonly events: readonly ActiveTeamEventRow[];
@@ -69,7 +69,7 @@ export interface ActiveTeamMentionMember {
  */
 export function activeTeamMentionMembers(
 	snapshot: ActiveTeamHubSnapshot | undefined,
-	room: "team" | "mains",
+	room: "team" | "mains" | "leader",
 ): readonly ActiveTeamMentionMember[] {
 	if (!snapshot) return [];
 	const row = snapshot.rooms.find(candidate => candidate.room === room);
@@ -81,7 +81,7 @@ export function activeTeamMentionMembers(
 	for (const member of row.members) {
 		if (seen.has(member.agentId)) continue;
 		const agent = agents.get(member.agentId);
-		if (room === "mains") {
+		if (room === "mains" || room === "leader") {
 			if (agent && agent.kind !== "main") continue;
 			mains.push({ agentId: member.agentId, label: member.label, kind: "main" });
 			seen.add(member.agentId);
@@ -200,7 +200,11 @@ export interface ActiveTeamHubSource {
 	 * Posts only as the owner captured by this source; the UI cannot impersonate workers.
 	 * `targets` is an optional list of first-level member ids; undefined keeps the room default.
 	 */
-	post(body: string, room: "team" | "mains", targets?: readonly string[]): Promise<{ readonly seq: number }>;
+	post(
+		body: string,
+		room: "team" | "mains" | "leader",
+		targets?: readonly string[],
+	): Promise<{ readonly seq: number }>;
 	subscribe?(listener: () => void): () => void;
 }
 
@@ -227,7 +231,7 @@ export interface ActiveTeamHubEntry {
 	readonly label: string;
 	readonly annotation?: string;
 	readonly agentId?: string;
-	readonly room?: "team" | "mains";
+	readonly room?: "team" | "mains" | "leader";
 	readonly repoPath?: string;
 }
 
@@ -341,7 +345,7 @@ export function moveActiveTeamSelection(
 /** What activating the selected row does. */
 export type ActiveTeamActivation =
 	| { readonly kind: "none" }
-	| { readonly kind: "room"; readonly room: "team" | "mains" }
+	| { readonly kind: "room"; readonly room: "team" | "mains" | "leader" }
 	| { readonly kind: "observe"; readonly agent: ActiveTeamAgentRow }
 	| { readonly kind: "unobservable"; readonly agent: ActiveTeamAgentRow }
 	| { readonly kind: "repo"; readonly repo: ActiveTeamRepoRow };
@@ -352,7 +356,7 @@ export class ActiveTeamHubModel {
 	#snapshot: ActiveTeamHubSnapshot | undefined;
 	#entries: ActiveTeamHubEntry[] = [];
 	#selected = "room:team";
-	#room: "team" | "mains" = "team";
+	#room: "team" | "mains" | "leader" = "team";
 	#query = "";
 	#bodyFocused = false;
 	#scroll = 0;
@@ -360,7 +364,7 @@ export class ActiveTeamHubModel {
 	/** Caret of each room's draft, a UTF-16 offset into the draft text. */
 	#draftCursors = new Map<string, number>();
 	/** Explicit first-level recipients selected per room; absent means the room default (main). */
-	#mentionTargets = new Map<"team" | "mains", string[]>();
+	#mentionTargets = new Map<"team" | "mains" | "leader", string[]>();
 	/** The live `@query` completion popup, when open. */
 	#mention: { start: number; query: string; selected: number } | undefined;
 	#composerOpen = false;
@@ -406,7 +410,7 @@ export class ActiveTeamHubModel {
 	get selectedId(): string {
 		return this.#selected;
 	}
-	get room(): "team" | "mains" {
+	get room(): "team" | "mains" | "leader" {
 		return this.#room;
 	}
 	get query(): string {
@@ -456,11 +460,11 @@ export class ActiveTeamHubModel {
 		return this.#reposError;
 	}
 	/** The draft of the open composer for `room`. */
-	draft(room: "team" | "mains" = this.#room): string {
+	draft(room: "team" | "mains" | "leader" = this.#room): string {
 		return this.#drafts.get(room) ?? "";
 	}
 	/** The caret of `room`'s draft, clamped into the text. */
-	draftCursor(room: "team" | "mains" = this.#room): number {
+	draftCursor(room: "team" | "mains" | "leader" = this.#room): number {
 		const text = this.draft(room);
 		return Math.max(0, Math.min(this.#draftCursors.get(room) ?? text.length, text.length));
 	}
@@ -626,7 +630,7 @@ export class ActiveTeamHubModel {
 	}
 
 	/** Show `room`'s timeline at the top. */
-	showRoom(room: "team" | "mains"): void {
+	showRoom(room: "team" | "mains" | "leader"): void {
 		this.#room = room;
 		this.#selected = `room:${room}`;
 		this.#mention = undefined;
@@ -714,7 +718,7 @@ export class ActiveTeamHubModel {
 	}
 
 	/** The live room row the selection offers for composing, if any. */
-	#composeRoom(): "team" | "mains" | undefined {
+	#composeRoom(): "team" | "mains" | "leader" | undefined {
 		const entry = this.#entries.find(row => row.id === this.#selected);
 		if (!entry?.room) return undefined;
 		return this.#snapshot?.rooms.some(row => row.room === entry.room) ? entry.room : undefined;
@@ -891,7 +895,7 @@ export class ActiveTeamHubModel {
 
 	/** Drop selected recipients that left the room or stopped being first-level. */
 	#pruneMentionTargets(): void {
-		for (const room of ["team", "mains"] as const) {
+		for (const room of ["team", "mains", "leader"] as const) {
 			const selected = this.#mentionTargets.get(room);
 			if (!selected?.length) continue;
 			const valid = new Set(activeTeamMentionMembers(this.#snapshot, room).map(member => member.agentId));

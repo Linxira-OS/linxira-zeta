@@ -47,7 +47,7 @@ export function teamRoomMentionMembers(
 	const main: TeamMentionMember = { agentId: owner.agentId, label: owner.displayName, role: "main" };
 	const seen = new Set<string>([main.agentId]);
 	const members = [main];
-	if (room.roomKind === "mains") {
+	if (room.roomKind === "mains" || room.roomKind === "leader") {
 		// A peers room admits registered mains only; membership edges name them.
 		for (const node of nodes) {
 			if (

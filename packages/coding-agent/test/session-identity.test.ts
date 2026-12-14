@@ -130,6 +130,7 @@ describe("canonical session identity", () => {
 		expect(row.id).toBe(canonicalId);
 		expect(row.path).toBe(path.resolve(files[2]!));
 		expect(row.segmentId).toBe(segmentIds[2]!);
+		expect(row.continuationCount).toBe(2);
 		expect(row.size).toBe(raw.reduce((sum, session) => sum + session.size, 0));
 		expect(row.messageCount).toBe(raw.reduce((sum, session) => sum + session.messageCount, 0));
 		expect(row.assistantTurns).toBe(raw.reduce((sum, session) => sum + (session.assistantTurns ?? 0), 0));

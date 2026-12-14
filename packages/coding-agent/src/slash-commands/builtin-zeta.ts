@@ -111,6 +111,32 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				}
 				return commandConsumed();
 			}
+			if (subName === "room-sync" && parts.includes("--leader")) {
+				try {
+					if (!runtime.session.getTeamModeState()?.enabled) {
+						await runtime.output("Enter /team before syncing the Leader room.");
+						return commandConsumed();
+					}
+					const source = createActiveTeamHubSource({
+						ownerId: runtime.session.getAgentId() ?? "Main",
+						parentSessionId: runtime.sessionManager.getSessionId(),
+						parentSessionFile: runtime.sessionManager.getSessionFile() ?? null,
+					});
+					const snapshot = await source.load();
+					const leader = snapshot.rooms.find(room => room.room === "leader");
+					await runtime.output(
+						leader
+							? `Leader room reconciled: ${leader.members.length} main agents.`
+							: "Leader room needs three to five live Team-mode main agents.",
+					);
+				} catch (error) {
+					await runtime.output(
+						`Could not sync the Leader room: ${error instanceof Error ? error.message : String(error)}`,
+					);
+					return { consumed: true, failed: true };
+				}
+				return commandConsumed();
+			}
 			if (subName === "attach") {
 				const teamKey = parts[1];
 				if (!teamKey) {

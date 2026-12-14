@@ -10,6 +10,7 @@
 import type { AgentTool, AgentToolResult } from "@linxiraos/pi-agent-core";
 import { ToolError } from "./tool-errors";
 import { type } from "@linxiraos/zeta-schema";
+import localRoomForwardDescription from "../prompts/tools/local-room-forward.md" with { type: "text" };
 import localRoomPostDescription from "../prompts/tools/local-room-post.md" with { type: "text" };
 import localRoomReadDescription from "../prompts/tools/local-room-read.md" with { type: "text" };
 import localRoomReplyDescription from "../prompts/tools/local-room-reply.md" with { type: "text" };
@@ -19,7 +20,12 @@ import type { RoomEvent } from "../rooms/types";
 import { isTeamRoomId, post as postTeamRoom, reply as replyTeamRoom, teamRoomScopeForMember } from "../vibe/team-rooms";
 import type { Tool, ToolSession } from "./index";
 
-export const LOCAL_ROOM_TOOL_NAMES = ["local_room_read", "local_room_post", "local_room_reply"] as const;
+export const LOCAL_ROOM_TOOL_NAMES = [
+	"local_room_read",
+	"local_room_post",
+	"local_room_reply",
+	"local_room_forward",
+] as const;
 
 const readSchema = type({
 	"roomId?": type("string").describe("room id; omit to list rooms"),
@@ -32,6 +38,13 @@ const postSchema = type({
 	body: type("string > 0").describe("message body"),
 	"mode?": type("'parallel' | 'serial' | 'mention'").describe("delivery mode for a user-triggered round"),
 	"mentions?": type("string[]").describe("explicit mention ids; parsed from body when omitted"),
+});
+
+const forwardSchema = type({
+	sourceRoomId: type("string").describe("room id that owns the event"),
+	sourceSeq: type("number > 0").describe("sequence of the event to relay"),
+	roomId: type("string").describe("destination room id"),
+	"note?": type("string > 0").describe("optional note placed before the quoted event"),
 });
 
 const replySchema = type({
@@ -169,6 +182,43 @@ export class LocalRoomPostTool implements AgentTool<typeof postSchema, { event?:
 	}
 }
 
+export class LocalRoomForwardTool implements AgentTool<typeof forwardSchema, { event?: RoomEvent }> {
+	readonly name = "local_room_forward";
+	readonly label = "Local Room Forward";
+	readonly description = localRoomForwardDescription;
+	readonly parameters = forwardSchema;
+	readonly strict = true;
+	readonly summary = "Forward one durable room event into another room with provenance";
+	readonly approval = "write" as const;
+
+	constructor(private readonly session: ToolSession) {}
+
+	async execute(_id: string, params: typeof forwardSchema.infer): Promise<AgentToolResult<{ event?: RoomEvent }>> {
+		try {
+			const memberId = sender(this.session);
+			const { rooms } = roomRuntime();
+			const result = rooms.forwardMessage({
+				sourceRoomId: params.sourceRoomId,
+				sourceSeq: params.sourceSeq,
+				roomId: params.roomId,
+				actor: { kind: "agent", id: memberId, name: memberId },
+				...(params.note === undefined ? {} : { note: params.note }),
+			});
+			return {
+				content: [
+					{
+						type: "text",
+						text: `Forwarded ${params.sourceRoomId} #${params.sourceSeq} as #${result.event.seq} to room ${params.roomId}.`,
+					},
+				],
+				details: { event: result.event },
+			};
+		} catch (error) {
+			throw new ToolError(error instanceof RoomError ? error.message : String(error));
+		}
+	}
+}
+
 export class LocalRoomReplyTool implements AgentTool<typeof replySchema, { seq: number; next: string[] }> {
 	readonly name = "local_room_reply";
 	readonly label = "Local Room Reply";
@@ -221,5 +271,10 @@ export class LocalRoomReplyTool implements AgentTool<typeof replySchema, { seq: 
 }
 
 export function createLocalRoomTools(session: ToolSession): Tool[] {
-	return [new LocalRoomReadTool(session), new LocalRoomPostTool(session), new LocalRoomReplyTool(session)];
+	return [
+		new LocalRoomReadTool(session),
+		new LocalRoomPostTool(session),
+		new LocalRoomReplyTool(session),
+		new LocalRoomForwardTool(session),
+	];
 }

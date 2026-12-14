@@ -38,6 +38,8 @@ export interface PresentActiveTeamWorkspaceOptions {
 	readonly source?: ActiveTeamHubSource;
 	/** Open Agent Hub; the workspace closes first. Omitted in a standalone mount. */
 	readonly openAgentHub?: (agentId?: string) => void;
+	/** Attached replicas hand Enter to Agent Hub; a local worker opens a direct chat. */
+	readonly observeViaAgentHub?: boolean;
 	/**
 	 * Whether Enter may attach to the selected agent. An attached replica does
 	 * not own the backend's worker sessions, so its workspace disables it.
@@ -112,9 +114,10 @@ export function presentActiveTeamWorkspace(
 			? {}
 			: {
 					observeAgent: async (agent: ActiveTeamAgentRow) => {
-						// Team Hub is a chat surface: Enter hands the selected worker to
-						// Agent Hub, not to the coding page. `o` in Agent Hub observes.
-						if (options.openAgentHub) {
+						// A local worker is a real chat: the composer steers that session.
+						// An attached replica does not own the worker session, so its Enter
+						// keeps the Agent Hub mirror path.
+						if (options.observeViaAgentHub && options.openAgentHub) {
 							close();
 							options.openAgentHub(agent.id);
 							return;
@@ -174,9 +177,10 @@ export async function presentAttachedTeamWorkspace(
 	if (!hub.active) return { kind: "unavailable", message: attachedTeamHubInactiveMessage(hub.reason) };
 	const presentation = presentActiveTeamWorkspace(host, {
 		source: createAttachedTeamHubSource(link, hub.snapshot),
-		// The backend owns the workers, but the mirrored roster is enough to open
-		// Agent Hub. Standalone and attached Enter must not diverge here.
+		// The backend owns the workers, so its mirrored roster opens Agent Hub;
+		// only a local session can focus the worker and type into its chat.
 		canObserveAgents: options.openAgentHub !== undefined,
+		observeViaAgentHub: true,
 		...(options.openAgentHub ? { openAgentHub: options.openAgentHub } : {}),
 	});
 	return { kind: "opened", presentation };

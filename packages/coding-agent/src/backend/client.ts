@@ -496,7 +496,11 @@ export class BackendClient {
 			},
 		);
 		if (!response.ok || !response.body) {
-			throw new BackendHttpError(response.status, `event stream HTTP ${response.status}`);
+			const hint =
+				response.status === 404
+					? " (the session id is not on this backend; it may have restarted — use backend status --json for the current id)"
+					: "";
+			throw new BackendHttpError(response.status, `event stream HTTP ${response.status}${hint}`);
 		}
 		for await (const event of readSseEvents(response.body, options.signal)) {
 			yield event;

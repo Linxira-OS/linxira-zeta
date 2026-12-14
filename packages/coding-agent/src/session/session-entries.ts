@@ -114,6 +114,12 @@ export interface SessionHeader {
 	 * contested file), this never changes across segments.
 	 */
 	createdAt?: string;
+	/**
+	 * Compactions in earlier continuation segments. The current file's
+	 * entries add their own count; this base keeps the status line and resume
+	 * surfaces correct after a segment rotation.
+	 */
+	compactionCountBase?: number;
 	title?: string; // Auto-generated title from first message
 	titleSource?: SessionTitleSource;
 	timestamp: string;

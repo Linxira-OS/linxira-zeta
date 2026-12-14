@@ -12,6 +12,18 @@
 - Computer use 默认仍走内置跨平台后端；启用后模型会询问一次是否改用可选的 DeepSeek Harness CUA（`dsh --profile cua-mcp`）或上游 Cua Driver MCP（`cua-driver mcp`），不会自动安装或切换。
 - 模型目录识别 DeepSeek V4.1 Flash 1214 的带日期 checkpoint（Factory Droid、Cline Pass、Cursor、OpenCode Go、CommandCode）；DeepSeek 第一方 API 继续使用 `deepseek-flash`，不伪造官方日期 id。
 
+### Zeta 1.5.31（Unreleased）
+
+- Team 增加独立 Leader room：同一 Team 下 3–5 个 Team-mode main 自动进入，也可显式 `team room-sync --leader`；worker 不在其中。Leader 消息带 `@` 只发给被点到的人，不带 `@` 发给房内所有 main；不做层级、不自动决策，也不作为 IM 目标。
+- Team Hub 增加 `l` 进入 Leader room；standalone 下从房间/worker 卡片 `Enter` 打开同进程 worker 直接对话，`Esc` 返回同一 Hub 位置。attach 模式仍由 backend 拥有 worker，使用 Agent Hub 观察。
+- 压缩轮次跨 JSONL segment 记录：v4 header 保存 `compactionCountBase`，旧会话按 `continuationOf` 祖先一次性求和；TUI token 条、attach 状态和 web context 不再在轮转后回到 1。Resume 的 JSON 文件数改称「会话分段」，不再混用「轮转」。
+- 默认欢迎页新增低干扰欢迎插画；`?welcome=aquarium` 显示鱼缸彩蛋，不发送任何 TSP 数据。
+- 新增 `local_room_forward`：把一条既有 room 事件显式转发到另一个仓库的 room，目标事件记录源 room/seq/actor/repo 路径；不订阅、不自动 fan-out、不产生执行权限，Team room 仍需走 owner-scoped API。
+- Windows 上由 GUI 父进程启动的 hosted shell 显式使用 `SW_HIDE`；backend session/subagent SSE 在 controller 已关闭时丢弃帧而不是抛异常。
+- attach 到已重启 backend 的旧 session id 时，错误提示指向 `zetacode backend status --json`，不再只显示 `event stream HTTP 404`。
+
+> **升级提示**：1.5.31 改变了 Team room、会话分段计数和 backend 事件流的关闭路径。升级后请完全退出旧的 `zetacode`/`zeta` TUI、旧的 `zetacode serve` backend 和 Zeta Terminal，再启动新版本；不要在同一 backend 上继续使用旧 session id。只升级 CLI 而不重启 backend，仍可能连到旧进程并看到旧的压缩计数。
+
 ## [1.5.29] - 2026-12-14
 
 ### Zeta 1.5.29

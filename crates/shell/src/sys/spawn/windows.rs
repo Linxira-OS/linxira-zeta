@@ -87,10 +87,11 @@ use windows_sys::Win32::{
 			GetExitCodeProcess, GetProcessTimes, INFINITE, InitializeProcThreadAttributeList,
 			OpenProcess, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
 			PROCESS_INFORMATION, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-			PROCESS_SUSPEND_RESUME, QueryFullProcessImageNameW, ResumeThread, STARTF_USESTDHANDLES,
-			STARTUPINFOEXW, STARTUPINFOW, SetEvent, TerminateProcess, UpdateProcThreadAttribute,
-			WaitForMultipleObjects,
+			PROCESS_SUSPEND_RESUME, QueryFullProcessImageNameW, ResumeThread, STARTF_USESHOWWINDOW,
+			STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW, SetEvent, TerminateProcess,
+			UpdateProcThreadAttribute, WaitForMultipleObjects,
 		},
+		UI::WindowsAndMessaging::SW_HIDE,
 	},
 };
 
@@ -1062,6 +1063,14 @@ fn create(
 	si.StartupInfo.hStdInput = raw(&handles[0]);
 	si.StartupInfo.hStdOutput = raw(&handles[1]);
 	si.StartupInfo.hStdError = raw(&handles[2]);
+	// CREATE_NO_WINDOW suppresses the console, but some console programs still
+	// consult the startup show state. Owned/hosted hidden consoles get an
+	// explicit SW_HIDE as a second layer; a shared visible console keeps its
+	// normal show state.
+	if matches!(job.con, JobConsole::Own | JobConsole::Hidden) {
+		si.StartupInfo.dwFlags |= STARTF_USESHOWWINDOW;
+		si.StartupInfo.wShowWindow = SW_HIDE;
+	}
 	si.lpAttributeList = attrs.list();
 	let mut pi = PROCESS_INFORMATION::default();
 	let console = match job.con {

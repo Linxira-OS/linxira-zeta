@@ -1173,6 +1173,8 @@ export class SessionManager {
 	 * historical compaction, so the normal index cannot recover the count.
 	 */
 	#compactionCountOverride: number | undefined;
+	/** Compactions in continuation segments before this file. */
+	#compactionCountBase = 0;
 	/**
 	 * Index of the first `#entries` element this segment's file persists.
 	 * Zero for a session's first segment. A committed compaction makes the
@@ -1574,6 +1576,14 @@ export class SessionManager {
 			createdAt: conversationCreatedAt,
 			origin: this.#header.origin ?? this.#origin,
 		});
+		// The sibling writes only the post-compaction tail. Carry the number of
+		// compactions that remain in the prior files so the status line does not
+		// reset to the current segment's count after every rotation.
+		const includedCompactions = this.#entries
+			.slice(this.#segmentStartIndex)
+			.filter(entry => entry.type === "compaction").length;
+		const compactionCountBase = Math.max(0, this.getCompactionCount() - includedCompactions);
+		this.#compactionCountBase = compactionCountBase;
 		this.#header = {
 			type: "session",
 			version: CURRENT_SESSION_VERSION,
@@ -1586,6 +1596,7 @@ export class SessionManager {
 			parentSession: previousSessionId,
 			continuationOf: previousSessionId,
 			...carried,
+			compactionCountBase,
 			providerPromptCacheKey: SessionManager.getInheritedProviderPromptCacheKey(this.#header),
 		};
 		this.#closeWriterEventually();
@@ -2773,6 +2784,7 @@ export class SessionManager {
 		// `continuationOf` to the earliest segment. Old files are not rewritten.
 		const identity = await resolveSessionIdentity(resolvedSessionFile, header, this.#storage);
 		this.#applyEntries(header, fileEntries.slice(1) as SessionEntry[]);
+		this.#compactionCountBase = await this.#priorCompactionCount(resolvedSessionFile, header);
 		this.#conversationId = identity.conversationId;
 		this.#conversationCreatedAt = identity.createdAt;
 		this.#expectedDiskSize = sourceSize;
@@ -4373,9 +4385,60 @@ export class SessionManager {
 		return this.#index.treePosition();
 	}
 
+	/**
+	 * Compactions in the continuation chain before `file`. New segments carry
+	 * `compactionCountBase`; legacy segments are summed by reading each
+	 * ancestor once. The current segment's entries are counted by the index.
+	 */
+	async #priorCompactionCount(file: string, header: SessionHeader): Promise<number> {
+		if (header.compactionCountBase !== undefined) return Math.max(0, Math.trunc(header.compactionCountBase));
+		let total = 0;
+		let currentFile = file;
+		let continuation = header.continuationOf;
+		const seen = new Set<string>();
+		while (continuation && !seen.has(continuation)) {
+			seen.add(continuation);
+			let parentFile: string | undefined;
+			try {
+				parentFile = this.#storage
+					.listFilesSync(path.dirname(currentFile), "*.jsonl")
+					.find(candidate => path.basename(candidate).endsWith(`_${continuation}.jsonl`));
+			} catch {
+				break;
+			}
+			if (!parentFile) break;
+			let content: string;
+			try {
+				content = this.#storage.readTextSync?.(parentFile) ?? (await this.#storage.readText(parentFile));
+			} catch {
+				break;
+			}
+			let parentHeader: SessionHeader | undefined;
+			let count = 0;
+			for (const line of content.split(/\r?\n/)) {
+				if (!line.trim()) continue;
+				let entry: Record<string, unknown>;
+				try {
+					entry = JSON.parse(line) as Record<string, unknown>;
+				} catch {
+					continue;
+				}
+				if (entry.type === "session" && parentHeader === undefined)
+					parentHeader = entry as unknown as SessionHeader;
+				else if (entry.type === "compaction") count++;
+			}
+			if (!parentHeader) break;
+			total += Math.max(0, Math.trunc(parentHeader.compactionCountBase ?? 0)) + count;
+			if (parentHeader.compactionCountBase !== undefined) break;
+			currentFile = parentFile;
+			continuation = parentHeader.continuationOf;
+		}
+		return total;
+	}
+
 	/** How many times the active branch's context was compacted (the status line's `1M ×2`). */
 	getCompactionCount(): number {
-		return this.#compactionCountOverride ?? this.#index.compactionCount();
+		return this.#compactionCountOverride ?? this.#compactionCountBase + this.#index.compactionCount();
 	}
 
 	/** Set the backend-owned count on a replica; `undefined` restores index-derived counting. */

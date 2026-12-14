@@ -139,5 +139,5 @@ export const ROOM_DELIVERY_MODES: readonly RoomDeliveryMode[] = ["parallel", "se
 
 /** Reserved active-Team log rooms are governed by vibe/team-rooms, never contacts mutations. */
 export function isTeamRoomId(id: string): boolean {
-	return /^(?:team|mains)_[0-9a-f]{16}$/.test(id);
+	return /^(?:team|mains|leader)_[0-9a-f]{16}$/.test(id);
 }

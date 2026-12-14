@@ -11,7 +11,7 @@ it is not Work Studio. The retired Work Studio `#!team` route is kept at the
 end of this page as historical contract; it is not built, packaged, or shipped
 ([ADR-0100](../document/adr/0100-terminal-product-line-work-studio-retirement.md)).
 
-The Hub shows the active `team` and `mains` rooms. A worker post in `team`
+The Hub shows the active `team`, `mains`, and, when 3–5 eligible Team-mode mains exist, `leader` rooms. A worker post in `team`
 defaults to the room main; the main's own post does not fan out. A `mains` post
 defaults to all main peers. An external IM binding defaults to the bound main;
 `room` and `agent` delivery are explicit. See
@@ -37,10 +37,12 @@ view, not a second Team backend and not a second transcript store.
 
 Start `zetacode` in a normal project, enter `/team`, then `/team hub`. The Hub
 stays mounted while its source supplies live rows. `j/k` selects a room or worker,
-`g` selects the Team room, `m` selects the mains room, `s` composes a room message,
-and `/` filters workers while room navigation stays visible. Worker details keep
-the room timeline visible below them. `Enter` observes an available worker;
-returning from the observer restores the same Hub selection/search/draft.
+`g` selects the Team room, `m` selects the mains room, `l` selects the Leader room,
+`s` composes a room message, and `/` filters workers while room navigation stays
+visible. Worker details keep the room timeline visible below them. `Enter`
+opens a live worker as a direct chat in a standalone session; an attached
+replica keeps the Agent Hub observer path. Returning restores the same Hub
+selection/search/draft.
 `Esc` backs out of the focused pane/filter before closing the Hub. Pressing `a`
 closes the Hub and opens Agent Hub; Team Hub has no subagent control.
 

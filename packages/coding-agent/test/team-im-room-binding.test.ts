@@ -18,9 +18,11 @@ import { AgentRegistry } from "../src/registry/agent-registry";
 import { RoomService } from "../src/rooms/service";
 import { resetRoomRuntimeForTests } from "../src/rooms/transport";
 import {
+	ensureLeader,
 	ensureTeam,
 	history,
 	post,
+	syncLeader,
 	subscribeTeamRoomEvents,
 	syncMains,
 	syncMembers,
@@ -128,6 +130,79 @@ afterEach(() => {
 	if (previousRoomsDb === undefined) delete process.env.ZETA_ROOMS_DB;
 	else process.env.ZETA_ROOMS_DB = previousRoomsDb;
 	tempDir.removeSync();
+});
+
+function attachTeamModeSession(id: string): void {
+	const ref = AgentRegistry.global().get(id);
+	if (!ref) throw new Error(`missing test agent ${id}`);
+	(ref as unknown as { session: unknown }).session = {
+		getTeamModeState: () => ({ enabled: true }),
+		sessionManager: {
+			getSessionId: () => `team-session-${id}`,
+			getSessionFile: () => null,
+		},
+	};
+}
+
+describe("Leader room boundaries", () => {
+	test("requires 3–5 live Team-mode roots and excludes workers", () => {
+		const peerA = `LeaderA-${sequence}`;
+		const peerB = `LeaderB-${sequence}`;
+		const peerC = `LeaderC-${sequence}`;
+		const peerD = `LeaderD-${sequence}`;
+		const peerE = `LeaderE-${sequence}`;
+		for (const id of [peerA, peerB, peerC, peerD, peerE]) {
+			register(id, "main");
+			attachTeamModeSession(id);
+		}
+		attachTeamModeSession(mainId);
+		expect(() => syncLeader(owner, [peerA, peerB, peerC, peerD, peerE])).toThrow(/at most five/);
+		// Three including the owner is valid.
+		const snapshot = syncLeader(owner, [peerA, peerB]);
+		expect(snapshot.leader?.members.map(member => member.agentId).sort()).toEqual([mainId, peerA, peerB].sort());
+		expect(() => syncLeader(owner, [workerA, peerA, peerB])).toThrow(/registered main/);
+	});
+
+	test("routes a resolved mention only to that member", async () => {
+		const peerA = `LeaderMentionA-${sequence}`;
+		const peerB = `LeaderMentionB-${sequence}`;
+		for (const id of [peerA, peerB]) {
+			register(id, "main");
+			attachTeamModeSession(id);
+		}
+		attachTeamModeSession(mainId);
+		syncLeader(owner, [peerA, peerB]);
+		const result = await post(owner, mainId, `@${peerA} take this`, "leader");
+		expect(result.room).toBe("leader");
+		const event = history(owner, "leader").events.at(-1)!;
+		expect(event.metadata?.targets).toEqual([peerA]);
+	});
+
+	test("fans an unmentioned post out to every other main", async () => {
+		const peerA = `LeaderBroadcastA-${sequence}`;
+		const peerB = `LeaderBroadcastB-${sequence}`;
+		for (const id of [peerA, peerB]) {
+			register(id, "main");
+			attachTeamModeSession(id);
+		}
+		attachTeamModeSession(mainId);
+		syncLeader(owner, [peerA, peerB]);
+		const result = await post(owner, mainId, "standup at noon", "leader");
+		expect(result.room).toBe("leader");
+		expect(history(owner, "leader").events.at(-1)?.metadata?.targets).toBeUndefined();
+		expect(result.deliveries.map(delivery => delivery.agentId).sort()).toEqual([peerA, peerB].sort());
+	});
+
+	test("auto-creates a Leader room only when three eligible mains exist", () => {
+		const peerA = `LeaderAutoA-${sequence}`;
+		const peerB = `LeaderAutoB-${sequence}`;
+		for (const id of [peerA, peerB]) {
+			register(id, "main");
+			attachTeamModeSession(id);
+		}
+		attachTeamModeSession(mainId);
+		expect(ensureLeader(owner).leader?.members).toHaveLength(3);
+	});
 });
 
 describe("Team room membership boundaries", () => {

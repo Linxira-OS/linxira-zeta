@@ -428,7 +428,13 @@ export default class Attach extends Command {
 /** Stream the session's SSE event channel and print transcript/mode updates. */
 async function streamEvents(baseUrl: string, sessionId: string, signal: AbortSignal): Promise<void> {
 	const res = await fetch(`${baseUrl}/api/agent/${encodeURIComponent(sessionId)}/events`, { signal });
-	if (!res.ok || !res.body) throw new Error(`event stream HTTP ${res.status}`);
+	if (!res.ok || !res.body) {
+		const hint =
+			res.status === 404
+				? " (the session id is not on this backend; it may have restarted — use `zetacode backend status --json` for the current id)"
+				: "";
+		throw new Error(`event stream HTTP ${res.status}${hint}`);
+	}
 	const decoder = new TextDecoder();
 	for await (const chunk of readLines(res.body)) {
 		if (signal.aborted) break;

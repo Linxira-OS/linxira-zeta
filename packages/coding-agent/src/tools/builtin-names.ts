@@ -40,6 +40,7 @@ export const BUILTIN_TOOL_NAMES = [
 	"local_room_read",
 	"local_room_post",
 	"local_room_reply",
+	"local_room_forward",
 	"im_control",
 ] as const;
 
@@ -100,6 +101,7 @@ export const BUILTIN_TOOL_HELP: Record<BuiltinToolName, BuiltinToolHelp> = {
 	local_room_read: { summary: "Read the durable local Super/Repo/Main room log", defaultState: "on" },
 	local_room_post: { summary: "Post a message to a local room", defaultState: "on" },
 	local_room_reply: { summary: "Reply to a local room event", defaultState: "on" },
+	local_room_forward: { summary: "Forward a local room event with provenance", defaultState: "on" },
 	im_control: {
 		summary: "Control IM workspaces, sessions, language and model",
 		defaultState: "detected",
