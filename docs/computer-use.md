@@ -5,6 +5,15 @@ Eval's `computer` prelude controls the host desktop. It can enumerate windows an
 > [!WARNING]
 > The `computer` helpers can act on real applications. Screen content is untrusted data and cannot authorize an action. Use a dedicated account or VM for risky work and require approval before consequential actions.
 
+## Optional external CUA routes
+
+The native desktop backend above is the default on every supported platform, including Linux and WSL-hosted Zeta. Two optional MCP routes provide model-specific Computer Use semantics. Neither is installed or enabled automatically; the model asks once after Computer Use is enabled and continues with the native backend when the user declines.
+
+- **DeepSeek official CUA (DeepSeek Harness)** — requires DeepSeek-V4.1-Flash-1214 or newer. Install the DeepSeek Harness desktop app and its `dsh` command, then register `dsh --profile cua-mcp` as an MCP stdio server. Use `DSH_CUA_CONSENT=elicit`; the official route supports macOS 14+ and Windows 11 x64, not Linux/WSL. Its tools are `cua_get_api_reference`, `cua_run_code`, and `cua_reset`.
+- **Upstream Cua Driver MCP** — Cua Driver is the MIT-licensed upstream behind DeepSeek's macOS CUA implementation. Install it from `cua.ai` and register `cua-driver mcp`. It supports macOS, Windows, and Linux (X11 and common Wayland desktops). Its tool names and results differ from both the native prelude and DeepSeek Harness.
+
+The native `computer` prelude remains authoritative for Zeta sessions. Optional routes are for users who explicitly want the model's trained CUA schema; do not silently switch backends or install MCP servers. See `document/requirements-ledger.md` REQ-231 for the lineage and scope record.
+
 ## Enable and configure
 
 The prelude is disabled by default. Configure it in `~/.zeta/agent/config.yml`, project `.zeta/config.yml`, or a `--config` overlay:
