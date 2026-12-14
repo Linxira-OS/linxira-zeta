@@ -44,6 +44,7 @@ import {
 } from "@linxiraos/pi-utils";
 import { detectInstallForm, type InstallForm } from "../autostart/install-form";
 import { readBackendAutostartSetting, writeBackendAutostartSetting } from "../autostart/setting";
+import { withoutUpstreamPreloads } from "../backend/child-env";
 import { readBackendEnabledSetting } from "../backend/setting";
 import { acquireChannelLock, readChannelLock } from "../channels/instance-lock";
 import { daemonHelp } from "../cli/command-help";
@@ -339,7 +340,7 @@ async function spawnBackend(input: SpawnBackendInput): Promise<SpawnedBackend> {
 	try {
 		const child = spawn(input.command[0] as string, input.command.slice(1), {
 			cwd: input.cwd,
-			env: input.env,
+			env: withoutUpstreamPreloads(input.env),
 			detached: true,
 			stdio: ["ignore", logHandle.fd, logHandle.fd],
 			windowsHide: true,

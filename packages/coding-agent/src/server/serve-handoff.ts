@@ -21,6 +21,7 @@
  */
 import { spawn } from "node:child_process";
 import { appendBackendAudit, type BackendAuditEntry } from "../backend/audit";
+import { withoutUpstreamPreloads } from "../backend/child-env";
 import { terminateProcessTree } from "../backend/own-host";
 import { isPidAlive, probeServeIdentity } from "./serve-registry";
 import type { ServeHandoffRequest } from "./serve-control";
@@ -133,7 +134,7 @@ export async function runHandoffSwap(options: HandoffSwapOptions): Promise<Hando
 		replacement = (options.spawn ?? spawnReplacement)({
 			command,
 			cwd: options.request.cwd ?? options.cwd ?? process.cwd(),
-			env: options.env ?? process.env,
+			env: withoutUpstreamPreloads(options.env ?? process.env),
 		});
 		if (!Number.isSafeInteger(replacement.pid) || replacement.pid <= 0) {
 			throw new Error("the replacement did not report a pid");
