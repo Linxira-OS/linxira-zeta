@@ -1,18 +1,13 @@
 ## [Unreleased]
 
+## [1.5.29] - 2026-12-14
+
 ### Fixed
 
 - Attached TUIs wait for the backend subagent roster snapshot before the first frame, and a replacement backend rebuilds the replica before its identity is committed; subagent rows, model/queue state and the TODO HUD no longer disappear after a reconnect or resync.
 - `/todo expand` and `/todo collapse` now stay in the attached client instead of being refused by the backend.
 - Background backend catch-up no longer waits on a busy old host or restarts it; it retries on the next idle sweep.
 - Hosted one-shot shell commands share the backend's hidden console on Windows, matching persistent shell behavior and avoiding a ConPTY flash.
-
-## [1.5.28] - 2026-12-13
-
-### Fixed
-
-- Backend-attached bash and named services no longer create a local PTY when the host cannot draw a custom view; they run on pipes instead of flashing a Windows console or stealing focus ([ADR-0140](../../document/adr/0140-hosted-tools-require-explicit-custom-view.md)).
-- A newer backend drains the active turn, dialog, queue and subagents before handoff; a bounded timeout reopens admissions and keeps the old host instead of killing work ([ADR-0141](../../document/adr/0141-backend-upgrades-drain-active-work.md)).
 
 ## [19.3.0] - 2026-11-28
 
@@ -172,6 +167,13 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.28] - 2026-12-13
+
+### Fixed
+
+- Backend-attached bash and named services no longer create a local PTY when the host cannot draw a custom view; they run on pipes instead of flashing a Windows console or stealing focus ([ADR-0140](../../document/adr/0140-hosted-tools-require-explicit-custom-view.md)).
+- A newer backend drains the active turn, dialog, queue and subagents before handoff; a bounded timeout reopens admissions and keeps the old host instead of killing work ([ADR-0141](../../document/adr/0141-backend-upgrades-drain-active-work.md)).
 
 ## [1.5.27] - 2026-12-12
 
