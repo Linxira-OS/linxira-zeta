@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.30] - 2026-12-14
+
 ### Added
 
 - A conversation now has an immutable canonical id shared by every compaction or contested-file segment; resume, attach, listings and aliases resolve historical segment ids to the live file (ADR-0142).
@@ -8,9 +10,6 @@
 
 - Team Git rows show compact staged/unstaged/untracked markers beside the checkout kind and branch; base repositories remain read-only and worktrees actionable.
 - The start card now presents the update line as an interactive row: hovering paints a quiet band and clicking installs the offered version through the existing auto-update worker; without an offer it stays a static version label.
-
-### Changed
-
 - Computer use asks once after it is enabled whether the user wants the optional DeepSeek Harness CUA MCP or upstream Cua Driver MCP; native remains the default and nothing is installed or switched automatically.
 - The model catalog recognizes DeepSeek V4.1 Flash 1214 dated checkpoints on Factory Droid, Cline Pass, Cursor, OpenCode Go, and CommandCode; DeepSeek's first-party API continues to use `deepseek-flash`.
 
@@ -18,15 +17,6 @@
 
 - Hosted embedded shells on Windows no longer create a visible console when launched from a GUI-hosted backend.
 - Resuming a compacted v4 conversation now probes the file/segment lease instead of the canonical conversation id, so a valid local resume is not falsely rejected as another zetacode process.
-
-## [1.5.29] - 2026-12-14
-
-### Fixed
-
-- Attached TUIs wait for the backend subagent roster snapshot before the first frame, and a replacement backend rebuilds the replica before its identity is committed; subagent rows, model/queue state and the TODO HUD no longer disappear after a reconnect or resync.
-- `/todo expand` and `/todo collapse` now stay in the attached client instead of being refused by the backend.
-- Background backend catch-up no longer waits on a busy old host or restarts it; it retries on the next idle sweep.
-- Hosted one-shot shell commands share the backend's hidden console on Windows, matching persistent shell behavior and avoiding a ConPTY flash.
 
 ## [19.3.0] - 2026-11-28
 
@@ -186,6 +176,15 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.29] - 2026-12-14
+
+### Fixed
+
+- Attached TUIs wait for the backend subagent roster snapshot before the first frame, and a replacement backend rebuilds the replica before its identity is committed; subagent rows, model/queue state and the TODO HUD no longer disappear after a reconnect or resync.
+- `/todo expand` and `/todo collapse` now stay in the attached client instead of being refused by the backend.
+- Background backend catch-up no longer waits on a busy old host or restarts it; it retries on the next idle sweep.
+- Hosted one-shot shell commands share the backend's hidden console on Windows, matching persistent shell behavior and avoiding a ConPTY flash.
 
 ## [1.5.28] - 2026-12-13
 
