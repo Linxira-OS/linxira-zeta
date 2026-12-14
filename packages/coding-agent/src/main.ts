@@ -3347,6 +3347,13 @@ export async function runRootCommand(
 							}),
 				});
 				const backendTarget = transport.kind === "backend" ? transport.target : undefined;
+				// The startup handoff is bounded; a long-running old host falls back to a
+				// side-by-side instance. Keep probing only the idle case and migrate the
+				// old default host once its turn ends, without blocking or killing it.
+				const stopBackendCatchUp =
+					backendTarget && !localOnly
+						? (await import("./backend/backend-catchup")).scheduleBackendCatchUp({ cwd: process.cwd() })
+						: undefined;
 				try {
 					stopStartupWatchdog();
 					logger.endTiming();
@@ -3380,6 +3387,7 @@ export async function runRootCommand(
 						backendTarget,
 					);
 				} finally {
+					stopBackendCatchUp?.();
 					startupLease?.dispose();
 				}
 			} else {

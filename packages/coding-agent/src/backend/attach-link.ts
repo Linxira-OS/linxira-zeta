@@ -42,6 +42,7 @@ import { BackendClient, type BackendEvent, type BackendSessionDetail, type Backe
 import type { ResolvedBackendTarget } from "./attach-intent";
 import type { ActiveTeamHubSnapshot } from "../modes/view-model/overlays/active-team-hub";
 import type { BackendTeamHubRead } from "../server/web-gateway/team-hub";
+import type { ServeIdentity } from "../server/web-gateway/identity";
 
 /** Gateway plan approval modes (`plan_approve` command). */
 type PlanApproveMode = "preserve" | "compact" | "fresh" | "cancel";
@@ -174,6 +175,8 @@ export interface BackendAttachJoinOptions {
 export class BackendAttachLink {
 	readonly client: BackendClient;
 	#target: ResolvedBackendTarget;
+	/** Identity of the serving process this replica mirrors. */
+	#backendIdentity: ServeIdentity;
 	#ctx: InteractiveModeContext;
 	#abort = new AbortController();
 	#applyChain: Promise<void> = Promise.resolve();
@@ -232,6 +235,7 @@ export class BackendAttachLink {
 	constructor(ctx: InteractiveModeContext, target: ResolvedBackendTarget, options: BackendAttachJoinOptions = {}) {
 		this.#ctx = ctx;
 		this.#target = target;
+		this.#backendIdentity = target.backend.identity;
 		this.client = new BackendClient(target.backend.baseUrl, attachClientFetch);
 		this.#replicaDir = options.replicaDir ?? path.join(getConfigRootDir(), "backend");
 		this.#replicaDirExplicit = options.replicaDir !== undefined;
@@ -1203,23 +1207,49 @@ export class BackendAttachLink {
 			// showing a frozen transcript as if it were live.
 			await this.client.getSession(this.#sessionId, signal);
 			if (signal.aborted) return;
+			const identity = await this.client.serverIdentity(signal);
+			if (signal.aborted) return;
+			const replaced =
+				identity !== null &&
+				(identity.pid !== this.#backendIdentity.pid ||
+					identity.version !== this.#backendIdentity.version ||
+					identity.startedAt !== this.#backendIdentity.startedAt);
+			if (identity) {
+				this.#backendIdentity = identity;
+				this.#target = { ...this.#target, backend: { ...this.#target.backend, identity } };
+			}
 			this.#reconnectAttempts = 0;
 			await this.#connectWire(this.#sessionId);
 			if (signal.aborted) return;
 			await this.#restartSubagentMirror(this.#sessionId);
 			if (signal.aborted) return;
+			// A replacement process starts its event sequence over. Resetting the
+			// cursor prevents `since=<old seq>` from hiding the new host's frames.
+			if (replaced) this.#lastSeq = 0;
 			// Resume the stream first so transitions that happen during the
 			// snapshot request are queued, not lost; the revision guard keeps a
 			// late snapshot from overwriting them.
 			void this.#pumpEvents();
-			// Reconnected is only honest once the derived state is refreshed:
-			// otherwise the first frame paints the replica's stale model, queue
-			// and streaming flag as if it were the backend's live state.
-			await this.#scheduleStateRefreshNow();
+			if (replaced) {
+				// A handoff/replacement can change transcript, todo, model, queue and
+				// status in ways incremental state refresh cannot express. Rebuild the
+				// replica and repaint it from the new backend before saying reconnected.
+				await (this.#applyChain = this.#applyChain.then(() => this.#resyncFromSnapshot()));
+			} else {
+				// Reconnected is only honest once the derived state is refreshed:
+				// otherwise the first frame paints the replica's stale model, queue
+				// and streaming flag as if it were the backend's live state.
+				await this.#scheduleStateRefreshNow();
+			}
 			if (signal.aborted || this.#closed) return;
 			if (this.#reconnectNoticeShown) {
 				this.#reconnectNoticeShown = false;
-				this.#ctx.showStatus("Backend reconnected.", { dim: true });
+				this.#ctx.showStatus(
+					replaced
+						? `Backend replaced (v${this.#backendIdentity.version}); view refreshed.`
+						: "Backend reconnected.",
+					{ dim: true },
+				);
 			}
 		} catch (error) {
 			if (signal.aborted) return;
