@@ -13,12 +13,7 @@ import { Settings } from "../../../src/config/settings";
 import "../../../src/ui/styles/welcome";
 import { initTheme } from "../../../src/ui/theme/service";
 import { welcomeTip } from "../../../src/ui/welcome/tips";
-import {
-	WELCOME_UPDATE_ACTION,
-	type VersionUpdate,
-	Welcome,
-	WelcomeModel,
-} from "../../../src/ui/welcome/welcome";
+import { WELCOME_UPDATE_ACTION, type VersionUpdate, Welcome, WelcomeModel } from "../../../src/ui/welcome/welcome";
 import { createModeTerminal, type ModeTerminal } from "../../helpers/mode-terminal";
 import { stagedSuite } from "../status/corpus-suite";
 
@@ -101,7 +96,7 @@ function welcomeRoot(update: VersionUpdate | null, tip?: string): UiNode {
 			keys: () => ({ preset: "unicode", platform: "darwin" }),
 			introStart: model.introStart,
 		}),
-	);
+	)();
 	if (nodes.length !== 1) throw new Error(`welcome tree has ${nodes.length} roots`);
 	return nodes[0]!;
 }
@@ -212,7 +207,7 @@ describe("welcome update line", () => {
 			introStart: model.introStart,
 			onUpdate: () => model.requestUpdate(),
 		});
-		const card = resolveChildren(tree)[0]!;
+		const card = resolveChildren(tree)()[0]!;
 		const act = (): void =>
 			card.handlers.onAction?.(WELCOME_UPDATE_ACTION, {
 				type: "action",
@@ -249,11 +244,12 @@ describe("welcome update line", () => {
 		term.frame.shell.setInlineMouse("any");
 		await term.settle();
 
+		const engine = term.engine;
 		const row = term.screen().findIndex(line => line.includes("update available"));
 		expect(row).toBeGreaterThanOrEqual(0);
+		if (row < 0) throw new Error("update row missing");
 		const col = term.screen()[row]!.indexOf("→") + 1;
-		const bg = (): string =>
-			JSON.stringify(Array.from({ length: 10 }, (_, x) => term.engine.cell(col + x, row)?.bg));
+		const bg = (): string => JSON.stringify(Array.from({ length: 10 }, (_, x) => engine.cell(col + x, row)?.bg));
 		const resting = bg();
 		term.mouse({ x: col, y: row, button: "none", action: "move" });
 		await term.waitFor(() => bg() !== resting);
