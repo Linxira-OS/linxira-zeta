@@ -60,6 +60,9 @@ describe("bash PTY selection", () => {
 		expect(serviceUsesPty(undefined, interactiveContext())).toBe(true);
 		expect(serviceUsesPty(undefined, { hasUI: true, ui: { supportsCustomView: false } })).toBe(false);
 		expect(serviceUsesPty(true, { hasUI: true, ui: { supportsCustomView: false } })).toBe(true);
+
+		setNoPty("1");
+		expect(serviceUsesPty(true, interactiveContext())).toBe(false);
 	});
 
 	it("allows interactive PTY on non-Windows when requested with UI and not disabled", () => {

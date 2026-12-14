@@ -118,6 +118,10 @@ export default class Serve extends Command {
 
 	async run(): Promise<void> {
 		ensureAgentDirEnv();
+		// A backend has no terminal surface: do not expose `pty` in the bash
+		// schema and never let an explicit service request open a ConPTY. This
+		// is the process-level backstop behind the gateway's capability flag.
+		process.env.PI_NO_PTY = "1";
 
 		const { flags } = await this.parse(Serve);
 
