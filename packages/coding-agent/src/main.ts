@@ -972,7 +972,7 @@ async function runInteractiveMode(
 			});
 		} else {
 			checkedVersionPromise.then(newVersion => {
-				if (newVersion) notifyNewVersion(newVersion);
+				if (newVersion) mode.showUpdateAvailable(newVersion);
 			});
 		}
 

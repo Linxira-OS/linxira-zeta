@@ -30,6 +30,7 @@ export interface Messages {
 	welcomeRunPythonHint: string; // "$" hint suffix
 	welcomeTipLabel: string; // "Tip: " label before the tip body
 	welcomeNewTag: string; // rainbow tag replacing the "[NEW]" tip marker
+	welcomeUpdateAvailable: string; // offered update suffix on the version line
 	welcomeNerdFontJoke: string; // unicode-symbol joke tip
 
 	// /language command

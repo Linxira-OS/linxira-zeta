@@ -553,6 +553,7 @@ export class AppFrame {
 								action: (action: string) => actionKey(action as Keybinding) || undefined,
 							})}
 							introStart={this.welcome.introStart}
+							onUpdate={() => this.welcome.requestUpdate()}
 						/>
 						<spacer size="sm" />
 					</col>

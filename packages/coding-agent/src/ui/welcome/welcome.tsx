@@ -29,6 +29,9 @@ const ZETA_LOGO_BLOB = registerBlob(
 
 export type { VersionUpdate };
 
+/** The action a click on the offered version/update line runs. */
+export const WELCOME_UPDATE_ACTION = "welcome.update";
+
 /** Terminal look facts of the card. */
 export type WelcomeLook = {
 	readonly version: string;
@@ -46,7 +49,7 @@ export function updatePercent(fraction: number): string {
 	return `${Math.floor(Math.min(1, Math.max(0, fraction)) * 100)}%`;
 }
 
-/** Tone of an update: accent while running, success when ready, warning when failed. */
+/** Tone of an update: accent while offered or running, success when ready, warning when failed. */
 export function updateTone(update: VersionUpdate): "accent" | "success" | "warning" {
 	return update.phase === "ready" ? "success" : update.phase === "failed" ? "warning" : "accent";
 }
@@ -55,6 +58,7 @@ export function updateTone(update: VersionUpdate): "accent" | "success" | "warni
 function updateSpans(update: VersionUpdate): TspSpan[] {
 	const tone = updateTone(update);
 	const head: TspSpan = { t: ` → v${update.version}`, s: `${tone} mono` };
+	if (update.phase === "available") return [head, { t: ` ${M.welcomeUpdateAvailable}`, s: "muted" }];
 	if (update.phase === "ready") return [head, { t: " next launch", s: tone }];
 	if (update.phase === "failed") return [head, { t: " update failed", s: tone }];
 	if (update.fraction === undefined) return [head, { t: " updating…", s: "muted" }];
@@ -70,6 +74,8 @@ export interface WelcomeProps {
 	readonly keys: Accessor<TipKeyStyle>;
 	/** Terminal-clock ms the intro started; null at rest. */
 	readonly introStart: Accessor<number | null>;
+	/** Install the version the card offers (a click on the version/update line). */
+	readonly onUpdate?: () => void;
 }
 
 export function Welcome(props: WelcomeProps): JSXNode {
@@ -88,7 +94,13 @@ export function Welcome(props: WelcomeProps): JSXNode {
 		};
 	};
 	return (
-		<card role="zeta.welcome" term={look}>
+		<card
+			role="zeta.welcome"
+			term={look}
+			onAction={act => {
+				if (act === WELCOME_UPDATE_ACTION && props.update()?.phase === "available") props.onUpdate?.();
+			}}
+		>
 			<row key="lockup" role="zeta.welcome.lockup" justify="center" align="center" gap="md">
 				<image key="logo" role="zeta.welcome.logo" blob={ZETA_LOGO_BLOB} alt="Zeta" w={28} />
 				<col key="mark" role="zeta.welcome.mark">
@@ -98,17 +110,24 @@ export function Welcome(props: WelcomeProps): JSXNode {
 						spans={[{ t: "zeta", s: "strong" }]}
 						wrap="none"
 					/>
-					<text
-						key="zeta.welcome.version"
-						role="zeta.welcome.version"
-						spans={() => {
-							const update = props.update();
-							const version: TspSpan = { t: `v${props.version()}`, s: "dim mono" };
-							return update ? [version, ...updateSpans(update)] : [version];
-						}}
-						wrap="none"
-					/>
 				</col>
+			</row>
+			<row key="version-row" role="zeta.welcome.version-row" justify="center" align="center">
+				<text
+					key="zeta.welcome.version"
+					role="zeta.welcome.version"
+					spans={() => {
+						const update = props.update();
+						const version: TspSpan = { t: `v${props.version()}`, s: "dim mono" };
+						return update ? [version, ...updateSpans(update)] : [version];
+					}}
+					wrap="none"
+					actions={() => (props.update()?.phase === "available" ? { click: WELCOME_UPDATE_ACTION } : undefined)}
+					title={() => {
+						const update = props.update();
+						return update?.phase === "available" ? `${M.welcomeUpdateAvailable}: v${update.version}` : undefined;
+					}}
+				/>
 			</row>
 			<Show when={() => props.tip() !== undefined}>
 				<row key="tip" role="zeta.welcome.tip" align="start" gap="sm">
@@ -144,6 +163,12 @@ export class WelcomeModel {
 	readonly version: Signal<string>;
 	readonly update = signal<VersionUpdate | null>(null);
 	readonly introStart = signal<number | null>(null);
+	/**
+	 * Installs the offered update; the interactive mode wires this to the
+	 * auto-update worker. Unset (a preview, a corpus render) turns a click into
+	 * a no-op.
+	 */
+	onUpdate: ((version: string) => void) | undefined;
 	/** An intro is due: whoever owns startup will {@link playIntro} or {@link skipIntro}. */
 	readonly #introDue: Signal<boolean>;
 	#timer: Timer | undefined;
@@ -157,6 +182,21 @@ export class WelcomeModel {
 	constructor(version: string, options?: { readonly intro?: boolean }) {
 		this.version = signal(version);
 		this.#introDue = signal(options?.intro === true);
+	}
+
+	/**
+	 * The startup check found `version`: offer installing it from the version
+	 * line, unless an install is already reporting progress.
+	 */
+	offerUpdate(version: string): void {
+		const current = this.update.peek();
+		if (current === null || current.phase === "available") this.update.set({ phase: "available", version });
+	}
+
+	/** A click on the offered line: install its version when one is still on offer. */
+	requestUpdate(): void {
+		const update = this.update.peek();
+		if (update?.phase === "available") this.onUpdate?.(update.version);
 	}
 
 	/** Play the intro from `now` (terminal clock); replays when already playing. */

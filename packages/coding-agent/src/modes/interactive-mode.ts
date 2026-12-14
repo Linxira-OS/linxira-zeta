@@ -188,6 +188,7 @@ import { getEditorCommand, openInEditor } from "../utils/external-editor";
 
 import { attachCommand, resumeCommand } from "../utils/resume-command";
 import { messageHasDisplayableThinking } from "../session/transcript/thinking-display";
+import type * as AutoUpdate from "../cli/auto-update";
 import type { TokenRateMeter } from "../utils/token-rate";
 import {
 	type BlockedKind,
@@ -1735,6 +1736,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.keybindings = KeybindingsManager.inMemory();
 		this.agent = session.agent;
 		this.#version = version;
+		// A click on the start card's update line installs through the auto-update worker.
+		this.#frame.welcome.onUpdate = version => void this.installVersionUpdate(version);
 		this.#toolUiContextSetter = setToolUIContext;
 		this.lspServers = lspServers;
 		this.mcpManager = mcpManager;
@@ -8338,6 +8341,42 @@ export class InteractiveMode implements InteractiveModeContext {
 	/** Show (or with `null`, clear) background auto-update progress after the welcome banner's version. */
 	showVersionUpdate(update: VersionUpdate | null): void {
 		this.#frame.welcome.update.set(update);
+	}
+
+	/**
+	 * The startup check found `version`: offer installing it from the welcome
+	 * card's version line. Without a card (quiet startup, a resumed session)
+	 * the startup notice carries the same news.
+	 */
+	showUpdateAvailable(version: string): void {
+		if (this.#frame.welcomeBlock) this.#frame.welcome.offerUpdate(version);
+		else this.showNewVersionNotification(version);
+	}
+
+	#updateAttempt: string | undefined;
+
+	/**
+	 * Install the version the welcome card offers, through the same detached
+	 * auto-update worker a background launch uses. An explicit click retries a
+	 * version whose recent attempt failed.
+	 */
+	async installVersionUpdate(version: string): Promise<void> {
+		if (this.#updateAttempt !== undefined) return;
+		this.#updateAttempt = version;
+		try {
+			// Kept lazy like main.ts: the update CLI's weight must not join every session's startup graph.
+			const { runAutoUpdate } = require("../cli/auto-update") as typeof AutoUpdate;
+			await runAutoUpdate(
+				Promise.resolve(version),
+				{
+					show: update => this.showVersionUpdate(update),
+					notify: failed => this.showNewVersionNotification(failed),
+				},
+				{ retry: true },
+			);
+		} finally {
+			if (this.#updateAttempt === version) this.#updateAttempt = undefined;
+		}
 	}
 
 	/**

@@ -10,6 +10,7 @@ export const en = {
 	welcomeRunPythonHint: " to run python",
 	welcomeTipLabel: "Tip: ",
 	welcomeNewTag: "NEW!",
+	welcomeUpdateAvailable: "update available",
 	welcomeNerdFontJoke: "Please use nerdfont 😭.",
 	languageCurrentFmt: "Current language: %s",
 	languageHint: "Usage: /language [en|zh]",

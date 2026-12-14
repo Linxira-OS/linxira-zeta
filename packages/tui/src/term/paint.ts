@@ -352,6 +352,8 @@ export interface StaticEnvironment extends PaintEnvironment {
 	setTheme(theme: Theme): void;
 	setReduceMotion(reduce: boolean): void;
 	setSpinnerInterval(interval: number): void;
+	/** Point the hover state at a hit (or clear it), as pointer motion would in a live backend. */
+	setHover(hover: PointerHover | null): void;
 }
 
 /** A paint environment with fixed inputs, for tests and offline rendering. */
@@ -373,6 +375,7 @@ export function staticEnvironment(
 	const reduceMotion = signal(options?.reduceMotion ?? false);
 	const spinnerInterval = signal(options?.spinnerInterval ?? DEFAULT_SPINNER_INTERVAL_MS);
 	const hyperlinks = signal(options?.hyperlinks ?? false);
+	const hover = signal<PointerHover | null>(null);
 	return {
 		theme: themeSignal,
 		clock,
@@ -380,6 +383,7 @@ export function staticEnvironment(
 		reduceMotion,
 		spinnerInterval,
 		hyperlinks,
+		hover,
 		...(options?.textSizing ? { textSizing: () => true } : {}),
 		...(options?.images ? { images: options.images } : {}),
 		setFocus: node => focus.set(node),
@@ -387,5 +391,6 @@ export function staticEnvironment(
 		setTheme: next => themeSignal.set(next),
 		setReduceMotion: reduce => reduceMotion.set(reduce),
 		setSpinnerInterval: interval => spinnerInterval.set(interval),
+		setHover: next => hover.set(next),
 	};
 }
