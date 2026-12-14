@@ -10,6 +10,7 @@
 - attach 首帧等待 backend 的 subagent roster；replica 重建后重新绑定 TODO HUD，`/todo expand|collapse` 不再被后端拒绝。
 - backend 子进程不再继承 `~/.omp` 的 preload；hosted shell（持久与 one-shot）共享隐藏 console，不再为每条命令创建 ConPTY。
 - 后台 backend catch-up 只迁移已空闲的 host；探测后变忙时不再等待或重启旧 host，下一轮再试。
+- 构建链 Bun 精确 pin 从 1.4.4 升到 1.4.5（安全补丁；Nix 侧已是 1.4.5），CI 与本机同版。
 - TODO 未完成时不会被一次文本 stop 静默截断；按 `todo.remindersMax` 继续提醒，显式 pause 与真实用户问题仍保留。
 
 ## [1.5.28] - 2026-12-14

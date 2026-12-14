@@ -212,7 +212,7 @@
       "oxfmt"
     ]
   },
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.4.5",
   "patchedDependencies": {
     "puppeteer-core@25.18.1": "patches/puppeteer-core@25.18.1.patch"
   }
