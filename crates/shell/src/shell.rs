@@ -43,6 +43,7 @@ use crate::{
 		Children, Image, LatestImage, RunOptions, RunOutcome, RunStdio, Session, SessionConfig,
 		SessionError,
 	},
+	sys::Sessions,
 	taps::PipeTaps,
 	vfs::VfsFs,
 };
@@ -172,22 +173,29 @@ async fn requested_cwd(core: &ShellSessionCore, cwd: Option<&str>) -> Result<Opt
 
 #[derive(Clone)]
 struct ShellConfig {
-	session_env:   Option<HashMap<String, String>>,
-	snapshot_path: Option<String>,
-	minimizer:     Option<minimizer::MinimizerConfig>,
-	filesystem:    Fs,
+	session_env:     Option<HashMap<String, String>>,
+	snapshot_path:   Option<String>,
+	minimizer:       Option<minimizer::MinimizerConfig>,
+	filesystem:      Fs,
+	/// Externals share this process's console instead of receiving a private
+	/// pseudoconsole. A hosted backend has no UI console to draw, but it does
+	/// have a hidden one; sharing it avoids a conhost window per command.
+	inherit_console: bool,
 	/// The state a forked shell's session starts from ([`Shell::fork`]);
 	/// it replaces the env fallback and snapshot sourcing of a new session.
-	seed:          Option<Image>,
+	seed:            Option<Image>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct ShellOptions {
-	pub session_env:   Option<HashMap<String, String>>,
-	pub snapshot_path: Option<String>,
-	pub minimizer:     Option<minimizer::MinimizerOptions>,
+	pub session_env:     Option<HashMap<String, String>>,
+	pub snapshot_path:   Option<String>,
+	pub minimizer:       Option<minimizer::MinimizerOptions>,
 	/// Filesystem backing every run of the session (native by default).
-	pub filesystem:    Fs,
+	pub filesystem:      Fs,
+	/// Share this process's console rather than creating a private ConPTY per
+	/// external. Backend-hosted shells use it to avoid Windows window flashes.
+	pub inherit_console: bool,
 }
 
 struct ShellRunConfig {
@@ -306,11 +314,12 @@ impl Shell {
 	pub fn new(options: Option<ShellOptions>) -> Self {
 		let config = match options {
 			None => ShellConfig {
-				session_env:   None,
-				snapshot_path: None,
-				minimizer:     None,
-				filesystem:    Fs::native(),
-				seed:          None,
+				session_env:     None,
+				snapshot_path:   None,
+				minimizer:       None,
+				filesystem:      Fs::native(),
+				inherit_console: false,
+				seed:            None,
 			},
 			Some(opt) => {
 				let minimizer = opt
@@ -322,6 +331,7 @@ impl Shell {
 					snapshot_path: opt.snapshot_path,
 					minimizer,
 					filesystem: opt.filesystem,
+					inherit_console: opt.inherit_console,
 					seed: None,
 				}
 			},
@@ -341,11 +351,12 @@ impl Shell {
 	#[must_use]
 	pub fn for_process(options: ShellOptions) -> Self {
 		let mut shell = Self::with_config(ShellConfig {
-			session_env:   options.session_env,
-			snapshot_path: options.snapshot_path,
-			minimizer:     None,
-			filesystem:    options.filesystem,
-			seed:          None,
+			session_env:     options.session_env,
+			snapshot_path:   options.snapshot_path,
+			minimizer:       None,
+			filesystem:      options.filesystem,
+			inherit_console: false,
+			seed:            None,
 		});
 		shell.process = true;
 		shell
@@ -505,11 +516,12 @@ pub async fn execute_shell(
 		.as_ref()
 		.map(minimizer::MinimizerConfig::from_options);
 	let config = ShellConfig {
-		session_env:   options.session_env,
-		snapshot_path: options.snapshot_path,
-		minimizer:     minimizer.clone(),
-		filesystem:    options.filesystem,
-		seed:          None,
+		session_env:     options.session_env,
+		snapshot_path:   options.snapshot_path,
+		minimizer:       minimizer.clone(),
+		filesystem:      options.filesystem,
+		inherit_console: false,
+		seed:            None,
 	};
 	let run_config = ShellRunConfig {
 		command: options.command,
@@ -548,11 +560,12 @@ pub async fn execute_shell_streams(
 	cancel_token: CancelToken,
 ) -> Result<ShellExecuteResult> {
 	let config = ShellConfig {
-		session_env:   options.session_env,
-		snapshot_path: options.snapshot_path,
-		minimizer:     None,
-		filesystem:    options.filesystem,
-		seed:          None,
+		session_env:     options.session_env,
+		snapshot_path:   options.snapshot_path,
+		minimizer:       None,
+		filesystem:      options.filesystem,
+		inherit_console: false,
+		seed:            None,
 	};
 	let run_config = ShellRunConfig {
 		command:    options.command,
@@ -1062,12 +1075,13 @@ async fn create_session_as(
 		runtime,
 		output_decoding: None,
 	};
-	let session = match &config.seed {
-		Some(image) => Session::restore(session_config, image),
-		None if process => Session::for_process(session_config),
-		None => Session::new(session_config),
-	}
-	.map_err(|err| Error::msg(format!("Failed to initialize shell: {err}")))?;
+	let sessions = if process || config.inherit_console {
+		Sessions::Inherit
+	} else {
+		Sessions::Detach
+	};
+	let session = Session::start(session_config, config.seed.as_ref(), sessions)
+		.map_err(|err| Error::msg(format!("Failed to initialize shell: {err}")))?;
 	let mut core = ShellSessionCore {
 		session,
 		slot,

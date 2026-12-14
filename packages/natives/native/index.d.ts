@@ -4643,6 +4643,12 @@ export interface ShellOptions {
    * process group, sharing its controlling terminal.
    */
   process?: boolean
+  /**
+   * Share this process's console instead of creating a private ConPTY for
+   * each external. A backend-hosted shell sets this so Windows never flashes
+   * a console window per command.
+   */
+  inheritConsole?: boolean
 }
 
 /**
