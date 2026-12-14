@@ -143,6 +143,14 @@ export function isBackendAttachLocalCommand(verb: string | undefined): boolean {
 	return BACKEND_ATTACH_LOCAL_COMMANDS[verb] === true || BACKEND_ATTACH_MIRRORED_COMMANDS[verb] === true;
 }
 
+/** Display-only TODO HUD actions that the attached TUI must run locally. */
+export function backendAttachTodoHudAction(text: string): "expand" | "collapse" | undefined {
+	const [verb = "", sub = ""] = text.trim().replace(/^\/+/, "").split(/\s+/, 2);
+	if (verb !== "todo") return undefined;
+	const action = sub.toLowerCase();
+	return action === "expand" || action === "collapse" ? action : undefined;
+}
+
 /** Whether the attach client must refuse a command it cannot apply remotely. */
 export function isBackendAttachRefusedCommand(verb: string | undefined): boolean {
 	if (verb === undefined) return false;

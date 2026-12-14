@@ -18,12 +18,12 @@ export function canUseInteractiveBashPty(pty: boolean, ctx: BashPtyContext | und
 }
 
 /**
- * Whether a named service should run on a PTY. An explicit request wins; the
- * default is a PTY only where a local terminal surface can draw it. A
+ * Whether a named service should run on a PTY. A request only matters where a
+ * local terminal surface can draw it; the default follows the same rule. A
  * backend-hosted service has no surface, and a ConPTY there can flash a
  * console window (ADR 0137).
  */
 export function serviceUsesPty(pty: boolean | undefined, ctx: BashPtyContext | undefined): boolean {
-	if ($env.PI_NO_PTY === "1") return false;
-	return pty ?? canUseInteractiveBashPty(true, ctx);
+	if (!canUseInteractiveBashPty(true, ctx)) return false;
+	return pty ?? true;
 }

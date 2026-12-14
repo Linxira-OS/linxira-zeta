@@ -84,7 +84,13 @@ afterEach(() => {
 	for (const dir of tempDirs.splice(0)) dir.removeSync();
 });
 
-function harness(options: { state?: StateSnapshot; messages?: AgentMessage[] } = {}) {
+function harness(
+	options: {
+		state?: StateSnapshot;
+		messages?: AgentMessage[];
+		subagentSnapshotGate?: Promise<void>;
+	} = {},
+) {
 	const temp = TempDir.createSync("@pi-attach-state-");
 	tempDirs.push(temp);
 	const messages: AgentMessage[] = [...(options.messages ?? [])];
@@ -354,6 +360,11 @@ function harness(options: { state?: StateSnapshot; messages?: AgentMessage[] } =
 	};
 	client.subagentEvents = (_sessionId: string, opts?: { signal?: AbortSignal }) => {
 		const feed = makeFeed();
+		const publishSnapshot = () => {
+			feed.push({ type: "subagent_snapshot", subagents: [] });
+		};
+		if (options.subagentSnapshotGate) void options.subagentSnapshotGate.then(publishSnapshot);
+		else publishSnapshot();
 		opts?.signal?.addEventListener("abort", () => feed.close(), { once: true });
 		return feed as unknown as AsyncGenerator<BackendEvent>;
 	};
@@ -544,6 +555,17 @@ describe("backend attach state", () => {
 		).toEqual(["first", "second", "third"]);
 		expect(h.ingested.map(entry => entry.id)).toEqual(["entry-1", "entry-2", "entry-3"]);
 
+		await h.link.detach();
+	});
+
+	it("waits for the initial subagent roster snapshot before join returns", async () => {
+		const gate = Promise.withResolvers<void>();
+		const h = harness({ subagentSnapshotGate: gate.promise });
+		const joined = h.link.join().then(() => true);
+		expect(await Promise.race([joined, Bun.sleep(30).then(() => false)])).toBe(false);
+		gate.resolve();
+		await h.link.join();
+		expect(h.link.attached).toBe(true);
 		await h.link.detach();
 	});
 

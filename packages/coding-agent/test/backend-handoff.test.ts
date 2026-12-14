@@ -117,6 +117,26 @@ describe("handoff protocol", () => {
 		expect(restarts).toEqual([{ cwd: "/work", force: false }]);
 	});
 
+	it("does not wait or restart an old host when the sweep forbids restarts", async () => {
+		let restarted = false;
+		const result = await handoffBackend(target(), "/work", {
+			request: async () => ({ status: "unavailable", nonce: "nonce-12345678", reason: "HTTP 400" }),
+			workState: async () => ({
+				idle: false,
+				reasons: ["session s1 is running"],
+				liveSessions: 1,
+				busySessions: 1,
+			}),
+			restart: async () => {
+				restarted = true;
+				return { status: "ok", message: "unexpected" };
+			},
+			allowRestart: false,
+		});
+		expect(result.status).toBe("failed");
+		expect(restarted).toBe(false);
+	});
+
 	it("surfaces BUSY without switching targets", async () => {
 		const outcome = await requestBackendHandoff({
 			...target(),

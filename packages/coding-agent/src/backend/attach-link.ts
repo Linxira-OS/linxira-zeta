@@ -23,6 +23,7 @@ import { toReasoningEffort } from "../thinking";
 import type { ExtensionAskDialogQuestion } from "../extensibility/extensions/types";
 import type { InteractiveModeContext } from "../modes/types";
 import { mintSessionId } from "../session/session-manager";
+import { TODO_HUD_STATE_CUSTOM_TYPE, createTodoHudStateData, getTodoHudVisibility } from "../tools/todo";
 import { visitEntriesFromFile } from "../session/session-loader";
 import {
 	CURRENT_SESSION_VERSION,
@@ -87,6 +88,7 @@ function normalizeAttachToolCalls(message: AgentMessage): AgentMessage {
 
 /** Whether a replicated entry can change the todo projection. */
 function isTodoSessionEntry(entry: SessionEntry): boolean {
+	if (entry.type === "compaction") return true;
 	if (entry.type === "custom") {
 		return entry.customType === "user_todo_edit" || entry.customType === "todo_hud_state";
 	}
@@ -179,7 +181,7 @@ export class BackendAttachLink {
 	#backendIdentity: ServeIdentity;
 	#ctx: InteractiveModeContext;
 	#abort = new AbortController();
-	#applyChain: Promise<void> = Promise.resolve();
+	#applyChain: Promise<unknown> = Promise.resolve();
 	#closed = false;
 	#joined = false;
 	#switching = false;
@@ -255,6 +257,11 @@ export class BackendAttachLink {
 		return backendIsLoopback(this.client.baseUrl);
 	}
 
+	/** Whether this launch started and will stop the serving backend. */
+	get launchOwned(): boolean {
+		return this.#target.own === true;
+	}
+
 	/** The backend loop state last mirrored; `null` when no loop is active. */
 	get loopState(): BackendLoopState | null {
 		return this.#loopState;
@@ -295,6 +302,7 @@ export class BackendAttachLink {
 		this.#subagentTask = undefined;
 		this.#ctx.resetObserverRegistry();
 		const abort = new AbortController();
+		const firstSnapshot = Promise.withResolvers<void>();
 		this.#subagentAbort = abort;
 		this.#subagentTask = mirrorSubagents({
 			client: this.client,
@@ -302,7 +310,18 @@ export class BackendAttachLink {
 			eventBus: this.#ctx.eventBus,
 			subagentEventBus: this.#ctx.subagentEventBus,
 			signal: abort.signal,
+			onSnapshot: () => firstSnapshot.resolve(),
 		});
+		// The roster snapshot is the only source that can paint the first frame's
+		// rows. Wait for it (bounded): a join or reconnect must not claim its
+		// derived state is ready while the HUD is still empty.
+		await Promise.race([
+			firstSnapshot.promise,
+			new Promise<void>(resolve => {
+				const timer = setTimeout(resolve, 2_000);
+				timer.unref?.();
+			}),
+		]);
 	}
 
 	/** Resolve/create the backend session, mirror it, and start the event stream. */
@@ -1211,17 +1230,19 @@ export class BackendAttachLink {
 			if (signal.aborted) return;
 			const replaced =
 				identity !== null &&
-				(identity.pid !== this.#backendIdentity.pid ||
-					identity.version !== this.#backendIdentity.version ||
-					identity.startedAt !== this.#backendIdentity.startedAt);
+				(identity.pid !== this.#backendIdentity.pid || identity.version !== this.#backendIdentity.version);
 			this.#reconnectAttempts = 0;
 			await this.#connectWire(this.#sessionId);
 			if (signal.aborted) return;
 			await this.#restartSubagentMirror(this.#sessionId);
 			if (signal.aborted) return;
-			// A replacement process starts its event sequence over. Resetting the
-			// cursor prevents `since=<old seq>` from hiding the new host's frames.
-			if (replaced) this.#lastSeq = 0;
+			// A replacement process starts its event sequence over. Drain frames
+			// already queued from the old stream before resetting the cursor; a late
+			// old frame must not write its sequence back over the new stream.
+			if (replaced) {
+				await this.#applyChain.catch(() => undefined);
+				this.#lastSeq = 0;
+			}
 			// Resume the stream first so transitions that happen during the
 			// snapshot request are queued, not lost; the revision guard keeps a
 			// late snapshot from overwriting them.
@@ -1230,7 +1251,8 @@ export class BackendAttachLink {
 				// A handoff/replacement can change transcript, todo, model, queue and
 				// status in ways incremental state refresh cannot express. Rebuild the
 				// replica and repaint it from the new backend before saying reconnected.
-				await (this.#applyChain = this.#applyChain.then(() => this.#resyncFromSnapshot()));
+				const rebuilt = await (this.#applyChain = this.#applyChain.then(() => this.#resyncFromSnapshot()));
+				if (!rebuilt) return;
 			} else {
 				// Reconnected is only honest once the derived state is refreshed:
 				// otherwise the first frame paints the replica's stale model, queue
@@ -1289,13 +1311,17 @@ export class BackendAttachLink {
 	 * leaving the stale replica painted as live. Runs inside the apply chain
 	 * so no live frame lands halfway through the rebuild.
 	 */
-	async #resyncFromSnapshot(): Promise<void> {
-		if (this.#closed || this.#resyncing) return;
+	async #resyncFromSnapshot(): Promise<boolean> {
+		if (this.#closed || this.#resyncing) return false;
 		this.#resyncing = true;
 		this.#ctx.showStatus("Backend stream fell behind; rebuilding the local view…", { dim: true });
 		try {
 			const detail = await this.client.getSession(this.#sessionId, this.#abort.signal);
-			if (this.#closed) return;
+			if (this.#closed) return false;
+			const hudVisibility = getTodoHudVisibility(
+				this.#ctx.sessionManager.getBranch?.() ?? [],
+				this.#ctx.todoPhases ?? [],
+			);
 			// The superseded replica is replaced wholesale; keep its lease while
 			// `#activateReplica` switches (it may still flush the old file) and
 			// drop it only after the switch. The local mirror is detached for the
@@ -1323,21 +1349,33 @@ export class BackendAttachLink {
 				await fs.unlink(previousReplicaPath).catch(() => undefined);
 			}
 			previousLease?.();
-			if (this.#closed) return;
+			if (this.#closed) return false;
 			this.#ctx.clearTransientSessionUi();
 			this.#ctx.resetObserverRegistry();
 			await this.#restartSubagentMirror(this.#sessionId);
 			this.#ctx.statusLine.refresh();
 			await this.#ctx.renderInitialMessages({ clearTerminalHistory: true });
 			await this.#ctx.reloadTodos();
+			// A reveal/dismissal is a client-only replica entry; the canonical
+			// backend journal does not carry it. Re-bind it when the fresh branch
+			// still has the same TODO snapshot.
+			if (hudVisibility) {
+				const branch = this.#ctx.sessionManager.getBranch?.() ?? [];
+				if (!getTodoHudVisibility(branch, this.#ctx.todoPhases ?? [])) {
+					const data = createTodoHudStateData(branch, this.#ctx.todoPhases ?? [], hudVisibility);
+					if (data) this.#ctx.sessionManager.appendCustomEntry(TODO_HUD_STATE_CUSTOM_TYPE, data);
+				}
+			}
 			await this.#scheduleStateRefreshNow();
 			this.#mirrorLocalSession();
+			return true;
 		} catch (error) {
 			logger.warn("backend attach resync failed", { error: String(error) });
 			if (!this.#closed) {
 				this.#ctx.showWarning("Backend stream fell behind; reconnecting to the live view.");
 				this.#scheduleReconnect();
 			}
+			return false;
 		} finally {
 			this.#resyncing = false;
 			if (!this.#closed && this.#joined && !this.#unsubscribeLocal) this.#mirrorLocalSession();
@@ -1360,6 +1398,8 @@ export class BackendAttachLink {
 			event.type === "loop_state" ||
 			event.type === "model_changed" ||
 			event.type === "thinking_level_changed" ||
+			event.type === "tool_execution_end" ||
+			event.type === "message_end" ||
 			event.type === "state_changed"
 		) {
 			this.#stateRevision += 1;
@@ -1385,6 +1425,9 @@ export class BackendAttachLink {
 				if (this.#knownEntryIds.has(entry.id)) return;
 				this.#knownEntryIds.add(entry.id);
 				const sessionEntry = entry as unknown as SessionEntry;
+				// A TODO/compaction entry can change the HUD while a `get_state`
+				// snapshot is in flight; invalidate that snapshot before ingesting.
+				if (isTodoSessionEntry(sessionEntry)) this.#stateRevision += 1;
 				// Capture before ingest: the replica override may already report N,
 				// while its index has no historical compaction entries.
 				const priorCompactionCount =

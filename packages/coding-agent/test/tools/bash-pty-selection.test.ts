@@ -59,7 +59,7 @@ describe("bash PTY selection", () => {
 		setNoPty(undefined);
 		expect(serviceUsesPty(undefined, interactiveContext())).toBe(true);
 		expect(serviceUsesPty(undefined, { hasUI: true, ui: { supportsCustomView: false } })).toBe(false);
-		expect(serviceUsesPty(true, { hasUI: true, ui: { supportsCustomView: false } })).toBe(true);
+		expect(serviceUsesPty(true, { hasUI: true, ui: { supportsCustomView: false } })).toBe(false);
 
 		setNoPty("1");
 		expect(serviceUsesPty(true, interactiveContext())).toBe(false);

@@ -2312,6 +2312,9 @@ export async function runRootCommand(
 		if (parsedArgs.noPty || parsedArgs.mode === "rpc-ui") {
 			Bun.env.PI_NO_PTY = "1";
 		}
+		if (parsedArgs.mode === "acp" || parsedArgs.mode === "rpc" || parsedArgs.mode === "rpc-ui") {
+			Bun.env.ZETA_HOSTED_SHELL = "1";
+		}
 		if (
 			parsedArgs.noTitle ||
 			parsedArgs.mode === "rpc" ||

@@ -6,8 +6,10 @@
 
 - 连接模式的 Ctrl+D 提示改为真实的 backend session：`zetacode --attach-session <id>`；单进程模式使用 `zeta --resume <id>`，不再打印不可恢复的 replica id。
 - update 后的新 TUI 会发现旧默认 host；空闲时在同端口 handoff，忙碌时保留旧 host 并在后台等待其空闲后迁移。
-- attach 客户端检测 serve 的 pid/version/startedAt 变化，重置事件游标并全量重建 replica；TUI 明确显示 backend 已替换并刷新。
-- backend 子进程不再继承 `~/.omp` 的 preload；hosted shell 共享隐藏 console，不再为每条命令创建 ConPTY。
+- attach 客户端检测 serve 的 pid/version 变化，排空旧事件队列后重置游标并全量重建 replica；TUI 明确显示 backend 已替换并刷新。
+- attach 首帧等待 backend 的 subagent roster；replica 重建后重新绑定 TODO HUD，`/todo expand|collapse` 不再被后端拒绝。
+- backend 子进程不再继承 `~/.omp` 的 preload；hosted shell（持久与 one-shot）共享隐藏 console，不再为每条命令创建 ConPTY。
+- 后台 backend catch-up 只迁移已空闲的 host；探测后变忙时不再等待或重启旧 host，下一轮再试。
 - TODO 未完成时不会被一次文本 stop 静默截断；按 `todo.remindersMax` 继续提醒，显式 pause 与真实用户问题仍保留。
 
 ## [1.5.28] - 2026-12-14

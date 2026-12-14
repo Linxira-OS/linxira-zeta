@@ -7642,7 +7642,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		// that is not in the session store. Capture the owner before teardown.
 		const attachedSessionId = this.backendAttach?.sessionId;
 		const sessionId = this.#resumableSessionId();
-		if (attachedSessionId) {
+		if (attachedSessionId && this.backendAttach?.launchOwned !== true) {
 			// Command on its own line so triple-click selects just the command (#11001).
 			process.stderr.write(
 				`\n${chalk.dim("Attach to this session with")}\n${chalk.dim(attachCommand(attachedSessionId))}\n`,

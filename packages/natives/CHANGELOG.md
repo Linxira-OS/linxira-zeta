@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Native shell construction preserves the requested console-inheritance option; hosted one-shot shell execution uses the backend's hidden console on Windows instead of creating a ConPTY.
+
 ## [1.5.28] - 2026-12-13
 
 ### Fixed

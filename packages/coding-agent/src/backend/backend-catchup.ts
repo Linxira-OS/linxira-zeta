@@ -41,7 +41,7 @@ export async function migrateIdleBackendsOnce(options: BackendCatchUpOptions): P
 		}
 	}
 	if (idle.length === 0) return [];
-	await migrate({ cwd: options.cwd, targets: idle, timeoutMs: 0 });
+	await migrate({ cwd: options.cwd, targets: idle, timeoutMs: 0, waitForIdle: false, allowRestart: false });
 	return idle;
 }
 

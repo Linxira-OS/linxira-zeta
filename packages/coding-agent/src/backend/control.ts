@@ -143,6 +143,10 @@ export interface MigrateBackendsOptions {
 	timeoutMs?: number;
 	/** Delay between retries while waiting; default 5s. */
 	retryDelayMs?: number;
+	/** Whether a handoff may wait for a busy host; default true. */
+	waitForIdle?: boolean;
+	/** Whether a failed handoff may fall back to a restart; default true. */
+	allowRestart?: boolean;
 	sleep?: (ms: number) => Promise<unknown>;
 	now?: () => number;
 }
@@ -175,8 +179,11 @@ export async function migrateBackends(options: MigrateBackendsOptions): Promise<
 		}
 		let result: ControlResult;
 		for (;;) {
-			result = await handoff(target, options.cwd);
-			if (result.status === "failed") {
+			result = await handoff(target, options.cwd, {
+				waitForIdle: options.waitForIdle ?? true,
+				allowRestart: options.allowRestart ?? true,
+			});
+			if (result.status === "failed" && (options.allowRestart ?? true)) {
 				const work = await workState(target);
 				// Never restart a host that is busy or whose work state is unknown.
 				if (work?.idle === true) result = await restart(target, { cwd: options.cwd, force: false });
@@ -199,6 +206,10 @@ export interface HandoffBackendOptions {
 	now?: () => number;
 	/** How long to let an older host drain before giving up. */
 	timeoutMs?: number;
+	/** Whether the request may wait for a busy host; default true. */
+	waitForIdle?: boolean;
+	/** Whether an old host may be restarted after it goes idle; default true. */
+	allowRestart?: boolean;
 }
 
 /**
@@ -217,6 +228,12 @@ async function restartAfterOldHostIdle(
 	const sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms));
 	const workState = options.workState ?? fetchBackendWorkState;
 	const restart = options.restart ?? restartBackend;
+	if (options.allowRestart === false) {
+		return {
+			status: "failed",
+			message: "The older backend needs a restart, but this sweep is not allowed to restart it.",
+		};
+	}
 	const deadline = now() + Math.max(1_000, options.timeoutMs ?? 30 * 60_000);
 	let state = initial;
 	while (state !== null && !state.idle) {
@@ -247,7 +264,7 @@ export async function handoffBackend(
 		identity: target.identity,
 		baseUrl: target.baseUrl,
 		cwd,
-		waitForIdle: true,
+		waitForIdle: options.waitForIdle ?? true,
 	});
 	if (outcome.status === "busy") {
 		return {

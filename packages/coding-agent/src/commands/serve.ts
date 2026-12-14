@@ -122,6 +122,7 @@ export default class Serve extends Command {
 		// schema and never let an explicit service request open a ConPTY. This
 		// is the process-level backstop behind the gateway's capability flag.
 		process.env.PI_NO_PTY = "1";
+		process.env.ZETA_HOSTED_SHELL = "1";
 
 		const { flags } = await this.parse(Serve);
 

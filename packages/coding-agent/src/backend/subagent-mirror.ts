@@ -329,10 +329,13 @@ export async function mirrorSubagents(options: {
 	subagentEventBus?: EventBus;
 	signal: AbortSignal;
 	registry?: AgentRegistryApi;
+	/** Called after the initial roster snapshot has been applied. */
+	onSnapshot?: () => void;
 }): Promise<void> {
 	const known = new Map<string, BackendSubagentRow>();
 	const registry = options.registry ?? AgentRegistry.global();
 	try {
+		let snapshotSeen = false;
 		for await (const frame of options.client.subagentEvents(options.sessionId, { signal: options.signal })) {
 			applySubagentFrame(
 				frame as unknown as MirrorFrame,
@@ -341,6 +344,10 @@ export async function mirrorSubagents(options: {
 				known,
 				registry,
 			);
+			if (!snapshotSeen && frame.type === "subagent_snapshot") {
+				snapshotSeen = true;
+				options.onSnapshot?.();
+			}
 		}
 	} catch (error) {
 		if (options.signal.aborted) return;
