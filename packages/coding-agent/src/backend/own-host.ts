@@ -41,6 +41,7 @@ import {
 	type ServeRegistration,
 } from "../server/serve-registry";
 import type { ServeIdentity } from "../server/web-gateway/identity";
+import { withoutUpstreamPreloads } from "./child-env";
 
 /** Directory under the config root that holds one runtime root per own instance. */
 export const OWN_INSTANCE_DIR = "instances";
@@ -211,7 +212,7 @@ function portOf(url: string | null | undefined): number | null {
  *   is off, and the browser relay/CDP is disabled.
  */
 export function ownHostEnv(layout: OwnInstanceLayout, baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-	const env: NodeJS.ProcessEnv = { ...baseEnv };
+	const env: NodeJS.ProcessEnv = withoutUpstreamPreloads(baseEnv);
 	env.ZETA_CONFIG_DIR = relativeConfigDir(layout.root, layout.id);
 	env.ZETA_CODING_AGENT_DIR = layout.agentDir;
 	env.ZETA_SERVE_REGISTRY = serveRegistryPath(baseEnv);

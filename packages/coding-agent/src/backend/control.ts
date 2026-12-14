@@ -13,6 +13,7 @@ import * as path from "node:path";
 import { CLI_BIN_NAME, getBaseConfigRoot, VERSION, ZETA_GATEWAY_PORT } from "@linxiraos/pi-utils";
 import { resolveCliInvocation } from "../commands/daemon";
 import { appendBackendAudit } from "./audit";
+import { withoutUpstreamPreloads } from "./child-env";
 import {
 	flushBackendRemote,
 	fetchBackendWorkState,
@@ -402,7 +403,7 @@ export function spawnDetached(command: string[], cwd: string, env: NodeJS.Proces
 	try {
 		const child = spawn(command[0]!, command.slice(1), {
 			cwd,
-			env,
+			env: withoutUpstreamPreloads(env),
 			detached: true,
 			stdio: ["ignore", fd, fd],
 			windowsHide: true,
