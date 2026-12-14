@@ -174,6 +174,24 @@ fixes are eligible; TUI/TSP/prompt-product features stay out.
 | Deferred | v19.6.0 `ThinkingLevel.Persistent` / `/effort persistent` | Long-running reasoning and renewable task deadline | Product/provider feature | needs owner scope |
 | Not intake | v19.5.0/v19.6.0 Tern cards, `/precise`, `/handoff --local`, usage lines, sloppy edit, imports, `@int:` rename, `/tan` | Presentation/prompt/product surface | Forbidden by ADR-0108/0115 | excluded |
 
+### Notable audit backlog (not implemented)
+
+These are release-note findings that are not yet a 1.5.29 intake. They are
+recorded so the next batch starts from a concrete queue instead of re-reading
+the tags.
+
+| Upstream tag | Behavior | Decision |
+|---|---|---|
+| v19.4.6 [#21885](https://github.com/can1357/oh-my-pi/issues/21885) | A failed Anthropic server-side compaction must advance to the next method after the first failure, not replay the failure | candidate; validate against Zeta's compaction order |
+| v19.4.7 [#22025](https://github.com/can1357/oh-my-pi/pull/22025) | OpenAI remote compaction should reuse the normal turn's prompt cache and cleaned history | provider/cache candidate |
+| v19.4.8 [#22050](https://github.com/can1357/oh-my-pi/pull/22050) | Background-job completions and queued follow-ups must not be lost when the agent is stopping | data-loss candidate |
+| v19.4.9 (release note) | `onProviderRetry` / `stallSignal` make provider retries and stalls observable and cancellable | provider reliability candidate |
+| v19.4.10 [#22349](https://github.com/can1357/oh-my-pi/pull/22349) | An oversized gateway `400` must be treated as context overflow and compacted, not retried forever | context/provider candidate |
+| v19.4.11 [#22420](https://github.com/can1357/oh-my-pi/pull/22420) | Update/auto-update install only signed build manifests and never downgrade with `--force` | supply-chain candidate; compare Zeta's update provenance first |
+| v19.4.11 [#22389](https://github.com/can1357/oh-my-pi/pull/22389) | Project `disabledExtensions` adds to global and `enabledExtensions` can re-enable; SDK gets an effective read-only list | session/config compatibility candidate |
+| v19.5.0/v19.5.1 | Idle compaction, prompt-cache refresh axis, CoralBricks provider, `--output-schema`, `wait` watchdog | product/provider features; not 1.5.29 |
+| v19.6.0 | Tern cards/usage/precise/sloppy edits, persistent thinking, git-show UX, imports | presentation/product; excluded from intake |
+
 ### Queue policy
 
 1. Implement one row at a time on `fix/omp-<topic>` from `main`; add a Zeta test
