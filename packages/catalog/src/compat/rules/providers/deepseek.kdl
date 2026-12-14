@@ -57,7 +57,9 @@ provider "deepseek" {
 	}
 	// residue: the pricing page documents this SKU (DeepSeek-V4.1-Flash) as 1M
 	// context / 384K output; pinned as a reviewed correction so the documented
-	// window survives an upstream metadata gap.
+	// window survives an upstream metadata gap. The first-party API exposes the
+	// current checkpoint only as `deepseek-flash`; V4.1-Flash-1214 has no dated
+	// first-party id, so third-party dated ids stay in their provider rules.
 	models "deepseek-flash" {
 		limits-patch {
 			context-window 1000000
