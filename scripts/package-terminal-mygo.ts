@@ -67,9 +67,17 @@ async function main(): Promise<void> {
 	await fs.copyFile(cli, path.join(stage, cliName));
 	await fs.cp(dist, path.join(stage, "dist"), {
 		recursive: true,
-		// Source maps are development artifacts; shipping them inflates the
-		// installer and exposes server source. Copy only runtime assets.
-		filter: source => !source.endsWith(".map"),
+		// Source maps and builder backups are development artifacts; shipping
+		// them inflates the installer and exposes stale server binaries.
+		filter: source => {
+			const name = path.basename(source);
+			return (
+				!source.endsWith(".map") &&
+				!source.endsWith(".bak") &&
+				!source.endsWith("builder-debug.yml") &&
+				(!name.startsWith("wsh-") || name.startsWith(`wsh-${version}-`))
+			);
+		},
 	});
 	for (const name of ["LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt"]) {
 		await fs.copyFile(path.join(ROOT, name), path.join(stage, name));
