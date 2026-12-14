@@ -33,6 +33,7 @@
 
 | 分支 | 类别 | 内容 | 负责人 | 建立 | 何时删 |
 |---|---|---|---|---|---|
+| `feat/session-identity-v4` | feat | ADR-0142 会话规范身份（conversationId 不可变、segmentId/identityHash）与回归测试；worktree `temp/session-identity` | SessionIdentity | 2026-12-14 | 并入 `main` 后删（删前记 SHA） |
 | `fix/b1-missing-session-image` | fix | REQ-201，增量已回收到 `main` 并核对；原始补丁 `local://b1-missing-session-image.patch`，工作树 `temp/b1-missing-session-image` | ResumeImages | 2026-12-08 | 主线提交后退役，删前记 SHA |
 | `fix/b1-yaml-comments` | fix | REQ-202，回归复现；原始补丁 `local://b1-yaml-comments-repro.patch`，工作树 `temp/b1-yaml-comments` | SettingsYaml | 2026-12-08 | ADR-0118 决定且复现回收后退役，删前记 SHA |
 | `fix/b1-yaml-roundtrip` | fix | REQ-202 按 ADR-0118 实现 YAML 注释保留，工作树 `temp/b1-yaml-roundtrip` | YamlRoundtrip | 2026-12-08 | 回收并验证后退役，删前记 SHA |
@@ -261,6 +262,7 @@
 
 | 分支 | 类别 | 内容 | 负责人 | 建立 | 何时删 |
 |---|---|---|---|---|---|
+| `feat/session-identity-v4` | feat | ADR-0142 会话规范身份（conversationId 不可变、segmentId/identityHash）与回归测试；worktree `temp/session-identity` | SessionIdentity | 2026-12-14 | 并入 `main` 后删（删前记 SHA） |
 | `feat/cd-picker` | feat | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-11-28 | owner 复核后删除；删前记 SHA `f6328366d42bd770afa62c4e5ff93bc468a1090b` |
 | `feat/google-interactions` | feat | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-11-29 | owner 复核后删除；删前记 SHA `28ca2f2ad67f2682ad12abb42b0f9fa38cb09126` |
 | `feat/settings-runtime` | feat | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-11-28 | owner 复核后删除；删前记 SHA `7c7b7e6b5e94741ca95465ad2a84c7da122ac339` |

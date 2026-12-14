@@ -15,7 +15,13 @@ import type { SessionTaskSummary } from "../../session/session-task-summary";
 export interface SessionHeader {
 	type: "session";
 	version?: number;
+	/** This segment's id (legacy header `id`). */
 	id: string;
+	/** Canonical conversation id; absent on legacy headers. */
+	conversationId?: string;
+	segmentId?: string;
+	identityHash?: string;
+	createdAt?: string;
 	timestamp: string;
 	cwd: string;
 	parentSession?: string;
@@ -214,7 +220,13 @@ export interface SessionTreeNode {
 
 export interface SessionInfo {
 	path: string;
+	/** Canonical conversation id (ADR-0142); the newest segment's file is `path`. */
 	id: string;
+	/**
+	 * Historical segment ids of the same conversation. Resume/attach accepts
+	 * any of them; this never contains an attach-replica id.
+	 */
+	aliases?: string[];
 	cwd: string;
 	name?: string;
 	created: string;

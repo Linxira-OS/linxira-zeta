@@ -1,5 +1,5 @@
 import { Snowflake } from "@linxiraos/pi-utils";
-import { type CompactionEntry, CURRENT_SESSION_VERSION, type FileEntry, type SessionHeader } from "./session-entries";
+import { type CompactionEntry, type FileEntry, type SessionHeader } from "./session-entries";
 
 /** Generate a unique short ID (8 hex chars, collision-checked) */
 export function generateId(byId: { has(id: string): boolean }): string {
@@ -68,11 +68,14 @@ export function migrateToCurrentVersion(entries: FileEntry[]): boolean {
 	const unindexed =
 		hasNonHeaderEntries && entries.every(e => e.type === "session" || typeof e.id !== "string" || e.id.length === 0);
 
-	if (version >= CURRENT_SESSION_VERSION && !unindexed) return false;
+	// The identity fields (v4) are written only for new segments. A legacy file
+	// is migrated to v3 at most and never rewritten for identity: its canonical
+	// conversation id is derived by walking continuationOf (ADR-0142).
+	if (version >= 3 && !unindexed) return false;
 
 	if (version < 2 || unindexed) migrateV1ToV2(entries);
 	if (version < 3) migrateV2ToV3(entries);
-	else if (header) header.version = CURRENT_SESSION_VERSION;
+	else if (header && header.version === undefined) header.version = 3;
 	return true;
 }
 

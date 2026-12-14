@@ -55,10 +55,10 @@ async function archivedSessionInfo(archiveFile: string): Promise<SessionInfo | n
 		const stat = fs.statSync(archiveFile);
 		return {
 			path: archiveFile,
-			id: header.id,
+			id: header.conversationId ?? header.id,
 			cwd: header.cwd ?? "",
 			name: header.name,
-			created: header.timestamp,
+			created: header.createdAt ?? header.timestamp,
 			modified: stat.mtime.toISOString(),
 			messageCount: 0,
 			firstMessage: "(archived session)",

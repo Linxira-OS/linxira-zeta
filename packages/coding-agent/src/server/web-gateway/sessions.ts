@@ -58,6 +58,12 @@ let sessionListPromiseGeneration = -1;
 
 const pathCache = new Map<string, string>();
 const pathToIdCache = new Map<string, string>();
+/**
+ * Historical segment id -> path of the conversation's current segment. Kept
+ * apart from `pathCache` so `resolveSessionIdByPath` always answers with the
+ * canonical id (ADR-0142).
+ */
+const aliasPathCache = new Map<string, string>();
 
 export function sessionPathKey(filePath: string): string {
 	const normalized = process.platform === "win32" ? path.win32.normalize(filePath) : path.posix.normalize(filePath);
@@ -135,10 +141,10 @@ function invalidateSessionPathCache(sessionId: string): void {
 }
 
 export async function resolveSessionPath(sessionId: string): Promise<string | null> {
-	const cached = pathCache.get(sessionId);
+	const cached = pathCache.get(sessionId) ?? aliasPathCache.get(sessionId);
 	if (cached) return cached;
 	await listAllSessionsWeb();
-	return pathCache.get(sessionId) ?? null;
+	return pathCache.get(sessionId) ?? aliasPathCache.get(sessionId) ?? null;
 }
 
 export async function resolveSessionIdByPath(filePath: string): Promise<string | undefined> {
@@ -200,8 +206,13 @@ async function loadAllSessions(): Promise<SessionInfo[]> {
 	);
 
 	const pathToId = new Map<string, string>();
+	aliasPathCache.clear();
 	for (const s of runtimeSessions) {
 		pathToId.set(sessionPathKey(s.path), s.id);
+		// A historical segment id resolves to the conversation's current file.
+		for (const alias of s.aliases ?? []) {
+			if (alias !== s.id) aliasPathCache.set(alias, s.path);
+		}
 	}
 
 	// Default-space bot sessions (relay/bot/draft) carry a tag and an origin so
@@ -241,6 +252,7 @@ async function loadAllSessions(): Promise<SessionInfo[]> {
 		return {
 			path: s.path,
 			id: s.id,
+			...(s.aliases && s.aliases.length > 0 ? { aliases: s.aliases } : {}),
 			cwd: s.cwd,
 			name: s.title,
 			created: s.created instanceof Date ? s.created.toISOString() : String(s.created),
@@ -811,8 +823,11 @@ export async function handleGetSession(req: Request, sessionId: string): Promise
 		if (!filePath) {
 			return json({ error: "Session not found" }, 404);
 		}
+		// A request may name any historical segment id; the response and the
+		// live-registry lookup always use the canonical conversation id.
+		const canonicalSessionId = (await resolveSessionIdByPath(filePath)) ?? sessionId;
 
-		const live = liveSessionManager(sessionId);
+		const live = liveSessionManager(canonicalSessionId);
 		const url = new URL(req.url);
 		const searchParams = url.searchParams;
 		const deferThinking = searchParams.has("deferThinking");
@@ -885,10 +900,10 @@ export async function handleGetSession(req: Request, sessionId: string): Promise
 			const info = header
 				? {
 						path: filePath,
-						id: header.id,
+						id: sm.getSessionId(),
 						cwd: header.cwd ?? "",
 						name: sm.getSessionName(),
-						created: header.timestamp,
+						created: header.createdAt ?? header.timestamp,
 						modified,
 						messageCount: summary.messageCount,
 						firstMessage: summary.firstMessage || "(no messages)",
@@ -896,7 +911,7 @@ export async function handleGetSession(req: Request, sessionId: string): Promise
 					}
 				: null;
 			return json({
-				sessionId,
+				sessionId: canonicalSessionId,
 				filePath,
 				info,
 				leafId,
@@ -929,10 +944,10 @@ export async function handleGetSession(req: Request, sessionId: string): Promise
 		const info = header
 			? {
 					path: filePath,
-					id: header.id,
+					id: sm.getSessionId(),
 					cwd: header.cwd ?? "",
 					name: sm.getSessionName(),
-					created: header.timestamp,
+					created: header.createdAt ?? header.timestamp,
 					modified,
 					messageCount: context.messages.length,
 					firstMessage: firstUserMessageText(context.messages),
@@ -941,7 +956,7 @@ export async function handleGetSession(req: Request, sessionId: string): Promise
 			: null;
 
 		const body = JSON.stringify({
-			sessionId,
+			sessionId: canonicalSessionId,
 			filePath,
 			info,
 			leafId,

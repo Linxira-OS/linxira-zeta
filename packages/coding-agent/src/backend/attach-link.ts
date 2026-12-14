@@ -33,6 +33,7 @@ import {
 } from "../session/session-entries";
 import type { BackendLoopState } from "../loop/continuation-controller";
 import { SESSION_CLIENT_HEADER } from "../session/session-client";
+import { sessionIdentityHash } from "../session/session-identity";
 import { FileSessionStorage, tryAcquireSessionLease } from "../session/session-storage";
 import { computeDefaultSessionDir } from "../session/session-paths";
 import { setSessionTerminalTitle } from "../utils/title-generator";
@@ -776,8 +777,11 @@ export class BackendAttachLink {
 	/** Resolve a listed id prefix before disconnecting from the visible session. */
 	async resumeSession(input: string): Promise<void> {
 		const { sessions } = await this.client.listSessions();
-		const exact = sessions.find(session => session.id === input);
-		const matches = exact ? [exact] : sessions.filter(session => session.id.startsWith(input));
+		const addresses = (session: BackendSessionInfo): string[] => [session.id, ...(session.aliases ?? [])];
+		const exact = sessions.find(session => addresses(session).includes(input));
+		const matches = exact
+			? [exact]
+			: sessions.filter(session => addresses(session).some(id => id.startsWith(input)));
 		if (matches.length > 1) throw new Error(`Session prefix "${input}" is ambiguous`);
 		await this.reattach(matches[0]?.id ?? input);
 	}
@@ -972,10 +976,15 @@ export class BackendAttachLink {
 
 		const snapshot = detail.context?.messages?.length ?? 0;
 		await fs.mkdir(replicaDir, { recursive: true });
+		const replicaId = mintSessionId();
 		const header: SessionHeader = {
 			type: "session",
 			version: CURRENT_SESSION_VERSION,
-			id: mintSessionId(),
+			id: replicaId,
+			segmentId: replicaId,
+			conversationId: replicaId,
+			createdAt: now,
+			identityHash: sessionIdentityHash({ conversationId: replicaId, createdAt: now }),
 			timestamp: now,
 			cwd: backendCwd,
 			client: ATTACH_SESSION_CLIENT,
@@ -2021,7 +2030,11 @@ export class BackendAttachLink {
 	/** Look up a session by id for addressing (`--attach-session`). */
 	static async findSession(client: BackendClient, sessionId: string): Promise<BackendSessionInfo | undefined> {
 		const { sessions } = await client.listSessions();
-		return sessions.find(session => session.id === sessionId);
+		// A historical segment id addresses the same conversation.
+		return (
+			sessions.find(session => session.id === sessionId) ??
+			sessions.find(session => session.aliases?.includes(sessionId))
+		);
 	}
 }
 

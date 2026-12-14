@@ -41,7 +41,10 @@ export interface BackendTarget {
 /** One row from `GET /api/sessions` (web-ui `SessionInfo` contract). */
 export interface BackendSessionInfo {
 	path?: string;
+	/** Canonical conversation id (ADR-0142). */
 	id: string;
+	/** Historical segment ids that also address this conversation. */
+	aliases?: string[];
 	cwd: string;
 	name?: string;
 	created?: string;
@@ -375,7 +378,15 @@ export class BackendClient {
 			signal?: AbortSignal;
 		} = { cwd: process.cwd() },
 	): Promise<{ sessionId: string; created: boolean }> {
-		if (options.sessionId) return { sessionId: options.sessionId, created: false };
+		if (options.sessionId) {
+			// `--attach-session` may name an old segment id; the backend lists it
+			// as an alias of the conversation's canonical id. Resolve before the
+			// event stream/registry start so every later call uses one id.
+			const { sessions } = await this.listSessions({ signal: options.signal });
+			const exact = sessions.find(session => session.id === options.sessionId);
+			const aliased = exact ?? sessions.find(session => session.aliases?.includes(options.sessionId!));
+			return { sessionId: aliased?.id ?? options.sessionId, created: false };
+		}
 		if (!options.newSession) {
 			const existing = await this.findSessionForCwd(options.cwd, options.branch, options.signal);
 			if (existing) return { sessionId: existing.id, created: false };

@@ -128,6 +128,12 @@ import {
 } from "./session-loader";
 import { generateId, migrateToCurrentVersion } from "./session-migrations";
 import {
+	resolveSessionIdentity,
+	sessionHeaderCreatedAt,
+	sessionHeaderSegmentId,
+	sessionIdentityHash,
+} from "./session-identity";
+import {
 	computeDefaultSessionDir,
 	computeDefaultSessionDirAsync,
 	hasPositiveMovedProjectEvidence,
@@ -974,7 +980,11 @@ export type ReadonlySessionManager = Pick<
 interface SessionManagerStateSnapshot {
 	cwd: string;
 	sessionDir: string;
+	/** Segment id of the captured file. */
 	sessionId: string;
+	/** Canonical conversation id and its creation time. */
+	conversationId: string;
+	conversationCreatedAt: string;
 	sessionName: string | undefined;
 	titleSource: SessionTitleSource | undefined;
 	sessionFile: string | undefined;
@@ -1132,7 +1142,12 @@ export class SessionManager {
 	readonly #storage: SessionStorage;
 	readonly #blobs: BlobStore;
 
-	#sessionId = "";
+	/** This JSONL file's id; changes when the conversation moves to a new segment. */
+	#segmentId = "";
+	/** Immutable conversation id shared by every segment of this conversation. */
+	#conversationId = "";
+	/** Conversation creation time (ISO); immutable across segments. */
+	#conversationCreatedAt = "";
 	/**
 	 * Parent-derived sibling family candidate stashed by the Task executor once
 	 * the child session exists. Session-scoped and non-persisted: the header
@@ -1357,14 +1372,14 @@ export class SessionManager {
 	}
 
 	/**
-	 * Hold this process's ownership claim on `#sessionId`, moving it off a
+	 * Hold this process's ownership claim on `#segmentId`, moving it off a
 	 * previous session. Only write paths claim, so the first process to write a
 	 * session owns it and inspection (`zetacode share`, `--export`, `render`) never
 	 * does. A failed claim is retried on the next write, so a writer takes over
 	 * once the owner closed the session or exited.
 	 */
 	#claimSession(): void {
-		const sessionId = this.#sessionId;
+		const sessionId = this.#segmentId;
 		const sessionFile = this.#sessionFile;
 		if (!this.#persist || !sessionFile || !this.#storage.claimSession) return;
 		const current = this.#sessionClaim;
@@ -1387,7 +1402,7 @@ export class SessionManager {
 		if (this.#released || this.#sessionFileRelocating) return false;
 		this.#claimSession();
 		const claim = this.#sessionClaim;
-		return claim !== undefined && claim.sessionId === this.#sessionId && claim.release === undefined;
+		return claim !== undefined && claim.sessionId === this.#segmentId && claim.release === undefined;
 	}
 
 	/**
@@ -1419,7 +1434,7 @@ export class SessionManager {
 	#foreignEntriesIn(content: string): SessionEntry[] | undefined {
 		const { entries, invalidHeader } = parseSessionContent(content);
 		const header = entries[0];
-		if (invalidHeader || header?.type !== "session" || header.id !== this.#sessionId) return undefined;
+		if (invalidHeader || header?.type !== "session" || header.id !== this.#segmentId) return undefined;
 		const foreign: SessionEntry[] = [];
 		for (let i = 1; i < entries.length; i++) {
 			const entry = entries[i] as SessionEntry;
@@ -1528,24 +1543,45 @@ export class SessionManager {
 	 */
 	#moveOffSessionFile(reason: SessionPersistenceNotice["reason"]): string {
 		const from = this.#sessionFile as string;
-		const previousSessionId = this.#sessionId;
+		const previousSessionId = this.#segmentId;
 		const timestamp = nowIso();
-		this.#sessionId = mintSessionId();
+		this.#segmentId = mintSessionId();
 		this.#taskSiblingCandidate = undefined;
-		const to = path.join(path.dirname(from), `${fileSafeTimestamp(timestamp)}_${this.#sessionId}.jsonl`);
+		const to = path.join(path.dirname(from), `${fileSafeTimestamp(timestamp)}_${this.#segmentId}.jsonl`);
 		// The marker goes before the carried-over fields: the session listing
 		// reads only the first 4 KB of a file, and a header grows with them.
 		const {
 			type: _type,
+			version: _version,
 			id: _id,
+			segmentId: _segmentId,
+			conversationId: _conversationId,
+			identityHash: _identityHash,
+			createdAt: _createdAt,
 			timestamp: _timestamp,
 			parentSession: _parent,
 			continuationOf: _of,
 			...carried
 		} = this.#header;
+		// A move is the same conversation in a new file: conversation id and
+		// creation time are immutable, the segment id is fresh, and the header
+		// hash is recomputed over the same identity inputs (ADR-0142).
+		if (!this.#conversationId) this.#conversationId = sessionHeaderSegmentId(this.#header) || previousSessionId;
+		const conversationCreatedAt = this.#conversationCreatedAt || sessionHeaderCreatedAt(this.#header);
+		this.#conversationCreatedAt = conversationCreatedAt;
+		const identityHash = sessionIdentityHash({
+			conversationId: this.#conversationId,
+			createdAt: conversationCreatedAt,
+			origin: this.#header.origin ?? this.#origin,
+		});
 		this.#header = {
 			type: "session",
-			id: this.#sessionId,
+			version: CURRENT_SESSION_VERSION,
+			id: this.#segmentId,
+			segmentId: this.#segmentId,
+			conversationId: this.#conversationId,
+			createdAt: conversationCreatedAt,
+			identityHash,
 			timestamp,
 			parentSession: previousSessionId,
 			continuationOf: previousSessionId,
@@ -2288,7 +2324,9 @@ export class SessionManager {
 			this.#sessionDir = path.resolve(options.sessionDir);
 			this.#storage.ensureDirSync(this.#sessionDir);
 		}
-		this.#sessionId = mintSessionId();
+		const conversationId = mintSessionId();
+		this.#segmentId = conversationId;
+		this.#conversationId = conversationId;
 		this.#taskSiblingCandidate = undefined;
 		this.#sessionName = undefined;
 		this.#titleSource = undefined;
@@ -2296,11 +2334,20 @@ export class SessionManager {
 		this.#hasTitleSlot = true;
 
 		const timestamp = nowIso();
+		this.#conversationCreatedAt = timestamp;
 		const inheritedClient = options?.client ?? this.#client ?? this.#header?.client;
 		this.#header = {
 			type: "session",
 			version: CURRENT_SESSION_VERSION,
-			id: this.#sessionId,
+			id: this.#segmentId,
+			segmentId: this.#segmentId,
+			conversationId: conversationId,
+			createdAt: timestamp,
+			identityHash: sessionIdentityHash({
+				conversationId,
+				createdAt: timestamp,
+				origin: this.#origin,
+			}),
 			timestamp,
 			cwd: this.#cwd,
 			origin: this.#origin,
@@ -2339,7 +2386,7 @@ export class SessionManager {
 		if (this.#persist) {
 			this.#sessionFile =
 				forcedSessionFile ??
-				path.join(this.#sessionDir, `${fileSafeTimestamp(timestamp)}_${this.#sessionId}.jsonl`);
+				path.join(this.#sessionDir, `${fileSafeTimestamp(timestamp)}_${this.#segmentId}.jsonl`);
 			this.#rememberBreadcrumb(this.#cwd, this.#sessionFile, true);
 		} else {
 			this.#sessionFile = undefined;
@@ -2352,7 +2399,12 @@ export class SessionManager {
 		this.#header = header;
 		this.#entries = entries;
 		this.#segmentStartIndex = 0;
-		this.#sessionId = header.id;
+		this.#segmentId = sessionHeaderSegmentId(header);
+		// A verified v4 header carries the canonical identity; a legacy header
+		// starts at its own segment and the caller overrides both after the
+		// continuation walk (`#setSessionFile`).
+		this.#conversationId = header.conversationId ?? this.#segmentId;
+		this.#conversationCreatedAt = sessionHeaderCreatedAt(header);
 		this.#sessionName = header.title;
 		this.#titleSource = header.titleSource;
 		this.#titleUpdatedAt = header.timestamp;
@@ -2476,7 +2528,7 @@ export class SessionManager {
 
 		const sessionFile = this.#sessionFile;
 		const sessionDir = artifactsDirectoryFor(sessionFile);
-		const localRoot = resolveLocalRoot({ getArtifactsDir: () => sessionDir, getSessionId: () => this.#sessionId });
+		const localRoot = resolveLocalRoot({ getArtifactsDir: () => sessionDir, getSessionId: () => this.#segmentId });
 		if (this.#artifactManager && this.#artifactManagerLocalRoot === localRoot) return this.#artifactManager;
 
 		const pendingCopy = this.#pendingArtifactCopy;
@@ -2520,7 +2572,9 @@ export class SessionManager {
 		return {
 			cwd: this.#cwd,
 			sessionDir: this.#sessionDir,
-			sessionId: this.#sessionId,
+			sessionId: this.#segmentId,
+			conversationId: this.#conversationId,
+			conversationCreatedAt: this.#conversationCreatedAt,
 			sessionName: this.#sessionName,
 			titleSource: this.#titleSource,
 			titleUpdatedAt: this.#titleUpdatedAt,
@@ -2580,6 +2634,8 @@ export class SessionManager {
 		// A completed moveTo drops the stash, so a rollback restores it here.
 		this.#taskSiblingCandidate = snapshot.taskSiblingCandidate;
 		this.#applyEntries(snapshot.header, [...snapshot.entries]);
+		this.#conversationId = snapshot.conversationId;
+		this.#conversationCreatedAt = snapshot.conversationCreatedAt;
 		this.#segmentStartIndex = snapshot.segmentStartIndex;
 		this.#additionalDirectories = snapshot.header.additionalDirectories ?? [];
 		this.#sessionName = snapshot.sessionName;
@@ -2712,7 +2768,13 @@ export class SessionManager {
 			this.#fallbackRuntimeOnly = false;
 		}
 
+		// Resolve the canonical conversation id before exposing the session: a
+		// v4 header is authoritative, a legacy one is derived by walking
+		// `continuationOf` to the earliest segment. Old files are not rewritten.
+		const identity = await resolveSessionIdentity(resolvedSessionFile, header, this.#storage);
 		this.#applyEntries(header, fileEntries.slice(1) as SessionEntry[]);
+		this.#conversationId = identity.conversationId;
+		this.#conversationCreatedAt = identity.createdAt;
 		this.#expectedDiskSize = sourceSize;
 		this.#additionalDirectories = header.additionalDirectories ?? [];
 		this.#titleUpdatedAt = titleSlot?.updatedAt ?? header.timestamp;
@@ -2762,20 +2824,29 @@ export class SessionManager {
 		if (!this.#persist || !this.#sessionFile) return undefined;
 
 		const oldSessionFile = this.#sessionFile;
-		const parentSessionId = this.#sessionId;
+		const parentSessionId = this.#segmentId;
 		await this.#drainAndCloseWriter();
 		this.#clearDiskError();
 		this.#reconcileSessionDirForFallback();
 
 		const timestamp = nowIso();
-		this.#sessionId = mintSessionId();
+		// A fork is a new conversation: it keeps the parent ancestry record
+		// (`parentSession`) but mints its own conversation id (ADR-0142).
+		const conversationId = mintSessionId();
+		this.#segmentId = conversationId;
+		this.#conversationId = conversationId;
+		this.#conversationCreatedAt = timestamp;
 		this.#taskSiblingCandidate = undefined;
-		this.#sessionFile = path.join(this.#sessionDir, `${fileSafeTimestamp(timestamp)}_${this.#sessionId}.jsonl`);
+		this.#sessionFile = path.join(this.#sessionDir, `${fileSafeTimestamp(timestamp)}_${this.#segmentId}.jsonl`);
 		this.#expectedDiskSize = null;
 		this.#header = {
 			type: "session",
 			version: CURRENT_SESSION_VERSION,
-			id: this.#sessionId,
+			id: this.#segmentId,
+			segmentId: this.#segmentId,
+			conversationId,
+			createdAt: timestamp,
+			identityHash: sessionIdentityHash({ conversationId, createdAt: timestamp, origin: this.#origin }),
 			title: this.#header.title ?? this.#sessionName,
 			titleSource: this.#header.titleSource ?? this.#titleSource,
 			timestamp,
@@ -2850,7 +2921,7 @@ export class SessionManager {
 		// writer, whose lease our id never covered.
 		const assertSourceIsOurs = async (file: string): Promise<void> => {
 			const id = await readSessionHeaderId(file);
-			if (id !== undefined && id !== this.#sessionId) {
+			if (id !== undefined && id !== this.#segmentId) {
 				throw new SessionMoveRefusedError(
 					`Cannot move session "${file}": the file now holds a different session. Nothing was moved.`,
 				);
@@ -3499,8 +3570,19 @@ export class SessionManager {
 		return this.#sessionDir;
 	}
 
+	/**
+	 * Canonical session identity: the conversation id, stable across the
+	 * compaction/contested-file segments of one conversation (ADR-0142).
+	 * Resume/attach/TSP surfaces key on it; the file's own id is
+	 * {@link getSegmentId}.
+	 */
 	getSessionId(): string {
-		return this.#sessionId;
+		return this.#conversationId;
+	}
+
+	/** This JSONL file's id; changes when compaction writes a new segment. */
+	getSegmentId(): string {
+		return this.#segmentId;
 	}
 
 	/**
@@ -3816,7 +3898,10 @@ export class SessionManager {
 		// never have to content-scan this session's file. Another client's session
 		// stays out: the picker lists indexed titles without reading the header.
 		if (this.#persist && this.#storage instanceof FileSessionStorage && !this.#header.origin) {
-			recordSessionTitle(this.#sessionId, title);
+			recordSessionTitle(this.#conversationId, title);
+			// The picker's fast path looks a title up by the file's generated
+			// name (the segment id), so keep that alias indexed too.
+			if (this.#segmentId !== this.#conversationId) recordSessionTitle(this.#segmentId, title);
 		}
 
 		this.#notifySessionNameListeners();
@@ -3873,7 +3958,8 @@ export class SessionManager {
 	 */
 	recordRecap(recap: string): void {
 		if (this.#persist && this.#storage instanceof FileSessionStorage) {
-			recordSessionRecap(this.#sessionId, this.#cwd, recap);
+			recordSessionRecap(this.#conversationId, this.#cwd, recap);
+			if (this.#segmentId !== this.#conversationId) recordSessionRecap(this.#segmentId, this.#cwd, recap);
 		}
 	}
 
@@ -3904,9 +3990,9 @@ export class SessionManager {
 	reserveMessageEntryId(message: object): string {
 		const identity = agentMessageIdentity(message) ?? identifyAgentMessage(message);
 		const previous = this.#messageEntryIds.get(identity);
-		if (previous?.sessionId === this.#sessionId) return previous.id;
+		if (previous?.sessionId === this.#conversationId) return previous.id;
 		const id = crypto.randomUUID();
-		this.#messageEntryIds.set(identity, { sessionId: this.#sessionId, id });
+		this.#messageEntryIds.set(identity, { sessionId: this.#conversationId, id });
 		return id;
 	}
 
@@ -3983,7 +4069,9 @@ export class SessionManager {
 		usage: ModelUsageRecord,
 		owner: { sessionId: string; parentId: string | null },
 	): string | undefined {
-		if (this.#sessionId !== owner.sessionId || (owner.parentId !== null && !this.#index.has(owner.parentId))) {
+		// The owner id is the canonical conversation id (`getSessionId`), stable
+		// across a compaction segment rotation.
+		if (this.#conversationId !== owner.sessionId || (owner.parentId !== null && !this.#index.has(owner.parentId))) {
 			return undefined;
 		}
 		const activeLeafId = this.#index.leafId();
@@ -4384,6 +4472,15 @@ export class SessionManager {
 		if (sameSessionOrigin(this.#header.origin, origin)) return;
 		if (origin === undefined) delete this.#header.origin;
 		else this.#header.origin = { ...origin };
+		// The origin is an identity-hash input: keep the stamped hash consistent
+		// so the next open verifies instead of rejecting this rewrite.
+		if (this.#header.identityHash !== undefined) {
+			this.#header.identityHash = sessionIdentityHash({
+				conversationId: this.#conversationId,
+				createdAt: this.#conversationCreatedAt || sessionHeaderCreatedAt(this.#header),
+				origin: this.#header.origin,
+			});
+		}
 		if (!this.#persist || !this.#sessionFile || !this.#shouldHaveSessionFile()) return;
 		this.#rewriteRequired = true;
 		await this.#rewriteAtomically();
@@ -4587,13 +4684,21 @@ export class SessionManager {
 		}
 
 		const timestamp = nowIso();
+		// A branch is a deliberate new conversation (like a fork): new
+		// conversation id, parent ancestry kept on the header.
 		const newSessionId = mintSessionId();
+		this.#conversationId = newSessionId;
+		this.#conversationCreatedAt = timestamp;
 		this.#reconcileSessionDirForFallback();
 		const newSessionFile = path.join(this.#sessionDir, `${fileSafeTimestamp(timestamp)}_${newSessionId}.jsonl`);
 		const header: SessionHeader = {
 			type: "session",
 			version: CURRENT_SESSION_VERSION,
 			id: newSessionId,
+			segmentId: newSessionId,
+			conversationId: newSessionId,
+			createdAt: timestamp,
+			identityHash: sessionIdentityHash({ conversationId: newSessionId, createdAt: timestamp, origin: this.#origin }),
 			timestamp,
 			cwd: this.#cwd,
 			origin: this.#origin,
@@ -4629,7 +4734,7 @@ export class SessionManager {
 		// A fork is a new session file and must be self-contained: it carries the
 		// whole branch, not just the source's current segment tail.
 		this.#segmentStartIndex = 0;
-		this.#sessionId = newSessionId;
+		this.#segmentId = newSessionId;
 		this.#taskSiblingCandidate = undefined;
 		this.#sessionName = header.title;
 		this.#titleSource = header.titleSource;
@@ -4709,6 +4814,10 @@ export class SessionManager {
 			type: "session",
 			version: CURRENT_SESSION_VERSION,
 			id,
+			segmentId: id,
+			conversationId: id,
+			createdAt: timestamp,
+			identityHash: sessionIdentityHash({ conversationId: id, createdAt: timestamp }),
 			timestamp,
 			cwd: path.resolve(cwd),
 		};

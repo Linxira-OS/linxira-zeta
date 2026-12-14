@@ -17,7 +17,15 @@ import type { SessionClient } from "./session-client";
 import type { SessionOrigin } from "./session-origin";
 import type { ImMessageMetadata } from "./session-im";
 
-export const CURRENT_SESSION_VERSION = 3;
+export const CURRENT_SESSION_VERSION = 4;
+
+/**
+ * Version at which a transcript gained the canonical conversation identity.
+ * Legacy (v3 and older) files keep their version until a new segment is
+ * written: opening one never rewrites it, and its canonical id is derived by
+ * walking `continuationOf` back to the earliest segment (ADR-0142).
+ */
+export const SESSION_IDENTITY_VERSION = 4;
 
 export const SESSION_TITLE_SLOT_BYTES = 256;
 
@@ -78,7 +86,34 @@ export function parseSessionOrigin(value: unknown): SessionClientOrigin | undefi
 export interface SessionHeader {
 	type: "session";
 	version?: number; // v1 sessions don't have this
+	/**
+	 * This JSONL file's session id. For a conversation that continued into
+	 * another file this is the segment id, not the conversation id; keep using
+	 * it for the filename, file leases, and `continuationOf` links so old
+	 * readers and every historical file keep working.
+	 */
 	id: string;
+	/**
+	 * Canonical, immutable id of the conversation (ADR-0142). Absent on legacy
+	 * v3-and-older headers; derive it by walking {@link continuationOf} to the
+	 * earliest segment. Never changes when compaction moves the conversation
+	 * to a new file; a fork mints a new one.
+	 */
+	conversationId?: string;
+	/** The id of this segment; equals {@link id}, recorded explicitly for readers that distinguish it. */
+	segmentId?: string;
+	/**
+	 * Integrity hash over the immutable identity inputs (conversation id,
+	 * conversation creation time, stable root origin). It is not a transcript
+	 * content hash; see `session-identity.ts`.
+	 */
+	identityHash?: string;
+	/**
+	 * When the conversation was created. Unlike {@link timestamp} (this
+	 * file's creation time, which changes when the conversation moves off a
+	 * contested file), this never changes across segments.
+	 */
+	createdAt?: string;
 	title?: string; // Auto-generated title from first message
 	titleSource?: SessionTitleSource;
 	timestamp: string;

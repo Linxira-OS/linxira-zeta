@@ -150,7 +150,9 @@ async function targetsOwningSession(
 	for (const target of targets) {
 		try {
 			const { sessions } = await new BackendClient(target.baseUrl, fetchImpl).listSessions();
-			if (sessions.some(session => session.id === sessionId)) owners.push(target);
+			if (sessions.some(session => session.id === sessionId || session.aliases?.includes(sessionId))) {
+				owners.push(target);
+			}
 		} catch {
 			// A backend that cannot list sessions is not a candidate for this id.
 		}
