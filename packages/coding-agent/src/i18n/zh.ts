@@ -10,6 +10,7 @@ export const zh = {
 	welcomeRunPythonHint: " 运行 python",
 	welcomeTipLabel: "提示：",
 	welcomeNewTag: "新！",
+	welcomeUpdateAvailable: "有可用更新",
 	welcomeNerdFontJoke: "请使用 nerdfont 😭。",
 	languageCurrentFmt: "当前语言：%s",
 	languageHint: "用法：/language [en|zh]",

@@ -1,30 +1,43 @@
 /**
  * Terminal look of the welcome card (`zeta.welcome`, `src/ui/welcome/welcome.tsx`).
  *
- * Content keeps a column clear on each side and centers in the full width:
- * - the gradient logo with the bold `zetacode` wordmark beside it and the dim
- *   version under the wordmark — the logo alone when the lockup does not fit,
- *   nothing below four columns; centered as one block;
- * - after the version, the widest form of any self-update activity that
- *   still fits (bar and percent, then just the percent);
+ * The start page keeps a column clear on each side and centers in the full
+ * width:
+ * - the gradient logo with the bold `zetacode` wordmark beside it — the logo
+ *   alone when the lockup does not fit, nothing below four columns;
+ * - a centered version line directly under the lockup, carrying the widest
+ *   form of any self-update activity that still fits (bar and percent, then
+ *   just the percent); an offered update's line is a pointer target (hover
+ *   bands it, a click installs), though the backend only routes hits while
+ *   the card is live — once it retires to scrollback the line is a label;
  * - from 50 columns, a blank row and the tip, `Tip:` in the label color and
  *   the body muted, italic, wrapped to at most 72 columns, each row centered.
+ *
+ * The version stays under the lockup rather than at the start page's bottom
+ * right: the card is transcript rows with no positioned frame region, so a
+ * bottom-right label would detach from the start content, follow terminal
+ * width changes into a different column, and lose its hit geometry with the
+ * rows it retires with.
  *
  * While the intro runs the logo follows the terminal clock.
  */
 import { tuiText, type UiNode } from "@linxiraos/pi-tui";
-import { type Block, defineRolePainter, EMPTY_BLOCK, type PaintContext } from "@linxiraos/pi-tui/term/paint";
-import { replaceTabs, spaces, visibleWidth, wrap } from "@linxiraos/pi-tui/text/width";
+import { type Block, defineRolePainter, EMPTY_BLOCK, type Hit, type PaintContext } from "@linxiraos/pi-tui/term/paint";
+import { replaceTabs, spaces, truncate, visibleWidth, wrap } from "@linxiraos/pi-tui/text/width";
 import type { ColorDepth } from "@linxiraos/pi-tui/theme/color";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
 import type { TspText } from "@linxiraos/pi-wire";
 import { INTRO_MS, introLogo, LOGO_WIDTH, WORDMARK, WORDMARK_WIDTH } from "../../welcome/logo";
-import { updatePercent, updateTone, type VersionUpdate, type WelcomeLook } from "../../welcome/welcome";
+import {
+	updatePercent,
+	updateTone,
+	WELCOME_UPDATE_ACTION,
+	type VersionUpdate,
+	type WelcomeLook,
+} from "../../welcome/welcome";
 
 /** Columns between the logo and the wordmark. */
 const LOCKUP_GAP = 4;
-/** Lockup row holding the version: under the wordmark, which starts on the logo's second row. */
-const VERSION_ROW = WORDMARK.length + 1;
 /** Cells of the download bar. */
 const UPDATE_BAR = 10;
 /** Widest a tip wraps. */
@@ -47,6 +60,8 @@ function centered(lines: readonly string[], width: number): string[] {
 /** Update indicator forms, widest first. */
 function updateForms(theme: Theme, update: VersionUpdate): string[] {
 	const head = theme.style(updateTone(update), `→ v${update.version}`);
+	if (update.phase === "available")
+		return [`${head} ${theme.style("muted", tuiText("welcomeUpdateAvailable", "update available"))}`, head];
 	if (update.phase === "ready")
 		return [`${head} ${theme.style("success", `${theme.symbols.symbol("status.success")} next launch`)}`, head];
 	if (update.phase === "failed") {
@@ -60,6 +75,17 @@ function updateForms(theme: Theme, update: VersionUpdate): string[] {
 		theme.style("dim", theme.symbols.symbol("progress.empty").repeat(UPDATE_BAR - filled));
 	const percent = theme.style("accent", updatePercent(fraction));
 	return [`${head} ${bar} ${percent}`, `${head} ${percent}`];
+}
+
+/** The version line under the lockup: the version, then the widest update form that fits. */
+function versionLine(look: WelcomeLook, width: number, theme: Theme): string {
+	const version = theme.style("dim mono", `v${look.version}`);
+	const line = look.update
+		? (updateForms(theme, look.update)
+				.map(form => `${version} ${form}`)
+				.find(candidate => visibleWidth(candidate) <= width) ?? version)
+		: version;
+	return truncate(line, width);
 }
 
 /** The rainbow `NEW!` tag at hue offset `phase`. */
@@ -119,31 +145,36 @@ function paintWelcome(node: UiNode, cx: PaintContext): Block {
 	// Reading the clock only while the intro runs keeps the resting card still.
 	const elapsed = look.introStart === null ? INTRO_MS : cx.reduceMotion ? INTRO_MS : cx.now(true) - look.introStart;
 	const logo = introLogo(Math.max(0, elapsed) / INTRO_MS, depth);
-	const version = theme.style("dim", `v${look.version}`);
-	const hasLockup = room >= LOGO_WIDTH + LOCKUP_GAP + Math.max(WORDMARK_WIDTH, visibleWidth(version));
+	const hasLockup = room >= LOGO_WIDTH + LOCKUP_GAP + WORDMARK_WIDTH;
 	let art: readonly string[] = [];
 	if (hasLockup) {
-		const beside = ["", ...WORDMARK.map(row => theme.style("text strong", row)), version];
-		// The logo is shorter than the wordmark stack plus its version row; keep
-		// painting empty logo columns so the version lands under the wordmark.
+		const beside = ["", ...WORDMARK.map(row => theme.style("text strong", row))];
+		// The logo is shorter than the wordmark stack; keep painting empty logo
+		// columns so the wordmark stays aligned beside the mark.
 		art = Array.from(
 			{ length: Math.max(logo.length, beside.length) },
 			(_, index) => `${logo[index] ?? spaces(LOGO_WIDTH)}${spaces(LOCKUP_GAP)}${beside[index] ?? ""}`,
 		);
 	} else if (room >= LOGO_WIDTH) art = logo;
 	const rows = centered(art, width);
-	const versionRow = rows[VERSION_ROW];
-	if (hasLockup && look.update && versionRow !== undefined) {
-		const free = width - 2 - visibleWidth(versionRow);
-		const form = updateForms(theme, look.update).find(candidate => visibleWidth(candidate) <= free);
-		if (form) rows[VERSION_ROW] = `${versionRow} ${form}`;
-	}
+	// The version line sits under the lockup, centered on the page. An offered
+	// update makes it a pointer target; the backend drops the hit once the card
+	// retires into scrollback, leaving the same line as a static label.
+	const version = versionLine(look, room, theme);
+	const indent = Math.floor((width - visibleWidth(version)) / 2);
+	const row = rows.length;
+	let hits: Hit[] | undefined;
+	if (look.update?.phase === "available") {
+		const hovering = cx.hovered(node)?.act === WELCOME_UPDATE_ACTION;
+		rows.push(spaces(indent) + (hovering ? theme.bgFill("selectedBg", version) : version));
+		hits = [{ row, col: indent, width: visibleWidth(version), height: 1, node, act: WELCOME_UPDATE_ACTION }];
+	} else rows.push(spaces(indent) + version);
 	if (width >= TIP_MIN_COLUMNS) {
 		const phase = look.isNew && look.introStart !== null ? cx.now() / NEW_GLOW_MS : 0;
 		const tip = tipRows(look, Math.min(room, TIP_MEASURE), cx, phase);
 		if (tip.length > 0) rows.push("", ...tip.flatMap(line => centered([line], width)));
 	}
-	return rows.length > 0 ? { rows } : EMPTY_BLOCK;
+	return rows.length > 0 ? { rows, ...(hits ? { hits } : {}) } : EMPTY_BLOCK;
 }
 
 defineRolePainter("card", "zeta.welcome", paintWelcome);

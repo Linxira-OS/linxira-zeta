@@ -186,6 +186,12 @@ export function shouldStartWorker(last: AutoUpdateState | undefined, target: str
 	return now - last.at >= RETRY_AFTER_MS;
 }
 
+/** How {@link runAutoUpdate} starts; a user's explicit request retries a recent failure. */
+export interface AutoUpdateOptions {
+	/** Retry even when a recent attempt at this version already ended (a click on the welcome line). */
+	readonly retry?: boolean;
+}
+
 /**
  * Launch side of auto-update. Follows a worker another launch already runs;
  * otherwise, once `check` resolves to a newer version, starts a worker, unless
@@ -194,7 +200,11 @@ export function shouldStartWorker(last: AutoUpdateState | undefined, target: str
  * update itself (Tern, Nix, a source checkout) the check only feeds the notice.
  * Resolves when the worker ends or nothing needs doing; never throws.
  */
-export async function runAutoUpdate(check: Promise<string | undefined>, sinks: AutoUpdateSinks): Promise<void> {
+export async function runAutoUpdate(
+	check: Promise<string | undefined>,
+	sinks: AutoUpdateSinks,
+	options?: AutoUpdateOptions,
+): Promise<void> {
 	try {
 		if (!(await canSelfUpdate())) {
 			const version = await check;
@@ -208,7 +218,7 @@ export async function runAutoUpdate(check: Promise<string | undefined>, sinks: A
 		if (isFileLockHeld(file)) return await follow(file, sinks);
 		if (!target) return;
 		const last = await readState(file);
-		if (last && !shouldStartWorker(last, target)) {
+		if (last && !options?.retry && !shouldStartWorker(last, target)) {
 			const shown = describeAutoUpdate(last);
 			if (shown?.phase === "ready") sinks.show(shown);
 			else if (last.phase !== "current") sinks.notify(target);
