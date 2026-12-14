@@ -2,6 +2,14 @@
 
 ## 下一版本（Unreleased）
 
+### 1.5.29 candidate — hosted-session correctness
+
+- 连接模式的 Ctrl+D 提示改为真实的 backend session：`zetacode --attach-session <id>`；单进程模式使用 `zeta --resume <id>`，不再打印不可恢复的 replica id。
+- update 后的新 TUI 会发现旧默认 host；空闲时在同端口 handoff，忙碌时保留旧 host 并在后台等待其空闲后迁移。
+- attach 客户端检测 serve 的 pid/version/startedAt 变化，重置事件游标并全量重建 replica；TUI 明确显示 backend 已替换并刷新。
+- backend 子进程不再继承 `~/.omp` 的 preload；hosted shell 共享隐藏 console，不再为每条命令创建 ConPTY。
+- TODO 未完成时不会被一次文本 stop 静默截断；按 `todo.remindersMax` 继续提醒，显式 pause 与真实用户问题仍保留。
+
 ## [1.5.28] - 2026-12-14
 
 ### Zeta 1.5.28
