@@ -352,7 +352,7 @@ pub struct ShellOptions {
 	/// minimizes nothing), and externals stay in the process's session and
 	/// process group, sharing its controlling terminal.
 	pub process:         Option<bool>,
-	/// Share this process's console rather than creating a private ConPTY per
+	/// Share this process's console rather than creating a private `ConPTY` per
 	/// external; backend-hosted shells set this to avoid window flashes.
 	pub inherit_console: Option<bool>,
 }
@@ -828,14 +828,14 @@ pub fn execute_shell<'env>(
 ) -> Result<PromiseRaw<'env, ShellRunResult>> {
 	let cancel_token = task::CancelToken::new(options.timeout_ms, options.signal);
 	let exec_options = CoreShellExecuteOptions {
-		command:       options.command,
-		cwd:           options.cwd,
-		env:           options.env,
-		session_env:   options.session_env,
-		timeout_ms:    options.timeout_ms,
-		snapshot_path: options.snapshot_path,
-		minimizer:     options.minimizer.map(Into::into),
-		filesystem:    options.filesystem.map_or_default(ShellFilesystem::into_fs),
+		command:         options.command,
+		cwd:             options.cwd,
+		env:             options.env,
+		session_env:     options.session_env,
+		timeout_ms:      options.timeout_ms,
+		snapshot_path:   options.snapshot_path,
+		minimizer:       options.minimizer.map(Into::into),
+		filesystem:      options.filesystem.map_or_default(ShellFilesystem::into_fs),
 		inherit_console: cfg!(windows) && std::env::var_os("ZETA_HOSTED_SHELL").is_some(),
 	};
 	task::future(env, "shell.execute", async move {

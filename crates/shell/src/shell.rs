@@ -189,7 +189,7 @@ pub struct ShellOptions {
 	pub minimizer:       Option<minimizer::MinimizerOptions>,
 	/// Filesystem backing every run of the session (native by default).
 	pub filesystem:      Fs,
-	/// Share this process's console rather than creating a private ConPTY per
+	/// Share this process's console rather than creating a private `ConPTY` per
 	/// external. Backend-hosted shells use it to avoid Windows window flashes.
 	pub inherit_console: bool,
 }
