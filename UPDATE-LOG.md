@@ -2,7 +2,9 @@
 
 ## 下一版本（Unreleased）
 
-### 1.5.29 candidate — hosted-session correctness
+## [1.5.29] - 2026-12-14
+
+### Zeta 1.5.29
 
 - 连接模式的 Ctrl+D 提示改为真实的 backend session：`zetacode --attach-session <id>`；单进程模式使用 `zeta --resume <id>`，不再打印不可恢复的 replica id。
 - update 后的新 TUI 会发现旧默认 host；空闲时在同端口 handoff，忙碌时保留旧 host 并在后台等待其空闲后迁移。
