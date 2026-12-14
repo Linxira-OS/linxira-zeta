@@ -817,8 +817,13 @@ async function mapSessionFiles<T>(files: string[], visit: (file: string) => Prom
  * resume/attach key that names an old segment resolves to the live row.
  */
 function canonicalizeConversationRows(sessions: SessionInfo[]): SessionInfo[] {
+	// Scan rows can be cached and reused. Canonicalization changes the
+	// externally visible `id`/`conversationId`/`aliases`, so mutate copies:
+	// otherwise a second listing of the same cache entry can resolve a legacy
+	// child as its own canonical root (CI caught this under parallel shards).
+	const rows = sessions.map(session => ({ ...session }));
 	const bySegment = new Map<string, SessionInfo>();
-	for (const session of sessions) {
+	for (const session of rows) {
 		if (session.segmentId) bySegment.set(session.segmentId, session);
 		bySegment.set(session.id, session);
 	}
@@ -846,22 +851,22 @@ function canonicalizeConversationRows(sessions: SessionInfo[]): SessionInfo[] {
 		if (current) canonical.set(current, id);
 		return id;
 	};
-	for (const session of sessions) resolve(session);
+	for (const session of rows) resolve(session);
 
 	const segments = new Map<string, Set<string>>();
-	for (const session of sessions) {
+	for (const session of rows) {
 		let group = segments.get(session.id);
 		if (!group) segments.set(session.id, (group = new Set()));
 		if (session.segmentId) group.add(session.segmentId);
 		if (session.continuationOf) group.add(session.continuationOf);
 	}
-	for (const session of sessions) {
+	for (const session of rows) {
 		const group = segments.get(session.id);
 		if (!group) continue;
 		const aliases = [...group].filter(id => id !== session.id);
 		if (aliases.length > 0) session.aliases = aliases;
 	}
-	return sessions;
+	return rows;
 }
 
 async function collectSessionsFromFiles(
