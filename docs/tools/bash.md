@@ -40,6 +40,8 @@ Without `name`, `pty`, or an explicitly opted-in client terminal, commands run i
 
 Running the bash tool never creates or focuses an editor terminal by default. In an ACP session whose client advertises terminal support, a foreground non-PTY call uses the embedded shell unless `bash.clientTerminal` is explicitly `true`; that opt-in route delegates the command to the editor's terminal, and the editor then owns terminal focus and window activation. A TUI session never uses the client-terminal route regardless of advertised capabilities, and Windows always uses the embedded engine even when the setting is on, so no visible console window is opened.
 
+A hosted backend has no visible terminal. Its embedded shell starts externals with a hidden Windows console (`CREATE_NO_WINDOW`) instead of sharing the backend's console, so Git, `cmd.exe`, and Git Bash children do not allocate visible console windows. This is separate from the PTY path above: `pty` remains unavailable in a backend host.
+
 Named service example:
 
 ```json

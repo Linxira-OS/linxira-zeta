@@ -20,7 +20,7 @@ use windows_sys::Win32::{
 	},
 };
 
-use super::shared_console_flags;
+use super::{JobConsole, shared_console_flags};
 use crate::{
 	bash::{
 		CmdTag, EnvView, ExitStatus, ExtProc, JobId, Lineage, PgroupSpec, RunId, SigSet, Signal,
@@ -132,6 +132,14 @@ fn shared_console_spawns_never_allocate_a_console() {
 	assert_eq!(shared_console_flags(true, true), CREATE_NEW_PROCESS_GROUP);
 	assert_eq!(shared_console_flags(false, false), CREATE_NO_WINDOW);
 	assert_eq!(shared_console_flags(false, true), CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+}
+
+/// A hosted shell must not hand Git/CMD a console Windows can make visible.
+#[test]
+fn hosted_shells_use_a_hidden_console() {
+	assert!(matches!(JobConsole::new(Sessions::InheritHidden, false), JobConsole::Hidden));
+	assert!(matches!(JobConsole::new(Sessions::InheritHidden, true), JobConsole::Own));
+	assert!(matches!(JobConsole::new(Sessions::Inherit, false), JobConsole::Shared));
 }
 
 /// Pids attached to this process's console (one is allocated when it has

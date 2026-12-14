@@ -454,11 +454,19 @@ fn place(sessions: Sessions, pgroup: PgroupSpec) -> io::Result<Place> {
 	};
 	Ok(match (sessions, pgroup) {
 		(Sessions::Detach, _) => Place::Session,
-		(Sessions::Inherit, PgroupSpec::New(_) | PgroupSpec::Join(_)) => Place::Inherit,
+		(Sessions::Inherit | Sessions::InheritHidden, PgroupSpec::New(_) | PgroupSpec::Join(_)) => {
+			Place::Inherit
+		},
 		(Sessions::Share, PgroupSpec::New(_))
-		| (Sessions::Share | Sessions::Inherit, PgroupSpec::Job { join: None, .. }) => Place::Group(0),
+		| (
+			Sessions::Share | Sessions::Inherit | Sessions::InheritHidden,
+			PgroupSpec::Job { join: None, .. },
+		) => Place::Group(0),
 		(Sessions::Share, PgroupSpec::Join(pgid))
-		| (Sessions::Share | Sessions::Inherit, PgroupSpec::Job { join: Some(pgid), .. }) => join(pgid)?,
+		| (
+			Sessions::Share | Sessions::Inherit | Sessions::InheritHidden,
+			PgroupSpec::Job { join: Some(pgid), .. },
+		) => join(pgid)?,
 	})
 }
 
