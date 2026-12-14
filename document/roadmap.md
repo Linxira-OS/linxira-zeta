@@ -990,9 +990,9 @@ bash 控制台/backend 平滑 handoff 的热修。下列条目记录已交付行
   超时恢复接收并保留旧 host。TSP fish/zsh/WSL/SSH/npm launcher 覆盖与 TSP-sdk
   fetch 仍是后续验收，不阻塞本热修。
 
-### P1 — 1.5.29 hosted-session correctness (candidate, 2026-12-14)
+### P1 — 1.5.29 hosted-session correctness (released, 2026-12-14)
 
-1.5.29 is a correctness patch, not a feature batch. Candidate content:
+1.5.29 is a correctness patch, not a feature batch. Released content:
 
 - Attached TUI exit prints `zetacode --attach-session <backend-session>`; standalone
   exit prints `zeta --resume <journal-id>`. The old replica id is never advertised.
@@ -1009,6 +1009,19 @@ Release gates: Linux-first packaged TUI update -> idle handoff -> attach repaint
 busy handoff fallback without killing work; Windows visual smoke second; Rust
 native CI green. The OMP post-19.4.5 manual-intake queue is separate and must not
 be folded into this patch (`document/upstream-manual-implementations.md`).
+
+### P1 — 1.5.30 identity and Team Git batch (candidate, 2026-12-14)
+
+1.5.30 is the next patch. Content:
+
+- Canonical conversation identity across compaction/contested-file segments;
+  historical segment ids remain aliases for resume/attach (ADR-0142).
+- Team Git rows show branch and compact staged/unstaged/untracked state; bases
+  stay read-only and worktrees stay actionable.
+- Windows hosted embedded-shell console guard carried from the post-1.5.29 fix.
+- TSP-sdk upstream baseline synced to `62e3b48` while preserving the Zeta fork's
+  `zeta-input`, ConPTY framing, chunk reassembly, package paths and window/range
+  semantics; plugins remain removed.
 
 ### P1 — 1.6.0: cross-agent collaboration with Zeta as the orchestrator (2026-12-09)
 
@@ -1669,12 +1682,9 @@ be folded into this patch (`document/upstream-manual-implementations.md`).
 ## Version and release gate (2026-12-07)
 
 - The current release line is **1.5.x**. **1.5.24** (2026-12-09), **1.5.25**
-  (2026-12-10), **1.5.26** (2026-12-11), **1.5.27** (2026-12-12) and
-  **1.5.28** (2026-12-14) are released; the `zetacode` manifest and npm
-  `@linxiraos/zeta` are **1.5.28**. For the next patch, pin the verified source,
-  changelog and release notes and check the component's actual Linux/Windows
-  and npm/GitHub artifacts.
-- **1.5.29** is the next candidate; it is not scoped or tagged. IDE
+  (2026-12-10), **1.5.26** (2026-12-11), **1.5.27** (2026-12-12), **1.5.28**
+  (2026-12-14) and **1.5.29** (2026-12-14) are released. **1.5.30** is the
+  current candidate for the identity and Team Git batch. IDE
   (`@linxiraos/ide` 1.5.20) and Terminal (`zeta-terminal-v1.5.26`) remain on
   their own lines and are not bumped by a Zetacode patch.
 - **1.6.0** — **scope unresolved (OPEN, 2026-12-11, owner decision required):**

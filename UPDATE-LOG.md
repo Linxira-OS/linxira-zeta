@@ -2,6 +2,12 @@
 
 ## 下一版本（Unreleased）
 
+### Zeta 1.5.30
+
+- 会话现在有不可变的 canonical id：压缩或争用文件产生的新 segment 共用同一会话；恢复、attach、列表和历史 id alias 都解析到当前文件（ADR-0142）。
+- Team Git 仓库列表显示 staged/unstaged/untracked 紧凑标记；基础仓库保持只读，worktree 可操作。
+- Windows 上由 GUI backend 启动的 hosted shell 不再弹出可见 console。
+
 ## [1.5.29] - 2026-12-14
 
 ### Zeta 1.5.29
