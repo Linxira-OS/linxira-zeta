@@ -1,6 +1,7 @@
 ## [Unreleased]
 
 - Version follows the Zeta 1.5.30 release; no package-specific user-facing change.
+- Recognize DeepSeek V4.1 Flash 1214 dated checkpoints on Factory Droid, Cline Pass, Cursor, OpenCode Go, and CommandCode; the DeepSeek first-party API continues to use `deepseek-flash`.
 
 ## [1.5.29] - 2026-12-14
 

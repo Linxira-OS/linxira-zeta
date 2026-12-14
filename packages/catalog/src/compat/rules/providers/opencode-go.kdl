@@ -43,7 +43,7 @@ provider "opencode-go" {
 	// The modality is declared here as well: live gateway discovery seeds
 	// `input: ["text"]`, and the wire guard requires the declared modality, so
 	// clearing `strip-image-input` alone would leave the lane text-only.
-	models "deepseek-flash" "deepseek-v4.1-flash" {
+	models "deepseek-flash" "deepseek-v4.1-flash" "deepseek-v4.1-flash-1214" {
 		input-modalities "text" "image"
 		strip-image-input #false
 	}
