@@ -3533,3 +3533,10 @@ Automation completion checks (2026-11-15): fixed quick profile passed 3/3; autom
 ## Release source candidates
 
 - `1.5.24`: `aed6bf7c7537f69200f852cbb2b47c04762111a4` on `main`; push run `48230199017` green (every job success or skipped).
+
+## Release source records
+
+- `1.5.30`: runtime source `9d1248b56a` (canonical resume order) push run `49285690277` green;
+  scope/docs follow-up `a742bb55b6` push run `49287244143` green; release source
+  `99f0b76a4f` changes only `UPDATE-LOG.md` and `packages/coding-agent/CHANGELOG.md`
+  (docs/metadata shortcut). Version bump/tag: `cc1ac9b906` / `v1.5.30`.
