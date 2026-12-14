@@ -428,15 +428,18 @@ describe("AgentSession todo reminder budget and pause handling", () => {
 		expect(reminderAttempts).toEqual([1, 2, 3]);
 	});
 
-	it("honors an explicit pause without spending a reminder", async () => {
-		const continueSpy = vi.spyOn(session.agent, "continue").mockResolvedValue();
+	it.each(["Paused at your instruction; I will wait for your reply.", "Stopped."])(
+		"honors an explicit pause without spending a reminder: %s",
+		async text => {
+			const continueSpy = vi.spyOn(session.agent, "continue").mockResolvedValue();
 
-		emitTextOnlyStop("Paused at your instruction; I will wait for your reply.");
-		await session.waitForIdle();
+			emitTextOnlyStop(text);
+			await session.waitForIdle();
 
-		expect(reminderAttempts).toEqual([]);
-		expect(continueSpy).not.toHaveBeenCalled();
-	});
+			expect(reminderAttempts).toEqual([]);
+			expect(continueSpy).not.toHaveBeenCalled();
+		},
+	);
 
 	it("re-escalates after the agent makes tool-level progress between stops", async () => {
 		let continueCount = 0;

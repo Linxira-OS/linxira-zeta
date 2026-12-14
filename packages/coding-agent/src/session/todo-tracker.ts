@@ -536,7 +536,7 @@ function closingAsk(paragraph: string): ClosingAsk {
 }
 
 const DECLARED_PAUSE_RE =
-	/^(?:i(?:'ll| will| am| have)?\s*)?(?:paus(?:e|ed|ing)|wait(?:ed|ing)?|stop(?:ped|ping)?|halt(?:ed|ing)?)\b[^\n]*(?:you|your|instruction|approval|confirmation|input|reply)\b|^(?:先)?(?:暂停|停下|停止|等待)[^\n]*(?:你|您)/iu;
+	/^(?:i(?:'ll| will| am| have|'ve)?\s*)?(?:paus(?:e|ed|ing)|wait(?:ed|ing)?|stop(?:ped|ping)?|halt(?:ed|ing)?)\b[^\n]*(?:you|your|instruction|approval|confirmation|input|reply)\b|^(?:i(?:'ve| have)?\s*)?(?:paused|stopped|waiting)(?:\s+(?:here|now))?[.!]*$|^(?:先)?(?:暂停|停下|停止|等待)[^\n]*(?:你|您)/iu;
 
 /** A closing line that says the model itself is pausing or waiting, not that it is out of work. */
 function isDeclaredPause(text: string): boolean {
