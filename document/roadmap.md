@@ -990,6 +990,26 @@ bash 控制台/backend 平滑 handoff 的热修。下列条目记录已交付行
   超时恢复接收并保留旧 host。TSP fish/zsh/WSL/SSH/npm launcher 覆盖与 TSP-sdk
   fetch 仍是后续验收，不阻塞本热修。
 
+### P1 — 1.5.29 hosted-session correctness (candidate, 2026-12-14)
+
+1.5.29 is a correctness patch, not a feature batch. Candidate content:
+
+- Attached TUI exit prints `zetacode --attach-session <backend-session>`; standalone
+  exit prints `zeta --resume <journal-id>`. The old replica id is never advertised.
+- A new TUI probes older default hosts after startup; a host that is idle is
+  migrated on its existing ports, while a busy host is left alone and retried.
+- When an attach client sees a new serving identity (pid/version/startedAt), it
+  resets the event cursor and rebuilds the replica with a full repaint.
+- Backend children strip OMP `BUN_OPTIONS`/`NODE_OPTIONS` preloads; hosted shells
+  share the backend's hidden console instead of creating a ConPTY per command.
+- Incomplete TODOs keep reminding across text-only stops up to
+  `todo.remindersMax`; explicit pause/real user questions still stop.
+
+Release gates: Linux-first packaged TUI update -> idle handoff -> attach repaint;
+busy handoff fallback without killing work; Windows visual smoke second; Rust
+native CI green. The OMP post-19.4.5 manual-intake queue is separate and must not
+be folded into this patch (`document/upstream-manual-implementations.md`).
+
 ### P1 — 1.6.0: cross-agent collaboration with Zeta as the orchestrator (2026-12-09)
 
 > **Scope conflict — OPEN（2026-12-11，待 owner 裁决）：** 本节把 1.6.0 定义为跨 agent
