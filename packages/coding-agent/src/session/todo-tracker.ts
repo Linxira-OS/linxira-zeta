@@ -117,7 +117,8 @@ export class TodoTracker {
 	readonly #host: TodoTrackerHost;
 	#phases: TodoPhase[] = [];
 	#reminderCount = 0;
-	#reminderAwaitingProgress = false;
+	/** The stop this tracker last reminded; a second `agent_end` for it must not double-send. */
+	#lastReminderMessage: AssistantMessage | undefined;
 	#mutationsSinceLastTouch = 0;
 	#midRunNudgeCount = 0;
 	/** Phase that just became fully completed and has not been mirrored yet. */
@@ -168,7 +169,7 @@ export class TodoTracker {
 	/** Resets per-prompt reminder and mutation budgets. */
 	resetCycle(): void {
 		this.#reminderCount = 0;
-		this.#reminderAwaitingProgress = false;
+		this.#lastReminderMessage = undefined;
 		this.#mutationsSinceLastTouch = 0;
 		this.#midRunNudgeCount = 0;
 	}
@@ -180,7 +181,6 @@ export class TodoTracker {
 		} else if (!isError && MUTATING_TOOLS[toolName]) {
 			this.#mutationsSinceLastTouch++;
 		}
-		this.#reminderAwaitingProgress = false;
 	}
 
 	/** Detects whether a successful todo result came from an init operation. */
@@ -272,10 +272,8 @@ export class TodoTracker {
 	async checkCompletion(message: AssistantMessage): Promise<boolean> {
 		if (this.#host.consumeLastServedToolChoiceLabel() === "user-force") return false;
 		if (this.#host.planModeEnabled() || this.#host.goalBudgetLimited()) return false;
-		if (this.#reminderAwaitingProgress) {
-			logger.debug("Todo completion: prior reminder still awaiting agent action; staying silent", {
-				attempt: this.#reminderCount,
-			});
+		if (this.#lastReminderMessage === message) {
+			logger.debug("Todo completion: already reminded for this stop", { attempt: this.#reminderCount });
 			return false;
 		}
 		if (
@@ -284,7 +282,7 @@ export class TodoTracker {
 			!this.#host.getActiveToolNames().includes("todo")
 		) {
 			this.#reminderCount = 0;
-			this.#reminderAwaitingProgress = false;
+			this.#lastReminderMessage = undefined;
 			return false;
 		}
 		const remindersMax = cfgTodoRemindersMax.get(this.#host.settings);
@@ -295,7 +293,7 @@ export class TodoTracker {
 		const phases = this.phases;
 		if (phases.length === 0) {
 			this.#reminderCount = 0;
-			this.#reminderAwaitingProgress = false;
+			this.#lastReminderMessage = undefined;
 			return false;
 		}
 		const incompleteByPhase = phases
@@ -312,7 +310,7 @@ export class TodoTracker {
 		const incomplete = incompleteByPhase.flatMap(phase => phase.tasks);
 		if (incomplete.length === 0) {
 			this.#reminderCount = 0;
-			this.#reminderAwaitingProgress = false;
+			this.#lastReminderMessage = undefined;
 			return false;
 		}
 		if (isAwaitingUserAnswer(message)) {
@@ -354,7 +352,7 @@ export class TodoTracker {
 			timestamp: Date.now(),
 		};
 		this.#mutationsSinceLastTouch = 0;
-		this.#reminderAwaitingProgress = true;
+		this.#lastReminderMessage = message;
 		this.#host.agent.appendMessage(reminderMessage);
 		this.#host.sessionManager.appendMessage(reminderMessage);
 		this.#host.scheduleAgentContinue({
@@ -537,12 +535,30 @@ function closingAsk(paragraph: string): ClosingAsk {
 	return asks.includes("question") ? "question" : "none";
 }
 
+const DECLARED_PAUSE_RE =
+	/^(?:i(?:'ll| will| am| have)?\s*)?(?:paus(?:e|ed|ing)|wait(?:ed|ing)?|stop(?:ped|ping)?|halt(?:ed|ing)?)\b[^\n]*(?:you|your|instruction|approval|confirmation|input|reply)\b|^(?:先)?(?:暂停|停下|停止|等待)[^\n]*(?:你|您)/iu;
+
+/** A closing line that says the model itself is pausing or waiting, not that it is out of work. */
+function isDeclaredPause(text: string): boolean {
+	const lastLine = text.split(/\r?\n/).at(-1)?.trim() ?? "";
+	return DECLARED_PAUSE_RE.test(lastLine);
+}
+
+const CONTINUE_PERMISSION_RE =
+	/\b(?:should|shall|may|can|could)\s+i\s+(?:continue|proceed|keep going|carry on)\b|\b(?:want|need)\s+me\s+to\s+(?:continue|proceed|keep going)\b|(?:要我|需要我|是否|可以)(?:继续|接着做|做下去)/iu;
+
+/** A question only asks permission to keep going; it does not relieve open todos. */
+function isContinuePermission(text: string): boolean {
+	return CONTINUE_PERMISSION_RE.test(text);
+}
+
 function isAwaitingUserAnswer(message: AssistantMessage): boolean {
 	const text = assistantText(message);
 	if (!text) return false;
+	if (isDeclaredPause(text)) return true;
 	const paragraphs = text.split(/\r?\n\s*\r?\n/);
 	const lastParagraph = paragraphs.at(-1)?.trim() ?? "";
-	if (closingAsk(lastParagraph) !== "none") return true;
+	if (closingAsk(lastParagraph) !== "none") return !isContinuePermission(lastParagraph);
 	// A one-line closing note ("Repository unchanged, no commits.") does not withdraw an
 	// instruction in the paragraph before it. A question there may be self-answered by
 	// that note ("Do you need…?\n\nNo, …"), so it does not count.

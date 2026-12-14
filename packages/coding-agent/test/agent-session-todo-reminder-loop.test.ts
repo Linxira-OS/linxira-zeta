@@ -12,15 +12,12 @@ import { TempDir } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 /**
- * Regression coverage for issue #2590: `#checkTodoCompletion` used to schedule
- * `agent.continue()` after appending its `<system-reminder>`, so any text-only
- * acknowledgement from the agent ("paused at your instruction") triggered another
- * `agent_end`, which incremented the counter and fired the next reminder — no
- * user input required. Within a single user pause that loop runs 1/3 → 2/3 → 3/3.
- *
- * The contract these tests defend: a reminder MUST NOT escalate inside a
- * self-continuation chain unless the agent has produced a tool-level result
- * (e.g. called `todo` or `edit`) between the prior reminder and the next stop.
+ * Regression coverage for the stop-time reminder budget. An incomplete todo
+ * list must keep driving the run across text-only stops; otherwise a model that
+ * acknowledges the reminder and stops again is left with open work. The budget
+ * is finite (`todo.remindersMax`, default 3), so this cannot loop forever, and a
+ * closing line that explicitly pauses or waits for the user is honored without
+ * a reminder.
  */
 const sharedAuthStorage = createInMemoryAuthStorage();
 sharedAuthStorage.keys.setRuntime("anthropic", "test-key");
@@ -30,13 +27,13 @@ afterAll(() => {
 	sharedAuthStorage.close();
 });
 
-describe("AgentSession todo reminder self-continuation suppression", () => {
+describe("AgentSession todo reminder budget and pause handling", () => {
 	let tempDir: TempDir;
 	let session: AgentSession;
 	let sessionManager: SessionManager;
 	let reminderAttempts: number[];
 
-	function textOnlyAssistantMessage(text = "paused at your instruction"): AssistantMessage {
+	function textOnlyAssistantMessage(text = "Continuing with the open work."): AssistantMessage {
 		return {
 			role: "assistant",
 			content: [{ type: "text", text }],
@@ -239,6 +236,8 @@ describe("AgentSession todo reminder self-continuation suppression", () => {
 			if (control === "roster") await session.setActiveToolsByName(["todo"]);
 			else (control === "todo.enabled" ? cfgTodoEnabled : cfgTodoReminders).override(session.settings, true);
 			expect(session.getActiveToolNames()).toContain("todo");
+			reminderAttempts = [];
+			continueSpy.mockClear();
 			emitTextOnlyStop();
 			await session.waitForIdle();
 			expect(reminderAttempts).toEqual([1]);
@@ -262,6 +261,19 @@ describe("AgentSession todo reminder self-continuation suppression", () => {
 		expect(todoReminderTranscriptEntry()).toBeUndefined();
 		expect(continueSpy).not.toHaveBeenCalled();
 	});
+
+	it.each(["Should I continue with slice 82?", "要我继续做 slice 82 吗？"])(
+		"still resumes when the question only asks permission to continue: %s",
+		async text => {
+			const continueSpy = vi.spyOn(session.agent, "continue").mockResolvedValue();
+
+			emitTextOnlyStop(text);
+			await session.waitForIdle();
+
+			expect(reminderAttempts).toEqual([1]);
+			expect(continueSpy).toHaveBeenCalledTimes(1);
+		},
+	);
 
 	it.each(["**What should I do next?**", "*What should I do next?*", "***What should I do next?***"])(
 		"does not remind when the assistant emphasizes its own question: %s",
@@ -404,9 +416,7 @@ describe("AgentSession todo reminder self-continuation suppression", () => {
 		expect(continueSpy).toHaveBeenCalledTimes(1);
 	});
 
-	it("fires exactly one reminder per user pause when the agent only acknowledges", async () => {
-		// Each call to continue() mirrors what the bug-reported model did: emit another
-		// text-only stop ("paused at your instruction"), no tool calls in between.
+	it("continues after a text-only stop until the reminder budget is spent", async () => {
 		vi.spyOn(session.agent, "continue").mockImplementation(async () => {
 			emitTextOnlyStop();
 		});
@@ -414,10 +424,18 @@ describe("AgentSession todo reminder self-continuation suppression", () => {
 		emitTextOnlyStop();
 		await session.waitForIdle();
 
-		// With the bug: reminderAttempts === [1, 2, 3] within a single user pause.
-		// With the fix: the second `agent_end` is suppressed because no tool action ran
-		// between the first reminder and the agent's text-only ack.
-		expect(reminderAttempts).toEqual([1]);
+		// Every reminder gets a continuation; the third stop has no budget left.
+		expect(reminderAttempts).toEqual([1, 2, 3]);
+	});
+
+	it("honors an explicit pause without spending a reminder", async () => {
+		const continueSpy = vi.spyOn(session.agent, "continue").mockResolvedValue();
+
+		emitTextOnlyStop("Paused at your instruction; I will wait for your reply.");
+		await session.waitForIdle();
+
+		expect(reminderAttempts).toEqual([]);
+		expect(continueSpy).not.toHaveBeenCalled();
 	});
 
 	it("re-escalates after the agent makes tool-level progress between stops", async () => {
@@ -428,17 +446,13 @@ describe("AgentSession todo reminder self-continuation suppression", () => {
 				// In response to reminder 1/3 the agent actually did work (called `todo`),
 				// then stopped again with todos still incomplete.
 				emitToolResult("todo", { phases: session.getTodoPhases() });
-				emitTextOnlyStop();
-				return;
 			}
-			// Subsequent continuations are bare acks — they must not escalate further.
 			emitTextOnlyStop();
 		});
 
 		emitTextOnlyStop();
 		await session.waitForIdle();
 
-		// 1/3 fires, agent does work, 2/3 fires, agent acks → suppressed, no 3/3.
-		expect(reminderAttempts).toEqual([1, 2]);
+		expect(reminderAttempts).toEqual([1, 2, 3]);
 	});
 });

@@ -5,5 +5,6 @@ Params: `op` plus `list`, `items`, `task`, `phase` only (no `tasks` field). Exam
 - `{"op":"done","task":"Read config"}`
 Tasks identified by verbatim content, NEVER generated IDs (task-1). Unique, stable task/phase names; lost text: view, NEVER guess.
 `append` requires `items`; omitted `phase` uses the in-progress task's phase, else the first pending task's phase, else the last phase, else a new `Tasks` phase. Supply `phase` to target another phase; an empty name is invalid.
+While any task is pending or in progress, NEVER ask whether to continue: continue it, or mark it complete.
 Before work, init for 3+ steps, requested task sets, or new instructions. MUST list EVERY user item separately (phased/numbered/bulleted/N); NEVER omit or remember leftovers.
 After successful mutation: no active means earliest pending starts (phase order); multiple active means only earliest stays. Done out of order may rewind pointer but NEVER reopen completed. Mark done immediately; follow phase order.

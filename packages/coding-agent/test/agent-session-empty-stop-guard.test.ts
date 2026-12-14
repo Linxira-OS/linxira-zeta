@@ -12,6 +12,7 @@ import { AgentSession, type AgentSessionEvent } from "@linxiraos/zeta/session/ag
 import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import { convertToLlm } from "@linxiraos/zeta/session/messages";
 import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { TodoTool, type ToolSession } from "@linxiraos/zeta/tools";
 import { TempDir, withTimeout } from "@linxiraos/pi-utils";
 import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";
 
@@ -133,7 +134,14 @@ async function createHarness(
 	const sessionManager = options.persistSession
 		? SessionManager.create(tempDir.path(), tempDir.path())
 		: SessionManager.inMemory(tempDir.path());
-	const tools = [recordTool as AgentTool];
+	const toolSession: ToolSession = {
+		cwd: tempDir.path(),
+		hasUI: false,
+		getSessionFile: () => sessionManager.getSessionFile() ?? null,
+		getSessionSpawns: () => "*",
+		settings,
+	};
+	const tools = [recordTool as AgentTool, new TodoTool(toolSession) as AgentTool];
 	const agent = new Agent({
 		getApiKey: () => "test-key",
 		initialState: {
@@ -756,5 +764,24 @@ describe("AgentSession empty stop guard", () => {
 		expect(withTool.mock.calls).toHaveLength(2);
 		expect(reminderMessages(withTool.session.agent.state.messages)).toHaveLength(0);
 		expect(assistantText(withTool.session.agent.state.messages)).toContain("tool path complete");
+	});
+
+	it("keeps continuing on text-only stops while todos remain", async () => {
+		const responses = Array.from({ length: 4 }, () => ({
+			content: ["Continuing with the remaining work."],
+			stopReason: "stop" as const,
+		}));
+		const { session, mock } = await createHarness(responses, {
+			"todo.enabled": true,
+			"todo.reminders": true,
+			"todo.remindersMax": 3,
+		});
+		session.setTodoPhases([{ name: "Work", tasks: [{ content: "Finish the task", status: "in_progress" }] }]);
+
+		await session.prompt("finish the task");
+		await session.waitForIdle();
+
+		expect(mock.calls).toHaveLength(4);
+		expect(reminderMessages(session.agent.state.messages)).toHaveLength(3);
 	});
 });
