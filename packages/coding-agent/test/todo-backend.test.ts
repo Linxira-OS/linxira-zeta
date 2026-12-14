@@ -414,7 +414,7 @@ describe("todo backend", () => {
 		expect(session.sessionManager.getSessionId()).not.toBe(original);
 	});
 
-	it("a session moved to another file sends the list again under its new id", async () => {
+	it("a session moved to another file keeps its canonical todo target", async () => {
 		const backend = tracker();
 		const manager = SessionManager.create(dir.path(), dir.path());
 		const { session } = await open([backend.extension], "tracker", { sessionManager: manager });
@@ -431,9 +431,10 @@ describe("todo backend", () => {
 		await manager.rewriteEntries();
 		await settled(session);
 
-		expect(manager.getSessionId()).not.toBe(original);
+		expect(manager.getSegmentId()).not.toBe(original);
+		expect(manager.getSessionId()).toBe(original);
 		expect(backend.calls.at(-1)).toEqual({ phases: list("a"), sessionId: manager.getSessionId() });
-		expect(backend.calls).toHaveLength(2);
+		expect(backend.calls).toHaveLength(1);
 	});
 
 	/** Lets a held backend call finish once dispose has begun closing the backend, which nothing else signals to a test. */

@@ -1599,11 +1599,19 @@ export async function resolveResumeTarget(
 	const matchedByIdentity = ownIds.some(
 		id => id !== undefined && id.toLowerCase().startsWith(sessionArg.toLowerCase()),
 	);
-	const continuation = match
+	let continuation = match
 		? await findSessionContinuation(match.session.path, undefined, {
 				matchedByFileName: !matchedByIdentity,
 			})
-		: await findUnlistedSessionContinuation(sessionArg, cwd, sessionDir, options);
+		: undefined;
+	// A canonical listing can point directly at the newest segment, so the
+	// continuation walk from that path has nothing to report. An old segment id
+	// still needs its `from`/`to` notice: find the historical file by its name
+	// and report the move that produced the live row. The prefix lookup only
+	// runs when the live path did not already expose the move.
+	if (!continuation) {
+		continuation = await findUnlistedSessionContinuation(sessionArg, cwd, sessionDir, options);
+	}
 	const session = continuation?.session ?? match?.session;
 	return session ? { session, continuation } : undefined;
 }
