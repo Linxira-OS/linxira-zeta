@@ -1,10 +1,8 @@
 ## [Unreleased]
 
+## [1.5.31] - 2026-12-15
+
 - Version follows the Zeta 1.5.31 release; no package-specific user-facing change.
-
-## [1.5.30] - 2026-12-14
-
-- Version follows the Zeta 1.5.30 release; no package-specific user-facing change.
 
 ## [19.3.0] - 2026-11-28
 
@@ -28,6 +26,10 @@
 ### Added
 
 - `resolveShape()` uses a model's configured `snapcompactShape` in place of its model-line default; an explicit variant still wins and billing still follows the model ([#19591](https://github.com/can1357/oh-my-pi/pull/19591) by [@ryanskidmore](https://github.com/ryanskidmore))
+
+## [1.5.30] - 2026-12-14
+
+- Version follows the Zeta 1.5.30 release; no package-specific user-facing change.
 
 ## [1.5.29] - 2026-12-14
 
