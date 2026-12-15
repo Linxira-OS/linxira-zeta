@@ -331,6 +331,25 @@ describe("InteractiveMode todo HUD persistence", () => {
 		expect(renderTodos(mode)).toContain("new");
 	});
 
+	it("archives the current HUD as a dismissed snapshot without editing the plan", async () => {
+		await replaceMode();
+		const phases: TodoPhase[] = [
+			{ name: "Implementation", tasks: [{ content: "Archive me", status: "in_progress" }] },
+		];
+		session.sessionManager.appendCustomEntry("user_todo_edit", { phases });
+		session.setTodoPhases(phases);
+		mode.setTodos(session.getTodoPhases());
+		mode.archiveTodoHud();
+
+		const state = session.sessionManager
+			.getBranch()
+			.filter(entry => entry.type === "custom" && entry.customType === "todo_hud_state")
+			.at(-1) as { data?: { visibility?: string } } | undefined;
+		expect(state?.data?.visibility).toBe("dismissed");
+		expect(session.getTodoPhases()).toEqual(phases);
+		expect(renderTodos(mode)).not.toContain("Archive me");
+	});
+
 	it("keeps a newer canonical TODO edit after an older result finishes persisting", async () => {
 		await replaceMode();
 		const settle = Promise.withResolvers<void>();

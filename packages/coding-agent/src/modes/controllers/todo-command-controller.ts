@@ -25,6 +25,7 @@ const USAGE = [
 	"  /todo copy                         Copy todos as Markdown to clipboard",
 	"  /todo expand                       Show every phase and task in the HUD",
 	"  /todo collapse                     Restore the bounded HUD preview",
+	"  /todo archive                      Hide the current HUD; transcript history stays intact",
 	"  /todo export [<path>]              Write todos to file (default: TODO.md)",
 	"  /todo import [<path>]              Replace todos from file (default: TODO.md)",
 	"  /todo append [<phase>] <task...>   Append a task; phase fuzzy-matched or auto-created",
@@ -82,6 +83,14 @@ export class TodoCommandController {
 				return;
 			case "collapse":
 				if (this.ctx.todoExpanded) this.ctx.toggleTodoExpansion();
+				return;
+			case "archive":
+				if (this.#currentPhases().length === 0) {
+					this.ctx.showStatus("No todo plan to archive.");
+					return;
+				}
+				this.ctx.archiveTodoHud();
+				this.ctx.showStatus("Archived the current todo HUD; transcript history is unchanged.");
 				return;
 			case "edit":
 				await this.#editInExternalEditor();
