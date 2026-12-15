@@ -755,6 +755,53 @@ describe("AgentSession manual retry", () => {
 		});
 	});
 
+	it("does not offer or run a manual retry for a failed turn before /clear", async () => {
+		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		if (!model) {
+			throw new Error("Expected bundled Anthropic test model to exist");
+		}
+
+		const mock = createMockModel({
+			responses: [
+				{
+					content: [{ type: "toolCall", name: "write", arguments: { path: "plan.md", content: "x" } }],
+					stopReason: "error",
+					errorMessage: "stream stalled before the tool ran",
+				},
+				{ content: ["unexpected retry"], stopReason: "stop" },
+			],
+		});
+		const agent = new Agent({
+			getApiKey: model => `${model.provider}-test-key`,
+			initialState: {
+				model,
+				systemPrompt: ["Test"],
+				tools: [],
+				messages: [],
+			},
+			streamFn: mock.stream,
+		});
+		session = new AgentSession({
+			agent,
+			sessionManager: SessionManager.inMemory(),
+			settings: Settings.isolated({ "compaction.enabled": false, "retry.enabled": false }),
+			modelRegistry,
+		});
+		session.subscribe(() => {});
+
+		await session.prompt("write before clear");
+		await session.waitForIdle();
+		expect(session.hasAbortedToolCallTail).toBe(true);
+
+		await session.resetSessionContext();
+		expect(session.hasAbortedToolCallTail).toBe(false);
+		await expect(session.retry()).resolves.toBe(false);
+		await session.waitForIdle();
+
+		expect(mock.calls.length).toBe(1);
+		expect(session.agent.state.messages).toEqual([]);
+	});
+
 	it("lets an idle aside start a turn after the user resumes an interrupted run with retry", async () => {
 		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
 		if (!model) {

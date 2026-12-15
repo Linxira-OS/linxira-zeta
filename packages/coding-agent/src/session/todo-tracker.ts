@@ -7,7 +7,7 @@ import eagerTodoPrompt from "../prompts/system/eager-todo.md" with { type: "text
 import midRunTodoNudgePrompt from "../prompts/system/mid-run-todo-nudge.md" with { type: "text" };
 import trackingPhaseNudgePrompt from "../prompts/system/tracking-phase-nudge.md" with { type: "text" };
 import { toolWireName } from "../tools/builtin-names";
-import { getCurrentTodoPhasesFromEntries, isTodoPhase } from "../tools/todo";
+import { getCurrentTodoPhasesFromEntries, isTodoPhase, phasesToMarkdown } from "../tools/todo";
 import { type TodoItem, type TodoPhase } from "../tools/details/todo";
 import { buildNamedToolChoice } from "../utils/tool-choice";
 import type { AgentSessionEvent } from "./agent-session-events";
@@ -46,6 +46,50 @@ const MUTATING_TOOLS: Record<string, true> = {
 const MID_RUN_NUDGE_MESSAGE_TYPE = "mid-run-todo-nudge";
 /** Message type of the hidden first-turn reminder {@link TodoTracker.createEagerTodoPrelude} builds. */
 export const EAGER_TODO_PRELUDE_MESSAGE_TYPE = "eager-todo-prelude";
+/** Custom-message type of the hidden stale-plan notice sent to an `ownsTodo` worker on a new assignment. */
+export const WORKER_TODO_REPLAN_MESSAGE_TYPE = "worker-todo-replan";
+/** State a worker-owned todo list is in when it predates the worker's current assignment. */
+export const WORKER_TODO_STALE_STATE = "stale";
+/** Hidden notice telling an `ownsTodo` worker to rebuild a stale plan instead of archiving it. */
+export interface WorkerTodoReplanPayload {
+	customType: typeof WORKER_TODO_REPLAN_MESSAGE_TYPE;
+	content: string;
+	display: false;
+	attribution: "agent";
+	details: {
+		state: typeof WORKER_TODO_STALE_STATE;
+		phases: TodoPhase[];
+	};
+}
+
+/**
+ * Build the hidden stale-plan notice for an `ownsTodo` worker. The existing list
+ * is included as context and left untouched: the worker must replan against the
+ * new assignment and the actual code, not treat the old plan as current work.
+ */
+export function buildWorkerTodoReplanPayload(phases: readonly TodoPhase[]): WorkerTodoReplanPayload {
+	const cloned = phases.map(phase => ({
+		name: phase.name,
+		tasks: phase.tasks.map(task => ({ content: task.content, status: task.status })),
+	}));
+	const plan = phasesToMarkdown(cloned).trimEnd();
+	const content = [
+		"<system-reminder>",
+		"The current todo list is stale after a new assignment. Replan against the new assignment and the actual code before continuing: revise or replace the todo list with the `todo` tool. Do not treat the old plan as current work.",
+		"",
+		"Current (stale) todo list:",
+		plan,
+		"</system-reminder>",
+	].join("\n");
+	return {
+		customType: WORKER_TODO_REPLAN_MESSAGE_TYPE,
+		content,
+		display: false,
+		attribution: "agent",
+		details: { state: WORKER_TODO_STALE_STATE, phases: cloned },
+	};
+}
+
 const MARKDOWN_PROMPT_PREFIX_RE = /^(?:>\s*)?(?:(?:[-*+]|\d+[.)])\s+)*/;
 const PROMPT_LABEL_RE = /^(?:q(?:uestion)?|ask)\s*\d*\s*[:.)-]\s*/i;
 const INLINE_EMPHASIS_RE = /(\*\*|__)(.*?)\1/g;
@@ -214,8 +258,9 @@ export class TodoTracker {
 			const trimmedPromptText = promptText.trimEnd();
 			if (trimmedPromptText.endsWith("?") || trimmedPromptText.endsWith("!")) return undefined;
 		}
-		// Subagents run without `todo` by design (todos are parent-owned), so a
-		// missing tool is an expected state here, not a misconfiguration.
+		// Non-owning subagents run without `todo` by design (todos are parent-owned),
+		// so a missing tool is an expected state here, not a misconfiguration. An
+		// ownsTodo worker has the tool and gets eager preludes normally.
 		if (!this.#host.getActiveToolNames().includes("todo")) return undefined;
 		const message: AgentMessage = {
 			role: "custom",

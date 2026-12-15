@@ -23,15 +23,19 @@ import { keyGlyph } from "../panels/common";
 import { hubChipRow, hubFrameRows, hubGeometry, type HubSidebarEntry, hubSidebarRows } from "./hub-frame";
 import { modelBrowserRows } from "./model-browser";
 
-/** A sidebar entry: the all-agents scope, a source, a separator or the New agent action. */
+/** A sidebar entry: the all-agents scope, a group, a source, a separator or the New agent action. */
 export interface AgentsSidebarEntry extends HubSidebarEntry {
-	readonly kind: "all" | "source" | "separator" | "new";
+	readonly kind: "all" | "group" | "source" | "separator" | "new";
+	/** 1 = first-level group, 2 = indented second-level group. */
+	readonly groupLevel?: 1 | 2;
 }
 
 /** One list row: an agent, or the trailing New agent row (`id` "new" alone). */
 export interface AgentsListRow {
 	readonly id: string;
 	readonly name?: string;
+	/** Stable internal slug shown secondary when `name` is a localized label. */
+	readonly slug?: string;
 	readonly disabled?: boolean;
 	/** Lowercase source tag. */
 	readonly source?: string;
@@ -58,6 +62,8 @@ export type AgentsHubBody =
 				readonly resolved?: string;
 				readonly prewalk?: string;
 				readonly advisor?: string;
+				readonly groups?: string;
+				readonly ownsTodo?: boolean;
 				readonly path?: string;
 			};
 	  }
@@ -66,6 +72,7 @@ export type AgentsHubBody =
 			readonly kind: "create";
 			readonly spec?: GeneratedAgentSpec;
 			readonly scope: string;
+			readonly group?: string;
 			/** The description field while it is edited. */
 			readonly input?: { readonly text: string; readonly cursor: number };
 			readonly generating: boolean;
@@ -164,7 +171,8 @@ function listRows(
 		if (row.override) badges.push(theme.style("warning", row.override));
 		if (row.prewalk) badges.push(theme.style("dim", `pre:${row.prewalk}`));
 		if (row.advisor) badges.push(theme.style("dim", `adv:${row.advisor}`));
-		let line = ` ${cursor} ${dot} ${label}  ${theme.style("dim", row.source ?? "")}`;
+		const sourceTag = row.slug ? `${row.slug} · ${row.source ?? ""}` : (row.source ?? "");
+		let line = ` ${cursor} ${dot} ${label}  ${theme.style("dim", sourceTag)}`;
 		const right = badges.join("  ");
 		const rightWidth = visibleWidth(right);
 		const lineWidth = visibleWidth(line);
@@ -179,13 +187,15 @@ function listRows(
 	const detail = body.detail;
 	if (!detail) lines.push(theme.style("dim", " Select an agent to inspect"), "", "");
 	else {
-		lines.push(truncate(` ${theme.style("dim", replaceTabs(detail.description))}`, width));
+		const groups = detail.groups ? theme.style("dim", `[${replaceTabs(detail.groups)}] `) : "";
+		lines.push(truncate(` ${groups}${theme.style("dim", replaceTabs(detail.description))}`, width));
 		const model = detail.patterns ? replaceTabs(detail.patterns) : theme.style("dim", "(session model)");
 		const resolved = detail.resolved ? ` ${theme.style("dim", "→")} ${theme.style("success", detail.resolved)}` : "";
 		lines.push(truncate(` ${theme.style("muted", "model:")} ${model}${resolved}`, width));
 		const flag = (label: string, value: string | undefined): string =>
 			`${theme.style("muted", `${label}:`)} ${value ? theme.style("success", value) : theme.style("dim", "off")}`;
 		const flags = [flag("prewalk", detail.prewalk), flag("advisor", detail.advisor)];
+		if (detail.ownsTodo) flags.push(flag("todo", "owned"));
 		if (detail.path) flags.push(theme.style("dim", detail.path));
 		lines.push(truncate(` ${flags.join("   ")}`, width));
 	}
@@ -218,7 +228,10 @@ function createRows(
 	if (spec) {
 		lines.push(truncate(theme.style("strong accent", " Review generated agent"), width), "");
 		lines.push(truncate(theme.style("muted", ` Identifier: ${spec.identifier}`), width));
-		lines.push(truncate(theme.style("muted", ` Scope: ${body.scope}`), width), "");
+		lines.push(
+			truncate(theme.style("muted", ` Scope: ${body.scope}${body.group ? `  Group: ${body.group}` : ""}`), width),
+			"",
+		);
 		lines.push(theme.style("muted", " whenToUse:"));
 		for (const line of wrap(replaceTabs(spec.whenToUse), Math.max(20, width - 2)).slice(0, 6))
 			lines.push(truncate(` ${line}`, width));
@@ -232,7 +245,9 @@ function createRows(
 		lines.push(truncate(theme.style("strong accent", " Create new agent"), width), "");
 		lines.push(
 			truncate(
-				theme.style("muted", " Describe what the agent should do; scope: ") + theme.style("accent", body.scope),
+				theme.style("muted", " Describe what the agent should do; scope: ") +
+					theme.style("accent", body.scope) +
+					(body.group ? theme.style("muted", "; group: ") + theme.style("accent", body.group) : ""),
 				width,
 			),
 			"",

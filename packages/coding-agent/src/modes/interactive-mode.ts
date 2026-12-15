@@ -4627,7 +4627,14 @@ export class InteractiveMode implements InteractiveModeContext {
 	#todoOwnerLabel(): string | undefined {
 		const owner = this.#todoPhasesOwner;
 		if (!owner || owner === this.session) return undefined;
-		const name = owner.sessionManager.getSessionName()?.trim();
+		const sessionFile = owner.sessionManager.getSessionFile();
+		const registeredName = sessionFile
+			? AgentRegistry.global()
+					.list()
+					.find(ref => ref.sessionFile === sessionFile)
+					?.displayName.trim()
+			: undefined;
+		const name = owner.sessionManager.getSessionName()?.trim() || registeredName;
 		const id = owner.sessionManager.getSessionId();
 		const short = id.length > 8 ? id.slice(0, 8) : id;
 		return name ? `${name} · ${short}` : `session ${short}`;

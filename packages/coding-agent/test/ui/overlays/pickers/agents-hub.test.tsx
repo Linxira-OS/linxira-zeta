@@ -9,6 +9,7 @@ import type { UiEvent } from "@linxiraos/pi-tui";
 import { bubbleEvent } from "@linxiraos/pi-tui/dispatch";
 import type { ModelBrowserSource } from "../../../../src/modes/view-model/overlays/model-browser";
 import { AgentsHub, type AgentsHubDeps, type HubAgent } from "../../../../src/ui/overlays/pickers/agents-hub";
+import { type AgentGroup, builtinAgentGroups } from "../../../../src/task/agent-groups";
 import { type Driver, pickerSuite } from "./harness";
 
 const sonnet = buildModel({
@@ -185,6 +186,108 @@ test("model preview reuses only the current selection and settings revision, inc
 	await reload();
 	ui.node("picker");
 	expect(resolved).toEqual(["dev", "scout", "scout", "dev", "scout", "scout"]);
+});
+
+test("user group actions are offered for user groups and call host persistence", async () => {
+	await using ui = await nativeShell();
+	let groups: AgentGroup[] = [
+		{
+			id: "user:frontend",
+			label: "前端小组",
+			mode: "team" as const,
+			parentId: "team",
+			builtin: false,
+			scope: "project" as const,
+		},
+	];
+	const deleted: string[] = [];
+	const host = deps("normal");
+	host.loadGroups = async () => [...builtinAgentGroups(), ...groups];
+	host.createGroup = async ({ label }) => {
+		const group: AgentGroup = {
+			id: "user:group-1",
+			label,
+			mode: "ordinary" as const,
+			parentId: "ordinary",
+			builtin: false,
+			scope: "project" as const,
+		};
+		groups = [...groups, group];
+		return group;
+	};
+	host.renameGroup = async (id, label) => {
+		groups = groups.map(group => (group.id === id ? { ...group, label } : group));
+		return groups.find(group => group.id === id)!;
+	};
+	host.deleteGroup = async id => {
+		deleted.push(id);
+		groups = groups.filter(group => group.id !== id);
+	};
+	let loaded!: Promise<void>;
+	ui.shell.overlays.show(() =>
+		fullscreenMenuView(
+			"agents-dashboard",
+			<AgentsHub
+				deps={host}
+				rows={() => 30}
+				onCancel={() => {}}
+				ref={hub => {
+					loaded = hub.reload();
+				}}
+			/>,
+		),
+	);
+	await loaded;
+	const picker = ui.node("picker");
+	const props = (): TspPickerProps => ui.node("picker").p;
+	ui.send({ ev: "action", sf: ui.sf, id: picker.id, act: "scope", value: "group:user:frontend" });
+	expect(props().actions?.some(action => action.label === "Rename group")).toBe(true);
+	const newGroup = props().actions!.find(action => action.label === "New group")!;
+	ui.send({ ev: "action", sf: ui.sf, id: picker.id, act: newGroup.id });
+	expect(ui.node("card")).toBeDefined();
+});
+
+test("deleting the active user group calls host deps and reloads", async () => {
+	await using ui = await nativeShell();
+	let groups: AgentGroup[] = [
+		{
+			id: "user:frontend",
+			label: "前端小组",
+			mode: "team" as const,
+			parentId: "team",
+			builtin: false,
+			scope: "project" as const,
+		},
+	];
+	const deleted: string[] = [];
+	const host = deps("normal");
+	host.loadGroups = async () => [...builtinAgentGroups(), ...groups];
+	host.deleteGroup = async id => {
+		deleted.push(id);
+		groups = groups.filter(group => group.id !== id);
+	};
+	let loaded!: Promise<void>;
+	ui.shell.overlays.show(() =>
+		fullscreenMenuView(
+			"agents-dashboard",
+			<AgentsHub
+				deps={host}
+				rows={() => 30}
+				onCancel={() => {}}
+				ref={hub => {
+					loaded = hub.reload();
+				}}
+			/>,
+		),
+	);
+	await loaded;
+	const picker = ui.node("picker");
+	const props = (): TspPickerProps => ui.node("picker").p;
+	ui.send({ ev: "action", sf: ui.sf, id: picker.id, act: "scope", value: "group:user:frontend" });
+	const del = props().actions!.find(action => action.label === "Delete group")!;
+	ui.send({ ev: "action", sf: ui.sf, id: picker.id, act: del.id });
+	await tick();
+	expect(deleted).toEqual(["user:frontend"]);
 });
 
 pickerSuite({

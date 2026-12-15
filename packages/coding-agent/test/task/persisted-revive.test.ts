@@ -177,6 +177,7 @@ async function createPersistedSession(
 		resolvedModel?: string;
 		perCallModelIdentity?: string;
 		perCallThinkingLevel?: ConfiguredThinkingLevel | null;
+		ownsTodo?: boolean;
 	},
 ): Promise<string> {
 	const manager = SessionManager.create(cwd, path.join(cwd, "sessions"));
@@ -197,6 +198,7 @@ async function createPersistedSession(
 		perCallModel: contract?.perCallModel,
 		perCallModelIdentity: contract?.perCallModelIdentity,
 		perCallThinkingLevel: contract?.perCallThinkingLevel,
+		ownsTodo: contract?.ownsTodo,
 		...(contract?.compactionThreshold !== undefined
 			? { compactionThreshold: contract.compactionThreshold }
 			: undefined),
@@ -511,6 +513,73 @@ describe("persisted subagent revival", () => {
 
 		expect(capturedOptions?.toolNames).toEqual(["read", "write", "yield"]);
 		expect(activeToolNames).toEqual([["read", "write", "yield"]]);
+	});
+
+	it("restores ownsTodo and keeps todo on cold revival of a first-level worker", async () => {
+		const cwd = makeTempDir("@pi-owns-todo-revive-");
+		const sessionFile = await createPersistedSession(cwd, undefined, undefined, undefined, {
+			tools: ["read", "todo", "yield"],
+			ownsTodo: true,
+		});
+		const activeToolNames: string[][] = [];
+		let capturedOptions: CreateAgentSessionOptions | undefined;
+		vi.spyOn(sdkModule, "createAgentSession").mockImplementation(async options => {
+			capturedOptions = options;
+			return { session: createRevivedSession(activeToolNames).session } as CreateAgentSessionResult;
+		});
+
+		const ref = createRef(sessionFile);
+		const reviver = await createFactory(cwd)(ref);
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
+		await reviver(ref);
+
+		expect(capturedOptions?.taskDepth).toBe(1);
+		expect(capturedOptions?.ownsTodo).toBe(true);
+		expect(activeToolNames).toEqual([["read", "todo", "yield"]]);
+	});
+
+	it("does not restore ownsTodo for nested or non-owning persisted sessions", async () => {
+		const cwd = makeTempDir("@pi-owns-todo-revive-guard-");
+		const sessionFile = await createPersistedSession(cwd, undefined, undefined, undefined, {
+			tools: ["read", "todo", "yield"],
+			ownsTodo: true,
+		});
+		AgentRegistry.resetGlobalForTests();
+		AgentRegistry.global().register({
+			id: "owner-parent",
+			displayName: "Owner Parent",
+			kind: "sub",
+			parentId: "Main",
+			session: null,
+			sessionFile: null,
+			status: "parked",
+		});
+		const calls: CreateAgentSessionOptions[] = [];
+		vi.spyOn(sdkModule, "createAgentSession").mockImplementation(async options => {
+			if (options) calls.push(options);
+			return { session: createRevivedSession([]).session } as CreateAgentSessionResult;
+		});
+
+		const nestedRef = {
+			...createRef(sessionFile),
+			id: "nested-worker",
+			displayName: "Nested Worker",
+			parentId: "owner-parent",
+		};
+		const nestedReviver = await createFactory(cwd)(nestedRef);
+		if (typeof nestedReviver !== "function") throw new Error("Expected a persisted reviver");
+		await nestedReviver(nestedRef);
+		expect(calls[0]?.taskDepth).toBe(2);
+		expect(calls[0]?.ownsTodo).toBeUndefined();
+
+		const plainFile = await createPersistedSession(cwd);
+		const plainRef = { ...createRef(plainFile), id: "plain-worker", parentId: "Main" };
+		const plainReviver = await createFactory(cwd)(plainRef);
+		if (typeof plainReviver !== "function") throw new Error("Expected a persisted reviver");
+		await plainReviver(plainRef);
+		expect(calls[1]?.taskDepth).toBe(1);
+		expect(calls[1]?.ownsTodo).toBeUndefined();
+		AgentRegistry.resetGlobalForTests();
 	});
 
 	it("preserves normal revival capability wiring for contracts without the marker", async () => {

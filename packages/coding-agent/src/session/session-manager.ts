@@ -127,6 +127,7 @@ import {
 	visitEntriesFromFile,
 } from "./session-loader";
 import { generateId, migrateToCurrentVersion } from "./session-migrations";
+import { sessionIdFromContent } from "./session-header-id";
 import {
 	resolveSessionIdentity,
 	sessionHeaderCreatedAt,
@@ -1106,6 +1107,52 @@ export class ForkSourceNotFoundError extends Error {
 		super(`Session "${sourcePath}" not found.`);
 		this.name = "ForkSourceNotFoundError";
 	}
+}
+
+/** Leading bytes re-read to revalidate a probed header after the revive cwd probe yields. */
+const REVIVE_HEADER_REVALIDATE_BYTES = 16 * 1024;
+
+interface ReviveProbeStat {
+	size: number;
+	mtimeMs: number;
+}
+
+function statReviveProbe(filePath: string, storage: SessionStorage): ReviveProbeStat | undefined {
+	try {
+		const stat = storage.statSync(filePath);
+		return { size: stat.size, mtimeMs: stat.mtimeMs };
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Reuse a revive probe only when the file and its leading session header are
+ * still the ones it loaded; otherwise re-read. The cwd probe yields, so a
+ * transcript deleted, truncated, or replaced while it ran must fail closed
+ * (ENOENT / holds-no-entries) or resume the replacement instead of reviving
+ * stale history. Stat catches size/mtime changes and the header id catches
+ * an equal-stat replacement.
+ */
+async function revalidateReviveProbe(
+	filePath: string,
+	storage: SessionStorage,
+	probed: SessionLoadResult,
+	headerId: string | undefined,
+	probeStat: ReviveProbeStat | undefined,
+): Promise<SessionLoadResult> {
+	if (probeStat) {
+		try {
+			const stat = storage.statSync(filePath);
+			if (stat.size === probeStat.size && stat.mtimeMs === probeStat.mtimeMs) {
+				const [prefix] = await storage.readTextSlices(filePath, REVIVE_HEADER_REVALIDATE_BYTES, 0);
+				if (sessionIdFromContent(prefix) === headerId) return probed;
+			}
+		} catch {
+			// Fall through to the full load, which reports missing/permission errors.
+		}
+	}
+	return loadSessionFile(filePath, storage, { throwIfMissing: true });
 }
 
 /**
@@ -4161,6 +4208,7 @@ export class SessionManager {
 		outputSchema?: unknown;
 		outputSchemaMode?: StructuredSubagentSchemaMode;
 		restrictToolNames?: boolean;
+		ownsTodo?: boolean;
 		spawns?: string;
 		readSummarize?: boolean;
 		advisor?: string;
@@ -5047,6 +5095,7 @@ export class SessionManager {
 			origin?: SessionOrigin;
 		},
 	): Promise<SessionManager> {
+		const probeStat = options?.throwIfMissing ? statReviveProbe(filePath, storage) : undefined;
 		const probed = await loadSessionFile(filePath, storage, { throwIfMissing: options?.throwIfMissing });
 		const header = probed.entries.find(entry => entry.type === "session") as SessionHeader | undefined;
 		// Resume into the session's recorded cwd only when it is verifiably
@@ -5066,12 +5115,13 @@ export class SessionManager {
 		const manager = new SessionManager(cwd, dir, true, storage);
 		manager.#suppressBreadcrumb = options?.suppressBreadcrumb === true;
 		// Freshness gate for fail-closed callers (revive): the cwd probe above
-		// yields, so re-read after it and adopt only the fresh snapshot. A
-		// transcript deleted, truncated, or replaced mid-probe then fails
-		// closed here (ENOENT / holds-no-entries, without minting) instead of
-		// reviving stale history. Other callers keep the single probe read.
+		// yields, so revalidate the probed snapshot with stat/header and reload
+		// only when it changed. A transcript deleted, truncated, or replaced
+		// mid-probe then fails closed here (ENOENT / holds-no-entries, without
+		// minting) instead of reviving stale history. Other callers keep the
+		// single probe read.
 		const loaded = options?.throwIfMissing
-			? await loadSessionFile(filePath, storage, { throwIfMissing: true })
+			? await revalidateReviveProbe(filePath, storage, probed, header?.id, probeStat)
 			: probed;
 		await manager.#setSessionFile(filePath, loaded, {
 			throwIfMissing: options?.throwIfMissing,
@@ -5414,6 +5464,7 @@ export interface PersistedSessionInit {
 	outputSchema?: unknown;
 	outputSchemaMode?: StructuredSubagentSchemaMode;
 	restrictToolNames?: boolean;
+	ownsTodo?: boolean;
 	spawns?: string;
 	readSummarize?: boolean;
 	advisor?: string;
@@ -5446,6 +5497,7 @@ export function extractSessionInit(entries: readonly FileEntry[]): PersistedSess
 			outputSchema: entry.outputSchema,
 			outputSchemaMode: entry.outputSchemaMode,
 			restrictToolNames: entry.restrictToolNames,
+			...(entry.ownsTodo ? { ownsTodo: true } : undefined),
 			readSummarize: entry.readSummarize,
 			spawns: entry.spawns,
 			advisor: entry.advisor,

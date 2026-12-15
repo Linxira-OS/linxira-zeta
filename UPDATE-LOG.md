@@ -22,7 +22,14 @@
 - Windows 上由 GUI 父进程启动的 hosted shell 显式使用 `SW_HIDE`；backend session/subagent SSE 在 controller 已关闭时丢弃帧而不是抛异常。
 - attach 到已重启 backend 的旧 session id 时，错误提示指向 `zetacode backend status --json`，不再只显示 `event stream HTTP 404`。
 - Terminal MyGo host 增加 `-native-titlebar` 选项：隐藏标题栏但保留原生窗口控制，tab bar 预留 `--mygo-titlebar-inset-*` 并声明 drag/no-drag 区域。
+- Agent 预设与分组：新增普通子代理、Vibe、Team 及用户自定义分组；Vibe/Team 各有独立的默认副本和按需启用的增强团队；内置角色使用中文显示名，提示词统一为任务契约型英文说明。
+- `/agents` 支持分组筛选、中文角色标签和用户组创建/改名/删除；主代理可通过 `manage_agent` 草拟并确认创建预设或用户分组，worker 与无交互 UI 会话不能持久创建。
+- 第一层 worker 可通过 `owns-todo` 显式拥有自己的 TODO，跨轮次及冷/热恢复保留；父代理/Agent Hub 只读，嵌套子代理无 TODO；新任务会提示过期计划重新规划。
+- `--preset` 启动参数真正应用模型预设；新增可选 `wait.watchdog`，在长时间无进展或有待处理完成结果时提前唤醒等待。
+- OMP v19.6.0/v19.6.1 手动兼容修复：`x-should-retry: false` 直接走 fallback；Bash 二进制输出不再生成伪图片；append-only context 同步和工具定义重发；MCP 参数名 `properties` 不再破坏 Codex schema；`/clear` 后旧历史不再回流；长会话 fork/resume 减少重复加载和大重写 staging。
 
+> 上游基线：OMP v19.3.0 分叉（ADR-0108/0115）；本版手工纳入 v19.6.0/v19.6.1 选定的 session/provider/data-loss 修复。
+>
 > **升级提示**：1.5.31 改变了 Team room、会话分段计数和 backend 事件流的关闭路径。升级后请完全退出旧的 `zetacode`/`zeta` TUI、旧的 `zetacode serve` backend 和 Zeta Terminal，再启动新版本；不要在同一 backend 上继续使用旧 session id。只升级 CLI 而不重启 backend，仍可能连到旧进程并看到旧的压缩计数。
 
 ## [1.5.29] - 2026-12-14

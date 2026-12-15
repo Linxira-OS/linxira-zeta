@@ -302,13 +302,20 @@ export function canSpawnAtDepth(maxRecursionDepth: number, taskDepth: number): b
 	return maxRecursionDepth < 0 || taskDepth < maxRecursionDepth;
 }
 
+/** Default group for agents whose frontmatter omits `groups`. */
+export const DEFAULT_AGENT_GROUP_ID = "ordinary:default";
+
 /** Agent definition (bundled or discovered) */
 export interface AgentDefinition {
 	name: string;
+	/** User-facing localized label; internal `name` stays the stable slug. */
+	displayName?: string;
 	description: string;
 	systemPrompt: string;
 	tools?: string[];
 	spawns?: string[] | "*";
+	/** Stable group ids; absent means `[DEFAULT_AGENT_GROUP_ID]`. */
+	groups?: string[];
 	model?: string[];
 	thinkingLevel?: ConfiguredThinkingLevel;
 	output?: unknown;

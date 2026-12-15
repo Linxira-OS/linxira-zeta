@@ -4,6 +4,8 @@ import type { Tool } from "@linxiraos/pi-ai/types";
 import {
 	adaptSchemaForStrict,
 	normalizeEmptySchemas,
+	normalizeSchemaForMCP,
+	sanitizeSchemaForOpenAIResponses,
 	stripSchemaDescriptions,
 	stripToolDescriptions,
 	toolWireSchema,
@@ -41,6 +43,58 @@ describe("normalizeEmptySchemas", () => {
 			type: "object",
 			additionalProperties: { type: "string" },
 			unevaluatedProperties: false,
+		});
+	});
+
+	it("preserves a parameter named `properties` and its empty property map", () => {
+		// Regression for #22536: descending into the properties map as a schema
+		// rewrote the field's own `properties: {}` to `properties: true`.
+		const schema: Record<string, unknown> = {
+			type: "object",
+			properties: {
+				foo: { type: "object", properties: {}, additionalProperties: false },
+				properties: { type: "object", properties: {}, additionalProperties: false },
+			},
+			required: ["foo", "properties"],
+			additionalProperties: false,
+		};
+		normalizeEmptySchemas(schema);
+		expect(schema).toEqual({
+			type: "object",
+			properties: {
+				foo: { type: "object", properties: {}, additionalProperties: false },
+				properties: { type: "object", properties: {}, additionalProperties: false },
+			},
+			required: ["foo", "properties"],
+			additionalProperties: false,
+		});
+	});
+
+	it("still normalizes nested schema-valued positions under a parameter named `properties`", () => {
+		const schema: Record<string, unknown> = {
+			type: "object",
+			properties: {
+				properties: {
+					type: "object",
+					properties: {
+						nested: { type: "object", additionalProperties: {} },
+					},
+					anyOf: [{}, { type: "string" }],
+				},
+			},
+		};
+		normalizeEmptySchemas(schema);
+		expect(schema).toEqual({
+			type: "object",
+			properties: {
+				properties: {
+					type: "object",
+					properties: {
+						nested: { type: "object", additionalProperties: true },
+					},
+					anyOf: [true, { type: "string" }],
+				},
+			},
 		});
 	});
 });
@@ -142,6 +196,29 @@ describe("toolWireSchema — raw JSON Schema normalization", () => {
 		).toEqual({
 			type: "string",
 		});
+	});
+
+	it("preserves an MCP parameter named `properties` through Codex schema adaptation", () => {
+		const inputSchema = {
+			type: "object",
+			properties: {
+				properties: { type: "object", properties: {}, additionalProperties: false },
+			},
+			required: ["properties"],
+			additionalProperties: false,
+		};
+		const normalized = normalizeSchemaForMCP(inputSchema) as Record<string, unknown>;
+		const wire = toolWireSchema(jsonTool(normalized));
+		const sanitized = sanitizeSchemaForOpenAIResponses(wire, { repairArrayItems: true });
+		const adapted = adaptSchemaForStrict(sanitized, false);
+		const properties = adapted.schema.properties as Record<string, unknown>;
+
+		expect(properties.properties).toEqual({
+			type: "object",
+			properties: {},
+			additionalProperties: false,
+		});
+		expect(JSON.stringify(adapted.schema)).not.toContain('"properties":true');
 	});
 
 	it("preserves raw JSON Schema required defaults and safe-integer bounds", () => {

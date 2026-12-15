@@ -1074,6 +1074,11 @@ export class FileSessionStorage implements SessionStorage {
 		const target = sessionPublishTarget(fpath);
 		const dir = path.dirname(target);
 		this.ensureDirSync(dir);
+		// Reject a stale rewrite before staging its whole body: a long session
+		// can be seconds of I/O, and staging it only to reject the same size
+		// mismatch under the publish lock wastes that write. The authoritative
+		// freshness check still runs while holding the lock below.
+		this.#assertExpectedSize(target, options?.expectedSize);
 		const tempPath = sessionStagingPath(target);
 		try {
 			stage(tempPath);
@@ -1217,8 +1222,21 @@ export class FileSessionStorage implements SessionStorage {
 		// its referent, so the rename does not replace the link.
 		const target = sessionPublishTarget(fpath);
 		const dir = path.resolve(target, "..");
-		const tempPath = sessionStagingPath(target);
 		await fs.promises.mkdir(dir, { recursive: true });
+		// Reject a stale rewrite before staging its whole body: a long session
+		// can be a large temp write, and the lock-time check below rejects the
+		// same mismatch anyway. The authoritative freshness check still runs
+		// under the publish lock, and a commitGuard rejection that would have
+		// abandoned the staged body still returns quietly.
+		if (options?.expectedSize !== undefined) {
+			try {
+				this.#assertExpectedSize(target, options.expectedSize);
+			} catch (err) {
+				if (options?.commitGuard && !options.commitGuard()) return;
+				throw err;
+			}
+		}
+		const tempPath = sessionStagingPath(target);
 		try {
 			await stage(tempPath);
 		} catch (err) {

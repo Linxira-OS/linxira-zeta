@@ -1,6 +1,8 @@
 ---
 name: reviewer
 description: "Code review specialist for quality/security analysis"
+display-name: 代码审查员
+groups: ordinary:default
 tools: read, find, grep, glob, bash, lsp, web_search, ast_grep
 spawns: scout
 model: "@slow"

@@ -34,6 +34,18 @@ import {
 	type ModelBrowserSource,
 	sortModelItems,
 } from "../../../modes/view-model/overlays/model-browser";
+import {
+	AGENT_GROUP_IDS,
+	agentBelongsToGroup,
+	agentDisplayName,
+	agentGroupIds,
+	allAgentGroups,
+	builtinAgentGroups,
+	findAgentGroup,
+	groupDisplayLabel,
+	type AgentGroup,
+	type UserAgentGroupParent,
+} from "../../../task/agent-groups";
 import type { AgentSource } from "../../../task/task-details";
 import { FuzzyQuery } from "../../../utils/fuzzy";
 import { shortenPath } from "../../../utils/render-utils";
@@ -56,10 +68,16 @@ import { actionKeyId, cancelKbd, confirmKbd } from "../../keys/hints";
 /** One agent with its per-agent settings overrides resolved for display. */
 export interface HubAgent {
 	name: string;
+	/** User-facing Chinese display label; `name` remains the stable slug. */
+	displayName?: string;
 	description: string;
 	systemPrompt: string;
 	source: AgentSource;
 	filePath?: string;
+	/** Stable group ids; absent defaults to ordinary default. */
+	groups?: string[];
+	/** Whether this preset opts into owning its own TODO list. */
+	ownsTodo?: boolean;
 	model?: string[];
 	prewalk?: boolean | string;
 	advisor?: boolean | string;
@@ -85,6 +103,16 @@ export interface GeneratedAgentSpec {
 export interface AgentsHubDeps {
 	browserSource: ModelBrowserSource;
 	loadAgents: () => Promise<HubAgent[]>;
+	/** Optional group catalog loader; defaults to the immutable built-in groups. */
+	loadGroups?: () => Promise<AgentGroup[]>;
+	/** Optional persistent user-group management; hosts without it keep groups read-only. */
+	createGroup?: (input: {
+		label: string;
+		parentId: UserAgentGroupParent;
+		scope: "project" | "user";
+	}) => Promise<AgentGroup>;
+	renameGroup?: (id: string, label: string) => Promise<AgentGroup>;
+	deleteGroup?: (id: string) => Promise<void>;
 	getAvailableModels: () => Model[];
 	effectiveModelPatterns: (agent: HubAgent) => string[];
 	resolvePatterns: (patterns: string[]) => string | undefined;
@@ -95,7 +123,7 @@ export interface AgentsHubDeps {
 	/** Persist one agent's override for `property`; `undefined` clears it. */
 	setAgentOverride: (property: PropertyKind, name: string, value: string | undefined) => void;
 	generateAgent: (description: string, onText: (text: string) => void) => Promise<string>;
-	saveAgent: (scope: "project" | "user", spec: GeneratedAgentSpec) => Promise<string>;
+	saveAgent: (scope: "project" | "user", spec: GeneratedAgentSpec, groupId?: string) => Promise<string>;
 }
 
 /** What the hub hands its host through {@link AgentsHubProps.ref}. */
@@ -151,7 +179,16 @@ interface StripChip {
 
 type Strip =
 	| { kind: "chips"; agent: HubAgent; property?: PropertyKind; chips: StripChip[]; index: number }
-	| { kind: "pattern"; agent: HubAgent; property: PropertyKind; text: string; cursor: number };
+	| { kind: "pattern"; agent: HubAgent; property: PropertyKind; text: string; cursor: number }
+	| {
+			kind: "group";
+			mode: "create" | "rename";
+			groupId?: string;
+			parentId: UserAgentGroupParent;
+			scope: "project" | "user";
+			text: string;
+			cursor: number;
+	  };
 
 /** A one-line or multi-line text field state. */
 interface Field {
@@ -240,6 +277,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 	const revision = signal(0);
 
 	let allAgents: HubAgent[] = [];
+	let groups: AgentGroup[] = builtinAgentGroups();
 	let activeEntryId = "all";
 	let focus: "scope" | "list" = "list";
 	let rows: ListRow[] = [];
@@ -252,6 +290,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 	let assigning: { agent: HubAgent; property: PropertyKind } | null = null;
 	let create: Field | null = null;
 	let createScope: "project" | "user" = "project";
+	let createGroup: string = AGENT_GROUP_IDS.ordinaryDefault;
 	let generating = false;
 	let spec: GeneratedAgentSpec | null = null;
 	let createError: string | null = null;
@@ -273,6 +312,28 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 		const out: AgentsSidebarEntry[] = [
 			{ id: "all", kind: "all", label: "All agents", annotation: String(allAgents.length) },
 		];
+		const groupCount = (id: string): number =>
+			allAgents.filter(agent => agentBelongsToGroup(agent, id, groups)).length;
+		const topLevel = groups.filter(group => !group.parentId);
+		if (topLevel.length > 0) {
+			out.push({ id: "sep:groups", kind: "separator", label: "" });
+			for (const group of topLevel) {
+				out.push({
+					id: `group:${group.id}`,
+					kind: "group",
+					label: group.label,
+					annotation: String(groupCount(group.id)),
+				});
+				for (const child of groups.filter(candidate => candidate.parentId === group.id))
+					out.push({
+						id: `group:${child.id}`,
+						kind: "group",
+						label: `  ${child.label}`,
+						annotation: String(groupCount(child.id)),
+						groupLevel: 2,
+					});
+			}
+		}
 		const sources = SOURCES.filter(source => counts[source] > 0);
 		if (sources.length > 0) {
 			out.push({ id: "sep:sources", kind: "separator", label: "" });
@@ -291,6 +352,43 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 	const activeEntry = (): AgentsSidebarEntry => sidebar.find(entry => entry.id === activeEntryId) ?? sidebar[0]!;
 	const entrySource = (entry: AgentsSidebarEntry): AgentSource | undefined =>
 		entry.kind === "source" ? (entry.id.slice("source:".length) as AgentSource) : undefined;
+	const entryGroupId = (entry: AgentsSidebarEntry): string | undefined =>
+		entry.kind === "group" ? entry.id.slice("group:".length) : undefined;
+
+	const groupLabel = (id: string): string => groupDisplayLabel(id, groups);
+	const agentLabel = (agent: HubAgent): string => agentDisplayName(agent);
+	const creatableGroups = (): AgentGroup[] =>
+		groups.filter(
+			group =>
+				group.id !== AGENT_GROUP_IDS.ordinary &&
+				group.id !== AGENT_GROUP_IDS.vibe &&
+				group.id !== AGENT_GROUP_IDS.team &&
+				group.id !== AGENT_GROUP_IDS.user,
+		);
+
+	const entryGroup = (): AgentGroup | undefined => {
+		const id = entryGroupId(activeEntry());
+		return id ? findAgentGroup(id, groups) : undefined;
+	};
+	const parentForNewGroup = (): UserAgentGroupParent => {
+		const group = entryGroup();
+		if (!group) return "ordinary";
+		if (
+			group.parentId === AGENT_GROUP_IDS.ordinary ||
+			group.parentId === AGENT_GROUP_IDS.vibe ||
+			group.parentId === AGENT_GROUP_IDS.team
+		) {
+			return group.parentId;
+		}
+		if (
+			group.id === AGENT_GROUP_IDS.ordinary ||
+			group.id === AGENT_GROUP_IDS.vibe ||
+			group.id === AGENT_GROUP_IDS.team
+		) {
+			return group.id;
+		}
+		return "ordinary";
+	};
 
 	const buildSidebar = (): void => {
 		sidebar = entries();
@@ -298,14 +396,23 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 	};
 
 	const buildRows = (): void => {
-		const source = entrySource(activeEntry());
-		const scoped = source ? allAgents.filter(agent => agent.source === source) : allAgents;
+		const entry = activeEntry();
+		const source = entrySource(entry);
+		const groupId = entryGroupId(entry);
+		const scoped = groupId
+			? allAgents.filter(agent => agentBelongsToGroup(agent, groupId, groups))
+			: source
+				? allAgents.filter(agent => agent.source === source)
+				: allAgents;
 		const query = search.text.trim();
 		let filtered = scoped;
 		if (query) {
 			const tokens = query.split(/\s+/).map(token => new FuzzyQuery(token));
 			filtered = scoped.filter(agent => {
-				const text = `${agent.name} ${agent.description} ${SOURCE_LABEL[agent.source]} ${agent.overrideModel ?? ""}`;
+				const groupNames = agentGroupIds(agent)
+					.map(id => groupLabel(id))
+					.join(" ");
+				const text = `${agentLabel(agent)} ${agent.name} ${agent.description} ${SOURCE_LABEL[agent.source]} ${groupNames} ${agent.overrideModel ?? ""}`;
 				return tokens.every(token => token.match(text).matches);
 			});
 		}
@@ -353,9 +460,16 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 		loadError = null;
 		try {
 			const selectedName = selectedAgent()?.name;
-			allAgents = (await deps.loadAgents()).sort(
+			const [loadedAgents, loadedGroups] = await Promise.all([
+				deps.loadAgents(),
+				deps.loadGroups
+					? deps.loadGroups().catch(() => builtinAgentGroups())
+					: Promise.resolve(builtinAgentGroups()),
+			]);
+			allAgents = loadedAgents.sort(
 				(a, b) => SOURCE_ORDER[a.source] - SOURCE_ORDER[b.source] || a.name.localeCompare(b.name),
 			);
+			groups = allAgentGroups(loadedGroups.filter(group => !group.builtin));
 			buildSidebar();
 			buildRows();
 			if (selectedName) {
@@ -525,7 +639,99 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 		if (generating) return;
 		createError = null;
 		spec = null;
+		const activeGroup = entryGroupId(activeEntry());
+		createGroup =
+			(activeGroup && findAgentGroup(activeGroup, groups) && creatableGroups().some(g => g.id === activeGroup)
+				? activeGroup
+				: AGENT_GROUP_IDS.ordinaryDefault) ?? AGENT_GROUP_IDS.ordinaryDefault;
 		create = { text: "", cursor: 0 };
+	};
+
+	const cycleCreateGroup = (): void => {
+		const options = creatableGroups();
+		if (options.length === 0) return;
+		const index = options.findIndex(group => group.id === createGroup);
+		createGroup = options[(index + 1) % options.length]!.id;
+	};
+
+	const beginGroupCreate = (): void => {
+		if (!deps.createGroup) {
+			notice = "Group creation is unavailable in this host.";
+			return;
+		}
+		strip = {
+			kind: "group",
+			mode: "create",
+			parentId: parentForNewGroup(),
+			scope: createScope,
+			text: "",
+			cursor: 0,
+		};
+	};
+
+	const beginGroupRename = (group: AgentGroup): void => {
+		if (!deps.renameGroup) {
+			notice = "Group rename is unavailable in this host.";
+			return;
+		}
+		const parentId: UserAgentGroupParent =
+			group.parentId === AGENT_GROUP_IDS.ordinary ||
+			group.parentId === AGENT_GROUP_IDS.vibe ||
+			group.parentId === AGENT_GROUP_IDS.team
+				? group.parentId
+				: "ordinary";
+		strip = {
+			kind: "group",
+			mode: "rename",
+			groupId: group.id,
+			parentId,
+			scope: group.scope ?? createScope,
+			text: group.label,
+			cursor: group.label.length,
+		};
+	};
+
+	const saveGroupStrip = async (current: Extract<Strip, { kind: "group" }>): Promise<void> => {
+		const label = current.text.trim();
+		if (!label) {
+			notice = "Group label is required.";
+			touch();
+			return;
+		}
+		try {
+			if (current.mode === "create") {
+				if (!deps.createGroup) throw new Error("Group creation is unavailable in this host.");
+				const group = await deps.createGroup({ label, parentId: current.parentId, scope: current.scope });
+				notice = `Created group ${group.label}`;
+			} else {
+				if (!deps.renameGroup || !current.groupId) throw new Error("Group rename is unavailable in this host.");
+				const group = await deps.renameGroup(current.groupId, label);
+				notice = `Renamed group to ${group.label}`;
+			}
+			strip = null;
+			await reload();
+		} catch (error) {
+			notice = error instanceof Error ? error.message : String(error);
+			strip = null;
+			touch();
+		}
+	};
+
+	const deleteUserGroup = async (group: AgentGroup): Promise<void> => {
+		if (!deps.deleteGroup) {
+			notice = "Group deletion is unavailable in this host.";
+			touch();
+			return;
+		}
+		try {
+			await deps.deleteGroup(group.id);
+			notice = `Deleted group ${group.label}`;
+			strip = null;
+			await reload();
+		} catch (error) {
+			notice = error instanceof Error ? error.message : String(error);
+			touch();
+		}
 	};
 
 	const clearCreate = (): void => {
@@ -566,7 +772,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 	const save = async (): Promise<void> => {
 		const draft = spec;
 		if (!draft) return;
-		const filePath = await deps.saveAgent(createScope, draft);
+		const filePath = await deps.saveAgent(createScope, draft, createGroup);
 		clearCreate();
 		notice = `Created agent ${draft.identifier} at ${shortenPath(filePath)}`;
 		await reload();
@@ -621,6 +827,19 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 
 	const onStripKey = (current: Strip, key: KeyEvent): void => {
 		if (isCancel(key)) return stripBack(current);
+		if (current.kind === "group") {
+			if ((key.id === "tab" || key.id === "shift+tab") && current.mode === "create") {
+				strip = { ...current, scope: current.scope === "project" ? "user" : "project" };
+				return;
+			}
+			if (key.id === "enter") {
+				void saveGroupStrip(current);
+				return;
+			}
+			const field = { text: current.text, cursor: current.cursor };
+			if (editField(field, key)) strip = { ...current, ...field };
+			return;
+		}
 		if (current.kind === "pattern") {
 			if (key.id === "enter") {
 				setOverride(current.agent, current.property, current.text);
@@ -644,6 +863,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 			else if (key.id === "tab" || key.id === "shift+tab")
 				createScope = createScope === "project" ? "user" : "project";
 			else if (key.id === "r" || key.id === "shift+r") void generate(create?.text ?? "");
+			else if (key.id === "g" || key.id === "shift+g") cycleCreateGroup();
 			else if (key.id === "enter")
 				void save().catch((error: unknown) => {
 					createError = error instanceof Error ? error.message : String(error);
@@ -711,6 +931,21 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 				if (activeEntry().kind === "new") beginCreate();
 				else focus = "list";
 				return;
+			}
+			if (key.id === "n") {
+				beginGroupCreate();
+				return;
+			}
+			const group = entryGroup();
+			if (group && !group.builtin) {
+				if (key.id === "r") {
+					beginGroupRename(group);
+					return;
+				}
+				if (key.id === "x" || key.id === "delete") {
+					void deleteUserGroup(group);
+					return;
+				}
 			}
 		}
 		if (id === "up" || id === "down") {
@@ -818,6 +1053,19 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 				case "new":
 					beginCreate();
 					break;
+				case "new-group":
+					beginGroupCreate();
+					break;
+				case "rename-group": {
+					const group = entryGroup();
+					if (group && !group.builtin) beginGroupRename(group);
+					break;
+				}
+				case "delete-group": {
+					const group = entryGroup();
+					if (group && !group.builtin) void deleteUserGroup(group);
+					break;
+				}
 				case "reload":
 					void reload();
 					break;
@@ -830,7 +1078,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 
 	const sheetMode = computed(() => {
 		revision();
-		return !createActive() && !assigning && strip?.kind !== "pattern";
+		return !createActive() && !assigning && strip?.kind !== "pattern" && strip?.kind !== "group";
 	});
 
 	const chipLabel = (agent: HubAgent, chip: StripChip): string => {
@@ -875,11 +1123,14 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 		const agent = row.agent;
 		const prewalk = deps.effectivePrewalkPattern(agent);
 		const advisor = deps.effectiveAdvisorPattern(agent);
+		const label = agentLabel(agent);
 		return {
 			id: rowId(row),
-			label: agent.name,
+			label,
 			mono: true,
-			detail: sanitizeDisplaySingleLine(agent.description),
+			detail: sanitizeDisplaySingleLine(
+				label === agent.name ? agent.description : `${agent.name} · ${agent.description}`,
+			),
 			dot: agent.disabled ? "muted" : "success",
 			disabled: agent.disabled ? "Disabled · space to enable" : undefined,
 			facts: {
@@ -895,8 +1146,16 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 		revision();
 		const counts: Record<AgentSource, number> = { project: 0, user: 0, bundled: 0 };
 		for (const agent of allAgents) counts[agent.source]++;
+		const groupScope = (group: AgentGroup): TspPickerScope => ({
+			id: `group:${group.id}`,
+			label: groupLabel(group.id),
+			icon: "users",
+			count: allAgents.filter(agent => agentBelongsToGroup(agent, group.id, groups)).length,
+			group: "Groups",
+		});
 		const scopes: TspPickerScope[] = [
 			{ id: "all", label: "All agents", icon: "users", count: allAgents.length },
+			...groups.map(groupScope),
 			...SOURCES.map((source): TspPickerScope => ({
 				id: `source:${source}`,
 				label: SOURCE_LABEL[source],
@@ -908,6 +1167,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 		];
 		const entry = activeEntry();
 		const source = entrySource(entry);
+		const groupId = entryGroupId(entry);
 		const chips = strip?.kind === "chips" ? strip : null;
 		const agent = selectedAgent();
 		const noAgent = agent ? undefined : "Select an agent";
@@ -930,6 +1190,11 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 					{ id: "reload", label: "Reload", keys: ["ctrl", "r"] },
 					closeAction(),
 				];
+		const activeGroup = entryGroup();
+		const userGroup = activeGroup && !activeGroup.builtin ? activeGroup : undefined;
+		if (deps.createGroup) actions.push({ id: "new-group", label: "New group" });
+		if (deps.renameGroup && userGroup) actions.push({ id: "rename-group", label: "Rename group" });
+		if (deps.deleteGroup && userGroup) actions.push({ id: "delete-group", label: "Delete group" });
 		const selected = rows[rowIndex];
 		return {
 			title: "Agents",
@@ -943,11 +1208,15 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 			cursor: search.cursor,
 			placeholder: "Search agents…",
 			scopes,
-			scope: source ? entry.id : "all",
-			columns: source ? AGENT_COLUMNS : [...AGENT_COLUMNS, SOURCE_COLUMN],
+			scope: source || groupId ? entry.id : "all",
+			columns: source || groupId ? AGENT_COLUMNS : [...AGENT_COLUMNS, SOURCE_COLUMN],
 			items: rows.map(pickerItem),
 			selected: selected ? rowId(selected) : null,
-			total: source ? counts[source] : allAgents.length,
+			total: source
+				? counts[source]
+				: groupId
+					? allAgents.filter(agent => agentBelongsToGroup(agent, groupId, groups)).length
+					: allAgents.length,
 			state: loadError ? "error" : "ready",
 			message: loadError ?? undefined,
 			strip: chips
@@ -980,10 +1249,17 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 		if (resolved) model.push(span(" → ", "dim"), span(resolved, "mono success"));
 		const prewalk = deps.effectivePrewalkPattern(agent);
 		const advisor = deps.effectiveAdvisorPattern(agent);
+		const label = agentLabel(agent);
+		const memberGroups = agentGroupIds(agent)
+			.map(id => groupLabel(id))
+			.join(" · ");
 		const facts: TspKvProps["items"][number][] = [
+			...(label !== agent.name ? [{ k: "Name", v: [span(agent.name, "mono dim")] }] : []),
+			{ k: "Groups", v: [span(memberGroups, "dim")] },
 			{ k: "Model", v: model },
 			{ k: "Prewalk", v: [prewalk ? span(prewalk, "mono") : span("off", "dim")] },
 			{ k: "Advisor", v: [advisor ? span(advisor, "mono") : span("off", "dim")] },
+			{ k: "TODO", v: [span(agent.ownsTodo ? "owned" : "parent-owned", agent.ownsTodo ? "success" : "dim")] },
 			{ k: "Status", v: [agent.disabled ? span("Disabled", "warning") : span("Enabled", "success")] },
 			{ k: "Source", v: SOURCE_LABEL[agent.source] },
 		];
@@ -993,7 +1269,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 			facts.push({ k: "File", v: [{ t: shortenPath(agent.filePath), s: "path", ...(href ? { href } : {}) }] });
 		}
 		return [
-			<text key="title" text={agent.name} role="zeta.picker.title" />,
+			<text key="title" text={label} role="zeta.picker.title" />,
 			<md key="description" text={agent.description} />,
 			<kv key="facts" items={facts} layout="grid" />,
 			agent.systemPrompt.trim() && (
@@ -1013,7 +1289,8 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 		if (createActive()) return [span("New agent — describe it and let the architect draft it", "accent")];
 		if (notice) return [span(notice, "success")];
 		const entry = activeEntry();
-		const label = entry.kind === "source" ? `${entry.label} agents` : "All agents";
+		const groupId = entryGroupId(entry);
+		const label = entry.kind === "source" ? `${entry.label} agents` : groupId ? groupLabel(groupId) : "All agents";
 		return [span(`${label} · ${rows.filter(row => row.kind === "agent").length}`, "muted")];
 	};
 
@@ -1036,9 +1313,16 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 						`${currentTheme().symbols.symbol(agent.disabled ? "status.disabled" : "status.enabled")} `,
 						agent.disabled ? "dim" : "success",
 					),
-					span(agent.name, agent.disabled ? "dim" : "strong"),
+					span(agentLabel(agent), agent.disabled ? "dim" : "strong"),
 				]}
-				detail={[span(SOURCE_LABEL[agent.source].toLowerCase(), "dim")]}
+				detail={[
+					span(
+						agentLabel(agent) === agent.name
+							? SOURCE_LABEL[agent.source].toLowerCase()
+							: `${agent.name} · ${SOURCE_LABEL[agent.source].toLowerCase()}`,
+						"dim",
+					),
+				]}
 				value={value.length > 0 ? value : undefined}
 				tone={agent.disabled ? "muted" : undefined}
 			/>
@@ -1058,14 +1342,22 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 		if (resolved) model.push(span(" → ", "dim"), span(resolved, "success"));
 		const prewalk = deps.effectivePrewalkPattern(agent);
 		const advisor = deps.effectiveAdvisorPattern(agent);
+		const memberGroups = agentGroupIds(agent)
+			.map(id => groupLabel(id))
+			.join(" · ");
 		return (
-			<section key="detail" head={[span(agent.name, "accent strong")]}>
+			<section key="detail" head={[span(agentLabel(agent), "accent strong")]}>
 				<text spans={[span(agent.description, "dim")]} wrap="word" lines={2} />
 				<kv
 					items={[
+						{ k: [span("groups", "muted")], v: [span(memberGroups, "dim")] },
 						{ k: [span("model", "muted")], v: model },
 						{ k: [span("prewalk", "muted")], v: [prewalk ? span(prewalk, "success") : span("off", "dim")] },
 						{ k: [span("advisor", "muted")], v: [advisor ? span(advisor, "success") : span("off", "dim")] },
+						{
+							k: [span("TODO", "muted")],
+							v: [span(agent.ownsTodo ? "owned" : "off", agent.ownsTodo ? "success" : "dim")],
+						},
 					]}
 					layout="inline"
 				/>
@@ -1083,6 +1375,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 					items={[
 						{ k: [span("Identifier", "muted")], v: [span(spec.identifier, "code")] },
 						{ k: [span("Scope", "muted")], v: [span(createScope, "accent")] },
+						{ k: [span("Group", "muted")], v: [span(groupLabel(createGroup), "accent")] },
 					]}
 				/>,
 				<section head={[span("whenToUse", "muted")]}>
@@ -1102,7 +1395,12 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 			nodes.push(
 				<text spans={[span("Create new agent", "accent strong")]} />,
 				<text
-					spans={[span("Describe what the agent should do; scope: ", "muted"), span(createScope, "accent")]}
+					spans={[
+						span("Describe what the agent should do; scope: ", "muted"),
+						span(createScope, "accent"),
+						span("; group: ", "muted"),
+						span(groupLabel(createGroup), "accent"),
+					]}
 					wrap="word"
 				/>,
 			);
@@ -1133,6 +1431,13 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 		const cancel = actionKeyId("tui.select.cancel", "escape");
 		const nav = [actionKeyId("tui.select.up", "up"), actionKeyId("tui.select.down", "down")];
 		if (strip) {
+			if (strip.kind === "group") {
+				return [
+					...(strip.mode === "create" ? [{ keys: ["tab"], label: `scope: ${strip.scope}` }] : []),
+					{ keys: [confirm], label: strip.mode === "create" ? "create group" : "rename group" },
+					{ keys: [cancel], label: "cancel" },
+				];
+			}
 			if (strip.kind === "pattern") {
 				const values = strip.property === "model" ? "a model pattern" : '"on", "off", or a model pattern';
 				return [
@@ -1158,6 +1463,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 				return [
 					{ keys: [confirm], label: "save" },
 					{ keys: ["tab"], label: "scope" },
+					{ keys: ["g"], label: "group" },
 					{ keys: ["r"], label: "regenerate" },
 					{ keys: [cancel], label: "cancel" },
 				];
@@ -1169,12 +1475,18 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 				{ keys: [cancel], label: "cancel" },
 			];
 		}
-		if (focus === "scope")
+		if (focus === "scope") {
+			const activeGroup = entryGroup();
+			const userGroup = activeGroup && !activeGroup.builtin ? activeGroup : undefined;
 			return [
 				{ keys: nav, label: "scopes" },
 				{ keys: ["right", confirm], label: "agents" },
+				...(deps.createGroup ? [{ keys: ["n"], label: "new group" }] : []),
+				...(userGroup && deps.renameGroup ? [{ keys: ["r"], label: "rename group" }] : []),
+				...(userGroup && deps.deleteGroup ? [{ keys: ["x"], label: "delete group" }] : []),
 				{ keys: [cancel], label: "close" },
 			];
+		}
 		return [
 			{ keys: [confirm], label: "configure" },
 			{ keys: ["space"], label: "enable/disable" },
@@ -1187,6 +1499,22 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 
 	const stripNode = (): JSXNode => {
 		if (!strip) return null;
+		if (strip.kind === "group")
+			return (
+				<row key="group" gap="sm" align="center">
+					<text
+						spans={[
+							span(
+								strip.mode === "create" ? `New group (${strip.scope}) label:` : "Rename group label:",
+								"accent",
+							),
+						]}
+					/>
+					<col grow={1}>
+						<input text={strip.text} cursor={strip.cursor} prompt="> " sendable={false} />
+					</col>
+				</row>
+			);
 		if (strip.kind === "pattern")
 			return (
 				<row key="pattern" gap="sm" align="center">
@@ -1310,6 +1638,13 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 	// ─── Terminal look ──────────────────────────────────────────────────────
 
 	const footerOf = (): AgentsHubFooter => {
+		if (strip?.kind === "group")
+			return {
+				kind: "pattern",
+				label: strip.mode === "create" ? `New group (${strip.scope}) label:` : "Rename group label:",
+				text: strip.text,
+				cursor: strip.cursor,
+			};
 		if (strip?.kind === "pattern")
 			return {
 				kind: "pattern",
@@ -1336,7 +1671,8 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 		const agent = row.agent;
 		return {
 			id: rowId(row),
-			name: agent.name,
+			name: agentLabel(agent),
+			slug: agentLabel(agent) === agent.name ? undefined : agent.name,
 			disabled: agent.disabled,
 			source: SOURCE_LABEL[agent.source].toLowerCase(),
 			override: agent.overrideModel,
@@ -1351,6 +1687,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 				kind: "create",
 				spec: spec ?? undefined,
 				scope: createScope,
+				group: groupLabel(createGroup),
 				input: create && !generating ? { ...create } : undefined,
 				generating,
 				streamed,
@@ -1367,6 +1704,10 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 				resolved,
 				prewalk: deps.effectivePrewalkPattern(agent),
 				advisor: deps.effectiveAdvisorPattern(agent),
+				groups: agentGroupIds(agent)
+					.map(id => groupLabel(id))
+					.join(" · "),
+				ownsTodo: agent.ownsTodo === true,
 				path: agent.filePath ? shortenPath(agent.filePath) : undefined,
 			};
 		}

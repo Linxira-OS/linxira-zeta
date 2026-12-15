@@ -1702,6 +1702,24 @@ function parseWaitIdleTimeout(text: string): WaitIdleTimeout | undefined {
 	return ms > 0 && Number.isSafeInteger(ms) ? ms : undefined;
 }
 
+/**
+ * `wait.watchdog`: while a `wait` blocks on the caller's own background jobs or services, wake it
+ * with a still-running snapshot once the watched work goes quiet without progress, or as soon as
+ * completed results are waiting to be processed. Off by default.
+ */
+export const cfgWaitWatchdog = register({
+	id: "wait.watchdog",
+	type: "boolean",
+	default: false,
+	ui: {
+		tab: "tools",
+		group: "Execution",
+		label: "Wait Watchdog",
+		description:
+			"While `wait` blocks on the agent's own background jobs and services, wake it with a still-running snapshot when the watched work goes quiet without progress for 30 seconds or completed results are waiting to be processed. Off keeps long silent waits uninterrupted",
+	},
+});
+
 export const cfgWaitIdleTimeout = register({
 	id: "wait.idleTimeout",
 	type: "string",

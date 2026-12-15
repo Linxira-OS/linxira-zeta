@@ -28,6 +28,12 @@ const GRAPHICS_INTRODUCER = /\x1b[_P]|[\x90\x9f]/u;
 type FrameKind = "kitty" | "sixel";
 type ParserMode = "ground" | FrameKind | "discard";
 
+/** Text recovered when an invalid byte aborts an open graphics frame. */
+interface DroppedFrame {
+	consumed: number;
+	text: string;
+}
+
 interface KittyTransfer {
 	accepted: boolean;
 	format: number;
@@ -50,6 +56,7 @@ type EncodedImage =
 export class TerminalGraphicsDecoder {
 	#mode: ParserMode = "ground";
 	#groundPrefix = "";
+	#frameIntro = "";
 	#frameParts: string[] = [];
 	#frameChars = 0;
 	#frameEsc = false;
@@ -80,8 +87,13 @@ export class TerminalGraphicsDecoder {
 		while (input.length > 0) {
 			if (this.#mode !== "ground") {
 				const consumed = this.#consumeFrame(input);
-				if (consumed < 0) break;
-				input = input.slice(consumed);
+				if (consumed === -1) break;
+				if (typeof consumed === "object") {
+					output += consumed.text;
+					input = input.slice(consumed.consumed);
+				} else {
+					input = input.slice(consumed);
+				}
 				continue;
 			}
 
@@ -107,9 +119,11 @@ export class TerminalGraphicsDecoder {
 				}
 
 				output += input.slice(textStart, cursor);
+				const intro = input.slice(cursor, introduction.end);
 				this.#mode = introduction.kind;
-				this.#frameParts = introduction.kind === "sixel" ? [input.slice(cursor, introduction.end)] : [];
-				this.#frameChars = introduction.kind === "sixel" ? introduction.end - cursor : 0;
+				this.#frameIntro = intro;
+				this.#frameParts = introduction.kind === "sixel" ? [intro] : [];
+				this.#frameChars = introduction.kind === "sixel" ? intro.length : 0;
 				this.#frameEsc = false;
 				input = input.slice(introduction.end);
 				enteredFrame = true;
@@ -128,6 +142,7 @@ export class TerminalGraphicsDecoder {
 		const text = this.#mode === "ground" ? this.#groundPrefix : "";
 		this.#groundPrefix = "";
 		this.#mode = "ground";
+		this.#frameIntro = "";
 		this.#frameParts = [];
 		this.#frameChars = 0;
 		this.#frameEsc = false;
@@ -175,14 +190,20 @@ export class TerminalGraphicsDecoder {
 		return input[cursor] === "q" ? { kind: "sixel", end: cursor + 1 } : undefined;
 	}
 
-	/** Returns bytes consumed through ST, or -1 when the frame remains open. */
-	#consumeFrame(input: string): number {
+	/** Returns bytes consumed through ST, -1 while the frame remains open, or the
+	 * recovered text when an invalid body byte aborts the frame. */
+	#consumeFrame(input: string): number | DroppedFrame {
 		let cursor = 0;
 		if (this.#frameEsc) {
 			this.#frameEsc = false;
 			if (input[0] === "\\") {
 				this.#completeFrame();
 				return 1;
+			}
+			if (this.#mode !== "discard") {
+				const text = `${this.#frameText("")}${ESC}`;
+				this.#resetFrame();
+				return { consumed: 0, text };
 			}
 			this.#appendFrame(ESC);
 		}
@@ -207,10 +228,33 @@ export class TerminalGraphicsDecoder {
 					return cursor + 2;
 				}
 			}
+			if (
+				this.#mode !== "discard" &&
+				!((code >= 0x20 && code <= 0x7e) || code === 0x09 || code === 0x0a || code === 0x0d)
+			) {
+				const text = this.#frameText(input.slice(segmentStart, cursor));
+				this.#resetFrame();
+				return { consumed: cursor, text };
+			}
 			cursor++;
 		}
 		this.#appendFrame(input.slice(segmentStart));
 		return -1;
+	}
+
+	/** Buffered frame bytes plus `prefix`, including the introducer for Kitty. */
+	#frameText(prefix: string): string {
+		const body = this.#frameParts.join("") + prefix;
+		return this.#mode === "sixel" ? body : this.#frameIntro + body;
+	}
+
+	#resetFrame(): void {
+		this.#mode = "ground";
+		this.#frameIntro = "";
+		this.#frameParts = [];
+		this.#frameChars = 0;
+		this.#frameEsc = false;
+		this.#kittyTransfer = undefined;
 	}
 
 	#appendFrame(value: string): void {
@@ -230,6 +274,7 @@ export class TerminalGraphicsDecoder {
 		const mode = this.#mode;
 		const body = mode === "discard" ? "" : this.#frameParts.join("");
 		this.#mode = "ground";
+		this.#frameIntro = "";
 		this.#frameParts = [];
 		this.#frameChars = 0;
 		this.#frameEsc = false;

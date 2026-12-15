@@ -136,6 +136,20 @@ describe("TerminalGraphicsDecoder SIXEL", () => {
 		decoder.finish();
 		expect(await decoder.images()).toEqual([]);
 	});
+
+	it("passes binary frame junk through as text without producing images", async () => {
+		// Random binary output can contain a Sixel/Kitty introducer followed by
+		// non-printable bytes. Those are not graphics frames; dropping them as
+		// images attached phantom files and swallowed the text.
+		const binary = "\u0000\u00ff";
+		const sixelJunk = `${ESC}Pq${binary}${ESC}\\`;
+		const kittyJunk = `${ESC}_Ga=T,t=d,f=100;${RED_1X1_PNG_BASE64.slice(0, 16)}${binary}${ESC}\\`;
+		const decoder = new TerminalGraphicsDecoder();
+		const text = decoder.push(`before${sixelJunk}middle${kittyJunk}after`) + decoder.finish();
+
+		expect(text).toBe(`before${sixelJunk}middle${kittyJunk}after`);
+		expect(await decoder.images()).toEqual([]);
+	});
 });
 
 describe("encodeTerminalImage", () => {

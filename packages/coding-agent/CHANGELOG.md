@@ -1,5 +1,18 @@
 ## [Unreleased]
 
+### Added
+
+- Agent presets now have user-visible Chinese display labels and reusable capability groups: ordinary defaults, Vibe/Team default copies, opt-in enhanced teams, and user-created groups. Role prompts are English task contracts rather than identity claims.
+- `/agents` supports group filtering and user-group creation/rename/delete.
+- Main agents can use `manage_agent` to draft a persistent preset or user group and write it only after explicit interactive confirmation; workers and headless sessions cannot persist presets.
+- First-level workers can opt into their own TODO list with `owns-todo`, preserved across warm/cold revival while parents observe read-only; nested workers never own a TODO.
+
+### Fixed
+
+- `--preset` now applies the saved model preset at launch instead of being a no-op.
+- Added optional `wait.watchdog` wakeups for quiet or completed caller-owned wait work.
+- OMP v19.6.0/v19.6.1 fixes: retry-veto fallback, binary Bash output handling, append-only context sync, MCP `properties` schema preservation, `/clear` reset boundaries, and long-session fork/resume staging/reload reductions.
+
 ## [1.5.30] - 2026-12-14
 
 ### Added

@@ -10,8 +10,15 @@ import { parseAgentFields } from "../discovery/helpers";
 import agentFrontmatterTemplate from "../prompts/agents/frontmatter.md" with { type: "text" };
 import reviewerMd from "../prompts/agents/reviewer.md" with { type: "text" };
 import scoutMd from "../prompts/agents/scout.md" with { type: "text" };
+import architectMd from "../prompts/agents/architect.md" with { type: "text" };
+import dataAnalystMd from "../prompts/agents/data-analyst.md" with { type: "text" };
+import designerMd from "../prompts/agents/designer.md" with { type: "text" };
+import engineerMd from "../prompts/agents/engineer.md" with { type: "text" };
+import productManagerMd from "../prompts/agents/product-manager.md" with { type: "text" };
+import qaEngineerMd from "../prompts/agents/qa-engineer.md" with { type: "text" };
 import securityReviewerMd from "../prompts/agents/security-reviewer.md" with { type: "text" };
 import taskMd from "../prompts/agents/task.md" with { type: "text" };
+import technicalWriterMd from "../prompts/agents/technical-writer.md" with { type: "text" };
 import { AUTO_THINKING } from "../thinking/levels";
 
 import type { AgentSource } from "./task-details";
@@ -19,7 +26,10 @@ import type { AgentDefinition } from "./types";
 
 interface AgentFrontmatter {
 	name: string;
+	displayName?: string;
 	description: string;
+	groups?: string[];
+	ownsTodo?: boolean;
 	tools?: string[];
 	spawns?: string;
 	model?: string | string[];
@@ -45,11 +55,20 @@ const EMBEDDED_AGENT_DEFS: EmbeddedAgentDef[] = [
 	{ fileName: "scout.md", template: scoutMd },
 	{ fileName: "reviewer.md", template: reviewerMd },
 	{ fileName: "security-reviewer.md", template: securityReviewerMd },
+	{ fileName: "product-manager.md", template: productManagerMd },
+	{ fileName: "designer.md", template: designerMd },
+	{ fileName: "architect.md", template: architectMd },
+	{ fileName: "engineer.md", template: engineerMd },
+	{ fileName: "qa-engineer.md", template: qaEngineerMd },
+	{ fileName: "technical-writer.md", template: technicalWriterMd },
+	{ fileName: "data-analyst.md", template: dataAnalystMd },
 	{
 		fileName: "task.md",
 		frontmatter: {
 			name: "task",
+			displayName: "通用执行员",
 			description: "General-purpose subagent with full capabilities for delegated multi-step tasks",
+			groups: ["ordinary:default"],
 			spawns: "*",
 			model: "@task",
 			thinkingLevel: AUTO_THINKING,
@@ -64,7 +83,9 @@ const EMBEDDED_AGENT_DEFS: EmbeddedAgentDef[] = [
 		fileName: "sonic.md",
 		frontmatter: {
 			name: "sonic",
+			displayName: "快速执行员",
 			description: "Low-reasoning agent for strictly mechanical updates or data collection only",
+			groups: ["ordinary:default"],
 			model: "@smol",
 			thinkingLevel: Effort.Medium,
 		},

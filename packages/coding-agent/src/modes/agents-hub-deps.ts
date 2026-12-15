@@ -20,7 +20,15 @@ import agentCreationArchitectPrompt from "../prompts/system/agent-creation-archi
 import agentCreationUserPrompt from "../prompts/system/agent-creation-user.md" with { type: "text" };
 import { createAgentSession } from "../sdk";
 import { refreshAgentDiscovery } from "../task";
-import { discoverAgents } from "../task/discovery";
+import {
+	builtinAgentGroups,
+	JsonUserAgentGroupStore,
+	USER_AGENT_GROUP_FILE,
+	type AgentGroup,
+	type UserAgentGroupParent,
+} from "../task/agent-groups";
+import { validateUserGroupDraft, writeUserGroup } from "../task/agent-presets";
+import { discoverAgents, type DiscoveryResult } from "../task/discovery";
 import { resolveAgentPrewalkDefault } from "../task/prewalk";
 import { createModelBrowserSource } from "./model-browser-source";
 import {
@@ -30,6 +38,7 @@ import {
 	cfgTaskDisabledAgents,
 	cfgTaskPrewalk,
 } from "../task/settings";
+import { DEFAULT_AGENT_GROUP_ID } from "../task/types";
 import type { AgentsHubDeps } from "../ui/overlays/pickers/agents-hub";
 
 function extractAssistantText(messages: AgentMessage[]): string | null {
@@ -80,6 +89,77 @@ export function createAgentsHubDeps(
 					advisorOverride: advisorOverrides[agent.name]?.trim() || undefined,
 				};
 			});
+		},
+		loadGroups: async () => {
+			const groups = builtinAgentGroups();
+			for (const dir of getConfigDirs("", { cwd })) {
+				const store = new JsonUserAgentGroupStore(path.join(dir.path, USER_AGENT_GROUP_FILE));
+				try {
+					const loaded = await store.load();
+					groups.push(...loaded.map(group => ({ ...group, scope: dir.level })));
+				} catch {
+					// A malformed user catalog collapses to built-ins; the hub stays usable.
+				}
+			}
+			return groups;
+		},
+		createGroup: async ({ label, parentId, scope }) => {
+			const existing = new Set<string>();
+			for (const entry of getConfigDirs("", { cwd })) {
+				const store = new JsonUserAgentGroupStore(path.join(entry.path, USER_AGENT_GROUP_FILE));
+				for (const group of await store.load().catch(() => [])) existing.add(group.id);
+			}
+			// A deleted group's id may still be referenced by an agent's frontmatter.
+			// Never recycle it into an unrelated group just because its catalog row is gone.
+			try {
+				let agents: DiscoveryResult["agents"];
+				try {
+					({ agents } = await discoverAgents(cwd, undefined, extensionRoots()));
+				} catch {
+					({ agents } = await discoverAgents(cwd));
+				}
+				for (const agent of agents) {
+					for (const group of agent.groups ?? []) existing.add(group);
+				}
+			} catch {
+				// Discovery failures keep the catalog check; allocation still fails closed on existing rows.
+			}
+			let index = 1;
+			while (existing.has(`user:group-${index}`)) index++;
+			const draft = validateUserGroupDraft({
+				groupId: `user:group-${index}`,
+				label,
+				parentId,
+				scope,
+			});
+			const { group } = await writeUserGroup(cwd, draft);
+			return { ...group, scope };
+		},
+		renameGroup: async (id, label) => {
+			for (const entry of getConfigDirs("", { cwd })) {
+				const store = new JsonUserAgentGroupStore(path.join(entry.path, USER_AGENT_GROUP_FILE));
+				const groups = await store.load();
+				const found = groups.find(group => group.id === id);
+				if (!found) continue;
+				const parentId = (typeof found.parentId === "string" ? found.parentId : "ordinary") as UserAgentGroupParent;
+				const draft = validateUserGroupDraft({ groupId: id, label, parentId, scope: entry.level });
+				const next: AgentGroup[] = groups.map(group =>
+					group.id === id ? { ...group, label: draft.label } : group,
+				);
+				await store.save(next);
+				return { ...found, label: draft.label, scope: entry.level };
+			}
+			throw new Error(`User group not found: ${id}`);
+		},
+		deleteGroup: async id => {
+			for (const entry of getConfigDirs("", { cwd })) {
+				const store = new JsonUserAgentGroupStore(path.join(entry.path, USER_AGENT_GROUP_FILE));
+				const groups = await store.load();
+				if (!groups.some(group => group.id === id)) continue;
+				await store.save(groups.filter(group => group.id !== id));
+				return;
+			}
+			throw new Error(`User group not found: ${id}`);
 		},
 		getAvailableModels: () => modelRegistry.getAvailable(),
 		effectiveModelPatterns: agent =>
@@ -185,7 +265,7 @@ export function createAgentsHubDeps(
 				await session.dispose();
 			}
 		},
-		saveAgent: async (scope, spec) => {
+		saveAgent: async (scope, spec, groupId) => {
 			const dirs = getConfigDirs("agents", { user: scope === "user", project: scope === "project", cwd });
 			const targetDir = dirs[0]?.path;
 			if (!targetDir) throw new Error(`Cannot resolve ${scope} agents directory.`);
@@ -196,7 +276,15 @@ export function createAgentsHubDeps(
 			} catch (error) {
 				if (!isEnoent(error)) throw error;
 			}
-			const frontmatter = YAML.stringify({ name: spec.identifier, description: spec.whenToUse }, null, 2).trimEnd();
+			const frontmatter = YAML.stringify(
+				{
+					name: spec.identifier,
+					description: spec.whenToUse,
+					groups: [groupId?.trim() || DEFAULT_AGENT_GROUP_ID],
+				},
+				null,
+				2,
+			).trimEnd();
 			await Bun.write(filePath, `---\n${frontmatter}\n---\n\n${spec.systemPrompt.trim()}\n`);
 			await refreshAgentDiscovery(cwd, extensionRoots());
 			return filePath;

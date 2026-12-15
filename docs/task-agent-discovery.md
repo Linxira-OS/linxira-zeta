@@ -27,7 +27,7 @@ It covers runtime behavior as implemented today, including precedence, invalid-d
 Task agents normalize into `AgentDefinition` (`src/task/types.ts`):
 
 - required `name`, `description`, and `systemPrompt`
-- optional `tools`, `spawns`, prioritized `model` list, `thinkingLevel`, `output`, `blocking`, `structured`, `autoloadSkills`, `readSummarize`, `prewalk`, `advisor`
+- optional `displayName`, `groups`, `ownsTodo`, `tools`, `spawns`, prioritized `model` list, `thinkingLevel`, `output`, `blocking`, `structured`, `autoloadSkills`, `readSummarize`, `prewalk`, `advisor`
 - `source`: `"bundled" | "user" | "project"` (extension agents are tagged with their extension root's project/user level)
 - optional `filePath`
 
@@ -48,6 +48,9 @@ Parsing comes from frontmatter via `parseAgentFields()` (`src/discovery/helpers.
 - `prewalk: true` starts the subagent on its resolved model and hands off to the default prewalk target (the `smol` role) at its first edit/write, exactly like the session-level `--prewalk`; a string value (e.g. `prewalk: "@smol"` or `prewalk: "openai/gpt-5-mini"`) picks a custom target. The `task.agentPrewalk` settings record (agent name → `"on"` / `"off"` / pattern, configured per agent from the `/agents` hub via its prewalk strip) overrides the frontmatter. Resolution happens in `runSubprocess` (`src/task/executor.ts`). An unavailable target is skipped instead of failing the spawn. A resolved target is skipped only when both its model identity and its effective thinking mode/level match the starting selection after model clamping; a same-model effort downgrade is a real hand-off and still arms and switches at the first edit/write.
 - `task.agentPrewalkAuto` is a settings-only record (agent name → `"on"` / `"off"` / pattern; no frontmatter field) that judges per assignment instead of arming unconditionally. For an agent whose frontmatter, `task.prewalk` and `task.agentPrewalk` resolve to nothing, an entry of `"on"` or a pattern sends the assignment text once to the same native judge used by auto-prewalk, at spawn; `"on"` hands off to `prewalk.autoTarget` and any other value is the target model pattern or role. An unconditional prewalk wins and is never judged. See [Subagent prewalk](./prewalk.md#subagent-prewalk).
 - `advisor: true` pairs spawned sessions of the agent with an advisor running the model resolved for the `advisor` role; a string value (e.g. `advisor: "deepseek/deepseek-v4-flash"` or `advisor: "@smol:high"`) sets an explicit advisor model pattern (optional `:level` suffix), applied as the spawned session's `modelRoles.advisor`. The `task.agentAdvisor` settings record (agent name → `"on"` / `"off"` / pattern, configured per agent from the `/agents` hub via its advisor strip) overrides the frontmatter. Resolution happens in `runSubprocess` (`src/task/executor.ts`); subagents default to no advisor, and the effective opt-in is persisted in `session_init` so cold revival restores it.
+- `display-name` / `displayName` is the user-visible localized label; the stable `name` slug remains the dispatch identifier. The `/agents` sidebar and pickers show the label with the slug as secondary metadata. Built-in presets have Chinese labels.
+- `groups` accepts a group id, CSV, or array; membership is many-to-many and defaults to `ordinary:default` when omitted. Built-in groups are immutable; user groups are stored in `agent-groups.json` under the user/project config directories and can attach under ordinary, Vibe, or Team. Vibe/Team default members and enhanced-team members are explicit built-in group entries; enhanced groups are opt-in.
+- `owns-todo` / `ownsTodo: true` lets an explicitly opted-in first-level worker keep its own `todo` list (see ADR-0146). Non-owning workers and nested children have `todo` stripped; the parent/Team Hub can only read worker plans. The worker replan notice is stored separately from prewalk's plan gate.
 
 ## Role-backed custom agents
 
@@ -148,6 +151,8 @@ Bundled agents are embedded at build time (`src/task/agents.ts`) using text impo
 
 - `scout`, `reviewer`, and `security-reviewer` from prompt files
 - `task` and `sonic` from the shared `task.md` body plus injected frontmatter; no bundled agent sets `prewalk` — the generic `task` agent's hand-off is armed by the `task.prewalk` setting (default off), or per agent via `/agents` / `task.agentPrewalk` / user agent frontmatter, or judged per assignment via `task.agentPrewalkAuto`
+- opt-in capability presets in the enhanced Vibe/Team groups: `product-manager`, `designer`, `architect`, `engineer`, `qa-engineer`, `technical-writer`, and `data-analyst`; their prompts are English task contracts rather than identity/persona claims
+- built-in presets carry Chinese display labels; ordinary defaults belong to `ordinary:default`, while Vibe/Team default group members are explicit mode-specific copies and enhanced presets belong to the opt-in enhanced groups
 
 Loading path:
 

@@ -6,10 +6,17 @@ Nothing you started running and no answer owed? Returns at once; so does a wait 
 - Agent you wait on is waiting on you? Answer it first.
 - Result in, other jobs still running? SHOULD act on it before waiting again.
 - Waiting on something no job of yours reports (a CI run, a deploy, a set time)? Start one async `bash` watcher with `timeout: 0` that exits once it holds (`until <check>; do sleep 60; done`), then {{#if endTurn}}end your turn: its finish starts your next one{{else}}call `wait`: its finish ends the wait{{/if}}. NEVER ask the user to check back later instead.
+{{#if watchdog}}
+- Watchdog is on: a blocking wait also returns a still-running snapshot when watched work goes quiet without progress or completed results are waiting. Handle the snapshot as a status check, not a failure; a completing job still returns its result.
+{{/if}}
 {{#if endTurn}}
 - Nothing left but waiting on your own jobs/services or an owed reply? End your turn instead: each of their results and messages starts your next turn.
 {{else if untilNews}}
+{{#if watchdog}}
+- A wait on your own jobs/services returns with a still-running snapshot when watched work goes quiet or completed results are pending, and otherwise once one finishes or a message arrives.
+{{else}}
 - A wait on your own jobs/services returns only once one finishes or a message arrives.
+{{/if}}
 - A wait for a reply returned with nothing new and nothing else is left? Call `wait` right away with no other tool call.
 {{else if ladder}}
 - A wait returned with nothing new and nothing else is left? Call `wait` right away with no other tool call: it then blocks up to {{longest}}, longer with a long-lived prompt cache.
