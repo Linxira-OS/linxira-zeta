@@ -52,7 +52,15 @@ function welcomeIsAquarium(): boolean {
 }
 
 /** Mount the pages owned by the terminal block. Keep the conversation mounted during navigation. */
-export function TspSurfaceMount({ termWrap, focused, transparency }: { termWrap: TermWrap | null; focused: boolean; transparency?: number }) {
+export function TspSurfaceMount({
+	termWrap,
+	focused,
+	transparency,
+}: {
+	termWrap: TermWrap | null;
+	focused: boolean;
+	transparency?: number;
+}) {
 	const { t } = useI18n();
 	const host = termWrap?.tspHost ?? null;
 	const snapshot = useTspHostSnapshot(host);
@@ -63,7 +71,9 @@ export function TspSurfaceMount({ termWrap, focused, transparency }: { termWrap:
 	const surfaces = snapshot.surfaces.filter(surface => !surface.kept && !snapshot.detached?.has(surface.id));
 	// A live screen covers the conversation; an inline tab would only offer a
 	// field the guest suppresses while the page exists.
-	const tabs = surfaces.filter(surface => surface.mode !== "inline" || !surfaces.some(other => other.mode === "screen"));
+	const tabs = surfaces.filter(
+		surface => surface.mode !== "inline" || !surfaces.some(other => other.mode === "screen"),
+	);
 	const active = activeAmbientSurface(snapshot);
 	const visible = surfaces.find(surface => surface.id === active?.id) ?? surfaces[0];
 	const showWelcome = visible?.id === active?.id && evaluateAmbientEligibility(snapshot).eligible;
@@ -84,23 +94,20 @@ export function TspSurfaceMount({ termWrap, focused, transparency }: { termWrap:
 					: undefined
 			}
 		>
-			{showWelcome && createPortal(
-				showAquarium ? (
-					<AmbientTank
-						container={termWrap.connectElem}
-						dark={snapshot.dark}
-						reduceMotion={snapshot.reduceMotion}
-						visible={snapshot.visible}
-					/>
-				) : (
-					<WelcomeArt
-						dark={snapshot.dark}
-						reduceMotion={snapshot.reduceMotion}
-						visible={snapshot.visible}
-					/>
-				),
-				termWrap.connectElem,
-			)}
+			{showWelcome &&
+				createPortal(
+					showAquarium ? (
+						<AmbientTank
+							container={termWrap.connectElem}
+							dark={snapshot.dark}
+							reduceMotion={snapshot.reduceMotion}
+							visible={snapshot.visible}
+						/>
+					) : (
+						<WelcomeArt dark={snapshot.dark} reduceMotion={snapshot.reduceMotion} visible={snapshot.visible} />
+					),
+					termWrap.connectElem,
+				)}
 			{tabs.length > 1 ? (
 				<div className="tsp-surface-tabs" role="tablist" aria-label={t("tsp.pages")}>
 					{tabs.map(surface => (
@@ -125,15 +132,25 @@ export function TspSurfaceMount({ termWrap, focused, transparency }: { termWrap:
 										opening.current = true;
 										fireAndForget(async () => {
 											try {
-												await createBlockSplitHorizontally({ meta: {
-													view: "tsp", "tsp:host": termWrap.blockId, "tsp:surface": surface.id,
-												} }, termWrap.blockId, "after");
+												await createBlockSplitHorizontally(
+													{
+														meta: {
+															view: "tsp",
+															"tsp:host": termWrap.blockId,
+															"tsp:surface": surface.id,
+														},
+													},
+													termWrap.blockId,
+													"after",
+												);
 											} finally {
 												opening.current = false;
 											}
 										});
 									}}
-								>⧉</button>
+								>
+									⧉
+								</button>
 							)}
 						</span>
 					))}
@@ -141,9 +158,17 @@ export function TspSurfaceMount({ termWrap, focused, transparency }: { termWrap:
 			) : null}
 			{surfaces.map(surface => (
 				<div key={surface.id} className="tsp-pane-surface" hidden={surface !== visible}>
-					<SourceSurface surface={surface} host={host} termWrap={termWrap} focused={focused}
-						visible={surface === visible} interactive={surface === active} empty={showAmbient}
-						transparency={transparency} snapshot={snapshot} />
+					<SourceSurface
+						surface={surface}
+						host={host}
+						termWrap={termWrap}
+						focused={focused}
+						visible={surface === visible}
+						interactive={surface === active}
+						empty={showWelcome}
+						transparency={transparency}
+						snapshot={snapshot}
+					/>
 				</div>
 			))}
 		</div>,
@@ -151,7 +176,17 @@ export function TspSurfaceMount({ termWrap, focused, transparency }: { termWrap:
 	);
 }
 
-function SourceSurface({ surface, host, termWrap, focused, visible, interactive, empty, transparency, snapshot }: {
+function SourceSurface({
+	surface,
+	host,
+	termWrap,
+	focused,
+	visible,
+	interactive,
+	empty,
+	transparency,
+	snapshot,
+}: {
 	surface: TspSurfaceSnapshot;
 	host: TspHost;
 	termWrap: TermWrap;
@@ -165,23 +200,46 @@ function SourceSurface({ surface, host, termWrap, focused, visible, interactive,
 	const doc = useMemo(() => toTspDocument(surface), [surface]);
 	const conversation = surface.mode === "inline" && surface.role === AMBIENT_SESSION_ROLE;
 	const onEvent = (event: TspSurfaceEvent): void => {
-		if (event.ev === "editor" || surface.listen === false || host.getSnapshot().activeSurfaceId !== surface.id) return;
+		if (event.ev === "editor" || surface.listen === false || host.getSnapshot().activeSurfaceId !== surface.id)
+			return;
 		const send = () => host.sendEvent({ ...event, sf: surface.id });
-		if (conversation && event.ev === "action" && event.act === "submit" && doc.nodes.get(event.id)?.props.role === "zeta.composer.send") {
+		if (
+			conversation &&
+			event.ev === "action" &&
+			event.act === "submit" &&
+			doc.nodes.get(event.id)?.props.role === "zeta.composer.send"
+		) {
 			termWrap.focusInput(true);
 			termWrap.afterPaste(send);
 		} else send();
 	};
 	return (
-		<TspSurface doc={doc} conversation={conversation} visible={visible} interactive={interactive}
+		<TspSurface
+			doc={doc}
+			conversation={conversation}
+			visible={visible}
+			interactive={interactive}
 			className={conversation ? (empty ? "tsp-conversation tsp-conversation-empty" : "tsp-conversation") : undefined}
-			blobs={host.getBlobs()} focusedId={surface.focusedId} focusEnabled={focused} features={snapshot.features}
-			transparency={transparency} pasteToField={surface.listen !== false && host.supportsSurfaceInput()} onEvent={onEvent}
-			onKeySequence={surface.listen === false ? undefined : seq => {
-				if (host.getSnapshot().activeSurfaceId !== surface.id) return;
-				if (seq === "\r") termWrap.afterPaste(() => host.sendKey(surface.id, seq));
-				else host.sendKey(surface.id, seq);
-			}}
-			font={surface.font} styles={surface.styles} closable={surface.closable} onClose={() => host.closeSurface(surface.id)} />
+			blobs={host.getBlobs()}
+			focusedId={surface.focusedId}
+			focusEnabled={focused}
+			features={snapshot.features}
+			transparency={transparency}
+			pasteToField={surface.listen !== false && host.supportsSurfaceInput()}
+			onEvent={onEvent}
+			onKeySequence={
+				surface.listen === false
+					? undefined
+					: seq => {
+							if (host.getSnapshot().activeSurfaceId !== surface.id) return;
+							if (seq === "\r") termWrap.afterPaste(() => host.sendKey(surface.id, seq));
+							else host.sendKey(surface.id, seq);
+						}
+			}
+			font={surface.font}
+			styles={surface.styles}
+			closable={surface.closable}
+			onClose={() => host.closeSurface(surface.id)}
+		/>
 	);
 }
