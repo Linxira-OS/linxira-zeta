@@ -3,6 +3,9 @@
 
 .tab-bar-wrapper {
     padding-top: 3px;
+    padding-left: max(0px, var(--mygo-titlebar-inset-left, 0px));
+    padding-right: max(0px, var(--mygo-titlebar-inset-right, 0px));
+    --app-region: drag;
     position: relative;
     user-select: none;
     display: flex;
@@ -17,6 +20,7 @@
 
     button {
         -webkit-app-region: no-drag;
+        --app-region: no-drag;
     }
 
     .tabs-wrapper {

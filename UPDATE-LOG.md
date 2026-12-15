@@ -21,6 +21,7 @@
 - 新增 `local_room_forward`：把一条既有 room 事件显式转发到另一个仓库的 room，目标事件记录源 room/seq/actor/repo 路径；不订阅、不自动 fan-out、不产生执行权限，Team room 仍需走 owner-scoped API。
 - Windows 上由 GUI 父进程启动的 hosted shell 显式使用 `SW_HIDE`；backend session/subagent SSE 在 controller 已关闭时丢弃帧而不是抛异常。
 - attach 到已重启 backend 的旧 session id 时，错误提示指向 `zetacode backend status --json`，不再只显示 `event stream HTTP 404`。
+- Terminal MyGo host 增加 `-native-titlebar` 选项：隐藏标题栏但保留原生窗口控制，tab bar 预留 `--mygo-titlebar-inset-*` 并声明 drag/no-drag 区域。
 
 > **升级提示**：1.5.31 改变了 Team room、会话分段计数和 backend 事件流的关闭路径。升级后请完全退出旧的 `zetacode`/`zeta` TUI、旧的 `zetacode serve` backend 和 Zeta Terminal，再启动新版本；不要在同一 backend 上继续使用旧 session id。只升级 CLI 而不重启 backend，仍可能连到旧进程并看到旧的压缩计数。
 
