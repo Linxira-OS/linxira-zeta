@@ -61,6 +61,7 @@ describe("/tan prompt-cache tool presentation", () => {
 					mountedToolNames: parent.getMountedToolCommandNames(),
 					advertiseHeadlessAsk: parent.getActiveToolNames().includes("ask"),
 					parentTaskPrefix: "Tan-fixture",
+					tanFork: true,
 					sessionManager: SessionManager.inMemory(cwd),
 				});
 				await child.setActiveToolPresentation(parent.getEnabledToolNames(), parent.getMountedToolCommandNames());

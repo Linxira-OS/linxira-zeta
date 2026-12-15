@@ -923,7 +923,11 @@ async function buildBuiltinToolPlan(
 				((session.taskDepth ?? 0) === 0 || requestedTools !== undefined)
 			);
 		if (name === "manage_agent")
-			return (session.taskDepth ?? 0) === 0 && session.hasUI && session.canPromptUser !== false;
+			return (
+				(session.taskDepth ?? 0) === 0 &&
+				(session.hasUI || session.tanFork === true) &&
+				(session.canPromptUser !== false || session.tanFork === true)
+			);
 		if (name === "learn") {
 			return (
 				cfgAutolearnEnabled.get(session.settings) &&
