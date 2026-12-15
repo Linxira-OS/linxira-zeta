@@ -1572,7 +1572,11 @@ export async function findSessionContinuation(
 	let newestTime = newest ? (await activityOf(newest)).time : Number.NEGATIVE_INFINITY;
 	for (const copy of copies) {
 		const { time } = await activityOf(copy);
-		if (time <= newestTime) continue;
+		// Equal activity times are common when rapid writes land in one clock
+		// tick; the later file's mtime breaks that tie, while an exact tie keeps
+		// the file the caller chose.
+		if (time < newestTime) continue;
+		if (time === newestTime && newest && copy.modified.getTime() <= newest.modified.getTime()) continue;
 		newest = copy;
 		newestTime = time;
 	}
