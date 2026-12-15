@@ -48,4 +48,10 @@ describe("--preset launch option", () => {
 		expect(result.exitCode, result.stderr).toBe(2);
 		expect(result.stderr).toContain("--preset requires a preset name.");
 	}, 30_000);
+
+	it("applies --preset instead of silently ignoring an unknown name", async () => {
+		const result = await launch(["-p", "hello", "--preset", "missing"]);
+		expect(result.exitCode, result.stderr).toBe(1);
+		expect(result.stderr).toContain('Unknown model preset "missing".');
+	}, 30_000);
 });

@@ -30,6 +30,7 @@ import {
 import type { Skill, SkillFrontmatter } from "../capability/skill";
 import type { LoadContext, LoadResult, SourceMeta } from "../capability/types";
 import type { MCPRequestIdFormat } from "../mcp/types";
+import { DEFAULT_AGENT_GROUP_ID } from "../task/types";
 import { type ConfiguredThinkingLevel } from "../utils/render-utils";
 import { parseConfiguredThinkingLevel } from "../thinking/levels";
 import { normalizeToolNames } from "../tools/builtin-names";
@@ -209,6 +210,10 @@ export function parseModelList(value: unknown): string[] | undefined {
 export interface ParsedAgentFields {
 	name: string;
 	description: string;
+	/** User-facing localized display label; internal `name` stays the stable slug. */
+	displayName?: string;
+	/** Stable group ids; absent defaults to the ordinary default group. */
+	groups?: string[];
 	tools?: string[];
 	spawns?: string[] | "*";
 	model?: string[];
@@ -217,6 +222,8 @@ export interface ParsedAgentFields {
 	autoloadSkills?: string[];
 	readSummarize?: boolean;
 	blocking?: boolean;
+	/** `true` = the agent owns its own `todo` list (preset opt-in). */
+	ownsTodo?: boolean;
 	/** `true` = keep the output schema (and with it `yield`) when `task.structured` is off. */
 	structured?: boolean;
 	/** `true` = prewalk into the default target; string = prewalk into that model pattern. */
@@ -307,9 +314,19 @@ export function parseAgentFields(frontmatter: Record<string, unknown>): ParsedAg
 	const autoloadSkills = parseArrayOrCSV(frontmatter.autoloadSkills)
 		?.map(s => s.trim())
 		.filter(Boolean);
+	const rawDisplayName = frontmatter.displayName ?? frontmatter["display-name"];
+	const displayName =
+		typeof rawDisplayName === "string" && rawDisplayName.trim().length > 0 ? rawDisplayName.trim() : undefined;
+	const parsedGroups = parseArrayOrCSV(frontmatter.groups)
+		?.map(group => group.trim())
+		.filter(Boolean);
+	const groups = parsedGroups && parsedGroups.length > 0 ? [...new Set(parsedGroups)] : [DEFAULT_AGENT_GROUP_ID];
+	const ownsTodo = parseBoolean(frontmatter.ownsTodo ?? frontmatter["owns-todo"]);
 	return {
 		name,
+		displayName,
 		description,
+		groups,
 		tools,
 		spawns,
 		model,
@@ -317,6 +334,7 @@ export function parseAgentFields(frontmatter: Record<string, unknown>): ParsedAg
 		thinkingLevel,
 		blocking,
 		structured,
+		ownsTodo,
 		autoloadSkills,
 		readSummarize,
 		prewalk,

@@ -97,6 +97,7 @@ import { INTERRUPTED_TURN_ERROR } from "../session/exit-diagnostics";
 import { SKILL_PROMPT_MESSAGE_TYPE, usageContextTokens } from "../session/messages";
 import type { CompletionJournal } from "../session/model-usage-journal";
 import { hasConversationalHistory, SessionManager } from "../session/session-manager";
+import { buildWorkerTodoReplanPayload } from "../session/todo-tracker";
 import { truncateTail } from "../tools/streaming-output";
 import {
 	AUTO_THINKING,
@@ -127,6 +128,7 @@ import { isCompletionProbeEnabled, startCompletionProbe } from "./completion-pro
 import { appendToolResult, createTaskWidgetInputs, TOOLS_SOURCE_LABEL } from "./widget-inputs";
 import { TextTap } from "../job-widgets/text-tap";
 import { TOOLS_SOURCE_ID } from "../job-widgets/types";
+import { agentDisplayName } from "./agent-groups";
 import { attributeSubagentError } from "./error-attribution";
 import { generateTaskLabel } from "./label";
 import { resolveAgentPrewalkDefault } from "./prewalk";
@@ -4253,6 +4255,15 @@ async function driveFollowUpTurn(
 	// run's incremental-section flag and retry counters so this turn's guards
 	// evaluate against its own state, not stale accumulators.
 	resetYieldTurnState(session.getToolByName("yield"));
+	// An ownsTodo worker starting a new assignment must replan its previous list
+	// rather than have it silently archived or treated as current work. Restore
+	// continues the same assignment and keeps the plan as-is.
+	if (options.restore !== true && agent.ownsTodo === true && session.getActiveToolNames().includes("todo")) {
+		const stalePhases = session.getTodoPhases();
+		if (stalePhases.length > 0) {
+			await session.sendCustomMessage(buildWorkerTodoReplanPayload(stalePhases), { triggerTurn: false });
+		}
+	}
 	const ref = AgentRegistry.global().get(id);
 	const sessionFile = ref?.sessionFile ?? undefined;
 	const softRequestBudget = options.softRequestBudget ?? 0;
@@ -4572,7 +4583,7 @@ interface WarmReviveCapture {
 	/** Re-captured whenever the live session is disposed, so a revive restores its latest settings writes. */
 	settings: SubagentSettingsRecipe;
 	parentArtifactManager: ArtifactManagerApi | undefined;
-	/** Todos are parent-owned and stripped from subagents, except under prewalk (its todo gate needs them). */
+	/** Keeps `todo` for a prewalk hand-off (its todo gate needs it) or an `ownsTodo` first-level worker. */
 	keepTodo: boolean;
 	wake: IrcWakeTurnMonitorOptions;
 	/** Exact agent name the live `task.agentAccountPools` entry is looked up by on revive. */
@@ -4886,6 +4897,9 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 	const childDepth = parentDepth + 1;
 	const restrictToolNames = options.restrictToolNames === true;
 	const atMaxDepth = maxRecursionDepth >= 0 && childDepth >= maxRecursionDepth;
+	// Only a first-level worker whose preset explicitly opts in owns its todo list.
+	// Nested children stay lightweight even when their agent definition opts in.
+	const ownsTodo = childDepth === 1 && agent.ownsTodo === true;
 
 	// Add tools if specified. Unstructured runs never get `yield`, even when
 	// the frontmatter lists it.
@@ -5380,6 +5394,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 					preloadedCustomToolPaths: restrictToolNames ? [] : options.preloadedCustomToolPaths,
 					hasUI: false,
 					prewalk,
+					ownsTodo: ownsTodo || undefined,
 					spawns: spawnsEnv,
 					taskDepth: childDepth,
 					// The whole spawn tree shares the root session's observability bus,
@@ -5393,7 +5408,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 					parentAgentId: options.parentAgentId,
 					parentSessionKey: options.parentSessionKey,
 					agentId: id,
-					agentDisplayName: agent.name,
+					agentDisplayName: agentDisplayName(agent),
 					agentName: agent.name,
 					enableLsp: lspEnabled,
 					enableIrc: options.enableIrc,
@@ -5534,9 +5549,11 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 				if (runRef.status === "aborted") monitor.requestAbort("signal");
 			}
 			// Todos are parent-owned bookkeeping and stripped from subagents —
-			// except under prewalk, whose plan nudge + todo gate require the
-			// subagent to commit its own todo list before the hand-off.
-			const isParentOwnedTool = (name: string): boolean => !prewalk && name === "todo";
+			// except under prewalk (its plan nudge + todo gate need the child to
+			// commit its todo list before the hand-off) or an ownsTodo first-level
+			// worker whose preset opted into its own plan.
+			const keepTodo = prewalk !== undefined || ownsTodo;
+			const isParentOwnedTool = (name: string): boolean => !keepTodo && name === "todo";
 			if (sessionFile !== null) {
 				const reviveCapture: WarmReviveCapture = {
 					sessionFile,
@@ -5544,7 +5561,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 					perCallModel: perCallModelGrants !== undefined,
 					settings: captureSubagentSettings(settings, subagentSettings),
 					parentArtifactManager: options.parentArtifactManager,
-					keepTodo: prewalk !== undefined,
+					keepTodo,
 					wake: wakeOptions,
 					agentName: agent.name,
 					pendingCacheCandidate: undefined,
@@ -5615,6 +5632,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 				outputSchema,
 				outputSchemaMode: options.outputSchemaMode,
 				restrictToolNames: restrictToolNames || undefined,
+				ownsTodo: ownsTodo || undefined,
 				// Isolated runs are never revivable (worktree merged + cleaned):
 				// stamp the contract so cold revival leaves them transcript-only
 				// even when the workspace was retained for recovery.

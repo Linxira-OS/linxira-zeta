@@ -18,7 +18,7 @@ import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
 import { IrcBridge, type IrcBridgeHost } from "@linxiraos/zeta/session/irc-bridge";
 import type { CustomMessage } from "@linxiraos/zeta/session/messages";
 import type { ToolSession } from "@linxiraos/zeta/tools";
-import { cfgWaitIdleTimeout } from "@linxiraos/zeta/tools/settings";
+import { cfgWaitIdleTimeout, cfgWaitWatchdog } from "@linxiraos/zeta/tools/settings";
 import { WaitTool } from "@linxiraos/zeta/tools/wait";
 import type { IrcMessage } from "@linxiraos/zeta/irc/irc-types";
 import type { CoordinationDetails } from "@linxiraos/zeta/tools/details/wait";
@@ -395,6 +395,199 @@ describe("wait", () => {
 		expect(result.useless).toBe(true);
 		expect(result.content[0]).toMatchObject({ text: expect.stringContaining("Nothing to wait for") });
 		childRun.resolve("done");
+	});
+
+	describe("wait.watchdog", () => {
+		/** Session enabling the opt-in watchdog with `wait.idleTimeout: none` unless overridden. */
+		function watchdogSession(extra: Record<string, unknown> = {}): Partial<ToolSession> {
+			return {
+				settings: Settings.isolated({
+					"launch.enabled": false,
+					"wait.idleTimeout": "none",
+					"wait.watchdog": true,
+					...extra,
+				}),
+			};
+		}
+
+		test("is off by default and leaves a quiet wait blocking", async () => {
+			vi.useFakeTimers();
+			expect(cfgWaitWatchdog.get(Settings.isolated())).toBe(false);
+			const manager = new AsyncJobManager({ onJobComplete: () => {} });
+			const build = Promise.withResolvers<string>();
+			const id = manager.register("bash", "build", async () => build.promise, { ownerId: "Main" });
+			const tool = new WaitTool(session(manager, "Main", false, idleTimeout("none")));
+			expect(tool.description).not.toContain("Watchdog is on");
+			const waiting = tool.execute("wait-default", {});
+			await flushMicrotasks();
+			vi.advanceTimersByTime(24 * 3_600_000);
+			await flushMicrotasks();
+			expect(await stillPending(waiting)).toBe(true);
+			build.resolve("done");
+			const result = await waiting;
+			expect(result.details?.jobs?.[0]).toMatchObject({ id, status: "completed", resultText: "done" });
+		});
+
+		test("wakes with a still-running snapshot when watched jobs go quiet, even under wait.idleTimeout none", async () => {
+			vi.useFakeTimers();
+			const manager = new AsyncJobManager({ onJobComplete: () => {} });
+			const build = Promise.withResolvers<string>();
+			const id = manager.register("bash", "build", async () => build.promise, { ownerId: "Main" });
+			const tool = new WaitTool(session(manager, "Main", false, watchdogSession()));
+			expect(tool.description).toContain("Watchdog is on");
+			const waiting = tool.execute("wait-quiet", {});
+			await flushMicrotasks();
+			vi.advanceTimersByTime(29_999);
+			await flushMicrotasks();
+			expect(await stillPending(waiting)).toBe(true);
+			vi.advanceTimersByTime(1);
+			const result = await waiting;
+			expect(result.isError).toBeUndefined();
+			expect(result.useless).toBe(true);
+			expect(result.details?.jobs?.[0]).toMatchObject({ id, status: "running" });
+			expect(report(result)).toContain("No progress within 30.0s.");
+			build.resolve("done");
+		});
+
+		test("progress on a watched job resets the quiet window", async () => {
+			vi.useFakeTimers();
+			const manager = new AsyncJobManager({ onJobComplete: () => {} });
+			const build = Promise.withResolvers<string>();
+			let progress!: (stage: string) => Promise<void>;
+			const id = manager.register(
+				"task",
+				"build",
+				async ctx => {
+					progress = stage => ctx.reportProgress("", { progress: [{ id: ctx.jobId, stage }] });
+					return build.promise;
+				},
+				{ ownerId: "Main" },
+			);
+			const tool = new WaitTool(session(manager, "Main", false, watchdogSession()));
+			const waiting = tool.execute("wait-progress", {});
+			await flushMicrotasks();
+			vi.advanceTimersByTime(20_000);
+			await flushMicrotasks();
+			await progress("building");
+			vi.advanceTimersByTime(29_999);
+			await flushMicrotasks();
+			expect(await stillPending(waiting)).toBe(true);
+			vi.advanceTimersByTime(1);
+			const result = await waiting;
+			expect(result.isError).toBeUndefined();
+			expect(result.details?.jobs?.[0]).toMatchObject({ id, status: "running", stage: "building" });
+			expect(report(result)).toContain("No progress within 30.0s.");
+			build.resolve("done");
+		});
+
+		test("wakes at once when completed results owned by the caller are waiting", async () => {
+			vi.useFakeTimers();
+			const manager = new AsyncJobManager({ onJobComplete: () => {} });
+			const build = Promise.withResolvers<string>();
+			const running = manager.register("bash", "build", async () => build.promise, { ownerId: "Main" });
+			const tool = new WaitTool(session(manager, "Main", false, watchdogSession()));
+			const waiting = tool.execute("wait-pending", {});
+			await flushMicrotasks();
+			vi.advanceTimersByTime(1_000);
+			const done = manager.publishCompleted("bash", "done", { text: "finished" }, { ownerId: "Main" });
+			const result = await waiting;
+			expect(result.isError).toBeUndefined();
+			expect(result.details?.jobs?.find(job => job.id === done)).toMatchObject({
+				status: "completed",
+				resultText: "finished",
+			});
+			expect(result.details?.jobs?.find(job => job.id === running)).toMatchObject({ status: "running" });
+			expect(manager.isJobResultConsumed(done)).toBe(true);
+			build.resolve("done");
+		});
+
+		test("ignores other owners' progress, completions, and pending results", async () => {
+			vi.useFakeTimers();
+			const manager = new AsyncJobManager({ onJobComplete: () => {} });
+			const main = Promise.withResolvers<string>();
+			const other = Promise.withResolvers<string>();
+			const mainId = manager.register("bash", "main-job", async () => main.promise, { ownerId: "Main" });
+			let otherProgress!: (stage: string) => Promise<void>;
+			manager.register(
+				"task",
+				"other-job",
+				async ctx => {
+					otherProgress = stage => ctx.reportProgress("", { progress: [{ id: ctx.jobId, stage }] });
+					return other.promise;
+				},
+				{ ownerId: "Other" },
+			);
+			const tool = new WaitTool(session(manager, "Main", false, watchdogSession()));
+			const waiting = tool.execute("wait-owner", {});
+			await flushMicrotasks();
+			vi.advanceTimersByTime(20_000);
+			await otherProgress("noise");
+			const doneOther = manager.publishCompleted("bash", "other-done", { text: "other" }, { ownerId: "Other" });
+			vi.advanceTimersByTime(9_999);
+			await flushMicrotasks();
+			expect(await stillPending(waiting)).toBe(true);
+			vi.advanceTimersByTime(1);
+			const result = await waiting;
+			expect(result.details?.jobs?.map(job => job.id)).toEqual([mainId]);
+			expect(result.details?.jobs?.[0]).toMatchObject({ id: mainId, status: "running" });
+			expect(report(result)).toContain("No progress within 30.0s.");
+			expect(manager.isJobResultConsumed(doneOther)).toBe(false);
+			main.resolve("ok");
+			other.resolve("ok");
+		});
+
+		test("a completing job outranks the watchdog and is delivered instead of hidden", async () => {
+			vi.useFakeTimers();
+			const manager = new AsyncJobManager({ onJobComplete: () => {} });
+			const build = Promise.withResolvers<string>();
+			const id = manager.register("bash", "build", async () => build.promise, { ownerId: "Main" });
+			const tool = new WaitTool(session(manager, "Main", false, watchdogSession()));
+			const waiting = tool.execute("wait-completion", {});
+			await flushMicrotasks();
+			vi.advanceTimersByTime(29_999);
+			build.resolve("built");
+			vi.advanceTimersByTime(1);
+			const result = await waiting;
+			expect(result.isError).toBeUndefined();
+			expect(result.details?.jobs?.[0]).toMatchObject({ id, status: "completed", resultText: "built" });
+			expect(result.useless).toBeUndefined();
+			expect(report(result)).not.toContain("No progress within");
+			expect(manager.isJobResultConsumed(id)).toBe(true);
+		});
+
+		test("watchdog outranks a tied wait.idleTimeout window", async () => {
+			vi.useFakeTimers();
+			const manager = new AsyncJobManager({ onJobComplete: () => {} });
+			const build = Promise.withResolvers<string>();
+			manager.register("bash", "build", async () => build.promise, { ownerId: "Main" });
+			const tool = new WaitTool(session(manager, "Main", false, watchdogSession({ "wait.idleTimeout": "30s" })));
+			const waiting = tool.execute("wait-tie", {});
+			await flushMicrotasks();
+			vi.advanceTimersByTime(30_000);
+			const result = await waiting;
+			expect(result.details?.jobs?.[0]).toMatchObject({ status: "running" });
+			expect(report(result)).toContain("No progress within 30.0s.");
+			expect(report(result)).not.toContain("No job finished");
+			expect(notice(result)).toBeUndefined();
+			build.resolve("done");
+		});
+
+		test("steering abort outranks a due watchdog", async () => {
+			vi.useFakeTimers();
+			const manager = new AsyncJobManager({ onJobComplete: () => {} });
+			const build = Promise.withResolvers<string>();
+			manager.register("bash", "build", async () => build.promise, { ownerId: "Main" });
+			const tool = new WaitTool(session(manager, "Main", false, watchdogSession()));
+			const controller = new AbortController();
+			const waiting = tool.execute("wait-abort", {}, controller.signal);
+			await flushMicrotasks();
+			vi.advanceTimersByTime(30_000);
+			controller.abort(TOOL_INTERRUPT_ABORT_REASON);
+			const result = await waiting;
+			expect(result.details).toMatchObject({ op: "wait", interrupted: true });
+			expect(report(result)).toBe("Wait interrupted by message.");
+			build.resolve("done");
+		});
 	});
 
 	describe("wait.idleTimeout", () => {

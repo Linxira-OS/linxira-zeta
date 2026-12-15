@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Append-only context synchronization compares messages directly and resends tool definitions when `deferLoading` or `native` changes, preventing stale conversation and tool reuse.
+
 ## [1.5.30] - 2026-12-14
 
 - Version follows the Zeta 1.5.30 release; no package-specific user-facing change.

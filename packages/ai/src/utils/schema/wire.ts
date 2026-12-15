@@ -462,7 +462,24 @@ export function normalizeEmptySchemas(node: unknown): void {
 		}
 	}
 
-	for (const k in obj) normalizeEmptySchemas(obj[k]);
+	// Recurse only through schema-valued positions. A blind `for (const k in obj)`
+	// descends into the `properties` map itself as if it were a schema, so a
+	// parameter literally named `properties` has its empty property map rewritten
+	// to boolean `true` and Codex rejects every turn.
+	for (const key of SCHEMA_VALUE_KEYS) {
+		if (Object.hasOwn(obj, key)) normalizeEmptySchemas(obj[key]);
+	}
+	for (const mapKey of SCHEMA_MAP_KEYS) {
+		const map = obj[mapKey];
+		if (map !== null && typeof map === "object" && !Array.isArray(map)) {
+			for (const k in map as Record<string, unknown>) {
+				normalizeEmptySchemas((map as Record<string, unknown>)[k]);
+			}
+		}
+	}
+	for (const arrKey of SCHEMA_ARRAY_KEYS) {
+		if (Array.isArray(obj[arrKey])) normalizeEmptySchemas(obj[arrKey]);
+	}
 }
 
 /**

@@ -54,6 +54,57 @@ describe("x-should-retry on the OpenAI wire (#17920)", () => {
 	});
 });
 
+// A session-level retry must not replay a request a gateway explicitly vetoed:
+// turn recovery reads the finalized error id, so the header verdict has to
+// survive finalize() as the "no same-model replay, walk the fallback chain"
+// flag rather than being lost to status/text classification.
+describe("x-should-retry: false in finalized session errors", () => {
+	test("marks a transient Anthropic-wire 503 retries-exhausted", async () => {
+		const error = new AIError.AnthropicApiError(
+			503,
+			"upstream unavailable",
+			new Headers({ "x-should-retry": "false" }),
+		);
+		const result = await AIError.finalize(error, {
+			api: "anthropic-messages",
+			provider: "anthropic",
+			model: "claude-sonnet-4-5",
+		});
+
+		expect(AIError.is(result.id, AIError.Flag.Transient)).toBe(true);
+		expect(AIError.is(result.id, AIError.Flag.RetriesExhausted)).toBe(true);
+		expect(AIError.retriable(result.id)).toBe(false);
+	});
+
+	test("marks a captured OpenAI-wire 503 retries-exhausted", async () => {
+		const { error } = await captureStreamError(terminal503);
+		const result = await AIError.finalize(error as Error, {
+			api: "openai-completions",
+			provider: "openai",
+			model: "gpt-4o",
+		});
+
+		expect(AIError.is(result.id, AIError.Flag.Transient)).toBe(true);
+		expect(AIError.is(result.id, AIError.Flag.RetriesExhausted)).toBe(true);
+	});
+
+	test("leaves usage limits to credential rotation", async () => {
+		const error = new AIError.AnthropicApiError(
+			503,
+			'{"type":"error","error":{"type":"rate_limit_error","message":"You have hit your usage limit"}}',
+			new Headers({ "x-should-retry": "false" }),
+		);
+		const result = await AIError.finalize(error, {
+			api: "anthropic-messages",
+			provider: "anthropic",
+			model: "claude-sonnet-4-5",
+		});
+
+		expect(AIError.is(result.id, AIError.Flag.UsageLimit)).toBe(true);
+		expect(AIError.is(result.id, AIError.Flag.RetriesExhausted)).toBe(false);
+	});
+});
+
 // LiteLLM (and compatible proxies) shed over-concurrency requests before the
 // upstream call with an immediate HTTP 429 marked `rate_limit_type:
 // max_parallel_requests` and `Retry-After: 60`. A 60s hint equals the

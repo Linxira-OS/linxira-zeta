@@ -73,6 +73,7 @@ import { GrepTool } from "./grep";
 import { isIrcEnabled } from "../irc/messaging";
 import { FindTool, isFindEnabled } from "./jfind";
 import { LearnTool } from "./learn";
+import { ManageAgentTool } from "./manage-agent";
 import { ManageSkillTool } from "./manage-skill";
 import { LocalRoomForwardTool, LocalRoomPostTool, LocalRoomReadTool, LocalRoomReplyTool } from "./local-rooms";
 import { ImControlTool } from "./im-control";
@@ -354,6 +355,9 @@ export interface ToolSession {
 	/** Session starts with a prewalk hand-off armed. Keeps `todo` in yield-gated
 	 *  (subagent) registries: the prewalk plan nudge + todo gate need it. */
 	prewalkArmed?: boolean;
+	/** First-level worker whose agent preset explicitly owns its own todo list.
+	 *  Keeps `todo` in yield-gated registries without reusing the prewalk gate. */
+	ownsTodo?: boolean;
 	/**
 	 * Constrain the active set to the caller's explicit built-in names (plus a
 	 * required yield tool). Suppresses automatic tool-set expansion.
@@ -672,6 +676,7 @@ export const BUILTIN_TOOLS: Record<BuiltinToolName, ToolFactory> = {
 	reflect: MemoryReflectTool.createIf,
 	learn: LearnTool.createIf,
 	manage_skill: ManageSkillTool.createIf,
+	manage_agent: ManageAgentTool.createIf,
 	local_room_read: s => new LocalRoomReadTool(s),
 	local_room_post: s => new LocalRoomPostTool(s),
 	local_room_reply: s => new LocalRoomReplyTool(s),
@@ -876,7 +881,12 @@ async function buildBuiltinToolPlan(
 		if (name === "eval") return allowEval;
 		if (name === "debug") return cfgDebugEnabled.get(session.settings);
 		if (name === "todo")
-			return (!includeYield || session.prewalkArmed === true) && cfgTodoEnabled.get(session.settings);
+			return (
+				(!includeYield ||
+					session.prewalkArmed === true ||
+					(session.ownsTodo === true && (session.taskDepth ?? 0) <= 1)) &&
+				cfgTodoEnabled.get(session.settings)
+			);
 		if (name === "glob") return cfgGlobEnabled.get(session.settings);
 		if (name === "grep") return cfgGrepEnabled.get(session.settings);
 		if (name === "find") return isFindEnabled(session);
@@ -912,6 +922,8 @@ async function buildBuiltinToolPlan(
 				cfgAutolearnEnabled.get(session.settings) &&
 				((session.taskDepth ?? 0) === 0 || requestedTools !== undefined)
 			);
+		if (name === "manage_agent")
+			return (session.taskDepth ?? 0) === 0 && session.hasUI && session.canPromptUser !== false;
 		if (name === "learn") {
 			return (
 				cfgAutolearnEnabled.get(session.settings) &&

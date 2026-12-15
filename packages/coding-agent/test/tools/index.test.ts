@@ -249,6 +249,19 @@ describe("createTools", () => {
 		expect(prewalkSubagent.map(t => t.name)).toContain("todo");
 	});
 
+	it("keeps todo for a first-level ownsTodo worker and strips it from nested depths", async () => {
+		const worker = await createTools(createTestSession({ requireYieldTool: true, ownsTodo: true, taskDepth: 1 }));
+		expect(worker.map(t => t.name)).toContain("todo");
+
+		const nested = await createTools(createTestSession({ requireYieldTool: true, ownsTodo: true, taskDepth: 2 }));
+		expect(nested.map(t => t.name)).not.toContain("todo");
+
+		const nestedPrewalk = await createTools(
+			createTestSession({ requireYieldTool: true, prewalkArmed: true, ownsTodo: true, taskDepth: 2 }),
+		);
+		expect(nestedPrewalk.map(t => t.name)).toContain("todo");
+	});
+
 	it("excludes ask tool when hasUI is false", async () => {
 		const session = createTestSession({ hasUI: false });
 		const tools = await createTools(session);

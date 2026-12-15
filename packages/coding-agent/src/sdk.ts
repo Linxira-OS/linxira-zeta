@@ -995,6 +995,9 @@ export interface CreateAgentSessionOptions {
 	outputSchemaMode?: StructuredSubagentSchemaMode;
 	/** Whether to include the yield tool by default */
 	requireYieldTool?: boolean;
+	/** First-level worker whose agent preset explicitly owns its own todo list
+	 *  (keeps `todo` even when {@link requireYieldTool} is set). */
+	ownsTodo?: boolean;
 	/**
 	 * Whether this top-level session takes over, until disposed, the process-global state that
 	 * follows one settings instance: setting effects and capability provider toggles. Helper
@@ -2981,6 +2984,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			outputSchema: options.outputSchema,
 			outputSchemaMode: options.outputSchemaMode,
 			requireYieldTool: options.requireYieldTool,
+			ownsTodo: options.ownsTodo === true,
 			get prewalkArmed() {
 				return prewalk !== undefined || deferredPrewalk !== undefined;
 			},
@@ -5714,6 +5718,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			},
 			hasEditTool: true,
 			requireYieldTool: false,
+			ownsTodo: false,
 			getSessionId: () => {
 				const id = sessionManager.getSessionId?.();
 				return id ? `${id}-advisor` : null;

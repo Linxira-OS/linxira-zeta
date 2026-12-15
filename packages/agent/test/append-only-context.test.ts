@@ -158,6 +158,38 @@ describe("StablePrefix", () => {
 		expect(p.toContext().tools[0]!.customWireName).toBe("read_custom");
 	});
 
+	it("rebuilds when a tool's deferLoading or native setting changes", () => {
+		const p = new StablePrefix();
+		const tool = makeTool("read");
+		const ctx = makeContext({ systemPrompt: ["Stable"], tools: [tool] });
+		expect(p.build(ctx, BUILD_OPTS)).toBe(true);
+		expect(p.toContext().tools[0]!.deferLoading).toBeUndefined();
+
+		tool.deferLoading = true;
+		expect(p.build(ctx, BUILD_OPTS)).toBe(true);
+		expect(p.toContext().tools[0]!.deferLoading).toBe(true);
+
+		tool.native = { type: "computer" };
+		expect(p.build(ctx, BUILD_OPTS)).toBe(true);
+		expect(p.toContext().tools[0]!.native).toEqual({ type: "computer" });
+		expect(p.build(ctx, BUILD_OPTS)).toBe(false);
+	});
+
+	it("rebuilds when tool names collide in the 32-bit fingerprint", () => {
+		// "Aa" and "BB" share the 31-polynomial hash. The fast path still sees
+		// the name change, but the fingerprint compare alone would reuse the
+		// stale "Aa" tool definition on the wire.
+		const p = new StablePrefix();
+		const params = { type: "object", properties: {} };
+		const first = { ...makeTool("Aa"), parameters: params } as never;
+		expect(p.build(makeContext({ systemPrompt: ["Stable"], tools: [first] }), BUILD_OPTS)).toBe(true);
+		expect(p.toContext().tools[0]!.name).toBe("Aa");
+
+		const second = { ...makeTool("BB"), parameters: params } as never;
+		expect(p.build(makeContext({ systemPrompt: ["Stable"], tools: [second] }), BUILD_OPTS)).toBe(true);
+		expect(p.toContext().tools[0]!.name).toBe("BB");
+	});
+
 	it("detects in-place system-prompt mutation without invalidate", () => {
 		// Same array object, pushed in place (Agent.setSystemPrompt stores
 		// the caller's array). Reference equality holds; the segments don't.
@@ -731,6 +763,20 @@ describe("message sync", () => {
 		const built = mgr.build(makeContext(), BUILD_OPTS);
 		expect(built.messages[0]).toBe(reverted);
 		expect(built.messages[0]!.content).toEqual([{ type: "text", text: "original" }]);
+	});
+
+	it("re-syncs messages whose 32-bit digests collide instead of reusing stale content", () => {
+		const mgr = new AppendOnlyContextManager();
+		mgr.build(makeContext(), BUILD_OPTS);
+
+		// "Aa" and "BB" collide under the 31-polynomial 32-bit digest used before
+		// direct comparison, so the changed message was mistaken for stable.
+		mgr.syncMessages([{ role: "user", content: "Aa" }]);
+		mgr.syncMessages([{ role: "user", content: "BB" }]);
+
+		const built = mgr.build(makeContext(), BUILD_OPTS);
+		expect(built.messages).toHaveLength(1);
+		expect(built.messages[0]!.content).toBe("BB");
 	});
 
 	it("treats fresh-object clones with identical bytes as stable and still detects real rewrites", () => {

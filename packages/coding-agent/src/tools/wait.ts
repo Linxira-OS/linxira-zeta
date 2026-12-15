@@ -24,7 +24,7 @@ import type { IrcMessage } from "../irc/irc-types";
 import type { CoordinationDetails } from "./details/wait";
 import { throwIfAborted } from "./tool-errors";
 
-import { cfgLaunchEnabled, type WaitIdleTimeout, waitIdleTimeout } from "./settings";
+import { cfgLaunchEnabled, cfgWaitWatchdog, waitIdleTimeout } from "./settings";
 
 const waitSchema = type({});
 /**
@@ -54,6 +54,8 @@ const WAIT_TOP_MAX_MS = 30 * 60_000;
 const WAIT_LADDER_RESET_MS = 60_000;
 /** After one watched job settles, keep collecting briefly so near-simultaneous completions share one wait result. */
 const WAIT_SETTLE_WINDOW_MS = 1500;
+/** Quiet period (ms) before the opt-in `wait.watchdog` wakes a blocking wait with a still-running snapshot. */
+const WAIT_WATCHDOG_QUIET_MS = 30_000;
 /** Coalesce job and widget change notifications at the wait card's update cadence. */
 const PROGRESS_COALESCE_MS = 500;
 /** How long after its row is evicted a job is still named by a wait that finds nothing to wait for. */
@@ -331,8 +333,8 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 	/** A `/tan` fork runs one assignment: an idle wait keeps waiting while that assignment is blocked. */
 	readonly #tanFork: boolean;
 	#description = "";
-	/** The `wait.idleTimeout` value {@link #description} was rendered for. */
-	#descriptionFor: WaitIdleTimeout | undefined;
+	/** Key of the wait settings {@link #description} was rendered for. */
+	#descriptionKey = "";
 
 	constructor(private readonly session: ToolSession) {
 		this.#endTurn = session.tuiTranscript === true;
@@ -341,15 +343,18 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 
 	get description(): string {
 		const idleTimeout = waitIdleTimeout.get(this.session.settings);
-		if (idleTimeout !== this.#descriptionFor) {
+		const watchdog = cfgWaitWatchdog.get(this.session.settings);
+		const key = `${idleTimeout}:${watchdog}`;
+		if (key !== this.#descriptionKey) {
 			this.#description = prompt.render(waitDescription, {
 				endTurn: this.#endTurn,
 				subagent: (this.session.taskDepth ?? 0) > 0,
 				ladder: idleTimeout === "ladder",
 				untilNews: idleTimeout === "none",
+				watchdog,
 				longest: formatDuration(typeof idleTimeout === "number" ? idleTimeout : WAIT_LADDER_MS[WAIT_TOP_RUNG]),
 			});
-			this.#descriptionFor = idleTimeout;
+			this.#descriptionKey = key;
 		}
 		return this.#description;
 	}
@@ -453,6 +458,7 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 			jobs,
 			manager,
 			messaging,
+			ownerId: senderId,
 			serviceRunning,
 			idle,
 			signal,
@@ -470,6 +476,8 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 		jobs: AsyncJob[];
 		manager: AsyncJobManagerApi | undefined;
 		messaging: WaitMessaging | undefined;
+		/** The calling agent's id; watched jobs and pending results are scoped to it. */
+		ownerId: string | undefined;
 		serviceRunning: boolean;
 		idle: IdleStreak | undefined;
 		signal: AbortSignal | undefined;
@@ -479,7 +487,8 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 		/** Jobs already settled when this call started; see {@link JobResultOptions.settledAtEntry}. */
 		settledAtEntry: ReadonlySet<string> | undefined;
 	}): Promise<AgentToolResult<CoordinationDetails>> {
-		const { jobs, manager, messaging, serviceRunning, idle, signal, onUpdate, startedAtMs, settledAtEntry } = args;
+		const { jobs, manager, messaging, ownerId, serviceRunning, idle, signal, onUpdate, startedAtMs, settledAtEntry } =
+			args;
 		const streak = idle && Date.now() - idle.endedAt < WAIT_LADDER_RESET_MS ? idle : undefined;
 		const watchedIds = jobs.map(job => job.id);
 		manager?.watchJobs(watchedIds);
@@ -532,6 +541,38 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 		// message from one ends it, a promise keeps it going): their own waits
 		// and turn ends read these holds. A bash job or service is another way
 		// out, so such a wait blocks on no one.
+		const watchdogActive =
+			cfgWaitWatchdog.get(this.session.settings) && !replyWait && (jobs.length > 0 || serviceRunning);
+		const watchdogWake = Promise.withResolvers<void>();
+		let watchdogTimer: NodeJS.Timeout | undefined;
+		let lastProgressAt = Date.now();
+		if (watchdogActive) {
+			const armQuiet = () => {
+				clearTimeout(watchdogTimer);
+				watchdogTimer = setTimeout(() => {
+					watchdogTimer = undefined;
+					watchdogWake.resolve();
+				}, WAIT_WATCHDOG_QUIET_MS);
+			};
+			const checkPending = () => {
+				if (manager && undeliveredJobs(manager, ownerId).length > 0) watchdogWake.resolve();
+			};
+			if (manager) {
+				// Pending completed results of the caller wake immediately; other owners' work never does.
+				unsubscribers.push(manager.onJobsChanged(checkPending));
+				if (jobs.length > 0) {
+					// Progress on a watched caller-owned job resets the quiet window.
+					unsubscribers.push(
+						manager.onJobsChanged(() => {
+							lastProgressAt = Date.now();
+							armQuiet();
+						}, watchedIds),
+					);
+				}
+			}
+			armQuiet();
+			checkPending();
+		}
 		const watchedAgents = jobs.flatMap(job => (job.agentId ? [job.agentId] : []));
 		const awaited = replyWait ? asked : !serviceRunning && watchedAgents.length === jobs.length ? watchedAgents : [];
 		const releaseHold = messaging?.registry.awaits.hold(messaging.senderId, awaited, {
@@ -548,7 +589,7 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 		}
 		let progressTimer: NodeJS.Timeout | undefined;
 		let watching = true;
-		let wake: "job" | "message" | "service" | "unanswerable" | "timeout" | "abort";
+		let wake: "job" | "message" | "service" | "unanswerable" | "timeout" | "watchdog" | "abort";
 		try {
 			if (onUpdate && manager && jobs.length > 0) {
 				const emitProgress = () => {
@@ -570,6 +611,7 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 				...(busLeg ? [busLeg.then(() => "message" as const)] : []),
 				...(serviceLeg ? [serviceLeg.then(() => "service" as const)] : []),
 				...(replyWait ? [replyGone.promise.then(() => "unanswerable" as const)] : []),
+				...(watchdogActive ? [watchdogWake.promise.then(() => "watchdog" as const)] : []),
 				...(span ? [timeout.then(() => "timeout" as const)] : []),
 				abort.promise.then(() => "abort" as const),
 			];
@@ -587,8 +629,23 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 					clearTimeout(settleTimer);
 				}
 			}
+			if (wake === "job" || wake === "watchdog" || wake === "timeout") {
+				const current = jobs.map(job => manager?.getJob(job.id) ?? job);
+				const completed = current.some(job => job.status !== "running");
+				if (completed && wake !== "job") {
+					// Completion outranks the watchdog and the idle timeout; keep the result deliverable.
+					wake = "job";
+				} else if (wake === "timeout" && watchdogActive) {
+					const pending = manager && undeliveredJobs(manager, ownerId).length > 0;
+					const quiet =
+						Date.now() - lastProgressAt >= WAIT_WATCHDOG_QUIET_MS &&
+						current.every(job => job.status === "running");
+					if (pending || quiet) wake = "watchdog";
+				}
+			}
 		} finally {
 			clearTimeout(timer);
+			clearTimeout(watchdogTimer);
 			watching = false;
 			clearTimeout(progressTimer);
 			busAbort.abort();
@@ -616,10 +673,19 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 				throwIfAborted(signal);
 			}
 			if (manager && jobs.length > 0) {
-				const result = buildJobResult(this.session, manager, "wait", jobs, [], [], {
+				const pending = wake === "watchdog" ? undeliveredJobs(manager, ownerId) : [];
+				const result = buildJobResult(this.session, manager, "wait", [...pending, ...jobs], [], [], {
 					startedAtMs,
 					settledAtEntry,
 				});
+				if (wake === "watchdog") {
+					const finished = result.details?.jobs?.some(job => job.status !== "running") ?? false;
+					if (pending.length > 0 || finished) return result;
+					// A still-running snapshot joined with the watchdog line, like the timeout report.
+					const report = result.content.find(block => block.type === "text")?.text ?? "";
+					const text = `${report}\n\nNo progress within ${formatDuration(WAIT_WATCHDOG_QUIET_MS)}.`;
+					return { ...result, content: [{ type: "text", text }] };
+				}
 				if (wake === "timeout" && span) {
 					// The report is one text block (`buildJobResult`); the timeout line joins it.
 					const report = result.content.find(block => block.type === "text")?.text ?? "";
@@ -631,6 +697,25 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 				if (wake !== "service") return result;
 				const { useless: _idle, ...woke } = result;
 				return woke;
+			}
+			if (wake === "watchdog") {
+				const pending = manager ? undeliveredJobs(manager, ownerId) : [];
+				if (manager && pending.length > 0) {
+					return buildJobResult(this.session, manager, "wait", pending, [], [], {
+						startedAtMs,
+						settledAtEntry,
+					});
+				}
+				return {
+					content: [
+						{
+							type: "text",
+							text: `No progress within ${formatDuration(WAIT_WATCHDOG_QUIET_MS)}. Read proc:// for status.`,
+						},
+					],
+					details: { op: "wait", jobs: [] },
+					useless: true,
+				};
 			}
 			if (wake === "timeout" && span) {
 				const blocking = this.#blockedOnIdleCaller(messaging, jobs, serviceRunning);

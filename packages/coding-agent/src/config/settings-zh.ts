@@ -2714,6 +2714,11 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		description:
 			"当智能体停止时提醒它 bash 调用遗留的进程（`cmd &`、`nohup`），并在会话结束时杀掉 `&` 启动的进程，除非注册为服务；RPC 模式关闭",
 	},
+	"wait.watchdog": {
+		label: "等待看门狗",
+		description:
+			"`wait` 阻塞等待智能体自己的后台任务或服务时，若被监视的任务连续 30 秒没有进展，或有已完成的结果等待处理，就用仍在运行的快照唤醒。关闭时保持长时间静默等待",
+	},
 	"wait.idleTimeout": {
 		label: "等待空闲超时",
 		description:

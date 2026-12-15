@@ -15,10 +15,13 @@ import {
 	createInterruptedTurnAbortMessage,
 	describePendingToolCalls,
 	hasRestorableTurn,
+	restoreTerminatedBashJobs,
 	SESSION_EXIT_CUSTOM_TYPE,
+	sessionExitFollowsLastMessage,
 	TOOL_EXECUTION_START_CUSTOM_TYPE,
 	type ToolExecutionStartData,
 } from "@linxiraos/zeta/session/exit-diagnostics";
+import type { AsyncJobManagerApi } from "@linxiraos/zeta/async";
 import { convertToLlm } from "@linxiraos/zeta/session/messages";
 import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { postmortem, TempDir } from "@linxiraos/pi-utils";
@@ -312,6 +315,93 @@ describe("session exit diagnostics", () => {
 			await owner.exited;
 		}
 	}, 30_000);
+
+	it("ignores pending tool calls and restorable turns from before a /clear reset boundary", () => {
+		const sessionManager = SessionManager.inMemory();
+		sessionManager.appendMessage({ role: "user", content: "old prompt", timestamp: Date.now() });
+		sessionManager.appendMessage(pendingAssistant);
+		sessionManager.appendCustomEntry(SESSION_EXIT_CUSTOM_TYPE, {
+			reason: "exit",
+			kind: "process_exit",
+			recordedAt: "2026-07-11T02:20:08.800Z",
+		});
+		sessionManager.appendResetBoundary();
+
+		const branch = sessionManager.getBranch();
+		expect(collectPendingToolCalls(branch)).toEqual([]);
+		expect(describePendingToolCalls(branch)).toBeUndefined();
+		expect(createInterruptedToolResults(branch)).toEqual([]);
+		expect(createInterruptedTurnAbortMessage(branch, undefined, { assumeExit: true })).toBeUndefined();
+		expect(hasRestorableTurn(branch)).toBe(false);
+		expect(sessionExitFollowsLastMessage(branch)).toBe(false);
+
+		// A fresh turn after the boundary is still diagnosed normally.
+		const freshAssistant: AssistantMessage = {
+			...pendingAssistant,
+			content: [
+				{
+					type: "toolCall",
+					id: "toolu_fresh",
+					name: "bash",
+					arguments: { command: "bun test" },
+				},
+			],
+		};
+		sessionManager.appendMessage({ role: "user", content: "new prompt", timestamp: Date.now() });
+		sessionManager.appendMessage(freshAssistant);
+		sessionManager.appendCustomEntry(SESSION_EXIT_CUSTOM_TYPE, {
+			reason: "exit",
+			kind: "process_exit",
+			recordedAt: "2026-07-11T02:20:08.800Z",
+		});
+
+		const clearedBranch = sessionManager.getBranch();
+		expect(collectPendingToolCalls(clearedBranch)).toMatchObject([
+			{ toolCallId: "toolu_fresh", toolName: "bash", args: { command: "bun test" } },
+		]);
+		expect(createInterruptedTurnAbortMessage(clearedBranch)).toMatchObject({
+			role: "assistant",
+			stopReason: "aborted",
+		});
+		expect(hasRestorableTurn(clearedBranch)).toBe(true);
+	});
+
+	it("restores terminated bash jobs only from after the latest /clear reset boundary", () => {
+		const sessionManager = SessionManager.inMemory();
+		const bashAssistant = (id: string): AssistantMessage => ({
+			...pendingAssistant,
+			content: [{ type: "toolCall", id, name: "bash", arguments: { command: "sleep 60" } }],
+		});
+		const runningResult = (toolCallId: string, jobId: string) => ({
+			role: "toolResult" as const,
+			toolCallId,
+			toolName: "bash",
+			content: [{ type: "text" as const, text: "started" }],
+			isError: false,
+			timestamp: Date.now(),
+			details: { async: { type: "bash", jobId, state: "running" } },
+		});
+		sessionManager.appendMessage(bashAssistant("call_old"));
+		sessionManager.appendMessage(runningResult("call_old", "bg_old"));
+		sessionManager.appendResetBoundary();
+
+		const published: string[] = [];
+		const manager = {
+			getJob: () => undefined,
+			publishFailed: (_type: string, _label: string, _error: string, options: { id?: string }) => {
+				published.push(options.id ?? "unknown");
+				return options.id ?? "unknown";
+			},
+		} as unknown as AsyncJobManagerApi;
+
+		restoreTerminatedBashJobs(sessionManager.getBranch(), manager, "owner");
+		expect(published).toEqual([]);
+
+		sessionManager.appendMessage(bashAssistant("call_new"));
+		sessionManager.appendMessage(runningResult("call_new", "bg_new"));
+		restoreTerminatedBashJobs(sessionManager.getBranch(), manager, "owner");
+		expect(published).toEqual(["bg_new"]);
+	});
 
 	it("treats assistant tool calls as pending even when stopReason is not toolUse", () => {
 		const sessionManager = SessionManager.inMemory();

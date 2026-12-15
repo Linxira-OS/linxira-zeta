@@ -201,6 +201,7 @@ import {
 	cfgSessionWarnCost,
 	cfgSessionWorktreeScope,
 } from "./session/settings";
+import { applyModelPresetOverrides } from "./config/model-presets";
 import { cfgDisabledProviders, cfgEnabledModels, cfgModelProviderOrder, cfgModelRoles } from "./config/model-settings";
 import { cfgTaskAgentIdleTtlMs } from "./task/settings";
 import { cfgSkillsIncludeSkills } from "./extensibility/settings";
@@ -2271,6 +2272,17 @@ export async function runRootCommand(
 		}
 
 		const settingsInstance = await settingsPromise;
+		if (parsedArgs.preset) {
+			const result = applyModelPresetOverrides(settingsInstance, parsedArgs.preset);
+			if (result.kind !== "applied") {
+				const reason =
+					result.kind === "missing"
+						? `Unknown model preset "${parsedArgs.preset}".`
+						: `Invalid model preset "${parsedArgs.preset}": ${result.reason}`;
+				process.stderr.write(`${chalk.red(`Error: ${reason}`)}\n`);
+				process.exit(1);
+			}
+		}
 		if (parsedArgs.approvalMode) {
 			// Runtime override (not persisted): every `tools.approvalMode` read downstream
 			// sees this value. The wrapper still honours --auto-approve / --yolo on top of it.

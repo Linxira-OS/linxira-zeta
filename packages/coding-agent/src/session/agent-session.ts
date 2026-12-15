@@ -10958,7 +10958,16 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		let completed: CompletedRewindState | undefined;
 		let pending: { entryId: string; startedAt: string; messageCount: number } | undefined;
 		let messageCount = 0;
-		for (const entry of this.sessionManager.getBranch()) {
+		const branch = this.sessionManager.getBranch();
+		let start = 0;
+		for (let index = branch.length - 1; index >= 0; index--) {
+			if (branch[index]!.type === "reset_boundary") {
+				start = index + 1;
+				break;
+			}
+		}
+		for (let index = start; index < branch.length; index++) {
+			const entry = branch[index]!;
 			if (entry.type === "message") messageCount++;
 			if (isSuccessfulCheckpointEntry(entry)) {
 				completed = undefined;

@@ -1148,6 +1148,92 @@ describe("AgentSession retry fallback", () => {
 		});
 	});
 
+	describe("a 503 vetoed by x-should-retry: false", () => {
+		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const fallbackModel = getBundledModel("anthropic", "claude-opus-4-5");
+
+		/** An agent whose primary fails with a finalized x-should-retry:false 503; other models answer. */
+		function vetoedPrimaryAgent(primary: Model, requestedModels: string[]): Agent {
+			const mock = createMockModel();
+			return new Agent({
+				getApiKey: model => `${model.provider}-test-key`,
+				initialState: { model: primary, systemPrompt: ["Test"], tools: [], messages: [] },
+				streamFn: async (model, context, options) => {
+					requestedModels.push(`${model.provider}/${model.id}`);
+					if (model.provider === primary.provider && model.id === primary.id) {
+						const failure = await AIError.finalize(
+							new AIError.AnthropicApiError(
+								503,
+								"upstream unavailable",
+								new Headers({ "x-should-retry": "false" }),
+							),
+							{
+								api: primary.api,
+								provider: primary.provider,
+								model: primary.id,
+							},
+						);
+						return finalizedErrorStream(model, failure);
+					}
+					mock.push({ content: [`ok:${model.provider}/${model.id}`] });
+					return mock.stream(model, context, options);
+				},
+			});
+		}
+
+		it("walks the fallback chain without replaying the vetoed model", async () => {
+			if (!primaryModel || !fallbackModel) throw new Error("Expected bundled Anthropic models");
+			const requestedModels: string[] = [];
+			const settings = Settings.isolated({
+				"compaction.enabled": false,
+				"retry.baseDelayMs": 5,
+				"retry.maxRetries": 3,
+				"retry.fallbackChains": { default: [`${fallbackModel.provider}/${fallbackModel.id}`] },
+			});
+			settings.setModelRole("default", `${primaryModel.provider}/${primaryModel.id}`);
+			session = new AgentSession({
+				agent: vetoedPrimaryAgent(primaryModel, requestedModels),
+				sessionManager: SessionManager.inMemory(),
+				settings,
+				modelRegistry,
+			});
+
+			await session.prompt("Recover from a vetoed transient failure");
+			await session.waitForIdle();
+
+			expect(requestedModels).toEqual([
+				`${primaryModel.provider}/${primaryModel.id}`,
+				`${fallbackModel.provider}/${fallbackModel.id}`,
+			]);
+			expect(session.model?.id).toBe(fallbackModel.id);
+		});
+
+		it("ends the turn with the provider's message when no fallback is configured", async () => {
+			if (!primaryModel) throw new Error("Expected bundled Anthropic model");
+			const requestedModels: string[] = [];
+			const settings = Settings.isolated({
+				"compaction.enabled": false,
+				"retry.baseDelayMs": 5,
+				"retry.maxRetries": 3,
+			});
+			settings.setModelRole("default", `${primaryModel.provider}/${primaryModel.id}`);
+			session = new AgentSession({
+				agent: vetoedPrimaryAgent(primaryModel, requestedModels),
+				sessionManager: SessionManager.inMemory(),
+				settings,
+				modelRegistry,
+			});
+
+			await session.prompt("Fail without a fallback");
+			await session.waitForIdle();
+
+			expect(requestedModels).toEqual([`${primaryModel.provider}/${primaryModel.id}`]);
+			const last = getLastAssistantMessage(session);
+			expect(last.stopReason).toBe("error");
+			expect(last.errorMessage).toBe("upstream unavailable");
+		});
+	});
+
 	it("never falls back to a model of a provider that settings disable", async () => {
 		// A fallback candidate that availability-filtered resolution misses was
 		// looked up by name in the full catalog, so a chain naming a disabled
@@ -4430,6 +4516,22 @@ describe("AgentSession retry fallback", () => {
 				throw: '429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your organization\'s rate limit of 10,000,000 input tokens per minute (org: test-org, model: claude-sonnet-4-5). Reduce the prompt length or the maximum tokens requested, or try again later."}} retry-after-ms=1',
 			},
 			primaryAttempts: 4,
+		},
+		{
+			// A gateway that already gave up answers 503 with x-should-retry: false.
+			// The transport sends once, so the session must not replay the same
+			// model: it proceeds straight to the fallback chain.
+			name: "a 503 marked x-should-retry: false",
+			failure: () =>
+				AIError.finalize(
+					new AIError.AnthropicApiError(503, "upstream unavailable", new Headers({ "x-should-retry": "false" })),
+					{
+						api: "anthropic-messages",
+						provider: "anthropic",
+						model: "claude-sonnet-4-5",
+					},
+				),
+			primaryAttempts: 1,
 		},
 	])(
 		"reaches the Anthropic fallback after $primaryAttempts attempt(s) on the signing model when it fails with $name",

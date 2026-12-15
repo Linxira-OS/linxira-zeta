@@ -132,6 +132,27 @@ Agent Hub is the human-facing live session view. Adjacent commands and internal 
 
 `/agents` is a separate agent-definition/settings hub, not the live roster. It manages discovered agents, enable/disable state, model overrides, prewalk, and advisor selection.
 
+### Presets, groups, and task contracts
+
+Agent definitions have a stable English slug, a user-visible localized display name, and one or more group memberships. Built-in groups are:
+
+- **普通子代理** (`ordinary`): the ordinary default presets and main-created ordinary or long-lived presets.
+- **Vibe** (`vibe`): a **默认** subgroup with Vibe-specific copies of the ordinary defaults, and an opt-in **增强团队** subgroup.
+- **Team** (`team`): a **默认** subgroup with Team-specific copies of the ordinary defaults, and an opt-in **增强团队** subgroup.
+- **用户自定义** (`user`): user-created groups attached under ordinary, Vibe, or Team; membership is many-to-many.
+
+The ordinary defaults are researcher (`scout`), code reviewer (`reviewer`), security reviewer (`security-reviewer`), fast worker (`sonic`), and generic worker (`task`). Enhanced teams add opt-in capability presets: product manager, designer, architect, engineer, QA/test engineer, technical writer, and data analyst. Enhanced groups are not all active at worker creation; select them only when needed.
+
+Role prompts are English **task contracts** (objective, inputs, allowed tools, deliverable, acceptance criteria, constraints, hand-off); they must not claim an identity such as "you are a senior designer". Chinese labels are UI metadata.
+
+User-created groups are stored in `agent-groups.json` under the user/project Zeta config directories. Built-in groups are immutable. A preset may belong to several groups; the `/agents` sidebar filters by group and shows Chinese labels while retaining the stable slug as secondary metadata.
+
+The `+ New agent` architect flow writes the chosen group into the new definition's frontmatter. A first-level worker owns its own TODO only when its preset sets `owns-todo: true`; nested children do not.
+
+In the `/agents` hub, user groups can be created, renamed, and deleted through the group catalog (built-in groups stay immutable). A group's stable id does not change when its display label is renamed. Membership editing for a preset still happens through its `groups` frontmatter when multiple memberships are needed.
+
+Main agents with an interactive form surface receive the `manage_agent` tool. It drafts a preset (`name`, Chinese `displayName`, English task-contract prompt, tools, optional groups/TODO ownership) or a user group and shows the draft in a confirmation form before writing to project or user configuration. Cancelling writes nothing; headless or worker sessions cannot create persistent presets/groups. See [`manage_agent`](tools/manage-agent.md).
+
 - `/jobs` prints a snapshot of running and recently settled asynchronous tool jobs. It does not replace the per-agent transcript or control view. `/jobs kill <id>|all` cancels running jobs from the command line.
 - `history://<id>` gives the coding agent a concise transcript for a live/parked subagent or a retained on-disk transcript.
 - `agent://<id>` resolves a subagent's saved final output artifact; it is not the live transcript. Before that artifact exists, a registered agent resolves to its status, the `yield` payloads it has submitted so far, and its latest assistant text.

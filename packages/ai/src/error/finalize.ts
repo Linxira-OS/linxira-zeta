@@ -1,8 +1,9 @@
 import type { Api } from "../types";
+import { getHeadersFromError, getShouldRetryFromHeaders } from "../utils/retry-after";
 import { callerAbortReason } from "./abort";
 import type { AbortSourceTracker } from "../utils/abort";
 import type { CapturedHttpErrorResponse, RawHttpRequestDump } from "../utils/http-inspector";
-import { classify, classifyMessage, status } from "./flags";
+import { addFlag, classify, classifyMessage, Flag, is, status } from "./flags";
 import { formatMessage } from "./format";
 
 /** Context a provider catch block hands to {@link finalize}. */
@@ -67,7 +68,7 @@ export async function finalize(error: unknown, opts: FinalizeOptions = {}): Prom
 	const classificationError =
 		errorStatus === undefined && currentStatus !== undefined ? { status: currentStatus, cause: error } : error;
 
-	const id = classifyMessage({
+	let id = classifyMessage({
 		api: opts.api,
 		provider: opts.provider,
 		model: opts.model,
@@ -75,6 +76,16 @@ export async function finalize(error: unknown, opts: FinalizeOptions = {}): Prom
 		errorMessage: message,
 		errorStatus: currentStatus,
 	});
+	// A server/gateway `x-should-retry: false` verdict is terminal for this
+	// request. The transport and provider retry loops already obey it; carry it
+	// on the finalized error as the existing "no same-model replay, walk the
+	// fallback chain" flag so turn recovery does not replay the same model.
+	const retryVetoed =
+		getShouldRetryFromHeaders(getHeadersFromError(error)) === false ||
+		getShouldRetryFromHeaders(opts.capturedErrorResponse?.headers) === false;
+	if (retryVetoed && is(id, Flag.Transient) && !is(id, Flag.UsageLimit)) {
+		id = addFlag(id, Flag.RetriesExhausted);
+	}
 
 	return {
 		id,
