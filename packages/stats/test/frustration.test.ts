@@ -59,6 +59,8 @@ function userMessage(
 		negation: 0,
 		repetition: 0,
 		blame: 0,
+		emphasis: 0,
+		unsupportedScript: 0,
 		...signals,
 		prose,
 		proseHash: hashOf(prose),
@@ -172,7 +174,7 @@ describe("frustration dashboard", () => {
 
 		const stats = await getFrustrationDashboardStats("all");
 
-		expect(stats.overall).toEqual({ messages: 7, judged: 3, annoyed: 6, atAssistant: 2, angry: 1 });
+		expect(stats.overall).toEqual({ messages: 7, judged: 3, unscored: 0, annoyed: 6, atAssistant: 2, angry: 1 });
 		expect(stats.byModel).toHaveLength(1);
 		expect(stats.byModel[0]).toMatchObject({
 			label: "gpt 5.4",
@@ -294,7 +296,7 @@ describe("frustration dashboard", () => {
 			judge: "fake/judge-1",
 		});
 		const stats = await getFrustrationDashboardStats("all");
-		expect(stats.overall).toEqual({ messages: 4, judged: 4, annoyed: 3, atAssistant: 3, angry: 3 });
+		expect(stats.overall).toEqual({ messages: 4, judged: 4, unscored: 0, annoyed: 3, atAssistant: 3, angry: 3 });
 		expect(stats.judgeAvailable).toBe(true);
 		expect(await estimateFrustrationRun("all")).toMatchObject({ available: true, messages: 0 });
 	});
