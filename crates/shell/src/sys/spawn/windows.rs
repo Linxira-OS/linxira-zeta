@@ -91,8 +91,8 @@ use windows_sys::Win32::{
 			STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW, SetEvent, TerminateProcess,
 			UpdateProcThreadAttribute, WaitForMultipleObjects,
 		},
-		UI::WindowsAndMessaging::SW_HIDE,
 	},
+	UI::WindowsAndMessaging::SW_HIDE,
 };
 
 use super::{Dir, Leftover, Sessions, Shared, child_end};
