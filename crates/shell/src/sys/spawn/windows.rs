@@ -1069,7 +1069,7 @@ fn create(
 	// normal show state.
 	if matches!(job.con, JobConsole::Own | JobConsole::Hidden) {
 		si.StartupInfo.dwFlags |= STARTF_USESHOWWINDOW;
-		si.StartupInfo.wShowWindow = SW_HIDE;
+		si.StartupInfo.wShowWindow = SW_HIDE as u16;
 	}
 	si.lpAttributeList = attrs.list();
 	let mut pi = PROCESS_INFORMATION::default();

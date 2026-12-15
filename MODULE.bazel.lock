@@ -491,7 +491,7 @@
           "FILE:@@//crates/edit/Cargo.toml 081adec6d38133459ff6b923d2a798ad5a8526ff6cc1bf2b8cacbbd3e7ad16c9",
           "FILE:@@//crates/natives/Cargo.toml 38c92d2108e7aca1d28235f7f20ff63b91ac19bae84c316a3a802caafd352cc8",
           "FILE:@@//crates/predict/Cargo.toml afa10cb8383c08acde1fbe9c3e6b81c5876e06e57df2fc3b9758d4cace0a2e1c",
-          "FILE:@@//crates/shell/Cargo.toml d2f409f755cdf386d21ed0914e1568bbaa8c5d66443e3635ed396ac520abdec0",
+          "FILE:@@//crates/shell/Cargo.toml 1dc2e8b1e7975fe974fa31ece8fe2a9af35c7322d7a414f2455ea5d1fae85d2f",
           "FILE:@@//crates/vcs/Cargo.toml 38b0adbe56b8dc0b6630187fec4c4735d3bbd3d67de88b44a710869125068014",
           "FILE:@@//crates/voice/Cargo.toml d94c612e4c9905d25edaed40df747a5c41e8a9ae34554898db25c7ba14fd4505",
           "FILE:@@//crates/web/Cargo.toml a5aa06f02ec2e31dfdf0d0fa74ba35b287672e7a2dc52dce5ab726a1a8a15181",
