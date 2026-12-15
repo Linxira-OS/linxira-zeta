@@ -410,10 +410,35 @@ export class AppendOnlyContextManager {
 			const next = normalizedMessages[i];
 			const prev = entries[i];
 			if (next === prev) continue;
-			if (!Bun.deepEquals(prev, next, true)) return i;
+			if (!sameWireMessage(prev, next)) return i;
 		}
 		return bound;
 	}
+}
+
+/**
+ * Compare the provider-visible fields of two messages directly. This avoids
+ * both lossy digests and internal symbol metadata such as message identity,
+ * which never reaches the provider wire and must not break the stable prefix.
+ */
+function sameWireMessage(a: unknown, b: unknown): boolean {
+	if (a === b) return true;
+	return Bun.deepEquals(wireMessageValue(a), wireMessageValue(b), true);
+}
+
+function wireMessageValue(value: unknown): unknown {
+	if (!value || typeof value !== "object") return value;
+	const m = value as Record<string, unknown>;
+	return {
+		r: m.role ?? null,
+		c: m.content ?? null,
+		pp: m.providerPayload ?? null,
+		tc: m.toolCalls ?? m.tool_calls ?? null,
+		tcid: m.toolCallId ?? m.tool_call_id ?? null,
+		tn: m.toolName ?? m.name ?? null,
+		err: m.isError ?? null,
+		id: m.id ?? null,
+	};
 }
 
 // ---------------------------------------------------------------------------
