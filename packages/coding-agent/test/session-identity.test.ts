@@ -52,6 +52,12 @@ async function compactedTwice(tempDir: TempDir): Promise<{
 		segmentIds.push(manager.getSegmentId());
 		files.push(manager.getSessionFile()!);
 	}
+	// Canonical listing order is mtime-derived. Keep the three rapid writes
+	// deterministic when the filesystem's timestamp resolution is coarse.
+	files.forEach((file, index) => {
+		const when = new Date(1_700_000_000_000 + index * 1_000);
+		fs.utimesSync(file, when, when);
+	});
 	return { manager, canonicalId, segmentIds, files };
 }
 
