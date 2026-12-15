@@ -22,6 +22,7 @@ function createContext(cwd: string, phases: TodoPhase[]): InteractiveModeContext
 			getCwd: () => cwd,
 		},
 		setTodos: vi.fn(),
+		archiveTodoHud: vi.fn(),
 		showError: vi.fn(),
 		showStatus: vi.fn(),
 		showWarning: vi.fn(),
@@ -194,6 +195,22 @@ describe("TodoCommandController", () => {
 		await controller.handleTodoCommand("rm Auth");
 
 		expect(reminderTextFrom(ctx)).toMatch(/Do NOT re-add them/i);
+	});
+
+	it("archives the HUD without mutating the todo list", async () => {
+		tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "omp-todo-archive-"));
+		const phases: TodoPhase[] = [
+			{ name: "Foundation", tasks: [{ content: "Scaffold crate", status: "in_progress" }] },
+		];
+		const ctx = createContext(tempRoot, phases);
+		const controller = new TodoCommandController(ctx);
+
+		await controller.handleTodoCommand("archive");
+
+		expect(ctx.archiveTodoHud).toHaveBeenCalledTimes(1);
+		expect(ctx.setTodos).not.toHaveBeenCalled();
+		expect(ctx.agent.appendMessage).not.toHaveBeenCalled();
+		expect(ctx.showStatus).toHaveBeenCalledWith("Archived the current todo HUD; transcript history is unchanged.");
 	});
 
 	it("keeps status-mutation reminders neutral (no do-not-recreate directive)", async () => {

@@ -983,6 +983,8 @@ export interface InteractiveModeContext {
 	reloadTodos(source?: AgentViewSession): Promise<void>;
 	toggleTodoExpansion(): void;
 	setTodoExpanded(expanded: boolean): void;
+	/** Hide the current todo HUD as archived; transcript history stays intact. */
+	archiveTodoHud(): void;
 	// Command handling
 	handleExportCommand(text: string): Promise<void>;
 	handleTraceCommand(): Promise<void>;

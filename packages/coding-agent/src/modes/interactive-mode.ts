@@ -9317,6 +9317,21 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#renderTodoList();
 	}
 
+	archiveTodoHud(): void {
+		const owner = this.#todoPhasesOwner ?? this.viewSession;
+		const data = createTodoHudStateData(owner.sessionManager.getBranch(), this.todoPhases, "dismissed");
+		this.#cancelTodoAutoClearTimer();
+		this.#todoHudHidden = true;
+		if (data) {
+			try {
+				owner.sessionManager.appendCustomEntry(TODO_HUD_STATE_CUSTOM_TYPE, data);
+			} catch (error) {
+				logger.warn("Failed to persist TODO HUD archive", { error });
+			}
+		}
+		this.#renderTodoList();
+	}
+
 	setTodos(todos: TodoItem[] | TodoPhase[], owner: AgentViewSession = this.viewSession): void {
 		if (todos.length > 0 && "tasks" in todos[0]) {
 			this.todoPhases = todos as TodoPhase[];
