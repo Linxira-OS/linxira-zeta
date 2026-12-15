@@ -1,13 +1,11 @@
 ## [Unreleased]
 
+## [1.5.31] - 2026-12-15
+
 ### Fixed
 
 - `x-should-retry: false` responses skip same-model retries and proceed directly to the fallback chain.
 - MCP tool schemas with a parameter named `properties` are preserved through Codex schema adaptation.
-
-## [1.5.30] - 2026-12-14
-
-- Version follows the Zeta 1.5.30 release; no package-specific user-facing change.
 
 ## [19.3.0] - 2026-11-28
 
@@ -110,6 +108,10 @@
 - Classified zero-output Devin `invalid_argument` trailers as context overflow when the serialized message history is already large, routing cumulative tool-output payload failures through context maintenance—including artifact-backed shake rescue—instead of retrying the same rejected history.
 
 Older entries are archived in [packages/ai/CHANGELOG.md@de21c0ac454b](https://github.com/Linxira-OS/linxira-zeta/blob/de21c0ac454b1a66d8dfff32b0ed4751a08f809b/packages/ai/CHANGELOG.md).
+
+## [1.5.30] - 2026-12-14
+
+- Version follows the Zeta 1.5.30 release; no package-specific user-facing change.
 
 ## [1.5.29] - 2026-12-14
 

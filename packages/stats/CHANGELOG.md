@@ -1,10 +1,8 @@
 ## [Unreleased]
 
+## [1.5.31] - 2026-12-15
+
 - Restored tool-approval indexing and reset-fork deduplication in stats sync after the OMP 19.3 merge regression.
-
-## [1.5.30] - 2026-12-14
-
-- Version follows the Zeta 1.5.30 release; no package-specific user-facing change.
 
 ## [19.3.0] - 2026-11-28
 
@@ -50,6 +48,10 @@
 ### Changed
 
 - Version 1.5.18 lockstep release; no package-specific source change.
+
+## [1.5.30] - 2026-12-14
+
+- Version follows the Zeta 1.5.30 release; no package-specific user-facing change.
 
 ## [1.5.29] - 2026-12-14
 

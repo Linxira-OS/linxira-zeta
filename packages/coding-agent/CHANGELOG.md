@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.31] - 2026-12-15
+
 ### Added
 
 - Agent presets now have user-visible Chinese display labels and reusable capability groups: ordinary defaults, Vibe/Team default copies, opt-in enhanced teams, and user-created groups. Role prompts are English task contracts rather than identity claims.
@@ -12,24 +14,6 @@
 - `--preset` now applies the saved model preset at launch instead of being a no-op.
 - Added optional `wait.watchdog` wakeups for quiet or completed caller-owned wait work.
 - OMP v19.6.0/v19.6.1 fixes: retry-veto fallback, binary Bash output handling, append-only context sync, MCP `properties` schema preservation, `/clear` reset boundaries, and long-session fork/resume staging/reload reductions.
-
-## [1.5.30] - 2026-12-14
-
-### Added
-
-- A conversation now has an immutable canonical id shared by every compaction or contested-file segment; resume, attach, listings and aliases resolve historical segment ids to the live file (ADR-0142).
-
-### Changed
-
-- Team Git rows show compact staged/unstaged/untracked markers beside the checkout kind and branch; base repositories remain read-only and worktrees actionable.
-- The start card now presents the update line as an interactive row: hovering paints a quiet band and clicking installs the offered version through the existing auto-update worker; without an offer it stays a static version label.
-- Computer use asks once after it is enabled whether the user wants the optional DeepSeek Harness CUA MCP or upstream Cua Driver MCP; native remains the default and nothing is installed or switched automatically.
-- The model catalog recognizes DeepSeek V4.1 Flash 1214 dated checkpoints on Factory Droid, Cline Pass, Cursor, OpenCode Go, and CommandCode; DeepSeek's first-party API continues to use `deepseek-flash`.
-
-### Fixed
-
-- Hosted embedded shells on Windows no longer create a visible console when launched from a GUI-hosted backend.
-- Resuming a compacted v4 conversation now probes the file/segment lease instead of the canonical conversation id, so a valid local resume is not falsely rejected as another zetacode process.
 
 ## [19.3.0] - 2026-11-28
 
@@ -189,6 +173,24 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.30] - 2026-12-14
+
+### Added
+
+- A conversation now has an immutable canonical id shared by every compaction or contested-file segment; resume, attach, listings and aliases resolve historical segment ids to the live file (ADR-0142).
+
+### Changed
+
+- Team Git rows show compact staged/unstaged/untracked markers beside the checkout kind and branch; base repositories remain read-only and worktrees actionable.
+- The start card now presents the update line as an interactive row: hovering paints a quiet band and clicking installs the offered version through the existing auto-update worker; without an offer it stays a static version label.
+- Computer use asks once after it is enabled whether the user wants the optional DeepSeek Harness CUA MCP or upstream Cua Driver MCP; native remains the default and nothing is installed or switched automatically.
+- The model catalog recognizes DeepSeek V4.1 Flash 1214 dated checkpoints on Factory Droid, Cline Pass, Cursor, OpenCode Go, and CommandCode; DeepSeek's first-party API continues to use `deepseek-flash`.
+
+### Fixed
+
+- Hosted embedded shells on Windows no longer create a visible console when launched from a GUI-hosted backend.
+- Resuming a compacted v4 conversation now probes the file/segment lease instead of the canonical conversation id, so a valid local resume is not falsely rejected as another zetacode process.
 
 ## [1.5.29] - 2026-12-14
 
