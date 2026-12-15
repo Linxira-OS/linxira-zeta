@@ -31,13 +31,14 @@ func main() {
 	dist := flag.String("dist", "", "Terminal build directory containing frontend/ and bin/ (default: <exe>/dist)")
 	profile := flag.String("profile", "", "profile directory (default: the per-user zeta-terminal directory)")
 	smoke := flag.Bool("smoke-test", false, "check renderer startup in a hidden window and exit")
+	nativeTitlebar := flag.Bool("native-titlebar", false, "let the page fill the window while MyGo keeps native window controls")
 	flag.Parse()
-	if err := run(*dist, *profile, *smoke); err != nil {
+	if err := run(*dist, *profile, *smoke, *nativeTitlebar); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(dist, profile string, smoke bool) error {
+func run(dist, profile string, smoke, nativeTitlebar bool) error {
 	if dist == "" {
 		dist = defaultDist()
 	}
@@ -128,13 +129,18 @@ func run(dist, profile string, smoke bool) error {
 	var loadErr error
 	var smokeResult <-chan error
 	mygo.App.WhenReady(func() {
-		w := mygo.NewWindow(mygo.WindowOptions{
+		windowOptions := mygo.WindowOptions{
 			Title: "Zeta Terminal", Width: 1180, Height: 780, Hidden: true,
 			Page: mygo.PageOptions{
 				TrustedOrigins: []string{bridge.origin}, DevTools: mygo.DevToolsDisabled,
 				PreloadScript: "const __zetaTrial = " + string(config) + ";\n" + preloadScript,
 			},
-		})
+		}
+		if nativeTitlebar {
+			windowOptions.TitleBarStyle = mygo.TitleBarHidden
+			windowOptions.TitleBarHeight = 33
+		}
+		w := mygo.NewWindow(windowOptions)
 		p := w.Page()
 		p.SetPermissionHandler(func(mygo.PermissionRequest) bool { return false })
 		p.OnWillDownload(func(e *mygo.DownloadEvent) { e.PreventDefault() })

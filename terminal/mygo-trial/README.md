@@ -21,7 +21,9 @@ The normal onboarding is still interactive. Do not point the trial at a live
 Terminal profile.
 
 Add `-smoke-test` to check React startup and the `wavesrv` WebSocket without
-showing the window. `go test .` checks the bridge and profile boundary. Set
+showing the window. Add `-native-titlebar` to use MyGo's hidden title bar with
+native window controls over the existing tab bar; the tab bar reserves the
+`--mygo-titlebar-inset-*` area and keeps its drag region. `go test .` checks the bridge and profile boundary. Set
 `ZETA_MYGO_TEST_DIST` to the build and `ZETA_MYGO_TEST_TMPDIR` to a short scratch
 path to also check that `wavesrv` restores the same client, window, and tab.
 Set `ZETA_MYGO_TEST_SHELL` to an absolute path to PowerShell 7 (`pwsh.exe`)
