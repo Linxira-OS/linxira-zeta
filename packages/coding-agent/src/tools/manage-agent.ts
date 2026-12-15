@@ -147,7 +147,8 @@ export class ManageAgentTool implements AgentTool<typeof manageAgentSchema, Mana
 
 	static createIf(session: ToolSession): ManageAgentTool | null {
 		if ((session.taskDepth ?? 0) > 0) return null;
-		if (!session.hasUI || session.canPromptUser === false) return null;
+		if (!session.hasUI && session.tanFork !== true) return null;
+		if (session.canPromptUser === false && session.tanFork !== true) return null;
 		return new ManageAgentTool(session);
 	}
 
