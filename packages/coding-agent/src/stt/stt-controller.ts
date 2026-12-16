@@ -48,8 +48,21 @@ interface CaptureHandle {
 
 type CaptureFactory = (onAudio: (error: Error | null, samples: Float32Array) => void) => CaptureHandle;
 
-interface SttRegistry extends ModelBrowserRegistry {
+export interface SttRegistry extends ModelBrowserRegistry {
 	resolver(model: Model<Api>, sessionId?: string): ApiKeyResolver;
+}
+
+/** Resolve the dictation role candidate, honoring offline provider restrictions. */
+export function resolveDictationCandidate(
+	settingsInstance: Settings,
+	registry: SttRegistry | undefined,
+	getSessionProvider?: () => string | undefined,
+): RoleChainCandidate | undefined {
+	if (!registry) return undefined;
+	const pool = roleCandidatePool("dictation", settingsInstance, registry);
+	return resolveRoleChain("dictation", settingsInstance, pool).find(
+		candidate => !cfgOffline.get(settingsInstance) || candidate.model.provider === getSessionProvider?.(),
+	);
 }
 
 export interface STTControllerDependencies {
@@ -168,11 +181,7 @@ export class STTController {
 	}
 
 	#resolveCandidate(): RoleChainCandidate | undefined {
-		if (!this.#registry) return undefined;
-		const pool = roleCandidatePool("dictation", this.#settings, this.#registry);
-		return resolveRoleChain("dictation", this.#settings, pool).find(
-			candidate => !cfgOffline.get(this.#settings) || candidate.model.provider === this.#getSessionProvider?.(),
-		);
+		return resolveDictationCandidate(this.#settings, this.#registry, this.#getSessionProvider);
 	}
 
 	#resolveModelKey(model = this.#resolveCandidate()?.model): SttModelKey {

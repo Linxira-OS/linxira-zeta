@@ -18,6 +18,7 @@ import { HelpViewModel } from "@/view/helpview/helpview";
 import { TermViewModel } from "@/view/term/term-model";
 import { WebViewModel } from "@/view/webview/webview";
 import { TspViewModel } from "@/view/tspview/tsp-view";
+import { PaneViewModel } from "@/app/view/pane/pane";
 
 const BlockRegistry: Map<string, ViewModelClass> = new Map();
 BlockRegistry.set("term", TermViewModel);
@@ -33,6 +34,7 @@ BlockRegistry.set("launcher", LauncherViewModel);
 BlockRegistry.set("tsunami", TsunamiViewModel);
 BlockRegistry.set("waveconfig", WaveConfigViewModel);
 BlockRegistry.set("processviewer", ProcessViewerViewModel);
+BlockRegistry.set("pane", PaneViewModel);
 
 function makeDefaultViewModel(viewType: string): ViewModel {
 	const viewModel: ViewModel = {

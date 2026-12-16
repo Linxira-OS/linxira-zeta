@@ -625,10 +625,16 @@ function sanitizeOpenAIResponsesHistoryItemForReplay(
 	if (item.type === "reasoning") {
 		return sanitizeOpenAIResponsesReasoningItemForReplay(item, preserveReasoningItemIds);
 	}
-	const sanitizedItem = stripOpenAIResponsesInternalMetadataForReplay(
-		item,
-		item.type === "computer_call" && typeof item.id === "string" ? "copy" : "drop-id",
-	);
+	const metadataMode =
+		item.type === "computer_call" && typeof item.id === "string"
+			? "copy"
+			: item.type === "video_metadata_call" ||
+				  item.type === "video_read_call" ||
+				  item.type === "video_metadata_call_output" ||
+				  item.type === "video_read_call_output"
+				? "preserve"
+				: "drop-id";
+	const sanitizedItem = stripOpenAIResponsesInternalMetadataForReplay(item, metadataMode);
 	if (item.type === "function_call") sanitizedItem.arguments = replayFunctionCallArguments(item);
 
 	return clampReplayItemImageDetail(

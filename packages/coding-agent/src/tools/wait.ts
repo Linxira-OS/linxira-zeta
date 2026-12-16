@@ -15,6 +15,7 @@ import waitIdleForkTemplate from "../prompts/tools/wait-idle-fork.md" with { typ
 import type { ToolSession } from ".";
 import type { AsyncJob, AsyncJobManagerApi } from "../async/job-manager";
 import { buildJobResult, describeEvictedJob, settledJobIds, snapshotJobs, undeliveredJobs } from "../async/job-control";
+import { collectElapsedTails, type ElapsedTails, type WaitTailOffsets } from "../async/wait-output";
 import { hasLiveOwnedService, listServicesTolerant, waitForOwnedServiceCompletion } from "../launch/services";
 import { USER_AWAIT_ID } from "../registry/agent-awaits";
 import type { AgentRegistryApi } from "../registry/agent-registry";
@@ -335,6 +336,8 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 	#description = "";
 	/** Key of the wait settings {@link #description} was rendered for. */
 	#descriptionKey = "";
+	/** Unread output offsets of running background jobs across elapsed waits. */
+	readonly #tailOffsets: WaitTailOffsets = new Map();
 
 	constructor(private readonly session: ToolSession) {
 		this.#endTurn = session.tuiTranscript === true;
@@ -589,6 +592,7 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 		}
 		let progressTimer: NodeJS.Timeout | undefined;
 		let watching = true;
+		let elapsedTails: ElapsedTails | undefined;
 		let wake: "job" | "message" | "service" | "unanswerable" | "timeout" | "watchdog" | "abort";
 		try {
 			if (onUpdate && manager && jobs.length > 0) {
@@ -643,6 +647,12 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 					if (pending || quiet) wake = "watchdog";
 				}
 			}
+			if (wake === "timeout" && manager) {
+				const current = jobs.map(job => manager.getJob(job.id) ?? job);
+				if (current.length > 0 && current.every(job => job.status === "running")) {
+					elapsedTails = collectElapsedTails(current, this.#tailOffsets);
+				}
+			}
 		} finally {
 			clearTimeout(timer);
 			clearTimeout(watchdogTimer);
@@ -677,6 +687,7 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 				const result = buildJobResult(this.session, manager, "wait", [...pending, ...jobs], [], [], {
 					startedAtMs,
 					settledAtEntry,
+					elapsedTails: wake === "timeout" ? elapsedTails : undefined,
 				});
 				if (wake === "watchdog") {
 					const finished = result.details?.jobs?.some(job => job.status !== "running") ?? false;
@@ -691,7 +702,17 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 					const report = result.content.find(block => block.type === "text")?.text ?? "";
 					const blocking = this.#blockedOnIdleCaller(messaging, jobs, serviceRunning);
 					const text = `${report}\n\n${elapsedReport("No job finished", span, this.#endTurn, blocking)}`;
-					return this.#elapsed({ ...result, content: [{ type: "text", text }] }, span.ms, streak);
+					const hasNewOutput =
+						elapsedTails !== undefined && [...elapsedTails.values()].some(tail => tail.block !== undefined);
+					return this.#elapsed(
+						{
+							...result,
+							...(hasNewOutput ? { useless: false } : {}),
+							content: [{ type: "text", text }],
+						},
+						span.ms,
+						streak,
+					);
 				}
 				// A finished service is news even while every watched job still runs.
 				if (wake !== "service") return result;

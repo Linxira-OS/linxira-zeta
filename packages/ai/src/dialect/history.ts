@@ -64,6 +64,8 @@ function encodeToolResults(results: readonly ToolResultMessage[], definition: Di
 		for (const block of result.content) {
 			if (block.type === "text") text += block.text;
 			else if (block.type === "image") images.push(block);
+			else if (block.type === "audio") text += "[audio omitted: dialect has no native audio channel]";
+			else if (block.type === "video") text += "[video omitted: dialect has no native video channel]";
 		}
 		dialectResults.push({
 			id: result.toolCallId,

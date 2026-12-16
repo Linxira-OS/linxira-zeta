@@ -429,6 +429,13 @@ ON CONFLICT(prompt) DO UPDATE SET
 		}
 		if (!reopened) this.#reopenAfterFailedRepair();
 		if (backupPath) this.#salvage(backupPath);
+		// A quick_check can pass while the created_at index is stale; rebuild
+		// table indexes before retrying so the next prompt update cannot fail.
+		try {
+			this.#db.run("REINDEX");
+		} catch (error) {
+			logger.warn("HistoryStorage repair could not reindex", { error: String(error) });
+		}
 
 		try {
 			this.#insertBatch(rows);

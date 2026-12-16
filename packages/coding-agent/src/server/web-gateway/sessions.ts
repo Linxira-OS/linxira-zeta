@@ -967,6 +967,8 @@ export async function handleGetSession(req: Request, sessionId: string): Promise
 			leafId,
 			tree,
 			context,
+			usageStatistics: sm.getUsageStatistics(),
+			usageBase: sm.getSegmentUsageBase(),
 		});
 		if (live === undefined) {
 			// Stat after the read: a write that landed mid-read then fails the

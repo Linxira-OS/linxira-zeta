@@ -226,6 +226,18 @@ export interface ChatCompletionContentPartInputAudio {
 	prompt_cache_breakpoint?: { mode: "explicit" };
 }
 
+/**
+ * Video content part accepted by OpenAI-compatible multimodal providers such as
+ * Moonshot/Kimi (`video_url.url` is a base64 data URL or `ms://<file-id>`).
+ */
+export interface ChatCompletionContentPartVideo {
+	video_url: { url: string };
+	/** Always `video_url`. */
+	type: "video_url";
+	/** Explicit prompt-cache breakpoint when the provider supports it. */
+	prompt_cache_breakpoint?: { mode: "explicit" };
+}
+
 /** SDK `ChatCompletionContentPartInputAudio.InputAudio`. */
 export interface ChatCompletionContentPartInputAudioInputAudio {
 	/** Base64 encoded audio data. */
@@ -268,6 +280,7 @@ export type ChatCompletionContentPart =
 	| ChatCompletionContentPartText
 	| ChatCompletionContentPartImage
 	| ChatCompletionContentPartInputAudio
+	| ChatCompletionContentPartVideo
 	| ChatCompletionContentPartFile;
 
 // ─── Tool calls ──────────────────────────────────────────────────────────────

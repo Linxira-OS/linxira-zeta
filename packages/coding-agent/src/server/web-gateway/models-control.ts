@@ -138,7 +138,7 @@ export interface ModelControlSectionModel extends ModelControlModelRef {
 
 export interface ModelControlKindSection {
 	readonly kind: ControlModelKind;
-	/** True for tts/stt/video: reported, not advertised as available. */
+	/** True when this release suppresses the kind; all catalog modalities are currently exposed. */
 	readonly paused: boolean;
 	readonly models: readonly ModelControlSectionModel[];
 	/** This kind's own chain map (`fallbackScopes.<kind>`); never borrowed from retry/default. */

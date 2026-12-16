@@ -5,7 +5,7 @@
  * `behavior.ts`, `resolve.ts`) exposes to consumers.
  */
 import type { Effort } from "../effort";
-import type { Api, KindApiKind, ThinkingControlMode, TokenCost } from "../types";
+import type { Api, KindApiKind, SpeechFormat, ThinkingControlMode, TokenCost } from "../types";
 import type { RevisionOp } from "./revision";
 
 /** Class-membership matcher kinds, most to least specific. */
@@ -701,9 +701,13 @@ export interface CompiledSeedModel {
 	provider: string;
 	baseUrl: string;
 	reasoning: boolean;
-	input: ("text" | "image")[];
+	input: ("text" | "image" | "audio" | "video")[];
 	/** Wire model id sent upstream when it differs from the row id (`request-model-id`). */
 	requestModelId?: string;
+	/** Default speech voice for a `tts` seed row. */
+	voice?: string;
+	/** Audio containers a speech seed row can return; absent means any. */
+	speechFormats?: SpeechFormat[];
 	supportsTools?: boolean;
 	cost: TokenCost;
 	contextWindow: number | null;

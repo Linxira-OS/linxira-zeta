@@ -49,6 +49,7 @@ type SettingsType struct {
 	AppDisableCtrlShiftDisplay    bool   `json:"app:disablectrlshiftdisplay,omitempty"`
 	AppFocusFollowsCursor         string `json:"app:focusfollowscursor,omitempty" jsonschema:"enum=off,enum=on,enum=term"`
 	AppTabBar                     string `json:"app:tabbar,omitempty" jsonschema:"enum=top,enum=left"`
+	AppLanguage                   string `json:"app:language,omitempty" jsonschema:"enum=en,enum=zh-CN"`
 	AgentRenderer                 string `json:"agent:renderer,omitempty" jsonschema:"enum=tsp,enum=tui"`
 
 	FeatureWaveAppBuilder bool `json:"feature:waveappbuilder,omitempty"`
@@ -517,6 +518,29 @@ func readConfigPart(partName string, simpleMerge bool) (waveobj.MetaMapType, []C
 	rtn := defaultConfigs
 	allErrs := append(cerrs, cerrs1...)
 	return mergeMetaMap(rtn, homeConfigs, simpleMerge), allErrs
+}
+
+// SettingsAgentLanguageTag maps the global terminal locale to the short
+// language tag accepted by the ACP agent's language config option.
+func SettingsAgentLanguageTag(locale string) string {
+	switch locale {
+	case "zh-CN":
+		return "zh"
+	case "en":
+		return "en"
+	default:
+		return ""
+	}
+}
+
+// AgentLanguageTag returns the configured global agent language tag, or an
+// empty string when the user has not chosen one.
+func AgentLanguageTag() string {
+	watcher := GetWatcher()
+	if watcher == nil {
+		return ""
+	}
+	return SettingsAgentLanguageTag(watcher.GetFullConfig().Settings.AppLanguage)
 }
 
 // this function should only be called by the wconfig code.

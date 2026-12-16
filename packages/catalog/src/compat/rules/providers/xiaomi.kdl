@@ -4,6 +4,21 @@ provider "xiaomi" {
 	default-model "mimo-v2.6-flash"
 	env "XIAOMI_API_KEY"
 	discovery label="Xiaomi"
+	kind-apis {
+		stt "openai-chat-audio"
+	}
+	seed api="openai-chat-audio" base-url="https://api.xiaomimimo.com/v1" bundle="always" {
+		model "mimo-v2.5-asr" name="MiMo-V2.5 ASR" {
+			reasoning #false
+			input "text"
+			cost input=0 output=0 cache-read=0 cache-write=0
+			limits
+			supports-tools #false
+		}
+	}
+	models "mimo-v2.5-asr" {
+		kind "stt"
+	}
 
 	class "mimo" {
 		family "v2" {

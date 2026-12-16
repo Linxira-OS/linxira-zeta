@@ -180,7 +180,8 @@ function paintBars(props: TspChartProps, theme: Theme, width: number): string[] 
 		let out = "";
 		for (let i = 0; i < series.length; i++) {
 			const fill = Math.min(8, Math.max(0, eighths[i]! - floor));
-			if (fill === 0) out += markRows.has(row) ? theme.fg("muted", "┄") : " ";
+			if (fill === 0)
+				out += markRows.has(row) ? theme.fg("muted", theme.symbols.symbol("boxDotted.horizontal") || "┄") : " ";
 			else out += colorize(theme, props, series[i]!.tone, SPARK_LEVELS[fill - 1]!);
 		}
 		rows.push(out);

@@ -126,10 +126,13 @@ function toModelName(value: unknown, fallback: string): string {
 	return trimmed.length > 0 ? trimmed : fallback;
 }
 
-function toInputCapabilities(value: unknown): ("text" | "image")[] {
+function toInputCapabilities(value: unknown): ("text" | "image" | "audio" | "video")[] {
 	if (!Array.isArray(value)) {
 		return ["text"];
 	}
+	// Upstream `input_modalities` reflect the model card, not Zeta's wire
+	// support. Native audio/video stay provider-rule-owned until that adapter
+	// encodes them; rules can still add them via `input-modalities`.
 	const supportsImage = value.some(item => item === "image");
 	return supportsImage ? ["text", "image"] : ["text"];
 }
@@ -735,7 +738,7 @@ interface OllamaResolvedMetadata {
 	maxTokens: number;
 	capabilities?: string[];
 	reasoning?: boolean;
-	input?: ("text" | "image")[];
+	input?: ("text" | "image" | "audio" | "video")[];
 }
 
 interface OllamaShowMetadata {
@@ -743,7 +746,7 @@ interface OllamaShowMetadata {
 	maxTokens?: number;
 	capabilities?: string[];
 	reasoning?: boolean;
-	input?: ("text" | "image")[];
+	input?: ("text" | "image" | "audio" | "video")[];
 }
 
 function getOllamaContextWindow(modelInfo: Record<string, unknown> | undefined): number | undefined {
@@ -1931,7 +1934,7 @@ function mapCoralbricksModel(
 			compat = { ...compat, reasoningDisableMode: "none-effort" };
 		}
 	}
-	const input: ("text" | "image")[] =
+	const input: ("text" | "image" | "audio" | "video")[] =
 		entry.supports_image_input === true
 			? ["text", "image"]
 			: entry.supports_image_input === false
@@ -2879,7 +2882,7 @@ interface ClinePassLiveCatalogEntry {
 	maxTokens?: number;
 	cost?: ModelSpec<"openai-completions">["cost"];
 	reasoning?: boolean;
-	input?: ("text" | "image")[];
+	input?: ("text" | "image" | "audio" | "video")[];
 }
 
 interface ClinePassLiveCatalog {
@@ -3774,7 +3777,7 @@ export function fetchOpenRouterChatModels(
 				: [];
 			const thinking = mapOpenRouterThinking(entry, baseModel);
 			const architecture = isRecord(entry.architecture) ? entry.architecture : undefined;
-			const input: ("text" | "image")[] = Array.isArray(architecture?.input_modalities)
+			const input: ("text" | "image" | "audio" | "video")[] = Array.isArray(architecture?.input_modalities)
 				? toInputCapabilities(architecture.input_modalities)
 				: String(architecture?.modality ?? "").includes("image")
 					? ["text", "image"]
@@ -4470,7 +4473,7 @@ export function kimiCodeModelManagerOptions(
 
 /** Native LM Studio metadata keyed by model id from `/api/v0/models` and `/api/v1/models`. */
 export interface LmStudioNativeModelMetadata {
-	input: ("text" | "image")[];
+	input: ("text" | "image" | "audio" | "video")[];
 	contextWindow?: number;
 	/**
 	 * LM Studio reports a decision model (`type: "decision"`): it answers typed
@@ -4504,7 +4507,7 @@ function getLmStudioModelType(entry: Record<string, unknown>): string {
 	return typeof entry.type === "string" ? entry.type.toLowerCase() : "";
 }
 
-function getLmStudioNativeInput(entry: Record<string, unknown>): ("text" | "image")[] {
+function getLmStudioNativeInput(entry: Record<string, unknown>): ("text" | "image" | "audio" | "video")[] {
 	const modelType = getLmStudioModelType(entry);
 	// A decision model stays `type: "decision"` when it reads images; LM Studio
 	// says so through `has_vision_adapter` instead.
@@ -5901,6 +5904,47 @@ const XIAOMI_TOKEN_PLAN_FALLBACK_BASE_URLS = [
 	XIAOMI_TOKEN_PLAN_BASE_URLS.ams,
 	XIAOMI_TOKEN_PLAN_BASE_URLS.cn,
 ];
+
+/** MiniMax `/v1/models` lists chat models only; media rows come from KDL seeds merged into the static set. */
+export function minimaxModelManagerOptions(config?: {
+	apiKey?: string;
+	baseUrl?: string;
+	fetch?: FetchImpl;
+}): ModelManagerOptions<Api> {
+	const apiKey = config?.apiKey;
+	const chatBaseUrl = normalizeAnthropicBaseUrl(config?.baseUrl, "https://api.minimax.io/anthropic");
+	const discoveryRoot = chatBaseUrl.endsWith("/anthropic")
+		? chatBaseUrl.slice(0, -"/anthropic".length)
+		: chatBaseUrl.replace(/\/v1$/, "");
+	const bundled = getBundledModels("minimax");
+	const bundledIds = new Set(bundled.map(model => model.id));
+	const staticModels = [...bundled, ...seedModels("minimax").filter(seed => !bundledIds.has(seed.id))];
+	const references = createBundledReferenceMap<"anthropic-messages">(
+		"minimax" as Parameters<typeof getBundledModels>[0],
+	);
+	return {
+		providerId: "minimax",
+		staticModels,
+		...(apiKey
+			? {
+					fetchDynamicModels: async () => {
+						const discovered = await fetchOpenAICompatibleModels({
+							api: "anthropic-messages",
+							provider: "minimax",
+							baseUrl: `${discoveryRoot}/v1`,
+							apiKey,
+							mapModel: (entry, defaults) => {
+								const model = mapWithBundledReference(entry, defaults, references.get(defaults.id));
+								return { ...model, baseUrl: chatBaseUrl, api: "anthropic-messages" };
+							},
+							fetch: config?.fetch,
+						});
+						return appendUnbundledSeedModels("minimax", discovered);
+					},
+				}
+			: {}),
+	};
+}
 
 /** Builds a Xiaomi model manager, preserving Token Plan region provider ids during discovery. */
 export function xiaomiModelManagerOptions(

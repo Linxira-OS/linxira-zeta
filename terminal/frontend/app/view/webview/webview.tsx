@@ -16,13 +16,14 @@ import {
 import { MockBoundary } from "@/app/waveenv/mockboundary";
 import { useWaveEnv } from "@/app/waveenv/waveenv";
 import { t, useI18n } from "../../../i18n";
-import { getApi, openLink } from "@/store/global";
+import { atoms, getApi, openLink } from "@/store/global";
 import { adaptFromReactOrNativeKeyEvent, checkKeyPressed } from "@/util/keyutil";
-import { fireAndForget, useAtomValueSafe } from "@/util/util";
+import { fireAndForget, makeIconClass, useAtomValueSafe } from "@/util/util";
 import clsx from "clsx";
 import type { WebviewTag } from "electron";
 import { Atom, PrimitiveAtom, atom, useAtomValue, useSetAtom } from "jotai";
-import { Fragment, createRef, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, createRef, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { SurfaceVisibilityContext } from "@/app/store/surface-visibility";
 import "./webview.scss";
 import type { WebViewEnv } from "./webviewenv";
 import { BrowserTabsModel, isAutomationTab, type BrowserTab, type BrowserTabAddOptions } from "./browser-tabs";
@@ -73,6 +74,15 @@ export type WebTabResult = {
     tabs?: WebTabInfo[];
     activeTabId?: string;
 };
+
+function mygoSurfaceId(blockId: string, tabId: string): string {
+    return `web:${blockId}:${tabId}`;
+}
+
+function mygoTabIdFromSurface(blockId: string, surfaceId: string): string | null {
+    const prefix = `web:${blockId}:`;
+    return surfaceId.startsWith(prefix) ? surfaceId.substring(prefix.length) : null;
+}
 
 let webviewPreloadUrl = null;
 
@@ -400,7 +410,36 @@ export class WebViewModel implements ViewModel {
     }
 
     get viewComponent(): ViewComponent {
-        return getApi()?.isMyGoHost?.() ? ManagedWebView : WebView;
+        const api = getApi();
+        if (api?.isMyGoHost?.()) {
+            return api.updateBrowserSurface ? MyGoWebView : ManagedWebView;
+        }
+        return WebView;
+    }
+
+    isMyGoSurfaceHost(): boolean {
+        const api = getApi();
+        return Boolean(api?.isMyGoHost?.() && api?.updateBrowserSurface);
+    }
+
+    activeMyGoSurfaceId(): string | null {
+        const tab = this.browserTabs.activeTab;
+        return tab ? mygoSurfaceId(this.blockId, tab.id) : null;
+    }
+
+    private sendMyGoCommand(command: string) {
+        const surfaceId = this.activeMyGoSurfaceId();
+        const api = getApi();
+        if (!surfaceId || !api?.browserCommand) return;
+        fireAndForget(() => api.browserCommand(surfaceId, command).catch((error) => console.error("browser command", error)));
+    }
+
+    focusMyGoSurface(): boolean {
+        const surfaceId = this.activeMyGoSurfaceId();
+        const api = getApi();
+        if (!surfaceId || !api?.focusBrowserSurface) return false;
+        fireAndForget(() => api.focusBrowserSurface(surfaceId).catch((error) => console.error("focus browser surface", error)));
+        return true;
     }
 
     /**
@@ -408,6 +447,9 @@ export class WebViewModel implements ViewModel {
      * @returns True if the WebView cannot go back or if the WebView call fails. False otherwise.
      */
     shouldDisableBackButton() {
+        if (this.isMyGoSurfaceHost()) {
+            return false;
+        }
         try {
             return !this.webviewRef.current?.canGoBack();
         } catch (_) {}
@@ -419,6 +461,9 @@ export class WebViewModel implements ViewModel {
      * @returns True if the WebView cannot go forward or if the WebView call fails. False otherwise.
      */
     shouldDisableForwardButton() {
+        if (this.isMyGoSurfaceHost()) {
+            return false;
+        }
         try {
             return !this.webviewRef.current?.canGoForward();
         } catch (_) {}
@@ -507,6 +552,10 @@ export class WebViewModel implements ViewModel {
             e.preventDefault();
             e.stopPropagation();
         }
+        if (this.isMyGoSurfaceHost()) {
+            this.sendMyGoCommand("back");
+            return;
+        }
         this.webviewRef.current?.goBack();
     }
 
@@ -515,12 +564,20 @@ export class WebViewModel implements ViewModel {
             e.preventDefault();
             e.stopPropagation();
         }
+        if (this.isMyGoSurfaceHost()) {
+            this.sendMyGoCommand("forward");
+            return;
+        }
         this.webviewRef.current?.goForward();
     }
 
-    handleRefresh(e: React.MouseEvent<HTMLDivElement, MouseEvent>) {
-        e.preventDefault();
-        e.stopPropagation();
+    handleRefresh(e?: React.MouseEvent<HTMLDivElement, MouseEvent>) {
+        e?.preventDefault();
+        e?.stopPropagation();
+        if (this.isMyGoSurfaceHost()) {
+            this.sendMyGoCommand(globalStore.get(this.isLoading) ? "stop" : "reload");
+            return;
+        }
         try {
             if (this.webviewRef.current) {
                 if (globalStore.get(this.isLoading)) {
@@ -547,7 +604,11 @@ export class WebViewModel implements ViewModel {
             return;
         }
         if (checkKeyPressed(waveEvent, "Escape")) {
-            this.webviewRef.current?.focus();
+            if (this.isMyGoSurfaceHost()) {
+                this.focusMyGoSurface();
+            } else {
+                this.webviewRef.current?.focus();
+            }
         }
     }
 
@@ -853,6 +914,9 @@ export class WebViewModel implements ViewModel {
         if (ctrlShiftState) {
             return false;
         }
+        if (this.isMyGoSurfaceHost()) {
+            return this.focusMyGoSurface();
+        }
         this.webviewRef.current?.focus();
         return true;
     }
@@ -890,7 +954,7 @@ export class WebViewModel implements ViewModel {
             return true;
         }
         if (checkKeyPressed(e, "Cmd:r")) {
-            this.webviewRef.current?.reload();
+            this.handleRefresh();
             return true;
         }
         if (checkKeyPressed(e, "Cmd:ArrowLeft")) {
@@ -917,11 +981,13 @@ export class WebViewModel implements ViewModel {
         if (factor != null && factor > 5) {
             factor = 5;
         }
-        const domReady = globalStore.get(this.domReady);
-        if (!domReady) {
-            return;
+        if (!this.isMyGoSurfaceHost()) {
+            const domReady = globalStore.get(this.domReady);
+            if (!domReady) {
+                return;
+            }
+            this.webviewRef.current?.setZoomFactor(factor || 1);
         }
-        this.webviewRef.current?.setZoomFactor(factor || 1);
         this.env.rpc.SetMetaCommand(TabRpcClient, {
             oref: makeORef("block", this.blockId),
             meta: { "web:zoom": factor }, // allow null so we can remove the zoom factor here
@@ -1278,6 +1344,400 @@ const ManagedWebView = memo(({ model }: { model: WebViewModel }) => {
         </div>
     );
 });
+
+type BrowserSurfaceRect = { x: number; y: number; width: number; height: number };
+
+/**
+ * MyGo native browser surface: each browser tab is a system WebView
+ * (WebView2 / WebKitGTK) owned by the MyGo host and layered over the exact
+ * content rect of this React view. React still draws the tab strip, toolbar
+ * and error states; the engine renders the page itself.
+ */
+const MyGoWebView = memo(({ model }: { model: WebViewModel }) => {
+    const { t } = useI18n();
+    const env = useWaveEnv<WebViewEnv>();
+    const api = getApi();
+    const modalOpen = useAtomValue(atoms.modalOpen);
+    const paneVisible = useContext(SurfaceVisibilityContext);
+    const blockData = useAtomValue(model.blockAtom);
+    const homepageUrl = useAtomValue(model.homepageUrl);
+    const zoomFactor = useAtomValue(env.getBlockMetaKeyAtom(model.blockId, "web:zoom")) || 1;
+    const userAgentType = useAtomValue(model.userAgentType) || "default";
+    const defaultSearch = useAtomValue(env.getSettingsKeyAtom("web:defaultsearch"));
+    const isLoading = useAtomValue(model.isLoading);
+    const refreshIcon = useAtomValue(model.refreshIcon);
+    const tabState = useSyncExternalStore(
+        model.browserTabs.subscribe,
+        model.browserTabs.getSnapshot,
+        model.browserTabs.getSnapshot
+    );
+    const activeTab =
+        tabState.tabs.find((tab) => tab.id === tabState.activeTabId) ?? tabState.tabs[0] ?? null;
+    const [urlInput, setUrlInput] = useState(activeTab?.url ?? "");
+    const [rect, setRect] = useState<BrowserSurfaceRect>({ x: 0, y: 0, width: 0, height: 0 });
+    const [errors, setErrors] = useState<Record<string, string>>({});
+    const metaUrl = (blockData?.meta?.url as string) || homepageUrl || "";
+    const lastMetaUrlRef = useRef(metaUrl);
+    const contentRef = useRef<HTMLDivElement>(null);
+    const urlInputRef = useRef<HTMLInputElement>(null);
+    const trackedRef = useRef<Map<string, string>>(new Map());
+    const prevActiveIdRef = useRef<string | null>(null);
+    const rafRef = useRef<number | null>(null);
+    const pageVisible = paneVisible && !modalOpen;
+    const activeError = activeTab ? errors[activeTab.id] ?? "" : "";
+
+    useEffect(() => {
+        const off = api?.onBrowserSurfaceEvent?.((event) => {
+            const tabId = mygoTabIdFromSurface(model.blockId, event.surfaceId);
+            if (!tabId) return;
+            switch (event.type) {
+                case "navigated":
+                    if (event.url) {
+                        setErrors((prev) => {
+                            if (!(tabId in prev)) return prev;
+                            const next = { ...prev };
+                            delete next[tabId];
+                            return next;
+                        });
+                        model.handleTabNavigate(tabId, event.url);
+                    }
+                    break;
+                case "title":
+                    if (event.title) model.handleTabTitle(tabId, event.title);
+                    break;
+                case "load-start":
+                    setErrors((prev) => {
+                        if (!(tabId in prev)) return prev;
+                        const next = { ...prev };
+                        delete next[tabId];
+                        return next;
+                    });
+                    model.handleTabLoading(tabId, true);
+                    break;
+                case "load-end":
+                    model.handleTabLoading(tabId, false);
+                    break;
+                case "fail":
+                    model.handleTabLoading(tabId, false);
+                    setErrors((prev) => ({
+                        ...prev,
+                        [tabId]: event.error || t("webview.loadFailed"),
+                    }));
+                    break;
+                case "new-window":
+                    if (event.url) model.handleTabNewWindow(tabId, event.url);
+                    break;
+            }
+        });
+        return () => off?.();
+    }, [api, model, t]);
+
+    useEffect(() => {
+        setUrlInput(activeTab?.url ?? "");
+    }, [activeTab?.id]);
+
+    useEffect(() => {
+        const input = urlInputRef.current;
+        if (!input || document.activeElement === input) return;
+        setUrlInput(activeTab?.url ?? "");
+    }, [activeTab?.url]);
+
+    useEffect(() => {
+        if (model.urlInputRef != null) {
+            model.urlInputRef.current = urlInputRef.current;
+        }
+    });
+
+    useEffect(() => {
+        if (metaUrl === lastMetaUrlRef.current) return;
+        lastMetaUrlRef.current = metaUrl;
+        if (!metaUrl) return;
+        if (activeTab?.url === metaUrl) return;
+        model.loadUrl(metaUrl, "meta");
+    }, [metaUrl, activeTab?.url, model]);
+
+    const measureRect = useCallback(() => {
+        const el = contentRef.current;
+        if (!el) return;
+        const bounds = el.getBoundingClientRect();
+        const next: BrowserSurfaceRect = {
+            x: Math.round(bounds.left),
+            y: Math.round(bounds.top),
+            width: Math.round(bounds.width),
+            height: Math.round(bounds.height),
+        };
+        setRect((prev) =>
+            prev.x === next.x &&
+            prev.y === next.y &&
+            prev.width === next.width &&
+            prev.height === next.height
+                ? prev
+                : next
+        );
+    }, []);
+
+    const scheduleMeasure = useCallback(() => {
+        if (rafRef.current != null) return;
+        rafRef.current = requestAnimationFrame(() => {
+            rafRef.current = null;
+            measureRect();
+        });
+    }, [measureRect]);
+
+    useLayoutEffect(() => {
+        measureRect();
+        const el = contentRef.current;
+        if (!el) return;
+        const observer = new ResizeObserver(scheduleMeasure);
+        observer.observe(el);
+        window.addEventListener("resize", scheduleMeasure);
+        return () => {
+            observer.disconnect();
+            window.removeEventListener("resize", scheduleMeasure);
+            if (rafRef.current != null) {
+                cancelAnimationFrame(rafRef.current);
+                rafRef.current = null;
+            }
+        };
+    }, [activeTab?.id, measureRect, scheduleMeasure]);
+
+    useEffect(() => {
+        if (!api?.updateBrowserSurface) return;
+        const activeId = activeTab?.id ?? null;
+        const previousId = prevActiveIdRef.current;
+        if (previousId && previousId !== activeId) {
+            const previousSurface = trackedRef.current.get(previousId);
+            if (previousSurface) {
+                fireAndForget(() =>
+                    api.updateBrowserSurface!({
+                        id: previousSurface,
+                        url: "",
+                        x: 0,
+                        y: 0,
+                        width: 0,
+                        height: 0,
+                        visible: false,
+                    }).catch((error) => console.error("hide browser surface", error))
+                );
+            }
+        }
+        prevActiveIdRef.current = activeId;
+        if (!activeTab || !activeId) return;
+
+        const surfaceId = mygoSurfaceId(model.blockId, activeId);
+        const error = errors[activeId];
+        const visible = pageVisible && !error && rect.width > 0 && rect.height > 0;
+        const tracked = trackedRef.current.has(activeId);
+        if (!visible && !tracked) return;
+
+        const url = visible ? model.ensureUrlScheme(activeTab.url, defaultSearch) : "";
+        const spec: BrowserSurfaceSpec = {
+            id: surfaceId,
+            url,
+            x: visible ? rect.x : 0,
+            y: visible ? rect.y : 0,
+            width: visible ? rect.width : 0,
+            height: visible ? rect.height : 0,
+            visible,
+            zoom: zoomFactor || 1,
+            userAgent: userAgentForType(userAgentType) ?? "",
+        };
+        trackedRef.current.set(activeId, surfaceId);
+        fireAndForget(() =>
+            api
+                .updateBrowserSurface!(spec)
+                .then(() => {
+                    if (visible) {
+                        globalStore.set(model.domReady, true);
+                    }
+                })
+                .catch((error: unknown) => {
+                    trackedRef.current.delete(activeId);
+                    globalStore.set(model.domReady, false);
+                    const message = error instanceof Error ? error.message : String(error);
+                    setErrors((prev) => ({ ...prev, [activeId]: message }));
+                })
+        );
+    }, [
+        api,
+        activeTab,
+        activeTab?.id,
+        activeTab?.url,
+        rect,
+        pageVisible,
+        errors,
+        zoomFactor,
+        userAgentType,
+        defaultSearch,
+        model,
+    ]);
+
+    useEffect(() => {
+        if (!api?.closeBrowserSurface) return;
+        const liveTabs = new Set(tabState.tabs.map((tab) => tab.id));
+        for (const [tabId, surfaceId] of [...trackedRef.current.entries()]) {
+            if (liveTabs.has(tabId)) continue;
+            trackedRef.current.delete(tabId);
+            setErrors((prev) => {
+                if (!(tabId in prev)) return prev;
+                const next = { ...prev };
+                delete next[tabId];
+                return next;
+            });
+            fireAndForget(() =>
+                api.closeBrowserSurface!(surfaceId).catch((error) =>
+                    console.error("close browser surface", error)
+                )
+            );
+        }
+    }, [api, tabState.tabs]);
+
+    useEffect(() => {
+        return () => {
+            for (const surfaceId of trackedRef.current.values()) {
+                fireAndForget(() =>
+                    api
+                        ?.closeBrowserSurface?.(surfaceId)
+                        ?.catch((error) => console.error("close browser surface", error)) ?? Promise.resolve()
+                );
+            }
+            trackedRef.current.clear();
+            globalStore.set(model.domReady, false);
+        };
+    }, [api, model]);
+
+    const retryActive = useCallback(() => {
+        if (!activeTab) return;
+        const tabId = activeTab.id;
+        setErrors((prev) => {
+            if (!(tabId in prev)) return prev;
+            const next = { ...prev };
+            delete next[tabId];
+            return next;
+        });
+        if (trackedRef.current.has(tabId) && api?.browserCommand) {
+            const surfaceId = mygoSurfaceId(model.blockId, tabId);
+            fireAndForget(() =>
+                api.browserCommand!(surfaceId, "reload").catch((error) => console.error("reload browser surface", error))
+            );
+        }
+    }, [activeTab, api, model.blockId]);
+
+    const submitUrl = useCallback(() => {
+        const value = urlInput.trim();
+        if (!value) return;
+        model.loadUrl(value, "enter");
+        urlInputRef.current?.blur();
+    }, [model, urlInput]);
+
+    const openExternal = useCallback(() => {
+        const url = activeTab?.url;
+        if (url) api.openExternal(url);
+    }, [activeTab?.url, api]);
+
+    return (
+        <div className="webview-shell mygo-browser-shell">
+            <BrowserTabStrip model={model} />
+            <div className="mygo-browser-nav">
+                <button
+                    type="button"
+                    className="mygo-browser-navbtn"
+                    title={t("webview.back")}
+                    aria-label={t("webview.back")}
+                    onClick={() => model.handleBack()}
+                >
+                    <i className={makeIconClass("chevron-left", false)} />
+                </button>
+                <button
+                    type="button"
+                    className="mygo-browser-navbtn"
+                    title={t("webview.forward")}
+                    aria-label={t("webview.forward")}
+                    onClick={() => model.handleForward()}
+                >
+                    <i className={makeIconClass("chevron-right", false)} />
+                </button>
+                <button
+                    type="button"
+                    className="mygo-browser-navbtn"
+                    title={t("webview.home")}
+                    aria-label={t("webview.home")}
+                    onClick={() => model.handleHome()}
+                >
+                    <i className={makeIconClass("house", false)} />
+                </button>
+                <input
+                    ref={urlInputRef}
+                    className="mygo-browser-url"
+                    value={urlInput}
+                    spellCheck={false}
+                    placeholder={t("webview.addressPlaceholder")}
+                    onChange={(event) => setUrlInput(event.target.value)}
+                    onFocus={(event) => event.currentTarget.select()}
+                    onBlur={() => setUrlInput(activeTab?.url ?? "")}
+                    onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                            event.preventDefault();
+                            submitUrl();
+                        } else if (event.key === "Escape") {
+                            event.preventDefault();
+                            model.focusMyGoSurface();
+                        }
+                    }}
+                />
+                <button
+                    type="button"
+                    className="mygo-browser-navbtn"
+                    title={isLoading ? t("webview.stop") : t("webview.reload")}
+                    aria-label={isLoading ? t("webview.stop") : t("webview.reload")}
+                    onClick={() => model.handleRefresh()}
+                >
+                    <i className={makeIconClass(refreshIcon, false)} />
+                </button>
+                <button
+                    type="button"
+                    className="mygo-browser-navbtn"
+                    title={t("webview.openExternal")}
+                    aria-label={t("webview.openExternal")}
+                    onClick={openExternal}
+                >
+                    <i className={makeIconClass("arrow-up-right-from-square", false)} />
+                </button>
+            </div>
+            <div className="mygo-browser-body">
+                {activeTab ? (
+                    <>
+                        <div ref={contentRef} className="mygo-browser-surface-slot" />
+                        {activeError && (
+                            <div className="mygo-browser-error" role="alert">
+                                <div className="mygo-browser-error-title">{t("webview.loadFailed")}</div>
+                                <div className="mygo-browser-error-detail">{activeError}</div>
+                                <button type="button" className="mygo-browser-retry" onClick={retryActive}>
+                                    {t("webview.retry")}
+                                </button>
+                            </div>
+                        )}
+                    </>
+                ) : (
+                    <div className="webview-empty">
+                        <button
+                            type="button"
+                            className="webview-tab-add webview-empty-add"
+                            aria-label={t("webview.newTab")}
+                            title={t("webview.newTab")}
+                            onClick={() => model.addBrowserTab()}
+                        >
+                            +
+                        </button>
+                        <div className="webview-empty-hint">{t("webview.newTab")}</div>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+});
+
+MyGoWebView.displayName = "MyGoWebView";
 
 function userAgentForType(userAgentType: string): string | undefined {
     if (userAgentType === "mobile:iphone") return USER_AGENT_IPHONE;

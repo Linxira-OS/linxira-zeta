@@ -21,6 +21,69 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/wstore"
 )
 
+const (
+	PaneView       = "pane"
+	PaneMetaActive = "pane:active"
+)
+
+// ConvertBlockToPane wraps an existing layout block into a Pane container block
+// so it becomes the first tab of that pane. Blocks already representing a pane
+// are returned unchanged. The child keeps its OID and running controller; only
+// its parent pointer and the tab/layout ownership change.
+func ConvertBlockToPane(ctx context.Context, tabId string, blockId string) (string, error) {
+	if tabId == "" || blockId == "" {
+		return "", fmt.Errorf("tabid and blockid are required")
+	}
+	return wstore.WithTxRtn(ctx, func(tx *wstore.TxWrap) (string, error) {
+		block, _ := wstore.DBGet[*waveobj.Block](tx.Context(), blockId)
+		if block == nil {
+			return "", fmt.Errorf("block not found: %q", blockId)
+		}
+		if block.Meta.GetString(waveobj.MetaKey_View, "") == PaneView {
+			return blockId, nil
+		}
+		if parentORef := waveobj.ParseORefNoErr(block.ParentORef); parentORef != nil && parentORef.OType == waveobj.OType_Block {
+			parent, _ := wstore.DBGet[*waveobj.Block](tx.Context(), parentORef.OID)
+			if parent != nil && parent.Meta.GetString(waveobj.MetaKey_View, "") == PaneView {
+				return parent.OID, nil
+			}
+		}
+		tab, _ := wstore.DBGet[*waveobj.Tab](tx.Context(), tabId)
+		if tab == nil {
+			return "", fmt.Errorf("tab not found: %q", tabId)
+		}
+		idx := -1
+		for i, id := range tab.BlockIds {
+			if id == blockId {
+				idx = i
+				break
+			}
+		}
+		if idx == -1 {
+			return "", fmt.Errorf("block %q is not a top-level block in tab %q", blockId, tabId)
+		}
+		paneId := uuid.NewString()
+		pane := &waveobj.Block{
+			OID:         paneId,
+			ParentORef:  waveobj.MakeORef(waveobj.OType_Tab, tabId).String(),
+			Meta:        waveobj.MetaMapType{waveobj.MetaKey_View: PaneView, PaneMetaActive: blockId},
+			SubBlockIds: []string{blockId},
+		}
+		if err := wstore.DBInsert(tx.Context(), pane); err != nil {
+			return "", err
+		}
+		block.ParentORef = waveobj.MakeORef(waveobj.OType_Block, paneId).String()
+		if err := wstore.DBUpdate(tx.Context(), block); err != nil {
+			return "", err
+		}
+		tab.BlockIds[idx] = paneId
+		if err := wstore.DBUpdate(tx.Context(), tab); err != nil {
+			return "", err
+		}
+		return paneId, nil
+	})
+}
+
 func CreateSubBlock(ctx context.Context, blockId string, blockDef *waveobj.BlockDef) (*waveobj.Block, error) {
 	if blockDef == nil {
 		return nil, fmt.Errorf("blockDef is nil")

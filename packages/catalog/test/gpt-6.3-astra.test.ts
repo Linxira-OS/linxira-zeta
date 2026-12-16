@@ -24,7 +24,7 @@ describe("GPT-6.3 Astra catalog row", () => {
 		});
 		expect(model.int).toBe(64);
 		expect(model.tps).toBe(63.7);
-		expect(model.input).toEqual(["text", "image"]);
+		expect(model.input).toEqual(["text", "image", "audio", "video"]);
 		expect(model.reasoning).toBe(true);
 	});
 });

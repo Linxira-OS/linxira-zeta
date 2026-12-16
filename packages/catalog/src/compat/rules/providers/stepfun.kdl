@@ -1,7 +1,7 @@
 // Provider-wire compat for "stepfun" (StepFun Open Platform, api.stepfun.ai).
 
 provider "stepfun" {
-	default-model "step-5-preview"
+	default-model "step-5"
 	env "STEPFUN_API_KEY"
 	// A successful `/v1/models` snapshot is the deployment truth, so it replaces
 	// the bundled seed rather than merging: StepFun retiring an id must remove
@@ -18,11 +18,13 @@ provider "stepfun" {
 	// authoritative, so runtime `/v1/models` discovery merges additively; that
 	// endpoint also serves non-chat SKUs (StepAudio TTS/ASR, image models),
 	// which runtime/behavior.kdl excludes from the chat picker.
-	// Limits and per-model facts follow StepFun's published model cards, as
-	// catalogued on models.dev (`providers/stepfun-ai` + `models/stepfun`). The
-	// API accepts `max_tokens` far above any real cap (2M probes return 200), so
-	// a live probe cannot establish the ceiling, and the docs page's "64k max
-	// output" prose is not a limit the endpoint enforces either.
+	// These seeds are chat LLMs (text output) that accept video as an input
+	// modality. Video generation (video output, kind "video") lives on runner
+	// APIs such as minimax-video/openrouter-video, not in this chat roster.
+	// Limits follow StepFun's published model cards:
+	// https://platform.stepfun.ai/docs/en/guides/models/step-5
+	// (1M context, 64K maximum output. The API accepts larger `max_tokens`
+	// values, but that does not raise the documented output ceiling.)
 	// Pricing is StepFun's published list price:
 	// https://platform.stepfun.ai/docs/en/guides/pricing/details
 	// (models.dev still carries the pre-June step-3.7-flash rates).
@@ -30,20 +32,31 @@ provider "stepfun" {
 	// cache-miss input price includes writing new content to the cache"), so
 	// there is no separate cache-write tariff.
 	seed api="openai-completions" base-url="https://api.stepfun.ai/v1" bundle="always" {
-		// 1M context, input, and output. Input is text/image/video; video has no
-		// catalog representation, so the multimodal row declares text + image.
+		// GA flagship chat model (text output). Input is text/image/video via
+		// `video_url` (URL, inline base64, or Files API purpose=storage
+		// `stepfile://` reference).
+		model "step-5" name="Step 5" {
+			reasoning #true
+			input "text" "image" "video"
+			cost input=1.0 output=2.7 cache-read=0.10 cache-write=0
+			limits context=1000000 max-tokens=64000
+			thinking-mode "effort"
+			thinking-efforts "low" "medium" "high" "xhigh" "max"
+		}
+		// Legacy preview id still listed by StepFun; keep it for existing
+		// configs, while runtime `/v1/models` discovery decides availability.
 		model "step-5-preview" name="Step 5 Preview" {
 			reasoning #true
-			input "text" "image"
-			cost input=1.0 output=2.7 cache-read=0.05 cache-write=0
-			limits context=1000000 max-tokens=1000000
+			input "text" "image" "video"
+			cost input=1.0 output=2.7 cache-read=0.10 cache-write=0
+			limits context=1000000 max-tokens=64000
 			thinking-mode "effort"
 			thinking-efforts "low" "medium" "high"
 		}
-		// Multimodal agent/coding SKU.
+		// Multimodal agent/coding SKU; supports text, image, and video.
 		model "step-3.7-flash" name="Step 3.7 Flash" {
 			reasoning #true
-			input "text" "image"
+			input "text" "image" "video"
 			cost input=0.2 output=1.15 cache-read=0.04 cache-write=0
 			limits context=256000 max-tokens=256000
 			thinking-mode "effort"
@@ -67,22 +80,30 @@ provider "stepfun" {
 		}
 	}
 
+	// GA Step 5 carries the wider five-tier ladder on top of the family fallback.
+	models "step-5" {
+		thinking-mode "effort"
+		thinking-efforts "low" "medium" "high" "xhigh" "max"
+	}
+
 	// StepFun's Chat Completions API documents `max_tokens` (default INF) and
 	// never the `max_completion_tokens` spelling the OpenAI baseline assumes.
 	max-tokens-field "max_tokens"
 
-	// StepFun's own API exposes the three-tier `reasoning_effort` ladder, while
-	// the shared stepfun class ladder (minimal…xhigh) documents relay hosts
-	// (OpenRouter, NanoGPT, NVIDIA, …). The provider scope therefore owns the
-	// exact set for models discovered at runtime, where no seed row declares
-	// thinking explicitly. Scoped by family, not revision: the stepfun taxonomy
-	// extracts no revision, and a family-scoped rule still cannot reach the
-	// class rule's `on` host list.
+	// The shared stepfun class ladder (minimal…xhigh) documents relay hosts
+	// (OpenRouter, NanoGPT, NVIDIA, …). The provider scope owns a conservative
+	// three-tier fallback for runtime-discovered rows without an advertised
+	// ladder; the GA `step-5` seed row carries its own five-tier ladder
+	// (`low`…`max`), and an advertised `reasoning_effort_support_list` is mapped
+	// verbatim. Scoped by family, not revision: the stepfun taxonomy extracts no
+	// revision, and a family-scoped rule still cannot reach the class rule's
+	// `on` host list.
 	// Verified 2026-09-23 against
 	// `POST https://api.stepfun.ai/v1/chat/completions`: low/medium/high all
 	// return 200 on every model above, and `/v1/models` reports
 	// `reasoning_effort_support_list: ["low","medium","high"]` — the docs page
-	// still claims `step-3.5-flash-2603` accepts low/high only.
+	// still claims `step-3.5-flash-2603` accepts low/high only. StepFun's
+	// current Step 5 model card additionally documents xhigh and max.
 	// Only reasoning models resolve a ladder (`resolveOverIndex` gates thinking
 	// on the target's reasoning fact), so a future non-reasoning StepFun SKU
 	// stays unaffected.

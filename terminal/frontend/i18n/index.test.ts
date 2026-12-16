@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
 	agentLanguageToLocale,
+	applyConfigLanguage,
 	en,
 	getLocale,
 	LOCALES,
@@ -95,5 +96,15 @@ describe("terminal locale", () => {
 		expect(syncLocaleFromAgentLanguage("")).toBe(false);
 		expect(syncLocaleFromAgentLanguage(null)).toBe(false);
 		expect(getLocale()).toBe("zh-CN");
+	});
+
+	it("applies the global app:language setting and ignores unknown values", () => {
+		expect(applyConfigLanguage("zh-CN")).toBe(true);
+		expect(getLocale()).toBe("zh-CN");
+		expect(applyConfigLanguage("en")).toBe(true);
+		expect(getLocale()).toBe("en");
+		expect(applyConfigLanguage("fr")).toBe(false);
+		expect(applyConfigLanguage(undefined)).toBe(false);
+		expect(getLocale()).toBe("en");
 	});
 });

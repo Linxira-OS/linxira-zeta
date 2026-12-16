@@ -272,7 +272,7 @@ function blockLines(cx: PaintContext, block: FormBlock, width: number, media: Me
 			const out: string[] = [];
 			block.rows.forEach((row, r) => {
 				out.push(line(row, r < block.headerRows));
-				if (r === block.headerRows - 1) out.push(theme.fg("dim", "─".repeat(width)));
+				if (r === block.headerRows - 1) out.push(theme.fg("dim", theme.symbols.box.horizontal.repeat(width)));
 			});
 			return out;
 		}
@@ -338,7 +338,7 @@ function foldLines(theme: Theme, model: HtmlFormModel, index: number, width: num
 // ─── The open field ─────────────────────────────────────────────────────────
 
 function labelLine(theme: Theme, model: HtmlFormModel, field: FormField, view: View, width: number): string {
-	const pointer = view.focused ? theme.fg("accent", "❯ ") : "  ";
+	const pointer = view.focused ? theme.fg("accent", `${theme.symbols.symbol("nav.cursor") || "❯"} `) : "  ";
 	let label = styled(theme, field.label, view.focused ? "accent" : "text");
 	if (field.required) label += theme.fg("error", " *");
 	if (field.kind === "text" && field.type === "number" && (field.min !== undefined || field.max !== undefined)) {
@@ -369,7 +369,7 @@ function optionRows(
 	for (const row of rows) {
 		const selected = view.focused && view.row === row;
 		if (selected) column.focusStart = lines.length;
-		const cursor = selected ? theme.fg("accent", "❯ ") : "  ";
+		const cursor = selected ? theme.fg("accent", `${theme.symbols.symbol("nav.cursor") || "❯"} `) : "  ";
 		if (row === OTHER_ROW) {
 			const checked = answer.otherChosen;
 			const editing = view.row === OTHER_ROW && view.active === index;
@@ -450,23 +450,24 @@ function dropdownRows(
 	if (highlight < start) start = highlight;
 	const up = start > 0;
 	const down = start + visible < count;
+	const box = theme.symbols.box;
 	const edge = (left: string, arrow: string, right: string): string =>
 		theme.fg(
 			"accent",
-			`${left}${arrow ? `─${arrow}${"─".repeat(Math.max(0, boxWidth - 4))}` : "─".repeat(Math.max(0, boxWidth - 2))}${right}`,
+			`${left}${arrow ? `${box.horizontal}${arrow}${box.horizontal.repeat(Math.max(0, boxWidth - 4))}` : box.horizontal.repeat(Math.max(0, boxWidth - 2))}${right}`,
 		);
-	const out = [`  ${edge("╭", up ? "↑" : "", "╮")}`];
+	const out = [`  ${edge(box.topLeft, up ? "↑" : "", box.topRight)}`];
 	for (let i = start; i < start + visible; i++) {
 		const selected = i === highlight;
-		const pointer = selected ? "❯ " : "  ";
-		const tick = i === chosen ? theme.fg("success", "✓") : " ";
+		const pointer = selected ? `${theme.symbols.symbol("nav.cursor") || "❯"} ` : "  ";
+		const tick = i === chosen ? theme.fg("success", theme.symbols.symbol("status.success") || "✓") : " ";
 		const room = Math.max(1, inside - 4);
 		const marker = markerOf(i);
 		const text = truncate(labelOf(i), Math.max(1, room - visibleWidth(marker)), "…");
 		const body = `${theme.fg(selected ? "accent" : field.options[i]!.disabled ? "dim" : "text", `${pointer}${text}`)}${theme.fg(answer.checked.has(i) ? "success" : "dim", marker)}${" ".repeat(Math.max(0, room - visibleWidth(text) - visibleWidth(marker)))}`;
-		out.push(`  ${theme.fg("accent", "│ ")}${body} ${tick}${theme.fg("accent", " │")}`);
+		out.push(`  ${theme.fg("accent", `${box.vertical} `)}${body} ${tick}${theme.fg("accent", ` ${box.vertical}`)}`);
 	}
-	out.push(`  ${edge("╰", down ? "↓" : "", "╯")}`);
+	out.push(`  ${edge(box.bottomLeft, down ? "↓" : "", box.bottomRight)}`);
 	return out;
 }
 
@@ -505,7 +506,9 @@ function openFieldLines(
 	} else if (field.kind === "choice") {
 		lines.push(labelLine(theme, model, field, view, width));
 		const chosen = [...model.answer(index).checked][0] ?? 0;
-		const bar = view.focused ? theme.fg("accent", "│") : theme.fg("dim", "│");
+		const bar = view.focused
+			? theme.fg("accent", theme.symbols.box.vertical)
+			: theme.fg("dim", theme.symbols.box.vertical);
 		const counter = `  ${chosen + 1}/${field.options.length}`;
 		const room = Math.max(1, width - 4 - 4 - counter.length);
 		const shown = truncate(flattenLine(spansText(field.options[chosen]!.label)), room, "…");
@@ -521,7 +524,9 @@ function openFieldLines(
 	} else {
 		lines.push(labelLine(theme, model, field, view, width));
 		const answer = model.answer(index);
-		const bar = view.focused ? theme.fg("accent", "│") : theme.fg("dim", "│");
+		const bar = view.focused
+			? theme.fg("accent", theme.symbols.box.vertical)
+			: theme.fg("dim", theme.symbols.box.vertical);
 		if (field.multiline) {
 			const text = answer.text.text;
 			const cursor = answer.text.cursor;
@@ -782,7 +787,10 @@ function paintHtmlForm(node: UiNode, cx: PaintContext): Block {
 		const line = lines[offset + i] ?? "";
 		if (!scrolls) content.push(line);
 		else {
-			const bar = i >= thumbAt && i < thumbAt + thumb ? theme.fg("accent", "█") : theme.fg("muted", "│");
+			const bar =
+				i >= thumbAt && i < thumbAt + thumb
+					? theme.fg("accent", "█")
+					: theme.fg("muted", theme.symbols.box.vertical);
 			content.push(`${padTo(truncate(line, inner - 1, ""), inner - 1)}${bar}`);
 		}
 	}

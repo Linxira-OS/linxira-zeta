@@ -183,7 +183,7 @@ function listRows(
 		lines.push(line);
 	}
 	while (lines.length < rows - DETAIL_ROWS) lines.push("");
-	lines.push(theme.style("border", "─".repeat(Math.max(1, width))));
+	lines.push(theme.style("border", theme.symbols.box.horizontal.repeat(Math.max(1, width))));
 	const detail = body.detail;
 	if (!detail) lines.push(theme.style("dim", " Select an agent to inspect"), "", "");
 	else {

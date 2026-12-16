@@ -149,6 +149,10 @@ describe("default keymap", () => {
 		expect(getKeybindings().keysFor("app.retry")).toEqual(["f5", "alt+r"]);
 	});
 
+	it("defaults follow-up promotion to Alt+Down", () => {
+		expect(getKeybindings().keysFor("app.message.promote")).toEqual(["alt+down"]);
+	});
+
 	it("keeps the Ctrl+L live toggle default when an old model remap still claims Ctrl+L", () => {
 		const manager = KeybindingsManager.inMemory({ "app.model.select": "ctrl+l" });
 

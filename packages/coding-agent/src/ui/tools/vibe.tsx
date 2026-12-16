@@ -12,7 +12,7 @@
 import type { TspCardStatus, TspSpan, TspTone } from "@linxiraos/pi-wire";
 import { toolIntentLabel } from "@linxiraos/pi-wire";
 import type { JSXNode } from "@linxiraos/pi-tui";
-import type { ToolPresenter, ToolResult, ToolView } from "./contract";
+import type { ToolPresenter, ToolResult, ToolView, ToolViewState } from "./contract";
 import { cleanText, ErrorText, NoteText, oneLine } from "./agent-common";
 import { resultText } from "./default";
 import { registerToolPresenter } from "./registry";
@@ -44,6 +44,8 @@ export interface VibeScreen {
 
 export interface VibeDetails {
 	readonly op: VibeOp;
+	/** Wall-clock snapshot time; historical cards stay frozen instead of ticking live. */
+	readonly capturedAt?: number;
 	readonly screens: readonly VibeScreen[];
 	readonly hiddenKilled?: readonly string[];
 	readonly spawned?: {
@@ -167,9 +169,12 @@ function ScreenCard(props: {
 	readonly screen: VibeScreen;
 	readonly settled?: SettledStatus;
 	readonly now: number;
+	/** Only an in-progress result animates; a finalized result is a frozen snapshot. */
+	readonly active: boolean;
 }): JSXNode {
 	const { screen, settled } = props;
-	const live = screen.state === "running" || screen.state === "starting";
+	const running = screen.state === "running" || screen.state === "starting";
+	const live = props.active && running;
 	const [status, tone] = screenStatus(screen, settled);
 	const head: TspSpan[] = [
 		live ? { t: screen.id, s: "accent", fx: "shimmer" } : { t: screen.id, s: "toolOutput" },
@@ -188,7 +193,7 @@ function ScreenCard(props: {
 		</row>,
 	];
 	const line = (spans: TspSpan[], part: string): JSXNode => <text spans={spans} truncate="end" term={{ part }} />;
-	if (live) {
+	if (running) {
 		const intent = screen.lastIntent ? toolIntentLabel(screen.lastIntent) : undefined;
 		if (screen.turnMessage)
 			body.push(
@@ -204,17 +209,17 @@ function ScreenCard(props: {
 			body.push(line([{ s: "dim", t: cleanText(entry) }], "trace"));
 		const detail = intent ?? screen.currentToolArgs;
 		if (screen.currentTool) {
+			const label = cleanText(`${screen.currentTool}${detail ? `: ${detail}` : ""}`);
 			body.push(
-				<shimmer
-					mode="classic"
-					palette={{ low: "dim", mid: "muted", high: "accent" }}
-					spans={[
-						{
-							s: "muted",
-							t: cleanText(`${screen.currentTool}${detail ? `: ${detail}` : ""}`),
-						},
-					]}
-				/>,
+				live ? (
+					<shimmer
+						mode="classic"
+						palette={{ low: "dim", mid: "muted", high: "accent" }}
+						spans={[{ s: "muted", t: label }]}
+					/>
+				) : (
+					line([{ s: "muted", t: label }], "tool")
+				),
 			);
 		} else if (intent) body.push(line([{ s: "muted", t: cleanText(intent) }], "intent"));
 		for (const entry of screen.outputTail.slice(-OUTPUT_LINES)) {
@@ -260,7 +265,12 @@ function callView(op: VibeOp, args: VibeArgs): ToolView {
 	};
 }
 
-function resultView(op: VibeOp, result: ToolResult<VibeDetails>, args: VibeArgs | undefined): ToolView {
+function resultView(
+	op: VibeOp,
+	result: ToolResult<VibeDetails>,
+	state: ToolViewState,
+	args: VibeArgs | undefined,
+): ToolView {
 	const details = result.details;
 	const label = callLabel(op, args, false);
 	const line = `vibe ${callLabel(op, args, true)}`;
@@ -344,7 +354,10 @@ function resultView(op: VibeOp, result: ToolResult<VibeDetails>, args: VibeArgs 
 		};
 	}
 	const settledById = new Map(details.wait?.settled.map(entry => [entry.id, entry.status] as const) ?? []);
-	const running = screens.filter(screen => screen.state === "running" || screen.state === "starting").length;
+	const active = state.isPartial === true;
+	const running = active
+		? screens.filter(screen => screen.state === "running" || screen.state === "starting").length
+		: 0;
 	const title =
 		op === "wait"
 			? details.wait?.waiting === true
@@ -356,11 +369,13 @@ function resultView(op: VibeOp, result: ToolResult<VibeDetails>, args: VibeArgs 
 	if (settledById.size > 0) head.push({ s: "success", t: ` · ${settledById.size} settled` });
 	if (details.wait?.timedOut) head.push({ s: "warning", t: " · timed out" });
 	if (killedMeta) head.push(killedMeta);
-	const now = Date.now();
+	const now = details.capturedAt ?? Date.now();
 	return {
 		label: head,
 		tone: details.wait?.timedOut ? "warning" : undefined,
-		body: screens.map(screen => <ScreenCard screen={screen} settled={settledById.get(screen.id)} now={now} />),
+		body: screens.map(screen => (
+			<ScreenCard screen={screen} settled={settledById.get(screen.id)} now={now} active={active} />
+		)),
 		preview: "auto",
 		term: { look: "vibe", frame: "wall", line: `vibe ${title}`, running },
 	};
@@ -371,7 +386,7 @@ function vibePresenter(op: VibeOp): ToolPresenter<VibeArgs, VibeDetails> {
 		inline: true,
 		merge: true,
 		call: args => callView(op, args),
-		result: (result, _state, args) => resultView(op, result, args),
+		result: (result, state, args) => resultView(op, result, state, args),
 	};
 }
 

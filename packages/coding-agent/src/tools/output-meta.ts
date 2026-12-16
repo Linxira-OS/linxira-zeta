@@ -11,7 +11,7 @@ import type {
 	AgentToolResult,
 	AgentToolUpdateCallback,
 } from "@linxiraos/pi-agent-core";
-import type { ImageContent, TextContent } from "@linxiraos/pi-ai";
+import type { ImageContent, InputContent, TextContent } from "@linxiraos/pi-ai";
 import { isRecord, logger } from "@linxiraos/pi-utils";
 import type { Setting } from "../config/registry";
 import type { Settings } from "../config/settings";
@@ -472,10 +472,7 @@ export function outputMeta(): OutputMetaBuilder {
 /**
  * Append output notice to tool result content if meta is present.
  */
-function appendOutputNotice(
-	content: (TextContent | ImageContent)[],
-	meta: OutputMeta | undefined,
-): (TextContent | ImageContent)[] {
+function appendOutputNotice(content: InputContent[], meta: OutputMeta | undefined): InputContent[] {
 	const notice = formatOutputNotice(meta);
 	if (!notice) return content;
 
@@ -648,7 +645,7 @@ async function spillLargeResultToArtifact(
 			});
 
 	// Replace text blocks with single truncated block, keep images
-	const newContent: (TextContent | ImageContent)[] = [];
+	const newContent: InputContent[] = [];
 	for (const block of result.content) {
 		if (block.type !== "text") {
 			newContent.push(block);

@@ -82,7 +82,7 @@ interface ModelJson {
 	reasoning: boolean;
 	/** Supported thinking efforts when the model thinks, otherwise null. */
 	thinking: readonly Effort[] | null;
-	input: ("text" | "image")[];
+	input: ("text" | "image" | "audio" | "video")[];
 	cost: Model<Api>["cost"];
 	pricingStatus: ModelPricingStatus;
 	/** Sparse compat overrides in force (catalog + models.yml/config), `extraBody` values redacted; null when none. */

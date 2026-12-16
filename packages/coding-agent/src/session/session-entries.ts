@@ -1,6 +1,7 @@
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import type {
 	ImageContent,
+	InputContent,
 	MessageAttribution,
 	ServiceTierByFamily,
 	StopReason,
@@ -120,6 +121,13 @@ export interface SessionHeader {
 	 * surfaces correct after a segment rotation.
 	 */
 	compactionCountBase?: number;
+	/**
+	 * Cumulative usage of earlier continuation segments (and any prefix
+	 * discarded by compaction), so reopening or attaching the latest segment
+	 * keeps the conversation's spend. Absent on sessions written before the
+	 * field; those are reconstructed by walking the continuation chain.
+	 */
+	usageBase?: UsageStatistics;
 	title?: string; // Auto-generated title from first message
 	titleSource?: SessionTitleSource;
 	timestamp: string;
@@ -564,7 +572,7 @@ export interface ModeChangeEntry extends SessionEntryBase {
 export interface CustomMessageEntry<T = unknown> extends SessionEntryBase {
 	type: "custom_message";
 	customType: string;
-	content: string | (TextContent | ImageContent)[];
+	content: string | InputContent[];
 	details?: T;
 	display: boolean;
 	/** Who initiated this message for billing/attribution semantics. */

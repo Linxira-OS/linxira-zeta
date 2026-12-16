@@ -1,12 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import {
-	Agent,
-	type AgentMessage,
-	type AgentTool,
-	AppendOnlyContextManager,
-	type StreamFn,
-	ThinkingLevel,
-} from "@linxiraos/pi-agent-core";
+import { Agent, type AgentMessage, type AgentTool, type StreamFn, ThinkingLevel } from "@linxiraos/pi-agent-core";
 import {
 	type Api,
 	type Context,
@@ -2187,11 +2180,10 @@ describe("AgentSession message pipeline", () => {
 				tools: [],
 			},
 		});
-		agent.setAppendOnlyContext(new AppendOnlyContextManager());
 		const session = new AgentSession({
 			agent,
 			sessionManager: SessionManager.inMemory(),
-			settings: Settings.isolated({ "compaction.enabled": false, "provider.appendOnlyContext": "on" }),
+			settings: Settings.isolated({ "compaction.enabled": false }),
 			modelRegistry: createModelRegistryStub() as never,
 			rebuildSystemPrompt: async () => ({
 				systemPrompt: remembered
@@ -2285,7 +2277,7 @@ describe("AgentSession message pipeline", () => {
 		expect(notes).toMatchObject([{ content: notice.content, details: notice.details, display: false }]);
 	});
 
-	it("preserves append-only prefixes in subagent sessions when context handlers rewrite prior turns", async () => {
+	it("applies context handler rewrites to prior turns in subagent sessions", async () => {
 		using tempDir = TempDir.createSync("@pi-subagent-append-only-");
 		const api = "test-subagent-append-only-cache";
 		const contexts: Context[] = [];
@@ -2339,7 +2331,6 @@ describe("AgentSession message pipeline", () => {
 			modelRegistry,
 			settings: Settings.isolated({
 				"compaction.enabled": false,
-				"provider.appendOnlyContext": "auto",
 			}),
 			model,
 			disableExtensionDiscovery: true,
@@ -2355,15 +2346,13 @@ describe("AgentSession message pipeline", () => {
 			agentId: "SubAgent",
 		});
 		try {
-			expect(session.agent.appendOnlyContext).toBeDefined();
-
 			await session.sendUserMessage("first");
 			await session.sendUserMessage("second");
 
 			expect(contexts).toHaveLength(2);
 			expect(contexts[0]!.messages).toHaveLength(1);
 			expect(contexts[1]!.messages).toHaveLength(3);
-			expect(contexts[1]!.messages[0]).toBe(contexts[0]!.messages[0]);
+			expect(contexts[1]!.messages[0]).toEqual(contexts[0]!.messages[0]);
 			expect((contexts[1]!.messages[1] as { content: unknown }).content).toEqual([
 				{ type: "text", text: "rewritten assistant" },
 			]);
@@ -3001,14 +2990,12 @@ describe("AgentSession message pipeline", () => {
 				tools: [],
 			},
 		});
-		agent.setAppendOnlyContext(new AppendOnlyContextManager());
 		const session = new AgentSession({
 			agent,
 			sessionManager,
 			settings: Settings.isolated({
 				"compaction.enabled": false,
 				"memory.backend": "mnemopi",
-				"provider.appendOnlyContext": "on",
 			}),
 			modelRegistry: createModelRegistryStub() as never,
 			rebuildSystemPrompt: async () => ({
@@ -3095,14 +3082,12 @@ describe("AgentSession message pipeline", () => {
 				tools: [],
 			},
 		});
-		agent.setAppendOnlyContext(new AppendOnlyContextManager());
 		const session = new AgentSession({
 			agent,
 			sessionManager: SessionManager.inMemory(),
 			settings: Settings.isolated({
 				"compaction.enabled": false,
 				"memory.backend": "mnemopi",
-				"provider.appendOnlyContext": "on",
 			}),
 			modelRegistry: createModelRegistryStub() as never,
 			rebuildSystemPrompt: async () => ({
@@ -3193,14 +3178,12 @@ describe("AgentSession message pipeline", () => {
 				tools: [],
 			},
 		});
-		agent.setAppendOnlyContext(new AppendOnlyContextManager());
 		const session = new AgentSession({
 			agent,
 			sessionManager,
 			settings: Settings.isolated({
 				"compaction.enabled": false,
 				"memory.backend": "mnemopi",
-				"provider.appendOnlyContext": "on",
 			}),
 			modelRegistry: createModelRegistryStub() as never,
 			rebuildSystemPrompt: async () => ({

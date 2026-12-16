@@ -40,6 +40,29 @@ export const messageDefs = {
 		},
 		"Inline image; also the shape hosts send with prompts.",
 	),
+	AudioInputContent: doc(
+		{
+			type: "'audio'",
+			data: doc("string", "Base64-encoded audio bytes."),
+			mimeType: "string",
+			"filename?": "string",
+			"url?": "string",
+			"providerFile?": JSON_OBJECT,
+		},
+		"Inline audio; providers advertise native audio through Model.input.",
+	),
+	VideoInputContent: doc(
+		{
+			type: "'video'",
+			data: doc("string", "Base64-encoded video bytes."),
+			mimeType: "string",
+			"filename?": "string",
+			"durationSec?": "number",
+			"url?": "string",
+			"providerFile?": JSON_OBJECT,
+		},
+		"Inline video; provider-scoped native video input (for example Moonshot video_url).",
+	),
 	ToolCall: {
 		type: "'toolCall'",
 		id: "string",
@@ -56,7 +79,7 @@ export const messageDefs = {
 		"Anthropic server-side fallback boundary marker; consumers other than Anthropic ignore it.",
 	),
 	AnthropicServerToolContent: { type: "'anthropicServerTool'", block: JSON_OBJECT },
-	UserContent: "TextContent | ImageContent",
+	UserContent: "TextContent | ImageContent | AudioInputContent | VideoInputContent",
 	MessageContent: doc("string | UserContent[]", "Message content: plain text or content blocks."),
 	AssistantContent:
 		"TextContent | ThinkingContent | RedactedThinkingContent | FallbackContent | AnthropicServerToolContent | ImageContent | ToolCall",

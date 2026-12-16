@@ -88,6 +88,13 @@ func (*AgentService) GetStatus_Meta() tsgenmeta.MethodMeta {
 	}
 }
 
+func (*AgentService) SetAllConfigOption_Meta() tsgenmeta.MethodMeta {
+	return tsgenmeta.MethodMeta{
+		Desc:     "change any advertised config option on all running agent sessions",
+		ArgNames: []string{"ctx", "configId", "value"},
+	}
+}
+
 // Start ensures the block has a running agent controller. The call returns as
 // soon as the controller has started its handshake; progress and errors arrive
 // as agent:status events.
@@ -169,6 +176,22 @@ func (as *AgentService) SetConfigOption(ctx context.Context, blockId string, con
 		return err
 	}
 	return agent.SetConfigOption(configId, value)
+}
+
+// SetAllConfigOption changes an advertised config option on every running
+// agent block and on the process-wide AI panel. Sessions that are not running
+// are skipped; they pick up persisted settings when they start.
+func (as *AgentService) SetAllConfigOption(ctx context.Context, configId string, value string) error {
+	var firstErr error
+	if err := blockcontroller.SetAllAgentConfigOption(configId, value); err != nil {
+		firstErr = err
+	}
+	if agentPanel.isRunning() {
+		if err := agentPanel.setConfigOption(ctx, configId, value); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }
 
 // GetStatus returns the last published agent status for reconnect/render.

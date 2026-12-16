@@ -11,7 +11,7 @@
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import * as fs from "node:fs/promises";
-import type { ImageContent, TextContent } from "@linxiraos/pi-ai";
+import type { ImageContent, InputContent, TextContent } from "@linxiraos/pi-ai";
 import { isRecord, logger } from "@linxiraos/pi-utils";
 import type {
 	BusChannel,
@@ -1164,8 +1164,7 @@ export class CollabHost {
 			return;
 		}
 		const name = peer.name;
-		const content: string | (TextContent | ImageContent)[] =
-			images && images.length > 0 ? [{ type: "text", text }, ...images] : text;
+		const content: string | InputContent[] = images && images.length > 0 ? [{ type: "text", text }, ...images] : text;
 		const details: CollabPromptDetails = { from: name };
 		if (this.#ctx.session.isStreaming) {
 			this.#ctx.updatePendingMessagesDisplay();

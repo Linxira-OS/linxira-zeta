@@ -7,13 +7,13 @@ import { TypeAheadModal } from "@/app/modals/typeaheadmodal";
 import { ConnectionsModel } from "@/app/store/connections-model";
 import {
     atoms,
-    createBlock,
     getConnStatusAtom,
     getLocalHostDisplayNameAtom,
     globalStore,
     WOS,
 } from "@/app/store/global";
 import { globalRefocusWithTimeout } from "@/app/store/keymodel";
+import { modalsModel } from "@/app/store/modalmodel";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { NodeModel } from "@/layout/index";
@@ -242,16 +242,8 @@ function getConnectionsEditItem(
         value: "Edit Connections",
         label: t("conn.editConnections"),
         onSelect: () => {
-            util.fireAndForget(async () => {
-                globalStore.set(changeConnModalAtom, false);
-                const blockDef: BlockDef = {
-                    meta: {
-                        view: "waveconfig",
-                        file: "connections.json",
-                    },
-                };
-                await createBlock(blockDef, false, true);
-            });
+            globalStore.set(changeConnModalAtom, false);
+            modalsModel.pushModal("SettingsModal", { initialFile: "connections.json" });
         },
     };
     return connectionsEditItem;

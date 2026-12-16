@@ -9,7 +9,7 @@ import {
 	isNonBlankContext,
 	type ToolLoadMode,
 } from "@linxiraos/pi-agent-core";
-import type { ComputerSafetyCheck, ImageContent, Static, TextContent, TSchema } from "@linxiraos/pi-ai";
+import type { ComputerSafetyCheck, ImageContent, InputContent, Static, TextContent, TSchema } from "@linxiraos/pi-ai";
 import { prompt, sanitizeText, untilAborted, toError } from "@linxiraos/pi-utils";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
 import { extensionTheme } from "../../ui/extensions/render-output";
@@ -596,7 +596,7 @@ export class ExtensionToolWrapper<TParameters extends TSchema = TSchema, TDetail
 
 			// `content` is present only when a handler modified the result.
 			if (resultResult?.content !== undefined) {
-				const modifiedContent: (TextContent | ImageContent)[] = resultResult.content;
+				const modifiedContent: InputContent[] = resultResult.content;
 				const modifiedDetails = (resultResult.details ?? result.details) as TDetails;
 
 				// Effective error state: an explicit handler override wins; otherwise the

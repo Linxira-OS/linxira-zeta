@@ -59,9 +59,13 @@ backend.
   backend's providers. `/restart` targets the backend by default
   (`/restart client` re-execs the TUI). `/omfg`, `/cleanse` and `/tan` run
   through backend headless handlers. `/setup` and `/providers` are retired in
-  favor of `/login`. `/seance` and live-session collaboration (`/collab`,
-  `/join`, `/leave`) are retired. `/live` is disabled
-  product-wide until its Codex-only realtime transport is replaced. `/loop` is
+  favor of `/login`. `/seance` and shared-session collaboration (`/collab`,
+  `/join`, `/leave`) are retired. `/live` (and `Ctrl+L`) runs a hands-free voice
+  conversation: `modelRoles.dictation` turns the microphone into transcript
+  turns on the current agent session, and assistant replies are voiced through
+  the `speech` role / `speech.*` settings (local Phonon by default, cloud only
+  when `speech.cloud` is enabled). It does not require a Codex realtime
+  endpoint. `/loop` is
   backend-executed: repetitions, its
   `--while`/`--until` shell condition, and `loop.mode` compact/reset actions
   run against the attached session, a second `/loop` stops it, Esc pauses it,

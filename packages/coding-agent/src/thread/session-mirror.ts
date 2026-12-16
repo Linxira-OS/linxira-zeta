@@ -176,6 +176,8 @@ export interface SessionViewState {
 	isAutoThinking: boolean;
 	isCompacting: boolean;
 	compactionSpeculation: "idle" | "running" | "armed";
+	/** Compactions on the home session's active branch, including continuation segments. */
+	compactionCount: number;
 	contextUsageRevision: number;
 	contextUsage: ContextUsage | undefined;
 	isRetrying: boolean;

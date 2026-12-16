@@ -77,7 +77,6 @@ import {
 	startExecuteToolSpan,
 	startInvokeAgentSpan,
 } from "./telemetry";
-import type { InheritedToolDescriptions } from "./inherited-tool-descriptions";
 import { validateAgentToolArguments } from "./tool-arguments";
 import {
 	createAdditionalContextMessage,
@@ -581,7 +580,7 @@ const EMPTY_ERROR_TOOL_RESULT_TEXT = "Tool failed with no output.";
 
 function hasSubstantiveToolResultContent(content: AgentToolResult["content"]): boolean {
 	for (const block of content) {
-		if (block.type === "image") return true;
+		if (block.type === "image" || block.type === "audio" || block.type === "video") return true;
 		if (block.type === "text" && block.text.trim().length > 0) return true;
 	}
 	return false;
@@ -624,11 +623,31 @@ function coerceToolResult(raw: unknown): { result: AgentToolResult<unknown>; mal
 		if (block.type === "text" && typeof (block as { text?: unknown }).text === "string") {
 			content.push({ type: "text", text: sanitizeText((block as { text: string }).text) });
 		} else if (
-			block.type === "image" &&
+			(block.type === "image" || block.type === "audio" || block.type === "video") &&
 			typeof (block as { data?: unknown }).data === "string" &&
 			typeof (block as { mimeType?: unknown }).mimeType === "string"
 		) {
-			content.push(block as { type: "image"; data: string; mimeType: string });
+			const raw = block as {
+				type: "image" | "audio" | "video";
+				data: string;
+				mimeType: string;
+				filename?: unknown;
+				url?: unknown;
+				durationSec?: unknown;
+				detail?: unknown;
+				providerFile?: unknown;
+			};
+			const normalized: AgentToolResult["content"][number] = {
+				type: raw.type,
+				data: raw.data,
+				mimeType: raw.mimeType,
+				...(typeof raw.filename === "string" ? { filename: raw.filename } : {}),
+				...(typeof raw.url === "string" ? { url: raw.url } : {}),
+				...(raw.type === "video" && typeof raw.durationSec === "number" && Number.isFinite(raw.durationSec)
+					? { durationSec: raw.durationSec }
+					: {}),
+			} as AgentToolResult["content"][number];
+			content.push(normalized);
 		} else {
 			invalidBlocks++;
 		}
@@ -1093,8 +1112,6 @@ export interface NormalizeToolsOptions {
 	intentDescription?: string;
 	/** Strip descriptions from the wire specs when the catalog rides in the system prompt. */
 	pruneDescriptions?: boolean;
-	/** A fork's owner-worded descriptions; see {@link InheritedToolDescriptions}. */
-	inheritedDescriptions?: InheritedToolDescriptions;
 }
 
 export function normalizeTools(tools: AgentContext["tools"], options: NormalizeToolsOptions): Context["tools"] {
@@ -1125,11 +1142,7 @@ export function normalizeTools(tools: AgentContext["tools"], options: NormalizeT
 		const description = t.description ?? "";
 		const examplesBlock = renderToolExamples({ ...t, parameters }, doInjectIntent ? INTENT_FIELD : undefined);
 		const finalDescription = examplesBlock ? `${description}\n\n${examplesBlock}` : description;
-		return toolSpec(
-			t,
-			parameters,
-			options.inheritedDescriptions?.resolve(t.name, finalDescription) ?? finalDescription,
-		);
+		return toolSpec(t, parameters, finalDescription);
 	});
 }
 
@@ -2136,6 +2149,8 @@ async function prepareProviderCall(
 	signal: AbortSignal | undefined,
 ): Promise<PreparedProviderCall> {
 	const model = config.getModel?.() ?? config.model;
+	// Read with the model: a host prompt rebuild can flip pruning during the awaits below.
+	const pruneToolDescriptions = config.getPruneToolDescriptions?.() ?? !!config.pruneToolDescriptions;
 	let messages = context.messages;
 	if (config.transformContext) {
 		messages = await config.transformContext(messages, signal);
@@ -2143,35 +2158,27 @@ async function prepareProviderCall(
 
 	const llmMessages = await config.convertToLlm(messages, model);
 	const normalizedMessages = normalizeMessagesForProvider(llmMessages, model);
-	const ownedDialect: Dialect | undefined =
-		(config.getDialect ? config.getDialect(model) : config.dialect) ?? resolveOwnedDialectFromEnv(Bun.env.PI_DIALECT);
+	// The committed tool head, when the host pinned one for this model: live getters cannot move the prefix.
+	const wire = config.getWireTools?.(model);
+	const ownedDialect: Dialect | undefined = wire
+		? wire.dialect
+		: ((config.getDialect ? config.getDialect(model) : config.dialect) ??
+			resolveOwnedDialectFromEnv(Bun.env.PI_DIALECT));
 	const toolOptions: NormalizeToolsOptions = {
 		injectIntent: !!config.intentTracing,
 		intentDescription: config.intentDescription,
-		pruneDescriptions: !!config.pruneToolDescriptions && !ownedDialect,
-		inheritedDescriptions: config.inheritedToolDescriptions,
+		pruneDescriptions: pruneToolDescriptions && !ownedDialect,
 	};
-	let llmContext: Context;
-	if (config.appendOnlyContext) {
-		config.appendOnlyContext.syncMessages(normalizedMessages);
-		llmContext = config.appendOnlyContext.build(context, {
-			intentTracing: toolOptions.injectIntent,
-			intentDescription: toolOptions.intentDescription,
-			pruneToolDescriptions: toolOptions.pruneDescriptions,
-			inheritedToolDescriptions: toolOptions.inheritedDescriptions,
-		});
-	} else {
-		llmContext = {
-			systemPrompt: context.systemPrompt,
-			messages: normalizedMessages,
-			tools: normalizeTools(context.tools, toolOptions),
-		};
-	}
+	let llmContext: Context = {
+		systemPrompt: context.systemPrompt,
+		messages: normalizedMessages,
+		tools: wire ? [...wire.tools] : normalizeTools(context.tools, toolOptions),
+	};
 	// Before the transform too, so a request-size clamp in it measures the withdrawn definitions the provider
 	// re-declares; recomputed below against what the transform returns. Standby tools are normalized like
 	// `tools`, so a standby tool's definition matches the one it is sent with once active.
 	if (config.sentToolDefinitions) {
-		const standbyTools = normalizeTools(context.standbyTools, toolOptions);
+		const standbyTools = wire ? [...wire.standby] : normalizeTools(context.standbyTools, toolOptions);
 		llmContext = config.sentToolDefinitions.withInactiveTools(llmContext, standbyTools);
 	}
 	if (config.transformProviderContext) {
@@ -2368,6 +2375,7 @@ async function streamAssistantResponse(
 				config.cursorExecHandlers = await config.loadCursorExecHandlers();
 			}
 			onProviderStart?.();
+			config.onModelCallDispatch?.(llmContext);
 			let response = await streamFunction(model, llmContext, {
 				...config,
 				apiKey,

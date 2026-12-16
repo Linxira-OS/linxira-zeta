@@ -74,7 +74,19 @@ const reasoningTextSchema = type({
 	text: "string",
 });
 
-const inputContentBlockSchema = inputTextSchema.or(plainTextSchema).or(inputImageBlockSchema).or(inputFileBlockSchema);
+const inputAudioBlockSchema = type({
+	type: "'input_audio'",
+	input_audio: {
+		data: "string",
+		format: "'mp3' | 'wav'",
+	},
+});
+
+const inputContentBlockSchema = inputTextSchema
+	.or(plainTextSchema)
+	.or(inputImageBlockSchema)
+	.or(inputFileBlockSchema)
+	.or(inputAudioBlockSchema);
 
 const outputContentBlockSchema = outputTextSchema.or(plainTextSchema).or(outputRefusalSchema);
 

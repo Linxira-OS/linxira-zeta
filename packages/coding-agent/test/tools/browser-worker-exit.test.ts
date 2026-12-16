@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it, spyOn } from "bun:test";
-import type { ImageContent, TextContent } from "@linxiraos/pi-ai";
+import type { InputContent, TextContent } from "@linxiraos/pi-ai";
 import { Settings } from "@linxiraos/zeta/config/settings";
 import { disposeAllVmContexts } from "@linxiraos/zeta/eval/js/context-manager";
 import * as toolBridge from "@linxiraos/zeta/eval/js/tool-bridge";
@@ -103,7 +103,7 @@ function reattachAwaited(tab: { workerRecovery?: Promise<boolean> }): Promise<vo
 	});
 }
 
-function textOf(parts: ReadonlyArray<TextContent | ImageContent>): string {
+function textOf(parts: ReadonlyArray<InputContent>): string {
 	return parts.flatMap(part => (part.type === "text" ? [part.text] : [])).join("\n");
 }
 

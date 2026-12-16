@@ -3,6 +3,54 @@
 provider "minimax" priority=1 {
 	default-model "MiniMax-M3"
 	env "MINIMAX_API_KEY"
+	kind-apis {
+		tts "minimax-speech"
+		video "minimax-video"
+	}
+
+	// Direct MiniMax H3 video and T2A speech runners. Base URLs are the host
+	// root because these endpoints live outside the OpenAI `/v1` surface.
+	seed bundle="always" {
+		model "speech-2.8-hd" name="MiniMax Speech 2.8 HD" api="minimax-speech" base-url="https://api.minimax.io" {
+			reasoning #false
+			input "text"
+			cost input=0 output=0 cache-read=0 cache-write=0
+			limits
+			supports-tools #false
+			voice "English_expressive_narrator"
+			speech-formats "mp3" "wav" "pcm" "flac" "opus"
+		}
+		model "speech-2.8-turbo" name="MiniMax Speech 2.8 Turbo" api="minimax-speech" base-url="https://api.minimax.io" {
+			reasoning #false
+			input "text"
+			cost input=0 output=0 cache-read=0 cache-write=0
+			limits
+			supports-tools #false
+			voice "English_expressive_narrator"
+			speech-formats "mp3" "wav" "pcm" "flac" "opus"
+		}
+		model "MiniMax-H3" name="MiniMax H3" api="minimax-video" base-url="https://api.minimax.io" {
+			reasoning #false
+			input "text" "image"
+			cost input=0 output=0 cache-read=0 cache-write=0
+			limits
+			supports-tools #false
+		}
+		model "MiniMax-H3-Highspeed" name="MiniMax H3 Highspeed" api="minimax-video" base-url="https://api.minimax.io" {
+			reasoning #false
+			input "text" "image"
+			cost input=0 output=0 cache-read=0 cache-write=0
+			limits
+			supports-tools #false
+		}
+	}
+
+	models "speech-2.8-hd" "speech-2.8-turbo" {
+		kind "tts"
+	}
+	models "MiniMax-H3" "MiniMax-H3-Highspeed" {
+		kind "video"
+	}
 
 	// Replaces the provider-id regex in both OpenAI baselines.
 	reasoning-deltas-may-be-cumulative #true

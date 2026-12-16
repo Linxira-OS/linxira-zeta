@@ -168,7 +168,8 @@ function bodyWindow(
 	const size = Math.max(1, Math.min(Math.floor((height * height) / lines.length), height));
 	const start = Math.round((model.scroll / max) * (height - size));
 	for (let row = 0; row < height; row++) {
-		const bar = row >= start && row < start + size ? theme.fg("accent", "█") : theme.fg("dim", "│");
+		const bar =
+			row >= start && row < start + size ? theme.fg("accent", "█") : theme.fg("dim", theme.symbols.box.vertical);
 		out.push(`${padTo(truncate(lines[model.scroll + row] ?? "", inner), inner)}${bar}`);
 	}
 	return out;

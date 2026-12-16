@@ -21,21 +21,38 @@ type QueueContextOptions = {
 	focusedQueue?: DequeuedMessage[];
 	compaction?: CompactionQueuedMessage[];
 	draft?: string;
+	followUps?: string[];
 };
 
 function makeCtx(opts: QueueContextOptions = {}) {
 	const queue = [...(opts.queue ?? [])];
 	const focusedQueue = [...(opts.focusedQueue ?? [])];
+	const followUpQueue = [...(opts.followUps ?? [])];
+	const steeringQueue: string[] = [];
 	const composer = new Composer({ text: opts.draft ?? "" });
 	const statuses: string[] = [];
+	let displayUpdates = 0;
 
 	// Faithful stub of AgentSession.popLastQueuedMessage: removes and returns the
 	// last queued entry, or undefined when empty. clearQueue is spied so the test
 	// proves the dequeue path never drains the whole queue.
 	const clearQueue = mock(() => ({ steering: [] as RestoredQueuedMessage[], followUp: queue.splice(0) }));
+	const promoteQueuedMessage = mock((text: string) => {
+		const index = followUpQueue.indexOf(text);
+		if (index < 0) return false;
+		followUpQueue.splice(index, 1);
+		steeringQueue.push(text);
+		return true;
+	});
 	const session = {
 		popLastQueuedMessage: () => queue.pop(),
 		clearQueue,
+		getQueuedMessages: () => ({
+			steering: [...steeringQueue],
+			followUp: [...followUpQueue],
+			liveSteered: 0,
+		}),
+		promoteQueuedMessage,
 	};
 	const viewSession = opts.focusedQueue ? { popLastQueuedMessage: () => focusedQueue.pop() } : session;
 
@@ -47,14 +64,28 @@ function makeCtx(opts: QueueContextOptions = {}) {
 		composer,
 		locallySubmittedUserSignatures: new Set<string>(),
 		skillCommands: new Map([["skill:review", []]]),
-		updatePendingMessagesDisplay: () => {},
+		updatePendingMessagesDisplay: () => {
+			displayUpdates++;
+		},
 		showStatus: (msg: string) => {
 			statuses.push(msg);
 		},
 		showError: () => {},
 	} as unknown as InteractiveModeContext;
 
-	return { ctx, session, queue, focusedQueue, clearQueue, statuses, getText: () => composer.text() };
+	return {
+		ctx,
+		session,
+		queue,
+		focusedQueue,
+		followUpQueue,
+		steeringQueue,
+		promoteQueuedMessage,
+		clearQueue,
+		statuses,
+		displayUpdates: () => displayUpdates,
+		getText: () => composer.text(),
+	};
 }
 
 describe("InputController.handleDequeue (Alt+Up)", () => {
@@ -176,5 +207,49 @@ describe("InputController.handleDequeue (Alt+Up)", () => {
 
 		expect(getText()).toBe("=> compaction two");
 		expect((ctx.compactionQueuedMessages as CompactionQueuedMessage[]).map(m => m.text)).toEqual(["compaction one"]);
+	});
+});
+
+describe("InputController.handlePromoteQueuedMessage (Alt+Down)", () => {
+	test("promotes the first follow-up locally and refreshes the queue display", async () => {
+		const { ctx, followUpQueue, steeringQueue, promoteQueuedMessage, statuses, displayUpdates } = makeCtx({
+			followUps: ["first follow-up", "second follow-up"],
+		});
+
+		await new InputController(ctx).handlePromoteQueuedMessage();
+
+		expect(promoteQueuedMessage).toHaveBeenCalledWith("first follow-up");
+		expect(steeringQueue).toEqual(["first follow-up"]);
+		expect(followUpQueue).toEqual(["second follow-up"]);
+		expect(statuses).toEqual(["Promoted follow-up to steering"]);
+		expect(displayUpdates()).toBe(1);
+	});
+
+	test("reports when there is no follow-up to promote", async () => {
+		const { ctx, statuses, promoteQueuedMessage } = makeCtx();
+
+		await new InputController(ctx).handlePromoteQueuedMessage();
+
+		expect(promoteQueuedMessage).not.toHaveBeenCalled();
+		expect(statuses).toEqual(["No queued follow-up to promote"]);
+	});
+
+	test("promotes through an attached backend queue snapshot", async () => {
+		const promote = mock(async () => true);
+		const updatePendingMessagesDisplay = mock(() => {});
+		const statuses: string[] = [];
+		const ctx = {
+			backendAttach: { promoteQueuedMessage: promote },
+			backendQueue: { steering: [], followUp: ["attached follow-up"], liveSteered: 0 },
+			updatePendingMessagesDisplay,
+			showStatus: (message: string) => statuses.push(message),
+			showError: () => {},
+		} as unknown as InteractiveModeContext;
+
+		await new InputController(ctx).handlePromoteQueuedMessage();
+
+		expect(promote).toHaveBeenCalledWith("attached follow-up");
+		expect(updatePendingMessagesDisplay).toHaveBeenCalledTimes(1);
+		expect(statuses).toEqual(["Promoted follow-up to steering"]);
 	});
 });

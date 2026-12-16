@@ -245,7 +245,7 @@ function scrollbar(theme: Theme, total: number, start: number, visible: number):
 	const travel = visible - thumb;
 	const top = Math.min(travel, Math.round((start * travel) / Math.max(1, total - visible)));
 	return Array.from({ length: visible }, (_, i) =>
-		i >= top && i < top + thumb ? theme.style("accent", "█") : theme.style("dim", "│"),
+		i >= top && i < top + thumb ? theme.style("accent", "█") : theme.style("dim", theme.symbols.box.vertical),
 	);
 }
 
@@ -331,7 +331,7 @@ defineRolePainter("card", "zeta.overlay.linkBrowser", (node, cx): Block => {
 		});
 	}
 	const bar = body.length > visible ? scrollbar(theme, body.length, top, visible) : undefined;
-	const rule = theme.style("border", "─".repeat(width));
+	const rule = theme.style("border", theme.symbols.box.horizontal.repeat(width));
 	const hint = crowded
 		? theme.style("warning", "Too many links on one row to tag; widen the terminal · PgUp/PgDn scroll · Esc close")
 		: theme.style("dim", "Type a tag or click a link · PgUp/PgDn scroll · Esc close");

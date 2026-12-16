@@ -84,7 +84,7 @@ definePainter("table", (node, cx): Block => {
 		cx.width,
 		columns.reduce((sum, c) => sum + widths.get(c.id)!, 0) + GAP * (columns.length - 1),
 	);
-	const rows = [line(c => heads.get(c.id)!), theme.fg("border", theme.symbols.box.horizontal.repeat(ruleWidth))];
+	const rows = [line(c => heads.get(c.id)!), theme.fg("border", theme.symbols.sharp.horizontal.repeat(ruleWidth))];
 	for (const row of cells) rows.push(line(c => row.get(c.id)!));
 	return { rows };
 });

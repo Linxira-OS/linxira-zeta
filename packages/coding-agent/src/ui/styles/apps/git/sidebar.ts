@@ -151,11 +151,15 @@ function rowText(theme: Theme, row: SidebarRow, width: number): string {
 		}
 		case "toggle": {
 			const path = softPill(theme, ` ${nerd(theme) ? "\ueb84" : "☰"} Path `, row.style === "path");
-			const tree = softPill(theme, ` ${nerd(theme) ? "\ueb86" : "└"} Tree `, row.style === "tree");
+			const tree = softPill(
+				theme,
+				` ${nerd(theme) ? "\ueb86" : theme.symbols.symbol("tree.hook") || "└"} Tree `,
+				row.style === "tree",
+			);
 			return `${spaces(row.left)}${path} ${tree}`;
 		}
 		case "rule":
-			return theme.fg("borderMuted", "─".repeat(Math.max(0, width)));
+			return theme.fg("borderMuted", theme.symbols.box.horizontal.repeat(Math.max(0, width)));
 		case "blank":
 			return "";
 		case "note":

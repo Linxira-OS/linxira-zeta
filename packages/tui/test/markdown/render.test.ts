@@ -9,7 +9,7 @@ import {
 } from "../../src/text/markdown";
 import { setMarkdownLook } from "../../src/text/markdown/look";
 import { visibleWidth } from "../../src/text/width";
-import { loadThemeSync } from "../../src/theme";
+import { createTheme, loadThemeSync } from "../../src/theme";
 
 const theme = loadThemeSync("dark");
 
@@ -172,6 +172,17 @@ describe("tables", () => {
 			"│ longer cell text │  bold  │  code │",
 			"└──────────────────┴────────┴───────┘",
 		]);
+	});
+
+	it("keeps sharp table glyphs when a theme overrides rounded chrome edges", () => {
+		const custom = createTheme({
+			...theme.json,
+			symbols: { preset: "unicode", overrides: { "boxRound.horizontal": "~", "boxSharp.horizontal": "=" } },
+		});
+		const rows = plainRows(renderMarkdown("| a |\n|---|\n| b |", 20, { theme: custom }));
+		expect(rows[0]?.startsWith("┌=")).toBe(true);
+		expect(rows[0]).not.toContain("~");
+		expect(rows[2]?.startsWith("├=")).toBe(true);
 	});
 
 	it("shrinks columns toward their longest word and wraps cells when the table does not fit", () => {

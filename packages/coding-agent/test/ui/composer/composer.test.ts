@@ -10,6 +10,7 @@ import { paintNode, staticEnvironment } from "@linxiraos/pi-tui/term/paint";
 import { plainRows } from "@linxiraos/pi-tui/testing/cells";
 import { createTestTerminal } from "@linxiraos/pi-tui/testing/terminal";
 import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
+import { createTheme } from "@linxiraos/pi-tui/theme/theme";
 import { getKeybindings, KeybindingsManager, setKeybindings } from "../../../src/config/keybindings/keybindings";
 import {
 	Composer,
@@ -284,6 +285,32 @@ describe("extension hooks", () => {
 			term.dispose();
 			remove();
 		}
+	});
+	test("multiline box keeps side borders and closes under the last row", () => {
+		const { composer } = make({ shape: "box", text: "one\ntwo" });
+		const rows = plainRows([...paintNode(corpusEnvironment("dark"), composer.node, 24).rows]);
+		const content = rows.filter(row => row.includes("one") || row.includes("two"));
+		expect(content).toHaveLength(2);
+		for (const row of content) {
+			expect(row.startsWith("│")).toBe(true);
+			expect(row.endsWith("│")).toBe(true);
+		}
+		expect(rows.at(-1)).toMatch(/^╰─+╯$/);
+	});
+	test("composer gutters follow the theme box symbols", () => {
+		const base = loadThemeSync("dark");
+		const theme = createTheme({
+			...base.json,
+			symbols: {
+				preset: "unicode",
+				overrides: { "boxRound.bottomLeft": "+", "boxRound.horizontal": "-", "boxRound.vertical": "|" },
+			},
+		});
+		const preview = plainRows(composerShapePreviewRows(theme, "band", 24));
+		expect(preview.some(row => row.includes("+-"))).toBe(true);
+		const { composer } = make({ shape: "band", text: "one\ntwo" });
+		const rows = plainRows([...paintNode(corpusEnvironment("dark"), composer.node, 24).rows]);
+		expect(rows.find(row => row.includes("two"))?.startsWith("│")).toBe(true);
 	});
 });
 

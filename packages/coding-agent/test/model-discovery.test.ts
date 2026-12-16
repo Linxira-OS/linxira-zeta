@@ -4447,6 +4447,54 @@ describe("ModelRegistry runtime discovery", () => {
 		expect(rosterFor("stt")).toEqual(["x-ai/grok-stt-2.0"]);
 	});
 
+	test("openai-models-list routes declared video output through the provider's kind-apis", async () => {
+		const config: DiscoveryProviderConfig = {
+			provider: "minimax",
+			api: "openai-completions",
+			baseUrl: "http://127.0.0.1:9992/v1",
+			discovery: { type: "openai-models-list" },
+		};
+		const fetchMock: FetchImpl = async input => {
+			expect(String(input)).toBe("http://127.0.0.1:9992/v1/models");
+			return Response.json({
+				data: [
+					{ id: "MiniMax-H3", architecture: { output_modalities: ["video"] } },
+					{ id: "video-without-kind-api", architecture: { output_modalities: ["video"] } },
+				],
+			});
+		};
+		const models = await discoverOpenAIModelsList(config, {
+			fetch: fetchMock,
+			getBearerApiKeyResolver: async () => undefined,
+		} as Parameters<typeof discoverOpenAIModelsList>[1]);
+		expect(models.find(model => model.id === "MiniMax-H3")).toMatchObject({
+			kind: "video",
+			api: "minimax-video",
+			contextWindow: null,
+			supportsTools: false,
+		});
+	});
+
+	test("openai-models-list routes declared speech/transcription through kind-apis", async () => {
+		const config: DiscoveryProviderConfig = {
+			provider: "zai",
+			api: "openai-completions",
+			baseUrl: "http://127.0.0.1:9994/v1",
+			discovery: { type: "openai-models-list" },
+		};
+		const models = await discoverOpenAIModelsList(config, {
+			fetch: async () =>
+				Response.json({
+					data: [{ id: "glm-asr-density", architecture: { output_modalities: ["transcription"] } }],
+				}),
+			getBearerApiKeyResolver: async () => undefined,
+		} as Parameters<typeof discoverOpenAIModelsList>[1]);
+		expect(models.find(model => model.id === "glm-asr-density")).toMatchObject({
+			kind: "stt",
+			api: "openai-transcriptions",
+		});
+	});
+
 	test("openai-models-list with injectV1: false hits {baseUrl}/models verbatim", async () => {
 		// Gateways like opper.ai root their OpenAI-compatible surface at a
 		// versioned path (`https://api.opper.ai/v3/compat`); the default

@@ -256,20 +256,7 @@ function StatColumns(props: { readonly groups: readonly StatGroup[] }): JSXNode 
  * plain counts share the stats grid; the rest are key/value rows.
  */
 function reportGroups(parsed: readonly ReportSection[], context: SessionContextUsage | undefined): JSXNode[] {
-	// The report prints the append-only context mode after the message counts;
-	// it is a provider setting, so it joins the Provider group when there is one.
-	const hasProvider = parsed.some(section => section.head === "Provider");
-	const moved: ReportEntry[] = [];
-	const sections = parsed.map(section => ({
-		head: section.head,
-		entries: section.entries.filter(entry => {
-			if (!hasProvider || section.head === "Provider" || !("key" in entry) || entry.key !== "Append-Only")
-				return true;
-			moved.push(entry);
-			return false;
-		}),
-	}));
-	sections.find(section => section.head === "Provider")?.entries.push(...moved);
+	const sections = parsed;
 	const out: JSXNode[] = [];
 	let stats: StatGroup[] = [];
 	const flushStats = (): void => {

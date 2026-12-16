@@ -36,7 +36,7 @@ defineRolePainter("col", "zeta.info", (node, cx): Block => {
 			.slice(start, start + viewport)
 			.map(
 				(row, i) =>
-					`${padTo(row, inner - 1)}${i >= at && i < at + thumb ? theme.fg("accent", "█") : theme.fg("dim", "│")}`,
+					`${padTo(row, inner - 1)}${i >= at && i < at + thumb ? theme.fg("accent", "█") : theme.fg("dim", theme.symbols.box.vertical)}`,
 			);
 	}
 	const box = theme.symbols.box;

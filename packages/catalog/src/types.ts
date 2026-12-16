@@ -27,7 +27,13 @@ export type KnownApi =
 	| "apple-foundation-models";
 export type Api = KnownApi | (string & {});
 
-/** Catalog kinds used to isolate role-specific runners from session chat models. */
+/**
+ * Catalog kinds used to isolate role-specific runners from session chat models.
+ * `kind` describes what a row produces/its runner role, never which input
+ * modalities it accepts: a chat LLM that understands video stays `chat` with
+ * `video` in `Model.input`; kind `video` is a video-generation runner whose
+ * output is video.
+ */
 export const MODEL_KINDS = [
 	"chat",
 	"tiny",
@@ -40,8 +46,18 @@ export const MODEL_KINDS = [
 	"rerank",
 	"video",
 ] as const;
-/** Technical capability of a catalog model; absent model kinds mean chat. */
+/** Technical capability of a catalog model; absent model kinds mean chat; `video` means video output generation, never video input. */
 export type ModelKind = (typeof MODEL_KINDS)[number];
+/**
+ * Canonical input modality vocabulary. `Model.input` is the effective Zeta
+ * capability for that provider row, not a copy of the upstream model card:
+ * rules/discovery add audio or video only when the provider adapter can encode
+ * them. `video` here means accepted video input (video understanding), not
+ * kind `video` (video output generation). Order is stable for snapshots and
+ * test fixtures.
+ */
+export const MODEL_INPUT_MODALITIES = ["text", "image", "audio", "video"] as const;
+export type ModelInputModality = (typeof MODEL_INPUT_MODALITIES)[number];
 /** Kinds a provider maps to a runner transport through `kind-apis` in its KDL; discovery drops rows of these kinds when the provider declares no API. */
 export const KIND_API_KINDS = ["image", "tts", "stt", "embedding", "rerank", "video"] as const;
 export type KindApiKind = (typeof KIND_API_KINDS)[number];
@@ -63,10 +79,15 @@ export const RUNNER_APIS = [
 	"openrouter-images",
 	"xai-tts",
 	"openai-speech",
+	"minimax-speech",
 	"openai-embeddings",
 	"openrouter-rerank",
 	"openrouter-video",
+	"minimax-video",
 	"openai-transcriptions",
+	"openai-chat-audio",
+	"tencent-asr",
+	"volcengine-asr",
 	"xai-stt",
 ] as const;
 /** Kind each single-purpose runner API serves; `local-inference` hosts several kinds. */
@@ -84,10 +105,15 @@ export const RUNNER_API_KINDS: Record<Exclude<(typeof RUNNER_APIS)[number], "loc
 	"openrouter-images": "image",
 	"xai-tts": "tts",
 	"openai-speech": "tts",
+	"minimax-speech": "tts",
 	"openai-embeddings": "embedding",
 	"openrouter-rerank": "rerank",
 	"openrouter-video": "video",
+	"minimax-video": "video",
 	"openai-transcriptions": "stt",
+	"openai-chat-audio": "stt",
+	"tencent-asr": "stt",
+	"volcengine-asr": "stt",
 	"xai-stt": "stt",
 };
 
@@ -1738,7 +1764,7 @@ export interface Model<TApi extends Api = Api> {
 	 * the consumer's fallback policy.
 	 */
 	tokenizer?: ModelTokenizer;
-	input: ("text" | "image")[];
+	input: ModelInputModality[];
 	/**
 	 * Decoder family used for image inputs when it has narrower format support
 	 * than ZETA's general image pipeline. `stb` local backends reject WebP.

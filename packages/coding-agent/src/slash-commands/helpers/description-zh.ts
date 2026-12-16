@@ -23,7 +23,6 @@ export const BUILTIN_DESCRIPTION_ZH: Readonly<Record<string, string>> = {
 	loop: "切换循环模式：下次提示在每次让出后重新提交；可用 `--until` / `--while` 限定",
 	queue: "在 agent 让出后排队一条消息",
 	model: "切换本会话模型",
-	modelroles: "管理模型角色、回退和思考等级",
 	switch: "切换本会话模型（同 Alt+P）；支持模糊 id、provider/id、@role、:level",
 	slow: "切换慢速模式：OpenAI/Google 使用 flex 档；Anthropic 在达到会话上限后以低优先级继续",
 	skillful: "切换是否在系统提示词中列出可用 skills（仅本会话）",

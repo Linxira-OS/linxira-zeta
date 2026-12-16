@@ -332,7 +332,7 @@ function scrollbar(theme: Theme, height: number, total: number, offset: number):
 	const max = Math.max(0, total - height);
 	const start = max === 0 ? 0 : Math.round((offset / max) * (height - size));
 	return Array.from({ length: height }, (_, i) =>
-		i >= start && i < start + size ? theme.fg("accent", "█") : theme.fg("dim", "│"),
+		i >= start && i < start + size ? theme.fg("accent", "█") : theme.fg("dim", theme.symbols.box.vertical),
 	);
 }
 

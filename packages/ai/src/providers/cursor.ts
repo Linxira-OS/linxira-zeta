@@ -201,6 +201,7 @@ import type {
 	CursorTodoSyncHandler,
 	CursorToolResultHandler,
 	ImageContent,
+	InputContent,
 	Message,
 	Model,
 	ProviderSessionState,
@@ -233,6 +234,7 @@ import { waitForRetry } from "../utils/retry-wait";
 import { sanitizeSchemaForCursor, toolWireSchema } from "../utils/schema";
 import { formatConnectEndStreamError, hasRetryableCursorErrorDetail } from "./connect-error-detail";
 import { CONNECT_END_STREAM_FLAG, ConnectFrameDecoder, frameConnectMessage } from "./connect-frame";
+import { NON_VISION_AUDIO_PLACEHOLDER, NON_VISION_VIDEO_PLACEHOLDER } from "./vision-guard";
 import mcpExternalHandoffMessage from "./cursor-external-tool-handoff.md" with { type: "text" };
 import {
 	buildMcpStateResult,
@@ -5550,6 +5552,22 @@ function buildMcpResultFromToolResult(_mcpCall: CursorMcpCall, toolResult: ToolR
 				},
 			});
 		}
+		if (item.type === "audio") {
+			return create(McpToolResultContentItemSchema, {
+				content: {
+					case: "text",
+					value: create(McpTextContentSchema, { text: NON_VISION_AUDIO_PLACEHOLDER }),
+				},
+			});
+		}
+		if (item.type === "video") {
+			return create(McpToolResultContentItemSchema, {
+				content: {
+					case: "text",
+					value: create(McpTextContentSchema, { text: NON_VISION_VIDEO_PLACEHOLDER }),
+				},
+			});
+		}
 		return create(McpToolResultContentItemSchema, {
 			content: {
 				case: "text",
@@ -6281,10 +6299,7 @@ interface CursorTurnBinding {
 }
 
 /** Chains `Bun.hash` over message parts from `seed`, without copying them. */
-function hashCursorParts(
-	parts: string | readonly (TextContent | ImageContent)[],
-	seed: number | bigint,
-): number | bigint {
+function hashCursorParts(parts: string | readonly InputContent[], seed: number | bigint): number | bigint {
 	if (typeof parts === "string") return Bun.hash(parts, seed);
 	let hash = seed;
 	for (const item of parts) {
@@ -6550,7 +6565,7 @@ function hasUserMessageImages(msg: Message): boolean {
 
 type CursorRootPromptContentPart = { type: "text"; text: string } | { type: "image"; image: string; mediaType: string };
 
-function buildCursorRootPromptContent(content: string | (TextContent | ImageContent)[]): CursorRootPromptContentPart[] {
+function buildCursorRootPromptContent(content: string | InputContent[]): CursorRootPromptContentPart[] {
 	if (typeof content === "string") {
 		const text = content.trim();
 		return text ? [{ type: "text", text }] : [];
@@ -6562,14 +6577,18 @@ function buildCursorRootPromptContent(content: string | (TextContent | ImageCont
 			if (text) {
 				parts.push({ type: "text", text });
 			}
-		} else {
+		} else if (item.type === "image") {
 			parts.push({ type: "image", image: `data:${item.mimeType};base64,${item.data}`, mediaType: item.mimeType });
+		} else if (item.type === "audio") {
+			parts.push({ type: "text", text: NON_VISION_AUDIO_PLACEHOLDER });
+		} else if (item.type === "video") {
+			parts.push({ type: "text", text: NON_VISION_VIDEO_PLACEHOLDER });
 		}
 	}
 	return parts;
 }
 
-function cursorUserContentKey(content: string | (TextContent | ImageContent)[]): string {
+function cursorUserContentKey(content: string | InputContent[]): string {
 	if (typeof content === "string") {
 		return content.trim();
 	}
@@ -7150,11 +7169,7 @@ export function buildCursorHistoryForTest(
 	}
 	return { rootPromptMessagesJson, turnUserMessagesJson, turnStepMessagesJson };
 }
-function createCursorUserMessage(
-	content: string | (TextContent | ImageContent)[],
-	text: string,
-	messageId = crypto.randomUUID(),
-) {
+function createCursorUserMessage(content: string | InputContent[], text: string, messageId = crypto.randomUUID()) {
 	const images = typeof content === "string" ? [] : extractImages(content);
 	return create(UserMessageSchema, {
 		text,
@@ -7169,7 +7184,7 @@ function createCursorUserMessage(
 	});
 }
 
-function extractImages(content: (TextContent | ImageContent)[]) {
+function extractImages(content: InputContent[]) {
 	return content
 		.filter((item): item is ImageContent => item.type === "image")
 		.map(image =>
@@ -7339,7 +7354,7 @@ async function buildGrpcRequestForWireMode(
 	const activeUserMessage =
 		!state.resume && (lastMessage?.role === "user" || lastMessage?.role === "developer") ? lastMessage : undefined;
 	const historyEndIndex = activeUserMessage ? context.messages.length - 1 : -1;
-	let userContent: string | (TextContent | ImageContent)[] | undefined;
+	let userContent: string | InputContent[] | undefined;
 	let userText = "";
 	let hasUserImages = false;
 	if (activeUserMessage) {
@@ -7587,12 +7602,15 @@ export async function buildGrpcRequest(
 	return buildGrpcRequestForWireMode(model, withPromptLast(context), options, state, "normalized");
 }
 
-function hasImages(content: (TextContent | ImageContent)[]): boolean {
+function hasImages(content: InputContent[]): boolean {
 	return content.some(item => item.type === "image");
 }
-function extractText(content: (TextContent | ImageContent)[]): string {
-	return content
-		.filter((c): c is TextContent => c.type === "text")
-		.map(c => c.text)
-		.join("\n");
+function extractText(content: InputContent[]): string {
+	const parts: string[] = [];
+	for (const block of content) {
+		if (block.type === "text") parts.push(block.text);
+		else if (block.type === "audio") parts.push(NON_VISION_AUDIO_PLACEHOLDER);
+		else if (block.type === "video") parts.push(NON_VISION_VIDEO_PLACEHOLDER);
+	}
+	return parts.join("\n");
 }

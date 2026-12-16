@@ -6,10 +6,12 @@ import type { WaveConfigViewModel } from "@/app/view/waveconfig/waveconfig-model
 import type { WaveConfigEnv } from "@/app/view/waveconfig/waveconfigenv";
 import { useWaveEnv } from "@/app/waveenv/waveenv";
 import { ConnectionsModel } from "@/app/store/connections-model";
+import { saveAppLanguage } from "@/app/store/app-language";
+import { getApi } from "@/store/global";
 import { isWindows } from "@/util/platformutil";
 import { useAtomValue } from "jotai";
 import { memo, useEffect, useState } from "react";
-import { t, useI18n } from "../../../i18n";
+import { LOCALES, localeLabel, t, useI18n, type Locale } from "../../../i18n";
 
 const posixShellPresets = [
     { id: "nu", labelKey: "shell.nu" as const, path: "nu" },
@@ -19,10 +21,11 @@ const posixShellPresets = [
 ];
 
 const ShellSettings = memo(({ model }: { model: WaveConfigViewModel }) => {
-    const { t } = useI18n();
+    const { t, locale } = useI18n();
     const env = useWaveEnv<WaveConfigEnv>();
     const fullConfig = useAtomValue(env.atoms.fullConfigAtom);
     const configured = fullConfig?.settings?.["term:localshellpath"] ?? "";
+    const agentRenderer = fullConfig?.settings?.["agent:renderer"] ?? "tui";
     const gitBashPath = useAtomValue(ConnectionsModel.getInstance().gitBashPathAtom);
     const shellPresets = isWindows()
         ? [
@@ -35,10 +38,67 @@ const ShellSettings = memo(({ model }: { model: WaveConfigViewModel }) => {
     const [saving, setSaving] = useState(false);
     const [saved, setSaved] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [languageSaving, setLanguageSaving] = useState(false);
+    const [languageSaved, setLanguageSaved] = useState(false);
+    const [languageError, setLanguageError] = useState<string | null>(null);
+    const [rendererSaving, setRendererSaving] = useState(false);
+    const [rendererError, setRendererError] = useState<string | null>(null);
+    const [engineInfo, setEngineInfo] = useState<BrowserEngineInfo | null>(null);
 
     useEffect(() => {
         setShellPath(configured);
     }, [configured]);
+
+    useEffect(() => {
+        const api = getApi();
+        if (!api?.isMyGoHost?.()) {
+            setEngineInfo({ engine: "electron", name: "Electron webview", available: true, platform: "" });
+            return;
+        }
+        if (!api.browserEngineInfo) return;
+        let cancelled = false;
+        api.browserEngineInfo()
+            .then((info) => {
+                if (!cancelled) setEngineInfo(info);
+            })
+            .catch((err) => {
+                if (!cancelled) {
+                    setEngineInfo({ engine: "unknown", name: String(err), available: false, platform: "" });
+                }
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    const changeLanguage = async (candidate: Locale) => {
+        if (candidate === locale || languageSaving) return;
+        setLanguageSaving(true);
+        setLanguageSaved(false);
+        setLanguageError(null);
+        const syncError = await saveAppLanguage(candidate);
+        if (syncError) {
+            setLanguageError(t("settings.languageError", { error: syncError }));
+        } else {
+            setLanguageSaved(true);
+        }
+        setLanguageSaving(false);
+    };
+
+    const changeAgentRenderer = async (value: "tui" | "tsp") => {
+        if (value === agentRenderer || rendererSaving) return;
+        setRendererSaving(true);
+        setRendererError(null);
+        try {
+            await env.rpc.SetConfigCommand(TabRpcClient, { "agent:renderer": value });
+        } catch (err) {
+            setRendererError(
+                t("settings.configUpdateError", { error: err instanceof Error ? err.message : String(err) })
+            );
+        } finally {
+            setRendererSaving(false);
+        }
+    };
 
     const save = async () => {
         setSaving(true);
@@ -62,6 +122,90 @@ const ShellSettings = memo(({ model }: { model: WaveConfigViewModel }) => {
                 <div className="text-lg font-semibold">{t("shell.title")}</div>
                 <div className="text-secondary text-sm mt-1">{t("settings.shellDescription")}</div>
             </div>
+
+            <div className="flex flex-col gap-2">
+                <div className="text-sm font-medium">{t("terminal.language")}</div>
+                <div className="text-secondary text-sm">{t("settings.languageDescription")}</div>
+                <div className="flex flex-wrap gap-2 mt-1" role="group" aria-label={t("terminal.language")}>
+                    {LOCALES.map((candidate) => (
+                        <button
+                            key={candidate}
+                            type="button"
+                            aria-pressed={candidate === locale}
+                            disabled={languageSaving}
+                            onClick={() => void changeLanguage(candidate)}
+                            className={`px-3 py-1.5 rounded border text-sm transition-colors disabled:opacity-50 ${
+                                candidate === locale
+                                    ? "border-accent/70 bg-accent/15 text-primary"
+                                    : "border-border hover:bg-hoverbg"
+                            }`}
+                        >
+                            {localeLabel(candidate)}
+                        </button>
+                    ))}
+                </div>
+                {languageSaved && <div className="text-sm text-success">{t("settings.saved")}</div>}
+                {languageError && (
+                    <div className="px-3 py-2 rounded border border-error/40 bg-error/10 text-error text-sm">
+                        {languageError}
+                    </div>
+                )}
+            </div>
+
+            <div className="border-t border-border" />
+
+            <div className="flex flex-col gap-2">
+                <div className="text-sm font-medium">{t("settings.agentRenderer")}</div>
+                <div className="text-secondary text-sm">{t("settings.agentRendererDesc")}</div>
+                <div
+                    className="flex flex-wrap gap-2 mt-1"
+                    role="group"
+                    aria-label={t("settings.agentRenderer")}
+                >
+                    {(["tui", "tsp"] as const).map((value) => (
+                        <button
+                            key={value}
+                            type="button"
+                            aria-pressed={agentRenderer === value}
+                            disabled={rendererSaving}
+                            onClick={() => void changeAgentRenderer(value)}
+                            className={`px-3 py-1.5 rounded border text-sm transition-colors disabled:opacity-50 ${
+                                agentRenderer === value
+                                    ? "border-accent/70 bg-accent/15 text-primary"
+                                    : "border-border hover:bg-hoverbg"
+                            }`}
+                        >
+                            {value === "tui"
+                                ? t("settings.agentRendererTui")
+                                : t("settings.agentRendererTsp")}
+                        </button>
+                    ))}
+                </div>
+                {rendererError && (
+                    <div className="px-3 py-2 rounded border border-error/40 bg-error/10 text-error text-sm">
+                        {rendererError}
+                    </div>
+                )}
+            </div>
+
+            <div className="border-t border-border" />
+
+            <div className="flex flex-col gap-2">
+                <div className="text-sm font-medium">{t("settings.browserEngine")}</div>
+                <div className="text-secondary text-sm">{t("settings.browserEngineDesc")}</div>
+                {engineInfo && (
+                    <div className="text-sm flex items-center gap-2">
+                        <span>{engineInfo.name}</span>
+                        <span className={engineInfo.available ? "text-success" : "text-error"}>
+                            {engineInfo.available
+                                ? t("settings.browserEngineAvailable")
+                                : t("settings.browserEngineUnavailable")}
+                        </span>
+                    </div>
+                )}
+            </div>
+
+            <div className="border-t border-border" />
 
             <div className="flex flex-col gap-2">
                 <div className="text-sm font-medium">{t("shell.default")}</div>

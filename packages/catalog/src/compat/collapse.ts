@@ -950,9 +950,10 @@ function collapseWithTable<TSpec extends VariantSpecLike>(
 			if (family.suppressWhenOff) thinking.suppressWhenOff = true;
 		}
 
-		const input: ("text" | "image")[] = [];
-		if (memberSpecs.some(spec => spec.input.includes("text"))) input.push("text");
-		if (memberSpecs.some(spec => spec.input.includes("image"))) input.push("image");
+		const input: ("text" | "image" | "audio" | "video")[] = [];
+		for (const modality of ["text", "image", "audio", "video"] as const) {
+			if (memberSpecs.some(spec => spec.input.includes(modality))) input.push(modality);
+		}
 
 		// `cursorMaxMode` gates the `max_mode` request flag. The collapsed row
 		// otherwise inherits `memberSpecs[0]`, so a family whose max-mode member

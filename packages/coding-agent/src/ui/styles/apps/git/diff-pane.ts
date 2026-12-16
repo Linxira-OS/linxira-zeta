@@ -278,7 +278,7 @@ function visualText(
 			const first = visual.seg === 0;
 			const left = splitSide(model, theme, colors, visual.row, "old", doc.gutterWidth, textWidth, start, first);
 			const right = splitSide(model, theme, colors, visual.row, "new", doc.gutterWidth, textWidth, start, first);
-			return `${left}${theme.fg("borderMuted", "│")}${right}`;
+			return `${left}${theme.fg("borderMuted", theme.symbols.box.vertical)}${right}`;
 		}
 		case "line":
 			return stackedLine(model, theme, colors, doc, visual, width);
@@ -387,7 +387,7 @@ function streamingRows(model: DiffPaneModel, theme: Theme, width: number, height
 			const textWidth = Math.max(8, Math.floor((width - 2 * (gutter + 1) - 1) / 2));
 			const side = (text: string | undefined): string =>
 				text === undefined ? spaces(gutter + 1 + textWidth) : `${number} ${window(text, left, textWidth)}`;
-			line = `${side(streaming.oldLines[index])}${theme.fg("borderMuted", "│")}${side(streaming.newLines[index])}`;
+			line = `${side(streaming.oldLines[index])}${theme.fg("borderMuted", theme.symbols.box.vertical)}${side(streaming.newLines[index])}`;
 		}
 		line = truncate(line, width, theme.symbols.ellipsis);
 		if (index === model.cursor) line = `${withBg(`${line}${spaces(width - visibleWidth(line))}`, band)}${RESET}`;
@@ -501,7 +501,7 @@ function assetRows(
 	};
 	const oldLines = side(asset.old, leftWidth, "old");
 	const newLines = side(asset.new, rightWidth, "new");
-	const border = theme.fg("borderMuted", "│");
+	const border = theme.fg("borderMuted", theme.symbols.box.vertical);
 	const fit = (text: string, sideWidth: number): string => {
 		const cut = truncate(text, sideWidth, theme.symbols.ellipsis);
 		return `${cut}${spaces(sideWidth - visibleWidth(cut))}`;

@@ -5767,8 +5767,9 @@ export const SETTINGS_SCHEMA = {
 		ui: {
 			tab: "providers",
 			group: "Services",
-			label: "Live Voice",
-			description: "Voice used by Codex-backed realtime voice sessions",
+			label: "Legacy Codex Live Voice",
+			description:
+				"Voice for legacy Codex realtime sessions (RPC live_start / extension startLive). TUI /live uses the speech role and speech.voice for output, with modelRoles.dictation as its input channel",
 			options: LIVE_VOICE_OPTIONS,
 		},
 	},
@@ -6232,24 +6233,6 @@ export const SETTINGS_SCHEMA = {
 				"Use a server-selected Cedar reset within this many hours of expiry only when its covered windows have meaningful usage to restore and the grant permits early use or a covered window is exhausted (0 disables salvage).",
 		},
 	},
-	"provider.appendOnlyContext": {
-		type: "enum",
-		values: ["auto", "on", "off"] as const,
-		default: "auto",
-		ui: {
-			tab: "providers",
-			group: "Protocol",
-			label: "Append-Only Context",
-			description:
-				"Cache system prompt + tool specs and keep an append-only message log so provider prefix caches (DeepSeek, Xiaomi/SGLang, Anthropic) hit at maximum rate. Auto enables for known prefix-cache providers.",
-			options: [
-				{ value: "auto", label: "Auto", description: "Enable for known prefix-cache providers (recommended)" },
-				{ value: "on", label: "On", description: "Always enable append-only context" },
-				{ value: "off", label: "Off", description: "Disable append-only context" },
-			],
-		},
-	},
-
 	// Exa
 	"exa.enabled": {
 		type: "boolean",

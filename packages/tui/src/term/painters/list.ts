@@ -61,7 +61,11 @@ definePainter("list", (node, cx): Block => {
 	for (const item of shown) {
 		const key = item.key();
 		const selected = selectable && key !== undefined && key === props.selected;
-		const marker = selectable ? (selected ? theme.style("accent", "❯") : " ") : theme.style("dim", "•");
+		const marker = selectable
+			? selected
+				? theme.style("accent", theme.symbols.symbol("nav.cursor") || "❯")
+				: " "
+			: theme.style("dim", theme.symbols.symbol("format.bullet") || "•");
 		const block = cx.paint(item, inner);
 		const start = rows.length;
 		for (let r = 0; r < block.rows.length; r++) {

@@ -67,7 +67,7 @@ function scrollbarWindow(
 	const start = max === 0 ? 0 : Math.round((Math.max(0, Math.min(offset, max)) / max) * (height - size));
 	return rows.map(
 		(row, index) =>
-			`${padTo(truncate(row, inner), inner)}${index >= start && index < start + size ? theme.fg("accent", "█") : theme.fg(track, "│")}`,
+			`${padTo(truncate(row, inner), inner)}${index >= start && index < start + size ? theme.fg("accent", "█") : theme.fg(track, theme.symbols.box.vertical)}`,
 	);
 }
 

@@ -9,7 +9,7 @@
  * as one-liners. No system prompt, no tool catalog, no config sections.
  */
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
-import type { AssistantMessage, ImageContent, TextContent, ToolResultMessage } from "@linxiraos/pi-ai";
+import type { AssistantMessage, ImageContent, InputContent, TextContent, ToolResultMessage } from "@linxiraos/pi-ai";
 import { countNewlines, escapeXmlText, isRecord } from "@linxiraos/pi-utils";
 import { INTENT_FIELD } from "@linxiraos/pi-wire";
 import type {
@@ -153,13 +153,15 @@ export function formatExecutionSourcePreview(source: string, transform?: ToolIOT
 	return previewLine(source, transform);
 }
 
-/** Join the text blocks of a string-or-blocks content field. Images become `[image]`. */
-export function contentToText(content: string | readonly (TextContent | ImageContent)[]): string {
+/** Join the text blocks of a string-or-blocks content field. Media becomes a short tag. */
+export function contentToText(content: string | readonly InputContent[]): string {
 	if (typeof content === "string") return content;
 	const parts: string[] = [];
 	for (const block of content) {
 		if (block.type === "text") parts.push(block.text);
-		else parts.push("[image]");
+		else if (block.type === "image") parts.push("[image]");
+		else if (block.type === "audio") parts.push("[audio]");
+		else parts.push("[video]");
 	}
 	return parts.join("\n");
 }
@@ -242,7 +244,7 @@ export function formatToolCallIntentPreview(
 	return typeof intent === "string" && intent.trim() ? previewLine(intent, transform, 80) : undefined;
 }
 
-export function formatToolResultErrorPreview(content: string | readonly (TextContent | ImageContent)[]): string {
+export function formatToolResultErrorPreview(content: string | readonly InputContent[]): string {
 	return oneLine(contentToText(content).split("\n", 1)[0] ?? "");
 }
 

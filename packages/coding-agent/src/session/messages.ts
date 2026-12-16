@@ -65,6 +65,8 @@ import { convertMessageToLlm } from "@linxiraos/pi-agent-core/compaction/message
 import type {
 	AssistantMessage,
 	ImageContent,
+	InputContent,
+	MediaContent,
 	Message,
 	Model,
 	ProviderPayload,
@@ -802,10 +804,10 @@ function isUserAttributedCollabPrompt(message: AgentMessage): boolean {
 
 function wrapCollabPromptForModel(message: CustomMessage): UserMessage {
 	const raw = typeof message.content === "string" ? message.content : getArrayContentText(message.content);
-	const images = typeof message.content === "string" ? [] : getArrayContentImages(message.content);
+	const media = typeof message.content === "string" ? [] : getArrayContentMedia(message.content);
 	const userMessage: UserMessage = {
 		role: "user",
-		content: [{ type: "text", text: renderSteeringEnvelope(raw) }, ...images],
+		content: [{ type: "text", text: renderSteeringEnvelope(raw) }, ...media],
 		attribution: "user",
 		timestamp: message.timestamp,
 	};
@@ -813,7 +815,7 @@ function wrapCollabPromptForModel(message: CustomMessage): UserMessage {
 	return userMessage;
 }
 
-function getArrayContentText(content: (TextContent | ImageContent)[]): string {
+function getArrayContentText(content: ReadonlyArray<InputContent>): string {
 	let firstText: string | undefined;
 	let textParts: string[] | undefined;
 	for (const part of content) {
@@ -830,14 +832,12 @@ function getArrayContentText(content: (TextContent | ImageContent)[]): string {
 	return textParts === undefined ? (firstText ?? "") : textParts.join("\n");
 }
 
-function getArrayContentImages(content: (TextContent | ImageContent)[]): ImageContent[] {
-	let images: ImageContent[] | undefined;
+function getArrayContentMedia(content: ReadonlyArray<InputContent>): MediaContent[] {
+	const media: MediaContent[] = [];
 	for (const part of content) {
-		if (part.type !== "image") continue;
-		if (images === undefined) images = [];
-		images.push(part);
+		if (part.type !== "text") media.push(part);
 	}
-	return images ?? [];
+	return media;
 }
 
 function wrapSteeringUserMessage(message: SteeringUserMessage): UserMessage {
@@ -860,9 +860,12 @@ function wrapSteeringUserMessage(message: SteeringUserMessage): UserMessage {
 	}
 
 	const text = getArrayContentText(message.content);
-	if (text.length === 0) return message.role === "user" ? message : userMessage;
-	const content: (TextContent | ImageContent)[] = [{ type: "text", text: renderSteeringEnvelope(text) }];
-	content.push(...getArrayContentImages(message.content));
+	const media = getArrayContentMedia(message.content);
+	if (text.length === 0) {
+		if (media.length === 0) return message.role === "user" ? message : userMessage;
+		return { ...userMessage, content: media };
+	}
+	const content: InputContent[] = [{ type: "text", text: renderSteeringEnvelope(text) }, ...media];
 	return { ...userMessage, content };
 }
 
@@ -901,13 +904,13 @@ export function wrapSteeringForModel(messages: AgentMessage[]): AgentMessage[] {
 
 /** Result of filtering image blocks out of a `(TextContent | ImageContent)[]` array. */
 interface StripContentResult {
-	content: (TextContent | ImageContent)[];
+	content: InputContent[];
 	removed: number;
 }
 
-function stripImagesFromArrayContent(content: (TextContent | ImageContent)[]): StripContentResult {
+function stripImagesFromArrayContent(content: InputContent[]): StripContentResult {
 	let removed = 0;
-	const kept: (TextContent | ImageContent)[] = [];
+	const kept: InputContent[] = [];
 	for (const part of content) {
 		if (part.type === "image") {
 			removed++;
@@ -1025,7 +1028,7 @@ export function replaceLlmImagesWithText(messages: Message[], placeholder: strin
 		if (msg.role !== "user" && msg.role !== "developer" && msg.role !== "toolResult") continue;
 		const content = msg.content;
 		if (!Array.isArray(content) || !content.some(part => part.type === "image")) continue;
-		const replaced: (TextContent | ImageContent)[] = [];
+		const replaced: InputContent[] = [];
 		for (const part of content) {
 			if (part.type !== "image") {
 				replaced.push(part);
@@ -1117,7 +1120,7 @@ export function sanitizeRehydratedOpenAIResponsesAssistantMessage(message: Assis
 	};
 }
 
-function customMessageContentToLlmContent(content: CustomMessage["content"]): (TextContent | ImageContent)[] {
+function customMessageContentToLlmContent(content: CustomMessage["content"]): InputContent[] {
 	return typeof content === "string" ? [{ type: "text", text: content }] : content;
 }
 
@@ -1125,8 +1128,12 @@ function convertImageBearingCustomMessage(message: CustomMessage | HookMessage):
 	if (!isCustomMessageContent(message.content)) return undefined;
 	if (typeof message.content === "string") return undefined;
 	const textBlocks = message.content.filter((content): content is TextContent => content.type === "text");
-	const imageBlocks = message.content.filter((content): content is ImageContent => content.type === "image");
-	if (imageBlocks.length === 0) return undefined;
+	const mediaBlocks = message.content.filter(
+		(content): content is MediaContent =>
+			content.type === "image" || content.type === "audio" || content.type === "video",
+	);
+	if (mediaBlocks.length === 0) return undefined;
+	const allImages = mediaBlocks.every(content => content.type === "image");
 
 	const converted: Message[] = [];
 	if (textBlocks.length > 0) {
@@ -1139,7 +1146,10 @@ function convertImageBearingCustomMessage(message: CustomMessage | HookMessage):
 	}
 	converted.push({
 		role: "user",
-		content: [{ type: "text", text: `Images attached to ${message.customType}.` }, ...imageBlocks],
+		content: [
+			{ type: "text", text: `${allImages ? "Images" : "Media"} attached to ${message.customType}.` },
+			...mediaBlocks,
+		],
 		attribution: message.attribution,
 		timestamp: message.timestamp,
 	});
@@ -1359,9 +1369,7 @@ function projectMessage(m: AgentMessage, interruptedNext: boolean): Message[] {
 				});
 			}
 			if (imageFiles.length > 0) {
-				const content: (TextContent | ImageContent)[] = [
-					{ type: "text" as const, text: imageFiles.map(wrap).join("\n") },
-				];
+				const content: InputContent[] = [{ type: "text" as const, text: imageFiles.map(wrap).join("\n") }];
 				for (const file of imageFiles) {
 					if (file.image) content.push(file.image);
 				}

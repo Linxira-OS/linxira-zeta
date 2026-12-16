@@ -38,7 +38,6 @@ import {
 	cfgPowerSleepPrevention,
 	cfgFeaturesUnexpectedStopDetection,
 	cfgRetryFallbackChains,
-	cfgProviderAppendOnlyContext,
 	cfgDefaultThinkingLevel,
 	cfgInlineToolDescriptors,
 	cfgRetryModelFallback,
@@ -1398,17 +1397,17 @@ describe("Settings", () => {
 		it("isolates a throwing listener so the rest still receive the value", async () => {
 			const isolated = Settings.isolated();
 			const received: string[] = [];
-			const unsubscribeThrower = cfgProviderAppendOnlyContext.listen(isolated, () => {
+			const unsubscribeThrower = cfgDefaultThinkingLevel.listen(isolated, () => {
 				throw new Error("boom");
 			});
-			const unsubscribeOk = cfgProviderAppendOnlyContext.listen(isolated, value => {
+			const unsubscribeOk = cfgDefaultThinkingLevel.listen(isolated, value => {
 				received.push(value);
 			});
 
 			try {
-				cfgProviderAppendOnlyContext.set(isolated, "on");
+				cfgDefaultThinkingLevel.set(isolated, Effort.Low);
 				await tick();
-				expect(received).toEqual(["on"]);
+				expect(received).toEqual(["low"]);
 			} finally {
 				unsubscribeThrower();
 				unsubscribeOk();
@@ -1565,26 +1564,26 @@ describe("Settings", () => {
 		});
 		it("reapplies runtime hooks when a later external edit wins", async () => {
 			await writeSettings({
-				provider: { appendOnlyContext: "auto" },
+				defaultThinkingLevel: "medium",
 			});
 
 			const settings = await Settings.init({ cwd: projectDir, agentDir });
 			const received: string[] = [];
-			const unsubscribe = cfgProviderAppendOnlyContext.listen(settings, value => {
+			const unsubscribe = cfgDefaultThinkingLevel.listen(settings, value => {
 				received.push(value);
 			});
 
 			try {
-				cfgProviderAppendOnlyContext.set(settings, "on");
+				cfgDefaultThinkingLevel.set(settings, Effort.High);
 				await tick();
 				await writeSettings({
-					provider: { appendOnlyContext: "off" },
+					defaultThinkingLevel: "low",
 				});
 				await settings.flush();
 				await tick();
 
-				expect(cfgProviderAppendOnlyContext.get(settings)).toBe("off");
-				expect(received).toEqual(["on", "off"]);
+				expect(cfgDefaultThinkingLevel.get(settings)).toBe(Effort.Low);
+				expect(received).toEqual(["high", "low"]);
 			} finally {
 				unsubscribe();
 			}

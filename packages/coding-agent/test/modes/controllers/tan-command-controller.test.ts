@@ -77,7 +77,7 @@ function createCloneStub(overrides?: {
 	});
 	let listener: ((event: TanSessionEvent) => void) | undefined;
 	const clone = {
-		agent: { appendMessage, state: { messages }, inheritToolDescriptions: vi.fn() },
+		agent: { appendMessage, state: { messages }, adoptWireTools: vi.fn(), commitWireTools: vi.fn() },
 		sessionManager: overrides?.sessionManager,
 		setTodoPhases: vi.fn(),
 		getActiveToolNames: vi.fn(() => overrides?.activeToolNames ?? ["read", "bash"]),
@@ -142,7 +142,7 @@ function createContext(overrides?: {
 	);
 	const generateTitle = vi.fn(overrides?.generateTitle ?? (async (_context: string) => null));
 	const session = {
-		agent: { promptCacheKey: overrides?.parentPromptCacheKey, normalizedTools: () => [] },
+		agent: { promptCacheKey: overrides?.parentPromptCacheKey, wireTools: undefined, liveWireTools: () => undefined },
 		model: overrides?.model ?? model,
 		asyncJobManager: { register },
 		sessionId: "parent-session",

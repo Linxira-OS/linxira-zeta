@@ -43,11 +43,13 @@ import { parseToolCallArguments, replayableToolCallArguments } from "../utils/to
 import {
 	type Api,
 	type AssistantMessage,
+	type AudioInputContent,
 	type CacheRetention,
 	type ComputerAction,
 	type ComputerToolCallMetadata,
 	type Context,
 	type ImageContent,
+	type InputContent,
 	type Message,
 	type MessageAttribution,
 	type Model,
@@ -67,11 +69,21 @@ import {
 	type ToolCall,
 	type ToolResultMessage,
 	type Usage,
+	type VideoInputContent,
 } from "../types";
 import { mergeHeaders } from "./anthropic-headers";
 import { resolveCopilotRequestIdentity } from "./github-copilot-headers";
 import { applyCopilotUsageFrame } from "./github-copilot-billing";
 import { resolveXaiBaseUrl } from "./xai-base-url";
+import {
+	getOpenAIClientVideoId,
+	getOpenAIResponsesExtraInputItems,
+	getOpenAIResponsesVideoExecution,
+	OPENAI_VIDEO_MISSING_DATA_PLACEHOLDER,
+	OPENAI_VIDEO_UNAVAILABLE_PLACEHOLDER,
+	supportsOpenAINativeVideo,
+	type OpenAIResponsesVideoExecution,
+} from "./openai-video";
 
 export type { OpenAIPromptCacheOptions } from "../types";
 
@@ -125,7 +137,10 @@ import type {
 	ResponseCustomToolCall,
 	ResponseFunctionToolCall,
 	ResponseInput,
+	ResponseInputAudio,
 	ResponseInputContent,
+	ResponseInputClientVideoReference,
+	ResponseInputHostedVideoReference,
 	ResponseInputImage,
 	ResponseInputItem,
 	ResponseInputText,
@@ -142,7 +157,13 @@ import {
 	setHeaderIfAbsent,
 } from "./inference-headers";
 import { isMalformedToolCallName, isValidToolCallId, transformMessages } from "./transform-messages";
-import { joinTextWithImagePlaceholder, NON_VISION_IMAGE_PLACEHOLDER, partitionVisionContent } from "./vision-guard";
+import {
+	joinTextWithMediaPlaceholders,
+	NON_VISION_AUDIO_PLACEHOLDER,
+	NON_VISION_IMAGE_PLACEHOLDER,
+	NON_VISION_VIDEO_PLACEHOLDER,
+	partitionMediaContent,
+} from "./vision-guard";
 
 export interface OpenAIModelIdentity {
 	provider: string;
@@ -1985,11 +2006,70 @@ function convertResponsesInputImage(image: ImageContent, supportsImageDetailOrig
 	};
 }
 
+export function convertResponsesInputAudio(audio: AudioInputContent): ResponseInputContent {
+	const normalizedMime = audio.mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+	const format =
+		normalizedMime === "audio/mpeg" || normalizedMime === "audio/mp3"
+			? "mp3"
+			: normalizedMime === "audio/wav" || normalizedMime === "audio/x-wav" || normalizedMime === "audio/wave"
+				? "wav"
+				: undefined;
+	if (!format) {
+		return {
+			type: "input_text",
+			text: `[audio omitted: unsupported audio format ${audio.mimeType}; convert to mp3 or wav]`,
+		} satisfies ResponseInputText;
+	}
+	if (audio.data.length === 0) {
+		return {
+			type: "input_text",
+			text: "[audio omitted: missing audio data]",
+		} satisfies ResponseInputText;
+	}
+	return {
+		type: "input_audio",
+		input_audio: { data: audio.data, format },
+	} satisfies ResponseInputAudio;
+}
+
+export function convertResponsesInputVideo(
+	video: VideoInputContent,
+	execution?: OpenAIResponsesVideoExecution,
+): ResponseInputContent {
+	if (execution === "client") {
+		if (video.data.length > 0) {
+			return {
+				type: "input_video_reference",
+				execution: "client",
+				video_id: getOpenAIClientVideoId(video),
+			} satisfies ResponseInputContent;
+		}
+		return { type: "input_text", text: OPENAI_VIDEO_UNAVAILABLE_PLACEHOLDER } satisfies ResponseInputText;
+	}
+	if (execution === "server") {
+		const fileId = video.providerFile?.provider === "openai" ? video.providerFile.id?.trim() : undefined;
+		if (fileId) {
+			return {
+				type: "input_video_reference",
+				execution: "server",
+				file_id: fileId,
+			} satisfies ResponseInputHostedVideoReference;
+		}
+	}
+	if (video.data.length === 0 && !video.url) {
+		return { type: "input_text", text: OPENAI_VIDEO_MISSING_DATA_PLACEHOLDER } satisfies ResponseInputText;
+	}
+	return { type: "input_text", text: OPENAI_VIDEO_UNAVAILABLE_PLACEHOLDER } satisfies ResponseInputText;
+}
+
 export function convertResponsesInputContent(
-	content: string | Array<TextContent | ImageContent>,
+	content: string | ReadonlyArray<InputContent>,
 	supportsImages: boolean,
 	supportsImageDetailOriginal: boolean,
 	escapeControlTokens = false,
+	supportsAudio = false,
+	supportsVideo = false,
+	videoExecution?: OpenAIResponsesVideoExecution,
 ): ResponseInputContent[] | undefined {
 	if (typeof content === "string") {
 		if (content.trim().length === 0) return undefined;
@@ -2002,7 +2082,8 @@ export function convertResponsesInputContent(
 		];
 	}
 
-	const { textBlocks, imageBlocks, omittedImages } = partitionVisionContent(content, supportsImages);
+	const { textBlocks, imageBlocks, audioBlocks, videoBlocks, omittedImages, omittedAudio, omittedVideo } =
+		partitionMediaContent(content, { images: supportsImages, audio: supportsAudio, video: supportsVideo });
 	const normalizedContent: ResponseInputContent[] = [];
 	for (const item of textBlocks) {
 		const raw = item.text.toWellFormed();
@@ -2016,10 +2097,29 @@ export function convertResponsesInputContent(
 	for (const item of imageBlocks) {
 		normalizedContent.push(convertResponsesInputImage(item, supportsImageDetailOriginal));
 	}
+	for (const item of audioBlocks) {
+		normalizedContent.push(convertResponsesInputAudio(item));
+	}
+	for (const item of videoBlocks) {
+		normalizedContent.push(convertResponsesInputVideo(item, videoExecution));
+	}
+	const omittedAudioAfterConversion = omittedAudio;
 	if (omittedImages) {
 		normalizedContent.push({
 			type: "input_text",
 			text: NON_VISION_IMAGE_PLACEHOLDER,
+		} satisfies ResponseInputText);
+	}
+	if (omittedAudioAfterConversion) {
+		normalizedContent.push({
+			type: "input_text",
+			text: NON_VISION_AUDIO_PLACEHOLDER,
+		} satisfies ResponseInputText);
+	}
+	if (omittedVideo) {
+		normalizedContent.push({
+			type: "input_text",
+			text: NON_VISION_VIDEO_PLACEHOLDER,
 		} satisfies ResponseInputText);
 	}
 	return normalizedContent.length > 0 ? normalizedContent : undefined;
@@ -2361,6 +2461,7 @@ export function buildResponsesInput<TApi extends Api>(options: BuildResponsesInp
 	// Compat is resolved by the catalog (e.g. Copilot / xai-oauth reject
 	// `detail: "original"`). Do not re-branch on provider id here.
 	const supportsImageDetailOriginal = options.supportsImageDetailOriginal;
+	const videoExecution = getOpenAIResponsesVideoExecution(options.context);
 	// Freeform custom tools (`custom_tool_call`) only when the catalog says so;
 	// same gate as tool conversion (`applyPatchToolType === "freeform"`).
 	const supportsCustomToolCalls = options.model.applyPatchToolType === "freeform";
@@ -2476,6 +2577,9 @@ export function buildResponsesInput<TApi extends Api>(options: BuildResponsesInp
 				options.model.input.includes("image"),
 				supportsImageDetailOriginal,
 				escapeControlTokens,
+				options.model.input.includes("audio"),
+				supportsOpenAINativeVideo(options.model),
+				videoExecution,
 			);
 			if (!content) continue;
 			const developerText =
@@ -2625,6 +2729,7 @@ export function buildResponsesInput<TApi extends Api>(options: BuildResponsesInp
 				customCallIds,
 				supportsCustomToolCalls,
 				computerCallIds,
+				videoExecution,
 			);
 		}
 		msgIndex++;
@@ -2639,7 +2744,10 @@ export function buildResponsesInput<TApi extends Api>(options: BuildResponsesInp
 	const withRepairedOutputs = options.repairOrphanOutputs ? repairOrphanResponsesToolOutputs(messages) : messages;
 	const withRepairedCalls = repairOrphanResponsesToolCalls(withRepairedOutputs);
 	const hoisted = hoistInterleavedResponsesToolBatchMessages(withRepairedCalls);
-	return stripUnpairedOpenAIResponsesComputerReasoningIdsForReplay(hoisted);
+	const replayed = stripUnpairedOpenAIResponsesComputerReasoningIdsForReplay(hoisted);
+	const extraItems = getOpenAIResponsesExtraInputItems(options.context);
+	if (!extraItems || extraItems.length === 0) return replayed;
+	return [...replayed, ...(cloneJsonTree(extraItems) as unknown as ResponseInput)];
 }
 
 type ResponsesReplayAssistantMessage = Omit<ResponseOutputMessage, "id"> & { id?: string };
@@ -2956,8 +3064,13 @@ export function convertResponsesAssistantMessage<TApi extends Api>(
  * `outputText` feeds orphan and unsupported-computer fallback messages, which
  * cannot carry the native output array.
  */
+type ResponsesFunctionOutputContent = Exclude<
+	ResponseInputContent,
+	ResponseInputAudio | ResponseInputHostedVideoReference | ResponseInputClientVideoReference
+>;
+
 export interface ResponsesToolResultOutputEncoding {
-	output: string | ResponseInputContent[];
+	output: string | ResponsesFunctionOutputContent[];
 	outputText: string;
 }
 
@@ -2971,40 +3084,116 @@ export function encodeResponsesToolResultOutput<TApi extends Api>(
 	toolResult: ToolResultMessage,
 	model: Model<TApi>,
 	supportsImageDetailOriginal: boolean,
+	videoExecution?: OpenAIResponsesVideoExecution,
 ): ResponsesToolResultOutputEncoding {
 	const supportsImages = model.input.includes("image");
+	const supportsAudio = model.input.includes("audio");
 	const textResult = toolResult.content
 		.filter((block): block is TextContent => block.type === "text")
 		.map(block => block.text)
 		.join("\n");
 	const hasImages = toolResult.content.some((block): block is ImageContent => block.type === "image");
+	const hasAudio = toolResult.content.some((block): block is AudioInputContent => block.type === "audio");
+	const videoBlocks = toolResult.content.filter((block): block is VideoInputContent => block.type === "video");
+	const hasVideo = videoBlocks.length > 0;
+	const hostedVideo =
+		supportsOpenAINativeVideo(model) &&
+		hasVideo &&
+		videoBlocks.every(block => {
+			if (videoExecution === "client") return block.data.length > 0;
+			const file = block.providerFile;
+			return file?.provider === "openai" && typeof file.id === "string" && file.id.trim().length > 0;
+		});
 	const omittedImages = hasImages && !supportsImages;
-	const rawOutput = (
-		omittedImages
-			? joinTextWithImagePlaceholder(textResult, true)
-			: textResult.length > 0
-				? textResult
-				: hasImages
-					? "(see attached image)"
-					: ""
+	const omittedAudio = hasAudio && !supportsAudio;
+	const omittedVideo = hasVideo && !hostedVideo;
+	const rawOutput = joinTextWithMediaPlaceholders(
+		textResult.length > 0
+			? textResult
+			: hasImages && !omittedImages
+				? "(see attached image)"
+				: hasAudio && !omittedAudio
+					? "(see attached audio)"
+					: hostedVideo
+						? "(see attached video)"
+						: "",
+		{ images: omittedImages, audio: omittedAudio, video: omittedVideo },
 	).toWellFormed();
 	const escapeControlTokens = isHarmonyDialectModel(model);
 	// Harmony-server models reject reserved control-token spellings even as tool
 	// data; escape the transport copy so a grep/read result cannot poison the
 	// session (#6913). Covers every downstream branch that consumes `output`.
 	const outputText = escapeControlTokens ? escapeHarmonyControlTokens(rawOutput) : rawOutput;
-	const output: string | ResponseInputContent[] =
-		hasImages && supportsImages
-			? toolResult.content.map((block): ResponseInputContent => {
-					if (block.type === "image") return convertResponsesInputImage(block, supportsImageDetailOriginal);
-					const text = block.text.toWellFormed();
-					return {
-						type: "input_text",
-						text: escapeControlTokens ? escapeHarmonyControlTokens(text) : text,
-					};
-				})
-			: outputText;
+	let output: string | ResponsesFunctionOutputContent[];
+	if (hasImages && supportsImages) {
+		const blocks: ResponsesFunctionOutputContent[] = [];
+		for (const block of toolResult.content) {
+			if (block.type === "image") {
+				blocks.push(convertResponsesInputImage(block, supportsImageDetailOriginal));
+			} else if (block.type === "text") {
+				const text = block.text.toWellFormed();
+				blocks.push({
+					type: "input_text",
+					text: escapeControlTokens ? escapeHarmonyControlTokens(text) : text,
+				});
+			}
+		}
+		if (omittedAudio) blocks.push({ type: "input_text", text: NON_VISION_AUDIO_PLACEHOLDER });
+		if (omittedVideo) blocks.push({ type: "input_text", text: NON_VISION_VIDEO_PLACEHOLDER });
+		output = blocks;
+	} else {
+		output = outputText;
+	}
 	return { output, outputText };
+}
+
+/**
+ * OpenAI Responses accepts `input_audio` only in user-message content arrays.
+ * Tool-result audio is therefore hoisted into a following synthetic user turn
+ * (the same shape Chat Completions uses for tool-result images). The paired
+ * tool output keeps its text and notes that audio follows.
+ */
+function appendResponsesToolResultAudio<TApi extends Api>(
+	messages: ResponseInput,
+	toolResult: ToolResultMessage,
+	model: Model<TApi>,
+): void {
+	if (!model.input.includes("audio")) return;
+	const audioParts = toolResult.content
+		.filter((block): block is AudioInputContent => block.type === "audio")
+		.map(convertResponsesInputAudio);
+	if (audioParts.length === 0) return;
+	messages.push({
+		role: "user",
+		content: [{ type: "input_text", text: "Attached audio from tool result:" }, ...audioParts],
+	} as ResponseInput[number]);
+}
+
+/**
+ * OpenAI Responses accepts `input_video_reference` only in user-message
+ * content arrays. Supported tool-result videos are therefore hoisted into a
+ * following synthetic user turn, matching the audio path above.
+ */
+function appendResponsesToolResultVideo<TApi extends Api>(
+	messages: ResponseInput,
+	toolResult: ToolResultMessage,
+	model: Model<TApi>,
+	videoExecution?: OpenAIResponsesVideoExecution,
+): void {
+	if (!supportsOpenAINativeVideo(model)) return;
+	const videoParts = toolResult.content
+		.filter((block): block is VideoInputContent => {
+			if (block.type !== "video") return false;
+			if (videoExecution === "client") return block.data.length > 0;
+			const file = block.providerFile;
+			return file?.provider === "openai" && typeof file.id === "string" && file.id.trim().length > 0;
+		})
+		.map(block => convertResponsesInputVideo(block, videoExecution));
+	if (videoParts.length === 0) return;
+	messages.push({
+		role: "user",
+		content: [{ type: "input_text", text: "Attached video from tool result:" }, ...videoParts],
+	} as ResponseInput[number]);
 }
 
 /** Appends one Responses tool result. */
@@ -3018,8 +3207,14 @@ export function appendResponsesToolResultMessages<TApi extends Api>(
 	customCallIds?: ReadonlySet<string>,
 	supportsCustomToolCalls = true,
 	computerCallIds?: ReadonlySet<string>,
+	videoExecution?: OpenAIResponsesVideoExecution,
 ): void {
-	const { output, outputText } = encodeResponsesToolResultOutput(toolResult, model, supportsImageDetailOriginal);
+	const { output, outputText } = encodeResponsesToolResultOutput(
+		toolResult,
+		model,
+		supportsImageDetailOriginal,
+		videoExecution,
+	);
 	const normalized = normalizeResponsesToolCallId(toolResult.toolCallId);
 	if (toolResult.providerMetadata?.type === "computer" && model.supportsComputerUse !== true) {
 		messages.push({
@@ -3082,6 +3277,8 @@ export function appendResponsesToolResultMessages<TApi extends Api>(
 			output,
 		});
 	}
+	appendResponsesToolResultAudio(messages, toolResult, model);
+	appendResponsesToolResultVideo(messages, toolResult, model, videoExecution);
 }
 
 /**

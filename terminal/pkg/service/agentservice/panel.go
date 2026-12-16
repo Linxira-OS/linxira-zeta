@@ -18,6 +18,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/acp"
 	"github.com/wavetermdev/waveterm/pkg/tsgen/tsgenmeta"
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
+	"github.com/wavetermdev/waveterm/pkg/wconfig"
 	"github.com/wavetermdev/waveterm/pkg/wps"
 )
 
@@ -390,6 +391,11 @@ func (p *panelSession) start(ctx context.Context, cwd string) error {
 		return fmt.Errorf("panel session was stopped while starting")
 	}
 	p.applySetup(setup, initRes.AgentInfo)
+	if tag := wconfig.AgentLanguageTag(); tag != "" {
+		if err := p.setConfigOption(ctx, acp.ConfigIdLanguage, tag); err != nil {
+			log.Printf("agent[panel]: could not apply configured language %q: %v", tag, err)
+		}
+	}
 	p.setStatus(acp.StatusIdle, "", "")
 	return nil
 }

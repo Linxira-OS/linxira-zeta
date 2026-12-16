@@ -5,6 +5,8 @@
  */
 
 import type { AgentToolResult } from "@linxiraos/pi-agent-core";
+import type { ElapsedJobTail } from "./wait-output";
+import { formatDuration, formatNumber, isRecord } from "@linxiraos/pi-utils";
 
 import {
 	type AsyncJob,
@@ -22,11 +24,9 @@ import { parseConfiguredThinkingLevel } from "../thinking/levels";
 
 import type { ToolSession } from "../tools";
 
-import { formatDuration, formatNumber } from "@linxiraos/pi-utils";
 import type { AgentActivitySnapshot, CancelOutcome, CoordinationDetails, JobSnapshot } from "../tools/details/wait";
 
 import { isWaitingPollDetails } from "../tools/details/wait";
-
 /**
  * Resolve a list of job ids to job records visible to the calling agent.
  * Drops missing ids and ids owned by other agents, preventing cross-agent inspection.
@@ -306,6 +306,8 @@ export interface JobResultOptions {
 	 * call a genuinely late result had settled.
 	 */
 	startedAtMs?: number;
+	/** Output each running bash/eval job produced since the last elapsed wait. */
+	elapsedTails?: ReadonlyMap<string, ElapsedJobTail>;
 }
 
 /**
@@ -464,11 +466,32 @@ export function buildJobResult(
 
 	if (running.length > 0) {
 		lines.push(`## Still Running (${running.length})\n`);
+		const now = Date.now();
 		for (const j of running) {
 			const intent = j.intent ? `${j.intent} — ` : "";
-			lines.push(
-				`- \`${j.id}\` [${j.type}] — ${intent}${j.label}${runningTaskProgressSuffix(j, { duration: true })}`,
-			);
+			// A terminal result beats an elapsed snapshot; don't show uncommitted tails beside it.
+			const tail = !completed.length ? options.elapsedTails?.get(j.id) : undefined;
+			let suffix = runningTaskProgressSuffix(j, { duration: true });
+			if (j.type === "bash") {
+				const job = manager.getJob(j.id);
+				const deadline = job?.deadlineAt;
+				const modified = tail?.lastOutputAt ?? job?.process?.outputModified?.();
+				const parts = [
+					`up ${formatDuration(j.durationMs)}`,
+					deadline === undefined ? "no deadline" : `deadline in ${formatDuration(Math.max(0, deadline - now))}`,
+				];
+				if (!tail?.quietText) {
+					parts.push(
+						modified === undefined
+							? "no output since launch"
+							: `last output ${formatDuration(Math.max(0, now - modified))} ago`,
+					);
+				}
+				suffix = ` — ${parts.join("; ")}`;
+			}
+			lines.push(`- \`${j.id}\` [${j.type}] — ${intent}${j.label}${suffix}`);
+			if (tail?.block) lines.push(tail.block);
+			if (tail?.quietText) lines.push(tail.quietText);
 		}
 	}
 

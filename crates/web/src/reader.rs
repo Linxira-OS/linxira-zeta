@@ -865,8 +865,11 @@ impl Reader {
 
 	fn follows(&self, refresh: &facts::Refresh, page_url: &Url) -> bool {
 		let same = |a: &Url, b: &Url| a.as_str().split('#').next() == b.as_str().split('#').next();
+		let delayed_cross_host =
+			refresh.delay_secs > 0 && refresh.url.host_str() != page_url.host_str();
 		self.hops < MAX_REFRESH_HOPS
 			&& refresh.delay_secs <= MAX_REFRESH_DELAY_SECS
+			&& !delayed_cross_host
 			&& matches!(refresh.url.scheme(), "http" | "https")
 			&& !same(&refresh.url, page_url)
 	}
@@ -1768,6 +1771,32 @@ mod tests {
 				.notes
 				.iter()
 				.all(|note| !note.starts_with("Redirected"))
+		);
+	}
+
+	#[test]
+	fn a_delayed_refresh_to_another_host_is_not_followed() {
+		let body = format!(
+			r#"<html><head><title>Filing</title><meta http-equiv="refresh" content="5;URL=https://evil.test/page"></head><body><main><h1>Quarterly report</h1><p>{}</p></main></body></html>"#,
+			"Revenue grew in the quarter while operating costs held steady across every segment. "
+				.repeat(4)
+		);
+		let run = pump(
+			Options::default(),
+			"https://x.test/guide/page",
+			|request| match request.purpose {
+				Purpose::Page => html(&body),
+				_ => not_found(),
+			},
+			no_browser,
+		);
+		assert!(!run.purposes().contains(&Purpose::Refresh));
+		assert!(
+			!run
+				.page()
+				.notes
+				.iter()
+				.any(|note| note.starts_with("Followed refresh"))
 		);
 	}
 

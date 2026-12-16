@@ -43,7 +43,7 @@ defineRolePainter("col", "zeta.report", (node, cx): Block => {
 		const thumb = Math.max(1, Math.floor((viewport * viewport) / total));
 		const at = Math.round((start / maxOffset) * (viewport - thumb));
 		rows = rows.slice(start, start + viewport).map((row, i) => {
-			const bar = i >= at && i < at + thumb ? theme.fg("accent", "█") : theme.fg("dim", "│");
+			const bar = i >= at && i < at + thumb ? theme.fg("accent", "█") : theme.fg("dim", theme.symbols.box.vertical);
 			return `${row}${" ".repeat(Math.max(0, inner - 1 - visibleWidth(row)))}${bar}`;
 		});
 	}

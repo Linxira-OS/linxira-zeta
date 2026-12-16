@@ -7,7 +7,7 @@ import { useWaveEnv, WaveEnv, WaveEnvSubset } from "@/app/waveenv/waveenv";
 import { shouldIncludeWidgetForWorkspace } from "@/app/workspace/widgetfilter";
 import { useI18n } from "../../i18n";
 import { modalsModel } from "@/store/modalmodel";
-import { fireAndForget, isBlank, makeIconClass } from "@/util/util";
+import { isBlank, makeIconClass } from "@/util/util";
 import {
     autoUpdate,
     FloatingPortal,
@@ -255,114 +255,6 @@ const AppsFloatingWindow = memo(({ isOpen, onClose, referenceElement }: Floating
     );
 });
 
-const SettingsFloatingWindow = memo(
-    ({ isOpen, onClose, referenceElement, hasConfigErrors }: FloatingWindowPropsType) => {
-        const { t } = useI18n();
-        const env = useWaveEnv<WidgetsEnv>();
-        const { refs, floatingStyles, context } = useFloating({
-            open: isOpen,
-            onOpenChange: onClose,
-            placement: "left-start",
-            middleware: [offset(-2), shift({ padding: 12 })],
-            whileElementsMounted: autoUpdate,
-            elements: {
-                reference: referenceElement,
-            },
-        });
-
-        const dismiss = useDismiss(context);
-        const { getFloatingProps } = useInteractions([dismiss]);
-
-        if (!isOpen) return null;
-
-        const menuItems = [
-            {
-                icon: "gear",
-                label: t("widgets.settings"),
-                hasError: hasConfigErrors,
-                onClick: () => {
-                    const blockDef: BlockDef = {
-                        meta: {
-                            view: "waveconfig",
-                        },
-                    };
-                    env.createBlock(blockDef, false, true);
-                    onClose();
-                },
-            },
-            {
-                icon: "lightbulb",
-                label: t("widgets.tips"),
-                onClick: () => {
-                    const blockDef: BlockDef = {
-                        meta: {
-                            view: "tips",
-                        },
-                    };
-                    env.createBlock(blockDef, true, true);
-                    onClose();
-                },
-            },
-            {
-                icon: "lock",
-                label: t("widgets.secrets"),
-                onClick: () => {
-                    const blockDef: BlockDef = {
-                        meta: {
-                            view: "waveconfig",
-                            file: "secrets",
-                        },
-                    };
-                    env.createBlock(blockDef, false, true);
-                    onClose();
-                },
-            },
-            {
-                icon: "circle-question",
-                label: t("widgets.help"),
-                onClick: () => {
-                    const blockDef: BlockDef = {
-                        meta: {
-                            view: "help",
-                        },
-                    };
-                    env.createBlock(blockDef);
-                    onClose();
-                },
-            },
-        ];
-
-        return (
-            <FloatingPortal>
-                <div
-                    ref={refs.setFloating}
-                    style={floatingStyles}
-                    {...getFloatingProps()}
-                    className="bg-modalbg border border-border rounded-lg shadow-xl p-2 z-50"
-                >
-                    {menuItems.map((item, idx) => (
-                        <div
-                            key={idx}
-                            className="flex items-center gap-3 px-3 py-2 rounded hover:bg-hoverbg cursor-pointer transition-colors text-secondary hover:text-white"
-                            onClick={item.onClick}
-                        >
-                            <div className="text-lg w-5 flex justify-center">
-                                <i className={makeIconClass(item.icon, false)}></i>
-                            </div>
-                            <div className="text-sm whitespace-nowrap">{item.label}</div>
-                            {item.hasError && (
-                                <i className="fa fa-solid fa-circle-exclamation text-error text-[14px] ml-auto"></i>
-                            )}
-                        </div>
-                    ))}
-                </div>
-            </FloatingPortal>
-        );
-    }
-);
-
-SettingsFloatingWindow.displayName = "SettingsFloatingWindow";
-
 const Widgets = memo(() => {
     const { t } = useI18n();
     const env = useWaveEnv<WidgetsEnv>();
@@ -382,8 +274,6 @@ const Widgets = memo(() => {
 
     const [isAppsOpen, setIsAppsOpen] = useState(false);
     const appsButtonRef = useRef<HTMLDivElement>(null);
-    const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-    const settingsButtonRef = useRef<HTMLDivElement>(null);
 
     const checkModeNeeded = useCallback(() => {
         if (!containerRef.current || !measurementRef.current) return;
@@ -436,15 +326,7 @@ const Widgets = memo(() => {
             {
                 label: t("widgets.editWidgetsJson"),
                 click: () => {
-                    fireAndForget(async () => {
-                        const blockDef: BlockDef = {
-                            meta: {
-                                view: "waveconfig",
-                                file: "widgets.json",
-                            },
-                        };
-                        await env.createBlock(blockDef, false, true);
-                    });
+                    modalsModel.pushModal("SettingsModal", { initialFile: "widgets.json" });
                 },
             },
         ];
@@ -481,14 +363,12 @@ const Widgets = memo(() => {
                                 </div>
                             ) : null}
                             <div
-                                ref={settingsButtonRef}
                                 className="flex flex-col justify-center items-center w-full py-1.5 pr-0.5 text-secondary text-sm overflow-hidden rounded-sm hover:bg-hoverbg hover:text-white cursor-pointer"
-                                onClick={() => setIsSettingsOpen(!isSettingsOpen)}
+                                onClick={() => modalsModel.pushModal("SettingsModal")}
                             >
                                 <Tooltip
                                     content={<SettingsTooltipContent hasConfigErrors={hasConfigErrors} />}
                                     placement="left"
-                                    disable={isSettingsOpen}
                                 >
                                     <div className="relative">
                                         <i className={makeIconClass("gear", true)}></i>
@@ -527,14 +407,12 @@ const Widgets = memo(() => {
                             </div>
                         ) : null}
                         <div
-                            ref={settingsButtonRef}
                             className="flex flex-col justify-center items-center w-full py-1.5 pr-0.5 text-secondary text-lg overflow-hidden rounded-sm hover:bg-hoverbg hover:text-white cursor-pointer"
-                            onClick={() => setIsSettingsOpen(!isSettingsOpen)}
+                            onClick={() => modalsModel.pushModal("SettingsModal")}
                         >
                             <Tooltip
                                 content={<SettingsTooltipContent hasConfigErrors={hasConfigErrors} />}
                                 placement="left"
-                                disable={isSettingsOpen}
                             >
                                 <div className="flex flex-col items-center w-full">
                                     <div className="relative">
@@ -571,15 +449,6 @@ const Widgets = memo(() => {
                     referenceElement={appsButtonRef.current}
                 />
             )}
-            {settingsButtonRef.current && (
-                <SettingsFloatingWindow
-                    isOpen={isSettingsOpen}
-                    onClose={() => setIsSettingsOpen(false)}
-                    referenceElement={settingsButtonRef.current}
-                    hasConfigErrors={hasConfigErrors}
-                />
-            )}
-
             <div
                 ref={measurementRef}
                 className="flex flex-col w-12 py-1 -ml-1 select-none absolute -z-10 opacity-0 pointer-events-none"

@@ -14,6 +14,7 @@ type MetaTSType struct {
 	// shared
 	View           string   `json:"view,omitempty"`
 	Controller     string   `json:"controller,omitempty"`
+	PaneActive     string   `json:"pane:active,omitempty"`
 	TspHost        string   `json:"tsp:host,omitempty"`
 	TspSurface     string   `json:"tsp:surface,omitempty"`
 	File           string   `json:"file,omitempty"`

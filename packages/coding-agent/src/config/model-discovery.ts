@@ -9,6 +9,7 @@ import { type ApiKey, withAuth } from "@linxiraos/pi-ai/auth-retry";
 import { getAppleFoundationModelsAvailability } from "@linxiraos/pi-ai/providers/apple-foundation-models";
 import type { Api, FetchImpl, Model, RemoteCompactionConfig } from "@linxiraos/pi-ai/types";
 import { buildDiscoveredModel, buildModel } from "@linxiraos/pi-catalog/build";
+import { providerEntry } from "@linxiraos/pi-catalog/compat/providers";
 import { resolveModelPolicy } from "@linxiraos/pi-catalog/compat/resolve";
 import { AmbiguousIdentityError } from "@linxiraos/pi-catalog/compat/taxonomy";
 import {
@@ -225,25 +226,25 @@ export interface DiscoveryContext {
 
 type OllamaDiscoveredModelMetadata = {
 	reasoning?: boolean;
-	input: ("text" | "image")[];
+	input: ("text" | "image" | "audio" | "video")[];
 	contextWindow?: number;
 };
 
 type LlamaCppDiscoveredServerMetadata = {
 	contextWindow?: number;
-	input?: ("text" | "image")[];
+	input?: ("text" | "image" | "audio" | "video")[];
 	maxTokens?: "contextWindow";
 };
 
 type DiscoveredModelRuntimeMetadata = {
 	contextWindow?: number;
 	maxTokens?: number;
-	input?: ("text" | "image")[];
+	input?: ("text" | "image" | "audio" | "video")[];
 };
 
 type LlamaCppModelListEntry = {
 	id: string;
-	input?: ("text" | "image")[];
+	input?: ("text" | "image" | "audio" | "video")[];
 	runtimeContextWindow?: number;
 	/**
 	 * `--ctx-size` extracted from the entry's `status.args` (rendered CLI arg
@@ -411,7 +412,9 @@ function extractLlamaCppModelContextWindows(
 	};
 }
 
-function extractLlamaCppModelInputCapabilities(item: Record<string, unknown>): ("text" | "image")[] | undefined {
+function extractLlamaCppModelInputCapabilities(
+	item: Record<string, unknown>,
+): ("text" | "image" | "audio" | "video")[] | undefined {
 	const architecture = item.architecture;
 	if (!isRecord(architecture) || !Array.isArray(architecture.input_modalities)) {
 		return undefined;
@@ -488,7 +491,9 @@ function extractLlamaCppConfiguredContextWindow(item: Record<string, unknown>): 
 	return extractLlamaCppCtxSizeFromIni(status.preset);
 }
 
-function extractLlamaCppInputCapabilities(payload: Record<string, unknown>): ("text" | "image")[] | undefined {
+function extractLlamaCppInputCapabilities(
+	payload: Record<string, unknown>,
+): ("text" | "image" | "audio" | "video")[] | undefined {
 	const modalities = payload.modalities;
 	if (!isRecord(modalities)) {
 		return undefined;
@@ -945,7 +950,7 @@ function extractOpenAIModelsListInputCapabilities(item: {
 	input_modalities?: unknown;
 	architecture?: unknown;
 	metadata?: unknown;
-}): ("text" | "image")[] | undefined {
+}): ("text" | "image" | "audio" | "video")[] | undefined {
 	const architecture = isRecord(item.architecture) ? item.architecture : undefined;
 	const metadata = isRecord(item.metadata) ? item.metadata : undefined;
 	const modalities = collectModalities([
@@ -978,11 +983,14 @@ function extractOpenAIModelsListInputCapabilities(item: {
  * Decisions API another). A row that declares nothing keeps the provider's
  * chat API.
  */
-function extractOpenAIModelsListOutputTask(item: {
-	output?: unknown;
-	output_modalities?: unknown;
-	architecture?: unknown;
-}): { kind: KindApiKind; api: Api } | undefined {
+function extractOpenAIModelsListOutputTask(
+	item: {
+		output?: unknown;
+		output_modalities?: unknown;
+		architecture?: unknown;
+	},
+	kindApis?: Partial<Record<KindApiKind, Api>>,
+): { kind: KindApiKind; api: Api } | undefined {
 	const architecture = isRecord(item.architecture) ? item.architecture : undefined;
 	const summary = typeof architecture?.modality === "string" ? architecture.modality.split("->") : [];
 	const output = collectModalities([
@@ -996,13 +1004,17 @@ function extractOpenAIModelsListOutputTask(item: {
 	switch (modality) {
 		case "embedding":
 		case "embeddings":
-			return { kind: "embedding", api: "openai-embeddings" };
+			return { kind: "embedding", api: kindApis?.embedding ?? "openai-embeddings" };
 		case "image":
-			return { kind: "image", api: "openai-images" };
+			return { kind: "image", api: kindApis?.image ?? "openai-images" };
 		case "speech":
-			return { kind: "tts", api: "openai-speech" };
+			return { kind: "tts", api: kindApis?.tts ?? "openai-speech" };
 		case "transcription":
-			return { kind: "stt", api: "openai-transcriptions" };
+			return { kind: "stt", api: kindApis?.stt ?? "openai-transcriptions" };
+		case "video": {
+			const api = kindApis?.video;
+			return api ? { kind: "video", api } : undefined;
+		}
 		default:
 			return undefined;
 	}
@@ -1389,7 +1401,7 @@ export async function discoverOpenAIModelsList(
 		// `/v1/decisions`, OpenAI's Decisions API.
 		const task: { kind: ModelKind; api: Api } | undefined = nativeMetadataForModel?.decision
 			? { kind: "judge", api: "openai-decisions" }
-			: extractOpenAIModelsListOutputTask(item);
+			: extractOpenAIModelsListOutputTask(item, providerEntry(providerConfig.provider)?.kindApis);
 		if (task) {
 			specs.push({
 				id,
@@ -1403,8 +1415,8 @@ export async function discoverOpenAIModelsList(
 				supportsTools: false,
 				cost: perTokenPricingCost(task.kind === "embedding" ? item.pricing : undefined),
 				// Embeddings, judges, speech and transcription cap their input by
-				// context; image jobs carry no token window. None produces output tokens.
-				contextWindow: task.kind === "image" ? null : reportedContextWindow,
+				// context; image and video jobs carry no token window. None produces output tokens.
+				contextWindow: task.kind === "image" || task.kind === "video" ? null : reportedContextWindow,
 				maxTokens: null,
 				headers: baseHeaders,
 			} as ModelSpec<Api>);

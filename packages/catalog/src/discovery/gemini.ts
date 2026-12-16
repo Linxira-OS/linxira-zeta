@@ -256,7 +256,7 @@ function inferReasoningFromGeminiId(id: string): boolean {
 	return false;
 }
 
-function inferInputFromGeminiId(id: string): ("text" | "image")[] {
+function inferInputFromGeminiId(id: string): ("text" | "image" | "audio" | "video")[] {
 	const normalized = id.toLowerCase();
 	// residue: modality inference for discovery rows without metadata — the
 	// id shape is the only signal; no request policy hangs off this.

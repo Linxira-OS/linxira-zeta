@@ -109,6 +109,10 @@ export interface ComposerShape {
 	readonly sideBorders: boolean;
 	/** Prompt gutter before the first row (blanks before the others). */
 	readonly gutter?: string;
+	/** Theme-derived prompt gutter, taking precedence over {@link gutter}. */
+	gutterFor?(theme: Theme, box: BoxGlyphs): string;
+	/** Theme-derived continuation gutter; defaults to blanks matching the first gutter. */
+	gutterContinuationFor?(theme: Theme, box: BoxGlyphs): string;
 	/** Default padding inside the side chrome. */
 	readonly paddingX: number;
 	/** Cells the chrome takes on each side of a content row. */
@@ -171,6 +175,21 @@ export function composerShapeIds(): string[] {
 	return [...shapes.keys()];
 }
 
+/** The first row's prompt gutter, from the theme symbols when the shape provides one. */
+export function composerGutter(shape: ComposerShape, theme: Theme, box: BoxGlyphs): string {
+	return shape.gutterFor?.(theme, box) ?? shape.gutter ?? "";
+}
+
+/** The gutter on later rows; blanks keep the text aligned unless the shape continues it. */
+export function composerContinuationGutter(
+	shape: ComposerShape,
+	theme: Theme,
+	box: BoxGlyphs,
+	firstGutter: string,
+): string {
+	return shape.gutterContinuationFor?.(theme, box) ?? " ".repeat(visibleWidth(firstGutter));
+}
+
 /**
  * Cells right of the wrap width an end-of-row caret may take: a padding cell
  * of side-bordered shapes (the right chrome gives it up).
@@ -231,6 +250,14 @@ const box: ComposerShape = {
 			const bottom = cx.border(`${g.bottomLeft}${g.horizontal.repeat(Math.max(0, cx.width - 2))}${g.bottomRight}`);
 			return [`${left}${cx.text}`, bottom];
 		}
+		if (cx.last && !cx.first) {
+			// A multiline box keeps its side borders on the last text row and
+			// closes under it; only a single-line prompt merges into the bottom.
+			const left = cx.border(`${g.vertical}${" ".repeat(paddingX)}`);
+			const right = cx.border(`${" ".repeat(Math.max(0, cells - 1))}${g.vertical}`);
+			const bottom = cx.border(`${g.bottomLeft}${g.horizontal.repeat(Math.max(0, cx.width - 2))}${g.bottomRight}`);
+			return [`${left}${cx.text}${cx.pad}${right}`, bottom];
+		}
 		if (cx.last) {
 			const left = cx.border(`${g.bottomLeft}${g.horizontal}${" ".repeat(Math.max(0, paddingX - 1))}`);
 			const right = cx.border(
@@ -251,7 +278,8 @@ const band: ComposerShape = {
 	statusAttachment: "top-band",
 	bottomBar: "none",
 	sideBorders: false,
-	gutter: "╰─ ",
+	gutterFor: (_theme, box) => `${box.bottomLeft}${box.horizontal} `,
+	gutterContinuationFor: (_theme, box) => `${box.vertical}  `,
 	paddingX: 0,
 	sideWidth: () => 0,
 	top(cx) {
@@ -262,6 +290,8 @@ const band: ComposerShape = {
 	row: cx => [(cx.gutter ? cx.border(cx.gutter) : "") + cx.text + cx.pad],
 };
 
+const promptGutter = (theme: Theme): string => `${theme.symbols.symbol("nav.cursor") || "❯"} `;
+
 /** Rules above and below, a `❯` prompt, the status docked on the top rule. */
 const claude: ComposerShape = {
 	id: "claude",
@@ -270,7 +300,7 @@ const claude: ComposerShape = {
 	statusAttachment: "top-rule-chip",
 	bottomBar: "left",
 	sideBorders: false,
-	gutter: "❯ ",
+	gutterFor: promptGutter,
 	paddingX: 0,
 	sideWidth: paddingX => paddingX,
 	top: topRule,
@@ -299,7 +329,7 @@ const borderless: ComposerShape = {
 	description: "Clean prompt glyph with status line at bottom, no box borders",
 	bottomBar: "full",
 	sideBorders: false,
-	gutter: "❯ ",
+	gutterFor: promptGutter,
 	paddingX: 0,
 	sideWidth: () => 0,
 	row: cx => [cx.gutter + cx.text + cx.pad],
@@ -314,7 +344,7 @@ const rule: ComposerShape = {
 	bottomBar: "left",
 	bottomBarGap: true,
 	sideBorders: false,
-	gutter: "❯ ",
+	gutterFor: promptGutter,
 	paddingX: 0,
 	sideWidth: paddingX => paddingX,
 	top: topRule,

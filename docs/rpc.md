@@ -1604,12 +1604,14 @@ Set top-level `isError: true` on `host_tool_result` to reject the pending host t
 
 ## Live Voice Sub-Protocol
 
-RPC hosts can run a GPT live voice session (the realtime surface behind the
-terminal's `/live`) bound to the RPC session. The realtime model talks to the
-user through the machine's microphone and speakers and delegates work into the
-RPC session as ordinary turns, so delegated work runs with the session's model
-and any host tools registered through `set_host_tools`. At most one live
-session runs per RPC server.
+RPC hosts can run a legacy GPT realtime live voice session bound to the RPC
+session (the terminal's `/live` command now uses the dictation + `speech` TTS
+loop described in [zeta-features.md](./zeta-features.md) instead of this RPC
+surface). The realtime model talks to the user through the machine's
+microphone and speakers and delegates work into the RPC session as ordinary
+turns, so delegated work runs with the session's model and any host tools
+registered through `set_host_tools`. At most one live session runs per RPC
+server.
 
 ### Commands
 
@@ -1664,9 +1666,10 @@ process exits.
 
 Live sessions signal Codex with the session's ChatGPT (Codex) sign-in. Set
 `live.endpoint` to a server's base URL (for example `http://127.0.0.1:8080/v1`)
-to run every live session (`/live`, `live_start`, `live_connect`, extension
+to run every legacy realtime session (`live_start`, `live_connect`, extension
 `startLive`) on that server instead; no Codex sign-in is needed, and offline mode
-(`models.offline`) allows it. Empty uses Codex. The server speaks the public
+(`models.offline`) allows it. Empty uses Codex. This endpoint does not affect
+the TUI `/live` TTS conversation. The server speaks the public
 OpenAI Realtime WebRTC API relative to the base:
 
 1. `POST {base}/realtime/calls` with the SDP offer as the body

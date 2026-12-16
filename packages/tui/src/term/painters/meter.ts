@@ -50,7 +50,7 @@ function bar(cx: PaintContext, props: TspMeterProps & { tone?: TspTone }, cells:
 	}
 	for (const mark of props.marks ?? []) {
 		const at = Math.min(cells - 1, Math.max(0, Math.round(clamp(mark.at) * cells)));
-		glyphs[at] = (mark.icon && cx.theme.symbols.icon(mark.icon)) || "│";
+		glyphs[at] = (mark.icon && cx.theme.symbols.icon(mark.icon)) || cx.theme.symbols.box.vertical;
 		tokens[at] = mark.tone ?? "muted";
 	}
 	let out = "";

@@ -117,6 +117,7 @@ function harness(
 	let autoCompaction = true;
 	let autoRetry = true;
 	let compactionCount = 0;
+	let appliedUsage: unknown;
 	let displayCalls = 0;
 
 	function changed(): void {
@@ -283,6 +284,9 @@ function harness(
 			setCompactionCountOverride: (count: number | undefined) => {
 				compactionCount = count ?? compactionCount;
 			},
+			applyUsageStatistics: (stats: unknown) => {
+				appliedUsage = stats;
+			},
 			ingestReplicatedEntry: (entry: SessionEntry) => ingested.push(entry),
 		},
 		statusLine: {
@@ -423,6 +427,9 @@ function harness(
 		get compactionCount() {
 			return compactionCount;
 		},
+		get appliedUsage() {
+			return appliedUsage;
+		},
 		get displayCalls() {
 			return displayCalls;
 		},
@@ -477,6 +484,54 @@ describe("backend attach state", () => {
 		expect(h.stateRequests).toBe(1);
 		expect(h.compactionCount).toBe(2);
 
+		await h.link.detach();
+	});
+
+	it("applies cumulative backend usage and compaction count before state hydration", async () => {
+		const h = harness();
+		const usage = {
+			input: 30,
+			output: 15,
+			cacheRead: 0,
+			cacheWrite: 0,
+			totalTokens: 45,
+			orchestrationInput: 0,
+			orchestrationOutput: 0,
+			orchestrationCacheRead: 0,
+			premiumRequests: 0,
+			cost: 16,
+			subagentCost: 0,
+			aiuNano: 0,
+			aiuUnknownCalls: 0,
+		};
+		(h.detail.value as Record<string, unknown>).usageStatistics = usage;
+		(h.detail.value as Record<string, unknown>).usageBase = { ...usage, cost: 0 };
+		await h.link.join();
+
+		expect(h.appliedUsage).toEqual(usage);
+		expect(h.compactionCount).toBe(2);
+		await h.link.detach();
+	});
+
+	it("forwards promote and abort-and-deliver queue commands over HTTP", async () => {
+		const h = harness();
+		const commands: Array<{ type?: unknown; message?: unknown }> = [];
+		const client = h.link.client as unknown as {
+			send: (id: string, command: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>;
+		};
+		const original = client.send.bind(client);
+		client.send = async (id, command, signal) => {
+			commands.push(command);
+			if (command.type === "promote_queued_message") return { promoted: true };
+			if (command.type === "abort_and_deliver_queue") return { aborted: true };
+			return original(id, command, signal);
+		};
+		await h.link.join();
+
+		expect(await h.link.promoteQueuedMessage("later")).toBe(true);
+		expect(await h.link.abortAndDeliverQueue()).toBe(true);
+		expect(commands).toContainEqual({ type: "promote_queued_message", message: "later" });
+		expect(commands).toContainEqual({ type: "abort_and_deliver_queue" });
 		await h.link.detach();
 	});
 

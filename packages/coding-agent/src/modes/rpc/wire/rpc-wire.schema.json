@@ -1001,6 +1001,75 @@
 			"description": "Inline image; also the shape hosts send with prompts.",
 			"x-open": true
 		},
+		"AudioInputContent": {
+			"type": "object",
+			"properties": {
+				"type": {
+					"const": "audio"
+				},
+				"data": {
+					"type": "string",
+					"description": "Base64-encoded audio bytes."
+				},
+				"mimeType": {
+					"type": "string"
+				},
+				"filename": {
+					"type": "string"
+				},
+				"url": {
+					"type": "string"
+				},
+				"providerFile": {
+					"type": "object",
+					"properties": {},
+					"additionalProperties": {}
+				}
+			},
+			"required": [
+				"type",
+				"data",
+				"mimeType"
+			],
+			"description": "Inline audio; providers advertise native audio through Model.input.",
+			"x-open": true
+		},
+		"VideoInputContent": {
+			"type": "object",
+			"properties": {
+				"type": {
+					"const": "video"
+				},
+				"data": {
+					"type": "string",
+					"description": "Base64-encoded video bytes."
+				},
+				"mimeType": {
+					"type": "string"
+				},
+				"filename": {
+					"type": "string"
+				},
+				"durationSec": {
+					"type": "number"
+				},
+				"url": {
+					"type": "string"
+				},
+				"providerFile": {
+					"type": "object",
+					"properties": {},
+					"additionalProperties": {}
+				}
+			},
+			"required": [
+				"type",
+				"data",
+				"mimeType"
+			],
+			"description": "Inline video; provider-scoped native video input (for example Moonshot video_url).",
+			"x-open": true
+		},
 		"ToolCall": {
 			"type": "object",
 			"properties": {
@@ -1094,6 +1163,12 @@
 				},
 				{
 					"$ref": "#/$defs/ImageContent"
+				},
+				{
+					"$ref": "#/$defs/AudioInputContent"
+				},
+				{
+					"$ref": "#/$defs/VideoInputContent"
 				}
 			]
 		},

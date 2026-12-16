@@ -101,6 +101,11 @@ export class AgentServiceType {
         return callBackendService(this?.waveEnv, "agent", "RespondPermission", Array.from(arguments))
     }
 
+    // change any advertised config option on all running agent sessions
+    SetAllConfigOption(configId: string, value: string): Promise<void> {
+        return callBackendService(this?.waveEnv, "agent", "SetAllConfigOption", Array.from(arguments))
+    }
+
     // change any advertised agent session config option
     SetConfigOption(blockId: string, configId: string, value: string): Promise<void> {
         return callBackendService(this?.waveEnv, "agent", "SetConfigOption", Array.from(arguments))

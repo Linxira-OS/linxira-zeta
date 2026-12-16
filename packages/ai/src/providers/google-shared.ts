@@ -23,6 +23,7 @@ import type {
 	Tool,
 	ToolCall,
 	Usage,
+	VideoInputContent,
 } from "../types";
 import { shouldSendServiceTier } from "../types";
 import { normalizeSystemPrompts, normalizeToolCallId } from "../utils";
@@ -44,7 +45,12 @@ import type {
 	UsageMetadata,
 } from "./google-types";
 import { transformMessages } from "./transform-messages";
-import { NON_VISION_IMAGE_PLACEHOLDER } from "./vision-guard";
+import {
+	joinTextWithMediaPlaceholders,
+	NON_VISION_AUDIO_PLACEHOLDER,
+	NON_VISION_IMAGE_PLACEHOLDER,
+	NON_VISION_VIDEO_PLACEHOLDER,
+} from "./vision-guard";
 
 export type {
 	Content,
@@ -64,6 +70,22 @@ function convertGoogleImagePart(image: ImageContent): Part {
 	return image.url
 		? { fileData: { fileUri: image.url, mimeType: image.mimeType } }
 		: { inlineData: { mimeType: image.mimeType, data: image.data } };
+}
+
+function convertGoogleVideoPart(video: VideoInputContent): Part {
+	if (video.providerFile?.provider === "google" && video.providerFile.uri) {
+		return { fileData: { fileUri: video.providerFile.uri, mimeType: video.mimeType } };
+	}
+	if (video.data.length === 0 && video.url?.startsWith("data:")) {
+		const comma = video.url.indexOf(",");
+		if (comma >= 0) {
+			return { inlineData: { mimeType: video.mimeType, data: video.url.slice(comma + 1) } };
+		}
+	}
+	if (video.data.length === 0 && video.url) {
+		return { fileData: { fileUri: video.url, mimeType: video.mimeType } };
+	}
+	return { inlineData: { mimeType: video.mimeType, data: video.data } };
 }
 
 /**
@@ -240,22 +262,32 @@ export function convertMessages<T extends GoogleApiType>(model: Model<T>, contex
 				});
 			} else {
 				const supportsImages = model.input.includes("image");
+				const supportsVideo = model.input.includes("video");
 				const parts: Part[] = [];
 				let omittedImages = false;
+				let omittedAudio = false;
+				let omittedVideo = false;
 				for (const item of msg.content) {
 					if (item.type === "text") {
 						const text = item.text.toWellFormed();
 						if (text.trim().length === 0) continue;
 						parts.push({ text });
-					} else if (supportsImages) {
-						parts.push(convertGoogleImagePart(item));
-					} else {
-						omittedImages = true;
+					} else if (item.type === "image") {
+						if (supportsImages) parts.push(convertGoogleImagePart(item));
+						else omittedImages = true;
+					} else if (item.type === "audio") {
+						omittedAudio = true;
+					} else if (item.type === "video") {
+						if (supportsVideo && (item.data.length > 0 || item.url || item.providerFile?.provider === "google")) {
+							parts.push(convertGoogleVideoPart(item));
+						} else {
+							omittedVideo = true;
+						}
 					}
 				}
-				if (omittedImages) {
-					parts.push({ text: NON_VISION_IMAGE_PLACEHOLDER });
-				}
+				if (omittedImages) parts.push({ text: NON_VISION_IMAGE_PLACEHOLDER });
+				if (omittedAudio) parts.push({ text: NON_VISION_AUDIO_PLACEHOLDER });
+				if (omittedVideo) parts.push({ text: NON_VISION_VIDEO_PLACEHOLDER });
 				if (parts.length === 0) continue;
 				contents.push({
 					role: "user",
@@ -333,30 +365,47 @@ export function convertMessages<T extends GoogleApiType>(model: Model<T>, contex
 				parts,
 			});
 		} else if (msg.role === "toolResult") {
-			// Extract text and image content
+			// Extract text, image and video content
 			const supportsImages = model.input.includes("image");
+			const supportsVideo = model.input.includes("video");
 			const textContent = msg.content.filter((c): c is TextContent => c.type === "text");
 			const textResult = textContent.map(c => c.text).join("\n");
 			const imageContent = supportsImages ? msg.content.filter((c): c is ImageContent => c.type === "image") : [];
+			const videoContent =
+				supportsVideo && model.input.includes("video")
+					? msg.content.filter(
+							(c): c is VideoInputContent =>
+								c.type === "video" &&
+								(c.data.length > 0 || Boolean(c.url) || c.providerFile?.provider === "google"),
+						)
+					: [];
 			const omittedImages = !supportsImages && msg.content.some((c): c is ImageContent => c.type === "image");
+			const omittedAudio = msg.content.some(c => c.type === "audio");
+			const omittedVideo =
+				msg.content.some(c => c.type === "video") && (!supportsVideo || videoContent.length === 0);
 
 			const hasText = textResult.length > 0;
 			const hasImages = imageContent.length > 0;
+			const hasVideos = videoContent.length > 0;
 
 			// Gemini 3+ models support multimodal function responses with images nested inside
 			// functionResponse.parts. Gemini < 3 still needs a separate user image turn.
 			const modelSupportsMultimodalFunctionResponse = model.compat.multimodalFunctionResponse;
 
 			// Use "output" key for success, "error" key for errors as per SDK documentation
-			const responseValue = omittedImages
-				? [hasText ? textResult.toWellFormed() : "", NON_VISION_IMAGE_PLACEHOLDER].filter(Boolean).join("\n")
-				: hasText
+			const responseValue = joinTextWithMediaPlaceholders(
+				hasText
 					? textResult.toWellFormed()
 					: hasImages
 						? "(see attached image)"
-						: "";
+						: hasVideos
+							? "(see attached video)"
+							: "",
+				{ images: omittedImages, audio: omittedAudio, video: omittedVideo },
+			);
 
 			const imageParts = imageContent.map(convertGoogleImagePart);
+			const videoParts = videoContent.map(convertGoogleVideoPart);
 
 			const includeId = model.compat.supportsFunctionPartId;
 			const emittedName = emittedToolCallNames.get(msg.toolCallId);
@@ -382,11 +431,19 @@ export function convertMessages<T extends GoogleApiType>(model: Model<T>, contex
 				});
 			}
 
-			// For Gemini < 3, buffer images for a separate user message after the functionResponse turn
+			// For Gemini < 3, buffer images for a separate user message after the functionResponse turn.
+			// Video parts are always hoisted into a sibling user turn because functionResponse parts
+			// only carry inline blobs and cannot represent file references or video metadata.
 			if (hasImages && !modelSupportsMultimodalFunctionResponse) {
 				pendingToolImages.push({
 					ordinal: callOrder.ordinal(msg.toolCallId),
 					parts: [{ text: "Tool result image:" }, ...imageParts],
+				});
+			}
+			if (hasVideos) {
+				pendingToolImages.push({
+					ordinal: callOrder.ordinal(msg.toolCallId),
+					parts: [{ text: "Tool result video:" }, ...videoParts],
 				});
 			}
 		}

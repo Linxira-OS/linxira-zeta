@@ -63,13 +63,16 @@ export function laneRows(cx: PaintContext, items: readonly LaneItem[], width: nu
 		let end = blocks.length;
 		while (end > 0 && blocks[end - 1]!.trim() === "") end--;
 		const label = item.label ?? "";
+		const box = theme.symbols.box;
+		const dottedH = theme.symbols.symbol("boxDotted.horizontal") || "┄";
+		const dottedV = theme.symbols.symbol("boxDotted.vertical") || "┆";
 		const edge = (corner: string, text: string) =>
-			`${theme.style(color, `${corner}${"┄".repeat(Math.max(0, width - 2 - visibleWidth(text)))}`)}${theme.style(`strong ${color}`, text)}`;
-		const side = theme.style(color, "┆");
+			`${theme.style(color, `${corner}${dottedH.repeat(Math.max(0, width - 2 - visibleWidth(text)))}`)}${theme.style(`strong ${color}`, text)}`;
+		const side = theme.style(color, dottedV);
 		const start = rows.length;
-		rows.push(`${edge("╭", label)}${theme.style(color, "╮")}`);
+		rows.push(`${edge(box.topLeft, label)}${theme.style(color, box.topRight)}`);
 		for (const row of blocks.slice(0, end)) rows.push(`${side} ${padTo(row, inner)} ${side}`);
-		rows.push(`${edge("╰", "")}${theme.style(color, "╯")}`);
+		rows.push(`${edge(box.bottomLeft, "")}${theme.style(color, box.bottomRight)}`);
 		outline = [start, rows.length];
 		for (let blank = end; blank < blocks.length; blank++) rows.push("");
 	}
@@ -128,7 +131,10 @@ function bodyWindow(node: UiNode, cx: PaintContext, body: Lane, width: number, h
 	const out: string[] = [];
 	for (let row = 0; row < height; row++) {
 		const line = rows[start + row]!;
-		const bar = row >= thumbTop && row < thumbTop + thumb ? theme.style("accent", "█") : theme.style("dim", "│");
+		const bar =
+			row >= thumbTop && row < thumbTop + thumb
+				? theme.style("accent", "█")
+				: theme.style("dim", theme.symbols.box.vertical);
 		// A row cut short (a wide fork) runs its fill on under the scrollbar.
 		const fill =
 			visibleWidth(line) > inner ? new SgrState().feed(sliceCells(line, 0, inner).text).background : undefined;
@@ -149,7 +155,7 @@ export function transcriptScreen(
 ): Block {
 	const theme = cx.theme;
 	const width = cx.width;
-	const rule = theme.style("border", "─".repeat(width));
+	const rule = theme.style("border", theme.symbols.box.horizontal.repeat(width));
 	const height = cx.height ?? screen.rows;
 	const rows = [rule, truncate(screen.head, width, theme.symbols.ellipsis), rule];
 	if (height === undefined) rows.push(...screen.body.rows.map(row => truncate(row, width, "")));

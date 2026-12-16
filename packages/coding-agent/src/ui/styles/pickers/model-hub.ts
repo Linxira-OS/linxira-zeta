@@ -180,7 +180,7 @@ function rolesView(theme: Theme, hub: ModelHubState, width: number, rows: number
 		const cursor = selected && listFocused ? theme.style("accent", symbol("nav.cursor")) : " ";
 		switch (row.kind) {
 			case "separator":
-				lines.push(`   ${theme.style("border", "─".repeat(Math.max(1, width - 6)))}`);
+				lines.push(`   ${theme.style("border", theme.symbols.box.horizontal.repeat(Math.max(1, width - 6)))}`);
 				continue;
 			case "newRole":
 			case "newFallback": {

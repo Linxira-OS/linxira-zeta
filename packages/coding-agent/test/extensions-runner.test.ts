@@ -10,7 +10,7 @@ import type { AgentMessage, AgentTool, AgentToolContext } from "@linxiraos/pi-ag
 import { streamAnthropic } from "@linxiraos/pi-ai/providers/anthropic";
 import type { MessageCreateParams } from "@linxiraos/pi-ai/providers/anthropic-wire";
 import { requestBodyText } from "@linxiraos/pi-ai/utils/request-body";
-import type { ImageContent, TextContent, TSchema } from "@linxiraos/pi-ai";
+import type { ImageContent, InputContent, TSchema } from "@linxiraos/pi-ai";
 import {
 	isPerCallContextMessage,
 	kCursorExecResolved,
@@ -1779,7 +1779,7 @@ export default function (pi) {
 			}),
 		};
 
-		const firstText = (result: { content: readonly (TextContent | ImageContent)[] }): string | undefined => {
+		const firstText = (result: { content: readonly InputContent[] }): string | undefined => {
 			const block = result.content[0];
 			return block?.type === "text" ? block.text : undefined;
 		};

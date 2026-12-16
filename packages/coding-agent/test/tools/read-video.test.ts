@@ -15,10 +15,11 @@ import { $which, removeWithRetries } from "@linxiraos/pi-utils";
 
 const hasFfmpeg = Boolean($which("ffmpeg") && $which("ffprobe"));
 
-function makeSession(testDir: string, textOnlyModel = false): ToolSession {
+function makeSession(testDir: string, textOnlyModel = false, extraInputs: Array<"audio" | "video"> = []): ToolSession {
 	const sessionFile = path.join(testDir, "session.jsonl");
 	const model = createMockModel({ id: textOnlyModel ? "text-only" : "vision" });
 	if (!textOnlyModel) model.input.push("image");
+	model.input.push(...extraInputs);
 	return {
 		cwd: testDir,
 		hasUI: false,
@@ -85,6 +86,23 @@ describe.skipIf(!hasFfmpeg)("read video", () => {
 		expect(png.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
 	});
 
+	it("returns native video content for video-capable models", async () => {
+		const tool = new ReadTool(makeSession(testDir, false, ["video"]));
+
+		const result = await tool.execute("call", { path: clipPath });
+
+		const video = result.content.find(block => block.type === "video");
+		expect(video?.type).toBe("video");
+		if (video?.type === "video") {
+			expect(video.mimeType).toBe("video/mp4");
+			expect(video.filename).toBe("clip.mp4");
+			expect(video.data.length).toBeGreaterThan(0);
+			expect(video.durationSec).toBeGreaterThan(0);
+		}
+		expect(textOf(result)).toContain("Native video input attached");
+		expect(result.content.find(block => block.type === "image")).toBeUndefined();
+	});
+
 	it("finishes a preview read with an active, non-aborted tool signal", async () => {
 		const tool = new ReadTool(makeSession(testDir));
 		const controller = new AbortController();
@@ -139,6 +157,38 @@ describe.skipIf(!hasFfmpeg)("read video", () => {
 		expect(pixels.length).toBe(320 * 240);
 		const mean = pixels.reduce((sum, pixel) => sum + pixel, 0) / pixels.length;
 		expect(mean).toBeGreaterThan(5);
+	});
+
+	it("attaches an audio spectrogram for a silent-video model with audio", async () => {
+		const audioClip = path.join(testDir, "clip-audio.mp4");
+		const proc = Bun.spawn([
+			"ffmpeg",
+			"-hide_banner",
+			"-loglevel",
+			"error",
+			"-y",
+			"-f",
+			"lavfi",
+			"-i",
+			"testsrc=duration=2:size=160x120:rate=10",
+			"-f",
+			"lavfi",
+			"-i",
+			"sine=frequency=440:duration=2",
+			"-c:v",
+			"libx264",
+			"-pix_fmt",
+			"yuv420p",
+			"-c:a",
+			"aac",
+			"-shortest",
+			audioClip,
+		]);
+		expect(await proc.exited).toBe(0);
+		const result = await new ReadTool(makeSession(testDir)).execute("call", { path: audioClip });
+		const images = result.content.filter(block => block.type === "image");
+		expect(images.length).toBe(2);
+		expect(textOf(result)).toContain("Audio track: attached an audio spectrogram image");
 	});
 
 	it("extracts a single frame for a timestamp selector", async () => {

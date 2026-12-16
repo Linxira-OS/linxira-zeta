@@ -15,7 +15,7 @@
  */
 
 import { Tokenizer } from "@linxiraos/pi-agent-core";
-import type { Context, ImageContent, Message, Model, TextContent, UserMessage } from "@linxiraos/pi-ai";
+import type { Context, ImageContent, InputContent, Message, Model, TextContent, UserMessage } from "@linxiraos/pi-ai";
 import {
 	HL_FILE_HASH_LENGTH,
 	HL_FILE_HASH_SEP,
@@ -806,7 +806,7 @@ export class SnapcompactInlineTransformer {
 			const frames = await this.#framesFor(this.#toolCache, swap.id, target.frameText, shape, shapeKey);
 			if (frames.length === 0) continue;
 			const note = target.read?.note ?? toolResultNote;
-			const content: (TextContent | ImageContent)[] = [{ type: "text", text: note }, ...frames];
+			const content: InputContent[] = [{ type: "text", text: note }, ...frames];
 			let sourceImageIndex = 0;
 			for (const block of message.content) {
 				if (block.type !== "image") continue;
@@ -855,7 +855,7 @@ export class SnapcompactInlineTransformer {
 			const frames = cached.frames;
 			if (frames.length > 0) {
 				const original = messages[userIndex] as UserMessage;
-				const originalContent: (TextContent | ImageContent)[] =
+				const originalContent: InputContent[] =
 					typeof original.content === "string" ? [{ type: "text", text: original.content }] : original.content;
 				messages[userIndex] = {
 					...original,

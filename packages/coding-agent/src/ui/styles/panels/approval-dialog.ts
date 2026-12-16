@@ -48,7 +48,8 @@ defineRolePainter("col", "zeta.editor.ask.approval", (node, cx): Block => {
 		const thumb = Math.max(1, Math.floor((DETAIL_ROWS * DETAIL_ROWS) / lines.length));
 		const at = Math.round((start / (lines.length - DETAIL_ROWS)) * (DETAIL_ROWS - thumb));
 		lines.slice(start, start + DETAIL_ROWS).forEach((line, i) => {
-			const bar = i >= at && i < at + thumb ? theme.fg("accent", "█") : theme.fg("muted", "│");
+			const bar =
+				i >= at && i < at + thumb ? theme.fg("accent", "█") : theme.fg("muted", theme.symbols.box.vertical);
 			content.push(`${padTo(truncate(line, inner - 1, theme.symbols.ellipsis), inner - 1)}${bar}`);
 		});
 	}

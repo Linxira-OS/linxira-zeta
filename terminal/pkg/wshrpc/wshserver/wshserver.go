@@ -292,12 +292,29 @@ func (ws *WshServer) CreateBlockCommand(ctx context.Context, data wshrpc.Command
 	return &waveobj.ORef{OType: waveobj.OType_Block, OID: blockData.OID}, nil
 }
 
+func (ws *WshServer) ConvertBlockToPaneCommand(ctx context.Context, data wshrpc.CommandConvertBlockToPaneData) (string, error) {
+	if data.TabId == "" || data.BlockId == "" {
+		return "", fmt.Errorf("tabid and blockid are required")
+	}
+	ctx = waveobj.ContextWithUpdates(ctx)
+	paneId, err := wcore.ConvertBlockToPane(ctx, data.TabId, data.BlockId)
+	if err != nil {
+		return "", fmt.Errorf("error converting block to pane: %w", err)
+	}
+	updates := waveobj.ContextGetUpdatesRtn(ctx)
+	wps.Broker.SendUpdateEvents(updates)
+	return paneId, nil
+}
+
 func (ws *WshServer) CreateSubBlockCommand(ctx context.Context, data wshrpc.CommandCreateSubBlockData) (*waveobj.ORef, error) {
+	ctx = waveobj.ContextWithUpdates(ctx)
 	parentBlockId := data.ParentBlockId
 	blockData, err := wcore.CreateSubBlock(ctx, parentBlockId, data.BlockDef)
 	if err != nil {
 		return nil, fmt.Errorf("error creating block: %w", err)
 	}
+	updates := waveobj.ContextGetUpdatesRtn(ctx)
+	wps.Broker.SendUpdateEvents(updates)
 	blockRef := &waveobj.ORef{OType: waveobj.OType_Block, OID: blockData.OID}
 	return blockRef, nil
 }
@@ -448,10 +465,13 @@ func (ws *WshServer) DeleteSubBlockCommand(ctx context.Context, data wshrpc.Comm
 	if data.BlockId == "" {
 		return fmt.Errorf("blockid is required")
 	}
+	ctx = waveobj.ContextWithUpdates(ctx)
 	err := wcore.DeleteBlock(ctx, data.BlockId, false)
 	if err != nil {
 		return fmt.Errorf("error deleting block: %w", err)
 	}
+	updates := waveobj.ContextGetUpdatesRtn(ctx)
+	wps.Broker.SendUpdateEvents(updates)
 	return nil
 }
 

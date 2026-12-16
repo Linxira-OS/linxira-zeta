@@ -116,8 +116,10 @@ function paintOutro(node: UiNode, cx: PaintContext): Block {
 	content.push("");
 	const barWidth = Math.max(1, width - BODY_INDENT * 2);
 	const filled = Math.max(1, Math.min(barWidth, Math.round((elapsed / (term?.ms ?? 1)) * barWidth)));
+	const filledGlyph = theme.symbols.symbol("progress.filled") || "━";
+	const emptyGlyph = theme.symbols.symbol("progress.empty") || "─";
 	content.push(
-		`${" ".repeat(BODY_INDENT)}${theme.fg("accent", "━".repeat(filled))}${theme.fg("dim", "─".repeat(barWidth - filled))}`,
+		`${" ".repeat(BODY_INDENT)}${theme.fg("accent", filledGlyph.repeat(filled))}${theme.fg("dim", emptyGlyph.repeat(barWidth - filled))}`,
 	);
 	const top = Math.max(0, Math.floor((height - content.length) / 2));
 	const t = cx.reduceMotion ? 0 : cx.now();

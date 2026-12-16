@@ -512,6 +512,7 @@ export class SessionPublisher {
 			isAutoThinking: session.isAutoThinking,
 			isCompacting: session.isCompacting,
 			compactionSpeculation: session.compactionSpeculation,
+			compactionCount: manager.getCompactionCount(),
 			contextUsageRevision: session.contextUsageRevision,
 			contextUsage: toWireData(session.getContextUsage()),
 			isRetrying: session.isRetrying,

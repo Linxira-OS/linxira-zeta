@@ -30,6 +30,7 @@ const (
 	ConfigIdMode     = "mode"
 	ConfigIdModel    = "model"
 	ConfigIdThinking = "thinking"
+	ConfigIdLanguage = "language"
 )
 
 // ACP method names used by this client.

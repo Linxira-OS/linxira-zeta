@@ -23,12 +23,14 @@ import type {
 	AssistantMessage,
 	Context,
 	ImageContent,
+	InputContent,
 	Model,
 	StreamFunction,
 	StreamOptions,
 	TextContent,
 	ThinkingContent,
 	ToolCall,
+	VideoInputContent,
 } from "../types";
 import { normalizeSystemPrompts, normalizeToolCallId } from "../utils";
 import { clearStreamingPartialJson, kStreamingPartialJson } from "../utils/block-symbols";
@@ -51,7 +53,12 @@ import {
 	startTextOrThinkingBlock,
 } from "./google-shared";
 import { transformMessages } from "./transform-messages";
-import { NON_VISION_IMAGE_PLACEHOLDER } from "./vision-guard";
+import {
+	joinTextWithMediaPlaceholders,
+	NON_VISION_AUDIO_PLACEHOLDER,
+	NON_VISION_IMAGE_PLACEHOLDER,
+	NON_VISION_VIDEO_PLACEHOLDER,
+} from "./vision-guard";
 
 /** Default base URL; the model row's `baseUrl` (which includes the API version) wins. */
 export const GOOGLE_INTERACTIONS_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
@@ -75,7 +82,8 @@ export interface GoogleInteractionsOptions extends StreamOptions {
 
 type InteractionText = { type: "text"; text: string };
 type InteractionImage = { type: "image"; mime_type: string; data: string };
-type InteractionContent = InteractionText | InteractionImage;
+type InteractionVideo = { type: "video"; mime_type: string; data?: string; uri?: string };
+type InteractionContent = InteractionText | InteractionImage | InteractionVideo;
 
 export type InteractionStep =
 	| { type: "user_input"; content: InteractionContent[] }
@@ -157,8 +165,9 @@ interface InteractionEvent {
 // ---------------------------------------------------------------------------
 
 function userContent(
-	content: string | readonly (TextContent | ImageContent)[],
+	content: string | readonly InputContent[],
 	supportsImages: boolean,
+	supportsVideo: boolean,
 ): InteractionContent[] {
 	if (typeof content === "string") {
 		const text = content.toWellFormed();
@@ -166,23 +175,51 @@ function userContent(
 	}
 	const parts: InteractionContent[] = [];
 	let omittedImages = false;
+	let omittedAudio = false;
+	let omittedVideo = false;
 	for (const item of content) {
 		if (item.type === "text") {
 			const text = item.text.toWellFormed();
 			if (text.trim()) parts.push({ type: "text", text });
-		} else if (supportsImages) {
-			parts.push({ type: "image", mime_type: item.mimeType, data: item.data });
-		} else {
-			omittedImages = true;
+		} else if (item.type === "image") {
+			if (supportsImages) {
+				parts.push({ type: "image", mime_type: item.mimeType, data: item.data });
+			} else {
+				omittedImages = true;
+			}
+		} else if (item.type === "audio") {
+			omittedAudio = true;
+		} else if (item.type === "video") {
+			if (supportsVideo && item.data.length > 0) {
+				parts.push({ type: "video", mime_type: item.mimeType, data: item.data });
+			} else if (supportsVideo && item.url?.startsWith("data:")) {
+				const comma = item.url.indexOf(",");
+				if (comma >= 0) {
+					parts.push({ type: "video", mime_type: item.mimeType, data: item.url.slice(comma + 1) });
+				} else {
+					omittedVideo = true;
+				}
+			} else if (supportsVideo && (item.providerFile?.provider === "google" || item.url)) {
+				parts.push({
+					type: "video",
+					mime_type: item.mimeType,
+					uri: item.providerFile?.provider === "google" ? item.providerFile.uri : item.url,
+				});
+			} else {
+				omittedVideo = true;
+			}
 		}
 	}
 	if (omittedImages) parts.push({ type: "text", text: NON_VISION_IMAGE_PLACEHOLDER });
+	if (omittedAudio) parts.push({ type: "text", text: NON_VISION_AUDIO_PLACEHOLDER });
+	if (omittedVideo) parts.push({ type: "text", text: NON_VISION_VIDEO_PLACEHOLDER });
 	return parts;
 }
 
 function toolResultValue(
-	content: readonly (TextContent | ImageContent)[],
+	content: readonly InputContent[],
 	supportsImages: boolean,
+	supportsVideo: boolean,
 ): string | InteractionContent[] {
 	const text = content
 		.filter((item): item is TextContent => item.type === "text")
@@ -190,10 +227,52 @@ function toolResultValue(
 		.join("\n")
 		.toWellFormed();
 	const images = content.filter((item): item is ImageContent => item.type === "image");
-	if (images.length === 0) return text;
-	if (!supportsImages) return text ? `${text}\n${NON_VISION_IMAGE_PLACEHOLDER}` : NON_VISION_IMAGE_PLACEHOLDER;
+	const videos = content.filter((item): item is VideoInputContent => item.type === "video");
+	const omittedImages = images.length > 0 && !supportsImages;
+	const omittedAudio = content.some(item => item.type === "audio");
+	const deliverableVideos = supportsVideo
+		? videos.filter(video => video.data.length > 0 || video.providerFile?.provider === "google" || Boolean(video.url))
+		: [];
+	const omittedVideo = videos.length > 0 && deliverableVideos.length !== videos.length;
+	if (images.length === 0 && deliverableVideos.length === 0) {
+		return joinTextWithMediaPlaceholders(text, {
+			images: omittedImages,
+			audio: omittedAudio,
+			video: omittedVideo,
+		});
+	}
+	if (!supportsImages && deliverableVideos.length === 0) {
+		return joinTextWithMediaPlaceholders(text, {
+			images: true,
+			audio: omittedAudio,
+			video: omittedVideo,
+		});
+	}
 	const parts: InteractionContent[] = text ? [{ type: "text", text }] : [];
-	for (const image of images) parts.push({ type: "image", mime_type: image.mimeType, data: image.data });
+	if (supportsImages) {
+		for (const image of images) parts.push({ type: "image", mime_type: image.mimeType, data: image.data });
+	}
+	for (const video of deliverableVideos) {
+		if (video.data.length > 0) {
+			parts.push({ type: "video", mime_type: video.mimeType, data: video.data });
+		} else if (video.url?.startsWith("data:")) {
+			const comma = video.url.indexOf(",");
+			if (comma >= 0) {
+				parts.push({ type: "video", mime_type: video.mimeType, data: video.url.slice(comma + 1) });
+				continue;
+			}
+			parts.push({ type: "video", mime_type: video.mimeType, uri: video.url });
+		} else {
+			parts.push({
+				type: "video",
+				mime_type: video.mimeType,
+				uri: video.providerFile?.provider === "google" ? video.providerFile.uri : video.url,
+			});
+		}
+	}
+	if (omittedImages) parts.push({ type: "text", text: NON_VISION_IMAGE_PLACEHOLDER });
+	if (omittedAudio) parts.push({ type: "text", text: NON_VISION_AUDIO_PLACEHOLDER });
+	if (omittedVideo) parts.push({ type: "text", text: NON_VISION_VIDEO_PLACEHOLDER });
 	return parts;
 }
 
@@ -208,10 +287,11 @@ function toolResultValue(
  */
 export function convertInteractionSteps(model: Model<"google-interactions">, context: Context): InteractionStep[] {
 	const supportsImages = model.input.includes("image");
+	const supportsVideo = model.input.includes("video");
 	const steps: InteractionStep[] = [];
 	for (const msg of transformMessages(context.messages, model, id => normalizeToolCallId(id))) {
 		if (msg.role === "user" || msg.role === "developer") {
-			const content = userContent(msg.content, supportsImages);
+			const content = userContent(msg.content, supportsImages, supportsVideo);
 			if (content.length > 0) steps.push({ type: "user_input", content });
 			continue;
 		}
@@ -220,7 +300,7 @@ export function convertInteractionSteps(model: Model<"google-interactions">, con
 				type: "function_result",
 				call_id: msg.toolCallId,
 				name: msg.toolName,
-				result: toolResultValue(msg.content, supportsImages),
+				result: toolResultValue(msg.content, supportsImages, supportsVideo),
 				is_error: msg.isError,
 			});
 			continue;

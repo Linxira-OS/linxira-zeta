@@ -12,8 +12,9 @@ export const cfgLiveVoice = register({
 	ui: {
 		tab: "providers",
 		group: "Services",
-		label: "Live Voice",
-		description: "Voice of realtime voice sessions; a custom live endpoint may take other names (set in config)",
+		label: "Legacy Codex Live Voice",
+		description:
+			"Voice for legacy Codex realtime sessions (RPC live_start / extension startLive). TUI /live uses the speech role and speech.voice for output, with modelRoles.dictation as its input channel",
 		options: LIVE_VOICE_OPTIONS,
 	},
 });
@@ -39,9 +40,9 @@ export const cfgLiveEndpoint = register({
 	ui: {
 		tab: "providers",
 		group: "Services",
-		label: "Live Endpoint",
+		label: "Legacy Codex Live Endpoint",
 		description:
-			"Base URL of an OpenAI Realtime WebRTC-compatible server (e.g. http://127.0.0.1:8080/v1) used for live voice instead of Codex; empty uses Codex",
+			"Base URL of an OpenAI Realtime WebRTC-compatible server for legacy Codex live sessions (RPC live_start / extension startLive); empty uses Codex. TUI /live does not use this setting",
 	},
 });
 
@@ -53,8 +54,9 @@ export const cfgLiveApiKey = register({
 	ui: {
 		tab: "providers",
 		group: "Services",
-		label: "Live Endpoint API Key",
-		description: "Bearer key sent only to the live endpoint: a literal, an environment variable name, or !command",
+		label: "Legacy Live Endpoint API Key",
+		description:
+			"Bearer key for the legacy live endpoint (RPC live_start / extension startLive): a literal, an environment variable name, or !command",
 	},
 });
 

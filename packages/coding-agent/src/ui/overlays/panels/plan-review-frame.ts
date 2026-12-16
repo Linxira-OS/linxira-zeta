@@ -494,7 +494,8 @@ export function planFrame(model: PlanReviewModel, width: number, height: number,
 	const bodyLine = (row: number): string => {
 		const source = truncate(replaceTabs(body.lines[offset + row] ?? ""), contentWidth, "");
 		if (!scrollbar) return source;
-		const bar = row >= thumbStart && row < thumbEnd ? theme.fg("accent", "█") : theme.fg("dim", "│");
+		const bar =
+			row >= thumbStart && row < thumbEnd ? theme.fg("accent", "█") : theme.fg("dim", theme.symbols.box.vertical);
 		return `${padTo(source, contentWidth)}${bar}`;
 	};
 

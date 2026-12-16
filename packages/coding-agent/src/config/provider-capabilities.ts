@@ -1,17 +1,28 @@
 /**
  * Product-facing capability policy for configured providers.
  *
- * The catalog knows every transport; the product decides which capabilities
- * this release exposes. TTS, STT and video stay paused until the owner reopens
- * them, so the model-control surface must not advertise them even when a
- * provider descriptor contains such rows.
+ * The catalog knows every transport; the product exposes every modality the
+ * catalog actually has models for. Audio, speech-to-text and video are no
+ * longer paused product-wide: platforms differ (OpenAI has speech but no
+ * video, while OpenRouter/MiniMax/Google expose video), so the provider's
+ * declared catalog kinds decide what appears.
  */
 
-export const PAUSED_MODEL_CAPABILITIES = ["tts", "stt", "video"] as const;
+export const PAUSED_MODEL_CAPABILITIES = [] as const;
 export type PausedModelCapability = (typeof PAUSED_MODEL_CAPABILITIES)[number];
 
 /** Kinds the product exposes for model control and fallback binding. */
-export const PRODUCT_MODEL_CAPABILITIES = ["chat", "image", "embedding", "judge", "rerank", "search"] as const;
+export const PRODUCT_MODEL_CAPABILITIES = [
+	"chat",
+	"image",
+	"embedding",
+	"judge",
+	"rerank",
+	"search",
+	"stt",
+	"tts",
+	"video",
+] as const;
 
 export type ProductModelCapability = (typeof PRODUCT_MODEL_CAPABILITIES)[number];
 
@@ -41,14 +52,7 @@ export function isPausedCapability(kind: string | undefined): kind is PausedMode
 
 /** Human-readable reason used by API/UI when a paused capability is requested. */
 export function pausedCapabilityReason(kind: PausedModelCapability): string {
-	switch (kind) {
-		case "tts":
-			return "Text-to-speech is paused for this release.";
-		case "stt":
-			return "Speech-to-text is paused for this release.";
-		case "video":
-			return "Video generation is paused for this release.";
-	}
+	return `${String(kind)} is paused for this release.`;
 }
 
 /**

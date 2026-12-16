@@ -10,6 +10,8 @@ const (
 
 	MetaKey_Controller                       = "controller"
 
+	MetaKey_PaneActive                       = "pane:active"
+
 	MetaKey_File                             = "file"
 
 	MetaKey_Url                              = "url"

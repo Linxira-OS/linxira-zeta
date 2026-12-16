@@ -15,16 +15,7 @@ import { TerminalView } from "@/app/view/term/term";
 import { TermWshClient } from "@/app/view/term/term-wsh";
 import { VDomModel } from "@/app/view/vdom/vdom-model";
 import { WorkspaceLayoutModel } from "@/app/workspace/workspace-layout-model";
-import {
-    getLocale,
-    LOCALES,
-    localeLabel,
-    setLocale,
-    syncLocaleFromAgentLanguage,
-    t,
-    type Locale,
-} from "../../../i18n";
-import { agentLanguageSyncError, applyAgentLanguage } from "./agent-language-sync";
+import { syncLocaleFromAgentLanguage, t } from "../../../i18n";
 import {
     atoms,
     createBlock,
@@ -880,32 +871,6 @@ export class TermViewModel implements ViewModel {
         return menu;
     }
 
-    /** Switch the TSP locale and push it to the live agent session. */
-    selectLocale(locale: Locale): void {
-        if (locale === getLocale()) {
-            return;
-        }
-        setLocale(locale);
-        fireAndForget(() => this.syncAgentLocale(locale));
-    }
-
-    async syncAgentLocale(locale: Locale): Promise<void> {
-        const blockData = globalStore.get(this.blockAtom);
-        const result = await applyAgentLanguage(services.AgentService, {
-            blockId: this.blockId,
-            isAgentBlock: blockData?.meta?.controller === "agent",
-            locale,
-        });
-        const error = agentLanguageSyncError(result);
-        if (error) {
-            // Do not claim the agent followed: without a live session the next
-            // one would start in the old language.
-            modalsModel.pushModal("MessageModal", {
-                children: t("terminal.languageAgentNotApplied", { error }),
-            });
-        }
-    }
-
     getSettingsMenuItems(): ContextMenuItem[] {
         const fullConfig = globalStore.get(atoms.fullConfigAtom);
         const termThemes = fullConfig?.termthemes ?? {};
@@ -928,26 +893,6 @@ export class TermViewModel implements ViewModel {
         };
 
         const fullMenu: ContextMenuItem[] = [];
-        const agentRenderer = globalStore.get(getSettingsKeyAtom("agent:renderer")) ?? "tui";
-        fullMenu.push({
-            label: `${t("terminal.agentRenderer")}: ${agentRenderer === "tui" ? t("terminal.agentRendererTui") : t("terminal.agentRendererTsp")}`,
-            click: () => {
-                fireAndForget(() =>
-                    RpcApi.SetConfigCommand(TabRpcClient, { "agent:renderer": agentRenderer === "tui" ? "tsp" : "tui" })
-                );
-            },
-        });
-        const locale = getLocale();
-        fullMenu.push({
-            label: `${t("terminal.language")}: ${localeLabel(locale)}`,
-            type: "submenu",
-            submenu: LOCALES.map((candidate) => ({
-                label: localeLabel(candidate),
-                type: "radio",
-                checked: candidate === locale,
-                click: () => this.selectLocale(candidate),
-            })),
-        });
         fullMenu.push({ type: "separator" });
         fullMenu.push({
             label: t("block.splitHorizontally"),

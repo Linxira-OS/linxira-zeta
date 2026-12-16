@@ -180,7 +180,7 @@ function scrollColumn(theme: PaintContext["theme"], height: number, total: numbe
 	const most = Math.max(0, total - height);
 	const top = most === 0 ? 0 : Math.round((Math.max(0, Math.min(offset, most)) / most) * travel);
 	const thumb = theme.style("accent", "█");
-	const track = theme.style("muted", "│");
+	const track = theme.style("muted", theme.symbols.box.vertical);
 	return Array.from({ length: height }, (_, row) => (row >= top && row < top + size ? thumb : track));
 }
 
@@ -225,7 +225,7 @@ function listRows(
 		if (grouped && row.group) {
 			const count = `[${row.group.count}]`;
 			const label = truncateResumePath(replaceTabs(row.group.label), Math.max(0, rowWidth - count.length - 1));
-			rows.push(theme.style("dim", "─".repeat(rowWidth)));
+			rows.push(theme.style("dim", theme.symbols.box.horizontal.repeat(rowWidth)));
 			rows.push(truncate(`${theme.style("strong", label)} ${dim(count)}`, rowWidth));
 		}
 		const from = rows.length;

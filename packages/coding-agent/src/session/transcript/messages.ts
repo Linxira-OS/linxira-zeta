@@ -1,4 +1,4 @@
-import type { AssistantMessage, ImageContent, MessageAttribution, TextContent } from "@linxiraos/pi-ai";
+import type { AssistantMessage, ImageContent, InputContent, MessageAttribution, TextContent } from "@linxiraos/pi-ai";
 import * as AIError from "@linxiraos/pi-ai/error";
 import { COLLAB_PROMPT_MESSAGE_TYPE } from "@linxiraos/pi-wire";
 import { tuiText, tuiTextFmt } from "@linxiraos/pi-tui/i18n";
@@ -57,7 +57,7 @@ export const LIVE_DELEGATION_MESSAGE_TYPE = "live-delegation";
 export const LIVE_ENDED_MESSAGE_TYPE = "live-ended";
 
 /** Content shape accepted for extension-injected messages. */
-export type CustomMessageContent = string | (TextContent | ImageContent)[];
+export type CustomMessageContent = string | InputContent[];
 
 /** Custom-message fields an extension may set; `role` and `timestamp` are the session's. */
 type CustomMessagePayloadField =

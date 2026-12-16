@@ -14,12 +14,17 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 type trialHost struct {
-	backend *backend
-	launch  string
-	browsers map[int]*mygo.Window
+	backend     *backend
+	launch      string
+	browsers    map[int]*mygo.Window
+	win         *mygo.Window
+	appView     *ui.Signal[*mygo.WebView]
+	surfaceList *ui.Signal[[]*browserSurface]
+	surfaces    map[string]*browserSurface
 }
 
 // OpenBrowser opens a managed browser window for a web block. The window is

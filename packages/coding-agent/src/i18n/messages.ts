@@ -846,7 +846,6 @@ export interface Messages {
 	ccLabelTotal: string;
 	ccActive: string;
 	ccInactive: string;
-	ccLabelAppendOnly: string;
 	ccSettingLabel: string;
 	ccTokensTitle: string;
 	ccLabelInput: string;
@@ -2111,8 +2110,6 @@ export interface Messages {
 	cmdGoalBudget: string;
 	cmdGuidedGoal: string;
 	cmdQueue: string;
-	cmdModelroles: string;
-	cmdModelrolesAcp: string;
 	cmdModel: string;
 	cmdFast: string;
 	cmdFastOn: string;

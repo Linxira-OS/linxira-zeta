@@ -415,6 +415,8 @@ export interface AgentViewSession extends AgentSessionHandle {
 	hasBuiltInTool(name: string): boolean;
 	/** Queued steering and follow-up messages. */
 	getQueuedMessages(): { steering: readonly string[]; followUp: readonly string[]; liveSteered: number };
+	/** Move the first matching queued user follow-up into steering; false when none matches. */
+	promoteQueuedMessage?(text: string): boolean;
 	/** Remove and return the newest queued message with the queue it came from. */
 	popLastQueuedMessage(): DequeuedMessage | undefined;
 	/** Resume an interrupted turn: `"restored"` re-runs it, `"continue"` injects the synthetic directive. */

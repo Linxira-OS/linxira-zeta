@@ -185,3 +185,117 @@
     flex: 0 0 auto;
     font-size: 16px;
 }
+
+/* Native system browser surface (MyGo: WebView2 on Windows, WebKitGTK on Linux). */
+.mygo-browser-shell {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+
+.mygo-browser-nav {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+    padding: 4px 6px;
+    border-bottom: 1px solid var(--border-color, rgba(255, 255, 255, 0.1));
+    background: var(--block-bg-color, rgba(0, 0, 0, 0.18));
+}
+
+.mygo-browser-navbtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    flex: 0 0 auto;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--secondary-text-color, inherit);
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.mygo-browser-navbtn:hover {
+    background: var(--hover-bg-color, rgba(255, 255, 255, 0.12));
+    color: var(--main-text-color, inherit);
+}
+
+.mygo-browser-url {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 24px;
+    padding: 0 9px;
+    border: 1px solid var(--border-color, rgba(255, 255, 255, 0.14));
+    border-radius: 5px;
+    background: rgba(0, 0, 0, 0.22);
+    color: var(--main-text-color, inherit);
+    font: var(--base-font, 12px sans-serif);
+    outline: none;
+}
+
+.mygo-browser-url:focus {
+    border-color: var(--accent-color, #2ac9c1);
+}
+
+.mygo-browser-body {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    background: var(--block-bg-color, #111);
+}
+
+.mygo-browser-surface-slot {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    background: var(--block-bg-color, #111);
+}
+
+.mygo-browser-error {
+    position: absolute;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 24px;
+    background: var(--block-bg-color, #111);
+    text-align: center;
+}
+
+.mygo-browser-error-title {
+    color: var(--error-color, #f87171);
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.mygo-browser-error-detail {
+    max-width: 440px;
+    color: var(--secondary-text-color, inherit);
+    font-size: 12px;
+    opacity: 0.7;
+    word-break: break-word;
+}
+
+.mygo-browser-retry {
+    margin-top: 4px;
+    padding: 6px 16px;
+    border: 1px solid var(--border-color, rgba(255, 255, 255, 0.16));
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--main-text-color, inherit);
+    font: inherit;
+    cursor: pointer;
+}
+
+.mygo-browser-retry:hover {
+    background: rgba(255, 255, 255, 0.14);
+}

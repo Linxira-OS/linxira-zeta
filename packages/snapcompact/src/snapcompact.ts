@@ -54,7 +54,7 @@
  */
 
 import { type } from "@linxiraos/zeta-schema";
-import type { Api, ImageContent, Message, Model, TextContent } from "@linxiraos/pi-ai";
+import type { Api, ImageContent, InputContent, Message, Model, TextContent } from "@linxiraos/pi-ai";
 import { reachesBudgetedHost } from "@linxiraos/pi-ai/providers/anthropic-state";
 import { resolveCatalogPolicy } from "@linxiraos/pi-catalog/compat/catalog-policy";
 import {
@@ -2139,10 +2139,7 @@ export function historyBlocks(archive: Archive, options: HistoryBlockOptions = {
  * fit, priced as {@link historyBlocks} prices them, and replaces each run of dropped frames with one omission notice.
  * Returns `blocks` itself when every frame fits.
  */
-export function capFrameDataBytes(
-	blocks: (TextContent | ImageContent)[],
-	maxFrameDataBytes: number,
-): (TextContent | ImageContent)[] {
+export function capFrameDataBytes(blocks: InputContent[], maxFrameDataBytes: number): InputContent[] {
 	const kept = new Set<number>();
 	let usedBytes = 0;
 	let dropped = false;
@@ -2158,7 +2155,7 @@ export function capFrameDataBytes(
 	}
 	if (!dropped) return blocks;
 
-	const capped: (TextContent | ImageContent)[] = [];
+	const capped: InputContent[] = [];
 	let omittedFrames = 0;
 	let omittedBytes = 0;
 	const flushOmitted = (): void => {

@@ -172,9 +172,22 @@ Literal filesystem paths take precedence over selector interpretation, so an exi
 
 ### Video
 
-- Requires `ffmpeg` and `ffprobe`. Bare video reads return metadata plus a contact-sheet preview for image-capable models; text-only models receive metadata and frame-read hints.
-- `:412` selects a frame index; `:1h5m42s`, `:90s`, or `:01:23` selects a timestamp. These are frame selectors, not text line numbers.
+- Requires `ffmpeg` and `ffprobe`. When the active model advertises native video input, the file
+  is a provider-supported container, and it fits the provider's native limit (25 MiB generally;
+  12 MiB for Google inline video), a bare read attaches the original video bytes plus a metadata
+  block (for example Moonshot/Kimi `video_url`, StepFun `video_url`, Gemini `inlineData`, or
+  OpenAI Responses `input_video_reference`). Otherwise image-capable models receive a
+  contact-sheet preview; when the video has an audio track, a bare read also attaches an audio
+  spectrogram image with a warning that spectrograms are derived visual approximations and
+  cannot reliably transcribe speech. Text-only models receive metadata and frame-read hints.
+- `:412` selects a frame index; `:1h5m42s`, `:90s`, or `:01:23` selects a timestamp. These are frame selectors, not text line numbers; selectors always produce a frame image even for native-video models.
 - `?q=` image questions are not supported for video.
+
+### Audio
+
+- Supported containers are `.mp3`, `.wav`, `.m4a`, `.aac`, `.flac`, `.ogg`, and `.opus` up to 25 MiB.
+- When the active model advertises native audio input, a bare read attaches the original bytes plus metadata. Models without native audio input receive metadata and a hint to use dictation/STT or switch models; if the model has image input and the file is at most 25 MiB, a spectrogram image is attached as a derived visual approximation (broad sound events, rhythm, pitch, loudness) with an explicit warning that it cannot reliably transcribe speech. Use dictation/STT for exact speech.
+- Audio reads are whole-file; line and time selectors are rejected.
 
 ### Profiler reports
 

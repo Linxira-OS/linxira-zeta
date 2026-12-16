@@ -116,7 +116,8 @@ function sparkRow(theme: Theme, block: JobWidgetSparkBlock, width: number, label
 	if (block.values.length === 0) return `${opening}${theme.fg("dim", "waiting for data")}`;
 	const last = theme.style("strong", plainLine(block.last));
 	const marks = (block.marks ?? []).map(
-		mark => `${theme.fg(toneColor(mark.tone ?? "muted"), "┄")} ${theme.fg("dim", plainLine(mark.label))}`,
+		mark =>
+			`${theme.fg(toneColor(mark.tone ?? "muted"), theme.symbols.symbol("boxDotted.horizontal") || "┄")} ${theme.fg("dim", plainLine(mark.label))}`,
 	);
 	const room = width - visibleWidth(opening) - GAP.length;
 	let tail = [last, ...marks].join(GAP);

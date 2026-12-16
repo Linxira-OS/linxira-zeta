@@ -117,7 +117,6 @@ describe("sheets Tern draws", () => {
 			"",
 			theme.style("strong", "Messages"),
 			`${theme.fg("dim", "User:")} 2`,
-			`${theme.fg("dim", "Append-Only:")} on`,
 			"",
 			theme.style("strong", "MCP Servers"),
 			theme.fg("dim", "None connected"),
@@ -134,15 +133,12 @@ describe("sheets Tern draws", () => {
 		});
 		expect(screen.k).toBe("col");
 		expect(screen.p.role).toBeUndefined();
-		// The id leads the identity fields; a provider fact printed with the counts joins the provider.
+		// The id leads the identity fields; the provider name stays in its own group.
 		const [identity] = ui.children(screen);
 		expect(ui.children(identity!).map(field => field.id.split("/").at(-1))).toEqual(["id", "file"]);
 		expect(ui.node("kv").p).toMatchObject({
 			role: "zeta.info.kv",
-			items: [
-				{ k: "Name", v: [{ s: "mono", t: "parity" }] },
-				{ k: "Append-only", v: [{ s: "mono", t: "on" }] },
-			],
+			items: [{ k: "Name", v: [{ s: "mono", t: "parity" }] }],
 		});
 		// A line that is no `Key: value` pair is a note of its group.
 		const servers = ui.children(screen).at(-2)!;

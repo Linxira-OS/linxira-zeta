@@ -2810,9 +2810,50 @@ export declare namespace ResponseInputAudio {
 	}
 }
 /**
+ * A local video reference read by `video_read` with client execution.
+ */
+export interface ResponseInputClientVideoReference {
+	/**
+	 * The type of the input item. Always `input_video_reference`.
+	 */
+	type: "input_video_reference";
+	/**
+	 * Execution surface; client reads use a local video ID.
+	 */
+	execution: "client";
+	/**
+	 * The local video identifier (1-64 UTF-8 bytes).
+	 */
+	video_id: string;
+}
+/**
+ * A video uploaded through the Files API and read by `video_read` with
+ * server execution.
+ */
+export interface ResponseInputHostedVideoReference {
+	/**
+	 * The type of the input item. Always `input_video_reference`.
+	 */
+	type: "input_video_reference";
+	/**
+	 * Execution surface; server reads require an uploaded file ID.
+	 */
+	execution: "server";
+	/**
+	 * The uploaded video file ID.
+	 */
+	file_id: string;
+}
+/**
  * A text input to the model.
  */
-export type ResponseInputContent = ResponseInputText | ResponseInputImage | ResponseInputFile;
+export type ResponseInputContent =
+	| ResponseInputText
+	| ResponseInputImage
+	| ResponseInputFile
+	| ResponseInputAudio
+	| ResponseInputHostedVideoReference
+	| ResponseInputClientVideoReference;
 /**
  * A file input to the model.
  */
@@ -5195,6 +5236,19 @@ export interface SkillReference {
 	version?: string;
 }
 /**
+ * The server-side video reading tool used with hosted video references.
+ */
+export interface ResponseVideoReadTool {
+	/**
+	 * The type of the tool. Always `video_read`.
+	 */
+	type: "video_read";
+	/**
+	 * Client execution fulfills reads locally; server execution reads the uploaded file.
+	 */
+	execution: "client" | "server";
+}
+/**
  * A tool that can be used to generate a response.
  */
 export type Tool =
@@ -5212,7 +5266,8 @@ export type Tool =
 	| NamespaceTool
 	| ToolSearchTool
 	| WebSearchPreviewTool
-	| ApplyPatchTool;
+	| ApplyPatchTool
+	| ResponseVideoReadTool;
 export declare namespace Tool {
 	/**
 	 * Give the model access to additional tools via remote Model Context Protocol

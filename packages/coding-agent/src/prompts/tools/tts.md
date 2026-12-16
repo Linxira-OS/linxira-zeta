@@ -8,6 +8,8 @@ Models are selected through the speech role and its fallback chain:
   - built-in voices: {{xaiVoices}}; custom voice IDs accepted
 - openai-speech: the selected model's compatible cloud endpoint; MP3 or WAV
   - voice_id is forwarded when set; otherwise the model's configured default voice, if any
+- minimax-speech: MiniMax Speech T2A; MP3, WAV, PCM, FLAC or Opus
+  - voice_id is a MiniMax system/cloned voice; defaults to English_expressive_narrator
 
 Ordering and output:
 - MP3 request: unconfigured cloud candidates are tried before unconfigured local candidates; explicitly configured speech candidates keep their order.

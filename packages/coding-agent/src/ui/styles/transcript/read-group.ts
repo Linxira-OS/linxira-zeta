@@ -115,7 +115,10 @@ function paintReadGroup(node: UiNode, cx: PaintContext): Block {
 	if (term.presented) {
 		const compact = term.presented;
 		if (compact.activityLine) return { rows: [recentActivityRow(theme, compact.activityLine, width)] };
-		const mark = compact.status === "success" ? theme.fg("dim", "•") : glyph(cx, compact.status);
+		const mark =
+			compact.status === "success"
+				? theme.fg("dim", theme.symbols.symbol("format.bullet") || "•")
+				: glyph(cx, compact.status);
 		const label =
 			compact.label !== undefined
 				? styledText(theme, compact.label)

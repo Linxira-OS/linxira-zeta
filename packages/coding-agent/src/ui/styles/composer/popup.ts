@@ -195,7 +195,10 @@ function paintPopup(node: UiNode, cx: PaintContext): Block {
 	return {
 		rows: rows.map((row, i) => {
 			const pad = " ".repeat(Math.max(0, rowWidth - visibleWidth(row)));
-			const bar = i >= at && i < at + thumb ? cx.theme.fg("accent", "█") : cx.theme.fg("muted", "│");
+			const bar =
+				i >= at && i < at + thumb
+					? cx.theme.fg("accent", "█")
+					: cx.theme.fg("muted", cx.theme.symbols.box.vertical);
 			return `${row}${pad}${bar}`;
 		}),
 	};
@@ -414,7 +417,10 @@ function paintMentionPopup(node: UiNode, cx: PaintContext): Block {
 			rows.push(line);
 		} else {
 			const pad = " ".repeat(Math.max(0, contentWidth - visibleWidth(line)));
-			const bar = i >= at && i < at + thumb ? cx.theme.fg("accent", "█") : cx.theme.fg("muted", "│");
+			const bar =
+				i >= at && i < at + thumb
+					? cx.theme.fg("accent", "█")
+					: cx.theme.fg("muted", cx.theme.symbols.box.vertical);
 			rows.push(`${line}${pad}${bar}`);
 		}
 	}

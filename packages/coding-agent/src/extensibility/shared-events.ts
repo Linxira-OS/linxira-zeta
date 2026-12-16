@@ -14,7 +14,13 @@
  */
 import { type AgentMessage, isNonBlankContext, joinAdditionalContext } from "@linxiraos/pi-agent-core";
 import type { CompactionPreparation, CompactionResult } from "@linxiraos/pi-agent-core/compaction";
-import type { AssistantRetryRecovery, ImageContent, TextContent, ToolResultMessage } from "@linxiraos/pi-ai";
+import type {
+	AssistantRetryRecovery,
+	ImageContent,
+	InputContent,
+	TextContent,
+	ToolResultMessage,
+} from "@linxiraos/pi-ai";
 import type { Rule } from "../capability/rule";
 import type { Goal } from "../tools/details/goal";
 import type { GoalModeState } from "../goals/state";
@@ -417,7 +423,7 @@ export function buildAggregatedToolCallResult(
  */
 export interface ToolResultEventResult {
 	/** Replacement content array (text and images) */
-	content?: (TextContent | ImageContent)[];
+	content?: InputContent[];
 	/** Replacement details */
 	details?: unknown;
 	/** Override isError flag */

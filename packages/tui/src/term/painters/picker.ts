@@ -214,7 +214,9 @@ export function scrollbar(theme: Theme, total: number, start: number, visible: n
 	const top = Math.min(travel, Math.round((start * travel) / range));
 	const out: string[] = [];
 	for (let i = 0; i < height; i++)
-		out.push(i >= top && i < top + thumb ? theme.style("accent", "█") : theme.style("muted", "│"));
+		out.push(
+			i >= top && i < top + thumb ? theme.style("accent", "█") : theme.style("muted", theme.symbols.box.vertical),
+		);
 	return out;
 }
 

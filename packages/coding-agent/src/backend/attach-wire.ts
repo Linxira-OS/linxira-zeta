@@ -110,6 +110,14 @@ export class AttachWire {
 		}>;
 	}
 
+	promoteQueuedMessage(message: string): Promise<{ promoted: boolean }> {
+		return this.#client.call("promote_queued_message", { message }) as Promise<{ promoted: boolean }>;
+	}
+
+	abortAndDeliverQueue(): Promise<{ aborted: boolean }> {
+		return this.#client.call("abort_and_deliver_queue") as Promise<{ aborted: boolean }>;
+	}
+
 	abortAndRestoreQueue(): Promise<{
 		steering: unknown[];
 		followUp: unknown[];

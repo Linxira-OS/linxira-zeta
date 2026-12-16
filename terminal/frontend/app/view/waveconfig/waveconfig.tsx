@@ -23,6 +23,7 @@ const ConfigSidebar = memo(({ model }: ConfigSidebarProps) => {
     const { t } = useI18n();
     const selectedFile = useAtomValue(model.selectedFileAtom);
     const setIsMenuOpen = useSetAtom(model.isMenuOpenAtom);
+    useI18n();
     const configFiles = model.getConfigFiles();
     const deprecatedConfigFiles = model.getDeprecatedConfigFiles();
     const configErrorFiles = useAtomValue(model.configErrorFilesAtom);
@@ -137,7 +138,7 @@ const WaveConfigView = memo(({ blockId, model }: ViewComponentProps<WaveConfigVi
                 }
             });
 
-            const isFocused = globalStore.get(model.nodeModel.isFocused);
+            const isFocused = model.nodeModel != null && globalStore.get(model.nodeModel.isFocused);
             if (isFocused) {
                 editor.focus();
             }

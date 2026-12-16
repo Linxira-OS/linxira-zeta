@@ -47,6 +47,14 @@ export const inputAudioPartSchema = type({
 	},
 });
 
+/** Kimi/OpenAI-compatible video input block (`ms://<id>` or a base64 data URL). */
+export const videoPartSchema = type({
+	type: "'video_url'",
+	video_url: type("string").or({
+		url: "string",
+	}),
+});
+
 /** OpenAI file input block (file_search / vision-document). Accepted; currently dropped downstream. */
 export const filePartSchema = type({
 	type: "'file'",
@@ -73,6 +81,7 @@ export const unknownPartSchema = type({ type: "string" });
 export const userContentPartSchema = textPartSchema
 	.or(imagePartSchema)
 	.or(inputAudioPartSchema)
+	.or(videoPartSchema)
 	.or(filePartSchema)
 	.or(refusalPartSchema)
 	.or(unknownPartSchema);

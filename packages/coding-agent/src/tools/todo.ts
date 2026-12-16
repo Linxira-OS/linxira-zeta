@@ -425,10 +425,6 @@ function initPhases(entry: TodoOpEntryValue, errors: string[]): TodoPhase[] {
 }
 
 function appendItems(phases: TodoPhase[], entry: TodoOpEntryValue, errors: string[]): TodoPhase[] {
-	if (entry.phase === "") {
-		errors.push("Missing phase name for append operation");
-		return phases;
-	}
 	if (!entry.items || entry.items.length === 0) {
 		errors.push("Missing items for append operation");
 		return phases;
@@ -448,9 +444,11 @@ function appendItems(phases: TodoPhase[], entry: TodoOpEntryValue, errors: strin
 	}
 	if (hasDuplicate) return phases;
 
-	const active = entry.phase === undefined ? nextActionableTask(phases) : undefined;
+	// An empty phase name is treated like an omitted one: append to the active phase.
+	const requestedPhase = entry.phase === "" ? undefined : entry.phase;
+	const active = requestedPhase === undefined ? nextActionableTask(phases) : undefined;
 	const name =
-		entry.phase ??
+		requestedPhase ??
 		(active ? phases.find(phase => phase.tasks.includes(active))?.name : phases.at(-1)?.name) ??
 		DEFAULT_INIT_PHASE;
 	let phase = findPhaseByName(phases, name);

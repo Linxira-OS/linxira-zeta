@@ -3,9 +3,8 @@ import type {
 	AssistantMessageEvent,
 	Context,
 	CursorExecHandlers,
-	ImageContent,
+	InputContent,
 	Message,
-	TextContent,
 	ToolCall,
 } from "../types";
 import { getStreamingPartialJson, setStreamingPartialJson } from "./block-symbols";
@@ -206,11 +205,8 @@ function transformRecord(input: Record<string, unknown>, transform: GlyphTextTra
 	return output ?? input;
 }
 
-function transformTextBlocks(
-	content: Array<TextContent | ImageContent>,
-	transform: GlyphTextTransform,
-): Array<TextContent | ImageContent> {
-	let output: Array<TextContent | ImageContent> | undefined;
+function transformTextBlocks(content: InputContent[], transform: GlyphTextTransform): InputContent[] {
+	let output: InputContent[] | undefined;
 	for (const [index, block] of content.entries()) {
 		let transformed = block;
 		if (block.type === "text") {

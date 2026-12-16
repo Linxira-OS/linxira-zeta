@@ -6,14 +6,13 @@ import type {
 	Context,
 	CursorExecHandlers,
 	Effort,
-	ImageContent,
+	InputContent,
 	Message,
 	Model,
 	ServiceTier,
 	SimpleStreamOptions,
 	Static,
 	streamSimple,
-	TextContent,
 	Tool,
 	ToolCallProviderMetadata,
 	ToolChoice,
@@ -23,11 +22,10 @@ import type {
 } from "@linxiraos/pi-ai";
 import type { Dialect } from "@linxiraos/pi-ai/dialect";
 import type { HarmonyAuditEvent } from "@linxiraos/pi-ai/utils/harmony-leak";
-import type { AppendOnlyContextManager } from "./append-only-context";
 import type { AgentRunCoverage, AgentRunSummary } from "./run-collector";
-import type { InheritedToolDescriptions } from "./inherited-tool-descriptions";
 import type { SentToolDefinitions } from "./sent-tool-definitions";
 import type { AgentTelemetryConfig } from "./telemetry";
+import type { WireTools } from "./wire-tools";
 
 /** Stream function - can return sync or Promise for async config lookup */
 export type StreamFn = (
@@ -291,9 +289,6 @@ export interface AgentLoopConfig extends SimpleStreamOptions {
 	/** Remembers sent tool definitions to fill {@link Context.inactiveTools}. */
 	sentToolDefinitions?: SentToolDefinitions;
 
-	/** A fork's owner-worded tool descriptions; see {@link InheritedToolDescriptions}. */
-	inheritedToolDescriptions?: InheritedToolDescriptions;
-
 	/**
 	 * Resolves the API key or resolver for the current model before each LLM call.
 	 *
@@ -456,6 +451,26 @@ export interface AgentLoopConfig extends SimpleStreamOptions {
 	syncContextBeforeModelCall?: (context: AgentContext, signal?: AbortSignal) => void | Promise<void>;
 
 	/**
+	 * Committed tool head for the model being requested, or undefined to
+	 * normalize the live context. The head pins tool definitions, standby
+	 * tools, dialect and intent mode across turns until the host commits again.
+	 */
+	getWireTools?: (model: Model) => WireTools | undefined;
+
+	/**
+	 * Live source for {@link pruneToolDescriptions}, read with the model before
+	 * provider preparation so a host prompt rebuild can flip pruning during the
+	 * request preparation awaits.
+	 */
+	getPruneToolDescriptions?: () => boolean;
+
+	/**
+	 * Called once the complete provider context is ready, immediately before it
+	 * is handed to the provider stream function (after the before-model-call gate).
+	 */
+	onModelCallDispatch?: (context: Context) => void;
+
+	/**
 	 * Asked after the complete provider context has been built, including
 	 * message conversion, provider transforms, normalized tools, and owned
 	 * dialect prompt injection. Returning {@link AgentPreModelCallStop} ends
@@ -539,16 +554,6 @@ export interface AgentLoopConfig extends SimpleStreamOptions {
 	 * owned dialect; native tool calling never fabricates results in text.
 	 */
 	abortOnFabricatedToolResult?: boolean;
-	/**
-	 * Append-only context mode — stabilizes system prompt + tool spec bytes
-	 * across turns so provider prefix caches hit at maximum rate.
-	 *
-	 * When set, the loop reads messages from the append-only log (stable
-	 * byte prefix) and caches system prompt + tools. Tools exclude per-turn
-	 * `i` intent fields.
-	 */
-	appendOnlyContext?: AppendOnlyContextManager;
-
 	/**
 	 * Inspect assistant streaming events before they are published to the outer agent event stream.
 	 * Callers may abort synchronously to stop consuming buffered provider events.
@@ -990,7 +995,7 @@ export interface BeforeToolCallResult {
  */
 export interface AfterToolCallResult {
 	/** If provided, replaces the tool result content array in full. */
-	content?: (TextContent | ImageContent)[];
+	content?: InputContent[];
 	/** If provided, replaces the tool result details payload in full. */
 	details?: unknown;
 	/** If provided, replaces the provider-native result metadata in full. */
@@ -1084,8 +1089,8 @@ export interface AgentState {
 }
 
 export interface AgentToolResult<T = any, _TInput = unknown> {
-	// Content blocks supporting text and images
-	content: (TextContent | ImageContent)[];
+	// Content blocks supporting text, images, audio, and video
+	content: InputContent[];
 	// Details to be displayed in a UI or logged
 	details?: T;
 	// Marks a non-throwing failure (e.g. an aggregator catching per-entry errors).

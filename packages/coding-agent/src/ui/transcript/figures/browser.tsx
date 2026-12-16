@@ -153,7 +153,7 @@ export class TranscriptBrowserModel {
 		untrack(() => this.#layout(frameWidth, bodyHeight, lines.length, frame.body.anchor));
 		const offset = this.#current();
 
-		const border = frameWidth > 0 ? [theme.fg("border", "─".repeat(frameWidth))] : [];
+		const border = frameWidth > 0 ? [theme.fg("border", theme.symbols.box.horizontal.repeat(frameWidth))] : [];
 		const chromeLine = (line: string): string => ` ${truncate(line, Math.max(0, frameWidth - 1))}`;
 		const rows = [...border, ...frame.header.map(chromeLine), ...border];
 		const scrollbar = lines.length > bodyHeight && frameWidth > 0;
@@ -165,7 +165,10 @@ export class TranscriptBrowserModel {
 				rows.push(text);
 				continue;
 			}
-			const bar = row >= thumb.start && row < thumb.end ? theme.fg("accent", "█") : theme.fg("dim", "│");
+			const bar =
+				row >= thumb.start && row < thumb.end
+					? theme.fg("accent", "█")
+					: theme.fg("dim", theme.symbols.box.vertical);
 			rows.push(`${visibleWidth(text) < contentWidth ? padTo(text, contentWidth) : text}${bar}`);
 		}
 		rows.push(...frame.footer.map(chromeLine), ...border);

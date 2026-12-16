@@ -252,6 +252,12 @@ declare global {
         rtopts?: RuntimeOpts;
     };
 
+    // wshrpc.CommandConvertBlockToPaneData
+    type CommandConvertBlockToPaneData = {
+        tabid: string;
+        blockid: string;
+    };
+
     // wshrpc.CommandCreateBlockData
     type CommandCreateBlockData = {
         tabid: string;
@@ -1052,6 +1058,7 @@ declare global {
     type MetaType = {
         view?: string;
         controller?: string;
+        "pane:active"?: string;
         "tsp:host"?: string;
         "tsp:surface"?: string;
         file?: string;
@@ -1359,6 +1366,7 @@ declare global {
         "app:disablectrlshiftdisplay"?: boolean;
         "app:focusfollowscursor"?: string;
         "app:tabbar"?: string;
+        "app:language"?: string;
         "agent:renderer"?: string;
         "feature:waveappbuilder"?: boolean;
         "term:*"?: boolean;
