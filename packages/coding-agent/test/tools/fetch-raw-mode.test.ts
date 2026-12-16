@@ -199,7 +199,7 @@ describe("raw URL response bytes", () => {
 			finalUrl: `${origin}/body`,
 			contentType,
 			method: "raw",
-			notes: [],
+			notes: [`Used URL with original line selector: ${origin}/body:raw`],
 		});
 	});
 
@@ -228,7 +228,7 @@ describe("raw URL response bytes", () => {
 
 		const normal = await tool.execute("redirect-normal", { path: `${origin}/redirect` });
 		expect(normal.content.find(c => c.type === "text")?.text).toBe(
-			`URL: ${origin}/body\nContent-Type: application/json\nMethod: json\n\n---\n\n{\n  "ok": true\n}`,
+			`URL: ${origin}/body\nContent-Type: application/json\nMethod: json\nNotes: Redirected from ${origin}/redirect to ${origin}/body\n\n---\n\n{\n  "ok": true\n}`,
 		);
 	});
 

@@ -178,6 +178,11 @@ export function isUsageLimitExhausted(limit: UsageLimit): boolean {
 	return false;
 }
 
+export function isCurrentUsageLimit(report: UsageReport, limit: UsageLimit, nowMs: number): boolean {
+	const resetsAt = limit.window?.resetsAt;
+	return resetsAt === undefined || resetsAt > nowMs || report.fetchedAt >= resetsAt;
+}
+
 /** Return the usage limits that apply to the requested model for this strategy. */
 export function scopedUsageLimits(
 	strategy: CredentialRankingStrategy,
@@ -250,10 +255,7 @@ export function remainingUsageFraction(
 ): number | undefined {
 	if (!report) return undefined;
 	const usedFractions = reserveUsageLimits(strategy, report, rankingContext)
-		.filter(limit => {
-			const resetsAt = limit.window?.resetsAt;
-			return resetsAt === undefined || resetsAt > nowMs || report.fetchedAt >= resetsAt;
-		})
+		.filter(limit => isCurrentUsageLimit(report, limit, nowMs))
 		.map(resolveUsedFraction)
 		.filter((fraction): fraction is number => fraction !== undefined);
 	return usedFractions.length === 0 ? undefined : Math.max(0, 1 - Math.max(...usedFractions));

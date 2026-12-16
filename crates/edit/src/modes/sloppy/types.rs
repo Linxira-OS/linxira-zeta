@@ -231,6 +231,8 @@ pub struct Candidate {
 	/// Located through the literal fallback: the pattern's `…` matched file
 	/// text verbatim, so `*** Replace` ellipses are literal too.
 	pub literal_gaps:    bool,
+	/// Located by the fuzzy tier: the file text differs from the Find's.
+	pub fuzzy:           bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

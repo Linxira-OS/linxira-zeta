@@ -18,6 +18,8 @@ import { shellChangeSnapshots } from "../commit/selective/journal";
 import { executeBash, sessionShellEnv } from "../exec/bash-executor";
 import { createToolCommandHandler, toolCommandNames } from "../exec/tool-command-host";
 import { cfgBashGitGuard } from "../exec/settings";
+import { cfgLaunchEnabled } from "../tools/settings";
+import { O2CTL_COMMAND, runO2ctlCommand } from "../launch/o2ctl-command";
 import { sessionResolveContext } from "../internal-urls/context";
 import { InternalUrlFilesystem } from "../internal-urls/url-filesystem";
 import { ovnfsCommand } from "../task/settings";
@@ -66,7 +68,10 @@ export async function runEvalShell(args: unknown, options: EvalShellBridgeOption
 	const chunks: string[] = [];
 	let length = 0;
 	let truncated = false;
-	const names = toolCommandNames(session);
+	const toolNames = toolCommandNames(session);
+	const launchEnabled = cfgLaunchEnabled.get(session.settings) === true && (session.isToolActive?.("bash") ?? true);
+	const o2ctl = launchEnabled && !toolNames.includes(O2CTL_COMMAND);
+	const names = o2ctl ? [...toolNames, O2CTL_COMMAND] : toolNames;
 	const toolContext = session.getToolContext?.();
 	// Same redirect-to-dedicated-tool guidance the bash tool gives; surfaces as a ShellError.
 	const interception = bashInterception(
@@ -84,9 +89,8 @@ export async function runEvalShell(args: unknown, options: EvalShellBridgeOption
 	const commands =
 		names.length === 0
 			? undefined
-			: {
-					names,
-					handler: createToolCommandHandler({
+			: (() => {
+					const tools = createToolCommandHandler({
 						session,
 						toolCallId: `sh-${crypto.randomUUID()}`,
 						signal,
@@ -103,8 +107,15 @@ export async function runEvalShell(args: unknown, options: EvalShellBridgeOption
 								...(dispatch.exitCode === 0 ? {} : { hasError: true }),
 							});
 						},
-					}),
-				};
+					});
+					return {
+						names,
+						handler: (request: Parameters<typeof tools>[0]) =>
+							o2ctl && request.name === O2CTL_COMMAND
+								? runO2ctlCommand(session, request, signal)
+								: tools(request),
+					};
+				})();
 	const result = await executeBash(command, {
 		cwd: session.cwd,
 		env: sessionShellEnv({ id: owningSessionId(session), file: session.getSessionFile() }),

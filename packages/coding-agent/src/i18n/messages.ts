@@ -632,6 +632,8 @@ export interface Messages {
 	ssStatusError: string; // error
 	ssStatusPending: string; // pending
 	ssStatusRunning: string; // running
+	ssStopAction: string; // stop
+	ssStopUnavailable: string; // error shown when another process owns the running session
 	ssNoSessionsFound: string; //   No sessions found
 	ssJustNow: string; // just now
 	ssMinuteAgoFmt: string; // %s minute%s ago

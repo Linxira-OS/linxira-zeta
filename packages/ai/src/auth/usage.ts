@@ -49,6 +49,7 @@ import type { AuthCredentialStore } from "./store";
 import type { AuthCredential, OAuthCredential, ObservedUsageInput, UsageApi } from "./types";
 import {
 	dedupeUsageReports,
+	isCurrentUsageLimit,
 	isUsageLimitExhausted,
 	scopedUsageLimits,
 	usageReportMetadataValue,
@@ -919,6 +920,120 @@ export class UsageService implements UsageApi {
 		return this.#fetchUsageCached(usageRequest(provider, usageCredential, options?.baseUrl), {
 			timeoutMs: options?.timeoutMs ?? this.requestTimeoutMs,
 		});
+	}
+
+	/**
+	 * Selection read: return the last-known report immediately and refresh an
+	 * expired one in the background instead of waiting on a slow quota endpoint.
+	 * A cold credential still awaits its first report, bounded by the callers'
+	 * existing timeout race (so plan gates can make a real first decision).
+	 */
+	async reportForSelection(
+		provider: Provider,
+		credential: AuthCredential,
+		options?: { baseUrl?: string; timeoutMs?: number; signal?: AbortSignal },
+	): Promise<UsageReport | null> {
+		const report = await this.#reportForSelectionRaw(provider, credential, options);
+		if (!report) return report;
+		const nowMs = Date.now();
+		const limits = report.limits.filter(limit => isCurrentUsageLimit(report, limit, nowMs));
+		return limits.length === report.limits.length ? report : { ...report, limits };
+	}
+
+	/** Alias matching the upstream selection read name. */
+	async known(
+		provider: Provider,
+		credential: AuthCredential,
+		options?: { baseUrl?: string },
+	): Promise<UsageReport | null> {
+		return this.reportForSelection(provider, credential, options);
+	}
+
+	async #reportForSelectionRaw(
+		provider: Provider,
+		credential: AuthCredential,
+		options?: { baseUrl?: string; timeoutMs?: number; signal?: AbortSignal },
+	): Promise<UsageReport | null> {
+		if (providerPauseReason(provider) !== undefined) return null;
+		const timeoutMs = options?.timeoutMs ?? this.requestTimeoutMs;
+		if (credential.type === "oauth") {
+			const storeHook = this.#deps.store.getUsageReport?.bind(this.#deps.store);
+			if (storeHook) {
+				const request = oauthUsageRequest(provider, credential, options?.baseUrl);
+				const cacheKey = this.#deps.cache.reportKey(request);
+				const now = Date.now();
+				const cached = this.#deps.cache.get<UsageReport | null>(cacheKey);
+				if (cached && cached.expiresAt > now) return cached.value;
+				const lastGood = this.#deps.cache.lastGood(cacheKey);
+				const refresh = () =>
+					storeHook(provider, credential, options?.signal).then(report => {
+						if (report) {
+							const ttlJitter = USAGE_REPORT_TTL_MS * (Math.random() * 0.5 - 0.25);
+							this.#deps.cache.set(cacheKey, {
+								value: report,
+								expiresAt: Date.now() + USAGE_REPORT_TTL_MS + ttlJitter,
+							});
+							this.#deps.blocks.reconcileRequest(request, report);
+						}
+						return report;
+					});
+				if (lastGood) {
+					return await this.#refreshOrLastGood(lastGood, refresh);
+				}
+				return refresh();
+			}
+		}
+		const usageCredential = buildUsageCredential(credential);
+		if (credential.type === "api_key") {
+			const resolvedApiKey = await this.#deps.overrides.resolve(credential.key);
+			if (!resolvedApiKey) return null;
+			usageCredential.apiKey = resolvedApiKey;
+		}
+		const request = usageRequest(provider, usageCredential, options?.baseUrl);
+		const cacheKey = this.#deps.cache.reportKey(request);
+		const failureKey = this.#deps.cache.failureKey(cacheKey);
+		if (request.credentialId !== undefined) {
+			this.#rowFailureKeys.set(`${request.provider}:${request.credentialId}`, failureKey);
+		}
+		const now = Date.now();
+		const cached = this.#deps.cache.get<UsageReport | null>(cacheKey);
+		if (cached && cached.expiresAt > now) return cached.value;
+		const failure = this.#deps.cache.get<number | null>(failureKey);
+		if (failure && failure.expiresAt > now) return this.#deps.cache.lastGood(cacheKey);
+		const lastGood = this.#deps.cache.lastGood(cacheKey);
+		if (lastGood) {
+			return await this.#refreshOrLastGood(lastGood, () =>
+				this.#fetchUsageCached(request, { timeoutMs }).catch(() => null),
+			);
+		}
+		return this.#fetchUsageCached(request, { timeoutMs });
+	}
+
+	/**
+	 * Serve a last-known quota report immediately while refreshing in the
+	 * background. Pending microtasks are drained so an already-resolved local
+	 * probe updates selection, while an unreachable endpoint still cannot delay
+	 * the request (and fake timers cannot suspend it).
+	 */
+	async #refreshOrLastGood(
+		lastGood: UsageReport,
+		refresh: () => Promise<UsageReport | null>,
+	): Promise<UsageReport | null> {
+		let settled = false;
+		let value: UsageReport | null = lastGood;
+		void refresh().then(
+			report => {
+				value = report ?? lastGood;
+				settled = true;
+			},
+			() => {
+				settled = true;
+			},
+		);
+		for (let turn = 0; turn < 64 && !settled; turn += 1) {
+			await Promise.resolve();
+		}
+		return settled ? value : lastGood;
 	}
 
 	/**

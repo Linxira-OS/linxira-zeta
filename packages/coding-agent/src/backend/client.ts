@@ -65,6 +65,8 @@ export interface BackendSessionInfo {
 	temp?: boolean;
 	/** Default-space bot session tag ("relay" | "bot" | "draft"); backend-owned. */
 	tag?: string;
+	/** True when another local process (standalone zeta) holds this session's lease. */
+	ownedExternally?: boolean;
 }
 
 export interface BackendSessionList {
@@ -213,7 +215,12 @@ export function pickMostRecentSessionForCwd(
 		// Bot/relay/draft sessions are the backend's own surfaces (IM channel,
 		// shared web chat). A terminal that auto-attaches wants a user session;
 		// an explicit `--attach-session <id>` can still reach them.
-		session => session.cwd !== undefined && normalizeCwdForCompare(session.cwd) === target && !session.tag,
+		session =>
+			session.cwd !== undefined &&
+			normalizeCwdForCompare(session.cwd) === target &&
+			!session.tag &&
+			// A standalone zeta process owns this session; attaching would split it.
+			!session.ownedExternally,
 	);
 	const newest = (list: readonly BackendSessionInfo[]): BackendSessionInfo | undefined =>
 		list.reduce<BackendSessionInfo | undefined>((best, session) => {
@@ -505,7 +512,15 @@ export class BackendClient {
 				response.status === 404
 					? " (the session id is not on this backend; it may have restarted — use backend status --json for the current id)"
 					: "";
-			throw new BackendHttpError(response.status, `event stream HTTP ${response.status}${hint}`);
+			let detail = "";
+			try {
+				const text = await response.text();
+				const parsed = JSON.parse(text) as { error?: unknown };
+				detail = typeof parsed.error === "string" ? `: ${parsed.error}` : text.trim() ? `: ${text.trim()}` : "";
+			} catch {
+				// keep the status-only message
+			}
+			throw new BackendHttpError(response.status, `event stream HTTP ${response.status}${detail || hint}`);
 		}
 		for await (const event of readSseEvents(response.body, options.signal)) {
 			yield event;

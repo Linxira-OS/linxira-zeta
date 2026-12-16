@@ -45,6 +45,8 @@ export interface EditToolPerFileResult {
 	move?: string;
 	isError?: boolean;
 	errorText?: string;
+	/** Operations of this file the engine rejected while others applied; `diff` still landed. */
+	rejected?: string;
 	/** TUI-friendly error text. When present, rendered to the user instead of `errorText`.
 	 * Set when the underlying error carries a `displayMessage` (e.g. {@link HashlineMismatchError}). */
 	displayErrorText?: string;
@@ -65,6 +67,8 @@ export interface EditToolDetails {
 	diff: string;
 	/** Why the edit failed, as the engine classed it (`unseen_lines`, `stale_tag`, `parse`, …) */
 	errorKind?: string;
+	/** Operations the engine rejected while the payload's others applied (the result is an error, but `diff` landed). */
+	rejected?: string;
 	/** Line number of the first change in the new file (for editor navigation) */
 	firstChangedLine?: number;
 	/** Diagnostic result (if available) */
@@ -236,15 +240,21 @@ function getHashlineInputSections(input: string): HashlineInputEntry[] {
 	return entries;
 }
 
+const APPLY_PATCH_START =
+	/^\uFEFF?\s*(?:<<(?:EOF|'EOF'|"EOF")\r?\n[ \t]*)?(?:\*{3}[ \t]+Begin Patch[ \t]*\r?\n(?:[ \t]*\r?\n)*)?[ \t]*\*{3}[ \t]+(?:Add|Update|Delete)[ \t]+File:/;
+const SLOPPY_START =
+	/^\uFEFF?\s*(?:<<(?:EOF|'EOF'|"EOF")\r?\n[ \t]*)?(?:\*{3}[ \t]+Begin Patch[ \t]*\r?\n(?:[ \t]*\r?\n)*)?[ \t]*\*{3}[ \t]+Edit[ \t]+File:/i;
+
+/** Detect the freeform edit dialect from the first file header, tolerating indentation/heredoc wrappers. */
+export function getPatchInputMode(input: string): "apply_patch" | "sloppy" | undefined {
+	if (APPLY_PATCH_START.test(input)) return "apply_patch";
+	if (SLOPPY_START.test(input)) return "sloppy";
+	return undefined;
+}
+
 /** Extract display targets using the existing parsers for supported freeform edit modes. */
 export function getEditInputPaths(input: string, resolvedMode?: EditMode): readonly string[] {
-	const mode =
-		resolvedMode ??
-		(/^\*\*\* (?:Add|Update|Delete) File:/m.test(input)
-			? "apply_patch"
-			: /^[ \t]*\*{3}[ \t]+Edit[ \t]+File:/im.test(input)
-				? "sloppy"
-				: undefined);
+	const mode = resolvedMode ?? getPatchInputMode(input);
 	try {
 		const entries =
 			mode && mode !== "hashline" ? inspectInputEntries({}, mode, input) : getHashlineInputSections(input);

@@ -240,6 +240,8 @@ pub enum Output {
 		url:       String,
 		/// Extension from `Content-Disposition` or the URL path, or empty.
 		extension: String,
+		/// What the reader did on the way.
+		notes:     Vec<String>,
 	},
 	/// No content.
 	Failed {
@@ -977,7 +979,9 @@ impl Reader {
 			};
 			let prefix = &response.body[..response.body.len().min(SNIFF_BYTES)];
 			if sniff::classify(content_type_opt, &doc_url, prefix) == Kind::Blob {
-				return blob(&doc_url, &mime, &response.headers);
+				return blob_with_notes(&doc_url, &mime, &response.headers, vec![format!(
+					"Read linked document: {doc_url}"
+				)]);
 			}
 			return self.next_probe(html, queue);
 		}
@@ -1400,14 +1404,25 @@ fn output_url(output: &Output) -> &str {
 
 /// Hand a payload to the caller's converters.
 fn blob(url: &Url, mime: &str, headers: &[(String, String)]) -> Step {
+	blob_with_notes(url, mime, headers, Vec::new())
+}
+
+/// Hand a payload to the caller's converters, keeping the reader's notes.
+fn blob_with_notes(
+	url: &Url,
+	mime: &str,
+	headers: &[(String, String)],
+	notes: Vec<String>,
+) -> Step {
 	Step::Done(Output::Blob {
-		mime:      if mime.is_empty() {
+		mime: if mime.is_empty() {
 			"application/octet-stream".to_owned()
 		} else {
 			mime.to_owned()
 		},
-		url:       url.to_string(),
+		url: url.to_string(),
 		extension: strategy::extension_hint(url, header(headers, "content-disposition")),
+		notes,
 	})
 }
 
@@ -1455,7 +1470,10 @@ fn with_note(output: Output, note: String) -> Output {
 			notes.push(note);
 			Output::Failed { status, url, verdict, wall, notes }
 		},
-		blob @ Output::Blob { .. } => blob,
+		Output::Blob { mime, url, extension, mut notes } => {
+			notes.push(note);
+			Output::Blob { mime, url, extension, notes }
+		},
 	}
 }
 
@@ -2137,7 +2155,7 @@ mod tests {
 			},
 			no_browser,
 		);
-		let Output::Blob { mime, url, extension } = &run.output else {
+		let Output::Blob { mime, url, extension, .. } = &run.output else {
 			panic!("expected a blob, got {:?}", run.output);
 		};
 		assert_eq!(

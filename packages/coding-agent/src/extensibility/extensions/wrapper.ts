@@ -10,13 +10,14 @@ import {
 	type ToolLoadMode,
 } from "@linxiraos/pi-agent-core";
 import type { ComputerSafetyCheck, ImageContent, InputContent, Static, TextContent, TSchema } from "@linxiraos/pi-ai";
-import { prompt, sanitizeText, untilAborted, toError } from "@linxiraos/pi-utils";
+import { prompt, sanitizeText, structuredCloneJSON, untilAborted, toError } from "@linxiraos/pi-utils";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
 import { extensionTheme } from "../../ui/extensions/render-output";
 import nativeDelegationTemplate from "../../prompts/tools/native-delegation.md" with { type: "text" };
 import {
 	approvalRestrictions,
 	denyError,
+	formatApprovalPrompt,
 	recordApprovalGrant,
 	requestApproval,
 	resolveApproval,
@@ -24,6 +25,7 @@ import {
 	sessionApprovalScope,
 	truncateForPrompt,
 } from "../../tools/approval";
+import type { ClientBridgePermissionOption } from "../../session/client-bridge";
 import { getApprovalGrants } from "../../tools/approval-cache";
 import { withToolApprovalScope } from "../../tools/approval-scope";
 import { defaultLoadModeForToolName } from "../../tools/essential-tools";
@@ -425,6 +427,7 @@ export class ExtensionToolWrapper<TParameters extends TSchema = TSchema, TDetail
 				(resolved.policy === "prompt" && !acpBypass && !sessionApproved && !outerDeviceApproval),
 			reason: resolved.reason,
 		};
+		let executionContext = context;
 
 		if (approvalCheck.required) {
 			const scheduledCall = context?.toolCall?.toolCalls[context.toolCall.index];
@@ -474,9 +477,16 @@ export class ExtensionToolWrapper<TParameters extends TSchema = TSchema, TDetail
 				});
 			};
 
+			const acpBridge = context?.clientBridge;
+			const useAcpPermission =
+				acpBridge?.capabilities.requestPermission === true &&
+				acpBridge.requestPermission !== undefined &&
+				pendingSafetyChecks.length === 0 &&
+				resolved.source !== "restriction" &&
+				approvalMode !== "always-ask-cached";
 			// Provider safety checks fail closed without an interactive prompt. Unlike
 			// ordinary tier approval, no setting or yolo mode may bypass this gate.
-			if (!this.runner.hasUI()) {
+			if (!useAcpPermission && !this.runner.hasUI()) {
 				const reason = "no interactive UI available";
 				await emitApprovalResolved(false, reason);
 				cancelPreflight();
@@ -501,27 +511,69 @@ export class ExtensionToolWrapper<TParameters extends TSchema = TSchema, TDetail
 				);
 			}
 
-			const uiContext = this.runner.getUIContext();
 			const safetyAppendix =
 				pendingSafetyChecks.length > 0 ? ["Provider safety checks:", ...safetyCheckLines(pendingSafetyChecks)] : [];
 			let approved: boolean;
 			try {
 				context?.onApprovalPrompt?.();
-				// The call's signal closes the prompt: aborting the turn (Esc, a session switch) must not
-				// wait on an approval the user can no longer see or answer.
-				const answer = await untilAborted(signal, () =>
-					requestApproval(uiContext, this.tool, resolvedArgs, {
-						reason: approvalCheck.reason,
-						appendix: safetyAppendix,
-						sessionSubject: sessionScope?.subject,
-						grants: cacheTargets,
-						signal,
-					}),
-				);
-				approved = answer !== "deny";
-				if (answer === "session" && sessionScope) this.runner.grantSessionApproval(sessionScope.key);
-				if (typeof answer === "object" && approvalGrants) {
-					recordApprovalGrant(this.tool, resolvedArgs, approvalGrants, resolved.tier, answer);
+				if (useAcpPermission) {
+					const prompt = formatApprovalPrompt(this.tool, resolvedArgs, approvalCheck.reason);
+					const permissionOptions: ClientBridgePermissionOption[] = [
+						{ optionId: "allow_once", name: "Allow once", kind: "allow_once" },
+						{
+							optionId: "allow_always",
+							name: sessionScope ? `Approve ${sessionScope.subject} for this session` : "Always allow",
+							kind: "allow_always",
+						},
+						{ optionId: "reject_once", name: "Reject", kind: "reject_once" },
+						{ optionId: "reject_always", name: "Always reject", kind: "reject_always" },
+					];
+					const outcome = await untilAborted(signal, () =>
+						acpBridge!.requestPermission!(
+							{
+								toolCallId,
+								toolName: this.tool.name,
+								title: prompt,
+								kind: this.tool.name === "bash" ? "execute" : this.tool.name === "edit" ? "edit" : "other",
+								status: "pending",
+								rawInput: resolvedArgs,
+							},
+							permissionOptions,
+							signal,
+							context?.toolCall?.steeringSignal,
+						),
+					);
+					if (outcome.outcome === "cancelled") {
+						throw new Error("approval aborted");
+					}
+					const selectedKind =
+						outcome.kind ?? permissionOptions.find(option => option.optionId === outcome.optionId)?.kind;
+					approved = selectedKind === "allow_once" || selectedKind === "allow_always";
+					if (approved && selectedKind === "allow_always" && sessionScope) {
+						this.runner.grantSessionApproval(sessionScope.key);
+					}
+					if (approved && context) {
+						// The inner tool-command/ACP gate must not ask the same question again.
+						executionContext = { ...context, acpApprovedArgs: structuredCloneJSON(effectiveParams) };
+					}
+				} else {
+					const uiContext = this.runner.getUIContext();
+					// The call's signal closes the prompt: aborting the turn (Esc, a session switch) must not
+					// wait on an approval the user can no longer see or answer.
+					const answer = await untilAborted(signal, () =>
+						requestApproval(uiContext, this.tool, resolvedArgs, {
+							reason: approvalCheck.reason,
+							appendix: safetyAppendix,
+							sessionSubject: sessionScope?.subject,
+							grants: cacheTargets,
+							signal,
+						}),
+					);
+					approved = answer !== "deny";
+					if (answer === "session" && sessionScope) this.runner.grantSessionApproval(sessionScope.key);
+					if (typeof answer === "object" && approvalGrants) {
+						recordApprovalGrant(this.tool, resolvedArgs, approvalGrants, resolved.tier, answer);
+					}
 				}
 			} catch (err) {
 				await emitApprovalResolved(false, err instanceof Error ? err.message : "approval aborted");
@@ -553,7 +605,7 @@ export class ExtensionToolWrapper<TParameters extends TSchema = TSchema, TDetail
 			// a runner exists.
 			result = await this.runner.runScoped(() =>
 				withFileMutationSession(this.runner.sessionId, () =>
-					this.tool.execute(toolCallId, effectiveParams, signal, onUpdate, context),
+					this.tool.execute(toolCallId, effectiveParams, signal, onUpdate, executionContext),
 				),
 			);
 		} catch (err) {

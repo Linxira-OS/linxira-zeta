@@ -223,6 +223,7 @@ Scope, local expansion and the full-path toggle live in `resume-picker-state.v2.
 
 - Up/Down and Page Up/Page Down navigation (clamped, not wrapped)
 - Enter to select
+- live running status: running conversations show an animated indicator in the success color and refresh while the picker stays open; backend conversations can be stopped with the row action or `S` (sessions leased by another standalone Zeta process show as running but refuse cross-process stop)
 - `app.session.delete` (Backspace or Delete by default; Backspace edits a typed search first) to delete after confirmation
 - Esc to cancel; Ctrl+C to exit
 - Tab to toggle current-folder / all-projects scope

@@ -160,6 +160,8 @@ export interface GenerateContentParameters {
 export interface Candidate {
 	content?: Content;
 	finishReason?: FinishReason;
+	/** Provider-supplied detail for the finish reason (e.g. why a function call was malformed). */
+	finishMessage?: string;
 	index?: number;
 	/** Sent with `finishReason: CONTINUATION`; resending the request with it streams the next segment. */
 	continuationToken?: string;

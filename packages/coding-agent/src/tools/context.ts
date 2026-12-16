@@ -1,4 +1,5 @@
 import type { AgentToolContext, ToolCallContext } from "@linxiraos/pi-agent-core";
+import type { ClientBridge } from "../session/client-bridge";
 import type { CustomToolContext } from "../extensibility/custom-tools/types";
 import type { ExtensionUIContext } from "../extensibility/extensions/types";
 import { trackUserWaits, type UserWaitTracker } from "../extensibility/extensions/user-wait";
@@ -12,6 +13,8 @@ declare module "@linxiraos/pi-agent-core" {
 		toolCall?: ToolCallContext;
 		/** Canonical device/tool name used for `tools.approval.<key>` lookup. */
 		xdevPolicyKey?: string;
+		/** The active ACP client bridge, when this session has one. */
+		clientBridge?: ClientBridge;
 		/** Called right before a tool asks the user for approval. */
 		onApprovalPrompt?(): void;
 		/** Immutable snapshot of the arguments an ACP client approved. The inner

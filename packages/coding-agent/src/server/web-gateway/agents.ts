@@ -53,6 +53,7 @@ import type { SessionClient } from "../../session/session-entries";
 import { SESSION_CLIENT_HEADER, clientFromHeaderValue } from "../../session/session-client";
 import { rescopeSessionToCwd } from "../../session/cwd-rescope";
 import { SessionManager } from "../../session/session-manager";
+import { FileSessionStorage } from "../../session/session-storage";
 import type { SessionOrigin } from "../../session/session-origin";
 import { type TodoPhase } from "../../tools/details/todo";
 import { USER_INTERRUPT_LABEL } from "../../session/messages";
@@ -355,6 +356,18 @@ export function getRunningRpcSessionIds(): string[] {
 		.map(wrapper => wrapper.realSessionId);
 }
 
+/** Refusal when another local process owns the session's file/segment lease. */
+export class SessionOwnedElsewhereError extends Error {
+	readonly code = "session-owned-elsewhere";
+	constructor(readonly sessionFile: string) {
+		super(
+			`Session file ${sessionFile} is owned by another live Zeta process; refusing to open a second writer. ` +
+				"Close that process or fork the conversation instead.",
+		);
+		this.name = "SessionOwnedElsewhereError";
+	}
+}
+
 // ---------------------------------------------------------------------------
 // AgentSessionWrapper
 // ---------------------------------------------------------------------------
@@ -620,7 +633,11 @@ export class AgentSessionWrapper {
 			if (this.sessionFile) cacheSessionPath(this.realSessionId, this.sessionFile);
 			invalidateSessionListCache();
 		}
-		return manager.getCwd();
+		const nextCwd = manager.getCwd();
+		// Every attached client mirrors the same canonical workspace; without a
+		// push the others keep painting the launch directory as the session cwd.
+		this.#emit({ type: "cwd_changed", cwd: nextCwd, sessionId: this.realSessionId } as unknown as AgentEvent);
+		return nextCwd;
 	}
 
 	#emitQueuedMessages(): void {
@@ -1646,6 +1663,9 @@ export async function startRpcSession(
 	if (existingLock) return existingLock;
 
 	const start = (async () => {
+		if (sessionFile && new FileSessionStorage().isSessionOwnedElsewhere(sessionFile)) {
+			throw new SessionOwnedElsewhereError(sessionFile);
+		}
 		let manager: SessionManager;
 		if (sessionFile) {
 			manager = await openSessionManagerForAgent(sessionFile, cwd, origin);
@@ -1825,6 +1845,9 @@ export async function handleAgentCommand(req: Request, sessionId: string): Promi
 		const result = await session.send(body, runClient);
 		return json({ success: true, data: result });
 	} catch (error) {
+		if (error instanceof SessionOwnedElsewhereError) {
+			return json({ error: error.message, code: error.code }, 409);
+		}
 		logger.error("web-gateway: agent command failed", { sessionId, error: String(error) });
 		return json({ error: String(error) }, 500);
 	}
@@ -1856,6 +1879,9 @@ export async function handleAgentEvents(req: Request, sessionId: string): Promis
 		try {
 			({ session } = await startRpcSession(canonicalId, filePath, undefined, undefined, undefined, runClient));
 		} catch (error) {
+			if (error instanceof SessionOwnedElsewhereError) {
+				return json({ error: error.message, code: error.code }, 409);
+			}
 			return new Response(`Failed to start agent: ${String(error)}`, { status: 500 });
 		}
 	}
@@ -1892,12 +1918,13 @@ export async function handleAgentEvents(req: Request, sessionId: string): Promis
 				);
 			};
 
-			encode({ type: "connected", sessionId });
+			const canonicalId = live.realSessionId || sessionId;
+			encode({ type: "connected", sessionId: canonicalId });
 
 			if (Number.isFinite(since) && since > 0) {
 				const buffered = live.getEntryFramesSince(since);
 				if (buffered === null) {
-					encode({ type: "resync", sessionId });
+					encode({ type: "resync", sessionId: canonicalId });
 				} else {
 					for (const frame of buffered) encodeSeq({ type: "session_entry", seq: frame.seq, entry: frame.entry });
 				}

@@ -936,6 +936,11 @@ async function runInteractiveMode(
 				backendLink = link;
 			} catch (error) {
 				await link.detach().catch(() => undefined);
+				// Explicit --attach/--attach-session/--backend/--backend-own is a
+				// contract: never fall back to a fresh in-process session at the
+				// client's launch directory (which looks attached but has the
+				// wrong cwd and no history).
+				if (backendTarget.explicit) throw error;
 				mode.showWarning(
 					`Could not attach to the backend (${error instanceof Error ? error.message : String(error)}); continuing in-process.`,
 				);

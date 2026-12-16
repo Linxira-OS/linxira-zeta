@@ -149,6 +149,11 @@ function getMacosToolPaths(): Map<string, string> {
 // Map: cache key -> resolved binary path or null (not found)
 const toolCache = new Map<string, string | null>();
 
+/** Drop every cached command resolution; callers that re-read PATH (LSP reload) use this. */
+export function clearWhichCache(): void {
+	toolCache.clear();
+}
+
 /**
  * Cache policy for which lookups.
  */

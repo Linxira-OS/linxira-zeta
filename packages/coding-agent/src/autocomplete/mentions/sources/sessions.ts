@@ -60,12 +60,14 @@ function toSummaries(infos: readonly SessionInfo[]): SessionSummary[] {
 	const seen = new Set<string>();
 	const out: SessionSummary[] = [];
 	for (const info of infos) {
-		if (!info.id || seen.has(info.id) || isEmptySession(info)) continue;
-		seen.add(info.id);
+		if (!info.id) continue;
+		const canonicalId = info.conversationId ?? info.id;
+		if (seen.has(canonicalId) || isEmptySession(info)) continue;
+		seen.add(canonicalId);
 		const title = sessionDisplayName(info).replace(/\s+/g, " ").trim();
 		if (!title) continue;
 		out.push({
-			id: info.id,
+			id: canonicalId,
 			title,
 			firstMessage: (info.firstMessage ?? "").replace(/\s+/g, " ").trim().slice(0, 120),
 			modifiedMs: info.modified.getTime(),

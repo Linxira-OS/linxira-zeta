@@ -417,7 +417,23 @@ fn differs_by_one_punctuation_insertion(left: &str, right: &str) -> bool {
 	inserted.is_some_and(|character| !matches!(character, '{' | '}' | '(' | ')' | '[' | ']'))
 }
 
-fn fuzzy_occurrences(content: &str, pattern: &str, allow_punctuation: bool) -> Vec<Occurrence> {
+/// The identifier characters of `text`, in order: the part a fuzzy match must
+/// keep, so it only forgives punctuation.
+fn word_signature(text: &str) -> String {
+	text
+		.chars()
+		.filter(|character| character.is_alphanumeric() || matches!(character, '_' | '$'))
+		.collect()
+}
+
+fn fuzzy_occurrences(
+	normalized: &NormalizedText,
+	source: &str,
+	pattern: &str,
+	max_breaks: usize,
+	allow_punctuation: bool,
+) -> Vec<Occurrence> {
+	let content = normalized.text.as_str();
 	// These are only work limits. JS measured UTF-16 units; byte lengths are
 	// intentionally acceptable here.
 	if content.is_empty() || content.len() > 50_000 {
@@ -430,6 +446,7 @@ fn fuzzy_occurrences(content: &str, pattern: &str, allow_punctuation: bool) -> V
 	let seed_length = 5.min(3.max(pattern.len().saturating_sub(limit)));
 	let offsets = [0, (pattern.len() - seed_length) / 2, pattern.len() - seed_length];
 	let structural = operator_signature(pattern);
+	let words = word_signature(pattern);
 	let mut starts = BTreeSet::new();
 	for offset in offsets {
 		if !pattern.is_char_boundary(offset) || !pattern.is_char_boundary(offset + seed_length) {
@@ -474,7 +491,18 @@ fn fuzzy_occurrences(content: &str, pattern: &str, allow_punctuation: bool) -> V
 			if end > content.len() || !content.is_char_boundary(end) {
 				continue;
 			}
+			let span = source_start(normalized, start, source.len())
+				..source_end(normalized, end, source.len());
+			if source
+				.get(span.start..span.end)
+				.is_none_or(|text| text.bytes().filter(|byte| *byte == b'\n').count() > max_breaks)
+			{
+				continue;
+			}
 			let candidate = &content[start..end];
+			if word_signature(candidate) != words {
+				continue;
+			}
 			let signature = operator_signature(candidate);
 			let punctuation_edits = usize::from(signature != structural);
 			if punctuation_edits != 0
@@ -677,7 +705,13 @@ fn collect_candidates(
 		let mut values = match mode {
 			MatchMode::Raw => exact_occurrences(content, text),
 			MatchMode::Normalized => exact_occurrences(&normalized.text, needle),
-			MatchMode::Fuzzy => fuzzy_occurrences(&normalized.text, needle, allow_punctuation),
+			MatchMode::Fuzzy => fuzzy_occurrences(
+				normalized,
+				content,
+				needle,
+				text.matches('\n').count(),
+				allow_punctuation,
+			),
 		};
 		if mode != MatchMode::Raw
 			&& text
@@ -902,6 +936,10 @@ fn collect_candidates(
 						.map(|index| self.chosen[index].start)
 						.collect(),
 					literal_gaps: false,
+					fuzzy: self
+						.literal_indices
+						.iter()
+						.any(|index| self.chosen[index].distance > 0),
 				};
 				if let Some(existing) = self.candidates.iter_mut().find(|existing| {
 					existing.start == candidate.start
@@ -994,6 +1032,56 @@ fn collect_candidates(
 		))
 	});
 	CandidateResult { candidates: search.candidates, overflow: search.overflow }
+}
+
+/// Start of the line holding `offset`.
+fn line_start(content: &str, offset: usize) -> usize {
+	content[..offset].rfind('\n').map_or(0, |at| at + 1)
+}
+
+/// Leading blanks of `text`'s first line.
+fn indentation(text: &str) -> &str {
+	&text[..text.len() - text.trim_start_matches([' ', '\t']).len()]
+}
+
+/// Whether `start..end` spans whole lines: only blanks share its first line
+/// before it and its last line after it.
+fn covers_whole_lines(content: &str, start: usize, end: usize) -> bool {
+	let after = if end > start && content[..end].ends_with('\n') {
+		""
+	} else {
+		let line_end = content[end..]
+			.find('\n')
+			.map_or(content.len(), |at| end + at);
+		&content[end..line_end]
+	};
+	content[line_start(content, start)..start].trim().is_empty() && after.trim().is_empty()
+}
+
+/// The one match among several that `find` states as typed: the only one
+/// spanning whole lines, else the only one (of the whole-line matches, when
+/// there are any) at the indentation `find` was typed with.
+fn preferred_candidate(content: &str, find: &str, candidates: &[Candidate]) -> Option<Candidate> {
+	let whole = candidates
+		.iter()
+		.filter(|candidate| covers_whole_lines(content, candidate.match_start, candidate.match_end))
+		.collect::<Vec<_>>();
+	if let [only] = whole[..] {
+		return Some(only.clone());
+	}
+	let pool = if whole.is_empty() {
+		candidates.iter().collect()
+	} else {
+		whole
+	};
+	let typed = indentation(find);
+	let mut same_depth = pool.into_iter().filter(|candidate| {
+		indentation(&content[line_start(content, candidate.match_start)..]) == typed
+	});
+	match (same_depth.next(), same_depth.next()) {
+		(Some(only), None) => Some(only.clone()),
+		_ => None,
+	}
 }
 
 fn line_number_at(content: &str, offset: usize) -> usize {
@@ -1316,6 +1404,7 @@ pub(crate) fn locate(
 								.unwrap_or_default(),
 							tuple: vec![occurrence.start],
 							literal_gaps: true,
+							fuzzy: false,
 						}
 					})
 					.collect::<Vec<_>>();
@@ -1374,6 +1463,12 @@ pub(crate) fn locate(
 	}
 	if candidates.len() == 1 {
 		return Ok(candidates);
+	}
+	if candidates.len() > 1
+		&& !operation.pattern_text.trim().is_empty()
+		&& let Some(chosen) = preferred_candidate(content, &operation.pattern_text, &candidates)
+	{
+		return Ok(vec![chosen]);
 	}
 	if candidates.is_empty() {
 		return Err(no_match_error(content, pattern, operation, operation_number, path));
@@ -2350,7 +2445,68 @@ fn locate_block(
 		selection_spans: Vec::new(),
 		tuple: Vec::new(),
 		literal_gaps: false,
+		fuzzy: false,
 	})
+}
+
+/// Whether a Find has a whole-line `…` row, which always means an omission
+/// rather than literal ellipsis text.
+fn has_omission_line(pattern: &str) -> bool {
+	pattern
+		.lines()
+		.any(|line| line.contains(GAP) && line.trim().trim_start_matches(GAP).is_empty())
+}
+
+/// `operation` without unified-diff row prefixes, when it is shaped like a
+/// diff hunk: every Find row starts with `-` or a space, every replacement
+/// row with `+` or a space (blank rows aside), and some row carries `-` or
+/// `+`. A replacement row starting with `-` (a Markdown list) never qualifies.
+fn diff_unprefixed(operation: &Operation) -> Option<Operation> {
+	let OperationRewrite::Explicit { text } = &operation.rewrite else {
+		return None;
+	};
+	let shaped = |text: &str, marker: u8| {
+		let mut marked = false;
+		for row in text.split('\n') {
+			match row.as_bytes().first() {
+				None | Some(b' ') => {},
+				Some(&byte) if byte == marker => marked = true,
+				Some(_) => return None,
+			}
+		}
+		Some(marked)
+	};
+	let find_marked = shaped(&operation.pattern_text, b'-')?;
+	let rewrite_marked = if text.is_empty() {
+		false
+	} else {
+		shaped(text, b'+')?
+	};
+	if !find_marked && !rewrite_marked {
+		return None;
+	}
+	let strip = |text: &str| {
+		text
+			.split('\n')
+			.map(|row| row.get(1..).unwrap_or_default())
+			.collect::<Vec<_>>()
+			.join("\n")
+	};
+	let pattern_text = strip(&operation.pattern_text);
+	if pattern_text.trim().is_empty() {
+		return None;
+	}
+	let mut stripped = operation.clone();
+	stripped.pattern_text.clone_from(&pattern_text);
+	stripped.source_pattern_text = pattern_text;
+	stripped.rewrite = OperationRewrite::Explicit {
+		text: if text.is_empty() {
+			String::new()
+		} else {
+			strip(text)
+		},
+	};
+	Some(stripped)
 }
 
 fn locate_with_recovery(
@@ -2365,6 +2521,19 @@ fn locate_with_recovery(
 		return Ok((operation.clone(), literal_pattern(&operation.pattern_text, number)?, vec![
 			candidate,
 		]));
+	}
+	// A Find whose `…` the file holds verbatim (prose ellipses, `……`)
+	// quotes them: match literally and keep `…` in the replacement literal.
+	if operation.pattern_text.contains(GAP)
+		&& !has_omission_line(&operation.pattern_text)
+		&& !exact_occurrences(content, &operation.pattern_text).is_empty()
+	{
+		let pattern = literal_pattern(&operation.pattern_text, number)?;
+		let mut candidates = locate(content, &pattern, operation, number, path, exclusions)?;
+		for candidate in &mut candidates {
+			candidate.literal_gaps = true;
+		}
+		return Ok((operation.clone(), pattern, candidates));
 	}
 	let pattern = parse_pattern(&operation.pattern_text, number)?;
 	match locate(content, &pattern, operation, number, path, exclusions) {
@@ -2395,6 +2564,12 @@ fn locate_with_recovery(
 				&& let Ok(candidates) = locate(content, &pattern, &every, number, path, exclusions)
 			{
 				return Ok((every, pattern, candidates));
+			}
+			if let Some(unprefixed) = diff_unprefixed(operation)
+				&& let Ok(pattern) = parse_pattern(&unprefixed.pattern_text, number)
+				&& let Ok(candidates) = locate(content, &pattern, &unprefixed, number, path, exclusions)
+			{
+				return Ok((unprefixed, pattern, candidates));
 			}
 			for candidate in recover_pattern_candidates(
 				&operation.pattern_text,
@@ -2725,6 +2900,7 @@ fn plan_operations(
 	removed: &mut [Option<String>],
 	path: &str,
 	noop: &NoopTally<'_>,
+	written: &[(usize, usize)],
 ) -> Plan {
 	let mut plan = Plan::default();
 	let mut queue = indices.to_vec();
@@ -2748,7 +2924,7 @@ fn plan_operations(
 		} else {
 			Vec::new()
 		};
-		let (operation, pattern, candidates) =
+		let (operation, pattern, mut candidates) =
 			match locate_with_recovery(content, &operations[index], number, path, &exclusions) {
 				Ok(value) => value,
 				Err(error)
@@ -2763,6 +2939,23 @@ fn plan_operations(
 					continue;
 				},
 			};
+		let located = candidates.len();
+		candidates.retain(|candidate| {
+			!written
+				.iter()
+				.any(|(start, end)| candidate.start < *end && candidate.end > *start)
+		});
+		if located > 0 && candidates.is_empty() {
+			plan.rejected.push((
+				number,
+				EditError::matched(format!(
+					"Operation {number} matches only text an earlier operation of this call wrote, and \
+					 every operation matches the original file. Combine the overlapping operations \
+					 into one, or send this one in a separate call."
+				)),
+			));
+			continue;
+		}
 		let (edits, notes, last_match) = (plan.edits.len(), plan.notes.len(), plan.last_match);
 		if let Some(note) = &operation.recovery_note {
 			plan.notes.push((number, note.clone()));
@@ -3040,6 +3233,13 @@ fn plan_operation(
 				));
 			}
 			let mut changes = 0;
+			// Lines a deletion cut inside, keeping the rest of them.
+			let mut trimmed_lines = Vec::new();
+			// Lines a replacement rewrote only part of.
+			let mut partial_lines = Vec::new();
+			// A rewrite restating its Find asks for no change: a lenient match
+			// must not be rewritten to the Find's spelling.
+			let restates = text.as_str() == operation.pattern_text.as_str();
 			for located in &candidates {
 				let mut candidate = located.clone();
 				if operation.whitespace_matched
@@ -3092,10 +3292,15 @@ fn plan_operation(
 					number,
 				)?;
 				let replacement = align_boundary_echoes(content, &candidate, &rendered);
+				let whole_match =
+					covers_whole_lines(content, candidate.match_start, candidate.match_end);
 				let deleted = replacement
 					.is_empty()
 					.then(|| content[candidate.start..candidate.end].to_owned());
 				if deleted.is_some() {
+					if !whole_match {
+						trimmed_lines.push(line_number_at(content, candidate.start).to_string());
+					}
 					(candidate.start, candidate.end) =
 						full_line_deletion(content, candidate.start, candidate.end);
 				}
@@ -3125,7 +3330,8 @@ fn plan_operation(
 					);
 				}
 				plan.last_match = candidate.match_start;
-				let same = content[candidate.start..candidate.end] == replacement
+				let same = restates
+					|| content[candidate.start..candidate.end] == replacement
 					|| operation.desired_state
 						&& normalize_text(&replacement).text
 							== normalize_text(&content[candidate.start..candidate.end]).text;
@@ -3165,6 +3371,9 @@ fn plan_operation(
 						None,
 					));
 				}
+				if !operation.all && !whole_match {
+					partial_lines.push(line_number_at(content, candidate.start).to_string());
+				}
 				plan.edits.push(PlannedEdit {
 					start: candidate.start,
 					end: candidate.end,
@@ -3172,6 +3381,26 @@ fn plan_operation(
 					operation_number: number,
 				});
 				changes += 1;
+			}
+			if !trimmed_lines.is_empty() {
+				plan.notes.push((
+					number,
+					format!(
+						"Note: operation {number} matched only part of line {}, so it deleted that text \
+						 and kept the rest of the line.",
+						trimmed_lines.join(", ")
+					),
+				));
+			}
+			if !partial_lines.is_empty() {
+				plan.notes.push((
+					number,
+					format!(
+						"Note: operation {number} replaced only part of line {}; the rest of that line \
+						 is unchanged.",
+						partial_lines.join(", ")
+					),
+				));
 			}
 			if operation.all && changes == 0 {
 				return Err(no_op_error(
@@ -3184,6 +3413,17 @@ fn plan_operation(
 				));
 			}
 		},
+	}
+	if let Some(candidate) = candidates.iter().find(|candidate| candidate.fuzzy) {
+		plan.notes.push((
+			number,
+			format!(
+				"Note: operation {number} matched line {} only approximately; the file read {}, not \
+				 the Find's text.",
+				line_number_at(content, candidate.start),
+				display_fragment(&content[candidate.start..candidate.end])
+			),
+		));
 	}
 	Ok(())
 }
@@ -3310,9 +3550,12 @@ fn apply_operations(
 	// Operation number withheld from the previous pass → the earlier
 	// operation it overlapped.
 	let mut overlapped = BTreeMap::<usize, usize>::new();
+	// Spans of `text` the passes so far wrote, which withheld operations
+	// must not match.
+	let mut written: Vec<(usize, usize)> = Vec::new();
 	while !pending.is_empty() {
 		let mut plan =
-			plan_operations(&text, &operations, &pending, &mut removed, context.path, &noop);
+			plan_operations(&text, &operations, &pending, &mut removed, context.path, &noop, &written);
 		for (number, error) in plan.rejected.drain(..) {
 			let error = match overlapped.get(&number) {
 				Some(&earlier) => {
@@ -3333,6 +3576,27 @@ fn apply_operations(
 				},
 			}
 		};
+		let growth =
+			|edit: &PlannedEdit| edit.replacement.len() as isize - (edit.end - edit.start) as isize;
+		let shift = |at: usize| {
+			let delta: isize = merged
+				.iter()
+				.filter(|edit| edit.end <= at)
+				.map(|edit| growth(edit.as_ref()))
+				.sum();
+			at.saturating_add_signed(delta)
+		};
+		let mut moved = written
+			.iter()
+			.map(|(start, end)| (shift(*start), shift(*end)))
+			.collect::<Vec<_>>();
+		let mut delta = 0isize;
+		for edit in &merged {
+			let start = edit.start.saturating_add_signed(delta);
+			moved.push((start, start + edit.replacement.len()));
+			delta += growth(edit.as_ref());
+		}
+		written = moved;
 		for edit in merged.iter().rev() {
 			text.replace_range(edit.start..edit.end, &edit.replacement);
 		}
@@ -3368,10 +3632,18 @@ fn apply_operations(
 	}
 	// A rejected operation that would now apply keeps the failure it hit.
 	let rejected = join_failures(rejected.into_iter().map(|(number, error)| {
-		plan_operations(&text, &operations, &[number - 1], &mut removed.clone(), context.path, &noop)
-			.rejected
-			.pop()
-			.map_or(error, |(_, error)| error)
+		plan_operations(
+			&text,
+			&operations,
+			&[number - 1],
+			&mut removed.clone(),
+			context.path,
+			&noop,
+			&[],
+		)
+		.rejected
+		.pop()
+		.map_or(error, |(_, error)| error)
 	}));
 	context.store.reset_noop(context.canonical);
 	context

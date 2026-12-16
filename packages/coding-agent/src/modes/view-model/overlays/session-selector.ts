@@ -24,6 +24,10 @@ export type SessionModeDetail = "plan" | "goal";
 export interface SessionSelectorEntry {
 	path: string;
 	id: string;
+	/** On-disk segment id for lease probing; backend rows leave it unset. */
+	segmentId?: string;
+	/** True when a standalone process holds this backend session's lease. */
+	ownedExternally?: boolean;
 	cwd: string;
 	title?: string;
 	modified: Date;

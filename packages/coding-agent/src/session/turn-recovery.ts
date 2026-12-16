@@ -3439,7 +3439,7 @@ export class TurnRecovery {
 		// hidden redirect so the retried turn sees a directive to break the repeated
 		// pattern instead of re-sampling the same stalled reasoning.
 		this.#maybeInjectThinkingLoopRedirect(id);
-		this.#maybeInjectMalformedFunctionCallRedirect(id, maxRetries, preserveFailedTurn, switchedModel);
+		this.#maybeInjectMalformedFunctionCallRedirect(id, maxRetries, switchedModel);
 
 		// Quota waits follow the wall clock; ordinary backoff stays monotonic.
 		const retryAbortController = new AbortController();
@@ -3583,14 +3583,9 @@ export class TurnRecovery {
 			"agent",
 		);
 	}
-	#maybeInjectMalformedFunctionCallRedirect(
-		id: number,
-		maxRetries: number,
-		preserveFailedTurn: boolean,
-		switchedModel: boolean,
-	): void {
+	#maybeInjectMalformedFunctionCallRedirect(id: number, maxRetries: number, switchedModel: boolean): void {
 		if (!AIError.is(id, AIError.Flag.MalformedFunctionCall)) return;
-		if (preserveFailedTurn || switchedModel) return;
+		if (switchedModel) return;
 		const reminder = prompt.render(malformedFunctionCallRetryTemplate, {
 			retryCount: this.#retryAttempt,
 			maxRetries,

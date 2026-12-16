@@ -247,7 +247,7 @@ export class CredentialSelector {
 				if (blockedUntil !== undefined) {
 					return { selection, usage: null, usageChecked: false, blockedUntil };
 				}
-				const usage = await this.#deps.usage.report(args.provider, selection.credential, {
+				const usage = await this.#deps.usage.reportForSelection(args.provider, selection.credential, {
 					...args.options,
 					timeoutMs: this.#deps.usage.requestTimeoutMs,
 				});
@@ -478,7 +478,7 @@ export class CredentialSelector {
 		}
 		const blockedUntil = this.#deps.blocks.blockedUntil(provider, providerKey, selection.index, blockScopes);
 		if (blockedUntil === undefined && !usageChecked) {
-			usage = await this.#deps.usage.report(provider, selection.credential, {
+			usage = await this.#deps.usage.reportForSelection(provider, selection.credential, {
 				...options,
 				timeoutMs: this.#deps.usage.requestTimeoutMs,
 			});
@@ -773,7 +773,7 @@ export class CredentialSelector {
 		// reads this same report for the pin, so it is handed on below.
 		const sessionPreferredUsage =
 			checkUsage && !rankDespitePin && !sessionPinIsExplicit && sessionPreferredCredential
-				? await this.#deps.usage.report(provider, sessionPreferredCredential, {
+				? await this.#deps.usage.reportForSelection(provider, sessionPreferredCredential, {
 						...options,
 						timeoutMs: this.#deps.usage.requestTimeoutMs,
 					})
@@ -1270,7 +1270,7 @@ export class CredentialSelector {
 				usage = prefetchedUsage;
 				usageChecked = true;
 			} else {
-				usage = await this.#deps.usage.report(provider, selection.credential, {
+				usage = await this.#deps.usage.reportForSelection(provider, selection.credential, {
 					...options,
 					timeoutMs: this.#deps.usage.requestTimeoutMs,
 				});
@@ -1327,7 +1327,7 @@ export class CredentialSelector {
 			if ((checkUsage && !allowBlocked) || hasPlanRequirement) {
 				const sameAccount = selection.credential.accountId === updated.accountId;
 				if (!usageChecked || !sameAccount) {
-					usage = await this.#deps.usage.report(provider, updated, {
+					usage = await this.#deps.usage.reportForSelection(provider, updated, {
 						...options,
 						timeoutMs: this.#deps.usage.requestTimeoutMs,
 					});

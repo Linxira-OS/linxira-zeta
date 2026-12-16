@@ -4313,6 +4313,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			sessionManager,
 			modelRegistry,
 			model: agent.state.model,
+			clientBridge: session?.clientBridge,
 			isIdle: () => !session.isStreaming,
 			hasQueuedMessages: () => session.queuedMessageCount > 0,
 			abort: () => {

@@ -89,10 +89,18 @@ function harness(
 		state?: StateSnapshot;
 		messages?: AgentMessage[];
 		subagentSnapshotGate?: Promise<void>;
+		resolvedSessionId?: string;
+		canonicalSessionId?: string;
+		detailSessionId?: string;
 	} = {},
 ) {
 	const temp = TempDir.createSync("@pi-attach-state-");
 	tempDirs.push(temp);
+	const resolvedSessionId = options.resolvedSessionId ?? "backend-session";
+	const canonicalSessionId = options.canonicalSessionId ?? "backend-session";
+	const detailSessionId = options.detailSessionId ?? "backend-session";
+	let cwd = temp.path();
+	const appliedCwds: string[] = [];
 	const messages: AgentMessage[] = [...(options.messages ?? [])];
 	const ingested: SessionEntry[] = [];
 	const switched: string[] = [];
@@ -177,7 +185,7 @@ function harness(
 	};
 	const detail = {
 		value: {
-			sessionId: "backend-session",
+			sessionId: detailSessionId,
 			info: { id: "backend-session", cwd: temp.path(), name: "Backend session" },
 			context: {
 				messages: [...(options.messages ?? [])],
@@ -278,7 +286,11 @@ function harness(
 	const ctx = {
 		session,
 		sessionManager: {
-			getCwd: () => temp.path(),
+			getCwd: () => cwd,
+			setCwdWithoutRelocation: (next: string) => {
+				cwd = next;
+				changed();
+			},
 			getSessionName: () => "Local replica",
 			getCompactionCount: () => compactionCount,
 			setCompactionCountOverride: (count: number | undefined) => {
@@ -295,6 +307,12 @@ function harness(
 		},
 		eventBus: new EventBus(),
 		subagentEventBus: new EventBus(),
+		applyCwdChange: async (next: string) => {
+			cwd = next;
+			appliedCwds.push(next);
+			changed();
+			return true;
+		},
 		reloadTodos: async () => changed(),
 		showStatus,
 		showWarning: (message: string) => warnings.push(message),
@@ -354,10 +372,10 @@ function harness(
 	client.serverIdentity = async () => backendIdentity;
 	const feeds: Feed[] = [];
 	let stateRequests = 0;
-	client.resolveSession = async () => ({ sessionId: "backend-session" });
+	client.resolveSession = async () => ({ sessionId: resolvedSessionId });
 	client.events = (_sessionId: string, opts?: { signal?: AbortSignal }) => {
 		const feed = makeFeed();
-		feed.push({ type: "connected", sessionId: "backend-session" });
+		feed.push({ type: "connected", sessionId: canonicalSessionId });
 		opts?.signal?.addEventListener("abort", () => feed.close(), { once: true });
 		feeds.push(feed);
 		return feed as unknown as AsyncGenerator<BackendEvent>;
@@ -441,6 +459,12 @@ function harness(
 		},
 		get warnings() {
 			return warnings;
+		},
+		get cwd() {
+			return cwd;
+		},
+		get appliedCwds() {
+			return appliedCwds;
 		},
 		get modelReloads() {
 			return modelReloads;
@@ -851,6 +875,36 @@ describe("backend attach compaction marker", () => {
 		});
 		await h.waitFor(() => h.compactionCount === 3);
 		expect(h.compactionCount).toBe(3);
+		await h.link.detach();
+	});
+	it("converges an alias id to the gateway canonical id from the connected frame", async () => {
+		const h = harness({
+			resolvedSessionId: "alias-session",
+			canonicalSessionId: "canonical-session",
+			detailSessionId: "canonical-session",
+		});
+		await h.link.join();
+
+		expect(h.link.sessionId).toBe("canonical-session");
+		expect(h.statuses).toContain("Attached to backend session canonical-session");
+		await h.link.detach();
+	});
+
+	it("applies a backend cwd_changed push without echoing change_cwd back", async () => {
+		const h = harness();
+		await h.link.join();
+		const target = TempDir.createSync("@pi-attach-cwd-");
+		tempDirs.push(target);
+		const feed = h.feeds.at(-1)!;
+
+		const statusWait = h.waitForStatus(/Backend session moved to/);
+		feed.push({ type: "cwd_changed", cwd: target.path(), sessionId: "backend-session" });
+		await h.waitFor(() => h.appliedCwds.includes(target.path()));
+		await statusWait;
+
+		expect(h.cwd).toBe(target.path());
+		expect(h.appliedCwds).toEqual([target.path()]);
+		expect(h.statuses.some(status => status.includes("Backend session moved to"))).toBe(true);
 		await h.link.detach();
 	});
 });

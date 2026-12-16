@@ -2245,6 +2245,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 
 		const toolCommandNameList = toolCommandNames(this.session);
 		const toolCommands = new Set(toolCommandNameList);
+		if (this.#launchEnabled) toolCommands.add(O2CTL_COMMAND);
 		const interception = bashInterception(
 			this.session.settings,
 			rawCommand,
@@ -2259,6 +2260,11 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		if (invokedCommand !== undefined && pty === true) {
 			throw new ToolError(
 				`\`${invokedCommand}\` is a session tool command and cannot run in a PTY; run it without \`pty\`.`,
+			);
+		}
+		if (invokedCommand !== undefined && name !== undefined) {
+			throw new ToolError(
+				`\`${invokedCommand}\` is a session tool command and cannot run as a service; run it directly in bash.`,
 			);
 		}
 		// Models trained on Codex call the apply_patch tool as a shell command; zetacode ships no such

@@ -51,7 +51,10 @@ export class HostAcpBridge {
 
 	/** Reuse or start the host, then attach the ACP adapter to its gateway. */
 	static async connect(cwd: string, sink: AcpUpdateSink): Promise<HostAcpBridge> {
-		const host = await ensureHost({ cwd, channels: false });
+		// Idle old-version hosts hand off/restart on their own ports like the
+		// interactive launch (main.ts); busy hosts still fail closed with the
+		// version-conflict error instead of being killed mid-turn.
+		const host = await ensureHost({ cwd, channels: false, recover: true });
 		const base = host.gatewayUrl ?? host.webUrl;
 		if (!base) throw new Error("Zeta host did not report a gateway URL");
 		return new HostAcpBridge(new BackendClient(base), sink, cwd);
@@ -159,13 +162,20 @@ export class HostAcpBridge {
 				await respond({ cancelled: true });
 				return;
 			}
+			const optionKind = (option: string): "allow_once" | "allow_always" | "reject_once" | "reject_always" => {
+				const lower = option.trim().toLowerCase();
+				if (/^(no|cancel|deny|reject|decline|dismiss)\b/.test(lower)) return "reject_once";
+				if (/never|always\s+(no|deny|reject)/.test(lower)) return "reject_always";
+				if (/always|all\b|for this session/.test(lower)) return "allow_always";
+				return "allow_once";
+			};
 			const response = await this.#sink.requestPermission({
 				sessionId,
 				toolCall: { toolCallId: id, title },
 				options: options.map((option, index) => ({
 					optionId: String(index),
 					name: option,
-					kind: "allow_once" as const,
+					kind: optionKind(option),
 				})),
 			});
 			if (response.outcome.outcome !== "selected") {

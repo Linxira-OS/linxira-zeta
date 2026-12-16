@@ -29,6 +29,11 @@ export function replayableToolCallArguments(raw: string, executed: ToolCall["arg
 	}
 }
 
+/** Whether arguments carry the parse-failure sentinel instead of a parsed object. */
+export function isUnparsedToolCallArguments(args: unknown): boolean {
+	return typeof args === "object" && args !== null && !Array.isArray(args) && "__parseError" in args;
+}
+
 /** Longest raw argument text kept in the parse-error diagnostic. */
 export const INVALID_ARGUMENTS_RAW_LIMIT = 512;
 const TRUNCATED_SUFFIX = /… \[truncated \d+ chars\]$/;
