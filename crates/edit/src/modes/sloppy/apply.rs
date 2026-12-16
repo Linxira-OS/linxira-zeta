@@ -494,7 +494,7 @@ fn fuzzy_occurrences(
 			let span = source_start(normalized, start, source.len())
 				..source_end(normalized, end, source.len());
 			if source
-				.get(span.start..span.end)
+				.get(span)
 				.is_none_or(|text| text.bytes().filter(|byte| *byte == b'\n').count() > max_breaks)
 			{
 				continue;
@@ -2924,7 +2924,7 @@ fn plan_operations(
 		} else {
 			Vec::new()
 		};
-		let (operation, pattern, mut candidates) =
+		let (operation, pattern, candidates) =
 			match locate_with_recovery(content, &operations[index], number, path, &exclusions) {
 				Ok(value) => value,
 				Err(error)
@@ -2939,13 +2939,13 @@ fn plan_operations(
 					continue;
 				},
 			};
-		let located = candidates.len();
-		candidates.retain(|candidate| {
-			!written
-				.iter()
-				.any(|(start, end)| candidate.start < *end && candidate.end > *start)
-		});
-		if located > 0 && candidates.is_empty() {
+		let only_written = !candidates.is_empty()
+			&& candidates.iter().all(|candidate| {
+				written
+					.iter()
+					.any(|(start, end)| candidate.start < *end && candidate.end > *start)
+			});
+		if only_written {
 			plan.rejected.push((
 				number,
 				EditError::matched(format!(

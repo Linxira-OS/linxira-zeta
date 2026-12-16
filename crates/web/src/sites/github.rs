@@ -56,6 +56,7 @@ fn open(url: &Url, context: &Context) -> Option<Action> {
 				&& matches!(extension, "diff" | "patch")
 				&& !reference.is_empty()
 			{
+				let extension = extension.to_owned();
 				let target = format!(
 					"https://github.com/{}/{}/commit/{reference}.{extension}",
 					repo.owner, repo.name
@@ -77,6 +78,7 @@ fn open(url: &Url, context: &Context) -> Option<Action> {
 					&& matches!(extension, "diff" | "patch")
 					&& number(Some(number_part)).is_some()
 				{
+					let extension = extension.to_owned();
 					let target = format!(
 						"https://github.com/{}/{}/pull/{number_part}.{extension}",
 						repo.owner, repo.name
