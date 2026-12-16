@@ -44,6 +44,8 @@ export type SessionsLookRow =
 			readonly current: boolean;
 			readonly pinned: boolean;
 			readonly status?: string;
+			/** Animated glyph for the running status, when supplied. */
+			readonly statusGlyph?: string;
 			/** Primary Normal/Vibe/Team label; every resumable session carries one. */
 			readonly mode: SessionMode;
 			/** Secondary Plan/Goal annotation, never a substitute for the primary mode. */
@@ -94,6 +96,8 @@ function statusLook(status: string | undefined): SessionStatusLook | undefined {
 			return ["error", "status.error", M.ssStatusError];
 		case "pending":
 			return ["accent", "status.pending", M.ssStatusPending];
+		case "running":
+			return ["success", "status.success", M.ssStatusRunning];
 		default:
 			return undefined;
 	}
@@ -247,7 +251,8 @@ function listRows(
 		const status = row.status ? statusLook(row.status) : undefined;
 		if (status) {
 			const [tone, symbol, label] = status;
-			facts += ` ${dot} ${theme.style(tone, `${theme.symbols.symbol(symbol)} ${label}`)}`;
+			const glyph = row.statusGlyph ?? theme.symbols.symbol(symbol);
+			facts += ` ${dot} ${theme.style(tone, `${glyph} ${label}`)}`;
 		}
 		if (row.fork) facts += ` ${dot} ${dim(`${theme.symbols.icon("branch")} ${M.ssForkLabel}`)}`;
 		if (row.cwd) facts += ` ${dot} ${dim(row.cwd)}`;

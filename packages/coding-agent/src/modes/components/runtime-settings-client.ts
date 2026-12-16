@@ -117,7 +117,7 @@ export class RuntimeSettingsClient {
 			) {
 				let host;
 				try {
-					host = await ensureHost({ cwd: process.cwd() });
+					host = await ensureHost({ cwd: process.cwd(), recover: true });
 				} catch (error) {
 					throw new Error(M.runtimeServeStartFailedFmt(error instanceof Error ? error.message : String(error)));
 				}

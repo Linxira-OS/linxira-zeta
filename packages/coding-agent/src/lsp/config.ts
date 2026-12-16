@@ -594,14 +594,14 @@ export function loadConfig(cwd: string): LspConfig {
  * The nearest directory from `filePath` up to (not including) `cwd` that holds
  * one of `markers`, or null when the file is outside `cwd` or none does.
  */
-function nestedRootMarkerDir(filePath: string, cwd: string, markers: string[]): string | null {
-	const root = path.resolve(cwd);
+function nestedRootMarkerDir(filePath: string, _cwd: string, markers: string[]): string | null {
 	let dir = path.dirname(path.resolve(filePath));
-	while (dir !== root && dir.startsWith(root + path.sep)) {
+	while (true) {
 		if (hasRootMarkers(dir, markers)) return dir;
-		dir = path.dirname(dir);
+		const parent = path.dirname(dir);
+		if (parent === dir) return null;
+		dir = parent;
 	}
-	return null;
 }
 
 /**

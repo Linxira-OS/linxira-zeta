@@ -36,6 +36,12 @@ const CREDITS_EXHAUSTED_PATTERN =
 // in unrelated diagnostics ("Failed to fetch usage credits from billing
 // service"), which must not rotate a healthy credential.
 const ANTHROPIC_CREDITS_REQUIRED_PATTERN = /\busage credits are required\b|\bcredits_required\b/i;
+// Anthropic API keys with no prepaid credit answer HTTP 400 invalid_request_error:
+// "Your credit balance is too low to access the Anthropic API. Please go to
+// Plans & Billing to upgrade or purchase credits." Account-local and
+// credential-rotatable/fallback-eligible despite the 400 status.
+const ANTHROPIC_CREDIT_BALANCE_LOW_PATTERN =
+	/\bcredit balance\b[^\n]{0,40}\b(?:too low|exhausted|depleted|insufficient|empty|zero)\b|\binsufficient\b[^\n]{0,30}\bcredit balance\b/i;
 // Prepaid-balance exhaustion: Cursor ERROR_USAGE_PRICING_REQUIRED (code 44,
 // surfaced as 429) "Your prepaid balance is used up: Add funds or enable auto
 // top-up …". Account-local until topped up, so rotate to a sibling. The `\b`
@@ -351,7 +357,10 @@ export function parseRateLimitReason(errorMessage: string): RateLimitReason {
 		return "QUOTA_EXHAUSTED";
 	}
 
-	if (ANTHROPIC_CREDITS_REQUIRED_PATTERN.test(errorMessage)) {
+	if (
+		ANTHROPIC_CREDITS_REQUIRED_PATTERN.test(errorMessage) ||
+		ANTHROPIC_CREDIT_BALANCE_LOW_PATTERN.test(errorMessage)
+	) {
 		return "QUOTA_EXHAUSTED";
 	}
 
@@ -512,6 +521,7 @@ export function isBillingCapUsageLimit(status: number | undefined, message: stri
 		PREPAID_BALANCE_EXHAUSTED_PATTERN.test(message) ||
 		SPEND_LIMIT_PATTERN.test(message) ||
 		ANTHROPIC_CREDITS_REQUIRED_PATTERN.test(message) ||
+		(status === 400 && ANTHROPIC_CREDIT_BALANCE_LOW_PATTERN.test(message)) ||
 		/\binsufficient_quota\b/i.test(message) ||
 		ZERO_ALLOWANCE_PATTERN.test(message)
 	);
@@ -541,7 +551,7 @@ export function isUsageLimitOutcome(status: number | undefined, message: string 
 	const structuredReason = message ? parseGoogleRpcRateLimitReason(message) : undefined;
 	if (structuredReason !== undefined) return isQuotaExhaustedReason(structuredReason);
 	if (isConcurrencyCapExclusion(status, message)) return false;
-	if (message && matchesUsageLimitText(message)) return true;
+	if (message && matchesUsageLimitText(message, status)) return true;
 	// A 403 is normally an auth failure, but several providers deliver an
 	// account-scoped cap with it (Devin/Codeium Connect `permission_denied`,
 	// GitHub Copilot). Devin's end-of-stream Connect trailer carries no HTTP
@@ -589,7 +599,7 @@ export function isOpaqueStatusBody(message: string): boolean {
  * flag accessor). `flags.ts` consumes this to populate `Flag.UsageLimit`, and
  * {@link isUsageLimitOutcome} uses it for the account-rotation decision.
  */
-export function matchesUsageLimitText(errorMessage: string): boolean {
+export function matchesUsageLimitText(errorMessage: string, status?: number): boolean {
 	const structuredReason = parseGoogleRpcRateLimitReason(errorMessage);
 	if (structuredReason !== undefined) return isQuotaExhaustedReason(structuredReason);
 	if (isDashScopeTokenLimitText(errorMessage)) return false;
@@ -603,6 +613,7 @@ export function matchesUsageLimitText(errorMessage: string): boolean {
 	return (
 		USAGE_LIMIT_PATTERN.test(errorMessage) ||
 		ANTHROPIC_CREDITS_REQUIRED_PATTERN.test(errorMessage) ||
+		(status === 400 && ANTHROPIC_CREDIT_BALANCE_LOW_PATTERN.test(errorMessage)) ||
 		PREPAID_BALANCE_EXHAUSTED_PATTERN.test(errorMessage) ||
 		CREDITS_EXHAUSTED_PATTERN.test(errorMessage) ||
 		(CN_QUOTA_EXHAUSTED_PATTERN.test(errorMessage) && !CN_TRANSIENT_CAP_PATTERN.test(errorMessage)) ||

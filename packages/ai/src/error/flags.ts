@@ -736,7 +736,7 @@ function classifyText(
 		if (
 			!concurrencyExcluded &&
 			(is402BillingCap ||
-				matchesUsageLimitText(cleanMessage) ||
+				matchesUsageLimitText(cleanMessage, statusClean) ||
 				((statusClean === 403 || statusClean === undefined) && isAccountScopedCapText(cleanMessage)) ||
 				(isLimitStatus && (isOpaque || reason === "QUOTA_EXHAUSTED")))
 		) {

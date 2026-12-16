@@ -472,7 +472,7 @@ export function buildJobResult(
 			// A terminal result beats an elapsed snapshot; don't show uncommitted tails beside it.
 			const tail = !completed.length ? options.elapsedTails?.get(j.id) : undefined;
 			let suffix = runningTaskProgressSuffix(j, { duration: true });
-			if (j.type === "bash") {
+			if (j.type === "bash" && (tail !== undefined || manager.getJob(j.id)?.deadlineAt !== undefined)) {
 				const job = manager.getJob(j.id);
 				const deadline = job?.deadlineAt;
 				const modified = tail?.lastOutputAt ?? job?.process?.outputModified?.();

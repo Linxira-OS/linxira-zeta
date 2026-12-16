@@ -616,7 +616,11 @@ function fileParts(
 	args?: EditArgs,
 ): FileParts {
 	const details = result.details;
-	const isError = Boolean(result.isError ?? (details && "isError" in details ? details.isError : false));
+	// Rejected operations beside applied ones: error-styled, but the diff landed.
+	const rejected = details?.rejected ? sanitizeText(details.rejected) : undefined;
+	const isError =
+		rejected !== undefined || Boolean(result.isError ?? (details && "isError" in details ? details.isError : false));
+	const failed = isError && rejected === undefined;
 	const first = args?.edits?.[0];
 	const mode = context.editMode;
 	const hashlineFirst =
@@ -636,10 +640,10 @@ function fileParts(
 	// Details that only class a failure leave the streamed preview to locate it.
 	const preview = details && !("errorKind" in details && details.errorKind) ? undefined : context.editDiffPreview;
 	const previewDiff = preview && !preview.error ? preview.diff : undefined;
-	const diffText = isError ? undefined : details?.diff || previewDiff;
+	const diffText = failed ? undefined : details?.diff || previewDiff;
 	const line =
 		(preview && !preview.error ? preview.firstChangedLine : undefined) ||
-		(details && !isError ? details.firstChangedLine : undefined);
+		(details && !failed ? details.firstChangedLine : undefined);
 	const shown = shownPath(detailPath ?? rawPath);
 	const diagnostics = details?.diagnostics as FileDiagnostics | undefined;
 	// The head shows the argument paths but links the files the edit resolved
@@ -652,7 +656,7 @@ function fileParts(
 	const checkoutNotice = details?.checkoutNotice && sanitizeText(details.checkoutNotice);
 	if (checkoutNotice) body.push(<NoteText message={checkoutNotice} />);
 	let errorText = "";
-	if (isError) {
+	if (failed) {
 		const display = details && "displayErrorText" in details ? details.displayErrorText : undefined;
 		errorText =
 			display || (details && "errorText" in details ? details.errorText : "") || resultText(result as ToolResult);
@@ -661,6 +665,7 @@ function fileParts(
 	else if (preview?.error) body.push(<ErrorText message={preview.error} />);
 	else if (details && op !== "delete" && op !== "create" && !rename)
 		body.push(<NoteText message={`No changes were made${shown ? ` to ${shown}` : ""}.`} />);
+	if (rejected) body.push(<ErrorText message={rejected} />);
 	if (diagnostics) body.push(<DiagnosticsSection diagnostics={diagnostics} />);
 	const stats = diffText ? diffStats(diffText) : { added: 0, removed: 0 };
 
@@ -685,8 +690,8 @@ function fileParts(
 	} else {
 		const parts: EditBodyPart[] = [];
 		if (checkoutNotice) parts.push({ k: "note", text: checkoutNotice });
-		const headerDiff = isError ? undefined : details?.diff || previewDiff;
-		if (isError) {
+		const headerDiff = failed ? undefined : details?.diff || previewDiff;
+		if (failed) {
 			if (errorText) parts.push({ k: "error", text: errorText });
 		} else if (details?.diff) parts.push({ k: "diff", diff: details.diff, path: rawPath });
 		else if (details) {
@@ -698,6 +703,7 @@ function fileParts(
 			if (preview.error) parts.push({ k: "error", text: preview.error });
 			else if (preview.diff) parts.push({ k: "diff", diff: preview.diff, path: rawPath });
 		}
+		if (rejected) parts.push({ k: "error", text: rejected });
 		if (diagnostics) parts.push({ k: "diagnostics", diagnostics });
 		card = {
 			kind: "card",
@@ -718,7 +724,7 @@ function fileParts(
 			line,
 			rename: rename === undefined ? undefined : sanitizeText(rename),
 			href: fileHref(detailPath),
-			committed: !isError && details?.diff !== undefined,
+			committed: !failed && details?.diff !== undefined,
 			...stats,
 		},
 		isError,
@@ -742,8 +748,10 @@ function resultView(
 		let added = 0;
 		let removed = 0;
 		const cards: EditCard[] = [];
+		let failed = false;
 		const body: JSXNode[] = perFile.map(file => {
 			const parts = fileParts({ content: [], details: file, isError: file.isError }, state, context);
+			failed ||= parts.isError;
 			if (parts.head.committed) {
 				added += parts.head.added;
 				removed += parts.head.removed;
@@ -769,11 +777,11 @@ function resultView(
 				files: Math.max(totalFiles, perFile.length),
 				added,
 				removed,
-				committed: perFile.some(file => !file.isError && file.diff !== undefined),
+				committed: perFile.some(file => (file.rejected !== undefined || !file.isError) && file.diff !== undefined),
 				diagnostics: perFile.map(file => file.diagnostics as FileDiagnostics | undefined),
 			}),
 			body,
-			tone: perFile.some(file => file.isError) ? "error" : undefined,
+			tone: failed ? "error" : undefined,
 			// Stacked cards: the transcript sets them off by no margin rows.
 			term: { look: "edit", spinning: false, margin: false, edit: { cards, pending: remaining } satisfies EditTerm },
 		};

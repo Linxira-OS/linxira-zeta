@@ -42,12 +42,13 @@ import { notifyProviderResponse } from "../utils/provider-response";
 import { appendRetryAfterHint } from "../utils/retry-after";
 import { waitForRetry } from "../utils/retry-wait";
 import { normalizeSchemaForGoogle, toolWireSchema } from "../utils/schema";
-import { parseToolCallArguments } from "../utils/tool-call-arguments";
 import {
 	type GoogleSharedStreamOptions,
 	isValidThoughtSignature,
+	malformedGoogleFunctionCallMessage,
 	mapGoogleUsage,
 	nextToolCallId,
+	parseGoogleFunctionCallArguments,
 	pushBlockEndEvent,
 	SKIP_THOUGHT_SIGNATURE,
 	startTextOrThinkingBlock,
@@ -560,13 +561,20 @@ class InteractionStepFolder {
 	readonly #output: AssistantMessage;
 	readonly #stream: AssistantMessageEventStream;
 	readonly #onProgress: () => void;
+	readonly #provider: string;
 	readonly #open = new Map<number, OpenStep>();
 	#completedStatus: string | undefined;
 
-	constructor(output: AssistantMessage, stream: AssistantMessageEventStream, onProgress: () => void) {
+	constructor(
+		output: AssistantMessage,
+		stream: AssistantMessageEventStream,
+		onProgress: () => void,
+		provider: string,
+	) {
 		this.#output = output;
 		this.#stream = stream;
 		this.#onProgress = onProgress;
+		this.#provider = provider;
 	}
 
 	/** The final `interaction.status`, once `interaction.completed` arrived. */
@@ -742,8 +750,15 @@ class InteractionStepFolder {
 		this.#open.delete(index);
 		if (open.kind === "call") {
 			const toolCall = open.block;
-			toolCall.arguments = parseToolCallArguments(toolCall[kStreamingPartialJson]);
+			const parsed = parseGoogleFunctionCallArguments(toolCall[kStreamingPartialJson]);
+			toolCall.arguments = parsed.arguments;
 			clearStreamingPartialJson(toolCall);
+			if (parsed.parseError) {
+				throw new AIError.ProviderResponseError(
+					malformedGoogleFunctionCallMessage(toolCall.name, parsed.parseError),
+					{ provider: this.#provider, kind: "output" },
+				);
+			}
 			this.#stream.push({ type: "toolcall_end", contentIndex: open.contentIndex, toolCall, partial: this.#output });
 			return;
 		}
@@ -848,9 +863,14 @@ const streamGoogleInteractionsOnce = (
 			const sseObserver: SseEventObserver | undefined = onSseEvent
 				? event => onSseEvent({ event: event.event, data: event.data, raw: [...event.raw] }, model)
 				: undefined;
-			const folder = new InteractionStepFolder(output, stream, () => {
-				firstTokenTime ??= performance.now();
-			});
+			const folder = new InteractionStepFolder(
+				output,
+				stream,
+				() => {
+					firstTokenTime ??= performance.now();
+				},
+				model.provider,
+			);
 			for await (const event of readSseJson<InteractionEvent>(response.body, options.signal, sseObserver)) {
 				folder.handle(event, model);
 			}

@@ -1435,6 +1435,8 @@ export interface GoogleCompat {
 	base64SkipThoughtSignature?: boolean;
 	/** Whether multimodal (non-text) functionResponse parts are accepted (Gemini 3+). */
 	multimodalFunctionResponse?: boolean;
+	/** Drop replayed tool calls whose arguments could not be parsed, along with their paired results. */
+	dropUnparsedToolCalls?: boolean;
 	/** Stream-watchdog first-event timeout in ms; 0 disables it. */
 	streamFirstEventTimeoutMs?: number;
 	/** Stream-watchdog idle-timeout floor in ms. */

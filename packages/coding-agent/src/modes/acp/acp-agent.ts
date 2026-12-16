@@ -419,6 +419,7 @@ type ManagedSessionRecord = {
 	pendingCompactionNotifications: AcpCompactionNotification[] | undefined;
 	closedError: RequestError | undefined;
 	promptEventHandlers: Set<Promise<void>>;
+	promptEndHandlers: Set<Promise<void>>;
 	extensionUserMessageTasks: Set<Promise<void>>;
 };
 
@@ -430,6 +431,10 @@ type ReplayableMessage = {
 	toolName?: string;
 	details?: unknown;
 	isError?: boolean;
+	synthetic?: boolean;
+	attribution?: string;
+	display?: boolean;
+	customType?: string;
 };
 
 type ReplayableToolItem = {
@@ -1453,9 +1458,10 @@ export class AcpAgent implements Agent {
 		const handling = this.#handlePromptEvent(record, event).catch((error: unknown) => {
 			logger.warn("ACP prompt event handler failed", { error });
 		});
-		record.promptEventHandlers.add(handling);
+		const handlers = event.type === "agent_end" ? record.promptEndHandlers : record.promptEventHandlers;
+		handlers.add(handling);
 		void handling.finally(() => {
-			record.promptEventHandlers.delete(handling);
+			handlers.delete(handling);
 		});
 	}
 
@@ -1696,14 +1702,42 @@ export class AcpAgent implements Agent {
 		}
 		promptTurn.cancelRequested = true;
 		promptTurn.abortController.abort();
+		// Update handlers accepted before unsubscribe keep the right to finish
+		// delivering, bounded by the cleanup timeout like the abort barrier.
+		const acceptedHandlers = [...record.promptEventHandlers, ...record.promptEndHandlers];
 		promptTurn.unsubscribe?.();
 		const cleanup = this.#runCancelCleanup(record, promptTurn);
 		promptTurn.cleanup = cleanup;
+		if (acceptedHandlers.length === 0) {
+			this.#finishPrompt(record, {
+				stopReason: "cancelled",
+				usage: this.#buildTurnUsage(promptTurn.usageBaseline, record.session.sessionManager.getUsageStatistics()),
+			});
+		} else {
+			void this.#finishCancelledPrompt(record, promptTurn, acceptedHandlers).catch((error: unknown) => {
+				logger.warn("ACP cancelled prompt settlement failed", { error });
+			});
+		}
+		return cleanup;
+	}
+
+	async #finishCancelledPrompt(
+		record: ManagedSessionRecord,
+		promptTurn: PromptTurnState,
+		acceptedHandlers: readonly Promise<void>[],
+	): Promise<void> {
+		const { promise: timeout, resolve } = Promise.withResolvers<void>();
+		const timer = setTimeout(resolve, this.#cancelCleanupTimeoutMs);
+		try {
+			await Promise.race([Promise.allSettled(acceptedHandlers), timeout]);
+		} finally {
+			clearTimeout(timer);
+		}
+		if (promptTurn.settled) return;
 		this.#finishPrompt(record, {
 			stopReason: "cancelled",
 			usage: this.#buildTurnUsage(promptTurn.usageBaseline, record.session.sessionManager.getUsageStatistics()),
 		});
-		return cleanup;
 	}
 
 	async #runCancelCleanup(record: ManagedSessionRecord, promptTurn: PromptTurnState): Promise<void> {
@@ -2117,6 +2151,7 @@ export class AcpAgent implements Agent {
 			extensionsConfigured: false,
 			closedError: undefined,
 			promptEventHandlers: new Set(),
+			promptEndHandlers: new Set(),
 			pendingPromptDispatches: [],
 			extensionUserMessageTasks: new Set(),
 			lifetimeUnsubscribe: undefined,
@@ -2286,6 +2321,9 @@ export class AcpAgent implements Agent {
 			await this.#flushUnreportedTurnError(record, event);
 			await this.#emitEndOfTurnUpdates(record);
 			await this.#waitForAcpPromptIdle(record, promptTurn);
+			// Every earlier event handler's session updates must reach the
+			// client before the prompt response (including a follow-up turn's).
+			await this.#waitForPromptEventHandlers(record);
 			// A follow-up turn's `agent_end` handler can settle the prompt first; this
 			// handler must not then reset or settle the next prompt's state.
 			if (promptTurn.settled) return;
@@ -3160,12 +3198,16 @@ export class AcpAgent implements Agent {
 		if (message.role === "assistant") {
 			return this.#replayAssistantMessage(sessionId, message, cwd, replayedToolCallIds, replayedToolCallArgs);
 		}
+		// Internal reminders (date/cwd, retry redirects, todo/plan nudges and
+		// hidden custom notices) are model context, never client-visible turns.
 		if (
-			message.role === "user" ||
 			message.role === "developer" ||
-			message.role === "custom" ||
-			message.role === "hookMessage"
+			((message.role === "user" || message.role === "custom" || message.role === "hookMessage") &&
+				(message.synthetic === true || message.attribution === "agent" || message.display === false))
 		) {
+			return [];
+		}
+		if (message.role === "user" || message.role === "custom" || message.role === "hookMessage") {
 			return this.#wrapReplayContent(
 				sessionId,
 				this.#extractReplayContent(message.content, undefined),

@@ -2103,6 +2103,7 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails> {
 				try {
 					entry = await fetchReadUrl(this.session, { path: parsedUrlTarget.path, raw: urlRaw }, signal, {
 						ensureArtifact: true,
+						originalPath: readPath,
 					});
 				} catch (error) {
 					if (error instanceof ToolAbortError || signal?.aborted) throw error;
@@ -2122,7 +2123,7 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails> {
 				}
 				return selected();
 			}
-			return executeReadUrl(this.session, { path: parsedUrlTarget.path, raw: urlRaw }, signal);
+			return executeReadUrl(this.session, { path: parsedUrlTarget.path, raw: urlRaw }, signal, readPath);
 		}
 
 		// Handle native OMP URLs and custom-scheme resources advertised by MCP servers.

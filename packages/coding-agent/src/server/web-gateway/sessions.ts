@@ -29,6 +29,7 @@ import { parseSessionContent } from "../../session/session-loader";
 import { SessionManager } from "../../session/session-manager";
 import { BLOB_EXTERNALIZE_THRESHOLD } from "../../session/session-persistence";
 import { deleteSessionFiles } from "../../session/session-delete";
+import { FileSessionStorage } from "../../session/session-storage";
 import { serializeTitleSlot } from "../../session/session-title-slot";
 import { getRpcSession } from "./agents";
 import { invalidateProjectCache, type ProjectInfo, resolveProject } from "./projects";
@@ -231,8 +232,10 @@ async function loadAllSessions(): Promise<SessionInfo[]> {
 		}),
 	);
 
+	const ownership = new FileSessionStorage();
 	return runtimeSessions.map(s => {
 		cacheSessionPath(s.id, s.path);
+		const ownedExternally = ownership.isSessionOwnedElsewhere(s.path);
 		const project = s.cwd ? projectByCwd.get(s.cwd) : undefined;
 		const botEntry = botByPath.get(sessionPathKey(s.path));
 		const tag = botEntry?.tag;
@@ -275,6 +278,7 @@ async function loadAllSessions(): Promise<SessionInfo[]> {
 			...(s.runClient ? { runClient: s.runClient } : {}),
 			...(s.taskSummary ? { taskSummary: s.taskSummary } : {}),
 			...(s.cwd && isTempCwd(s.cwd) ? { temp: true } : {}),
+			...(ownedExternally ? { ownedExternally: true } : {}),
 		} satisfies SessionInfo;
 	});
 }
@@ -1009,6 +1013,15 @@ export async function handleDeleteSession(sessionId: string): Promise<Response> 
 		const filePath = await resolveSessionPath(sessionId);
 		if (!filePath) {
 			return json({ error: "Session not found" }, 404);
+		}
+		if (new FileSessionStorage().isSessionOwnedElsewhere(filePath)) {
+			return json(
+				{
+					code: "session-owned-elsewhere",
+					error: `Session ${sessionId} is owned by another live Zeta process; close it there before deleting.`,
+				},
+				409,
+			);
 		}
 
 		const sessionCwd = readSessionHeader(filePath)?.cwd;

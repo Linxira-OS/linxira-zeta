@@ -8,7 +8,7 @@ import type {
 	AgentToolUpdateCallback,
 	ToolApprovalDecision,
 } from "@linxiraos/pi-agent-core";
-import { isEnoent, isFsError, logger, prompt, ptree, untilAborted } from "@linxiraos/pi-utils";
+import { isEnoent, isFsError, logger, prompt, ptree, clearWhichCache, untilAborted } from "@linxiraos/pi-utils";
 import lspDescription from "../prompts/tools/lsp.md" with { type: "text" };
 import type { ToolSession } from "../tools";
 import { truncateForPrompt } from "../tools/approval";
@@ -1340,6 +1340,7 @@ export class LspTool implements AgentTool<typeof lspSchema, LspToolDetails, Them
 			// otherwise `getConfig` returns the first observation for the rest of
 			// the process lifetime (#3546).
 			configCache.delete(this.session.cwd);
+			clearWhichCache();
 			const refreshedConfig = getConfig(this.session.cwd);
 			reconcileIdleChecker();
 			const servers = getLspServers(refreshedConfig);

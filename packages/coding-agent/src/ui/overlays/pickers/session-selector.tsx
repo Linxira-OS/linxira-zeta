@@ -63,8 +63,11 @@ export interface SessionSelectorProps {
 	onCancel(): void;
 	onExit?(): void;
 	onDelete?(session: SessionSelectorEntry): Promise<boolean>;
+	onStop?(session: SessionSelectorEntry): Promise<void | boolean> | void | boolean;
 	onRename?(session: SessionSelectorEntry, title: string): Promise<string | undefined>;
 	onSetPinned?(session: SessionSelectorEntry, pinned: boolean): Promise<void>;
+	/** Re-list the visible scope while the picker stays open (live running status). */
+	loadLive?(scope: "folder" | "all"): Promise<readonly SessionSelectorEntry[]>;
 	/** Every project's sessions (Tab); absent: no scope switch. */
 	loadAllSessions?(): Promise<SessionListing>;
 	/** The complete folder listing replacing the preliminary `sessions` once it settles. */
@@ -115,6 +118,8 @@ interface DeleteRequest {
 	readonly label: string;
 }
 
+const SPINNER_FRAMES = ["◐", "◓", "◑", "◒"] as const;
+
 function statusTone(status: SessionSelectorStatus | undefined): TspTone | undefined {
 	switch (status) {
 		case "complete":
@@ -126,12 +131,14 @@ function statusTone(status: SessionSelectorStatus | undefined): TspTone | undefi
 			return "error";
 		case "pending":
 			return "pending";
+		case "running":
+			return "success";
 		default:
 			return undefined;
 	}
 }
 
-function statusSpan(status: SessionSelectorStatus | undefined): TspSpan | undefined {
+function statusSpan(status: SessionSelectorStatus | undefined, frame = 0): TspSpan | undefined {
 	switch (status) {
 		case "complete":
 			return { t: M.ssStatusDone, s: "success" };
@@ -143,6 +150,11 @@ function statusSpan(status: SessionSelectorStatus | undefined): TspSpan | undefi
 			return { t: M.ssStatusError, s: "error" };
 		case "pending":
 			return { t: M.ssStatusPending, s: "accent" };
+		case "running":
+			return {
+				t: `${SPINNER_FRAMES[Math.abs(frame) % SPINNER_FRAMES.length]} ${M.ssStatusRunning}`,
+				s: "success",
+			};
 		default:
 			return undefined;
 	}
@@ -204,6 +216,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	const deleteAnswer = signal<"yes" | "no">("yes");
 	const rename = signal<{ session: SessionSelectorEntry; line: LineState } | undefined>(undefined);
 	const search = signal<LineState>({ text: "", cursor: 0 });
+	const spinFrame = signal(0);
 	const folderSessions = signal<readonly SessionSelectorEntry[]>(props.sessions);
 	const expandedProjects = signal<ReadonlySet<string>>(new Set());
 	const projectKeys = new Map<string, string>();
@@ -294,6 +307,44 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		const matches = rankSessionSearchMatches([...list], search().text, historyIds);
 		return (scope() === "all" ? matches : pinnedFirst(matches)).map(session => ({ id: session.path, session }));
 	});
+	/** Live-refresh the rows while the overlay is open so running status updates. */
+	let liveRefreshing = false;
+	const refreshLive = async (): Promise<void> => {
+		const load = props.loadLive;
+		if (!load || liveRefreshing || !alive) return;
+		const requested = scope();
+		liveRefreshing = true;
+		try {
+			const next = await load(requested);
+			if (!alive) return;
+			if (requested === "folder") folderSessions.set(next);
+			else global.set(next);
+		} catch {
+			// Keep the last good listing if a live poll fails transiently.
+		} finally {
+			liveRefreshing = false;
+		}
+	};
+	let liveTimer: Timer | undefined;
+	if (props.loadLive) {
+		liveTimer = setInterval(() => {
+			void refreshLive();
+		}, 1000);
+		(liveTimer as { unref?: () => void }).unref?.();
+		onCleanup(() => clearInterval(liveTimer));
+	}
+	let spinTimer: Timer | undefined;
+	if (props.loadLive || props.sessions.some(session => session.status === "running")) {
+		spinTimer = setInterval(() => {
+			if (!alive) return;
+			if (visible().some(row => "session" in row && row.session.status === "running")) {
+				spinFrame.set((spinFrame() + 1) % SPINNER_FRAMES.length);
+			}
+		}, 120);
+		(spinTimer as { unref?: () => void }).unref?.();
+		onCleanup(() => clearInterval(spinTimer));
+	}
+
 	/** Look the query up in prompt history once typing pauses. */
 	const scheduleHistory = (query: string): void => {
 		clearTimeout(historyTimer);
@@ -430,6 +481,21 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			message.set({ kind: "error", text: `Error: ${err instanceof Error ? err.message : String(err)}` });
 			errorOpen.set(true);
 		});
+	let stopping = false;
+	const stopSelected = async (): Promise<void> => {
+		const session = selected();
+		if (!session || session.status !== "running" || !props.onStop || stopping) return;
+		stopping = true;
+		try {
+			const result = await props.onStop(session);
+			if (result === false) return;
+			await refreshLive();
+		} catch (err) {
+			showError(err);
+		} finally {
+			stopping = false;
+		}
+	};
 	const requestRename = (): void => {
 		const session = selected();
 		if (!session || !props.onRename || confirmDelete() || rename()) return;
@@ -545,6 +611,10 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			requestProjectDelete();
 			return true;
 		}
+		if (key.text === "S" && search().text.length === 0 && selected()?.status === "running" && props.onStop) {
+			void stopSelected();
+			return true;
+		}
 		if (keybindings.matches(key, "app.session.pin")) {
 			void setPinned(true);
 			return true;
@@ -609,6 +679,11 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 					title: M.ssForkedFromFmt.replace("%s", parentLabel(session.parentSessionPath)),
 				});
 			if (session.path === props.currentSessionPath) badges.push({ text: M.resumeCurrentLabel, tone: "accent" });
+			if (session.status === "running")
+				badges.push({
+					text: `${SPINNER_FRAMES[spinFrame() % SPINNER_FRAMES.length]} ${M.ssStatusRunning}`,
+					tone: "success",
+				});
 			const when = pickerDate(session.modified.getTime());
 			const detailSpans: TspSpan[] = [];
 			if (session.model) detailSpans.push({ t: session.model, s: "dim" });
@@ -688,6 +763,9 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		const out = [pickerAction("resume", more ? row.label : M.ssResumeAction, confirmKbd(), { primary: true })];
 		const session = selected();
 		const [deleteKey] = getKeybindings().keysFor("app.session.delete");
+		if (!more && session?.status === "running" && props.onStop) {
+			out.push(pickerAction("stop", M.ssStopAction, "S"));
+		}
 		if (!more && props.onDelete && deleteKey) {
 			out.push(pickerAction("delete", M.resumeDeletePermanent, kbdOf(deleteKey)));
 			out.push(pickerAction("delete-project", M.ssDeleteProject, "D"));
@@ -723,7 +801,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		// The complete listing replaces the preliminary entries (it adds their folder, status and text).
 		const session = all().find(entry => entry.path === rested.path) ?? rested;
 		const shown = titles().has(session.path) ? { ...session, title: titles().get(session.path) } : session;
-		const status = statusSpan(shown.status);
+		const status = statusSpan(shown.status, spinFrame());
 		const facts: { k: TspSpan[]; v: string | TspSpan[] }[] = [];
 		const previewMode: TspSpan[] = [{ t: sessionModeLabel(shown.mode), s: sessionModeTone(shown.mode) }];
 		const previewModeDetail = sessionModeDetailLabel(shown.modeDetail);
@@ -775,6 +853,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		const parts: string[] = [];
 		const deleteKeys = props.onDelete ? keybindings.keysFor("app.session.delete") : [];
 		if (deleteKeys.length > 0) parts.push(`${formatKeyHints(deleteKeys)} ${M.ssDeleteAction}`);
+		if (selected()?.status === "running" && props.onStop) parts.push(`${formatKeyHint("S")} ${M.ssStopAction}`);
 		if (props.onDelete) parts.push(`${formatKeyHint("D")} ${M.ssDeleteProject}`);
 		if (props.onRename) parts.push(`${formatKeyHint("f2")} ${M.ssRename}`);
 		if (props.onSetPinned) {
@@ -812,6 +891,8 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 					current: session.path === props.currentSessionPath,
 					pinned: pins().has(session.id),
 					status: session.status,
+					statusGlyph:
+						session.status === "running" ? SPINNER_FRAMES[spinFrame() % SPINNER_FRAMES.length] : undefined,
 					mode: session.mode ?? "normal",
 					...(session.modeDetail ? { modeDetail: session.modeDetail } : {}),
 					...(session.model ? { model: session.model } : {}),
@@ -858,6 +939,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			else props.onCancel();
 		} else if (choice || rename()) return;
 		else if (act === "resume") resume();
+		else if (act === "stop") void stopSelected();
 		else if (act === "delete") requestDelete();
 		else if (act === "delete-project") requestProjectDelete();
 		else if (act === "rename") requestRename();

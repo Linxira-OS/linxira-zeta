@@ -20,9 +20,14 @@ export interface SessionWorkspace {
 	directories: string[];
 }
 
+/** Turn shell/Finder-escaped spaces and punctuation (`/tmp/My\ Folder`) back into path text. */
+export function unescapeShellPath(directory: string): string {
+	return directory.replace(/\\([ \\()[\]{}'"&;!$`])/g, "$1");
+}
+
 /** Expand a leading `~`/`~/` and resolve to an absolute path (relative input resolves against `base`). */
 export function normalizeWorkspaceDirectory(directory: string, base?: string): string {
-	let expanded = directory;
+	let expanded = unescapeShellPath(directory);
 	if (expanded === "~") {
 		expanded = os.homedir();
 	} else if (expanded.startsWith("~/") || expanded.startsWith(`~${path.sep}`)) {

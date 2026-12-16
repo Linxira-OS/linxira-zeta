@@ -23,6 +23,7 @@ import {
 import type { SessionWorktree } from "../worktree/backend";
 import { formatShakeSummary, type ShakeMode } from "../session/shake-types";
 import { resolveShellDirectory, resolveToCwd, stripOuterDoubleQuotes } from "../tools/path-utils";
+import { unescapeShellPath } from "../session/session-workspace";
 import { commandConsumed, usage } from "./helpers/parse";
 import { handleSshAcp } from "./helpers/ssh";
 import type {
@@ -897,7 +898,7 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 		handle: async (command, runtime) => {
 			if (runtime.session.isStreaming) return usage("Cannot add a directory while streaming.", runtime);
 			if (!command.args) return usage(formatWorkspaceDirectories(runtime, "Usage: /add-dir <path>"), runtime);
-			const resolved = resolveToCwd(command.args, runtime.cwd);
+			const resolved = resolveToCwd(unescapeShellPath(command.args), runtime.cwd);
 			try {
 				const stat = await fs.stat(resolved);
 				if (!stat.isDirectory()) return usage(`Not a directory: ${resolved}`, runtime);
@@ -929,7 +930,7 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 		handle: async (command, runtime) => {
 			if (runtime.session.isStreaming) return usage("Cannot remove a directory while streaming.", runtime);
 			if (!command.args) return usage("Usage: /remove-dir <path>", runtime);
-			const resolved = resolveToCwd(command.args, runtime.cwd);
+			const resolved = resolveToCwd(unescapeShellPath(command.args), runtime.cwd);
 			if (resolved === path.resolve(runtime.cwd)) {
 				return usage("Cannot remove the working directory; use /move to change it.", runtime);
 			}

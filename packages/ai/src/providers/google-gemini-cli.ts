@@ -43,6 +43,7 @@ import { StreamMarkupHealing, type StreamMarkupHealingEvent } from "../utils/str
 import { prepareAnthropicImageContext } from "./anthropic-images";
 import forcedToolDirective from "./google-antigravity-forced-tool.md" with { type: "text" };
 import type { Content, FunctionCallingConfigMode, ThinkingConfig } from "./google-shared";
+import type { Part } from "./google-types";
 import {
 	convertMessages,
 	convertTools,
@@ -54,11 +55,13 @@ import {
 	type GoogleThinkingLevel,
 	hasMeaningfulGoogleContent,
 	isThinkingPart,
+	malformedGoogleFunctionCallMessage,
 	MAX_EMPTY_STREAM_RETRIES,
 	mapGoogleUsage,
 	mapStopReasonString,
 	mapToolChoice,
 	nextToolCallId,
+	parseGoogleFunctionCallArguments,
 	pushToolCallEvents,
 	retainThoughtSignature,
 } from "./google-shared";
@@ -466,12 +469,13 @@ interface CloudCodeAssistResponseChunk {
 					thoughtSignature?: string;
 					functionCall?: {
 						name: string;
-						args: Record<string, unknown>;
+						args: unknown;
 						id?: string;
 					};
 				}>;
 			};
 			finishReason?: string;
+			finishMessage?: string;
 		}>;
 		usageMetadata?: {
 			promptTokenCount?: number;
@@ -821,6 +825,7 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 						abortSignal: options?.signal,
 					},
 				);
+				let malformedToolCallReason: string | undefined;
 				for await (const chunk of chunks) {
 					if (chunk.error) {
 						const detail =
@@ -856,7 +861,7 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 							if (isThinkingPart(part)) {
 								if (text || signatureOnly) {
 									settleVisibleText();
-									textBlocks.push(part);
+									textBlocks.push(part as Part);
 								}
 							} else if (text) {
 								if (isBuffering) {
@@ -897,11 +902,19 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 									!providedId || output.content.some(b => b.type === "toolCall" && b.id === providedId);
 								const toolCallId = needsNewId ? nextToolCallId(part.functionCall.name || "tool") : providedId;
 
+								const parsedArgs = parseGoogleFunctionCallArguments(part.functionCall.args);
+								if (parsedArgs.parseError) {
+									malformedToolCallReason ??= malformedGoogleFunctionCallMessage(
+										part.functionCall.name || "",
+										parsedArgs.parseError,
+									);
+								}
+
 								const toolCall: ToolCall = {
 									type: "toolCall",
 									id: toolCallId,
 									name: part.functionCall.name || "",
-									arguments: (part.functionCall.args ?? {}) as Record<string, unknown>,
+									arguments: parsedArgs.arguments,
 									...(part.thoughtSignature && { thoughtSignature: part.thoughtSignature }),
 								};
 
@@ -915,15 +928,28 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 					if (candidate?.finishReason) {
 						sawFinishReason = true;
 						const mapped = mapStopReasonString(candidate.finishReason);
+						const finishMessage =
+							typeof candidate.finishMessage === "string" ? candidate.finishMessage.trim() : undefined;
 						// Only let a trailing tool call upgrade benign finishes; error finishes
 						// (SAFETY, MALFORMED_FUNCTION_CALL, ...) must surface even with tool calls present.
-						if ((mapped === "stop" || mapped === "length") && output.content.some(b => b.type === "toolCall")) {
+						if (mapped === "error") {
+							output.stopReason = "error";
+							const details = [finishMessage, malformedToolCallReason].filter((detail): detail is string =>
+								Boolean(detail),
+							);
+							output.errorMessage = `Generation failed with finish reason: ${candidate.finishReason}${details.length > 0 ? `: ${details.join("; ")}` : ""}`;
+						} else if (malformedToolCallReason) {
+							output.stopReason = "error";
+							output.errorMessage = finishMessage
+								? `${malformedToolCallReason} (${finishMessage})`
+								: malformedToolCallReason;
+						} else if (
+							(mapped === "stop" || mapped === "length") &&
+							output.content.some(b => b.type === "toolCall")
+						) {
 							output.stopReason = "toolUse";
 						} else {
 							output.stopReason = mapped;
-							if (mapped === "error") {
-								output.errorMessage = `Generation failed with finish reason: ${candidate.finishReason}`;
-							}
 						}
 					}
 
@@ -935,6 +961,10 @@ export const streamGoogleGeminiCli: StreamFunction<"google-gemini-cli"> = (
 
 				settleVisibleText();
 				textBlocks.close();
+				if (malformedToolCallReason && output.stopReason !== "error") {
+					output.stopReason = "error";
+					output.errorMessage = malformedToolCallReason;
+				}
 
 				return {
 					meaningful: hasMeaningfulGoogleContent(output),

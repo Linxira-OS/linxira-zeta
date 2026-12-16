@@ -958,7 +958,7 @@
    }
   },
   {
-   "name": "accepts a small fragment typo only when the fuzzy tuple is unique",
+   "name": "never fuzzy-matches a misspelled identifier",
    "files": {
     "a.ts": "const result = calculateValue(input);\nreport(result);\n"
    },
@@ -967,8 +967,9 @@
    },
    "expect": {
     "files": {
-     "a.ts": "const result = calculateFast(input);\nreport(result);\n"
-    }
+     "a.ts": "const result = calculateValue(input);\nreport(result);\n"
+    },
+    "error": "did not match a.ts"
    }
   },
   {

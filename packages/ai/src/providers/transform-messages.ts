@@ -23,6 +23,7 @@ import {
 	type SyntheticUserCarrier,
 } from "../utils/block-symbols";
 import { dropReasoningDetailsEnvelopes } from "../utils/reasoning-source";
+import { isUnparsedToolCallArguments } from "../utils/tool-call-arguments";
 
 const enum ToolCallStatus {
 	/** A tool result has already been emitted for this tool call; later duplicates must be skipped. */
@@ -391,8 +392,35 @@ function isMalformedToolCallId(id: string | undefined): boolean {
 	return !id || id.trim().length === 0;
 }
 
-function isMalformedToolCall(block: { id: string; name: string }, allowedName: RegExp, maxLength: number): boolean {
-	return isMalformedToolCallId(block.id) || isMalformedToolCallName(block.name, allowedName, maxLength);
+/**
+ * Whether an unparsed tool call's diagnostic arguments must be omitted from a
+ * replay. Gemini rejects or loops on conversations carrying a functionCall
+ * whose arguments could not be parsed, and its corrective-retry reminder makes
+ * the failed attempt unnecessary history; other providers keep the diagnostic
+ * paired with its result so an executed repair stays correlated.
+ */
+function dropsUnparsedToolCalls(model: Model | undefined): boolean {
+	if (!model) return false;
+	if (model.api === "google-interactions" || model.api === "google-gemini-cli") return true;
+	const compat = model.compat as unknown;
+	return (
+		typeof compat === "object" &&
+		compat !== null &&
+		(compat as { dropUnparsedToolCalls?: unknown }).dropUnparsedToolCalls === true
+	);
+}
+
+function isMalformedToolCall(
+	block: { id: string; name: string; arguments?: unknown },
+	allowedName: RegExp,
+	maxLength: number,
+	dropUnparsed = false,
+): boolean {
+	return (
+		isMalformedToolCallId(block.id) ||
+		isMalformedToolCallName(block.name, allowedName, maxLength) ||
+		(dropUnparsed && isUnparsedToolCallArguments(block.arguments))
+	);
 }
 
 /**
@@ -421,12 +449,13 @@ function isMalformedToolCall(block: { id: string; name: string }, allowedName: R
  */
 function sanitizeMalformedToolCalls(messages: Message[], model: Model): Message[] {
 	const { allowedName, maxLength } = toolCallNameLimits(model);
+	const dropUnparsed = dropsUnparsedToolCalls(model);
 	// Fast path: skip the rewrite entirely when nothing is malformed.
 	let hasMalformed = false;
 	outer: for (const msg of messages) {
 		if (msg.role !== "assistant") continue;
 		for (const block of msg.content) {
-			if (block.type === "toolCall" && isMalformedToolCall(block, allowedName, maxLength)) {
+			if (block.type === "toolCall" && isMalformedToolCall(block, allowedName, maxLength, dropUnparsed)) {
 				hasMalformed = true;
 				break outer;
 			}
@@ -452,7 +481,7 @@ function sanitizeMalformedToolCalls(messages: Message[], model: Model): Message[
 			const filtered: AssistantMessage["content"] = [];
 			for (const block of msg.content) {
 				if (block.type === "toolCall") {
-					const malformed = isMalformedToolCall(block, allowedName, maxLength);
+					const malformed = isMalformedToolCall(block, allowedName, maxLength, dropUnparsed);
 					const queue = dropQueues.get(block.id);
 					if (queue) queue.push(malformed);
 					else dropQueues.set(block.id, [malformed]);
@@ -501,9 +530,10 @@ export function isSurvivingAssistant(msg: AssistantMessage, model?: Model): bool
 	const isTruncatedStop = msg.stopReason === "length" || msg.stopReason === "error" || msg.stopReason === "aborted";
 	if (msg.content.length === 0) return !isTruncatedStop;
 	const { allowedName, maxLength } = toolCallNameLimits(model);
+	const dropUnparsed = dropsUnparsedToolCalls(model);
 	return msg.content.some(block =>
 		block.type === "toolCall"
-			? !isMalformedToolCall(block, allowedName, maxLength)
+			? !isMalformedToolCall(block, allowedName, maxLength, dropUnparsed)
 			: !isTruncatedStop || block.type === "text",
 	);
 }

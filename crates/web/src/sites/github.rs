@@ -50,7 +50,25 @@ fn open(url: &Url, context: &Context) -> Option<Action> {
 			})
 		},
 		Some("tree") => tree(context, repo, parts.next(), join_path(parts)),
-		Some("commit") => commit::read(context, repo, parts.next()?),
+		Some("commit") => {
+			let raw = parts.next()?;
+			if let Some((reference, extension)) = raw.rsplit_once('.')
+				&& matches!(extension, "diff" | "patch")
+				&& !reference.is_empty()
+			{
+				let target = format!(
+					"https://github.com/{}/{}/commit/{reference}.{extension}",
+					repo.owner, repo.name
+				);
+				return fetch(Fetch::get(target), move |reply, _| {
+					let mut done = Done::new(reply.body_text()?, "github-commit-patch")
+						.note(format!("Fetched commit {extension}"));
+					done.truncated = reply.truncated;
+					done.finish()
+				});
+			}
+			commit::read(context, repo, raw)
+		},
 		Some(section @ ("issues" | "pull")) => {
 			let pull = section == "pull";
 			if let Some(raw) = parts.next() {
@@ -356,6 +374,27 @@ mod tests {
 				}
 			}),
 			None,
+		);
+	}
+
+	#[test]
+	fn a_commit_patch_returns_the_raw_patch() {
+		let done =
+			run("https://github.com/o/r/commit/abc123.patch", |request| match request.url.as_str() {
+				"https://github.com/o/r/commit/abc123.patch" => Fetched::text(
+					"text/plain",
+					"From abc123 Mon Sep 17 00:00:00 2001\nSubject: [PATCH] fix\n",
+				),
+				url => panic!("unexpected request: {url}"),
+			})
+			.unwrap();
+		assert_eq!(done.method, "github-commit-patch");
+		assert!(done.markdown.contains("Subject: [PATCH] fix"));
+		assert!(
+			done
+				.notes
+				.iter()
+				.any(|note| note.contains("Fetched commit patch"))
 		);
 	}
 

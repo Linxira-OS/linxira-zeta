@@ -1050,6 +1050,7 @@ function resolveGooglePolicy(
 		requiresSkipThoughtSignature: false,
 		requiresSkipThoughtSignatureOnFirstFunctionCall: false,
 		multimodalFunctionResponse: false,
+		dropUnparsedToolCalls: false,
 		stripImageInput: false,
 		// Unset means "no image contract": images go out as sent. Keys exist so
 		// a KDL rule or a user `compat` block can declare one.

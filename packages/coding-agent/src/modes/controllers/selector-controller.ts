@@ -2127,36 +2127,45 @@ export class SelectorController {
 			// its own (the previous standalone history, or a different backend's
 			// store). Show both: an empty backend picker must never hide local
 			// conversations that are still resumable.
-			const [backendListing, localListing, pinnedIds] = await Promise.all([
-				attached.client.listSessions(),
-				SessionManager.listAllForPicker(),
-				loadPinnedSessionIds(),
-			]);
-			const running = new Set(backendListing.runningSessionIds);
-			const backendSessions: SessionSelectorEntry[] = backendListing.sessions
-				.filter(info => !isAttachReplicaPath(info.path))
-				.filter(info => !info.tag || info.id === attached.sessionId)
-				.map(info => ({
-					path: `backend:${info.id}`,
-					id: info.id,
-					cwd: info.cwd,
-					// The gateway's branch is the one recorded when the session
-					// started; a worktree session falls back to its linked branch,
-					// exactly as attach target resolution does.
-					branch: info.branch ?? info.worktreeBranch,
-					title: info.name,
-					created: new Date(info.created ?? 0),
-					modified: new Date(info.modified ?? info.created ?? 0),
-					size: info.size ?? 0,
-					status: running.has(info.id) ? "running" : undefined,
-					...(info.model ? { model: info.model } : {}),
-					...(info.continuationCount ? { continuationCount: info.continuationCount } : {}),
-					parentSessionPath: info.parentSessionId ? `backend:${info.parentSessionId}` : undefined,
-					firstMessage: info.firstMessage ?? "",
-					allMessagesText: "",
-				}));
-			const localSessions = localListing.complete ? await localListing.complete : localListing.sessions;
-			const allSessions = mergeAttachSessions(backendSessions, localSessions.map(sessionInfoToSelectorEntry));
+			const loadAttachedSessions = async (): Promise<SessionSelectorEntry[]> => {
+				const [backendListing, localListing] = await Promise.all([
+					attached.client.listSessions(),
+					SessionManager.listAllForPicker(),
+				]);
+				const running = new Set(backendListing.runningSessionIds);
+				const backendSessions: SessionSelectorEntry[] = backendListing.sessions
+					.filter(info => !isAttachReplicaPath(info.path))
+					.filter(info => !info.tag || info.id === attached.sessionId)
+					.map(info => ({
+						path: `backend:${info.id}`,
+						id: info.id,
+						cwd: info.cwd,
+						// The gateway's branch is the one recorded when the session
+						// started; a worktree session falls back to its linked branch,
+						// exactly as attach target resolution does.
+						branch: info.branch ?? info.worktreeBranch,
+						title: info.name,
+						created: new Date(info.created ?? 0),
+						modified: new Date(info.modified ?? info.created ?? 0),
+						size: info.size ?? 0,
+						status: running.has(info.id) || info.ownedExternally ? "running" : undefined,
+						...(info.ownedExternally ? { ownedExternally: true } : {}),
+						...(info.model ? { model: info.model } : {}),
+						...(info.continuationCount ? { continuationCount: info.continuationCount } : {}),
+						parentSessionPath: info.parentSessionId ? `backend:${info.parentSessionId}` : undefined,
+						firstMessage: info.firstMessage ?? "",
+						allMessagesText: "",
+					}));
+				const localSessions = localListing.complete ? await localListing.complete : localListing.sessions;
+				const localEntries = localSessions.map(sessionInfoToSelectorEntry);
+				const leaseIds = localEntries.map(session => session.segmentId ?? session.id);
+				const held = new Set(probeSessionLeases(leaseIds).held);
+				const localStatus = localEntries.map(session =>
+					held.has(session.segmentId ?? session.id) ? { ...session, status: "running" as const } : session,
+				);
+				return mergeAttachSessions(backendSessions, localStatus);
+			};
+			const [allSessions, pinnedIds] = await Promise.all([loadAttachedSessions(), loadPinnedSessionIds()]);
 			sessions = allSessions.filter(session => sameResumePath(session.cwd, cwd));
 			const historyStorage = this.ctx.historyStorage;
 			const historyMatcher = historyStorage
@@ -2197,8 +2206,18 @@ export class SelectorController {
 						);
 					}
 				},
+				onStop: async session => {
+					if (!session.path.startsWith("backend:") || session.ownedExternally) {
+						throw new Error(M.ssStopUnavailable);
+					}
+					await attached.client.send(session.id, { type: "abort" });
+				},
 				projectName: path.basename(cwd),
-				loadAllSessions: async () => ({ sessions: allSessions }),
+				loadAllSessions: async () => ({ sessions: await loadAttachedSessions() }),
+				loadLive: async scope => {
+					const all = await loadAttachedSessions();
+					return scope === "all" ? all : all.filter(session => sameResumePath(session.cwd, cwd));
+				},
 				currentSessionPath: `backend:${attached.sessionId}`,
 				pinnedIds,
 				historyMatcher,
@@ -2244,15 +2263,46 @@ export class SelectorController {
 				loadPinnedSessionIds(),
 			]);
 			sessions = listing.sessions;
-			const leaseReport = probeSessionLeases(sessions.map(session => session.id));
+			const leaseReport = probeSessionLeases(sessions.map(session => session.segmentId ?? session.id));
 			const liveIds = new Set(leaseReport.held);
-			sessions = sessions.map(session => (liveIds.has(session.id) ? { ...session, status: "running" } : session));
+			sessions = sessions.map(session =>
+				liveIds.has(session.segmentId ?? session.id) ? { ...session, status: "running" } : session,
+			);
+			const refreshStandaloneSessions = async (
+				scope: "folder" | "all",
+			): Promise<readonly SessionSelectorEntry[]> => {
+				const refreshed =
+					scope === "all"
+						? await SessionManager.listAllForPicker()
+						: await SessionManager.listForPicker(
+								cwd,
+								workspacePath === undefined ? this.ctx.sessionManager.getSessionDir() : undefined,
+								undefined,
+								cfgSessionWorktreeScope.get(this.ctx.settings),
+								this.ctx.settings,
+							);
+				const rows = refreshed.complete ? await refreshed.complete : refreshed.sessions;
+				const entries = rows.map(sessionInfoToSelectorEntry);
+				const held = new Set(probeSessionLeases(entries.map(session => session.segmentId ?? session.id)).held);
+				return entries.map(session =>
+					held.has(session.segmentId ?? session.id) ? { ...session, status: "running" } : session,
+				);
+			};
 			const historyStorage = this.ctx.historyStorage;
 			const historyMatcher = historyStorage
 				? (query: string) => historyStorage.matchingSessionIds(query)
 				: undefined;
 			onSelectSession = session => this.handleResumeSession(session.path, { followContinuation: true });
 			selectorOptions = {
+				onStop: async session => {
+					const currentFile = this.ctx.sessionManager.getSessionFile?.();
+					if (currentFile && session.path === currentFile && this.ctx.session.isStreaming) {
+						await this.ctx.session.abort();
+						return;
+					}
+					throw new Error(M.ssStopUnavailable);
+				},
+				loadLive: refreshStandaloneSessions,
 				onDelete: async session => {
 					if (!(await this.#detachActiveSessionBeforeDeletion(session.path))) {
 						return false;

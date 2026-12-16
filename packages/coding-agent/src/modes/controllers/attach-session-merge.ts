@@ -7,6 +7,7 @@ export function sessionInfoToSelectorEntry(info: SessionInfo): SessionSelectorEn
 	return {
 		path: info.path,
 		id: info.id,
+		...(info.segmentId ? { segmentId: info.segmentId } : {}),
 		cwd: info.cwd,
 		...(info.title ? { title: info.title } : {}),
 		created: info.created,

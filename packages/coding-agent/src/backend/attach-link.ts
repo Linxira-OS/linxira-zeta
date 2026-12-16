@@ -40,7 +40,13 @@ import { setSessionTerminalTitle } from "../utils/title-generator";
 import { ATTACH_SESSION_CLIENT, AttachWire } from "./attach-wire";
 import { mirrorSubagents } from "./subagent-mirror";
 import { workspaceBranch } from "../session/workspace-branch";
-import { BackendClient, type BackendEvent, type BackendSessionDetail, type BackendSessionInfo } from "./client";
+import {
+	BackendClient,
+	normalizeCwdForCompare,
+	type BackendEvent,
+	type BackendSessionDetail,
+	type BackendSessionInfo,
+} from "./client";
 import type { ResolvedBackendTarget } from "./attach-intent";
 import type { ActiveTeamHubSnapshot } from "../modes/view-model/overlays/active-team-hub";
 import type { BackendTeamHubRead } from "../server/web-gateway/team-hub";
@@ -339,7 +345,7 @@ export class BackendAttachLink {
 
 		const cwd = this.#ctx.sessionManager.getCwd();
 		const branch = workspaceBranch(cwd);
-		const { sessionId } = await this.client.resolveSession({
+		let { sessionId } = await this.client.resolveSession({
 			cwd,
 			branch,
 			sessionId: this.#target.sessionId,
@@ -350,10 +356,18 @@ export class BackendAttachLink {
 		// Open the stream before the snapshot: this activates saved sessions for RPC
 		// and queues durable entries that arrive while the replica loads.
 		const events = this.client.events(sessionId, { signal: this.#abort.signal });
+		const adoptCanonical = (candidate: unknown): void => {
+			if (typeof candidate !== "string" || candidate.length === 0 || candidate === sessionId) return;
+			sessionId = candidate;
+			this.#sessionId = candidate;
+			this.#target = { ...this.#target, sessionId: candidate };
+		};
 		const detail = await (async () => {
 			try {
-				await events.next();
+				const first = await events.next();
+				if (!first.done && first.value.type === "connected") adoptCanonical(first.value.sessionId);
 				const snapshot = await this.client.getSession(sessionId, this.#abort.signal);
+				adoptCanonical(snapshot.sessionId);
 				await this.#activateReplica(snapshot);
 				return snapshot;
 			} catch (error) {
@@ -365,7 +379,7 @@ export class BackendAttachLink {
 		// explicit id can name another one; say so instead of silently editing a
 		// transcript from a different checkout.
 		const sessionBranch = detail.info?.branch ?? null;
-		const sessionCwd = detail.info?.cwd ?? cwd;
+		const sessionCwd = detail.info?.cwd?.trim() || "(unknown)";
 		if (sessionBranch && branch && sessionBranch !== branch) {
 			this.#ctx.showWarning(
 				`Attached session runs on ${sessionBranch}, this workspace is on ${branch}; prompts still go to the session's ${sessionCwd}.`,
@@ -933,7 +947,16 @@ export class BackendAttachLink {
 		const now = new Date().toISOString();
 		const messages = detail.context?.messages ?? [];
 		const entryIds = detail.context?.entryIds ?? [];
-		const backendCwd = detail.info?.cwd || this.#ctx.sessionManager.getCwd();
+		// The backend session's workspace is the only authority for an explicit
+		// attach: falling back to this client's launch cwd silently records a
+		// different repository as the replica's cwd (and later resurrects that
+		// wrong path through replica recovery). Refuse instead of guessing.
+		const backendCwd = detail.info?.cwd?.trim();
+		if (!backendCwd) {
+			throw new Error(
+				`Backend session ${this.#sessionId} did not report its working directory; refusing to attach with the client launch directory.`,
+			);
+		}
 		const backendPath = (detail.filePath ?? detail.info?.path) || undefined;
 		this.#canonicalSessionPath = backendPath;
 		// A loopback backend writes the canonical transcript into the same
@@ -1418,8 +1441,19 @@ export class BackendAttachLink {
 		if (event.type === "agent_start" || event.type === "running") this.#streaming = true;
 		if (event.type === "agent_end" || event.type === "not-running") this.#streaming = false;
 		switch (event.type) {
-			case "connected":
+			case "connected": {
+				const canonical = typeof event.sessionId === "string" ? event.sessionId : "";
+				if (canonical.length > 0 && canonical !== this.#sessionId) {
+					this.#sessionId = canonical;
+					this.#target = { ...this.#target, sessionId: canonical };
+				}
 				return;
+			}
+			case "cwd_changed": {
+				const cwd = typeof event.cwd === "string" ? event.cwd.trim() : "";
+				if (cwd.length > 0) await this.#applyRemoteCwdChange(cwd);
+				return;
+			}
 			case "resync":
 				// A user-driven session switch is already rebuilding the replica.
 				if (this.#switching) return;
@@ -1537,6 +1571,51 @@ export class BackendAttachLink {
 			} as never);
 		}
 		await this.#ctx.eventController.dispatchSessionEvent(event as never);
+	}
+
+	/**
+	 * Apply a backend-initiated workspace move (`/cd` from another attached
+	 * client) to this client's derived state. Never sends `change_cwd` back to
+	 * the backend: the backend already moved the canonical session file.
+	 */
+	async #applyRemoteCwdChange(nextCwd: string): Promise<void> {
+		if (this.#closed || this.#switching) return;
+		const manager = this.#ctx.sessionManager;
+		const current = manager.getCwd();
+		if (normalizeCwdForCompare(current) === normalizeCwdForCompare(nextCwd)) return;
+		// Keep the local replica's persisted cwd in step too: if the backend stops
+		// later, replica recovery must not resurrect the previous workspace.
+		const header = manager.getHeader?.();
+		const previousHeaderCwd = header?.cwd;
+		if (header) header.cwd = nextCwd;
+		manager.setCwdWithoutRelocation(nextCwd);
+		const applied = await this.#ctx.applyCwdChange(nextCwd);
+		if (!applied) {
+			if (header && previousHeaderCwd !== undefined) header.cwd = previousHeaderCwd;
+			manager.setCwdWithoutRelocation(current);
+			return;
+		}
+		await this.#rewriteReplicaHeaderCwd(nextCwd);
+		this.#ctx.showStatus(`Backend session moved to ${nextCwd}`, { dim: true });
+	}
+
+	/** Rewrite only the leading session header's `cwd` in the replica file. */
+	async #rewriteReplicaHeaderCwd(nextCwd: string): Promise<void> {
+		const replicaPath = this.replicaPath;
+		if (!replicaPath) return;
+		try {
+			const text = await fs.readFile(replicaPath, "utf8");
+			const newline = text.indexOf("\n");
+			if (newline < 0) return;
+			const header = JSON.parse(text.slice(0, newline)) as Record<string, unknown>;
+			if (!header || header.type !== "session") return;
+			header.cwd = nextCwd;
+			const tempPath = `${replicaPath}.${mintSessionId()}.tmp`;
+			await fs.writeFile(tempPath, `${JSON.stringify(header)}${text.slice(newline)}`, "utf8");
+			await fs.rename(tempPath, replicaPath);
+		} catch (error) {
+			logger.warn("attach replica cwd header update failed", { path: replicaPath, error: String(error) });
+		}
 	}
 
 	#applyModeEvent(event: BackendEvent): void {

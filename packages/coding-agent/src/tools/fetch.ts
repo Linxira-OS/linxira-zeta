@@ -656,7 +656,13 @@ async function renderUrl(
 		skipBody: shouldSkipBodyDownload,
 	});
 	const finalUrl = output.url || url;
-	const notes = output.notes;
+	const notes = [...output.notes];
+	if (
+		finalUrl !== url &&
+		!notes.some(note => note.startsWith("Redirected from") || note.startsWith("Read linked document"))
+	) {
+		notes.push(`Redirected from ${url} to ${finalUrl}`);
+	}
 	const contentType = output.responseHeaders.find(({ name }) => name.toLowerCase() === "content-type")?.value;
 	const mime = normalizeMime(output.contentType ?? contentType ?? "") || "unknown";
 	if (output.status === 204) {
@@ -672,7 +678,7 @@ async function renderUrl(
 		};
 	}
 	if (output.kind === "blob") {
-		return renderBlob(url, finalUrl, output, timeout, signal, fetchedAt, excludeWebP);
+		return renderBlob(url, finalUrl, { ...output, notes }, timeout, signal, fetchedAt, excludeWebP);
 	}
 	const wall = output.verdict === "wall";
 	const challenge = wall && (output.status ?? 0) >= 200 && (output.status ?? 0) < 300;
@@ -881,7 +887,7 @@ export async function fetchReadUrl(
 	session: ToolSession,
 	params: { path: string; raw?: boolean },
 	signal?: AbortSignal,
-	options?: { ensureArtifact?: boolean },
+	options?: { ensureArtifact?: boolean; originalPath?: string },
 ): Promise<ReadUrlEntry> {
 	const { path: url, raw = false } = params;
 
@@ -911,6 +917,12 @@ export async function fetchReadUrl(
 	if (result.truncated) {
 		const cutNote = `Response body exceeded ${formatBytes(MAX_BYTES)} and was cut mid-stream; content is incomplete`;
 		result = { ...result, notes: [...result.notes, cutNote] };
+	}
+	if (options?.originalPath && options.originalPath !== url) {
+		result = {
+			...result,
+			notes: [...result.notes, `Used URL with original line selector: ${options.originalPath}`],
+		};
 	}
 	const output = buildUrlReadOutput(result, result.content, raw);
 	const artifact = options?.ensureArtifact ? await persistReadUrlArtifact(session, output) : undefined;
@@ -1069,8 +1081,9 @@ export async function executeReadUrl(
 	session: ToolSession,
 	params: { path: string; raw?: boolean },
 	signal?: AbortSignal,
+	originalPath?: string,
 ): Promise<AgentToolResult<ReadUrlToolDetails>> {
-	let entry = await fetchReadUrl(session, params, signal);
+	let entry = await fetchReadUrl(session, params, signal, originalPath ? { originalPath } : undefined);
 	let truncation = truncateHead(entry.output, {
 		maxBytes: DEFAULT_MAX_BYTES,
 		maxLines: FETCH_DEFAULT_MAX_LINES,

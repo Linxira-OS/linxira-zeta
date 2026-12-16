@@ -9011,7 +9011,13 @@ describe("AgentSession retry fallback", () => {
 		expect(retryStartEvents).toHaveLength(1);
 		expect(retryEndEvents).toHaveLength(1);
 		const messages = session.agent.state.messages;
-		expect(messages.map(message => message.role)).toEqual(["user", "assistant", "toolResult", "assistant"]);
+		expect(messages.map(message => message.role)).toEqual([
+			"user",
+			"assistant",
+			"toolResult",
+			"developer",
+			"assistant",
+		]);
 		const failedAssistant = messages[1];
 		if (failedAssistant.role !== "assistant") {
 			throw new Error(`Expected failed assistant message, got ${failedAssistant.role}`);
@@ -9023,7 +9029,16 @@ describe("AgentSession retry fallback", () => {
 		}
 		expect(syntheticResult.toolCallId).toBe("malformed-call");
 		expect(syntheticResult.details).toMatchObject({ executed: false, source: "assistant_stop_error" });
-		const recoveredAssistant = messages[3];
+		const reminder = messages[3];
+		if (reminder.role !== "developer") {
+			throw new Error(`Expected corrective reminder developer message, got ${reminder.role}`);
+		}
+		const reminderText =
+			typeof reminder.content === "string"
+				? reminder.content
+				: reminder.content.map(part => (part.type === "text" ? part.text : "")).join("");
+		expect(reminderText).toContain("malformed");
+		const recoveredAssistant = messages[4];
 		if (recoveredAssistant.role !== "assistant") {
 			throw new Error(`Expected recovered assistant message, got ${recoveredAssistant.role}`);
 		}

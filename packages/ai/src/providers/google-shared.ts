@@ -4,7 +4,7 @@
 
 import { scheduler } from "node:timers/promises";
 import { calculateCost } from "@linxiraos/pi-catalog/models";
-import { fetchWithRetry, readSseJson, type SseEventObserver } from "@linxiraos/pi-utils";
+import { fetchWithRetry, isRecord, readSseJson, type SseEventObserver } from "@linxiraos/pi-utils";
 import { renderDemotedThinking } from "../dialect/demotion";
 import { ThinkingFenceStripper } from "../dialect/thinking-fence-strip";
 import * as AIError from "../error";
@@ -32,6 +32,7 @@ import type { RawHttpRequestDump } from "../utils/http-inspector";
 import { armPreResponseTimeout, getStreamFirstEventTimeoutMs, getStreamIdleTimeoutMs } from "../utils/idle-iterator";
 import { notifyProviderResponse } from "../utils/provider-response";
 import { normalizeSchemaForGoogle, toolWireSchema } from "../utils/schema";
+import { invalidToolCallArguments, parseToolCallArguments } from "../utils/tool-call-arguments";
 import type {
 	Content,
 	FinishReason,
@@ -953,6 +954,47 @@ export function googleStreamChunkError(error: NonNullable<GenerateContentRespons
 		? new AIError.GoogleApiError(message, error.code)
 		: new AIError.ProviderResponseError(message, { provider, kind: "output" });
 }
+
+/** Parsed function-call arguments plus the provider-side parse failure, when there was one. */
+export interface ParsedGoogleFunctionCallArguments {
+	arguments: ToolCall["arguments"];
+	parseError?: string;
+}
+
+/**
+ * Validate a Gemini function call's `args` as a JSON object. The wire normally
+ * carries an object, but some gateways forward it as a JSON string and models
+ * occasionally emit a non-object or truncated payload. Such a call must be
+ * marked with the standard `__parseError` diagnostic rather than executed with
+ * guessed arguments or replayed as a valid call.
+ */
+export function parseGoogleFunctionCallArguments(raw: unknown): ParsedGoogleFunctionCallArguments {
+	if (raw === undefined || raw === null) return { arguments: {} };
+	if (typeof raw === "string") {
+		if (!raw.trim()) return { arguments: {} };
+		const parsed = parseToolCallArguments(raw);
+		if (isRecord(parsed)) {
+			const parseError = typeof parsed.__parseError === "string" ? parsed.__parseError : undefined;
+			return parseError ? { arguments: parsed, parseError } : { arguments: parsed };
+		}
+		const reason = "Tool call arguments must be a JSON object";
+		return { arguments: invalidToolCallArguments(raw, new Error(reason)), parseError: reason };
+	}
+	if (isRecord(raw)) {
+		const parseError = typeof raw.__parseError === "string" ? raw.__parseError : undefined;
+		return parseError ? { arguments: raw, parseError } : { arguments: raw };
+	}
+	const rawJson = JSON.stringify(raw) ?? String(raw);
+	const reason = "Tool call arguments must be a JSON object";
+	return { arguments: invalidToolCallArguments(rawJson, new Error(reason)), parseError: reason };
+}
+
+/** Error text classified as `Flag.MalformedFunctionCall`; carries the concrete parse reason. */
+export function malformedGoogleFunctionCallMessage(name: string, parseError: string): string {
+	const label = name.trim() || "(unnamed)";
+	return `Malformed function call "${label}": arguments are not valid JSON: ${parseError}`;
+}
+
 /**
  * Drives the chunked `generateContentStream` iterator into an `AssistantMessage` and
  * the corresponding `AssistantMessageEventStream`. Shared between `streamGoogle` and
@@ -982,6 +1024,7 @@ export async function consumeGoogleStream<T extends GoogleApiType>(args: {
 	const textBlocks = new GoogleTextBlocks(output, stream, "healed");
 	let firstTokenSeen = false;
 	let sawFinishReason = false;
+	let malformedToolCallReason: string | undefined;
 
 	for await (const chunk of googleStream) {
 		if (chunk.error) throw googleStreamChunkError(chunk.error, model.provider);
@@ -1009,11 +1052,19 @@ export async function consumeGoogleStream<T extends GoogleApiType>(args: {
 					const needsNewId = !providedId || output.content.some(b => b.type === "toolCall" && b.id === providedId);
 					const toolCallId = needsNewId ? nextToolCallId(part.functionCall.name || "tool") : providedId;
 
+					const parsedArgs = parseGoogleFunctionCallArguments(part.functionCall.args);
+					if (parsedArgs.parseError) {
+						malformedToolCallReason ??= malformedGoogleFunctionCallMessage(
+							part.functionCall.name || "",
+							parsedArgs.parseError,
+						);
+					}
+
 					const toolCall: ToolCall = {
 						type: "toolCall",
 						id: toolCallId,
 						name: part.functionCall.name || "",
-						arguments: (part.functionCall.args ?? {}) as Record<string, any>,
+						arguments: parsedArgs.arguments,
 						...(part.thoughtSignature && { thoughtSignature: part.thoughtSignature }),
 					};
 
@@ -1026,15 +1077,24 @@ export async function consumeGoogleStream<T extends GoogleApiType>(args: {
 		if (candidate?.finishReason) {
 			sawFinishReason = true;
 			const mapped = mapStopReason(candidate.finishReason);
+			const finishMessage = typeof candidate.finishMessage === "string" ? candidate.finishMessage.trim() : undefined;
 			// Only let a trailing tool call upgrade benign finishes; SAFETY/MALFORMED_FUNCTION_CALL
 			// and friends must surface as errors even when earlier chunks carried valid tool calls.
-			if ((mapped === "stop" || mapped === "length") && output.content.some(b => b.type === "toolCall")) {
+			if (mapped === "error") {
+				output.stopReason = "error";
+				const details = [finishMessage, malformedToolCallReason].filter((detail): detail is string =>
+					Boolean(detail),
+				);
+				output.errorMessage = `Generation failed with finish reason: ${candidate.finishReason}${details.length > 0 ? `: ${details.join("; ")}` : ""}`;
+			} else if (malformedToolCallReason) {
+				output.stopReason = "error";
+				output.errorMessage = finishMessage
+					? `${malformedToolCallReason} (${finishMessage})`
+					: malformedToolCallReason;
+			} else if ((mapped === "stop" || mapped === "length") && output.content.some(b => b.type === "toolCall")) {
 				output.stopReason = "toolUse";
 			} else {
 				output.stopReason = mapped;
-				if (mapped === "error") {
-					output.errorMessage = `Generation failed with finish reason: ${candidate.finishReason}`;
-				}
 			}
 		}
 
@@ -1046,11 +1106,16 @@ export async function consumeGoogleStream<T extends GoogleApiType>(args: {
 
 	textBlocks.close();
 
+	if (malformedToolCallReason && output.stopReason !== "error") {
+		output.stopReason = "error";
+		output.errorMessage = malformedToolCallReason;
+	}
+
 	if (options?.signal?.aborted) {
 		throw new AIError.AbortError();
 	}
 
-	if (!sawFinishReason) {
+	if (!sawFinishReason && !malformedToolCallReason) {
 		throw new AIError.ProviderResponseError(
 			"Google API stream ended without a finish reason (connection dropped or response truncated)",
 			{ provider: model.provider, kind: "incomplete-stream" },

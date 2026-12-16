@@ -1,6 +1,10 @@
 // Model-lineage compat for "gemini"; regenerated from the frozen census using class taxonomy selectors.
 
 class "gemini" {
+	// Replayed Gemini histories omit tool calls whose arguments could not be
+	// parsed (and the results paired with them) so the model cannot echo or
+	// continue a malformed call after a corrective retry.
+	drop-unparsed-tool-calls #true
 	// Gemini ladders follow the model generation on every host: pre-3.0 keeps
 	// the four-tier scale, Gemini 3+ Pro exposes only low/high, and the 3+
 	// Flash/Lite lines keep the four-tier scale.

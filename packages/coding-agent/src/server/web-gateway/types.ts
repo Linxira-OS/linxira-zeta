@@ -259,6 +259,8 @@ export interface SessionInfo {
 	client?: SessionClient;
 	/** Client that initiated the latest durable run; absent when none was recorded. */
 	runClient?: SessionClient;
+	/** True when another local process holds this session's file/segment lease. */
+	ownedExternally?: boolean;
 	/** Deterministic latest-task projection from the bounded session window. */
 	taskSummary?: SessionTaskSummary;
 	/** True when the session's cwd resolves inside the OS temp dir (scratch sessions). */
