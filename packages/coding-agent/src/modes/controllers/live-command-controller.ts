@@ -1,7 +1,13 @@
 import type { AssistantMessage } from "@linxiraos/pi-ai";
 import { batch } from "@linxiraos/pi-tui";
 import { logger, toError } from "@linxiraos/pi-utils";
-import { LiveSessionController, type LiveSessionControllerOptions, type LiveTranscript } from "../../live/controller";
+import {
+	LiveSessionController,
+	type LiveSessionCallbacks,
+	type LiveSessionControllerOptions,
+	type LiveTranscript,
+} from "../../live/controller";
+import { LiveTtsSessionController, type LiveTtsSessionControllerOptions } from "../../live/tts-controller";
 import { LIVE_MODEL } from "../../live/protocol";
 import { vocalizer } from "../../tts/vocalizer";
 import type { AssistantView, InteractiveModeContext } from "../types";
@@ -12,9 +18,17 @@ import type { ExtensionLiveSession, ExtensionLiveStartOptions } from "../../exte
 import { resolveLiveVoice } from "../../live/settings";
 
 const ANIMATION_INTERVAL_MS = 80;
-type LiveSessionFactory = (options: LiveSessionControllerOptions) => LiveSessionController;
+interface LiveSessionLike {
+	start(): Promise<void>;
+	stop(): Promise<void>;
+	toggleMute(): void;
+	readonly muted: boolean;
+	readonly sdpAnswer: string | undefined;
+}
+type LiveSessionFactory = (options: LiveSessionControllerOptions) => LiveSessionLike;
+type LiveTtsSessionFactory = (options: LiveTtsSessionControllerOptions) => LiveSessionLike;
 /** A started session, or the connect failure `#finish` has already shown and cleaned up. */
-type LiveStartOutcome = { session: LiveSessionController } | { error: Error };
+type LiveStartOutcome = { session: LiveSessionLike } | { error: Error };
 
 const LIVE_MESSAGE_USAGE: AssistantMessage["usage"] = {
 	input: 0,
@@ -38,8 +52,9 @@ function notifyRemote(callback: () => void): void {
 export class LiveCommandController {
 	readonly #ctx: InteractiveModeContext;
 	readonly #createSession: LiveSessionFactory | undefined;
+	readonly #createTtsSession: LiveTtsSessionFactory | undefined;
 
-	#session: LiveSessionController | undefined;
+	#session: LiveSessionLike | undefined;
 	#settling: Promise<void> | undefined;
 	#visualizer: LiveCallModel | undefined;
 	/** The visualizer in the composer's place; closing it brings the composer back. */
@@ -50,9 +65,14 @@ export class LiveCommandController {
 	#assistantTranscriptTurn = 0;
 	#assistantTranscriptStartedAt = 0;
 
-	constructor(ctx: InteractiveModeContext, createSession?: LiveSessionFactory) {
+	constructor(
+		ctx: InteractiveModeContext,
+		createSession?: LiveSessionFactory,
+		createTtsSession?: LiveTtsSessionFactory,
+	) {
 		this.#ctx = ctx;
 		this.#createSession = createSession;
+		this.#createTtsSession = createTtsSession;
 	}
 
 	/** Whether a live session is connected, connecting, or closing. */
@@ -139,42 +159,64 @@ export class LiveCommandController {
 		const visualizer = createLiveCallModel();
 		this.#mountVisualizer(visualizer);
 
-		const options: LiveSessionControllerOptions = {
+		let session!: LiveSessionLike;
+		const callbacks: LiveSessionCallbacks = {
+			onPhase: phase => {
+				notifyRemote(() => remote?.onPhase?.(phase));
+				if (this.#visualizer !== visualizer) return;
+				visualizer.setPhase(phase);
+			},
+			onLevels: input => {
+				if (this.#visualizer !== visualizer) return;
+				visualizer.setInputLevel(input);
+			},
+			onTranscript: transcript => {
+				if (transcript) notifyRemote(() => remote?.onTranscript?.(transcript));
+				if (this.#visualizer !== visualizer) return;
+				if (!transcript) {
+					visualizer.clearTranscript();
+				} else if (transcript.role === "user") {
+					visualizer.setTranscript(transcript.text);
+				} else {
+					this.#presentAssistantTranscript(transcript);
+				}
+			},
+			onTerminal: error => {
+				this.#finish(session, error);
+				notifyRemote(() => {
+					if (remote?.onEnd) remote.onEnd(error);
+				});
+			},
+		};
+		const base = {
 			session: this.#ctx.session,
-			extractAssistantText: message => this.#ctx.extractAssistantText(message),
+			extractAssistantText: (message: AssistantMessage) => this.#ctx.extractAssistantText(message),
+			callbacks,
+		};
+		const legacyOptions: LiveSessionControllerOptions = {
+			...base,
 			voice,
 			instructions: remote?.instructions,
 			sdpOffer: remote?.sdpOffer,
-			callbacks: {
-				onPhase: phase => {
-					notifyRemote(() => remote?.onPhase?.(phase));
-					if (this.#visualizer !== visualizer) return;
-					visualizer.setPhase(phase);
-				},
-				onLevels: input => {
-					if (this.#visualizer !== visualizer) return;
-					visualizer.setInputLevel(input);
-				},
-				onTranscript: transcript => {
-					if (transcript) notifyRemote(() => remote?.onTranscript?.(transcript));
-					if (this.#visualizer !== visualizer) return;
-					if (!transcript) {
-						visualizer.clearTranscript();
-					} else if (transcript.role === "user") {
-						visualizer.setTranscript(transcript.text);
-					} else {
-						this.#presentAssistantTranscript(transcript);
-					}
-				},
-				onTerminal: error => {
-					this.#finish(session, error);
-					notifyRemote(() => remote?.onEnd?.(error));
-				},
-			},
 		};
-		let session: LiveSessionController;
+		const ttsOptions: LiveTtsSessionControllerOptions = {
+			...base,
+			voice,
+			instructions: remote?.instructions,
+		};
 		try {
-			session = this.#createSession ? this.#createSession(options) : new LiveSessionController(options);
+			if (remote?.sdpOffer !== undefined) {
+				session = this.#createSession
+					? this.#createSession(legacyOptions)
+					: new LiveSessionController(legacyOptions);
+			} else if (this.#createTtsSession) {
+				session = this.#createTtsSession(ttsOptions);
+			} else if (this.#createSession) {
+				// Legacy test seam: a caller-supplied session factory still owns `/live`.
+				session = this.#createSession(legacyOptions);
+			} else {
+				session = new LiveTtsSessionController(ttsOptions);
+			}
 		} catch (cause) {
 			// No session to finish: put the editor back before the failure propagates.
 			this.#restoreEditor();
@@ -261,7 +303,7 @@ export class LiveCommandController {
 			visualizer.setFrame(frame);
 		}, ANIMATION_INTERVAL_MS);
 	}
-	#finish(session: LiveSessionController, error?: Error): void {
+	#finish(session: LiveSessionLike, error?: Error): void {
 		if (this.#session !== session) return;
 		this.#session = undefined;
 		this.#restoreEditor();

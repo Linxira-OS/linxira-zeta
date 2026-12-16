@@ -4,14 +4,16 @@
 import { Block } from "@/app/block/block";
 import { useI18n } from "../../i18n";
 import { CenteredDiv } from "@/element/quickelems";
-import { ContentRenderer, NodeModel, PreviewRenderer, TileLayout } from "@/layout/index";
+import { ContentRenderer, getLayoutModelForStaticTab, NodeModel, PreviewRenderer, TileLayout } from "@/layout/index";
 import { TileLayoutContents } from "@/layout/lib/types";
 import { atoms, getApi } from "@/store/global";
 import * as services from "@/store/services";
 import * as WOS from "@/store/wos";
+import { ensurePaneForLeaf } from "@/app/view/pane/pane-ops";
+import { fireAndForget } from "@/util/util";
 import { atom, useAtomValue } from "jotai";
 import * as React from "react";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 
 const tileGapSizeAtom = atom((get) => {
     const settings = get(atoms.settingsAtom);
@@ -26,6 +28,28 @@ const TabContent = React.memo(({ tabId, noTopPadding }: { tabId: string; noTopPa
     const tabAtom = useMemo(() => WOS.getWaveObjectAtom<Tab>(oref), [oref]);
     const tabData = useAtomValue(tabAtom);
     const tileGapSize = useAtomValue(tileGapSizeAtom);
+    const layoutModel = getLayoutModelForStaticTab();
+    const leafs = useAtomValue(layoutModel.leafs);
+
+    useEffect(() => {
+        let cancelled = false;
+        const migrate = async () => {
+            for (const leaf of leafs ?? []) {
+                if (cancelled) return;
+                const blockId = leaf?.data?.blockId;
+                if (!blockId) continue;
+                const block = await WOS.loadAndPinWaveObject<Block>(WOS.makeORef("block", blockId));
+                if (cancelled) return;
+                if (block && block.meta?.view !== "pane") {
+                    await ensurePaneForLeaf(layoutModel, leaf);
+                }
+            }
+        };
+        fireAndForget(migrate);
+        return () => {
+            cancelled = true;
+        };
+    }, [leafs, layoutModel]);
 
     const tileLayoutContents = useMemo(() => {
         const renderContent: ContentRenderer = (nodeModel: NodeModel) => {

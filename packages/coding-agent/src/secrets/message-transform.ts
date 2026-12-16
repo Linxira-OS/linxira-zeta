@@ -4,10 +4,9 @@ import type {
 	AnthropicCompactionPayload,
 	AssistantMessage,
 	Context,
-	ImageContent,
+	InputContent,
 	Message,
 	ProviderPayload,
-	TextContent,
 } from "@linxiraos/pi-ai";
 import { dropReasoningDetailsEnvelopes } from "@linxiraos/pi-ai/utils/reasoning-source";
 import { isRecord } from "@linxiraos/pi-utils";
@@ -512,11 +511,11 @@ type UserFacingMessage = Extract<Message, { role: "user" | "developer" | "toolRe
 /** Obfuscate `text` blocks of a content array; image and other blocks pass through. */
 function obfuscateTextBlocks(
 	obfuscator: SecretObfuscator,
-	content: (TextContent | ImageContent)[],
+	content: InputContent[],
 	sharedRegexSecretValues?: ReadonlySet<string>,
-): (TextContent | ImageContent)[] {
+): InputContent[] {
 	let changed = false;
-	const result = content.map((block): TextContent | ImageContent => {
+	const result = content.map((block): InputContent => {
 		if (block.type !== "text") return block;
 		const text = obfuscator.obfuscate(block.text, sharedRegexSecretValues);
 		if (text === block.text) return block;
@@ -527,12 +526,9 @@ function obfuscateTextBlocks(
 }
 
 /** Restore placeholders in `text` blocks of a content array; image and other blocks pass through. */
-function deobfuscateTextBlocks(
-	obfuscator: SecretObfuscator,
-	content: (TextContent | ImageContent)[],
-): (TextContent | ImageContent)[] {
+function deobfuscateTextBlocks(obfuscator: SecretObfuscator, content: InputContent[]): InputContent[] {
 	let changed = false;
-	const result = content.map((block): TextContent | ImageContent => {
+	const result = content.map((block): InputContent => {
 		if (block.type !== "text") return block;
 		const text = obfuscator.deobfuscate(block.text);
 		if (text === block.text) return block;

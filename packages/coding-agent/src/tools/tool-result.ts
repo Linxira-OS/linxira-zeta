@@ -1,11 +1,11 @@
 import type { AgentToolResult } from "@linxiraos/pi-agent-core";
-import type { ImageContent, TextContent } from "@linxiraos/pi-ai";
+import type { InputContent } from "@linxiraos/pi-ai";
 import type { OutputSummary, TruncationResult } from "./streaming-output";
 import type { MinimizedMeta, OutputMeta } from "./output-meta-format";
 import type { LimitsInput, TruncationMetaInput, TruncationSummaryOptions, TruncationTextOptions } from "./output-meta";
 import { outputMeta } from "./output-meta";
 
-type ToolContent = Array<TextContent | ImageContent>;
+type ToolContent = InputContent[];
 
 type DetailsWithMeta = { meta?: OutputMeta };
 

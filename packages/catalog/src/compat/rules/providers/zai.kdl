@@ -4,6 +4,9 @@ provider "zai" {
 	default-model "glm-5.3"
 	env "ZAI_API_KEY"
 	discovery label="zAI"
+	kind-apis {
+		stt "openai-transcriptions"
+	}
 
 	// Seed GLM-5.3 because it is live on the Anthropic and coding endpoints but
 	// not yet advertised in `/v1/models`, which still tops out at glm-5.2. The
@@ -31,6 +34,16 @@ provider "zai" {
 			cost input=0.15 output=0.5 cache-read=0.03 cache-write=0
 			limits context=1000000 max-tokens=131072
 		}
+		model "glm-asr-2512" name="GLM-ASR-2512" api="openai-transcriptions" base-url="https://api.z.ai/api/paas/v4" {
+			reasoning #false
+			input "text"
+			cost input=0 output=0 cache-read=0 cache-write=0
+			limits
+			supports-tools #false
+		}
+	}
+	models "glm-asr-2512" {
+		kind "stt"
 	}
 
 	// Replaces resolve.ts's ZAI provider baseline for Anthropic tool-result IDs.

@@ -81,7 +81,9 @@ function paintCard(node: UiNode, cx: PaintContext): string[] {
 		const value = (progress.props() as TspProgressProps).value;
 		// Unknown progress leaves the bar empty.
 		const filled = value === null ? 0 : Math.round(Math.min(1, Math.max(0, value)) * BAR_COLS);
-		const bar = `${ink("━".repeat(filled))}${theme.fg("dim", "─".repeat(BAR_COLS - filled))}`;
+		const filledGlyph = theme.symbols.symbol("progress.filled") || "━";
+		const emptyGlyph = theme.symbols.symbol("progress.empty") || "─";
+		const bar = `${ink(filledGlyph.repeat(filled))}${theme.fg("dim", emptyGlyph.repeat(BAR_COLS - filled))}`;
 		const pad = " ".repeat(Math.max(0, Math.floor((BAR_COLS - visibleWidth(glyph)) / 2)));
 		const head = `${pad}${theme.fg("muted", glyph)}${" ".repeat(Math.max(0, BAR_COLS - visibleWidth(glyph) - pad.length))}`;
 		interior = centred([head, bar], BAR_COLS);

@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import * as path from "node:path";
-import { Agent, AppendOnlyContextManager } from "@linxiraos/pi-agent-core";
+import { Agent } from "@linxiraos/pi-agent-core";
 import type { ProviderSessionState } from "@linxiraos/pi-ai";
 import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
 import { Settings } from "@linxiraos/zeta/config/settings";
@@ -75,11 +75,6 @@ describe("AgentSession fresh provider state", () => {
 		};
 		session.providerSessionState.set("websocket", providerState);
 
-		const appendOnlyContext = new AppendOnlyContextManager();
-		agent.setAppendOnlyContext(appendOnlyContext);
-		appendOnlyContext.syncMessages([{ role: "user", content: "cached context" }]);
-		appendOnlyContext.build({ systemPrompt: ["Test"], messages: [], tools: [] }, { intentTracing: false });
-
 		const result = session.freshSession();
 
 		expect(result).toBeDefined();
@@ -94,8 +89,6 @@ describe("AgentSession fresh provider state", () => {
 		expect(sessionManager.getSessionFile()).toBe(persistedSessionFile);
 		expect(closeCount).toBe(1);
 		expect(session.providerSessionState.size).toBe(0);
-		expect(appendOnlyContext.log.length).toBe(0);
-		expect(appendOnlyContext.prefix.built).toBe(false);
 	});
 
 	it("drops the transient provider id when a real new session starts", async () => {

@@ -20,7 +20,6 @@ import { visibleWidth } from "@linxiraos/pi-tui/text/width";
 import { formatDuration, logger, Snowflake, sanitizeText } from "@linxiraos/pi-utils";
 import type { TspText } from "@linxiraos/pi-wire";
 import { getActiveProfile, getConfigDirName } from "@linxiraos/pi-utils/dirs";
-import { shouldEnableAppendOnlyContext } from "../../config/append-only-context-mode";
 import { type BashResult, isPersistentShellCdCommand } from "../../exec/bash-executor";
 import { type LoadedCustomShare, loadCustomShare } from "../../export/custom-share";
 import { SessionManager } from "../../session/session-manager";
@@ -101,7 +100,6 @@ import { formatRemainingOnlyTotal, isUsedOnlyAbsoluteAmount } from "../../slash-
 import type { UnavailableUsageAccount } from "../view-model/overlays/usage-dashboard";
 
 import { cfgTerminalShowImages } from "../settings";
-import { cfgProviderAppendOnlyContext } from "../../session/settings";
 import { cfgShareRedactSecrets, cfgShareServerUrl, cfgShareStore } from "../../commands/settings";
 import { flagConsumesValue, restartArgv } from "../../cli/flag-tables";
 import {
@@ -685,15 +683,6 @@ export class CommandController {
 			info += `${currentTheme().fg("dim", "Edit Rejections:")} ${total} ${currentTheme().fg("dim", `(${breakdown})`)}\n`;
 		}
 		info += `${currentTheme().fg("dim", "Total:")} ${stats.totalMessages}\n\n`;
-		// Append-only context
-		{
-			const setting = cfgProviderAppendOnlyContext.get(this.ctx.settings);
-			const model = this.ctx.session.model;
-			const mode = shouldEnableAppendOnlyContext(setting, model);
-			const activeLabel = mode ? currentTheme().fg("success", "active") : currentTheme().fg("dim", "inactive");
-			const settingLabel = setting === "auto" ? `${setting} (${model?.provider ?? "?"})` : setting;
-			info += `${currentTheme().fg("dim", "Append-Only:")} ${activeLabel} (setting: ${settingLabel})\n`;
-		}
 		info += `${bold("Tokens")}\n`;
 		info += `${currentTheme().fg("dim", "Input:")} ${stats.tokens.input.toLocaleString()}\n`;
 		info += `${currentTheme().fg("dim", "Output:")} ${stats.tokens.output.toLocaleString()}\n`;

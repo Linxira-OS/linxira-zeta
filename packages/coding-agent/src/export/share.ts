@@ -20,7 +20,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentMessage, AgentState } from "@linxiraos/pi-agent-core";
-import type { AssistantMessage, ImageContent, TextContent } from "@linxiraos/pi-ai";
+import type { AssistantMessage, InputContent } from "@linxiraos/pi-ai";
 import { dropToolCallReasoningDetail } from "@linxiraos/pi-ai/providers/openai-completions";
 import { dropReasoningDetailsEnvelopes } from "@linxiraos/pi-ai/utils/reasoning-source";
 import { $which, logger } from "@linxiraos/pi-utils";
@@ -128,7 +128,7 @@ function collectShareRegexSecretValues(o: SecretObfuscator, data: SessionData): 
 		if (!isRecord(value)) return;
 		for (const item of Object.values(value)) addJsonStrings(item);
 	};
-	const addContent = (content: string | (TextContent | ImageContent)[]): void => {
+	const addContent = (content: string | InputContent[]): void => {
 		if (typeof content === "string") {
 			add(content);
 			return;
@@ -152,7 +152,7 @@ function collectShareRegexSecretValues(o: SecretObfuscator, data: SessionData): 
 			case "custom":
 			case "hookMessage":
 			case "toolResult":
-				addContent(message.content as string | (TextContent | ImageContent)[]);
+				addContent(message.content as string | InputContent[]);
 				return;
 			case "assistant":
 				add(message.errorMessage);
@@ -361,9 +361,9 @@ function redactShareEntry(
 
 function redactShareContent(
 	o: SecretObfuscator,
-	content: string | (TextContent | ImageContent)[],
+	content: string | InputContent[],
 	sharedRegexSecretValues: ReadonlySet<string>,
-): string | (TextContent | ImageContent)[] {
+): string | InputContent[] {
 	if (typeof content === "string") return o.obfuscate(content, sharedRegexSecretValues);
 	return content.map(block =>
 		block.type === "text" ? { ...block, text: o.obfuscate(block.text, sharedRegexSecretValues) } : block,
@@ -418,7 +418,7 @@ function redactShareMessage(
 			return {
 				...message,
 				details: undefined,
-				content: redactShareContent(o, message.content, sharedRegexSecretValues) as (TextContent | ImageContent)[],
+				content: redactShareContent(o, message.content, sharedRegexSecretValues) as InputContent[],
 			};
 		case "assistant":
 			// Drop opaque provider-replay state (encrypted reasoning / native history) the viewer
@@ -492,7 +492,7 @@ function redactShareMessage(
 				blocks:
 					message.blocks === undefined
 						? undefined
-						: (redactShareContent(o, message.blocks, sharedRegexSecretValues) as (TextContent | ImageContent)[]),
+						: (redactShareContent(o, message.blocks, sharedRegexSecretValues) as InputContent[]),
 			};
 		case "fileMention":
 			return {

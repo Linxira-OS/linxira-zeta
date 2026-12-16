@@ -23,6 +23,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/utilds"
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
+	"github.com/wavetermdev/waveterm/pkg/wconfig"
 	"github.com/wavetermdev/waveterm/pkg/wps"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 	"github.com/wavetermdev/waveterm/pkg/wstore"
@@ -228,6 +229,11 @@ func (ac *AgentController) run(ctx context.Context, blockMeta waveobj.MetaMapTyp
 		return
 	}
 	ac.applySessionSetup(setup)
+	if tag := wconfig.AgentLanguageTag(); tag != "" {
+		if err := ac.SetConfigOption(acp.ConfigIdLanguage, tag); err != nil {
+			log.Printf("agent[%s]: could not apply configured language %q: %v", ac.BlockId, tag, err)
+		}
+	}
 	ac.persistSessionMeta(client.SessionId(), cwd)
 	ac.setStatus(acp.StatusIdle, "", "")
 }
@@ -583,6 +589,26 @@ func (ac *AgentController) SetMode(modeId string) error {
 // SetModel changes the model config option.
 func (ac *AgentController) SetModel(modelId string) error {
 	return ac.SetConfigOption(acp.ConfigIdModel, modelId)
+}
+
+// SetAllAgentConfigOption applies a config option to every running agent block
+// session. Controllers without an active session are skipped.
+func SetAllAgentConfigOption(configId string, value string) error {
+	var firstErr error
+	for _, controller := range getAllControllers() {
+		agent, ok := controller.(*AgentController)
+		if !ok {
+			continue
+		}
+		client, sessionId := agent.getClient()
+		if client == nil || sessionId == "" {
+			continue
+		}
+		if err := agent.SetConfigOption(configId, value); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }
 
 // SetConfigOption changes any session config option.

@@ -12,9 +12,16 @@
  */
 import type { UiNode } from "@linxiraos/pi-tui";
 import { type Block, type Cell, defineRolePainter, EMPTY_BLOCK, type PaintContext } from "@linxiraos/pi-tui/term/paint";
-import { visibleWidth } from "@linxiraos/pi-tui/text/width";
+import { truncate, visibleWidth } from "@linxiraos/pi-tui/text/width";
 import { fgSgr } from "@linxiraos/pi-tui/theme/color";
-import { type ComposerChromeContext, type ComposerStatus, caretOverflow, composerShape } from "./shapes";
+import {
+	type ComposerChromeContext,
+	type ComposerStatus,
+	caretOverflow,
+	composerContinuationGutter,
+	composerGutter,
+	composerShape,
+} from "./shapes";
 
 /** Terminal-only facts of the composer node (its `term` prop). */
 export type ComposerTerm = {
@@ -56,7 +63,9 @@ function paintComposer(node: UiNode, cx: PaintContext): Block {
 	const shape = composerShape(term.shape);
 	const paddingX = term.paddingX ?? shape.paddingX;
 	const side = shape.sideWidth(paddingX);
-	const gutterWidth = shape.gutter ? Math.min(visibleWidth(shape.gutter), Math.max(0, cx.width - 2 * side)) : 0;
+	const box = theme.symbols.box;
+	const gutterText = composerGutter(shape, theme, box);
+	const gutterWidth = gutterText ? Math.min(visibleWidth(gutterText), Math.max(0, cx.width - 2 * side)) : 0;
 	const contentWidth = Math.max(0, cx.width - 2 * side - gutterWidth);
 	// A side-bordered shape without padding keeps a column for the end-of-row caret.
 	const reserve = shape.sideBorders && paddingX === 0 ? 1 : 0;
@@ -80,10 +89,16 @@ function paintComposer(node: UiNode, cx: PaintContext): Block {
 		},
 		accent: text => theme.fg("accent", text),
 		surface: text => surface(cx, text),
-		box: theme.symbols.box,
+		box,
 		...(status ? { status } : {}),
 	};
-	const gutter = shape.gutter ? shape.gutter.slice(0, gutterWidth) : "";
+	const gutter = truncate(gutterText, gutterWidth, "", false);
+	const continuationGutter = truncate(
+		composerContinuationGutter(shape, theme, box, gutterText),
+		gutterWidth,
+		"",
+		false,
+	);
 	const rows: string[] = [];
 	const top = shape.top?.(chrome);
 	if (top !== undefined) rows.push(top);
@@ -97,10 +112,10 @@ function paintComposer(node: UiNode, cx: PaintContext): Block {
 			...chrome,
 			text,
 			pad: " ".repeat(Math.max(0, contentWidth - width)),
-			gutter: i === 0 ? gutter : " ".repeat(gutterWidth),
 			first: i === 0,
 			last: i === fieldRows.length - 1,
 			imeSafeCursorTail: i === fieldRows.length - 1 && imeSafeCursorTail,
+			gutter: i === 0 ? gutter : continuationGutter,
 			overflow: Math.max(0, width - contentWidth),
 		});
 		const textFirst = Array.isArray(rendered);

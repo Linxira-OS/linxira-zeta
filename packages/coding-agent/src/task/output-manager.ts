@@ -28,6 +28,7 @@ export const PINNED_HUD_TOGGLE_ID = "@omp:toggle-pinned-hud";
 const RESERVED_AGENT_ID_STEMS = new Set([
 	"local",
 	"mcp",
+	"changes",
 	"con",
 	"prn",
 	"aux",

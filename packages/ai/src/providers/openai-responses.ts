@@ -13,6 +13,7 @@ import * as AIError from "../error";
 import { getEnvApiKey } from "../env-api-key";
 import type {
 	AssistantMessage,
+	AssistantMessageEvent,
 	CacheRetention,
 	Context,
 	Model,
@@ -26,6 +27,7 @@ import type {
 } from "../types";
 import {
 	createOpenAIResponsesHistoryPayload,
+	getOpenAIResponsesHistoryItems,
 	normalizeSystemPrompts,
 	resolveCacheRetention,
 	sanitizeOpenAIResponsesAssistantHistoryItemsForReplay,
@@ -141,6 +143,21 @@ import {
 	storesResponsesServerSide,
 } from "./openai-responses-state";
 import { isResponsesWebSocketProgressEvent, ResponsesWebSocketTransportError } from "./responses-websocket-connection";
+import {
+	estimateOpenAIResponsesInlineMediaChars,
+	extractOpenAIVideoCalls,
+	getOpenAIResponsesVideoExecution,
+	OPENAI_RESPONSES_SKIP_EMPTY_RETRY,
+	OPENAI_VIDEO_MAX_CALL_ROUNDS,
+	OpenAIVideoSession,
+	prepareOpenAIVideoContext,
+	responseHasNonVideoToolCalls,
+	supportsOpenAINativeVideo,
+	withOpenAIResponsesExtraInputItems,
+	type OpenAIVideoMediaReader,
+	type PreparedOpenAIResponsesVideoContext,
+} from "./openai-video";
+import { OPENAI_VIDEO_MAX_INLINE_BYTES } from "../utils/local-media";
 
 // OpenAI Responses-specific options
 export interface OpenAIResponsesOptions extends StreamOptions {
@@ -213,6 +230,8 @@ export interface OpenAIResponsesOptions extends StreamOptions {
 	 * wrappers whose native client strips the SDK telemetry headers.
 	 */
 	omitStainlessTimeoutHeader?: boolean;
+	/** @internal Override the local media reader used by client video_read loops. */
+	videoMediaReader?: OpenAIVideoMediaReader;
 }
 
 const OPENAI_RESPONSES_FIRST_EVENT_TIMEOUT_MESSAGE =
@@ -1650,7 +1669,7 @@ const streamOpenAIResponsesOnce = (
  * loop. Transient stream failures are retried inside the attempt so stateful
  * Responses request metadata remains stable.
  */
-export const streamOpenAIResponses: StreamFunction<"openai-responses"> = (model, context, options) => {
+const streamOpenAIResponsesSingleRequest: StreamFunction<"openai-responses"> = (model, context, options) => {
 	const attemptContext: ResponsesAttemptContext = { mode: undefined, dropEncryptedReasoning: false };
 	const stream = withReplaySafeStreamRetry(
 		model,
@@ -1658,7 +1677,10 @@ export const streamOpenAIResponses: StreamFunction<"openai-responses"> = (model,
 		options,
 		(attemptModel, attemptContextMessages, attemptOptions) =>
 			streamOpenAIResponsesOnce(attemptModel, attemptContextMessages, attemptOptions, attemptContext),
-		{ retryEmptyCompletion: () => attemptContext.mode === "sse" },
+		{
+			retryEmptyCompletion: () =>
+				Reflect.get(context, OPENAI_RESPONSES_SKIP_EMPTY_RETRY) !== true && attemptContext.mode === "sse",
+		},
 	);
 	// Kimi, DeepSeek and Qwen write tool calls as text on Responses hosts too
 	// (OpenRouter); heal them live like the chat-completions route does.
@@ -1666,6 +1688,147 @@ export const streamOpenAIResponses: StreamFunction<"openai-responses"> = (model,
 	return toolCallPattern && toolCallPattern !== "thinking"
 		? wrapLeakedThinkingStream(stream, { toolCallPattern })
 		: stream;
+};
+
+function mergeResponsesUsage(target: AssistantMessage["usage"], source: AssistantMessage["usage"]): void {
+	const targetRecord = target as unknown as Record<string, unknown>;
+	for (const [key, value] of Object.entries(source)) {
+		if (typeof value === "number") {
+			const current = targetRecord[key];
+			targetRecord[key] = (typeof current === "number" ? current : 0) + value;
+			continue;
+		}
+		if (key !== "cost" || typeof value !== "object" || value === null) continue;
+		const cost = (targetRecord.cost ??= {}) as Record<string, unknown>;
+		for (const [costKey, costValue] of Object.entries(value)) {
+			if (typeof costValue !== "number") continue;
+			const current = cost[costKey];
+			cost[costKey] = (typeof current === "number" ? current : 0) + costValue;
+		}
+	}
+}
+
+/**
+ * Client-executed video_read loop. Each round is a stateless Responses request
+ * carrying the original client video reference, prior response outputs, and
+ * fulfilled video call outputs in order. Only the final round's events reach
+ * the caller; usage from every round is summed into the final assistant message.
+ */
+function streamOpenAIResponsesWithClientVideo(
+	model: Model<"openai-responses">,
+	prepared: PreparedOpenAIResponsesVideoContext,
+	options: OpenAIResponsesOptions | undefined,
+): AssistantMessageEventStream {
+	const stream = new AssistantMessageEventStream();
+	(async () => {
+		const startTime = performance.now();
+		const remainingInlineChars =
+			OPENAI_VIDEO_MAX_INLINE_BYTES - estimateOpenAIResponsesInlineMediaChars(prepared.context);
+		const session = new OpenAIVideoSession(prepared.videos, {
+			reader: options?.videoMediaReader,
+			signal: options?.signal,
+			remainingInlineChars,
+		});
+		const accumulatedItems: Array<Record<string, unknown>> = [];
+		const totalUsage = createInitialResponsesAssistantMessage(model.api, model.provider, model.id).usage;
+		const iterationOptions: OpenAIResponsesOptions = {
+			...options,
+			statefulResponses: false,
+			storeResponses: false,
+		};
+		try {
+			for (let round = 0; round < OPENAI_VIDEO_MAX_CALL_ROUNDS; round++) {
+				if (options?.signal?.aborted) throw new AIError.AbortError();
+				const iterationContext = withOpenAIResponsesExtraInputItems(
+					{ ...prepared.context, [OPENAI_RESPONSES_SKIP_EMPTY_RETRY]: true } as Context,
+					accumulatedItems.length > 0 ? accumulatedItems : undefined,
+				);
+				const iterationStream = streamOpenAIResponsesSingleRequest(model, iterationContext, iterationOptions);
+				const events: AssistantMessageEvent[] = [];
+				let message: AssistantMessage | undefined;
+				let errorMessage: string | undefined;
+				for await (const event of iterationStream) {
+					events.push(event);
+					if (event.type === "done") message = event.message;
+					else if (event.type === "error")
+						errorMessage = event.error.errorMessage ?? "OpenAI video request failed";
+				}
+				if (!message) {
+					throw new AIError.ProviderResponseError(
+						errorMessage ?? "OpenAI video request ended without a response",
+						{
+							provider: model.provider,
+							kind: errorMessage ? "runtime" : "incomplete-stream",
+						},
+					);
+				}
+				mergeResponsesUsage(totalUsage, message.usage);
+				const rawItems = getOpenAIResponsesHistoryItems(message.providerPayload, model.provider) ?? [];
+				const videoCalls = extractOpenAIVideoCalls(rawItems);
+				if (videoCalls.length === 0) {
+					accumulatedItems.push(...rawItems);
+					message.usage = totalUsage;
+					message.duration = performance.now() - startTime;
+					const historyPayload = createOpenAIResponsesHistoryPayload(model.provider, accumulatedItems);
+					if (
+						message.providerPayload?.type === "openaiResponsesHistory" &&
+						message.providerPayload.encryptedReasoningFloor
+					) {
+						historyPayload.encryptedReasoningFloor = true;
+					}
+					message.providerPayload = historyPayload;
+					for (const event of events) stream.push(event);
+					return;
+				}
+				if (responseHasNonVideoToolCalls(rawItems)) {
+					throw new AIError.ProviderResponseError(
+						"OpenAI returned video_read together with another client tool call; retry the turn.",
+						{ provider: model.provider, kind: "output" },
+					);
+				}
+				const outputs: Array<Record<string, unknown>> = [];
+				for (const call of videoCalls) outputs.push(await session.fulfillCall(call));
+				accumulatedItems.push(...rawItems, ...outputs);
+				if (round === OPENAI_VIDEO_MAX_CALL_ROUNDS - 1) {
+					throw new AIError.ProviderResponseError(
+						`OpenAI video_read exceeded ${OPENAI_VIDEO_MAX_CALL_ROUNDS} rounds; ask about a shorter interval.`,
+						{ provider: model.provider, kind: "runtime" },
+					);
+				}
+			}
+		} catch (error) {
+			const output = createInitialResponsesAssistantMessage(model.api, model.provider, model.id);
+			const aborted = error instanceof AIError.AbortError || options?.signal?.aborted === true;
+			output.stopReason = aborted ? "aborted" : "error";
+			output.errorMessage = aborted
+				? "The request was aborted."
+				: error instanceof Error
+					? error.message
+					: String(error);
+			output.duration = performance.now() - startTime;
+			stream.push({ type: "error", reason: output.stopReason, error: output });
+		} finally {
+			await session.dispose();
+			stream.end();
+		}
+	})();
+	return stream;
+}
+
+/**
+ * Public entry: route client-readable OpenAI video through the client video
+ * loop; all other requests keep the single-request retry path.
+ */
+export const streamOpenAIResponses: StreamFunction<"openai-responses"> = (model, context, options) => {
+	const prepared = prepareOpenAIVideoContext(model, context);
+	if (prepared?.execution === "client") {
+		const stream = streamOpenAIResponsesWithClientVideo(model, prepared, options);
+		const toolCallPattern = model.compat.streamMarkupHealingPattern;
+		return toolCallPattern && toolCallPattern !== "thinking"
+			? wrapLeakedThinkingStream(stream, { toolCallPattern })
+			: stream;
+	}
+	return streamOpenAIResponsesSingleRequest(model, prepared?.context ?? context, options);
 };
 
 function isResponsesPromptCacheableContentBlock(block: unknown): block is ResponseInputContent {
@@ -1684,7 +1847,13 @@ function responsesPromptCacheBoundary(item: ResponseInput[number]): OpenAIPrompt
 	return isResponsesToolOutputBoundary(item) ? "output" : undefined;
 }
 
-function markedResponsesContent<T extends object>(content: string | T[]): ResponseInputContent[] | T[] | undefined {
+type MarkedResponsesText = {
+	type: "input_text";
+	text: string;
+	prompt_cache_breakpoint: { mode: "explicit" };
+};
+
+function markedResponsesContent<T extends object>(content: string | T[]): Array<T | MarkedResponsesText> | undefined {
 	if (typeof content !== "string") {
 		return withOpenAIPromptCacheBreakpoint(content, isResponsesPromptCacheableContentBlock);
 	}
@@ -1898,6 +2067,15 @@ export function buildParams(
 				}
 			}
 		}
+	}
+
+	const videoExecution = getOpenAIResponsesVideoExecution(context);
+	if (videoExecution && supportsOpenAINativeVideo(model)) {
+		const tools = (params.tools ??= []);
+		if (!tools.some(tool => tool.type === "video_read")) {
+			tools.push({ type: "video_read", execution: videoExecution });
+		}
+		if (videoExecution === "client") params.parallel_tool_calls = false;
 	}
 
 	if (shouldDropAutoToolChoiceForReasoning(model, model.compat, params.tool_choice, options)) {

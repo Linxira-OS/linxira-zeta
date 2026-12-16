@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import { Agent, type AgentMessage, AppendOnlyContextManager } from "@linxiraos/pi-agent-core";
+import { Agent, type AgentMessage } from "@linxiraos/pi-agent-core";
 import type { AssistantMessage } from "@linxiraos/pi-ai";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
@@ -73,9 +73,6 @@ describe("AgentSession dispose releases retained memory", () => {
 			{ role: "user", content: [{ type: "text", text: bulk }], timestamp: Date.now() },
 		];
 		current.agent.replaceMessages(messages);
-		const appendOnlyContext = new AppendOnlyContextManager();
-		appendOnlyContext.syncMessages([{ role: "user", content: bulk }]);
-		current.agent.setAppendOnlyContext(appendOnlyContext);
 		current.sessionManager.appendMessage({ role: "user", content: bulk, timestamp: Date.now() });
 		current.rawSseDebugBuffer.recordEvent(
 			{
@@ -88,8 +85,6 @@ describe("AgentSession dispose releases retained memory", () => {
 
 		// Precondition: the heavy state is actually present before dispose.
 		expect(current.agent.state.messages.length).toBeGreaterThan(0);
-		expect(current.agent.appendOnlyContext).toBe(appendOnlyContext);
-		expect(appendOnlyContext.log.length).toBeGreaterThan(0);
 		expect(current.sessionManager.getEntries().length).toBeGreaterThan(0);
 		expect(current.rawSseDebugBuffer.toRawText().length).toBeGreaterThan(0);
 
@@ -99,7 +94,6 @@ describe("AgentSession dispose releases retained memory", () => {
 		expect(current.agent.state.messages).toHaveLength(0);
 		expect(current.sessionManager.getEntries()).toHaveLength(0);
 		expect(current.rawSseDebugBuffer.toRawText()).toBe("");
-		expect(current.agent.appendOnlyContext).toBeUndefined();
 		expect(current.rawSseDebugBuffer.snapshot().records).toHaveLength(0);
 	});
 

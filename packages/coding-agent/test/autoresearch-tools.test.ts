@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { type ImageContent, type TextContent, validateToolArguments } from "@linxiraos/pi-ai";
+import { type InputContent, type TextContent, validateToolArguments } from "@linxiraos/pi-ai";
 import { createSessionRuntime } from "@linxiraos/zeta/autoresearch/state";
 import {
 	type AutoresearchStorage,
@@ -24,7 +24,7 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-function firstTextBlockText(content: Array<TextContent | ImageContent>): string {
+function firstTextBlockText(content: ReadonlyArray<InputContent>): string {
 	const block = content.find((c): c is TextContent => c.type === "text");
 	if (!block) throw new Error("expected a text tool content block");
 	return block.text;

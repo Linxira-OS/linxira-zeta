@@ -13,6 +13,7 @@ import { PREVIEW_PROMPT, type ComposerShapePreviewLook } from "../../overlays/co
 import {
 	type ComposerChromeContext,
 	type ComposerStatusContent,
+	composerGutter,
 	composerRowLines,
 	composerShape,
 	type StatusAttachment,
@@ -66,7 +67,7 @@ export function composerShapePreviewRows(theme: Theme, id: string, width: number
 		box: theme.symbols.box,
 		...(content ? { status: content } : {}),
 	};
-	const gutter = shape.gutter ?? "";
+	const gutter = composerGutter(shape, theme, theme.symbols.box);
 	const contentWidth = Math.max(1, width - side * 2 - visibleWidth(gutter));
 	const prompt = truncate(PREVIEW_PROMPT, Math.max(1, contentWidth - 1), theme.symbols.ellipsis);
 	const caret = `${prompt}${theme.style("inverse", " ")}`;

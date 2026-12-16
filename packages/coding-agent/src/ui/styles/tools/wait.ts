@@ -225,7 +225,12 @@ function treeRows<T>(
 	entries.forEach((lines, index) => {
 		const last = index === entries.length - 1;
 		lines.forEach((line, i) => {
-			const branch = i === 0 ? (last ? "└─ " : "├─ ") : last ? "   " : "│  ";
+			const branch =
+				i === 0
+					? `${theme.symbols.symbol(last ? "tree.last" : "tree.branch") || (last ? "└─" : "├─")} `
+					: last
+						? "   "
+						: `${theme.symbols.symbol("tree.vertical") || "│"}  `;
 			rows.push(`${theme.fg("dim", branch)}${line}`);
 		});
 	});

@@ -6,11 +6,13 @@ import type {
 	AntigravityCliCheckpoint,
 	DeveloperMessage,
 	ImageContent,
+	InputContent,
 	Message,
 	TextContent,
 	ToolResultMessage,
 	UserMessage,
 } from "../../types";
+import { NON_VISION_AUDIO_PLACEHOLDER, NON_VISION_VIDEO_PLACEHOLDER } from "../vision-guard";
 import lateToolResultTemplate from "./late-tool-result.md" with { type: "text" };
 import toolResultImagesTemplate from "./tool-result-images.md" with { type: "text" };
 import transcriptTemplate from "./transcript.md" with { type: "text" };
@@ -172,13 +174,14 @@ export function isInputMessage(message: Message): message is InputMessage {
 	return message.role === "user" || message.role === "developer";
 }
 
-function contentBlocks(content: string | readonly (TextContent | ImageContent)[]): ContentBlock[] {
+function contentBlocks(content: string | readonly InputContent[]): ContentBlock[] {
 	if (typeof content === "string") return [{ type: "text", text: content }];
-	return content.map(part =>
-		part.type === "text"
-			? { type: "text", text: part.text }
-			: { type: "image", data: part.data, mimeType: part.mimeType },
-	);
+	return content.flatMap((part): ContentBlock[] => {
+		if (part.type === "text") return [{ type: "text", text: part.text }];
+		if (part.type === "image") return [{ type: "image", data: part.data, mimeType: part.mimeType }];
+		if (part.type === "audio") return [{ type: "text", text: NON_VISION_AUDIO_PLACEHOLDER }];
+		return [{ type: "text", text: NON_VISION_VIDEO_PLACEHOLDER }];
+	});
 }
 
 function messageContent(message: Message): unknown {
@@ -191,6 +194,10 @@ function messageContent(message: Message): unknown {
 							return [{ type: part.type, text: part.text }];
 						case "image":
 							return [{ type: part.type, data: part.data, mimeType: part.mimeType }];
+						case "audio":
+							return [{ type: "text", text: NON_VISION_AUDIO_PLACEHOLDER }];
+						case "video":
+							return [{ type: "text", text: NON_VISION_VIDEO_PLACEHOLDER }];
 						case "thinking":
 							return [{ type: part.type, thinking: part.thinking }];
 						case "toolCall":

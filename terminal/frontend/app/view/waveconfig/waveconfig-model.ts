@@ -11,6 +11,7 @@ import { ShellSettings } from "@/app/view/waveconfig/shellsettings";
 import { ZetaModelsSettings } from "@/app/view/waveconfig/zetamodels";
 import { WaveConfigView } from "@/app/view/waveconfig/waveconfig";
 import type { WaveConfigEnv } from "@/app/view/waveconfig/waveconfigenv";
+import type { WaveEnv } from "@/app/waveenv/waveenv";
 import { base64ToString, stringToBase64 } from "@/util/util";
 import { atom, type Atom, type PrimitiveAtom } from "jotai";
 import { t } from "../../../i18n";
@@ -97,7 +98,7 @@ const deprecatedConfigFiles: ConfigFile[] = [
 ];
 
 export class WaveConfigViewModel implements ViewModel {
-    blockId: string;
+    blockId: string | null;
     viewType = "waveconfig";
     viewIcon = atom("gear");
     viewName = atom(t("settings.title"));
@@ -133,8 +134,23 @@ export class WaveConfigViewModel implements ViewModel {
     storageBackendErrorAtom: PrimitiveAtom<string | null>;
     secretValueRef: HTMLTextAreaElement | null = null;
 
-    constructor({ blockId, nodeModel, tabModel, waveEnv }: ViewModelInitType) {
+    initialFilePath?: string;
+
+    constructor({
+        blockId,
+        nodeModel,
+        tabModel,
+        waveEnv,
+        initialFile,
+    }: {
+        blockId: string | null;
+        nodeModel: BlockNodeModel | null;
+        tabModel: TabModel | null;
+        waveEnv: WaveEnv;
+        initialFile?: string;
+    }) {
         this.blockId = blockId;
+        this.initialFilePath = initialFile;
         this.nodeModel = nodeModel;
         this.tabModel = tabModel;
         this.env = waveEnv as WaveConfigEnv;
@@ -193,8 +209,10 @@ export class WaveConfigViewModel implements ViewModel {
     initialize() {
         const selectedFile = globalStore.get(this.selectedFileAtom);
         if (!selectedFile) {
-            const metaFileAtom = this.env.getBlockMetaKeyAtom(this.blockId, "file");
-            const savedFilePath = globalStore.get(metaFileAtom);
+            const savedFilePath =
+                this.blockId != null
+                    ? globalStore.get(this.env.getBlockMetaKeyAtom(this.blockId, "file"))
+                    : this.initialFilePath;
             const configFiles = this.getConfigFiles();
             const deprecatedConfigFiles = this.getDeprecatedConfigFiles();
 
@@ -253,6 +271,14 @@ export class WaveConfigViewModel implements ViewModel {
         globalStore.set(this.hasEditedAtom, true);
     }
 
+    private recordSelectedFile(file: ConfigFile) {
+        if (this.blockId == null) return;
+        this.env.rpc.SetMetaCommand(TabRpcClient, {
+            oref: makeORef("block", this.blockId),
+            meta: { file: file.path },
+        });
+    }
+
     async loadFile(file: ConfigFile) {
         globalStore.set(this.isLoadingAtom, true);
         globalStore.set(this.errorMessageAtom, null);
@@ -260,10 +286,7 @@ export class WaveConfigViewModel implements ViewModel {
 
         if (file.isSecrets) {
             globalStore.set(this.selectedFileAtom, file);
-            this.env.rpc.SetMetaCommand(TabRpcClient, {
-                oref: makeORef("block", this.blockId),
-                meta: { file: file.path },
-            });
+            this.recordSelectedFile(file);
             globalStore.set(this.isLoadingAtom, false);
             this.checkStorageBackend();
             this.refreshSecrets();
@@ -272,10 +295,7 @@ export class WaveConfigViewModel implements ViewModel {
 
         if (file.static) {
             globalStore.set(this.selectedFileAtom, file);
-            this.env.rpc.SetMetaCommand(TabRpcClient, {
-                oref: makeORef("block", this.blockId),
-                meta: { file: file.path },
-            });
+            this.recordSelectedFile(file);
             globalStore.set(this.isLoadingAtom, false);
             return;
         }
@@ -293,10 +313,7 @@ export class WaveConfigViewModel implements ViewModel {
                 globalStore.set(this.fileContentAtom, content);
             }
             globalStore.set(this.selectedFileAtom, file);
-            this.env.rpc.SetMetaCommand(TabRpcClient, {
-                oref: makeORef("block", this.blockId),
-                meta: { file: file.path },
-            });
+            this.recordSelectedFile(file);
         } catch (err) {
             globalStore.set(this.errorMessageAtom, t("settings.loadFailed", { file: file.name, error: err.message || String(err) }));
             globalStore.set(this.fileContentAtom, "");

@@ -166,7 +166,7 @@ export class TranscriptPointer {
 		}
 		if (!view.scrollbar) return;
 		const { start, size } = thumb(view);
-		const track = theme.fg("dim", "│");
+		const track = theme.fg("dim", theme.symbols.box.vertical);
 		const handle = theme.fg(this.#grab === undefined ? "muted" : "accent", this.#grab === undefined ? "┃" : "█");
 		for (let y = 0; y < view.rows; y++) {
 			// Padding a continuation row would overwrite cells occupied by the scaled heading above.

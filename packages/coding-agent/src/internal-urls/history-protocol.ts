@@ -111,13 +111,18 @@ function historyViewOptions(url: InternalUrl, title: string): TranscriptViewOpti
 	};
 }
 
-/** `brief`, or per-kind `user:full,call:brief`. */
+/** `brief`, `brief,user:full`, or per-kind `user:full,call:brief`. */
 function parseDetail(text: string): TranscriptDetailRequest {
-	const all = TRANSCRIPT_LEVELS.find(level => level === text);
-	if (all) return all;
-	const request: Partial<TranscriptDetails> = {};
-	for (const pair of text.split(",")) {
-		const [name, value] = pair.split(":");
+	const request: Partial<Record<(typeof TRANSCRIPT_KINDS)[number], (typeof TRANSCRIPT_LEVELS)[number]>> = {};
+	let sawPair = false;
+	let defaultLevel: (typeof TRANSCRIPT_LEVELS)[number] | undefined;
+	for (const part of text.split(",")) {
+		const all = TRANSCRIPT_LEVELS.find(level => level === part);
+		if (all) {
+			defaultLevel = all;
+			continue;
+		}
+		const [name, value] = part.split(":");
 		const kind = TRANSCRIPT_KINDS.find(candidate => candidate === name);
 		const level = TRANSCRIPT_LEVELS.find(candidate => candidate === value);
 		if (!kind || !level) {
@@ -125,9 +130,11 @@ function parseDetail(text: string): TranscriptDetailRequest {
 				`history:// detail takes ${TRANSCRIPT_LEVELS.join(", ")}, or kind:level pairs like user:full,call:brief; got "${text}"`,
 			);
 		}
-		if (level !== "auto") request[kind] = level;
+		sawPair = true;
+		request[kind] = level;
 	}
-	return request;
+	if (!sawPair && defaultLevel !== undefined) return defaultLevel;
+	return defaultLevel === undefined || defaultLevel === "auto" ? request : { ...request, default: defaultLevel };
 }
 
 function parseBudget(text: string): number {

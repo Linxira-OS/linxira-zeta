@@ -73,7 +73,8 @@ function scrolled(
 	const start = max === 0 ? 0 : Math.round((at / max) * (height - size));
 	return rows.map((row, i) => {
 		const line = truncate(replaceTabs(row), content, "…");
-		const bar = i >= start && i < start + size ? theme.fg("accent", "█") : theme.fg(track, "│");
+		const bar =
+			i >= start && i < start + size ? theme.fg("accent", "█") : theme.fg(track, theme.symbols.box.vertical);
 		return `${padTo(line, content)}${bar}`;
 	});
 }
@@ -230,7 +231,7 @@ function section(theme: Theme, title: string, body: string[], width: number): st
 	const rows = body.at(-1) === "" ? body.slice(0, -1) : body;
 	return [
 		truncate(theme.fg("muted", title.replace(/[\r\n]+/g, " ")), width, ""),
-		truncate(theme.fg("dim", "─".repeat(Math.max(0, Math.min(width, 40)))), width, ""),
+		truncate(theme.fg("dim", theme.symbols.box.horizontal.repeat(Math.max(0, Math.min(width, 40)))), width, ""),
 		...rows.map(line => truncate(line.replace(/[\r\n]+/g, " "), width, "")),
 		"",
 	];

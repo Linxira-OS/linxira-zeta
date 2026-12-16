@@ -986,6 +986,7 @@ export class BackendAttachLink {
 			timestamp: now,
 			cwd: backendCwd,
 			client: ATTACH_SESSION_CLIENT,
+			...(detail.usageBase !== undefined ? { usageBase: detail.usageBase } : {}),
 		};
 		const replicaPath = path.join(replicaDir, `${this.#sessionId}-${header.id}.jsonl`);
 		const storage = new FileSessionStorage();
@@ -1046,10 +1047,13 @@ export class BackendAttachLink {
 			const standardMirrorDir = computeDefaultSessionDir(backendCwd, new FileSessionStorage());
 			await this.#sweepStaleReplicas(standardMirrorDir, "");
 		}
-		await this.#applyContextState(detail);
-		// The replica holds only the latest compaction's context window, not one
-		// entry per historical compaction; keep the backend's count for `1M ×N`.
+		// The replica holds only the latest compaction's context window (or the
+		// latest segment), not one entry per historical compaction; keep the
+		// backend's count and cumulative usage before any async state setup so
+		// the status line never flashes a partial total.
 		this.#ctx.sessionManager.setCompactionCountOverride(detail.context?.compactionCount);
+		if (detail.usageStatistics) this.#ctx.sessionManager.applyUsageStatistics(detail.usageStatistics);
+		await this.#applyContextState(detail);
 		this.#ctx.statusLine.refresh();
 		this.#ctx.showStatus(
 			snapshot > 0
@@ -1929,6 +1933,30 @@ export class BackendAttachLink {
 				})) as { removed?: unknown; images?: ImageContent[] } | undefined);
 		await this.#scheduleStateRefreshNow();
 		return { removed: result?.removed === true, text, images: result?.images as ImageContent[] | undefined };
+	}
+
+	/** Promote the first matching backend queued follow-up into steering. */
+	async promoteQueuedMessage(text: string): Promise<boolean> {
+		const result = this.#wire
+			? await this.#wire.promoteQueuedMessage(text)
+			: ((await this.client.send(this.#sessionId, { type: "promote_queued_message", message: text })) as
+					| { promoted?: unknown }
+					| undefined);
+		await this.#scheduleStateRefreshNow();
+		return result?.promoted === true;
+	}
+
+	/** Empty Enter on a backend-owned turn: abort and let the backend deliver its queued input. */
+	async abortAndDeliverQueue(): Promise<boolean> {
+		const result = this.#wire
+			? await this.#wire.abortAndDeliverQueue()
+			: ((await this.client.send(this.#sessionId, { type: "abort_and_deliver_queue" })) as
+					| { aborted?: unknown }
+					| undefined);
+		const aborted = result?.aborted === true;
+		if (aborted) this.#streaming = false;
+		await this.#scheduleStateRefreshNow();
+		return aborted;
 	}
 
 	/** Esc on a backend-owned turn: withdraw all queued input, then abort. */

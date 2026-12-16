@@ -46,22 +46,10 @@ function createRuntime() {
 }
 
 describe("/model slash command", () => {
-	it("opens the temporary model picker so one pick switches the session", async () => {
+	it("opens the model setup picker for role and thinking assignment", async () => {
 		const harness = createRuntime();
 
 		const handled = await executeBuiltinSlashCommand("/model", harness.runtime);
-
-		expect(handled).toBe(true);
-		expect(harness.showModelSelector).toHaveBeenCalledWith({ temporaryOnly: true });
-		expect(harness.setText).toHaveBeenCalledWith("");
-	});
-});
-
-describe("/modelroles slash command", () => {
-	it("opens the role and thinking setup picker", async () => {
-		const harness = createRuntime();
-
-		const handled = await executeBuiltinSlashCommand("/modelroles", harness.runtime);
 
 		expect(handled).toBe(true);
 		expect(harness.showModelSelector.mock.calls).toEqual([[]]);

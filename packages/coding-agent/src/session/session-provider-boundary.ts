@@ -5,6 +5,7 @@ import type { CompactionPreparation } from "@linxiraos/pi-agent-core/compaction"
 import type {
 	AssistantMessage,
 	ImageContent,
+	InputContent,
 	Message,
 	Model,
 	SimpleStreamOptions,
@@ -37,7 +38,7 @@ import {
 	validateProviderMaxInFlightRequests,
 } from "./settings";
 
-type NormalizableContentBlock = AssistantMessage["content"][number] | TextContent | ImageContent;
+type NormalizableContentBlock = AssistantMessage["content"][number] | InputContent;
 
 /** Capabilities borrowed from the owning AgentSession. */
 export interface SessionProviderBoundaryHost {

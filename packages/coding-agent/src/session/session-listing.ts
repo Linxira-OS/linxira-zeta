@@ -8,6 +8,7 @@ import { getSessionsDir } from "@linxiraos/pi-utils/dirs";
 import { hasFsCode, isEacces, isEnoent, isEnotdir } from "@linxiraos/pi-utils/fs-error";
 import * as logger from "@linxiraos/pi-utils/logger";
 import { LRUCache } from "@linxiraos/pi-utils/lru";
+import { peekFile } from "@linxiraos/pi-utils";
 import { parseJsonlLenient } from "@linxiraos/pi-utils/stream";
 import { toError } from "@linxiraos/pi-utils/type-guards";
 import { EVAL_STATE_CONTEXT_TYPE } from "../eval/state";
@@ -17,6 +18,7 @@ import { parseSessionOrigin } from "./session-entries";
 import type { SessionClient } from "./session-client";
 import type { SessionOrigin } from "./session-origin";
 import type { SessionTaskSummary } from "./session-task-summary";
+import { SESSION_HEADER_READ_LIMIT, sessionConversationIdFromPrefix } from "./session-header-id";
 import { visitEntriesFromFile } from "./session-loader";
 import { computeDefaultSessionDirAsync } from "./session-paths";
 import { FileSessionStorage, type SessionStorage, type SessionStorageStat } from "./session-storage";
@@ -1300,7 +1302,50 @@ async function indexedSessions(files: readonly string[], titles: ReadonlyMap<str
 			};
 		}),
 	);
-	return sessions.filter(session => session !== undefined).sort(compareNewestFirst);
+	const found = sessions.filter((session): session is SessionInfo => session !== undefined);
+	return (await collapseIndexedDuplicateTitles(found)).sort(compareNewestFirst);
+}
+
+/**
+ * Continuation segments of one running conversation can each keep an indexed
+ * title under their own segment id. Only duplicate titles need a header peek:
+ * collapse rows sharing a conversationId, keeping the newest segment.
+ */
+async function collapseIndexedDuplicateTitles(sessions: SessionInfo[]): Promise<SessionInfo[]> {
+	const byTitle = new Map<string, SessionInfo[]>();
+	for (const session of sessions) {
+		const group = byTitle.get(session.title ?? "");
+		if (group) group.push(session);
+		else byTitle.set(session.title ?? "", [session]);
+	}
+	const out: SessionInfo[] = [];
+	for (const group of byTitle.values()) {
+		if (group.length === 1) {
+			out.push(group[0]!);
+			continue;
+		}
+		const byConversation = new Map<string, SessionInfo>();
+		for (const row of group) {
+			let conversationId: string | undefined;
+			try {
+				conversationId = await peekFile(row.path, SESSION_HEADER_READ_LIMIT, sessionConversationIdFromPrefix);
+			} catch {
+				// A missing or unreadable segment keeps its own row, as the scan would report it.
+			}
+			const canonical = conversationId ?? row.id;
+			const candidate = conversationId ? { ...row, id: conversationId, conversationId } : row;
+			const existing = byConversation.get(canonical);
+			if (
+				!existing ||
+				candidate.modified.getTime() > existing.modified.getTime() ||
+				(candidate.modified.getTime() === existing.modified.getTime() && candidate.path > existing.path)
+			) {
+				byConversation.set(canonical, candidate);
+			}
+		}
+		out.push(...byConversation.values());
+	}
+	return out;
 }
 
 /**

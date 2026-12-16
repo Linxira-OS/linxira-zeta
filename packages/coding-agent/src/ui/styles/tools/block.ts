@@ -92,9 +92,9 @@ function compactGlyph(node: UiNode, props: ToolProps, cx: PaintContext, allocate
 	const spins = allocated
 		? props.term?.running === true
 		: (props.term?.spinning ?? (props.term?.running === true && lookFor(node).animated === true));
-	if (!spins || cx.spinnerInterval === 0) return theme.fg("dim", "•");
+	if (!spins || cx.spinnerInterval === 0) return theme.fg("dim", theme.symbols.symbol("format.bullet") || "•");
 	const frames = theme.symbols.spinnerFrames;
-	return theme.fg("muted", frames[spinnerIndex(cx, frames.length)] ?? "•");
+	return theme.fg("muted", frames[spinnerIndex(cx, frames.length)] ?? (theme.symbols.symbol("format.bullet") || "•"));
 }
 
 function oneLine(text: string): string {
@@ -116,8 +116,12 @@ function paintAllocated(node: UiNode, cx: PaintContext, rows: number): Block {
 		return {
 			rows: [truncate(`${compactGlyph(node, props, cx, true)} ${text}`, cx.width)],
 		};
+	const box = theme.symbols.box;
 	return {
-		rows: [truncate(`${theme.fg("dim", "╭─")} ${text}`, cx.width), theme.fg("dim", "╰")],
+		rows: [
+			truncate(`${theme.fg("dim", `${box.topLeft}${box.horizontal}`)} ${text}`, cx.width),
+			theme.fg("dim", box.bottomLeft),
+		],
 	};
 }
 

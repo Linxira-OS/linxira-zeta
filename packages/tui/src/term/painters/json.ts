@@ -48,14 +48,17 @@ export function jsonRows(theme: Theme, value: unknown, width: number, open = 0):
 	const rows: string[] = [];
 	const push = (row: string) => rows.push(truncate(row, width, theme.symbols.ellipsis));
 	const dim = (text: string) => theme.fg("dim", text);
+	const glyph = (key: string, fallback: string): string => theme.symbols.symbol(key) || fallback;
 	const branch = (children: [string, unknown][], indent: string, level: number) => {
 		for (let i = 0; i < children.length; i++) {
 			const [key, item] = children[i]!;
 			const last = i === children.length - 1;
-			const lead = `${indent}${dim(last ? "└─" : "├─")} ${dim(key)}: `;
+			const lead = `${indent}${dim(last ? glyph("tree.last", "└─") : glyph("tree.branch", "├─"))} ${dim(key)}: `;
 			if (isContainer(item) && level < open) {
-				push(`${indent}${dim(last ? "└─" : "├─")} ${dim(key)} ${dim(size(item))}`);
-				branch(entries(item), `${indent}${last ? "   " : `${dim("│")}  `}`, level + 1);
+				push(
+					`${indent}${dim(last ? glyph("tree.last", "└─") : glyph("tree.branch", "├─"))} ${dim(key)} ${dim(size(item))}`,
+				);
+				branch(entries(item), `${indent}${last ? "   " : `${dim(glyph("tree.vertical", "│"))}  `}`, level + 1);
 			} else push(`${lead}${jsonInline(theme, item)}`);
 		}
 	};
@@ -70,7 +73,7 @@ export function jsonRows(theme: Theme, value: unknown, width: number, open = 0):
 	}
 	for (let i = 0; i < top.length; i++) {
 		const [key, item] = top[i]!;
-		const lead = `${dim(i === top.length - 1 ? "└" : "├")} ${dim("•")} ${theme.fg("muted", key)}`;
+		const lead = `${dim(i === top.length - 1 ? glyph("tree.hook", "└") : glyph("tree.branch", "├").slice(0, 1))} ${dim(glyph("format.bullet", "•"))} ${theme.fg("muted", key)}`;
 		if (isContainer(item) && open > 0 && entries(item).length > 0) {
 			push(`${lead} ${dim(size(item))}`);
 			branch(entries(item), "    ", 1);

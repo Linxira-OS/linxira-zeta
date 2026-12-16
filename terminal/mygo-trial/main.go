@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 //go:embed preload.js
@@ -125,23 +126,40 @@ func run(dist, profile string, smoke, nativeTitlebar bool) error {
 	if err != nil {
 		return err
 	}
-	mygo.BindAs("TrialHost", &trialHost{backend: b, launch: launch})
+	host := newTrialHost(b, launch)
+	mygo.BindAs("TrialHost", host)
+	preloadSource := "const __zetaTrial = " + string(config) + ";\n" + preloadScript
 	var loadErr error
 	var smokeResult <-chan error
 	mygo.App.WhenReady(func() {
 		windowOptions := mygo.WindowOptions{
 			Title: "Zeta Terminal", Width: 1180, Height: 780, Hidden: true,
-			Page: mygo.PageOptions{
-				TrustedOrigins: []string{bridge.origin}, DevTools: mygo.DevToolsDisabled,
-				PreloadScript: "const __zetaTrial = " + string(config) + ";\n" + preloadScript,
-			},
+			Content: ui.View(host.view),
+			Page:    mygo.PageOptions{DevTools: mygo.DevToolsDisabled},
 		}
 		if nativeTitlebar {
 			windowOptions.TitleBarStyle = mygo.TitleBarHidden
 			windowOptions.TitleBarHeight = 33
 		}
 		w := mygo.NewWindow(windowOptions)
-		p := w.Page()
+		host.win = w
+		appView, err := w.NewWebView(mygo.WebViewOptions{
+			Page: mygo.PageOptions{
+				TrustedOrigins: []string{bridge.origin},
+				DevTools:       mygo.DevToolsDisabled,
+				PreloadScript:  preloadSource,
+			},
+		})
+		if err != nil {
+			loadErr = fmt.Errorf("cannot create the Terminal renderer web view: %w", err)
+			mygo.App.Quit()
+			return
+		}
+		host.appView.Set(appView)
+		p := appView.Page()
+		p.OnDOMReady(func() {
+			mygo.RunOnMain(host.closeAllBrowserSurfaces)
+		})
 		p.SetPermissionHandler(func(mygo.PermissionRequest) bool { return false })
 		p.OnWillDownload(func(e *mygo.DownloadEvent) { e.PreventDefault() })
 		p.SetWindowOpenHandler(func(r mygo.WindowOpenRequest) *mygo.WindowOptions {
@@ -163,6 +181,7 @@ func run(dist, profile string, smoke, nativeTitlebar bool) error {
 		})
 		w.OnEnterFullScreen(func() { _ = fullscreen.Emit(w, true) })
 		w.OnLeaveFullScreen(func() { _ = fullscreen.Emit(w, false) })
+		w.OnReadyToShow(w.Show)
 		if smoke {
 			result := make(chan error, 1)
 			smokeResult = result
@@ -170,8 +189,6 @@ func run(dist, profile string, smoke, nativeTitlebar bool) error {
 				result <- checkRenderer(p)
 				mygo.App.Quit()
 			}()
-		} else {
-			w.OnReadyToShow(w.Show)
 		}
 		w.OnClosed(mygo.App.Quit)
 		if err := p.LoadURL(launch); err != nil {

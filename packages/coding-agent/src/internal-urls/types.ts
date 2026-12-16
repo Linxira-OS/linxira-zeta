@@ -13,7 +13,7 @@ import type {
 	ToolApprovalDecision,
 	ToolTier,
 } from "@linxiraos/pi-agent-core";
-import type { ImageContent, TextContent } from "@linxiraos/pi-ai";
+import type { InputContent } from "@linxiraos/pi-ai";
 import type { ShellFsDirEntry } from "@linxiraos/pi-natives";
 import type { Settings } from "../config/settings";
 import type { Rule } from "../capability/rule";
@@ -50,7 +50,7 @@ export interface InternalWriteDetails {
  * default "Successfully wrote N bytes" result verbatim.
  */
 export interface InternalWriteResult {
-	content: Array<TextContent | ImageContent>;
+	content: InputContent[];
 	details?: InternalWriteDetails;
 	isError?: boolean;
 	useless?: boolean;

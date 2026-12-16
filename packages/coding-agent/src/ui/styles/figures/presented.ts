@@ -45,7 +45,7 @@ function paintPresented(node: UiNode, cx: PaintContext): Block {
 	const props = node.props() as TspToolProps & { term?: PresentedTerm };
 	const theme = cx.theme;
 	const summary = props.term?.summary ? styledText(theme, props.term.summary) : styledText(theme, props.target);
-	const rows = [truncate(`${theme.fg("dim", "•")} ${summary}`, cx.width)];
+	const rows = [truncate(`${theme.fg("dim", theme.symbols.symbol("format.bullet") || "•")} ${summary}`, cx.width)];
 	if (props.preview !== "none") rows.push(...paintPresenterRows(bodySpans(node), cx));
 	return { rows: cx.height === undefined ? rows : rows.slice(0, Math.max(0, cx.height)) };
 }

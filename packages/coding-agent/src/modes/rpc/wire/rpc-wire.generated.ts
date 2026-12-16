@@ -36,6 +36,29 @@ export interface ImageContent {
 	providerFile?: Record<string, unknown>;
 }
 
+/** Inline audio; providers advertise native audio through Model.input. */
+export interface AudioInputContent {
+	type: "audio";
+	/** Base64-encoded audio bytes. */
+	data: string;
+	mimeType: string;
+	filename?: string;
+	url?: string;
+	providerFile?: Record<string, unknown>;
+}
+
+/** Inline video; provider-scoped native video input (for example Moonshot video_url). */
+export interface VideoInputContent {
+	type: "video";
+	/** Base64-encoded video bytes. */
+	data: string;
+	mimeType: string;
+	filename?: string;
+	durationSec?: number;
+	url?: string;
+	providerFile?: Record<string, unknown>;
+}
+
 export interface ToolCall {
 	type: "toolCall";
 	id: string;
@@ -60,7 +83,7 @@ export interface AnthropicServerToolContent {
 	block: Record<string, unknown>;
 }
 
-export type UserContent = TextContent | ImageContent;
+export type UserContent = TextContent | ImageContent | AudioInputContent | VideoInputContent;
 
 /** Message content: plain text or content blocks. */
 export type MessageContent = string | UserContent[];

@@ -232,7 +232,7 @@ export interface ModelPatch {
 	kind?: ModelKind;
 	reasoning?: boolean;
 	thinking?: ThinkingConfig;
-	input?: ("text" | "image")[];
+	input?: ("text" | "image" | "audio" | "video")[];
 	imageInputDecoder?: Model<Api>["imageInputDecoder"];
 	imageCountBudget?: number;
 	snapcompactShape?: Model<Api>["snapcompactShape"];

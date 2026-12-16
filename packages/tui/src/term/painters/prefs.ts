@@ -130,7 +130,8 @@ export function scrolled(
 			out.push(cut);
 			continue;
 		}
-		const glyph = row >= thumbStart && row < thumbEnd ? theme.fg("accent", "█") : theme.fg(track, "│");
+		const glyph =
+			row >= thumbStart && row < thumbEnd ? theme.fg("accent", "█") : theme.fg(track, theme.symbols.box.vertical);
 		out.push(`${cut}${spaces(content - visibleWidth(cut))}${glyph}`);
 	}
 	return out;
@@ -487,7 +488,7 @@ function splitList(
 	}
 	const pane = scrolled(theme, itemRows, items.length, start, paneWidth, height);
 	for (let i = 0; i < runs.length; i++) geometry.sidebarHit[i] = items[runs[i]!.first]?.id;
-	const separator = theme.fg("dim", "│ ");
+	const separator = theme.fg("dim", `${theme.symbols.box.vertical} `);
 	const total = Math.max(maxVisible, sideRows.length);
 	for (let i = 0; i < total; i++) {
 		geometry.rows.push(truncate((sideRows[i] ?? spaces(sidebar)) + separator + (pane[i] ?? ""), width));

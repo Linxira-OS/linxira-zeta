@@ -55,6 +55,7 @@ import { rescopeSessionToCwd } from "../../session/cwd-rescope";
 import { SessionManager } from "../../session/session-manager";
 import type { SessionOrigin } from "../../session/session-origin";
 import { type TodoPhase } from "../../tools/details/todo";
+import { USER_INTERRUPT_LABEL } from "../../session/messages";
 import { resolveShellDirectory, stripOuterDoubleQuotes } from "../../tools/path-utils";
 import { PROPOSE_DEVICE_NAME } from "../../tools/xd-url";
 import type { ConfiguredThinkingLevel } from "../../thinking";
@@ -113,6 +114,7 @@ export type AgentCommand =
 	| { type: "remove_queued_message"; message: string; queue: "steering" | "followUp" }
 	| { type: "promote_queued_message"; message: string }
 	| { type: "abort_and_restore_queue" }
+	| { type: "abort_and_deliver_queue" }
 	| { type: "steer"; text: string; images?: unknown[]; language?: "en" | "zh" }
 	| { type: "follow_up"; text: string; images?: unknown[]; language?: "en" | "zh" }
 	| { type: "abort" }
@@ -879,6 +881,15 @@ export class AgentSessionWrapper {
 				this.#goalController.stopForHostAbort();
 				this.#inner.abort();
 				return restored;
+			}
+			case "abort_and_deliver_queue": {
+				if (!this.#inner.isStreaming || !this.#inner.hasInterruptibleInput) return { aborted: false };
+				await this.#inner.abort({
+					reason: USER_INTERRUPT_LABEL,
+					deliverQueuedMessages: true,
+					detachTools: true,
+				});
+				return { aborted: true };
 			}
 			case "steer":
 				this.#loopController.noteUserPrompt(command.text);

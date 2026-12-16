@@ -116,6 +116,8 @@ export async function sessionFilesFromDisk(
 	const recordFile = (dir: string, entry: Dirent): void => {
 		if (!entry.isFile() || !entry.name.endsWith(".jsonl")) return;
 		if (entry.name.startsWith("__advisor")) return;
+		// The selective-commit journal shares the artifacts folder but is not a subagent transcript.
+		if (entry.name === "changes.jsonl") return;
 		const id = entry.name.slice(0, -".jsonl".length);
 		const file = path.join(dir, entry.name);
 		if (options?.preserveDuplicates) {

@@ -540,7 +540,9 @@ function childIds(children: readonly string[], width: number): string {
 function contextGauge(theme: Theme, tokens: number, window: number): string {
 	const ratio = Math.max(0, Math.min(1, tokens / window));
 	const filled = Math.round(ratio * 10);
-	return `${theme.fg("accent", "━".repeat(filled))}${theme.fg("dim", "─".repeat(10 - filled))} ${formatNumber(tokens)}/${formatNumber(window)} ${Math.round(ratio * 100)}%`;
+	const filledGlyph = theme.symbols.symbol("progress.filled") || "━";
+	const emptyGlyph = theme.symbols.symbol("progress.empty") || "─";
+	return `${theme.fg("accent", filledGlyph.repeat(filled))}${theme.fg("dim", emptyGlyph.repeat(10 - filled))} ${formatNumber(tokens)}/${formatNumber(window)} ${Math.round(ratio * 100)}%`;
 }
 
 /** The inspector at `width` × `rows` scrolled by `scroll`, and how far it can scroll. */

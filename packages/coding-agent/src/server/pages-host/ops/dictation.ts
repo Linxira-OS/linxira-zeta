@@ -16,6 +16,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { ModelRegistry } from "../../../config/model-registry.js";
+import { isTranscriptionApi } from "@linxiraos/pi-ai/transcription";
 import { resolveRoleChain } from "../../../config/model-resolver.js";
 import { roleCandidatePool } from "../../../config/model-roles.js";
 import type { Settings } from "../../../config/settings.js";
@@ -145,7 +146,7 @@ function defaultSession(sessionId: string): HostDictationSession | undefined {
 async function defaultDescribeModel(session: HostDictationSession): Promise<ModelFacts> {
 	const pool = roleCandidatePool("dictation", session.settings, session.registry);
 	const model = resolveRoleChain("dictation", session.settings, pool)[0]?.model;
-	if (model?.api === "openai-transcriptions") {
+	if (model && isTranscriptionApi(model.api)) {
 		return { model: `${model.provider}/${model.id}`, cloud: true, downloadRequired: false };
 	}
 	if (model && model.api !== "local-inference") {

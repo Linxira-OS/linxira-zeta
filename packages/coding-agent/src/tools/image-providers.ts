@@ -25,7 +25,8 @@ export const IMAGE_PROVIDER_CHOICES = [
 	{
 		value: "openai",
 		label: "OpenAI",
-		description: "OPENAI_API_KEY (gpt-image-2) or active GPT model; falls back to a connected Codex subscription",
+		description:
+			"OPENAI_API_KEY (gpt-image family) or active GPT model; falls back to a connected Codex subscription",
 	},
 	{
 		value: "openai-codex",

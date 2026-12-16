@@ -29,6 +29,8 @@ const upstreamResponseSchema = type({
 interface UpstreamUsage {
 	input_tokens?: unknown;
 	output_tokens?: unknown;
+	prompt_tokens?: unknown;
+	completion_tokens?: unknown;
 	total_tokens?: unknown;
 	cost?: unknown;
 	seconds?: unknown;
@@ -41,8 +43,8 @@ function finiteNumber(value: unknown): number | undefined {
 /** Normalize provider-reported transcription usage; absent tokens/cost price through the catalog row. */
 export function decodeTranscriptionUsage(model: Model<Api>, raw: unknown): { usage: Usage; seconds?: number } {
 	const upstream = raw && typeof raw === "object" ? (raw as UpstreamUsage) : {};
-	const input = finiteNumber(upstream.input_tokens) ?? 0;
-	const output = finiteNumber(upstream.output_tokens) ?? 0;
+	const input = finiteNumber(upstream.input_tokens) ?? finiteNumber(upstream.prompt_tokens) ?? 0;
+	const output = finiteNumber(upstream.output_tokens) ?? finiteNumber(upstream.completion_tokens) ?? 0;
 	const reportedTotal = finiteNumber(upstream.total_tokens);
 	const reportedCost = finiteNumber(upstream.cost);
 	const usage: Usage = {

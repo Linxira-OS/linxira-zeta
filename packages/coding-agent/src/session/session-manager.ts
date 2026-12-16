@@ -6,6 +6,7 @@ import * as path from "node:path";
 import type { SessionClient } from "./session-client";
 import type {
 	ImageContent,
+	InputContent,
 	Message,
 	MessageAttribution,
 	ServiceTierByFamily,
@@ -496,6 +497,71 @@ function addUsage(target: UsageStatistics, usage: Usage | undefined): void {
 	target.cost += usage.cost.total;
 }
 
+const USAGE_FIELDS: readonly (keyof UsageStatistics)[] = [
+	"input",
+	"output",
+	"cacheRead",
+	"cacheWrite",
+	"totalTokens",
+	"orchestrationInput",
+	"orchestrationOutput",
+	"orchestrationCacheRead",
+	"premiumRequests",
+	"cost",
+	"subagentCost",
+	"aiuNano",
+	"aiuUnknownCalls",
+];
+
+function normalizeUsageStatistics(value: unknown): UsageStatistics {
+	const stats = emptyUsageStatistics();
+	if (value === null || typeof value !== "object") return stats;
+	const record = value as Record<string, unknown>;
+	for (const field of USAGE_FIELDS) {
+		const raw = record[field];
+		if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) stats[field] = raw;
+	}
+	return stats;
+}
+
+function addUsageStatistics(target: UsageStatistics, source: UsageStatistics): void {
+	for (const field of USAGE_FIELDS) target[field] += source[field];
+}
+
+function accumulateEntryUsage(target: UsageStatistics, entry: SessionEntry): void {
+	const usage = entryUsage(entry);
+	addUsage(target, usage);
+	// Completed `task` results carry the child's spend; tracked apart so the
+	// status line can split the session's own cost from its subagents'.
+	if (usage && entry.type === "message" && entry.message.role === "toolResult") {
+		target.subagentCost += usage.cost.total;
+	}
+	// Credits count only where calls are recorded; a reset fork's copies had theirs cleared.
+	const call: AiuCall | undefined =
+		entry.type === "model_usage"
+			? entry
+			: entry.type === "message" && entry.message.role === "assistant"
+				? entry.message
+				: undefined;
+	const aiu = call ? callAiu(call) : undefined;
+	if (aiu === "unknown") target.aiuUnknownCalls++;
+	else if (aiu !== undefined) target.aiuNano += aiu;
+}
+
+function accumulateEntriesUsage(entries: readonly SessionEntry[]): UsageStatistics {
+	const stats = emptyUsageStatistics();
+	for (const entry of entries) accumulateEntryUsage(stats, entry);
+	return stats;
+}
+
+function resetUsageStatisticsCost(stats: UsageStatistics): void {
+	stats.premiumRequests = 0;
+	stats.cost = 0;
+	stats.subagentCost = 0;
+	stats.aiuNano = 0;
+	stats.aiuUnknownCalls = 0;
+}
+
 /**
  * Zero the monetary attribution on one usage record in place, leaving token
  * counts untouched. Cost, credit meters, and premium-request counts describe
@@ -737,23 +803,7 @@ export class SessionEntryIndex {
 			else this.#labels.delete(entry.targetId);
 		}
 
-		const usage = entryUsage(entry);
-		addUsage(this.#usage, usage);
-		// Completed `task` results carry the child's spend; tracked apart so the
-		// status line can split the session's own cost from its subagents'.
-		if (usage && entry.type === "message" && entry.message.role === "toolResult") {
-			this.#usage.subagentCost += usage.cost.total;
-		}
-		// Credits count only where calls are recorded; a reset fork's copies had theirs cleared.
-		const call: AiuCall | undefined =
-			entry.type === "model_usage"
-				? entry
-				: entry.type === "message" && entry.message.role === "assistant"
-					? entry.message
-					: undefined;
-		const aiu = call ? callAiu(call) : undefined;
-		if (aiu === "unknown") this.#usage.aiuUnknownCalls++;
-		else if (aiu !== undefined) this.#usage.aiuNano += aiu;
+		accumulateEntryUsage(this.#usage, entry);
 	}
 
 	has(id: string): boolean {
@@ -1002,6 +1052,9 @@ interface SessionManagerStateSnapshot {
 	entries: SessionEntry[];
 	/** First persisted entry of the current segment; restored with the entries. */
 	segmentStartIndex: number;
+	compactionCountBase: number;
+	compactionCountOverride: number | undefined;
+	usageBase: UsageStatistics;
 }
 
 interface DiskQueueOptions {
@@ -1222,6 +1275,11 @@ export class SessionManager {
 	#compactionCountOverride: number | undefined;
 	/** Compactions in continuation segments before this file. */
 	#compactionCountBase = 0;
+	/**
+	 * Usage of entries in earlier continuation segments, before this file's
+	 * first loaded entry. Combined with the entry index for cumulative spend.
+	 */
+	#usageBase = emptyUsageStatistics();
 	/**
 	 * Index of the first `#entries` element this segment's file persists.
 	 * Zero for a session's first segment. A committed compaction makes the
@@ -1624,13 +1682,20 @@ export class SessionManager {
 			origin: this.#header.origin ?? this.#origin,
 		});
 		// The sibling writes only the post-compaction tail. Carry the number of
-		// compactions that remain in the prior files so the status line does not
-		// reset to the current segment's count after every rotation.
-		const includedCompactions = this.#entries
-			.slice(this.#segmentStartIndex)
-			.filter(entry => entry.type === "compaction").length;
+		// compactions and cumulative usage before that tail so reopening the
+		// latest segment keeps the status line's totals. These are persisted
+		// baselines only: the live index still holds the discarded prefix.
+		const segmentStart = Math.max(0, Math.min(this.#segmentStartIndex, this.#entries.length));
+		const tailIds = new Set<string>();
+		for (let index = segmentStart; index < this.#entries.length; index++) {
+			tailIds.add(this.#entries[index]!.id);
+		}
+		const includedCompactions = this.#index
+			.branchView()
+			.reduce((count, entry) => count + (entry.type === "compaction" && tailIds.has(entry.id) ? 1 : 0), 0);
 		const compactionCountBase = Math.max(0, this.getCompactionCount() - includedCompactions);
-		this.#compactionCountBase = compactionCountBase;
+		const usageBase: UsageStatistics = { ...this.#usageBase };
+		addUsageStatistics(usageBase, accumulateEntriesUsage(this.#entries.slice(0, segmentStart)));
 		this.#header = {
 			type: "session",
 			version: CURRENT_SESSION_VERSION,
@@ -1644,6 +1709,7 @@ export class SessionManager {
 			continuationOf: previousSessionId,
 			...carried,
 			compactionCountBase,
+			usageBase,
 			providerPromptCacheKey: SessionManager.getInheritedProviderPromptCacheKey(this.#header),
 		};
 		this.#closeWriterEventually();
@@ -2428,6 +2494,9 @@ export class SessionManager {
 		this.#entries = [];
 		this.#index.clear();
 		this.#segmentStartIndex = 0;
+		this.#compactionCountBase = 0;
+		this.#compactionCountOverride = undefined;
+		this.#usageBase = emptyUsageStatistics();
 		this.#fileIsCurrent = false;
 		this.#rewriteRequired = false;
 		this.#loadedMalformedRecords = 0;
@@ -2453,9 +2522,10 @@ export class SessionManager {
 		return this.#sessionFile;
 	}
 
-	#applyEntries(header: SessionHeader, entries: SessionEntry[]): void {
+	#applyEntries(header: SessionHeader, entries: SessionEntry[], usageBase?: UsageStatistics): void {
 		this.#header = header;
 		this.#entries = entries;
+		this.#usageBase = normalizeUsageStatistics(usageBase ?? header.usageBase);
 		this.#segmentStartIndex = 0;
 		this.#segmentId = sessionHeaderSegmentId(header);
 		// A verified v4 header carries the canonical identity; a legacy header
@@ -2651,6 +2721,9 @@ export class SessionManager {
 			header: structuredClone(this.#header),
 			entries: [...this.#entries],
 			segmentStartIndex: this.#segmentStartIndex,
+			compactionCountBase: this.#compactionCountBase,
+			compactionCountOverride: this.#compactionCountOverride,
+			usageBase: { ...this.#usageBase },
 		};
 	}
 
@@ -2691,10 +2764,12 @@ export class SessionManager {
 		this.#fallbackRuntimeOnly = snapshot.fallbackRuntimeOnly;
 		// A completed moveTo drops the stash, so a rollback restores it here.
 		this.#taskSiblingCandidate = snapshot.taskSiblingCandidate;
-		this.#applyEntries(snapshot.header, [...snapshot.entries]);
+		this.#applyEntries(snapshot.header, [...snapshot.entries], snapshot.usageBase);
 		this.#conversationId = snapshot.conversationId;
 		this.#conversationCreatedAt = snapshot.conversationCreatedAt;
 		this.#segmentStartIndex = snapshot.segmentStartIndex;
+		this.#compactionCountBase = snapshot.compactionCountBase;
+		this.#compactionCountOverride = snapshot.compactionCountOverride;
 		this.#additionalDirectories = snapshot.header.additionalDirectories ?? [];
 		this.#sessionName = snapshot.sessionName;
 
@@ -2830,8 +2905,11 @@ export class SessionManager {
 		// v4 header is authoritative, a legacy one is derived by walking
 		// `continuationOf` to the earliest segment. Old files are not rewritten.
 		const identity = await resolveSessionIdentity(resolvedSessionFile, header, this.#storage);
-		this.#applyEntries(header, fileEntries.slice(1) as SessionEntry[]);
+		const bodyEntries = fileEntries.slice(1) as SessionEntry[];
+		const usageBase = await this.#priorUsageBase(resolvedSessionFile, header, bodyEntries);
+		this.#applyEntries(header, bodyEntries, usageBase);
 		this.#compactionCountBase = await this.#priorCompactionCount(resolvedSessionFile, header);
+		this.#compactionCountOverride = undefined;
 		this.#conversationId = identity.conversationId;
 		this.#conversationCreatedAt = identity.createdAt;
 		this.#expectedDiskSize = sourceSize;
@@ -3177,6 +3255,10 @@ export class SessionManager {
 		manager.#header.additionalDirectories =
 			manager.#additionalDirectories.length > 0 ? [...manager.#additionalDirectories] : undefined;
 		manager.#header.inheritedThroughEntryId = inheritedPrefixEnd(this.#header.inheritedThroughEntryId, this.#entries);
+		manager.#compactionCountBase = this.#compactionCountBase;
+		manager.#header.compactionCountBase = this.#compactionCountBase;
+		manager.#usageBase = { ...this.#usageBase };
+		manager.#header.usageBase = { ...this.#usageBase };
 		manager.#entries = structuredClone(this.#entries);
 		manager.#index.rebuild(manager.#entries);
 		manager.#forceFileCreation = true;
@@ -3458,6 +3540,9 @@ export class SessionManager {
 		this.#entries = [];
 		this.#index.clear();
 		this.#segmentStartIndex = 0;
+		this.#compactionCountBase = 0;
+		this.#compactionCountOverride = undefined;
+		this.#usageBase = emptyUsageStatistics();
 		// Notifications withheld for durability and the message-identity map both
 		// hold entry/message objects (tool results, images) by reference. A
 		// disposed session stays reachable through the lifecycle adoption record's
@@ -3602,7 +3687,35 @@ export class SessionManager {
 	}
 
 	getUsageStatistics(): UsageStatistics {
-		return this.#index.usageSnapshot();
+		const stats = { ...this.#usageBase };
+		addUsageStatistics(stats, this.#index.usageSnapshot());
+		return stats;
+	}
+
+	/** Usage of continuation segments before this file's loaded entries. */
+	getUsageBase(): UsageStatistics {
+		return { ...this.#usageBase };
+	}
+
+	/** Baseline persisted in the current segment header (or reconstructed for legacy files). */
+	getSegmentUsageBase(): UsageStatistics {
+		return this.#header.usageBase !== undefined
+			? normalizeUsageStatistics(this.#header.usageBase)
+			: { ...this.#usageBase };
+	}
+
+	/**
+	 * Make this manager report `total` cumulative usage now while future local
+	 * entries keep adding to it. Used when a replica is seeded from a backend's
+	 * projected context, whose entries may not cover the backend's full spend.
+	 */
+	applyUsageStatistics(total: UsageStatistics): void {
+		const target = normalizeUsageStatistics(total);
+		const local = this.#index.usageSnapshot();
+		const base = emptyUsageStatistics();
+		for (const field of USAGE_FIELDS) base[field] = Math.max(0, target[field] - local[field]);
+		this.#usageBase = base;
+		this.#header.usageBase = { ...base };
 	}
 
 	/**
@@ -4293,7 +4406,7 @@ export class SessionManager {
 	 */
 	appendCustomMessageEntry<T = unknown>(
 		customType: string | undefined,
-		content: string | (TextContent | ImageContent)[] | undefined,
+		content: string | InputContent[] | undefined,
 		display: boolean | undefined,
 		details?: T,
 		attribution: MessageAttribution | undefined = "agent",
@@ -4431,6 +4544,75 @@ export class SessionManager {
 	/** The active leaf's place in the session tree ({@link SessionEntryIndex.treePosition}). */
 	getTreePosition(): SessionTreePosition | undefined {
 		return this.#index.treePosition();
+	}
+
+	/**
+	 * Cumulative usage in continuation segments before `file`. New segments
+	 * carry `usageBase`; legacy segments are reconstructed by walking the
+	 * ancestor files and de-duplicating entries copied into later segments.
+	 */
+	async #priorUsageBase(
+		file: string,
+		header: SessionHeader,
+		currentEntries: readonly SessionEntry[],
+	): Promise<UsageStatistics> {
+		const base = emptyUsageStatistics();
+		if (header.usageBase !== undefined) {
+			addUsageStatistics(base, normalizeUsageStatistics(header.usageBase));
+			return base;
+		}
+		const seen = new Set<string>();
+		for (const entry of currentEntries) seen.add(entry.id);
+		let currentFile = file;
+		let continuation = header.continuationOf;
+		const visited = new Set<string>();
+		while (continuation && !visited.has(continuation)) {
+			visited.add(continuation);
+			let parentFile: string | undefined;
+			try {
+				parentFile = this.#storage
+					.listFilesSync(path.dirname(currentFile), "*.jsonl")
+					.find(candidate => path.basename(candidate).endsWith(`_${continuation}.jsonl`));
+			} catch {
+				break;
+			}
+			if (!parentFile) break;
+			let content: string;
+			try {
+				content = this.#storage.readTextSync?.(parentFile) ?? (await this.#storage.readText(parentFile));
+			} catch {
+				break;
+			}
+			let parentHeader: SessionHeader | undefined;
+			const parentEntries: SessionEntry[] = [];
+			for (const line of content.split(/\r?\n/)) {
+				if (!line.trim()) continue;
+				let entry: Record<string, unknown>;
+				try {
+					entry = JSON.parse(line) as Record<string, unknown>;
+				} catch {
+					continue;
+				}
+				if (entry.type === "session" && parentHeader === undefined) {
+					parentHeader = entry as unknown as SessionHeader;
+				} else if (entry.type !== "session") {
+					parentEntries.push(entry as unknown as SessionEntry);
+				}
+			}
+			if (!parentHeader) break;
+			normalizeLoadedUsage(parentEntries);
+			const hasBase = parentHeader.usageBase !== undefined;
+			if (hasBase) addUsageStatistics(base, normalizeUsageStatistics(parentHeader.usageBase));
+			for (const entry of parentEntries) {
+				if (seen.has(entry.id)) continue;
+				seen.add(entry.id);
+				accumulateEntryUsage(base, entry);
+			}
+			if (hasBase) break;
+			currentFile = parentFile;
+			continuation = parentHeader.continuationOf;
+		}
+		return base;
 	}
 
 	/**
@@ -4849,6 +5031,9 @@ export class SessionManager {
 		// A fork is a new session file and must be self-contained: it carries the
 		// whole branch, not just the source's current segment tail.
 		this.#segmentStartIndex = 0;
+		this.#compactionCountBase = 0;
+		this.#compactionCountOverride = undefined;
+		this.#usageBase = emptyUsageStatistics();
 		this.#segmentId = newSessionId;
 		this.#taskSiblingCandidate = undefined;
 		this.#sessionName = header.title;
@@ -4983,6 +5168,13 @@ export class SessionManager {
 		const history = sourceEntries.filter(entry => entry.type !== "session") as SessionEntry[];
 		normalizeLoadedUsage(history);
 		if (options?.resetInheritedCost) SessionManager.#resetInheritedUsageCost(history);
+		const sourceCompactionBase = sourceHeader
+			? await manager.#priorCompactionCount(path.resolve(sourcePath), sourceHeader)
+			: 0;
+		const sourceUsageBase = sourceHeader
+			? await manager.#priorUsageBase(path.resolve(sourcePath), sourceHeader, history)
+			: emptyUsageStatistics();
+		if (options?.resetInheritedCost) resetUsageStatisticsCost(sourceUsageBase);
 		manager.#resetToNewSession(
 			{
 				parentSession: sourceHeader?.id,
@@ -4991,6 +5183,10 @@ export class SessionManager {
 			},
 			options?.sessionFile,
 		);
+		manager.#compactionCountBase = sourceCompactionBase;
+		if (sourceCompactionBase > 0) manager.#header.compactionCountBase = sourceCompactionBase;
+		manager.#usageBase = sourceUsageBase;
+		manager.#header.usageBase = { ...sourceUsageBase };
 		manager.#header.title = sourceHeader?.title;
 		manager.#header.titleSource = sourceHeader?.titleSource;
 		// A reset makes everything copied the parent's; a plain copy keeps the source's own inherited prefix.

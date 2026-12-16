@@ -17,6 +17,7 @@ import type {
 	AssistantMessageEventStream,
 	Context,
 	ImageContent,
+	InputContent,
 	Message,
 	Model,
 	StopReason,
@@ -226,21 +227,37 @@ function stringifyContent(content: string | OpenAIChatContentPart[] | undefined)
 	return out.join("");
 }
 
-function parseUserLikeContent(
-	content: string | OpenAIChatContentPart[] | undefined,
-): string | (TextContent | ImageContent)[] {
+function parseUserLikeContent(content: string | OpenAIChatContentPart[] | undefined): string | InputContent[] {
 	if (content === undefined) return "";
 	if (typeof content === "string") return content;
-	const parts: (TextContent | ImageContent)[] = [];
+	const parts: InputContent[] = [];
 	for (const part of content) {
 		if (part.type === "text") {
 			parts.push({ type: "text", text: part.text });
 			continue;
 		}
+		if (part.type === "input_audio") {
+			parts.push({
+				type: "audio",
+				data: part.input_audio.data,
+				mimeType: part.input_audio.format === "wav" ? "audio/wav" : "audio/mpeg",
+			});
+			continue;
+		}
+		if (part.type === "video_url") {
+			const url = typeof part.video_url === "string" ? part.video_url : part.video_url.url;
+			if (url.startsWith("ms://") || url.startsWith("data:video/")) {
+				const comma = url.startsWith("data:") ? url.indexOf(",") : -1;
+				const mimeType = comma > 0 ? url.slice(5, comma).split(";")[0]?.trim() || "video/mp4" : "video/mp4";
+				parts.push({ type: "video", data: "", mimeType, url });
+			} else {
+				parts.push({ type: "text", text: `[video: ${url}]` });
+			}
+			continue;
+		}
 		if (part.type !== "image_url") continue;
-		// input_audio / file / refusal / unknown-type parts are accepted by the
-		// schema for forward-compat but dropped here — pi-ai's canonical user
-		// content only models text and image today.
+		// file / refusal / unknown-type parts are accepted by the schema for
+		// forward-compat but dropped here.
 		const url = typeof part.image_url === "string" ? part.image_url : part.image_url.url;
 		const decoded = decodeDataUri(url);
 		if (decoded) {

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { ImageContent, TextContent } from "@linxiraos/pi-ai";
+import type { InputContent, TextContent } from "@linxiraos/pi-ai";
 import { Settings } from "@linxiraos/zeta/config/settings";
 import type { ToolSession } from "@linxiraos/zeta/tools";
 import { ReadTool } from "@linxiraos/zeta/tools/read";
@@ -43,7 +43,7 @@ function stubResponse(session: ToolSession, url: string, body: Uint8Array | stri
 	return request;
 }
 
-function textOutput(result: { content: Array<TextContent | ImageContent> }): string {
+function textOutput(result: { content: readonly InputContent[] }): string {
 	return result.content
 		.filter((content): content is TextContent => content.type === "text")
 		.map(content => content.text)
@@ -154,6 +154,37 @@ describe("read URL binary dispatch", () => {
 		expect(Buffer.from(body)).toEqual(bytes);
 		expect(extension).toBe(".pdf");
 		expect(textOutput(result)).toContain("markit conversion failed: offline");
+	});
+
+	it("sniffs a PDF served without an extension or PDF content type", async () => {
+		const url = uniqueUrl("download", "");
+		const session = makeSession(testDir);
+		const bytes = Buffer.from("%PDF-1.7 binary");
+		stubResponse(session, url, bytes, "application/octet-stream");
+		const convert = vi
+			.spyOn(scraperUtils, "convertWithMarkit")
+			.mockResolvedValue({ content: "", ok: false, error: "offline" });
+
+		const result = await new ReadTool(session).execute("read-url-sniffed-pdf", { path: url });
+
+		expect(convert).toHaveBeenCalledTimes(1);
+		expect(convert.mock.calls[0]?.[1]).toBe(".pdf");
+		expect(textOutput(result)).toContain("Detected PDF from response content");
+	});
+
+	it("sniffs an Office document served without an extension or Office content type", async () => {
+		const url = uniqueUrl("download", "");
+		const session = makeSession(testDir);
+		const bytes = await encodeArchive("zip", [["word/document.xml", "<w:document/>"]]);
+		stubResponse(session, url, bytes, "application/octet-stream");
+		const convert = vi
+			.spyOn(scraperUtils, "convertWithMarkit")
+			.mockResolvedValue({ content: "", ok: false, error: "offline" });
+
+		const result = await new ReadTool(session).execute("read-url-sniffed-docx", { path: url });
+
+		expect(convert.mock.calls[0]?.[1]).toBe(".docx");
+		expect(textOutput(result)).toContain("Detected Word document from response content");
 	});
 
 	it("returns a metadata notice rather than parsing a truncated archive", async () => {

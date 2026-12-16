@@ -53,11 +53,28 @@ fn open(url: &Url, context: &Context) -> Option<Action> {
 		Some("commit") => commit::read(context, repo, parts.next()?),
 		Some(section @ ("issues" | "pull")) => {
 			let pull = section == "pull";
-			if let Some(number) = number(parts.next()) {
-				issues::read(context, repo, number, pull)
-			} else {
-				issues::list(context, repo, url, pull)
+			if let Some(raw) = parts.next() {
+				if pull
+					&& let Some((number_part, extension)) = raw.split_once('.')
+					&& matches!(extension, "diff" | "patch")
+					&& number(Some(number_part)).is_some()
+				{
+					let target = format!(
+						"https://github.com/{}/{}/pull/{number_part}.{extension}",
+						repo.owner, repo.name
+					);
+					return fetch(Fetch::get(target), move |reply, _| {
+						let mut done = Done::new(reply.body_text()?, "github-patch")
+							.note(format!("Fetched pull request {extension}"));
+						done.truncated = reply.truncated;
+						done.finish()
+					});
+				}
+				if let Some(number) = number(Some(raw)) {
+					return issues::read(context, repo, number, pull);
+				}
 			}
+			issues::list(context, repo, url, pull)
 		},
 		Some("pulls") => issues::list(context, repo, url, true),
 		Some("actions") if parts.next() == Some("runs") => {

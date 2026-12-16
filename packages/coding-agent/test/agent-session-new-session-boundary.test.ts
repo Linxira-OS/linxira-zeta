@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { Agent, AppendOnlyContextManager } from "@linxiraos/pi-agent-core";
+import { Agent } from "@linxiraos/pi-agent-core";
 import type { AssistantMessage } from "@linxiraos/pi-ai";
 import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
 import { Settings } from "@linxiraos/zeta/config/settings";
@@ -84,22 +84,14 @@ describe("AgentSession.newSession boundary", () => {
 		}
 	});
 
-	it("invalidates a primed append-only context so pre-/new bytes never reach the next turn", async () => {
+	it("unpins a committed tool head so pre-/new tool specs never reach the next turn", async () => {
 		const { agent, session } = await createHarness();
-		const appendOnlyContext = new AppendOnlyContextManager();
-		agent.setAppendOnlyContext(appendOnlyContext);
-		appendOnlyContext.syncMessages([
-			{ role: "user", content: "previous conversation" },
-			{ role: "assistant", content: "previous answer" },
-		]);
-		appendOnlyContext.build({ systemPrompt: ["Test"], messages: [], tools: [] }, { intentTracing: false });
-		expect(appendOnlyContext.log.length).toBeGreaterThan(0);
-		expect(appendOnlyContext.prefix.built).toBe(true);
+		expect(agent.commitWireTools()).toBeDefined();
+		expect(agent.wireTools).toBeDefined();
 
 		expect(await session.newSession()).toBe(true);
 
-		expect(appendOnlyContext.log.length).toBe(0);
-		expect(appendOnlyContext.prefix.built).toBe(false);
+		expect(agent.wireTools).toBeUndefined();
 	});
 
 	it("tracks provider routing identity to the new local session, not the previous conversation", async () => {

@@ -1114,6 +1114,7 @@ export class SessionTools {
 			.filter((tool): tool is AgentTool => tool !== undefined)
 			.map(tool => this.#wrapToolForAcpPermission(tool));
 		this.#host.agent.setTools(activeTools);
+		this.#host.agent.commitWireTools();
 	}
 
 	#getActiveNonMCPToolNames(): string[] {
@@ -2032,6 +2033,7 @@ export class SessionTools {
 			const currentTools = this.#host.agent.state.tools;
 			if (currentTools.length !== tools.length || currentTools.some((tool, index) => tool !== tools[index])) {
 				this.#host.agent.setTools(tools);
+				this.#host.agent.commitWireTools();
 			}
 			// The first primary model call can capture the prompt while the rebuild
 			// awaits; that prompt is bound from then on, so an implicit rebuild ends

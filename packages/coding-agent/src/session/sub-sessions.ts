@@ -155,6 +155,8 @@ async function listSubSessionDir(
 		if (
 			!transcriptName.endsWith(".jsonl") ||
 			name.includes(".bak") ||
+			// The selective-commit journal lives in the same folder as child transcripts.
+			transcriptName === "changes.jsonl" ||
 			(!scope.includeAdvisors && isAdvisorTranscriptName(transcriptName))
 		)
 			continue;

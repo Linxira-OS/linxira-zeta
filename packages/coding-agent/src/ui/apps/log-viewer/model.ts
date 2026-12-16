@@ -277,15 +277,19 @@ export class LogViewerModel {
 			if (row.kind === "warning") {
 				lines.push(theme.fg("muted", truncate(SESSION_BOUNDARY_WARNING, width)));
 			} else if (row.kind === "load-older") {
-				const prefix = `${cursorRow === rowIndex ? theme.fg("accent", "❯") : " "}  `;
+				const prefix = `${cursorRow === rowIndex ? theme.fg("accent", theme.symbols.symbol("nav.cursor") || "❯") : " "}  `;
 				const label = truncate(LOAD_OLDER_LABEL, Math.max(1, width - visibleWidth(prefix)));
 				lines.push(truncate(`${prefix}${theme.fg("muted", label)}`, width));
 			} else {
 				const isSelected = selected.has(row.logIndex);
 				const marker =
-					cursorLog === row.logIndex ? theme.fg("accent", "❯") : isSelected ? theme.fg("accent", "•") : " ";
+					cursorLog === row.logIndex
+						? theme.fg("accent", theme.symbols.symbol("nav.cursor") || "❯")
+						: isSelected
+							? theme.fg("accent", theme.symbols.symbol("format.bullet") || "•")
+							: " ";
 				const expanded = entries.isExpanded(row.logIndex);
-				const prefix = `${marker}${expanded ? theme.fg("accent", "▾") : theme.fg("muted", "▸")} `;
+				const prefix = `${marker}${expanded ? theme.fg("accent", theme.symbols.symbol("nav.collapse") || "▾") : theme.fg("muted", theme.symbols.symbol("nav.expand") || "▸")} `;
 				const room = Math.max(1, width - visibleWidth(prefix));
 				const text = displayLine(entries.rawLine(row.logIndex));
 				const bold = (content: string) => (isSelected ? theme.style("strong", content) : content);

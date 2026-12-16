@@ -493,20 +493,6 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			return commandConsumed();
 		},
 		handleTui: (_command, runtime) => {
-			runtime.ctx.showModelSelector({ temporaryOnly: true });
-			clearSubmittedText(runtime);
-		},
-	},
-	{
-		name: "modelroles",
-		icon: "model",
-		description: "Manage model roles, fallbacks, and thinking levels",
-		acpDescription: "Manage model roles",
-		handle: async (_command, runtime) => {
-			await runtime.output("Open model roles with Alt+M in the TUI.");
-			return commandConsumed();
-		},
-		handleTui: (_command, runtime) => {
 			runtime.ctx.showModelSelector();
 			clearSubmittedText(runtime);
 		},

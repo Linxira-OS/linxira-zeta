@@ -597,6 +597,10 @@ export class InputController {
 			this.handleDequeue();
 			return true;
 		}
+		if (km.matches(key, "app.message.promote")) {
+			void this.handlePromoteQueuedMessage();
+			return true;
+		}
 		if (km.matches(key, "app.clipboard.copyPrompt")) {
 			this.handleCopyPrompt();
 			return true;
@@ -1301,9 +1305,21 @@ export class InputController {
 
 			// Empty submit while streaming with queued (or live-steered) messages:
 			// abort the active turn and let the post-unwind drain deliver the
-			// agent-core queue.
-			if (!text && !hasPendingImages && this.ctx.session.isStreaming) {
-				if (this.ctx.session.hasInterruptibleInput) {
+			// agent-core queue. Attached sessions own the run on the backend.
+			if (!text && !hasPendingImages) {
+				const backendAttach = this.ctx.backendAttach;
+				if (backendAttach) {
+					if (backendAttach.streaming || this.ctx.working === "turn") {
+						try {
+							const aborted = await backendAttach.abortAndDeliverQueue();
+							if (aborted) this.ctx.updatePendingMessagesDisplay();
+						} catch (error) {
+							this.ctx.showError(error instanceof Error ? error.message : String(error));
+						}
+					}
+					return;
+				}
+				if (this.ctx.session.isStreaming && this.ctx.session.hasInterruptibleInput) {
 					const aborting = this.ctx.session.abort({
 						reason: USER_INTERRUPT_LABEL,
 						deliverQueuedMessages: true,
@@ -1314,8 +1330,6 @@ export class InputController {
 				}
 				return;
 			}
-
-			if (!text && !hasPendingImages) return;
 
 			// Continue shortcuts: "." or "c" resume the agent without a visible user
 			// message, interrupting a running turn (see AgentSession.resume). During a
@@ -2630,6 +2644,43 @@ export class InputController {
 		this.ctx.locallySubmittedUserSignatures.delete(`${popped.text}\u0000${popped.images?.length ?? 0}`);
 		this.#restoreEntriesToEditor([popped], { queued: this.#restoresAsQueued(popped) });
 		this.ctx.showStatus("Restored last queued message to editor");
+	}
+
+	/** Promote the first queued follow-up to steering, locally or through an attached backend. */
+	async handlePromoteQueuedMessage(): Promise<void> {
+		const backend = this.ctx.backendAttach;
+		if (backend) {
+			const text = this.ctx.backendQueue?.followUp[0];
+			if (text === undefined) {
+				this.ctx.showStatus("No queued follow-up to promote");
+				return;
+			}
+			try {
+				const promoted = await backend.promoteQueuedMessage(text);
+				if (!promoted) {
+					this.ctx.showStatus("No queued follow-up to promote");
+					return;
+				}
+				this.ctx.updatePendingMessagesDisplay();
+				this.ctx.showStatus("Promoted follow-up to steering");
+			} catch (error) {
+				this.ctx.showError(error instanceof Error ? error.message : String(error));
+			}
+			return;
+		}
+		const view = this.ctx.viewSession;
+		const text = view.getQueuedMessages().followUp[0];
+		if (text === undefined) {
+			this.ctx.showStatus("No queued follow-up to promote");
+			return;
+		}
+		const promoted = view.promoteQueuedMessage?.(text) ?? false;
+		if (!promoted) {
+			this.ctx.showStatus("No queued follow-up to promote");
+			return;
+		}
+		this.ctx.updatePendingMessagesDisplay();
+		this.ctx.showStatus("Promoted follow-up to steering");
 	}
 
 	/**

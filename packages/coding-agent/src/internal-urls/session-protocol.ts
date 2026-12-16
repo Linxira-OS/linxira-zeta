@@ -49,19 +49,26 @@ const MIN_BUDGET = 500;
 const LIST_CAP = 30;
 
 function parseDetail(text: string): TranscriptDetailRequest {
-	const all = TRANSCRIPT_LEVELS.find(level => level === text);
-	if (all) return all;
-	const request: Partial<TranscriptDetails> = {};
-	for (const pair of text.split(",")) {
-		const [name, value] = pair.split(":");
+	const request: Partial<Record<(typeof TRANSCRIPT_KINDS)[number], (typeof TRANSCRIPT_LEVELS)[number]>> = {};
+	let sawPair = false;
+	let defaultLevel: (typeof TRANSCRIPT_LEVELS)[number] | undefined;
+	for (const part of text.split(",")) {
+		const all = TRANSCRIPT_LEVELS.find(level => level === part);
+		if (all) {
+			defaultLevel = all;
+			continue;
+		}
+		const [name, value] = part.split(":");
 		const kind = TRANSCRIPT_KINDS.find(candidate => candidate === name);
 		const level = TRANSCRIPT_LEVELS.find(candidate => candidate === value);
 		if (!kind || !level) {
 			throw new Error(`Invalid session:// detail "${text}". Use brief|normal|full or kind:level pairs.`);
 		}
-		if (level !== "auto") request[kind] = level;
+		sawPair = true;
+		request[kind] = level;
 	}
-	return request;
+	if (!sawPair && defaultLevel !== undefined) return defaultLevel;
+	return defaultLevel === undefined || defaultLevel === "auto" ? request : { ...request, default: defaultLevel };
 }
 
 function parseBudget(text: string): number {
@@ -103,10 +110,14 @@ function formatAge(date: Date): string {
 }
 
 function matchSession(sessions: readonly SessionInfo[], idQuery: string): SessionInfo | undefined {
-	const exact = sessions.find(s => s.id === idQuery);
+	const matchesId = (session: SessionInfo, query: string, prefix: boolean): boolean =>
+		[session.id, session.segmentId, ...(session.aliases ?? [])].some(
+			id => id !== undefined && (prefix ? id.toLowerCase().startsWith(query) : id === query),
+		);
+	const exact = sessions.find(s => matchesId(s, idQuery, false));
 	if (exact) return exact;
 	const lower = idQuery.toLowerCase();
-	const prefixed = sessions.filter(s => s.id.toLowerCase().startsWith(lower));
+	const prefixed = sessions.filter(s => matchesId(s, lower, true));
 	return prefixed.length === 1 ? prefixed[0] : undefined;
 }
 

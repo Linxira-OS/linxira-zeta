@@ -95,7 +95,6 @@ import {
 	type AgentToolContext,
 	type AgentToolResult,
 	type AgentTurnEndContext,
-	AppendOnlyContextManager,
 	type AsideMessage,
 	type BeforeToolCallContext,
 	type BeforeToolCallResult,
@@ -106,7 +105,7 @@ import {
 	TERMINAL_TOOL_RESULT_ABORT_REASON,
 	type ThinkingLevel,
 	type ToolChoiceDirective,
-	wireToolsFingerprint,
+	normalizeTools,
 } from "@linxiraos/pi-agent-core";
 import { assertWorkspaceNotRestoring } from "./workspace-restore";
 import {
@@ -125,6 +124,7 @@ import type {
 	CodexCompactionContext,
 	Context,
 	ImageContent,
+	InputContent,
 	Judge,
 	Message,
 	MessageAttribution,
@@ -202,7 +202,6 @@ import { classifyAutoPrewalk } from "../auto-prewalk/classifier";
 import { reset as resetCapabilities } from "../capability";
 import type { EffectiveExtensionRoots } from "../capability/types";
 import type { SessionAccountPoolScope } from "../config/account-pools";
-import { shouldEnableAppendOnlyContext } from "../config/append-only-context-mode";
 import { cfgOffline } from "../config/auxiliary-model-policy";
 import type { ModelRegistry } from "../config/model-registry";
 import {
@@ -727,7 +726,6 @@ import {
 	cfgPrewalkEnabled,
 	cfgPrewalkFrom,
 	cfgPrewalkInto,
-	cfgProviderAppendOnlyContext,
 	cfgProvidersCacheWarming,
 	cfgProvidersCacheRetention,
 	cfgProvidersAntigravityEndpoint,
@@ -996,7 +994,7 @@ interface PromptCacheShape {
 	model: string;
 	modelName: string;
 	thinkingLevel: ThinkingLevel | undefined;
-	tools: string;
+	tools: number | bigint;
 	systemPrompt: number | bigint;
 	retention: string;
 }
@@ -1570,8 +1568,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#disposers: Array<() => void> = [];
 	/** Idle recap and idle compaction, once the owner opts in via {@link enableIdleMaintenance}. */
 	#idleMaintenance: IdleMaintenance | undefined;
-	/** Last (enable, providerId) tuple resolved by `#syncAppendOnlyContext` — used to skip no-op invalidations. */
-	#lastAppendOnlyResolution?: { enable: boolean; providerId: string | undefined };
 	#eventListeners: AgentSessionEventListener[] = [];
 	/** Mirrors the lifecycle into the separately installed pet; a no-op without it. */
 	readonly #petState = createPetStateWriter();
@@ -4617,8 +4613,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#unsubscribeAgent = this.agent.subscribe(this.#handleAgentEvent);
 		this.#unsubscribeQueueChange = this.agent.onQueueChange(() => this.#emitQueueUpdateIfChanged());
 		this.addDisposer(this.agent.onPauseChange(paused => this.#onAgentPauseChange(paused)));
-		// Re-evaluate append-only context mode when the setting changes at runtime.
-		cfgProviderAppendOnlyContext.listen(this, () => this.#syncAppendOnlyContext(this.model));
 		cfgModelRoles.listen(this, () => this.#advisors.reconcileModelRoles());
 		// Re-derive the active model's effective context window when the
 		// extended-context setting flips at runtime, or a per-model compaction
@@ -8528,7 +8522,15 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			modelName: model?.name ?? "no model",
 			thinkingLevel,
 			// The specs as the wire carries them: a refreshed MCP tool keeps its name.
-			tools: wireToolsFingerprint(tools, { intentTracing, intentDescription, pruneToolDescriptions }),
+			tools: Bun.hash(
+				JSON.stringify(
+					normalizeTools(tools, {
+						injectIntent: intentTracing,
+						intentDescription,
+						pruneDescriptions: pruneToolDescriptions,
+					}) ?? [],
+				),
+			),
 			systemPrompt: Bun.hash(JSON.stringify(systemPrompt)),
 			retention,
 		};
@@ -9412,7 +9414,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.agent.reset();
 		this.#prunedTerminalFailure = undefined;
 		this.#tools.releaseRestoredTranscript();
-		this.agent.setAppendOnlyContext(undefined);
 		this.rawSseDebugBuffer.clear();
 		this.sessionManager.releaseRetainedEntries();
 	}
@@ -9455,7 +9456,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#freshProviderSessionId = Bun.randomUUIDv7();
 		this.#syncAgentSessionId();
 		this.#memory.rekeyForCurrentSessionId();
-		this.agent.appendOnlyContext?.invalidateForModelChange();
 		return {
 			previousSessionId,
 			sessionId: this.sessionId,
@@ -9541,7 +9541,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#freshProviderSessionId = Bun.randomUUIDv7();
 		this.#syncAgentSessionId();
 		this.#memory.rekeyForCurrentSessionId();
-		this.agent.appendOnlyContext?.invalidateForModelChange();
 
 		// Re-arm the approved-plan reference: the reset dropped the plan-approved
 		// prompt/reference from agent.state, so mark it unsent (preserving the
@@ -14021,11 +14020,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * Explicit `deliverAs` queues without starting a turn in either state; `aside` at
 	 * an idle session instead starts a turn, since there is no live run to inject into.
 	 */
-	async sendUserMessage(
-		content: string | (TextContent | ImageContent)[],
-		options?: SendUserMessageOptions,
-	): Promise<void> {
-		// Normalize content to text string + optional images
+	async sendUserMessage(content: string | InputContent[], options?: SendUserMessageOptions): Promise<void> {
+		// Normalize content to text string + optional image attachments. Audio
+		// and video cannot ride the image-only prompt path; keep a placeholder
+		// so the model knows the extension attached something unsupported here.
 		let text: string;
 		let images: ImageContent[] | undefined;
 
@@ -14037,8 +14035,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			for (const part of content) {
 				if (part.type === "text") {
 					textParts.push(part.text);
-				} else {
+				} else if (part.type === "image") {
 					images.push(part);
+				} else {
+					textParts.push(`[${part.type} attachment omitted: extension user messages support images only]`);
 				}
 			}
 			text = textParts.join("\n");
@@ -15641,9 +15641,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#models.restoreThinkingLevel(this.configuredThinkingLevel());
 			// Drop the frozen system-prompt/tool snapshot and synced message bytes
 			// (mirrors freshSession()/resetSessionContext()): without this the first
-			// post-/new turns keep sending the previous session's StablePrefix, and
-			// #syncAppendOnlyContext only re-runs on model or setting changes.
-			this.agent.appendOnlyContext?.invalidateForModelChange();
+			// post-/new turns keep sending the previous session's committed tool head.
+			this.agent.setWireTools(undefined);
 			this.#memory.rekeyForCurrentSessionId();
 			// Best-effort, as the prewalk reset above: the new session is committed, so a memory backend whose
 			// prompt rebuild fails must not stop the rest of its setup. The rebuild below renders the prompt again.
@@ -16648,9 +16647,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		await this.#reconcileModelDependentState(model);
 	}
 
-	async #reconcileModelDependentState(model: Model): Promise<void> {
-		// Re-evaluate append-only context mode — provider or setting may have changed
-		this.#syncAppendOnlyContext(model);
+	async #reconcileModelDependentState(_model: Model): Promise<void> {
+		// Pin the tool head for the model's normalizer and the current roster.
+		this.agent.commitWireTools();
 
 		try {
 			await this.#maintenance.renderArchiveForModel();
@@ -16691,36 +16690,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		} else {
 			return;
 		}
-		this.agent.appendOnlyContext?.invalidateForModelChange();
 		logger.debug("Reset Responses provider session after stale replay error", {
 			provider: currentModel.provider,
 			model: currentModel.id,
 			api: currentModel.api,
 			reason,
 		});
-	}
-
-	/**
-	 * Re-evaluate append-only context mode, creating or destroying the
-	 * manager as needed. Called on model switch AND setting change.
-	 */
-	#syncAppendOnlyContext(model: Model | null | undefined): void {
-		const setting = cfgProviderAppendOnlyContext.get(this.settings);
-		const enable = shouldEnableAppendOnlyContext(setting, model);
-		const providerId = model?.provider;
-		const prev = this.#lastAppendOnlyResolution;
-		if (prev && prev.enable === enable && prev.providerId === providerId) return;
-		this.#lastAppendOnlyResolution = { enable, providerId };
-
-		if (enable && !this.agent.appendOnlyContext) {
-			this.agent.setAppendOnlyContext(new AppendOnlyContextManager());
-		} else if (enable && this.agent.appendOnlyContext) {
-			// Already active — invalidate prefix + log so the next turn
-			// rebuilds for the current model's normalization.
-			this.agent.appendOnlyContext.invalidateForModelChange();
-		} else if (!enable && this.agent.appendOnlyContext) {
-			this.agent.setAppendOnlyContext(undefined);
-		}
 	}
 
 	/**

@@ -115,12 +115,10 @@ describe("advisor auto thinking level", () => {
 		expect(primaryAuto).not.toBe(Effort.Low);
 		expect(advisorBefore.state.thinkingLevel).toBe(Effort.Low);
 
-		// The retune must move the effort only: switching models or invalidating
-		// the append-only prefix would throw away the advisor's cached context.
+		// The retune must move the effort only: switching models or committing
+		// a new tool head would throw away the advisor's cached prefix.
 		const setModel = vi.spyOn(advisorBefore, "setModel");
-		const invalidate = advisorBefore.appendOnlyContext
-			? vi.spyOn(advisorBefore.appendOnlyContext, "invalidateForModelChange")
-			: undefined;
+		const commitWireTools = vi.spyOn(advisorBefore, "commitWireTools");
 		const messagesBefore = advisorBefore.state.messages.length;
 
 		await s.agent.prompt("do work");
@@ -129,7 +127,7 @@ describe("advisor auto thinking level", () => {
 		expect(s.getAdvisorAgent()).toBe(advisorBefore);
 		expect(advisorBefore.state.thinkingLevel).toBe(primaryAuto);
 		expect(setModel).not.toHaveBeenCalled();
-		expect(invalidate?.mock.calls.length ?? 0).toBe(0);
+		expect(commitWireTools).not.toHaveBeenCalled();
 		expect(advisorBefore.state.messages.length).toBeGreaterThanOrEqual(messagesBefore);
 		// `/dump advisor` is the one UI surface that shows the advisor's own
 		// effort (the status-line tail is the primary's level), so the retune

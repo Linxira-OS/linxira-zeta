@@ -1914,12 +1914,12 @@ SiliconFlow (China) is the domestic China deployment of SiliconFlow's AI model p
 
 ## StepFun (`stepfun`)
 
-StepFun is the OpenAI-compatible Open Platform endpoint at `https://api.stepfun.ai/v1` serving StepFun's own chat models (`step-5-preview`, `step-3.7-flash`, `step-3.5-flash`, `step-3.5-flash-2603`). It uses the OpenAI Chat Completions transport (`openai-completions`). StepFun's China deployment (`api.stepfun.com`) and Step Plan subscription endpoints (`/step_plan/v1`) are separate deployments whose API keys are not interchangeable with `.ai` keys.
+StepFun is the OpenAI-compatible Open Platform endpoint at `https://api.stepfun.ai/v1` serving StepFun's own chat models (`step-5` (GA default), legacy `step-5-preview`, `step-3.7-flash`, `step-3.5-flash`, `step-3.5-flash-2603`). These are text-output chat LLMs; the multimodal rows accept video as an input modality and are not `kind: video` video-generation runners. It uses the OpenAI Chat Completions transport (`openai-completions`). StepFun's China deployment (`api.stepfun.com`) and Step Plan subscription endpoints (`/step_plan/v1`) are separate deployments whose API keys are not interchangeable with `.ai` keys.
 
 ### Special casings
 
 - **`max_tokens` Only**: The provider rule sets `max-tokens-field "max_tokens"` in `packages/catalog/src/compat/rules/providers/stepfun.kdl`. StepFun documents `max_tokens` (default `INF`) and never the `max_completion_tokens` spelling the OpenAI baseline assumes, which the endpoint silently ignores — output budgets would go unlimited.
-- **Provider-Owned Effort Ladder**: The same rule file assigns `thinking-mode "effort"` and `thinking-efforts "low" "medium" "high"` for the `stepfun` class/`step` family. The census ladder for this class spans `minimal`…`xhigh` because relay hosts (OpenRouter, NanoGPT, NVIDIA, ZenMux) advertise those tiers; StepFun's own API rejects them, so the provider scope overrides the relay default.
+- **Provider-Owned Effort Ladder**: The same rule file assigns a three-tier `thinking-efforts "low" "medium" "high"` fallback for the `stepfun` class/`step` family; the authored `step-5` row declares its own five-tier ladder (`low`/`medium`/`high`/`xhigh`/`max`) from the Step 5 model card, and discovery maps an advertised `reasoning_effort_support_list` verbatim. The census ladder for this class spans `minimal`…`xhigh` because relay hosts (OpenRouter, NanoGPT, NVIDIA, ZenMux) advertise those tiers; StepFun's own API rejects `minimal`, so the provider scope overrides the relay default.
 - **`reasoning_content` Reasoning Field**: Reasoning streams arrive as `reasoning_content` deltas (StepFun's `reasoning_format: "general"` default returns a `reasoning` field, and both are parsed), handled by the generic dispatch in `packages/ai/src/providers/openai-completions.ts`.
 - **Non-Chat Roster Filtering**: `/v1/models` interleaves StepAudio (ASR/TTS/realtime/gen), image-generation, and web search (`dr-search-api`) SKUs with the chat models. `isStepfunChatModelId` in `packages/catalog/src/provider-models/openai-compat.ts` drops them using the `exclude-models provider="stepfun"` policy in `packages/catalog/src/compat/rules/runtime/behavior.kdl`.
 - **No Cross-Host Limit Backfill**: The provider entry sets `skip-cross-provider-reference-fills #true` so the generator never copies relay-host output ceilings (e.g. the 256K figures on NanoGPT/Hugging Face rows) onto first-party rows where StepFun publishes no cap.
@@ -1927,14 +1927,14 @@ StepFun is the OpenAI-compatible Open Platform endpoint at `https://api.stepfun.
 ### Auth & usage
 
 - **Environment Variable**: Authenticates via `STEPFUN_API_KEY` (provider entry in `packages/catalog/src/compat/rules/providers/stepfun.kdl`). Keys are region-scoped: `.ai` keys work against `api.stepfun.ai`, `.com` keys against `api.stepfun.com`.
-- **API Key Login**: Declared in `packages/catalog/src/compat/rules/auth/stepfun.kdl` as a `login "api-key"` rule (`packages/ai/src/registry/engine/api-key.ts`) with console URL `https://platform.stepfun.ai/interface-key` and chat-completions validation model `step-5-preview`.
+- **API Key Login**: Declared in `packages/catalog/src/compat/rules/auth/stepfun.kdl` as a `login "api-key"` rule (`packages/ai/src/registry/engine/api-key.ts`) with console URL `https://platform.stepfun.ai/interface-key` and chat-completions validation model `step-5`.
 - **No Usage Tracking**: No dedicated quota or usage resolution module is present under `packages/ai/src/usage/`; prompt caching is billed by StepFun as the cache-miss input rate, so rows carry `cacheWrite: 0`.
 
 ### Catalog model handling
 
-- **Provider entry (`stepfun`)**: `packages/catalog/src/compat/rules/providers/stepfun.kdl` declares default model `step-5-preview`. Environment keys: `STEPFUN_API_KEY`.
+- **Provider entry (`stepfun`)**: `packages/catalog/src/compat/rules/providers/stepfun.kdl` declares default model `step-5`. Environment keys: `STEPFUN_API_KEY`.
 - **Discovery replacement**: Successful authoritative discovery replaces fallback provider rows rather than retaining retired seed models.
-- **Authored seeds**: `step-5-preview`, `step-3.7-flash`, `step-3.5-flash`, `step-3.5-flash-2603`; bundle policy `always`. Limits, capabilities, and prices are authored alongside these rows.
+- **Authored seeds**: `step-5`, `step-5-preview` (legacy), `step-3.7-flash`, `step-3.5-flash`, `step-3.5-flash-2603`; bundle policy `always`. Limits, capabilities, and prices are authored alongside these rows: Step 5/preview use 1M context, 64K maximum output, and StepFun's published `$1.00` input / `$0.10` cache-hit / `$2.70` output prices.
 - **Live Discovery**: `stepfunModelManagerOptions` in `packages/catalog/src/provider-models/openai-compat.ts` treats a successful `/v1/models` snapshot as authoritative (`dynamicModelsAuthoritative`): it replaces the seed rows, hydrated by `mapWithBundledReference`, so retired models leave the picker and models StepFun ships later become selectable without an omp release.
 
 ## Synthetic (`synthetic`)

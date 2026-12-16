@@ -1,9 +1,9 @@
 # 0102. Layered model control starts with provider/fallback policy
 
-- **Status:** Accepted
+- **Status:** Superseded (paused-capabilities section superseded by [0149](0149-media-capabilities-and-discovery.md); layered model-control decisions remain)
 - **Date:** 2026-11-26
 - **Deciders:** Zeta owner
-- **Links:** [0100](0100-terminal-product-line-work-studio-retirement.md), [0101](0101-scoped-external-pages-fallback.md), [requirements ledger](../requirements-ledger.md) REQ-152
+- **Links:** [0100](0100-terminal-product-line-work-studio-retirement.md), [0101](0101-scoped-external-pages-fallback.md), [0149](0149-media-capabilities-and-discovery.md), [requirements ledger](../requirements-ledger.md) REQ-152
 
 ## Context
 

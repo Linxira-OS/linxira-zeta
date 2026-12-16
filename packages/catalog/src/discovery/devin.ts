@@ -388,7 +388,7 @@ function devinModelSpec(
 	const features = config.modelInfo?.modelFeatures;
 	const supportsImages =
 		(features !== undefined ? features.supportsImages : config.supportsImages) && !DEVIN_IMAGE_BLIND_UIDS.has(uid);
-	const input: ("text" | "image")[] = supportsImages ? ["text", "image"] : ["text"];
+	const input: ("text" | "image" | "audio" | "video")[] = supportsImages ? ["text", "image"] : ["text"];
 	const compat: DevinCompat = {};
 	if (isAssignModelRouter) compat.modelRouter = true;
 	if (features?.supportsParallelToolCalls === true) compat.supportsParallelToolCalls = true;

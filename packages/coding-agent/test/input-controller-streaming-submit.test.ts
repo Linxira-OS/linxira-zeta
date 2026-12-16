@@ -112,4 +112,23 @@ describe("InputController submit while streaming", () => {
 		expect(abort).toHaveBeenCalled();
 		expect(ctx.composer.pendingImages).toEqual([]);
 	});
+
+	it("forwards empty Enter while attached to the backend abort-and-deliver command", async () => {
+		const { ctx, abort, updatePendingMessagesDisplay } = createContext({ hasInterruptibleInput: false });
+		const abortAndDeliverQueue = vi.fn(async () => true);
+		Object.assign(ctx.session, { isStreaming: false });
+		Object.assign(ctx, {
+			backendAttach: { streaming: true, abortAndDeliverQueue },
+			backendQueue: { steering: [], followUp: ["queued follow-up"], liveSteered: 0 },
+			working: "turn",
+		});
+		const controller = new InputController(ctx);
+		controller.setupEditorSubmitHandler();
+
+		await ctx.composer.onSubmit?.("");
+
+		expect(abortAndDeliverQueue).toHaveBeenCalledTimes(1);
+		expect(abort).not.toHaveBeenCalled();
+		expect(updatePendingMessagesDisplay).toHaveBeenCalledTimes(1);
+	});
 });

@@ -116,7 +116,7 @@ models use its `/api/alpha` sibling on the same host, e.g. a `.../api/v1` relay 
 
 `omitMaxOutputTokens` omits the model-derived output cap.
 
-Speech (`openai-speech`/`xai-tts`) models take `voice`, sent when the `tts` tool or the vocalizer names none (some OpenAI-compatible gateways, such as Bifrost, answer a voiceless speech request with 400 `voice is required`), and `speechFormats`, the only containers the endpoint returns (`mp3`, `wav`, `pcm`, `opus`, `aac`, `flac`; absent means any). A WAV-only model asked for MP3 is asked for WAV instead and the `tts` tool writes the sibling `.wav`:
+Speech (`openai-speech`/`xai-tts`/`minimax-speech`) models take `voice`, sent when the `tts` tool or the vocalizer names none (some OpenAI-compatible gateways, such as Bifrost, answer a voiceless speech request with 400 `voice is required`; MiniMax falls back to `English_expressive_narrator`), and `speechFormats`, the only containers the endpoint returns (`mp3`, `wav`, `pcm`, `opus`, `aac`, `flac`; absent means any). A WAV-only model asked for MP3 is asked for WAV instead and the `tts` tool writes the sibling `.wav`:
 
 ```yaml
 providers:
@@ -314,7 +314,7 @@ await judge(state, question, { images: ["./chart.png"] });
 await judge(state, question, images=["./chart.png"])
 ```
 
-A model or `modelOverrides` entry may also use a runner API, which serves one model `kind`; `RUNNER_API_KINDS` in `packages/catalog/src/types.ts` lists them (for example `openai-images` serves `image`, `openai-embeddings` serves `embedding`, `openai-speech` serves `tts`). `web-search` is built in and cannot be named here, so neither can `kind: search`. `kind` defaults to the api's kind (`chat` for chat transports), and an explicit `kind` must be one its api serves. Chat transports serve `chat` and `tiny` (small models for the `tiny`, `memory`, and `judge` roles); those that `generate_image` runs (`openai-responses`, `openai-codex-responses`, `google-generative-ai`) also serve `image`: on `openai-responses`, the image is generated through the Responses `image_generation` tool, carried by a GPT-5+ chat model on the same provider, instead of `/images/generations`. This moves discovered gateway models to the image role:
+A model or `modelOverrides` entry may also use a runner API, which serves one model `kind`; `RUNNER_API_KINDS` in `packages/catalog/src/types.ts` lists them (for example `openai-images` serves `image`, `openai-embeddings` serves `embedding`, `openai-speech` and `minimax-speech` serve `tts`, `openai-transcriptions`/`openai-chat-audio`/`tencent-asr`/`volcengine-asr`/`xai-stt` serve `stt`, and `openrouter-video`/`minimax-video` serve `video`). `web-search` is built in and cannot be named here, so neither can `kind: search`. `kind` defaults to the api's kind (`chat` for chat transports), and an explicit `kind` must be one its api serves. Chat transports serve `chat` and `tiny` (small models for the `tiny`, `memory`, and `judge` roles); those that `generate_image` runs (`openai-responses`, `openai-codex-responses`, `google-generative-ai`) also serve `image`: on `openai-responses`, the image is generated through the Responses `image_generation` tool, carried by a GPT-5+ chat model on the same provider, instead of `/images/generations`. This moves discovered gateway models to the image role:
 
 ```yaml
 providers:
@@ -678,13 +678,141 @@ rate limits, outages and timeouts are inconclusive and are not saved as lack of 
 acceptance counts even if the provider returns no visible reasoning. Explicit capability settings,
 including `reasoning: false`, take precedence over probing.
 
+### Model kind and input modalities are separate
+
+`Model.kind` (absent means `chat`) names what a row produces or which runner handles it; `Model.input`
+lists what it accepts. The two are independent: a text-output chat LLM can accept video input without
+being a video-generation model.
+
+- **Chat LLM (`kind: chat` / omitted)** — output text. `input` may contain `video` for video
+  understanding; this is a video-input chat model, not a video model. Examples:
+  `openai/gpt-6.3-astra` (client-executed `video_read`), the Moonshot K3 family (`kimi-k3`,
+  `kimi-k3.1-pro`, `kimi-k3.1-pro-highspeed`), StepFun `step-5` / legacy `step-5-preview` /
+  `step-3.7-flash`, and the multimodal Gemini chat rows below.
+- **Video-generation model (`kind: video`)** — output video through a runner API
+  (`openrouter-video` or `minimax-video`); `input` is text/image, not video. Examples:
+  `minimax/MiniMax-H3`, `minimax/MiniMax-H3-Highspeed`, and OpenRouter rows such as Veo, Wan,
+  Seedance, Hailuo, Kling, and Sora. These are not chat models: they do not appear in the default
+  chat picker (`omp models --kind all` lists them) and Pages media jobs run them by model id.
+- **Video output is a file, not a terminal surface** — media jobs write `.mp4`/`.webm` files.
+  Zeta Terminal/TSP does not play video inline; open the saved file with the OS player or a browser.
+
 A row advertising only image output becomes an image-generation runner; embedding-only output
-becomes an embedding runner. `speech` as the only output becomes a `tts` runner on `openai-speech`,
-and `transcription` an `stt` runner on `openai-transcriptions`. Outputs come from the row's
-modality arrays or OpenRouter's `architecture.modality` summary
-(`text->speech`). Mixed outputs, a bare `audio` output (Poe lists TTS voices and music generators
-alike as `text->audio`), and rows that declare no modalities remain chat models. These runners are
-visible with `omp models --kind all`, not the default chat listing.
+becomes an embedding runner. `speech` as the only output becomes a `tts` runner on the provider's
+`kind-apis.tts` API (or `openai-speech`), `transcription` an `stt` runner on `kind-apis.stt` (or
+`openai-transcriptions`), and a `video`-only row becomes a `video` runner when the provider declares
+`kind-apis.video`. Outputs come from the row's modality arrays or OpenRouter's
+`architecture.modality` summary (`text->speech`). Mixed outputs, a bare `audio` output (Poe lists TTS
+voices and music generators alike as `text->audio`), and rows that declare no modalities remain chat
+models. These runners are visible with `omp models --kind all`, not the default chat listing.
+
+### Native audio and video input
+
+A model row's `input` list may contain `text`, `image`, `audio`, and `video`. The list is the
+effective Zeta capability for that provider route, not a copy of the upstream model card: rules and
+discovery add `audio` or `video` only where the provider adapter encodes them. Every row in this
+section is a chat LLM (text output) — `video` in `input` never changes `kind` to `video`.
+
+- **OpenAI Responses (`gpt-6.3-astra`)** advertises `text`, `image`, `audio`, and `video`. Audio
+  reaches the wire as a Responses `input_audio` part; `mp3` and `wav` are accepted, and other
+  formats are replaced with a text notice instead of failing the request. Tool-result audio is
+  hoisted into a following user message because Responses accepts `input_audio` only in user
+  content. Video uses OpenAI's client-executed `video_read` flow by default: local video bytes
+  are represented by a deterministic `input_video_reference` (`execution: "client"`,
+  `video_id`), the provider runs a stateless multi-round loop with
+  `parallel_tool_calls: false`, fulfills `video_metadata_call` / `video_read_call` locally with
+  ffmpeg, and replays output items plus call outputs in order. This works alongside ordinary
+  function tools; read failures return diagnostic outputs, mixed video/tool calls fail clearly,
+  and usage from all rounds is summed. Server execution is honored only for pre-uploaded
+  `providerFile` references on tool-free requests to the official OpenAI endpoint; inline
+  videos are never auto-uploaded. Tool-result video is hoisted into a following user message.
+- **Moonshot/Kimi (`kimi-k3`, `kimi-k3.1-pro`, `kimi-k3.1-pro-highspeed`)** advertises `text`,
+  `image`, and `video` on the Moonshot provider. Video reaches Chat Completions as a `video_url`
+  part using a base64 data URL for small clips or `ms://<file-id>` after the model's `Files` API
+  upload for larger ones (`purpose="video"`). Supported containers follow Moonshot's list; one
+  request may carry at most 500 seconds of video, counting repeated history. Other Kimi rows stay
+  text/image without changing the shared adapter.
+- **StepFun (`step-5`, `step-5-preview`, `step-3.7-flash`)** advertises `text`, `image`, and
+  `video`. `step-5` is the GA default (1M context, 64K maximum output, efforts `low` through `max`);
+  `step-5-preview` is kept as a legacy id. Chat Completions sends `video_url` with an http(s) URL,
+  a `stepfile://` reference, or an inline base64 data URL (MP4, QuickTime, or Matroska, at most
+  128 MB and recommended under 5 minutes). Local clips above 4 MiB upload through the Files API
+  with `purpose="storage"` (cached per content block); upload failure falls back inline up to
+  8 MiB.
+- **Gemini (multimodal chat rows on Google and Vertex)** advertises `text`, `image`, and
+  `video`. GenerateContent maps video blocks to `inlineData` or `fileData`, and the Google
+  Interactions API maps them to `{ type: "video", mime_type, data | uri }`. Tool-result video
+  is hoisted into a sibling user turn. Image-only SKUs, Gemma, live variants, and decision
+  models keep their existing modalities. `read` keeps Google inline video at 12 MiB or less
+  until Files API upload support lands, falling back to the contact sheet above that.
+- **Other providers** keep their image behavior and replace audio/video blocks with explicit
+  `[audio omitted: ...]` / `[video omitted: ...]` text placeholders. Models without native video
+  continue to receive the ffmpeg contact-sheet preview from `read`; models without native audio
+  continue to use dictation/STT (vision-capable models also receive an audio spectrogram image
+  for audio files and videos with audio; see [`read`](tools/read.md)).
+
+Native `read` support (audio/video up to the tool's 25 MiB cap) is described in
+[`read`](tools/read.md).
+
+### Multimodal runners and custom providers
+
+Built-in image generation is wired for OpenAI (`gpt-image-2` through `openai-responses` or
+`openai-images`), Google Gemini image models (`google-generative-ai`), and xAI
+(`grok-imagine-image` through `openai-images`). OpenAI/Google/xAI expose their image models through
+the provider's existing discovery/catalog rows; `generate_image` selects them through `modelRoles.image`,
+its fallback chain, or the request's optional `model` field. OpenAI also ships built-in speech rows
+(`gpt-4o-mini-tts`, `tts-1`, `tts-1-hd`; default voice `alloy`) and transcription rows
+(`gpt-transcribe`, `whisper-1`, `gpt-4o-transcribe`, `gpt-4o-mini-transcribe`); it has no video
+generation rows. OpenAI's dedicated Audio API models are deprecated in favor of Realtime on
+2027-01-06.
+
+Cloud transcription runners and MiniMax media runners can be configured on any OpenAI-compatible
+provider entry. `apiKey` formats: Tencent accepts `secretId:secretKey` (or JSON
+`{secretId, secretKey}`); Volcengine accepts its single API key or `appId:accessToken`:
+
+```yaml
+providers:
+  qwen-asr:
+    baseUrl: https://dashscope-intl.aliyuncs.com/compatible-mode/v1
+    apiKey: DASHSCOPE_API_KEY
+    models:
+      - id: qwen3-asr-flash
+        api: openai-chat-audio
+        kind: stt
+  tencent-asr:
+    baseUrl: https://asr.tencentcloudapi.com
+    apiKey: TENCENT_ASR_CREDENTIALS
+    models:
+      - id: 16k_zh
+        api: tencent-asr
+        kind: stt
+  volcengine-asr:
+    baseUrl: https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash
+    apiKey: VOLCENGINE_ASR_KEY
+    models:
+      - id: volc.bigasr.auc_turbo
+        api: volcengine-asr
+        kind: stt
+  minimax-media:
+    baseUrl: https://api.minimax.io
+    apiKey: MINIMAX_API_KEY
+    models:
+      - id: speech-2.8-hd
+        api: minimax-speech
+        kind: tts
+      - id: MiniMax-H3
+        api: minimax-video
+        kind: video
+```
+
+Built-in MiniMax rows (`minimax/speech-2.8-hd`, `minimax/speech-2.8-turbo`, `minimax/MiniMax-H3`,
+`minimax/MiniMax-H3-Highspeed`) are seeded in the catalog because MiniMax's `GET /v1/models` returns
+only chat models; its runtime manager still discovers chat models dynamically. OpenRouter's video
+seed rows (Veo, Wan, Seedance, Hailuo, Kling, Sora, …) are `kind: video` runners on
+`openrouter-video` as well; they accept text/image input and generate video. Set `modelRoles.speech`
+for TTS and run `video` models by id in Pages media jobs. Their output is saved as `.mp4`/`.webm`
+files; the terminal/TSP does not play them — use the OS player or a browser. MiniMax's paid music
+API is not part of this build; see the provider's current terms before relying on it.
 
 ### Explicit provider discovery
 
@@ -876,7 +1004,7 @@ Built-in roles are grouped in the model picker:
 
 The `tiny` role selects lightweight models for background work such as session titles; when unset, it resolves through `@smol`. The `memory` role resolves through `@tiny` when unset. See [model settings](./settings.md#models) for configuration and fallback-chain examples.
 
-Assigning a non-default role in `/modelroles` normally saves its selector without switching the active conversation model. A workload uses the role when invoked; assigning `plan` does not itself enter plan mode, and calling `todo` does not itself select the plan model. While plan mode is active, changing the `plan` role reapplies its model. Assigning `default` normally also switches the active model, unless a higher-priority settings layer overrides the edited assignment. The session-only model picker changes the active model without rewriting role assignments.
+Assigning a non-default role in `/models` normally saves its selector without switching the active conversation model. A workload uses the role when invoked; assigning `plan` does not itself enter plan mode, and calling `todo` does not itself select the plan model. While plan mode is active, changing the `plan` role reapplies its model. Assigning `default` normally also switches the active model, unless a higher-priority settings layer overrides the edited assignment. The session-only model picker changes the active model without rewriting role assignments.
 
 Role aliases like `@smol` expand through `settings.modelRoles`; `*` selects `@default`. Quote `@` aliases in YAML values (`plan: "@slow"`). Chat-role values can append a thinking selector such as `:minimal`, `:low`, `:medium`, or `:high`; model-kind roles do not use chat thinking suffixes.
 
@@ -933,7 +1061,7 @@ Related settings:
 
 `modelRoles` stores model selectors such as `provider/modelId`; `enabledModels` and CLI `--models`
 accept exact selectors, globs, and fuzzy matches. The resulting scope restricts chat models only
-(Ctrl+P cycling, the startup model, chat roles in `/modelroles`); judge, search, image, and speech
+(Ctrl+P cycling, the startup model, chat roles in `/model`); judge, search, image, and speech
 models stay available for their roles, so entries naming them are accepted but have no effect.
 
 `enabledModels` and `disabledProviders` entries may also be scoped to a path prefix:
@@ -957,8 +1085,8 @@ String entries apply everywhere. Scoped entries apply when the current working d
 
 Both surfaces keep provider-prefixed concrete models visible and selectable.
 
-- `/model` / `/models` opens the session-only picker: one Enter switches the active model without saving a role assignment.
-- `/modelroles` (or Alt+M) opens the model hub with role assignments, fallbacks, and provider catalogs.
+- `/model` / `/models` opens the model hub with role assignments, fallbacks, and provider catalogs; the session-only picker changes the active model without saving a role assignment.
+- `/switch` opens the same session-only picker as `Alt+P`.
 - `omp models` (default `ls` action) prints provider-grouped tables of available **chat** models; `--kind <kind>` selects another catalog kind and `--kind all` includes every kind.
 - `omp models find <substring>` filters by provider, id, or name; `omp models refresh` forces an online catalog re-fetch ignoring the model cache TTL; a provider name doubles as an `ls` filter (e.g. `omp models openai-codex`).
 - Other flags: `--json`, `-e <path>` / `--extension <path>` (repeatable), `--no-extensions` (skip ambient discovery; explicit `-e` still loads), and `--config <overlay>` (repeatable).

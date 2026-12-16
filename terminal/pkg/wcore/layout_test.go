@@ -1,31 +1,27 @@
 package wcore
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 )
 
-const zetaRepositoryURL = "https://github.com/Linxira-OS/linxira-zeta"
-
-func TestStarterLayoutUsesZetaRepository(t *testing.T) {
-	var webURL string
+func TestStarterLayoutHasNoPlaceholderBlocks(t *testing.T) {
+	hasTerm := false
 	for _, item := range GetStarterLayout() {
 		if item.BlockDef == nil {
 			continue
 		}
-		view := item.BlockDef.Meta[waveobj.MetaKey_View]
-		url, _ := item.BlockDef.Meta[waveobj.MetaKey_Url].(string)
-		if strings.Contains(strings.ToLower(url), "wavetermdev") {
-			t.Fatalf("starter layout still carries an upstream Wave URL: %q", url)
+		view, _ := item.BlockDef.Meta[waveobj.MetaKey_View].(string)
+		if view == "term" {
+			hasTerm = true
 		}
-		if view == "web" {
-			webURL = url
+		if view == "web" || view == "preview" {
+			t.Fatalf("starter layout creates placeholder %q block", view)
 		}
 	}
-	if webURL != zetaRepositoryURL {
-		t.Fatalf("starter web block = %q, want %q", webURL, zetaRepositoryURL)
+	if !hasTerm {
+		t.Fatal("starter layout must include a terminal block")
 	}
 }
 

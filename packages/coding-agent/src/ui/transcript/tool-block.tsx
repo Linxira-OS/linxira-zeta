@@ -126,13 +126,16 @@ const SHELL_PREVIEW_LINES = 10;
 /** Longest shell timeout the transcript shows, in seconds. */
 const MAX_TIMEOUT_SECONDS = 3600;
 
-/** A result's text output (text blocks, image placeholders) without trailing blank lines. */
+/** A result's text output (text blocks, media placeholders) without trailing blank lines. */
 function resultOutput(result: ToolCallResult): string {
 	const parts: string[] = [];
 	for (const block of result.content) {
 		if (block.type === "text" && block.text !== undefined) parts.push(block.text);
 	}
-	for (const block of result.content) if (block.type === "image") parts.push(imagePlaceholder(block));
+	for (const block of result.content) {
+		if (block.type === "image") parts.push(imagePlaceholder(block));
+		else if (block.type === "audio" || block.type === "video") parts.push(mediaPlaceholder(block));
+	}
 	return parts.join("\n").trimEnd();
 }
 
@@ -251,7 +254,7 @@ export class ToolCall {
 			let view = call;
 			if (result) {
 				// The generic card names hidden images in its output; presenters get the result as it is.
-				const shown = this.#showImages() || presenter !== defaultPresenter ? result : withImagesAsText(result);
+				const shown = this.#showImages() || presenter !== defaultPresenter ? result : withMediaAsText(result);
 				const outcome = presenter.result?.(shown, state, args);
 				view = presenter.merge ? (outcome ?? call) : combineViews(call, outcome);
 			}
@@ -538,12 +541,16 @@ function isInterruptSkip(result: ToolCallResult): boolean {
 	return details?.source === "interrupt_skipped";
 }
 
-/** Image blocks as the placeholder text a terminal without images shows. */
-function withImagesAsText(result: ToolCallResult): ToolCallResult {
-	if (!result.content.some(block => block.type === "image")) return result;
-	const content = result.content.map(block =>
-		block.type === "image" ? { type: "text", text: imagePlaceholder(block) } : block,
-	);
+/** Media blocks as the placeholder text a terminal without images shows. */
+function withMediaAsText(result: ToolCallResult): ToolCallResult {
+	if (!result.content.some(block => block.type === "image" || block.type === "audio" || block.type === "video")) {
+		return result;
+	}
+	const content = result.content.map(block => {
+		if (block.type === "image") return { type: "text", text: imagePlaceholder(block) };
+		if (block.type === "audio" || block.type === "video") return { type: "text", text: mediaPlaceholder(block) };
+		return block;
+	});
 	return { ...result, content };
 }
 
@@ -552,6 +559,19 @@ export function imagePlaceholder(block: { readonly data?: string; readonly mimeT
 	const mime = block.mimeType ?? "image";
 	const size = block.data ? imageSize(Buffer.from(block.data, "base64")) : undefined;
 	return `[Image: [${mime}]${size ? ` ${size.w}x${size.h}` : ""}]`;
+}
+
+/** `[Audio: [audio/mpeg] ~2.0 MB]` / `[Video: [video/mp4] ~3.0 MB]`. */
+export function mediaPlaceholder(block: {
+	readonly type: string;
+	readonly data?: string;
+	readonly mimeType?: string;
+}): string {
+	const label = block.type === "audio" ? "Audio" : "Video";
+	const mime = block.mimeType ?? block.type;
+	const bytes = block.data ? Math.floor((block.data.length * 3) / 4) : 0;
+	const size = bytes > 0 ? ` ~${(bytes / (1024 * 1024)).toFixed(1)} MB` : "";
+	return `[${label}: [${mime}]${size}]`;
 }
 
 /** Pixel size of decoded PNG/JPEG/GIF/WebP bytes, when the header says. */

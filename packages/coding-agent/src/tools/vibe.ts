@@ -105,7 +105,7 @@ function wallOf(
 }
 
 function textResult(text: string, details: VibeToolDetails): AgentToolResult<VibeToolDetails> {
-	return { content: [{ type: "text", text }], details };
+	return { content: [{ type: "text", text }], details: { ...details, capturedAt: Date.now() } };
 }
 
 /** Refuse a spawn that would create a second worker for the same durable role. */

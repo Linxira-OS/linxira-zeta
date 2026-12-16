@@ -161,6 +161,8 @@ export interface AsyncJob {
 	type: AsyncJobType;
 	status: "running" | "completed" | "failed" | "cancelled";
 	startTime: number;
+	/** Epoch ms when the job's own command deadline kills it, for commands started with a timeout. */
+	deadlineAt?: number;
 	/** When the job's run settled; `endTime - startTime` is its frozen run duration. */
 	endTime?: number;
 	label: string;
@@ -387,6 +389,8 @@ export interface AsyncJobRegisterOptions {
 	request?: string;
 	/** See {@link AsyncJob.widgetInputs}. */
 	widgetInputs?: JobWidgetInputs;
+	/** See {@link AsyncJob.deadlineAt}. */
+	deadlineAt?: number;
 	/** See {@link AsyncJob.origin}. */
 	origin?: AsyncJobOrigin;
 }
@@ -691,6 +695,7 @@ export class AsyncJobManager implements AsyncJobManagerApi {
 			status: "running",
 			startTime,
 			label,
+			...(options?.deadlineAt !== undefined ? { deadlineAt: options.deadlineAt } : {}),
 			...(options?.intent ? { intent: options.intent } : {}),
 			...(options?.request ? { request: options.request } : {}),
 			...(options?.origin ? { origin: options.origin } : {}),

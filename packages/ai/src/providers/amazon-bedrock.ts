@@ -1364,6 +1364,10 @@ function buildToolResultBlock(
 			} else {
 				content.push(image);
 			}
+		} else if (block.type === "audio") {
+			content.push({ text: "[audio omitted: Bedrock adapter does not support audio input]" });
+		} else if (block.type === "video") {
+			content.push({ text: "[video omitted: Bedrock adapter does not support native video input]" });
 		} else {
 			content.push({ text: block.text.toWellFormed() });
 		}

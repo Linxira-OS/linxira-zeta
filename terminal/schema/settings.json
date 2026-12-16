@@ -50,6 +50,20 @@
             "left"
           ]
         },
+        "app:language": {
+          "type": "string",
+          "enum": [
+            "en",
+            "zh-CN"
+          ]
+        },
+        "agent:renderer": {
+          "type": "string",
+          "enum": [
+            "tsp",
+            "tui"
+          ]
+        },
         "feature:waveappbuilder": {
           "type": "boolean"
         },

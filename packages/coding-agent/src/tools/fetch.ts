@@ -212,6 +212,54 @@ function isConvertible(mime: string, extensionHint: string): boolean {
 	return false;
 }
 
+interface DetectedDocument {
+	mime: string;
+	extension: string;
+	label: string;
+}
+
+/** Recognize PDF and OOXML documents whose URL and Content-Type name no format. */
+async function sniffDocument(bytes: Uint8Array): Promise<DetectedDocument | undefined> {
+	if (
+		bytes.length >= 5 &&
+		bytes[0] === 0x25 &&
+		bytes[1] === 0x50 &&
+		bytes[2] === 0x44 &&
+		bytes[3] === 0x46 &&
+		bytes[4] === 0x2d
+	) {
+		return { mime: "application/pdf", extension: ".pdf", label: "PDF" };
+	}
+	if (sniffArchiveFormat(bytes) !== "zip") return undefined;
+	try {
+		const archive = await openArchive({ bytes, format: "zip" });
+		if (archive.getNode("word/document.xml")) {
+			return {
+				mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+				extension: ".docx",
+				label: "Word document",
+			};
+		}
+		if (archive.getNode("ppt/presentation.xml")) {
+			return {
+				mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+				extension: ".pptx",
+				label: "PowerPoint presentation",
+			};
+		}
+		if (archive.getNode("xl/workbook.xml")) {
+			return {
+				mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+				extension: ".xlsx",
+				label: "Excel workbook",
+			};
+		}
+	} catch {
+		return undefined;
+	}
+	return undefined;
+}
+
 function resolveImageMimeType(mime: string, extensionHint: string): string | null {
 	if (mime.startsWith("image/")) return mime;
 	const shouldUseExtensionHint =
@@ -685,6 +733,10 @@ async function renderBlob(
 	const disposition = output.responseHeaders.find(header => header.name.toLowerCase() === "content-disposition");
 	const extHint = getExtensionHint(finalUrl, disposition?.value) || output.extension || "";
 	const imageMimeType = resolveImageMimeType(mime, extHint);
+	const detectedDocument = !imageMimeType && !isConvertible(mime, extHint) ? await sniffDocument(bytes) : undefined;
+	if (detectedDocument) notes.push(`Detected ${detectedDocument.label} from response content`);
+	const documentMime = detectedDocument?.mime ?? mime;
+	const documentExt = detectedDocument?.extension ?? extHint;
 	if (imageMimeType && isInlineImageMimeTypeSupported(imageMimeType)) {
 		const oversized = (note: string) => {
 			notes.push(note);
@@ -739,11 +791,11 @@ async function renderBlob(
 		notes.push(
 			`Image MIME type ${imageMimeType} is unsupported for inline model serialization; returning text metadata only`,
 		);
-	} else if (isConvertible(mime, extHint)) {
-		const converted = await convertWithMarkit(bytes, extHint, timeout, signal);
+	} else if (isConvertible(documentMime, documentExt)) {
+		const converted = await convertWithMarkit(bytes, documentExt, timeout, signal);
 		if (converted.ok && converted.content.trim().length > 50) {
 			notes.push("Converted with markit");
-			return buildBinaryPayloadResult(url, finalUrl, mime, "markit", converted.content, fetchedAt, notes);
+			return buildBinaryPayloadResult(url, finalUrl, documentMime, "markit", converted.content, fetchedAt, notes);
 		}
 		notes.push(
 			converted.ok

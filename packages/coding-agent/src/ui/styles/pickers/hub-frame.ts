@@ -67,7 +67,7 @@ export function hubSidebarRows<E extends HubSidebarEntry>(
 	for (let i = selection.scroll; i < Math.min(entries.length, selection.scroll + rows); i++) {
 		const entry = entries[i]!;
 		if (entry.kind === "separator") {
-			out.push(theme.style("border", "─".repeat(width)));
+			out.push(theme.style("border", theme.symbols.box.horizontal.repeat(width)));
 			continue;
 		}
 		const active = entry.id === selection.activeId;

@@ -44,11 +44,17 @@ export type TranscriptDetail = "omit" | "brief" | "normal" | "full";
 /** The detail of every kind of record. */
 export type TranscriptDetails = Record<TranscriptKind, TranscriptDetail>;
 
-/** Requested detail: one level for every kind, or one per kind; `auto` and absent kinds let the budget choose. */
+/** Per-kind overrides over an optional default level; `auto` and absent kinds let the budget choose. */
+export interface TranscriptDetailOverrides extends Partial<Record<TranscriptKind, TranscriptDetail | "auto">> {
+	default?: TranscriptDetail | "auto";
+}
+
+/** Requested detail: one level for every kind, or a default with per-kind overrides. */
 export type TranscriptDetailRequest =
 	| TranscriptDetail
 	| "auto"
-	| Partial<Record<TranscriptKind, TranscriptDetail | "auto">>;
+	| Partial<Record<TranscriptKind, TranscriptDetail | "auto">>
+	| TranscriptDetailOverrides;
 
 /** A rendered transcript. */
 export interface TranscriptView {
@@ -371,8 +377,9 @@ function selectTurns(turns: readonly Turn[], prompts: number, options: Transcrip
 /** Rungs to try, most detailed first: {@link AUTO_LADDER} under the pinned kinds, repeats dropped. */
 function ladderOf(request: TranscriptDetailRequest): TranscriptDetails[] {
 	const pinned: Partial<TranscriptDetails> = {};
+	const fallback = typeof request === "string" ? request : "default" in request ? request.default : undefined;
 	for (const kind of TRANSCRIPT_KINDS) {
-		const level = typeof request === "string" ? request : request[kind];
+		const level = typeof request === "string" ? request : (request[kind] ?? fallback);
 		if (level !== undefined && level !== "auto") pinned[kind] = level;
 	}
 	const ladder: TranscriptDetails[] = [];

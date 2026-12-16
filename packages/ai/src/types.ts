@@ -1100,6 +1100,48 @@ export interface ImageContent {
 	url?: string;
 }
 
+/**
+ * Inline audio input (base64 bytes). Providers advertise native audio through
+ * `Model.input` and own the wire contract (for example OpenAI Responses
+ * `input_audio`, limited to mp3/wav). `data` may be empty when `url` or a
+ * provider-native `providerFile` is the source of truth.
+ */
+export interface AudioInputContent {
+	type: "audio";
+	data: string;
+	mimeType: string;
+	/** Preferred filename for provider uploads and diagnostics. */
+	filename?: string;
+	/** Provider-native file reference preferred only by its matching provider. */
+	providerFile?: ProviderFileReference;
+	/** Optional provider-fetchable URL mirror. */
+	url?: string;
+}
+
+/**
+ * Inline video input (base64 bytes). Native video support is provider-scoped:
+ * Moonshot/Kimi consumes `video_url` (base64 or `ms://<file-id>`), while models
+ * without native video keep receiving ffmpeg contact-sheet images. `data` may
+ * be empty when `url` or a provider-native `providerFile` is present.
+ */
+export interface VideoInputContent {
+	type: "video";
+	data: string;
+	mimeType: string;
+	/** Preferred filename for provider uploads and diagnostics. */
+	filename?: string;
+	/** Container duration when known (for provider request-duration budgets such as Kimi's 500s cap). */
+	durationSec?: number;
+	/** Provider-native file reference preferred only by its matching provider. */
+	providerFile?: ProviderFileReference;
+	/** Optional URL mirror or provider-hosted reference (for example `ms://<id>`). */
+	url?: string;
+}
+
+export type MediaContent = ImageContent | AudioInputContent | VideoInputContent;
+/** Canonical content blocks accepted in user, developer, and tool-result messages. */
+export type InputContent = TextContent | MediaContent;
+
 export type ComputerAction =
 	| {
 			type: "click";
@@ -1350,7 +1392,7 @@ export interface ProviderInputTransformation {
 
 export interface UserMessage {
 	role: "user";
-	content: string | (TextContent | ImageContent)[];
+	content: string | InputContent[];
 	/** Original sender and body of a parent-agent IRC steer, for transcript presentation only. */
 	parentIrc?: { from: string; body: string };
 	/** True if the message was injected by the system (e.g., auto-continue). */
@@ -1372,7 +1414,7 @@ export interface UserMessage {
 
 export interface DeveloperMessage {
 	role: "developer";
-	content: string | (TextContent | ImageContent)[];
+	content: string | InputContent[];
 	/** Who initiated this message for billing/attribution semantics. */
 	attribution?: MessageAttribution;
 	/** True if the message was injected by the system (e.g., auto-continue) and initiates a fresh run rather than continuing the current one. */
@@ -1535,7 +1577,7 @@ export interface ToolResultMessage<TDetails = unknown> {
 	role: "toolResult";
 	toolCallId: string;
 	toolName: string;
-	content: (TextContent | ImageContent)[]; // Supports text and images
+	content: InputContent[];
 	details?: TDetails;
 	isError: boolean;
 	/** Who initiated this message for billing/attribution semantics. */

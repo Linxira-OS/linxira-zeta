@@ -177,7 +177,7 @@ function modelRow(
 	width: number,
 	state: { selected: boolean; hovered: boolean },
 ): string {
-	if (!row) return `  ${theme.style("muted", "─".repeat(Math.max(0, width - 4)))}  `;
+	if (!row) return `  ${theme.style("muted", theme.symbols.box.horizontal.repeat(Math.max(0, width - 4)))}  `;
 	const symbols = theme.symbols;
 	const prefix = state.selected && view.focused ? `${theme.style("accent", symbols.symbol("nav.cursor"))} ` : "  ";
 	const provider = view.showProvider && row.displayName === undefined ? theme.style("dim", `${row.provider}/`) : "";

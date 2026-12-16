@@ -79,7 +79,9 @@ function paintProgressRow(node: UiNode, cx: PaintContext): Block {
 		const cells = Math.min(BAR_WIDTH, remaining - 1);
 		const fraction = Math.min(1, Math.max(0, term.bar.value / Math.max(1, term.bar.max)));
 		const filled = Math.round(fraction * cells);
-		const bar = `${theme.fg("accent", "━".repeat(filled))}${theme.fg("dim", "─".repeat(cells - filled))}`;
+		const filledGlyph = theme.symbols.symbol("progress.filled") || "━";
+		const emptyGlyph = theme.symbols.symbol("progress.empty") || "─";
+		const bar = `${theme.fg("accent", filledGlyph.repeat(filled))}${theme.fg("dim", emptyGlyph.repeat(cells - filled))}`;
 		tail = `${bar} ${tail}`;
 		remaining = width - visibleWidth(tail);
 	}

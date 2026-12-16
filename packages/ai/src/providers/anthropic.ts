@@ -49,6 +49,7 @@ import type {
 	DeveloperMessage,
 	FetchImpl,
 	ImageContent,
+	InputContent,
 	Message,
 	Model,
 	ProviderInputTransformation,
@@ -158,7 +159,11 @@ import { isAnthropicNarrationSignature, servedModelFromAnthropicSignature } from
 import { getOpenAIPromptCacheKey } from "./openai-shared";
 import { applyInferenceHeaders } from "./inference-headers";
 import { hasAnthropicMessageControls, redactSensitiveCredentials, transformMessages } from "./transform-messages";
-import { NON_VISION_IMAGE_PLACEHOLDER } from "./vision-guard";
+import {
+	NON_VISION_AUDIO_PLACEHOLDER,
+	NON_VISION_IMAGE_PLACEHOLDER,
+	NON_VISION_VIDEO_PLACEHOLDER,
+} from "./vision-guard";
 import {
 	injectedClientBaseUrl,
 	resolvesToOfficialAnthropicEndpoint,
@@ -730,7 +735,7 @@ type AnthropicToolResultContent =
  * that signed thinking is bound to.
  */
 function convertContentBlocks(
-	content: (TextContent | ImageContent)[],
+	content: ReadonlyArray<InputContent>,
 	options: { supportsImages: boolean; rejectUnsupportedMedia?: boolean },
 ): AnthropicToolResultContent {
 	const { supportsImages, rejectUnsupportedMedia = false } = options;
@@ -744,6 +749,16 @@ function convertContentBlocks(
 			if (text.trim().length === 0) continue;
 			sawText = true;
 			blocks.push({ type: "text", text });
+			continue;
+		}
+		if (block.type === "audio") {
+			sawText = true;
+			blocks.push({ type: "text", text: NON_VISION_AUDIO_PLACEHOLDER });
+			continue;
+		}
+		if (block.type === "video") {
+			sawText = true;
+			blocks.push({ type: "text", text: NON_VISION_VIDEO_PLACEHOLDER });
 			continue;
 		}
 

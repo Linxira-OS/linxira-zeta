@@ -45,18 +45,6 @@ func GetStarterLayout() PortableLayout {
 				waveobj.MetaKey_View: "sysinfo",
 			},
 		}},
-		{IndexArr: []int{1, 1}, BlockDef: &waveobj.BlockDef{
-			Meta: waveobj.MetaMapType{
-				waveobj.MetaKey_View: "web",
-				waveobj.MetaKey_Url:  "https://github.com/Linxira-OS/linxira-zeta",
-			},
-		}},
-		{IndexArr: []int{1, 2}, BlockDef: &waveobj.BlockDef{
-			Meta: waveobj.MetaMapType{
-				waveobj.MetaKey_View: "preview",
-				waveobj.MetaKey_File: "~",
-			},
-		}},
 	}
 }
 
@@ -113,13 +101,36 @@ func QueueLayoutActionForTab(ctx context.Context, tabId string, actions ...waveo
 	return QueueLayoutAction(ctx, layoutStateId, actions...)
 }
 
+func createPaneWithContent(ctx context.Context, tabId string, blockDef *waveobj.BlockDef) (*waveobj.Block, error) {
+	paneData, err := CreateBlockWithTelemetry(ctx, tabId, &waveobj.BlockDef{
+		Meta: waveobj.MetaMapType{waveobj.MetaKey_View: PaneView},
+	}, &waveobj.RuntimeOpts{}, false)
+	if err != nil {
+		return nil, err
+	}
+	child, err := CreateSubBlock(ctx, paneData.OID, blockDef)
+	if err != nil {
+		_ = DeleteBlock(ctx, paneData.OID, false)
+		return nil, err
+	}
+	paneData, err = wstore.DBGet[*waveobj.Block](ctx, paneData.OID)
+	if err != nil || paneData == nil {
+		return nil, fmt.Errorf("unable to reload created pane: %w", err)
+	}
+	paneData.Meta[PaneMetaActive] = child.OID
+	if err := wstore.DBUpdate(ctx, paneData); err != nil {
+		return nil, fmt.Errorf("unable to set pane active tab: %w", err)
+	}
+	return paneData, nil
+}
+
 func ApplyPortableLayout(ctx context.Context, tabId string, layout PortableLayout, recordTelemetry bool) error {
 	actions := make([]waveobj.LayoutActionData, len(layout)+1)
 	actions[0] = waveobj.LayoutActionData{ActionType: LayoutActionDataType_ClearTree}
 	for i := 0; i < len(layout); i++ {
 		layoutAction := layout[i]
 
-		blockData, err := CreateBlockWithTelemetry(ctx, tabId, layoutAction.BlockDef, &waveobj.RuntimeOpts{}, recordTelemetry)
+		blockData, err := createPaneWithContent(ctx, tabId, layoutAction.BlockDef)
 		if err != nil {
 			return fmt.Errorf("unable to create block to apply portable layout to tab %s: %w", tabId, err)
 		}

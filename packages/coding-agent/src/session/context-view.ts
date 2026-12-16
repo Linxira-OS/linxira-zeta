@@ -1,5 +1,5 @@
 import type { AgentMessage, Tokenizer } from "@linxiraos/pi-agent-core";
-import type { AnthropicServerToolContent, AssistantMessage, ImageContent, TextContent } from "@linxiraos/pi-ai";
+import type { AnthropicServerToolContent, AssistantMessage, InputContent } from "@linxiraos/pi-ai";
 import { isSurvivingAssistant } from "@linxiraos/pi-ai/providers/transform-messages";
 import {
 	CONTEXT_CATEGORIES,
@@ -28,13 +28,13 @@ function opaqueSize(name: string, value: string): string {
 	return `${name} · ${value.length.toLocaleString("en-US")} chars`;
 }
 
-/** One text or image block as readable text, without retaining binary data. */
-function summarizeBlockForView(block: TextContent | ImageContent): string {
+/** One text or media block as readable text, without retaining binary data. */
+function summarizeBlockForView(block: InputContent): string {
 	if (block.type === "text") return block.text;
-	return `[image · ${block.mimeType} · ~${Math.floor((block.data.length * 3) / 4)} bytes]`;
+	return `[${block.type} · ${block.mimeType} · ~${Math.floor((block.data.length * 3) / 4)} bytes]`;
 }
 
-function summarizeContentForView(content: string | readonly (TextContent | ImageContent)[]): string {
+function summarizeContentForView(content: string | readonly InputContent[]): string {
 	return typeof content === "string" ? content : content.map(summarizeBlockForView).join("\n");
 }
 

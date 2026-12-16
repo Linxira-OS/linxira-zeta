@@ -18,7 +18,7 @@ import { randomUUID } from "node:crypto";
 import { generateImage, isImageGenerationApi, type Model } from "@linxiraos/pi-ai";
 import { ProviderHttpError } from "@linxiraos/pi-ai/error";
 import type { ImageGenerationRequest } from "@linxiraos/pi-ai/images";
-import { downloadVideo, pollVideo, submitVideo, type VideoGenerationRequest } from "@linxiraos/pi-ai/video";
+import { downloadVideo, isVideoApi, pollVideo, submitVideo, type VideoGenerationRequest } from "@linxiraos/pi-ai/video";
 import { modelKind } from "@linxiraos/pi-catalog/types";
 import { isRecord } from "@linxiraos/pi-utils";
 import { resolveRoleChain } from "../../../config/model-resolver.js";
@@ -272,7 +272,7 @@ export function describeMediaModel(model: Model): MediaModelChoice | undefined {
 			],
 		};
 	}
-	if (modelKind(model) === "video" && model.api === "openrouter-video") {
+	if (modelKind(model) === "video" && isVideoApi(model.api)) {
 		return {
 			...base,
 			kind: "video",

@@ -220,9 +220,15 @@ export class Vocalizer {
 	 * trailing partial is flushed by {@link flush} or the idle timer. The
 	 * pipeline (enhanced vs mechanical) is latched per utterance.
 	 */
-	pushDelta(text: string): void {
+	pushDelta(text: string, options?: { force?: boolean }): void {
 		const speechSettings = this.#modelSource?.settings ?? settings;
-		if (!this.enforceProviderPolicy() || this.#suspensions > 0 || !cfgSpeechEnabled.get(speechSettings)) return;
+		const forced = options?.force === true;
+		if (
+			!this.enforceProviderPolicy() ||
+			(!forced && (this.#suspensions > 0 || !cfgSpeechEnabled.get(speechSettings)))
+		) {
+			return;
+		}
 		if (!text) return;
 		if (this.#enhanced || (!this.#speakable && this.#enhancer && cfgSpeechEnhanced.get(speechSettings))) {
 			this.#pushEnhanced(text);
@@ -275,8 +281,8 @@ export class Vocalizer {
 	 * Speak a complete piece of text in one shot (ask questions, yield-mode final
 	 * message): stream it in and immediately close the input. No-op when disabled.
 	 */
-	speak(text: string): void {
-		this.pushDelta(text);
+	speak(text: string, options?: { force?: boolean }): void {
+		this.pushDelta(text, options);
 		this.flush();
 	}
 

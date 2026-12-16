@@ -38,7 +38,9 @@ provider "moonshot" {
 			input-modalities "text" "image"
 		}
 		family "k3" {
-			input-modalities "text" "image"
+			// Moonshot K3 / K3.1 Pro accept native video through Chat
+			// Completions `video_url` (base64 or `ms://<file-id>`).
+			input-modalities "text" "image" "video"
 		}
 	}
 	// Official K3 rates: cache write is billed separately by TTL ($3 for the

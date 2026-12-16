@@ -19,6 +19,26 @@ function assistant(text: string, timestamp: number): never {
 	} as never;
 }
 
+function assistantWithCost(text: string, cost: number, timestamp: number): never {
+	return {
+		role: "assistant",
+		content: [{ type: "text", text }],
+		api: "anthropic-messages",
+		provider: "anthropic",
+		model: "test",
+		usage: {
+			input: 10,
+			output: 5,
+			cacheRead: 0,
+			cacheWrite: 0,
+			totalTokens: 15,
+			cost: { input: cost, output: 0, cacheRead: 0, cacheWrite: 0, total: cost },
+		},
+		stopReason: "stop",
+		timestamp,
+	} as never;
+}
+
 describe("compaction transcript segments", () => {
 	it("moves the next segment to a sibling and records continuationOf", async () => {
 		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-segment-"));
@@ -72,6 +92,109 @@ describe("compaction transcript segments", () => {
 		const reopened = await SessionManager.open(latestFile);
 		expect(reopened.getCompactionCount()).toBe(2);
 		await reopened.close?.();
+	});
+
+	it("preserves cumulative usage and live compaction counts across rotations and legacy reopen", async () => {
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-segment-usage-"));
+		dirs.push(dir);
+		const manager = SessionManager.create(dir, dir);
+		const firstUser = manager.appendMessage({ role: "user", content: "first", timestamp: 1 });
+		manager.appendMessage(assistantWithCost("first answer", 6, 2));
+		manager.appendCompaction("summary one", undefined, firstUser, 1000);
+		await manager.flush();
+		expect(manager.getUsageStatistics().cost).toBeCloseTo(6, 8);
+		manager.segmentAfterCompaction();
+		expect(manager.getCompactionCount()).toBe(1);
+
+		const secondUser = manager.appendMessage({ role: "user", content: "second", timestamp: 3 });
+		manager.appendMessage(assistantWithCost("second answer", 7, 4));
+		manager.appendCompaction("summary two", undefined, secondUser, 1000);
+		await manager.flush();
+		expect(manager.getUsageStatistics().cost).toBeCloseTo(13, 8);
+		// The live index still holds the discarded prefix; rotation must not
+		// double-count its compactions before persisting the new header base.
+		expect(manager.getCompactionCount()).toBe(2);
+		manager.segmentAfterCompaction();
+		expect(manager.getCompactionCount()).toBe(2);
+		const latestFile = manager.getSessionFile();
+		if (!latestFile) throw new Error("Expected the latest segment");
+		manager.appendMessage(assistantWithCost("third answer", 3, 5));
+		await manager.flush();
+		expect(manager.getUsageStatistics().cost).toBeCloseTo(16, 8);
+		await manager.close?.();
+
+		const reopened = await SessionManager.open(latestFile);
+		try {
+			expect(reopened.getUsageStatistics().cost).toBeCloseTo(16, 8);
+			expect(reopened.getCompactionCount()).toBe(2);
+		} finally {
+			await reopened.close();
+		}
+
+		// Simulate a pre-usageBase continuation chain: the legacy fallback
+		// walks ancestors and de-duplicates copied tail entries.
+		for (const name of await fs.readdir(dir)) {
+			if (!name.endsWith(".jsonl")) continue;
+			const file = path.join(dir, name);
+			const lines = (await fs.readFile(file, "utf8")).split("\n").filter(Boolean);
+			const rewritten = lines.map(line => {
+				const parsed = JSON.parse(line) as Record<string, unknown>;
+				if (parsed.type === "session") delete parsed.usageBase;
+				return JSON.stringify(parsed);
+			});
+			await fs.writeFile(file, `${rewritten.join("\n")}\n`);
+		}
+		const legacy = await SessionManager.open(latestFile);
+		try {
+			expect(legacy.getUsageStatistics().cost).toBeCloseTo(16, 8);
+			expect(legacy.getCompactionCount()).toBe(2);
+		} finally {
+			await legacy.close();
+		}
+	});
+
+	it("carries source usage and compaction baselines into forks and honors cost reset", async () => {
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-segment-fork-"));
+		dirs.push(dir);
+		const manager = SessionManager.create(dir, dir);
+		const firstUser = manager.appendMessage({ role: "user", content: "first", timestamp: 1 });
+		manager.appendMessage(assistantWithCost("first answer", 6, 2));
+		manager.appendCompaction("summary one", undefined, firstUser, 1000);
+		await manager.flush();
+		manager.segmentAfterCompaction();
+		const secondUser = manager.appendMessage({ role: "user", content: "second", timestamp: 3 });
+		manager.appendMessage(assistantWithCost("second answer", 7, 4));
+		manager.appendCompaction("summary two", undefined, secondUser, 1000);
+		await manager.flush();
+		manager.segmentAfterCompaction();
+		await manager.ensureOnDisk();
+		const sourceFile = manager.getSessionFile();
+		if (!sourceFile) throw new Error("Expected the source segment");
+		await manager.close?.();
+
+		const preserved = await SessionManager.forkFrom(sourceFile, dir, path.join(dir, "keep"), undefined, {
+			suppressBreadcrumb: true,
+			copyArtifacts: false,
+		});
+		try {
+			expect(preserved.getUsageStatistics().cost).toBeCloseTo(13, 8);
+			expect(preserved.getCompactionCount()).toBe(2);
+		} finally {
+			await preserved.close();
+		}
+
+		const reset = await SessionManager.forkFrom(sourceFile, dir, path.join(dir, "reset"), undefined, {
+			suppressBreadcrumb: true,
+			copyArtifacts: false,
+			resetInheritedCost: true,
+		});
+		try {
+			expect(reset.getUsageStatistics().cost).toBe(0);
+			expect(reset.getUsageStatistics().totalTokens).toBe(30);
+			expect(reset.getCompactionCount()).toBe(2);
+		} finally {
+			await reset.close();
+		}
 	});
 
 	it("writes only the post-compaction tail and leaves the old segment intact", async () => {

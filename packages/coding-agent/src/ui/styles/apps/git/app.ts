@@ -195,7 +195,10 @@ export function paintGitApp(
 		app.sidebar.layout(layout.sidebarWidth, layout.contentHeight),
 		layout.sidebarWidth,
 	);
-	const divider = app.focus() === "sidebar" ? theme.fg("accent", "│") : theme.fg("borderMuted", "│");
+	const divider =
+		app.focus() === "sidebar"
+			? theme.fg("accent", theme.symbols.box.vertical)
+			: theme.fg("borderMuted", theme.symbols.box.vertical);
 	const rows = [top.text, tools.text];
 	for (let i = 0; i < layout.contentHeight; i++) {
 		const pane = truncate(left[i] ?? "", layout.centerWidth, theme.symbols.ellipsis);

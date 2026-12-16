@@ -74,6 +74,33 @@ declare global {
         windowId: string;
     };
 
+    type BrowserSurfaceSpec = {
+        id: string;
+        url: string;
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        visible: boolean;
+        zoom?: number;
+        userAgent?: string;
+    };
+
+    type BrowserSurfaceEvent = {
+        surfaceId: string;
+        type: "navigated" | "title" | "load-start" | "load-end" | "fail" | "new-window" | string;
+        url?: string;
+        title?: string;
+        error?: string;
+    };
+
+    type BrowserEngineInfo = {
+        engine: string;
+        name: string;
+        available: boolean;
+        platform: string;
+    };
+
     type ElectronApi = {
         getAuthKey(): string; // get-auth-key
         getIsDev(): boolean; // get-is-dev
@@ -99,6 +126,12 @@ declare global {
         isMyGoHost?: () => boolean; // managed-host marker
         openBrowserWindow?: (url: string) => Promise<number>; // managed browser window
         openLocalFile?: (path: string) => Promise<number>; // managed file window
+        browserEngineInfo?: () => Promise<BrowserEngineInfo>; // borrowed system web engine
+        updateBrowserSurface?: (spec: BrowserSurfaceSpec) => Promise<void>;
+        closeBrowserSurface?: (id: string) => Promise<void>;
+        browserCommand?: (id: string, command: string) => Promise<void>;
+        focusBrowserSurface?: (id: string) => Promise<void>;
+        onBrowserSurfaceEvent?: (callback: (event: BrowserSurfaceEvent) => void) => () => void;
         onFullScreenChange: (callback: (isFullScreen: boolean) => void) => void; // fullscreen-change
         onZoomFactorChange: (callback: (zoomFactor: number) => void) => void; // zoom-factor-change
         onUpdaterStatusChange: (callback: (status: UpdaterStatus) => void) => void; // app-update-status

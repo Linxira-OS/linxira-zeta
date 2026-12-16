@@ -2046,8 +2046,9 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 			'Fireworks 请求的提供路径。Priority 发送 `service_tier: "priority"`，在高峰流量期间以更高价格换取更高可靠性；Standard 省略它。Fast（`-fast`）模型忽略此设置——Fast 是它自己的提供路径。',
 	},
 	"live.voice": {
-		label: "实时语音",
-		description: "Codex 支持的实时语音会话使用的语音",
+		label: "旧版 Codex 实时语音",
+		description:
+			"旧版 Codex 实时语音会话（RPC live_start / 扩展 startLive）使用的语音。TUI /live 输出使用 speech 角色和 speech.voice，输入使用 modelRoles.dictation",
 	},
 	"providers.tts": {
 		label: "文字转语音服务商",
@@ -2197,11 +2198,6 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		label: "Codex 重置挽救窗口",
 		description:
 			"当保存的 Codex 重置将在这么多小时内过期，且任一聊天窗口（5 小时或每周）有可恢复的有意义用量时，自动使用它（0 禁用过期挽救）。",
-	},
-	"provider.appendOnlyContext": {
-		label: "仅追加上下文",
-		description:
-			"缓存系统提示词 + 工具规格，并保持仅追加的消息日志，使服务商前缀缓存（DeepSeek、Xiaomi/SGLang、Anthropic）以最大命中率工作。Auto 为已知前缀缓存服务商启用。",
 	},
 	"exa.enabled": {
 		label: "Exa 搜索",
@@ -2592,13 +2588,14 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		description: "长工具调用允许用压缩桥接的提示令牌阈值；与窗口百分比取较低值",
 	},
 	"live.endpoint": {
-		label: "Live 端点",
+		label: "旧版 Codex Live 端点",
 		description:
-			"用于实时语音的 OpenAI Realtime WebRTC 兼容服务器基础 URL（例如 http://127.0.0.1:8080/v1）；留空使用 Codex",
+			"用于旧版实时语音会话（RPC live_start / 扩展 startLive）的 OpenAI Realtime WebRTC 兼容服务器基础 URL（例如 http://127.0.0.1:8080/v1）；留空使用 Codex。TUI /live 不使用此设置",
 	},
 	"live.apiKey": {
-		label: "Live 端点 API 密钥",
-		description: "只发送给 Live 端点的 Bearer 密钥：字面量、环境变量名或 !命令",
+		label: "旧版 Live 端点 API 密钥",
+		description:
+			"只发送给旧版 Live 端点（RPC live_start / 扩展 startLive）的 Bearer 密钥：字面量、环境变量名或 !命令",
 	},
 	"providers.webKeyless": {
 		label: "无密钥 Web 服务",
@@ -2698,7 +2695,7 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	"speech.cloud": {
 		label: "云端语音朗读",
 		description:
-			"通过 modelRoles.speech 及其回退中配置的云端语音模型（openai-speech/xai-tts）朗读，并把每个语音片段发送到该端点。关闭时使用本地 Phonon",
+			"通过 modelRoles.speech 及其回退中配置的云端语音模型（openai-speech/xai-tts/minimax-speech）朗读，并把每个语音片段发送到该端点。关闭时使用本地 Phonon",
 	},
 	"codexResets.expirySalvage": {
 		label: "Codex 重置到期挽救",
@@ -5344,7 +5341,7 @@ export const ZH_OPTION_TEXTS: Partial<Record<string, { label: string; descriptio
 	},
 	"providers.imageOrder::openai": {
 		label: "OpenAI",
-		description: "OPENAI_API_KEY（gpt-image-2）或当前 GPT 模型；回退到已连接的 Codex 订阅",
+		description: "OPENAI_API_KEY（gpt-image 系列）或当前 GPT 模型；回退到已连接的 Codex 订阅",
 	},
 	"providers.imageOrder::openai-codex": {
 		label: "OpenAI Codex（ChatGPT）",
@@ -5931,18 +5928,6 @@ export const ZH_OPTION_TEXTS: Partial<Record<string, { label: string; descriptio
 	"codexResets.autoRedeem::no": {
 		label: "否",
 		description: "不运行保存重置的自动赎回检查。",
-	},
-	"provider.appendOnlyContext::auto": {
-		label: "Auto",
-		description: "为已知前缀缓存服务商启用（推荐）",
-	},
-	"provider.appendOnlyContext::on": {
-		label: "开启",
-		description: "始终启用仅追加上下文",
-	},
-	"provider.appendOnlyContext::off": {
-		label: "关闭",
-		description: "禁用仅追加上下文",
 	},
 
 	// Moved out of ZH_SETTING_TEXTS: the settings host resolves an option's

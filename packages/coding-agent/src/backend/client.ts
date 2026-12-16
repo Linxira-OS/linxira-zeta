@@ -25,6 +25,7 @@ import {
 	serveRegistryPath,
 } from "../server/serve-registry";
 import type { ServeIdentity } from "../server/web-gateway/identity";
+import type { UsageStatistics } from "../session/session-entries";
 
 /** Standalone web-gateway port used when no env override is set. */
 export const DEFAULT_BACKEND_PORT = ZETA_GATEWAY_PORT;
@@ -78,6 +79,10 @@ export interface BackendSessionDetail {
 	info?: BackendSessionInfo | null;
 	leafId?: string | null;
 	tree?: unknown[];
+	/** Cumulative usage over all continuation segments (live or reconstructed legacy). */
+	usageStatistics?: UsageStatistics;
+	/** Usage of segments before the file's current entries; seeds a replica header. */
+	usageBase?: UsageStatistics;
 	context?: {
 		messages?: unknown[];
 		entryIds?: string[];

@@ -188,6 +188,28 @@ describe("symbols", () => {
 		expect(dark.symbols.ellipsis).toBe("…");
 	});
 
+	it("resolves rounded chrome and sharp tables for every built-in theme", () => {
+		for (const [name, json] of Object.entries(builtinThemes())) {
+			const resolved = createTheme(json).symbols;
+			expect([
+				name,
+				resolved.box.topLeft,
+				resolved.box.topRight,
+				resolved.box.bottomLeft,
+				resolved.box.bottomRight,
+			]).toEqual([name, "╭", "╮", "╰", "╯"]);
+			expect([
+				name,
+				resolved.sharp.topLeft,
+				resolved.sharp.topRight,
+				resolved.sharp.bottomLeft,
+				resolved.sharp.bottomRight,
+			]).toEqual([name, "┌", "┐", "└", "┘"]);
+			const ascii = createTheme(json, { symbolPreset: "ascii" }).symbols;
+			expect([name, ascii.box.topLeft, ascii.box.horizontal, ascii.sharp.topLeft]).toEqual([name, "+", "-", "+"]);
+		}
+	});
+
 	it("resolves icons by key, icon name and slash-command name", () => {
 		const { symbols } = dark;
 		expect(symbols.icon("status.success")).toBe("✓");

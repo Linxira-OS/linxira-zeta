@@ -11,6 +11,7 @@ provider "openai" {
 		embedding "openai-embeddings"
 		image "openai-responses"
 		stt "openai-transcriptions"
+		tts "openai-speech"
 	}
 
 	// Daybreak models are approval-gated first-party Responses models that are
@@ -76,6 +77,36 @@ provider "openai" {
 			limits context=16000 max-tokens=2000
 			supports-tools #false
 		}
+		// OpenAI's dedicated speech endpoint models. The Audio API is deprecated
+		// in favor of the Realtime API on 2027-01-06; keep these rows until then.
+		// `alloy` is the documented default voice; the TTS tool can override it.
+		model "gpt-4o-mini-tts" name="GPT-4o Mini TTS" api="openai-speech" base-url="https://api.openai.com/v1" {
+			reasoning #false
+			input "text"
+			cost input=0 output=0 cache-read=0 cache-write=0
+			limits
+			supports-tools #false
+			voice "alloy"
+			speech-formats "mp3" "wav" "pcm" "opus" "aac" "flac"
+		}
+		model "tts-1" name="TTS 1" api="openai-speech" base-url="https://api.openai.com/v1" {
+			reasoning #false
+			input "text"
+			cost input=0 output=0 cache-read=0 cache-write=0
+			limits
+			supports-tools #false
+			voice "alloy"
+			speech-formats "mp3" "wav" "pcm" "opus" "aac" "flac"
+		}
+		model "tts-1-hd" name="TTS 1 HD" api="openai-speech" base-url="https://api.openai.com/v1" {
+			reasoning #false
+			input "text"
+			cost input=0 output=0 cache-read=0 cache-write=0
+			limits
+			supports-tools #false
+			voice "alloy"
+			speech-formats "mp3" "wav" "pcm" "opus" "aac" "flac"
+		}
 		// OpenAI publishes embedding prices per million input tokens; embedding
 		// responses have no output-token charge.
 		model "text-embedding-3-small" name="Text Embedding 3 Small" api="openai-embeddings" base-url="https://api.openai.com/v1" {
@@ -118,6 +149,9 @@ provider "openai" {
 	}
 	models "gpt-transcribe" "whisper-1" "gpt-4o-transcribe" "gpt-4o-mini-transcribe" {
 		kind "stt"
+	}
+	models "gpt-4o-mini-tts" "tts-1" "tts-1-hd" {
+		kind "tts"
 	}
 	models "text-embedding-3-small" "text-embedding-3-large" "text-embedding-ada-002" {
 		kind "embedding"
@@ -227,6 +261,12 @@ provider "openai" {
 	// GPT-6 Sol, GPT-6 Luna, GPT-6.1 Terra, and GPT-6.2/6.3 Astra and Sol use the
 	// same >272K whole-request multipliers as Astra. Derive the tier from each
 	// API card so upstream price changes carry through.
+	// GPT-6.3 Astra accepts native audio through Responses `input_audio`
+	// (mp3/wav) and native video through server-executed `video_read` over
+	// Files API uploads (ADR-0151).
+	models "gpt-6.3-astra" {
+		input-modalities "text" "image" "audio" "video"
+	}
 	models "gpt-6-sol" "gpt-6-luna" "gpt-6.1-terra" "gpt-6.2-astra" "gpt-6.2-sol" "gpt-6.3-astra" {
 		long-context-cost {
 			input-threshold 272000

@@ -339,6 +339,138 @@ impl<'de> Deserialize<'de> for ImageContent {
 	}
 }
 
+/// Inline audio; providers advertise native audio through Model.input.
+///
+/// Open record: declared fields are decoded leniently (a value that does not fit stays
+/// in `extra`) and every other key is kept in `extra`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct AudioInputContent {
+	/// Base64-encoded audio bytes.
+	pub data: Option<String>,
+	pub mime_type: Option<String>,
+	pub filename: Option<String>,
+	pub url: Option<String>,
+	pub provider_file: Option<Map<String, Value>>,
+	/// Every key not decoded into a declared field.
+	pub extra: Map<String, Value>,
+}
+
+impl Serialize for AudioInputContent {
+	fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+		let mut map = serializer.serialize_map(None)?;
+		if let Some(value) = &self.data {
+			map.serialize_entry("data", value)?;
+		}
+		if let Some(value) = &self.mime_type {
+			map.serialize_entry("mimeType", value)?;
+		}
+		if let Some(value) = &self.filename {
+			map.serialize_entry("filename", value)?;
+		}
+		if let Some(value) = &self.url {
+			map.serialize_entry("url", value)?;
+		}
+		if let Some(value) = &self.provider_file {
+			map.serialize_entry("providerFile", value)?;
+		}
+		for (key, value) in &self.extra {
+			match key.as_str() {
+				"data" if self.data.is_some() => continue,
+				"mimeType" if self.mime_type.is_some() => continue,
+				"filename" if self.filename.is_some() => continue,
+				"url" if self.url.is_some() => continue,
+				"providerFile" if self.provider_file.is_some() => continue,
+				_ => {}
+			}
+			map.serialize_entry(key, value)?;
+		}
+		map.end()
+	}
+}
+
+impl<'de> Deserialize<'de> for AudioInputContent {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		let mut extra = Map::<String, Value>::deserialize(deserializer)?;
+		Ok(Self {
+			data: take(&mut extra, "data"),
+			mime_type: take(&mut extra, "mimeType"),
+			filename: take(&mut extra, "filename"),
+			url: take(&mut extra, "url"),
+			provider_file: take(&mut extra, "providerFile"),
+			extra,
+		})
+	}
+}
+
+/// Inline video; provider-scoped native video input (for example Moonshot video_url).
+///
+/// Open record: declared fields are decoded leniently (a value that does not fit stays
+/// in `extra`) and every other key is kept in `extra`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct VideoInputContent {
+	/// Base64-encoded video bytes.
+	pub data: Option<String>,
+	pub mime_type: Option<String>,
+	pub filename: Option<String>,
+	pub duration_sec: Option<f64>,
+	pub url: Option<String>,
+	pub provider_file: Option<Map<String, Value>>,
+	/// Every key not decoded into a declared field.
+	pub extra: Map<String, Value>,
+}
+
+impl Serialize for VideoInputContent {
+	fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+		let mut map = serializer.serialize_map(None)?;
+		if let Some(value) = &self.data {
+			map.serialize_entry("data", value)?;
+		}
+		if let Some(value) = &self.mime_type {
+			map.serialize_entry("mimeType", value)?;
+		}
+		if let Some(value) = &self.filename {
+			map.serialize_entry("filename", value)?;
+		}
+		if let Some(value) = &self.duration_sec {
+			map.serialize_entry("durationSec", value)?;
+		}
+		if let Some(value) = &self.url {
+			map.serialize_entry("url", value)?;
+		}
+		if let Some(value) = &self.provider_file {
+			map.serialize_entry("providerFile", value)?;
+		}
+		for (key, value) in &self.extra {
+			match key.as_str() {
+				"data" if self.data.is_some() => continue,
+				"mimeType" if self.mime_type.is_some() => continue,
+				"filename" if self.filename.is_some() => continue,
+				"durationSec" if self.duration_sec.is_some() => continue,
+				"url" if self.url.is_some() => continue,
+				"providerFile" if self.provider_file.is_some() => continue,
+				_ => {}
+			}
+			map.serialize_entry(key, value)?;
+		}
+		map.end()
+	}
+}
+
+impl<'de> Deserialize<'de> for VideoInputContent {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		let mut extra = Map::<String, Value>::deserialize(deserializer)?;
+		Ok(Self {
+			data: take(&mut extra, "data"),
+			mime_type: take(&mut extra, "mimeType"),
+			filename: take(&mut extra, "filename"),
+			duration_sec: take(&mut extra, "durationSec"),
+			url: take(&mut extra, "url"),
+			provider_file: take(&mut extra, "providerFile"),
+			extra,
+		})
+	}
+}
+
 ///
 /// Open record: declared fields are decoded leniently (a value that does not fit stays
 /// in `extra`) and every other key is kept in `extra`.
@@ -510,6 +642,10 @@ pub enum UserContent {
 	Text(TextContent),
 	/// Inline image; also the shape hosts send with prompts.
 	Image(ImageContent),
+	/// Inline audio; providers advertise native audio through Model.input.
+	Audio(AudioInputContent),
+	/// Inline video; provider-scoped native video input (for example Moonshot video_url).
+	Video(VideoInputContent),
 }
 
 impl UserContent {
@@ -518,6 +654,8 @@ impl UserContent {
 		let decode: fn(Value) -> Result<Self, serde_json::Error> = match value.get("type").and_then(Value::as_str) {
 			Some("text") => |value| serde_json::from_value(value).map(Self::Text),
 			Some("image") => |value| serde_json::from_value(value).map(Self::Image),
+			Some("audio") => |value| serde_json::from_value(value).map(Self::Audio),
+			Some("video") => |value| serde_json::from_value(value).map(Self::Video),
 			other => {
 				return Err(serde_json::Error::custom(format!("unknown UserContent type {other:?}")));
 			}
@@ -531,6 +669,8 @@ impl Serialize for UserContent {
 		match self {
 			Self::Text(member) => serialize_tagged(member, &[("type", "text")], serializer),
 			Self::Image(member) => serialize_tagged(member, &[("type", "image")], serializer),
+			Self::Audio(member) => serialize_tagged(member, &[("type", "audio")], serializer),
+			Self::Video(member) => serialize_tagged(member, &[("type", "video")], serializer),
 		}
 	}
 }

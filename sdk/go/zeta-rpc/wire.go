@@ -209,6 +209,86 @@ func (v *ImageContentDetail) UnmarshalJSON(data []byte) error {
 	return unknownValue("ImageContentDetail", s)
 }
 
+// Inline audio; providers advertise native audio through Model.input.
+type AudioInputContent struct {
+	// Base64-encoded audio bytes.
+	Data         string                     `json:"data"`
+	MimeType     string                     `json:"mimeType"`
+	Filename     *string                    `json:"filename,omitempty"`
+	URL          *string                    `json:"url,omitempty"`
+	ProviderFile map[string]json.RawMessage `json:"providerFile,omitempty"`
+	// Extra holds undeclared keys and declared keys whose value did not decode (that field stays zero).
+	// Encoding writes them back, over a declared field with the same key.
+	Extra map[string]json.RawMessage `json:"-"`
+}
+
+func (v *AudioInputContent) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "AudioInputContent", v.decodeFrom)
+}
+
+func (v *AudioInputContent) decodeFrom(raw map[string]json.RawMessage) error {
+	var out AudioInputContent
+	d := fieldDecoder{raw: raw, owner: "AudioInputContent", open: true}
+	d.constant("type", "audio")
+	d.required("data", &out.Data)
+	d.required("mimeType", &out.MimeType)
+	d.optional("filename", &out.Filename)
+	d.optional("url", &out.URL)
+	d.optional("providerFile", &out.ProviderFile)
+	out.Extra = d.rest()
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
+func (v AudioInputContent) MarshalJSON() ([]byte, error) {
+	type plain AudioInputContent
+	return encodeObject(plain(v), `"type":"audio"`, v.Extra)
+}
+
+// Inline video; provider-scoped native video input (for example Moonshot video_url).
+type VideoInputContent struct {
+	// Base64-encoded video bytes.
+	Data         string                     `json:"data"`
+	MimeType     string                     `json:"mimeType"`
+	Filename     *string                    `json:"filename,omitempty"`
+	DurationSec  *float64                   `json:"durationSec,omitempty"`
+	URL          *string                    `json:"url,omitempty"`
+	ProviderFile map[string]json.RawMessage `json:"providerFile,omitempty"`
+	// Extra holds undeclared keys and declared keys whose value did not decode (that field stays zero).
+	// Encoding writes them back, over a declared field with the same key.
+	Extra map[string]json.RawMessage `json:"-"`
+}
+
+func (v *VideoInputContent) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "VideoInputContent", v.decodeFrom)
+}
+
+func (v *VideoInputContent) decodeFrom(raw map[string]json.RawMessage) error {
+	var out VideoInputContent
+	d := fieldDecoder{raw: raw, owner: "VideoInputContent", open: true}
+	d.constant("type", "video")
+	d.required("data", &out.Data)
+	d.required("mimeType", &out.MimeType)
+	d.optional("filename", &out.Filename)
+	d.optional("durationSec", &out.DurationSec)
+	d.optional("url", &out.URL)
+	d.optional("providerFile", &out.ProviderFile)
+	out.Extra = d.rest()
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
+func (v VideoInputContent) MarshalJSON() ([]byte, error) {
+	type plain VideoInputContent
+	return encodeObject(plain(v), `"type":"video"`, v.Extra)
+}
+
 type ToolCall struct {
 	ID               string                     `json:"id"`
 	Name             string                     `json:"name"`
@@ -323,8 +403,10 @@ type UserContentVariant interface {
 	isUserContent()
 }
 
-func (TextContent) isUserContent()  {}
-func (ImageContent) isUserContent() {}
+func (TextContent) isUserContent()       {}
+func (ImageContent) isUserContent()      {}
+func (AudioInputContent) isUserContent() {}
+func (VideoInputContent) isUserContent() {}
 
 func (v UserContent) MarshalJSON() ([]byte, error) {
 	return encodeVariant("UserContent", v.Value)
@@ -345,6 +427,10 @@ func (v *UserContent) decodeFrom(raw map[string]json.RawMessage) error {
 		value, err = decodeVariant[TextContent](raw)
 	case "image":
 		value, err = decodeVariant[ImageContent](raw)
+	case "audio":
+		value, err = decodeVariant[AudioInputContent](raw)
+	case "video":
+		value, err = decodeVariant[VideoInputContent](raw)
 	default:
 		return unknownValue("UserContent.type", tag)
 	}

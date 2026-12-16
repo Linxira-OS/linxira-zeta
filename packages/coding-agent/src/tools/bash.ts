@@ -2091,6 +2091,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			{
 				ownerId: this.session.getAgentId?.() ?? undefined,
 				foreground: options.foreground,
+				...(options.timeoutMs === undefined ? {} : { deadlineAt: Date.now() + options.timeoutMs }),
 				process: {
 					command: options.command,
 					cwd: options.commandCwd,

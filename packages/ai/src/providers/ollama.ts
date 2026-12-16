@@ -8,6 +8,7 @@ import type {
 	AssistantMessage,
 	Context,
 	ImageContent,
+	InputContent,
 	Message,
 	Model,
 	StreamFunction,
@@ -34,7 +35,7 @@ import {
 	type StreamMarkupHealingEvent,
 } from "../utils/stream-markup-healing";
 import { transformMessages } from "./transform-messages";
-import { joinTextWithImagePlaceholder, partitionVisionContent } from "./vision-guard";
+import { joinTextWithMediaPlaceholders, partitionMediaContent } from "./vision-guard";
 
 export interface OllamaChatOptions extends StreamOptions {
 	reasoning?: "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
@@ -177,7 +178,7 @@ function selectToolsForToolChoice(tools: Tool[] | undefined, toolChoice: ToolCho
 }
 
 function toPlainContent(
-	content: string | ReadonlyArray<TextContent | ImageContent>,
+	content: string | ReadonlyArray<InputContent>,
 	supportsImages: boolean,
 ): {
 	content: string;
@@ -186,10 +187,16 @@ function toPlainContent(
 	if (typeof content === "string") {
 		return { content };
 	}
-	const { textBlocks, imageBlocks, omittedImages } = partitionVisionContent(content, supportsImages);
+	const { textBlocks, imageBlocks, omittedImages, omittedAudio, omittedVideo } = partitionMediaContent(content, {
+		images: supportsImages,
+	});
 	const text = textBlocks.map(block => block.text).join("\n");
 	return {
-		content: joinTextWithImagePlaceholder(text, omittedImages),
+		content: joinTextWithMediaPlaceholders(text, {
+			images: omittedImages,
+			audio: omittedAudio,
+			video: omittedVideo,
+		}),
 		...(imageBlocks.length > 0 ? { images: imageBlocks.map(block => block.data) } : {}),
 	};
 }

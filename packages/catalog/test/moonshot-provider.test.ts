@@ -184,7 +184,7 @@ describe("moonshot Kimi K3 pricing and wire format", () => {
 		expect(k3.cost).toEqual({ input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3 });
 		expect(k3.contextWindow).toBe(1_048_576);
 		expect(k3.maxTokens).toBe(131_072);
-		expect(k3.input).toEqual(["text", "image"]);
+		expect(k3.input).toEqual(["text", "image", "video"]);
 		expect(k3.reasoning).toBe(true);
 		// The effort ladder itself tracks the generated catalog policies; the
 		// binding K3 contract — reasoning_effort=max on the wire, no K2-style
@@ -342,7 +342,7 @@ describe("unbundled Moonshot variants (no reference row)", () => {
 		expect(k3.thinking).toBeUndefined();
 		// Built model: rule-owned modalities and the census K3 effort surface.
 		const built = buildModel(k3);
-		expect(built.input).toEqual(["text", "image"]);
+		expect(built.input).toEqual(["text", "image", "video"]);
 		expect(built.thinking?.efforts).toEqual([Effort.Low, Effort.High, Effort.Max]);
 		expect(built.thinking?.requiresEffort).toBe(true);
 		expect(built.thinking?.defaultLevel).toBe(Effort.Max);

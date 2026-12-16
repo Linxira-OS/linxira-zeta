@@ -62,6 +62,7 @@ import type {
 	AssistantMessageEventStream,
 	Context,
 	ImageContent,
+	InputContent,
 	Model,
 	ModelSpec,
 	ProviderResponseMetadata,
@@ -951,7 +952,7 @@ export interface ExtensionContext {
 	 */
 	runEphemeralTurn?(options: EphemeralTurnOptions): Promise<EphemeralTurnResult>;
 	/**
-	 * Start a Codex live voice session bound to this session, like `/live`, but with audio on the
+	 * Start a live voice session bound to this session, like `/live`, but with audio on the
 	 * extension's own WebRTC peer (for example a browser on another device). Delegated work runs as
 	 * normal turns of this session. Rejects while another live session is active.
 	 * Optional: present only in hosts that run live sessions (currently interactive mode).
@@ -1710,7 +1711,7 @@ export type ToolCallEvent =
 interface ToolResultEventBase extends ToolEventIdentity {
 	type: "tool_result";
 	input: Record<string, unknown>;
-	content: (TextContent | ImageContent)[];
+	content: InputContent[];
 	isError: boolean;
 }
 
@@ -2339,7 +2340,7 @@ export interface ExtensionAPI {
 	 *  `deliverAs: "aside"` injects at the next step boundary without interrupting the in-flight tool
 	 *  batch while streaming, except that it ends a running interruptible `wait`; idle still starts a turn.
 	 *  Rejects with `PromptDroppedError` if the message was not admitted (e.g. abort or cost cap). */
-	sendUserMessage(content: string | (TextContent | ImageContent)[], options?: SendUserMessageOptions): Promise<void>;
+	sendUserMessage(content: string | InputContent[], options?: SendUserMessageOptions): Promise<void>;
 
 	/** Append a custom entry to the session for state persistence (not sent to LLM). */
 	appendEntry<T = unknown>(customType: string, data?: T): void;
@@ -2528,7 +2529,7 @@ export interface ProviderModelConfig {
 	/** Optional canonical thinking capability metadata for per-model effort support. */
 	thinking?: Model["thinking"];
 	/** Supported input types. */
-	input: ("text" | "image")[];
+	input: ("text" | "image" | "audio" | "video")[];
 	/** Snapcompact frame shape for this model, replacing the model line's default (see `Model.snapcompactShape`). */
 	snapcompactShape?: Model["snapcompactShape"];
 	/** Cost per million tokens. */
@@ -2603,7 +2604,7 @@ export type SendMessageHandler = <T = unknown>(
 /** `deliverAs: "aside"` injects at the next step boundary without interrupting the in-flight tool
  *  batch while streaming, except that it ends a running interruptible `wait`; idle still starts a turn. */
 export type SendUserMessageHandler = (
-	content: string | (TextContent | ImageContent)[],
+	content: string | InputContent[],
 	options?: SendUserMessageOptions,
 ) => Promise<void>;
 

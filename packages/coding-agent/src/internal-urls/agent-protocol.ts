@@ -41,7 +41,7 @@ import agentPromptDoc from "../prompts/internal-urls/agent.md" with { type: "tex
 import agentProgressTemplate from "../prompts/tools/agent-url-progress.md" with { type: "text" };
 import agentSupersededTemplate from "../prompts/tools/agent-url-superseded.md" with { type: "text" };
 import { loadSessionMessagesReadOnly } from "../session/session-loader";
-import { artifactsDirsFromRegistry } from "./registry-helpers";
+import { artifactsDirsFromRegistry, hasResolvableTranscript } from "./registry-helpers";
 import type {
 	InternalResource,
 	InternalWriteResult,
@@ -613,6 +613,7 @@ export class AgentProtocolHandler implements ProtocolHandler {
 		}
 		const sections = yieldSections(messages);
 		const lastText = lastAssistantText(messages);
+		const transcriptAvailable = await hasResolvableTranscript(ref.id);
 		const content = `${prompt.render(agentProgressTemplate, {
 			id: ref.id,
 			status: ref.status,
@@ -620,6 +621,7 @@ export class AgentProtocolHandler implements ProtocolHandler {
 			lastText,
 			empty: sections.length === 0 && !lastText,
 			publishedEmpty,
+			transcriptAvailable,
 		})}\n`;
 		return {
 			url: url.href,

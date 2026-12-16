@@ -4,7 +4,7 @@ import type { AgentMessage } from "@linxiraos/pi-agent-core";
  * Field-selective identity hash for an advisor-visible message.
  *
  * Hashes every top-level field the advisor renderer actually reads (mirrors
- * `AppendOnlyContextManager.#messageDigest`, issue #3406). Unrendered metadata
+ * (the former append-only digest, issue #3406). Unrendered metadata
  * (timestamp, usage, provider internals, message id) churns on provider
  * round-trips and re-deliveries, so it is deliberately excluded: two messages
  * with the same rendered content hash equal even when their ids/timestamps

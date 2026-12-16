@@ -6,6 +6,8 @@ export type VibeOp = "spawn" | "send" | "wait" | "kill" | "list" | "goal";
 /** Details payload shared by every vibe tool for TUI rendering. */
 export interface VibeToolDetails {
 	op: VibeOp;
+	/** Wall-clock time this result's screen snapshot was captured, freezing historical cards. */
+	capturedAt?: number;
 	/** Live TV-wall snapshot of the owner's worker sessions at (or during) the call. */
 	screens: VibeScreenSnapshot[];
 	/** Sessions the director killed, left off `screens`; shown as a count. */

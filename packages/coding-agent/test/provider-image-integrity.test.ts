@@ -10,10 +10,10 @@ import { describe, expect, test } from "bun:test";
 import type {
 	Context,
 	ImageContent,
+	InputContent,
 	Message,
 	Model,
 	ProviderPayload,
-	TextContent,
 	ToolResultMessage,
 	UserMessage,
 } from "@linxiraos/pi-ai";
@@ -57,7 +57,7 @@ const BEDROCK_MODEL: Model = {
 	provider: "amazon-bedrock",
 };
 
-function userMessage(content: (TextContent | ImageContent)[], providerPayload?: ProviderPayload): UserMessage {
+function userMessage(content: InputContent[], providerPayload?: ProviderPayload): UserMessage {
 	return {
 		role: "user",
 		content,
@@ -66,7 +66,7 @@ function userMessage(content: (TextContent | ImageContent)[], providerPayload?: 
 	} satisfies UserMessage;
 }
 
-function toolResult(content: (TextContent | ImageContent)[]): ToolResultMessage {
+function toolResult(content: InputContent[]): ToolResultMessage {
 	return {
 		role: "toolResult",
 		toolCallId: "call_1",
@@ -118,7 +118,7 @@ function nativeTextOf(part: unknown): string {
 	return part.text;
 }
 
-function textOf(part: TextContent | ImageContent | undefined): string {
+function textOf(part: InputContent | undefined): string {
 	if (part?.type !== "text") throw new Error(`expected a text block, got ${part?.type}`);
 	return part.text;
 }

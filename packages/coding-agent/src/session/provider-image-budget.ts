@@ -2,6 +2,7 @@ import type {
 	Context,
 	DeveloperMessage,
 	ImageContent,
+	InputContent,
 	Message,
 	Model,
 	ProviderPayload,
@@ -137,11 +138,8 @@ function needsImageDrop(state: ImageBudgetState): boolean {
 	return state.remainingDrops > 0 || state.inlineBytes > state.byteBudget;
 }
 
-function clampContent(
-	content: readonly (TextContent | ImageContent)[],
-	state: ImageBudgetState,
-): (TextContent | ImageContent)[] | undefined {
-	let clamped: (TextContent | ImageContent)[] | undefined;
+function clampContent(content: readonly InputContent[], state: ImageBudgetState): InputContent[] | undefined {
+	let clamped: InputContent[] | undefined;
 	let dropped = 0;
 	for (let index = 0; index < content.length; index++) {
 		const part = content[index];
@@ -347,7 +345,7 @@ function otherRequestBytes(context: Context, model: Model, metadataWire: boolean
 			return { ...message, details: undefined, content: [], providerMetadata: { ...metadata, screenshot } };
 		}
 		const content = Array.isArray(message.content)
-			? measuredContent(message.content, stringArguments)
+			? (measuredContent(message.content as readonly { type: string }[], stringArguments) as typeof message.content)
 			: message.content;
 		const payload = message.providerPayload;
 		if (!payload) return { ...message, content };
@@ -536,10 +534,10 @@ function inlineImageFromDataUri(imageUrl: unknown): ImageContent | undefined {
 
 /** `undefined` when every image decodes, so callers can keep the original array. */
 async function replaceUnreadableContent(
-	content: readonly (TextContent | ImageContent)[],
+	content: readonly InputContent[],
 	model: Model,
-): Promise<(TextContent | ImageContent)[] | undefined> {
-	let replaced: (TextContent | ImageContent)[] | undefined;
+): Promise<InputContent[] | undefined> {
+	let replaced: InputContent[] | undefined;
 	for (let index = 0; index < content.length; index++) {
 		const part = content[index];
 		if (part.type !== "image" || !sendsInlineImageBytes(part, model)) continue;

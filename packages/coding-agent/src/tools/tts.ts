@@ -5,7 +5,13 @@ import { type } from "@linxiraos/zeta-schema";
 import type { AgentToolResult } from "@linxiraos/pi-agent-core";
 import type { Model } from "@linxiraos/pi-ai";
 import { MissingApiKeyError, ProviderHttpError } from "@linxiraos/pi-ai/error";
-import { DEFAULT_XAI_VOICE_ID, speechModelSupportsFormat, synthesizeSpeech } from "@linxiraos/pi-ai/speech";
+import {
+	DEFAULT_MINIMAX_VOICE,
+	DEFAULT_XAI_VOICE_ID,
+	isSpeechApi,
+	speechModelSupportsFormat,
+	synthesizeSpeech,
+} from "@linxiraos/pi-ai/speech";
 import { prompt } from "@linxiraos/pi-utils";
 import { assertNotHeldOpen } from "@linxiraos/pi-utils/held-file";
 import { cfgOffline } from "../config/auxiliary-model-policy";
@@ -31,7 +37,7 @@ const formatVoiceList = (): string =>
 	XAI_BUILTIN_VOICES.map(v => (v === DEFAULT_XAI_VOICE_ID ? `${v} (default)` : v)).join(", ");
 
 type TtsCodec = "mp3" | "wav";
-type TtsBackend = "local-inference" | "xai-tts" | "openai-speech";
+type TtsBackend = "local-inference" | "xai-tts" | "minimax-speech" | "openai-speech";
 
 /** One tool call may fall through every backend in the chain, so the cap is the
  *  shared floor, not xAI's own 60,000-character limit. */
@@ -129,6 +135,10 @@ async function synthesizeCloud(
 			...(params.language !== undefined ? { language: params.language } : {}),
 			...(model.api === "xai-tts" && params.sample_rate !== undefined ? { sampleRate: params.sample_rate } : {}),
 			...(model.api === "xai-tts" && params.bit_rate !== undefined ? { bitRate: params.bit_rate } : {}),
+			...(model.api === "minimax-speech" && params.sample_rate !== undefined
+				? { sampleRate: params.sample_rate }
+				: {}),
+			...(model.api === "minimax-speech" && params.bit_rate !== undefined ? { bitRate: params.bit_rate } : {}),
 		},
 		{
 			apiKey: ctx.modelRegistry.resolver(model, sessionId),
@@ -139,8 +149,16 @@ async function synthesizeCloud(
 	// Overwriting a live SQLite database or `-shm` destroys it (issue #15586).
 	assertNotHeldOpen(outputPath);
 	await Bun.write(outputPath, result.audio);
-	const voiceId = params.voice_id ?? model.voice ?? (model.api === "xai-tts" ? DEFAULT_XAI_VOICE_ID : "default");
-	const backend: Exclude<TtsBackend, "local-inference"> = model.api === "xai-tts" ? "xai-tts" : "openai-speech";
+	const voiceId =
+		params.voice_id ??
+		model.voice ??
+		(model.api === "xai-tts"
+			? DEFAULT_XAI_VOICE_ID
+			: model.api === "minimax-speech"
+				? DEFAULT_MINIMAX_VOICE
+				: "default");
+	const backend: Exclude<TtsBackend, "local-inference"> =
+		model.api === "xai-tts" ? "xai-tts" : model.api === "minimax-speech" ? "minimax-speech" : "openai-speech";
 	return {
 		content: [
 			{
@@ -236,7 +254,7 @@ export const ttsTool: CustomTool<typeof ttsSchema, TtsToolDetails> = {
 				if (model.api === "local-inference") {
 					return await synthesizeLocal(model, params, settingsInstance, cwd, outputPath, signal);
 				}
-				if (model.api === "xai-tts" || model.api === "openai-speech") {
+				if (isSpeechApi(model.api)) {
 					const modelCodec = resolveCloudCodec(model, codec);
 					if (!modelCodec) {
 						failures.push(`${model.provider}/${model.id}: returns neither MP3 nor WAV`);

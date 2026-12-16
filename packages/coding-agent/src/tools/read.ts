@@ -10,7 +10,14 @@ import type {
 	AgentToolUpdateCallback,
 	ToolTier,
 } from "@linxiraos/pi-agent-core";
-import { completeSimple, type ImageContent, type TextContent } from "@linxiraos/pi-ai";
+import {
+	completeSimple,
+	type AudioInputContent,
+	type ImageContent,
+	type InputContent,
+	type TextContent,
+	type VideoInputContent,
+} from "@linxiraos/pi-ai";
 import {
 	BINARY_SNIFF_BYTES,
 	type ImageMetadata,
@@ -28,6 +35,9 @@ import {
 } from "@linxiraos/pi-utils";
 import { peekFile } from "@linxiraos/pi-utils/peek-file";
 import { cfgDisasmBackend, databaseOwner, isExecutableFile } from "../disasm";
+import { renderAudioSpectrogramDataUrl } from "@linxiraos/pi-ai/utils/local-media";
+import { isMoonshotVideoMimeType } from "@linxiraos/pi-ai/providers/moonshot-media";
+import { isStepFunVideoMimeType } from "@linxiraos/pi-ai/providers/stepfun-media";
 import { normalizeToLF } from "../edit/normalize";
 import { isRemoteTextWritable, writeRemoteMirror } from "../edit/remote-mirror";
 import { writeResourceBackingFile } from "../internal-urls/filesystem-resource";
@@ -152,6 +162,13 @@ import {
 	type VideoPng,
 } from "../utils/video";
 import { isVideoPath } from "../utils/video-preview";
+import {
+	audioMimeForPath,
+	isAudioPath,
+	isNativeVideoMimeType,
+	MAX_NATIVE_AUDIO_BYTES,
+	MAX_NATIVE_VIDEO_BYTES,
+} from "../utils/media-input";
 import {
 	isMultiRange,
 	isRawSelector,
@@ -979,8 +996,8 @@ function joinReadList(
 	list: ReadList,
 	resultOf: (part: ShapePart<ReadToolDetails>) => AgentToolResult<ReadToolDetails>,
 	hints?: ReadonlyMap<ShapePart<ReadToolDetails>, string>,
-): { content: Array<TextContent | ImageContent>; layout: (string | number)[]; parts: ShapePart<ReadToolDetails>[] } {
-	const content: Array<TextContent | ImageContent> = [];
+): { content: InputContent[]; layout: (string | number)[]; parts: ShapePart<ReadToolDetails>[] } {
+	const content: InputContent[] = [];
 	const layout: (string | number)[] = [];
 	const parts: ShapePart<ReadToolDetails>[] = [];
 	let block: (string | number)[] = [];
@@ -1365,6 +1382,58 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails> {
 			if (error instanceof VideoError) throw new ToolError(error.message);
 			throw error;
 		}
+		const activeModel = this.session.getActiveModel?.();
+		const providerSupportsMime =
+			activeModel?.provider === "moonshot"
+				? mimeType !== undefined && isMoonshotVideoMimeType(mimeType)
+				: activeModel?.provider === "stepfun"
+					? mimeType !== undefined && isStepFunVideoMimeType(mimeType)
+					: true;
+		// Gemini inline requests must stay below the API's 20 MB total body limit;
+		// larger clips fall back to the frame preview instead of being rejected.
+		const nativeVideoSizeLimit =
+			activeModel?.provider === "google" || activeModel?.provider === "google-vertex"
+				? 12 * 1024 * 1024
+				: MAX_NATIVE_VIDEO_BYTES;
+		if (
+			selector === null &&
+			mimeType !== undefined &&
+			activeModel?.input.includes("video") === true &&
+			isNativeVideoMimeType(mimeType) &&
+			providerSupportsMime &&
+			fileSize <= nativeVideoSizeLimit
+		) {
+			signal?.throwIfAborted();
+			let bytes: Uint8Array;
+			try {
+				bytes = await Bun.file(absolutePath).bytes();
+			} catch (error) {
+				throw new ToolError(
+					`Could not read video ${resolvedDisplayPath}: ${error instanceof Error ? error.message : String(error)}`,
+				);
+			}
+			if (bytes.byteLength > 0) {
+				const video: VideoInputContent = {
+					type: "video",
+					data: bytes.toBase64(),
+					mimeType,
+					filename: path.basename(absolutePath),
+					...(meta.durationSec !== undefined ? { durationSec: meta.durationSec } : {}),
+				};
+				const text = applySuffix(
+					`${formatVideoDetails(resolvedDisplayPath, meta, fileSize, mimeType)}\nNative video input attached.`,
+				);
+				return toolResult<ReadToolDetails>({
+					resolvedPath: absolutePath,
+					contentType: mimeType,
+					fileSize,
+					suffixResolution,
+				})
+					.content([{ type: "text", text }, video])
+					.sourcePath(absolutePath)
+					.done();
+			}
+		}
 		if (!(this.session.getActiveModel?.()?.input.includes("image") ?? true)) {
 			const hint =
 				"\n\nIf you want to see the video, read a frame with " +
@@ -1420,8 +1489,15 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails> {
 				`Video preview too large: ${formatBytes(previewBytes)} exceeds ${formatBytes(MAX_IMAGE_SIZE)} limit.`,
 			);
 		}
+		const audioSpectrogram =
+			selector === null && meta.audioCodec !== undefined && meta.audioCodec !== "none"
+				? await this.#buildSpectrogramImage(absolutePath, signal)
+				: undefined;
+		const audioNote = audioSpectrogram
+			? "\nAudio track: attached an audio spectrogram image (derived visual approximation; speech transcription is unreliable; use STT for exact speech)."
+			: "";
 		const text = applySuffix(
-			`${label}\n${formatVideoDetails(resolvedDisplayPath, meta, fileSize, mimeType)}${dimensionNote ? `\n${dimensionNote}` : ""}`,
+			`${label}\n${formatVideoDetails(resolvedDisplayPath, meta, fileSize, mimeType)}${dimensionNote ? `\n${dimensionNote}` : ""}${audioNote}`,
 		);
 		return toolResult<ReadToolDetails>({
 			resolvedPath: absolutePath,
@@ -1429,7 +1505,121 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails> {
 			fileSize,
 			suffixResolution,
 		})
-			.content([{ type: "text", text }, image])
+			.content([{ type: "text", text }, image, ...(audioSpectrogram ? [audioSpectrogram] : [])])
+			.sourcePath(absolutePath)
+			.done();
+	}
+
+	/**
+	 * Render an audio spectrogram PNG for vision-capable models that lack native
+	 * audio input. Returns undefined when ffmpeg is unavailable or the image is
+	 * too large; callers keep their text-only fallback in that case.
+	 */
+	async #buildSpectrogramImage(absolutePath: string, signal?: AbortSignal): Promise<ImageContent | undefined> {
+		let dataUrl: string;
+		try {
+			dataUrl = await renderAudioSpectrogramDataUrl(
+				absolutePath,
+				{ width: 1024, height: 512, legend: true },
+				signal,
+			);
+		} catch {
+			return undefined;
+		}
+		const comma = dataUrl.indexOf(",");
+		if (comma < 0) return undefined;
+		let image: ImageContent = { type: "image", data: dataUrl.slice(comma + 1), mimeType: "image/png" };
+		if (cfgImagesAutoResize.get(this.session.settings)) {
+			try {
+				const resized = await resizeImage(image, {
+					excludeWebP: webpExclusionForModel(this.session.getActiveModel?.()),
+				});
+				image = { type: "image", data: resized.data, mimeType: resized.mimeType };
+			} catch {
+				// Keep the full-size spectrogram when resize fails.
+			}
+		}
+		return Buffer.from(image.data, "base64").byteLength <= MAX_IMAGE_SIZE ? image : undefined;
+	}
+
+	/**
+	 * Read an audio file. Audio-capable models receive the original bytes as a
+	 * native media block (OpenAI Responses `input_audio` is the first adapter);
+	 * models without audio input receive metadata plus a hint instead of a
+	 * binary dump.
+	 */
+	async #readAudioFile(
+		absolutePath: string,
+		sel: string | undefined,
+		fileSize: number,
+		suffixResolution: { from: string; to: string } | undefined,
+		question: string | undefined,
+		signal?: AbortSignal,
+	): Promise<AgentToolResult<ReadToolDetails>> {
+		if (question !== undefined) throw new ToolError(IMAGE_QUESTION_SELECTOR_ERROR);
+		const resolvedDisplayPath = formatPathRelativeToCwd(absolutePath, this.session.cwd);
+		if (sel !== undefined) {
+			throw new ToolError(`Invalid selector ':${sel}' on '${resolvedDisplayPath}'. Audio files are read whole.`);
+		}
+		const mimeType = audioMimeForPath(absolutePath);
+		if (!mimeType) {
+			throw new ToolError(`Unsupported audio file: ${resolvedDisplayPath}`);
+		}
+		const applySuffix = (text: string): string =>
+			suffixResolution ? prependSuffixResolutionNotice(text, suffixResolution) : text;
+		const activeModel = this.session.getActiveModel?.();
+		const details: ReadToolDetails = {
+			resolvedPath: absolutePath,
+			contentType: mimeType,
+			fileSize,
+			suffixResolution,
+		};
+		if (!activeModel?.input.includes("audio")) {
+			const fallbackText =
+				`Audio metadata:\n- Path: ${resolvedDisplayPath}\n- MIME: ${mimeType}\n- Bytes: ${fileSize} (${formatBytes(fileSize)})\n\n` +
+				"The active model does not support native audio input. Use dictation/STT or switch to an audio-capable model.";
+			if (activeModel?.input.includes("image") && fileSize <= MAX_NATIVE_AUDIO_BYTES) {
+				const spectrogram = await this.#buildSpectrogramImage(absolutePath, signal);
+				if (spectrogram) {
+					const text = applySuffix(
+						`${fallbackText}\nAttached an audio spectrogram image as a derived visual approximation. It can show broad sound events, rhythm, pitch and loudness patterns, but it cannot reliably transcribe speech; use dictation/STT for exact speech.`,
+					);
+					return toolResult<ReadToolDetails>(details)
+						.content([{ type: "text", text }, spectrogram])
+						.sourcePath(absolutePath)
+						.done();
+				}
+			}
+			return toolResult<ReadToolDetails>(details).text(applySuffix(fallbackText)).sourcePath(absolutePath).done();
+		}
+		if (fileSize > MAX_NATIVE_AUDIO_BYTES) {
+			throw new ToolError(
+				`Audio file too large for native input: ${formatBytes(fileSize)} exceeds ${formatBytes(MAX_NATIVE_AUDIO_BYTES)}.`,
+			);
+		}
+		signal?.throwIfAborted();
+		let bytes: Uint8Array;
+		try {
+			bytes = await Bun.file(absolutePath).bytes();
+		} catch (error) {
+			throw new ToolError(
+				`Could not read audio ${resolvedDisplayPath}: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		}
+		if (bytes.byteLength === 0) {
+			throw new ToolError(`Audio file is empty: ${resolvedDisplayPath}`);
+		}
+		const audio: AudioInputContent = {
+			type: "audio",
+			data: bytes.toBase64(),
+			mimeType,
+			filename: path.basename(absolutePath),
+		};
+		const text = applySuffix(
+			`Audio: ${resolvedDisplayPath}\nMIME: ${mimeType}\nBytes: ${fileSize} (${formatBytes(fileSize)})\nNative audio input attached.`,
+		);
+		return toolResult<ReadToolDetails>(details)
+			.content([{ type: "text", text }, audio])
 			.sourcePath(absolutePath)
 			.done();
 	}
@@ -2392,7 +2582,7 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails> {
 			}
 		}
 		// Read the file based on type
-		let content: Array<TextContent | ImageContent> | undefined;
+		let content: InputContent[] | undefined;
 		let details: ReadToolDetails = {};
 		let sourcePath: string | undefined;
 		let pagedSource = false;
@@ -2412,6 +2602,9 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails> {
 
 		if (isVideoPath(absolutePath)) {
 			return this.#readVideoFile(absolutePath, localTarget.sel, fileSize, suffixResolution, question, signal);
+		}
+		if (isAudioPath(absolutePath)) {
+			return this.#readAudioFile(absolutePath, localTarget.sel, fileSize, suffixResolution, question, signal);
 		}
 		if (parsed.kind === "image") {
 			({ content, details, sourcePath } = await this.#loadImageContent({

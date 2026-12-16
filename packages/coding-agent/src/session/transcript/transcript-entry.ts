@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import { createCustomMessage } from "@linxiraos/pi-agent-core/compaction/messages";
-import type { ImageContent, MessageAttribution, TextContent } from "@linxiraos/pi-ai";
+import type { ImageContent, InputContent, MessageAttribution, TextContent } from "@linxiraos/pi-ai";
 import {
 	type CustomMessage,
 	type CustomMessageContent,
@@ -139,7 +139,7 @@ export function textContent(content: string | ReadonlyArray<{ type: string; text
 }
 
 /** Well-formed image blocks in order: a `[Image #N]` marker in the text names the Nth. */
-export function imageContent(content: string | ReadonlyArray<TextContent | ImageContent>): ImageContent[] {
+export function imageContent(content: string | ReadonlyArray<InputContent>): ImageContent[] {
 	if (typeof content === "string") return [];
 	return content.filter(
 		(block): block is ImageContent =>

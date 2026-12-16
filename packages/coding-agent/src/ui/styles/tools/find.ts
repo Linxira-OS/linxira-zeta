@@ -25,7 +25,9 @@ const BAR_CELLS = 6;
 
 function bar(theme: Theme, value: number, tone: string): string {
 	const filled = Math.round(Math.min(1, Math.max(0, value)) * BAR_CELLS);
-	return `${theme.style(tone, "━".repeat(filled))}${theme.fg("dim", "─".repeat(BAR_CELLS - filled))}`;
+	const filledGlyph = theme.symbols.symbol("progress.filled") || "━";
+	const emptyGlyph = theme.symbols.symbol("progress.empty") || "─";
+	return `${theme.style(tone, filledGlyph.repeat(filled))}${theme.fg("dim", emptyGlyph.repeat(BAR_CELLS - filled))}`;
 }
 
 function snippet(theme: Theme, text: string, file: string): string {

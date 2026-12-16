@@ -1,9 +1,9 @@
 # {{id}} ({{status}})
 
 {{#if publishedEmpty}}
-Published output is empty. Concise transcript: `history://{{id}}`.
+Published output is empty.{{#if transcriptAvailable}} Concise transcript: `history://{{id}}`.{{/if}}
 {{else}}
-No final output yet: `agent://{{id}}` shows progress until the run publishes its output. Concise transcript: `history://{{id}}`.
+No final output yet: `agent://{{id}}` shows progress until the run publishes its output.{{#if transcriptAvailable}} Concise transcript: `history://{{id}}`.{{else}} Transcript unavailable from this instance.{{/if}}
 {{/if}}
 {{#each sections}}
 

@@ -10,7 +10,7 @@ export type {
 import type { type as ArkType } from "@linxiraos/zeta-schema";
 import type * as TypeBox from "@linxiraos/zeta-schema/typebox";
 import type * as zod from "@linxiraos/zeta-schema/zod";
-import type { ImageContent, Message, Model, TextContent } from "@linxiraos/pi-ai";
+import type { ImageContent, InputContent, Message, Model, TextContent } from "@linxiraos/pi-ai";
 import type { logger as PiLogger } from "@linxiraos/pi-utils";
 import type { KeybindingsManager } from "../../config/keybindings/keybindings";
 import type { ModelRegistry } from "../../config/model-registry";
@@ -333,7 +333,7 @@ interface ToolResultEventBase {
 	/** Tool input parameters */
 	input: Record<string, unknown>;
 	/** Full content array (text and images) */
-	content: (TextContent | ImageContent)[];
+	content: InputContent[];
 	/** Whether the tool execution was an error */
 	isError?: boolean;
 }

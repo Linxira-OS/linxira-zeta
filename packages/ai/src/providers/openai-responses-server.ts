@@ -28,6 +28,7 @@ import type {
 	ComputerScreenshotRef,
 	Context,
 	ImageContent,
+	InputContent,
 	Message,
 	TextContent,
 	ThinkingContent,
@@ -162,22 +163,29 @@ function extractReasoningTextFromItem(item: OpenAIResponsesReasoningItem): strin
 type InputBlockUnion =
 	| { type: "input_text"; text: string }
 	| { type: "text"; text: string }
+	| { type: "input_audio"; input_audio: { data: string; format: "mp3" | "wav" } }
 	| OpenAIResponsesInputImageBlock
 	| OpenAIResponsesInputFileBlock;
 
-/** Walk an input message's content array and retain only text for the generic view.
+/** Walk an input message's content array and retain text/audio for the generic view.
  * Native image/file references are preserved on the message provider payload. */
-function inputContentParts(blocks: OpenAIResponsesInputContent[] | string | undefined): string | TextContent[] {
+function inputContentParts(blocks: OpenAIResponsesInputContent[] | string | undefined): string | InputContent[] {
 	if (typeof blocks === "string") return blocks;
 	if (!blocks) return [];
-	const parts: TextContent[] = [];
+	const parts: InputContent[] = [];
 	for (const raw of blocks) {
 		const block = raw as InputBlockUnion;
 		if (block.type === "input_text" || block.type === "text") {
 			parts.push({ type: "text", text: block.text });
+		} else if (block.type === "input_audio") {
+			parts.push({
+				type: "audio",
+				data: block.input_audio.data,
+				mimeType: block.input_audio.format === "wav" ? "audio/wav" : "audio/mpeg",
+			});
 		}
 	}
-	return parts.length === 1 ? parts[0].text : parts;
+	return parts.length === 1 && parts[0]?.type === "text" ? parts[0].text : parts;
 }
 
 type OutputBlockUnion =
@@ -391,10 +399,19 @@ export function parseRequest(body: unknown, headers?: Headers): ParsedRequest {
 				switch (msg.role) {
 					case "system": {
 						const content = inputContentParts(msg.content as OpenAIResponsesInputContent[] | string | undefined);
-						const flat = typeof content === "string" ? content : content.map(part => part.text).join("");
+						const flat =
+							typeof content === "string"
+								? content
+								: content
+										.filter((part): part is TextContent => part.type === "text")
+										.map(part => part.text)
+										.join("");
 						const hasNativeRefs =
 							Array.isArray(msg.content) &&
-							msg.content.some(part => part.type === "input_image" || part.type === "input_file");
+							msg.content.some(
+								part =>
+									part.type === "input_image" || part.type === "input_file" || part.type === "input_audio",
+							);
 						if (hasNativeRefs) {
 							messages.push({
 								role: "developer",

@@ -66,9 +66,7 @@ export function keyboardMouseDownHandler(e: MouseEvent) {
 }
 
 function getFocusedBlockInStaticTab(): string {
-    const layoutModel = getLayoutModelForStaticTab();
-    const focusedNode = globalStore.get(layoutModel.focusedNode);
-    return focusedNode.data?.blockId;
+    return getFocusedBlockId();
 }
 
 function getSimpleControlShiftAtom() {
@@ -342,10 +340,9 @@ function getDefaultNewBlockDef(): BlockDef {
             controller: "shell",
         },
     };
-    const layoutModel = getLayoutModelForStaticTab();
-    const focusedNode = globalStore.get(layoutModel.focusedNode);
-    if (focusedNode != null) {
-        const blockAtom = WOS.getWaveObjectAtom<Block>(WOS.makeORef("block", focusedNode.data?.blockId));
+    const focusedBlockId = getFocusedBlockId();
+    if (focusedBlockId != null) {
+        const blockAtom = WOS.getWaveObjectAtom<Block>(WOS.makeORef("block", focusedBlockId));
         const blockData = globalStore.get(blockAtom);
         if (blockData?.meta?.view == "term") {
             if (blockData?.meta?.["cmd:cwd"] != null) {

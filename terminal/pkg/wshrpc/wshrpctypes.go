@@ -55,6 +55,7 @@ type WshRpcInterface interface {
 	ControllerAppendOutputCommand(ctx context.Context, data CommandControllerAppendOutputData) error
 	ResolveIdsCommand(ctx context.Context, data CommandResolveIdsData) (CommandResolveIdsRtnData, error)
 	CreateBlockCommand(ctx context.Context, data CommandCreateBlockData) (waveobj.ORef, error)
+	ConvertBlockToPaneCommand(ctx context.Context, data CommandConvertBlockToPaneData) (string, error)
 	CreateSubBlockCommand(ctx context.Context, data CommandCreateSubBlockData) (waveobj.ORef, error)
 	DeleteBlockCommand(ctx context.Context, data CommandDeleteBlockData) error
 	DeleteSubBlockCommand(ctx context.Context, data CommandDeleteBlockData) error
@@ -296,6 +297,11 @@ type CommandCreateBlockData struct {
 type CommandCreateSubBlockData struct {
 	ParentBlockId string            `json:"parentblockid"`
 	BlockDef      *waveobj.BlockDef `json:"blockdef"`
+}
+
+type CommandConvertBlockToPaneData struct {
+	TabId   string `json:"tabid"`
+	BlockId string `json:"blockid"`
 }
 
 type CommandControllerResyncData struct {

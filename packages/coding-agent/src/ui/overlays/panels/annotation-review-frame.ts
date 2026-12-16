@@ -507,7 +507,8 @@ export function annotationFrame(
 	const bodyLine = (row: number): string => {
 		const source = truncate(replaceTabs(body.lines[offset + row] ?? ""), shownWidth, "");
 		if (!scrollbar) return source;
-		const bar = row >= thumbStart && row < thumbEnd ? theme.fg("accent", "█") : theme.fg("dim", "│");
+		const bar =
+			row >= thumbStart && row < thumbEnd ? theme.fg("accent", "█") : theme.fg("dim", theme.symbols.box.vertical);
 		return `${padTo(source, shownWidth)}${bar}`;
 	};
 

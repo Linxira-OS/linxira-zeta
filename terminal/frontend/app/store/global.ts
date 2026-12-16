@@ -9,11 +9,7 @@ import {
     LayoutTreeInsertNodeAction,
     newLayoutNode,
 } from "@/layout/index";
-import {
-    LayoutTreeReplaceNodeAction,
-    LayoutTreeSplitHorizontalAction,
-    LayoutTreeSplitVerticalAction,
-} from "@/layout/lib/types";
+import { LayoutTreeReplaceNodeAction } from "@/layout/lib/types";
 import { getWebServerEndpoint } from "@/util/endpoints";
 import { fetch } from "@/util/fetchutil";
 import { setPlatform } from "@/util/platformutil";
@@ -32,7 +28,17 @@ import { setupBadgesSubscription } from "./badge";
 import { atoms, blockComponentModelMap, ConnStatusMapAtom, initGlobalAtoms, orefAtomCache } from "./global-atoms";
 import { globalStore } from "./jotaiStore";
 import { modalsModel } from "./modalmodel";
+import { applyConfigLanguage } from "../../i18n";
 import { ClientService, ObjectService } from "./services";
+import {
+    addPaneTab,
+    createPaneWithTab,
+    ensurePaneForLeaf,
+    findLeafForBlock,
+    openBlockInFocusedPane,
+    openBlockInSplitPane,
+    resolveActiveBlockId,
+} from "@/app/view/pane/pane-ops";
 import { isPreviewWindow } from "./windowtype";
 import * as WOS from "./wos";
 import { getFileSubject, waveEventSubscribeSingle } from "./wps";
@@ -65,6 +71,7 @@ function initGlobalWaveEventSubs(initOpts: WaveInitOpts) {
         handler: (event) => {
             // console.log("config wave event handler", event);
             globalStore.set(atoms.fullConfigAtom, event.data.fullconfig);
+            applyConfigLanguage(event.data.fullconfig?.settings?.["app:language"]);
         },
     });
     waveEventSubscribeSingle({
@@ -353,21 +360,7 @@ async function createBlockSplitHorizontally(
     position: "before" | "after"
 ): Promise<string> {
     const layoutModel = getLayoutModelForStaticTab();
-    const rtOpts: RuntimeOpts = { termsize: { rows: 25, cols: 80 } };
-    const newBlockId = await ObjectService.CreateBlock(blockDef, rtOpts);
-    const targetNodeId = layoutModel.getNodeByBlockId(targetBlockId)?.id;
-    if (targetNodeId == null) {
-        throw new Error(`targetNodeId not found for blockId: ${targetBlockId}`);
-    }
-    const splitAction: LayoutTreeSplitHorizontalAction = {
-        type: LayoutTreeActionType.SplitHorizontal,
-        targetNodeId: targetNodeId,
-        newNode: newLayoutNode(undefined, undefined, undefined, { blockId: newBlockId }),
-        position: position,
-        focused: true,
-    };
-    layoutModel.treeReducer(splitAction);
-    return newBlockId;
+    return openBlockInSplitPane(layoutModel, blockDef, targetBlockId, position, "horizontal");
 }
 
 async function createBlockSplitVertically(
@@ -376,60 +369,73 @@ async function createBlockSplitVertically(
     position: "before" | "after"
 ): Promise<string> {
     const layoutModel = getLayoutModelForStaticTab();
-    const rtOpts: RuntimeOpts = { termsize: { rows: 25, cols: 80 } };
-    const newBlockId = await ObjectService.CreateBlock(blockDef, rtOpts);
-    const targetNodeId = layoutModel.getNodeByBlockId(targetBlockId)?.id;
-    if (targetNodeId == null) {
-        throw new Error(`targetNodeId not found for blockId: ${targetBlockId}`);
-    }
-    const splitAction: LayoutTreeSplitVerticalAction = {
-        type: LayoutTreeActionType.SplitVertical,
-        targetNodeId: targetNodeId,
-        newNode: newLayoutNode(undefined, undefined, undefined, { blockId: newBlockId }),
-        position: position,
-        focused: true,
-    };
-    layoutModel.treeReducer(splitAction);
-    return newBlockId;
+    return openBlockInSplitPane(layoutModel, blockDef, targetBlockId, position, "vertical");
 }
 
 async function createBlock(blockDef: BlockDef, magnified = false, ephemeral = false): Promise<string> {
     const layoutModel = getLayoutModelForStaticTab();
     const rtOpts: RuntimeOpts = { termsize: { rows: 25, cols: 80 } };
-    const blockId = await ObjectService.CreateBlock(blockDef, rtOpts);
     if (ephemeral) {
+        const blockId = await ObjectService.CreateBlock(blockDef, rtOpts);
         layoutModel.newEphemeralNode(blockId);
         return blockId;
     }
+    const paneId = await openBlockInFocusedPane(layoutModel, blockDef);
+    if (paneId != null) {
+        if (magnified) {
+            const paneNode = layoutModel.getNodeByBlockId(paneId);
+            if (paneNode) layoutModel.magnifyNodeToggle(paneNode.id);
+        }
+        return paneId;
+    }
+    const { paneId: newPaneId } = await createPaneWithTab(blockDef, rtOpts);
     const insertNodeAction: LayoutTreeInsertNodeAction = {
         type: LayoutTreeActionType.InsertNode,
-        node: newLayoutNode(undefined, undefined, undefined, { blockId }),
+        node: newLayoutNode(undefined, undefined, undefined, { blockId: newPaneId }),
         magnified,
         focused: true,
     };
     layoutModel.treeReducer(insertNodeAction);
-    return blockId;
+    return newPaneId;
 }
 
 async function replaceBlock(blockId: string, blockDef: BlockDef, focus: boolean): Promise<string> {
     const layoutModel = getLayoutModelForStaticTab();
     const rtOpts: RuntimeOpts = { termsize: { rows: 25, cols: 80 } };
-    const newBlockId = await ObjectService.CreateBlock(blockDef, rtOpts);
+    const leaf = findLeafForBlock(layoutModel, blockId);
+    if (!leaf) {
+        throw new Error(`target leaf not found for blockId: ${blockId}`);
+    }
+    const paneId = leaf.data?.blockId;
+    const paneBlock = await WOS.loadAndPinWaveObject<Block>(WOS.makeORef("block", paneId));
+    if (paneBlock?.meta?.view === "pane") {
+        const oldChildId = blockId === paneId ? resolveActiveBlockId(paneId) : blockId;
+        if (oldChildId && oldChildId !== paneId) {
+            const newChildId = await addPaneTab(paneId, blockDef);
+            fireAndForget(async () => {
+                await ObjectService.DeleteBlock(oldChildId);
+            });
+            if (focus) {
+                layoutModel.focusNode(leaf.id);
+            }
+            return newChildId;
+        }
+        const activeChildId = await addPaneTab(paneId, blockDef);
+        if (focus) layoutModel.focusNode(leaf.id);
+        return activeChildId;
+    }
+    const { paneId: newPaneId, childId } = await createPaneWithTab(blockDef, rtOpts);
     setTimeout(() => {
         fireAndForget(() => ObjectService.DeleteBlock(blockId));
     }, 300);
-    const targetNodeId = layoutModel.getNodeByBlockId(blockId)?.id;
-    if (targetNodeId == null) {
-        throw new Error(`targetNodeId not found for blockId: ${blockId}`);
-    }
     const replaceNodeAction: LayoutTreeReplaceNodeAction = {
         type: LayoutTreeActionType.ReplaceNode,
-        targetNodeId: targetNodeId,
-        newNode: newLayoutNode(undefined, undefined, undefined, { blockId: newBlockId }),
+        targetNodeId: leaf.id,
+        newNode: newLayoutNode(undefined, undefined, undefined, { blockId: newPaneId }),
         focused: focus,
     };
     layoutModel.treeReducer(replaceNodeAction);
-    return newBlockId;
+    return childId;
 }
 
 // when file is not found, returns {data: null, fileInfo: null}
@@ -555,7 +561,7 @@ function getFocusedBlockId(): string {
     const layoutModel = getLayoutModelForStaticTab();
     if (layoutModel?.focusedNode == null) return null;
     const focusedLayoutNode = globalStore.get(layoutModel.focusedNode);
-    return focusedLayoutNode?.data?.blockId;
+    return resolveActiveBlockId(focusedLayoutNode?.data?.blockId);
 }
 
 // pass null to refocus the currently focused block
@@ -567,11 +573,16 @@ function refocusNode(blockId: string) {
         }
     }
     const layoutModel = getLayoutModelForStaticTab();
-    const layoutNodeId = layoutModel.getNodeByBlockId(blockId);
-    if (layoutNodeId?.id == null) {
+    const leaf = findLeafForBlock(layoutModel, blockId);
+    if (leaf?.id == null) {
         return;
     }
-    layoutModel.focusNode(layoutNodeId.id);
+    layoutModel.focusNode(leaf.id);
+    const paneBlockId = leaf.data?.blockId;
+    if (paneBlockId && paneBlockId !== blockId) {
+        const paneModel = getBlockComponentModel(paneBlockId)?.viewModel;
+        if (paneModel?.giveFocus?.()) return;
+    }
     const bcm = getBlockComponentModel(blockId);
     const ok = bcm?.viewModel?.giveFocus?.();
     if (!ok) {

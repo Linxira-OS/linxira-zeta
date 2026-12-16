@@ -1,5 +1,5 @@
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
-import type { ImageContent, TextContent } from "@linxiraos/pi-ai";
+import type { InputContent } from "@linxiraos/pi-ai";
 import { stringProperty } from "@linxiraos/pi-utils";
 import { stripXdUrlPrefix } from "../tools/xd-url";
 
@@ -9,7 +9,7 @@ import { REWIND_REPORT_MESSAGE_TYPE } from "./messages";
 import type { SessionEntry } from "./session-entries";
 
 /** Extracts text from custom message content. */
-export function customMessageContentText(content: string | (TextContent | ImageContent)[]): string {
+export function customMessageContentText(content: string | InputContent[]): string {
 	if (typeof content === "string") return content;
 	const parts: string[] = [];
 	for (const part of content) {

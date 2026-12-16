@@ -136,7 +136,7 @@ function rowLines(theme: Theme, model: AskDialogModel, row: AskRow, selected: bo
 	}
 	if (option?.preview?.trim()) {
 		for (const line of previewRows(theme, option.preview, Math.max(1, width - 8))) {
-			lines.push(`      ${theme.fg("border", "│")} ${line}`);
+			lines.push(`      ${theme.fg("border", theme.symbols.box.vertical)} ${line}`);
 		}
 	}
 	if (row.kind === "other" && state.customInput !== undefined) {
@@ -289,7 +289,8 @@ defineRolePainter("col", "zeta.ask.card", (node: UiNode, cx): Block => {
 		const line = lines[offset + i] ?? "";
 		if (!overflow) content.push(line);
 		else {
-			const bar = i >= at && i < at + thumb ? theme.fg("accent", "█") : theme.fg("muted", "│");
+			const bar =
+				i >= at && i < at + thumb ? theme.fg("accent", "█") : theme.fg("muted", theme.symbols.box.vertical);
 			content.push(`${padTo(truncate(line, inner - 1, ""), inner - 1)}${bar}`);
 		}
 	}

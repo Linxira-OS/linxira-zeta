@@ -25,10 +25,12 @@ import type {
 import {
 	KIND_API_KINDS,
 	RUNNER_APIS,
+	SPEECH_FORMATS,
 	type Api,
 	type KindApiKind,
 	type KnownApi,
 	runnerApiKind,
+	type SpeechFormat,
 	type TokenCost,
 } from "../../src/types";
 import { axisFor, collectAxis } from "./compile-axes";
@@ -165,10 +167,12 @@ function parseCost(node: KdlNodeView): TokenCost {
 	return { input, output, cacheRead, cacheWrite };
 }
 
-function parseInput(node: KdlNodeView): ("text" | "image")[] {
-	const input: ("text" | "image")[] = [];
+function parseInput(node: KdlNodeView): ("text" | "image" | "audio" | "video")[] {
+	const input: ("text" | "image" | "audio" | "video")[] = [];
 	for (const value of stringList(node)) {
-		if ((value !== "text" && value !== "image") || input.includes(value)) malformed(node);
+		if ((value !== "text" && value !== "image" && value !== "audio" && value !== "video") || input.includes(value)) {
+			malformed(node);
+		}
 		input.push(value);
 	}
 	return input;
@@ -187,11 +191,13 @@ function parseModel(node: KdlNodeView, provider: string, defaults: SeedDefaults)
 	const records = API_COMPAT_RECORDS[api] ?? [];
 
 	let reasoning: boolean | undefined;
-	let input: ("text" | "image")[] | undefined;
+	let input: ("text" | "image" | "audio" | "video")[] | undefined;
 	let cost: TokenCost | undefined;
 	let limits: { contextWindow: number | null; maxTokens: number | null } | undefined;
 	let supportsTools: boolean | undefined;
 	let requestModelId: string | undefined;
+	let voice: string | undefined;
+	let speechFormats: SpeechFormat[] | undefined;
 	const axes: RuleAxes = { wire: {}, thinking: {}, catalog: {} };
 	for (const child of node.children) {
 		switch (child.name) {
@@ -224,6 +230,19 @@ function parseModel(node: KdlNodeView, provider: string, defaults: SeedDefaults)
 				if (requestModelId !== undefined) malformed(child);
 				requestModelId = singleString(child);
 				break;
+			case "voice":
+				if (voice !== undefined) malformed(child);
+				voice = singleString(child);
+				break;
+			case "speech-formats": {
+				if (speechFormats !== undefined) malformed(child);
+				const formats = stringList(child);
+				if (formats.some(format => !(SPEECH_FORMATS as readonly string[]).includes(format))) {
+					malformed(child, "speech-formats");
+				}
+				speechFormats = formats as SpeechFormat[];
+				break;
+			}
 			default: {
 				const axis = axisFor(child);
 				if (axis.set === "catalog") {
@@ -268,6 +287,8 @@ function parseModel(node: KdlNodeView, provider: string, defaults: SeedDefaults)
 		reasoning,
 		input,
 		...(requestModelId !== undefined && { requestModelId }),
+		...(voice !== undefined && { voice }),
+		...(speechFormats !== undefined && { speechFormats }),
 		...(supportsTools !== undefined && { supportsTools }),
 		cost,
 		contextWindow: limits.contextWindow,

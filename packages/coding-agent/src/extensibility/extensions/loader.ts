@@ -9,6 +9,7 @@ import * as zod from "@linxiraos/zeta-schema/zod";
 import type { ThinkingLevel } from "@linxiraos/pi-agent-core";
 import type {
 	ImageContent,
+	InputContent,
 	Model,
 	ServiceTier,
 	ServiceTierByFamily,
@@ -414,7 +415,7 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 		this.runtime.sendMessage(message, options);
 	}
 
-	sendUserMessage(content: string | (TextContent | ImageContent)[], options?: SendUserMessageOptions): Promise<void> {
+	sendUserMessage(content: string | InputContent[], options?: SendUserMessageOptions): Promise<void> {
 		return this.runtime.sendUserMessage(content, options);
 	}
 

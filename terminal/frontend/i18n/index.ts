@@ -39,6 +39,18 @@ export const en = {
     "settings.saving": "Saving...",
     "settings.unsaved": "Unsaved changes",
     "settings.general": "General",
+    "settings.languageDescription": "Language for the whole application; running agent sessions are switched at the same time.",
+    "settings.agentRenderer": "Agent rendering",
+    "settings.agentRendererDesc": "How Zeta Code sessions render in terminals; applies to newly started sessions.",
+    "settings.browserEngine": "Browser engine",
+    "settings.browserEngineDesc": "System web engine used for browser blocks; Zeta Terminal does not bundle Chromium.",
+    "settings.browserEngineAvailable": "Available",
+    "settings.browserEngineUnavailable": "Unavailable",
+    "settings.agentRendererTui": "TUI",
+    "settings.agentRendererTsp": "TSP",
+    "settings.languageError": "Language applied, but syncing failed: {error}",
+    "settings.configUpdateError": "Could not update setting: {error}",
+    "settings.saved": "Saved",
     "settings.connections": "Connections",
     "settings.widgets": "Sidebar widgets",
     "settings.aiModes": "AI modes",
@@ -120,6 +132,9 @@ export const en = {
     "common.ok": "Ok",
     "common.close": "Close",
     "common.closeEsc": "Close (ESC)",
+    "pane.title": "Pane",
+    "pane.newTab": "New terminal tab",
+    "pane.empty": "No open tabs",
     "common.copy": "Copy",
     "common.cut": "Cut",
     "common.paste": "Paste",
@@ -493,6 +508,16 @@ export const en = {
     "webview.managedDescription": "This build has no embedded Chromium. Web blocks open in a Zeta-managed browser window; automation keeps using the external Chromium.",
     "webview.managedOpen": "Open in Zeta",
     "webview.managedExternal": "Open in System Browser",
+    "webview.back": "Back",
+    "webview.forward": "Forward",
+    "webview.home": "Home",
+    "webview.reload": "Reload",
+    "webview.stop": "Stop",
+    "webview.addressPlaceholder": "Enter URL or search",
+    "webview.loadFailed": "Could not load this page",
+    "webview.retry": "Retry",
+    "webview.newTab": "New tab",
+    "webview.closeTab": "Close tab",
     "preview.managedTitle": "Preview moved out of the window",
     "preview.managedDescription": "This build has no embedded Chromium preview. Text and Markdown open in zetaide; PDF, Office files and images open in a managed browser window.",
     "preview.managedOpenIde": "Open in zetaide",
@@ -529,9 +554,6 @@ export const en = {
     "terminal.exitCode": "Exit Code: {code}",
     "terminal.multiInputOn": "Multi Input ON",
     "terminal.multiInputHint": "Input will be sent to all connected terminals (click to disable)",
-    "terminal.agentRenderer": "Agent rendering",
-    "terminal.agentRendererTsp": "TSP",
-    "terminal.agentRendererTui": "TUI",
     "terminal.language": "Language",
     "terminal.languageEn": "English",
     "terminal.languageZh": "中文",
@@ -586,7 +608,6 @@ export const en = {
     "terminal.closeToolbar": "Close Toolbar",
     "terminal.linkTooltip": "{key}-click to open link",
     "terminal.noLastCommand": "Cannot get last command data without shell integration",
-    "terminal.languageAgentNotApplied": "Language changed here, but no running agent accepted it: {error}. The next agent session may start in the previous language.",
 
     "ai.welcome": "Welcome to Zeta Assistant",
     "ai.welcomeDesc": "Zeta AI is your terminal assistant with context. I can read your terminal output, analyze widgets, access files, and help you solve problems faster.",
@@ -1545,6 +1566,18 @@ export const zhCN: Messages = {
     "settings.saving": "保存中…",
     "settings.unsaved": "未保存的更改",
     "settings.general": "常规",
+    "settings.languageDescription": "整个应用的语言；正在运行的代理会话会同时切换。",
+    "settings.agentRenderer": "Agent 渲染",
+    "settings.agentRendererDesc": "终端中 Zeta Code 会话的渲染方式；对之后启动的会话生效。",
+    "settings.browserEngine": "浏览器内核",
+    "settings.browserEngineDesc": "网页区块借用的系统 Web 内核；Zeta Terminal 不随包携带 Chromium。",
+    "settings.browserEngineAvailable": "可用",
+    "settings.browserEngineUnavailable": "不可用",
+    "settings.agentRendererTui": "TUI",
+    "settings.agentRendererTsp": "TSP",
+    "settings.languageError": "语言已应用，但同步失败：{error}",
+    "settings.configUpdateError": "无法更新设置：{error}",
+    "settings.saved": "已保存",
     "settings.connections": "连接",
     "settings.widgets": "侧边栏组件",
     "settings.aiModes": "AI 模式",
@@ -1626,6 +1659,9 @@ export const zhCN: Messages = {
     "common.ok": "确定",
     "common.close": "关闭",
     "common.closeEsc": "关闭（ESC）",
+    "pane.title": "窗格",
+    "pane.newTab": "新建终端标签页",
+    "pane.empty": "没有打开的标签页",
     "common.copy": "复制",
     "common.cut": "剪切",
     "common.paste": "粘贴",
@@ -1999,6 +2035,16 @@ export const zhCN: Messages = {
     "webview.managedDescription": "当前构建不再内置 Chromium。网页区块会在 Zeta 托管的浏览器窗口中打开；自动化仍使用外部 Chromium。",
     "webview.managedOpen": "在 Zeta 中打开",
     "webview.managedExternal": "在系统浏览器中打开",
+    "webview.back": "后退",
+    "webview.forward": "前进",
+    "webview.home": "主页",
+    "webview.reload": "刷新",
+    "webview.stop": "停止",
+    "webview.addressPlaceholder": "输入网址或搜索",
+    "webview.loadFailed": "无法加载此页面",
+    "webview.retry": "重试",
+    "webview.newTab": "新建标签页",
+    "webview.closeTab": "关闭标签页",
     "preview.managedTitle": "预览已移出窗口",
     "preview.managedDescription": "当前构建不再内置 Chromium 预览。文本与 Markdown 在 zetaide 中打开；PDF、Office 文件和图片在托管的浏览器窗口中打开。",
     "preview.managedOpenIde": "在 zetaide 中打开",
@@ -2035,9 +2081,6 @@ export const zhCN: Messages = {
     "terminal.exitCode": "退出码：{code}",
     "terminal.multiInputOn": "多输入已开启",
     "terminal.multiInputHint": "输入将发送到所有已连接的终端（点击禁用）",
-    "terminal.agentRenderer": "Agent 渲染",
-    "terminal.agentRendererTsp": "TSP",
-    "terminal.agentRendererTui": "TUI",
     "terminal.language": "语言",
     "terminal.languageEn": "英文",
     "terminal.languageZh": "中文",
@@ -2092,7 +2135,6 @@ export const zhCN: Messages = {
     "terminal.closeToolbar": "关闭工具栏",
     "terminal.linkTooltip": "{key}+点击打开链接",
     "terminal.noLastCommand": "没有 Shell 集成时无法获取上一条命令的数据",
-    "terminal.languageAgentNotApplied": "此处语言已切换，但没有运行中的代理接受该设置：{error}。下次启动的代理会话可能仍使用之前的语言。",
 
     "ai.welcome": "欢迎使用 Zeta 助手",
     "ai.welcomeDesc": "Zeta AI 是具备上下文的终端助手。我可以读取终端输出、分析组件、访问文件，帮你更快解决问题。",
@@ -3065,6 +3107,17 @@ export function syncLocaleFromAgentLanguage(value: unknown): boolean {
     const locale = agentLanguageToLocale(value);
     if (!locale) return false;
     setLocale(locale);
+    return true;
+}
+
+/**
+ * Apply the global `app:language` setting. Unknown or missing values leave the
+ * current locale untouched (localStorage / system language detection wins on
+ * first run).
+ */
+export function applyConfigLanguage(value: unknown): boolean {
+    if (!isLocale(value)) return false;
+    setLocale(value);
     return true;
 }
 
