@@ -9,7 +9,7 @@
 //! /**     trailing: '/' followed by anything
 //! /**/    '/' or '/…/'
 //! [a-z]   byte class; [!…] and [^…] negate; no class matches '/'
-//! {a,b}   alternatives (empty alternatives are kept as real branches)
+//! {a,b}   alternatives (empty alternatives are dropped)
 //! \c      literal c
 //! ```
 //!
@@ -449,7 +449,7 @@ fn add_class_span(set: &mut ByteSet, lo: char, hi: char) {
 }
 
 /// Flattens alternates into plain token sequences, merging adjacent
-/// literals. Empty alternatives are kept as real branches; an alternate whose
+/// literals. Empty alternatives are dropped as in globset; an alternate whose
 /// every branch is empty matches the empty string. `None` past `limit`.
 fn expand_alts(toks: Vec<Tok>, limit: usize) -> Option<Vec<Vec<Tok>>> {
 	if !toks.iter().any(|t| matches!(t, Tok::Alt(_))) {
@@ -468,7 +468,9 @@ fn expand_alts(toks: Vec<Tok>, limit: usize) -> Option<Vec<Vec<Tok>>> {
 		};
 		let mut branches = Vec::new();
 		for alt in alts {
-			branches.extend(expand_alts(alt, limit)?);
+			if !alt.is_empty() {
+				branches.extend(expand_alts(alt, limit)?);
+			}
 		}
 		if branches.is_empty() {
 			continue;
