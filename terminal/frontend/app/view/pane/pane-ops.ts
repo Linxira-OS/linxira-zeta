@@ -171,19 +171,6 @@ export async function createPaneWithTab(blockDef: BlockDef, rtOpts: RuntimeOpts)
     return { paneId, childId };
 }
 
-export async function openBlockInFocusedPane(layoutModel: LayoutModel, blockDef: BlockDef): Promise<string> {
-    if (globalStore.get(layoutModel.ephemeralNode)) return null;
-    const focusedNode = globalStore.get(layoutModel.focusedNode);
-    if (!focusedNode) return null;
-    const paneId = await ensurePaneForLeaf(layoutModel, focusedNode);
-    await addPaneTab(paneId, blockDef);
-    const paneNode = layoutModel.getNodeByBlockId(paneId);
-    if (paneNode) {
-        layoutModel.focusNode(paneNode.id);
-    }
-    return paneId;
-}
-
 export async function openBlockInSplitPane(
     layoutModel: LayoutModel,
     blockDef: BlockDef,

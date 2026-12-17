@@ -44,7 +44,7 @@
 - **不是 Bun workspace 包**(同 `editor/`、`web-ui/` 先例)。
 - **本树的编辑器专用入口是 `@linxiraos/editor` 的载荷**:`src/bin/termide-editor.rs`(偏离 23)编出的
   `termide-editor[.exe]` 进 `editor/npm/editor-{windows,linux}-x64/bin/`,由 `@linxiraos/editor`
-  launcher(无 bin,按路径解析)与 `plugins/official/pi-messenger/editor-binary.ts` 解析;
+  launcher(无 bin,按路径解析)与集成端按包名解析;
   `$EDITOR` 用法(位置参数 `FILE[:line[:col]]`、阻塞到退出)即由该入口保证。
 - **被 `main/`(zeta 工作台)以 path 依赖链接 8 个 crate**:`termide-core`、`termide-config`、`termide-panel-ide`、`termide-panel-markdown`、`termide-keyboard`、`termide-panel-terminal`、`termide-panel-editor`、`termide-theme`。因此 `termide/**` 的改动可以让 `main_tests` 变红,`.github/workflows/ci.yml` 的 `main_tests` 触发路径已含 `termide/`(2026-10-15 修复;此前只匹配 `main/`,纯 vendor 改动会让该 job 自跳)。
 - 构建产物走 `termide/target/`(根 `.gitignore` 全局 `target/` 已覆盖)。
@@ -151,7 +151,7 @@ cargo build --release --locked -p termide --bin termide-editor                  
 
 产物拷进 `editor/npm/editor-windows-x64/bin/termide-editor.exe`、
 `editor/npm/editor-linux-x64/bin/termide-editor-linux-x64`(文件名必须与
-`editor/npm/editor/launcher.js`、`plugins/official/pi-messenger/editor-binary.ts`
+`editor/npm/editor/launcher.js` 与集成端解析
 里的 `LEAF_EXE` 一致;`scripts/ci-release-publish.ts --editor` 在叶包缺这个文件时
 **拒绝发布**)。免执行核对 stamp 同样适用:`grep -a -o -E '0\.41\.0 \([0-9a-f]{8}(-dirty)?\)' <leaf binary>`。
 **本轮的 editor 叶二进制尚未构建/提交**(focused 约定:发版前动作),叶包 `bin/` 缺文件即为此。

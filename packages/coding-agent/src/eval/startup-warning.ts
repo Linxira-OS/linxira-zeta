@@ -47,7 +47,7 @@ export async function resolveFirstLaunchPythonEvalWarning({
 	settings,
 	signal,
 }: {
-	args: Pick<Args, "continue" | "resume" | "fromClaude" | "fromCodex" | "tools" | "noTools">;
+	args: Pick<Args, "continue" | "resume" | "fromClaude" | "fromCodex" | "tools" | "noTools" | "safeMode">;
 	lastChangelogVersion: string | undefined;
 	cwd: string;
 	settings: Settings;
@@ -55,8 +55,8 @@ export async function resolveFirstLaunchPythonEvalWarning({
 }): Promise<string | undefined> {
 	if (lastChangelogVersion !== undefined) return undefined;
 	if (args.continue || args.resume || args.fromClaude || args.fromCodex) return undefined;
-	// An explicit --tools list wins over --no-tools, matching session tool selection.
-	const evalExposed = args.tools ? args.tools.includes("eval") : !args.noTools;
+	// An explicit --tools list wins over the restricted defaults, matching session tool selection.
+	const evalExposed = args.tools ? args.tools.includes("eval") : !(args.noTools || args.safeMode);
 	if (!evalExposed) return undefined;
 	return resolvePythonEvalWarning({ cwd, settings, signal });
 }

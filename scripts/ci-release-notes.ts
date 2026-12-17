@@ -45,7 +45,7 @@ const REPO = process.env.OMP_REPO ?? process.env.GITHUB_REPOSITORY ?? "Linxira-O
  */
 const EXAMPLE_PLUGIN_ZIP = `zeta-plugin-example-${
 	(
-		JSON.parse(readFileSync(new URL("../plugins/official/example-panel/package.json", import.meta.url), "utf8")) as {
+		JSON.parse(readFileSync(new URL("../plugins/examples/example-panel/package.json", import.meta.url), "utf8")) as {
 			version: string;
 		}
 	).version

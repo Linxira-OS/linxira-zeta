@@ -1,5 +1,20 @@
 ## [Unreleased]
 
+### Added
+
+- `--safe-mode` starts a core-only session with `read`/`write`/`edit`/`bash` (or an explicit `--tools` built-in list), loads no plugins/extensions/hooks/MCP/LSP/skills/rules/context files, and supports `--resume`/`--continue`.
+- Prompt history separates free-form prompts from locally executed slash/shell/Python commands, and slash-command/prompt-template expansions are excluded from user-message statistics (`promptOrigin` metadata is stripped before provider requests).
+- A bundled, self-extensible example plugin (`example-panel`) ships in the npm package and compiled binaries, seeded disabled and ready for `plugin_manager`/`plugin_inspect` to enable or use as a scaffold reference.
+
+### Changed
+
+- `tools.profile` and `tools.disabled` now enforce the built-in exposure tier, disabled names, and `xd://` enable requests, including when a built-in is named explicitly in `--tools`.
+- `plugin_manager` and `plugin_inspect` are available in the full tool tier and in interactive TUI/ACP sessions; loading, reloading, or discarding a dev plugin refreshes slash-command pickers live, and the creator scaffold emits a tool plus a slash command.
+
+### Removed
+
+- The abandoned `pi-messenger` plugin, its docs, and its publish wiring are removed; the official-plugin catalog is replaced by the built-in example catalog (ADR-0158).
+
 ## [1.5.32] - 2026-12-17
 
 ### Added

@@ -24,9 +24,9 @@
   2027-01 起不能直接发布；长期 token 是没人能安全轮换的凭据。
 - **trusted publisher 是逐包的两步握手。** 在 npm 后台新增条目后状态是
   `Pending validation` 并带截止时间，必须在窗口内成功发布一次才会生效；逾期
-  变 `Expired`。发布失败表现为 `404 Not Found - PUT ...`（v1.3.0 的
-  `@linxiraos/pi-messenger` 即此）。仓库与实际执行 `npm publish` 的 workflow 必须精确匹配。
-  工作区、原生叶包和官方插件使用 `ci.yml`。Editor 与 TermIDE 同属
+  变 `Expired`。发布失败表现为 `404 Not Found - PUT ...`。仓库与实际执行
+  `npm publish` 的 workflow 必须精确匹配。工作区和原生叶包使用 `ci.yml`。
+  内置 `example-panel` 不单独发布 npm 包。Editor 与 TermIDE 同属
   zetaide 独立线：`zetaide-release.yml` 在 `zetaide-v*` tag 上 dispatch
   `editor-publish.yml` / `ide-publish.yml`，实际执行 `npm publish` 的文件仍是
   这两个。用

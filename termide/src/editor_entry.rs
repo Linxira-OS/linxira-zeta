@@ -7,8 +7,8 @@
 //! Why a second entry point rather than a `termide --editor` mode (Zeta
 //! decision 2026-10-17, VENDOR.md deviation 23): the `@linxiraos/editor`
 //! platform leaves ship *an editor* that other programs spawn by path
-//! (`$EDITOR` from git/crontab/visudo, and the pi-messenger `/editor`
-//! command), so the payload carries no agent, headless, detached-instance or
+//! (`$EDITOR` from git/crontab/visudo and other integrations), so the payload
+//! carries no agent, headless, detached-instance or
 //! completion surface and grows no user-visible command or flag — the
 //! workbench's own CLI (help text and the three completion scripts, which a
 //! test keeps in sync with every clap option) stays exactly as it is.

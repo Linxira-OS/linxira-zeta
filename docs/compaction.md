@@ -57,7 +57,7 @@ Those custom roles are then transformed into LLM-facing messages in `convertToLl
 - `packages/agent/src/compaction/prompts/branch-summary-context.md`
 - `packages/agent/src/compaction/prompts/handoff-summary-context.md` (when `method === "handoff"`)
 
-Snapcompact summaries with ordered archive blocks bypass these wrappers and send the lead-in plus archive blocks directly. `custom` messages normally pass through as developer messages with their raw content (no summary template).
+Snapcompact summaries with ordered archive blocks bypass these wrappers and send the lead-in plus archive blocks directly. `custom` messages normally pass through as developer messages with their raw content (no summary template). User-message analytics metadata such as `promptOrigin` is stripped by `convertMessageToLlm`, so it remains available for local stats/history analysis but never reaches a provider request.
 
 Native replay also requires a matching provider and a Responses-family API on the active model. A separate native compaction endpoint does not give a Chat Completions or Anthropic encoder the ability to consume its output.
 

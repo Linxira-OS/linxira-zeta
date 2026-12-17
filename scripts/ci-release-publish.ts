@@ -9,8 +9,7 @@
  *
  * Publish targets whose manifests are already publish-ready pack as-authored
  * through `publishAsIsNpmDirs` instead of the steps below, each from its own
- * ci.yml job: `--editor`, `--ide`, `--main` (vendored distributions) and
- * `--plugin <dir>` (official plugins, see that function).
+ * ci.yml job: `--editor`, `--ide`, `--main` (vendored distributions).
  *
  * For each public TypeScript package we:
  *   1. Emit `.d.ts` declarations into `dist/types/` so consumers get
@@ -101,11 +100,6 @@ const isDryRun = process.argv.includes("--dry-run");
 const publishEditor = process.argv.slice(2).includes("--editor");
 const publishIde = process.argv.slice(2).includes("--ide");
 const publishMain = process.argv.slice(2).includes("--main");
-// Official plugins (`plugins/official/<id>/`) ship the TS source their host
-// transpiles on load (`index.ts`, `install.mjs`, `crew/**`, `skills/**`);
-// `--plugin <dir>` packs one as-authored through the same path as the vendored
-// dirs rather than the workspace `packages` table — see `publishAsIsNpmDirs`.
-const publishPluginDir = argValueFromArgs(process.argv.slice(2), "--plugin");
 const MIT_LICENSE = "LICENSE";
 const THIRD_PARTY_NOTICES = "THIRD-PARTY-NOTICES.txt";
 
@@ -158,20 +152,6 @@ function nativeLeafTagFromArgs(argv: readonly string[]): string | null {
 			return tag;
 		}
 		if (arg.startsWith("--native-leaf=")) return arg.slice("--native-leaf=".length);
-	}
-	return null;
-}
-
-/** Read a `--flag <value>` / `--flag=<value>` argument (repo-relative path). */
-function argValueFromArgs(argv: readonly string[], flag: string): string | null {
-	for (let i = 0; i < argv.length; i++) {
-		const arg = argv[i];
-		if (arg === flag) {
-			const value = argv[i + 1];
-			if (!value) throw new Error(`${flag} requires a directory argument`);
-			return value;
-		}
-		if (arg.startsWith(`${flag}=`)) return arg.slice(flag.length + 1);
 	}
 	return null;
 }
@@ -701,23 +681,13 @@ export async function prepareStandalonePackage(pkgDir: string, write: boolean): 
 /**
  * Publish directories whose manifests are already publish-ready, packed
  * as-authored (platform leaves first, then the launcher package that pins them
- * via optionalDependencies). Two callers:
+ * via optionalDependencies). Callers are the vendored distributions
+ * (termide/, main/, editor/) — not Bun workspace packages; only the legal
+ * payloads need staging before pack+publish.
  *
- *   - Vendored distributions (termide/, main/) — not Bun workspace
- *     packages; only the legal payloads need staging before pack+publish.
- *   - Official plugins (`plugins/official/pi-messenger`) — a workspace-shaped
- *     directory that deliberately ships TS source (`index.ts` entry, `bin` →
- *     `install.mjs`, `crew/**`, `skills/**`) for the host loader to transpile.
- *     The workspace `packages` table's `typescript` kind cannot express that
- *     shape: it runs a declaration emit whose output this package cannot
- *     consume (its sources use `allowImportingTsExtensions`, so the emitted
- *     `.d.ts` keep `.ts` specifiers no consumer can resolve) and rewrites
- *     `main`/`exports`/`types` the plugin's `pi.extensions` and `bin` do not
- *     point at. Driven by the `release_plugin_packages` job in ci.yml.
- *
- * Neither caller may own a dedicated workflow file (npm binds a trusted
+ * Callers may not own a dedicated workflow file (npm binds a trusted
  * publisher to the workflow FILE that publishes; only root workflows run), so
- * both route through `ci.yml` jobs into this one pack+publish path.
+ * they route through `ci.yml` jobs into this one pack+publish path.
  */
 async function publishAsIsNpmDirs(dirs: readonly string[]): Promise<string[]> {
 	const targets: PublishTarget[] = [];
@@ -978,11 +948,9 @@ if (import.meta.main) {
 				? "termide/npm/ide"
 				: publishMain
 					? "main/npm/main"
-					: publishPluginDir
-						? publishPluginDir
-						: nativeLeafTag
-							? "packages/natives"
-							: "packages/coding-agent";
+					: nativeLeafTag
+						? "packages/natives"
+						: "packages/coding-agent";
 		const manifest = (await Bun.file(path.join(repoRoot, manifestDir, "package.json")).json()) as PackageManifest;
 		if (typeof manifest.version !== "string") {
 			console.error(`No version in ${manifestDir}/package.json. Refusing to publish.`);
@@ -1003,9 +971,7 @@ if (import.meta.main) {
 				? await publishAsIsNpmDirs(["termide/npm/ide-windows-x64", "termide/npm/ide-linux-x64", "termide/npm/ide"])
 				: publishMain
 					? await publishMainDirs()
-					: publishPluginDir
-						? await publishAsIsNpmDirs([publishPluginDir])
-						: await publishWorkspacePackages();
+					: await publishWorkspacePackages();
 	if (failed.length > 0) {
 		console.error(`Failed to publish ${failed.length} package(s): ${failed.join(", ")}`);
 		process.exit(1);

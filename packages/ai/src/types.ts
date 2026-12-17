@@ -1407,6 +1407,11 @@ export interface UserMessage {
 	historyRewriteAt?: number;
 	/** Who initiated this message for billing/attribution semantics. */
 	attribution?: MessageAttribution;
+	/**
+	 * The text came from a slash command or prompt-template expansion rather than
+	 * free-form user prose. Kept for analytics/scoring only; never affects the model input.
+	 */
+	promptOrigin?: "command" | "template";
 	/** Provider-specific opaque payload used to reconstruct transport-native history. */
 	providerPayload?: ProviderPayload;
 	timestamp: number; // Unix timestamp in milliseconds

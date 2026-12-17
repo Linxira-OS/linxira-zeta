@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Added
+
+- The frustration dashboard's manual judge now also scores user prompt quality (0–3), shows the five-dimension prompt-quality radar and prompt-quality column, adds an emotional-stability self-check, and explicitly covers Chinese and voice-transcribed text; slash-command and prompt-template expansions are excluded from user-message statistics.
+
+### Fixed
+
+- The dashboard Host allowlist reads `ZETA_STATS_ALLOWED_HOSTS`, matching the documented contract.
+
 ## [1.5.32] - 2026-12-17
 
 - Version follows the Zeta 1.5.32 release; no package-specific user-facing change.

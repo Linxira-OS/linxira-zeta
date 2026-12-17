@@ -62,6 +62,37 @@ it("migrates legacy history schema away from unixepoch defaults", async () => {
 		db.close();
 	}
 });
+it("classifies legacy slash commands separately from free-form prompts", async () => {
+	tempDir = TempDir.createSync("@omp-history-storage-kinds-");
+	const dbPath = tempDir.join("history.db");
+	const legacyDb = new Database(dbPath);
+	legacyDb.exec(`
+		CREATE TABLE history (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			prompt TEXT NOT NULL UNIQUE,
+			created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER)),
+			cwd TEXT,
+			session_id TEXT,
+			use_count INTEGER NOT NULL DEFAULT 1
+		);
+		PRAGMA user_version = 1;
+	`);
+	const insert = legacyDb.prepare("INSERT INTO history (prompt, created_at) VALUES (?, ?)");
+	insert.run("real prompt", LEGACY_TIMESTAMP - 1);
+	insert.run("/resume", LEGACY_TIMESTAMP);
+	insert.run("!git status", LEGACY_TIMESTAMP + 1);
+	legacyDb.close();
+
+	const storage = HistoryStorage.open(dbPath);
+	expect(storage.getRecent(10).map(entry => [entry.prompt, entry.kind])).toEqual([
+		["!git status", "command"],
+		["/resume", "command"],
+		["real prompt", "prompt"],
+	]);
+	expect(storage.getRecent(10, { kind: "prompt" }).map(entry => entry.prompt)).toEqual(["real prompt"]);
+	expect(storage.getRecent(10, { kind: "command" }).map(entry => entry.prompt)).toEqual(["!git status", "/resume"]);
+});
+
 it("collapses duplicate prompts and keeps the latest project metadata", async () => {
 	tempDir = TempDir.createSync("@omp-history-storage-deduplicate-");
 	const dbPath = tempDir.join("history.db");
@@ -89,6 +120,7 @@ it("collapses duplicate prompts and keeps the latest project metadata", async ()
 			cwd: "/projects/second",
 			sessionId: "second-session",
 			useCount: 2,
+			kind: "prompt",
 		},
 	]);
 
@@ -137,6 +169,7 @@ it("adds use_count to a rebuilt store in place, without another rebuild", async 
 			cwd: "/tmp/v1",
 			sessionId: "v1-session",
 			useCount: 1,
+			kind: "prompt",
 		},
 	]);
 	await storage.add("counted prompt", "/tmp/again", "again-session");

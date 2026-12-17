@@ -377,6 +377,7 @@ export const VALUELESS_FLAGS: ReadonlySet<string> = new Set([
 	"--from-codex",
 	"--no-session",
 	"--no-tools",
+	"--safe-mode",
 	"--no-judge",
 	"--no-spotlight",
 	"--offline",

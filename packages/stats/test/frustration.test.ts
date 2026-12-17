@@ -67,13 +67,40 @@ function userMessage(
 	};
 }
 
-function verdict(prose: string, pAnnoyed: number, pAngry: number, target: string): void {
+type QualityDimensions = {
+	qualityGoal: number;
+	qualityContext: number;
+	qualityConstraints: number;
+	qualityVerifiability: number;
+	qualityAction: number;
+};
+
+function verdict(
+	prose: string,
+	pAnnoyed: number,
+	pAngry: number,
+	target: string,
+	quality = 2,
+	dims: Partial<QualityDimensions> = {},
+): void {
+	const q: QualityDimensions = {
+		qualityGoal: quality,
+		qualityContext: quality,
+		qualityConstraints: quality,
+		qualityVerifiability: quality,
+		qualityAction: quality,
+		...dims,
+	};
+	const mean =
+		(q.qualityGoal + q.qualityContext + q.qualityConstraints + q.qualityVerifiability + q.qualityAction) / 5;
 	upsertFrustrationVerdicts([
 		{
 			proseHash: hashOf(prose),
 			pAnnoyed,
 			pAngry,
 			target,
+			quality: mean,
+			...q,
 			judge: "test/judge",
 			judgedAt: Date.now(),
 		},
@@ -131,6 +158,12 @@ class FakeJudge implements StatsJudge {
 			probabilities: { "0": 0.05, "1": 0.05, "2": 0.3, "3": 0.6 },
 			confidence: 0.6,
 		};
+		const qualityScore = (): ScoreAnswer => ({
+			type: "score",
+			score: 2,
+			probabilities: { "0": 0.05, "1": 0.15, "2": 0.55, "3": 0.25 },
+			confidence: 0.55,
+		});
 		const target = {
 			type: "choice",
 			choice: "assistant",
@@ -141,7 +174,15 @@ class FakeJudge implements StatsJudge {
 			api: "typesafe",
 			provider: "fake",
 			model: "judge-1",
-			answers: { annoyed, target } as JudgmentResult<Q>["answers"],
+			answers: {
+				annoyed,
+				quality_goal: qualityScore(),
+				quality_context: qualityScore(),
+				quality_constraints: qualityScore(),
+				quality_verifiability: qualityScore(),
+				quality_action: qualityScore(),
+				target,
+			} as JudgmentResult<Q>["answers"],
 			usage: tokenUsage(600, 0, 0.001),
 		};
 	}
@@ -174,7 +215,21 @@ describe("frustration dashboard", () => {
 
 		const stats = await getFrustrationDashboardStats("all");
 
-		expect(stats.overall).toEqual({ messages: 7, judged: 3, unscored: 0, annoyed: 6, atAssistant: 2, angry: 1 });
+		expect(stats.overall).toEqual({
+			messages: 7,
+			judged: 3,
+			unscored: 0,
+			annoyed: 6,
+			atAssistant: 2,
+			angry: 1,
+			qualityJudged: 3,
+			qualityMean: 2,
+			qualityGoalMean: 2,
+			qualityContextMean: 2,
+			qualityConstraintsMean: 2,
+			qualityVerifiabilityMean: 2,
+			qualityActionMean: 2,
+		});
 		expect(stats.byModel).toHaveLength(1);
 		expect(stats.byModel[0]).toMatchObject({
 			label: "gpt 5.4",
@@ -183,8 +238,50 @@ describe("frustration dashboard", () => {
 			annoyed: 5,
 			atAssistant: 2,
 			angry: 1,
+			qualityJudged: 3,
+			qualityMean: 2,
+			qualityGoalMean: 2,
+			qualityContextMean: 2,
+			qualityConstraintsMean: 2,
+			qualityVerifiabilityMean: 2,
+			qualityActionMean: 2,
 		});
 		expect(stats.judgeAvailable).toBe(false);
+	});
+
+	it("merges five prompt-quality dimensions across model aliases", async () => {
+		await initDb();
+		insertUserMessageStats([
+			userMessage("alpha", "claude-opus-4-6", "anthropic"),
+			userMessage("beta", "claude-opus-4.6", "anthropic"),
+		]);
+		verdict("alpha", 0, 0, "none", 2, {
+			qualityGoal: 3,
+			qualityContext: 2,
+			qualityConstraints: 1,
+			qualityVerifiability: 2,
+			qualityAction: 3,
+		});
+		verdict("beta", 0, 0, "none", 2, {
+			qualityGoal: 1,
+			qualityContext: 3,
+			qualityConstraints: 2,
+			qualityVerifiability: 1,
+			qualityAction: 2,
+		});
+
+		const { byModel } = await getFrustrationDashboardStats("all");
+
+		expect(byModel).toHaveLength(1);
+		expect(byModel[0]).toMatchObject({
+			qualityJudged: 2,
+			qualityMean: 2,
+			qualityGoalMean: 2,
+			qualityContextMean: 2.5,
+			qualityConstraintsMean: 1.5,
+			qualityVerifiabilityMean: 1.5,
+			qualityActionMean: 2.5,
+		});
 	});
 
 	it("merges provider/spelling variants and orders by class, revision, then family", async () => {
@@ -272,13 +369,13 @@ describe("frustration dashboard", () => {
 
 		const estimate = await estimateFrustrationRun("all");
 		const chars = repeated.length + single.length;
-		const inputTokens = 2 * 561 + Math.ceil(chars / 5.9);
+		const inputTokens = 2 * 1_100 + Math.ceil(chars / 5.9);
 		expect(estimate).toEqual({
 			available: true,
 			messages: 2,
 			chars,
 			inputTokens,
-			cost: (inputTokens * 1) / 1e6 + (2 * 8 * 2) / 1e6,
+			cost: (inputTokens * 1) / 1e6 + (2 * 28 * 2) / 1e6,
 			judge: "openai/gpt-5.4",
 		});
 
@@ -296,7 +393,21 @@ describe("frustration dashboard", () => {
 			judge: "fake/judge-1",
 		});
 		const stats = await getFrustrationDashboardStats("all");
-		expect(stats.overall).toEqual({ messages: 4, judged: 4, unscored: 0, annoyed: 3, atAssistant: 3, angry: 3 });
+		expect(stats.overall).toEqual({
+			messages: 4,
+			judged: 4,
+			unscored: 0,
+			annoyed: 3,
+			atAssistant: 3,
+			angry: 3,
+			qualityJudged: 4,
+			qualityMean: 2,
+			qualityGoalMean: 2,
+			qualityContextMean: 2,
+			qualityConstraintsMean: 2,
+			qualityVerifiabilityMean: 2,
+			qualityActionMean: 2,
+		});
 		expect(stats.judgeAvailable).toBe(true);
 		expect(await estimateFrustrationRun("all")).toMatchObject({ available: true, messages: 0 });
 	});

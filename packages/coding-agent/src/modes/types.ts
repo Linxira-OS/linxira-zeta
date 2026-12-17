@@ -135,6 +135,8 @@ export type SubmittedUserInput = {
 	streamingBehavior?: "steer" | "followUp";
 	/** Prompts sent after this one, in order, as the session prompt's `followUps`. */
 	followUps?: string[];
+	/** Expanded slash-command prompt, not free-form user prose. */
+	promptOrigin?: "command";
 	/** Set by `submitInteractiveInput` for a custom-message submission: the session took it (started a turn or queued it into one). */
 	dispatched?: boolean;
 	cancelled: boolean;

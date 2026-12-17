@@ -4,8 +4,8 @@
 //
 // The package deliberately has no `bin`: @linxiraos/editor is not a
 // user-visible command. It is the built-in editor's payload, spawned by path
-// by other programs (the pi-messenger `/editor` command, `$EDITOR` from git /
-// crontab / visudo, and the workbench's own integrations), so consumers
+// by other programs (`$EDITOR` from git / crontab / visudo, and integrations),
+// so consumers
 // resolve the platform leaf's executable and hand it the editor's
 // `FILE[:line[:col]]` positional protocol. This file is the one place that
 // knows the leaf naming, for a consumer that would rather run

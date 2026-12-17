@@ -770,10 +770,12 @@ Discovery helpers live in `session-listing.ts`; `SessionManager` exposes project
 `HistoryStorage` (`history-storage.ts`) is a separate SQLite subsystem for prompt recall/search, not session replay.
 
 - DB: `~/.zeta/agent/history.db`
-- Table: `history(id, prompt, created_at, cwd, session_id, use_count)`, with unique `prompt`
+- Table: `history(id, prompt, created_at, cwd, session_id, use_count, kind)`, with unique `prompt`
 - FTS5 index: `history_fts`; new prompts are indexed by an insert trigger
 - Normalizes line endings and surrounding/trailing whitespace, then deduplicates prompts across the database
 - Resubmission updates the latest timestamp/cwd/session provenance and increments `use_count`
+- `kind` is `prompt` for free-form input or `command` for locally executed slash commands (`/name ...`), TUI shell cells (`!cmd`, `!!cmd`), and Python cells (`$ code`, `$$ code`). Older stores gain the column with a `prompt` default and a one-time classification of legacy rows. Composer recall/search keeps both kinds unless a caller filters; session archives (`archive.prompts`) use only `prompt` rows, and user-message statistics separately exclude `promptOrigin` expansions plus synthetic/agent messages.
+- Expanded slash commands and file prompt templates are marked `promptOrigin: "command" | "template"` on the user message for analytics exclusion; the original command stays in history for recall. `promptOrigin` is stripped during LLM conversion so providers never receive it, while `session-anonymizer` treats it as metadata.
 - `add()` writes synchronously before returning its resolved promise; failures are logged rather than thrown
 - The same DB also contains independent `session_titles` and append-only `session_recaps` tables. Idle recaps do not enter the session JSONL or model context.
 

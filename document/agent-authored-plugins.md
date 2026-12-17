@@ -285,9 +285,9 @@ Zeta 的 Web UI 走 Next 服务端/客户端拆分、7 个运行时依赖、无 
 - 插件页面/面板一律 iframe 隔离；插件崩溃不拖垮主界面。
 - 核心不引入 3D/终端/重型图形依赖；这些只作为可选插件。
 
-## 9. 案例：DSH Agent Teams（官方插件组合）
+## 9. 案例：DSH Agent Teams（插件组合）
 
-DeepSeek Harness 的 Agent Teams 是一个可运行的“官方插件组合”样本。它由四个
+DeepSeek Harness 的 Agent Teams 是一个可运行的“插件组合”样本。它由四个
 npm 包组成，默认关闭，通过 profile bundle 一起启用：
 
 | 包                     | 作用                                                                               |
@@ -328,9 +328,9 @@ Zeta 其实已经有半边：
 - 没有 team-scoped roster 与“团队”UI；
 - 没有 Lead-only 的 spawn/interrupt 语义。
 
-因此不要把 DSH 的团队能力直接塞进核心。正确的落点是官方插件：
+因此不要把 DSH 的团队能力直接塞进核心。正确的落点是可分发插件（不是核心）：
 
-- `plugins/official/agent-team/`：服务/状态 + 9 个工具 + 声明式面板；
+- `plugins/examples/agent-team/`（未来若内置）或外部插件：服务/状态 + 9 个工具 + 声明式面板；
 - 团队消息走**插件自己的 team-scoped 通道**，不修改全局“subagent 只能找 main”的规则；
 - task board 状态放会话/tracking，不进核心 schema；
 - UI 用 TSP `ui.slots`（header/sidebar/page）和 Web UI header slot；

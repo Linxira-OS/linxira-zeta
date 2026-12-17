@@ -151,6 +151,7 @@ import { createTelemetryExportConfig, initTelemetryExport, isTelemetryExportEnab
 import { registerLocalInferenceApi } from "./tiny/local-inference-api";
 import { automaticThinkingLevel, concreteThinkingLevel, parseConfiguredThinkingLevel } from "./thinking/levels";
 import type { LspStartupServerInfo } from "./tools";
+import { SUPER_MINIMAL_TOOL_NAMES } from "./tools/builtin-names";
 import { sanitizeDisplayWarnings } from "./utils/render-utils";
 import { getChangelogPath, readLastChangelogVersion, resolveStartupChangelogForDisplay } from "./utils/changelog";
 import { EventBus } from "./utils/event-bus";
@@ -547,6 +548,7 @@ export async function submitInteractiveInput(
 					images: input.images,
 					streamingBehavior,
 					followUps: input.followUps,
+					...(input.promptOrigin ? { promptOrigin: input.promptOrigin } : {}),
 				});
 			} catch (error: unknown) {
 				mode.showError(error instanceof Error ? error.message : "Unknown error occurred");
@@ -732,6 +734,7 @@ export function createAcpSessionFactory(args: AcpSessionFactoryOptions): AcpSess
 				// ACP defers the `ask` capability and reserve-policy confirmation until
 				// client capabilities are known, without enabling other UI-only behavior.
 				interactivePrompts: factoryOptions?.interactivePrompts,
+				enableDevPlugins: true,
 				deferUsageReserveConfirmation: true,
 				enableMCP: false,
 				titleSystemPrompt,
@@ -1844,7 +1847,8 @@ export async function buildSessionOptions(
 			parsed.systemPromptTemplate !== undefined ||
 			parsed.appendSystemPrompt !== undefined ||
 			parsed.tools !== undefined ||
-			parsed.noTools === true;
+			parsed.noTools === true ||
+			parsed.safeMode === true;
 		if (!forkCacheShapeChanged && header?.providerPromptCacheKey) {
 			options.providerPromptCacheKey = header.providerPromptCacheKey;
 			options.providerPromptCacheKeySource = "fork";
@@ -2023,10 +2027,12 @@ export async function buildSessionOptions(
 	}
 
 	// Tools
-	if (parsed.noTools) {
+	const restrictedToolSession = parsed.noTools === true || parsed.safeMode === true;
+	if (restrictedToolSession) {
 		// `--tools` is the whole tool surface: no MCP, extensions, custom tools,
 		// memory, auto-learn or Auto-QA, and subagents inherit the restriction.
-		options.toolNames = parsed.tools && parsed.tools.length > 0 ? parsed.tools : [];
+		options.toolNames =
+			parsed.tools && parsed.tools.length > 0 ? parsed.tools : parsed.safeMode ? [...SUPER_MINIMAL_TOOL_NAMES] : [];
 		options.restrictToolNames = true;
 		// The restricted session would not bind them; do not run their factories either.
 		options.disableExtensionDiscovery = true;
@@ -2034,55 +2040,66 @@ export async function buildSessionOptions(
 		options.toolNames = parsed.tools;
 	}
 
-	if (parsed.noLsp) {
+	if (parsed.safeMode) {
+		// Core-only startup: skip ambient prompt/project customization as well as
+		// the restricted-session subsystems gated by restrictToolNames.
 		options.enableLsp = false;
-	}
-
-	// Skills
-	if (parsed.noSkills) {
 		options.skills = [];
-	} else if (parsed.skills && parsed.skills.length > 0) {
-		// Override includeSkills for this session
-		cfgSkillsIncludeSkills.override(activeSettings, parsed.skills as string[]);
-	}
-
-	// Rules
-	if (parsed.noRules) {
 		options.rules = [];
-	}
-
-	// Context files
-	if (parsed.noContextFiles) {
 		options.noContextFiles = true;
+	} else {
+		if (parsed.noLsp) {
+			options.enableLsp = false;
+		}
+
+		// Skills
+		if (parsed.noSkills) {
+			options.skills = [];
+		} else if (parsed.skills && parsed.skills.length > 0) {
+			// Override includeSkills for this session
+			cfgSkillsIncludeSkills.override(activeSettings, parsed.skills as string[]);
+		}
+
+		// Rules
+		if (parsed.noRules) {
+			options.rules = [];
+		}
+
+		// Context files
+		if (parsed.noContextFiles) {
+			options.noContextFiles = true;
+		}
 	}
 
 	// Trusted extension paths are an exact allowlist for extension modules.
-	if (parsed.trustedExtensions && parsed.trustedExtensions.length > 0) {
-		const trustedPaths = parsed.trustedExtensions.map(trustedPath => {
-			let resolvedPath: string;
-			let stat: fsSync.Stats;
-			try {
-				resolvedPath = fsSync.realpathSync.native(trustedPath);
-				stat = fsSync.statSync(resolvedPath);
-			} catch {
-				throw new Error(`Trusted extension must be an existing module file: ${trustedPath}`);
-			}
-			if (!stat.isFile()) {
-				throw new Error(`Trusted extension must be a module file, not a directory: ${trustedPath}`);
-			}
-			return resolvedPath;
-		});
-		options.disableExtensionDiscovery = true;
-		options.additionalExtensionPaths = trustedPaths;
-	} else {
-		// Additional extension paths from CLI
-		const cliExtensionPaths = [...(parsed.extensions ?? []), ...(parsed.hooks ?? [])];
-		if (cliExtensionPaths.length > 0) {
-			options.additionalExtensionPaths = cliExtensionPaths;
-		}
-
-		if (parsed.noExtensions) {
+	if (!parsed.safeMode) {
+		if (parsed.trustedExtensions && parsed.trustedExtensions.length > 0) {
+			const trustedPaths = parsed.trustedExtensions.map(trustedPath => {
+				let resolvedPath: string;
+				let stat: fsSync.Stats;
+				try {
+					resolvedPath = fsSync.realpathSync.native(trustedPath);
+					stat = fsSync.statSync(resolvedPath);
+				} catch {
+					throw new Error(`Trusted extension must be an existing module file: ${trustedPath}`);
+				}
+				if (!stat.isFile()) {
+					throw new Error(`Trusted extension must be a module file, not a directory: ${trustedPath}`);
+				}
+				return resolvedPath;
+			});
 			options.disableExtensionDiscovery = true;
+			options.additionalExtensionPaths = trustedPaths;
+		} else {
+			// Additional extension paths from CLI
+			const cliExtensionPaths = [...(parsed.extensions ?? []), ...(parsed.hooks ?? [])];
+			if (cliExtensionPaths.length > 0) {
+				options.additionalExtensionPaths = cliExtensionPaths;
+			}
+
+			if (parsed.noExtensions) {
+				options.disableExtensionDiscovery = true;
+			}
 		}
 	}
 

@@ -38,6 +38,8 @@ export const BUILTIN_TOOL_NAMES = [
 	"learn",
 	"manage_skill",
 	"manage_agent",
+	"plugin_manager",
+	"plugin_inspect",
 	"local_room_read",
 	"local_room_post",
 	"local_room_reply",
@@ -46,6 +48,9 @@ export const BUILTIN_TOOL_NAMES = [
 ] as const;
 
 export type BuiltinToolName = (typeof BUILTIN_TOOL_NAMES)[number];
+
+/** The minimal Pi-style core surface: also the `super-minimal` tool profile and safe-mode default. */
+export const SUPER_MINIMAL_TOOL_NAMES = ["read", "write", "edit", "bash"] as const;
 
 /**
  * CLI help entry for a built-in: its summary and whether default settings activate it. A
@@ -104,6 +109,11 @@ export const BUILTIN_TOOL_HELP: Record<BuiltinToolName, BuiltinToolHelp> = {
 		defaultState: "detected",
 		detectedWhen: "the main session has an interactive form UI",
 	},
+	plugin_manager: {
+		summary: "Manage installed plugins and create session-local development plugins and slash commands",
+		defaultState: "on",
+	},
+	plugin_inspect: { summary: "Inspect one installed plugin's manifest and validation state", defaultState: "on" },
 	local_room_read: { summary: "Read the durable local Super/Repo/Main room log", defaultState: "on" },
 	local_room_post: { summary: "Post a message to a local room", defaultState: "on" },
 	local_room_reply: { summary: "Reply to a local room event", defaultState: "on" },

@@ -1,9 +1,8 @@
 /**
  * Version-line consistency check for the Zetacode runtime line.
  *
- * Zetacode rides ONE version line across its own surfaces: the 14 @linxiraos/*
- * runtime packages (13 workspace packages + the `pi-messenger` official plugin,
- * which follows the line even though it lives outside packages/), the root
+ * Zetacode rides ONE version line across its own surfaces: the 13 @linxiraos/*
+ * runtime packages under packages/, the root
  * workspaces.catalog keys, the Rust workspace version, the pi-natives
  * build-version mechanism, and the README version badge. Any drift is a
  * release-blocking bug (the 1.0.6/1.0.7 era shipped natives at 1.0.2/1.0.4 and

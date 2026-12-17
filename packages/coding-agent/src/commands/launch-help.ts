@@ -83,6 +83,10 @@ export const launchHelp = {
 			description:
 				"Allow only the built-in tools named in --tools; load no MCP, LSP, extensions, custom tools or memory",
 		}),
+		"safe-mode": Flags.boolean({
+			description:
+				"Start a core-only session with read/write/edit/bash (or --tools), no plugins/extensions/hooks/MCP/LSP/custom tools or commands/memory/auto-learn/Auto-QA/IRC/skills/rules/context files",
+		}),
 		"no-judge": Flags.boolean({ description: "Restrict judge calls to the active model's provider" }),
 		"no-spotlight": Flags.boolean({ description: "Restrict Spotlight calls to the active model's provider" }),
 		offline: Flags.boolean({

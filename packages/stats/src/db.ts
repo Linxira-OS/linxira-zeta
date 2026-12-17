@@ -110,7 +110,7 @@ export function currentDb(): Database | null {
 
 const BACKFILL_COMPLETE = "complete";
 const BACKFILL_PENDING = "pending";
-const USER_MESSAGES_BACKFILL_KEY = "user_messages_v10";
+const USER_MESSAGES_BACKFILL_KEY = "user_messages_v11";
 // Model-side analysis (`assistant_text`) was introduced after every existing
 // database had already burned its session backfills, so it needs its own
 // sentinel: a completed user-message backfill must never leave old sessions
@@ -357,6 +357,12 @@ export async function initDb(): Promise<Database> {
 			p_annoyed REAL NOT NULL,
 			p_angry REAL NOT NULL,
 			target TEXT NOT NULL,
+			quality REAL,
+			quality_goal REAL,
+			quality_context REAL,
+			quality_constraints REAL,
+			quality_verifiability REAL,
+			quality_action REAL,
 			judge TEXT NOT NULL,
 			judged_at INTEGER NOT NULL
 		);
@@ -622,6 +628,24 @@ export async function initDb(): Promise<Database> {
 	//   v7 -> v8: `no-op` compounds no longer count as negation; recovered
 	//             measured false negatives: `:(` emoticons -> anguish,
 	//             `why (would|did) you` -> blame, `makes no sense` -> negation.
+	// Existing verdict caches predate the quality dimensions; keep their
+	// annoyance columns and leave missing quality columns NULL so the next
+	// manual judge run re-classifies them with every dimension present.
+	const verdictColumns = db.query("PRAGMA table_info(frustration_verdicts)").all() as {
+		name: string;
+	}[];
+	for (const column of [
+		"quality",
+		"quality_goal",
+		"quality_context",
+		"quality_constraints",
+		"quality_verifiability",
+		"quality_action",
+	] as const) {
+		if (verdictColumns.length > 0 && !verdictColumns.some(c => c.name === column)) {
+			db.run(`ALTER TABLE frustration_verdicts ADD COLUMN ${column} REAL`);
+		}
+	}
 	const userMessageColumns = db.query("PRAGMA table_info(user_messages)").all() as {
 		name: string;
 	}[];
@@ -1693,6 +1717,9 @@ export async function getUsageHistory(now = Date.now(), days = USAGE_HISTORY_DAY
  *   bursts, repeated Han runs, repeated denials) and `unsupported_script`
  *   (prose in a script no lexicon covers, which the dashboard reports as
  *   unscored instead of counting as not annoyed).
+ * - v11: excluded slash-command and prompt-template expansions (`promptOrigin`)
+ *   from user messages so system/template text does not inflate text-quality
+ *   or frustration scores.
  *
  * Existing `messages` rows are unaffected - `INSERT OR IGNORE` keeps them.
  */
@@ -2179,6 +2206,18 @@ export interface FrustrationVerdict {
 	pAngry: number;
 	/** Most likely `target` choice: `assistant`, `other`, or `none`. */
 	target: string;
+	/** Probability-weighted overall prompt-quality level (0–3), mean of the five dimensions. */
+	quality: number;
+	/** Probability-weighted goal-clarity level (0–3). */
+	qualityGoal: number;
+	/** Probability-weighted context level (0–3). */
+	qualityContext: number;
+	/** Probability-weighted constraint-clarity level (0–3). */
+	qualityConstraints: number;
+	/** Probability-weighted verifiability level (0–3). */
+	qualityVerifiability: number;
+	/** Probability-weighted actionability level (0–3). */
+	qualityAction: number;
 	/** `provider/model` that produced the verdict. */
 	judge: string;
 	judgedAt: number;
@@ -2191,6 +2230,13 @@ interface FrustrationCountsRow {
 	annoyed: number;
 	at_assistant: number;
 	angry: number;
+	quality_judged: number;
+	quality_mean: number | null;
+	quality_goal_mean: number | null;
+	quality_context_mean: number | null;
+	quality_constraints_mean: number | null;
+	quality_verifiability_mean: number | null;
+	quality_action_mean: number | null;
 }
 
 interface FrustrationModelSqlRow extends FrustrationCountsRow {
@@ -2206,6 +2252,9 @@ const JUDGED_SQL = "v.prose_hash IS NOT NULL";
 const JUDGED_ANNOYED_SQL = "v.p_annoyed >= 0.5";
 const JUDGED_AT_ASSISTANT_SQL = `${JUDGED_ANNOYED_SQL} AND v.target = 'assistant'`;
 const REGEX_AT_ASSISTANT_SQL = "u.negation + u.repetition + u.blame > 0";
+/** A verdict counts for prompt quality only when all five dimensions are present. */
+const QUALITY_JUDGED_SQL =
+	"v.quality_goal IS NOT NULL AND v.quality_context IS NOT NULL AND v.quality_constraints IS NOT NULL AND v.quality_verifiability IS NOT NULL AND v.quality_action IS NOT NULL";
 const FRUSTRATION_COUNTS_SQL = `
 	COUNT(*) AS messages,
 	COALESCE(SUM(${JUDGED_SQL}), 0) AS judged,
@@ -2215,7 +2264,14 @@ const FRUSTRATION_COUNTS_SQL = `
 	COALESCE(SUM(CASE WHEN ${JUDGED_SQL} THEN ${JUDGED_AT_ASSISTANT_SQL}
 		ELSE ${REGEX_AT_ASSISTANT_SQL} END), 0) AS at_assistant,
 	COALESCE(SUM(CASE WHEN ${JUDGED_SQL} THEN ${JUDGED_AT_ASSISTANT_SQL} AND v.p_angry >= 0.5
-		ELSE ${REGEX_AT_ASSISTANT_SQL} AND (u.profanity > 0 OR u.yelling > 0 OR u.emphasis > 0) END), 0) AS angry
+		ELSE ${REGEX_AT_ASSISTANT_SQL} AND (u.profanity > 0 OR u.yelling > 0 OR u.emphasis > 0) END), 0) AS angry,
+	COALESCE(SUM(CASE WHEN ${QUALITY_JUDGED_SQL} THEN 1 ELSE 0 END), 0) AS quality_judged,
+	AVG(CASE WHEN ${QUALITY_JUDGED_SQL} THEN v.quality END) AS quality_mean,
+	AVG(CASE WHEN v.quality_goal IS NOT NULL THEN v.quality_goal END) AS quality_goal_mean,
+	AVG(CASE WHEN v.quality_context IS NOT NULL THEN v.quality_context END) AS quality_context_mean,
+	AVG(CASE WHEN v.quality_constraints IS NOT NULL THEN v.quality_constraints END) AS quality_constraints_mean,
+	AVG(CASE WHEN v.quality_verifiability IS NOT NULL THEN v.quality_verifiability END) AS quality_verifiability_mean,
+	AVG(CASE WHEN v.quality_action IS NOT NULL THEN v.quality_action END) AS quality_action_mean
 `;
 
 function hasRangeCutoff(cutoff: number | null | undefined): cutoff is number {
@@ -2230,6 +2286,13 @@ function toFrustrationCounts(row: FrustrationCountsRow | undefined): Frustration
 		annoyed: row?.annoyed ?? 0,
 		atAssistant: row?.at_assistant ?? 0,
 		angry: row?.angry ?? 0,
+		qualityJudged: row?.quality_judged ?? 0,
+		qualityMean: row?.quality_mean ?? null,
+		qualityGoalMean: row?.quality_goal_mean ?? null,
+		qualityContextMean: row?.quality_context_mean ?? null,
+		qualityConstraintsMean: row?.quality_constraints_mean ?? null,
+		qualityVerifiabilityMean: row?.quality_verifiability_mean ?? null,
+		qualityActionMean: row?.quality_action_mean ?? null,
 	};
 }
 
@@ -2441,7 +2504,10 @@ function pendingProseSql(hasCutoff: boolean): string {
 		SELECT u.prose_hash AS hash, MIN(u.prose) AS prose
 		FROM user_messages u
 		WHERE u.prose != ''${hasCutoff ? " AND u.timestamp >= ?" : ""}
-		  AND NOT EXISTS (SELECT 1 FROM frustration_verdicts v WHERE v.prose_hash = u.prose_hash)
+		  AND NOT EXISTS (
+			SELECT 1 FROM frustration_verdicts v
+			WHERE v.prose_hash = u.prose_hash AND ${QUALITY_JUDGED_SQL}
+		  )
 		GROUP BY u.prose_hash
 	`;
 }
@@ -2474,11 +2540,29 @@ export function upsertFrustrationVerdicts(verdicts: readonly FrustrationVerdict[
 	if (!db || verdicts.length === 0) return;
 	const database = db;
 	const stmt = database.query(
-		`INSERT OR REPLACE INTO frustration_verdicts (prose_hash, p_annoyed, p_angry, target, judge, judged_at)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
+		`INSERT OR REPLACE INTO frustration_verdicts (
+			prose_hash, p_annoyed, p_angry, target, quality,
+			quality_goal, quality_context, quality_constraints, quality_verifiability, quality_action,
+			judge, judged_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 	);
 	database.transaction(() => {
-		for (const v of verdicts) stmt.run(v.proseHash, v.pAnnoyed, v.pAngry, v.target, v.judge, v.judgedAt);
+		for (const v of verdicts) {
+			stmt.run(
+				v.proseHash,
+				v.pAnnoyed,
+				v.pAngry,
+				v.target,
+				v.quality,
+				v.qualityGoal,
+				v.qualityContext,
+				v.qualityConstraints,
+				v.qualityVerifiability,
+				v.qualityAction,
+				v.judge,
+				v.judgedAt,
+			);
+		}
 	})();
 }
 

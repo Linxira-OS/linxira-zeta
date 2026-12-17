@@ -3,14 +3,16 @@
  * Package the MyGo Zeta Terminal host.
  *
  * The payload is the Go host, `dist/` (React renderer, wavesrv, schema), the
- * matching zetacode CLI and the license files. Windows gets a zip plus the
- * NSIS installer from `terminal/build/installer-mygo.nsi`; Linux gets a zip
- * and a tar.zst for the pacman package.
+ * matching zetacode CLI, bundled built-in plugins (when supplied) and the
+ * license files. Windows gets a zip plus the NSIS installer from
+ * `terminal/build/installer-mygo.nsi`; Linux gets a zip and a tar.zst for the
+ * pacman package.
  *
  * Usage:
  *   bun scripts/package-terminal-mygo.ts --platform win-x64 --version 1.5.25 \
  *     --host <zeta-terminal.exe> --dist terminal/dist \
- *     --cli <zetacode.exe> --out terminal/make [--makensis makensis]
+ *     --cli <zetacode.exe> --builtin-plugins packages/coding-agent/dist/builtin-plugins \
+ *     --out terminal/make [--makensis makensis]
  */
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -47,6 +49,7 @@ async function main(): Promise<void> {
 	const host = path.resolve(required("host"));
 	const dist = path.resolve(required("dist"));
 	const cli = path.resolve(required("cli"));
+	const builtinPlugins = arg("builtin-plugins");
 	const out = path.resolve(arg("out") ?? "terminal/make");
 	const isWin = platform.startsWith("win");
 	const binary = isWin ? "zeta-terminal.exe" : "zeta-terminal";
@@ -79,6 +82,19 @@ async function main(): Promise<void> {
 			);
 		},
 	});
+	if (builtinPlugins) {
+		const pluginsDir = path.resolve(builtinPlugins);
+		let plugins: Array<{ isDirectory(): boolean; name: string }>;
+		try {
+			plugins = await fs.readdir(pluginsDir, { withFileTypes: true });
+		} catch {
+			throw new Error(`built-in plugin payload not found: ${pluginsDir}`);
+		}
+		if (!plugins.some(entry => entry.isDirectory())) {
+			throw new Error(`built-in plugin payload has no plugin directories: ${pluginsDir}`);
+		}
+		await fs.cp(pluginsDir, path.join(stage, "dist", "builtin-plugins"), { recursive: true });
+	}
 	for (const name of ["LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt"]) {
 		await fs.copyFile(path.join(ROOT, name), path.join(stage, name));
 	}

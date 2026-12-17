@@ -134,6 +134,8 @@ describe("archive prelude", () => {
 		history.add("deploy the archive", app, newApp);
 		history.add("archive cleanup", lib, libSession);
 		history.add("unrelated", app, oldApp);
+		history.add("/resume", app, newApp);
+		history.add("!git status", app, newApp);
 	});
 
 	it("lists projects by last real activity, skipping projects with only empty sessions", async () => {

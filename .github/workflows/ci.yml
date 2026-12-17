@@ -113,10 +113,6 @@ on:
             description: "Run the full main gate even on a non-main branch"
             type: boolean
             default: false
-         publish_plugins:
-            description: "Publish only the official plugin packages (validates a pending npm trusted publisher)"
-            type: boolean
-            default: false
          browser_tests:
             description: "Run the coding-agent browser/Chromium bucket (otherwise nightly schedule and manual runs only)"
             type: boolean
@@ -525,34 +521,6 @@ jobs:
          # in-place upgrade across different installer identities" rule.
          - name: Unit-test the package linkage contract
            run: bun test scripts/check-package-linkage.test.ts
-         # Orphan suite: `plugins/official/pi-messenger/tests` is a **vitest**
-         # suite outside the bun workspace — the root `plugins/*` glob stops at
-         # `plugins/official`, so `bun install` never installed its deps and no
-         # bucket in `ci-test-ts.ts` (which walks `packages/*`) ever ran it.
-         # Only `test/plugins/pi-messenger-activation.test.ts`'s "is it
-         # registered" assertion touched the plugin at all. It therefore
-         # installs its own dependencies here: `package.json` declares
-         # `vitest ^2.1.8` and the package's `.gitignore` already ignores
-         # `node_modules/` + `package-lock.json`, a standalone-vitest shape no
-         # workspace bucket can host. It belongs in this job because it is
-         # self-contained: its native dependency comes from npm's published
-         # per-platform leaf packages (`@linxiraos/pi-natives-linux-x64`), not
-         # from the addon artifact the `test_*` buckets download — the `check`
-         # job deliberately has none.
-         #
-         # `continue-on-error` IS DELIBERATE AND TEMPORARY. Wiring the suite in
-         # for the first time on 2026-10-16 found it already rotten: **7 of 438
-         # tests in 6 of 49 files fail on ubuntu** (agent-message-renderer,
-         # status-heartbeat ×2, teamagent-command, typebox-compat,
-         # agent-end-autonomous ×2) — none of them caused by this change, all of
-         # them invisible until now because no job collected the suite. The step
-         # runs (and annotates) on every push so the rot cannot grow silently;
-         # it does NOT gate until a follow-up PR fixes those 7 and drops this
-         # flag. Do not "solve" it by deleting the step.
-         - name: Test the pi-messenger plugin (vitest; known-red, annotate-only)
-           working-directory: plugins/official/pi-messenger
-           continue-on-error: true
-           run: npm install --no-audit --no-fund && npx vitest run
    # windows-2022 (restored 2026-10-20): the leg was cut on 2026-09-22 when
    # `next build` hit upstream's compile-phase EPERM scandir of the runner's
    # junctioned 'C:\Users\...\Application Data' (vercel/next.js#40760 family).
@@ -1539,7 +1507,7 @@ jobs:
               plugin_zips=$(ls plugins/dist/zeta-plugin-example-*.zip 2>/dev/null | wc -l)
               if [ "$plugin_zips" -lt 1 ]; then
                 # The example-plugin environment (zeta-plugin-example-<version>.zip)
-                # is the distributable teaching asset; a rename in
+                # is the distributable example environment; a rename in
                 # scripts/build-example-plugin-zip.ts must fail here, not after
                 # checksums have hashed it.
                 echo "::error::Expected at least 1 plugins/dist/zeta-plugin-example-*.zip, found $plugin_zips"
@@ -1901,69 +1869,6 @@ jobs:
            # tray queue/wakeup tests were never compiled. This step runs the
            # same tests with the features the release binary ships.
            run: cargo test -p zetawork-gui --features tray,os-notify
-
-   release_plugin_packages_manual:
-      name: Publish official plugin npm packages (manual)
-      if: ${{ !cancelled() && !inputs.skip_npm && inputs.publish_plugins &&
-         needs.release_metadata.outputs.publish-allowed == 'true' }}
-      needs: [release_metadata]
-      runs-on: ubuntu-22.04
-      permissions:
-         id-token: write
-         contents: read
-      steps:
-         - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-         - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-         - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
-           with:
-              node-version: "24"
-              registry-url: "https://registry.npmjs.org"
-         - name: Ensure npm supports trusted publishing
-           run: npm install -g npm@11.17.0
-         - name: Publish official plugin packages
-           run: bun run ci:release:publish-plugin
-
-   release_plugin_packages:
-      name: Publish official plugin npm packages
-      # `publish_plugins` is the single-package escape hatch: npm validates a
-      # newly added trusted-publisher entry only when that package is actually
-      # published through it, and the window is short (v1.3.0: to 2026-10-21
-      # 03:11 UTC). A dispatch with this input runs nothing but this job, so an
-      # already-released version line can complete a package that the release
-      # run lost — without re-cutting the tag.
-      if: ${{ needs.release_metadata.outputs.is-release == 'true' && !cancelled() &&
-         needs.release_metadata.outputs.publish-allowed == 'true' &&
-         needs.release_gate.result == 'success' &&
-         !inputs.skip_npm && !inputs.publish_plugins }}
-      needs: [release_metadata, release_gate]
-      runs-on: ubuntu-22.04
-      # Trusted publishing only (2026-10-19 rule): npm tokens are gone, every
-      # publish authenticates through the GitHub OIDC id-token. The npm
-      # trusted-publisher entry is a two-step handshake — adding it in the UI
-      # leaves it "Pending validation" and it must be exercised by one
-      # successful publish inside the window npm shows (otherwise it flips to
-      # "Expired"; that is what produced v1.3.0's `PUT 404`).
-      permissions:
-         id-token: write
-         contents: read
-      steps:
-         - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-         - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-         - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
-           with:
-              node-version: "24"
-              registry-url: "https://registry.npmjs.org"
-         # Same trusted-publishing floor as the sibling publish jobs: the npm
-         # CLI that performs the publish must speak OIDC (>= 11.5.1).
-         - name: Ensure npm supports trusted publishing
-           run: npm install -g npm@11.17.0
-         # No `bun install --frozen-lockfile` here (unlike release_npm): the
-         # as-is path only stages the legal payloads, reads the manifest and runs
-         # `bun pm pack` inside the plugin directory, and
-         # ci-release-publish.ts's own imports are node builtins. Nothing in the
-         # plugin resolves at pack time — it publishes the source it ships.
-         - name: Publish official plugin packages
-           run: bun run ci:release:publish-plugin
 
    # Source-only manual gate. The owner paused Android Tier 1, so this job is
    # dispatch-only with `android_build` defaulting false: it can never run on a

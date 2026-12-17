@@ -1,8 +1,9 @@
 # 0154. Terminal panes own their tabs; settings and language are global
 
-- **Status:** Accepted
+- **Status:** Superseded
 - **Date:** 2026-12-16
 - **Deciders:** Zeta owner (approved Terminal structure plan)
+- **Superseded by:** [0157](0157-terminal-sidebar-widgets-open-panes.md)
 - **Links:** [Terminal fork](../../terminal/ZETA-FORK.md)
 
 ## Context

@@ -2149,6 +2149,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			if (!(await isCurrent())) return "cancelled";
 			let text = command.message;
 			let images = command.images;
+			let promptOrigin: "command" | undefined;
 			const runner = session.extensionRunner;
 			if (runner?.hasHandlers("input")) {
 				const result = await runner.emitInput(text, images, "rpc");
@@ -2243,6 +2244,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 						return "local";
 					}
 					text = builtinResult.prompt;
+					promptOrigin = "command";
 				}
 			}
 			if (!(await isCurrent()) || !ticket) return "cancelled";
@@ -2253,6 +2255,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 						images,
 						...(options.client ? { client: options.client } : {}),
 						...(command.type === "prompt" ? { streamingBehavior: command.streamingBehavior } : {}),
+						...(promptOrigin ? { promptOrigin } : {}),
 						onPromptAdmitted,
 					}),
 				results: promptResults,

@@ -107,6 +107,9 @@ jobs:
               else
                  CROSS_TARGET=linux-x64 bun --cwd=packages/coding-agent run build
               fi
+         - name: Build built-in plugin payload
+           shell: bash
+           run: bun packages/coding-agent/scripts/builtin-plugins.ts packages/coding-agent/dist
          - name: Install NSIS (Windows)
            if: matrix.platform == 'win-x64'
            shell: powershell
@@ -141,7 +144,8 @@ jobs:
               fi
               args=(--platform "${{ matrix.platform }}" --version "$version"
                 --host "terminal/make/zeta-terminal${suffix}" --dist terminal/dist
-                --cli "$cli" --out terminal/make)
+                --cli "$cli" --builtin-plugins packages/coding-agent/dist/builtin-plugins
+                --out terminal/make)
               if [ "${{ matrix.platform }}" = "win-x64" ]; then
                  # Chocolatey installs NSIS outside the step PATH; point the packager at it directly.
                  args+=(--makensis "/c/Program Files (x86)/NSIS/makensis.exe")

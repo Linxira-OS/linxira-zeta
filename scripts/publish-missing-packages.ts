@@ -4,7 +4,7 @@ import * as path from "node:path";
 import * as readline from "node:readline";
 /**
  * 本地补发包脚本（统一工具，保留）——本地向 npm registry 补发 @linxiraos/* 各包版本，
- * 用于 CI 发布中断后的缺口补发，或本地先行创建新包（pi-channels/pi-messenger）
+ * 用于 CI 发布中断后的缺口补发，或本地先行创建新包（pi-channels）
  * 再让 CI 的 trusted publishing 接管后续发布。
  *
  *   - publish 遇到 EOTP（需要 2FA）→ npm CLI 在 TTY 下会打印授权 URL 并等你在浏览器完成
@@ -18,14 +18,12 @@ import * as readline from "node:readline";
  *
  * 用法（新 PowerShell 窗口，先 cd 到仓库根）:
  *   cd C:\Users\ETPau\Documents\GITHUB\zeta
- *   bun scripts/publish-missing-packages.ts                     # 全部核心包（pi-messenger 需另行确认）
+ *   bun scripts/publish-missing-packages.ts                     # 全部核心包
  *   bun scripts/publish-missing-packages.ts --only @linxiraos/pi-channels
  *   bun scripts/publish-missing-packages.ts --only @linxiraos/zeta-schema,@linxiraos/zeta-compact
  *
  * 行为:
  *   - 已发布版本跳过（npm view 命中；EPUBLISHCONFLICT 视为已发）
- *   - pi-messenger 不在默认链路里（虽是发布线成员，但由 ci.yml 的
- *     release_plugin_packages 原样打包发布）；如需补发，用 --only @linxiraos/pi-messenger。
  *   - 1.1.9（v1.1.9 release）: CI native-leaf job 在 win32-arm64 首发时 404 中断，
  *     主包 14 个 + musl leaf 全部未发；用本脚本补发核心包，musl/win32-arm64 leaf
  *     由 CI 的 trusted publishing 补（或 npmjs.com 网页端放行后重跑 release run）。
@@ -55,7 +53,6 @@ const TARGETS: Array<{
 	dir: string;
 	name: string;
 	align?: boolean;
-	rename?: boolean;
 }> = [
 	{ dir: "packages/utils", name: "@linxiraos/pi-utils" },
 	{ dir: "packages/agent", name: "@linxiraos/pi-agent-core" },
@@ -83,9 +80,6 @@ const TARGETS: Array<{
 	{ dir: "termide/npm/ide-windows-x64", name: "@linxiraos/ide-windows-x64" },
 	{ dir: "termide/npm/ide-linux-x64", name: "@linxiraos/ide-linux-x64" },
 	{ dir: "termide/npm/ide", name: "@linxiraos/ide" },
-	// pi-messenger 随发布线，但由 ci.yml 的 release_plugin_packages
-	// （ci-release-publish.ts --plugin plugins/official/pi-messenger）发布。
-	// { dir: "plugins/official/pi-messenger", name: "@linxiraos/pi-messenger", rename: true },
 ];
 
 interface PkgShape {
@@ -171,70 +165,6 @@ function restoreCatalogDeps(pkgPath: string, backup: Array<{ field: string; name
 	for (const b of backup) pkg[b.field][b.name] = b.spec;
 	fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
 }
-function walk(dir: string): string[] {
-	const out: string[] = [];
-	let entries: fs.Dirent[];
-	try {
-		entries = fs.readdirSync(dir, { withFileTypes: true });
-	} catch {
-		return out;
-	}
-	for (const entry of entries) {
-		if (entry.name === ".git" || entry.name === "node_modules") continue;
-		const full = path.join(dir, entry.name);
-		if (entry.isDirectory()) out.push(...walk(full));
-		else out.push(full);
-	}
-	return out;
-}
-
-/**
- * pi-messenger 来自 OMP 上游（依赖/源码引用 @earendil-works/*）——发布前把包名依赖和
- * 源码 import 全部改写到 @linxiraos/*，让扩展 peer 到 Zeta 运行时而不是上游运行时；
- * 发布后恢复原状。
- */
-function rewriteEarendilDeps(dir: string): Array<{ path: string; original: string }> {
-	const backup: Array<{ path: string; original: string }> = [];
-	const manifestPath = path.join(dir, "package.json");
-	const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as Record<string, Record<string, string>>;
-	for (const field of ["dependencies", "optionalDependencies", "peerDependencies", "devDependencies"]) {
-		const deps = manifest[field];
-		if (!deps) continue;
-		for (const name of Object.keys(deps)) {
-			if (!name.startsWith("@earendil-works/")) continue;
-			const renamed =
-				name === "@earendil-works/pi-coding-agent"
-					? "@linxiraos/zeta"
-					: `@linxiraos/${name.slice("@earendil-works/".length)}`;
-			deps[renamed] = deps[name];
-			delete deps[name];
-			console.log(`  (@earendil-works → @linxiraos in ${field}: ${name} → ${renamed})`);
-		}
-	}
-	const originalManifest = fs.readFileSync(manifestPath, "utf8");
-	fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-	backup.push({ path: manifestPath, original: originalManifest });
-
-	for (const file of walk(dir)) {
-		if (!/\.(ts|mjs|js|tsx|jsx)$/.test(file)) continue;
-		const content = fs.readFileSync(file, "utf8");
-		if (!content.includes("@earendil-works/")) continue;
-		fs.writeFileSync(
-			file,
-			content
-				.replaceAll("@earendil-works/pi-coding-agent", "@linxiraos/zeta")
-				.replaceAll("@earendil-works/", "@linxiraos/"),
-		);
-		backup.push({ path: file, original: content });
-		console.log(`  (source import rewrite: ${path.relative(repo, file)})`);
-	}
-	return backup;
-}
-
-function restoreFiles(backup: Array<{ path: string; original: string }>): void {
-	for (const b of backup) fs.writeFileSync(b.path, b.original);
-}
-
 async function alreadyPublished(name: string, version: string): Promise<boolean> {
 	const r = await $`npm view ${name}@${version} version`.cwd(repo).quiet().nothrow();
 	return r.exitCode === 0;
@@ -265,8 +195,7 @@ async function deprecateBroken(version: string): Promise<void> {
 		];
 		message = "Broken: native addon sentinel mismatch (1.1.1 addon in 1.1.2). Use 1.1.3.";
 	} else {
-		// 14 个核心包的 1.1.0 都是坏的；pi-messenger@1.1.0 零依赖、完整，不处理。
-		names = TARGETS.filter(t => t.name !== "@linxiraos/pi-messenger").map(t => t.name);
+		names = TARGETS.map(t => t.name);
 		message = "Broken in 1.1.0: dependencies use Bun's catalog: protocol which npm cannot resolve. Upgrade to 1.1.1.";
 	}
 	for (const name of names) {
@@ -340,16 +269,9 @@ for (const t of TARGETS) {
 	if (only && !only.has(t.name)) continue;
 	const pkgPath = path.join(repo, t.dir, "package.json");
 	const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as PkgShape;
-	const version = t.align || t.rename ? RELEASE : (pkg.version ?? "");
+	const version = t.align ? RELEASE : (pkg.version ?? "");
 	console.log(`\n=== ${t.name}@${version} ===`);
 
-	if (t.rename) {
-		pkg.name = t.name;
-		pkg.version = version;
-		pkg.main = pkg.main ?? "index.ts";
-		fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
-		console.log("  (临时改名 + version 1.1.0)");
-	}
 	if (t.align) {
 		pkg.version = version;
 		for (const dep of Object.keys(pkg.dependencies ?? {})) {
@@ -365,16 +287,9 @@ for (const t of TARGETS) {
 		continue;
 	}
 
-	// pi-messenger 来自 OMP 上游（@earendil-works/*）：发布前把依赖/源码 import 改写为
-	// @linxiraos/*，发布后恢复，保证扩展 peer 到 Zeta 运行时。
-	const earendilBackup = t.rename ? rewriteEarendilDeps(path.join(repo, t.dir)) : [];
 	const catalogBackup = rewriteCatalogDeps(pkgPath);
 	const code = await publishWithRetry(t.dir, t.name, version);
 	restoreCatalogDeps(pkgPath, catalogBackup);
-	if (earendilBackup.length) {
-		restoreFiles(earendilBackup);
-		console.log("  (已恢复 @earendil-works 原名)");
-	}
 	results.push(`${t.name}@${version}: ${code === 0 ? "OK" : code === 2 ? "already published" : "FAIL"}`);
 }
 

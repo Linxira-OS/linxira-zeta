@@ -1,9 +1,10 @@
 # 0003. Team core owns Team mode; `pi-messenger` owns only Crew and Mesh
 
-- **Status:** Accepted
+- **Status:** Superseded
 - **Date:** 2026-11-11
 - **Deciders:** Zeta product owner
-- **Links:** [Team foundation](../../docs/team.md), [pi-messenger](../../docs/plugins/pi-messenger.md), [plugin system](../plugin-system.md)
+- **Superseded by:** [0158](0158-builtin-example-plugin-and-self-evolution.md) for the official-plugin/pi-messenger status
+- **Links:** [Team foundation](../../docs/team.md), [plugin system](../plugin-system.md), [ADR-0158](0158-builtin-example-plugin-and-self-evolution.md)
 
 ## Context
 

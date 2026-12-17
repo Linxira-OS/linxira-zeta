@@ -28,7 +28,7 @@ Subscription-backed models use matching public API prices when an exact public m
 ### Via CLI
 
 ```bash
-# Start dashboard server (default: http://localhost:43147)
+# Start dashboard server (default: http://127.0.0.1:43147)
 zetacode stats
 
 # Custom port
@@ -63,15 +63,20 @@ console.log(stats.byModel[0].avgTokensPerSecond);
 
 ## API Endpoints
 
-| Endpoint                    | Description                                                          |
-| --------------------------- | -------------------------------------------------------------------- |
-| `GET /api/stats`            | Overall stats with all breakdowns                                    |
-| `GET /api/stats/models`     | Per-model statistics                                                 |
-| `GET /api/stats/folders`    | Per-folder/project statistics                                        |
-| `GET /api/stats/timeseries` | Hourly time series data                                              |
-| `GET /api/events`           | Server-sent live status: sync progress, data version, rollup backlog |
-| `GET /api/status`           | Current live status (same shape as the events)                       |
-| `POST /api/sync`            | Start a background sync; progress arrives on `/api/events`           |
+| Endpoint | Description |
+| --- | --- |
+| `GET /api/stats`, `/api/stats/overview`, `/api/stats/model-dashboard` | Overall stats, overview, and model dashboard |
+| `GET /api/stats/models`, `/providers`, `/provider-windows`, `/costs`, `/folders`, `/timeseries`, `/tools`, `/errors`, `/recent`, `/gain` | Per-page breakdowns and ranges |
+| `GET /api/stats/frustration` | Frustration, prompt-quality, stability, and model-side AI breakdown |
+| `GET /api/frustration/estimate`, `POST /api/frustration/judge`, `POST /api/frustration/cancel` | Judge cost quote, manual run, and cancellation |
+| `GET /api/stats/spotlight`, `/api/stats/spotlight/session` | Spotlight shaping metrics and one session's context |
+| `GET /api/sessions`, `/api/session/trace`, `/api/session/entry`, `/api/request/<id>` | Session list, trace/entry, and request details |
+| `GET /api/status`, `GET /api/events`, `POST /api/sync`, `GET|POST /api/close` | Live status, SSE updates, background sync, and page close |
+| `GET /api/tracking`, `/api/tracking/projects` | Project tracking snapshots |
+
+`POST /api/frustration/judge`, `POST /api/frustration/cancel`, `POST /api/sync`, and
+`POST /api/close` require the page action header. The API is local-only by
+default and follows the dashboard Host allowlist.
 
 ## Data Storage
 
@@ -86,9 +91,9 @@ Range queries read `message_rollup` / `tool_rollup` / `session_rollup`, maintain
 
 ## Dashboard
 
-Pages: Overview, Models, Providers, Costs, Requests, Errors, Traces, Tools, Frustration, Projects and Gain. `1`–`8` pick the time range; `g` then a letter jumps to a page. Every page revalidates when the live data version moves, so there is no refresh button.
+Pages: Overview, Models, Providers, Costs, Requests, Errors, Traces, Tools, Frustration, Projects, Tracking, Gain and Spotlight. `1`–`8` pick the time range; `g` then a letter jumps to a page. Every page revalidates when the live data version moves, so there is no refresh button. Tracking is documented in `docs/zeta-tracking.md`; Spotlight presents shaping-experiment metrics.
 
-The Frustration page carries two sections: user-side annoyance (judge verdicts, with regex fallback) and the model-side **AI breakdown** (`assistant_text`): per model version, the share of analyzed assistant turns showing apology/self-blame, restatement, hedged fallbacks, rambling, or a tool-failure spiral. The model side is lexicon-only, needs no judge run, and stores one prose row per text-bearing turn, capped at 4,000 characters after stripping code fences and other markup.
+The Frustration page carries two sections: user-side annoyance (judge verdicts, with regex fallback) together with prompt quality and a self-check stability readout, and the model-side **AI breakdown** (`assistant_text`): per model version, the share of analyzed assistant turns showing apology/self-blame, restatement, hedged fallbacks, rambling, or a tool-failure spiral. User-side judge runs ask one cached request for annoyance plus five 0–3 prompt-quality dimensions (clear goal, context, constraints, verifiability, actionability); the page shows their mean and radar, excludes slash-command/prompt-template expansions (`promptOrigin`) and synthetic/agent messages from user-message statistics, and reports languages without a lexicon as unscored. The model side is lexicon-only, needs no judge run, and stores one prose row per text-bearing turn, capped at 4,000 characters after stripping code fences and other markup.
 
 ## License
 

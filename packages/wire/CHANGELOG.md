@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- TSP documentation and comments now use the Terminal Surface Protocol name; wire shapes are unchanged.
+
 ## [1.5.32] - 2026-12-17
 
 - Version follows the Zeta 1.5.32 release; no package-specific user-facing change.

@@ -267,12 +267,10 @@ because the v18.16 sync exposed tears the static checks could not see:
 Do not drop or skip either step to make a merge look green; if a test is
 genuinely obsolete, retire the feature and its test in the same change.
 
-`merge-gate` is also the only entry point that *gates* on the two orphan suites —
-`packages/stats/test` and `plugins/official/pi-messenger/tests` (vitest, outside
-the bun workspace, so it installs its own dependencies). `bun run test:ts` alone
-still skips both; in CI they run in `test_workspace` and `check` respectively as
-`continue-on-error` (annotate-only) steps until their pre-existing failures are
-fixed — today 69/214 and 7/438.
+`merge-gate` is also the only entry point that *gates* on the stats orphan suite —
+`packages/stats/test`. `bun run test:ts` alone still skips it; in CI it runs as a
+`continue-on-error` (annotate-only) step until its pre-existing failures are fixed —
+today 69/214.
 
 ## Gitea server-side checklist
 

@@ -27,7 +27,7 @@ version.
 
 | Line | Ships | Version source of truth | Current | First cutover | Tag | GitHub Release |
 | --- | --- | --- | --- | --- | --- | --- |
-| `zetacode` | CLI/TUI agent, runtime npm packages, native leaves, `pi-messenger` | `packages/coding-agent/package.json` + root catalog | `1.5.20` | `1.5.21` | `vX.Y.Z` (unchanged) | `vX.Y.Z` |
+| `zetacode` | CLI/TUI agent, runtime npm packages, native leaves, built-in `example-panel` | `packages/coding-agent/package.json` + root catalog | `1.5.20` | `1.5.21` | `vX.Y.Z` (unchanged) | `vX.Y.Z` |
 | `zetaide` | `zetaide` binary, `@linxiraos/ide*`, `@linxiraos/editor*` | `termide/npm/ide/package.json` | `1.5.20` | `1.5.21` | `zetaide-vX.Y.Z` | `zetaide-vX.Y.Z` |
 | `Zeta Terminal` | Terminal Linux/Windows packages | `terminal/package.json` | `1.5.20` | `1.5.21` | `zeta-terminal-vX.Y.Z` | `zeta-terminal-vX.Y.Z` |
 | `suite` (optional) | pins only, no rebuild | component release metadata | none | deferred (no tag) | `suite-vX.Y.Z` (future) | `suite-vX.Y.Z` (future) |
@@ -241,7 +241,6 @@ Published by `release_npm`, `release_native_leaves`, and
 | `@linxiraos/pi-wire` | `packages/wire` |
 | `@linxiraos/pi-natives-linux-x64` | generated leaf |
 | `@linxiraos/pi-natives-win32-x64` | generated leaf |
-| `@linxiraos/pi-messenger` | `plugins/official/pi-messenger` |
 
 ### 4.2 Zetaide group — independent lockstep
 
@@ -259,11 +258,10 @@ Published by `zetaide-release.yml`, dispatching `editor-publish.yml` and
 | `@linxiraos/editor-linux-x64` | `editor/npm/editor-linux-x64` |
 
 `@linxiraos/editor` belongs here because its payload is the same TermIDE
-`termide-editor` build. `plugins/official/pi-messenger/editor-binary.ts`
-installs `@linxiraos/editor` by package name and resolves the leaf, so it does
-not need a compile-time pin to the Zetacode version. If a pinned editor is ever
-wanted, that is a separate product decision and an explicit dependency, not a
-return to lockstep.
+`termide-editor` build. Integrations resolve `@linxiraos/editor` by package
+name and the platform leaf, so they do not need a compile-time pin to the
+Zetacode version. If a pinned editor is ever wanted, that is a separate product
+decision and an explicit dependency, not a return to lockstep.
 
 ### 4.3 Dist-tags
 

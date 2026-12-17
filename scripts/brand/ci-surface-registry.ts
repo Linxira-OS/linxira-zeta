@@ -51,7 +51,7 @@ export interface WorkflowSurface {
  * registry itself must never hold fewer required jobs (both checked by
  * scripts/check-ci-surface.ts, zeta-sentinels MIN floor style).
  */
-export const MIN_CI_JOBS = 26;
+export const MIN_CI_JOBS = 24;
 
 export const CI_SURFACE: WorkflowSurface[] = [
 	{
@@ -102,10 +102,6 @@ export const CI_SURFACE: WorkflowSurface[] = [
 				why: "primary zeta binary build/upload; feeds release_github checksums and installer assets",
 			},
 			{
-				job: "release_plugin_packages_manual",
-				why: "Zeta-only: the plugin publish without the release gate, driven by the `publish_plugins` dispatch input. npm validates a trusted-publisher entry only through a real publish and its window is days wide; retries must not queue behind the 40-minute bazel chain. Mutually exclusive with release_plugin_packages",
-			},
-			{
 				job: "release_native_leaves",
 				why: "publishes the @linxiraos native leaf packages (upstream has no counterpart)",
 			},
@@ -119,21 +115,12 @@ export const CI_SURFACE: WorkflowSurface[] = [
 				why: "Zeta-only termide test bucket; v18.4.3 merge 7137261d83e silently dropped it (damage class 7 追记)",
 			},
 			{ job: "main_tests", why: "main test bucket" },
-			{
-				job: "release_plugin_packages",
-				why: "Zeta-only official-plugin publish leg (@linxiraos/pi-messenger). Before it existed the plugin had no CI publish path at all: it was last shipped by hand via scripts/publish-missing-packages.ts, so the repo version (1.2.1) and the npm version (1.1.1) had drifted apart while the manifest kept advertising a publish that never happened. It packs the plugin directory as-authored rather than riding release_npm's workspace table, because that table's `typescript` kind emits declarations this source-shipped plugin cannot consume. Losing this job silently returns the plugin to the hand-publish regime",
-			},
 		],
 		needsEdges: [
 			{
 				job: "release_github",
 				needs: ["release_metadata", "release_gate", "release_binary"],
 				why: "damage class 10: every family the Zetacode release uploads must be built and uploaded before the release is created. zetaide and Terminal assets are owned by their own workflows now, not by this edge",
-			},
-			{
-				job: "release_plugin_packages",
-				needs: ["release_metadata", "release_gate"],
-				why: "same two edges as the other publish legs: is-release keeps the plugin off ordinary pushes, and release_gate is the release-state prerequisite (`check`'s guard steps must pass before anything publishes). No build-artifact edge: the plugin ships source, packed inside the job from the tagged tree, so there is no upload to race",
 			},
 		],
 		artifactRules: [

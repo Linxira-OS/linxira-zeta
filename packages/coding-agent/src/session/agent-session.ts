@@ -11675,6 +11675,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// Slash/custom-command handling below rewrites `text`; keep the original
 		// so a dropped prompt is handed back exactly as the user typed it.
 		const typedText = text;
+		let promptOrigin = options?.promptOrigin;
 		// A prompt that lands on a queue reaches the agent there: its follow-ups queue right behind it.
 		const onPromptQueuedAdmitted = followUps
 			? () => {
@@ -11702,18 +11703,22 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 						return false;
 					}
 					text = customResult;
+					promptOrigin ??= "command";
 				}
 			}
 
 			// Try file-based slash commands (markdown files from commands/ directories)
 			// Only if text still starts with "/" (wasn't transformed by custom command)
 			if (text.startsWith("/")) {
-				text = expandSlashCommand(text, this.#slashCommands);
+				const expanded = expandSlashCommand(text, this.#slashCommands);
+				if (expanded !== text) promptOrigin ??= "command";
+				text = expanded;
 			}
 		}
 
 		// Expand file-based prompt templates if requested
 		const templated = expandPromptTemplates ? expandPromptTemplate(text, [...this.#promptTemplates]) : text;
+		if (templated !== text) promptOrigin ??= "template";
 		const expandedText = options?.synthetic ? templated : this.#modelMentions.expandMentions(templated);
 
 		// Magic keywords (see modes/magic-keywords.ts): append hidden system notices after the
@@ -11757,6 +11762,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				rawText: typedText,
 				language: options?.language,
 				client: options?.client,
+				promptOrigin,
 				onPromptQueued: options?.onPromptQueued,
 				onPromptAdmitted: onPromptQueuedAdmitted,
 				promptGeneration: queueGeneration,
@@ -11834,6 +11840,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				prependMessages: prependNotices,
 				rawText: typedText,
 				preprocessed: { images: normalizedImages },
+				promptOrigin,
 				onPromptAdmitted: onPromptQueuedAdmitted,
 				onPromptQueued: options?.onPromptQueued,
 			});
@@ -11858,7 +11865,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					synthetic: true,
 					userInitiated: options?.userInitiated === true ? true : undefined,
 				}
-			: { role: "user" as const, content: userContent, attribution: promptAttribution, timestamp: submittedAt };
+			: {
+					role: "user" as const,
+					content: userContent,
+					attribution: promptAttribution,
+					timestamp: submittedAt,
+					...(promptOrigin ? { promptOrigin } : {}),
+				};
 		if (this.activeVoiceCall !== undefined) markDuringLiveCall(message);
 		// Resolve an omitted language now, at admission: a later settings switch
 		// from another view must not change the name this prompt generates.
@@ -13076,6 +13089,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			 *  it later. Defaults to `text` (the common case: no transformation ran,
 			 *  so raw and queued content are identical). */
 			rawText?: string;
+			/** Marks a prompt expanded by a slash command or prompt template, not free-form user prose. */
+			promptOrigin?: "command" | "template";
 			/** Set only when image normalization already ran for this prompt; its presence suppresses it here. */
 			preprocessed?: { images?: ImageContent[] };
 			/** Called synchronously once the message is pushed onto its queue. See {@link PromptOptions.onPromptAdmitted}. */
@@ -13167,7 +13182,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (mode === "aside") {
 			if (await this.#sessionGenerationChanged(sessionGeneration)) return false;
 			const records: AgentMessage[] = [...prependMessages, ...attachmentSourceNotices];
-			const userMessage: AgentMessage = { role: "user", content, attribution, timestamp: timestamp ?? Date.now() };
+			const userMessage: AgentMessage = {
+				role: "user",
+				content,
+				attribution,
+				timestamp: timestamp ?? Date.now(),
+				...(options?.promptOrigin ? { promptOrigin: options.promptOrigin } : {}),
+			};
 			this.#queuedMessageRawText.set(userMessage, rawText);
 			this.#messageNameLanguage.set(userMessage, nameLanguage);
 			if (attribution !== "agent" && client) this.#messageClients.set(userMessage, client);
@@ -13192,6 +13213,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			rawText,
 			nameLanguage,
 			client,
+			options?.promptOrigin,
 		);
 		options?.onPromptQueued?.(queued);
 		options?.onPromptAdmitted?.();
@@ -13217,11 +13239,19 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		rawText: string,
 		language: ZetaLanguage,
 		client?: SessionClient,
+		promptOrigin?: "command" | "template",
 	): AgentMessage[] {
 		const userMessage: AgentMessage =
 			mode === "followUp"
-				? { role: "user", content, attribution, timestamp }
-				: { role: "user", content, steering: true, attribution, timestamp };
+				? { role: "user", content, attribution, timestamp, ...(promptOrigin ? { promptOrigin } : {}) }
+				: {
+						role: "user",
+						content,
+						steering: true,
+						attribution,
+						timestamp,
+						...(promptOrigin ? { promptOrigin } : {}),
+					};
 		if (this.activeVoiceCall !== undefined) markDuringLiveCall(userMessage);
 		this.#queuedMessageRawText.set(userMessage, rawText);
 		this.#messageNameLanguage.set(userMessage, language);
@@ -13248,9 +13278,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#queueFollowUpTexts(texts: readonly string[], client?: SessionClient): void {
 		this.#advisors.autoResumeSuppressed = false;
 		for (const text of texts) {
-			const expandedText = this.#modelMentions.expandMentions(
-				expandPromptTemplate(text, [...this.#promptTemplates]),
-			);
+			const templateExpanded = expandPromptTemplate(text, [...this.#promptTemplates]);
+			const expandedText = this.#modelMentions.expandMentions(templateExpanded);
 			const notice = text.includes("^") ? this.#tools.takeSessionAgentNotice() : undefined;
 			this.#pushQueuedUserMessage(
 				"followUp",
@@ -13261,6 +13290,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				text,
 				generatedNameLanguage(this.settings),
 				client,
+				templateExpanded !== text ? "template" : undefined,
 			);
 		}
 		this.#scheduleIdleQueueDrain();
@@ -19926,6 +19956,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					this.#tools.removeRuntimeTools(names);
 				},
 				hasTool: name => this.#tools.getToolByName(name) !== undefined,
+				onCommandsChanged: () => this.#notifyCommandMetadataChanged(),
 			},
 		});
 		return this.#devPluginRuntime;

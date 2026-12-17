@@ -338,6 +338,55 @@ describe("createTools", () => {
 		expect(names).toEqual(["read", "goal"]);
 	});
 
+	it("admits only builtins in the configured tools.profile tier", async () => {
+		const settings = createSettingsWithOverrides({
+			"tools.commands": false,
+			"tools.profile": "standard",
+			"find.enabled": "on",
+		});
+		const requested = await createTools(createTestSession({ hasUI: true, settings }), [
+			"read",
+			"write",
+			"edit",
+			"bash",
+			"web_search",
+			"glob",
+			"grep",
+			"find",
+			"task",
+			"wait",
+			"todo",
+			"ask",
+			"eval",
+			"lsp",
+			"github",
+			"local_room_read",
+		]);
+		const names = requested.map(tool => tool.name).sort();
+
+		expect(names).toEqual([
+			"ask",
+			"bash",
+			"edit",
+			"find",
+			"glob",
+			"grep",
+			"read",
+			"task",
+			"todo",
+			"wait",
+			"web_search",
+			"write",
+		]);
+
+		const plan = await resolveBuiltinToolPlan(createTestSession({ hasUI: true, settings }));
+		expect(plan.isAllowed("read")).toBe(true);
+		expect(plan.isAllowed("ask")).toBe(true);
+		expect(plan.isAllowed("eval")).toBe(false);
+		expect(plan.isAllowed("local_room_read")).toBe(false);
+		expect(plan.isAllowed("github")).toBe(false);
+	});
+
 	it("never exposes ask while a goal is active", async () => {
 		const session = createTestSession({
 			hasUI: true,

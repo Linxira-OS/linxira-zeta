@@ -19,6 +19,7 @@ import type { Settings } from "../config/settings";
 import agentCreationArchitectPrompt from "../prompts/system/agent-creation-architect.md" with { type: "text" };
 import agentCreationUserPrompt from "../prompts/system/agent-creation-user.md" with { type: "text" };
 import { createAgentSession } from "../sdk";
+import { SessionManager } from "../session/session-manager";
 import { refreshAgentDiscovery } from "../task";
 import {
 	builtinAgentGroups,
@@ -229,6 +230,7 @@ export function createAgentsHubDeps(
 			if (!selectedModel) throw new Error("No available model to generate agent specification.");
 			const { session } = await createAgentSession({
 				cwd,
+				sessionManager: SessionManager.inMemory(cwd),
 				authStorage: modelRegistry.authStorage,
 				modelRegistry,
 				settings,

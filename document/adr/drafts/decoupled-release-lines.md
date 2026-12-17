@@ -29,9 +29,9 @@ Rust/TermIDE, Electron/Go) behind one `v*` tag. REQ-150 asks for independent
 tags while keeping one pinned suite.
 
 The runtime packages must stay lockstep: `@linxiraos/zeta` and the packages it
-loads at runtime (`pi-*`, `zeta-schema`, `zeta-compact`, the native leaves and
-`pi-messenger`) share wire/API contracts and the `zeta update` install line. The
-products built from other toolchains do not.
+loads at runtime (`pi-*`, `zeta-schema`, `zeta-compact`, the native leaves)
+share wire/API contracts and the `zeta update` install line. The products built
+from other toolchains do not.
 
 ## Decision
 
@@ -53,8 +53,8 @@ products built from other toolchains do not.
    `@linxiraos/editor`, `@linxiraos/editor-windows-x64` and
    `@linxiraos/editor-linux-x64` bump and publish together, independently of
    Zetacode. `@linxiraos/editor` is part of this group because its payload is
-   the same TermIDE build as zetaide; the pi-messenger editor bridge installs
-   the package version resolved from npm and has no compile-time version pin.
+   the same TermIDE build as zetaide; editor consumers install the package
+   version resolved from npm and have no compile-time version pin.
 4. **Release notes belong to the line that ships.** Zetacode uses the runtime
    package CHANGELOGs and `release-scope.json`; zetaide uses
    `termide/CHANGELOG.md`; Terminal uses a new `terminal/CHANGELOG.md` seeded
@@ -87,9 +87,9 @@ stable versions only.
   consumers of those URLs (Linxira-OS package repositories) must switch to the
   component release tags; that coordination is an owner-visible migration item.
 - `@linxiraos/editor` and `@linxiraos/ide` no longer share a version with
-  `@linxiraos/zeta`. The pi-messenger editor bridge already installs the latest
-  compatible package and needs no pin change; a future pinned editor version
-  becomes an explicit product decision.
+  `@linxiraos/zeta`. Editor consumers install the latest compatible package
+  and need no pin change; a future pinned editor version becomes an explicit
+  product decision.
 - A zetaide release must rebuild and commit the leaf binaries at the release
   version. The current committed leaves carry a `1.5.12` stamp while the
   manifests say `1.5.20`; independent releases cannot rely on a manifest-only

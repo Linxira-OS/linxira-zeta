@@ -44,10 +44,7 @@
  *   3. `test`   the behaviour suites: the guard regression tests the `check` job
  *               runs, `bun run test:ts` (every workspace/native/coding-agent
  *               bucket that CI shards), plus the orphan suites no CI job ran
- *               before — `packages/stats/test` (bun test) and
- *               `plugins/official/pi-messenger/tests` (**vitest**, outside the
- *               bun workspace, so it gets its own `npm install` + `npx vitest
- *               run`, a standalone-vitest shape no workspace bucket hosts).
+ *               before — `packages/stats/test` (bun test).
  *
  * Usage:
  *   bun run merge-gate                      # everything
@@ -388,17 +385,6 @@ export function planSteps(options: MergeGateOptions): GateStep[] {
 			name: "stats package (orphan suite)",
 			phase: "test",
 			commands: [["bun", "test", "packages/stats/test"]],
-		},
-		{
-			id: "plugin-suite",
-			name: "pi-messenger plugin (orphan suite)",
-			phase: "test",
-			cwd: "plugins/official/pi-messenger",
-			commands: [
-				["npm", "install", "--no-audit", "--no-fund"],
-				["npx", "vitest", "run"],
-			],
-			runner: "vitest — outside the bun workspace, so it installs its own deps",
 		},
 		{
 			id: "rust-tests",

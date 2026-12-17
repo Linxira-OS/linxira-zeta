@@ -866,6 +866,7 @@ export class AgentSessionWrapper {
 							...(images?.length ? { images: images as ImageContent[] } : {}),
 							...(streamingBehavior ? { streamingBehavior } : {}),
 							...(language === undefined ? {} : { language }),
+							promptOrigin: "command",
 						});
 					}
 					return { ok: true };

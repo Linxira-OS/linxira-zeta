@@ -1185,14 +1185,15 @@ be folded into this patch (`document/upstream-manual-implementations.md`).
   → No such file or directory）。补写规格或把链接改指到现有文档，二者择一，未定；
   在补齐前该链接保持悬空。
 
-- **任务面板 = 官方插件（2026-10-18/19 用户定方向；设计已成文，实现未开始）**：
+- **任务面板插件（2026-10-18/19 用户定方向；设计已成文，实现未开始）**：
   设计规格是 `document/task-panel-design.md`（决策完整：单 `task` 工具带 `op`、per-repo
   `<project>/.zeta/tasks/<id>.md`、工作区绑定文件、失效规则、与用户看板分层、sticky disable、
   23 条验收场景；见文首 Shipped 的 "Multi-repo task panel design" 行）。**代码尚未开始**：
   全树没有 `.zeta/tasks` 的读写实现。
   一个**对 agent 可见、以工具暴露**的任务面板，**多仓库**——一个面板可以绑定多个
-  repo，同一份任务视图跨仓库聚合；面板本体做成 **official 插件**（`plugins/official/`），
-  **由 GUI 自动激活**（开面板即装/启，不要求用户手动启用）。
+  repo，同一份任务视图跨仓库聚合；面板本体作为可打包插件实现（当前无官方插件体系；
+  内置插件目录只有 `plugins/examples/example-panel`），若随产品分发则按
+  `"distribution": "bundled"` 走内置 catalog 并保持默认禁用/显式启用。
   - 与「用户看板」（见文首 Shipped 表）的关系：board 是**用户的**长期层，agent todo 是**会话**层；
     任务面板是**跨仓库的编排层**，三者不合并成一套数据结构。
   - 未定项（动手前必须定）：①「工具暴露」的确切形态——`task_*` 工具集合（list/create/
@@ -1334,17 +1335,9 @@ be folded into this patch (`document/upstream-manual-implementations.md`).
   main 面），下面作为决策记录保留。另：迭代队列里的「tab 会话/handoff 联动（`handoff.json`
   机制扩展）」随 `~/.zeta/handoff.json` 契约于 2026-10-17 退场而作废。
 
-- **pi-messenger 用户可见文案抽取（插件宿主 i18n 的最后一环，2026-10-20 机制已实现）**：
-  `ExtensionContext.t(key, fallback?)`、`PluginManifest.locales`、`plugins/locales.ts`
-  的「当前语言 → en → fallback → key」查找均已在树（`docs/plugins.md` 为实现契约）。
-  仍排队 = pi-messenger 的用户可见字符串抽取（overlay / 命令 / 工具描述 / handler 文案，
-  11 个文件量级、约 200+ 条字面量）+ zh 条目；抽取前必须划清「用户可见 UI 文案」
-  与「模型可见提示词（工具 description、crew/skills）」的边界——后者本地化会改变模型
-  行为。
-
-  **2026-11-06 状态校正**：宿主是 **`zetacode` 本体**（`plugins/official/pi-messenger/`
-  走插件 API：`registerCommand` + TUI overlay），不是 zetawork。所以「宿主退场」不适用：
-  这项是活的，与渲染器裁决无关，只是排队。别把它当僵尸条目删掉。
+- **插件宿主 i18n（已实现）**：`ExtensionContext.t(key, fallback?)`、`PluginManifest.locales`、
+  `plugins/locales.ts` 的「当前语言 → en → fallback → key」查找均在树（`docs/plugins.md`
+  为实现契约）。`pi-messenger` 已按 ADR-0158 完全退役；其文案抽取条目随之关闭。
 
 - **上游 2.0 评估：被推迟的三项(2026-10-13 用户裁决)**:完整决策记录见
   `document/upstream-2.0-evaluation.md`。统一后端方向已定为「局部对齐 + 发现即复用」
@@ -1561,7 +1554,8 @@ be folded into this patch (`document/upstream-manual-implementations.md`).
   `_meta`）与实验性 **Agent Teams**（`ctx.agentTeams`：durable roster、共享 task DAG
   (`blockedBy`/`writeScopes`/`revision` CAS)、inbox 消息、`interrupt`、`waitForChange`）——若它成为
   标准，直接接，不另立方言。
-  **恢复时唯一被接受的形态**：①**官方插件**（`plugins/official/`，层① 工具/命令 + 层② 声明式面板），
+  **恢复时唯一被接受的形态**：①**可分发插件**（未来置于 `plugins/examples/<id>/` 或社区/外部来源，
+  层① 工具/命令 + 层② 声明式面板；当前没有官方插件体系），
   不新增核心运行时；②IDE 侧只加一条 ACP connection（`AcpConfig{command,args,env,flavor:Generic}` 已能
   驱动任意 ACP 代理；`is_cli_provider` 现只认 `claude_code`/`codex`/`gemini_cli`/`zeta`/`zetacode`，
   加 `dsh` 是枚举级改动）；③编排一律落在既有 `task`/`agent()`/`workpool()`/`wait()` 上——**不写第二条
@@ -1713,7 +1707,7 @@ be folded into this patch (`document/upstream-manual-implementations.md`).
     见 Shipped 行）、long-term tracking 缓存契约（`packages/coding-agent/src/prompts/tools/tracking.md`
     的 Cache ordering / Sanctioned delivery path 段；原文已明示"no enforcement point"，这是设计而非缺口）、
     模型侧崩溃度统计（`packages/stats/src/model-side.ts`）、`tea` 二期（`tools/tea-issue-pr.ts`）、
-    teamagent 修正（`plugins/official/pi-messenger/teamagent-command.ts` + 测试）、rail 拖拽
+    已退役的 `pi-messenger` 插件（ADR-0158 已删除源码/发布链）、rail 拖拽
     （`@dnd-kit` 已接线 `web-ui/components/sidebar/SidebarProjectsList.tsx`）、
     Node 清理项 P3（`packages/omptype/package.json` 的 `engines` 只剩 `bun`；`run-ci.sh` 已无 `node -e`）、
     右栏 HTML 插件宿主（`packages/coding-agent/src/extensibility/plugins/panels.ts:178` 的 `html` 面板 +

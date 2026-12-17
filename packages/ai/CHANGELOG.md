@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- `UserMessage.promptOrigin` marks locally expanded slash commands or file prompt templates for analytics while remaining absent from provider payloads.
+
 ## [1.5.32] - 2026-12-17
 
 ### Added

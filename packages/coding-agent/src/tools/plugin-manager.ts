@@ -70,7 +70,7 @@ export interface PluginManagerDetails {
 		toolNames: string[];
 		commandNames: string[];
 	};
-	devPlugins?: { name: string; loaded: boolean; toolNames: string[] }[];
+	devPlugins?: { name: string; loaded: boolean; toolNames: string[]; commandNames: string[] }[];
 	validation?: {
 		ok: boolean;
 		errors: string[];
@@ -117,7 +117,7 @@ export class PluginManagerTool implements AgentTool<typeof pluginManagerSchema, 
 			: "write";
 	};
 
-	constructor(private readonly session: Pick<ToolSession, "cwd" | "taskDepth" | "hasUI" | "devPlugins">) {}
+	constructor(private readonly session: Pick<ToolSession, "cwd" | "taskDepth" | "devPlugins">) {}
 
 	static createIf(session: ToolSession): PluginManagerTool {
 		return new PluginManagerTool(session);
@@ -156,7 +156,7 @@ export class PluginManagerTool implements AgentTool<typeof pluginManagerSchema, 
 	 * of creating plugin files nothing will load.
 	 */
 	#devRuntime() {
-		if (!this.session.hasUI || this.session.taskDepth !== 0 || !this.session.devPlugins) {
+		if (this.session.taskDepth !== 0 || !this.session.devPlugins) {
 			throw new ToolError(
 				"Development plugins need an interactive main session; they are unavailable in this session.",
 			);
@@ -181,14 +181,15 @@ export class PluginManagerTool implements AgentTool<typeof pluginManagerSchema, 
 
 	async #listDev(): Promise<AgentToolResult<PluginManagerDetails>> {
 		const runtime = this.#devRuntime();
-		const loaded = new Map(runtime.list().map((plugin: any) => [plugin.name, plugin]));
+		const loaded = new Map(runtime.list().map(plugin => [plugin.name, plugin]));
 		const names = runtime.listAvailable();
-		const rows = names.map((name: string) => {
+		const rows: NonNullable<PluginManagerDetails["devPlugins"]> = names.map((name: string) => {
 			const plugin = loaded.get(name);
 			return {
 				name,
 				loaded: plugin !== undefined,
-				toolNames: plugin ? [...((plugin as any).toolNames as string[])] : [],
+				toolNames: plugin ? [...plugin.toolNames] : [],
+				commandNames: plugin ? [...plugin.commands] : [],
 			};
 		});
 		return {
@@ -201,8 +202,8 @@ export class PluginManagerTool implements AgentTool<typeof pluginManagerSchema, 
 							: [
 									`Development plugins (${rows.length}, session root ${runtime.sessionRoot}):`,
 									...rows.map(
-										(row: { name: string; loaded: boolean; toolNames: string[] }) =>
-											`- ${row.name} [${row.loaded ? "loaded" : "validated"}] tools=${row.toolNames.join(",") || "none"}`,
+										row =>
+											`- ${row.name} [${row.loaded ? "loaded" : "validated"}] tools=${row.toolNames.join(",") || "none"} commands=${row.commandNames.join(",") || "none"}`,
 									),
 								].join("\n"),
 				},
@@ -222,6 +223,7 @@ export class PluginManagerTool implements AgentTool<typeof pluginManagerSchema, 
 					text: [
 						`Scaffolded ${name} at ${result.root}.`,
 						`Files: ${result.files.join(", ")}.`,
+						`It registers a read-only example tool and slash command /${name}; edit index.ts to add your own tools, commands, hooks, or skills.`,
 						validation.ok
 							? "Validation passed; call load_dev to load it into this session."
 							: `Validation failed:\n${validation.errors.join("\n")}`,
@@ -295,8 +297,9 @@ export class PluginManagerTool implements AgentTool<typeof pluginManagerSchema, 
 		const result = await this.#devRuntime().reload(name);
 		if (!result) throw new ToolError(`Plugin "${name}" is not loaded.`);
 		const tools = result.plugin.toolNames.join(", ") || "none";
+		const commands = result.plugin.commands.join(", ") || "none";
 		return {
-			content: [{ type: "text", text: `Reloaded ${name}. Tools: ${tools}.` }],
+			content: [{ type: "text", text: `Reloaded ${name}. Tools: ${tools}. Commands: ${commands}.` }],
 			details: { action: "reload", devPlugin: this.#devSummary(result.plugin) },
 		};
 	}

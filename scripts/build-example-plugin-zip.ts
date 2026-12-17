@@ -15,8 +15,9 @@
  * ├── README.md AGENTS.md
  * ```
  *
- * A user unzips it, reads it, `git log`s it, and drops the directory into
- * `~/.zeta/agent/plugins` to install it.
+ * A user or agent unzips it, reads it, `git log`s it, and drops the directory
+ * into `~/.zeta/agent/plugins` to install it; the same example is built into
+ * the npm package and compiled zetacode binary for self-evolution.
  *
  * Two determinism rules make a rebuild byte-identical (and therefore
  * checksummable, and diffable in CI):
@@ -38,7 +39,7 @@ const repoRoot = path.join(import.meta.dir, "..");
 
 /** The plugin this asset distributes (a repo directory, id and asset name stem). */
 export const PLUGIN_ID = "example-panel";
-export const PLUGIN_DIR = path.join(repoRoot, "plugins", "official", PLUGIN_ID);
+export const PLUGIN_DIR = path.join(repoRoot, "plugins", "examples", PLUGIN_ID);
 export const ASSET_STEM = "zeta-plugin-example";
 
 /** Where the asset is written by default (git-ignored build output). */

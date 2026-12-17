@@ -35,7 +35,6 @@ import {
     createPaneWithTab,
     ensurePaneForLeaf,
     findLeafForBlock,
-    openBlockInFocusedPane,
     openBlockInSplitPane,
     resolveActiveBlockId,
 } from "@/app/view/pane/pane-ops";
@@ -379,14 +378,6 @@ async function createBlock(blockDef: BlockDef, magnified = false, ephemeral = fa
         const blockId = await ObjectService.CreateBlock(blockDef, rtOpts);
         layoutModel.newEphemeralNode(blockId);
         return blockId;
-    }
-    const paneId = await openBlockInFocusedPane(layoutModel, blockDef);
-    if (paneId != null) {
-        if (magnified) {
-            const paneNode = layoutModel.getNodeByBlockId(paneId);
-            if (paneNode) layoutModel.magnifyNodeToggle(paneNode.id);
-        }
-        return paneId;
     }
     const { paneId: newPaneId } = await createPaneWithTab(blockDef, rtOpts);
     const insertNodeAction: LayoutTreeInsertNodeAction = {

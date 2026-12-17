@@ -10,7 +10,7 @@ import { installStatsTestIsolation } from "./helpers/temp-agent";
 
 installStatsTestIsolation("@pi-stats-behavior-backfill-");
 
-async function writeSessionFile(options: { agentSteer?: boolean } = {}): Promise<string> {
+async function writeSessionFile(options: { agentSteer?: boolean; commandExpansion?: boolean } = {}): Promise<string> {
 	const sessionDir = path.join(getAgentDir(), "sessions", "--tmp--behavior-backfill");
 	await fs.mkdir(sessionDir, { recursive: true });
 	const sessionFile = path.join(sessionDir, "session.jsonl");
@@ -22,6 +22,20 @@ async function writeSessionFile(options: { agentSteer?: boolean } = {}): Promise
 		timestamp,
 		message: { role: "user", content: "PLEASE FIX THIS NOW", attribution: "user" },
 	};
+	const commandExpansion = options.commandExpansion
+		? {
+				type: "message",
+				id: "command-1",
+				parentId: "user-1",
+				timestamp,
+				message: {
+					role: "user",
+					content: "## Commit Request\n\nThe user ran /commit",
+					attribution: "user",
+					promptOrigin: "command",
+				},
+			}
+		: null;
 	const assistant = {
 		type: "message",
 		id: "assistant-1",
@@ -58,7 +72,7 @@ async function writeSessionFile(options: { agentSteer?: boolean } = {}): Promise
 		: null;
 	await Bun.write(
 		sessionFile,
-		`${[user, agentSteer, assistant]
+		`${[user, commandExpansion, agentSteer, assistant]
 			.filter(entry => entry !== null)
 			.map(entry => JSON.stringify(entry))
 			.join("\n")}\n`,
@@ -76,7 +90,7 @@ describe("behavior backfill", () => {
 		const database = new Database(getStatsDbPath());
 		database
 			.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)")
-			.run("user_messages_v10", "1778589361860");
+			.run("user_messages_v11", "1778589361860");
 		database
 			.prepare("INSERT OR REPLACE INTO file_offsets (session_file, offset, last_modified) VALUES (?, ?, ?)")
 			.run(sessionFile, stats.size, stats.mtimeMs);
@@ -106,7 +120,7 @@ describe("behavior backfill", () => {
 			FROM user_messages WHERE entry_id = 'user-1';
 			INSERT INTO frustration_verdicts (prose_hash, p_annoyed, p_angry, target, judge, judged_at)
 			SELECT prose_hash, 1, 1, 'assistant', 'test/judge', 1 FROM user_messages WHERE entry_id = 'user-1';
-			DELETE FROM meta WHERE key = 'user_messages_v10';
+			DELETE FROM meta WHERE key = 'user_messages_v11';
 		`);
 		database.close();
 
@@ -126,6 +140,15 @@ describe("behavior backfill", () => {
 		expect(getFileOffset(sessionFile)).not.toBeNull();
 	});
 
+	it("excludes command and template expansions from user-message stats", async () => {
+		await writeSessionFile({ commandExpansion: true });
+		await syncAllSessions({ workers: 1 });
+
+		const counts = getFrustrationOverall(null);
+		expect(counts.messages).toBe(1);
+		expect(counts.annoyed).toBe(1);
+	});
+
 	it("does not re-wipe existing progress when the backfill sentinel is already pending", async () => {
 		const sessionFile = await writeSessionFile();
 		await syncAllSessions();
@@ -134,7 +157,7 @@ describe("behavior backfill", () => {
 		closeDb();
 
 		const database = new Database(getStatsDbPath());
-		database.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run("user_messages_v10", "pending");
+		database.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run("user_messages_v11", "pending");
 		database.close();
 
 		await initDb();
@@ -150,7 +173,7 @@ describe("behavior backfill", () => {
 		const database = new Database(getStatsDbPath(), { readonly: true });
 		const rows = database
 			.query(
-				"SELECT key, value FROM meta WHERE key IN ('user_messages_v10', 'tool_calls_v3', 'premium_requests_priority_v2') ORDER BY key",
+				"SELECT key, value FROM meta WHERE key IN ('user_messages_v11', 'tool_calls_v3', 'premium_requests_priority_v2') ORDER BY key",
 			)
 			.all() as { key: string; value: string }[];
 		database.close();
@@ -158,7 +181,7 @@ describe("behavior backfill", () => {
 		expect(rows).toEqual([
 			{ key: "premium_requests_priority_v2", value: "complete" },
 			{ key: "tool_calls_v3", value: "complete" },
-			{ key: "user_messages_v10", value: "complete" },
+			{ key: "user_messages_v11", value: "complete" },
 		]);
 	});
 });

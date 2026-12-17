@@ -90,7 +90,6 @@ export const RUNTIME_PACKAGE_DIRS = [
 	"packages/natives",
 	"packages/omptype",
 	"packages/wire",
-	"plugins/official/pi-messenger",
 ] as const;
 
 /** Root catalog key → package dir mapping for the runtime lockstep group. */

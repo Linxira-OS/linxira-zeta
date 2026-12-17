@@ -40,8 +40,6 @@ const EXCLUDED: Record<string, string> = {
 	release_github: "release chain",
 	verify_linux_upgrade: "release chain (post-release advisory; needs published release assets + docker)",
 	release_npm: "release chain",
-	release_plugin_packages: "release chain",
-	release_plugin_packages_manual: "release chain",
 	"notify-packages": "GitHub-only release dispatch (packages reusable workflow + org secret)",
 	native_addons_cross: "cross-target leg (darwin/win32 arm64)",
 	android_tier1_build_manual: "source-only manual Android gate; owner paused all Android builds (REQ-018)",

@@ -1229,6 +1229,10 @@ export class InputController {
 	setupEditorSubmitHandler(): void {
 		const submit = async (text: string) => {
 			const submittedText = text;
+			/** True when a builtin already recorded the original command and replaced `text` with its prompt. */
+			let commandExpansion = false;
+			/** Marks the expanded prompt so stats and scoring do not treat it as free-form user prose. */
+			let promptOrigin: "command" | undefined;
 			// The composer resets its text before calling onSubmit, so this is normally empty;
 			// different editor text after an await below is a newer draft.
 			const draftText = this.ctx.composer.text();
@@ -1989,9 +1993,12 @@ export class InputController {
 				if (typeof slashResult === "string") {
 					// Command handled but returned remaining text to use as prompt.
 					// Record the original slash command text so Up Arrow recalls
-					// "/loop 10 fix bug" rather than just "fix bug".
+					// "/loop 10 fix bug" rather than just "fix bug"; the expanded
+					// prompt must never enter prompt history or user-text statistics.
 					if (!shouldSkipHistory(text)) this.ctx.composer.addToHistory(text);
 					text = slashResult;
+					commandExpansion = true;
+					promptOrigin = "command";
 				}
 			}
 
@@ -2139,7 +2146,7 @@ export class InputController {
 			// If streaming, use prompt() with steer behavior
 			// This handles extension commands (execute immediately), prompt template expansion, and queueing
 			if (this.ctx.session.isStreaming) {
-				this.ctx.composer.addToHistory(text);
+				if (!commandExpansion) this.ctx.composer.addToHistory(text);
 				// Enter already cleared the editor synchronously. A later clear here
 				// can erase the tail of an unbracketed paste arriving after Enter.
 				const images = inputImages && inputImages.length > 0 ? [...inputImages] : undefined;
@@ -2151,7 +2158,12 @@ export class InputController {
 				try {
 					const forwarded = await this.ctx.withLocalSubmission(
 						text,
-						() => this.ctx.session.prompt(text, { streamingBehavior: "steer", images }),
+						() =>
+							this.ctx.session.prompt(text, {
+								streamingBehavior: "steer",
+								images,
+								...(promptOrigin ? { promptOrigin } : {}),
+							}),
 						{ imageCount: images?.length ?? 0 },
 					);
 					// An inline `/loop` body arms the loop only after dispatch
@@ -2200,7 +2212,13 @@ export class InputController {
 				// streaming-branch Enter (above) and keeps the message from throwing
 				// AgentBusyError on that race.
 				const submission = this.ctx.startPendingSubmission(
-					{ text, images, imageLinks: inputImageLinks, streamingBehavior: "steer" },
+					{
+						text,
+						images,
+						imageLinks: inputImageLinks,
+						streamingBehavior: "steer",
+						...(promptOrigin ? { promptOrigin } : {}),
+					},
 					{ clearEditor: false },
 				);
 				this.ctx.onInputCallback(submission);
@@ -2217,7 +2235,12 @@ export class InputController {
 				try {
 					const forwarded = await this.ctx.withLocalSubmission(
 						text,
-						() => this.ctx.session.prompt(text, { streamingBehavior: "steer", images }),
+						() =>
+							this.ctx.session.prompt(text, {
+								streamingBehavior: "steer",
+								images,
+								...(promptOrigin ? { promptOrigin } : {}),
+							}),
 						{ imageCount: images?.length ?? 0 },
 					);
 					// The idle block above already armed this body synchronously.
@@ -2242,7 +2265,7 @@ export class InputController {
 				}
 				this.ctx.updatePendingMessagesDisplay();
 			}
-			this.ctx.composer.addToHistory(text);
+			if (!commandExpansion) this.ctx.composer.addToHistory(text);
 		};
 		// A queued `/compact` waits for Enter input taken before it to reach the session (skill
 		// expansion, `/queue`, mode commands), the same as for the follow-up key. The returned promise
@@ -3036,6 +3059,8 @@ export class InputController {
 			return;
 		}
 
+		let commandExpansion = false;
+		let promptOrigin: "command" | undefined;
 		if (text) {
 			try {
 				const input =
@@ -3052,9 +3077,12 @@ export class InputController {
 				}
 				if (typeof slashResult === "string") {
 					// Command handled but returned remaining text to use as prompt.
-					// Record the original slash command text so Up Arrow recalls it.
+					// Record the original slash command text so Up Arrow recalls it;
+					// the expanded prompt stays out of history and scored user text.
 					if (!shouldSkipHistory(text)) this.ctx.composer.addToHistory(text);
 					text = slashResult;
+					commandExpansion = true;
+					promptOrigin = "command";
 				}
 			} catch (error) {
 				restoreDetachedDraft(this.ctx.composer, text, images, imageLinks);
@@ -3081,12 +3109,16 @@ export class InputController {
 		};
 
 		if (this.ctx.session.isStreaming) {
-			this.ctx.composer.addToHistory(text);
+			if (!commandExpansion) this.ctx.composer.addToHistory(text);
 			try {
 				await this.ctx.withLocalSubmission(
 					text,
 					() => {
-						const pending = this.ctx.session.prompt(text, { streamingBehavior: "followUp", images });
+						const pending = this.ctx.session.prompt(text, {
+							streamingBehavior: "followUp",
+							images,
+							...(promptOrigin ? { promptOrigin } : {}),
+						});
 						admitted();
 						return pending;
 					},
@@ -3100,12 +3132,15 @@ export class InputController {
 		}
 
 		// Not streaming — just submit normally
-		this.ctx.composer.addToHistory(text);
+		if (!commandExpansion) this.ctx.composer.addToHistory(text);
 		try {
 			await this.ctx.withLocalSubmission(
 				text,
 				() => {
-					const pending = this.ctx.session.prompt(text, { images });
+					const pending = this.ctx.session.prompt(text, {
+						images,
+						...(promptOrigin ? { promptOrigin } : {}),
+					});
 					admitted();
 					return pending;
 				},

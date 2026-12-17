@@ -75,7 +75,6 @@ const ZETA_ONLY_SCRIPTS: Record<string, string> = {
 	"check:nix-bun": "bun scripts/check-nix-bun-freshness.ts",
 	"check:relay-assets": "bun scripts/check-extension-assets-freshness.ts",
 	"ci:release:publish-web-ui": "bun scripts/ci-release-publish.ts --web-ui",
-	"ci:release:publish-plugin": "bun scripts/ci-release-publish.ts --plugin plugins/official/pi-messenger",
 	"gen:relay-assets": "bun --cwd=packages/browser-relay run gen:assets",
 	"gen:brand-art": "bun scripts/brand/generate-logo-art.ts",
 };
@@ -100,7 +99,7 @@ describe("the v18.10.0 sync incident, replayed on the real manifests", () => {
 		// `workspaces.packages[1]`: the plugin workspace glob.
 		expect(at(merged, ["workspaces", "packages"])).toEqual(["packages/*", "plugins/*", "python/robomp/web"]);
 
-		// The six Zeta-only scripts.
+		// The Zeta-only scripts.
 		for (const [script, command] of Object.entries(ZETA_ONLY_SCRIPTS)) {
 			expect(at(merged, ["scripts", script])).toBe(command);
 		}
