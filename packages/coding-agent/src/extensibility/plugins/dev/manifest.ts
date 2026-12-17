@@ -317,7 +317,7 @@ export default function ${camelCase(name)}(pi: ExtensionAPI): void {
 		},
 	});
 	pi.registerCommand("${name}", {
-		description: "Run the ${name} development command",
+		description: () => "Run the ${name} development command",
 		handler: async (args, ctx) => {
 			const suffix = args ? " " + args : "";
 			ctx.ui.notify("/${name}" + suffix + ": ${name} dev plugin is loaded.");
