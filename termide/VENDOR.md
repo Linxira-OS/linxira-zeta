@@ -304,3 +304,4 @@ linux 叶子要在一个 **native checkout(clone)** 里构建(旧的 0.38.0 叶�
 - 本地测试边界：`cargo test --workspace --lib` 在 WSL 多线程下出现 `termide-lsp::restart::a_crashed_server_is_restarted_and_its_diagnostics_cleared` 失败；同一测试在**纯 0.51.0 base 树**上也失败，记录为上游/环境问题，不冒充通过。`termide-clipboard` 的失败测试在单测隔离运行时通过（全局剪贴板并发）。CI 的 nextest 进程隔离结果为准。
 - 叶二进制：**pending（未拷贝/未提交）**，按「两个平台叶子二进制的重编配方」在发布前构建；stamp 要求 `0.51.0`，免执行核对
   `grep -a -o -E '0\.51\.0 \([0-9a-f]{8}(-dirty)?\)' <leaf binary>`。
+- 测试稳定性（2026-12-18）：`crates/panel-editor/src/editor_lsp.rs` 的 LSP 重启测试把并发等待上限放宽到 30s/35s，覆盖 `initialize` 的 30s fallback；不改产品逻辑。
