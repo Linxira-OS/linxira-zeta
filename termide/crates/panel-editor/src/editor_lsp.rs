@@ -434,7 +434,7 @@ mod tests {
         let version = editor.lsp.document_version;
         assert!(version > 1);
 
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(30);
         let mut saw_restarting = false;
         while !editor.resync_lsp(&manager) {
             assert!(Instant::now() < deadline, "never restarted");
@@ -448,7 +448,9 @@ mod tests {
 
         let text = editor.buffer.to_string();
         let received = dir.path().join("received");
-        let deadline = Instant::now() + Duration::from_secs(10);
+        // Longer than the LSP initialize wait: a missed reply falls back to
+        // sending `initialized` after 30 s, and `didOpen` follows it.
+        let deadline = Instant::now() + Duration::from_secs(35);
         let opened = loop {
             let received = std::fs::read_to_string(&received).unwrap_or_default();
             if let Some(message) = received
