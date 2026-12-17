@@ -246,8 +246,9 @@ function extractUserStats(
 		content?: unknown;
 		synthetic?: boolean;
 		attribution?: MessageAttribution;
+		promptOrigin?: "command" | "template";
 	};
-	if (msg.role !== "user" || msg.synthetic || msg.attribution === "agent") return null;
+	if (msg.role !== "user" || msg.synthetic || msg.attribution === "agent" || msg.promptOrigin) return null;
 	const text = extractUserText(msg.content);
 	if (!text.trim()) return null;
 	const metrics = computeUserMessageMetrics(text, { prevText });

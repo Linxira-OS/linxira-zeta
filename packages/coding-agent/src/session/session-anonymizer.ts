@@ -224,6 +224,7 @@ const FIELD_RULES: Record<string, Rule> = {
 		"source",
 		"trigger",
 		"attribution",
+		"promptOrigin",
 		"method",
 		"modelRole",
 		"outputSchemaMode",

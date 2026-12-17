@@ -26,29 +26,29 @@ import {
 	pruneAbandonedMarketplaceClones,
 } from "./fetcher";
 import {
-	type OfficialPluginManifest,
-	OFFICIAL_MARKETPLACE_NAME,
-	officialCatalogEntries,
-	readOfficialPluginManifests,
-	resolveOfficialPluginsDir,
-} from "./official-catalog";
+	type BuiltinPluginManifest,
+	BUILTIN_MARKETPLACE_NAME,
+	builtinCatalogEntries,
+	readBuiltinPluginManifests,
+	resolveBuiltinPluginsDir,
+} from "./builtin-catalog";
 import {
 	addInstalledPlugin,
 	addMarketplaceEntry,
 	collectReferencedPaths,
 	getInstalledPlugin,
+	BUILTIN_SEED_MARKER,
 	getMarketplaceEntry,
 	getProjectRegistriesIndexPath,
-	OFFICIAL_SEED_MARKER,
+	readBuiltinSeedMarker,
 	readInstalledPluginsRegistry,
 	readMarketplacesRegistry,
-	readOfficialSeedMarker,
 	readProjectRegistriesIndex,
 	removeInstalledPlugin,
 	removeMarketplaceEntry,
+	writeBuiltinSeedMarker,
 	writeInstalledPluginsRegistry,
 	writeMarketplacesRegistry,
-	writeOfficialSeedMarker,
 	writeProjectRegistriesIndex,
 } from "./registry";
 import { resolvePluginSource, validatePluginSource } from "./source-resolver";
@@ -132,8 +132,8 @@ type InstallValidation = {
 
 export class MarketplaceManager {
 	#opts: MarketplaceManagerOptions;
-	/** Official plugin manifests, read once on first use (see `#officialPlugins`). */
-	#officialManifests: OfficialPluginManifest[] | undefined;
+	/** Built-in plugin manifests, read once on first use (see `#builtinPlugins`). */
+	#builtinManifests: BuiltinPluginManifest[] | undefined;
 
 	constructor(options: MarketplaceManagerOptions) {
 		this.#opts = options;
@@ -147,24 +147,24 @@ export class MarketplaceManager {
 		this.#opts.clearPluginRootsCache?.(extra);
 	}
 
-	// ── Built-in official catalog ─────────────────────────────────────────────
-	// The `official` marketplace is not a registry entry: it exists in every
-	// install that ships official plugin manifests, cannot be fetched, and cannot
+	// ── Built-in plugin catalog ───────────────────────────────────────────────
+	// The `builtin` marketplace is not a registry entry: it exists in every
+	// install that ships built-in plugin manifests, cannot be fetched, and cannot
 	// be removed. Everything below is derived from those manifests.
 
-	/** Official plugin manifests this build ships, read once per manager. */
-	#officialPlugins(): readonly OfficialPluginManifest[] {
-		this.#officialManifests ??= readOfficialPluginManifests();
-		return this.#officialManifests;
+	/** Built-in plugin manifests this build ships, read once per manager. */
+	#builtinPlugins(): readonly BuiltinPluginManifest[] {
+		this.#builtinManifests ??= readBuiltinPluginManifests();
+		return this.#builtinManifests;
 	}
 
 	/** The synthetic registry entry for the built-in catalog, or null when none ships. */
 	#builtinMarketplace(): MarketplaceRegistryEntry | null {
-		if (this.#officialPlugins().length === 0) return null;
+		if (this.#builtinPlugins().length === 0) return null;
 		return {
-			name: OFFICIAL_MARKETPLACE_NAME,
+			name: BUILTIN_MARKETPLACE_NAME,
 			sourceType: "builtin",
-			sourceUri: `builtin:${OFFICIAL_MARKETPLACE_NAME}`,
+			sourceUri: `builtin:${BUILTIN_MARKETPLACE_NAME}`,
 			catalogPath: "",
 			addedAt: "",
 			updatedAt: "",
@@ -173,10 +173,10 @@ export class MarketplaceManager {
 
 	#builtinCatalog(): MarketplaceCatalog {
 		return {
-			name: OFFICIAL_MARKETPLACE_NAME,
+			name: BUILTIN_MARKETPLACE_NAME,
 			owner: { name: "Zeta" },
-			metadata: { description: "Official Zeta plugins shipped with this build" },
-			plugins: officialCatalogEntries(this.#officialPlugins()),
+			metadata: { description: "Built-in Zeta plugins shipped with this build" },
+			plugins: builtinCatalogEntries(this.#builtinPlugins()),
 		};
 	}
 
@@ -188,13 +188,13 @@ export class MarketplaceManager {
 		const { catalog, clonePath } = await fetchMarketplace(source, this.#opts.marketplacesCacheDir);
 
 		const catalogKey = nameSegmentCollisionKey(catalog.name);
-		// `official` names the built-in catalog in every install; letting a remote
-		// catalog claim it would shadow the bundled plugins with someone else's.
-		if (catalogKey === OFFICIAL_MARKETPLACE_NAME) {
+		// `builtin` names the built-in catalog in every install; letting a remote
+		// catalog claim it would shadow the built-in plugins with someone else's.
+		if (catalogKey === BUILTIN_MARKETPLACE_NAME) {
 			if (clonePath) {
 				await fs.rm(clonePath, { recursive: true, force: true }).catch(() => {});
 			}
-			throw new Error(`Marketplace name "${catalog.name}" is reserved for the built-in official catalog`);
+			throw new Error(`Marketplace name "${catalog.name}" is reserved for the built-in plugin catalog`);
 		}
 		const existingName = reg.marketplaces.find(m => nameSegmentCollisionKey(m.name) === catalogKey)?.name;
 		if (existingName) {
@@ -242,7 +242,7 @@ export class MarketplaceManager {
 	}
 
 	async removeMarketplace(name: string): Promise<void> {
-		if (name === OFFICIAL_MARKETPLACE_NAME) {
+		if (name === BUILTIN_MARKETPLACE_NAME) {
 			throw new Error(`Marketplace "${name}" is built in and cannot be removed`);
 		}
 		const reg = await readMarketplacesRegistry(this.#opts.marketplacesRegistryPath);
@@ -261,7 +261,7 @@ export class MarketplaceManager {
 	async updateMarketplace(name: string): Promise<MarketplaceRegistryEntry> {
 		// The built-in catalog is the shipped manifests themselves: there is
 		// nothing to re-fetch, and the entry has no cache to refresh.
-		if (name === OFFICIAL_MARKETPLACE_NAME) {
+		if (name === BUILTIN_MARKETPLACE_NAME) {
 			const builtin = this.#builtinMarketplace();
 			if (!builtin) throw new Error(`Marketplace "${name}" not found`);
 			return builtin;
@@ -328,7 +328,7 @@ export class MarketplaceManager {
 	}
 
 	/**
-	 * Every marketplace a plugin can be installed from: the built-in `official`
+	 * Every marketplace a plugin can be installed from: the built-in `builtin`
 	 * catalog first (when this build ships one), then the registered marketplaces.
 	 *
 	 * Listing surfaces (`plugin marketplace`, the plugin browser) want this;
@@ -348,7 +348,7 @@ export class MarketplaceManager {
 		const reg = await readMarketplacesRegistry(this.#opts.marketplacesRegistryPath);
 
 		if (marketplace !== undefined) {
-			if (marketplace === OFFICIAL_MARKETPLACE_NAME) {
+			if (marketplace === BUILTIN_MARKETPLACE_NAME) {
 				const builtin = this.#builtinMarketplace();
 				if (!builtin) {
 					throw new Error(`Marketplace "${marketplace}" not found`);
@@ -390,7 +390,7 @@ export class MarketplaceManager {
 		const mktReg = await readMarketplacesRegistry(this.#opts.marketplacesRegistryPath);
 		const mktEntry =
 			getMarketplaceEntry(mktReg, marketplace) ??
-			(marketplace === OFFICIAL_MARKETPLACE_NAME ? this.#builtinMarketplace() : undefined);
+			(marketplace === BUILTIN_MARKETPLACE_NAME ? this.#builtinMarketplace() : undefined);
 		if (!mktEntry) {
 			throw new Error(`Marketplace "${marketplace}" not found`);
 		}
@@ -788,29 +788,29 @@ export class MarketplaceManager {
 	// ── Plugin state ──────────────────────────────────────────────────────────
 
 	/**
-	 * Install the bundled official plugins into the user scope, **disabled**.
+	 * Install the bundled built-in plugins into the user scope, **disabled**.
 	 *
 	 * The built-in set ships with the product, so "installed" needs no network:
-	 * each plugin is copied from its shipped source tree into the plugin cache and
+	 * each plugin is copied from its shipped source tree (or seeded from the
+	 * embedded source payload in a compiled binary) into the plugin cache and
 	 * registered exactly like a marketplace install, except that every entry is
 	 * written with `enabled: false`. Nothing here turns a plugin on — that stays
 	 * an explicit `zetacode plugin enable <name>`.
 	 *
 	 * Seeding happens once per plugin, recorded in a marker beside the registry:
 	 * an entry the user uninstalled (or an older one they already have) is never
-	 * resurrected, and a plugin added to the official set in a later build is
+	 * resurrected, and a plugin added to the built-in set in a later build is
 	 * seeded on the next run because its id is new. Builds that ship manifests
-	 * without sources (a standalone binary) seed nothing and say so through the
-	 * catalog alone.
+	 * without sources seed nothing and say so through the catalog alone.
 	 *
 	 * Returns the plugin ids seeded by this call.
 	 */
-	async ensureOfficialPluginsInstalled(): Promise<string[]> {
-		const manifests = this.#officialPlugins();
+	async ensureBuiltinPluginsInstalled(): Promise<string[]> {
+		const manifests = this.#builtinPlugins();
 		if (manifests.length === 0) return [];
 
-		const markerPath = path.join(this.#runtimeRoot("user"), OFFICIAL_SEED_MARKER);
-		const seededIds = new Set(await readOfficialSeedMarker(markerPath));
+		const markerPath = path.join(this.#runtimeRoot("user"), BUILTIN_SEED_MARKER);
+		const seededIds = new Set(await readBuiltinSeedMarker(markerPath));
 		const registryPath = this.#opts.installedRegistryPath;
 		const current = await readInstalledPluginsRegistry(registryPath);
 
@@ -819,7 +819,7 @@ export class MarketplaceManager {
 		const seeded: string[] = [];
 		for (const manifest of manifests) {
 			if (manifest.dir === undefined || !existsSync(manifest.dir)) continue;
-			const pluginId = buildPluginId(manifest.id, OFFICIAL_MARKETPLACE_NAME);
+			const pluginId = buildPluginId(manifest.id, BUILTIN_MARKETPLACE_NAME);
 			if (seededIds.has(pluginId)) continue;
 			if ((getInstalledPlugin(registry, pluginId)?.length ?? 0) > 0) {
 				// Already installed by hand (or by an earlier build): keep that state,
@@ -833,7 +833,7 @@ export class MarketplaceManager {
 			const cachePath = await cachePlugin(
 				manifest.dir,
 				this.#opts.pluginsCacheDir,
-				OFFICIAL_MARKETPLACE_NAME,
+				BUILTIN_MARKETPLACE_NAME,
 				manifest.id,
 				version,
 			);
@@ -865,8 +865,8 @@ export class MarketplaceManager {
 			await writeInstalledPluginsRegistry(registryPath, registry);
 			this.#clearCache();
 		}
-		if (markerChanged) await writeOfficialSeedMarker(markerPath, [...seededIds]);
-		if (seeded.length > 0) logger.debug("Official plugins installed", { plugins: seeded });
+		if (markerChanged) await writeBuiltinSeedMarker(markerPath, [...seededIds]);
+		if (seeded.length > 0) logger.debug("Built-in plugins installed", { plugins: seeded });
 		return seeded;
 	}
 
@@ -1029,10 +1029,10 @@ export class MarketplaceManager {
 				if (!installed) continue;
 
 				// The built-in catalog is not in the persisted registry; resolve it by
-				// name so a bundled official plugin still reports (and takes) upgrades.
+				// name so a built-in plugin still reports (and takes) upgrades.
 				const mktEntry =
 					mktReg.marketplaces.find(m => m.name === parsed.marketplace) ??
-					(parsed.marketplace === OFFICIAL_MARKETPLACE_NAME ? this.#builtinMarketplace() : undefined);
+					(parsed.marketplace === BUILTIN_MARKETPLACE_NAME ? this.#builtinMarketplace() : undefined);
 				if (!mktEntry) continue;
 
 				let catalogVersion: string | undefined;
@@ -1505,13 +1505,13 @@ export class MarketplaceManager {
 	 */
 	#resolveMarketplaceRoot(entry: MarketplaceRegistryEntry, npmFallback?: string): string {
 		if (entry.sourceType === "builtin") {
-			const dir = resolveOfficialPluginsDir();
+			const dir = resolveBuiltinPluginsDir();
 			if (!dir || !existsSync(dir)) {
 				const command = npmFallback
 					? `\`${CLI_BIN_NAME} plugin install ${npmFallback}\``
 					: "`zetacode plugin install <publish>`";
 				throw new Error(
-					`Official plugin sources are not bundled in this build. Install the plugin from npm instead: ${command}`,
+					`Built-in plugin sources are not bundled in this build. Install the plugin from npm instead: ${command}`,
 				);
 			}
 			return dir;

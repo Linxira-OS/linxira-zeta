@@ -8,9 +8,9 @@ is the order and the failure fingerprints.
 
 | Line | Tag | Workflow | Ships |
 | --- | --- | --- | --- |
-| `zetacode` | `vX.Y.Z` | `.github/workflows/ci.yml` | CLI/TUI runtime, runtime npm packages, native leaves, `pi-messenger` |
+| `zetacode` | `vX.Y.Z` | `.github/workflows/ci.yml` | CLI/TUI runtime, runtime npm packages, native leaves, built-in `example-panel` (inside npm + binaries) |
 | `zetaide` | `zetaide-vX.Y.Z` | `.github/workflows/zetaide-release.yml` | `@linxiraos/ide*`, `@linxiraos/editor*`, bare `zeta-ide-*` binaries |
-| `Zeta Terminal` | `zeta-terminal-vX.Y.Z` | `.github/workflows/terminal-release.yml` | Terminal Linux zip + AppImage, Windows zip + NSIS installer, desktop metadata |
+| `Zeta Terminal` | `zeta-terminal-vX.Y.Z` | `.github/workflows/terminal-release.yml` | Terminal Linux zip + AppImage, Windows zip + NSIS installer, desktop metadata, matching zetacode binary with embedded built-in plugins |
 | `suite` | `suite-vX.Y.Z` (deferred) | — | pins only, no build; no tag in the first cutover |
 
 `desktop/` is frozen and appears on none of these lines. A `v*` tag means only

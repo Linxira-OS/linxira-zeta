@@ -15,7 +15,7 @@ name: local-ci
 #        test_smoke / install_methods / termide_tests / main_tests
 #   裁掉：release_metadata / release_gate / release_binary /
 #        release_native_leaves / release_github /
-#        release_npm / release_plugin_packages（发布链，永不在此跑）。
+#        release_npm（发布链，永不在此跑）。
 #        zetaide 与 Terminal 的发布在各自的独立 workflow
 #        （zetaide-release.yml / terminal-release.yml），本镜像不覆盖。
 #        native_addons_cross 的 win32/darwin 腿（Windows/macOS）

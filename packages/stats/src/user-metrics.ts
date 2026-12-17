@@ -560,6 +560,7 @@ const ZH_PROFANITY: readonly string[] = [
 	"弱智",
 	"废物",
 	"垃圾",
+	"贱货",
 	"滚蛋",
 	"去死",
 	"妈的",

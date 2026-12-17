@@ -37,7 +37,7 @@ const ALLOW: Array<{ pattern: RegExp; why: string }> = [
 		why: "the frozen web-ui snapshot; its own package manager, not a root workspace member",
 	},
 	{
-		pattern: /^@linxiraos\/(exa|pi-messenger|pi-newcomer|swarm-extension)$/,
+		pattern: /^@linxiraos\/(exa|pi-newcomer|swarm-extension)$/,
 		why: "published third-party-side packages referenced by plugins/scripts",
 	},
 	{

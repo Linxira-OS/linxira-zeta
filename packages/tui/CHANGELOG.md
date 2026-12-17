@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- Terminal identity detection now recognizes `TERM_PROGRAM=zetaterm` for Zeta Terminal while keeping legacy `tern` and `waveterm` compatibility.
+
 ## [1.5.32] - 2026-12-17
 
 ### Fixed

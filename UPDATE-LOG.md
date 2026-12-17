@@ -2,7 +2,21 @@
 
 ## 下一版本（Unreleased）
 
-### Zeta 1.5.32（Unreleased）
+### Zeta 1.5.33（2026-12-18）
+
+- TSP 统一更名为 Terminal Surface Protocol；Zeta Terminal 设置 `TERM_PROGRAM=zetaterm` 并导出 `TSP_ENABLE`，TUI/agent 识别新终端标识并保留旧 `tern`/`waveterm` 兼容；MyGo host 固定升级到 `v1.0.0-beta.13`。
+- Zeta Terminal 侧栏组件打开新 pane，不再覆盖当前 pane 的已有 tab；pane 仍拥有自己的 tab（ADR-0157，取代 ADR-0154）。
+- 新增 `--safe-mode`：只以 `read`/`write`/`edit`/`bash` 四个核心工具启动（可用 `--tools` 指定其他内置工具），不加载插件、扩展、钩子、MCP、LSP、自定义工具/命令、记忆、auto-learn、Auto-QA 或 IRC，跳过技能/规则/上下文文件，并支持 `--resume`/`--continue`（ADR-0156）。
+- `tools.profile` 与 `tools.disabled` 更完整地执行内置工具暴露档位、禁用名单和 `xd://` 启用请求，包括通过 `--tools` 显式指定内置工具时。
+- 提示词历史将自由输入与本地执行的 slash/shell/Python 命令分开存储；slash 命令与文件模板展开标记 `promptOrigin`，不进入用户消息统计，并在发送给模型前剥离。
+- 统计看板的 Frustration judge 增加用户提示词质量 0–3 评分、五维雷达/列和情绪稳定性自检，覆盖中文与语音转写；Host 白名单读取 `ZETA_STATS_ALLOWED_HOSTS`。
+- 退掉 `pi-messenger` 插件及其文档、构建和发布接线；`example-panel` 改为随 npm 包和编译二进制分发的内置示例插件（默认关闭、可离线种子启用）。`plugin_manager` 与 `plugin_inspect` 在完整档位和 TUI/ACP 会话可用，agent 可在会话内生成、加载、热重载插件及斜杠命令（ADR-0158）。
+
+> 上游基线：仍为 OMP v19.3.0 分叉（ADR-0108/0115）；本版未引入新的上游代码，只发布 Zeta 自有的 Terminal/TSP、插件、安全模式与统计修复。
+
+## [1.5.32] - 2026-12-17
+
+### Zeta 1.5.32
 
 - 原生多模态输入：模型内容支持 audio/video 块，按 provider 能力规则路由；OpenAI Responses、Moonshot/Kimi、StepFun、Gemini 支持原生视频输入，GPT-6.3 支持客户端执行的 `video_read`，`read` 对不支持原生媒体的模型回退为占位说明或本地音频频谱图。
 - 媒体与语音工作台：新增 MiniMax speech/video、OpenAI chat-audio、Tencent/Volcengine ASR 等 runner 与模型目录种子；TTS/STT/图片生成能力按模型角色配置，MiniMax 聊天发现合并媒体种子。
@@ -14,6 +28,8 @@
 
 > 上游基线：仍为 OMP v19.3.0 分叉（ADR-0108/0115）；本版只手工纳入 v19.7.0 选定的 provider/auth/edit/web/tool/ACP/session 修复，不引入上游 Git 历史。
 
+## [1.5.30] - 2026-12-14
+
 ### Zeta 1.5.30
 
 - 会话现在有不可变的 canonical id：压缩或争用文件产生的新 segment 共用同一会话；恢复、attach、列表和历史 id alias 都解析到当前文件（ADR-0142）。
@@ -24,7 +40,9 @@
 - Computer use 默认仍走内置跨平台后端；启用后模型会询问一次是否改用可选的 DeepSeek Harness CUA（`dsh --profile cua-mcp`）或上游 Cua Driver MCP（`cua-driver mcp`），不会自动安装或切换。
 - 模型目录识别 DeepSeek V4.1 Flash 1214 的带日期 checkpoint（Factory Droid、Cline Pass、Cursor、OpenCode Go、CommandCode）；DeepSeek 第一方 API 继续使用 `deepseek-flash`，不伪造官方日期 id。
 
-### Zeta 1.5.31（Unreleased）
+## [1.5.31] - 2026-12-15
+
+### Zeta 1.5.31
 
 - Team 增加独立 Leader room：同一 Team 下 3–5 个 Team-mode main 自动进入，也可显式 `team room-sync --leader`；worker 不在其中。Leader 消息带 `@` 只发给被点到的人，不带 `@` 发给房内所有 main；不做层级、不自动决策，也不作为 IM 目标。
 - Team Hub 增加 `l` 进入 Leader room；standalone 下从房间/worker 卡片 `Enter` 打开同进程 worker 直接对话，`Esc` 返回同一 Hub 位置。attach 模式仍由 backend 拥有 worker，使用 Agent Hub 观察。

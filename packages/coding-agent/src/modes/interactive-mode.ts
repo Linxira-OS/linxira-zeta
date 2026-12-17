@@ -1151,7 +1151,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		const text = `Your last run failed${why ? `: ${why}` : ""}. Run your assignment again from the start.`;
 		AgentLifecycleManager.global()
 			.ensureLive(id)
-			.then(handle => handle.prompt(text))
+			.then(handle => handle.prompt(text, { attribution: "agent" }))
 			.catch((error: unknown) => this.showError(error instanceof Error ? error.message : String(error)));
 	}
 
@@ -1168,7 +1168,9 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 		const fence = markdownFenceFor(command);
 		const text = `Re-run background job ${id} in the background, unchanged (it failed):\n${fence}sh\n${command}\n${fence}`;
-		const send = this.session.isStreaming ? this.session.followUp(text) : this.session.prompt(text);
+		const send = this.session.isStreaming
+			? this.session.followUp(text, undefined, { attribution: "agent" })
+			: this.session.prompt(text, { attribution: "agent" });
 		Promise.resolve(send).catch((error: unknown) =>
 			this.showError(error instanceof Error ? error.message : String(error)),
 		);
@@ -1950,8 +1952,8 @@ export class InteractiveMode implements InteractiveModeContext {
 			const storage = this.historyStorage;
 			composer.setHistory(
 				storage.getRecent(100).map(entry => entry.prompt),
-				text => {
-					storage.add(text, getProjectDir()).catch(error => {
+				(text, kind) => {
+					storage.add(text, getProjectDir(), undefined, kind).catch(error => {
 						logger.error("HistoryStorage add failed", { error: String(error) });
 					});
 				},
@@ -3763,6 +3765,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			display?: boolean;
 			streamingBehavior?: "steer" | "followUp";
 			followUps?: string[];
+			promptOrigin?: "command";
 		},
 		options?: { preserveDraft?: boolean; clearEditor?: boolean },
 	): SubmittedUserInput {
@@ -3775,6 +3778,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			display: input.display,
 			streamingBehavior: input.streamingBehavior,
 			followUps: input.followUps,
+			promptOrigin: input.promptOrigin,
 			cancelled: false,
 			started: false,
 		};

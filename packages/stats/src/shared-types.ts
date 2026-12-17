@@ -343,7 +343,7 @@ export interface ModelSideDashboardStats {
 export interface FrustrationCounts {
 	/** User messages with non-empty prose. */
 	messages: number;
-	/** Messages whose prose has a cached judge verdict; the rest use regex fallback. */
+	/** Messages whose prose has a cached frustration verdict; the rest use regex fallback. */
 	judged: number;
 	/**
 	 * Unjudged messages whose prose is written in a script no lexicon covers
@@ -358,6 +358,20 @@ export interface FrustrationCounts {
 	atAssistant: number;
 	/** Aimed at the assistant and hostile/angry. Subset of `atAssistant`. */
 	angry: number;
+	/** Messages carrying judge-assigned prompt-quality dimensions. */
+	qualityJudged: number;
+	/** Mean overall prompt-quality level (0–3) across `qualityJudged`; null until judged. */
+	qualityMean: number | null;
+	/** Mean goal-clarity level (0–3); null until judged. */
+	qualityGoalMean: number | null;
+	/** Mean context level (0–3); null until judged. */
+	qualityContextMean: number | null;
+	/** Mean constraint-clarity level (0–3); null until judged. */
+	qualityConstraintsMean: number | null;
+	/** Mean verifiability level (0–3); null until judged. */
+	qualityVerifiabilityMean: number | null;
+	/** Mean actionability level (0–3); null until judged. */
+	qualityActionMean: number | null;
 }
 
 /**

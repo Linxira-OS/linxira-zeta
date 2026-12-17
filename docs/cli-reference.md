@@ -150,14 +150,15 @@ See [providers](./providers.md) and [models](./models.md) for model resolution.
 | `--prewalk-into <id-or-role>`   | Arm prewalk with this target instead of the `smol` role.                                                                                                                                                                                                                                                                                                              |
 | `--plan-yolo`                   | Start in read-only plan mode, auto-approve the model's plan proposal, then switch to the execution target to implement it.                                                                                                                                                                                                                                            |
 | `--plan-yolo-into <id-or-role>` | Target model for plan-yolo execution (default the `smol` role); requires `--plan-yolo`.                                                                                                                                                                                                                                                                               |
-| `--goal <objective>`            | Start a fresh interactive session in goal mode and begin working on the objective, without typing `/goal`. Requires `goal.enabled`; interactive only. Bypasses `autoResume`, and is rejected with a positional prompt, `@file` or stdin input, `--resume`/`--continue`/`--fork`/imports, `--plan-yolo`, `--no-tools`, or startup plan mode (`plan.defaultOnStartup`). |
+| `--goal <objective>`            | Start a fresh interactive session in goal mode and begin working on the objective, without typing `/goal`. Requires `goal.enabled`; interactive only. Bypasses `autoResume`, and is rejected with a positional prompt, `@file` or stdin input, `--resume`/`--continue`/`--fork`/imports, `--plan-yolo`, `--no-tools`, `--safe-mode`, or startup plan mode (`plan.defaultOnStartup`). |
 
 #### Tools, approvals, and runtime
 
 | Flag                       | Description                                                                                                                                                                                          |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--tools <a,b,c>`          | Comma-separated list of tools to enable (default: tools enabled in settings; a tool whose setting is off stays off).                                                                                 |
+| `--tools <a,b,c>`          | Comma-separated list of tools to enable (default: tools enabled in settings; a tool whose setting is off stays off, a built-in outside `tools.profile` or named in `tools.disabled` stays off).                                                                                 |
 | `--no-tools`               | Restrict the session to the built-in tools named in `--tools` (none without it). Nothing else is loaded: no MCP servers, LSP, extensions (including extension-registered providers and hooks), custom tools, memory backend, auto-learn, Auto-QA or IRC. Subagents inherit the restriction. Goal and plan mode are unavailable. Cannot be combined with `--extension`, `--hook` or `--trusted-extension`. |
+| `--safe-mode`              | Start a core-only session with the four Pi-style built-in tools (`read`, `write`, `edit`, `bash`) by default; `--tools` may replace that list with other built-in tools. Loads no plugins/extensions/hooks/MCP/LSP/custom tools or commands/memory/auto-learn/Auto-QA/IRC, and skips skills, rules and context files. Supports `--resume`/`--continue`; goal and plan mode are unavailable. Cannot be combined with `--extension`, `-e`, `--hook`, `--trusted-extension` or `--plugin-dir`. |
 | `--no-lsp`                 | Disable LSP tools, formatting, and diagnostics.                                                                                                                                                      |
 | `--no-pty`                 | Disable PTY-based interactive bash execution.                                                                                                                                                        |
 | `--approval-mode <mode>`   | Override `tools.approvalMode` for this session (`always-ask`, `always-ask-cached`, `write`, or `yolo`). See [approval mode](./approval-mode.md).                                                     |
@@ -208,6 +209,39 @@ See [providers](./providers.md) and [models](./models.md) for model resolution.
 | ----------------- | --------------------------------------------- |
 | `--help`, `-h`    | Show help for `omp` or a subcommand and exit. |
 | `--version`, `-v` | Print the installed version and exit.         |
+
+### Safe mode
+
+`--safe-mode` starts a core-only session for isolating extension, plugin, MCP,
+or other startup conflicts:
+
+```sh
+zetacode --safe-mode                  # read, write, edit, bash
+zetacode --safe-mode --tools read,bash
+zetacode --safe-mode --resume <id>    # keep the session history
+```
+
+- The default tool surface is exactly the four Pi-style built-ins `read`,
+  `write`, `edit`, and `bash` (`super-minimal`). `--tools` may replace that
+  list with other built-in tools; extension, custom, and MCP tools are never
+  admitted.
+- Safe mode uses the restricted-session startup path: no plugins, extensions,
+  hooks, MCP servers, LSP, custom tools or commands, memory backend,
+  auto-learn, Auto-QA, or IRC; skills, rules, and context files are also
+  skipped. Subagents inherit the restriction.
+- Goal and plan mode are unavailable in the session, and `--goal` cannot be
+  combined with `--safe-mode`. `--extension`, `-e`, `--hook`,
+  `--trusted-extension`, and `--plugin-dir` are rejected. `--resume` and
+  `--continue` remain available.
+- Safe mode is a launch-time policy, not a live toggle. A live session whose
+  plugins or MCP servers have already started cannot become safe without a
+  relaunch.
+- Unlike `tools.profile` (which limits built-in tools while still loading
+  extensions, MCP, hooks, skills, rules, and context files), safe mode skips
+  those startup subsystems entirely. Unlike `--no-tools` (which exposes none
+  of its named tools unless `--tools` is given), safe mode defaults to the
+  four core tools. See [settings](./settings.md#tools-and-approvals) for
+  `tools.profile` and `tools.disabled`.
 
 ### Headless / print mode
 
@@ -329,7 +363,7 @@ Run `zetacode <command> --help` for each command's own flags and examples.
 | `render`                    | Draw a session's entire thread through the production transcript pipeline (with repaint timing).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |                                                                                                                                                      |
 | `skill`, `skills`           | Install, search, publish, and manage skills on skills.zeta.sh.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | [skills](./skills.md)                                                                                                                                |
 | `ssh`                       | Manage SSH host configurations.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |                                                                                                                                                      |
-| `stats`                     | View usage statistics.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |                                                                                                                                                      |
+| `stats`                     | View usage statistics: open the local dashboard, or print `--summary` / `--json`. See [stats](./stats.md).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |                                                                                                                                                      |
 | `stream`                    | Broadcast local OMP session screens and chat to a public live channel.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |                                                                                                                                                      |
 | `update`                    | Check for and install updates; `--canary`/`--stable` switch release channels.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |                                                                                                                                                      |
 | `usage`                     | Show provider usage limits for every authenticated account, flagging saved resets close to expiry; `usage clients` breaks token burn down per client (with `--days`), `usage invalidate` drops cached reports, `usage accounts` lists each OAuth account's provider and identity key (the key `task.agentAccountPools` and broker account pools take; no tokens, `--json` supported), and `usage reset` lists each Codex and Claude account's saved rate-limit resets by `<provider>/<credential id>` (`--json`, `--redact`) and `usage reset <provider>/<credential id>` spends one, also from an auth-broker client. | [Task agent discovery](./task-agent-discovery.md#model-and-structured-output-precedence), [saved resets](./settings.md#saved-reset-auto-consumption) |

@@ -229,4 +229,25 @@ describe("computeUserMessageMetrics", () => {
 		expect(m.blame).toBe(1);
 		expect(m.repetition).toBeGreaterThanOrEqual(2); // `i told you` + `still doesnt`
 	});
+
+	describe("Chinese and voice-transcribed text", () => {
+		it("scores Chinese profanity and anguish without relying on spaces or punctuation", () => {
+			const m = computeUserMessageMetrics("???去死吧我卧槽");
+			expect(m.profanity).toBe(2);
+			expect(m.unsupportedScript).toBe(0);
+			expect(computeUserMessageMetrics("服了离谱").anguish).toBe(2);
+		});
+
+		it("scores Chinese corrections, blame, repetition, and emphasis", () => {
+			expect(computeUserMessageMetrics("不对，你怎么又这样").negation).toBe(1);
+			expect(computeUserMessageMetrics("你怎么又搞错了").blame).toBe(1);
+			expect(computeUserMessageMetrics("还是不行，又错了").repetition).toBeGreaterThanOrEqual(2);
+			expect(computeUserMessageMetrics("不不不！？").emphasis).toBeGreaterThan(0);
+		});
+
+		it("keeps supported Chinese prose out of the unscored bucket", () => {
+			expect(computeUserMessageMetrics("请把这个问题修好").unsupportedScript).toBe(0);
+			expect(computeUserMessageMetrics("Please fix this").unsupportedScript).toBe(0);
+		});
+	});
 });

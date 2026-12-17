@@ -29,7 +29,7 @@ The `archive` object exists in JavaScript and Python Eval; it is not a standalon
 - Filters see whole texts; returned `calls` records cut a result over 1,000 characters to its first and last 500, and an argument string over 4,000 to its first and last 2,000. `messages` returns records whole.
 - Query matching (`search`, `prompts`): every whitespace-separated word must start a word of the same text, case- and accent-insensitive (`arch` finds `Archive`; `chiv` does not); punctuation inside a word also matches other punctuation or a space (`git-commit` finds `git commit`), but its parts must stay adjacent (`a/b` does not find `alpha and beta`).
 - Python: same names, keyword options: `await archive.sessions(project="*", limit=50)`.
-- Prompt history holds prompts typed into the interactive editor, one row per unique prompt tagged with its latest submission's project and session; subagent tasks and SDK/RPC prompts are absent.
+- Prompt history holds free-form prompts typed into the interactive editor, one row per unique prompt tagged with its latest submission's project and session; subagent tasks, SDK/RPC prompts, and locally executed slash commands or shell/Python cells are absent (commands stay in prompt recall but are stored under a separate history kind).
 - Recaps are short summaries written when an interactive session goes idle; many sessions have none.
 - Older work? You SHOULD `search` instead of paging through `sessions`.
 - A `search` listing ending in "Transcript index is still catching up" may miss messages of recent sessions; search again shortly.

@@ -8,7 +8,7 @@ import { buildDocsIndexPayload } from "./generate-docs-index";
 import { buildOfficialSkillsPayload } from "./generate-official-skills-payload";
 import { createJsonParsePlugin } from "./json-parse-plugin";
 import { createLegacyPiVirtualModulePlugin } from "./legacy-pi-virtual-module";
-import { buildOfficialCatalogPayload, writeOfficialPluginsBundle } from "./official-plugins";
+import { buildBuiltinCatalogPayload, buildBuiltinSourcesPayload, writeBuiltinPluginsBundle } from "./builtin-plugins";
 import { assertExpectedBuildCommit, resolveBuildCommit } from "./build-commit";
 
 const packageDir = path.join(import.meta.dir, "..");
@@ -94,6 +94,9 @@ function isOwnedBundleEntry(entry: string): boolean {
 		entry === "cli.js" ||
 		entry === "cli-standalone.js" ||
 		entry === "docs-index.generated.txt" ||
+		entry === "builtin-plugins" ||
+		entry === "builtin-plugins.generated.json" ||
+		// Retired pre-rename entries, pruned from an existing dist on the next build.
 		entry === "official-plugins" ||
 		entry === "official-plugins.generated.json" ||
 		entry.endsWith(".node") ||
@@ -254,7 +257,7 @@ async function promoteStagedBundleLocked(
 			// A running bundle from an older build may still read this sidecar.
 			if (now - mtimeMs <= sidecarGrace) continue;
 		}
-		// `official-plugins` is a directory; without `recursive` a second pack in
+		// `builtin-plugins` is a directory; without `recursive` a second pack in
 		// the same workspace dies with EISDIR.
 		await fs.rm(target, { recursive: true, force: true });
 	}
@@ -288,7 +291,8 @@ export async function bundleDist(outDir: string = defaultOutDir): Promise<void> 
 		// build-time embed) can still resolve zeta:// docs (see src/internal-urls/docs-index.ts).
 		try {
 			const docsPayload = await buildDocsIndexPayload();
-			const officialCatalog = buildOfficialCatalogPayload();
+			const builtinCatalog = buildBuiltinCatalogPayload();
+			const builtinSources = buildBuiltinSourcesPayload();
 			// Build in-process: the docs embed payload is far larger than Linux's
 			// 128KiB per-argv-string cap, so it can never be passed as a CLI
 			// `--define` (posix_spawn fails with E2BIG).
@@ -309,7 +313,8 @@ export async function bundleDist(outDir: string = defaultOutDir): Promise<void> 
 					"process.env.ZETA_OFFICIAL_SKILLS_EMBED": JSON.stringify(
 						JSON.stringify((await buildOfficialSkillsPayload()).files),
 					),
-					"process.env.ZETA_OFFICIAL_PLUGINS_EMBED": JSON.stringify(officialCatalog.payload),
+					"process.env.ZETA_BUILTIN_PLUGINS_EMBED": JSON.stringify(builtinCatalog.payload),
+					"process.env.ZETA_BUILTIN_PLUGINS_SOURCES_EMBED": JSON.stringify(builtinSources.payload),
 				},
 				minify: {
 					whitespace: true,
@@ -325,10 +330,10 @@ export async function bundleDist(outDir: string = defaultOutDir): Promise<void> 
 			await ensureShebang(stagedCliPath);
 			await ensureShebang(stagedStandalonePath);
 			await Bun.write(path.join(stagingDir, "docs-index.generated.txt"), docsPayload.payload);
-			// The official plugin sources ship inside the package so an npm install can
-			// materialize the built-in catalog offline; the define above is what a
+			// The built-in plugin sources ship inside the package so an npm install can
+			// materialize the built-in catalog offline; the defines above are what a
 			// build without this directory still reads.
-			await writeOfficialPluginsBundle(stagingDir);
+			await writeBuiltinPluginsBundle(stagingDir);
 		} finally {
 			await runCommand(["bun", "--cwd=../stats", "run", "gen:stats:reset"]);
 		}

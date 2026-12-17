@@ -75,7 +75,10 @@ import { FindTool, isFindEnabled } from "./jfind";
 import { LearnTool } from "./learn";
 import { ManageAgentTool } from "./manage-agent";
 import { ManageSkillTool } from "./manage-skill";
+import { PluginInspectTool } from "./plugin-inspect";
+import { PluginManagerTool } from "./plugin-manager";
 import { LocalRoomForwardTool, LocalRoomPostTool, LocalRoomReadTool, LocalRoomReplyTool } from "./local-rooms";
+import type { DevPluginRuntime } from "../extensibility/plugins/dev";
 import { ImControlTool } from "./im-control";
 import { MemoryEditTool } from "./memory-edit";
 import { MemoryRecallTool } from "./memory-recall";
@@ -117,7 +120,7 @@ import {
 	cfgWebSearchEnabled,
 } from "./settings";
 import { cfgAutolearnEnabled } from "../autolearn/settings";
-import { isToolDisabledBySettings } from "./tool-policy";
+import { isBuiltinAllowedByToolProfile, isToolDisabledBySettings } from "./tool-policy";
 import { cfgBashEnabled } from "../exec/settings";
 import { cfgEditMode } from "../edit/settings";
 import { cfgCompactionExperimentalContextManagement } from "../session/context-settings";
@@ -208,7 +211,7 @@ export interface ToolSession {
 	setThinkToolEnabled?: (enabled: boolean) => void;
 	/** Analysis-MCP shadow reasons. */
 	getAnalysisMcpShadowReasons?: () => readonly string[];
-	devPlugins?: () => any;
+	devPlugins?: () => DevPluginRuntime;
 	consumePlanModeConsent?: () => boolean;
 	enterMode?: (...args: any[]) => any;
 	exitMode?: (...args: any[]) => any;
@@ -677,6 +680,8 @@ export const BUILTIN_TOOLS: Record<BuiltinToolName, ToolFactory> = {
 	learn: LearnTool.createIf,
 	manage_skill: ManageSkillTool.createIf,
 	manage_agent: ManageAgentTool.createIf,
+	plugin_manager: PluginManagerTool.createIf,
+	plugin_inspect: PluginInspectTool.createIf,
 	local_room_read: s => new LocalRoomReadTool(s),
 	local_room_post: s => new LocalRoomPostTool(s),
 	local_room_reply: s => new LocalRoomReplyTool(s),
@@ -864,6 +869,9 @@ async function buildBuiltinToolPlan(
 	}
 	const editDisabled = cfgEditMode.get(session.settings) === "none";
 	const isToolAllowed = (name: string) => {
+		// The exposure tier constrains built-ins (plus absolute tools.disabled);
+		// hidden/internal and non-built-in tools pass through.
+		if (!isBuiltinAllowedByToolProfile(name, session.settings)) return false;
 		// Never in the default set. Explicitly activatable while goal.enabled and
 		// no goal record exists yet — /guided-goal enables it so the agent can
 		// finish the interview with `goal create`, which turns goal mode on. Once
@@ -945,6 +953,7 @@ async function buildBuiltinToolPlan(
 		if (name === "tracking_update") return cfgTrackingEnabled.get(session.settings);
 		if (name.startsWith("local_room_")) return true;
 		if (name === "im_control") return session.imControl !== undefined;
+		if (name === "plugin_manager" || name === "plugin_inspect") return (session.taskDepth ?? 0) === 0;
 		if (name === "task") return canUseTaskTool(session);
 		return true;
 	};

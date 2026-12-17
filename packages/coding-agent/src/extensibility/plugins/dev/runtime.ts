@@ -36,12 +36,13 @@ export interface DevPluginHost {
 	 * before a reload's replacement tools are added. Serialized by the host.
 	 */
 	uninstallTools(names: readonly string[]): Promise<void>;
-	/**
-	 * Whether a tool name already exists in the live session registry, built-in
+	/** Whether a tool name already exists in the live session registry, built-in
 	 * or extension-owned. Registration would overwrite it and removal cannot
 	 * restore a built-in, so a dev plugin never joins with a live name.
 	 */
 	hasTool(name: string): boolean;
+	/** Notify command pickers (TUI/RPC/ACP) that extension slash commands changed. */
+	onCommandsChanged?(): void;
 }
 
 export interface DevPluginRuntimeOptions {
@@ -147,6 +148,7 @@ export class DevPluginRuntime {
 		const record = this.#record(name, validation, extensions);
 		this.#loaded.set(name, record);
 		await this.#installHooks();
+		this.#options.host.onCommandsChanged?.();
 		return { plugin: record, validation, warnings: validation.warnings };
 	}
 
@@ -185,6 +187,7 @@ export class DevPluginRuntime {
 		await runner.addExtensions(extensions);
 		const record = this.#record(name, validation, extensions);
 		this.#loaded.set(name, record);
+		this.#options.host.onCommandsChanged?.();
 		return { plugin: record, validation, warnings: validation.warnings };
 	}
 
@@ -219,6 +222,7 @@ export class DevPluginRuntime {
 			this.#loaded.delete(name);
 		}
 		removeTreeSafely(root, this.sessionRoot);
+		this.#options.host.onCommandsChanged?.();
 	}
 
 	/**

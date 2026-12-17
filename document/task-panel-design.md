@@ -1,8 +1,8 @@
 # The multi-repository task panel — design
 
 Status: accepted design, implementation not started (the activation gate in §9
-ships first). Audience: the implementer of the `task-panel` official plugin and
-the workbench page that draws it.
+ships first). Audience: the implementer of the distributable `task-panel`
+plugin and the workbench page that draws it.
 
 Related documents:
 
@@ -14,8 +14,9 @@ Related documents:
 - [`document/architecture-layers.md`](./architecture-layers.md) — why a
   declarative panel is rendered by the native host, not by a webview or HTTP.
 
-Every open question from the roadmap entry (2026-10-19, "任务面板 = 官方插件")
-is closed below with a choice. Nothing in this document is "to be decided".
+Every open question from the roadmap entry (2026-10-19, the multi-repository
+task panel) is closed below with a choice. Nothing in this document is "to be
+decided".
 
 ## 1. The problem, in one paragraph
 
@@ -23,7 +24,7 @@ The workbench needs one place where a user and several agents can see the work
 that spans **more than one repository** — what is pending, what is claimed, what
 is blocked, what is done — without pretending that the user's personal board is
 a multi-agent queue and without losing tasks when a session ends. The task panel
-is that place. It is an official plugin: a tool the model can call, plus
+is that place. It is a distributable plugin: a tool the model can call, plus
 declarative panels the workbench draws natively.
 
 ## 2. Three layers that stay three layers
@@ -529,7 +530,8 @@ workbench page. Tests are named after the scenario.
 
 1. **Gate** (this change): `activation.ts`, the three enforcement points, the
    activation tests, and the docs row for `PI_FORCE_PLUGIN_PANELS`.
-2. **Plugin package** `plugins/official/task-panel/`:
+2. **Plugin package** `plugins/examples/task-panel/` (if later bundled; otherwise
+   install from a market/local link):
    - `package.json` with the `zeta` manifest (`extensions: ["./index.ts"]`,
      locales).
    - `plugin.json` id `task-panel` with three panels:

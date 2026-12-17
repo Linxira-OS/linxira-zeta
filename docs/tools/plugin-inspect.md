@@ -12,15 +12,15 @@
 
 ## Registration / Visibility
 
-- Built-in name `plugin_inspect`; `strict = true`, read approval.
-- **Main agent only.** `resolveBuiltinToolPlan`'s `isToolAllowed` returns `false` when `session.taskDepth > 0` even for an explicit request, and `execute` re-checks `taskDepth` and throws `ToolError`.
+- Built-in name `plugin_inspect`; registered in `BUILTIN_TOOLS` and exposed by the default `full` tool profile. `strict = true`, `loadMode` defaults to `discoverable`; read approval.
+- **Main agent only.** `resolveBuiltinToolPlan` excludes it when `session.taskDepth > 0`, and `execute` re-checks `taskDepth`.
 - Read-only: it never imports a plugin module, runs a plugin tool, or hot-reloads the session. Folder statistics and `package.json` reads are the only side effects of inspection.
 
 ## Inputs
 
 | Field  | Type     | Required | Description |
 | ------ | -------- | -------: | ----------- |
-| `name` | `string` |      Yes | Installed plugin package name, as shown by `plugin_manager action: "list"`. |
+| `name` | `string` |      Yes | Installed plugin name/package as shown by `plugin_manager action: "list"`; built-in entries use `name@builtin`, e.g. `example-panel@builtin`. |
 | `path` | `string` |       No | Plugin directory (absolute, or relative to the session cwd) for a package outside the normal lookup roots. |
 
 ## Outputs

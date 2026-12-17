@@ -2,7 +2,7 @@
 //!
 //! Why these assertions: the payload of the `@linxiraos/editor` platform
 //! leaves is spawned by other programs (git, crontab, visudo, and the
-//! pi-messenger `/editor` command) and must stay *an editor* — the
+//! other integrations) and must stay *an editor* — the
 //! `file[:line[:col]]` positional protocol, a blocking run with no detached
 //! or headless sibling to reach, and loud failures before the UI takes the
 //! terminal. The UI itself needs a terminal, so what is asserted here is

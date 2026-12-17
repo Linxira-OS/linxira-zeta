@@ -81,7 +81,7 @@ import {
 	toolCommandHostAvailable,
 } from "../tools/tool-commands";
 import { cfgBoardEnabled } from "../tools/settings";
-import { isToolDisabledBySettings } from "../tools/tool-policy";
+import { isBuiltinAllowedByToolProfile, isToolDisabledBySettings } from "../tools/tool-policy";
 import { isMountableUnderXdev, listXdevTools, type XdevState } from "../tools/xdev";
 import type { EditModeSetting } from "../edit/settings";
 import { resolveEditMode } from "../utils/edit-mode";
@@ -1240,13 +1240,13 @@ export class SessionTools {
 	/**
 	 * Activates one already registered tool, registering the project `board`
 	 * on demand. Shared by `xd://enable` and explicit runtime requests; a
-	 * `tools.disabled` name stays refused.
+	 * `tools.disabled` name, or a built-in outside `tools.profile`, stays refused.
 	 */
 	enableToolByName(rawName: string): Promise<{ enabled: boolean; reason?: string }> {
 		return this.runToolRegistryMutation(async () => {
 			const name = normalizeToolName(rawName);
-			if (isToolDisabledBySettings(name, this.#host.settings)) {
-				return { enabled: false, reason: `${name} is disabled by tools.disabled` };
+			if (!isBuiltinAllowedByToolProfile(name, this.#host.settings)) {
+				return { enabled: false, reason: `${name} is disabled by tools.profile or tools.disabled` };
 			}
 			if (!this.#toolRegistry.has(name)) {
 				if (name !== "board" || !this.#ensureBoardRegistered) {

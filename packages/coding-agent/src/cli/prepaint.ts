@@ -29,6 +29,7 @@ const PREPAINT_SAFE_FLAGS: Record<string, true> = {
 	"--no-rules": true,
 	"--no-context-files": true,
 	"--no-tools": true,
+	"--safe-mode": true,
 	"--no-judge": true,
 	"--no-spotlight": true,
 	"--offline": true,

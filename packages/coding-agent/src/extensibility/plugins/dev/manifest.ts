@@ -295,10 +295,14 @@ function scaffoldIndex(name: string, toolName: string): string {
 /**
  * Agent-authored development plugin "${name}".
  *
- * The tool is read-only so the lifecycle can be exercised without giving the
- * session a new mutation path. Add commands or started/ended handlers the same
- * way; the session reloads this module at the end of a turn when the files
- * change.
+ * This is a live self-extension starter: edit it to add real tools, slash
+ * commands, hooks, or skills for the user's workflow. Call plugin_manager
+ * reload (or wait for the end-of-turn reload) after editing; the session keeps
+ * the previous registration live if the new module fails to load.
+ *
+ * The generated tool is read-only so the starter does not widen the session's
+ * mutation permissions. The generated slash command shows how to register a
+ * user- and agent-invokable command; rename it and implement its handler.
  */
 export default function ${camelCase(name)}(pi: ExtensionAPI): void {
 	const Type = pi.typebox.Type;
@@ -310,6 +314,13 @@ export default function ${camelCase(name)}(pi: ExtensionAPI): void {
 		parameters: Type.Object({}),
 		async execute() {
 			return { content: [{ type: "text" as const, text: "${name} dev plugin is loaded." }] };
+		},
+	});
+	pi.registerCommand("${name}", {
+		description: "Run the ${name} development command",
+		handler: async (args, ctx) => {
+			const suffix = args ? " " + args : "";
+			ctx.ui.notify("/${name}" + suffix + ": ${name} dev plugin is loaded.");
 		},
 	});
 }

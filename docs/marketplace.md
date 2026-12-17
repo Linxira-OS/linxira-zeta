@@ -11,20 +11,20 @@ The marketplace system lets you discover, install, and manage plugins from Git, 
 
 In the TUI, `/marketplace` with no arguments opens the interactive plugin browser. In ACP/RPC command handling, `/marketplace` lists configured marketplaces; use `/marketplace discover` to browse.
 
-## The built-in `official` catalog
+## The built-in `builtin` catalog
 
-`zetacode plugin marketplace` always lists `official` — a catalog compiled into the product from the manifests of the official plugins bundled with it (`plugin.json` with `"distribution": "bundled"`). Discovery therefore works on a fresh install with no marketplace added and no network access:
+`zetacode plugin marketplace` lists `builtin` when the build ships bundled plugins — a catalog compiled into the product from the manifests of plugins bundled with it (`plugin.json` with `"distribution": "bundled"`). Discovery therefore works on a fresh install with no marketplace added and no network access:
 
 ```
 $ zetacode plugin marketplace
 Marketplaces:
 
-  official  builtin:official  (built-in)
+  builtin  builtin:builtin  (built-in)
 ```
 
-Its plugin ids read `name@official`, and the plugin sources ship inside the coding-agent package (`dist/official-plugins/`), so an install from this catalog copies from disk instead of cloning. Official plugins are installed by default and **disabled**: `plugin list` shows `⦸ pi-messenger@official (1.4.7)`, `plugin discover` reports `installed, disabled`, and `zetacode plugin enable pi-messenger` turns exactly that entry on. A build that ships only the manifest snapshot (a standalone binary) still lists the catalog but carries no sources; installing there reports that the sources are not bundled and names the npm package instead.
+Its plugin ids read `name@builtin`, and the plugin sources ship inside the coding-agent package (`dist/builtin-plugins/`) and are embedded in compiled `zetacode` binaries used by Terminal releases, so an install from this catalog copies from disk instead of cloning. Built-in plugins are seeded installed by default and **disabled**: `plugin list` shows `⦸ example-panel@builtin (1.0.0)`, and `zetacode plugin enable example-panel` turns exactly that entry on. The bundled `example-panel` is the self-evolution example an agent can inspect and adapt to add tools, slash commands, panels, or pages for the user's workflow.
 
-`official` is reserved: `plugin marketplace add` refuses a catalog that calls itself `official`, `plugin marketplace update official` is a no-op (the catalog is the shipped manifests), and `plugin marketplace remove official` is rejected. Community marketplaces added with `plugin marketplace add <source>` are unaffected and list after the built-in one.
+`builtin` is reserved: `plugin marketplace add` refuses a catalog that calls itself `builtin`, `plugin marketplace update builtin` is a no-op (the catalog is the shipped manifests), and `plugin marketplace remove builtin` is rejected. Community marketplaces added with `plugin marketplace add <source>` are unaffected and list after the built-in one.
 
 
 ## Concepts
@@ -253,10 +253,10 @@ Invalid catalog JSON or invalid required top-level fields reject the catalog. An
 
 ```
 ~/.zeta/
-  marketplaces.json              # Registry of added marketplaces (`official` is built in, never listed here)
+  marketplaces.json              # Registry of added marketplaces (`builtin` is built in, never listed here)
   plugins/
     installed_plugins.json       # User-scoped marketplace plugins (version: 2)
-    .official-plugins-seeded.json # Official plugin ids the built-in catalog already installed
+    .builtin-plugins-seeded.json  # Built-in plugin ids the catalog already installed
     zeta-plugins.lock.json        # Runtime enable/feature state and plugin settings
     node_modules/<package>        # Symlink to the cached plugin
     cache/

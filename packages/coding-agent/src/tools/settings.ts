@@ -1478,6 +1478,8 @@ export const cfgSessionToolGates = combine({
 	generateImage: cfgGenerateImageEnabled,
 	speechgen: cfgSpeechgenEnabled,
 	toolCommands: cfgToolsCommands,
+	profile: cfgToolsProfile,
+	disabled: cfgToolsDisabled,
 });
 
 /**

@@ -29,8 +29,7 @@ is not part of the user-visible command surface (`zetawork` / `zetacode` /
 
 | Consumer | How it resolves the payload |
 |---|---|
-| `plugins/official/pi-messenger` (`/editor`) | `editor-binary.ts` — `require.resolve("@linxiraos/editor-<platform>-<arch>/bin/…")`, auto-installing this package when missing |
-| other integrations | `node_modules/@linxiraos/editor/launcher.js` (`node launcher.js FILE[:line[:col]]`), or `require("@linxiraos/editor/launcher.js").resolveEditor()` |
+| integrations | `node_modules/@linxiraos/editor/launcher.js` (`node launcher.js FILE[:line[:col]]`), or `require("@linxiraos/editor/launcher.js").resolveEditor()` |
 
 The platform leaf that matches your system (`@linxiraos/editor-windows-x64`,
 `@linxiraos/editor-linux-x64`) carries the executable in its `bin/`

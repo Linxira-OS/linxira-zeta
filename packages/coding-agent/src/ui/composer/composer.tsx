@@ -69,6 +69,7 @@ import {
 	subsequenceMatch,
 } from "../../autocomplete/tokens";
 import { getKeybindings } from "../../config/keybindings/keybindings";
+import { classifyHistoryKind, type HistoryKind } from "../../session/history-kind";
 import { thinkingDotToken } from "../../modes/view-model/overlays/model-browser";
 import { AUTO_THINKING } from "../../thinking/levels";
 import { fileUriForTerminal } from "../../utils/file-links";
@@ -389,7 +390,7 @@ export class Composer {
 	#vimBrowse: { at: number } | null = null;
 	/** Edits made to entries `k` recalled, by index, kept (as zsh keeps them) until the prompt is sent. */
 	readonly #vimEdits = new Map<number, string>();
-	#persistHistory: ((text: string) => void) | undefined;
+	#persistHistory: ((text: string, kind: HistoryKind) => void) | undefined;
 	/** The last submission handed to the app's {@link onSubmit}: its recall entry waits for {@link addToHistory}. */
 	#submitted: { readonly entry: HistoryEntry; readonly sent: string } | undefined;
 	#linkResolver: ImageLinkResolver | undefined;
@@ -1266,7 +1267,7 @@ export class Composer {
 	 * Replace the recall history with `entries` (newest first) and persist every later prompt
 	 * through `persist` (the prompt history store).
 	 */
-	setHistory(entries: readonly string[], persist?: (text: string) => void): void {
+	setHistory(entries: readonly string[], persist?: (text: string, kind: HistoryKind) => void): void {
 		this.#entries.length = 0;
 		this.#entries.push(...entries.slice(0, HISTORY_LIMIT).map(text => ({ text })));
 		this.#historyIndex = -1;
@@ -1277,10 +1278,10 @@ export class Composer {
 	 * Remember a prompt for Up/Down recall (and in the history store). The text of the last
 	 * submission the app received recalls as that draft, chips and attachments included.
 	 */
-	addToHistory(text: string): void {
+	addToHistory(text: string, kind: HistoryKind = classifyHistoryKind(text)): void {
 		const trimmed = text.trim();
 		if (trimmed === "") return;
-		this.#persistHistory?.(trimmed);
+		this.#persistHistory?.(trimmed, kind);
 		const submitted = this.#submitted;
 		if (submitted && submitted.sent.trim() === trimmed) {
 			this.#submitted = undefined;
@@ -2119,7 +2120,7 @@ export class Composer {
 		// The app's handler records what it accepted (`addToHistory`); without one the draft is recorded here.
 		if (this.onSubmit) this.#submitted = { entry, sent: text };
 		else {
-			this.#persistHistory?.(text.trim());
+			this.#persistHistory?.(text.trim(), classifyHistoryKind(text));
 			this.#remember(entry);
 		}
 		// The handler takes the draft's images (and compacts them against the text's markers).

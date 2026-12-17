@@ -189,7 +189,7 @@ Publication requires the verified source CI run and the standard scope and artif
   (runners already force Node 24). Local dev npm should be at or above the same
   floor (current: 12.2.0). On npmjs.com, bind each package to the repository
   `Linxira-OS/linxira-zeta` and the workflow that executes `npm publish`.
-  Workspace packages, native leaves and the official plugin use `ci.yml`.
+  Workspace packages and native leaves use `ci.yml`.
   The zetaide release workflow dispatches `editor-publish.yml` and
   `ide-publish.yml` for their npm groups. Run
   `bun scripts/setup-npm-trust.ts --dry-run` for the package-to-workflow mapping.
@@ -200,8 +200,7 @@ Publication requires the verified source CI run and the standard scope and artif
   safely. Every publish goes through trusted publishing (GitHub OIDC,
   `id-token: write`).
 - **Trusted publishing is a two-step handshake, per package.** Adding the entry
-  in the npm UI leaves it `Pending validation` with a deadline (v1.3.0:
-  `@linxiraos/pi-messenger`, window to 2026-10-21 03:11 UTC); the entry must be
+  in the npm UI leaves it `Pending validation` with a deadline; the entry must be
   exercised by one successful publish inside that window or it flips to
   `Expired` — and an expired entry is what a failing publish looks like
   (`404 Not Found - PUT ...`). A brand-new package is bootstrapped **by hand**
@@ -216,16 +215,12 @@ Publication requires the verified source CI run and the standard scope and artif
   （或账号级默认）配置 Publishing access：Repository `Linxira-OS/linxira-zeta`、
   Workflow filename 按包对应上文的发布 workflow，Environment 留空。工作区发布清单 =
   `workspaces.catalog` 的 `@linxiraos/*` 13 个键 + 2 个已发布 `pi-natives-<tag>`
-  leaf（`linux-x64` / `win32-x64`，见 `SHIPPED_LEAF_TAGS`）及官方插件 `pi-messenger`。
+  leaf（`linux-x64` / `win32-x64`，见 `SHIPPED_LEAF_TAGS`）。
   新 leaf 包出现时同步补 npm 配置。
-  `@linxiraos/pi-channels` 与 `@linxiraos/pi-messenger` 自 2026-10-14 起同样随
-  发布线（`release-v2.ts` / `set-version.ts` 的版本线早已含二者），二者也都
-  **必须**把 trusted publisher 绑到 `.github/workflows/ci.yml`：`pi-channels`
-  由 `release_npm`（workspace `packages` 表，`ci-release-publish.ts`）发布，
-  `pi-messenger` 由 `release_plugin_packages`（`ci-release-publish.ts --plugin
-plugins/official/pi-messenger`，把插件目录原样打包）发布——两个腿都在
-  `ci.yml` 内，不在任何独立 workflow 里。注意 `pi-messenger` 在 npm 上停在
-  1.1.1（上一次手工补发），首次随线发布是它绑定关系的第一道实战检验。
+  `@linxiraos/pi-channels` 随发布线（`release-v2.ts` / `set-version.ts`），
+  **必须**把 trusted publisher 绑到 `.github/workflows/ci.yml`，由 `release_npm`
+  （workspace `packages` 表，`ci-release-publish.ts`）发布。插件不进入独立 npm
+  发布腿：内置 `example-panel` 随 `@linxiraos/zeta` npm 包与 Terminal 二进制分发。
   editor 三包 `@linxiraos/editor` / `@linxiraos/editor-windows-x64` /
   `@linxiraos/editor-linux-x64` 与 ide 三包 `@linxiraos/ide*`
   同属 **zetaide 独立线**（`zetaide-vX.Y.Z`），由
@@ -718,7 +713,7 @@ zetawork's TUI and the desktop product do not:
 | Linxira Zeta desktop (the complete product) | — **paused** (2026-11-05): the installer/AppImage/Arch packaging job is dispatch-only (`build_desktop_archives`)                   | **none** — the GUI never enters the npm chain. Component binaries keep their own `zeta-cli-*` / `zeta-ide-*` names |
 | zetaide          | `zeta-ide-{linux-x64,win-x64.exe}`                                                                                               | `@linxiraos/ide`                              |
 | editor           | — (cloud component)                                                                                                              | `@linxiraos/editor`                           |
-| official plugins | `zeta-plugin-example-<ver>.zip`（三层插件教学环境：`scripts/build-example-plugin-zip.ts`，解压即含 `git` 历史） | `@linxiraos/pi-messenger`（`example-panel` 本期只以 zip 分发，不进 npm 发布腿） |
+| built-in example plugin | `zeta-plugin-example-<ver>.zip`（自进化示例环境：`scripts/build-example-plugin-zip.ts`，解压即含 `git` 历史） | 内置于 `@linxiraos/zeta` 的 `dist/builtin-plugins/` 与 Terminal 携带的 `zetacode` 二进制；无独立 npm 包 |
 
 The Electron desktop (`zeta-desktop-*`) is gone for good. The zetawork GUI
 mode and its installer set are paused with the workbench (2026-11-05): the

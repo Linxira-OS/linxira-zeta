@@ -122,10 +122,27 @@ Rust and Go clients consume the same schema.
 ## Stats dashboard
 
 `zetacode stats` (and `zetacode serve`) runs the local observability dashboard
-on `127.0.0.1:43147`: usage, costs, requests, errors, traces, tools, projects
-and gain. The interface is fully translated (English / Simplified Chinese) and
-has an **EN ⇄ 中文** switch in the top-right corner; the choice is remembered
-in the browser. Numbers and dates follow the selected locale.
+on `127.0.0.1:43147`: usage, costs, requests, errors, traces, tools, projects,
+gain, and frustration. The Frustration page combines user-side annoyance with
+judge-scored prompt quality (five 0–3 dimensions and a radar), a self-check
+emotional-stability readout, and a lexicon-only model-side AI breakdown; slash
+command and prompt-template expansions are excluded from user-message
+statistics. The interface is fully translated (English / Simplified Chinese)
+and has an **EN ⇄ 中文** switch in the top-right corner; the choice is
+remembered in the browser. Numbers and dates follow the selected locale. See
+[stats.md](./stats.md) for the full dashboard, data, and judge contract.
+
+## Safe mode
+
+`zetacode --safe-mode` launches a core-only session to isolate plugin,
+extension, or startup conflicts. It defaults to `read`, `write`, `edit`, and
+`bash` (`--tools` can replace them with other built-ins), skips
+extensions/plugins/hooks/MCP/LSP/custom tools and commands/memory/auto-learn/
+Auto-QA/IRC, and also skips skills, rules, and context files. Goal and plan
+mode are unavailable, and conflicting plugin flags are rejected. Unlike
+`tools.profile`, safe mode skips those startup subsystems entirely; see the
+[CLI reference](./cli-reference.md#safe-mode) and
+[ADR-0156](../document/adr/0156-safe-mode-core-tools.md).
 
 ## Daemon and backend lifecycle
 
@@ -254,15 +271,22 @@ auto-start are not included.
 Plugins come from the marketplace plus npm, git and local-link sources; the
 installed set is the CLI's plugin lockfile, not a second store.
 `GET /api/plugins` returns installed plugins with their declared `ui.panels`,
-and the Terminal plugin surface toggles the same store. See
+and the Terminal plugin surface toggles the same store. The built-in catalog
+(`builtin`) ships only the `example-panel` self-evolution example — bundled in
+the npm package and Terminal's compiled `zetacode` binary — and the main agent
+can extend itself live through `plugin_manager` development plugins (tools and
+slash commands) in TUI and Terminal/ACP sessions. See
 [plugins.md](./plugins.md) and [marketplace.md](./marketplace.md).
 
 ## Usage dashboard
 
-`zetacode stats` (and `zetacode serve`) hosts the local usage dashboard on
-`127.0.0.1:43147`: year-long activity heatmap, per-model breakdown with legend,
-today's hourly series, and deep links (`range=all`) from the Terminal dashboard. Reading
-`GET /api/usage/daily` covers the same 400-day window.
+The native `/usage` overlay shows provider quota cards and a local daily-activity
+calendar and headline figures, read from the local stats database. The scoped
+Pages home card fetches `GET /api/usage/daily` from the `zetacode serve` web
+gateway (see [Web UI API](./web-ui/api.md#get-apiusagedaily)) for the same
+400-day per-day, per-model, and today-hourly series. These are distinct from
+the `zetacode stats` dashboard at `127.0.0.1:43147`; see
+[stats.md](./stats.md).
 
 ## zetaide
 

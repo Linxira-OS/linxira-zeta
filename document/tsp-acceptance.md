@@ -107,12 +107,38 @@ shell.
 - The existing dist wavesrv must be rebuilt to carry the direct-spawn path; a
   stale binary still shows the old pwsh failure.
 
+2026-12-17 Windows progress (source tree, not packaged desktop matrix):
+
+- `terminal` frontend typecheck (`npx tsc --noEmit`) passed.
+- Full Terminal frontend unit suite with `TSP_SDK_DIR` pointing at the TSP-sdk
+  `typescript/` directory: 55 files / 500 tests passed. The local run used
+  `ELECTRON_OVERRIDE_DIST_PATH` because the local Electron binary is absent;
+  CI installs Electron normally.
+- TSP SDK <-> TspHost contract: 6/6 cases passed at SDK revision
+  `88974810ce6ce40945db0a70fe9f0576cd68348e` (hello/kinds, surface/frame/
+  stylesheet, addressed Windows input, blob store/query, window/range with
+  chunk split, oversized blob drop).
+- MyGo host hidden smoke (`mygo-trial.exe -smoke-test -dist terminal/dist`)
+  passed: React workspace mounted and `wavesrv` WebSocket connected. The
+  existing local `terminal/dist` embeds `wavesrv` 1.5.26 (build 202612161330).
+- MyGo Go tests passed with `ZETA_MYGO_TEST_DIST`, `ZETA_MYGO_TEST_SHELL`
+  (PowerShell 7) and `MYGO_GHOSTTY_VT`: `TestTSPBeforeNativeVT`,
+  `TestOversizedTSPDoesNotReachNativeVT`, `TestBridgePTY`, and
+  `TestNativeConnPTY` (TSP hello before VT, resize/paste/input round-trip and
+  same-block reattach).
+- Still pending: rebuild the current packaged dist/host and run the four
+  packaged desktop matrix runs (Linux ANSI/TSP, Windows ANSI/TSP), including
+  visible handshake, slash picker/focus, resize/reconnect, and S4 fish/zsh on a
+  Linux Zeta Terminal host. These unit, Go and hidden-smoke checks do not
+  replace the packaged matrix.
+
 ## Open SDK and wire conformance
 
 Run this check separately from the product matrix. Both are required for 1.6.0.
 
 The independent TypeScript contract passed six cases at SDK revision
-`f678615e2af2a1cf874b18c6ee96894740381d1a`.
+`88974810ce6ce40945db0a70fe9f0576cd68348e` (2026-12-17; previous recorded
+revision was `f678615e2af2a1cf874b18c6ee96894740381d1a`).
 
 - Run `npm test -- --run frontend/app/view/term/tsp/sdk-contract.test.ts`
   from `terminal/` with `TSP_SDK_DIR` pointing to the Zeta SDK's `typescript/`

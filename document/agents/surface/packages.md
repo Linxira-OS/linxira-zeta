@@ -40,16 +40,14 @@
 构建发布的运行时包；插件是可独立安装的扩展单元）。完整体系见
 `document/plugin-system.md`。
 
-- **`plugins/official/<plugin-id>/`** — 第一方插件：Zeta 移植/维护的开源插件
-  或自研插件，源码入库。依赖一律改写为 `@linxiraos/*`（上游
-  `@earendil-works/*` 的改写映射见 `plugins/official/README.md`）。先例：
-  `pi-messenger`（源自 nicobailon/pi-messenger，peer/源码已改写并迁入）。
+- **`plugins/examples/example-panel/`** — 唯一内置自进化示例：`plugin.json` 声明
+  `"distribution": "bundled"`，由 `scripts/builtin-plugins.ts` 复制/嵌入到 npm 包与
+  Terminal 携带的 `zetacode` 二进制，运行期以 `example-panel@builtin` 安装为 disabled。
+  它用于展示工具、斜杠指令、声明式面板与 web 页，便于 agent 适配用户工况自我扩展。
 - **`plugins/community/`** — 社区插件层：只放机器可读的指针文件
   （`<plugin-id>.json`/`.toml`：source/publish/install/compat/category），
   不放代码。
-- **惯例**：每个 official 插件目录自带 `plugin.json`（清单）、`README.md`、
-  `tests/`；层级文档固定两份——`plugins/official/README.md` 是官方插件标准
-  模板与依赖改写规范，`plugins/official/INDEX.md` 是官方插件登记表（随构建期
-  快照打包分发，新增/变更插件必须同步登记）；`plugins/community/INDEX.md` 是
-  社区指针登记表。收录新插件：先登记 `INDEX.md`，再落目录/指针文件。
+- **惯例**：插件目录自带 `plugin.json`（清单）、`README.md`、`test/`；内置目录由清单
+  `"distribution": "bundled"` 派生，不维护人工 `INDEX.md`。不存在官方插件目录或官方
+  插件发布腿；社区插件只登记指针文件。
 

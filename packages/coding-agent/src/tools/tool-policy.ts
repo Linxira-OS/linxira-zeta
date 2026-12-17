@@ -1,4 +1,4 @@
-import { BUILTIN_TOOL_NAMES } from "./builtin-names";
+import { BUILTIN_TOOL_NAMES, SUPER_MINIMAL_TOOL_NAMES } from "./builtin-names";
 import { cfgToolsDisabled, cfgToolsProfile } from "./settings";
 import type { Settings } from "../config/settings";
 
@@ -6,8 +6,8 @@ const BUILTINS = new Set<string>(BUILTIN_TOOL_NAMES);
 
 /** Documented preset expansion. `full` is handled separately (no upper bound). */
 const TIER_TOOLS: Record<"super-minimal" | "minimal" | "standard", ReadonlySet<string>> = {
-	"super-minimal": new Set(["read", "write", "edit", "bash"]),
-	minimal: new Set(["read", "write", "edit", "bash", "web_search"]),
+	"super-minimal": new Set(SUPER_MINIMAL_TOOL_NAMES),
+	minimal: new Set([...SUPER_MINIMAL_TOOL_NAMES, "web_search"]),
 	standard: new Set([
 		"read",
 		"write",

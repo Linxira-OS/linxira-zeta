@@ -535,6 +535,8 @@ export interface PromptOptions {
 	userInitiated?: boolean;
 	/** Explicit billing/initiator attribution. */
 	attribution?: MessageAttribution;
+	/** Marks a prompt expanded by a slash command or prompt template, not free-form user prose. */
+	promptOrigin?: "command" | "template";
 	/** Skip pre-send compaction checks for this prompt. */
 	skipCompactionCheck?: boolean;
 	/**

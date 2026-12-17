@@ -12,6 +12,12 @@
  *   angry       = atAssistant && (profanity > 0 || yelling > 0)
  * The SQL implementing both lives in `db.ts` (`FRUSTRATION_COUNTS_SQL`).
  *
+ * The same judge request also rates each message's prompt quality across five
+ * dimensions (goal, context, constraints, verifiability, actionability; 0–3
+ * each), stored as probability-weighted means plus their average. A message is
+ * pending until its cache row has both a frustration verdict and all five
+ * quality dimensions.
+ *
  * Verdicts come from a single process-wide judge run over the unjudged prose,
  * using the judge the zetacode host registered through `startServer`. Standalone
  * `zetacode-stats` has none and only shows the regex fallback.
@@ -50,19 +56,19 @@ export interface StatsJudge extends Judge {
 export type StatsJudgeProvider = () => Promise<StatsJudge>;
 
 /**
- * The two questions asked about every prose text, in ONE judge request:
- * `annoyed` (four levels) and `target` (`assistant`, `other`, or `none`).
- * The cost constants below were measured with exactly these strings; changing
- * them invalidates both the estimate and every cached verdict's meaning.
+ * The seven questions asked about every prose text, in ONE judge request:
+ * `annoyed` (four levels), five prompt-quality dimensions (four levels each),
+ * and `target` (`assistant`, `other`, or `none`). Changing the strings
+ * invalidates the cached verdicts' meaning and the pre-run estimate.
  */
 export const FRUSTRATION_QUESTIONS = judgeQuestions(questionFile);
 
-/** Per-request input-token overhead of {@link FRUSTRATION_QUESTIONS}, measured on jev-1.13. */
-const REQUEST_OVERHEAD_TOKENS = 561;
+/** Per-request input-token overhead of {@link FRUSTRATION_QUESTIONS}. */
+const REQUEST_OVERHEAD_TOKENS = 1_100;
 /** Prose characters per input token, measured on jev-1.13. */
 const CHARS_PER_TOKEN = 5.9;
 /** Output tokens a prompted chat judge bills per request; native judges bill none (zero output price). */
-const OUTPUT_TOKENS_PER_REQUEST = 8;
+const OUTPUT_TOKENS_PER_REQUEST = 28;
 /** Judge requests in flight at the start of a run; {@link AdaptiveLimit} tunes it from there. */
 const INITIAL_CONCURRENCY = 32;
 const MIN_CONCURRENCY = 4;
@@ -141,6 +147,18 @@ export function mergeFrustrationRows(rows: readonly FrustrationModelRow[]): Frus
 			existing.annoyed += row.annoyed;
 			existing.atAssistant += row.atAssistant;
 			existing.angry += row.angry;
+			const qualityJudged = existing.qualityJudged + row.qualityJudged;
+			const mergeMean = (a: number | null, b: number | null): number | null => {
+				if (qualityJudged <= 0) return null;
+				return ((a ?? 0) * existing.qualityJudged + (b ?? 0) * row.qualityJudged) / qualityJudged;
+			};
+			existing.qualityMean = mergeMean(existing.qualityMean, row.qualityMean);
+			existing.qualityGoalMean = mergeMean(existing.qualityGoalMean, row.qualityGoalMean);
+			existing.qualityContextMean = mergeMean(existing.qualityContextMean, row.qualityContextMean);
+			existing.qualityConstraintsMean = mergeMean(existing.qualityConstraintsMean, row.qualityConstraintsMean);
+			existing.qualityVerifiabilityMean = mergeMean(existing.qualityVerifiabilityMean, row.qualityVerifiabilityMean);
+			existing.qualityActionMean = mergeMean(existing.qualityActionMean, row.qualityActionMean);
+			existing.qualityJudged = qualityJudged;
 			existing.firstSeen = Math.min(existing.firstSeen, row.firstSeen);
 			if (!existing.models.includes(row.model)) existing.models.push(row.model);
 			continue;
@@ -155,6 +173,13 @@ export function mergeFrustrationRows(rows: readonly FrustrationModelRow[]): Frus
 			annoyed: row.annoyed,
 			atAssistant: row.atAssistant,
 			angry: row.angry,
+			qualityJudged: row.qualityJudged,
+			qualityMean: row.qualityMean,
+			qualityGoalMean: row.qualityGoalMean,
+			qualityContextMean: row.qualityContextMean,
+			qualityConstraintsMean: row.qualityConstraintsMean,
+			qualityVerifiabilityMean: row.qualityVerifiabilityMean,
+			qualityActionMean: row.qualityActionMean,
 		});
 	}
 	return [...merged.values()].sort(compareModelIdentity);
@@ -357,12 +382,25 @@ async function runJob(
 				limit.succeeded();
 				const levels = result.answers.annoyed.probabilities;
 				const pAngry = levels["3"] ?? 0;
+				const qualityGoal = result.answers.quality_goal.score;
+				const qualityContext = result.answers.quality_context.score;
+				const qualityConstraints = result.answers.quality_constraints.score;
+				const qualityVerifiability = result.answers.quality_verifiability.score;
+				const qualityAction = result.answers.quality_action.score;
+				const quality =
+					(qualityGoal + qualityContext + qualityConstraints + qualityVerifiability + qualityAction) / 5;
 				const label = `${result.provider}/${result.model}`;
 				record({
 					proseHash: item.hash,
 					pAnnoyed: (levels["2"] ?? 0) + pAngry,
 					pAngry,
 					target: result.answers.target.choice,
+					quality,
+					qualityGoal,
+					qualityContext,
+					qualityConstraints,
+					qualityVerifiability,
+					qualityAction,
 					judge: label,
 					judgedAt: Date.now(),
 				});

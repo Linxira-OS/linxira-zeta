@@ -13,9 +13,11 @@ The rule that decides the second and third rows: **a panel can be drawn natively
 when it is declarative**, not when the plugin is written in any particular
 language. If your panel is an arbitrary web page, it stays a web page.
 
-A complete worked example ships in the repository:
-`plugins/official/example-panel/` (also distributed as
-`zeta-plugin-example-<version>.zip`). Read it alongside this page.
+A complete worked example ships built into the product:
+`plugins/examples/example-panel/` (bundled in the npm package and compiled
+`zetacode` binary; also distributed as `zeta-plugin-example-<version>.zip`).
+It is the self-evolution reference the agent can inspect and adapt to add its
+own tools, slash commands, and panels. Read it alongside this page.
 
 ## 1. The package
 
@@ -207,7 +209,7 @@ language on every call, so `/language` switches take effect without reloading.
 
 ```bash
 # the plugin's own test (a stub host — no install needed)
-bun test plugins/official/example-panel/test
+bun test plugins/examples/example-panel/test
 
 # install for a session
 zetacode plugins install <path-or-package>
@@ -240,5 +242,5 @@ is exactly what the distributable zip is for.
 - [`extensions.md`](./extensions.md) — the extension API in full
 - [`../document/plugin-system.md`](../document/plugin-system.md) — the design
   contract (three layers, panel schema, decision table)
-- [`../plugins/official/example-panel/README.md`](../plugins/official/example-panel/README.md)
+- [`../plugins/examples/example-panel/README.md`](../plugins/examples/example-panel/README.md)
   — the worked example

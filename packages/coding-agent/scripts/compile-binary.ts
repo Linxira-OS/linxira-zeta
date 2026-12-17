@@ -4,7 +4,9 @@ import * as path from "node:path";
 import { USER_AGENT } from "@linxiraos/pi-utils/dirs";
 import { embeddedAddonFiles, type NativeEmbedTarget } from "../../natives/scripts/embed-native";
 import { assertExpectedBuildCommit, resolveBuildCommit } from "./build-commit";
+import { buildBuiltinCatalogPayload, buildBuiltinSourcesPayload } from "./builtin-plugins";
 import { buildDocsIndexPayload } from "./generate-docs-index";
+import { buildOfficialSkillsPayload } from "./generate-official-skills-payload";
 import { embeddedRelayExtensionFiles } from "./embed-relay-extension";
 import { createJsonParsePlugin } from "./json-parse-plugin";
 import { createLegacyPiVirtualModulePlugin } from "./legacy-pi-virtual-module";
@@ -52,6 +54,9 @@ export async function compileCodingAgent(options: CodingAgentCompileOptions): Pr
 		Bun.env.BUN_NO_CODESIGN_MACHO_BINARY = "1";
 	}
 	try {
+		const officialSkills = await buildOfficialSkillsPayload();
+		const builtinCatalog = buildBuiltinCatalogPayload();
+		const builtinSources = buildBuiltinSourcesPayload();
 		const output = await Bun.build({
 			entrypoints: [options.entrypoint],
 			root: options.repoRoot,
@@ -64,6 +69,9 @@ export async function compileCodingAgent(options: CodingAgentCompileOptions): Pr
 				"process.env.PI_COMPILED": JSON.stringify("true"),
 				"process.env.ZETA_BUILD_COMMIT": JSON.stringify(buildCommit),
 				"process.env.PI_DOCS_EMBED": JSON.stringify((await buildDocsIndexPayload()).payload),
+				"process.env.ZETA_OFFICIAL_SKILLS_EMBED": JSON.stringify(JSON.stringify(officialSkills.files)),
+				"process.env.ZETA_BUILTIN_PLUGINS_EMBED": JSON.stringify(builtinCatalog.payload),
+				"process.env.ZETA_BUILTIN_PLUGINS_SOURCES_EMBED": JSON.stringify(builtinSources.payload),
 			},
 			// Precompiled bytecode skips parsing the ~20 MB bundle at boot:
 			// `zetacode --version` 256 ms -> 30 ms on M4 Max (+52 MB binary).

@@ -165,7 +165,6 @@ async function collectTargets(): Promise<{ workflows: Map<string, string>; repoF
 			}
 		}
 	}
-	workflows.set("@linxiraos/pi-messenger", DEFAULT_WORKFLOW);
 	// npm checks the dispatched workflow that executes `npm publish`.
 	for (const distribution of NPM_DISTRIBUTIONS) {
 		const workflow = `${path.basename(distribution.dir)}-publish.yml`;

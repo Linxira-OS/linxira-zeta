@@ -152,7 +152,7 @@ export interface MarketplacesRegistry {
 /**
  * Where a marketplace entry came from.
  *
- * `builtin` is the in-process official catalog: it is never persisted in
+ * `builtin` is the in-process built-in catalog: it is never persisted in
  * `marketplaces.json`, never fetched, and never removed.
  */
 export type MarketplaceSourceType = "github" | "git" | "url" | "local" | "builtin";

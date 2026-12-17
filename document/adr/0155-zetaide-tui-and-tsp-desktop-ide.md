@@ -1,9 +1,9 @@
-# 0155. zetaide keeps a permanent TUI and converts its desktop surface to TSP
+# 0155. zetaide keeps a permanent TUI and hosts its HTML desktop IDE in Zeta Terminal
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-17
-- **Deciders:** Zeta owner (direction recorded 2026-12-17; implementation route to settle with the TSP conversion evidence)
-- **Links:** [ADR-0117](0117-agent-and-ide-entry-points.md), [ADR-0120](0120-agent-foreground-ide-handoff.md), [ADR-0133](0133-capability-inventory-and-tui-parity.md), [ADR-0124](0124-terminal-1-5-25-mygo-host.md), [roadmap](../roadmap.md)
+- **Deciders:** Zeta owner (direction recorded 2026-12-17)
+- **Links:** [ADR-0117](0117-agent-and-ide-entry-points.md), [ADR-0120](0120-agent-foreground-ide-handoff.md), [ADR-0124](0124-terminal-1-5-25-mygo-host.md), [ADR-0133](0133-capability-inventory-and-tui-parity.md), [roadmap](../roadmap.md), [TSP acceptance](../tsp-acceptance.md)
 
 ## Context
 
@@ -12,104 +12,112 @@ with its own project layout, editor, LSP, Git and ACP Agent sidebar. It is also
 the `$EDITOR` entry and the foreground IDE target of the Agent's `/ide` and
 `/markdown` commands ([ADR-0117](0117-agent-and-ide-entry-points.md),
 [ADR-0120](0120-agent-foreground-ide-handoff.md)). That TUI is the usable
-editor on servers and over SSH, where a GPU/desktop renderer cannot run and is
+editor on servers and over SSH, where a GPU/desktop renderer cannot run and it is
 stronger than Vim for remote maintenance; it must remain.
 
-The owner wants the next batch to convert the zetaide TUI UI to TSP so the
-desktop IDE can be rendered inside Zeta Terminal, with Obsidian-style live
-Markdown editing (markup rendered in place while typing, not a source/preview
-split). TSP is a protocol plus a host renderer; it does not currently have a
-live Markdown editor. Current host `doc` renders Markdown and edits raw source
-in a textarea on double-click; `editor` is a controlled text/code editor; `tree`
-leaves are not selectable; and the host has no terminal emulator.
+The earlier draft of this ADR proposed converting the zetaide TUI panels into
+TSP `tree` / `editor` / `doc` / `picker` nodes and adding live Markdown editing
+to the TSP host. The owner changed that direction on 2026-12-17: **TSP does not
+render the desktop IDE's interfaces.** A desktop IDE is an HTML application; TSP
+is only the page container/transport and lifecycle owner inside Zeta Terminal.
 
-Zeta Terminal stays on the MyGo Go host ([ADR-0124](0124-terminal-1-5-25-mygo-host.md)).
-The external SDK fork `/c/Users/ETPau/Documents/GITHUB/TSP-sdk` has four SDK
-implementations (Go, Python, Rust, TypeScript). Its local `main` is at
-`8897481` (full merge `8a9fc07` of upstream SDK reference `1744b93` on
-2026-12-17 plus de-branding, including upstream `plugins/`). The sync retains
-fork names and Zeta transport changes. That upstream commit updates semantics unevenly:
-Go gets picker anchor/search/modal, `AtCaretQuery`, `AnchorComposer` and image
-children; all four languages get `diff.stream`; TypeScript gets `tool.expired`;
-four-language parity for the partial semantics remains to complete.
+The pieces already present are:
 
-Candidate future renderer GPUI `0.3.0` / GPUI Kit `1.0.0` is recorded, but it
-is not the next batch. The owner has dropped vendor benchmark measurement as
-a gate; this batch is judged by semantic parity and working TSP conversion.
+- TSP has a `web` kind in the wire and the Terminal host renders it as a
+  sandboxed `<iframe>` (`http(s)`/`file:` URLs; passive until clicked; Escape
+  leaves; an idle page can be replaced by a still). Its current sandbox is
+  `allow-scripts allow-forms allow-popups`.
+- Zeta Terminal's MyGo host has native WebView tabs/pages (WebView2 / WebKitGTK)
+  for web blocks, which can mount a local HTML application without the inline
+  TSP iframe sandbox.
+- TSP has no PTY emulator; a terminal panel must remain a native Terminal
+  pane/block.
+- The external TSP-sdk fork has four SDK implementations (Go, Python, Rust,
+  TypeScript). Its local `main` is at `8897481` (full merge `8a9fc07` of upstream
+  reference `1744b93` plus de-branding). That upstream commit updates semantics
+  unevenly; four-language parity for those upstream changes remains separate
+  work.
 
 ## Decision
 
 1. Keep `zetaide` TUI as a permanent, first-class surface and the default
    `zetaide` entry for SSH, servers, headless use, `$EDITOR`, and Agent
-   foreground handoff. No TSP conversion may gate or degrade the TUI build.
-2. Build one shared Rust IDE core for workspace, buffers, LSP, Git,
-   ACP/Agent, settings and sessions. TUI and desktop renderers consume this
+   foreground handoff. No desktop IDE work may gate or degrade the TUI build.
+2. Build one shared Rust IDE core for workspace, buffers, LSP, Git, ACP/Agent,
+   settings and sessions. The TUI and the desktop HTML renderer consume this
    core; business logic is not forked between renderers.
-3. **Next batch:** convert the zetaide TUI UI into TSP surfaces rendered in Zeta
-   Terminal. The TSP host and the four-language TSP SDK fork must carry the
-   required semantics together; a semantic change is only done when Go,
-   Python, Rust and TypeScript SDKs expose the same wire semantics and tests.
-4. Make **Obsidian-style live Markdown editing** a first-class TSP/IDE
-   requirement: inline markup renders while editing, with source mode still
-   available, instead of a source/preview split.
-5. Keep Terminal on MyGo. Do not migrate Terminal to GPUI and do not move
-   zetaide into Go. Pin MyGo at `v1.0.0-beta.13`; every `zeta-terminal` release
-   checks for a newer compatible MyGo upstream release before tagging.
-6. Record GPUI `0.3.0` and GPUI Kit `1.0.0` only as a future/optional candidate.
-   No GPUI dependency or GPUI-WASM path is required by this batch; no MyGo
-   benchmark measurement is a gate.
-7. Naming: the product protocol is **Terminal Surface Protocol (TSP)**, not
-   upstream vendor/product naming. TSP-sdk docs, code, tests, plugins and Zeta
-   TSP-facing docs use TSP/Terminal naming; upstream organization and product
-   names stay only where legally required (`LICENSE` copyright notice) or
-   frozen external contract strings require them.
+3. **Desktop IDE UI is HTML.** The HTML application owns its layout, file tree,
+   editor, live Markdown rendering/editing (Obsidian-style inline rendering),
+   pickers, dialogs and settings. TSP does not gain `editor`, `doc`, `tree` or
+   live-Markdown display semantics for the IDE, and the TSP host is not required
+   to render those interfaces.
+4. TSP's role is container/transport only: mount the HTML page as a `web`
+   surface or through Terminal's native WebView, and carry URL/title, focus,
+   resize, close/reopen and fallback behavior. Any wire field needed for this
+   container behavior must land in the TSP host and all four SDKs together;
+   no single-language-only TSP semantics.
+5. The HTML client talks to the shared Rust IDE core over a local loopback
+   HTTP/WebSocket JSON-RPC boundary with an explicit session token. A trusted
+   local application mode must not expose arbitrary remote web pages to that
+   boundary. The TSP host/WebView owns the mount and focus lifecycle; the core
+   owns file/LSP/Git/Agent operations and project claim/lease state so TUI and
+   desktop renderers can attach to the same workspace without racing writes or
+   duplicating LSP servers.
+6. The IDE terminal panel is hosted as a Terminal native terminal pane/block,
+   not as a TSP PTY emulator. TUI mode and desktop mode share workspace/session
+   identity; Agent `/ide` and preview handoffs may open either renderer.
+7. Keep Terminal on MyGo (`v1.0.0-beta.13` at this decision). Do not migrate
+   Terminal to GPUI and do not move zetaide into Go. GPUI `0.3.0` / GPUI Kit
+   `1.0.0` remain future candidates only; no benchmark measurement is required.
 
-**Open points (settle before promotion):**
+## Open implementation points
 
-- Complete the upstream semantics in all four languages where upstream only
-  changed one; the full `1744b93` merge is done in TSP-sdk `main`
-  (`8a9fc07`, README `dba626e`), preserving fork names and
-  `zeta-input`/ConPTY/chunking/range semantics.
-- Define the TSP live Markdown contract (document editing mode, caret/selection,
-  change/editing events, source toggle, comments/jump/streaming) and implement
-  it in the host, wire types and all four SDKs together.
-- Add selectable tree leaves/open events, and align host-supported `editor`,
-  `code`, `diff`, `doc` props/events across all four SDKs and the host.
-- Decide how the IDE terminal panel is hosted (native terminal block/pane or a
-  separate surface; TSP currently has no PTY emulator).
-- Define project claim/lease sharing between TUI and TSP renderers.
+- Choose between the TSP `web` surface and Terminal's native WebView tab/pane
+  after the host verification spike. The spike must measure local loopback
+  access, focus/keyboard/clipboard, resize, close/reopen and reconnect;
+  current inline `web` sandbox restrictions are the first risk to check.
+- Define the trusted-local origin/token policy if the TSP iframe path is kept;
+  untrusted remote pages must not acquire IDE bridge privileges.
+- Define the Rust core RPC schema and the TUI/desktop project lease protocol.
+- Preserve the existing TSP-sdk upstream `1744b93` four-language parity work;
+  only actual wire additions needed by the HTML container join the IDE batch.
+- Package a matching standalone `zetaide`/HTML asset path and verify it in
+  packaged Linux and Windows Zeta Terminal builds.
 
 ## Consequences
 
-- The next batch is a TUI→TSP conversion plus SDK/host contract work; TUI stays
-  intact as the server and fallback path.
-- TSP-sdk sync and new protocol semantics require four-language changes and
-  tests; single-language partial implementations are not accepted.
+- The desktop IDE becomes an HTML/WebView integration problem rather than a
+  TSP renderer expansion. TSP host and SDK changes shrink to the container and
+  lifecycle surface needed by HTML hosting.
+- The vendored `termide/` TUI stays untouched; Zeta-owned desktop IDE code lives
+  outside the upstream snapshot.
+- TUI and desktop IDE share one Rust core and one project lease; one renderer
+  cannot silently corrupt another renderer's buffers or LSP state.
+- The existing TSP acceptance matrix (packaged Linux/Windows ANSI and TSP runs,
+  open SDK/wire conformance) remains a separate release gate and is not replaced
+  by the HTML host spike or hidden smoke tests.
 - No benchmark matrix is required for this batch; validation is functional
   parity, host/renderer behavior and TUI regression.
-- GPUI work is deferred; the pinned versions remain recorded only as a future
-  option if the TSP surface cannot meet an IDE requirement.
-- Vendored `termide/` stays a clean upstream snapshot; Zeta-owned TSP/desktop
-  code lives outside it.
 
 ## Alternatives
 
-- **GPUI-WASM / native GPUI first**: deferred. It adds a pre-1.0 renderer and
-  backend bridge before the TSP semantics/live Markdown contract exists, and
-  does not match the owner's current TSP conversion priority.
-- **TSP-native components only (no GPUI)**: selected for this batch; revisit
-  GPUI only if native/TSP surface gaps require it.
-- **Standalone GPUI desktop IDE only**: does not satisfy TSP-in-Terminal and
-  leaves browser users on another UI; deferred.
-- **Rewrite Terminal in GPUI or zetaide in Go/MyGo**: rejected; discards
-  shipped MyGo P1 / 1.5.27 work or TermIDE's Rust core.
-- **Do nothing**: keeps TUI only, with no desktop IDE or live Markdown surface.
+- **TSP-native IDE components with live Markdown/tree/editor/picker**: rejected
+  by the owner's 2026-12-17 direction. It would duplicate HTML UI work in the
+  TSP protocol and host, and expand four-language SDK semantics for display
+  widgets the terminal does not own.
+- **Standalone GPUI desktop IDE**: deferred; it does not satisfy IDE-in-Terminal
+  and would add a pre-1.0 renderer and backend bridge before the HTML host
+  boundary is validated.
+- **Rewrite Terminal in GPUI or zetaide in Go/MyGo**: rejected; it discards
+  the shipped MyGo P1 / 1.5.27 work or TermIDE's Rust core.
+- **Do nothing**: leaves no desktop IDE surface inside Zeta Terminal.
 
 ## Links
 
 - [TSP-sdk fork](https://github.com/Linxira-OS/TSP-sdk)
 - [Terminal TSP host](../../terminal/frontend/app/view/term/tsp/)
 - [TermIDE vendoring and provenance](../../termide/VENDOR.md)
+- [TSP acceptance criteria](../tsp-acceptance.md)
 - [GPUI standalone announcement](https://zed.dev/blog/gpui-own-repository)
 - [GPUI repository](https://github.com/zed-industries/gpui)
 - [GPUI Kit repository](https://github.com/longbridge/gpui-kit)

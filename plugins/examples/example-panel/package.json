@@ -1,0 +1,18 @@
+{
+	"name": "@linxiraos/example-panel",
+	"version": "1.0.0",
+	"description": "Built-in self-evolution example for Zeta's plugin layers: a tool and slash command, declarative panels, a web page, and locales that an agent can adapt to extend itself.",
+	"type": "module",
+	"license": "MIT",
+	"zeta": {
+		"version": "1.0.0",
+		"extensions": ["./index.ts"],
+		"locales": {
+			"en": "locales/en.json",
+			"zh": "locales/zh.json"
+		}
+	},
+	"scripts": {
+		"test": "bun test test"
+	}
+}

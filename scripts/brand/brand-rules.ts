@@ -894,7 +894,6 @@ export const MUST_NOT_CONTAIN: Array<{
 			"UPDATE-LOG.md",
 			"packages/coding-agent/CHANGELOG.md",
 			"packages/stats/CHANGELOG.md",
-			"plugins/official/pi-messenger/CHANGELOG.md",
 		],
 	},
 	{

@@ -13,9 +13,9 @@ import type { SlashCommandRuntime } from "../types";
  * paths and the shared plugin-root cache invalidator. Reused by both `/plugins`
  * and `/marketplace` handlers so cache invalidation stays consistent.
  *
- * The manager is also where the bundled official plugins get materialized
+ * The manager is also where the bundled built-in plugins get materialized
  * (installed, disabled) — the same one-time, offline pass the CLI runs — so the
- * plugin browser shows the official set on a fresh install.
+ * plugin browser shows the built-in set on a fresh install.
  */
 export async function createMarketplaceManager(runtime: SlashCommandRuntime): Promise<MarketplaceManager> {
 	const manager = new MarketplaceManager({
@@ -27,7 +27,7 @@ export async function createMarketplaceManager(runtime: SlashCommandRuntime): Pr
 		clearPluginRootsCache: clearPluginRootsAndCaches,
 	});
 	try {
-		await manager.ensureOfficialPluginsInstalled();
+		await manager.ensureBuiltinPluginsInstalled();
 	} catch {
 		// A broken seed must not break the plugin browser; the catalog and any
 		// existing install still list.

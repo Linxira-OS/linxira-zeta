@@ -79,6 +79,8 @@ export interface ArchivePrompt {
 	session: string | null;
 	/** Submissions of this exact prompt. */
 	uses: number;
+	/** Free-form prompt or locally executed slash command. */
+	kind: HistoryEntry["kind"];
 }
 
 /** A journaled idle recap. */
@@ -282,7 +284,10 @@ export async function archiveSession(idOrFile: string, limit: number): Promise<A
 	const recaps = listSessionRecaps({ sessionIds: [info.id] })
 		.map(toArchiveRecap)
 		.reverse();
-	const prompts = HistoryStorage.open().getRecent(limit, { sessionId: info.id }).map(toArchivePrompt).reverse();
+	const prompts = HistoryStorage.open()
+		.getRecent(limit, { sessionId: info.id, kind: "prompt" })
+		.map(toArchivePrompt)
+		.reverse();
 	const record: ArchiveSessionDetail = {
 		...toArchiveSession(info, recaps.at(-1)?.text),
 		parent: info.parentSessionPath ?? null,
@@ -313,7 +318,7 @@ export async function archiveSession(idOrFile: string, limit: number): Promise<A
 /** Prompt history in scope, newest first; `query` keeps prompts holding every term at the start of a word. */
 export function archivePrompts(query: string | undefined, scope: ArchiveScope): ArchiveView<ArchivePrompt[]> {
 	const history = HistoryStorage.open();
-	const filter = { cwd: scope.cwd, window: scope.window };
+	const filter = { cwd: scope.cwd, window: scope.window, kind: "prompt" as const };
 	let entries: HistoryEntry[] = [];
 	if (query === undefined) entries = history.getRecent(scope.limit, filter);
 	else {
@@ -450,6 +455,7 @@ function toArchivePrompt(entry: HistoryEntry): ArchivePrompt {
 		project: entry.cwd ?? null,
 		session: entry.sessionId ?? null,
 		uses: entry.useCount,
+		kind: entry.kind,
 	};
 }
 

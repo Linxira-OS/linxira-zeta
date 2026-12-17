@@ -130,10 +130,10 @@ export async function writeInstalledPluginsRegistry(filePath: string, reg: Insta
 	await atomicWriteJson(filePath, reg);
 }
 
-// ── Official plugin seed marker ──────────────────────────────────────
+// ── Built-in plugin seed marker ──────────────────────────────────────
 
 /**
- * Record of official plugin ids the built-in set has already offered.
+ * Record of built-in plugin ids the shipped set has already offered.
  *
  * Seeding runs on every plugin command, so the marker is what makes it a
  * one-time event per plugin: an id listed here is never reconsidered, which is
@@ -141,10 +141,10 @@ export async function writeInstalledPluginsRegistry(filePath: string, reg: Insta
  * lives beside `installed_plugins.json`, under a dot name so nothing that scans
  * the plugin root mistakes it for a plugin.
  */
-export const OFFICIAL_SEED_MARKER = ".official-plugins-seeded.json";
+export const BUILTIN_SEED_MARKER = ".builtin-plugins-seeded.json";
 
 /** Ids in the seed marker; a missing or unreadable marker reads as empty (seed everything). */
-export async function readOfficialSeedMarker(filePath: string): Promise<string[]> {
+export async function readBuiltinSeedMarker(filePath: string): Promise<string[]> {
 	try {
 		const data = tryParseJson<{ seeded?: unknown }>(await Bun.file(filePath).text());
 		if (!data || typeof data !== "object" || !Array.isArray(data.seeded)) return [];
@@ -155,7 +155,7 @@ export async function readOfficialSeedMarker(filePath: string): Promise<string[]
 	}
 }
 
-export async function writeOfficialSeedMarker(filePath: string, seeded: readonly string[]): Promise<void> {
+export async function writeBuiltinSeedMarker(filePath: string, seeded: readonly string[]): Promise<void> {
 	await atomicWriteJson(filePath, { version: 1, seeded: [...new Set(seeded)].sort() });
 }
 

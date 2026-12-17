@@ -101,13 +101,10 @@
 | `~/.zeta/agent/cache/{tiny-models,document-conversions,composer,composer.db,eval-js}` | coding-agent | 对应符号、package-installer.ts:51,64 | 在用 |
 | `~/.zeta/agent/{official-skills,python-gateway,skill-descriptions.db,kimi-device-id}` | coding-agent | builtin.ts:371 等 | 在用 |
 | `~/.zeta/agent/{zeta-crash.log,zeta-debug.log,last-changelog-version,secret-placeholder.key,tracking-index.json}` | coding-agent | 对应 `get*Path` | 在用 |
-| `~/.zeta/agent/messenger/` | pi-messenger | feat/teamagent-fixes 分支（main 仍写 `~/.pi/agent/messenger`，index.ts:130） | 迁移中 |
-| `~/.zeta/agents/`（复数） | pi-messenger teamagent 用户 agent 定义 | teamagent-command.ts:36-40 | **待规范**（与 `agent/` 消歧，见 §3.2） |
 | `~/.zeta/profiles/<name>/agent/` | coding-agent named profile | `getProfileConfigRoot` 系 | 在用（机制） |
 | `~/.zeta/gpu_cache.json` | **无主** | 全仓库零写点 | **孤儿**（§5.1） |
 | `<project>/.zeta/{config.yml,settings.json,tracking/,modules/,prompts/,plugin-overrides.json,mcp.json,ssh.json,agents/}` | coding-agent 项目层 | `getProjectAgentDir` 系、tracking.ts:17 | 在用（非本文范围） |
-| `<project>/.pi/{pi-messenger.json,messenger/}` | pi-messenger 上游项目态 | config.ts:209、README.md:415 | 迁移中（随 messenger） |
-| `~/.pi/agent/{extensions,messenger,skills,agents,npm}` | 上游 pi 残留 | pi-messenger install.mjs:23-27 | 孤儿（§5.3） |
+| `~/.pi/agent/{extensions,skills,agents,npm}` | 上游 pi 残留 | 外部 pi 安装物 | 孤儿（§5.3） |
 
 ### 2.3 产品边界声明（normative）
 
@@ -128,8 +125,8 @@
   **零接触 `.zeta`**：不读不写 `handoff.json`（该文件契约随 TTT 退场）。自有
   状态沿用 termide 的 XDG 三件套（`~/.config|local/share|cache/termide/`，
   `--config` 可直指；日志在项目目录的 `.termide/` 下，与 `.zeta` 无关）。
-  插件侧（`plugins/official/pi-messenger`）的 `/editor` 只做两件事：解析平台叶
-  二进制（缺失时 `npm i -g @linxiraos/editor`）并按上面的位置参数 spawn。
+  集成侧只做两件事：解析平台叶二进制（缺失时 `npm i -g @linxiraos/editor`）
+  并按上面的位置参数 spawn。`pi-messenger` 已按 ADR-0158 退役，不再有该消费者。
   留存历史（供对账）：TTT 时代对 `.zeta` 全只读（读 `handoff.json`），其
   `handoff.ts ↔ handoff.go` 单向下发契约随两侧载荷一起退场。
 - **Zetaide（Rust/termide）**：零接触 `.zeta`（全树 grep `ZETA_|\.zeta`
@@ -166,13 +163,9 @@ dirs.ts 增符号，一次 PR 完成。为什么：白名单外根部条目即�
 ### 3.2 消歧：单数 `agent/` vs 复数 `agents/`
 
 `~/.zeta/agent/`（单数）= coding-agent 子系统树；`~/.zeta/agents/`（复数）
-= pi-messenger teamagent 的用户 agent 定义集合。二者仅差一个 s，是现行
-最大混淆源：teamagent-command.ts:36-38 写复数目录，而运行时发现只读
-`getAgentDir()/agents`（task/discovery.ts:1-6、cli/agents-cli.ts:52）——
-`--user` 注册的 agent 落盘即蒸发（确定性死路，ScoutTeam 修正清单①）。
-
-规范裁定：**禁止新增任何复数 `agents/` 形态的根级/新目录**；teamagent 的
-用户级定义 SHALL 收敛到 `~/.zeta/agent/agents/`（运行时已认此路径），根部
+是已退役 `pi-messenger` 曾写入的用户 agent 定义集合，不是现行运行时路径。
+规范裁定：**禁止新增任何复数 `agents/` 形态的根级/新目录**；用户级 agent
+定义 SHALL 放 `~/.zeta/agent/agents/`（运行时已认此路径），根部
 `~/.zeta/agents/` 按 §5.1 孤儿流程清退。为什么：一个字母的差价要用整个
 用户的排障时间来付；收敛到运行时已消费的路径是零迁移成本的一侧。
 
@@ -183,8 +176,8 @@ dirs.ts 增符号，一次 PR 完成。为什么：白名单外根部条目即�
 - 禁止大小写/复数/同义词混用（`Cache` vs `cache`、`plugin` vs `plugins`、
   `data` vs `datas`）。现有骨架全部小写单数（`cache/`、`run/`、`wt/`），
   新路径跟随。
-- 教训实例：pi-messenger 同时使用 `agent/`（单数，发现侧）与 `agents/`
-  （复数，注册侧），加上上游 `~/.pi/agent/{agents,extensions,skills}`
+- 教训实例：已退役的 `pi-messenger` 曾同时使用 `agent/`（单数，发现侧）与
+  `agents/`（复数，注册侧），加上上游 `~/.pi/agent/{agents,extensions,skills}`
   四处散落——同一概念三个目录名，直接产出「装了但静默无效」的缺陷。
 
 ### 3.4 统一 override env
@@ -203,10 +196,9 @@ override 各自为政时，测试隔离与用户搬迁都会漏面。
 `collectPluginsAtRoot`：node_modules ∪ package.json dependencies ∪
 zeta-plugins.lock.json）。`InstalledPlugin`（types.ts:102-110）与 manifest
 **均无 per-plugin 存储字段**；extensibility 全树无 dataDir/storageDir 概念。
-后果：插件想持久化只能自定路径——pi-messenger 把协调状态写
-`~/.pi/agent/messenger`、配置写 `~/.pi/agent/pi-messenger.json`、migration
-标记写 `~/.pi/agent/messenger/migrations/`，四散且互相越界（§5.3）。
-本节契约即为消除这一恶习而设。
+后果：插件想持久化只能自定路径——历史上曾有插件把状态写进 `~/.pi/agent/`
+与项目 `.pi/`，四散且互相越界（§5.3）。该插件已按 ADR-0158 退役；本节契约
+用于防止后续插件重复此类路径散落。
 
 ### 4.2 per-plugin 目录约定（normative）
 
@@ -226,8 +218,8 @@ XDG 档。为什么放 `plugins/` 下而非根部：插件域自洽（装卸/审
 前缀扫完），且不污染 §2.4 共享面白名单。
 
 项目级插件状态 MUST 放 `<project>/.zeta/`（现成 `getProjectAgentDir`
-面），禁止 `.pi/` 等旧根。pi-messenger 现状 `<project>/.pi/messenger/`
-（crew/store.ts:24-26）属迁移中债务，目标 `<project>/.zeta/messenger/`。
+面），禁止 `.pi/` 等旧根。已退役的 `pi-messenger` 曾使用 `<project>/.pi/`
+属历史债务，不再有活动代码路径。
 
 ### 4.3 loader API 草案（函数签名级）
 
@@ -279,8 +271,7 @@ interface InstalledPlugin {
 
 ### 4.5 迁移钩子
 
-沿 pi-messenger 已验证的先例（`~/.pi/agent/messenger/migrations/
-legacy-crew-agent-cleanup-v1.json`：标记文件 + 一次性执行 + 幂等）：
+沿已验证的迁移先例（标记文件 + 一次性执行 + 幂等）：
 
 - 插件自带 `migrations/` 目录，每个迁移一个 JSON 标记（含 `migratedAt`）；
   首次在新布局运行时检测旧路径数据 → 一次性复制到 ctx `storage` → 落
@@ -289,10 +280,9 @@ legacy-crew-agent-cleanup-v1.json`：标记文件 + 一次性执行 + 幂等）�
   新址）提升为公共 API，供插件复用同款「搬家不丢数据」语义。
   （已落地：`adoptLegacyFile` 已导出，另增 `adoptLegacyFileOnce` 提供本条
   上半段的一次性 marker 语义。）
-- pi 专属插件的更名立场：名字带 `pi`（`pi-messenger`、`legacy-pi-*`）是
-  **血统标注**（上游来源记录），不是品牌违规，不做 sweep——与
-  design-principles §2「icon.pi 保留」同一逻辑：语义字符/血统名不等于
-  品牌残留。禁止的是**写**上游 `.pi` 路径，不是叫这个名字。
+- 上游遗留兼容层的命名立场：`legacy-pi-*` 这类名字是**血统标注**（上游
+  来源记录），不是品牌违规，不做 sweep——与 design-principles §2「icon.pi
+  保留」同一逻辑。禁止的是**写**上游 `.pi` 路径，不是叫这个名字。
 
 ### 4.6 卸载语义
 

@@ -84,11 +84,10 @@ in dependency order, then the three pre-merge audits (members, brand
 regressions, lineage — `--base <ref>` / `--tag <tag>` feed them), then the
 behaviour suites, and prints a single-page pass/fail summary with the first error
 line of each failure (`--gates-only` stops after the audits; `--only <id>`
-re-runs one step). It is also the only entry point that _gates_ on the two suites
-no CI bucket collects on a blocking path: `packages/stats/test` and
-`plugins/official/pi-messenger/tests` (vitest) run in CI as `continue-on-error`
-steps until their pre-existing failures are fixed — 69/214 and 7/438 on
-2026-10-16, the first time either suite ever ran in a job.
+re-runs one step). It is also the only entry point that _gates_ on the stats
+orphan suite no CI bucket collects on a blocking path: `packages/stats/test` runs
+in CI as a `continue-on-error` step until its pre-existing failures are fixed —
+69/214 on 2026-10-16, the first time the suite ever ran in a job.
 
 ## Studio tag-delta automation
 

@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- User messages converted for LLM provider calls no longer forward analytics-only `promptOrigin` metadata.
+
 ## [1.5.32] - 2026-12-17
 
 ### Fixed

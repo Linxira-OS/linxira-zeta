@@ -38,6 +38,8 @@
     "dist/cli-standalone.js",
     "dist/chunks",
     "dist/docs-index.generated.txt",
+    "dist/builtin-plugins",
+    "dist/builtin-plugins.generated.json",
     "dist/CHANGELOG-*.md",
     "dist/*.node",
     "dist/*.json-*.zst",

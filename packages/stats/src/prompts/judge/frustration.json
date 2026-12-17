@@ -1,6 +1,6 @@
 {
 	"annoyed": {
-		"instructions": "A user typed this message to an AI coding assistant (code blocks and markup were removed). Rate how frustrated or annoyed the user sounds. Judge tone and wording only (caps, swearing, 'again', 'why did you', 'stop', 'wtf', exasperation), not task difficulty. Plain instructions or questions are neutral.",
+		"instructions": "A user typed this message to an AI coding assistant (code blocks and markup were removed). Rate how frustrated or annoyed the user sounds. Judge tone and wording only (caps, swearing, 'again', 'why did you', 'stop', 'wtf', exasperation, Chinese equivalents such as '卧槽', '怎么又', '还是不行'), not task difficulty. Works in any language, including Chinese and unpunctuated voice transcription. Plain instructions or questions are neutral.",
 		"criteria": [
 			"neutral / no frustration",
 			"mild irritation or impatience",
@@ -8,10 +8,55 @@
 			"angry, hostile, or swearing"
 		]
 	},
+	"quality_goal": {
+		"instructions": "Evaluate the user's own request to an AI coding assistant (code blocks and markup were removed) for how explicit its goal is, in any language including Chinese and voice transcription. Rate only the goal/requested change, not wording or length: a short precise request can score 3, a long vague wish scores low.",
+		"criteria": [
+			"no clear goal: only filler, mood, or an open-ended wish such as '继续' or 'make it better'",
+			"vague goal: a general direction is visible but the requested change or outcome is ambiguous",
+			"clear goal: the main outcome is stated, with only minor ambiguity in scope",
+			"precise goal: concrete requested outcome and scope; easy to tell when it is done"
+		]
+	},
+	"quality_context": {
+		"instructions": "Evaluate how much relevant context the user's request provides for an AI coding assistant (code blocks and markup were removed), in any language including Chinese and voice transcription. Consider references to files, symptoms, prior attempts, and surrounding constraints. Do NOT reward length by itself; irrelevant detail does not raise the score.",
+		"criteria": [
+			"no relevant context: the request stands alone without pointing to the relevant code, error, or situation",
+			"sparse context: a hint of the situation, but key references or reproduction details are missing",
+			"adequate context: enough relevant information to locate the issue or understand the request",
+			"rich context: relevant references, symptoms, and background are clearly provided"
+		]
+	},
+	"quality_constraints": {
+		"instructions": "Evaluate how clearly the user's request states constraints, boundaries, or non-goals that matter for an AI coding assistant (code blocks and markup were removed), in any language including Chinese and voice transcription. Do not require unnecessary constraints for a simple task; judge whether what is needed is clear.",
+		"criteria": [
+			"constraints absent or contradicted where they are clearly needed; the assistant must guess boundaries",
+			"important constraints are only hinted at or left implicit",
+			"relevant constraints are mostly stated (for example scope limits, compatibility, or things not to touch)",
+			"constraints and non-goals are explicit and unambiguous"
+		]
+	},
+	"quality_verifiability": {
+		"instructions": "Evaluate whether the user's request gives a checkable definition of done for an AI coding assistant (code blocks and markup were removed), in any language including Chinese and voice transcription. Consider expected behavior, tests, acceptance criteria, or an observable result.",
+		"criteria": [
+			"no way to check completion: no expected behavior or success signal",
+			"weak verification: the desired result is implied but not checkable without guessing",
+			"checkable result: the expected behavior or outcome is clear enough to verify",
+			"explicit acceptance criteria: concrete checks, tests, or observable completion conditions are stated"
+		]
+	},
+	"quality_action": {
+		"instructions": "Evaluate how directly actionable the user's request is for an AI coding assistant (code blocks and markup were removed), in any language including Chinese and voice transcription. Judge whether the assistant can choose a concrete next step without guessing; do NOT reward length or formatting.",
+		"criteria": [
+			"not actionable: no concrete next step can be chosen",
+			"unclear action: a direction exists, but the assistant must make major guesses",
+			"actionable: a concrete next step is clear with minor ambiguity",
+			"immediately executable: the next action is unambiguous and can be carried out directly"
+		]
+	},
 	"target": {
-		"instructions": "If the user sounds annoyed, what is the annoyance aimed at?",
+		"instructions": "If the user sounds annoyed, what is the annoyance aimed at? Works in any language, including Chinese and voice transcription.",
 		"criteria": {
-			"assistant": "the AI's own behavior in this session: what it did, wrote, ignored, repeated, took too long on, or misunderstood (incl. reacting to its output with 'wtf', 'no', 'stop', 'again', 'why did you')",
+			"assistant": "the AI's own behavior in this session: what it did, wrote, ignored, repeated, took too long on, or misunderstood (incl. reacting to its output with 'wtf', 'no', 'stop', 'again', 'why did you', Chinese equivalents)",
 			"other": "build tools, third-party libraries/services, pre-existing code or tests, the user's own past design, other people, or general product/UX feedback about the thing being built",
 			"none": "not annoyed: a plain question, instruction, design musing, or casual chat"
 		}

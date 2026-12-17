@@ -844,8 +844,8 @@ export function adoptLegacyFile(legacyPath: string, targetPath: string): boolean
 }
 
 /**
- * One-shot legacy migration with a marker file (spec §4.5, the
- * pi-messenger `migrations/` precedent, generalized): the first call copies
+ * One-shot legacy migration with a marker file (spec §4.5, generalized):
+ * the first call copies
  * `legacyPath` → `targetPath` (when legacy data exists) and writes a
  * `migratedAt` marker at `markerPath`; every later call is a no-op regardless
  * of filesystem state. Returns whether a copy happened this call.

@@ -14,6 +14,7 @@ import {
 	sqliteFileIdentity,
 } from "@linxiraos/pi-utils";
 import { getDbBusyTimeoutMs } from "@linxiraos/pi-utils/env";
+import { classifyHistoryKind, type HistoryKind, normalizeHistoryKind } from "./history-kind";
 import { type WordQuery, wordQuery } from "./search-query";
 import { closeSessionIndex, salvageSessionIndex } from "./session-index";
 import { inWindow, type TimeWindow } from "./time-window";
@@ -32,6 +33,8 @@ export interface HistoryEntry {
 	sessionId?: string;
 	/** Number of times this prompt has been submitted, including the first. */
 	useCount: number;
+	/** Whether this row is a free-form prompt or a locally executed command. */
+	kind: HistoryKind;
 }
 
 /** Narrows history reads; omitted fields match every prompt. */
@@ -42,6 +45,8 @@ export interface HistoryFilter {
 	sessionId?: string;
 	/** Window holding the prompt's latest submission. */
 	window?: TimeWindow;
+	/** Restrict to free-form prompts or command entries. */
+	kind?: HistoryKind;
 }
 
 type HistoryRow = {
@@ -51,6 +56,7 @@ type HistoryRow = {
 	cwd: string | null;
 	session_id: string | null;
 	use_count: number;
+	kind: string;
 };
 
 /** A submitted prompt awaiting the deferred write, with its provenance bound at submission. */
@@ -60,6 +66,7 @@ interface QueuedPrompt {
 	sessionId: string | undefined;
 	/** Unix seconds at submission, written as `created_at` so the row keeps its submission time. */
 	createdAt: number;
+	kind: HistoryKind;
 }
 
 /**
@@ -79,8 +86,8 @@ const SQLITE_NOW_EPOCH = "CAST(strftime('%s','now') AS INTEGER)";
  * `table` qualifies the columns (`"h."`) when the statement joins.
  */
 function historyFilterClause(table: string, first: number): string {
-	const [session, since, until] = [first + 1, first + 2, first + 3];
-	return `(?${first} IS NULL OR ${table}cwd = ?${first}) AND (?${session} IS NULL OR ${table}session_id = ?${session}) AND (?${since} IS NULL OR ${table}created_at >= ?${since}) AND (?${until} IS NULL OR ${table}created_at < ?${until})`;
+	const [session, since, until, kind] = [first + 1, first + 2, first + 3, first + 4];
+	return `(?${first} IS NULL OR ${table}cwd = ?${first}) AND (?${session} IS NULL OR ${table}session_id = ?${session}) AND (?${since} IS NULL OR ${table}created_at >= ?${since}) AND (?${until} IS NULL OR ${table}created_at < ?${until}) AND (?${kind} IS NULL OR ${table}kind = ?${kind})`;
 }
 
 /** Bindings for the parameters {@link historyFilterClause} reads, in order; window bounds become Unix seconds. */
@@ -91,11 +98,12 @@ function historyFilterParams(filter: HistoryFilter): SQLQueryBindings[] {
 		filter.sessionId ?? null,
 		since === undefined ? null : since / 1000,
 		until === undefined ? null : until / 1000,
+		filter.kind ?? null,
 	];
 }
 
 /** Parameters {@link historyFilterClause} reads. */
-const HISTORY_FILTER_PARAMS = 4;
+const HISTORY_FILTER_PARAMS = 5;
 
 /**
  * Rows a reader may hand to callers. A damaged page cross-linked into
@@ -149,7 +157,8 @@ CREATE TABLE IF NOT EXISTS history (
 	created_at INTEGER NOT NULL DEFAULT (${SQLITE_NOW_EPOCH}),
 	cwd TEXT,
 	session_id TEXT,
-	use_count INTEGER NOT NULL DEFAULT 1
+	use_count INTEGER NOT NULL DEFAULT 1,
+	kind TEXT NOT NULL DEFAULT 'prompt'
 );
 CREATE INDEX IF NOT EXISTS idx_history_created_at ON history(created_at DESC);
 `;
@@ -219,9 +228,11 @@ PRAGMA synchronous=NORMAL;
 ${HISTORY_TABLE_DDL}
 		`);
 
-		// Additive column on stores created before the counter existed; runs before
-		// the rebuild so the dump below always sees it.
+		// Additive columns on stores created before they existed; run before the
+		// rebuild so the dump below always sees them.
 		this.#ensureColumn("use_count", "INTEGER NOT NULL DEFAULT 1");
+		const kindAdded = this.#ensureColumn("kind", "TEXT NOT NULL DEFAULT 'prompt'");
+		if (kindAdded) this.#classifyLegacyHistoryKinds();
 		const rebuilt = this.#rebuildHistory();
 
 		this.#db.run(`
@@ -244,19 +255,20 @@ END;
 		}
 		this.#assertRecentWindowReadable();
 		const recent = this.#db.prepare(
-			`SELECT id, prompt, created_at, cwd, session_id, use_count FROM history WHERE ${readableRowClause("")} AND ${historyFilterClause("", 1)} ORDER BY created_at DESC, id DESC LIMIT ?${HISTORY_FILTER_PARAMS + 1}`,
+			`SELECT id, prompt, created_at, cwd, session_id, use_count, kind FROM history WHERE ${readableRowClause("")} AND ${historyFilterClause("", 1)} ORDER BY created_at DESC, id DESC LIMIT ?${HISTORY_FILTER_PARAMS + 1}`,
 		);
 		const search = this.#db.prepare(
-			`SELECT h.id, h.prompt, h.created_at, h.cwd, h.session_id, h.use_count FROM history_fts f JOIN history h ON h.id = f.rowid WHERE history_fts MATCH ?1 AND ${readableRowClause("h.")} AND ${historyFilterClause("h.", 2)} ORDER BY h.created_at DESC, h.id DESC LIMIT ?${HISTORY_FILTER_PARAMS + 2}`,
+			`SELECT h.id, h.prompt, h.created_at, h.cwd, h.session_id, h.use_count, h.kind FROM history_fts f JOIN history h ON h.id = f.rowid WHERE history_fts MATCH ?1 AND ${readableRowClause("h.")} AND ${historyFilterClause("h.", 2)} ORDER BY h.created_at DESC, h.id DESC LIMIT ?${HISTORY_FILTER_PARAMS + 2}`,
 		);
 		const upsertRow = this.#db.prepare(`
-INSERT INTO history (prompt, created_at, cwd, session_id)
-VALUES (?, ?, ?, ?)
+INSERT INTO history (prompt, created_at, cwd, session_id, kind)
+VALUES (?, ?, ?, ?, ?)
 ON CONFLICT(prompt) DO UPDATE SET
 	created_at = excluded.created_at,
 	cwd = excluded.cwd,
 	session_id = excluded.session_id,
-	use_count = history.use_count + 1
+	use_count = history.use_count + 1,
+	kind = excluded.kind
 		`);
 		this.#statements = { upsertRow, recent, search };
 	}
@@ -343,7 +355,7 @@ ON CONFLICT(prompt) DO UPDATE SET
 		if (!statements) throw new Error("HistoryStorage connection is not initialized");
 		this.#db.transaction((rows: QueuedPrompt[]) => {
 			for (const row of rows) {
-				statements.upsertRow.run(row.prompt, row.createdAt, row.cwd ?? null, row.sessionId ?? null);
+				statements.upsertRow.run(row.prompt, row.createdAt, row.cwd ?? null, row.sessionId ?? null, row.kind);
 			}
 		})(rows);
 	}
@@ -487,7 +499,12 @@ ON CONFLICT(prompt) DO UPDATE SET
 	 * logged, not thrown; the error listener is notified once per outage until a
 	 * write succeeds.
 	 */
-	add(prompt: string, cwd?: string, sessionId?: string): Promise<void> {
+	add(
+		prompt: string,
+		cwd?: string,
+		sessionId?: string,
+		kind: HistoryKind = classifyHistoryKind(prompt),
+	): Promise<void> {
 		const trimmed = normalizePrompt(prompt);
 		if (!trimmed) return Promise.resolve();
 		const session = sessionId ?? this.#sessionResolver?.();
@@ -496,6 +513,7 @@ ON CONFLICT(prompt) DO UPDATE SET
 			cwd,
 			sessionId: session || undefined,
 			createdAt: Math.floor(Date.now() / 1000),
+			kind: normalizeHistoryKind(kind),
 		};
 		this.#queued.push(row);
 		return this.#drain.push(row, rows => this.#write(rows));
@@ -635,6 +653,7 @@ ON CONFLICT(prompt) DO UPDATE SET
 				cwd: row.cwd,
 				sessionId: row.sessionId,
 				useCount: (stored?.use_count ?? 0) + 1,
+				kind: row.kind,
 			});
 		}
 		return [...entries.values()];
@@ -678,6 +697,7 @@ ON CONFLICT(prompt) DO UPDATE SET
 			if (
 				(filter.cwd === undefined || entry.cwd === filter.cwd) &&
 				(filter.sessionId === undefined || entry.sessionId === filter.sessionId) &&
+				(filter.kind === undefined || entry.kind === filter.kind) &&
 				inWindow(entry.created_at * 1000, filter.window)
 			) {
 				entries.push(entry);
@@ -713,9 +733,24 @@ ON CONFLICT(prompt) DO UPDATE SET
 	}
 
 	/** Adds `column` to `history` when absent; `definition` must carry a default so existing rows stay valid. */
-	#ensureColumn(column: string, definition: string): void {
-		if (this.#historySchemaHasColumn(column)) return;
+	#ensureColumn(column: string, definition: string): boolean {
+		if (this.#historySchemaHasColumn(column)) return false;
 		this.#db.run(`ALTER TABLE history ADD COLUMN ${column} ${definition}`);
+		return true;
+	}
+
+	/** Classify pre-`kind` rows once: slash invocations are commands, everything else a prompt. */
+	#classifyLegacyHistoryKinds(): void {
+		const rows = this.#db.query("SELECT id, prompt FROM history WHERE typeof(prompt) = 'text'").all() as {
+			id: number;
+			prompt: string;
+		}[];
+		const update = this.#db.query("UPDATE history SET kind = ? WHERE id = ?");
+		this.#db.transaction(() => {
+			for (const row of rows) {
+				if (classifyHistoryKind(row.prompt) === "command") update.run("command", row.id);
+			}
+		})();
 	}
 
 	/**
@@ -735,9 +770,10 @@ ON CONFLICT(prompt) DO UPDATE SET
 		let rows: HistoryRow[];
 		try {
 			const sessionIdSelection = this.#historySchemaHasColumn("session_id") ? "session_id" : "NULL AS session_id";
+			const kindSelection = this.#historySchemaHasColumn("kind") ? "kind" : "'prompt' AS kind";
 			rows = this.#db
 				.query(
-					`SELECT id, prompt, created_at, cwd, ${sessionIdSelection}, use_count FROM history WHERE typeof(prompt) = 'text'`,
+					`SELECT id, prompt, created_at, cwd, ${sessionIdSelection}, use_count, ${kindSelection} FROM history WHERE typeof(prompt) = 'text'`,
 				)
 				.all() as HistoryRow[];
 		} catch (error) {
@@ -767,10 +803,18 @@ ON CONFLICT(prompt) DO UPDATE SET
 			this.#db.run("DROP TABLE history");
 			this.#db.run(HISTORY_TABLE_DDL);
 			const insert = this.#db.query(
-				"INSERT INTO history (id, prompt, created_at, cwd, session_id, use_count) VALUES (?, ?, ?, ?, ?, ?)",
+				"INSERT INTO history (id, prompt, created_at, cwd, session_id, use_count, kind) VALUES (?, ?, ?, ?, ?, ?, ?)",
 			);
 			for (const row of winners.values()) {
-				insert.run(row.id, row.prompt, row.created_at, row.cwd, row.session_id, row.use_count);
+				insert.run(
+					row.id,
+					row.prompt,
+					row.created_at,
+					row.cwd,
+					row.session_id,
+					row.use_count,
+					normalizeHistoryKind(row.kind),
+				);
 			}
 			this.#db.run(`PRAGMA user_version = ${HISTORY_DATA_VERSION}`);
 		})();
@@ -813,10 +857,13 @@ ON CONFLICT(prompt) DO UPDATE SET
 			// page count was truncated still yields its readable rows.
 			using salvaged = openQuarantinedStoreForSalvage(backupPath);
 			const source = salvaged.db;
+			const sourceHasKind = (source.query("PRAGMA table_info(history)").all() as Array<{ name: string }>).some(
+				column => column.name === "kind",
+			);
 			const prompts = readSalvageableRows<Record<keyof HistoryRow, unknown>>(
 				source,
 				"history",
-				"id, prompt, created_at, cwd, session_id, use_count",
+				`id, prompt, created_at, cwd, session_id, use_count, ${sourceHasKind ? "kind" : "'prompt' AS kind"}`,
 			).filter(
 				row =>
 					Number.isSafeInteger(row.id) &&
@@ -834,13 +881,14 @@ ON CONFLICT(prompt) DO UPDATE SET
 			const target = this.#db;
 			const counts = target.transaction(() => {
 				using insert = target.prepare(`
-INSERT INTO history (id, prompt, created_at, cwd, session_id, use_count)
-VALUES (CASE WHEN EXISTS (SELECT 1 FROM history WHERE id = ?1) THEN NULL ELSE ?1 END, ?2, ?3, ?4, ?5, ?6)
+INSERT INTO history (id, prompt, created_at, cwd, session_id, use_count, kind)
+VALUES (CASE WHEN EXISTS (SELECT 1 FROM history WHERE id = ?1) THEN NULL ELSE ?1 END, ?2, ?3, ?4, ?5, ?6, ?7)
 ON CONFLICT(prompt) DO UPDATE SET
 	use_count = history.use_count + excluded.use_count,
 	created_at = max(history.created_at, excluded.created_at),
 	cwd = iif(excluded.created_at > history.created_at, excluded.cwd, history.cwd),
-	session_id = iif(excluded.created_at > history.created_at, excluded.session_id, history.session_id)
+	session_id = iif(excluded.created_at > history.created_at, excluded.session_id, history.session_id),
+	kind = iif(excluded.created_at > history.created_at, excluded.kind, history.kind)
 				`);
 				for (const row of prompts) {
 					insert.run(
@@ -850,6 +898,7 @@ ON CONFLICT(prompt) DO UPDATE SET
 						typeof row.cwd === "string" ? row.cwd : null,
 						typeof row.session_id === "string" ? row.session_id : null,
 						row.use_count as number,
+						normalizeHistoryKind(row.kind),
 					);
 				}
 				// Keep ids above every id the damaged store handed out: the prediction
@@ -902,7 +951,7 @@ ON CONFLICT(prompt) DO UPDATE SET
 		);
 		const whereClause = [...tokenClauses, historyFilterClause("", tokenCount + 1)].join(" AND ");
 		stmt = this.#db.prepare(
-			`SELECT id, prompt, created_at, cwd, session_id, use_count FROM history WHERE ${readableRowClause("")} AND ${whereClause} ORDER BY created_at DESC, id DESC LIMIT ?${tokenCount + HISTORY_FILTER_PARAMS + 1}`,
+			`SELECT id, prompt, created_at, cwd, session_id, use_count, kind FROM history WHERE ${readableRowClause("")} AND ${whereClause} ORDER BY created_at DESC, id DESC LIMIT ?${tokenCount + HISTORY_FILTER_PARAMS + 1}`,
 		);
 		this.#substringStmts.set(tokenCount, stmt);
 		return stmt;
@@ -916,6 +965,7 @@ ON CONFLICT(prompt) DO UPDATE SET
 			cwd: row.cwd ?? undefined,
 			sessionId: row.session_id ?? undefined,
 			useCount: row.use_count,
+			kind: normalizeHistoryKind(row.kind),
 		};
 	}
 }

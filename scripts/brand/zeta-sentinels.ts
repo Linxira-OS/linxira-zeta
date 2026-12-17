@@ -471,8 +471,8 @@ export const ZETA_SENTINELS: Sentinel[] = [
 	// These four pin the plugin activation path end to end. All of them were dead
 	// in the tree for months with `check:ts` green: the manifest key list dropped
 	// Zeta-authored plugins on load, the lockfile writer and reader disagreed on
-	// the filename, and the editor settings handles the official plugin imports
-	// were lost by a merge. Each is a line an upstream merge takes wholesale
+	// the filename, and the editor settings handles plugin imports used were lost
+	// by a merge. Each is a line an upstream merge takes wholesale
 	// (types.ts, dirs.ts, loader.ts, settings.ts are all shared files).
 	{
 		file: "packages/coding-agent/src/extensibility/plugins/types.ts",
@@ -492,7 +492,7 @@ export const ZETA_SENTINELS: Sentinel[] = [
 	{
 		file: "packages/coding-agent/src/session/settings.ts",
 		symbol: "export const cfgEditorAutoInstall = register({",
-		why: "Zeta-only editor settings handles (added f02d7401fa9, dropped by a merge and only noticed when the official pi-messenger plugin failed to import its /editor command). The plugin's `editor-command.ts` is their only consumer in the tree, so losing them again breaks plugin activation without breaking `check:ts`.",
+		why: "Zeta-only editor settings handles (added f02d7401fa9, dropped by a merge while plugin activation still depends on them). Losing them again breaks plugin editor launching without breaking `check:ts`.",
 	},
 
 	// -- Destructive-action safety (Zeta-only contracts on shared files) -------

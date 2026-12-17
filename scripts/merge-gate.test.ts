@@ -22,8 +22,7 @@ import {
  *   - a failed step makes the process exit non-zero (a gate that reports
  *     "fail" and exits 0 is the 假绿 this repo keeps re-learning about);
  *   - `--gates-only` really drops the test phase, and the full plan really
- *     includes the orphan suites (pi-messenger vitest, packages/stats) that no
- *     CI job ran before.
+ *     includes the stats orphan suite that no CI job ran before.
  *
  * The runner is exercised through an injected `spawn`, so the tests never shell
  * out to the guards themselves — except the two CLI cases at the bottom, which
@@ -75,7 +74,7 @@ describe("parseArgs", () => {
 	});
 
 	test("--only takes a comma-separated list", () => {
-		expect(parseArgs(["--only", "audit-members,plugin-suite"]).only).toEqual(["audit-members", "plugin-suite"]);
+		expect(parseArgs(["--only", "audit-members,stats-suite"]).only).toEqual(["audit-members", "stats-suite"]);
 	});
 });
 
@@ -151,17 +150,11 @@ describe("planSteps", () => {
 		expect(members.commands.flat()).toContain("v18.10.1");
 	});
 
-	test("the full plan carries both orphan suites, pi-messenger on its own runner", () => {
+	test("the full plan carries the stats orphan suite", () => {
 		const plan = planSteps(parseArgs([]));
 		const stats = plan.find(step => step.id === "stats-suite")!;
 		expect(stats.phase).toBe("test");
 		expect(stats.commands.flat()).toContain("packages/stats/test");
-
-		const plugin = plan.find(step => step.id === "plugin-suite")!;
-		expect(plugin.phase).toBe("test");
-		expect(plugin.cwd).toBe("plugins/official/pi-messenger");
-		expect(plugin.runner).toContain("vitest");
-		expect(plugin.commands.flat()).toContain("vitest");
 
 		// the bun-test entry point every other bucket goes through
 		const suite = plan.find(step => step.id === "ts-suite")!;
@@ -319,8 +312,9 @@ describe("cli", () => {
 
 		const full = run(["--dry-run"]);
 		expect(full.exitCode).toBe(0);
-		expect(full.stdout).toContain("vitest");
+		expect(full.stdout).not.toContain("vitest");
 		expect(full.stdout).toContain("packages/stats/test");
+		expect(full.stdout).toContain("ts-suite");
 	}, 60_000);
 
 	test("a failing step exits non-zero and the summary names it", () => {

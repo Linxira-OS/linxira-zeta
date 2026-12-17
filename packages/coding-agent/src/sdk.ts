@@ -1090,6 +1090,12 @@ export interface CreateAgentSessionOptions {
 	 * keeps saved-reset consent off the extension UI context. Default: `hasUI`.
 	 */
 	interactivePrompts?: boolean;
+	/**
+	 * Expose the session-local `plugin_manager` dev lifecycle in a non-TTY
+	 * interactive host (ACP/Terminal) even though TUI-only `hasUI` stays false.
+	 * Subagent and headless sessions never enable it.
+	 */
+	enableDevPlugins?: boolean;
 	/** Keep `ask` advertised in a headless fork sharing a parent's tool-schema prefix; calls still fail without UI. */
 	advertiseHeadlessAsk?: boolean;
 	/**
@@ -2922,6 +2928,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			toolRegistry,
 			hasUI: options.hasUI ?? false,
 			canPromptUser: options.interactivePrompts ?? options.hasUI ?? false,
+			...(taskDepth === 0 &&
+			!options.parentTaskPrefix &&
+			(options.hasUI === true || options.enableDevPlugins === true)
+				? { devPlugins: () => session.getDevPluginRuntime() }
+				: {}),
 			advertiseHeadlessAsk: options.advertiseHeadlessAsk,
 			settingsApproval: options.settingsApproval === true && !isSubagentSession,
 			tuiTranscript,

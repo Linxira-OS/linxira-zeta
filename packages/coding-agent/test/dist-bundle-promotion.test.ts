@@ -152,17 +152,17 @@ describe("dist bundle promotion", () => {
 	it("merges staged plugin trees, pruning trees the new build dropped", async () => {
 		using dir = TempDir.createSync("@zeta-dist-plugins-");
 		const dist = dir.join("dist");
-		await Bun.write(path.join(dist, "official-plugins", "kept", "plugin.json"), "old body");
-		await Bun.write(path.join(dist, "official-plugins", "dropped", "plugin.json"), "removed upstream");
-		await Bun.write(path.join(dist, "official-plugins", "kept", "node_modules", "dep.js"), "installed at runtime");
+		await Bun.write(path.join(dist, "builtin-plugins", "kept", "plugin.json"), "old body");
+		await Bun.write(path.join(dist, "builtin-plugins", "dropped", "plugin.json"), "removed upstream");
+		await Bun.write(path.join(dist, "builtin-plugins", "kept", "node_modules", "dep.js"), "installed at runtime");
 
 		const staging = dir.join("stage");
 		await buildStagedBundle(staging, { text: "plugins" });
-		await Bun.write(path.join(staging, "official-plugins", "kept", "plugin.json"), "new body");
-		await Bun.write(path.join(staging, "official-plugins", "added", "plugin.json"), "new plugin");
+		await Bun.write(path.join(staging, "builtin-plugins", "kept", "plugin.json"), "new body");
+		await Bun.write(path.join(staging, "builtin-plugins", "added", "plugin.json"), "new plugin");
 		await promoteStagedBundle(staging, dist);
 
-		const plugins = path.join(dist, "official-plugins");
+		const plugins = path.join(dist, "builtin-plugins");
 		expect(await Bun.file(path.join(plugins, "kept", "plugin.json")).text()).toBe("new body");
 		expect(await Bun.file(path.join(plugins, "added", "plugin.json")).text()).toBe("new plugin");
 		expect(await Bun.file(path.join(plugins, "dropped", "plugin.json")).exists()).toBe(false);

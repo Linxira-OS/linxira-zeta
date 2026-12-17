@@ -91,6 +91,17 @@ export function FrustrationRoute({ active, range }: FrustrationRouteProps) {
 				)}
 			</QueryView>
 
+			<QueryView
+				query={stats}
+				skeleton={
+					<Card index={1} title={t("frustration.quality-radar")}>
+						<ChartSkeleton height={260} />
+					</Card>
+				}
+			>
+				{data => <QualityRadarCard overall={data.overall} stale={stats.stale} />}
+			</QueryView>
+
 			<QueryView query={stats} skeleton={<ChartSkeleton height={120} />}>
 				{data => (
 					<JudgePanel
@@ -180,13 +191,28 @@ function FrustrationSummary({ overall }: { overall: FrustrationCounts }) {
 	const regex = overall.messages - overall.judged;
 	const unscored =
 		overall.unscored > 0 ? t("frustration.coverage-unscored", { count: formatInteger(overall.unscored) }) : "";
+	const stability = overall.messages > 0 ? Math.max(0, Math.min(1, 1 - overall.annoyed / overall.messages)) : null;
+	const needsRest =
+		overall.messages > 0 && (overall.annoyed / overall.messages >= 0.25 || overall.angry / overall.messages >= 0.08);
 	return (
 		<>
-			<StatGrid min={170}>
+			<StatGrid min={150}>
 				<Stat
 					label={t("frustration.user-messages")}
 					title={t("frustration.user-messages-title")}
 					value={formatInteger(overall.messages)}
+				/>
+				<Stat
+					label={t("frustration.text-quality")}
+					title={t("frustration.text-quality-title")}
+					value={overall.qualityMean === null ? "–" : `${overall.qualityMean.toFixed(2)} / 3`}
+					hint={t("frustration.quality-hint", { count: formatInteger(overall.qualityJudged) })}
+				/>
+				<Stat
+					label={t("frustration.stability")}
+					title={t("frustration.stability-title")}
+					value={stability === null ? "–" : formatPercent(stability)}
+					hint={t("frustration.stability-hint")}
 				/>
 				<Stat
 					label={t("frustration.judge-coverage")}
@@ -213,10 +239,124 @@ function FrustrationSummary({ overall }: { overall: FrustrationCounts }) {
 					hint={t("frustration.messages-n", { count: formatInteger(overall.angry) })}
 				/>
 			</StatGrid>
+			<p className="micro frustration-stability-note" data-rest={needsRest}>
+				{t("frustration.stability-note")}{" "}
+				{needsRest ? t("frustration.stability-rest") : t("frustration.stability-rest-calm")}
+			</p>
 			{overall.unscored > 0 && (
 				<p className="micro dim">{t("frustration.unscored-line", { count: formatInteger(overall.unscored) })}</p>
 			)}
 		</>
+	);
+}
+
+// ---------------------------------------------------------------------------
+// Prompt quality radar
+// ---------------------------------------------------------------------------
+
+const RADAR_AXES = [
+	{ key: "qualityGoalMean", labelKey: "frustration.radar-goal" },
+	{ key: "qualityContextMean", labelKey: "frustration.radar-context" },
+	{ key: "qualityConstraintsMean", labelKey: "frustration.radar-constraints" },
+	{ key: "qualityVerifiabilityMean", labelKey: "frustration.radar-verifiability" },
+	{ key: "qualityActionMean", labelKey: "frustration.radar-action" },
+] as const satisfies readonly { key: keyof FrustrationCounts; labelKey: Parameters<typeof t>[0] }[];
+
+const RADAR_CX = 180;
+const RADAR_CY = 132;
+const RADAR_R = 82;
+
+function radarPoint(index: number, fraction: number): readonly [number, number] {
+	const angle = -Math.PI / 2 + (index * 2 * Math.PI) / RADAR_AXES.length;
+	const radius = RADAR_R * fraction;
+	return [RADAR_CX + Math.cos(angle) * radius, RADAR_CY + Math.sin(angle) * radius];
+}
+
+function radarPolygon(values: readonly number[]): string {
+	return values
+		.map((value, index) => {
+			const [x, y] = radarPoint(index, Math.max(0, Math.min(1, value / 3)));
+			return `${x.toFixed(1)},${y.toFixed(1)}`;
+		})
+		.join(" ");
+}
+
+function QualityRadarCard({ overall, stale }: { overall: FrustrationCounts; stale: boolean }) {
+	if (overall.qualityJudged === 0) {
+		return (
+			<Card index={1} title={t("frustration.quality-radar")} stale={stale}>
+				<EmptyState title={t("frustration.radar-empty")} hint={t("frustration.radar-empty-hint")} />
+			</Card>
+		);
+	}
+	const values = RADAR_AXES.map(axis => overall[axis.key]);
+	const rings = [0.25, 0.5, 0.75, 1];
+	return (
+		<Card
+			index={1}
+			title={t("frustration.quality-radar")}
+			description={t("frustration.quality-radar-description")}
+			stale={stale}
+		>
+			<div className="frustration-eval-grid">
+				<svg
+					className="frustration-radar"
+					viewBox="0 0 360 270"
+					role="img"
+					aria-label={t("frustration.quality-radar")}
+				>
+					{rings.map(ring => (
+						<polygon
+							key={ring}
+							className="frustration-radar-grid"
+							points={radarPolygon(RADAR_AXES.map(() => ring * 3))}
+						/>
+					))}
+					{RADAR_AXES.map((axis, index) => {
+						const [x, y] = radarPoint(index, 1);
+						return (
+							<line
+								key={axis.key}
+								className="frustration-radar-axis"
+								x1={RADAR_CX}
+								y1={RADAR_CY}
+								x2={x}
+								y2={y}
+							/>
+						);
+					})}
+					<polygon className="frustration-radar-shape" points={radarPolygon(values.map(value => value ?? 0))} />
+					{RADAR_AXES.map((axis, index) => {
+						const [x, y] = radarPoint(index, (values[index] ?? 0) / 3);
+						return <circle key={axis.key} className="frustration-radar-dot" cx={x} cy={y} r={2.8} />;
+					})}
+					{RADAR_AXES.map((axis, index) => {
+						const [x, y] = radarPoint(index, 1.28);
+						const anchor = x > RADAR_CX + 20 ? "start" : x < RADAR_CX - 20 ? "end" : "middle";
+						return (
+							<text key={axis.key} className="frustration-radar-label" x={x} y={y} textAnchor={anchor}>
+								{t(axis.labelKey)}
+							</text>
+						);
+					})}
+				</svg>
+				<div className="frustration-radar-legend">
+					{RADAR_AXES.map((axis, index) => {
+						const value = values[index];
+						const pct = value === null ? 0 : Math.max(0, Math.min(100, (value / 3) * 100));
+						return (
+							<div className="frustration-radar-row" key={axis.key}>
+								<span>{t(axis.labelKey)}</span>
+								<span className="num">{value === null ? "–" : `${value.toFixed(2)} / 3`}</span>
+								<span className="frustration-radar-track">
+									<span className="frustration-radar-fill" style={{ width: `${pct}%` }} />
+								</span>
+							</div>
+						);
+					})}
+				</div>
+			</div>
+		</Card>
 	);
 }
 
@@ -920,6 +1060,17 @@ function FrustrationTable({
 					) : (
 						<span className="num">{rate(row.judged, row.messages)}</span>
 					),
+			},
+			{
+				key: "quality",
+				header: t("frustration.column-quality"),
+				align: "right",
+				sort: row => row.qualityMean ?? -1,
+				render: row => (
+					<span className="num" title={t("frustration.quality-hint", { count: formatInteger(row.qualityJudged) })}>
+						{row.qualityMean === null ? "–" : row.qualityMean.toFixed(2)}
+					</span>
+				),
 			},
 			{
 				key: "annoyed",

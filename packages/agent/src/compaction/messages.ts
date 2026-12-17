@@ -273,8 +273,12 @@ export function convertMessageToLlm(message: AgentMessage): Message | undefined 
 	}
 
 	switch (message.role) {
-		case "user":
-			return { ...message, attribution: message.attribution ?? "user" };
+		case "user": {
+			// Analytics metadata stays in session storage; providers receive only wire fields.
+			const llm = { ...message };
+			delete llm.promptOrigin;
+			return { ...llm, attribution: message.attribution ?? "user" };
+		}
 		case "developer":
 			return { ...message, attribution: message.attribution ?? "agent" };
 		case "assistant":

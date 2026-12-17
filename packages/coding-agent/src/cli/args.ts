@@ -84,6 +84,8 @@ export interface Args {
 	models?: string[];
 	tools?: string[];
 	noTools?: boolean;
+	/** Core-only startup: four built-in tools by default, no plugins/MCP/LSP/skills/rules/context files. */
+	safeMode?: boolean;
 	noLsp?: boolean;
 	noPty?: boolean;
 	noJudge?: boolean;
@@ -213,8 +215,11 @@ export function validateGoalStartup(
 	if (args.messages.length > 0 || args.fileArgs.length > 0 || pipedInput !== undefined) {
 		throw new CliUsageError("--goal cannot be combined with a positional message, @file, or stdin prompt.");
 	}
-	if (args.planYolo || args.noTools) {
-		throw new CliUsageError("--goal cannot be combined with --plan-yolo or --no-tools.");
+	if (args.planYolo || args.noTools || args.safeMode) {
+		const conflicts = [args.planYolo && "--plan-yolo", args.noTools && "--no-tools", args.safeMode && "--safe-mode"]
+			.filter((flag): flag is string => Boolean(flag))
+			.join(", ");
+		throw new CliUsageError(`--goal cannot be combined with ${conflicts}.`);
 	}
 	if (planStartsOnStartup) {
 		throw new CliUsageError("--goal cannot be combined with plan.defaultOnStartup; disable startup plan mode first.");
@@ -402,6 +407,8 @@ export function parseArgs(inputArgs: string[], extensionFlags?: Map<string, { ty
 			result.noSession = true;
 		} else if (arg === "--no-tools") {
 			result.noTools = true;
+		} else if (arg === "--safe-mode") {
+			result.safeMode = true;
 		} else if (arg === "--no-lsp") {
 			result.noLsp = true;
 		} else if (arg === "--no-pty") {
@@ -505,12 +512,18 @@ export function parseArgs(inputArgs: string[], extensionFlags?: Map<string, { ty
 		}
 	}
 
-	// A --no-tools session loads no extensions; an explicit one would be silently ignored.
+	// Restricted sessions load no extensions; an explicit one would be silently ignored.
 	if (
-		result.noTools &&
+		(result.noTools || result.safeMode) &&
 		((result.extensions?.length ?? 0) > 0 || (result.hooks?.length ?? 0) > 0 || trustedFlagCount > 0)
 	) {
-		throw new CliUsageError("--no-tools cannot be combined with --extension, -e, --hook, or --trusted-extension");
+		const flags = [result.noTools && "--no-tools", result.safeMode && "--safe-mode"]
+			.filter((flag): flag is string => Boolean(flag))
+			.join(" / ");
+		throw new CliUsageError(`${flags} cannot be combined with --extension, -e, --hook, or --trusted-extension`);
+	}
+	if (result.safeMode && (result.pluginDirs?.length ?? 0) > 0) {
+		throw new CliUsageError("--safe-mode cannot be combined with --plugin-dir");
 	}
 
 	if (result.systemPrompt !== undefined && result.systemPromptTemplate !== undefined) {
