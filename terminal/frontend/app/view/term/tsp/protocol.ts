@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * Tern Surface Protocol (TSP) v1 framing for the terminal host.
+ * Terminal Surface Protocol (TSP) v1 framing for the terminal host.
  *
  * A message travels in-band on the pty as
  *

@@ -592,7 +592,7 @@ Older entries are archived in [packages/tui/CHANGELOG.md@a95c0a0773af](https://g
 
 Older entries are archived in [packages/tui/CHANGELOG.md@fa14205f838f](https://github.com/Linxira-OS/linxira-zeta/blob/fa14205f838f282fcea048c64fca74026789a492/packages/tui/CHANGELOG.md).
 
-- Added `@linxiraos/pi-tui`, a terminal UI with a unified Tern Surface Protocol node tree, native and terminal rendering, reactive signals, compiler-free JSX, role-based painters and widgets, terminal input and capability support, multiplexer and image handling, resize policies, notifications, Markdown and text utilities, themes, and terminal testing utilities.
+- Added `@linxiraos/pi-tui`, a terminal UI with a unified Terminal Surface Protocol node tree, native and terminal rendering, reactive signals, compiler-free JSX, role-based painters and widgets, terminal input and capability support, multiplexer and image handling, resize policies, notifications, Markdown and text utilities, themes, and terminal testing utilities.
 - Added checkout event support to TSP connections and hosts.
 - Added `label` to editor terminal decoration ranges: replacement text drawn in place of a range on rows where it fits and the caret is outside it.
 

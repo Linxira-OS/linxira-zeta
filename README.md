@@ -167,7 +167,7 @@ The SDK is **repo-only**: it is not published to npm, crates.io, PyPI or the Go
 module proxy. Consume it from Git; those package names are local identifiers,
 not registry promises.
 
-The SDK is wire-compatible with the open **Tern Surface Protocol**. Upstream
+The SDK is wire-compatible with the open **Terminal Surface Protocol**. Upstream
 ([`stencil-hq/tern-sdk`](https://github.com/stencil-hq/tern-sdk)) is the
 specification and conformance oracle, not the code we ship as the UI. Zeta
 targets **Zeta Terminal** as the product host; matching the upstream

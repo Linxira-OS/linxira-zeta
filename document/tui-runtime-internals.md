@@ -112,7 +112,7 @@ Inline image data and purge commands are emitted before row placements. Active i
 
 ## Native surfaces
 
-A supported Tern Surface Protocol handshake bypasses the row/history renderer.
+A supported Terminal Surface Protocol handshake bypasses the row/history renderer.
 `Composer.describeSurface()` supplies the flowing transcript as `main` and live
 chrome as `dock`; the terminal owns layout and scrolling. Components with no
 semantic `describe()` implementation fall back to `rows` nodes. Resizes update

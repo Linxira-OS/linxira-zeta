@@ -1,5 +1,5 @@
 /**
- * Tern Surface Protocol (TSP) wire shapes.
+ * Terminal Surface Protocol (TSP) wire shapes.
  *
  * A TSP program describes its UI as a tree of semantic components and the
  * terminal lays it out, draws and animates it natively. Messages travel
@@ -11,7 +11,7 @@
  * `q` query, `o` open, `f` frame, `b` blob, `t` palette, `x` close. Terminal →
  * program: `r` reply, `e` event (on the pty's input side).
  *
- * The normative spec is the Tern Surface Protocol; this file mirrors its
+ * The normative spec is the Terminal Surface Protocol; this file mirrors its
  * vocabulary. Unknown fields and verbs are ignored in both directions, so
  * every addition here is optional.
  */

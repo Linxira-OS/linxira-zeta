@@ -1,6 +1,6 @@
 /** @jsxImportSource @linxiraos/pi-tui */
 /**
- * `startHost` in a Tern pane (`TERM_PROGRAM=tern`): the surface opens natively
+ * `startHost` in a Tern pane (`TERM_PROGRAM=zetaterm`): the surface opens natively
  * right after the driver starts, before the `hello` reply (a loaded machine
  * reads it late), adopts the reply when it comes, and falls back to rows when
  * the terminal never confirms it.
@@ -184,6 +184,12 @@ describe("startHost optimistic native start in a Tern pane", () => {
 
 	it("recognizes the Tern-compatible Zeta Terminal through TERM_PROGRAM", async () => {
 		const h = await start({ TERM_PROGRAM: "tern", WAVETERM: "C:/Program Files/Zeta Terminal/Zeta Terminal.exe" });
+		expect(h.host.native).toBe(true);
+		expect(h.sent("o")).toBe(1);
+	});
+
+	it("recognizes TERM_PROGRAM=zetaterm as a Zeta Terminal pane", async () => {
+		const h = await start({ TERM_PROGRAM: "zetaterm" });
 		expect(h.host.native).toBe(true);
 		expect(h.sent("o")).toBe(1);
 	});

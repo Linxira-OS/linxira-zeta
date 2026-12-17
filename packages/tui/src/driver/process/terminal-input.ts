@@ -893,9 +893,9 @@ export class ProcessTerminalInput implements TerminalInput {
 		const env = this.#env;
 		const override = env.PI_TUI_NATIVE;
 		if (override === "0") return "PI_TUI_NATIVE=0";
-		// tmux makes APC bodies the pane title unless the hosting terminal asked for TSP through `@tern-tsp`.
+		// tmux makes APC bodies the pane title unless the hosting terminal asked for TSP through `@tsp`.
 		if (env.TMUX) {
-			return tmuxSessionSpeaksTsp(env, this.#tmux) ? null : "inside a tmux session without the @tern-tsp option";
+			return tmuxSessionSpeaksTsp(env, this.#tmux) ? null : "inside a tmux session without the @tsp option";
 		}
 		if (override === "1") return null;
 		// In a Tern pane only a session marker counts (Tern panes often inherit a multiplexer TERM).

@@ -56,6 +56,6 @@
   <text class="small" x="708" y="403">ACP / external clients</text>
 
   <path class="dash" d="M163 130v-34h-8"/>
-  <text class="small" x="28" y="168">Tern Surface Protocol</text>
+  <text class="small" x="28" y="168">Terminal Surface Protocol</text>
   <text class="small" x="742" y="168">TermIDE</text>
 </svg>

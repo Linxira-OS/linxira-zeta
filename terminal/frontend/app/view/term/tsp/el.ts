@@ -8,7 +8,7 @@
  * it is not an HTML escape hatch. Tags come from the TSP vocabulary, the only
  * attributes that survive are inert `data-*`/`aria-*` styling and
  * accessibility hints, `role`, `colspan` and `rowspan`, and every class stays
- * a guest class (the host's `tsp-*` and Tern's `sf*` names are dropped).
+ * a guest class (the host's `tsp-*` and upstream `sf*` names are dropped).
  * Nothing here produces raw HTML: the renderer creates React elements, so
  * text and attribute values are escaped by React.
  */

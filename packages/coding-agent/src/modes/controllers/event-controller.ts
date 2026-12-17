@@ -1404,11 +1404,13 @@ export class EventController {
 
 	#setTerminalProgress(active: boolean): void {
 		if (active) {
-			// Tern reads the progress as the pane's busy state (its tab's live
-			// dot), so it gets it whatever the setting says. Tern's panes carry
+			// Zeta Terminal reads the progress as the pane's busy state (its tab's live
+			// dot), so it gets it whatever the setting says. Its panes carry
 			// `KITTY_WINDOW_ID`, so the terminal identity says kitty there.
+			const program = Bun.env.TERM_PROGRAM?.toLowerCase();
 			const wanted =
-				Bun.env.TERM_PROGRAM?.toLowerCase() === "tern" ||
+				program === "zetaterm" ||
+				program === "tern" ||
 				(this.ctx.settings ? cfgTerminalShowProgress.get(this.ctx.settings) : undefined) === true;
 			if (this.#terminalProgressActive || !wanted) return;
 			this.ctx.setTerminalProgress(true);

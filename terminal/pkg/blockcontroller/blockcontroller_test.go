@@ -56,11 +56,11 @@ func TestCreateCmdStrAndOptsShellHasNoArgv(t *testing.T) {
 
 func TestSwapTokenEnvRendererContract(t *testing.T) {
 	cases := []struct {
-		name        string
-		renderer    string
-		wantNative  string
-		wantMarker  string
-		wantTernTsp string
+		name          string
+		renderer      string
+		wantNative    string
+		wantMarker    string
+		wantTspEnable string
 	}{
 		{"agent:renderer unset", "", "0", shellutil.AgentRendererTui, "0"},
 		{"agent:renderer tui", shellutil.AgentRendererTui, "0", shellutil.AgentRendererTui, "0"},
@@ -75,11 +75,11 @@ func TestSwapTokenEnvRendererContract(t *testing.T) {
 			if got := env["ZETA_AGENT_RENDERER"]; got != tc.wantMarker {
 				t.Errorf("ZETA_AGENT_RENDERER = %q, want %q", got, tc.wantMarker)
 			}
-			if got := env["TERN_TSP"]; got != tc.wantTernTsp {
-				t.Errorf("TERN_TSP = %q, want %q", got, tc.wantTernTsp)
+			if got := env["TSP_ENABLE"]; got != tc.wantTspEnable {
+				t.Errorf("TSP_ENABLE = %q, want %q", got, tc.wantTspEnable)
 			}
-			if got := env["TERM_PROGRAM"]; got != "tern" {
-				t.Errorf("TERM_PROGRAM = %q, want tern", got)
+			if got := env["TERM_PROGRAM"]; got != "zetaterm" {
+				t.Errorf("TERM_PROGRAM = %q, want zetaterm", got)
 			}
 		})
 	}

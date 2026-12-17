@@ -181,7 +181,7 @@
 ### 4.1 TUI/TSP 的可改性（设计稿，尚未实现）
 
 Claude mods 能改桌面布局，是因为宿主是 DOM 应用，mod 直接参与渲染树。
-Zeta 的 TUI 走 Tern Surface Protocol（TSP）：组件把语义节点树交给 Tern
+Zeta 的 TUI 走 Terminal Surface Protocol（TSP）：组件把语义节点树交给 Tern
 渲染，终端只认节点，不认任意 ANSI/DOM。这个边界不能破，否则原生终端
 失去可移植性与安全边界。要做的是**把可扩展点协议化**：
 

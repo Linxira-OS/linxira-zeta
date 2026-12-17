@@ -323,13 +323,13 @@ consumer remains until the graphics reply arrives or the probe times out.
 Explicit `PI_FORCE_IMAGE_PROTOCOL` choices, including `none`/`off`, take priority;
 native TSP surfaces keep their own image transport.
 
-### Native rendering (Tern Surface Protocol)
+### Native rendering (Terminal Surface Protocol)
 
 `ProcessTerminal` also sends the TSP `hello` query (APC `tsp`) behind a `tsp`
 DA1 sentinel owner. `PI_TUI_NATIVE=0` disables it; multiplexers, devenv's
 reloading shell (`DEVENV_RELOAD_FILE`: its terminal layer forwards DA1 but drops
 APC) and Bun tests skip it by default, while `PI_TUI_NATIVE=1` forces the probe
-(tmux still needs `@tern-tsp`). With `TERM_PROGRAM=tern` only a multiplexer's
+(tmux still needs `@tsp`). With `TERM_PROGRAM=zetaterm` only a multiplexer's
 session marker counts, not a `screen*`/`tmux*` `TERM` alone, and the debug log
 records once why the pane stayed on rows. A supported-version
 reply switches `TUI` to `native/backend.ts`: components

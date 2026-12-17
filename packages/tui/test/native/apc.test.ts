@@ -20,7 +20,7 @@ function messages(stream: string): RawTspMessage[] {
 }
 
 describe("TSP framing", () => {
-	it("frames the Tern SDK's conformance chunking cases byte for byte", () => {
+	it("frames the TSP SDK's conformance chunking cases byte for byte", () => {
 		const cases = [
 			{
 				body: '{"sf":"s1","s":9,"ops":[["text","log","append","0123456789abcdefghij"]]}',

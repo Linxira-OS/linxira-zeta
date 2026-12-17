@@ -120,11 +120,11 @@ export function wrapPassthrough(sequence: string, multiplexer: MultiplexerId | n
 
 /**
  * Whether the terminal hosting this tmux session draws TSP programs natively:
- * it sets the session user option `@tern-tsp` while it watches the session.
+ * it sets the session user option `@tsp` while it watches the session.
  */
 export function tmuxSessionSpeaksTsp(env: Env, run: TmuxRunner = spawnTmux): boolean {
 	if (!env.TMUX) return false;
-	return (run(["show-options", "-qv", "@tern-tsp"], env, OPTION_LOOKUP_TIMEOUT_MS)?.trim() ?? "") !== "";
+	return (run(["show-options", "-qv", "@tsp"], env, OPTION_LOOKUP_TIMEOUT_MS)?.trim() ?? "") !== "";
 }
 
 /**

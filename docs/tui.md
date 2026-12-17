@@ -6,7 +6,7 @@ This document covers the **current** UI contract used by `packages/coding-agent`
 
 The runtime has two layers:
 
-- **UI library (`packages/tui`)**: reactive runtime and JSX, the retained node tree, a native backend (Tern Surface Protocol) and a terminal backend (layout, per-kind painters, focus/input widgets, frame writer), the terminal driver (I/O), text and theme.
+- **UI library (`packages/tui`)**: reactive runtime and JSX, the retained node tree, a native backend (Terminal Surface Protocol) and a terminal backend (layout, per-kind painters, focus/input widgets, frame writer), the terminal driver (I/O), text and theme.
 - **Integration layer (`packages/coding-agent/src/ui/**`, `src/modes/**`)**: the interactive shell, screens, tool presenters, and the controllers that mount extension/custom-tool views, wire keybindings/theme, and restore the composer.
 
 ## Runtime behavior by mode
@@ -75,12 +75,12 @@ The guest side (`zetacode` / pi-tui) and the terminal side (Zeta Terminal's
 `TspHost`) expose independent evidence, so a failed native surface can be
 assigned to one side instead of guessed at:
 
-1. Start `zetacode` normally: Zeta Terminal sets `TERM_PROGRAM=tern`
-   (Tern-compatible) and is detected automatically; no environment variable is
+1. Start `zetacode` normally: Zeta Terminal sets `TERM_PROGRAM=zetaterm`
+   and is detected automatically; no environment variable is
    required. TSP must still be enabled for the pane: the default
-   `agent:renderer: "tui"` exports `PI_TUI_NATIVE=0` and `TERN_TSP=0`, so both
-   `zetacode` and generic Tern SDK guests stay on the ANSI path. Use
-   `agent:renderer: "tsp"` (or pass `PI_TUI_NATIVE=1 TERN_TSP=1`) when
+   `agent:renderer: "tui"` exports `PI_TUI_NATIVE=0` and `TSP_ENABLE=0`, so both
+   `zetacode` and generic TSP SDK guests stay on the ANSI path. Use
+   `agent:renderer: "tsp"` (or pass `PI_TUI_NATIVE=1 TSP_ENABLE=1`) when
    diagnosing the handshake. Older Zeta Terminal builds are recognized through
    their `WAVETERM` executable path. Set `PI_TUI_TSP_RECORD=<path>.jsonl` to
    append every outbound and inbound TSP message with `ts`, `dir` (`send` or

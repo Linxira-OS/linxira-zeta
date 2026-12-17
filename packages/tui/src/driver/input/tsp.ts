@@ -1,5 +1,5 @@
 /**
- * Tern Surface Protocol messages on the input side:
+ * Terminal Surface Protocol messages on the input side:
  * `ESC _ tsp ; <verb> [; key=value]* ; <body> ESC \`, or the ConPTY-safe
  * `ESC ] 877 ; tsp ; … BEL|ST` framing. The body stays encoded.
  */

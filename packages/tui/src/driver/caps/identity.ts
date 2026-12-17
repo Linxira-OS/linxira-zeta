@@ -55,6 +55,7 @@ export type TerminalId =
 	| "rio"
 	| "rex"
 	| "tern"
+	| "zetaTerminal"
 	| "monstar"
 	| "windowsTerminal";
 
@@ -128,6 +129,7 @@ export const TERMINAL_PROFILES: Readonly<Record<TerminalId, TerminalProfile>> = 
 	rio: profile("rio", "kitty", true, true, false, "bell", { emojiVs16: "wide" }),
 	rex: profile("rex", "kitty", true, true, false, "bell"),
 	tern: profile("tern", "kitty", true, true, true, "osc99"),
+	zetaTerminal: profile("zetaTerminal", "kitty", true, true, true, "osc99"),
 	// Built on libghostty: wide jamo; clears OSC 9;4 progress after 15 s without an update.
 	monstar: profile("monstar", "kitty", true, true, true, "osc9", {
 		jamoWidth: 2,
@@ -153,6 +155,7 @@ const PROGRAM_IDS: Readonly<Record<string, TerminalId>> = {
 	otty: "otty",
 	rio: "rio",
 	tern: "tern",
+	zetaterm: "zetaTerminal",
 	monstar: "monstar",
 	rex: "rex",
 	"xterm-kitty": "kitty",
@@ -239,9 +242,10 @@ export function emojiSupportFor(id: TerminalId, env: Env): EmojiSupport {
 	return { vs16Wide: profile.emojiVs16 === "wide", bareFits };
 }
 
-/** Tern names itself in `TERM_PROGRAM`; a multiplexer started in a Tern pane may leave it behind. */
+/** A Tern-compatible pane names itself in `TERM_PROGRAM`; a multiplexer started in one may leave it behind. */
 export function isTernPane(env: Env): boolean {
-	return env.TERM_PROGRAM?.toLowerCase() === "tern";
+	const program = env.TERM_PROGRAM?.toLowerCase();
+	return program === "tern" || program === "zetaterm";
 }
 
 /**
@@ -253,7 +257,7 @@ export function isTernPane(env: Env): boolean {
 export function isZetaTerminalPane(env: Env): boolean {
 	const program = env.TERM_PROGRAM?.toLowerCase();
 	if (env.ZETA_TERMINAL === "1" || program === "zetaterm") return true;
-	// Tern-compatible Zeta Terminal builds name the upstream program and keep
-	// the executable variable; actual Tern does not set WAVETERM.
+	// Legacy Zeta Terminal builds name the upstream program and keep the
+	// executable variable; actual upstream Tern does not set WAVETERM.
 	return (program === "waveterm" || program === "tern") && /zeta/i.test(env.WAVETERM ?? "");
 }

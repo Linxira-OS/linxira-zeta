@@ -81,7 +81,7 @@ export interface TerminalInput extends Pick<
 	/** The terminal went away (stdin ended, closed or failed) while started. */
 	onDisconnect(listener: (reason: string) => void): () => void;
 	/**
-	 * A Tern pane (`TERM_PROGRAM=tern`) got the TSP `hello` with the startup
+	 * A Tern pane (`TERM_PROGRAM=zetaterm`) got the TSP `hello` with the startup
 	 * probes: a host may render natively before the reply arrives. False
 	 * before `start()` and where the `hello` was not sent.
 	 */

@@ -160,6 +160,12 @@ Publication requires the verified source CI run and the standard scope and artif
   npm install or `ZETACODE_PATH` is needed. `agent:renderer` selects TSP or the
   plain TUI for new panes. `terminal-release.yml` builds that CLI for each
   matrix platform before electron-builder packages the zip.
+  **Terminal upstream refresh (2026-12-17):** before tagging
+  `zeta-terminal-vX.Y.Z`, check the pinned upstream used by the Terminal host
+  (currently MyGo in `terminal/mygo-trial/go.mod`) for a newer compatible
+  release; if one exists, bump the pin and `go.sum`, update the current-pin
+  records, and pass Terminal CI plus host smoke tests before tagging. Record
+  an incompatible newer upstream as a deliberate hold with its reason.
 - `retired/zetawork/`, `desktop/`, `retired/web-app/` and `retired/web-ui/` are
   outside all active build and publish paths. `zetacode serve` hosts scoped
   fallback pages from `terminal/frontend/zeta-pages/`. See [product surfaces](./agents/surface/surfaces.md).
