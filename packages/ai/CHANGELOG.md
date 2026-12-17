@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.32] - 2026-12-17
+
 ### Added
 
 - Added provider-native audio/video input across OpenAI Responses, Moonshot/Kimi, StepFun, and Gemini, including client-executed `video_read`, StepFun `stepfile://` uploads, and Gemini Files API video references.
@@ -9,13 +11,6 @@
 
 - Gemini malformed function-call arguments are reported as `MalformedFunctionCall` and omitted with their paired results from replay; Anthropic API-key low-credit HTTP 400 responses are classified as billing/usage-limit errors.
 - Credential selection returns last-known usage reports immediately and refreshes expired reports in the background.
-
-## [1.5.31] - 2026-12-15
-
-### Fixed
-
-- `x-should-retry: false` responses skip same-model retries and proceed directly to the fallback chain.
-- MCP tool schemas with a parameter named `properties` are preserved through Codex schema adaptation.
 
 ## [19.3.0] - 2026-11-28
 
@@ -118,6 +113,13 @@
 - Classified zero-output Devin `invalid_argument` trailers as context overflow when the serialized message history is already large, routing cumulative tool-output payload failures through context maintenance—including artifact-backed shake rescue—instead of retrying the same rejected history.
 
 Older entries are archived in [packages/ai/CHANGELOG.md@de21c0ac454b](https://github.com/Linxira-OS/linxira-zeta/blob/de21c0ac454b1a66d8dfff32b0ed4751a08f809b/packages/ai/CHANGELOG.md).
+
+## [1.5.31] - 2026-12-15
+
+### Fixed
+
+- `x-should-retry: false` responses skip same-model retries and proceed directly to the fallback chain.
+- MCP tool schemas with a parameter named `properties` are preserved through Codex schema adaptation.
 
 ## [1.5.30] - 2026-12-14
 
