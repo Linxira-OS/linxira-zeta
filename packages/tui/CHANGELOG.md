@@ -1,14 +1,10 @@
 ## [Unreleased]
 
+## [1.5.33] - 2026-12-17
+
 ### Added
 
 - Terminal identity detection now recognizes `TERM_PROGRAM=zetaterm` for Zeta Terminal while keeping legacy `tern` and `waveterm` compatibility.
-
-## [1.5.32] - 2026-12-17
-
-### Fixed
-
-- Terminal painters now honor theme symbol overrides for tree, list, scrollbar, and preference chrome, while table rules keep sharp horizontal glyphs.
 
 ## [19.3.0] - 2026-11-28
 
@@ -159,6 +155,12 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.32] - 2026-12-17
+
+### Fixed
+
+- Terminal painters now honor theme symbol overrides for tree, list, scrollbar, and preference chrome, while table rules keep sharp horizontal glyphs.
 
 ## [1.5.31] - 2026-12-15
 
