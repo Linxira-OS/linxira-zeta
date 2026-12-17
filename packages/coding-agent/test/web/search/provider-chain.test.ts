@@ -49,11 +49,11 @@ describe("web model role resolution", () => {
 		const modelRegistry = new ModelRegistry(authStorage, undefined, { settings });
 		const pool = roleCandidatePool("web", settings, modelRegistry);
 
-		const resolved = resolveModelRoleValue("openrouter/google/gemini-2.5-flash", pool, { settings });
+		const resolved = resolveModelRoleValue("openrouter/google/gemini-3.5-flash", pool, { settings });
 
 		expect(resolved.model).toMatchObject({
 			provider: "openrouter",
-			id: "google/gemini-2.5-flash",
+			id: "google/gemini-3.5-flash",
 			webSearch: "openrouter",
 		});
 	});

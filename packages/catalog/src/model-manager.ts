@@ -49,6 +49,8 @@ export interface ModelManagerOptions<TApi extends Api = Api, TModelsDevPayload =
 	staticModels?: readonly (ModelSpec<TApi> | Model<TApi>)[];
 	/** Optional override for the cache database path. Default: <agent-dir>/models.db. */
 	cacheDbPath?: string;
+	/** When true, ignore cached model rows and do not write new ones. */
+	disableCache?: boolean;
 	/** Optional provider id override for cache namespacing. Defaults to providerId. */
 	cacheProviderId?: string;
 	/** Maximum cache age in milliseconds before considered stale. Default: 2h (`DEFAULT_CACHE_TTL_MS`). */
@@ -273,13 +275,15 @@ export async function resolveProviderModels<TApi extends Api = Api, TModelsDevPa
 	const dbPath = options.cacheDbPath;
 	const restorableHeaderFallback = options.restorableHeaderFallback;
 	const staticOverride = options.staticModels ? materializeStaticModels<TApi>(options.staticModels) : undefined;
-	const cache = readCacheForHeaderRestore<TApi>(
-		cacheProviderId,
-		ttlMs,
-		now,
-		dbPath,
-		strategy === "offline" ? offlineSnapshots : undefined,
-	);
+	const cache = options.disableCache
+		? null
+		: readCacheForHeaderRestore<TApi>(
+				cacheProviderId,
+				ttlMs,
+				now,
+				dbPath,
+				strategy === "offline" ? offlineSnapshots : undefined,
+			);
 	// A matching cache needs bundled rows only to restore omitted headers. Use
 	// the generator's digest for the comparison; decode on the merge path instead.
 	const bundledHash =
@@ -449,16 +453,18 @@ export async function resolveProviderModels<TApi extends Api = Api, TModelsDevPa
 	const remoteUpdatedAt = anyRemoteFetchSucceeded ? now() : undefined;
 	if (shouldFetchFromNetwork) {
 		if (anyRemoteFetchSucceeded) {
-			await writeModelCacheAsync(
-				cacheProviderId,
-				remoteUpdatedAt!,
-				models,
-				cacheAuthoritative,
-				staticFingerprint,
-				dbPath,
-				staticModels,
-				restorableHeaderFallback,
-			);
+			if (!options.disableCache) {
+				await writeModelCacheAsync(
+					cacheProviderId,
+					remoteUpdatedAt!,
+					models,
+					cacheAuthoritative,
+					staticFingerprint,
+					dbPath,
+					staticModels,
+					restorableHeaderFallback,
+				);
+			}
 		} else {
 			// Remote fetch failed. Re-persist any prior catalog as a
 			// non-authoritative snapshot so stale state stays visible while the
@@ -472,7 +478,9 @@ export async function resolveProviderModels<TApi extends Api = Api, TModelsDevPa
 			// models cannot be restored offline: rewriting it would drop them and
 			// mark the remainder fresh, while the untouched row keeps forcing a
 			// refetch that recovers them (#18227).
-			const latestCache = readCacheForHeaderRestore<TApi>(cacheProviderId, ttlMs, now, dbPath);
+			const latestCache = options.disableCache
+				? null
+				: readCacheForHeaderRestore<TApi>(cacheProviderId, ttlMs, now, dbPath);
 			const latestRestoredCache = latestCache
 				? restoreCachedModelHeaders(
 						latestCache.models,
@@ -510,6 +518,7 @@ export async function resolveProviderModels<TApi extends Api = Api, TModelsDevPa
 					: mergedFallbackModels,
 			);
 			if (
+				!options.disableCache &&
 				latestRestoredCache.unresolvedModelIds.size === 0 &&
 				(fallbackSnapshotModels.length > 0 || latestCache !== null || cache !== null)
 			) {

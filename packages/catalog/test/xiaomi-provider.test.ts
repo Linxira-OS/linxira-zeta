@@ -236,7 +236,8 @@ describe("Xiaomi MiMo standard provider discovery", () => {
 		expect(models?.map(model => model.id)).toEqual(["mimo-v2.5"]);
 	});
 
-	it("does not bundle Xiaomi ASR-only models", () => {
-		expect(getBundledModels("xiaomi").map(model => model.id)).not.toContain("mimo-v2.5-asr");
+	it("bundles Xiaomi ASR-only models as STT runners, not chat models", () => {
+		const asr = getBundledModels("xiaomi").find(model => model.id === "mimo-v2.5-asr");
+		expect(asr).toMatchObject({ kind: "stt", api: "openai-chat-audio", supportsTools: false });
 	});
 });

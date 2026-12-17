@@ -5,7 +5,7 @@ import { TempDir } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 const M4 = {
-	name: "MiniMax-M4",
+	name: "MiniMax-M4-remote-test",
 	tool_call: true,
 	reasoning: true,
 	reasoning_options: [{ type: "effort", values: ["low", "medium", "high", "xhigh", "max"] }],
@@ -14,7 +14,7 @@ const M4 = {
 	cost: { input: 0.8, output: 3.1, cache_read: 0.05, cache_write: 0 },
 };
 
-const PAYLOAD = { minimax: { models: { "MiniMax-M4": M4 } } };
+const PAYLOAD = { minimax: { models: { "MiniMax-M4-remote-test": M4 } } };
 
 describe("dynamic model catalog", () => {
 	const dirs: TempDir[] = [];
@@ -45,7 +45,7 @@ describe("dynamic model catalog", () => {
 			settings,
 		});
 		await registry.refreshProvider("minimax", "online");
-		const m4 = registry.getAll().find(model => model.provider === "minimax" && model.id === "MiniMax-M4");
+		const m4 = registry.getAll().find(model => model.provider === "minimax" && model.id === "MiniMax-M4-remote-test");
 		expect(m4?.cost.input).toBe(0.8);
 		expect(m4?.contextWindow).toBe(1_000_000);
 		expect(requested.some(url => url === "https://mirror.example/catalog.json")).toBe(true);
@@ -69,7 +69,7 @@ describe("dynamic model catalog", () => {
 		});
 		await registry.refreshProvider("minimax", "online");
 		expect(calls).toBe(0);
-		expect(registry.getAll().some(model => model.id === "MiniMax-M4")).toBe(false);
+		expect(registry.getAll().some(model => model.id === "MiniMax-M4-remote-test")).toBe(false);
 	});
 
 	it("bundled mode ignores remote rows cached by auto mode", async () => {
@@ -88,7 +88,7 @@ describe("dynamic model catalog", () => {
 			settings: Settings.isolated({ "models.catalog.mode": "auto" }),
 		});
 		await auto.refreshProvider("minimax", "online");
-		expect(auto.getAll().some(model => model.id === "MiniMax-M4")).toBe(true);
+		expect(auto.getAll().some(model => model.id === "MiniMax-M4-remote-test")).toBe(true);
 		const bundled = new ModelRegistry(auth, dir.join("models.yml"), {
 			cacheDbPath: dir.join("models.db"),
 			fetch,
@@ -96,6 +96,6 @@ describe("dynamic model catalog", () => {
 		});
 		await bundled.refreshProvider("minimax", "online");
 		expect(calls).toBe(1);
-		expect(bundled.getAll().some(model => model.id === "MiniMax-M4")).toBe(false);
+		expect(bundled.getAll().some(model => model.id === "MiniMax-M4-remote-test")).toBe(false);
 	});
 });

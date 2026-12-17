@@ -192,7 +192,7 @@ describe("read tool URL handling", () => {
 		expect(requestedUrls).not.toContain("https://bun.com/llms.md");
 	});
 
-	it("uses section-scoped llms.txt fallback without requesting the site-wide file", async () => {
+	it("uses page-directory llms.txt fallback without requesting ancestor or site-wide files", async () => {
 		const session = createSession();
 		const pageUrl = "https://example.com/docs/reference/widget";
 		const requestedUrls: string[] = [];
@@ -204,8 +204,11 @@ describe("read tool URL handling", () => {
 					`<html><body><main><h1>Widget</h1><p>${"Please enable JavaScript to view this page. ".repeat(6)}</p></main></body></html>`,
 				);
 			}
+			if (url === "https://example.com/docs/reference/llms.txt") {
+				return page(`# Example Docs\n\n${"Page-directory fallback. ".repeat(10)}`, "text/plain");
+			}
 			if (url === "https://example.com/docs/llms.txt") {
-				return page(`# Example Docs\n\n${"Section-scoped fallback. ".repeat(10)}`, "text/plain");
+				return page(`# Example Docs\n\n${"Ancestor fallback. ".repeat(10)}`, "text/plain");
 			}
 			if (url === "https://example.com/llms.txt") {
 				return page(`# Example\n\n${"Site-wide fallback. ".repeat(10)}`, "text/plain");
@@ -216,9 +219,10 @@ describe("read tool URL handling", () => {
 		const result = await new ReadTool(session).execute("fetch-section-llms", { path: pageUrl });
 
 		expect(result.details?.method).toBe("llms.txt");
-		expect(result.details?.notes).toContain("Used llms.txt fallback: https://example.com/docs/llms.txt");
-		expect(result.content.find(block => block.type === "text")?.text).toContain("Section-scoped fallback");
-		expect(requestedUrls).toContain("https://example.com/docs/llms.txt");
+		expect(result.details?.notes).toContain("Used llms.txt fallback: https://example.com/docs/reference/llms.txt");
+		expect(result.content.find(block => block.type === "text")?.text).toContain("Page-directory fallback");
+		expect(requestedUrls).toContain("https://example.com/docs/reference/llms.txt");
+		expect(requestedUrls).not.toContain("https://example.com/docs/llms.txt");
 		expect(requestedUrls).not.toContain("https://example.com/.well-known/llms.txt");
 		expect(requestedUrls).not.toContain("https://example.com/llms.txt");
 		expect(requestedUrls).not.toContain("https://example.com/llms.md");

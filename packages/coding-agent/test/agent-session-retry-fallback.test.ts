@@ -5016,8 +5016,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("re-prefixes the failing model's bare id for id-prefixed wildcard chain entries", async () => {
-		const primaryModel = getBundledModel("google", "gemini-2.5-flash");
-		const fallbackModel = getBundledModel("openrouter", "google/gemini-2.5-flash");
+		const primaryModel = getBundledModel("google", "gemini-3.5-flash");
+		const fallbackModel = getBundledModel("openrouter", "google/gemini-3.5-flash");
 		if (!primaryModel || !fallbackModel) {
 			throw new Error("Expected bundled test models to exist");
 		}
@@ -5028,7 +5028,7 @@ describe("AgentSession retry fallback", () => {
 
 		// `openrouter/google/*` splits into provider `openrouter` + id prefix
 		// `google`: the failing bare id is re-prefixed into the aggregator's
-		// namespace (google/gemini-2.5-flash -> openrouter/google/gemini-2.5-flash).
+		// namespace (google/gemini-3.5-flash -> openrouter/google/gemini-3.5-flash).
 		const settings = Settings.isolated({
 			"compaction.enabled": false,
 			"retry.maxRetries": 1,

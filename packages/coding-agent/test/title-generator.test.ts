@@ -847,21 +847,21 @@ describe("title generator", () => {
 	});
 
 	it("preserves routed current-model title fallback for distinct @upstream routes", async () => {
-		const base = getModelFor("openrouter", "google/gemini-2.5-flash");
+		const base = getModelFor("openrouter", "google/gemini-3.5-flash");
 		const registryLookup = { getAvailable: () => [base] };
 		const cerebras = resolveModelOverride(
-			["openrouter/google/gemini-2.5-flash@cerebras"],
+			["openrouter/google/gemini-3.5-flash@cerebras"],
 			registryLookup as never,
 		).model!;
 		const openaiRouted = resolveModelOverride(
-			["openrouter/google/gemini-2.5-flash@openai"],
+			["openrouter/google/gemini-3.5-flash@openai"],
 			registryLookup as never,
 		).model!;
-		expect(formatModelStringWithRouting(cerebras)).toBe("openrouter/google/gemini-2.5-flash@cerebras");
-		expect(formatModelStringWithRouting(openaiRouted)).toBe("openrouter/google/gemini-2.5-flash@openai");
+		expect(formatModelStringWithRouting(cerebras)).toBe("openrouter/google/gemini-3.5-flash@cerebras");
+		expect(formatModelStringWithRouting(openaiRouted)).toBe("openrouter/google/gemini-3.5-flash@openai");
 
 		const completeSimpleMock = vi.spyOn(ai, "completeSimple").mockImplementation(async model => {
-			if (formatModelStringWithRouting(model) === "openrouter/google/gemini-2.5-flash@cerebras") {
+			if (formatModelStringWithRouting(model) === "openrouter/google/gemini-3.5-flash@cerebras") {
 				return {
 					stopReason: "error",
 					errorStatus: 400,
@@ -875,7 +875,7 @@ describe("title generator", () => {
 			} as never;
 		});
 		const settings = Settings.isolated({
-			modelRoles: { tiny: "openrouter/google/gemini-2.5-flash@cerebras" },
+			modelRoles: { tiny: "openrouter/google/gemini-3.5-flash@cerebras" },
 			"retry.modelFallback": true,
 		});
 		const registry = {
@@ -890,8 +890,8 @@ describe("title generator", () => {
 		expect(title).toBe("Routed Recovery");
 		const attempted = completeSimpleMock.mock.calls.map(call => formatModelStringWithRouting(call[0] as Model<Api>));
 		expect(attempted).toEqual([
-			"openrouter/google/gemini-2.5-flash@cerebras",
-			"openrouter/google/gemini-2.5-flash@openai",
+			"openrouter/google/gemini-3.5-flash@cerebras",
+			"openrouter/google/gemini-3.5-flash@openai",
 		]);
 	});
 
