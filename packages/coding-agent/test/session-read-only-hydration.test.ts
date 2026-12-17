@@ -21,7 +21,7 @@ function imageEntry(id: string, parentId: string | null, data: string): SessionM
 }
 
 describe("read-only session blob hydration", () => {
-	it("reads only retained branch images after a clear boundary and preserves URL and missing-blob fallbacks", async () => {
+	it("hydrates every path message in a full-history transcript and preserves URL and missing-blob fallbacks", async () => {
 		using dir = TempDir.createSync("@read-only-hydration-");
 		const store = new BlobStore(path.join(dir.path(), "blobs"));
 		const discarded = await store.put(Buffer.from("discarded"));
@@ -53,23 +53,26 @@ describe("read-only session blob hydration", () => {
 		});
 		try {
 			const messages = await loadSessionMessagesReadOnly(file);
-			expect(reads).not.toContain(discarded.hash);
-			expect(reads.toSorted()).toEqual([retained.hash, url.hash, "0".repeat(64)].toSorted());
-			expect(messages).toHaveLength(2);
+			expect(reads.toSorted()).toEqual([discarded.hash, retained.hash, url.hash, "0".repeat(64)].toSorted());
+			expect(messages).toHaveLength(3);
 			expect(messages[0]).toMatchObject({
+				content: [{ type: "image", data: Buffer.from("discarded").toString("base64") }],
+			});
+			expect(messages[1]).toMatchObject({
 				content: [{ type: "image", data: Buffer.from("retained").toString("base64") }],
 				providerPayload: { items: [{ content: [{ image_url: dataUrl }] }] },
 			});
-			expect(messages[1]).toMatchObject({ content: [{ type: "image", data: missing }] });
+			expect(messages[2]).toMatchObject({ content: [{ type: "image", data: missing }] });
 		} finally {
 			readSpy.mockRestore();
 		}
 	});
 
-	it("does not read compacted-away images or archived frames in a collapsed transcript", async () => {
+	it("hydrates displayed pre-compaction images without eagerly reading archived snapcompact frames", async () => {
 		using dir = TempDir.createSync("@read-only-compaction-");
 		const store = new BlobStore(path.join(dir.path(), "blobs"));
-		const discarded = await store.put(Buffer.from("archived"));
+		const displayed = await store.put(Buffer.from("archived"));
+		const archivedFrame = await store.put(Buffer.from("archived-frame"));
 		const compaction: CompactionEntry = {
 			type: "compaction",
 			id: "compact",
@@ -80,7 +83,7 @@ describe("read-only session blob hydration", () => {
 			tokensBefore: 1000,
 			preserveData: {
 				[snapcompact.PRESERVE_KEY]: {
-					frames: [{ data: discarded.ref, mimeType: "image/png", cols: 1, rows: 1, chars: 1 }],
+					frames: [{ data: archivedFrame.ref, mimeType: "image/png", cols: 1, rows: 1, chars: 1 }],
 					totalChars: 1,
 					truncatedChars: 0,
 					text: "archived source",
@@ -92,7 +95,7 @@ describe("read-only session blob hydration", () => {
 			file,
 			[
 				header,
-				imageEntry("old", null, discarded.ref),
+				imageEntry("old", null, displayed.ref),
 				{
 					type: "message",
 					id: "keep",
@@ -113,10 +116,15 @@ describe("read-only session blob hydration", () => {
 		});
 		try {
 			const messages = await loadSessionMessagesReadOnly(file);
-			expect(reads).toEqual([]);
-			expect(messages).toHaveLength(2);
-			expect(messages[0]).toMatchObject({ role: "user", content: "keep" });
-			expect(messages[1]).toMatchObject({ role: "compactionSummary", summary: "summary" });
+			expect(reads).toEqual([displayed.hash]);
+			expect(reads).not.toContain(archivedFrame.hash);
+			expect(messages).toHaveLength(3);
+			expect(messages[0]).toMatchObject({
+				role: "user",
+				content: [{ type: "image", data: Buffer.from("archived").toString("base64") }],
+			});
+			expect(messages[1]).toMatchObject({ role: "user", content: "keep" });
+			expect(messages[2]).toMatchObject({ role: "compactionSummary", summary: "summary" });
 		} finally {
 			readSpy.mockRestore();
 		}

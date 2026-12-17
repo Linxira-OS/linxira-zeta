@@ -265,7 +265,9 @@ describe("AgentSession /prewalk off", () => {
 				expect(context).not.toContainEqual(message);
 			}
 		}
-		expect(subsequentContexts.at(-1)).toEqual(expect.arrayContaining(convertToLlm([ordinarySteering])));
+		expect(subsequentContexts.at(-1)).toEqual(
+			expect.arrayContaining(structuredClone(convertToLlm([ordinarySteering]))),
+		);
 		expect(fixture.requested.slice(nextRequest)).toEqual(
 			Array(subsequentContexts.length).fill(`${activeModel!.provider}/${activeModel!.id}`),
 		);
