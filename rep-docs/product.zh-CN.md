@@ -100,7 +100,7 @@ TSP 实现是 Zeta 的 SDK 分支
 [`Linxira-OS/TSP-sdk`](https://github.com/Linxira-OS/TSP-sdk/blob/main/README.md)：
 MIT，提供 Rust、Python、Go、TypeScript 库。它**只按 Git 仓库消费**：不发
 npm、crates.io、PyPI 或 Go module proxy。包名是本地标识，不是 registry 承诺。
-Zeta Terminal 是它的第一个产品 host，线格式与开放的 Tern Surface Protocol 兼容。
+Zeta Terminal 是它的第一个产品 host，线格式与开放的 Terminal Surface Protocol 兼容。
 上游 `stencil-hq/tern-sdk` 是规范/一致性 oracle，不是我们发布的 UI；OMP 后续的
 TSP 方向不跟随（[ADR-0108](../document/adr/0108-omp-19-3-product-fork.md)、
 [ADR-0109](../document/adr/0109-tsp-editor-sdk-boundary.md)、

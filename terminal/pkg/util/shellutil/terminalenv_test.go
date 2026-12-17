@@ -7,11 +7,11 @@ import "testing"
 
 func TestTerminalEnvVarsRendererContract(t *testing.T) {
 	cases := []struct {
-		name        string
-		renderer    string
-		wantNative  string
-		wantMarker  string
-		wantTernTsp string
+		name           string
+		renderer       string
+		wantNative     string
+		wantMarker     string
+		wantTspEnable  string
 	}{
 		{"agent:renderer unset", "", "0", AgentRendererTui, "0"},
 		{"agent:renderer tui", AgentRendererTui, "0", AgentRendererTui, "0"},
@@ -24,8 +24,8 @@ func TestTerminalEnvVarsRendererContract(t *testing.T) {
 			if got := env["TERM"]; got != DefaultTermType {
 				t.Errorf("TERM = %q, want %q", got, DefaultTermType)
 			}
-			if got := env["TERM_PROGRAM"]; got != "tern" {
-				t.Errorf("TERM_PROGRAM = %q, want tern", got)
+			if got := env["TERM_PROGRAM"]; got != "zetaterm" {
+				t.Errorf("TERM_PROGRAM = %q, want zetaterm", got)
 			}
 			if got := env["TERM_PROGRAM_VERSION"]; got == "" {
 				t.Error("TERM_PROGRAM_VERSION is empty")
@@ -42,8 +42,8 @@ func TestTerminalEnvVarsRendererContract(t *testing.T) {
 			if got := env["ZETA_AGENT_RENDERER"]; got != tc.wantMarker {
 				t.Errorf("ZETA_AGENT_RENDERER = %q, want %q", got, tc.wantMarker)
 			}
-			if got := env["TERN_TSP"]; got != tc.wantTernTsp {
-				t.Errorf("TERN_TSP = %q, want %q", got, tc.wantTernTsp)
+			if got := env["TSP_ENABLE"]; got != tc.wantTspEnable {
+				t.Errorf("TSP_ENABLE = %q, want %q", got, tc.wantTspEnable)
 			}
 		})
 	}
@@ -57,7 +57,7 @@ func TestTerminalEnvVarsLocalAndSSH(t *testing.T) {
 		"ZETA_BROWSER_CDP_URL",
 		"PI_TUI_NATIVE",
 		"ZETA_AGENT_RENDERER",
-		"TERN_TSP",
+		"TSP_ENABLE",
 	}
 	for _, renderer := range []string{"", AgentRendererTui, AgentRendererTsp} {
 		name := renderer

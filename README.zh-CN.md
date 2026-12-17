@@ -153,7 +153,7 @@ Runtime（含 IM 与 Two-Factor）、Git、slash、对话框、TSP 调色板以�
 SDK **只按 Git 仓库消费**：不发 npm、crates.io、PyPI 或 Go module proxy；
 这些包名是本地标识，不是 registry 承诺。
 
-SDK 的线格式与开放的 **Tern Surface Protocol** 兼容。上游
+SDK 的线格式与开放的 **Terminal Surface Protocol** 兼容。上游
 [`stencil-hq/tern-sdk`](https://github.com/stencil-hq/tern-sdk) 提供规范和一致性参考。
 产品宿主是 Zeta Terminal，验收覆盖自有宿主及开放 SDK/线协议互操作。闭源 Tern 的私有
 渲染、布局及扩展已退出验收范围，见 [ADR-0116](./document/adr/0116-tsp-zeta-host-not-tern-parity.md)

@@ -1,6 +1,6 @@
 # @linxiraos/pi-tui
 
-TSP-first terminal UI: one retained tree of [Tern Surface Protocol](../wire/src/tsp.ts) nodes, rendered natively by terminals that speak TSP (Tern) and as rows by an in-process renderer everywhere else.
+TSP-first terminal UI: one retained tree of [Terminal Surface Protocol](../wire/src/tsp.ts) nodes, rendered natively by terminals that speak TSP (Tern) and as rows by an in-process renderer everywhere else.
 
 ## Overview
 

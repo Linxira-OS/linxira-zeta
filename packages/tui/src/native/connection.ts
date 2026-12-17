@@ -49,7 +49,7 @@ export const HELLO_TIMEOUT_MS = 1200;
 
 /**
  * The reply a v1 terminal is assumed to give before its real `hello` arrives
- * (the `TERM_PROGRAM=tern` optimistic start): the whole vocabulary, the
+ * (the `TERM_PROGRAM=zetaterm` optimistic start): the whole vocabulary, the
  * default APC limit and credits, the driver's width and appearance, full
  * motion, and `blobs`, so a resumed session's images are asked about rather
  * than resent before the reply comes.
@@ -58,7 +58,7 @@ export function assumedHello(driver: TerminalDriver): TspHelloReply {
 	return {
 		r: "hello",
 		v: TSP_VERSION,
-		term: "tern",
+		term: "zeta",
 		kinds: TSP_KINDS,
 		features: ["blobs"],
 		apc: TSP_DEFAULT_APC_LIMIT,

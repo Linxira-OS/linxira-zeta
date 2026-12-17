@@ -994,9 +994,9 @@ describe("ProcessTerminalInput terminal quirks", () => {
 		// A Tern pane trusts session markers only, not a multiplexer TERM it inherited.
 		expect(sent({ TERM_PROGRAM: "tern", TERM: "screen-256color" })).toBe(true);
 		expect(sent({ TERM_PROGRAM: "tern", HERDR_ENV: "1" })).toBe(false);
-		// tmux: only when the hosting terminal set `@tern-tsp`, whatever PI_TUI_NATIVE says.
+		// tmux: only when the hosting terminal set `@tsp`, whatever PI_TUI_NATIVE says.
 		expect(sent({ TMUX: "/tmp/t,1,0", PI_TUI_NATIVE: "1" })).toBe(false);
-		expect(sent({ TMUX: "/tmp/t,1,0" }, args => (args.includes("@tern-tsp") ? "1\n" : null))).toBe(true);
+		expect(sent({ TMUX: "/tmp/t,1,0" }, args => (args.includes("@tsp") ? "1\n" : null))).toBe(true);
 	});
 
 	it("keeps tmux from turning TSP messages into the pane title while it runs", async () => {
@@ -1006,7 +1006,7 @@ describe("ProcessTerminalInput terminal quirks", () => {
 			hello: "\x1b_tsp;hello\x1b\\",
 			tmux: args => {
 				calls.push(args.join(" "));
-				return args.includes("@tern-tsp") ? "1" : "";
+				return args.includes("@tsp") ? "1" : "";
 			},
 		});
 		const done = h.input.start();

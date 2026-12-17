@@ -89,6 +89,14 @@ need a local workspace and a matching `zetaide` on `PATH` or in `ZETA_BIN_DIR`.
 The direct IDE equivalents are `zetaide --ide --no-restore` and
 `zetaide --view-markdown <file>`. The existing `/editor` command is unchanged.
 
+In Zeta Terminal, the ACP panel shortcut opens `zetaide` in its own terminal
+command block (`cmd: "zetaide"`, `cmd:shell: false`), and file previews open
+`zetaide <file>` in a new terminal block rooted at that file's directory. The
+TSP guest's `/ide` and `/markdown` commands use the same suspend handoff: the
+native backend closes the TSP surface (`keep: false`), runs `zetaide` in the
+block PTY so xterm displays it, then reopens TSP when `zetaide` exits. Packaged
+Terminal acceptance of that suspend path is still pending.
+
 ## ACP server
 
 `zetacode acp` runs Zeta as an Agent Client Protocol server over stdio. An ACP

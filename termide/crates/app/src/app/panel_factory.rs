@@ -386,7 +386,7 @@ impl App {
                 &argv,
                 Some(cwd),
                 &[
-                    ("TERN_TSP".into(), "0".into()),
+                    ("TSP_ENABLE".into(), "0".into()),
                     ("PI_TUI_NATIVE".into(), "0".into()),
                 ],
             )

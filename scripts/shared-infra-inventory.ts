@@ -224,7 +224,7 @@ export const INVENTORY: Placement[] = [
 		status: "replaced",
 		kind: "comment-only",
 		// Deliberately empty: the two TSP provenance comments now say the norm is
-		// "the Tern Surface Protocol" with no host (2026-11-02). A merge that
+		// "the Terminal Surface Protocol" with no host (2026-11-02). A merge that
 		// restores the upstream doc link trips "registered endpoint (replaced)
 		// but not whitelisted".
 		files: [],

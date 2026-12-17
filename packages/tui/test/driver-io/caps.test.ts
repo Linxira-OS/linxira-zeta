@@ -34,6 +34,7 @@ describe("terminal identity", () => {
 		[{ TERM_PROGRAM: "WarpTerminal", COLORTERM: "truecolor" }, "warp"],
 		[{ TERM_PROGRAM: "rio", COLORTERM: "truecolor" }, "rio"],
 		[{ TERM_PROGRAM: "tern", TERM: "xterm-256color" }, "tern"],
+		[{ TERM_PROGRAM: "zetaterm", TERM: "xterm-256color" }, "zetaTerminal"],
 		[{ TERM_PROGRAM: "otty" }, "otty"],
 		[{ TERM: "monstar", COLORTERM: "truecolor" }, "monstar"],
 		[{ TERM: "xterm-rex", SSH_CONNECTION: "a 1 b 22" }, "rex"],

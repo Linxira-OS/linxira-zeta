@@ -25,7 +25,7 @@ export type InputEvent =
 	| { readonly type: "focus"; readonly focused: boolean }
 	/** An OSC sequence the driver does not consume itself (raw, terminator included). */
 	| { readonly type: "osc"; readonly raw: string }
-	/** A Tern Surface Protocol message from the terminal (APC `tsp;…`), body still encoded. */
+	/** A Terminal Surface Protocol message from the terminal (APC `tsp;…`), body still encoded. */
 	| {
 			readonly type: "tsp";
 			readonly verb: string;

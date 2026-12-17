@@ -306,7 +306,7 @@ export function defaultTspFraming(
  * Start the driver, negotiate TSP, and render `surface` with the backend the
  * terminal supports.
  *
- * In a Tern pane (`TERM_PROGRAM=tern`) the surface opens natively right after
+ * In a Tern pane (`TERM_PROGRAM=zetaterm`) the surface opens natively right after
  * the driver starts, on an assumed `hello` (`TspConnection.assume`), instead
  * of waiting for the reply: on a loaded machine the reply can come after a
  * fixed wait gave up. The reply then replaces what was assumed. When the

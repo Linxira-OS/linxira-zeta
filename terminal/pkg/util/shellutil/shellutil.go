@@ -274,26 +274,26 @@ func AgentRenderer() string {
 	return NormalizeAgentRenderer(wconfig.GetWatcher().GetFullConfig().Settings.AgentRenderer)
 }
 
-// TerminalEnvVars returns the environment contract a Tern pane exports to its
-// guest. Both launch paths use it: WaveshellLocalEnvVars for the PTY, and the
-// blockcontroller swap token for login shells (including SSH/WSL/durable
-// guests).
+// TerminalEnvVars returns the environment contract a Zeta Terminal pane
+// exports to its guest. Both launch paths use it: WaveshellLocalEnvVars for
+// the PTY, and the blockcontroller swap token for login shells (including
+// SSH/WSL/durable guests).
 //
 // The renderer signals are derived together so they never contradict:
 //
 //   - TUI: PI_TUI_NATIVE=0 (pi-tui/zetacode), ZETA_AGENT_RENDERER=tui, and
-//     TERN_TSP=0. TERN_TSP is the opt-out the Tern SDKs honor, so a generic Go
-//     SDK guest never probes or opens a TSP surface either.
-//   - TSP: PI_TUI_NATIVE=1, ZETA_AGENT_RENDERER=tsp, and TERN_TSP=1. Every SDK
-//     treats TERN_TSP=1 like unset; setting it overrides a stale TERN_TSP=0
-//     inherited from an enclosing TUI pane.
+//     TSP_ENABLE=0. TSP_ENABLE is the opt-out the TSP SDKs honor, so a generic
+//     Go/Python/Rust/TypeScript SDK guest never probes or opens a TSP surface.
+//   - TSP: PI_TUI_NATIVE=1, ZETA_AGENT_RENDERER=tsp, and TSP_ENABLE=1. Every
+//     SDK treats TSP_ENABLE=1 like unset; setting it overrides a stale
+//     TSP_ENABLE=0 inherited from an enclosing TUI pane.
 //
-// TERM_PROGRAM=tern identifies the pane but never enables TSP by itself.
+// TERM_PROGRAM=zetaterm identifies the pane but never enables TSP by itself.
 // termType, when non-empty, is exported as TERM; swap tokens pass "" so the
 // PTY keeps ownership of TERM.
 func TerminalEnvVars(termType string, renderer string) map[string]string {
 	rtn := map[string]string{
-		"TERM_PROGRAM":         "tern",
+		"TERM_PROGRAM":         "zetaterm",
 		"TERM_PROGRAM_VERSION": wavebase.WaveVersion,
 		"ZETA_TERMINAL":        "1",
 		"ZETA_BROWSER_CDP_URL": "http://127.0.0.1:43155",
@@ -305,11 +305,11 @@ func TerminalEnvVars(termType string, renderer string) map[string]string {
 	case AgentRendererTsp:
 		rtn["PI_TUI_NATIVE"] = "1"
 		rtn["ZETA_AGENT_RENDERER"] = AgentRendererTsp
-		rtn["TERN_TSP"] = "1"
+		rtn["TSP_ENABLE"] = "1"
 	default:
 		rtn["PI_TUI_NATIVE"] = "0"
 		rtn["ZETA_AGENT_RENDERER"] = AgentRendererTui
-		rtn["TERN_TSP"] = "0"
+		rtn["TSP_ENABLE"] = "0"
 	}
 	return rtn
 }

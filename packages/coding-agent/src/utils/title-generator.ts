@@ -818,15 +818,16 @@ export function setTerminalSessionSource(source: TerminalSessionSource | undefin
 }
 
 /**
- * Tell Tern (`TERM_PROGRAM=tern`, nowhere else) what changed about the session:
+ * Tell Zeta Terminal (`TERM_PROGRAM=zetaterm`, nowhere else) what changed about the session:
  * the file as an OSC 1337 user variable holding its absolute path in base64 (no
  * file removes the variable), preceded by {@link TERN_RESTORE_VAR}, and the working
  * directory as OSC 7 (`file://host/path`), as a shell reports it at each prompt.
  */
 export function reportTernSession(): void {
-	// OSC 7577 works in any supporting terminal (Tern, Rex, ...), gated by OSC7577_TOKEN.
+	// OSC 7577 works in any supporting terminal (Zeta Terminal, Rex, ...), gated by OSC7577_TOKEN.
 	reportProgramResume();
-	if (terminalTitleRuntime.disposed || $env.TERM_PROGRAM?.toLowerCase() !== "tern") return;
+	const program = $env.TERM_PROGRAM?.toLowerCase();
+	if (terminalTitleRuntime.disposed || (program !== "zetaterm" && program !== "tern")) return;
 	if (!process.stdout.isTTY || isTerminalHeadless()) return;
 	const file = sessionSource?.file();
 	const resolvedFile = file ? path.resolve(file) : undefined;

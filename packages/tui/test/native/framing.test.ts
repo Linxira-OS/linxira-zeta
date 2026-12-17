@@ -11,6 +11,7 @@ describe("defaultTspFraming", () => {
 	});
 	it("keeps OSC 877 in Zeta Terminal builds on ConPTY", () => {
 		expect(defaultTspFraming({ TERM_PROGRAM: "tern", WAVETERM: "C:/zeta/ZetaTerminal.exe" }, true)).toBe("osc");
+		expect(defaultTspFraming({ TERM_PROGRAM: "zetaterm" }, true)).toBe("osc");
 		expect(defaultTspFraming({ ZETA_TERMINAL: "1" }, true)).toBe("osc");
 	});
 	it("uses APC without ConPTY", () => {

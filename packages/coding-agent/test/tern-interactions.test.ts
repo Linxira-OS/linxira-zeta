@@ -133,7 +133,7 @@ async function withTern(
 				`LANG=${env.LANG}`,
 				`ZETA_CODING_AGENT_DIR=${agent}`,
 				"TERM=xterm-256color",
-				"TERM_PROGRAM=tern",
+				"TERM_PROGRAM=zetaterm",
 				"OMP_SKIP_SETUP=1",
 				// Test runtime: keeps omp off the OS keychain.
 				"PI_TEST_RUNTIME=1",

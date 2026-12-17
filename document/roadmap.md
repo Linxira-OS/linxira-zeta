@@ -51,6 +51,11 @@ The desktop report estimated 31,300–48,600 added or modified lines and
 39,800–62,900. It excluded a native TSP renderer. The December target is an
 opt-in P1 trial, with P3 limited to one experimental block once the PTY seam works.
 
+Current status: P0 is pinned in ADR-0119 (trial MyGo `v1.0.0-beta.4`, Go 1.27.3);
+the current pin in `terminal/mygo-trial/go.mod` was raised to
+`v1.0.0-beta.13` on 2026-12-17. P1 shipped as the default MyGo host since
+1.5.25 (ADR-0124) and is included in `zeta-terminal-v1.5.27`. P2–P6 remain.
+
 ### Agent and IDE entry points with access to each other's pages
 
 `zetacode` starts on the primary Agent page. `zetaide` starts on the IDE
@@ -1681,12 +1686,10 @@ be folded into this patch (`document/upstream-manual-implementations.md`).
 
 ## Version and release gate (2026-12-07)
 
-- The current release line is **1.5.x**. **1.5.24** (2026-12-09), **1.5.25**
-  (2026-12-10), **1.5.26** (2026-12-11), **1.5.27** (2026-12-12), **1.5.28**
-  (2026-12-14) and **1.5.29** (2026-12-14) are released. **1.5.30** is the
-  current candidate for the identity and Team Git batch. IDE
-  (`@linxiraos/ide` 1.5.20) and Terminal (`zeta-terminal-v1.5.26`) remain on
-  their own lines and are not bumped by a Zetacode patch.
+- The current release line is **1.5.x**. **1.5.32** (2026-12-17) and Zeta
+  Terminal **v1.5.27** (2026-12-17) are the latest published releases. IDE
+  (`@linxiraos/ide` 1.5.20) and Terminal remain on their own lines and are not
+  bumped by a Zetacode patch.
 - **1.6.0** — **scope unresolved (OPEN, 2026-12-11, owner decision required):**
   this bullet records the owner-confirmed TSP quality release gate, while
   "1.6.0: cross-agent collaboration" above records a different scope. Do not
