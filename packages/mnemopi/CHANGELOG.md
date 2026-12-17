@@ -1,10 +1,8 @@
 ## [Unreleased]
 
+## [1.5.32] - 2026-12-17
+
 - Version follows the Zeta 1.5.32 release; no package-specific user-facing change.
-
-## [1.5.31] - 2026-12-15
-
-- Version follows the Zeta 1.5.31 release; no package-specific user-facing change.
 
 ## [19.3.0] - 2026-11-28
 
@@ -22,6 +20,10 @@
 ### Fixed
 
 - Improved diagnostics when a configured embedding provider fails, making provider errors visible in logs while preserving the existing fallback behavior.
+
+## [1.5.31] - 2026-12-15
+
+- Version follows the Zeta 1.5.31 release; no package-specific user-facing change.
 
 ## [1.5.30] - 2026-12-14
 

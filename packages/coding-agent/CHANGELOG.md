@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.32] - 2026-12-17
+
 ### Added
 
 - Native audio and video input: `read` supports audio/video for capable models, with provider-native video on OpenAI Responses, Moonshot/Kimi, StepFun, and Gemini, client-executed `video_read` for GPT-6.3, and local audio spectrogram fallback when native input is unavailable.
@@ -24,21 +26,6 @@
 - Partial `edit` payloads now return an error while keeping the applied diff visible and committed, and partial-line edits are noted.
 - `write` reports the verified post-write byte count, and background bash job results show the tail/deadline suffix only when applicable.
 - Removes the catalog's append-only context provider list so append-only context is no longer auto-selected from compat behavior.
-
-## [1.5.31] - 2026-12-15
-
-### Added
-
-- Agent presets now have user-visible Chinese display labels and reusable capability groups: ordinary defaults, Vibe/Team default copies, opt-in enhanced teams, and user-created groups. Role prompts are English task contracts rather than identity claims.
-- `/agents` supports group filtering and user-group creation/rename/delete.
-- Main agents can use `manage_agent` to draft a persistent preset or user group and write it only after explicit interactive confirmation; workers and headless sessions cannot persist presets.
-- First-level workers can opt into their own TODO list with `owns-todo`, preserved across warm/cold revival while parents observe read-only; nested workers never own a TODO.
-
-### Fixed
-
-- `--preset` now applies the saved model preset at launch instead of being a no-op.
-- Added optional `wait.watchdog` wakeups for quiet or completed caller-owned wait work.
-- OMP v19.6.0/v19.6.1 fixes: retry-veto fallback, binary Bash output handling, append-only context sync, MCP `properties` schema preservation, `/clear` reset boundaries, and long-session fork/resume staging/reload reductions.
 
 ## [19.3.0] - 2026-11-28
 
@@ -198,6 +185,21 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.31] - 2026-12-15
+
+### Added
+
+- Agent presets now have user-visible Chinese display labels and reusable capability groups: ordinary defaults, Vibe/Team default copies, opt-in enhanced teams, and user-created groups. Role prompts are English task contracts rather than identity claims.
+- `/agents` supports group filtering and user-group creation/rename/delete.
+- Main agents can use `manage_agent` to draft a persistent preset or user group and write it only after explicit interactive confirmation; workers and headless sessions cannot persist presets.
+- First-level workers can opt into their own TODO list with `owns-todo`, preserved across warm/cold revival while parents observe read-only; nested workers never own a TODO.
+
+### Fixed
+
+- `--preset` now applies the saved model preset at launch instead of being a no-op.
+- Added optional `wait.watchdog` wakeups for quiet or completed caller-owned wait work.
+- OMP v19.6.0/v19.6.1 fixes: retry-veto fallback, binary Bash output handling, append-only context sync, MCP `properties` schema preservation, `/clear` reset boundaries, and long-session fork/resume staging/reload reductions.
 
 ## [1.5.30] - 2026-12-14
 

@@ -1,12 +1,10 @@
 ## [Unreleased]
 
+## [1.5.32] - 2026-12-17
+
 ### Fixed
 
 - Terminal painters now honor theme symbol overrides for tree, list, scrollbar, and preference chrome, while table rules keep sharp horizontal glyphs.
-
-## [1.5.31] - 2026-12-15
-
-- Version follows the Zeta 1.5.31 release; no package-specific user-facing change.
 
 ## [19.3.0] - 2026-11-28
 
@@ -157,6 +155,10 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.31] - 2026-12-15
+
+- Version follows the Zeta 1.5.31 release; no package-specific user-facing change.
 
 ## [1.5.30] - 2026-12-14
 

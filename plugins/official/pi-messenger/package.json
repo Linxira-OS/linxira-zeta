@@ -1,6 +1,6 @@
 {
 	"name": "@linxiraos/pi-messenger",
-	"version": "1.5.31",
+	"version": "1.5.32",
 	"description": "Inter-agent messaging and file reservation system for pi coding agent",
 	"keywords": [
 		"agents",
