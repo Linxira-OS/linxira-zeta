@@ -390,6 +390,7 @@ describe("per-call model advertisement", () => {
 				setSystemPrompt: () => {},
 				setTools: () => {},
 				setStandbyTools: () => {},
+				commitWireTools: () => undefined,
 			} as unknown as Agent,
 			sessionManager: SessionManager.inMemory(),
 			settings,
