@@ -827,10 +827,16 @@ export class Agent {
 		};
 	}
 
-	/** {@link wireTools} when they were normalized for `model`. */
+	/** {@link wireTools} when they were normalized for `model` and still match live settings. */
 	#wireToolsFor(model: Model): WireTools | undefined {
 		const wire = this.#wireTools;
-		return wire && wire.modelKey === wireModelKey(model) ? wire : undefined;
+		if (!wire || wire.modelKey !== wireModelKey(model)) return undefined;
+		const dialect = this.#ownedDialect(model);
+		const pruned = this.#pruneToolDescriptions && !dialect;
+		if (wire.dialect !== dialect || wire.pruned !== pruned || wire.intentTracing !== this.#intentTracing) {
+			return undefined;
+		}
+		return wire;
 	}
 
 	#toolOptions(dialect?: Dialect): NormalizeToolsOptions {

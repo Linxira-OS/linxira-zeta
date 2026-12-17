@@ -2031,8 +2031,15 @@ export class SessionTools {
 		try {
 			this.#notifyToolCommandMountDelta(previousCommandMounted);
 			const currentTools = this.#host.agent.state.tools;
-			if (currentTools.length !== tools.length || currentTools.some((tool, index) => tool !== tools[index])) {
+			const activeToolsChanged =
+				currentTools.length !== tools.length || currentTools.some((tool, index) => tool !== tools[index]);
+			if (activeToolsChanged) {
 				this.#host.agent.setTools(tools);
+			}
+			const commandMountsChanged =
+				previousCommandMounted.size !== commandMountNames.size ||
+				[...commandMountNames].some(name => !previousCommandMounted.has(name));
+			if (activeToolsChanged || commandMountsChanged) {
 				this.#host.agent.commitWireTools();
 			}
 			// The first primary model call can capture the prompt while the rebuild
@@ -3038,6 +3045,7 @@ export class SessionTools {
 				}
 				this.#applyAgentSystemPrompt(this.#baseSystemPrompt);
 				invalidateToolSchemaMetadata(this.#host.agent.state.tools);
+				this.#host.agent.commitWireTools();
 				// The rebuilt prompt is a fresh roster snapshot. Keep the complete pending
 				// delta for a turn override that hides it, while separately tracking any
 				// later frozen changes that must follow a delivered base.

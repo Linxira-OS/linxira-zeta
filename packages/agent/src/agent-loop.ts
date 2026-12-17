@@ -58,6 +58,7 @@ import { isDsmlLeakRecoveryTarget, removeDsmlToolMarkupLeak } from "@linxiraos/p
 import { cloneJsonTree, Laps, logger, sanitizeText, structuredCloneJSON } from "@linxiraos/pi-utils";
 import { INTENT_FIELD } from "@linxiraos/pi-wire";
 import { LiveSteeringChannel } from "./live-steering";
+import { identifyAgentMessage } from "./message-identity";
 import { agentPauseGate } from "./pause";
 import { type AgentRunCoverage, type AgentRunSummary, ToolCallBlockedError } from "./run-collector";
 import { SpeculativeOperationCoordinator } from "./speculative-execution";
@@ -703,6 +704,7 @@ export function agentLoop(
 				messages: [...context.messages, ...prompts],
 			};
 			for (const prompt of prompts) {
+				identifyAgentMessage(prompt);
 				(prompt as CommittableAsideMessage)[ASIDE_MESSAGE_COMMIT]?.();
 			}
 
@@ -1485,6 +1487,7 @@ async function runLoopBody(
 				messagesToEmit = [];
 				if (pendingMessages.length > 0) {
 					for (const message of pendingMessages) {
+						identifyAgentMessage(message);
 						currentContext.messages.push(message);
 						newMessages.push(message);
 						turnMessages.push(message);
