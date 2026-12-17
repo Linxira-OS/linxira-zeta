@@ -3838,17 +3838,9 @@ export class ModelRegistry {
 		if (this.#modelCatalogMode() === "bundled") return undefined;
 		return modelsDevCatalogFallback(providerId, this.#fetch, this.#modelCatalogTimeoutMs(), this.#modelCatalogUrl());
 	}
-	/** Catalog-only providers receive no runtime endpoint manager; their cache is remote catalog data. */
-	#isCatalogOnlyProvider(providerId: string): boolean {
-		return (
-			MODELS_DEV_CATALOG_PROVIDER_ID_LOOKUP[providerId] === true &&
-			BUILT_IN_MODEL_MANAGER_PROVIDER_IDS[providerId] !== true
-		);
-	}
-
-	/** In bundled mode, skip cached remote catalog rows for catalog-only providers. */
-	#cacheProviderAllowed(providerId: string): boolean {
-		return this.#modelCatalogMode() !== "bundled" || !this.#isCatalogOnlyProvider(providerId);
+	/** In bundled mode, never apply cached remote catalog or discovery rows. */
+	#cacheProviderAllowed(_providerId: string): boolean {
+		return this.#modelCatalogMode() !== "bundled";
 	}
 
 	#createDescriptorModelManagerOptions(
@@ -4103,7 +4095,15 @@ export class ModelRegistry {
 		let failure: string | undefined;
 		try {
 			const result = await withModelDiscoveryTimeout(RUNTIME_DYNAMIC_MODEL_FETCH_TIMEOUT_MS, () =>
-				resolveProviderModels({ ...options, cacheDbPath: this.#cacheDbPath }, strategy, snapshots),
+				resolveProviderModels(
+					{
+						...options,
+						cacheDbPath: this.#cacheDbPath,
+						disableCache: this.#modelCatalogMode() === "bundled",
+					},
+					strategy,
+					snapshots,
+				),
 			);
 			const models = result.models.map(model =>
 				model.provider === options.providerId ? model : { ...model, provider: options.providerId },

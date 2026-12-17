@@ -67,7 +67,7 @@ function baseContext(): Context {
 function kimiModel(): Model<"openai-completions"> {
 	// OpenRouter-hosted Kimi K2 — the model-id gate engages without pulling
 	// in the kimi-code OAuth/device-id paths.
-	return getBundledModel("openrouter", "moonshotai/kimi-k2");
+	return getBundledModel("openrouter", "moonshotai/kimi-k2.5");
 }
 
 function chunk(model: string, delta: SseChoiceDelta, finish: SseChunk["choices"][0]["finish_reason"] = null): SseChunk {
@@ -185,7 +185,7 @@ function healingModel(provider: string, id: string): Model<"ollama-chat"> {
 
 describe("StreamMarkupHealing pattern selection", () => {
 	it("routes tool-call leaks to their grammar and everything else to thinking", () => {
-		expect(getStreamMarkupHealingPattern(healingModel("openrouter", "moonshotai/kimi-k2"))).toBe("kimi");
+		expect(getStreamMarkupHealingPattern(healingModel("openrouter", "moonshotai/kimi-k2.5"))).toBe("kimi");
 		expect(getStreamMarkupHealingPattern(healingModel("ollama-cloud", "deepseek-v4-pro"))).toBe("dsml");
 		expect(getStreamMarkupHealingPattern(healingModel("nanogpt", "deepseek/deepseek-v4-pro"))).toBe("dsml");
 		// Every other model heals leaked reasoning idioms by default.
