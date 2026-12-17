@@ -2,6 +2,18 @@
 
 ## 下一版本（Unreleased）
 
+### Zeta 1.5.32（Unreleased）
+
+- 原生多模态输入：模型内容支持 audio/video 块，按 provider 能力规则路由；OpenAI Responses、Moonshot/Kimi、StepFun、Gemini 支持原生视频输入，GPT-6.3 支持客户端执行的 `video_read`，`read` 对不支持原生媒体的模型回退为占位说明或本地音频频谱图。
+- 媒体与语音工作台：新增 MiniMax speech/video、OpenAI chat-audio、Tencent/Volcengine ASR 等 runner 与模型目录种子；TTS/STT/图片生成能力按模型角色配置，MiniMax 聊天发现合并媒体种子。
+- `/live` 改为无需 Codex 实时服务的 hands-free 语音对话：输入走 dictation/STT，输出走 speech/TTS；保留旧 RPC/扩展实时接口。
+- OMP v19.7.0 选择性手动兼容修复：sloppy edit 匹配与部分提交报错、GitHub commit `.patch`/`.diff` 原始读取与 URL 重定向/选择器提示、Gemini 畸形函数调用诊断与重放剔除、Anthropic 低额度 400 归类、凭据使用量后台刷新、ACP 权限对话框/回合收口、LSP 根标记祖先查找与 `reload` 缓存清理、`o2ctl` 评估桥、会话 mention 去重、`write` 字节数和工作结果后缀。
+- Backend attach 收口：replica 恢复 canonical session id/cwd，修复/隔离历史重复副本，会话 id 统一、cwd 移动广播、standalone 租约冲突返回 `409 session-owned-elsewhere`，旧版本空闲 host 自动回收；Resume picker 显示运行状态并支持停止。
+- 只读 transcript（`session://`、`history://`、`agent://`）保留 compaction/reset 之前的历史并把 compaction 按时间线内联；消息身份与 wire-tool 缓存随设置/命令挂载及时刷新。
+- Zeta Terminal 结构整理：pane 拥有各自 tab strip，设置改为全局 modal，语言成为全局设置并同步 agent 会话，ACP 面板懒加载，starter layout 不再放占位块（ADR-0154）。
+
+> 上游基线：仍为 OMP v19.3.0 分叉（ADR-0108/0115）；本版只手工纳入 v19.7.0 选定的 provider/auth/edit/web/tool/ACP/session 修复，不引入上游 Git 历史。
+
 ### Zeta 1.5.30
 
 - 会话现在有不可变的 canonical id：压缩或争用文件产生的新 segment 共用同一会话；恢复、attach、列表和历史 id alias 都解析到当前文件（ADR-0142）。

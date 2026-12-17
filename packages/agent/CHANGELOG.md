@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Prompt and queued messages now receive stable agent-message identity metadata before entering context, and cached wire-tool snapshots refresh when dialect, pruning, or intent-tracing settings change.
+
 ## [1.5.31] - 2026-12-15
 
 ### Fixed

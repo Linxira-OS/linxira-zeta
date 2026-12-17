@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+### Added
+
+- Added provider-native audio/video input across OpenAI Responses, Moonshot/Kimi, StepFun, and Gemini, including client-executed `video_read`, StepFun `stepfile://` uploads, and Gemini Files API video references.
+- Added media runners for MiniMax speech and video, OpenAI chat-audio, Tencent ASR, and Volcengine ASR, plus local media probes and audio spectrogram fallback.
+
+### Changed
+
+- Gemini malformed function-call arguments are reported as `MalformedFunctionCall` and omitted with their paired results from replay; Anthropic API-key low-credit HTTP 400 responses are classified as billing/usage-limit errors.
+- Credential selection returns last-known usage reports immediately and refreshes expired reports in the background.
+
 ## [1.5.31] - 2026-12-15
 
 ### Fixed

@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Terminal painters now honor theme symbol overrides for tree, list, scrollbar, and preference chrome, while table rules keep sharp horizontal glyphs.
+
 ## [1.5.31] - 2026-12-15
 
 - Version follows the Zeta 1.5.31 release; no package-specific user-facing change.

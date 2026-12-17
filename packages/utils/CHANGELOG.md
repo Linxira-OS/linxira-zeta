@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- Added `clearWhichCache()` so command resolution can re-read `PATH` after LSP reload or toolchain changes.
+
 ## [1.5.31] - 2026-12-15
 
 - Version follows the Zeta 1.5.31 release; no package-specific user-facing change.
