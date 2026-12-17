@@ -2,6 +2,8 @@
 
 ### Added
 
+- Native audio and video input: `read` supports audio/video for capable models, with provider-native video on OpenAI Responses, Moonshot/Kimi, StepFun, and Gemini, client-executed `video_read` for GPT-6.3, and local audio spectrogram fallback when native input is unavailable.
+- `/live` and `Ctrl+L` start a hands-free dictation/STT to speech/TTS conversation without Codex realtime; legacy RPC and extension live APIs remain available.
 - The resume picker shows live running status with an animated success-colored indicator while it stays open, and running backend conversations can be stopped with the row action or `S`.
 - ACP clients now receive permission dialogs for extension tool approvals, with allow once/always and reject once/always options; internal synthetic reminders are no longer replayed as client-visible turns.
 - Fetching a GitHub commit `.patch` or `.diff` URL returns the raw patch. URL reads now report redirects, linked documents, and rewritten line selectors in their notes.
@@ -9,6 +11,7 @@
 
 ### Changed
 
+- Read-only `session://`, `history://`, and `agent://` transcripts keep pre-compaction and pre-reset turns and render compactions chronologically.
 - Sloppy edits now forgive punctuation only in fuzzy matches, prefer whole-line or indentation-matching candidates, handle literal ellipses and unified-diff-shaped Find/Replace input, reject operations that only match earlier operations' output, and no longer rewrite a restatement of its Find.
 - Gemini function calls with unparseable arguments are reported as malformed, surface provider finish details, and are omitted with their paired results from Gemini replay; the malformed-function-call corrective retry also runs after a preserved failed turn.
 - Anthropic API-key low-credit HTTP 400 responses are treated as usage-limit/billing-cap errors, and credential selection serves last-known usage reports while refreshing expired ones in the background.

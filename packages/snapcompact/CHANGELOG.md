@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- `capFrameDataBytes` now accepts general input content blocks, including audio and video media.
+
 ## [1.5.31] - 2026-12-15
 
 - Version follows the Zeta 1.5.31 release; no package-specific user-facing change.
