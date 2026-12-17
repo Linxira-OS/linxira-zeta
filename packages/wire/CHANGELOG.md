@@ -1,12 +1,10 @@
 ## [Unreleased]
 
+## [1.5.33] - 2026-12-17
+
 ### Changed
 
 - TSP documentation and comments now use the Terminal Surface Protocol name; wire shapes are unchanged.
-
-## [1.5.32] - 2026-12-17
-
-- Version follows the Zeta 1.5.32 release; no package-specific user-facing change.
 
 ## [19.3.0] - 2026-11-28
 
@@ -46,6 +44,10 @@
 - Added tray state and interaction properties, including focus, peek, quiet, main status, item references, card status and actions, and event state.
 - Added layout transition properties to nodes for coordinating layout animations.
 - Added support for folding a dock composer into its compact row.
+
+## [1.5.32] - 2026-12-17
+
+- Version follows the Zeta 1.5.32 release; no package-specific user-facing change.
 
 ## [1.5.31] - 2026-12-15
 

@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.33] - 2026-12-17
+
 ### Added
 
 - `--safe-mode` starts a core-only session with `read`/`write`/`edit`/`bash` (or an explicit `--tools` built-in list), loads no plugins/extensions/hooks/MCP/LSP/skills/rules/context files, and supports `--resume`/`--continue`.
@@ -14,33 +16,6 @@
 ### Removed
 
 - The abandoned `pi-messenger` plugin, its docs, and its publish wiring are removed; the official-plugin catalog is replaced by the built-in example catalog (ADR-0158).
-
-## [1.5.32] - 2026-12-17
-
-### Added
-
-- Native audio and video input: `read` supports audio/video for capable models, with provider-native video on OpenAI Responses, Moonshot/Kimi, StepFun, and Gemini, client-executed `video_read` for GPT-6.3, and local audio spectrogram fallback when native input is unavailable.
-- `/live` and `Ctrl+L` start a hands-free dictation/STT to speech/TTS conversation without Codex realtime; legacy RPC and extension live APIs remain available.
-- The resume picker shows live running status with an animated success-colored indicator while it stays open, and running backend conversations can be stopped with the row action or `S`.
-- ACP clients now receive permission dialogs for extension tool approvals, with allow once/always and reject once/always options; internal synthetic reminders are no longer replayed as client-visible turns.
-- Fetching a GitHub commit `.patch` or `.diff` URL returns the raw patch. URL reads now report redirects, linked documents, and rewritten line selectors in their notes.
-- Workspace directory commands (`/add-dir`, `/remove-dir`) accept shell-escaped paths such as `/tmp/My\ Folder`.
-
-### Changed
-
-- Read-only `session://`, `history://`, and `agent://` transcripts keep pre-compaction and pre-reset turns and render compactions chronologically.
-- Sloppy edits now forgive punctuation only in fuzzy matches, prefer whole-line or indentation-matching candidates, handle literal ellipses and unified-diff-shaped Find/Replace input, reject operations that only match earlier operations' output, and no longer rewrite a restatement of its Find.
-- Gemini function calls with unparseable arguments are reported as malformed, surface provider finish details, and are omitted with their paired results from Gemini replay; the malformed-function-call corrective retry also runs after a preserved failed turn.
-- Anthropic API-key low-credit HTTP 400 responses are treated as usage-limit/billing-cap errors, and credential selection serves last-known usage reports while refreshing expired ones in the background.
-- LSP root markers are discovered from any ancestor directory, `reload` refreshes command lookups, session mentions deduplicate by conversation ID, and eval bash exposes `o2ctl` when launch mode is enabled.
-
-### Fixed
-
-- Backend attach replicas no longer resurrect synthetic conversation IDs or the attaching client's launch directory: replica recovery imports canonical session identity/cwd from the backend conversation, repairs or safely quarantines legacy recovered duplicates, and refuses to attach when the backend omits the session working directory. ACP/runtime-settings recover idle older-version hosts on their own ports instead of only failing with a version conflict.
-- Backend sessions now converge on the canonical session id, broadcast workspace moves to every attached client, and refuse to open/delete/add a session leased by a standalone Zeta process (`409 session-owned-elsewhere`); explicit attach failures no longer silently fall back to an empty in-process session at the client's launch folder.
-- Partial `edit` payloads now return an error while keeping the applied diff visible and committed, and partial-line edits are noted.
-- `write` reports the verified post-write byte count, and background bash job results show the tail/deadline suffix only when applicable.
-- Removes the catalog's append-only context provider list so append-only context is no longer auto-selected from compat behavior.
 
 ## [19.3.0] - 2026-11-28
 
@@ -200,6 +175,33 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.32] - 2026-12-17
+
+### Added
+
+- Native audio and video input: `read` supports audio/video for capable models, with provider-native video on OpenAI Responses, Moonshot/Kimi, StepFun, and Gemini, client-executed `video_read` for GPT-6.3, and local audio spectrogram fallback when native input is unavailable.
+- `/live` and `Ctrl+L` start a hands-free dictation/STT to speech/TTS conversation without Codex realtime; legacy RPC and extension live APIs remain available.
+- The resume picker shows live running status with an animated success-colored indicator while it stays open, and running backend conversations can be stopped with the row action or `S`.
+- ACP clients now receive permission dialogs for extension tool approvals, with allow once/always and reject once/always options; internal synthetic reminders are no longer replayed as client-visible turns.
+- Fetching a GitHub commit `.patch` or `.diff` URL returns the raw patch. URL reads now report redirects, linked documents, and rewritten line selectors in their notes.
+- Workspace directory commands (`/add-dir`, `/remove-dir`) accept shell-escaped paths such as `/tmp/My\ Folder`.
+
+### Changed
+
+- Read-only `session://`, `history://`, and `agent://` transcripts keep pre-compaction and pre-reset turns and render compactions chronologically.
+- Sloppy edits now forgive punctuation only in fuzzy matches, prefer whole-line or indentation-matching candidates, handle literal ellipses and unified-diff-shaped Find/Replace input, reject operations that only match earlier operations' output, and no longer rewrite a restatement of its Find.
+- Gemini function calls with unparseable arguments are reported as malformed, surface provider finish details, and are omitted with their paired results from Gemini replay; the malformed-function-call corrective retry also runs after a preserved failed turn.
+- Anthropic API-key low-credit HTTP 400 responses are treated as usage-limit/billing-cap errors, and credential selection serves last-known usage reports while refreshing expired ones in the background.
+- LSP root markers are discovered from any ancestor directory, `reload` refreshes command lookups, session mentions deduplicate by conversation ID, and eval bash exposes `o2ctl` when launch mode is enabled.
+
+### Fixed
+
+- Backend attach replicas no longer resurrect synthetic conversation IDs or the attaching client's launch directory: replica recovery imports canonical session identity/cwd from the backend conversation, repairs or safely quarantines legacy recovered duplicates, and refuses to attach when the backend omits the session working directory. ACP/runtime-settings recover idle older-version hosts on their own ports instead of only failing with a version conflict.
+- Backend sessions now converge on the canonical session id, broadcast workspace moves to every attached client, and refuse to open/delete/add a session leased by a standalone Zeta process (`409 session-owned-elsewhere`); explicit attach failures no longer silently fall back to an empty in-process session at the client's launch folder.
+- Partial `edit` payloads now return an error while keeping the applied diff visible and committed, and partial-line edits are noted.
+- `write` reports the verified post-write byte count, and background bash job results show the tail/deadline suffix only when applicable.
+- Removes the catalog's append-only context provider list so append-only context is no longer auto-selected from compat behavior.
 
 ## [1.5.31] - 2026-12-15
 
