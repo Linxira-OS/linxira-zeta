@@ -136,6 +136,10 @@ Catalog 值（models、identity、descriptors、cache）从 `@linxiraos/pi-catal
   （新计划生效即删旧，一律不并存）；② `roadmap.md` 的未开发规划；③ 架构设计文档；
   ④ `document/agents/`（从本文件移出的操作知识，见 §10）。
 - 移动 `docs/` ↔ `document/` 要清理所有交叉引用；已发布 CHANGELOG 条目不可变。
+- **待定调查台账**：任何挂起/未决、且关联 ADR 或产品提案的调查，必须登记在
+  `document/pending-investigations.md`（状态、ADR/提案链接、什么证据或 owner
+  裁决可结案）；解决后及时更新状态或关闭。该文件只做索引，不复制需求台账或
+  `roadmap.md`。
 
 **计划纪律**：计划是执行规格，不是设计文档
 （产品侧教义：`packages/coding-agent/src/prompts/system/plan-mode-active.md`）。
@@ -267,6 +271,7 @@ PR 只承担评审与 CI，**合并由用户点**——agent 不自行 merge 自
 | 架构（分层、natives、gateway、TUI） | `document/architecture-layers.md`、`document/web-gateway.md` |
 | 架构/契约决策为什么这样定（ADR） | `document/adr/README.md` |
 | 需求台账：哪些还没做、证据到哪、谁负责 | `document/requirements-ledger.md` |
+| 挂起/未决调查：关联 ADR 或产品提案、待 owner 裁决 | `document/pending-investigations.md` |
 | 主代理 / worker 执行纪律（intake、WIP、brief、验证、发布门） | `document/agents/workflow/execution-contract.md` |
 | 上游移植指南 | `document/porting-from-pi-mono.md` |
 | 同步台账 / 历史决策 | `document/upstream-sync.md` |
