@@ -49,6 +49,7 @@ import { INTENT_FIELD } from "@linxiraos/pi-wire";
 import { DEFAULT_FRAME_DATA_BYTES_BUDGET, frameDataBytesBudget } from "@linxiraos/zeta-compact";
 import { discoverAdvisorConfigs } from "./advisor/config";
 import { cfgAdvisorEnabled } from "./advisor/settings";
+import type { AgentProfileOptions } from "./agent-profile";
 import {
 	discoverWatchdogFiles,
 	formatActiveRepoWatchdogPrompt,
@@ -979,6 +980,11 @@ export interface CreateAgentSessionOptions {
 	mountedToolNames?: string[];
 	/** Limit the session to explicitly supplied tool names, without discovered extras. */
 	restrictToolNames?: boolean;
+	/**
+	 * Per-runtime agent profile options. The profile's `memoryNamespace` is
+	 * pinned on the session header before memory backends resolve their scope.
+	 */
+	agentProfile?: AgentProfileOptions;
 	/**
 	 * Permit only caller-supplied SDK custom tools inside a restricted session.
 	 * They must still be named in {@link toolNames}; discovered extensions, MCP,
@@ -2349,6 +2355,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		logger.time("sessionManager", () =>
 			SessionManager.create(cwd, SessionManager.getDefaultSessionDir(cwd, agentDir)),
 		);
+	if (options.agentProfile?.memoryNamespace !== undefined) {
+		await sessionManager.setMemoryNamespace(options.agentProfile.memoryNamespace);
+	}
 	const configuredDirs = options.additionalDirectories
 		? options.additionalDirectories
 		: cfgWorkspaceAdditionalDirectories.get(settings);
@@ -2392,6 +2401,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		options.customSystemPrompt !== undefined ||
 		options.appendSystemPrompt !== undefined ||
 		options.toolNames !== undefined ||
+		options.agentProfile !== undefined ||
 		options.customTools !== undefined ||
 		options.mcpTools !== undefined;
 	const inheritedPromptCacheKey =

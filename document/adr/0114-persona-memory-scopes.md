@@ -59,14 +59,16 @@ write target. There is no multi-scope read API to call.
 `memoryScopes` object on `AgentProfileOptions`. `memoryScopes` does not replace,
 alter, or feed `memoryNamespace`, and no backend reads it.
 
-**Unverified.** `AgentProfileOptions.memoryNamespace` is passed by
-`startRpcSession`, but this lane found no production call to
-`SessionManager.setMemoryNamespace` and no other writer of the header field.
-Whether a profile's namespace actually reaches the started session's header is
-therefore unverified in this tree. Until that path is proven, the effective
-session namespace may be absent even though the profile resolver computed one.
-This does not change the fact that the runtime contract carries at most one
-namespace.
+**Current (verified).** `AgentProfileOptions.memoryNamespace` is passed by
+`startRpcSession` and the router's raw bot-session start path into
+`createAgentSession`. `createAgentSession` pins it with
+`SessionManager.setMemoryNamespace`, so the started session's
+`SessionHeader.memoryNamespace` and `SessionManager.getMemoryNamespace()`
+carry the computed profile value before memory backends resolve scope.
+`SessionManager.newSession` carries that namespace into a new session, and the
+local root, Mnemopi banks, Hindsight banks, taste scopes, and window-learning
+journal read it from the session manager. This is still one effective
+namespace per runtime; the backend contract remains single-scope.
 
 ### IM identity is richer than the profile runtime sees
 
@@ -150,10 +152,11 @@ namespace remains backward compatible.
 **Harder.** A real implementation needs router context at session start (to
 distinguish group, DM, and thread), a promotion/review surface, a backend API
 that can read two scopes and choose a write target, and a migration decision for
-existing single-namespace data. Until the namespace propagation path is
-verified, even the existing profile namespace is not guaranteed to reach the
-session header. The absence of a dreaming module means that part cannot ship
-without new code, prompts, scheduling, and output suppression.
+existing single-namespace data. The existing profile namespace now reaches the
+session header and the single-scope backends, but the multi-scope read set and
+write target still have no backend contract. The absence of a dreaming module
+means that part cannot ship without new code, prompts, scheduling, and output
+suppression.
 
 **Cost of doing nothing.** Memory remains one scope per runtime. A companion bot
 can still keep a per-binding namespace, but it cannot read a durable persona

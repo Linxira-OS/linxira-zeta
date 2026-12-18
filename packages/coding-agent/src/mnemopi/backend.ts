@@ -150,6 +150,7 @@ export const mnemopiBackend: MemoryBackend = {
 				modelRegistry,
 				sessionId,
 				session.sessionManager,
+				session.sessionManager.getMemoryNamespace(),
 				session,
 			);
 			await Promise.all([loadMnemopi(), loadMnemopiCore()]);
@@ -186,7 +187,11 @@ export const mnemopiBackend: MemoryBackend = {
 	async clear(agentDir, _cwd, session): Promise<void> {
 		const previous = session ? setMnemopiSessionState(session, undefined) : undefined;
 		await previous?.dispose({ consolidate: false });
-		const config = previous?.config ?? (session ? loadMnemopiConfig(session.settings, agentDir) : undefined);
+		const config =
+			previous?.config ??
+			(session
+				? loadMnemopiConfig(session.settings, agentDir, session.sessionManager.getMemoryNamespace())
+				: undefined);
 		if (!config) return;
 		await loadMnemopiCore();
 		// Close the cached default Mnemopi instance so its SQLite handle doesn't
@@ -217,6 +222,7 @@ export const mnemopiBackend: MemoryBackend = {
 					session.modelRegistry,
 					session.sessionId,
 					session.sessionManager,
+					session.sessionManager.getMemoryNamespace(),
 					session,
 				);
 				await Promise.all([loadMnemopi(), loadMnemopiCore()]);
@@ -237,7 +243,11 @@ export const mnemopiBackend: MemoryBackend = {
 
 	async diagnose(agentDir, _cwd, session): Promise<string | undefined> {
 		const state = getMnemopiSessionState(session);
-		const config = state?.config ?? (session ? loadMnemopiConfig(session.settings, agentDir) : undefined);
+		const config =
+			state?.config ??
+			(session
+				? loadMnemopiConfig(session.settings, agentDir, session.sessionManager.getMemoryNamespace())
+				: undefined);
 		if (!config) return undefined;
 		const [{ inspectDatabase }] = await Promise.all([loadMnemopiDiagnose(), loadMnemopiCore()]);
 		const banks = getMnemopiScopedBanks(config);
@@ -357,7 +367,7 @@ function collectBankStats(agentDir: string, session: AgentSession | undefined): 
 	const state = getMnemopiSessionState(session);
 	if (state) return withLoopPhase("mnemopi.open", () => state.getScopedStats());
 	if (!session) return [];
-	const config = loadMnemopiConfig(session.settings, agentDir);
+	const config = loadMnemopiConfig(session.settings, agentDir, session.sessionManager.getMemoryNamespace());
 	const owned = withLoopPhase("mnemopi.open", () =>
 		getMnemopiScopedBanks(config).map(bank => ({ bank, memory: createStatsMemory(config, bank) })),
 	);
@@ -491,9 +501,10 @@ async function loadMnemopiConfigWithProviders(
 	modelRegistry: ModelRegistry,
 	sessionId: string,
 	usageLedger: Partial<ModelUsageLedger>,
+	memoryNamespace: string | undefined,
 	session: AgentSession,
 ): Promise<MnemopiBackendConfig> {
-	const config = loadMnemopiConfig(settings, agentDir);
+	const config = loadMnemopiConfig(settings, agentDir, memoryNamespace);
 	config.providerOptions = await resolveMnemopiProviderOptions(
 		config,
 		settings,

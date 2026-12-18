@@ -2476,6 +2476,7 @@ export class SessionManager {
 			cwd: this.#cwd,
 			origin: this.#origin,
 			client: options?.client ?? this.#client ?? this.#header?.client,
+			memoryNamespace: options?.memoryNamespace ?? this.#header?.memoryNamespace,
 			parentSession: options?.parentSession,
 			providerPromptCacheKey: options?.providerPromptCacheKey,
 			taskPromptCacheKey: options?.taskPromptCacheKey,

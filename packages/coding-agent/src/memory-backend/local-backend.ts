@@ -28,7 +28,7 @@ export const localBackend: MemoryBackend = {
 	},
 	async clear(agentDir, cwd, session) {
 		clearMemoryToolDeveloperInstructionsCache(session);
-		await clearMemoryData(agentDir, cwd);
+		await clearMemoryData(agentDir, cwd, session?.sessionManager?.getMemoryNamespace?.());
 	},
 	async enqueue(agentDir, cwd, session) {
 		await enqueueLocalMemory(agentDir, cwd, session);

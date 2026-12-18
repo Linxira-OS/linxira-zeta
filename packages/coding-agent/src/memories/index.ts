@@ -438,14 +438,14 @@ export async function buildMemoryToolDeveloperInstructions(
 /**
  * Clear the persisted memory state and generated artifacts of one project.
  */
-export async function clearMemoryData(agentDir: string, cwd: string): Promise<void> {
+export async function clearMemoryData(agentDir: string, cwd: string, namespace?: string): Promise<void> {
 	const db = openMemoryDb(getAgentDbPath(agentDir));
 	try {
 		clearMemoryDataInDb(db, cwd);
 	} finally {
 		closeMemoryDb(db);
 	}
-	await fs.rm(getMemoryRoot(agentDir, cwd), { recursive: true, force: true });
+	await fs.rm(getMemoryRoot(agentDir, cwd, namespace), { recursive: true, force: true });
 }
 
 /**

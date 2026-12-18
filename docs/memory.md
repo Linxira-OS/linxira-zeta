@@ -106,12 +106,15 @@ this project-layer opt-in; see
 **Current.** A session header carries at most one `memoryNamespace`, and every
 backend keys off that one value (or the project cwd when it is absent): the
 local memory root, the Mnemopi and Hindsight banks, taste stores, and the
-window-learning journal each have one scope per runtime. The conversation
-transcript is a separate JSONL record; memory is injected, derived context, not
-transcript history. `AgentProfileOptions.memoryScopes` carries advisory
-`im-persona:…`, `im-conversation:…`, and `im-dm:…` labels for an IM runtime, but
-**no backend reads them** and they do not change recall or writes. Team tracking
-files and `rooms.db` are operational project/Team state, not persona memory.
+window-learning journal each have one scope per runtime. An IM profile's
+resolved `AgentProfileOptions.memoryNamespace` is pinned on the started
+session's header by `createAgentSession`, so that existing single scope reaches
+the backend lookups. The conversation transcript is a separate JSONL record;
+memory is injected, derived context, not transcript history.
+`AgentProfileOptions.memoryScopes` carries advisory `im-persona:…`,
+`im-conversation:…`, and `im-dm:…` labels for an IM runtime, but **no backend
+reads them** and they do not change recall or writes. Team tracking files and
+`rooms.db` are operational project/Team state, not persona memory.
 
 **Proposed, not shipped** ([ADR-0114](../document/adr/0114-persona-memory-scopes.md)).
 An IM turn would read the shared persona scope plus the current conversation
