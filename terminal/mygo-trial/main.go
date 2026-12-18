@@ -31,10 +31,17 @@ var fullscreen = mygo.NewEvent[bool]("zeta:fullscreen")
 func main() {
 	dist := flag.String("dist", "", "Terminal build directory containing frontend/ and bin/ (default: <exe>/dist)")
 	profile := flag.String("profile", "", "profile directory (default: the per-user zeta-terminal directory)")
-	smoke := flag.Bool("smoke-test", false, "check renderer startup in a hidden window and exit")
-	nativeTitlebar := flag.Bool("native-titlebar", false, "let the page fill the window while MyGo keeps native window controls")
+	smoke := flag.Bool("smoke-test", false, "check window/workspace startup in a hidden window and exit")
+	nativeTitlebar := flag.Bool("native-titlebar", false, "use MyGo's hidden title bar with native window controls")
+	legacyWebView := flag.Bool("legacy-webview", false, "roll back to the P1 React renderer in a system WebView")
 	flag.Parse()
-	if err := run(*dist, *profile, *smoke, *nativeTitlebar); err != nil {
+	var err error
+	if *legacyWebView {
+		err = run(*dist, *profile, *smoke, *nativeTitlebar)
+	} else {
+		err = runNative(*dist, *profile, *smoke, *nativeTitlebar)
+	}
+	if err != nil {
 		log.Fatal(err)
 	}
 }

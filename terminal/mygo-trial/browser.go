@@ -176,10 +176,10 @@ func (h *trialHost) UpdateBrowserSurface(ctx context.Context, spec BrowserSurfac
 		userAgent := strings.TrimSpace(spec.UserAgent)
 		view, err := h.win.NewWebView(mygo.WebViewOptions{
 			Page: mygo.PageOptions{
-				Untrusted:   true,
-				DevTools:    mygo.DevToolsDisabled,
-				ZoomFactor:  zoom,
-				UserAgent:   userAgent,
+				Untrusted:  true,
+				DevTools:   mygo.DevToolsDisabled,
+				ZoomFactor: zoom,
+				UserAgent:  userAgent,
 			},
 		})
 		if err != nil {

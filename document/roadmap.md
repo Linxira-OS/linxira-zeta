@@ -42,19 +42,53 @@ available. The Go backend continues to own projects, blocks and PTYs.
 | **P1** | Go app, window and menu. Load the existing React/TSP build in `ui.WebView` and connect the `window.api` bridge to the current backend. | 4,000–6,000 | Opt-in launcher opens a workspace, uses an existing session, runs a local terminal and displays a healthy TSP pane. Users can switch back to the Electron entry. |
 | **P2** | Move tabs, splits, sidebar and window controls to MyGo using the existing workspace model and persisted IDs. | 8,000–12,000 | Switch workspaces, open and move panes, then restart and recover the same layout. |
 | **P3** | Attach a MyGo terminal view to the existing PTY via `Conn`. Parse raw TSP APC before VT rendering and route replies to the same PTY. | 5,000–8,000 | One local block passes input, IME, clipboard, resize and reconnect on Linux PTY and Windows ConPTY before expanding to remote sessions, images and scrollback parity. |
-| **P4** | Migrate file tree, Markdown, diffs, tables and settings. Use the integrated IDE for editing. Replace the Electron browser block as its browsing and CDP requirements are decided. | 12,000–18,000 | Daily panel and browser tasks work in MyGo with persisted workspace data and supported shortcuts. |
-| **P5** | Decide whether to render TSP outside the WebView based on observed product use and concrete interaction gaps. | Conditional | Record a decision before changing the renderer and run the real product matrix on any replacement. |
+| **P4** | Migrate file tree, Markdown, diffs, tables and settings. Use the integrated IDE for editing. Replace the Electron browser block with native chrome around system WebView surfaces; keep browser automation RPCs in the native host. | 12,000–18,000 | Daily panel and browser tasks work in MyGo with persisted workspace data and supported shortcuts. |
+| **P5** | Render TSP with a native Go host and renderer within the native shell. Promote from conditional to required (ADR-0160). | 15,000–25,000 | TSP transcript, tools, inputs, pickers and dialogs render natively in a real Linux/Windows run with input, IME, reconnect and fallback intact. |
 | **P6** | Package the app and matching `zetacode`, with runtime prerequisites, signing and updates where supported. | 2,000–4,000 | Linux and Windows install, launch, update and reopen existing workspaces. |
 
 The desktop report estimated 31,300–48,600 added or modified lines and
 8,500–14,300 removed or replaced for P0–P4 plus packaging, a total of
-39,800–62,900. It excluded a native TSP renderer. The December target is an
-opt-in P1 trial, with P3 limited to one experimental block once the PTY seam works.
+39,800–62,900. It excluded a native TSP renderer. Adding the required native TSP
+renderer raises the remaining P2–P6 scope to roughly 42,000–67,000 Go lines,
+with browser automation platform work conditional. The 2026-12-18 owner
+decision promotes P5 and makes the native MyGo UI rewrite the December
+mainline (ADR-0160).
 
 Current status: P0 is pinned in ADR-0119 (trial MyGo `v1.0.0-beta.4`, Go 1.27.3);
 the current pin in `terminal/mygo-trial/go.mod` was raised to
 `v1.0.0-beta.13` on 2026-12-17. P1 shipped as the default MyGo host since
-1.5.25 (ADR-0124) and is included in `zeta-terminal-v1.5.27`. P2–P6 remain.
+1.5.25 (ADR-0124) and is included in `zeta-terminal-v1.5.27`. P2–P6 remain;
+the native rewrite slices start from 2026-12-18. The first native slice batch
+(ADR-0160) is in `terminal/mygo-trial/native/`: `wavesrv` client/RPC, native
+terminal `Conn` + pre-VT TSP splitter, Go TSP v1 host + native renderer,
+`browser` block/tab manager with Electron-era `webtab*`/`webselector` RPC
+re-homing, `panels` (file tree/Markdown/diff/table/settings/preview), and the
+native `shell` workspace UI. Native mode is the default in the MyGo host;
+`-legacy-webview` keeps the P1 React-in-WebView rollback. On 2026-12-18 the
+native host passed Windows and Linux/WSL `go test ./...` (including PTY and
+native `Conn` tests) plus `go build ./...` and hidden `-smoke-test`; the Windows
+host rendered live TSP and PTY output and loaded a WebView2 page whose CDP
+target answered `Runtime.evaluate`. The UI foundation batch added shared
+`native/theme` tokens and `native/widgets` SVG controls, removed per-block kind
+headers in favor of full-bleed terminal/browser/TSP surfaces, and moved
+browser, preview, settings, TSP icon chrome and panels onto one scale. The P2
+interaction batch added persisted sidebar resize/collapse, draggable pane
+splits with keyboard and double-click reset, debounced layout persistence,
+tab drag reorder and middle-click close, active tab/pane distinction and
+Cmd+T/W/B plus Cmd+Tab shortcuts. The P2 polish batch added a native window
+menu bar and active-workspace window title, workspace create/rename/delete
+context actions with inline and double-click rename, tab rename via
+F2/double-click/context menu, sidebar header action and active-workspace
+accent styling. The next native polish batch added custom ink/slate +
+periwinkle-blue light/dark themes, directory preview with the native file
+tree and parent navigation, browser tab drag reorder/context menus,
+settings filtering, Cmd+1..9 tab shortcuts, TSP theme synchronization, and
+TSP web nodes opening native browser blocks. Remaining parity work is IME
+and live TSP interaction/reconnect checks, Linux visible-window/WebKitGTK
+acceptance, tab tear-out, full panel/shortcut coverage, browser CDP fallback
+hardening, and P6 packaging. MyGo
+upstream gaps are tracked in
+[`mygo-upstream-gaps.md`](mygo-upstream-gaps.md).
 
 ### Agent and IDE entry points with access to each other's pages
 
