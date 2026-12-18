@@ -6,7 +6,7 @@
 import { describe, expect, test } from "vitest";
 import type { SessionId } from "@linxiraos/pages-contract";
 import type { GatewayFetch } from "../gatewayRequest";
-import { loadImChatCandidates, loadImChatTranscript } from "../teamImChatGateway";
+import { loadImChatCandidates, loadImChatTranscript, loadSubagentChatTranscript } from "../teamImChatGateway";
 
 function jsonResponse(payload: unknown, status = 200): Response {
 	return new Response(JSON.stringify(payload), {
@@ -194,5 +194,51 @@ describe("IM canonical transcript", () => {
 
 	test("a malformed transcript response is an error, not an empty conversation", async () => {
 		await rejectsWith(loadImChatTranscript(SESSION, fakeFetch({ sessionId: "sess-1" })), "Session transcript response is malformed");
+	});
+});
+
+describe("worker canonical transcript", () => {
+	test("maps subagent transcript entries to bubbles under the parent session route", async () => {
+		const calls: string[] = [];
+		const transcript = await loadSubagentChatTranscript(
+			SESSION,
+			"mygo",
+			fakeFetch(
+				{
+					subagentId: "mygo",
+					entries: [
+						{ type: "session", id: "child-1" },
+						{
+							type: "message",
+							id: "m1",
+							timestamp: "2026-12-18T00:00:01.000Z",
+							message: { role: "user", content: [{ type: "text", text: "fix it" }] },
+						},
+						{
+							type: "message",
+							id: "m2",
+							timestamp: "2026-12-18T00:00:02.000Z",
+							message: { role: "assistant", content: [{ type: "text", text: "done" }, { type: "toolCall", name: "edit" }] },
+						},
+						{ type: "message", id: "m3", message: { role: "assistant", content: [{ type: "toolCall", name: "bash" }] } },
+					],
+				},
+				calls,
+			),
+		);
+		expect(calls).toEqual(["/api/agent/sess-1/subagents/mygo/transcript"]);
+		expect(transcript.bubbles).toEqual([
+			{ itemId: "m1", role: "user", text: "fix it", createdAt: "2026-12-18T00:00:01.000Z" },
+			{ itemId: "m2", role: "assistant", text: "done", toolName: "edit", createdAt: "2026-12-18T00:00:02.000Z" },
+			{ itemId: "m3", role: "assistant", text: "", toolName: "bash" },
+		]);
+		expect(transcript.controls).toEqual([]);
+	});
+
+	test("a malformed subagent transcript response is an error", async () => {
+		await rejectsWith(
+			loadSubagentChatTranscript(SESSION, "mygo", fakeFetch({ subagentId: "mygo" })),
+			"Subagent transcript response is malformed",
+		);
 	});
 });

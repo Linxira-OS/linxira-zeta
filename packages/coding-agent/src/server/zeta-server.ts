@@ -189,6 +189,7 @@ color:color-mix(in srgb,CanvasText 65%,Canvas);margin-bottom:.6rem}
 
 /** Short page entries the scoped bundle also serves directly. */
 const PAGES_DIRECT_ENTRY_PATHS: Readonly<Record<string, true>> = {
+	"/home": true,
 	"/team": true,
 	"/rooms": true,
 	"/im": true,

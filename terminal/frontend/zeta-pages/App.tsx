@@ -1,9 +1,10 @@
 /**
  * Standalone Team/Rooms/IM entry.
  *
- * Routes: `/` and `/team` open the active Team graph; `/rooms` opens local rooms;
- * `/im` opens the IM chat page; `/models` opens the read-only model-control
- * page; `/board` opens the user project board. The same route is recognized
+ * Routes: `/` and `/home` open Team Home (the chat-app view); `/team` opens the
+ * active Team graph; `/rooms` opens local rooms; `/im` opens the IM chat page;
+ * `/models` opens the read-only model-control page; `/board` opens the user
+ * project board. The same route is recognized
  * under the `/zeta-pages` mount and the ADR-0101 `/pages` alias.
  * A `#zeta-pair=` fragment is consumed by `main.tsx` before this mounts.
  */
@@ -17,7 +18,7 @@ import { pagePathFor, pageRouteFromPath, type PageRoute } from "./pageRoutes";
 import { RoomsPage } from "./RoomsPage";
 import { ImPage } from "./ImPage";
 import { TeamPage } from "./TeamPage";
-import { AgentChatPage } from "./AgentChatPage";
+import { TeamHomePage } from "./TeamHomePage";
 import { installStepUpPrompt, PagesHttpError, type PagesWebClient } from "./client";
 import "./styles/tokens.css";
 import "./styles/base.css";
@@ -185,7 +186,7 @@ export function App({ client, pairCode }: { client: PagesWebClient; pairCode: st
 				</div>
 			);
 		}
-		if (route === "agent") return <AgentChatPage client={client} />;
+		if (route === "home") return <TeamHomePage client={client} />;
 		if (route === "models") return <ModelsPage />;
 		if (route === "board") return <BoardPage />;
 		if (route === "rooms") return <RoomsPage client={client} />;
@@ -200,19 +201,19 @@ export function App({ client, pairCode }: { client: PagesWebClient; pairCode: st
 				<nav className="zp-nav" aria-label={t("teamPages.nav.label")}>
 					<button
 						type="button"
+						className={route === "home" ? "active" : undefined}
+						aria-current={route === "home" ? "page" : undefined}
+						onClick={() => navigate("home")}
+					>
+						{t("teamPages.nav.home")}
+					</button>
+					<button
+						type="button"
 						className={route === "team" ? "active" : undefined}
 						aria-current={route === "team" ? "page" : undefined}
 						onClick={() => navigate("team")}
 					>
 						{t("teamPages.nav.team")}
-					</button>
-					<button
-						type="button"
-						className={route === "agent" ? "active" : undefined}
-						aria-current={route === "agent" ? "page" : undefined}
-						onClick={() => navigate("agent")}
-					>
-						{pickLocale("聊天", "Chat")}
 					</button>
 					<button
 						type="button"

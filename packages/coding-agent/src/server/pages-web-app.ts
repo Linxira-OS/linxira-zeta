@@ -171,9 +171,9 @@ function fileResponse(req: Request, target: string, extension: string, immutable
  * The Team/Rooms/IM/Models/Board client route a request names, or `null` for
  * another path.
  *
- * `/zeta-pages/*` is the mounted bundle path; `/team`, `/rooms`, `/im`,
- * `/models` and `/board` are the direct entries; `/pages/*` is the ADR-0101
- * stable alias.
+ * `/zeta-pages/*` is the mounted bundle path; `/home`, `/team`, `/rooms`,
+ * `/im`, `/models` and `/board` are the direct entries; `/pages/*` is the
+ * ADR-0101 stable alias.
  * Trailing slashes collapse to the same client route, and the bundle's
  * `/assets/*` files are returned with the mount stripped.
  */
@@ -182,18 +182,26 @@ export function resolvePagesSurfacePath(pathname: string): string | null {
 		const normalized = `/${suffix.replace(/^\/+|\/+$/g, "")}`;
 		if (
 			normalized === "/" ||
+			normalized === "/home" ||
 			normalized === "/team" ||
 			normalized === "/rooms" ||
 			normalized === "/im" ||
 			normalized === "/models" ||
 			normalized === "/board"
 		)
-			return normalized === "/" ? "/team" : normalized;
+			return normalized === "/" ? "/home" : normalized;
 		return null;
 	};
 	const direct = pathname.replace(/\/+$/, "") || "/";
-	if (direct === "/") return "/team";
-	if (direct === "/team" || direct === "/rooms" || direct === "/im" || direct === "/models" || direct === "/board")
+	if (direct === "/") return "/home";
+	if (
+		direct === "/home" ||
+		direct === "/team" ||
+		direct === "/rooms" ||
+		direct === "/im" ||
+		direct === "/models" ||
+		direct === "/board"
+	)
 		return direct;
 	// The bundle's Vite base is `/zeta-pages/`, so hashed assets arrive under
 	// that prefix. Strip the mount and serve them from the pages build; without

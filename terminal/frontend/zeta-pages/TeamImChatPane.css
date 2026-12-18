@@ -191,7 +191,7 @@
 .tic-boundary { margin: 0; padding: 6px 10px; color: var(--muted, #8c8c8c); font-size: 9px; border-top: 1px solid var(--border, #2c2c2c); }
 .tic-empty { padding: 18px 10px; color: var(--muted, #8c8c8c); font-size: 11px; text-align: center; }
 
-/* AgentChatPage reuses the IM shell: contact groups, transcript body, composer. */
+/* TeamHomePage reuses the IM chat primitives: transcript bubbles and controls. */
 .tic-group {
   padding: 10px 12px 4px;
   color: var(--muted, #8c8c8c);

@@ -21,7 +21,8 @@ The scoped external page bundle is served from `ZETA_PAGES_DIR` (or the packaged
 
 | Route | Client surface |
 |---|---|
-| `/pages/team/`, `/team` | Team workspace |
+| `/pages/home/`, `/home`, `/` | Team Home (chat-app layout; separate from the TUI Team Hub) |
+| `/pages/team/`, `/team` | Team graph workspace |
 | `/pages/rooms/`, `/rooms` | Rooms |
 | `/pages/im/`, `/im` | IM runtime |
 | `/pages/models/`, `/models` | Read-only model control (providers, roles, fallbacks, typed models, Blueprint) |
@@ -40,9 +41,9 @@ socket; they are not the retired Work Studio renderer.
 It does not serve the retired Work Studio renderer (`retired/web-app/`), and
 there is no Next/Electron child process.
 
-- `/` serves the Team entry when the bundle is present. `/zeta-pages/*` is the
-  mounted bundle path; `/pages/*` and the short `/team`, `/rooms`, `/im`,
-  `/models`, `/board` entries are stable aliases.
+- `/` serves Team Home when the bundle is present. `/zeta-pages/*` is the
+  mounted bundle path; `/pages/*` and the short `/home`, `/team`, `/rooms`,
+  `/im`, `/models`, `/board` entries are stable aliases.
   Hashed assets are cached immutably; `index.html` is never cached; a missing
   asset is a 404, not an HTML fallback.
 - without a build, page routes answer a small placeholder naming the terminal,
@@ -123,6 +124,20 @@ also accepts `--json`. Neither claims a remote device's in-memory verification
 grant. See [IM runtime and TUI settings](./im-runtime-ui.md) for navigation and
 validation limits. External-device push confirmation is not implemented. SSH
 port forwarding retains the existing local-trust boundary.
+
+### Team Home layout and blueprint target
+
+Team Home (`/home`) is the browser chat-app face of a live Team: contacts on
+the left (Team rooms, mains and direct first-level workers), the selected
+conversation and composer in the centre, and live agent status plus selected
+facts on the right. It reads the same `team.graph.get` projection as the Team
+graph and keeps identity colours aligned with the TUI Team Hub.
+
+Target design for the later blueprint view (not yet implemented): a clean
+white/gray honeycomb base with a hexagon blueprint grid, an infinite draggable
+canvas of blueprint/honeycomb nodes, curved message-flow connectors with subtle
+blue particle animation, and management of multiple sessions/groups beyond one
+repository Team.
 
 `zetacode serve` prints the single-use pairing code (60 s TTL) and Settings
 shows the same code beside its QR (`#zeta-pair=<code>`); set

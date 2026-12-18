@@ -1,13 +1,15 @@
 /**
- * The shared bundle maps its mount path to one of the three page entries.
+ * The shared bundle maps its mount path to one of the page entries.
  * These are the URLs `zetacode serve` or the ADR-0101 alias can hand out.
  */
 import { describe, expect, test } from "vitest";
 import { pagePathFor, pageRouteFromPath } from "../pageRoutes";
 
 describe("external page routes", () => {
-	test("root and /team open the Team workspace", () => {
-		expect(pageRouteFromPath("/")).toBe("team");
+	test("root and /home open Team Home; /team opens the Team graph", () => {
+		expect(pageRouteFromPath("/")).toBe("home");
+		expect(pageRouteFromPath("/home")).toBe("home");
+		expect(pageRouteFromPath("/home/")).toBe("home");
 		expect(pageRouteFromPath("/team")).toBe("team");
 		expect(pageRouteFromPath("/team/")).toBe("team");
 	});
@@ -17,9 +19,7 @@ describe("external page routes", () => {
 		expect(pageRouteFromPath("/board/")).toBe("board");
 	});
 
-	test("agent, rooms, IM and models keep their own paths", () => {
-		expect(pageRouteFromPath("/agent")).toBe("agent");
-		expect(pageRouteFromPath("/agent/")).toBe("agent");
+	test("rooms, IM and models keep their own paths", () => {
 		expect(pageRouteFromPath("/rooms")).toBe("rooms");
 		expect(pageRouteFromPath("/rooms/")).toBe("rooms");
 		expect(pageRouteFromPath("/im")).toBe("im");
@@ -29,11 +29,12 @@ describe("external page routes", () => {
 	});
 
 	test("the mounted and alias prefixes resolve to the same pages", () => {
+		expect(pageRouteFromPath("/zeta-pages/home")).toBe("home");
 		expect(pageRouteFromPath("/zeta-pages/team")).toBe("team");
-		expect(pageRouteFromPath("/zeta-pages/agent")).toBe("agent");
 		expect(pageRouteFromPath("/zeta-pages/rooms")).toBe("rooms");
 		expect(pageRouteFromPath("/zeta-pages/im")).toBe("im");
 		expect(pageRouteFromPath("/zeta-pages/im/")).toBe("im");
+		expect(pageRouteFromPath("/pages/home")).toBe("home");
 		expect(pageRouteFromPath("/pages/team")).toBe("team");
 		expect(pageRouteFromPath("/pages/rooms")).toBe("rooms");
 		expect(pageRouteFromPath("/pages/im")).toBe("im");
@@ -43,16 +44,16 @@ describe("external page routes", () => {
 		expect(pageRouteFromPath("/pages/board/")).toBe("board");
 	});
 
-	test("an unknown deep link falls back to Team, not a blank route", () => {
-		expect(pageRouteFromPath("/settings")).toBe("team");
-		expect(pageRouteFromPath("/zeta-pages/settings")).toBe("team");
+	test("an unknown deep link falls back to Team Home, not a blank route", () => {
+		expect(pageRouteFromPath("/settings")).toBe("home");
+		expect(pageRouteFromPath("/zeta-pages/settings")).toBe("home");
 	});
 });
 
 describe("page navigation paths", () => {
 	test("a direct page mount pushes URLs the host serves", () => {
+		expect(pagePathFor("home", "/")).toBe("/home");
 		expect(pagePathFor("team", "/")).toBe("/team");
-		expect(pagePathFor("agent", "/team")).toBe("/agent");
 		expect(pagePathFor("rooms", "/team")).toBe("/rooms");
 		expect(pagePathFor("im", "/team")).toBe("/zeta-pages/im");
 		expect(pagePathFor("models", "/team")).toBe("/models");
@@ -60,8 +61,9 @@ describe("page navigation paths", () => {
 
 	test("navigation keeps the /pages or /zeta-pages mount", () => {
 		expect(pagePathFor("team", "/pages/rooms")).toBe("/pages/team");
+		expect(pagePathFor("home", "/pages/rooms")).toBe("/pages/home");
 		expect(pagePathFor("im", "/pages/rooms")).toBe("/pages/im");
-		expect(pagePathFor("agent", "/zeta-pages/im")).toBe("/zeta-pages/agent");
+		expect(pagePathFor("home", "/zeta-pages/im")).toBe("/zeta-pages/home");
 		expect(pagePathFor("rooms", "/zeta-pages/im")).toBe("/zeta-pages/rooms");
 		expect(pagePathFor("models", "/pages/rooms")).toBe("/pages/models");
 		expect(pagePathFor("models", "/zeta-pages/team")).toBe("/zeta-pages/models");

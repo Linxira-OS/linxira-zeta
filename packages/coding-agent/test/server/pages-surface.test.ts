@@ -25,13 +25,15 @@ describe("resolvePagesSurfacePath", () => {
 	});
 
 	test("keeps the existing entries and asset mounts", () => {
+		expect(resolvePagesSurfacePath("/pages/home/")).toBe("/home");
+		expect(resolvePagesSurfacePath("/home")).toBe("/home");
 		expect(resolvePagesSurfacePath("/pages/team/")).toBe("/team");
 		expect(resolvePagesSurfacePath("/pages/rooms/")).toBe("/rooms");
 		expect(resolvePagesSurfacePath("/pages/im/")).toBe("/im");
 		expect(resolvePagesSurfacePath("/pages/models/")).toBe("/models");
 		expect(resolvePagesSurfacePath("/pages/assets/app.js")).toBe("/assets/app.js");
 		expect(resolvePagesSurfacePath("/zeta-pages/assets/app.js")).toBe("/assets/app.js");
-		expect(resolvePagesSurfacePath("/")).toBe("/team");
+		expect(resolvePagesSurfacePath("/")).toBe("/home");
 		expect(resolvePagesSurfacePath("/settings")).toBeNull();
 	});
 });
@@ -42,6 +44,7 @@ describe("classifyRequest page entries", () => {
 		expect(classifyRequest(request("/board"), true, true)).toEqual({ type: "pages-static" });
 		expect(classifyRequest(request("/zeta-pages/board"), true, true)).toEqual({ type: "pages-static" });
 		expect(classifyRequest(request("/pages/board/"), true, false)).toEqual({ type: "unavailable" });
+		expect(classifyRequest(request("/home"), true, true)).toEqual({ type: "pages-static" });
 		expect(classifyRequest(request("/team"), true, true)).toEqual({ type: "pages-static" });
 		expect(classifyRequest(request("/"), true, true)).toEqual({ type: "pages-static" });
 		expect(classifyRequest(request("/settings"), true, true)).toEqual({ type: "unavailable" });
@@ -49,16 +52,18 @@ describe("classifyRequest page entries", () => {
 });
 
 describe("serve identity and the pages command", () => {
-	test("advertises the board page URL", () => {
+	test("advertises the home and board page URLs", () => {
 		registerServeInstanceUrls({
 			webUrl: "http://127.0.0.1:43143",
 			statsUrl: "http://127.0.0.1:43147",
 			gatewayUrl: "http://127.0.0.1:43143",
 		});
+		expect(serveIdentity().pages?.home).toBe("http://127.0.0.1:43143/pages/home/");
 		expect(serveIdentity().pages?.board).toBe("http://127.0.0.1:43143/pages/board/");
 	});
 
 	test("PAGE_NAMES carries board and the command resolves advertised and fallback URLs", () => {
+		expect(PAGE_NAMES).toContain("home");
 		expect(PAGE_NAMES).toContain("board");
 		const identity = {
 			app: "zeta",

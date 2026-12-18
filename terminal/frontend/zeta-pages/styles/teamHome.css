@@ -1,0 +1,463 @@
+/* ============================================================
+   Team Home — HTML chat-app face of the active Team.
+   Left contacts/groups, center conversation + composer, right
+   live status. Classic light/dark surfaces derived from tokens.css;
+   per-agent colours come from teamColors.ts via inline light/dark vars.
+   The later honeycomb/blueprint big-screen target builds on this shell.
+   ============================================================ */
+
+.team-home {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-14);
+  height: calc(100dvh - 112px);
+  min-height: 520px;
+}
+
+.team-home-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-16);
+  flex-wrap: wrap;
+}
+
+.team-home-title {
+  margin: 0;
+  font-size: var(--fs-18);
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+}
+
+.team-home-team-label {
+  color: var(--text-3);
+  font-weight: var(--fw-regular);
+}
+
+.team-home-subtitle {
+  margin: var(--sp-4) 0 0;
+  max-width: 78ch;
+  color: var(--text-3);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+}
+
+.team-home-head-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-10);
+}
+
+.team-home-summary {
+  font-variant-numeric: tabular-nums;
+}
+
+.team-home-columns {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr) minmax(220px, 280px);
+  gap: var(--sp-12);
+}
+
+.team-home-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-8);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(15, 18, 25, 0.05);
+}
+
+:root[data-theme="dark"] .team-home-panel {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.team-home-panel-head,
+.team-home-chat-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  padding: var(--sp-10) var(--sp-12);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-size: var(--fs-12);
+}
+
+.team-home-chat-head {
+  align-items: flex-start;
+}
+
+.team-home-chat-title {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.team-home-chat-title strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.team-home-view-count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.team-home-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--sp-8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+}
+
+.team-home-group-title {
+  margin: var(--sp-8) 0 var(--sp-2);
+  padding: 0 var(--sp-4);
+  color: var(--text-3);
+  font-size: var(--fs-11);
+  font-weight: var(--fw-medium);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.team-home-group-title:first-child {
+  margin-top: 0;
+}
+
+.team-home-group-title .count {
+  margin-left: var(--sp-4);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.team-home-running-count {
+  margin-left: var(--sp-8);
+  color: var(--green, var(--accent));
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.team-home-list,
+.team-home-status-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.team-home-contact,
+.team-home-status-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  padding: var(--sp-6) var(--sp-8);
+  border: 1px solid transparent;
+  border-radius: var(--r-6);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+.team-home-contact:hover,
+.team-home-status-row:hover {
+  background: var(--surface-hover);
+}
+
+.team-home-contact.active,
+.team-home-status-row.active {
+  border-color: var(--accent-border);
+  background: var(--accent-softer);
+}
+
+.team-home-contact:focus-visible,
+.team-home-status-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.team-home-hash {
+  flex: none;
+  width: 14px;
+  text-align: center;
+  color: var(--tint-blue, var(--accent));
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  font-weight: var(--fw-semibold);
+}
+
+.team-home-contact-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.team-home-contact-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-12);
+  font-weight: var(--fw-medium);
+}
+
+.team-home-contact-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-size: var(--fs-11);
+}
+
+.team-home-contact-meta {
+  flex: none;
+  max-width: 84px;
+  color: var(--text-3);
+  font-size: var(--fs-11);
+  font-variant-numeric: tabular-nums;
+}
+
+.team-home-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Per-agent identity: inline --team-home-agent-light/dark from teamColors.ts. */
+.team-home-agent-scope {
+  --team-home-agent: var(--team-home-agent-light, var(--accent));
+}
+
+:root[data-theme="dark"] .team-home-agent-scope {
+  --team-home-agent: var(--team-home-agent-dark, var(--accent));
+}
+
+.team-home-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--team-home-agent);
+}
+
+.team-home-dot.status-running {
+  box-shadow: 0 0 0 3px var(--accent-softer);
+}
+
+.team-home-dot.status-offline {
+  background: transparent;
+  border: 1px dashed var(--text-faint);
+}
+
+.team-home-dot.status-aborted {
+  background: var(--red, #dc2626);
+}
+
+.team-home-conversation {
+  min-width: 0;
+}
+
+.team-home-messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--sp-12);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-8);
+  background: var(--bg);
+}
+
+.team-home-bubble {
+  max-width: min(86%, 720px);
+  align-self: flex-start;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--team-home-agent);
+  border-radius: var(--r-8);
+  background: var(--surface);
+  padding: var(--sp-8) var(--sp-10);
+}
+
+.team-home-bubble.role-user {
+  align-self: flex-end;
+  border-left: 1px solid var(--border);
+  border-right: 3px solid var(--team-home-agent);
+  background: var(--surface-hover);
+}
+
+.team-home-bubble.is-tool {
+  background: transparent;
+  border-style: dashed;
+}
+
+.team-home-bubble-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  margin-bottom: var(--sp-4);
+}
+
+.team-home-bubble-meta time {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.team-home-bubble-sender {
+  color: var(--team-home-agent);
+  font-size: var(--fs-12);
+  font-weight: var(--fw-semibold);
+}
+
+.team-home-bubble p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-12);
+  line-height: 1.55;
+}
+
+.team-home-tool {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.team-home-composer {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-8);
+  padding: var(--sp-10) var(--sp-12);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.team-home-conversation .team-room-composer {
+  margin-top: 0;
+  padding: var(--sp-10) var(--sp-12);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.team-home-input {
+  width: 100%;
+  min-height: 52px;
+  resize: vertical;
+  padding: var(--sp-8) var(--sp-10);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-6);
+  background: var(--input);
+  color: var(--text);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+}
+
+.team-home-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.team-home-composer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+}
+
+.team-home-composer-note {
+  color: var(--text-3);
+  font-size: var(--fs-11);
+  line-height: 1.4;
+}
+
+.team-home-empty-note {
+  margin: 0;
+  padding: var(--sp-10);
+  color: var(--text-3);
+  font-size: var(--fs-12);
+  text-align: center;
+}
+
+.team-home-error {
+  margin: var(--sp-8) var(--sp-12) 0;
+  padding: var(--sp-6) var(--sp-8);
+  border: 1px solid var(--red-border, var(--border-strong));
+  border-radius: var(--r-6);
+  background: var(--red-soft, var(--surface-hover));
+  color: var(--red, #dc2626);
+  font-size: var(--fs-12);
+}
+
+.team-home-status-section + .team-home-status-section {
+  padding-top: var(--sp-8);
+  border-top: 1px solid var(--border);
+}
+
+.team-home-facts {
+  display: grid;
+  grid-template-columns: minmax(76px, 0.7fr) minmax(0, 1.3fr);
+  gap: var(--sp-4) var(--sp-8);
+  margin: 0;
+  padding: 0 var(--sp-4);
+  font-size: var(--fs-11);
+}
+
+.team-home-facts dt {
+  color: var(--text-3);
+}
+
+.team-home-facts dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1120px) {
+  .team-home {
+    height: auto;
+    min-height: 0;
+  }
+
+  .team-home-columns {
+    grid-template-columns: minmax(200px, 250px) minmax(0, 1fr);
+  }
+
+  .team-home-status {
+    grid-column: 1 / -1;
+    max-height: 340px;
+  }
+
+  .team-home-conversation {
+    min-height: 460px;
+  }
+}
+
+@media (max-width: 760px) {
+  .team-home-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .team-home-conversation {
+    min-height: 420px;
+  }
+
+  .team-home-panel {
+    max-height: 420px;
+  }
+}

@@ -291,3 +291,43 @@ export async function loadImChatTranscript(
 		controls: parseControls(payload.context),
 	};
 }
+/**
+ * `GET /api/agent/:parent/subagents/:agent/transcript` → one worker's
+ * canonical child transcript. Entries are the gateway's RPC transcript shape
+ * (`session` + `message` rows); only real messages become bubbles.
+ */
+export async function loadSubagentChatTranscript(
+	parentSessionId: SessionId,
+	agentId: string,
+	fetcher: GatewayFetch = defaultGatewayFetch,
+): Promise<ImChatTranscript> {
+	const payload = await gatewayJson(
+		fetcher,
+		`/api/agent/${encodeURIComponent(String(parentSessionId))}/subagents/${encodeURIComponent(agentId)}/transcript`,
+	);
+	if (!isRecord(payload) || !Array.isArray(payload.entries)) {
+		throw new Error("Subagent transcript response is malformed");
+	}
+	const bubbles: ImChatBubble[] = [];
+	for (const [index, entry] of payload.entries.entries()) {
+		if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message)) continue;
+		const message = entry.message;
+		const role = messageRole(message.role);
+		if (role === undefined) continue;
+		const body = messageBody(message.content);
+		if (body.text === "" && body.toolName === undefined) continue;
+		const entryId = optionalString(entry, "id") ?? `subagent-${index}`;
+		const metadata = parseMessageMetadata(entry.metadata);
+		const createdAt = messageTime(entry.timestamp) ?? messageTime(message.timestamp);
+		bubbles.push({
+			itemId: entryId,
+			role,
+			text: body.text,
+			...(body.toolName === undefined ? {} : { toolName: body.toolName }),
+			...(createdAt === undefined ? {} : { createdAt }),
+			...(metadata.origin === undefined ? {} : { origin: metadata.origin }),
+			...(metadata.replyToMessageId === undefined ? {} : { replyToMessageId: metadata.replyToMessageId }),
+		});
+	}
+	return { bubbles, controls: [] };
+}

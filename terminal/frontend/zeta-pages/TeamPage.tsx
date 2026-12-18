@@ -149,7 +149,7 @@ function NodeCard({
   );
 }
 
-function TeamRoomComposer({
+export function TeamRoomComposer({
   client,
   room,
   members,
