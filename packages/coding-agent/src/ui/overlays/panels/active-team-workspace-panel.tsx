@@ -28,8 +28,11 @@ import type {
 	ActiveTeamHubModel,
 	ActiveTeamRepoRow,
 } from "../../../modes/view-model/overlays/active-team-hub";
+import { teamAgentColorToken } from "../../../modes/view-model/overlays/team-agent-colors";
 import type { TspSpan } from "@linxiraos/pi-wire";
+import { VerticalScrollbar } from "../../components/vertical-scrollbar";
 import { ActionButton, feedField } from "./common";
+import "../../styles/panels/active-team-workspace";
 
 export interface ActiveTeamWorkspacePanelProps {
 	readonly model: ActiveTeamHubModel;
@@ -100,10 +103,10 @@ export function activeTeamWorkspaceKey(model: ActiveTeamHubModel, key: KeyEvent,
 			model.moveSelection(-1);
 			return true;
 		case "pageUp":
-			model.scrollBy(-5);
+			model.scrollBy(5);
 			return true;
 		case "pageDown":
-			model.scrollBy(5);
+			model.scrollBy(-5);
 			return true;
 		case "enter":
 			void model.activate();
@@ -166,14 +169,22 @@ function timeOf(sentAt: string): string {
  * keep the accent tone. The same node tree is painted by the TUI and sent to
  * Tern as the `zeta.team.workspace.message` TSP card.
  */
-function messageBubble(event: ActiveTeamEventRow): JSXNode {
+function messageBubble(event: ActiveTeamEventRow, ownerId: string | undefined): JSXNode {
 	const fromUser = event.senderId === "user";
+	const sentAt = timeOf(event.sentAt);
 	return (
 		<card
 			key={`event:${event.seq}`}
 			role="zeta.team.workspace.message"
 			tone={fromUser ? "user" : "accent"}
-			head={`${event.senderName} · ${timeOf(event.sentAt)}`}
+			head={`${event.senderName} · ${sentAt}`}
+			term={{
+				senderId: event.senderId,
+				senderName: event.senderName,
+				sentAt,
+				ownerId,
+				colorToken: teamAgentColorToken(event.senderId, ownerId),
+			}}
 		>
 			<text key="body" spans={[{ t: event.body || "—" }]} wrap="word" />
 		</card>
@@ -260,15 +271,16 @@ function roomView(model: ActiveTeamHubModel, rows: number): JSXNode {
 			</col>
 		);
 	}
-	// Each bubble is a card (top border, body, bottom border); bound the
-	// timeline by what the centre pane can actually show.
 	const visibleCount = Math.max(1, Math.floor(rows / 3));
-	const visible = room.events.slice(
-		Math.max(0, room.events.length - visibleCount - model.scroll),
-		Math.max(0, room.events.length - model.scroll),
-	);
+	model.setTimelineWindow(room.events.length, visibleCount);
+	const scroll = model.scroll;
+	const end = Math.max(0, room.events.length - scroll);
+	const start = Math.max(0, end - visibleCount);
+	const visible = room.events.slice(start, end);
+	const overflow = room.events.length > visibleCount;
+	const ownerId = model.snapshot?.ownerId;
 	return (
-		<col key="room" role="zeta.team.workspace.center" gap="xs">
+		<col key="room" role="zeta.team.workspace.timeline" term={{ model }} gap="xs">
 			<row gap="sm" align="center">
 				<text spans={[{ s: "strong accent", t: `#${room.name}` }]} />
 				<text spans={[{ s: "dim", t: `${room.members.length} · #${room.lastSeq}` }]} />
@@ -289,9 +301,21 @@ function roomView(model: ActiveTeamHubModel, rows: number): JSXNode {
 			{visible.length === 0 ? (
 				<text spans={[{ s: "muted", t: M.teamHubNoEvents }]} />
 			) : (
-				<col key="events" gap="xs">
-					{visible.map(event => messageBubble(event))}
-				</col>
+				<row key="history" gap="sm" grow={1}>
+					<col key="events" gap="xs" grow={1}>
+						{visible.map(event => messageBubble(event, ownerId))}
+					</col>
+					{overflow ? (
+						<VerticalScrollbar
+							total={room.events.length}
+							visible={visibleCount}
+							offset={start}
+							height={Math.max(1, visibleCount * 3)}
+							role="zeta.team.workspace.timeline-scrollbar"
+							onJump={offset => model.jumpTimelineOffset(offset)}
+						/>
+					) : null}
+				</row>
 			)}
 		</col>
 	);
@@ -445,27 +469,61 @@ function workspaceContent(props: ActiveTeamWorkspacePanelProps, slots: { compose
 				<text role="zeta.team.workspace.repos-error" spans={[{ s: "error", t: model.reposError }]} wrap="word" />
 			) : null}
 			<row key="columns" grow={1} gap="md" min={{ h: 0 }}>
-				<col key="sidebar" basis={SIDEBAR_WIDTH} min={{ w: 22 }} role="zeta.team.workspace.sidebar">
-					<list
-						key="entries"
-						role="zeta.team.workspace.list"
-						selected={model.selectedId}
-						empty={model.loading ? M.teamHubLoading : M.teamHubNoRooms}
-						onSelect={id => model.select(id)}
-						onActivate={id => {
-							model.select(id);
-							void model.activate();
-						}}
-					>
-						{model.entries.map(entry => (
-							<item
-								key={entry.id}
-								label={entryLabel(entry)}
-								detail={entry.annotation}
-								disabled={entry.kind === "label"}
-							/>
-						))}
-					</list>
+				<col
+					key="sidebar"
+					basis={SIDEBAR_WIDTH}
+					min={{ w: 22 }}
+					role="zeta.team.workspace.sidebar"
+					term={{ model }}
+				>
+					{(() => {
+						const entries = model.entries;
+						const listVisible = Math.max(1, Math.min(Math.max(1, entries.length), rows - 2));
+						const selectedIndex = Math.max(
+							0,
+							entries.findIndex(entry => entry.id === model.selectedId),
+						);
+						const maxStart = Math.max(0, entries.length - listVisible);
+						const start = Math.min(maxStart, Math.max(0, selectedIndex - Math.floor(listVisible / 2)));
+						const visibleEntries = entries.slice(start, start + listVisible);
+						const overflow = entries.length > listVisible;
+						return (
+							<row key="sidebar-body" grow={1} gap="xs" min={{ h: 0 }}>
+								<col key="sidebar-list" grow={1}>
+									<list
+										key="entries"
+										role="zeta.team.workspace.list"
+										selected={model.selectedId}
+										empty={model.loading ? M.teamHubLoading : M.teamHubNoRooms}
+										onSelect={id => model.select(id)}
+										onActivate={id => {
+											model.select(id);
+											void model.activate();
+										}}
+									>
+										{visibleEntries.map(entry => (
+											<item
+												key={entry.id}
+												label={entryLabel(entry)}
+												detail={entry.annotation}
+												disabled={entry.kind === "label"}
+											/>
+										))}
+									</list>
+								</col>
+								{overflow ? (
+									<VerticalScrollbar
+										total={entries.length}
+										visible={listVisible}
+										offset={start}
+										height={Math.max(1, visibleEntries.length)}
+										role="zeta.team.workspace.list-scrollbar"
+										onScroll={delta => model.moveSelection(delta > 0 ? 3 : -3)}
+									/>
+								) : null}
+							</row>
+						);
+					})()}
 				</col>
 				<col key="center" basis={40} grow={1} min={{ w: 0 }} gap="xs" role="zeta.team.workspace.main">
 					{selected ? agentView(selected) : selectedRepo ? repoView(selectedRepo) : roomView(model, rows)}

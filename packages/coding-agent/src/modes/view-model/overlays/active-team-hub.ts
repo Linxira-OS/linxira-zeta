@@ -360,6 +360,7 @@ export class ActiveTeamHubModel {
 	#query = "";
 	#bodyFocused = false;
 	#scroll = 0;
+	#scrollMax = 0;
 	#drafts = new Map<string, string>();
 	/** Caret of each room's draft, a UTF-16 offset into the draft text. */
 	#draftCursors = new Map<string, number>();
@@ -420,7 +421,7 @@ export class ActiveTeamHubModel {
 		return this.#bodyFocused;
 	}
 	get scroll(): number {
-		return this.#scroll;
+		return Math.min(this.#scroll, this.#scrollMax);
 	}
 	get loading(): boolean {
 		return this.#loading;
@@ -592,7 +593,7 @@ export class ActiveTeamHubModel {
 	/** Move the selection, or scroll the timeline while the body pane is focused. */
 	moveSelection(delta: number): void {
 		if (this.#bodyFocused) {
-			this.#scroll = Math.max(0, this.#scroll - delta);
+			this.#scroll = Math.max(0, Math.min(this.#scrollMax, this.#scroll - delta));
 			this.#requestRender();
 		} else {
 			const next = moveActiveTeamSelection(this.#entries, this.#selected, delta);
@@ -620,7 +621,20 @@ export class ActiveTeamHubModel {
 	}
 
 	scrollBy(delta: number): void {
-		this.#scroll = Math.max(0, this.#scroll + delta);
+		this.#scroll = Math.max(0, Math.min(this.#scrollMax, this.#scroll + delta));
+		this.#requestRender();
+	}
+
+	/** Record the visible timeline window so scroll offsets clamp to real overflow. */
+	setTimelineWindow(total: number, visible: number): void {
+		this.#scrollMax = Math.max(0, total - Math.max(1, Math.floor(visible)));
+		if (this.#scroll > this.#scrollMax) this.#scroll = this.#scrollMax;
+	}
+
+	/** Jump to a scrollbar offset measured from the top of the timeline. */
+	jumpTimelineOffset(offsetFromTop: number): void {
+		const top = Math.max(0, Math.min(this.#scrollMax, offsetFromTop));
+		this.#scroll = this.#scrollMax - top;
 		this.#requestRender();
 	}
 
