@@ -14,8 +14,7 @@ After each completed step: immediately update `todo`.
 If `todo` fails: fix payload; retry before continuing.
 {{/has}}
 {{#has tools "tracking_update"}}
-When a todo phase becomes fully completed: call `tracking_update` with
-`op: "sync_todo"` (no phase payload; it derives from the todo list).
+As execution starts and after each completed phase: call `tracking_update` to keep tracking's temporal ledger current — `log_action` for what finished in the Past, and `update_status` with `now` and immediate `next` steps. Todo remains the long-term checklist.
 {{/has}}
 </instruction>
 

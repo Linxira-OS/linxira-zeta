@@ -95,8 +95,11 @@ compaction 条目**。旧窗口的原始消息仍在 entries 里，因此 memory
 
 Tracking **没有固定轮次提醒**，也没有后台模型。
 
-- todo 某个 phase 完全完成 → 一次 `tracking-phase-nudge`，要求 `tracking_update`
-  的 `sync_todo`。
+- 用户中途插入要求（steer/follow-up）且 tracking 开启、`tracking_update` 可用 →
+  一次隐藏 `tracking-continuity` 提醒，注入当前 Now / Next / Recent Past 快照，
+  要求把新指令当作修订而不是覆盖，保留未完成的旧 Now/Next。
+- todo 某个 phase 完全完成 → 一次 `tracking-phase-nudge`，要求 `log_action`
+  记录过去并 `update_status` 更新 `now`/`next`；长期清单仍留在 todo。
 - 计划批准 → 镜像 plan。
 - 其他时候靠工具提示词，要求模型在里程碑/决策/blocker 变化时主动调用。
 - `tracking_update` 绑定会话 cwd，只能写当前仓库的 `.zeta/tracking/`。
@@ -196,7 +199,7 @@ sharpshooter:
   # 与 taste 重叠，建议关
 ```
 
-Tracking 不需要频次配置；保持 phase 完成 nudge。
+Tracking 不需要固定频次配置；保持用户修订时的 continuity 提醒与 phase 完成 nudge。
 
 ## 9. 推荐档位
 

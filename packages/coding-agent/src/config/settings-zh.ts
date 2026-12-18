@@ -1549,7 +1549,7 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	},
 	"tracking.enabled": {
 		label: "项目追踪文档",
-		description: "启用 tracking_update 工具，让 agent 维护项目追踪文档（默认关闭）",
+		description: "启用 tracking_update 工具，维护当下/将要/过去的时间线追踪与项目文档（默认关闭）",
 	},
 	"channels.enabled": {
 		label: "IM 渠道工具",

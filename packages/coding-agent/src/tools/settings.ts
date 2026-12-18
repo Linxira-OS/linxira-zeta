@@ -1437,7 +1437,7 @@ export const cfgTrackingEnabled = register({
 		tab: "tools",
 		group: "Available Tools",
 		label: "Project Tracking",
-		description: "Enable the tracking_update tool so the agent maintains project tracking documents",
+		description: "Enable tracking_update for the live Now/Next/Past timeline and project tracking documents",
 	},
 });
 

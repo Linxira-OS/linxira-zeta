@@ -136,6 +136,8 @@ function parseStatus(text: string): { value: TrackingStatusValue | null; error: 
 			blockers: stringArray(record.blockers),
 			decisions: stringArray(record.decisions),
 			lastUpdated: String(record.lastUpdated ?? ""),
+			...(typeof record.now === "string" && record.now !== "" ? { now: record.now } : {}),
+			...(Array.isArray(record.next) ? { next: record.next.map(String) } : {}),
 			...(typeof record.stage === "string" && record.stage !== "" ? { stage: record.stage } : {}),
 			...(phases && phases.length > 0 ? { phases } : {}),
 			...(typeof record.lastSessionId === "string" || record.lastSessionId === null

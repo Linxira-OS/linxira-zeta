@@ -23,7 +23,7 @@ import type { CompactionEntry } from "../session/session-entries";
 import { replaceFileAtomically } from "../utils/atomic-file";
 import { cfgTrackingEnabled } from "./settings";
 import { ToolError } from "./tool-errors";
-import { appendTrackingActionRow } from "./tracking-actions-log";
+import { appendTrackingActionRow, readTrackingActionRows } from "./tracking-actions-log";
 
 // =============================================================================
 // Types
@@ -43,12 +43,24 @@ export interface TrackingStatus {
 	blockers: string[];
 	decisions: string[];
 	lastUpdated: string;
-	/** Current todo phase name (set via sync_todo). */
+	/** Present: what is active right now, including live user amendments. */
+	now?: string;
+	/** Future: immediate next steps (not the long-term todo checklist). */
+	next?: string[];
+	/** Current todo phase name (legacy sync_todo mirror). */
 	stage?: string;
-	/** Ordered todo-phase mirror (set via sync_todo). */
+	/** Ordered todo-phase mirror (legacy sync_todo mirror). */
 	phases?: TrackingPhase[];
 	/** Session that last wrote tracking state. */
 	lastSessionId?: string | null;
+}
+
+/** Compact temporal view injected into the model after a mid-run user amendment. */
+export interface TrackingTemporalSnapshot {
+	now: string;
+	next: string[];
+	/** Newest action-log lines, formatted for a human/model; oldest first. */
+	past: string[];
 }
 
 export interface TrackingAction {
@@ -72,8 +84,14 @@ const trackingSchema = type({
 		"tracking operation to perform",
 	),
 	"content?": type("string").describe("content to write (markdown for update_index)"),
-	"phase?": type("string").describe("project phase name (for update_status)"),
-	"progress?": type("string").describe("progress description (for update_status)"),
+	"phase?": type("string").describe("durable project phase label (for update_status)"),
+	"progress?": type("string").describe("durable progress summary (for update_status)"),
+	"now?": type("string").describe(
+		"present: what is being done right now and active user requirements (for update_status)",
+	),
+	"next?": type("string")
+		.array()
+		.describe("future: immediate next steps, not the long-term todo checklist (for update_status)"),
 	"blockers?": type("string").array().describe("blocker items (for update_status)"),
 	"decisions?": type("string").array().describe("decision items (for update_status)"),
 	"action?": type("string").describe("action description (for log_action)"),
@@ -199,6 +217,50 @@ function trackingLockPath(dir: string): string {
 	return path.join(dir, ".lock");
 }
 
+/**
+ * Read the live temporal window (Now / Next / Recent Past) from the project
+ * tracking documents. Never writes; missing or malformed inputs degrade to
+ * empty values so a mid-run reminder cannot fail the turn.
+ */
+export async function readTrackingTemporalSnapshot(cwd: string): Promise<TrackingTemporalSnapshot> {
+	const dir = getProjectTrackingDir(cwd);
+	let raw: unknown;
+	try {
+		raw = await Bun.file(path.join(dir, STATUS_FILE)).json();
+	} catch {
+		raw = undefined;
+	}
+	const status: Partial<TrackingStatus> =
+		raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Partial<TrackingStatus>) : {};
+	const now = typeof status.now === "string" ? status.now : typeof status.progress === "string" ? status.progress : "";
+	const next = Array.isArray(status.next)
+		? status.next.filter((item): item is string => typeof item === "string")
+		: [];
+
+	const past: string[] = [];
+	try {
+		const rows = await readTrackingActionRows(dir);
+		for (const line of rows.slice(-3)) {
+			try {
+				const parsed = JSON.parse(line) as Partial<TrackingAction>;
+				if (!parsed || typeof parsed.action !== "string") continue;
+				const stamp = typeof parsed.timestamp === "string" ? parsed.timestamp : "";
+				const detail = typeof parsed.detail === "string" && parsed.detail ? ` · ${parsed.detail}` : "";
+				past.push(`${stamp}${stamp ? " " : ""}${parsed.action}${detail}`.trim());
+			} catch {
+				// Ignore one malformed log line; the snapshot still reflects readable rows.
+			}
+		}
+	} catch {
+		// Missing/unreadable log is an empty past window, not an error.
+	}
+	return {
+		now: now.trim(),
+		next: next.map(item => item.trim()).filter(Boolean),
+		past,
+	};
+}
+
 /** Stage `value` as JSON beside `filePath`, then publish it in one rename. */
 async function writeJsonFileAtomically(filePath: string, value: unknown): Promise<void> {
 	const tempPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
@@ -310,6 +372,8 @@ async function handleUpdateStatus(cwd: string, params: TrackingSchema, sessionId
 		current => {
 			if (params.phase) current.phase = params.phase;
 			if (params.progress) current.progress = params.progress;
+			if (params.now !== undefined) current.now = params.now;
+			if (params.next !== undefined) current.next = params.next;
 			if (params.blockers) current.blockers = params.blockers;
 			if (params.decisions) {
 				current.decisions = [...new Set([...current.decisions, ...params.decisions])];
@@ -319,7 +383,7 @@ async function handleUpdateStatus(cwd: string, params: TrackingSchema, sessionId
 	);
 	await updateTrackingIndex(cwd);
 
-	return `Status updated: phase="${status.phase}", progress="${status.progress}", blockers=[${status.blockers.join(", ")}]`;
+	return `Status updated: now="${status.now ?? ""}", next=[${(status.next ?? []).join(", ")}], phase="${status.phase}", progress="${status.progress}", blockers=[${status.blockers.join(", ")}]`;
 }
 
 /** Mirrors todo phases into status.json and logs a phase_complete action when

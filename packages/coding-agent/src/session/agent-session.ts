@@ -73,7 +73,7 @@ export interface TeamModeEntryOptions {
 import { resolvePlanModelTransition } from "../plan-mode/model-transition";
 import { type ApprovalGrantStore, getApprovalGrants } from "../tools/approval-cache";
 import type { MCPEvalNamespaceCatalog } from "../mcp/eval-namespaces";
-import { TrackingRecorder } from "../tools/tracking";
+import { readTrackingTemporalSnapshot, type TrackingTemporalSnapshot, TrackingRecorder } from "../tools/tracking";
 import { completionRecord, journalCompletion } from "./model-usage-journal";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -95,6 +95,7 @@ import {
 	type AgentToolContext,
 	type AgentToolResult,
 	type AgentTurnEndContext,
+	type AsideBoundary,
 	type AsideMessage,
 	type BeforeToolCallContext,
 	type BeforeToolCallResult,
@@ -307,6 +308,7 @@ import sessionStopBlockedPrompt from "../prompts/system/session-stop-blocked.md"
 import sideChannelNoToolsReminder from "../prompts/system/side-channel-no-tools.md" with { type: "text" };
 import titleCardPrompt from "../prompts/system/title-card.md" with { type: "text" };
 import titleForkPrompt from "../prompts/system/title-fork.md" with { type: "text" };
+import trackingContinuityPrompt from "../prompts/system/tracking-continuity.md" with { type: "text" };
 import skillfulNoticePrompt from "../prompts/system/skillful-notice.md" with { type: "text" };
 import vibeModeActivePrompt from "../prompts/system/vibe-mode-active.md" with { type: "text" };
 import teamModeActivePrompt from "../prompts/team/team-mode-active.md" with { type: "text" };
@@ -1619,6 +1621,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#queuedMessageDrainScheduled = false;
 	/** A single model-only notebook reminder queued for the current prompt generation. */
 	#experimentalContextNotesReminder: { prompt: string; generation: number } | undefined;
+	/** A user amendment queued mid-run that should re-read tracking's Now/Next/Past. */
+	#trackingSteeringPending = false;
+	#trackingFollowUpPending = false;
 	#planModeState: PlanModeState | undefined;
 	#vibeModeState: VibeModeState | undefined;
 	readonly #strategyMode = new StrategyMode();
@@ -4083,7 +4088,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					}));
 				}
 			}
-			return thunks;
+			const trackingPending = this.#takeTrackingContinuityBoundary(boundary);
+			if (!trackingPending) return thunks;
+			return this.#appendTrackingContinuityAside(thunks);
 		});
 		this.getToolCommandEntries = config.getToolCommandEntries ?? (() => this.#tools.getToolCommandEntries());
 		this.getXdevToolEntries = config.getXdevToolEntries ?? (() => []);
@@ -13260,9 +13267,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (mode === "followUp" && this.#holdPagesFollowUp(group)) return group;
 		this.#allowQueuedMessageDrainRetry();
 		if (mode === "followUp") {
+			if (this.#shouldNoteTrackingInterjection(attribution)) this.#trackingFollowUpPending = true;
 			for (const message of group) this.agent.followUp(message);
 			return group;
 		}
+		if (this.#shouldNoteTrackingInterjection(attribution)) this.#trackingSteeringPending = true;
 		for (const message of group) this.agent.steer(message);
 		// Wake any listener parked on steering arrival (the ACP permission
 		// gate): the message is on the queue now, so its wait ends even
@@ -13272,6 +13281,57 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// enqueued in the same window without firing the signal.
 		this.#fireSteeringArrival(group);
 		return group;
+	}
+
+	/** Whether a queued user message is a mid-run amendment that should re-read tracking. */
+	#shouldNoteTrackingInterjection(attribution: MessageAttribution): boolean {
+		return (
+			this.isStreaming &&
+			attribution === "user" &&
+			cfgTrackingEnabled.get(this.settings) === true &&
+			this.getActiveToolNames().includes("tracking_update")
+		);
+	}
+
+	/** Consume the pending continuity cue eligible at this boundary (steer: any, follow-up: stop). */
+	#takeTrackingContinuityBoundary(boundary: AsideBoundary): boolean {
+		const steering = this.#trackingSteeringPending;
+		if (steering) this.#trackingSteeringPending = false;
+		let followUp = false;
+		if (boundary === "stop" && this.#trackingFollowUpPending) {
+			this.#trackingFollowUpPending = false;
+			followUp = true;
+		}
+		return steering || followUp;
+	}
+
+	/** Add one hidden Now/Next/Past snapshot so a mid-run amendment cannot displace earlier work. */
+	async #appendTrackingContinuityAside(thunks: AsideMessage[]): Promise<AsideMessage[]> {
+		if (this.#isDisposed || cfgTrackingEnabled.get(this.settings) !== true) return thunks;
+		if (!this.getActiveToolNames().includes("tracking_update")) return thunks;
+		let snapshot: TrackingTemporalSnapshot;
+		try {
+			snapshot = await readTrackingTemporalSnapshot(this.sessionManager.getCwd());
+		} catch {
+			return thunks;
+		}
+		const clip = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
+		const now = snapshot.now ? clip(snapshot.now, 1200) : "(not recorded yet)";
+		const next =
+			snapshot.next.length > 0
+				? snapshot.next.map((item, index) => `${index + 1}. ${clip(item, 300)}`).join("\n")
+				: "(none)";
+		const past = snapshot.past.length > 0 ? snapshot.past.map(item => `- ${clip(item, 300)}`).join("\n") : "(none)";
+		const message: AgentMessage = {
+			role: "custom",
+			customType: "tracking-continuity",
+			content: prompt.render(trackingContinuityPrompt, { now, next, past }),
+			display: false,
+			attribution: "agent",
+			timestamp: Date.now(),
+		};
+		thunks.push(message);
+		return thunks;
 	}
 
 	/** Queue text follow-ups without yielding, as {@link followUp} queues them without images. */
@@ -15500,6 +15560,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			// admitted submission unwinds now instead of at the recall timeout (#12668).
 			this.#promptSetupAbortController?.abort(options?.reason);
 			this.#scheduledHiddenNextTurnGeneration = undefined;
+			this.#trackingSteeringPending = false;
+			this.#trackingFollowUpPending = false;
 			// Abort the handoff first so generic compaction cancellation cannot replace
 			// the harness reason with an unreasoned "Handoff cancelled".
 			this.abortHandoff(options?.reason ?? "Handoff cancelled");

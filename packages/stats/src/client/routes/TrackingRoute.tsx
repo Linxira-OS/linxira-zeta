@@ -32,6 +32,12 @@ function StateBadge({ state, truncated }: { state: TrackingSnapshotState; trunca
 
 function statusItems(status: TrackingStatusValue) {
 	return [
+		{ key: "now", label: t("tracking.now"), value: status.now || t("tracking.none") },
+		{
+			key: "next",
+			label: t("tracking.next"),
+			value: status.next?.length ? status.next.join("; ") : t("tracking.none"),
+		},
 		{ key: "phase", label: t("tracking.phase"), value: status.phase || t("tracking.none") },
 		{ key: "progress", label: t("tracking.progress"), value: status.progress || t("tracking.none") },
 		...(status.stage ? [{ key: "stage", label: t("tracking.stage"), value: status.stage }] : []),

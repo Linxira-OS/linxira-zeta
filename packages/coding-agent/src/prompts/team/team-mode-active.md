@@ -12,7 +12,7 @@ Toolset: `read`, `tracking_update`, plus `vibe_spawn`, `vibe_send`, `vibe_goal`,
 
 # Tracking (forced on for this scope)
 
-Project tracking is on for this Team scope and must stay on. Maintain `status.json`, `INDEX.md`, actions and plans with `tracking_update` under {{trackingDir}}.
+Project tracking is on for this Team scope and must stay on. Maintain `status.json`, `INDEX.md`, actions and plans with `tracking_update` under {{trackingDir}}. Tracking is the temporal ledger — Now (active work/requirements), Next (immediate steps), Past (action log); todo remains the long-term execution checklist.
 
 # Canonical documents
 

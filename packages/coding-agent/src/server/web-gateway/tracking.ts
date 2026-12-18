@@ -23,9 +23,13 @@ interface TrackingStatus {
 	blockers: string[];
 	decisions: string[];
 	lastUpdated: string;
-	/** Current todo phase name (Tracking v2 sync_todo). */
+	/** Present: active work and live user requirements. */
+	now?: string;
+	/** Future: immediate next steps; not the long-term todo list. */
+	next?: string[];
+	/** Current todo phase name (legacy sync_todo mirror). */
 	stage?: string;
-	/** Ordered todo-phase mirror (Tracking v2 sync_todo). */
+	/** Ordered todo-phase mirror (legacy sync_todo mirror). */
 	phases?: { name: string; status: string }[];
 	/** Session that last wrote tracking state. */
 	lastSessionId?: string | null;
@@ -91,6 +95,8 @@ function readStatus(trackingDir: string): TrackingStatus | null {
 			blockers: Array.isArray(raw.blockers) ? raw.blockers.map(String) : [],
 			decisions: Array.isArray(raw.decisions) ? raw.decisions.map(String) : [],
 			lastUpdated: String(raw.lastUpdated ?? ""),
+			...(typeof raw.now === "string" && raw.now !== "" ? { now: raw.now } : {}),
+			...(Array.isArray(raw.next) ? { next: raw.next.map(String) } : {}),
 			...(typeof raw.stage === "string" && raw.stage !== "" ? { stage: raw.stage } : {}),
 			...(phases && phases.length > 0 ? { phases } : {}),
 			...(typeof raw.lastSessionId === "string" || raw.lastSessionId === null

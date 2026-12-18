@@ -1319,9 +1319,13 @@ export interface TrackingStatusValue {
 	blockers: string[];
 	decisions: string[];
 	lastUpdated: string;
-	/** Current todo phase name (Tracking v2 sync_todo). */
+	/** Present: active work and live user requirements. */
+	now?: string;
+	/** Future: immediate next steps (not the long-term todo checklist). */
+	next?: string[];
+	/** Current todo phase name (legacy sync_todo mirror). */
 	stage?: string;
-	/** Ordered todo-phase mirror (Tracking v2 sync_todo). */
+	/** Ordered todo-phase mirror (legacy sync_todo mirror). */
 	phases?: { name: string; status: string }[];
 	/** Session that last wrote tracking state. */
 	lastSessionId?: string | null;

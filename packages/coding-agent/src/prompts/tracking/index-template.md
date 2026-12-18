@@ -20,12 +20,13 @@
 
 # Current Phase
 
-<!-- 当前阶段（todo phase 名）+ 一句现状。与 status.json 的 stage 一致。
+<!-- 当下（Now）：当前阶段（todo 阶段名）+ 一句现状。与 status.json 的 now/phase 一致。
      tracking.enabled 时批准的 plan 镜像在 plans/ 下，从这里链接。 -->
 
 # Next Steps
 
-<!-- 接下来要做什么（有序短句）。完成即划掉或移入日志。 -->
+<!-- 将要（Next）：接下来几步（有序短句，只看眼前）；与 status.json 的 next 一致。
+     完成的动作写入操作日志（actions.*.jsonl.log），那是过去（Past）。 -->
 
 # Open Questions
 

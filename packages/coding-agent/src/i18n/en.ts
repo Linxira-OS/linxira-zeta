@@ -1947,10 +1947,10 @@ export const en = {
 	cmdStrategy: "Toggle a prompt-only engineering strategy (review, qa, speed, delete-half, gremlin)",
 	cmdPlan: "Toggle plan mode (agent plans before executing)",
 	toolTrackingLabel: "Tracking Update",
-	toolTrackingSummary: "Update project tracking documents (status, index, actions, plans)",
-	cmdTracking: "Project tracking documents (tracking_update tool)",
+	toolTrackingSummary: "Update tracking Now/Next/Past documents (status, index, actions, plans)",
+	cmdTracking: "Project tracking timeline (tracking_update tool)",
 	cmdTrackingAcp: "Manage project tracking documents",
-	cmdTrackingStatus: "Show current project tracking status",
+	cmdTrackingStatus: "Show current tracking timeline status (Now/Next/Past)",
 	cmdTrackingPlan: "Show or sync tracked plans",
 	cmdTrackingLog: "Show tracked actions summary",
 	cmdTrackingIndex: "Show tracking index",
@@ -1965,16 +1965,17 @@ export const en = {
 	cmdTrackingDisabledHint:
 		"Project tracking is off. Run /tracking on to enable it, or turn on tools → Project Tracking (tracking.enabled) in /settings.",
 	cmdTrackingNoticeOn:
-		"Project tracking is on: maintain the tracking documents via tracking_update (status, index, log, plan); they survive compaction.",
+		"Project tracking is on: maintain Now/Next/Past with tracking_update (status, log, plans); they survive compaction.",
 	cmdTrackingNoticeOff:
 		"Project tracking is off: stop calling tracking_update; phase nudges no longer fire and existing documents stay on disk untouched.",
 	cmdTrackingStartFmt:
-		"Maintaining project tracking documents. After milestones, important decisions, phase completion or a cleared blocker I call tracking_update and write status (status.json), the index (INDEX.md), actions (actions.<day>.jsonl.log, rotated 5 MB × 3), todo phases (sync_todo) and plans (sessions/) under %s.\nTracking is opt-in: enable it with /tracking on, or /settings → tools → Project Tracking (tracking.enabled). Tracking holds process state (phase, progress, blockers, plan mirror); learned facts and preferences belong to memory, not tracking. Documents persist across sessions and are readable in the stats dashboard Tracking page.\n%s",
+		"Maintaining the tracking timeline: Now/Next live in status.json (update_status now/next), Past lives in the action log (log_action), and long-term work stays in the todo checklist. After milestones, decisions, user amendments, phase completion or a cleared blocker I call tracking_update to write status, actions, INDEX.md, plans and (when needed) the legacy todo mirror under %s.\nTracking is opt-in: enable it with /tracking on, or /settings → tools → Project Tracking (tracking.enabled). Tracking holds process state (Now/Next/Past, blockers, plan mirror); learned facts and preferences belong to memory, not tracking. Documents persist across sessions and are readable in the stats dashboard Tracking page.\n%s",
 	cmdTrackingStartSeededExistsFmt: "Index already exists: %s",
 	cmdTrackingStartSeededCreatedFmt:
 		"Seeded the three-reader index from the template: %s (people / agent / collaborators)",
 	cmdTrackingEmptyHint: "No tracking data. Run /tracking start to begin maintaining the project tracking documents.",
-	cmdTrackingStatusReportFmt: "Phase: %s\nProgress: %s\nBlockers: %s\nDecisions: %s\nUpdated: %s",
+	cmdTrackingStatusReportFmt:
+		"Now: %s\nNext: %s\nPast (recent): %s\nPhase: %s\nProgress: %s\nBlockers: %s\nDecisions: %s\nUpdated: %s",
 	cmdTrackingUnset: "(not set)",
 	cmdTrackingNone: "None",
 	cmdTrackingMissingStatusFmt: "Status file does not exist: %s\n%s",

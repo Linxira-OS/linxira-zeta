@@ -566,8 +566,24 @@ async function buildTrackingReport(command: ParsedSlashCommand, cwd: string): Pr
 		case "status": {
 			try {
 				const parsed = JSON.parse(await Bun.file(statusPath).text()) as TrackingStatus;
+				const lines = await readTrackingActionRows(dir);
+				const recentPast =
+					lines
+						.slice(-3)
+						.map(line => {
+							try {
+								const entry = JSON.parse(line) as { timestamp?: string; action?: string; detail?: string };
+								return `${entry.timestamp ?? "—"}  ${entry.action ?? ""}${entry.detail ? ` · ${entry.detail}` : ""}`;
+							} catch {
+								return line;
+							}
+						})
+						.join("\n") || M.cmdTrackingNone;
 				return formatMessage(
 					M.cmdTrackingStatusReportFmt,
+					parsed.now || parsed.progress || M.cmdTrackingUnset,
+					parsed.next?.length ? parsed.next.join("; ") : M.cmdTrackingNone,
+					recentPast,
 					parsed.phase || M.cmdTrackingUnset,
 					parsed.progress || M.cmdTrackingUnset,
 					parsed.blockers?.length ? parsed.blockers.join("; ") : M.cmdTrackingNone,

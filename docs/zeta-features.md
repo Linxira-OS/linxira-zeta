@@ -197,10 +197,12 @@ Details and the approval matrix are in [plan-approval.md](./plan-approval.md).
 
 ## Project tracking
 
-An opt-in, cross-session project record kept in `<project>/.zeta/tracking/`
-(`tracking.enabled`). It holds progress, todo-phase state, decisions, actions,
-compaction summaries and approved plans, written for people, agents, and
-collaborators; the Terminal tracking surface reads the same documents. See
+An opt-in, cross-session project timeline kept in `<project>/.zeta/tracking/`
+(`tracking.enabled`). It keeps Now (active work and user requirements), Next
+(immediate steps), and Past (actions, decisions), plus plans, compaction
+summaries and a legacy todo-phase mirror; written for people, agents, and
+collaborators. Todo itself remains the long-term checklist. The Terminal
+tracking surface reads the same documents. See
 [zeta-tracking.md](./zeta-tracking.md).
 
 ## Learning layers (memory, taste, tracking)

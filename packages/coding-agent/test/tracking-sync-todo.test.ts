@@ -1,5 +1,7 @@
-import { describe, expect, it } from "bun:test";
-import { TrackingTool, todoTrackingMirror } from "../src/tools/tracking";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import * as path from "node:path";
+import { getAgentDir, setAgentDir, TempDir } from "@linxiraos/pi-utils";
+import { readTrackingTemporalSnapshot, TrackingTool, todoTrackingMirror } from "../src/tools/tracking";
 import type { ToolSession } from "../src/tools/registry";
 
 const phases = [
@@ -39,5 +41,57 @@ describe("tracking sync_todo", () => {
 		expect(result.isError).toBe(true);
 		expect(result.content[0]).toMatchObject({ type: "text" });
 		expect((result.content[0] as { text: string }).text).toContain("requires an active todo list");
+	});
+
+	describe("temporal window", () => {
+		let tempDir: TempDir;
+		let originalAgentDir: string;
+
+		beforeEach(() => {
+			tempDir = TempDir.createSync("@pi-tracking-temporal-");
+			originalAgentDir = getAgentDir();
+			setAgentDir(path.join(tempDir.path(), "agent"));
+		});
+
+		afterEach(async () => {
+			setAgentDir(originalAgentDir);
+			await tempDir.remove().catch(() => {});
+		});
+
+		it("persists now/next and reads them with recent past actions", async () => {
+			const cwd = tempDir.path();
+			const session = {
+				cwd,
+				getSessionId: () => "test-session",
+			} as unknown as ToolSession;
+			const tool = new TrackingTool(session);
+
+			const update = await tool.execute("call", {
+				op: "update_status",
+				now: "Wiring the temporal ledger",
+				next: ["Write regression tests", "Update docs"],
+			} as never);
+			expect(update.isError).not.toBe(true);
+			const logged = await tool.execute("call2", {
+				op: "log_action",
+				action: "read tracking files",
+				detail: "checked the baseline documents",
+			} as never);
+			expect(logged.isError).not.toBe(true);
+
+			const snapshot = await readTrackingTemporalSnapshot(cwd);
+			expect(snapshot.now).toBe("Wiring the temporal ledger");
+			expect(snapshot.next).toEqual(["Write regression tests", "Update docs"]);
+			expect(snapshot.past.join("\n")).toContain("read tracking files");
+			expect(snapshot.past.join("\n")).toContain("checked the baseline documents");
+
+			const parsedStatus: unknown = await Bun.file(path.join(cwd, ".zeta", "tracking", "status.json")).json();
+			if (!parsedStatus || typeof parsedStatus !== "object") throw new Error("status.json must be an object");
+			expect("now" in parsedStatus ? parsedStatus.now : undefined).toBe("Wiring the temporal ledger");
+			expect("next" in parsedStatus ? parsedStatus.next : undefined).toEqual([
+				"Write regression tests",
+				"Update docs",
+			]);
+		});
 	});
 });

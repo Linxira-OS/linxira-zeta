@@ -1,9 +1,16 @@
 # Zeta Project Tracking System (v2)
 
-A persistent, cross-session project tracking system that maintains structured
-records of project progress, todo-phase state, decisions, actions, compaction
-summaries, and approved plans. Data is stored in `<project>/.zeta/tracking/`
+A persistent, cross-session project tracking system that maintains the live
+temporal ledger **Now / Next / Past** for a project: current focus and active
+user requirements, immediate next steps, completed actions and decisions,
+plans, and compaction summaries. Data is stored in `<project>/.zeta/tracking/`
 and survives agent session resets.
+
+**Todo is long-term; tracking is temporal.** `todo` is the session's long-term
+execution checklist (what must eventually be done). Tracking records what is
+happening now, what comes next, and what already happened. Keep the two
+separate: `sync_todo` remains only as a legacy derived mirror for older views,
+not as the primary tracking timeline.
 
 The system is **opt-in**: enable it with `/settings` → tools → Project
 Tracking (`tracking.enabled`). When off, the `tracking_update` tool is not
@@ -29,9 +36,10 @@ memory by topic instead.
 ```
 <project>/.zeta/tracking/
 ├── INDEX.md             # Project overview from the fixed template (see below)
-├── status.json          # Current status snapshot (+ v2 stage/phases mirror)
+├── status.json          # status snapshot: Now/Next + phase/progress/blockers/
+│                        #   decisions + legacy stage/phases todo mirror
 ├── actions.<day>.jsonl.log[.N]
-│                        # Timestamped action log (JSONL), incl. phase_complete;
+│                        # Past: timestamped action log (JSONL), incl. phase_complete;
 │                        #   rolled at 5 MB per file, 3 files kept per day family
 ├── sessions/            # Synced plan files from agent sessions
 │   └── <plan>.md
@@ -41,13 +49,17 @@ memory by topic instead.
     └── <slug>-plan.md
 ```
 
-`status.json` and the global index are read-modify-written under an advisory
-file lease with an atomic replace, so a second session writing at the same time
-cannot drop the first one's update. The action log is bounded by size rotation
-(5 MB per file, 3 files); readers take its newest rows through a bounded tail
-read. A pre-rotation `actions.jsonl` is left on disk untouched and is no longer read
-by the agent's own log readers — the rotated family under the names above is
-the live log. The stats snapshot also includes it, for compatibility.
+`status.json` carries the temporal window (`now` string, `next` string array)
+alongside project-level `phase`/`progress`/`blockers`/`decisions`. The action
+log is the Past window. `stage`/`phases` are only a legacy `sync_todo`
+mirror. `status.json` and the global index are read-modify-written under an
+advisory file lease with an atomic replace, so a second session writing at the
+same time cannot drop the first one's update. The action log is bounded by size
+rotation (5 MB per file, 3 files); readers take its newest rows through a
+bounded tail read. A pre-rotation `actions.jsonl` is left on disk untouched and
+is no longer read by the agent's own log readers — the rotated family under the
+names above is the live log. The stats snapshot also includes it, for
+compatibility.
 
 ### INDEX.md template
 
@@ -91,11 +103,11 @@ adds or removes the tool in a running session.
 
 | Operation | Description | File |
 |---|---|---|
-| `update_status` | Update project phase, progress, blockers, decisions | `status.json` |
+| `update_status` | Merge project `phase`, `progress`, `now`, `next`, blockers, decisions | `status.json` |
 | `update_index` | Overwrite the project overview | `INDEX.md` |
-| `log_action` | Append a timestamped action entry | `actions.<day>.jsonl.log` |
+| `log_action` | Append a timestamped Past action entry | `actions.<day>.jsonl.log` |
 | `sync_plan` | Copy a plan file to the tracking directory | `sessions/` |
-| `sync_todo` (v2) | Mirror the current session todo: `stage` + ordered `phases` rows; derives everything from `todo` and refuses when no todo exists; logs `phase_complete` when the stage advances | `status.json` + `actions.<day>.jsonl.log` |
+| `sync_todo` (legacy) | Compatibility mirror of long-term todo phases: `stage` + ordered `phases` rows; derives from `todo`; logs `phase_complete` when the stage advances | `status.json` + `actions.<day>.jsonl.log` |
 
 ### Schema
 
@@ -103,8 +115,10 @@ adds or removes the tool in a running session.
 {
   op: "update_status" | "update_index" | "log_action" | "sync_plan" | "sync_todo",
   content?: string,        // markdown content (for update_index)
-  phase?: string,          // project phase (for update_status)
-  progress?: string,       // progress description (for update_status)
+  phase?: string,          // durable project phase (for update_status)
+  progress?: string,       // durable progress summary (for update_status)
+  now?: string,            // present: active work + live user requirements
+  next?: string[],         // future: immediate next steps (not the todo list)
   blockers?: string[],     // blocker items (for update_status)
   decisions?: string[],    // decision items (for update_status)
   action?: string,         // action description (for log_action)
@@ -137,19 +151,28 @@ adds or removes the tool in a running session.
   while off, nothing is written and `summaries/` is not created. A timestamp
   collision falls back to `compaction-<ts>-<entry id>.md` instead of
   overwriting, and a write failure is logged without failing the compaction.
+- **Mid-run amendment continuity**: when `tracking.enabled` is on and
+  `tracking_update` is active, a user-authored steering or follow-up message
+  queued during a run emits one hidden `tracking-continuity` reminder. It
+  carries the current Now / Next / Recent Past snapshot and instructs the
+  agent to amend rather than replace unfinished earlier work. Steering fires
+  at the next boundary; follow-up waits for the stop boundary.
 - **Phase completion nudge**: when the `todo` tool reports a phase fully
   completed, the session injects a one-shot hidden reminder telling the agent
-  to `sync_todo` before starting the next phase; the approved-plan prompt
-  carries the same instruction so make-plan → do-plan loops keep the documents
-  current without system-prompt churn (prompt-cache bytes stay stable).
+  to log what finished (`log_action`) and set the next `now`/`next` with
+  `update_status`; the approved-plan prompt carries the same instruction so
+  make-plan → do-plan loops keep the temporal documents current without
+  system-prompt churn (prompt-cache bytes stay stable).
 
 ### Usage Guidelines
 
 The agent prompt instructs the model to:
+- Keep tracking's Now / Next / Past current, especially after user
+  amendments and focus changes
 - Call `tracking_update` after significant milestones or when blockers resolve
 - Log important decisions with `log_action` for traceability
 - Sync plans with `sync_plan` for cross-session visibility
-- Call `sync_todo` when a todo phase completes (stage + phases mirror)
+- Use `sync_todo` only as a legacy compatibility mirror for long-term todo phases
 
 `/tracking start` prints the guidance and seeds `INDEX.md` from the template.
 The guidance states the boundary explicitly: tracking holds process state
@@ -167,9 +190,10 @@ The gateway serves a point-in-time read at `GET /api/tracking?cwd=<dir>` with
 `{index, status, actions, sessions, summaries, plans, updatedAt}` and an SSE
 stream at `/api/tracking/events` for change notifications. The TrackingPanel
 renders 7 sub-tabs (Overview / Status / Plans / Logs / Sessions / Summaries /
-Charts): Status shows the `status.json` fields it renders (phase, progress,
-blockers, decisions, last updated — the v2 `stage`/`phases` mirror is stored but
-not yet drawn), and Summaries lists `summaries/compaction-*.md` newest first.
+Charts): Status leads with Now / Next and then phase, progress, blockers,
+decisions, last updated, and legacy `stage`/`phases` mirror; Past actions
+appear in the action log card; Summaries lists `summaries/compaction-*.md`
+newest first.
 `updatedAt` is the newest mtime among the tracked files, not the request clock,
 so polling an unchanged project reports a stable instant. The dock tracking
 entry itself is gated on `tracking.enabled`.
