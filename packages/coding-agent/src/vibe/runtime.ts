@@ -70,10 +70,10 @@ import { ToolError } from "../tools/tool-errors";
 import type { EventBus } from "../utils/event-bus";
 import { calculateTokensPerSecond } from "../utils/token-rate";
 
-import { type VibeCli, type VibeGoalOp, type VibeGoalOutcome } from "../tools/details/vibe";
+import { type VibeBroadcastOutcome, type VibeCli, type VibeGoalOp, type VibeGoalOutcome } from "../tools/details/vibe";
 
 import { cfgTaskAgentAccountPools, cfgTaskAgentModelOverrides, cfgTaskEnableLsp } from "../task/settings";
-import { deliverPendingTeamRoomEvents, isActiveTeamScope, syncMembers } from "./team-rooms";
+import { deliverPendingTeamRoomEvents, isActiveTeamScope, post as postTeamRoom, syncMembers } from "./team-rooms";
 /**
  * CLI flavor → bundled agent type. This IS the model-tier mapping: `sonic`
  * carries `model: "@smol"` (the configured fast/low-latency role) and `task`
@@ -1456,6 +1456,40 @@ export class VibeSessionRegistry {
 			await this.syncTeamMembers(scope);
 			throw error;
 		}
+	}
+
+	/**
+	 * Send one message to every live direct worker in scope. In an active Team
+	 * scope, when no live worker accepts it directly, record one room-only
+	 * fallback event so revived workers can read it from the Team room.
+	 */
+	async broadcast(session: ToolSession, message: string): Promise<VibeBroadcastOutcome> {
+		const scope = this.ownerScope(session);
+		const text = message.trim();
+		if (!text) throw new ToolError("Message must not be empty.");
+		const records = [...this.#records.values()].filter(
+			record =>
+				matchesScope(record, scope) && record.state !== "dead" && !record.killed && !record.terminating,
+		);
+		const delivered: VibeBroadcastOutcome["delivered"] = [];
+		const failed: Array<{ id: string; error: string }> = [];
+		for (const record of records) {
+			try {
+				delivered.push(await this.send(session, { session: record.id, message: text }));
+			} catch (error) {
+				failed.push({ id: record.id, error: error instanceof Error ? error.message : String(error) });
+			}
+		}
+		let roomEventSeq: number | undefined;
+		if (delivered.length === 0 && this.#teamScopes.has(scopeKey(scope, "")) && isActiveTeamScope(scope)) {
+			const posted = await postTeamRoom(scope, scope.ownerId, text, "team");
+			roomEventSeq = posted.event.seq;
+		}
+		return {
+			delivered,
+			failed,
+			...(roomEventSeq === undefined ? {} : { roomEventSeq }),
+		};
 	}
 
 	/**

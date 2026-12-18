@@ -688,17 +688,23 @@ async function appendAndDeliver(
 		if (options.replyTo !== undefined && !rooms.log.getEvent(target.id, options.replyTo))
 			throw new RoomError("Reply target is not in this Team room");
 		const members = rooms.listMembers(target.id);
-		// Leader is member-explicit: a resolved @id/@label selects only those
-		// members; no resolved mention keeps the room fan-out. Team/mains keep
-		// their existing explicit-target and default behavior.
+		// Resolve @id/@label/@moduleRole mentions to current members for every
+		// room: a worker can address another worker directly, and a main mention
+		// targets only the main. No resolved mention keeps the room policy
+		// (Team defaults to its main; Mains/Leader fan out to peers/others).
 		let selectedTargets = options.targets;
-		if (room === "leader" && selectedTargets === undefined) {
+		if (selectedTargets === undefined) {
 			const mentioned = new Set(extractRoomMentions(text).map(value => value.toLocaleLowerCase()));
-			const matched = members.filter(
-				member =>
+			const matched = members.filter(member => {
+				if (member.memberId === senderId) return false;
+				const moduleRole =
+					typeof member.metadata?.moduleRole === "string" ? member.metadata.moduleRole.toLowerCase() : undefined;
+				return (
 					mentioned.has(member.memberId.toLocaleLowerCase()) ||
-					mentioned.has(member.displayName.toLocaleLowerCase()),
-			);
+					mentioned.has(member.displayName.toLocaleLowerCase()) ||
+					(moduleRole !== undefined && mentioned.has(moduleRole))
+				);
+			});
 			if (matched.length > 0) selectedTargets = matched.map(member => member.memberId);
 		}
 		let recipients: RoomMember[];

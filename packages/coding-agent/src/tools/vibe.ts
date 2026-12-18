@@ -17,6 +17,7 @@ import type { AgentTool, AgentToolResult, AgentToolUpdateCallback } from "@linxi
 
 import { prompt } from "@linxiraos/pi-utils";
 
+import vibeBroadcastDescription from "../prompts/tools/vibe-broadcast.md" with { type: "text" };
 import vibeGoalDescription from "../prompts/tools/vibe-goal.md" with { type: "text" };
 import vibeKillDescription from "../prompts/tools/vibe-kill.md" with { type: "text" };
 import vibeListDescription from "../prompts/tools/vibe-list.md" with { type: "text" };
@@ -35,7 +36,15 @@ import { VibeSessionRegistry } from "../vibe/runtime";
 import type { Tool, ToolSession } from "./index";
 import { ToolError } from "./tool-errors";
 
-export const VIBE_TOOL_NAMES = ["vibe_spawn", "vibe_send", "vibe_goal", "vibe_wait", "vibe_kill", "vibe_list"] as const;
+export const VIBE_TOOL_NAMES = [
+	"vibe_spawn",
+	"vibe_send",
+	"vibe_broadcast",
+	"vibe_goal",
+	"vibe_wait",
+	"vibe_kill",
+	"vibe_list",
+] as const;
 
 const vibeSpawnSchema = type({
 	cli: type("'fast' | 'good'").describe(
@@ -61,6 +70,10 @@ const vibeSpawnSchema = type({
 const vibeSendSchema = type({
 	session: type("string > 0").describe("session id from vibe_spawn / vibe_list"),
 	message: type("string > 0").describe("message for the session; steers mid-turn, else runs as its next turn"),
+});
+
+const vibeBroadcastSchema = type({
+	message: type("string > 0").describe("message for every live direct worker"),
 });
 
 const vibeGoalSchema = type({
@@ -164,6 +177,45 @@ export class VibeSpawnTool implements AgentTool<typeof vibeSpawnSchema, VibeTool
 			`Spawned ${params.cli} session \`${id}\` (turn job \`${jobId}\`). The turn result will be delivered when it finishes — keep directing other sessions meanwhile. Continue this one with vibe_send \`${id}\`.`,
 			{ op: "spawn", ...wallOf(this.session), spawned: { id, cli: params.cli, jobId } },
 		);
+	}
+}
+
+export class VibeBroadcastTool implements AgentTool<typeof vibeBroadcastSchema, VibeToolDetails> {
+	readonly name = "vibe_broadcast";
+	readonly approval = "exec" as const;
+	readonly label = "Vibe Broadcast";
+	readonly summary = "Send one message to every live direct worker";
+	readonly description: string;
+	readonly parameters = vibeBroadcastSchema;
+	readonly strict = true;
+	constructor(private readonly session: ToolSession) {
+		this.description = prompt.render(vibeBroadcastDescription);
+	}
+
+	async execute(
+		_toolCallId: string,
+		params: typeof vibeBroadcastSchema.infer,
+	): Promise<AgentToolResult<VibeToolDetails>> {
+		const outcome = await VibeSessionRegistry.global().broadcast(this.session, params.message);
+		const lines: string[] = [];
+		if (outcome.delivered.length > 0) {
+			lines.push(
+				`Broadcast delivered to ${outcome.delivered.length} worker(s): ${outcome.delivered
+					.map(item => `${item.id} (${item.mode})`)
+					.join(", ")}.`,
+			);
+		} else if (outcome.roomEventSeq === undefined) {
+			lines.push("No live direct workers to broadcast to.");
+		}
+		for (const failure of outcome.failed) lines.push(`- ${failure.id}: failed — ${failure.error}`);
+		if (outcome.roomEventSeq !== undefined) {
+			lines.push(`Recorded room-only fallback as #${outcome.roomEventSeq} in the Team room.`);
+		}
+		return textResult(lines.join("\n"), {
+			op: "broadcast",
+			...wallOf(this.session),
+			broadcast: outcome,
+		});
 	}
 }
 
@@ -384,6 +436,7 @@ export class VibeListTool implements AgentTool<typeof vibeListSchema, VibeToolDe
 const createWorkerControlTools = (session: ToolSession): Tool[] => [
 	new VibeSpawnTool(session),
 	new VibeSendTool(session),
+	new VibeBroadcastTool(session),
 	new VibeGoalTool(session),
 	new VibeWaitTool(session),
 	new VibeKillTool(session),

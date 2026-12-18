@@ -99,6 +99,8 @@ function callLabel(op: VibeOp, args: VibeArgs | undefined, cut: boolean): string
 			return `spawn ${args?.cli ?? "?"}${args?.name ? ` · ${name(args.name, NAME_MAX)}` : ""}`;
 		case "send":
 			return `send → ${args?.session ? name(args.session, NAME_MAX) : "?"}`;
+		case "broadcast":
+			return "broadcast";
 		case "wait":
 			return args?.sessions?.length
 				? `wait on ${name(args.sessions.join(", "), LIST_MAX)}`
@@ -117,7 +119,11 @@ function vibeHead(detail: string, note?: string): TspSpan[] {
 }
 
 function composerMessage(op: VibeOp, args: VibeArgs | undefined): string {
-	return op === "spawn" ? (args?.prompt ?? "") : op === "send" ? (args?.message ?? "") : "";
+	return op === "spawn"
+		? (args?.prompt ?? "")
+		: op === "send" || op === "broadcast"
+			? (args?.message ?? "")
+			: "";
 }
 
 function Composer(props: { readonly message: string }): JSXNode {
@@ -392,12 +398,14 @@ function vibePresenter(op: VibeOp): ToolPresenter<VibeArgs, VibeDetails> {
 
 export const vibeSpawnPresenter = vibePresenter("spawn");
 export const vibeSendPresenter = vibePresenter("send");
+export const vibeBroadcastPresenter = vibePresenter("broadcast");
 export const vibeWaitPresenter = vibePresenter("wait");
 export const vibeKillPresenter = vibePresenter("kill");
 export const vibeListPresenter = vibePresenter("list");
 
 registerToolPresenter("vibe_spawn", vibeSpawnPresenter);
 registerToolPresenter("vibe_send", vibeSendPresenter);
+registerToolPresenter("vibe_broadcast", vibeBroadcastPresenter);
 registerToolPresenter("vibe_wait", vibeWaitPresenter);
 registerToolPresenter("vibe_kill", vibeKillPresenter);
 registerToolPresenter("vibe_list", vibeListPresenter);

@@ -1,7 +1,7 @@
 import type { Goal } from "./goal";
 
 /** Operation represented by a worker-session tool result. */
-export type VibeOp = "spawn" | "send" | "wait" | "kill" | "list" | "goal";
+export type VibeOp = "spawn" | "send" | "broadcast" | "wait" | "kill" | "list" | "goal";
 
 /** Details payload shared by every vibe tool for TUI rendering. */
 export interface VibeToolDetails {
@@ -14,6 +14,7 @@ export interface VibeToolDetails {
 	hiddenKilled?: string[];
 	spawned?: { id: string; cli: VibeCli; jobId: string };
 	send?: VibeSendOutcome;
+	broadcast?: VibeBroadcastOutcome;
 	wait?: {
 		settled: Array<{ id: string; jobId: string; status: "completed" | "failed" | "cancelled" }>;
 		stillRunning: string[];
@@ -75,6 +76,16 @@ export interface VibeSendOutcome {
 	 */
 	mode: "turn" | "steered" | "queued";
 	jobId?: string;
+}
+
+/** One-call broadcast results: direct worker deliveries plus an optional room-only fallback. */
+export interface VibeBroadcastOutcome {
+	/** Workers that accepted the message directly. */
+	readonly delivered: readonly VibeSendOutcome[];
+	/** Live workers that could not be reached directly. */
+	readonly failed: readonly { readonly id: string; readonly error: string }[];
+	/** Team room event seq when the room-only fallback recorded the broadcast. */
+	readonly roomEventSeq?: number;
 }
 
 /** Explicit goal control on a direct first-level worker. */

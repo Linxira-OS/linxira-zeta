@@ -111,6 +111,28 @@ describe("internal Team room targets", () => {
 		expect(history(owner).lastSeq).toBe(0);
 	});
 
+	test("routes a worker @mention directly to the mentioned worker", async () => {
+		const result = await post(owner, workerA, `@${workerB} please review the patch`);
+		expect(result.deliveries.map(item => item.agentId)).toEqual([workerB]);
+		expect(result.deliveries.map(item => item.agentId)).not.toContain(mainId);
+		expect(result.event.metadata).toEqual({ targets: [workerB] });
+	});
+
+	test("routes a main mention to the main only", async () => {
+		const mainMention = await post(owner, workerA, `@${mainId} decision needed`);
+		expect(mainMention.deliveries.map(item => item.agentId)).toEqual([mainId]);
+	});
+
+	test("routes multiple mentioned workers to each in one post", async () => {
+		const both = await post(owner, mainId, `@${workerA} @${workerB} sync`);
+		expect(both.deliveries.map(item => item.agentId).sort()).toEqual([workerA, workerB].sort());
+	});
+
+	test("an unmentioned worker post still defaults to the main", async () => {
+		const result = await post(owner, workerA, "status update without mentions");
+		expect(result.deliveries.map(item => item.agentId)).toEqual([mainId]);
+	});
+
 	test("mains keeps peer policy by default", async () => {
 		syncMains(owner, [peerMain]);
 		const result = await post(owner, mainId, "peers", "mains");
