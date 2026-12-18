@@ -16,6 +16,8 @@ Repository `AGENTS.md` remains repository guidance, never the persona.
 
 `outputSchema` optionally requests a structured verdict for this first turn (same JTD/JSON-schema shape as `task`); `schemaMode` defaults to `permissive` and `strict` fails an invalid output. The verdict is validated/published at `agent://<id>/<field>` and summarized by a `<structured ... />` line in the turn result. Omit both for the normal prose result.
 
+`handoffTo` optionally names another live direct worker session (not itself) as the verifier. When this first turn settles successfully, its compact `<vibe-turn>` result — including the structured verdict and `agent://`/`history://` handles — is delivered directly to that worker as a steered or new turn; the source turn result also records `<handoff ... />`. The target is explicit and one-shot: the automatic handoff turn carries no handoff target of its own, unknown/dead/self targets are rejected before dispatch, and failed source turns still self-deliver to the director for recovery. Use it instead of waiting for the result and relaying it yourself.
+
 Returns session id immediately. On worker completion, the turn result self-delivers with compact activity counts, the worker response preview, and output/transcript artifact references (`agent://<id>` / `history://<id>`); the per-tool trace stays on the live screen, not in the delivered result. Do not wait unless blocked; direct other sessions.
 
 Session persists after turn; remembers whole conversation. Same-workstream follow-up: `vibe_send`; NEVER spawn second session.

@@ -25,7 +25,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as vcs from "@linxiraos/pi-natives/vcs";
-import { isRecord, logger, prompt, Snowflake } from "@linxiraos/pi-utils";
+import { escapeXmlAttribute, isRecord, logger, prompt, Snowflake } from "@linxiraos/pi-utils";
 import {
 	AsyncJobError,
 	type AsyncJob,
@@ -208,12 +208,21 @@ interface VibeTurnSchema {
 	readonly schemaMode: StructuredSubagentSchemaMode;
 }
 
+interface VibeHandoffOutcome {
+	readonly to: string;
+	readonly mode: VibeSendOutcome["mode"] | "failed";
+	readonly jobId?: string;
+	readonly error?: string;
+}
+
 interface VibeTurn {
 	jobId: string;
 	message: string;
 	startedAt: number;
 	/** Structured verdict contract requested for this turn, when any. */
 	schema?: VibeTurnSchema;
+	/** Explicit verifier worker that receives this turn's settled compact result, when any. */
+	handoffTo?: string;
 	/** Trace of tool calls completed during this turn, oldest first. */
 	trace: VibeTraceEntry[];
 	/** Total completed tool calls (trace may be narrower than this). */
@@ -329,6 +338,19 @@ function matchesScope(record: VibeRecord, scope: VibeOwnerScope): boolean {
 		record.parentSessionId === scope.parentSessionId &&
 		record.parentSessionFile === scope.parentSessionFile
 	);
+}
+
+/** Mark the settled turn envelope with the direct verifier delivery outcome. */
+function withHandoffResult(text: string, outcome: VibeHandoffOutcome): string {
+	const attrs = [
+		`to="${escapeXmlAttribute(outcome.to)}"`,
+		`mode="${escapeXmlAttribute(outcome.mode)}"`,
+		...(outcome.jobId === undefined ? [] : [`job="${escapeXmlAttribute(outcome.jobId)}"`]),
+		...(outcome.error === undefined ? [] : [`error="${escapeXmlAttribute(outcome.error)}"`]),
+	].join(" ");
+	const tag = `<handoff ${attrs} />`;
+	const close = text.lastIndexOf("</vibe-turn>");
+	return close >= 0 ? `${text.slice(0, close)}${tag}\n${text.slice(close)}` : `${text}\n${tag}`;
 }
 /** Merge the monitor's rolling `recentTools` window (newest first) into the per-turn trace (oldest first). */
 function mergeTrace(turn: VibeTurn, progress: AgentProgress): void {
@@ -951,6 +973,30 @@ export class VibeSessionRegistry {
 		return record;
 	}
 
+	/**
+	 * Resolve an explicit direct-worker handoff target in the same owner scope.
+	 * Unknown, self, dead, killed, suspended, or terminating targets reject before
+	 * the source turn starts; the target's later availability is rechecked when
+	 * the result is delivered.
+	 */
+	#resolveHandoffTarget(
+		scope: VibeOwnerScope,
+		sourceId: string | undefined,
+		input: string | undefined,
+	): string | undefined {
+		if (input === undefined) return undefined;
+		const targetId = input.trim();
+		if (!targetId) throw new ToolError("handoffTo must name a direct worker session id.");
+		const target = this.#record(scope, targetId);
+		if (sourceId !== undefined && target.id === sourceId) {
+			throw new ToolError(`Vibe session "${sourceId}" cannot hand off a turn to itself.`);
+		}
+		if (target.state === "dead" || target.killed || target.suspended || target.terminating) {
+			throw new ToolError(`Handoff target vibe session "${target.id}" is not available.`);
+		}
+		return target.id;
+	}
+
 	#registeredAgent(record: VibeRecord): AgentRef | undefined {
 		const ref = AgentRegistry.global().get(record.id);
 		if (ref?.kind !== "sub" || ref.parentId !== record.ownerId) return undefined;
@@ -1380,6 +1426,8 @@ export class VibeSessionRegistry {
 			/** Optional structured verdict schema for the first turn. */
 			outputSchema?: unknown;
 			schemaMode?: StructuredSubagentSchemaMode;
+			/** Optional direct verifier worker that receives this first turn's compact result. */
+			handoffTo?: string;
 		},
 	): Promise<VibeSpawnOutcome> {
 		const scope = this.ownerScope(session);
@@ -1399,12 +1447,14 @@ export class VibeSessionRegistry {
 			cwd?: string;
 			outputSchema?: unknown;
 			schemaMode?: StructuredSubagentSchemaMode;
+			handoffTo?: string;
 		},
 	): Promise<VibeSpawnOutcome> {
 		if (this.#terminatedScopes.has(scopeKey(scope, ""))) {
 			throw new ToolError("Vibe mode has exited; enter Vibe mode again before spawning a worker.");
 		}
 		const schema = resolveVibeTurnSchema(args);
+		const handoffTo = this.#resolveHandoffTarget(scope, undefined, args.handoffTo);
 		const manager = this.#manager(session);
 		const role = (args.role ?? "worker").trim().toLowerCase();
 		if (!/^[a-z][a-z0-9-]{0,31}$/.test(role)) {
@@ -1490,6 +1540,7 @@ export class VibeSessionRegistry {
 			const jobId = this.#registerTurnJob(session, manager, record, args.prompt, {
 				first: true,
 				...(schema === undefined ? {} : { schema }),
+				...(handoffTo === undefined ? {} : { handoffTo }),
 			});
 			this.#armEphemeralExpiry(session, record);
 			await this.syncTeamMembers(scope);
@@ -1559,9 +1610,25 @@ export class VibeSessionRegistry {
 			message: string;
 			outputSchema?: unknown;
 			schemaMode?: StructuredSubagentSchemaMode;
+			/** Optional direct verifier worker that receives this new turn's compact result. */
+			handoffTo?: string;
 		},
 	): Promise<VibeSendOutcome> {
 		const scope = this.ownerScope(session);
+		return this.#send(scope, session, args);
+	}
+
+	async #send(
+		scope: VibeOwnerScope,
+		session: ToolSession,
+		args: {
+			session: string;
+			message: string;
+			outputSchema?: unknown;
+			schemaMode?: StructuredSubagentSchemaMode;
+			handoffTo?: string;
+		},
+	): Promise<VibeSendOutcome> {
 		const record = this.#record(scope, args.session);
 		if (record.state === "dead" || record.terminating) {
 			throw new ToolError(`Vibe session "${record.id}" is dead. Spawn a new one with vibe_spawn.`);
@@ -1569,9 +1636,15 @@ export class VibeSessionRegistry {
 		const message = args.message.trim();
 		if (!message) throw new ToolError("Message must not be empty.");
 		const schema = resolveVibeTurnSchema(args);
+		const handoffTo = this.#resolveHandoffTarget(scope, record.id, args.handoffTo);
 		if (schema && record.turn) {
 			throw new ToolError(
 				`Vibe session "${record.id}" already has a turn in flight. outputSchema/schemaMode only apply when starting a new turn; wait for this turn to finish.`,
+			);
+		}
+		if (handoffTo && record.turn) {
+			throw new ToolError(
+				`Vibe session "${record.id}" already has a turn in flight. handoffTo only applies when starting a new turn; wait for this turn to finish.`,
 			);
 		}
 		const registered = this.#registeredAgent(record);
@@ -1599,6 +1672,7 @@ export class VibeSessionRegistry {
 		const jobId = this.#registerTurnJob(session, manager, record, message, {
 			first: false,
 			...(schema === undefined ? {} : { schema }),
+			...(handoffTo === undefined ? {} : { handoffTo }),
 		});
 		return { id: record.id, mode: "turn", jobId };
 	}
@@ -2229,7 +2303,7 @@ export class VibeSessionRegistry {
 		manager: AsyncJobManagerApi,
 		record: VibeRecord,
 		message: string,
-		options: { first: boolean; schema?: VibeTurnSchema },
+		options: { first: boolean; schema?: VibeTurnSchema; handoffTo?: string },
 	): string {
 		const turnIndex = record.turnCount + 1;
 		const turn: VibeTurn = {
@@ -2237,6 +2311,7 @@ export class VibeSessionRegistry {
 			message,
 			startedAt: Date.now(),
 			...(options.schema === undefined ? {} : { schema: options.schema }),
+			...(options.handoffTo === undefined ? {} : { handoffTo: options.handoffTo }),
 			trace: [],
 			toolCount: 0,
 		};
@@ -2502,6 +2577,25 @@ export class VibeSessionRegistry {
 			].join("\n");
 		}
 		if (failed) throw new VibeTurnError(text, result.structuredOutput);
+		if (turn.handoffTo !== undefined) {
+			try {
+				const outcome = await this.#send(record, session, {
+					session: turn.handoffTo,
+					message: `Worker turn result from \`${record.id}\` for verification:\n\n${text}`,
+				});
+				text = withHandoffResult(text, {
+					to: turn.handoffTo,
+					mode: outcome.mode,
+					...(outcome.jobId === undefined ? {} : { jobId: outcome.jobId }),
+				});
+			} catch (error) {
+				const reason = error instanceof Error ? error.message : String(error);
+				throw new VibeTurnError(
+					withHandoffResult(text, { to: turn.handoffTo, mode: "failed", error: reason }),
+					result.structuredOutput,
+				);
+			}
+		}
 		// A vibe turn job's id is never the agent id, so the delivery names the
 		// agent's handles. A follow-up turn that ends in prose writes no
 		// `<id>.md`, leaving an earlier turn's output under `agent://<id>`.

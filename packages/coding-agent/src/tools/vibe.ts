@@ -73,6 +73,9 @@ const vibeSpawnSchema = type({
 	"schemaMode?": type("'permissive' | 'strict'").describe(
 		"validation policy for outputSchema: permissive warns after retries; strict fails (default permissive)",
 	),
+	"handoffTo?": type("string > 0").describe(
+		"optional live direct verifier worker session id; when this first turn settles, its compact result is delivered there directly (one-shot, no chains)",
+	),
 });
 
 const vibeSendSchema = type({
@@ -83,6 +86,9 @@ const vibeSendSchema = type({
 	),
 	"schemaMode?": type("'permissive' | 'strict'").describe(
 		"validation policy for outputSchema: permissive warns after retries; strict fails (default permissive)",
+	),
+	"handoffTo?": type("string > 0").describe(
+		"optional live direct verifier worker session id; when this new turn settles, its compact result is delivered there directly (rejected mid-turn; one-shot, no chains)",
 	),
 });
 
@@ -188,7 +194,7 @@ export class VibeSpawnTool implements AgentTool<typeof vibeSpawnSchema, VibeTool
 			prompt: params.prompt,
 		});
 		return textResult(
-			`Spawned ${params.cli} session \`${id}\` (turn job \`${jobId}\`). The turn result will be delivered when it finishes — keep directing other sessions meanwhile. Continue this one with vibe_send \`${id}\`.`,
+			`Spawned ${params.cli} session \`${id}\` (turn job \`${jobId}\`). The turn result will be delivered when it finishes — keep directing other sessions meanwhile.${params.handoffTo ? ` Its settled result will also hand off directly to \`${params.handoffTo}\`.` : ""} Continue this one with vibe_send \`${id}\`.`,
 			{ op: "spawn", ...wallOf(this.session), spawned: { id, cli: params.cli, jobId } },
 		);
 	}
@@ -247,9 +253,13 @@ export class VibeSendTool implements AgentTool<typeof vibeSendSchema, VibeToolDe
 
 	async execute(_toolCallId: string, params: typeof vibeSendSchema.infer): Promise<AgentToolResult<VibeToolDetails>> {
 		const outcome = await VibeSessionRegistry.global().send(this.session, params);
+		const handoffNote =
+			params.handoffTo && outcome.mode === "turn"
+				? ` Its settled result will also hand off directly to \`${params.handoffTo}\`.`
+				: "";
 		const ack =
 			outcome.mode === "turn"
-				? `Started a new turn on \`${outcome.id}\` (job \`${outcome.jobId}\`). Its result will be delivered when the turn finishes.`
+				? `Started a new turn on \`${outcome.id}\` (job \`${outcome.jobId}\`). Its result will be delivered when the turn finishes.${handoffNote}`
 				: outcome.mode === "steered"
 					? `Steered \`${outcome.id}\` mid-turn — the running turn sees your message at its next step.`
 					: `\`${outcome.id}\` is mid-turn; your message is queued and runs automatically as the next turn.`;
