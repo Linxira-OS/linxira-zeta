@@ -43,39 +43,46 @@ export function projectActiveTeamHub(
 			canObserve: Boolean(ownerRef?.session || ownerRef?.sessionFile),
 		},
 	];
+	const members = new Map(rooms.team.members.map(member => [member.agentId, member]));
 	const byId = new Map(workers.map(worker => [worker.id, worker]));
-	for (const member of rooms.team.members) {
-		if (member.role !== "worker") continue;
-		const worker = byId.get(member.agentId);
-		const candidate = registry.get(member.agentId);
-		const ref =
-			candidate?.kind === "sub" &&
-			candidate.parentId === rooms.ownerScope.ownerId &&
-			worker?.sessionFile !== undefined &&
-			candidate.sessionFile === worker.sessionFile
-				? candidate
-				: undefined;
-		agents.push({
-			id: member.agentId,
-			label: ref?.displayName ?? member.label,
-			kind: "worker",
-			parentId: rooms.ownerScope.ownerId,
-			status:
-				worker?.state === "dead"
-					? "aborted"
+	// Include a live direct worker even if the room membership sync has not
+	// caught up yet; durable members still project their aborted tombstones.
+	const workerIds = new Set<string>([
+		...rooms.team.members.filter(member => member.role === "worker").map(member => member.agentId),
+		...workers.filter(worker => worker.state !== "dead").map(worker => worker.id),
+	]);
+	for (const memberId of workerIds) {
+		const member = members.get(memberId);
+		const worker = byId.get(memberId);
+		const candidate = registry.get(memberId);
+		const sameFile = worker?.sessionFile === undefined || candidate?.sessionFile === worker.sessionFile;
+		const ref = candidate?.kind === "sub" && candidate.parentId === rooms.ownerScope.ownerId && sameFile ? candidate : undefined;
+		const status: ActiveTeamAgentRow["status"] =
+			worker?.state === "dead"
+				? "aborted"
+				: worker?.state === "running" || worker?.state === "starting"
+					? "running"
 					: ref?.session
 						? ref.status
 						: ref?.status === "parked" || ref?.status === "aborted"
 							? ref.status
-							: "offline",
+							: worker?.state === "idle"
+								? "idle"
+								: "offline";
+		agents.push({
+			id: memberId,
+			label: ref?.displayName ?? member?.label ?? worker?.id ?? memberId,
+			kind: "worker",
+			parentId: rooms.ownerScope.ownerId,
+			status,
 			...(worker
 				? { createdAt: worker.createdAt, lastActivityAt: worker.lastActivityAt }
 				: ref
 					? { createdAt: ref.createdAt, lastActivityAt: ref.lastActivity }
 					: {}),
-			role: worker?.identity.role ?? member.moduleRole,
-			generation: worker?.identity.generation ?? member.generation,
-			lifecycle: worker?.identity.lifecycle ?? member.lifecycle,
+			role: worker?.identity.role ?? member?.moduleRole,
+			generation: worker?.identity.generation ?? member?.generation,
+			lifecycle: worker?.identity.lifecycle ?? member?.lifecycle,
 			...(worker?.cli ? { cli: worker.cli } : {}),
 			...(worker?.model ? { model: worker.model } : {}),
 			...(worker?.turnMessage ? { assignment: worker.turnMessage } : {}),
@@ -178,6 +185,13 @@ export function createActiveTeamHubSource(
 			: {}),
 		post: (body, room, targets) =>
 			post(source, source.ownerId, body, room, targets).then(result => ({ seq: result.event.seq })),
-		subscribe: listener => AgentRegistry.global().onChange(listener),
+		subscribe: listener => {
+			const offRegistry = AgentRegistry.global().onChange(listener);
+			const offVibe = VibeSessionRegistry.global().onChange(listener);
+			return () => {
+				offRegistry();
+				offVibe();
+			};
+		},
 	};
 }

@@ -396,6 +396,7 @@ export class VibeSessionRegistry {
 	}
 
 	readonly #records = new Map<string, VibeRecord>();
+	readonly #listeners = new Set<() => void>();
 	readonly #terminationTails = new Map<string, Promise<void>>();
 	readonly #terminatedScopes = new Set<string>();
 	readonly #teamScopes = new Set<string>();
@@ -406,6 +407,22 @@ export class VibeSessionRegistry {
 	#teardownGraceMs = VIBE_TEARDOWN_GRACE_MS;
 	#ephemeralTtlMs = VIBE_EPHEMERAL_TTL_MS;
 	readonly #roleGenerations = new Map<string, number>();
+
+	/** Subscribe to worker roster/state changes; returns the unsubscribe function. */
+	onChange(listener: () => void): () => void {
+		this.#listeners.add(listener);
+		return () => this.#listeners.delete(listener);
+	}
+
+	#notifyChanged(): void {
+		for (const listener of this.#listeners) {
+			try {
+				listener();
+			} catch {
+				// A UI subscriber must never break the runtime transition.
+			}
+		}
+	}
 
 	/** Override the teardown grace period for deterministic lifecycle tests. */
 	setTeardownGraceForTesting(timeoutMs: number): void {
@@ -1420,6 +1437,7 @@ export class VibeSessionRegistry {
 			const jobId = this.#registerTurnJob(session, manager, record, args.prompt, { first: true });
 			this.#armEphemeralExpiry(session, record);
 			await this.syncTeamMembers(scope);
+			this.#notifyChanged();
 			return { id, jobId };
 		} catch (error) {
 			this.#forgetTeamWorkerReady(scope, id);
@@ -1653,6 +1671,7 @@ export class VibeSessionRegistry {
 			this.#records.delete(scopeKey(scope, record.id));
 			if (record.turn && manager) manager.cancel(record.turn.jobId, { ownerId: record.ownerId });
 		}
+		if (teardown.length > 0) this.#notifyChanged();
 		const deadline = Date.now() + this.#teardownGraceMs;
 		const cleanup = teardown.map(entry => ({
 			...entry,
@@ -1908,6 +1927,7 @@ export class VibeSessionRegistry {
 		record.state = "dead";
 		record.lastActivityAt = Date.now();
 		record.lastActivity = reason === "completed" ? "completed" : reason === "ttl-exceeded" ? "TTL expired" : "killed";
+		this.#notifyChanged();
 		const deadline = teardownDeadline ?? Date.now() + this.#teardownGraceMs;
 		await this.#releaseTerminalTree(record, descendants, manager, deadline);
 		const releaseTask = registered ? this.#trackAgentRelease(record.id, registered, "release") : undefined;
@@ -2134,6 +2154,7 @@ export class VibeSessionRegistry {
 				record.state = "running";
 				record.turnCount = turnIndex;
 				record.lastActivityAt = Date.now();
+				this.#notifyChanged();
 				try {
 					const parent = this.#parentForRecord(record, session);
 					const turnStartedPersisted = await this.#appendLifecycleEvent(
@@ -2218,6 +2239,7 @@ export class VibeSessionRegistry {
 		record.lastActivityAt = Date.now();
 		if (record.killed || record.suspended) {
 			record.state = "dead";
+			this.#notifyChanged();
 			return;
 		}
 		if (record.terminating) return;
@@ -2227,6 +2249,7 @@ export class VibeSessionRegistry {
 		// Only an idle/parked ref with this parent's exact child file is resumable.
 		const registered = this.#registeredAgent(record);
 		record.state = registered && (registered.status === "idle" || registered.status === "parked") ? "idle" : "dead";
+		this.#notifyChanged();
 		if (record.state === "dead" && !(accepted && record.identity.lifecycle === "ephemeral")) {
 			await this.#killRecord(record, manager, parent, "unrecoverable");
 			return;

@@ -228,7 +228,9 @@ export class SessionObserverRegistry {
 						const existing = this.#sessions.get(payload.id);
 						if (existing) {
 							existing.status = status;
-							existing.activity = status === "active" ? (payload.activity ?? existing.activity) : undefined;
+							// A fresh `started` frame means the new turn is running; never
+							// carry an idle/parked activity from the previous turn into it.
+							existing.activity = status === "active" ? (payload.activity ?? "running") : undefined;
 							existing.lastUpdate = Date.now();
 							existing.index = payload.index;
 							existing.parentToolCallId = payload.parentToolCallId ?? existing.parentToolCallId;
