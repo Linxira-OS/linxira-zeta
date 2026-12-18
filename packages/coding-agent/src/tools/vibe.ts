@@ -52,6 +52,9 @@ const vibeSpawnSchema = type({
 	),
 	"lifecycle?": type("'resident' | 'ephemeral'").describe("retention policy; defaults to resident"),
 	"name?": type("string <= 48").describe("optional display-id prefix; defaults to role-generation"),
+	"cwd?": type("string > 0").describe(
+		"optional worker working directory or worktree; defaults to the director's cwd. Give concurrent writers distinct worktrees so their writer leases do not serialize.",
+	),
 	prompt: type("string > 0").describe("assignment brief; the worker starts with no other context"),
 });
 

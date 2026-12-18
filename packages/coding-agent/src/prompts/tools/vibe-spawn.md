@@ -7,6 +7,7 @@ CLI flavor by task:
 
 `prompt`: first session instruction. Worker starts with NO context beyond it; include files, constraints, acceptance criteria.
 `name`: optional session label; otherwise generated.
+`cwd`: optional worker working directory or git worktree; defaults to the director's cwd. Give concurrent writers distinct worktrees so their per-checkout writer leases run in parallel instead of serializing.
 `persona`: optional Team persona id. The persona's role, model/thinking preferences,
 skills, permissions, memory scope and scoped plugin pack are prepended to `prompt`.
 Repository `AGENTS.md` remains repository guidance, never the persona.

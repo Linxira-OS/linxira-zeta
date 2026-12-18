@@ -1311,6 +1311,8 @@ export class VibeSessionRegistry {
 			prompt: string;
 			/** Persona-selected model pattern; overrides the bundled agent default. */
 			model?: string;
+			/** Optional worker checkout; defaults to the director's cwd. */
+			cwd?: string;
 		},
 	): Promise<VibeSpawnOutcome> {
 		const scope = this.ownerScope(session);
@@ -1327,6 +1329,7 @@ export class VibeSessionRegistry {
 			name?: string;
 			prompt: string;
 			model?: string;
+			cwd?: string;
 		},
 	): Promise<VibeSpawnOutcome> {
 		if (this.#terminatedScopes.has(scopeKey(scope, ""))) {
@@ -1336,6 +1339,11 @@ export class VibeSessionRegistry {
 		const role = (args.role ?? "worker").trim().toLowerCase();
 		if (!/^[a-z][a-z0-9-]{0,31}$/.test(role)) {
 			throw new ToolError("Worker role must be a stable module slug (1-32 lowercase letters, digits, or hyphens).");
+		}
+		const workerCwd = args.cwd?.trim() ? path.resolve(session.cwd, args.cwd.trim()) : session.cwd;
+		const workerCwdStat = await fs.stat(workerCwd).catch(() => undefined);
+		if (!workerCwdStat?.isDirectory()) {
+			throw new ToolError(`Worker cwd does not exist or is not a directory: ${args.cwd ?? workerCwd}`);
 		}
 		const lifecycle = args.lifecycle ?? "resident";
 		const generation = this.#nextRoleGeneration(session, scope, role);
@@ -1365,7 +1373,7 @@ export class VibeSessionRegistry {
 			parentSessionId: scope.parentSessionId,
 			parentSessionFile,
 			childSessionFile,
-			cwd: session.cwd,
+			cwd: workerCwd,
 			identity,
 			agent,
 			modelOverride,
@@ -1992,8 +2000,10 @@ export class VibeSessionRegistry {
 		const artifactsDir = sessionArtifactsDir ?? path.join(os.tmpdir(), `zetacode-vibe-${Snowflake.next()}`);
 		await fs.mkdir(artifactsDir, { recursive: true });
 		if (!sessionArtifactsDir) registerArtifactsDir(artifactsDir);
+		const workerCwd = record.cwd ?? session.cwd;
 		const sourceSession: ToolSession = {
 			...session,
+			cwd: workerCwd,
 			getSessionFile: parent.getSessionFile,
 			getSessionId: parent.getSessionId,
 			getAgentId: parent.getAgentId,
@@ -2011,7 +2021,7 @@ export class VibeSessionRegistry {
 		// worker is restricted from its first turn, not only after a revive.
 		const agentAccountPools = validateAgentAccountPools(cfgTaskAgentAccountPools.get(session.settings));
 		return {
-			cwd: record.cwd ?? session.cwd,
+			cwd: workerCwd,
 			costGate: session.costGate,
 			agent: record.agent,
 			task: message,

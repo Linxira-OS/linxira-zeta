@@ -1,10 +1,14 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import { AsyncJobManager } from "../../src/async/job-manager";
+import { Settings } from "../../src/config/settings";
 import { AgentRegistry } from "../../src/registry/agent-registry";
+import * as executorModule from "../../src/task/executor";
+import type { ToolSession } from "../../src/tools";
 import { WriterLeaseConflictError } from "../../src/utils/repo-lock";
-import { acquireVibeWorkerWriterLease, vibeWorkerLeaseCwd } from "../../src/vibe/runtime";
+import { acquireVibeWorkerWriterLease, VibeSessionRegistry, vibeWorkerLeaseCwd } from "../../src/vibe/runtime";
 
 const previousLockDir = process.env.PI_REPO_LOCK_DIR;
 const previousWriterTimeout = process.env.PI_WRITER_LEASE_TIMEOUT_MS;
@@ -118,6 +122,76 @@ describe("vibe worker checkout isolation", () => {
 			expect(vibeWorkerLeaseCwd(repo, id, repo)).toBe(worktreeOne);
 		} finally {
 			registry.unregister(id);
+		}
+	});
+
+	it("spawns two Vibe workers in distinct worktrees and proves concurrent writer leases", async () => {
+		const manager = new AsyncJobManager({ onJobComplete: () => {} });
+		const parent = {
+			cwd: repo,
+			settings: Settings.isolated(),
+			asyncJobManager: manager,
+			getAgentId: () => "Main",
+			getSessionId: () => "vibe-worktree-parent",
+			getSessionFile: () => null,
+			getArtifactsDir: () => null,
+			taskDepth: 0,
+			enableLsp: false,
+		} as unknown as ToolSession;
+		const started: Array<{ id: string; cwd: string }> = [];
+		const bothStarted = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const spy = vi.spyOn(executorModule, "runSubprocess").mockImplementation(async options => {
+			started.push({ id: options.id, cwd: options.cwd });
+			if (started.length === 2) bothStarted.resolve();
+			await release.promise;
+			return {
+				index: options.index,
+				id: options.id,
+				agent: options.agent.name,
+				agentSource: options.agent.source,
+				task: options.task,
+				exitCode: 0,
+				output: "done",
+				stderr: "",
+				truncated: false,
+				durationMs: 1,
+				tokens: 0,
+				requests: 0,
+			};
+		});
+		const registry = VibeSessionRegistry.global();
+		const jobIds: string[] = [];
+		try {
+			const first = await registry.spawn(parent, {
+				cli: "fast",
+				role: "worker-one",
+				prompt: "write in worktree one",
+				cwd: worktreeOne,
+			});
+			const second = await registry.spawn(parent, {
+				cli: "fast",
+				role: "worker-two",
+				prompt: "write in worktree two",
+				cwd: worktreeTwo,
+			});
+			jobIds.push(first.jobId, second.jobId);
+			const secondJob = manager.getJob(second.jobId)?.promise;
+			await Promise.race([
+				bothStarted.promise,
+				...(secondJob ? [secondJob.then(() => undefined, () => undefined)] : []),
+			]);
+			expect(started).toHaveLength(2);
+			expect(started.map(item => item.cwd).sort()).toEqual([worktreeOne, worktreeTwo].sort());
+			release.resolve();
+			await Promise.all(jobIds.map(jobId => manager.getJob(jobId)?.promise));
+		} finally {
+			release.resolve();
+			await Promise.allSettled(jobIds.map(jobId => manager.getJob(jobId)?.promise));
+			spy.mockRestore();
+			await manager.dispose({ timeoutMs: 100 });
+			VibeSessionRegistry.resetGlobalForTests();
+			AgentRegistry.resetGlobalForTests();
 		}
 	});
 });
