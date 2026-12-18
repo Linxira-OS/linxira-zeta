@@ -135,7 +135,7 @@ owner scope, and an unknown role is refused unless the caller declares it with
 `newRole: true`. Assignments belong in `prompt`; naming a role after a task (`docs-fix`,
 `registry-audit`) defeats reuse and is rejected by the prompt contract.
 
-Spawn and send return immediately. Each worker-turn result self-delivers into the director conversation through the async job manager; long response text is preview-capped there, with full output available at `agent://<id>`. Running `fast` and `good` workers on independent workstreams concurrently is the normal shape.
+Spawn and send return immediately. Each worker-turn result self-delivers into the director conversation through the async job manager as a compact envelope: activity counts, a preview-capped response, and output/transcript artifact references (`agent://<id>` / `history://<id>`). The per-tool trace stays on the live worker screen and in `history://<id>` instead of being replayed into context every turn. Running `fast` and `good` workers on independent workstreams concurrently is the normal shape.
 
 Several messages queued while one worker turn cannot be steered are joined into one automatic next-turn directive. `vibe_list` omits explicitly killed workers from its live wall and reports their ids separately; `vibe_wait` can still watch an explicitly named settled worker.
 

@@ -88,7 +88,7 @@ Background response (`async.enabled=true`):
 
 Settled response (`async.enabled=false`, no job manager, every item's agent `blocking: true`, or async job body):
 
-- `content`: summary rendered from `packages/coding-agent/src/prompts/tools/task-summary.md`; output up to 11500 chars is inline whole, longer output shows a 5000-char preview and `agent://<id>` holds the full output. A sync batch concatenates the per-spawn summaries.
+- `content`: summary rendered from `packages/coding-agent/src/prompts/tools/task-summary.md`; output up to 11500 chars is inline whole, longer output shows a 5000-char preview and `agent://<id>` holds the full output. Structured results carry `<structured status="…" source="…" mode="…" payload="agent://<id>" fields="agent://<id>/<field>" />` when the output artifact exists; isolated captures and nested patches carry `<artifacts><artifact kind="patch|branch" ref="…" /></artifacts>`. Dependent items (`dependsOn`) receive this same compact envelope under `# Prerequisite results`, so a verifier task gets the conclusion and artifact handles without a main-agent relay. A sync batch concatenates the per-spawn summaries.
 - `details.results`: one `SingleResult` per spawn; `usage`, `outputPaths` populated (aggregated across spawns for a sync batch).
 
 `SingleResult` includes:

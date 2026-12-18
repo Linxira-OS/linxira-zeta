@@ -121,6 +121,46 @@ describe("formatTaskResultSummary", () => {
 		expect(summary).not.toContain("<error>");
 	});
 
+	it("points structured results at their payload and field extraction", () => {
+		const summary = formatTaskResultSummary(
+			{
+				...settledResult('{\n  "verdict": "correct"\n}'),
+				structuredOutput: {
+					source: "caller",
+					mode: "strict",
+					status: "valid",
+					data: { verdict: "correct" },
+				},
+			},
+			{ totalDurationMs: 5 },
+		);
+		expect(summary).toContain(
+			'<structured status="valid" source="caller" mode="strict" payload="agent://Scout" fields="agent://Scout/<field>" />',
+		);
+	});
+
+	it("lists isolated patch and branch artifacts for a verifier", () => {
+		const summary = formatTaskResultSummary(
+			{
+				...settledResult("done"),
+				patchPath: "/tmp/Scout.patch",
+				nestedPatchPaths: ["/tmp/Scout.nested-0-repo.patch"],
+				branchName: "zeta/task/Scout",
+			},
+			{ totalDurationMs: 5 },
+		);
+		expect(summary).toContain("<artifacts>");
+		expect(summary).toContain('<artifact kind="patch" ref="/tmp/Scout.patch" />');
+		expect(summary).toContain('<artifact kind="patch" ref="/tmp/Scout.nested-0-repo.patch" />');
+		expect(summary).toContain('<artifact kind="branch" ref="zeta/task/Scout" />');
+	});
+
+	it("omits structured and artifact elements for a plain inline result", () => {
+		const summary = formatTaskResultSummary(settledResult("done"), { totalDurationMs: 5 });
+		expect(summary).not.toContain("<structured");
+		expect(summary).not.toContain("<artifacts>");
+	});
+
 	it("keeps a subagent's output from forging a harness <system-notice> or parent <irc> block", () => {
 		// A subagent's own output is untrusted text entering the envelope
 		// (result-summary.ts), same as a peer's IRC body or a background job's

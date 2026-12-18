@@ -2340,10 +2340,6 @@ export class VibeSessionRegistry {
 				: (result.lastIntent ?? result.output),
 		);
 
-		const traceLines = turn.trace.map(entry =>
-			firstLine(`${entry.tool}${entry.args ? `(${entry.args})` : ""}`, TRACE_LINE_MAX),
-		);
-		const traceOverflow = Math.max(0, turn.toolCount - turn.trace.length);
 		let response = result.output.trim() || "(no output)";
 		let responseTruncated = false;
 		if (response.length > RESPONSE_PREVIEW_MAX) {
@@ -2352,6 +2348,11 @@ export class VibeSessionRegistry {
 			response = lastNewline > 0 ? slice.slice(0, lastNewline) : slice;
 			responseTruncated = true;
 		}
+		// The delivered turn result stays compact: activity counts, the response
+		// preview, and artifact handles. The per-tool trace lives on the live
+		// screen and in the transcript (`history://<id>`) instead of being
+		// replayed into the director's context on every turn.
+		const outputRef = result.outputPath ? `agent://${record.id}` : undefined;
 		let text: string;
 		try {
 			text = prompt
@@ -2364,10 +2365,9 @@ export class VibeSessionRegistry {
 					requests: result.requests,
 					toolCount: turn.toolCount,
 					model: result.resolvedModel ?? record.resolvedModel ?? "",
-					trace: traceLines,
-					traceOverflow: traceOverflow > 0 ? traceOverflow : undefined,
 					response,
 					responseTruncated,
+					outputRef,
 					error: failed ? (result.abortReason ?? result.error ?? result.stderr ?? "") : "",
 					alive: record.state !== "dead",
 				})
@@ -2381,11 +2381,11 @@ export class VibeSessionRegistry {
 			});
 			text = [
 				`[vibe:${record.id} cli=${record.cli} turn=${turnIndex} status=${status}]`,
-				`Activity (${turn.toolCount} tool calls, ${result.requests} requests):`,
-				...traceLines.map(line => `- ${line}`),
+				`Activity: ${turn.toolCount} tool calls, ${result.requests} requests.`,
 				"",
 				"Response:",
 				response,
+				...(outputRef ? [`Output: ${outputRef}`] : []),
 			].join("\n");
 		}
 		if (failed) throw new VibeTurnError(text);

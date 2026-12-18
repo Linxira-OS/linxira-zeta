@@ -252,6 +252,47 @@ describe("task dependency execution", () => {
 		expect(result.details?.results.map(item => item.id).sort()).toEqual(["Alpha", "Beta"]);
 	});
 
+	it("hands a verifier dependent the structured payload and artifact references", async () => {
+		mockDiscovery();
+		const contexts = new Map<string, string | undefined>();
+		vi.spyOn(executorModule, "runSubprocess").mockImplementation(async options => {
+			const id = options.id ?? "?";
+			contexts.set(id, options.context);
+			return makeResult(id, {
+				output: '{\n  "verdict": "correct"\n}',
+				outputPath: `/tmp/${id}.md`,
+				structuredOutput: {
+					source: "caller",
+					mode: "strict",
+					status: "valid",
+					data: { verdict: "correct" },
+				},
+			});
+		});
+
+		const tool = await TaskTool.create(
+			createSession({ settings: { "task.batch": true, "async.enabled": false, "task.structured": true } }),
+		);
+		await tool.execute("sync-verifier", {
+			context: "shared context",
+			tasks: [
+				{
+					name: "Implementer",
+					task: "Do A.",
+					solutionSpace: "c",
+					outputSchema: { type: "object", properties: { verdict: { type: "string" } } },
+				},
+				{ name: "Verifier", task: "Verify A.", solutionSpace: "c", dependsOn: ["Implementer"] },
+			],
+		} as TaskParams);
+
+		const verifierContext = contexts.get("Verifier") ?? "";
+		expect(verifierContext).toContain("# Prerequisite results");
+		expect(verifierContext).toContain('payload="agent://Implementer"');
+		expect(verifierContext).toContain('fields="agent://Implementer/<field>"');
+		expect(verifierContext).toContain('"verdict": "correct"');
+	});
+
 	it("fails a sync dependent without starting it when a prerequisite fails", async () => {
 		mockDiscovery();
 		const started: string[] = [];

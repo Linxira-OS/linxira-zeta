@@ -71,6 +71,20 @@ export function formatTaskResultSummary(
 	// irc instead of redoing the work. Isolated runs are parked without a
 	// reviver (their worktree is gone), so they must not read as resumable.
 	const resumable = result.aborted && !result.isolated && isResumable(AgentRegistry.global().get(result.id));
+	const structured = result.structuredOutput
+		? {
+				status: result.structuredOutput.status,
+				source: result.structuredOutput.source,
+				mode: result.structuredOutput.mode,
+				...(result.outputPath ? { payload: `agent://${result.id}`, fields: `agent://${result.id}/<field>` } : {}),
+			}
+		: undefined;
+	const artifacts: { kind: "patch" | "branch"; ref: string }[] = [];
+	if (result.patchPath) artifacts.push({ kind: "patch", ref: escapeHarnessTags(result.patchPath) });
+	for (const nested of result.nestedPatchPaths ?? []) {
+		artifacts.push({ kind: "patch", ref: escapeHarnessTags(nested) });
+	}
+	if (result.branchName) artifacts.push({ kind: "branch", ref: escapeHarnessTags(result.branchName) });
 	const render = (truncated: boolean): string =>
 		prompt.render(taskSummaryTemplate, {
 			agentName: result.agent,
@@ -90,6 +104,8 @@ export function formatTaskResultSummary(
 						charSize: formatBytes(result.outputMeta.charCount),
 					}
 				: undefined,
+			structured,
+			artifacts: artifacts.length > 0 ? artifacts : undefined,
 			mergeSummary: options.mergeSummary === undefined ? "" : escapeHarnessTags(options.mergeSummary),
 		});
 	if (result.outputPath === undefined) return render(false);

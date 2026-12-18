@@ -17,6 +17,9 @@
 {{#if modelSwitchHint}}
 <retry-hint>{{modelSwitchHint}}</retry-hint>
 {{/if}}
+{{#if structured}}
+<structured status="{{structured.status}}" source="{{structured.source}}" mode="{{structured.mode}}"{{#if structured.payload}} payload="{{structured.payload}}" fields="{{structured.fields}}"{{/if}} />
+{{/if}}
 {{#if truncated}}
 <preview full-output="agent://{{id}}">
 {{preview}}
@@ -30,5 +33,10 @@
 <merge-summary>
 {{mergeSummary}}
 </merge-summary>
+{{/if}}
+{{#if artifacts}}
+<artifacts>
+{{#each artifacts}}<artifact kind="{{kind}}" ref="{{ref}}" />
+{{/each}}</artifacts>
 {{/if}}
 </task-result>
