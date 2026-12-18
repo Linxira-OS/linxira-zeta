@@ -75,7 +75,7 @@ export const BUILTIN_OUTPUT_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		getTuiAutocompleteDescription: runtime => {
 			const stats = runtime.ctx.session.getAdvisorStats();
 			if (stats.active && stats.advisors.length > 1)
-				return M.acAdvisorOnFmt.replace("%s", `${stats.advisors.length} advisors`);
+				return M.acAdvisorOnFmt.replace("%s", M.acAdvisorCountFmt.replace("%s", String(stats.advisors.length)));
 			if (stats.active && stats.model)
 				return M.acAdvisorOnFmt.replace("%s", `${stats.model.provider}/${stats.model.id}`);
 			if (stats.configured) return M.acAdvisorConfiguredNoModel;

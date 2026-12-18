@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { setLanguage } from "../../src/i18n";
+import { Settings } from "../../src/config/settings";
+import { M, setLanguage } from "../../src/i18n";
 import {
 	buildTuiBuiltinSlashCommands,
 	BUILTIN_SLASH_COMMAND_DEFS,
@@ -58,5 +59,32 @@ describe("builtin slash descriptions", () => {
 		expect(listed.has("initzetateam")).toBe(false);
 		expect(listed.has("teamworker")).toBe(false);
 		expect(listed.has("team")).toBe(true);
+	});
+
+	it("localizes mode command descriptions and autocomplete states under zh", () => {
+		const settings = Settings.isolated({});
+		const runtime = {
+			ctx: {
+				session: { getStrategyModeState: () => ({ enabled: false, profiles: [] }) },
+				settings,
+			},
+		} as unknown as TuiSlashCommandRuntime;
+		const strategy = buildTuiBuiltinSlashCommands(runtime).find(command => command.name === "strategy")!;
+		const fast = BUILTIN_SLASH_COMMANDS_INTERNAL.find(command => command.name === "fast")!;
+		const ultrafast = BUILTIN_SLASH_COMMANDS_INTERNAL.find(command => command.name === "ultrafast")!;
+
+		setLanguage("zh");
+		expect(resolveCommandDescription(strategy.description, "strategy")).toBe(M.cmdStrategy);
+		expect(strategy.getAutocompleteDescription?.()).toBe("策略：关闭");
+		expect(resolveCommandDescription(fast.description, fast.name)).toBe(M.cmdFast);
+		expect(resolveCommandDescription(ultrafast.description, ultrafast.name)).toBe(
+			"在支持的 OpenAI 系列模型上切换 Ultrafast 服务",
+		);
+
+		setLanguage("en");
+		expect(strategy.getAutocompleteDescription?.()).toBe("Strategy: off");
+		expect(resolveCommandDescription(ultrafast.description, ultrafast.name)).toBe(
+			"Toggle Ultrafast service on supported OpenAI-family models",
+		);
 	});
 });

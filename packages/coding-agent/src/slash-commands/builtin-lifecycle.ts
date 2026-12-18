@@ -353,7 +353,7 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 	{
 		name: "delete",
 		icon: "trash",
-		description: M.cmdDrop,
+		description: () => M.cmdDrop,
 		allowArgs: true,
 		inlineHint: "yes",
 		handleTui: async (command, runtime) => {

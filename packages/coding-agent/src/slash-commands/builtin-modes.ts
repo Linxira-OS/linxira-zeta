@@ -85,8 +85,8 @@ function modeToggleTarget(arg: string, enabled: boolean): boolean | undefined {
 }
 
 /** Fast and Ultrafast toggle their own tier; the legacy `/fast ultra` always enables Ultrafast. */
-function speedToggle(name: "fast" | "ultrafast", copy: string): SlashCommandSpec {
-	const hint = `Usage: /${name} [on|off]\nCheck status with /session info.`;
+function speedToggle(name: "fast" | "ultrafast"): SlashCommandSpec {
+	const hint = M.cmdSpeedUsageFmt.replace("%s", name);
 	function toggle(args: string, session: AgentSession): string | undefined {
 		const arg = args.toLowerCase();
 		const legacyUltra = name === "fast" && arg === "ultra";
@@ -99,16 +99,16 @@ function speedToggle(name: "fast" | "ultrafast", copy: string): SlashCommandSpec
 		const applied = ultra
 			? (!enable && !ultrafastEnabled) || session.setUltrafastMode(enable)
 			: session.setFastMode(enable);
-		if (!applied) return `${label} mode is unavailable for the current model.`;
+		if (!applied) return M.cmdSpeedUnavailableFmt.replace("%s", label);
 		if (ultra && enable && !session.isUltrafastModeEnabled()) {
-			return "Ultrafast is unavailable for the current model; Fast (priority) mode is enabled instead.";
+			return M.cmdUltrafastFallbackFast;
 		}
-		return `${label} mode ${enable ? "enabled" : "disabled"}.`;
+		return (enable ? M.cmdSpeedEnabledFmt : M.cmdSpeedDisabledFmt).replace("%s", label);
 	}
 	return {
 		name,
 		icon: name === "ultrafast" ? "rocket" : "fast",
-		description: () => copy,
+		description: () => (name === "ultrafast" ? M.cmdUltrafast : M.cmdFast),
 		allowArgs: true,
 		handle: async (command, runtime) => {
 			const message = toggle(command.args, runtime.session);
@@ -125,9 +125,6 @@ function speedToggle(name: "fast" | "ultrafast", copy: string): SlashCommandSpec
 	};
 }
 
-const SLOW_UNSUPPORTED =
-	"The current model has no slow mode: /slow uses the flex tier on OpenAI/Google models and low priority on Anthropic subscriptions.";
-
 /**
  * `/slow [on|off|status]` for the active model: the `flex` service tier on
  * OpenAI/Google, subscription low priority (`providers.anthropic.slowMode`
@@ -139,27 +136,27 @@ function runSlowCommand(arg: string, session: AgentSession): string | undefined 
 	const anthropic = session.model?.provider === "anthropic";
 	if (arg === "status") {
 		const label = anthropic ? session.getAnthropicSlowModeLabel() : undefined;
-		if (!session.isSlowModeEnabled()) return label ? `Slow mode is off (${label}).` : "Slow mode is off.";
-		if (!anthropic) return "Slow mode is on (flex tier).";
-		return label ? `Slow mode is on (${label}).` : "Slow mode is on (low priority at the Claude session limit).";
+		if (!session.isSlowModeEnabled()) {
+			return label ? M.bmSlowOffLabelFmt.replace("%s", label) : M.bmSlowOff;
+		}
+		if (!anthropic) return M.bmSlowOnFlex;
+		return label ? M.bmSlowOnLabelFmt.replace("%s", label) : M.bmSlowOnLowPriority;
 	}
 	const enabled = arg === "on" || (arg !== "off" && !session.isSlowModeEnabled());
-	if (!session.setSlowMode(enabled)) return SLOW_UNSUPPORTED;
+	if (!session.setSlowMode(enabled)) return M.bmSlowUnsupported;
 	if (!session.isSlowModeEnabled()) {
-		return anthropic
-			? "Slow mode off: at your Claude usage limit, requests may get a short wrap-up allowance, then wait for the limit to reset."
-			: "Slow mode off.";
+		return anthropic ? M.bmSlowOffAllowance : M.bmSlowOff;
 	}
-	if (!anthropic) return "Slow mode on: requests use the flex tier (lower cost, higher latency).";
+	if (!anthropic) return M.bmSlowOnFlexFmt;
 	const resetsAtSec = session.getAnthropicSlowModeLane()?.activeResetsAtSec();
 	return resetsAtSec !== undefined
-		? `Slow mode on: continuing at low priority until your limit resets at ${formatSlowModeResetClock(resetsAtSec)}. Your weekly limit still applies, and responses may pause while waiting for spare capacity.`
-		: "Slow mode on: when your Claude subscription hits its session limit and Anthropic offers low priority, requests switch to it after any wrap-up allowance.";
+		? M.bmSlowOnLowPriorityUntilFmt.replace("%s", formatSlowModeResetClock(resetsAtSec))
+		: M.bmSlowOnLowPriorityFmt;
 }
 
 /** `/extended-context status` label for the premium long-context window setting. */
 function formatExtendedContextStatus(settings: Settings): string {
-	return cfgExtendedContext.get(settings) ? "on" : "off";
+	return cfgExtendedContext.get(settings) ? M.stateOn : M.stateOff;
 }
 
 /** Applies an `/extended-context` argument and returns its operator feedback. */
@@ -169,17 +166,17 @@ function applyExtendedContextCommand(settings: Settings, args: string): string |
 	if (!arg || arg === "toggle") {
 		const enabled = !current;
 		cfgExtendedContext.set(settings, enabled);
-		return `Extended context ${enabled ? "enabled" : "disabled"}.`;
+		return enabled ? M.bmExtendedContextEnabled : M.bmExtendedContextDisabled;
 	}
 	if (arg === "on") {
 		cfgExtendedContext.set(settings, true);
-		return "Extended context enabled.";
+		return M.bmExtendedContextEnabled;
 	}
 	if (arg === "off") {
 		cfgExtendedContext.set(settings, false);
-		return "Extended context disabled.";
+		return M.bmExtendedContextDisabled;
 	}
-	if (arg === "status") return `Extended context is ${formatExtendedContextStatus(settings)}.`;
+	if (arg === "status") return M.bmExtendedContextStatusFmt.replace("%s", formatExtendedContextStatus(settings));
 	return undefined;
 }
 
@@ -226,6 +223,31 @@ const AUTOCOMPLETE_DETAIL_LIMIT = 48;
 function shortDetail(value: string, limit = AUTOCOMPLETE_DETAIL_LIMIT): string {
 	const singleLine = value.replace(/\s+/g, " ").trim();
 	return singleLine.length <= limit ? singleLine : `${singleLine.slice(0, limit - 1)}…`;
+}
+
+function localizedThinkingDescription(level: (typeof CLI_THINKING_LEVELS)[number]): string {
+	switch (String(level)) {
+		case "off":
+			return M.cmdEffortOff;
+		case "minimal":
+			return M.cmdEffortMinimal;
+		case "low":
+			return M.cmdEffortLow;
+		case "medium":
+			return M.cmdEffortMedium;
+		case "high":
+			return M.cmdEffortHigh;
+		case "xhigh":
+			return M.cmdEffortXHigh;
+		case "max":
+			return M.cmdEffortMax;
+		case "auto":
+			return M.cmdEffortAuto;
+		case "inherit":
+			return M.cmdEffortInherit;
+		default:
+			return getConfiguredThinkingLevelMetadata(level).description;
+	}
 }
 
 export function formatTokenCount(value: number): string {
@@ -284,31 +306,36 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "strategy",
 		icon: "compass",
-		description: M.cmdStrategy,
+		description: () => M.cmdStrategy,
 		inlineHint: "[" + STRATEGY_PROFILES.join("|") + "|off|status|prompt on|off]",
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime => {
 			const state = runtime.ctx.session.getStrategyModeState();
 			const injection = cfgStrategyPromptInjection.get(runtime.ctx.settings);
-			return state.enabled
-				? `Strategy: ${state.profiles.join(", ")}${injection ? "" : " (prompt off)"}`
-				: "Strategy: off";
+			if (!state.enabled) return M.acStrategyOff;
+			const template = injection ? M.acStrategyOnFmt : M.acStrategyOnPromptOffFmt;
+			return template.replace("%s", state.profiles.join(", "));
 		},
 		handleTui: async (command, runtime) => {
 			const args = command.args.trim().toLowerCase();
 			if (args === "status") {
 				const state = runtime.ctx.session.getStrategyModeState();
-				runtime.ctx.showStatus(state.enabled ? `Strategy: ${state.profiles.join(", ")}` : "Strategy: off", {
-					toast: false,
-					key: "strategy-status",
-				});
+				runtime.ctx.showStatus(
+					state.enabled ? M.acStrategyOnFmt.replace("%s", state.profiles.join(", ")) : M.acStrategyOff,
+					{
+						toast: false,
+						key: "strategy-status",
+					},
+				);
 				clearSubmittedText(runtime);
 				return;
 			}
 			if (args === "prompt on" || args === "prompt off") {
 				cfgStrategyPromptInjection.set(runtime.ctx.settings, args === "prompt on");
 				if (args === "prompt off") runtime.ctx.session.clearStrategyModeContext();
-				runtime.ctx.showStatus(`Strategy prompt injection: ${args === "prompt on" ? "on" : "off"}`);
+				runtime.ctx.showStatus(
+					M.cmdStrategyPromptInjectionFmt.replace("%s", args === "prompt on" ? M.stateOn : M.stateOff),
+				);
 				clearSubmittedText(runtime);
 				return;
 			}
@@ -320,7 +347,9 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			}
 			runtime.ctx.session.setStrategyMode(parsed.profiles);
 			runtime.ctx.showStatus(
-				parsed.profiles.length > 0 ? `Strategy: ${parsed.profiles.join(", ")}` : "Strategy: off",
+				parsed.profiles.length > 0
+					? M.acStrategyOnFmt.replace("%s", parsed.profiles.join(", "))
+					: M.acStrategyOff,
 			);
 			clearSubmittedText(runtime);
 		},
@@ -332,13 +361,13 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		inlineHint: "[prompt]",
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime => {
-			if (!cfgPlanEnabled.get(runtime.ctx.settings)) return "Plan: disabled in settings";
+			if (!cfgPlanEnabled.get(runtime.ctx.settings)) return M.acPlanDisabledInSettings;
 			if (runtime.ctx.planModeEnabled) {
 				const planFile = runtime.ctx.planModePlanFilePath;
-				return `Plan: on${planFile ? ` (${path.basename(planFile)})` : ""}`;
+				return M.acPlanOnFmt.replace("%s", planFile ? ` (${path.basename(planFile)})` : "");
 			}
-			if (runtime.ctx.goalModeEnabled) return "Plan: blocked by goal mode";
-			return "Plan: off";
+			if (runtime.ctx.goalModeEnabled) return M.acPlanBlockedByGoalMode;
+			return M.acPlanOff;
 		},
 		handleTui: async (command, runtime) => {
 			await runWithDetachedDraft(command, runtime, () =>
@@ -351,7 +380,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		icon: "plan",
 		description: "Re-open the plan review for the latest plan (plan mode only)",
 		getTuiAutocompleteDescription: runtime =>
-			runtime.ctx.planModeEnabled ? "Plan review: available" : "Plan review: plan mode inactive",
+			runtime.ctx.planModeEnabled ? M.acPlanReviewAvailable : M.acPlanReviewInactive,
 		handleTui: async (_command, runtime) => {
 			await runtime.ctx.openPlanReview();
 			clearSubmittedText(runtime);
@@ -364,10 +393,10 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		inlineHint: "[prompt]",
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime => {
-			if (runtime.ctx.vibeModeEnabled) return "Vibe: on";
-			if (runtime.ctx.planModeEnabled) return "Vibe: blocked by plan mode";
-			if (runtime.ctx.goalModeEnabled) return "Vibe: blocked by goal mode";
-			return "Vibe: off";
+			if (runtime.ctx.vibeModeEnabled) return M.acVibeOn;
+			if (runtime.ctx.planModeEnabled) return M.acVibeBlockedByPlanMode;
+			if (runtime.ctx.goalModeEnabled) return M.acVibeBlockedByGoalMode;
+			return M.acVibeOff;
 		},
 		handleTui: async (command, runtime) => {
 			await runWithDetachedDraft(command, runtime, () =>
@@ -390,10 +419,14 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		inlineHint: "[objective]",
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime => {
-			if (!cfgGoalEnabled.get(runtime.ctx.settings)) return "Goal: disabled in settings";
-			if (runtime.ctx.planModeEnabled) return "Goal: blocked by plan mode";
+			if (!cfgGoalEnabled.get(runtime.ctx.settings)) return M.acGoalDisabledInSettings;
+			if (runtime.ctx.planModeEnabled) return M.acGoalBlockedByPlanMode;
 			const state = runtime.ctx.session.getGoalModeState();
-			return state ? `Goal: ${state.goal.status} (${shortDetail(state.goal.objective)})` : "Goal: off";
+			return state
+				? M.acGoalOnFmt
+						.replace("%s", state.goal.status)
+						.replace("%s", shortDetail(state.goal.objective))
+				: M.acGoalOff;
 		},
 		handleTui: async (command, runtime) => {
 			await runWithDetachedDraft(command, runtime, () =>
@@ -417,20 +450,20 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		name: "loop",
 		icon: "loop",
 		get description() {
-			return `Toggle loop mode. While enabled, the next prompt you send re-submits after every yield. Bound it with a count/duration, or gate it with \`--until '<cmd>'\` / \`--while '<cmd>'\` — the command's exit status decides whether the next iteration runs. ${formatKeyHint("escape")} suspends the ongoing loop; /loop again to disable.`;
+			return M.cmdLoop.replace("Esc", formatKeyHint("escape"));
 		},
 		inlineHint: "[count|duration] [--while|--until '<cmd>'] [prompt]",
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime => {
-			if (!runtime.ctx.loopModeEnabled) return "Loop: off";
-			if (runtime.ctx.loopModePaused) return "Loop: paused";
+			if (!runtime.ctx.loopModeEnabled) return M.acLoopOff;
+			if (runtime.ctx.loopModePaused) return M.acLoopPaused;
 			const bounds = [
 				runtime.ctx.loopLimit ? describeLoopLimitRuntime(runtime.ctx.loopLimit) : undefined,
 				runtime.ctx.loopCondition ? describeLoopCondition(runtime.ctx.loopCondition) : undefined,
 			].filter((part): part is string => part !== undefined);
-			if (bounds.length > 0) return `Loop: on (${bounds.join(", ")})`;
-			if (runtime.ctx.loopPrompt) return "Loop: on (repeating prompt)";
-			return "Loop: on (waiting for next prompt)";
+			if (bounds.length > 0) return M.acLoopOnLimitFmt.replace("%s", bounds.join(", "));
+			if (runtime.ctx.loopPrompt) return M.acLoopOnRepeating;
+			return M.acLoopOnWaiting;
 		},
 		handleTui: async (command, runtime) => {
 			const prompt = await runtime.ctx.handleLoopCommand(command.args);
@@ -461,7 +494,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		acpDescription: "Show current model selection",
 		getTuiAutocompleteDescription: runtime => {
 			const model = runtime.ctx.viewSession.model;
-			return model ? `Model: ${model.provider}/${model.id}` : "Model: none selected";
+			return model ? M.acModelFmt.replace("%s", model.provider).replace("%s", model.id) : M.acModelNone;
 		},
 		handle: async (command, runtime) => {
 			if (command.args) {
@@ -501,7 +534,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		name: "switch",
 		icon: "swap",
 		get description() {
-			return `Switch model for this session (same as ${formatKeyHint("alt+p")}); accepts fuzzy ids, provider/id, @role, :level`;
+			return M.cmdSwitchModelWithSelectors.replace("alt+p", formatKeyHint("alt+p"));
 		},
 		acpDescription: "Switch model for this session only",
 		acpInputHint: "[model]",
@@ -509,7 +542,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime => {
 			const model = runtime.ctx.viewSession.model;
-			return model ? `Model: ${model.provider}/${model.id}` : "Model: none selected";
+			return model ? M.acModelFmt.replace("%s", model.provider).replace("%s", model.id) : M.acModelNone;
 		},
 		handle: async (command, runtime) => {
 			const selector = command.args.trim();
@@ -548,8 +581,8 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			await runtime.ctx.switchSessionModel(resolved.model, resolved.thinkingLevel);
 		},
 	},
-	speedToggle("fast", "Toggle fast service (priority tier)"),
-	speedToggle("ultrafast", "Toggle Ultrafast service on supported OpenAI-family models"),
+	speedToggle("fast"),
+	speedToggle("ultrafast"),
 	{
 		name: "slow",
 		icon: "fast",
@@ -564,17 +597,17 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		],
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime =>
-			runtime.ctx.session.isSlowModeEnabled() ? "Slow mode: on" : "Slow mode: off",
+			M.acSlowFmt.replace("%s", runtime.ctx.session.isSlowModeEnabled() ? M.stateOn : M.stateOff),
 		handle: async (command, runtime) => {
 			const message = runSlowCommand(command.args.trim().toLowerCase(), runtime.session);
-			if (message === undefined) return usage("Usage: /slow [on|off|status]", runtime);
+			if (message === undefined) return usage(M.bmSlowUsage, runtime);
 			await runtime.output(message);
 			return commandConsumed();
 		},
 		handleTui: (command, runtime) => {
 			const message = runSlowCommand(command.args.trim().toLowerCase(), runtime.ctx.session);
 			refreshStatusLine(runtime.ctx);
-			runtime.ctx.showStatus(message ?? "Usage: /slow [on|off|status]");
+			runtime.ctx.showStatus(message ?? M.bmSlowUsage);
 			clearSubmittedText(runtime);
 		},
 	},
@@ -591,12 +624,15 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		],
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime =>
-			`Skill listing: ${cfgSkillful.get(runtime.ctx.session.settings) ? "on" : "off"}`,
+			M.acSkillfulFmt.replace("%s", cfgSkillful.get(runtime.ctx.session.settings) ? M.stateOn : M.stateOff),
 		handle: async (command, runtime) => {
 			const arg = command.args.trim().toLowerCase();
 			if (arg === "status") {
 				await runtime.output(
-					`Skill listing: ${cfgSkillful.get(runtime.session.settings) ? "on" : "off"} (session override; default from the skillful setting).`,
+					M.bmSkillListingFmt.replace(
+						"%s",
+						cfgSkillful.get(runtime.session.settings) ? M.stateOn : M.stateOff,
+					),
 				);
 				return commandConsumed();
 			}
@@ -607,15 +643,22 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 						: arg === "off"
 							? await runtime.session.setSkillful(false)
 							: await runtime.session.toggleSkillful();
-				await runtime.output(`Skill listing ${enabled ? "enabled" : "disabled"} for this session.`);
+				await runtime.output(
+					M.bmSkillListingToggledFmt.replace("%s", enabled ? M.stateEnabled : M.stateDisabled),
+				);
 				return commandConsumed();
 			}
-			return usage("Usage: /skillful [on|off|status]", runtime);
+			return usage(M.bmSkillfulUsage, runtime);
 		},
 		handleTui: async (command, runtime) => {
 			const arg = command.args.trim().toLowerCase();
 			if (arg === "status") {
-				runtime.ctx.showStatus(`Skill listing: ${cfgSkillful.get(runtime.ctx.session.settings) ? "on" : "off"}.`);
+				runtime.ctx.showStatus(
+					M.bmSkillListingFmt.replace(
+						"%s",
+						cfgSkillful.get(runtime.ctx.session.settings) ? M.stateOn : M.stateOff,
+					),
+				);
 				clearSubmittedText(runtime);
 				return;
 			}
@@ -626,11 +669,13 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 						: arg === "off"
 							? await runtime.ctx.session.setSkillful(false)
 							: await runtime.ctx.session.toggleSkillful();
-				runtime.ctx.showStatus(`Skill listing ${enabled ? "enabled" : "disabled"} for this session.`);
+				runtime.ctx.showStatus(
+					M.bmSkillListingToggledFmt.replace("%s", enabled ? M.stateEnabled : M.stateDisabled),
+				);
 				clearSubmittedText(runtime);
 				return;
 			}
-			runtime.ctx.showStatus("Usage: /skillful [on|off|status]");
+			runtime.ctx.showStatus(M.bmSkillfulUsage);
 			clearSubmittedText(runtime);
 		},
 	},
@@ -647,17 +692,17 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		],
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime =>
-			`Extended context: ${formatExtendedContextStatus(runtime.ctx.settings)}`,
+			M.acExtendedContextFmt.replace("%s", formatExtendedContextStatus(runtime.ctx.settings)),
 		handle: async (command, runtime) => {
 			const output = applyExtendedContextCommand(runtime.settings, command.args);
-			if (!output) return usage("Usage: /extended-context [on|off|status]", runtime);
+			if (!output) return usage(M.bmExtendedContextUsage, runtime);
 			await runtime.output(output);
 			return commandConsumed();
 		},
 		handleTui: (command, runtime) => {
 			const output = applyExtendedContextCommand(runtime.ctx.settings, command.args);
 			refreshStatusLine(runtime.ctx);
-			runtime.ctx.showStatus(output ?? "Usage: /extended-context [on|off|status]");
+			runtime.ctx.showStatus(output ?? M.bmExtendedContextUsage);
 			clearSubmittedText(runtime);
 		},
 	},
@@ -711,7 +756,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "prewalk",
 		icon: "prewalk",
-		description: "Arm, restart, or cancel a one-shot model handoff",
+		description: () => M.cmdPrewalk,
 		allowArgs: true,
 		acpDescription: "Arm, restart, or cancel prewalk",
 		acpInputHint: "[into] | restart [from] [into] | off",
@@ -721,7 +766,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				description: () => M.cmdPrewalkReturn,
 				usage: "[from] [into]",
 			},
-			{ name: "off", description: "Cancel this session's handoff without changing the active model" },
+			{ name: "off", description: () => M.cmdPrewalkOff },
 		],
 		handle: async (command, runtime) => {
 			const [verb, ...rest] = command.args.trim().split(/\s+/).filter(Boolean);
@@ -799,7 +844,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime => {
 			const count = getModelPresetNames(runtime.ctx.settings).length;
-			return count > 0 ? `Presets: ${count} saved` : "Presets: none saved";
+			return count > 0 ? M.acModelpresetSavedFmt.replace("%s", String(count)) : M.acModelpresetNone;
 		},
 		handle: async (command, runtime) => {
 			const outcome = await runPresetsCommand(command.args, runtime.settings, runtime.session);
@@ -836,7 +881,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		name: "effort",
 		icon: "gauge",
 		get description() {
-			return `Set reasoning effort (thinking level, intelligence) for this session; ${formatKeyHint("shift+tab")} cycles levels`;
+			return M.cmdEffortFmt.replace("%s", formatKeyHint("shift+tab"));
 		},
 		acpDescription: "Set or show reasoning effort (thinking level, intelligence)",
 		acpInputHint: "[level]",
@@ -844,16 +889,19 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		allowArgs: true,
 		subcommands: CLI_THINKING_LEVELS.map(level => ({
 			name: level,
-			description: getConfiguredThinkingLevelMetadata(level).description,
+			description: () => localizedThinkingDescription(level),
 		})),
 		getTuiAutocompleteDescription: runtime =>
-			`Thinking: ${runtime.ctx.viewSession.configuredThinkingLevel() ?? "model default"}`,
+			M.acThinkingFmt.replace(
+				"%s",
+				runtime.ctx.viewSession.configuredThinkingLevel() ?? M.acThinkingModelDefault,
+			),
 		handle: async (command, runtime) => {
 			const session = runtime.session;
 			if (!command.args.trim()) {
 				await runtime.output(
 					session.model?.reasoning
-						? `Thinking: ${session.configuredThinkingLevel() ?? "model default"}\nAvailable: ${session.getAvailableEffortSelectors().join(", ")}`
+						? `${M.acThinkingFmt.replace("%s", session.configuredThinkingLevel() ?? M.acThinkingModelDefault)}\nAvailable: ${session.getAvailableEffortSelectors().join(", ")}`
 						: noThinkingMessage(session),
 				);
 				return commandConsumed();
@@ -861,7 +909,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			const resolved = resolveThinkingArgument(session, command.args);
 			if ("error" in resolved) return usage(resolved.error, runtime);
 			session.setThinkingLevel(resolved.level);
-			await runtime.output(`Thinking set to ${resolved.level}.`);
+			await runtime.output(M.bmThinkingSetFmt.replace("%s", resolved.level));
 			// `setThinkingLevel` emits `thinking_level_changed`, which hosts with a
 			// session-lifetime subscription (ACP) already turn into a config push.
 			await runtime.notifyConfigChanged?.({ handledBySessionEvent: true });
@@ -883,7 +931,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			}
 			// thinking_level_changed refreshes the status line and editor border.
 			session.setThinkingLevel(resolved.level);
-			ctx.showStatus(`Thinking set to ${resolved.level}.`);
+			ctx.showStatus(M.bmThinkingSetFmt.replace("%s", resolved.level));
 		},
 	},
 ];

@@ -2374,6 +2374,48 @@ export interface Messages {
 	acPlanUltraAlreadyActive: string;
 	acPlanUltraBlockedByGoalMode: string;
 	acPlanUltraOff: string;
+	acStrategyOff: string; // "Strategy: off"
+	acStrategyOnFmt: string; // "Strategy: %s"
+	acStrategyOnPromptOffFmt: string; // "Strategy: %s (prompt off)"
+	acSlowFmt: string; // "Slow mode: %s"
+	acForceActiveFmt: string; // "Force: %s active tools"
+	acLoginWaitingFmt: string; // "Login: waiting for %s callback"
+	acLoginChooseProvider: string; // "Login: choose provider"
+	acModelpresetNone: string; // "Presets: none saved"
+	acModelpresetSavedFmt: string; // "Presets: %s saved"
+	acThinkingFmt: string; // "Thinking: %s"
+	acThinkingModelDefault: string; // "model default"
+	acAdvisorCountFmt: string; // "%s advisors"
+	acCollabHostingFmt: string; // "Collab: hosting (%s guests)"
+	acCollabReadOnlyGuest: string; // "Collab: read-only guest"
+	acCollabGuest: string; // "Collab: guest"
+	acCollabOff: string; // "Collab: off"
+	acLeaveCollabHosting: string; // "Leave collab: hosting"
+	acLeaveCollabGuest: string; // "Leave collab: guest"
+	acLeaveCollabNone: string; // "Leave collab: not in collab"
+	cmdUltrafast: string; // Toggle Ultrafast service on supported OpenAI-family models
+	cmdSpeedUsageFmt: string; // Usage: /%s [on|off]\nCheck status with /session info.
+	cmdSpeedUnavailableFmt: string; // %s mode is unavailable for the current model.
+	cmdUltrafastFallbackFast: string; // Ultrafast is unavailable for the current model; Fast (priority) mode is enabled instead.
+	cmdSpeedEnabledFmt: string; // %s mode enabled.
+	cmdSpeedDisabledFmt: string; // %s mode disabled.
+	cmdStrategyPromptInjectionFmt: string; // Strategy prompt injection: %s
+	bmExtendedContextEnabled: string; // Extended context enabled.
+	bmExtendedContextDisabled: string; // Extended context disabled.
+	bmExtendedContextStatusFmt: string; // Extended context is %s.
+	bmExtendedContextUsage: string; // Usage: /extended-context [on|off|status]
+	bmThinkingSetFmt: string; // Thinking set to %s.
+	bmSlowUsage: string; // Usage: /slow [on|off|status]
+	bmSlowUnsupported: string;
+	bmSlowOff: string;
+	bmSlowOffLabelFmt: string;
+	bmSlowOnFlex: string;
+	bmSlowOnLabelFmt: string;
+	bmSlowOnLowPriority: string;
+	bmSlowOffAllowance: string;
+	bmSlowOnFlexFmt: string;
+	bmSlowOnLowPriorityUntilFmt: string;
+	bmSlowOnLowPriorityFmt: string;
 
 	// ── state tokens for dynamic status-line templates ──────────────────────
 	stateOn: string; // "on"
