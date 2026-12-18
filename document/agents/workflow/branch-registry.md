@@ -33,80 +33,25 @@
 
 | 分支 | 类别 | 内容 | 负责人 | 建立 | 何时删 |
 |---|---|---|---|---|---|
-| `feat/session-identity-v4` | feat | ADR-0142 会话规范身份（conversationId 不可变、segmentId/identityHash）与回归测试；worktree `temp/session-identity` | SessionIdentity | 2026-12-14 | 并入 `main` 后删（删前记 SHA） |
-| `fix/b1-missing-session-image` | fix | REQ-201，增量已回收到 `main` 并核对；原始补丁 `local://b1-missing-session-image.patch`，工作树 `temp/b1-missing-session-image` | ResumeImages | 2026-12-08 | 主线提交后退役，删前记 SHA |
-| `fix/b1-yaml-comments` | fix | REQ-202，回归复现；原始补丁 `local://b1-yaml-comments-repro.patch`，工作树 `temp/b1-yaml-comments` | SettingsYaml | 2026-12-08 | ADR-0118 决定且复现回收后退役，删前记 SHA |
-| `fix/b1-yaml-roundtrip` | fix | REQ-202 按 ADR-0118 实现 YAML 注释保留，工作树 `temp/b1-yaml-roundtrip` | YamlRoundtrip | 2026-12-08 | 回收并验证后退役，删前记 SHA |
-| `fix/b1-stop-settle` | fix | REQ-203 B1 会话终止通知与 Todo 恢复，工作树 `temp/b1-stop-settle` | SessionSettle | 2026-12-08 | 回收并验证后退役，删前记 SHA |
-| `fix/zetaide-theme-flash` | fix | Stop TermIDE theme motion preview and remove the preview state; worktree `temp/zetaide-theme-flash` | agent | 2026-12-07 | 并入 `main` 后删（删前记 SHA） |
-| `fix/zeta-theme-preview` | fix | Zeta Code 主题设置/选择器取消逐项实时预览，只在确认时应用；worktree `temp/zeta-theme-preview` | agent | 2026-12-07 | 并入 `main` 后删（删前记 SHA） |
-| `research/upstream-tui-20261205` | research | OMP v19.3.0→v19.4.1/v19.4.4 TUI 变更调查与回迁候选；worktree `temp/upstream-tui-research` | agent | 2026-12-05 | 调查归档后删（删前记 SHA） |
-| `feat/tui-compaction-20261205` | feat | #338 活动分支压缩次数状态栏；worktree `temp/tui-compaction` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
-| `fix/tui-async-outcome-20261205` | fix | #339 后台任务真实状态/intent/exit code；worktree `temp/tui-async-outcome` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
-| `feat/tui-attachment-chips-20261205` | feat | #340 图片加载期间即时附件 chip；worktree `temp/tui-attachment-chips` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
-| `feat/mcp-elicitation-20261205` | feat | #341 MCP form elicitation 与 Decline/Cancel；worktree `temp/mcp-elicitation` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
-| `feat/fleet-surface-20261205` | feat | #342 fleet tray/thread/tape/wait console；worktree `temp/fleet-surface` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
-| `feat/tui-read-gallery-20261205` | feat | #343 read 图片 gallery 与文件回退；worktree `temp/tui-read-gallery` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
-| `fix/tui-resume-timings-20261205` | fix | #344 resume 后工具/思考耗时；worktree `temp/tui-resume-timings` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
-| `fix/tui-working-intent-20261205` | fix | #345 working row 保留最后工具 intent；worktree `temp/tui-working-intent` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
-| `feat/tsp-read-gallery-host-20261205` | feat | #343 TSP host `omp.reads` gallery/peek/lightbox/attachment；worktree `temp/tsp-read-gallery-host` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
-| `feat/fleet-tape-address-20261205` | feat | #342 phase 4-5 work tape + `@agent` addressing；worktree `temp/fleet-tape-address` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
-| `ci/macos-nonpublish-20261206` | ci | 恢复 macOS 非发布 CI 构建/测试 lane；worktree `temp/macos-action` | agent | 2026-12-06 | 并入 `main` 后删（删前记 SHA） |
 | `fix/win-uia-bounds-20261206` | fix | Windows UIA 有界客户端/超时语义；worktree `temp/win-uia` | agent | 2026-12-06 | 并入 `main` 后删（删前记 SHA） |
-| `feat/dreaming-core-20261205` | feat | Dreaming 设置门禁、journal、宿主侧无会话 runner；worktree `temp/dreaming-core` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
 | `feat/dreaming-naming-20261205` | feat | 伴生模式中文命名、Dreaming/凝练/演化边界与 i18n/docs；worktree `temp/dreaming-naming` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
-| `feat/dreaming-mnemopi-20261205` | feat | Mnemopi DreamStore 适配与 dream 操作执行；worktree `temp/dreaming-mnemopi` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
-| `sync/omp-release/v19.1.0` | sync | OMP `v19.1.0` 真 merge；tip `8a92b497ceaa`；已合入 `main` | main | 2026-11-23 | 已并入 `main`；保留作恢复引用，删除前记 SHA |
-| `sync/omp-release/v19.2.0` | merge | OMP `v19.2.0` 真 merge（`cc12f580c58`，父 `c1deb382dcd` + `5c5ecb16fa4`）；本地已合入 `main`（`8c6a566ad1`）；worktree `temp/sync-19.2` | main | 2026-11-25 | 远端推送待补对象；删除前记 SHA |
 | `sync/omp-release/v19.0.0` | sync | OMP v19.0.0 真 merge；worktree `temp/omp-v19.0.0`，tip `579992ddd2e`；PR #325 | main | 2026-11-19 | 用户合并/关闭后删，删前记 SHA |
-| `sync/studio-v0.2.4` | sync | Studio v0.2.4 机械差异 + 共享协议/包同步；tip `03c247259d`；Host/契约适配已完成并随 v1.5.13 发布 | main | 2026-11-21 | 已并入 `main`；保留作恢复引用，删除前记 SHA |
-| `fix/1.5.13-hotfix` | fix | 1.5.13 热修与路径治理；worktree `temp/1.5.13-hotfix`，tip `82f054e11f`；Studio v0.2.4、plan 自启门禁均已合入；v1.5.13 发布提交 `81e18b9184`（tag `v1.5.13`） | main | 2026-11-21 | 已随 v1.5.13 发布；分支保留作恢复引用，删除前记最终 SHA |
-| `chore/repo-path-governance` | chore | 仓库路径治理：ADR-0080、retired/ 边界、旧 Zetawork/web-ui 迁移；worktree `temp/repo-governance`，tip `0a6c4b6f2a7` | main | 2026-11-20 | 已并入 main；分支保留作恢复引用，删除前记 SHA |
-| `fix/room-wake-repair` | fix | 源会话房间唤醒origin与child-ready通知重试修复；隔离`temp/room-wake-repair` | RoomWakeRepair / main | 2026-11-17 | 本轮清除worktree；分支保留作恢复引用 |
 | `fix/rpc-client-repair` | fix | attach/RPC连接来源逐消息标记修复，tip `8677187f0834ff797a2069e629b4e69b999b6e5d`；窄补丁已纳入main | RpcClientRepair / main | 2026-11-17 | 本轮清除worktree；分支保留作恢复引用 |
 | `fix/saved-build-fixes` | fix | 2026-11-17 保存的 Nix/browser/release-scope 窄修复恢复；tip `9e0f70904c0284bd9bbbdf97a86ec97f4bfdfe0c`，补丁已适配主线 | SavedBuildFixes / main | 2026-11-17 | 本轮清除 worktree；分支保留作恢复引用，后续由 main 开发 |
-| `recover/original-gaps-20261117` | recover | Feishu/Robomp/工件来源门禁原始补丁恢复，基线 `c25b45e854ba41d769fd564fe1126325310407c8`，staged delta 已归档并纳入 main | OriginalGapRecovery / main | 2026-11-17 | 本轮清除 worktree；分支保留作恢复引用 |
-| `fix/studio-evaluation-producer` | fix | REQ-099 Studio v0.2.1 evaluation Host/runtime producer adaptation; isolated `temp/studio-evaluation-producer` | StudioEvaluationProducer | 2026-11-15 | 验收并入集成分支后删（删前记 SHA） |
-| `fix/studio-computer-producer` | fix | REQ-099 Studio v0.2.1 passive native computer/Host private media producer; isolated `temp/studio-computer-producer` | StudioComputerProducer | 2026-11-15 | 验收并入集成分支后删（删前记 SHA） |
 | `fix/report-automation` | fix | REQ060 roboomp 离线回放/XDG/CLI + REQ022 v18.18.3 台账纠正；worktree `temp/report-automation`（sparse） | agent | 2026-11-11 | 合入 `main` 后删（删前记 SHA） |
 | `park/session-fork-diff` | park | 会话 fork 结构差异：`forkDiff(a,b)` 按 entry id 分出 added/removed/changed 与共同祖先；含 `session fork --diff` 接线与 8 个测试。**原 `feat/superagent-runtime`**，2026-11-01 已 commit（`2e542337c1d`） | user | 2026-10-31 | 决定是否把 diff 暴露给 `session fork` 之后再动 |
 | `feat/pet-rust` | park | 桌宠 Rust crate（未提交，9 files，`main/crates/zetapet/`） | user | 2026-10-21 | P1 暂缓；保持 park，不动 |
 | `feat/pet-packaging` | park | 桌宠 npm 打包（未提交，5 files，`main/npm/pet/`） | user | 2026-10-21 | 同上 |
 | `docs/roadmap-audit` | docs | DSH 内核 + TUI/IM 两份 2026-10-31 审计（+24 行，已 commit `faea369a066`） | agent | 2026-10-31 | **等用户提交 `document/roadmap.md` 的改动后**再合（否则工作区脏，git 拒绝合并） |
-| `sync/omp-release/v18.15.0` | sync | OMP v18.15.0（`3fedf8d5326`）真 merge，基于 `feat/taste-memory`；56 处冲突按类别 resolve（Zeta 面保留、测试取上游后 `.omp→.zeta`、代码上游语义 + 重放 Zeta-only）；worktree `temp/sync-18.15` | agent | 2026-11-02 | 六阶段门禁与 CI 绿后并入 `main`，删前记 SHA |
-| `feat/session-window` | feat | 会话转写窗口：`GET /api/sessions/:id?window&limit&origin`、宿主游标带边界 entryId；worktree `temp/session-window` | agent | 2026-11-06 | 合入 `main` 后删（删前记 SHA） |
-| `chore/registry-cleanup` | chore | 退役 `feat/ship-webapp` / `feat/transcript-read` 的登记行；worktree `temp/registry-cleanup` | agent | 2026-11-06 | 下一轮清理时删并登记退役 |
-| `feat/taste-layer` | feat | P4 `taste` super-memory 层本体（`packages/coding-agent/src/{taste,tools/super-memory.ts,prompts/taste}`、设置/角色/session 接线、`docs/memory.md` + `docs/tools/super_memory.md` + `docs/models.md`、`test/taste/`）；基于 `sync/omp-release/v18.15.0` 的 `e7d7f7f5776`。worktree `temp/taste-layer` | agent | 2026-11-02 | 并入 `main` 后删（合并前记 SHA） |
-| `feat/taste-memory` | feat | P0–P2 上游 host/默认值清理 + `check-no-upstream-defaults` / `check-doc-host-parity` 两个新门禁；随后在此之上做 P4 `taste` super-memory 层（`packages/coding-agent/src/taste/`）。worktree `temp/taste-memory` | agent | 2026-11-02 | P4 落地并入 `main` 后删（合并前记 SHA） |
-| `feat/design-bridge` | feat | 工作区级 OpenDesign 桥：`.zeta/design.yml` 开关、`/design` 命令、单个 `design` 工具（托管 MCP + `od` CLI）、安装/daemon/MCP 状态检测；默认关闭，不写全局；worktree `temp/design-bridge` | agent | 2026-11-04 | 合入 `main` 后删（删前记 SHA） |
-| `fix/ui-audit-p0` | fix | `document/ui-bugfix-report.md` 的 P0/P1/P2 UI/功能修复：托盘驻留、分栏/页脚、会话删除、modal 交互与浮岛视觉；附带 Git 面板提交全部更改/推送闭环；worktree `temp/ui-audit-fixes` | agent | 2026-11-04 | 修复合入 `main` 后删（删前记 SHA） |
-| `backup/pre-studio-ui-2026-11-05` | backup | Studio 迁移前冻结快照，`c1f6c6c6a79789ed99e37c42b14f3648e00fe624`（`v1.4.10` 线）；已推 `origin` | agent | 2026-11-05 | 迁移分支通过全量验证后再删（删前记 SHA） |
 | `dev/main-v1830-wip` | dev | v18.3.0 合并 WIP（2026-09-25，已被 v18.14.2 远超） | user | 2026-09-25 | **用户决定**；技术上是死的 |
 | `port/studio-conversation` | port | Studio 会话面语义移植（`d2ab1add16f`，未并入 `main`；内容随 `feat/web-ui-studio-migration` 走） | agent | 2026-11-05 | 迁移分支合入 `main` 后删；删前记 SHA |
-| `port/studio-sidebar` | port | Studio 侧栏移植 + `port/studio-pages` 合并（`d5ef794bfd7`，未并入 `main`） | agent | 2026-11-05 | 迁移分支合入 `main` 后删；删前记 SHA |
 | `temp/release-dispatch` | temp | 临时 release dispatch 工作流实验（`89963b49b81`，未并入 `main`） | unassigned | — | 实验结束即删；删前记 SHA |
-| `feat/StaticCompression` | feat | 静态资源构建期预压缩（`.br`/`.gz` 边车）+ `Accept-Encoding` 协商；worktree `temp/StaticCompression` | agent | 2026-11-06 | 合入 `main` 后删（删前记 SHA） |
-| `feat/PluginRegistry` | feat | Studio 插件列表改为真实 Zeta 插件注册表 + 启停写对文件 + `ui.panels` 清单；worktree `temp/PluginRegistry` | agent | 2026-11-06 | 合入 `main` 后删（删前记 SHA） |
-| `feat/UsageData` | feat | 用量数据：`packages/stats` 的日/时聚合读 API + `GET /api/usage/daily` + `usage.get` 填充 + deep link/`usage.openDashboard`；worktree `temp/UsageData` | agent | 2026-11-06 | 合入 `main` 后删（删前记 SHA） |
-| `feat/session-window` | feat | 会话转写窗口分页（已并入 `main` 的 `952b3c0`）；worktree `temp/session-window` | agent | 2026-11-06 | 删分支/worktree 前登记退役 |
-| `docs/update-log-1.4.11` | docs | 1.4.11 的 `UPDATE-LOG.md` 条目；worktree `temp/update-log-114` | agent | 2026-11-06 | 合入后删 |
-| `fix/board-tool` | fix | 把 `.zeta/board/` 从仅有 API/UI 提升为内置 `board` 工具：共享 store、list/get/create/update/move/assign/delete、项目根绑定、子代理显式 `tools: board` 门禁与测试；worktree `temp/board-tool` | agent | 2026-11-09 | 合入 `main` 后删（删前记 SHA） |
-| `perf/tui-subagent-load` | fix | 多子代理 fan-out 下 TUI 响应性：`task` 批次进度更新按 100 ms 合并（leading + trailing，终态立即 flush），消除每 spawn 每 150 ms 的全卡重建/深清洗；含合并正确性与 fan-out 预算测试。worktree `temp/tui-load-perf` | agent | 2026-11-10 | 合入 `main` 后删（删前记 SHA） |
 
-| `feat/team-core` | feat | Team path/DB foundation（第一纵切）：`.zeta/team.json` / `.zeta/pm.json` 解析与上行 resolver、单库 `~/.zeta/data/zeta.db`（teams/team_pms/repos/repo_bindings/engineers/worktrees）、`zetacode team` 的 init/pm/repo/engineer/worktree/doctor（真实 `git worktree add`）；无 UI/房间/graph。worktree `temp/team-core` | agent | 2026-11-09 | 合入 `main` 后删（删前记 SHA） |
-| `docs/execution-system` | docs | 需求台账 + 执行契约 + ADR 规范性规则：`document/requirements-ledger.md`（25 条 seeded REQ）、`document/agents/workflow/execution-contract.md`、`scripts/check-requirements-ledger.ts`、`check:adr`/`check:reqs` 接入 `bun check`、`document/release.md` 预打 tag 清单；无产品代码。worktree `temp/execution-system` | agent | 2026-11-11 | 合入 `main` 后删（删前记 SHA） |
-| `fix/pi-messenger` | fix | official pi-messenger 插件测试修复：`/editor` 延迟加载 Bun-only 宿主运行时、Node/Windows 测试夹具（USERPROFILE 临时 home、junction 目录别名、路径断言规范化、overlay 的 pi-tui mock）、移除 standalone vitest 无法加载的核心解析器直引；基于 `sync/omp-release/v18.19.0@77710b18d9d`。worktree `temp/pi-messenger-fix` | agent | 2026-11-12 | 合入 `main` 后删（删前记 SHA） |
-| `docs/qq-wecom-pause` | docs | QQ/WeCom owner pause docs：ADR-0035、roadmap Owner holds、ledger REQ-091、`docs/channels.md`/`docs/gui-im-channels.md` owner-pause 文案、personal-account 2026-11-12 update；docs-only，不改代码/测试。worktree `temp/qq-wecom-pause` | agent | 2026-11-12 | 合入 v18.19.0 sync 分支后删（删前记 SHA） |
-| `feat/report-completion` | feat | 报告完成列车集成分支；ledger delta + matrix/owner seams + ADR reservations；不 push/PR，本地小 lane 合入。worktree `temp/report-completion` | agent | 2026-11-11 | 全部小 lane 合入并独立验收后删（删前记 SHA） |
-| `feat/active-surface-completion` | feat | A core/Team：Team Hub headless/ACP/IM、`/lead` `/pm` headless、mobile Settings+security gating+单次 2FA verify、SSH probe、metadata、permanent mounted step-up browser regression、1.6.0 readiness gate；ADR-0031/0032。worktree `temp/active-surface-completion`；source commits `5c40b5c27ed` + `befef7c8df6` + `ffab8dcb8ab` + `31e8955f933`；merges `52b7c0c08ab` + `bdcd7026b05` | agent | 2026-11-12 | 合入 `feat/report-completion` 并独立验收后删（删前记 SHA；保留 evidence） |
-| `feat/android-cli-completion` | feat | Android Tier1 CLI + IDE walker/robomp runtime boundary；wrapper Gradle 8.9、39 tasks success、11 JUnit 0 fail、signed debug APK；walk post-fix nextest 2/2；IdePage `captures_escape` fix 后 panel-ide 52/52（3 leaky），GNU rebuild RC0 28.84s；inline `OpenGitDiff`/`GitDiffPanel::new_for_commit_file` 组件 smoke 通过，全 App mouse focus/paging 未验。worktree `temp/android-cli-completion`；HEAD `a189d4385b6600fd8a7574059a3413ffb76cf2a5` | android-research | 2026-11-12 | 已本地合入 `feat/active-surface-completion`；device/emulator/release 未验；删前记 SHA |
 | `fix/report-studio` | fix | Studio A0–A4：workspace read-model 契约、顶栏/上下文/最近对话/长名/听写门控；独占 App.tsx。worktree `temp/report-studio` | agent | 2026-11-11 | 合入 `feat/report-completion` 后删 |
 | `feat/report-team` | feat | Team service：doctor、bootstrap、task queue、room live delivery、read model；不改 Studio/IM/SDK。worktree `temp/report-team` | agent | 2026-11-11 | 合入集成分支后删 |
 | `feat/report-im` | feat | IM 多实例/Agent Profile/上下文隔离后端；独占 `server/zeta-server.ts`。worktree `temp/report-im` | agent | 2026-11-11 | 合入集成分支后删 |
 | `feat/report-agent-profiles` | feat | SDK/tool profile：真正 per-agent 工具白名单、profile/persona 接线；独占 `sdk.ts`。worktree `temp/report-agent-profiles` | agent | 2026-11-11 | 合入集成分支后删 |
 | `fix/report-remote` | fix | 远端 token 注入/#authorize/2FA step-up/pairing/scope/SSH bridge 契约；独占 auth 模块。worktree `temp/report-remote` | agent | 2026-11-11 | 合入集成分支后删 |
-| `fix/report-tui` | fix | TUI Windows 9001/IME 帧序/relay/focus/Hub；无上游 merge。worktree 由 worker 建。 | agent | 2026-11-11 | 合入集成分支后删 |
-| `fix/report-cd` | fix | `/cd` 根路径/卷挂载缓存/补全/pins/headless；macOS C3 保持排除。worktree 由 worker 建。 | agent | 2026-11-11 | 合入集成分支后删 |
 | `feat/report-im-ui` | feat | Studio IM Discord/QQ 凭据、allowlist、多实例 UI；不改 IM 后端。worktree 由 worker 建。 | agent | 2026-11-11 | 合入集成分支后删 |
 | `feat/report-commands` | feat | 命令 lane：REQ-052 official command migration + custom command `agent`/model metadata；只源码，不跑大 build。worktree `temp/report-commands` | agent | 2026-11-11 | 合入集成分支后删 |
 | `feat/report-context-reload` | feat | Context/prompt hot reload lane：REQ-057；SDK hook 由 tools owner 接。worktree `temp/report-context-reload` | agent | 2026-11-11 | 合入集成分支后删 |
@@ -117,152 +62,35 @@
 | `feat/report-memory` | feat | Memory H3：REQ-061–REQ-065；large-session-perf 试发，dead 由父 recover；REQ-066 仍 desktop owner。worktree `temp/report-memory` | agent | 2026-11-11 | 合入集成分支后删 |
 
 | `archive/web-ui-zetawork-gui-2026-11-12` | archive | 局部存档：`web-ui/` 1081 files + `main/crates/zetawork-gui/` 92 files + README；orphan 无父 commit `e528e6c18dea`；不 build/不 merge/不 publish | agent | 2026-11-12 | 保留；确认不再需要时删 branch（删前记 SHA） |
-| `docs/maintenance` | docs | 维护/归属/安全协议：`document/maintenance-ownership.md`、README 中英文维护与文档边界章节、`assets/maintenance-map.svg`、`SECURITY.md`/`CONTRIBUTING.md` 路由；仅文档，无代码/测试；worktree `temp/maintenance-docs` | agent | 2026-11-12 | 合入 `main` 后删（删前记 SHA） |
-| `feat/webui-model-config` | feat | Web UI model-config import parity: shared `parseModelsConfigDocument` accepting block-style YAML and standard JSON with typed errors/no fallback, Work Studio Providers → Import Config dialog wired to `models.yml.write`, parser/dialog tests, `docs/models.md` formats; plus Settings → All Settings generic `GET/PUT /api/settings` catalog (`SchemaSettingsPane`, providerLimits/modelRoles/multiselect/submenu/secrets), gap audit `document/agents/workflow/webui-settings-gap.md`, `docs/settings.md` mapping. Worktree `temp/webui-model-config`; base `ddb44711b5d` | agent | 2026-11-12 | 合入 `main` 后删（删前记 SHA） |
-| `chore/release-freeze` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-11 | Preserve; owner review |
 | `chore/remove-paused-zetawork` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
 | `chore/report-gov` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-12 | Preserve; owner review |
-| `docs/adr-records` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-11 | Preserve; owner review |
-| `docs/agent-modes` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-09 | Preserve; owner review |
-| `docs/agent-team-peer-messaging` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-08 | Preserve; owner review |
-| `docs/channel-metadata` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-09 | Preserve; owner review |
-| `docs/im-session-status` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-09 | Preserve; owner review |
-| `feat/adr-prd-skills` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
 | `feat/cd-directory-picker` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `feat/default-logo-avatar` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-11 | Preserve; owner review |
-| `feat/dev-isolation` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `feat/device-2fa` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
 | `feat/im-adapters` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `feat/im-onboarding-ui` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `feat/logo-04-cluster` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `feat/model-visibility` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-11 | Preserve; owner review |
-| `feat/official-html-report-skill` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-11 | Preserve; owner review |
 | `feat/omp-cleanup` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-07 | Preserve; owner review |
-| `feat/package-linkage` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `feat/pm-skill-control` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
 | `feat/report-android` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-12 | Preserve; owner review |
 | `feat/report-compaction` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-12 | Preserve; owner review |
 | `feat/report-desktop` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-12 | Preserve; owner review |
 | `feat/report-plugins` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-12 | Preserve; owner review |
-| `feat/report-provenance` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-12 | Preserve; owner review |
 | `feat/report-rooms` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-12 | Preserve; owner review |
 | `feat/report-team-studio` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-12 | Preserve; owner review |
 | `feat/report-tracking` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-11 | Preserve; owner review |
 | `feat/report-voice` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-12 | Preserve; owner review |
-| `feat/resume-visibility` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-11 | Preserve; owner review |
-| `feat/retire-collab` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-07 | Preserve; owner review |
-| `feat/studio-capability-matrix` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-11 | Preserve; owner review |
-| `feat/studio-im-settings` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
 | `feat/studio-terminal` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `feat/team-graph` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-09 | Preserve; owner review |
-| `feat/team-graph-producer` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `feat/team-hub` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-09 | Preserve; owner review |
-| `feat/team-lead` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-09 | Preserve; owner review |
-| `feat/team-origin` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-09 | Preserve; owner review |
-| `feat/team-rooms` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-09 | Preserve; owner review |
-| `feat/team-secretary` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-09 | Preserve; owner review |
-| `feat/team-vibe-hardening` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-11 | Preserve; owner review |
-| `feat/team-runtime` | feat | Team runtime：Vibe worker 长期身份/local 隔离/递归治理，`/team` 主代理 Team mode、强制 tracking/ADR 架构索引、Work Studio Team v2；旧 PM/Lead 面改名 Super Team 并默认隐藏；worktree `temp/team-runtime`。首个切片 `e6189ecb6e4` 已推送，CI run [43564367593](https://github.com/Linxira-OS/linxira-zeta/actions/runs/43564367593) | agent | 2026-11-14 | 完成所有已登记 Team runtime/product/Studio slices、定向测试和要求的 CI 验收后再删（删前登记 SHA） |
-| `feat/tern-cleanup` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-07 | Preserve; owner review |
-| `fix/acp-identity` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `fix/channels-project-routing` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-09 | Preserve; owner review |
-| `fix/channels-security` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-08 | Preserve; owner review |
-| `fix/cli-docs` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-09 | Preserve; owner review |
-| `fix/cli-help-inventory` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `fix/desktop-sharp` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-08 | Preserve; owner review |
-| `fix/desktop-shell` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-08 | Preserve; owner review |
-| `fix/desktop-size-audit` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `fix/desktop-titlebar` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-08 | Preserve; owner review |
-| `fix/desktop-window-controls` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-11 | Preserve; owner review |
-| `fix/export-viewer-metadata` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-07 | Preserve; owner review |
-| `fix/im-adapters-ci` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `fix/im-session-origin` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-09 | Preserve; owner review |
-| `fix/omp-residue` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-08 | Preserve; owner review |
-| `fix/omp-ui-residue` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-11 | Preserve; owner review |
-| `fix/package-linkage-151` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `fix/plugin-chain-naming` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `fix/plugin-cutover-proof` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `fix/release-1.4.13-leaves` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-09 | Preserve; owner review |
-| `fix/release-notes-desktop-browser` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-09 | Preserve; owner review |
 | `fix/report-im-config` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-12 | Preserve; owner review |
 | `fix/report-im-fixtures` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-11 | Preserve; owner review |
 | `fix/report-models` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-12 | Preserve; owner review |
-| `fix/resume-project-separator` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `fix/runtime-diagnostics` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-11 | Preserve; owner review |
-| `fix/server-auth` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-08 | Preserve; owner review |
-| `fix/session-path-binding` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-09 | Preserve; owner review |
-| `fix/stats-i18n` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-09 | Preserve; owner review |
-| `fix/studio-fake-surfaces` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-08 | Preserve; owner review |
-| `fix/studio-host-ops` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-08 | Preserve; owner review |
-| `fix/studio-rpc` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-08 | Preserve; owner review |
-| `fix/ui-naming` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-08 | Preserve; owner review |
-| `perf/large-session-load` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `perf/mermaid-lazy-chunk` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-11 | Preserve; owner review |
-| `perf/plugin-roots-resolution-cache` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `perf/startup-latency` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
 | `rescue/root-20261110` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `sync/omp-release/v18.18.0` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-08 | Preserve; owner review |
-| `sync/omp-release/v18.18.1-2` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-09 | Preserve; owner review |
-| `sync/omp-release/v18.18.3` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-09 | Preserve; owner review |
-| `sync/omp-release/v18.19.0` | sync | OMP v18.19.0 真 merge（`f2ad635e014`），基于 `ddb44711b5d`；worktree `temp/omp-v18.19.0-sync` | agent | 2026-11-12 | 门禁与 CI 绿后合入 `main` 再删（删前记 SHA） |
-| `sync/omp-release/v18.20.0` | sync | Main亲自集成官方v18.19.0→v18.20.0，base e37c23c144d；worktree temp/omp-v18.20.0-sync；不交子代理合并 | main agent | 2026-11-14 | 本地门禁与CI绿、用户手动合PR后登记SHA退役 |
-| `sync/studio-release/v0.2.0` | sync | Main-owned complete official v0.1.17→v0.2.1 renderer/Host/Desktop integration; branch name predates final target; worktree `temp/omp-studio-v0.2.0-sync` | main agent | 2026-11-14 | 独立审查门禁CI绿、用户手动合PR后退役 |
-| `feat/team-lifecycle-finish` | feat | REQ098生命周期切片；worktree temp/team-lifecycle-finish；不做上游merge | TeamLifecycleFinish | 2026-11-14 | delta整合并验收后登记SHA退役 |
-| `feat/team-rooms-finish` | feat | REQ098房间/IM切片；worktree temp/team-rooms-finish；不做上游merge | TeamRoomsFinish | 2026-11-14 | delta整合并验收后登记SHA退役 |
-| `feat/team-surfaces-finish` | feat | REQ098/100 Team UI与IM逐消息来源切片；worktree temp/team-surfaces-finish | TeamSurfacesFinish | 2026-11-14 | delta整合并验收后登记SHA退役 |
-| `feat/original-gaps-finish` | feat | REQ098原创缺口切片；worktree temp/original-gaps-finish | OriginalGapsFinish | 2026-11-14 | delta整合并验收后登记SHA退役 |
-| `docs/team-lines-adr` | preserved | 既有本地分支，未审查用户工作；不合并不删除 | owner | 2026-11-14 | owner决定 |
-| `docs/toolcall-deferred` | preserved | 既有本地分支，未审查用户工作；不合并不删除 | owner | 2026-11-14 | owner决定 |
-| `feat/resume-background-ownership` | feat | REQ094 source-bound后台切片；保留原worktree未提交实现 | BackgroundOwnership | 2026-11-14 | 集成验收后登记SHA退役 |
-| `feat/team-runtime` | feat | REQ098 Team集成及后台resume/tray修复；temp/team-runtime未提交内容保留 | main agent | 2026-11-14 | 双上游与Team整合验证后owner手动合PR |
-| `feat/team-runtime-resume-agents` | feat | REQ094 running-Agent picker切片；保留原实现 | ResumeRunningAgents | 2026-11-14 | 集成验收后登记SHA退役 |
 | `fix/nix-ci` | preserved | 既有本地Nix修复分支，未审查；不合并不删除 | owner | 2026-11-14 | owner决定 |
-| `fix/remote-probe-zeta-bins` | fix | 已合PR323，远程zetacode探测；保留原分支 | owner | 2026-11-14 | owner决定退役 |
 | `release/1.5.2-bump` | release | 已发布1.5.2 bump与资产证据；禁止重写 | owner | 2026-11-14 | 保留发布历史 |
-| `docs/qq-wecom-pause` | docs | 用户要求的 QQ/WeCom 暂停文档；worktree `temp/active-surface-completion` 之外，保留原分支 | user | 2026-11-12 | 合入 sync 后由 owner 决定；不删 |
-| `release/1.5.2-prep` | release | 1.5.2 资产验收准备：`release-scope.json` 17 REQ/5 ADR + 12 approved deferrals、ledger 1.5.2 证据、14 CHANGELOG Unreleased 与 UPDATE-LOG 1.5.2；worktree `temp/release-152-prep` | agent | 2026-11-12 | 1.5.2 资产验收合并后删（删前记 SHA） |
-| `vendor/termide-0.49.0` | vendor | TermIDE 0.49.0 vendor 分支；保留原分支 | user | 2026-11-12 | owner 决定；不删 |
-| `sync/termide-0.51` | sync | TermIDE 0.51.0 vendor sync（tag `0.51.0` = `05a90636…`，peeled `3a176ead…`；base `c3d153f659`，0.49.0 → 0.51.0）；三向重放、冲突与验证记录见 `termide/VENDOR.md`；worktree `temp/termide-0.51-sync` | agent | 2026-12-07 | 合入 `main` 后删（删前记 SHA） |
-| `feat/zetaide-phase3` | feat | Phase 3：Zeta dark/light 主题生成与默认、IDE 菜单入口、IDE 页面中英化；基于 `sync/termide-0.51` 并合入 `fix/zeta-theme-preview`；worktree `temp/zetaide-phase3` | agent | 2026-12-07 | 合入 `main` 后删（删前记 SHA） |
-| `feat/zetaide-phase4` | feat | Phase 4：document surface / attention / artifact governance；worktree `temp/zetaide-phase4` | agent | 2026-12-07 | 合入 `main` 后删（删前记 SHA） |
 | `archive/web-ui-zetawork-gui-2026-11-12` | archive | 用户侧快照分支；未审查内容，不得合并/删除 | user | 2026-11-12 | owner 决定；不删 |
-| `docs/maintenance` | docs | 用户侧文档维护分支；未审查内容 | user | 2026-11-12 | owner 决定；不删 |
-| `feat/webui-model-config` | feat | 用户侧 WebUI 模型配置分支；未审查内容 | user | 2026-11-12 | owner 决定；不删 |
-| `fix/favicon-brand` | fix | Work Studio 浏览器标签图标对齐官方 `zeta-mark`：`retired/web-app/index.html` 的 tab 链接改为 SVG/PNG32/ICO/apple-touch，并带 `?v=` 内容哈希缓存失效；`retired/web-app/public/favicon.ico` 与 `assets/favicon.ico` 同字节，新增 `zeta-mark-32.png`；`icon.png` 本已与 `assets/icon-512.png` 同字节。worktree `temp/favicon-brand` | agent | 2026-11-12 | 合入 `main` 后删（删前记 SHA） |
-| `fix/stats-spotlight` | fix | Stats Spotlight read-path normalization against the session cwd；`packages/stats/src/spotlight-ingest.ts`；head `51c6a275b93` | agent | 2026-11-12 | 已合入 sync（merge `cad02d965c99`）；1.5.2 验收后删（删前记 SHA） |
-| `fix/omp-native-bazel-night` | fix | OMP v18.20.0 native linker/toolchain 与 Bazel lock 阻塞；独立 worktree `temp/omp-native-bazel-night`，仅交 delta | OmpNativeBazel | 2026-11-15 | delta 整合与验收后登记 SHA 退役 |
 | `fix/studio-desktop-night` | fix | Studio v0.2.1 desktop 功能族适配；独立 worktree `temp/studio-desktop-night`，保留 Zeta serve/auth 权威，仅交 delta | StudioDesktopCutover | 2026-11-15 | delta 整合与验收后登记 SHA 退役 |
-| `fix/studio-browser-closure-20261116` | fix | REQ-099 S2 Browser/WebMCP current-source lifecycle acceptance; isolated `temp/studio-browser-closure-20261116` | StudioBrowserClosure | 2026-11-16 | delta 集成与验收后登记 SHA 退役 |
-| `fix/studio-surface-closure-20261116` | fix | REQ-099 S5 terminal/files/graphics/floating/performance acceptance; isolated `temp/studio-surface-closure-20261116` | StudioSurfaceClosure | 2026-11-16 | delta 集成与验收后登记 SHA 退役 |
-| `fix/studio-accounts-20261116` | fix | REQ-099 accounts/search credentials/extension links native Host producers; isolated `temp/studio-accounts-20261116` | AccountSearchLinksProducer | 2026-11-16 | delta integrated and verified, then record SHA before retiring |
-| `fix/studio-agent-surfaces-20261116` | fix | REQ-099 child BTW and agent-model inspection native producers; isolated `temp/studio-agent-surfaces-20261116` | AgentBtwModelProducer | 2026-11-16 | delta integrated and verified, then record SHA before retiring |
-| `fix/studio-session-worktrees-20261116` | fix | REQ-099 nine session-worktree operations; isolated `temp/studio-session-worktrees-20261116` | SessionWorktreeProducer | 2026-11-16 | delta integrated and verified, then record SHA before retiring |
-| `fix/studio-ida-20261116` | fix | REQ-099 version-fenced IDA worker and Host surfaces; isolated `temp/studio-ida-20261116` | IdaStudioProducer | 2026-11-16 | delta integrated and verified, then record SHA before retiring |
-| `fix/studio-compaction-20261116` | fix | REQ-099 native session compaction policy and queued-maintenance barriers; isolated `temp/studio-compaction-20261116` | CompactionQueueProducer | 2026-11-16 | delta integrated and verified, then record SHA before retiring |
-| `fix/studio-view-fence-20261116` | fix | REQ-099 per-invocation queue mutation authority and staged-image cleanup; isolated `temp/studio-view-fence-20261116`, three-file delta independently verified | FixQueueViewFence | 2026-11-16 | 集成验收后删（删前记 SHA，未提交 delta 已集成） |
-| `fix/studio-portability-fence-20261116` | fix | REQ-099 captured per-invocation portability authority and owner-bound import review; isolated `temp/studio-portability-fence-20261116` | FixPortabilityFence | 2026-11-16 | delta 集成验收后删（删前记 SHA） |
-| `fix/studio-annotations-20261116` | fix | REQ-099 versioned annotation capture and native prompt preparation; isolated `temp/studio-annotations-20261116` | AnnotationHostProducer | 2026-11-16 | delta integrated and verified, then record SHA before retiring |
-| `fix/studio-media-20261116` | fix | REQ-099 image/video job producer through native session artifact ports; isolated `temp/studio-media-20261116` | ImageVideoMediaProducer | 2026-11-16 | delta integrated and verified, then record SHA before retiring |
-| `fix/studio-feature-settings-20261116` | fix | REQ-099 native feature-setting and model compaction editor producers; isolated `temp/studio-feature-settings-20261116` | FeatureSettingsProducer | 2026-11-16 | delta integrated and verified, then record SHA before retiring |
-| `fix/studio-artifact-desktop-20261116` | fix | REQ-099 Desktop session-artifact binary import/export and trusted resource channel; isolated `temp/studio-artifact-desktop-20261116` | ArtifactDesktopProducer | 2026-11-16 | delta integrated and verified, then record SHA before retiring |
-| `fix/studio-artifact-renderer-20261116` | fix | REQ-099 authenticated browser/Desktop artifact previews and queue image recovery; isolated `temp/studio-artifact-renderer-20261116` | ArtifactRendererProducer | 2026-11-16 | delta integrated and verified, then record SHA before retiring |
-| `fix/studio-history-controls-20261116` | fix | REQ-099 session titles/portability/compression/archive history producers plus native inspect/preserveExisting/collectGc prerequisites; isolated `temp/studio-history-controls` | StudioHistoryControls | 2026-11-16 | delta integrated and verified, then record SHA before retiring |
-| `fix/studio-utilities-20261116` | fix | REQ-099 session options/presets/tier/skills, resources, shell views and main BTW Host producers; isolated `temp/studio-utilities-20261116` | StudioUtilityControls | 2026-11-16 | delta integrated and verified, then record SHA before retiring |
-| `fix/studio-native-extension-links-20261116` | fix | REQ-099 worker-owned extension link schemes and home-thread RPC; isolated `temp/studio-native-links-20261116` | NativeLinkHomeThread | 2026-11-16 | delta integrated and verified, then record SHA before retiring |
-| `docs/public-docs-103` | docs | REQ-103 English README split and bilingual public/product/development/ownership/contribution/security guides; isolated `temp/public-docs-finish` | PublicDocsFinish | 2026-11-16 | exact delta integrated and independently checked; record SHA before retiring |
-| `verify/req099-eval-close` | verify | REQ-099 S3 final-source Evaluation behavioral closure; isolated `temp/studio-eval-close` | EvaluationClose | 2026-11-16 | preserve evidence and record SHA before retiring |
-| `fix/studio-two-factor-20261116` | fix | REQ-102 TOTP authority, terminal status; REQ-110 shared IM conversation/name-first UI; REQ-111 Chinese generated names; isolated `temp/studio-two-factor-20261116` at published Studio baseline | main | 2026-11-16 | after local acceptance, one scoped push/full CI authorized by owner; preserve evidence and SHA before retiring; no main merge/tag/release |
-| `fix/shared-im-conversation` | fix | REQ-110 explicit multi-entrance shared native conversation and name-first IM bindings; isolated `temp/shared-im-conversation` | SharedImConversation | 2026-11-16 | exact owned delta integrated and independently accepted; record SHA and preserve evidence before retiring; no worker push |
-| `feat/chinese-generated-names` | feat | REQ-111 effective-language automatic conversation titles and task labels; isolated `temp/chinese-generated-names`; ADR-0062 | ChineseGeneratedNames | 2026-11-16 | owned delta integrated and independently accepted, record SHA and preserve evidence before retiring; no worker push |
 
 
-| `vendor/termide-0.49.0` | vendor | TermIDE `0.49.0` vendor bump（annotated tag `0.49.0` = `4cc014fb…`，commit `057eb55e…`；base `ddb44711b5d`）；三向重放与测试记录见 `termide/VENDOR.md`；worktree `temp/termide-0.49.0-sync` | agent | 2026-11-12 | 合入 `main` 后删（删前记 SHA） |
 
 ### 2026-12-07 收编的未登记分支
 
 | 分支 | 类别 | 内容 | 负责人 | 建立 | 何时删 |
 |---|---|---|---|---|---|
-| `feat/session-identity-v4` | feat | ADR-0142 会话规范身份（conversationId 不可变、segmentId/identityHash）与回归测试；worktree `temp/session-identity` | SessionIdentity | 2026-12-14 | 并入 `main` 后删（删前记 SHA） |
 | `feat/cd-picker` | feat | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-11-28 | owner 复核后删除；删前记 SHA `f6328366d42bd770afa62c4e5ff93bc468a1090b` |
 | `feat/google-interactions` | feat | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-11-29 | owner 复核后删除；删前记 SHA `28ca2f2ad67f2682ad12abb42b0f9fa38cb09126` |
 | `feat/settings-runtime` | feat | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-11-28 | owner 复核后删除；删前记 SHA `7c7b7e6b5e94741ca95465ad2a84c7da122ac339` |
@@ -272,7 +100,6 @@
 | `fix/cli-plugin-fix` | fix | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-12-01 | owner 复核后删除；删前记 SHA `bcaf1695af645fb90c83752362bdd44fad56b201` |
 | `fix/protocol-singleton` | fix | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-12-02 | owner 复核后删除；删前记 SHA `b8b232af5c36935f6d71049d6518c6cc1a0587be` |
 | `fix/session-lifecycle` | fix | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-12-01 | owner 复核后删除；删前记 SHA `5d0770c3c2cff1df6e393fada27f1563eb5f0c7f` |
-| `sync/omp-19.3-final` | sync | OMP 19.3.0 最终整合分支；已合入 `main`，保留作上游 ancestry 恢复引用 | main/cleanup | 2026-11-29 | 不作为普通孤儿删除；仅在 owner 明确退役后记 SHA `164e78b593586c66be831c02f50c7e30464caa33` |
 | `zeta/work/kitty-images` | work | 2026-12-07 清理时发现的未登记 terminal lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-12-02 | owner 复核后删除；删前记 SHA `d7bf3c3dba26336a0e6fde4dfcca38bdd56e6f68` |
 
 ## 已退役（删除前登记）
@@ -385,6 +212,191 @@
 | `zeta/work/tsp-editor` | `b5f4f0e28ad0848c6c677892b47ce189ac192adc` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
 | `zeta/work/tsp-markdown` | `c02bcf48f6b042259575c8c3414e1988aac0be14` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
 | `zeta/work/tsp-surface-ux` | `13d0a1b3d847995b6f0c40997b407a3b0f6fd4cb` | 2026-12-07 | 补丁等价内容已在 `main`（`git cherry` 全部 `-`），无 worktree |
+
+### 2026-12-18 合并与补丁等价分支清理
+
+本次只删本地 heads 与临时 worktree；远端分支未动。已合并分支均为 main 的 ancestor；补丁等价分支经 `git cherry main <branch>` 确认无 `+`。
+
+| 分支 | SHA | 退役日期 | 原因 |
+|---|---|---|---|
+| `backup/pre-studio-ui-2026-11-05` | `c1f6c6c6a79789ed99e37c42b14f3648e00fe624` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `chore/registry-cleanup` | `101a70bdda805033dc12826a7fc19560396b0458` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `chore/release-freeze` | `5d47ee5697c6003e41c5eda0b41de5ce160064ae` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `chore/repo-path-governance` | `0a6c4b6f2a738e9b4a180707a49255fab076bee1` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `ci/macos-nonpublish-20261206` | `144b0ac8885260ab04629e7a7b4f3f84983ff861` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `docs/adr-records` | `bc914cb3d159e31951510d6114b79bdb50289eb8` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `docs/agent-modes` | `c8b5c0397dc644c397507f6fe604834e59b2d4d1` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `docs/agent-team-peer-messaging` | `1b3ec3b5e784661fd8bb74ab6eba6ec6e6a20805` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `docs/execution-system` | `e35dcf0a90447d070830588a6970391050f41e45` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `docs/maintenance` | `8e194bc9caf54f352c13af12c66e03196857d257` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `docs/public-docs-103` | `31f598f8a2e71f42c148d866eb530e596c056a32` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `docs/qq-wecom-pause` | `19cdfa8e3ffcf93498ec8a02a692d68dd7a7a01a` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `docs/team-lines-adr` | `e37c23c144d71556cf8d796abd6791dac3dafa74` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `docs/toolcall-deferred` | `e37c23c144d71556cf8d796abd6791dac3dafa74` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `docs/update-log-1.4.11` | `29e3854cb327861becdf2cc7cafa58836e82fa89` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/PluginRegistry` | `aec7c87aea4bc33127f082753d96ea5e1dbba1d9` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/StaticCompression` | `ab8b7b37afca6e6d3457a7f0a57521100ba900ec` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/UsageData` | `4eb68316245b548ca8f2151e12f640b6948ac350` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/active-surface-completion` | `ddb44711b5d05941801ca42b0d4ceed9704c24a4` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/adr-prd-skills` | `9880e8dbc4d852fb3b96fb6ef095baadfba068b0` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/android-cli-completion` | `a189d4385b6600fd8a7574059a3413ffb76cf2a5` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/backend-own` | `fdfa8ec2b77e73bf89908fd8f9b70c43fea19e51` | 2026-12-18 | 已合入 main（ancestor 校验）；worktree 已移除；脏工作树补丁/未跟踪文件已归档 ~/.zeta/parked-evidence/2026-12-18/branch-cleanup/ |
+| `feat/chinese-generated-names` | `faad80d5ed4d947283e7ebc7cbc445aa1d3d39ec` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/design-bridge` | `cc7d39e0b8885d54b02f841ae70a9debe4c7f013` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/dev-isolation` | `1ee8d4c5328477e4cc4d8197345b8c48b1e78259` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/device-2fa` | `ff089ca901860dcd31b3308331fad51497e3b686` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/dreaming-core-20261205` | `793a5e39e1fb16da3ffd4b62bdceeaa17e88dbbf` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/dreaming-mnemopi-20261205` | `793a5e39e1fb16da3ffd4b62bdceeaa17e88dbbf` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/fleet-surface-20261205` | `f0316c81db636bdba2d917e5357239d1a92574ba` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/fleet-tape-address-20261205` | `0805f1127c79e632722bc2b53c020a99c65c78c6` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/im-onboarding-ui` | `70b60e725ee2c80c02f281a55fb48015bef937b6` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/im-three-form-1530` | `9aef372e769477344fbc0a491f2f5b95b0358155` | 2026-12-18 | 已合入 main（ancestor 校验）；worktree 已移除 |
+| `feat/logo-04-cluster` | `b5a6019f04a26b14604ebf7f9e9f67d038c495af` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/mcp-elicitation-20261205` | `ecce4810c4b7d3c2afc7ee1d3c983562800867cd` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/model-visibility` | `8c77f1e778d93ce8f6dbc4d525bd6e3a5c1dadd5` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/original-gaps-finish` | `4c147ea4b0c85c5eac0f399d933ab6d99c530315` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/package-linkage` | `8317c78d586e1fc760abbc80af1d8d2648c44f11` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/pm-skill-control` | `165b6d981a99202d85e9a7a33acc17aa54b89b3d` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/report-completion` | `cc5337e8cec99def0e895f96c5b3dc20755c1cd2` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/resume-background-ownership` | `4c147ea4b0c85c5eac0f399d933ab6d99c530315` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/resume-visibility` | `7669881e170825b694bbfc227afd74c50906976a` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/retire-collab` | `29a331f3fb1e5a51e9f5ca9e54b0b85d17819e33` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/session-identity-v4` | `54208c38137d961713643a77c1121974280ae303` | 2026-12-18 | 已合入 main（ancestor 校验）；worktree 已移除 |
+| `feat/session-window` | `a0a77fec6dd553a0e85afb88d491639af585b509` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/studio-capability-matrix` | `2d3569fe75fc5765d6eddf53efefbd9ed56e1aff` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/studio-im-settings` | `78f0d37ffbce6b4cbe06314f75d969254ce9db50` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/taste-layer` | `15183edda34b076eb4be4ddedacf583c818a513f` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/taste-memory` | `f6a7b9f75d930a46c04b0aae8825d4a42e853b8b` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/team-core` | `39dfeb67a1a9c2f8980396b6d3794c95272c3f67` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/team-git-form-1530` | `9aef372e769477344fbc0a491f2f5b95b0358155` | 2026-12-18 | 已合入 main（ancestor 校验）；worktree 已移除 |
+| `feat/team-graph` | `8213593c24266b179e9bcf7d35dbae16683d0813` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/team-graph-producer` | `a8b5ca5831073945e21cda699fe13a5d7e94fb81` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/team-hub` | `9680df3c65afcf4bc289b18f99db05588d25ab2b` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/team-lead` | `7b7bc2a2ba3455768333030e02b9e2b9d2685d0d` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/team-lifecycle-finish` | `21785f155edc58da5b11347e6d5795e9971157cc` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/team-origin` | `176b39d69228bb4d6ffc7ca38a39d646ba05f7b6` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/team-rooms` | `0f681d332eac422a7735434f65eabb38857cc253` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/team-runtime` | `4c147ea4b0c85c5eac0f399d933ab6d99c530315` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/team-runtime-resume-agents` | `4c147ea4b0c85c5eac0f399d933ab6d99c530315` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/team-secretary` | `939518be2c515c93f45eed771a3854034934bfce` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/team-vibe-hardening` | `7f617760a1e96d06b26fe0a97e6b97b26dc742d0` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/tern-cleanup` | `916b982acc073826d516c1e338211510aaadcd87` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/tsp-read-gallery-host-20261205` | `456390013b9b7d35f4c977956d7f2ddafb7c04b7` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/tui-attachment-chips-20261205` | `1f5425f2ca84c87ce8d1300b0c9e0c191eb86d86` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/tui-compaction-20261205` | `703c77e53b7f9599b6895e1ce1ca056716c2d254` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/tui-read-gallery-20261205` | `9cb5f9631b2b040ec2e7fc0e7c32882c65d4fbac` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/tui-start-1530` | `b7731d6328fa4421b85eb299d2e5463659347649` | 2026-12-18 | 已合入 main（ancestor 校验）；worktree 已移除 |
+| `feat/webui-model-config` | `44320ab644ceb706c537ce6dda1291ab0b6e03da` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/zetaide-phase3` | `b5a2ca059216916c080036ab8faa824c2ce6ddae` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `feat/zetaide-phase4` | `3dba6d8bb3a0c990a42f50d140b1b0804e93bec8` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/1.5.13-hotfix` | `82f054e11f13fa25630032ebd0df9cc440306299` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/acp-identity` | `a4886669274f831022bba87b925608a3167e21a6` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/b1-missing-session-image` | `d469af5193218a84f9dec1cb124b65174dc0b67a` | 2026-12-18 | 已合入 main（ancestor 校验）；worktree 已移除；脏工作树补丁/未跟踪文件已归档 ~/.zeta/parked-evidence/2026-12-18/branch-cleanup/ |
+| `fix/b1-stop-settle` | `d469af5193218a84f9dec1cb124b65174dc0b67a` | 2026-12-18 | 已合入 main（ancestor 校验）；worktree 已移除；脏工作树补丁/未跟踪文件已归档 ~/.zeta/parked-evidence/2026-12-18/branch-cleanup/ |
+| `fix/b1-yaml-comments` | `d469af5193218a84f9dec1cb124b65174dc0b67a` | 2026-12-18 | 已合入 main（ancestor 校验）；worktree 已移除；脏工作树补丁/未跟踪文件已归档 ~/.zeta/parked-evidence/2026-12-18/branch-cleanup/ |
+| `fix/b1-yaml-roundtrip` | `d469af5193218a84f9dec1cb124b65174dc0b67a` | 2026-12-18 | 已合入 main（ancestor 校验）；worktree 已移除；脏工作树补丁/未跟踪文件已归档 ~/.zeta/parked-evidence/2026-12-18/branch-cleanup/ |
+| `fix/board-tool` | `234e9fc7d5f0fe2c63e3ca236a8d24b76cd94ac6` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/channels-project-routing` | `b91d0bc3c30c0923ab6701878f1e0b18e45fe920` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/channels-security` | `bb3e73dcc52d362d119f45e972f3f3ae2bf164d3` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/cli-docs` | `08e1cbf1ce0e213db9108a2dbf654d024c96ff99` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/desktop-sharp` | `2e6d322f36f7f93c2857ae01c242bf8565bd6b82` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/desktop-shell` | `5b50c3ebd228f8a42fcfa3f5b0f0eef6b27dfdbb` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/desktop-size-audit` | `f148141eec18b4455e92ef3f9033c3660e4bdedb` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/desktop-titlebar` | `2e07b6ac14126b34726b0b4547ff35e17e4fa03c` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/desktop-window-controls` | `21c226de7587984fb65b0795fff61f57403c9b1a` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/export-viewer-metadata` | `5cf68d82c06fd95e67a9488b3d0e7e700126a81b` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/favicon-brand` | `fa54e4eab24a33e855607c0c6459c05296496c8f` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/im-session-origin` | `ff5f7603cfb22c90e7a2b1d64acb20f57b989d4f` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/omp-acp` | `ba2833b395060985c4865d777b534063e6da4f8e` | 2026-12-18 | 已合入 main（ancestor 校验）；worktree 已移除 |
+| `fix/omp-agent-core` | `ba2833b395060985c4865d777b534063e6da4f8e` | 2026-12-18 | 已合入 main（ancestor 校验）；worktree 已移除 |
+| `fix/omp-ai-auth` | `ba2833b395060985c4865d777b534063e6da4f8e` | 2026-12-18 | 已合入 main（ancestor 校验）；worktree 已移除；脏工作树补丁/未跟踪文件已归档 ~/.zeta/parked-evidence/2026-12-18/branch-cleanup/ |
+| `fix/omp-ai-provider` | `ba2833b395060985c4865d777b534063e6da4f8e` | 2026-12-18 | 已合入 main（ancestor 校验）；worktree 已移除；脏工作树补丁/未跟踪文件已归档 ~/.zeta/parked-evidence/2026-12-18/branch-cleanup/ |
+| `fix/omp-native-bazel-night` | `6a762ba05af5fd8b510cae84de41da7e17377906` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/omp-residue` | `8f2df8f93fbe19bd6dc0b2ce78592b60644c5e79` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/omp-session-history` | `ba2833b395060985c4865d777b534063e6da4f8e` | 2026-12-18 | 已合入 main（ancestor 校验）；worktree 已移除 |
+| `fix/omp-tools-edit` | `ba2833b395060985c4865d777b534063e6da4f8e` | 2026-12-18 | 已合入 main（ancestor 校验）；worktree 已移除 |
+| `fix/omp-tools-runtime` | `ba2833b395060985c4865d777b534063e6da4f8e` | 2026-12-18 | 已合入 main（ancestor 校验）；worktree 已移除 |
+| `fix/omp-ui-residue` | `5744bec3a675061565fb2331f9152fabbc5c5bf9` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/omp-url-web` | `ba2833b395060985c4865d777b534063e6da4f8e` | 2026-12-18 | 已合入 main（ancestor 校验）；worktree 已移除 |
+| `fix/package-linkage-151` | `2f53099d9902814fcde097ea3d71a7136af3d848` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/pi-messenger` | `ea6a387d603b7149f529870fcb06960cc2e3d5a6` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/release-1.4.13-leaves` | `c09e34571b964b4b1a6173304cf801e4c99045d5` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/release-notes-desktop-browser` | `c86f13901538aef278ace540c03900142fc18362` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/remote-probe-zeta-bins` | `95a3d697041e5e57a8cc9e57fbb46649ee26c2c0` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/resume-project-separator` | `236c42d52010eb01a9717e827f72bc87f139c874` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/room-wake-repair` | `1d7a35b8bed04d7278216b115af649e776552d52` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/runtime-diagnostics` | `8a591b8dae1b4cbfca39c82bf11061a7bdf2f403` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/server-auth` | `c6c5f56975eb93c4b8e325519e9b1ce71a6d6509` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/session-path-binding` | `ef3bcbd3708955e1411098a3ac125da9505e48bb` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/shared-im-conversation` | `faad80d5ed4d947283e7ebc7cbc445aa1d3d39ec` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/stats-i18n` | `cc7118fabe670dab4370da0ea81fb479648c8ef6` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/stats-spotlight` | `51c6a275b93e47ea395aedf682f223fbcf9a4641` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/studio-accounts-20261116` | `31f598f8a2e71f42c148d866eb530e596c056a32` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/studio-agent-surfaces-20261116` | `31f598f8a2e71f42c148d866eb530e596c056a32` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/studio-annotations-20261116` | `31f598f8a2e71f42c148d866eb530e596c056a32` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/studio-artifact-desktop-20261116` | `31f598f8a2e71f42c148d866eb530e596c056a32` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/studio-artifact-renderer-20261116` | `31f598f8a2e71f42c148d866eb530e596c056a32` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/studio-browser-closure-20261116` | `733d7dad02e9cd9a547ce56043d14d3888f1f543` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/studio-compaction-20261116` | `31f598f8a2e71f42c148d866eb530e596c056a32` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/studio-computer-producer` | `733d7dad02e9cd9a547ce56043d14d3888f1f543` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/studio-evaluation-producer` | `733d7dad02e9cd9a547ce56043d14d3888f1f543` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/studio-fake-surfaces` | `ea1f80e8a973c38656982cc2d479389a863deee3` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/studio-feature-settings-20261116` | `31f598f8a2e71f42c148d866eb530e596c056a32` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/studio-history-controls-20261116` | `31f598f8a2e71f42c148d866eb530e596c056a32` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/studio-host-ops` | `3d00203efd9264a80744d4c285a8df9543987529` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/studio-ida-20261116` | `31f598f8a2e71f42c148d866eb530e596c056a32` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/studio-media-20261116` | `31f598f8a2e71f42c148d866eb530e596c056a32` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/studio-native-extension-links-20261116` | `31f598f8a2e71f42c148d866eb530e596c056a32` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/studio-portability-fence-20261116` | `31f598f8a2e71f42c148d866eb530e596c056a32` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/studio-rpc` | `2e6d322f36f7f93c2857ae01c242bf8565bd6b82` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/studio-session-worktrees-20261116` | `31f598f8a2e71f42c148d866eb530e596c056a32` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/studio-surface-closure-20261116` | `733d7dad02e9cd9a547ce56043d14d3888f1f543` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/studio-two-factor-20261116` | `e60784b47add8925f9ae5e2b24f4b5d92ef699d6` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/studio-utilities-20261116` | `31f598f8a2e71f42c148d866eb530e596c056a32` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/studio-view-fence-20261116` | `31f598f8a2e71f42c148d866eb530e596c056a32` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/tui-async-outcome-20261205` | `945a5efccd2099ffabca2e28f6a1d0f4a6ab356f` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/tui-resume-timings-20261205` | `935ea9de919f3c9519f36fb9f22a01c0e18c1b64` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/tui-working-intent-20261205` | `4b86e4177a9af38393cfc29ec9e5627a9c2b8bbc` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/ui-audit-p0` | `a7132d9a821782e52d6159c56cd6adc60eb24287` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/ui-naming` | `a9bd8dab41b4815acf309733177afac02ebbcc11` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/zeta-theme-preview` | `7f31c566b4493175a343c330c970f2a88379733e` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `fix/zetaide-theme-flash` | `c3d153f659ccbf53455fde0f34a736d976d51f1c` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `perf/mermaid-lazy-chunk` | `b1f86971f8eaf9124f7767ef83540aa0a1a06380` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `perf/startup-latency` | `8520f292f3eee1d8b79ea9a5d9b00d048f03f64e` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `perf/tui-subagent-load` | `13f3edd1317ed16add5de51a4e043ffeec4bbce1` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `port/studio-sidebar` | `d5ef794bfd7bd01eefcde4da1408707cccb46590` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `recover/original-gaps-20261117` | `c25b45e854ba41d769fd564fe1126325310407c8` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `release/1.5.2-prep` | `bb069a2b7cd151a26f9f367287a48609406cab71` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `research/upstream-tui-20261205` | `793a5e39e1fb16da3ffd4b62bdceeaa17e88dbbf` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `sync/omp-19.3-final` | `164e78b593586c66be831c02f50c7e30464caa33` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `sync/omp-release/v18.15.0` | `e7d7f7f577685ef4f9f97fe73ae05824ff5fbb0b` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `sync/omp-release/v18.18.0` | `42cdcd6c6878ec772ad5247c506b31e022eba6c7` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `sync/omp-release/v18.18.1-2` | `e9eacee906eed2113530663b701a3283a68dce59` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `sync/omp-release/v18.18.3` | `bdcc8274717307ad9529610aeaa2493332e1143b` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `sync/omp-release/v18.19.0` | `151e433cf5e53d89184aad2aa9705432c044db84` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `sync/omp-release/v18.20.0` | `6a762ba05af5fd8b510cae84de41da7e17377906` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `sync/omp-release/v19.1.0` | `8a92b497ceaa53532bc2c73935dfc5b0a588e645` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `sync/omp-release/v19.2.0` | `729a8a3c946914cd20700cb0bb3fc5119eca987f` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `sync/studio-release/v0.2.0` | `faad80d5ed4d947283e7ebc7cbc445aa1d3d39ec` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `sync/studio-v0.2.4` | `03c247259d1bcc266225d550fda91e9dce6e80d7` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `sync/termide-0.51` | `bd0afca918d29588dfee3b0aaf5f0d00528f0a70` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `vendor/termide-0.49.0` | `9027ee09770915882dddfec865bb95bc1d01c072` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `verify/req099-eval-close` | `31f598f8a2e71f42c148d866eb530e596c056a32` | 2026-12-18 | 已合入 main（ancestor 校验） |
+| `docs/channel-metadata` | `bd16f95a580d918d803077c1c2646139aeb4b44e` | 2026-12-18 | 补丁等价内容已在 main（git cherry 全部 -） |
+| `docs/im-session-status` | `487f57b4ba7fb3dc6b968febd0759a2423db01fd` | 2026-12-18 | 补丁等价内容已在 main（git cherry 全部 -） |
+| `feat/default-logo-avatar` | `4cd4ccc8c9701fc55c604ed9574001fb02433e11` | 2026-12-18 | 补丁等价内容已在 main（git cherry 全部 -） |
+| `feat/official-html-report-skill` | `9855cfa104e0775a5fcad51a6012c7e9631a901c` | 2026-12-18 | 补丁等价内容已在 main（git cherry 全部 -） |
+| `feat/report-provenance` | `2704ae8554ca24a39882a891fe79ac9b55f5bc17` | 2026-12-18 | 补丁等价内容已在 main（git cherry 全部 -） |
+| `feat/team-rooms-finish` | `59fb13f0cd25ea810eaa2b631a891b014eb04038` | 2026-12-18 | 补丁等价内容已在 main（git cherry 全部 -） |
+| `feat/team-surfaces-finish` | `52ac27efc8b1ae0e808e11f34a79f4cf8fc4d9b8` | 2026-12-18 | 补丁等价内容已在 main（git cherry 全部 -） |
+| `fix/cli-help-inventory` | `5d0eb63bf1e3b712941e4f88eb2a13a1e4dc82a7` | 2026-12-18 | 补丁等价内容已在 main（git cherry 全部 -） |
+| `fix/im-adapters-ci` | `a934c307d1f8a0b879e57f9b15899640542c2c1a` | 2026-12-18 | 补丁等价内容已在 main（git cherry 全部 -） |
+| `fix/plugin-chain-naming` | `c2af6acae875ee6324fb0a51174b8c9ab1b571be` | 2026-12-18 | 补丁等价内容已在 main（git cherry 全部 -） |
+| `fix/plugin-cutover-proof` | `6e0c853b7ac2f540144e00db109d4781094c0735` | 2026-12-18 | 补丁等价内容已在 main（git cherry 全部 -） |
+| `fix/report-cd` | `962654e9337b73a40f3f275c7a537776e1122014` | 2026-12-18 | 补丁等价内容已在 main（git cherry 全部 -） |
+| `fix/report-tui` | `da27494b1b0727e93041a8e58f74627758de570d` | 2026-12-18 | 补丁等价内容已在 main（git cherry 全部 -） |
+| `perf/large-session-load` | `22819ef5d3852589d20952088966b5a683a85b52` | 2026-12-18 | 补丁等价内容已在 main（git cherry 全部 -） |
+| `perf/plugin-roots-resolution-cache` | `35767d329aad18cf4dafd31730dee21a1a15dc1b` | 2026-12-18 | 补丁等价内容已在 main（git cherry 全部 -） |
 
 ## 定期动作
 
