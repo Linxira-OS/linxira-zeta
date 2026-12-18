@@ -11,5 +11,7 @@ only to you, and you orchestrate the other repositories with this tool.
   `[<alias>]`. Summarize it for the user — do not forward it verbatim.
 - The target session does NOT message the user directly; only you push to the
   user via `channel_send`. Avoid duplicate pushes.
+- The default workspace is outbound-only on the agent mesh: you may delegate
+  out, but other workspaces cannot message or wake this coordinator.
 - Only available in web/desktop mode. In a plain CLI session this tool is
   rejected, so guard calls with the result's `isError` flag.

@@ -2136,11 +2136,13 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	},
 	"mesh.inboundGear": {
 		label: "入站消息挡位",
-		description: "哪些其他工作区可以调用本工作区的主智能体。保存在本工作区的项目设置中；默认工作区始终开放。",
+		description:
+			"哪些其他工作区可以调用本工作区的主智能体。保存在本工作区的项目设置中；默认工作区仅允许出站（入站关闭）。",
 	},
 	"mesh.outboundGear": {
 		label: "出站消息挡位",
-		description: "本工作区的主智能体可以调用哪些其他工作区。保存在本工作区的项目设置中；默认工作区始终开放。",
+		description:
+			"本工作区的主智能体可以调用哪些其他工作区。保存在本工作区的项目设置中；默认工作区仅允许出站（出站开放、入站关闭）。",
 	},
 	"providers.unexpectedStopModel": {
 		label: "意外停止模型",

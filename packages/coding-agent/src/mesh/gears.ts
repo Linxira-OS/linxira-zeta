@@ -6,7 +6,9 @@
  * Both are read from the project settings layer (`.zeta/settings.json` and
  * `.zeta/config.yml`), so a gear belongs to the workspace that owns the
  * repository rather than to the user's global config. The default workspace
- * (`~/.zeta/workspace`) always runs `open` in both directions.
+ * (`~/.zeta/workspace`) is the coordinator's home and runs outbound-only:
+ * outbound `open`, inbound `closed`. It can call other workspaces, but no
+ * other workspace may message or wake it.
  *
  * The engine is conservative in one place on purpose: the default workspace's
  * main agent is treated as a *main peer* from `repo-main-agents` upward. That
@@ -47,8 +49,8 @@ export const CLOSED_MESH_GEARS: MeshGears = { inbound: "closed", outbound: "clos
  */
 export const DEFAULT_MESH_GEARS: MeshGears = { inbound: "open", outbound: "open" };
 
-/** The default workspace's rule: it may call everyone and everyone may call it. */
-export const OPEN_MESH_GEARS: MeshGears = { inbound: "open", outbound: "open" };
+/** The default workspace's fixed rule: outbound calls allowed; inbound messages and wakes refused. */
+export const DEFAULT_WORKSPACE_MESH_GEARS: MeshGears = { inbound: "closed", outbound: "open" };
 
 /** Project settings keys carrying the two gears. */
 export const MESH_INBOUND_GEAR_SETTING = "mesh.inboundGear";
@@ -97,9 +99,11 @@ export function normalizeGear(value: unknown): MeshGear {
 	return isMeshGear(value) ? value : "open";
 }
 
-/** Defaults for a workspace root: open everywhere (the default workspace is always open). */
+/** Defaults for a workspace root: open for repositories, outbound-only for the default workspace. */
 export function defaultGearsForRoot(workspaceRoot: string | undefined): MeshGears {
-	return workspaceRoot !== undefined && isDefaultWorkspace(workspaceRoot) ? OPEN_MESH_GEARS : DEFAULT_MESH_GEARS;
+	return workspaceRoot !== undefined && isDefaultWorkspace(workspaceRoot)
+		? DEFAULT_WORKSPACE_MESH_GEARS
+		: DEFAULT_MESH_GEARS;
 }
 
 function mergeRecords(base: Record<string, unknown>, override: Record<string, unknown>): Record<string, unknown> {
@@ -121,7 +125,9 @@ function mergeRecords(base: Record<string, unknown>, override: Record<string, un
 
 /** Read `mesh.inboundGear` / `mesh.outboundGear` from one merged project layer. */
 export function gearsFromProjectLayer(layer: Record<string, unknown>, workspaceRoot?: string): MeshGears {
-	if (workspaceRoot !== undefined && isDefaultWorkspace(workspaceRoot)) return OPEN_MESH_GEARS;
+	// The default workspace's one-way boundary is structural: other workspaces
+	// must not wake the coordinator, so its project layer cannot reopen inbound.
+	if (workspaceRoot !== undefined && isDefaultWorkspace(workspaceRoot)) return DEFAULT_WORKSPACE_MESH_GEARS;
 	const mesh = layer.mesh;
 	const record =
 		mesh !== null && typeof mesh === "object" && !Array.isArray(mesh) ? (mesh as Record<string, unknown>) : {};
@@ -177,7 +183,7 @@ async function readYamlSettings(file: string): Promise<Record<string, unknown> |
  * the `.zeta` config root.
  */
 export async function readWorkspaceGears(workspaceRoot: string): Promise<MeshGears> {
-	if (isDefaultWorkspace(workspaceRoot)) return OPEN_MESH_GEARS;
+	if (isDefaultWorkspace(workspaceRoot)) return DEFAULT_WORKSPACE_MESH_GEARS;
 	const configDir = path.join(workspaceRoot, ".zeta");
 	const json = await readJsonSettings(path.join(configDir, "settings.json"));
 	const yml =

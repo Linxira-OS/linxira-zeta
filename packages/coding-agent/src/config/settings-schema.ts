@@ -5901,7 +5901,7 @@ export const SETTINGS_SCHEMA = {
 			group: "Agent",
 			label: "Inbound Messaging Gear",
 			description:
-				"Which other workspaces may call this workspace's main agent. Stored in this workspace's project settings; the default workspace is always open.",
+				"Which other workspaces may call this workspace's main agent. Stored in this workspace's project settings; the default workspace is outbound-only (inbound closed).",
 			options: [
 				{ value: "closed", label: "Closed", description: "No calls from other workspaces" },
 				{
@@ -5933,7 +5933,7 @@ export const SETTINGS_SCHEMA = {
 			group: "Agent",
 			label: "Outbound Messaging Gear",
 			description:
-				"Which other workspaces this workspace's main agent may call. Stored in this workspace's project settings; the default workspace is always open.",
+				"Which other workspaces this workspace's main agent may call. Stored in this workspace's project settings; the default workspace stays outbound-only (outbound open, inbound closed).",
 			options: [
 				{ value: "closed", label: "Closed", description: "No calls to other workspaces" },
 				{

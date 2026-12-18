@@ -90,3 +90,24 @@ directly — the settings panel still writes only the user layer:
 
 `!status` shows `记忆: off` until that file exists. See
 [Memory](./memory.md#project-scoped-memory) for the layered lookup order.
+
+## Wake boundary
+
+The default workspace is the coordinator's outbound delegation surface, not a
+workspace other repositories can wake. Its mesh gears are fixed to
+`outboundGear: open` and `inboundGear: closed`: `workspace_run` can delegate to
+registered workspaces, while another workspace cannot deliver a message, leave
+offline mail for, or wake its sessions. Wake envelopes and mailbox drains apply
+the same inbound refusal as direct messages.
+
+## Persona and conversation memory gap
+
+`PERSONA.md` above is the only workspace persona input today. The multi-scope
+persona / conversation / private-DM model, explicit promotion into the shared
+persona scope, and persona-only dreaming with review remain **Proposed**
+([ADR-0114](../document/adr/0114-persona-memory-scopes.md)): the current
+backend gate is open — every Mnemopi/local backend still consumes one
+`memoryNamespace` per runtime, and `AgentProfileOptions.memoryScopes` is
+advisory metadata. No dreaming module exists, and Team tracking / `rooms.db`
+must not be repurposed as persona memory. See [Memory](./memory.md#persona-and-conversation-scopes-proposed)
+for the proposed read/write policy and the missing backend capability.

@@ -23,6 +23,7 @@
 
 ## Side Effects
 - Runs a full agent turn in the target workspace session (may read/write files and spawn processes there).
+- The default workspace remains outbound-only on the agent mesh (`inboundGear: closed`): delegation does not let the target workspace message or wake the coordinator.
 - Registers the workspace path in `web.yml` (`remote.workspaces`) when opened via `@workspace open/create`.
 
 ## Errors

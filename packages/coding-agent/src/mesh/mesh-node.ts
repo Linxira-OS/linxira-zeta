@@ -16,7 +16,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { Snowflake, logger } from "@linxiraos/pi-utils";
-import { isDefaultWorkspace } from "../default-workspace";
+import { defaultCoordinatorWorkspace, isDefaultWorkspace } from "../default-workspace";
 import { MeshDirectory, isPidAlive } from "./directory";
 import { type GearParty, type MeshGears, evaluateGearCall, gearAllows, readWorkspaceGears } from "./gears";
 import {
@@ -258,7 +258,9 @@ export class MeshNode {
 		if (targetWorkspaceId === this.workspaceId) {
 			const sender = this.#localParty(input.from);
 			const targetParty = this.#localParty(parsed.agent);
-			if (sender?.role === "main" && targetParty?.role === "main") {
+			// The default workspace's inbound gear is cross-workspace only;
+			// its own sessions remain reachable to each other locally.
+			if (sender?.role === "main" && targetParty?.role === "main" && !isDefaultWorkspace(this.workspaceRoot)) {
 				const gears = await this.#gears();
 				const denial = await this.#gearDenial(sender, targetParty, gears, gears.inbound);
 				if (denial) return { to: raw, outcome: "failed", error: denial };
@@ -302,6 +304,14 @@ export class MeshNode {
 				workspaceId: targetWorkspaceId,
 				isDefaultWorkspace: isDefaultWorkspace(target.record.workspaceRoot),
 				role: target.record.role,
+				address: envelope.to,
+			});
+			if (denial) return { to: raw, outcome: "failed", error: denial };
+		} else if (await this.#isDefaultWorkspaceId(targetWorkspaceId)) {
+			const denial = await this.#gearDenialForTarget(input.from, {
+				workspaceId: targetWorkspaceId,
+				isDefaultWorkspace: true,
+				role: "main",
 				address: envelope.to,
 			});
 			if (denial) return { to: raw, outcome: "failed", error: denial };
@@ -459,6 +469,8 @@ export class MeshNode {
 
 		if (envelope.kind === "wake") {
 			if (!agent) return { ok: false, error: `Unknown agent "${localId}".` };
+			const inboundDenial = await this.#inboundDenial(envelope, agent);
+			if (inboundDenial) return { ok: false, error: inboundDenial };
 			await this.#drainAgent(agent.id, true);
 			this.#remember(envelope.id);
 			return { ok: true, outcome: "queued" };
@@ -716,13 +728,24 @@ export class MeshNode {
 	/** {@link #gearDenial} for a send, reading the target's advertised inbound gear. */
 	async #gearDenialForTarget(from: string, target: GearParty): Promise<string | undefined> {
 		const sender = this.#localParty(from);
-		if (!sender || sender.role !== "main" || target.role !== "main") return undefined;
+		if (!sender) return undefined;
+		if (!target.isDefaultWorkspace && (sender.role !== "main" || target.role !== "main")) return undefined;
 		const gears = await this.#gears();
 		const targetInbound =
 			target.workspaceId === this.workspaceId
 				? gears.inbound
-				: (await this.#directory.read(target.workspaceId))?.inboundGear;
+				: target.isDefaultWorkspace
+					? "closed"
+					: (await this.#directory.read(target.workspaceId))?.inboundGear;
 		return this.#gearDenial(sender, target, gears, targetInbound);
+	}
+
+	/** True when `workspaceId` is this machine's default workspace. */
+	async #isDefaultWorkspaceId(workspaceId: string): Promise<boolean> {
+		if (workspaceId === this.workspaceId) return isDefaultWorkspace(this.workspaceRoot);
+		const root = defaultCoordinatorWorkspace();
+		const canonical = await fs.realpath(path.resolve(root)).catch(() => path.resolve(root));
+		return workspaceId === workspaceIdFor(canonical);
 	}
 
 	/**
@@ -731,7 +754,10 @@ export class MeshNode {
 	 * before a gear tightened cannot bypass the current setting.
 	 */
 	async #inboundDenial(envelope: MeshEnvelope, localAgent: MeshAgentEntry): Promise<string | undefined> {
-		if (localAgent.role !== "main" || envelope.kind !== "message") return undefined;
+		if (envelope.kind !== "message" && envelope.kind !== "wake") return undefined;
+		// The default workspace's inbound boundary covers every local agent
+		// (main and subagents); other workspaces apply gears to their main.
+		if (localAgent.role !== "main" && !isDefaultWorkspace(this.workspaceRoot)) return undefined;
 		const from = tryParseMeshAddress(envelope.from);
 		if (!from?.workspace || this.#isOwnWorkspace(from.workspace)) return undefined;
 		const record = await this.#directory.read(from.workspace);

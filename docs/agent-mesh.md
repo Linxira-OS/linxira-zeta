@@ -107,16 +107,22 @@ target's inbound gear. A permissive sender therefore cannot bypass a `closed`
 target. Same-workspace messaging is structural — a main may always reach its
 own subagents, and a subagent may always reach its spawning main.
 
-Every repository now starts **`open`** in both directions (2026-11-07 ruling),
-and the **default workspace** (`~/.zeta/workspace`) is always `open`, so the
-home workspace and any repository can call each other out of the box. A
-repository that wants privacy tightens either gear in its own project settings;
-both directions must permit a call, and a `closed` target still accepts nobody.
+Every repository starts **`open`** in both directions (2026-11-07 ruling), and
+a repository can tighten either gear in its own project settings. The
+**default workspace** (`~/.zeta/workspace`) is the coordinator's home and is
+outbound-only: it is fixed to `outboundGear: open` and `inboundGear: closed`.
+It can call other workspaces, but no other workspace may deliver a message,
+queue offline mail, or wake it; its own project layer cannot reopen inbound.
+`workspace_run` is router-local delegation and does not cross the mesh, so the
+coordinator's outbound delegation still works while other workspaces stay
+unable to wake it. Both directions must permit a call, and a `closed` target
+still accepts nobody.
 
 Gears are advertised in the workspace's mesh directory record, so a sender can
 fail fast with a clear error. The receiving process re-checks its own settings
 on every direct delivery and every mailbox drain: tightening the inbound gear
 drops mail that was queued under the old setting instead of injecting it later.
+Wake envelopes follow the same inbound check as ordinary messages.
 
 ## IM bridge
 
