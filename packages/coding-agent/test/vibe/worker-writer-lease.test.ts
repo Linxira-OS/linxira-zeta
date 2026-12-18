@@ -2,8 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import { AgentRegistry } from "../../src/registry/agent-registry";
 import { WriterLeaseConflictError } from "../../src/utils/repo-lock";
-import { acquireVibeWorkerWriterLease } from "../../src/vibe/runtime";
+import { acquireVibeWorkerWriterLease, vibeWorkerLeaseCwd } from "../../src/vibe/runtime";
 
 const previousLockDir = process.env.PI_REPO_LOCK_DIR;
 const previousWriterTimeout = process.env.PI_WRITER_LEASE_TIMEOUT_MS;
@@ -12,11 +13,17 @@ let repo: string;
 let plain: string;
 let baseRepo: string;
 let engineerWorktree: string;
+let worktreeOne: string;
+let worktreeTwo: string;
 
 async function gitInit(dir: string): Promise<void> {
 	await fs.mkdir(dir, { recursive: true });
 	await Bun.write(path.join(dir, ".keep"), "");
-	const child = Bun.spawn(["git", "init", "-q", "-b", "main"], { cwd: dir, stdout: "ignore", stderr: "ignore" });
+	await git(dir, ["init", "-q", "-b", "main"]);
+}
+
+async function git(dir: string, args: string[]): Promise<void> {
+	const child = Bun.spawn(["git", ...args], { cwd: dir, stdout: "ignore", stderr: "ignore" });
 	await child.exited;
 }
 
@@ -30,7 +37,14 @@ beforeAll(async () => {
 	plain = path.join(root, "plain");
 	baseRepo = path.join(root, "team", "repos", "r");
 	engineerWorktree = path.join(root, "team", "worktrees", "r", "pm", "alice", "home");
+	worktreeOne = path.join(root, "worktrees", "worker-one");
+	worktreeTwo = path.join(root, "worktrees", "worker-two");
 	await gitInit(repo);
+	await Bun.write(path.join(repo, "base.txt"), "base\n");
+	await git(repo, ["add", "."]);
+	await git(repo, ["-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-qm", "init"]);
+	await git(repo, ["worktree", "add", "-q", "-b", "worker-one", worktreeOne, "HEAD"]);
+	await git(repo, ["worktree", "add", "-q", "-b", "worker-two", worktreeTwo, "HEAD"]);
 	await fs.mkdir(plain, { recursive: true });
 	await fs.mkdir(path.join(root, "team", ".zeta"), { recursive: true });
 	await Bun.write(
@@ -80,5 +94,30 @@ describe("vibe worker checkout isolation", () => {
 		const retry = await acquireVibeWorkerWriterLease(engineerWorktree, "WorkerTwo", "Main");
 		expect(retry?.agentId).toBe("WorkerTwo");
 		await retry?.release();
+	});
+
+	it("lets Vibe workers in separate linked worktrees hold concurrent leases", async () => {
+		const first = await acquireVibeWorkerWriterLease(worktreeOne, "WorkerOne", "Main");
+		const second = await acquireVibeWorkerWriterLease(worktreeTwo, "WorkerTwo", "Main");
+		expect(first?.checkoutRoot).toBe(worktreeOne);
+		expect(second?.checkoutRoot).toBe(worktreeTwo);
+		await Promise.all([first?.release(), second?.release()]);
+	});
+
+	it("resolves the lease cwd from a live worker session before the director root", () => {
+		const registry = AgentRegistry.global();
+		const id = "VibeWorkerLeaseCwdTest";
+		registry.register({
+			id,
+			displayName: id,
+			kind: "sub",
+			status: "running",
+			session: { sessionManager: { getCwd: () => worktreeOne } } as never,
+		});
+		try {
+			expect(vibeWorkerLeaseCwd(repo, id, repo)).toBe(worktreeOne);
+		} finally {
+			registry.unregister(id);
+		}
 	});
 });

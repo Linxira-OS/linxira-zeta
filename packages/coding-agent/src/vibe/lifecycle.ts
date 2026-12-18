@@ -45,6 +45,8 @@ export interface VibeSpawnLifecycleEvent extends VibeLifecycleBase {
 	agent: string;
 	childSessionFile: string;
 	createdAt: number;
+	/** Worker checkout cwd at spawn; used for per-worktree writer leases after revival. */
+	cwd?: string;
 	/** Absolute retention deadline; persists the ephemeral bound across recovery. */
 	expiresAt?: number;
 	identity?: VibeWorkerIdentity;
@@ -99,6 +101,7 @@ const LifecycleEvent = type({
 	agent: "string",
 	childSessionFile: "string",
 	createdAt: "number",
+	"cwd?": "string > 0",
 	"expiresAt?": "number",
 	"identity?": WorkerIdentity,
 })

@@ -203,6 +203,8 @@ interface VibeRecord {
 	parentSessionId: string;
 	parentSessionFile: string | null;
 	childSessionFile?: string;
+	/** Checkout cwd the worker was spawned in (per-worktree writer lease key). */
+	cwd?: string;
 	identity: VibeWorkerIdentity;
 	agent: AgentDefinition;
 	modelOverride?: string | string[];
@@ -1121,6 +1123,7 @@ export class VibeSessionRegistry {
 			cli: spawn.cli,
 			...scope,
 			childSessionFile,
+			cwd: spawn.cwd,
 			identity: spawn.identity ?? { role: "worker", generation: 1, lifecycle: "resident" },
 			...this.#resolveWorker(session, spawn.cli),
 			state: "idle",
@@ -1362,6 +1365,7 @@ export class VibeSessionRegistry {
 			parentSessionId: scope.parentSessionId,
 			parentSessionFile,
 			childSessionFile,
+			cwd: session.cwd,
 			identity,
 			agent,
 			modelOverride,
@@ -1391,6 +1395,7 @@ export class VibeSessionRegistry {
 						agent: agent.name,
 						identity,
 						childSessionFile: childSessionName,
+						...(record.cwd ? { cwd: record.cwd } : {}),
 						createdAt,
 						...(expiresAt === undefined ? {} : { expiresAt }),
 					},
@@ -2006,7 +2011,7 @@ export class VibeSessionRegistry {
 		// worker is restricted from its first turn, not only after a revive.
 		const agentAccountPools = validateAgentAccountPools(cfgTaskAgentAccountPools.get(session.settings));
 		return {
-			cwd: session.cwd,
+			cwd: record.cwd ?? session.cwd,
 			costGate: session.costGate,
 			agent: record.agent,
 			task: message,
@@ -2135,10 +2140,10 @@ export class VibeSessionRegistry {
 						throw new ToolError(`Vibe session "${record.id}" changed parent scope before its turn started.`);
 					}
 					const followUpParent = this.#parentForRecord(record, session);
-					// The worker writes in the director's checkout; serialize that
-					// checkout for the turn (idle workers hold nothing).
+					// Serialize each worker's own checkout (a worktree stays its
+					// own lease key); idle workers hold nothing.
 					const writerLease = await acquireVibeWorkerWriterLease(
-						session.cwd,
+						vibeWorkerLeaseCwd(session.cwd, record.id, record.cwd),
 						record.id,
 						followUpParent.getAgentId?.() ?? undefined,
 						signal,
@@ -2355,12 +2360,23 @@ export function aggregateVibeWorkerTokensPerSecond(ownerId: string): number | nu
 }
 
 /**
- * A Vibe worker turn writes in the director's checkout, so it takes the
- * checkout writer lease for the turn (per cwd, not for the worker's lifetime:
- * an idle worker holds nothing). Two workers in one checkout therefore
- * serialize their write turns instead of interleaving edits; a Team base
- * repository is refused outright. A plain non-repository directory has no
- * shared git metadata and skips the lease.
+ * Resolve the checkout a Vibe worker turn should lease: its live session cwd
+ * (a revived worker may sit in its own worktree), then the cwd recorded at
+ * spawn, then the director cwd for legacy records.
+ */
+export function vibeWorkerLeaseCwd(fallbackCwd: string, workerAgentId: string, recordedCwd?: string): string {
+	const liveCwd = AgentRegistry.global().get(workerAgentId)?.session?.sessionManager?.getCwd?.();
+	return liveCwd ?? recordedCwd ?? fallbackCwd;
+}
+
+/**
+ * A Vibe worker turn writes in its own checkout, so it takes that checkout's
+ * writer lease for the turn (per cwd, not for the worker's lifetime: an idle
+ * worker holds nothing). Workers in separate worktrees therefore run
+ * concurrently, while two workers sharing one checkout serialize their write
+ * turns instead of interleaving edits; a Team base repository is refused
+ * outright. A plain non-repository directory has no shared git metadata and
+ * skips the lease.
  */
 export async function acquireVibeWorkerWriterLease(
 	cwd: string,
