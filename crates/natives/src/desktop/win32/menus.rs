@@ -5,7 +5,7 @@
 use std::{ptr::with_exposed_provenance_mut, time::Instant};
 
 use uiautomation::{
-	UIAutomation, UIElement, UITreeWalker,
+	UIElement, UITreeWalker,
 	patterns::{
 		UIExpandCollapsePattern, UIInvokePattern, UILegacyIAccessiblePattern, UITogglePattern,
 	},
@@ -35,7 +35,7 @@ use super::{
 	},
 	ax::Win32Ax,
 	delivery::{ModalPopup, command_completed},
-	window,
+	uia, window,
 };
 
 const MAX_ITEMS: usize = 512;
@@ -51,8 +51,8 @@ fn failed(message: impl Into<String>) -> DesktopError {
 	DesktopError::ax_failed(message)
 }
 
-fn uia_error(error: impl std::fmt::Display) -> DesktopError {
-	failed(format!("UI Automation menu query failed: {error}"))
+fn uia_error(error: impl std::fmt::Display + uia::TimeoutHresult) -> DesktopError {
+	uia::read_error("UI Automation menu query", error)
 }
 
 struct Target {
@@ -460,8 +460,7 @@ impl Drop for ComApartment {
 
 struct UiaMenus<'a> {
 	target:     &'a Target,
-	ax:         Win32Ax,
-	automation: UIAutomation,
+	automation: uia::Automation,
 	walker:     UITreeWalker,
 	remaining:  usize,
 	// Fields are dropped in declaration order: COM must be released last.
@@ -470,16 +469,20 @@ struct UiaMenus<'a> {
 
 impl<'a> UiaMenus<'a> {
 	fn new(target: &'a Target) -> CoreResult<Self> {
+		// A hung target cannot answer the synchronous root lookup; refuse it
+		// before any UIA call.
+		uia::ensure_window_responds(target.hwnd)?;
 		let apartment = ComApartment::new()?;
-		let ax = Win32Ax::new_initialized();
-		let automation = UIAutomation::new_direct().map_err(uia_error)?;
-		let walker = automation.get_control_view_walker().map_err(uia_error)?;
-		Ok(Self { target, ax, automation, walker, remaining: MAX_UIA_NODES, _apartment: apartment })
+		// This client lives only inside the menu operation's apartment; it
+		// must not be cached where later desktop work could reuse it.
+		let automation = uia::Automation::new_direct_uncached()?;
+		let walker = automation.get_control_view_walker()?;
+		Ok(Self { target, automation, walker, remaining: MAX_UIA_NODES, _apartment: apartment })
 	}
 
 	fn owns(&mut self, element: &UIElement) -> CoreResult<()> {
 		self.target.check()?;
-		if self.ax.host_root(element) != Some(self.target.hwnd) {
+		if Win32Ax::host_root_with(&self.automation, element)? != Some(self.target.hwnd) {
 			return Err(failed("cannot establish exact HWND ownership of the UIA menu element"));
 		}
 		Ok(())
@@ -509,10 +512,10 @@ impl<'a> UiaMenus<'a> {
 	}
 
 	fn menu_bar(&mut self) -> CoreResult<UIElement> {
+		uia::ensure_window_responds(self.target.hwnd)?;
 		let root = self
 			.automation
-			.element_from_handle(Handle::from(self.target.hwnd.expose_provenance() as isize))
-			.map_err(uia_error)?;
+			.element_from_handle(Handle::from(self.target.hwnd.expose_provenance() as isize))?;
 		self.owns(&root)?;
 		let mut pending = vec![(root, 0)];
 		let mut found = None;
@@ -577,23 +580,27 @@ impl<'a> UiaMenus<'a> {
 		if title.len() > MAX_LABEL_UNITS * 4 {
 			return Err(failed("UIA menu label exceeds the bounded text limit"));
 		}
-		let legacy = element.get_pattern::<UILegacyIAccessiblePattern>().ok();
-		let state = legacy
-			.as_ref()
-			.map(|pattern| pattern.get_state().map_err(uia_error))
-			.transpose()?
-			.unwrap_or(0);
-		let expandable = element
-			.get_pattern::<UIExpandCollapsePattern>()
-			.ok()
-			.map(|pattern| pattern.get_state().map_err(uia_error))
-			.transpose()?
-			.is_some_and(|state| state != ExpandCollapseState::LeafNode);
-		let checked = if let Ok(pattern) = element.get_pattern::<UITogglePattern>() {
-			pattern.get_toggle_state().map_err(uia_error)? == ToggleState::On
-		} else {
-			state & STATE_CHECKED != 0
+		let legacy = uia::optional(
+			element.get_pattern::<UILegacyIAccessiblePattern>(),
+			"UI Automation menu query",
+		)?;
+		let state = match legacy {
+			Some(pattern) => pattern.get_state().map_err(uia_error)?,
+			None => 0,
 		};
+		let expandable = match uia::optional(
+			element.get_pattern::<UIExpandCollapsePattern>(),
+			"UI Automation menu query",
+		)? {
+			Some(pattern) => pattern.get_state().map_err(uia_error)? != ExpandCollapseState::LeafNode,
+			None => false,
+		};
+		let checked =
+			match uia::optional(element.get_pattern::<UITogglePattern>(), "UI Automation menu query")?
+			{
+				Some(pattern) => pattern.get_toggle_state().map_err(uia_error)? == ToggleState::On,
+				None => state & STATE_CHECKED != 0,
+			};
 		let mut has_submenu = expandable || state & STATE_HASPOPUP != 0;
 		if !has_submenu {
 			for child in self.children(element)? {
@@ -667,14 +674,19 @@ impl<'a> UiaMenus<'a> {
 		if original.path != current.path
 			|| !self
 				.automation
-				.compare_elements(&original.element, &current.element)
-				.map_err(uia_error)?
+				.compare_elements(&original.element, &current.element)?
 		{
 			return Err(failed("UIA menu changed; no command was dispatched"));
 		}
-		let command = if let Ok(pattern) = current.element.get_pattern::<UIInvokePattern>() {
+		let command = if let Some(pattern) = uia::optional(
+			current.element.get_pattern::<UIInvokePattern>(),
+			"UI Automation menu query",
+		)? {
 			UiaCommand::Invoke(pattern)
-		} else if let Ok(pattern) = current.element.get_pattern::<UILegacyIAccessiblePattern>() {
+		} else if let Some(pattern) = uia::optional(
+			current.element.get_pattern::<UILegacyIAccessiblePattern>(),
+			"UI Automation menu query",
+		)? {
 			if pattern
 				.get_default_action()
 				.map_err(uia_error)?
@@ -684,7 +696,10 @@ impl<'a> UiaMenus<'a> {
 				return Err(failed("UIA menu command has no invokable default action"));
 			}
 			UiaCommand::Legacy(pattern)
-		} else if let Ok(pattern) = current.element.get_pattern::<UITogglePattern>() {
+		} else if let Some(pattern) = uia::optional(
+			current.element.get_pattern::<UITogglePattern>(),
+			"UI Automation menu query",
+		)? {
 			UiaCommand::Toggle(pattern)
 		} else {
 			return Err(failed("UIA menu command has no supported command pattern"));
@@ -700,12 +715,9 @@ impl<'a> UiaMenus<'a> {
 		self.target.attached(std::ptr::null_mut())?;
 		window::ensure_pattern_safe(self.target.hwnd)?;
 		control::check()?;
-		command.run().map_err(|error| {
-			failed(format!(
-				"UIA menu command failed and may already have taken effect; do not replay \
-				 automatically: {error}"
-			))
-		})
+		command
+			.run()
+			.map_err(|error| uia::dispatch_error("UIA menu command", error))
 	}
 }
 
