@@ -312,6 +312,7 @@ function roomView(model: ActiveTeamHubModel, rows: number): JSXNode {
 							offset={start}
 							height={Math.max(1, visibleCount * 3)}
 							role="zeta.team.workspace.timeline-scrollbar"
+							onScroll={delta => model.scrollBy(-delta)}
 							onJump={offset => model.jumpTimelineOffset(offset)}
 						/>
 					) : null}
