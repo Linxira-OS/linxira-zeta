@@ -14,6 +14,10 @@
   `branch registry`）校验三件事：有未登记的分支、登记了却已消失的分支、
   已退役却还存在的分支——任一成立就红。超过 30 天的 `feat/fix/chore` 与超过
   90 天的 `backup/spike` 只警告。
+- 退役用 `bun scripts/branch-cleanup.ts`：先 dry-run（`--older-than <days>` 或显式分支名），
+  再 `--apply`。它会归档唯一提交 bundle 到 `~/.zeta/parked-evidence/<date>/branch-cleanup/`、
+  更新登记簿并删除分支；仍被 worktree 签出的分支会被拒绝，`dev/*`/`park/*`/`archive/*`
+  默认需要 `--include-protected`。
 - 命名即生命周期：`feat|fix|chore` 合完就删；`sync/omp-release/*` 合完就删；
   `backup/*` 是保护点，确认可弃后删；`spike/*` 结论落地后删；`dev/*` 只归用户。
 - worktree 脏着就删等于丢数据：先 commit，或拷到

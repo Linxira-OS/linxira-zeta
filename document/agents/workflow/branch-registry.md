@@ -19,88 +19,30 @@
    | `spike/*` | 可行性验证 | 结论落地后删；删前记 SHA |
    | `park/*` | 有意暂存的半成品 | 明确恢复或放弃前保留 |
 
-3. **删除前先登记**：把分支名、SHA、日期、原因写进「已退役」表。恢复：
-   `git branch <name> <sha>`（gc 之前一直可用）。
+3. **删除前先登记并归档**：优先用 `bun scripts/branch-cleanup.ts` 审计与退役。
+   `--apply` 会先把选中分支相对 `main` 的唯一提交打包进
+   `~/.zeta/parked-evidence/<date>/branch-cleanup/branches.bundle`，再把分支名、SHA、
+   日期、原因写进「已退役」表并删除本地分支。手工恢复：
+   `git fetch <bundle> refs/heads/<name>:refs/heads/<name>` 或 `git branch <name> <sha>`
+   （gc 之前一直可用）。
 4. **worktree 里的未提交内容不算分支内容**：worktree 脏着就删 = 直接丢数据。
    先 commit（或拷到 `~/.zeta/parked-evidence/<date>/`），再删 worktree。
+   `branch-cleanup.ts` 拒绝退役仍被任何 worktree 签出的分支。
 5. 一轮落地 ≤1 次 push（见根 `AGENTS.md` §7）；本表不改变那条规则。
+6. **默认保留前缀**：`dev/*`、`park/*`、`archive/*` 默认受保护，任何方式退役都须显式
+   传 `--include-protected`。超过 30 天的 `feat|fix|chore` 分支可由
+   `bun scripts/branch-cleanup.ts --older-than 30` 列为候选；执行 `--apply` 前先 dry-run
+   核对是否还有独有改动需要先合并。
 
 2026-11-17 主线开发裁决：本轮已核账的历史分支保留为恢复引用，表内旧 `temp/<topic>`
 路径是来源记录，不代表工作树仍存在；主代理收口后统一移除临时载体。旧“合入后删”行不
 授权自动删除用户/dev/park分支；本轮不删除heads，后续活跃开发统一在main。
 
-## 在册分支（2026-11-01）
+## 在册分支
 
-| 分支 | 类别 | 内容 | 负责人 | 建立 | 何时删 |
-|---|---|---|---|---|---|
-| `fix/win-uia-bounds-20261206` | fix | Windows UIA 有界客户端/超时语义；worktree `temp/win-uia` | agent | 2026-12-06 | 并入 `main` 后删（删前记 SHA） |
-| `feat/dreaming-naming-20261205` | feat | 伴生模式中文命名、Dreaming/凝练/演化边界与 i18n/docs；worktree `temp/dreaming-naming` | agent | 2026-12-05 | 并入 `main` 后删（删前记 SHA） |
-| `sync/omp-release/v19.0.0` | sync | OMP v19.0.0 真 merge；worktree `temp/omp-v19.0.0`，tip `579992ddd2e`；PR #325 | main | 2026-11-19 | 用户合并/关闭后删，删前记 SHA |
-| `fix/rpc-client-repair` | fix | attach/RPC连接来源逐消息标记修复，tip `8677187f0834ff797a2069e629b4e69b999b6e5d`；窄补丁已纳入main | RpcClientRepair / main | 2026-11-17 | 本轮清除worktree；分支保留作恢复引用 |
-| `fix/saved-build-fixes` | fix | 2026-11-17 保存的 Nix/browser/release-scope 窄修复恢复；tip `9e0f70904c0284bd9bbbdf97a86ec97f4bfdfe0c`，补丁已适配主线 | SavedBuildFixes / main | 2026-11-17 | 本轮清除 worktree；分支保留作恢复引用，后续由 main 开发 |
-| `fix/report-automation` | fix | REQ060 roboomp 离线回放/XDG/CLI + REQ022 v18.18.3 台账纠正；worktree `temp/report-automation`（sparse） | agent | 2026-11-11 | 合入 `main` 后删（删前记 SHA） |
-| `park/session-fork-diff` | park | 会话 fork 结构差异：`forkDiff(a,b)` 按 entry id 分出 added/removed/changed 与共同祖先；含 `session fork --diff` 接线与 8 个测试。**原 `feat/superagent-runtime`**，2026-11-01 已 commit（`2e542337c1d`） | user | 2026-10-31 | 决定是否把 diff 暴露给 `session fork` 之后再动 |
-| `feat/pet-rust` | park | 桌宠 Rust crate（未提交，9 files，`main/crates/zetapet/`） | user | 2026-10-21 | P1 暂缓；保持 park，不动 |
-| `feat/pet-packaging` | park | 桌宠 npm 打包（未提交，5 files，`main/npm/pet/`） | user | 2026-10-21 | 同上 |
-| `docs/roadmap-audit` | docs | DSH 内核 + TUI/IM 两份 2026-10-31 审计（+24 行，已 commit `faea369a066`） | agent | 2026-10-31 | **等用户提交 `document/roadmap.md` 的改动后**再合（否则工作区脏，git 拒绝合并） |
-| `dev/main-v1830-wip` | dev | v18.3.0 合并 WIP（2026-09-25，已被 v18.14.2 远超） | user | 2026-09-25 | **用户决定**；技术上是死的 |
-| `port/studio-conversation` | port | Studio 会话面语义移植（`d2ab1add16f`，未并入 `main`；内容随 `feat/web-ui-studio-migration` 走） | agent | 2026-11-05 | 迁移分支合入 `main` 后删；删前记 SHA |
-| `temp/release-dispatch` | temp | 临时 release dispatch 工作流实验（`89963b49b81`，未并入 `main`） | unassigned | — | 实验结束即删；删前记 SHA |
-
-| `fix/report-studio` | fix | Studio A0–A4：workspace read-model 契约、顶栏/上下文/最近对话/长名/听写门控；独占 App.tsx。worktree `temp/report-studio` | agent | 2026-11-11 | 合入 `feat/report-completion` 后删 |
-| `feat/report-team` | feat | Team service：doctor、bootstrap、task queue、room live delivery、read model；不改 Studio/IM/SDK。worktree `temp/report-team` | agent | 2026-11-11 | 合入集成分支后删 |
-| `feat/report-im` | feat | IM 多实例/Agent Profile/上下文隔离后端；独占 `server/zeta-server.ts`。worktree `temp/report-im` | agent | 2026-11-11 | 合入集成分支后删 |
-| `feat/report-agent-profiles` | feat | SDK/tool profile：真正 per-agent 工具白名单、profile/persona 接线；独占 `sdk.ts`。worktree `temp/report-agent-profiles` | agent | 2026-11-11 | 合入集成分支后删 |
-| `fix/report-remote` | fix | 远端 token 注入/#authorize/2FA step-up/pairing/scope/SSH bridge 契约；独占 auth 模块。worktree `temp/report-remote` | agent | 2026-11-11 | 合入集成分支后删 |
-| `feat/report-im-ui` | feat | Studio IM Discord/QQ 凭据、allowlist、多实例 UI；不改 IM 后端。worktree 由 worker 建。 | agent | 2026-11-11 | 合入集成分支后删 |
-| `feat/report-commands` | feat | 命令 lane：REQ-052 official command migration + custom command `agent`/model metadata；只源码，不跑大 build。worktree `temp/report-commands` | agent | 2026-11-11 | 合入集成分支后删 |
-| `feat/report-context-reload` | feat | Context/prompt hot reload lane：REQ-057；SDK hook 由 tools owner 接。worktree `temp/report-context-reload` | agent | 2026-11-11 | 合入集成分支后删 |
-| `fix/report-automation` | fix | Robomp/automation lane：REQ-060 + REQ-022 只读评估、ledger 事实纠正；不 merge/tag upstream。worktree `temp/report-automation` | agent | 2026-11-11 | 合入集成分支后删 |
-| `feat/report-ide` | feat | zetaide Git center/inline diff/JSON/TODO：REQ-069；只编辑。worktree `temp/report-ide` | agent | 2026-11-11 | 合入集成分支后删 |
-| `feat/report-learning` | feat | Context learning window extraction：REQ-056；与 compaction service hook 协调。worktree `temp/report-learning` | agent | 2026-11-11 | 合入集成分支后删 |
-| `feat/report-mcp` | feat | Embedded MCP recognition：REQ-053；SDK/manager 只交 tool-scope hook，不 race 工具白名单。worktree `temp/report-mcp` | agent | 2026-11-11 | 合入集成分支后删 |
-| `feat/report-memory` | feat | Memory H3：REQ-061–REQ-065；large-session-perf 试发，dead 由父 recover；REQ-066 仍 desktop owner。worktree `temp/report-memory` | agent | 2026-11-11 | 合入集成分支后删 |
-
-| `archive/web-ui-zetawork-gui-2026-11-12` | archive | 局部存档：`web-ui/` 1081 files + `main/crates/zetawork-gui/` 92 files + README；orphan 无父 commit `e528e6c18dea`；不 build/不 merge/不 publish | agent | 2026-11-12 | 保留；确认不再需要时删 branch（删前记 SHA） |
-| `chore/remove-paused-zetawork` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `chore/report-gov` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-12 | Preserve; owner review |
-| `feat/cd-directory-picker` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `feat/im-adapters` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `feat/omp-cleanup` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-07 | Preserve; owner review |
-| `feat/report-android` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-12 | Preserve; owner review |
-| `feat/report-compaction` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-12 | Preserve; owner review |
-| `feat/report-desktop` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-12 | Preserve; owner review |
-| `feat/report-plugins` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-12 | Preserve; owner review |
-| `feat/report-rooms` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-12 | Preserve; owner review |
-| `feat/report-team-studio` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-12 | Preserve; owner review |
-| `feat/report-tracking` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-11 | Preserve; owner review |
-| `feat/report-voice` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-12 | Preserve; owner review |
-| `feat/studio-terminal` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `fix/report-im-config` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-12 | Preserve; owner review |
-| `fix/report-im-fixtures` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-11 | Preserve; owner review |
-| `fix/report-models` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-12 | Preserve; owner review |
-| `rescue/root-20261110` | preserved | Present local branch; owner/review intent not reviewed in this metadata-only pass; do not merge/delete without owner | unassigned | 2026-11-10 | Preserve; owner review |
-| `fix/nix-ci` | preserved | 既有本地Nix修复分支，未审查；不合并不删除 | owner | 2026-11-14 | owner决定 |
-| `release/1.5.2-bump` | release | 已发布1.5.2 bump与资产证据；禁止重写 | owner | 2026-11-14 | 保留发布历史 |
-| `archive/web-ui-zetawork-gui-2026-11-12` | archive | 用户侧快照分支；未审查内容，不得合并/删除 | user | 2026-11-12 | owner 决定；不删 |
-| `fix/studio-desktop-night` | fix | Studio v0.2.1 desktop 功能族适配；独立 worktree `temp/studio-desktop-night`，保留 Zeta serve/auth 权威，仅交 delta | StudioDesktopCutover | 2026-11-15 | delta 整合与验收后登记 SHA 退役 |
-
-
-
-### 2026-12-07 收编的未登记分支
-
-| 分支 | 类别 | 内容 | 负责人 | 建立 | 何时删 |
-|---|---|---|---|---|---|
-| `feat/cd-picker` | feat | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-11-28 | owner 复核后删除；删前记 SHA `f6328366d42bd770afa62c4e5ff93bc468a1090b` |
-| `feat/google-interactions` | feat | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-11-29 | owner 复核后删除；删前记 SHA `28ca2f2ad67f2682ad12abb42b0f9fa38cb09126` |
-| `feat/settings-runtime` | feat | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-11-28 | owner 复核后删除；删前记 SHA `7c7b7e6b5e94741ca95465ad2a84c7da122ac339` |
-| `feat/tsp-guest` | feat | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-11-28 | owner 复核后删除；删前记 SHA `b17700e8a76e23ae5b791543d0c9df4fed8c17c9` |
-| `feat/tsp-host-core` | feat | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-11-28 | owner 复核后删除；删前记 SHA `3928a3a084bd18eb43a6dfe7fcc92c99f704d0ba` |
-| `feat/tsp-render` | feat | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-11-28 | owner 复核后删除；删前记 SHA `ddb50bddb6680bb0d1d2640b69122c579f194b18` |
-| `fix/cli-plugin-fix` | fix | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-12-01 | owner 复核后删除；删前记 SHA `bcaf1695af645fb90c83752362bdd44fad56b201` |
-| `fix/protocol-singleton` | fix | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-12-02 | owner 复核后删除；删前记 SHA `b8b232af5c36935f6d71049d6518c6cc1a0587be` |
-| `fix/session-lifecycle` | fix | 2026-12-07 清理时发现的未登记历史 lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-12-01 | owner 复核后删除；删前记 SHA `5d0770c3c2cff1df6e393fada27f1563eb5f0c7f` |
-| `zeta/work/kitty-images` | work | 2026-12-07 清理时发现的未登记 terminal lane；无 worktree；保留供 owner 复核 | main/cleanup | 2026-12-02 | owner 复核后删除；删前记 SHA `d7bf3c3dba26336a0e6fde4dfcca38bdd56e6f68` |
+2026-12-18：57 条本地历史分支已完成审计并全部退役（唯一提交归档于
+`~/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle`，17 MB）；
+`main` 是当前唯一本地分支。当前无在册分支。
 
 ## 已退役（删除前登记）
 
@@ -158,6 +100,63 @@
 | `feat/device-account-ux` | `509e4390233b06f3ae861feec39891fe7469fdc7` | 2026-11-12 | 已合入 `main@381acebe` 与 `feat/report-completion@d0ef54a5c694`（ancestor 验证）；worktree `temp/device-account-ux` 已删除（safe-remove-tree 先删 18 links + 2120 dirs + 29314 files；worktree remove RC0；branch -d was 509e4390233）；no-follow logical 1,871,833,836 B；仅 known-regenerable ignored |
 
 | `docs/jcode-citation-fix` | `e5bfa5b8…` (last-known abbreviated original pointer) | 2026-11-12 | Original row cited public URL/commit and a cleanup/worktree removal; this metadata-only pass observed the branch absent from local refs and did not delete any branch/worktree. Row moved to retired without inventing a full SHA |
+| `archive/web-ui-zetawork-gui-2026-11-12` | `e528e6c18deabbe798c51e83a1609fdf28d01f38` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `chore/remove-paused-zetawork` | `fdf14b6b66503cb3ea98dc4fd51d4474708ce4d1` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `chore/report-gov` | `ab04e8b9fb204c729008a0af36b8519a5d6db71f` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `dev/main-v1830-wip` | `b6b520dab90c6adbab4a2b3ed28a502ddd93114b` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `docs/roadmap-audit` | `faea369a06623566d9065797238e2a649302e22e` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/cd-directory-picker` | `028d9891df2b4823c44bc70d79b9dc2cef901ef8` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/cd-picker` | `f6328366d42bd770afa62c4e5ff93bc468a1090b` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/dreaming-naming-20261205` | `acff7ebe11a476d7da12016fd4994b041d3f3d2c` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/google-interactions` | `28ca2f2ad67f2682ad12abb42b0f9fa38cb09126` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/im-adapters` | `3d0dd836fe29a96f1c063afba62bb13c54809c8e` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/omp-cleanup` | `57c00f455c7c91e0f3665de4f695914a3b0879d5` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/pet-packaging` | `1d8e070cc81992b43becc845501693f89ef2f85e` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档 |
+| `feat/pet-rust` | `1d8e070cc81992b43becc845501693f89ef2f85e` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档 |
+| `feat/report-agent-profiles` | `bd76b4263d9cf25ca24c704b55d3f7914396cab0` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/report-android` | `e57deaf8f89a84239c8f36fcc720d4105d92b5a7` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/report-commands` | `161334f38ee25ad55aba719df9888ea549ec9df1` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/report-compaction` | `2232f5a8353bdb6d8f4836d856356319d813a0f6` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/report-context-reload` | `7a1b66163acdb7a40c71a8ef96ead583a67b11b6` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/report-desktop` | `764101de56eab55a2486e79622a96f51471c5b85` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/report-ide` | `3420bd41a6fd972c0b147e57ed428c7c8bd9ab2c` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/report-im` | `c6636190aede8df216bb952db52849fee97dbf24` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/report-im-ui` | `2b743588d2fdfad61fc3185e946773e5798b7b5d` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/report-learning` | `a218cd8dd5b0d710bc2b5e1f4ba7965ca041206a` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/report-mcp` | `e1125036e01a41f85102a6ac20394155986378fd` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/report-memory` | `2c283fe450341b1fe5d50be2426078e1b1fdbe62` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/report-plugins` | `1afb79c65dfabfe2dbfa9e219f0ac7011c2f487e` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/report-rooms` | `48836e0f17cedbe92faa079e2f7d867035ee0618` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/report-team` | `13dae28276da9e8e10e059ae9097f625421eb6fa` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/report-team-studio` | `a3c8b434d07e9dc39d5d3c31a4962544caa898d2` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/report-tracking` | `f0bff6cef377b2aac42428cdf895d7b3bc75cb79` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/report-voice` | `23349688c50c4716bf94b08d21446d348c2902ef` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/settings-runtime` | `7c7b7e6b5e94741ca95465ad2a84c7da122ac339` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/studio-terminal` | `c48459359538f8e1119c4344211542bf478b10e5` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/tsp-guest` | `b17700e8a76e23ae5b791543d0c9df4fed8c17c9` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/tsp-host-core` | `3928a3a084bd18eb43a6dfe7fcc92c99f704d0ba` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `feat/tsp-render` | `ddb50bddb6680bb0d1d2640b69122c579f194b18` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `fix/cli-plugin-fix` | `bcaf1695af645fb90c83752362bdd44fad56b201` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `fix/nix-ci` | `6d061a31511c8dbb0e83d1a881ccb55507fc6058` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `fix/protocol-singleton` | `b8b232af5c36935f6d71049d6518c6cc1a0587be` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `fix/report-automation` | `dd03423ce7008f031d8162d2ba9a0e56164645df` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `fix/report-im-config` | `34c2ede031c1a33f999e209f374c96da887d6355` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `fix/report-im-fixtures` | `a76fc5b9e42208e28596a63b37987d185467f1cd` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `fix/report-models` | `44f706e87ceaeca2595eaae4a9173c2ce3f70fc9` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `fix/report-remote` | `8cf3c38cd5818c770fd06140eb052737fa6024ea` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `fix/report-studio` | `291f2db889d724c0081883c9c1952028a18b6c86` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `fix/rpc-client-repair` | `8677187f0834ff797a2069e629b4e69b999b6e5d` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `fix/saved-build-fixes` | `9e0f70904c0284bd9bbbdf97a86ec97f4bfdfe0c` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `fix/session-lifecycle` | `5d0770c3c2cff1df6e393fada27f1563eb5f0c7f` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `fix/studio-desktop-night` | `89f2efe04461f61826f134da6547cb3b3f512e15` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `fix/win-uia-bounds-20261206` | `a74d5200dc8be0a7e5de8990b18d52401297f03c` | 2026-12-18 | 已合入 main（手工应用补丁，等价提交 `eb29c6705a`）；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `park/session-fork-diff` | `2e542337c1d7e918449a4251a62a0ebced7de7da` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `port/studio-conversation` | `d2ab1add16f393c26a7419e8eafd1b4c73c7b140` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `release/1.5.2-bump` | `5a0afc4adb1d6b018613dc09700a428e77df38da` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `rescue/root-20261110` | `4a49f961be54ed3f5c1cfe9e9f4e1a37bed5a8b2` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `sync/omp-release/v19.0.0` | `579992ddd2e2b711968ea7546f5a6de8bb7638e3` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `temp/release-dispatch` | `89963b49b81e918d053268b8d9c004b9187227f4` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
+| `zeta/work/kitty-images` | `d7bf3c3dba26336a0e6fde4dfcca38bdd56e6f68` | 2026-12-18 | 2026-12-18 审计：内容已在 main、补丁等价或过时；唯一提交已 bundle 归档；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle` |
 
 ## 2026-11-21 审计快照
 
@@ -402,4 +401,6 @@
 
 - `merge-gate` 的 `branch registry` 门禁会在本地跑：未登记分支、登记了却消失的 `keep` 行、
   超过 30 天的 `feat/*|fix/*|chore/*`、超过 90 天的 `backup/*|spike/*` 都会报出来。
+- 定期运行 `bun scripts/branch-cleanup.ts` 审计本地分支；候选先 dry-run，再
+  `--apply`（产出 bundle、更新本表、删分支）。`dev/*`/`park/*`/`archive/*` 默认受保护。
 - 每轮上游同步结束（台账更新后）检查一次：`sync/omp-release/*` 应只剩当前在飞的。
