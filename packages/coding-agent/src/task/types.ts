@@ -79,6 +79,7 @@ export const taskItemSchema = type({
 	"outputSchema?": outputSchemaInputSchema,
 	"schemaMode?": '"permissive" | "strict"',
 	"tools?": "string[]",
+	"dependsOn?": "string[]",
 	"+": "delete",
 });
 const taskItemSchemaIsolated = type({
@@ -89,6 +90,7 @@ const taskItemSchemaIsolated = type({
 	"outputSchema?": outputSchemaInputSchema,
 	"schemaMode?": '"permissive" | "strict"',
 	"tools?": "string[]",
+	"dependsOn?": "string[]",
 	"isolated?": "boolean",
 	"+": "delete",
 });
@@ -195,6 +197,7 @@ function createTaskSchema(options: {
 				...schemaFields,
 				...toolsField,
 				...gatedFields,
+				"dependsOn?": "string[]",
 				"isolated?": "boolean",
 				"+": "delete",
 			});
@@ -215,6 +218,7 @@ function createTaskSchema(options: {
 			...schemaFields,
 			...toolsField,
 			...gatedFields,
+			"dependsOn?": "string[]",
 			"+": "delete",
 		});
 		return guardBatchAgent(

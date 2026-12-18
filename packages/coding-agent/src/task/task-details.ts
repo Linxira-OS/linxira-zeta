@@ -95,6 +95,12 @@ export interface TaskItem {
 	/** Run this spawn in an isolated worktree (batch form; flat form carries it top-level). */
 	isolated?: boolean;
 	/**
+	 * Batch form: sibling task `name`s that must finish before this item starts.
+	 * Their compact results are appended to this item's context; a failed
+	 * prerequisite fails this item without starting it.
+	 */
+	dependsOn?: string[];
+	/**
 	 * Internal batch-integration barrier: force `task.isolation.apply=false` for
 	 * this item. Never part of the wire schema or model-facing docs.
 	 */
@@ -132,6 +138,8 @@ export interface TaskParams {
 	tasks?: TaskItem[];
 	/** Batch form: shared background prepended to every assignment; required by the batch schema. */
 	context?: string;
+	/** Batch item dependency refs carried through dispatch; never a flat-form wire field. */
+	dependsOn?: string[];
 	/** Run in an isolated worktree (flat form; per-item in batch form). */
 	isolated?: boolean;
 	/** Internal per-spawn override from the batch integration barrier; never a wire field. */

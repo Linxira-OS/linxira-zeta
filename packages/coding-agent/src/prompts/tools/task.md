@@ -35,6 +35,7 @@ Run one agent synchronously.
    - Prefer one agent to investigate + edit.
      {{#if batchEnabled}}
 - `context`: shared (`# Goal`, `# Contract` interfaces); NEVER repeat per task.
+- `dependsOn`: sibling task `name`s this item waits for; their compact results are added to its context and a failed prerequisite fails the item without starting it. Omit for independent work.
   {{/if}}
   {{#if steps}}
 - `steps`: ordered stages for one agent; each is sent only after it finishes the previous one. Earlier stages' reports arrive as progress messages; the last stage's result is returned.

@@ -54,6 +54,13 @@ import { AgentOutputManager } from "./output-manager";
 import { mapWithConcurrencyLimitAllSettled, Semaphore } from "./parallel";
 import { renderStepsBrief } from "./steps";
 import { repairTaskParams } from "./repair-args";
+import {
+	planTaskDependencies,
+	TaskDependencyTracker,
+	type TaskDependencyGate,
+	type TaskDependencyOutcome,
+	type TaskDependencyPlan,
+} from "./dependencies";
 import { enqueueToolUpdate, flushToolUpdates, runWithCoalescedToolUpdates } from "./tool-update";
 import {
 	invalidModelSelectorReason,
@@ -231,6 +238,11 @@ function validateShapeParams(batchEnabled: boolean, params: TaskParams): string 
 	if (batchEnabled && params.tasks !== undefined && params.model !== undefined) {
 		return "Top-level `model` is not part of the batch shape. Set `tasks[].model` instead.";
 	}
+	if (Object.hasOwn(params, "dependsOn")) {
+		return params.tasks !== undefined
+			? "Top-level `dependsOn` is not part of the batch shape. Set `tasks[].dependsOn` instead."
+			: "`dependsOn` is only available on `tasks[]` items in a batch call.";
+	}
 	if (!batchEnabled) {
 		const disallowed = (["tasks", "context"] as const).filter(field => params[field] !== undefined);
 		if (disallowed.length > 0) {
@@ -391,6 +403,7 @@ function spawnParamsFor(params: TaskParams, item: TaskItem, defaultAgent: string
 	if ("schemaMode" in item) spawn.schemaMode = item.schemaMode;
 	if ("tools" in item) spawn.tools = item.tools;
 	if ("effort" in item) spawn.effort = item.effort;
+	if (item.dependsOn !== undefined) spawn.dependsOn = item.dependsOn;
 	if ("model" in item) spawn.model = item.model;
 	if (item.isolated !== undefined) {
 		spawn.isolated = item.isolated;
@@ -406,6 +419,7 @@ interface SpawnPlan {
 	params: TaskParams;
 	items: TaskItem[];
 	spawns: TaskParams[];
+	dependencies: TaskDependencyPlan;
 }
 
 /** A present but blank `model` (see {@link normalizeModelSelector}): "use the agent's routing", not a selector. */
@@ -456,7 +470,9 @@ function planSpawns(
 		validateShapeParams(batchEnabled, params) ?? validateSpawnParams(params, batchEnabled, stepsEnabled, settings);
 	if (error) return error;
 	const items = resolveSpawnItems(params);
-	return { params, items, spawns: items.map(item => spawnParamsFor(params, item, defaultAgent)) };
+	const dependencies = planTaskDependencies(items);
+	if (typeof dependencies === "string") return dependencies;
+	return { params, items, spawns: items.map(item => spawnParamsFor(params, item, defaultAgent)), dependencies };
 }
 
 /**
@@ -527,6 +543,20 @@ function mergeSyncPayloads(
 		projectAgentsDir,
 		isError,
 	};
+}
+
+/** Prerequisite outcome derived from one settled task payload. */
+function taskPayloadOutcome(payload: AgentToolResult<TaskToolDetails> | undefined): TaskDependencyOutcome {
+	if (!payload) return { ok: false, text: "Task was cancelled before it started." };
+	const text = payload.content.find(part => part.type === "text")?.text ?? "(no output)";
+	const result = payload.details?.results?.[0];
+	const failed =
+		payload.isError === true ||
+		!result ||
+		result.aborted === true ||
+		result.exitCode !== 0 ||
+		result.error !== undefined;
+	return { ok: !failed, text };
 }
 
 /** Generic worker agent types; several in one call usually means a more specific type exists. */
@@ -970,6 +1000,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 		index: number,
 		signal: AbortSignal,
 	): Promise<SpawnRun | undefined> {
+		if (spawn.dependsOn?.length) return undefined;
 		if (spawn.tools?.length && this.session.getPlanModeState?.()?.enabled === true) return undefined;
 		let blocking: boolean;
 		try {
@@ -1091,6 +1122,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 		}
 		const { params } = plan;
 		const spawnItems = plan.items;
+		const dependencyTracker = new TaskDependencyTracker(plan.dependencies);
 		// A root-wide fan-out cap, separate from `task.maxConcurrency`: one call
 		// cannot open an unbounded batch before any permit is even taken.
 		const batchLimit = taskBatchLimitError(spawnItems.length);
@@ -1166,6 +1198,11 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 		// (settings flipped mid-stream) cannot be re-homed and starts over.
 		const adopted = launchSession ? await launchSession.adopt(normalizedSpawnParams) : new Map<number, SpawnRun>();
 		for (const [index, run] of adopted) {
+			if (spawnItems[index]?.dependsOn?.length) {
+				run.discard("dependent task cannot launch speculatively");
+				adopted.delete(index);
+				continue;
+			}
 			if (run.identity.detached === (manager !== undefined && !itemBlocking[index])) continue;
 			run.discard("task execution mode changed after speculative launch");
 			adopted.delete(index);
@@ -1213,6 +1250,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 				defaultAgent,
 				signal,
 				onUpdate,
+				dependencyTracker,
 			);
 			if (!advisory) return result;
 			let appended = false;
@@ -1346,15 +1384,32 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 					run: spawn.run,
 					progress: spawn.progress,
 					ircEnabled,
+					dependencies: dependencyTracker,
 					buildDetails: buildAsyncDetails,
 					onUpdate,
-					onSettled: failed => {
+					onSettled: (failed, text) => {
 						settledCount += 1;
 						if (failed) failedCount += 1;
+						dependencyTracker.settle(spawn.index, {
+							ok: !failed,
+							text: text ?? (failed ? "Task failed." : ""),
+						});
 					},
 				});
 				if (started.length === 0) primaryJobId = jobId;
 				started.push({ agentId: spawn.agentId, jobId });
+				const job = manager.getJob(jobId);
+				if (job && dependencyTracker.plan.dependents.has(spawn.index)) {
+					// Safety net: guarantee a dependent never waits forever when a
+					// job body exits without reporting its outcome.
+					void job.promise.then(() => {
+						const ok = job.status === "completed";
+						dependencyTracker.settle(spawn.index, {
+							ok,
+							text: ok ? (job.resultText ?? "") : (job.errorText ?? "Task failed."),
+						});
+					});
+				}
 			} catch (error) {
 				const message = error instanceof Error ? error.message : String(error);
 				// An adopted run already executes; without its job nothing would own it.
@@ -1363,6 +1418,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 				spawn.progress.status = "failed";
 				settledCount += 1;
 				failedCount += 1;
+				dependencyTracker.settle(spawn.index, { ok: false, text: message });
 			}
 		}
 
@@ -1455,6 +1511,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 			params,
 			defaultAgent,
 			signal,
+			dependencies: dependencyTracker,
 			spawns: syncSpawns.map(spawn => ({
 				item: spawn.item,
 				index: spawn.index,
@@ -1523,10 +1580,12 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 		run?: SpawnRun;
 		progress: AgentProgress;
 		ircEnabled: boolean;
+		/** Batch dependency tracker; waits for prerequisites and routes their results. */
+		dependencies?: TaskDependencyTracker;
 		/** Batch-wide snapshot for the tool call's own card; never stored on the job row. */
 		buildDetails: () => TaskToolDetails;
 		onUpdate?: AgentToolUpdateCallback<TaskToolDetails>;
-		onSettled?: (failed: boolean) => void;
+		onSettled?: (failed: boolean, text?: string) => void;
 	}): string {
 		const {
 			manager,
@@ -1536,6 +1595,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 			run,
 			progress,
 			ircEnabled,
+			dependencies,
 			buildDetails,
 			onUpdate,
 			onSettled,
@@ -1621,9 +1681,40 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 						update.content.find(part => part.type === "text")?.text ?? `Running background task ${agentId}...`;
 					await reportProgress(updateText, buildSpawnDetails() as unknown as Record<string, unknown>);
 				};
+				let effectiveSpawnParams = spawnParams;
+				if (!spawnRun && dependencies?.hasPrerequisites(progress.index)) {
+					let gate: TaskDependencyGate;
+					try {
+						gate = await dependencies.resolveContext(progress.index, spawnParams.context, runSignal);
+					} catch (error) {
+						if (runSignal.aborted) {
+							progress.status = "aborted";
+							onSettled?.(true, "Aborted before execution");
+							throw new Error("Aborted before execution");
+						}
+						const message = error instanceof Error ? error.message : String(error);
+						progress.status = "failed";
+						onSettled?.(true, message);
+						throw new TaskJobError(message);
+					}
+					if (!gate.ok) {
+						progress.status = "failed";
+						progress.durationMs = Math.max(0, Date.now() - startedAt);
+						onSettled?.(true, gate.message);
+						await reportProgress(
+							`Background task ${agentId} failed.`,
+							buildSpawnDetails() as unknown as Record<string, unknown>,
+						);
+						flushToolUpdates(onUpdate);
+						throw new TaskJobError(gate.message);
+					}
+					if (gate.context !== spawnParams.context) {
+						effectiveSpawnParams = { ...spawnParams, context: gate.context };
+					}
+				}
 				const activeRun = (spawnRun ??= this.#launch({
 					toolCallId,
-					params: spawnParams,
+					params: effectiveSpawnParams,
 					index: progress.index,
 					agentId,
 					detached: true,
@@ -1654,7 +1745,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 				);
 				if (!permitHeld || runSignal.aborted) {
 					progress.status = "aborted";
-					onSettled?.(true);
+					onSettled?.(true, "Aborted before execution");
 					throw new Error("Aborted before execution");
 				}
 				try {
@@ -1704,7 +1795,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 						delete progress.resolvedThinkingLevel;
 						delete progress.resolvedModelIsFallback;
 					}
-					onSettled?.(resultFailed);
+					onSettled?.(resultFailed, finalText);
 					const statusText = resultFailed
 						? `Background task ${agentId} failed.`
 						: `Background task ${agentId} complete.`;
@@ -1724,11 +1815,11 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 					}
 					progress.status = "failed";
 					progress.durationMs = Math.max(0, Date.now() - startedAt);
-					onSettled?.(true);
+					const message = error instanceof Error ? error.message : String(error);
+					onSettled?.(true, message);
 					const statusText = `Background task ${agentId} failed.`;
 					await reportProgress(statusText, buildSpawnDetails() as unknown as Record<string, unknown>);
 					flushToolUpdates(onUpdate);
-					const message = error instanceof Error ? error.message : String(error);
 					const hint = AgentRegistry.global().get(agentId) ? await buildFollowUpHint(false) : "";
 					throw new TaskJobError(`${message}${hint}`);
 				}
@@ -1780,6 +1871,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 		defaultAgent: string,
 		signal?: AbortSignal,
 		onUpdate?: AgentToolUpdateCallback<TaskToolDetails>,
+		dependencies?: TaskDependencyTracker,
 	): Promise<AgentToolResult<TaskToolDetails>> {
 		if (spawns.length === 1) {
 			const spawn = spawns[0]!;
@@ -1817,6 +1909,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 			params,
 			defaultAgent,
 			signal,
+			dependencies,
 			spawns,
 			onItemProgress: onUpdate
 				? (index, progress) => {
@@ -1854,18 +1947,44 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 		defaultAgent: string;
 		spawns: SyncSpawnRef[];
 		signal?: AbortSignal;
+		dependencies?: TaskDependencyTracker;
 		onItemProgress?: (index: number, progress: AgentProgress) => void;
 	}): Promise<(AgentToolResult<TaskToolDetails> | undefined)[]> {
-		const { toolCallId, params, defaultAgent, spawns, signal, onItemProgress } = args;
+		const { toolCallId, params, defaultAgent, spawns, signal, dependencies, onItemProgress } = args;
 		const { results } = await mapWithConcurrencyLimitAllSettled(
 			spawns,
 			spawns.length,
 			async (spawn, _position, workerSignal) => {
+				let spawnParams = spawnParamsFor(params, spawn.item, defaultAgent);
+				if (dependencies?.hasPrerequisites(spawn.index)) {
+					let gate: TaskDependencyGate;
+					try {
+						gate = await dependencies.resolveContext(spawn.index, spawnParams.context, workerSignal);
+					} catch (error) {
+						if (workerSignal.aborted) {
+							dependencies.settle(spawn.index, {
+								ok: false,
+								text: "Task was cancelled before it started.",
+							});
+							return undefined;
+						}
+						gate = { ok: false, message: error instanceof Error ? error.message : String(error) };
+					}
+					if (!gate.ok) {
+						dependencies.settle(spawn.index, { ok: false, text: gate.message });
+						return {
+							content: [{ type: "text" as const, text: gate.message }],
+							isError: true,
+							details: { projectAgentsDir: null, results: [], totalDurationMs: 0 },
+						};
+					}
+					spawnParams = { ...spawnParams, context: gate.context };
+				}
 				const run =
 					spawn.run ??
 					this.#launch({
 						toolCallId,
-						params: spawnParamsFor(params, spawn.item, defaultAgent),
+						params: spawnParams,
 						index: spawn.index,
 						agentId: spawn.preAllocatedId,
 						detached: false,
@@ -1882,16 +2001,48 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 				try {
 					await run.started;
 				} catch (error) {
-					if (workerSignal.aborted) return undefined;
+					if (workerSignal.aborted) {
+						dependencies?.settle(spawn.index, {
+							ok: false,
+							text: "Task was cancelled before it started.",
+						});
+						return undefined;
+					}
+					dependencies?.settle(spawn.index, {
+						ok: false,
+						text: error instanceof Error ? error.message : String(error),
+					});
 					throw error;
 				}
-				return await run.result;
+				try {
+					const payload = await run.result;
+					dependencies?.settle(spawn.index, taskPayloadOutcome(payload));
+					return payload;
+				} catch (error) {
+					dependencies?.settle(spawn.index, {
+						ok: false,
+						text: error instanceof Error ? error.message : String(error),
+					});
+					throw error;
+				}
 			},
 			signal,
 		);
 		// A worker never invoked (call aborted first) never attached its adopted run.
 		spawns.forEach((spawn, position) => {
-			if (!results[position]) spawn.run?.discard("task call aborted before the spawn started");
+			const settled = results[position];
+			if (!settled) {
+				spawn.run?.discard("task call aborted before the spawn started");
+				dependencies?.settle(spawn.index, {
+					ok: false,
+					text: "Task was cancelled before it started.",
+				});
+			} else if (settled.status === "rejected") {
+				dependencies?.settle(spawn.index, {
+					ok: false,
+					text: settled.reason instanceof Error ? settled.reason.message : String(settled.reason),
+				});
+			}
 		});
 		return results.map((settled, position) => {
 			if (!settled) return undefined;

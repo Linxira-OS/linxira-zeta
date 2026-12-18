@@ -234,7 +234,7 @@ export class TaskLaunchSession implements ToolSpeculationStreamSession {
 		for (let index = this.#planned.size; index < items.length; index++) {
 			const batch = { context, tasks: items.slice(0, index + 1) };
 			const spawn = this.#options.launcher.spawns(batch)?.[index];
-			if (!spawn) {
+			if (!spawn || spawn.dependsOn?.length) {
 				this.#halted = true;
 				return;
 			}
@@ -256,6 +256,7 @@ export class TaskLaunchSession implements ToolSpeculationStreamSession {
 		}
 		if (this.#halted) return;
 		for (let index = this.#planned.size; index < spawns.length; index++) {
+			if (spawns[index]?.dependsOn?.length) return;
 			this.#schedule(context.toolCall, context.args, spawns[index], index);
 		}
 	}
@@ -321,7 +322,7 @@ export class TaskLaunchSession implements ToolSpeculationStreamSession {
 		spawn: TaskParams,
 		index: number,
 	): Promise<void> {
-		if (this.#closed || this.#halted) return;
+		if (this.#closed || this.#halted || spawn.dependsOn?.length) return;
 		const { sink, tool, launcher } = this.#options;
 		const authorization = (await sink.authorizeLaunch?.({ tool, toolCall, args })) ?? { allowed: false };
 		if (this.#closed) return;
