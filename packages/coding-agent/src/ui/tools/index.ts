@@ -19,6 +19,7 @@ import "./resolve";
 import "./yield";
 import "./vibe";
 import "./todo";
+import "./tracking";
 import "./write";
 import "./read";
 import "./eval";

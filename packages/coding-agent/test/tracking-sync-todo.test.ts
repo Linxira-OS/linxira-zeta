@@ -72,12 +72,18 @@ describe("tracking sync_todo", () => {
 				next: ["Write regression tests", "Update docs"],
 			} as never);
 			expect(update.isError).not.toBe(true);
+			expect(update.details?.status?.now).toBe("Wiring the temporal ledger");
+			expect(update.details?.status?.next).toEqual(["Write regression tests", "Update docs"]);
 			const logged = await tool.execute("call2", {
 				op: "log_action",
 				action: "read tracking files",
 				detail: "checked the baseline documents",
 			} as never);
 			expect(logged.isError).not.toBe(true);
+			expect(logged.details?.action).toMatchObject({
+				action: "read tracking files",
+				detail: "checked the baseline documents",
+			});
 
 			const snapshot = await readTrackingTemporalSnapshot(cwd);
 			expect(snapshot.now).toBe("Wiring the temporal ledger");

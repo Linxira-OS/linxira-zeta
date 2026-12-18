@@ -73,6 +73,19 @@ export interface TrackingToolDetails {
 	op: TrackingOperation;
 	path: string;
 	message: string;
+	/** Full status snapshot after `update_status` (for structured UI rendering). */
+	readonly status?: TrackingStatus;
+	/** Appended action entry after `log_action`. */
+	readonly action?: TrackingAction;
+	/** Mirrored stage after `sync_todo`. */
+	readonly stage?: string;
+	/** Mirrored todo phases after `sync_todo`. */
+	readonly phases?: readonly TrackingPhase[];
+	/** Index path after `update_index`. */
+	readonly indexPath?: string;
+	/** Synced plan name and destination after `sync_plan`. */
+	readonly planName?: string;
+	readonly planPath?: string;
 }
 
 // =============================================================================
@@ -364,7 +377,11 @@ async function updateStatusLocked(
 	});
 }
 
-async function handleUpdateStatus(cwd: string, params: TrackingSchema, sessionId: string | null): Promise<string> {
+async function handleUpdateStatus(
+	cwd: string,
+	params: TrackingSchema,
+	sessionId: string | null,
+): Promise<{ message: string; status: TrackingStatus }> {
 	const dir = await ensureTrackingDir(cwd);
 
 	const status = await updateStatusLocked(
@@ -383,7 +400,10 @@ async function handleUpdateStatus(cwd: string, params: TrackingSchema, sessionId
 	);
 	await updateTrackingIndex(cwd);
 
-	return `Status updated: now="${status.now ?? ""}", next=[${(status.next ?? []).join(", ")}], phase="${status.phase}", progress="${status.progress}", blockers=[${status.blockers.join(", ")}]`;
+	return {
+		message: `Status updated: now="${status.now ?? ""}", next=[${(status.next ?? []).join(", ")}], phase="${status.phase}", progress="${status.progress}", blockers=[${status.blockers.join(", ")}]`,
+		status,
+	};
 }
 
 /** Mirrors todo phases into status.json and logs a phase_complete action when
@@ -418,7 +438,7 @@ async function handleSyncTodo(
 	cwd: string,
 	todoPhases: readonly TodoPhase[],
 	sessionId: string | null,
-): Promise<string> {
+): Promise<{ message: string; stage: string; phases: readonly TrackingPhase[] }> {
 	const { currentPhase, phases: mirrored } = todoTrackingMirror(todoPhases);
 	const dir = await ensureTrackingDir(cwd);
 
@@ -447,10 +467,14 @@ async function handleSyncTodo(
 	);
 	await updateTrackingIndex(cwd);
 
-	return `Todo synced: stage="${status.stage ?? ""}", phases=[${(status.phases ?? []).map(p => p.name).join(" → ")}]`;
+	return {
+		message: `Todo synced: stage="${status.stage ?? ""}", phases=[${(status.phases ?? []).map(p => p.name).join(" → ")}]`,
+		stage: status.stage ?? "",
+		phases: status.phases ?? [],
+	};
 }
 
-async function handleUpdateIndex(cwd: string, params: TrackingSchema): Promise<string> {
+async function handleUpdateIndex(cwd: string, params: TrackingSchema): Promise<{ message: string; indexPath: string }> {
 	const dir = await ensureTrackingDir(cwd);
 	const indexPath = path.join(dir, INDEX_FILE);
 
@@ -461,10 +485,13 @@ async function handleUpdateIndex(cwd: string, params: TrackingSchema): Promise<s
 	await Bun.write(indexPath, `${params.content}\n`);
 	await updateTrackingIndex(cwd);
 
-	return `INDEX.md updated at ${indexPath}`;
+	return { message: `INDEX.md updated at ${indexPath}`, indexPath };
 }
 
-async function handleLogAction(cwd: string, params: TrackingSchema): Promise<string> {
+async function handleLogAction(
+	cwd: string,
+	params: TrackingSchema,
+): Promise<{ message: string; action: TrackingAction }> {
 	const dir = await ensureTrackingDir(cwd);
 
 	const entry: TrackingAction = {
@@ -476,7 +503,7 @@ async function handleLogAction(cwd: string, params: TrackingSchema): Promise<str
 	appendTrackingActionRow(dir, JSON.stringify(entry));
 	await updateTrackingIndex(cwd);
 
-	return `Action logged: ${entry.action}`;
+	return { message: `Action logged: ${entry.action}`, action: entry };
 }
 
 /** Best-effort mirror of an approved plan into `<project>/.zeta/tracking/plans/`.
@@ -513,7 +540,10 @@ export async function mirrorPlanToTracking(input: {
 	}
 }
 
-async function handleSyncPlan(cwd: string, params: TrackingSchema): Promise<string> {
+async function handleSyncPlan(
+	cwd: string,
+	params: TrackingSchema,
+): Promise<{ message: string; planName: string; planPath: string }> {
 	const dir = await ensureTrackingDir(cwd);
 	const sessionsDir = path.join(dir, SESSIONS_DIR);
 
@@ -534,7 +564,7 @@ async function handleSyncPlan(cwd: string, params: TrackingSchema): Promise<stri
 	await Bun.write(destPath, content);
 	await updateTrackingIndex(cwd);
 
-	return `Plan synced: ${basename} → ${destPath}`;
+	return { message: `Plan synced: ${basename} → ${destPath}`, planName: basename, planPath: destPath };
 }
 
 // =============================================================================
@@ -573,22 +603,38 @@ export class TrackingTool implements AgentTool<typeof trackingSchema, TrackingTo
 			}
 			let message: string;
 			let op: TrackingOperation = params.op;
+			let extra: Partial<TrackingToolDetails> = {};
 			switch (params.op) {
-				case "update_status":
-					message = await handleUpdateStatus(cwd, params, sessionId);
+				case "update_status": {
+					const outcome = await handleUpdateStatus(cwd, params, sessionId);
+					message = outcome.message;
+					extra = { status: outcome.status };
 					break;
-				case "update_index":
-					message = await handleUpdateIndex(cwd, params);
+				}
+				case "update_index": {
+					const outcome = await handleUpdateIndex(cwd, params);
+					message = outcome.message;
+					extra = { indexPath: outcome.indexPath };
 					break;
-				case "log_action":
-					message = await handleLogAction(cwd, params);
+				}
+				case "log_action": {
+					const outcome = await handleLogAction(cwd, params);
+					message = outcome.message;
+					extra = { action: outcome.action };
 					break;
-				case "sync_plan":
-					message = await handleSyncPlan(cwd, params);
+				}
+				case "sync_plan": {
+					const outcome = await handleSyncPlan(cwd, params);
+					message = outcome.message;
+					extra = { planName: outcome.planName, planPath: outcome.planPath };
 					break;
-				case "sync_todo":
-					message = await handleSyncTodo(cwd, this.session.getTodoPhases?.() ?? [], sessionId);
+				}
+				case "sync_todo": {
+					const outcome = await handleSyncTodo(cwd, this.session.getTodoPhases?.() ?? [], sessionId);
+					message = outcome.message;
+					extra = { stage: outcome.stage, phases: outcome.phases };
 					break;
+				}
 				default:
 					op = params.op;
 					throw new Error(`Unknown operation: ${params.op}`);
@@ -600,6 +646,7 @@ export class TrackingTool implements AgentTool<typeof trackingSchema, TrackingTo
 					op,
 					path: getProjectTrackingDir(cwd),
 					message,
+					...extra,
 				},
 			};
 		} catch (err) {
