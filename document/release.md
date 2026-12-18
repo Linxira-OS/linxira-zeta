@@ -152,6 +152,13 @@ Publication requires the verified source CI run and the standard scope and artif
   reserved for explicit manual owner confirmation, and no component script may
   select it automatically. The migration matrix is
   [historical cutover record](./release-lines.md).
+  **Terminal release hold (ADR-0163, 2026-12-18):** the
+  `zeta-terminal-vX.Y.Z` line stays prepared but dormant until the Zeta Code
+  2.0 release decision. Do not create Terminal release tags, dispatch
+  `terminal-release.yml` to publish, attach Terminal assets to a Zetacode
+  release, or invoke the Terminal `notify-packages` handoff before then;
+  non-publishing P2–P6 validation may continue. Existing published Terminal
+  releases remain immutable.
   **Clean-branch pre-1.6.0 gate (ADR-0161/ADR-0162):** before tagging 1.6.0,
   rebuild `main` as owner-only release history, archive the predecessor history
   on `archive/upstream-pre-2.0`, keep old tags/releases immutable, and land
