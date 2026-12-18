@@ -397,7 +397,20 @@ func (a *App) renderPanedChild(snap *wavesrv.Snapshot, node *wavesrv.LayoutNode)
 	}))
 	box := ui.Box().Style(style)
 	if node != nil && len(node.Children) == 0 && node.ID != "" {
-		box = box.OnPressInside(func() { a.focusPane(node.ID) })
+		nodeID := node.ID
+		box = box.OnPressInside(func() { a.focusPane(nodeID) })
+		box = box.ContextMenu(func(m *ui.Menu) {
+			a.focusPane(nodeID)
+			m.Item("Split Right").OnClick(func() { a.focusPane(nodeID); a.splitFocusedBlock("splitright") })
+			m.Item("Split Down").OnClick(func() { a.focusPane(nodeID); a.splitFocusedBlock("splitdown") })
+			magnifyLabel := "Magnify Pane"
+			if snap := a.currentSnapshot(); snap != nil && snap.Layout != nil && snap.Layout.MagnifiedNodeID == nodeID {
+				magnifyLabel = "Unmagnify Pane"
+			}
+			m.Item(magnifyLabel).OnClick(func() { a.focusPane(nodeID); a.magnifyToggle() })
+			m.Separator()
+			m.Item("Close Pane").OnClick(func() { a.focusPane(nodeID); a.closeFocusedBlock() })
+		})
 	}
 	box.Children(func() {
 		a.renderNode(snap, node)

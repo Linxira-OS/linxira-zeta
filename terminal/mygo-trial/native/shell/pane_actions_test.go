@@ -157,6 +157,40 @@ func TestNativePaneTabsExposeCloseAndAdd(t *testing.T) {
 	app.Close()
 }
 
+func TestPaneContextMenuOffersLayoutActions(t *testing.T) {
+	snap := testSnapshot("notes", map[string]any{"title": "LeftPane"})
+	snap.Layout = &wavesrv.LayoutState{RootNode: &wavesrv.LayoutNode{
+		ID: "root", FlexDirection: "row", Size: 10,
+		Children: []*wavesrv.LayoutNode{
+			{ID: "n1", Data: &wavesrv.LayoutData{BlockID: "block-1"}},
+			{ID: "n2", Data: &wavesrv.LayoutData{BlockID: "block-2"}},
+		},
+	}}
+	snap.Blocks["block-2"] = &wavesrv.Block{OID: "block-2", Meta: map[string]any{"view": "notes", "title": "RightPane"}}
+	app := NewApp(nil)
+	app.Snapshot.Set(snap)
+	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "Work"}})
+	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Main", Active: true}})
+	tt := ui.NewTester(app.View, 900, 600)
+	if err := tt.RightClick("LeftPane"); err != nil {
+		t.Fatalf("right-click pane: %v", err)
+	}
+	menu := tt.Menu()
+	for _, want := range []string{"Split Right", "Split Down", "Magnify Pane", "Close Pane"} {
+		found := false
+		for _, item := range menu {
+			if item == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("pane menu = %v, missing %q", menu, want)
+		}
+	}
+	app.Close()
+}
+
 func TestMagnifyShortcutRendersOnlyFocusedLeaf(t *testing.T) {
 	snap := testSnapshot("notes", map[string]any{"title": "LeftPane"})
 	snap.Layout = &wavesrv.LayoutState{RootNode: &wavesrv.LayoutNode{
