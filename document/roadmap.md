@@ -1028,11 +1028,12 @@ be folded into this patch (`document/upstream-manual-implementations.md`).
   `zeta-input`, ConPTY framing, chunk reassembly, package paths and window/range
   semantics; plugins remain removed.
 
-### P1 — 1.6.0: cross-agent collaboration with Zeta as the orchestrator (2026-12-09)
+### P2 — 2.0: cross-agent collaboration with Zeta as the orchestrator (moved from 1.6.0 by ADR-0162, 2026-12-18)
 
-> **Scope conflict — OPEN（2026-12-11，待 owner 裁决）：** 本节把 1.6.0 定义为跨 agent
-> 协作；文末「Version and release gate」仍把 1.6.0 定义为 TSP quality release。两处
-> 均保留为待裁决陈述，裁决前不得按任一解读视为已定案。
+> **Scope resolved — 2026-12-18 (ADR-0162):** 1.6.0 ships the MyGo native-frontend
+> line plus Zeta feature hardening from the rebuilt clean `main` (ADR-0161).
+> Cross-agent collaboration below is a 2.0 candidate and must not enter 1.6.0;
+> the clean-branch cutover is a pre-1.6.0 release gate.
 
 调研结论（ORCA / Antumi / PiBot 三个宿主）：ACP 是事实上标准；完成权必须归程序；并发与幂等靠存储。
 
@@ -1055,10 +1056,11 @@ be folded into this patch (`document/upstream-manual-implementations.md`).
 
 明确不做：群聊圆桌、跨机器 peer、DAG 可视化编辑、第三方 agent 携带技能。
 
-### P1 — 1.6.0 candidate additions（2026-12-11，归属随 1.6.0 scope 裁决）
+### 1.6.0 gates and 2.0 candidate additions（ADR-0162，2026-12-18）
 
-> 以下条目已进入主线登记，但**不表示** 1.6.0 已选定跨 agent 或 TSP 任一解读；
-> 两处 1.6.0 陈述仍 OPEN。
+> Scope conflict is closed by ADR-0162. 1.6.0 keeps the TUI connected-vs-standalone
+> acceptance gate and the existing TSP acceptance matrix; the remaining Team/TSP
+> additions below are 2.0 candidates unless separately scheduled for 1.6.0.
 
 - **LEADER room** — planned，设计进行中：单窗口容纳 3–5 个 Team-mode 主代理；@mention
   只路由被点名者；无 @ 时 fan-out 给全部成员；不创建 IM 绑定；room 不是层级。
@@ -1684,13 +1686,20 @@ be folded into this patch (`document/upstream-manual-implementations.md`).
   Terminal **v1.5.27** (2026-12-17) are the latest published releases. IDE
   (`@linxiraos/ide` 1.5.20) and Terminal remain on their own lines and are not
   bumped by a Zetacode patch.
-- **1.6.0** — **scope unresolved (OPEN, 2026-12-11, owner decision required):**
-  this bullet records the owner-confirmed TSP quality release gate, while
-  "1.6.0: cross-agent collaboration" above records a different scope. Do not
-  implement either reading as settled. If the TSP reading stands, its evidence
-  is the current Linux and Windows packaged Zeta Terminal matrix and a separate
-  open SDK/wire check, with TUI/TSP selection, input and reconnect covered. See
-  [TSP acceptance](./tsp-acceptance.md) and [release policy](./release.md#ci-and-release).
+- **Clean default branch gate (ADR-0161, 2026-12-18):** Before 1.6.0 is tagged,
+  rebuild `main` as owner-only history preserving Zeta's own commits, archive
+  the predecessor history on `archive/upstream-pre-2.0`, keep old tags/releases
+  immutable, and land the root `BRANCHES.md`. 1.6.0 releases from the rebuilt
+  clean `main`.
+- **1.6.0 (scope resolved by ADR-0162, 2026-12-18):** MyGo native-frontend
+  completion (P2–P6) plus Zeta feature hardening on the MyGo/TSP line; owner
+  must confirm `--owner-confirmed-1.6.0` and record the decision. Keep the
+  Linux/Windows packaged Zeta Terminal host matrix and open SDK/wire evidence
+  in [TSP acceptance](./tsp-acceptance.md). Team/cross-agent collaboration and
+  the full prettier TSP upgrade are deferred to 2.0, which comes later.
+- **2.0:** starts after 1.6.0 acceptance and further Zeta-feature hardening;
+  ships Team enhancements and the complete stronger, better-looking TSP. No 2.0
+  work runs on the archived predecessor history.
 - The root `check` job is **Lint & type check**. It runs the release guards and
   ordinary-run workspace checks without building the retired renderer. See
   [the workflow](../.github/workflows/ci.yml).

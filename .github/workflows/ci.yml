@@ -428,28 +428,17 @@ jobs:
          # and nothing else on PATH resolves to the CLI.
          - name: robomp container CLI contract guard
            run: bun scripts/check-robomp-cli-contract.ts
-         # Audits the standing upstream lineage on every push, so a squash /
-         # force-push / skipped tag becomes visible before anyone attempts a
-         # merge. The pre-merge form (--tag) runs on sync/omp-release/*.
-         #
-         # The guard compares HEAD against the last integrated upstream tag, so
-         # it needs that tag in history. The default PR checkout is shallow and
-         # carries no upstream remote, which made the guard fail with
-         # "v18.8.8 does not resolve locally" on every run (run 38113627265).
-         # Unshallow and fetch the ledger's baseline tag before running it.
-         - name: Upstream merge lineage guard
+         # ADR-0161: main is the owner-only clean release history rebuilt
+         # before 1.6.0. Fail closed on a second root, external authors,
+         # non-owner co-author trailers, upstream baseline ancestry, or a
+         # missing license/notice/branch document. The predecessor history
+         # stays on archive/upstream-pre-2.0 and is not this release source.
+         - name: Clean release history guard
            run: |
               set -euo pipefail
-              # --force: a re-cut tag (the v1.3.0 realignment) makes the runner's own
-              # tag differ from origin's, and a plain --tags fetch refuses with
-              # `would clobber existing tag` before the lineage check can even run.
               git fetch --force --unshallow --tags origin 2>/dev/null || git fetch --force --tags origin
-              git remote add omp-upstream https://github.com/can1357/oh-my-pi.git 2>/dev/null || true
-              baseline=$(sed -n 's/.*\*\*Integrated through\*\*: *`\(v[0-9.]*\)`.*/\1/p' document/upstream-sync.md | head -n1)
-              if [ -n "$baseline" ]; then
-                git fetch --no-filter omp-upstream tag "$baseline"
-              fi
-              bun scripts/check-merge-lineage.ts
+              bun test scripts/check-clean-release-history.test.ts
+              bun scripts/check-clean-release-history.ts
          # `.gitattributes` binds every manifest to the `merge.zeta-package`
          # driver (scripts/merge-package-json.ts). A three-way merge in the
          # driver's own rules is not enough on its own: the guard is what proves

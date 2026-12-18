@@ -36,9 +36,9 @@
  *                   "<n> brand regressions in the merge diff" and **always exits
  *                   0**, so the gate parses that line and treats a missing
  *                   verdict as a failure rather than as "clean";
- *                 * `scripts/check-merge-lineage.ts [--tag <tag>]` — `--tag`
- *                   adds the candidate-tag half; without it the ledger baseline
- *                   and the ancestry check still run.
+ *                 * `scripts/check-clean-release-history.ts` — ADR-0161 guard
+ *                   for the owner-only rebuilt main branch (replaces the old
+ *                   upstream lineage check on release work).
  *               Without `--base` all default to `main`; the member and
  *               test-import audits skip explicitly when no `--tag` is supplied.
  *   3. `test`   the behaviour suites: the guard regression tests the `check` job
@@ -124,6 +124,7 @@ const GUARD_TESTS = [
 	"scripts/audit-merge-tests.test.ts",
 	"scripts/check-i18n-consistency.test.ts",
 	"scripts/check-i18n-commands.test.ts",
+	"scripts/check-clean-release-history.test.ts",
 ];
 
 const HELP = `merge gate — every mechanical guard, merge audit and behaviour suite in one pass
@@ -362,9 +363,9 @@ export function planSteps(options: MergeGateOptions): GateStep[] {
 		},
 		{
 			id: "audit-lineage",
-			name: "upstream merge lineage",
+			name: "clean release history",
 			phase: "audit",
-			commands: [["bun", "scripts/check-merge-lineage.ts", ...(tag ? ["--tag", tag] : [])]],
+			commands: [["bun", "scripts/check-clean-release-history.ts"]],
 		},
 
 		{
