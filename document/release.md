@@ -152,6 +152,11 @@ Publication requires the verified source CI run and the standard scope and artif
   reserved for explicit manual owner confirmation, and no component script may
   select it automatically. The migration matrix is
   [historical cutover record](./release-lines.md).
+  **Clean-branch pre-1.6.0 gate (ADR-0161/ADR-0162):** before tagging 1.6.0,
+  rebuild `main` as owner-only release history, archive the predecessor history
+  on `archive/upstream-pre-2.0`, keep old tags/releases immutable, and land
+  root `BRANCHES.md`. 1.6.0 ships from the rebuilt `main`; 2.0 Team/TSP work
+  starts only after 1.6.0 acceptance and further Zeta-feature hardening.
   For 1.6.0, record Linux and Windows results from the current packaged Zeta
   Terminal host matrix and the separate open SDK/wire check in
   [TSP acceptance](./tsp-acceptance.md).
@@ -273,7 +278,7 @@ A follow-up commit that changes **only documentation/metadata** may reuse the
 last green runtime commit and skip the duplicate full run:
 
 - Allowed paths: `document/**`, `docs/**`, `README*.md`, `CONTRIBUTING.md`,
-  `CHANGELOG.md`, `LICENSE`, `NOTICE`, and `.github/MAINTAINERS.md`.
+  `CHANGELOG.md`, `BRANCHES.md`, `LICENSE`, `NOTICE`, and `.github/MAINTAINERS.md`.
 - The last commit that touched runtime code, tests, workflows, configuration,
   lockfiles, generated artifacts, or dependencies MUST have a green `push` run
   on `main`. Record its SHA and run id in `document/upstream-sync.md` or the
@@ -287,6 +292,25 @@ last green runtime commit and skip the duplicate full run:
 This is the same principle as skipping tests on the version-bump commit: the
 code was already proven; re-running an identical runtime suite on documentation
 is waste, not extra assurance.
+
+### Clean release history (ADR-0161, ADR-0162)
+
+- The default branch is owner-only clean history rebuilt before 1.6.0. The
+  predecessor history lives on the non-default `archive/upstream-pre-2.0`
+  branch; old tags and GitHub Releases stay on their original commits and are
+  never moved or recreated.
+- `main` keeps its name so `scripts/release-v2.ts` and all release workflows
+  continue to target it. Actions and npm trusted publishing remain bound to
+  `Linxira-OS/linxira-zeta` and the same workflow filenames.
+- `scripts/check-clean-release-history.ts` is the main branch guard: one root,
+  owner-only author/committer identities, no external `Co-Authored-By`
+  trailers, no upstream baseline ancestor, and required license/notice/branch
+  files present. The clean-main CI job replaces the former upstream
+  merge-lineage step; `scripts/check-merge-lineage.ts` stays for archived
+  upstream reference work.
+- Do not merge or cherry-pick from `archive/upstream-pre-2.0` into `main`.
+- New tags (starting with 1.6.0) are created only from the rebuilt `main`;
+  `1.6.0` additionally needs explicit owner confirmation. See `BRANCHES.md`.
 
 ### Trigger discipline (dual-mode CI: push validates, tagged HEAD releases)
 
