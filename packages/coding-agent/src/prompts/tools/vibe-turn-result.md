@@ -1,6 +1,8 @@
 <vibe-turn session="{{id}}" cli="{{cli}}" turn="{{turn}}" status="{{status}}" duration="{{duration}}"{{#if model}} model="{{model}}"{{/if}}>
 <activity tool-calls="{{toolCount}}" requests="{{requests}}" />
-
+{{#if structured}}
+<structured status="{{structured.status}}" source="{{structured.source}}" mode="{{structured.mode}}"{{#if structured.payload}} payload="{{structured.payload}}" fields="{{structured.fields}}"{{/if}} />
+{{/if}}
 <response{{#if responseTruncated}} truncated="true"{{/if}}>
 {{response}}
 </response>

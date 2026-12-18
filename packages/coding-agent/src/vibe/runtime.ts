@@ -26,7 +26,13 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as vcs from "@linxiraos/pi-natives/vcs";
 import { isRecord, logger, prompt, Snowflake } from "@linxiraos/pi-utils";
-import type { AsyncJob, AsyncJobManagerApi, AsyncJobOrigin, AsyncJobRunResult } from "../async/job-manager";
+import {
+	AsyncJobError,
+	type AsyncJob,
+	type AsyncJobManagerApi,
+	type AsyncJobOrigin,
+	type AsyncJobRunResult,
+} from "../async/job-manager";
 import { validateAgentAccountPools } from "../config/account-pools";
 import { resolveAgentModelSelection } from "../config/model-resolver";
 import {
@@ -56,14 +62,25 @@ import {
 	type VibeSpawnLifecycleEvent,
 	type VibeTombstoneReason,
 } from "./lifecycle";
-import { type ExecutorOptions, runSubagentFollowUpTurn, runSubprocess } from "../task/executor";
+import {
+	attachStructuredOutputMetadata,
+	type ExecutorOptions,
+	runSubagentFollowUpTurn,
+	runSubprocess,
+} from "../task/executor";
 import { generateTaskName, sanitizeAgentId } from "../task/name-generator";
 import { AgentOutputManager } from "../task/output-manager";
 import { agentAncestorIds } from "../task/spawn-policy";
 import { type AgentDefinition, TASK_SUBAGENT_LIFECYCLE_CHANNEL } from "../task/types";
-import { type AgentProgress, oneLineLabel, type SingleResult } from "../task/task-details";
+import {
+	type AgentProgress,
+	oneLineLabel,
+	type SingleResult,
+	type StructuredSubagentSchemaMode,
+} from "../task/task-details";
 import { teamWriteLaunchGuard } from "../team/entry";
 import type { ToolSession } from "../tools";
+import { buildOutputValidator } from "../tools/output-schema-validator";
 import { acquireWriterLease, type WriterLease } from "../utils/repo-lock";
 import { formatDuration } from "@linxiraos/pi-tui/term/painters/elapsed";
 import { ToolError } from "../tools/tool-errors";
@@ -186,10 +203,17 @@ interface ResolvedVibeWorker {
 	modelRole?: string;
 }
 
+interface VibeTurnSchema {
+	readonly outputSchema: unknown;
+	readonly schemaMode: StructuredSubagentSchemaMode;
+}
+
 interface VibeTurn {
 	jobId: string;
 	message: string;
 	startedAt: number;
+	/** Structured verdict contract requested for this turn, when any. */
+	schema?: VibeTurnSchema;
 	/** Trace of tool calls completed during this turn, oldest first. */
 	trace: VibeTraceEntry[];
 	/** Total completed tool calls (trace may be narrower than this). */
@@ -320,7 +344,30 @@ function mergeTrace(turn: VibeTurn, progress: AgentProgress): void {
 }
 
 /** Thrown from a turn job body so the job manager marks the job failed while carrying the formatted result. */
-export class VibeTurnError extends Error {}
+export class VibeTurnError extends AsyncJobError {}
+
+/**
+ * Resolve an optional per-turn structured verdict contract. Absent
+ * `outputSchema` leaves the turn on the default prose path; an invalid caller
+ * schema is rejected before any worker or job is started, matching task
+ * structured-subagent preflight.
+ */
+function resolveVibeTurnSchema(args: {
+	outputSchema?: unknown;
+	schemaMode?: StructuredSubagentSchemaMode;
+}): VibeTurnSchema | undefined {
+	if (!Object.hasOwn(args, "outputSchema") || args.outputSchema === undefined) return undefined;
+	const schemaMode = args.schemaMode ?? "permissive";
+	if (schemaMode !== "permissive" && schemaMode !== "strict") {
+		throw new ToolError(`Invalid schemaMode "${String(schemaMode)}"; expected "permissive" or "strict".`);
+	}
+	const { error } = buildOutputValidator(args.outputSchema);
+	if (error) {
+		const scope = schemaMode === "strict" ? "strict caller" : "caller";
+		throw new ToolError(`Invalid ${scope} output schema: ${error}`);
+	}
+	return { outputSchema: args.outputSchema, schemaMode };
+}
 
 /**
  * Process-global registry of vibe worker sessions, scoped by both owner agent
@@ -1330,6 +1377,9 @@ export class VibeSessionRegistry {
 			model?: string;
 			/** Optional worker checkout; defaults to the director's cwd. */
 			cwd?: string;
+			/** Optional structured verdict schema for the first turn. */
+			outputSchema?: unknown;
+			schemaMode?: StructuredSubagentSchemaMode;
 		},
 	): Promise<VibeSpawnOutcome> {
 		const scope = this.ownerScope(session);
@@ -1347,11 +1397,14 @@ export class VibeSessionRegistry {
 			prompt: string;
 			model?: string;
 			cwd?: string;
+			outputSchema?: unknown;
+			schemaMode?: StructuredSubagentSchemaMode;
 		},
 	): Promise<VibeSpawnOutcome> {
 		if (this.#terminatedScopes.has(scopeKey(scope, ""))) {
 			throw new ToolError("Vibe mode has exited; enter Vibe mode again before spawning a worker.");
 		}
+		const schema = resolveVibeTurnSchema(args);
 		const manager = this.#manager(session);
 		const role = (args.role ?? "worker").trim().toLowerCase();
 		if (!/^[a-z][a-z0-9-]{0,31}$/.test(role)) {
@@ -1434,7 +1487,10 @@ export class VibeSessionRegistry {
 			// window is retried at the `started` frame instead of waiting for the
 			// next room event or a navigation to drain it.
 			this.#awaitTeamWorkerReady(scope, session.eventBus, id);
-			const jobId = this.#registerTurnJob(session, manager, record, args.prompt, { first: true });
+			const jobId = this.#registerTurnJob(session, manager, record, args.prompt, {
+				first: true,
+				...(schema === undefined ? {} : { schema }),
+			});
 			this.#armEphemeralExpiry(session, record);
 			await this.syncTeamMembers(scope);
 			this.#notifyChanged();
@@ -1496,7 +1552,15 @@ export class VibeSessionRegistry {
 	 * otherwise → queued for the next turn; idle/parked → starts a new
 	 * background turn immediately.
 	 */
-	async send(session: ToolSession, args: { session: string; message: string }): Promise<VibeSendOutcome> {
+	async send(
+		session: ToolSession,
+		args: {
+			session: string;
+			message: string;
+			outputSchema?: unknown;
+			schemaMode?: StructuredSubagentSchemaMode;
+		},
+	): Promise<VibeSendOutcome> {
 		const scope = this.ownerScope(session);
 		const record = this.#record(scope, args.session);
 		if (record.state === "dead" || record.terminating) {
@@ -1504,6 +1568,12 @@ export class VibeSessionRegistry {
 		}
 		const message = args.message.trim();
 		if (!message) throw new ToolError("Message must not be empty.");
+		const schema = resolveVibeTurnSchema(args);
+		if (schema && record.turn) {
+			throw new ToolError(
+				`Vibe session "${record.id}" already has a turn in flight. outputSchema/schemaMode only apply when starting a new turn; wait for this turn to finish.`,
+			);
+		}
 		const registered = this.#registeredAgent(record);
 		if (AgentRegistry.global().get(record.id) && !registered) {
 			throw new ToolError(`Vibe session "${record.id}" no longer resolves to this parent session.`);
@@ -1526,7 +1596,10 @@ export class VibeSessionRegistry {
 		}
 
 		const manager = this.#manager(session);
-		const jobId = this.#registerTurnJob(session, manager, record, message, { first: false });
+		const jobId = this.#registerTurnJob(session, manager, record, message, {
+			first: false,
+			...(schema === undefined ? {} : { schema }),
+		});
 		return { id: record.id, mode: "turn", jobId };
 	}
 
@@ -2043,6 +2116,7 @@ export class VibeSessionRegistry {
 		message: string,
 		signal: AbortSignal,
 		onProgress: (progress: AgentProgress) => void,
+		schema?: VibeTurnSchema,
 	): Promise<ExecutorOptions> {
 		// A first turn can start after the director switched away: the spawn was
 		// admitted on the source transcript, so its artifacts and local:// root
@@ -2089,6 +2163,13 @@ export class VibeSessionRegistry {
 			agentMode: "vibe",
 			parentActiveModelPattern: parent.getActiveModelString?.(),
 			thinkingLevel: record.agent.thinkingLevel,
+			...(schema === undefined
+				? {}
+				: {
+						outputSchema: schema.outputSchema,
+						outputSchemaMode: schema.schemaMode,
+						outputSchemaSource: "caller" as const,
+					}),
 			sessionFile,
 			persistArtifacts: Boolean(sessionFile),
 			artifactsDir,
@@ -2148,13 +2229,14 @@ export class VibeSessionRegistry {
 		manager: AsyncJobManagerApi,
 		record: VibeRecord,
 		message: string,
-		options: { first: boolean },
+		options: { first: boolean; schema?: VibeTurnSchema },
 	): string {
 		const turnIndex = record.turnCount + 1;
 		const turn: VibeTurn = {
 			jobId: "",
 			message,
 			startedAt: Date.now(),
+			...(options.schema === undefined ? {} : { schema: options.schema }),
 			trace: [],
 			toolCount: 0,
 		};
@@ -2218,7 +2300,9 @@ export class VibeSessionRegistry {
 						// the active goal prompt lands in this turn.
 						if (!options.first) await this.#restoreGoalForWorkerTurn(record);
 						const result = options.first
-							? await runSubprocess(await this.#buildSpawnOptions(session, record, message, signal, onProgress))
+							? await runSubprocess(
+									await this.#buildSpawnOptions(session, record, message, signal, onProgress, turn.schema),
+								)
 							: await runSubagentFollowUpTurn({
 									id: record.id,
 									agent: record.agent,
@@ -2231,6 +2315,13 @@ export class VibeSessionRegistry {
 									// Queued follow-up artifacts stay with the transcript that
 									// owns the worker, not with whichever session is active now.
 									artifactsDir: followUpParent.getSessionFile()?.slice(0, -6),
+									...(turn.schema === undefined
+										? {}
+										: {
+												outputSchema: turn.schema.outputSchema,
+												outputSchemaMode: turn.schema.schemaMode,
+												outputSchemaSource: "caller" as const,
+											}),
 								});
 						return await this.#settleTurn(session, manager, record, turn, ownJobId, turnIndex, result);
 					} finally {
@@ -2332,6 +2423,9 @@ export class VibeSessionRegistry {
 		result: SingleResult,
 	): Promise<AsyncJobRunResult> {
 		const failed = result.exitCode !== 0 || result.aborted === true;
+		if (turn.schema) {
+			attachStructuredOutputMetadata(result, { source: "caller", mode: turn.schema.schemaMode });
+		}
 		await this.#finishTurn(session, manager, record, settledJobId, !failed);
 		const status = result.aborted ? "aborted" : failed ? "failed" : "completed";
 		record.lastActivity = firstLine(
@@ -2353,6 +2447,19 @@ export class VibeSessionRegistry {
 		// screen and in the transcript (`history://<id>`) instead of being
 		// replayed into the director's context on every turn.
 		const outputRef = result.outputPath ? `agent://${record.id}` : undefined;
+		const structured = result.structuredOutput
+			? {
+					status: result.structuredOutput.status,
+					source: result.structuredOutput.source,
+					mode: result.structuredOutput.mode,
+					...(result.outputPath
+						? {
+								payload: `agent://${record.id}`,
+								fields: `agent://${record.id}/<field>`,
+							}
+						: {}),
+				}
+			: undefined;
 		let text: string;
 		try {
 			text = prompt
@@ -2368,6 +2475,7 @@ export class VibeSessionRegistry {
 					response,
 					responseTruncated,
 					outputRef,
+					structured,
 					error: failed ? (result.abortReason ?? result.error ?? result.stderr ?? "") : "",
 					alive: record.state !== "dead",
 				})
@@ -2382,17 +2490,26 @@ export class VibeSessionRegistry {
 			text = [
 				`[vibe:${record.id} cli=${record.cli} turn=${turnIndex} status=${status}]`,
 				`Activity: ${turn.toolCount} tool calls, ${result.requests} requests.`,
+				...(structured
+					? [
+							`Structured: ${structured.status} source=${structured.source} mode=${structured.mode}${structured.payload ? ` payload=${structured.payload} fields=${structured.fields}` : ""}`,
+						]
+					: []),
 				"",
 				"Response:",
 				response,
 				...(outputRef ? [`Output: ${outputRef}`] : []),
 			].join("\n");
 		}
-		if (failed) throw new VibeTurnError(text);
+		if (failed) throw new VibeTurnError(text, result.structuredOutput);
 		// A vibe turn job's id is never the agent id, so the delivery names the
 		// agent's handles. A follow-up turn that ends in prose writes no
 		// `<id>.md`, leaving an earlier turn's output under `agent://<id>`.
-		return { text, agentOutputPublished: result.outputPath !== undefined };
+		return {
+			text,
+			agentOutputPublished: result.outputPath !== undefined,
+			...(result.structuredOutput ? { structured: result.structuredOutput } : {}),
+		};
 	}
 }
 

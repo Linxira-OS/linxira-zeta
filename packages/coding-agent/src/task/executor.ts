@@ -967,6 +967,42 @@ export function finalizeSubprocessOutput(args: FinalizeSubprocessOutputArgs): Fi
 	return { rawOutput, exitCode, stderr, abortedViaYield, hasYield, structuredOutput };
 }
 
+/**
+ * Ensure a schema-bearing result carries structured metadata even when the run
+ * never produced a validated payload. Shared by task result adapters and Vibe
+ * turns so failures surface as `unavailable` rather than prose labelled valid.
+ */
+export function attachStructuredOutputMetadata(
+	result: SingleResult,
+	schema: { source: StructuredSubagentSchemaSource; mode: StructuredSubagentSchemaMode },
+): void {
+	if (schema.source === "none") {
+		delete result.structuredOutput;
+		return;
+	}
+	if (result.structuredOutput) return;
+	if (result.exitCode !== 0) {
+		result.structuredOutput = {
+			source: schema.source,
+			mode: schema.mode,
+			status: "unavailable",
+			...(result.error ? { error: result.error } : {}),
+		};
+		return;
+	}
+	let fallbackData: unknown = result.output;
+	try {
+		fallbackData = JSON.parse(result.output);
+	} catch {}
+	result.structuredOutput = {
+		source: schema.source,
+		mode: schema.mode,
+		status: "valid",
+		data: fallbackData,
+		...(result.error ? { error: result.error } : {}),
+	};
+}
+
 /** Whether `toolName` edits files by a payload naming them (`edit`, `apply_patch`). */
 function isEditTool(toolName: string): boolean {
 	return toolName === "edit" || toolName === "apply_patch";
@@ -4252,6 +4288,14 @@ async function driveFollowUpTurn(
 		session = live;
 		await acquireOwnership();
 	}
+	// A follow-up may change (or clear) the structured contract. Install the
+	// turn's yield tool and prompt before driving, then clear prior per-turn state.
+	if (typeof session.configureTurnStructuredOutput === "function") {
+		await session.configureTurnStructuredOutput(
+			options.outputSchema,
+			options.outputSchemaSource === undefined ? undefined : { outputSchemaSource: options.outputSchemaSource },
+		);
+	}
 	// A kept-alive session reuses its YieldTool across turns; clear the prior
 	// run's incremental-section flag and retry counters so this turn's guards
 	// evaluate against its own state, not stale accumulators.
@@ -4460,6 +4504,14 @@ function buildSubagentSessionOptions(
 		settings,
 		sessionManager,
 		expectedAgentRef,
+		updateSubagentPromptInputs: update => {
+			inputs.structured = update.structured;
+			inputs.outputSchema =
+				update.outputSchema === undefined
+					? undefined
+					: (normalizeSchema(update.outputSchema).normalized ?? update.outputSchema);
+			inputs.outputSchemaOverridesAgent = update.outputSchemaOverridesAgent;
+		},
 		resolveServiceTierByFamily: launch?.resolveServiceTierByFamily,
 		onFirstChatDispatch: launch?.onFirstChatDispatch,
 		// A launch prompts its assignment only after setup; a revive's turns are its IRC wakes.

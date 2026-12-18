@@ -221,7 +221,7 @@ import {
 	type PlanYolo,
 	type Prewalk,
 } from "./session/agent-session";
-import type { AgentSessionDisposeOptions } from "./session/agent-session-types";
+import type { AgentSessionDisposeOptions, SubagentStructuredPromptUpdate } from "./session/agent-session-types";
 import { isLegacyImageDescription } from "./session/queued-messages";
 import type { AdvisorToolFactory } from "./session/session-advisors";
 import {
@@ -992,6 +992,8 @@ export interface CreateAgentSessionOptions {
 	 */
 	allowRestrictedCustomTools?: boolean;
 
+	/** @internal Updates captured subagent prompt inputs when a follow-up turn changes its structured contract. */
+	updateSubagentPromptInputs?: (update: SubagentStructuredPromptUpdate) => void;
 	/** Output schema for structured completion (subagents). */
 	outputSchema?: unknown;
 	/** Enforcement policy for {@link outputSchema}; defaults to legacy permissive behavior. */
@@ -5953,6 +5955,10 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 						return tools.filter((tool): tool is AgentTool => tool !== null);
 					},
 			createThinkTool: async () => (await HIDDEN_TOOLS.think(toolSession)) ?? null,
+			createYieldTool: outputSchema => HIDDEN_TOOLS.yield({ ...toolSession, outputSchema, requireYieldTool: true }),
+			...(options.updateSubagentPromptInputs === undefined
+				? {}
+				: { updateSubagentPromptInputs: options.updateSubagentPromptInputs }),
 			createVibeTools:
 				(options.taskDepth ?? 0) === 0 && !options.parentTaskPrefix
 					? () => createVibeTools(toolSession)

@@ -186,6 +186,13 @@ export interface InitialRetryFallbackState {
 	pinned?: boolean;
 }
 
+/** Internal prompt-input update for a subagent follow-up turn's structured contract. */
+export interface SubagentStructuredPromptUpdate {
+	structured: boolean;
+	outputSchema: unknown;
+	outputSchemaOverridesAgent: boolean;
+}
+
 /** Dependencies and initial state used to construct an AgentSession. */
 export interface AgentSessionConfig {
 	agent: Agent;
@@ -321,6 +328,10 @@ export interface AgentSessionConfig {
 	createMemoryTools?: () => Promise<AgentTool[]>;
 	/** Creates the private `think` scratchpad tool for runtime setting changes. */
 	createThinkTool?: () => Promise<AgentTool | null>;
+	/** @internal Builds the hidden yield tool for one structured turn's schema. */
+	createYieldTool?: (outputSchema: unknown) => AgentTool | null | Promise<AgentTool | null>;
+	/** @internal Updates captured subagent prompt inputs when a follow-up turn changes its structured contract. */
+	updateSubagentPromptInputs?: (update: SubagentStructuredPromptUpdate) => void;
 	/** Model registry for API key resolution and model discovery. */
 	modelRegistry: ModelRegistry;
 	/**

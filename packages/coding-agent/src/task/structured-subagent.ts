@@ -49,7 +49,13 @@ import { teamWriteLaunchGuard } from "../team/entry";
 import { type DiscoveryResult, discoverAgents, getAgent } from "./discovery";
 import { isReadOnlyAgent } from "./read-only-policy";
 import { renderStepPrompts } from "./steps";
-import { type ExecutorOptions, runSubprocess, type SubagentToolResult, usesYield } from "./executor";
+import {
+	attachStructuredOutputMetadata,
+	type ExecutorOptions,
+	runSubprocess,
+	type SubagentToolResult,
+	usesYield,
+} from "./executor";
 import {
 	applyEligibleNestedPatches,
 	type IsolationContext,
@@ -949,40 +955,6 @@ function describeCapturedChanges(result: SingleResult): string {
 		nestedCount: nestedPatchPaths.length || (result.nestedPatches?.length ?? 0),
 		nestedPatchPaths,
 	});
-}
-
-function attachStructuredOutputMetadata(result: SingleResult, schema: StructuredSubagentSchemaResolution): void {
-	if (schema.source === "none") {
-		delete result.structuredOutput;
-		return;
-	}
-	if (result.structuredOutput) return;
-	// The executor attaches metadata for every payload it validated, so a
-	// failed run reaching here never submitted one: the model stream died, the
-	// run was cancelled, or the agent exited without yielding. That is not a
-	// schema verdict — `result.output` is partial prose, not a payload — and
-	// labelling it "invalid" reported provider errors as schema failures with
-	// the half-streamed text as the offending data (production 2026-09-21).
-	if (result.exitCode !== 0) {
-		result.structuredOutput = {
-			source: schema.source,
-			mode: schema.mode,
-			status: "unavailable",
-			...(result.error ? { error: result.error } : {}),
-		};
-		return;
-	}
-	let fallbackData: unknown = result.output;
-	try {
-		fallbackData = JSON.parse(result.output);
-	} catch {}
-	result.structuredOutput = {
-		source: schema.source,
-		mode: schema.mode,
-		status: "valid",
-		data: fallbackData,
-		...(result.error ? { error: result.error } : {}),
-	};
 }
 
 /** Name a settled child's exit status and artifact for a post-settle failure message. */

@@ -46,6 +46,8 @@ export const VIBE_TOOL_NAMES = [
 	"vibe_list",
 ] as const;
 
+const outputSchemaInputSchema = type("object | boolean | string | null");
+
 const vibeSpawnSchema = type({
 	cli: type("'fast' | 'good'").describe(
 		"worker flavor: fast = low-latency model for mechanical work; good = strong model for hard work",
@@ -65,11 +67,23 @@ const vibeSpawnSchema = type({
 		"optional worker working directory or worktree; defaults to the director's cwd. Give concurrent writers distinct worktrees so their writer leases do not serialize.",
 	),
 	prompt: type("string > 0").describe("assignment brief; the worker starts with no other context"),
+	"outputSchema?": outputSchemaInputSchema.describe(
+		"optional structured verdict schema for this first turn; satisfies yield validation and publishes an agent://<id>/<field> sidecar",
+	),
+	"schemaMode?": type("'permissive' | 'strict'").describe(
+		"validation policy for outputSchema: permissive warns after retries; strict fails (default permissive)",
+	),
 });
 
 const vibeSendSchema = type({
 	session: type("string > 0").describe("session id from vibe_spawn / vibe_list"),
 	message: type("string > 0").describe("message for the session; steers mid-turn, else runs as its next turn"),
+	"outputSchema?": outputSchemaInputSchema.describe(
+		"optional structured verdict schema for a new turn; omitted keeps the prose result contract",
+	),
+	"schemaMode?": type("'permissive' | 'strict'").describe(
+		"validation policy for outputSchema: permissive warns after retries; strict fails (default permissive)",
+	),
 });
 
 const vibeBroadcastSchema = type({

@@ -219,6 +219,8 @@ interface SessionToolsOptions {
 	createTeamTools?: () => AgentTool[];
 	/** Creates the private `think` scratchpad tool for runtime setting changes. */
 	createThinkTool?: () => Promise<AgentTool | null>;
+	/** @internal Builds the hidden yield tool for one structured turn's schema. */
+	createYieldTool?: (outputSchema: unknown) => AgentTool | null | Promise<AgentTool | null>;
 	builtInToolNames?: Iterable<string>;
 	/**
 	 * Whether a native built-in of this name is still available behind a same-name
@@ -494,6 +496,7 @@ export class SessionTools {
 	#createTeamTools: (() => AgentTool[]) | undefined;
 	#installedTeamToolNames = new Set<string>();
 	#createThinkTool: SessionToolsOptions["createThinkTool"];
+	#createYieldTool: SessionToolsOptions["createYieldTool"];
 	#installedVibeToolNames = new Set<string>();
 	/** An MCP refresh landed while vibe narrowed the active set; vibe exit activates its manager tools. */
 	#vibeDeferredMcpRefresh = false;
@@ -669,6 +672,7 @@ export class SessionTools {
 		this.#createVibeTools = options.createVibeTools;
 		this.#createTeamTools = options.createTeamTools;
 		this.#createThinkTool = options.createThinkTool;
+		this.#createYieldTool = options.createYieldTool;
 		this.#builtInToolNames = new Set(options.builtInToolNames ?? []);
 		this.#hasNativeTool = options.hasNativeTool;
 		this.#mcpManagerToolNames = new Set(options.mcpManagerToolNames ?? []);
@@ -2866,6 +2870,42 @@ export class SessionTools {
 			this.#analysisSelectedNativeTools = previousAnalysisSelection;
 			throw error;
 		}
+	}
+
+	/**
+	 * Installs or replaces the hidden `yield` tool for one structured turn, or
+	 * removes it for an unstructured turn. Already-running tasks never call this;
+	 * follow-up turns may carry a different schema than the session's first run.
+	 */
+	configureTurnYield(outputSchema: unknown): Promise<void> {
+		return this.runToolRegistryMutation(async () => {
+			if (outputSchema === undefined) {
+				if (!this.#toolRegistry.has("yield") || !this.#builtInToolNames.has("yield")) return;
+				this.#toolRegistry.delete("yield");
+				this.#builtInToolNames.delete("yield");
+				const active = this.getEnabledToolNames().filter(name => name !== "yield");
+				await this.#applyActiveToolsByName(active, true);
+				return;
+			}
+			const createYieldTool = this.#createYieldTool;
+			if (!createYieldTool) {
+				if (this.#toolRegistry.has("yield")) {
+					await this.#applyActiveToolsByName(this.getEnabledToolNames(), true);
+					return;
+				}
+				throw new Error("This session cannot configure a per-turn structured output schema.");
+			}
+			const tool = await createYieldTool(outputSchema);
+			if (!tool || tool.name !== "yield") {
+				throw new Error("The session yield-tool factory did not produce a yield tool.");
+			}
+			const wrapped = this.#wrapRuntimeTool(tool);
+			this.#toolRegistry.set("yield", wrapped);
+			this.#builtInToolNames.add("yield");
+			const active = this.getEnabledToolNames();
+			if (!active.includes("yield")) active.push("yield");
+			await this.#applyActiveToolsByName([...new Set(active)], true);
+		});
 	}
 
 	/** Replaces memory-backend tools while preserving unrelated selections. */

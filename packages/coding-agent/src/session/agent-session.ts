@@ -383,6 +383,7 @@ import { currentThreadId, isMainThread } from "../thread/identity";
 import { registerLocalSession } from "../thread/session-directory";
 import { prewarmSubagentWorker } from "../thread/subagent-worker";
 import { SubagentSpawnSignal } from "../thread/subagent-spawn-signal";
+import type { StructuredSubagentSchemaSource } from "../task/task-details";
 import type { WorkPoolYieldItem } from "../task/workpool-yield";
 
 import type { AgentOutputManager } from "../task/output-manager";
@@ -1813,6 +1814,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#approvalCacheDir?: string;
 	#mcpToolFilter?: (tool: { name: string; mcpServerName?: string }) => boolean;
 	#skillFilter?: (name: string) => boolean;
+	#updateSubagentPromptInputs: AgentSessionConfig["updateSubagentPromptInputs"];
 	#setMcpServerInstructionsSource: AgentSessionConfig["setMcpServerInstructionsSource"];
 	#skillDescriptions: SkillDescriptionCatalog;
 	#promptSkillsSource: readonly Skill[] | undefined;
@@ -4134,6 +4136,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			createVibeTools: config.createVibeTools,
 			createTeamTools: config.createTeamTools,
 			createThinkTool: config.createThinkTool,
+			createYieldTool: config.createYieldTool,
 			builtInToolNames: config.builtInToolNames,
 			hasNativeTool: config.hasNativeTool,
 			mcpManagerToolNames: config.mcpManagerToolNames,
@@ -4219,6 +4222,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#approvalCacheDir = config.approvalCacheDir;
 		this.#mcpToolFilter = config.mcpToolFilter;
 		this.#skillFilter = config.skillFilter;
+		this.#updateSubagentPromptInputs = config.updateSubagentPromptInputs;
 		this.#agentRegistry = config.agentRegistry;
 		this.#agentKind = config.agentKind ?? "main";
 		// A subagent's streamed text reaches no output sink until the run settles
@@ -14854,6 +14858,24 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/** Active item labels accepted by this pooled turn's incremental yield tool. */
 	getWorkPoolYieldItems(): readonly WorkPoolYieldItem[] {
 		return this.#workPoolYieldItems;
+	}
+
+	/**
+	 * Configure the hidden yield contract for one follow-up turn. A present
+	 * schema installs/replaces the yield tool and refreshes the subagent prompt
+	 * inputs; `undefined` removes the built-in yield tool for a prose turn.
+	 */
+	async configureTurnStructuredOutput(
+		outputSchema: unknown,
+		options?: { outputSchemaSource?: StructuredSubagentSchemaSource },
+	): Promise<void> {
+		const structured = outputSchema !== undefined;
+		this.#updateSubagentPromptInputs?.({
+			structured,
+			outputSchema,
+			outputSchemaOverridesAgent: structured && options?.outputSchemaSource === "caller",
+		});
+		await this.#tools.configureTurnYield(outputSchema);
 	}
 
 	/** Replace the pooled-turn yield contract and rebuild the provider prompt when it changes. */
