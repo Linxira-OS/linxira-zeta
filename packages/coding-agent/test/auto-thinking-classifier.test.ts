@@ -10,6 +10,7 @@ import { Settings } from "@linxiraos/zeta/config/settings";
 import {
 	AUTO_THINKING,
 	clampAutoThinkingEffort,
+	defaultWorkerThinkingSelector,
 	parseConfiguredThinkingLevel,
 	parseEffort,
 	parseThinkingLevel,
@@ -513,6 +514,32 @@ describe("auto thinking classifier helpers", () => {
 		// No model at all → full canonical range.
 		expect(resolveTaskEffortLevel(undefined, "lo")).toBe(Effort.Minimal);
 		expect(resolveTaskEffortLevel(undefined, "hi")).toBe(Effort.Max);
+	});
+
+	it("defaults DeepSeek worker auto effort to max/highest instead of the provisional medium", () => {
+		const model = (id: string, efforts: Effort[]) =>
+			buildModel({
+				id,
+				name: id,
+				api: "openai-completions",
+				provider: "okd",
+				baseUrl: "https://example.com/v1",
+				reasoning: true,
+				thinking: { mode: "effort", efforts },
+				input: ["text"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 128_000,
+				maxTokens: 4096,
+			});
+		const deepseek = model("deepseek-v4.1-flash-1214", [Effort.Low, Effort.Medium, Effort.Max]);
+		expect(defaultWorkerThinkingSelector(deepseek, AUTO_THINKING)).toBe(Effort.Max);
+		expect(defaultWorkerThinkingSelector(deepseek, Effort.Low)).toBe(Effort.Low);
+		expect(defaultWorkerThinkingSelector(model("other-model", [Effort.Low, Effort.High]), AUTO_THINKING)).toBe(
+			AUTO_THINKING,
+		);
+		expect(defaultWorkerThinkingSelector(model("deepseek-high", [Effort.Low, Effort.High]), AUTO_THINKING)).toBe(
+			Effort.High,
+		);
 	});
 
 	it("rejects inherited object keys as thinking selectors", () => {

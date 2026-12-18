@@ -307,6 +307,26 @@ export function clampAutoThinkingEffort(
 	return chosen;
 }
 
+/**
+ * Worker spawns use `auto` to let the model capabilities choose effort. DeepSeek
+ * exposes a sparse ladder (`low, medium, max`), and the generic auto provisional
+ * level deliberately stops below the top tier — which silently gave DeepSeek
+ * workers `medium`. For DeepSeek workers only, default `auto` to the model's
+ * highest supported effort (max when offered); explicit per-spawn effort,
+ * per-call `:level`, or an agent-definition level still takes precedence.
+ */
+export function defaultWorkerThinkingSelector(
+	model: Model | undefined,
+	selector: ConfiguredThinkingLevel | undefined,
+): ConfiguredThinkingLevel | undefined {
+	if (selector !== AUTO_THINKING || !model) return selector;
+	if (!/deepseek/i.test(`${model.provider}/${model.id}`)) return selector;
+	const supported = getSupportedEfforts(model);
+	if (supported.length === 0) return selector;
+	const top = supported[supported.length - 1];
+	return top === undefined ? selector : (top as ConfiguredThinkingLevel);
+}
+
 /** Coarse per-spawn effort selectors accepted by the task tool. */
 export const TASK_EFFORTS = ["lo", "med", "hi"] as const;
 

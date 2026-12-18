@@ -110,6 +110,14 @@ Every worker is a real, keep-alive task-executor subagent with the normal coding
 
 The tier always selects the bundled `sonic` or `task` definition, not a same-named discovered custom agent. Model resolution otherwise matches task-agent routing: `task.agentModelOverrides.sonic` / `.task` wins over the bundled agent model, and role aliases resolve through `modelRoles`, with the parent active/default model as fallback.
 
+Thinking effort defaults: DeepSeek workers using the `task` agent's `auto`
+selector resolve to that model's highest supported effort (`max` when the
+model offers it) instead of the provisional `auto` medium tier. Explicit
+per-spawn `effort`, per-call `:level`, or an agent-definition level still wins.
+A Vibe worker cannot change its own effort through `agent://<id>/effort` (the
+self-control path is unsupported from a Vibe worker); the director controls
+worker effort via spawn/model configuration.
+
 ## Worker-control tools
 
 | Tool         | Input and behavior                                                                                                                                                                                   |

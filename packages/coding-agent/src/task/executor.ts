@@ -103,6 +103,7 @@ import {
 	AUTO_THINKING,
 	assertModelSupportsEffortCeiling,
 	clampThinkingLevelToCeiling,
+	defaultWorkerThinkingSelector,
 	prewalkWouldBeNoop,
 	resolveTaskEffortLevel,
 	type TaskEffort,
@@ -5202,8 +5203,15 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 				explicitThinkingLevel && resolvedThinkingLevel !== AUTO_THINKING
 					? clampThinkingLevelToCeiling(model, resolvedThinkingLevel, spawnEffortCeiling)
 					: resolvedThinkingLevel;
+			const agentThinkingLevel = defaultWorkerThinkingSelector(model, thinkingLevel);
 			if (model) {
-				const displayLevel = effortLevel ?? (explicitThinkingLevel ? explicitLevel : undefined);
+				const displayLevel =
+					effortLevel ??
+					(explicitThinkingLevel
+						? explicitLevel
+						: agentThinkingLevel !== undefined && agentThinkingLevel !== AUTO_THINKING
+							? agentThinkingLevel
+							: undefined);
 				progress.resolvedModelIdentity = formatModelStringWithRouting(model);
 				progress.resolvedThinkingLevel = displayLevel;
 				progress.resolvedModel =
@@ -5213,9 +5221,10 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 			}
 			// Precedence: per-call `:level` > caller `effort` > explicit `:level`
 			// suffix on the resolved model pattern > agent-definition default
-			// (e.g. task's `auto`) > pattern-derived level.
+			// (e.g. task's `auto`; DeepSeek workers resolve this to max) >
+			// pattern-derived level.
 			const effectiveThinkingLevel =
-				effortLevel ?? (explicitThinkingLevel ? explicitLevel : (thinkingLevel ?? resolvedThinkingLevel));
+				effortLevel ?? (explicitThinkingLevel ? explicitLevel : (agentThinkingLevel ?? resolvedThinkingLevel));
 			resolvedAt = performance.now();
 			const effectiveCwd = worktree ?? cwd;
 			const sessionManagerPromise = sessionFile
