@@ -150,11 +150,12 @@ func (t *FileTree) Select(path string) { t.selected.Set(path) }
 
 // View renders the file tree. It follows rows/selection signals reactively.
 func (t *FileTree) View() ui.Element {
-	root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)), s.Background(s.Palette.Surface), s.Align(s.Stretch)).Children(func() {
+	root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)), s.Background(theme.PanelBg), s.Align(s.Stretch)).Children(func() {
 		ui.Row().Style(
 			s.Width(s.Fill), s.Height(theme.ToolbarHeight), s.Padding(0, theme.SpaceSM),
 			s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceSM),
-			s.BorderWidth(0, 0, theme.Hairline, 0), s.BorderColor(s.Palette.Border),
+			s.Background(theme.ToolbarBg),
+			s.BorderWidth(0, 0, theme.Hairline, 0), s.BorderColor(theme.BorderSubtle),
 		).Children(func() {
 			if t.onUp != nil {
 				widgets.IconButton(widgets.Icons.ArrowUp, "Parent folder", t.onUp)

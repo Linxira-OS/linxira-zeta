@@ -10,6 +10,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/theme"
 )
 
 // ── col / row ───────────────────────────────────────────────────────────────
@@ -1346,9 +1348,9 @@ func (rc *renderContext) menuView(n *Node) {
 	ui.Popover(trigger, openSig, func(panel ui.Element) {
 		panel.Style(
 			s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(2), s.MinWidth(200), s.MaxWidth(360),
-			s.Padding(spaceXS), s.Radius(radiusLG), s.Background(s.Palette.Background),
+			s.Padding(spaceXS), s.Radius(radiusLG), s.Background(theme.OverlayBg),
 			s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-			s.Shadow(s.BoxShadow{Y: 4, Blur: 16, Color: s.RGBA(0, 0, 0, 0.18)}),
+			s.Shadow(theme.OverlayShadow),
 		).Role(ui.RoleMenu)
 		active := asString(props["active"])
 		rc.renderMenuRows(n, rows, active, 0)

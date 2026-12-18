@@ -31,7 +31,7 @@ var (
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
 	)
 	tabActiveStyle = s.Of(
-		tabBaseStyle, s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text),
+		tabBaseStyle, s.Background(theme.TabActiveBg), s.TextColor(s.Palette.Text),
 		s.BorderWidth(0, 0, theme.ActiveLine, 0), s.BorderColor(s.Palette.Accent),
 	)
 	tabButtonStyle = s.Of(
@@ -62,8 +62,8 @@ func toolbarStyle(height float32, pad float32, gap float32) s.Attr {
 	return s.Of(
 		s.Width(s.Fill), s.Height(height), s.Padding(0, pad),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(gap),
-		s.Background(s.Palette.Surface),
-		s.BorderWidth(0, 0, theme.Hairline, 0), s.BorderColor(s.Palette.Border),
+		s.Background(theme.ToolbarBg),
+		s.BorderWidth(0, 0, theme.Hairline, 0), s.BorderColor(theme.BorderSubtle),
 	)
 }
 
@@ -280,7 +280,7 @@ func PageHeader(title, subtitle string) ui.Element {
 	return ui.Column().Style(s.Of(
 		s.Width(s.Fill), s.Padding(theme.SpaceLG, theme.SpaceXL), s.Gap(theme.SpaceTiny),
 		s.Background(s.Palette.Background),
-		s.BorderWidth(0, 0, theme.Hairline, 0), s.BorderColor(s.Palette.Border),
+		s.BorderWidth(0, 0, theme.Hairline, 0), s.BorderColor(theme.BorderSubtle),
 	)).Children(func() {
 		ui.Text(title).Style(s.FontSize(theme.FontXL), s.FontWeight(s.Semibold), s.SingleLine(true))
 		if subtitle != "" {

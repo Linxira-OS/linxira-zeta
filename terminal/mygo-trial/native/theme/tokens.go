@@ -60,44 +60,67 @@ const (
 
 // Adaptive semantic colors beyond MyGo's base palette. Every pair is made
 // once here; packages select a Tone or a named color instead of writing hex
-// values inline.
+// values inline. Light values follow VS Code Light+ diffs and status colors;
+// dark values follow Dark+.
 var (
-	ColorInfo    = s.LightDark(s.Hex("#3a63d8"), s.Hex("#9db4ff"))
-	ColorPending = s.LightDark(s.Hex("#7a5af8"), s.Hex("#c0a8ff"))
-	ColorUser    = s.LightDark(s.Hex("#5b5bd6"), s.Hex("#b1b8ff"))
+	// Chrome layers. The editor canvas is Palette.Background; sidebar and
+	// toolbars use SidebarBg/ToolbarBg, cards and dialogs lift onto CardBg /
+	// OverlayBg, and inset surfaces (code blocks, badges, list wells) use
+	// InsetBg. Adaptive LightDark pairs keep both appearances coherent.
+	SidebarBg    = s.LightDark(s.Hex("#f3f3f3"), s.Hex("#252526"))
+	ToolbarBg    = s.LightDark(s.Hex("#f3f3f3"), s.Hex("#252526"))
+	PanelBg      = s.LightDark(s.Hex("#f8f8f8"), s.Hex("#202020"))
+	CardBg       = s.LightDark(s.Hex("#ffffff"), s.Hex("#252526"))
+	OverlayBg    = s.LightDark(s.Hex("#ffffff"), s.Hex("#252526"))
+	InsetBg      = s.LightDark(s.Hex("#f6f6f6"), s.Hex("#2a2a2a"))
+	RowActiveBg  = s.LightDark(s.Hex("#e7edf5"), s.Hex("#37373d"))
+	TabActiveBg  = s.LightDark(s.Hex("#ffffff"), s.Hex("#1e1e1e"))
+	BorderSubtle = s.LightDark(s.Hex("#ececec"), s.Hex("#333333"))
+	ShadowColor  = s.LightDark(s.RGBA(0, 0, 0, 0.16), s.RGBA(0, 0, 0, 0.48))
 
-	BgInfo    = s.LightDark(s.Hex("#eef3ff"), s.Hex("#151d31"))
-	BgSuccess = s.LightDark(s.Hex("#ecf8f3"), s.Hex("#12271f"))
-	BgWarning = s.LightDark(s.Hex("#fcf4e8"), s.Hex("#2b2113"))
-	BgError   = s.LightDark(s.Hex("#fdf0f2"), s.Hex("#2d151b"))
-	BgPending = s.LightDark(s.Hex("#f3efff"), s.Hex("#1f1a33"))
-	BgUser    = s.LightDark(s.Hex("#eef0ff"), s.Hex("#181a2e"))
+	ColorInfo    = s.LightDark(s.Hex("#005fb8"), s.Hex("#3794ff"))
+	ColorPending = s.LightDark(s.Hex("#8250df"), s.Hex("#c586c0"))
+	ColorUser    = s.LightDark(s.Hex("#1f4f9c"), s.Hex("#9cdcfe"))
 
-	BgAdd   = s.LightDark(s.Hex("#ecf7f0"), s.Hex("#12251d"))
-	TextAdd = s.LightDark(s.Hex("#1e6b4c"), s.Hex("#7dd3ae"))
-	BgDel   = s.LightDark(s.Hex("#fdf0f1"), s.Hex("#2d151a"))
-	TextDel = s.LightDark(s.Hex("#b23a4a"), s.Hex("#ff9aa6"))
+	BgInfo    = s.LightDark(s.Hex("#e8f2ff"), s.Hex("#16283a"))
+	BgSuccess = s.LightDark(s.Hex("#e6ffec"), s.Hex("#12261e"))
+	BgWarning = s.LightDark(s.Hex("#fff8c5"), s.Hex("#2d2a12"))
+	BgError   = s.LightDark(s.Hex("#ffebe9"), s.Hex("#2d1517"))
+	BgPending = s.LightDark(s.Hex("#f3efff"), s.Hex("#241b2f"))
+	BgUser    = s.LightDark(s.Hex("#eef4ff"), s.Hex("#1a2333"))
 
-	CodeBg     = s.LightDark(s.Hex("#f4f6fb"), s.Hex("#12151f"))
-	CodeBorder = s.Palette.Border
+	BgAdd   = s.LightDark(s.Hex("#e6ffec"), s.Hex("#12261e"))
+	TextAdd = s.LightDark(s.Hex("#1a7f37"), s.Hex("#7ee787"))
+	BgDel   = s.LightDark(s.Hex("#ffebe9"), s.Hex("#2d1517"))
+	TextDel = s.LightDark(s.Hex("#cd3131"), s.Hex("#ffa198"))
 
+	CodeBg     = s.LightDark(s.Hex("#f6f8fa"), s.Hex("#181818"))
+	CodeBorder = s.LightDark(s.Hex("#e5e5e5"), s.Hex("#333333"))
+
+	// CardShadow and OverlayShadow add real depth to raised chrome without
+	// drifting from the neutral palette. They resolve through ShadowColor.
+	CardShadow    = s.BoxShadow{Y: 1, Blur: 4, Color: ShadowColor}
+	OverlayShadow = s.BoxShadow{Y: 8, Blur: 24, Color: ShadowColor}
+
+	// AnsiColors mirrors the classic VS Code integrated terminal defaults:
+	// Dark+ for the dark appearance and Light+ for the light appearance.
 	AnsiColors = [16]s.Color{
-		s.LightDark(s.Hex("#3b4252"), s.Hex("#4c566a")), // black
-		s.LightDark(s.Hex("#c94f63"), s.Hex("#f28b9c")), // red
-		s.LightDark(s.Hex("#3f8f6b"), s.Hex("#7dd3ae")), // green
-		s.LightDark(s.Hex("#b07a2a"), s.Hex("#e6c07b")), // yellow
-		s.LightDark(s.Hex("#4f6ef7"), s.Hex("#8aa4ff")), // blue
-		s.LightDark(s.Hex("#8b5cf6"), s.Hex("#c4b5fd")), // magenta
-		s.LightDark(s.Hex("#3b82a8"), s.Hex("#7dd3fc")), // cyan
-		s.LightDark(s.Hex("#d8dee9"), s.Hex("#e5e9f0")), // white
-		s.LightDark(s.Hex("#667085"), s.Hex("#6f7a93")), // bright black
-		s.LightDark(s.Hex("#d95d72"), s.Hex("#ff9aab")), // bright red
-		s.LightDark(s.Hex("#4aa47d"), s.Hex("#92e3c0")), // bright green
-		s.LightDark(s.Hex("#c08a35"), s.Hex("#f2d391")), // bright yellow
-		s.LightDark(s.Hex("#6b84ff"), s.Hex("#a8bcff")), // bright blue
-		s.LightDark(s.Hex("#a078ff"), s.Hex("#d7c7ff")), // bright magenta
-		s.LightDark(s.Hex("#4f9cc7"), s.Hex("#a5e3ff")), // bright cyan
-		s.LightDark(s.Hex("#f7f9fe"), s.Hex("#ffffff")), // bright white
+		s.LightDark(s.Hex("#000000"), s.Hex("#000000")), // black
+		s.LightDark(s.Hex("#cd3131"), s.Hex("#cd3131")), // red
+		s.LightDark(s.Hex("#00bc00"), s.Hex("#0dbc79")), // green
+		s.LightDark(s.Hex("#949800"), s.Hex("#e5e510")), // yellow
+		s.LightDark(s.Hex("#0451a5"), s.Hex("#2472c8")), // blue
+		s.LightDark(s.Hex("#bc05bc"), s.Hex("#bc3fbc")), // magenta
+		s.LightDark(s.Hex("#0598bc"), s.Hex("#11a8cd")), // cyan
+		s.LightDark(s.Hex("#555555"), s.Hex("#e5e5e5")), // white
+		s.LightDark(s.Hex("#666666"), s.Hex("#666666")), // bright black
+		s.LightDark(s.Hex("#cd3131"), s.Hex("#f14c4c")), // bright red
+		s.LightDark(s.Hex("#14ce14"), s.Hex("#23d18b")), // bright green
+		s.LightDark(s.Hex("#b5ba00"), s.Hex("#f5f543")), // bright yellow
+		s.LightDark(s.Hex("#0451a5"), s.Hex("#3b8eea")), // bright blue
+		s.LightDark(s.Hex("#bc05bc"), s.Hex("#d670d6")), // bright magenta
+		s.LightDark(s.Hex("#0598bc"), s.Hex("#29b8db")), // bright cyan
+		s.LightDark(s.Hex("#a5a5a5"), s.Hex("#ffffff")), // bright white
 	}
 )
 

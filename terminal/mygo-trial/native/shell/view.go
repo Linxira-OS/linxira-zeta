@@ -19,8 +19,8 @@ var (
 	sidebarStyle = s.Of(
 		s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(s.Px(0)),
 		s.Padding(theme.SpaceSM, theme.SpaceSM), s.Gap(theme.SpaceXS),
-		s.Background(s.Palette.Surface),
-		s.BorderWidth(0, theme.Hairline, 0, 0), s.BorderColor(s.Palette.Border),
+		s.Background(theme.SidebarBg),
+		s.BorderWidth(0, theme.Hairline, 0, 0), s.BorderColor(theme.BorderSubtle),
 	)
 	brandStyle = s.Of(
 		s.Height(theme.ControlLG), s.Padding(0, theme.SpaceXS),
@@ -33,7 +33,7 @@ var (
 		s.Hover(s.Background(s.Palette.SurfaceHover)),
 	)
 	wsRowActive = s.Of(
-		wsRow, s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text),
+		wsRow, s.Background(theme.RowActiveBg), s.TextColor(s.Palette.Text),
 		s.BorderWidth(0, 0, 0, theme.ActiveLine), s.BorderColor(s.Palette.Accent),
 	)
 	wsIcon = s.Of(
@@ -71,7 +71,8 @@ var (
 	)
 	bannerStyle = s.Of(
 		s.Width(s.Fill), s.Padding(theme.SpaceSM, theme.SpaceMD),
-		s.Background(s.Palette.Danger), s.TextColor(s.Palette.AccentText),
+		s.Background(theme.BgError), s.TextColor(s.Palette.Danger),
+		s.BorderWidth(0, 0, theme.Hairline, 0), s.BorderColor(s.Palette.Danger),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceSM),
 	)
 	blockStyle = s.Of(
