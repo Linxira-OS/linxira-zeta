@@ -63,7 +63,8 @@ defineRolePainter("card", "zeta.team.workspace.message", (node, cx): Block => {
 	const body: string[] = [];
 	for (const child of node.children()) body.push(...cx.paint(child, inner).rows);
 	const box = theme.symbols.box;
-	if (width < 4) return { rows: [truncate(colored(theme, hex, `${senderName}${sentAt ? ` · ${sentAt}` : ""}`), width)] };
+	if (width < 4)
+		return { rows: [truncate(colored(theme, hex, `${senderName}${sentAt ? ` · ${sentAt}` : ""}`), width)] };
 	const headSender = colored(theme, hex, theme.style("strong", truncate(senderName, Math.max(1, width - 8))));
 	const headTime = sentAt ? theme.fg("dim", ` · ${sentAt}`) : "";
 	const label = ` ${headSender}${headTime} `;

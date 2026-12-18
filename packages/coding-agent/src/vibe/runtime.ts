@@ -1468,10 +1468,9 @@ export class VibeSessionRegistry {
 		const text = message.trim();
 		if (!text) throw new ToolError("Message must not be empty.");
 		const records = [...this.#records.values()].filter(
-			record =>
-				matchesScope(record, scope) && record.state !== "dead" && !record.killed && !record.terminating,
+			record => matchesScope(record, scope) && record.state !== "dead" && !record.killed && !record.terminating,
 		);
-		const delivered: VibeBroadcastOutcome["delivered"] = [];
+		const delivered: Array<VibeBroadcastOutcome["delivered"][number]> = [];
 		const failed: Array<{ id: string; error: string }> = [];
 		for (const record of records) {
 			try {

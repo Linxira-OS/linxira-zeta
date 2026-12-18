@@ -27,7 +27,7 @@ function started(activity?: SubagentLifecyclePayload["activity"]): SubagentLifec
 	return {
 		id: "WorkerA",
 		agent: "sonic",
-		agentSource: "builtin",
+		agentSource: "bundled",
 		description: "assignment",
 		status: "started",
 		index: 0,

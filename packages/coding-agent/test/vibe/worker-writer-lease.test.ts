@@ -179,7 +179,14 @@ describe("vibe worker checkout isolation", () => {
 			const secondJob = manager.getJob(second.jobId)?.promise;
 			await Promise.race([
 				bothStarted.promise,
-				...(secondJob ? [secondJob.then(() => undefined, () => undefined)] : []),
+				...(secondJob
+					? [
+							secondJob.then(
+								() => undefined,
+								() => undefined,
+							),
+						]
+					: []),
 			]);
 			expect(started).toHaveLength(2);
 			expect(started.map(item => item.cwd).sort()).toEqual([worktreeOne, worktreeTwo].sort());

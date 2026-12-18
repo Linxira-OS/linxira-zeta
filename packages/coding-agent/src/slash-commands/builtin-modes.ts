@@ -347,9 +347,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			}
 			runtime.ctx.session.setStrategyMode(parsed.profiles);
 			runtime.ctx.showStatus(
-				parsed.profiles.length > 0
-					? M.acStrategyOnFmt.replace("%s", parsed.profiles.join(", "))
-					: M.acStrategyOff,
+				parsed.profiles.length > 0 ? M.acStrategyOnFmt.replace("%s", parsed.profiles.join(", ")) : M.acStrategyOff,
 			);
 			clearSubmittedText(runtime);
 		},
@@ -423,9 +421,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			if (runtime.ctx.planModeEnabled) return M.acGoalBlockedByPlanMode;
 			const state = runtime.ctx.session.getGoalModeState();
 			return state
-				? M.acGoalOnFmt
-						.replace("%s", state.goal.status)
-						.replace("%s", shortDetail(state.goal.objective))
+				? M.acGoalOnFmt.replace("%s", state.goal.status).replace("%s", shortDetail(state.goal.objective))
 				: M.acGoalOff;
 		},
 		handleTui: async (command, runtime) => {
@@ -629,10 +625,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			const arg = command.args.trim().toLowerCase();
 			if (arg === "status") {
 				await runtime.output(
-					M.bmSkillListingFmt.replace(
-						"%s",
-						cfgSkillful.get(runtime.session.settings) ? M.stateOn : M.stateOff,
-					),
+					M.bmSkillListingFmt.replace("%s", cfgSkillful.get(runtime.session.settings) ? M.stateOn : M.stateOff),
 				);
 				return commandConsumed();
 			}
@@ -643,9 +636,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 						: arg === "off"
 							? await runtime.session.setSkillful(false)
 							: await runtime.session.toggleSkillful();
-				await runtime.output(
-					M.bmSkillListingToggledFmt.replace("%s", enabled ? M.stateEnabled : M.stateDisabled),
-				);
+				await runtime.output(M.bmSkillListingToggledFmt.replace("%s", enabled ? M.stateEnabled : M.stateDisabled));
 				return commandConsumed();
 			}
 			return usage(M.bmSkillfulUsage, runtime);
@@ -892,10 +883,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			description: () => localizedThinkingDescription(level),
 		})),
 		getTuiAutocompleteDescription: runtime =>
-			M.acThinkingFmt.replace(
-				"%s",
-				runtime.ctx.viewSession.configuredThinkingLevel() ?? M.acThinkingModelDefault,
-			),
+			M.acThinkingFmt.replace("%s", runtime.ctx.viewSession.configuredThinkingLevel() ?? M.acThinkingModelDefault),
 		handle: async (command, runtime) => {
 			const session = runtime.session;
 			if (!command.args.trim()) {

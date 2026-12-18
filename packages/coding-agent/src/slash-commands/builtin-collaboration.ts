@@ -542,8 +542,7 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 		],
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime => {
-			if (!cfgBrowserEnabled.get(runtime.ctx.settings))
-				return M.acBrowserFmt.replace("%s", M.stateDisabled);
+			if (!cfgBrowserEnabled.get(runtime.ctx.settings)) return M.acBrowserFmt.replace("%s", M.stateDisabled);
 			return M.acBrowserFmt.replace(
 				"%s",
 				cfgBrowserHeadless.get(runtime.ctx.settings) ? M.stateHeadless : M.stateVisible,

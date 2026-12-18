@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { signal, type MouseEvent, type UiNode } from "@linxiraos/pi-tui";
+import { signal, type UiNode } from "@linxiraos/pi-tui";
+import type { MouseEvent } from "@linxiraos/pi-tui/driver/contract";
 import type { TestTerminal } from "@linxiraos/pi-tui/testing/terminal";
 import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
 import { activeTeamWorkspaceView } from "../src/modes/controllers/active-team-workspace";
@@ -63,7 +64,14 @@ function crowdedSnapshot(): ActiveTeamHubSnapshot {
 				})),
 				lastSeq: 8,
 			},
-			{ id: "mains", room: "mains", name: "mains", members: [{ agentId: "Main", label: "Main" }], events: [], lastSeq: 0 },
+			{
+				id: "mains",
+				room: "mains",
+				name: "mains",
+				members: [{ agentId: "Main", label: "Main" }],
+				events: [],
+				lastSeq: 0,
+			},
 		],
 	};
 }
@@ -95,7 +103,7 @@ async function mountCrowded(): Promise<{ term: TestTerminal; model: ActiveTeamHu
 
 function wheel(button: MouseEvent["button"]): MouseEvent {
 	return { row: 0, col: 0, button, action: "press", mods: [] };
-};
+}
 
 describe("Team agent color tokens", () => {
 	test("main and user have fixed tokens and worker colors are stable", () => {

@@ -17,7 +17,7 @@ import { cleanText, ErrorText, NoteText, oneLine } from "./agent-common";
 import { resultText } from "./default";
 import { registerToolPresenter } from "./registry";
 
-export type VibeOp = "spawn" | "send" | "wait" | "kill" | "list";
+export type VibeOp = "spawn" | "send" | "broadcast" | "wait" | "kill" | "list";
 export type VibeCli = "fast" | "good";
 export type VibeSessionState = "starting" | "running" | "idle" | "dead";
 type SettledStatus = "completed" | "failed" | "cancelled";
@@ -119,11 +119,7 @@ function vibeHead(detail: string, note?: string): TspSpan[] {
 }
 
 function composerMessage(op: VibeOp, args: VibeArgs | undefined): string {
-	return op === "spawn"
-		? (args?.prompt ?? "")
-		: op === "send" || op === "broadcast"
-			? (args?.message ?? "")
-			: "";
+	return op === "spawn" ? (args?.prompt ?? "") : op === "send" || op === "broadcast" ? (args?.message ?? "") : "";
 }
 
 function Composer(props: { readonly message: string }): JSXNode {

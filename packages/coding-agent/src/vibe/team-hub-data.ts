@@ -56,7 +56,10 @@ export function projectActiveTeamHub(
 		const worker = byId.get(memberId);
 		const candidate = registry.get(memberId);
 		const sameFile = worker?.sessionFile === undefined || candidate?.sessionFile === worker.sessionFile;
-		const ref = candidate?.kind === "sub" && candidate.parentId === rooms.ownerScope.ownerId && sameFile ? candidate : undefined;
+		const ref =
+			candidate?.kind === "sub" && candidate.parentId === rooms.ownerScope.ownerId && sameFile
+				? candidate
+				: undefined;
 		const status: ActiveTeamAgentRow["status"] =
 			worker?.state === "dead"
 				? "aborted"

@@ -66,12 +66,7 @@ describe("Team Hub worker status projection", () => {
 		});
 		const snapshot = projectActiveTeamHub(
 			rooms(["W1", "W2", "W3"]),
-			[
-				worker("W1", "running"),
-				worker("W2", "running"),
-				worker("W3", "starting"),
-				worker("W4", "running"),
-			],
+			[worker("W1", "running"), worker("W2", "running"), worker("W3", "starting"), worker("W4", "running")],
 			registry,
 		);
 		const workers = snapshot.agents.filter(agent => agent.kind === "worker");
