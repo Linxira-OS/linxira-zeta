@@ -510,8 +510,15 @@ jobs:
          # config.py/compose/.env.example)。
          - name: robomp container CLI contract guard
            run: bun scripts/check-robomp-cli-contract.ts
-         - name: Upstream merge lineage guard
-           run: bun scripts/check-merge-lineage.ts
+         # ADR-0161: mirror GitHub's clean release history guard (replaces the
+         # archived upstream merge-lineage check on the rebuilt main line).
+         - name: Clean release history guard
+           shell: bash
+           run: |
+              set -euo pipefail
+              git fetch --force --unshallow --tags origin 2>/dev/null || git fetch --force --tags origin
+              bun test scripts/check-clean-release-history.test.ts
+              bun scripts/check-clean-release-history.ts
          # 镜像 GitHub `check` job：`merge.zeta-package` driver 与 `.gitattributes`
          # 绑定 13 个 manifest。driver 已改为真三方合并（分支侧改动：Zeta-owned 与
          # Zeta-only leaf 恒保留，其余按 base→theirs delta），但这个 guard 才是
