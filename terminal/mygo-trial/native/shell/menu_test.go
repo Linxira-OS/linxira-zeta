@@ -30,7 +30,7 @@ func TestWindowMenuStructure(t *testing.T) {
 	if file == nil || view == nil || window == nil {
 		t.Fatalf("top-level menus missing: %+v", menu.Items())
 	}
-	for _, label := range []string{"New Tab", "New Workspace", "Rename Tab", "Close Tab"} {
+	for _, label := range []string{"New Tab", "New Block", "New Workspace", "Rename Tab", "Close Pane", "Close Tab"} {
 		item := findMenuItem(file.Submenu, label)
 		if item == nil {
 			t.Fatalf("File menu missing %q", label)
@@ -39,7 +39,7 @@ func TestWindowMenuStructure(t *testing.T) {
 			t.Errorf("File > %s has no accelerator", label)
 		}
 	}
-	for _, label := range []string{"Toggle Sidebar", "Next Tab", "Previous Tab", "Reconnect"} {
+	for _, label := range []string{"Toggle Sidebar", "Next Tab", "Previous Tab", "Split Right", "Split Down", "Magnify Pane", "Reconnect"} {
 		item := findMenuItem(view.Submenu, label)
 		if item == nil {
 			t.Fatalf("View menu missing %q", label)

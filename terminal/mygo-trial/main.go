@@ -90,10 +90,8 @@ func run(dist, profile string, smoke, nativeTitlebar bool) error {
 	mygo.App.SetPath(mygo.PathUserData, filepath.Join(profile, "webview"))
 	mygo.App.SetPath(mygo.PathCache, filepath.Join(profile, "cache"))
 	mygo.App.SetPath(mygo.PathLogs, filepath.Join(profile, "logs"))
-	if runtime.GOOS == "windows" {
-		if err := os.Setenv("WEBVIEW2_USER_DATA_FOLDER", filepath.Join(profile, "webview")); err != nil {
-			return err
-		}
+	if _, err := configureNativeCDP(profile); err != nil {
+		return err
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

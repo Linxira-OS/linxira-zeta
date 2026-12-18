@@ -57,6 +57,32 @@ func TestTabHandleAndCDPTargetEnrichment(t *testing.T) {
 	}
 }
 
+func TestCDPTargetURLNormalization(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/json/list" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode([]cdpTarget{
+			{ID: "target-norm", Type: "page", URL: "https://Example.test/page/"},
+		})
+	}))
+	defer srv.Close()
+
+	m := NewManager(nil, "")
+	m.SetCDPEndpoint(srv.URL)
+	out := m.enrichTabs(context.Background(), "block-1", []TabInfo{
+		{BlockID: "block-1", TabID: "tab-1", URL: "https://example.test/page#section"},
+	})
+	if out[0].TargetID != "target-norm" {
+		t.Fatalf("normalized target match = %+v", out[0])
+	}
+	m.SetCDPEndpoint("not-a-url")
+	if got := m.cdpTargets(context.Background()); len(got) != 0 {
+		t.Fatalf("malformed endpoint yielded targets: %+v", got)
+	}
+}
+
 func TestNoCDPEndpointLeavesTargetEmpty(t *testing.T) {
 	m := NewManager(nil, "")
 	out := m.enrichTabs(context.Background(), "block-1", []TabInfo{

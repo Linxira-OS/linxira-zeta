@@ -55,15 +55,14 @@ func runNative(dist, profile string, smoke bool, nativeTitlebar bool) error {
 	mygo.App.SetPath(mygo.PathUserData, filepath.Join(profile, "webview"))
 	mygo.App.SetPath(mygo.PathCache, filepath.Join(profile, "cache"))
 	mygo.App.SetPath(mygo.PathLogs, filepath.Join(profile, "logs"))
-	if runtime.GOOS == "windows" {
-		if err := os.Setenv("WEBVIEW2_USER_DATA_FOLDER", filepath.Join(profile, "webview")); err != nil {
-			return err
-		}
-		// WebView2 supports CDP for the agent browser tool. Set before the
-		// first browser web view is created; Linux WebKitGTK has no CDP.
-		if err := os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--remote-debugging-port=43155"); err != nil {
-			return err
-		}
+	// WebView2 supports CDP for the agent browser tool. Preserve explicit
+	// browser arguments, and only advertise an internal endpoint when the
+	// host actually knows a reachable port. Linux WebKitGTK has no CDP, so
+	// ZETA_TERMINAL_CDP_URL is set empty and the guest uses the external
+	// Chromium/CDP fallback.
+	cdpEndpoint, err := configureNativeCDP(profile)
+	if err != nil {
+		return err
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -77,6 +76,7 @@ func runNative(dist, profile string, smoke bool, nativeTitlebar bool) error {
 	app := shell.NewApp(client)
 	app.StorageDir = filepath.Join(profile, "state")
 	app.HomeDir = filepath.Join(profile, "home")
+	app.CDPEndpoint = cdpEndpoint
 
 	var smokeErr <-chan error
 	mygo.App.WhenReady(func() {

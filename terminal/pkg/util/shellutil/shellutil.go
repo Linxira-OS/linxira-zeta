@@ -296,7 +296,16 @@ func TerminalEnvVars(termType string, renderer string) map[string]string {
 		"TERM_PROGRAM":         "zetaterm",
 		"TERM_PROGRAM_VERSION": wavebase.WaveVersion,
 		"ZETA_TERMINAL":        "1",
-		"ZETA_BROWSER_CDP_URL": "http://127.0.0.1:43155",
+	}
+	if endpoint, ok := os.LookupEnv("ZETA_TERMINAL_CDP_URL"); ok {
+		if endpoint = strings.TrimSpace(endpoint); endpoint != "" {
+			rtn["ZETA_BROWSER_CDP_URL"] = endpoint
+		}
+	} else {
+		// Electron always starts Chromium with remote debugging on 43155.
+		// The native MyGo host sets ZETA_TERMINAL_CDP_URL explicitly (empty on
+		// Linux WebKitGTK) so an unreachable internal endpoint is never exported.
+		rtn["ZETA_BROWSER_CDP_URL"] = "http://127.0.0.1:43155"
 	}
 	if termType != "" {
 		rtn["TERM"] = termType

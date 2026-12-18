@@ -17,12 +17,14 @@ func (a *App) buildMenu() *mygo.Menu {
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "File", Submenu: []*mygo.MenuItem{
 			{Label: "New Tab", Accelerator: "CmdOrCtrl+T", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.createTab() }},
+			{Label: "New Block", Accelerator: "CmdOrCtrl+N", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.createBlock() }},
 			{Label: "New Workspace", Accelerator: "CmdOrCtrl+Shift+N", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.createWorkspace() }},
 			mygo.Separator(),
 			{Label: "Rename Tab", Accelerator: "F2", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.beginRenameActiveTab() }},
-			{Label: "Close Tab", Accelerator: "CmdOrCtrl+W", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.closeActiveTab() }},
+			{Label: "Close Pane", Accelerator: "CmdOrCtrl+W", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.closeFocusedBlock() }},
+			{Label: "Close Tab", Accelerator: "CmdOrCtrl+Shift+W", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.closeActiveTab() }},
 			mygo.Separator(),
-			{Label: "Close Window", Accelerator: "CmdOrCtrl+Shift+W", Click: func(_ *mygo.MenuItem, win *mygo.Window) {
+			{Label: "Close Window", Click: func(_ *mygo.MenuItem, win *mygo.Window) {
 				if win == nil {
 					win = a.Win
 				}
@@ -37,10 +39,14 @@ func (a *App) buildMenu() *mygo.Menu {
 			{Label: "Next Tab", Accelerator: "Ctrl+Tab", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.cycleTab(1) }},
 			{Label: "Previous Tab", Accelerator: "Ctrl+Shift+Tab", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.cycleTab(-1) }},
 			mygo.Separator(),
+			{Label: "Split Right", Accelerator: "CmdOrCtrl+D", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.splitFocusedBlock("splitright") }},
+			{Label: "Split Down", Accelerator: "CmdOrCtrl+Shift+D", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.splitFocusedBlock("splitdown") }},
+			{Label: "Magnify Pane", Accelerator: "CmdOrCtrl+M", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.magnifyToggle() }},
+			mygo.Separator(),
 			{Label: "Reconnect", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.RefreshAsync() }},
 		}},
 		{Label: "Window", Submenu: []*mygo.MenuItem{
-			{Role: mygo.RoleMinimize},
+			{Role: mygo.RoleMinimize, Accelerator: "CmdOrCtrl+Alt+M"},
 			{Role: mygo.RoleToggleFullScreen},
 		}},
 	})

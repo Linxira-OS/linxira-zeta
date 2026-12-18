@@ -8,7 +8,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -40,10 +39,11 @@ type WorkspaceEntry struct {
 
 // App owns the native Terminal window state.
 type App struct {
-	Client     *wavesrv.Client
-	Win        *mygo.Window
-	StorageDir string
-	HomeDir    string
+	Client      *wavesrv.Client
+	Win         *mygo.Window
+	StorageDir  string
+	HomeDir     string
+	CDPEndpoint string
 
 	Snapshot   *ui.Signal[*wavesrv.Snapshot]
 	Tabs       *ui.Signal[[]TabEntry]
@@ -104,8 +104,8 @@ func (a *App) AttachWindow(win *mygo.Window) {
 	a.syncWindowTitle(a.Snapshot.Peek(), a.Workspaces.Peek())
 	if a.browserMgr == nil {
 		a.browserMgr = browser.NewManager(win, a.StorageDir)
-		if runtime.GOOS == "windows" {
-			a.browserMgr.SetCDPEndpoint("http://127.0.0.1:43155")
+		if endpoint := strings.TrimSpace(a.CDPEndpoint); endpoint != "" {
+			a.browserMgr.SetCDPEndpoint(endpoint)
 		}
 	}
 }
@@ -118,8 +118,8 @@ func (a *App) browserAutomation() *browser.Manager {
 		return nil
 	}
 	a.browserMgr = browser.NewManager(a.Win, a.StorageDir)
-	if runtime.GOOS == "windows" {
-		a.browserMgr.SetCDPEndpoint("http://127.0.0.1:43155")
+	if endpoint := strings.TrimSpace(a.CDPEndpoint); endpoint != "" {
+		a.browserMgr.SetCDPEndpoint(endpoint)
 	}
 	return a.browserMgr
 }

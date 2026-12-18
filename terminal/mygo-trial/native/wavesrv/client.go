@@ -538,6 +538,16 @@ func (r *RPC) CreateSubBlock(ctx context.Context, parentBlockID string, blockDef
 	return oref, nil
 }
 
+// DeleteBlock removes a block and queues its layout leaf removal.
+func (r *RPC) DeleteBlock(ctx context.Context, blockID string) error {
+	return r.Call(ctx, "deleteblock", map[string]any{"blockid": blockID}, nil)
+}
+
+// DeleteSubBlock removes a child block from its parent pane.
+func (r *RPC) DeleteSubBlock(ctx context.Context, blockID string) error {
+	return r.Call(ctx, "deletesubblock", map[string]any{"blockid": blockID}, nil)
+}
+
 // ConvertBlockToPane converts a leaf block into a pane block.
 func (r *RPC) ConvertBlockToPane(ctx context.Context, tabID, blockID string) (string, error) {
 	var paneID string

@@ -10,6 +10,7 @@ import (
 	"hash/fnv"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -177,11 +178,42 @@ func (m *Manager) block(blockID string) *blockState {
 }
 
 // SetCDPEndpoint tells the manager how to discover WebView2 CDP targets.
-// An empty endpoint disables discovery (Linux WebKitGTK has no CDP).
+// An empty or malformed endpoint disables discovery (Linux WebKitGTK has no
+// CDP and the agent uses the external Chromium fallback).
 func (m *Manager) SetCDPEndpoint(endpoint string) {
+	raw := strings.TrimRight(strings.TrimSpace(endpoint), "/")
+	if raw == "" {
+		m.mu.Lock()
+		m.cdpEndpoint = ""
+		m.mu.Unlock()
+		return
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		raw = ""
+	}
 	m.mu.Lock()
-	m.cdpEndpoint = strings.TrimRight(strings.TrimSpace(endpoint), "/")
+	m.cdpEndpoint = raw
 	m.mu.Unlock()
+}
+
+func sameCDPURL(a, b string) bool {
+	normalize := func(raw string) string {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return ""
+		}
+		parsed, err := url.Parse(raw)
+		if err != nil {
+			return strings.TrimRight(raw, "/")
+		}
+		parsed.Fragment = ""
+		parsed.Host = strings.ToLower(parsed.Host)
+		parsed.Path = strings.TrimRight(parsed.Path, "/")
+		return parsed.String()
+	}
+	left, right := normalize(a), normalize(b)
+	return left != "" && left == right
 }
 
 type cdpTarget struct {
@@ -246,7 +278,7 @@ func (m *Manager) enrichTabs(ctx context.Context, blockID string, infos []TabInf
 			if target.Type != "" && target.Type != "page" || target.ID == "" || used[target.ID] {
 				continue
 			}
-			if target.URL == infos[i].URL ||
+			if sameCDPURL(target.URL, infos[i].URL) ||
 				(target.URL == "about:blank" && infos[i].URL == "about:blank") {
 				infos[i].TargetID = target.ID
 				used[target.ID] = true

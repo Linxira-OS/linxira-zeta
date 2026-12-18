@@ -3,15 +3,34 @@
 
 package shellutil
 
-import "testing"
+import (
+	"os"
+	"testing"
+)
+
+func unsetCDPEnv(t *testing.T) {
+	t.Helper()
+	old, ok := os.LookupEnv("ZETA_TERMINAL_CDP_URL")
+	if err := os.Unsetenv("ZETA_TERMINAL_CDP_URL"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if ok {
+			_ = os.Setenv("ZETA_TERMINAL_CDP_URL", old)
+		} else {
+			_ = os.Unsetenv("ZETA_TERMINAL_CDP_URL")
+		}
+	})
+}
 
 func TestTerminalEnvVarsRendererContract(t *testing.T) {
+	unsetCDPEnv(t)
 	cases := []struct {
-		name           string
-		renderer       string
-		wantNative     string
-		wantMarker     string
-		wantTspEnable  string
+		name          string
+		renderer      string
+		wantNative    string
+		wantMarker    string
+		wantTspEnable string
 	}{
 		{"agent:renderer unset", "", "0", AgentRendererTui, "0"},
 		{"agent:renderer tui", AgentRendererTui, "0", AgentRendererTui, "0"},
@@ -49,7 +68,32 @@ func TestTerminalEnvVarsRendererContract(t *testing.T) {
 	}
 }
 
+func TestTerminalEnvVarsCDPOverride(t *testing.T) {
+	t.Run("empty suppresses internal endpoint", func(t *testing.T) {
+		t.Setenv("ZETA_TERMINAL_CDP_URL", "")
+		env := TerminalEnvVars(DefaultTermType, AgentRenderer())
+		if value, ok := env["ZETA_BROWSER_CDP_URL"]; ok {
+			t.Fatalf("ZETA_BROWSER_CDP_URL = %q, want omitted", value)
+		}
+	})
+	t.Run("whitespace suppresses internal endpoint", func(t *testing.T) {
+		t.Setenv("ZETA_TERMINAL_CDP_URL", "   ")
+		env := TerminalEnvVars(DefaultTermType, AgentRenderer())
+		if value, ok := env["ZETA_BROWSER_CDP_URL"]; ok {
+			t.Fatalf("ZETA_BROWSER_CDP_URL = %q, want omitted", value)
+		}
+	})
+	t.Run("explicit endpoint is trimmed", func(t *testing.T) {
+		t.Setenv("ZETA_TERMINAL_CDP_URL", " http://127.0.0.1:9222 ")
+		env := TerminalEnvVars(DefaultTermType, AgentRenderer())
+		if value := env["ZETA_BROWSER_CDP_URL"]; value != "http://127.0.0.1:9222" {
+			t.Fatalf("ZETA_BROWSER_CDP_URL = %q", value)
+		}
+	})
+}
+
 func TestTerminalEnvVarsLocalAndSSH(t *testing.T) {
+	unsetCDPEnv(t)
 	sharedKeys := []string{
 		"TERM_PROGRAM",
 		"TERM_PROGRAM_VERSION",
@@ -83,6 +127,7 @@ func TestTerminalEnvVarsLocalAndSSH(t *testing.T) {
 }
 
 func TestWaveshellLocalEnvVarsUsesTerminalEnvVars(t *testing.T) {
+	unsetCDPEnv(t)
 	env := WaveshellLocalEnvVars(DefaultTermType)
 	base := TerminalEnvVars(DefaultTermType, AgentRenderer())
 	for key, want := range base {

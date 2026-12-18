@@ -15,16 +15,34 @@ type tabDragID string
 // text inputs keep keys they consume; the rest fall through to these.
 func (a *App) registerShortcuts() {
 	ui.Shortcut(ui.Cmd, ui.KeyT, a.createTab)
-	ui.Shortcut(ui.Cmd, ui.KeyW, a.closeActiveTab)
+	ui.Shortcut(ui.Cmd, ui.KeyN, a.createBlock)
+	ui.Shortcut(ui.Cmd, ui.KeyD, func() { a.splitFocusedBlock("splitright") })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyD, func() { a.splitFocusedBlock("splitdown") })
+	ui.Shortcut(ui.Cmd, ui.KeyM, a.magnifyToggle)
+	ui.Shortcut(ui.Cmd, ui.KeyW, a.closeFocusedBlock)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyW, a.closeActiveTab)
 	ui.Shortcut(ui.Cmd, ui.KeyB, a.toggleSidebar)
 	ui.Shortcut(ui.Cmd, ui.KeyTab, func() { a.cycleTab(1) })
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyTab, func() { a.cycleTab(-1) })
+	ui.Shortcut(ui.Cmd, ui.KeyBracketRight, func() { a.cycleTab(1) })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyBracketRight, func() { a.cycleTab(1) })
+	ui.Shortcut(ui.Cmd, ui.KeyBracketLeft, func() { a.cycleTab(-1) })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyBracketLeft, func() { a.cycleTab(-1) })
 	ui.Shortcut(0, ui.KeyF2, a.beginRenameActiveTab)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyN, a.createWorkspace)
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyLeft, func() { a.focusDirection(paneDirectionLeft) })
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyRight, func() { a.focusDirection(paneDirectionRight) })
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyUp, func() { a.focusDirection(paneDirectionUp) })
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyDown, func() { a.focusDirection(paneDirectionDown) })
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyH, func() { a.focusDirection(paneDirectionLeft) })
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyJ, func() { a.focusDirection(paneDirectionDown) })
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyK, func() { a.focusDirection(paneDirectionUp) })
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyL, func() { a.focusDirection(paneDirectionRight) })
 	tabs := []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9}
 	for i, key := range tabs {
 		index := i
 		ui.Shortcut(ui.Cmd, key, func() { a.activateTabIndex(index) })
+		ui.Shortcut(ui.Ctrl|ui.Shift, key, func() { a.focusLeafIndex(index) })
 	}
 }
 

@@ -320,7 +320,13 @@ func (a *App) renderMain() {
 		widgets.EmptyState("Empty workspace", "Open a terminal to start working.")
 		return
 	}
-	a.renderNode(snap, snap.Layout.RootNode)
+	node := snap.Layout.RootNode
+	if magnified := snap.Layout.MagnifiedNodeID; magnified != "" {
+		if target := findLayoutNodeByID(node, magnified); target != nil {
+			node = target
+		}
+	}
+	a.renderNode(snap, node)
 }
 
 func (a *App) renderNode(snap *wavesrv.Snapshot, node *wavesrv.LayoutNode) {
@@ -420,11 +426,14 @@ func (a *App) renderPane(snap *wavesrv.Snapshot, pane *wavesrv.Block) {
 				for _, childID := range pane.SubBlockIDs {
 					childID := childID
 					title := blockTitleText(snap, childID)
-					widgets.Tab(
-						active == childID, title, nil, nil,
-						func() { a.setPaneActive(pane.OID, childID) },
-					)
+					widgets.TabFrom(widgets.TabSpec{
+						Active:  active == childID,
+						Label:   title,
+						OnClick: func() { a.setPaneActive(pane.OID, childID) },
+						OnClose: func() { a.closePaneChild(pane.OID, childID) },
+					})
 				}
+				widgets.CompactIconButton(widgets.Icons.Plus, "New pane tab", func() { a.addPaneBlock(pane.OID) })
 			})
 		}
 		ui.Column().Style(blockContentStyle).Children(func() {
