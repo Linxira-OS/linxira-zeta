@@ -219,6 +219,51 @@ describe("Team mode lifecycle", () => {
 		expect(restored.has("vibe_spawn")).toBe(false);
 	});
 
+	it("re-anchors Team mode after a whole-session fork so /team off persists on the new session", async () => {
+		harness = await startHarness(await makeManager());
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		harness.session.sessionManager.appendMessage({
+			role: "user",
+			content: "keep collaborating",
+			timestamp: Date.now(),
+		});
+		await harness.session.flushToDisk();
+		const originalId = harness.session.sessionManager.getSessionId();
+		const originalFile = harness.session.sessionManager.getSessionFile();
+		const forked = await harness.session.fork();
+		expect(forked).toBe(true);
+		expect(harness.session.sessionManager.getSessionId()).not.toBe(originalId);
+		expect(harness.session.sessionManager.getSessionFile()).not.toBe(originalFile);
+		// The forked transcript carries `mode_change: team`; Team mode must be
+		// re-anchored to its new owner scope instead of keeping the source scope.
+		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
+		expect(harness.mode.teamModeEnabled).toBe(true);
+
+		expect(await harness.mode.handleTeamModeCommand(false)).toBe(true);
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(harness.mode.teamModeEnabled).toBe(false);
+		expect(harness.session.sessionManager.buildSessionContext().mode).toBe("none");
+	});
+
+	it("refuses relocating a Team-mode session while keeping /team off working", async () => {
+		harness = await startHarness(await makeManager());
+		const targetDir = path.join(tempDir.path(), "moved-team");
+		await Bun.write(path.join(targetDir, "marker.txt"), "target");
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		const sessionFile = harness.session.sessionManager.getSessionFile();
+		const warning = vi.spyOn(harness.mode, "showWarning");
+
+		await expect(harness.session.moveSession(targetDir)).rejects.toThrow(
+			"Cannot move the session while Team mode is active. Exit Team mode first.",
+		);
+		await harness.mode.handleMoveCommand(targetDir);
+		expect(warning).toHaveBeenCalledWith("Exit Team mode first.");
+		expect(harness.session.sessionManager.getSessionFile()).toBe(sessionFile);
+
+		expect(await harness.mode.handleTeamModeCommand(false)).toBe(true);
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+	});
+
 	it("does not open an overlay on /team on, opens the active workspace on /team and /team hub, and closes it on /team off", async () => {
 		harness = await startHarness(await makeManager());
 		expect(teamOverlayRole(harness.mode)).toBeUndefined();
