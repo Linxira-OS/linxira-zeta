@@ -203,6 +203,7 @@ function registerMnemopiState(
 				getBranch: options.entries ?? (() => []),
 				appendCustomEntry: () => "",
 				getCwd: () => options.cwd ?? "/tmp",
+				getMemoryNamespace: () => undefined,
 			} as never,
 			emitNotice: () => {},
 			getHindsightSessionState: () => undefined,
@@ -1200,7 +1201,7 @@ describe("Mnemopi backend lifecycle", () => {
 			sessionId: TEST_SESSION_ID,
 			settings,
 			modelRegistry,
-			sessionManager: { getEntries: () => [], getCwd: () => "/tmp" },
+			sessionManager: { getEntries: () => [], getCwd: () => "/tmp", getMemoryNamespace: () => undefined },
 			emitNotice: () => {},
 			getHindsightSessionState: () => undefined,
 			subscribe: () => () => {},
@@ -1572,7 +1573,7 @@ describe("Mnemopi backend lifecycle", () => {
 		const childSession = {
 			sessionId: "child-session-id",
 			settings,
-			sessionManager: { getEntries: () => [], getCwd: () => "/tmp" },
+			sessionManager: { getEntries: () => [], getCwd: () => "/tmp", getMemoryNamespace: () => undefined },
 			emitNotice: () => {},
 		} as never;
 		await mnemopiBackend.start({
@@ -1608,7 +1609,7 @@ describe("Mnemopi backend lifecycle", () => {
 		const childSession = {
 			sessionId: "child-session-id",
 			settings,
-			sessionManager: { getEntries: () => [], getCwd: () => "/tmp" },
+			sessionManager: { getEntries: () => [], getCwd: () => "/tmp", getMemoryNamespace: () => undefined },
 			emitNotice: () => {},
 			modelRegistry: {} as never,
 			getMnemopiSessionState: () => getMnemopiSessionState(childSession),

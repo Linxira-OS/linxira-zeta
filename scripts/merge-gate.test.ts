@@ -129,16 +129,21 @@ describe("planSteps", () => {
 		}
 	});
 
-	test("--base reaches the diff audits, --tag the lineage and member audits", () => {
+	test("--base reaches the diff audits and --tag reaches the member/test audits, not clean history", () => {
 		const plan = planSteps(parseArgs(["--gates-only", "--base", "abc123", "--tag", "v18.10.1"]));
 		const audits = plan.filter(step => step.phase === "audit");
-		// The lineage audit reads its baseline from the ledger, not from --base.
 		for (const audit of audits.filter(step => step.id !== "audit-lineage"))
 			expect(audit.commands.flat()).toContain("abc123");
 		const lineage = audits.find(step => step.id === "audit-lineage")!;
-		expect(lineage.commands.flat()).toContain("--tag");
-		expect(lineage.commands.flat()).toContain("v18.10.1");
+		// ADR-0161 replaced the archived upstream merge-lineage check in the
+		// merge gate with the clean release-history guard. That guard inspects
+		// the owner-only default-branch history itself; it takes neither the
+		// merge base nor an upstream candidate tag.
+		expect(lineage.commands.flat()).toEqual(["bun", "scripts/check-clean-release-history.ts"]);
+		expect(lineage.commands.flat()).not.toContain("--base");
 		expect(lineage.commands.flat()).not.toContain("abc123");
+		expect(lineage.commands.flat()).not.toContain("--tag");
+		expect(lineage.commands.flat()).not.toContain("v18.10.1");
 		const tests = audits.find(step => step.id === "audit-tests")!;
 		expect(tests.commands.flat()).toContain("--tag");
 		expect(tests.commands.flat()).toContain("v18.10.1");
