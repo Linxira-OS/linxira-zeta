@@ -8608,6 +8608,12 @@ export class InteractiveMode implements InteractiveModeContext {
 		return true;
 	}
 
+	#teamSessionTransitionBlocked(): boolean {
+		if (!this.teamModeEnabled && this.session.getTeamModeState()?.enabled !== true) return false;
+		this.showWarning("Exit Team mode first.");
+		return true;
+	}
+
 	async prepareSessionSwitch(): Promise<void> {
 		this.#clearJudgmentBatchProgress();
 		await this.#btwController.dispose();
@@ -8666,6 +8672,7 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	async handleMoveCommand(targetPath?: string, options?: { allowCreate?: boolean }): Promise<void> {
 		if (this.#vibeSessionTransitionBlocked()) return;
+		if (this.#teamSessionTransitionBlocked()) return;
 		await this.#commandController.handleMoveCommand(targetPath, options);
 	}
 
@@ -8732,6 +8739,7 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	async handleWorktreeCommand(branch?: string, options?: { keepChanges?: boolean }): Promise<void> {
 		if (this.#vibeSessionTransitionBlocked()) return;
+		if (this.#teamSessionTransitionBlocked()) return;
 		const worktree = await this.#commandController.handleWorktreeCommand(branch, options);
 		if (!worktree) return;
 		this.#ownedWorktrees.push(worktree);

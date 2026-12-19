@@ -15935,6 +15935,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#advisors.reattachRecorderFeeds();
 			advisorRecordersDetached = false;
 			await this.#memory.resetContextForNewTranscript();
+			// The fork minted a new session id/file while keeping this session's
+			// journaled mode. Re-anchor transient Vibe/Team owner scopes (and
+			// restore the mode through the host reconciler) before the fork
+			// returns, exactly like newSession/branch; otherwise a stale scope
+			// trips VibeRuntime's mode-exit parent guard on /team off.
+			await this.#reconcileModeAfterTransition();
 
 			// Emit session_switch event with reason "fork" to hooks
 			if (this.#extensionRunner) {
@@ -15999,6 +16005,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/** Move the active session and artifacts after enforcing mode transition invariants. */
 	async moveSession(newCwd: string, targetSessionDir?: string): Promise<void> {
 		this.#assertModeSessionTransitionAllowed("move the session");
+		// Team workers and their durable owner scope are bound to the current
+		// parent transcript path; moving the file would strand that scope and
+		// make /team off refuse to persist into the relocated session. Refuse
+		// before any file moves, matching Vibe mode above.
+		if (this.#teamModeEnabled) {
+			throw new Error("Cannot move the session while Team mode is active. Exit Team mode first.");
+		}
 		await this.sessionManager.moveTo(newCwd, targetSessionDir);
 	}
 
