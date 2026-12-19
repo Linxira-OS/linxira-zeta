@@ -94,7 +94,8 @@ var (
 	cardStyle = s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceSM),
 		s.Padding(spaceMD), s.Radius(radiusLG),
-		s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Background(theme.CardBg), s.BorderWidth(1), s.BorderColor(theme.BorderSubtle),
+		s.Shadow(theme.CardShadow),
 	)
 	sectionStyle = s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS),
@@ -102,12 +103,12 @@ var (
 	)
 	insetCardStyle = s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceSM),
-		s.Padding(spaceSM), s.Radius(radiusMD), s.Background(s.Palette.Surface),
+		s.Padding(spaceSM), s.Radius(radiusMD), s.Background(theme.InsetBg),
 	)
 	panelStyle = s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceSM),
-		s.Padding(spaceMD), s.Radius(radiusLG), s.Background(s.Palette.Background),
-		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Padding(spaceMD), s.Radius(radiusLG), s.Background(theme.OverlayBg),
+		s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Shadow(theme.OverlayShadow),
 	)
 	codeBlockStyle = s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS),
@@ -136,7 +137,7 @@ var (
 	badgeBaseStyle   = s.Of(
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(3),
 		s.Padding(1, 6), s.Radius(radiusPill), s.FontSize(fontXS), s.FontWeight(s.Medium),
-		s.Background(s.Palette.Surface), s.TextColor(s.Palette.TextMuted),
+		s.Background(theme.InsetBg), s.TextColor(s.Palette.TextMuted),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 	)
 	keyCapStyle = s.Of(

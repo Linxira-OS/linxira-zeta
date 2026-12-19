@@ -160,8 +160,8 @@ func (m *SettingsModel) View(saveLabel string) ui.Element {
 		ui.Row().Style(
 			s.Width(s.Fill), s.Height(theme.ToolbarHeight), s.Padding(0, theme.SpaceLG),
 			s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceSM),
-			s.Background(s.Palette.Background),
-			s.BorderWidth(0, 0, theme.Hairline, 0), s.BorderColor(s.Palette.Border),
+			s.Background(theme.ToolbarBg),
+			s.BorderWidth(0, 0, theme.Hairline, 0), s.BorderColor(theme.BorderSubtle),
 		).Children(func() {
 			ui.Icon(widgets.Icons.Search).Style(
 				s.Width(theme.IconSM), s.Height(theme.IconSM), theme.TextMuted,
@@ -198,7 +198,8 @@ func (m *SettingsModel) View(saveLabel string) ui.Element {
 								f := f
 								ui.Column().Style(
 									s.Width(s.Fill), s.Padding(theme.SpaceSM, theme.SpaceMD),
-									s.Radius(theme.RadiusLG), s.Background(s.Palette.Surface),
+									s.Radius(theme.RadiusLG), s.Background(theme.CardBg),
+									s.BorderWidth(theme.Hairline), s.BorderColor(theme.BorderSubtle),
 									s.Gap(theme.SpaceXS), s.Align(s.Stretch),
 								).Children(func() {
 									switch f.Kind {
@@ -254,8 +255,8 @@ func (m *SettingsModel) View(saveLabel string) ui.Element {
 		ui.Row().Style(
 			s.Width(s.Fill), s.Height(theme.BottomBarHeight), s.Padding(0, theme.SpaceLG),
 			s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceSM),
-			s.Background(s.Palette.Surface),
-			s.BorderWidth(theme.Hairline, 0, 0, 0), s.BorderColor(s.Palette.Border),
+			s.Background(theme.PanelBg),
+			s.BorderWidth(theme.Hairline, 0, 0, 0), s.BorderColor(theme.BorderSubtle),
 		).Children(func() {
 			ui.Text("Unsaved changes").Style(s.Dynamic(func() s.Attr {
 				if m.dirty.Get() {

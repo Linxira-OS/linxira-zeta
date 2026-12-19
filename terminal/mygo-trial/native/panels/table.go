@@ -69,7 +69,8 @@ func (t *TableModel) View() ui.Element {
 			ui.Row().Style(
 				s.Width(s.Fill), s.Height(theme.ControlMD), s.Direction(s.Horizontal),
 				s.Align(s.Center), s.Gap(theme.SpaceXS), s.Padding(0, theme.SpaceSM),
-				s.Background(s.Palette.Surface), s.Radius(theme.RadiusMD),
+				s.Background(theme.PanelBg), s.Radius(theme.RadiusMD),
+				s.BorderWidth(0, 0, theme.Hairline, 0), s.BorderColor(theme.BorderSubtle),
 			).Children(func() {
 				for _, col := range t.columns {
 					ui.Text(col).Style(

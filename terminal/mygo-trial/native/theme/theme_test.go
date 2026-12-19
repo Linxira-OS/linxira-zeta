@@ -3,6 +3,7 @@
 package theme
 
 import (
+	"math"
 	"testing"
 
 	s "github.com/egoist/mygo/style"
@@ -44,4 +45,91 @@ func TestApplicationThemesUseOwnPalette(t *testing.T) {
 	if light.Radius <= 0 || dark.FontSize <= 0 {
 		t.Fatal("application themes lost base metrics")
 	}
+}
+
+func TestApplicationPaletteIsClassicSoftwarePalette(t *testing.T) {
+	light := LightTheme()
+	dark := DarkTheme()
+	checks := []struct {
+		name string
+		got  s.Color
+		want s.Color
+	}{
+		{"light background (Light+)", light.Background, s.Hex("#ffffff")},
+		{"light surface (Light+)", light.Surface, s.Hex("#f3f3f3")},
+		{"light accent (Light+ button)", light.Accent, s.Hex("#005fb8")},
+		{"light text (Light+)", light.Text, s.Hex("#333333")},
+		{"dark background (Dark+)", dark.Background, s.Hex("#1e1e1e")},
+		{"dark surface (Dark+)", dark.Surface, s.Hex("#252526")},
+		{"dark accent (Dark+ focus)", dark.Accent, s.Hex("#007acc")},
+		{"dark text (Dark+)", dark.Text, s.Hex("#d4d4d4")},
+	}
+	for _, tc := range checks {
+		if tc.got != tc.want {
+			t.Errorf("%s = %v, want %v", tc.name, tc.got, tc.want)
+		}
+	}
+	if CardShadow.Color != ShadowColor || !CardShadow.Color.IsSet() {
+		t.Errorf("card shadow must use the adaptive shadow token: %+v", CardShadow)
+	}
+	if OverlayShadow.Y <= CardShadow.Y || OverlayShadow.Blur <= CardShadow.Blur {
+		t.Fatalf("overlay shadow must sit above card shadow: card=%+v overlay=%+v", CardShadow, OverlayShadow)
+	}
+	for i, c := range AnsiColors {
+		if !c.IsSet() {
+			t.Errorf("ANSI color %d is unset", i)
+		}
+	}
+}
+
+func TestThemeSemanticContrast(t *testing.T) {
+	light := LightTheme()
+	dark := DarkTheme()
+	type pair struct {
+		name  string
+		fg, bg s.Color
+	}
+	cases := []pair{
+		{"light text/background", light.Text, light.Background},
+		{"light muted/background", light.TextMuted, light.Background},
+		{"light text/surface", light.Text, light.Surface},
+		{"light muted/surface", light.TextMuted, light.Surface},
+		{"light accent text/accent", light.AccentText, light.Accent},
+		{"light danger/background", light.Danger, light.Background},
+		{"light warning/background", light.Warning, light.Background},
+		{"light success/background", light.Success, light.Background},
+		{"dark text/background", dark.Text, dark.Background},
+		{"dark muted/background", dark.TextMuted, dark.Background},
+		{"dark text/surface", dark.Text, dark.Surface},
+		{"dark muted/surface", dark.TextMuted, dark.Surface},
+		{"dark accent text/accent", dark.AccentText, dark.Accent},
+		{"dark danger/background", dark.Danger, dark.Background},
+		{"dark warning/background", dark.Warning, dark.Background},
+		{"dark success/background", dark.Success, dark.Background},
+	}
+	for _, tc := range cases {
+		if ratio := contrastRatio(tc.fg, tc.bg); ratio < 4.5 {
+			t.Errorf("%s contrast %.2f < 4.5 (%v on %v)", tc.name, ratio, tc.fg, tc.bg)
+		}
+	}
+}
+
+func contrastRatio(a, b s.Color) float64 {
+	la := relativeLuminance(a)
+	lb := relativeLuminance(b)
+	if la < lb {
+		la, lb = lb, la
+	}
+	return (la + 0.05) / (lb + 0.05)
+}
+
+func relativeLuminance(c s.Color) float64 {
+	channel := func(v uint8) float64 {
+		x := float64(v) / 255
+		if x <= 0.03928 {
+			return x / 12.92
+		}
+		return math.Pow((x+0.055)/1.055, 2.4)
+	}
+	return 0.2126*channel(c.R) + 0.7152*channel(c.G) + 0.0722*channel(c.B)
 }
