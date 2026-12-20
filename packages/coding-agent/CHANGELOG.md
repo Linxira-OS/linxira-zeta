@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.35] - 2026-12-20
+
 ### Added
 
 - OpenCode-style start screen with centered logo/composer/shortcut hints, clickable working-directory path and version-update action, centered `/cd` directory picker, and Temp default for home launches; project-scope `/resume` shows real usage metrics and `resume.recentCount`; connected hosts own a global session tab registry (`/api/tabs`) with tab switching and close-detach semantics (ADR-0177).
@@ -20,30 +22,6 @@
 - Provider error classification recognizes Google account-verification 403 policy responses and retries upstream HTTP/2/stream-truncation failures; Codex streaming end events retain the closing content snapshot.
 - Composer multiline gutter alignment keeps the corner and vertical guides aligned; directory picker and start-screen layouts stay centered and width-safe.
 - Snapcompact frame budgets reserve half the model image budget (minimum one frame) for live screenshots; stats expose per-folder/model aggregation for resume usage.
-
-## [1.5.34] - 2026-12-20
-
-### Added
-
-- Rich agent replies: TSP natively renders safe Rich Markdown (callouts, details, tabs, columns, card grids, timeline, stats, tree, inference badges, clickable `file:line`, diff highlights, sanitized inline SVG, images/media/attachments) with readable TUI/terminal/IM/ACP/export degradation; multimodal attachments and annotator image returns use artifact/blob references; `present` writes a self-contained HTML report with strict CSP/sandbox preview and is off by default (ADR-0170).
-- Team projects/modules/role catalog schema v2 with `team_config`, `/team project|role|upgrade|status`, module/path write leases and Hub/status summaries; five-layer identity assembly isolates Team persona/role layers (ADR-0128, ADR-0092).
-- First-level Team personas and content-addressed scoped persona plugin packs via lead-only `persona_manage`, with audit journal, versioning and rollback (ADR-0094).
-- Persona/conversation/private-DM memory scopes with dual-scope reads, explicit promotion-only persona writes, and default-off persona-only dreaming (ADR-0114, `docs/memory.md`).
-- Release-manager and external-liaison role presets; per-group functional coordinator boundary; `manage_agent` member-preserving `set_enabled`/`set_group` switches (ADR-0147).
-- Built-in StyleKit MCP preset, per-server `toolExposure: "on-demand"`, discoverable profile-exempt `mcp_manage`, `/mcp preset` and CLI/config flows (ADR-0172); agent-callable OpenDesign `design_status`/`design_enable`/`design_disable` and discoverable `design` tool (ADR-0173).
-- Parallel subagent/Team/Vibe writes use optimistic shared-tree concurrency: whole-run checkout writer lease removed, short git locks and Team project/module leases retained, `task.maxConcurrency` queues overflow, session JSON writes are per-session (ADR-0171).
-
-### Changed
-
-- Connected/attach mode no longer auto-resumes or creates empty ghost sessions on bare entry; session deletion is tombstoned and does not rebound; backend print/rpc transport, serve modes, session ownership and 2FA write boundaries are tightened.
-- Process execution uses explicit console layouts (`terminal` / `hosted` / `process`) with hidden Windows spawns across JS helpers, shell and VCS paths so attached/backend/console-less sessions never flash console windows.
-- Browser lifecycle tracking/cleanup is centralized across dispose, abort, error, timeout, process exit and orphan recovery; plugin CLI/panel/page routes, IM account leases, thread context, outbound allowlist and chat-type classification are aligned.
-- Team/Vibe mode exit defers compaction segment rotation while owner scopes are active and performs best-effort teardown, preventing stale parent-session scopes from stranding `/team off`.
-
-### Fixed
-
-- `/team off` reliably exits Team mode after compaction segment rotation or worker teardown failures: Team state, tools, tracking/board overrides, context, owner scope binding and `mode_change: none` are cleaned up, and failures surface to the UI.
-- Team fork re-anchoring and relocation refusal, Vibe worker/lease restart and handoff, approval-cache disposal, subagent cancellation/status scopes, TUI chrome i18n/widths and export Markdown link routing.
 
 ## [19.3.0] - 2026-11-28
 
@@ -203,6 +181,30 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.34] - 2026-12-20
+
+### Added
+
+- Rich agent replies: TSP natively renders safe Rich Markdown (callouts, details, tabs, columns, card grids, timeline, stats, tree, inference badges, clickable `file:line`, diff highlights, sanitized inline SVG, images/media/attachments) with readable TUI/terminal/IM/ACP/export degradation; multimodal attachments and annotator image returns use artifact/blob references; `present` writes a self-contained HTML report with strict CSP/sandbox preview and is off by default (ADR-0170).
+- Team projects/modules/role catalog schema v2 with `team_config`, `/team project|role|upgrade|status`, module/path write leases and Hub/status summaries; five-layer identity assembly isolates Team persona/role layers (ADR-0128, ADR-0092).
+- First-level Team personas and content-addressed scoped persona plugin packs via lead-only `persona_manage`, with audit journal, versioning and rollback (ADR-0094).
+- Persona/conversation/private-DM memory scopes with dual-scope reads, explicit promotion-only persona writes, and default-off persona-only dreaming (ADR-0114, `docs/memory.md`).
+- Release-manager and external-liaison role presets; per-group functional coordinator boundary; `manage_agent` member-preserving `set_enabled`/`set_group` switches (ADR-0147).
+- Built-in StyleKit MCP preset, per-server `toolExposure: "on-demand"`, discoverable profile-exempt `mcp_manage`, `/mcp preset` and CLI/config flows (ADR-0172); agent-callable OpenDesign `design_status`/`design_enable`/`design_disable` and discoverable `design` tool (ADR-0173).
+- Parallel subagent/Team/Vibe writes use optimistic shared-tree concurrency: whole-run checkout writer lease removed, short git locks and Team project/module leases retained, `task.maxConcurrency` queues overflow, session JSON writes are per-session (ADR-0171).
+
+### Changed
+
+- Connected/attach mode no longer auto-resumes or creates empty ghost sessions on bare entry; session deletion is tombstoned and does not rebound; backend print/rpc transport, serve modes, session ownership and 2FA write boundaries are tightened.
+- Process execution uses explicit console layouts (`terminal` / `hosted` / `process`) with hidden Windows spawns across JS helpers, shell and VCS paths so attached/backend/console-less sessions never flash console windows.
+- Browser lifecycle tracking/cleanup is centralized across dispose, abort, error, timeout, process exit and orphan recovery; plugin CLI/panel/page routes, IM account leases, thread context, outbound allowlist and chat-type classification are aligned.
+- Team/Vibe mode exit defers compaction segment rotation while owner scopes are active and performs best-effort teardown, preventing stale parent-session scopes from stranding `/team off`.
+
+### Fixed
+
+- `/team off` reliably exits Team mode after compaction segment rotation or worker teardown failures: Team state, tools, tracking/board overrides, context, owner scope binding and `mode_change: none` are cleaned up, and failures surface to the UI.
+- Team fork re-anchoring and relocation refusal, Vibe worker/lease restart and handoff, approval-cache disposal, subagent cancellation/status scopes, TUI chrome i18n/widths and export Markdown link routing.
 
 ## [1.5.33] - 2026-12-17
 

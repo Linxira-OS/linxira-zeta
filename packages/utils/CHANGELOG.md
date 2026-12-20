@@ -1,16 +1,8 @@
 ## [Unreleased]
 
+## [1.5.35] - 2026-12-20
+
 - Version follows the Zeta 1.5.35 release; no package-specific user-facing change.
-
-## [1.5.34] - 2026-12-20
-
-### Added
-
-- `runHiddenCommand` and hidden-spawn helpers run console child processes without opening Windows console windows.
-
-### Fixed
-
-- Runtime installation and helper probes use `windowsHide` on Windows so console-less hosts do not flash a console window.
 
 ## [19.3.0] - 2026-11-28
 
@@ -65,6 +57,16 @@
 ### Changed
 
 - Version 1.5.18 lockstep release; no package-specific source change.
+
+## [1.5.34] - 2026-12-20
+
+### Added
+
+- `runHiddenCommand` and hidden-spawn helpers run console child processes without opening Windows console windows.
+
+### Fixed
+
+- Runtime installation and helper probes use `windowsHide` on Windows so console-less hosts do not flash a console window.
 
 ## [1.5.33] - 2026-12-17
 
