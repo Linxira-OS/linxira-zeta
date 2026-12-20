@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.34] - 2026-12-20
+
 ### Added
 
 - Machine-wide channel account leases prevent two processes or duplicate configs from owning the same external bot credentials.

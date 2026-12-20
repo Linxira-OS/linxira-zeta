@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.34] - 2026-12-20
+
 ### Added
 
 - Rich Markdown replies degrade to readable Markdown in TUI/terminal views (callouts, details, tabs, columns, cards, timeline, stats, diff highlights, sanitized SVG fallback, and image/media attachment links).
@@ -9,12 +11,6 @@
 - Table cells close bold, italic, underline, inverse, strike, foreground and background ANSI styles at cell boundaries.
 - Transcript search accounts for wide/CJK widths and localizes its find label and hints.
 - Desktop notification, tmux and mux helper commands spawn hidden on Windows.
-
-## [1.5.33] - 2026-12-17
-
-### Added
-
-- Terminal identity detection now recognizes `TERM_PROGRAM=zetaterm` for Zeta Terminal while keeping legacy `tern` and `waveterm` compatibility.
 
 ## [19.3.0] - 2026-11-28
 
@@ -165,6 +161,12 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.33] - 2026-12-17
+
+### Added
+
+- Terminal identity detection now recognizes `TERM_PROGRAM=zetaterm` for Zeta Terminal while keeping legacy `tern` and `waveterm` compatibility.
 
 ## [1.5.32] - 2026-12-17
 

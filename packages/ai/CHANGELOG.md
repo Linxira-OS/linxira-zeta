@@ -1,14 +1,10 @@
 ## [Unreleased]
 
+## [1.5.34] - 2026-12-20
+
 ### Fixed
 
 - Antigravity CLI transport/OAuth and macOS Perplexity credential helpers spawn hidden on Windows so they never flash a console window.
-
-## [1.5.33] - 2026-12-17
-
-### Added
-
-- `UserMessage.promptOrigin` marks locally expanded slash commands or file prompt templates for analytics while remaining absent from provider payloads.
 
 ## [19.3.0] - 2026-11-28
 
@@ -111,6 +107,12 @@
 - Classified zero-output Devin `invalid_argument` trailers as context overflow when the serialized message history is already large, routing cumulative tool-output payload failures through context maintenance—including artifact-backed shake rescue—instead of retrying the same rejected history.
 
 Older entries are archived in [packages/ai/CHANGELOG.md@de21c0ac454b](https://github.com/Linxira-OS/linxira-zeta/blob/de21c0ac454b1a66d8dfff32b0ed4751a08f809b/packages/ai/CHANGELOG.md).
+
+## [1.5.33] - 2026-12-17
+
+### Added
+
+- `UserMessage.promptOrigin` marks locally expanded slash commands or file prompt templates for analytics while remaining absent from provider payloads.
 
 ## [1.5.32] - 2026-12-17
 

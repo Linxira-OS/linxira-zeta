@@ -1,12 +1,8 @@
 ## [Unreleased]
 
+## [1.5.34] - 2026-12-20
+
 - Version follows the Zeta 1.5.34 release; no package-specific user-facing change.
-
-## [1.5.33] - 2026-12-17
-
-### Fixed
-
-- User messages converted for LLM provider calls no longer forward analytics-only `promptOrigin` metadata.
 
 ## [19.3.0] - 2026-11-28
 
@@ -196,6 +192,12 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.33] - 2026-12-17
+
+### Fixed
+
+- User messages converted for LLM provider calls no longer forward analytics-only `promptOrigin` metadata.
 
 ## [1.5.32] - 2026-12-17
 
