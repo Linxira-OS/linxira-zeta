@@ -66,15 +66,18 @@ interface AgentDirectory {
 	 * when the definition is loaded, not in bash (#20165).
 	 */
 	pluginRoot?: string;
+	/** True for extension-package / plugin roots; their files are never editable in place. */
+	plugin?: boolean;
 }
 
 /**
  * Load agents from a directory.
  */
 async function loadAgentsFromDir(
-	{ dir, source, pluginRoot }: AgentDirectory,
+	{ dir, source, pluginRoot, plugin }: AgentDirectory,
 	cache: AgentFileCache,
 ): Promise<{ dir: string; agents: AgentDefinition[] }> {
+	const pluginAgent = plugin === true || pluginRoot !== undefined;
 	const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
 	const files = entries
 		.filter(entry => (entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith(".md"))
@@ -101,11 +104,20 @@ async function loadAgentsFromDir(
 	for (const parsed of loaded) {
 		if (!parsed) continue;
 		if (pluginRoot === undefined) {
-			agents.push(parsed.source === source ? parsed : { ...parsed, source });
+			agents.push(
+				parsed.source === source && !pluginAgent
+					? parsed
+					: { ...parsed, source, ...(pluginAgent ? { plugin: true } : {}) },
+			);
 			continue;
 		}
 		// The cache is independent of plugin context; don't mutate the parsed entry.
-		const agent = { ...parsed, source, systemPrompt: substitutePluginRoot(parsed.systemPrompt, pluginRoot) };
+		const agent = {
+			...parsed,
+			source,
+			...(pluginAgent ? { plugin: true } : {}),
+			systemPrompt: substitutePluginRoot(parsed.systemPrompt, pluginRoot),
+		};
 		if (claudeDialect) {
 			agent.model = undefined;
 			if (agent.tools) agent.tools = normalizeToolNames(agent.tools.map(normalizeClaudeCodeToolName));
@@ -151,7 +163,9 @@ export async function discoverAgents(
 		Promise.all(nativeDirs.map(load)),
 		sources & PluginAgentSources.ZetaPackages
 			? listZetaExtensionRoots({ cwd: resolvedCwd, home, repoRoot: null, extensionRoots }).then(roots =>
-					Promise.all(roots.map(root => load({ dir: path.join(root.path, "agents"), source: root.level }))),
+					Promise.all(
+						roots.map(root => load({ dir: path.join(root.path, "agents"), source: root.level, plugin: true })),
+					),
 				)
 			: [],
 		sources & PluginAgentSources.ClaudeMarketplace
@@ -164,6 +178,7 @@ export async function discoverAgents(
 									dir: path.join(plugin.path, "agents"),
 									source: plugin.scope === "project" ? "project" : "user",
 									pluginRoot: plugin.path,
+									plugin: true,
 								}),
 							),
 					),

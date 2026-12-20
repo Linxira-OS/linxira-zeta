@@ -29,6 +29,9 @@ import {
 	type ChannelRuntime,
 	clearPendingWechatQr,
 	getChannelStatus,
+	isOutboundPeerAllowed,
+	outboundPeerDeniedMessage,
+	PendingPlanApprovals,
 	registerChannelStatus,
 	registerMainSessionId,
 	registerRestartChannels,
@@ -42,11 +45,11 @@ import { acquireChannelLock, channelLockPath, type ChannelLockHandle } from "../
 import type { ChannelSendRequest } from "../channels/channel-send-target";
 import { type ImControlParams, type ImControlResult, runImControl } from "../channels/im-control";
 import { registerImSessionCandidateReader, registerImSwitchGateway } from "../channels/session-router";
-import { approveRemotePlan, type PlanApproveMode } from "../channels/plan-approval";
+import { approveRemotePlan, type PlanApprovalScope, type PlanApproveMode } from "../channels/plan-approval";
 import { renderPlanToPng } from "../channels/plan-image";
 import { type ChannelToolContext, type ImDeliveryContext, SessionRouter } from "../channels/session-router";
 import { buildImUserMessageMetadata } from "../session/session-im";
-import { routeWorkspaceCommand } from "../channels/workspace-router";
+import { normalizeFullWidth, routeWorkspaceCommand } from "../channels/workspace-router";
 import { Settings } from "../config/settings";
 import { WebConfig } from "../config/web-config";
 import { defaultCoordinatorWorkspace, initializeDefaultWorkspace } from "../default-workspace";
@@ -215,7 +218,7 @@ export function classifyRequest(req: Request, gatewayRunning = false, pagesAvail
 		return { type: "stats" };
 	}
 
-	if (path.startsWith("/api/")) {
+	if (path.startsWith("/api/") || path === "/plugins/view" || path.startsWith("/plugins/view/")) {
 		return gatewayRunning ? { type: "gateway" } : { type: "unavailable" };
 	}
 
@@ -317,14 +320,21 @@ export function normalizeProxiedResponse(response: Response): Response {
 /** Reply options sent with a delivered plan; a user reply maps to a mode. */
 const PLAN_APPROVAL_INSTRUCTIONS = "回复 1 执行 / 2 压缩后执行 / 3 新会话执行 / 4 取消";
 
-/** Map an IM reply to a plan-approval mode: 1=preserve, 2=compact, 3=fresh, 4=cancel. */
-export function parsePlanApprovalReply(body: string): PlanApproveMode | null {
-	const reply = body.trim();
-	if (reply === "1") return "preserve";
-	if (reply === "2") return "compact";
-	if (reply === "3") return "fresh";
-	if (reply === "4") return "cancel";
-	return null;
+export { parsePlanApprovalReply } from "../channels/plan-approval";
+
+/**
+ * Whether a consumed chat command changes the chat's target/session binding.
+ * A pending remote plan is tied to the session that proposed it, so any
+ * binding/session change expires it instead of letting a stale reply execute
+ * against the old target.
+ */
+function isBindingChangeCommand(body: string): boolean {
+	const lower = normalizeFullWidth(body).trim().toLowerCase();
+	if (lower.startsWith("*")) return true;
+	if (!/^[@!](workspace|session|agent|draft|work)\b/i.test(lower)) return false;
+	if (/^[@!]draft\b/i.test(lower) || /^[@!]work\b/i.test(lower)) return true;
+	if (/^[@!]workspace\s*$/i.test(lower) || /^[@!]agent\s*$/i.test(lower)) return false;
+	return /(^|\s)(use|confirm|bind|unbind|relay|back|main|new|project|close|rename|delete)(\s|$)/i.test(lower);
 }
 
 /**
@@ -398,10 +408,10 @@ export class ZetaServer {
 	#router: SessionRouter | null = null;
 	/** Machine-local mesh presence; null when this process runs standalone. */
 	#mesh: MeshNode | null = null;
-	/** Remote plan-approval pending state, keyed by `${channelId}:${peer}`. The
-	 *  plan is approved against the session that produced it (relay coordinator
-	 *  or a bot session). */
-	#pendingPlanApproval = new Map<string, { planFilePath: string; expiresAt: number; session: AgentSession }>();
+	/** Remote plan-approval pending state, bound to instance+chat+thread+sender.
+	 *  The plan is approved against the session that produced it (relay
+	 *  coordinator or a bot session). */
+	#pendingPlanApprovals = new PendingPlanApprovals();
 
 	/** Upper bound a remote plan waits for an approval reply before expiring. */
 	static readonly PLAN_APPROVAL_TTL_MS = 30 * 60_000;
@@ -455,6 +465,7 @@ export class ZetaServer {
 
 		try {
 			const { statsPort, webOnly, statsOnly } = this.#options;
+			const statsEnabled = statsOnly || !webOnly;
 
 			// API-boundary guard: the CLI resolves exposure before it gets here,
 			// but `startZetaServer`/`ZetaServer.start` are also a programmatic API.
@@ -476,9 +487,9 @@ export class ZetaServer {
 				}
 			}
 
-			// 1. Start Stats Dashboard (always when not statsOnly — zetacode web
-			//    single-mode also serves it for the Stats iframe tab)
-			if (!statsOnly) {
+			// 1. Start the Stats Dashboard unless --web-only disabled it. `--stats-only`
+			//    is explicitly stats (no front door); the default starts both.
+			if (statsEnabled) {
 				await this.#startStats(statsPort);
 			}
 
@@ -518,12 +529,11 @@ export class ZetaServer {
 			const startedAt = new Date();
 			const urls = { webUrl: this.url, statsUrl: this.statsUrl, gatewayUrl: this.#gateway?.url ?? null };
 			if (!statsOnly) {
-				// Stats-only mode serves no identity endpoint, so it must not
-				// publish a registration that no probe could ever confirm.
+				// Stats-only mode serves no HTTP front door or identity endpoint, so it
+				// neither binds the main listener nor publishes a registration that no
+				// probe could ever confirm.
 				registerServeInstanceUrls(urls, startedAt);
-			}
-			this.#server = this.#createMainServer();
-			if (!statsOnly) {
+				this.#server = this.#createMainServer();
 				const registration = {
 					pid: process.pid,
 					...urls,
@@ -852,8 +862,9 @@ export class ZetaServer {
 	#imControlHook(sessionKey: string, params: ImControlParams): Promise<ImControlResult> {
 		return runImControl(this.#router, sessionKey, params, {
 			listModels: () => this.#listModels(),
-			setChatModel: (channelId, peer, provider, modelId) => this.#setChatModel(channelId, peer, provider, modelId),
-			getChatModel: (channelId, peer) => this.#getChatModel(channelId, peer),
+			setChatModel: (channelId, peer, provider, modelId, context) =>
+				this.#setChatModel(channelId, peer, provider, modelId, context),
+			getChatModel: (channelId, peer, context) => this.#getChatModel(channelId, peer, context),
 			getChannelStatus: () => getChannelStatus(),
 		});
 	}
@@ -893,6 +904,7 @@ export class ZetaServer {
 			await this.#channelLock.release().catch(() => {});
 			this.#channelLock = null;
 		}
+		this.#pendingPlanApprovals.clear();
 		this.#channelRuntimeRef = null;
 		clearPendingWechatQr();
 		for (const instanceId of stopping?.channels.keys() ?? []) {
@@ -946,30 +958,29 @@ export class ZetaServer {
 					if (!runtime) return;
 
 					// Remote plan-approval replies: while a plan is awaiting
-					// approval on this peer, an exact "1"-"4" reply resolves it
-					// instead of reaching the session.
-					const pendingKey = `${instanceId}:${peer}`;
-					const pendingPlan = this.#pendingPlanApproval.get(pendingKey);
-					if (pendingPlan) {
-						// Expired approvals no longer intercept replies — the plan
-						// may reference a stale file; treat the reply as a message.
-						if (Date.now() > pendingPlan.expiresAt) {
-							this.#pendingPlanApproval.delete(pendingKey);
-						} else {
-							const mode = parsePlanApprovalReply(body);
-							if (mode) {
-								this.#pendingPlanApproval.delete(pendingKey);
-								void this.#executePendingPlanApproval(
-									instanceId,
-									peer,
-									pendingPlan.planFilePath,
-									mode,
-									runtime,
-									pendingPlan.session,
-								);
-								return;
-							}
-						}
+					// approval on THIS instance+chat+thread+sender, an exact
+					// "1"-"4" reply resolves it instead of reaching the session.
+					// A reply from another sender or thread is not an approval and
+					// falls through to normal routing.
+					const planScope: PlanApprovalScope = {
+						instanceId,
+						peer,
+						...(context?.threadId ? { threadId: context.threadId } : {}),
+						...(context?.userId ? { userId: context.userId } : {}),
+					};
+					const approval = this.#pendingPlanApprovals.take(planScope, body, {
+						isValid: entry => entry.session.getPlanModeState()?.enabled === true,
+					});
+					if (approval) {
+						void this.#executePendingPlanApproval(
+							instanceId,
+							peer,
+							approval.planFilePath,
+							approval.mode,
+							runtime,
+							approval.session,
+						);
+						return;
 					}
 
 					void (async () => {
@@ -989,8 +1000,13 @@ export class ZetaServer {
 				},
 				(instanceId, payload) => setPendingWechatQr(instanceId, payload),
 				// Per-channel dedupe survives a serve restart/reconnect: retried
-				// platform updates are dropped instead of answered twice.
-				{ stateDir: path.dirname(webConfig.path) },
+				// platform updates are dropped instead of answered twice. The
+				// host/session are recorded in the machine-wide account leases.
+				{
+					stateDir: path.dirname(webConfig.path),
+					host: "serve",
+					sessionId: coordinator.sessionManager.getSessionId(),
+				},
 			);
 		} catch (error) {
 			await this.#channelLock?.release().catch(() => {});
@@ -1015,6 +1031,15 @@ export class ZetaServer {
 			const runtime = this.#channelRuntimeRef;
 			if (!runtime || !runtime.channels.has(instanceId)) {
 				return { ok: false, kind: "unknown-channel", message: `Channel instance not enabled: ${instanceId}` };
+			}
+			// Same bound/allowed peer policy as the in-process channel_send tool:
+			// an arbitrary platform id is refused even for the gateway operator.
+			const instance = webConfig.getChannelInstance(instanceId);
+			if (!instance) {
+				return { ok: false, kind: "unknown-channel", message: `Channel instance not enabled: ${instanceId}` };
+			}
+			if (!isOutboundPeerAllowed(instance, to, webConfig.getImBindings())) {
+				return { ok: false, kind: "unpaired", message: outboundPeerDeniedMessage(instanceId, to) };
 			}
 			try {
 				await runtime.sendText(instanceId, to, text);
@@ -1059,6 +1084,7 @@ export class ZetaServer {
 		title: string,
 		runtime: ChannelRuntime,
 		workflow?: PlanWorkflow,
+		scope?: PlanApprovalScope,
 	): Promise<void> {
 		const router = this.#router;
 		const coordinator = this.#channelCoordinator;
@@ -1066,7 +1092,11 @@ export class ZetaServer {
 			await runtime.sendText(channelId, peer, "会话尚未就绪，请稍后再试。");
 			return;
 		}
-		const target = await router.resolveChatTargetSession(channelId, peer);
+		const approvalScope: PlanApprovalScope = scope ?? { instanceId: channelId, peer };
+		const target = await router.resolveChatTargetSession(channelId, peer, {
+			...(approvalScope.threadId ? { threadId: approvalScope.threadId } : {}),
+			...(approvalScope.userId ? { userId: approvalScope.userId } : {}),
+		});
 		if (!target.ok) {
 			await runtime.sendText(channelId, peer, target.error);
 			return;
@@ -1083,7 +1113,7 @@ export class ZetaServer {
 			workflow: workflow ?? "parallel",
 		});
 		session.setPlanProposalHandler(proposedTitle =>
-			this.#handleRemotePlanProposal(channelId, peer, proposedTitle, session, runtime),
+			this.#handleRemotePlanProposal(channelId, peer, proposedTitle, session, runtime, approvalScope),
 		);
 		await session.prompt(`制定计划: ${title}…`);
 	}
@@ -1100,6 +1130,7 @@ export class ZetaServer {
 		proposedTitle: string,
 		session: AgentSession,
 		runtime: ChannelRuntime,
+		scope: PlanApprovalScope = { instanceId: channelId, peer },
 	): Promise<AgentToolResult<unknown>> {
 		const result = await session.preparePlanForReview(proposedTitle);
 		const state = session.getPlanModeState();
@@ -1108,7 +1139,7 @@ export class ZetaServer {
 		if (state) {
 			session.setPlanModeState({ ...state, planFilePath });
 		}
-		this.#pendingPlanApproval.set(`${channelId}:${peer}`, {
+		this.#pendingPlanApprovals.register(scope, {
 			planFilePath,
 			expiresAt: Date.now() + ZetaServer.PLAN_APPROVAL_TTL_MS,
 			session,
@@ -1180,23 +1211,36 @@ export class ZetaServer {
 		messageId?: string,
 	): Promise<void> {
 		const router = this.#router;
+		const commandScope = {
+			...(context.threadId ? { threadId: context.threadId } : {}),
+			...(context.userId ? { userId: context.userId } : {}),
+		};
 		const consumed = await routeWorkspaceCommand(body, peer, {
 			router,
 			channelId: instanceId,
 			instanceId,
 			peer,
-			...(context.threadId ? { threadId: context.threadId } : {}),
-			...(context.userId ? { userId: context.userId } : {}),
+			...commandScope,
 			...(messageId ? { messageId } : {}),
 			sendText: (text, options) => runtime.sendText(instanceId, peer, text, options),
-			planRequest: (title, workflow) => this.#startRemotePlanRequest(instanceId, peer, title, runtime, workflow),
+			planRequest: (title, workflow) =>
+				this.#startRemotePlanRequest(instanceId, peer, title, runtime, workflow, {
+					instanceId,
+					peer,
+					...commandScope,
+				}),
 			fallback: async () => {},
 			channelStatus: () => getChannelStatus(),
 			listModels: () => this.#listModels(),
-			setChatModel: (provider, modelId) => this.#setChatModel(instanceId, peer, provider, modelId),
-			getChatModel: () => this.#getChatModel(instanceId, peer),
+			setChatModel: (provider, modelId, scope) => this.#setChatModel(instanceId, peer, provider, modelId, scope),
+			getChatModel: scope => this.#getChatModel(instanceId, peer, scope),
 		});
-		if (consumed) return;
+		if (consumed) {
+			if (isBindingChangeCommand(body)) {
+				this.#pendingPlanApprovals.clearScope({ instanceId, peer, ...commandScope });
+			}
+			return;
+		}
 		// `@agent use` wins; then the chat's project — its bot session (a PM
 		// bound to one repo), its direct workspace binding, or the channel
 		// default — and finally the relay coordinator. A binding that cannot be
@@ -1325,33 +1369,40 @@ export class ZetaServer {
 		peer: string,
 		provider: string,
 		modelId: string,
+		context: { threadId?: string; userId?: string } = {},
 	): Promise<{ ok: true; provider: string; modelId: string } | { ok: false; error: string }> {
 		const router = this.#router;
-		const target = router ? await router.resolveChatTargetSession(channelId, peer) : null;
+		const target = router ? await router.resolveChatTargetSession(channelId, peer, context) : null;
 		if (!target?.ok) return { ok: false, error: target?.error ?? "No target session" };
 		const registry = await getSharedModelRegistry();
 		const model = registry.getAvailable().find(m => m.provider === provider && m.id === modelId);
 		if (!model) return { ok: false, error: `Model ${provider}/${modelId} is not available` };
 		await target.session.setModel(model);
-		await this.#router?.setChatModel(channelId, peer, { provider, model: modelId });
+		await this.#router?.setChatModel(channelId, peer, { provider, model: modelId }, context);
 		return { ok: true, provider, modelId };
 	}
 
 	/** Current model of the chat's target session (`!status`). */
-	async #getChatModel(channelId: ChannelId, peer: string): Promise<{ provider: string; modelId: string } | null> {
+	async #getChatModel(
+		channelId: ChannelId,
+		peer: string,
+		context: { threadId?: string; userId?: string } = {},
+	): Promise<{ provider: string; modelId: string } | null> {
 		const router = this.#router;
-		const target = router ? await router.resolveChatTargetSession(channelId, peer) : null;
+		const target = router ? await router.resolveChatTargetSession(channelId, peer, context) : null;
 		if (!target?.ok) return null;
 		const model = target.session.model;
 		return model ? { provider: model.provider, modelId: model.id } : null;
 	}
 
 	#createMainServer(): ReturnType<typeof Bun.serve> {
-		const { port, statsPort } = this.#options;
+		const { port, statsPort, webOnly, statsOnly } = this.#options;
 		const pagesDir = this.#pagesDir;
 		const statsInternal = `http://127.0.0.1:${statsPort}`;
+		const statsEnabled = statsOnly || !webOnly;
 		// The gateway dispatcher lives in-process; there is no second UI child.
-		const gatewayRunning = !this.#options.statsOnly;
+		// The main listener only exists when the front door is enabled (!statsOnly).
+		const gatewayRunning = !statsOnly;
 		// Loopback by default; operators may explicitly expose the server to the
 		// LAN (or WAN) via `--host`/`remote.host`/`ZETA_SERVE_HOSTNAME`. A
 		// non-loopback bind MUST pair with a configured remote token or every
@@ -1423,6 +1474,14 @@ export class ZetaServer {
 
 				switch (route.type) {
 					case "stats": {
+						if (!statsEnabled) {
+							// `--web-only` deliberately runs without the Stats Dashboard. Answer
+							// an explicit JSON error instead of a 502 from an unbound loopback port.
+							return Response.json(
+								{ error: "stats_disabled", message: "This serve instance was started with --web-only." },
+								{ status: 503, headers: { "cache-control": "no-store" } },
+							);
+						}
 						// The stats dashboard is a separate service but shares the same
 						// exposure: loopback passes, everyone else needs a live token and
 						// hits the same rate-limited gate.

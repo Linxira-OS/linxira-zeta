@@ -444,7 +444,7 @@ async function cancelAgentRegistration(
 			await ref.session.abort({ reason: USER_INTERRUPT_LABEL });
 		}
 		if (lifecycle) {
-			await lifecycle.release(id);
+			await lifecycle.releaseTree(id);
 		} else {
 			await ref.session?.dispose();
 			registry?.unregister(id);

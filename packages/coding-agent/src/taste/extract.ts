@@ -30,6 +30,7 @@ import { cfgMnemopiLlmMode } from "../mnemopi/settings";
 import { tasteWriteScope } from "./consolidate";
 import { appendTasteCandidate, type TasteCandidate } from "./queue";
 import { resolveTasteScopes } from "./scope";
+import { memoryScopeBindingForOperation } from "../memory-backend/scopes";
 import { cfgTasteExtractionMode, cfgTasteMinPromptLength } from "./settings";
 import { TASTE_CATEGORIES, type TasteCategory, type TastePolarity } from "./store";
 
@@ -171,6 +172,7 @@ async function runTasteExtraction(
 			...(session.sessionManager?.getMemoryNamespace?.()
 				? { namespace: session.sessionManager?.getMemoryNamespace?.() }
 				: {}),
+			memoryScopes: memoryScopeBindingForOperation({ session }),
 		},
 		settings,
 	);

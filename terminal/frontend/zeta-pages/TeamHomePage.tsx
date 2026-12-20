@@ -33,7 +33,7 @@ import {
   type TeamHomeRoster,
 } from "./teamHome";
 import { isAgentNode } from "./teamGraph";
-import { teamRoomMentionMembers } from "./teamMentions";
+import { teamRoomMentionMembers, teamRoomPostInput } from "./teamMentions";
 import { loadImChatTranscript, loadSubagentChatTranscript, type ImChatBubble } from "./teamImChatGateway";
 import { TeamRoomComposer } from "./TeamPage";
 import "./styles/teamHome.css";
@@ -174,6 +174,13 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
     selectedAgent?.kind === "subagent" &&
     roster.directWorkers.some(worker => worker.nodeId === selectedAgent.nodeId);
   const teamRoom = useMemo(() => (graph ? teamHomeTeamRoom(graph) : undefined), [graph]);
+  const teamRoomOwnerSessionId = useMemo(() => {
+    if (!graph || !teamRoom) return undefined;
+    const owner = graph.nodes.find(
+      node => node.kind === "agent" && node.role === "owner" && node.clusterId === teamRoom.clusterId,
+    );
+    return owner && isAgentNode(owner) ? owner.sessionId : undefined;
+  }, [graph, teamRoom]);
   const canPostToWorker = selectedAgent?.kind === "subagent" && selectedIsDirectWorker && teamRoom !== undefined;
   const canPromptAgent = selectedAgent?.kind === "agent" && selectedAgent.sessionId !== undefined;
   const roomEvents = selectedRoom?.events ?? [];
@@ -268,11 +275,12 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
         return;
       }
       if (canPostToWorker && selectedAgent.kind === "subagent" && teamRoom) {
-        const handle = await client.command("team.room.post", {
-          roomId: teamRoom.objectId ?? teamRoom.nodeId,
-          body: text,
-          targets: [selectedAgent.agentId],
-        });
+        const handle = await client.command(
+          "team.room.post",
+          teamRoomPostInput(teamRoom, text, [selectedAgent.agentId], {
+            ...(teamRoomOwnerSessionId !== undefined ? { sessionId: teamRoomOwnerSessionId } : {}),
+          }),
+        );
         await waitReceipt(client, handle.requestId);
         setDraft("");
         refresh();

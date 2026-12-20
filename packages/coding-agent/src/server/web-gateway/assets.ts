@@ -344,6 +344,16 @@ function notFound(): Response {
 }
 
 /**
+ * `GET|HEAD /plugins/view/<pluginId>/<path>` — the documented host-page URL.
+ * Serves the same allowlisted package asset as `/api/plugin-assets/...`; the
+ * relative asset references inside an HTML page therefore resolve through this
+ * route as well.
+ */
+export async function handlePluginViewGet(req: Request, pluginId: string, rawPath: string): Promise<Response> {
+	return await handlePluginAssetGet(req, pluginId, rawPath);
+}
+
+/**
  * `GET|HEAD /api/plugin-assets/<pluginId>/<path>`.
  *
  * The path is decoded segment by segment and confined to the plugin root after

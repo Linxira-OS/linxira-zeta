@@ -16,6 +16,7 @@ import {
 	type BackendTeamHubRead,
 } from "../../backend/attach-team-hub";
 import { createActiveTeamHubSource } from "../../vibe/team-hub-data";
+import { resolveSessionOwnerScope } from "../../vibe/runtime";
 import type { OverlayHandle } from "../../ui/shell";
 import {
 	ActiveTeamWorkspacePanel,
@@ -192,13 +193,11 @@ export function presentActiveTeamWorkspaceFromSession(
 	session: ActiveTeamWorkspaceSession,
 	options: Omit<PresentActiveTeamWorkspaceOptions, "source"> = {},
 ): ActiveTeamWorkspacePresentation {
-	const source = createActiveTeamHubSource(
-		{
-			ownerId: session.getAgentId() ?? "Main",
-			parentSessionId: session.sessionManager.getSessionId(),
-			parentSessionFile: session.sessionManager.getSessionFile() ?? null,
-		},
-		{ cwd: session.sessionManager.getCwd?.() },
-	);
+	const ownerScope = resolveSessionOwnerScope({
+		getAgentId: () => session.getAgentId() ?? null,
+		sessionManager: session.sessionManager,
+	});
+	if (!ownerScope) throw new Error("Team workspace requires a stable parent session id.");
+	const source = createActiveTeamHubSource(ownerScope, { cwd: session.sessionManager.getCwd?.() });
 	return presentActiveTeamWorkspace(host, { ...options, source });
 }

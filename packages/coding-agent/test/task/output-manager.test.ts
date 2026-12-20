@@ -149,4 +149,36 @@ describe("AgentOutputManager", () => {
 		// Unrelated names sharing the prefix are unaffected.
 		expect(await mgr.allocate("@omp:other")).toBe("@omp:other");
 	});
+
+	it("sanitizes traversal, separators, and dotted identity segments at the allocation boundary", async () => {
+		using tmp = TempDir.createSync("@omp-output-manager-safe-");
+		const dir = tmp.path();
+		const mgr = new AgentOutputManager(() => dir);
+
+		const traversal = await mgr.allocate("..\\..\\escape");
+		const nested = await mgr.allocate("x/y");
+		const dotted = await mgr.allocate("evil.name");
+		// Windows device names retain their suffix-before-extension handling.
+		const device = await mgr.allocate("NUL.txt");
+		expect(traversal).toBe("escape");
+		expect(nested).toBe("xy");
+		expect(dotted).toBe("evilname");
+		expect(device).toBe("NUL-2.txt");
+
+		for (const id of [traversal, nested, dotted, device]) {
+			const artifact = path.resolve(dir, `${id}.md`);
+			expect(path.dirname(artifact)).toBe(path.resolve(dir));
+		}
+		await expect(mgr.allocate("")).rejects.toThrow(/agent id/i);
+		await expect(mgr.allocate("..")).rejects.toThrow(/agent id/i);
+		await expect(mgr.allocate(".")).rejects.toThrow(/agent id/i);
+	});
+
+	it("sanitizes a parent prefix so nested ids cannot escape the artifacts directory", async () => {
+		const nested = new AgentOutputManager(() => null, { parentPrefix: "Anna.Bob" });
+		expect(await nested.allocate("Carol")).toBe("Anna.Bob.Carol");
+		expect(() => new AgentOutputManager(() => null, { parentPrefix: "../.." })).toThrow("parent prefix");
+		const cleaned = new AgentOutputManager(() => null, { parentPrefix: "..\\Anna" });
+		expect(await cleaned.allocate("Bob")).toBe("Anna.Bob");
+	});
 });

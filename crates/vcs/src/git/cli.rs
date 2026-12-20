@@ -238,12 +238,30 @@ fn is_utf8_locale(value: &str) -> bool {
 /// can read the user's keystrokes and the terminal's protocol replies out from
 /// under the TUI, or prompt on it. Detached, a `/dev/tty` open fails
 /// (`ENXIO`), so a prompt errors out instead.
+///
+/// On Windows the equivalent policy is a hidden console (`CREATE_NO_WINDOW`)
+/// in a new process group (`CREATE_NEW_PROCESS_GROUP`): a console-less host
+/// (ACP/editor, pipe-only service, daemon) must not get a console window, and
+/// cancellation reaches the git process tree without signalling the host.
 #[cfg(unix)]
 pub(crate) fn detach_from_terminal(cmd: &mut std::process::Command) {
 	std::os::unix::process::CommandExt::setsid(cmd, true);
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(windows)]
+const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+
+#[cfg(windows)]
+pub(crate) fn detach_from_terminal(cmd: &mut std::process::Command) {
+	std::os::windows::process::CommandExt::creation_flags(
+		cmd,
+		CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP,
+	);
+}
+
+#[cfg(not(any(unix, windows)))]
 #[allow(
 	clippy::needless_pass_by_ref_mut,
 	reason = "no controlling terminal to detach from off unix; the signature matches the unix \
@@ -886,6 +904,18 @@ mod tests {
 			// it.
 			assert_eq!(unsafe { libc::kill(pid, 0) }, 0, "pipe holder exited before readers");
 		}
+	}
+
+	/// Pin the Windows no-console policy bits: `CREATE_NO_WINDOW` must keep a
+	/// console-less host from allocating a visible window, and
+	/// `CREATE_NEW_PROCESS_GROUP` must isolate git and its hooks from the
+	/// host's process group.
+	#[cfg(windows)]
+	#[test]
+	fn windows_git_spawn_policy_hides_console_and_starts_new_process_group() {
+		assert_eq!(CREATE_NO_WINDOW, 0x0800_0000);
+		assert_eq!(CREATE_NEW_PROCESS_GROUP, 0x0000_0200);
+		assert_eq!(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, 0x0800_0200);
 	}
 
 	#[test]

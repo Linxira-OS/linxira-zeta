@@ -846,6 +846,9 @@ interface CoreCommandInputMap extends EvaluationWorkspaceCommandInputMap {
 		readonly roomId: string;
 		readonly body: string;
 		readonly targets?: ReadonlyArray<string>;
+		/** Optional target workspace/session; must match the room's real owner/workspace. */
+		readonly workspaceId?: WorkspaceId;
+		readonly sessionId?: SessionId;
 	};
 	/** Local room commands. Delivery uses the existing session queue, never a new scheduler. */
 	"room.create": {

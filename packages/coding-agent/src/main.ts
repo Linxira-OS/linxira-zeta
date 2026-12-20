@@ -39,7 +39,13 @@ import {
 } from "./cli/args";
 import { applyExtensionFlags, type ExtensionFlagSink } from "./cli/extension-flags";
 import type * as FileProcessor from "./cli/file-processor";
-import { backendAttachIntent, resolveStartupTransport, type ResolvedBackendTarget } from "./backend/attach-intent";
+import {
+	BackendAttachError,
+	backendAttachIntent,
+	resolveStartupTransport,
+	type ResolvedBackendTarget,
+	type StartupTransport,
+} from "./backend/attach-intent";
 import { cfgBackendEnabled } from "./backend/settings";
 import { buildInitialMessage } from "./cli/initial-message";
 import { KeybindingsManager } from "./config/keybindings/keybindings";
@@ -50,6 +56,7 @@ import type * as BuildService from "./cli/build-service";
 import type * as AutoUpdate from "./cli/auto-update";
 import type * as UpdateCli from "./cli/update-cli";
 import { applyStartupCwd } from "./cli/startup-cwd";
+import { standaloneEntryGlobal } from "./cli/standalone-entry";
 import { isSourceCheckout, managedInstallName } from "./cli/managed-install";
 import { discoverAppendSystemPromptPath } from "./config";
 import { cfgNoJudge, cfgNoSpotlight, cfgOffline } from "./config/auxiliary-model-policy";
@@ -166,6 +173,7 @@ import { cfgAdvisorEnabled } from "./advisor/settings";
 import { syncRelayInstallsOnStartup } from "./tools/browser/relay/installs";
 import { claimTerminal } from "./tools/browser/terminal-owner";
 import { cfgBashReapBackground } from "./exec/settings";
+import { configureProcessExecutionHost } from "./exec/execution-layout";
 import { cfgAsyncPrintWake, cfgLaunchPersist, cfgToolsApprovalMode } from "./tools/settings";
 import {
 	cfgAutocompleteMaxVisible,
@@ -828,6 +836,8 @@ async function runInteractiveMode(
 	startupRestore?: () => Promise<RestoreOutcome>,
 	modelFallbackMessage?: string,
 	backendTarget?: ResolvedBackendTarget,
+	/** `zetacode` runtime pages may auto-start a host; standalone `zeta` never does (ADR-0139). */
+	runtimeHostStartAllowed = false,
 ): Promise<void> {
 	// Captured before setup: the setup wizard may replace the model the fallback warning describes.
 	const modelBeforeSetup = session.model;
@@ -852,6 +862,7 @@ async function runInteractiveMode(
 			startupLease?.frame,
 			subagentEventBus,
 		);
+		mode.runtimeHostStartAllowed = runtimeHostStartAllowed;
 		startupLease?.adopt();
 	} catch (error) {
 		startupLease?.dispose();
@@ -2232,6 +2243,9 @@ export async function runRootCommand(
 		// session-critical database connection picks the right busy timeout.
 		// See getDbBusyTimeoutMs().
 		const isProtocolMode = mode === "rpc" || mode === "rpc-ui" || mode === "acp";
+		// Explicit process host: standalone TUI/CLI runs on the terminal; protocol
+		// and serve launches host sessions without a visible terminal.
+		configureProcessExecutionHost(isProtocolMode ? "hosted" : "terminal");
 		// Protocol modes own stdin; treating it as prompt text would consume JSON-RPC frames before their transports start.
 		const pipedInput = isProtocolMode ? undefined : await logger.time("readPipedInput", readPipedInput);
 		// Without a terminal on stdin the TUI cannot run, so such a launch is always
@@ -2346,9 +2360,6 @@ export async function runRootCommand(
 		if (parsedArgs.noPty || parsedArgs.mode === "rpc-ui") {
 			Bun.env.PI_NO_PTY = "1";
 		}
-		if (parsedArgs.mode === "acp" || parsedArgs.mode === "rpc" || parsedArgs.mode === "rpc-ui") {
-			Bun.env.ZETA_HOSTED_SHELL = "1";
-		}
 		if (
 			parsedArgs.noTitle ||
 			parsedArgs.mode === "rpc" ||
@@ -2458,6 +2469,87 @@ export async function runRootCommand(
 			parsedArgs.restore ||
 			isForeignSessionImport(parsedArgs),
 		);
+		// Print/json launches can run on a backend: explicit backend/attach flags
+		// request it (and fail closed when missing), while `backend.enabled` uses a
+		// reachable default backend when one answers and otherwise stays local.
+		// Resolve here, before any local SessionManager/session is constructed.
+		if (!isInteractive && (mode === "text" || mode === "json")) {
+			const printBackendEnabled =
+				cfgBackendEnabled.get(settingsInstance) &&
+				!parsedArgs.noSession &&
+				deps.startBackendOnDemand === true &&
+				process.env.NODE_ENV !== "test" &&
+				process.env.CI !== "true";
+			const printIntent = backendAttachIntent(parsedArgs, rawArgs, {
+				interactive: false,
+				print: true,
+				backendEnabled: printBackendEnabled,
+			});
+			if (printIntent) {
+				let printTransport: StartupTransport | undefined;
+				try {
+					printTransport = await resolveStartupTransport(parsedArgs, rawArgs, {
+						interactive: false,
+						print: true,
+						backendEnabled: printBackendEnabled,
+						cwd,
+						...(printIntent.own
+							? {
+									ensureHost: async ({ cwd: hostCwd }: { cwd: string }) => {
+										const { startOwnHost } = await import("./backend/own-host");
+										return startOwnHost({ cwd: hostCwd });
+									},
+								}
+							: {}),
+					});
+				} catch (error) {
+					if (!(error instanceof BackendAttachError)) throw error;
+					process.stderr.write(`${chalk.red(`Error: ${error.message}`)}\n`);
+					stopStartupWatchdog();
+					await postmortem.quit(1);
+					return;
+				}
+				if (printTransport.kind === "backend") {
+					if (reportInvalidFlagValues(parsedArgs) || reportUnrecognizedFlags(parsedArgs)) {
+						process.exit(2);
+					}
+					const processedFiles =
+						parsedArgs.fileArgs.length > 0
+							? await logger.time("processFileArguments", () => {
+									const { processFileArguments } = require("./cli/file-processor") as typeof FileProcessor;
+									return processFileArguments(parsedArgs.fileArgs, {
+										autoResizeImages: cfgImagesAutoResize.get(settingsInstance),
+									});
+								})
+							: undefined;
+					const promptArgs = { ...parsedArgs, messages: [...parsedArgs.messages] };
+					const { initialMessage, initialImages } = buildInitialMessage({
+						parsed: promptArgs,
+						fileText: processedFiles?.text,
+						fileImages: processedFiles?.images,
+						stdinContent: pipedInput,
+					});
+					const messages = [...(initialMessage !== undefined ? [initialMessage] : []), ...promptArgs.messages];
+					stopStartupWatchdog();
+					if (!$env.PI_TIMING) logger.endTiming();
+					const { runBackendPrintMode } = await import("./backend/print");
+					const exitCode = await runBackendPrintMode({
+						intent: printTransport.target,
+						target: printTransport.target,
+						cwd,
+						messages,
+						images: initialImages,
+						mode,
+						printThoughts: parsedArgs.printThoughts,
+						onNotice: line => process.stderr.write(`${line}\n`),
+					});
+					if ($env.PI_TIMING) logger.printTimings();
+					await postmortem.quit(exitCode);
+					return;
+				}
+			}
+		}
+
 		// An explicit backend attach is a view of the session the backend process
 		// already owns; this process only keeps a local fallback replica and must
 		// not take the worktree away from the backend (multiple attach clients are
@@ -2756,6 +2848,11 @@ export async function runRootCommand(
 			options.authStorage = authStorage;
 			options.modelRegistry = modelRegistry;
 			options.hasUI = isInteractive || mode === "rpc-ui";
+			// Explicit capability: the interactive TUI (including attach) gets the
+			// session-local plugin dev lifecycle; dialogs-only hasUI does not imply it.
+			options.enableDevPlugins = isInteractive;
+			options.executionHost = isProtocolMode ? "hosted" : "terminal";
+			options.consoleMode = isProtocolMode ? "hidden" : "visible";
 			options.allowSessionModelFallback = isInteractive;
 			options.hydrateStartupModelCaches = hydrateLaunchModelCaches;
 			options.settingsApproval = isInteractive;
@@ -3422,6 +3519,9 @@ export async function runRootCommand(
 							: undefined,
 						modelFallbackMessage,
 						backendTarget,
+						!localOnly &&
+							parsedArgs.standalone !== true &&
+							standaloneEntryGlobal().__zetaStandaloneEntry !== true,
 					);
 				} finally {
 					stopBackendCatchUp?.();

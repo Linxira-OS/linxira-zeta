@@ -448,6 +448,26 @@ describe("sheets Tern draws", () => {
 		expect(mode.shell.overlays.open()).toBe(false);
 	});
 
+	it("closes a fullscreen extension page from its native close control", async () => {
+		await using ui = await nativeShell(mode.shell);
+		const shown = mode.showHookCustom<void>(
+			(_ui, _theme, _keybindings, done): ExtensionRows => {
+				// The page close resolves the custom view like its own cancel path.
+				void done;
+				return { render: () => ["Parity page"] };
+			},
+			{ overlay: true, fullscreen: true },
+		);
+		await Promise.resolve();
+		await Promise.resolve();
+
+		const page = ui.surface("screen")!;
+		ui.send({ ev: "gone", sf: page.id, ids: [page.id] });
+		await shown;
+		expect(ui.surface("screen")).toBeUndefined();
+		expect(mode.shell.overlays.open()).toBe(false);
+	});
+
 	it("mounts the interactive console as the full Console sheet and forwards keys to the program", async () => {
 		await using ui = await nativeShell(mode.shell);
 		const input: string[] = [];

@@ -81,6 +81,23 @@ describe("status line context usage", () => {
 		});
 	});
 
+	it("prefers the session cwd over the process project dir and refreshes on cwd changes", () => {
+		let cwd = "C:/repo/one";
+		const line = statusLine(
+			statusSession({
+				sessionManager: {
+					getCwd: () => cwd,
+					getCompactionCount: () => 0,
+				},
+			}),
+		);
+		expect(line.facts().cwd).toBe(cwd);
+
+		cwd = "C:/repo/two";
+		line.applyCwdChange();
+		expect(line.facts().cwd).toBe(cwd);
+	});
+
 	it("tracks the active branch's compaction count in the context facts", () => {
 		let compactions = 0;
 		const line = statusLine(

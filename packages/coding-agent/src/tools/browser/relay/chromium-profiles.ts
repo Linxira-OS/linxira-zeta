@@ -5,7 +5,7 @@
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { isRecord } from "@linxiraos/pi-utils";
+import { isRecord, runHiddenCommand } from "@linxiraos/pi-utils";
 
 /** A supported Chromium browser: user data location, install location, and OSCrypt keychain entry. */
 interface BrowserDefinition {
@@ -288,13 +288,18 @@ export async function lastUsedProfile(userDataDir: string): Promise<string> {
 async function browserProcessIds(browser: ChromiumBrowser): Promise<number[]> {
 	const result =
 		process.platform === "win32"
-			? await Bun.$`tasklist /FI ${`IMAGENAME eq ${path.basename(browser.executable)}`} /FO CSV /NH`
-					.quiet()
-					.nothrow()
-			: await Bun.$`ps -Ao pid=,command=`.quiet().nothrow();
+			? await runHiddenCommand([
+					"tasklist",
+					"/FI",
+					`IMAGENAME eq ${path.basename(browser.executable)}`,
+					"/FO",
+					"CSV",
+					"/NH",
+				])
+			: await runHiddenCommand(["ps", "-Ao", "pid=,command="]);
 	if (result.exitCode !== 0) return [];
 	const pids: number[] = [];
-	for (const line of result.stdout.toString().split("\n")) {
+	for (const line of result.stdout.split("\n")) {
 		if (!line.includes(browser.executable) && !(browser.app && line.includes(browser.app))) continue;
 		const pid = Number.parseInt(line.trim().split(/\s+/)[0] ?? "", 10);
 		if (Number.isFinite(pid)) pids.push(pid);
@@ -310,26 +315,26 @@ export async function stopBrowser(browser: ChromiumBrowser, timeoutMs = 15_000):
 	if ((await browserProcessIds(browser)).length === 0) return false;
 	if (process.platform === "darwin" && browser.app) {
 		const name = browser.app.replace(/\.app$/, "");
-		await Bun.$`osascript -e ${`tell application "${name}" to quit`}`.quiet().nothrow();
+		await runHiddenCommand(["osascript", "-e", `tell application "${name}" to quit`]);
 	} else if (process.platform === "win32") {
-		await Bun.$`taskkill /IM ${path.basename(browser.executable)}`.quiet().nothrow();
+		await runHiddenCommand(["taskkill", "/IM", path.basename(browser.executable)]);
 	} else {
-		await Bun.$`pkill -TERM -f ${browser.executable}`.quiet().nothrow();
+		await runHiddenCommand(["pkill", "-TERM", "-f", browser.executable]);
 	}
 	const deadline = Date.now() + timeoutMs;
 	while (Date.now() < deadline) {
 		if ((await browserProcessIds(browser)).length === 0) return true;
 		await Bun.sleep(150);
 	}
-	await Bun.$`pkill -KILL -f ${browser.executable}`.quiet().nothrow();
+	await runHiddenCommand(["pkill", "-KILL", "-f", browser.executable]);
 	return true;
 }
 
 /** Starts `browser` again after a preference write. */
 export async function startBrowser(browser: ChromiumBrowser): Promise<void> {
 	if (process.platform === "darwin") {
-		if (browser.bundleId) await Bun.$`open -b ${browser.bundleId}`.quiet().nothrow();
-		else if (browser.app) await Bun.$`open -a ${path.join("/Applications", browser.app)}`.quiet().nothrow();
+		if (browser.bundleId) await runHiddenCommand(["open", "-b", browser.bundleId]);
+		else if (browser.app) await runHiddenCommand(["open", "-a", path.join("/Applications", browser.app)]);
 		return;
 	}
 	Bun.spawn([browser.executable], { stdio: ["ignore", "ignore", "ignore"] }).unref();

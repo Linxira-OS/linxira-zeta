@@ -24,6 +24,7 @@ import {
 	previewRows,
 	type Run,
 } from "../../overlays/panels/context-viewer";
+import { M } from "../../../i18n";
 import { bindingGlyph, boxRows, selectNavGlyphs, termOf } from "./common";
 
 const MAP_MIN_WIDTH = 52;
@@ -224,13 +225,14 @@ function hints(model: ContextViewerModel): string {
 		state === "overview"
 			? !!model.rows.find(row => row.key === model.overviewKey)?.category
 			: state === "category" && model.selectedEntry() !== undefined;
-	const movement = state === "overview" ? "select/scroll" : state === "category" ? "select" : "scroll";
+	const movement =
+		state === "overview" ? M.ctxHintSelectScroll : state === "category" ? M.ctxHintSelect : M.ctxHintScroll;
 	return [
 		`${selectNavGlyphs()} ${movement}`,
 		state === "entry" &&
-			`${bindingGlyph("tui.select.pageUp", "pageUp")}/${bindingGlyph("tui.select.pageDown", "pageDown")} page`,
-		canOpen && `${bindingGlyph("tui.select.confirm", "enter")} open`,
-		`${bindingGlyph("tui.select.cancel", "escape")} ${state === "overview" ? "close" : "back"}`,
+			`${bindingGlyph("tui.select.pageUp", "pageUp")}/${bindingGlyph("tui.select.pageDown", "pageDown")} ${M.ctxHintPage}`,
+		canOpen && `${bindingGlyph("tui.select.confirm", "enter")} ${M.ctxHintOpen}`,
+		`${bindingGlyph("tui.select.cancel", "escape")} ${state === "overview" ? M.adCloseItem.toLowerCase() : M.adBack.toLowerCase()}`,
 	]
 		.filter(Boolean)
 		.join(" · ");
@@ -251,7 +253,9 @@ defineRolePainter("col", "zeta.context", (node, cx): Block => {
 				? categoryBody(theme, model, width, height)
 				: entryBody(theme, model, width, height);
 	const title =
-		model.state === "overview" ? `Context · ${model.modelLabel}` : model.category!.label.replace(/\n/g, " ");
+		model.state === "overview"
+			? `${M.ccContextTitle} · ${model.modelLabel}`
+			: model.category!.label.replace(/\n/g, " ");
 	const content = [
 		...summary.map(line => truncate(theme.fg("dim", line), width)),
 		...body.slice(0, height),

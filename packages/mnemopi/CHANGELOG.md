@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Page-size detection spawns `getconf` hidden on Windows so database startup never flashes a console window.
+
 ## [1.5.33] - 2026-12-17
 
 - Version follows the Zeta 1.5.33 release; no package-specific user-facing change.

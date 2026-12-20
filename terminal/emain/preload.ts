@@ -39,6 +39,13 @@ contextBridge.exposeInMainWorld("api", {
             console.error("Invalid URL passed to openExternal:", url);
         }
     },
+    openMarkdownLink: (href) => {
+        if (href && typeof href === "string") {
+            ipcRenderer.send("open-markdown-link", href);
+        } else {
+            console.error("Invalid URL passed to openMarkdownLink:", href);
+        }
+    },
     getEnv: (varName) => ipcRenderer.sendSync("get-env", varName),
     onFullScreenChange: (callback) =>
         ipcRenderer.on("fullscreen-change", (_event, isFullScreen) => callback(isFullScreen)),

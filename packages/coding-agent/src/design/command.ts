@@ -1,9 +1,8 @@
 import { M } from "../i18n";
 import { commandConsumed } from "../slash-commands/helpers/parse";
 import type { ParsedSlashCommand, SlashCommandRuntime } from "../slash-commands/types";
-import { writeDesignMarker } from "./config";
+import { disableDesignWorkspace, enableDesignWorkspace } from "./lifecycle";
 import { formatDesignStatus, probeDesignStatus } from "./status";
-import { closeDesignConnections } from "./transport";
 
 export async function handleDesignCommand(
 	command: ParsedSlashCommand,
@@ -18,9 +17,9 @@ export async function handleDesignCommand(
 
 	if (arg === "enable") {
 		try {
-			const marker = await writeDesignMarker(runtime.cwd, { enabled: true });
-			await runtime.session.reconcileBuiltinTools({ refreshPrompt: true });
-			const status = await probeDesignStatus(runtime.cwd);
+			const { marker, status } = await enableDesignWorkspace(runtime.cwd, () =>
+				runtime.session.reconcileBuiltinTools({ refreshPrompt: true }),
+			);
 			await runtime.output(
 				[
 					M.designEnabledFmt.replace("%s", marker.path),
@@ -38,9 +37,9 @@ export async function handleDesignCommand(
 
 	if (arg === "disable") {
 		try {
-			await writeDesignMarker(runtime.cwd, { enabled: false });
-			await closeDesignConnections(runtime.cwd);
-			await runtime.session.reconcileBuiltinTools({ refreshPrompt: true });
+			await disableDesignWorkspace(runtime.cwd, () =>
+				runtime.session.reconcileBuiltinTools({ refreshPrompt: true }),
+			);
 			await runtime.output(M.designDisabledFmt);
 		} catch (error) {
 			await runtime.output(M.designErrorFmt.replace("%s", error instanceof Error ? error.message : String(error)));

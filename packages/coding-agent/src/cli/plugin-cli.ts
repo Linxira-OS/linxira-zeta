@@ -4,11 +4,24 @@
  * Handles `zetacode plugin <command>` subcommands for plugin lifecycle management.
  */
 
+import * as fs from "node:fs";
 import * as path from "node:path";
-import { CLI_BIN_NAME, getPluginsNodeModules, getProjectDir } from "@linxiraos/pi-utils";
+import { CLI_BIN_NAME, getAgentDir, getPluginsNodeModules, getProjectDir, isRecord } from "@linxiraos/pi-utils";
 import chalk from "@linxiraos/pi-utils/chalk";
 import { resolveOrDefaultProjectRegistryPath } from "../discovery/helpers";
 import { PluginManager, parseSettingValue, validateSetting } from "../extensibility/plugins";
+import {
+	cleanupExpiredDevPlugins,
+	devPluginLocation,
+	devPluginsRoot,
+	exportDevPlugin,
+	isValidDevPluginName,
+	listDevPluginNamesIn,
+	promoteDevPlugin,
+	removeTreeSafely,
+	resolveDevPluginPathIn,
+} from "../extensibility/plugins/dev";
+import { readPanelData, type PluginPanelData } from "../extensibility/plugins/panels";
 import { setInstalledPluginEnabled } from "../extensibility/plugins/toggle";
 import {
 	getInstalledPluginsRegistryPath,
@@ -19,6 +32,7 @@ import {
 	parsePluginId,
 } from "../extensibility/plugins/marketplace/index.js";
 import type { InstalledPlugin } from "../extensibility/plugins/types";
+import { resolvePluginRoot } from "../server/web-gateway/assets";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 
 // =============================================================================
@@ -37,7 +51,11 @@ export type PluginAction =
 	| "disable"
 	| "marketplace"
 	| "discover"
-	| "upgrade";
+	| "upgrade"
+	| "promote"
+	| "export"
+	| "dev"
+	| "panel";
 
 export interface PluginCommandArgs {
 	action: PluginAction;
@@ -52,6 +70,7 @@ export interface PluginCommandArgs {
 		disable?: string;
 		set?: string;
 		scope?: "user" | "project";
+		session?: string;
 	};
 }
 
@@ -114,6 +133,18 @@ export async function runPluginCommand(cmd: PluginCommandArgs): Promise<void> {
 			break;
 		case "upgrade":
 			await handleUpgrade(manager, cmd.args, cmd.flags);
+			break;
+		case "promote":
+			await handlePromote(cmd.args, cmd.flags);
+			break;
+		case "export":
+			await handleExport(cmd.args, cmd.flags);
+			break;
+		case "dev":
+			await handleDev(cmd.args, cmd.flags);
+			break;
+		case "panel":
+			await handlePanel(cmd.args, cmd.flags);
 			break;
 	}
 }
@@ -1136,5 +1167,321 @@ async function handleSetEnabled(
 			);
 			process.exit(1);
 		}
+	}
+}
+
+// =============================================================================
+// Development plugin lifecycle (user CLI)
+// =============================================================================
+
+function errorMessage(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Pick the development session that owns `name`: an explicit `--session` is
+ * used as-is; otherwise the unique session directory containing the plugin is
+ * chosen, and zero/multiple matches fail with an actionable error.
+ */
+function resolveDevSessionForPlugin(agentDir: string, name: string, requested?: string): string {
+	if (!isValidDevPluginName(name)) throw new Error(`Invalid dev plugin name "${name}".`);
+	const sessionId = requested?.trim();
+	if (sessionId) {
+		devPluginLocation(agentDir, sessionId);
+		return sessionId;
+	}
+	const root = devPluginsRoot(agentDir);
+	let entries: fs.Dirent[] = [];
+	try {
+		entries = fs.readdirSync(root, { withFileTypes: true });
+	} catch {
+		// Missing dev root: report "not found" below.
+	}
+	const matches: string[] = [];
+	for (const entry of entries) {
+		if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+		try {
+			const location = devPluginLocation(agentDir, entry.name);
+			const candidate = resolveDevPluginPathIn(location, name);
+			if (fs.existsSync(candidate)) matches.push(entry.name);
+		} catch {
+			// An invalid/escaping session directory is not a candidate.
+		}
+	}
+	matches.sort();
+	if (matches.length === 1) return matches[0]!;
+	if (matches.length === 0) {
+		throw new Error(`Development plugin "${name}" was not found in any session under ${root}.`);
+	}
+	throw new Error(
+		`Development plugin "${name}" exists in multiple sessions (${matches.join(", ")}). Re-run with --session <id>.`,
+	);
+}
+
+async function handlePromote(args: string[], flags: PluginCommandArgs["flags"]): Promise<void> {
+	const name = args[0];
+	if (!name) {
+		console.error(chalk.red(`Usage: ${CLI_BIN_NAME} plugin promote <name> [--session <id>] [--force]`));
+		process.exit(1);
+	}
+	refuseDryRun(flags, "promote");
+	try {
+		const agentDir = getAgentDir();
+		const sessionId = resolveDevSessionForPlugin(agentDir, name, flags.session);
+		const result = promoteDevPlugin({ agentDir, sessionId, name, overwrite: flags.force === true });
+		if (flags.json) {
+			console.log(
+				JSON.stringify(
+					{
+						promoted: name,
+						session: sessionId,
+						path: result.path,
+						files: result.files,
+						restartRequired: true,
+					},
+					null,
+					2,
+				),
+			);
+		} else {
+			console.log(
+				chalk.green(
+					`${currentTheme().symbols.symbol("status.success")} Promoted ${name} to ${result.path} (${result.files} files)`,
+				),
+			);
+			console.log(chalk.dim("  Restart open sessions to load the promoted plugin."));
+		}
+	} catch (err) {
+		console.error(chalk.red(`Failed to promote ${name}: ${errorMessage(err)}`));
+		process.exit(1);
+	}
+}
+
+async function handleExport(args: string[], flags: PluginCommandArgs["flags"]): Promise<void> {
+	const [name, destination] = args;
+	if (!name || !destination) {
+		console.error(
+			chalk.red(`Usage: ${CLI_BIN_NAME} plugin export <name> <destination-dir> [--session <id>] [--force]`),
+		);
+		process.exit(1);
+	}
+	refuseDryRun(flags, "export");
+	try {
+		const agentDir = getAgentDir();
+		const sessionId = resolveDevSessionForPlugin(agentDir, name, flags.session);
+		const result = exportDevPlugin({
+			agentDir,
+			sessionId,
+			name,
+			destination,
+			overwrite: flags.force === true,
+		});
+		if (flags.json) {
+			console.log(
+				JSON.stringify(
+					{
+						exported: name,
+						session: sessionId,
+						source: result.source,
+						destination: result.destination,
+						files: result.files,
+					},
+					null,
+					2,
+				),
+			);
+		} else {
+			console.log(
+				chalk.green(
+					`${currentTheme().symbols.symbol("status.success")} Exported ${name} to ${result.destination} (${result.files} files)`,
+				),
+			);
+		}
+	} catch (err) {
+		console.error(chalk.red(`Failed to export ${name}: ${errorMessage(err)}`));
+		process.exit(1);
+	}
+}
+
+async function handleDev(args: string[], flags: PluginCommandArgs["flags"]): Promise<void> {
+	const subcommand = args[0] ?? "list";
+	const agentDir = getAgentDir();
+
+	if (subcommand === "list") {
+		try {
+			let sessionIds: string[];
+			if (flags.session) {
+				devPluginLocation(agentDir, flags.session);
+				sessionIds = [flags.session];
+			} else {
+				const root = devPluginsRoot(agentDir);
+				let entries: fs.Dirent[] = [];
+				try {
+					entries = fs.readdirSync(root, { withFileTypes: true });
+				} catch {
+					// Missing dev root: no sessions.
+				}
+				sessionIds = entries
+					.filter(entry => entry.isDirectory() && !entry.name.startsWith("."))
+					.map(entry => entry.name)
+					.sort();
+			}
+			const rows: Array<{ session: string; name: string; path: string }> = [];
+			for (const sessionId of sessionIds) {
+				const location = devPluginLocation(agentDir, sessionId);
+				for (const name of listDevPluginNamesIn(location)) {
+					rows.push({ session: sessionId, name, path: resolveDevPluginPathIn(location, name) });
+				}
+			}
+			if (flags.json) {
+				console.log(JSON.stringify({ devPlugins: rows }, null, 2));
+				return;
+			}
+			if (rows.length === 0) {
+				console.log(chalk.dim("No development plugins"));
+				return;
+			}
+			console.log(chalk.bold("Development Plugins:\n"));
+			for (const row of rows) {
+				console.log(`  ${chalk.cyan(row.name)}  ${chalk.dim(`session ${row.session}`)}`);
+			}
+		} catch (err) {
+			console.error(chalk.red(`Failed to list development plugins: ${errorMessage(err)}`));
+			process.exit(1);
+		}
+		return;
+	}
+
+	if (subcommand === "discard") {
+		const name = args[1];
+		if (!name) {
+			console.error(chalk.red(`Usage: ${CLI_BIN_NAME} plugin dev discard <name> [--session <id>]`));
+			process.exit(1);
+		}
+		refuseDryRun(flags, "dev discard");
+		try {
+			const sessionId = resolveDevSessionForPlugin(agentDir, name, flags.session);
+			const location = devPluginLocation(agentDir, sessionId);
+			const root = resolveDevPluginPathIn(location, name);
+			if (!fs.existsSync(root)) {
+				throw new Error(`Development plugin "${name}" was not found in session ${sessionId}.`);
+			}
+			removeTreeSafely(root, location.sessionRoot);
+			if (flags.json) {
+				console.log(JSON.stringify({ discarded: name, session: sessionId }));
+			} else {
+				console.log(
+					chalk.green(
+						`${currentTheme().symbols.symbol("status.success")} Discarded development plugin ${name} (session ${sessionId})`,
+					),
+				);
+			}
+		} catch (err) {
+			console.error(chalk.red(`Failed to discard ${name}: ${errorMessage(err)}`));
+			process.exit(1);
+		}
+		return;
+	}
+
+	if (subcommand === "cleanup") {
+		refuseDryRun(flags, "dev cleanup");
+		try {
+			const removed = cleanupExpiredDevPlugins({
+				agentDir,
+				...(flags.session ? { keepSessionIds: [flags.session] } : {}),
+			});
+			if (flags.json) {
+				console.log(JSON.stringify({ removed }, null, 2));
+			} else if (removed.length === 0) {
+				console.log(chalk.dim("No expired development plugin sessions to clean up"));
+			} else {
+				console.log(
+					chalk.green(
+						`${currentTheme().symbols.symbol("status.success")} Removed ${removed.length} expired development session(s): ${removed.join(", ")}`,
+					),
+				);
+			}
+		} catch (err) {
+			console.error(chalk.red(`Failed to clean up development plugins: ${errorMessage(err)}`));
+			process.exit(1);
+		}
+		return;
+	}
+
+	console.error(chalk.red(`Unknown dev subcommand: ${subcommand}`));
+	console.error(chalk.dim("Valid subcommands: list, discard, cleanup"));
+	process.exit(1);
+}
+
+// =============================================================================
+// Declarative panel inspect
+// =============================================================================
+
+function formatPanelCell(value: unknown): string {
+	if (value === undefined || value === null) return "";
+	if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value);
+	return JSON.stringify(value);
+}
+
+function printPanelData(result: PluginPanelData): void {
+	console.log(chalk.bold(`${result.plugin}/${result.panel}`) + chalk.dim(` (${result.kind})`));
+	const data = result.data;
+	if (result.kind === "html") {
+		const entry = isRecord(data) && typeof data.entry === "string" ? data.entry : "";
+		console.log(entry || chalk.dim("(no entry)"));
+		return;
+	}
+	if (isRecord(data)) {
+		if (Array.isArray(data.rows)) {
+			const rows = data.rows.filter(isRecord);
+			if (rows.length === 0) {
+				console.log(chalk.dim("(no rows)"));
+				return;
+			}
+			const columns = [...new Set(rows.flatMap(row => Object.keys(row)))];
+			console.log(columns.join("\t"));
+			for (const row of rows) {
+				console.log(columns.map(column => formatPanelCell(row[column])).join("\t"));
+			}
+			return;
+		}
+		if (Array.isArray(data.fields)) {
+			for (const field of data.fields) {
+				if (!isRecord(field)) continue;
+				const label = formatPanelCell(field.label ?? field.key);
+				console.log(`${label}: ${formatPanelCell(field.value)}`);
+			}
+			return;
+		}
+		if (Array.isArray(data.points)) {
+			for (const point of data.points) {
+				if (!isRecord(point)) continue;
+				console.log(`${formatPanelCell(point.label)}: ${formatPanelCell(point.value)}`);
+			}
+			return;
+		}
+	}
+	console.log(JSON.stringify(data ?? null, null, 2));
+}
+
+async function handlePanel(args: string[], flags: PluginCommandArgs["flags"]): Promise<void> {
+	const [pluginId, panelId] = args;
+	if (!pluginId || !panelId) {
+		console.error(chalk.red(`Usage: ${CLI_BIN_NAME} plugins panel <plugin> <panel> [--json]`));
+		process.exit(1);
+	}
+	try {
+		const cwd = getProjectDir();
+		const root = await resolvePluginRoot(cwd, pluginId);
+		if (!root) throw new Error(`Plugin "${pluginId}" was not found.`);
+		const data = await readPanelData(root.root, panelId, { cwd, env: process.env });
+		if (flags.json) {
+			console.log(JSON.stringify(data, null, 2));
+			return;
+		}
+		printPanelData(data);
+	} catch (err) {
+		console.error(chalk.red(`Failed to read panel "${panelId}" for ${pluginId}: ${errorMessage(err)}`));
+		process.exit(1);
 	}
 }

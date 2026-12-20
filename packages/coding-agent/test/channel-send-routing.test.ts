@@ -20,14 +20,19 @@ interface Sent {
 	text: string;
 }
 
-function instance(id: string, platform: ChannelInstanceConfig["platform"], peers: string[]): ChannelInstanceConfig {
+function instance(
+	id: string,
+	platform: ChannelInstanceConfig["platform"],
+	peers: string[],
+	mode?: ChannelInstanceConfig["allow"]["mode"],
+): ChannelInstanceConfig {
 	return {
 		id,
 		platform,
 		label: id,
 		enabled: true,
 		agentProfile: "default",
-		allow: { peers },
+		allow: { peers, ...(mode ? { mode } : {}) },
 		credentials: {},
 	};
 }
@@ -81,6 +86,7 @@ function createHarness(options: {
 	instances: ChannelInstanceConfig[];
 	lastInbound?: { channelId: string; peer: string } | null;
 	activeInbound?: readonly { instanceId: string; peer: string }[];
+	bindings?: readonly { instanceId: string; chatId: string }[];
 	dir: string;
 }): Harness {
 	const bot = fakeBotSession();
@@ -99,7 +105,7 @@ function createHarness(options: {
 	const sent: Sent[] = [];
 	const webConfig = {
 		getWorkspaces: () => [],
-		getImBindings: () => [],
+		getImBindings: () => options.bindings ?? [],
 		findImBinding: () => undefined,
 		countImBindingsForSession: () => 0,
 		getBotSession: (id: string) => (id === entry.id ? entry : undefined),
@@ -248,6 +254,45 @@ describe("turn-scoped channel_send", () => {
 			expect(harness.sent).toEqual([{ instanceId: "feishu-main", to: "chat-other", text: "hello" }]);
 		} finally {
 			await harness.router.stopAll();
+		}
+	});
+
+	test("an arbitrary peer is refused even when named explicitly", async () => {
+		const harness = await start({ instances: [feishu], dir: dir() });
+		try {
+			harness.observe([imRecord("feishu-main", "feishu", "chat-active", "om_1")]);
+			await expect(
+				harness.router.push({ text: "hello", instance: "feishu-main", to: "stranger" }, harness.caller),
+			).rejects.toThrow(/peer "stranger" is not bound or allowed for instance "feishu-main"/);
+			expect(harness.sent).toEqual([]);
+		} finally {
+			await harness.router.stopAll();
+		}
+	});
+
+	test("a bound peer or explicitly allowed peer is accepted; allow.mode=all permits any peer", async () => {
+		const harness = await start({
+			instances: [feishu],
+			bindings: [{ instanceId: "feishu-main", chatId: "bound-chat" }],
+			dir: dir(),
+		});
+		const open = await start({ instances: [instance("tg-open", "telegram", [], "all")], dir: dir() });
+		try {
+			harness.observe([imRecord("feishu-main", "feishu", "chat-active", "om_1")]);
+			await harness.router.push({ text: "bound", instance: "feishu-main", to: "bound-chat" }, harness.caller);
+			await harness.router.push({ text: "allowed", instance: "feishu-main", to: "chat-active" }, harness.caller);
+			expect(harness.sent.map(item => item.to)).toEqual(["bound-chat", "chat-active"]);
+
+			await open.router.push(
+				{ text: "open", instance: "tg-open", to: "anyone" },
+				{
+					sessionKey: "coordinator",
+				},
+			);
+			expect(open.sent).toEqual([{ instanceId: "tg-open", to: "anyone", text: "open" }]);
+		} finally {
+			await harness.router.stopAll();
+			await open.router.stopAll();
 		}
 	});
 });

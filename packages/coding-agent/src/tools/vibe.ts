@@ -33,6 +33,9 @@ import {
 	type VibeWaitOutcome,
 } from "./details/vibe";
 import { VibeSessionRegistry } from "../vibe/runtime";
+import type { TeamCatalogMarker } from "../team/catalog";
+import { assertTeamCatalogRoleSpawnable, resolveTeamSpawnCatalog } from "../team/scope";
+import { TeamConfigTool } from "./team-config";
 import type { Tool, ToolSession } from "./index";
 import { ToolError } from "./tool-errors";
 
@@ -53,18 +56,20 @@ const vibeSpawnSchema = type({
 		"worker flavor: fast = low-latency model for mechanical work; good = strong model for hard work",
 	),
 	role: type("string <= 32").describe(
-		"durable module/function slug (docs, tests, registry), never an assignment name; call vibe_list first",
-	),
-	"newRole?": type("boolean").describe(
-		"declare this durable role when no worker with that role exists; omit when reusing one",
+		"durable role id from the Team catalog (team_config role.list), never an assignment name; call vibe_list first",
 	),
 	"newGeneration?": type("boolean").describe(
 		"start another generation only after the existing role's worker is idle or dead; prefer vibe_send",
 	),
-	"lifecycle?": type("'resident' | 'ephemeral'").describe("retention policy; defaults to resident"),
+	"lifecycle?": type("'resident' | 'ephemeral'").describe(
+		"retention policy; defaults to the catalog role lifecycle / policy.defaultLifecycle in Team mode",
+	),
+	"persona?": type("string <= 64").describe(
+		"optional Team persona role-pack id (specializes the worker identity; never copies another role's persona)",
+	),
 	"name?": type("string <= 48").describe("optional display-id prefix; defaults to role-generation"),
 	"cwd?": type("string > 0").describe(
-		"optional worker working directory or worktree; defaults to the director's cwd. Give concurrent writers distinct worktrees so their writer leases do not serialize.",
+		"optional worker working directory or worktree; defaults to the director's cwd. Workers in the same checkout may write concurrently, so give writers distinct worktrees when they need separate checkouts (concurrent same-file edits can overwrite).",
 	),
 	prompt: type("string > 0").describe("assignment brief; the worker starts with no other context"),
 	"outputSchema?": outputSchemaInputSchema.describe(
@@ -148,8 +153,19 @@ function textResult(text: string, details: VibeToolDetails): AgentToolResult<Vib
 export function assertSpawnRole(
 	role: string,
 	existing: { id: string; state: VibeSessionState } | undefined,
-	options: { newRole?: boolean; newGeneration?: boolean },
+	options: {
+		newGeneration?: boolean;
+		/** Team catalog governing the spawn; absent outside a Team-rooted session (plain Vibe). */
+		catalog?: TeamCatalogMarker;
+		/** Present when the Team marker is still v1; spawning requires `team.upgrade`. */
+		legacyTeamId?: string;
+	},
 ): void {
+	if (options.legacyTeamId !== undefined) {
+		throw new ToolError(
+			`Team "${options.legacyTeamId}" uses schema v1. Run team_config { op: "team.upgrade" } (or /team upgrade) before spawning new workers; existing workers remain addressable.`,
+		);
+	}
 	if (existing) {
 		if (!options.newGeneration) {
 			throw new ToolError(
@@ -164,12 +180,11 @@ export function assertSpawnRole(
 		}
 		return;
 	}
-	if (!options.newRole) {
-		throw new ToolError(
-			`Role "${role}" is not defined in this scope. Roles are durable module names (docs, tests, registry), not assignments. ` +
-				`Reuse a role from vibe_list, or pass newRole:true to create this module role.`,
-		);
+	if (options.catalog) {
+		assertTeamCatalogRoleSpawnable(options.catalog, role);
+		return;
 	}
+	// Plain Vibe (no Team marker) keeps durable first-use roles without a free-form newRole flag.
 }
 
 export class VibeSpawnTool implements AgentTool<typeof vibeSpawnSchema, VibeToolDetails> {
@@ -187,7 +202,12 @@ export class VibeSpawnTool implements AgentTool<typeof vibeSpawnSchema, VibeTool
 	async execute(_toolCallId: string, params: typeof vibeSpawnSchema.infer): Promise<AgentToolResult<VibeToolDetails>> {
 		const role = params.role.trim().toLowerCase();
 		const registry = VibeSessionRegistry.global();
-		assertSpawnRole(role, registry.findRole(this.session, role), params);
+		const resolution = resolveTeamSpawnCatalog(this.session.cwd);
+		assertSpawnRole(role, registry.findRole(this.session, role), {
+			newGeneration: params.newGeneration,
+			...(resolution.kind === "catalog" ? { catalog: resolution.catalog } : {}),
+			...(resolution.kind === "legacy" ? { legacyTeamId: resolution.teamId } : {}),
+		});
 		const { id, jobId } = await registry.spawn(this.session, {
 			...params,
 			role,
@@ -438,9 +458,17 @@ export class VibeListTool implements AgentTool<typeof vibeListSchema, VibeToolDe
 				`${screen.turns} turn${screen.turns === 1 ? "" : "s"}`,
 			];
 			if (screen.queued > 0) parts.push(`${screen.queued} queued`);
+			if (screen.role) parts.push(`role:${screen.role}`);
+			if (screen.generation !== undefined) parts.push(`gen:${screen.generation}`);
+			if (screen.lifecycle) parts.push(`lifecycle:${screen.lifecycle}`);
+			if (screen.projectId) parts.push(`project:${screen.projectId}`);
+			if (screen.modules?.length) parts.push(`modules:${screen.modules.join("+")}`);
+			if (screen.lease) parts.push(`lease:${screen.lease}`);
 			if (screen.model) parts.push(screen.model);
 			if (screen.goal) parts.push(`goal:${screen.goal.status}`);
-			if (screen.lastActivity) parts.push(`last: ${screen.lastActivity}`);
+			if (screen.violations?.length) parts.push(`violations:${screen.violations.join(",")}`);
+			if (screen.lastSummary) parts.push(`last:${screen.lastSummary}`);
+			else if (screen.lastActivity) parts.push(`last: ${screen.lastActivity}`);
 			return parts.join(" · ");
 		});
 		if (lines.length === 0) {
@@ -472,5 +500,5 @@ export function createVibeTools(session: ToolSession): Tool[] {
 }
 
 export function createTeamTools(session: ToolSession): Tool[] {
-	return createWorkerControlTools(session);
+	return [...createWorkerControlTools(session), new TeamConfigTool(session)];
 }

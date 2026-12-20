@@ -175,10 +175,14 @@ pub enum Sessions {
 	/// job), so an interactive shell with `MONITOR` set runs every job in
 	/// its own group while its other externals stay in the shell's.
 	Inherit,
-	/// A hosted shell's externals share a hidden console instead of the
-	/// visible terminal. On Windows this is `CREATE_NO_WINDOW` per external;
-	/// on Unix it has `Inherit`'s session layout.
-	InheritHidden,
+	/// Hosted backend layout: the host has no visible terminal to share.
+	/// On Unix every external leads a new session (`setsid`, like `Detach`)
+	/// so it never joins the serve process's controlling terminal or process
+	/// group. On Windows every external runs in its own hidden console
+	/// (`CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP` and `SW_HIDE`) inside
+	/// the job, never on the host's shared console. An owned job uses a
+	/// hidden console rather than a per-command pseudoconsole.
+	Hosted,
 }
 
 /// A process still alive in a group, session or job the spawner created.

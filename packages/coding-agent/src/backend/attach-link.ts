@@ -245,7 +245,7 @@ export class BackendAttachLink {
 		this.#ctx = ctx;
 		this.#target = target;
 		this.#backendIdentity = target.backend.identity;
-		this.client = new BackendClient(target.backend.baseUrl, attachClientFetch);
+		this.client = new BackendClient(target.backend.baseUrl, attachClientFetch, { enableDevPlugins: true });
 		this.#replicaDir = options.replicaDir ?? path.join(getConfigRootDir(), "backend");
 		this.#replicaDirExplicit = options.replicaDir !== undefined;
 		this.#recoverHost = options.recoverHost;
@@ -1013,7 +1013,7 @@ export class BackendAttachLink {
 		};
 		const replicaPath = path.join(replicaDir, `${this.#sessionId}-${header.id}.jsonl`);
 		const storage = new FileSessionStorage();
-		const lease = storage.claimSession(header.id, replicaPath);
+		const lease = storage.claimSession(header.id, replicaPath, { failClosed: true });
 		if (!lease) {
 			throw new Error("Backend attach replica is owned by another client; detach it before re-attaching");
 		}

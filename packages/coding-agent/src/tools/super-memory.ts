@@ -18,7 +18,9 @@ import { prompt, withFileLock } from "@linxiraos/pi-utils";
 import { cfgMemoryBackend } from "../memory-backend/settings";
 import { tasteLockPath } from "../taste/paths";
 import { appendTasteCandidate } from "../taste/queue";
-import { resolveTasteScopes, type TasteScopeKey } from "../taste/scope";
+import { resolveTasteScopes, type TasteScopeContext, type TasteScopeKey } from "../taste/scope";
+import { tasteWriteScope } from "../taste/consolidate";
+import { memoryScopeBindingForOperation } from "../memory-backend/scopes";
 import { cfgTasteEnabled } from "../taste/settings";
 import {
 	readTasteScope,
@@ -97,12 +99,24 @@ export class SuperMemoryTool implements AgentTool<typeof schema> {
 		}
 	}
 
-	/** Scopes this session may read, most specific first. */
+	#scopeContext(): TasteScopeContext {
+		const manager = this.session.sessionManager;
+		const binding = memoryScopeBindingForOperation(manager ? { session: { sessionManager: manager } } : undefined);
+		return {
+			cwd: this.session.cwd,
+			agentId: this.session.getAgentId?.() ?? undefined,
+			memoryScopes: binding,
+		};
+	}
+
+	/** Scopes this session may read: persona then current conversation, then broader stores. */
 	#scopes(): TasteScopeKey[] {
-		return resolveTasteScopes(
-			{ cwd: this.session.cwd, agentId: this.session.getAgentId?.() ?? undefined },
-			this.session.settings,
-		);
+		return resolveTasteScopes(this.#scopeContext(), this.session.settings);
+	}
+
+	/** Ordinary writes target the current conversation, never the persona scope. */
+	#writeScope(): TasteScopeKey {
+		return tasteWriteScope(this.#scopeContext(), this.session.settings);
 	}
 
 	#agentDir(): string {
@@ -125,7 +139,7 @@ export class SuperMemoryTool implements AgentTool<typeof schema> {
 				"super_memory record rejected: evidenceText must be a verbatim substring of the user's latest message",
 			);
 		}
-		const scope = this.#scopes()[0] ?? { domain: "global", segments: [] };
+		const scope = this.#writeScope();
 		await appendTasteCandidate(this.#agentDir(), scope, {
 			v: 1,
 			ts: Date.now(),
@@ -169,7 +183,7 @@ export class SuperMemoryTool implements AgentTool<typeof schema> {
 		if (!topic || (keep !== "prefer" && keep !== "avoid")) {
 			throw new Error("super_memory resolve needs topicKey and keep=prefer|avoid");
 		}
-		const scope = this.#scopes()[0] ?? { domain: "global", segments: [] };
+		const scope = this.#writeScope();
 		let resolved = 0;
 		await this.#mutate(scope, async entries => {
 			const kept = entries.find(entry => entry.topicKey === topic && entry.polarity === keep);
@@ -190,7 +204,7 @@ export class SuperMemoryTool implements AgentTool<typeof schema> {
 		const statement = params.statement?.trim();
 		const topic = params.topicKey?.trim() ?? (statement ? topicKey(statement) : undefined);
 		if (!topic) throw new Error("super_memory forget needs a statement or topicKey");
-		const scope = this.#scopes()[0] ?? { domain: "global", segments: [] };
+		const scope = this.#writeScope();
 		let forgotten = 0;
 		await this.#mutate(scope, async (entries, state) => {
 			const retired = entries.filter(entry => entry.topicKey === topic);

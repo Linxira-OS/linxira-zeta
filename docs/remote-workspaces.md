@@ -1,6 +1,6 @@
 # Remote Workspaces & IM Relay
 
-When IM channels are enabled (`zetacode serve`, desktop app, or `--channels`), the
+When IM channels are enabled in `zetacode serve` (`--channels` or an enabled instance in `web.yml`), the
 **coordinator** session of the default workspace receives every inbound chat
 message. From an ordinary IM chat (WeChat / Feishu / Telegram — plain text
 only) you drive Zeta with the `!` command grammar below.
@@ -142,9 +142,12 @@ sender. `confirm` is required: `!workspace use` alone writes nothing.
 Workspace/model listings use `{n}` numbers and `[name]` labels; bot sessions
 use the stable `NN-00001` selector from `!session list`. Pass them back verbatim
 (e.g. `!session use 01-00002`, `!model {1-1}`, `!workspace use {2}`).
-`!session use` changes only the command's instance/chat/thread/sender; a
-conversation explicitly shared by other entrances keeps those siblings intact.
-The success reply names the session and its short selector, never its raw id.
+`!session use`, `!model`, `!status` and `im_control` `use_session` all resolve
+with the command's full instance/chat/thread/sender scope, so sibling threads
+of one chat stay isolated. `!session use` changes only the command's
+instance/chat/thread/sender; a conversation explicitly shared by other
+entrances keeps those siblings intact. The success reply names the session and
+its short selector, never its raw id.
 
 ## Natural-language control
 
@@ -159,10 +162,10 @@ task messages are never treated as control intents.
 ## Models (`!model`)
 
 `!model` prints available models grouped by provider with stable numbering
-(`{p-m}`); `!model {1-1}` switches this chat's target session (bot session, or
-the relay) to that model. Provider and model ids render as `[provider]` /
-`[model]`. Numbering is alphabetical and can shift after the model registry
-refreshes — always check the latest `!model` output.
+(`{p-m}`); `!model {1-1}` switches this chat/thread/sender's target session
+(bot session, or the relay) to that model. Provider and model ids render as
+`[provider]` / `[model]`. Numbering is alphabetical and can shift after the
+model registry refreshes — always check the latest `!model` output.
 
 ## Default-space sessions
 
@@ -227,19 +230,26 @@ is injected as a `[Language: zh-CN]` / `[Language: en]` prefix on the message.
   refused, while the relay coordinator keeps its documented cross-repo role.
 - `channel_send { text, to?, instance?, channel? }` — the coordinator pushes a
   message to you; `instance`/`to`/`channel` default to the current turn's
-  origin and can target another bot/platform explicitly. Outbound targets are
-  checked against `channels.instances[].allow.peers`: an agent cannot message a
-  peer the operator never authorized.
+  origin and can target another bot/platform explicitly. Outbound targets must
+  be bound to the instance (`remote.imBindings`) or allowed by the instance
+  allowlist (`allow.peers`, or `allow.mode: "all"`). The gateway
+  `POST /api/channels/send` route enforces the same bound/allowed policy and
+  requires a write-scoped credential plus the central 2FA write gate; an
+  operator/loopback caller gets no arbitrary-peer bypass.
 
 ## Plan approval (`!plan`)
 
 `!plan <task>` starts plan mode on the chat's target session (a bot session if
 one is active, else the relay coordinator). The finished plan is delivered as
 an image (text fallback) with instructions `回复 1 执行 / 2 压缩后执行 / 3 新会话
-执行 / 4 取消`. A 1-4 reply approves against **the session that produced the
-plan**, with a 30-minute expiry. Any attached surface (the deferred Web UI
-once it ships, or a companion client) can show the same plan; approving there
-uses the same `plan_approve` path.
+执行 / 4 取消`. A 1-4 reply is accepted only from the exact
+instance+chat+thread+sender that received the plan; a reply from another
+sender or sibling thread is ignored as an approval and routed as a normal
+message. Approval applies to **the session that produced the plan**, expires
+after 30 minutes, and is dropped by a cancel (4), a binding/route change, or a
+runtime restart. Any attached surface (the deferred Web UI once it ships, or a
+companion client) can show the same plan; approving there uses the same
+`plan_approve` path.
 
 ## Persistence
 

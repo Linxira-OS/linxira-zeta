@@ -1303,4 +1303,144 @@ describe("AgentLifecycleManager", () => {
 		expect(registry.get("Next-Owner")).toMatchObject({ status: "idle", session: revived.session });
 		expect(revived.disposeCalls()).toBe(0);
 	});
+
+	it("releaseTree terminalizes running and parked descendants exactly once", async () => {
+		using tempDir = TempDir.createSync("@omp-lifecycle-release-tree-");
+		const dir = tempDir.path();
+		const files = {
+			parent: path.join(dir, "TreeParent.jsonl"),
+			child: path.join(dir, "TreeChild.jsonl"),
+			grand: path.join(dir, "TreeGrand.jsonl"),
+			sibling: path.join(dir, "TreeSibling.jsonl"),
+		};
+		for (const file of Object.values(files)) await Bun.write(file, "");
+		const parentSession = makeSessionStub();
+		const childSession = makeSessionStub();
+		const siblingSession = makeSessionStub();
+		const parent = registry.register({
+			id: "TreeParent",
+			displayName: "TreeParent",
+			kind: "sub",
+			session: parentSession.session,
+			sessionFile: files.parent,
+			status: "running",
+		});
+		registry.register({
+			id: "TreeChild",
+			displayName: "TreeChild",
+			kind: "sub",
+			parentId: "TreeParent",
+			session: childSession.session,
+			sessionFile: files.child,
+			status: "running",
+		});
+		registry.register({
+			id: "TreeGrand",
+			displayName: "TreeGrand",
+			kind: "sub",
+			parentId: "TreeChild",
+			session: null,
+			sessionFile: files.grand,
+			status: "parked",
+		});
+		const sibling = registry.register({
+			id: "TreeSibling",
+			displayName: "TreeSibling",
+			kind: "sub",
+			parentId: "Main",
+			session: siblingSession.session,
+			sessionFile: files.sibling,
+			status: "running",
+		});
+		const onRelease = vi.fn(async () => {});
+		lifecycle.adopt("TreeParent", { idleTtlMs: 0, onRelease }, parent);
+
+		const abortedEvents: string[] = [];
+		const unsubscribe = registry.onChange(event => {
+			if (event.type === "status_changed" && event.ref.status === "aborted") abortedEvents.push(event.ref.id);
+		});
+		try {
+			// Concurrent kills of the same subtree share one teardown per ref.
+			const [a, b] = await Promise.all([
+				lifecycle.releaseTree("TreeParent", { tombstone: true }),
+				lifecycle.releaseTree("TreeParent", { tombstone: true }),
+			]);
+			expect(a).toBe(true);
+			expect(b).toBe(true);
+
+			expect(parentSession.disposeCalls()).toBe(1);
+			expect(childSession.disposeCalls()).toBe(1);
+			expect(siblingSession.disposeCalls()).toBe(0);
+			expect(onRelease).toHaveBeenCalledTimes(1);
+			for (const id of ["TreeParent", "TreeChild", "TreeGrand"]) {
+				expect(registry.get(id)).toMatchObject({ status: "aborted", session: null });
+			}
+			expect(registry.get("TreeSibling")).toMatchObject({ status: "running", session: sibling.session });
+			expect(abortedEvents.sort()).toEqual(["TreeChild", "TreeGrand", "TreeParent"]);
+			for (const key of ["parent", "child", "grand"] as const) {
+				expect(await Bun.file(`${files[key]}.tombstone`).exists()).toBe(true);
+			}
+			expect(await Bun.file(`${files.sibling}.tombstone`).exists()).toBe(false);
+
+			// A later repeated kill (e.g. the executor's own finalize) is a no-op.
+			abortedEvents.length = 0;
+			expect(await lifecycle.releaseTree("TreeParent", { tombstone: true })).toBe(true);
+			expect(await lifecycle.releaseTree("TreeChild", { tombstone: true })).toBe(true);
+			expect(abortedEvents).toEqual([]);
+			expect(parentSession.disposeCalls()).toBe(1);
+			expect(childSession.disposeCalls()).toBe(1);
+			expect(onRelease).toHaveBeenCalledTimes(1);
+		} finally {
+			unsubscribe();
+		}
+	});
+
+	it("releaseTree kills a parked parent's running and parked descendants", async () => {
+		using tempDir = TempDir.createSync("@omp-lifecycle-release-tree-parked-");
+		const dir = tempDir.path();
+		const files = {
+			parent: path.join(dir, "ParkedParent.jsonl"),
+			running: path.join(dir, "RunningChild.jsonl"),
+			parked: path.join(dir, "ParkedGrand.jsonl"),
+		};
+		for (const file of Object.values(files)) await Bun.write(file, "");
+		registry.register({
+			id: "ParkedParent",
+			displayName: "ParkedParent",
+			kind: "sub",
+			parentId: "Main",
+			session: null,
+			sessionFile: files.parent,
+			status: "parked",
+		});
+		const runningSession = makeSessionStub();
+		registry.register({
+			id: "RunningChild",
+			displayName: "RunningChild",
+			kind: "sub",
+			parentId: "ParkedParent",
+			session: runningSession.session,
+			sessionFile: files.running,
+			status: "running",
+		});
+		registry.register({
+			id: "ParkedGrand",
+			displayName: "ParkedGrand",
+			kind: "sub",
+			parentId: "RunningChild",
+			session: null,
+			sessionFile: files.parked,
+			status: "parked",
+		});
+
+		await lifecycle.releaseTree("ParkedParent", { tombstone: true });
+
+		expect(runningSession.disposeCalls()).toBe(1);
+		for (const id of ["ParkedParent", "RunningChild", "ParkedGrand"]) {
+			expect(registry.get(id)).toMatchObject({ status: "aborted", session: null });
+		}
+		for (const file of Object.values(files)) {
+			expect(await Bun.file(`${file}.tombstone`).exists()).toBe(true);
+		}
+	});
 });

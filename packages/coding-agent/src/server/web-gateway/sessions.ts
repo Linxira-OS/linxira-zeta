@@ -21,20 +21,26 @@ import { parseModelString } from "../../config/model-selector";
 import { type BotSessionEntry, WebConfig } from "../../config/web-config";
 import { exportFromFile } from "../../export/html";
 import type { SessionEntry as RuntimeSessionEntry } from "../../session/session-entries";
-import { collapseSessionContinuations, listAllSessions as listRuntimeSessions } from "../../session/session-listing";
+import {
+	collapseSessionContinuations,
+	isEmptySession,
+	listAllSessions as listRuntimeSessions,
+} from "../../session/session-listing";
 import { isAttachReplicaPath } from "../../session/attach-replica-path";
 import { normalizeImMessageMetadata, normalizeImSwitchControlMetadata } from "../../session/session-im";
 import { normalizeSessionClient } from "../../session/session-client";
 import { parseSessionContent } from "../../session/session-loader";
+import { readSessionHeaderIdentitySync } from "../../session/session-header-id";
 import { SessionManager } from "../../session/session-manager";
 import { BLOB_EXTERNALIZE_THRESHOLD } from "../../session/session-persistence";
 import { deleteSessionFiles } from "../../session/session-delete";
 import { FileSessionStorage } from "../../session/session-storage";
 import { serializeTitleSlot } from "../../session/session-title-slot";
-import { getRpcSession } from "./agents";
+import { getRpcSession, type AgentSessionWrapper } from "./agents";
 import { invalidateProjectCache, type ProjectInfo, resolveProject } from "./projects";
 import { getRunningSessionIds, notifyBotSessionDeleted, removeRunningSession } from "./running-sessions";
 import { withSessionArtifactMutation } from "./artifact-mutations";
+import { beginSessionDeletion, isSessionDeleted, isSessionTombstoned } from "./session-tombstones";
 import type {
 	AgentMessage,
 	CompactionEntry,
@@ -111,6 +117,8 @@ export function invalidateSessionListCache(): void {
 }
 
 export function cacheSessionPath(sessionId: string, filePath: string): void {
+	// A tombstoned session/path must never be re-cached by an in-flight listing.
+	if (isSessionDeleted(sessionId) || isSessionDeleted(undefined, filePath)) return;
 	const normalized = path.normalize(filePath);
 	const key = sessionPathKey(normalized);
 	const previousPath = pathCache.get(sessionId);
@@ -128,32 +136,112 @@ export function cacheSessionPath(sessionId: string, filePath: string): void {
 	) {
 		pathCache.delete(previousSessionId);
 	}
+	aliasPathCache.delete(sessionId);
 	pathCache.set(sessionId, normalized);
 	pathToIdCache.set(key, sessionId);
 }
 
-function invalidateSessionPathCache(sessionId: string): void {
-	const filePath = pathCache.get(sessionId);
+export function invalidateSessionPathCache(sessionId: string): void {
+	const filePath = pathCache.get(sessionId) ?? aliasPathCache.get(sessionId);
 	pathCache.delete(sessionId);
+	aliasPathCache.delete(sessionId);
 	const key = filePath ? sessionPathKey(filePath) : undefined;
 	if (key && pathToIdCache.get(key) === sessionId) {
 		pathToIdCache.delete(key);
 	}
+	if (filePath) invalidateSessionResponseCache(filePath);
+}
+
+/**
+ * Drop every id/alias mapping that points at `filePath` (used when transcript
+ * deletion removes the file and its canonical/segment identities together).
+ */
+export function invalidateSessionPathCacheForFile(filePath: string): void {
+	const key = sessionPathKey(filePath);
+	for (const [id, cachedPath] of pathCache) {
+		if (sessionPathKey(cachedPath) === key) pathCache.delete(id);
+	}
+	for (const [alias, cachedPath] of aliasPathCache) {
+		if (sessionPathKey(cachedPath) === key) aliasPathCache.delete(alias);
+	}
+	pathToIdCache.delete(key);
+	invalidateSessionResponseCache(filePath);
 }
 
 export async function resolveSessionPath(sessionId: string): Promise<string | null> {
+	if (isSessionDeleted(sessionId)) return null;
 	const cached = pathCache.get(sessionId) ?? aliasPathCache.get(sessionId);
-	if (cached) return cached;
+	if (cached) return isSessionDeleted(undefined, cached) ? null : cached;
 	await listAllSessionsWeb();
-	return pathCache.get(sessionId) ?? aliasPathCache.get(sessionId) ?? null;
+	const found = pathCache.get(sessionId) ?? aliasPathCache.get(sessionId) ?? null;
+	if (found && isSessionDeleted(undefined, found)) return null;
+	return found;
 }
 
 export async function resolveSessionIdByPath(filePath: string): Promise<string | undefined> {
+	if (isSessionDeleted(undefined, filePath)) return undefined;
 	const key = sessionPathKey(filePath);
 	const cached = pathToIdCache.get(key);
 	if (cached) return cached;
 	await listAllSessionsWeb();
 	return pathToIdCache.get(key);
+}
+
+export interface GatewaySessionTarget {
+	readonly filePath: string;
+	readonly canonicalSessionId: string;
+	/** Known ids for this conversation: requested id, canonical id, cached aliases. */
+	readonly ids: string[];
+}
+
+/**
+ * Resolve a request id (canonical or historical segment alias) to its file,
+ * canonical conversation id, and every identity currently cached for it.
+ */
+export async function resolveGatewaySessionTarget(sessionId: string): Promise<GatewaySessionTarget | null> {
+	const filePath = await resolveSessionPath(sessionId);
+	if (!filePath) return null;
+	const canonicalSessionId = (await resolveSessionIdByPath(filePath)) ?? sessionId;
+	const ids = new Set<string>([sessionId, canonicalSessionId]);
+	const key = sessionPathKey(filePath);
+	for (const [id, cachedPath] of pathCache) {
+		if (sessionPathKey(cachedPath) === key) ids.add(id);
+	}
+	for (const [alias, cachedPath] of aliasPathCache) {
+		if (sessionPathKey(cachedPath) === key) ids.add(alias);
+	}
+	return { filePath, canonicalSessionId, ids: [...ids] };
+}
+
+/**
+ * Full alias set for a conversation, including the listing's historical
+ * segment ids. Used by deletion so running/active/metadata cleanup covers all
+ * identities of the removed transcript.
+ */
+export async function resolveSessionAliases(
+	sessionId: string,
+	filePath: string,
+	canonicalSessionId: string,
+): Promise<Set<string>> {
+	const ids = new Set<string>([sessionId, canonicalSessionId]);
+	const key = sessionPathKey(filePath);
+	for (const [id, cachedPath] of pathCache) {
+		if (sessionPathKey(cachedPath) === key) ids.add(id);
+	}
+	for (const [alias, cachedPath] of aliasPathCache) {
+		if (sessionPathKey(cachedPath) === key) ids.add(alias);
+	}
+	try {
+		for (const info of await listAllSessionsWeb()) {
+			if (info.id === canonicalSessionId || sessionPathKey(info.path) === key) {
+				ids.add(info.id);
+				for (const alias of info.aliases ?? []) ids.add(alias);
+			}
+		}
+	} catch (error) {
+		logger.warn("web-gateway: session alias lookup failed", { sessionId, error: String(error) });
+	}
+	return ids;
 }
 
 // ---------------------------------------------------------------------------
@@ -212,7 +300,9 @@ async function loadAllSessions(): Promise<SessionInfo[]> {
 		pathToId.set(sessionPathKey(s.path), s.id);
 		// A historical segment id resolves to the conversation's current file.
 		for (const alias of s.aliases ?? []) {
-			if (alias !== s.id) aliasPathCache.set(alias, s.path);
+			if (alias !== s.id && !isSessionDeleted(alias) && !isSessionDeleted(undefined, s.path)) {
+				aliasPathCache.set(alias, s.path);
+			}
 		}
 	}
 
@@ -256,6 +346,7 @@ async function loadAllSessions(): Promise<SessionInfo[]> {
 			path: s.path,
 			id: s.id,
 			...(s.aliases && s.aliases.length > 0 ? { aliases: s.aliases } : {}),
+			empty: isEmptySession(s),
 			cwd: s.cwd,
 			name: s.title,
 			created: s.created instanceof Date ? s.created.toISOString() : String(s.created),
@@ -614,8 +705,42 @@ export function buildWebSessionContext(
 // Session manager helpers
 // ---------------------------------------------------------------------------
 
+function isMissingSessionFilePathError(error: unknown): boolean {
+	const code = (error as { code?: unknown } | null)?.code;
+	return code === "ENOENT" || code === "ENOTDIR";
+}
+
+/** Missing/unusable transcript read as 404 instead of minting a header-only file. */
+function isSessionUnavailableError(error: unknown): boolean {
+	if (isMissingSessionFilePathError(error)) return true;
+	const message = (error as { message?: unknown } | null)?.message;
+	return (
+		typeof message === "string" &&
+		(message.includes("holds no entries") || message.includes("header is missing or malformed"))
+	);
+}
+
 async function openSessionManager(filePath: string): Promise<SessionManager> {
-	return SessionManager.open(filePath, undefined, undefined, { suppressBreadcrumb: true });
+	// Read paths are fail-closed: a missing/old deleted path must 404, never
+	// materialize a header-only JSONL as a side effect of opening it.
+	return SessionManager.open(filePath, undefined, undefined, {
+		suppressBreadcrumb: true,
+		throwIfMissing: true,
+	});
+}
+
+async function openReadableSessionManager(filePath: string): Promise<SessionManager | null> {
+	try {
+		return await openSessionManager(filePath);
+	} catch (error) {
+		if (isSessionUnavailableError(error)) return null;
+		throw error;
+	}
+}
+
+function forgetMissingSessionPath(sessionId: string, filePath: string): void {
+	invalidateSessionPathCache(sessionId);
+	invalidateSessionPathCacheForFile(filePath);
 }
 
 /**
@@ -628,7 +753,95 @@ async function openSessionManager(filePath: string): Promise<SessionManager> {
  */
 function liveSessionManager(sessionId: string): SessionManager | undefined {
 	const wrapper = getRpcSession(sessionId);
-	return wrapper?.isAlive() ? wrapper.getSession().sessionManager : undefined;
+	if (!wrapper?.isAlive()) return undefined;
+	try {
+		return wrapper.getSession().sessionManager;
+	} catch {
+		// Test doubles registered in `sessions` may only implement the wrapper
+		// surface their route needs; absence of a manager is not an error.
+		return undefined;
+	}
+}
+
+function liveSessionManagerForIds(ids: readonly string[]): SessionManager | undefined {
+	for (const id of ids) {
+		const manager = liveSessionManager(id);
+		if (manager) return manager;
+	}
+	return undefined;
+}
+
+interface GatewayMutationClaim {
+	release: () => void;
+	readonly segmentId: string;
+	readonly filePath: string;
+}
+
+type GatewayMutationClaimResult = { ok: true; claim: GatewayMutationClaim } | { ok: false; response: Response };
+
+/**
+ * Claim ownership of an on-disk session before a gateway mutation. The header
+ * id (segment id) is verified first because the lease is keyed on it; the
+ * claim itself re-checks the header and fails closed on lock/probe errors, so
+ * an externally-owned file returns 409 instead of letting a manager open or
+ * rewrite it into a sibling (`open-elsewhere`).
+ */
+export function claimSessionFileForMutation(filePath: string): GatewayMutationClaimResult {
+	const identity = readSessionHeaderIdentitySync(filePath);
+	if (!identity) {
+		return { ok: false, response: json({ error: "Session not found" }, 404) };
+	}
+	const release = new FileSessionStorage().claimSession(identity.id, filePath, { failClosed: true });
+	if (!release) {
+		return {
+			ok: false,
+			response: json(
+				{
+					code: "session-owned-elsewhere",
+					error: `Session ${identity.id} is owned by another live Zeta process or its ownership lease is unavailable; refusing to modify it.`,
+				},
+				409,
+			),
+		};
+	}
+	const confirmed = readSessionHeaderIdentitySync(filePath);
+	if (!confirmed || confirmed.id !== identity.id) {
+		release();
+		return {
+			ok: false,
+			response: json(
+				{
+					code: "session-owned-elsewhere",
+					error: "Session identity changed while claiming it; refusing to modify it.",
+				},
+				409,
+			),
+		};
+	}
+	return { ok: true, claim: { release, segmentId: identity.id, filePath } };
+}
+
+/** Claim the live manager's current segment (its file may not be materialized yet). */
+function claimLiveSessionManagerForMutation(manager: SessionManager): GatewayMutationClaimResult {
+	const filePath = manager.getSessionFile() ?? "";
+	const segmentId = manager.getSegmentId();
+	if (!filePath) {
+		return { ok: true, claim: { release: () => {}, segmentId, filePath } };
+	}
+	const release = new FileSessionStorage().claimSession(segmentId, filePath, { failClosed: true });
+	if (!release) {
+		return {
+			ok: false,
+			response: json(
+				{
+					code: "session-owned-elsewhere",
+					error: `Session ${segmentId} is owned by another live Zeta process or its ownership lease is unavailable; refusing to modify it.`,
+				},
+				409,
+			),
+		};
+	}
+	return { ok: true, claim: { release, segmentId, filePath } };
 }
 
 /** Read the session header without opening the manager (no lock). */
@@ -828,15 +1041,16 @@ function cachedJson(body: string): Response {
 
 export async function handleGetSession(req: Request, sessionId: string): Promise<Response> {
 	try {
-		const filePath = await resolveSessionPath(sessionId);
-		if (!filePath) {
-			return json({ error: "Session not found" }, 404);
-		}
+		if (isSessionDeleted(sessionId)) return json({ error: "Session not found" }, 404);
 		// A request may name any historical segment id; the response and the
 		// live-registry lookup always use the canonical conversation id.
-		const canonicalSessionId = (await resolveSessionIdByPath(filePath)) ?? sessionId;
+		const target = await resolveGatewaySessionTarget(sessionId);
+		if (!target || isSessionTombstoned(target.ids, target.filePath)) {
+			return json({ error: "Session not found" }, 404);
+		}
+		const { filePath, canonicalSessionId } = target;
 
-		const live = liveSessionManager(canonicalSessionId);
+		const live = liveSessionManagerForIds([canonicalSessionId, sessionId, ...target.ids]);
 		const url = new URL(req.url);
 		const searchParams = url.searchParams;
 		const deferThinking = searchParams.has("deferThinking");
@@ -855,7 +1069,11 @@ export async function handleGetSession(req: Request, sessionId: string): Promise
 			if (cached !== undefined) return cachedJson(cached);
 		}
 
-		const sm = live ?? (await openSessionManager(filePath));
+		const sm = live ?? (await openReadableSessionManager(filePath));
+		if (!sm) {
+			forgetMissingSessionPath(sessionId, filePath);
+			return json({ error: "Session not found" }, 404);
+		}
 		const entries = sm.getEntries();
 		const leafId = sm.getLeafId();
 
@@ -994,14 +1212,67 @@ export async function handleRenameSession(req: Request, sessionId: string): Prom
 		if (typeof name !== "string") {
 			return json({ error: "name is required" }, 400);
 		}
-		const filePath = await resolveSessionPath(sessionId);
-		if (!filePath) {
+		if (isSessionDeleted(sessionId)) return json({ error: "Session not found" }, 404);
+		const target = await resolveGatewaySessionTarget(sessionId);
+		if (!target || isSessionTombstoned(target.ids, target.filePath)) {
 			return json({ error: "Session not found" }, 404);
 		}
-		const sm = liveSessionManager(sessionId) ?? (await openSessionManager(filePath));
-		await sm.setSessionName(name.trim(), "user");
-		invalidateSessionListCache();
-		return json({ ok: true });
+		const live = liveSessionManagerForIds([target.canonicalSessionId, sessionId, ...target.ids]);
+		if (live) {
+			const claimed = claimLiveSessionManagerForMutation(live);
+			if (!claimed.ok) return claimed.response;
+			try {
+				await live.setSessionName(name.trim(), "user");
+			} finally {
+				claimed.claim.release();
+			}
+			invalidateSessionListCache();
+			return json({ ok: true });
+		}
+
+		// Claim before opening the read manager: without the lease a manager
+		// opened for rename silently moves the session to an `open-elsewhere`
+		// sibling when another process owns the file. Refuse with 409 instead.
+		const claimed = claimSessionFileForMutation(target.filePath);
+		if (!claimed.ok) {
+			if (claimed.response.status === 404) forgetMissingSessionPath(sessionId, target.filePath);
+			return claimed.response;
+		}
+		let sm: SessionManager | null | undefined;
+		try {
+			sm = await openReadableSessionManager(target.filePath);
+			if (!sm) {
+				forgetMissingSessionPath(sessionId, target.filePath);
+				return json({ error: "Session not found" }, 404);
+			}
+			if (sm.getSegmentId() !== claimed.claim.segmentId) {
+				return json(
+					{
+						code: "session-owned-elsewhere",
+						error: "Session identity changed while renaming it; refusing to write a sibling.",
+					},
+					409,
+				);
+			}
+			await sm.setSessionName(name.trim(), "user");
+			if (path.resolve(sm.getSessionFile() ?? "") !== path.resolve(target.filePath)) {
+				return json(
+					{
+						code: "session-owned-elsewhere",
+						error: "Session moved off its file while renaming it; refusing the silent fork.",
+					},
+					409,
+				);
+			}
+			invalidateSessionListCache();
+			return json({ ok: true });
+		} finally {
+			try {
+				await sm?.close();
+			} finally {
+				claimed.claim.release();
+			}
+		}
 	} catch (error) {
 		logger.error("web-gateway: rename session failed", { sessionId, error: String(error) });
 		return json({ error: String(error) }, 500);
@@ -1010,93 +1281,128 @@ export async function handleRenameSession(req: Request, sessionId: string): Prom
 
 export async function handleDeleteSession(sessionId: string): Promise<Response> {
 	try {
-		const filePath = await resolveSessionPath(sessionId);
-		if (!filePath) {
+		if (isSessionDeleted(sessionId)) return json({ error: "Session not found" }, 404);
+		const target = await resolveGatewaySessionTarget(sessionId);
+		if (!target) return json({ error: "Session not found" }, 404);
+		const { filePath, canonicalSessionId } = target;
+		if (isSessionTombstoned([sessionId, canonicalSessionId, ...target.ids], filePath)) {
 			return json({ error: "Session not found" }, 404);
 		}
-		if (new FileSessionStorage().isSessionOwnedElsewhere(filePath)) {
-			return json(
-				{
-					code: "session-owned-elsewhere",
-					error: `Session ${sessionId} is owned by another live Zeta process; close it there before deleting.`,
-				},
-				409,
-			);
-		}
 
-		const sessionCwd = readSessionHeader(filePath)?.cwd;
-
-		// Default-space bot sessions are registry-managed: the relay transcript is
-		// undeletable, and deleting/archiving a bot/draft session must drop its
-		// registry entry + chat pointers so `!session` and the sidebar stay
-		// consistent.
-		const webConfig = await WebConfig.load();
-		const disposed = await disposeSessionRegistryEntry(webConfig, filePath);
-		if (disposed === "relay-protected") {
-			// `code` lets API clients localize; the message keeps the legacy copy.
-			return json({ error: "relay 会话不可删除", code: "relay-protected" }, 400);
-		}
-
-		// Read only the bounded header before deleting.
-		const parentSessionPath = readSessionHeader(filePath)?.parentSession;
-
-		// Re-attach all direct children to this session's parent (cascade re-parent)
-		const targetPathKey = sessionPathKey(filePath);
-		const dir = path.dirname(filePath);
+		// Tombstone the known ids/path before the first await so concurrent
+		// commands/events/opens fail closed throughout the async teardown.
+		const tombstone = beginSessionDeletion([sessionId, canonicalSessionId, ...target.ids], filePath);
+		let ids = new Set<string>([sessionId, canonicalSessionId, ...target.ids]);
+		let claimRelease: (() => void) | undefined;
 		try {
-			const files = fs
-				.readdirSync(dir)
-				.filter(file => file.endsWith(".jsonl") && sessionPathKey(path.join(dir, file)) !== targetPathKey);
-			for (const file of files) {
-				const childPath = path.join(dir, file);
-				try {
-					const content = fs.readFileSync(childPath, "utf8");
-					const parsed = parseSessionContent(content);
-					const sessionIdx = parsed.entries.findIndex(e => e.type === "session");
-					if (sessionIdx < 0) continue;
-					const header = parsed.entries[sessionIdx] as { parentSession?: string };
-					if (header.parentSession && sessionPathKey(header.parentSession) === targetPathKey) {
-						header.parentSession = parentSessionPath;
-						const body = `${parsed.entries.map(entry => JSON.stringify(entry)).join("\n")}\n`;
-						const nextContent = parsed.titleSlot ? `${serializeTitleSlot(parsed.titleSlot)}${body}` : body;
-						fs.writeFileSync(childPath, nextContent, "utf8");
-					}
-				} catch {
-					// skip malformed
-				}
+			ids = await resolveSessionAliases(sessionId, filePath, canonicalSessionId);
+			tombstone.add(ids, filePath);
+			const liveManager = liveSessionManagerForIds([canonicalSessionId, sessionId, ...target.ids]);
+			const identity = readSessionHeaderIdentitySync(filePath);
+			const segmentId = identity?.id ?? liveManager?.getSegmentId();
+			if (!segmentId) {
+				tombstone.abort();
+				return json({ error: "Session not found" }, 404);
 			}
-		} catch {
-			// skip if dir unreadable
-		}
+			const claim = new FileSessionStorage().claimSession(segmentId, filePath, { failClosed: true });
+			if (!claim) {
+				tombstone.abort();
+				return json(
+					{
+						code: "session-owned-elsewhere",
+						error: `Session ${sessionId} is owned by another live Zeta process or its ownership lease is unavailable; close it there before deleting.`,
+					},
+					409,
+				);
+			}
+			claimRelease = claim;
 
-		const wrapper = getRpcSession(sessionId);
-		if (wrapper !== undefined) {
-			const session = wrapper.getSession();
-			// Cancel native work before moving its transcript. Closing the sealed
-			// writer fences late events; unrelated memory/provider teardown may finish
-			// asynchronously without recreating the deleted file or holding the receipt.
-			session.beginDispose();
-			wrapper.destroy();
-			void session.dispose().catch(error => {
-				logger.warn("web-gateway: deleted session teardown failed", { sessionId, error: String(error) });
+			const sessionCwd = readSessionHeader(filePath)?.cwd;
+
+			// Default-space bot sessions are registry-managed: the relay transcript is
+			// undeletable, and deleting/archiving a bot/draft session must drop its
+			// registry entry + chat pointers so `!session` and the sidebar stay
+			// consistent.
+			const webConfig = await WebConfig.load();
+			const disposed = await disposeSessionRegistryEntry(webConfig, filePath);
+			if (disposed === "relay-protected") {
+				// `code` lets API clients localize; the message keeps the legacy copy.
+				tombstone.abort();
+				return json({ error: "relay 会话不可删除", code: "relay-protected" }, 400);
+			}
+
+			// Read only the bounded header before deleting.
+			const parentSessionPath = readSessionHeader(filePath)?.parentSession;
+
+			// Re-attach all direct children to this session's parent (cascade re-parent)
+			const targetPathKey = sessionPathKey(filePath);
+			const dir = path.dirname(filePath);
+			try {
+				const files = fs
+					.readdirSync(dir)
+					.filter(file => file.endsWith(".jsonl") && sessionPathKey(path.join(dir, file)) !== targetPathKey);
+				for (const file of files) {
+					const childPath = path.join(dir, file);
+					try {
+						const content = fs.readFileSync(childPath, "utf8");
+						const parsed = parseSessionContent(content);
+						const sessionIdx = parsed.entries.findIndex(e => e.type === "session");
+						if (sessionIdx < 0) continue;
+						const header = parsed.entries[sessionIdx] as { parentSession?: string };
+						if (header.parentSession && sessionPathKey(header.parentSession) === targetPathKey) {
+							header.parentSession = parentSessionPath;
+							const body = `${parsed.entries.map(entry => JSON.stringify(entry)).join("\n")}\n`;
+							const nextContent = parsed.titleSlot ? `${serializeTitleSlot(parsed.titleSlot)}${body}` : body;
+							fs.writeFileSync(childPath, nextContent, "utf8");
+						}
+					} catch {
+						// skip malformed
+					}
+				}
+			} catch {
+				// skip if dir unreadable
+			}
+
+			// Resolve the live wrapper through every known identity (canonical id,
+			// requested alias, segment aliases) before tearing it down. A wrapper
+			// keyed under a historical segment id must still be disposed or its
+			// events/commands can recreate the deleted transcript.
+			const wrappers = new Set<AgentSessionWrapper>();
+			for (const id of [sessionId, canonicalSessionId, ...ids]) {
+				const wrapper = getRpcSession(id);
+				if (wrapper) wrappers.add(wrapper);
+			}
+			for (const wrapper of wrappers) {
+				await wrapper.destroy();
+			}
+			for (const id of ids) removeRunningSession(id);
+			removeRunningSession(canonicalSessionId);
+			removeRunningSession(sessionId);
+
+			// Soft-delete through the same helper the TUI picker uses: the transcript
+			// (plus artifacts and stale backups) moves to
+			// `~/.zeta/trash/sessions/<timestamp>_<id>/` so `/trash` + `/restore` can
+			// recover it until the retention sweeper expires it, and shared hide/pin
+			// metadata + history/stats rows are dropped in the same step.
+			await withSessionArtifactMutation(canonicalSessionId, async () => {
+				await deleteSessionFiles(filePath, { mode: "trash", sessionIds: [...ids] });
+				invalidateSessionPathCacheForFile(filePath);
+				for (const id of ids) invalidateSessionPathCache(id);
+				invalidateSessionPathCache(canonicalSessionId);
+				invalidateSessionPathCache(sessionId);
+				invalidateSessionListCache();
+				await maybeRemoveWorktreeAfterSessionDelete(sessionCwd);
 			});
-			session.sessionManager.seal();
-			await session.sessionManager.close();
-		}
-
-		removeRunningSession(sessionId);
-		// Soft-delete through the same helper the TUI picker uses: the transcript
-		// (plus artifacts and stale backups) moves to
-		// `~/.zeta/trash/sessions/<timestamp>_<id>/` so `/trash` + `/restore` can
-		// recover it until the retention sweeper expires it, and shared hide/pin
-		// metadata is dropped in the same step.
-		await withSessionArtifactMutation(sessionId, async () => {
-			await deleteSessionFiles(filePath, { mode: "trash" });
-			invalidateSessionPathCache(sessionId);
+			tombstone.commit();
+			return json({ ok: true });
+		} catch (error) {
+			// Failed delete: the transcript is still there, so stop rejecting its id.
+			tombstone.abort();
 			invalidateSessionListCache();
-			await maybeRemoveWorktreeAfterSessionDelete(sessionCwd);
-		});
-		return json({ ok: true });
+			throw error;
+		} finally {
+			claimRelease?.();
+		}
 	} catch (error) {
 		logger.error("web-gateway: delete session failed", { sessionId, error: String(error) });
 		return json({ error: String(error) }, 500);
@@ -1298,8 +1604,9 @@ export async function handleDeleteProject(req: Request): Promise<Response> {
 
 export async function handleSessionContext(req: Request, sessionId: string): Promise<Response> {
 	try {
+		if (isSessionDeleted(sessionId)) return json({ error: "Session not found" }, 404);
 		const filePath = await resolveSessionPath(sessionId);
-		if (!filePath) {
+		if (!filePath || isSessionDeleted(undefined, filePath)) {
 			return json({ error: "Session not found" }, 404);
 		}
 		const url = new URL(req.url);
@@ -1307,7 +1614,11 @@ export async function handleSessionContext(req: Request, sessionId: string): Pro
 		const deferThinking = url.searchParams.has("deferThinking");
 		const deferToolResultImages = url.searchParams.has("deferMedia");
 
-		const sm = await openSessionManager(filePath);
+		const sm = await openReadableSessionManager(filePath);
+		if (!sm) {
+			forgetMissingSessionPath(sessionId, filePath);
+			return json({ error: "Session not found" }, 404);
+		}
 		const context = buildWebSessionContext(
 			sm.getEntries(),
 			leafId,
@@ -1324,20 +1635,34 @@ export async function handleSessionContext(req: Request, sessionId: string): Pro
 
 export async function handleSessionState(sessionId: string): Promise<Response> {
 	try {
+		if (isSessionDeleted(sessionId)) return json({ error: "Session not found" }, 404);
 		// Live agent session: surface the full AgentState (web-ui contract:
 		// `{ running: true, state }` while the rpc session is alive).
-		const wrapper = getRpcSession(sessionId);
-		if (wrapper?.isAlive()) {
-			const state = await wrapper.send({ type: "get_state" });
-			return json({ running: true, state });
+		let wrapper = getRpcSession(sessionId);
+		if (!wrapper?.isAlive()) {
+			const target = await resolveGatewaySessionTarget(sessionId);
+			if (!target || isSessionTombstoned(target.ids, target.filePath)) {
+				return json({ error: "Session not found" }, 404);
+			}
+			for (const id of [target.canonicalSessionId, ...target.ids]) {
+				const candidate = getRpcSession(id);
+				if (candidate?.isAlive()) {
+					wrapper = candidate;
+					break;
+				}
+			}
+			if (wrapper?.isAlive()) {
+				const state = await wrapper.send({ type: "get_state" });
+				return json({ running: true, state });
+			}
+			if (!fs.existsSync(target.filePath)) {
+				forgetMissingSessionPath(sessionId, target.filePath);
+				return json({ error: "Session not found" }, 404);
+			}
+			return json({ running: false });
 		}
-
-		const filePath = await resolveSessionPath(sessionId);
-		if (!filePath) {
-			return json({ error: "Session not found" }, 404);
-		}
-
-		return json({ running: false });
+		const state = await wrapper.send({ type: "get_state" });
+		return json({ running: true, state });
 	} catch (error) {
 		logger.error("web-gateway: session state failed", { sessionId, error: String(error) });
 		return json({ error: String(error) }, 500);
@@ -1352,10 +1677,15 @@ export async function handleThinking(req: Request, sessionId: string, entryId: s
 	}
 
 	try {
+		if (isSessionDeleted(sessionId)) return json({ error: "Session not found" }, 404);
 		const filePath = await resolveSessionPath(sessionId);
-		if (!filePath) return json({ error: "Session not found" }, 404);
+		if (!filePath || isSessionDeleted(undefined, filePath)) return json({ error: "Session not found" }, 404);
 
-		const sm = await openSessionManager(filePath);
+		const sm = await openReadableSessionManager(filePath);
+		if (!sm) {
+			forgetMissingSessionPath(sessionId, filePath);
+			return json({ error: "Session not found" }, 404);
+		}
 		const entry = sm.getEntries().find(candidate => candidate.id === entryId);
 		if (entry?.type !== "message" || entry.message.role !== "assistant") {
 			return json({ error: "Assistant message not found" }, 404);
@@ -1484,8 +1814,10 @@ export async function handleExportSession(req: Request, sessionId: string): Prom
 	const inline = url.searchParams.get("inline") === "1";
 
 	try {
+		if (isSessionDeleted(sessionId)) return json({ error: "Session not found" }, 404);
 		const filePath = await resolveSessionPath(sessionId);
-		if (!filePath) {
+		if (!filePath || isSessionDeleted(undefined, filePath) || !fs.existsSync(filePath)) {
+			if (filePath) forgetMissingSessionPath(sessionId, filePath);
 			return json({ error: "Session not found" }, 404);
 		}
 		const tempDir = path.join(os.tmpdir(), "zeta-web-export");
@@ -1521,6 +1853,7 @@ export async function handleExportSession(req: Request, sessionId: string): Prom
 			}
 		}
 	} catch (error) {
+		if (isSessionUnavailableError(error)) return json({ error: "Session not found" }, 404);
 		logger.error("web-gateway: export session failed", { sessionId, error: String(error) });
 		return json({ error: String(error) }, 500);
 	}

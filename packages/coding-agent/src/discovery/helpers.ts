@@ -29,14 +29,16 @@ import {
 } from "../capability/rule";
 import type { Skill, SkillFrontmatter } from "../capability/skill";
 import type { LoadContext, LoadResult, SourceMeta } from "../capability/types";
-import type { MCPRequestIdFormat } from "../mcp/types";
+import type { MCPRequestIdFormat, MCPToolExposure } from "../mcp/types";
 import { DEFAULT_AGENT_GROUP_ID } from "../task/types";
+import { readAgentFrontmatterField } from "../task/agent-fields";
 import { type ConfiguredThinkingLevel } from "../utils/render-utils";
 import { parseConfiguredThinkingLevel } from "../thinking/levels";
 import { normalizeToolNames } from "../tools/builtin-names";
 
 import { realpathIfExists, resolveContainedPath } from "./contained-path";
 import { buildPluginDirRoot } from "./plugin-dir-roots";
+import { readPluginManifest } from "../extensibility/plugins/types";
 
 /**
  * Project config directory of each config source.
@@ -93,6 +95,15 @@ export function parseBoolean(value: unknown): boolean | undefined {
  */
 export function parseRequestIdFormat(value: unknown): MCPRequestIdFormat | undefined {
 	if (value === "string" || value === "number") return value;
+	return undefined;
+}
+
+/**
+ * Parse a native MCP `toolExposure` value. Unrecognized values are dropped so
+ * a typo degrades to the default `"all"` instead of hiding tools unexpectedly.
+ */
+export function parseToolExposure(value: unknown): MCPToolExposure | undefined {
+	if (value === "all" || value === "on-demand") return value;
 	return undefined;
 }
 
@@ -230,6 +241,8 @@ export interface ParsedAgentFields {
 	prewalk?: boolean | string;
 	/** `true` = advise with the default advisor-role model; string = advise with that model pattern. */
 	advisor?: boolean | string;
+	/** Host capabilities the preset requires; the host must supply the actual grants. */
+	requiredHostGrants?: string[];
 }
 
 /**
@@ -237,8 +250,10 @@ export interface ParsedAgentFields {
  * Returns null if required fields (name, description) are missing.
  */
 export function parseAgentFields(frontmatter: Record<string, unknown>): ParsedAgentFields | null {
-	const name = typeof frontmatter.name === "string" ? frontmatter.name : undefined;
-	const description = typeof frontmatter.description === "string" ? frontmatter.description : undefined;
+	const rawName = readAgentFrontmatterField(frontmatter, "name", value => typeof value === "string");
+	const rawDescription = readAgentFrontmatterField(frontmatter, "description", value => typeof value === "string");
+	const name = typeof rawName === "string" ? rawName : undefined;
+	const description = typeof rawDescription === "string" ? rawDescription : undefined;
 
 	if (!name || !description) {
 		return null;
@@ -255,7 +270,7 @@ export function parseAgentFields(frontmatter: Record<string, unknown>): ParsedAg
 	}
 
 	// Only absent or null tools select defaults; malformed restrictions must not widen access.
-	const rawTools = frontmatter.tools;
+	const rawTools = readAgentFrontmatterField(frontmatter, "tools");
 	let tools = rawTools == null ? undefined : (parseArrayOrCSV(rawTools) ?? []);
 	if (tools?.length === 0 && !(Array.isArray(rawTools) && rawTools.length === 0)) {
 		const valueType = Array.isArray(rawTools) ? "array" : typeof rawTools;
@@ -267,18 +282,23 @@ export function parseAgentFields(frontmatter: Record<string, unknown>): ParsedAg
 	if (tools) tools = normalizeToolNames(tools);
 
 	// Parse spawns field (array, "*", or CSV)
+	const rawSpawns = readAgentFrontmatterField(frontmatter, "spawns");
 	let spawns: string[] | "*" | undefined;
-	if (frontmatter.spawns === "*") {
+	if (rawSpawns === "*") {
 		spawns = "*";
-	} else if (typeof frontmatter.spawns === "string") {
-		const trimmed = frontmatter.spawns.trim();
+	} else if (typeof rawSpawns === "string") {
+		const trimmed = rawSpawns.trim();
 		if (trimmed === "*") {
 			spawns = "*";
 		} else {
 			spawns = parseArrayOrCSV(trimmed);
 		}
+	} else if (Array.isArray(rawSpawns) && rawSpawns.length === 0) {
+		// An explicit empty allowlist disables spawning; it must not fall through
+		// to the `tools: task` compatibility inference below.
+		spawns = [];
 	} else {
-		spawns = parseArrayOrCSV(frontmatter.spawns);
+		spawns = parseArrayOrCSV(rawSpawns);
 	}
 
 	// Backward compat: infer spawns: "*" when tools includes "task"
@@ -286,42 +306,44 @@ export function parseAgentFields(frontmatter: Record<string, unknown>): ParsedAg
 		spawns = "*";
 	}
 
-	const output = frontmatter.output !== undefined ? frontmatter.output : undefined;
-	const rawThinkingLevel =
-		typeof frontmatter.thinkingLevel === "string"
-			? frontmatter.thinkingLevel
-			: typeof frontmatter.thinking === "string"
-				? frontmatter.thinking
-				: undefined;
+	const output = readAgentFrontmatterField(frontmatter, "output", value => value !== undefined);
+	const rawThinkingLevel = readAgentFrontmatterField(frontmatter, "thinkingLevel", value => typeof value === "string");
 
-	const thinkingLevel = parseConfiguredThinkingLevel(rawThinkingLevel);
-	const model = parseModelList(frontmatter.model);
-	const blocking = parseBoolean(frontmatter.blocking);
-	const structured = parseBoolean(frontmatter.structured);
-	const readSummarize = parseBoolean(frontmatter.readSummarize);
+	const thinkingLevel = parseConfiguredThinkingLevel(
+		typeof rawThinkingLevel === "string" ? rawThinkingLevel : undefined,
+	);
+	const model = parseModelList(readAgentFrontmatterField(frontmatter, "model"));
+	const blocking = parseBoolean(readAgentFrontmatterField(frontmatter, "blocking"));
+	const structured = parseBoolean(readAgentFrontmatterField(frontmatter, "structured"));
+	const readSummarize = parseBoolean(readAgentFrontmatterField(frontmatter, "readSummarize"));
 	// prewalk: true → hand off to the default prewalk target; "<pattern>" → custom target.
-	let prewalk: boolean | string | undefined = parseBoolean(frontmatter.prewalk);
-	if (prewalk === undefined && typeof frontmatter.prewalk === "string") {
-		const trimmed = frontmatter.prewalk.trim();
+	const rawPrewalk = readAgentFrontmatterField(frontmatter, "prewalk");
+	let prewalk: boolean | string | undefined = parseBoolean(rawPrewalk);
+	if (prewalk === undefined && typeof rawPrewalk === "string") {
+		const trimmed = rawPrewalk.trim();
 		if (trimmed) prewalk = trimmed;
 	}
 	// advisor: true → advise with the default advisor-role model; "<pattern>" → custom advisor model.
-	let advisor: boolean | string | undefined = parseBoolean(frontmatter.advisor);
-	if (advisor === undefined && typeof frontmatter.advisor === "string") {
-		const trimmed = frontmatter.advisor.trim();
+	const rawAdvisor = readAgentFrontmatterField(frontmatter, "advisor");
+	let advisor: boolean | string | undefined = parseBoolean(rawAdvisor);
+	if (advisor === undefined && typeof rawAdvisor === "string") {
+		const trimmed = rawAdvisor.trim();
 		if (trimmed) advisor = trimmed;
 	}
-	const autoloadSkills = parseArrayOrCSV(frontmatter.autoloadSkills)
+	const autoloadSkills = parseArrayOrCSV(readAgentFrontmatterField(frontmatter, "autoloadSkills"))
 		?.map(s => s.trim())
 		.filter(Boolean);
-	const rawDisplayName = frontmatter.displayName ?? frontmatter["display-name"];
+	const requiredHostGrants = parseArrayOrCSV(readAgentFrontmatterField(frontmatter, "requiredHostGrants"))
+		?.map(grant => grant.trim())
+		.filter(Boolean);
+	const rawDisplayName = readAgentFrontmatterField(frontmatter, "displayName");
 	const displayName =
 		typeof rawDisplayName === "string" && rawDisplayName.trim().length > 0 ? rawDisplayName.trim() : undefined;
-	const parsedGroups = parseArrayOrCSV(frontmatter.groups)
+	const parsedGroups = parseArrayOrCSV(readAgentFrontmatterField(frontmatter, "groups"))
 		?.map(group => group.trim())
 		.filter(Boolean);
 	const groups = parsedGroups && parsedGroups.length > 0 ? [...new Set(parsedGroups)] : [DEFAULT_AGENT_GROUP_ID];
-	const ownsTodo = parseBoolean(frontmatter.ownsTodo ?? frontmatter["owns-todo"]);
+	const ownsTodo = parseBoolean(readAgentFrontmatterField(frontmatter, "ownsTodo"));
 	return {
 		name,
 		displayName,
@@ -339,6 +361,9 @@ export function parseAgentFields(frontmatter: Record<string, unknown>): ParsedAg
 		readSummarize,
 		prewalk,
 		advisor,
+		...(requiredHostGrants && requiredHostGrants.length > 0
+			? { requiredHostGrants: [...new Set(requiredHostGrants)] }
+			: {}),
 	};
 }
 
@@ -766,12 +791,10 @@ async function readExtensionModuleManifest(
 	const content = await readFile(packageJsonPath);
 	if (!content) return null;
 
-	const pkg = tryParseJson<{
-		omp?: ExtensionModuleManifest;
-		pi?: ExtensionModuleManifest;
-		zeta?: ExtensionModuleManifest;
-	}>(content);
-	const manifest = pkg?.zeta ?? pkg?.pi;
+	const pkg = tryParseJson<Record<string, unknown>>(content);
+	const manifest = readPluginManifest<ExtensionModuleManifest>(
+		pkg as Partial<Record<"zeta" | "zetacode" | "pi", ExtensionModuleManifest>> | null,
+	);
 	if (manifest && typeof manifest === "object") {
 		return manifest;
 	}
@@ -784,7 +807,7 @@ async function readExtensionModuleManifest(
  * Discovery rules:
  * 1. Direct files: `extensions/*.ts` or `*.js` → load
  * 2. Subdirectory with index: `extensions/<ext>/index.ts` or `index.js` → load
- * 3. Subdirectory with package.json: `extensions/<ext>/package.json` with "omp"/"pi" field → load declared paths
+ * 3. Subdirectory with package.json: `extensions/<ext>/package.json` with a `zeta`/`zetacode`/`pi` field → load declared paths
  *
  * No recursion beyond one level. Complex packages must use package.json manifest.
  * Uses native glob for fast filesystem scanning with gitignore support.

@@ -811,7 +811,10 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		if (shown.continuationCount && shown.continuationCount > 0) {
 			facts.push({
 				k: [{ t: M.ssRotations, s: "muted" }],
-				v: M.ssRotationsFmt.replace("%d", String(shown.continuationCount)),
+				v:
+					shown.continuationCount === 1
+						? M.ssRotationsOne
+						: M.ssRotationsFmt.replace("%d", String(shown.continuationCount)),
 			});
 		}
 		if (shown.cwd) facts.push({ k: [{ t: M.ssFolder, s: "muted" }], v: cwdSpans(shown.cwd) });

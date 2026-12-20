@@ -18,7 +18,6 @@ import {
 	type ChannelsAdminSnapshot,
 } from "../channels/admin-view";
 import { collectChannelStatus, setChannelEnabled } from "../channels/channel-status";
-import { restartSessionChannels } from "../channels/session-host";
 import { WebConfig } from "../config/web-config";
 import { M } from "../i18n";
 import { requestSettingsPage } from "../ui/overlays/settings/page-request";
@@ -109,11 +108,11 @@ async function setInstanceEnabledById(
 		ctx.showStatus(`Could not update ${id}: ${error instanceof Error ? error.message : String(error)}`);
 		return;
 	}
-	const restart = await restartSessionChannels();
+	// `zetacode serve` is the only IM runtime owner; this session never starts
+	// channel adapters. Point the operator at the live host's IM page or a
+	// serve restart instead of claiming a nonexistent CLI host.
 	ctx.showStatus(
-		restart?.started
-			? `${id} ${enabled ? "enabled" : "disabled"}; runtime restarted (${restart.host.instances.join(", ") || "no channels"}).`
-			: `${id} ${enabled ? "enabled" : "disabled"} in ${webConfig.path}. The next session will start it.`,
+		`${id} ${enabled ? "enabled" : "disabled"} in ${webConfig.path}. Apply it in \`zetacode serve\` (IM runtime page or restart serve).`,
 	);
 }
 

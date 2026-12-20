@@ -1028,6 +1028,11 @@ export interface InteractiveModeContext {
 	handleCdCommand(targetPath: string): Promise<void>;
 	/** Live link to an attached backend while this client is attached (`/restart backend`). */
 	backendAttach?: import("../backend/attach-link").BackendAttachLink;
+	/**
+	 * Whether `/2fa`/`/channels` runtime pages may start the machine host when no
+	 * serve answers. `zetacode` opts in; standalone `zeta`/`--standalone` never do.
+	 */
+	runtimeHostStartAllowed?: boolean;
 	/** Loop snapshot mirrored from the attached backend onto the status line. */
 	setBackendLoopStatus?(
 		status: { state: "paused" | "running" | "waiting"; limit?: unknown; condition?: unknown } | undefined,

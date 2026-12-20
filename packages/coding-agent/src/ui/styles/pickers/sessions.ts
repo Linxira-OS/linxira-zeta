@@ -245,7 +245,11 @@ function listRows(
 		if (row.age) facts += ` ${dot} ${dim(row.age)}`;
 		if (row.size) facts += ` ${dot} ${dim(row.size)}`;
 		if (row.continuationCount && row.continuationCount > 0) {
-			facts += ` ${dot} ${dim(M.ssRotationsFmt.replace("%d", String(row.continuationCount)))}`;
+			const segments =
+				row.continuationCount === 1
+					? M.ssRotationsOne
+					: M.ssRotationsFmt.replace("%d", String(row.continuationCount));
+			facts += ` ${dot} ${dim(segments)}`;
 		}
 		if (row.current) facts += ` ${dot} ${theme.style("accent", M.resumeCurrentLabel)}`;
 		const status = row.status ? statusLook(row.status) : undefined;

@@ -815,7 +815,7 @@ export class PagesHost {
 		const selection = this.#requestContext(req, authorized[0]);
 		const explicitTarget = payloadTarget(body);
 		const queryTarget =
-			selection !== undefined && body.queryName.startsWith("evaluations.")
+			selection !== undefined && (body.queryName.startsWith("evaluations.") || body.queryName === "team.graph.get")
 				? selection
 				: (explicitTarget ??
 					(selection !== undefined && SESSION_SELECTION_OPERATIONS.has(body.queryName) ? selection : undefined));
@@ -891,7 +891,8 @@ export class PagesHost {
 			},
 		};
 		const target =
-			selection !== undefined && body.commandName.startsWith("evaluations.")
+			selection !== undefined &&
+			(body.commandName.startsWith("evaluations.") || body.commandName === "team.room.post")
 				? selection
 				: (payloadTarget(body) ??
 					(selection !== undefined && SESSION_SELECTION_OPERATIONS.has(body.commandName) ? selection : undefined));
@@ -1253,6 +1254,8 @@ const SESSION_SELECTION_OPERATIONS = new Set<string>([
 	"evaluations.export",
 	"evaluations.respond",
 	"evaluations.openWorkspace",
+	"team.graph.get",
+	"team.room.post",
 	"session.state",
 	"session.transcript.read",
 	"agent.transcript.read",

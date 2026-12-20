@@ -128,6 +128,7 @@ describe("agent profile memory namespace propagation", () => {
 			.find(line => line.startsWith('{"type":"session"'));
 		if (!headerLine) throw new Error("Expected a session header line");
 		expect(JSON.parse(headerLine).memoryNamespace).toBe(expected);
+		expect(JSON.parse(headerLine).memoryScopes).toEqual(profile.memoryScopes);
 
 		// Local backend writes the lesson under the namespaced root; the session
 		// context lookup reads that same root, not the project root.
@@ -167,8 +168,10 @@ describe("agent profile memory namespace propagation", () => {
 		const reopened = await SessionManager.open(file);
 		expect(reopened.getMemoryNamespace()).toBe(expected);
 		expect(reopened.getHeader()?.memoryNamespace).toBe(expected);
+		expect(reopened.getMemoryScopes()).toEqual(profile.memoryScopes);
 		await reopened.newSession();
 		expect(reopened.getMemoryNamespace()).toBe(expected);
+		expect(reopened.getMemoryScopes()).toEqual(profile.memoryScopes);
 		await reopened.close();
 	});
 
@@ -191,8 +194,12 @@ describe("agent profile memory namespace propagation", () => {
 		const state = getMnemopiSessionState(session);
 		if (!state) throw new Error("Expected Mnemopi session state");
 		const expectedScope = computeMnemopiBankScope(undefined, cwd, "per-project", expectedNamespace);
+		const personaScope = computeMnemopiBankScope(undefined, cwd, "per-project", "im-persona:feishu-main:companion");
+		// The legacy per-binding namespace remains the conversation write target
+		// (migration continuity), while recall reads persona first, then conversation.
 		expect(state.config.retainBank).toBe(expectedScope.retainBank);
-		expect(state.config.recallBanks).toEqual(expectedScope.recallBanks);
+		expect(state.config.recallBanks).toEqual([personaScope.retainBank, expectedScope.retainBank]);
+		expect(state.config.personaBank).toBe(personaScope.retainBank);
 		expect(state.config.globalBank).toBe(expectedScope.globalBank);
 	});
 

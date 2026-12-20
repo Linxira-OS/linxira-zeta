@@ -10,7 +10,14 @@ import type { ChannelInstanceConfig, ChannelPlatform, ImAgentProfile } from "../
 import { INSTANCE_ID_RE, credentialFields } from "../channels/im-config";
 import { WeChatChannel, type WeChatCredentialSink } from "@linxiraos/pi-channels";
 import type { WebConfig, WebConfigData } from "../config/web-config";
-import { channelLockPath, type ChannelLockSnapshot, readChannelLock } from "./instance-lock";
+import {
+	channelInstanceFingerprint,
+	channelLockPath,
+	type ChannelLockSnapshot,
+	defaultChannelAccountLeaseDir,
+	readChannelAccountLease,
+	readChannelLock,
+} from "./instance-lock";
 
 export const CHANNEL_PLATFORMS: readonly ChannelPlatform[] = ["wechat", "feishu", "telegram", "discord", "qq"];
 
@@ -49,6 +56,16 @@ export function resolveChannelHosting(
 	return { shouldStart: channelsFlag || enabled.length > 0, source, enabled };
 }
 
+export interface ChannelAccountHolderStatus {
+	pid: number;
+	host: "serve" | "cli";
+	channelInstanceId: string;
+	startedAt: string;
+	sessionId?: string;
+	alive: boolean;
+	stale: boolean;
+}
+
 export interface ChannelStatusEntry {
 	id: string;
 	platform: ChannelPlatform;
@@ -63,6 +80,8 @@ export interface ChannelStatusEntry {
 	targetAvailable: boolean;
 	targetReason?: string;
 	login: "qr" | "credentials" | "endpoint";
+	/** Machine-wide holder of this instance's external bot account lease. */
+	accountHolder?: ChannelAccountHolderStatus;
 }
 
 export interface ChannelRuntimeStatus {
@@ -140,16 +159,41 @@ function runtimeFromLock(lock: ChannelLockSnapshot | null): ChannelRuntimeStatus
 
 export async function collectChannelStatus(
 	webConfig: WebConfig,
-	options: { lock?: ChannelLockSnapshot | null } = {},
+	options: {
+		lock?: ChannelLockSnapshot | null;
+		accountLeaseDir?: string;
+		isAlive?: (pid: number) => boolean;
+	} = {},
 ): Promise<ChannelsStatusJson> {
 	const data = webConfig.getData();
 	const lock =
 		options.lock !== undefined ? options.lock : await readChannelLock(channelLockPath(path.dirname(webConfig.path)));
 	const runtime = runtimeFromLock(lock);
+	const accountLeaseDir = options.accountLeaseDir ?? defaultChannelAccountLeaseDir();
 	const instances: ChannelStatusEntry[] = [];
 	for (const instance of data.channels.instances) {
 		const profile = data.imAgents.find(candidate => candidate.id === instance.agentProfile);
 		const target = await targetDisplay(profile);
+		const fingerprint = channelInstanceFingerprint(instance);
+		const lease =
+			fingerprint === null
+				? null
+				: await readChannelAccountLease(fingerprint, {
+						ownerDir: accountLeaseDir,
+						...(options.isAlive ? { isAlive: options.isAlive } : {}),
+					});
+		const accountHolder: ChannelAccountHolderStatus | undefined =
+			lease && !lease.malformed
+				? {
+						pid: lease.owner.pid,
+						host: lease.owner.host,
+						channelInstanceId: lease.owner.channelInstanceId,
+						startedAt: lease.owner.startedAt,
+						...(lease.owner.sessionId ? { sessionId: lease.owner.sessionId } : {}),
+						alive: lease.alive,
+						stale: lease.stale,
+					}
+				: undefined;
 		instances.push({
 			id: instance.id,
 			platform: instance.platform,
@@ -164,6 +208,7 @@ export async function collectChannelStatus(
 			targetAvailable: target.available,
 			...(target.reason ? { targetReason: target.reason } : {}),
 			login: instance.platform === "wechat" ? "qr" : instance.platform === "qq" ? "endpoint" : "credentials",
+			...(accountHolder ? { accountHolder } : {}),
 		});
 	}
 	return { configPath: webConfig.path, runtime, instances };

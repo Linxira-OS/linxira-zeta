@@ -568,6 +568,28 @@ fn child_named(parent: i32, name: &str) -> proc::ProcInfo {
 	found.unwrap()
 }
 
+/// Hosted backend layout: every external leads its own session, never the
+/// serve/test process's session or controlling terminal, and `Join` cannot
+/// pull a stage into another session.
+#[test]
+fn hosted_externals_lead_their_own_session() {
+	let env = EnvView::default();
+	let s = spawner(Sessions::Hosted, Duration::from_secs(2));
+	let a = sh("/bin/sleep 30 & wait");
+	let mut p = s.spawn(spec(&a, &env, NEW)).unwrap();
+	let pid = p.pid();
+	assert_eq!((pgid(pid), sid(pid)), (pid, pid), "its own session, not the host's");
+	assert_ne!(sid(pid), our_sid());
+	let b = argv(&["/bin/sleep", "30"]);
+	let mut joined = s.spawn(spec(&b, &env, PgroupSpec::Join(pid))).unwrap();
+	assert_eq!(sid(joined.pid()), joined.pid(), "Join still leads its own session");
+	assert_ne!(sid(joined.pid()), our_sid());
+	joined.signal(Signal::Kill).unwrap();
+	assert_eq!(wait(&mut joined), ExitStatus::Signaled(Signal::Kill));
+	p.signal(Signal::Kill).unwrap();
+	assert_eq!(wait(&mut p), ExitStatus::Signaled(Signal::Kill));
+}
+
 /// Non-interactive bash layout: the child shares the host's group and
 /// session (so it keeps the controlling terminal), `PgroupSpec` is ignored,
 /// and signals, stop and cont reach the child alone, never the shared group.

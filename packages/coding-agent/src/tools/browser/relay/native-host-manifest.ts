@@ -1,7 +1,6 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { getBrowserRelayInstallRegistryFile, isEnoent } from "@linxiraos/pi-utils";
-import { $ } from "bun";
+import { getBrowserRelayInstallRegistryFile, isEnoent, runHiddenCommand } from "@linxiraos/pi-utils";
 import { resolveCliEntryCmd } from "../../../subprocess/worker-client";
 import { writeFileAtomically } from "../../../utils/atomic-file";
 import { quotePosixArgv } from "../../../utils/shell-quote";
@@ -106,9 +105,19 @@ export async function writeRelayNativeHost(
 export async function registerRelayNativeHost(extensionIds: readonly string[]): Promise<void> {
 	const [manifest] = await writeRelayNativeHost(extensionIds);
 	if (process.platform !== "win32" || !manifest) return;
-	const result = await $`reg.exe add ${CHROME_REGISTRY_KEY} /ve /t REG_SZ /d ${manifest} /f`.quiet().nothrow();
+	const result = await runHiddenCommand([
+		"reg.exe",
+		"add",
+		CHROME_REGISTRY_KEY,
+		"/ve",
+		"/t",
+		"REG_SZ",
+		"/d",
+		manifest,
+		"/f",
+	]);
 	if (result.exitCode !== 0) {
-		throw new Error(`Could not register the zeta native messaging host: ${result.stderr.toString().trim()}`);
+		throw new Error(`Could not register the zeta native messaging host: ${result.stderr.trim()}`);
 	}
 }
 

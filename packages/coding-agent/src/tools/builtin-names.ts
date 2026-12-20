@@ -38,13 +38,16 @@ export const BUILTIN_TOOL_NAMES = [
 	"learn",
 	"manage_skill",
 	"manage_agent",
+	"persona_manage",
 	"plugin_manager",
 	"plugin_inspect",
+	"mcp_manage",
 	"local_room_read",
 	"local_room_post",
 	"local_room_reply",
 	"local_room_forward",
 	"im_control",
+	"present",
 ] as const;
 
 export type BuiltinToolName = (typeof BUILTIN_TOOL_NAMES)[number];
@@ -105,15 +108,23 @@ export const BUILTIN_TOOL_HELP: Record<BuiltinToolName, BuiltinToolHelp> = {
 	learn: { summary: "Capture reusable lessons in long-term memory", defaultState: "off" },
 	manage_skill: { summary: "Create, update, or delete managed skills", defaultState: "off" },
 	manage_agent: {
-		summary: "Draft and confirm a persistent agent preset or user group",
+		summary: "Create, enable/disable, or regroup a persistent agent preset, or create a user group",
 		defaultState: "detected",
 		detectedWhen: "the main session has an interactive form UI",
+	},
+	persona_manage: {
+		summary: "Create, edit, enable/disable, or delete Team personas and their identity packs",
+		defaultState: "on",
 	},
 	plugin_manager: {
 		summary: "Manage installed plugins and create session-local development plugins and slash commands",
 		defaultState: "on",
 	},
 	plugin_inspect: { summary: "Inspect one installed plugin's manifest and validation state", defaultState: "on" },
+	mcp_manage: {
+		summary: "Manage MCP presets/servers and admit on-demand MCP tools for this session",
+		defaultState: "on",
+	},
 	local_room_read: { summary: "Read the durable local Super/Repo/Main room log", defaultState: "on" },
 	local_room_post: { summary: "Post a message to a local room", defaultState: "on" },
 	local_room_reply: { summary: "Reply to a local room event", defaultState: "on" },
@@ -122,6 +133,10 @@ export const BUILTIN_TOOL_HELP: Record<BuiltinToolName, BuiltinToolHelp> = {
 		summary: "Control IM workspaces, sessions, language and model",
 		defaultState: "detected",
 		detectedWhen: "the session has an IM relay",
+	},
+	present: {
+		summary: "Write a self-contained HTML report artifact and return a compact card",
+		defaultState: "off",
 	},
 	security_scan: { summary: "Run security scans", defaultState: "off" },
 };

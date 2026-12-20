@@ -15,6 +15,7 @@ import type {
   TeamNodeKind,
   TeamNodeLifetime,
   TeamRoomNode,
+  SessionId,
   WorkspaceId,
 } from "@linxiraos/pages-contract";
 import { hostErrorMessage, waitReceipt } from "./hostError";
@@ -153,11 +154,13 @@ export function TeamRoomComposer({
   client,
   room,
   members,
+  ownerSessionId,
   onPosted,
 }: {
   client: PagesClient;
   room: TeamRoomNode;
   members: readonly TeamMentionMember[];
+  ownerSessionId?: SessionId;
   onPosted: () => void;
 }) {
   const { t } = useI18n();
@@ -203,7 +206,9 @@ export function TeamRoomComposer({
     try {
       const handle = await client.command(
         "team.room.post",
-        teamRoomPostInput(room, body, selected.map(member => member.agentId)),
+        teamRoomPostInput(room, body, selected.map(member => member.agentId), {
+          ...(ownerSessionId !== undefined ? { sessionId: ownerSessionId } : {}),
+        }),
       );
       await waitReceipt(client, handle.requestId);
       setDraft("");
@@ -437,6 +442,13 @@ export function TeamPage({ client }: { client: PagesClient }) {
       graph && selectedNode?.kind === "db-room" ? teamRoomMentionMembers(graph, selectedNode) : [],
     [graph, selectedNode],
   );
+  const selectedRoomOwnerSessionId = useMemo(() => {
+    if (!graph || selectedNode?.kind !== "db-room") return undefined;
+    const owner = graph.nodes.find(
+      node => node.kind === "agent" && node.role === "owner" && node.clusterId === selectedNode.clusterId,
+    );
+    return owner && isAgentNode(owner) ? owner.sessionId : undefined;
+  }, [graph, selectedNode]);
 
   return (
     <div className="team-page page-wide">
@@ -716,6 +728,7 @@ export function TeamPage({ client }: { client: PagesClient }) {
               client={client}
               room={selectedNode}
               members={selectedRoomMembers}
+              {...(selectedRoomOwnerSessionId !== undefined ? { ownerSessionId: selectedRoomOwnerSessionId } : {})}
               onPosted={refresh}
             />
           </section> : null}

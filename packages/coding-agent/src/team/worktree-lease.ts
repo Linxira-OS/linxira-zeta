@@ -2,7 +2,7 @@
  * One live agent session per Team worker/task worktree.
  *
  * A Team worktree is a worker's private checkout: two sessions writing there
- * would race branches, the writer lease and the task claim. Startup therefore
+ * would race branches, module leases and the task claim. Startup therefore
  * takes a machine-local owner lease keyed by the worktree root and refuses a
  * second live session before any session is created. Read-only browsing (the
  * `git status`, `git log`, and the Team Hub browsing) opens no session and takes no lease.
@@ -11,9 +11,9 @@
  * creation is atomic across threads and processes, a dead same-host holder is
  * stolen, a remote holder only after `REMOTE_HOST_STALE_MS`, and release
  * removes the file only when it still carries this acquisition's token.
- * Unlike the short writer lease, this one covers the whole session lifetime;
- * subagents inside that session keep using `acquireWriterLease` for per-run
- * checkout serialization.
+ * Unlike the short git mutation lock (`withRepoLock`), this one covers the
+ * whole session lifetime and is Team-specific ownership of a private worktree;
+ * subagents inside that session share its checkout optimistically (ADR-0171).
  */
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";

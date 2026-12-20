@@ -70,7 +70,12 @@ export class ChannelHost {
 	readonly #refusedAt = new Map<string, number>();
 	#unsubscribe: (() => void) | null = null;
 	#observerInstalled = false;
-	#lastInbound: { instanceId: ChannelInstanceId; peer: string } | null = null;
+	#lastInbound: {
+		instanceId: ChannelInstanceId;
+		peer: string;
+		threadId?: string;
+		userId?: string;
+	} | null = null;
 
 	constructor(session: ChannelSession, send: ChannelSendFn, allow: ChannelAllowlists) {
 		this.#session = session;
@@ -98,7 +103,12 @@ export class ChannelHost {
 
 	/** Most recent successfully injected inbound (channel, peer) — the default
 	 *  target for `channel_send` calls that omit `to`/`channel`. */
-	get lastInbound(): { instanceId: ChannelInstanceId; peer: string } | null {
+	get lastInbound(): {
+		instanceId: ChannelInstanceId;
+		peer: string;
+		threadId?: string;
+		userId?: string;
+	} | null {
 		return this.#lastInbound;
 	}
 
@@ -108,11 +118,13 @@ export class ChannelHost {
 		instanceId: ChannelInstanceId;
 		peer: string;
 		threadId?: string;
+		userId?: string;
 	}[] {
 		return this.#replies.activeChatTargets().map((target: ChatReplyTarget) => ({
 			instanceId: target.instanceId,
 			peer: target.peer,
 			...(target.context?.threadId ? { threadId: target.context.threadId } : {}),
+			...(target.context?.userId ? { userId: target.context.userId } : {}),
 		}));
 	}
 
@@ -208,7 +220,12 @@ export class ChannelHost {
 		if (dedupeKey) this.#rememberDelivered(dedupeKey);
 		try {
 			await this.#session.deliverIrcMessage(msg, { expectsReply: true });
-			this.#lastInbound = { instanceId, peer };
+			this.#lastInbound = {
+				instanceId,
+				peer,
+				...(metadataThreadId ? { threadId: metadataThreadId } : {}),
+				...(senderId ? { userId: senderId } : {}),
+			};
 			return { ok: true };
 		} catch (error) {
 			this.#replies.forget(recordId);

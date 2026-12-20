@@ -7,7 +7,7 @@
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import path from "node:path";
-import { logger, prompt, Snowflake } from "@linxiraos/pi-utils";
+import { prompt, Snowflake } from "@linxiraos/pi-utils";
 import { shortenPath } from "../utils/render-utils";
 import { modelKind } from "@linxiraos/pi-catalog/types";
 import {
@@ -43,8 +43,6 @@ import { owningSessionId } from "../tools/session-id";
 import { isIrcEnabled } from "../irc/messaging";
 import { buildOutputValidator } from "../tools/output-schema-validator";
 import { trackLateCleanup } from "../utils/late-cleanup";
-import { acquireWriterLease, type WriterLease, WriterLeaseConflictError } from "../utils/repo-lock";
-import * as vcs from "@linxiraos/pi-natives/vcs";
 import { teamWriteLaunchGuard } from "../team/entry";
 import { type DiscoveryResult, discoverAgents, getAgent } from "./discovery";
 import { isReadOnlyAgent } from "./read-only-policy";
@@ -69,16 +67,9 @@ import {
 	runIsolatedSubprocess,
 } from "./isolation-runner";
 import { generateTaskName, sanitizeAgentId } from "./name-generator";
-import { AgentOutputManager } from "./output-manager";
+import { AgentOutputManager, isPathSafeAgentOutputId } from "./output-manager";
 import { ovnfsWorkspace } from "./ovnfs";
-import {
-	agentAncestorIds,
-	type RootSpawnLease,
-	resolveRootAgentId,
-	resolveSpawnPolicy,
-	rootSpawnBudgetFor,
-	spawnDenial,
-} from "./spawn-policy";
+import { resolveSpawnPolicy, spawnDenial } from "./spawn-policy";
 import type { AgentDefinition } from "./types";
 import type {
 	AgentProgress,
@@ -696,12 +687,18 @@ export async function reserveStructuredSubagentId(
 	session: ToolSession,
 	identity: StructuredSubagentIdentity | undefined,
 ): Promise<string> {
-	if (identity?.id) return identity.id;
+	if (identity?.id) {
+		if (!isPathSafeAgentOutputId(identity.id)) {
+			throw new StructuredSubagentError("preflight", `Invalid agent id: ${JSON.stringify(identity.id)}`);
+		}
+		return identity.id;
+	}
 	const manager =
 		session.agentOutputManager ??
 		new AgentOutputManager(session.getArtifactsDir ?? (() => null), { settings: session.settings });
 	session.agentOutputManager ??= manager;
-	return manager.allocate(sanitizeAgentId(identity?.label) ?? generateTaskName());
+	const label = sanitizeAgentId(identity?.label) ?? sanitizeAgentId(generateTaskName()) ?? generateTaskName();
+	return manager.allocate(label);
 }
 
 interface ArtifactLease {
@@ -764,7 +761,10 @@ function buildExecutorOptions(
 	return {
 		cwd: session.cwd,
 		costGate: session.costGate,
+		hostGrants: session.hostGrants,
 		additionalDirectories: session.additionalDirectories,
+		executionHost: session.executionHost,
+		consoleMode: session.consoleMode,
 		getApiKey: session.getApiKey,
 		credentialSourceSessionId: session.getCredentialSourceSessionId?.(),
 		agent: policy.effectiveAgent,
@@ -971,58 +971,15 @@ function describeSalvagedWork(result: SingleResult): string {
 }
 
 /**
- * Reserve this spawn's place in the root-wide descendant budget. Distinct
- * from the session semaphore: one tree cannot multiply `task.maxConcurrency`
- * by its depth, and a parent blocked on a child transfers its own slot instead
- * of deadlocking the child out.
+ * Non-isolated write-capable spawns share the parent checkout optimistically
+ * (no whole-run writer lease, ADR-0171). A Team base repository is still never
+ * an agent workspace; read-only and isolated runs follow their own paths.
  */
-async function acquireRootSpawnSlot(request: StructuredSubagentRequest, agentId: string): Promise<RootSpawnLease> {
-	const budget = rootSpawnBudgetFor(resolveRootAgentId(request.session));
-	try {
-		return await budget.acquire({
-			agentId,
-			parentAgentId: request.session.getAgentId?.() ?? undefined,
-			signal: request.signal,
-		});
-	} catch (error) {
-		if (request.signal?.aborted) throw error;
-		throw new StructuredSubagentError("preflight", error instanceof Error ? error.message : String(error), {
-			cause: error,
-		});
-	}
-}
-
-/**
- * A non-isolated writer gets an exclusive lease on its checkout for the run.
- * Read-only agents never take one, so scouts stay parallel; a descendant of
- * the current holder (a writer spawning its own writer) joins it.
- */
-async function acquireNonIsolatedWriterLease(
-	request: StructuredSubagentRequest,
-	policy: EffectiveSubagentPolicy,
-	agentId: string,
-): Promise<WriterLease | undefined> {
-	if (policy.isIsolated || policy.planMode || isReadOnlyAgent(policy.effectiveAgent)) return undefined;
-	// Only a real checkout needs cross-spawn write serialization; a plain
-	// directory has no shared git metadata to corrupt.
-	if (!vcs.repo(request.session.cwd)) return undefined;
+function assertTeamSubagentWriteAllowed(request: StructuredSubagentRequest, policy: EffectiveSubagentPolicy): void {
+	if (policy.isIsolated || policy.planMode || isReadOnlyAgent(policy.effectiveAgent)) return;
 	const guard = teamWriteLaunchGuard(request.session.cwd);
 	if (!guard.allowed) {
 		throw new StructuredSubagentError("preflight", guard.reason ?? "This checkout is not an agent workspace.");
-	}
-	try {
-		const parentAgentId = request.session.getAgentId?.() ?? undefined;
-		return await acquireWriterLease(request.session.cwd, {
-			agentId,
-			parentAgentId,
-			ancestorIds: agentAncestorIds(parentAgentId),
-			signal: request.signal,
-		});
-	} catch (error) {
-		if (error instanceof WriterLeaseConflictError) {
-			throw new StructuredSubagentError("preflight", error.message, { cause: error });
-		}
-		throw error;
 	}
 }
 
@@ -1044,8 +1001,6 @@ export async function runStructuredSubagent(request: StructuredSubagentRequest):
 	// failure must carry the exit status and artifact the child produced.
 	let settled: SingleResult | undefined;
 	let retainSalvagedArtifact = false;
-	let rootLease: RootSpawnLease | undefined;
-	let writerLease: WriterLease | undefined;
 	let mergeFailed = false;
 	const onSubprocessResult =
 		request.invocationKind === "eval"
@@ -1075,11 +1030,10 @@ export async function runStructuredSubagent(request: StructuredSubagentRequest):
 				);
 			}
 		}
-		// Admission is root-wide and checkout-wide; both are held only for the
-		// run and released in the finalizer. A read-only scout takes no writer
-		// lease, so parallel research is unaffected.
-		rootLease = await acquireRootSpawnSlot(request, id);
-		writerLease = await acquireNonIsolatedWriterLease(request, policy, id);
+		// Parallel non-isolated writers share this checkout optimistically; only
+		// the Team base-repo guard below can refuse the launch. Concurrency is
+		// bounded by the caller's session semaphore, not a whole-run checkout lease.
+		assertTeamSubagentWriteAllowed(request, policy);
 		// An inline (`detached: false`) spawn keeps its parent's tool call open
 		// until the child finishes: no message to the parent lands before then.
 		const releaseHold =
@@ -1196,16 +1150,6 @@ export async function runStructuredSubagent(request: StructuredSubagentRequest):
 			{ cause: error, result: settled },
 		);
 	} finally {
-		// Free the checkout before artifact cleanup: another queued writer may
-		// start immediately, and cleanup is only local file I/O.
-		try {
-			await writerLease?.release();
-		} catch (error) {
-			logger.warn("writer lease release failed", {
-				error: error instanceof Error ? error.message : String(error),
-			});
-		}
-		rootLease?.release();
 		const shouldRetainArtifacts =
 			request.detached === true ||
 			retainSalvagedArtifact ||

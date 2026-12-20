@@ -124,7 +124,9 @@ interface VcsSnapshot {
 /** See the module docs. */
 export class SessionStatusLine implements StatusLineModel {
 	/** Recompute cwd-derived status after a session cwd change. */
-	applyCwdChange(): void {}
+	applyCwdChange(): void {
+		this.invalidateVcs();
+	}
 
 	readonly #revision = signal(0);
 	readonly #streamRevision = signal(0);
@@ -700,7 +702,7 @@ export class SessionStatusLine implements StatusLineModel {
 				: {}),
 			...(model?.cost ? { pricingPeriod: getTimeBasedPricingPeriod(model.cost, now) } : {}),
 			autoCompact,
-			cwd: getProjectDir(),
+			cwd: this.#session.sessionManager.getCwd?.() || getProjectDir(),
 			home: os.homedir(),
 			...vcsFacts,
 			...(segments.includes("hostname") ? { hostname: (shortHostname ??= os.hostname().split(".")[0]) } : {}),
@@ -757,7 +759,7 @@ export class SessionStatusLine implements StatusLineModel {
 		const wantsPath = segments.includes("path");
 		if (!statusLineHost.gitEnabled() || (!wantsGit && !wantsPath)) return {};
 		const snapshot = this.#vcs();
-		const cwd = getProjectDir();
+		const cwd = this.#session.sessionManager.getCwd?.() || getProjectDir();
 		if (!this.#vcsInFlight && (this.#vcsStale || snapshot?.cwd !== cwd)) {
 			void this.#readVcs(cwd, segments.includes("pr"));
 		}

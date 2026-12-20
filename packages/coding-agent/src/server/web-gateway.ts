@@ -159,7 +159,7 @@ import { handleOpenGet, handleOpenPost } from "./web-gateway/open";
 import { handleGetPlan } from "./web-gateway/plan";
 import { handleProjectsGet, handleProjectsPut } from "./web-gateway/projects";
 import { handlePluginsGet, handlePluginsPost } from "./web-gateway/plugins";
-import { handlePluginAssetGet, handlePluginPagesGet } from "./web-gateway/assets";
+import { handlePluginAssetGet, handlePluginPagesGet, handlePluginViewGet } from "./web-gateway/assets";
 import { getRunningSessionIds } from "./web-gateway/running-sessions";
 import { isGatewayDraining, setGatewayDraining } from "./web-gateway/draining";
 import {
@@ -327,6 +327,8 @@ const PLUGINS_RE = /^\/api\/plugins$/;
 // (`web-gateway/assets.ts`), which also owns root resolution and containment.
 const PLUGIN_PAGES_RE = /^\/api\/plugin-pages$/;
 const PLUGIN_ASSETS_RE = /^\/api\/plugin-assets\/([^/]+)\/(.+)$/;
+// Documented host-page URL; serves the same allowlisted package asset.
+const PLUGIN_VIEW_RE = /^\/plugins\/view\/([^/]+)\/(.+)$/;
 const SETTINGS_RE = /^\/api\/settings$/;
 const SETTINGS_RELOAD_RE = /^\/api\/settings\/reload$/;
 const SETTINGS_VALUES_RE = /^\/api\/settings\/values$/;
@@ -1145,6 +1147,14 @@ export async function webGatewayFetch(req: Request, remoteAddr?: string): Promis
 	if (pluginAsset) {
 		if (req.method === "GET" || req.method === "HEAD") {
 			return handlePluginAssetGet(req, pluginAsset[0], pluginAsset[1]);
+		}
+		return json({ error: "Method not allowed" }, 405);
+	}
+
+	const pluginView = capture(pathname, PLUGIN_VIEW_RE);
+	if (pluginView) {
+		if (req.method === "GET" || req.method === "HEAD") {
+			return handlePluginViewGet(req, pluginView[0], pluginView[1]);
 		}
 		return json({ error: "Method not allowed" }, 405);
 	}

@@ -127,6 +127,24 @@ async fn default_session() -> ShellSessionCore {
 	create_session(&config).await.expect("create_session")
 }
 
+/// The public shell layout maps to the spawn session layouts explicitly.
+#[test]
+fn shell_layout_maps_to_spawn_sessions() {
+	assert_eq!(ShellLayout::default(), ShellLayout::Terminal);
+	assert_eq!(ShellLayout::Terminal.sessions(), crate::sys::Sessions::Detach);
+	assert_eq!(ShellLayout::Process.sessions(), crate::sys::Sessions::Inherit);
+	assert_eq!(ShellLayout::Hosted.sessions(), crate::sys::Sessions::Hosted);
+	// A process shell defaults to the viewer-owned Process layout; a hosted
+	// process shell keeps Hosted for pipe-only services and named services.
+	let hosted =
+		Shell::for_process(ShellOptions { layout: Some(ShellLayout::Hosted), ..Default::default() });
+	assert_eq!(hosted.layout, ShellLayout::Hosted);
+	let process = Shell::for_process(ShellOptions::default());
+	assert_eq!(process.layout, ShellLayout::Process);
+	let standalone = Shell::new(Some(ShellOptions::default()));
+	assert_eq!(standalone.layout, ShellLayout::Terminal);
+}
+
 /// 8.3 short spelling of `path` (`GetShortPathNameW`).
 #[cfg(windows)]
 fn short_name_of(path: &std::path::Path) -> std::path::PathBuf {

@@ -1,6 +1,5 @@
-import { $env, logger } from "@linxiraos/pi-utils";
+import { $env, logger, runHiddenCommand } from "@linxiraos/pi-utils";
 import { DisasmUnavailableError, type WorkerRuntime } from "../disasm/backend";
-import { $ } from "bun";
 import { findWorkerRuntime, memoizeWorkerRuntime } from "../disasm/python-runtime";
 import type { PythonRuntime } from "../eval/py/runtime";
 import type { ToolSession } from "../tools";
@@ -40,7 +39,7 @@ export function resolveIdaRuntime(session: ToolSession): Promise<WorkerRuntime> 
 
 async function probeCandidate(candidate: PythonRuntime): Promise<boolean> {
 	try {
-		const result = await $`${candidate.pythonPath} -c ${PROBE}`.env(candidate.env).quiet().nothrow();
+		const result = await runHiddenCommand([candidate.pythonPath, "-c", PROBE], { env: candidate.env });
 		return result.exitCode === 0;
 	} catch (error) {
 		logger.debug("IDA python probe failed", { pythonPath: candidate.pythonPath, error });

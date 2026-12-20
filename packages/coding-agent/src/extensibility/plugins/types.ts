@@ -1,5 +1,5 @@
 // =============================================================================
-// Plugin Manifest Types (from the package.json zeta/omp/pi field)
+// Plugin Manifest Types (from the package.json zeta/zetacode/pi field)
 // =============================================================================
 
 /**
@@ -22,7 +22,7 @@ export interface PluginFeature {
 }
 
 /**
- * Plugin manifest from the package.json `zeta/pi` field.
+ * Plugin manifest from the package.json `zeta`/`zetacode`/`pi` field.
  */
 export interface PluginManifest {
 	/** Plugin display name (defaults to package name) */
@@ -135,10 +135,11 @@ export interface PluginChartPanel extends PluginPanelBase {
 }
 
 /**
- * A web page: the host opens `/plugins/view/<plugin>/<page>` for this plugin.
+ * A web page: the host opens `/plugins/view/<plugin>/<path>` for this plugin.
  *
- * `entry` is the page path the web-ui host already addresses, so an html panel
- * adds no second URL scheme — it points at the one that exists.
+ * `entry` is the page path the gateway already serves (`/api/plugin-assets/`
+ * serves the same package file), so an html panel adds no second URL scheme —
+ * it points at the one that exists.
  */
 export interface PluginHtmlPanel extends PluginPanelBase {
 	kind: "html";
@@ -157,13 +158,14 @@ export const PLUGIN_PANEL_KINDS = [...PLUGIN_DECLARATIVE_PANEL_KINDS, "html"] as
 
 /**
  * The `package.json` keys a plugin may declare its manifest under, most
- * specific first: Zeta's own `zeta` key, then the legacy `pi` spelling kept so
- * an older extension package still loads. Every manifest reader — session
- * loading, listing, installation, extension-directory resolution, discovery —
- * goes through {@link readPluginManifest} so the accepted set cannot drift
- * between the surface that lists a plugin and the surface that loads it.
+ * specific first: Zeta's own `zeta` key, the legacy `zetacode` spelling kept so
+ * an older Zeta package still loads, then the upstream `pi` key. Every manifest
+ * reader — session loading, listing, installation, extension-directory
+ * resolution, discovery — goes through {@link readPluginManifest} so the
+ * accepted set cannot drift between the surface that lists a plugin and the
+ * surface that loads it.
  */
-export const PLUGIN_MANIFEST_KEYS = ["zeta", "pi"] as const;
+export const PLUGIN_MANIFEST_KEYS = ["zeta", "zetacode", "pi"] as const;
 
 /** One of {@link PLUGIN_MANIFEST_KEYS}. */
 export type PluginManifestKey = (typeof PLUGIN_MANIFEST_KEYS)[number];
@@ -174,8 +176,8 @@ export type PluginPackageJson = Partial<Record<PluginManifestKey, PluginManifest
 /**
  * The manifest block of a plugin's `package.json`, or `undefined` when the
  * package ships none (and is therefore not a plugin). Key order is
- * {@link PLUGIN_MANIFEST_KEYS}: a package declaring both `zeta` and `pi` is
- * read as a Zeta plugin.
+ * {@link PLUGIN_MANIFEST_KEYS}: a package declaring more than one is read
+ * through the first key present (`zeta` > `zetacode` > `pi`).
  *
  * Generic over the block shape so a caller that reads only part of a manifest
  * (discovery reads `extensions`) still shares the key list and its order.
@@ -264,7 +266,7 @@ export interface InstalledPlugin {
 	version: string;
 	/** Absolute path to package directory */
 	path: string;
-	/** Parsed zeta/pi manifest */
+	/** Parsed zeta/zetacode/pi manifest */
 	manifest: PluginManifest;
 	/**
 	 * Enabled features:

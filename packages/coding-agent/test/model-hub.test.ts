@@ -19,6 +19,7 @@ import { nativeShell } from "./helpers/native-shell";
 import { cfgRetryFallbackChains } from "@linxiraos/zeta/session/settings";
 import { AUTO_THINKING } from "@linxiraos/zeta/thinking/levels";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
+import { visibleWidth } from "@linxiraos/pi-tui/text/width";
 import { createModelBrowserSource } from "../src/modes/model-browser-source";
 import {
 	buildBrowserItems,
@@ -2336,6 +2337,26 @@ describe("ModelHub", () => {
 			gate.resolve();
 			await Bun.sleep(0);
 			expect(normalize(hub.render(220))).not.toContain("refreshing model list");
+		});
+	});
+
+	describe("CJK role alignment", () => {
+		test("aligns role model values by cell width for CJK role tags", () => {
+			const model = makeModel("test", "chat-model");
+			const settings = Settings.isolated({
+				modelRoles: { 中文角色: "test/chat-model", slow: "test/chat-model" },
+				modelTags: { 中文角色: { name: "中文角色", color: "accent" } },
+			});
+			const { hub } = createHub({ models: [model], scoped: true, settings });
+			hub.handleInput(UP);
+			const lines = hub.render(220).map(line => stripVTControlCharacters(line));
+			const cjk = lines.find(line => line.includes("中文角色") && line.includes("test/"));
+			const ascii = lines.find(line => line.includes("SLOW") && line.includes("test/"));
+			expect(cjk).toBeDefined();
+			expect(ascii).toBeDefined();
+			const column = (line: string): number => visibleWidth(line.slice(0, line.indexOf("test/")));
+			expect(column(cjk!)).toBeGreaterThan(0);
+			expect(column(cjk!)).toBe(column(ascii!));
 		});
 	});
 

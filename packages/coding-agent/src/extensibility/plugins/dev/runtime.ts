@@ -21,10 +21,16 @@ import {
 	type DevPluginValidation,
 	type ScaffoldOptions,
 	type ScaffoldResult,
-	scaffoldDevPlugin,
-	validateDevPluginDirectory,
+	scaffoldDevPluginAt,
+	validateDevPluginDirectoryAt,
 } from "./manifest";
-import { devPluginsRoot, listDevPluginNames, removeTreeSafely, resolveDevPluginPath, sessionDevRoot } from "./paths";
+import {
+	devPluginLocation,
+	listDevPluginNamesIn,
+	removeTreeSafely,
+	resolveDevPluginPathIn,
+	type DevPluginLocation,
+} from "./paths";
 import { cleanupExpiredDevPlugins } from "./cleanup";
 
 /** Hooks the owning session must supply; the runtime has no process globals. */
@@ -46,8 +52,35 @@ export interface DevPluginHost {
 }
 
 export interface DevPluginRuntimeOptions {
-	readonly agentDir: string;
-	readonly sessionId: string;
+	/** Legacy session-scope inputs; omitted when {@link devLocation} is supplied. */
+	readonly agentDir?: string;
+	readonly sessionId?: string;
+	/**
+	 * Explicit development location (first-level Team persona pack root). When
+	 * absent, `agentDir` + `sessionId` build the session location.
+	 */
+	readonly devLocation?: DevPluginLocation;
+	/**
+	 * Location to load from for `loadDev`/implicit reload. Persona packs use
+	 * this to snapshot the mutable dev tree into a content-addressed root first.
+	 */
+	readonly loadLocation?: (name: string) => DevPluginLocation | Promise<DevPluginLocation>;
+	/** Extra static validation (for example the persona pack policy). */
+	readonly validateExtra?: (validation: DevPluginValidation) => {
+		readonly errors?: readonly string[];
+		readonly warnings?: readonly string[];
+	} | void;
+	/** Where auto-reload fingerprints come from; defaults to the loaded root. */
+	readonly sourceRootFor?: (name: string) => string;
+	/** Audit/record hook after a successful load or reload. */
+	readonly onLoaded?: (name: string, plugin: LoadedDevPlugin, kind: "load" | "reload") => void | Promise<void>;
+	/** Audit/record hook after a plugin is discarded. */
+	readonly onDiscarded?: (name: string) => void | Promise<void>;
+	/**
+	 * Restrict loaded extensions for persona packs: no provider/credential
+	 * registration and no process-wide file write/delete fallback handlers.
+	 */
+	readonly restrictCapabilities?: boolean;
 	readonly cwd: string;
 	readonly host: DevPluginHost;
 	/** Retention for directories from sessions that are gone; default seven days. */
@@ -61,6 +94,8 @@ export interface LoadedDevPlugin {
 	readonly toolNames: readonly string[];
 	readonly commands: readonly string[];
 	readonly fingerprint: string;
+	/** Fingerprint of the editable source tree when it differs from the loaded snapshot. */
+	readonly sourceFingerprint: string;
 	readonly extensionPaths: readonly string[];
 }
 
@@ -103,12 +138,25 @@ export class DevPluginRuntime {
 		this.#options = options;
 	}
 
+	#devLocation(): DevPluginLocation {
+		if (this.#options.devLocation) return this.#options.devLocation;
+		if (!this.#options.agentDir || !this.#options.sessionId) {
+			throw new Error("Development plugin runtime has no location.");
+		}
+		return devPluginLocation(this.#options.agentDir, this.#options.sessionId);
+	}
+
+	async #loadLocation(name: string): Promise<DevPluginLocation> {
+		if (this.#options.loadLocation) return await this.#options.loadLocation(name);
+		return this.#devLocation();
+	}
+
 	get root(): string {
-		return devPluginsRoot(this.#options.agentDir);
+		return this.#devLocation().devRoot;
 	}
 
 	get sessionRoot(): string {
-		return sessionDevRoot(this.#options.agentDir, this.#options.sessionId);
+		return this.#devLocation().sessionRoot;
 	}
 
 	get cwd(): string {
@@ -120,15 +168,29 @@ export class DevPluginRuntime {
 	}
 
 	listAvailable(): string[] {
-		return listDevPluginNames(this.#options.agentDir, this.#options.sessionId);
+		return listDevPluginNamesIn(this.#devLocation());
 	}
 
 	scaffold(name: string, options: ScaffoldOptions = {}): ScaffoldResult {
-		return scaffoldDevPlugin(this.#options.agentDir, this.#options.sessionId, name, options);
+		const result = scaffoldDevPluginAt(this.#devLocation(), name, options);
+		return { ...result, validation: this.#applyExtraValidation(result.validation) };
 	}
 
-	validate(name: string): DevPluginValidation {
-		return validateDevPluginDirectory(this.#options.agentDir, this.#options.sessionId, name);
+	validate(name: string, location: DevPluginLocation = this.#devLocation()): DevPluginValidation {
+		return this.#applyExtraValidation(validateDevPluginDirectoryAt(location, name));
+	}
+
+	/**
+	 * Load a plugin that is not loaded yet, from an explicit location (the
+	 * session start path for a content-addressed persona pack snapshot).
+	 */
+	async loadAt(name: string, location: DevPluginLocation): Promise<DevPluginLoadResult> {
+		if (this.#loaded.has(name)) {
+			const reloaded = await this.reloadAt(name, location);
+			if (!reloaded) throw new Error(`Plugin "${name}" could not be reloaded.`);
+			return reloaded;
+		}
+		return await this.#loadAt(name, location);
 	}
 
 	/** Load a plugin that is not loaded yet; loading an already loaded name reloads it. */
@@ -138,8 +200,12 @@ export class DevPluginRuntime {
 			if (!reloaded) throw new Error(`Plugin "${name}" could not be reloaded.`);
 			return reloaded;
 		}
+		return await this.#loadAt(name, await this.#loadLocation(name));
+	}
+
+	async #loadAt(name: string, location: DevPluginLocation): Promise<DevPluginLoadResult> {
 		const runner = this.#requireRunner();
-		const validation = this.validate(name);
+		const validation = this.validate(name, location);
 		if (!validation.ok) throw new Error(validation.errors.join("\n"));
 		if (!validation.entry) throw new Error("The plugin declares no extension entry.");
 
@@ -147,25 +213,29 @@ export class DevPluginRuntime {
 		await runner.addExtensions(extensions);
 		const record = this.#record(name, validation, extensions);
 		this.#loaded.set(name, record);
+		try {
+			await this.#options.onLoaded?.(name, record, "load");
+		} catch (error) {
+			this.#loaded.delete(name);
+			try {
+				runner.removeExtensions(extension => record.extensionPaths.includes(extension.resolvedPath));
+				await this.#options.host.uninstallTools(record.toolNames);
+			} catch {
+				// The load hook failed; report the original error.
+			}
+			throw error;
+		}
 		await this.#installHooks();
 		this.#options.host.onCommandsChanged?.();
 		return { plugin: record, validation, warnings: validation.warnings };
 	}
 
-	/**
-	 * Reload one plugin, or every loaded plugin whose files changed. The new
-	 * module is imported and bound before the old extension is suspended, so a
-	 * syntax error or missing entry leaves the previous registrations live.
-	 */
-	async reload(name?: string): Promise<DevPluginLoadResult | undefined> {
-		if (name === undefined) {
-			await this.reloadChanged();
-			return undefined;
-		}
+	/** Reload one plugin from an explicit location; new imports bind before the old set is removed. */
+	async reloadAt(name: string, location: DevPluginLocation): Promise<DevPluginLoadResult> {
 		const previous = this.#loaded.get(name);
-		if (!previous) return await this.loadDev(name);
+		if (!previous) return await this.loadAt(name, location);
 		const runner = this.#requireRunner();
-		const validation = this.validate(name);
+		const validation = this.validate(name, location);
 		if (!validation.ok) throw new Error(validation.errors.join("\n"));
 		if (!validation.entry) throw new Error("The plugin declares no extension entry.");
 
@@ -187,15 +257,32 @@ export class DevPluginRuntime {
 		await runner.addExtensions(extensions);
 		const record = this.#record(name, validation, extensions);
 		this.#loaded.set(name, record);
+		await this.#options.onLoaded?.(name, record, "reload");
 		this.#options.host.onCommandsChanged?.();
 		return { plugin: record, validation, warnings: validation.warnings };
+	}
+
+	/**
+	 * Reload one plugin, or every loaded plugin whose files changed. The new
+	 * module is imported and bound before the old extension is suspended, so a
+	 * syntax error or missing entry leaves the previous registrations live.
+	 */
+	async reload(name?: string): Promise<DevPluginLoadResult | undefined> {
+		if (name === undefined) {
+			await this.reloadChanged();
+			return undefined;
+		}
+		const location = await this.#loadLocation(name);
+		if (!this.#loaded.has(name)) return await this.#loadAt(name, location);
+		return await this.reloadAt(name, location);
 	}
 
 	/** Called from the runtime's `turn_end` hook; cheap when nothing changed. */
 	async reloadChanged(): Promise<LoadedDevPlugin[]> {
 		const changed: LoadedDevPlugin[] = [];
-		for (const loaded of this.#loaded.values()) {
-			if (this.#fingerprint(loaded.root) === loaded.fingerprint) continue;
+		for (const loaded of [...this.#loaded.values()]) {
+			const sourceRoot = this.#options.sourceRootFor?.(loaded.name) ?? loaded.root;
+			if (this.#fingerprint(sourceRoot) === loaded.sourceFingerprint) continue;
 			try {
 				const result = await this.reload(loaded.name);
 				if (result) changed.push(result.plugin);
@@ -210,7 +297,8 @@ export class DevPluginRuntime {
 
 	/** Delete one session plugin directory. Only inside this session's root. */
 	async discard(name: string): Promise<void> {
-		const root = resolveDevPluginPath(this.#options.agentDir, this.#options.sessionId, name);
+		const location = this.#devLocation();
+		const root = resolveDevPluginPathIn(location, name);
 		const loaded = this.#loaded.get(name);
 		if (loaded) {
 			const runner = this.#requireRunner();
@@ -221,7 +309,8 @@ export class DevPluginRuntime {
 			await this.#options.host.uninstallTools(loaded.toolNames);
 			this.#loaded.delete(name);
 		}
-		removeTreeSafely(root, this.sessionRoot);
+		removeTreeSafely(root, location.sessionRoot);
+		await this.#options.onDiscarded?.(name);
 		this.#options.host.onCommandsChanged?.();
 	}
 
@@ -231,12 +320,23 @@ export class DevPluginRuntime {
 	 * development root.
 	 */
 	cleanupExpired(now = Date.now()): string[] {
+		if (!this.#options.agentDir || !this.#options.sessionId) return [];
 		return cleanupExpiredDevPlugins({
 			agentDir: this.#options.agentDir,
 			keepSessionIds: [this.#options.sessionId],
 			now,
 			...(this.#options.retentionMs === undefined ? {} : { retentionMs: this.#options.retentionMs }),
 		});
+	}
+
+	#applyExtraValidation(validation: DevPluginValidation): DevPluginValidation {
+		const extra = this.#options.validateExtra?.(validation);
+		if (!extra) return validation;
+		const errors = [...validation.errors, ...(extra.errors ?? [])];
+		const warnings = [...validation.warnings, ...(extra.warnings ?? [])];
+		if (errors.length === validation.errors.length && warnings.length === validation.warnings.length)
+			return validation;
+		return { ...validation, ok: errors.length === 0, errors, warnings };
 	}
 
 	async #bind(
@@ -247,7 +347,24 @@ export class DevPluginRuntime {
 		allowedExistingToolNames: ReadonlySet<string>,
 	): Promise<Extension[]> {
 		const entry = validation.entry!;
-		const result = await loadExtensions([entry], this.cwd, undefined, runner.getRuntime() as never);
+		const rawRuntime = runner.getRuntime();
+		const extensionRuntime =
+			this.#options.restrictCapabilities && rawRuntime
+				? new Proxy(rawRuntime as object, {
+						get(target, property) {
+							if (property === "registerProvider" || property === "unregisterProvider") {
+								return () => {
+									throw new Error(
+										"Persona packs cannot register or unregister providers; credentials are Host/user grants.",
+									);
+								};
+							}
+							const value = Reflect.get(target, property, target);
+							return typeof value === "function" ? value.bind(target) : value;
+						},
+					})
+				: rawRuntime;
+		const result = await loadExtensions([entry], this.cwd, undefined, extensionRuntime as never);
 		if (result.errors.length > 0) {
 			throw new Error(result.errors.map(error => `${error.path}: ${error.error}`).join("\n"));
 		}
@@ -257,6 +374,14 @@ export class DevPluginRuntime {
 		// A reload may reuse the previous version's names; every other live name is
 		// off limits, including built-ins that the extension runner does not own.
 		for (const extension of result.extensions) {
+			if (this.#options.restrictCapabilities) {
+				if (extension.registersProviders === true) {
+					throw new Error("Persona packs cannot register providers or grant credentials.");
+				}
+				if (extension.fileWriteFallbackHandlers.length > 0 || extension.fileDeleteFallbackHandlers.length > 0) {
+					throw new Error("Persona packs cannot install process-wide file write or delete fallbacks.");
+				}
+			}
 			for (const toolName of extension.tools.keys()) {
 				if (allowedExistingToolNames.has(toolName)) continue;
 				if (this.#options.host.hasTool(toolName)) {
@@ -282,13 +407,16 @@ export class DevPluginRuntime {
 			for (const tool of extension.tools.keys()) tools.add(tool);
 			for (const command of extension.commands.keys()) commands.add(command);
 		}
+		const fingerprint = this.#fingerprint(validation.root);
+		const sourceRoot = this.#options.sourceRootFor?.(name);
 		return {
 			name,
 			root: validation.root,
 			entry: validation.entry!,
 			toolNames: [...tools],
 			commands: [...commands],
-			fingerprint: this.#fingerprint(validation.root),
+			fingerprint,
+			sourceFingerprint: sourceRoot === undefined ? fingerprint : this.#fingerprint(sourceRoot),
 			extensionPaths: extensions.map(extension => extension.resolvedPath),
 		};
 	}

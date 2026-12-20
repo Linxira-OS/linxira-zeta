@@ -1697,7 +1697,10 @@ export class ExtensionUiController {
 				if (options?.overlay) {
 					let node: UiNode | undefined;
 					handle = this.ctx.shell.overlays.show(
-						() => extensionOverlay((node = view()), options.fullscreen === true, this.ctx.shell.native()),
+						() =>
+							extensionOverlay((node = view()), options.fullscreen === true, this.ctx.shell.native(), () =>
+								done(undefined as T),
+							),
 						// A view that is its own sheet takes the keys on the screen inside it.
 						{
 							focus: root => (node && node !== root ? node : (root.children()[0] ?? root)),

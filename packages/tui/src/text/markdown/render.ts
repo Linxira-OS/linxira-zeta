@@ -33,6 +33,7 @@ import {
 import { EXTENSION_LINK_ID, extensionLinkTest } from "./links";
 import { mermaidRows } from "./mermaid";
 import { markdownLook } from "./look";
+import { richMarkdownToPlainMarkdown } from "./rich";
 import { type MarkdownStyles, markdownStyles, stylePrefix } from "./styles";
 import { growingTableCell, repairOrphanClosingFence, speculativeStreamingSource } from "./stream";
 import { renderTable } from "./table";
@@ -930,7 +931,7 @@ export function renderMarkdownFrame(source: string, width: number, given: Markdo
 	if (!source.trim()) return { rows: [], stable: 0 };
 	const options = withHostLook(given);
 	const stream = options.stream ?? false;
-	const normalized = normalizeSource(source, stream);
+	const normalized = richMarkdownToPlainMarkdown(normalizeSource(source, stream));
 	const inner = Math.max(1, width - 2 * (options.paddingX ?? 0));
 	const paddingY = options.paddingY ?? 0;
 	if (!stream) {

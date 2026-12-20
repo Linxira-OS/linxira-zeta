@@ -87,6 +87,7 @@ import { extractImagePastePathsFromText, extractImagePathFromText } from "../vie
 import { formatQueueShorthand, parseQueueShorthand, splitQueuedMessages } from "../view-model/prompt/queue-input";
 import {
 	backendAttachRefusalHint,
+	backendAttachTeamAttach,
 	backendAttachTeamMode,
 	backendAttachTodoHudAction,
 	isBackendAttachLocalCommand,
@@ -1474,6 +1475,13 @@ export class InputController {
 									`Could not change Team mode: ${error instanceof Error ? error.message : String(error)}`,
 								);
 							});
+							return;
+						}
+						if (backendAttachTeamAttach(text)) {
+							// Team rooms/workers live on the backend; binding the local
+							// replica would point the Hub at the wrong transcript.
+							this.ctx.composer.clearDraft();
+							backendAttach.sendCommand(text);
 							return;
 						}
 					}

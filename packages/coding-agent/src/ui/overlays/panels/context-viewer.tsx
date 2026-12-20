@@ -19,6 +19,7 @@ import type {
 	ContextViewData,
 	ContextViewEntry,
 } from "../../../session/context-view-model";
+import { M } from "../../../i18n";
 import { PREVIEW_LIMITS, shortenEmbeddedPaths, shortenPath } from "../../../utils/render-utils";
 import { replaceTabs } from "../../../utils/text-width";
 import "../../styles/panels/context-viewer";
@@ -415,7 +416,7 @@ export class ContextViewerModel {
 		readonly terminal: ContextViewerTerminal = {},
 	) {
 		const { breakdown } = data;
-		this.modelLabel = safeText(breakdown.model?.name ?? breakdown.model?.id ?? "no model");
+		this.modelLabel = safeText(breakdown.model?.name ?? breakdown.model?.id ?? M.ctxNoModel);
 		const window = breakdown.contextWindow;
 		this.allocation = allocateUsage(data.categories, breakdown.usedTokens);
 		this.drawable = window > 0 && Number.isFinite(window) ? this.allocation : undefined;
@@ -801,7 +802,7 @@ function Entry(props: { readonly model: ContextViewerModel }): JSXNode {
 export function contextHead(model: ContextViewerModel): TspSpan[] {
 	const category = model.state === "overview" ? undefined : model.category;
 	return [
-		{ t: "Context", s: "strong" },
+		{ t: M.ccContextTitle, s: "strong" },
 		{ t: ` · ${category ? safeText(category.label) : model.modelLabel}`, s: "muted" },
 	];
 }
@@ -855,8 +856,8 @@ export function ContextViewer(props: ContextViewerProps): JSXNode {
 					{children}
 					<row key="actions" role="zeta.actions" align="center" gap="sm">
 						<spacer grow={1} />
-						{state !== "overview" && <ActionButton id="back" label="Back" title="Back" />}
-						<ActionButton id="close" label="Close" title="Close" />
+						{state !== "overview" && <ActionButton id="back" label={M.adBack} title={M.adBack} />}
+						<ActionButton id="close" label={M.adCloseItem} title={M.adCloseItem} />
 					</row>
 				</col>
 			);

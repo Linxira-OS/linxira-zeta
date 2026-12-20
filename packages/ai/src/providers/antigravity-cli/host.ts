@@ -37,6 +37,7 @@ import {
 } from "./conversation-store";
 import { agyCredentialEnv } from "./credentials";
 import { type McpCallHandler, McpBridge, type McpToolDefinition, type McpToolOutput } from "./mcp-bridge";
+import { agySpawnOptions } from "./spawn-options";
 import {
 	inputBlocks,
 	type Ledger,
@@ -887,13 +888,13 @@ async function startTransport(options: AgyTransportOptions): Promise<AgyTranspor
 				String(bridge.port),
 				"--dangerously-skip-permissions",
 			],
-			{
+			agySpawnOptions({
 				cwd: options.cwd,
 				stdin: "pipe",
 				stdout: "pipe",
 				stderr: "ignore",
 				env: { ...Bun.env, ...agyCredentialEnv(), AGY_CLI_DISABLE_AUTO_UPDATE: "1" },
-			},
+			}),
 		);
 		let closed = false;
 		const close = () => {

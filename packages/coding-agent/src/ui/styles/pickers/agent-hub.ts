@@ -345,8 +345,11 @@ function metricColumns(metrics: AgentMetrics, age: string): string {
 	];
 	const cost = formatCost(metrics.cost);
 	return [
-		cost.length >= 8 ? cost : cost.padEnd(8),
-		...cells.map(([text, width]) => truncate(text, width).padStart(width)),
+		visibleWidth(cost) >= 8 ? cost : padTo(cost, 8),
+		...cells.map(([text, width]) => {
+			const fitted = truncate(text, width);
+			return `${spaces(Math.max(0, width - visibleWidth(fitted)))}${fitted}`;
+		}),
 	].join(" ");
 }
 

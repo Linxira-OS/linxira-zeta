@@ -23,6 +23,7 @@ import type {
 } from "../memory-backend/types";
 import memoryConsolidationPrompt from "../prompts/system/memory-consolidation-system.md" with { type: "text" };
 import memoryExtractionPrompt from "../prompts/system/memory-extraction-system.md" with { type: "text" };
+import { memoryScopeBindingForOperation, resolveWriteScope, type MemoryScopeBinding } from "../memory-backend/scopes";
 import type { AgentSession } from "../session/agent-session";
 import { tinyModelClient } from "../tiny/title-client";
 import { unmeteredMessage } from "../utils/title-generator";
@@ -152,6 +153,7 @@ export const mnemopiBackend: MemoryBackend = {
 				session.sessionManager,
 				session.sessionManager.getMemoryNamespace(),
 				session,
+				memoryScopeBindingForOperation({ session }),
 			);
 			await Promise.all([loadMnemopi(), loadMnemopiCore()]);
 			await installMnemopiState(session, config, getMnemopiSessionStateFromParent(options));
@@ -190,7 +192,12 @@ export const mnemopiBackend: MemoryBackend = {
 		const config =
 			previous?.config ??
 			(session
-				? loadMnemopiConfig(session.settings, agentDir, session.sessionManager.getMemoryNamespace())
+				? loadMnemopiConfig(
+						session.settings,
+						agentDir,
+						session.sessionManager.getMemoryNamespace(),
+						memoryScopeBindingForOperation({ session }),
+					)
 				: undefined);
 		if (!config) return;
 		await loadMnemopiCore();
@@ -224,6 +231,7 @@ export const mnemopiBackend: MemoryBackend = {
 					session.sessionManager,
 					session.sessionManager.getMemoryNamespace(),
 					session,
+					memoryScopeBindingForOperation({ session }),
 				);
 				await Promise.all([loadMnemopi(), loadMnemopiCore()]);
 				state = await installMnemopiState(session, config);
@@ -246,7 +254,12 @@ export const mnemopiBackend: MemoryBackend = {
 		const config =
 			state?.config ??
 			(session
-				? loadMnemopiConfig(session.settings, agentDir, session.sessionManager.getMemoryNamespace())
+				? loadMnemopiConfig(
+						session.settings,
+						agentDir,
+						session.sessionManager.getMemoryNamespace(),
+						memoryScopeBindingForOperation({ session }),
+					)
 				: undefined);
 		if (!config) return undefined;
 		const [{ inspectDatabase }] = await Promise.all([loadMnemopiDiagnose(), loadMnemopiCore()]);
@@ -317,7 +330,8 @@ export const mnemopiBackend: MemoryBackend = {
 		return { backend: "mnemopi", query, count: items.length, items };
 	},
 
-	async save({ cwd, session }, input: MemoryBackendSaveInput) {
+	async save(context, input: MemoryBackendSaveInput) {
+		const { cwd, session } = context;
 		const state = getMnemopiSessionState(session);
 		const primary = state?.aliasOf ?? state;
 		if (!primary) {
@@ -329,23 +343,41 @@ export const mnemopiBackend: MemoryBackend = {
 		}
 		const content = input.content.trim();
 		if (!content) return { backend: "mnemopi", stored: 0, message: "Memory content is empty." };
+		const binding = memoryScopeBindingForOperation(context);
+		const targetScope = resolveWriteScope(binding, context.writeTarget);
+		let targetBank: ReturnType<typeof primary.getScopedRecallTargets>[number] | undefined;
+		if (targetScope.kind === "persona") {
+			const personaBank = primary.config.personaBank;
+			targetBank = primary.getScopedRecallTargets().find(target => target.bank === personaBank);
+			if (!targetBank) {
+				return {
+					backend: "mnemopi",
+					stored: 0,
+					message: "Mnemopi persona scope is not available for this session.",
+				};
+			}
+		}
 		let id: string;
 		try {
-			id = primary.rememberScoped(content, {
-				source: input.source || "coding-agent-memory-command",
-				importance: normalizeImportance(input.importance),
-				metadata: {
-					session_id: primary.sessionId,
-					cwd,
-					context: input.context ?? null,
-					operation: "memory.save",
+			id = primary.rememberScoped(
+				content,
+				{
+					source: input.source || "coding-agent-memory-command",
+					importance: normalizeImportance(input.importance),
+					metadata: {
+						session_id: primary.sessionId,
+						cwd,
+						context: input.context ?? null,
+						operation: "memory.save",
+					},
+					scope: "bank",
+					extract: true,
+					extractEntities: true,
+					veracity: "stated",
+					memoryType: "fact",
 				},
-				scope: "bank",
-				extract: true,
-				extractEntities: true,
-				veracity: "stated",
-				memoryType: "fact",
-			});
+				targetBank,
+			);
 		} catch (error) {
 			const reason = error instanceof Error ? error.message : String(error);
 			return { backend: "mnemopi", stored: 0, ids: [], message: `Mnemopi did not store the memory: ${reason}` };
@@ -367,7 +399,12 @@ function collectBankStats(agentDir: string, session: AgentSession | undefined): 
 	const state = getMnemopiSessionState(session);
 	if (state) return withLoopPhase("mnemopi.open", () => state.getScopedStats());
 	if (!session) return [];
-	const config = loadMnemopiConfig(session.settings, agentDir, session.sessionManager.getMemoryNamespace());
+	const config = loadMnemopiConfig(
+		session.settings,
+		agentDir,
+		session.sessionManager.getMemoryNamespace(),
+		memoryScopeBindingForOperation({ session }),
+	);
 	const owned = withLoopPhase("mnemopi.open", () =>
 		getMnemopiScopedBanks(config).map(bank => ({ bank, memory: createStatsMemory(config, bank) })),
 	);
@@ -503,8 +540,9 @@ async function loadMnemopiConfigWithProviders(
 	usageLedger: Partial<ModelUsageLedger>,
 	memoryNamespace: string | undefined,
 	session: AgentSession,
+	binding?: MemoryScopeBinding,
 ): Promise<MnemopiBackendConfig> {
-	const config = loadMnemopiConfig(settings, agentDir, memoryNamespace);
+	const config = loadMnemopiConfig(settings, agentDir, memoryNamespace, binding);
 	config.providerOptions = await resolveMnemopiProviderOptions(
 		config,
 		settings,

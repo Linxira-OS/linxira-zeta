@@ -13,6 +13,7 @@
 import * as fs from "node:fs/promises";
 import { ADVISOR_TRANSCRIPT_STEM } from "../advisor/transcript-names";
 import type { Settings } from "../config/settings";
+import { sanitizeAgentId } from "./name-generator";
 import { cfgTaskCrossInstance } from "./settings";
 /** HUD expander click target reserved by the allocator so it cannot name a subagent. */
 export const PINNED_HUD_TOGGLE_ID = "@omp:toggle-pinned-hud";
@@ -38,6 +39,61 @@ const RESERVED_AGENT_ID_STEMS = new Set([
 ]);
 
 const idKey = (id: string): string => id.toLowerCase();
+
+const SAFE_AGENT_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
+const SENTINEL_AGENT_ID_PATTERN = /^@[A-Za-z0-9_:-]+$/;
+const DOTTED_DEVICE_AGENT_ID_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+const UNSAFE_PATH_CHARS = /[\\/\0\x00-\x1f\x7f]/;
+
+/**
+ * Whether an agent output id (including a dot-qualified nested id) can be
+ * joined under the artifacts directory without escaping it or forging a
+ * nested/identity segment.
+ */
+export function isPathSafeAgentOutputId(id: string): boolean {
+	if (!id || UNSAFE_PATH_CHARS.test(id)) return false;
+	return id.split(".").every(segment => segment.length > 0 && segment !== "..");
+}
+
+/**
+ * Normalize a requested agent id before it becomes an artifact filename.
+ * Existing sentinel/Windows-device forms keep their spelling so the allocator's
+ * reservation/suffix rules still apply; path separators, traversal dots, and
+ * other unsafe characters are deterministically sanitized.
+ */
+function sanitizeRequestedAgentId(id: string): string {
+	const trimmed = id.trim();
+	if (!trimmed) throw new Error("Agent id must not be empty.");
+	if (
+		!UNSAFE_PATH_CHARS.test(trimmed) &&
+		!trimmed.startsWith(".") &&
+		!trimmed.endsWith(".") &&
+		!trimmed.includes("..") &&
+		(SAFE_AGENT_ID_PATTERN.test(trimmed) ||
+			(isReservedAgentId(trimmed) && DOTTED_DEVICE_AGENT_ID_PATTERN.test(trimmed)) ||
+			SENTINEL_AGENT_ID_PATTERN.test(trimmed))
+	) {
+		return trimmed;
+	}
+	const sanitized = sanitizeAgentId(trimmed);
+	if (!sanitized || !isPathSafeAgentOutputId(sanitized)) {
+		throw new Error(`Invalid agent id: ${JSON.stringify(id)}`);
+	}
+	return sanitized;
+}
+
+/** Sanitize a dot-qualified parent prefix (`Anna` or `Anna.Bob`). */
+function sanitizeParentPrefix(prefix: string): string {
+	const segments = prefix
+		.split(".")
+		.map(segment => sanitizeAgentId(segment))
+		.filter((segment): segment is string => segment !== undefined);
+	const sanitized = segments.join(".");
+	if (!sanitized || !isPathSafeAgentOutputId(sanitized)) {
+		throw new Error(`Invalid agent id parent prefix: ${JSON.stringify(prefix)}`);
+	}
+	return sanitized;
+}
 
 /**
  * Whether `id` would collide with a reserved session folder or a Windows
@@ -79,7 +135,7 @@ export class AgentOutputManager {
 
 	constructor(getArtifactsDir: () => string | null, options?: { parentPrefix?: string; settings?: Settings }) {
 		this.#getArtifactsDir = getArtifactsDir;
-		this.#parentPrefix = options?.parentPrefix;
+		this.#parentPrefix = options?.parentPrefix === undefined ? undefined : sanitizeParentPrefix(options.parentPrefix);
 		this.#settings = options?.settings;
 		// Reserve the advisor transcript stem: a subagent allocated this id would
 		// write `<id>.jsonl`, clobbering the advisor's `__advisor.jsonl` in the same
@@ -168,7 +224,8 @@ export class AgentOutputManager {
 	 */
 	async allocate(id: string): Promise<string> {
 		await this.#ensureInitialized();
-		const usePrefix = /^\d+$/.test(id) && this.#settings && cfgTaskCrossInstance.get(this.#settings);
-		return this.#allocateUnique(usePrefix ? `Agent${id}` : id);
+		const requested = sanitizeRequestedAgentId(id);
+		const usePrefix = /^\d+$/.test(requested) && this.#settings && cfgTaskCrossInstance.get(this.#settings);
+		return this.#allocateUnique(usePrefix ? `Agent${requested}` : requested);
 	}
 }

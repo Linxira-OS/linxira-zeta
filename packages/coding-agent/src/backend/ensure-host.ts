@@ -14,6 +14,7 @@ import { resolveServeAccess, type ServeAccess } from "../server/serve-access";
 import {
 	clearServeRegistration,
 	isPidAlive,
+	isServeRegistrationVisible,
 	listServeRegistrations,
 	pruneStaleServeRegistrations,
 	probeServeIdentity,
@@ -201,7 +202,11 @@ export async function ensureHost(options: EnsureHostOptions = {}): Promise<Ensur
 	const probe = options.probe ?? probeServeIdentity;
 	const wanted = options.timeoutMs ?? 1_500;
 	if (!options.registrations) pruneStaleServeRegistrations();
-	const registrations = options.registrations?.() ?? listServeRegistrations();
+	// Injected registries get the same own-visibility rule as the on-disk list:
+	// an unrelated launch must never probe/reuse/handoff another pid's own backend.
+	const registrations = (options.registrations?.() ?? listServeRegistrations()).filter(registration =>
+		isServeRegistrationVisible(registration),
+	);
 	const { live, unresponsive } = await probeRegistrations(probe, wanted, registrations, options.isAlive ?? isPidAlive);
 	const sameVersion = live.find(entry => entry.identity.version === VERSION);
 	if (sameVersion) {
@@ -277,7 +282,10 @@ export async function ensureHost(options: EnsureHostOptions = {}): Promise<Ensur
 		access: access.access satisfies ServeAccess,
 		cwd: options.cwd ?? process.cwd(),
 		env,
-		channels: options.channels ?? true,
+		// IM channels are an explicit opt-in: only `serve --channels` (or an
+		// enabled web.yml instance inside serve) owns adapters. Callers that do
+		// want a forced channel start pass `channels: true` deliberately.
+		channels: options.channels === true,
 		...(options.cliInvocation ? { cliInvocation: options.cliInvocation } : {}),
 	});
 	if (result.action === "failed" || result.status.pid === null || result.status.webUrl === null) {

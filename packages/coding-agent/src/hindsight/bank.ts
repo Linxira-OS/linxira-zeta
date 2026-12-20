@@ -23,6 +23,7 @@
 import * as path from "node:path";
 import * as vcs from "@linxiraos/pi-natives/vcs";
 import { logger } from "@linxiraos/pi-utils";
+import { memoryScopeStorageKey, memoryScopeStorageKeys, type MemoryScopeBinding } from "../memory-backend/scopes";
 import type { HindsightClientApi } from "./client";
 import type { HindsightConfig } from "./config";
 
@@ -130,6 +131,50 @@ export function computeBankScope(config: HindsightConfig, directory: string, mem
  */
 export function deriveBankId(config: HindsightConfig, directory: string): string {
 	return computeBankScope(config, directory).bankId;
+}
+
+/** Resolved dual-scope Hindsight routing: read banks in order plus the explicit retain target. */
+export interface ScopedHindsightBanks {
+	retain: BankScope;
+	recall: BankScope[];
+	recallBankIds: string[];
+	personaBankId?: string;
+}
+
+/**
+ * Resolve the read set and retain bank for a memory scope binding.
+ *
+ * Legacy single-namespace sessions keep one bank (and its tag scoping). A
+ * scoped IM session reads the persona bank first and then the current
+ * conversation (private DM) bank, retaining ordinary turns in the conversation
+ * bank. The persona bank is exposed separately only for explicit promotion.
+ */
+export function computeBankScopesForBinding(
+	config: HindsightConfig,
+	directory: string,
+	binding: MemoryScopeBinding,
+): ScopedHindsightBanks {
+	if (!binding.scoped) {
+		const scope = computeBankScope(config, directory, binding.legacyNamespace);
+		return { retain: scope, recall: [scope], recallBankIds: [scope.bankId] };
+	}
+	const scopeForKey = (key: string | undefined): BankScope => computeBankScope(config, directory, key);
+	const retain = scopeForKey(memoryScopeStorageKey(binding, binding.write));
+	const recall: BankScope[] = [];
+	const recallBankIds: string[] = [];
+	for (const key of memoryScopeStorageKeys(binding, binding.read)) {
+		const scope = scopeForKey(key);
+		if (recallBankIds.includes(scope.bankId)) continue;
+		recall.push(scope);
+		recallBankIds.push(scope.bankId);
+	}
+	if (!recallBankIds.includes(retain.bankId)) {
+		recall.push(retain);
+		recallBankIds.push(retain.bankId);
+	}
+	const personaKey = binding.promotion ? memoryScopeStorageKey(binding, binding.promotion) : undefined;
+	const personaBankId = personaKey === undefined ? undefined : scopeForKey(personaKey).bankId;
+	return { retain, recall, recallBankIds, ...(personaBankId === undefined ? {} : { personaBankId }) };
 }
 
 /**

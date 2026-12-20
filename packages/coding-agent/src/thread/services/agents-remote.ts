@@ -16,6 +16,7 @@ import type {
 	AdoptOptions,
 	AgentLifecycleApi,
 	AgentReleaseOptions,
+	AgentTreeReleaseOptions,
 	PersistedSubagentReviverFactory,
 } from "../../registry/agent-lifecycle";
 import type {
@@ -243,6 +244,10 @@ export class RemoteAgentLifecycle implements AgentLifecycleApi {
 
 	release(id: string, expected?: AgentRefExpectation, options?: AgentReleaseOptions): Promise<boolean> {
 		return this.#remote.call("release", id, expected, options);
+	}
+
+	releaseTree(id: string, options?: AgentTreeReleaseOptions): Promise<boolean> {
+		return this.#remote.call("releaseTree", id, options);
 	}
 
 	dispose(_deadlineAt?: number): Promise<void> {

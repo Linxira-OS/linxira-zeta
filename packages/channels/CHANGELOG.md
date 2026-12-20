@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Added
+
+- Machine-wide channel account leases prevent two processes or duplicate configs from owning the same external bot credentials.
+
+### Fixed
+
+- Discord, Feishu and Telegram chat-type classification keeps group DMs and unknown invitation types on the non-private group policy path; inbound thread/context metadata is preserved for host routing.
+
 ## [1.5.33] - 2026-12-17
 
 - Version follows the Zeta 1.5.33 release; no package-specific user-facing change.

@@ -14,15 +14,19 @@
 //!   one gets a pseudoconsole the spawner holds ([`Pty`]), open while the job's
 //!   processes run ([`Watcher`] closes it when the last exits); a released
 //!   (`nohup`) one gets a hidden console of its own (`CREATE_NO_WINDOW`), which
-//!   lives as long as its processes. Other layouts share the host's console: a
-//!   stage that must not get the keyboard's Ctrl-C (it starts with `SIGINT`
-//!   ignored, or is a background job under job control) leads a process group
-//!   of its own, which turns Ctrl-C off in it; the others stay in the shell's
-//!   group, where Ctrl-C reaches them as `SIGINT` reaches the foreground of a
-//!   Unix terminal. A host with no console at all (a pipe-only shell process,
-//!   an ACP host behind an editor) has none to share: its externals are started
-//!   with `CREATE_NO_WINDOW` too, so Windows never allocates a visible console
-//!   window for them.
+//!   lives as long as its processes. A hosted backend's [`Sessions::Hosted`]
+//!   externals never touch the host's console either: every external gets its
+//!   own hidden console (`CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP` and
+//!   `SW_HIDE`) in its job, so neither a pipe-only serve process nor one that
+//!   inherited a visible console can make a child flash a window. Other layouts
+//!   share the host's console: a stage that must not get the keyboard's Ctrl-C
+//!   (it starts with `SIGINT` ignored, or is a background job under job
+//!   control) leads a process group of its own, which turns Ctrl-C off in it;
+//!   the others stay in the shell's group, where Ctrl-C reaches them as
+//!   `SIGINT` reaches the foreground of a Unix terminal. A host with no console
+//!   at all (a pipe-only shell process, an ACP host behind an editor) has none
+//!   to share: its externals are started with `CREATE_NO_WINDOW` too, so
+//!   Windows never allocates a visible console window for them.
 //! - **Jobs.** `PgroupSpec::New` creates a job; `Join(pid)` adds the stage to
 //!   the job led by `pid` (and its console). Signals map to the job: KILL =
 //!   `TerminateJobObject` (members exit 137, reported as `Signaled(KILL)`). On
@@ -450,9 +454,10 @@ enum JobConsole {
 	/// A hidden console of the job's own: released (`nohup`) externals under
 	/// `Sessions::Detach`, which outlive the shell and its host process.
 	Own,
-	/// A hidden console shared by a hosted shell's externals: the backend has
-	/// no visible terminal to inherit, so every external gets
-	/// `CREATE_NO_WINDOW` rather than Windows allocating a visible console.
+	/// A hidden console of its own, shared by the job's externals: a hosted
+	/// backend has no visible terminal to share, so every external gets
+	/// `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP` and `SW_HIDE` rather than
+	/// sharing the host's console or opening a per-command pseudoconsole.
 	Hidden,
 }
 
@@ -461,8 +466,9 @@ impl JobConsole {
 		match (sessions, released) {
 			(Sessions::Detach, false) => Self::Private(Pty::new()),
 			(Sessions::Detach, true) => Self::Own,
-			(Sessions::InheritHidden, true) => Self::Own,
-			(Sessions::InheritHidden, false) => Self::Hidden,
+			// A hosted shell never shares the host's console, whether the
+			// external is owned or released (`nohup`).
+			(Sessions::Hosted, _) => Self::Hidden,
 			_ => Self::Shared,
 		}
 	}
@@ -477,6 +483,11 @@ impl JobConsole {
 /// exist exactly when a console is attached. `0` from both means no console,
 /// and Windows would allocate a new one, with a visible window, for a console
 /// program started without `CREATE_NO_WINDOW`.
+///
+/// Only [`JobConsole::Shared`] consults this. [`Sessions::Hosted`] never does:
+/// its `CREATE_NO_WINDOW` policy is unconditional, so a hidden console
+/// inherited from a `CREATE_NO_WINDOW` parent cannot turn into a shared-console
+/// spawn.
 fn has_console() -> bool {
 	// SAFETY: plain queries of this process's own console; no pointers.
 	unsafe { !GetConsoleWindow().is_null() || GetConsoleCP() != 0 || GetConsoleOutputCP() != 0 }
@@ -499,6 +510,14 @@ fn shared_console_flags(has_console: bool, own_group: bool) -> u32 {
 	} else {
 		group | CREATE_NO_WINDOW
 	}
+}
+
+/// Console flags for an external that must never share the host's console:
+/// a hidden console in its own process group, paired with `SW_HIDE`. The
+/// hidden console still exists (`CONOUT$` and native libraries that need a
+/// console work), unlike `DETACHED_PROCESS`, but never shows a window.
+fn hidden_console_flags() -> u32 {
+	CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
 }
 
 /// A job's private pseudoconsole, open while processes run on it: opened for
@@ -1079,7 +1098,9 @@ fn create(
 		JobConsole::Shared => shared_console_flags(has_console(), own_group),
 		// Ctrl-C reaches every process of the pseudoconsole.
 		JobConsole::Private(_) => 0,
-		JobConsole::Own | JobConsole::Hidden => shared_console_flags(false, own_group),
+		// Hosted and released hidden consoles never share the host's console
+		// and always get their own process group, hidden window state.
+		JobConsole::Own | JobConsole::Hidden => hidden_console_flags(),
 	};
 	let flags =
 		CREATE_SUSPENDED | console | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT;

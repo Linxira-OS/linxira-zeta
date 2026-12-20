@@ -12,6 +12,7 @@ import { type JSXNode, type Reactive, read } from "@linxiraos/pi-tui";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { formatNumber } from "@linxiraos/pi-utils";
 import type { TspSpan } from "@linxiraos/pi-wire";
+import { formatMessage, M } from "../../../i18n";
 import { cardExpansion } from "../expansion";
 import { Notice } from "./notices";
 
@@ -60,14 +61,23 @@ export interface CompactionSummary {
 	readonly images?: readonly unknown[];
 }
 
-/** Divider labels per compaction method; unknown or legacy methods read "compacted". */
-const METHOD_LABELS: Readonly<Record<string, string>> = {
-	remote: "remote-compacted",
-	soft: "soft-compacted",
-	handoff: "handed-off",
-	snapcompact: "snap-compacted",
-	shake: "shaken",
-};
+/** Divider label for a compaction method; unknown or legacy methods read "compacted". */
+function methodLabel(method: string | undefined): string {
+	switch (method) {
+		case "remote":
+			return M.csLabelRemoteCompacted;
+		case "soft":
+			return M.csLabelSoftCompacted;
+		case "handoff":
+			return M.csLabelHandoff;
+		case "snapcompact":
+			return M.csLabelSnapCompacted;
+		case "shake":
+			return M.csLabelShaken;
+		default:
+			return M.csLabelCompacted;
+	}
+}
 
 function compactionDetail(message: CompactionSummary): string {
 	const before = message.tokensBefore.toLocaleString();
@@ -75,15 +85,15 @@ function compactionDetail(message: CompactionSummary): string {
 	const tokenLine =
 		message.tokensBefore > 0
 			? after !== undefined
-				? `Compacted from ${before} to ${after} tokens`
-				: `Compacted from ${before} tokens`
+				? formatMessage(M.compactionFromToTokensFmt, before, after)
+				: formatMessage(M.compactionFromTokensFmt, before)
 			: after !== undefined
-				? `Compacted to ${after} tokens`
-				: "Compacted context";
+				? formatMessage(M.compactionToTokensFmt, after)
+				: M.compactionContextLabel;
 	const frames = message.images?.length ?? 0;
-	const frameNote = frames > 0 ? `\n\n_${frames} snapcompact frame${frames === 1 ? "" : "s"} attached_` : "";
+	const frameNote = frames > 0 ? `\n\n${formatMessage(M.csFramesAttachedFmt, frames, frames === 1 ? "" : "s")}` : "";
 	const warning = message.warning
-		? `\n\n${currentTheme().symbols.icon("status.warning")} **Warning:** ${message.warning}`
+		? `\n\n${currentTheme().symbols.icon("status.warning")} ${formatMessage(M.csWarningFmt, message.warning)}`
 		: "";
 	return `**${tokenLine}**${warning}\n\n${message.summary}${frameNote}`;
 }
@@ -95,7 +105,7 @@ export function CompactionSummaryBlock(props: {
 	onToggle?: (expanded: boolean) => void;
 }): JSXNode {
 	const message = props.message;
-	const name = (message.method && METHOD_LABELS[message.method]) || "compacted";
+	const name = methodLabel(message.method);
 	const amounts = message.tokensAfter !== undefined && message.tokensBefore > 0;
 	const head: TspSpan[] = [{ t: `${name[0]!.toUpperCase()}${name.slice(1)}`, s: "muted" }];
 	if (amounts) {
@@ -112,9 +122,7 @@ export function CompactionSummaryBlock(props: {
 		});
 	const frames = message.images?.length ?? 0;
 	const caption =
-		frames > 0
-			? `Summary · ${frames} snapcompact frame${frames === 1 ? "" : "s"} attached`
-			: "Summary of the earlier conversation";
+		frames > 0 ? formatMessage(M.csSummaryFramesFmt, frames, frames === 1 ? "" : "s") : M.csSummaryDefault;
 	const label = amounts
 		? `${name} · ${formatNumber(message.tokensBefore)}→${formatNumber(message.tokensAfter!)}`
 		: name;
@@ -160,14 +168,14 @@ export function HandoffSummaryBlock(props: {
 	expanded: Reactive<boolean>;
 	onToggle?: (expanded: boolean) => void;
 }): JSXNode {
-	const detail = `**Handoff context**\n\n${handoffDocument(contentText(props.content)) || "_No handoff content._"}`;
+	const detail = `${M.csHandoffContext}\n\n${handoffDocument(contentText(props.content)) || M.csNoHandoffContent}`;
 	return (
 		<SummaryDivider
 			role="zeta.handoff"
-			head={[{ t: "Handed off", s: "muted" }]}
+			head={[{ t: M.csHeadHandoff, s: "muted" }]}
 			expanded={props.expanded}
 			onToggle={props.onToggle}
-			term={{ glyph: "icon.context", label: "handed-off", detail }}
+			term={{ glyph: "icon.context", label: M.csLabelHandoff, detail }}
 		>
 			<md text={detail} />
 		</SummaryDivider>
@@ -180,14 +188,14 @@ export function BranchSummaryBlock(props: {
 	expanded: Reactive<boolean>;
 	onToggle?: (expanded: boolean) => void;
 }): JSXNode {
-	const detail = `**Branch summary**\n\n${props.summary}`;
+	const detail = `${M.csBranchSummary}\n\n${props.summary}`;
 	return (
 		<SummaryDivider
 			role="zeta.branch"
-			head={[{ t: "Branch summarized", s: "muted" }]}
+			head={[{ t: M.csHeadBranch, s: "muted" }]}
 			expanded={props.expanded}
 			onToggle={props.onToggle}
-			term={{ glyph: "icon.branch", label: "branch", detail }}
+			term={{ glyph: "icon.branch", label: M.csLabelBranch, detail }}
 		>
 			<md text={detail} />
 		</SummaryDivider>

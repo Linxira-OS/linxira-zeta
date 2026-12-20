@@ -4,6 +4,7 @@ import * as path from "node:path";
 import {
 	$which,
 	compareVersions,
+	getProjectDir,
 	getPuppeteerDir,
 	isEnoent,
 	isRecord,
@@ -47,6 +48,13 @@ import { ToolError } from "../tool-errors";
 import { withDownload } from "../../downloads/activity";
 import { TOOL_TIMEOUTS } from "../tool-timeouts";
 import { findUserDataDirInArgs, gracefulKillTreeOnce, killTreeOnce, probeCdpResponse } from "./attach";
+import {
+	type BrowserProcessKind,
+	type BrowserProcessRecord,
+	forgetBrowserProcess,
+	registerBrowserProcess,
+	waitForBrowserProcessExit,
+} from "./process-registry";
 
 export const DEFAULT_VIEWPORT = { width: 1365, height: 768, deviceScaleFactor: 1.25 };
 
@@ -715,6 +723,12 @@ export interface LaunchHeadlessOptions extends HeadlessLaunchFeatures {
 	args?: readonly string[];
 	/** Additional exact Puppeteer default arguments to suppress. */
 	ignoreDefaultArgs?: readonly string[];
+	/** Registry kind of this launched browser process; defaults to `process-local`. */
+	processKind?: BrowserProcessKind;
+	/** Project directory whose daemon runtime dir holds the process-ownership record. */
+	projectDir?: string;
+	/** Session owner for session-scoped cleanup. */
+	ownerSessionId?: string | null;
 }
 
 /** Result of a headless Chromium launch. */
@@ -728,6 +742,10 @@ export interface LaunchHeadlessResult {
 	 * `--user-data-dir` (which OMP must not delete).
 	 */
 	userDataDir?: string;
+	/** Main browser process pid, when reported by Puppeteer. */
+	pid?: number;
+	/** Durable process-ownership record written for this launch. */
+	processRecord?: BrowserProcessRecord;
 }
 
 /**
@@ -842,9 +860,21 @@ export async function launchHeadlessBrowser(opts: LaunchHeadlessOptions): Promis
 			],
 			protocolTimeout: BROWSER_PROTOCOL_TIMEOUT_MS,
 		});
+		const pid = browser.process()?.pid;
+		const processRecord =
+			pid === undefined
+				? undefined
+				: await registerBrowserProcess({
+						pid,
+						kind: opts.processKind ?? "process-local",
+						executable: executablePath ?? process.env.PUPPETEER_EXECUTABLE_PATH ?? "chromium",
+						profileDir,
+						projectDir: opts.projectDir ?? getProjectDir(),
+						ownerSessionId: opts.ownerSessionId ?? null,
+					});
 		try {
 			const wsEndpoint = pipe ? await activePortEndpoint(activePortFile, staleActivePort) : browser.wsEndpoint();
-			return { browser, wsEndpoint, userDataDir };
+			return { browser, wsEndpoint, userDataDir, pid, processRecord };
 		} catch (error) {
 			await closeLaunchedBrowser({ browser, userDataDir });
 			throw error;
@@ -873,6 +903,7 @@ export async function closeLaunchedBrowser({
 	const pid = browser.process()?.pid;
 	if (userDataDir !== undefined && pid !== undefined) {
 		await killTreeOnce(pid).catch(() => undefined);
+		if (await waitForBrowserProcessExit(pid)) await forgetBrowserProcess(pid);
 		return;
 	}
 	try {
@@ -881,6 +912,7 @@ export async function closeLaunchedBrowser({
 		logger.debug("Failed to close headless browser; force-killing", { error: toError(err).message });
 		if (pid !== undefined) await gracefulKillTreeOnce(pid).catch(() => undefined);
 	}
+	if (pid !== undefined && (await waitForBrowserProcessExit(pid))) await forgetBrowserProcess(pid);
 }
 
 /**

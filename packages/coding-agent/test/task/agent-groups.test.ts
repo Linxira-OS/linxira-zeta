@@ -33,6 +33,8 @@ const CHINESE_LABELS: Record<string, string> = {
 	"qa-engineer": "测试工程师",
 	"technical-writer": "文档编辑",
 	"data-analyst": "数据分析师",
+	"release-manager": "发布管理员",
+	"external-liaison": "对外联络员",
 	scout: "调研员",
 	reviewer: "代码审查员",
 	"security-reviewer": "安全审查员",
@@ -212,7 +214,7 @@ describe("built-in groups and labels", () => {
 describe("bundled capability presets", () => {
 	beforeEach(() => clearBundledAgentsCache());
 
-	test("ships all twelve presets with Chinese labels and group memberships", () => {
+	test("ships all fourteen presets with Chinese labels and group memberships", () => {
 		const agents = loadBundledAgents();
 		for (const slug of Object.keys(CHINESE_LABELS)) {
 			const agent = getBundledAgent(slug);
@@ -248,6 +250,23 @@ describe("bundled capability presets", () => {
 				expect(prompt, `${slug} missing ${section}`).toContain(section);
 			}
 		}
+	});
+
+	test("release-manager has no remote publish permission by default and external-liaison stays listen-only", () => {
+		const release = getBundledAgent("release-manager");
+		expect(release?.tools).not.toContain("github");
+		expect(release?.tools).not.toContain("gitlab");
+		expect(release?.tools).not.toContain("channel_send");
+		expect(release?.requiredHostGrants).toEqual(["release.push", "release.tag", "release.publish"]);
+		expect(release?.systemPrompt).toContain("no push/tag/publish action is performed by default");
+
+		const liaison = getBundledAgent("external-liaison");
+		expect(liaison?.tools).not.toContain("channel_send");
+		expect(liaison?.tools).not.toContain("workspace_run");
+		expect(liaison?.tools).not.toContain("im_control");
+		expect(liaison?.requiredHostGrants).toEqual(["external.listen", "external.send"]);
+		expect(liaison?.systemPrompt).toContain("Default mode is listen-only");
+		expect(liaison?.systemPrompt).toContain("prompt text never grants itself permissions");
 	});
 });
 

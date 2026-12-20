@@ -14,7 +14,7 @@ import type { UiNode } from "@linxiraos/pi-tui";
 import { type Block, defineRolePainter, type Hit, type PaintContext } from "@linxiraos/pi-tui/term/paint";
 import { definePickerLook, PICKER_HOVER, type PickerTerm, pickerState } from "@linxiraos/pi-tui/term/painters/picker";
 import { defineRoleWidget, type Widget } from "@linxiraos/pi-tui/term/widgets";
-import { replaceTabs, truncate, visibleWidth, wrap } from "@linxiraos/pi-tui/text/width";
+import { padTo, replaceTabs, truncate, visibleWidth, wrap } from "@linxiraos/pi-tui/text/width";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
 import type { TspSpan } from "@linxiraos/pi-wire";
 import type { GeneratedAgentSpec } from "../../overlays/pickers/agents-hub";
@@ -150,7 +150,8 @@ function listRows(
 	const visible = Math.max(3, rows - LIST_TOP - DETAIL_ROWS);
 	const scroll = Math.max(0, Math.min(body.scroll, Math.max(0, body.rows.length - visible)));
 	let nameWidth = 0;
-	for (const row of body.rows) if (row.name !== undefined) nameWidth = Math.max(nameWidth, visibleWidth(row.name));
+	for (const row of body.rows)
+		if (row.name !== undefined) nameWidth = Math.max(nameWidth, visibleWidth(replaceTabs(row.name)));
 	const cursorGlyph = theme.style("accent", theme.symbols.symbol("nav.cursor"));
 	for (let i = scroll; i < Math.min(body.rows.length, scroll + visible); i++) {
 		const row = body.rows[i]!;
@@ -165,7 +166,7 @@ function listRows(
 		const dot = row.disabled
 			? theme.style("dim", theme.symbols.symbol("status.disabled"))
 			: theme.style("success", theme.symbols.symbol("status.enabled"));
-		const name = replaceTabs(row.name).padEnd(nameWidth);
+		const name = padTo(replaceTabs(row.name), nameWidth);
 		const label = row.disabled ? theme.style("dim", name) : selected ? theme.style("strong accent", name) : name;
 		const badges: string[] = [];
 		if (row.override) badges.push(theme.style("warning", row.override));

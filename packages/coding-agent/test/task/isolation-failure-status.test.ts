@@ -22,11 +22,11 @@ const scoutAgent: AgentDefinition = {
 	source: "bundled",
 };
 
-function session(): ToolSession {
+function session(settings: Record<string, unknown> = {}): ToolSession {
 	return {
 		cwd: "/tmp",
 		hasUI: false,
-		settings: Settings.isolated({ "async.enabled": false, "task.batch": true }),
+		settings: Settings.isolated({ "async.enabled": false, "task.batch": true, ...settings }),
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 	} as unknown as ToolSession;
@@ -85,16 +85,49 @@ describe("unapplied isolated merge status", () => {
 });
 
 describe("batch fan-out ceiling", () => {
-	it("refuses a tasks[] batch above the conservative item cap before dispatch", async () => {
+	it("queues a read-only tasks[] batch larger than 32 on the live semaphore instead of rejecting it", async () => {
 		mockDiscovery();
-		const run = vi.spyOn(structuredModule, "runStructuredSubagent");
-		const tool = await TaskTool.create(session());
+		let active = 0;
+		let peak = 0;
+		const run = vi.spyOn(structuredModule, "runStructuredSubagent").mockImplementation(async request => {
+			active++;
+			peak = Math.max(peak, active);
+			await Promise.resolve();
+			active--;
+			const settled: SingleResult = {
+				index: request.index ?? 0,
+				id: request.identity?.id ?? "Scout",
+				agent: "scout",
+				agentSource: "bundled",
+				task: request.assignment,
+				assignment: request.assignment,
+				exitCode: 0,
+				output: "looked",
+				stderr: "",
+				truncated: false,
+				durationMs: 1,
+				tokens: 1,
+				requests: 1,
+			};
+			return {
+				result: settled,
+				policy: { discovery: { agents: [], projectAgentsDir: null } },
+				mergeSummary: "",
+				changesApplied: null,
+				mergeFailed: false,
+				artifactsDir: "/artifacts",
+				temporaryArtifacts: false,
+			} as unknown as structuredModule.StructuredSubagentResult;
+		});
+		const count = 40;
+		const tool = await TaskTool.create(session({ "task.maxConcurrency": 4 }));
 		const result = await tool.execute("tc-large", {
 			context: "shared",
-			tasks: Array.from({ length: 33 }, () => ({ agent: "scout", task: "look", solutionSpace: "open" })),
+			tasks: Array.from({ length: count }, () => ({ agent: "scout", task: "look", solutionSpace: "open" })),
 		} as TaskParams);
-		expect(result.isError).toBeTrue();
-		expect(textOf(result)).toContain("at most 32");
-		expect(run).not.toHaveBeenCalled();
+		expect(result.isError).toBeFalsy();
+		expect(run).toHaveBeenCalledTimes(count);
+		expect(peak).toBeLessThanOrEqual(4);
+		expect(result.details?.results).toHaveLength(count);
 	});
 });

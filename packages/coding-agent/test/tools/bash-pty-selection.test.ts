@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { canUseInteractiveBashPty, serviceUsesPty } from "@linxiraos/zeta/tools/bash-pty-selection";
+import { canUseInteractiveBashPty, resolvePtyViewer, serviceUsesPty } from "@linxiraos/zeta/tools/bash-pty-selection";
 
 const originalPlatform = process.platform;
 const originalNoPty = Bun.env.PI_NO_PTY;
+const originalHosted = Bun.env.ZETA_HOSTED_SHELL;
 
 function setPlatform(platform: NodeJS.Platform): void {
 	Object.defineProperty(process, "platform", {
@@ -36,6 +37,8 @@ describe("bash PTY selection", () => {
 	afterEach(() => {
 		restorePlatform();
 		setNoPty(originalNoPty);
+		if (originalHosted === undefined) delete Bun.env.ZETA_HOSTED_SHELL;
+		else Bun.env.ZETA_HOSTED_SHELL = originalHosted;
 	});
 
 	it("allows interactive PTY on Windows when requested with UI", () => {
@@ -75,5 +78,34 @@ describe("bash PTY selection", () => {
 
 		setNoPty("1");
 		expect(canUseInteractiveBashPty(true, interactiveContext())).toBe(false);
+	});
+
+	it("degrades backend pty requests to pipes regardless of the ambient hosted env", () => {
+		setPlatform("win32");
+		setNoPty(undefined);
+		Bun.env.ZETA_HOSTED_SHELL = "1";
+		const hosted = {
+			hasUI: true,
+			ui: { supportsCustomView: false },
+			executionHost: "hosted" as const,
+			consoleMode: "hidden" as const,
+		};
+		expect(canUseInteractiveBashPty(true, hosted)).toBe(false);
+		expect(serviceUsesPty(true, hosted)).toBe(false);
+		expect(resolvePtyViewer(true, hosted)).toBeUndefined();
+		// Clearing the environment still denies a hosted backend.
+		delete Bun.env.ZETA_HOSTED_SHELL;
+		expect(canUseInteractiveBashPty(true, hosted)).toBe(false);
+		expect(resolvePtyViewer(true, hosted)).toBeUndefined();
+	});
+
+	it("requires the explicit supportsCustomView token, even when a UI exists", () => {
+		setPlatform("linux");
+		setNoPty(undefined);
+		const context = { hasUI: true, ui: { supportsCustomView: true }, executionHost: "terminal" as const };
+		expect(resolvePtyViewer(true, context)).toBe("custom-view");
+		expect(resolvePtyViewer(false, context)).toBeUndefined();
+		expect(canUseInteractiveBashPty(true, { ...context, consoleMode: "hidden" })).toBe(false);
+		expect(resolvePtyViewer(true, { ...context, consoleMode: "hidden" })).toBeUndefined();
 	});
 });

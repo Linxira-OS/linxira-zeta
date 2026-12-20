@@ -8,6 +8,7 @@ import type { ChannelSendRequest } from "../channels/channel-send-target";
 import type { Rule } from "../capability/rule";
 import type { EffectiveExtensionRoots } from "../capability/types";
 import type { EvalPreludeDefinition } from "../eval/preludes";
+import type { ConsoleMode, ExecutionHost } from "../exec/execution-layout";
 import type { PromptTemplate } from "../config/prompt-templates";
 import type { Settings } from "../config/settings";
 import { EditTool } from "../edit";
@@ -23,10 +24,12 @@ import type { Skill, SkillRediscoveryHost } from "../extensibility/skills";
 import type { GoalModeState, GoalRuntime } from "../goals";
 import { GoalTool } from "../goals/tools/goal-tool";
 import type { HindsightSessionState } from "../hindsight/state";
+import type { DesignAdmin } from "../design/lifecycle";
 import type { LocalProtocolOptions } from "../internal-urls";
 import type { DaemonCompletionEvent } from "../daemon/protocol";
 import { LspTool } from "../lsp/tool";
 import type { MCPManagerApi, MCPToolScope } from "../mcp";
+import type { McpAdmin } from "../mcp/management";
 import { MEMORY_BACKEND_TOOL_NAMES } from "../memory-backend/tool-names";
 import type { MnemopiSessionState } from "../mnemopi/state";
 import type { PlanModeState } from "../plan-mode/state";
@@ -75,10 +78,14 @@ import { FindTool, isFindEnabled } from "./jfind";
 import { LearnTool } from "./learn";
 import { ManageAgentTool } from "./manage-agent";
 import { ManageSkillTool } from "./manage-skill";
+import { McpManageTool } from "./mcp-manage";
+import { PersonaManageTool } from "./persona-manage";
 import { PluginInspectTool } from "./plugin-inspect";
 import { PluginManagerTool } from "./plugin-manager";
 import { LocalRoomForwardTool, LocalRoomPostTool, LocalRoomReadTool, LocalRoomReplyTool } from "./local-rooms";
 import type { DevPluginRuntime } from "../extensibility/plugins/dev";
+import type { TeamPersonaBinding } from "../team/personas";
+import { PresentTool } from "./present";
 import { ImControlTool } from "./im-control";
 import { MemoryEditTool } from "./memory-edit";
 import { MemoryRecallTool } from "./memory-recall";
@@ -109,6 +116,7 @@ import {
 	cfgFindEnabled,
 	cfgGiteaEnabled,
 	cfgGithubEnabled,
+	cfgPresentEnabled,
 	cfgGitlabEnabled,
 	cfgGlobEnabled,
 	cfgGrepEnabled,
@@ -197,6 +205,12 @@ export interface ToolSession {
 	xdev?: XdevState;
 	/** Send a message to the channel that spawned this session. */
 	channelSend?: (opts: ChannelSendRequest) => Promise<void>;
+	/** Agent definition name when this session is backed by a preset. */
+	agentName?: string;
+	/** Explicit Host-granted capabilities; omitted means none. */
+	hostGrants?: readonly string[];
+	/** Host capabilities the active preset declares it may use. */
+	requiredHostGrants?: readonly string[];
 	/** Run a task in a Team workspace. */
 	workspaceRun?: (opts: { workspace: string; task: string }) => Promise<{ reply: string }>;
 	/** IM control handshake callback. */
@@ -212,6 +226,8 @@ export interface ToolSession {
 	/** Analysis-MCP shadow reasons. */
 	getAnalysisMcpShadowReasons?: () => readonly string[];
 	devPlugins?: () => DevPluginRuntime;
+	/** First-level Team persona this session instantiates (ADR-0094); absent for main/nested/ordinary sessions. */
+	teamPersona?: TeamPersonaBinding;
 	consumePlanModeConsent?: () => boolean;
 	enterMode?: (...args: any[]) => any;
 	exitMode?: (...args: any[]) => any;
@@ -233,6 +249,10 @@ export interface ToolSession {
 	hasUI: boolean;
 	/** Whether the host can render an in-process custom view/PTY, not just dialogs. */
 	supportsCustomView?: boolean;
+	/** Explicit execution host of this session (see `exec/execution-layout.ts`). */
+	executionHost?: ExecutionHost;
+	/** Explicit console mode; hosted sessions default to `hidden`. */
+	consoleMode?: ConsoleMode;
 	/** Whether `ask` can reach a human. Defaults to `hasUI`. */
 	canPromptUser?: boolean;
 	/** Keep `ask` in a headless fork's roster; execution still requires UI. */
@@ -263,6 +283,8 @@ export interface ToolSession {
 	skipPythonPreflight?: boolean;
 	/** Pre-loaded context files (AGENTS.md, etc) */
 	contextFiles?: ContextFileEntry[];
+	/** Team worker module/path write scope (ADR-0128); absent outside a Team worker session. */
+	teamWriteScope?: import("../team/scope").TeamWorkerScope;
 	/** No context files beyond `contextFiles`, not even for additional workspace roots (forwarded to subagents) */
 	noContextFiles?: boolean;
 	/** Pre-loaded workspace tree (forwarded to subagents to skip re-scanning) */
@@ -389,7 +411,13 @@ export interface ToolSession {
 		Partial<
 			Pick<
 				SessionManager,
-				"getSessionId" | "getLeafId" | "appendModelUsage" | "getArtifactsDir" | "branchNavigationRevision"
+				| "getSessionId"
+				| "getLeafId"
+				| "appendModelUsage"
+				| "getArtifactsDir"
+				| "branchNavigationRevision"
+				| "getMemoryNamespace"
+				| "getMemoryScopes"
 			>
 		>;
 	/**
@@ -500,6 +528,10 @@ export interface ToolSession {
 	mcpManager?: MCPManagerApi;
 	/** This session's view of {@link mcpManager}; subagents it spawns start from it. Unset for the owner. */
 	mcpToolScope?: MCPToolScope;
+	/** Owning-session MCP management callback for `mcp_manage`; injected only for top-level sessions. */
+	mcpAdmin?: McpAdmin;
+	/** Owning-session OpenDesign bridge management callback for `mcp_manage`; top-level sessions only. */
+	designAdmin?: DesignAdmin;
 	/** Local protocol root to propagate to nested subagents and eval-created agents. */
 	localProtocolOptions?: LocalProtocolOptions;
 	/** Settings instance for passing to subagents */
@@ -680,13 +712,16 @@ export const BUILTIN_TOOLS: Record<BuiltinToolName, ToolFactory> = {
 	learn: LearnTool.createIf,
 	manage_skill: ManageSkillTool.createIf,
 	manage_agent: ManageAgentTool.createIf,
+	persona_manage: PersonaManageTool.createIf,
 	plugin_manager: PluginManagerTool.createIf,
 	plugin_inspect: PluginInspectTool.createIf,
+	mcp_manage: McpManageTool.createIf,
 	local_room_read: s => new LocalRoomReadTool(s),
 	local_room_post: s => new LocalRoomPostTool(s),
 	local_room_reply: s => new LocalRoomReplyTool(s),
 	local_room_forward: s => new LocalRoomForwardTool(s),
 	im_control: s => new ImControlTool(s),
+	present: PresentTool.createIf,
 };
 
 export const HIDDEN_TOOLS: Record<HiddenToolName, ToolFactory> = {
@@ -932,6 +967,7 @@ async function buildBuiltinToolPlan(
 			);
 		if (name === "manage_agent")
 			return (
+				session.getPlanModeState?.()?.enabled !== true &&
 				(session.taskDepth ?? 0) === 0 &&
 				(session.hasUI || session.tanFork === true) &&
 				(session.canPromptUser !== false || session.tanFork === true)
@@ -953,7 +989,14 @@ async function buildBuiltinToolPlan(
 		if (name === "tracking_update") return cfgTrackingEnabled.get(session.settings);
 		if (name.startsWith("local_room_")) return true;
 		if (name === "im_control") return session.imControl !== undefined;
-		if (name === "plugin_manager" || name === "plugin_inspect") return (session.taskDepth ?? 0) === 0;
+		if (name === "present") return cfgPresentEnabled.get(session.settings);
+		if (name === "persona_manage") return (session.taskDepth ?? 0) === 0 && session.teamPersona === undefined;
+		if (name === "plugin_manager") {
+			const depth = session.taskDepth ?? 0;
+			return depth === 0 || (depth === 1 && session.teamPersona !== undefined);
+		}
+		if (name === "plugin_inspect") return (session.taskDepth ?? 0) === 0;
+		if (name === "mcp_manage") return (session.taskDepth ?? 0) === 0 && session.restrictToolNames !== true;
 		if (name === "task") return canUseTaskTool(session);
 		return true;
 	};

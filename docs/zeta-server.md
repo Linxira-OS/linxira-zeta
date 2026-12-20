@@ -71,12 +71,12 @@ await instance.shutdown();
 | `port` | `number` | `43141` | Main server port |
 | `statsPort` | `number` | `43147` | Stats Dashboard port |
 | `noBrowser` | `boolean` | `false` | Don't open browser on start |
-| `statsOnly` | `boolean` | `false` | Start only Stats Dashboard |
-| `webOnly` | `boolean` | `false` | Start only the HTTP front door and scoped pages |
+| `statsOnly` | `boolean` | `false` | Start only the Stats Dashboard; no main listener/front door, gateway, pages, or registration is bound |
+| `webOnly` | `boolean` | `false` | Start only the HTTP front door and scoped pages; Stats is not bound and `/api/stats*` answers JSON `503 {"error":"stats_disabled"}` |
 
 ## Lifecycle
 
-1. `start()`: Starts the Stats Dashboard (if needed) and the main `Bun.serve`
+1. `start()`: Starts the Stats Dashboard unless `webOnly`; starts the main `Bun.serve`, gateway, coordinator and channels only when not `statsOnly`
 2. `shutdown()`: Stops all servers and child processes
 
 ## Implementation

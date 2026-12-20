@@ -15,11 +15,18 @@ export {
 } from "./im-control";
 export {
 	approveRemotePlan,
+	parsePlanApprovalReply,
+	PendingPlanApprovals,
+	planApprovalScopeKey,
+	type PendingPlanApprovalRecord,
+	type PlanApprovalMatch,
 	type PlanApprovalRequest,
 	type PlanApprovalResult,
+	type PlanApprovalScope,
 	type PlanApproveMode,
 } from "./plan-approval";
 export { type PlanImageResult, renderPlanToPng } from "./plan-image";
+export { isOutboundPeerAllowed, outboundPeerDeniedMessage, type OutboundPeerPolicyInstance } from "./outbound-policy";
 export { COORDINATOR_ALIAS, languageDirectiveLine, SessionRouter } from "./session-router";
 export {
 	normalizeFullWidth,

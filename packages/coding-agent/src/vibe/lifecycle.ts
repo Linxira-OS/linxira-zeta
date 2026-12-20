@@ -39,17 +39,31 @@ export interface VibeLifecycleBase {
 	parentSessionId: string;
 }
 
+/** Team catalog facts needed to reconstruct a worker's scope after a restart. */
+export interface VibeWorkerTeamMetadata {
+	readonly teamRoot: string;
+	readonly projectId: string;
+	readonly roleId: string;
+	readonly personaId?: string;
+	readonly workspaceRoot?: string;
+	readonly inPlace?: boolean;
+	readonly identityPrompt?: string;
+	readonly identityApplied?: string;
+}
+
 export interface VibeSpawnLifecycleEvent extends VibeLifecycleBase {
 	action: "spawn";
 	cli: VibeCli;
 	agent: string;
 	childSessionFile: string;
 	createdAt: number;
-	/** Worker checkout cwd at spawn; used for per-worktree writer leases after revival. */
+	/** Worker checkout cwd at spawn; restored for turn guards and cwd resolution after revival. */
 	cwd?: string;
 	/** Absolute retention deadline; persists the ephemeral bound across recovery. */
 	expiresAt?: number;
 	identity?: VibeWorkerIdentity;
+	/** Team worker metadata; restored so guards survive a process restart. */
+	team?: VibeWorkerTeamMetadata;
 }
 
 export interface VibeTurnLifecycleEvent extends VibeLifecycleBase {
@@ -94,6 +108,17 @@ const WorkerIdentity = type({
 	lifecycle: "'resident' | 'ephemeral'",
 });
 
+const WorkerTeamMetadata = type({
+	teamRoot: "string > 0",
+	projectId: "string > 0",
+	roleId: "string > 0",
+	"personaId?": "string > 0",
+	"workspaceRoot?": "string > 0",
+	"inPlace?": "boolean",
+	"identityPrompt?": "string",
+	"identityApplied?": "string",
+});
+
 const LifecycleEvent = type({
 	...lifecycleBase,
 	action: "'spawn'",
@@ -104,6 +129,7 @@ const LifecycleEvent = type({
 	"cwd?": "string > 0",
 	"expiresAt?": "number",
 	"identity?": WorkerIdentity,
+	"team?": WorkerTeamMetadata,
 })
 	.or({
 		...lifecycleBase,

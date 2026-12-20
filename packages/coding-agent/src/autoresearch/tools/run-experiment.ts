@@ -6,6 +6,7 @@ import * as vcs from "@linxiraos/pi-natives/vcs";
 import { formatBytes, procmgr } from "@linxiraos/pi-utils";
 import { Settings } from "../../config/settings";
 import { executeBash, sessionShellEnv } from "../../exec/bash-executor";
+import type { ConsoleMode, ExecutionHost } from "../../exec/execution-layout";
 import type { ToolDefinition } from "../../extensibility/extensions";
 
 import {
@@ -138,6 +139,8 @@ export function createRunExperimentTool(
 					logPath: benchmarkLogPath,
 					timeoutMs,
 					signal,
+					executionHost: ctx.executionHost,
+					consoleMode: ctx.consoleMode,
 					onProgress: details => {
 						onUpdate?.({
 							content: [{ type: "text", text: details.tailOutput }],
@@ -269,6 +272,8 @@ async function executeProcess(opts: {
 	logPath: string;
 	timeoutMs: number;
 	signal?: AbortSignal;
+	executionHost?: ExecutionHost;
+	consoleMode?: ConsoleMode;
 	onProgress?(details: ProgressSnapshot): void;
 }): Promise<ProcessExecutionResult> {
 	// Holds 2× the largest truncation budget, so tail truncations of it equal those of the full log.
@@ -313,6 +318,8 @@ async function executeProcess(opts: {
 			timeout: opts.timeoutMs > 0 ? opts.timeoutMs : 2_147_000_000,
 			signal: opts.signal,
 			chunkThrottleMs: 0,
+			executionHost: opts.executionHost,
+			consoleMode: opts.consoleMode,
 			onChunk: chunk => {
 				tailBuffer.append(chunk);
 				logSink.write(chunk);

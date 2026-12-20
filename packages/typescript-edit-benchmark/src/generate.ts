@@ -25,8 +25,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 import { diffLines } from "@linxiraos/pi-natives";
-import { prompt, TempDir } from "@linxiraos/pi-utils";
-import { $ } from "bun";
+import { prompt, runHiddenCommand, TempDir } from "@linxiraos/pi-utils";
 import { formatContent } from "./formatter";
 import {
 	commonPrefixLength,
@@ -189,11 +188,9 @@ async function ensureSourceRepo(typescriptDir: string): Promise<void> {
 
 	console.log(`Cloning pi-mono repository to ${typescriptDir}…`);
 	fs.mkdirSync(path.dirname(typescriptDir), { recursive: true });
-	const result = await $`git clone --depth 1 ${DEFAULT_SOURCE_REPO_URL} ${typescriptDir}`.quiet().nothrow();
+	const result = await runHiddenCommand(["git", "clone", "--depth", "1", DEFAULT_SOURCE_REPO_URL, typescriptDir]);
 	if (result.exitCode !== 0) {
-		const decoder = new TextDecoder();
-		const stderr = result.stderr ? decoder.decode(result.stderr) : "";
-		throw new Error(`Failed to clone pi-mono: ${stderr.trim()}`);
+		throw new Error(`Failed to clone pi-mono: ${result.stderr.trim()}`);
 	}
 	console.log("Clone complete.");
 }

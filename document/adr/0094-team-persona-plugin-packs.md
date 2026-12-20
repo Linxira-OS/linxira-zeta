@@ -45,6 +45,18 @@ audit path. It needs a persona-scoped dev root, pack hash/revision, load/reload
 isolation and clear UI for what capabilities a persona gained. Until accepted
 and implemented, the current interactive-main-only rule remains in force.
 
+## Implementation status (2026-12-19)
+
+- Persona store, versioned identity packs, durable audit journal, and
+  content-addressed snapshots (`<teamRoot>/.zeta/personas/`): `packages/coding-agent/src/team/personas.ts`.
+- Lead-only `persona_manage` built-in tool and Team mode tool wiring:
+  `packages/coding-agent/src/tools/persona-manage.ts`, `tools/registry.ts`, `tools/builtin-names.ts`.
+- First-level persona binding (Team main → depth-1 Vibe/Team worker, frozen
+  identity prompt, startup pack load) and nested-worker refusal:
+  `sdk.ts`, `task/executor.ts`, `vibe/runtime.ts`, `session/agent-session.ts`;
+  the persona-scoped dev root/policy/audit extends `extensibility/plugins/dev/` and `tools/plugin-manager.ts`.
+- Focused coverage: `packages/coding-agent/test/team-persona-packs.test.ts`.
+
 ## Alternatives
 
 - **Let every subagent load plugins.** Rejected: nested workers would gain

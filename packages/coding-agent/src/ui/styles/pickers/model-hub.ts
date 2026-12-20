@@ -210,7 +210,7 @@ function rolesView(theme: Theme, hub: ModelHubState, width: number, rows: number
 		}
 		const info = hub.source.getRoleInfo(row.role);
 		const assignment = hub.roles[row.role];
-		const tag = (info.tag ?? info.name ?? row.role).padEnd(tagWidth);
+		const tag = padTo(info.tag ?? info.name ?? row.role, tagWidth);
 		let dot: string;
 		let tagStyled: string;
 		let value: string;

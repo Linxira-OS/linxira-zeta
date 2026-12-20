@@ -9,6 +9,12 @@
 
 import * as path from "node:path";
 import { getAgentDir, logger, Snowflake } from "@linxiraos/pi-utils";
+import {
+	acquireChannelAccountLease,
+	channelCredentialFingerprint,
+	type ChannelAccountLeaseHandle,
+	type ChannelAccountLeaseSnapshot,
+} from "./account-lease";
 import { CHANNEL_PEER_REFUSED_TEXT, isAllowlistEmpty, isPeerAllowedFor, type ChannelAllowlists } from "./auth";
 import type { ChannelAdapter, ChannelConversation, ChannelIdentity, ChannelMembershipEvent } from "./adapter";
 import "./builtins";
@@ -28,6 +34,20 @@ import { ChannelSeenStore, channelSeenStatePath } from "./seen-store";
 import type { ChannelInstanceConfig, ChannelSession, ChannelsWebConfig } from "./types";
 import type { WeChatQrStatus } from "./wechat";
 
+export {
+	acquireChannelAccountLease,
+	channelAccountLeasePath,
+	channelCredentialFingerprint,
+	channelInstanceFingerprint,
+	defaultChannelAccountLeaseDir,
+	isAccountPidAlive,
+	readChannelAccountLease,
+	type AcquireChannelAccountLeaseResult,
+	type ChannelAccountIdentity,
+	type ChannelAccountLeaseHandle,
+	type ChannelAccountLeaseOwner,
+	type ChannelAccountLeaseSnapshot,
+} from "./account-lease";
 export {
 	CHANNEL_PEER_REFUSED_TEXT,
 	isAllowlistEmpty,
@@ -169,6 +189,17 @@ let restartChannels: (() => Promise<void>) | null = null;
 let mainSessionId: string | null = null;
 let channelStatus: (() => ChannelStatus[]) | null = null;
 
+/** Machine-wide holder of the external bot account behind one instance. */
+export interface ChannelAccountHolder {
+	pid: number;
+	host: "serve" | "cli";
+	channelInstanceId: string;
+	startedAt: string;
+	sessionId?: string;
+	alive: boolean;
+	stale: boolean;
+}
+
 export interface ChannelStatus {
 	id: ChannelInstanceId;
 	platform: ChannelPlatform;
@@ -179,6 +210,8 @@ export interface ChannelStatus {
 	lastError?: string;
 	since?: number;
 	lastInboundAt?: number;
+	/** Process currently holding this instance's external bot account lease. */
+	accountHolder?: ChannelAccountHolder;
 }
 
 export function registerChannelStatus(fn: (() => ChannelStatus[]) | null): void {
@@ -292,6 +325,8 @@ export interface ChannelRuntime {
 
 /** Rich inbound context handed to an `onInbound` consumer alongside the text. */
 export interface ChannelInboundContext {
+	/** Conversation surface the adapter reported; `dm` is the only private surface. */
+	chatType?: InboundMessage["chatType"];
 	threadId?: string;
 	userId?: string;
 	/** Display name the platform attached to the sender, when known. */
@@ -325,6 +360,15 @@ export interface StartChannelsOptions {
 	) => ChatChannel | undefined;
 	/** Adapter membership notifications (Feishu bot added/removed). */
 	onMembershipChange?: (instanceId: ChannelInstanceId, event: ChannelMembershipEvent) => void;
+	/** Host surface recorded in the machine-wide account lease. Defaults to `serve`. */
+	host?: "serve" | "cli";
+	/** Session id recorded in the account lease for status surfaces. */
+	sessionId?: string;
+	/** Machine-wide account lease directory (defaults to the machine run dir). */
+	accountLeaseDir?: string;
+	/** Test seams for lease acquisition. */
+	ownerPid?: number;
+	isAlive?: (pid: number) => boolean;
 }
 
 /** Flatten an inbound platform message into the text the agent sees. */
@@ -395,6 +439,19 @@ export function buildAdapter(
 				}
 			: {}),
 	});
+}
+
+function holderFromSnapshot(snapshot: ChannelAccountLeaseSnapshot): ChannelAccountHolder {
+	const owner = snapshot.owner;
+	return {
+		pid: owner.pid,
+		host: owner.host,
+		channelInstanceId: owner.channelInstanceId,
+		startedAt: owner.startedAt,
+		...(owner.sessionId ? { sessionId: owner.sessionId } : {}),
+		alive: snapshot.alive,
+		stale: snapshot.stale,
+	};
 }
 
 /**
@@ -477,6 +534,7 @@ export async function startChannels(
 		if (body === "") return;
 		if (onInbound) {
 			onInbound(instanceId, message.peer, body, message.messageId, {
+				...(message.chatType ? { chatType: message.chatType } : {}),
 				...(message.threadId ? { threadId: message.threadId } : {}),
 				...(message.senderId ? { userId: message.senderId } : {}),
 				...(message.senderName ? { senderName: message.senderName } : {}),
@@ -520,7 +578,11 @@ export async function startChannels(
 		});
 	};
 
-	const refuseStart = (instance: ChannelInstanceConfig, detail: string): void => {
+	const refuseStart = (
+		instance: ChannelInstanceConfig,
+		detail: string,
+		holder?: ChannelAccountLeaseSnapshot | null,
+	): void => {
 		logger.error("Channel instance not started", { instance: instance.id, platform: instance.platform, detail });
 		refused.push({
 			id: instance.id,
@@ -530,14 +592,30 @@ export async function startChannels(
 			state: "auth-failed",
 			detail,
 			since: Date.now(),
+			...(holder ? { accountHolder: holderFromSnapshot(holder) } : {}),
 		});
 	};
+
+	const accountLeases = new Map<ChannelInstanceId, ChannelAccountLeaseHandle>();
+	const claimedFingerprints = new Map<string, ChannelInstanceId>();
 
 	for (const instance of instances) {
 		if (!instance.enabled) continue;
 		if (isAllowlistEmpty(instance.id, allow, instance.platform)) {
 			refuseStart(instance, "allow.peers is empty (deny-by-default)");
 			continue;
+		}
+		const fingerprint = channelCredentialFingerprint(instance);
+		if (fingerprint !== null) {
+			const claimedBy = claimedFingerprints.get(fingerprint);
+			if (claimedBy !== undefined) {
+				refuseStart(
+					instance,
+					`duplicate enabled credentials: same ${instance.platform} bot account as instance "${claimedBy}"`,
+				);
+				continue;
+			}
+			claimedFingerprints.set(fingerprint, instance.id);
 		}
 		const channel = buildAdapter(
 			instance,
@@ -551,6 +629,23 @@ export async function startChannels(
 			refuseStart(instance, "required credentials are missing");
 			continue;
 		}
+		if (fingerprint !== null) {
+			const acquired = await acquireChannelAccountLease({
+				fingerprint,
+				platform: instance.platform,
+				channelInstanceId: instance.id,
+				...(options?.accountLeaseDir ? { ownerDir: options.accountLeaseDir } : {}),
+				...(options?.ownerPid !== undefined ? { pid: options.ownerPid } : {}),
+				...(options?.host ? { host: options.host } : {}),
+				...(options?.sessionId ? { sessionId: options.sessionId } : {}),
+				...(options?.isAlive ? { isAlive: options.isAlive } : {}),
+			});
+			if (!acquired.ok) {
+				refuseStart(instance, acquired.message, acquired.holder);
+				continue;
+			}
+			accountLeases.set(instance.id, acquired.lease);
+		}
 		channels.set(instance.id, channel);
 	}
 
@@ -563,6 +658,11 @@ export async function startChannels(
 			const detail = error instanceof Error ? error.message : String(error);
 			logger.warn(`Channel instance ${instanceId} failed to start`, { error: detail });
 			channels.delete(instanceId);
+			const lease = accountLeases.get(instanceId);
+			if (lease) {
+				accountLeases.delete(instanceId);
+				await lease.release().catch(() => {});
+			}
 			const instance = instances.find(candidate => candidate.id === instanceId);
 			refused.push({
 				id: instanceId,
@@ -580,11 +680,25 @@ export async function startChannels(
 		const live = [...channels.entries()].map(([id, channel]): ChannelStatus => {
 			const health = channel.getHealth?.();
 			const instance = instances.find(candidate => candidate.id === id);
+			const lease = accountLeases.get(id);
 			return {
 				id,
 				platform: channel.platform,
 				label: instance?.label ?? id,
 				running: true,
+				...(lease
+					? {
+							accountHolder: {
+								pid: lease.owner.pid,
+								host: lease.owner.host,
+								channelInstanceId: lease.owner.channelInstanceId,
+								startedAt: lease.owner.startedAt,
+								...(lease.owner.sessionId ? { sessionId: lease.owner.sessionId } : {}),
+								alive: true,
+								stale: false,
+							},
+						}
+					: {}),
 				...(health
 					? {
 							state: health.state,
@@ -620,6 +734,9 @@ export async function startChannels(
 			host.stop();
 			await Promise.allSettled([...channels.values()].map(channel => channel.stop()));
 			channels.clear();
+			const leases = [...accountLeases.values()];
+			accountLeases.clear();
+			await Promise.allSettled(leases.map(lease => lease.release()));
 			if (discoveryRuntime === runtime) discoveryRuntime = null;
 			await seen.close().catch(error => {
 				logger.warn("Channel seen-state flush failed", {

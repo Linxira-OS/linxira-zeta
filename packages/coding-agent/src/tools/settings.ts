@@ -1753,3 +1753,21 @@ export const cfgWaitIdleTimeout = register({
 
 /** {@link cfgWaitIdleTimeout} parsed; `validate` rejects malformed values before they reach it. */
 export const waitIdleTimeout = cfgWaitIdleTimeout.map(value => parseWaitIdleTimeout(value) ?? "ladder");
+
+/**
+ * `present.enabled`: expose the `present` tool that writes one self-contained,
+ * sandboxed HTML report artifact and returns a compact card. Off by default;
+ * when off, agents keep using the `html-report` skill with `local://<name>.html`.
+ */
+export const cfgPresentEnabled = register({
+	id: "present.enabled",
+	type: "boolean",
+	default: false,
+	ui: {
+		tab: "tools",
+		group: "Output",
+		label: "Present HTML Reports",
+		description:
+			"Expose the `present` tool to write a self-contained HTML report artifact and return a compact card. Off keeps reports on the html-report skill's local:// path",
+	},
+});

@@ -28,6 +28,7 @@ import {
 	setContextHistoryIndex,
 } from "@linxiraos/pi-ai/utils/block-symbols";
 import { canonicalKeyId, type KeyId } from "../../config/keybindings/key-id";
+import type { ConsoleMode, ExecutionHost } from "../../exec/execution-layout";
 import { KeybindingsManager } from "../../config/keybindings/keybindings";
 import { KEYBINDINGS, type Keybinding } from "../../config/keybindings/app-keybindings";
 import { appApproveKeys, appFollowUpKeys } from "../../config/keybindings/matchers";
@@ -989,6 +990,9 @@ export class ExtensionRunner {
 		createAnnotations?: ExtensionAnnotationsFactory,
 		_agentRegistry?: unknown,
 		_ircBus?: unknown,
+		/** Explicit execution layout of the owning session; surfaced on ExtensionContext. */
+		private readonly executionHost?: ExecutionHost,
+		private readonly consoleMode?: ConsoleMode,
 	) {
 		this.#uiContext = noOpUIContext;
 		this.#getMemoryFn = getMemory;
@@ -2191,6 +2195,8 @@ export class ExtensionRunner {
 			hasUI: this.hasUI(),
 			cwd: this.cwd,
 			sessionManager: this.sessionManager,
+			...(this.executionHost === undefined ? {} : { executionHost: this.executionHost }),
+			...(this.consoleMode === undefined ? {} : { consoleMode: this.consoleMode }),
 			modelRegistry: this.modelRegistry,
 			isProjectTrusted: () => true,
 			agent,

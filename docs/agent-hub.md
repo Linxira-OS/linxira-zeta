@@ -66,7 +66,7 @@ Metrics depend on the progress or persisted usage data available for that agent.
 | `Tab`                       | Toggle the inspector on narrow terminals.                                    |
 | `PageUp` / `PageDown`       | Scroll an open inspector.                                                    |
 | `r`                         | Revive the selected parked or killed agent.                                  |
-| `x`                         | Abort a running turn if necessary, then kill and release the selected agent. |
+| `x`                         | Abort a running turn if necessary, then kill and release the selected agent and its descendants. |
 | `Esc`                       | Clear an active filter first, then close the narrow inspector or the Hub.    |
 
 `parked` and killed (`aborted`) agents can be revived: the transcript is on disk, so a killed agent comes back as a fresh instance with its full history. `x` is immediate; it stops the agent until something revives or messages it.
@@ -141,7 +141,9 @@ Agent definitions have a stable English slug, a user-visible localized display n
 - **Team** (`team`): a **默认** subgroup with Team-specific copies of the ordinary defaults, and an opt-in **增强团队** subgroup.
 - **用户自定义** (`user`): user-created groups attached under ordinary, Vibe, or Team; membership is many-to-many.
 
-The ordinary defaults are researcher (`scout`), code reviewer (`reviewer`), security reviewer (`security-reviewer`), fast worker (`sonic`), and generic worker (`task`). Enhanced teams add opt-in capability presets: product manager, designer, architect, engineer, QA/test engineer, technical writer, and data analyst. Enhanced groups are not all active at worker creation; select them only when needed.
+The ordinary defaults are researcher (`scout`), code reviewer (`reviewer`), security reviewer (`security-reviewer`), fast worker (`sonic`), and generic worker (`task`). Enhanced teams add opt-in capability presets: product manager, designer, architect, engineer, QA/test engineer, technical writer, data analyst, release manager (`release-manager`), and external liaison (`external-liaison`). Enhanced groups are not all active at worker creation; select them only when needed.
+
+`release-manager` performs release readiness checks (changelog/version consistency, runbook, local validation) and has no push, tag, or publish permission by default: those commands require explicit Host grants (`release.push`, `release.tag`, `release.publish`). `external-liaison` is listen-only by default, has no `channel_send`/`workspace_run`/`im_control` tools, and external listen/send requires explicit Host grants (`external.listen`, `external.send`); prompt text can never grant itself capabilities. A coordinator role is not shipped as a hidden manager; per-group functional coordination remains gated on ADR-0091/0112 TeamPlan confirmation.
 
 Role prompts are English **task contracts** (objective, inputs, allowed tools, deliverable, acceptance criteria, constraints, hand-off); they must not claim an identity such as "you are a senior designer". Chinese labels are UI metadata.
 
@@ -149,7 +151,7 @@ User-created groups are stored in `agent-groups.json` under the user/project Zet
 
 The `+ New agent` architect flow writes the chosen group into the new definition's frontmatter. A first-level worker owns its own TODO only when its preset sets `owns-todo: true`; nested children do not.
 
-In the `/agents` hub, user groups can be created, renamed, and deleted through the group catalog (built-in groups stay immutable). A group's stable id does not change when its display label is renamed. Membership editing for a preset still happens through its `groups` frontmatter when multiple memberships are needed.
+In the `/agents` hub, user groups can be created, renamed, and deleted through the group catalog (built-in groups stay immutable). A group's stable id does not change when its display label is renamed. The agent detail actions include **Groups**, which edits a preset's comma-separated group memberships directly: project/user preset files are rewritten in place, and editing a bundled preset writes a project override under `.zeta/agents/<name>.md` rather than modifying the bundled source.
 
 Main agents with an interactive form surface receive the `manage_agent` tool. It drafts a preset (`name`, Chinese `displayName`, English task-contract prompt, tools, optional groups/TODO ownership) or a user group and shows the draft in a confirmation form before writing to project or user configuration. Cancelling writes nothing; headless or worker sessions cannot create persistent presets/groups. See [`manage_agent`](tools/manage-agent.md).
 

@@ -1,7 +1,10 @@
-/** plan-image — renders a markdown plan to PNG via Puppeteer, falls back to text. */
+/** plan-image — renders a markdown plan to PNG via headless Chromium, falls back to text. */
 
-import { logger } from "@linxiraos/pi-utils";
-import puppeteer from "puppeteer-core";
+import { getProjectDir, logger, withTimeout } from "@linxiraos/pi-utils";
+import type { Browser } from "puppeteer-core";
+import { gracefulKillTreeOnce } from "../tools/browser/attach";
+import { launchHeadlessBrowser, type LaunchHeadlessResult, removeUserDataDir } from "../tools/browser/launch";
+import { forgetBrowserProcess, waitForBrowserProcessExit } from "../tools/browser/process-registry";
 
 const HTML_TEMPLATE = [
 	'<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>',
@@ -18,6 +21,11 @@ const HTML_TEMPLATE = [
 	"{{CONTENT}}",
 	"</div></body></html>",
 ].join("");
+
+/** Screenshot/page-render budget; a stuck Chromium falls back to text. */
+const PLAN_SCREENSHOT_TIMEOUT_MS = 15_000;
+/** Browser close budget before force-killing the process tree. */
+const PLAN_CLOSE_TIMEOUT_MS = 5_000;
 
 function esc(s: string): string {
 	return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -45,28 +53,81 @@ export interface PlanImageResult {
 	markdown: string;
 }
 
-export async function renderPlanToPng(markdown: string): Promise<PlanImageResult> {
-	const html = HTML_TEMPLATE.replace("{{CONTENT}}", mdToHtml(markdown));
+/** Test seam: override the browser launch/close budget or kill path without real Chromium. */
+export interface PlanImageOptions {
+	launch?: typeof launchHeadlessBrowser;
+	screenshotTimeoutMs?: number;
+	closeTimeoutMs?: number;
+	kill?: (pid: number) => Promise<void>;
+	projectDir?: string;
+}
 
-	let browser: import("puppeteer-core").Browser | null = null;
+async function closePlanImageBrowser(
+	browser: Browser,
+	launched: LaunchHeadlessResult,
+	options: PlanImageOptions,
+): Promise<void> {
+	const pid = launched.pid ?? launched.processRecord?.pid ?? browser.process()?.pid;
+	const closeTimeoutMs = options.closeTimeoutMs ?? PLAN_CLOSE_TIMEOUT_MS;
+	const kill = options.kill ?? ((targetPid: number) => gracefulKillTreeOnce(targetPid));
 	try {
-		browser = await puppeteer.launch({ headless: true, args: ["--no-sandbox", "--disable-setuid-sandbox"] });
+		await withTimeout(browser.close(), closeTimeoutMs, "Timed out closing plan-image browser");
+	} catch (error) {
+		logger.debug("Plan-image browser did not close cleanly; force-killing", {
+			pid,
+			error: error instanceof Error ? error.message : String(error),
+		});
+		if (pid !== undefined) await kill(pid).catch(() => undefined);
+	} finally {
+		if (launched.userDataDir) await removeUserDataDir(launched.userDataDir);
+	}
+	if (pid !== undefined && (await waitForBrowserProcessExit(pid))) {
+		await forgetBrowserProcess(pid, launched.processRecord?.projectDir ?? options.projectDir);
+	}
+}
+
+export async function renderPlanToPng(markdown: string, options: PlanImageOptions = {}): Promise<PlanImageResult> {
+	const html = HTML_TEMPLATE.replace("{{CONTENT}}", mdToHtml(markdown));
+	const launch = options.launch ?? launchHeadlessBrowser;
+	const screenshotTimeoutMs = options.screenshotTimeoutMs ?? PLAN_SCREENSHOT_TIMEOUT_MS;
+
+	let launched: LaunchHeadlessResult;
+	try {
+		launched = await launch({
+			headless: true,
+			args: ["--no-sandbox", "--disable-setuid-sandbox"],
+			processKind: "plan-image",
+			projectDir: options.projectDir ?? getProjectDir(),
+		});
 	} catch {
 		logger.warn("Puppeteer launch failed (no Chromium binary?) — plan image degraded to text.");
 		return { pngData: null, markdown };
 	}
 
 	try {
-		const page = await browser.newPage();
-		await page.setContent(html, { waitUntil: "load" });
-		const screenshot = await page.screenshot({ type: "png", fullPage: true });
-		await browser.close();
+		const browser = launched.browser;
+		const page = await withTimeout(browser.newPage(), screenshotTimeoutMs, "Timed out opening plan-image page");
+		await withTimeout(
+			page.setContent(html, { waitUntil: "load" }),
+			screenshotTimeoutMs,
+			"Timed out rendering plan-image HTML",
+		);
+		const screenshot = await withTimeout(
+			page.screenshot({ type: "png", fullPage: true }),
+			screenshotTimeoutMs,
+			"Timed out capturing plan-image screenshot",
+		);
 		return { pngData: new Uint8Array(screenshot), markdown };
 	} catch (error) {
-		if (browser) await browser.close().catch(() => {});
 		logger.warn("Plan PNG screenshot failed; falling back to text.", {
 			error: error instanceof Error ? error.message : String(error),
 		});
 		return { pngData: null, markdown };
+	} finally {
+		await closePlanImageBrowser(launched.browser, launched, options).catch(error => {
+			logger.warn("Failed to close plan-image browser", {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		});
 	}
 }

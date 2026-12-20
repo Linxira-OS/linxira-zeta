@@ -1357,6 +1357,16 @@ export function getSessionOwnersDir(): string {
 	return dirs.baseRootSubdir(path.join("run", "session-owners"), "state");
 }
 
+/**
+ * Directory naming IM account ownership leases (~/.zeta/run/channel-accounts;
+ * XDG default: $XDG_STATE_HOME/zeta/run/channel-accounts). One lease per
+ * external bot credential fingerprint, shared across profiles and config
+ * roots so two processes can never long-poll the same external account.
+ */
+export function getChannelAccountsDir(): string {
+	return dirs.baseRootSubdir(path.join("run", "channel-accounts"), "state");
+}
+
 /** Get the provider in-flight root directory (~/.zeta/run/provider-inflight; XDG default: $XDG_STATE_HOME/zeta/run/provider-inflight). */
 export function getProviderInFlightRoot(): string {
 	return dirs.rootSubdir(path.join("run", "provider-inflight"), "state");

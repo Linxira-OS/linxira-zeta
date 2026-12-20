@@ -97,6 +97,20 @@ native backend closes the TSP surface (`keep: false`), runs `zetaide` in the
 block PTY so xterm displays it, then reopens TSP when `zetaide` exits. Packaged
 Terminal acceptance of that suspend path is still pending.
 
+## Rich Markdown and media replies
+
+Assistant replies support a safe Rich Markdown superset natively in TSP
+(callouts/alerts, details, tabs, columns, cards, timeline, stats, tree,
+inference badge, clickable `file:line`, diff highlight, sanitized inline SVG,
+images/media/attachments) with ordinary Markdown/plain-text degradation in
+TUI, terminal, IM, ACP and export. Multimodal attachments use artifact/blob
+references and TSP's image/media/attachment nodes; the annotator returns an
+annotated image as content. The `present` tool is default-off
+(`present.enabled=false`) and writes one offline self-contained HTML report
+artifact with a strict CSP/sandbox preview; when off, the `html-report` skill
+writes `local://<name>.html`. See [rich-markdown.md](./rich-markdown.md) and
+[`present`](./tools/present.md).
+
 ## ACP server
 
 `zetacode acp` runs Zeta as an Agent Client Protocol server over stdio. An ACP
@@ -177,6 +191,14 @@ restored from local storage after a restart; the block's `url` meta still tracks
 the active tab for compatibility with older clients.
 
 
+## Built-in MCP presets and on-demand MCP tools
+
+Zeta ships static one-click MCP presets, starting with the hosted **StyleKit** design-reference server (`https://www.stylekit.top/mcp`, six read-only tools). Enable it from Tools → Discovery & MCP in `/settings` (or the Web/desktop settings tools tab), `/mcp preset list|install|uninstall|show stylekit`, the `/extensions` dashboard, `zetacode mcp preset ...`, or the agent-facing `mcp_manage` tool. It is a normal user/global boolean setting (`mcp.presets.stylekit`, default off), never a shadow-written `mcp.json` entry: a same-named user/project server or same-URL alias wins, and project settings cannot auto-enable it. Preset toggles reconcile only the `mcp-presets` provider's servers, so unrelated MCP connections keep running.
+
+To keep context small, MCP servers (and StyleKit by default) support `toolExposure: "on-demand"`: the server connects and caches definitions, but its `mcp__<server>_*` tools stay absent from the session registry, active set, prompt catalog, tool commands, and `xd://` listing until individually admitted with `mcp_manage request_tool` (or the existing `xd://`/runtime enable path). `mcp_manage` is a small, discoverable, profile-exempt agent tool (available top-level only, never to restricted subagents; `tools.disabled` can still remove it). Its read actions list servers/presets/counts and describe at most one tool schema; its write actions install/enable/disable/remove/reload both built-in presets and custom stdio/http MCP servers, validating config, reconciling live state, surfacing errors, and rolling back failed connections without any extra approval layer beyond normal tool approval/YOLO. CLI or package installation continues through `bash`/`plugin_manager`. `tools.disabled` remains absolute across MCP refresh/admission, SDK custom tools, late extension registration, and the design bridge, and live settings changes re-run admission. ACP-hosted sessions cannot activate a preset in their client-managed MCP session; `/mcp preset install` persists the setting for future Zeta-hosted sessions and says so. See [MCP configuration](./mcp-config.md#built-in-mcp-presets), [MCP runtime lifecycle](./mcp-runtime-lifecycle.md), and [mcp_manage](./tools/mcp_manage.md).
+
+StyleKit is unrelated to the OpenDesign workspace bridge below: it never writes `.zeta/design.yml` or enables the `design` tool.
+
 ## Design bridge (OpenDesign)
 
 Design is an **opt-in workspace bridge**, not a global setting: enabling
@@ -184,7 +206,19 @@ Design is an **opt-in workspace bridge**, not a global setting: enabling
 commands for that workspace only. A workspace without the marker pays no
 OpenDesign startup cost and never sees the tool. The bridge adapts OpenDesign's
 MCP server and `od` CLI; it does not register the 22 raw MCP tools, install the
-daemon, or add a Work Studio panel. See [design.md](./design.md).
+daemon, or add a Work Studio panel.
+
+The agent can discover and switch the bridge itself through the existing
+discoverable, profile-exempt `mcp_manage` tool: `design_status` reports
+config/CLI/daemon/MCP status (counts only), while `design_enable` and
+`design_disable` share `/design`'s validated `.zeta/design.yml` writer and live
+reconciler (canonical `od` defaults, existing custom command/args preserved,
+cached MCP child closed on disable, normal approval/YOLO rules). When enabled,
+`design` is discoverable (tool command/catalog or `xd://design`, schema on
+demand) and honors `tools.disabled`. The `designer` agent preset can likewise be
+enabled/disabled by the agent with `manage_agent set_enabled` (member-preserving
+update to `task.disabledAgents` under the tool's host confirmation) and regrouped
+with `set_group`. See [design.md](./design.md), [manage_agent](./tools/manage-agent.md).
 
 ## Ultra plan mode
 
@@ -259,7 +293,7 @@ workers and rooms; pass `--takeover` to displace a live owner. Teammate messages
 are evidence, never authority: they cannot grant tools, modes, spawn/kill rights, or user
 approval, and nothing is forwarded across rooms automatically.
 
-The ownerless `<team>/.zeta/team.json` container and the
+The ownerless `<team>/.zeta/team.json` container (schema v2: projects, modules, role catalog, policy; v1 readable but upgrade required before spawn) and the
 `repos/<repo>` / `worktrees/<repo>/<worker>/<home|task>` layout remain for
 launch safety and `/git`: a base repository is never an agent cwd, and one live
 session owns a worker/task worktree. The TSP IM tab consumes the IM backend
@@ -277,8 +311,11 @@ and the Terminal plugin surface toggles the same store. The built-in catalog
 (`builtin`) ships only the `example-panel` self-evolution example — bundled in
 the npm package and Terminal's compiled `zetacode` binary — and the main agent
 can extend itself live through `plugin_manager` development plugins (tools and
-slash commands) in TUI and Terminal/ACP sessions. See
-[plugins.md](./plugins.md) and [marketplace.md](./marketplace.md).
+slash commands) in TUI and Terminal/ACP sessions. Team mains can also create
+first-level personas and scoped persona plugin packs under the Team data root
+(lead-only `persona_manage`; audit journal + content-addressed snapshots; see
+[plugins.md](./plugins.md#team-personas-and-scoped-plugin-packs-adr-0094)).
+See [plugins.md](./plugins.md) and [marketplace.md](./marketplace.md).
 
 ## Usage dashboard
 

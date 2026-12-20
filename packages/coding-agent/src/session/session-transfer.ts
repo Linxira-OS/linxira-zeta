@@ -210,7 +210,7 @@ async function requireSessionId(file: string): Promise<string> {
  * writes it.
  */
 function claimSessionOrRefuse(id: string, file: string, action: string): () => void {
-	const release = new FileSessionStorage().claimSession(id, file);
+	const release = new FileSessionStorage().claimSession(id, file, { failClosed: true });
 	if (!release) {
 		throw new SessionTransferError(
 			`Cannot ${action} ${file}: another live Zeta process writes this session. Exit it first. Nothing was changed.`,

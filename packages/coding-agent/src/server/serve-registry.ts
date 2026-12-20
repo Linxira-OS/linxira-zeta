@@ -89,12 +89,24 @@ export function serveInstancePath(pid: number, dir: string = serveInstanceDir())
 }
 
 /**
+ * Own backends publish an `own: true` per-pid record for their supervisor, not
+ * for general discovery. Such a record is visible only to the pid that owns it
+ * (itself); an unrelated launch must never probe, reuse, or hand it off.
+ */
+export function isServeRegistrationVisible(registration: ServeRegistration, pid: number = process.pid): boolean {
+	if (registration.own !== true) return true;
+	return registration.pid === pid;
+}
+
+/**
  * Every registration a probe may consider: the compatibility `serve.json` plus
  * one file per live pid. Duplicate pids collapse to the newest record; malformed
- * or half-written files are ignored, never trusted.
+ * or half-written files are ignored, never trusted. Own (`--backend-own`)
+ * records stay private to their owning pid unless `includeOwn` is set for
+ * operator diagnostics.
  */
 export function listServeRegistrations(
-	options: { file?: string; dir?: string; env?: NodeJS.ProcessEnv } = {},
+	options: { file?: string; dir?: string; env?: NodeJS.ProcessEnv; includeOwn?: boolean } = {},
 ): ServeRegistration[] {
 	const env = options.env ?? process.env;
 	const file = options.file ?? serveRegistryPath(env);
@@ -102,9 +114,11 @@ export function listServeRegistrations(
 	// instance directory too; never mix its records with the user's real ones.
 	const dir =
 		options.dir ?? (options.file ? path.join(path.dirname(file), SERVE_INSTANCE_DIR) : serveInstanceDir(env));
+	const includeOwn = options.includeOwn === true;
 	const byPid = new Map<number, ServeRegistration>();
 	const remember = (entry: ServeRegistration | null): void => {
 		if (!entry) return;
+		if (!includeOwn && !isServeRegistrationVisible(entry)) return;
 		const existing = byPid.get(entry.pid);
 		if (!existing || (entry.startedAt ?? "") > (existing.startedAt ?? "")) byPid.set(entry.pid, entry);
 	};
@@ -408,6 +422,7 @@ export async function discoverServeInstance(options: {
 	const file = options.registryFile ?? serveRegistryPath();
 	const alive = options.isAlive ?? isPidAlive;
 	let registration = readServeRegistration(file);
+	if (registration && !isServeRegistrationVisible(registration)) registration = null;
 	let staleRegistration: ServeRegistration | null = null;
 	if (registration && !alive(registration.pid)) {
 		staleRegistration = registration;

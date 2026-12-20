@@ -63,6 +63,7 @@ import type { CustomTool } from "../extensibility/custom-tools/types";
 import type { PreparedExtension } from "../extensibility/extensions/types";
 import { buildSkillPromptMessage, type Skill } from "../extensibility/skills";
 import type { HindsightSessionStateApi } from "../hindsight/state";
+import type { TeamPersonaBinding } from "../team/personas";
 import type { LocalProtocolOptions } from "../internal-urls";
 import { IrcBus } from "../irc/bus";
 import type { MCPManagerApi, MCPToolScope } from "../mcp/manager";
@@ -112,6 +113,7 @@ import { type ConfiguredThinkingLevel } from "../utils/render-utils";
 import type { ContextFileEntry, ToolSession } from "../tools";
 import { resolveEvalBackends } from "../tools/eval-backends";
 import { isIrcEnabled } from "../irc/messaging";
+import type { ConsoleMode, ExecutionHost } from "../exec/execution-layout";
 import { LIST_STATUS_ORDER } from "../irc/irc-types";
 import { DEFAULT_PEER_ROSTER_LIMIT } from "../irc/irc-types";
 import { normalizeSchema } from "../tools/jtd-to-json-schema";
@@ -472,6 +474,8 @@ export interface ExecutorOptions {
 	cwd: string;
 	/** Cost gate of the parent session tree; the subagent's requests count toward it. */
 	costGate?: CostGateApi;
+	/** Explicit Host-granted capabilities inherited by this child; omitted means none. */
+	hostGrants?: readonly string[];
 	/** Additional workspace directories to seed on the subagent session (multi-root). */
 	additionalDirectories?: string[];
 	/** Exact provider credential resolver inherited from the parent session. */
@@ -562,6 +566,8 @@ export interface ExecutorOptions {
 	maxRuntimeMs?: number;
 	/** Include IRC only when the invocation policy permits collaboration. */
 	enableIrc?: boolean;
+	/** First-level Team persona binding (ADR-0094); only honored for a depth-1 child. */
+	teamPersona?: TeamPersonaBinding;
 	enableLsp?: boolean;
 	/**
 	 * Enable MCP capabilities for this child. `false` suppresses both inherited
@@ -599,6 +605,11 @@ export interface ExecutorOptions {
 	subagentEventBus?: EventBus;
 	contextFiles?: ContextFileEntry[];
 	noContextFiles?: boolean;
+	/** Team worker module/path write scope (ADR-0128); attached to the worker's file tools. */
+	teamWriteScope?: import("../team/scope").TeamWorkerScope;
+	/** Explicit execution host and console mode inherited from the parent session. */
+	executionHost?: ExecutionHost;
+	consoleMode?: ConsoleMode;
 	skills?: Skill[];
 	promptTemplates?: PromptTemplate[];
 	workspaceTree?: WorkspaceTree;
@@ -1121,6 +1132,7 @@ export function createMCPProxyTools(mcpManager: MCPManagerApi, scope: MCPToolSco
 			strict: tool.strict,
 			mcpServerName: serverName,
 			mcpToolName,
+			mcpToolExposure: tool.mcpToolExposure,
 			execute: async (toolCallId, params, onUpdate, ctx, signal) => {
 				if (signal?.aborted) {
 					throw new ToolAbortError();
@@ -4074,7 +4086,10 @@ export async function finalizeSubagentLifecycle(args: {
 		if (ref && ownsRef) {
 			if (shutdownDispose) {
 				try {
-					await AgentLifecycleManager.global().release(args.id, ref, { dispose: shutdownDispose });
+					await AgentLifecycleManager.global().releaseTree(args.id, {
+						expected: ref,
+						dispose: shutdownDispose,
+					});
 				} catch (error) {
 					logger.warn("runSubagent: failed to release session during manager shutdown", {
 						id: args.id,
@@ -4088,7 +4103,7 @@ export async function finalizeSubagentLifecycle(args: {
 				// decision is durable and a restart cannot rediscover the transcript
 				// as a revivable parked agent.
 				try {
-					await AgentLifecycleManager.global().release(args.id, ref, { tombstone: true });
+					await AgentLifecycleManager.global().releaseTree(args.id, { expected: ref, tombstone: true });
 				} catch (error) {
 					logger.warn("runSubagent: failed to persist kill tombstone", { id: args.id, error: String(error) });
 					registry.setStatus(args.id, "aborted", ref);
@@ -5443,6 +5458,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 					requireYieldTool: structured,
 					contextFiles: options.contextFiles,
 					noContextFiles: options.noContextFiles,
+					...(options.teamWriteScope ? { teamWriteScope: options.teamWriteScope } : {}),
 					// Subagents never receive AGENTS.md, including from additional workspace roots they rediscover.
 					excludeAgentsMd: true,
 					skills: options.skills,
@@ -5454,10 +5470,15 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 					preloadedPreparedExtensions: options.preloadedPreparedExtensions,
 					preloadedCustomToolPaths: restrictToolNames ? [] : options.preloadedCustomToolPaths,
 					hasUI: false,
+					executionHost: options.executionHost,
+					consoleMode: options.consoleMode,
 					prewalk,
 					ownsTodo: ownsTodo || undefined,
 					spawns: spawnsEnv,
 					taskDepth: childDepth,
+					// ADR-0094: only a first-level Team worker may carry a persona;
+					// nested workers never inherit it even if a caller passed one.
+					...(childDepth === 1 && options.teamPersona ? { teamPersona: options.teamPersona } : {}),
 					// The whole spawn tree shares the root session's observability bus,
 					// so nested lifecycle/progress/event frames reach its surfaces
 					// without leaking into another root session's traffic.
@@ -5471,6 +5492,8 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 					agentId: id,
 					agentDisplayName: agentDisplayName(agent),
 					agentName: agent.name,
+					hostGrants: options.hostGrants,
+					requiredHostGrants: agent.requiredHostGrants,
 					enableLsp: lspEnabled,
 					enableIrc: options.enableIrc,
 					skipPythonPreflight,
@@ -5692,6 +5715,8 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 				compactionThreshold: options.compactionThresholdOverride,
 				outputSchema,
 				outputSchemaMode: options.outputSchemaMode,
+				...(childDepth === 1 && options.teamPersona ? { teamPersona: options.teamPersona } : {}),
+				...(options.teamWriteScope ? { teamWriteScope: options.teamWriteScope } : {}),
 				restrictToolNames: restrictToolNames || undefined,
 				ownsTodo: ownsTodo || undefined,
 				// Isolated runs are never revivable (worktree merged + cleaned):

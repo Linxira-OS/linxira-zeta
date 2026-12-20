@@ -10,7 +10,7 @@ import { SESSION_PAGE } from "./selector-views";
  * Tern gets a view that is an `overlay` of its own as the sheet it declares, a fullscreen
  * view as a page, and any other in a modal sheet at the bottom edge.
  */
-export function extensionOverlay(view: UiNode, fullscreen: boolean, native: boolean): JSXNode {
+export function extensionOverlay(view: UiNode, fullscreen: boolean, native: boolean, onClose?: () => void): JSXNode {
 	if (!native) {
 		// The view draws its own look: no frame, the screen's width, at the bottom edge.
 		return fullscreen ? (
@@ -25,8 +25,9 @@ export function extensionOverlay(view: UiNode, fullscreen: boolean, native: bool
 	}
 	if (view.kind === "overlay") return view;
 	if (fullscreen) {
+		const page = onClose ? { ...SESSION_PAGE, onClose } : SESSION_PAGE;
 		return (
-			<overlay key="extension" size="full" role="zeta.app.screen" page={SESSION_PAGE}>
+			<overlay key="extension" size="full" role="zeta.app.screen" page={page}>
 				{view}
 			</overlay>
 		);

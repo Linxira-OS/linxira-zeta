@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, vi } from "bun:test";
 import { isDarkBackground, parseColorSpec } from "../../src/driver/caps/color";
 import {
 	capabilitiesFromEnv,
@@ -13,6 +13,7 @@ import {
 import { detectTerminalId, emojiSupportFor, resolveJamoWidth, type TerminalId } from "../../src/driver/caps/identity";
 import { classifyMultiplexer, hasMultiplexerSession, insideMultiplexer } from "../../src/driver/mux/detect";
 import {
+	spawnTmux,
 	tmuxAllowsPassthrough,
 	tmuxClientNamesFromReport,
 	tmuxClientTerminalNames,
@@ -174,6 +175,25 @@ describe("multiplexers", () => {
 		expect(wrapPassthrough("x".repeat(1000), "screen").split("\x1bP")).toHaveLength(3);
 		expect(wrapPassthrough("\x1b]9;hi\x07", null)).toBe("\x1b]9;hi\x07");
 		expect(wrapPassthrough("\x1b]9;hi\x07", "zellij")).toBe("\x1b]9;hi\x07");
+	});
+
+	it("runs the tmux query subprocess hidden so Windows never opens a console", () => {
+		const which = vi.spyOn(Bun, "which").mockReturnValue("/usr/bin/tmux" as never);
+		const spawnSync = vi.spyOn(Bun, "spawnSync").mockReturnValue({
+			success: true,
+			exitCode: 0,
+			stdout: Buffer.from("WezTerm 20260905-175422\ttmux-256color\n"),
+			stderr: Buffer.alloc(0),
+		} as never);
+		try {
+			expect(spawnTmux(["display-message", "-p", "x"], {}, 1000)).toBe("WezTerm 20260905-175422\ttmux-256color\n");
+			const [argv, options] = spawnSync.mock.calls[0] as unknown as [string[], { windowsHide?: boolean }];
+			expect(argv).toEqual(["/usr/bin/tmux", "display-message", "-p", "x"]);
+			expect(options.windowsHide).toBe(true);
+		} finally {
+			which.mockRestore();
+			spawnSync.mockRestore();
+		}
 	});
 });
 

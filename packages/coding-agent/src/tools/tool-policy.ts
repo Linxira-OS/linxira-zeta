@@ -36,6 +36,9 @@ export function isToolDisabledBySettings(name: string, settings: Settings): bool
  */
 export function isBuiltinAllowedByToolProfile(name: string, settings: Settings): boolean {
 	if (isToolDisabledBySettings(name, settings)) return false;
+	// The small MCP management entry is available in every profile; it is
+	// discoverable, so it does not change the counted 4/5/12 tier sets.
+	if (name === "mcp_manage") return true;
 	const profile = cfgToolsProfile.get(settings);
 	if (profile === "full") return true;
 	if (!BUILTINS.has(name)) return true;

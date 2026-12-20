@@ -8,6 +8,7 @@
  */
 import { computed, type JSXNode, type UiNode, untrack } from "@linxiraos/pi-tui";
 import type { TspSpan, TspText, TspTone } from "@linxiraos/pi-wire";
+import { M } from "../../../i18n";
 import { findNode, keyGlyph } from "../../styles/panels/common";
 import "../../styles/panels/mcp-add-wizard";
 import { ActionButton, feedField } from "./common";
@@ -90,7 +91,7 @@ export function MCPAddWizard(props: { readonly model: MCPAddWizardModel }): JSXN
 					}}
 					title={() => (
 						rev(),
-						index === PHASE_AUTH && model.authSkipped(model.view.phase) ? "Auth · not needed" : undefined
+						index === PHASE_AUTH && model.authSkipped(model.view.phase) ? M.mcpAddAuthNotNeeded : undefined
 					)}
 				>
 					<text text={label} />
@@ -191,15 +192,15 @@ export function MCPAddWizard(props: { readonly model: MCPAddWizardModel }): JSXN
 		const backKey = view.kind === "input" ? model.cancelKey : actionKeyId("tui.select.cancel", "escape");
 		const next =
 			view.kind === "input" || view.kind === "choice"
-				? "Continue"
+				? M.mcpAddContinue
 				: view.kind === "confirm"
-					? "Save server"
+					? M.mcpAddSaveServer
 					: undefined;
 		return (
 			<row key="actions" role="zeta.actions" gap="sm" align="center">
-				<Button act="cancel" label="Cancel" keys={named ? backKey : "ctrl+c"} />
+				<Button act="cancel" label={M.mcpAddCancel} keys={named ? backKey : "ctrl+c"} />
 				<spacer grow={1} />
-				{!named && <Button act="back" label={view.kind === "async" ? view.back : "Back"} keys={backKey} />}
+				{!named && <Button act="back" label={view.kind === "async" ? view.back : M.mcpAddBack} keys={backKey} />}
 				{next && (
 					<Button
 						act="next"
@@ -218,13 +219,13 @@ export function MCPAddWizard(props: { readonly model: MCPAddWizardModel }): JSXN
 
 	const head = () => {
 		const view = model.view;
-		const title = view.kind === "confirm" ? "Review and save" : view.title;
-		const lead = view.kind === "confirm" ? "zetacode connects to the server as soon as it is saved." : view.lead;
+		const title = view.kind === "confirm" ? M.mcpAddReviewTitle : view.title;
+		const lead = view.kind === "confirm" ? M.mcpAddReviewLead : view.lead;
 		return (
 			<col key="head" role="zeta.mcpAdd.head" gap="xs">
 				<row gap="sm" align="center">
 					<text role="zeta.mcpAdd.title" wrap="word" text={title} />
-					{view.kind === "input" && view.optional && <text role="zeta.mcpAdd.tag" text="Optional" />}
+					{view.kind === "input" && view.optional && <text role="zeta.mcpAdd.tag" text={M.extParamOptional} />}
 				</row>
 				{lead && <text role="zeta.mcpAdd.lead" wrap="word" text={lead} />}
 			</col>
@@ -254,7 +255,7 @@ export function MCPAddWizard(props: { readonly model: MCPAddWizardModel }): JSXN
 				else if (event.type === "edit") model.editField(event);
 			}}
 		>
-			<overlay key="sheet" role="zeta.overlay.mcpAdd" head="Add MCP server" anchor="center" size="md" modal>
+			<overlay key="sheet" role="zeta.overlay.mcpAdd" head={M.mcpAddHead} anchor="center" size="md" modal>
 				{() => {
 					shape();
 					return (

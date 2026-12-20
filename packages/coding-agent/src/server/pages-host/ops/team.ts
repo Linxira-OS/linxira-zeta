@@ -8,9 +8,11 @@ import { ensureLeader, listTeamSnapshots, post, type TeamRoomSnapshot } from "..
 import { RoomError } from "../../../rooms/errors.js";
 import { projectActiveTeamHub } from "../../../vibe/team-hub-data.js";
 import { readSessionInfo } from "../../../session/session-listing.js";
-import { gatewayJson, invalid, requiredString } from "../gateway.js";
-import type { PagesFamily } from "../registry.js";
+import { gatewayJson, invalid, optionalString, requiredString } from "../gateway.js";
+import type { PagesFamily, PagesHostContext } from "../registry.js";
+import { currentPagesSelection } from "../selection.js";
 import { TeamGraphVersionCache } from "./team-graph-cache.js";
+import { workspaceIdFor } from "./workspace-id.js";
 import {
 	LIFETIMES,
 	TEAM_STATUS,
@@ -164,6 +166,22 @@ async function sessionCwd(file: string): Promise<string | undefined> {
 	return entry.cwd;
 }
 
+/** Real cwd of a Team snapshot: live owner session first, durable transcript header second. */
+async function snapshotCwd(rooms: TeamRoomSnapshot): Promise<string | undefined> {
+	const source = rooms.ownerScope;
+	const root = AgentRegistry.global().get(source.ownerId);
+	const activeOwnerSessionId = VibeSessionRegistry.global().activeTeamHolder(source);
+	const live = root?.session?.sessionManager;
+	const liveId = live?.getSessionId();
+	if (
+		live &&
+		(liveId === source.parentSessionId || (activeOwnerSessionId !== undefined && liveId === activeOwnerSessionId))
+	) {
+		return live.getCwd();
+	}
+	return source.parentSessionFile ? await sessionCwd(source.parentSessionFile) : undefined;
+}
+
 const graphCache = new TeamGraphVersionCache<TeamGraphReadModel>();
 
 async function buildTeamGraph(record: Readonly<Record<string, unknown>>, version: string): Promise<TeamGraphReadModel> {
@@ -178,15 +196,15 @@ async function buildTeamGraph(record: Readonly<Record<string, unknown>>, version
 			} catch {
 				// A transient registry change must not take down the graph; the next poll retries.
 			}
-			const root = registry.get(source.ownerId);
-			const cwd =
-				root?.session?.sessionManager.getSessionId() === source.parentSessionId
-					? root.session.sessionManager.getCwd()
-					: source.parentSessionFile
-						? await sessionCwd(source.parentSessionFile)
-						: undefined;
+			const activeOwnerSessionId = vibe.activeTeamHolder(source);
+			const cwd = await snapshotCwd(rooms);
 			return {
-				snapshot: projectActiveTeamHub(rooms, vibe.view(source), registry),
+				snapshot: projectActiveTeamHub(
+					rooms,
+					vibe.view(source),
+					registry,
+					activeOwnerSessionId === undefined ? {} : { activeOwnerSessionId },
+				),
 				sourceSessionId: source.parentSessionId,
 				...(cwd ? { cwd } : {}),
 			};
@@ -203,7 +221,7 @@ async function buildTeamGraph(record: Readonly<Record<string, unknown>>, version
 	return projectTeamGraph({ mains, teams, workspaceNames, version, generatedAt: new Date() }, query);
 }
 
-async function readTeamGraph(input: unknown): Promise<TeamGraphReadModel> {
+async function readTeamGraph(input: unknown, context?: PagesHostContext): Promise<TeamGraphReadModel> {
 	if (typeof input !== "object" || input === null || Array.isArray(input)) throw invalid("input must be an object");
 	const record = input as Readonly<Record<string, unknown>>;
 	if (record.workspaceId !== undefined && typeof record.workspaceId !== "string") {
@@ -220,10 +238,23 @@ async function readTeamGraph(input: unknown): Promise<TeamGraphReadModel> {
 		throw invalid(`lifetime must be one of: ${LIFETIMES.join(", ")}`);
 	}
 
+	// A conversation context fixes the workspace: the graph may narrow within
+	// it, never widen to another workspace's Teams.
+	const selection = context?.selection ?? currentPagesSelection();
+	const requestedWorkspaceId = record.workspaceId as string | undefined;
+	if (selection !== undefined) {
+		if (requestedWorkspaceId !== undefined && requestedWorkspaceId !== selection.workspaceId) {
+			throw invalid("workspaceId does not belong to this conversation context");
+		}
+	}
+	const effectiveWorkspaceId = selection?.workspaceId ?? requestedWorkspaceId;
+	const scopedRecord: Readonly<Record<string, unknown>> =
+		effectiveWorkspaceId === undefined ? record : { ...record, workspaceId: effectiveWorkspaceId };
+
 	// Version facts are far cheaper than the projection: room lastSeq/owners
 	// and registry generations, with no event bodies and no transcript scan.
 	const version = teamGraphVersion(mainGraphSignature(), listTeamSnapshots({ limit: 1 }));
-	const queryKey = [record.workspaceId ?? "", lifetime ?? "", record.clusterId ?? ""].join("\u0000");
+	const queryKey = [effectiveWorkspaceId ?? "", lifetime ?? "", record.clusterId ?? ""].join("\u0000");
 	const sinceVersion = record.sinceVersion as string | undefined;
 	const cached = graphCache.lookup(queryKey, version, sinceVersion);
 	const generatedAt = new Date().toISOString();
@@ -232,7 +263,7 @@ async function readTeamGraph(input: unknown): Promise<TeamGraphReadModel> {
 	}
 	if (cached !== undefined) return { ...cached, generatedAt, version };
 
-	const graph = await buildTeamGraph(record, version);
+	const graph = await buildTeamGraph(scopedRecord, version);
 	graphCache.store(queryKey, version, graph);
 	return graph;
 }
@@ -261,7 +292,7 @@ function optionalStringArray(input: Readonly<Record<string, unknown>>, field: st
  * Post into one live Team room as its captured owner. `targets` is an exact
  * first-level recipient list; omitting it keeps the room default (the main).
  */
-async function postTeamRoom(input: unknown): Promise<{ readonly seq: number }> {
+async function postTeamRoom(input: unknown, context?: PagesHostContext): Promise<{ readonly seq: number }> {
 	if (typeof input !== "object" || input === null || Array.isArray(input)) {
 		throw invalid("team.room.post input must be an object");
 	}
@@ -270,6 +301,21 @@ async function postTeamRoom(input: unknown): Promise<{ readonly seq: number }> {
 	const body = requiredString(record, "body");
 	if (!body.trim()) throw invalid("body must not be empty");
 	const targets = optionalStringArray(record, "targets");
+	const declaredWorkspaceId = optionalString(record, "workspaceId");
+	const declaredSessionId = optionalString(record, "sessionId");
+	const selection = context?.selection ?? currentPagesSelection();
+	if (selection !== undefined) {
+		if (declaredWorkspaceId !== undefined && declaredWorkspaceId !== selection.workspaceId) {
+			throw invalid("workspaceId does not belong to this conversation context");
+		}
+		if (
+			declaredSessionId !== undefined &&
+			selection.sessionId !== undefined &&
+			declaredSessionId !== selection.sessionId
+		) {
+			throw invalid("sessionId does not belong to this conversation context");
+		}
+	}
 	const found = listTeamSnapshots({ limit: 100 }).find(team => {
 		const room =
 			team.team.roomId === roomId
@@ -282,6 +328,25 @@ async function postTeamRoom(input: unknown): Promise<{ readonly seq: number }> {
 		return room !== undefined;
 	});
 	if (!found) throw invalid("team.room.post: active Team room not found");
+
+	// A caller-declared or context-selected target must describe the room's
+	// real workspace and owner; an arbitrary roomId from another Team/workspace
+	// is refused instead of posted as its captured owner.
+	const targetWorkspaceId = selection?.workspaceId ?? declaredWorkspaceId;
+	if (targetWorkspaceId !== undefined) {
+		const cwd = await snapshotCwd(found);
+		const roomWorkspaceId = cwd === undefined ? undefined : workspaceIdFor(cwd);
+		if (roomWorkspaceId === undefined || roomWorkspaceId !== targetWorkspaceId) {
+			throw invalid("team.room.post: room does not belong to the selected workspace");
+		}
+	}
+	const targetSessionId = selection?.sessionId ?? declaredSessionId;
+	if (targetSessionId !== undefined) {
+		const activeOwnerSessionId = VibeSessionRegistry.global().activeTeamHolder(found.ownerScope);
+		if (targetSessionId !== found.ownerScope.parentSessionId && targetSessionId !== activeOwnerSessionId) {
+			throw invalid("team.room.post: room does not belong to the selected owner");
+		}
+	}
 	const room = found.team.roomId === roomId ? "team" : found.mains.roomId === roomId ? "mains" : "leader";
 	try {
 		const result = await post(found.ownerScope, found.ownerScope.ownerId, body, room, targets);

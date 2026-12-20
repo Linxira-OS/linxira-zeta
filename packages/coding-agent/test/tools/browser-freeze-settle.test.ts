@@ -748,7 +748,11 @@ describe("browser settle — lifecycle freeze via CDP", () => {
 		});
 
 		afterEach(async () => {
-			await drainAllTabs();
+			try {
+				await drainAllTabs();
+			} finally {
+				vi.restoreAllMocks();
+			}
 		});
 
 		it("freezes at settle, resumes transparently on run, and idle-closes", async () => {

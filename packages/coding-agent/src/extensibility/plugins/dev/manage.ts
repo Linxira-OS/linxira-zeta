@@ -9,7 +9,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { validateDevPluginDirectory } from "./manifest";
-import { isValidDevPluginName, isWithin, promotedPluginsRoot, removeTreeSafely, sessionDevRoot } from "./paths";
+import { devPluginLocation, isValidDevPluginName, isWithin, promotedPluginsRoot, removeTreeSafely } from "./paths";
 
 export interface PromoteOptions {
 	readonly agentDir: string;
@@ -100,7 +100,7 @@ export function exportDevPlugin(options: {
 }): ExportedDevPlugin {
 	const source = validatedSource(options.agentDir, options.sessionId, options.name);
 	const destination = path.resolve(options.destination);
-	const devRoot = sessionDevRoot(options.agentDir, options.sessionId);
+	const devRoot = devPluginLocation(options.agentDir, options.sessionId).sessionRoot;
 	if (isWithin(destination, devRoot)) {
 		throw new Error("Export destination must be outside the session development directory.");
 	}

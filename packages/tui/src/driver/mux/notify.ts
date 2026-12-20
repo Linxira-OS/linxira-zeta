@@ -33,7 +33,7 @@ function titleAndBody(message: string | TerminalNotification): { title: string; 
 /** Start a notifier CLI without waiting for or pinning it; false when it cannot be spawned. */
 function spawnNotifier(cmd: string[]): boolean {
 	try {
-		Bun.spawn({ cmd, stdin: "ignore", stdout: "ignore", stderr: "ignore" }).unref();
+		Bun.spawn({ cmd, stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true }).unref();
 	} catch {
 		return false;
 	}

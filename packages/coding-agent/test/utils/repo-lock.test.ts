@@ -3,13 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import {
-	acquireWriterLease,
-	repoLockPath,
-	withRepoLock,
-	WriterLeaseConflictError,
-	writerLeasePath,
-} from "../../src/utils/repo-lock";
+import { repoLockPath, withRepoLock } from "../../src/utils/repo-lock";
 
 const previousLockDir = process.env.PI_REPO_LOCK_DIR;
 const previousTimeout = process.env.PI_REPO_LOCK_TIMEOUT_MS;
@@ -34,6 +28,19 @@ afterAll(async () => {
 	await fs.rm(lockDir, { recursive: true, force: true });
 	await fs.rm(repo, { recursive: true, force: true });
 });
+
+async function writeStaleLock(): Promise<void> {
+	const child = Bun.spawn([process.execPath, "-e", "process.exit(0)"]);
+	await child.exited;
+	const owner = {
+		token: `dead-${Date.now()}`,
+		pid: child.pid,
+		host: os.hostname(),
+		at: Date.now() - 60_000,
+	};
+	await fs.mkdir(lockDir, { recursive: true });
+	await fs.writeFile(repoLockPath(repo), `${JSON.stringify(owner)}\n`, "utf8");
+}
 
 describe("repository lock", () => {
 	it("serializes concurrent critical sections in one realm", async () => {
@@ -98,39 +105,32 @@ describe("repository lock", () => {
 	it("uses one lock file per primary repository, not per worktree directory", () => {
 		expect(repoLockPath(path.join(repo, "subdir"))).toBe(repoLockPath(repo));
 	});
-});
 
-describe("checkout writer lease", () => {
-	it("refuses a second unrelated writer and admits it after release", async () => {
-		const first = await acquireWriterLease(repo, { agentId: "WriterA" });
-		expect(writerLeasePath(repo)).toContain("writer-");
-		await expect(acquireWriterLease(repo, { agentId: "WriterB", wait: false })).rejects.toBeInstanceOf(
-			WriterLeaseConflictError,
-		);
-		await first.release();
-		const second = await acquireWriterLease(repo, { agentId: "WriterB", wait: false });
-		await second.release();
-	});
-
-	it("lets a descendant join the lease its blocked parent holds", async () => {
-		const parent = await acquireWriterLease(repo, { agentId: "ParentWriter" });
-		const child = await acquireWriterLease(repo, {
-			agentId: "ChildWriter",
-			parentAgentId: "ParentWriter",
-			ancestorIds: ["ParentWriter"],
-			wait: false,
+	it("reclaims a stale dead-process lock and releases cleanly", async () => {
+		await writeStaleLock();
+		let ran = false;
+		await withRepoLock(repo, async () => {
+			ran = true;
 		});
-		await child.release();
-		await parent.release();
+		expect(ran).toBeTrue();
+		expect(await Bun.file(repoLockPath(repo)).exists()).toBeFalse();
 	});
 
-	it("keeps read-only work out of the lease entirely", async () => {
-		// The lease is a caller decision (task/eval skip read-only agents); a
-		// second lease still conflicts, proving the admission is exclusive.
-		const first = await acquireWriterLease(repo, { agentId: "SoloWriter" });
-		await expect(acquireWriterLease(repo, { agentId: "Other", wait: false })).rejects.toBeInstanceOf(
-			WriterLeaseConflictError,
+	it("serializes concurrent stealers of one stale lock", async () => {
+		await writeStaleLock();
+		let active = 0;
+		let peak = 0;
+		await Promise.all(
+			Array.from({ length: 8 }, () =>
+				withRepoLock(repo, async () => {
+					active++;
+					peak = Math.max(peak, active);
+					await Promise.resolve();
+					active--;
+				}),
+			),
 		);
-		await first.release();
+		expect(peak).toBe(1);
+		expect(await Bun.file(repoLockPath(repo)).exists()).toBeFalse();
 	});
 });

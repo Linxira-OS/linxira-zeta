@@ -4,10 +4,11 @@
  * `zetacode __zeta_worker_shell_process [options] -- <command>` runs one command in
  * the embedded engine with the tool profile (zeta's utilities and tools resolve
  * ahead of `PATH`) over this process's own stdin, stdout and stderr, then
- * exits with its status. Externals stay in this process's session and group,
- * so a process started on a pseudo-terminal is that terminal's shell: its
- * programs own the terminal, receive its signals and see `/dev/tty`. Named
- * services and `pty` commands run this way.
+ * exits with its status. A process started on a pseudo-terminal with
+ * `--console pty` is that terminal's shell: its externals stay in its session
+ * and group, own the terminal, receive its signals and see `/dev/tty`. A pipe
+ * service (`--console hidden`) uses the hosted layout and never inherits a
+ * host console or terminal. Named services and `pty` commands run this way.
  *
  * There is no session here. The script the process sources first
  * (`--source`) mounts the URL paths its command may name (`urlmap`) and
@@ -15,6 +16,7 @@
  */
 import * as fs from "node:fs";
 import { Shell } from "@linxiraos/pi-natives";
+import { resolveShellLayout } from "./execution-layout";
 import { parseShellProcessArgs } from "./shell-process-protocol";
 
 /**
@@ -32,13 +34,15 @@ export async function runShellProcess(args: readonly string[]): Promise<never> {
 		process.stderr.write("zeta: malformed shell process arguments\n");
 		process.exit(2);
 	}
-	// `process: true` keeps externals in this process's console session. When
-	// this worker was started without a console (pipe units, hidden tests),
-	// the native spawner passes `CREATE_NO_WINDOW` to every external instead of
-	// letting Windows allocate a visible console; on a ConPTY the pseudoconsole
-	// is already windowless.
+	// This process's own shell: a viewer-owned PTY shares its terminal
+	// (`process`); a pipe-only service never inherits whatever terminal the
+	// serve/test host may have (`hosted`).
 	const shell = new Shell({
 		process: true,
+		layout: resolveShellLayout({
+			executionHost: "process-shell",
+			consoleMode: spec.console ?? "hidden",
+		}),
 		// A relaunch may outlive the script its first start was given.
 		snapshotPath: spec.source !== undefined && fs.existsSync(spec.source) ? spec.source : undefined,
 	});

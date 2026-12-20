@@ -5,8 +5,8 @@
  * re-exec into a newer client's build on `upgrade`.
  */
 import * as fs from "node:fs/promises";
+import { errorMessage, isEnoent, isRecord, logger, postmortem, setProcessName, withTimeout } from "@linxiraos/pi-utils";
 import { execReplace, FileLock, type IpcConnection, IpcServer } from "@linxiraos/pi-natives";
-import { errorMessage, isEnoent, isRecord, logger, postmortem, setProcessName } from "@linxiraos/pi-utils";
 import { daemonBuildId } from "./build";
 import { isSameProcess, processStartTime } from "./children";
 import type { ModuleClient, ModuleTunnel } from "./module";
@@ -38,6 +38,7 @@ import {
 } from "./protocol";
 import { DaemonStore } from "./store";
 import { type UnitConnection, UnitTable } from "./units";
+import { sweepBrowserJanitor } from "../tools/browser/process-registry";
 
 /** Control lines carry whole launch environments; tunnels are unframed. */
 const MAX_FRAME_BYTES = 16 * 1024 * 1024;
@@ -203,6 +204,7 @@ class Daemon {
 
 	async run(): Promise<void> {
 		await this.#units.start();
+		await runBrowserJanitor("daemon start/restore");
 		await this.#listen();
 		this.#scheduleIdleExit();
 		await this.#finished.promise;
@@ -360,10 +362,19 @@ class Daemon {
 			}
 			case "release":
 				return units.release(state, request.lease);
-			case "stop":
-				return units.stop(request);
-			case "restart":
-				return units.restart(request);
+			case "stop": {
+				const result = await units.stop(request);
+				void runBrowserJanitor("ps stop", result.unit.scope.kind === "project" ? result.unit.scope.dir : undefined);
+				return result;
+			}
+			case "restart": {
+				const result = await units.restart(request);
+				void runBrowserJanitor(
+					"ps restart",
+					result.unit.scope.kind === "project" ? result.unit.scope.dir : undefined,
+				);
+				return result;
+			}
 			case "mode":
 				return units.mode(request);
 			case "logs":
@@ -461,6 +472,7 @@ class Daemon {
 		this.#lock = lock;
 		this.#store.reopen();
 		await this.#units.abortReexec();
+		await runBrowserJanitor("daemon restore");
 		this.#closing = false;
 		await this.#listen();
 		this.#scheduleIdleExit();
@@ -529,6 +541,19 @@ async function acquireDaemonLock(retryMs: number): Promise<FileLock | undefined>
 		}
 		if (Date.now() >= deadline) return undefined;
 		await Bun.sleep(25);
+	}
+}
+
+/** Event-driven browser janitor call; bounded and best-effort so daemon start/stop never stalls. */
+async function runBrowserJanitor(reason: string, projectDir?: string): Promise<void> {
+	try {
+		await withTimeout(
+			sweepBrowserJanitor(projectDir ? { projectDir } : {}),
+			10_000,
+			`Timed out sweeping browser process janitor (${reason})`,
+		);
+	} catch (error) {
+		logger.debug("Browser process janitor failed", { reason, error: errorMessage(error) });
 	}
 }
 

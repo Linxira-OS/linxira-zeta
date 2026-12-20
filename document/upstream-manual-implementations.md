@@ -109,10 +109,145 @@ Terminal + Linux suite, not the protocol alone.
 5. Never read, copy, rewrite or delete the user profile (`C:\Users\...`,
    `~/.zeta`, credentials, sessions, local settings). Intake touches repository
    source only.
-6. Update this table in the same change. An unrecorded manual implementation does
-   not land.
+6. Update this file's **统一迁移与调查台账** below in the same change. Every
+   request to inspect/port upstream, every document addition, and every
+   investigation result must add or update a row there. An unrecorded manual
+   implementation or investigation does not land.
 
-## Ledger
+## 统一迁移与调查台账（2026-12-19 起唯一状态表）
+
+> **Owner rule（2026-12-19）**：每次要求补文档、查看/迁回 OMP、做上游调查，都必须在下面的
+> 表单里登记。后续只更新本节的勾选与结论；下方旧分节保留为历史证据，若与本节冲突以本节为准。
+>
+> **状态图例**：`[x]` 已迁移/等效已确认（有 Zeta 代码与测试或已有闭合 issue）；`[~]` 已有等价
+> 实现或部分实现，但缺测试/需复核；`[ ]` 待迁（已排期/建议排期）；`[—]` 暂不看或明确排除
+> （展示层/商业依赖/产品功能/不具备条件）。**迁法**：除标为“等效已有/仅调查”外，均为
+> **只读参考 + Zeta 手工实现 + Zeta 测试**，禁止 fetch/cherry-pick/apply/merge 上游代码。
+> **价值**：`高价值` = 安全/数据丢失/provider 协议/会话兼容；`一般` = 自包含工具/UX 修复；
+> `功能新增` 单独列在 C 表，不和关键修复混批。
+
+### A. 请求 / 调查 / 文档记录表
+
+| ID | 日期 | 用户要求 / 调查项 | 上游范围 | 结果 / 产出 | 状态 |
+|---|---|---|---|---|---|
+| R-01 | 2026-12-01/02 | OMP 分叉与冻结决定 | v19.3.0 之后整树 | ADR-0106/0108/0115：v19.3.0 为最后整树合并，之后只读参考、手工实现 | `[x]` |
+| R-02 | 2026-12-06 | 创建 OMP/TSP SDK 与 Terminal 接口 issues #346–#352 | TSP-sdk / Terminal / Go / CI | #346–#352 全量记录并按 issue 处理；见 D 表与 TSP gap table | `[x]` |
+| R-03 | 2026-12-06 | 19.4 data-loss/session 手工迁回（#353） | v19.4.4–v19.4.5 | 7 项候选全部完成并留有测试；见 B 表 19.4 行 | `[x]` |
+| R-04 | 2026-12-06 | 19.4 provider/auth/native 手工迁回（#354） | v19.4.4–v19.4.5 | 8 项候选全部完成；见 B 表 19.4 行 | `[x]` |
+| R-05 | 2026-12-06 | `/cd` 切换 workspace/session（#355） | 本地 UX bug，非上游 | `/cd` 已改为切换 workspace/session；见 D 表 | `[x]` |
+| R-06 | 2026-12-07 | Post-19.3 audit | v19.4.0–v19.4.5 | 20 项确认已存在、P0/P1/P2 缺口与后续 wave 清单 | `[x]` |
+| R-07 | 2026-12-07 | 19.4.6–19.4.8 intake | v19.4.6–v19.4.8 | 分别列出 P0/P1/P2 缺口与 2 个 wave 文件归属 | `[x]` |
+| R-08 | 2026-12-14 | Post-19.4.5 release audit | v19.4.6–v19.6.0 | 5 个 P0 已手工实现；P1/P2 队列与 backlog 入账 | `[x]` |
+| R-09 | 2026-12-15/16 | v19.6.1 / v19.7.0 选择性手工同步 | v19.6.1 / v19.7.0 | `--preset`、`wait.watchdog`、长会话恢复、19.7.0 12 组修复等已落地 | `[x]` |
+| R-10 | 2026-12-18/19 | Rich Markdown / multimodal / present 调查 | v19.6.1–v19.8.2 release notes | Zeta 按行为自行实现 ADR-0170（非上游代码）；见 C 表 | `[x]` |
+| R-11 | 2026-12-19 | Owner 复核：统一迁移表 + 19.7/19.8 全面评估 + 功能新增拆分 | v19.7.0–v19.8.4 | 新增本节 A–D 表；19.7/19.8 逐项分类；明确 `[x]/[~]/[ ]/[—]` | `[x]` |
+| R-12 | 2026-12-19 | 19.5/19.6/19.7 待迁队列复核 | v19.5.1–v19.7.1 | 确认 #22511/#22573/#22598/#22050/#22661/#23297/late tool result/shake 已存在或等效；#23149 属 ADR-0115 禁止 lane；#22555/#23190/#23151/#22426 拆四个切片 | `[~]` |
+| R-13 | 2026-12-19 | 19.4 待迁队列复核 | v19.4.0–v19.4.8 | 确认 #22018 同文件顺序/#21804/#21619/#21770/#21801 已等效；#21933/#21936/#21885/#22023/#22005/#21939 部分；#21837/#20617/#20815/#21268/#18250/#21811/#21685 缺失；按 slice 1/2/3A/3B/4 + 验证 PR 排期 | `[~]` |
+| R-14 | 2026-12-19 | 19.8.3/19.8.4 待迁队列复核 | v19.8.3–v19.8.4 | 定位 compaction excludeFromContext/pythonExecution、errorId 丢失、server_error、abort reason、JSON discardable sink、local proxy timeout、Antigravity replay limit；#23347/#23376 需拆分；edit literal 命令与 OMP edit 格式不匹配 | `[~]` |
+| R-15 | 2026-12-19 | 19.8.0–19.8.2 待迁队列复核 | v19.8.0–v19.8.2 | 19.8.0 Codex pong 已存在/补测、edit headers 语法不适用、large rewrite diff 无界与 completion chain 真实缺口；19.8.1 九项均定位缺口；19.8.2 text-tool-call outbound defuse/工具开关缺失 | `[~]` |
+| R-16 | 2026-12-19 | 19.8.3/19.8.4 安全/工具项复核 | v19.8.3–v19.8.4 | 定位 5 个真实缺口（__zeta_fn 页面数据信任、MCP OAuth scheme、browser relay 注册、Windows smart quotes、auth broker token race）；其余等效/不适用/展示 lane；拆 Slice A/B | `[~]` |
+
+### B. 关键修复与兼容项统一表（19.4–19.8.4）
+
+| 状态 | 价值 | 版本 / 上游定位 | 事项 / 行为 | 怎么迁 / 结论 | 落点 / 测试 / Issue |
+|---|---|---|---|---|---|
+| `[x]` | 高价值 | v19.4.0 `#20993` / `#20342` | `/clear` reset boundary 防旧历史回流；remote compaction 重放历史 | 已手工实现 | `packages/agent/src/compaction/*`；`compact-reset-boundary.test.ts`；`session-context.ts`/`session-maintenance.ts` |
+| `[x]` | 高价值 | v19.4.0 `#20602` / `#21839` / `#20619` | SQLite credential CAS/self-lease；auth blocks/usage cache/reset | 已手工实现 | `sqlite-credential-store.ts`、`auth/blocks.ts`、`auth/usage-cache.ts`、`auth/resets.ts` 及相关测试 |
+| `[x]` | 高价值 | v19.4.0 `#21056/#21062` / `#21787` | OSC 7577 token scrub + `--restore` argv 顺序 | 已手工实现 | `utils/program-resume*.ts`、`program-resume.test.ts` |
+| `[x]` | 一般 | v19.4.0 `#18709` | persisted shell trace 脱敏（测试较薄） | 已手工实现 | `tools/bash.ts`；`bash-failure-result.test.ts` |
+| `[x]` | 高价值 | v19.4.0/19.4.4 `#20410/#21437` | RPC malformed input/output 校验 | 已手工实现 | `modes/rpc/rpc-frame.ts` 等 |
+| `[x]` | 高价值 | v19.4.4 `#21689` | `EPROTO`/TLS transient 错误分类（仅源码证据） | 已手工实现 | `packages/ai/src/error/flags.ts` |
+| `[x]` | 高价值 | v19.4.2/19.4.3 `#21053/#21699/#21130` | MCP HTTP handshake fallback、id-less legacy stream、resource templates | 已手工实现 | `mcp/client.ts`、`mcp/manager.ts`、`mcp-host/upstream-http.test.ts` |
+| `[x]` | 一般 | v19.4.2 `#21518` | task output manager reserved ids/device names | 已手工实现 | `task/output-manager.ts`、`task/output-manager.test.ts` |
+| `[x]` | 一般 | v19.4.2 `#21361` | debug report bundle artifact cache | 已手工实现 | `debug/report-bundle.ts`、`report-bundle-artifact-cache.test.ts` |
+| `[x]` | 高价值 | v19.4.0 `#20740` | foreign session entries 原子重写 | 已手工实现 | `session-manager.ts`、`session-manager-atomic-rewrite-race.test.ts` |
+| `[x]` | 高价值 | v19.4.0 `#16144` / `#21127` | SQLite salvage；Windows 8.3 路径（8.3 测试缺） | 已手工实现 | `packages/utils/src/sqlite.ts`、`utils/dirs.ts`、`session/session-paths.ts` |
+| `[x]` | 高价值 | v19.4.1 `#16084` / `#17968/#19236/#21184` | usage key probe；credential DDL busy handler；auth-broker retry/backoff；retry-after Date.parse（后两者 partial/起始 caveat） | 已手工实现/部分 | `auth/usage.ts`、`sqlite-credential-store.ts`、`auth-broker/remote-store.ts`、`utils/retry-after.ts` |
+| `[x]` | 高价值 | v19.4.0 `#20906` / `#21119` / `#21004/#20999` | 缺失历史图片回放占位；YAML 注释保留；snapcompact 5% glyph budget | 已手工实现 | `session/messages.ts`、`config/settings-yaml.ts`、`snapcompact/*` 及对应测试 |
+| `[x]` | 高价值 | v19.4.4/19.4.5 `#21693/#21678/#21788/#21787/#21762/#21818/#21728` | selective commit rename、eval log、`\\?\` cwd、OSC restore、new-session memory reset、isolation mtime diff、parked subagent release | 已手工实现；#21787 与上合并 | `crates/vcs/src/git/patch.rs`、`tools/eval.ts`、`session/*`、`task/executor.ts` 等；见原分节证据 |
+| `[x]` | 高价值 | v19.4.4/19.4.5 `#19620/#21647/#21434/#21428/#21664/#21136/#21691/#21819/#21676` | snapcompact archive shape/text archive、Codex OAuth 1457、credential disable CAS、model discovery effort、shell 256 MiB 输入上限、eval staging EPERM、browser tab ownership | 已手工实现；#21647 是未合并上游行为的 Zeta 实现 | 见原分节文件/测试清单 |
+| `[x]` | 高价值 | v19.4.7 `#21789/#21986`、v19.4.6 `#21953` | RPC goal continuation gate；Mnemopi WAL immutable probe；credential keyring lock/rekey | 已手工实现 | `goals/continuation-controller.ts`、`mnemopi/config.ts`、`sqlite-credential-store.ts` |
+| `[x]` | 高价值/等效 | v19.4.7/19.4.8 `#21804/#21619/#21770/#21801` | purge order、encrypted compaction import、RPC promptResult/settled | 已存在/等效；2026-12-19 审计确认；补验证测试 | `session-storage.ts:1490-1508`、`codex-session-store.ts:595-651`、`rpc-prompt-results.ts` 及现有测试 |
+| `[~]` | 关键修复 | v19.4.7/19.4.8 `#22005/#21939` | speculative parked child retirement；inline tool descriptors custom prompt preservation | 部分实现；需补 retire hook/inventory guard 与目标测试 | 原 19.4.6–19.4.8 audit 行 |
+| `[ ]` | 高价值 | v19.4.8 `#21837/#22018/#21685/#22001/#22005` | models.yml 单条坏项不丢整文件；同消息多个 conflict 解决（Zeta write/edit/eval 已 exclusive；仅 no-op/read-back 缺口）；yield 终态等待前序工具；丢弃 speculative launch 不留 parked child（discard abort 已有，缺 retire） | 待迁：手工实现 + Zeta 回归测试；`#22018` 仅补 no-op/读回拒绝 | `config/models*`、`tools/conflict-*`、`tools/yield.ts`、`task/executor.ts`、`task/spawn-run.ts` |
+| `[ ]` | 高价值 | v19.4.0–v19.4.8 `#20617/#20815/#21268/#18250` | Responses replay `created_by`（含 V2 history）；auth-gateway `response_format`/`text.format`；evicted job owner 隔离；native early-stop `outputIncomplete` | 待迁；四类缺口均已定位 | `packages/ai/src/utils.ts`、`auth-gateway/server.ts`、`async/job-*`、`crates/natives/src/shell.rs` |
+| `[~]` | 高价值 | v19.4.6–v19.4.8 `#21933/#21936/#21930/#21885/#22023/#21811` | signingEndpoint override/cross-wire drop；gateway model cache；Anthropic compaction advance；background compaction quota fallback；failed session lease | 部分/待补：`#21930` likely equivalent 需缓存测试；`#21933/#21936/#21885/#22023` 部分实现；`#21811` lease 缺失 | 对应 provider/compaction/session 文件 |
+| `[ ]` | 一般 | v19.4 `#22033/#21102/#21366/#21739/#21806/#21748/#21257/#21793/#22062/#21926/#21323/#22013/#22014/#22012` + shell/native group | ACP empty session、staging freshness、text archive switch、yield dedupe、advisor result、IPC scrub、restart cwd、cache key、JSON escapes、eval rewrite、edit 4MB、transcript disposal、shell/native 小修 | 待迁（一般项）；按原 audit 细分 | 见原分节 |
+| `[—]` | 暂不看 | v19.4 `#21756/#21656/#21332` | Claude Code diagnostics/thinking probes/Kiro effort（19.4-only） | 19.3 runtime 无对应面，不迁 | — |
+| `[x]` | 高价值 | v19.5.0/19.5.1 / v19.6.0 | `git://status/log/diff` ranges、`git://show`、`compat.uncachedInstructions` | 已存在（审计确认）；`git://` 源码已有 | `internal-urls/git-protocol.ts`、`compat/axes.ts` 等 |
+| `[~]` | 高价值 | v19.5.0 | pending tool requirement retries 不强推 unsupported tools | 源码已存在，缺 focused oracle test | `session/agent-session.ts` |
+| `[x]` | 高价值 | v19.6.1 `#22735/#22744/#22811` | `x-should-retry:false` 直接 fallback、Bash 二进制输出不产伪图片、append-only strict compare/tool key | 已手工实现 | `error/finalize.ts`、`utils/terminal-graphics.ts`、`packages/agent/src/append-only-context.ts` 及测试 |
+| `[x]` | 高价值 | v19.6.0 `#22536` / v19.6.1 `#22812` | MCP `properties` 参数 schema；`/clear` reset boundary 防旧历史 | 已手工实现 | `packages/ai/src/utils/schema/wire.ts`、`session/exit-diagnostics.ts`、`turn-recovery.ts` |
+| `[x]` | 一般 | v19.6.1 `--preset` / `wait.watchdog` / long-session fork-resume | 启动 preset、wait watchdog、长会话 staging/probe | 已手工实现 | `main.ts`、`tools/wait.ts`、`session-storage.ts`/`session-manager.ts` |
+| `[x]` | 高价值/等效 | v19.5.1–v19.6.0 `#22511/#22598/shake release note/#22573` | stalled stream 保留已显示文本、aside 非字符串错误不丢、shake 不改写 tool arguments、output-token fitting 回看 earlier conversation | 已存在/等效；2026-12-19 审计确认 | `packages/agent/src/agent-loop.ts:2503-2514,1291-1318`、`compaction/shake.ts:310-472`、`compaction/compaction.ts:326-332`、`output-budget.ts:133-147` 及测试 |
+| `[x]` | 高价值/等效 | v19.4.11–v19.6.0 `#22050/#22661/#23297/#22556` | follow-up drain/notification 不丢；Windows marketplace EPERM 重试；readBoundedBody abort 不卡死；wait widget pipe contents | 已存在/等效；2026-12-19 审计确认 | `agent-loop.ts:2025-2031`、`marketplace/fetcher.ts:340-346`、`utils/temp.ts:164-186`、`utils/bounded-json.ts:20-70` 及测试 |
+| `[ ]` | 一般 | v19.6.0 `#22717/#22582/#22555/#22426` | side request session id；persisted bash Spawn argv secrets（#22555，切片）；ACP plan-mode journal/reopen（#22426，切片） | 待迁；#22661 已存在（见上） | provider/cache、bash persistence、ACP |
+| `[ ]` | 高价值/一般 | v19.4.6–v19.4.11 backlog `#22025/v19.4.9 onProviderRetry-stallSignal/#22349/#22420/#22389` | remote compaction cache、retry/stall 可观察、oversized 400 当 overflow、signed manifest/no downgrade、disabledExtensions 联动 | 待评估/排期；`#22420` 需先核对 Zeta update provenance；#22050 已存在（见上） | 原 backlog 表 |
+| `[x]` | 高价值 | v19.7.0 selective manual sync（sloppy edit / patch headers） | `edit` 模糊匹配/partial rejection、`@@:` 输入头/BOM/heredoc/CR/U+2028 处理 | 已手工实现 | `tools/details/edit.ts`、`edit/index.ts`；见原 Ledger 2026-12-16 |
+| `[x]` | 高价值 | v19.7.0 selective manual sync（路径/URL） | `unescapeShellPath`（`/add-dir`、workspace normalize）；URL reader notes/redirect/GitHub commit patch | 已手工实现 | `session/session-workspace.ts`、`slash-commands/builtin-lifecycle.ts`、`crates/web/src/reader.rs` 等 |
+| `[x]` | 高价值 | v19.7.0 selective manual sync（Gemini/Anthropic/usage） | Gemini malformed function calls/drop-unparsed；Anthropic 低额度 400 分类；credential usage `reportForSelection` | 已手工实现 | `packages/ai/src/error/*`、`auth/usage.ts`、`auth/select.ts` |
+| `[x]` | 高价值 | v19.7.0 selective manual sync（ACP/LSP/tool） | ACP permission/replay/turn settlement；LSP root-marker/reload cache；`o2ctl` eval/bash 桥 | 已手工实现 | `acp`、`lsp/config.ts`、`lsp/tool.ts`、`utils/which.ts`、`eval/shell-bridge.ts`、`tools/bash.ts` |
+| `[x]` | 一般 | v19.7.0 selective manual sync（session/output/catalog） | session mention canonical id；job result suffix/ACP write 字节；catalog append-only cleanup | 已手工实现 | `autocomplete/mentions/sources/sessions.ts`、`async/job-control.ts`、`tools/write.ts`、catalog compat |
+| `[x]` | 高价值/等效 | v19.7.0 | late tool result 不替换 cached prefix | 已存在/等效；2026-12-19 审计确认 | `packages/agent/src/agent.ts:90-106,1919-1934` |
+| `[ ]` | 高价值 | v19.7.0（剩余） | OpenAI remote compaction trim oversized result `#22950`；Codex 重复行 tool call 截断重试；Claude >20 图片一致缩放；DeepSeek/Anthropic thinking placeholder；custom grammar `*** End Patch` | 待迁/评估；属 prompt-cache/provider 正确性 | `packages/agent/src`, `packages/ai/src/providers/*`, `packages/coding-agent/src` |
+| `[ ]` | 一般 | v19.7.0 | Bedrock Mantle 路由/展示/大小写、模型 ID 缺版本点解析；`glob !` 排除；LSP worktree root；find judge 16 并发/超时；URL delayed redirect/llms.txt/line-range/PDF-Office；`edit` 拒绝远程 URL；history/session detail；MCP command names；image inline limit；plugin doctor；`/add-dir` escaped；todo empty phase；wait deadline；model presets isolation；`cfg://modelRoles` preset save 指引等 | 待评估/按需迁；不阻塞 19.7 修复批 | 分别落 `tools/glob.ts`、`lsp/*`、`tools/find.ts`、`tools/read-url*`、`config/*` 等 |
+| `[—]` | 暂不看 | v19.7.0 | WireTools 替换 AppendOnlyContextManager、`provider.appendOnlyContext` 移除、`Agent.setOnModelCallDispatch`、GPT-5.4 `additional_tools`、Gemini `streamFunctionCallArguments`、Bedrock model discovery | 架构大改/新 API/目录数据；Zeta 有自有 append-only context；如需另立 ADR/目录同步 | — |
+| `[ ]` | 高价值 | v19.7.1 `#23190/#23151` | OpenAI-compatible 不静默 64k maxTokens cap；OpenAI usage-policy refusal terminal | 待迁；协议/重试安全高价值；独立切片 | `config/model-*`、`packages/ai` |
+| `[—]` | 暂不看 | v19.7.1 `#23149` | 长 paste 前导 `!`/`$ ` 不执行 shell/Python | 决策在 `modes/controllers/input-controller.ts`，属 ADR-0115 禁止的展示/控制器 lane；不迁 | — |
+| `[ ]` | 一般 | v19.7.1 `#22712/#23152/#22857/#22868/#22866/#23187/#23188/#23077/#22767/#22870` 等 | Z.ai token 登录；daemon upgrade/reconnect；persistence warning；read `?q` git://show；eval commit draft 输出；compaction 后内存；persistent side request；RPC approval toolCallId；Tern/UI/native/metaharness 批量修复 | 待评估；Tern/presentation 不迁；provider/runtime 可按需手工实现 | 见 v19.7.1 release notes |
+| `[~]` | 高价值 | v19.8.0 | OpenAI Codex WS pong 超时（已存在，补回归测试）；malformed edit GPT headers（Zeta apply_patch/sloppy 语法不同，补等价拒绝测试）；large rewrite commit.draft/edit auto-repair 无界 diff 卡死（真实缺口）；completion smol/slow role chain fallback（真实缺口：expandRoleAlias 只取第一项） | 部分/待迁；已审计定位 | `responses-websocket-connection.ts`、`commit/selective/attribution.ts`、`edit/auto-repair.ts`、`eval/completion-bridge.ts` |
+| `[x]` | 高价值/等效 | v19.8.0 | WAV/MP3 附件与多模态音频输入 | Zeta 已在 1.5.32 / 多模态输入线实现等效能力，不按上游代码迁 | ADR/REQ-240、`packages/ai`、`packages/coding-agent` |
+| `[—]` | 暂不看 | v19.8.0 | `stencil` provider、Stencil Cloud `/v1/systemone`、omp pass 5h/weekly usage、WebSocket delta tunnel、Spotlight `/v1/spotlight`、Stencil web search、Jev、omp pass model/price 目录、`/fast`/`/ultrafast` pass 门控 | 商业控制面/Stencil Cloud 依赖，Zeta 独立产品不接入 | — |
+| `[ ]` | 高价值/一般 | v19.8.1 `#23277/#23308/#23293/#22630/#23231/#23252/#23254/#23279/#23238/#23306` | xAI anyOf/oneOf tool schema quarantine（object root union 缺口）；可选参数名 `toString/constructor`（key in 原型链 bug）；OAuth 无 refresh token 崩溃；native judge 概率边界/rejected usage；Codex quota reset time；LiteLLM 成本；Antigravity steering 超时；`/login otari` URL | 待迁（9项已定位缺口；`#23297` 已存在见上；按 provider/auth/runtime 一组） | `packages/ai/src/utils/schema/*`、`auth/select.ts`、`judgment/native.ts`、`providers/*`、`packages/utils` |
+| `[ ]` | 一般 | v19.8.1 `#23301/#23280/#23296/#23218/#23250/#23220/#23214/#22763` 等 | composer Tab 选区、fullscreen report 焦点、extension 无效内容警告、paste typed-ahead、commit.draft 格式化文件、OpenRouter 路由、eval symlink 删除、native cursor/annotation、TextPredictor.close、metaharness 修复 | 待评估；非 Tern 部分可按需手工迁 | 见 v19.8.1 release notes |
+| `[ ]` | 高价值/安全 | v19.8.2 | text-based tool call 不再执行文件/网页/消息引用文本中的 tool/edit syntax（缺 outbound defuse/单 scanner）；`tools.textToolCalls` 开关缺失；inline edit recovery 仅按 sloppy mode 未按 text-tool-call 模型门控；quoted `<think>` 不再吞回复；DeepSeek special tokens 清洗；malformed DeepSeek call 标失败；Ollama text tool recovery | 待迁；prompt-injection/误编辑安全修复，优先级高；已定位原始缺口 | `packages/ai/src/utils/stream-markup-healing.ts`、`dsml-leak.ts`、`providers/openai-completions.ts`、`ollama.ts`、`packages/coding-agent/src/sdk.ts`、`config/settings-schema.ts` |
+| `[ ]` | 一般 | v19.8.2 | `steeringTarget: aside`、`/btw` read-only 工具、`/btw` transcript 标记、`mcp.namespaceThreshold` 聚合 MCP 命令、Chat Completions/etc provider 修正 | 待评估；其中 `/btw`/namespace 属功能新增见 C 表 | 见 v19.8.2 release notes |
+| `[~]` | 高价值 | v19.8.3 `#23370/#23376/#20644/#22088/#22092/#23347/#22085/#23407/#19315/#23233` 等 | compaction 不切/不计 context-excluded（Zeta 仅处理 custom_message，缺通用 excludeFromContext/pythonExecution）；compaction/handoff 保留 provider errorId（createSummarizationError 丢 errorId）；Chat Completions `server_error` 未映射 500；取消原因透传（register-builtins 丢 reason）；JSON mode `discardable` sink 缺失；Antigravity 150k replay 限未实现；local proxy first-event timeout 反向；`#23347` cache replay output limits 与 auth-gateway Responses thought-signature/item-id 分拆；`#22085` side-request cleanup 待评估 | 部分/拆分；已定位 slice 1/2；其余继续按审计切片 | `packages/agent/src/compaction/*`、`packages/ai/src/providers/*`、`packages/coding-agent/src/session/*`、`packages/catalog/src/compat/*` |
+| `[~]` | 高价值/安全 | v19.8.3 | 真实缺口：browser/computer page 返回 `{__zeta_fn}` 被当宿主代码（`run-code.ts`/preludes）；MCP OAuth 端点未强制 HTTP(S)；browser relay `/ext` 接受未注册扩展；Windows typographic quote URL；auth broker token 并发创建；已等效：guest 不跑 host turns、MCP optional empty strings、loop guard 空 wait、ACP steering background、`/todo` 无参、session same-dir path、Python eval wait、`local://` tan clone、daemon reconnect、advisor budgets、read audio/video metadata、MCP enable/disable、gitlab token；不适用/展示 lane：edit literal commands（无该 surface）、file previews terminal sequences（ADR-0115 presentation lane） | 审计拆分：Slice A（items 2/4/5 安全边界）+ Slice B（smart quotes + token race）+ 验证项；`#23347`/gateway Responses replay 已等效/无需重开 | `tools/run-code.ts`、`tools/browser/prelude.js`、`tools/computer/prelude.js`、`mcp/oauth-*.ts`、`tools/browser/relay/*`、`tools/fetch.ts`、`cli/token-file.ts`、`cli/auth-broker-cli.ts` |
+| `[ ]` | 一般 | v19.8.3 | `Tool.editPayload` 示例头（见 C 表）、`<omp-tool-view>`、RPC handoff local、RPC plan mode、`wake`/SubQ/Gemini Helium/Muse/Jev 等 | 功能新增见 C 表；商业/Tern 排除 | 见 C 表 |
+| `[—]` | 暂不看 | v19.8.3 | Factory Droid provider 移除（`factory-droid`）、`geminiNativeContent`/stream options/旧 export 移除、Stencil Spotlight 相关 compaction 行为 | 直接移除上游商业/旧协议面；Zeta 不跟做破坏性移除，按自身兼容策略保留 | — |
+| `[x]` | 高价值/等效 | v19.8.4 | `edit` replacement 末尾空行不产生 stray blank；`bash`/`eval` 删除重复内容多出时 `to.file` 崩溃 | 审计：Zeta sloppy parse 已 trim replacement 边缘（`crates/edit/src/modes/sloppy/parse.rs:454-462,575`）；无 `to.file` token；可补一个 trailing-blank fixture，无需生产的修复 | `crates/edit/src/modes/sloppy/parse.rs`、`tools/bash.ts`、`tools/eval.ts` |
+| `[—]` | 暂不看 | v19.8.4 | Tern lightbox 图片清晰度；omp Wrapped / year-in-review 移除；`paste.autoFileThreshold`（见 C 表） | Tern/展示层不迁；Wrapped 已移除；paste 设置按功能新增表裁 | — |
+
+### C. 功能新增单独批次（19.4–19.8.4；不混入关键修复批）
+
+> 按 ADR-0108/0115，上游展示层、prompt 产品面、catalog/model 数据默认不作为手工迁回输入。
+> 这里把所有“功能新增”单独列批；只有在 owner 明确立项/ADR 后才迁，或按 Zeta 自研路线实现等效能力。
+
+| 状态 | 价值 | 版本 / 上游定位 | 功能 | 结论 / 怎么迁 | 落点 / 证据 |
+|---|---|---|---|---|---|
+| `[x]` | 高价值 | v19.6.1–v19.8.2（Rich Markdown/Tern cards/usage） | 富回复（callout/details/tabs/cards/timeline/stats/tree/inference/file:line/diff/SVG/images/media）与 `present` HTML artifact | **Zeta 已按释放说明行为手工实现等效能力**，非上游代码；见 ADR-0170 | `terminal/frontend/app/view/term/tsp/markdown.tsx`、`packages/tui/src/text/markdown/rich.ts`、`tools/present.ts` |
+| `[x]` | 高价值/等效 | v19.8.0 WAV/MP3 等音频输入 | 音频/视频多模态输入 | Zeta 1.5.32 已有多模态输入实现；不按上游代码迁移 | REQ-240、`packages/ai`、`packages/coding-agent` |
+| `[—]` | 暂不看 | v19.4–v19.8 Tern/presentation 批量 | Tern cards、rich UI、fullscreen/console 细节、theme/overlay、terminal gallery、SVG preview、`<omp-tool-view>`、Tern `/live` 设备/push-to-talk、Tern composer/attachment/等视觉与交互 | 展示层归 Zeta TSP/TUI 自有；禁止上游展示代码输入；Zeta 自研已覆盖的部分见上 | ADR-0105/0108/0115 |
+| `[—]` | 暂不看 | v19.5–v19.6 | `/precise`、`/handoff --local`、imports、`@int:` rename、Tern cards、usage lines、`ThinkingLevel.Persistent`/`/effort persistent` | 产品/prompt 面；需 owner 单独产品决策；不进入 1.5 修复批 | — |
+| `[—]` | 暂不看 | v19.7.0 | WireTools 重写、`Agent.setOnModelCallDispatch`、GPT-5.4 `additional_tools`、Gemini `streamFunctionCallArguments`、Bedrock model discovery、Tern computer/audio/canvas/console/composer 新交互、extensions searchSelect 等 | 架构/新 API/目录/展示产品功能；Zeta 不直接迁，若需要单独立 ADR | — |
+| `[ ]` | 一般 | v19.7.1 `#21446` | `wake: "all"` 批量后台 task 结果合并 follow-up | 可迁/需评估 Zeta task batch 现有聚合；手工实现 + 测试 | `task/index.ts`、`task/*` |
+| `[ ]` | 高价值 | v19.7.1 | `read` 无外部工具渲染 PDF 页为图片（Linux arm64/最小容器也可用） | 功能候选；需评估 Zeta 现有 read/PDF skill 与多模态能力 | `tools/read.ts`、PDF renderer |
+| `[ ]` | 一般 | v19.7.0/v19.7.1 | `/refresh` → `/reload`（`/reload keep`、`reload tree`）、context 变更立即/延迟应用策略、RPC tool approval `toolCallId/parentToolCallId`、RPC `handoff local:true`、RPC/ACP plan mode 控制、`/btw` follow-up/steer、`mcp.namespaceThreshold` | 按需/需产品裁决；不能直接照搬 Tern 语义，需映射 Zeta RPC/ACP/TUI | 对应 `modes/rpc`、`modes/acp`、`slash-commands`、`mcp` |
+| `[ ]` | 一般 | v19.8.2 | `steeringTarget: aside`、`/btw` 只读 read/grep/glob、`/btw` transcript 标记为 `btw → main` | 与 Zeta mode/steering 契约对齐后可单独立项 | `session/agent-session.ts`、RPC/TUI |
+| `[ ]` | 一般 | v19.8.0/19.8.2/19.8.4 | `paste.autoFileThreshold`（本地大 paste 直存 local://）、`Tool.editPayload` 示例头、`mcp.namespaceThreshold` 聚合命令 | 一般功能候选；评估现有 paste/edit/MCP 契约后决定 | paste controller、edit tool、MCP namespace |
+| `[—]` | 暂不看 | v19.7.1–v19.8.3 | `xiaomi-tts`/MiMo TTS、Antigravity conversation sweep、SubQ provider/SubQ Snap/Savant、Muse Glimmer、Gemini Helium、TypeSafe Jev 1.16、omp pass 模型/价格、Stencil Cloud `/live`/websearch/Spotlight、omp Wrapped、year-in-review | 模型/目录数据、商业订阅或展示产品功能；ADR-0115 明确不做目录数据输入；需 owner 单独目录同步/商业决策 | — |
+
+### D. GitHub issue 台账（本仓库）
+
+| Issue | 标题 / 主题 | 状态 | 结果 / 对应台账 |
+|---|---|---|---|
+| `#346` | TSP SDK paste transport / key delivery 加固 | `[x]` CLOSED | 已完成（TS input/paste 安全） |
+| `#347` | TSP SDK window/range 四语言移植 | `[x]` CLOSED | 已完成（TS/Rust/Go/Python） |
+| `#348` | Go SDK Windows ConPTY framing/chunk/blob 限制 | `[x]` CLOSED | 已完成 |
+| `#349` | TSP SDK repository-only consumption | `[x]` CLOSED | 已完成 |
+| `#350` | Terminal single-source agent renderer env / TERN_TSP opt-out | `[x]` CLOSED | 已完成 |
+| `#351` | Host-SDK contract 进 CI | `[x]` CLOSED | 已完成 |
+| `#352` | 客端 `el` 语义与作用域 stylesheet / 256 KiB cap | `[x]` CLOSED | 已完成：`2868241051`/`f33fabec4e` 实现 `el` 渲染与 `style-scope.ts` 作用域样式表；见 B/C 表与 TSP 相关测试 |
+| `#353` | 19.4 data-loss/session 手工迁回清单 | `[x]` CLOSED | 候选 7/7 已落地，见 B 表 19.4 行 |
+| `#354` | 19.4 provider/auth/native 手工迁回清单 | `[x]` CLOSED | 候选 8/8 已落地，见 B 表 19.4 行 |
+| `#355` | `/cd` 应切换 workspace/session 而非移动当前 transcript | `[x]` CLOSED | `handleCdCommand` 已落地并保留 `/move` 语义 |
+
+---
+
+## 历史明细（以下分节保留原始证据；状态以统一台账 A–D 为准）
+
+### 历史 Ledger（2026-12-06–2026-12-16）
 
 | Date | Upstream reference (tag + PR/issue) | Behavior implemented manually | Lane | Files | Tests | Decisions / differences | Status |
 |---|---|---|---|---|---|---|---|
@@ -400,3 +535,32 @@ reviews their Zeta tests before integration.
   rate limiting, retry-after parsing, shell/builtins) are reference material for
   manual Zeta implementations, never tag or PR applications.
 - The earlier 19.2.x freeze (`v19.2.1` available, `v19.2.2` pending) is superseded.
+
+## Rich Markdown, multimodal presentation, and default-off present (2026-12-19)
+
+Read-only reference: OMP release notes v19.6.1–v19.8.2 describe rich reply
+rendering (callouts/GitHub alerts, details, tabs, columns, cards, timeline,
+stats, trees, inference badges, clickable `file:line`, diff highlighting,
+inline SVG, charts/SVG colors, gallery preview) as presentation/Markdown
+dialect behavior, not a default-off tool. No upstream source, tests, patches,
+or commits were imported.
+
+Zeta manual implementation (ADR-0170, Zeta-owned files only):
+
+- TSP `markdown.tsx`/`renderer.css`: safe Rich Markdown block parser/renderer
+  (callouts/alerts, details, tabs, columns, cards, timeline/steps, stats,
+  tree/diff fences, inference badge, clickable `file:line`, sanitized inline
+  SVG, image/media elements) with tolerant streaming parsing.
+- TUI/surfaces: `packages/tui/src/text/markdown/rich.ts` degrades the same
+  source to ordinary Markdown; TSP markdown, TUI rich, IM/ACP full-reply paths
+  use it. Inline SVG is omitted from non-TSP surfaces rather than emitted raw.
+- Multimodal attachments continue through TSP `image`/`media`/`attachment`
+  nodes and existing blob/annotator roundtrip; present artifacts carry
+  `details.card` metadata and are written under the session `local://` root.
+- `present` tool is default-off (`present.enabled=false`), validates offline
+  HTML (no script/frames/external resources/non-anchor links), injects CSP,
+  enforces basename path containment, and writes atomically.
+
+Evidence: `terminal/frontend/app/view/term/tsp/markdown.test.tsx` (24 pass),
+`packages/tui/test/markdown/rich.test.ts` (3 pass),
+`packages/coding-agent/test/present-tool.test.ts` + builtin-defaults (7 pass).

@@ -221,6 +221,8 @@ export interface CustomTool<TParams extends TSchema = TSchema, TDetails = any> {
 	mcpToolName?: string;
 	/** MCP read-only annotation, independent of the approval tier. */
 	mcpReadOnlyHint?: boolean;
+	/** MCP tool admission policy: "all" exposes normally; "on-demand" requires per-tool session admission. */
+	mcpToolExposure?: "all" | "on-demand";
 	/** Previous public name when a rename changed minting (e.g. digits kept in
 	 *  MCP names). Approval resolution honors `deny`/`prompt` keyed on it. */
 	legacyName?: string;

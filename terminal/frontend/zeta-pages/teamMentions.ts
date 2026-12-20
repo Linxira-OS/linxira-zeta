@@ -117,16 +117,36 @@ export function applyTeamMention(
 	};
 }
 
-/** The host command shape; an empty target list means the room default (main). */
+/** Optional target workspace/session carried on `team.room.post` for host scope checks. */
+export interface TeamRoomPostTarget {
+	readonly workspaceId?: TeamRoomNode["workspaceId"];
+	readonly sessionId?: TeamAgentNode["sessionId"];
+}
+
+/**
+ * The host command shape; an empty target list means the room default (main).
+ * The room's workspace (and an optional owner session supplied by the caller)
+ * travels with the post so the host can verify context/binding scope.
+ */
 export function teamRoomPostInput(
 	room: TeamRoomNode,
 	body: string,
 	targets: readonly string[],
-): { readonly roomId: string; readonly body: string; readonly targets?: ReadonlyArray<string> } {
+	target?: TeamRoomPostTarget,
+): {
+	readonly roomId: string;
+	readonly body: string;
+	readonly targets?: ReadonlyArray<string>;
+	readonly workspaceId?: NonNullable<TeamRoomNode["workspaceId"]>;
+	readonly sessionId?: NonNullable<TeamAgentNode["sessionId"]>;
+} {
 	const roomId = room.objectId ?? room.nodeId;
+	const workspaceId = target?.workspaceId ?? room.workspaceId;
 	return {
 		roomId,
 		body: body.trim(),
 		...(targets.length > 0 ? { targets: [...targets] } : {}),
+		...(workspaceId !== undefined ? { workspaceId } : {}),
+		...(target?.sessionId !== undefined ? { sessionId: target.sessionId } : {}),
 	};
 }

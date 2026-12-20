@@ -16,20 +16,29 @@ import { isEnoent } from "@linxiraos/pi-utils";
 import { isRecord } from "@linxiraos/pi-utils/type-guards";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { parseTeamMarkerValue, writeTeamMarkerFileAtomic, type TeamMarker } from "./catalog";
 import { TeamError } from "./errors";
 
-/** Current marker schema version. Bump only with a compatible reader. */
-export const TEAM_SCHEMA_VERSION = 1;
+export {
+	TEAM_LEGACY_SCHEMA_VERSION,
+	TEAM_SCHEMA_VERSION,
+	type TeamCatalogMarker,
+	type TeamDefaultLifecycle,
+	type TeamLegacyMarker,
+	type TeamMarker,
+	type TeamModule,
+	type TeamPolicy,
+	type TeamProject,
+	type TeamProjectKind,
+	type TeamRole,
+	type TeamRoleLifecycle,
+	type TeamRoleScope,
+} from "./catalog";
 
 export const TEAM_MARKER_FILE = path.join(".zeta", "team.json");
 export const TEAM_MEMBER_MARKER_FILE = path.join(".zeta", "team-member.json");
-
-export interface TeamMarker {
-	schemaVersion: number;
-	kind: "team";
-	teamId: string;
-	name: string;
-}
+/** Team-member breadcrumbs carry their own schema version (unchanged in v2). */
+export const TEAM_MEMBER_SCHEMA_VERSION = 1;
 
 export interface TeamMemberMarker {
 	schemaVersion: number;
@@ -74,16 +83,7 @@ function readJsonSyncIfPresent(file: string): unknown | undefined {
 
 /** Parse and validate a team marker; throws with the offending path. */
 export function parseTeamMarker(value: unknown, file: string): TeamMarker {
-	if (!isRecord(value)) throw new TeamError(`Invalid team marker (expected an object): ${file}`);
-	if (value.kind !== "team") throw new TeamError(`Invalid team marker (kind != "team"): ${file}`);
-	if (value.schemaVersion !== TEAM_SCHEMA_VERSION) {
-		throw new TeamError(
-			`Unsupported team marker schemaVersion ${String(value.schemaVersion)} (expected ${TEAM_SCHEMA_VERSION}): ${file}`,
-		);
-	}
-	if (!isNonEmptyString(value.teamId)) throw new TeamError(`Invalid team marker (missing teamId): ${file}`);
-	if (!isNonEmptyString(value.name)) throw new TeamError(`Invalid team marker (missing name): ${file}`);
-	return { schemaVersion: TEAM_SCHEMA_VERSION, kind: "team", teamId: value.teamId, name: value.name };
+	return parseTeamMarkerValue(value, file);
 }
 
 /** Parse an external-repository breadcrumb; throws with the offending path. */
@@ -92,9 +92,9 @@ export function parseTeamMemberMarker(value: unknown, file: string): TeamMemberM
 	if (value.kind !== "team-member") {
 		throw new TeamError(`Invalid team-member marker (kind != "team-member"): ${file}`);
 	}
-	if (value.schemaVersion !== TEAM_SCHEMA_VERSION) {
+	if (value.schemaVersion !== TEAM_MEMBER_SCHEMA_VERSION) {
 		throw new TeamError(
-			`Unsupported team-member marker schemaVersion ${String(value.schemaVersion)} (expected ${TEAM_SCHEMA_VERSION}): ${file}`,
+			`Unsupported team-member marker schemaVersion ${String(value.schemaVersion)} (expected ${TEAM_MEMBER_SCHEMA_VERSION}): ${file}`,
 		);
 	}
 	if (!isNonEmptyString(value.teamId)) throw new TeamError(`Invalid team-member marker (missing teamId): ${file}`);
@@ -103,7 +103,7 @@ export function parseTeamMemberMarker(value: unknown, file: string): TeamMemberM
 	}
 	if (!isNonEmptyString(value.teamRoot)) throw new TeamError(`Invalid team-member marker (missing teamRoot): ${file}`);
 	return {
-		schemaVersion: TEAM_SCHEMA_VERSION,
+		schemaVersion: TEAM_MEMBER_SCHEMA_VERSION,
 		kind: "team-member",
 		teamId: value.teamId,
 		repoName: value.repoName,
@@ -180,7 +180,7 @@ export async function readTeamMarker(teamRoot: string): Promise<TeamMarker | nul
 
 /** Write the ownerless team marker. */
 export async function writeTeamMarker(teamRoot: string, marker: TeamMarker): Promise<void> {
-	await Bun.write(teamMarkerPath(teamRoot), `${JSON.stringify(marker, null, "\t")}\n`);
+	await writeTeamMarkerFileAtomic(teamMarkerPath(teamRoot), marker);
 }
 
 /** Write the external-repository breadcrumb (discovery hint only). */

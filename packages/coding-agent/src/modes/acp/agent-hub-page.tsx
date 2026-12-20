@@ -149,6 +149,10 @@ export class AcpAgentHubPage {
 								get(id) === expected
 									? runtime.lifecycle().release(id, expected, options)
 									: Promise.resolve(false),
+							releaseTree: (id, options) =>
+								options.expected === undefined || get(id) === options.expected
+									? runtime.lifecycle().releaseTree(id, { ...options, expected: options.expected })
+									: Promise.resolve(false),
 						})}
 						hubKeys={[]}
 						rows={this.#rows}

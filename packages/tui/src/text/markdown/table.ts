@@ -8,8 +8,8 @@ import type { Tokens } from "./lexer";
 
 /** Longest unbroken word a column insists on fitting. */
 const MAX_WORD = 30;
-/** Closes bold/italic/color at the end of every cell line so nothing leaks into the borders. */
-const CELL_END = "\x1b[22m\x1b[23m\x1b[39m";
+/** Closes bold, italic, underline, inverse, strike, color and background at every cell line so nothing leaks into the borders. */
+const CELL_END = "\x1b[22m\x1b[23m\x1b[24m\x1b[27m\x1b[29m\x1b[39m\x1b[49m";
 
 type Align = Tokens.TableCell["align"];
 

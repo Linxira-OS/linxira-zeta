@@ -61,6 +61,14 @@ inbound event. The platform controls whether a bot may be added to a group or
 contacted by an external user; Zeta only records what arrived and applies its
 own `allow.mode` (`allowlist`, the default, or `all`).
 
+DM classification is explicit: only Feishu `p2p` (or `private`), Telegram
+`private`, and Discord channel type 1 are treated as `dm` and resolve the
+private-DM memory scope. A missing/unknown chat type, a Discord type-3 group
+DM, or a failed Discord channel lookup is non-private: it follows the group
+mention/reply policy and never resolves a private-DM scope. Discord caches
+`READY.private_channels` (including type-3 group DMs) so classification does
+not depend on a REST lookup.
+
 `GET /api/channels/instances/<id>/conversations` reads the live adapter's
 identity and discovered entrances when the instance is running. A stopped
 instance returns `409`; an adapter without discovery returns an empty list with
@@ -100,6 +108,18 @@ read the latest file while holding the configuration lock; concurrent writers
 patching different accounts or fields preserve each other's changes. Whole-array
 replacements remain replacements. Masked form saves resolve unchanged secrets
 against the latest stored values under that same lock.
+
+Two enabled instances in one `web.yml` cannot name the same external bot
+account: validation rejects duplicate enabled credentials by platform account
+identity (Telegram/Discord bot token, Feishu app id, WeChat bot token, QQ
+endpoint/self id). A disabled row with the same credential is allowed as a
+staged replacement. Across separate config files, profiles, or config roots,
+ownership is enforced at runtime by one machine-wide lease per credential
+fingerprint under the machine run directory (`<config root>/run/channel-accounts`,
+or the XDG state dir equivalent); a second process/instance refuses to start
+that account and its status names the live holder. The per-config-root
+`channels.lock` remains the runtime status/lifecycle record and does not by
+itself prevent cross-config-root double-polling.
 
 IM credentials and reconnect tokens are **plaintext on disk** in `web.yml`.
 Atomic writes and legacy-migration backups use POSIX mode `0600`. On Windows,
@@ -195,6 +215,7 @@ Reports, per channel:
 | `boundPeers`     | Distinct chats bound through `remote.sessionMappings` (plus WeChat peer tokens). |
 | `workspaceRoute` | The channel's `workspaceRoot` and its registered alias, or `session default`.    |
 | `login`          | `qr` for WeChat, `credentials` for Feishu/Telegram.                              |
+| `accountHolder`  | Machine-wide owner of this instance's bot credential (`pid`, `host`, `channelInstanceId`, `startedAt`, `sessionId?`, `alive`, `stale`), when a lease exists. |
 
 The human form prints one line per channel. `--json` returns:
 
@@ -226,7 +247,9 @@ The human form prints one line per channel. `--json` returns:
 
 `runtime` is read from `<agent dir>/run/channels.lock`, written by whichever
 process currently hosts the runtime. A lock whose pid is gone is reported as
-`stale` and does not block a new host.
+`stale` and does not block a new host. Per-instance `accountHolder` comes from
+the machine-wide credential lease, so two config roots observe the same owner
+even though each has its own `channels.lock`.
 
 ## `login wechat` (terminal QR, no browser)
 
@@ -555,42 +578,34 @@ stays); `logout telegram` clears `channels.telegram.botToken`. A process already
 that channel keeps its in-memory connection until it stops (the GUI's
 in-process unbind is immediate); restart the host to apply the logout.
 
-`enable` / `disable` persist `channels.<id>.enabled`. Enabling means "the next
-host starts this channel"; a process already hosting the runtime keeps its
-current set until it stops or `serve` re-applies the config. Disabling never
-touches credentials.
+`enable` / `disable` persist `channels.<id>.enabled`. Enabling means the next
+`zetacode serve` start (or live config re-apply from the serve IM page) starts
+this channel; a running serve keeps its current set until it restarts or
+re-applies the config. Disabling never touches credentials.
 
-## Hosting from a normal session
+## Hosting is serve-only
 
-`zetacode` (interactive TUI) and `zetacode -p …` (headless/print) host the
-runtime directly against the live `AgentSession` when:
-
-- any channel is enabled in `web.yml`, or
-- `--channels` is passed.
-
-No HTTP server is involved: `startChannels` only needs `getAgentId`,
-`deliverIrcMessage`, `subscribe`, and `setIrcAutoReplyListener`, which
-`AgentSession` already implements. Inbound messages are delivered as IRC
-messages to that session and replies go back through the same `ChannelHost`
-used by serve. `channel_send` becomes available in that session (see the
-[`channel_send` tool](./tools/channel_send.md)); delivery still honors
-`channels.allowedPeers` and per-message dedupe/reply correlation.
+`zetacode serve` is the only process that loads IM channel adapters. A local
+interactive or print session (`zeta`, `zetacode`, `zetacode --standalone`) is a
+complete agent process but never opens an IM listener and never starts a host
+in the background (ADR-0139). `serve --channels` (or any instance enabled in
+`web.yml`) hosts every enabled channel in the serve process, together with the
+coordinator/workspace router; `channel_send` is available in that hosted
+runtime (see the [`channel_send` tool](./tools/channel_send.md)). There is no
+CLI-session host and no standalone `--channels` launch flag.
 
 Lifecycle:
 
-- The runtime starts after the session is created and before the first turn.
-- In print mode it runs for that turn and stops before the process exits.
-- In interactive mode it stops when the TUI exits.
-- One host per bot: a second session (or `serve`) is refused with a message
-  naming the live pid. The refusal is a warning; the session itself still
-  starts. The guard file is `<agent dir>/run/channels.lock`.
-
-`--channels` only turns hosting on; it does not enable channels by itself.
-Channels that are enabled but missing credentials are skipped by the adapter
-with a warning, exactly as in `serve`. WeChat without a token is skipped by the
-CLI host specifically (rather than starting a hidden QR login that would
-compete with `channels login`); pair through the instance's login control or
-`zetacode channels login <instance-id>`, then restart a separately hosted session.
+- The runtime starts with the serve process after the coordinator session is
+  prepared; the coordinator/workspace router owns inbound delivery.
+- One host per bot: a second `serve` on the same config root is refused with a
+  message naming the live pid (`<agent dir>/run/channels.lock`); the losing
+  process keeps serving without listeners. A second config root/process with
+  the same external bot credential is refused per-account by the machine-wide
+  credential lease, and `channels status` exposes the holder.
+- Channels that are enabled but missing credentials are skipped by the adapter
+  with a warning. WeChat without a token is skipped until paired through the
+  instance login control or `zetacode channels login <instance-id>`.
 
 ## `/channels` in the TUI
 
@@ -605,7 +620,9 @@ save existing instances, Profiles and bindings. Creating them, instance login,
 credential entry, WeChat QR/reconnect/unbind, Profile target/tool/memory editors
 and bot test messages remain in the serve gateway/API for now. Secrets never
 enter the transcript. For navigation, sharing rules and validation limits, see
-[IM runtime](./im-runtime-ui.md).
+[IM runtime](./im-runtime-ui.md). A standalone `zeta` (or `zetacode
+--standalone`) session does not auto-start a serve for this page; it shows the
+missing-serve error until one is running.
 
 Explicit administrative commands remain available:
 
@@ -616,15 +633,17 @@ Explicit administrative commands remain available:
 /channels disable-instance <instance-id>
 ```
 
-Status output stays redacted. Instance switches preserve saved credentials.
-CLI-only login remains `zetacode channels login <instance-id>`; the nested
-editor does not start another channel runtime. QQ/WeCom development is paused.
+Status output stays redacted. Instance switches preserve saved credentials and
+write `web.yml`; apply them in the running serve (IM runtime page or restart
+serve). CLI-only login remains `zetacode channels login <instance-id>`; the
+nested editor does not start another channel runtime. QQ/WeCom development is
+paused.
 
-Lock behavior: a session that has only an unpaired WeChat enabled starts no
-host and takes **no** `channels.lock`, so `zetacode channels login wechat` from
-another terminal still works. If the session hosts another channel, its lock
-names that channel; a WeChat login is allowed because the host does not own
-WeChat. A host that already owns WeChat refuses the second login instead of
+Lock behavior: a serve process that has only an unpaired WeChat enabled starts
+no host for it and takes **no** `channels.lock`, so `zetacode channels login
+wechat` from another terminal still works. If serve hosts another channel, its
+lock names that channel; a WeChat login is allowed because the host does not
+own WeChat. A host that already owns WeChat refuses the second login instead of
 racing its connection. `channels.pairing.lock` serializes QR logins
 independently of `channels.lock`.
 
@@ -632,10 +651,10 @@ independently of `channels.lock`.
 
 | Surface                     | What it does                                                                                                                   |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `zetacode serve --channels` | Hosts the runtime in the web server process with the coordinator/workspace router.                                             |
-| `zetacode` / `zetacode -p`  | Hosts the runtime in the normal session (no workspace router; messages go to that session).                                    |
+| `zetacode serve --channels` | Hosts the runtime in the web server process with the coordinator/workspace router (the only host).                             |
+| `zeta` / `zetacode` local   | Never hosts IM adapters or starts a serve; `channel_send` is unavailable (ADR-0139).                                           |
 | `zetacode channels …`       | Inspects/pairs/configures the shared `web.yml`; never hosts.                                                                   |
-| `/channels` (TUI)           | Runtime overview over the registered local serve: lists instances, Profiles, bindings and conversations and saves existing items; creation/login/QR remain in serve. No second host. |
+| `/channels` (TUI)           | Runtime overview over the registered local serve: lists instances, Profiles, bindings and conversations and saves existing items; creation/login/QR remain in serve. No second host; standalone `zeta` does not auto-start serve. |
 
 The gateway routes (`/api/channels/instances`, `/api/im/*`, and the per-instance
 WeChat login controls) read the in-process serve runtime. They are one more
@@ -656,11 +675,8 @@ zetacode channels login feishu --app-id cli_xxx --app-secret xxx
 # Validate a Telegram bot token with getMe, then save it
 zetacode channels login telegram --token 123456:ABC-DEF
 
-# Start the TUI with the bot hosted even if web.yml enables nothing
-zetacode --channels
-
-# Headless turn with an enabled channel hosted for its duration
-zetacode -p "check the build"
+# Host the enabled bots in serve, even if web.yml enables nothing
+zetacode serve --channels
 
 # Validate a Discord bot token, then save it
 zetacode channels login discord --token MTIz…

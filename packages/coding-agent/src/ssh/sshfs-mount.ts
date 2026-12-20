@@ -1,7 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { $which, getRemoteDir, postmortem } from "@linxiraos/pi-utils";
-import { $ } from "bun";
+import { $which, getRemoteDir, postmortem, runHiddenCommand } from "@linxiraos/pi-utils";
 import {
 	ensureSshControlDir,
 	getControlPathTemplate,
@@ -74,13 +73,13 @@ function buildSshfsArgs(host: SSHConnectionTarget): string[] {
 async function unmountPath(path: string): Promise<boolean> {
 	const fusermount = $which("fusermount") ?? $which("fusermount3");
 	if (fusermount) {
-		const result = await $`${fusermount} -u ${path}`.quiet().nothrow();
+		const result = await runHiddenCommand([fusermount, "-u", path]);
 		if (result.exitCode === 0) return true;
 	}
 
 	const umount = $which("umount");
 	if (!umount) return false;
-	const result = await $`${umount} ${path}`.quiet().nothrow();
+	const result = await runHiddenCommand([umount, path]);
 	return result.exitCode === 0;
 }
 
@@ -104,7 +103,7 @@ export async function isMounted(mountPath: string, options: MountCheckOptions = 
 		const platform = options.platform ?? process.platform;
 		return platform === "darwin" ? isMountedByDeviceBoundary(mountPath, options.stat) : false;
 	}
-	const result = await $`${mountpoint} -q ${mountPath}`.quiet().nothrow();
+	const result = await runHiddenCommand([mountpoint, "-q", mountPath]);
 	return result.exitCode === 0;
 }
 
@@ -128,10 +127,10 @@ export async function mountRemote(host: SSHConnectionTarget, remotePath = "/"): 
 
 	const target = `${buildSshTarget(host.username, host.host)}:${remotePath}`;
 	const args = buildSshfsArgs(host);
-	const result = await $`sshfs ${args} ${target} ${mountPath}`.nothrow();
+	const result = await runHiddenCommand(["sshfs", ...args, target, mountPath]);
 
 	if (result.exitCode !== 0) {
-		const detail = result.stderr.toString().trim();
+		const detail = result.stderr.trim();
 		const suffix = detail ? `: ${detail}` : "";
 		throw new Error(`Failed to mount ${target}${suffix}`);
 	}

@@ -597,6 +597,7 @@ async function openOnKind(
 				cwd: session.cwd,
 				viewport: params.viewport ? puppeteerViewport(params.viewport) : undefined,
 				signal: openSignal,
+				ownerSessionId: tabOwnerId(session),
 			}),
 		);
 

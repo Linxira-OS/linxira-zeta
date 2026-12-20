@@ -29,6 +29,30 @@ The exact ACP request/response schema is owned by the upstream
 implements the ACP surface in `packages/coding-agent/src/modes/acp/`; the
 stdio entry point is `zetacode acp`.
 
+## Host mode vs standalone lifecycle
+
+`zetacode acp` has two session-lifecycle modes, chosen at startup:
+
+- **Host mode (default when `backend.enabled` is on, which is the default).**
+  `initialize` connects the ACP server to the machine-wide Zeta host through the
+  web gateway (starting/reusing it like an interactive launch). `session/new`,
+  `session/load`, prompts, cancel, fork, model/thinking changes and tool calls
+  run on the host; the host owns the transcript and session lifetime. Closing
+  the ACP server does not end host-owned sessions; a host that cannot be
+  started/answered or is incompatible is a startup failure, never a silent
+  local fallback. Host sessions created by the ACP adapter carry the explicit
+  dev-plugins capability,
+  so the Main-agent `plugin_manager` dev lifecycle works there as in the TUI.
+- **Local ACP lifecycle (`--standalone`, or `backend.enabled: false`).**
+  The ACP process owns its sessions locally: `session/new` constructs an
+  in-process `AgentSession`, and closing the ACP process ends that lifecycle.
+  Local ACP sessions also enable the dev-plugin lifecycle. `session/load` only
+  works when this process's local store can supply the session reference.
+
+RPC mode (`--mode rpc`/`rpc-ui`) is separate and intentionally local: explicit
+`--backend`/`--attach*` flags are rejected rather than half-implemented, so use
+ACP when a protocol host should share backend-owned sessions.
+
 ## What is supported
 
 - `initialize` and protocol negotiation

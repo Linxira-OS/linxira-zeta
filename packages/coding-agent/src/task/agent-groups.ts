@@ -50,6 +50,8 @@ export const ENHANCED_PRESETS = [
 	"qa-engineer",
 	"technical-writer",
 	"data-analyst",
+	"release-manager",
+	"external-liaison",
 ] as const;
 
 /** User-facing Chinese labels for built-in capability presets. */
@@ -61,6 +63,8 @@ export const BUILTIN_PRESET_LABELS: Readonly<Record<string, string>> = {
 	"qa-engineer": "测试工程师",
 	"technical-writer": "文档编辑",
 	"data-analyst": "数据分析师",
+	"release-manager": "发布管理员",
+	"external-liaison": "对外联络员",
 	scout: "调研员",
 	reviewer: "代码审查员",
 	"security-reviewer": "安全审查员",

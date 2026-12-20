@@ -5,6 +5,7 @@ import { sanitizeSkillName, writeManagedSkill } from "../autolearn/managed-skill
 import { isNameClaimedByAuthoredSkill } from "../extensibility/skills";
 import { isHindsightConfigured, loadHindsightConfig } from "../hindsight/config";
 import { localBackend } from "../memory-backend/local-backend";
+import { memoryScopeBindingForOperation } from "../memory-backend/scopes";
 import learnDescription from "../prompts/tools/learn.md" with { type: "text" };
 import type { ToolSession } from ".";
 
@@ -118,8 +119,16 @@ export class LearnTool implements AgentTool<LearnSchema> {
 				throw new Error(`Mnemopi did not store the lesson: ${reason}`, { cause: error });
 			}
 		} else if (backend === "local") {
+			const memoryScopes = memoryScopeBindingForOperation(
+				this.session.sessionManager ? { session: { sessionManager: this.session.sessionManager } } : undefined,
+			);
 			const result = await localBackend.save?.(
-				{ agentDir: this.session.settings.getAgentDir(), cwd: this.session.cwd },
+				{
+					agentDir: this.session.settings.getAgentDir(),
+					cwd: this.session.cwd,
+					memoryScopes,
+					writeTarget: memoryScopes.write,
+				},
 				{ content: params.memory, context: params.context, source: "coding-agent-learn", importance: 0.8 },
 			);
 			if (!result || result.stored === 0) {

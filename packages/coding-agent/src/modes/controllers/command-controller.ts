@@ -37,7 +37,7 @@ import {
 	seedAlreadyExists,
 	summarizeMentalModel,
 } from "../../hindsight";
-import { memoryStatsUnavailableMessage, resolveMemoryBackend } from "../../memory-backend";
+import { memoryStatsUnavailableMessage, promoteMemoryToPersona, resolveMemoryBackend } from "../../memory-backend";
 import { jobDisplayLabel } from "../../async/job-label";
 import { promptCacheDetails } from "../view-model/status-line/prompt-cache";
 import { type MoveOverlayResult } from "../view-model/overlays/move-overlay";
@@ -1163,12 +1163,38 @@ export class CommandController {
 			return;
 		}
 
+		if (action === "promote") {
+			const fact = argumentText.slice("promote".length).trim();
+			if (!fact) {
+				this.ctx.showError("Usage: /memory promote <fact to promote into the persona scope>");
+				return;
+			}
+			try {
+				const result = await promoteMemoryToPersona({
+					agentDir,
+					cwd: this.ctx.sessionManager.getCwd(),
+					settings: this.ctx.settings,
+					session: this.ctx.session,
+					input: { fact, reviewed: true, reviewer: "user", note: "explicit /memory promote" },
+				});
+				if (!result.promoted) {
+					this.ctx.showError(`Memory promotion rejected: ${result.reason ?? "not stored"}`);
+					return;
+				}
+				this.ctx.showStatus("Memory promoted to the persona scope.");
+				await this.ctx.session?.refreshBaseSystemPrompt?.();
+			} catch (error) {
+				this.ctx.showError(`Memory promotion failed: ${error instanceof Error ? error.message : String(error)}`);
+			}
+			return;
+		}
+
 		if (action === "mm") {
 			await this.#handleMentalModelsSubcommand(argumentText);
 			return;
 		}
 
-		this.ctx.showError("Usage: /memory <view|stats|diagnose|clear|reset|enqueue|rebuild|queue|sync|mm ...>");
+		this.ctx.showError("Usage: /memory <view|stats|diagnose|clear|reset|enqueue|rebuild|queue|sync|promote|mm ...>");
 	}
 
 	async #handleMentalModelsSubcommand(argumentText: string): Promise<void> {
@@ -1413,6 +1439,14 @@ export class CommandController {
 	}
 
 	async #runNewSessionFlow(options?: NewSessionOptions, label: string = M.ccNewSessionStarted): Promise<boolean> {
+		if (this.ctx.session.getTeamModeState?.()?.enabled) {
+			this.ctx.showWarning("Exit Team mode first.");
+			return false;
+		}
+		if (this.ctx.session.getVibeModeState?.()?.enabled) {
+			this.ctx.showWarning("Exit vibe mode first.");
+			return false;
+		}
 		this.ctx.clearTransientSessionUi();
 
 		if (this.ctx.session.isCompacting) {
@@ -1430,8 +1464,13 @@ export class CommandController {
 				this.ctx.showError(error instanceof Error ? error.message : String(error));
 				return false;
 			}
-		} else if (!(await this.ctx.session.newSession(options))) {
-			return false;
+		} else {
+			try {
+				if (!(await this.ctx.session.newSession(options))) return false;
+			} catch (error) {
+				this.ctx.showError(error instanceof Error ? error.message : String(error));
+				return false;
+			}
 		}
 		// A focused subagent view keeps its own history: return to the main session
 		// first so the transcript below cannot rebuild from the subagent's surviving
@@ -1509,6 +1548,14 @@ export class CommandController {
 	}
 
 	async handleForkCommand(placement?: "pane" | "window"): Promise<void> {
+		if (this.ctx.session.getTeamModeState?.()?.enabled) {
+			this.ctx.showWarning("Exit Team mode first.");
+			return;
+		}
+		if (this.ctx.session.getVibeModeState?.()?.enabled) {
+			this.ctx.showWarning("Exit vibe mode first.");
+			return;
+		}
 		if (placement !== undefined) {
 			await this.#handleForkTerminalCommand(placement);
 			return;
@@ -2115,6 +2162,9 @@ export class CommandController {
 				excludeFromContext,
 				onRecorded: message => presentation.record(message),
 				useUserShell: true,
+				// This local TUI `!` cell has a real viewer and vterm replay.
+				executionHost: "terminal",
+				consoleMode: "pty",
 				// User-shell zsh/fish `!` commands run on a headless PTY; raw
 				// bytes render through the run's vterm replay (color-safe).
 				pty: {

@@ -3,7 +3,7 @@
  * an agent cwd, and one live session owns each worker/task worktree until it
  * exits. Read-only browsing opens no session and takes no lease. Fixtures are
  * real temporary directory trees; the lease uses the same OS-file lock
- * directory as the writer lease, isolated here by env.
+ * directory as the short repo lock, isolated here by env.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";

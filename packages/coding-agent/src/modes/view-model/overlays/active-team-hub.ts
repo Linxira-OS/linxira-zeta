@@ -23,6 +23,16 @@ export interface ActiveTeamAgentRow {
 	readonly role?: string;
 	readonly generation?: number;
 	readonly lifecycle?: "resident" | "ephemeral";
+	/** Team catalog project/module/lease facts (ADR-0128). */
+	readonly projectId?: string;
+	readonly modules?: readonly string[];
+	readonly lease?: {
+		readonly projectId: string;
+		readonly modules: readonly string[];
+		readonly status: "held" | "released" | "violation";
+	};
+	readonly lastSummary?: string;
+	readonly violations?: readonly string[];
 	readonly cli?: "fast" | "good";
 	readonly model?: string;
 	readonly assignment?: string;
@@ -313,13 +323,27 @@ export function activeTeamEntries(
 	);
 	if (agents.length) rows.push({ id: "agents", kind: "label", label: M.activeTeamHubAgentsLabel });
 	for (const agent of agents) {
+		const lease =
+			agent.lease === undefined
+				? undefined
+				: `lease:${agent.lease.projectId}/${agent.lease.modules.join("+") || "(none)"}:${agent.lease.status}`;
 		rows.push({
 			id: `agent:${agent.id}`,
 			kind: agent.kind,
 			label: sanitizeText(agent.label).replace(/\s+/g, " "),
 			agentId: agent.id,
 			annotation: sanitizeText(
-				[agent.status, agent.role, agent.generation === undefined ? undefined : `g${agent.generation}`, agent.cli]
+				[
+					agent.status,
+					agent.role,
+					agent.projectId,
+					agent.modules?.length ? agent.modules.join("+") : undefined,
+					lease,
+					agent.generation === undefined ? undefined : `g${agent.generation}`,
+					agent.lifecycle,
+					agent.lastSummary,
+					agent.cli,
+				]
 					.filter(Boolean)
 					.join(" · "),
 			).replace(/\s+/g, " "),

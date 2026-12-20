@@ -11,6 +11,7 @@ import {
 	sessionShellEnv,
 } from "../exec/bash-executor";
 import type { ExtensionRunner } from "../extensibility/extensions";
+import type { ConsoleMode, ExecutionHost } from "../exec/execution-layout";
 import { outputMeta } from "../tools/output-meta";
 import { clampTimeout } from "../tools/tool-timeouts";
 import type { BashExecutionMessage } from "./messages";
@@ -41,6 +42,9 @@ export interface BashExecuteOptions {
 	excludeFromContext?: boolean;
 	useUserShell?: boolean;
 	pty?: BashPtyOptions;
+	/** Explicit execution host and console mode (the local `!` path passes `consoleMode: "pty"`). */
+	executionHost?: ExecutionHost;
+	consoleMode?: ConsoleMode;
 	/** Receives the `bashExecution` message the run is recorded as, once it is persisted or queued for a mid-turn flush. */
 	onRecorded?: (message: BashExecutionMessage) => void;
 }
@@ -64,6 +68,10 @@ export interface BashRunnerHost {
 	settings: Settings;
 	extensionRunner(): ExtensionRunner | undefined;
 	isStreaming(): boolean;
+	/** Session execution host; options passed to a run still override it. */
+	executionHost?: ExecutionHost;
+	/** Session console mode; options passed to a run still override it. */
+	consoleMode?: ConsoleMode;
 }
 
 /** Owns bash execution and preserves result ownership across transcript transitions. */
@@ -145,6 +153,8 @@ export class BashRunner {
 						...sessionShellEnv({ id: target.sessionId, file: this.#host.sessionManager.getSessionFile() }),
 					},
 					useUserShell: options?.useUserShell,
+					executionHost: options?.executionHost ?? this.#host.executionHost,
+					consoleMode: options?.consoleMode ?? this.#host.consoleMode,
 					pty: options?.pty,
 				});
 			} finally {

@@ -170,6 +170,25 @@ export function backendAttachTeamMode(text: string): "enter" | "exit" | undefine
 	return undefined;
 }
 
+/** An attach adopted by the backend-owned session, not the local TUI replica. */
+export interface BackendAttachTeamAttach {
+	readonly teamKey: string;
+	readonly takeover: boolean;
+}
+
+/**
+ * Parse `/team attach <key> [--takeover]` while attached. The backend owns the
+ * Team rooms and workers, so the command must execute there instead of
+ * binding the local replica session.
+ */
+export function backendAttachTeamAttach(text: string): BackendAttachTeamAttach | undefined {
+	const parts = text.trim().replace(/^\//, "").split(/\s+/).filter(Boolean);
+	if (parts[0]?.toLowerCase() !== "team" || parts[1]?.toLowerCase() !== "attach") return undefined;
+	const teamKey = parts[2];
+	if (!teamKey) return undefined;
+	return { teamKey, takeover: parts.includes("--takeover") };
+}
+
 /** The actionable half of a refusal: which local command does the same thing. */
 export function backendAttachRefusalHint(verb: string): string {
 	if (verb === "theme") return M.attachHintTheme;

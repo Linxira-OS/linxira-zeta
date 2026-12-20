@@ -181,12 +181,14 @@ pub fn spawn_raw(env: &Env, options: SpawnRawOptions) -> Result<RawChild> {
 
 /// Start a detached Windows process outside this process's job objects.
 ///
-/// Like Bun's `detached` spawn, the child gets no console (`DETACHED_PROCESS`),
-/// its own process group, and null stdio. Unlike it, the child also leaves
-/// every job this process belongs to (`CREATE_BREAKAWAY_FROM_JOB`), so a
-/// terminal host that terminates its job on close does not take the child
-/// down. A job that forbids breakaway makes `CreateProcessW` fail with
-/// `ERROR_ACCESS_DENIED`; the child is then started inside the job.
+/// The child leaves every job this process belongs to
+/// (`CREATE_BREAKAWAY_FROM_JOB`), so a terminal host that terminates its job
+/// on close does not take the child down, and gets its own hidden console
+/// (`CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP`, null stdio) rather than a
+/// bare `DETACHED_PROCESS` with no console at all: console programs and native
+/// libraries keep a hidden console without ever showing a window. A job that
+/// forbids breakaway makes `CreateProcessW` fail with `ERROR_ACCESS_DENIED`;
+/// the child is then started inside the job with the same hidden console.
 ///
 /// Returns the child's pid.
 ///
@@ -198,7 +200,7 @@ pub fn spawn_breakaway(env: &Env, options: SpawnRawOptions) -> Result<u32> {
 	#[cfg(windows)]
 	{
 		use std::os::windows::process::CommandExt;
-		const DETACHED_PROCESS: u32 = 0x0000_0008;
+		const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 		const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 		const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 		let spawn = |flags: u32| {
@@ -213,9 +215,9 @@ pub fn spawn_breakaway(env: &Env, options: SpawnRawOptions) -> Result<u32> {
 				.creation_flags(flags)
 				.spawn()
 		};
-		let detached = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
-		let child = match spawn(detached | CREATE_BREAKAWAY_FROM_JOB) {
-			Err(error) if error.kind() == io::ErrorKind::PermissionDenied => spawn(detached),
+		let hidden = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP;
+		let child = match spawn(hidden | CREATE_BREAKAWAY_FROM_JOB) {
+			Err(error) if error.kind() == io::ErrorKind::PermissionDenied => spawn(hidden),
 			spawned => spawned,
 		}
 		.map_err(|error| {

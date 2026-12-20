@@ -26,7 +26,7 @@ import type { Settings } from "../config/settings";
 import { type TasteJudgment, scoreWithJudge } from "./judge";
 import { tasteLockPath } from "./paths";
 import { consumeTasteCandidates, listTasteCandidates, type QueuedTasteCandidate } from "./queue";
-import { resolveTasteScopes, type TasteScopeContext, type TasteScopeKey } from "./scope";
+import { resolveTasteWriteScope, type TasteScopeContext, type TasteScopeKey } from "./scope";
 import { betaPosterior, evidenceCounts, isProtected, repeatWeight, retentionScore } from "./score";
 import {
 	daysBetween,
@@ -69,9 +69,9 @@ export interface TasteConsolidationResult {
 	error?: string;
 }
 
-/** Where new candidates go: the narrowest writable scope of this caller. */
+/** Where new candidates go: the explicit conversation write target of this caller. */
 export function tasteWriteScope(ctx: TasteScopeContext, settings: Settings): TasteScopeKey {
-	return resolveTasteScopes(ctx, settings)[0] ?? { domain: "global", segments: [] };
+	return resolveTasteWriteScope(ctx, settings);
 }
 
 /**

@@ -109,7 +109,7 @@ import planModeApprovedPrompt from "../prompts/system/plan-mode-approved.md" wit
 import planModeCompactInstructionsPrompt from "../prompts/system/plan-mode-compact-instructions.md" with { type: "text" };
 import type { AgentHubRegistry } from "../registry/agent-hub-types";
 import { AgentRegistry, MAIN_AGENT_ID } from "../registry/agent-registry";
-import { isCurrentSessionRosterRef, registerPersistedSubagents } from "../registry/persisted-agents";
+import { registerPersistedSubagents } from "../registry/persisted-agents";
 import type { AgentCostSnapshot } from "./view-model/overlays/agent-hub-projection";
 import { sumSubagentTreeCost } from "./agent-hub-runtime";
 import {
@@ -266,7 +266,9 @@ import { hintUsage } from "../utils/usage-counter";
 import {
 	getInspectableSubagentCount,
 	getRunningSubagentBadgeAgentIds,
-	getRunningSubagentBadgeRegistry,
+	getRunningSubagentBadgeView,
+	isSubagentRefInScope,
+	type RunningSubagentScope,
 } from "./view-model/overlays/running-subagent-badge";
 import { SessionObserverRegistry } from "../task/session-observer-registry";
 import { createSessionTeardown, type SessionTeardown } from "./session-teardown";
@@ -788,6 +790,8 @@ export class InteractiveMode implements InteractiveModeContext {
 	teamModeEnabled = false;
 	/** The backend link while this TUI is attached; assigned by `BackendAttachLink.join`. */
 	backendAttach?: BackendAttachLink;
+	/** Set by the launch path: only `zetacode` may auto-start a host for runtime settings pages. */
+	runtimeHostStartAllowed = false;
 	planModePlanFilePath: string | undefined = undefined;
 	loopModeEnabled = false;
 	loopModePaused = false;
@@ -1077,7 +1081,10 @@ export class InteractiveMode implements InteractiveModeContext {
 	/** Follow the registered live agents' sessions: a model or thinking switch rebuilds their cards. */
 	#watchTraySessions(): void {
 		const live = new Set<AgentSessionHandle>();
-		for (const ref of AgentRegistry.global().list()) if (ref.session) live.add(ref.session);
+		const scope = this.#subagentRosterScope();
+		for (const ref of AgentRegistry.global().list()) {
+			if (ref.session && isSubagentRefInScope(ref, scope)) live.add(ref.session);
+		}
 		for (const [session, unsubscribe] of this.#traySessionWatches) {
 			if (live.has(session)) continue;
 			unsubscribe();
@@ -1869,26 +1876,23 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#disposeInlineImageLimits = followInlineImageLimits(() => this.shell.size().rows);
 		this.#tray = new TrayFeed(
 			{
-				input: () =>
-					collectTrayInput({
+				input: () => {
+					const { registry, scope } = getRunningSubagentBadgeView(
+						this.collabGuest,
+						AgentRegistry.global(),
+						this.#subagentRosterScope(),
+					);
+					return collectTrayInput({
 						observers: this.#observerRegistry,
-						refs: getRunningSubagentBadgeRegistry(this.collabGuest, AgentRegistry.global())
-							.list()
-							.filter(ref =>
-								isCurrentSessionRosterRef(
-									ref,
-									this.backendAttach?.canonicalSessionPath ??
-										this.sessionManager.getSessionFile() ??
-										undefined,
-								),
-							),
+						refs: registry.list().filter(ref => isSubagentRefInScope(ref, scope)),
 						manager: this.session.asyncJobManager,
 						snapshot: () => this.session.getAsyncJobSnapshot({ recentLimit: Number.POSITIVE_INFINITY }),
 						irc: IrcBus.existing(),
 						showAgents: cfgDisplayPinnedAgents.get(settings) !== "off",
 						canFocus: this.collabGuest === undefined,
 						reviving: this.#trayReviving,
-					}),
+					});
+				},
 				main: () => this.#trayMain.state(id => runsInlineAgent(this.#observerRegistry.getSessions(), id)),
 				focusAgent: id => {
 					this.focusAgentSession(id).catch((error: unknown) =>
@@ -3297,6 +3301,8 @@ export class InteractiveMode implements InteractiveModeContext {
 				sessionId,
 				sessionFile: this.sessionManager.getSessionFile(),
 				isSessionCurrent: () => this.sessionManager.getSessionId() === sessionId,
+				executionHost: "terminal",
+				consoleMode: "visible",
 			});
 		} finally {
 			if (this.#loopConditionAbort === controller) this.#loopConditionAbort = undefined;
@@ -4343,8 +4349,22 @@ export class InteractiveMode implements InteractiveModeContext {
 	 */
 	#subagentTreeCost = 0;
 
+	/** Root transcript path and observer ownership that scope the HUD/badge/tray roster to this session. */
+	#subagentRosterScope(): RunningSubagentScope {
+		return {
+			rootSessionFile: this.backendAttach?.canonicalSessionPath ?? this.sessionManager.getSessionFile() ?? undefined,
+			rootAgentId: this.session.getAgentId?.(),
+			observers: this.#observerRegistry,
+			getRef: id => AgentRegistry.global().get(id),
+		};
+	}
+
 	syncRunningSubagentBadge(): boolean {
-		const registry = getRunningSubagentBadgeRegistry(this.collabGuest, AgentRegistry.global());
+		const { registry, scope } = getRunningSubagentBadgeView(
+			this.collabGuest,
+			AgentRegistry.global(),
+			this.#subagentRosterScope(),
+		);
 		if (this.#agentRegistrySubscriptionTarget !== registry) {
 			this.#agentRegistryUnsubscribe?.();
 			this.#agentRegistrySubscriptionTarget = registry;
@@ -4354,19 +4374,18 @@ export class InteractiveMode implements InteractiveModeContext {
 				this.#scheduleObserverUiSync();
 			});
 		}
-		const agentIds = getRunningSubagentBadgeAgentIds(registry);
+		const agentIds = getRunningSubagentBadgeAgentIds(registry, scope);
 		if (this.#runningSubagentCount !== agentIds.length) {
 			this.#runningSubagentCount = agentIds.length;
 			this.#composerHintRevision.set(this.#composerHintRevision.peek() + 1);
 		}
-		const inspectable = getInspectableSubagentCount(registry);
+		const inspectable = getInspectableSubagentCount(registry, scope);
 		const inspectableChanged = inspectable !== this.#inspectableSubagentCount;
 		this.#inspectableSubagentCount = inspectable;
 		const agentsChanged = this.statusLine.setRunningSubagents(agentIds);
 		let treeCost = 0;
 		if (!this.collabGuest) {
-			const rootSessionFile =
-				this.backendAttach?.canonicalSessionPath ?? this.sessionManager.getSessionFile() ?? undefined;
+			const rootSessionFile = scope.rootSessionFile;
 			this.#hydratePersistedSubagentCosts(rootSessionFile);
 			treeCost = sumSubagentTreeCost({
 				refs: AgentRegistry.global().list(),
@@ -6336,6 +6355,11 @@ export class InteractiveMode implements InteractiveModeContext {
 			else await this.session.exitTeamMode();
 		} catch (error) {
 			const reason = error instanceof Error ? error.message : String(error);
+			this.teamModeEnabled = this.session.getTeamModeState()?.enabled === true;
+			if (!this.teamModeEnabled) {
+				this.#closeActiveTeamWorkspace();
+				this.#updateTeamModeStatus();
+			}
 			this.showError(next ? M.teamModeEnterFailedFmt(reason) : M.teamModeExitFailedFmt(reason));
 			return false;
 		}
@@ -6609,6 +6633,9 @@ export class InteractiveMode implements InteractiveModeContext {
 
 		const vibeRegistry = VibeSessionRegistry.global();
 		const ownerScope = vibeRegistry.ownerScope(this.#vibeParentSession());
+		if (vibeRegistry.hasFailedModeExit(ownerScope)) {
+			await vibeRegistry.killAll(this.#vibeParentSession(), ownerScope);
+		}
 		vibeRegistry.activateScope(ownerScope);
 		// When a vibe session switches into another session that is also in vibe
 		// mode, the teardown keeps the live active set, which is by then the reduced
@@ -6656,12 +6683,24 @@ export class InteractiveMode implements InteractiveModeContext {
 		// turn would otherwise let a queued user steer/follow-up restart on the
 		// still-live Vibe tools before this teardown removes them (issue #8326).
 		let killed = 0;
+		let failure: unknown;
+		const scope = this.#vibeModeOwnerScope;
+		const recordFailure = (context: string, error: unknown): void => {
+			logger.warn(context, { error: error instanceof Error ? error.message : String(error) });
+			failure ??= error;
+		};
 		await this.session.withQueueDrainPaused(async () => {
 			if (this.session.isStreaming) {
 				await this.session.abort();
 			}
-			killed = await VibeSessionRegistry.global().killAll(this.#vibeParentSession(), this.#vibeModeOwnerScope);
-			await this.session.deactivateVibeTools(this.#vibeModePreviousTools ?? []);
+			// Persisting tombstones and the mode-exit entry is the atomic gate:
+			// on failure keep Vibe mode and its tools active for a retry.
+			killed = await VibeSessionRegistry.global().killAll(this.#vibeParentSession(), scope);
+			try {
+				await this.session.deactivateVibeTools(this.#vibeModePreviousTools ?? []);
+			} catch (error) {
+				recordFailure("Vibe mode exit: failed to restore tools", error);
+			}
 			this.session.setVibeModeState(undefined);
 		});
 		this.vibeModeEnabled = false;
@@ -6669,11 +6708,13 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#vibeModeOwnerScope = undefined;
 		this.lastAssistantUsage = undefined;
 		this.#updateVibeModeStatus();
+		this.session.flushDeferredCompactionSegmentAfterModeExit();
 		this.showStatus(
 			killed > 0
 				? `Vibe mode disabled. Killed ${killed} worker session${killed === 1 ? "" : "s"}.`
 				: "Vibe mode disabled.",
 		);
+		if (failure) throw failure;
 	}
 
 	async #handleGoalBudgetCommand(rawBudget: string): Promise<void> {
@@ -8626,6 +8667,7 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	async handleClearCommand(): Promise<void> {
 		if (this.#vibeSessionTransitionBlocked()) return;
+		if (this.#teamSessionTransitionBlocked()) return;
 		await this.prepareSessionSwitch();
 		await this.#commandController.handleClearCommand();
 	}
@@ -8652,6 +8694,7 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	async handleDeleteCommand(confirmed = false): Promise<void> {
 		if (this.#vibeSessionTransitionBlocked()) return;
+		if (this.#teamSessionTransitionBlocked()) return;
 		if (!confirmed) {
 			this.showError("Usage: /delete yes — nothing was deleted.");
 			return;
@@ -8662,6 +8705,7 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	async handleForkCommand(placement?: "pane" | "window"): Promise<void> {
 		if (this.#vibeSessionTransitionBlocked()) return;
+		if (this.#teamSessionTransitionBlocked()) return;
 		if (!placement) {
 			await this.#btwController.dispose();
 			this.#omfgController.dispose();

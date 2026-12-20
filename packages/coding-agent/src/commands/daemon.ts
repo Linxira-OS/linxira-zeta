@@ -26,7 +26,7 @@
  * unsupported.
  */
 
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
@@ -44,7 +44,7 @@ import {
 } from "@linxiraos/pi-utils";
 import { detectInstallForm, type InstallForm } from "../autostart/install-form";
 import { readBackendAutostartSetting, writeBackendAutostartSetting } from "../autostart/setting";
-import { withoutUpstreamPreloads } from "../backend/child-env";
+import { spawnHostedProcess } from "../backend/hosted-spawn";
 import { readBackendEnabledSetting } from "../backend/setting";
 import { acquireChannelLock, readChannelLock } from "../channels/instance-lock";
 import { daemonHelp } from "../cli/command-help";
@@ -335,25 +335,18 @@ function defaultRuntime(overrides: Partial<DaemonRuntime> | undefined): DaemonRu
  * the child keeps writing to the same file.
  */
 async function spawnBackend(input: SpawnBackendInput): Promise<SpawnedBackend> {
-	await fs.mkdir(path.dirname(input.logPath), { recursive: true, mode: 0o700 });
-	const logHandle = await fs.open(input.logPath, "a", 0o600);
-	try {
-		const child = spawn(input.command[0] as string, input.command.slice(1), {
-			cwd: input.cwd,
-			env: withoutUpstreamPreloads(input.env),
-			detached: true,
-			stdio: ["ignore", logHandle.fd, logHandle.fd],
-			windowsHide: true,
-		});
-		await new Promise<void>((resolve, reject) => {
-			child.once("error", reject);
-			child.once("spawn", () => resolve());
-		});
-		child.unref();
-		return { pid: child.pid ?? 0, unref: () => child.unref() };
-	} finally {
-		await logHandle.close().catch(() => {});
-	}
+	const child = spawnHostedProcess({
+		command: input.command,
+		cwd: input.cwd,
+		env: input.env,
+		logPath: input.logPath,
+	});
+	const spawned = Promise.withResolvers<void>();
+	child.once("error", spawned.reject);
+	child.once("spawn", spawned.resolve);
+	await spawned.promise;
+	child.unref();
+	return { pid: child.pid ?? 0, unref: () => child.unref() };
 }
 
 export interface DaemonStatusOptions {

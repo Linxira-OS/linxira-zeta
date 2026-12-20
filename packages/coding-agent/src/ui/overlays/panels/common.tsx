@@ -18,6 +18,7 @@ import {
 } from "@linxiraos/pi-tui";
 import { type WidgetContext, widgetFor, widgetState } from "@linxiraos/pi-tui/term/widgets";
 import type { TspMark, TspSpan, TspTone } from "@linxiraos/pi-wire";
+import { M } from "../../../i18n";
 
 /** What an {@link ActionButton} takes. */
 export interface ActionButtonProps {
@@ -76,11 +77,12 @@ export function ActionButton(props: ActionButtonProps): JSXNode {
 export function EscCloseButton(props: { readonly act?: string; readonly nodeKey?: string }): JSXNode {
 	const key = props.nodeKey ?? "esc-close";
 	const actions = { click: props.act ?? "close" };
+	const label = M.adCloseItem;
 	return () =>
 		nativeSupports("button") ? (
-			<button key={key} role="zeta.btn" keys={["escape"]} actions={actions} title="Close  esc" aria="Close" />
+			<button key={key} role="zeta.btn" keys={["escape"]} actions={actions} title={`${label}  esc`} aria={label} />
 		) : (
-			<row key={key} role="zeta.btn" align="center" actions={actions} title="Close  esc">
+			<row key={key} role="zeta.btn" align="center" actions={actions} title={`${label}  esc`}>
 				<kbd keys={["escape"]} />
 			</row>
 		);

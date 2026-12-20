@@ -6,7 +6,7 @@ Zeta loads three different things that are all called "plugins". They share the 
 
 | Shape | Identified by | Installed by | Managed by |
 | --- | --- | --- | --- |
-| **Zeta plugin** (npm, git, local link, or marketplace install) | `package.json` with a `zeta`/`pi` manifest block, and an entry in the plugin lockfile | `zetacode plugin install …`, `zetacode plugin link …`, `/marketplace install name@marketplace` | `zetacode plugin …`, `/plugins …` |
+| **Zeta plugin** (npm, git, local link, or marketplace install) | `package.json` with a `zeta`/`zetacode`/`pi` manifest block, and an entry in the plugin lockfile | `zetacode plugin install …`, `zetacode plugin link …`, `/marketplace install name@marketplace` | `zetacode plugin …`, `/plugins …` |
 | **Agent Plugins package** | a root `plugin.json` whose `$schema` is `https://agent-plugins.org/schemas/1.0.0/plugin.schema.json` | dropped into any plugin root by a marketplace or by hand | discovered only; contributes `skills/` and `mcp.json` |
 | **Extension package** | a directory named in the `extensions` setting (or `-e`/`--extension`, or the desktop "packages" UI) | `zetacode config set extensions …`, the desktop UI, `-e` | `settings.extensions` / `settings.disabledExtensions` |
 
@@ -38,9 +38,9 @@ Project scope (created by an explicit `--scope project` marketplace install, or 
 
 `.zeta` here is the config-dir name, so `ZETA_CONFIG_DIR=<path>` moves the project tree to `<project>/<path>/plugins` as well. The value is a **relative** path joined to the user's home; absolute paths are rejected instead of being re-joined to home, and `..` climbs from home like any relative path.
 
-### Two manifest spellings, one loader
+### Manifest keys, one loader
 
-A plugin declares its manifest in `package.json` under one of two keys, in this precedence order: `zeta` (ours), then the upstream `pi` key that stays readable so an upstream package still loads. Every surface — the CLI's listing and health checks, the session loader, extension-directory resolution, and the sub-discovery provider — reads the same list (`PLUGIN_MANIFEST_KEYS` in `packages/coding-agent/src/extensibility/plugins/types.ts`, through `readPluginManifest`), so a package that `zetacode plugin list` accepts is exactly the set a session can load. A `zeta`-only manifest loads; so does a `pi`-only one; a package declaring both is read as `zeta`.
+A plugin declares its manifest in `package.json` under one of three keys, in this precedence order: `zeta` (ours), the legacy `zetacode` spelling, then the upstream `pi` key that stays readable so an upstream package still loads. Every surface — the CLI's listing and health checks, the session loader, extension-directory resolution, and the sub-discovery provider — reads the same list (`PLUGIN_MANIFEST_KEYS` in `packages/coding-agent/src/extensibility/plugins/types.ts`, through `readPluginManifest`), so a package that `zetacode plugin list` accepts is exactly the set a session can load. A `zeta`-only manifest loads; so do a `zetacode`-only or `pi`-only one; a package declaring several is read through the first key present.
 
 The keys the loader consumes are `extensions` (module entry points) and `features`; the runtime also reads `settings` (schema for `zetacode plugin config`) and `locales` (message catalogues for `ctx.t()`, see below). `tools`, `hooks`, and `commands` manifest keys are resolved by `resolvePluginToolPaths`/`resolvePluginHookPaths`/`resolvePluginCommandPaths`, but nothing in the product calls them — a plugin contributes its tools/commands/hooks by registering them from an `extensions` module. `skills` is likewise **not** an implemented manifest key: a plugin's skills are found by directory convention (`<plugin>/skills/<name>/SKILL.md`).
 
@@ -194,9 +194,10 @@ Refresh behavior after a change: `/reload-plugins` re-runs discovery for skills,
 
 ## Agent-facing tools
 
-A main-agent session gets two built-ins that wrap the manager described above; subagents never receive either one (the plan gate rejects them at `taskDepth > 0` and each tool re-checks at execution time):
+A main-agent session gets two built-ins that wrap the manager described above; ordinary subagents and nested workers never receive either one (the plan gate rejects them above depth 0, except that `plugin_manager` is allowed for a first-level Team persona session with its persona-scoped runtime; each tool re-checks at execution time):
 
-- [`tools/plugin-manager.md`](./tools/plugin-manager.md) — `plugin_manager`: `list`, `install`, `uninstall`, `set_enabled`, plus the session-local dev lifecycle (`list_dev`, `scaffold`, `validate`, `load_dev`, `reload`, `discard`).
+- [`tools/plugin-manager.md`](./tools/plugin-manager.md) — `plugin_manager`: `list`, `install`, `uninstall`, `set_enabled`, plus the session-local dev lifecycle (`list_dev`, `scaffold`, `validate`, `load_dev`, `reload`, `discard`). First-level Team persona sessions may use the dev actions only for their own persona-scoped pack (see below).
+- [`tools/persona-manage.md`](./tools/persona-manage.md) — `persona_manage`: Team-main-only creation, editing, enable/disable, deletion, and audit listing for first-level Team personas and their versioned identity packs.
 - [`tools/plugin-inspect.md`](./tools/plugin-inspect.md) — `plugin_inspect`: manifest identity, features, capabilities, resolved entries, dependencies, settings schema, and static validation errors without importing plugin code.
 
 Installed-plugin mutations report `restart-required`: the installed plugin surface is collected at session start. Development plugins loaded with `load_dev` hot-apply tools and slash commands in the live session.
@@ -219,10 +220,13 @@ lives entirely in the user's agent directory:
 The `plugin_manager` tool exposes the agent side: `scaffold`, `validate`,
 `load_dev`, `reload`, `list_dev`, and `discard`. They work in an interactive
 main session: TUI (`hasUI`) or an ACP host such as Terminal (with a live
-extension runner); print, headless, and subagent sessions refuse. Files are
-created, replaced, and removed only under the session's dev root; names,
-manifest entries, and relative imports are checked both lexically and after
-`realpath`, so a junction or symlink that escapes the plugin root is rejected.
+extension runner), and — per ADR-0094 — in a first-level Team persona session
+bound to that persona's scoped runtime. Ordinary print, headless, and subagent
+sessions refuse, as do nested workers. Files are created, replaced, and
+removed only under the session's (or persona's) dev root; names, manifest
+entries, and relative imports are checked both lexically and after `realpath`,
+and symlink/junction components are rejected, so content cannot escape the
+root or redirect into another persona/Team.
 
 `scaffold` writes a starter with a read-only example tool and a slash command
 `/<name>`. `load_dev` binds the module into the live extension runner, so its
@@ -238,6 +242,45 @@ validate, the previous registrations stay live.
 The bundled `example-panel` plugin is a complete built-in reference (seeded
 disabled as `example-panel@builtin` on first plugin command) showing a
 tool, slash command, locales, declarative panels, and a web page.
+
+### Team personas and scoped plugin packs (ADR-0094)
+
+A Team main may create first-level personas with the lead-only `persona_manage`
+tool (nested workers never receive or may call it). Persona identity is
+versioned data with an audit journal under the Team data root:
+
+```text
+<teamRoot>/.zeta/personas/<id>.json                     # persona + identity pack (revision, sha256)
+<teamRoot>/.zeta/personas/<id>/dev/<name>/              # editable persona plugin pack
+<teamRoot>/.zeta/personas/<id>/packs/<sha256>/<name>/   # immutable content-addressed snapshot
+<teamRoot>/.zeta/personas/audit.jsonl                   # create/update/enable/disable/delete/pack audit records
+```
+
+Only an enabled persona whose id or role slug matches a **first-level** Team
+worker binds to that worker's session. The pack is loaded only into that
+session; nested workers are refused by both tool-plan gating and execution
+checks. Disabled or deleted personas are not loaded for new sessions, while
+existing transcripts and the audit journal remain readable.
+
+In a first-level persona session, `plugin_manager` dev actions (`list_dev`,
+`scaffold`, `validate`, `load_dev`, `reload`, `discard`) operate on that
+persona's dev root. `load_dev`/`reload` validate the pack, copy it to the
+content-addressed `packs/<sha256>/` snapshot, and load only from that snapshot;
+a broken or escaping pack fails before the previous live tools are removed.
+Installed-plugin mutations (`install`, `uninstall`, `set_enabled`), promotion,
+and export are Team-main/user CLI actions and are refused in persona sessions.
+
+Persona packs are statically checked before load: they cannot contain symlinks
+or path escapes, import filesystem/process/network modules, call
+credential/provider or process-wide write-fallback APIs, promote themselves,
+or declare permission/credential/external-send/self-promote manifest grants.
+They inherit the Host's normal tool approval policy; this is path/capability
+containment, not a separate sandbox. A persona pack's `skills/` load into that
+persona session from the immutable snapshot; tools/commands load through the
+extension module; HTML/panel pages are stored and statically validated in the
+snapshot but, like dev-plugin pages, are not served live before user
+promotion. Load/reload/discard events append the persona id, pack name, hash,
+revision, actor, and timestamp to the audit journal.
 
 Declared dev pages are validated for containment but are **not** listed by the
 page host before promotion; the page host serves installed/promoted packages.
@@ -256,8 +299,11 @@ zetacode plugin dev cleanup
 `promote` validates the dev package, copies it to `~/.zeta/agent/plugins/<name>`
 (staging directory then rename), and refuses to replace an existing copy unless
 `--force` is given. `export` copies the same validated tree to a directory you
-name. `dev cleanup` removes session directories untouched for seven days; the
-current session is never removed.
+name. When `--session <id>` is omitted, `promote`/`export`/`dev discard` find the
+unique session containing the named plugin and fail if zero or several sessions
+have it. `dev cleanup` removes session directories untouched for seven days
+(`--session <id>` keeps that session); a running session's automatic cleanup
+always keeps its own session.
 
 The development root is scratch, not an install: it has no lockfile entry, does
 not change `settings.extensions`, and does not survive cleanup unless promoted.

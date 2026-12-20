@@ -357,7 +357,10 @@ export const agentsOps: PagesFamily = {
 		},
 		"agent.kill": async input => {
 			const ref = mutationRef(input);
-			const released = await AgentLifecycleManager.global().release(ref.id, ref, { tombstone: true });
+			const released = await AgentLifecycleManager.global().releaseTree(ref.id, {
+				expected: ref,
+				tombstone: true,
+			});
 			if (!released) throw new PagesOpError("STATE_VERSION_CONFLICT", `Agent "${ref.id}" was not released`);
 			return undefined;
 		},
@@ -368,7 +371,7 @@ export const agentsOps: PagesFamily = {
 		},
 		"agent.release": async input => {
 			const ref = mutationRef(input);
-			const released = await AgentLifecycleManager.global().release(ref.id, ref);
+			const released = await AgentLifecycleManager.global().releaseTree(ref.id, { expected: ref });
 			if (!released) throw new PagesOpError("STATE_VERSION_CONFLICT", `Agent "${ref.id}" was not released`);
 			return undefined;
 		},

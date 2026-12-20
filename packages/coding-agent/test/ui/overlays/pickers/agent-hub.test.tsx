@@ -129,7 +129,7 @@ test("Clear search restores the roster and activity results on their respective 
 				recent: () => [],
 			}}
 			irc={{ unreadCount: () => 0 }}
-			lifecycle={() => ({ ensureLive: async () => {}, release: async () => false })}
+			lifecycle={() => ({ ensureLive: async () => {}, release: async () => false, releaseTree: async () => false })}
 			loadPersisted={async () => {}}
 			hubKeys={[]}
 			rows={() => 30}
@@ -167,7 +167,7 @@ test("opens activity for the requested subagent and opens the selected action's 
 				recent: () => [],
 			}}
 			irc={{ unreadCount: () => 0 }}
-			lifecycle={() => ({ ensureLive: async () => {}, release: async () => false })}
+			lifecycle={() => ({ ensureLive: async () => {}, release: async () => false, releaseTree: async () => false })}
 			loadPersisted={async () => {}}
 			hubKeys={[]}
 			activityAgentId="Beta"
@@ -268,6 +268,7 @@ pickerSuite({
 							throw new Error("revive failed: 日本語");
 						},
 						release: async () => true,
+						releaseTree: async () => true,
 					})}
 					irc={{ unreadCount: id => (id === "Beta" ? 3 : 0) }}
 					activity={{

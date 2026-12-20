@@ -47,6 +47,11 @@ const BOUND_IDENTITY_ROUTES: Readonly<Record<string, true>> = {
 	"/api/v1/context/close": true,
 	"/api/auth/2fa": true,
 	"/api/auth/2fa/verify": true,
+	"/api/auth/2fa/enroll": true,
+	"/api/auth/2fa/confirm": true,
+	"/api/auth/2fa/disable": true,
+	"/api/auth/2fa/recovery/regenerate": true,
+	"/api/auth/2fa/policy": true,
 	"/api/remote/devices": true,
 };
 

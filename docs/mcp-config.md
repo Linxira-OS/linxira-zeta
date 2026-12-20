@@ -102,6 +102,7 @@ Shared fields for every transport:
 - `timeout?: number` — MCP request timeout in milliseconds; `0` disables client-side MCP timeouts
 - `requestIdFormat?: "number" | "string"` — outgoing JSON-RPC request-id encoding; defaults to per-transport integers. `"string"` uses collision-resistant snowflake IDs. This OMP-specific field is read only from OMP-native files, root `mcp.json` / `.mcp.json`, and OMP extension packages; configs translated from other tools ignore it.
 - `instructions?: boolean` — include server-provided instructions in the system prompt (default: `true`). Set `false` to omit that server's instructions without disabling its tools. Like `requestIdFormat`, this is OMP-specific and is ignored in configs translated from other tools.
+- `toolExposure?: "all" | "on-demand"` — tool exposure policy (default: `"all"`). `"all"` keeps the server's tools on the normal discoverable/top-level surface. `"on-demand"` connects the server and caches its definitions, but does not register its `mcp__<server>_*` tools in the session registry, active set, prompt catalog or `xd://` listing until each tool is admitted individually through `mcp_manage request_tool` or the existing `xd://`/runtime enable path. Admission is session-only and survives manager refresh/reconnect; tools added by `tools/list_changed` stay unadmitted, and disabling the server clears admissions. Like `instructions`, this OMP-specific field is ignored by configs translated from other tools (they behave as `"all"`).
 - `auth?: { ... }` — stored-credential metadata; managed credential injection is implemented for OAuth
 - `oauth?: { ... }` — explicit OAuth client and callback settings used during auth/reauth
 
@@ -519,6 +520,38 @@ These rules apply to direct configs passed to the validator/writer. Discovery fi
 
 `sse` remains valid for compatibility, but new hosted servers should usually be configured as `http`.
 
+## Built-in MCP presets
+
+Zeta ships static one-click MCP presets so common servers do not require hand-written JSON. The catalog is in `packages/coding-agent/src/mcp/presets.ts`, exposed at the lowest-priority discovery provider `mcp-presets` (`packages/coding-agent/src/discovery/mcp-presets.ts`).
+
+### StyleKit
+
+`StyleKit` is the built-in hosted design-reference server. Enable the `mcp.presets.stylekit` boolean setting (default `false`) instead of writing `mcp.json`:
+
+| Field | Value |
+| --- | --- |
+| Server name | `stylekit` |
+| Transport | `http` (Streamable HTTP) |
+| URL | `https://www.stylekit.top/mcp` |
+| Timeout | `60000` ms |
+| Instructions | `false` |
+| Tool exposure | `on-demand` |
+| Tools | six read-only metadata entries: `stylekit_search_styles`, `stylekit_list_assets`, `stylekit_get_asset`, `stylekit_design_prompt`, `stylekit_get_style`, `stylekit_lint_code` |
+
+Presets never add headers, environment variables, commands, or asset files. A same-named native/user/project/plugin server, or a differently named server with the same connection URL, wins over the preset; set `disabledServers` or `disabledProviders: ["mcp-presets"]` to suppress it. `mcp.presets.stylekit` is user/global-scope only: a project settings layer that tries to enable it is warned about and skipped (project provenance cannot auto-enable a preset). To pin the local stdio package instead, add a user-level server named `stylekit` in `~/.zeta/agent/mcp.json`; the same-name user entry shadows the preset and is documented by `preset show`.
+
+One-click entry points all toggle the same setting and reconcile only `mcp-presets`-sourced servers (other MCP servers are not reconnected):
+
+- TUI `/settings` → Tools → Discovery & MCP → **StyleKit MCP**, and the Web/desktop settings tools tab
+- `/mcp preset list|install|uninstall|show <preset>` (TUI and ACP/text; `show` prints JSON)
+- `/extensions` dashboard preset row (provider `mcp-presets`)
+- `zetacode mcp preset list|install|uninstall|show <preset>` (also `enable`/`disable`/`remove`/`list`/`show`/`tools`)
+- the agent-facing `mcp_manage` tool (see [mcp_manage](./tools/mcp_manage.md))
+
+`/mcp enable|disable|remove stylekit` routes to the setting when no real config entry shadows it and never writes a shadow preset into `mcp.json`; if a real user/project entry named `stylekit` exists, the command operates on that entry instead. In an ACP session the client owns the MCP server list, so installing a preset persists `mcp.presets.stylekit` for future Zeta-hosted sessions and reports that it does not activate in the ACP-owned session.
+
+StyleKit is a normal MCP server, not the OpenDesign workspace bridge: it never reads or writes `.zeta/design.yml` and is unrelated to the `design` tool (see [Design bridge](./design.md)).
+
 ## Discovery and precedence
 
 OMP loads providers in descending priority. The MCP-capable order is:
@@ -530,8 +563,9 @@ OMP loads providers in descending priority. The MCP-capable order is:
 5. marketplace plugins and Codex
 6. OpenCode
 7. root `mcp.json` / `.mcp.json` fallback files
+8. built-in `mcp-presets` (lowest priority; only StyleKit today)
 
-Across providers, the first definition wins. Duplicate names are not merged; OpenCode's internal config layers are the exception described above. A differently named definition is also shadowed when its transport, endpoint/command inputs, auth, and request-id mode are equivalent to a higher-priority definition.
+Across providers, the first definition wins. A same-URL entry anywhere above `mcp-presets` shadows the StyleKit preset by connection equivalence; `disabledServers` still suppresses a server by name regardless of provider. Duplicate names are not merged; OpenCode's internal config layers are the exception described above. A differently named definition is also shadowed when its transport, endpoint/command inputs, auth, and request-id mode are equivalent to a higher-priority definition.
 
 Within OMP native config, project `.zeta/mcp.json` precedes `.zeta/.mcp.json`, then the active profile's user `mcp.json` and `.mcp.json`. Root fallback `mcp.json` precedes root `.mcp.json`. In practice:
 
@@ -562,6 +596,14 @@ The JSON is valid, but the server may still be unreachable. Use `/mcp test <name
 ### The server exists in another tool's config but not in OMP
 
 Run `/mcp list`. OMP discovers many third-party MCP files, but project-level loading can also be disabled via the `mcp.enableProjectConfig` setting, and a user-level `disabledServers` entry can suppress a server by name.
+
+### StyleKit is installed but its tools are not in the prompt
+
+That is the default `on-demand` behavior: the server connects and caches its six tools, but none appears in the request until admitted. Use `mcp_manage` with `action: "list"` (server/count only), `action: "describe"` for one server or one tool schema, then `action: "request_tool"` with the exact `mcp__stylekit_...` name for this session. `describe` returns at most one schema at a time; admitting one tool does not admit the rest. If a user/project server named `stylekit` exists, it shadows the preset; `/mcp preset list` shows the shadowing entry, or add the same-name user entry deliberately to pin your local stdio override.
+
+### The agent needs to install or configure another MCP server
+
+Ask the agent to use `mcp_manage` (`install` with `url`/`command` and optional `args`/`headers`/`env`/`toolExposure`/`scope`, then `enable`/`disable`/`remove`/`reload`). It validates configs, writes the selected scope, reconciles the live manager, and rolls back a failed initial connection. CLI/package installation still uses the normal `bash` or `plugin_manager` tools, subject to the existing tool approval/YOLO policy.
 
 ### Codex's `node_repl` server is configured but never loads
 

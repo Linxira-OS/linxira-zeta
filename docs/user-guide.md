@@ -40,17 +40,21 @@ side by side on one machine. Override any of them with `--web-port`,
   WebSocket that terminal clients attach to.
 - Stats Dashboard: `127.0.0.1:43147` — usage, cost, request and tool panels,
   with an EN ⇄ 中文 switch in the top-right corner.
-- Scoped Zeta pages: `/pages/{team,rooms,im,models}` on the serve origin.
+- Scoped Zeta pages: `/pages/{home,team,rooms,im,models,board}` on the serve origin
+  (the identity advertises them only when the fallback bundle is built).
   `zetacode serve` is the headless backend; there is no separate `zetacode
   web` product command. The archived Work Studio renderer is not a shipping
   surface.
 
-The terminal is the primary surface. A bare launch is a complete local TUI;
-backend mode is selected explicitly and attaches to the exact workspace and
-branch it belongs to:
+The terminal is the primary surface. `zeta` is always a standalone local
+process and never starts, discovers, or attaches to a Host; `zetacode
+--standalone` is the equivalent explicit local switch (ADR-0139). With
+`backend.enabled` on (the default), a bare `zetacode` interactive TUI reuses a
+live default Host or starts it before opening the session; backend mode also
+attaches to the exact workspace and branch it belongs to:
 
 ```bash
-zetacode                  # TUI; reuses or starts the default Host
+zetacode                  # TUI; reuses or starts the default Host (backend.enabled)
 zetacode --standalone     # pure local TUI (never touches a running backend)
 zetacode --attach         # attach to this directory's newest backend session
 zetacode attach --list    # sessions across repositories: id, cwd @ branch, age, name
@@ -63,7 +67,21 @@ zetacode --backend-own    # isolated backend owned by this launch (see below)
 `--attach`/`--backend` never fall back to a local session: if no backend is
 reachable, the client exits with a diagnostic. With multiple live backends,
 pass `--backend-url` or `--attach-session`; the client refuses to pick one
-silently.
+silently. `--standalone` cannot be combined with any explicit backend/attach
+flag; the launch fails with a usage error instead of quietly going local.
+
+Print/json launches (`-p`, `--mode json`, or piped stdin) use the backend when
+an explicit `--backend`/`--attach*`/`--backend-url`/`--backend-own` flag asks
+for it — failing closed with a non-zero exit when that backend is missing —
+and, with `backend.enabled` on, when a running backend is reachable; otherwise
+they stay local. RPC (`--mode rpc`/`rpc-ui`) always runs locally and rejects
+explicit backend/attach flags; use `zetacode acp` for host-owned protocol
+sessions or `zetacode -p --backend` for headless backend runs.
+
+`zeta` (the standalone product bin) rejects `--attach*`/`--backend*` flags with
+a usage error that names the `zetacode` equivalent; `zeta serve` and `zeta
+backend ...` still route to their management subcommands, so a standalone
+install can still run or administer the optional service.
 
 ### Isolated backends (`--backend-own`)
 
@@ -81,7 +99,8 @@ Each instance gets:
 - its own runtime root `~/.zeta/instances/<id>/` holding `agent/` (sessions,
   auth/state/cache), `meta.json`, and `serve.log`; the shared `serve.json`
   pointer is never rewritten — only the per-pid `serve/<pid>.json` record is
-  published, marked `own: true` with its `instanceRoot`;
+  published, marked `own: true` with its `instanceRoot`, and visible only to
+  the owning pid so unrelated launches cannot discover, reuse, or hand it off;
 - IM channel adapters hard off (`--no-channels`), the daemon-shared MCP pool
   off (`ZETA_MCP_SHARED=0`), and the browser relay/CDP disabled — no second
   bot, no shared MCP process, no relay port;
@@ -114,9 +133,10 @@ provider's base URL. You can also edit `~/.zeta/agent/models.yml` directly.
 
 ## Connecting IM channels
 
-With IM channels enabled (in Settings → Web / Bot, or in `web.yml`), Zeta
-answers your messages through Telegram, Feishu, or WeChat, and forwards the
-agent's replies back to your phone.
+With IM channels enabled in `zetacode serve` (in its Settings → Web / Bot, or
+in `web.yml` with `serve --channels`), Zeta answers your messages through
+Telegram, Feishu, or WeChat, and forwards the agent's replies back to your
+phone. Standalone `zeta`/`zetacode` sessions never host IM adapters.
 
 **Telegram:**
 

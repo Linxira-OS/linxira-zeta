@@ -96,6 +96,7 @@ import { getEditorCommand, openInEditor } from "../../utils/external-editor";
 import { collapseSharedUsageReports } from "../../session/usage-display";
 import { loadDirectoryPickerSource } from "../directory-picker-source";
 import { isAttachReplicaPath } from "../../session/attach-replica-path";
+import { isEmptyBackendSession } from "../../backend/client";
 import { mergeAttachSessions, sessionInfoToSelectorEntry } from "./attach-session-merge";
 import type { SessionSelectorEntry } from "../view-model/overlays/session-selector";
 import { limitMatchesActiveAccount } from "../../slash-commands/helpers/active-oauth-account";
@@ -416,7 +417,11 @@ export class SelectorController {
 		// Runtime settings are owned by the serve instance that owns this session.
 		// An isolated/remote backend must not write through the default localhost port.
 		const runtimeBaseUrl = this.ctx.backendAttach?.client.baseUrl;
-		const runtimeClient = () => new RuntimeSettingsClient(runtimeBaseUrl ? { baseUrl: runtimeBaseUrl } : {});
+		const runtimeClient = () =>
+			new RuntimeSettingsClient({
+				...(runtimeBaseUrl ? { baseUrl: runtimeBaseUrl } : {}),
+				allowHostStart: runtimeBaseUrl === undefined && this.ctx.runtimeHostStartAllowed === true,
+			});
 		themes
 			.then(availableThemes => {
 				if (this.#openMenus.get("settings") !== menu) return;
@@ -1515,7 +1520,7 @@ export class SelectorController {
 							onCancel: done,
 						}),
 						undefined,
-						REWIND_PAGE,
+						{ ...REWIND_PAGE, onClose: done },
 					),
 				{ focus: layerDock, mouse: "drag" },
 			);
@@ -2136,6 +2141,10 @@ export class SelectorController {
 				const backendSessions: SessionSelectorEntry[] = backendListing.sessions
 					.filter(info => !isAttachReplicaPath(info.path))
 					.filter(info => !info.tag || info.id === attached.sessionId)
+					// Same empty-session predicate as auto-attach/Pages: header-only or
+					// untitled 0-turn stubs are hidden, while titled or first-prompt
+					// 0-turn sessions stay discoverable.
+					.filter(info => !isEmptyBackendSession(info))
 					.map(info => ({
 						path: `backend:${info.id}`,
 						id: info.id,
@@ -2327,7 +2336,7 @@ export class SelectorController {
 						// row here pointing at the old path. Claim the
 						// lease up front and refuse while it is held by
 						// someone else.
-						const claim = new FileSessionStorage().claimSession(session.id, session.path);
+						const claim = new FileSessionStorage().claimSession(session.id, session.path, { failClosed: true });
 						if (!claim) {
 							throw new Error("Failed to rename session: it is currently in use by another omp process");
 						}
@@ -2429,7 +2438,13 @@ export class SelectorController {
 		}
 
 		await this.ctx.prepareSessionSwitch();
-		const detached = await this.ctx.session.newSession();
+		let detached = false;
+		try {
+			detached = await this.ctx.session.newSession();
+		} catch (error) {
+			this.ctx.showError(error instanceof Error ? error.message : String(error));
+			return false;
+		}
 		if (!detached) {
 			return false;
 		}

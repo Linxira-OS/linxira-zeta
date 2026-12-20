@@ -36,6 +36,7 @@ import {
 	loadFilesFromDir,
 	mergeLoadResults,
 	parseRequestIdFormat,
+	parseToolExposure,
 	scanSkillsFromDir,
 } from "./helpers";
 import { listZetaExtensionRoots, type ZetaExtensionRoot } from "./zeta-extension-roots";
@@ -269,6 +270,7 @@ interface RawMcpServer {
 	timeout?: number;
 	requestIdFormat?: unknown;
 	instructions?: unknown;
+	toolExposure?: unknown;
 	command?: string;
 	args?: string[];
 	env?: Record<string, string>;
@@ -336,12 +338,19 @@ async function loadMCPServers(ctx: LoadContext): Promise<LoadResult<MCPServer>> 
 					`[zeta-plugins] MCP server "${serverName}" in ${mcpPath}: invalid instructions ${JSON.stringify(cfg.instructions)}, ignoring`,
 				);
 			}
+			const toolExposure = parseToolExposure(cfg.toolExposure);
+			if (toolExposure === undefined && cfg.toolExposure != null) {
+				logger.warn(
+					`[zeta-plugins] MCP server "${serverName}" in ${mcpPath}: invalid toolExposure ${JSON.stringify(cfg.toolExposure)}, ignoring`,
+				);
+			}
 			items.push({
 				name: serverName,
 				...(cfg.enabled !== undefined && { enabled: cfg.enabled }),
 				...(cfg.timeout !== undefined && { timeout: cfg.timeout }),
 				...(requestIdFormat !== undefined && { requestIdFormat }),
 				...(instructions !== undefined && { instructions }),
+				...(toolExposure !== undefined && { toolExposure }),
 				...(rooted.command !== undefined && { command: rooted.command }),
 				...(cfg.args !== undefined && { args: cfg.args }),
 				...(cfg.env !== undefined && { env: cfg.env }),

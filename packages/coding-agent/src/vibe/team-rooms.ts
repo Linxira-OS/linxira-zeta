@@ -251,11 +251,19 @@ function store(): RoomService {
 	return roomRuntime().rooms;
 }
 
+function isActiveOwnerMember(member: RoomMember | null, owner: TeamRoomOwner): boolean {
+	return (
+		member?.metadata?.teamKey === teamKeyForScope(owner) &&
+		member.metadata.teamRole === "owner" &&
+		member.metadata.active !== false
+	);
+}
+
 function requireActive(owner: TeamRoomOwner, room: TeamRoomName): Room {
 	const rooms = store();
 	const target = rooms.getRoom(roomId(owner, room));
 	const member = rooms.log.getMember(target.id, owner.ownerId);
-	if (member?.metadata?.teamKey !== teamKeyForScope(owner) || member.metadata.teamRole !== "owner") {
+	if (!isActiveOwnerMember(member, owner)) {
 		throw new RoomError("This Team scope is inactive");
 	}
 	return target;
@@ -263,17 +271,27 @@ function requireActive(owner: TeamRoomOwner, room: TeamRoomName): Room {
 
 /** Checks durable scope admission without creating a room or borrowing another source's membership. */
 export function isActiveTeamScope(owner: TeamRoomOwner): boolean {
-	const member = store().log.getMember(roomId(owner, "team"), owner.ownerId);
-	return member?.metadata?.teamKey === teamKeyForScope(owner) && member.metadata.teamRole === "owner";
+	return isActiveOwnerMember(store().log.getMember(roomId(owner, "team"), owner.ownerId), owner);
 }
 
-function ownerMetadata(owner: TeamRoomOwner): Record<string, unknown> {
-	return { teamKey: teamKeyForScope(owner), teamRole: "owner", ownerScope: normalizeOwner(owner) };
+function ownerMetadata(owner: TeamRoomOwner, active = true): Record<string, unknown> {
+	return { teamKey: teamKeyForScope(owner), teamRole: "owner", ownerScope: normalizeOwner(owner), active };
 }
 
 function putMember(rooms: RoomService, member: Omit<RoomMember, "createdAt">): void {
-	if (rooms.log.getMember(member.roomId, member.memberId)) rooms.log.updateMember(member);
-	else rooms.log.insertMember(member);
+	const existing = rooms.log.getMember(member.roomId, member.memberId);
+	if (existing) {
+		rooms.log.updateMember({
+			...member,
+			// A sync that does not carry a session identity must not erase the
+			// membership's live home session (updateMember writes NULL when absent).
+			...(member.homeSessionId === undefined && existing.homeSessionId !== undefined
+				? { homeSessionId: existing.homeSessionId }
+				: {}),
+		});
+	} else {
+		rooms.log.insertMember(member);
+	}
 }
 
 function retireMember(rooms: RoomService, id: string, memberId: string): void {
@@ -284,8 +302,13 @@ function retireMember(rooms: RoomService, id: string, memberId: string): void {
 	rooms.log.deleteMember(id, memberId);
 }
 
-/** Creates only the two reserved log rooms; re-entry preserves history and cursors. */
-export function ensureTeam(owner: TeamRoomOwner): TeamRoomSnapshot {
+/**
+ * Creates only the two reserved log rooms; re-entry preserves history and
+ * cursors. `homeSessionId` names the live session observing/owning the Team
+ * (the attaching session for `/team attach`); the durable scope stays keyed by
+ * `owner.parentSessionId`.
+ */
+export function ensureTeam(owner: TeamRoomOwner, homeSessionId?: string): TeamRoomSnapshot {
 	owner = normalizeOwner(owner);
 	requireMain(owner.ownerId);
 	const rooms = store();
@@ -306,12 +329,36 @@ export function ensureTeam(owner: TeamRoomOwner): TeamRoomSnapshot {
 				memberId: owner.ownerId,
 				role: "main",
 				displayName: ref.displayName,
-				homeSessionId: owner.parentSessionId,
+				homeSessionId: homeSessionId ?? owner.parentSessionId,
 				metadata: ownerMetadata(owner),
 			});
 		}
 	});
 	return snapshot(owner);
+}
+
+/**
+ * Moves the live owner membership's `homeSessionId` after the same AgentSession
+ * mints a new session id on fork/branch. Keeps room delivery pointed at the
+ * live owner transcript without changing the durable Team scope.
+ */
+export function updateTeamOwnerHomeSession(owner: TeamRoomOwner, homeSessionId: string): void {
+	const normalized = normalizeOwner(owner);
+	const rooms = store();
+	rooms.log.transaction(() => {
+		for (const room of ["team", "mains"] as const) {
+			const id = roomId(normalized, room);
+			const member = rooms.log.getMember(id, normalized.ownerId);
+			if (
+				!member ||
+				member.metadata?.teamRole !== "owner" ||
+				member.metadata.teamKey !== teamKeyForScope(normalized)
+			)
+				continue;
+			const { createdAt: _createdAt, ...rest } = member;
+			rooms.log.updateMember({ ...rest, homeSessionId });
+		}
+	});
 }
 
 /** Reconciles direct workers, never recursively admitting a worker's descendants. */
@@ -469,15 +516,30 @@ export function ensureLeader(owner: TeamRoomOwner): TeamRoomSnapshot {
 	return syncLeader(owner);
 }
 
-/** Revokes room admission; durable events remain readable after exit. */
+/**
+ * Revokes room admission; durable events remain readable after exit. The
+ * owner's inactive membership row preserves the `ownerScope` so the durable
+ * attach key still resolves a later `/team attach <key>` after `/team off`.
+ */
 export function leaveTeam(owner: TeamRoomOwner): void {
+	const normalized = normalizeOwner(owner);
 	const rooms = store();
 	rooms.log.transaction(() => {
 		for (const room of ["team", "mains", "leader"] as const) {
-			const id = roomId(owner, room);
+			const id = roomId(normalized, room);
 			for (const round of rooms.log.listRounds(id))
 				if (round.status === "open") rooms.log.setRoundStatus(round.roundId, "stopped");
-			for (const member of rooms.log.listMembers(id)) rooms.log.deleteMember(id, member.memberId);
+			for (const member of rooms.log.listMembers(id)) {
+				if (member.memberId !== normalized.ownerId) {
+					rooms.log.deleteMember(id, member.memberId);
+					continue;
+				}
+				const { createdAt: _createdAt, ...rest } = member;
+				rooms.log.updateMember({
+					...rest,
+					metadata: { ...member.metadata, active: false },
+				});
+			}
 		}
 	});
 }
@@ -627,8 +689,14 @@ export function snapshot(owner: TeamRoomOwner, options: TeamRoomReadOptions = {}
 	};
 }
 
-/** Read-only active Team inventory, including owners currently observing another transcript. */
-export function listTeamSnapshots(options: { limit?: number } = {}): readonly TeamRoomSnapshot[] {
+/**
+ * Read-only Team inventory, including owners currently observing another
+ * transcript. Defaults to active admission; `includeInactive` also returns
+ * exited Teams so `/team attach <key>` can resolve their durable key.
+ */
+export function listTeamSnapshots(
+	options: { limit?: number; includeInactive?: boolean } = {},
+): readonly TeamRoomSnapshot[] {
 	validateRead(options);
 	const rooms = store();
 	const result: TeamRoomSnapshot[] = [];
@@ -643,7 +711,8 @@ export function listTeamSnapshots(options: { limit?: number } = {}): readonly Te
 				roomId(scope, "team") !== room.id
 			)
 				continue;
-			result.push(snapshot(scope, options));
+			if (!options.includeInactive && member.metadata.active === false) continue;
+			result.push(snapshot(scope, options.limit === undefined ? {} : { limit: options.limit }));
 		}
 	}
 	return result;
@@ -805,14 +874,17 @@ async function drainTeamRoom(owner: TeamRoomOwner, room: TeamRoomName): Promise<
 					return Promise.resolve("failed");
 				const scope = ownerScopeMetadata(member.metadata?.ownerScope);
 				const manager = ref?.session?.sessionManager;
-				if (
-					scope &&
-					(!manager ||
-						manager.getSessionId() !== scope.parentSessionId ||
-						(manager.getSessionFile() ? path.resolve(manager.getSessionFile()!) : null) !==
-							scope.parentSessionFile)
-				)
-					return Promise.resolve("failed");
+				const ownerManagerMatches =
+					scope !== undefined &&
+					manager !== undefined &&
+					manager.getSessionId() === scope.parentSessionId &&
+					(manager.getSessionFile() ? path.resolve(manager.getSessionFile()!) : null) === scope.parentSessionFile;
+				const attachedOwnerMatches =
+					member.metadata?.teamRole === "owner" &&
+					manager !== undefined &&
+					member.homeSessionId !== undefined &&
+					manager.getSessionId() === member.homeSessionId;
+				if (scope && !ownerManagerMatches && !attachedOwnerMatches) return Promise.resolve("failed");
 				if (
 					typeof member.metadata?.sourceSessionFile === "string" &&
 					(!ref?.sessionFile || path.resolve(ref.sessionFile) !== member.metadata.sourceSessionFile)
@@ -1023,8 +1095,15 @@ export function teamRoomScopeForMember(
 		(!ref?.sessionFile || path.resolve(ref.sessionFile) !== member.metadata.sourceSessionFile)
 	)
 		throw new RoomError("Worker belongs to another source transcript");
-	if (memberId === owner.ownerId && sourceSessionId !== owner.parentSessionId)
-		throw new RoomError("This Team belongs to another source transcript");
+	if (memberId === owner.ownerId) {
+		const ownerMember = rooms.log.getMember(roomId(owner, "team"), memberId);
+		if (ownerMember?.metadata?.active === false) throw new RoomError("This Team scope is inactive");
+		if (
+			sourceSessionId !== owner.parentSessionId &&
+			(sourceSessionId === undefined || sourceSessionId === null || sourceSessionId !== member.homeSessionId)
+		)
+			throw new RoomError("This Team belongs to another source transcript");
+	}
 	const room: TeamRoomName =
 		id === roomId(owner, "team") ? "team" : id === roomId(owner, "mains") ? "mains" : "leader";
 	if (id !== roomId(owner, room)) throw new RoomError("Invalid Team room scope");

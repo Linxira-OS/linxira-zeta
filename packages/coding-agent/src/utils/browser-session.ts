@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { LoginCancelledError } from "@linxiraos/pi-ai/error";
 import type { OAuthBrowserSessionRequest } from "@linxiraos/pi-ai/oauth/types";
-import { logger, withTimeout } from "@linxiraos/pi-utils";
+import { getProjectDir, logger, withTimeout } from "@linxiraos/pi-utils";
 import { untilAborted } from "@linxiraos/pi-utils/abortable";
 import type { Browser } from "puppeteer-core";
 import { gracefulKillTreeOnce } from "../tools/browser/attach";
@@ -14,6 +14,12 @@ import {
 	removeUserDataDir,
 	stealthIgnoreDefaultArgs,
 } from "../tools/browser/launch";
+import {
+	type BrowserProcessRecord,
+	forgetBrowserProcess,
+	registerBrowserProcess,
+	waitForBrowserProcessExit,
+} from "../tools/browser/process-registry";
 
 const LOGIN_TIMEOUT_MS = 5 * 60_000;
 
@@ -31,6 +37,7 @@ export async function captureBrowserSession(
 	const waiting = AbortSignal.any([lifetime, closed.signal]);
 	let browser: Browser | undefined;
 	let userDataDir: string | undefined;
+	let processRecord: BrowserProcessRecord | undefined;
 	try {
 		const [puppeteer, executablePath] = await untilAborted(lifetime, () =>
 			Promise.all([loadPuppeteer(), ensureSignInChromiumExecutable()]),
@@ -56,6 +63,16 @@ export async function captureBrowserSession(
 			timeout: 30_000,
 		});
 		lifetime.throwIfAborted();
+		const pid = browser.process?.()?.pid;
+		if (pid !== undefined) {
+			processRecord = await registerBrowserProcess({
+				pid,
+				kind: "signin",
+				executable: executablePath ?? process.env.PUPPETEER_EXECUTABLE_PATH ?? "chromium",
+				profileDir: userDataDir,
+				projectDir: getProjectDir(),
+			});
+		}
 		browser.once("disconnected", () => closed.abort());
 		const context = await untilAborted(waiting, () => browser!.createBrowserContext());
 		const page = await untilAborted(waiting, () => context.newPage());
@@ -90,6 +107,12 @@ export async function captureBrowserSession(
 				}
 			}
 		} finally {
+			if (browser) {
+				const pid = browser.process?.()?.pid;
+				if (pid !== undefined && (await waitForBrowserProcessExit(pid))) {
+					await forgetBrowserProcess(pid, processRecord?.projectDir);
+				}
+			}
 			if (userDataDir) await removeUserDataDir(userDataDir);
 		}
 	}

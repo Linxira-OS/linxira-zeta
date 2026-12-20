@@ -68,6 +68,7 @@ import { outputMeta } from "./output-meta";
 import { formatPathRelativeToCwd, probeLiteralPathExists, specialFileKind } from "./path-utils";
 import { splitPathAndSel } from "./details/read";
 import { enforcePlanModeWrite, resolvePlanPath, targetsLocalSandbox } from "./plan-mode-guard";
+import { assertTeamHandlerWriteAllowed, assertTeamWriteAllowed } from "../team/scope";
 import { decodeUtf8Text } from "./read-format";
 import { routeReadThroughBridge } from "./read-summary";
 import { shortenPath } from "../utils/render-utils";
@@ -1034,6 +1035,19 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 					// device (which keeps each dispatched tool's own tier and policy).
 					if (policy?.scope !== "device") {
 						if (!touchesNoFiles) {
+							// A Team worker may only write through a handler when its resolved
+							// local backing file sits inside the role's module scope; remote or
+							// virtual targets have no backing and are refused.
+							let backingPath: string | null = null;
+							try {
+								backingPath = await router.locate(path, sessionResolveContext(this.session, { signal }), {
+									create: true,
+								});
+							} catch {
+								backingPath = null;
+							}
+							if (backingPath) assertTeamWriteAllowed(this.session, backingPath);
+							else assertTeamHandlerWriteAllowed(this.session, path);
 							await enforcePlanModeWrite(this.session, path, { op: "update", signal });
 						}
 						emitWriteProgress(onUpdate, cleanBytes, path);
@@ -1072,6 +1086,7 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 
 			const resolvedArchivePath = await this.#resolveArchiveWritePath(path, signal);
 			if (resolvedArchivePath) {
+				assertTeamWriteAllowed(this.session, resolvedArchivePath.absolutePath);
 				await enforcePlanModeWrite(this.session, resolvedArchivePath.archivePath, {
 					op: resolvedArchivePath.exists ? "update" : "create",
 					signal,
@@ -1106,6 +1121,7 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 
 			const resolvedSqlitePath = await this.#resolveSqliteWritePath(path, signal);
 			if (resolvedSqlitePath) {
+				assertTeamWriteAllowed(this.session, resolvedSqlitePath.absolutePath);
 				await enforcePlanModeWrite(this.session, resolvedSqlitePath.sqlitePath, { op: "update", signal });
 
 				emitWriteProgress(onUpdate, cleanBytes, path, resolvedSqlitePath.absolutePath);
@@ -1125,6 +1141,7 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 			await assertNotReadSelectorMisfire(path, cleanContent, this.session.cwd);
 			await enforcePlanModeWrite(this.session, path, { op: "create", signal });
 			const absolutePath = await resolvePlanPath(this.session, path, signal);
+			assertTeamWriteAllowed(this.session, absolutePath);
 			// A located URL write keeps its URL identity in progress, results, and the hashline header.
 			const displayPath = target ? path : formatPathRelativeToCwd(absolutePath, this.session.cwd);
 			const batchRequest = getLspBatchRequest(context?.toolCall);

@@ -41,7 +41,7 @@ import { isIrcEnabled } from "../irc/messaging";
 import { resolveFanOutCap } from "./fanout-pressure";
 import { isReadOnlyAgent } from "./read-only-policy";
 import { formatTaskResultSummary } from "./result-summary";
-import { isScoutSpawnable, resolveBatchWriteBarrier, resolveSpawnPolicy, taskBatchLimitError } from "./spawn-policy";
+import { isScoutSpawnable, resolveBatchWriteBarrier, resolveSpawnPolicy } from "./spawn-policy";
 import { type AgentDefinition, canSpawnAtDepth, getTaskSchema, type TaskToolSchemaInstance } from "./types";
 import type { AgentProgress, SingleResult, TaskItem, TaskParams, TaskToolDetails } from "./task-details";
 import { AsyncJobError, type AsyncJobManagerApi } from "../async";
@@ -49,7 +49,7 @@ import { hasResolvableTranscript } from "../internal-urls/registry-helpers";
 import { type DiscoveryResult, discoverAgents, getAgentDiscoverySources } from "./discovery";
 import { createEvalCustomTools, describeEvalTools, evalToolsEnabled } from "./eval-tools";
 import { getPerCallModelAdvertisement, type PerCallModelAdvertisement } from "./model-approval";
-import { generateTaskName } from "./name-generator";
+import { generateTaskName, sanitizeAgentId } from "./name-generator";
 import { AgentOutputManager } from "./output-manager";
 import { mapWithConcurrencyLimitAllSettled, Semaphore } from "./parallel";
 import { renderStepsBrief } from "./steps";
@@ -270,6 +270,31 @@ function validateEffort(effort: TaskEffort | undefined, label: string): string |
 }
 
 /**
+ * A caller-supplied `name` becomes an artifact filename and registry id, so
+ * it must round-trip through {@link sanitizeAgentId} unchanged. Blank names
+ * behave as omitted (generated later); invalid ones fail visibly instead of
+ * silently rewriting the caller's identity or allowing a path segment.
+ */
+function validateTaskName(name: unknown, label: string): string | undefined {
+	if (name === undefined || name === null) return undefined;
+	if (typeof name !== "string") return `${label} has an invalid \`name\`: provide a string.`;
+	const trimmed = name.trim();
+	if (!trimmed) return undefined;
+	if (sanitizeAgentId(name) !== trimmed) {
+		return `${label} has an invalid \`name\` ${JSON.stringify(name)}. Use only letters, numbers, underscores, and hyphens (max 48 characters).`;
+	}
+	return undefined;
+}
+
+/** Resolve a spawn's base agent id from its requested name, or generate one. */
+function taskAgentBaseId(requestedName: string | undefined): string | undefined {
+	const trimmed = requestedName?.trim();
+	if (!trimmed) return sanitizeAgentId(generateTaskName()) ?? generateTaskName();
+	const sanitized = sanitizeAgentId(requestedName);
+	return sanitized === trimmed ? sanitized : undefined;
+}
+
+/**
  * Check a spawn's work: a non-empty `task`, or non-empty `steps`. The wire schema
  * advertises only the one `task.steps` selects, which names the missing field;
  * internal callers and stale transcripts may send either.
@@ -319,6 +344,8 @@ function validateSpawnParams(
 		for (let i = 0; i < tasks.length; i++) {
 			const item = tasks[i];
 			const label = `Task ${i + 1}${item?.name ? ` (\`${item.name}\`)` : ""}`;
+			const nameError = validateTaskName(item?.name, `Task ${i + 1}`);
+			if (nameError) return nameError;
 			const inputError = validateTaskInput(item, label, stepsEnabled);
 			if (inputError) return inputError;
 			const effortError = validateEffort(item.effort, label);
@@ -346,6 +373,7 @@ function validateSpawnParams(
 		return "Missing `tasks`. Provide a `tasks` array (one subagent per item) with a shared `context`.";
 	}
 	return (
+		validateTaskName(params.name, "The call") ??
 		validateTaskInput(params, "The call", stepsEnabled) ??
 		validateEffort(params.effort, "The call") ??
 		validateModel(params, "The call", settings)
@@ -1010,7 +1038,10 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 		}
 		const detached =
 			cfgAsyncEnabled.get(this.session.settings) && this.session.asyncJobManager !== undefined && !blocking;
-		const agentId = await this.#outputManager().allocate(spawn.name?.trim() || generateTaskName());
+		if (spawn.name !== undefined && typeof spawn.name !== "string") return undefined;
+		const baseId = taskAgentBaseId(spawn.name);
+		if (!baseId) return undefined;
+		const agentId = await this.#outputManager().allocate(baseId);
 		if (signal.aborted) return undefined;
 		return this.#launch({ toolCallId, params: spawn, index, agentId, detached });
 	}
@@ -1123,10 +1154,9 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 		const { params } = plan;
 		const spawnItems = plan.items;
 		const dependencyTracker = new TaskDependencyTracker(plan.dependencies);
-		// A root-wide fan-out cap, separate from `task.maxConcurrency`: one call
-		// cannot open an unbounded batch before any permit is even taken.
-		const batchLimit = taskBatchLimitError(spawnItems.length);
-		if (batchLimit) return createTaskModeError(batchLimit);
+		// Admission is bounded by the session-scoped `task.maxConcurrency`
+		// semaphore (lowered under memory pressure). There is no separate
+		// batch-size or root-tree cap: excess spawns queue for a permit (ADR-0171).
 		const normalizedSpawnParams = spawnItems.map(item => spawnParamsFor(params, item, defaultAgent));
 		const evalToolNames = spawnItems.flatMap(item => item.tools ?? []);
 		if (evalToolNames.length > 0) {
@@ -1312,8 +1342,14 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 			const policy = policies[index]!;
 			const agentSource = policy.agent.source;
 			const run = adopted.get(index);
-			const agentId =
-				run?.identity.agentId ?? (await outputManager.allocate(item.name?.trim() || generateTaskName()));
+			const baseId = run ? undefined : taskAgentBaseId(item.name);
+			if (!run && !baseId) {
+				return createTaskModeError(
+					validateTaskName(item.name, `Task ${index + 1}`) ??
+						`Task ${index + 1} has an invalid \`name\` ${JSON.stringify(item.name)}.`,
+				);
+			}
+			const agentId = run?.identity.agentId ?? (await outputManager.allocate(baseId!));
 			const assignment = spawnAssignment(item);
 			spawns.push({
 				agentId,

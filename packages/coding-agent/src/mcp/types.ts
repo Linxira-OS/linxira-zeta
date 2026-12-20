@@ -71,6 +71,15 @@ export interface MCPAuthConfig {
 /** Encoding used for outgoing JSON-RPC request ids. */
 export type MCPRequestIdFormat = "string" | "number";
 
+/**
+ * How a server's tools enter a session. `"all"` (default) registers and
+ * activates every discovered tool; `"on-demand"` connects and caches the tool
+ * definitions without registering/mounting/activating them until each exact
+ * tool is admitted for the session. OMP-specific: only native config,
+ * standalone `mcp.json`/`.mcp.json` and Zeta extension packages parse it.
+ */
+export type MCPToolExposure = "all" | "on-demand";
+
 /** Base server config with shared options */
 interface MCPServerConfigBase {
 	/** Whether this server is enabled (default: true) */
@@ -95,6 +104,13 @@ interface MCPServerConfigBase {
 	 * parse this option; providers for other tools' formats ignore it.
 	 */
 	instructions?: boolean;
+	/**
+	 * Tool admission policy for this server (default: `"all"`). `"on-demand"`
+	 * keeps discovered tools out of the session registry, active set, prompt
+	 * inventory and xd:// listing until admitted individually (session-only).
+	 * OMP-specific: providers for other tools' formats ignore it.
+	 */
+	toolExposure?: MCPToolExposure;
 	/** Authentication configuration (optional) */
 	auth?: MCPAuthConfig;
 	/** OAuth configuration for servers requiring explicit client credentials */

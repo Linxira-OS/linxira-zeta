@@ -7,7 +7,10 @@ export type {
 	MnemopiSessionStateApi,
 	MnemopiSessionStateOptions,
 } from "../mnemopi/state";
+export * from "./dreaming";
 export * from "./local-backend";
+export * from "./promotion";
+export * from "./scopes";
 export * from "./messages";
 export * from "./off-backend";
 export * from "./resolve";

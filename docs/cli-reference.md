@@ -105,9 +105,11 @@ or `--fork`.
 | `--attach` | Attach to this workspace's backend. Missing or ambiguous backends are a startup error, never a silent local session. |
 | `--attach-session <id>` | Attach to that exact backend session. A wrong-version backend still fails closed. |
 | `--attach-new` | Attach and create a fresh backend session. |
-| `--backend` | Force backend transport for this launch (print/protocol modes may already use it). |
+| `--backend` | Force backend transport for an interactive or print/json launch. Print/json also uses a reachable backend when `backend.enabled` is on and stays local when none is reachable; RPC modes reject this flag, and ACP uses its own host mode (see [ACP server](./acp.md)). |
 | `--backend-url <url>` | Pin one backend gateway URL; discovery does not add other instances. |
-| `--backend-own` | Start an isolated backend this launch owns: fresh loopback ports, `~/.zeta/instances/<id>` runtime root, IM/MCP/browser integrations off, cleaned up on exit. Never reuses an existing backend, including one of another version. Cannot be combined with `--standalone` or `--backend-url`. |
+| `--backend-own` | Start an isolated backend this launch owns: fresh loopback ports, `~/.zeta/instances/<id>` runtime root, IM/MCP/browser integrations off, cleaned up on exit. Never reuses an existing backend, including one of another version. Its own per-pid registry record is visible only to the owning pid. Cannot be combined with `--standalone` or `--backend-url`. |
+
+Explicit backend/attach flags fail closed with a usage/startup error when no backend answers; `--standalone` cannot be combined with them. `zeta` (the standalone product bin) rejects `--attach*`/`--backend*` flags and names the `zetacode` equivalent; `zeta serve` and `zeta backend ...` still dispatch. RPC modes (`--mode rpc`/`rpc-ui`) run locally and reject explicit backend flags.
 
 With backend mode enabled implicitly, discovering only a different-version backend first asks it for an idle handoff; when it is busy the launch starts a same-version isolated backend beside it instead of throwing `version-mismatch`. Explicit attach flags never switch targets. See [daemon/backend mode](./daemon.md#backend-mode).
 
@@ -272,6 +274,15 @@ Related flags for headless runs:
 - `--max-time <duration>` — bound the run.
 - `--wait-async` — keep the run alive for its background jobs even when `async.printWake` is off (below).
 - `--warn-cost <usd>` / `--max-cost <usd>` — warn at, or stop sending model requests from, a spend.
+
+Print/json output can also run on a `zetacode serve` backend: explicit
+`--backend`/`--attach*`/`--backend-url`/`--backend-own` selects it and fails
+closed (non-zero with an error on stderr) when unavailable; with
+`backend.enabled` on, a reachable backend is used automatically and a missing
+one falls back to the local path. `--backend` creates a fresh backend session
+unless an attach/session flag selects an existing one. In print mode the prompt
+is sent over the gateway RPC and the reply is rendered locally in the selected
+`text` or `json` format.
 
 Print mode does not exit while the run's background jobs (`bash` or `task`
 calls run asynchronously, or slow calls auto-backgrounded) are still running:

@@ -1,8 +1,8 @@
 import type { Dirent } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as nodePath from "node:path";
-import { isEnoent, logger, ZETA_STATS_PORT } from "@linxiraos/pi-utils";
-import { $, type Server } from "bun";
+import { isEnoent, logger, runHiddenCommand, ZETA_STATS_PORT } from "@linxiraos/pi-utils";
+import type { Server } from "bun";
 import {
 	getCostDashboardStats,
 	getDashboardStats,
@@ -157,9 +157,9 @@ const ensureClientBuild = async () => {
 
 	logger.debug("Building stats client");
 	const packageRoot = nodePath.join(import.meta.dir, "..");
-	const buildResult = await $`bun run build.ts`.cwd(packageRoot).quiet().nothrow();
+	const buildResult = await runHiddenCommand(["bun", "run", "build.ts"], { cwd: packageRoot });
 	if (buildResult.exitCode !== 0) {
-		const output = buildResult.text().trim();
+		const output = buildResult.stdout.trim();
 		const details = output ? `\n${output}` : "";
 		throw new Error(`Failed to build stats client (exit ${buildResult.exitCode})${details}`);
 	}

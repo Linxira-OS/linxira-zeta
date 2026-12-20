@@ -13,10 +13,9 @@
 import * as fsSync from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { $ } from "bun";
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { COMPRESS_SCRATCH_PREFIX } from "@linxiraos/pi-stats/parser";
-import { errorMessage, isEnoent } from "@linxiraos/pi-utils";
+import { errorMessage, isEnoent, runHiddenCommand } from "@linxiraos/pi-utils";
 import { FileSessionStorage } from "../session/session-storage";
 import { sha256File } from "../utils/file-hash";
 
@@ -93,8 +92,8 @@ export async function compressMethod(
  */
 async function isApfsVolume(dir: string): Promise<boolean> {
 	const { dev } = await fs.stat(dir);
-	const mounts = await $`/sbin/mount`.quiet().nothrow();
-	for (const line of mounts.stdout.toString().split("\n")) {
+	const mounts = await runHiddenCommand(["/sbin/mount"]);
+	for (const line of mounts.stdout.split("\n")) {
 		// "/dev/disk3s5 on /System/Volumes/Data (apfs, local, journaled, nobrowse)"
 		const match = /^.+? on (.+) \(([^,)]+)/.exec(line);
 		if (match?.[2] !== "apfs") continue;
@@ -262,9 +261,9 @@ async function compactBatch(batch: CompressCandidate[], result: CompressBatchRes
 	// compresses in place, so a concurrent appender cannot lose data. `/i` keeps
 	// going past a file that fails (one held open) instead of stopping the batch;
 	// `/a` because compact documents Hidden and System files as excluded by default.
-	const run = await $`compact /c /i /a /q ${batch.map(candidate => candidate.path)}`.quiet().nothrow();
+	const run = await runHiddenCommand(["compact", "/c", "/i", "/a", "/q", ...batch.map(candidate => candidate.path)]);
 	if (run.exitCode !== 0) {
-		const output = `${run.stdout.toString()}${run.stderr.toString()}`.trim().split("\n").slice(-3).join(" ");
+		const output = `${run.stdout}${run.stderr}`.trim().split("\n").slice(-3).join(" ");
 		result.errors.push(`compact exited ${run.exitCode}: ${output}`);
 	}
 	for (const candidate of batch) {
@@ -336,11 +335,14 @@ async function compressBatch(
 		scratch = await fs.mkdtemp(path.join(dir, COMPRESS_SCRATCH_PREFIX));
 		await Bun.write(path.join(scratch, SCRATCH_OWNER_MARKER), "");
 		const digests = await sha256Files(batch.map(candidate => candidate.path));
-		const copy = await $`ditto --hfsCompression ${batch.map(candidate => candidate.path)} ${scratch}`
-			.quiet()
-			.nothrow();
+		const copy = await runHiddenCommand([
+			"ditto",
+			"--hfsCompression",
+			...batch.map(candidate => candidate.path),
+			scratch,
+		]);
 		if (copy.exitCode !== 0) {
-			result.errors.push(`${dir}: ditto exited ${copy.exitCode}: ${copy.stderr.toString().trim()}`);
+			result.errors.push(`${dir}: ditto exited ${copy.exitCode}: ${copy.stderr.trim()}`);
 			return;
 		}
 		const storage = new FileSessionStorage();

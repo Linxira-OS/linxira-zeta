@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+### Added
+
+- Rich Markdown replies degrade to readable Markdown in TUI/terminal views (callouts, details, tabs, columns, cards, timeline, stats, diff highlights, sanitized SVG fallback, and image/media attachment links).
+
+### Fixed
+
+- Table cells close bold, italic, underline, inverse, strike, foreground and background ANSI styles at cell boundaries.
+- Transcript search accounts for wide/CJK widths and localizes its find label and hints.
+- Desktop notification, tmux and mux helper commands spawn hidden on Windows.
+
 ## [1.5.33] - 2026-12-17
 
 ### Added

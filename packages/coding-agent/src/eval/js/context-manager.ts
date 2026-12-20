@@ -18,7 +18,9 @@ import {
 	workerEnvFromParent,
 } from "../../subprocess/worker-client";
 import { registerOnBoard } from "../../daemon/client";
+import { BROWSER_OWNER_ENV, browserOwnerTag } from "../../exec/session-processes";
 import type { ToolSession } from "../../tools";
+import { owningSessionId } from "../../tools/session-id";
 import { ToolAbortError } from "../../tools/tool-errors";
 import { ToolError } from "../../tools/tool-errors";
 import { safeSend as safeSendIpc } from "../../utils/ipc";
@@ -77,8 +79,8 @@ export interface JsEvalWorkerHandle {
 /** Startup dependencies overridden by tests to exercise process-to-Worker recovery. */
 export interface JsEvalWorkerFactories {
 	/** `sessionId` is the agent session the subprocess is listed under on the daemon board. */
-	spawnProcess(sessionId?: string): JsEvalWorkerHandle;
-	spawnWorker(): JsEvalWorkerHandle;
+	spawnProcess(sessionId?: string, browserOwner?: string): JsEvalWorkerHandle;
+	spawnWorker(browserOwner?: string): JsEvalWorkerHandle;
 }
 
 interface PendingRun {
@@ -584,7 +586,9 @@ async function acquireSession(
 	const startup = (async (): Promise<JsSession> => {
 		// Attach the message listener before sending init. Both Bun Worker messages
 		// and subprocess IPC can arrive immediately after the evaluator loads.
-		const worker = spawnJsWorker(toolSession.getSessionId?.() ?? undefined);
+		const ownerSessionId = owningSessionId(toolSession) ?? snapshot.sessionId;
+		const browserOwner = browserOwnerTag(ownerSessionId);
+		const worker = spawnJsWorker(toolSession.getSessionId?.() ?? undefined, browserOwner);
 		const session: JsSession = {
 			sessionKey,
 			sessionId: snapshot.sessionId,
@@ -623,7 +627,7 @@ async function acquireSession(
 				logger.warn("JS eval subprocess init failed; retrying with a Bun Worker", {
 					error: error instanceof Error ? error.message : String(error),
 				});
-				session.worker = workerFactories.spawnWorker();
+				session.worker = workerFactories.spawnWorker(browserOwner);
 				session.state = "alive";
 			}
 		}
@@ -924,9 +928,9 @@ async function raceWithTimeout<T>(promise: Promise<T>, timeoutMs: number, reason
 	}
 }
 
-function spawnJsWorker(sessionId?: string): JsEvalWorkerHandle {
+function spawnJsWorker(sessionId?: string, browserOwner?: string): JsEvalWorkerHandle {
 	try {
-		return workerFactories.spawnProcess(sessionId);
+		return workerFactories.spawnProcess(sessionId, browserOwner);
 	} catch (error) {
 		// A worker thread remains isolated and can interrupt synchronous user code
 		// via terminate(), so it is the only safe recovery from subprocess spawn.
@@ -934,7 +938,7 @@ function spawnJsWorker(sessionId?: string): JsEvalWorkerHandle {
 			error: error instanceof Error ? error.message : String(error),
 		});
 	}
-	return workerFactories.spawnWorker();
+	return workerFactories.spawnWorker(browserOwner);
 }
 
 const SOURCE_WORKER_ENTRY = new URL("./worker-entry.ts", import.meta.url);
@@ -948,11 +952,11 @@ function bundledHostEntry(): string | null {
 	return fs.existsSync(fileURLToPath(SOURCE_WORKER_ENTRY)) ? null : fileURLToPath(import.meta.url);
 }
 
-function spawnBunWorker(): JsEvalWorkerHandle {
+function spawnBunWorker(browserOwner?: string): JsEvalWorkerHandle {
 	try {
 		const hostEntry = workerHostEntry() ?? bundledHostEntry();
 		// Both variants run model code under `jsKernelEnv`: the compiled binary's `bun` stub (kernel-env.ts).
-		const env = jsKernelEnv(workerEnvFromParent());
+		const env = jsKernelEnv(workerEnvFromParent(browserOwner ? { [BROWSER_OWNER_ENV]: browserOwner } : undefined));
 		const worker = hostEntry
 			? new Worker(hostEntry, { type: "module", argv: ["__zeta_worker_js_eval"], env })
 			: new Worker(SOURCE_WORKER_ENTRY.href, { type: "module", env });
@@ -969,10 +973,10 @@ function spawnBunWorker(): JsEvalWorkerHandle {
 	}
 }
 
-function spawnJsProcess(sessionId?: string): JsEvalWorkerHandle {
+function spawnJsProcess(sessionId?: string, browserOwner?: string): JsEvalWorkerHandle {
 	const spawned = createWorkerSubprocess<WorkerOutbound>({
 		spawnCommand: resolveWorkerSpawnCmd(JS_EVAL_PROCESS_ARG, { sameBuild: true }),
-		env: jsKernelEnv(workerEnvFromParent()),
+		env: jsKernelEnv(workerEnvFromParent(browserOwner ? { [BROWSER_OWNER_ENV]: browserOwner } : undefined)),
 		exitLabel: "JS eval worker",
 		detached: shouldDetachKernel(process.platform),
 		reportCleanExit: true,

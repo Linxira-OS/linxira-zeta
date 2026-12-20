@@ -134,7 +134,7 @@ export const designTool: CustomTool<typeof designSchema, DesignToolDetails> = {
 	label: "Design",
 	strict: false,
 	approval: "write",
-	loadMode: "essential",
+	loadMode: "discoverable",
 	description: prompt.render(designDescription),
 	parameters: designSchema,
 	async execute(_toolCallId, params, _onUpdate, ctx, signal) {

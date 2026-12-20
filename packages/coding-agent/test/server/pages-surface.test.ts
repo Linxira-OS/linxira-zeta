@@ -3,17 +3,39 @@
  * entry at `/pages/board/`, `/board` and the mounted bundle alias, and the
  * serve identity advertises it.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { PAGE_NAMES, pageUrlFromIdentity } from "../../src/cli/pages-cli";
 import { classifyRequest } from "../../src/server/zeta-server";
 import { registerServeInstanceUrls, serveIdentity } from "../../src/server/web-gateway/identity";
-import { resolvePagesSurfacePath } from "../../src/server/pages-web-app";
+import { resolvePagesDir, resolvePagesSurfacePath } from "../../src/server/pages-web-app";
+
+const previousPagesDir = process.env.ZETA_PAGES_DIR;
+const tempDirs: string[] = [];
+
+function pagesBundle(contents: string | undefined): string {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-pages-surface-"));
+	tempDirs.push(dir);
+	if (contents !== undefined) fs.writeFileSync(path.join(dir, "index.html"), contents, "utf8");
+	process.env.ZETA_PAGES_DIR = dir;
+	return dir;
+}
 
 function request(pathname: string): Request {
 	return new Request(`http://127.0.0.1:43143${pathname}`);
 }
 
-afterEach(() => registerServeInstanceUrls(null));
+afterEach(() => {
+	registerServeInstanceUrls(null);
+	if (previousPagesDir === undefined) delete process.env.ZETA_PAGES_DIR;
+	else process.env.ZETA_PAGES_DIR = previousPagesDir;
+});
+
+afterAll(() => {
+	for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true });
+});
 
 describe("resolvePagesSurfacePath", () => {
 	test("maps every board entry and alias to the board client route", () => {
@@ -52,14 +74,22 @@ describe("classifyRequest page entries", () => {
 });
 
 describe("serve identity and the pages command", () => {
-	test("advertises the home and board page URLs", () => {
+	test("advertises pages only when the bundle exists", () => {
 		registerServeInstanceUrls({
 			webUrl: "http://127.0.0.1:43143",
 			statsUrl: "http://127.0.0.1:43147",
 			gatewayUrl: "http://127.0.0.1:43143",
 		});
+		pagesBundle("<!doctype html><title>pages</title>");
+		expect(resolvePagesDir()).not.toBeNull();
 		expect(serveIdentity().pages?.home).toBe("http://127.0.0.1:43143/pages/home/");
 		expect(serveIdentity().pages?.board).toBe("http://127.0.0.1:43143/pages/board/");
+
+		pagesBundle(undefined);
+		expect(resolvePagesDir()).toBeNull();
+		const identity = serveIdentity();
+		expect(identity.webUrl).toBe("http://127.0.0.1:43143");
+		expect(identity.pages).toBeUndefined();
 	});
 
 	test("PAGE_NAMES carries board and the command resolves advertised and fallback URLs", () => {

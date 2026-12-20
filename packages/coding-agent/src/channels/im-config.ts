@@ -8,6 +8,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { channelCredentialFingerprint } from "@linxiraos/pi-channels";
 
 export type ChannelPlatform = "wechat" | "feishu" | "telegram" | "discord" | "qq";
 
@@ -424,6 +425,7 @@ export function validateChannelInstances(value: unknown, profiles: readonly ImAg
 	if (!Array.isArray(value)) throw new ImConfigError([{ path: "channels.instances", message: "expected an array" }]);
 	const ids = new Set<string>();
 	const profileIds = new Set(profiles.map(profile => profile.id));
+	const enabledFingerprints = new Map<string, string>();
 	const instances: ChannelInstanceConfig[] = [];
 	for (const [index, entry] of value.entries()) {
 		const p = `channels.instances[${index}]`;
@@ -452,6 +454,24 @@ export function validateChannelInstances(value: unknown, profiles: readonly ImAg
 				? allowRec.mode
 				: (issues.push({ path: `${p}.allow.mode`, message: 'expected "allowlist" or "all"' }), undefined);
 		const credentials = record(rec.credentials) ?? {};
+		// One external bot account may be polled by only one enabled instance.
+		// Disabled rows stay legal so an operator can stage a replacement, but
+		// two enabled rows with the same platform account would double-poll the
+		// platform and steal each other's updates.
+		if (rec.enabled === true && id && isPlatform(rec.platform)) {
+			const fingerprint = channelCredentialFingerprint({ platform: rec.platform, credentials });
+			if (fingerprint !== null) {
+				const existing = enabledFingerprints.get(fingerprint);
+				if (existing !== undefined) {
+					issues.push({
+						path: `${p}.credentials`,
+						message: `duplicate enabled credentials: same ${rec.platform} bot account as instance "${existing}"`,
+					});
+				} else {
+					enabledFingerprints.set(fingerprint, id);
+				}
+			}
+		}
 		const optionsRec = record(rec.options);
 		const options: NonNullable<ChannelInstanceConfig["options"]> = {};
 		if (optionsRec && record(optionsRec.peerTokens)) {

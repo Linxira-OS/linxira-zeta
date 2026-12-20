@@ -17,13 +17,18 @@ function socketFactory(sockets: FakeSocket[]) {
 	};
 }
 
-function ready(socket: FakeSocket, botId = "bot-1"): void {
+function ready(socket: FakeSocket, botId = "bot-1", privateChannels: unknown[] = []): void {
 	socket.receive({ op: 10, d: { heartbeat_interval: 45_000 } });
 	socket.receive({
 		op: 0,
 		t: "READY",
 		s: 1,
-		d: { session_id: "session-1", user: { id: botId }, resume_gateway_url: "wss://resume.example" },
+		d: {
+			session_id: "session-1",
+			user: { id: botId },
+			resume_gateway_url: "wss://resume.example",
+			private_channels: privateChannels,
+		},
 	});
 }
 
@@ -173,7 +178,7 @@ describe("DiscordChannel", () => {
 			customFetch: fetchImpl as unknown as typeof globalThis.fetch,
 		});
 		await channel.start();
-		ready(sockets[0]!);
+		ready(sockets[0]!, "bot-1", [{ id: "dm-channel", type: 1 }]);
 
 		sockets[0]!.receive({
 			op: 0,
@@ -186,7 +191,7 @@ describe("DiscordChannel", () => {
 				attachments: [{ filename: "pic.png", content_type: "image/png", url: "https://cdn.test/pic.png" }],
 			},
 		});
-		await tick(20);
+		for (let i = 0; i < 100 && seen.length === 0; i++) await tick(5);
 
 		expect(seen).toHaveLength(1);
 		expect(seen[0]!.chatType).toBe("dm");
@@ -440,7 +445,7 @@ describe("DiscordChannel", () => {
 			customFetch: restFetch(calls, {}),
 		});
 		await channel.start();
-		ready(sockets[0]!);
+		ready(sockets[0]!, "bot-1", [{ id: "dm-channel", type: 1 }]);
 
 		sockets[0]!.receive({
 			op: 0,
@@ -450,8 +455,7 @@ describe("DiscordChannel", () => {
 		await tick(10);
 
 		expect(seen[0]!.body).toBe("dm hi");
-		expect(calls).toHaveLength(1);
-		expect(calls[0]!.endsWith("/channels/dm-channel")).toBe(true);
+		expect(calls).toHaveLength(0);
 		await channel.stop();
 	});
 
@@ -662,7 +666,13 @@ describe("DiscordChannel", () => {
 		sockets[0]!.receive({
 			op: 0,
 			t: "MESSAGE_CREATE",
-			d: { id: "g1", channel_id: "gdm-1", content: "group hello", author: { id: "u2", username: "bob" } },
+			d: {
+				id: "g1",
+				channel_id: "gdm-1",
+				content: "<@bot-1> group hello",
+				author: { id: "u2", username: "bob" },
+				mentions: [{ id: "bot-1" }],
+			},
 		});
 		sockets[0]!.receive({
 			op: 0,
@@ -670,9 +680,9 @@ describe("DiscordChannel", () => {
 			d: {
 				id: "g2",
 				channel_id: "gdm-1",
-				content: "group hi",
+				content: "<@bot-1> group hi",
 				author: { id: "u3", username: "carol", global_name: "Carol G" },
-				mentions: [{ id: "u4", username: "dave" }],
+				mentions: [{ id: "bot-1" }, { id: "u4", username: "dave" }],
 			},
 		});
 		await tick(10);
@@ -688,7 +698,10 @@ describe("DiscordChannel", () => {
 		expect(seen[1]).toMatchObject({ chatType: "group", senderId: "u3", senderName: "Carol G" });
 		expect(seen[0]!.allowKeys).toEqual(["group:gdm-1"]);
 		expect(seen[1]!.allowKeys).toEqual(["group:gdm-1"]);
-		expect(seen[1]!.mentions).toEqual([{ id: "u4", name: "dave", type: "user" }]);
+		expect(seen[1]!.mentions).toEqual([
+			{ id: "bot-1", type: "user" },
+			{ id: "u4", name: "dave", type: "user" },
+		]);
 		expect(calls.filter(url => url.endsWith("/channels/gdm-1"))).toHaveLength(1);
 		await channel.stop();
 	});

@@ -1,8 +1,7 @@
 import type { Dirent } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { $which, logger } from "@linxiraos/pi-utils";
-import { $ } from "bun";
+import { $which, logger, runHiddenCommand } from "@linxiraos/pi-utils";
 
 /**
  * Upper bound on the identity probe. A live dashboard ingests on its main thread
@@ -155,12 +154,12 @@ async function findMacPortHolder(port: number): Promise<PortHolder | null> {
 	if (!lsof) return null;
 
 	const selector = `-iTCP:${port}`;
-	const result = await $`${lsof} -nP ${selector} -sTCP:LISTEN -Fpc`.quiet().nothrow();
+	const result = await runHiddenCommand([lsof, "-nP", selector, "-sTCP:LISTEN", "-Fpc"]);
 	if (result.exitCode !== 0) return null;
 
 	let pid: number | null = null;
 	let image = "unknown";
-	for (const line of result.text().split("\n")) {
+	for (const line of result.stdout.split("\n")) {
 		if (line.startsWith("p")) {
 			const parsed = Number.parseInt(line.slice(1), 10);
 			pid = Number.isSafeInteger(parsed) ? parsed : null;
@@ -173,19 +172,19 @@ async function findMacPortHolder(port: number): Promise<PortHolder | null> {
 
 	const ps = $which("ps");
 	if (!ps) return { pid, image, commandLine: "" };
-	const processInfo = await $`${ps} -ww -p ${pid} -o command=`.quiet().nothrow();
-	return { pid, image, commandLine: processInfo.exitCode === 0 ? processInfo.text().trim() : "" };
+	const processInfo = await runHiddenCommand([ps, "-ww", "-p", String(pid), "-o", "command="]);
+	return { pid, image, commandLine: processInfo.exitCode === 0 ? processInfo.stdout.trim() : "" };
 }
 
 async function findWindowsPortHolder(port: number): Promise<PortHolder | null> {
 	const netstat = $which("netstat");
 	if (!netstat) return null;
 
-	const result = await $`${netstat} -ano -p TCP`.quiet().nothrow();
+	const result = await runHiddenCommand([netstat, "-ano", "-p", "TCP"]);
 	if (result.exitCode !== 0) return null;
 
 	let pid: number | null = null;
-	for (const line of result.text().split("\n")) {
+	for (const line of result.stdout.split("\n")) {
 		const fields = line.trim().split(/\s+/);
 		if (fields[0]?.toUpperCase() !== "TCP" || fields[3]?.toUpperCase() !== "LISTENING") continue;
 		const localAddress = fields[1];
@@ -204,9 +203,9 @@ async function findWindowsPortHolder(port: number): Promise<PortHolder | null> {
 	const tasklist = $which("tasklist");
 	if (tasklist) {
 		const filter = `PID eq ${pid}`;
-		const task = await $`${tasklist} /FI ${filter} /FO CSV /NH`.quiet().nothrow();
+		const task = await runHiddenCommand([tasklist, "/FI", filter, "/FO", "CSV", "/NH"]);
 		if (task.exitCode === 0) {
-			const imageMatch = /^"((?:[^"]|"")*)"/.exec(task.text().trim());
+			const imageMatch = /^"((?:[^"]|"")*)"/.exec(task.stdout.trim());
 			image = imageMatch?.[1]?.replaceAll('""', '"') || "unknown";
 		}
 	}
@@ -214,8 +213,8 @@ async function findWindowsPortHolder(port: number): Promise<PortHolder | null> {
 	const powershell = $which("powershell") ?? $which("pwsh");
 	if (!powershell) return { pid, image, commandLine: "" };
 	const command = `(Get-CimInstance Win32_Process -Filter "ProcessId = ${pid}").CommandLine`;
-	const processInfo = await $`${powershell} -NoProfile -NonInteractive -Command ${command}`.quiet().nothrow();
-	return { pid, image, commandLine: processInfo.exitCode === 0 ? processInfo.text().trim() : "" };
+	const processInfo = await runHiddenCommand([powershell, "-NoProfile", "-NonInteractive", "-Command", command]);
+	return { pid, image, commandLine: processInfo.exitCode === 0 ? processInfo.stdout.trim() : "" };
 }
 
 async function findPortHolder(port: number): Promise<PortHolder | null> {

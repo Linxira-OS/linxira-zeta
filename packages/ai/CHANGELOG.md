@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Antigravity CLI transport/OAuth and macOS Perplexity credential helpers spawn hidden on Windows so they never flash a console window.
+
 ## [1.5.33] - 2026-12-17
 
 ### Added

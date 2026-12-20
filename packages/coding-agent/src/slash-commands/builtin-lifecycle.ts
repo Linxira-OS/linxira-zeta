@@ -6,7 +6,7 @@ import { CompactionCancelledError } from "@linxiraos/pi-agent-core/compaction";
 import { errorMessage, logger, prompt, setProjectDir } from "@linxiraos/pi-utils";
 import relayRequestTemplate from "../prompts/relay-request.md" with { type: "text" };
 import { type CwdRescopeOptions, rescopeSessionToCwd } from "../session/cwd-rescope";
-import { memoryStatsUnavailableMessage, resolveMemoryBackend } from "../memory-backend";
+import { memoryStatsUnavailableMessage, promoteMemoryToPersona, resolveMemoryBackend } from "../memory-backend";
 import { continuesConversation } from "../modes/utils/conversation-position";
 import type { FreshSessionResult } from "../session/agent-session";
 import { COMPACT_MODES, findCompactMode, type ParsedCompactArgs, parseCompactArgs } from "../session/compact-modes";
@@ -629,6 +629,7 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 			{ name: "diagnose", description: "Run memory backend diagnostics" },
 			{ name: "queue", description: "Show pending memory deltas awaiting consolidation" },
 			{ name: "sync", description: "Run memory consolidation now" },
+			{ name: "promote", description: "Explicitly promote one reviewed fact into the persona scope" },
 			{ name: "clear", description: "Clear persisted memory data and artifacts" },
 			{ name: "reset", description: "Alias for clear" },
 			{ name: "enqueue", description: "Enqueue memory consolidation maintenance" },
@@ -693,13 +694,39 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 					await runtime.output(payload ?? memoryStatsUnavailableMessage(backend.id, verb));
 					return commandConsumed();
 				}
+				case "promote": {
+					const fact = command.args
+						.trim()
+						.replace(/^promote(?:\s+|$)/i, "")
+						.trim();
+					if (!fact) {
+						return usage("/memory promote <fact to promote into the persona scope>", runtime);
+					}
+					const result = await promoteMemoryToPersona({
+						agentDir: runtime.settings.getAgentDir(),
+						cwd: runtime.cwd,
+						settings: runtime.settings,
+						session: runtime.session,
+						input: { fact, reviewed: true, reviewer: "user", note: "explicit /memory promote" },
+					});
+					if (!result.promoted) {
+						await runtime.output(`Memory promotion rejected: ${result.reason ?? "not stored"}`);
+						return commandConsumed();
+					}
+					await runtime.session.refreshBaseSystemPrompt();
+					await runtime.output("Memory promoted to the persona scope.");
+					return commandConsumed();
+				}
 				case "mm":
 					return usage(
 						"Mental-model maintenance via /memory mm is unsupported in ACP mode; use the hindsight HTTP API directly.",
 						runtime,
 					);
 				default:
-					return usage("Usage: /memory <view|stats|diagnose|clear|reset|enqueue|rebuild|queue|sync>", runtime);
+					return usage(
+						"Usage: /memory <view|stats|diagnose|clear|reset|enqueue|rebuild|queue|sync|promote>",
+						runtime,
+					);
 			}
 		},
 		handleTui: async (command, runtime) => {

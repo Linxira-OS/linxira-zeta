@@ -2,6 +2,11 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { getAgentDir, isEnoent, withLoopPhase } from "@linxiraos/pi-utils";
 import { getMemoryRoot } from "../memories";
+import {
+	memoryScopeStorageKey,
+	sessionMemoryScopeBinding,
+	type MemoryScopeSessionLike,
+} from "../memory-backend/scopes";
 import { getMnemopiSessionState, type MnemopiScopedMemoryHit, type MnemopiSessionStateApi } from "../mnemopi/state";
 import memoryDoc from "../prompts/internal-urls/memory.md" with { type: "text" };
 import { AgentRegistry } from "../registry/agent-registry";
@@ -50,7 +55,8 @@ function memoryRootsFromRegistry(): string[] {
 	for (const ref of AgentRegistry.global().list()) {
 		const sm = ref.session?.sessionManager;
 		if (!sm) continue;
-		const root = getMemoryRoot(agentDir, sm.getCwd(), sm.getMemoryNamespace?.());
+		const binding = sessionMemoryScopeBinding({ sessionManager: sm } as MemoryScopeSessionLike);
+		const root = getMemoryRoot(agentDir, sm.getCwd(), memoryScopeStorageKey(binding, binding.write));
 		if (root && !roots.includes(root)) roots.push(root);
 	}
 	return roots;
@@ -64,7 +70,12 @@ function memoryRootsFromRegistry(): string[] {
  */
 function memoryRootsForContext(context: ResolveContext | undefined, caller: AgentSessionHandle | undefined): string[] {
 	const cwd = context?.cwd ?? caller?.sessionManager.getCwd();
-	if (cwd) return [getMemoryRoot(getAgentDir(), cwd, caller?.sessionManager?.getMemoryNamespace?.())];
+	if (cwd) {
+		const binding = sessionMemoryScopeBinding(
+			caller?.sessionManager ? ({ sessionManager: caller.sessionManager } as MemoryScopeSessionLike) : undefined,
+		);
+		return [getMemoryRoot(getAgentDir(), cwd, memoryScopeStorageKey(binding, binding.write))];
+	}
 	return memoryRootsFromRegistry();
 }
 

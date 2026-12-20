@@ -11,6 +11,7 @@
  */
 
 import { VERSION } from "@linxiraos/pi-utils";
+import { resolvePagesDir } from "../pages-web-app";
 
 /** Value of `app` — a non-Zeta server on the port must not be mistaken for ours. */
 export const SERVE_IDENTITY_APP = "zeta";
@@ -60,6 +61,10 @@ export function serveIdentity(): ServeIdentity {
 	// start time rather than "now", so a probe never reads a fresh boot.
 	const startedAt = registeredStartedAt ?? new Date(Date.now() - process.uptime() * 1000).toISOString();
 	const pageBase = instanceUrls ? instanceUrls.webUrl.replace(/\/+$/, "") : undefined;
+	// Only advertise `/pages/*` when the scoped bundle is actually servable; an
+	// identity that promises pages the host cannot answer sends clients to a
+	// placeholder instead of letting them know the surface is absent.
+	const pagesAvailable = pageBase !== undefined && resolvePagesDir() !== null;
 	return {
 		app: SERVE_IDENTITY_APP,
 		version: VERSION,
@@ -68,7 +73,7 @@ export function serveIdentity(): ServeIdentity {
 		...(instanceUrls
 			? { webUrl: instanceUrls.webUrl, statsUrl: instanceUrls.statsUrl, gatewayUrl: instanceUrls.gatewayUrl }
 			: {}),
-		...(pageBase
+		...(pagesAvailable
 			? {
 					pages: {
 						home: `${pageBase}/pages/home/`,

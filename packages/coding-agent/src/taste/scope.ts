@@ -16,6 +16,12 @@
  * reserved domains later only touches this file.
  */
 import { projectBankSegment } from "../mnemopi/config";
+import {
+	memoryScopeStorageKey,
+	memoryScopeStorageKeys,
+	resolveWriteScope,
+	type MemoryScopeBinding,
+} from "../memory-backend/scopes";
 
 import { cfgTasteScoping } from "./settings";
 import type { Settings } from "../config/settings";
@@ -58,6 +64,8 @@ export interface TasteScopeContext {
 	botId?: string;
 	/** Reserved: super-agent room id. */
 	roomId?: string;
+	/** Resolved dual-scope read set and explicit write target (ADR-0114). */
+	memoryScopes?: MemoryScopeBinding;
 }
 
 /**
@@ -77,10 +85,24 @@ export interface TasteScopeContext {
 export function resolveTasteScopes(ctx: TasteScopeContext, settings: Settings): TasteScopeKey[] {
 	const scopes: TasteScopeKey[] = [];
 	const bank = projectBankSegment(ctx.cwd);
-	// `namespace` is already per-binding; encode it to a slug-safe segment so a
-	// colon or slash cannot collapse two identities into one directory.
-	const identity = ctx.namespace?.trim() ? encodeTasteSegment(ctx.namespace.trim()) : ctx.agentId;
-	if (identity) scopes.push({ domain: "agents", segments: [bank, identity] });
+	const binding = ctx.memoryScopes;
+	if (binding?.scoped) {
+		// Ordered read set: persona then current conversation (never another chat
+		// or a private DM from a group). Each scope becomes its own agents store.
+		for (const key of memoryScopeStorageKeys(binding, binding.read)) {
+			if (key === undefined) continue;
+			const segment = encodeTasteSegment(key);
+			if (scopes.some(scope => scope.domain === "agents" && scope.segments[1] === segment)) continue;
+			scopes.push({ domain: "agents", segments: [bank, segment] });
+		}
+	} else {
+		// Legacy single namespace wins over agentId; encode it to a slug-safe
+		// segment so a colon or slash cannot collapse two identities into one
+		// directory.
+		const raw = binding?.legacyNamespace?.trim() || ctx.namespace?.trim();
+		const identity = raw ? encodeTasteSegment(raw) : ctx.agentId;
+		if (identity) scopes.push({ domain: "agents", segments: [bank, identity] });
+	}
 	switch (cfgTasteScoping.get(settings)) {
 		case "global":
 			scopes.push({ domain: "global", segments: [] });
@@ -97,4 +119,16 @@ export function resolveTasteScopes(ctx: TasteScopeContext, settings: Settings): 
 	// super-agent runtime exists: a scope nobody writes is a directory nobody
 	// should create.
 	return scopes;
+}
+
+/** Where ordinary taste writes go: the conversation scope (never persona). */
+export function resolveTasteWriteScope(ctx: TasteScopeContext, settings: Settings): TasteScopeKey {
+	const binding = ctx.memoryScopes;
+	if (binding?.scoped) {
+		const key = memoryScopeStorageKey(binding, resolveWriteScope(binding));
+		if (key !== undefined) {
+			return { domain: "agents", segments: [projectBankSegment(ctx.cwd), encodeTasteSegment(key)] };
+		}
+	}
+	return resolveTasteScopes(ctx, settings)[0] ?? { domain: "global", segments: [] };
 }

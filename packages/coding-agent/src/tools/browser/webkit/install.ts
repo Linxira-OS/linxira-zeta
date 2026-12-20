@@ -24,6 +24,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { executeShell } from "@linxiraos/pi-natives";
+import { resolveShellLayout } from "../../../exec/execution-layout";
 import {
 	compareVersions,
 	getWebKitHostPath,
@@ -144,7 +145,11 @@ async function processesRunningFrom(engineDir: string): Promise<string[]> {
 	const pattern = `^"?${engineDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[\\\\/]`.replaceAll("'", "'\\''");
 	let output = "";
 	const result = await executeShell(
-		{ command: `pgrep -f${process.platform === "win32" ? "i" : ""} '${pattern}'`, timeoutMs: 10_000 },
+		{
+			command: `pgrep -f${process.platform === "win32" ? "i" : ""} '${pattern}'`,
+			timeoutMs: 10_000,
+			layout: resolveShellLayout(),
+		},
 		(error, chunk) => {
 			if (!error) output += chunk;
 		},

@@ -836,6 +836,8 @@ export class MCPTool implements CustomTool<TSchema, MCPToolDetails> {
 	readonly mcpServerName: string;
 	/** Server-declared read-only behavior for prewalk; approval stays conservative. */
 	readonly mcpReadOnlyHint: boolean | undefined;
+	/** Admission policy of the owning server: `"on-demand"` tools require per-tool admission. */
+	readonly mcpToolExposure: "all" | "on-demand";
 	readonly approval = "write" as const;
 	/** Render completed MCP calls with the result header replacing the pending call header. */
 	readonly mergeCallAndResult = true;
@@ -872,6 +874,7 @@ export class MCPTool implements CustomTool<TSchema, MCPToolDetails> {
 		this.mcpToolName = tool.name;
 		this.mcpServerName = connection.name;
 		this.mcpReadOnlyHint = tool.annotations?.readOnlyHint;
+		this.mcpToolExposure = connection.config.toolExposure ?? "all";
 	}
 
 	async execute(
@@ -976,6 +979,7 @@ export class DeferredMCPTool {
 	readonly parameters: TSchema;
 	readonly mcpToolName: string;
 	readonly mcpServerName: string;
+	readonly mcpToolExposure: "all" | "on-demand";
 	readonly approval = "write" as const;
 	readonly strict = false as const;
 
@@ -983,6 +987,7 @@ export class DeferredMCPTool {
 		serverName: string,
 		private readonly tool: MCPToolDefinition,
 		private readonly getConnection: () => Promise<MCPServerConnection>,
+		exposure: "all" | "on-demand" = "all",
 	) {
 		this.name = createMCPToolName(serverName, tool.name);
 		this.label = `${serverName}/${tool.name}`;
@@ -990,6 +995,7 @@ export class DeferredMCPTool {
 		this.parameters = normalizeSchemaForMCP(tool.inputSchema) as TSchema;
 		this.mcpToolName = tool.name;
 		this.mcpServerName = serverName;
+		this.mcpToolExposure = exposure;
 	}
 
 	async execute(...args: Parameters<MCPTool["execute"]>): ReturnType<MCPTool["execute"]> {

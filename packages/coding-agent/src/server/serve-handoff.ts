@@ -19,9 +19,9 @@
  * Session files live on disk under the generic session store and are never
  * touched here, so both the success and rollback paths keep them.
  */
-import { spawn } from "node:child_process";
 import { appendBackendAudit, type BackendAuditEntry } from "../backend/audit";
 import { withoutUpstreamPreloads } from "../backend/child-env";
+import { spawnHostedProcess } from "../backend/hosted-spawn";
 import { terminateProcessTree } from "../backend/own-host";
 import { isPidAlive, probeServeIdentity } from "./serve-registry";
 import type { ServeHandoffRequest } from "./serve-control";
@@ -62,11 +62,10 @@ function spawnReplacement(input: { command: string[]; cwd: string; env: NodeJS.P
 	pid: number;
 	kill(): void;
 } {
-	const child = spawn(input.command[0]!, input.command.slice(1), {
+	const child = spawnHostedProcess({
+		command: input.command,
 		cwd: input.cwd,
 		env: input.env,
-		stdio: "ignore",
-		windowsHide: true,
 	});
 	child.unref();
 	return { pid: child.pid ?? 0, kill: () => terminateProcessTree(child.pid ?? 0, "SIGKILL") };

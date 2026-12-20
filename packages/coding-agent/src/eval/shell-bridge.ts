@@ -25,6 +25,7 @@ import { InternalUrlFilesystem } from "../internal-urls/url-filesystem";
 import { ovnfsCommand } from "../task/settings";
 import type { ToolSession } from "../tools";
 import { owningSessionId } from "../tools/session-id";
+import { BROWSER_OWNER_ENV, browserOwnerTag } from "../exec/session-processes";
 import { sessionShellSpeech } from "../tts/shell-speech";
 import type { JsStatusEvent } from "./js/shared/types";
 
@@ -118,13 +119,18 @@ export async function runEvalShell(args: unknown, options: EvalShellBridgeOption
 				})();
 	const result = await executeBash(command, {
 		cwd: session.cwd,
-		env: sessionShellEnv({ id: owningSessionId(session), file: session.getSessionFile() }),
+		env: {
+			...sessionShellEnv({ id: owningSessionId(session), file: session.getSessionFile() }),
+			[BROWSER_OWNER_ENV]: browserOwnerTag(owningSessionId(session) ?? ""),
+		},
 		// 0 disables the executor deadline: the cell's own deadline governs.
 		timeout: timeout === undefined ? 0 : timeout * 1000,
 		signal,
 		sessionKey: `eval:${sessionId ?? ""}`,
 		isSessionCurrent: () => (session.getSessionId?.() ?? undefined) === sessionId,
 		minimize: false,
+		executionHost: session.executionHost,
+		consoleMode: session.consoleMode,
 		gitGuard: cfgBashGitGuard.get(session.settings),
 		ovnfs: ovnfsCommand(session.settings),
 		// Builtins read internal URLs (`cat local://x`, `local://3.log`) like the bash tool's; read tier,

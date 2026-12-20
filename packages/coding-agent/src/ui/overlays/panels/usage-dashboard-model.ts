@@ -10,6 +10,7 @@ import { resolveUsedFraction, type UsageLimit, type UsageReport } from "@linxira
 import { signal, untrack } from "@linxiraos/pi-tui";
 import { replaceTabs } from "@linxiraos/pi-tui/text/width";
 import { formatDuration, sanitizeText } from "@linxiraos/pi-utils";
+import { formatMessage, M } from "../../../i18n";
 import type { UnavailableUsageAccount } from "../../../modes/view-model/overlays/usage-dashboard";
 import { formatProviderName } from "../../../modes/view-model/chrome/format";
 import { formatRemainingOnlyTotal, isUsedOnlyAbsoluteAmount } from "../../../slash-commands/helpers/usage-amounts";
@@ -105,8 +106,8 @@ export function pressureTone(status: LimitStatus): "error" | "warning" | undefin
 /** A bar-less bucket's text: its amount, else exhausted/no data. */
 export function amountText(amount: string | undefined, status: LimitStatus, capitalized: boolean): string {
 	if (amount !== undefined) return amount;
-	if (status === "exhausted") return capitalized ? "Exhausted" : "exhausted";
-	return capitalized ? "No data" : "no data";
+	if (status === "exhausted") return capitalized ? M.udStatusExhausted : M.udStatusExhaustedLower;
+	return capitalized ? M.udStatusNoData : M.udNoData;
 }
 
 function windowTag(window: NonNullable<UsageLimit["window"]>): string {
@@ -127,8 +128,9 @@ export function absoluteAmount(limits: readonly UsageLimit[]): string | undefine
 		const unit = first.amount.unit;
 		if (!limits.every(limit => limit.amount.unit === unit)) return undefined;
 		const used = Math.max(0, ...limits.map(limit => limit.amount.used ?? 0));
-		if (unit === "usd") return `$${used.toFixed(2)} used`;
-		return `${new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(used)} ${unit} used`;
+		if (unit === "usd") return formatMessage(M.udAmountUsedFmt, `$${used.toFixed(2)}`);
+		const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(used);
+		return formatMessage(M.udAmountUsedFmt, `${compact} ${unit}`);
 	}
 	return formatRemainingOnlyTotal(limits);
 }
@@ -141,7 +143,7 @@ export function bucketKey(label: string, limit: UsageLimit): string {
 function accountIdentity(report: UsageReport, index: number): string {
 	const metadata = report.metadata;
 	const pick = (value: unknown) => (typeof value === "string" && value ? value : undefined);
-	return pick(metadata?.email) ?? pick(metadata?.accountId) ?? `account ${index + 1}`;
+	return pick(metadata?.email) ?? pick(metadata?.accountId) ?? formatMessage(M.udAccountFmt, index + 1);
 }
 
 function resetCreditsOf(reports: readonly UsageReport[], nowMs: number): ResetCredits | undefined {
@@ -392,7 +394,7 @@ export const COMPACT_COUNT = new Intl.NumberFormat("en-US", { notation: "compact
 export function activityTotals(calendar: Calendar): string {
 	const cost =
 		calendar.totalCost >= 1 ? `$${WHOLE_DOLLARS.format(calendar.totalCost)}` : `$${calendar.totalCost.toFixed(2)}`;
-	return `${cost} · ${COMPACT_COUNT.format(calendar.totalRequests)} requests`;
+	return formatMessage(M.udActivityTotalsFmt, cost, COMPACT_COUNT.format(calendar.totalRequests));
 }
 
 /** `$1,234`, `$84.20`, `$0`: cents below $100. */
@@ -402,7 +404,10 @@ export function formatCost(cost: number): string {
 }
 
 export function requestsText(requests: number): string {
-	return `${COMPACT_COUNT.format(requests)} request${requests === 1 ? "" : "s"}`;
+	return formatMessage(
+		requests === 1 ? M.udRequestCountOneFmt : M.udRequestCountManyFmt,
+		COMPACT_COUNT.format(requests),
+	);
 }
 
 /** An activity error on one line: no controls, tabs or runs of space, home as `~`, no trailing dots. */
@@ -420,8 +425,8 @@ export function resetLabel(nowMs: number, resetMs: number): { text: string; titl
 	const at = new Date(nowMs + resetMs);
 	const clock = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
 	return {
-		text: `resets in ${formatDuration(resetMs)}`,
-		title: `Resets ${shortDate(at)} ${at.getFullYear()}, ${clock}`,
+		text: formatMessage(M.udResetsInFmt, formatDuration(resetMs)),
+		title: formatMessage(M.udResetsTitleFmt, shortDate(at), at.getFullYear(), clock),
 	};
 }
 
@@ -512,7 +517,7 @@ export class UsageDashboardModel {
 	/** `not synced (busy)`: the shown history predates a failed sync. */
 	staleNote(): string {
 		const detail = activityErrorDetail(this.syncError ?? "");
-		return detail ? `not synced (${detail})` : "not synced";
+		return detail ? formatMessage(M.udNotSyncedFmt, detail) : M.udNotSynced;
 	}
 
 	/** Newest report time (0 without reports). */

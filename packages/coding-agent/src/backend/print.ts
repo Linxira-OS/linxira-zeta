@@ -2,18 +2,27 @@
  * `--backend` print runner: send prompts to a running `zetacode serve`
  * session and print its reply, instead of owning an AgentSession in-process.
  *
- * This is the explicit opt-in the CLI documents; plain `-p` keeps the local
- * path. The prompt/answer protocol is the same gateway RPC the web UI uses.
+ * The launch path selects backend transport for print/json when an explicit
+ * backend/attach flag is given, or implicitly when `backend.enabled` is on and
+ * a reachable backend answers; otherwise print stays local. The prompt/answer
+ * protocol is the same gateway RPC the web UI uses.
  */
 
 import type { ImageContent } from "@linxiraos/pi-ai";
 import { isRecord } from "@linxiraos/pi-utils";
 import { BackendClient } from "./client";
-import { BackendAttachError, resolveBackendTarget, type BackendAttachIntent } from "./attach-intent";
+import {
+	BackendAttachError,
+	resolveBackendTarget,
+	type BackendAttachIntent,
+	type ResolvedBackendTarget,
+} from "./attach-intent";
 import { workspaceBranch } from "../session/workspace-branch";
 
 export interface BackendPrintOptions {
 	intent: BackendAttachIntent;
+	/** Already-resolved transport target (launch path resolves once before calling). */
+	target?: ResolvedBackendTarget;
 	cwd: string;
 	messages: string[];
 	images?: ImageContent[];
@@ -46,19 +55,21 @@ export function assistantMessageText(message: unknown, includeThinking = false):
  * or the command failed).
  */
 export async function runBackendPrintMode(options: BackendPrintOptions): Promise<number> {
-	let target;
-	try {
-		target = await resolveBackendTarget(options.intent, {
-			env: options.env,
-			fetchImpl: options.fetchImpl,
-			timeoutMs: options.timeoutMs,
-			registryFile: options.registryFile,
-			cwd: options.cwd,
-		});
-	} catch (error) {
-		if (!(error instanceof BackendAttachError)) throw error;
-		process.stderr.write(`Error: ${error.message}\n`);
-		return 1;
+	let target: ResolvedBackendTarget | undefined = options.target;
+	if (!target) {
+		try {
+			target = await resolveBackendTarget(options.intent, {
+				env: options.env,
+				fetchImpl: options.fetchImpl,
+				timeoutMs: options.timeoutMs,
+				registryFile: options.registryFile,
+				cwd: options.cwd,
+			});
+		} catch (error) {
+			if (!(error instanceof BackendAttachError)) throw error;
+			process.stderr.write(`Error: ${error.message}\n`);
+			return 1;
+		}
 	}
 	if (!target) {
 		process.stderr.write(

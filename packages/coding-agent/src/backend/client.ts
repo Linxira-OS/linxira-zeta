@@ -26,6 +26,7 @@ import {
 } from "../server/serve-registry";
 import type { ServeIdentity } from "../server/web-gateway/identity";
 import type { UsageStatistics } from "../session/session-entries";
+import { DEV_PLUGINS_CAPABILITY, SESSION_CAPABILITIES_HEADER } from "../session/session-client";
 
 /** Standalone web-gateway port used when no env override is set. */
 export const DEFAULT_BACKEND_PORT = ZETA_GATEWAY_PORT;
@@ -67,6 +68,11 @@ export interface BackendSessionInfo {
 	tag?: string;
 	/** True when another local process (standalone zeta) holds this session's lease. */
 	ownedExternally?: boolean;
+	/**
+	 * True for a header-only/0-turn stub with no title or first prompt.
+	 * Auto-selection and pickers skip these; an explicit session id still works.
+	 */
+	empty?: boolean;
 }
 
 export interface BackendSessionList {
@@ -201,6 +207,22 @@ export function normalizeCwdForCompare(cwd: string): string {
 }
 
 /**
+ * Shared empty-session predicate for backend listings. The gateway computes
+ * `empty` with the runtime `isEmptySession` predicate (header-only stubs with
+ * no title or first prompt); older hosts that omit the flag fall back to the
+ * same observable shape without dropping rows that merely lack counters.
+ */
+export function isEmptyBackendSession(
+	session: Pick<BackendSessionInfo, "empty" | "name" | "firstMessage" | "messageCount">,
+): boolean {
+	if (session.empty !== undefined) return session.empty;
+	if (session.messageCount !== 0) return false;
+	if (session.name?.trim()) return false;
+	const first = session.firstMessage?.trim();
+	return first === undefined || first === "" || first === "(no messages)";
+}
+
+/**
  * Most recently modified session bound to `cwd`, or undefined. Sessions for
  * every repository are considered; only the exact cwd matches (the same rule
  * `zeta serve` uses for project grouping).
@@ -220,7 +242,11 @@ export function pickMostRecentSessionForCwd(
 			normalizeCwdForCompare(session.cwd) === target &&
 			!session.tag &&
 			// A standalone zeta process owns this session; attaching would split it.
-			!session.ownedExternally,
+			!session.ownedExternally &&
+			// A freshly created/header-only stub must never become the auto-attach
+			// target (or the backend bootstrap would attach to an empty ghost); an
+			// empty-only folder therefore falls through to "create a new session".
+			!isEmptyBackendSession(session),
 	);
 	const newest = (list: readonly BackendSessionInfo[]): BackendSessionInfo | undefined =>
 		list.reduce<BackendSessionInfo | undefined>((best, session) => {
@@ -261,16 +287,27 @@ export class BackendHttpError extends Error {
 	}
 }
 
+/** Per-client capabilities requested on the gateway session it creates or revives. */
+export interface BackendClientOptions {
+	/** Ask the host to expose the session-local plugin dev lifecycle (TUI/ACP). */
+	readonly enableDevPlugins?: boolean;
+}
+
 /** Typed HTTP/SSE client over one gateway origin. */
 export class BackendClient {
 	/** Trailing slashes are stripped so every path concatenation is safe. */
 	readonly baseUrl: string;
+	readonly #capabilityHeaders: Readonly<Record<string, string>>;
 
 	constructor(
 		baseUrl: string,
 		private readonly fetchImpl: typeof fetch = fetch,
+		options: BackendClientOptions = {},
 	) {
 		this.baseUrl = baseUrl.replace(/\/+$/, "");
+		this.#capabilityHeaders = options.enableDevPlugins
+			? { [SESSION_CAPABILITIES_HEADER]: DEV_PLUGINS_CAPABILITY }
+			: {};
 	}
 
 	private async request(pathname: string, init?: RequestInit): Promise<Response> {
@@ -279,6 +316,7 @@ export class BackendClient {
 			headers: {
 				accept: "application/json",
 				...(init?.body ? { "content-type": "application/json" } : {}),
+				...this.#capabilityHeaders,
 				...init?.headers,
 			},
 		});
@@ -503,7 +541,7 @@ export class BackendClient {
 		const response = await this.fetchImpl(
 			`${this.baseUrl}/api/agent/${encodeURIComponent(sessionId)}/events${query}`,
 			{
-				headers: { accept: "text/event-stream" },
+				headers: { accept: "text/event-stream", ...this.#capabilityHeaders },
 				signal: options.signal,
 			},
 		);

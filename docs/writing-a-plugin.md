@@ -46,9 +46,10 @@ my-plugin/
 }
 ```
 
-Declare `zeta` (or the upstream spellings `zetacode` / `pi`, which are still read).
-Relative paths are resolved from the plugin root. A plugin without `zeta` is not
-a plugin package — it will be listed only if it is an extension package.
+Declare `zeta` (the legacy `zetacode` spelling and the upstream `pi` key are
+still read, in that precedence order: `zeta` > `zetacode` > `pi`). Relative paths
+are resolved from the plugin root. A plugin without any of those keys is not a
+plugin package — it will be listed only if it is an extension package.
 
 ## 2. Behaviour: a tool and a command
 
@@ -159,8 +160,9 @@ the manifest entry, not every HTML file in the package:
 }
 ```
 
-- host page: `/plugins/view/<plugin-id>/<entry>` (pages host route; `<entry>` is the
-  package-relative HTML path, URL-encoded per segment)
+- host page: `/plugins/view/<plugin-id>/<entry>` (gateway compatibility route; `<entry>` is the
+  package-relative HTML path, URL-encoded per segment; it serves the same
+  allowlisted package file and relative asset references resolve under it)
 - the file itself: `/api/plugin-assets/<plugin-id>/pages/tasks.html?cwd=<project>`
 
 `plugin.json#id` is the catalogue id used by both URLs; without it the package

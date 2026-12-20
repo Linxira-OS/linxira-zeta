@@ -107,6 +107,7 @@ export interface StatusLineSession {
 	sessionManager: {
 		getSessionName(): string | undefined;
 		getSessionId(): string;
+		getCwd?(): string;
 		/**
 		 * The active leaf's place in the session tree; undefined at the tip of a
 		 * session without forks. Returns the same object while it is unchanged.

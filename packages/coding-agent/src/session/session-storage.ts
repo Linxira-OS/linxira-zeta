@@ -18,7 +18,14 @@ import { isPidAlive } from "@linxiraos/pi-utils/pid";
 import { Snowflake } from "@linxiraos/pi-utils/snowflake";
 import { toError } from "@linxiraos/pi-utils/type-guards";
 import { readSessionHeaderIdSync } from "./session-header-id";
-import { overlayTitleSlotContent, type SessionTitleUpdate, serializeTitleSlot } from "./session-title-slot";
+import { SESSION_TITLE_SLOT_BYTES } from "./session-entries";
+import {
+	overlayTitleSlotContent,
+	parseTitleSlotLine,
+	type SessionTitleUpdate,
+	serializeTitleSlot,
+	titleUpdateFromSlot,
+} from "./session-title-slot";
 import { purgeDeletedSessionRows } from "./session-db-purge";
 
 /** Shared base flags for the held transcript descriptor; callers add `O_APPEND` or `O_TRUNC`. */
@@ -55,6 +62,40 @@ export function sessionPublishTarget(fpath: string): string {
 		// Not there, or not readable: the publish's own checks report that.
 	}
 	return fpath;
+}
+
+/**
+ * The raw fixed-width title slot line at the head of `filePath`, or undefined
+ * when the file is absent/short/legacy (no slot). Read-only and tolerant: a
+ * publish must not fail because a concurrent reader/title update removed the
+ * file; ENOENT returns undefined, other errors propagate.
+ */
+function readTitleSlotBytes(filePath: string): Buffer | undefined {
+	let fd: number;
+	try {
+		fd = fs.openSync(filePath, "r");
+	} catch (err) {
+		if (isEnoent(err)) return undefined;
+		throw err;
+	}
+	try {
+		const buf = Buffer.allocUnsafe(SESSION_TITLE_SLOT_BYTES);
+		const bytesRead = fs.readSync(fd, buf, 0, SESSION_TITLE_SLOT_BYTES, 0);
+		if (bytesRead < SESSION_TITLE_SLOT_BYTES) return undefined;
+		return Buffer.from(buf.subarray(0, bytesRead));
+	} finally {
+		try {
+			fs.closeSync(fd);
+		} catch {
+			// Read-only descriptor.
+		}
+	}
+}
+
+function decodeTitleSlotBytes(bytes: Buffer | undefined): SessionTitleUpdate | undefined {
+	if (!bytes) return undefined;
+	const line = bytes.toString("utf8").split("\n", 1)[0] ?? "";
+	return titleUpdateFromSlot(parseTitleSlotLine(line));
 }
 
 export interface SessionStorageStat {
@@ -687,7 +728,7 @@ export function localResumeLeaseRefusal(
 	const segmentId = readSessionHeaderIdSync(sessionPath) ?? sessionId;
 	// Claiming is reentrant for this process's own lease, so a session this
 	// process just wrote (a switch target) is allowed; a foreign owner is not.
-	const release = new FileSessionStorage().claimSession(segmentId, sessionPath);
+	const release = new FileSessionStorage().claimSession(segmentId, sessionPath, { failClosed: true });
 	if (release) {
 		release();
 		return undefined;
@@ -1062,6 +1103,39 @@ export class FileSessionStorage implements SessionStorage {
 		this.#publishSync(fpath, tempPath => writeLinesToFileSync(tempPath, lines), options);
 	}
 
+	/**
+	 * A concurrent `updateSessionTitle` may have written a newer title slot
+	 * between this rewrite's body serialization/staging and its publish. Both
+	 * writes are now serialized by the publish lock; when the live target's
+	 * slot is newer than the staged body's, carry it into the staged file
+	 * before the rename so the title update survives instead of being
+	 * replaced by the stale staged slot.
+	 */
+	#preserveNewerTitleSlot(targetPath: string, tempPath: string): void {
+		const currentBytes = readTitleSlotBytes(targetPath);
+		const stagedBytes = readTitleSlotBytes(tempPath);
+		const currentSlot = decodeTitleSlotBytes(currentBytes);
+		const stagedSlot = decodeTitleSlotBytes(stagedBytes);
+		if (!currentBytes || !stagedBytes || !currentSlot || !stagedSlot) return;
+		if (currentSlot.updatedAt <= stagedSlot.updatedAt) return;
+		if (currentBytes.equals(stagedBytes)) return;
+		const fd = fs.openSync(tempPath, "r+");
+		try {
+			let offset = 0;
+			while (offset < currentBytes.length) {
+				const written = fs.writeSync(fd, currentBytes, offset, currentBytes.length - offset, offset);
+				if (written === 0) throw new Error("Short write");
+				offset += written;
+			}
+		} finally {
+			try {
+				fs.closeSync(fd);
+			} catch {
+				// The staged file is about to be renamed or discarded.
+			}
+		}
+	}
+
 	/** Stage a body via `stage` at a fresh temp path beside `fpath`, then check freshness and rename it in. */
 	#publishSync(
 		fpath: string,
@@ -1092,6 +1166,7 @@ export class FileSessionStorage implements SessionStorage {
 		try {
 			this.#withPublishLock(target, () => {
 				this.#assertExpectedSize(target, options?.expectedSize);
+				this.#preserveNewerTitleSlot(target, tempPath);
 				try {
 					this.renameSync(tempPath, target);
 				} catch (err) {
@@ -1106,22 +1181,55 @@ export class FileSessionStorage implements SessionStorage {
 	}
 
 	async updateSessionTitle(fpath: string, update: SessionTitleUpdate): Promise<void> {
-		const fd = fs.openSync(fpath, "r+");
-		try {
-			const buf = Buffer.from(serializeTitleSlot(update), "utf-8");
-			let offset = 0;
-			while (offset < buf.length) {
-				const written = fs.writeSync(fd, buf, offset, buf.length - offset, offset);
-				if (written === 0) {
-					throw new Error("Short write");
+		const buf = Buffer.from(serializeTitleSlot(update), "utf-8");
+		for (let attempt = 0; attempt < 3; attempt++) {
+			const target = sessionPublishTarget(fpath);
+			// Preserve ENOENT without creating the parent directory through the
+			// publish lock (which would materialize directories for missing paths).
+			if (!fs.existsSync(target)) fs.openSync(target, "r+");
+			let retry = false;
+			this.#withPublishLock(target, () => {
+				// Open inside the lock: a cooperating atomic rewrite either renamed
+				// before we acquired it (we open the new inode) or must wait until
+				// our slot write finishes. Never write an fd on an orphaned inode.
+				let fd: number;
+				try {
+					fd = fs.openSync(target, "r+");
+				} catch (err) {
+					throw toError(err);
 				}
-				offset += written;
-			}
-		} catch (err) {
-			throw toError(err);
-		} finally {
-			fs.closeSync(fd);
+				try {
+					const before = fs.fstatSync(fd, { bigint: true });
+					const namedBefore = statPathByHandle(target);
+					if (!namedBefore || namedBefore.ino !== before.ino || namedBefore.dev !== before.dev) {
+						retry = true;
+						return;
+					}
+					let offset = 0;
+					while (offset < buf.length) {
+						const written = fs.writeSync(fd, buf, offset, buf.length - offset, offset);
+						if (written === 0) {
+							throw new Error("Short write");
+						}
+						offset += written;
+					}
+					const namedAfter = statPathByHandle(target);
+					if (!namedAfter || namedAfter.ino !== before.ino || namedAfter.dev !== before.dev) {
+						retry = true;
+					}
+				} catch (err) {
+					throw toError(err);
+				} finally {
+					try {
+						fs.closeSync(fd);
+					} catch {
+						// Best-effort close of the short-lived descriptor.
+					}
+				}
+			});
+			if (!retry) return;
 		}
+		throw new Error(`Session title update raced a replacement of ${fpath}`);
 	}
 
 	statSync(path: string): SessionStorageStat {
@@ -1257,6 +1365,7 @@ export class FileSessionStorage implements SessionStorage {
 			// interleave, and appenders re-open a replaced path before writing.
 			this.#withPublishLock(target, () => {
 				this.#assertExpectedSize(target, options?.expectedSize);
+				this.#preserveNewerTitleSlot(target, tempPath);
 				try {
 					this.renameSync(tempPath, target);
 					return;

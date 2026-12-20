@@ -8,6 +8,7 @@ import {
 	buildSpawnArgs,
 	findFreeCdpPort,
 	findReusableCdp,
+	findUserDataDirInArgs,
 	gracefulKillTreeOnce,
 	normalizeAppArgs,
 	waitForCdp,
@@ -24,7 +25,16 @@ import {
 	removeUserDataDir,
 	type StealthState,
 } from "./launch";
-import { reapOrphanSharedTargets, type SharedTargetScope } from "./orphan-registry";
+import { reapOrphanSharedTargets, retryUnclosedSharedTargets, type SharedTargetScope } from "./orphan-registry";
+import {
+	type BrowserProcessRecord,
+	forgetBrowserProcess,
+	registerBrowserProcess,
+	sweepBrowserJanitor,
+	terminateOwnedBrowserProcess,
+	terminateOwnedBrowserProcesses,
+	waitForBrowserProcessExit,
+} from "./process-registry";
 import type { RelayKind } from "./relay/kind";
 import { requestRelayRestart, UPDATE_RELAY_EXTENSION, waitForRelayExtension } from "./relay/probe";
 import { ensureSharedBrowser } from "./shared-daemon";
@@ -57,6 +67,8 @@ interface BrowserHandleCommon {
 	key: string;
 	kind: BrowserKind;
 	refCount: number;
+	/** Durable process record for a zeta-launched browser process, when recorded. */
+	processRecord?: BrowserProcessRecord;
 }
 
 export interface PuppeteerBrowserHandle extends BrowserHandleCommon {
@@ -118,6 +130,41 @@ export interface ReleaseBrowserOptions {
 }
 
 const browsers = new Map<string, BrowserHandle>();
+/** Explicit owner holds: which browser handles each session acquired, independent of tab cleanup success. */
+const ownerHandles = new Map<string, Set<BrowserHandle>>();
+/** Reverse owner index per handle. */
+const handleOwners = new WeakMap<BrowserHandle, Set<string>>();
+
+function trackOwnerHandle(ownerId: string | undefined, handle: BrowserHandle): void {
+	if (!ownerId) return;
+	let handles = ownerHandles.get(ownerId);
+	if (!handles) {
+		handles = new Set();
+		ownerHandles.set(ownerId, handles);
+	}
+	handles.add(handle);
+	let owners = handleOwners.get(handle);
+	if (!owners) {
+		owners = new Set();
+		handleOwners.set(handle, owners);
+	}
+	owners.add(ownerId);
+}
+
+function untrackOwnerHandle(ownerId: string, handle: BrowserHandle): void {
+	const handles = ownerHandles.get(ownerId);
+	handles?.delete(handle);
+	if (handles?.size === 0) ownerHandles.delete(ownerId);
+	const owners = handleOwners.get(handle);
+	owners?.delete(ownerId);
+}
+
+function untrackHandleEverywhere(handle: BrowserHandle): void {
+	const owners = handleOwners.get(handle);
+	if (!owners) return;
+	for (const ownerId of Array.from(owners)) untrackOwnerHandle(ownerId, handle);
+	handleOwners.delete(handle);
+}
 /**
  * In-flight opens by browser key, so concurrent acquisitions share one launch instead of storming Chromium.
  * `settled` resolves once the open settles or its caller aborts, whichever comes first.
@@ -151,6 +198,8 @@ export interface AcquireBrowserOptions {
 	signal?: AbortSignal;
 	/** Ask a relay served by an older omp to restart from the installed one. Default true. */
 	restartRelay?: boolean;
+	/** Agent-session owner used for explicit session-scoped cleanup (tabs/browser handles). */
+	ownerSessionId?: string;
 }
 
 export async function acquireBrowser(kind: BrowserKind, opts: AcquireBrowserOptions): Promise<BrowserHandle> {
@@ -159,7 +208,10 @@ export async function acquireBrowser(kind: BrowserKind, opts: AcquireBrowserOpti
 	for (;;) {
 		const existing = browsers.get(key);
 		if (existing) {
-			if ("client" in existing) return existing;
+			if ("client" in existing) {
+				trackOwnerHandle(opts.ownerSessionId, existing);
+				return existing;
+			}
 			if (
 				"tern" in existing
 					? existing.tern.connected
@@ -167,10 +219,14 @@ export async function acquireBrowser(kind: BrowserKind, opts: AcquireBrowserOpti
 						? existing.webkit.client.connected
 						: existing.browser.connected
 			) {
+				trackOwnerHandle(opts.ownerSessionId, existing);
+				const scope = sharedTargetScopeOf(existing);
+				if (scope && "browser" in existing) void retryUnclosedSharedTargets(existing.browser, scope);
 				return existing;
 			}
 			browsers.delete(key);
-			await disposeBrowserHandle(existing, { kill: false });
+			untrackHandleEverywhere(existing);
+			await disposeBrowserHandle(existing);
 			continue;
 		}
 		// Short-circuit before launching: the tool wrapper's `untilAborted` only
@@ -220,7 +276,7 @@ export async function acquireBrowser(kind: BrowserKind, opts: AcquireBrowserOpti
 		// orphaned Chromium/app process / puppeteer handle survives to process
 		// exit. (Issue #3963.)
 		if (opts.signal?.aborted) {
-			await disposeBrowserHandle(handle, { kill: kind.kind === "spawned" }).catch(err => {
+			await disposeBrowserHandle(handle).catch(err => {
 				logger.debug("Failed to dispose orphan browser after abort", {
 					error: err instanceof Error ? err.message : String(err),
 				});
@@ -229,6 +285,7 @@ export async function acquireBrowser(kind: BrowserKind, opts: AcquireBrowserOpti
 			throw new ToolAbortError("Browser open aborted");
 		}
 		browsers.set(key, handle);
+		trackOwnerHandle(opts.ownerSessionId, handle);
 		clearEntry();
 		return handle;
 	}
@@ -267,10 +324,23 @@ async function openBrowserHandle(kind: BrowserKind, opts: AcquireBrowserOptions)
 		return { key: browserKey(kind), kind, tern, refCount: 0 };
 	}
 	if (kind.kind === "webkit") {
+		const webkit = await WebKitHost.launch(kind.path, kind.viewer, opts.signal);
+		const pid = webkit.pid;
+		const processRecord =
+			pid === undefined
+				? undefined
+				: await registerBrowserProcess({
+						pid,
+						kind: "webkit-host",
+						executable: kind.path,
+						projectDir: opts.cwd,
+						ownerSessionId: opts.ownerSessionId ?? null,
+					});
 		return {
 			key: browserKey(kind),
 			kind,
-			webkit: await WebKitHost.launch(kind.path, kind.viewer, opts.signal),
+			webkit,
+			processRecord,
 			refCount: 0,
 		};
 	}
@@ -283,18 +353,22 @@ async function openBrowserHandle(kind: BrowserKind, opts: AcquireBrowserOptions)
 		if (isCompiledBinary() || workerHostEntry() !== null) {
 			return await openSharedHeadlessHandle(kind, opts);
 		}
-		const { browser, wsEndpoint, userDataDir } = await launchHeadlessBrowser({
+		const launched = await launchHeadlessBrowser({
 			headless: kind.headless,
 			viewport: opts.viewport,
 			insecure: kind.insecure,
+			processKind: "process-local",
+			projectDir: opts.cwd,
+			ownerSessionId: opts.ownerSessionId ?? null,
 		});
 		return {
 			key: browserKey(kind),
 			kind,
-			browser,
-			wsEndpoint,
-			pid: browser.process()?.pid,
-			userDataDir,
+			browser: launched.browser,
+			wsEndpoint: launched.wsEndpoint,
+			pid: launched.pid ?? launched.browser.process()?.pid,
+			userDataDir: launched.userDataDir,
+			processRecord: launched.processRecord,
 			refCount: 0,
 			stealth: { browserSession: null, override: null },
 		};
@@ -391,6 +465,7 @@ async function openBrowserHandle(kind: BrowserKind, opts: AcquireBrowserOptions)
 	let cdpUrl: string;
 	let pid: number;
 	let subprocess: Subprocess | undefined;
+	let processRecord: BrowserProcessRecord | undefined;
 	if (reused) {
 		logger.debug("Reusing existing CDP endpoint for attach", { exe, pid: reused.pid, cdpUrl: reused.cdpUrl });
 		cdpUrl = reused.cdpUrl;
@@ -409,10 +484,19 @@ async function openBrowserHandle(kind: BrowserKind, opts: AcquireBrowserOptions)
 		subprocess = child;
 		pid = child.pid;
 		cdpUrl = `http://127.0.0.1:${port}`;
+		processRecord = await registerBrowserProcess({
+			pid,
+			kind: "spawned-app",
+			executable: exe,
+			profileDir: findUserDataDirInArgs(appArgs),
+			projectDir: opts.cwd,
+			ownerSessionId: opts.ownerSessionId ?? null,
+		});
 		try {
 			await waitForCdp(cdpUrl, 30_000, opts.signal);
 		} catch (err) {
 			await gracefulKillTreeOnce(child.pid).catch(() => undefined);
+			if (await waitForBrowserProcessExit(child.pid)) await forgetBrowserProcess(child.pid, opts.cwd);
 			if (err instanceof ToolAbortError) throw err;
 			if (err instanceof Error && err.name === "AbortError") throw err;
 			throw new ToolError(`Failed to attach to ${path.basename(exe)} on ${cdpUrl}: ${(err as Error).message}`);
@@ -428,7 +512,10 @@ async function openBrowserHandle(kind: BrowserKind, opts: AcquireBrowserOptions)
 			protocolTimeout: BROWSER_PROTOCOL_TIMEOUT_MS,
 		});
 	} catch (err) {
-		if (subprocess) await gracefulKillTreeOnce(subprocess.pid);
+		if (subprocess) {
+			await gracefulKillTreeOnce(subprocess.pid);
+			if (await waitForBrowserProcessExit(subprocess.pid)) await forgetBrowserProcess(subprocess.pid, opts.cwd);
+		}
 		throw new ToolError(`Connected to ${cdpUrl} but puppeteer.connect failed: ${(err as Error).message}`);
 	}
 	return {
@@ -439,6 +526,7 @@ async function openBrowserHandle(kind: BrowserKind, opts: AcquireBrowserOptions)
 		cdpUrl,
 		pid,
 		subprocess,
+		processRecord,
 		refCount: 0,
 		stealth: { browserSession: null, override: null },
 	};
@@ -448,29 +536,193 @@ export function holdBrowser(handle: BrowserHandle): void {
 	handle.refCount++;
 }
 
-export async function releaseBrowser(handle: BrowserHandle, opts: ReleaseBrowserOptions): Promise<void> {
+export async function releaseBrowser(handle: BrowserHandle, _opts: ReleaseBrowserOptions): Promise<void> {
 	handle.refCount = Math.max(0, handle.refCount - 1);
 	if (handle.refCount === 0) {
 		// Only evict if the registry still points at THIS handle. After a disconnect,
 		// `acquireBrowser` may have already replaced the entry with a fresh live handle
 		// under the same key; deleting blindly would orphan that new browser.
 		if (browsers.get(handle.key) === handle) browsers.delete(handle.key);
-		await disposeBrowserHandle(handle, opts);
+		untrackHandleEverywhere(handle);
+		await disposeBrowserHandle(handle);
 	}
 }
 
-async function disposeBrowserHandle(handle: BrowserHandle, opts: ReleaseBrowserOptions): Promise<void> {
+export interface ReleaseBrowserSessionOptions {
+	/** Force-terminate zeta-owned browser processes for the session even if tab cleanup timed out. */
+	force?: boolean;
+	/** Project scope for the session's durable process records (targeted cleanup). */
+	projectDir?: string;
+}
+
+/**
+ * Session-scoped browser cleanup, independent of tab cleanup success.
+ *
+ * Drops every explicit owner hold this session acquired. When no other
+ * session in this process still holds the handle, the handle is force-disposed:
+ * zeta-spawned applications and process-local browsers are terminated (even
+ * when a tab close failed or timed out and left the handle referenced),
+ * WebKit hosts are closed, and a shared daemon's lease is released instead of
+ * killing the project-shared Chromium. Durable process records owned by this
+ * process/session are force-reaped with the same PID+start-time verification
+ * the janitor uses. Borrowed CDP/relay/user browsers only disconnect.
+ */
+export async function releaseBrowserSession(ownerId: string, opts: ReleaseBrowserSessionOptions = {}): Promise<void> {
+	if (!ownerId) return;
+	const handles = [...(ownerHandles.get(ownerId) ?? [])];
+	const retainedPids = new Set<number>();
+	for (const handle of handles) {
+		const owners = handleOwners.get(handle);
+		const sharedWithOthers = owners !== undefined && [...owners].some(owner => owner !== ownerId);
+		untrackOwnerHandle(ownerId, handle);
+		if (sharedWithOthers) {
+			// Another live session still uses this handle: keep its process and
+			// exclude its pid from the durable force-kill below.
+			const pid =
+				"subprocess" in handle
+					? (handle.subprocess?.pid ?? handle.pid)
+					: "browser" in handle
+						? (handle.pid ?? handle.processRecord?.pid)
+						: undefined;
+			if (pid !== undefined) retainedPids.add(pid);
+			continue;
+		}
+		if (browsers.get(handle.key) === handle) browsers.delete(handle.key);
+		if (opts.force) {
+			await forceDisposeBrowserHandle(handle).catch(error => {
+				logger.warn("Failed to force-release browser session handle", {
+					ownerId,
+					error: error instanceof Error ? error.message : String(error),
+				});
+			});
+		} else {
+			handle.refCount = 0;
+			await disposeBrowserHandle(handle).catch(error => {
+				logger.debug("Failed to release browser session handle", {
+					ownerId,
+					error: error instanceof Error ? error.message : String(error),
+				});
+			});
+		}
+	}
+	try {
+		await terminateOwnedBrowserProcesses(ownerId, {
+			projectDir: opts.projectDir,
+			excludePids: retainedPids,
+		});
+	} catch (error) {
+		logger.debug("Failed to terminate session-owned browser process records", {
+			ownerId,
+			error: error instanceof Error ? error.message : String(error),
+		});
+	}
+}
+
+function disconnectBrowserIfConnected(handle: PuppeteerBrowserHandle, label: string): void {
+	if (!handle.browser.connected) return;
+	try {
+		handle.browser.disconnect();
+	} catch (err) {
+		logger.debug(`Failed to disconnect from ${label}`, { error: (err as Error).message });
+	}
+}
+
+async function terminateSpawnedApp(handle: PuppeteerBrowserHandle): Promise<void> {
+	const subprocess = handle.subprocess;
+	if (!subprocess) {
+		// A borrowed/reused endpoint has no Zeta subprocess to terminate.
+		if (handle.processRecord) await terminateOwnedBrowserProcess(handle.processRecord).catch(() => false);
+		return;
+	}
+	if (subprocess.exitCode === null) {
+		await gracefulKillTreeOnce(subprocess.pid).catch(error => {
+			logger.debug("Failed to terminate spawned browser process", {
+				pid: subprocess.pid,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		});
+	}
+	// Only wait/hold a record when this handle actually recorded the process;
+	// stub handles in tests have no registry entry to confirm or remove.
+	if (handle.processRecord !== undefined) {
+		const exited = await waitForBrowserProcessExit(subprocess.pid, 1_000);
+		if (exited) await forgetBrowserProcess(subprocess.pid, handle.processRecord.projectDir);
+	}
+}
+
+async function forceDisposeBrowserHandle(handle: BrowserHandle): Promise<void> {
 	if ("client" in handle) {
 		handle.client.close();
+		untrackHandleEverywhere(handle);
 		return;
 	}
 	if ("tern" in handle) {
 		handle.tern.close();
+		untrackHandleEverywhere(handle);
+		return;
+	}
+	if ("webkit" in handle) {
+		const pid = handle.webkit.pid;
+		await handle.webkit.close().catch(error => {
+			logger.debug("Failed to close WebKit host during force release", {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		});
+		if (pid !== undefined && (await waitForBrowserProcessExit(pid))) {
+			await forgetBrowserProcess(pid, handle.processRecord?.projectDir);
+		}
+		untrackHandleEverywhere(handle);
+		return;
+	}
+	if (handle.kind.kind === "headless") {
+		if (handle.sharedDaemon) {
+			disconnectBrowserIfConnected(handle, "shared browser");
+			await handle.daemonLease?.release();
+			untrackHandleEverywhere(handle);
+			return;
+		}
+		const pid = handle.pid ?? handle.processRecord?.pid ?? handle.browser.process()?.pid;
+		disconnectBrowserIfConnected(handle, "headless browser");
+		if (handle.processRecord && handle.processRecord.startTime !== null) {
+			await terminateOwnedBrowserProcess(handle.processRecord).catch(() => false);
+		} else if (pid !== undefined) {
+			await gracefulKillTreeOnce(pid).catch(() => undefined);
+			if (await waitForBrowserProcessExit(pid)) await forgetBrowserProcess(pid, handle.processRecord?.projectDir);
+		}
+		if (handle.userDataDir) await removeUserDataDir(handle.userDataDir);
+		untrackHandleEverywhere(handle);
+		return;
+	}
+	if (handle.kind.kind === "connected" || handle.kind.kind === "relay") {
+		disconnectBrowserIfConnected(handle, "remote browser");
+		await handle.daemonLease?.release();
+		untrackHandleEverywhere(handle);
+		return;
+	}
+	disconnectBrowserIfConnected(handle, "spawned browser");
+	await terminateSpawnedApp(handle);
+	untrackHandleEverywhere(handle);
+}
+
+async function disposeBrowserHandle(handle: BrowserHandle): Promise<void> {
+	if ("client" in handle) {
+		handle.client.close();
+		untrackHandleEverywhere(handle);
+		return;
+	}
+	if ("tern" in handle) {
+		handle.tern.close();
+		untrackHandleEverywhere(handle);
 		return;
 	}
 	if ("webkit" in handle) {
 		// The host is zeta's own process whoever asked: it stops with its last tab, `kill` or not.
+		const pid = handle.webkit.pid;
 		await handle.webkit.close();
+		if (pid !== undefined && (await waitForBrowserProcessExit(pid))) {
+			await forgetBrowserProcess(pid, handle.processRecord?.projectDir);
+		}
+		untrackHandleEverywhere(handle);
 		return;
 	}
 	if (handle.kind.kind === "headless") {
@@ -483,48 +735,36 @@ async function disposeBrowserHandle(handle: BrowserHandle, opts: ReleaseBrowserO
 			// answering after a failed tab cleanup
 			// (`stopSharedBrowserIfUnreachable`), or via an explicit stop
 			// (`write proc://<name>/kill`).
-			if (handle.browser.connected) {
-				try {
-					handle.browser.disconnect();
-				} catch (err) {
-					logger.debug("Failed to disconnect from shared browser", { error: (err as Error).message });
-				}
-			}
+			disconnectBrowserIfConnected(handle, "shared browser");
 			await handle.daemonLease?.release();
+			untrackHandleEverywhere(handle);
 			return;
 		}
 		if (handle.browser.connected) {
 			await closeLaunchedBrowser({ browser: handle.browser, userDataDir: handle.userDataDir });
+		} else if (handle.processRecord) {
+			await terminateOwnedBrowserProcess(handle.processRecord).catch(() => false);
 		}
 		// OMP owns the profile directory (puppeteer's temp cleanup is disabled by
 		// our explicit --user-data-dir), so remove it now the process tree has
 		// exited. Tolerant of the Windows lock-held window (issue #7058).
 		if (handle.userDataDir) await removeUserDataDir(handle.userDataDir);
+		untrackHandleEverywhere(handle);
 		return;
 	}
 	// Connected and relay browsers belong to the user: drop our CDP link, never kill.
 	if (handle.kind.kind === "connected" || handle.kind.kind === "relay") {
-		if (handle.browser.connected) {
-			try {
-				handle.browser.disconnect();
-			} catch (err) {
-				logger.debug("Failed to disconnect from remote browser", { error: (err as Error).message });
-			}
-		}
+		disconnectBrowserIfConnected(handle, "remote browser");
 		await handle.daemonLease?.release();
+		untrackHandleEverywhere(handle);
 		return;
 	}
-	if (handle.browser.connected) {
-		try {
-			handle.browser.disconnect();
-		} catch (err) {
-			logger.debug("Failed to disconnect from spawned browser", { error: (err as Error).message });
-		}
-	}
-	// A discovered CDP PID is borrowed, not ours to kill on close or abort.
-	if (opts.kill && handle.subprocess && handle.subprocess.exitCode === null) {
-		await gracefulKillTreeOnce(handle.subprocess.pid);
-	}
+	disconnectBrowserIfConnected(handle, "spawned browser");
+	// A spawned application zeta launched is always terminated on dispose,
+	// regardless of the `kill` option; borrowed/reused endpoints have no
+	// `subprocess` and are only disconnected above.
+	await terminateSpawnedApp(handle);
+	untrackHandleEverywhere(handle);
 }
 
 /**
@@ -545,6 +785,7 @@ async function openSharedHeadlessHandle(
 			headless: kind.headless,
 			viewport: vp,
 			signal: opts.signal,
+			ownerSessionId: opts.ownerSessionId,
 		});
 		lease = shared.lease;
 		const puppeteer = await loadPuppeteer();
@@ -559,11 +800,19 @@ async function openSharedHeadlessHandle(
 				: null,
 			protocolTimeout: BROWSER_PROTOCOL_TIMEOUT_MS,
 		});
+		const scope: SharedTargetScope = { projectDir: shared.projectDir, daemonName: shared.daemonName };
 		// Attaching to the shared daemon is the natural point to sweep targets
-		// left behind by zetacode processes that died without teardown — bounds
-		// accumulation without a background timer. Best-effort and detached so a
-		// slow reap never delays the open (issue #10022).
-		void reapOrphanSharedTargets(browser, { projectDir: shared.projectDir, daemonName: shared.daemonName });
+		// left behind by zetacode processes that died without teardown, retry
+		// unconfirmed closes of live-owner tabs, and run the browser-process
+		// janitor (dead-owner records + orphan temp profiles). Best-effort and
+		// detached so a slow sweep never delays the open (issue #10022).
+		void reapOrphanSharedTargets(browser, scope);
+		void retryUnclosedSharedTargets(browser, scope);
+		void sweepBrowserJanitor({ projectDir: shared.projectDir }).catch(error => {
+			logger.debug("Browser process janitor failed on shared attach", {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		});
 		return {
 			key: browserKey(kind),
 			kind,
@@ -572,6 +821,7 @@ async function openSharedHeadlessHandle(
 			pid: shared.pid,
 			sharedDaemon: { name: shared.daemonName, projectDir: shared.projectDir },
 			daemonLease: shared.lease,
+			processRecord: shared.processRecord,
 			refCount: 0,
 			stealth: { browserSession: null, override: null },
 		};

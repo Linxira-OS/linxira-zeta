@@ -375,15 +375,19 @@ export async function startService(
 	// its script makes. A URL directory is entered by that shell; the process starts on the host.
 	const urlCwd = params.cwd !== undefined && isUrlPath(params.cwd) ? params.cwd : undefined;
 	const source = params.seed ? await writeServiceSeed(scope, params.name, params.seed) : undefined;
+	const pty = params.mode === "detached" ? false : (params.pty ?? false);
 	const proc: ProcSpec = {
 		...shellProcessCommand({
 			command: `${shell.prefix ? `${shell.prefix} ` : ""}${params.command}`,
 			source,
 			cwd: urlCwd,
+			// A supervised PTY service runs with the viewer-owned process layout;
+			// a pipe-only service is hosted and never inherits a host terminal.
+			console: pty ? "pty" : "hidden",
 		}),
 		env: { ...shell.env, ...params.env },
 		cwd: serviceDirectory(urlCwd === undefined ? params.cwd : undefined, session.cwd),
-		pty: params.mode === "detached" ? false : (params.pty ?? false),
+		pty,
 		ready: ready
 			? {
 					log: ready.log,

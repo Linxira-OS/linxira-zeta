@@ -117,23 +117,34 @@ export class PluginManagerTool implements AgentTool<typeof pluginManagerSchema, 
 			: "write";
 	};
 
-	constructor(private readonly session: Pick<ToolSession, "cwd" | "taskDepth" | "devPlugins">) {}
+	constructor(private readonly session: Pick<ToolSession, "cwd" | "taskDepth" | "devPlugins" | "teamPersona">) {}
 
 	static createIf(session: ToolSession): PluginManagerTool {
 		return new PluginManagerTool(session);
 	}
 
 	async execute(_id: string, params: PluginManagerParams): Promise<AgentToolResult<PluginManagerDetails>> {
-		assertMainAgentSession(this.name, this.session.taskDepth);
+		const depth = this.session.taskDepth ?? 0;
+		const personaSession = depth === 1 && this.session.teamPersona !== undefined;
+		if (!personaSession && depth > 0) assertMainAgentSession(this.name, depth);
+		const refusePersonaInstalledAction = (action: string): void => {
+			if (!personaSession) return;
+			throw new ToolError(
+				`A first-level Team persona cannot run plugin_manager ${action}; it may only manage its own persona pack (scaffold/validate/load_dev/reload/discard). Installed plugins and promotion are Team-main or user CLI actions.`,
+			);
+		};
 		const manager = new PluginManager(this.session.cwd);
 		switch (params.action) {
 			case "list":
 				return this.#list(manager);
 			case "install":
+				refusePersonaInstalledAction("install");
 				return this.#install(manager, params.target!);
 			case "uninstall":
+				refusePersonaInstalledAction("uninstall");
 				return this.#uninstall(manager, params.target!);
 			case "set_enabled":
+				refusePersonaInstalledAction("set_enabled");
 				return this.#setEnabled(manager, params.target!, params.enabled!);
 			case "list_dev":
 				return this.#listDev();
@@ -151,14 +162,25 @@ export class PluginManagerTool implements AgentTool<typeof pluginManagerSchema, 
 	}
 
 	/**
-	 * Dev-plugin actions need a live interactive main session: the runtime is
-	 * wired there. Print/RPC/subagent sessions and headless runs refuse instead
-	 * of creating plugin files nothing will load.
+	 * Dev-plugin actions need a live interactive main session, or a first-level
+	 * Team persona session with its persona-scoped runtime (ADR-0094). Print,
+	 * unbound headless, and nested-worker sessions refuse instead of creating
+	 * plugin files nothing will load.
 	 */
 	#devRuntime() {
-		if (this.session.taskDepth !== 0 || !this.session.devPlugins) {
+		const depth = this.session.taskDepth ?? 0;
+		const personaSession = depth === 1 && this.session.teamPersona !== undefined;
+		if (personaSession) {
+			if (!this.session.devPlugins) {
+				throw new ToolError(
+					"This first-level Team persona has no live extension runner for its scoped plugin pack.",
+				);
+			}
+			return this.session.devPlugins();
+		}
+		if (depth !== 0 || !this.session.devPlugins) {
 			throw new ToolError(
-				"Development plugins need an interactive main session; they are unavailable in this session.",
+				"Development plugins need an interactive main session or a first-level Team persona session; they are unavailable in this session.",
 			);
 		}
 		return this.session.devPlugins();
@@ -182,7 +204,7 @@ export class PluginManagerTool implements AgentTool<typeof pluginManagerSchema, 
 	async #listDev(): Promise<AgentToolResult<PluginManagerDetails>> {
 		const runtime = this.#devRuntime();
 		const loaded = new Map(runtime.list().map(plugin => [plugin.name, plugin]));
-		const names = runtime.listAvailable();
+		const names = [...new Set([...runtime.listAvailable(), ...loaded.keys()])].sort();
 		const rows: NonNullable<PluginManagerDetails["devPlugins"]> = names.map((name: string) => {
 			const plugin = loaded.get(name);
 			return {

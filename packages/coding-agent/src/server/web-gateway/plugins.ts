@@ -279,6 +279,7 @@ function readRegistryPackageJson(root: string): RegistryPackageJson | undefined 
 			dependencies: stringRecord(record.dependencies),
 			manifest: readPluginManifest({
 				zeta: asManifest(record.zeta),
+				zetacode: asManifest(record.zetacode),
 				pi: asManifest(record.pi),
 			}),
 		};

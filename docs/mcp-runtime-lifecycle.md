@@ -5,7 +5,7 @@ This document describes how MCP servers are discovered, connected, exposed as to
 ## Lifecycle at a glance
 
 1. **SDK startup** kicks off MCP discovery (unless MCP is disabled or tool names are restricted): headless/SDK sessions await `discoverAndLoadMCPTools()`; interactive sessions (`hasUI: true`) create the manager up front and defer `discoverAndConnect()` until the session is live.
-2. **Discovery** (`loadAllMCPConfigs`) resolves MCP server configs from capability sources, filters disabled/project/Exa entries and browser MCP servers when the built-in browser prelude is callable, and preserves source metadata.
+2. **Discovery** (`loadAllMCPConfigs`) resolves MCP server configs from capability sources (including the lowest-priority built-in `mcp-presets` provider), filters disabled/project/Exa entries and browser MCP servers when the built-in browser prelude is callable, and preserves source metadata.
 3. **Manager connect phase** (`MCPManager.connectServers`) starts per-server connect + `tools/list` in parallel.
 4. **Fast startup gate** waits up to 250ms, then may return:
    - fully loaded `MCPTool`s,
@@ -62,6 +62,21 @@ Filtering behavior:
   `mcp.precedence` and the active tool profile.
 
 Result includes both `configs` and `sources` (metadata used later for provider labeling).
+
+### On-demand MCP tool exposure and session admission
+
+Servers configured with `toolExposure: "on-demand"` (including every built-in preset such as StyleKit) still connect, load and cache their tool definitions in `MCPManager` (`manager.getTools()`), so discovery and `mcp_manage describe` can see names/summaries and one schema at a time. The session admission filter owns the model-visible surface:
+
+- Before admission, the server's `mcp__<server>_*` tools are **not** registered in the session tool registry, active set, tool-command catalog, prompt inventory, `xd://` listing, or `list_changed` refresh surface. Nothing from the server enters a built prompt or request schema when the server is on-demand. This remains true when `tools.commands` and/or `tools.xdev` are disabled, so no unadmitted schema is dumped top-level.
+- Admission happens per exact tool name, session-only, through `mcp_manage` `request_tool` or the existing `xd://`/runtime enable path (`session.enableToolByName`). It follows the normal runtime enable rules and approval semantics; no tool-set mutation happens silently from the server side.
+- `session.refreshMCPTools` re-runs admission and precedence from the latest manager snapshot. An admitted tool keeps its implementation and stays admitted across ordinary manager refresh and reconnect; a newly added `tools/list_changed` tool stays unadmitted until requested.
+- Disabling or removing the server (disconnect, manager refresh without the server) clears that server's admissions; re-enabling it does not revive old admissions.
+- `tools.disabled` is absolute across every admission boundary: MCP definitions and on-demand admission (including `xd://` enable refusal), SDK custom tools, late extension tool registration, and the design bridge. Live `tools.disabled` changes re-run MCP admission and reconcile other tool families without restarting the session.
+- `mcp_manage list`/`status` report server names and counts only; `describe` returns one server's tool summaries or one tool's schema; no action dumps every schema into the prompt.
+
+### Built-in preset live reconciliation
+
+The owning SDK session listens for `mcp.presets.<id>` setting changes (today `mcp.presets.stylekit`). It calls `MCPManager.reconcileProviderServers("mcp-presets")`: the manager reloads effective configs, disconnects only servers whose source was `mcp-presets` and are no longer resolved, and connects newly resolved preset servers; unrelated servers keep their existing connections untouched. The session then calls `session.refreshMCPTools(manager.getTools())`. The manager serializes this with browser-filter and project-config reconciliation and is a no-op before the first discovery (startup reads the live setting itself). The settings listener is registered against the session and is dispose-safe (`isDisposed` checks before/after the async reconcile). Caller-supplied borrowed managers are not mutated by subagents; `reconcileProviderServers` stays on the owning manager API, not `MCPManagerApi`.
 
 ### Discovery-level failure behavior
 
@@ -192,7 +207,7 @@ A working-directory change (`/move`, resuming a session from another project) re
 
 ### Live settings reconciliation
 
-The owning SDK session listens for `mcp.enableProjectConfig` changes: it disconnects affected project entries, restores user definitions they shadowed, or loads newly allowed project entries without `/mcp reload`. Browser-MCP reconciliation is serialized and follows whether the built-in browser prelude is actually callable. Borrowed managers keep the parent's single-slot tools/prompts/resources callbacks; each session still installs its own notification listener.
+The owning SDK session listens for `mcp.enableProjectConfig` changes: it disconnects affected project entries, restores user definitions they shadowed, or loads newly allowed project entries without `/mcp reload`. It also listens for `mcp.presets.*` toggles (`reconcileProviderServers("mcp-presets")`) and for `tools.disabled` (re-running MCP admission from the same manager snapshot so disabled names leave and eligible/admitted names return). Built-in preset toggles triggered from `/mcp preset`, `/mcp enable|disable`, `/extensions`, or `mcp_manage` never shadow-write `mcp.json`; a real user/project entry with the same name is the only thing those commands modify instead. Browser-MCP reconciliation is serialized and follows whether the built-in browser prelude is actually callable. Borrowed managers keep the parent's single-slot tools/prompts/resources callbacks; each session still installs its own notification listener.
 
 Borrowed managers supply read-only configuration metadata for the child's own precedence decisions. Startup and refresh bind only that child's scoped proxy catalog; they do not replace the parent's callbacks, take transport ownership, or expose tools granted only to another session.
 
@@ -237,7 +252,7 @@ Operationally:
 - removes pending connect/tool-load/reconnect and startup-readiness entries, source metadata, saved config, reconnect history, scheduled remote recovery, and resource refresh/subscription state,
 - detaches `onClose` so explicit close does not trigger reconnect,
 - closes the transport if connected,
-- removes tools by their exact `mcpServerName` owner (not by a sanitized name prefix) and notifies tool consumers,
+- removes tools by their exact `mcpServerName` owner (not by a sanitized name prefix) and notifies tool consumers; the session admission filter clears on-demand admissions for that server on the resulting refresh so reconnecting does not revive them,
 - notifies prompt consumers when stale prompt commands need removal.
 
 ### Global teardown and ownership

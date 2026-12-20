@@ -4,6 +4,7 @@
  */
 import * as os from "node:os";
 import * as path from "node:path";
+import { truncateStart } from "@linxiraos/pi-tui/text/width";
 import type { SymbolSet } from "@linxiraos/pi-tui/theme/contract";
 import { formatNumber, normalizePremiumRequests } from "@linxiraos/pi-utils";
 import type { TspTone } from "@linxiraos/pi-wire";
@@ -171,7 +172,7 @@ export function displayCwd(
 	return { text: options.abbreviate ? shortenPath(text, home) : text, scratch };
 }
 
-/** `text` kept to `max` characters from its end, led by `…` when cut. */
+/** `text` kept to `max` cells from its end, led by `…` when cut. */
 export function clampStart(text: string, max: number): string {
-	return text.length <= max ? text : `…${text.slice(-Math.max(0, max - 1))}`;
+	return truncateStart(text, Math.max(0, Math.trunc(max)), "…");
 }

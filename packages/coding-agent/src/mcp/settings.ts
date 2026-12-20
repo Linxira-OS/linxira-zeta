@@ -149,3 +149,17 @@ export const cfgMcpNotificationDebounceMs = register({
 			"Debounce window in milliseconds for MCP resource updates before injecting them into the conversation",
 	},
 });
+
+/** Built-in StyleKit MCP preset. User/global scope only; project provenance cannot auto-enable it. */
+export const cfgMcpPresetStylekit = register({
+	id: "mcp.presets.stylekit",
+	type: "boolean",
+	default: false,
+	ui: {
+		tab: "tools",
+		group: "Discovery & MCP",
+		label: "StyleKit MCP",
+		description:
+			"Enable the built-in StyleKit hosted MCP server (https://www.stylekit.top/mcp). Its six read-only tools stay on-demand: they are not added to the request until admitted individually; a same-named user/project server or same-URL entry wins",
+	},
+});

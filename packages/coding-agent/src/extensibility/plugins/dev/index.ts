@@ -2,7 +2,9 @@
 export {
 	SCAFFOLD_FILES,
 	scaffoldDevPlugin,
+	scaffoldDevPluginAt,
 	validateDevPluginDirectory,
+	validateDevPluginDirectoryAt,
 	type DevPluginValidation,
 	type ScaffoldOptions,
 	type ScaffoldResult,
@@ -16,13 +18,17 @@ export {
 } from "./runtime";
 export { exportDevPlugin, promoteDevPlugin, type ExportedDevPlugin, type PromoteOptions } from "./manage";
 export {
+	devPluginLocation,
 	devPluginsRoot,
 	isValidDevPluginName,
 	isWithin,
 	listDevPluginNames,
+	listDevPluginNamesIn,
 	promotedPluginsRoot,
 	removeTreeSafely,
 	resolveDevPluginPath,
+	resolveDevPluginPathIn,
 	sessionDevRoot,
+	type DevPluginLocation,
 } from "./paths";
 export { cleanupExpiredDevPlugins } from "./cleanup";

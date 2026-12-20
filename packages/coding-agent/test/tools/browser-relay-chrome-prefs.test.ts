@@ -105,6 +105,30 @@ describe("chromiumJson", () => {
 	});
 });
 
+describe("deviceId", () => {
+	test("runs the Windows registry query hidden and parses MachineGuid", async () => {
+		const spawn = vi.spyOn(Bun, "spawn").mockImplementation(
+			(..._args: unknown[]) =>
+				({
+					stdout: new Response(
+						"HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography\r\n    MachineGuid    REG_SZ    abc-123\r\n",
+					).body,
+					stderr: new Response("").body,
+					exited: Promise.resolve(0),
+				}) as never,
+		);
+		try {
+			await expect(authenticators.deviceId("win32")).resolves.toBe("abc-123");
+			expect(spawn).toHaveBeenCalledTimes(1);
+			const [argv, options] = spawn.mock.calls[0] as unknown as [string[], { windowsHide?: boolean }];
+			expect(argv).toEqual(["reg.exe", "query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid"]);
+			expect(options.windowsHide).toBe(true);
+		} finally {
+			spawn.mockRestore();
+		}
+	});
+});
+
 describe("authenticator", () => {
 	test("reproduces the authenticator Chrome wrote for the relay record", () => {
 		expect(authenticator(SEED, DEVICE, "extensions.settings.eicceepiabigdcbkjcbcocekjaobhnje", RELAY_RECORD)).toBe(

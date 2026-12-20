@@ -37,7 +37,7 @@
 
 import { logger } from "@linxiraos/pi-utils";
 import type { ChannelInstanceId } from "../../channels";
-import { triggerRestartChannels } from "../../channels";
+import { isOutboundPeerAllowed, outboundPeerDeniedMessage, triggerRestartChannels } from "../../channels";
 import { runCredentialLogin } from "../../channels/credential-login";
 import { WebConfig } from "../../config/web-config";
 import { renderQrSvg } from "../pairing";
@@ -138,6 +138,16 @@ export async function handleChannelSend(req: Request): Promise<Response> {
 
 	const send = sink;
 	if (!send) return json({ error: "IM channels are not started" }, 404);
+
+	// Outbound targets obey the same bound/allowed peer policy as the
+	// in-process `channel_send` tool: an arbitrary platform id is never a
+	// valid destination, even for a privileged operator caller.
+	const webConfig = await WebConfig.shared();
+	const instance = webConfig.getChannelInstance(instanceId);
+	if (!instance) return json({ error: `Channel instance not enabled: ${instanceId}` }, 404);
+	if (!isOutboundPeerAllowed(instance, to, webConfig.getImBindings())) {
+		return json({ error: outboundPeerDeniedMessage(instanceId, to) }, 400);
+	}
 
 	let outcome: ChannelSendOutcome;
 	try {

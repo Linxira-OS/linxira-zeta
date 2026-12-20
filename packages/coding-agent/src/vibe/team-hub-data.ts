@@ -11,11 +11,21 @@ import { type GitCatalogCache, type GitTarget, type GitTargetRow, loadTeamGitCat
 import { VibeSessionRegistry, type VibeOwnerScope, type VibeWorkerView } from "./runtime";
 import { ensureLeader, post, snapshot, type TeamRoomSnapshot } from "./team-rooms";
 
+export interface ProjectActiveTeamHubOptions {
+	/**
+	 * Live session id currently holding the Team scope. An attached session
+	 * observes the stored source transcript from a different session id/file;
+	 * its live main row must still resolve instead of appearing offline.
+	 */
+	readonly activeOwnerSessionId?: string;
+}
+
 /** Join durable room membership with actual runtime/registry observations. */
 export function projectActiveTeamHub(
 	rooms: TeamRoomSnapshot,
 	workers: readonly VibeWorkerView[],
 	registry: AgentRegistryApi,
+	options: ProjectActiveTeamHubOptions = {},
 ): ActiveTeamHubSnapshot {
 	const candidate = registry.get(rooms.owner.agentId);
 	const currentFile = candidate?.session?.sessionManager.getSessionFile();
@@ -23,10 +33,13 @@ export function projectActiveTeamHub(
 	const sameFile = currentFile
 		? sourceFile !== null && path.resolve(currentFile) === path.resolve(sourceFile)
 		: sourceFile === null;
+	const candidateSessionId = candidate?.session?.sessionManager.getSessionId();
+	const attachedOwner =
+		options.activeOwnerSessionId !== undefined &&
+		options.activeOwnerSessionId !== rooms.ownerScope.parentSessionId &&
+		candidateSessionId === options.activeOwnerSessionId;
 	const ownerRef =
-		sameFile && candidate?.session?.sessionManager.getSessionId() === rooms.ownerScope.parentSessionId
-			? candidate
-			: undefined;
+		attachedOwner || (sameFile && candidateSessionId === rooms.ownerScope.parentSessionId) ? candidate : undefined;
 	const agents: ActiveTeamAgentRow[] = [
 		{
 			id: rooms.owner.agentId,
@@ -86,6 +99,11 @@ export function projectActiveTeamHub(
 			role: worker?.identity.role ?? member?.moduleRole,
 			generation: worker?.identity.generation ?? member?.generation,
 			lifecycle: worker?.identity.lifecycle ?? member?.lifecycle,
+			...(worker?.projectId ? { projectId: worker.projectId } : {}),
+			...(worker?.modules?.length ? { modules: worker.modules } : {}),
+			...(worker?.lease ? { lease: worker.lease } : {}),
+			...(worker?.lastSummary ? { lastSummary: worker.lastSummary } : {}),
+			...(worker?.violations?.length ? { violations: worker.violations } : {}),
 			...(worker?.cli ? { cli: worker.cli } : {}),
 			...(worker?.model ? { model: worker.model } : {}),
 			...(worker?.turnMessage ? { assignment: worker.turnMessage } : {}),
@@ -167,10 +185,12 @@ export function createActiveTeamHubSource(
 				// A transient registry change (a main leaving while the Hub opens)
 				// must not take down the whole Team view; the next refresh retries.
 			}
+			const activeOwnerSessionId = VibeSessionRegistry.global().activeTeamHolder(source);
 			return projectActiveTeamHub(
 				snapshot(source, { limit: 100 }),
 				VibeSessionRegistry.global().view(source),
 				AgentRegistry.global(),
+				activeOwnerSessionId === undefined ? {} : { activeOwnerSessionId },
 			);
 		},
 		...(cwd

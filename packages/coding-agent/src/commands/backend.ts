@@ -221,7 +221,7 @@ export default class Backend extends Command {
 		}
 
 		if (action === "on") {
-			const live = listServeRegistrations().filter(entry => isPidAlive(entry.pid));
+			const live = listServeRegistrations({ includeOwn: true }).filter(entry => isPidAlive(entry.pid));
 			if (live.length > 1) {
 				process.stderr.write(
 					chalk.red(
@@ -419,10 +419,10 @@ export default class Backend extends Command {
 		const status = await daemonStatus();
 		const ids = await runningSessions(status.gatewayUrl);
 		const draining = await drainState(status.gatewayUrl);
-		const liveRegistrations = listServeRegistrations().filter(entry => isPidAlive(entry.pid));
+		const liveRegistrations = listServeRegistrations({ includeOwn: true }).filter(entry => isPidAlive(entry.pid));
 		const liveBackends = liveRegistrations.filter(entry => entry.own !== true).length;
 		const ownBackends = liveRegistrations.filter(entry => entry.own === true).length;
-		const targets = await liveBackendTargets();
+		const targets = await liveBackendTargets({ includeOwn: true });
 		const targetStates = await Promise.all(
 			targets.map(async target => ({ target, workState: await fetchBackendWorkState(target) })),
 		);

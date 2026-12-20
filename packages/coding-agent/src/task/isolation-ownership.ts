@@ -8,8 +8,7 @@
  */
 import * as path from "node:path";
 import * as natives from "@linxiraos/pi-natives";
-
-import { $ } from "bun";
+import { runHiddenCommand } from "@linxiraos/pi-utils";
 
 const { IsoBackendKind } = natives;
 
@@ -56,9 +55,9 @@ async function processStartToken(pid: number): Promise<string | null> {
 		const starttime = stat.slice(commEnd + 2).split(" ")[19];
 		return starttime && starttime.length > 0 ? starttime : null;
 	}
-	const res = await $`ps -o lstart= -p ${pid}`.quiet().nothrow();
+	const res = await runHiddenCommand(["ps", "-o", "lstart=", "-p", String(pid)]);
 	if (res.exitCode !== 0) return null;
-	const started = res.text().trim();
+	const started = res.stdout.trim();
 	return started.length > 0 ? started : null;
 }
 

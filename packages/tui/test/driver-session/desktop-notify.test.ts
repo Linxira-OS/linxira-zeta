@@ -174,6 +174,7 @@ describe("sendDesktopNotification", () => {
 			stdin: string;
 			stdout: string;
 			stderr: string;
+			windowsHide?: boolean;
 		};
 		expect(opts.cmd).toEqual([
 			"/usr/bin/notify-send",
@@ -187,6 +188,7 @@ describe("sendDesktopNotification", () => {
 		expect(opts.stdin).toBe("ignore");
 		expect(opts.stdout).toBe("ignore");
 		expect(opts.stderr).toBe("ignore");
+		expect(opts.windowsHide).toBe(true);
 		// `.unref()` is what actually decouples a slow notifier from process exit;
 		// without it Bun keeps the event loop pinned to the child even with
 		// stdio: "ignore".

@@ -58,6 +58,12 @@ export interface ImControlResult {
 	isError?: boolean;
 }
 
+/** Thread/sender scope within one chat; keeps sibling threads isolated. */
+export interface ImControlChatContext {
+	threadId?: string;
+	userId?: string;
+}
+
 /** Runtime sinks the controller needs (wired by zeta-server; shares `!model`). */
 export interface ImControlDeps {
 	listModels(): Promise<{ provider: string; models: string[] }[]>;
@@ -66,13 +72,21 @@ export interface ImControlDeps {
 		peer: string,
 		provider: string,
 		modelId: string,
+		context?: ImControlChatContext,
 	): Promise<{ ok: true; provider: string; modelId: string } | { ok: false; error: string }>;
-	getChatModel(channelId: ChannelId, peer: string): Promise<{ provider: string; modelId: string } | null>;
+	getChatModel(
+		channelId: ChannelId,
+		peer: string,
+		context?: ImControlChatContext,
+	): Promise<{ provider: string; modelId: string } | null>;
 	getChannelStatus(): { id: string; running: boolean }[];
 }
 
 /** The chat that invoked the tool via a sessionKey bound at hook time. */
-function resolveChat(router: SessionRouter, sessionKey: string): { channelId: ChannelId; peer: string } | null {
+function resolveChat(
+	router: SessionRouter,
+	sessionKey: string,
+): { channelId: ChannelId; peer: string; threadId?: string; userId?: string } | null {
 	return router.resolveImControlChat(sessionKey);
 }
 
@@ -111,12 +125,16 @@ export async function runImControl(
 		return { text: "No chat context for this session.", isError: true };
 	}
 	const { channelId, peer } = chat;
+	const context: ImControlChatContext = {
+		...(chat.threadId ? { threadId: chat.threadId } : {}),
+		...(chat.userId ? { userId: chat.userId } : {}),
+	};
 
 	switch (params.operation) {
 		case "list_workspaces": {
 			const entries = router.list();
 			if (entries.length === 0) return { text: "工作区: 无" };
-			const binding = await router.bindingFor(channelId, peer);
+			const binding = await router.bindingFor(channelId, peer, context);
 			const lines = ["工作区:"];
 			for (const [index, entry] of entries.entries()) {
 				lines.push(`{${index + 1}} [${entry.alias}] → ${entry.path}`);
@@ -134,7 +152,7 @@ export async function runImControl(
 		}
 		case "list_sessions": {
 			const entries = router.listBotSessions();
-			const activeId = await router.activeBotSessionIdFor(channelId, peer);
+			const activeId = await router.activeBotSessionIdFor(channelId, peer, context);
 			if (entries.length === 0) return { text: "没有默认空间会话。可以用 new_session 创建。" };
 			const lines = entries.map((entry, index) => {
 				const mark = entry.id === activeId ? " [当前]" : "";
@@ -152,7 +170,7 @@ export async function runImControl(
 			if (!entry) {
 				return { text: `Unknown bot session "${params.session}". Type list_sessions to see them.`, isError: true };
 			}
-			const result = await router.setActiveBotSession(channelId, peer, entry.id);
+			const result = await router.setActiveBotSession(channelId, peer, entry.id, context);
 			if (!result.ok) return { text: result.error, isError: true };
 			return { text: `Now talking to session [${entry.name}] (${entry.id}).` };
 		}
@@ -170,7 +188,7 @@ export async function runImControl(
 		case "bind_project": {
 			const project = params.project?.trim();
 			if (!project) return { text: "需要提供项目别名（project），例如 bind_project project=web。", isError: true };
-			const activeId = await router.activeBotSessionIdFor(channelId, peer);
+			const activeId = await router.activeBotSessionIdFor(channelId, peer, context);
 			if (!activeId || activeId === "relay") {
 				return { text: "当前聊天没有选中的 bot 会话；先 use_session 选择一个会话。", isError: true };
 			}
@@ -198,7 +216,7 @@ export async function runImControl(
 		case "set_language": {
 			const lang = params.language;
 			if (lang !== "zh" && lang !== "en") return { text: 'Language must be "zh" or "en".', isError: true };
-			await router.setLanguage(channelId, peer, lang);
+			await router.setLanguage(channelId, peer, lang, context);
 			return { text: lang === "zh" ? "本聊天回复语言已设为中文。" : "Reply language set to English for this chat." };
 		}
 		case "list_models": {
@@ -217,7 +235,7 @@ export async function runImControl(
 			if (!params.provider || !params.model) {
 				return runImControl(router, sessionKey, { operation: "list_models" }, deps);
 			}
-			const result = await deps.setChatModel(channelId, peer, params.provider, params.model);
+			const result = await deps.setChatModel(channelId, peer, params.provider, params.model, context);
 			if (!result.ok) return { text: result.error, isError: true };
 			return { text: `模型已切换: [${result.provider}] [${result.modelId}]` };
 		}
@@ -229,11 +247,11 @@ export async function runImControl(
 					? "渠道: 未启动"
 					: `渠道: ${status.map(c => `${c.id} ${c.running ? "运行中" : "未运行"}`).join(" / ")}`,
 			);
-			const binding = await router.bindingFor(channelId, peer);
+			const binding = await router.bindingFor(channelId, peer, context);
 			if (binding && binding !== COORDINATOR_ALIAS) {
 				lines.push(`当前路由: 工作区 [${binding}] (直达)`);
 			} else {
-				const activeId = await router.activeBotSessionIdFor(channelId, peer);
+				const activeId = await router.activeBotSessionIdFor(channelId, peer, context);
 				const active = activeId && activeId !== "relay" ? router.botSession(activeId) : undefined;
 				lines.push(
 					active
@@ -247,9 +265,9 @@ export async function runImControl(
 					? "工作区: 无"
 					: `工作区: ${workspaces.map((w, i) => `{${i + 1}} [${w.alias}]`).join(", ")}`,
 			);
-			const lang = await router.languageFor(channelId, peer);
+			const lang = await router.languageFor(channelId, peer, context);
 			lines.push(`语言: ${lang === "zh" ? "中文 (zh)" : lang === "en" ? "English (en)" : "未设置"}`);
-			const model = await deps.getChatModel(channelId, peer);
+			const model = await deps.getChatModel(channelId, peer, context);
 			lines.push(model ? `模型: [${model.provider}] [${model.modelId}]` : "模型: 未设置");
 			return { text: lines.join("\n") };
 		}

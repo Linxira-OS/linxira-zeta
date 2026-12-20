@@ -69,6 +69,9 @@ export interface CommandInputMap {
 		readonly body: string;
 		/** First-level member ids; absent keeps the room default (main). */
 		readonly targets?: ReadonlyArray<string>;
+		/** Optional target workspace/session; must match the room's real owner/workspace. */
+		readonly workspaceId?: WorkspaceId;
+		readonly sessionId?: SessionId;
 	};
 	"room.post": {
 		readonly roomId: string;

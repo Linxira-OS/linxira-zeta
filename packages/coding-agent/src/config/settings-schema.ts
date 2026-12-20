@@ -1,4 +1,4 @@
-import { lookup } from "./registry";
+import { all, lookup } from "./registry";
 // Side-effect import: the registry only knows a setting once its domain module
 // has run `register()`. The schema helpers below are reached from the gateway
 // panel and `/settings reset`, which can be the first thing to touch config —
@@ -6629,8 +6629,7 @@ export function getDefault<P extends SettingPath>(path: P): SettingValue<P> {
 
 /** Check if a path has UI metadata (should appear in settings panel) */
 export function hasUi(path: SettingPath): boolean {
-	const definition = SETTINGS_SCHEMA[path as keyof Schema];
-	return definition !== undefined && "ui" in definition;
+	return getUi(path) !== undefined;
 }
 
 /**
@@ -6657,12 +6656,23 @@ export function getUi(path: SettingPath): AnyUiMetadata | undefined {
 	return def && "ui" in def ? (def.ui as AnyUiMetadata) : undefined;
 }
 
-/** Get all paths for a specific tab */
+/**
+ * Get all paths for a specific tab. The retained schema carries the
+ * Zeta-owned keys; the registry carries the migrated settings, including
+ * registry-only rows such as `mcp.presets.*`. Enumerate the union once so the
+ * web/desktop panel matches the TUI settings panel.
+ */
 export function getPathsForTab(tab: SettingTab): SettingPath[] {
-	return (Object.keys(SETTINGS_SCHEMA) as SettingPath[]).filter(path => {
-		const ui = getUi(path);
-		return ui?.tab === tab;
-	});
+	const seen = new Set<SettingPath>();
+	const paths: SettingPath[] = [];
+	const add = (path: SettingPath): void => {
+		if (seen.has(path)) return;
+		seen.add(path);
+		if (getUi(path)?.tab === tab) paths.push(path);
+	};
+	for (const path of Object.keys(SETTINGS_SCHEMA) as SettingPath[]) add(path);
+	for (const setting of all()) add(setting.id);
+	return paths;
 }
 
 /** Get the type of a setting */

@@ -30,6 +30,7 @@ import { throwIfAborted } from "../tool-errors";
 import { probeCdpStatus } from "./attach";
 import { discardOwnedProfileSessions, resolveSharedBrowserLaunchSpec, seedOwnedProfilePreferences } from "./launch";
 import type { SharedTargetScope } from "./orphan-registry";
+import { type BrowserProcessRecord, registerBrowserProcess } from "./process-registry";
 import { describeUnit, isLiveUnit, type UnitIdentity, UnitLease } from "./unit-lease";
 
 /** Chrome prints this on stderr once the CDP listener is up; the daemon's ready check captures the line. */
@@ -88,6 +89,8 @@ export interface SharedBrowserEndpoint {
 	projectDir: string;
 	/** Keeps Chrome alive while this process uses it; release on dispose. */
 	lease: UnitLease;
+	/** Durable process-ownership record for the daemon-launched Chromium. */
+	processRecord?: BrowserProcessRecord;
 }
 
 /** Stable unit key of the shared automation browser. */
@@ -153,6 +156,7 @@ export async function ensureSharedBrowser(opts: {
 	headless: boolean;
 	viewport?: { width: number; height: number };
 	signal?: AbortSignal;
+	ownerSessionId?: string;
 }): Promise<SharedBrowserEndpoint> {
 	const projectDir = await canonicalProjectDir(opts.projectDir);
 	const name = sharedBrowserDaemonName(opts.headless);
@@ -185,7 +189,15 @@ export async function ensureSharedBrowser(opts: {
 		const existing = await describeSharedUnit(client, identity, opts.signal);
 		let reason: string | undefined;
 		if (isLiveUnit(existing)) {
-			const adopted = await openShared(client, request, projectDir, launch.executablePath, false, opts.signal);
+			const adopted = await openShared(
+				client,
+				request,
+				projectDir,
+				launch.executablePath,
+				false,
+				opts.signal,
+				opts.ownerSessionId,
+			);
 			if (typeof adopted !== "string") return adopted;
 			reason = `the running Chrome (pid ${existing?.pids[0] ?? "?"}) was unusable (${adopted}), so it was stopped`;
 		}
@@ -205,6 +217,7 @@ export async function ensureSharedBrowser(opts: {
 			launch.executablePath,
 			reason !== undefined,
 			opts.signal,
+			opts.ownerSessionId,
 		);
 		if (typeof started !== "string") return started;
 		throw new ToolError(
@@ -227,6 +240,7 @@ async function openShared(
 	executablePath: string,
 	replace: boolean,
 	signal?: AbortSignal,
+	ownerSessionId?: string,
 ): Promise<SharedBrowserEndpoint | string> {
 	let lease: UnitLease;
 	try {
@@ -240,7 +254,20 @@ async function openShared(
 	const unit = lease.unit;
 	const wsEndpoint = wsEndpointOf(unit);
 	if (wsEndpoint && (await probeEndpoint(wsEndpoint))) {
-		return { wsEndpoint, pid: unit.pids[0], daemonName: request.key, projectDir, lease };
+		const pid = unit.pids[0];
+		const processRecord =
+			pid === undefined
+				? undefined
+				: await registerBrowserProcess({
+						pid,
+						kind: "shared-daemon",
+						executable: executablePath,
+						profileDir: sharedBrowserProfileDir(projectDir, request.key),
+						projectDir,
+						ownerSessionId: ownerSessionId ?? null,
+						daemonName: request.key,
+					});
+		return { wsEndpoint, pid, daemonName: request.key, projectDir, lease, processRecord };
 	}
 	await lease.release();
 	const failure = !isLiveUnit(unit)

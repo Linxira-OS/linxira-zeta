@@ -28,7 +28,7 @@ import {
 	type AgentGroup,
 	type UserAgentGroupParent,
 } from "../task/agent-groups";
-import { validateUserGroupDraft, writeUserGroup } from "../task/agent-presets";
+import { validateUserGroupDraft, writeAgentGroups, writeUserGroup } from "../task/agent-presets";
 import { discoverAgents, type DiscoveryResult } from "../task/discovery";
 import { resolveAgentPrewalkDefault } from "../task/prewalk";
 import { createModelBrowserSource } from "./model-browser-source";
@@ -161,6 +161,13 @@ export function createAgentsHubDeps(
 				return;
 			}
 			throw new Error(`User group not found: ${id}`);
+		},
+		setAgentGroups: async (name, groups) => {
+			const { agents } = await discoverAgents(cwd, undefined, extensionRoots());
+			const agent = agents.find(candidate => candidate.name === name);
+			if (!agent) throw new Error(`Agent preset not found: ${name}`);
+			await writeAgentGroups(cwd, agent, groups);
+			await refreshAgentDiscovery(cwd, extensionRoots());
 		},
 		getAvailableModels: () => modelRegistry.getAvailable(),
 		effectiveModelPatterns: agent =>

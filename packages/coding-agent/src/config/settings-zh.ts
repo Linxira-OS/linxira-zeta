@@ -1798,6 +1798,11 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		label: "MCP 项目配置",
 		description: "从项目根目录加载 .mcp.json/mcp.json",
 	},
+	"mcp.presets.stylekit": {
+		label: "StyleKit MCP",
+		description:
+			"启用内置 StyleKit 托管 MCP 服务器（https://www.stylekit.top/mcp）。它的六个只读工具按需提供：逐个准入前不会加入请求；同名用户/项目服务器或相同 URL 条目优先",
+	},
 	"mcp.precedence": {
 		label: "MCP 工具优先级",
 		description:

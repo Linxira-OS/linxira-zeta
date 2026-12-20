@@ -6,6 +6,8 @@ import type { Settings } from "../../../config/settings";
 import { getAllProvidersInfo } from "../../../discovery";
 import type { CustomTool } from "../../../extensibility/custom-tools/types";
 import { setMcpServerEnabled } from "../../../mcp/config-writer";
+import { setMcpPresetEnabled } from "../../../mcp/management";
+import { getMcpPreset } from "../../../mcp/presets";
 import type { MCPManager } from "../../../mcp/manager";
 import { MCP_CONNECTION_STATUS_EVENT_CHANNEL } from "../../../mcp/startup-events";
 import type { EventBus } from "../../../utils/event-bus";
@@ -43,6 +45,25 @@ export function createExtensionDashboardRuntime(options: {
 				name,
 				enabled,
 			});
+		},
+		async persistMcpPresetToggle(name, enabled) {
+			const preset = getMcpPreset(name);
+			if (!preset) throw new Error(`Unknown MCP preset: ${name}`);
+			// Setting-only persistence; applyMcpToggle performs the live connect/disconnect.
+			const result = await setMcpPresetEnabled(
+				{
+					settings,
+					cwd,
+					discovery: {
+						enableProjectConfig: cfgMcpEnableProjectConfig.get(settings),
+						filterExa: true,
+						filterBrowser: browserMcpFilterEnabled?.() ?? false,
+					},
+				},
+				preset.id,
+				enabled,
+			);
+			if (!result.ok) throw new Error(result.message);
 		},
 		applyMcpToggle: (name, enabled) =>
 			applyMcpToggleRuntime({

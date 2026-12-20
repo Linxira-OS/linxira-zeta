@@ -335,6 +335,10 @@ export interface AgentDefinition {
 	prewalk?: boolean | string;
 	/** Advisor for spawned sessions of this agent: `true` = advise with the default advisor-role model, string = advise with that model pattern (optional `:level` suffix). Absent/`false` = no advisor. */
 	advisor?: boolean | string;
+	/** Host grants this preset may use when the host supplies them; never self-granted by frontmatter. */
+	requiredHostGrants?: string[];
+	/** True when loaded from a plugin/extension root; never edit its file in place. */
+	plugin?: boolean;
 	source: AgentSource;
 	filePath?: string;
 }

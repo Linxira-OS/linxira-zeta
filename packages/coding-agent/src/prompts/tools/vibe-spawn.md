@@ -7,12 +7,10 @@ CLI flavor by task:
 
 `prompt`: first session instruction. Worker starts with NO context beyond it; include files, constraints, acceptance criteria.
 `name`: optional session label; otherwise generated.
-`cwd`: optional worker working directory or git worktree; defaults to the director's cwd. Give concurrent writers distinct worktrees so their per-checkout writer leases run in parallel instead of serializing.
-`persona`: optional Team persona id. The persona's role, model/thinking preferences,
-skills, permissions, memory scope and scoped plugin pack are prepended to `prompt`.
-Repository `AGENTS.md` remains repository guidance, never the persona.
+`cwd`: optional worker working directory or git worktree; defaults to the director's cwd. Workers in the same checkout may write concurrently (optimistic shared tree: concurrent edits to the same file can overwrite each other); give concurrent writers distinct worktrees when they need separate checkouts. Team module leases still serialize writers in the same project/module.
+`persona`: optional Team persona role-pack id (`.zeta/personas/<id>.json`); defaults to the role id. Only that persona is applied to this worker (never the main's or another role's persona); the worker identity layers are global user instructions -> repository `AGENTS.md` -> `.zeta/team-profile.md` -> persona role pack -> assignment scope. Repository `AGENTS.md` remains repository guidance, never the persona.
 
-`role` is the worker's DURABLE module identity (`docs`, `tests`, `registry`, `signing`, `ui`, `ci`) — never an assignment (`docs-fix`, `registry-audit`, `task-1`). Call `vibe_list` first. If the role already exists, continue it with `vibe_send`; NEVER spawn a second worker for the same role. The first spawn of a new module role must pass `newRole: true`. `newGeneration: true` is only for replacing an idle or dead role, not for a new task.
+`role` is the worker's DURABLE role id from the Team catalog (`team_config { op: "role.list" }`) — never an assignment (`docs-fix`, `registry-audit`, `task-1`). Call `vibe_list` first. If the role already exists, continue it with `vibe_send`; NEVER spawn a second worker for the same role. Unknown or retired roles fail with the list of available catalog roles; define a durable role first with `team_config { op: "role.put" }`. A v1 Team must run `team_config { op: "team.upgrade" }` before spawning. `newGeneration: true` is only for replacing an idle or dead role, not for a new task.
 
 `outputSchema` optionally requests a structured verdict for this first turn (same JTD/JSON-schema shape as `task`); `schemaMode` defaults to `permissive` and `strict` fails an invalid output. The verdict is validated/published at `agent://<id>/<field>` and summarized by a `<structured ... />` line in the turn result. Omit both for the normal prose result.
 

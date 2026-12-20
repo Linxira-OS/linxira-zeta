@@ -182,6 +182,23 @@ const DISCARDED_TURN_USAGE_PURPOSE = "discarded-turn";
  */
 const MAX_WRITE_CONFLICT_RECOVERIES = 3;
 
+/**
+ * Outcome of an asynchronous conflict recovery. `retry` keeps the same file
+ * and epoch; `rotated` means recovery itself called `#moveOffSessionFile` and
+ * bumped `#diskEpoch` to the new value; `superseded` means another operation
+ * changed the epoch/file while recovery was reading, so the caller must stop
+ * and leave the durability record to that operation.
+ */
+type WriteConflictRecovery =
+	| { kind: "retry"; path: string }
+	| { kind: "rotated"; path: string; epoch: number }
+	| { kind: "superseded" };
+
+/** Mutable epoch guard for authoritative repair across an internal rotation. */
+interface AuthoritativePublishGuard {
+	epoch: number;
+}
+
 /** A fresh session id. */
 export function mintSessionId(): string {
 	return Bun.randomUUIDv7();
@@ -1394,6 +1411,12 @@ export class SessionManager {
 	 */
 	#sessionClaim: { sessionId: string; release: (() => void) | undefined } | undefined;
 	/**
+	 * Keep claiming fail-closed after a caller (server/attach rails) explicitly
+	 * acquired ownership with `{ failClosed: true }`: rotations must not fall
+	 * back to the legacy fail-open lease behavior.
+	 */
+	#sessionClaimFailClosed = false;
+	/**
 	 * The background artifact copy a move or branch to `sessionFile` started (see
 	 * {@link #moveOffSessionFile}, {@link createBranchedSession}). Never rejects.
 	 */
@@ -1485,17 +1508,50 @@ export class SessionManager {
 	 * does. A failed claim is retried on the next write, so a writer takes over
 	 * once the owner closed the session or exited.
 	 */
-	#claimSession(): void {
+	#claimSession(options?: { failClosed?: boolean }): void {
 		const sessionId = this.#segmentId;
 		const sessionFile = this.#sessionFile;
 		if (!this.#persist || !sessionFile || !this.#storage.claimSession) return;
 		const current = this.#sessionClaim;
 		if (current?.sessionId === sessionId && current.release) return;
 		if (current && current.sessionId !== sessionId) current.release?.();
+		if (options?.failClosed) this.#sessionClaimFailClosed = true;
+		const failClosed = options?.failClosed ?? this.#sessionClaimFailClosed;
 		// The storage also checks that the path still holds this session: if
 		// another session was moved onto it, the claim fails and the next write
 		// moves this session to a sibling instead of appending into that journal.
-		this.#sessionClaim = { sessionId, release: this.#storage.claimSession(sessionId, sessionFile) ?? undefined };
+		this.#sessionClaim = {
+			sessionId,
+			release:
+				this.#storage.claimSession(sessionId, sessionFile, failClosed ? { failClosed: true } : undefined) ??
+				undefined,
+		};
+	}
+
+	#releaseSessionClaim(): void {
+		const claim = this.#sessionClaim;
+		this.#sessionClaim = undefined;
+		claim?.release?.();
+	}
+
+	/**
+	 * Take this process's ownership lease on the current session now instead
+	 * of lazily on the first write. `failClosed` makes an unavailable lease
+	 * (permission/probe error) report failure instead of being mistaken for
+	 * proven exclusivity, and keeps later rotations fail-closed too.
+	 */
+	claimOwnership(options?: { failClosed?: boolean }): boolean {
+		if (!this.#persist || !this.#sessionFile || !this.#storage.claimSession) return true;
+		const current = this.#sessionClaim;
+		if (current?.sessionId === this.#segmentId && current.release) return true;
+		this.#claimSession(options);
+		const claim = this.#sessionClaim;
+		return claim?.sessionId === this.#segmentId && claim.release !== undefined;
+	}
+
+	/** Release the ownership lease immediately (idempotent; close/destroy uses this). */
+	releaseOwnershipClaim(): void {
+		this.#releaseSessionClaim();
 	}
 
 	/**
@@ -1559,12 +1615,30 @@ export class SessionManager {
 	#adoptForeignEntries(foreign: readonly SessionEntry[], diskSize: number): void {
 		const leaf = this.#index.leafId();
 		let adopted = 0;
+		let latestTitleChange: TitleChangeEntry | undefined;
 		for (const entry of foreign) {
 			// A recovery that raced this one may already have kept it.
 			if (this.#index.has(entry.id)) continue;
 			this.#entries.push(entry);
 			this.#index.insert(entry);
 			adopted++;
+			if (
+				entry.type === TITLE_CHANGE_ENTRY_TYPE &&
+				(!latestTitleChange || entry.timestamp >= latestTitleChange.timestamp)
+			) {
+				latestTitleChange = entry;
+			}
+		}
+		if (latestTitleChange && latestTitleChange.timestamp >= this.#titleUpdatedAt) {
+			// A concurrent rename's audit entry is authoritative for the title
+			// state too: the retried rewrite must publish that title slot, not
+			// overwrite it with this manager's stale in-memory title.
+			this.#sessionName = latestTitleChange.title;
+			this.#titleSource = latestTitleChange.source;
+			this.#titleUpdatedAt = latestTitleChange.timestamp;
+			this.#header.title = latestTitleChange.title;
+			this.#header.titleSource = latestTitleChange.source;
+			this.#hasTitleSlot = true;
 		}
 		this.#index.setLeaf(leaf);
 		this.#expectedDiskSize = diskSize;
@@ -1608,28 +1682,34 @@ export class SessionManager {
 	}
 
 	/** Asynchronous {@link #recoverFromWriteConflictSync}. */
-	async #recoverFromWriteConflict(error: unknown, recoveries: number): Promise<string | undefined> {
+	async #recoverFromWriteConflict(error: unknown, recoveries: number): Promise<WriteConflictRecovery | undefined> {
 		const contested = this.#conflictedSessionFile(error);
 		if (!contested) return undefined;
-		if (recoveries >= MAX_WRITE_CONFLICT_RECOVERIES) return this.#moveOffSessionFile("contested");
+		const rotated = (reason: SessionPersistenceNotice["reason"]): WriteConflictRecovery => ({
+			kind: "rotated",
+			path: this.#moveOffSessionFile(reason),
+			epoch: this.#diskEpoch,
+		});
+		if (recoveries >= MAX_WRITE_CONFLICT_RECOVERIES) return rotated("contested");
 		const epoch = this.#diskEpoch;
 		let content: string;
 		try {
 			content = await this.#storage.readText(contested);
 		} catch (readError) {
-			// A synchronous rewrite during the read already recovered; retry against its result.
-			if (this.#diskEpoch !== epoch || this.#sessionFile !== contested) return this.#sessionFile;
-			if (!isEnoent(readError)) return this.#moveOffSessionFile("replaced");
+			// A synchronous rewrite or rotation during the read already owns the
+			// durability record; the caller must stop and never adopt its epoch.
+			if (this.#diskEpoch !== epoch || this.#sessionFile !== contested) return { kind: "superseded" };
+			if (!isEnoent(readError)) return rotated("replaced");
 			this.#expectedDiskSize = null;
-			return contested;
+			return { kind: "retry", path: contested };
 		}
-		if (this.#diskEpoch !== epoch || this.#sessionFile !== contested) return this.#sessionFile;
+		if (this.#diskEpoch !== epoch || this.#sessionFile !== contested) return { kind: "superseded" };
 		const foreign = this.#foreignEntriesIn(content);
-		if (!foreign) return this.#moveOffSessionFile("replaced");
+		if (!foreign) return rotated("replaced");
 		await resolveBlobRefsInEntries(foreign, this.#blobs);
-		if (this.#diskEpoch !== epoch || this.#sessionFile !== contested) return this.#sessionFile;
+		if (this.#diskEpoch !== epoch || this.#sessionFile !== contested) return { kind: "superseded" };
 		this.#adoptForeignEntries(foreign, Buffer.byteLength(content, "utf8"));
-		return contested;
+		return { kind: "retry", path: contested };
 	}
 
 	/**
@@ -1712,7 +1792,17 @@ export class SessionManager {
 			usageBase,
 			providerPromptCacheKey: SessionManager.getInheritedProviderPromptCacheKey(this.#header),
 		};
+		// The old segment is sealed before anything points at the successor:
+		// close its append writer, bump the disk epoch so queued/in-flight work
+		// for the old path abandons at its epoch/commit guard, and drop the
+		// old disk/fence tails so the new segment's first publish does not wait
+		// behind a stale rewrite (and the old rewrite cannot mark the new
+		// segment current or overwrite its byte expectation).
 		this.#closeWriterEventually();
+		this.#diskEpoch++;
+		this.#diskTail = Promise.resolve();
+		this.#atomicRewriteFenceEpoch = null;
+		this.#atomicRewriteDirty = false;
 		this.#sessionFile = to;
 		this.#expectedDiskSize = null;
 		this.#fileIsCurrent = false;
@@ -1823,13 +1913,13 @@ export class SessionManager {
 		const previousDiskTail = this.#diskTail;
 		const writer = this.#writer;
 		this.#diskEpoch++;
-		const epoch = this.#diskEpoch;
+		const guard: AuthoritativePublishGuard = { epoch: this.#diskEpoch };
 		this.#writer = undefined;
 		this.#diskTail = Promise.resolve();
 		this.#forceFileCreation = true;
 		this.#fileIsCurrent = false;
 		this.#rewriteRequired = true;
-		this.#atomicRewriteFenceEpoch = epoch;
+		this.#atomicRewriteFenceEpoch = guard.epoch;
 		if (!this.#diskFailure) this.#diskFailure = operationError;
 		try {
 			await previousDiskTail.catch(() => undefined);
@@ -1862,12 +1952,8 @@ export class SessionManager {
 						new Error("Session file disappeared during authoritative repair."),
 					]);
 				}
-				await this.#publishAuthoritativeBody(
-					sessionFile,
-					operationError,
-					() => !this.#released && this.#diskEpoch === epoch,
-				);
-				if (this.#diskEpoch !== epoch) {
+				await this.#publishAuthoritativeBody(sessionFile, operationError, guard);
+				if (this.#diskEpoch !== guard.epoch) {
 					throw this.#latchIndeterminate(operationError, [
 						new Error("Authoritative session repair was superseded before verification."),
 					]);
@@ -1882,7 +1968,7 @@ export class SessionManager {
 			if (error instanceof SessionPersistenceIndeterminateError) throw error;
 			throw this.#latchIndeterminate(operationError, [toError(error)]);
 		} finally {
-			if (this.#atomicRewriteFenceEpoch === epoch) this.#atomicRewriteFenceEpoch = null;
+			if (this.#atomicRewriteFenceEpoch === guard.epoch) this.#atomicRewriteFenceEpoch = null;
 		}
 	}
 
@@ -1897,22 +1983,42 @@ export class SessionManager {
 	async #publishAuthoritativeBody(
 		sessionFile: string,
 		operationError: Error,
-		commitGuard?: () => boolean,
+		guard?: AuthoritativePublishGuard,
 		recoveries = 0,
 	): Promise<void> {
-		const target =
-			sessionFile === this.#sessionFile && this.#sessionOwnedElsewhere()
-				? this.#moveOffSessionFile("open-elsewhere")
-				: sessionFile;
+		let target = sessionFile;
+		if (target === this.#sessionFile && this.#sessionOwnedElsewhere()) {
+			target = this.#moveOffSessionFile("open-elsewhere");
+			if (guard) {
+				// The rotation was part of this repair: follow its new epoch so
+				// the publish is not discarded by the old commit guard.
+				guard.epoch = this.#diskEpoch;
+				this.#atomicRewriteFenceEpoch = guard.epoch;
+			}
+		}
 		const body = this.#serializeBody();
-		const options = { expectedSize: this.#expectedDiskSize, commitGuard };
+		const options = {
+			expectedSize: this.#expectedDiskSize,
+			commitGuard: guard ? () => !this.#released && this.#diskEpoch === guard.epoch : undefined,
+		};
 		try {
 			await (this.#storage.writeLinesAtomic
 				? this.#storage.writeLinesAtomic(target, body.lines, options)
 				: this.#storage.writeTextAtomic(target, body.lines.join(""), options));
 		} catch (error) {
-			const retryPath = await this.#recoverFromWriteConflict(error, recoveries);
-			if (retryPath) return this.#publishAuthoritativeBody(retryPath, operationError, commitGuard, recoveries + 1);
+			const recovery = await this.#recoverFromWriteConflict(error, recoveries);
+			if (recovery) {
+				if (recovery.kind === "superseded") {
+					if (guard) return;
+					const next = this.#sessionFile ?? target;
+					return this.#publishAuthoritativeBody(next, operationError, guard, recoveries + 1);
+				}
+				if (recovery.kind === "rotated" && guard) {
+					guard.epoch = recovery.epoch;
+					this.#atomicRewriteFenceEpoch = guard.epoch;
+				}
+				return this.#publishAuthoritativeBody(recovery.path, operationError, guard, recoveries + 1);
+			}
 			const recoveryErrors = [toError(error)];
 			try {
 				await this.#storage.drain();
@@ -1931,7 +2037,7 @@ export class SessionManager {
 				throw this.#latchIndeterminate(operationError, recoveryErrors);
 			}
 		}
-		this.#recordFullRewrite(body.bytes);
+		if (!guard || this.#diskEpoch === guard.epoch) this.#recordFullRewrite(body.bytes);
 	}
 
 	#appendWriter(): SessionStorageWriter {
@@ -2199,15 +2305,23 @@ export class SessionManager {
 	 * moved so callers skip current-marking updates; a body that landed before
 	 * that change still advances the durable byte record after readback.
 	 */
-	async #runFencedAtomicRewrite(epoch: number): Promise<boolean> {
+	async #runFencedAtomicRewrite(initialEpoch: number): Promise<boolean> {
 		if (this.#released) return false;
+		let epoch = initialEpoch;
 		this.#atomicRewriteFenceEpoch = epoch;
 		let recoveries = 0;
 		try {
 			do {
 				this.#atomicRewriteDirty = false;
 				await this.#closeWriterHandle();
-				if (this.#sessionOwnedElsewhere()) this.#moveOffSessionFile("open-elsewhere");
+				if (this.#sessionOwnedElsewhere()) {
+					// This rewrite owns the rotation to a fresh sibling and is
+					// responsible for publishing the transcript there, so follow
+					// the epoch moveOff started instead of abandoning the write.
+					this.#moveOffSessionFile("open-elsewhere");
+					epoch = this.#diskEpoch;
+					this.#atomicRewriteFenceEpoch = epoch;
+				}
 				const sessionFile = this.#sessionFile;
 				if (!sessionFile) return false;
 				if (this.#diskEpoch !== epoch) return false;
@@ -2221,28 +2335,42 @@ export class SessionManager {
 						? this.#storage.writeLinesAtomic(sessionFile, body.lines, options)
 						: this.#storage.writeTextAtomic(sessionFile, body.lines.join(""), options));
 				} catch (error) {
-					if (await this.#recoverFromWriteConflict(error, recoveries)) {
+					const recovery = await this.#recoverFromWriteConflict(error, recoveries);
+					if (recovery) {
+						if (recovery.kind === "superseded") return false;
+						if (recovery.kind === "rotated") {
+							epoch = recovery.epoch;
+							this.#atomicRewriteFenceEpoch = epoch;
+						}
 						recoveries++;
 						// Publish the whole transcript against what the recovery found on the next pass.
 						this.#atomicRewriteDirty = true;
 						continue;
 					}
-					try {
-						if (textMatchesLines(await this.#storage.readText(sessionFile), body.lines)) {
-							this.#recordFullRewrite(body.bytes);
+					if (this.#sessionFile === sessionFile) {
+						try {
+							if (textMatchesLines(await this.#storage.readText(sessionFile), body.lines)) {
+								this.#recordFullRewrite(body.bytes);
+							}
+						} catch {
+							// Preserve the publish error when durable state cannot be read back.
 						}
-					} catch {
-						// Preserve the publish error when durable state cannot be read back.
 					}
 					throw error;
 				}
-				if (this.#diskEpoch !== epoch) {
-					try {
-						if (textMatchesLines(await this.#storage.readText(sessionFile), body.lines)) {
-							this.#recordFullRewrite(body.bytes);
+				if (this.#diskEpoch !== epoch || this.#sessionFile !== sessionFile) {
+					// A superseding rewrite or rotation owns the durability record
+					// now. Only read back/record when the path is still this
+					// operation's target; recording an old segment's bytes would
+					// corrupt the new segment's expectedSize.
+					if (this.#sessionFile === sessionFile) {
+						try {
+							if (textMatchesLines(await this.#storage.readText(sessionFile), body.lines)) {
+								this.#recordFullRewrite(body.bytes);
+							}
+						} catch {
+							// A superseding rewrite owns the durability record when its body cannot be read back.
 						}
-					} catch {
-						// A superseding rewrite owns the durability record when its body cannot be read back.
 					}
 					return false;
 				}
@@ -2440,6 +2568,9 @@ export class SessionManager {
 	}
 
 	#resetToNewSession(options?: NewSessionOptions, forcedSessionFile?: string): string | undefined {
+		// A fresh session abandons the previous file/id; release its lease so an
+		// old segment is not held through the successor's lazy lifetime.
+		this.#releaseSessionClaim();
 		this.#diskTail = Promise.resolve();
 		this.#clearDiskError();
 		this.#expectedDiskSize = null;
@@ -2477,6 +2608,7 @@ export class SessionManager {
 			origin: this.#origin,
 			client: options?.client ?? this.#client ?? this.#header?.client,
 			memoryNamespace: options?.memoryNamespace ?? this.#header?.memoryNamespace,
+			memoryScopes: options?.memoryScopes ?? this.#header?.memoryScopes,
 			parentSession: options?.parentSession,
 			providerPromptCacheKey: options?.providerPromptCacheKey,
 			taskPromptCacheKey: options?.taskPromptCacheKey,
@@ -2837,8 +2969,7 @@ export class SessionManager {
 		this.#draftOnlySessionCleanupArmed = false;
 		// A switch gives up the previous file. Opening claims nothing: the first
 		// write does, so inspecting a session never counts as owning it.
-		this.#sessionClaim?.release?.();
-		this.#sessionClaim = undefined;
+		this.#releaseSessionClaim();
 
 		const resolvedSessionFile = path.resolve(sessionFile);
 		const loaded = loadedSession ?? (await loadSessionFile(resolvedSessionFile, this.#storage));
@@ -2970,6 +3101,7 @@ export class SessionManager {
 		const timestamp = nowIso();
 		// A fork is a new conversation: it keeps the parent ancestry record
 		// (`parentSession`) but mints its own conversation id (ADR-0142).
+		this.#releaseSessionClaim();
 		const conversationId = mintSessionId();
 		this.#segmentId = conversationId;
 		this.#conversationId = conversationId;
@@ -3007,6 +3139,7 @@ export class SessionManager {
 		this.#artifactManager = null;
 		this.#artifactManagerLocalRoot = null;
 		this.#rememberBreadcrumb(this.#cwd, this.#sessionFile);
+		this.#claimSession();
 
 		await this.#rewriteAtomically();
 		return { oldSessionFile, newSessionFile: this.#sessionFile };
@@ -3045,7 +3178,7 @@ export class SessionManager {
 		const claimDestination = async (file: string): Promise<void> => {
 			const id = await readSessionHeaderId(file);
 			if (id === undefined || id === destination?.id) return;
-			const release = this.#storage.claimSession?.(id, file);
+			const release = this.#storage.claimSession?.(id, file, { failClosed: true });
 			if (release === null) {
 				throw new SessionMoveRefusedError(
 					`Cannot move session to "${file}": another live omp process writes the session there. Nothing was moved.`,
@@ -3069,7 +3202,7 @@ export class SessionManager {
 			// Every persisted move rewrites the journal (at least its header cwd),
 			// even when the path stays the same.
 			await assertSourceIsOurs(this.#sessionFile);
-			this.#claimSession();
+			this.#claimSession({ failClosed: true });
 			if (this.#sessionClaim?.release === undefined) {
 				throw new SessionMoveRefusedError(
 					`Cannot move session "${this.#sessionFile}": another live omp process writes it. Nothing was moved.`,
@@ -3448,56 +3581,59 @@ export class SessionManager {
 	/** Flush, then close the append writer. */
 	async close(): Promise<void> {
 		if (!this.#persist) return;
-		// Closing gives up this process's ownership claim; a later write reclaims it.
-		const claim = this.#sessionClaim;
-		claim?.release?.();
-		if (claim) claim.release = undefined;
-		// A prior `flushSync` can self-conflict with this manager's own
-		// unconfirmed deferred publish; drain despite the latch so that
-		// publish can still confirm before we give up on the transcript.
-		await this.#scheduleDiskWork(
-			async () => {
-				const hadWriter = this.#writer !== undefined;
-				await this.#closeWriterHandle();
-				if (hadWriter || (this.#sessionFile && this.#storage.existsSync(this.#sessionFile)))
-					this.#fileIsCurrent = true;
-			},
-			{ ignorePriorError: true },
-		);
-		await this.#pendingArtifactCopy?.done;
-		await this.#dropIfEmptyAndNoDraft();
-		// Wait for any queued backing writes (IndexedSessionStorage per-path
-		// tail) to become durable so a graceful shutdown does not exit while
-		// a fire-and-forget publish is still on the wire.
-		await this.#scheduleDiskWork(
-			async () => {
-				await this.#storage.drain();
-			},
-			{ ignorePriorError: true },
-		);
-		if (
-			this.#diskFailure &&
-			this.#sessionFile &&
-			this.#storage.defersSyncPublish &&
-			!this.#entriesReleased &&
-			this.#shouldHaveSessionFile()
-		) {
-			// Deferred-publish only: a synchronous backend's drain() is a
-			// no-op, so any failure there is a genuine external conflict or a
-			// permanent write failure, not a self-race this retry can catch
-			// up on. seal() disabled the ordinary mid-life repair path, so
-			// close() issues the terminal write directly instead.
-			const operationError = this.#diskFailure;
-			const sessionFile = this.#sessionFile;
+		try {
+			// A prior `flushSync` can self-conflict with this manager's own
+			// unconfirmed deferred publish; drain despite the latch so that
+			// publish can still confirm before we give up on the transcript.
 			await this.#scheduleDiskWork(
 				async () => {
-					await this.#publishAuthoritativeBody(sessionFile, operationError);
-					this.#clearDiskError();
+					const hadWriter = this.#writer !== undefined;
+					await this.#closeWriterHandle();
+					if (hadWriter || (this.#sessionFile && this.#storage.existsSync(this.#sessionFile)))
+						this.#fileIsCurrent = true;
 				},
 				{ ignorePriorError: true },
-			).catch(() => undefined);
+			);
+			await this.#pendingArtifactCopy?.done;
+			await this.#dropIfEmptyAndNoDraft();
+			// Wait for any queued backing writes (IndexedSessionStorage per-path
+			// tail) to become durable so a graceful shutdown does not exit while
+			// a fire-and-forget publish is still on the wire.
+			await this.#scheduleDiskWork(
+				async () => {
+					await this.#storage.drain();
+				},
+				{ ignorePriorError: true },
+			);
+			if (
+				this.#diskFailure &&
+				this.#sessionFile &&
+				this.#storage.defersSyncPublish &&
+				!this.#entriesReleased &&
+				this.#shouldHaveSessionFile()
+			) {
+				// Deferred-publish only: a synchronous backend's drain() is a
+				// no-op, so any failure there is a genuine external conflict or a
+				// permanent write failure, not a self-race this retry can catch
+				// up on. seal() disabled the ordinary mid-life repair path, so
+				// close() issues the terminal write directly instead.
+				const operationError = this.#diskFailure;
+				const sessionFile = this.#sessionFile;
+				await this.#scheduleDiskWork(
+					async () => {
+						await this.#publishAuthoritativeBody(sessionFile, operationError);
+						this.#clearDiskError();
+					},
+					{ ignorePriorError: true },
+				).catch(() => undefined);
+			}
+			if (this.#diskFailure) throw this.#diskFailure;
+		} finally {
+			// Hold the ownership lease through the writer drain, artifact copy,
+			// draft GC, and terminal write so no other writer can claim the file
+			// while close is still acting on it. Release even if close throws.
+			this.#releaseSessionClaim();
 		}
-		if (this.#diskFailure) throw this.#diskFailure;
 	}
 
 	/**
@@ -4104,7 +4240,7 @@ export class SessionManager {
 		// another live process owns the session, so leave it alone.
 		const sessionId = await readSessionHeaderId(sessionPath);
 		if (!sessionId) return null;
-		const probe = storage.claimSession(sessionId, sessionPath);
+		const probe = storage.claimSession(sessionId, sessionPath, { failClosed: true });
 		if (!probe) return null;
 		let manager: SessionManager | undefined;
 		try {
@@ -4329,6 +4465,8 @@ export class SessionManager {
 		compactionThreshold?: { thresholdPercent: number; thresholdTokens: number };
 		isolated?: boolean;
 		workPoolYieldItems?: WorkPoolYieldItem[];
+		teamPersona?: SessionInitEntry["teamPersona"];
+		teamWriteScope?: SessionInitEntry["teamWriteScope"];
 	}): string {
 		const entry: SessionInitEntry = { type: "session_init", ...this.#freshEntryFields(), ...init };
 		this.#recordEntry(entry);
@@ -4795,6 +4933,21 @@ export class SessionManager {
 		if (this.#header.memoryNamespace === namespace) return;
 		if (namespace === undefined) delete this.#header.memoryNamespace;
 		else this.#header.memoryNamespace = namespace;
+		if (!this.#persist || !this.#sessionFile || !this.#shouldHaveSessionFile()) return;
+		this.#rewriteRequired = true;
+		await this.#rewriteAtomically();
+	}
+
+	/** This conversation's IM memory scope contract, or `undefined` for a legacy single-namespace session. */
+	getMemoryScopes(): SessionHeader["memoryScopes"] {
+		return this.#header.memoryScopes;
+	}
+
+	/** Pin the IM memory scope contract on the header; `undefined` clears it. */
+	async setMemoryScopes(scopes: SessionHeader["memoryScopes"]): Promise<void> {
+		if (Bun.deepEquals(this.#header.memoryScopes, scopes)) return;
+		if (scopes === undefined) delete this.#header.memoryScopes;
+		else this.#header.memoryScopes = scopes;
 		if (!this.#persist || !this.#sessionFile || !this.#shouldHaveSessionFile()) return;
 		this.#rewriteRequired = true;
 		await this.#rewriteAtomically();
@@ -5668,6 +5821,8 @@ export interface PersistedSessionInit {
 	compactionThreshold?: { thresholdPercent: number; thresholdTokens: number };
 	isolated?: boolean;
 	workPoolYieldItems?: WorkPoolYieldItem[];
+	teamPersona?: SessionInitEntry["teamPersona"];
+	teamWriteScope?: SessionInitEntry["teamWriteScope"];
 }
 
 /**
@@ -5701,6 +5856,8 @@ export function extractSessionInit(entries: readonly FileEntry[]): PersistedSess
 			isolated: entry.isolated,
 			...(entry.compactionThreshold !== undefined ? { compactionThreshold: entry.compactionThreshold } : undefined),
 			...(entry.workPoolYieldItems !== undefined ? { workPoolYieldItems: entry.workPoolYieldItems } : undefined),
+			...(entry.teamPersona !== undefined ? { teamPersona: entry.teamPersona } : undefined),
+			...(entry.teamWriteScope !== undefined ? { teamWriteScope: entry.teamWriteScope } : undefined),
 		};
 	}
 	return init;

@@ -8,6 +8,7 @@ import { styledText } from "@linxiraos/pi-tui/term/painters/layout";
 import { inputLine } from "@linxiraos/pi-tui/term/painters/prefs";
 import { truncate } from "@linxiraos/pi-tui/text/width";
 import type { TspCardProps, TspInputProps, TspItemProps, TspListProps } from "@linxiraos/pi-wire";
+import { M } from "../../../i18n";
 import { keyLabel } from "../../keys/hints";
 import { bindingGlyph, boxRows, findNode, plainText, propsOf, selectNavGlyphs } from "./common";
 
@@ -18,7 +19,7 @@ defineRolePainter("card", "zeta.dialog.move", (node, cx): Block => {
 	const input = findNode(node, child => child.kind === "input");
 	const field = input ? propsOf<TspInputProps>(input) : {};
 	const text = field.text ?? "";
-	const prompt = theme.fg("dim", "Path: ");
+	const prompt = theme.fg("dim", M.movePathPrompt);
 	const content = [
 		`${prompt}${inputLine(text, field.cursor ?? text.length, Math.max(1, inner - 6), "").trimEnd()}`,
 		"",
@@ -42,7 +43,7 @@ defineRolePainter("card", "zeta.dialog.move", (node, cx): Block => {
 		truncate(
 			theme.fg(
 				"dim",
-				`Type to filter · ${selectNavGlyphs(theme)} navigate · ${keyLabel(theme, "tab")} accept · ${bindingGlyph("tui.select.confirm", "enter", theme)} confirm · ${bindingGlyph("tui.select.cancel", "escape", theme)} cancel`,
+				`${M.moveTypeToFilter} · ${selectNavGlyphs(theme)} ${M.moveNavigateHint} · ${keyLabel(theme, "tab")} ${M.moveAcceptAction.toLowerCase()} · ${bindingGlyph("tui.select.confirm", "enter", theme)} ${M.moveConfirmAction.toLowerCase()} · ${bindingGlyph("tui.select.cancel", "escape", theme)} ${M.moveCancelAction.toLowerCase()}`,
 			),
 			inner,
 			"…",

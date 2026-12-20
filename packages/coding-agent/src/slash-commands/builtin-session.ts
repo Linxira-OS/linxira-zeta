@@ -794,6 +794,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			},
 			{ name: "list", description: "List all configured MCP servers" },
 			{ name: "remove", description: "Remove an MCP server", usage: "<name> [--scope project|user]" },
+			{ name: "preset", description: "Manage built-in MCP presets", usage: "list|install|uninstall|show [preset]" },
 			{ name: "test", description: "Test connection to a server", usage: "<name>" },
 			{ name: "reauth", description: "Reauthorize OAuth for a server", usage: "<name>" },
 			{ name: "unauth", description: "Remove OAuth auth from a server", usage: "<name>" },

@@ -6,6 +6,7 @@
 import { pathToFileURL } from "node:url";
 import type { SymbolSet } from "@linxiraos/pi-tui/theme/contract";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
+import { truncate, visibleWidth } from "@linxiraos/pi-tui/text/width";
 import { formatDuration, formatNumber } from "@linxiraos/pi-utils";
 import type { TspSpan, TspTone } from "@linxiraos/pi-wire";
 import type { StatusLineSegmentId } from "../../config/status-line-schema";
@@ -249,12 +250,12 @@ function loopLimit(limit: NonNullable<StatusFacts["loop"]>["limit"], now: number
 	return `${seconds}s left`;
 }
 
-/** Loop condition as `until: <command>`, cut to 40 columns. */
+/** Loop condition as `until: <command>`, cut to 40 cells. */
 function loopCondition(condition: NonNullable<NonNullable<StatusFacts["loop"]>["condition"]>): string {
 	const label = condition.until ? "until" : "while";
 	const command = sanitizeStatusText(condition.command);
-	const room = Math.max(1, 40 - label.length - 2);
-	return `${label}: ${command.length > room ? `${command.slice(0, Math.max(0, room - 1))}…` : command}`;
+	const room = Math.max(1, 40 - visibleWidth(label) - 2);
+	return `${label}: ${truncate(command, room, "…")}`;
 }
 
 function modeSeg(input: SegInput): SegView | null {
@@ -570,7 +571,7 @@ function usageSeg(input: SegInput): SegView | null {
 	const groups: TspSpan[][] = [];
 	if (quota.tier) {
 		const tier = sanitizeStatusText(quota.tier);
-		if (tier) groups.push([span(tier.length > 40 ? `${tier.slice(0, 39)}…` : tier, nativeAccent(input, "accent"))]);
+		if (tier) groups.push([span(truncate(tier, 40, "…"), nativeAccent(input, "accent"))]);
 	}
 	const window = (label: string, percent: number, reset: number | undefined, unit: "m" | "h", floor: boolean) => {
 		const whole = floor ? Math.floor(percent) : Math.round(percent);

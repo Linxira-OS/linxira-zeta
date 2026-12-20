@@ -463,6 +463,18 @@ describe("orphan-registry — reap", () => {
 		expect(await Bun.file(path.join(registryDir(scope), `${dead}.json`)).exists()).toBe(false);
 	});
 
+	it("retries a live owner's marked-unclosed target during the reap sweep", async () => {
+		const scope = trackedScope();
+		await recordSharedTarget(scope, "platform-unclosed");
+		markSharedTargetUnclosed(scope, "platform-unclosed");
+		const chromium = makeChromium({ targets: ["platform-unclosed"] });
+
+		expect(await reapOrphanSharedTargets(chromium.browser, scope)).toBe(1);
+
+		expect([...chromium.targets]).toEqual([]);
+		expect(await Bun.file(path.join(registryDir(scope), `${process.pid}.json`)).exists()).toBe(false);
+	});
+
 	it("closes a dead owner's targets after puppeteer lost the browser target", async () => {
 		// The reap runs unawaited on attach: a browser-target session here rejected and exited omp.
 		const scope = trackedScope();

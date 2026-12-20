@@ -1,8 +1,8 @@
 # 0114. Persona and conversation memory scopes for IM agents
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-05
-- **Deciders:** Zeta owner
+- **Deciders:** Zeta owner (scope accepted 2026-12-19 in [ADR-0169](0169-1-5-mainline-adr-queue.md))
 - **Links:** [Memory](../../docs/memory.md), [scope resolver](../../packages/coding-agent/src/agent-profile/scopes.ts), [profile resolver](../../packages/coding-agent/src/agent-profile/resolve.ts), [IM transcript metadata](../../packages/coding-agent/src/session/session-im.ts), [ADR-0113](0113-im-instance-agent-entrance.md), [ADR-0061](0061-explicit-shared-im-conversation.md), [ADR-0007](0007-agent-profile-runtime.md)
 
 ## Context
@@ -102,9 +102,7 @@ proposal, not a description of shipped behavior.
 
 ## Decision
 
-**Proposed.** The owner must accept or reject the following scope model. The
-pure resolver and metadata are implemented only so the contract can be reviewed
-and tested without changing memory behavior.
+**Accepted (2026-12-19, [ADR-0169](0169-1-5-mainline-adr-queue.md)).** The owner accepted the following scope model for the next 1.5 mainline under the review/retention gates below; it is no longer Proposed. The pure resolver and metadata are implemented, and the backend/runtime wiring lands with this accepted contract.
 
 1. **Three scope kinds.** Every IM runtime resolves:
    - a **persona/relationship** scope shared by all conversations of one
@@ -141,6 +139,23 @@ and tested without changing memory behavior.
    store, and window-learning journal each key off that single value. Until the
    interface and every backend accept the scope contract, `memoryScopes` stays
    advisory metadata and `memoryNamespace` remains the only effective scope.
+
+## Implementation status (2026-12-19)
+
+- `memory-backend/scopes.ts` carries the dual-scope read set, explicit write
+  target, privacy checks, storage-key mapping, and single-namespace legacy
+  compatibility; `memory-backend/promotion.ts` implements explicit reviewed
+  persona promotion with an audit journal; `memory-backend/dreaming.ts` is
+  default-off and enforces the backend-off, persona-only, review-surface and
+  retention-policy gates.
+- `MemoryBackend` context/start options and the local, Mnemopi, Hindsight,
+  taste, and window-learning paths accept the scope binding; session headers
+  persist `memoryScopes` and inherit them across `newSession`.
+- The channel router persists group/DM/thread context into the profile runtime;
+  unclassified entrances remain non-private conversations. New tests cover
+  binding/privacy, promotion review/secret rejection, dreaming gates, and
+  router scope resolution (`memory-scopes-binding`, `memory-promotion`,
+  `memory-dreaming`, `memory-scope-routing`).
 
 ## Consequences
 

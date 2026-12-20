@@ -55,9 +55,10 @@ export interface AgentProfileOptions {
 	/** Keys local memory roots, Mnemopi/hindsight banks, and taste scopes. */
 	memoryNamespace?: string;
 	/**
-	 * Advisory persona/conversation scope labels for this runtime. No memory
-	 * backend consumes them today: each backend still resolves exactly one
-	 * `memoryNamespace` (ADR-0114).
+	 * Persona/conversation/private-DM scope contract for this runtime (ADR-0114).
+	 * Pinned on the session header and consumed by every memory backend as the
+	 * ordered read set plus explicit write target; `memoryNamespace` remains the
+	 * legacy single-namespace scope and conversation storage alias.
 	 */
 	memoryScopes?: ImMemoryScopes;
 	/** Selects the memory backend for this session, overriding the settings layer. */
@@ -106,6 +107,13 @@ export interface ImAgentProfileRuntimeContext {
 	cwd: string;
 	/** Already-loaded persona text for `mode: "file"` / `"inline"`. */
 	personaText?: string;
+	/**
+	 * Entrance chat type from the IM router: `dm` resolves the private-DM scope;
+	 * every other value (and absence) resolves a non-private conversation.
+	 */
+	chatType?: "dm" | "group" | "channel" | "thread";
+	/** Thread qualifier on a non-DM entrance. */
+	threadId?: string;
 }
 
 export interface ImAgentProfileRuntimeOptions extends AgentProfileOptions {

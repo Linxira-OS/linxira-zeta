@@ -12,8 +12,9 @@
 import { resolveUsedFraction, type UsageReport } from "@linxiraos/pi-ai";
 import { type JSXNode, untrack } from "@linxiraos/pi-tui";
 import { formatDuration } from "@linxiraos/pi-utils";
-import type { TspSpan, TspTableColumn, TspText, TspTone } from "@linxiraos/pi-wire";
+import type { TspSpan, TspText, TspTone } from "@linxiraos/pi-wire";
 import { sanitizeDisplayLine } from "../../../extensibility/inventory/display-text";
+import { formatMessage, M } from "../../../i18n";
 import { formatAiuCredits } from "../../../session/aiu-billing";
 import {
 	collapseSharedUsageReports,
@@ -56,20 +57,35 @@ import { actionKeyId, cancelKbd } from "../../keys/hints";
 const CALENDAR_WEEKS = 53;
 const CALENDAR_ROW_LABELS = ["M", "", "W", "", "F", "", ""];
 
-const STATUS_DOT: Readonly<Record<NonNullable<LimitStatus>, { token: string; label: string }>> = {
-	exhausted: { token: "error", label: "Exhausted" },
-	warning: { token: "warning", label: "Under pressure" },
-	ok: { token: "success", label: "OK" },
-	unknown: { token: "dim", label: "Unknown" },
+const STATUS_DOT: Readonly<Record<NonNullable<LimitStatus>, string>> = {
+	exhausted: "error",
+	warning: "warning",
+	ok: "success",
+	unknown: "dim",
 };
+
+function statusLabel(status: LimitStatus): string {
+	switch (status) {
+		case "exhausted":
+			return M.udStatusExhausted;
+		case "warning":
+			return M.udStatusUnderPressure;
+		case "ok":
+			return M.udStatusOk;
+		default:
+			return M.udStatusUnknown;
+	}
+}
 
 function dim(text: string): TspSpan[] {
 	return [{ s: "dim", t: text }];
 }
 
 function StatusDot(props: { readonly status: LimitStatus }): JSXNode {
-	const dot = STATUS_DOT[props.status ?? "unknown"];
-	return <text role="zeta.usage.dot" spans={[{ s: dot.token, t: "●" }]} title={dot.label} aria={dot.label} />;
+	const status = props.status ?? "unknown";
+	const token = STATUS_DOT[status ?? "unknown"];
+	const label = statusLabel(status);
+	return <text role="zeta.usage.dot" spans={[{ s: token, t: "●" }]} title={label} aria={label} />;
 }
 
 /** `62%` mono (toned by status) and a quiet `left`. */
@@ -77,7 +93,7 @@ function leftSpans(fraction: number, status: LimitStatus): TspSpan[] {
 	const token = status === "exhausted" ? "mono error" : status === "warning" ? "mono warning" : "mono";
 	return [
 		{ s: token, t: `${Math.max(0, Math.round((1 - fraction) * 100))}%` },
-		{ s: "dim", t: " left" },
+		{ s: "dim", t: M.udLeftSuffix },
 	];
 }
 
@@ -138,15 +154,17 @@ function Head(props: { readonly model: UsageDashboardModel }): JSXNode {
 	const { model } = props;
 	const fetchedAt = model.fetchedAt();
 	let checked: JSXNode = null;
-	if (model.refreshing) checked = <spinner style="dots" label={dim("Refreshing…")} />;
+	if (model.refreshing) checked = <spinner style="dots" label={dim(M.udRefreshing)} />;
 	else if (model.refreshError) {
 		const error = sanitizeDisplayLine(model.refreshError);
-		checked = <text spans={[{ s: "warning", t: `Refresh failed: ${error}` }]} truncate="end" title={error} />;
+		checked = (
+			<text spans={[{ s: "warning", t: formatMessage(M.udRefreshFailedFmt, error) }]} truncate="end" title={error} />
+		);
 	} else if (fetchedAt) {
 		checked = [
-			<text spans={dim("Updated")} />,
+			<text spans={dim(M.udUpdated)} />,
 			<elapsed age={model.now() - fetchedAt} format="short" />,
-			<text spans={dim("ago")} />,
+			<text spans={dim(M.udAgo)} />,
 		];
 	}
 	return (
@@ -154,8 +172,8 @@ function Head(props: { readonly model: UsageDashboardModel }): JSXNode {
 			<tabs
 				key="tabs"
 				items={[
-					{ id: "overview", label: "Overview" },
-					{ id: "detail", label: "Details" },
+					{ id: "overview", label: M.udOverviewTab },
+					{ id: "detail", label: M.udDetailsTab },
 				]}
 				active={model.view}
 				variant={segmentedVariant}
@@ -164,7 +182,14 @@ function Head(props: { readonly model: UsageDashboardModel }): JSXNode {
 			<row key="checked" gap="xs" align="baseline" shrink={1}>
 				{checked}
 			</row>
-			{model.options.refresh && <ActionButton id="refresh" label="Refresh" title="Refresh  r" keys={["r"]} />}
+			{model.options.refresh && (
+				<ActionButton
+					id="refresh"
+					label={M.udRefreshAction}
+					title={`${M.udRefreshAction}  ${keyTitle("r")}`}
+					keys={["r"]}
+				/>
+			)}
 		</row>
 	);
 }
@@ -190,7 +215,7 @@ function Stats(props: {
 		quota = (
 			<StatTile
 				id="quota"
-				label="Tightest quota"
+				label={M.udTightestQuota}
 				value={leftSpans(tightest.fraction, tightest.row.status)}
 				sub={dim(where)}
 				title={reset ? `${where} · ${reset.title}` : where}
@@ -200,20 +225,20 @@ function Stats(props: {
 		quota = (
 			<StatTile
 				id="quota"
-				label="Tightest quota"
+				label={M.udTightestQuota}
 				value={dim("—")}
-				sub={dim(model.cards.length > 0 ? "Every quota untouched" : "No quotas reported")}
+				sub={dim(model.cards.length > 0 ? M.udEveryQuotaUntouched : M.udNoQuotasReported)}
 			/>
 		);
 	}
 	if (!figures || !calendar) {
-		const sub = dim(model.activityError ? "History unavailable" : "Loading…");
+		const sub = dim(model.activityError ? M.udHistoryUnavailableShort : M.udLoading);
 		return (
 			<row key="stats" role="zeta.usage.stats" wrap>
 				{quota}
-				<StatTile id="year" label="Past year" value={dim("—")} sub={sub} />
-				<StatTile id="month" label="Last 30 days" value={dim("—")} sub={sub} />
-				<StatTile id="busiest" label="Busiest day" value={dim("—")} sub={sub} />
+				<StatTile id="year" label={M.udPastYear} value={dim("—")} sub={sub} />
+				<StatTile id="month" label={M.udLast30Days} value={dim("—")} sub={sub} />
+				<StatTile id="busiest" label={M.udBusiestDay} value={dim("—")} sub={sub} />
 			</row>
 		);
 	}
@@ -221,7 +246,7 @@ function Stats(props: {
 		{ t: figures.priced ? formatCost(cost) : COMPACT_COUNT.format(requests) },
 	];
 	const counted = (requests: number) =>
-		figures.priced ? requestsText(requests) : `request${requests === 1 ? "" : "s"}`;
+		figures.priced ? requestsText(requests) : requests === 1 ? M.udRequestsUnitOne : M.udRequestsUnitMany;
 	const spark =
 		figures.monthCost > 0 || figures.monthRequests > 0 ? (
 			<chart
@@ -240,13 +265,13 @@ function Stats(props: {
 			{quota}
 			<StatTile
 				id="year"
-				label="Past year"
+				label={M.udPastYear}
 				value={amount(calendar.totalCost, calendar.totalRequests)}
 				sub={dim(counted(calendar.totalRequests))}
 			/>
 			<StatTile
 				id="month"
-				label="Last 30 days"
+				label={M.udLast30Days}
 				value={amount(figures.monthCost, figures.monthRequests)}
 				sub={dim(counted(figures.monthRequests))}
 				chart={spark}
@@ -254,16 +279,16 @@ function Stats(props: {
 			{busiest ? (
 				<StatTile
 					id="busiest"
-					label="Busiest day"
+					label={M.udBusiestDay}
 					value={amount(busiest.cost, busiest.requests)}
 					sub={dim(
 						figures.priced
 							? `${shortDate(busiest.date)} · ${requestsText(busiest.requests)}`
-							: `requests · ${shortDate(busiest.date)}`,
+							: `${M.udRequestsUnitMany} · ${shortDate(busiest.date)}`,
 					)}
 				/>
 			) : (
-				<StatTile id="busiest" label="Busiest day" value={dim("—")} sub={dim("No activity yet")} />
+				<StatTile id="busiest" label={M.udBusiestDay} value={dim("—")} sub={dim(M.udNoActivityYet)} />
 			)}
 		</row>
 	);
@@ -302,16 +327,27 @@ function QuotaWindow(props: { readonly model: UsageDashboardModel; readonly row:
 function Provider(props: { readonly model: UsageDashboardModel; readonly card: ProviderCard }): JSXNode {
 	const { model, card } = props;
 	const who: JSXNode[] = [];
-	if (card.accounts > 1) who.push(<text role="zeta.usage.provider.meta" spans={dim(`${card.accounts} accounts`)} />);
+	if (card.accounts > 1)
+		who.push(
+			<text role="zeta.usage.provider.meta" spans={dim(formatMessage(M.udAccountsCountFmt, card.accounts))} />,
+		);
 	if (card.resetCredits) {
 		const resets = card.resetCredits;
 		const details: string[] = [];
-		if (resets.redeemableCount !== resets.bankedCount) details.push(`${resets.redeemableCount} usable now`);
+		if (resets.redeemableCount !== resets.bankedCount)
+			details.push(formatMessage(M.udUsableNowFmt, resets.redeemableCount));
 		if (resets.soonestExpiryMs !== undefined)
-			details.push(resets.soonestExpiryMs > 0 ? `expires in ${formatDuration(resets.soonestExpiryMs)}` : "expired");
+			details.push(
+				resets.soonestExpiryMs > 0
+					? formatMessage(M.udExpiresInFmt, formatDuration(resets.soonestExpiryMs))
+					: M.udExpired,
+			);
 		if (resets.redeemableCount === 0 && resets.unavailableReasons.length > 0)
-			details.push(`unavailable: ${sanitizeDisplayLine(resets.unavailableReasons.join(" • "))}`);
-		const label = `${resets.bankedCount} reset${resets.bankedCount === 1 ? "" : "s"} banked`;
+			details.push(formatMessage(M.udUnavailableFmt, sanitizeDisplayLine(resets.unavailableReasons.join(" • "))));
+		const label = formatMessage(
+			resets.bankedCount === 1 ? M.udResetsBankedOneFmt : M.udResetsBankedManyFmt,
+			resets.bankedCount,
+		);
 		who.push(
 			<text
 				role="zeta.usage.provider.meta"
@@ -325,14 +361,14 @@ function Provider(props: { readonly model: UsageDashboardModel; readonly card: P
 		who.push(
 			<text
 				role="zeta.usage.provider.meta"
-				spans={[{ s: "success", t: `Daybreak · ${name}` }]}
+				spans={[{ s: "success", t: formatMessage(M.udDaybreakFmt, name) }]}
 				truncate="middle"
-				title={`Daybreak access · ${name}`}
+				title={formatMessage(M.udDaybreakAccessFmt, name)}
 			/>,
 		);
 	}
 	for (const account of card.unavailableAccounts) {
-		const line = `${sanitizeDisplayLine(account)}: no usage data`;
+		const line = formatMessage(M.udNoUsageDataFmt, sanitizeDisplayLine(account));
 		who.push(
 			<text role="zeta.usage.provider.meta" spans={[{ s: "warning", t: line }]} truncate="middle" title={line} />,
 		);
@@ -349,7 +385,7 @@ function Provider(props: { readonly model: UsageDashboardModel; readonly card: P
 			</col>
 			<col key="windows" role="zeta.usage.windows" grow={1}>
 				{card.unlimited ? (
-					<text role="zeta.usage.none" spans={[{ s: "muted", t: "No quotas reported" }]} />
+					<text role="zeta.usage.none" spans={[{ s: "muted", t: M.udNoQuotasReported }]} />
 				) : (
 					[
 						card.windows
@@ -358,8 +394,8 @@ function Provider(props: { readonly model: UsageDashboardModel; readonly card: P
 						hidden > 0 && (
 							<text
 								role="zeta.usage.more"
-								spans={dim(`${hidden} more in Details`)}
-								title={`Details lists every quota per account  ${keyTitle(actionKeyId("tui.select.confirm", "enter"))}`}
+								spans={dim(formatMessage(M.udMoreInDetailsFmt, hidden))}
+								title={`${M.udDetailsTip}  ${keyTitle(actionKeyId("tui.select.confirm", "enter"))}`}
 							/>
 						),
 					]
@@ -381,9 +417,10 @@ function Heatmap(props: {
 			if (level === null) return null;
 			const date = addDays(calendar.start, week * 7 + day);
 			const point = byDay.get(localIso(date));
-			if (!point || (point.cost <= 0 && point.requests <= 0)) return `${shortDate(date)} · No activity`;
+			if (!point || (point.cost <= 0 && point.requests <= 0)) return `${shortDate(date)} · ${M.udNoActivity}`;
 			const cost = point.cost >= 100 ? `$${Math.round(point.cost)}` : `$${point.cost.toFixed(2)}`;
-			return `${shortDate(date)} · ${cost} · ${point.requests} request${point.requests === 1 ? "" : "s"}`;
+			const unit = point.requests === 1 ? M.udRequestsUnitOne : M.udRequestsUnitMany;
+			return `${shortDate(date)} · ${cost} · ${point.requests} ${unit}`;
 		}),
 	);
 	// A month label needs two free columns before the next one.
@@ -411,7 +448,7 @@ function Activity(props: {
 }): JSXNode {
 	const { model, calendar, figures } = props;
 	let meta: JSXNode = null;
-	if (model.syncing && model.activity) meta = <spinner style="dots" label={dim("Syncing")} />;
+	if (model.syncing && model.activity) meta = <spinner style="dots" label={dim(M.udSyncing)} />;
 	else if (model.syncError) meta = <text role="zeta.usage.section.meta" spans={dim(model.staleNote())} />;
 	else if (calendar) {
 		const { start, today } = calendar;
@@ -427,37 +464,43 @@ function Activity(props: {
 				spans={[
 					{
 						s: "muted",
-						t: detail ? `Usage history unavailable (${detail}).` : "Usage history unavailable.",
+						t: detail ? formatMessage(M.udHistoryUnavailableFmt, detail) : M.udHistoryUnavailable,
 					},
 				]}
 				wrap="word"
 			/>
 		);
 	} else if (!model.activity || !calendar || !figures) {
-		body = <spinner key="loading" style="dots" label={[{ s: "muted", t: "Loading usage history…" }]} />;
+		body = <spinner key="loading" style="dots" label={[{ s: "muted", t: M.udHistoryLoading }]} />;
 	} else {
-		const quiet = `No activity in the last ${CALENDAR_WEEKS} weeks`;
+		const quiet = formatMessage(M.udNoActivityWeeksFmt, CALENDAR_WEEKS);
 		const summary =
 			calendar.totalRequests > 0 || calendar.totalCost > 0
-				? `${activityTotals(calendar)} · last ${CALENDAR_WEEKS} weeks`
+				? formatMessage(M.udActivityRangeFmt, activityTotals(calendar), CALENDAR_WEEKS)
 				: quiet;
-		const streak = `${figures.activeDays} active day${figures.activeDays === 1 ? "" : "s"} · longest streak ${figures.longestStreak} day${figures.longestStreak === 1 ? "" : "s"}`;
+		const streak = formatMessage(
+			M.udStreakFmt,
+			figures.activeDays,
+			figures.activeDays === 1 ? "" : "s",
+			figures.longestStreak,
+			figures.longestStreak === 1 ? "" : "s",
+		);
 		body = [
 			<Heatmap calendar={calendar} points={model.activity} summary={summary} />,
 			<row key="foot" role="zeta.usage.activity.foot" gap="md" align="center">
 				<text spans={dim(figures.activeDays > 0 ? streak : quiet)} truncate="end" />
 				<spacer grow={1} />
 				<row key="legend" role="zeta.usage.legend" gap="sm" align="center">
-					<text spans={dim("Less")} />
+					<text spans={dim(M.udHeatLess)} />
 					<chart key="scale" kind="heatmap" cells={[[0, 0.25, 0.5, 0.75, 1]]} token="accent" size="md" />
-					<text spans={dim("More")} />
+					<text spans={dim(M.udHeatMore)} />
 				</row>
 			</row>,
 		];
 	}
 	return (
 		<col key="activity" role="zeta.usage.activity">
-			<SectionHead title="Activity">{meta}</SectionHead>
+			<SectionHead title={M.udActivityTitle}>{meta}</SectionHead>
 			{body}
 		</col>
 	);
@@ -475,15 +518,15 @@ function Overview(props: { readonly model: UsageDashboardModel }): JSXNode {
 		else (card.idle ? untouched : framed).push(card);
 	}
 	const notes: JSXNode[] = [];
-	if (untouched.length > 0) notes.push(<Footnote id="idle" label="Untouched" cards={untouched} />);
+	if (untouched.length > 0) notes.push(<Footnote id="idle" label={M.udUntouched} cards={untouched} />);
 	if (unreported.length > 0) {
 		const accounts = unreported.flatMap(card => card.unavailableAccounts.map(account => `${card.name} (${account})`));
 		notes.push(
 			<Footnote
 				id="unreported"
-				label="No usage data"
+				label={M.udNoUsageDataLabel}
 				cards={unreported}
-				title={`No usage report came back for ${accounts.join(", ")}: the sign-in expired, the request failed, or the plan has no quotas`}
+				title={formatMessage(M.udNoUsageReportTipFmt, accounts.join(", "))}
 			/>,
 		);
 	}
@@ -492,9 +535,9 @@ function Overview(props: { readonly model: UsageDashboardModel }): JSXNode {
 		notes.push(
 			<Footnote
 				id="unmetered"
-				label="No quotas reported"
+				label={M.udNoQuotasReported}
 				cards={unmetered}
-				title={why.length > 0 ? why.join(" • ") : "These providers report no quota windows to track"}
+				title={why.length > 0 ? why.join(" • ") : M.udNoQuotaWindowsTip}
 			/>,
 		);
 	}
@@ -506,17 +549,20 @@ function Overview(props: { readonly model: UsageDashboardModel }): JSXNode {
 		<row key="session-aiu" role="zeta.usage.session-aiu" wrap>
 			<StatTile
 				id="session-aiu"
-				label="Session AI Credits"
+				label={M.udSessionCredits}
 				value={[{ t: formatAiuCredits(sessionAiu, 4) }]}
 				sub={dim(
 					sessionAiu.unknownCalls > 0
-						? `${sessionAiu.unknownCalls.toLocaleString()} call${sessionAiu.unknownCalls === 1 ? "" : "s"} without billing frame`
-						: "Reported this session",
+						? formatMessage(
+								sessionAiu.unknownCalls === 1 ? M.udSessionUnknownCallsOneFmt : M.udSessionUnknownCallsManyFmt,
+								sessionAiu.unknownCalls.toLocaleString(),
+							)
+						: M.udSessionReported,
 				)}
 				title={
 					sessionAiu.unknownCalls > 0
-						? `Lower bound; ${sessionAiu.unknownCalls.toLocaleString()} calls without a billing frame`
-						: "Server-reported session AI-credit charge"
+						? formatMessage(M.udSessionLowerBoundFmt, sessionAiu.unknownCalls.toLocaleString())
+						: M.udSessionChargeTip
 				}
 			/>
 		</row>
@@ -526,13 +572,13 @@ function Overview(props: { readonly model: UsageDashboardModel }): JSXNode {
 		return (
 			<col key="empty" role="zeta.usage.empty" gap="sm" align="center">
 				<icon key="icon" name="gauge" />
-				<text role="zeta.usage.empty.title" spans={[{ t: "No usage yet" }]} />
+				<text role="zeta.usage.empty.title" spans={[{ t: M.udEmptyTitle }]} />
 				<text
 					role="zeta.usage.empty.body"
 					spans={[
 						{
 							s: "muted",
-							t: "Quotas show here once a signed-in provider reports usage, and the calendar fills in as you work.",
+							t: M.udEmptyBody,
 						},
 					]}
 					wrap="word"
@@ -546,18 +592,16 @@ function Overview(props: { readonly model: UsageDashboardModel }): JSXNode {
 		);
 	}
 	const accounts = framed.reduce((sum, card) => sum + card.accounts, 0);
-	const meta = [`${framed.length} provider${framed.length === 1 ? "" : "s"}`];
-	if (accounts > framed.length) meta.push(`${accounts} accounts`);
+	const meta = [
+		framed.length === 1 ? M.udProviderCountOneFmt : formatMessage(M.udProviderCountManyFmt, framed.length),
+	];
+	if (accounts > framed.length) meta.push(formatMessage(M.udAccountsCountFmt, accounts));
 	return [
 		<Stats key="stats" model={model} framed={framed} calendar={calendar} figures={figures} />,
 		<col key="quotas" role="zeta.usage.quotas">
-			<SectionHead title="Quotas">
+			<SectionHead title={M.udQuotasTitle}>
 				{framed.length > 0 && (
-					<text
-						role="zeta.usage.section.meta"
-						spans={dim(meta.join(" · "))}
-						title="Each quota shows the mean across a provider's accounts; it resets with the fullest one"
-					/>
+					<text role="zeta.usage.section.meta" spans={dim(meta.join(" · "))} title={M.udQuotasNote} />
 				)}
 			</SectionHead>
 			{sessionAiuSummary}
@@ -565,10 +609,10 @@ function Overview(props: { readonly model: UsageDashboardModel }): JSXNode {
 				<Provider model={model} card={card} />
 			))}
 			{model.cards.length === 0 ? (
-				<text role="zeta.usage.none" spans={[{ s: "muted", t: "No usage data available." }]} wrap="word" />
+				<text role="zeta.usage.none" spans={[{ s: "muted", t: M.udNoUsageData }]} wrap="word" />
 			) : (
 				framed.length === 0 && (
-					<text role="zeta.usage.none" spans={[{ s: "muted", t: "Nothing used on any quota yet." }]} wrap="word" />
+					<text role="zeta.usage.none" spans={[{ s: "muted", t: M.udNothingUsed }]} wrap="word" />
 				)
 			)}
 			{notes}
@@ -586,16 +630,23 @@ function accountLabel(report: UsageReport, projectId: string | undefined, index:
 		pick(metadata?.accountId) ??
 		pick(metadata?.projectId) ??
 		pick(projectId) ??
-		`account ${index + 1}`;
+		formatMessage(M.udAccountFmt, index + 1);
 	const org = pick(metadata?.orgName);
 	return sanitizeDisplayLine(org && org !== identity ? `${identity} (${org})` : identity);
 }
 
-const LIMIT_COLUMNS: TspTableColumn[] = [
-	{ id: "limit", head: "Limit", grow: 1, priority: 4 },
-	{ id: "account", head: "Account", truncate: "middle", priority: 1 },
-	{ id: "left", head: "Left", align: "end", priority: 3 },
-	{ id: "reset", head: "Resets", align: "end", priority: 2 },
+const LIMIT_COLUMN_IDS: readonly {
+	readonly id: string;
+	readonly head: "udColLimit" | "udColAccount" | "udColLeft" | "udColResets";
+	readonly grow?: number;
+	readonly truncate?: "middle";
+	readonly align?: "end";
+	readonly priority: number;
+}[] = [
+	{ id: "limit", head: "udColLimit", grow: 1, priority: 4 },
+	{ id: "account", head: "udColAccount", truncate: "middle", priority: 1 },
+	{ id: "left", head: "udColLeft", align: "end", priority: 3 },
+	{ id: "reset", head: "udColResets", align: "end", priority: 2 },
 ];
 
 function DetailReport(props: { readonly model: UsageDashboardModel; readonly card: ProviderCard }): JSXNode {
@@ -605,31 +656,45 @@ function DetailReport(props: { readonly model: UsageDashboardModel; readonly car
 	const unavailable = card.unavailableAccounts;
 	const facts: { k: TspText; v: TspText }[] = [];
 	const notes = [...new Set(reports.flatMap(report => report.notes ?? []))];
-	if (notes.length > 0) facts.push({ k: [{ s: "muted", t: "Notes" }], v: sanitizeDisplayLine(notes.join(" • ")) });
+	if (notes.length > 0) facts.push({ k: [{ s: "muted", t: M.udNotes }], v: sanitizeDisplayLine(notes.join(" • ")) });
 	for (const [index, report] of reports.entries()) {
 		const resets = summarizeUsageResetCredits(report.resetCredits, nowMs);
 		if (!resets || resets.bankedCount <= 0) continue;
 		const value: TspSpan[] = [
 			{
 				s: resets.redeemableCount > 0 ? "success" : "warning",
-				t: `${resets.bankedCount} saved reset${resets.bankedCount === 1 ? "" : "s"}`,
+				t: formatMessage(
+					resets.bankedCount === 1 ? M.udSavedResetOneFmt : M.udSavedResetManyFmt,
+					resets.bankedCount,
+				),
 			},
 		];
 		if (resets.redeemableCount !== resets.bankedCount)
-			value.push({ s: "muted", t: ` · ${resets.redeemableCount} usable now` });
+			value.push({ s: "muted", t: ` · ${formatMessage(M.udUsableNowFmt, resets.redeemableCount)}` });
 		if (resets.soonestExpiry) {
 			const remaining = Date.parse(resets.soonestExpiry) - nowMs;
 			const date = resets.soonestExpiry.slice(0, 10);
 			value.push({
 				s: "muted",
-				t: remaining > 0 ? ` · expires in ${formatDuration(remaining)} (${date})` : ` · expired (${date})`,
+				t:
+					remaining > 0
+						? ` · ${formatMessage(M.udExpiresInFmt, formatDuration(remaining))} (${date})`
+						: ` · ${M.udExpired} (${date})`,
 			});
 		}
 		if (resets.redeemableCount === 0 && resets.unavailableReason)
-			value.push({ s: "muted", t: ` · unavailable: ${sanitizeDisplayLine(resets.unavailableReason)}` });
+			value.push({
+				s: "muted",
+				t: ` · ${formatMessage(M.udUnavailableFmt, sanitizeDisplayLine(resets.unavailableReason))}`,
+			});
 		const first = report.limits[0];
 		facts.push({
-			k: [{ s: "muted", t: `Resets · ${accountLabel(report, first?.scope.projectId, index)}` }],
+			k: [
+				{
+					s: "muted",
+					t: formatMessage(M.udResetsFactFmt, accountLabel(report, first?.scope.projectId, index)),
+				},
+			],
 			v: value,
 		});
 	}
@@ -651,6 +716,13 @@ function DetailReport(props: { readonly model: UsageDashboardModel; readonly car
 			}
 			const fraction = resolveUsedFraction(limit);
 			const resetsAt = limit.window?.resetsAt;
+			const remaining = resetsAt !== undefined ? resetsAt - nowMs : 0;
+			const resetText =
+				resetsAt !== undefined && remaining > 0
+					? limit.window?.resetLabel
+						? `${limit.window.resetLabel} in ${formatDuration(remaining)}`
+						: formatMessage(M.udResetsInFmt, formatDuration(remaining))
+					: "";
 			bucket.rows.push({
 				account: [{ s: "muted", t: accountLabel(report, limit.scope.projectId, index) }],
 				left:
@@ -662,10 +734,7 @@ function DetailReport(props: { readonly model: UsageDashboardModel; readonly car
 								},
 							]
 						: leftSpans(fraction, limit.status),
-				reset:
-					resetsAt !== undefined && resetsAt > nowMs
-						? dim(`${limit.window?.resetLabel ?? "resets"} in ${formatDuration(resetsAt - nowMs)}`)
-						: "",
+				reset: resetText ? dim(resetText) : "",
 			});
 			for (const note of limit.notes ?? []) limitNotes.add(sanitizeDisplayLine(note));
 		}
@@ -683,26 +752,38 @@ function DetailReport(props: { readonly model: UsageDashboardModel; readonly car
 			<row key="head" role="zeta.usage.report.head" gap="sm" align="baseline">
 				<StatusDot status={cardStatus(card)} />
 				<text role="zeta.usage.provider.name" spans={[{ t: card.name }]} truncate="end" />
-				{card.accounts > 1 && <text role="zeta.usage.provider.meta" spans={dim(`${card.accounts} accounts`)} />}
+				{card.accounts > 1 && (
+					<text role="zeta.usage.provider.meta" spans={dim(formatMessage(M.udAccountsCountFmt, card.accounts))} />
+				)}
 			</row>
 			{unavailable.map(label => (
-				<text spans={[{ s: "muted", t: `${sanitizeDisplayLine(label)}: no usage data` }]} wrap="word" />
+				<text
+					spans={[{ s: "muted", t: formatMessage(M.udNoUsageDataFmt, sanitizeDisplayLine(label)) }]}
+					wrap="word"
+				/>
 			))}
 			{facts.length > 0 && <kv key="facts" items={facts} layout="grid" role="zeta.usage.facts" />}
 			{buckets.size > 0
 				? [
-						<table key="limits" cols={LIMIT_COLUMNS} rows={rows} role="zeta.usage.limits" />,
+						<table
+							key="limits"
+							cols={LIMIT_COLUMN_IDS.map(column => ({
+								...column,
+								head: M[column.head],
+							}))}
+							rows={rows}
+							role="zeta.usage.limits"
+						/>,
 						[...limitNotes].map(note => <text spans={[{ s: "muted", t: note }]} wrap="word" />),
 					]
-				: unavailable.length === 0 && <text spans={[{ s: "muted", t: "No quotas reported" }]} truncate="end" />}
+				: unavailable.length === 0 && <text spans={[{ s: "muted", t: M.udNoQuotasReported }]} truncate="end" />}
 		</col>
 	);
 }
 
 function Details(props: { readonly model: UsageDashboardModel }): JSXNode {
 	const { model } = props;
-	if (model.cards.length === 0)
-		return <text role="zeta.usage.none" spans={[{ s: "muted", t: "No usage data available." }]} />;
+	if (model.cards.length === 0) return <text role="zeta.usage.none" spans={[{ s: "muted", t: M.udNoUsageData }]} />;
 	return model.cards.map(card => <DetailReport model={model} card={card} />);
 }
 
@@ -740,12 +821,12 @@ export function UsageDashboard(props: { readonly model: UsageDashboardModel }): 
 						{view === "overview" ? (
 							<ActionButton
 								id="close"
-								label="Close"
-								title={`Close  ${keyTitle(actionKeyId("tui.select.cancel", "escape"))}`}
+								label={M.adCloseItem}
+								title={`${M.adCloseItem}  ${keyTitle(actionKeyId("tui.select.cancel", "escape"))}`}
 								keys={cancelKbd()}
 							/>
 						) : (
-							<ActionButton id="close" label="Close" />
+							<ActionButton id="close" label={M.adCloseItem} />
 						)}
 					</row>
 				</col>

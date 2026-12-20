@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Changed
+
+- Shell execution accepts an explicit `layout` (`terminal` / `hosted` / `process`) instead of `inheritConsole`; hosted layouts use hidden consoles on Windows and detached sessions on Unix.
+- Detached Windows processes use `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP` rather than a bare `DETACHED_PROCESS`, preventing stray console windows while still escaping terminal job objects.
+
 ## [1.5.33] - 2026-12-17
 
 - Version follows the Zeta 1.5.33 release; no package-specific user-facing change.

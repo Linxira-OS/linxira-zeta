@@ -77,6 +77,13 @@ export interface BotSessionEntry {
 	workspaceAlias?: string;
 	/** Bound channel chat id (bot sessions only). */
 	chatId?: string;
+	/**
+	 * Entrance surface reported by the IM adapter (`dm` is the only private
+	 * one). Persisted so a restarted runtime resolves the same memory scope.
+	 */
+	chatType?: "dm" | "group" | "channel" | "thread";
+	/** Thread qualifier on the entrance conversation, when the adapter reports one. */
+	threadId?: string;
 	/** Bound platform (bot sessions only). */
 	platform?: string;
 	/** Reply language for this session (`!lang`). */

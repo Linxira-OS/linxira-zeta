@@ -2,7 +2,22 @@
 
 ## 下一版本（Unreleased）
 
-### Zeta 1.5.33（2026-12-18）
+### Zeta 1.5.34（2026-12-20）
+
+- Team 主线补齐 ADR-0128/0092/0094/0114/0147：`.zeta/team.json` schema v2 项目/模块/角色目录与 `team_config`、`/team project|role|upgrade|status`；五层身份组装；一级 Team persona 与内容寻址插件包（`persona_manage`、审计、回滚）；`im-persona`/`im-conversation`/`im-dm` 记忆 scope、显式 promotion 与默认关闭的 persona dreaming；release-manager/external-liaison 预设、functional coordinator 边界与 `manage_agent` 分组/启停开关（ADR-0169）。
+- Rich agent output 与多模态回复：TSP 原生安全 Rich Markdown（callouts/details/tabs/columns/cards/timeline/stats/tree/inference badge/clickable `file:line`/diff/净化 inline SVG/图片媒体附件），TUI/终端/IM/ACP/export 可读降级；统一附件/标注回传；默认关闭的 `present` HTML 报告工具写入自包含 artifact 并以严格 CSP/sandbox 预览（ADR-0170）。
+- 并行写入：非隔离 task/eval 子代理、Team 与 Vibe worker 采用乐观共享工作树并发，移除整轮 checkout writer lease 与粗暴的根/批次硬拒绝；保留短 git 锁、Team 隔离/项目模块 lease、`task.maxConcurrency` 排队与 per-session JSON 写入（ADR-0171）。
+- MCP 与设计桥：内置 StyleKit MCP 预设（`mcp.presets.stylekit`）、per-server `toolExposure: "on-demand"` 按需工具暴露、discoverable/profile-exempt `mcp_manage`、`/mcp preset` 与 CLI 配置流；Agent 可查询/开关 OpenDesign bridge（`design_status`/`design_enable`/`design_disable`）、`design` 按需发现、`manage_agent set_enabled/set_group` 切换 designer（ADR-0172、ADR-0173）。
+- `/team off` 修复：Team/Vibe 活跃期间延迟 compaction 后的 transcript segment 轮转，退出时分步 best-effort 清理 worker/scope/工具/override/context 并持久化 `mode_change: none`；worker teardown 失败不会卡死 Team mode，错误可见且重进可重试，保留 fork 重锚与 `/move`/`/wt` 拒绝契约。
+- Windows 隐藏控制台：显式 ExecutionHost/Shell `layout`（`terminal`/`hosted`/`process`），统一 `windowsHide`/`CREATE_NO_WINDOW` 覆盖 shell、runtime-install、VCS/git、stats 端口探测、Antigravity/Perplexity helper、TUI notify/tmux、mnemopi `getconf` 与 Rust detached spawn；connected/attach/无控制台会话不再闪出 Git Bash/console 窗口。
+- 连接模式与会话生命周期：裸进入不再自动 resume/创建空幽灵会话，删除会话写 tombstone 不反弹；backend print/rpc、serve modes、session ownership、2FA 写边界、IM 账号租约/thread 上下文/出站白名单/DM-group 分类、plugin CLI/panel/page、浏览器统一生命周期清理与真实运行模拟测试补齐。
+- 多代理与稳定性修复：subagent 取消/审批缓存/主代理 id/预设/分组、Vibe/Team worker/room/lease 生命周期、TUI chrome i18n/宽度、Rich Markdown 链接路由、export 渲染及 orphan 测试套件接入 CI。
+
+> 上游基线：仍为 OMP v19.3.0 分叉（ADR-0108/0115）；本版未引入上游 Git 历史或整树同步，全部为 Zeta 自有实现与手工兼容修复。
+
+## [1.5.33] - 2026-12-17
+
+### Zeta 1.5.33
 
 - TSP 统一更名为 Terminal Surface Protocol；Zeta Terminal 设置 `TERM_PROGRAM=zetaterm` 并导出 `TSP_ENABLE`，TUI/agent 识别新终端标识并保留旧 `tern`/`waveterm` 兼容；MyGo host 固定升级到 `v1.0.0-beta.13`。
 - Zeta Terminal 侧栏组件打开新 pane，不再覆盖当前 pane 的已有 tab；pane 仍拥有自己的 tab（ADR-0157，取代 ADR-0154）。

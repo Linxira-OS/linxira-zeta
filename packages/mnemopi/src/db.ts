@@ -21,7 +21,7 @@ function isValidPageSize(size: number): boolean {
 function detectSystemPageSize(): number | undefined {
 	if (detectedSystemPageSize !== undefined) return detectedSystemPageSize ?? undefined;
 	try {
-		const proc = Bun.spawnSync(["getconf", "PAGE_SIZE"], { stdout: "pipe" });
+		const proc = Bun.spawnSync(["getconf", "PAGE_SIZE"], { stdout: "pipe", windowsHide: true });
 		if (proc.exitCode === 0) {
 			const size = Number(proc.stdout.toString().trim());
 			if (isValidPageSize(size)) {

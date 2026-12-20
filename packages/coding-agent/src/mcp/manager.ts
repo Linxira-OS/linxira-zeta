@@ -466,6 +466,8 @@ export class MCPManager implements MCPManagerApi {
 	/** Preserved configs for reconnection after connection loss. */
 	#serverConfigs = new Map<string, MCPServerConfig>();
 	#discoverOptions: MCPDiscoverOptions | undefined;
+	/** Whether the manager has completed at least one config discovery (even with default options). */
+	#hasDiscovered = false;
 	#browserFilterMutationTail: Promise<void> = Promise.resolve();
 	/** Settles when the latest {@link MCPManager.discoverAndConnect} call does; reconciles wait on it. */
 	#discoveryInFlight: Promise<unknown> = Promise.resolve();
@@ -813,6 +815,7 @@ export class MCPManager implements MCPManagerApi {
 
 	async #discoverAndConnect(options?: MCPDiscoverOptions): Promise<MCPLoadResult> {
 		this.#discoverOptions = options ? { ...options } : undefined;
+		this.#hasDiscovered = true;
 		let loadedConfigs: LoadMCPConfigsResult;
 		try {
 			loadedConfigs = await this.#discoverConfigs({
@@ -874,6 +877,81 @@ export class MCPManager implements MCPManagerApi {
 		const reconcile = this.#browserFilterMutationTail.then(() => this.#applyProjectConfig(enabled));
 		this.#browserFilterMutationTail = reconcile.catch(() => undefined);
 		return reconcile;
+	}
+
+	/**
+	 * Reconcile only the servers contributed by one discovery provider (for
+	 * example a built-in MCP preset toggled in settings): disconnect servers
+	 * whose source is no longer that provider and connect newly resolved
+	 * provider servers. Unrelated servers are never disconnected or reconnected.
+	 * Serialized with the other config reconciles and a no-op before the first
+	 * discovery (startup reads the live setting itself).
+	 */
+	reconcileProviderServers(providerId: string): Promise<void> {
+		const reconcile = this.#browserFilterMutationTail.then(() => this.#applyProviderServers(providerId));
+		this.#browserFilterMutationTail = reconcile.catch(() => undefined);
+		return reconcile;
+	}
+
+	async #applyProviderServers(providerId: string): Promise<void> {
+		await this.#discoveryInFlight;
+		if (!this.#hasDiscovered) return;
+		const epoch = this.#epoch;
+		const options = this.#discoverOptions;
+		const loaded = await this.#discoverConfigs({
+			enableProjectConfig: options?.enableProjectConfig,
+			filterExa: options?.filterExa,
+			filterBrowser: options?.filterBrowser,
+			extensionRoots: options?.extensionRoots,
+			builtinTransforms: options?.builtinTransforms,
+		});
+		// A reload/dispose that ran while configs loaded supersedes this reconcile.
+		if (this.#epoch !== epoch) return;
+
+		// Servers currently attributed to this provider, plus entries the fresh load
+		// newly attributes to it.
+		const affected = new Set<string>();
+		for (const name of this.getAllServerNames()) {
+			if (this.#sources.get(name)?.provider === providerId) affected.add(name);
+		}
+		for (const [name, connection] of this.#connections) {
+			if (connection._source?.provider === providerId) affected.add(name);
+		}
+		for (const name in loaded.sources) {
+			if (loaded.sources[name]?.provider === providerId) affected.add(name);
+		}
+		if (affected.size === 0) return;
+
+		const toDisconnect: string[] = [];
+		for (const name of affected) {
+			const currentProvider = this.#sources.get(name)?.provider ?? this.#connections.get(name)?._source?.provider;
+			const nextProvider = loaded.sources[name]?.provider;
+			if (currentProvider === providerId && nextProvider !== providerId) toDisconnect.push(name);
+		}
+		for (const name of toDisconnect) {
+			await this.disconnectServer(name);
+			if (this.#epoch !== epoch) return;
+		}
+
+		const configs: Record<string, MCPServerConfig> = {};
+		const sources: Record<string, SourceMeta> = {};
+		for (const name of affected) {
+			const config = loaded.configs[name];
+			const source = loaded.sources[name];
+			if (!config || !source) continue;
+			if (this.#connections.has(name)) continue;
+			if (
+				this.#pendingConnections.has(name) ||
+				this.#pendingToolLoads.has(name) ||
+				this.#pendingReconnections.has(name)
+			) {
+				continue;
+			}
+			configs[name] = config;
+			sources[name] = source;
+		}
+		if (Object.keys(configs).length === 0) return;
+		await this.connectServers(configs, sources, options?.onStatus, options?.startupTimeoutMs);
 	}
 
 	async #applyProjectConfig(enabled: boolean): Promise<void> {

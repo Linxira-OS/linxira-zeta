@@ -54,6 +54,15 @@ export interface VibeScreenSnapshot {
 	trace: string[];
 	/** Latest streamed worker text lines, oldest first. */
 	outputTail: string[];
+	/** Team catalog/role identity facts (ADR-0128). */
+	role?: string;
+	generation?: number;
+	lifecycle?: "resident" | "ephemeral";
+	projectId?: string;
+	modules?: readonly string[];
+	lease?: string;
+	lastSummary?: string;
+	violations?: readonly string[];
 	lastActivity?: string;
 	lastActivityAt: number;
 	/** Worker goal mode, when a goal record exists; lets the director observe active/complete from the roster. */

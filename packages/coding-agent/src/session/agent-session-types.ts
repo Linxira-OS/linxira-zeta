@@ -55,6 +55,7 @@ import type { ConfiguredThinkingLevel } from "../utils/render-utils";
 import type { JobWidgetView } from "../tools/details/job-widget";
 import type { SystemPromptSources } from "./context-usage";
 import type { ToolSession } from "../tools";
+import type { TeamPersonaBinding } from "../team/personas";
 import type { XdevState } from "../tools/xdev";
 import type { CodexAutoRedeemCoordinator } from "./codex-auto-reset";
 import type { SettingsGatedToolDelta, SystemPromptRebuilder } from "./session-tools";
@@ -287,6 +288,8 @@ export interface AgentSessionConfig {
 	slashCommands?: FileSlashCommand[];
 	/** Extension runner created with wrapped tools. */
 	extensionRunner?: ExtensionRunner;
+	/** First-level Team persona binding (ADR-0094); absent for main, nested, and ordinary sessions. */
+	teamPersona?: TeamPersonaBinding;
 	/**
 	 * Prompt-cache warmer owned by the main agent loop. The session arms it per
 	 * main-loop request, settles it when the agent run finishes, and invalidates

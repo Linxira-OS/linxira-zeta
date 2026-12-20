@@ -371,6 +371,7 @@ export async function handleChannelsStatus(): Promise<Response> {
 			...(target.reason ? { targetReason: target.reason } : {}),
 			...(instance.platform === "wechat" ? { qrPending: qr !== null } : {}),
 			boundPeers: data.remote.imBindings?.filter(binding => binding.instanceId === instance.id).length ?? 0,
+			...(status?.accountHolder ? { accountHolder: status.accountHolder } : {}),
 		};
 	});
 	return json({

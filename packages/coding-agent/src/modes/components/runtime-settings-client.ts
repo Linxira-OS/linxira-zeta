@@ -86,11 +86,28 @@ function conversation(value: unknown): RuntimeConversation {
 	};
 }
 
+export interface RuntimeSettingsClientOptions {
+	baseUrl?: string;
+	fetchImpl?: typeof fetch;
+	registryFile?: string;
+	/**
+	 * Allow an explicit settings page to start the machine Host when no serve
+	 * answers. Only `zetacode` (or an already attached launch) opts in; the
+	 * standalone `zeta` alias and `--standalone` never start or discover a host
+	 * (ADR-0139).
+	 */
+	allowHostStart?: boolean;
+	/** Test seam: replace the host starter. */
+	ensureHostImpl?: typeof ensureHost;
+	/** Test seam: replace serve discovery. */
+	discoverImpl?: typeof discoverServeInstance;
+}
+
 /** Local client only: the live serve remains the sole runtime/config/auth authority. */
 export class RuntimeSettingsClient {
 	#connection: Promise<string> | undefined;
 	readonly #abort = new AbortController();
-	constructor(private readonly options: { baseUrl?: string; fetchImpl?: typeof fetch; registryFile?: string } = {}) {}
+	constructor(private readonly options: RuntimeSettingsClientOptions = {}) {}
 
 	dispose(): void {
 		this.#abort.abort();
@@ -100,28 +117,34 @@ export class RuntimeSettingsClient {
 	async #origin(): Promise<string> {
 		this.#connection ??= (async () => {
 			const targetUrl = this.options.baseUrl ?? `http://127.0.0.1:${ZETA_WEB_PORT}`;
-			let discovery = await discoverServeInstance({
+			const discover = this.options.discoverImpl ?? discoverServeInstance;
+			let discovery = await discover({
 				targetUrl,
 				...(this.options.registryFile ? { registryFile: this.options.registryFile } : {}),
 				fetchImpl: this.options.fetchImpl ?? fetch,
 			});
 			// `/2fa` and `/im` are explicit user requests for the live runtime
-			// settings. If no host is running, start the shared daemon instead of
-			// leaving the page on a dead-end error. Custom clients (tests/baseUrl)
-			// never get this side effect.
+			// settings. Only an attached/`zetacode` launch may start the shared
+			// host when nothing answers; standalone `zeta` must surface the
+			// existing "start zetacode serve" error and never bind host/IM ports.
 			if (
 				(!discovery.identity || !discovery.probedUrl) &&
+				this.options.allowHostStart === true &&
 				!this.options.baseUrl &&
 				!this.options.registryFile &&
 				!this.options.fetchImpl
 			) {
 				let host;
 				try {
-					host = await ensureHost({ cwd: process.cwd(), recover: true });
+					host = await (this.options.ensureHostImpl ?? ensureHost)({
+						cwd: process.cwd(),
+						recover: true,
+						channels: false,
+					});
 				} catch (error) {
 					throw new Error(M.runtimeServeStartFailedFmt(error instanceof Error ? error.message : String(error)));
 				}
-				discovery = await discoverServeInstance({ targetUrl: host.webUrl, fetchImpl: fetch });
+				discovery = await discover({ targetUrl: host.webUrl, fetchImpl: fetch });
 			}
 			if (!discovery.identity || !discovery.probedUrl) throw new Error(M.runtimeServeMissing);
 			if (discovery.identity.version !== VERSION)

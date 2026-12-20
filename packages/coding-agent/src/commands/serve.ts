@@ -26,8 +26,10 @@ import { setGatewayDraining } from "../server/web-gateway/draining";
 import * as fs from "node:fs";
 import { runHandoffSwap } from "../server/serve-handoff";
 import { appendBackendAudit } from "../backend/audit";
+import { spawnHostedProcess } from "../backend/hosted-spawn";
 import * as path from "node:path";
 import { OWN_RETIRE_MARKER } from "../backend/own-host";
+import { configureProcessExecutionHost } from "../exec/execution-layout";
 
 /** Identity lines shared by the reuse / mismatch reports. */
 function reportInstance(identity: ServeIdentity): void {
@@ -118,11 +120,10 @@ export default class Serve extends Command {
 
 	async run(): Promise<void> {
 		ensureAgentDirEnv();
-		// A backend has no terminal surface: do not expose `pty` in the bash
-		// schema and never let an explicit service request open a ConPTY. This
-		// is the process-level backstop behind the gateway's capability flag.
-		process.env.PI_NO_PTY = "1";
-		process.env.ZETA_HOSTED_SHELL = "1";
+		// A backend host has no terminal surface: every session it creates gets
+		// the hosted execution host and hidden console layout explicitly. No
+		// ambient hosted-shell or PTY kill-switch environment variable is needed.
+		configureProcessExecutionHost("hosted");
 
 		const { flags } = await this.parse(Serve);
 
@@ -182,10 +183,16 @@ export default class Serve extends Command {
 
 		// Discovery before binding: an instance already holding this port is
 		// reused (same version) or refused (different version) — never fought
-		// over with a raw EADDRINUSE.
+		// over with a raw EADDRINUSE. `--stats-only` has no HTTP front door, so
+		// an unrelated serve holding the web port must not hijack this launch.
 		const targetUrl = formatAccessUrl(access.access, webPort);
-		const discovery = await discoverServeInstance({ targetUrl });
-		const plan = planServeStart({ discovery, targetUrl, currentVersion: VERSION });
+		const plan = statsOnly
+			? ({ action: "start", stale: null, other: null } as const)
+			: planServeStart({
+					discovery: await discoverServeInstance({ targetUrl }),
+					targetUrl,
+					currentVersion: VERSION,
+				});
 
 		if (plan.stale) {
 			console.log(chalk.dim(`  Removed a stale registration (pid ${plan.stale.pid} is no longer running).`));
@@ -257,20 +264,23 @@ export default class Serve extends Command {
 			// down first (withdrawing discovery) and replace the process with the
 			// same argv, so the operator's launch flags and service manager
 			// contract survive the restart.
+			const spawnServeReplacement = (): void => {
+				// A background/hosted replacement never inherits this process's
+				// stdio or console: output appends to the daemon log, Windows uses
+				// CREATE_NO_WINDOW (not a bare DETACHED_PROCESS), POSIX setsids.
+				const child = spawnHostedProcess({
+					command: [process.execPath, ...process.argv.slice(1)],
+					cwd: process.cwd(),
+					env: process.env,
+				});
+				child.unref();
+				process.exit(0);
+			};
 			registerServeRestartHandler(async () => {
 				console.log(chalk.dim("\n  Restarting serve..."));
 				await instance?.shutdown().catch(() => {});
 				registerServeRestartHandler(null);
-				const child = Bun.spawn([process.execPath, ...process.argv.slice(1)], {
-					cwd: process.cwd(),
-					env: process.env,
-					stdio: ["inherit", "inherit", "inherit"],
-					// The replacement is a console program; a windowless host must not
-					// give it a visible console window during restart/handoff.
-					windowsHide: true,
-				});
-				child.unref();
-				process.exit(0);
+				spawnServeReplacement();
 			});
 
 			// Version handoff: a newer client asks this process to step aside. The
@@ -278,15 +288,8 @@ export default class Serve extends Command {
 			// the response flushes, flushes transcripts, releases the ports, starts
 			// the replacement, and re-execs this process if that fails.
 			let handoffInFlight = false;
-			const reexecSelf = (stdio: "inherit" | "ignore"): void => {
-				const child = Bun.spawn([process.execPath, ...process.argv.slice(1)], {
-					cwd: process.cwd(),
-					env: process.env,
-					stdio: [stdio, stdio, stdio],
-					windowsHide: true,
-				});
-				child.unref();
-				process.exit(0);
+			const reexecSelf = (): void => {
+				spawnServeReplacement();
 			};
 			registerServeHandoffHandler(async request => {
 				if (handoffInFlight) return { status: "busy", reasons: ["a handoff is already in progress"] };
@@ -324,7 +327,7 @@ export default class Serve extends Command {
 								registerServeRestartHandler(null);
 								await instance?.shutdown().catch(() => {});
 							},
-							reexec: () => reexecSelf("ignore"),
+							reexec: () => reexecSelf(),
 						});
 						if (result.status === "handed-off") process.exit(0);
 						handoffInFlight = false;

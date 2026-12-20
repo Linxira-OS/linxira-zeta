@@ -113,6 +113,8 @@ export interface AgentsHubDeps {
 	}) => Promise<AgentGroup>;
 	renameGroup?: (id: string, label: string) => Promise<AgentGroup>;
 	deleteGroup?: (id: string) => Promise<void>;
+	/** Update an agent's group membership; bundled presets are written as a project override. */
+	setAgentGroups?: (name: string, groups: string[]) => Promise<void>;
 	getAvailableModels: () => Model[];
 	effectiveModelPatterns: (agent: HubAgent) => string[];
 	resolvePatterns: (patterns: string[]) => string | undefined;
@@ -188,7 +190,8 @@ type Strip =
 			scope: "project" | "user";
 			text: string;
 			cursor: number;
-	  };
+	  }
+	| { kind: "membership"; agent: HubAgent; text: string; cursor: number };
 
 /** A one-line or multi-line text field state. */
 interface Field {
@@ -572,6 +575,37 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 		strip = { kind: "pattern", agent, property, text: current, cursor: current.length };
 	};
 
+	const openMembershipStrip = (agent: HubAgent): void => {
+		if (!deps.setAgentGroups) {
+			notice = "Group editing is unavailable in this host.";
+			return;
+		}
+		const current = agentGroupIds(agent).join(", ");
+		strip = { kind: "membership", agent, text: current, cursor: current.length };
+	};
+
+	const saveMembershipStrip = async (current: Extract<Strip, { kind: "membership" }>): Promise<void> => {
+		if (!deps.setAgentGroups) {
+			notice = "Group editing is unavailable in this host.";
+			touch();
+			return;
+		}
+		const groups = current.text
+			.split(/[,\s]+/)
+			.map(group => group.trim())
+			.filter(Boolean);
+		try {
+			await deps.setAgentGroups(current.agent.name, groups);
+			notice = `Updated groups for ${current.agent.name}`;
+			strip = null;
+			await reload();
+		} catch (error) {
+			notice = error instanceof Error ? error.message : String(error);
+			strip = null;
+			touch();
+		}
+	};
+
 	const startAssign = (agent: HubAgent, property: PropertyKind): void => {
 		const items = buildBrowserItems(deps.getAvailableModels());
 		sortModelItems(items, { mruOrder: deps.browserSource.mruOrder });
@@ -827,6 +861,15 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 
 	const onStripKey = (current: Strip, key: KeyEvent): void => {
 		if (isCancel(key)) return stripBack(current);
+		if (current.kind === "membership") {
+			if (key.id === "enter") {
+				void saveMembershipStrip(current);
+				return;
+			}
+			const field = { text: current.text, cursor: current.cursor };
+			if (editField(field, key)) strip = { ...current, ...field };
+			return;
+		}
 		if (current.kind === "group") {
 			if ((key.id === "tab" || key.id === "shift+tab") && current.mode === "create") {
 				strip = { ...current, scope: current.scope === "project" ? "user" : "project" };
@@ -1050,6 +1093,9 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 				case "model":
 					if (agent) openPropertyStrip(agent, "model");
 					break;
+				case "groups":
+					if (agent) openMembershipStrip(agent);
+					break;
 				case "new":
 					beginCreate();
 					break;
@@ -1186,6 +1232,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 						disabled: noAgent,
 					},
 					{ id: "model", label: "Model", disabled: noAgent },
+					...(deps.setAgentGroups ? [{ id: "groups", label: "Groups", disabled: noAgent }] : []),
 					{ id: "new", label: "New agent" },
 					{ id: "reload", label: "Reload", keys: ["ctrl", "r"] },
 					closeAction(),
@@ -1431,6 +1478,12 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 		const cancel = actionKeyId("tui.select.cancel", "escape");
 		const nav = [actionKeyId("tui.select.up", "up"), actionKeyId("tui.select.down", "down")];
 		if (strip) {
+			if (strip.kind === "membership") {
+				return [
+					{ keys: [confirm], label: "save groups (comma-separated ids)" },
+					{ keys: [cancel], label: "cancel" },
+				];
+			}
 			if (strip.kind === "group") {
 				return [
 					...(strip.mode === "create" ? [{ keys: ["tab"], label: `scope: ${strip.scope}` }] : []),
@@ -1499,6 +1552,15 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 
 	const stripNode = (): JSXNode => {
 		if (!strip) return null;
+		if (strip.kind === "membership")
+			return (
+				<row key="membership" gap="sm" align="center">
+					<text spans={[span(`${strip.agent.name} groups:`, "accent")]} />
+					<col grow={1}>
+						<input text={strip.text} cursor={strip.cursor} prompt="> " sendable={false} />
+					</col>
+				</row>
+			);
 		if (strip.kind === "group")
 			return (
 				<row key="group" gap="sm" align="center">
@@ -1638,6 +1700,13 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 	// ─── Terminal look ──────────────────────────────────────────────────────
 
 	const footerOf = (): AgentsHubFooter => {
+		if (strip?.kind === "membership")
+			return {
+				kind: "pattern",
+				label: `${strip.agent.name} groups:`,
+				text: strip.text,
+				cursor: strip.cursor,
+			};
 		if (strip?.kind === "group")
 			return {
 				kind: "pattern",

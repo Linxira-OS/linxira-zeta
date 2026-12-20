@@ -3,8 +3,8 @@
  * or HTTP email OTP (including authenticator challenges).
  */
 import * as os from "node:os";
-import { $env } from "@linxiraos/pi-utils";
-import { $, Cookie, CookieMap } from "bun";
+import { $env, runHiddenCommand } from "@linxiraos/pi-utils";
+import { Cookie, CookieMap } from "bun";
 import * as AIError from "../../error";
 import type { OAuthController, OAuthCredentials } from "./types";
 
@@ -78,9 +78,9 @@ async function extractFromNativeApp(): Promise<string | null> {
 	if (os.platform() !== "darwin") return null;
 
 	try {
-		const result = await $`defaults read ${NATIVE_APP_BUNDLE} authToken`.quiet().nothrow();
+		const result = await runHiddenCommand(["defaults", "read", NATIVE_APP_BUNDLE, "authToken"]);
 		if (result.exitCode !== 0) return null;
-		const token = result.text().trim();
+		const token = result.stdout.trim();
 		if (!token || token === "(null)") return null;
 		return token;
 	} catch {

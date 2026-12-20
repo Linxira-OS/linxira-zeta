@@ -10,6 +10,7 @@ import { CLI_BIN_NAME, getProjectDir } from "@linxiraos/pi-utils";
 import chalk from "@linxiraos/pi-utils/chalk";
 import { Settings } from "../config/settings";
 import { buildMinimizerOptions } from "../exec/bash-executor";
+import { resolveShellLayout } from "../exec/execution-layout";
 import { cfgShellMinimizer } from "../exec/settings";
 import { getOrCreateSnapshot } from "../utils/shell-snapshot";
 
@@ -30,7 +31,12 @@ export async function runShellCommand(cmd: ShellCommandArgs): Promise<void> {
 	const { shell, env: shellEnv } = settings.getShellConfig();
 	const snapshotPath = cmd.noSnapshot || !shell.includes("bash") ? null : await getOrCreateSnapshot(shell, shellEnv);
 	const minimizer = buildMinimizerOptions(cfgShellMinimizer.get(settings));
-	const shellSession = new Shell({ sessionEnv: shellEnv, snapshotPath: snapshotPath ?? undefined, minimizer });
+	const shellSession = new Shell({
+		sessionEnv: shellEnv,
+		snapshotPath: snapshotPath ?? undefined,
+		minimizer,
+		layout: resolveShellLayout({ executionHost: "terminal" }),
+	});
 
 	let active = false;
 	let lastChar: string | null = null;

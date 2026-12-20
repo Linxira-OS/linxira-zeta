@@ -78,14 +78,18 @@ export class MemoryRecallTool implements AgentTool<typeof memoryRecallSchema> {
 			}
 
 			try {
-				const response = await state.client.recall(state.bankId, params.query, {
-					budget: state.config.recallBudget,
-					maxTokens: state.config.recallMaxTokens,
-					types: state.config.recallTypes.length > 0 ? state.config.recallTypes : undefined,
-					tags: state.recallTags,
-					tagsMatch: state.recallTagsMatch,
-				});
-				const results = response.results ?? [];
+				const bankIds = state.recallBankIds?.length ? state.recallBankIds : [state.bankId];
+				const results = [];
+				for (const bankId of bankIds) {
+					const response = await state.client.recall(bankId, params.query, {
+						budget: state.config.recallBudget,
+						maxTokens: state.config.recallMaxTokens,
+						types: state.config.recallTypes.length > 0 ? state.config.recallTypes : undefined,
+						tags: state.recallTags,
+						tagsMatch: state.recallTagsMatch,
+					});
+					results.push(...(response.results ?? []));
+				}
 				if (results.length === 0) {
 					return {
 						content: [{ type: "text", text: "No relevant memories found." }],

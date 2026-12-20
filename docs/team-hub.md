@@ -25,13 +25,37 @@ runtime, and registry facts; it does not infer agents, modes, ownership, or
 activity from a workspace tree.
 
 Each source conversation keeps its own Team boundary across `/resume`. Worker
-cards show module role, generation, lifecycle, model tier, current status and
-activity. Selecting a room shows its durable ordered history. A detached source
-owner is offline; a parked worker is parked. Main mode badges are live facts
-(Team, Vibe, normal), and unavailable mode state stays unknown.
+cards show module role, generation, lifecycle, project/module, module lease
+state, last turn summary, out-of-scope violation flags, model tier, current
+status and activity. Selecting a room shows its durable ordered history. A
+detached source owner is offline; a parked worker is parked. Main mode badges
+are live facts (Team, Vibe, normal), and unavailable mode state stays unknown.
 
 The headless projection uses the same read model for ACP and IM. It is a text
 view, not a second Team backend and not a second transcript store.
+
+## Catalog, status, and identity surfaces
+
+The lead-only `team_config` tool and `/team project list|put <json>`,
+`/team role list|put <json>`, `/team upgrade`, and `/team status` commands
+manage and inspect `.zeta/team.json` schema v2 (projects with `git|dir|docs`
+kinds and module globs, role catalog with lifecycle/scopes/write, policy). Writes
+validate the whole marker and replace it atomically; retiring a role via
+`role.put { id, retired: true }` keeps a tombstone so historical workers and
+transcripts stay addressable. A v1 marker remains readable but spawns are
+refused until `team.upgrade`.
+
+`/team status` reports unbound workers, out-of-scope shell changes, stale
+module leases, held leases, and resident-cap pressure (`residents/maxResidents`).
+The same project/module/lease/lifecycle/generation/last-summary facts appear in
+`vibe_list` and Worker Hub rows.
+
+Team identity layers (ADR-0092) are assembled in order: global user
+instructions, repository `AGENTS.md`, `.zeta/team-profile.md`, the role/persona
+pack `.zeta/personas/<id>.json`, and the assignment/session scope. Main and
+workers only receive their own scoped layers; the Team root has no `AGENTS.md`.
+Applied layer ids/revisions are recorded with content-addressed snapshots for
+replay, and older sessions without layer metadata remain readable.
 
 ## TUI invocation and smoke
 
@@ -56,6 +80,37 @@ instructions, not executed verification.
 facts. A poll may echo it as `sinceVersion`; the Host then answers with an
 `unchanged` stub instead of rebuilding or resending the graph. The TUI and the
 headless projection read the same graph.
+
+## Team personas and scoped plugin packs (ADR-0094)
+
+A Team main can define first-level personas as versioned data with the
+lead-only `persona_manage` tool. Records live under
+`<teamRoot>/.zeta/personas/<id>.json` with a durable audit journal at
+`<teamRoot>/.zeta/personas/audit.jsonl`; each persona carries an identity pack
+revision/hash and an optional content-addressed plugin pack:
+
+```text
+<teamRoot>/.zeta/personas/<id>.json
+<teamRoot>/.zeta/personas/<id>/dev/<pack>/              # editable pack
+<teamRoot>/.zeta/personas/<id>/packs/<sha256>/<pack>/   # immutable loaded snapshot
+<teamRoot>/.zeta/personas/audit.jsonl
+```
+
+A first-level Team worker whose role slug matches an enabled persona receives
+that persona's identity (frozen at session creation) and its content-addressed
+pack loaded into that session only. Nested workers never bind a persona and are
+refused for both `persona_manage` and `plugin_manager` dev actions. The user can
+edit, disable, or delete a persona; disabled/deleted packs are not loaded for new
+sessions while existing transcripts and the audit journal remain readable.
+`plugin_manager` dev actions inside a first-level persona session manage only
+that persona's dev root; installed-plugin mutations and promotion/export remain
+Team-main/user CLI actions. Packs are statically rejected for path escapes,
+symlinks, filesystem/process/network imports, credential/provider APIs,
+self-promotion, external sends, and permission-grant manifests, and inherit the
+Host's normal tool approval policy rather than adding a sandbox.
+
+See [`plugins.md`](./plugins.md#team-personas-and-scoped-plugin-packs-adr-0094)
+and [`tools/persona-manage.md`](./tools/persona-manage.md).
 
 ## Archived Work Studio route (ADR-0100)
 

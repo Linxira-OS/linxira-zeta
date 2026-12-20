@@ -208,6 +208,19 @@ describe("native rewind page and session reset", () => {
 		expect(textOf(ui, page.dock[0]!)).toContain("1/4");
 	});
 
+	it("closes the page from its native close control and restores focus", async () => {
+		await using ui = await nativeShell(mode.shell);
+		const before = mode.shell.focused();
+		await mode.showUserMessageSelector();
+		const page = ui.surface("screen")!;
+		expect(page.role).toBe("zeta.rewind");
+
+		ui.send({ ev: "gone", sf: page.id, ids: [page.id] });
+		expect(ui.surface("screen")).toBeUndefined();
+		expect(mode.shell.overlays.open()).toBe(false);
+		expect(mode.shell.focused()).toBe(before);
+	});
+
 	it("filters the page to the matching turns and Escape leaves the filter, then the page", async () => {
 		await using ui = await nativeShell(mode.shell);
 		await mode.showUserMessageSelector();

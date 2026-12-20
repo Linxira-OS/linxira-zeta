@@ -180,7 +180,10 @@ export default class Channels extends Command {
 						.filter(Boolean)
 						.join(", ");
 					console.log(
-						`  ${entry.id.padEnd(14)} ${entry.platform.padEnd(9)} ${state}  agent=${entry.agentProfileId}  target=${entry.targetDisplay}  peers=${entry.boundPeers}  login=${entry.login}`,
+						`  ${entry.id.padEnd(14)} ${entry.platform.padEnd(9)} ${state}  agent=${entry.agentProfileId}  target=${entry.targetDisplay}  peers=${entry.boundPeers}  login=${entry.login}` +
+							(entry.accountHolder
+								? `  holder=${entry.accountHolder.host}:${entry.accountHolder.pid}${entry.accountHolder.stale ? " (stale)" : ""}`
+								: ""),
 					);
 				}
 				console.log("");

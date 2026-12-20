@@ -12,6 +12,14 @@ import {
 import { cfgMcpEnableProjectConfig } from "../../mcp/settings";
 import { MCPManager } from "../../mcp/manager";
 import {
+	describeMcpPreset,
+	listMcpPresets,
+	uninstallMcpPreset,
+	setMcpPresetEnabled,
+	type McpManageHost,
+} from "../../mcp/management";
+import { getMcpPreset, getMcpPresetSetting } from "../../mcp/presets";
+import {
 	findMcpServerForAuth,
 	MCPOAuthCancelledError,
 	McpReauthRefusalError,
@@ -115,6 +123,22 @@ async function readMcpConfigEntries(runtime: SlashCommandRuntime): Promise<McpCo
 async function getMcpConfiguredServers(runtime: SlashCommandRuntime): Promise<McpConfigEntry[]> {
 	const entries = await readMcpConfigEntries(runtime);
 	return entries.filter(entry => entry.enabled);
+}
+
+const ACP_PRESET_NOTE =
+	"Saved for Zeta-hosted sessions; this ACP session's MCP servers are client-managed, so the preset does not activate here.";
+
+/**
+ * Config/settings-only host for ACP/CLI `/mcp preset`: an ACP-owned MCP
+ * session never loads on-disk MCP configuration, so a preset can persist for
+ * future Zeta-hosted sessions but must not touch the client-declared manager.
+ */
+function createAcpManagementHost(runtime: SlashCommandRuntime): McpManageHost {
+	return {
+		settings: runtime.settings,
+		cwd: runtime.cwd,
+		discovery: { filterExa: true },
+	};
 }
 
 function validateParsedMcpAddArgs(parsed: ParsedMcpAddArgs): ParsedMcpAddArgs {
@@ -293,41 +317,56 @@ async function handleAddCommand(rest: string, runtime: SlashCommandRuntime): Pro
 async function handleListCommand(runtime: SlashCommandRuntime): Promise<SlashCommandResult> {
 	try {
 		const entries = await readMcpConfigEntries(runtime);
-		if (entries.length === 0) {
+		const presets = (await listMcpPresets(createAcpManagementHost(runtime))).filter(
+			preset => preset.installed && !preset.shadowed,
+		);
+		if (entries.length === 0 && presets.length === 0) {
 			await runtime.output("No MCP servers configured.");
 			return commandConsumed();
 		}
-		await runtime.output(
-			entries
-				.map(({ name, config, scope, enabled }) => {
-					const type = config.type ?? "stdio";
-					let location: string | undefined;
-					if (config.type === "http" || config.type === "sse") {
-						// Strip query string and userinfo from URLs to avoid leaking
-						// API keys carried in the query (e.g. `?apiKey=…`). Skip the
-						// redaction entirely for missing/empty URLs so the row falls
-						// back to `(unknown)` rather than the misleading `(hidden)`
-						// label reserved for unparseable values.
-						const raw = (config as { url?: string }).url;
-						if (raw) {
-							try {
-								const parsed = new URL(raw);
-								const pathOnly = parsed.pathname && parsed.pathname !== "/" ? parsed.pathname : "";
-								location = `${parsed.origin}${pathOnly}`;
-							} catch {
-								location = "(hidden)";
-							}
-						}
-					} else {
-						location = (config as { command: string }).command;
+		const rows = entries.map(({ name, config, scope, enabled }) => {
+			const type = config.type ?? "stdio";
+			let location: string | undefined;
+			if (config.type === "http" || config.type === "sse") {
+				// Strip query string and userinfo from URLs to avoid leaking
+				// API keys carried in the query (e.g. `?apiKey=…`). Skip the
+				// redaction entirely for missing/empty URLs so the row falls
+				// back to `(unknown)` rather than the misleading `(hidden)`
+				// label reserved for unparseable values.
+				const raw = (config as { url?: string }).url;
+				if (raw) {
+					try {
+						const parsed = new URL(raw);
+						const pathOnly = parsed.pathname && parsed.pathname !== "/" ? parsed.pathname : "";
+						location = `${parsed.origin}${pathOnly}`;
+					} catch {
+						location = "(hidden)";
 					}
-					return `${name} | ${type} | ${enabled ? "enabled" : "disabled"} | ${location ?? "(unknown)"} [${scope}]`;
-				})
-				.join("\n"),
-		);
+				}
+			} else {
+				location = (config as { command: string }).command;
+			}
+			return `${name} | ${type} | ${enabled ? "enabled" : "disabled"} | ${location ?? "(unknown)"} [${scope}]`;
+		});
+		for (const preset of presets) {
+			if (entries.some(entry => entry.name === preset.serverName)) continue;
+			const location = preset.url ? redactUrl(preset.url) : "(preset)";
+			rows.push(`${preset.serverName} | http | enabled | ${location} [preset]`);
+		}
+		await runtime.output(rows.join("\n"));
 		return commandConsumed();
 	} catch (err) {
 		return usage(`Failed to list MCP servers: ${errorMessage(err)}`, runtime);
+	}
+}
+
+function redactUrl(raw: string): string {
+	try {
+		const parsed = new URL(raw);
+		const pathOnly = parsed.pathname && parsed.pathname !== "/" ? parsed.pathname : "";
+		return `${parsed.origin}${pathOnly}`;
+	} catch {
+		return "(hidden)";
 	}
 }
 
@@ -345,6 +384,12 @@ async function handleEnableDisableCommand(
 		const enableProjectConfig = cfgMcpEnableProjectConfig.get(runtime.settings);
 		const userPath = getMCPConfigPath("user", runtime.cwd);
 		if (!entry) {
+			const preset = getMcpPreset(name);
+			if (preset) {
+				const result = await setMcpPresetEnabled(createAcpManagementHost(runtime), preset.id, enabled);
+				await runtime.output(`${result.message}\n${ACP_PRESET_NOTE}`);
+				return commandConsumed();
+			}
 			const [disabledList, enabledList] = await Promise.all([
 				readDisabledServers(userPath),
 				readEnabledServers(userPath),
@@ -376,6 +421,25 @@ async function handleRemoveCommand(rest: string, runtime: SlashCommandRuntime): 
 	if (parsed.error) return usage(parsed.error, runtime);
 	if (!parsed.name) return usage("Usage: /mcp remove <name> [--scope project|user]", runtime);
 	try {
+		const preset = getMcpPreset(parsed.name);
+		if (preset) {
+			const enableProjectConfig = cfgMcpEnableProjectConfig.get(runtime.settings);
+			const [userConfig, projectConfig] = await Promise.all([
+				readMCPConfigFile(getMCPConfigPath("user", runtime.cwd)),
+				enableProjectConfig ? readMCPConfigFile(getMCPConfigPath("project", runtime.cwd)) : Promise.resolve(null),
+			]);
+			if (!userConfig.mcpServers?.[parsed.name] && !projectConfig?.mcpServers?.[parsed.name]) {
+				if (getMcpPresetSetting(preset)?.get(runtime.settings)) {
+					const result = await uninstallMcpPreset(createAcpManagementHost(runtime), preset.id);
+					await runtime.output(`${result.message}\n${ACP_PRESET_NOTE}`);
+					return commandConsumed();
+				}
+				return usage(
+					`Server "${parsed.name}" is a built-in MCP preset (mcp.presets.${preset.id}) and is not installed. Use /mcp preset install ${preset.id}.`,
+					runtime,
+				);
+			}
+		}
 		const filePath = getMCPConfigPath(parsed.scope, runtime.cwd);
 		await removeMCPServer(filePath, parsed.name);
 		await runtime.output(`Removed server "${parsed.name}" from ${parsed.scope} config.`);
@@ -411,7 +475,22 @@ async function handleReauthCommand(rest: string, runtime: SlashCommandRuntime): 
 		// opted-out entry.
 		enableProjectConfig: cfgMcpEnableProjectConfig.get(runtime.settings),
 	});
-	if (!found) return usage(`Server "${name}" not found. Run /mcp list to see configured servers.`, runtime);
+	if (!found) {
+		const preset = getMcpPreset(name);
+		if (preset) {
+			return usage(
+				`Server "${name}" is a built-in MCP preset (mcp.presets.${preset.id}). Use /mcp preset show ${preset.id} or add a user-level same-name server in mcp.json to customize it.`,
+				runtime,
+			);
+		}
+		return usage(`Server "${name}" not found. Run /mcp list to see configured servers.`, runtime);
+	}
+	if (found.discovered && runtime.mcpManager?.getSource(name)?.provider === "mcp-presets") {
+		return usage(
+			`Server "${name}" is a built-in MCP preset (mcp.presets.stylekit); it has no user-editable OAuth config. Add a user-level same-name server in mcp.json to customize it.`,
+			runtime,
+		);
+	}
 
 	const emit = (text: string): void => {
 		void Promise.resolve(runtime.output(text)).catch(() => {});
@@ -483,6 +562,7 @@ const MCP_HELP_TEXT = [
 	"  /mcp enable <name>                                      Enable a server",
 	"  /mcp disable <name>                                     Disable a server",
 	"  /mcp remove <name> [--scope project|user]               Remove a server",
+	"  /mcp preset list|install|uninstall|show <preset>        Manage built-in MCP presets (StyleKit)",
 	"  /mcp reload                                             Reload MCP runtime",
 	"  /mcp resources                                          List resources from all servers",
 	"  /mcp prompts                                            List prompts from all servers",
@@ -492,6 +572,49 @@ const MCP_HELP_TEXT = [
 	"  /mcp add <name> [-- <command...>]                       Add a stdio server",
 	"  /mcp help                                               Show this help",
 ].join("\n");
+
+async function handlePresetCommand(rest: string, runtime: SlashCommandRuntime): Promise<SlashCommandResult> {
+	const tokens = parseCommandArgs(rest);
+	const action = (tokens[0] ?? "list").toLowerCase();
+	const target = tokens.slice(1).join(" ").trim();
+	const host = createAcpManagementHost(runtime);
+	try {
+		if (action === "list") {
+			const presets = await listMcpPresets(host);
+			await runtime.output(
+				presets.length === 0
+					? "No built-in MCP presets."
+					: presets
+							.map(preset => {
+								const state = preset.projectBlocked
+									? "blocked by project settings"
+									: preset.shadowed
+										? `shadowed${preset.shadowedBy ? ` by ${preset.shadowedBy}` : ""}`
+										: preset.enabled
+											? "installed"
+											: "available";
+								return `${preset.id} | ${state} | ${preset.url ?? "(preset)"} | ${preset.toolCount} read-only tools | ${preset.toolExposure}`;
+							})
+							.join("\n"),
+			);
+			return commandConsumed();
+		}
+		if (!target) return usage(`Usage: /mcp preset ${action} <preset>`, runtime);
+		if (action === "show") {
+			const detail = await describeMcpPreset(host, target);
+			await runtime.output(JSON.stringify(detail, null, 2));
+			return commandConsumed();
+		}
+		if (action === "install" || action === "uninstall") {
+			const result = await setMcpPresetEnabled(host, target, action === "install");
+			await runtime.output(`${result.message}\n${ACP_PRESET_NOTE}`);
+			return commandConsumed();
+		}
+		return usage(`Unknown /mcp preset subcommand: ${action}. Use /mcp preset list|install|uninstall|show.`, runtime);
+	} catch (err) {
+		return usage(errorMessage(err), runtime);
+	}
+}
 
 const TUI_ONLY_MCP_VERBS = new Set(["unauth", "reconnect"]);
 
@@ -537,6 +660,8 @@ export async function handleMcpAcp(
 		case "remove":
 		case "rm":
 			return await handleRemoveCommand(rest, runtime);
+		case "preset":
+			return await handlePresetCommand(rest, runtime);
 		default:
 			return usage(`Unknown /mcp subcommand: ${verb}. Use /mcp help for available subcommands.`, runtime);
 	}

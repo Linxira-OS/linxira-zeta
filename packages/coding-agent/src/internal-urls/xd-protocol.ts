@@ -32,9 +32,16 @@ const NOT_MOUNTED = "xd:// is not mounted in this session.";
 function sessionXdev(session: ToolSession): XdevState | undefined {
 	if (session.xdev) return session.xdev;
 	if (!session.toolRegistry) return undefined;
+	const mountedNames = new Set<string>(session.getMountedXdevToolNames?.() ?? []);
+	const commandEntries = session.getToolCommandEntries?.();
+	if (Array.isArray(commandEntries)) {
+		for (const entry of commandEntries) {
+			if (isRecord(entry) && typeof entry.name === "string") mountedNames.add(entry.name);
+		}
+	}
 	return {
 		tools: session.toolRegistry,
-		mountedNames: new Set(),
+		mountedNames,
 		builtInNames: new Set(),
 		isActive: name => session.isToolActive?.(name) === true,
 	};
@@ -57,7 +64,8 @@ function deviceWriteTier(
 		const name = target?.name;
 		if (name === REPORT_ISSUE_DEVICE_NAME) return "write";
 		if (name && isResolutionDeviceName(name)) return "read";
-		const inst = name && session?.xdev ? resolveXdevTool(session.xdev, name) : undefined;
+		const state = session ? sessionXdev(session) : undefined;
+		const inst = name && state ? resolveXdevTool(state, name) : undefined;
 		if (!name || !inst) return "exec";
 		if (typeof content !== "string") return "exec";
 		const parsed: unknown = JSON.parse(content);

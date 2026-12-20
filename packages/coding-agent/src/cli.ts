@@ -37,7 +37,9 @@ import {
 	SHELL_PROCESS_SELECTOR,
 } from "@linxiraos/pi-utils/worker-host";
 import { isNativeShell, runNativeShell } from "./cli/native-shell";
+import { flagConsumesValue } from "./cli/flag-tables";
 import { extractProfileFlags } from "./cli/profile-bootstrap";
+import { CliUsageError } from "./cli/usage-error";
 import { scanPrepaintArgv } from "./cli/prepaint";
 import { standaloneEntryGlobal } from "./cli/standalone-entry";
 import {
@@ -488,6 +490,50 @@ const ZETA_META_ARGV: Readonly<Record<string, true>> = {
  * still route normally because `resolveCliArgv` later hoists them and strips
  * the launch-global `--standalone` before their own parsers see it.
  */
+const ZETA_BACKEND_ATTACH_FLAGS: Readonly<Record<string, true>> = {
+	"--backend": true,
+	"--backend-own": true,
+	"--backend-url": true,
+	"--attach": true,
+	"--attach-session": true,
+	"--attach-new": true,
+};
+
+/** First positional token (skipping leading option flags and their values). */
+function firstPositionalArg(argv: readonly string[]): string | undefined {
+	for (let index = 0; index < argv.length; index++) {
+		const arg = argv[index];
+		if (arg === "--") return undefined;
+		if (!arg.startsWith("-")) return arg;
+		if (flagConsumesValue(arg, argv[index + 1])) index++;
+	}
+	return undefined;
+}
+
+/**
+ * Reject backend/attach flags on the standalone `zeta` bin with a usage error
+ * naming `zetacode`, instead of letting `--standalone` silently win. Subcommands
+ * that legitimately manage a host (`serve`, `backend`) still route normally.
+ */
+function rejectZetaBackendAttachFlags(argv: readonly string[]): void {
+	const subcommand = firstPositionalArg(argv);
+	if (subcommand === "serve" || subcommand === "backend") return;
+	for (let index = 0; index < argv.length; index++) {
+		const arg = argv[index];
+		if (arg === "--") break;
+		if (!arg.startsWith("-")) continue;
+		const eq = arg.indexOf("=");
+		const name = arg.startsWith("--") && eq !== -1 ? arg.slice(0, eq) : arg;
+		if (ZETA_BACKEND_ATTACH_FLAGS[name] === true) {
+			throw new CliUsageError(
+				`zeta is the standalone local launcher and cannot use ${name}. ` +
+					`Use \`zetacode ${name} ...\` for backend attach/backend mode, or drop the flag.`,
+			);
+		}
+		if (flagConsumesValue(arg, argv[index + 1])) index++;
+	}
+}
+
 export function resolveInvokedArgv(invokedName: string, argv: readonly string[]): string[] {
 	const out = [...argv];
 	if (invokedName.replace(/\.(exe|cmd|bat|js)$/iu, "") !== "zeta") return out;
@@ -498,6 +544,7 @@ export function resolveInvokedArgv(invokedName: string, argv: readonly string[])
 	// turn them into prompts.
 	if (isNativeShell(first) || first === SHELL_PROCESS_SELECTOR || isWorkerHostSelector(first)) return out;
 	if (ZETA_META_ARGV[first] === true || out[0]!.startsWith("--smoke-test")) return out;
+	rejectZetaBackendAttachFlags(out);
 	if (!out.includes("--standalone") && !out.includes("--local")) out.unshift("--standalone");
 	return out;
 }
@@ -511,8 +558,15 @@ export async function runCli(
 	// The bin basename is the only signal that distinguishes the local-first
 	// `zeta` alias from `zetacode`; wire it before prepaint or command parsing.
 	const invokedBasename = (invokedName.split(/[\\/]/).pop() ?? "").replace(/\.(exe|cmd|bat|js)$/iu, "");
-	argv = resolveInvokedArgv(invokedBasename, argv);
 	const binName = invokedBasename === "zeta" ? "zeta" : CLI_BIN_NAME;
+	try {
+		argv = resolveInvokedArgv(invokedBasename, argv);
+	} catch (error) {
+		if (!(error instanceof CliUsageError)) throw error;
+		process.stderr.write(`Error: ${error.message}\nRun \`${binName} --help\` for available flags.\n`);
+		process.exitCode = 2;
+		return;
+	}
 	// `zetacode zsh|bash|sh [args...]`: the whole argv belongs to the shell (`--help`,
 	// `--profile`, `-c` included), so it dispatches before profile bootstrap,
 	// prepaint, network setup and the command table.

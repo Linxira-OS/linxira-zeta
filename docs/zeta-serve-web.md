@@ -30,9 +30,12 @@ The scoped external page bundle is served from `ZETA_PAGES_DIR` (or the packaged
 
 `/zeta-pages/*` remains the mounted alias the page bundle uses for in-app
 navigation. `GET /api/server/identity` advertises the ADR-0101 URLs as
-`pages: {team, rooms, im, board}`; `/api/board*` backs the board page, and
-`/api/models/control` backs the model page and never returns credentials. The pages use the normal `/api/*` cookies, CSRF and event
-socket; they are not the retired Work Studio renderer.
+`pages: {home, team, rooms, im, board}` **only when the bundle actually resolves**
+(`resolvePagesDir()` finds `index.html`); without a build the `pages` field is
+omitted so clients are not sent to a placeholder. `/api/board*` backs the board
+page, and `/api/models/control` backs the model page and never returns
+credentials. The pages use the normal `/api/*` cookies, CSRF and event socket;
+they are not the retired Work Studio renderer.
 
 ## Fallback pages bundle and host (same origin)
 
@@ -84,7 +87,13 @@ Per-device credentials live on the gateway surface (see
 | `DELETE /api/remote/devices/:id` | gate + `write` scope | Revoke one device (idempotent; 404 for an unknown id) |
 | `POST /api/remote/devices/revoke-all` | gate + `write` scope | `{keepCurrent?: boolean}` — revoke every device, optionally sparing the caller |
 
-Two-factor (TOTP) guards remote device access (never IM credentials):
+Two-factor (TOTP) guards remote device access (never IM credentials). Once
+enrollment exists and `required` is true, **every gateway write route** is
+covered by the 12-hour write window, with the stricter 10-minute step-up kept
+for device/token lifecycle and `/api/remote/pairing`; verify, pairing and other
+credential-self routes are exempt because they obtain the grant, and a
+genuinely local caller is never challenged. Pages `/api/v1/command` (plus
+artifact/memory writes) keeps the same write gate.
 
 | Route | Auth | Purpose |
 |---|---|---|
@@ -119,11 +128,14 @@ opens nested enrollment, temporary QR, code/recovery verification, policy and
 device controls through the registered local `zetacode serve` of the same version.
 Mouse actions and configured selection/confirm/cancel keys share the same pages;
 Back, close and expiry clear temporary QR, secret and recovery-code content.
-`/2fa status` and `zetacode 2fa status` retain secret-free status output; the CLI
-also accepts `--json`. Neither claims a remote device's in-memory verification
-grant. See [IM runtime and TUI settings](./im-runtime-ui.md) for navigation and
-validation limits. External-device push confirmation is not implemented. SSH
-port forwarding retains the existing local-trust boundary.
+Only `zetacode` (and an attached client) may auto-start a missing host; standalone
+`zeta` or `zetacode --standalone` shows the missing-serve error and never binds
+host/IM ports (ADR-0139). `/2fa status` and `zetacode 2fa status` retain
+secret-free status output read from local state; the CLI also accepts `--json`.
+Neither claims a remote device's in-memory verification grant. See [IM runtime
+and TUI settings](./im-runtime-ui.md) for navigation and validation limits.
+External-device push confirmation is not implemented. SSH port forwarding
+retains the existing local-trust boundary.
 
 ### Team Home layout and blueprint target
 
@@ -184,8 +196,8 @@ zetacode serve
 | `--stats-port` | `-s` | `43147` | Port for the Stats Dashboard |
 | `--web-port` | `-w` | `43141` | Port for the Web UI |
 | `--no-browser` | — | `false` | Don't open browser automatically |
-| `--stats-only` | — | `false` | Start only Stats Dashboard |
-| `--web-only` | — | `false` | Start only Web UI |
+| `--stats-only` | — | `false` | Start only Stats Dashboard (no HTTP front door/pages; publishes no discovery record) |
+| `--web-only` | — | `false` | Start only the HTTP front door (no Stats Dashboard; `/api/stats*` answers `503 {"error":"stats_disabled"}`) |
 
 ### Examples
 

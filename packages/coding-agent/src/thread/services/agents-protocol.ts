@@ -5,7 +5,7 @@
 import type { IrcDeliveryReceipt, IrcMessage } from "../../irc/irc-types";
 import type { IrcWaitFilter, UnansweredSend } from "../../irc/bus";
 import type { AwaitHoldOptions, AwaitWaiter } from "../../registry/agent-awaits";
-import type { AdoptOptions, AgentReleaseOptions } from "../../registry/agent-lifecycle";
+import type { AdoptOptions, AgentReleaseOptions, AgentTreeReleaseOptions } from "../../registry/agent-lifecycle";
 import type {
 	AgentHistorySummary,
 	AgentRef,
@@ -75,6 +75,7 @@ export type AgentLifecycleProtocol = {
 	park: RpcMethod<[id: string], void>;
 	ensureLive: RpcMethod<[id: string], AgentSessionHandle>;
 	release: RpcMethod<[id: string, expected?: AgentRefExpectation, options?: AgentReleaseOptions], boolean>;
+	releaseTree: RpcMethod<[id: string, options?: AgentTreeReleaseOptions], boolean>;
 };
 
 /** `IrcBusApi` over the link. */

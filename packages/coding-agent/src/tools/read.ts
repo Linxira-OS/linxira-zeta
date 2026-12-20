@@ -206,6 +206,7 @@ import { shortenPath } from "../utils/render-utils";
 import { ToolAbortError, throwIfAborted } from "./tool-errors";
 import { getToolConversationState } from "./tool-state";
 import { ToolError } from "./tool-errors";
+import { assertTeamReadAllowed } from "../team/scope";
 import { toolResult } from "./tool-result";
 
 import {
@@ -2067,6 +2068,9 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails> {
 			readPath = expandPath(readPath);
 		}
 		readPath = recoverConflictUriPrefix(readPath).path;
+		if (!parseReadUrlTarget(readPath) && !InternalUrlRouter.instance().canResolve(readPath)) {
+			assertTeamReadAllowed(this.session, splitPathAndSel(readPath).path);
+		}
 		// A `;` list mixing URLs with local paths must split before URL detection
 		// claims the whole string as one fetch or one internal/MCP resource.
 		const mixedParts = await splitMixedUrlPathList(

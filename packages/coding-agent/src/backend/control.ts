@@ -7,13 +7,12 @@
  * and performs the swap itself); restart is the forced path (flush, terminate
  * only the selected pid, start the current installed version on its ports).
  */
-import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { CLI_BIN_NAME, getBaseConfigRoot, VERSION, ZETA_GATEWAY_PORT } from "@linxiraos/pi-utils";
 import { resolveCliInvocation } from "../commands/daemon";
 import { appendBackendAudit } from "./audit";
-import { withoutUpstreamPreloads } from "./child-env";
+import { spawnHostedProcess } from "./hosted-spawn";
 import {
 	flushBackendRemote,
 	fetchBackendWorkState,
@@ -66,13 +65,23 @@ async function targetAt(url: string, probe: typeof probeServeIdentity): Promise<
 
 /** Every live backend: registry records first, then the default gateway. */
 export async function liveBackendTargets(
-	options: { env?: NodeJS.ProcessEnv; probe?: typeof probeServeIdentity; includeDefaultPort?: boolean } = {},
+	options: {
+		env?: NodeJS.ProcessEnv;
+		probe?: typeof probeServeIdentity;
+		includeDefaultPort?: boolean;
+		/** Operator diagnostics may list own backends of other pids; discovery/control must not. */
+		includeOwn?: boolean;
+	} = {},
 ): Promise<BackendTargetInfo[]> {
 	const env = options.env ?? process.env;
 	const probe = options.probe ?? probeServeIdentity;
 	const found = new Map<number, BackendTargetInfo>();
 	const urls: string[] = [];
-	for (const registration of listServeRegistrations({ env })) {
+	const registrations = listServeRegistrations({
+		env,
+		...(options.includeOwn === true ? { includeOwn: true } : {}),
+	});
+	for (const registration of registrations) {
 		if (!isPidAlive(registration.pid)) continue;
 		urls.push(registration.gatewayUrl || registration.webUrl);
 	}
@@ -80,7 +89,7 @@ export async function liveBackendTargets(
 	for (const url of urls) {
 		const target = await targetAt(url, probe);
 		if (!target || found.has(target.identity.pid)) continue;
-		const record = listServeRegistrations({ env }).find(entry => entry.pid === target.identity.pid);
+		const record = registrations.find(entry => entry.pid === target.identity.pid);
 		found.set(target.identity.pid, {
 			...target,
 			...(record?.instanceRoot ? { instanceRoot: record.instanceRoot } : {}),
@@ -416,20 +425,9 @@ export async function restartBackend(target: BackendTargetInfo, options: Restart
 /** Spawn `serve` detached, appending its output to `logPath`. */
 export function spawnDetached(command: string[], cwd: string, env: NodeJS.ProcessEnv, logPath: string): number {
 	fs.mkdirSync(path.dirname(logPath), { recursive: true, mode: 0o700 });
-	const fd = fs.openSync(logPath, "a", 0o600);
-	try {
-		const child = spawn(command[0]!, command.slice(1), {
-			cwd,
-			env: withoutUpstreamPreloads(env),
-			detached: true,
-			stdio: ["ignore", fd, fd],
-			windowsHide: true,
-		});
-		child.unref();
-		const pid = child.pid ?? 0;
-		if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error("the child did not report a pid");
-		return pid;
-	} finally {
-		fs.closeSync(fd);
-	}
+	const child = spawnHostedProcess({ command, cwd, env, logPath });
+	child.unref();
+	const pid = child.pid ?? 0;
+	if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error("the child did not report a pid");
+	return pid;
 }

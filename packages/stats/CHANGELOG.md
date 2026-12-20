@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Stats port-conflict probing (`lsof`, `ps`, `netstat`, `tasklist`) runs through the hidden command helper and no longer flashes Windows console windows.
+
 ## [1.5.33] - 2026-12-17
 
 ### Added

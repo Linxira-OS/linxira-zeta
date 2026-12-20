@@ -37,6 +37,7 @@ import { StreamNewlineNormalizer } from "../utils/stream-newlines";
 import { TerminalGraphicsDecoder } from "../utils/terminal-graphics";
 import { appendImageLinks } from "../utils/image-temp";
 import { loadDirenvEnv } from "./direnv";
+import { resolveShellLayout, type ConsoleMode, type ExecutionHost, type NativeShellLayout } from "./execution-layout";
 import { attachShellTrace } from "../tools/shell-viz";
 import { buildNonInteractiveEnv } from "./non-interactive-env";
 import {
@@ -86,6 +87,14 @@ export interface BashExecutorOptions {
 	useUserShell?: boolean;
 	/** Run supported user shells (zsh/fish) on a headless PTY; requires `useUserShell`. */
 	pty?: BashPtyOptions;
+	/** Execution host of the session (terminal standalone, hosted backend, process-shell). */
+	executionHost?: ExecutionHost;
+	/**
+	 * Console ownership mode. `pty` is the explicit viewer token that permits
+	 * creating a native `PtySession`; `hidden` (the hosted default) degrades a
+	 * `pty` request to the embedded pipe shell with a notice.
+	 */
+	consoleMode?: ConsoleMode;
 	/**
 	 * Refuse git commands that discard or move shared work (`bash.gitGuard`),
 	 * enforced by the embedded shell's `git` builtin.
@@ -264,6 +273,9 @@ export interface DirenvPreflightOptions {
 	 *  matching `executeBash`'s ordering. Backends that apply their own shell
 	 *  wrapping (ACP `wrapShellLineForClientTerminal`) omit this. */
 	commandPrefix?: string | undefined;
+	/** Execution host and console mode for the direnv builtin shell. */
+	executionHost?: ExecutionHost;
+	consoleMode?: ConsoleMode;
 }
 
 /**
@@ -293,7 +305,14 @@ export async function applyDirenvPreflight(
 			? Math.min(opts.timeoutMs ?? cfgBashDirenvLoadTimeoutMs.default, opts.callerTimeoutMs)
 			: opts.timeoutMs;
 	const direnvDiff =
-		opts.direnvSetting === "off" ? null : await loadDirenvEnv(cwd, { timeoutMs: loadTimeoutMs, signal: opts.signal });
+		opts.direnvSetting === "off"
+			? null
+			: await loadDirenvEnv(cwd, {
+					timeoutMs: loadTimeoutMs,
+					signal: opts.signal,
+					executionHost: opts.executionHost,
+					consoleMode: opts.consoleMode,
+				});
 	if (!direnvDiff) {
 		return { command: withPrefix(command), env: opts.callerEnv };
 	}
@@ -780,6 +799,9 @@ export async function executeBash(command: string, options?: BashExecutorOptions
 	const usePty =
 		ptyRequest !== undefined &&
 		options?.useUserShell === true &&
+		// A native PTY is created only for an explicit viewer-owned console.
+		// Backend/hosted calls (`hidden`) degrade to the embedded pipe shell.
+		options?.consoleMode === "pty" &&
 		!bashShell &&
 		supportsAutoUserShell(shell) &&
 		$env.PI_NO_PTY !== "1" &&
@@ -807,6 +829,8 @@ export async function executeBash(command: string, options?: BashExecutorOptions
 			callerTimeoutMs: options?.timeout,
 			direnvSetting: virtualCwd ? "off" : cfgBashDirenv.get(settings),
 			commandPrefix: prefix,
+			executionHost: options?.executionHost,
+			consoleMode: options?.consoleMode,
 		}),
 	]);
 	const commandEnv = buildNonInteractiveEnv(preflight.env, { inheritLocale: options?.useUserShell === true });
@@ -855,7 +879,15 @@ export async function executeBash(command: string, options?: BashExecutorOptions
 			if (tail) sink.push(tail);
 			decodedImages = await graphics.images();
 		}
-		const summary = await sink.dump(notice);
+		// A `pty` request without an explicit viewer (`consoleMode: "pty"`)
+		// degrades to the embedded pipe shell instead of creating a ConPTY.
+		const combinedNotice =
+			ptyRequest !== undefined && !usePty
+				? notice
+					? `pty unavailable; ran without] [${notice}`
+					: "pty unavailable; ran without"
+				: notice;
+		const summary = await sink.dump(combinedNotice);
 		const output = await appendImageLinks(summary.output, decodedImages);
 		return {
 			...summary,
@@ -898,25 +930,20 @@ export async function executeBash(command: string, options?: BashExecutorOptions
 	const sessionEnv = options?.gitGuard
 		? { ...shellEnv, PI_GIT_GUARD: "1", PI_GIT_GUARD_OVNFS: options.ovnfs ?? "" }
 		: shellEnv;
-	const inheritConsole = process.platform === "win32" && $env.ZETA_HOSTED_SHELL === "1";
+	// Explicit host/console layout. No ambient hosted-shell environment
+	// variable is read: hosted sessions set `executionHost`/`consoleMode` on
+	// their ToolSession and forward it here.
+	const layout = resolveShellLayout({
+		executionHost: options?.executionHost,
+		consoleMode: options?.consoleMode,
+	});
 	const shellOptions = {
 		sessionEnv,
 		snapshotPath: snapshotPath ?? undefined,
 		minimizer,
-		// Only a hosted backend shares its hidden console. `PI_NO_PTY` is a
-		// user-facing PTY kill-switch and must not select console inheritance
-		// for a standalone TUI.
-		inheritConsole,
+		layout,
 	};
-	const sessionKey = buildSessionKey(
-		shell,
-		prefix,
-		snapshotPath,
-		sessionEnv,
-		options?.sessionKey,
-		minimizer,
-		inheritConsole,
-	);
+	const sessionKey = buildSessionKey(shell, prefix, snapshotPath, sessionEnv, options?.sessionKey, minimizer, layout);
 
 	// A persistent Shell runs one command at a time (the native session is a
 	// mutex-guarded queue and `abort()` kills every in-flight run on it). When
@@ -932,15 +959,7 @@ export async function executeBash(command: string, options?: BashExecutorOptions
 			options?.seedSessionKey === undefined
 				? undefined
 				: shellSessions.get(
-						buildSessionKey(
-							shell,
-							prefix,
-							snapshotPath,
-							sessionEnv,
-							options.seedSessionKey,
-							minimizer,
-							inheritConsole,
-						),
+						buildSessionKey(shell, prefix, snapshotPath, sessionEnv, options.seedSessionKey, minimizer, layout),
 					);
 		shellSession = seed?.fork() ?? new Shell(shellOptions);
 		shellSessions.set(sessionKey, shellSession);
@@ -1189,7 +1208,7 @@ function buildSessionKey(
 	env: Record<string, string>,
 	agentSessionKey?: string,
 	minimizer?: MinimizerOptions,
-	inheritConsole = false,
+	layout: NativeShellLayout = "terminal",
 ): string {
 	const entries = Object.entries(env);
 	entries.sort(([a], [b]) => a.localeCompare(b));
@@ -1202,6 +1221,6 @@ function buildSessionKey(
 		snapshotPath ?? "",
 		envSerialized,
 		minimizerSerialized,
-		inheritConsole ? "host-console" : "detached",
+		layout,
 	].join("\n");
 }

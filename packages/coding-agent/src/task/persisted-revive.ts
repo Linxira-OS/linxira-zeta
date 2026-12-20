@@ -185,15 +185,33 @@ export function createPersistedSubagentReviverFactory(
 		}
 		// taskDepth drives real capability gating (task-spawn allowance, memory
 		// startup, …); derive it from the persisted parent chain rather than
-		// assuming a fixed level.
+		// assuming a fixed level. A chain must terminate at a root (`Main` or a
+		// `kind: "main"` session ref); a broken/missing/cyclic chain stays at a
+		// non-root depth so it never grants root-only capabilities.
 		let taskDepth = 1;
 		let parentId = ref.parentId;
 		const seen = new Set<string>();
-		while (parentId && parentId !== MAIN_AGENT_ID && !seen.has(parentId)) {
+		let chainResolved = true;
+		while (parentId && parentId !== MAIN_AGENT_ID) {
+			if (seen.has(parentId)) {
+				chainResolved = false;
+				break;
+			}
 			seen.add(parentId);
+			const parent = registry.get(parentId);
+			if (!parent || parent.kind === "advisor") {
+				chainResolved = false;
+				break;
+			}
+			if (parent.kind === "main") break;
 			taskDepth++;
-			parentId = registry.get(parentId)?.parentId;
+			parentId = parent.parentId;
+			if (parentId === undefined) {
+				chainResolved = false;
+				break;
+			}
 		}
+		if (!chainResolved) taskDepth = Math.max(taskDepth + 1, 2);
 		return async expectedRef => {
 			// Live root state is read per revive, so a later `/new` or cwd move is followed.
 			const spec: PersistedReviveSpec = {
@@ -438,6 +456,8 @@ export async function revivePersistedSubagent(spec: PersistedReviveSpec, expecte
 				: {}),
 			expectedAgentRef: expectedRef,
 			taskDepth,
+			...(init.teamPersona ? { teamPersona: init.teamPersona } : {}),
+			...(init.teamWriteScope ? { teamWriteScope: init.teamWriteScope } : {}),
 			toolNames: init.tools,
 			// The persisted enabled set includes tool commands: keep them as commands,
 			// or they come back as top-level tools and change the replayed tool list.

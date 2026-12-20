@@ -10,7 +10,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { readCatalogue, readPanelDeclaration } from "../panels";
 import { PLUGIN_MANIFEST_KEYS, readPluginManifest, type PluginManifest, type PluginPackageJson } from "../types";
-import { isWithin, resolveDevPluginPath, sessionDevRoot } from "./paths";
+import { devPluginLocation, isWithin, resolveDevPluginPathIn, type DevPluginLocation } from "./paths";
 
 /** Files a scaffold writes, relative to the plugin root. */
 export const SCAFFOLD_FILES = ["package.json", "plugin.json", "index.ts"] as const;
@@ -156,7 +156,12 @@ function scanImports(file: string, realRoot: string, errors: string[]): void {
 
 /** Validate a dev plugin directory. Read-only: no file is created or changed. */
 export function validateDevPluginDirectory(agentDir: string, sessionId: string, name: string): DevPluginValidation {
-	const root = resolveDevPluginPath(agentDir, sessionId, name);
+	return validateDevPluginDirectoryAt(devPluginLocation(agentDir, sessionId), name);
+}
+
+/** {@link validateDevPluginDirectory} for an explicit development location. */
+export function validateDevPluginDirectoryAt(location: DevPluginLocation, name: string): DevPluginValidation {
+	const root = resolveDevPluginPathIn(location, name);
 	const errors: string[] = [];
 	const warnings: string[] = [];
 	const pages: { id: string; entry: string }[] = [];
@@ -346,9 +351,18 @@ export function scaffoldDevPlugin(
 	name: string,
 	options: ScaffoldOptions = {},
 ): ScaffoldResult {
-	const root = resolveDevPluginPath(agentDir, sessionId, name);
+	return scaffoldDevPluginAt(devPluginLocation(agentDir, sessionId), name, options);
+}
+
+/** {@link scaffoldDevPlugin} for an explicit development location. */
+export function scaffoldDevPluginAt(
+	location: DevPluginLocation,
+	name: string,
+	options: ScaffoldOptions = {},
+): ScaffoldResult {
+	const root = resolveDevPluginPathIn(location, name);
 	if (fs.existsSync(root)) throw new Error(`Plugin "${name}" already exists in this session.`);
-	const sessionRoot = sessionDevRoot(agentDir, sessionId);
+	const sessionRoot = location.sessionRoot;
 	if (!isWithin(root, sessionRoot)) throw new Error("Plugin path escapes the session development directory.");
 	fs.mkdirSync(root, { recursive: true });
 	const description = options.description?.trim() || `Development plugin ${name}`;
@@ -370,7 +384,7 @@ export function scaffoldDevPlugin(
 		removeScaffold(root, sessionRoot);
 		throw error;
 	}
-	return { root, files: SCAFFOLD_FILES, validation: validateDevPluginDirectory(agentDir, sessionId, name) };
+	return { root, files: SCAFFOLD_FILES, validation: validateDevPluginDirectoryAt(location, name) };
 }
 
 function removeScaffold(root: string, sessionRoot: string): void {
