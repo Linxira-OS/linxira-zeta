@@ -2071,6 +2071,7 @@ export interface Messages {
 	cmdSidebar: string;
 	cmdMemoryMmDelete: string;
 	cmdMemoryMmReload: string;
+	cmdMemoryPromote: string;
 	cmdCd: string;
 	cdPickerNavHint: string;
 	cdPickerFilterHint: string;
@@ -2197,6 +2198,7 @@ export interface Messages {
 	cmdLogout: string;
 	cmdMcp: string;
 	cmdMcpAdd: string;
+	cmdMcpPreset: string;
 	cmdMcpList: string;
 	cmdMcpRemove: string;
 	cmdMcpTest: string;

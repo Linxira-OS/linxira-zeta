@@ -992,6 +992,8 @@ jobs:
               # (its install.sh smoke-check executes a fake binary), so running
               # the whole group here would red this job on an unrelated break.
               bun test scripts/ci-test-ts.test.ts scripts/release.test.ts scripts/run-rs-task.test.ts
+         - name: Test Feishu inbound media and bounded attachment storage
+           run: bun test packages/channels/test/feishu.test.ts packages/channels/test/attachments.test.ts
          # Other orphan suites (`packages/channels`, `packages/browser-relay`,
          # `packages/collab-web`, `packages/metaharness`,
          # `plugins/examples/example-panel`) are wired into the
