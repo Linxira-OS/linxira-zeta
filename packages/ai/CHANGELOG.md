@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Fixed
+
+- Google account-verification 403 responses are classified as account-scoped policy denials, and upstream HTTP/2 stream and truncated-stream gateway errors are retried as transient instead of treated as terminal failures.
+- Codex stream close emits balanced `text_end`/`thinking_end` events with a content snapshot so partial blocks remain inspectable after the caller resets output.
+
 ## [1.5.34] - 2026-12-20
 
 ### Fixed

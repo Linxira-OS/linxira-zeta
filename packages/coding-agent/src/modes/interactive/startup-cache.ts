@@ -32,7 +32,7 @@ import type { ComposerThemePreferences } from "../view-model/prompt/composer-cac
 import { parseStatusPrediction, type StatusPrediction } from "./status-prediction";
 
 /** Bump whenever a payload format changes; older stores are cleared on open. */
-const FORMAT_VERSION = 3;
+const FORMAT_VERSION = 4;
 /** Project key of rows that serve every project lacking its own. */
 const ANY_PROJECT = "";
 
@@ -228,7 +228,9 @@ export class StartupCache {
 
 	/** The status bar the next prepaint draws; a failed write only costs that speculation. */
 	writeStatus(cwd: string, status: StatusPrediction): void {
-		this.#put("status", cwd, JSON.stringify(status));
+		const sanitized = parseStatusPrediction(status);
+		if (!sanitized) return;
+		this.#put("status", cwd, JSON.stringify(sanitized));
 	}
 
 	#put(kind: EntryKind, cwd: string, json: string): void {

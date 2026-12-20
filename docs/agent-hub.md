@@ -86,11 +86,12 @@ Press `2` for the combined activity log; `1` returns to the roster. The log incl
 For a normal local subagent, `Enter` or click focuses the main TUI on that agent's session and closes the Hub. Focusing a parked or killed agent revives it. The transcript, status line, and editor then belong to that subagent:
 
 1. Read its live transcript and tool activity.
-2. Type a message and press `Enter` to steer a running turn or prompt an idle agent.
-3. Change its model or thinking level with `Alt+P`, `/switch`, `Ctrl+P`, `Shift+Tab`, or `/effort`. These switches are session-only and leave the main session alone. `/model` and `Alt+M` open the same session-only picker, because role assignments configure the main session.
-4. Press `Esc` with an empty editor, or double-tap `←`, to return to the main session.
+2. Inspect its context with `/context` or its read-only trajectory with `/trajectory`; both tabs follow the focused agent, while Rewind and turn actions remain main-session-only.
+3. Type a message and press `Enter` to steer a running turn or prompt an idle agent.
+4. Change its model or thinking level with `Alt+P`, `/switch`, `Ctrl+P`, `Shift+Tab`, or `/effort`. These switches are session-only and leave the main session alone. `/model` and `Alt+M` open the same session-only picker, because role assignments configure the main session.
+5. Press `Esc` with an empty editor, or double-tap `←`, to return to the main session.
 
-Steering uses the normal prompt path, so the message and response are written to the subagent's persisted session history. While a subagent is focused, `Esc` returns to the main session; it does not interrupt the subagent.
+Steering uses the normal prompt path, so the message and response are written to the subagent's persisted session history. While a subagent is focused, `Esc` returns to the main session; it does not interrupt the subagent. Viewer-scoped commands `/btw`, `/context`, `/copy`, `/effort`, `/export`, `/jobs`, `/model`, `/retry`, `/switch`, `/trajectory` and read-only `/usage` run against the focused session; every other command (including mutating forms such as `/usage reset`, `/jobs kill`, and `/branch`/`/rewind`) requires the main session.
 
 Contexts without a local focusable session use the Hub's full-screen transcript viewer instead. This includes advisor rows; advisor transcripts are read-only. The viewer incrementally tails the file-backed transcript and provides an input line only when the selected agent can be messaged. Sending there has the same semantics: revive if parked or killed, steer if running, and prompt if idle.
 
@@ -141,9 +142,11 @@ Agent definitions have a stable English slug, a user-visible localized display n
 - **Team** (`team`): a **默认** subgroup with Team-specific copies of the ordinary defaults, and an opt-in **增强团队** subgroup.
 - **用户自定义** (`user`): user-created groups attached under ordinary, Vibe, or Team; membership is many-to-many.
 
-The ordinary defaults are researcher (`scout`), code reviewer (`reviewer`), security reviewer (`security-reviewer`), fast worker (`sonic`), and generic worker (`task`). Enhanced teams add opt-in capability presets: product manager, designer, architect, engineer, QA/test engineer, technical writer, data analyst, release manager (`release-manager`), and external liaison (`external-liaison`). Enhanced groups are not all active at worker creation; select them only when needed.
+The ordinary defaults are researcher (`scout`), code reviewer (`reviewer`), security reviewer (`security-reviewer`), fast worker (`sonic`), and generic worker (`task`). Enhanced teams add opt-in capability presets: product manager, designer, 3D modeler (`modeler`, 三维建模师), architect, engineer, QA/test engineer, technical writer, data analyst, release manager (`release-manager`), and external liaison (`external-liaison`). Enhanced groups are not all active at worker creation; select them only when needed.
 
 `release-manager` performs release readiness checks (changelog/version consistency, runbook, local validation) and has no push, tag, or publish permission by default: those commands require explicit Host grants (`release.push`, `release.tag`, `release.publish`). `external-liaison` is listen-only by default, has no `channel_send`/`workspace_run`/`im_control` tools, and external listen/send requires explicit Host grants (`external.listen`, `external.send`); prompt text can never grant itself capabilities. A coordinator role is not shipped as a hidden manager; per-group functional coordination remains gated on ADR-0091/0112 TeamPlan confirmation.
+
+`modeler` is a task contract for external 3D modeling through a locally installed Sculta CLI/MCP (`sculta`/`sculta-mcp`). Sculta is an external GPL-3.0/GPL-3.0-or-later tool, not part of the OpenDesign bridge, and is not distributed or auto-installed by Zeta. The contract requires strict watertight verification (`WT=ok NM=0`, lint/inspect, `boolean_approximate: false`), explicit units, and a reproducible source script plus requested scene exports (`.glb`/`.step`/`.3mf`/`.stl`/`.obj`/`.svg`/`.png`); it keeps all files inside the workspace, forbids fabricating outputs when the engine is missing, bans auto-running installers (`curl`, `irm | iex`, `npx -y`), and prohibits copying Sculta code or assets into Zeta.
 
 Role prompts are English **task contracts** (objective, inputs, allowed tools, deliverable, acceptance criteria, constraints, hand-off); they must not claim an identity such as "you are a senior designer". Chinese labels are UI metadata.
 

@@ -143,6 +143,7 @@ export function toJobWire(job: AsyncJob): AsyncJobWire {
 		endTime: job.endTime,
 		label: job.label,
 		intent: job.intent,
+		toolCallId: job.toolCallId,
 		resultText: job.resultText,
 		errorText: job.errorText,
 		structured: job.structured,
@@ -184,6 +185,7 @@ function mainRegisterOptions(options: WireRegisterOptions | undefined, feed: Job
 		queued: options?.queued,
 		foreground: options?.foreground,
 		intent: options?.intent,
+		toolCallId: options?.toolCallId,
 		process: feed?.process,
 		widgetInputs: feed?.widgetInputs,
 	};

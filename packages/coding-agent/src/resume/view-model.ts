@@ -8,6 +8,7 @@
  * function performs no I/O and keeps no state.
  */
 
+import { compareResumeProjects, compareResumeWorkspacePaths } from "./order";
 import { sameResumePath } from "./paths";
 import type {
 	ResumeConversation,
@@ -240,17 +241,22 @@ function sortConversationMatches(matches: ConversationMatch[], searching: boolea
 	});
 }
 
-function sortWithActivity<T extends { pinned: boolean; lastActivity: Date | null }>(
-	values: readonly T[],
-	nameOf: (value: T) => string,
-): T[] {
-	return [...values].sort((a, b) => {
-		if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-		const aActivity = a.lastActivity?.getTime() ?? Number.NEGATIVE_INFINITY;
-		const bActivity = b.lastActivity?.getTime() ?? Number.NEGATIVE_INFINITY;
-		if (aActivity !== bActivity) return bActivity - aActivity;
-		return nameOf(a).localeCompare(nameOf(b));
-	});
+/**
+ * Pinned workspaces lead, then workspaces keep their normalized path order.
+ * A workspace is pinned when its preference says so or any visible match is a
+ * pinned conversation.
+ */
+function sortWorkspaceMatches(workspaces: readonly WorkspaceMatches[]): WorkspaceMatches[] {
+	return workspaces
+		.map(entry => ({
+			entry,
+			pinned: entry.workspace.pinned || entry.matches.some(match => match.conversation.pinned),
+		}))
+		.sort((a, b) => {
+			if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+			return compareResumeWorkspacePaths(a.entry.workspace, b.entry.workspace);
+		})
+		.map(wrapper => wrapper.entry);
 }
 
 /**
@@ -295,7 +301,6 @@ interface ProjectMatches {
 	project: ResumeProject;
 	workspaces: WorkspaceMatches[];
 	matches: ConversationMatch[];
-	pinned: boolean;
 }
 
 function prepareProject(project: ResumeProject, query: ResumeQuery, currentSessionPath?: string): ProjectMatches {
@@ -320,7 +325,6 @@ function prepareProject(project: ResumeProject, query: ResumeQuery, currentSessi
 		project,
 		workspaces,
 		matches: sortConversationMatches(allMatches, query.terms.length > 0),
-		pinned: project.pinned,
 	};
 }
 
@@ -373,10 +377,11 @@ function workspaceRow(workspaceMatches: WorkspaceMatches, projectKey: string): R
 }
 
 /**
- * Build the ordered rows for one scope. Group headers carry both visible and
- * total counts; conversations are pinned-first, then search relevance (when
- * searching), then recency. A free-text search expands collapsed projects and
- * keeps pinned conversations visible.
+ * Build the ordered rows for one scope. Project and workspace headers stay in
+ * stable path order (pinned/default precedence first), while conversations
+ * are pinned-first, then search relevance (when searching), then recency.
+ * Group headers carry both visible and total counts. A free-text search
+ * expands collapsed projects and keeps pinned conversations visible.
  */
 export function buildResumeView(directory: ResumeDirectory, options: BuildResumeViewOptions = {}): ResumeView {
 	const query = typeof options.query === "object" ? options.query : parseResumeQuery(options.query ?? "");
@@ -437,18 +442,9 @@ export function buildResumeView(directory: ResumeDirectory, options: BuildResume
 			visibleProjects = 1;
 			visibleWorkspaces = projectMatches.workspaces.length;
 			countMatches(projectMatches);
-			const sortedWorkspaces = sortWithActivity(
-				projectMatches.workspaces.map(workspaceMatches => {
-					const workspace = workspaceMatches.workspace;
-					return {
-						...workspaceMatches,
-						pinned: workspace.pinned || workspaceMatches.matches.some(match => match.conversation.pinned),
-						lastActivity: workspace.lastActivity,
-					};
-				}),
-				value => value.workspace.name,
-			);
-			for (const workspaceMatches of sortedWorkspaces) pushWorkspace(workspaceMatches, project.key);
+			for (const workspaceMatches of sortWorkspaceMatches(projectMatches.workspaces)) {
+				pushWorkspace(workspaceMatches, project.key);
+			}
 		}
 	} else {
 		totalConversations = directory.counts.conversations;
@@ -461,32 +457,13 @@ export function buildResumeView(directory: ResumeDirectory, options: BuildResume
 			if (!visible) continue;
 			prepared.push(projectMatches);
 		}
-		const sorted = [...prepared].sort((a, b) => {
-			if (a.project.isDefault !== b.project.isDefault) return a.project.isDefault ? -1 : 1;
-			if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-			const aActivity = a.project.lastActivity?.getTime() ?? Number.NEGATIVE_INFINITY;
-			const bActivity = b.project.lastActivity?.getTime() ?? Number.NEGATIVE_INFINITY;
-			if (aActivity !== bActivity) return bActivity - aActivity;
-			return (
-				a.project.displayName.localeCompare(b.project.displayName) || a.project.key.localeCompare(b.project.key)
-			);
-		});
+		const sorted = [...prepared].sort((a, b) => compareResumeProjects(a.project, b.project));
 		for (const projectMatches of sorted) {
 			countMatches(projectMatches);
 			const collapsed = projectMatches.project.collapsed && !searching;
 			rows.push(projectRow(projectMatches, collapsed));
 			if (collapsed) continue;
-			const visibleWorkspaces = sortWithActivity(
-				projectMatches.workspaces.map(workspaceMatches => ({
-					...workspaceMatches,
-					pinned:
-						workspaceMatches.workspace.pinned ||
-						workspaceMatches.matches.some(match => match.conversation.pinned),
-					lastActivity: workspaceMatches.workspace.lastActivity,
-				})),
-				value => value.workspace.name,
-			);
-			for (const workspaceMatches of visibleWorkspaces) {
+			for (const workspaceMatches of sortWorkspaceMatches(projectMatches.workspaces)) {
 				pushWorkspace(workspaceMatches, projectMatches.project.key);
 			}
 		}

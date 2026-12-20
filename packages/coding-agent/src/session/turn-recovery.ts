@@ -1859,8 +1859,14 @@ export class TurnRecovery {
 		if (this.#host.abortInProgress() || this.#host.isDisposed() || this.#host.streamingEditAbortTriggered()) {
 			return false;
 		}
+		return this.#isStreamTruncationError(errorMessage);
+	}
+
+	/** Gateway/provider stream cut diagnostics: envelope truncation, stream drop, reset, or premature close. */
+	#isStreamTruncationError(errorMessage: string): boolean {
 		return (
 			AIError.isStreamEnvelopeTruncationText(errorMessage) ||
+			AIError.isTransientStreamDropError(errorMessage) ||
 			HTTP2_STREAM_RESET_ERROR_RE.test(errorMessage) ||
 			AIError.PYTHON_HTTP2_STREAM_RESET_PATTERN.test(errorMessage) ||
 			AIError.PYTHON_HTTP_INCOMPLETE_CHUNK_PATTERN.test(errorMessage) ||
@@ -1897,14 +1903,19 @@ export class TurnRecovery {
 			return false;
 		}
 		const errorMessage = message.errorMessage ?? "";
-		return (
+		if (
 			(message.provider === "openrouter" &&
 				/server_error:\s*stream closed with reason:\s*error/i.test(errorMessage)) ||
 			(message.provider === "github-copilot" &&
 				message.model === "grok-4.6" &&
 				message.api === "openai-responses" &&
 				/OpenAI responses stream closed before a terminal response event was received/i.test(errorMessage))
-		);
+		) {
+			return true;
+		}
+		// A gateway cut after the model streamed reasoning: retry the same model
+		// once, then let the normal fallback chain take over.
+		return message.stopReason === "error" && this.#isStreamTruncationError(errorMessage);
 	}
 	/**
 	 * First-attempt mid-stream socket drop with streamed progress: the transport
@@ -2879,11 +2890,10 @@ export class TurnRecovery {
 		// (every rotation sets switchedCredential and skips it), so without
 		// this last resort a provider-wide usage cap never fails over to the
 		// configured chain.
-		const maxRetries = this.#isBoundedThinkingStreamClose(message)
-			? Math.min(retrySettings.maxRetries, 1)
-			: retrySettings.maxRetries;
 		const errorMessage = message.errorMessage || "Unknown error";
 		const id = this.#classifyRetryMessage(message);
+		const boundedThinkingStreamClose = this.#isBoundedThinkingStreamClose(message);
+		const maxRetries = boundedThinkingStreamClose ? Math.min(retrySettings.maxRetries, 1) : retrySettings.maxRetries;
 		// The transport already spent this model's retry budget on the status:
 		// no same-model replay, but the fallback chain still gets its turn.
 		const transportRetriesExhausted = AIError.is(id, AIError.Flag.RetriesExhausted);
@@ -2891,6 +2901,10 @@ export class TurnRecovery {
 			transportRetriesExhausted ||
 			this.#retryAttempt > maxRetries ||
 			this.#genericAbortStreak > GENERIC_ABORT_MAX_RETRIES;
+		// A bounded thinking stream close spends its one same-model retry before
+		// consulting the fallback chain; a spent budget lets normal fallback run.
+		const deferFallbackForThinkingStreamRetry =
+			boundedThinkingStreamClose && this.#retryAttempt === 1 && !retryBudgetExhausted;
 		const requestProvider = (message as IssuedProviderAssistantMessage)[kUsageLimitRequestProvider];
 		const oldProviderLimitFor = (model: Model | undefined): boolean =>
 			requestProvider !== undefined &&
@@ -3259,6 +3273,7 @@ export class TurnRecovery {
 				!sameModelSteerReplay &&
 				(!waitForSiblingCredential || billingCap) &&
 				!refusalWalkRepeats &&
+				!deferFallbackForThinkingStreamRetry &&
 				!this.#isFirstAttemptMidStreamSocketDrop(message, id, retryBudgetExhausted)
 			) {
 				if (classifierRefusal) {

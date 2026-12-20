@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- `getStatsByFolderModel` aggregates token, cost and cache statistics per project folder, model and provider for project-scoped Resume usage metrics.
+
 ## [1.5.34] - 2026-12-20
 
 ### Fixed

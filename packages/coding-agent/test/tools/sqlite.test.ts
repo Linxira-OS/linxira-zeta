@@ -420,6 +420,46 @@ describe("SQLite tool support", () => {
 		expect(text).not.toContain("Bob");
 	});
 
+	it("reads 64-bit INTEGER values above 2^53 without JS number rounding", async () => {
+		const dbPath = path.join(tmpDir, "int64.sqlite");
+		const db = new Database(dbPath);
+		try {
+			db.run(`
+				CREATE TABLE counters (
+					id INTEGER PRIMARY KEY,
+					value INTEGER NOT NULL
+				);
+				INSERT INTO counters (id, value) VALUES
+					(1, 9007199254740993),
+					(2, -9007199254740993),
+					(3, 9223372036854775807),
+					(9007199254740993, 42);
+			`);
+		} finally {
+			db.close();
+		}
+
+		const table = getText(
+			await readTool.execute("sqlite-int64-table", { path: `${dbPath}:counters?order=id:asc&limit=10` }),
+		);
+		expect(table).toContain("9007199254740993");
+		expect(table).toContain("-9007199254740993");
+		expect(table).toContain("9223372036854775807");
+		expect(table).not.toContain("9007199254740992");
+		expect(table).not.toContain("9223372036854776000");
+
+		const row = getText(await readTool.execute("sqlite-int64-row", { path: `${dbPath}:counters:9007199254740993` }));
+		expect(row).toContain("id: 9007199254740993");
+		expect(row).toContain("value: 42");
+
+		const raw = getText(
+			await readTool.execute("sqlite-int64-raw", {
+				path: `${dbPath}?q=${encodeURIComponent("SELECT value FROM counters WHERE id = 1")}`,
+			}),
+		);
+		expect(raw).toContain("9007199254740993");
+	});
+
 	it.each([
 		["where=status='active'", ["Eve", "Frank"]],
 		["order=created:desc", ["Dave", "Carol"]],

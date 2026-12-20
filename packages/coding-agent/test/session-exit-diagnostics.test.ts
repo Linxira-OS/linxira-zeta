@@ -719,4 +719,78 @@ describe("session exit diagnostics", () => {
 		expect(createInterruptedTurnAbortMessage(completedTurn.getBranch())).toBeUndefined();
 		expect(createInterruptedTurnAbortMessage(supersededExit.getBranch())).toBeUndefined();
 	});
+
+	it("treats a command the user ran as no turn: after an answer it leaves nothing to restore, mid-turn the turn goes on", () => {
+		const userCommands = [
+			{
+				role: "bashExecution" as const,
+				command: "omp update",
+				output: "updated",
+				exitCode: 0,
+				cancelled: false,
+				truncated: false,
+				timestamp: Date.now(),
+			},
+			{
+				role: "pythonExecution" as const,
+				code: "print('updated')",
+				output: "updated\n",
+				exitCode: 0,
+				cancelled: false,
+				truncated: false,
+				timestamp: Date.now(),
+			},
+		];
+		const signalExit = {
+			reason: "sighup",
+			kind: "signal" as const,
+			recordedAt: new Date().toISOString(),
+		};
+		const fallbackModel = {
+			api: pendingAssistant.api,
+			provider: pendingAssistant.provider,
+			model: pendingAssistant.model,
+		};
+
+		for (const userCommand of userCommands) {
+			const finished = SessionManager.inMemory();
+			finished.appendMessage({ role: "user", content: "say hi", timestamp: Date.now() });
+			finished.appendMessage({
+				...pendingAssistant,
+				content: [{ type: "text", text: "hi" }],
+				stopReason: "stop",
+			});
+			finished.appendMessage(userCommand);
+			finished.appendCustomEntry(SESSION_EXIT_CUSTOM_TYPE, signalExit);
+			const finishedBranch = finished.getBranch();
+			expect(createInterruptedTurnAbortMessage(finishedBranch, fallbackModel)).toBeUndefined();
+			expect(hasRestorableTurn(finishedBranch)).toBe(false);
+
+			// A crash (no exit record) after the same trailing command is no turn either.
+			const crashed = SessionManager.inMemory();
+			crashed.appendMessage({ role: "user", content: "say hi", timestamp: Date.now() });
+			crashed.appendMessage({
+				...pendingAssistant,
+				content: [{ type: "text", text: "hi" }],
+				stopReason: "stop",
+			});
+			crashed.appendMessage(userCommand);
+			expect(
+				createInterruptedTurnAbortMessage(crashed.getBranch(), fallbackModel, { assumeExit: true }),
+			).toBeUndefined();
+			expect(hasRestorableTurn(crashed.getBranch())).toBe(false);
+
+			// A command run while a prompt is still unanswered leaves the turn to restore.
+			const midTurn = SessionManager.inMemory();
+			midTurn.appendMessage({ role: "user", content: "go on", timestamp: Date.now() });
+			midTurn.appendMessage(userCommand);
+			midTurn.appendCustomEntry(SESSION_EXIT_CUSTOM_TYPE, signalExit);
+			const midTurnBranch = midTurn.getBranch();
+			expect(hasRestorableTurn(midTurnBranch)).toBe(true);
+			expect(createInterruptedTurnAbortMessage(midTurnBranch, fallbackModel)).toMatchObject({
+				role: "assistant",
+				stopReason: "aborted",
+			});
+		}
+	});
 });

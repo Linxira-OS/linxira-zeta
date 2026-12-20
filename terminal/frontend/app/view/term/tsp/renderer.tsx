@@ -120,7 +120,7 @@ const MAX_DEPTH = 256;
 /** Distinguishes surfaces mounted in different React roots, where `useId` may repeat. */
 let surfaceScopeSequence = 0;
 /** The surface's top-level regions; the host document root is their synthetic `col`. */
-const SURFACE_REGIONS: Readonly<Record<string, true>> = { main: true, dock: true, layer: true, side: true };
+const SURFACE_REGIONS: Readonly<Record<string, true>> = { header: true, main: true, dock: true, layer: true, side: true };
 const VALID_TONES: Readonly<Record<string, true>> = {
 	neutral: true,
 	accent: true,

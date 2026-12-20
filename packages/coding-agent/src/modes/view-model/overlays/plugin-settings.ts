@@ -1,3 +1,5 @@
+import type { SessionPluginScope } from "../../../extensibility/plugins/session-scope";
+
 /** Setting metadata consumed by the plugin settings UI. */
 export type PluginSettingSchema = {
 	description?: string;
@@ -59,6 +61,10 @@ export interface PluginSettingsHost {
 	manager: PluginSettingsManager;
 	createMarketplaceManager(): Promise<PluginSettingsMarketplaceManager>;
 	parsePluginId(id: string): { name: string } | null;
+	/** Live session scope for session-only enable overrides; absent when no session is attached. */
+	readonly pluginScope?: SessionPluginScope;
+	/** Open the full plugin management page in the browser; resolves to its URL. */
+	openManager?(): Promise<{ url: string }>;
 }
 
 // =============================================================================

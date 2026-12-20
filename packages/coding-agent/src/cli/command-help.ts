@@ -48,7 +48,8 @@ export const channelsHelp = {
 } satisfies CommandMetadata;
 
 export const pagesHelp = {
-	description: "Open the scoped Team, Rooms, IM, model-control or project-board page hosted by a local zetacode serve",
+	description:
+		"Open the scoped Team, Rooms, IM, model-control, project-board or plugin-management page hosted by a local zetacode serve",
 } satisfies CommandMetadata;
 
 export const cleanseHelp = {

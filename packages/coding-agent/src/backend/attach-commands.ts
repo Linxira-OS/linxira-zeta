@@ -63,6 +63,10 @@ export const BACKEND_ATTACH_LOCAL_COMMANDS: Record<string, true> = {
 	sidebar: true,
 	record: true,
 	open: true,
+	// `/pages` opens a local-serve HTML page in this client's browser; the full
+	// attached TUI runs it locally like `/open`, while the lightweight attach
+	// client reports it as a client-side command.
+	pages: true,
 	// Local runtime settings pages backed by the live serve. The settings
 	// window reads and writes through `RuntimeSettingsClient`, so no model turn
 	// or backend command is needed; `/im` is the `/channels` alias.
@@ -71,6 +75,9 @@ export const BACKEND_ATTACH_LOCAL_COMMANDS: Record<string, true> = {
 	im: true,
 	// Opens a `local://` file in the local editor: the TUI owns the editor.
 	local: true,
+	// Reverse migration: demote a local-backend-owned session back to standalone.
+	standalone: true,
+	"zeta-local": true,
 	ide: true,
 	markdown: true,
 	debug: true,

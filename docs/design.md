@@ -136,6 +136,10 @@ The status result separates layers instead of collapsing them into one boolean:
 - MCP output is adapted to normal text/image/resource content; raw MCP tool schemas are not registered globally.
 - Disabling does not delete design projects or files.
 
+## 3D modeling (external Sculta)
+
+The enhanced-group `modeler` preset covers external 3D modeling through a locally installed Sculta CLI (`sculta`) or MCP server (`sculta-mcp`). Sculta is a separate **GPL-3.0/GPL-3.0-or-later** tool: it is **not part of the OpenDesign bridge**, is **not distributed, vendored, or installed by Zeta**, and is **never auto-installed** by the agent or bridge. The `modeler` task contract only invokes an already installed engine, contains source and exports inside the workspace, requires strict watertight verification (`WT=ok NM=0`, lint/inspect, `boolean_approximate: false`), and forbids copying Sculta code or assets (including its AGENTS/SKILL text) into Zeta. A missing engine is reported, never simulated. See [ADR-0176](../document/adr/0176-sculta-3d-modeling-integration.md).
+
 ## Extension points
 
 Future work should extend the bridge without widening the default surface:
@@ -161,4 +165,6 @@ Future work should extend the bridge without widening the default surface:
 - [design tool](./tools/design.md): exact model-facing actions and CLI allowlist.
 - [settings](./settings.md): why this is not a settings-registry key.
 - [MCP configuration](./mcp-config.md): why the bridge does not write `.zeta/mcp.json`.
+- [ADR-0176](../document/adr/0176-sculta-3d-modeling-integration.md): external Sculta 3D modeling boundary and bundled `modeler` preset.
+- [Agent Hub](./agent-hub.md): capability presets and groups, including `modeler`.
 - The internal `document/roadmap.md` tracks remaining zetawork and web UI work.

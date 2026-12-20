@@ -11,6 +11,49 @@ describe("isRetryableCodexFailureEvent", () => {
 		expect(isRetryableCodexFailureEvent({ code: "model_error" })).toBe(true);
 	});
 
+	it("classifies upstream gateway stream-cut codes from every failure-event position", () => {
+		expect(isRetryableCodexFailureEvent({ error: { code: "upstream_stream_truncated" } })).toBe(true);
+		expect(isRetryableCodexFailureEvent({ error: { type: "upstream_http2_stream_error" } })).toBe(true);
+		expect(isRetryableCodexFailureEvent({ code: "upstream_stream_truncated" })).toBe(true);
+		expect(
+			isRetryableCodexFailureEvent({
+				type: "response.failed",
+				response: { error: { code: "upstream_http2_stream_error" } },
+			}),
+		).toBe(true);
+		expect(
+			isRetryableCodexFailureEvent({
+				type: "error",
+				code: "upstream_stream_truncated",
+				message: "upstream stream ended before a completion event; this turn may be incomplete",
+			}),
+		).toBe(true);
+		expect(
+			isRetryableCodexFailureEvent({
+				type: "error",
+				error: { type: "api_error", message: "upstream_http2_stream_error: Upstream HTTP/2 stream failed" },
+			}),
+		).toBe(true);
+		expect(
+			isRetryableCodexFailureEvent({
+				type: "error",
+				error: {
+					type: "api_error",
+					message: "upstream stream ended before a completion event; this turn may be incomplete",
+				},
+			}),
+		).toBe(true);
+	});
+
+	it.each([
+		["content filter", { type: "error", code: "content_filter", message: "blocked by policy" }],
+		["usage limit", { type: "error", code: "usage_limit_reached", message: "You have hit your usage limit" }],
+		["invalid request", { type: "error", code: "invalid_request_error", message: "invalid input" }],
+	])("keeps %s failure events non-retryable", (_label, event) => {
+		expect(isRetryableCodexFailureEvent(event)).toBe(false);
+		expect(createCodexProviderStreamError(event).retryable).toBe(false);
+	});
+
 	it("prefers nested error.code over the top-level code (matching the factory)", () => {
 		// The error.code chain wins, so a non-retryable nested code with no retryable message
 		// is NOT retryable even though the top-level code is retryable.
@@ -71,6 +114,17 @@ describe("createCodexProviderStreamError", () => {
 		expect(err.code).toBe("server_error");
 		expect(err.message).toContain("error event");
 		expect(err.message).toContain("kaboom");
+	});
+
+	it("marks a gateway upstream_stream_truncated event retryable and preserves its code", () => {
+		const err = createCodexProviderStreamError({
+			type: "error",
+			code: "upstream_stream_truncated",
+			message: "upstream stream ended before a completion event; this turn may be incomplete",
+		});
+		expect(err.retryable).toBe(true);
+		expect(err.code).toBe("upstream_stream_truncated");
+		expect(err.message).toContain("upstream_stream_truncated");
 	});
 
 	it("preserves a refused remote stream diagnostic while enabling nested response-failure retry", () => {

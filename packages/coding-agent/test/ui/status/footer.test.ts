@@ -19,7 +19,12 @@ interface FooterMock {
 	readonly auto: boolean;
 	readonly resolved?: string;
 	readonly usage: FooterFacts["usage"];
-	readonly ctx?: { readonly tokens: number | null; readonly contextWindow: number; readonly percent: number | null };
+	readonly ctx?: {
+		readonly tokens: number | null;
+		readonly contextWindow: number;
+		readonly percent: number | null;
+		readonly compactions?: number;
+	};
 	readonly sub: boolean;
 }
 
@@ -40,7 +45,14 @@ function footerFacts(mock: FooterMock): FooterFacts {
 		usage: mock.usage,
 		usingSubscription: mock.sub,
 		...(mock.ctx
-			? { context: { tokens: mock.ctx.tokens, window: mock.ctx.contextWindow, percent: mock.ctx.percent } }
+			? {
+					context: {
+						tokens: mock.ctx.tokens,
+						window: mock.ctx.contextWindow,
+						percent: mock.ctx.percent,
+						...(mock.ctx.compactions ? { compactions: mock.ctx.compactions } : {}),
+					},
+				}
 			: {}),
 		autoCompact: true,
 		// The capture ran in the checkout's `packages/tui`; git was off.
@@ -114,6 +126,38 @@ describe("footer symbols", () => {
 		// Every call missed its frame: the meter still shows, as a bare lower bound.
 		expect(statsRow({ nano: 0, unknownCalls: 2 })).toContain("0.000+ cr");
 		expect(statsRow()).not.toContain(" cr");
+	});
+
+	test("places the compaction mark right after the context percentage", () => {
+		const theme = loadThemeSync("dark", { symbolPreset: "unicode" });
+		setCurrentTheme(theme);
+		const statsRow = (ctx: FooterMock["ctx"]): string =>
+			createRoot(dispose => {
+				try {
+					const facts = footerFacts({
+						model: { id: "model", contextWindow: 200_000 },
+						auto: false,
+						usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, premiumRequests: 0, cost: 0 },
+						ctx,
+						sub: false,
+					});
+					const [footer] = resolveChildren(jsx(Footer, { facts: () => facts }))();
+					if (!footer) throw new Error("Expected the footer");
+					return Bun.stripANSI(paintNode(staticEnvironment(theme), footer, 100).rows[1] ?? "");
+				} finally {
+					dispose();
+				}
+			});
+
+		expect(statsRow({ tokens: 50_000, contextWindow: 200_000, percent: 25, compactions: 2 })).toContain(
+			"25.0% ×2/200K",
+		);
+		const plain = statsRow({ tokens: 50_000, contextWindow: 200_000, percent: 25 });
+		expect(plain).toContain("25.0%/200K");
+		expect(plain).not.toContain("×");
+		const unknown = statsRow({ tokens: 0, contextWindow: 200_000, percent: null, compactions: 2 });
+		expect(unknown).toContain("200K ×2");
+		expect(unknown).not.toContain("25.0%");
 	});
 });
 

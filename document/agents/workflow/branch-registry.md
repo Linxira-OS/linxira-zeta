@@ -54,6 +54,9 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `feat/agent-presets-roles-147` | feat | ADR-0147 presets/roles 补完与安全边界 | main/PresetsRoles | 2026-12-19 | owner 要求清理/合并后删，删前记 SHA |
 | `feat/rich-output-tsp` | feat | Rich Markdown 安全解析/降级与 TSP 原生渲染 | main/RichTsp | 2026-12-19 | owner 要求清理/合并后删，删前记 SHA |
 | `feat/rich-output-present` | feat | Rich 多模态附件、`present` 工具（默认关闭）与 artifact preview | main/RichPresent | 2026-12-19 | owner 要求清理/合并后删，删前记 SHA |
+| `feat/mygo-parallel-native-20261220` | feat | MyGo native P2–P6 parallel slice: one bounded parity gap with Go tests | main/MygoParallel | 2026-12-20 | 主代理回收增量并合入后删，删前记 SHA |
+| `fix/safe-attach-service-20261220` | fix | Service restart drain/loopback and `backend off` full work-state drain | main/ServiceSafety | 2026-12-20 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/hex-topology-20261220` | feat | Read-only interactive hexagonal Team topology and bounded message arcs | main/HexTopology | 2026-12-20 | 主代理回收增量并合入后删，删前记 SHA |
 
 
 ## 已退役（删除前登记）

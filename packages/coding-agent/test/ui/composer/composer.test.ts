@@ -308,8 +308,12 @@ describe("extension hooks", () => {
 		});
 		const preview = plainRows(composerShapePreviewRows(theme, "band", 24));
 		expect(preview.some(row => row.includes("+-"))).toBe(true);
+		const single = make({ shape: "band", text: "one" });
+		const singleRows = plainRows([...paintNode(corpusEnvironment("dark"), single.composer.node, 24).rows]);
+		expect(singleRows.find(row => row.includes("one"))?.startsWith("╰─")).toBe(true);
 		const { composer } = make({ shape: "band", text: "one\ntwo" });
 		const rows = plainRows([...paintNode(corpusEnvironment("dark"), composer.node, 24).rows]);
+		expect(rows.find(row => row.includes("one"))?.startsWith("╭─")).toBe(true);
 		expect(rows.find(row => row.includes("two"))?.startsWith("│")).toBe(true);
 	});
 });

@@ -582,9 +582,10 @@ export function providerImageBudget(model: Model | undefined): number {
 	);
 }
 
-/** Archive frame cap for `model`: its image budget, never above {@link MAX_FRAMES_DEFAULT}. */
+/** Archive frame cap for `model`: at most half its image budget so live screenshots keep the other half
+ *  (minimum 1 frame), never above {@link MAX_FRAMES_DEFAULT}. */
 export function providerFrameBudget(model: Model | undefined): number {
-	return Math.min(providerImageBudget(model), MAX_FRAMES_DEFAULT);
+	return Math.min(MAX_FRAMES_DEFAULT, Math.max(1, Math.floor(providerImageBudget(model) / 2)));
 }
 
 /** Whether `model` may get a fresh `read` result as frames (catalog `snapcompact-image-reads`, opt-in). */

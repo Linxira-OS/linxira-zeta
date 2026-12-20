@@ -1,0 +1,134 @@
+/** @jsxImportSource @linxiraos/pi-tui */
+/**
+ * The OpenCode-style start screen (`zeta.start.screen`): centered logo and
+ * composer card (with its model/mode row), shortcut hints, transient status,
+ * and the bottom row pairing the clickable working directory with the
+ * clickable version/update button.
+ *
+ * The terminal look (`../styles/start-screen`) paints the centered layout
+ * around the live composer node; Tern gets the same content as native nodes.
+ */
+import { type Accessor, type JSXNode, nativeRendering, type UiNode } from "@linxiraos/pi-tui";
+import type { TspSpan } from "@linxiraos/pi-wire";
+import { formatKeyHint } from "../keys/hints";
+import "../styles/start-screen";
+import {
+	START_PATH_ACTION,
+	START_VERSION_ACTION,
+	type StartScreenHint,
+	type StartScreenLook,
+} from "../../modes/view-model/start-screen";
+import { updateTone, ZETA_LOGO_BLOB } from "../welcome/welcome";
+
+export interface StartScreenProps {
+	/** The live composer node; the only child the terminal painter lays out. */
+	readonly composer: UiNode;
+	readonly look: Accessor<StartScreenLook>;
+	onOpenWorkdir?: () => void;
+	onActivateVersion?: () => void;
+}
+
+function metaSpans(look: StartScreenLook): TspSpan[] {
+	const spans: TspSpan[] = [];
+	if (look.model) spans.push({ t: look.model, s: "strong" });
+	if (look.effort) {
+		if (spans.length > 0) spans.push({ t: " · ", s: "dim" });
+		spans.push({ t: look.effort, s: "muted" });
+	}
+	if (look.mode) {
+		if (spans.length > 0) spans.push({ t: " · ", s: "dim" });
+		spans.push({ t: look.mode, s: "accent" });
+	}
+	return spans;
+}
+
+function hintSpans(hints: readonly StartScreenHint[]): TspSpan[] {
+	const spans: TspSpan[] = [];
+	hints.forEach((hint, index) => {
+		if (index > 0) spans.push({ t: "  ·  ", s: "dim" });
+		spans.push({ t: formatKeyHint(hint.keys), s: "dim" }, { t: ` ${hint.label}`, s: "muted" });
+	});
+	return spans;
+}
+
+function versionSpans(look: StartScreenLook): TspSpan[] {
+	const spans: TspSpan[] = [{ t: `v${look.version}`, s: "dim mono" }];
+	const update = look.update;
+	if (!update) return spans;
+	const tone = updateTone(update);
+	spans.push({ t: ` → v${update.version}`, s: `${tone} mono` });
+	if (update.phase === "available") spans.push({ t: " update available", s: "muted" });
+	else if (update.phase === "ready") spans.push({ t: " next launch", s: tone });
+	else if (update.phase === "failed") spans.push({ t: " update failed", s: tone });
+	else if (update.fraction !== undefined)
+		spans.push({ t: ` ${Math.floor(update.fraction * 100)}%`, s: `${tone} mono` });
+	else spans.push({ t: " updating…", s: "muted" });
+	return spans;
+}
+
+export function StartScreen(props: StartScreenProps): JSXNode {
+	const native = (): JSXNode => {
+		const look = props.look();
+		return [
+			<row key="lockup" role="zeta.welcome.lockup" justify="center" align="center" gap="md">
+				<image key="logo" role="zeta.welcome.logo" blob={ZETA_LOGO_BLOB} alt="Zeta" w={28} />
+				<col key="mark" role="zeta.welcome.mark">
+					<text
+						key="zeta.start.wordmark"
+						role="zeta.welcome.wordmark"
+						spans={[{ t: "zeta", s: "strong" }]}
+						wrap="none"
+					/>
+				</col>
+			</row>,
+			<col key="card" role="zeta.start.card" align="center">
+				{props.composer}
+				<text key="meta" role="zeta.start.meta" spans={metaSpans(look)} wrap="none" />
+			</col>,
+			<text key="hints" role="zeta.start.hints" spans={hintSpans(look.hints)} wrap="none" />,
+			look.status ? (
+				<text
+					key="status"
+					role="zeta.start.status"
+					spans={[{ t: look.status.text, s: look.status.tone ?? "muted" }]}
+					wrap="word"
+				/>
+			) : null,
+			<spacer key="grow" grow={1} />,
+			<row key="footer" role="zeta.start.footer" justify="between" align="center">
+				<text
+					key="path"
+					role="zeta.start.path"
+					spans={[
+						{ t: look.repoName, s: "accent" },
+						{ t: `  ${look.cwd}`, s: "dim" },
+					]}
+					wrap="none"
+					actions={{ click: START_PATH_ACTION }}
+					title={look.cwd}
+				/>
+				<text
+					key="version"
+					role="zeta.start.version"
+					spans={versionSpans(look)}
+					wrap="none"
+					actions={{ click: START_VERSION_ACTION }}
+					title={`Check for updates · v${look.version}`}
+				/>
+			</row>,
+		];
+	};
+	return (
+		<col
+			role="zeta.start.screen"
+			grow={1}
+			term={props.look}
+			onAction={act => {
+				if (act === START_PATH_ACTION) props.onOpenWorkdir?.();
+				else if (act === START_VERSION_ACTION) props.onActivateVersion?.();
+			}}
+		>
+			{() => (nativeRendering() ? native() : props.composer)}
+		</col>
+	);
+}

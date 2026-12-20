@@ -136,7 +136,9 @@ interface UnfinishedTurn {
  * was retrying (after Esc and `/retry`) still counts as unfinished, and so does a custom
  * message prompt (an extension's `triggerTurn`, which is a `custom_message` entry, not a
  * `message`) before or after the snapshot. A custom message after an answer with no
- * snapshot is not the tail, as before.
+ * snapshot is not the tail, as before. A command the user ran (`!`, `$`) is never the
+ * tail: it neither starts nor finishes a turn, so an answer before it stays finished and
+ * `/restart` or restore after `!omp update` has nothing to continue.
  */
 function findTailIndex(entries: readonly SessionEntry[]): number {
 	let snapshotIndex = -1;
@@ -149,6 +151,7 @@ function findTailIndex(entries: readonly SessionEntry[]): number {
 			continue;
 		}
 		if (entry.type !== "message") continue;
+		if (entry.message.role === "bashExecution" || entry.message.role === "pythonExecution") continue;
 		if (isEvalStateContext(entry.message)) {
 			if (snapshotIndex < 0) snapshotIndex = index;
 			continue;

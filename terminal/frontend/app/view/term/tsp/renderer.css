@@ -110,6 +110,16 @@
 
 /* A guest that describes the surface regions gets the native layout:
    `main` scrolls, `dock` (the composer) stays pinned, `layer` floats above. */
+.tsp-surface > [data-tsp-region="header"] {
+    flex: 0 0 auto;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.tsp-surface > [data-tsp-region="header"]:empty {
+    display: none;
+}
+
 .tsp-surface > [data-tsp-region="main"] {
     flex: 1 1 auto;
     min-height: 0;
@@ -212,6 +222,31 @@
 
 .tsp-surface:has(> [data-tsp-region="side"]) > [data-tsp-region="side"] {
     grid-row: 1 / span 2;
+    grid-column: 2;
+}
+
+/* A visible header adds a third grid row above main when the side rail is open. */
+.tsp-surface:has(> [data-tsp-region="side"]):has(> [data-tsp-region="header"]:not(:empty)) {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.tsp-surface:has(> [data-tsp-region="side"]):has(> [data-tsp-region="header"]:not(:empty)) > [data-tsp-region="header"] {
+    grid-row: 1;
+    grid-column: 1;
+}
+
+.tsp-surface:has(> [data-tsp-region="side"]):has(> [data-tsp-region="header"]:not(:empty)) > [data-tsp-region="main"] {
+    grid-row: 2;
+    grid-column: 1;
+}
+
+.tsp-surface:has(> [data-tsp-region="side"]):has(> [data-tsp-region="header"]:not(:empty)) > [data-tsp-region="dock"] {
+    grid-row: 3;
+    grid-column: 1;
+}
+
+.tsp-surface:has(> [data-tsp-region="side"]):has(> [data-tsp-region="header"]:not(:empty)) > [data-tsp-region="side"] {
+    grid-row: 1 / span 3;
     grid-column: 2;
 }
 
@@ -1484,6 +1519,13 @@ span.tsp-md-image,
 
 .tsp-tabs-segmented .tsp-tab[data-active="true"] {
     background: var(--hover-bg-color);
+}
+
+.tsp-surface [data-role="zeta.inspect.tabs"] {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: var(--main-bg-color, transparent);
 }
 
 /* ── cards and sections ─────────────────────────────────────────────────── */

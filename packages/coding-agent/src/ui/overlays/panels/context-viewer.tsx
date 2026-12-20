@@ -809,6 +809,8 @@ export function contextHead(model: ContextViewerModel): TspSpan[] {
 
 export interface ContextViewerProps {
 	readonly model: ContextViewerModel;
+	/** Show the in-body Back/Close actions. The unified Inspect page owns its own dock bar instead. */
+	readonly showActions?: boolean;
 }
 
 /** Map glyphs (`context.*` symbol keys) as the default symbol set draws them. */
@@ -854,11 +856,13 @@ export function ContextViewer(props: ContextViewerProps): JSXNode {
 					}}
 				>
 					{children}
-					<row key="actions" role="zeta.actions" align="center" gap="sm">
-						<spacer grow={1} />
-						{state !== "overview" && <ActionButton id="back" label={M.adBack} title={M.adBack} />}
-						<ActionButton id="close" label={M.adCloseItem} title={M.adCloseItem} />
-					</row>
+					{props.showActions === false ? null : (
+						<row key="actions" role="zeta.actions" align="center" gap="sm">
+							<spacer grow={1} />
+							{state !== "overview" && <ActionButton id="back" label={M.adBack} title={M.adBack} />}
+							<ActionButton id="close" label={M.adCloseItem} title={M.adCloseItem} />
+						</row>
+					)}
 				</col>
 			);
 		});

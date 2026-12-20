@@ -128,7 +128,7 @@ import {
 	visitEntriesFromFile,
 } from "./session-loader";
 import { generateId, migrateToCurrentVersion } from "./session-migrations";
-import { sessionIdFromContent } from "./session-header-id";
+import { readSessionHeaderIdentitySync, sessionIdFromContent } from "./session-header-id";
 import {
 	resolveSessionIdentity,
 	sessionHeaderCreatedAt,
@@ -1045,6 +1045,26 @@ export type ReadonlySessionManager = Pick<
 	| "putBlobSync"
 >;
 
+/**
+ * Identity and disk stamp of a session file suspended for ownership handoff.
+ * A failed handoff may resume local ownership only when the file is still
+ * byte-for-byte the state observed here (same size, mtime and header ids).
+ */
+export interface SessionHandoffStamp {
+	/** Absolute path of the JSONL file this manager writes. */
+	readonly file: string;
+	/** Runtime working directory of the session at suspension. */
+	readonly cwd: string;
+	/** Canonical conversation id, stable across segments. */
+	readonly conversationId: string;
+	/** Segment id recorded as the file header's `id`. */
+	readonly segmentId: string;
+	/** File size in bytes at suspension. */
+	readonly size: number;
+	/** File modification time in epochs ms at suspension. */
+	readonly mtimeMs: number;
+}
+
 interface SessionManagerStateSnapshot {
 	cwd: string;
 	sessionDir: string;
@@ -1346,6 +1366,13 @@ export class SessionManager {
 	#writer: SessionStorageWriter | undefined;
 	/** Sealed by {@link releaseRetainedEntries}: every later append/title/rewrite is a dropped no-op. */
 	#released = false;
+	/**
+	 * Suspended for an ownership handoff: every later append/title/rewrite is
+	 * dropped until {@link resumeAfterFailedHandoff} re-claims and clears this.
+	 * Distinct from {@link #released} because a failed handoff revives the same
+	 * manager and its writer.
+	 */
+	#handoffFrozen = false;
 	/** Set by {@link releaseRetainedEntries}: `#entries` was cleared, so `#serializeBody()` is no longer authoritative. */
 	#entriesReleased = false;
 	/** Serializes async disk work (flush/close/atomic rewrite). Appends are synchronous and bypass it. */
@@ -1552,6 +1579,99 @@ export class SessionManager {
 	/** Release the ownership lease immediately (idempotent; close/destroy uses this). */
 	releaseOwnershipClaim(): void {
 		this.#releaseSessionClaim();
+	}
+
+	/** True while this manager is frozen for an ownership handoff. */
+	get isHandoffFrozen(): boolean {
+		return this.#handoffFrozen;
+	}
+
+	/**
+	 * Suspend this manager for an ownership handoff: freeze every later write,
+	 * flush the transcript, drain and close the append writer, then release this
+	 * process's ownership lease so another writer can claim the file. Returns the
+	 * file identity and disk stamp a failed handoff must verify before reviving.
+	 * The caller must have materialized the file (`ensureOnDisk`).
+	 */
+	async suspendForHandoff(): Promise<SessionHandoffStamp> {
+		if (!this.#persist || !this.#sessionFile) {
+			throw new Error("Session is not persisted to disk; cannot suspend it for handoff.");
+		}
+		if (this.#released) throw new Error("Session is closed; cannot suspend it for handoff.");
+		if (this.#handoffFrozen) throw new Error("Session handoff is already in progress.");
+		this.#handoffFrozen = true;
+		try {
+			await this.flush();
+			// The flush queued behind any in-flight disk work, so closing the
+			// writer now leaves no pending append/rewrite on this manager.
+			await this.#scheduleDiskWork(
+				async () => {
+					await this.#closeWriterHandle();
+				},
+				{ ignorePriorError: true, ignoreEpoch: true },
+			);
+			if (this.#writer?.isOpen()) throw new Error("Session writer did not close for handoff.");
+			if (this.#diskFailure) throw this.#diskFailure;
+			this.#releaseSessionClaim();
+		} catch (error) {
+			this.#handoffFrozen = false;
+			throw error;
+		}
+		// A handed-off session is durable work, never a draft to delete on close.
+		this.#draftOnlySessionCleanupArmed = false;
+		const file = this.#sessionFile;
+		let stat: fs.Stats;
+		try {
+			stat = fs.statSync(file);
+		} catch (error) {
+			this.#handoffFrozen = false;
+			this.#claimSession({ failClosed: true });
+			throw new Error(`Session file ${file} is not available for handoff: ${toError(error).message}`, {
+				cause: error,
+			});
+		}
+		if (!stat.isFile()) {
+			this.#handoffFrozen = false;
+			this.#claimSession({ failClosed: true });
+			throw new Error(`Session path ${file} is not a file; cannot hand it off.`);
+		}
+		return {
+			file,
+			cwd: this.#cwd,
+			conversationId: this.#conversationId,
+			segmentId: this.#segmentId,
+			size: stat.size,
+			mtimeMs: stat.mtimeMs,
+		};
+	}
+
+	/**
+	 * Revive a locally suspended session after a failed handoff. Succeeds only
+	 * when the file still matches the suspension stamp (same path, header ids,
+	 * size and mtime) and this process can re-claim ownership fail-closed. On
+	 * any mismatch it returns false and leaves the write freeze in place so this
+	 * manager can never clobber a file another writer has taken over.
+	 */
+	resumeAfterFailedHandoff(stamp: SessionHandoffStamp): boolean {
+		if (!this.#persist || !this.#sessionFile || this.#released) return false;
+		if (path.resolve(this.#sessionFile) !== path.resolve(stamp.file)) return false;
+		if (this.#conversationId !== stamp.conversationId || this.#segmentId !== stamp.segmentId) return false;
+		let stat: fs.Stats;
+		try {
+			stat = fs.statSync(stamp.file);
+		} catch {
+			return false;
+		}
+		if (!stat.isFile() || stat.size !== stamp.size || stat.mtimeMs !== stamp.mtimeMs) return false;
+		const identity = readSessionHeaderIdentitySync(stamp.file);
+		if (!identity || identity.id !== stamp.segmentId) return false;
+		if ((identity.conversationId ?? identity.id) !== stamp.conversationId) return false;
+		if (!this.claimOwnership({ failClosed: true })) return false;
+		this.#handoffFrozen = false;
+		this.#expectedDiskSize = stamp.size;
+		this.#fileIsCurrent = !this.#rewriteRequired;
+		this.#clearDiskError();
+		return true;
 	}
 
 	/**
@@ -2280,7 +2400,7 @@ export class SessionManager {
 	 */
 	async #rewriteAtomically(): Promise<void> {
 		if (!this.#persist || !this.#sessionFile) return;
-		if (this.#released) return;
+		if (this.#released || this.#handoffFrozen) return;
 
 		const startEpoch = this.#diskEpoch;
 		await this.#scheduleDiskWork(
@@ -2390,6 +2510,13 @@ export class SessionManager {
 
 	#appendToSessionFile(entry: SessionEntry): void {
 		if (this.#released || !this.#persist || !this.#sessionFile) return;
+		if (this.#handoffFrozen) {
+			// Keep the in-memory entry for a possible rollback, but never touch the
+			// file another writer may already own; a revived manager will rewrite.
+			this.#fileIsCurrent = false;
+			this.#rewriteRequired = true;
+			return;
+		}
 		if (this.#atomicEntryBatch) {
 			this.#fileIsCurrent = false;
 			this.#rewriteRequired = true;
@@ -2499,6 +2626,11 @@ export class SessionManager {
 
 	async #persistTitleChangeEntry(entry: TitleChangeEntry, update: SessionTitleUpdate): Promise<void> {
 		if (!this.#persist || !this.#sessionFile) return;
+		if (this.#handoffFrozen) {
+			this.#fileIsCurrent = false;
+			this.#rewriteRequired = true;
+			return;
+		}
 		if (this.#diskFailure) {
 			this.#fileIsCurrent = false;
 			this.#rewriteRequired = true;
@@ -3366,6 +3498,7 @@ export class SessionManager {
 	 */
 	async ensureOnDisk(): Promise<void> {
 		if (!this.#persist || !this.#sessionFile) return;
+		if (this.#released || this.#handoffFrozen) return;
 		this.#forceFileCreation = true;
 		if (this.#fileIsCurrent && !this.#rewriteRequired) return;
 		await this.#rewriteAtomically();
@@ -3409,6 +3542,9 @@ export class SessionManager {
 	 * The callback MUST be synchronous.
 	 */
 	appendEntriesAtomically<T>(append: () => T): Promise<T> {
+		if (this.#handoffFrozen) {
+			return Promise.reject(new Error("Session is suspended for handoff; atomic append refused."));
+		}
 		return this.#withAtomicPersistenceLock(() => this.#appendEntriesAtomicallyLocked(append));
 	}
 
@@ -3509,6 +3645,7 @@ export class SessionManager {
 	 */
 	flushSync(): void {
 		if (!this.#persist || !this.#sessionFile) return;
+		if (this.#released || this.#handoffFrozen) return;
 		if (this.#atomicEntryBatch) throw new Error("Cannot synchronously flush during an atomic session batch.");
 		if (this.#diskFailure) throw this.#diskFailure;
 		if (this.#fileIsCurrent && !this.#rewriteRequired) {
@@ -5588,7 +5725,15 @@ export class SessionManager {
 		cwd: string,
 		sessionDir?: string,
 		storage: SessionStorage = new FileSessionStorage(),
-		options: { onSessionContinuation?: (continuation: SessionContinuation) => void } = {},
+		options: {
+			onSessionContinuation?: (continuation: SessionContinuation) => void;
+			/**
+			 * Startup auto-attach seam: accept a copy another live process holds
+			 * instead of skipping it, so the caller can resolve a live backend
+			 * owner and attach rather than starting a fresh session.
+			 */
+			acceptLeasedSession?: (sessionPath: string) => boolean | Promise<boolean>;
+		} = {},
 	): Promise<SessionManager> {
 		const dir = sessionDir ?? (await SessionManager.getDefaultSessionDirAsync(cwd, undefined, storage));
 		const resolvedCwd = path.resolve(cwd);
@@ -5704,8 +5849,11 @@ export class SessionManager {
 				: await findRecentSessionContinuation(picked, storage);
 			const resumable = continuation?.session.path ?? picked;
 			if (storage.isSessionOwnedElsewhere?.(resumable)) {
-				logger.debug("Not continuing a session another omp process writes", { sessionFile: resumable });
-				return undefined;
+				const accept = options.acceptLeasedSession ? await options.acceptLeasedSession(resumable) : false;
+				if (!accept) {
+					logger.debug("Not continuing a session another omp process writes", { sessionFile: resumable });
+					return undefined;
+				}
 			}
 			if (continuation) options.onSessionContinuation?.(continuation);
 			return resumable;

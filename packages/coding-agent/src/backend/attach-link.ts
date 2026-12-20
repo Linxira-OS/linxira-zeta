@@ -38,10 +38,12 @@ import { FileSessionStorage, tryAcquireSessionLease } from "../session/session-s
 import { computeDefaultSessionDir } from "../session/session-paths";
 import { setSessionTerminalTitle } from "../utils/title-generator";
 import { ATTACH_SESSION_CLIENT, AttachWire } from "./attach-wire";
+import { BackendTabsController } from "./attach-tabs";
 import { mirrorSubagents } from "./subagent-mirror";
 import { workspaceBranch } from "../session/workspace-branch";
 import {
 	BackendClient,
+	BackendHttpError,
 	normalizeCwdForCompare,
 	type BackendEvent,
 	type BackendSessionDetail,
@@ -124,6 +126,15 @@ const attachClientFetch = Object.assign(
 	{ preconnect: fetch.preconnect },
 ) satisfies typeof fetch;
 
+/**
+ * A 409 from the attach data plane is a terminal ownership/conflict refusal
+ * (for example `session-owned-elsewhere`), not a transient drop: retrying it
+ * would spin forever, so the link stops reconnecting and reports the refusal.
+ */
+export function isTerminalAttachConflict(error: unknown): error is BackendHttpError {
+	return error instanceof BackendHttpError && error.status === 409;
+}
+
 /** Whether this backend is reached over a loopback URL (same-machine `serve`). */
 function backendIsLoopback(baseUrl: string): boolean {
 	try {
@@ -183,6 +194,8 @@ export interface BackendAttachJoinOptions {
  */
 export class BackendAttachLink {
 	readonly client: BackendClient;
+	/** Backend-owned global session tabs (all projects) mirrored for the TUI. */
+	readonly tabs: BackendTabsController;
 	#target: ResolvedBackendTarget;
 	/** Identity of the serving process this replica mirrors. */
 	#backendIdentity: ServeIdentity;
@@ -239,13 +252,36 @@ export class BackendAttachLink {
 	#reconnectAttempts = 0;
 	#pumping = false;
 	#reconnectNoticeShown = false;
+	/** A 409 attach refusal is terminal: stop reconnecting and keep the error visible. */
+	#terminalConflict: string | undefined;
+	/** The first `join` restores the persisted strip; later joins just reconcile the current tab. */
+	#tabsBootstrapped = false;
+	/** An explicit `--attach-session` / `--attach-new` wins over the persisted active tab on first connect. */
+	readonly #initialExplicitTarget: boolean;
+	#tabKeysDispose: (() => void) | undefined;
 	replicaPath: string | undefined;
 
 	constructor(ctx: InteractiveModeContext, target: ResolvedBackendTarget, options: BackendAttachJoinOptions = {}) {
 		this.#ctx = ctx;
 		this.#target = target;
 		this.#backendIdentity = target.backend.identity;
+		this.#initialExplicitTarget = target.sessionId !== undefined || target.newSession === true;
 		this.client = new BackendClient(target.backend.baseUrl, attachClientFetch, { enableDevPlugins: true });
+		this.tabs = new BackendTabsController({
+			client: this.client,
+			currentSessionId: () => this.#sessionId,
+			currentSessionContext: () => ({
+				cwd: this.#ctx.sessionManager.getCwd(),
+				sessionFile: this.#canonicalSessionPath ?? this.#ctx.sessionManager.getSessionFile() ?? null,
+				title: this.#ctx.sessionManager.getSessionName?.(),
+			}),
+			reattach: sessionId => this.reattach(sessionId),
+			showSessionSelector: options => this.#ctx.showSessionSelector(undefined, undefined, options),
+			showWarning: message => this.#ctx.showWarning(message),
+			showError: message => this.#ctx.showError(message),
+		});
+		this.#ctx.setBackendTabs?.(this.tabs);
+		this.#installTabKeys();
 		this.#replicaDir = options.replicaDir ?? path.join(getConfigRootDir(), "backend");
 		this.#replicaDirExplicit = options.replicaDir !== undefined;
 		this.#recoverHost = options.recoverHost;
@@ -334,6 +370,7 @@ export class BackendAttachLink {
 	/** Resolve/create the backend session, mirror it, and start the event stream. */
 	async join(): Promise<void> {
 		if (this.#joined) return;
+		this.#terminalConflict = undefined;
 
 		// A switch/rejoin must retire the previous session's roster before the
 		// new snapshot arrives. Its terminal rows would otherwise stay in the
@@ -345,10 +382,17 @@ export class BackendAttachLink {
 
 		const cwd = this.#ctx.sessionManager.getCwd();
 		const branch = workspaceBranch(cwd);
+		// On the first connect, prefer the backend's persisted active tab over
+		// creating/attaching a workspace-local session: the global strip owns
+		// which conversation this client restores. Explicit flags still win.
+		let requestedSessionId = this.#target.sessionId;
+		if (!this.#tabsBootstrapped && !this.#switching && !this.#initialExplicitTarget) {
+			requestedSessionId = (await this.tabs.initialActiveSession()) ?? requestedSessionId;
+		}
 		let { sessionId } = await this.client.resolveSession({
 			cwd,
 			branch,
-			sessionId: this.#target.sessionId,
+			sessionId: requestedSessionId,
 			newSession: this.#target.newSession,
 			signal: this.#abort.signal,
 		});
@@ -424,6 +468,47 @@ export class BackendAttachLink {
 		);
 		const where = sessionBranch ? ` · ${sessionBranch}` : "";
 		this.#ctx.showStatus(`Attached to backend session ${sessionId}${where}`, { dim: true });
+		if (!this.#tabsBootstrapped) {
+			this.#tabsBootstrapped = true;
+			// Restore the shared strip and its active conversation before the
+			// launch path paints the resumed view. An explicit session flag wins.
+			await this.tabs.bootstrap({ explicitTarget: this.#initialExplicitTarget });
+		} else if (this.#switching) {
+			// `/resume`, `/new`, a selector pick, or a tab click: ensure this
+			// session has a tab and is the shared active one.
+			await this.tabs.syncCurrentSession();
+		}
+	}
+
+	/** Global keyboard shortcuts for the connected-mode strip: switch, open, close. */
+	#installTabKeys(): void {
+		const intercept = this.#ctx.interceptInput;
+		if (typeof intercept !== "function") return;
+		this.#tabKeysDispose = intercept(event => {
+			if (event.type !== "key" || event.key.kind === "release") return false;
+			if (!this.tabs.active) return false;
+			const id = event.key.id;
+			if (id === "ctrl+tab" || id === "alt+]") {
+				void this.tabs.cycleTab(1);
+				return true;
+			}
+			if (id === "ctrl+shift+tab" || id === "alt+[") {
+				void this.tabs.cycleTab(-1);
+				return true;
+			}
+			if (id === "alt+t") {
+				this.tabs.openResumePage();
+				return true;
+			}
+			if (id === "alt+w") {
+				const active = this.tabs.state.activeTabId;
+				if (active) {
+					void this.tabs.closeTab(active);
+					return true;
+				}
+			}
+			return false;
+		});
 	}
 
 	/**
@@ -619,7 +704,8 @@ export class BackendAttachLink {
 		if (this.#closed) return;
 		const result = await this.client.restartServer();
 		if (!result.accepted) {
-			this.#ctx.showError(`Backend restart refused: ${result.reason ?? "unknown reason"}`);
+			const reasons = result.reasons?.length ? ` (${result.reasons.join("; ")})` : "";
+			this.#ctx.showError(`Backend restart refused: ${result.reason ?? "unknown reason"}${reasons}`);
 			return;
 		}
 		this.#ctx.showStatus("Backend restarting; reconnecting when it is back…", { dim: true });
@@ -842,6 +928,7 @@ export class BackendAttachLink {
 		this.#sessionGeneration += 1;
 		this.#closed = false;
 		this.#joined = false;
+		this.#terminalConflict = undefined;
 		this.#abort = new AbortController();
 		this.#knownEntryIds.clear();
 		this.#pendingDialogs.clear();
@@ -888,6 +975,9 @@ export class BackendAttachLink {
 		this.#ctx.setGuidedGoalInterviewActive?.(false);
 		if (!this.#switching) {
 			this.#ctx.backendAttach = undefined;
+			this.#ctx.setBackendTabs?.(undefined);
+			this.#tabKeysDispose?.();
+			this.#tabKeysDispose = undefined;
 			this.#canonicalSessionPath = undefined;
 		}
 		this.#queue = undefined;
@@ -1232,6 +1322,11 @@ export class BackendAttachLink {
 			logger.warn("backend attach stream dropped", {
 				error: dropped instanceof Error ? dropped.message : String(dropped),
 			});
+			if (isTerminalAttachConflict(dropped)) {
+				this.#terminalConflict = dropped.message;
+				this.#ctx.showError(`Backend refused the session: ${dropped.message}`);
+				return;
+			}
 			if (!this.#reconnectNoticeShown) {
 				this.#reconnectNoticeShown = true;
 				this.#ctx.showStatus("Backend connection lost; reconnecting…", { dim: true });
@@ -1242,7 +1337,7 @@ export class BackendAttachLink {
 
 	/** Retry discovery/health with bounded backoff after a dropped stream. */
 	#scheduleReconnect(): void {
-		if (this.#closed || this.#abort.signal.aborted || this.#reconnectTimer) return;
+		if (this.#closed || this.#abort.signal.aborted || this.#reconnectTimer || this.#terminalConflict) return;
 		const delay = Math.min(500 * 2 ** Math.min(this.#reconnectAttempts, 4), 8_000);
 		this.#reconnectTimer = setTimeout(() => {
 			this.#reconnectTimer = undefined;
@@ -1252,7 +1347,7 @@ export class BackendAttachLink {
 	}
 
 	async #attemptReconnect(): Promise<void> {
-		if (this.#closed || this.#abort.signal.aborted) return;
+		if (this.#closed || this.#abort.signal.aborted || this.#terminalConflict) return;
 		const { signal } = this.#abort;
 		try {
 			// The session must still exist on the restarted instance; a fresh
@@ -1310,8 +1405,20 @@ export class BackendAttachLink {
 					{ dim: true },
 				);
 			}
+			if (replaced) {
+				// The replacement host serves the persisted global strip: re-read it
+				// and restore the active conversation (skip missing tabs with a warning).
+				void this.tabs.restoreAfterReconnect().catch(error => {
+					logger.debug("backend attach tab restore after restart failed", { error: String(error) });
+				});
+			}
 		} catch (error) {
 			if (signal.aborted) return;
+			if (isTerminalAttachConflict(error)) {
+				this.#terminalConflict = error.message;
+				this.#ctx.showError(`Backend refused the session: ${error.message}`);
+				return;
+			}
 			this.#reconnectAttempts += 1;
 			logger.debug("backend attach reconnect failed", { error: String(error) });
 			// A backend that died and did not come back needs a replacement, not

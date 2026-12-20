@@ -2,6 +2,17 @@
 
 ## 下一版本（Unreleased）
 
+### Zeta 1.5.35（2026-12-21）
+
+- OpenCode 风格起始页与连接模式会话 tabs：居中 logo/composer/快捷键提示、可点击工作目录路径与版本更新入口、居中 `/cd` 目录选择器、从用户主目录启动时保持 Temp 默认工作区；项目范围 `/resume` 显示真实用量统计并支持 `resume.recentCount`；backend 拥有全局 `/api/tabs` 会话 tab 注册表，重连恢复并支持切换，关闭 tab 不停止后台会话（ADR-0177）。
+- 会话级插件 scope 与托管插件页：`SessionPluginScope` 按 live session 隔离启用状态与会话安装，`plugin_manager` 默认 `scope: session`；TSP 插件详情提供 All sessions/This session 独立开关，`/pages/plugins/` 提供完整浏览器安装/更新/卸载管理（ADR-0178）。
+- `/exit` 与 `/quit` 语义区分：`/exit` 终止会话，`/quit` 在 attached 下 detach、standalone 下 promote 到后台 host；`/standalone` 可将 attached 本地会话 demote 回 standalone；独占 lease handoff、启动时自动 attach 唯一 live owner、409 冲突停止重连（ADR-0179）。
+- 统一 Inspect 页面：Context、Trajectory、Rewind 共用全屏页面与顶栏 tabs；`/context`、`/trajectory`、`/branch`/`/rewind`（及 double-Esc）分别打开对应 tab；TUI 与 Tern 一致，切换 tab 保留 Rewind 选择/过滤状态，关闭恢复焦点；`/tree` 与 `/fork` 保持独立。聚焦子代理时 Context/Trajectory 跟随该会话，Rewind 与轮次操作仅主会话可用（ADR-0181）。
+- Resume 跨设备存活状态与安全连接（ADR-0174）、只读可交互六边形 Team 拓扑页（ADR-0175）、外部 Sculta 3D 建模 `modeler` 预设（ADR-0176）。
+- 修复：Google 账户验证 403 与上游 HTTP/2/流截断错误分类重试、Codex 流结束 partial 快照；TUI 多行 composer gutter 对齐、固定 header 区域；Snapcompact 预留一半图像预算给实时截图；stats 按项目目录+模型聚合。
+
+> 上游基线：仍为 OMP v19.3.0 分叉（ADR-0108/0115）；本版未引入上游 Git 历史或整树同步，全部为 Zeta 自有实现与手工兼容修复。
+
 ### Zeta 1.5.34（2026-12-20）
 
 - Team 主线补齐 ADR-0128/0092/0094/0114/0147：`.zeta/team.json` schema v2 项目/模块/角色目录与 `team_config`、`/team project|role|upgrade|status`；五层身份组装；一级 Team persona 与内容寻址插件包（`persona_manage`、审计、回滚）；`im-persona`/`im-conversation`/`im-dm` 记忆 scope、显式 promotion 与默认关闭的 persona dreaming；release-manager/external-liaison 预设、functional coordinator 边界与 `manage_agent` 分组/启停开关（ADR-0169）。

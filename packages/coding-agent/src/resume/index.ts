@@ -15,3 +15,4 @@ export * from "./preferences";
 export * from "./directory";
 export * from "./view-model";
 export * from "./adapter";
+export * from "./project-usage";

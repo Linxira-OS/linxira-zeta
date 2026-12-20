@@ -25,6 +25,8 @@ import { formatShakeSummary, type ShakeMode } from "../session/shake-types";
 import { resolveShellDirectory, resolveToCwd, stripOuterDoubleQuotes } from "../tools/path-utils";
 import { unescapeShellPath } from "../session/session-workspace";
 import { commandConsumed, usage } from "./helpers/parse";
+import { exitHandlerTui } from "./helpers/shutdown";
+import { runStandaloneCommand } from "../modes/session-lifecycle";
 import { handleSshAcp } from "./helpers/ssh";
 import type {
 	ParsedSlashCommand,
@@ -113,15 +115,6 @@ function formatFreshSessionResult(result: FreshSessionResult): string {
 	const stateLabel = result.closedProviderSessions === 1 ? "provider state" : "provider states";
 	return `Fresh provider session started (${result.closedProviderSessions} ${stateLabel} pruned).`;
 }
-
-export const shutdownHandlerTui = (
-	_command: ParsedSlashCommand,
-	runtime: TuiSlashCommandRuntime,
-): SlashCommandResult => {
-	clearSubmittedText(runtime);
-	void runtime.ctx.shutdown();
-	return commandConsumed();
-};
 
 /** Parse the `/shake` subcommand into a {@link ShakeMode}; empty defaults to elide. */
 function parseShakeMode(args: string): ShakeMode | { error: string } {
@@ -987,8 +980,18 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 	},
 	{
 		name: "exit",
-		description: "Exit the application",
-		handleTui: shutdownHandlerTui,
+		description: () => M.cmdExit,
+		handleTui: exitHandlerTui,
+	},
+	{
+		name: "standalone",
+		aliases: ["zeta-local"],
+		description: () => M.cmdStandalone,
+		handleTui: async (_command, runtime) => {
+			clearSubmittedText(runtime);
+			await runStandaloneCommand(runtime.ctx);
+			return commandConsumed();
+		},
 	},
 	{
 		name: "restart",

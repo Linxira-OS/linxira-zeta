@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+### Added
+
+- Surfaces support an optional fixed `header` region (used for connected session tabs) rendered above the scrolling main transcript and dock in both native TSP and ANSI backends; hidden panels and header updates reconcile without losing focus.
+- Editor terminal looks accept `placeholderAlign: "left"` for the centered start-screen composer, and multiline composer gutters keep the top-left corner aligned with the vertical guide.
+
+### Fixed
+
+- Native and TSP page tab strips can stay pinned at the top of scrolling content, and hidden tab panels retain their layout/focus contract.
+
 ## [1.5.34] - 2026-12-20
 
 ### Added

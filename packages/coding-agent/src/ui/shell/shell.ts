@@ -117,6 +117,8 @@ export class Shell {
 	 * ANSI terminal ignores it rather than folding it into the dock.
 	 */
 	readonly side = new Slot();
+	/** The fixed top strip (connected-mode session tabs), above the transcript. */
+	readonly header = new Slot();
 	readonly overlays: Overlays;
 	readonly surface: Surface;
 	readonly #native: Signal<boolean> = signal(false);
@@ -148,6 +150,7 @@ export class Shell {
 			// Built inside the surface's root so it is disposed with the surface.
 			const ambient = this.ambient.createNode();
 			return {
+				header: this.header.view,
 				main: () => (this.#native() ? [this.transcript.nativeNodes, nativeTail] : this.transcript.nodes),
 				dock: () => [this.ambient.enabled() ? ambient : undefined, this.#native() ? nativeDock : terminalDock],
 				layer: this.overlays.nodes,
@@ -206,6 +209,11 @@ export class Shell {
 	 */
 	setSidebar(view: ViewFactory | undefined): void {
 		this.side.set(view);
+	}
+
+	/** Mount the fixed top strip (`undefined` empties it). */
+	setHeader(view: ViewFactory | undefined): void {
+		this.header.set(view);
 	}
 
 	/** Start rendering on the process terminal. */

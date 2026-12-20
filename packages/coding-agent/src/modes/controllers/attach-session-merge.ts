@@ -1,6 +1,7 @@
 import { isAttachReplicaPath } from "../../session/attach-replica-path";
 import type { SessionInfo } from "../../session/session-listing";
 import { compareSessionRecency, type SessionSelectorEntry } from "../view-model/overlays/session-selector";
+import { mergeLivenessFacts } from "../view-model/overlays/session-liveness";
 
 /** Adapt a local session row to the picker row shape shared with backend rows. */
 export function sessionInfoToSelectorEntry(info: SessionInfo): SessionSelectorEntry {
@@ -40,7 +41,12 @@ export function mergeAttachSessions(
 		byId.set(entry.id, entry);
 	}
 	for (const entry of local) {
-		if (isAttachReplicaPath(entry.path) || byId.has(entry.id)) continue;
+		if (isAttachReplicaPath(entry.path)) continue;
+		const current = byId.get(entry.id);
+		if (current) {
+			byId.set(entry.id, mergeLivenessFacts(current, entry));
+			continue;
+		}
 		byId.set(entry.id, entry);
 	}
 	return [...byId.values()].sort(compareSessionRecency);

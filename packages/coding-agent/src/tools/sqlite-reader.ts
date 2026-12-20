@@ -102,7 +102,7 @@ interface SqliteMasterRow {
 }
 
 interface SqliteCountRow {
-	count: number;
+	count: number | bigint;
 }
 
 interface SqliteStat1Row {
@@ -111,12 +111,12 @@ interface SqliteStat1Row {
 }
 
 interface SqliteTableInfoRow {
-	cid: number;
+	cid: number | bigint;
 	name: string;
 	type: string;
-	notnull: number;
+	notnull: number | bigint;
 	dflt_value: unknown;
-	pk: number;
+	pk: number | bigint;
 }
 
 export interface SqlitePathCandidate {
@@ -344,8 +344,8 @@ function getTableColumns(db: Database, table: string): string[] {
 
 function getPrimaryKeyColumns(db: Database, table: string): SqliteTableInfoRow[] {
 	return getTableInfoRows(db, table)
-		.filter(column => column.pk > 0)
-		.sort((left, right) => left.pk - right.pk);
+		.filter(column => Number(column.pk) > 0)
+		.sort((left, right) => Number(left.pk) - Number(right.pk));
 }
 
 /** A declared column shadows the corresponding hidden rowid alias, even when generated. */
@@ -712,7 +712,7 @@ function loadRowEstimates(db: Database): Map<string, number> {
  */
 function probeRowCount(db: Database, table: string, cap: number): TableRowCount {
 	const sql = `SELECT COUNT(*) AS count FROM (SELECT 1 FROM ${quoteSqliteIdentifier(table)} LIMIT ${cap + 1})`;
-	const counted = db.query<SqliteCountRow, []>(sql).get()?.count ?? 0;
+	const counted = Number(db.query<SqliteCountRow, []>(sql).get()?.count ?? 0);
 	return counted > cap ? { kind: "atLeast", rows: cap } : { kind: "exact", rows: counted };
 }
 
@@ -784,15 +784,18 @@ export function queryRows(
 	const whereClause = validatedWhere ? ` WHERE ${validatedWhere}` : "";
 	const orderClause = resolveOrderClause(opts.order, columns);
 	const selectSql = `SELECT * FROM ${quoteSqliteIdentifier(table)}${whereClause}${orderClause} LIMIT ? OFFSET ?`;
-	const statement = db.query<SqliteRow, SQLQueryBindings[]>(selectSql);
+	const statement = db.query<SqliteRow, SQLQueryBindings[]>(selectSql).safeIntegers(true);
 	if (statement.paramsCount !== 2) {
 		throw new ToolError(
 			"SQLite where clause changed the expected pagination parameters; use q=SELECT ... for raw SQL",
 		);
 	}
 	const countRows = (): number =>
-		db.query<SqliteCountRow, []>(`SELECT COUNT(*) AS count FROM ${quoteSqliteIdentifier(table)}${whereClause}`).get()
-			?.count ?? 0;
+		Number(
+			db
+				.query<SqliteCountRow, []>(`SELECT COUNT(*) AS count FROM ${quoteSqliteIdentifier(table)}${whereClause}`)
+				.get()?.count ?? 0,
+		);
 	if (!Number.isSafeInteger(opts.limit) || opts.limit < 1 || !Number.isSafeInteger(opts.offset) || opts.offset < 0) {
 		const totalCount = countRows();
 		return { columns, rows: statement.all(opts.limit, opts.offset), totalCount };
@@ -816,7 +819,7 @@ export function getRowByKey(
 	getTableMasterRow(db, table);
 	const sql = `SELECT * FROM ${quoteSqliteIdentifier(table)} WHERE ${quoteSqliteIdentifier(pk.column)} = ? LIMIT 1`;
 	const binding = coerceLookupValue(key, pk.type ?? "");
-	return db.query<SqliteRow, SQLQueryBindings[]>(sql).get(binding);
+	return db.query<SqliteRow, SQLQueryBindings[]>(sql).safeIntegers(true).get(binding);
 }
 
 export function getRowByRowId(db: Database, table: string, key: string): Record<string, unknown> | null {
@@ -826,6 +829,7 @@ export function getRowByRowId(db: Database, table: string, key: string): Record<
 		.query<SqliteRow, SQLQueryBindings[]>(
 			`SELECT * FROM ${quoteSqliteIdentifier(table)} WHERE ${resolveRowIdColumn(db, table)} = ? LIMIT 1`,
 		)
+		.safeIntegers(true)
 		.get(binding);
 }
 
@@ -839,7 +843,7 @@ export function executeReadQuery(
 	sql: string,
 	page?: { limit: number; offset: number },
 ): { columns: string[]; rows: Record<string, unknown>[]; truncated: boolean } {
-	const statement = db.query<SqliteRow, []>(sql);
+	const statement = db.query<SqliteRow, []>(sql).safeIntegers(true);
 	if (statement.paramsCount > 0) {
 		throw new ToolError("SQLite raw queries do not support bound parameters");
 	}
@@ -851,7 +855,9 @@ export function executeReadQuery(
 	if (page && new Set(columns).size === columns.length) {
 		let paged: Statement<SqliteRow, [number, number]> | undefined;
 		try {
-			paged = db.query(`SELECT * FROM (\n${sql.replace(/[\s;]+$/, "")}\n) LIMIT ? OFFSET ?`);
+			paged = db
+				.query<SqliteRow, [number, number]>(`SELECT * FROM (\n${sql.replace(/[\s;]+$/, "")}\n) LIMIT ? OFFSET ?`)
+				.safeIntegers(true);
 		} catch {}
 		if (paged) {
 			const rows = paged.all(page.limit + 1, page.offset);

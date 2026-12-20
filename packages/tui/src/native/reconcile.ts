@@ -70,7 +70,8 @@ function hoists(node: UiNode): boolean {
 /** Kinds whose wire props name a child by its wire id (see `#wireProps`). */
 const CHILD_REF_KINDS: Readonly<Record<string, true>> = { list: true, card: true, section: true };
 /** The document's top-level regions, children of the surface's root. */
-const REGION_IDS = ["main", "dock", "layer", "side"] as const;
+const BASE_REGION_IDS = ["main", "dock", "layer", "side"] as const;
+const REGION_IDS = ["header", ...BASE_REGION_IDS] as const;
 type RegionId = (typeof REGION_IDS)[number];
 
 const NO_RECORDS: readonly Rec[] = Object.freeze([]);
@@ -225,12 +226,13 @@ export class Reconciler {
 	readonly #ids = new Set<string>();
 	/** A retained transcript can still contain rows the terminal has evicted. Never describe those rows again. */
 	#evicted: WeakSet<UiNode> | undefined;
+	#header: Rec | undefined;
 	#main!: Rec;
 	#dock!: Rec;
 	#layer!: Rec;
 	#side!: Rec;
 	/** Regions the terminal's document lacks: the next frame adds them first (a fresh open, a keep-close). */
-	#missingRegions: readonly RegionId[] = REGION_IDS;
+	#missingRegions: readonly RegionId[] = BASE_REGION_IDS;
 	#layerHoists: readonly Hoist[] = NO_HOISTS;
 	#focusDirty = true;
 	#sentFocus: string | null = null;
@@ -249,13 +251,19 @@ export class Reconciler {
 		this.#root = root;
 		this.#env = env;
 		this.#onDirty = onDirty;
+		this.#missingRegions = surface.header ? REGION_IDS : BASE_REGION_IDS;
 		this.#init();
+	}
+
+	#regions(): readonly Rec[] {
+		return this.#header
+			? [this.#header, this.#main, this.#dock, this.#layer, this.#side]
+			: [this.#main, this.#dock, this.#layer, this.#side];
 	}
 
 	/** Whether a frame would have something to send. */
 	get dirty(): boolean {
-		for (const region of [this.#main, this.#dock, this.#layer, this.#side])
-			if (region.dirty || region.childDirty) return true;
+		for (const region of this.#regions()) if (region.dirty || region.childDirty) return true;
 		return this.#focusDirty || this.#missingRegions.length > 0;
 	}
 
@@ -279,6 +287,7 @@ export class Reconciler {
 		for (const id of this.#missingRegions) this.#ops.push(["add", id, this.#root, null, { id, k: "col" }]);
 		this.#missingRegions = [];
 		untrack(() => {
+			if (this.#header) this.#visit(this.#header);
 			this.#visit(this.#main);
 			this.#visit(this.#dock);
 			this.#visit(this.#side);
@@ -325,8 +334,7 @@ export class Reconciler {
 	 * describes the whole surface again.
 	 */
 	reset(): void {
-		for (const region of [this.#main, this.#dock, this.#layer, this.#side])
-			for (const rec of region.kids) this.#release(rec);
+		for (const region of this.#regions()) for (const rec of region.kids) this.#release(rec);
 		this.#disposeRegions?.();
 		this.#byNode.clear();
 		this.#byId.clear();
@@ -334,7 +342,7 @@ export class Reconciler {
 		this.#evicted = undefined;
 		this.#layerHoists = NO_HOISTS;
 		this.#sentFocus = null;
-		this.#missingRegions = REGION_IDS;
+		this.#missingRegions = this.#surface.header ? REGION_IDS : BASE_REGION_IDS;
 		this.#init();
 	}
 
@@ -343,7 +351,8 @@ export class Reconciler {
 	 * `dock`, `layer` and `side` again and describes their content afresh, and resends the focus.
 	 */
 	dropLiveRegions(): void {
-		for (const region of [this.#dock, this.#layer, this.#side]) {
+		const dropped = [this.#dock, this.#layer, this.#side, ...(this.#header ? [this.#header] : [])];
+		for (const region of dropped) {
 			for (const rec of region.kids) {
 				if (rec.parent !== region) continue;
 				this.#release(rec);
@@ -355,7 +364,7 @@ export class Reconciler {
 			region.dirty = true;
 		}
 		this.#layerHoists = NO_HOISTS;
-		this.#missingRegions = ["dock", "layer", "side"];
+		this.#missingRegions = [...(this.#header ? (["header"] as const) : []), "dock", "layer", "side"];
 		this.#sentFocus = null;
 		this.#focusDirty = true;
 	}
@@ -387,8 +396,7 @@ export class Reconciler {
 
 	/** Release every watcher. */
 	dispose(): void {
-		for (const region of [this.#main, this.#dock, this.#layer, this.#side])
-			for (const rec of region.kids) this.#release(rec);
+		for (const region of this.#regions()) for (const rec of region.kids) this.#release(rec);
 		this.#disposeRegions?.();
 		this.#disposeRegions = undefined;
 	}
@@ -422,6 +430,7 @@ export class Reconciler {
 
 	#init(): void {
 		const surface = this.#surface;
+		this.#header = surface.header ? this.#region("header") : undefined;
 		this.#main = this.#region("main");
 		this.#dock = this.#region("dock");
 		this.#layer = this.#region("layer");
@@ -436,6 +445,7 @@ export class Reconciler {
 					else this.#markDirty(rec);
 				});
 			};
+			if (this.#header && surface.header) watch(this.#header, surface.header);
 			watch(this.#main, surface.main);
 			watch(this.#dock, surface.dock);
 			watch(this.#layer, surface.layer);
@@ -513,6 +523,7 @@ export class Reconciler {
 	/** The nodes a record's children come from. */
 	#sourceOf(rec: Rec): readonly UiNode[] {
 		if (rec.node) return rec.node.children();
+		if (rec === this.#header) return this.#surface.header?.() ?? [];
 		if (rec === this.#main) return this.#surface.main();
 		if (rec === this.#dock) return this.#surface.dock();
 		if (rec === this.#side) return this.#surface.side();

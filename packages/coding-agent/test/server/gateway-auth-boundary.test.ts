@@ -7,7 +7,7 @@
  * `webGatewayFetch` peer address (the listener only ever binds 127.0.0.1), while
  * loopback, proxy-header and Origin behavior go through a real HTTP fetch.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -17,6 +17,8 @@ import { WebConfig } from "../../src/config/web-config";
 import { startWebGateway, webGatewayFetch, type WebGatewayInstance } from "../../src/server/web-gateway";
 import { deviceRegistry, setDeviceRegistryForTest } from "../../src/server/auth/device-registry";
 import { resetRemoteAccessForTests } from "../../src/server/web-gateway/remote-access";
+import { registerWorkProbe, resetWorkProbesForTests } from "../../src/server/idle-state";
+import { registerServeRestartHandler } from "../../src/server/serve-control";
 
 const REMOTE_TOKEN = "realm-machine-token-0123456789abcdef";
 const ENV_KEYS = ["HOME", "USERPROFILE", "ZETA_CONFIG_DIR", "ZETA_CODING_AGENT_DIR", "ZETA_TRASH_DIR"] as const;
@@ -48,9 +50,16 @@ beforeAll(async () => {
 	gateway = await startWebGateway(ports.gatewayPort);
 });
 
+afterEach(() => {
+	registerServeRestartHandler(null);
+	resetWorkProbesForTests();
+});
+
 afterAll(async () => {
 	await gateway?.shutdown().catch(() => {});
 	gateway = null;
+	registerServeRestartHandler(null);
+	resetWorkProbesForTests();
 	resetRemoteAccessForTests();
 	setDeviceRegistryForTest(undefined);
 	WebConfig.resetShared();
@@ -169,5 +178,70 @@ describe("web gateway auth boundary", () => {
 		await cleared.body?.cancel();
 		const afterSuccess = await peerStatus(otherPeer);
 		expect(afterSuccess.status).toBe(401);
+	});
+});
+
+describe("server restart safe-attach policy", () => {
+	function localRestart(body?: unknown): Promise<Response> {
+		return webGatewayFetch(
+			new Request("http://127.0.0.1/api/server/restart", {
+				method: "POST",
+				...(body === undefined
+					? {}
+					: { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+			}),
+			"127.0.0.1",
+		);
+	}
+
+	test("is loopback-only: remote callers are forbidden even with a valid token", async () => {
+		expect(gateway).not.toBeNull();
+		const remote = await webGatewayFetch(
+			new Request("http://127.0.0.1/api/server/restart", {
+				method: "POST",
+				headers: { authorization: `Bearer ${REMOTE_TOKEN}` },
+			}),
+			"203.0.113.20",
+		);
+		expect(remote.status).toBe(403);
+		expect(await remote.json()).toEqual({ error: "Forbidden" });
+
+		const proxied = await fetch(`${gateway!.url}/api/server/restart`, {
+			method: "POST",
+			headers: { "x-forwarded-for": "203.0.113.20", authorization: `Bearer ${REMOTE_TOKEN}` },
+		});
+		expect(proxied.status).toBe(403);
+		expect(await proxied.json()).toEqual({ error: "Forbidden" });
+	});
+
+	test("accepts a local idle restart", async () => {
+		registerServeRestartHandler(() => undefined);
+		const response = await localRestart();
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({ accepted: true });
+	});
+
+	test("refuses a busy restart with 409 and the active work reasons", async () => {
+		let restarted = false;
+		registerServeRestartHandler(() => {
+			restarted = true;
+		});
+		registerWorkProbe(() => ["session s1 is waiting on 1 approval(s)", "session s1 has queued input"]);
+		const response = await localRestart();
+		expect(response.status).toBe(409);
+		expect(await response.json()).toEqual({
+			accepted: false,
+			reason: "busy",
+			reasons: ["session s1 is waiting on 1 approval(s)", "session s1 has queued input"],
+		});
+		expect(restarted).toBe(false);
+	});
+
+	test("allows an explicit local force restart while busy", async () => {
+		registerServeRestartHandler(() => undefined);
+		registerWorkProbe(() => ["session s1 has queued input"]);
+		const response = await localRestart({ force: true });
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({ accepted: true });
 	});
 });

@@ -243,6 +243,12 @@ import type { CompactOptions, ContextUsage, TodoBackendChange } from "../extensi
 import type { TodoApplyOutcome } from "../tools/details/todo";
 import { DevPluginRuntime } from "../extensibility/plugins/dev";
 import {
+	activeSessionPluginScope,
+	createSessionPluginScope,
+	runWithSessionPluginScope,
+	type SessionPluginScope,
+} from "../extensibility/plugins/session-scope";
+import {
 	createPersonaDevPluginRuntime,
 	personaPackForSession,
 	readPersona,
@@ -910,6 +916,21 @@ export class SessionBusyError extends Error {
 	}
 }
 
+/** Refusal while an ownership handoff reservation blocks new input. */
+export class SessionHandoffBusyError extends Error {
+	readonly code = "session-handoff-in-progress";
+	constructor() {
+		super("Session is being handed off; new input is temporarily blocked.");
+		this.name = "SessionHandoffBusyError";
+	}
+}
+
+/** Result of {@link AgentSession.beginHandoff}: true when idle and reserved. */
+export interface AgentSessionHandoffBoundary {
+	readonly ok: boolean;
+	readonly reasons: string[];
+}
+
 /** Result of {@link AgentSession.navigateTree}. */
 export interface NavigateTreeResult {
 	editorText?: string;
@@ -1490,6 +1511,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	/** Materializes this session's live extension-root policy per discovery call. */
 	readonly #extensionRoots: () => EffectiveExtensionRoots;
+	/** Live session-scoped plugin overrides shared by tools, discovery, and reloads. */
+	readonly #pluginScope: SessionPluginScope;
+
+	/** Live session-scoped plugin overrides (enable/disable without persisting). */
+	get pluginScope(): SessionPluginScope {
+		return this.#pluginScope;
+	}
 
 	/**
 	 * Session-local extension roots for post-startup rediscovery. Subagents may
@@ -1979,6 +2007,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#clientPromptInFlightCount = 0;
 	/** Dialogs open and waiting for the user's answer; while any is, the computer turn is ended. */
 	#userWaitCount = 0;
+	/** Ownership-handoff boundary: new input is refused while a handoff is pending. */
+	#handoffPending = false;
 	/** Whether the open dialogs ended a prompt's computer turn, which goes on once they settle. */
 	#userWaitEndedTurn = false;
 	#inFlightEpoch = 0;
@@ -3850,6 +3880,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				configured: cfgExtensions.get(this.settings),
 				configuredLevel: this.settings.extensionsSourceLevel(),
 			}));
+		this.#pluginScope = config.pluginScope ?? activeSessionPluginScope() ?? createSessionPluginScope();
 		this.#preparedExtensions = config.preparedExtensions;
 		this.#extensionPaths = config.extensionPaths;
 		this.#resetCoordinator = config.codexResetCoordinator ?? defaultCodexAutoRedeemCoordinator;
@@ -5711,12 +5742,136 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return this.#admittedSubmissionsSettled.promise;
 	}
 
+	/** True while a handoff boundary rejects new input. */
+	get isHandoffPending(): boolean {
+		return this.#handoffPending;
+	}
+
+	/** Dialogs/approvals currently waiting for the user. */
+	get pendingUserWaitCount(): number {
+		return this.#userWaitCount;
+	}
+
+	/**
+	 * Why this session cannot be handed to another owner right now; empty when
+	 * idle. Streaming/compaction and rendering jobs are separate reasons so a
+	 * caller can show the operator what is still running. Cancellation (`abort`)
+	 * remains allowed while a handoff waits.
+	 */
+	handoffBlockers(): string[] {
+		const reasons: string[] = [];
+		if (this.#isDisposed) {
+			reasons.push("session is closed");
+			return reasons;
+		}
+		if (this.isStreaming) reasons.push("session is streaming");
+		if (this.isCompacting) reasons.push("session is compacting");
+		if (this.isBashRunning) reasons.push("session has a running shell command");
+		if (this.isEvalRunning) reasons.push("session has a running eval");
+		if (this.hasAdmittedSubmission) reasons.push("session has an admitted submission");
+		if (this.agent.hasQueuedMessages() || this.queuedMessageCount > 0) reasons.push("session has queued input");
+		if (this.#userWaitCount > 0) {
+			reasons.push(
+				`session is waiting on ${this.#userWaitCount} user approval or dialog${this.#userWaitCount === 1 ? "" : "s"}`,
+			);
+		}
+		const jobTree = this.getAsyncJobTree();
+		const runningJobs = jobTree?.running.length ?? this.getAsyncJobSnapshot()?.running.length ?? 0;
+		if (runningJobs > 0)
+			reasons.push(`session has ${runningJobs} running background job${runningJobs === 1 ? "" : "s"}`);
+		let activeSubagents = this.#subagentObservers?.getActiveSubagentCount() ?? 0;
+		const registry = this.#agentRegistry;
+		const selfId = this.#agentId;
+		if (registry && selfId) {
+			const refs = registry.list();
+			const byId = new Map(refs.map(ref => [ref.id, ref]));
+			const descendsFromSelf = (ref: AgentRef): boolean => {
+				const seen = new Set<string>();
+				let parentId = ref.parentId;
+				while (parentId !== undefined && !seen.has(parentId)) {
+					if (parentId === selfId) return true;
+					seen.add(parentId);
+					parentId = byId.get(parentId)?.parentId;
+				}
+				return false;
+			};
+			const running = refs.filter(
+				ref =>
+					ref.status === "running" &&
+					ref.id !== selfId &&
+					ref.kind !== "main" &&
+					(ref.parentId === selfId || descendsFromSelf(ref)),
+			).length;
+			activeSubagents = Math.max(activeSubagents, running);
+		}
+		if (activeSubagents > 0) {
+			reasons.push(`session has ${activeSubagents} active subagent${activeSubagents === 1 ? "" : "s"}`);
+		}
+		if (this.isSessionTransitioning) reasons.push("session switch is in progress");
+		if (this.#workspaceRestoreActive) reasons.push("workspace restore is in progress");
+		return reasons;
+	}
+
+	/**
+	 * Enter a handoff boundary: reject new prompts/steers/follow-ups while
+	 * pending, optionally wait up to `timeoutMs` for the current work to settle,
+	 * and report the remaining blockers. The boundary stays armed until
+	 * {@link endHandoff}; a successful handoff disposes this session instead.
+	 */
+	async beginHandoff(options?: {
+		wait?: boolean;
+		timeoutMs?: number;
+		signal?: AbortSignal;
+	}): Promise<AgentSessionHandoffBoundary> {
+		if (this.#isDisposed) return { ok: false, reasons: ["session is closed"] };
+		this.#handoffPending = true;
+		const wait = options?.wait !== false;
+		const timeoutMs = options?.timeoutMs ?? 5_000;
+		if (wait && timeoutMs > 0) {
+			const initial = this.handoffBlockers();
+			if (initial.length > 0) {
+				let timer: NodeJS.Timeout | undefined;
+				let onAbort: (() => void) | undefined;
+				const timeoutGate = Promise.withResolvers<"timeout">();
+				const abortGate = Promise.withResolvers<"aborted">();
+				try {
+					const waitForIdle = this.waitForIdle().then(() => "idle" as const);
+					timer = setTimeout(() => timeoutGate.resolve("timeout"), timeoutMs);
+					timer.unref?.();
+					const signal = options?.signal;
+					if (signal) {
+						if (signal.aborted) abortGate.resolve("aborted");
+						else {
+							onAbort = () => abortGate.resolve("aborted");
+							signal.addEventListener("abort", onAbort, { once: true });
+						}
+					}
+					const races: Array<Promise<"idle" | "timeout" | "aborted">> = [waitForIdle, timeoutGate.promise];
+					if (signal) races.push(abortGate.promise);
+					const outcome = await Promise.race(races);
+					if (outcome === "aborted") return { ok: false, reasons: ["handoff cancelled"] };
+				} finally {
+					clearTimeout(timer);
+					if (onAbort) options?.signal?.removeEventListener("abort", onAbort);
+				}
+			}
+		}
+		const reasons = this.handoffBlockers();
+		return { ok: reasons.length === 0, reasons };
+	}
+
+	/** Release a handoff boundary after a failed or cancelled handoff; idempotent. */
+	endHandoff(): void {
+		this.#handoffPending = false;
+	}
+
 	/** Run session work outside an agent run (prompt setup, manual maintenance) under the agent's log context. */
 	#inLogContext<T>(work: () => T): T {
 		return this.agent.logContext ? logger.withContext(this.agent.logContext, work) : work();
 	}
 
 	async #admitSubmission<T>(work: () => Promise<T>): Promise<T> {
+		if (this.#handoffPending) throw new SessionHandoffBusyError();
 		assertWorkspaceNotRestoring(this.sessionManager.getCwd());
 		if (this.#workspaceRestoreActive) throw new SessionBusyError("submit input during workspace restore");
 		this.#admittedSubmissionCount++;
@@ -10496,12 +10651,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	/** Rediscovers reloadable skills and refreshes prompt metadata. */
 	refreshSkills(): Promise<void> {
-		return this.#tools.refreshSkills();
+		return runWithSessionPluginScope(this.#pluginScope, () => this.#tools.refreshSkills());
 	}
 
 	/** Rediscovers skills without rebuilding the system prompt's skill list. */
 	reloadSkills(): Promise<void> {
-		return this.#tools.reloadSkills();
+		return runWithSessionPluginScope(this.#pluginScope, () => this.#tools.reloadSkills());
 	}
 
 	/**
@@ -10522,8 +10677,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					}
 				: undefined,
 			replaceSkills: reloadable ? undefined : skills => this.#tools.replaceSkills(skills),
-			shareRediscovery: rediscover => this.#tools.shareSkillRediscovery(rediscover),
-			rediscoverForUnknownName: reloadable ? () => this.#tools.rediscoverSkillsForUnknownName() : undefined,
+			shareRediscovery: rediscover =>
+				this.#tools.shareSkillRediscovery(() => runWithSessionPluginScope(this.#pluginScope, rediscover)),
+			rediscoverForUnknownName: reloadable
+				? () => runWithSessionPluginScope(this.#pluginScope, () => this.#tools.rediscoverSkillsForUnknownName())
+				: undefined,
 			settings: this.settings,
 			cwd: this.sessionManager.getCwd(),
 			extensionRoots: this.effectiveExtensionRoots,
@@ -10538,16 +10696,18 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	refreshSkillsAndCommands(): Promise<void> {
 		const refresh = this.#skillsAndCommandsRefresh
 			.catch(() => {})
-			.then(async () => {
-				resetCapabilities();
-				this.#slashCommands = await loadSlashCommands({
-					cwd: this.sessionManager.getCwd(),
-					extensionRoots: this.effectiveExtensionRoots,
-				});
-				// Resets the capability cache again, rediscovers skills, rebuilds the prompt,
-				// and fires the command-metadata notification after both lists are current.
-				await this.#tools.refreshSkills();
-			});
+			.then(() =>
+				runWithSessionPluginScope(this.#pluginScope, async () => {
+					resetCapabilities();
+					this.#slashCommands = await loadSlashCommands({
+						cwd: this.sessionManager.getCwd(),
+						extensionRoots: this.effectiveExtensionRoots,
+					});
+					// Resets the capability cache again, rediscovers skills, rebuilds the prompt,
+					// and fires the command-metadata notification after both lists are current.
+					await this.#tools.refreshSkills();
+				}),
+			);
 		this.#skillsAndCommandsRefresh = refresh;
 		return refresh;
 	}
@@ -10765,7 +10925,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	refreshProjectScope(): Promise<void> {
 		const refresh = this.#projectScopeRefresher;
 		if (!refresh) return Promise.resolve();
-		const next = this.#projectScopeRefresh.catch(() => {}).then(refresh);
+		const next = this.#projectScopeRefresh
+			.catch(() => {})
+			.then(() => runWithSessionPluginScope(this.#pluginScope, refresh));
 		this.#projectScopeRefresh = next;
 		return next;
 	}
@@ -10775,7 +10937,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * Resolves `undefined` when this session borrows or disables MCP.
 	 */
 	reloadMCPServers(): Promise<MCPLoadResult | undefined> {
-		return this.#reloadOwnedMcpServers?.() ?? Promise.resolve(undefined);
+		const reload = this.#reloadOwnedMcpServers;
+		return reload ? runWithSessionPluginScope(this.#pluginScope, () => reload()) : Promise.resolve(undefined);
 	}
 
 	/** Whether startup-deferred extensions are still unbound (loading or not yet started). */
@@ -12043,10 +12206,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#commandPolicyActive = true;
 		try {
 			if (metadata.agent) {
-				const { agents } = await discoverAgents(
-					this.sessionManager.getCwd(),
-					undefined,
-					this.effectiveExtensionRoots,
+				const { agents } = await runWithSessionPluginScope(this.#pluginScope, () =>
+					discoverAgents(this.sessionManager.getCwd(), undefined, this.effectiveExtensionRoots),
 				);
 				definition = agents.find(agent => agent.name === metadata.agent);
 				if (!definition) throw new Error(`Unknown command agent "${metadata.agent}"`);
@@ -13337,6 +13498,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * Queue a steering message to interrupt the agent mid-run.
 	 */
 	async steer(text: string, images?: ImageContent[], options?: SteerOptions): Promise<void> {
+		if (this.#handoffPending) throw new SessionHandoffBusyError();
 		if (text.startsWith("/")) {
 			this.#throwIfExtensionCommand(text);
 		}
@@ -13368,6 +13530,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * flipping advisor auto-resume.
 	 */
 	async followUp(text: string, images?: ImageContent[], options?: FollowUpOptions): Promise<void> {
+		if (this.#handoffPending) throw new SessionHandoffBusyError();
 		if (text.startsWith("/")) {
 			this.#throwIfExtensionCommand(text);
 		}

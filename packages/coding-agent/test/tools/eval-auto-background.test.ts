@@ -169,6 +169,7 @@ describe("EvalTool auto-background", () => {
 		}
 		const runningJob = asyncJobManager.getJob(jobId);
 		expect(runningJob?.status).toBe("running");
+		expect(runningJob?.toolCallId).toBe("call-background");
 		const updatesAtBackground = updates.length;
 		cell.release();
 		await runningJob?.promise;

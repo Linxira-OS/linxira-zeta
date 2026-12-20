@@ -23,7 +23,9 @@
 
 import { cfgDisabledExtensions, cfgExtensions } from "../../extensibility/settings";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { classifyInstallTarget } from "../../cli/classify-install-target";
 import { getAgentDir, getPluginsDir } from "@linxiraos/pi-utils";
 import { Settings } from "../../config/settings";
 import { resolveActiveProjectRegistryPath, resolveOrDefaultProjectRegistryPath } from "../../discovery/helpers";
@@ -312,6 +314,7 @@ interface RegistryPluginInput {
 	readonly version?: string;
 	readonly scope: "user" | "project";
 	readonly enabled: boolean;
+	readonly shadowedBy?: "project";
 	readonly sourceKind: ZetaPluginSourceKind;
 	readonly root: string;
 }
@@ -342,6 +345,7 @@ function readRegistryPlugin(input: RegistryPluginInput): ZetaPluginInfo {
 		sourceKind: input.sourceKind,
 		scope: input.scope,
 		enabled: input.enabled,
+		...(input.shadowedBy === undefined ? {} : { shadowedBy: input.shadowedBy }),
 		toolItems: manifest?.tools === undefined || manifest.tools === "" ? [] : [declaredEntryName(manifest.tools)],
 		commandItems: (manifest?.commands ?? []).map(declaredEntryName),
 		hookItems: manifest?.hooks === undefined || manifest.hooks === "" ? [] : [declaredEntryName(manifest.hooks)],
@@ -383,6 +387,7 @@ async function readRegistryPlugins(cwd: string, diagnostics: PluginDiagnostic[])
 					version: entry.version,
 					scope: summary.scope,
 					enabled: entry.enabled !== false,
+					...(summary.shadowedBy === undefined ? {} : { shadowedBy: summary.shadowedBy }),
 					sourceKind: "marketplace",
 					root: entry.installPath,
 				}),
@@ -511,6 +516,103 @@ function readScope(scope: unknown): PluginScope {
 	return scope === "project" ? "project" : "global";
 }
 
+/** Expand a leading `~` in a local install path (the shell normally does this). */
+function expandHomePath(spec: string): string {
+	if (spec === "~") return homedir();
+	if (spec.startsWith("~/") || spec.startsWith("~\\")) return join(homedir(), spec.slice(2));
+	return spec;
+}
+
+type PluginActionScope = "user" | "project" | "invalid" | undefined;
+
+function parsePluginScope(scope: unknown): PluginActionScope {
+	if (scope === undefined || scope === null || scope === "") return undefined;
+	return scope === "user" || scope === "project" ? scope : "invalid";
+}
+
+/**
+ * POST /api/plugins `plugin-*` actions: install, uninstall, upgrade through the
+ * same PluginManager / MarketplaceManager the CLI uses.
+ */
+async function handlePluginManagementAction(
+	action: "plugin-install" | "plugin-uninstall" | "plugin-upgrade",
+	body: { source: string; id: string; scope: PluginActionScope; force: boolean },
+	cwd: string,
+): Promise<Response> {
+	if (body.scope === "invalid") return json({ error: 'scope must be "user" or "project"' }, 400);
+	const scope = body.scope;
+	const manager = new PluginManager(cwd);
+	try {
+		const marketplace = await createMarketplaceManager(cwd);
+		if (action === "plugin-install") {
+			if (!body.source) return json({ error: "source required" }, 400);
+			const knownMarketplaces = new Set((await marketplace.listAvailableMarketplaces()).map(m => m.name));
+			const target = classifyInstallTarget(body.source, knownMarketplaces);
+			if (scope === "project" && target.type !== "marketplace") {
+				return json(
+					{ error: 'scope "project" is only supported for marketplace installs (name@marketplace)' },
+					400,
+				);
+			}
+			if (target.type === "marketplace") {
+				await marketplace.installPlugin(target.name, target.marketplace, { force: body.force, scope });
+			} else if (target.type === "local") {
+				const localPath = resolve(cwd, expandHomePath(target.path));
+				if (!isDirectory(localPath)) return json({ error: `Plugin directory not found: ${target.path}` }, 400);
+				await manager.link(localPath);
+			} else {
+				await manager.install(target.spec, { force: body.force });
+			}
+			return json(await readPlugins(cwd));
+		}
+
+		const id = body.id || body.source;
+		if (!id) return json({ error: "id required" }, 400);
+		const npmPlugins = await manager.list();
+		const npmInstalled = npmPlugins.some(plugin => plugin.name === id);
+		const installed = await marketplace.listInstalledPlugins();
+		const marketplaceIds = new Set(installed.map(plugin => plugin.id));
+		let marketplaceId = marketplaceIds.has(id) ? id : undefined;
+		// A bare name is a marketplace id only when no runtime package owns it;
+		// an exact registry id (`foo@marketplace`) is always the marketplace copy.
+		if (marketplaceId === undefined && !npmInstalled && !id.includes("@")) {
+			const candidates = installed
+				.map(plugin => plugin.id)
+				.filter(pluginId => pluginId.slice(0, pluginId.lastIndexOf("@")) === id);
+			if (candidates.length > 1) {
+				return json(
+					{
+						error: `${id} is installed from ${candidates.length} marketplaces. Qualify it: ${candidates.join(", ")}`,
+					},
+					400,
+				);
+			}
+			if (candidates.length === 1) marketplaceId = candidates[0];
+		}
+
+		if (action === "plugin-uninstall") {
+			if (marketplaceId !== undefined) {
+				await marketplace.uninstallPlugin(marketplaceId, scope);
+			} else {
+				if (!npmInstalled) return json({ error: `Plugin ${id} is not installed` }, 400);
+				await manager.uninstall(id);
+			}
+			return json(await readPlugins(cwd));
+		}
+
+		if (marketplaceId !== undefined) {
+			if (scope === undefined) await marketplace.upgradePluginAcrossScopes(marketplaceId);
+			else await marketplace.upgradePlugin(marketplaceId, scope);
+		} else {
+			if (!npmInstalled) return json({ error: `Plugin ${id} is not installed` }, 400);
+			await manager.upgrade(id);
+		}
+		return json(await readPlugins(cwd));
+	} catch (error) {
+		return json({ error: error instanceof Error ? error.message : String(error) }, 400);
+	}
+}
+
 // GET /api/plugins?cwd=<path>
 export async function handlePluginsGet(req: Request): Promise<Response> {
 	const { searchParams } = new URL(req.url);
@@ -524,10 +626,12 @@ export async function handlePluginsGet(req: Request): Promise<Response> {
 	}
 }
 
-// POST /api/plugins  body: { action, id?, source?, scope?, cwd }
+// POST /api/plugins  body: { action, id?, source?, scope?, force?, cwd }
 //
 // `id` addresses the Zeta-native registry (marketplace `name@marketplace` or a
-// package name) and goes through the same toggle the CLI uses. The legacy
+// package name) and goes through the same toggle the CLI uses. The
+// `plugin-install` / `plugin-uninstall` / `plugin-upgrade` actions manage full
+// plugin packages through PluginManager / MarketplaceManager. The legacy
 // `source` form edits `settings.extensions`; it is kept for the extension
 // package view (`packages` in the GET answer).
 export async function handlePluginsPost(req: Request): Promise<Response> {
@@ -537,6 +641,7 @@ export async function handlePluginsPost(req: Request): Promise<Response> {
 			id?: unknown;
 			source?: unknown;
 			scope?: unknown;
+			force?: unknown;
 			cwd?: unknown;
 		};
 		const cwd = typeof body.cwd === "string" ? body.cwd : "";
@@ -546,6 +651,19 @@ export async function handlePluginsPost(req: Request): Promise<Response> {
 		if (!isDirectory(cwd)) return json({ error: "Access denied" }, 403);
 
 		const pluginId = typeof body.id === "string" ? body.id.trim() : "";
+		const pluginSource = typeof body.source === "string" ? body.source.trim() : "";
+		if (action === "plugin-install" || action === "plugin-uninstall" || action === "plugin-upgrade") {
+			return await handlePluginManagementAction(
+				action,
+				{
+					source: pluginSource,
+					id: pluginId,
+					scope: parsePluginScope(body.scope),
+					force: body.force === true,
+				},
+				cwd,
+			);
+		}
 		if (pluginId !== "") {
 			if (action !== "enable" && action !== "disable") {
 				return json({ error: `Unsupported action: ${action}` }, 400);
@@ -569,7 +687,7 @@ export async function handlePluginsPost(req: Request): Promise<Response> {
 
 		const agentDir = getAgentDir();
 		const settings = await Settings.loadIsolated({ cwd, agentDir });
-		const source = typeof body.source === "string" ? body.source.trim() : "";
+		const source = pluginSource;
 		const local = readScope(body.scope) === "project";
 
 		if (action === "install") {

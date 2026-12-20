@@ -1,7 +1,9 @@
 /**
- * The active branch's compaction count beside the context window: the
- * `context_total` segment, the terminal gauge and the native composer meter
- * read `1M ×2` after compactions and the plain window at zero.
+ * The active branch's compaction count beside context usage: `context_pct`
+ * places ` ×N` right after the percentage (`25.0% ×2/1M`), the canonical
+ * `context_total` segment keeps `1M ×2` only when no percentage segment is
+ * configured, and the terminal gauge and native composer meter match that
+ * placement.
  */
 import { describe, expect, test } from "bun:test";
 import { createRoot, isUiNode, signal } from "@linxiraos/pi-tui";
@@ -10,7 +12,7 @@ import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
 import type { TspSpan } from "@linxiraos/pi-wire";
 import { composerFacts } from "../../../src/ui/status/composer-facts";
 import type { StatusContext, StatusFacts, StatusLineSettings } from "../../../src/ui/status/facts";
-import { compactionMark } from "../../../src/ui/status/format";
+import { compactionMark, formatContextUsage } from "../../../src/ui/status/format";
 import { effectiveStatusSettings, segmentView } from "../../../src/ui/status/segments";
 import { createStatusLine } from "../../../src/ui/status/status-line";
 import { segmentText, statusFacts } from "../../helpers/session-status-line";
@@ -31,19 +33,56 @@ describe("compactionMark", () => {
 	});
 });
 
+describe("formatContextUsage", () => {
+	test("puts the count right after the percentage and stays plain at zero", () => {
+		expect(formatContextUsage(25, 1_000_000, 250_000)).toBe("25.0%/1M");
+		expect(formatContextUsage(25, 1_000_000, 250_000, 0)).toBe("25.0%/1M");
+		expect(formatContextUsage(25, 1_000_000, 250_000, 2)).toBe("25.0% ×2/1M");
+	});
+
+	test("handles an unknown percentage or window cleanly", () => {
+		expect(formatContextUsage(null, 1_000_000, 250_000)).toBe("?/1M");
+		expect(formatContextUsage(null, 1_000_000, 250_000, 2)).toBe("? ×2/1M");
+		expect(formatContextUsage(null, 0, 5_000)).toBe("5K/?");
+		expect(formatContextUsage(null, 0, 5_000, 2)).toBe("5K/? ×2");
+	});
+});
+
+describe("context_pct segment", () => {
+	test("puts the count after the percentage before the window", () => {
+		expect(segmentText("context_pct", statusFacts({ context: context({ compactions: 2 }) }))).toBe("25.0% ×2/1M");
+		expect(segmentText("context_pct", statusFacts({ context: context() }))).toBe("25.0%/1M");
+	});
+
+	test("falls back to the window when the percentage is unknown", () => {
+		expect(segmentText("context_pct", statusFacts({ context: context({ percent: null, compactions: 2 }) }))).toBe(
+			"1M ×2",
+		);
+		expect(segmentText("context_pct", statusFacts({ context: context({ percent: null }) }))).toBe("1M");
+	});
+});
+
 describe("context_total segment", () => {
 	test("appends the count as a dim mark and keeps the plain window at zero", () => {
 		const facts: StatusFacts = statusFacts({ context: context({ compactions: 2 }) });
-		expect(segmentText("context_total", facts)).toBe("1M ×2");
-		const view = segmentView(
-			"context_total",
-			facts,
-			effectiveStatusSettings({ preset: "custom", leftSegments: ["context_total"], rightSegments: [] }),
-		);
+		const settings: StatusLineSettings = { preset: "custom", leftSegments: ["context_total"], rightSegments: [] };
+		expect(segmentText("context_total", facts, settings)).toBe("1M ×2");
+		const view = segmentView("context_total", facts, effectiveStatusSettings(settings));
 		expect(view?.spans.at(-1)).toEqual({ t: " ×2", s: "dim" } as TspSpan);
 		expect(view?.look.pieces.at(-1)).toEqual({ t: " ×2", s: "dim" });
 
-		expect(segmentText("context_total", statusFacts({ context: context() }))).toBe("1M");
+		expect(segmentText("context_total", statusFacts({ context: context() }), settings)).toBe("1M");
+	});
+
+	test("leaves the mark to context_pct when both context segments are configured", () => {
+		const facts = statusFacts({ context: context({ compactions: 2 }) });
+		const settings: StatusLineSettings = {
+			preset: "custom",
+			leftSegments: ["context_pct", "context_total"],
+			rightSegments: [],
+		};
+		expect(segmentText("context_pct", facts, settings)).toBe("25.0% ×2/1M");
+		expect(segmentText("context_total", facts, settings)).toBe("1M");
 	});
 });
 
@@ -64,16 +103,26 @@ describe("native composer meter", () => {
 		});
 	}
 
-	test("sends the window then a dim ×N and names the count on hover", () => {
+	test("sends a dim ×N after the percentage label and names the count on hover", () => {
 		const props = meter(context({ compactions: 2 }));
-		expect(props.total).toEqual([{ t: "1M" }, { t: " ×2", s: "dim" }]);
+		expect(props.label).toEqual([{ t: "25%" }, { t: " ×2", s: "dim" }]);
+		expect(props.total).toBe("1M");
 		expect(props.title).toBe("Context 25% used\n250K of 1M tokens\nCompacted 2 times");
 	});
 
-	test("sends the plain window and no hover line at zero", () => {
+	test("sends the plain percentage and window and no hover line at zero", () => {
 		const props = meter(context());
+		expect(props.label).toBe("25%");
 		expect(props.total).toBe("1M");
 		expect(String(props.title)).not.toContain("Compacted");
+	});
+
+	test("puts the mark on the window when the percentage is unknown", () => {
+		const props = meter(context({ percent: null, compactions: 2 }));
+		expect(props.label).toBeUndefined();
+		expect(props.total).toEqual([{ t: "1M" }, { t: " ×2", s: "dim" }]);
+		expect(props.title).toBe("Context usage unknown\n250K of 1M tokens\nCompacted 2 times");
+		expect(meter(context({ percent: null })).total).toBe("1M");
 	});
 });
 
@@ -101,12 +150,24 @@ describe("composer top gauge", () => {
 		});
 	}
 
-	test("prints the count after the window and keeps the row at its width", () => {
+	test("prints the count after the percentage and keeps the row at its width", () => {
 		const text = row(context({ compactions: 2 }), 22);
-		expect(text).toContain("1M ×2");
+		expect(text).toContain("25% ×2");
+		expect(text).toContain("1M");
+		expect(text).not.toContain("1M ×2");
 		expect(Bun.stringWidth(text)).toBeLessThanOrEqual(22);
-		expect(row(context(), 22)).toContain("1M");
-		expect(row(context(), 22)).not.toContain("×");
+		const plain = row(context(), 22);
+		expect(plain).toContain("25%");
+		expect(plain).toContain("1M");
+		expect(plain).not.toContain("×");
+	});
+
+	test("puts the count on the window when the percentage is unknown", () => {
+		const text = row(context({ percent: null, compactions: 2 }), 22);
+		expect(text).toContain("1M ×2");
+		expect(text).not.toContain("25%");
+		expect(Bun.stringWidth(text)).toBeLessThanOrEqual(22);
+		expect(row(context({ percent: null }), 22)).not.toContain("×");
 	});
 
 	test("sizes the gauge for the mark instead of clipping the window", () => {

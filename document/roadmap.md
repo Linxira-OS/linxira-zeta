@@ -25,10 +25,12 @@ behavior is being evaluated under ADR-0115.
 ## Current execution plan — 2026-12-07 audit
 
 The December workstream covers the desktop report, zetacode reliability and
-localization, IDE integration, MyGo, and release preparation. Its execution
-order lives in `local://december-2026-workstream.md`, mirrored to
-`.zeta/tracking/plans/december-2026-workstream.md`. Read the evidence and
-phase gates here when deciding what can ship.
+localization, IDE integration, MyGo, and release preparation. The active
+execution order (updated 2026-12-20) runs MyGo native P2–P6 in parallel with
+the Zeta Code liveness/Resume/safe-attach and read-only hexagonal Team topology
+batch (ADR-0174, ADR-0175) plus release operations; requirements and evidence
+live in `document/requirements-ledger.md` (REQ-251, REQ-257). Read the phase
+gates below when deciding what can ship.
 
 ### Terminal — MyGo native-frontend migration (P0–P6)
 

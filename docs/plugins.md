@@ -202,6 +202,15 @@ A main-agent session gets two built-ins that wrap the manager described above; o
 
 Installed-plugin mutations report `restart-required`: the installed plugin surface is collected at session start. Development plugins loaded with `load_dev` hot-apply tools and slash commands in the live session.
 
+### Session scope, TSP toggles and the full manager page
+
+Plugins can be enabled or disabled per **live session** as well as for all sessions, independently:
+
+- `plugin_manager` defaults to `scope: "session"` for `install`, `uninstall`, and `set_enabled`; `scope: "all"` preserves the global persisted behavior. Session installs/links record `sessionId` ownership so other live sessions do not load or list them; a session toggle writes an in-memory override on that `AgentSession` and leaves the global/project registry untouched.
+- The terminal **Plugin settings** page shows two independent switches on each plugin detail: **All sessions** (persisted user/project state) and **This session** (live session override, with a reset action). Its footer action opens the full manager page in the browser.
+- `zetacode serve` hosts the full management page at `/pages/plugins/` (short `/plugins`), also reachable via `/pages plugins`. It lists installed npm/git/link/marketplace plugins by user/project scope, toggles persisted enablement, installs (npm/git/local/marketplace), updates, and uninstalls. Session-only toggles remain in the terminal Plugin settings page.
+- Session-owned runtime state is persisted in the plugin lockfile/registry entry with its owning `sessionId`; a missing/other session treats it as hidden. If a package name is installed session-only in two sessions concurrently, the runtime lockfile has one key per package, so the last writer wins for that shared runtime slot.
+
 ## Agent-authored development plugins (self-evolution)
 
 The main agent can create and load a plugin without touching the repository or

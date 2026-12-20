@@ -7,13 +7,22 @@ import type { AgentToolResult } from "@linxiraos/pi-agent-core";
 import { arkToWireSchema } from "@linxiraos/pi-ai/utils/schema";
 import { validateToolArguments } from "@linxiraos/pi-ai/utils/validation";
 import { Settings } from "@linxiraos/zeta/config/settings";
+import * as daemonClientModule from "@linxiraos/zeta/daemon/client";
+import type { DaemonClient, DaemonTunnel } from "@linxiraos/zeta/daemon/protocol";
 import { preloadPluginRoots } from "@linxiraos/zeta/discovery/helpers";
+import { encodeMessageFrame, MessageFramer } from "@linxiraos/zeta/jsonrpc/message-framing";
 import { rejectionOf, trackUnhandled } from "../helpers/rejection";
 import { createLspWritethrough, LspTool } from "@linxiraos/zeta/lsp";
 import * as lspClient from "@linxiraos/zeta/lsp/client";
 import * as lspConfig from "@linxiraos/zeta/lsp/config";
 import { configCache, getServersForFile, type LspConfig, loadConfig } from "@linxiraos/zeta/lsp/config";
 import { waitForDiagnostics } from "@linxiraos/zeta/lsp/diagnostics";
+import {
+	LSP_ACQUIRE_METHOD,
+	LSP_MODULE_KIND,
+	LSP_MODULE_VERSION,
+	LSP_UNRESERVE_METHOD,
+} from "@linxiraos/zeta/lsp/mux/protocol";
 import {
 	applyTextEditsToString,
 	applyWorkspaceEdit,
@@ -32,6 +41,7 @@ import {
 	type ServerConfig,
 	type SymbolInformation,
 	type TextDocumentEdit,
+	type TextEdit,
 	type WorkspaceEdit,
 } from "@linxiraos/zeta/lsp/types";
 import { type LspToolDetails } from "@linxiraos/zeta/tools/details/lsp";
@@ -304,6 +314,161 @@ function installHandshakeLsp(): FakeLspServer {
 			server.exit(0);
 		}
 	});
+}
+
+interface FakeSharedDaemonState {
+	killed: boolean;
+	closed: boolean;
+	initializeCount: number;
+	initializeAnswered: boolean;
+	attachCount: number;
+	openCount: number;
+	unreserveCount: number;
+	attachStarted: Promise<void>;
+	initializeStarted: Promise<void>;
+	holdAttach?: Promise<void>;
+	holdInitialize?: Promise<void>;
+}
+
+/**
+ * Stub daemon advertising the `lsp` module and one tunnel-backed server.
+ * Closing the tunnel before initialize is answered marks the shared server
+ * killed, matching the daemon's uninitialized-session teardown.
+ */
+function installFakeSharedDaemon(cwd: string): { state: FakeSharedDaemonState; received: RpcMessage[] } {
+	const received: RpcMessage[] = [];
+	const attachStarted = Promise.withResolvers<void>();
+	const initializeStarted = Promise.withResolvers<void>();
+	const state: FakeSharedDaemonState = {
+		killed: false,
+		closed: false,
+		initializeCount: 0,
+		initializeAnswered: false,
+		attachCount: 0,
+		openCount: 0,
+		unreserveCount: 0,
+		attachStarted: attachStarted.promise,
+		initializeStarted: initializeStarted.promise,
+	};
+	let onData: ((chunk: Uint8Array) => void) | undefined;
+	let onClose: ((reason: string | null) => void) | undefined;
+	let tunnelClosed = false;
+	const framer = new MessageFramer(Buffer.alloc(0));
+	const sendMessage = (message: RpcMessage): void => {
+		if (!tunnelClosed) onData?.(encodeMessageFrame(message));
+	};
+	const closeTunnel = (): void => {
+		if (tunnelClosed) return;
+		tunnelClosed = true;
+		state.closed = true;
+		onClose?.(null);
+	};
+	const handleClientMessage = async (message: RpcMessage): Promise<void> => {
+		received.push(message);
+		if (message.method === "initialize") {
+			state.initializeCount++;
+			initializeStarted.resolve();
+			const hold = state.holdInitialize;
+			if (hold) {
+				await hold;
+				if (tunnelClosed) return;
+			}
+			state.initializeAnswered = true;
+			sendMessage({ jsonrpc: "2.0", id: message.id, result: { capabilities: {} } });
+			return;
+		}
+		if (message.method === "shutdown" && message.id !== undefined) {
+			sendMessage({ jsonrpc: "2.0", id: message.id, result: null });
+			return;
+		}
+		if (message.method === "exit") {
+			closeTunnel();
+			return;
+		}
+		if (message.id !== undefined) {
+			const params = message.params as { value?: unknown } | undefined;
+			sendMessage({ jsonrpc: "2.0", id: message.id, result: { value: params?.value ?? null } });
+		}
+	};
+	const tunnel: DaemonTunnel = {
+		unit: { id: "fake-shared-unit", pids: [1234] } as unknown as DaemonTunnel["unit"],
+		send(data) {
+			if (tunnelClosed) return false;
+			framer.push(typeof data === "string" ? Buffer.from(data, "utf-8") : Buffer.from(data));
+			for (const text of framer.drain(() => {})) {
+				let message: RpcMessage;
+				try {
+					message = JSON.parse(text) as RpcMessage;
+				} catch {
+					continue;
+				}
+				void handleClientMessage(message);
+			}
+			return true;
+		},
+		drained: () => Promise.resolve(),
+		start(data, close) {
+			onData = data;
+			onClose = close;
+		},
+		close() {
+			if (tunnelClosed) return;
+			if (!state.initializeAnswered) state.killed = true;
+			closeTunnel();
+		},
+		ref() {},
+		unref() {},
+	};
+	const abortedError = (signal: AbortSignal): Error =>
+		signal.reason instanceof Error ? signal.reason : new DOMException("The operation was aborted.", "AbortError");
+	const daemon = {
+		welcome: {
+			v: 1,
+			daemon: { pid: 1, build: "test", startedAt: 0 },
+			caps: { [LSP_MODULE_KIND]: LSP_MODULE_VERSION },
+		},
+		async call(module: string, method: string) {
+			if (module === LSP_MODULE_KIND && method === LSP_ACQUIRE_METHOD) {
+				return { scope: { kind: "project", dir: cwd }, key: "fake-shared-server", token: "token" };
+			}
+			if (module === LSP_MODULE_KIND && method === LSP_UNRESERVE_METHOD) {
+				state.unreserveCount++;
+				return null;
+			}
+			throw new Error(`unexpected daemon call ${module}.${method}`);
+		},
+		async open() {
+			state.openCount++;
+			return { unit: tunnel.unit, lease: "lease-1", created: true };
+		},
+		async release() {},
+		async attach(_unit: unknown, _channel?: string, signal?: AbortSignal) {
+			state.attachCount++;
+			attachStarted.resolve();
+			const holdAttach = state.holdAttach;
+			if (holdAttach) {
+				if (signal) {
+					const gate = Promise.withResolvers<void>();
+					if (signal.aborted) gate.reject(abortedError(signal));
+					else {
+						const onAbort = (): void => gate.reject(abortedError(signal));
+						signal.addEventListener("abort", onAbort, { once: true });
+						void holdAttach.then(() => {
+							signal.removeEventListener("abort", onAbort);
+							gate.resolve();
+						});
+					}
+					await gate.promise;
+				} else {
+					await holdAttach;
+				}
+			}
+			if (signal?.aborted) throw abortedError(signal);
+			return tunnel;
+		},
+	} as unknown as DaemonClient;
+	vi.spyOn(daemonClientModule, "daemonClient").mockResolvedValue(daemon);
+	return { state, received };
 }
 
 /** Read `textDocument.uri` out of a document notification the fake server received. */
@@ -4338,6 +4503,128 @@ describe("lsp regressions", () => {
 		}
 	});
 
+	it("opens unopened files a rename edits before applying its ranges (#23553)", async () => {
+		const tempDir = TempDir.createSync("@zeta-lsp-rename-unopened-");
+		const apiPath = path.join(tempDir.path(), "api.py");
+		const consumerPath = path.join(tempDir.path(), "consumer.py");
+		const apiUri = fileToUri(apiPath);
+		const consumerUri = fileToUri(consumerPath);
+		const definition = "def record_task():\n    pass\n";
+		const consumer = "from api import record_task\nrecord_task()\n";
+		// The server's index of files the client never opened stays at this snapshot;
+		// workspace/didChangeWatchedFiles is batched and may not have arrived yet.
+		const indexed = new Map([
+			[apiUri, definition],
+			[consumerUri, consumer],
+		]);
+		const overlays = new Map<string, string>();
+		const renameRequests: string[] = [];
+		const occurrencesIn = (text: string) =>
+			text.split("\n").flatMap((lineText, line) => {
+				const ranges: Array<{
+					start: { line: number; character: number };
+					end: { line: number; character: number };
+				}> = [];
+				let character = lineText.indexOf("record_task");
+				while (character >= 0) {
+					ranges.push({ start: { line, character }, end: { line, character: character + "record_task".length } });
+					character = lineText.indexOf("record_task", character + "record_task".length);
+				}
+				return ranges;
+			});
+		const serverDocuments = () => Array.from(indexed, ([uri, text]) => [uri, overlays.get(uri) ?? text] as const);
+		let sawOpenedConsumer = false;
+		try {
+			await Bun.write(apiPath, definition);
+			await Bun.write(consumerPath, consumer);
+			const serverConfig: ServerConfig = {
+				command: "fake-pyls",
+				fileTypes: ["py"],
+				rootMarkers: [],
+				isLinter: true,
+			};
+			installFakeLsp((message, srv) => {
+				const params = message.params as
+					| {
+							textDocument?: { uri?: string; text?: string };
+							contentChanges?: Array<{ text?: string }>;
+							newName?: string;
+					  }
+					| undefined;
+				if (message.method === "initialize") {
+					srv.send({
+						jsonrpc: "2.0",
+						id: message.id,
+						result: { capabilities: { referencesProvider: true, renameProvider: true } },
+					});
+				} else if (message.method === "textDocument/didOpen" && params?.textDocument?.uri) {
+					overlays.set(params.textDocument.uri, params.textDocument.text ?? "");
+					if (params.textDocument.uri === consumerUri) sawOpenedConsumer = true;
+				} else if (message.method === "textDocument/didChange" && params?.textDocument?.uri) {
+					overlays.set(params.textDocument.uri, params.contentChanges?.[0]?.text ?? "");
+				} else if (message.method === "textDocument/references") {
+					srv.send({
+						jsonrpc: "2.0",
+						id: message.id,
+						result: serverDocuments().flatMap(([uri, text]) =>
+							occurrencesIn(text).map(range => ({ uri, range })),
+						),
+					});
+				} else if (message.method === "textDocument/rename") {
+					const newName = params?.newName ?? "";
+					renameRequests.push(newName);
+					const changes: Record<string, TextEdit[]> = {};
+					for (const [uri, text] of serverDocuments()) {
+						const edits: TextEdit[] = occurrencesIn(text).map(range => ({ range, newText: newName }));
+						if (edits.length > 0) changes[uri] = edits;
+					}
+					srv.send({ jsonrpc: "2.0", id: message.id, result: { changes } });
+				} else if (message.method === "shutdown") {
+					srv.send({ jsonrpc: "2.0", id: message.id, result: null });
+				} else if (message.method === "exit") {
+					srv.exit(0);
+				}
+			});
+			vi.spyOn(lspConfig, "loadConfig").mockReturnValue({
+				servers: { "fake-pyls": serverConfig },
+				idleTimeoutMs: undefined,
+			});
+
+			const tool = new LspTool(makeLspSession(tempDir.path()));
+			// Index the consumer through the declaration without opening the consumer.
+			const references = textResult(
+				await tool.execute("references", { action: "references", file: apiPath, line: 1, symbol: "record_task" }),
+			);
+			expect(references).toContain("consumer.py:2");
+			expect(overlays.has(consumerUri)).toBe(false);
+
+			// External edit outside OMP moves both consumer occurrences down four lines.
+			const shifted = `${"# note\n".repeat(4)}${consumer}`;
+			await Bun.write(consumerPath, shifted);
+
+			const renamed = textResult(
+				await tool.execute("rename", {
+					action: "rename",
+					file: apiPath,
+					line: 1,
+					symbol: "record_task",
+					new_name: "save_task",
+				}),
+			);
+			expect(renamed).toContain("Applied rename");
+			expect(sawOpenedConsumer).toBe(true);
+			expect(renameRequests.length).toBeGreaterThanOrEqual(2);
+			expect(await Bun.file(apiPath).text()).toBe("def save_task():\n    pass\n");
+			expect(await Bun.file(consumerPath).text()).toBe(
+				`${"# note\n".repeat(4)}from api import save_task\nsave_task()\n`,
+			);
+		} finally {
+			configCache.delete(tempDir.path());
+			await lspClient.shutdownAll();
+			tempDir.removeSync();
+		}
+	});
+
 	it("reconciles an open document from disk before a semantic query after an external edit", async () => {
 		const tempDir = TempDir.createSync("@zeta-lsp-external-edit-sync-");
 		const filePath = path.join(tempDir.path(), "target.py");
@@ -7658,6 +7945,106 @@ describe("lsp regressions", () => {
 				// queueing behind the wedged flush forever.
 				expect(killed).toBe(true);
 				expect(lspClient.getActiveClients().some(s => s.name === config.command)).toBe(false);
+			} finally {
+				await lspClient.shutdownAll();
+				tempDir.removeSync();
+			}
+		});
+	});
+
+	describe("shared LSP startup cancellation (#23558)", () => {
+		it("keeps a shared cold start alive when one caller aborts while initialize is pending", async () => {
+			const tempDir = TempDir.createSync("@zeta-lsp-shared-init-abort-");
+			const holdInitialize = Promise.withResolvers<void>();
+			const hold = lspClient.holdSharedLsp(true);
+			const fake = installFakeSharedDaemon(tempDir.path());
+			fake.state.holdInitialize = holdInitialize.promise;
+			try {
+				const config: ServerConfig = {
+					command: "fake-shared-init-abort",
+					fileTypes: ["ts"],
+					rootMarkers: [],
+				};
+				const controller = new AbortController();
+				const reason = new Error("caller canceled shared startup");
+				const first = lspClient.getOrCreateClient(config, tempDir.path(), undefined, controller.signal);
+				await fake.state.initializeStarted;
+				const second = lspClient.getOrCreateClient(config, tempDir.path());
+
+				controller.abort(reason);
+				await expect(first).rejects.toBe(reason);
+				expect(fake.state.killed).toBe(false);
+				expect(fake.state.closed).toBe(false);
+
+				holdInitialize.resolve();
+				const client = await second;
+				expect(fake.state.killed).toBe(false);
+				expect(fake.state.closed).toBe(false);
+				expect(fake.state.attachCount).toBe(1);
+				expect(fake.state.initializeCount).toBe(1);
+				await expect(lspClient.sendRequest(client, "fake/ping", { value: "still shared" })).resolves.toEqual({
+					value: "still shared",
+				});
+				await expect(lspClient.getOrCreateClient(config, tempDir.path())).resolves.toBe(client);
+			} finally {
+				holdInitialize.resolve();
+				hold.release();
+				await lspClient.shutdownAll();
+				tempDir.removeSync();
+			}
+		});
+
+		it("does not cancel a shared attach when a caller aborts before startup finishes", async () => {
+			const tempDir = TempDir.createSync("@zeta-lsp-shared-attach-abort-");
+			const holdAttach = Promise.withResolvers<void>();
+			const hold = lspClient.holdSharedLsp(true);
+			const fake = installFakeSharedDaemon(tempDir.path());
+			fake.state.holdAttach = holdAttach.promise;
+			try {
+				const config: ServerConfig = {
+					command: "fake-shared-attach-abort",
+					fileTypes: ["ts"],
+					rootMarkers: [],
+				};
+				const controller = new AbortController();
+				const first = lspClient.getOrCreateClient(config, tempDir.path(), undefined, controller.signal);
+				await fake.state.attachStarted;
+				const second = lspClient.getOrCreateClient(config, tempDir.path());
+
+				controller.abort();
+				await expect(first).rejects.toBeInstanceOf(Error);
+				holdAttach.resolve();
+				const client = await second;
+				expect(fake.state.killed).toBe(false);
+				expect(fake.state.attachCount).toBe(1);
+				expect(fake.state.openCount).toBe(1);
+				expect(fake.state.initializeCount).toBe(1);
+				await expect(lspClient.getOrCreateClient(config, tempDir.path())).resolves.toBe(client);
+			} finally {
+				holdAttach.resolve();
+				hold.release();
+				await lspClient.shutdownAll();
+				tempDir.removeSync();
+			}
+		});
+
+		it("still aborts and tears down a private cold start on caller cancel (#3962)", async () => {
+			const server = installFakeLsp(() => {});
+			const tempDir = TempDir.createSync("@zeta-lsp-private-start-abort-");
+			try {
+				const controller = new AbortController();
+				const reason = new Error("caller canceled private startup");
+				const config: ServerConfig = {
+					command: "fake-lsp-private-start-abort",
+					fileTypes: ["ts"],
+					rootMarkers: [],
+				};
+				const pending = lspClient.getOrCreateClient(config, tempDir.path(), undefined, controller.signal);
+				await server.waitFor(message => message.method === "initialize");
+				controller.abort(reason);
+				await expect(pending).rejects.toBe(reason);
+				expect(server.killed).toBe(true);
+				expect(lspClient.getActiveClients().some(client => client.name === config.command)).toBe(false);
 			} finally {
 				await lspClient.shutdownAll();
 				tempDir.removeSync();

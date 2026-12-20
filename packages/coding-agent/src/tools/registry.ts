@@ -93,6 +93,7 @@ import { MemoryReflectTool } from "./memory-reflect";
 import { MemoryRetainTool } from "./memory-retain";
 import { ModeTool } from "./mode";
 import { wrapToolWithMetaNotice } from "./output-meta";
+import { runWithSessionPluginScope, type SessionPluginScope } from "../extensibility/plugins/session-scope";
 import { ReadTool } from "./read";
 import { type PlanProposalHandler, specialToolCommands } from "./resolve";
 import { SecurityScanTool } from "./security-scan";
@@ -228,6 +229,8 @@ export interface ToolSession {
 	devPlugins?: () => DevPluginRuntime;
 	/** First-level Team persona this session instantiates (ADR-0094); absent for main/nested/ordinary sessions. */
 	teamPersona?: TeamPersonaBinding;
+	/** Live session-scoped plugin overrides for tools that manage or discover plugins. */
+	pluginScope?: SessionPluginScope;
 	consumePlanModeConsent?: () => boolean;
 	enterMode?: (...args: any[]) => any;
 	exitMode?: (...args: any[]) => any;
@@ -1053,6 +1056,38 @@ export interface CreateToolsOptions {
 }
 
 /**
+ * Bind a tool's execution to the session's live plugin scope. Tool calls run
+ * from scheduler callbacks long after session creation, so the creation-time
+ * AsyncLocalStorage scope is not active there; this restores it for plugin
+ * discovery, marketplace checks, and subagent scope inheritance.
+ */
+function withPluginScope(tool: Tool, scope: SessionPluginScope | undefined): Tool {
+	if (!scope) return tool;
+	const originalExecute = tool.execute.bind(tool);
+	const scopedExecute: Tool["execute"] = (toolCallId, params, signal, onUpdate, context) =>
+		runWithSessionPluginScope(scope, () => originalExecute(toolCallId, params, signal, onUpdate, context));
+	const boundMethods = new Map<PropertyKey, unknown>();
+	return new Proxy(tool, {
+		get(target, prop) {
+			if (prop === "execute") return scopedExecute;
+			const value = Reflect.get(target, prop, target);
+			if (typeof value !== "function") return value;
+			// Methods may rely on private class fields; bind them to the real target
+			// instead of the proxy receiver.
+			let bound = boundMethods.get(prop);
+			if (bound === undefined) {
+				bound = value.bind(target);
+				boundMethods.set(prop, bound);
+			}
+			return bound;
+		},
+		set(target, prop, value) {
+			return Reflect.set(target, prop, value, target);
+		},
+	}) as Tool;
+}
+
+/**
  * Create tools from BUILTIN_TOOLS registry.
  */
 export async function createTools(
@@ -1075,7 +1110,8 @@ export async function createTools(
 	const baseResults = await Promise.all(
 		baseEntries.map(async ([name, factory]) => {
 			const tool = await logger.time(`createTools:${name}`, factory as ToolFactory, session);
-			return tool ? wrapToolWithMetaNotice(tool) : null;
+			if (!tool) return null;
+			return withPluginScope(wrapToolWithMetaNotice(tool), session.pluginScope);
 		}),
 	);
 	let tools = baseResults.filter((r): r is Tool => r !== null);
@@ -1109,7 +1145,7 @@ export async function createTools(
 		// host-native, so they share the built-in provenance of the factory tools.
 		const planModeEnabled = session.getPlanModeState?.()?.enabled === true;
 		for (const special of specialToolCommands(session)) {
-			const wrapped = wrapToolWithMetaNotice(special);
+			const wrapped = withPluginScope(wrapToolWithMetaNotice(special), session.pluginScope);
 			toolRegistry.set(wrapped.name, wrapped);
 			builtInNames.add(wrapped.name);
 			if (toolCommandsEnabled || !specialToolApplies(wrapped.name, { tools, planModeEnabled })) continue;

@@ -26,6 +26,7 @@ import {
 	getOrCreateClient,
 	isRustAnalyzerClient,
 	type LspServerStatus,
+	openEditedDocuments,
 	reconcileFileFromDisk,
 	reconcileIdleChecker,
 	reconcileOpenFilesFromDisk,
@@ -1843,16 +1844,28 @@ export class LspTool implements AgentTool<typeof lspSchema, LspToolDetails, Them
 						};
 					}
 
-					const result = (await sendRequest(
+					const renameParams = {
+						textDocument: { uri },
+						position,
+						newName: new_name,
+					};
+					let result = (await sendRequest(
 						client,
 						"textDocument/rename",
-						{
-							textDocument: { uri },
-							position,
-							newName: new_name,
-						},
+						renameParams,
 						signal,
 					)) as WorkspaceEdit | null;
+					// A server may answer for files it indexed but the client never opened
+					// from stale index ranges; opening every edited file from disk and asking
+					// again makes each range target the text the edit will be applied to.
+					while (result && (await openEditedDocuments(client, result, signal))) {
+						result = (await sendRequest(
+							client,
+							"textDocument/rename",
+							renameParams,
+							signal,
+						)) as WorkspaceEdit | null;
+					}
 
 					if (!result) {
 						output = "Rename returned no edits";

@@ -471,6 +471,26 @@ describe("pickElectronTarget", () => {
 		await expect(pickElectronTarget(browser, { matcher: "PAGE_SECOND" })).resolves.toBe(second);
 	});
 
+	test("prefers an exact CDP page URL over a longer URL containing it", async () => {
+		const longer = fakePage({ id: "PAGE_10", url: "https://example.com/docs/10", title: "Ten" });
+		const exact = fakePage({ id: "PAGE_1", url: "https://example.com/docs/1", title: "One" });
+		const browser = {
+			targets: () => [fakeTarget("page", longer), fakeTarget("page", exact)],
+		} as unknown as Browser;
+
+		await expect(pickElectronTarget(browser, { matcher: "https://example.com/docs/1" })).resolves.toBe(exact);
+	});
+
+	test("prefers an exact CDP page title over a title substring", async () => {
+		const longer = fakePage({ id: "PAGE_10", url: "https://example.com/10", title: "Docs 10" });
+		const exact = fakePage({ id: "PAGE_1", url: "https://example.com/1", title: "Docs 1" });
+		const browser = {
+			targets: () => [fakeTarget("page", longer), fakeTarget("page", exact)],
+		} as unknown as Browser;
+
+		await expect(pickElectronTarget(browser, { matcher: "Docs 1" })).resolves.toBe(exact);
+	});
+
 	test("reports page ids with their URLs when a target id is missing", async () => {
 		const page = fakePage({ id: "PAGE_AVAILABLE", url: "https://example.com/", title: "Example" });
 		const browser = {
@@ -1343,6 +1363,73 @@ describe("pickElectronTarget relay path", () => {
 			}),
 		).toBe(blank);
 		expect(first.pageSpy).not.toHaveBeenCalled();
+	});
+
+	it("adopts an exact relay URL before a longer URL containing it", async () => {
+		relayEntries = [
+			{
+				id: "PAGE_10",
+				type: "page",
+				title: "Ten",
+				url: "https://example.com/docs/10",
+				active: "false",
+				discarded: "false",
+			},
+			{
+				id: "PAGE_1",
+				type: "page",
+				title: "One",
+				url: "https://example.com/docs/1",
+				active: "false",
+				discarded: "false",
+			},
+		];
+		const longerPage = makePage([() => {}], relayEntries[0]!.url).page;
+		const exactPage = makePage([() => {}], relayEntries[1]!.url).page;
+		const longer = makeTarget("PAGE_10", longerPage);
+		const exact = makeTarget("PAGE_1", exactPage);
+		const browser = makeBrowser([longer.target, exact.target]);
+
+		await expect(
+			pickElectronTarget(browser, {
+				relayJson,
+				matcher: "https://example.com/docs/1",
+			}),
+		).resolves.toBe(exactPage);
+		expect(longer.pageSpy).not.toHaveBeenCalled();
+	});
+
+	it("adopts an exact relay title before a title substring", async () => {
+		relayEntries = [
+			{
+				id: "PAGE_10",
+				type: "page",
+				title: "Docs 10",
+				url: "https://example.com/a",
+				active: "false",
+				discarded: "false",
+			},
+			{
+				id: "PAGE_1",
+				type: "page",
+				title: "Docs 1",
+				url: "https://example.com/b",
+				active: "false",
+				discarded: "false",
+			},
+		];
+		const longerPage = makePage([() => {}], relayEntries[0]!.url).page;
+		const exactPage = makePage([() => {}], relayEntries[1]!.url).page;
+		const longer = makeTarget("PAGE_10", longerPage);
+		const exact = makeTarget("PAGE_1", exactPage);
+
+		await expect(
+			pickElectronTarget(makeBrowser([longer.target, exact.target]), {
+				relayJson,
+				matcher: "Docs 1",
+			}),
+		).resolves.toBe(exactPage);
+		expect(longer.pageSpy).not.toHaveBeenCalled();
 	});
 
 	it("does not adopt another relay tab when an exact id names a discarded tab", async () => {

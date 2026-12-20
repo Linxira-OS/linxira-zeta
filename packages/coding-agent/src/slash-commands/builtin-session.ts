@@ -14,6 +14,8 @@ import {
 import { jobDisplayLabel } from "../async/job-label";
 import { formatTokenCount, refreshStatusLine } from "./builtin-modes";
 import { buildContextReportText } from "./helpers/context-report";
+import { buildSessionTrajectory } from "../session/trajectory";
+import type { SessionEntry } from "../session/session-entries";
 import { formatCoarseDuration } from "../modes/view-model/chrome/format";
 import { shortenEmbeddedPaths } from "../utils/render-utils";
 import { truncateToWidth } from "../utils/text-width";
@@ -47,6 +49,46 @@ import { StatsNotice } from "../ui/overlays/panels/stats-notice";
 
 const SESSION_INPUT_HINT = "[info|delete|pin [account]]";
 const SESSION_USAGE = `Usage: /session ${SESSION_INPUT_HINT}`;
+
+function trajectoryDurationText(ms: number | undefined): string {
+	if (ms === undefined || !Number.isFinite(ms) || ms < 0) return "";
+	if (ms < 1000) return `${Math.round(ms)}ms`;
+	if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+	const seconds = Math.round(ms / 1000);
+	return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
+}
+
+function buildTrajectoryReportText(entries: readonly SessionEntry[]): string {
+	const data = buildSessionTrajectory(entries);
+	const span = trajectoryDurationText(data.durationMs);
+	const lines = [
+		`Trajectory: ${data.turns.length} ${data.turns.length === 1 ? "turn" : "turns"} · ${data.usage.total} tokens${span ? ` · ${span}` : ""}`,
+	];
+	if (data.turns.length === 0) {
+		lines.push("No trajectory recorded yet.");
+		return lines.join("\n");
+	}
+	for (const [index, turn] of data.turns.entries()) {
+		const duration = trajectoryDurationText(turn.durationMs);
+		lines.push(
+			`#${index + 1} ${sanitizeText(turn.promptPreview || "(no prompt)")} · ${turn.status} · ${turn.steps.length} ${turn.steps.length === 1 ? "step" : "steps"}${duration ? ` · ${duration}` : ""} · ${turn.usage.total} tokens`,
+		);
+		for (const [stepIndex, step] of turn.steps.entries()) {
+			const timing = [
+				step.durationMs !== undefined ? trajectoryDurationText(step.durationMs) : undefined,
+				step.totalTokens !== undefined ? `${step.totalTokens} tokens` : undefined,
+				step.model,
+				step.status !== "ok" ? step.status : undefined,
+			]
+				.filter(Boolean)
+				.join(" · ");
+			const kind = step.kind === "tool" ? (step.toolName ?? "tool") : step.kind;
+			lines.push(`  ${stepIndex + 1}. ${kind}${timing ? ` · ${timing}` : ""}`);
+			if (step.preview) lines.push(`     ${sanitizeText(step.preview)}`);
+		}
+	}
+	return lines.join("\n");
+}
 
 async function handleUsageResetCommand(
 	arg: string,
@@ -590,6 +632,20 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		},
 		handleTui: (_command, runtime) => {
 			runtime.ctx.handleContextCommand();
+			clearSubmittedText(runtime);
+		},
+	},
+	{
+		name: "trajectory",
+		icon: "stats",
+		description: () => M.cmdTrajectory,
+		acpDescription: () => M.cmdTrajectoryAcp,
+		handle: async (_command, runtime) => {
+			await runtime.output(buildTrajectoryReportText(runtime.sessionManager.getBranch()));
+			return commandConsumed();
+		},
+		handleTui: (_command, runtime) => {
+			runtime.ctx.handleTrajectoryCommand();
 			clearSubmittedText(runtime);
 		},
 	},

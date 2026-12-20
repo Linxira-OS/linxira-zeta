@@ -1,8 +1,8 @@
 # 0025. Analysis MCP is recognized, never auto-installed; one capability mounts
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-11
-- **Deciders:** Zeta product owner (pending)
+- **Deciders:** Zeta product owner; owner accepted implemented behavior 2026-12-20
 - **Links:** [External sources and tool exposure §8](../external-sources-and-tool-exposure.md#8-mcp-与内置重复), [MCP configuration](../../docs/mcp-config.md), [MCP runtime lifecycle](../../docs/mcp-runtime-lifecycle.md), [CodeGraph roadmap](../roadmap.md)
 
 ## Context

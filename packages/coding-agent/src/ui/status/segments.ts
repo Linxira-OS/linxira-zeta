@@ -519,10 +519,13 @@ function costSeg(input: SegInput): SegView | null {
 
 function contextSeg(input: SegInput): SegView {
 	const { facts } = input;
-	const { percent, window, tokens } = facts.context;
+	const { percent, window, tokens, compactions } = facts.context;
 	const level = contextLevel(percent ?? 0, window);
 	const color = contextColor(level);
-	const text = percent === null && window > 0 ? formatNumber(window) : formatContextUsage(percent, window, tokens);
+	const text =
+		percent === null && window > 0
+			? formatNumber(window) + compactionMark(facts.context)
+			: formatContextUsage(percent, window, tokens, compactions);
 	const spans: TspSpan[] = [span(text, color)];
 	const pieces: LookPiece[] = [{ icon: "context" }, { t: text, s: color }];
 	if (facts.autoCompact) {
@@ -753,7 +756,9 @@ export function segmentView(
 				{ icon: "context", s: "statusLineContext" },
 				{ t: text, s: "statusLineContext" },
 			];
-			const mark = compactionMark(facts.context);
+			const percentageShown =
+				settings.leftSegments.includes("context_pct") || settings.rightSegments.includes("context_pct");
+			const mark = percentageShown ? "" : compactionMark(facts.context);
 			if (mark) {
 				spans.push(span(mark, "dim"));
 				pieces.push({ t: mark, s: "dim" });

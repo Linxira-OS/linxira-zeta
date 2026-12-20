@@ -759,6 +759,34 @@ interface CoreCommandInputMap extends EvaluationWorkspaceCommandInputMap {
 		readonly scope?: "user" | "project";
 	};
 	/**
+	 * Install one plugin package through the same PluginManager /
+	 * MarketplaceManager the CLI uses: an npm/git spec, a local plugin
+	 * directory (linked), or a marketplace `name@marketplace` id. `scope`
+	 * project is only valid for marketplace installs; npm/git/link always land
+	 * in the user plugin root.
+	 */
+	"plugins.install": {
+		readonly source: string;
+		readonly scope?: "user" | "project";
+	};
+	/**
+	 * Uninstall one installed plugin (marketplace `name@marketplace` or package
+	 * name). `scope` disambiguates a marketplace plugin installed in both
+	 * scopes; `skills.get` reflects the removal immediately.
+	 */
+	"plugins.uninstall": {
+		readonly name: string;
+		readonly scope?: "user" | "project";
+	};
+	/**
+	 * Upgrade one installed plugin from its recorded source: marketplace
+	 * catalog reinstall, or npm/git re-resolution through `PluginManager`.
+	 */
+	"plugins.upgrade": {
+		readonly name: string;
+		readonly scope?: "user" | "project";
+	};
+	/**
 	 * Execute one tool a live plugin session exposed. The tool must be active in
 	 * the named session and registered by the addressed plugin; the call runs
 	 * through the session's tool wrapper so approval and `tool_call` handlers
@@ -963,6 +991,9 @@ interface CoreCommandResultMap extends EvaluationWorkspaceCommandResultMap {
 	"workspace.file.writeText": import("./files.js").WorkspaceFileSaveResult;
 	"workspace.directory.create": WorkspaceFileMutationResult;
 	"plugins.setEnabled": ConfigWriteResult;
+	"plugins.install": ConfigWriteResult;
+	"plugins.uninstall": ConfigWriteResult;
+	"plugins.upgrade": ConfigWriteResult;
 	"plugins.callTool": PluginCallToolResult;
 	"skills.setEnabled": ConfigWriteResult;
 	"skills.reveal": ConfigWriteResult;

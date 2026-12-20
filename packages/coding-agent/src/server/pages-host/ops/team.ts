@@ -15,6 +15,7 @@ import { TeamGraphVersionCache } from "./team-graph-cache.js";
 import { workspaceIdFor } from "./workspace-id.js";
 import {
 	LIFETIMES,
+	TEAM_GRAPH_ROOM_EVENT_CAP,
 	TEAM_STATUS,
 	projectTeamGraph,
 	workspaceNamesForCwds,
@@ -185,7 +186,10 @@ async function snapshotCwd(rooms: TeamRoomSnapshot): Promise<string | undefined>
 const graphCache = new TeamGraphVersionCache<TeamGraphReadModel>();
 
 async function buildTeamGraph(record: Readonly<Record<string, unknown>>, version: string): Promise<TeamGraphReadModel> {
-	const [mains, snapshots] = await Promise.all([readMains(), Promise.resolve(listTeamSnapshots({ limit: 100 }))]);
+	const [mains, snapshots] = await Promise.all([
+		readMains(),
+		Promise.resolve(listTeamSnapshots({ limit: TEAM_GRAPH_ROOM_EVENT_CAP })),
+	]);
 	const registry = AgentRegistry.global();
 	const vibe = VibeSessionRegistry.global();
 	const teams = await Promise.all(

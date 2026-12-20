@@ -2335,6 +2335,69 @@ describe("AgentSession retry delay cap", () => {
 		expect(last.content).toContainEqual({ type: "text", text: "recovered after stream read retry" });
 	});
 
+	it("auto-retries upstream_http2_stream_error relay failures instead of stopping the conversation", async () => {
+		const model = getBundledModel("openai", "gpt-5");
+		if (!model) {
+			throw new Error("Expected bundled OpenAI test model to exist");
+		}
+		authStorage.keys.setRuntime("openai", "openai-test-key");
+
+		const mock = createMockModel({
+			responses: [
+				{ throw: "upstream_http2_stream_error: Upstream HTTP/2 stream failed" },
+				{ content: ["recovered after upstream HTTP/2 stream retry"], stopReason: "stop" },
+			],
+		});
+		const agent = new Agent({
+			getApiKey: requestedModel => `${requestedModel.provider}-test-key`,
+			initialState: {
+				model,
+				systemPrompt: ["Test"],
+				tools: [],
+				messages: [],
+			},
+			streamFn: (requestedModel, context, options) => mock.stream(requestedModel, context, options),
+		});
+
+		const settings = Settings.isolated({
+			"compaction.enabled": false,
+			"retry.baseDelayMs": 5,
+			"retry.maxDelayMs": 5_000,
+			"retry.maxRetries": 1,
+			"retry.modelFallback": false,
+		});
+		settings.setModelRole("default", `${model.provider}/${model.id}`);
+
+		session = new AgentSession({
+			agent,
+			sessionManager: SessionManager.inMemory(),
+			settings,
+			modelRegistry,
+		});
+
+		mockSchedulerWaitWithClock();
+		const retryStartEvents: AutoRetryStartEvent[] = [];
+		const retryEndEvents: AutoRetryEndEvent[] = [];
+		session.subscribe(event => {
+			if (event.type === "auto_retry_start") retryStartEvents.push(event);
+			if (event.type === "auto_retry_end") retryEndEvents.push(event);
+		});
+
+		await session.prompt("Trigger upstream HTTP/2 stream retry");
+		await session.waitForIdle();
+
+		expect(mock.calls).toHaveLength(2);
+		expect(retryStartEvents).toHaveLength(1);
+		expect(retryEndEvents).toHaveLength(1);
+		expect(retryEndEvents[0]).toMatchObject({ success: true });
+		const last = lastAssistant(session);
+		expect(last.stopReason).toBe("stop");
+		expect(last.content).toContainEqual({
+			type: "text",
+			text: "recovered after upstream HTTP/2 stream retry",
+		});
+	});
+
 	it("auto-retries Unable to connect transport failures instead of stopping the conversation", async () => {
 		const model = getBundledModel("openai", "gpt-5");
 		if (!model) {
@@ -4789,6 +4852,108 @@ describe("AgentSession retry delay cap", () => {
 			errorMessage: "OpenAI responses stream closed before a terminal response event was received",
 			prompt: "Trigger Copilot Grok Responses incomplete stream",
 		});
+	});
+
+	it("retries a reasoning stream truncation once on the same model before falling back", async () => {
+		const primary = getBundledModel("openai-codex", "gpt-6-astra");
+		const fallback = getBundledModel("anthropic", "claude-sonnet-4-5");
+		if (!primary || !fallback) {
+			throw new Error("Expected bundled Codex primary and Anthropic fallback test models to exist");
+		}
+		const primarySelector = `${primary.provider}/${primary.id}`;
+		const fallbackSelector = `${fallback.provider}/${fallback.id}`;
+		authStorage.keys.setRuntime(primary.provider, `${primary.provider}-test-key`);
+		const requestedModels: string[] = [];
+		const truncation =
+			"Codex error event: upstream stream ended before a completion event; this turn may be incomplete (code=upstream_stream_truncated)";
+		const agent = new Agent({
+			getApiKey: requestedModel => `${requestedModel.provider}-test-key`,
+			initialState: {
+				model: primary,
+				systemPrompt: ["Test"],
+				tools: [],
+				messages: [],
+			},
+			streamFn: requestedModel => {
+				const selector = `${requestedModel.provider}/${requestedModel.id}`;
+				requestedModels.push(selector);
+				const stream = new AssistantMessageEventStream();
+				queueMicrotask(() => {
+					const usage: AssistantMessage["usage"] = {
+						input: 0,
+						output: 0,
+						cacheRead: 0,
+						cacheWrite: 0,
+						totalTokens: 0,
+						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+					};
+					if (selector === primarySelector) {
+						const thinking: ThinkingContent = { type: "thinking", thinking: "" };
+						const message: AssistantMessage = {
+							role: "assistant",
+							content: [thinking],
+							api: requestedModel.api,
+							provider: requestedModel.provider,
+							model: requestedModel.id,
+							usage,
+							stopReason: "error",
+							errorMessage: truncation,
+							errorId: AIError.create(AIError.Flag.Transient),
+							timestamp: Date.now(),
+						};
+						const delta = `reasoning attempt ${requestedModels.length}`;
+						stream.push({ type: "start", partial: message });
+						stream.push({ type: "thinking_start", contentIndex: 0, partial: message });
+						thinking.thinking = delta;
+						stream.push({ type: "thinking_delta", contentIndex: 0, delta, partial: message });
+						stream.push({ type: "thinking_end", contentIndex: 0, content: thinking.thinking, partial: message });
+						stream.push({ type: "error", reason: "error", error: message });
+						return;
+					}
+					const text: TextContent = { type: "text", text: "recovered on fallback" };
+					const message: AssistantMessage = {
+						role: "assistant",
+						content: [text],
+						api: requestedModel.api,
+						provider: requestedModel.provider,
+						model: requestedModel.id,
+						usage,
+						stopReason: "stop",
+						timestamp: Date.now(),
+					};
+					stream.push({ type: "start", partial: message });
+					stream.push({ type: "text_start", contentIndex: 0, partial: message });
+					stream.push({ type: "text_delta", contentIndex: 0, delta: text.text, partial: message });
+					stream.push({ type: "text_end", contentIndex: 0, content: text.text, partial: message });
+					stream.push({ type: "done", reason: "stop", message });
+				});
+				return stream;
+			},
+		});
+
+		const settings = Settings.isolated({
+			"compaction.enabled": false,
+			"retry.baseDelayMs": 5,
+			"retry.maxRetries": 10,
+			"retry.fallbackChains": { [primarySelector]: [fallbackSelector] },
+		});
+		settings.setModelRole("default", primarySelector);
+
+		session = new AgentSession({
+			agent,
+			sessionManager: SessionManager.inMemory(),
+			settings,
+			modelRegistry,
+		});
+
+		mockSchedulerWaitWithClock();
+		await session.prompt("Trigger truncated reasoning stream");
+		await session.waitForIdle();
+
+		expect(requestedModels).toEqual([primarySelector, primarySelector, fallbackSelector]);
+		const last = lastAssistant(session);
+		expect(last.stopReason).toBe("stop");
+		expect(last.content).toContainEqual({ type: "text", text: "recovered on fallback" });
 	});
 
 	it("defaults 502 auto-retry to ten capped backoff attempts", async () => {

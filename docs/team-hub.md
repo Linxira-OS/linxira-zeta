@@ -11,6 +11,11 @@ it is not Work Studio. The retired Work Studio `#!team` route is kept at the
 end of this page as historical contract; it is not built, packaged, or shipped
 ([ADR-0100](../document/adr/0100-terminal-product-line-work-studio-retirement.md)).
 
+`/team home` and `/team hub` are TUI views, not the HTML Team page. To open the
+hosted HTML page, start `zetacode serve`, then run `/pages team` in `zetacode`
+or `zetacode pages open team`; the Team page defaults to **Lanes**, and
+selecting **Hex** shows the read-only honeycomb view.
+
 The Hub shows the active `team`, `mains`, and, when 3–5 eligible Team-mode mains exist, `leader` rooms. A worker post in `team`
 defaults to the room main; the main's own post does not fan out. A `mains` post
 defaults to all main peers. An external IM binding defaults to the bound main;
@@ -78,8 +83,15 @@ instructions, not executed verification.
 
 `team.graph.get` returns a `version` token over room sequences and registry
 facts. A poll may echo it as `sinceVersion`; the Host then answers with an
-`unchanged` stub instead of rebuilding or resending the graph. The TUI and the
-headless projection read the same graph.
+`unchanged` stub instead of rebuilding or resending the graph. The TUI, the
+headless projection, and the browser Team page read the same graph. The browser
+Team page (`/pages/team/`, `/home`) keeps **Lanes** as the default layout and
+adds a read-only **Hex** view: deterministic honeycomb/blueprint nodes for
+agents and rooms, bounded message-flow arcs from explicit event `targets` (or
+mentions when no target is present), focusable/selectable nodes, keyboard list
+fallback, and bounded handling of truncated or malformed projections. It never
+exposes message bodies on arcs, offers no mutate/control actions, and caps
+events/arcs/nodes so a large Team cannot stall the page (ADR-0175).
 
 ## Team personas and scoped plugin packs (ADR-0094)
 

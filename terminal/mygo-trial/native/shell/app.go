@@ -65,6 +65,8 @@ type App struct {
 
 	// Main-thread owned block state, created lazily during view building.
 	termBlocks            map[string]*term.Block
+	termSizes             map[string]termSize
+	termRPCs              map[string]*wavesrv.RPC
 	tspHosts              map[string]*tsp.Host
 	tspSnaps              map[string]*ui.Signal[tsp.HostSnapshot]
 	blockTitles           map[string]*ui.Signal[string]
@@ -134,6 +136,8 @@ func NewApp(client *wavesrv.Client) *App {
 		Error:                ui.NewSignal(""),
 		Status:               ui.NewSignal("Connecting to wavesrv…"),
 		termBlocks:           make(map[string]*term.Block),
+		termSizes:            make(map[string]termSize),
+		termRPCs:             make(map[string]*wavesrv.RPC),
 		tspHosts:             make(map[string]*tsp.Host),
 		tspSnaps:             make(map[string]*ui.Signal[tsp.HostSnapshot]),
 		blockTitles:          make(map[string]*ui.Signal[string]),

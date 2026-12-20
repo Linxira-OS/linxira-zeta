@@ -920,6 +920,18 @@ describe("OutputSink head-retain mode", () => {
 		expect(dumped.elidedBytes).toBeUndefined();
 	});
 
+	test("keeps output order when a multi-byte character overflows the head window", async () => {
+		const sink = new OutputSink({ spillThreshold: 50, headBytes: 2 });
+		sink.push("a");
+		// The head has one byte left; the three-byte character goes to the tail
+		// and must close the head so the next chunk cannot jump ahead of it.
+		sink.push("中");
+		sink.push("qxyz");
+
+		const dumped = await sink.dump();
+		expect(dumped.output).toBe("a中qxyz");
+	});
+
 	test("replace + push appends to tail and emits no elision marker", async () => {
 		// Simulates the bash-minimizer flow: large raw stream is replaced with a
 		// short minimized text, then an artifact-link line is pushed. The push

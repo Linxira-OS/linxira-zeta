@@ -223,6 +223,10 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		label: "自动恢复",
 		description: "自动恢复当前目录中的最近会话",
 	},
+	"resume.recentCount": {
+		label: "恢复页近期会话数",
+		description: "全项目恢复页中每个项目默认展开的近期会话数量；默认 3。",
+	},
 	"backend.enabled": {
 		label: "启用后端模式",
 		description:

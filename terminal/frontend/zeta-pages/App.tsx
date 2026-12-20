@@ -4,7 +4,7 @@
  * Routes: `/` and `/home` open Team Home (the chat-app view); `/team` opens the
  * active Team graph; `/rooms` opens local rooms; `/im` opens the IM chat page;
  * `/models` opens the read-only model-control page; `/board` opens the user
- * project board. The same route is recognized
+ * project board; `/plugins` opens the plugin management page. The same route is recognized
  * under the `/zeta-pages` mount and the ADR-0101 `/pages` alias.
  * A `#zeta-pair=` fragment is consumed by `main.tsx` before this mounts.
  */
@@ -14,10 +14,12 @@ import { hostErrorMessage } from "./hostError";
 import { pickLocale, useI18n } from "./i18n";
 import { BoardPage } from "./BoardPage";
 import { ModelsPage } from "./ModelsPage";
+import { PluginsPage } from "./PluginsPage";
 import { pagePathFor, pageRouteFromPath, type PageRoute } from "./pageRoutes";
 import { RoomsPage } from "./RoomsPage";
 import { ImPage } from "./ImPage";
 import { TeamPage } from "./TeamPage";
+import { teamDemoRequested } from "./teamDemo";
 import { TeamHomePage } from "./TeamHomePage";
 import { installStepUpPrompt, PagesHttpError, type PagesWebClient } from "./client";
 import "./styles/tokens.css";
@@ -137,7 +139,15 @@ export function App({ client, pairCode }: { client: PagesWebClient; pairCode: st
 		pending?.resolve(code);
 	};
 
+	const teamDemoActive =
+		route === "team" && typeof window !== "undefined" && teamDemoRequested(window.location.search);
+
 	const body = useMemo(() => {
+		// The sample Team graph is fully local: keep it viewable when no Host is
+		// paired/running (bootstrap still runs in the background for real mode).
+		if (teamDemoActive) {
+			return <TeamPage key="team-demo" client={client} />;
+		}
 		if (phase === "connecting") {
 			return <div className="zp-center muted">{t("teamPages.loading")}</div>;
 		}
@@ -188,11 +198,12 @@ export function App({ client, pairCode }: { client: PagesWebClient; pairCode: st
 		}
 		if (route === "home") return <TeamHomePage client={client} />;
 		if (route === "models") return <ModelsPage />;
+		if (route === "plugins") return <PluginsPage client={client} />;
 		if (route === "board") return <BoardPage />;
 		if (route === "rooms") return <RoomsPage client={client} />;
 		if (route === "im") return <ImPage key="im" />;
 		return <TeamPage key="team" client={client} />;
-	}, [client, error, pairBusy, pairDraft, phase, route, t]);
+	}, [client, error, pairBusy, pairDraft, phase, route, t, teamDemoActive]);
 
 	return (
 		<div className="zeta-pages-root">
@@ -246,6 +257,14 @@ export function App({ client, pairCode }: { client: PagesWebClient; pairCode: st
 						onClick={() => navigate("models")}
 					>
 						{pickLocale("模型", "Models")}
+					</button>
+					<button
+						type="button"
+						className={route === "plugins" ? "active" : undefined}
+						aria-current={route === "plugins" ? "page" : undefined}
+						onClick={() => navigate("plugins")}
+					>
+						{t("plugins.nav")}
 					</button>
 				</nav>
 				<span className="zp-spacer" />

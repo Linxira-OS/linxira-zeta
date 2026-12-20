@@ -1450,7 +1450,10 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			session: this.session,
 			toolCallId: options.toolCallId,
 			signal: options.signal,
-			context: options.context,
+			// A tool command runs inside this bash job: `parentToolCallId` names the
+			// call whose job it must not wait on (a command `wait` invoked from inside
+			// its own background job).
+			context: options.context && { ...options.context, parentToolCallId: options.toolCallId },
 			onDispatch: (dispatch, index) => {
 				recorder.finish(dispatch, index);
 				onChange?.();
@@ -2116,6 +2119,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 					trace: () => liveTrace ?? latestProgressDetails?.trace,
 				},
 				intent: options.intent,
+				toolCallId: options.toolCallId,
 				widgetInputs: {
 					sources: () => [outputTap, ...pipeSources.list()],
 					brief: () => ({

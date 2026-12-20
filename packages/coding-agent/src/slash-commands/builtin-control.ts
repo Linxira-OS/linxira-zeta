@@ -5,7 +5,7 @@ import type { AgentSession } from "../session/agent-session";
 import type { AgentSessionHandle } from "../session/agent-session-handle";
 import { clearApprovalGrants } from "../tools/approval-cache";
 import { clearSubmittedText } from "./helpers/draft";
-import { shutdownHandlerTui } from "./helpers/shutdown";
+import { quitHandlerTui } from "./helpers/shutdown";
 import { commandConsumed, usage } from "./helpers/parse";
 import type { SlashCommandSpec } from "./types";
 import { agentPauseGate } from "@linxiraos/pi-agent-core";
@@ -186,7 +186,7 @@ export const BUILTIN_CONTROL_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		name: "quit",
 		aliases: ["q"],
 		icon: "power",
-		description: "Quit the application",
-		handleTui: shutdownHandlerTui,
+		description: () => M.cmdQuit,
+		handleTui: quitHandlerTui,
 	},
 ];

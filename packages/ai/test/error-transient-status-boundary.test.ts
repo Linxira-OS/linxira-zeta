@@ -43,4 +43,15 @@ describe("transient status classification", () => {
 			expect(AIError.is(id, AIError.Flag.Transient)).toBe(false);
 		}
 	});
+
+	it("keeps upstream stream-cut codes on a terminal 4xx non-retryable", () => {
+		for (const message of [
+			"upstream_http2_stream_error: Upstream HTTP/2 stream failed",
+			"Codex error event: upstream stream ended before a completion event (code=upstream_stream_truncated)",
+		]) {
+			const id = AIError.classifyMessage({ errorStatus: 400, errorMessage: message });
+			expect(AIError.is(id, AIError.Flag.Transient)).toBe(false);
+			expect(AIError.retriable(id)).toBe(false);
+		}
+	});
 });

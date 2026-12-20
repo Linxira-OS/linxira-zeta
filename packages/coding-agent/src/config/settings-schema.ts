@@ -338,6 +338,25 @@ export const SETTINGS_SCHEMA = {
 		},
 	},
 
+	"resume.recentCount": {
+		type: "number",
+		default: 3,
+		ui: {
+			tab: "interaction",
+			group: "Startup & Updates",
+			label: "Resume Recent Sessions",
+			description:
+				"Number of recent sessions shown per project in the all-projects resume page before expanding; default 3.",
+			options: [
+				{ value: "1", label: "1" },
+				{ value: "2", label: "2" },
+				{ value: "3", label: "3", description: "Default." },
+				{ value: "5", label: "5" },
+				{ value: "10", label: "10" },
+			],
+		},
+	},
+
 	// Registry entry lives in `autostart/settings.ts`; this schema twin keeps
 	// it in the web/desktop settings panel (`getPathsForTab`). The value is
 	// read from the global user config only — a project layer cannot start a

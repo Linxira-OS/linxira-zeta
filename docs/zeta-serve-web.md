@@ -27,10 +27,30 @@ The scoped external page bundle is served from `ZETA_PAGES_DIR` (or the packaged
 | `/pages/im/`, `/im` | IM runtime |
 | `/pages/models/`, `/models` | Read-only model control (providers, roles, fallbacks, typed models, Blueprint) |
 | `/pages/board/`, `/board` | User project board (`.zeta/board/`, drag/drop, keyboard moves, project root selector) |
+| `/pages/plugins/`, `/plugins` | Full plugin management (installed npm/git/link/marketplace plugins: list, enable/disable, install, update, uninstall) |
+
+Open a page from the terminal after starting `zetacode serve`:
+
+- for local page development, run `bun run dev:isolated:demo` (or
+  `bun run dev:isolated:serve` + `bun run dev:isolated:pages`) to use the
+  isolated checkout profile and Vite dev server without touching an installed
+  Zeta; see [Development Isolation](dev-isolation.md);
+- interactive TUI: `/pages <home|team|rooms|im|models|board|plugins>`; bare `/pages`
+  opens `home`;
+- CLI: `zetacode pages open <home|team|rooms|im|models|board|plugins>` (`--print` prints
+  the URL instead of opening a browser);
+- or open `http://127.0.0.1:43141/pages/team/` (short entry `/team`) directly
+  in a paired browser.
+
+Both commands discover the registered local `zetacode serve` and report an
+actionable error when no serve is running. `/team home` and `/team hub` are TUI
+workspace/Hub views in `zetacode`, not the HTML Team page. The Team page
+defaults to the **Lanes** layout; select **Hex** for the read-only honeycomb
+view.
 
 `/zeta-pages/*` remains the mounted alias the page bundle uses for in-app
 navigation. `GET /api/server/identity` advertises the ADR-0101 URLs as
-`pages: {home, team, rooms, im, board}` **only when the bundle actually resolves**
+`pages: {home, team, rooms, im, models, board, plugins}` **only when the bundle actually resolves**
 (`resolvePagesDir()` finds `index.html`); without a build the `pages` field is
 omitted so clients are not sent to a placeholder. `/api/board*` backs the board
 page, and `/api/models/control` backs the model page and never returns
@@ -46,7 +66,7 @@ there is no Next/Electron child process.
 
 - `/` serves Team Home when the bundle is present. `/zeta-pages/*` is the
   mounted bundle path; `/pages/*` and the short `/home`, `/team`, `/rooms`,
-  `/im`, `/models`, `/board` entries are stable aliases.
+  `/im`, `/models`, `/board`, `/plugins` entries are stable aliases.
   Hashed assets are cached immutably; `index.html` is never cached; a missing
   asset is a 404, not an HTML fallback.
 - without a build, page routes answer a small placeholder naming the terminal,
@@ -130,7 +150,11 @@ Mouse actions and configured selection/confirm/cancel keys share the same pages;
 Back, close and expiry clear temporary QR, secret and recovery-code content.
 Only `zetacode` (and an attached client) may auto-start a missing host; standalone
 `zeta` or `zetacode --standalone` shows the missing-serve error and never binds
-host/IM ports (ADR-0139). `/2fa status` and `zetacode 2fa status` retain
+host/IM ports (ADR-0139). When the standalone `zeta` launcher opens an existing
+session file whose ownership lease is held, it probes running same-version hosts
+on `GET /api/sessions/live` and attaches when exactly one owns that session
+(matched by conversation id, segment id, or normalized file path); ambiguity or a
+held lease without a live owner fails closed instead of writing/forking. `/2fa status` and `zetacode 2fa status` retain
 secret-free status output read from local state; the CLI also accepts `--json`.
 Neither claims a remote device's in-memory verification grant. See [IM runtime
 and TUI settings](./im-runtime-ui.md) for navigation and validation limits.
@@ -145,11 +169,20 @@ conversation and composer in the centre, and live agent status plus selected
 facts on the right. It reads the same `team.graph.get` projection as the Team
 graph and keeps identity colours aligned with the TUI Team Hub.
 
-Target design for the later blueprint view (not yet implemented): a clean
-white/gray honeycomb base with a hexagon blueprint grid, an infinite draggable
-canvas of blueprint/honeycomb nodes, curved message-flow connectors with subtle
-blue particle animation, and management of multiple sessions/groups beyond one
-repository Team.
+The Team page defaults to the **Lanes** layout and offers a read-only **Hex**
+view over the same graph: a deterministic honeycomb/blueprint canvas of agents
+and rooms, curved message-flow arcs derived from bounded sanitized room-event
+targets, focusable/selectable nodes, and a bounded list fallback for truncated
+or malformed graphs. It has no mutation or control actions; zoom is bounded
+(`0.6–1.8`), event tails and arcs are capped, and message bodies are never sent
+as graph arcs. This implements the read-only portion of the blueprint target;
+an infinite pan canvas and management actions remain out of scope (ADR-0175).
+
+For local UI review, `/team?demo=1` (or the **示例演示 / Demo data** toggle)
+loads a built-in Agent Hive sample graph with owner/worker/nested nodes, rooms,
+message arcs, and clearly labelled local-only simulation controls (pause /
+resume / stop / send sample message / spawn demo worker). Demo mode never calls
+`team.graph.get`, room commands, or any model, and never persists mutations.
 
 `zetacode serve` prints the single-use pairing code (60 s TTL) and Settings
 shows the same code beside its QR (`#zeta-pair=<code>`); set

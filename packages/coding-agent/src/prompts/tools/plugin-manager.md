@@ -2,12 +2,14 @@ Manage installed Zeta plugins and this session's agent-authored development plug
 
 Use the development actions to extend the agent itself when the user's workflow needs a new tool, a slash command, or a hook. The scaffold is a live starter, not a frozen tutorial: edit it, validate, load it into this session, and iterate to fit the user's actual work.
 
-`target`: for installed plugins, a package spec (`pkg`, `pkg@1.2.3`, `@scope/pkg`, `github:user/repo#ref`, a git URL) or a local plugin directory (`.`, `./path`, an absolute path). Local directories are linked so source edits apply on the next session; package/git specs install through the plugin manager. For dev actions, `target` is the dev plugin name (letters, digits, `.`, `_`, `-`).
+`target`: for installed plugins, a package spec (`pkg`, `pkg@1.2.3`, `@scope/pkg`, `github:user/repo#ref`, a git URL), a marketplace plugin ID (`name@marketplace`), or a local plugin directory (`.`, `./path`, an absolute path). Local directories are linked so source edits apply on the next session; package/git/marketplace specs install through their managers. For dev actions, `target` is the dev plugin name (letters, digits, `.`, `_`, `-`).
 
-- `list` — every installed plugin with version, source, and enabled state.
-- `install` — install or link `target`. Existing validation/build behavior applies; no prompt beyond the normal approval gate.
-- `uninstall` — remove `target`.
-- `set_enabled` — set `enabled` for `target`.
+`scope`: `"session"` (default) for `install`/`uninstall`/`set_enabled` changes only this live session — a session install is owned by and visible to this session only, and a session toggle writes a live override without touching persisted state. `"all"` persists the change globally for every session. Session uninstall removes a session-owned plugin, but only disables a globally installed plugin for this session (it never deletes the global install).
+
+- `list` — every installed plugin (npm/link and marketplace) with version, source, effective enabled state, and global/session ownership.
+- `install` — install or link `target` (session-scoped by default; `scope: "all"` for global). Existing validation/build behavior applies; no prompt beyond the normal approval gate.
+- `uninstall` — remove a session-owned `target`, or disable a globally installed plugin for this session; with `scope: "all"` remove the global install.
+- `set_enabled` — set `enabled` for `target` for this session (default override) or globally (`scope: "all"`).
 - `list_dev` — this session's development plugins (under `<agentDir>/plugins-dev/<session>/`, or under `<teamRoot>/.zeta/personas/<id>/dev/` in a first-level Team persona session), loaded or only scaffolded, with their tools and commands.
 - `scaffold` — create a minimal dev plugin package (`package.json`, `plugin.json`, `index.ts`) with a read-only example tool and a `/target` slash command. Optional `description`.
 - `validate` — static check of manifest, realpath-contained entries/imports, and page declarations. The package must declare at least one `extensions` entry; tools/hooks-only manifests are rejected because `load_dev` does not bind them. Read-only.

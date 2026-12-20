@@ -179,7 +179,7 @@ color:color-mix(in srgb,CanvasText 65%,Canvas);margin-bottom:.6rem}
 <span class="tag">Linxira Zeta</span>
 <h1>兜底页面未构建 · Pages build not found</h1>
 <p class="sub">旧 Work Studio 渲染器已退役（ADR-0100），不再构建或随包发布。请使用终端、
-     Gateway、Stats，或构建 Team/Rooms/IM/Models/Board 兜底页面。</p>
+     Gateway、Stats，或构建 Team/Rooms/IM/Models/Board/Plugins 兜底页面。</p>
 <div class="card">
 <p>现在可以继续使用：</p>
 <ul>
@@ -198,6 +198,7 @@ const PAGES_DIRECT_ENTRY_PATHS: Readonly<Record<string, true>> = {
 	"/im": true,
 	"/models": true,
 	"/board": true,
+	"/plugins": true,
 };
 
 /**

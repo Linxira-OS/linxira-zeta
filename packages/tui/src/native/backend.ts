@@ -678,7 +678,8 @@ export class NativeBackend {
 			return path.every(item => item.props().hidden !== true) ? path : [];
 		}
 		const surface = this.#surface;
-		for (const roots of [surface.layer(), surface.dock(), surface.side(), surface.main()]) {
+		for (const roots of [surface.layer(), surface.dock(), surface.side(), surface.header?.(), surface.main()]) {
+			if (!roots) continue;
 			const path = pathTo(roots, node);
 			if (path.length === 0) continue;
 			const rooted = this.#rooted(path);

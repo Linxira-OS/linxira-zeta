@@ -111,6 +111,8 @@ export interface ComposerShape {
 	readonly gutter?: string;
 	/** Theme-derived prompt gutter, taking precedence over {@link gutter}. */
 	gutterFor?(theme: Theme, box: BoxGlyphs): string;
+	/** Theme-derived first-row gutter when the field spans multiple rows; defaults to {@link gutterFor}. */
+	multilineGutterFor?(theme: Theme, box: BoxGlyphs): string;
 	/** Theme-derived continuation gutter; defaults to blanks matching the first gutter. */
 	gutterContinuationFor?(theme: Theme, box: BoxGlyphs): string;
 	/** Default padding inside the side chrome. */
@@ -279,6 +281,7 @@ const band: ComposerShape = {
 	bottomBar: "none",
 	sideBorders: false,
 	gutterFor: (_theme, box) => `${box.bottomLeft}${box.horizontal} `,
+	multilineGutterFor: (_theme, box) => `${box.topLeft}${box.horizontal} `,
 	gutterContinuationFor: (_theme, box) => `${box.vertical}  `,
 	paddingX: 0,
 	sideWidth: () => 0,

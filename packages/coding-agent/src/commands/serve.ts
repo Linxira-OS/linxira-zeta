@@ -9,9 +9,10 @@
  * 给出选项，绝不静默抢占。
  */
 
-import { CLI_BIN_NAME, logger, VERSION, ZETA_GATEWAY_PORT, ZETA_STATS_PORT, ZETA_WEB_PORT } from "@linxiraos/pi-utils";
+import { CLI_BIN_NAME, logger, VERSION } from "@linxiraos/pi-utils";
 import { Command, Flags } from "@linxiraos/pi-utils/cli";
 import chalk from "chalk";
+import { hostPortsFromEnv } from "../backend/ports";
 import { WebConfig } from "../config/web-config";
 import { readBackendAutostartSetting } from "../autostart/setting";
 import { readBackendEnabledSetting } from "../backend/setting";
@@ -46,6 +47,8 @@ function reportInstance(identity: ServeIdentity): void {
 	if (identity.statsUrl) console.log(chalk.dim(`    Stats:       ${identity.statsUrl}`));
 }
 
+const SERVE_DEFAULT_PORTS = hostPortsFromEnv();
+
 export default class Serve extends Command {
 	static description = "Start the Stats Dashboard and Zeta pages (no browser)";
 
@@ -53,12 +56,12 @@ export default class Serve extends Command {
 		"stats-port": Flags.integer({
 			char: "s",
 			description: "Port for the Stats Dashboard",
-			default: ZETA_STATS_PORT,
+			default: SERVE_DEFAULT_PORTS.statsPort,
 		}),
 		"web-port": Flags.integer({
 			char: "w",
 			description: "HTTP front-door port (pages and API)",
-			default: ZETA_WEB_PORT,
+			default: SERVE_DEFAULT_PORTS.webPort,
 		}),
 		host: Flags.string({
 			description: "Public bind hostname (non-loopback requires remote.token + TLS or --allow-plain-http)",
@@ -80,7 +83,7 @@ export default class Serve extends Command {
 		"gateway-port": Flags.integer({
 			char: "g",
 			description: "Port for the Web Gateway (127.0.0.1 only)",
-			default: ZETA_GATEWAY_PORT,
+			default: SERVE_DEFAULT_PORTS.gatewayPort,
 		}),
 		"no-browser": Flags.boolean({
 			description: "Don't open the browser automatically (default)",

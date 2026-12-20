@@ -80,6 +80,8 @@ export interface TeamRoomNode extends TeamGraphNodeBase {
 		readonly senderId: string;
 		readonly senderName: string;
 		readonly body: string;
+		/** Explicit first-level recipients of an internal post; absent means the room default. */
+		readonly targets?: readonly string[];
 	}>;
 }
 
@@ -245,4 +247,77 @@ export interface LocalRoomProposalReadModel {
 	readonly status: "open" | "accepted" | "rejected" | "stale";
 	readonly createdAt: string;
 	readonly resolvedAt?: string;
+}
+
+/** Skill origin as OMP discovery would classify it. Never a filesystem path. */
+export type SkillScope = "workspace" | "global" | "builtin";
+export type SkillSourceKind = "native" | "plugin" | "managed";
+
+/** One configured skill (only the fields the pages consume). */
+export interface SkillRecord {
+	readonly name: string;
+	readonly desc: string;
+	readonly scope: SkillScope;
+	readonly sourceKind: SkillSourceKind;
+	readonly sourceLabel: string;
+	readonly enabled: boolean;
+	readonly hide: boolean;
+	readonly error?: string;
+}
+
+export type PluginSourceKind = "npm" | "marketplace" | "link" | "git";
+export type PluginConfigStatus = "configured" | "error";
+export type PluginPanelKind = "list" | "form" | "chart" | "html";
+
+export interface PluginPanelRecord {
+	readonly id: string;
+	readonly title: string;
+	readonly kind: PluginPanelKind;
+}
+
+/** One configured plugin from the Zeta-native registry. */
+export interface PluginRecord {
+	/** Addressable registry key: `name@marketplace` or the package name. */
+	readonly name: string;
+	/** Display name from `plugin.json`; falls back to the package name. */
+	readonly title: string;
+	readonly version: string;
+	readonly sourceKind: PluginSourceKind;
+	/** Safe display label: npm / 市场 / 链接 / git. */
+	readonly srcLabel: string;
+	readonly scope: "user" | "project";
+	readonly enabled: boolean;
+	/** Set when an enabled project-scoped install overrides this user-scoped copy. */
+	readonly shadowedBy?: "project";
+	readonly status: PluginConfigStatus;
+	readonly tools: number;
+	readonly commands: number;
+	readonly hooks: number;
+	readonly ui: boolean;
+	readonly toolItems: ReadonlyArray<string>;
+	readonly commandItems: ReadonlyArray<string>;
+	readonly hookItems: ReadonlyArray<string>;
+	readonly uiItems: ReadonlyArray<string>;
+	readonly panels: ReadonlyArray<PluginPanelRecord>;
+	readonly err?: string;
+}
+
+/** Configured skills + plugins inventory. */
+export interface ExtensibilityReadModel {
+	readonly skills: ReadonlyArray<SkillRecord>;
+	readonly plugins: ReadonlyArray<PluginRecord>;
+	/** Pre-redacted collision / parse notes. Never paths. */
+	readonly warnings: ReadonlyArray<string>;
+	readonly generatedAt: string;
+	readonly unavailableReason?: string;
+}
+
+export type ConfigRuntimeEffect = "immediate" | "new-session" | "restart-process";
+
+/** Terminal result of a config mutation. */
+export interface ConfigWriteResult {
+	readonly applied: boolean;
+	readonly runtimeEffect: ConfigRuntimeEffect;
+	readonly message?: string;
+	readonly contentHash?: string;
 }

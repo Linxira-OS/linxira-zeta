@@ -178,6 +178,12 @@ export interface AsyncJob {
 	 * record linking the output, never as an `async-result` turn.
 	 */
 	request?: string;
+	/**
+	 * The tool call whose run this job is (an `eval` cell or `bash` command): a
+	 * session tool called from inside that run carries it as `parentToolCallId`,
+	 * so `wait` can tell the job it runs in from the jobs it may wait on.
+	 */
+	toolCallId?: string;
 	abortController: AbortController;
 	promise: Promise<void>;
 	resultText?: string;
@@ -387,6 +393,8 @@ export interface AsyncJobRegisterOptions {
 	intent?: string;
 	/** See {@link AsyncJob.request}. */
 	request?: string;
+	/** See {@link AsyncJob.toolCallId}. */
+	toolCallId?: string;
 	/** See {@link AsyncJob.widgetInputs}. */
 	widgetInputs?: JobWidgetInputs;
 	/** See {@link AsyncJob.deadlineAt}. */
@@ -698,6 +706,7 @@ export class AsyncJobManager implements AsyncJobManagerApi {
 			...(options?.deadlineAt !== undefined ? { deadlineAt: options.deadlineAt } : {}),
 			...(options?.intent ? { intent: options.intent } : {}),
 			...(options?.request ? { request: options.request } : {}),
+			...(options?.toolCallId ? { toolCallId: options.toolCallId } : {}),
 			...(options?.origin ? { origin: options.origin } : {}),
 			abortController,
 			promise: Promise.resolve(),

@@ -11,6 +11,7 @@ import { routedModelsAreEqual } from "@linxiraos/pi-catalog/models";
 import { execReplace } from "@linxiraos/pi-natives";
 import type { AutocompleteProvider, SlashCommand } from "../autocomplete/autocomplete";
 import type { BackendAttachLink } from "../backend/attach-link";
+import type { BackendTabsController } from "../backend/attach-tabs";
 import type { KeyId } from "../config/keybindings/key-id";
 
 import type { AsyncJobManagerApi } from "../async/job-manager";
@@ -30,6 +31,7 @@ import { actionKey } from "../ui/keys/hints";
 import { type TspText } from "@linxiraos/pi-wire";
 import {
 	$env,
+	CLI_BIN_NAME,
 	formatDuration,
 	formatNumber,
 	getActiveProfile,
@@ -229,6 +231,7 @@ import {
 } from "./view-model/overlays/plan-review-overlay";
 import { type PlanSaveOverlayResult } from "./view-model/overlays/plan-save-overlay";
 import { ServedModelTracker } from "../session/transcript/served-model-marker";
+import { checkForAvailableVersion } from "./version-update";
 
 import { BtwController } from "./controllers/btw-controller";
 import { CleanseCommandController } from "./controllers/cleanse-command-controller";
@@ -358,6 +361,7 @@ import {
 	cfgTuiRenderEmbeds,
 	cfgTuiRenderSvg,
 	cfgTuiResizeScrollback,
+	cfgTuiScreen,
 	cfgTuiSidebar,
 	cfgTuiTextSizing,
 	cfgTuiTight,
@@ -427,7 +431,9 @@ import { appInterruptKeys } from "../config/keybindings/matchers";
 import { setExtensionLinkClicksProvider } from "../extensibility/extensions/link-clicks";
 import { getAssistantMessageLinkTargets } from "../session/transcript/link-targets";
 import { onTranscriptPresentersChanged } from "../session/transcript/transcript-presentation";
-import type { TurnAct } from "../session/transcript/transcript-actions";
+import type { TurnAct, TurnMessage } from "../session/transcript/transcript-actions";
+import type { BranchVariantPath } from "./view-model/overlays/rewind-selector";
+import type { InspectTab } from "../ui/overlays/panels/inspect-screen";
 import { followsViewportOnly } from "../session/transcript/tool-execution";
 import type { Composer } from "../ui/composer";
 import type { DialogVim } from "../ui/composer/vim-editor";
@@ -487,6 +493,7 @@ const cfgLiveUiSettings = combine({
 	showHardwareCursor: cfgShowHardwareCursor,
 	"tui.maxInlineImages": cfgTuiMaxInlineImages,
 	"tui.resizeScrollback": cfgTuiResizeScrollback,
+	"tui.screen": cfgTuiScreen,
 	"tui.imeSafeCursor": cfgTuiImeSafeCursor,
 	"tui.sidebar": cfgTuiSidebar,
 	autocompleteMaxVisible: cfgAutocompleteMaxVisible,
@@ -714,6 +721,10 @@ export class InteractiveMode implements InteractiveModeContext {
 	}
 	statusLinePreviewRow(columns: number): string | undefined {
 		return this.#frame.statusPreviewRow(columns);
+	}
+	/** Mount/clear the connected-mode session tab strip (called by `BackendAttachLink`). */
+	setBackendTabs(tabs: BackendTabsController | undefined): void {
+		this.#frame.setSessionTabs(tabs);
 	}
 	readonly statusLine: SessionStatusLine;
 	/** Cached Git snapshot for the rail's Git widget; refreshed from status-line Git facts, never polled. */
@@ -1659,6 +1670,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			session.agent.state.pendingToolCalls.size > 0 ||
 			(session.getAsyncJobSnapshot()?.running.length ?? 0) > 0;
 		this.shell.ambient.update({ messages, error, tools });
+		this.#frame.startScreen.setCwd(session.sessionManager.getCwd());
 	}
 
 	readonly #uiHelpers: UiHelpers;
@@ -1742,11 +1754,16 @@ export class InteractiveMode implements InteractiveModeContext {
 				autocompleteMaxVisible: cfgAutocompleteMaxVisible.get(settings),
 				hardwareCursor: cfgShowHardwareCursor.get(settings),
 			});
+		if (!frame) this.#frame.screen.set(cfgTuiScreen.get(settings));
 		this.keybindings = KeybindingsManager.inMemory();
 		this.agent = session.agent;
 		this.#version = version;
 		// A click on the start card's update line installs through the auto-update worker.
 		this.#frame.welcome.onUpdate = version => void this.installVersionUpdate(version);
+		this.#frame.startScreen.setCwd(this.sessionManager.getCwd());
+		this.#frame.startScreen.onActivateVersion = () => {
+			void this.activateVersionButton();
+		};
 		this.#toolUiContextSetter = setToolUIContext;
 		this.lspServers = lspServers;
 		this.mcpManager = mcpManager;
@@ -1986,6 +2003,9 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#todoCommandController = new TodoCommandController(this as unknown as InteractiveModeContext);
 		this.#liveCommandController = new LiveCommandController(this as unknown as InteractiveModeContext);
 		this.#selectorController = new SelectorController(this as unknown as InteractiveModeContext);
+		this.#frame.startScreen.onOpenWorkdir = () => {
+			void this.showWorkdirMenu();
+		};
 		this.#focusController = new SessionFocusController(this as unknown as InteractiveModeContext);
 		this.#inputController = new InputController(this as unknown as InteractiveModeContext);
 		this.collabController = new CollabController(this as unknown as InteractiveModeContext);
@@ -2428,6 +2448,9 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	async init(options: InteractiveModeInitOptions = {}): Promise<void> {
 		if (this.isInitialized) return;
+		// Connected/attach launches default to app-owned transcript scrolling unless
+		// the user explicitly configured `tui.screen`; standalone stays inline.
+		this.#frame.screen.set(options.screen ?? cfgTuiScreen.get(this.settings));
 		// The card waits for its intro; without one it is final now (a resumed transcript retires under it).
 		if (options.suppressWelcomeIntro) this.#frame.welcome.skipIntro();
 		this.#idleMaintenanceActivity.scheduledTurn = target =>
@@ -2518,6 +2541,7 @@ export class InteractiveMode implements InteractiveModeContext {
 
 		this.#frame.setQuiet(cfgStartupQuiet.get(settings));
 		this.#frame.welcome.version.set(this.#version);
+		this.#frame.startScreen.setCwd(this.sessionManager.getCwd());
 		this.#syncHeaderExtras();
 		this.syncComposerShape();
 		// An ask waiting above the composer holds the keys: the composer dims.
@@ -3059,6 +3083,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 		setSessionTerminalTitle(this.sessionManager.getSessionName(), this.sessionManager.getCwd());
 		this.statusLine.applyCwdChange();
+		this.#frame.startScreen.setCwd(this.sessionManager.getCwd());
 		return true;
 	}
 
@@ -3980,6 +4005,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		if (any("showHardwareCursor"))
 			this.composer.setCaret(cfgShowHardwareCursor.get(this.settings) ? "terminal" : "drawn");
 		if (any("tui.resizeScrollback")) this.#frame.setResizeScrollback(cfgTuiResizeScrollback.get(this.settings));
+		if (any("tui.screen")) this.#frame.screen.set(next["tui.screen"]);
 		if (any("tui.maxInlineImages"))
 			this.shell.host?.driver.images.setBudget(cfgTuiMaxInlineImages.get(this.settings));
 		if (any("autocompleteMaxVisible"))
@@ -4426,13 +4452,15 @@ export class InteractiveMode implements InteractiveModeContext {
 			const keys = this.#extensionUiController.askKeyHints();
 			return keys === undefined ? ASK_COMPOSER_HINT : [{ t: keys, s: "dim" }];
 		}
-		return resolveComposerHint({
+		const hint = resolveComposerHint({
 			runningAgents: this.#runningSubagentCount,
 			focusedOnAgent: this.focusedAgentId !== undefined,
 			conversationStarted: this.viewSession.messages.length > 0,
 			keybindings: this.keybindings,
 			uses: id => hintUsage.get(id),
 		});
+		if (hint) return hint;
+		return this.viewSession.messages.length === 0 ? [{ t: "Ask anything…", s: "dim" }] : undefined;
 	}
 
 	/**
@@ -7652,7 +7680,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	 * refuse (fatal workspace states, `ctx.shutdown()`); operator quits are
 	 * cancellable and first ask extensions through `session_before_shutdown`.
 	 */
-	async shutdown(options?: { cancellable?: boolean }): Promise<void> {
+	async shutdown(options?: { cancellable?: boolean; suppressHint?: boolean; hintSessionId?: string }): Promise<void> {
 		if (this.#isShuttingDown) {
 			// Another close request ends the pending attempt's prompts; that
 			// attempt keeps ownership of teardown and can no longer be cancelled.
@@ -7695,16 +7723,20 @@ export class InteractiveMode implements InteractiveModeContext {
 		// A backend-owned session is addressed by its backend id, not the local
 		// attach replica's id: `--resume <replica-id>` would look for a journal
 		// that is not in the session store. Capture the owner before teardown.
-		const attachedSessionId = this.backendAttach?.sessionId;
+		const attachedSessionId = options?.hintSessionId ?? this.backendAttach?.sessionId;
 		const sessionId = this.#resumableSessionId();
-		if (attachedSessionId && this.backendAttach?.launchOwned !== true) {
-			// Command on its own line so triple-click selects just the command (#11001).
-			process.stderr.write(
-				`\n${chalk.dim("Attach to this session with")}\n${chalk.dim(attachCommand(attachedSessionId))}\n`,
-			);
-		} else if (sessionId) {
-			// Print only for a journal actually materialized to durable storage.
-			process.stderr.write(`\n${chalk.dim("Resume this session with")}\n${chalk.dim(resumeCommand(sessionId))}\n`);
+		if (options?.suppressHint !== true) {
+			if (attachedSessionId && (options?.hintSessionId !== undefined || this.backendAttach?.launchOwned !== true)) {
+				// Command on its own line so triple-click selects just the command (#11001).
+				process.stderr.write(
+					`\n${chalk.dim("Attach to this session with")}\n${chalk.dim(attachCommand(attachedSessionId))}\n`,
+				);
+			} else if (sessionId) {
+				// Print only for a journal actually materialized to durable storage.
+				process.stderr.write(
+					`\n${chalk.dim("Resume this session with")}\n${chalk.dim(resumeCommand(sessionId))}\n`,
+				);
+			}
 		}
 
 		await this.#quitHostOwned(0);
@@ -8295,11 +8327,17 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.syncAmbientState();
 		});
 		this.#frame.showWelcome();
+		this.#frame.startScreen.clearStatus();
+		this.#frame.startScreen.setCwd(this.sessionManager.getCwd());
 		this.#syncHeaderExtras();
 		this.#commandController.clearCommandReport();
 	}
 
 	showStatus(message: string, options?: ShowStatusOptions): void {
+		if (untrack(() => this.#frame.startScreen.active())) {
+			this.#frame.startScreen.setStatus({ text: message, tone: options?.dim === false ? "accent" : "muted" });
+			return;
+		}
 		this.#uiHelpers.showStatus(message, options);
 	}
 
@@ -8309,6 +8347,10 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.clearOptimisticUserMessage();
 		this.#working.setMessage();
 		this.clearWorking("turn");
+		if (untrack(() => this.#frame.startScreen.active())) {
+			this.#frame.startScreen.setStatus({ text: message, tone: "error" });
+			return;
+		}
 		this.#uiHelpers.showError(message);
 	}
 
@@ -8324,6 +8366,10 @@ export class InteractiveMode implements InteractiveModeContext {
 	}
 
 	showWarning(message: string, options?: { hideWithToolActivity?: boolean }): void {
+		if (untrack(() => this.#frame.startScreen.active())) {
+			this.#frame.startScreen.setStatus({ text: message, tone: "warning" });
+			return;
+		}
 		this.#uiHelpers.showWarning(message, options);
 	}
 
@@ -8387,12 +8433,42 @@ export class InteractiveMode implements InteractiveModeContext {
 	}
 
 	showNewVersionNotification(newVersion: string): void {
+		if (untrack(() => this.#frame.startScreen.active())) {
+			this.#frame.startScreen.setStatus({
+				text: `Update v${newVersion} available — run \`${CLI_BIN_NAME} update\``,
+				tone: "warning",
+			});
+			return;
+		}
 		this.#uiHelpers.showNewVersionNotification(newVersion);
 	}
 
 	/** Show (or with `null`, clear) background auto-update progress after the welcome banner's version. */
 	showVersionUpdate(update: VersionUpdate | null): void {
 		this.#frame.welcome.update.set(update);
+		if (!update) return;
+		let text: string;
+		let tone: "accent" | "success" | "warning" = "accent";
+		switch (update.phase) {
+			case "available":
+				text = `Update v${update.version} available`;
+				break;
+			case "updating":
+				text =
+					update.fraction === undefined
+						? `Updating to v${update.version}…`
+						: `Updating to v${update.version}… ${Math.floor(Math.min(1, Math.max(0, update.fraction)) * 100)}%`;
+				break;
+			case "ready":
+				text = `Update v${update.version} ready — restart to apply`;
+				tone = "success";
+				break;
+			case "failed":
+				text = `Update to v${update.version} failed`;
+				tone = "warning";
+				break;
+		}
+		this.#frame.startScreen.setStatus({ text, tone });
 	}
 
 	/**
@@ -8401,11 +8477,72 @@ export class InteractiveMode implements InteractiveModeContext {
 	 * the startup notice carries the same news.
 	 */
 	showUpdateAvailable(version: string): void {
-		if (this.#frame.welcomeBlock) this.#frame.welcome.offerUpdate(version);
-		else this.showNewVersionNotification(version);
+		this.#frame.welcome.offerUpdate(version);
+		if (untrack(() => this.#frame.startScreen.active())) {
+			this.#frame.startScreen.setStatus({
+				text: `Update v${version} available — click the version to install`,
+				tone: "accent",
+			});
+			return;
+		}
+		if (!this.#frame.welcomeBlock) this.showNewVersionNotification(version);
 	}
 
 	#updateAttempt: string | undefined;
+	#versionActionInFlight = false;
+	#versionInstallInFlight = false;
+	/** Test seam: replaces the version button's update check (returns a newer version, or undefined). */
+	versionUpdateCheck?: () => Promise<string | undefined>;
+	/** Test seam: replaces the version button's install step. */
+	versionUpdateInstall?: (version: string) => Promise<void>;
+
+	/**
+	 * The start screen's bottom-right version button: check the configured
+	 * channel, install a newer version through the existing auto-update worker
+	 * in this session, and show a visible status when up to date or failed.
+	 */
+	async activateVersionButton(): Promise<void> {
+		if (this.#versionActionInFlight) return;
+		this.#versionActionInFlight = true;
+		const onStartScreen = untrack(() => this.#frame.startScreen.active());
+		this.#frame.startScreen.setStatus({ text: "Checking for updates…", tone: "accent" });
+		try {
+			const latest = this.versionUpdateCheck
+				? await this.versionUpdateCheck()
+				: await checkForAvailableVersion(this.#version, this.settings);
+			if (!latest) {
+				this.#frame.welcome.update.set(null);
+				this.#frame.startScreen.setStatus({
+					text: `Already up to date (v${this.#version})`,
+					tone: "success",
+				});
+				if (!onStartScreen) this.showStatus(`Already up to date (v${this.#version})`);
+				return;
+			}
+			this.#frame.welcome.offerUpdate(latest);
+			this.#frame.startScreen.setStatus({ text: `Updating to v${latest}…`, tone: "accent" });
+			if (this.#versionInstallInFlight) return;
+			this.#versionInstallInFlight = true;
+			const install = this.versionUpdateInstall
+				? this.versionUpdateInstall(latest)
+				: this.installVersionUpdate(latest);
+			void install
+				.catch((error: unknown) => {
+					const message = error instanceof Error ? error.message : String(error);
+					this.#frame.startScreen.setStatus({ text: `Update failed: ${message}`, tone: "warning" });
+					this.showWarning(`Update failed: ${message}`);
+				})
+				.finally(() => {
+					this.#versionInstallInFlight = false;
+				});
+		} catch (error: unknown) {
+			const message = error instanceof Error ? error.message : String(error);
+			this.#frame.startScreen.setStatus({ text: `Update check failed: ${message}`, tone: "warning" });
+			if (!onStartScreen) this.showWarning(`Update check failed: ${message}`);
+		} finally {
+			this.#versionActionInFlight = false;
+		}
+	}
 
 	/**
 	 * Install the version the welcome card offers, through the same detached
@@ -8643,6 +8780,10 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#commandController.handleContextCommand();
 	}
 
+	handleTrajectoryCommand(): void {
+		this.#commandController.handleTrajectoryCommand();
+	}
+
 	#vibeSessionTransitionBlocked(): boolean {
 		if (!this.vibeModeEnabled) return false;
 		this.showWarning("Exit vibe mode first.");
@@ -8728,6 +8869,11 @@ export class InteractiveMode implements InteractiveModeContext {
 	async showDirectoryPicker(): Promise<void> {
 		if (this.#vibeSessionTransitionBlocked()) return;
 		await this.#selectorController.showDirectoryPicker();
+	}
+
+	async showWorkdirMenu(): Promise<void> {
+		if (this.#vibeSessionTransitionBlocked()) return;
+		await this.#selectorController.showWorkdirMenu();
 	}
 
 	/** Open the active Team workspace. There is no legacy multi-Team browser. */
@@ -9085,6 +9231,22 @@ export class InteractiveMode implements InteractiveModeContext {
 		await this.#selectorController.showUserMessageSelector(startAt);
 	}
 
+	openInspect(tab: InspectTab, options?: { readonly startAt?: string }): void {
+		this.#commandController.openInspect(tab, options);
+	}
+
+	inspectSiblingBranchPaths(entryId: string): BranchVariantPath[] {
+		return this.#selectorController.siblingBranchPaths(entryId);
+	}
+
+	inspectRewindEntry(entryId: string, done: () => void): Promise<void> {
+		return this.#selectorController.rewindFromTranscript(entryId, done);
+	}
+
+	async runTurnAction(turn: TurnAct, message: TurnMessage, pending?: SubmittedUserInput): Promise<void> {
+		return this.#selectorController.runTurnAction(turn, message, pending);
+	}
+
 	async showCopySelector(): Promise<void> {
 		await this.#selectorController.showCopySelector();
 	}
@@ -9097,8 +9259,12 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#selectorController.showThinkingSelector();
 	}
 
-	showSessionSelector(source?: ForeignSessionSource, workspacePath?: string): void {
-		void this.#selectorController.showSessionSelector(source, workspacePath);
+	showSessionSelector(
+		source?: ForeignSessionSource,
+		workspacePath?: string,
+		options?: { initialScope?: "folder" | "all" },
+	): void {
+		void this.#selectorController.showSessionSelector(source, workspacePath, options);
 	}
 
 	async handleResumeSession(sessionPath: string, options?: ResumeSessionOptions): Promise<void> {

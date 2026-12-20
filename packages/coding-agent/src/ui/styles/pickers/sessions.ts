@@ -44,6 +44,10 @@ export type SessionsLookRow =
 			readonly current: boolean;
 			readonly pinned: boolean;
 			readonly status?: string;
+			/** Live/dead/unknown writer state, separate from historical status. */
+			readonly liveness?: "live" | "dead" | "unknown";
+			/** Busy/waiting/idle activity for a live session. */
+			readonly activity?: "running" | "waiting" | "idle";
 			/** Animated glyph for the running status, when supplied. */
 			readonly statusGlyph?: string;
 			/** Primary Normal/Vibe/Team label; every resumable session carries one. */
@@ -61,6 +65,25 @@ export type SessionsLookRow =
 			readonly group?: { readonly label: string; readonly count: number };
 	  };
 
+/** One top model in the project usage strip. */
+export interface SessionsLookUsageModel {
+	readonly provider: string;
+	readonly model: string;
+	/** Already formatted cache-hit percentage. */
+	readonly cacheHitRate: string;
+}
+
+/** Project-scope usage ledger shown above the key hints (never in all-projects scope). */
+export type SessionsLookUsage =
+	| {
+			readonly status: "ready";
+			readonly totalTokens: string;
+			readonly cacheHitRate: string;
+			readonly cost: string;
+			readonly models: readonly SessionsLookUsageModel[];
+	  }
+	| { readonly status: "empty" | "indexing" | "unavailable"; readonly reason?: string };
+
 /** The look's term facts. */
 export type SessionsLookTerm = PickerTerm & {
 	readonly look: "zeta.sessions";
@@ -75,6 +98,8 @@ export type SessionsLookTerm = PickerTerm & {
 	readonly rename?: { readonly text: string; readonly cursor: number };
 	/** What an empty list says. */
 	readonly empty: string;
+	/** Project-scope usage ledger painted above the key hints. */
+	readonly usage?: SessionsLookUsage;
 	/** The key hints under the list. */
 	readonly hints: string;
 	/** Rows the session list may take. */
@@ -234,8 +259,19 @@ function listRows(
 		}
 		const from = rows.length;
 		const pin = row.pinned ? `${theme.style("accent", theme.symbols.symbol("icon.pin"))} ` : "";
-		const room = Math.max(0, rowWidth - 2 - visibleWidth(pin));
-		const heading = truncate(row.title || row.first, room);
+		const liveness = row.liveness ?? (row.status === "running" ? "live" : undefined);
+		const activity = row.activity ?? (row.status === "running" ? "running" : undefined);
+		const liveMark =
+			liveness === "live"
+				? theme.style("strong", "●")
+				: liveness === "dead"
+					? theme.style("dim", "○")
+					: liveness === "unknown"
+						? theme.style("dim", "·")
+						: "";
+		const mark = liveMark ? `${liveMark} ` : "";
+		const room = Math.max(0, rowWidth - 2 - visibleWidth(pin) - visibleWidth(mark));
+		const heading = `${mark}${truncate(row.title || row.first, room)}`;
 		targets[from] = { item: row.id };
 		rows.push(`${lead}${pin}${selected ? theme.style("strong", heading) : heading}`);
 		let facts = `  ${theme.style(sessionModeTone(row.mode), sessionModeLabel(row.mode))}`;
@@ -257,6 +293,8 @@ function listRows(
 			const [tone, symbol, label] = status;
 			const glyph = row.statusGlyph ?? theme.symbols.symbol(symbol);
 			facts += ` ${dot} ${theme.style(tone, `${glyph} ${label}`)}`;
+		} else if (activity === "waiting") {
+			facts += ` ${dot} ${theme.style("accent", `… ${M.ssStatusPending}`)}`;
 		}
 		if (row.fork) facts += ` ${dot} ${dim(`${theme.symbols.icon("branch")} ${M.ssForkLabel}`)}`;
 		if (row.cwd) facts += ` ${dot} ${dim(row.cwd)}`;
@@ -300,7 +338,37 @@ function renameRows(cx: PaintContext, width: number, line: NonNullable<SessionsL
 	return [boxTop(theme, width, M.ssRename), ...body.map(row => boxRow(theme, width, row)), boxBottom(theme, width)];
 }
 
-/** The framed sheet: load status or error, then the search field and the list (or the open question), then the key hints. */
+/** The project usage strip above the key hints: three ledger totals, then up to three top models. */
+function usageRows(theme: PaintContext["theme"], width: number, usage: SessionsLookUsage): string[] {
+	if (usage.status !== "ready") {
+		const text =
+			usage.status === "indexing"
+				? M.ssUsageIndexing
+				: usage.status === "unavailable"
+					? M.ssUsageUnavailable
+					: M.ssUsageEmpty;
+		return [truncate(theme.style("muted", text), width)];
+	}
+	const dot = theme.style("dim", theme.symbols.symbol("sep.dot"));
+	const metrics = [
+		`${theme.style("muted", M.ssUsageTokens)} ${theme.style("strong", usage.totalTokens)}`,
+		`${theme.style("muted", M.ssUsageCacheHit)} ${theme.style("strong", usage.cacheHitRate)}`,
+		`${theme.style("muted", M.ssUsageCost)} ${theme.style("strong", usage.cost)}`,
+	].join(` ${dot} `);
+	const rows = [truncate(metrics, width)];
+	if (usage.models.length > 0) {
+		const models = usage.models
+			.map(
+				model =>
+					`${theme.style("strong", model.model || model.provider)} ${theme.style("accent", model.cacheHitRate)}`,
+			)
+			.join(` ${dot} `);
+		rows.push(truncate(`${theme.style("muted", M.ssUsageTopModels)} ${models}`, width));
+	}
+	return rows;
+}
+
+/** The framed sheet: load status or error, then the search field and the list (or the open question), then usage and key hints. */
 function paintFrame(
 	node: UiNode,
 	cx: PaintContext,
@@ -330,7 +398,8 @@ function paintFrame(
 			});
 		}
 	}
-	const footer = ["", theme.style("muted", term.hints), ""];
+	const usage = term.usage ? usageRows(theme, inner, term.usage) : [];
+	const footer = ["", ...usage, theme.style("muted", term.hints), ""];
 	if (term.fill !== undefined) {
 		// The hints stay on the terminal's last rows: the body is cut or padded to what is left above them.
 		const room = Math.max(0, term.fill - footer.length - 2);

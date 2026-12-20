@@ -6,6 +6,7 @@ import {
 	getRollupStatus,
 	getSessionRollups,
 	getStatsByFolder,
+	getStatsByFolderModel,
 	getStatsByModel,
 	getTimeSeries,
 	getToolStats,
@@ -123,6 +124,81 @@ describe("rollups", () => {
 
 		await refreshRollups();
 		expect(getOverallStats(null).totalRequests).toBe(2);
+	});
+
+	it("groups folder+model stats and filters by project folders", async () => {
+		await initDb();
+		const usage = (input: number, cacheRead: number, totalTokens: number, total: number): MessageStats["usage"] => ({
+			input,
+			output: 40,
+			cacheRead,
+			cacheWrite: 0,
+			totalTokens,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total },
+		});
+		insertMessageStats([
+			message("a", BASE + 10 * 60_000, {
+				folder: "--work--pi--",
+				model: "model-x",
+				provider: "prov",
+				usage: usage(100, 60, 200, 0.031),
+			}),
+			message("b", BASE + 20 * 60_000, {
+				folder: "--work--pi--",
+				model: "model-x",
+				provider: "prov",
+				agentType: "subagent",
+				usage: usage(200, 100, 300, 0.05),
+			}),
+			message("c", BASE + 2 * HOUR, {
+				folder: "--work--pi-wt--",
+				model: "model-x",
+				provider: "prov",
+				usage: usage(50, 150, 400, 0.07),
+			}),
+			message("d", BASE + 30 * 60_000, {
+				folder: "--work--pi--",
+				model: "model-y",
+				provider: "xai-oauth",
+				usage: usage(50, 0, 50, 0),
+			}),
+			message("e", BASE + 40 * 60_000, {
+				folder: "--work--other--",
+				model: "model-z",
+				provider: "prov",
+				usage: usage(100, 0, 999, 0.09),
+			}),
+		]);
+
+		const folders = ["--work--pi--", "--work--pi-wt--"];
+		const read = () => getStatsByFolderModel(null, folders);
+		const beforeRollup = read();
+		await refreshRollups();
+		expect(read()).toEqual(beforeRollup);
+
+		expect(beforeRollup.map(row => `${row.folder}/${row.model}/${row.provider}`)).toEqual([
+			"--work--pi--/model-x/prov",
+			"--work--pi-wt--/model-x/prov",
+			"--work--pi--/model-y/xai-oauth",
+		]);
+		expect(beforeRollup[0]).toMatchObject({
+			folder: "--work--pi--",
+			model: "model-x",
+			provider: "prov",
+			totalTokens: 500,
+			totalRequests: 2,
+			totalInputTokens: 300,
+			totalCacheReadTokens: 160,
+			unpricedRequests: 0,
+		});
+		expect(beforeRollup[0]!.totalCost).toBeCloseTo(0.081);
+		expect(beforeRollup[0]!.cacheRate).toBeCloseTo(160 / 460);
+		expect(beforeRollup[2]).toMatchObject({ totalTokens: 50, unpricedRequests: 1 });
+		expect(getStatsByFolderModel(null).some(row => row.folder === "--work--other--")).toBe(true);
+		expect(getStatsByFolderModel(null, [])).toEqual([]);
+		// The cutoff still splits hours like every other range query: the partial hour
+		// (b + d) plus the later worktree hour (c), never a (…:10).
+		expect(getStatsByFolderModel(BASE + 15 * 60_000, folders).map(row => row.totalTokens)).toEqual([400, 300, 50]);
 	});
 
 	it("leaves daily activity to the exact query in half-hour-offset timezones", async () => {

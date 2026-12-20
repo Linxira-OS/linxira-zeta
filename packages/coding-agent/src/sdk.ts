@@ -384,6 +384,12 @@ import {
 } from "./team/personas";
 import { validateDevPluginDirectoryAt } from "./extensibility/plugins/dev/manifest";
 import {
+	activeSessionPluginScope,
+	createSessionPluginScope,
+	runWithSessionPluginScope,
+	type SessionPluginScope,
+} from "./extensibility/plugins/session-scope";
+import {
 	createModelJobCaptionWriter,
 	createModelJobWidgetAuthor,
 	type JobCaptionWriter,
@@ -1035,6 +1041,11 @@ export interface CreateAgentSessionOptions {
 	bindProcessState?: boolean;
 	/** Task recursion depth (for subagent sessions). Default: 0 */
 	taskDepth?: number;
+	/**
+	 * Live session-scoped plugin overrides. Top-level sessions create their own
+	 * scope; subagents inherit the active parent scope unless one is supplied.
+	 */
+	pluginScope?: SessionPluginScope;
 	/**
 	 * First-level Team persona binding (ADR-0094). Set only by a Team main's
 	 * spawn for a depth-1 worker whose role matches an enabled persona; nested
@@ -2150,10 +2161,20 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 	const extensionRoots = options.extensionRoots?.();
 	const explicit = extensionRoots?.explicit ?? options.additionalExtensionPaths ?? [];
 	const mode = extensionRoots?.mode ?? (options.disableExtensionDiscovery ? "explicit-only" : "merge");
-	return await withZetaExtensionRootScope(explicit, mode, () => createAgentSessionScoped(options));
+	// Subagents inherit the live parent scope; top-level sessions always get
+	// their own scope so helper sessions cannot mutate a caller's overrides.
+	const isChildSession = Boolean(options.parentTaskPrefix) || (options.taskDepth ?? 0) > 0;
+	const pluginScope =
+		options.pluginScope ?? (isChildSession ? activeSessionPluginScope() : undefined) ?? createSessionPluginScope();
+	return await withZetaExtensionRootScope(explicit, mode, () =>
+		runWithSessionPluginScope(pluginScope, () => createAgentSessionScoped(options, pluginScope)),
+	);
 }
 
-async function createAgentSessionScoped(options: CreateAgentSessionOptions): Promise<CreateAgentSessionResult> {
+async function createAgentSessionScoped(
+	options: CreateAgentSessionOptions,
+	pluginScope: SessionPluginScope,
+): Promise<CreateAgentSessionResult> {
 	if (options.systemPromptTemplate !== undefined && options.customSystemPrompt !== undefined) {
 		throw new Error("systemPromptTemplate cannot be combined with a literal custom system prompt");
 	}
@@ -3110,6 +3131,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				return prewalk !== undefined || deferredPrewalk !== undefined;
 			},
 			taskDepth: options.taskDepth ?? 0,
+			pluginScope,
 			tanFork: options.tanFork === true,
 			getSessionFile: () => sessionManager.getSessionFile() ?? null,
 			sessionManager,
@@ -3425,50 +3447,51 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				if (cfgMcpNotifications.get(settings)) {
 					deferredMCPManager.setNotificationsEnabled(true);
 				}
-				startDeferredMCPDiscovery = liveSession => {
-					if (initialMcpDiscovery) return initialMcpDiscovery;
-					if (startupMcpSuperseded || liveSession.isDisposed) return Promise.resolve();
-					// Each configured server's first mount, whether discovery or a later `onToolsChanged`
-					// (a slow or retried connect) brings it, is part of this startup, not a change.
-					liveSession.setMCPStartupMounts(toolName => deferredMCPManager.isStartupMount(toolName));
-					const discovery = (async () => {
-						try {
-							const mcpResult = await logger.time("discoverAndLoadMCPTools", () =>
-								deferredMCPManager.discoverAndConnect({
-									...mcpDiscoverOptions,
-									enableProjectConfig: cfgMcpEnableProjectConfig.get(settings),
-									startup: true,
-								}),
-							);
-							// The session can be torn down while servers are still connecting.
-							// Don't resurrect tools on a disposed session, and don't leak the
-							// server leases the connect just took.
-							if (liveSession.isDisposed) {
-								await deferredMCPManager.disconnectAll();
-								return;
+				startDeferredMCPDiscovery = liveSession =>
+					runWithSessionPluginScope(pluginScope, () => {
+						if (initialMcpDiscovery) return initialMcpDiscovery;
+						if (startupMcpSuperseded || liveSession.isDisposed) return Promise.resolve();
+						// Each configured server's first mount, whether discovery or a later `onToolsChanged`
+						// (a slow or retried connect) brings it, is part of this startup, not a change.
+						liveSession.setMCPStartupMounts(toolName => deferredMCPManager.isStartupMount(toolName));
+						const discovery = (async () => {
+							try {
+								const mcpResult = await logger.time("discoverAndLoadMCPTools", () =>
+									deferredMCPManager.discoverAndConnect({
+										...mcpDiscoverOptions,
+										enableProjectConfig: cfgMcpEnableProjectConfig.get(settings),
+										startup: true,
+									}),
+								);
+								// The session can be torn down while servers are still connecting.
+								// Don't resurrect tools on a disposed session, and don't leak the
+								// server leases the connect just took.
+								if (liveSession.isDisposed) {
+									await deferredMCPManager.disconnectAll();
+									return;
+								}
+								applyMCPEnvironment(mcpResult);
+								logMCPLoadErrors(mcpResult.errors);
+								// Connected MCP tools are
+								// enabled and mounted as tool commands right away, so a turn whose
+								// wait runs out still carries them.
+								await liveSession.refreshMCPTools(mcpResult.tools);
+								// Discovery returns after the startup window while slower servers keep
+								// connecting. Give them the first turn's wait budget, then publish the
+								// final snapshot so that turn's prompt carries their instructions too.
+								await deferredMCPManager.waitForStartup(MCP_DISCOVERY_TURN_WAIT_MS);
+								if (liveSession.isDisposed) return;
+								await liveSession.refreshMCPTools(deferredMCPManager.getTools());
+							} catch (error) {
+								logger.error("MCP tool load failed", {
+									path: ".mcp.json",
+									error: error instanceof Error ? error.message : String(error),
+								});
 							}
-							applyMCPEnvironment(mcpResult);
-							logMCPLoadErrors(mcpResult.errors);
-							// Connected MCP tools are
-							// enabled and mounted as tool commands right away, so a turn whose
-							// wait runs out still carries them.
-							await liveSession.refreshMCPTools(mcpResult.tools);
-							// Discovery returns after the startup window while slower servers keep
-							// connecting. Give them the first turn's wait budget, then publish the
-							// final snapshot so that turn's prompt carries their instructions too.
-							await deferredMCPManager.waitForStartup(MCP_DISCOVERY_TURN_WAIT_MS);
-							if (liveSession.isDisposed) return;
-							await liveSession.refreshMCPTools(deferredMCPManager.getTools());
-						} catch (error) {
-							logger.error("MCP tool load failed", {
-								path: ".mcp.json",
-								error: error instanceof Error ? error.message : String(error),
-							});
-						}
-					})();
-					initialMcpDiscovery = discovery;
-					return discovery;
-				};
+						})();
+						initialMcpDiscovery = discovery;
+						return discovery;
+					});
 			} else {
 				const mcpResult = await logger.time("discoverAndLoadMCPTools", discoverAndLoadMCPTools, cwd, {
 					...mcpDiscoverOptions,
@@ -6035,28 +6058,29 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			? (): Promise<MCPLoadResult | undefined> => {
 					const takesOverStartup = startDeferredMCPDiscovery && !initialMcpDiscovery && !startupMcpSuperseded;
 					startupMcpSuperseded = true;
-					const reload = async (): Promise<MCPLoadResult | undefined> => {
-						await initialMcpDiscovery;
-						// Dispose already ran its one disconnect; never spawn servers after it.
-						if (session.isDisposed) return undefined;
-						owningMcpManager.setCwd(sessionManager.getCwd());
-						const result = await reconnectMCPServers(owningMcpManager, session, {
-							...mcpDiscoverOptions,
-							enableProjectConfig: cfgMcpEnableProjectConfig.get(settings),
-							filterBrowser: session.getEvalPreludes().some(definition => definition.name === "browser"),
-							builtinTransforms: resolveMCPTransformContext(settings, {
-								evalActive: session.getActiveToolNames().includes("eval"),
-							}),
-							extensionRoots: buildSessionExtensionRoots(),
+					const reload = (): Promise<MCPLoadResult | undefined> =>
+						runWithSessionPluginScope(pluginScope, async () => {
+							await initialMcpDiscovery;
+							// Dispose already ran its one disconnect; never spawn servers after it.
+							if (session.isDisposed) return undefined;
+							owningMcpManager.setCwd(sessionManager.getCwd());
+							const result = await reconnectMCPServers(owningMcpManager, session, {
+								...mcpDiscoverOptions,
+								enableProjectConfig: cfgMcpEnableProjectConfig.get(settings),
+								filterBrowser: session.getEvalPreludes().some(definition => definition.name === "browser"),
+								builtinTransforms: resolveMCPTransformContext(settings, {
+									evalActive: session.getActiveToolNames().includes("eval"),
+								}),
+								extensionRoots: buildSessionExtensionRoots(),
+							});
+							if (session.isDisposed) {
+								await owningMcpManager.disconnectAll();
+								return undefined;
+							}
+							applyMCPEnvironment(result);
+							logMCPLoadErrors(result.errors);
+							return result;
 						});
-						if (session.isDisposed) {
-							await owningMcpManager.disconnectAll();
-							return undefined;
-						}
-						applyMCPEnvironment(result);
-						logMCPLoadErrors(result.errors);
-						return result;
-					};
 					const next = ownedMcpReload.catch(() => {}).then(reload);
 					ownedMcpReload = next;
 					if (takesOverStartup) session.setPendingMCPDiscovery(next.then(() => {}));
@@ -6118,6 +6142,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			slashCommands,
 			extensionRunner,
 			teamPersona,
+			pluginScope,
 			getEvalPreludes,
 			evalToolSession: toolSession,
 			customCommands: customCommandsResult.commands,
@@ -6687,36 +6712,43 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				}
 			};
 			const queueProjectScopeReconcile = (): Promise<void> => {
-				const next = extensionReconcile.catch(() => {}).then(reconcileProjectScope);
+				const next = extensionReconcile
+					.catch(() => {})
+					.then(() => runWithSessionPluginScope(pluginScope, reconcileProjectScope));
 				extensionReconcile = next;
 				return next;
 			};
 			cfgExtensionSources.listen(session, () =>
 				queueProjectScopeReconcile().then(() => session.refreshSkillsAndCommands()),
 			);
-			session.setProjectScopeRefresher(async () => {
-				await refreshAgentDiscovery(sessionManager.getCwd(), buildSessionExtensionRoots());
-				await queueProjectScopeReconcile();
-				if (!reloadOwnedMcpServers || session.isDisposed) return;
-				// Servers reconnect in the background; turns wait for them, bounded, like startup.
-				session.setPendingMCPDiscovery(
-					session.reloadMCPServers().then(
-						() => {},
-						error => {
-							logger.error("MCP reload after cwd change failed", {
-								error: error instanceof Error ? error.message : String(error),
-							});
-						},
-					),
-				);
-			});
+			session.setProjectScopeRefresher(() =>
+				runWithSessionPluginScope(pluginScope, async () => {
+					await refreshAgentDiscovery(sessionManager.getCwd(), buildSessionExtensionRoots());
+					await queueProjectScopeReconcile();
+					if (!reloadOwnedMcpServers || session.isDisposed) return;
+					// Servers reconnect in the background; turns wait for them, bounded, like startup.
+					session.setPendingMCPDiscovery(
+						session.reloadMCPServers().then(
+							() => {},
+							error => {
+								logger.error("MCP reload after cwd change failed", {
+									error: error instanceof Error ? error.message : String(error),
+								});
+							},
+						),
+					);
+				}),
+			);
 			// Live TypeScript custom commands: editing `commands/<name>/index.*`
 			// reloads that module in place and re-advertises the palette.
 			if (!options.disableExtensionDiscovery && !restrictToolNames) {
 				const customCommandWatcher = new CustomCommandWatcher({
 					cwd,
 					agentDir,
-					onChange: async () => session.applyCustomCommandReload(await discoverCustomTSCommands(cwd, agentDir)),
+					onChange: async () =>
+						session.applyCustomCommandReload(
+							await runWithSessionPluginScope(pluginScope, () => discoverCustomTSCommands(cwd, agentDir)),
+						),
 				});
 				void customCommandWatcher.start();
 				disposeCallbacks.add(() => customCommandWatcher.stop());

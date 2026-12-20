@@ -135,6 +135,68 @@ describe("AIError.classify — structural provider errors", () => {
 		const err = new AIError.ProviderResponseError("upstream error", { provider: "google", kind: "output" });
 		expect(AIError.retriable(AIError.classify(err))).toBe(false);
 	});
+
+	it("classifies upstream gateway stream cut codes and messages as transient + retryable", () => {
+		const messages = [
+			"upstream_http2_stream_error: Upstream HTTP/2 stream failed",
+			"Codex error event: upstream stream ended before a completion event; this turn may be incomplete (code=upstream_stream_truncated)",
+			"Codex response failed: upstream stream truncated (no completion event) (code=upstream_stream_truncated)",
+			"upstream stream ended before a completion event; this turn may be incomplete",
+		];
+		for (const message of messages) {
+			const fromError = AIError.classify(new Error(message));
+			expect(AIError.is(fromError, AIError.Flag.Transient)).toBe(true);
+			expect(AIError.retriable(fromError)).toBe(true);
+			expect(AIError.isProviderRetryableError(new Error(message))).toBe(true);
+
+			const fromMessage = AIError.classifyMessage({ errorMessage: message });
+			expect(AIError.is(fromMessage, AIError.Flag.Transient)).toBe(true);
+			expect(AIError.retriable(fromMessage)).toBe(true);
+		}
+	});
+
+	it("classifies an error carrying only an upstream stream-cut code as transient", () => {
+		for (const code of ["upstream_http2_stream_error", "upstream_stream_truncated"]) {
+			const err = Object.assign(new Error("relay failure"), { code });
+			const id = AIError.classify(err);
+			expect(AIError.is(id, AIError.Flag.Transient)).toBe(true);
+			expect(AIError.retriable(id)).toBe(true);
+			expect(AIError.isTransientStreamDropError(err)).toBe(true);
+		}
+	});
+
+	it("keeps 4xx, content-filter, and usage-limit upstream stream failures non-retryable", () => {
+		for (const message of [
+			"upstream_http2_stream_error: Upstream HTTP/2 stream failed",
+			"Codex error event: upstream stream ended before a completion event (code=upstream_stream_truncated)",
+		]) {
+			const denied = AIError.classifyMessage({ errorStatus: 400, errorMessage: message });
+			expect(AIError.is(denied, AIError.Flag.Transient)).toBe(false);
+			expect(AIError.retriable(denied)).toBe(false);
+
+			const http400 = new AIError.ProviderHttpError(message, 400);
+			expect(AIError.is(AIError.classify(http400), AIError.Flag.Transient)).toBe(false);
+			expect(AIError.isProviderRetryableError(http400)).toBe(false);
+		}
+
+		const codeDenied = new AIError.ProviderHttpError("Bad Request", 400, { code: "upstream_stream_truncated" });
+		const codeDeniedId = AIError.classify(codeDenied);
+		expect(AIError.is(codeDeniedId, AIError.Flag.Transient)).toBe(false);
+		expect(AIError.retriable(codeDeniedId)).toBe(false);
+
+		const contentFiltered = AIError.classifyMessage({
+			errorMessage:
+				"Codex error event: upstream stream ended before a completion event (code=upstream_stream_truncated, content_filter)",
+		});
+		expect(AIError.is(contentFiltered, AIError.Flag.ContentBlocked)).toBe(true);
+		expect(AIError.retriable(contentFiltered)).toBe(false);
+
+		const usageLimit = new AIError.ProviderHttpError("upstream_http2_stream_error: usage_limit_reached", 429, {
+			code: "usage_limit_reached",
+		});
+		expect(AIError.is(AIError.classify(usageLimit), AIError.Flag.UsageLimit)).toBe(true);
+		expect(AIError.isProviderRetryableError(usageLimit)).toBe(false);
+	});
 });
 
 describe("AIError.finalize", () => {

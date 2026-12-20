@@ -39,7 +39,7 @@ backend.
   forwarded to the backend's headless handlers instead of toggling the
   replica; `/guided-goal` starts its interview in the backend session (the
   attached TUI mirrors the interview flag), so it is no longer refused. Every other slash command is executed by the backend against
-  its own session (`/skills`, `/tools`, `/context`, `/usage`, `/jobs`,
+  its own session (`/skills`, `/tools`, `/context`, `/trajectory`, `/usage`, `/jobs`,
   `/compact`, `/handoff`, `/relay`, `/retry`, `/rename`, `/mcp`, `/todo`, `/plugins`, …),
   and its `command_output` is shown in the attached status line. `/relay [focus]`
   writes a ten-section handoff document under `.zeta/relay/` for a new
@@ -54,7 +54,7 @@ backend.
   `zetacode attach` client does answer `/help` with its own command list). `/queue` and the
   `->`/`=>` shorthands fill the backend's follow-up queue; `/btw` uses the
   backend side context. Session lifecycle is backend-owned
-  and re-attaches the client: `/new`, `/resume <id>`, `/fork`, `/branch`,
+  and re-attaches the client: `/new`, `/resume <id>`, `/fork`, `/branch` (`/rewind`),
   `/tree`, `/clear` and `/delete yes`; `/login` and `/logout` drive the
   backend's providers. `/restart` targets the backend by default
   (`/restart client` re-execs the TUI). `/omfg`, `/cleanse` and `/tan` run
@@ -220,6 +220,10 @@ enabled/disabled by the agent with `manage_agent set_enabled` (member-preserving
 update to `task.disabledAgents` under the tool's host confirmation) and regrouped
 with `set_group`. See [design.md](./design.md), [manage_agent](./tools/manage-agent.md).
 
+## 3D modeling preset (Sculta)
+
+The bundled enhanced-group `modeler` preset (`三维建模师`) covers external 3D modeling through a locally installed Sculta CLI/MCP (`sculta`/`sculta-mcp`). Sculta is a separate GPL-3.0/GPL-3.0-or-later tool: it is not part of the OpenDesign bridge, and Zeta does not distribute, vendor, install, or update it. The task contract requires strict watertight verification (`WT=ok NM=0`), lint/inspect checks, `boolean_approximate: false` for booleans, explicit units, and a reproducible source script plus scene exports (`.glb`/`.step`/`.3mf`/`.stl`/`.obj`/`.svg`/`.png`), all contained in the workspace. It forbids auto-running installers or bootstrap commands (`curl`, `irm | iex`, `npx -y`), copying Sculta code or assets into Zeta, and fabricating outputs when the engine is missing. See [design.md](./design.md#3d-modeling-external-sculta) and [ADR-0176](../document/adr/0176-sculta-3d-modeling-integration.md).
+
 ## Ultra plan mode
 
 Plan mode has three workflows: `/plan` (parallel, the default), `/plan-ultra`
@@ -288,6 +292,10 @@ There is no report rank and no simulated management layer
 `/team hub` shows the live rooms and workers as a TUI split view **plus a
 headless text projection**; it is not only TUI. The retired Work Studio Team
 route is not a current surface ([ADR-0100](../document/adr/0100-terminal-product-line-work-studio-retirement.md)).
+For the hosted browser page, start `zetacode serve` and run `/pages team` (or
+`zetacode pages open team`): the Team page defaults to Lanes and offers a
+read-only Hex view. `/team home` and `/team hub` remain TUI views, not the HTML
+page.
 `/team attach <key>` rebinds an existing Team to a new session, keeping its
 workers and rooms; pass `--takeover` to displace a live owner. Teammate messages
 are evidence, never authority: they cannot grant tools, modes, spawn/kill rights, or user

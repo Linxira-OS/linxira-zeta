@@ -1,0 +1,219 @@
+/**
+ * Terminal look of the OpenCode-style start screen (`col` role
+ * `zeta.start.screen`): a centered gradient lockup, a centered composer card
+ * (the live composer node, padded to a comfortable width with its model/mode
+ * row), shortcut hints, an optional status line, and a bottom row with the
+ * clickable working directory on the left and version/update button on the
+ * right.
+ */
+import { tuiText, type UiNode } from "@linxiraos/pi-tui";
+import { type Block, defineRolePainter, EMPTY_BLOCK, type Hit, type PaintContext } from "@linxiraos/pi-tui/term/paint";
+import { padTo, spaces, truncate, visibleWidth } from "@linxiraos/pi-tui/text/width";
+import {
+	START_PATH_ACTION,
+	START_VERSION_ACTION,
+	type StartScreenHint,
+	type StartScreenLook,
+	type StartScreenStatus,
+} from "../../../modes/view-model/start-screen";
+import { keyLabel } from "../../keys/hints";
+import { updatePercent, updateTone } from "../../welcome/welcome";
+import { INTRO_MS, introLogo, LOGO_WIDTH, WORDMARK, WORDMARK_WIDTH } from "../../welcome/logo";
+
+const LOCKUP_GAP = 4;
+
+/** `lines` centered as one block whose widest line centers in `width`. */
+function centeredLines(lines: readonly string[], width: number): string[] {
+	const fitted = lines.map(line => truncate(line, width, ""));
+	const widest = fitted.reduce((max, line) => Math.max(max, visibleWidth(line)), 0);
+	const indent = spaces(Math.max(0, Math.floor((width - widest) / 2)));
+	return fitted.map(line => indent + line);
+}
+
+/** One line centered in `width`, truncated when wider. */
+function centeredLine(line: string, width: number): string {
+	const fitted = truncate(line, width, "…");
+	return spaces(Math.max(0, Math.floor((width - visibleWidth(fitted)) / 2))) + fitted;
+}
+
+function logoRows(look: StartScreenLook, cx: PaintContext, width: number): string[] {
+	const room = width - 2;
+	if (room < LOGO_WIDTH) return [];
+	const { theme } = cx;
+	const elapsed = look.introStart === null ? INTRO_MS : cx.reduceMotion ? INTRO_MS : cx.now(true) - look.introStart;
+	const logo = introLogo(Math.max(0, elapsed) / INTRO_MS, theme.depth);
+	if (room >= LOGO_WIDTH + LOCKUP_GAP + WORDMARK_WIDTH) {
+		const beside = ["", ...WORDMARK.map(row => theme.style("text strong", row))];
+		const art = Array.from(
+			{ length: Math.max(logo.length, beside.length) },
+			(_, index) => `${logo[index] ?? spaces(LOGO_WIDTH)}${spaces(LOCKUP_GAP)}${beside[index] ?? ""}`,
+		);
+		return centeredLines(art, width);
+	}
+	return centeredLines(logo, width);
+}
+
+function metaLine(theme: PaintContext["theme"], look: StartScreenLook): string {
+	const parts: string[] = [];
+	if (look.model) parts.push(theme.style("strong", look.model));
+	if (look.effort) parts.push(theme.style("muted", look.effort));
+	if (look.mode) parts.push(theme.style("accent", look.mode));
+	return parts.join(theme.style("dim", " · "));
+}
+
+function hintsLine(theme: PaintContext["theme"], hints: readonly StartScreenHint[]): string {
+	return hints
+		.map(hint => `${keyLabel(theme, hint.keys)}${theme.style("muted", ` ${hint.label}`)}`)
+		.join(theme.style("dim", "  ·  "));
+}
+
+function statusLine(theme: PaintContext["theme"], status: StartScreenStatus): string {
+	const text = status.text.replace(/\s+/g, " ").trim();
+	if (!text) return "";
+	const tone = status.tone && status.tone !== "muted" ? status.tone : "muted";
+	return theme.style(tone, text);
+}
+
+function versionLabel(theme: PaintContext["theme"], version: string, update: StartScreenLook["update"]): string {
+	const base = theme.style("dim mono", `v${version}`);
+	if (!update) return base;
+	const head = theme.style(updateTone(update), `→ v${update.version}`);
+	if (update.phase === "available") {
+		return `${base} ${head} ${theme.style("muted", tuiText("welcomeUpdateAvailable", "update available"))}`;
+	}
+	if (update.phase === "ready") {
+		return `${base} ${head} ${theme.style("success", `${theme.symbols.symbol("status.success")} next launch`)}`;
+	}
+	if (update.phase === "failed") {
+		return `${base} ${head} ${theme.style("warning", `${theme.symbols.symbol("status.warning")} update failed`)}`;
+	}
+	if (update.fraction === undefined) return `${base} ${head} ${theme.style("muted", "updating…")}`;
+	return `${base} ${head} ${theme.style("accent", updatePercent(update.fraction))}`;
+}
+
+interface FooterBlock {
+	readonly line: string;
+	readonly hits: Hit[];
+}
+
+function buildFooter(node: UiNode, cx: PaintContext, look: StartScreenLook): FooterBlock | undefined {
+	const { theme, width } = cx;
+	if (width < 4) return undefined;
+	const hovered = cx.hovered(node)?.act;
+	const right = truncate(versionLabel(theme, look.version, look.update), width, "…");
+	const rightWidth = visibleWidth(right);
+	const leftRoom = Math.max(0, width - rightWidth - 2);
+	const leftStyled = `${theme.style("accent", look.repoName)}${theme.style("dim", `  ${look.cwd}`)}`;
+	const left = leftRoom > 0 ? truncate(leftStyled, leftRoom, "…") : "";
+	const leftWidth = visibleWidth(left);
+	const gap = Math.max(0, width - leftWidth - rightWidth);
+	const leftPainted = leftWidth > 0 && hovered === START_PATH_ACTION ? theme.bgFill("selectedBg", left) : left;
+	const rightPainted = hovered === START_VERSION_ACTION ? theme.bgFill("selectedBg", right) : right;
+	const line = `${leftPainted}${spaces(gap)}${rightPainted}`;
+	const hits: Hit[] = [];
+	if (leftWidth > 0) {
+		hits.push({ row: 0, col: 0, width: leftWidth, height: 1, node, act: START_PATH_ACTION });
+	}
+	const rightCol = width - rightWidth;
+	if (rightWidth > 0) {
+		hits.push({ row: 0, col: rightCol, width: rightWidth, height: 1, node, act: START_VERSION_ACTION });
+	}
+	return { line, hits };
+}
+
+function frameCard(theme: PaintContext["theme"], rows: readonly string[], width: number, inner: number): string[] {
+	const box = theme.symbols.box;
+	const border = (text: string): string => theme.fg("border", text);
+	if (width < 6 || inner < 1) return rows.map(row => padTo(truncate(row, inner), inner));
+	const top = border(`${box.topLeft}${box.horizontal.repeat(width - 2)}${box.topRight}`);
+	const bottom = border(`${box.bottomLeft}${box.horizontal.repeat(width - 2)}${box.bottomRight}`);
+	const side = border(box.vertical);
+	const body = rows.map(row => `${side} ${padTo(truncate(row, inner), inner)} ${side}`);
+	return [top, ...body, bottom];
+}
+
+function paintStartScreen(node: UiNode, cx: PaintContext): Block {
+	const props = node.props() as { term?: StartScreenLook };
+	const look = props.term;
+	const { theme, width } = cx;
+	if (!look || width < 8) return EMPTY_BLOCK;
+	const composer = node.children()[0];
+	const viewport = Math.max(0, Math.trunc(look.rows));
+	const cardWidth = width >= 48 ? Math.min(width - 4, 76) : Math.max(1, width - 2);
+	const left = Math.max(0, Math.floor((width - cardWidth) / 2));
+	const body: string[] = [];
+	const bodyHits: Hit[] = [];
+	let bodyCursor: Block["cursor"];
+
+	const logo = logoRows(look, cx, width);
+	if (logo.length > 0) body.push(...logo, "");
+
+	const meta = metaLine(theme, look);
+	const framed = look.framed && cardWidth >= 12 && composer !== undefined;
+	const innerWidth = framed ? Math.max(1, cardWidth - 4) : cardWidth;
+	const composerBlock = composer ? cx.paint(composer, innerWidth) : EMPTY_BLOCK;
+	const composerRows = composerBlock.rows.length > 0 ? [...composerBlock.rows] : [""];
+	if (framed) {
+		const cardContent = [...composerRows];
+		if (meta) cardContent.push(centeredLine(meta, innerWidth));
+		const cardRows = frameCard(theme, cardContent, cardWidth, innerWidth);
+		const cardTop = body.length;
+		for (const row of cardRows) body.push(spaces(left) + row);
+		const contentTop = cardTop + 1;
+		if (composerBlock.cursor) {
+			bodyCursor = { row: contentTop + composerBlock.cursor.row, col: left + 2 + composerBlock.cursor.col };
+		}
+		for (const hit of composerBlock.hits ?? []) {
+			bodyHits.push({ ...hit, row: contentTop + hit.row, col: left + 2 + hit.col });
+		}
+	} else {
+		const composerTop = body.length;
+		for (const row of composerRows) body.push(spaces(left) + row);
+		if (composerBlock.cursor) {
+			bodyCursor = { row: composerTop + composerBlock.cursor.row, col: left + composerBlock.cursor.col };
+		}
+		for (const hit of composerBlock.hits ?? []) {
+			bodyHits.push({ ...hit, row: composerTop + hit.row, col: left + hit.col });
+		}
+		if (meta) body.push(centeredLine(meta, width));
+	}
+
+	if (look.hints.length > 0) {
+		const hints = hintsLine(theme, look.hints);
+		if (hints) body.push("", centeredLine(hints, width));
+	}
+	if (look.status) {
+		const status = statusLine(theme, look.status);
+		if (status) body.push(centeredLine(status, width));
+	}
+
+	const footer = buildFooter(node, cx, look);
+	const rows: string[] = [];
+	let topPad = 0;
+	if (footer && viewport > 0) {
+		const available = Math.max(1, viewport - 1);
+		topPad = body.length <= available ? Math.max(0, Math.floor((available - body.length) / 2)) : 0;
+	}
+	for (let index = 0; index < topPad; index++) rows.push("");
+	rows.push(...body);
+	let footerTop = -1;
+	if (footer) {
+		if (viewport > 0) while (rows.length < viewport - 1) rows.push("");
+		else rows.push("");
+		footerTop = rows.length;
+		rows.push(footer.line);
+	}
+	const hits: Hit[] = [];
+	for (const hit of bodyHits) hits.push({ ...hit, row: hit.row + topPad });
+	if (footer && footerTop >= 0) {
+		for (const hit of footer.hits) hits.push({ ...hit, row: hit.row + footerTop });
+	}
+	const cursor = bodyCursor ? { row: bodyCursor.row + topPad, col: bodyCursor.col } : undefined;
+	return {
+		rows,
+		...(cursor ? { cursor } : {}),
+		...(hits.length > 0 ? { hits } : {}),
+	};
+}
+
+defineRolePainter("col", "zeta.start.screen", paintStartScreen);

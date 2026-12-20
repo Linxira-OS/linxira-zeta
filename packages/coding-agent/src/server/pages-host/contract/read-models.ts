@@ -344,6 +344,8 @@ export interface TeamRoomNode extends TeamGraphNodeBase {
 		readonly senderId: string;
 		readonly senderName: string;
 		readonly body: string;
+		/** Explicit first-level recipients of an internal post; absent means the room default. */
+		readonly targets?: readonly string[];
 	}>;
 }
 
@@ -993,6 +995,8 @@ export interface PluginRecord {
 	readonly srcLabel: string;
 	readonly scope: "user" | "project";
 	readonly enabled: boolean;
+	/** Set when an enabled project-scoped install overrides this user-scoped copy. */
+	readonly shadowedBy?: "project";
 	readonly status: PluginConfigStatus;
 	readonly tools: number;
 	readonly commands: number;

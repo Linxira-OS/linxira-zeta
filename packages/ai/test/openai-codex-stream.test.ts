@@ -16,6 +16,7 @@ import {
 	getOpenAICodexWebSocketDebugStats,
 	resetOpenAICodexHistoryAfterCompaction,
 } from "@linxiraos/pi-ai/providers/openai-codex-state";
+import { withCredentialRedaction } from "@linxiraos/pi-ai/providers/transform-messages";
 import type {
 	CodexCompactionRequestContext,
 	Context,
@@ -2855,6 +2856,60 @@ describe("openai-codex streaming", () => {
 		expect(result.content.find(block => block.type === "text")?.text).toBe("Hello after retry");
 	});
 
+	it("keeps a closed empty reasoning block readable across a retryable reset", async () => {
+		using tempDir = TempDir.createSync("@pi-codex-stream-");
+		setAgentDir(tempDir.path());
+		vi.spyOn(scheduler, "wait").mockResolvedValue(undefined);
+		const token = createCodexTestToken();
+		const errorSse =
+			[
+				{
+					type: "response.output_item.added",
+					output_index: 0,
+					item: { type: "reasoning", id: "rs_empty", summary: [] },
+				},
+				{ type: "error", code: "server_error", message: "temporary failure" },
+			]
+				.map(event => `data: ${JSON.stringify(event)}`)
+				.join("\n\n") + "\n\n";
+		let requestCount = 0;
+		const fetchMock = vi.fn(async () => {
+			requestCount += 1;
+			return new Response(
+				requestCount === 1 ? errorSse : createStatefulCodexSse("Hello after retry", "resp_retry"),
+				{
+					status: 200,
+					headers: { "content-type": "text/event-stream" },
+				},
+			);
+		});
+		const model = { ...createCodexTestModel("https://chatgpt.com/backend-api"), preferWebsockets: false };
+		const stream = withCredentialRedaction(true, () =>
+			streamOpenAICodexResponses(model, createCodexTestContext(), {
+				apiKey: token,
+				fetch: fetchMock as FetchImpl,
+			}),
+		);
+		const closedThinking: string[] = [];
+		const readPromise = (async () => {
+			for await (const event of stream) {
+				if (event.type !== "thinking_end") continue;
+				const block = event.partial.content[event.contentIndex];
+				if (block?.type !== "thinking") {
+					throw new Error("thinking_end partial does not carry the closed thinking block");
+				}
+				closedThinking.push(block.thinking);
+			}
+		})();
+		const result = await stream.result();
+		await readPromise;
+
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+		expect(result.stopReason).toBe("stop");
+		expect(closedThinking).toEqual([""]);
+		expect(result.content.find(block => block.type === "text")?.text).toBe("Hello after retry");
+	});
+
 	it("stops reading SSE responses after a terminal response event", async () => {
 		using tempDir = TempDir.createSync("@pi-codex-stream-");
 		setAgentDir(tempDir.path());
@@ -2993,6 +3048,22 @@ describe("openai-codex streaming", () => {
 				},
 			},
 		],
+		[
+			"gateway upstream_stream_truncated event",
+			{
+				type: "error",
+				code: "upstream_stream_truncated",
+				message: "upstream stream ended before a completion event; this turn may be incomplete",
+			},
+		],
+		[
+			"gateway upstream_http2_stream_error event",
+			{
+				type: "error",
+				code: "upstream_http2_stream_error",
+				message: "Upstream HTTP/2 stream failed",
+			},
+		],
 	])("completeSimple retries transient %s SSE events before surfacing an error", async (_label, errorEvent) => {
 		using tempDir = TempDir.createSync("@pi-codex-stream-");
 		setAgentDir(tempDir.path());
@@ -3125,6 +3196,34 @@ describe("openai-codex streaming", () => {
 			expect(result.errorMessage).toContain("incomplete chunked read");
 		},
 	);
+
+	it("surfaces a retryable gateway truncation after streamed reasoning without internal replay", async () => {
+		const { result, eventTypes, fetchMock } = await runCodexSseEvents([
+			{
+				type: "response.output_item.added",
+				item: { type: "reasoning", id: "rs_partial", summary: [] },
+			},
+			{
+				type: "response.reasoning_summary_part.added",
+				item_id: "rs_partial",
+				summary_index: 0,
+				part: { type: "summary_text", text: "" },
+			},
+			{ type: "response.reasoning_summary_text.delta", item_id: "rs_partial", summary_index: 0, delta: "think" },
+			{
+				type: "error",
+				code: "upstream_stream_truncated",
+				message: "upstream stream ended before a completion event; this turn may be incomplete",
+			},
+		]);
+
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+		expect(eventTypes).toContain("thinking_delta");
+		expect(result.stopReason).toBe("error");
+		expect(AIError.is(result.errorId, AIError.Flag.Transient)).toBe(true);
+		expect(AIError.retriable(result.errorId)).toBe(true);
+		expect(result.errorMessage).toContain("upstream_stream_truncated");
+	});
 
 	it("retries a pre-response watchdog timeout with a fresh attempt signal", async () => {
 		using tempDir = TempDir.createSync("@pi-codex-stream-");

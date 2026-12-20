@@ -21,6 +21,7 @@ import { BUILTIN_CONTROL_SLASH_COMMANDS } from "./builtin-control";
 import { BUILTIN_LIFECYCLE_SLASH_COMMANDS } from "./builtin-lifecycle";
 import { BUILTIN_MARKETPLACE_SLASH_COMMANDS, reloadTuiPluginState } from "./builtin-marketplace";
 import { BUILTIN_MODE_SLASH_COMMANDS } from "./builtin-modes";
+import { BUILTIN_PAGES_SLASH_COMMAND } from "./builtin-pages";
 import { BUILTIN_SESSION_SLASH_COMMANDS } from "./builtin-session";
 import { BUILTIN_SKILLS_SLASH_COMMANDS } from "./builtin-skills";
 import { BUILTIN_TWO_FACTOR_SLASH_COMMAND } from "./builtin-two-factor";
@@ -56,6 +57,7 @@ const BUILTIN_SLASH_COMMAND_REGISTRY: ReadonlyArray<SlashCommandSpec> = [
 	...BUILTIN_SKILLS_SLASH_COMMANDS,
 	...BUILTIN_CONTROL_SLASH_COMMANDS,
 	...BUILTIN_ZETA_SLASH_COMMANDS,
+	BUILTIN_PAGES_SLASH_COMMAND,
 	BUILTIN_AMBIENT_SLASH_COMMAND,
 	BUILTIN_CHANNELS_SLASH_COMMAND,
 	BUILTIN_TWO_FACTOR_SLASH_COMMAND,

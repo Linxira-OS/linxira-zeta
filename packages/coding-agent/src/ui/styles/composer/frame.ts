@@ -65,7 +65,11 @@ function paintComposer(node: UiNode, cx: PaintContext): Block {
 	const side = shape.sideWidth(paddingX);
 	const box = theme.symbols.box;
 	const gutterText = composerGutter(shape, theme, box);
-	const gutterWidth = gutterText ? Math.min(visibleWidth(gutterText), Math.max(0, cx.width - 2 * side)) : 0;
+	const multilineGutterText = shape.multilineGutterFor?.(theme, box) ?? gutterText;
+	const gutterWidth = Math.min(
+		Math.max(visibleWidth(gutterText), visibleWidth(multilineGutterText)),
+		Math.max(0, cx.width - 2 * side),
+	);
 	const contentWidth = Math.max(0, cx.width - 2 * side - gutterWidth);
 	// A side-bordered shape without padding keeps a column for the end-of-row caret.
 	const reserve = shape.sideBorders && paddingX === 0 ? 1 : 0;
@@ -93,6 +97,7 @@ function paintComposer(node: UiNode, cx: PaintContext): Block {
 		...(status ? { status } : {}),
 	};
 	const gutter = truncate(gutterText, gutterWidth, "", false);
+	const multilineGutter = truncate(multilineGutterText, gutterWidth, "", false);
 	const continuationGutter = truncate(
 		composerContinuationGutter(shape, theme, box, gutterText),
 		gutterWidth,
@@ -104,6 +109,7 @@ function paintComposer(node: UiNode, cx: PaintContext): Block {
 	if (top !== undefined) rows.push(top);
 	let cursor: Cell | undefined;
 	const fieldRows = block.rows.length > 0 ? block.rows : [""];
+	const firstGutter = fieldRows.length > 1 ? multilineGutter : gutter;
 	const imeSafeCursorTail = term.imeSafeCursor === true && shape.sideBorders;
 	for (let i = 0; i < fieldRows.length; i++) {
 		const text = fieldRows[i]!;
@@ -115,7 +121,7 @@ function paintComposer(node: UiNode, cx: PaintContext): Block {
 			first: i === 0,
 			last: i === fieldRows.length - 1,
 			imeSafeCursorTail: i === fieldRows.length - 1 && imeSafeCursorTail,
-			gutter: i === 0 ? gutter : continuationGutter,
+			gutter: i === 0 ? firstGutter : continuationGutter,
 			overflow: Math.max(0, width - contentWidth),
 		});
 		const textFirst = Array.isArray(rendered);

@@ -58,6 +58,15 @@ describe("resolvePagesSurfacePath", () => {
 		expect(resolvePagesSurfacePath("/")).toBe("/home");
 		expect(resolvePagesSurfacePath("/settings")).toBeNull();
 	});
+
+	test("maps every plugins entry and alias to the plugins client route", () => {
+		expect(resolvePagesSurfacePath("/pages/plugins/")).toBe("/plugins");
+		expect(resolvePagesSurfacePath("/pages/plugins")).toBe("/plugins");
+		expect(resolvePagesSurfacePath("/plugins")).toBe("/plugins");
+		expect(resolvePagesSurfacePath("/plugins/")).toBe("/plugins");
+		expect(resolvePagesSurfacePath("/zeta-pages/plugins")).toBe("/plugins");
+		expect(resolvePagesSurfacePath("/zeta-pages/plugins/")).toBe("/plugins");
+	});
 });
 
 describe("classifyRequest page entries", () => {
@@ -68,6 +77,9 @@ describe("classifyRequest page entries", () => {
 		expect(classifyRequest(request("/pages/board/"), true, false)).toEqual({ type: "unavailable" });
 		expect(classifyRequest(request("/home"), true, true)).toEqual({ type: "pages-static" });
 		expect(classifyRequest(request("/team"), true, true)).toEqual({ type: "pages-static" });
+		expect(classifyRequest(request("/pages/plugins/"), true, true)).toEqual({ type: "pages-static" });
+		expect(classifyRequest(request("/plugins"), true, true)).toEqual({ type: "pages-static" });
+		expect(classifyRequest(request("/zeta-pages/plugins"), true, true)).toEqual({ type: "pages-static" });
 		expect(classifyRequest(request("/"), true, true)).toEqual({ type: "pages-static" });
 		expect(classifyRequest(request("/settings"), true, true)).toEqual({ type: "unavailable" });
 	});
@@ -84,6 +96,7 @@ describe("serve identity and the pages command", () => {
 		expect(resolvePagesDir()).not.toBeNull();
 		expect(serveIdentity().pages?.home).toBe("http://127.0.0.1:43143/pages/home/");
 		expect(serveIdentity().pages?.board).toBe("http://127.0.0.1:43143/pages/board/");
+		expect(serveIdentity().pages?.plugins).toBe("http://127.0.0.1:43143/pages/plugins/");
 
 		pagesBundle(undefined);
 		expect(resolvePagesDir()).toBeNull();
@@ -92,19 +105,28 @@ describe("serve identity and the pages command", () => {
 		expect(identity.pages).toBeUndefined();
 	});
 
-	test("PAGE_NAMES carries board and the command resolves advertised and fallback URLs", () => {
+	test("PAGE_NAMES carries board and plugins, and the command resolves advertised and fallback URLs", () => {
 		expect(PAGE_NAMES).toContain("home");
 		expect(PAGE_NAMES).toContain("board");
+		expect(PAGE_NAMES).toContain("plugins");
 		const identity = {
 			app: "zeta",
 			version: "0.0.0",
 			pid: 1,
 			startedAt: new Date().toISOString(),
 			webUrl: "http://127.0.0.1:43143/",
-			pages: { team: "", rooms: "", im: "", board: "http://127.0.0.1:43143/pages/board/" },
+			pages: {
+				team: "",
+				rooms: "",
+				im: "",
+				board: "http://127.0.0.1:43143/pages/board/",
+				plugins: "http://127.0.0.1:43143/pages/plugins/",
+			},
 		};
 		expect(pageUrlFromIdentity(identity, "board")).toBe("http://127.0.0.1:43143/pages/board/");
+		expect(pageUrlFromIdentity(identity, "plugins")).toBe("http://127.0.0.1:43143/pages/plugins/");
 		const fallback = { ...identity, pages: undefined };
 		expect(pageUrlFromIdentity(fallback, "board")).toBe("http://127.0.0.1:43143/pages/board/");
+		expect(pageUrlFromIdentity(fallback, "plugins")).toBe("http://127.0.0.1:43143/pages/plugins/");
 	});
 });

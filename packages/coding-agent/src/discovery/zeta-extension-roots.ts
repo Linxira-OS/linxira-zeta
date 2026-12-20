@@ -31,8 +31,9 @@ import { YAML } from "bun";
 import { readDirEntries, readFile } from "../capability/fs";
 import type { ExtensionRootMode, LoadContext } from "../capability/types";
 import { getEnabledPlugins } from "../extensibility/plugins/loader";
+import { activeSessionPluginScope } from "../extensibility/plugins/session-scope";
 import { expandTilde } from "../tools/path-utils";
-import { listClaudePluginRoots } from "./helpers";
+import { listClaudePluginInstallPaths, listClaudePluginRoots } from "./helpers";
 
 /** A resolved extension package directory wired into the discovery surfaces. */
 export interface ZetaExtensionRoot {
@@ -373,12 +374,22 @@ async function realpathOrResolved(p: string): Promise<string> {
 
 async function listInstalledPluginRoots(ctx: LoadContext): Promise<InjectedRoot[]> {
 	try {
-		const [plugins, marketplaceRoots] = await Promise.all([
-			getEnabledPlugins(ctx.cwd, { home: ctx.home }),
-			listClaudePluginRoots(ctx.home, ctx.cwd),
+		const sessionScope = activeSessionPluginScope();
+		const [plugins, marketplaceRoots, registeredMarketplacePaths] = await Promise.all([
+			getEnabledPlugins(ctx.cwd, { home: ctx.home, pluginScope: sessionScope ?? null }),
+			listClaudePluginRoots(ctx.home, ctx.cwd, sessionScope ?? null),
+			listClaudePluginInstallPaths(ctx.home, ctx.cwd, sessionScope ?? null),
 		]);
+		// Filter against marketplace paths owned by this scope (or global), even
+		// when the entry is disabled: a disabled marketplace runtime link must not
+		// leak into Zeta extension roots, while a path owned by another session is
+		// excluded from the filter so a session-visible npm/link root is not dropped.
 		const marketplaceRealpaths = new Set(
-			await Promise.all(marketplaceRoots.roots.map(root => realpathOrResolved(root.path))),
+			await Promise.all(
+				[...marketplaceRoots.roots.map(root => root.path), ...registeredMarketplacePaths].map(path =>
+					realpathOrResolved(path),
+				),
+			),
 		);
 		const installedRoots = await Promise.all(
 			plugins.map(async plugin => ({

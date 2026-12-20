@@ -6,16 +6,29 @@ import {
 	type CompactionBoundaries,
 	type ContextBreakdown,
 	type ContextSavingsEstimate,
+	type ContextUsageSession,
 } from "./context-usage";
 import type { ScopeLike } from "../config/registry";
-import type { AgentSession } from "./agent-session";
 import { resolveSpeculationMethod } from "./compaction-methods";
 import { estimateInlineSavings } from "./snapcompact-inline";
 import { resolveModelCompactionSettings } from "./model-compaction-threshold";
 import { resolveSessionCompactionSettings } from "./session-compaction";
+import type { CustomEntry } from "./session-entries";
 import { resolveSpeculationLeadTokens } from "./speculation-lead";
 
 import { cfgSnapcompactShape, cfgSnapcompactSystemPrompt, cfgSnapcompactToolResults } from "./context-settings";
+
+/** Session surface the context breakdown reads; main and focused-view sessions satisfy it structurally. */
+export interface ContextBreakdownSession extends ContextUsageSession {
+	readonly settings: ScopeLike;
+	readonly sessionManager: {
+		getSessionId(): string;
+		getEntries(): readonly unknown[];
+	};
+	readonly agent: ContextUsageSession["agent"] & {
+		prunesToolDescriptions?(model: Model | undefined): boolean;
+	};
+}
 
 /** Resolve session policy before handing pure boundary arithmetic to the UI. */
 export function getSessionCompactionBoundaries(
@@ -37,9 +50,27 @@ export function getSessionCompactionBoundaries(
 	);
 }
 
+/** Only custom entries can carry the conversation compaction override. */
+function isCustomEntry(entry: unknown): entry is CustomEntry {
+	return (
+		typeof entry === "object" &&
+		entry !== null &&
+		"type" in entry &&
+		entry.type === "custom" &&
+		"id" in entry &&
+		typeof entry.id === "string" &&
+		"parentId" in entry &&
+		(entry.parentId === null || typeof entry.parentId === "string") &&
+		"timestamp" in entry &&
+		typeof entry.timestamp === "string" &&
+		"customType" in entry &&
+		typeof entry.customType === "string"
+	);
+}
+
 /** Read host settings and optionally run the provider's inline-image planner. */
 export function computeSessionContextBreakdown(
-	session: AgentSession,
+	session: ContextBreakdownSession,
 	options?: { snapcompactSavings?: boolean },
 ): ContextBreakdown {
 	let snapcompact: ContextSavingsEstimate | undefined;
@@ -56,8 +87,11 @@ export function computeSessionContextBreakdown(
 		}
 	}
 	return computeContextBreakdown(session, {
-		compaction: resolveSessionCompactionSettings(session.settings, session.model, session.sessionManager),
-		sourceRevision: session.settings.revision,
+		compaction: resolveSessionCompactionSettings(session.settings, session.model, {
+			getSessionId: () => session.sessionManager.getSessionId(),
+			getEntries: () => session.sessionManager.getEntries().filter(isCustomEntry),
+		}),
+		sourceRevision: "settings" in session.settings ? session.settings.settings.revision : session.settings.revision,
 		snapcompact,
 	});
 }

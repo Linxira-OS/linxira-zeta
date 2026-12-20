@@ -22,16 +22,17 @@
 | Field | Type | Required | Description |
 | --- | --- | ---: | --- |
 | `action` | `"list" \| "install" \| "uninstall" \| "set_enabled" \| "list_dev" \| "scaffold" \| "validate" \| "load_dev" \| "reload" \| "discard"` | Yes | Lifecycle or development operation. |
-| `target` | `string` | Mutations | Installed target: package spec (`pkg@1.2.3`, `@scope/pkg`, `github:user/repo#ref`, git URL) or local plugin directory (`.`, `./path`, absolute, `~/…`). Dev actions: plugin name (`[A-Za-z0-9._-]`). |
+| `target` | `string` | Mutations | Installed target: package spec (`pkg@1.2.3`, `@scope/pkg`, `github:user/repo#ref`, git URL), marketplace plugin ID (`name@marketplace`), or local plugin directory (`.`, `./path`, absolute, `~/…`). Dev actions: plugin name (`[A-Za-z0-9._-]`). |
 | `enabled` | `boolean` | `set_enabled` | Desired installed state. |
+| `scope` | `"session" \| "all"` | No | Mutation scope. Default `"session"`: install/link records a session-owned plugin visible only to this live session, and `set_enabled`/`uninstall` write a session override or remove a session-owned plugin without touching persisted global state. `"all"` persists the change for every session. |
 | `description` | `string` | No | One-line description used by `scaffold`. |
 
 ## Outputs
 
 Compact text plus `details` JSON:
 
-- `list`: plugins with `{ name, version, source, enabled, path }`.
-- mutations against installed plugins: `{ action, plugin, restartRequired: true, note }`.
+- `list`: merged npm/link and marketplace plugins with effective session state and ownership (`{ name, version, source, enabled, path }` plus ownership where applicable).
+- mutations against installed plugins: `{ action, plugin, restartRequired: true, note }`. Session-owned installs report `restart-required` for extension/hook loading on the next session start; live session overrides apply to discovery in the current session.
 - `scaffold`: `{ action: "scaffold", devPlugin, validation }`; `index.ts` registers a read-only example tool and slash command `/<name>`.
 - `validate`: `{ action: "validate", validation: { ok, errors, warnings, entry, pages } }`.
 - `load_dev` / `reload`: `{ action, devPlugin: { name, root, loaded, toolNames, commandNames } }`.

@@ -1,7 +1,9 @@
 .zeta-pages-root {
 	display: flex;
 	flex-direction: column;
-	min-height: 100vh;
+	height: 100dvh;
+	max-height: 100dvh;
+	overflow: hidden;
 	background: var(--bg);
 	color: var(--text);
 }

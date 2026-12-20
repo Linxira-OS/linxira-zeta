@@ -19,13 +19,15 @@ describe("external page routes", () => {
 		expect(pageRouteFromPath("/board/")).toBe("board");
 	});
 
-	test("rooms, IM and models keep their own paths", () => {
+	test("rooms, IM, models and plugins keep their own paths", () => {
 		expect(pageRouteFromPath("/rooms")).toBe("rooms");
 		expect(pageRouteFromPath("/rooms/")).toBe("rooms");
 		expect(pageRouteFromPath("/im")).toBe("im");
 		expect(pageRouteFromPath("/im/")).toBe("im");
 		expect(pageRouteFromPath("/models")).toBe("models");
 		expect(pageRouteFromPath("/models/")).toBe("models");
+		expect(pageRouteFromPath("/plugins")).toBe("plugins");
+		expect(pageRouteFromPath("/plugins/")).toBe("plugins");
 	});
 
 	test("the mounted and alias prefixes resolve to the same pages", () => {
@@ -42,6 +44,10 @@ describe("external page routes", () => {
 		expect(pageRouteFromPath("/zeta-pages/models/")).toBe("models");
 		expect(pageRouteFromPath("/zeta-pages/board")).toBe("board");
 		expect(pageRouteFromPath("/pages/board/")).toBe("board");
+		expect(pageRouteFromPath("/pages/plugins")).toBe("plugins");
+		expect(pageRouteFromPath("/pages/plugins/")).toBe("plugins");
+		expect(pageRouteFromPath("/zeta-pages/plugins")).toBe("plugins");
+		expect(pageRouteFromPath("/zeta-pages/plugins/")).toBe("plugins");
 	});
 
 	test("an unknown deep link falls back to Team Home, not a blank route", () => {
@@ -57,6 +63,7 @@ describe("page navigation paths", () => {
 		expect(pagePathFor("rooms", "/team")).toBe("/rooms");
 		expect(pagePathFor("im", "/team")).toBe("/zeta-pages/im");
 		expect(pagePathFor("models", "/team")).toBe("/models");
+		expect(pagePathFor("plugins", "/team")).toBe("/plugins");
 	});
 
 	test("navigation keeps the /pages or /zeta-pages mount", () => {
@@ -70,5 +77,8 @@ describe("page navigation paths", () => {
 		expect(pagePathFor("board", "/pages/team")).toBe("/pages/board");
 		expect(pagePathFor("board", "/zeta-pages/team")).toBe("/zeta-pages/board");
 		expect(pagePathFor("board", "/team")).toBe("/board");
+		expect(pagePathFor("plugins", "/pages/team")).toBe("/pages/plugins");
+		expect(pagePathFor("plugins", "/zeta-pages/team")).toBe("/zeta-pages/plugins");
+		expect(pagePathFor("plugins", "/team")).toBe("/plugins");
 	});
 });

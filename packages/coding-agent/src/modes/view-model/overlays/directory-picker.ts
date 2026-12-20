@@ -40,6 +40,10 @@ export interface DirectoryPickerListing {
 	roots: DirectoryPickerEntry[];
 	/** Pinned directories, always shown first. */
 	pins: DirectoryPickerEntry[];
+	/** Cross-platform quick locations (home, AppData, Desktop, drives, mounts, …). */
+	quick: DirectoryPickerEntry[];
+	/** Recently used project/workspace directories. */
+	recent: DirectoryPickerEntry[];
 	/** Subdirectories of `current`, folders only. */
 	directories: DirectoryPickerEntry[];
 	/** Whether `current` itself can become the session directory. */
@@ -76,7 +80,7 @@ export interface DirectoryPickerOptions {
 	onChange?: () => void;
 }
 
-export type DirectoryPickerRowKind = "use" | "parent" | "pin" | "root" | "dir" | "note";
+export type DirectoryPickerRowKind = "use" | "parent" | "pin" | "quick" | "recent" | "root" | "dir" | "note";
 
 /** One rendered row: what activating it does, and its picker item fields. */
 export interface DirectoryPickerRow {
@@ -135,7 +139,13 @@ export function buildDirectoryPickerRows(
 			description: abbreviateDirectory(listing.parent, home),
 		});
 	}
+	const pathKey = (value: string): string => {
+		const resolved = path.resolve(value);
+		return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+	};
+	const seen = new Set<string>();
 	for (const pin of listing.pins) {
+		seen.add(pathKey(pin.path));
 		const pinnedPath = abbreviateDirectory(pin.path, home);
 		rows.push({
 			kind: "pin",
@@ -147,6 +157,20 @@ export function buildDirectoryPickerRows(
 			state: tuiText("cdPickerPinned", "pin"),
 		});
 	}
+	const rootsHere = current === null ? new Set(listing.roots.map(root => pathKey(root.path))) : undefined;
+	const pushLocation = (kind: "quick" | "recent", entry: DirectoryPickerEntry): void => {
+		const key = pathKey(entry.path);
+		if (seen.has(key) || rootsHere?.has(key)) return;
+		seen.add(key);
+		rows.push({
+			kind,
+			entry,
+			label: entry.name,
+			description: entry.detail ?? abbreviateDirectory(entry.path, home),
+		});
+	};
+	for (const entry of listing.quick ?? []) pushLocation("quick", entry);
+	for (const entry of listing.recent ?? []) pushLocation("recent", entry);
 	for (const root of listing.roots) {
 		rows.push({ kind: "root", entry: root, label: root.name, description: root.detail });
 	}
@@ -296,6 +320,8 @@ export class DirectoryPickerModel {
 				this.select(row.entry.path);
 				return;
 			case "parent":
+			case "quick":
+			case "recent":
 			case "root":
 			case "dir":
 				this.navigate(row.entry.path);

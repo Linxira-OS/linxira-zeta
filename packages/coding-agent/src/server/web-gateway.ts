@@ -198,6 +198,16 @@ import {
 	handleSkillsSearch,
 	handleSkillsUpdate,
 } from "./web-gateway/skills";
+import { handleDeleteTab, handleListTabs, handleOpenTab, handlePatchTabs } from "./web-gateway/tabs";
+import {
+	handleLiveSessionsGet,
+	handleLocalHandoffCancel,
+	handleLocalHandoffCommit,
+	handleLocalHandoffPrepare,
+	handleSessionAdopt,
+	handleSessionAdoptCommit,
+	handleSessionTerminate,
+} from "./web-gateway/session-handoff";
 import { handleGetTracking, handleTrackingEvents } from "./web-gateway/tracking";
 import { handleUpdateCheck, handleUpdateDownload, handleUpdateInstall } from "./web-gateway/update";
 import { handleUsageDaily } from "./web-gateway/usage-daily";
@@ -237,6 +247,15 @@ const SESSION_ID_PART = "[A-Za-z0-9-]+";
 const PROVIDER_PART = "[A-Za-z0-9_.-]+";
 
 const SESSION_LIST_RE = /^\/api\/sessions$/;
+// Session ownership handoff and live listing (see web-gateway/session-handoff.ts).
+// Literal routes precede SESSION_ID_RE so ids like `live` are not captured.
+const SESSION_LIVE_RE = /^\/api\/sessions\/live$/;
+const SESSION_ADOPT_RE = /^\/api\/sessions\/adopt$/;
+const SESSION_ADOPT_COMMIT_RE = /^\/api\/sessions\/adopt\/commit$/;
+const SESSION_HANDOFF_LOCAL_RE = new RegExp(`^/api/sessions/(${SESSION_ID_PART})/handoff/local$`);
+const SESSION_HANDOFF_LOCAL_COMMIT_RE = new RegExp(`^/api/sessions/(${SESSION_ID_PART})/handoff/local/commit$`);
+const SESSION_HANDOFF_LOCAL_CANCEL_RE = new RegExp(`^/api/sessions/(${SESSION_ID_PART})/handoff/local/cancel$`);
+const SESSION_TERMINATE_RE = new RegExp(`^/api/sessions/(${SESSION_ID_PART})/terminate$`);
 // Literal `archived` routes must precede SESSION_ID_RE or the id pattern
 // swallows the literal path segment.
 const ARCHIVED_SESSIONS_RE = /^\/api\/sessions\/archived$/;
@@ -249,6 +268,9 @@ const SESSION_THINKING_RE = new RegExp(`^/api/sessions/(${SESSION_ID_PART})/entr
 const SESSION_EXPORT_RE = new RegExp(`^/api/sessions/(${SESSION_ID_PART})/export$`);
 const SESSION_ARTIFACTS_RE = new RegExp(`^/api/sessions/(${SESSION_ID_PART})/artifacts$`);
 const SESSION_ARTIFACT_RE = new RegExp(`^/api/sessions/(${SESSION_ID_PART})/artifacts/(.+)$`);
+// Backend-owned global session tabs (see web-gateway/tabs.ts).
+const TABS_RE = /^\/api\/tabs$/;
+const TAB_ID_RE = new RegExp(`^/api/tabs/(${SESSION_ID_PART})$`);
 
 // Literal agent routes are matched before the generic /api/agent/:id forms.
 const AGENT_ID_RE = new RegExp(`^/api/agent/(${SESSION_ID_PART})$`);
@@ -551,7 +573,16 @@ export async function webGatewayFetch(req: Request, remoteAddr?: string): Promis
 	// itself. Attached clients reach it here instead of refusing `/restart`.
 	if (pathname === "/api/server/restart") {
 		if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
-		return json(requestServeRestart());
+		if (!local) return json({ error: "Forbidden" }, 403);
+		const body = await req.json().catch(() => null);
+		const force =
+			body !== null &&
+			typeof body === "object" &&
+			!Array.isArray(body) &&
+			(body as Record<string, unknown>).force === true;
+		const reply = requestServeRestart({ force });
+		const status = !reply.accepted && reply.reason === "busy" ? 409 : 200;
+		return json(reply, status);
 	}
 
 	// Work state + version handoff are host-owned control actions. A remote
@@ -579,6 +610,50 @@ export async function webGatewayFetch(req: Request, remoteAddr?: string): Promis
 		return json(reply, status);
 	}
 
+	if (SESSION_LIVE_RE.test(pathname)) {
+		if (req.method === "GET") return handleLiveSessionsGet();
+		return json({ error: "Method not allowed" }, 405);
+	}
+
+	if (SESSION_ADOPT_RE.test(pathname)) {
+		if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+		if (!local) return json({ error: "Forbidden" }, 403);
+		return handleSessionAdopt(req);
+	}
+
+	if (SESSION_ADOPT_COMMIT_RE.test(pathname)) {
+		if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+		if (!local) return json({ error: "Forbidden" }, 403);
+		return handleSessionAdoptCommit(req);
+	}
+
+	const handoffLocal = capture(pathname, SESSION_HANDOFF_LOCAL_RE);
+	if (handoffLocal) {
+		if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+		if (!local) return json({ error: "Forbidden" }, 403);
+		return handleLocalHandoffPrepare(req, handoffLocal[0]!);
+	}
+
+	const handoffLocalCommit = capture(pathname, SESSION_HANDOFF_LOCAL_COMMIT_RE);
+	if (handoffLocalCommit) {
+		if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+		if (!local) return json({ error: "Forbidden" }, 403);
+		return handleLocalHandoffCommit(req, handoffLocalCommit[0]!);
+	}
+
+	const handoffLocalCancel = capture(pathname, SESSION_HANDOFF_LOCAL_CANCEL_RE);
+	if (handoffLocalCancel) {
+		if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+		if (!local) return json({ error: "Forbidden" }, 403);
+		return handleLocalHandoffCancel(req, handoffLocalCancel[0]!);
+	}
+
+	const terminateTarget = capture(pathname, SESSION_TERMINATE_RE);
+	if (terminateTarget) {
+		if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+		return handleSessionTerminate(terminateTarget[0]!);
+	}
+
 	if (SESSION_LIST_RE.test(pathname)) {
 		if (req.method === "GET") return handleListSessions();
 		return json({ error: "Method not allowed" }, 405);
@@ -599,6 +674,19 @@ export async function webGatewayFetch(req: Request, remoteAddr?: string): Promis
 	const unarchiveTarget = capture(pathname, SESSION_UNARCHIVE_RE);
 	if (unarchiveTarget) {
 		if (req.method === "POST") return handleUnarchiveSession(unarchiveTarget[0]);
+		return json({ error: "Method not allowed" }, 405);
+	}
+
+	if (TABS_RE.test(pathname)) {
+		if (req.method === "GET") return handleListTabs();
+		if (req.method === "POST") return handleOpenTab(req);
+		if (req.method === "PATCH") return handlePatchTabs(req);
+		return json({ error: "Method not allowed" }, 405);
+	}
+
+	const tabId = capture(pathname, TAB_ID_RE);
+	if (tabId) {
+		if (req.method === "DELETE") return handleDeleteTab(tabId[0]);
 		return json({ error: "Method not allowed" }, 405);
 	}
 

@@ -306,6 +306,8 @@ export interface ComposerOptions {
 	readonly history?: readonly string[];
 	/** The placeholder the terminal shows on an empty draft (none by default). */
 	readonly placeholder?: TspText;
+	/** Where the terminal places the empty placeholder: right (default) or left on the start screen. */
+	readonly placeholderAlign?: Accessor<"left" | "right">;
 	/** Shape id (`box` default; unknown ids draw as `box`). */
 	readonly shape?: string;
 	readonly paddingX?: number;
@@ -400,6 +402,7 @@ export class Composer {
 	readonly #linksRevision = signal(0);
 	/** The terminal's hint in an empty draft (the app's live composer hint). */
 	readonly #placeholder = signal<TspText | undefined>(undefined);
+	readonly #placeholderAlign: Accessor<"left" | "right">;
 	/** A passing state the terminal shows in the hint's place, over a prediction too (the history loading). */
 	readonly #notice = signal<TspText | undefined>(undefined);
 	/** What Tern shows in an empty draft (the session's title, who the draft goes to); undefined: the default. */
@@ -501,6 +504,7 @@ export class Composer {
 		this.#autocomplete = options.autocomplete;
 		this.#imeSafeCursor = signal(options.imeSafeCursor === true);
 		this.#placeholder.set(options.placeholder);
+		this.#placeholderAlign = options.placeholderAlign ?? (() => "right");
 		for (const entry of options.history ?? []) this.addToHistory(entry);
 		this.#vimOn = signal(options.vim === true);
 		const composer = this;
@@ -2354,6 +2358,7 @@ export class Composer {
 				placeholder:
 					this.#notice() ??
 					(this.#shownPrediction() || (terminal && this.#faint()) ? null : (this.#placeholder() ?? null)),
+				placeholderAlign: this.#placeholderAlign(),
 				...(sel ? { selection: { from: sel.from, to: sel.to } } : {}),
 				caretOverflow: caretOverflow(shape(), paddingX),
 				...(this.#caretGlyph() ? { caretGlyph: this.#caretGlyph() } : {}),

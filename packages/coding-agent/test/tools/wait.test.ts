@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
 import {
 	type Agent,
 	type AgentMessage,
+	type AgentToolContext,
 	type AgentToolResult,
 	TOOL_INTERRUPT_ABORT_REASON,
 } from "@linxiraos/pi-agent-core";
@@ -109,6 +110,52 @@ describe("wait", () => {
 		expect(manager.isJobResultConsumed(id)).toBe(true);
 		expect(manager.isDeliverySuppressed(id)).toBe(true);
 	});
+
+	test.each(["eval", "bash"] as const)(
+		"a wait called from inside a running %s job neither waits on nor watches its own job",
+		async jobType => {
+			const manager = new AsyncJobManager({ onJobComplete: () => {} });
+			const own = Promise.withResolvers<string>();
+			const ownId = manager.register(jobType, "cell", async () => own.promise, {
+				ownerId: "Main",
+				toolCallId: "cell-call",
+			});
+			const subagent = Promise.withResolvers<string>();
+			const subagentId = manager.register("task", "Scout", async () => subagent.promise, {
+				id: "Scout",
+				agentId: "Scout",
+				ownerId: "Main",
+			});
+			const context = { parentToolCallId: "cell-call" } as AgentToolContext;
+			const waiting = new WaitTool(session(manager)).execute("bridged-wait", {}, undefined, undefined, context);
+			try {
+				await flushMicrotasks();
+				// Watching the job that runs this wait suppresses its delivery, which removes it
+				// from the owner's wake sources while it is still running.
+				expect(manager.isDeliverySuppressed(ownId)).toBe(false);
+				expect(manager.isDeliverySuppressed(subagentId)).toBe(true);
+
+				subagent.resolve("found it");
+				const result = await waiting;
+				expect(result.details?.jobs?.map(job => job.id)).toEqual([subagentId]);
+
+				// A second wait inside the same job has nothing left instead of waiting on itself.
+				const again = await new WaitTool(session(manager)).execute(
+					"bridged-wait-2",
+					{},
+					undefined,
+					undefined,
+					context,
+				);
+				expect(report(again)).toContain("Nothing to wait for");
+			} finally {
+				subagent.resolve("cleanup");
+				own.resolve("done");
+				await waiting.catch(() => {});
+				await manager.dispose();
+			}
+		},
+	);
 
 	test("live wait updates only on changes to watched jobs, coalescing progress and preserving elapsed clocks", async () => {
 		vi.useFakeTimers();

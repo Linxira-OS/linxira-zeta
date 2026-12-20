@@ -72,8 +72,9 @@ function embeddedPercent(percent: number): string {
 /** Cells the embedded gauge needs for its labels (the window label alone while usage is unknown). */
 function embeddedWidth(context: StatusContext): number {
 	const { percent } = context;
-	const windowLabel = formatNumber(context.window) + compactionMark(context);
-	return (percent === null ? 0 : embeddedPercent(percent).length + 2) + windowLabel.length + 2;
+	const mark = compactionMark(context);
+	const windowLabel = formatNumber(context.window) + (percent === null ? mark : "");
+	return (percent === null ? 0 : embeddedPercent(percent).length + mark.length + 2) + windowLabel.length + 2;
 }
 
 /** The gauge rule of `width` cells between the groups. */
@@ -94,8 +95,9 @@ function gauge(look: StatusTopLook, width: number, embedded: boolean, cx: PaintC
 	let windowStart = -1;
 	let scale = width;
 	if (embedded && width >= embeddedWidth(look.context)) {
-		percentLabel = percent === null ? "" : embeddedPercent(overflow ? percent : clamped);
-		windowLabel = formatNumber(look.context.window) + compactionMark(look.context);
+		const mark = compactionMark(look.context);
+		percentLabel = percent === null ? "" : embeddedPercent(overflow ? percent : clamped) + mark;
+		windowLabel = formatNumber(look.context.window) + (percent === null ? mark : "");
 		if (overflow) {
 			percentStart = width - percentLabel.length;
 			windowStart = percentStart - 1 - windowLabel.length;

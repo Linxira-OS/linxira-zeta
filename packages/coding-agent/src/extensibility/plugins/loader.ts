@@ -28,6 +28,12 @@ import { clearPluginLocaleCache, loadPluginLocaleCatalog, type PluginLocaleCatal
 import { parsePluginUi } from "./parser";
 import { normalizePluginRuntimeConfig, readPluginRuntimeConfig } from "./runtime-config";
 import {
+	activeSessionPluginScope,
+	sessionPluginKeys,
+	sessionPluginScopeCacheKey,
+	type SessionPluginScope,
+} from "./session-scope";
+import {
 	type InstalledPlugin,
 	type PluginPackageJson,
 	type PluginRuntimeConfig,
@@ -63,14 +69,22 @@ installLegacyPiSpecifierShim();
 
 const enabledPluginsCache = new Map<string, Promise<ScopedInstalledPlugin[]>>();
 
-function enabledPluginsCacheKey(cwd: string, home?: string, storageHome?: string): string {
+function enabledPluginsCacheKey(
+	cwd: string,
+	home: string | undefined,
+	storageHome: string | undefined,
+	scope: SessionPluginScope | undefined,
+): string {
 	// The `ui` gate is part of the result: the same roots read differently
 	// inside and outside the workbench (or under the force switch), so a cache
 	// entry taken outside must not answer an inside read. `storageHome` is part
 	// of the key because each runtime gets distinct host-managed storage dirs.
+	// The live session scope id+revision is part of the key because session
+	// overrides and session-owned installs change the resolved set.
 	const panels = panelActivation().enabled ? "panels" : "no-panels";
 	const storage = storageHome === undefined ? "" : path.resolve(storageHome);
-	return `${path.resolve(cwd)}\0${home === undefined ? "" : path.resolve(home)}\0${storage}\0${panels}`;
+	const scopeKey = sessionPluginScopeCacheKey(scope);
+	return `${path.resolve(cwd)}\0${home === undefined ? "" : path.resolve(home)}\0${storage}\0${panels}\0${scopeKey}`;
 }
 
 function clearEnabledPluginsCache(): void {
@@ -142,6 +156,7 @@ async function collectPluginsAtRoot(
 	scope: ScopedInstalledPlugin["scope"],
 	home?: string,
 	storageHome?: string,
+	sessionScope?: SessionPluginScope,
 ): Promise<ScopedInstalledPlugin[]> {
 	const nodeModulesPath = path.join(root, "node_modules");
 	if (!fs.existsSync(nodeModulesPath)) return [];
@@ -258,12 +273,20 @@ async function collectPluginsAtRoot(
 
 		const runtimeState = runtimeConfig.plugins[name];
 
+		// A plugin installed for one live session is only visible to that session
+		// (and hidden from scopeless/CLI reads and other sessions).
+		if (runtimeState?.sessionId !== undefined && runtimeState.sessionId !== sessionScope?.id) {
+			continue;
+		}
+
 		// A disabled plugin is still installed: the pages inventory lists it
 		// (with `enabled: false`) so the user can turn it back on, while
 		// {@link getEnabledPlugins} filters it out of the load path. The two
 		// switches are the same two the CLI applies — the lockfile bit and the
-		// project override list.
-		const enabled = runtimeState?.enabled !== false && !(projectOverrides.disabled?.includes(name) ?? false);
+		// project override list. A live session override then adjusts the
+		// resolved state without touching persisted state.
+		const baseEnabled = runtimeState?.enabled !== false && !(projectOverrides.disabled?.includes(name) ?? false);
+		const enabled = sessionScope ? sessionScope.getEnabled(sessionPluginKeys(name), baseEnabled) : baseEnabled;
 
 		// Resolve enabled features (project overrides take precedence)
 		const enabledFeatures = projectOverrides.features?.[name] ?? runtimeState?.enabledFeatures ?? null;
@@ -275,6 +298,7 @@ async function collectPluginsAtRoot(
 			manifest,
 			enabledFeatures,
 			enabled,
+			...(runtimeState?.sessionId === undefined ? {} : { sessionId: runtimeState.sessionId }),
 			// Discovery stays on the installed root; only the host-managed storage
 			// tiers move to a per-runtime home.
 			storage: buildPluginStorage(name, storageHome ?? home),
@@ -301,14 +325,15 @@ async function collectPluginsAtRoot(
  */
 export async function getEnabledPlugins(
 	cwd: string,
-	opts: { home?: string; storageHome?: string } = {},
+	opts: { home?: string; storageHome?: string; pluginScope?: SessionPluginScope | null } = {},
 ): Promise<ScopedInstalledPlugin[]> {
 	const { home, storageHome } = opts;
-	const cacheKey = enabledPluginsCacheKey(cwd, home, storageHome);
+	const sessionScope = opts.pluginScope === null ? undefined : (opts.pluginScope ?? activeSessionPluginScope());
+	const cacheKey = enabledPluginsCacheKey(cwd, home, storageHome, sessionScope);
 	const cached = enabledPluginsCache.get(cacheKey);
 	if (cached) return cached;
 
-	const loadPromise = loadEnabledPlugins(cwd, home, storageHome);
+	const loadPromise = loadEnabledPlugins(cwd, home, storageHome, sessionScope);
 	enabledPluginsCache.set(cacheKey, loadPromise);
 	try {
 		return await loadPromise;
@@ -320,8 +345,13 @@ export async function getEnabledPlugins(
 	}
 }
 
-async function loadEnabledPlugins(cwd: string, home?: string, storageHome?: string): Promise<ScopedInstalledPlugin[]> {
-	const plugins = await listInstalledPlugins(cwd, { home, storageHome });
+async function loadEnabledPlugins(
+	cwd: string,
+	home: string | undefined,
+	storageHome: string | undefined,
+	sessionScope: SessionPluginScope | undefined,
+): Promise<ScopedInstalledPlugin[]> {
+	const plugins = await listInstalledPlugins(cwd, { home, storageHome, pluginScope: sessionScope ?? null });
 	return plugins.filter(plugin => plugin.enabled);
 }
 
@@ -338,20 +368,28 @@ async function loadEnabledPlugins(cwd: string, home?: string, storageHome?: stri
  */
 export async function listInstalledPlugins(
 	cwd: string,
-	opts: { home?: string; storageHome?: string } = {},
+	opts: { home?: string; storageHome?: string; pluginScope?: SessionPluginScope | null } = {},
 ): Promise<ScopedInstalledPlugin[]> {
 	const { home, storageHome } = opts;
+	const sessionScope = opts.pluginScope === null ? undefined : (opts.pluginScope ?? activeSessionPluginScope());
 	const projectOverrides = await loadProjectOverrides(cwd);
 
 	const userRoot = getPluginsDir(home);
-	const userPlugins = await collectPluginsAtRoot(userRoot, projectOverrides, "user", home, storageHome);
+	const userPlugins = await collectPluginsAtRoot(userRoot, projectOverrides, "user", home, storageHome, sessionScope);
 
 	let projectPlugins: ScopedInstalledPlugin[] = [];
 	const projectRegistryPath = await resolveActiveProjectRegistryPath(cwd);
 	if (projectRegistryPath) {
 		const projectRoot = path.dirname(projectRegistryPath);
 		if (normalizePathForComparison(projectRoot) !== normalizePathForComparison(userRoot)) {
-			projectPlugins = await collectPluginsAtRoot(projectRoot, projectOverrides, "project", home, storageHome);
+			projectPlugins = await collectPluginsAtRoot(
+				projectRoot,
+				projectOverrides,
+				"project",
+				home,
+				storageHome,
+				sessionScope,
+			);
 		}
 	}
 
@@ -374,7 +412,7 @@ export async function listInstalledPlugins(
 async function findOwningPlugin(
 	cwd: string,
 	extensionPath: string,
-	opts: { home?: string } = {},
+	opts: { home?: string; storageHome?: string; pluginScope?: SessionPluginScope | null } = {},
 ): Promise<InstalledPlugin | undefined> {
 	const resolved = path.resolve(extensionPath);
 	return (await getEnabledPlugins(cwd, opts)).find(candidate => {
@@ -393,7 +431,7 @@ async function findOwningPlugin(
 export async function resolvePluginStorage(
 	cwd: string,
 	extensionPath: string,
-	opts: { home?: string; storageHome?: string } = {},
+	opts: { home?: string; storageHome?: string; pluginScope?: SessionPluginScope | null } = {},
 ): Promise<PluginStorage | undefined> {
 	return (await findOwningPlugin(cwd, extensionPath, opts))?.storage;
 }
@@ -406,7 +444,7 @@ export async function resolvePluginStorage(
 export async function extensionPathIdentity(
 	cwd: string,
 	extensionPath: string,
-	opts: { home?: string } = {},
+	opts: { home?: string; storageHome?: string; pluginScope?: SessionPluginScope | null } = {},
 ): Promise<string> {
 	const owner = await findOwningPlugin(cwd, extensionPath, opts);
 	if (owner !== undefined) return owner.name;
@@ -433,7 +471,7 @@ export async function filterExtensionPathsByAllowlist(
 export async function resolvePluginLocaleCatalog(
 	cwd: string,
 	extensionPath: string,
-	opts: { home?: string } = {},
+	opts: { home?: string; storageHome?: string; pluginScope?: SessionPluginScope | null } = {},
 ): Promise<PluginLocaleCatalog | undefined> {
 	const plugin = await findOwningPlugin(cwd, extensionPath, opts);
 	return plugin ? await loadPluginLocaleCatalog(plugin) : undefined;

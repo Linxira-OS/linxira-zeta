@@ -46,6 +46,7 @@ export {
 export type {
 	AggregatedStats,
 	DashboardStats,
+	FolderModelStats,
 	FolderStats,
 	MessageStats,
 	ModelPerformancePoint,

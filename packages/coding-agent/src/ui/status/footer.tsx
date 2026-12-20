@@ -17,7 +17,14 @@ import { sanitizeStatusText } from "../../modes/view-model/chrome/shared";
 import { shortenPath } from "../../utils/render-utils";
 import "../styles/status";
 import type { StatusUsage } from "./facts";
-import { billingSummary, contextColor, contextLevel, contextTone, formatContextUsage } from "./format";
+import {
+	billingSummary,
+	compactionCountMark,
+	contextColor,
+	contextLevel,
+	contextTone,
+	formatContextUsage,
+} from "./format";
 
 /** What the footer shows. */
 export interface FooterFacts {
@@ -28,7 +35,13 @@ export interface FooterFacts {
 	readonly usage: StatusUsage;
 	readonly usingSubscription: boolean;
 	/** Context occupancy; undefined while the session has none to report. */
-	readonly context?: { readonly tokens: number | null; readonly window: number; readonly percent: number | null };
+	readonly context?: {
+		readonly tokens: number | null;
+		readonly window: number;
+		readonly percent: number | null;
+		/** Times the active branch's context was compacted; absent before the first. */
+		readonly compactions?: number;
+	};
 	readonly autoCompact: boolean;
 	readonly cwd: string;
 	readonly home?: string;
@@ -77,12 +90,15 @@ export function footerSegs(facts: FooterFacts): FooterSeg[] {
 		symbols,
 	);
 	if (billing) segs.push({ key: "cost", side: "left", priority: 3, spans: [{ t: billing, s: "dim" }] });
-	const window = facts.context?.window ?? facts.model?.contextWindow ?? 0;
-	const percent = window > 0 ? (facts.context?.percent ?? 0) : null;
-	const level = facts.context && percent !== null ? contextLevel(percent, window) : "normal";
-	const context: TspSpan[] = [
-		{ t: formatContextUsage(percent, window, facts.context?.tokens ?? 0), s: contextColor(level) },
-	];
+	const contextFacts = facts.context;
+	const window = contextFacts?.window ?? facts.model?.contextWindow ?? 0;
+	const percent = window > 0 ? (contextFacts ? contextFacts.percent : 0) : null;
+	const level = percent !== null ? contextLevel(percent, window) : "normal";
+	const contextText =
+		percent === null && window > 0
+			? formatNumber(window) + compactionCountMark(contextFacts?.compactions)
+			: formatContextUsage(percent, window, contextFacts?.tokens ?? 0, contextFacts?.compactions);
+	const context: TspSpan[] = [{ t: contextText, s: contextColor(level) }];
 	const auto = symbols.icon("auto");
 	if (facts.autoCompact && auto) context.push({ t: ` ${auto}`, s: "dim" });
 	const tone = contextTone(level);

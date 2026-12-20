@@ -9,11 +9,17 @@
  * - config root `~/.zeta-dev` (`ZETA_CONFIG_DIR`; a *relative* dirname under
  *   home — it cannot point at the checkout, see `getConfigDirName()`)
  * - named profile `dev` (`ZETA_PROFILE`), agent dir `<root>/profiles/dev/agent`
- * - Serve registry (`ZETA_SERVE_REGISTRY`), session
- *   trash (`ZETA_TRASH_DIR`), default workspace (`ZETA_DEFAULT_WORKSPACE`) all
- *   inside the dev root
- * - own web/gateway/stats ports so browser origins and local services do not
- *   collide with an installed instance
+ * - Serve registry and per-instance directory (`ZETA_SERVE_REGISTRY`,
+ *   `ZETA_SERVE_INSTANCE_DIR`), session tabs (`ZETA_SESSION_TABS_FILE` is
+ *   cleared so tabs use the profile root), session trash (`ZETA_TRASH_DIR`),
+ *   default workspace (`ZETA_DEFAULT_WORKSPACE`) all inside the dev root
+ * - own web/gateway/stats/pages ports so browser origins and local services
+ *   do not collide with an installed instance; `ZETA_WEB_PORT`,
+ *   `ZETA_STATS_PORT`, and `ZETA_WEB_GATEWAY_PORT` are also exported so
+ *   auto-start paths (`ensureHost`, `backend on`, `daemon start`) bind the dev
+ *   port block
+ * - built Team/Rooms/IM/Models/Board/Plugins pages from this checkout
+ *   (`ZETA_PAGES_DIR`) and a Vite dev-server port/proxy for live page demos
  * - Electron `--user-data-dir` and `ZETA_SERVE_COMMAND` for the desktop shell
  *
  * `stats.db` has no dedicated environment override in this release; it is
@@ -32,11 +38,12 @@ export const DEV_PROFILE = "dev";
 /** Production config-root dirname under `$HOME`. */
 export const PRODUCTION_CONFIG_DIR = ".zeta";
 
-/** Loopback ports owned by the dev profile (production + 1000). */
+/** Loopback ports owned by the dev profile (production + 1000; pages is the Vite dev server). */
 export const DEV_PORTS = {
 	web: 44141,
 	gateway: 44143,
 	stats: 44147,
+	pages: 44148,
 } as const;
 
 /** Ports an installed Zeta binds by default (`packages/utils/src/ports.ts`). */
@@ -66,6 +73,12 @@ export const PRODUCTION_PORTS = {
  *   client; a stale inherited value would attach to a production broker
  * - `ZETA_SERVE_HOSTNAME`, `ZETA_SERVE_TLS_CERT`, `ZETA_SERVE_TLS_KEY`: a dev
  *   loopback listener must not inherit a production bind/TLS configuration
+ * - `ZETA_SESSION_TABS_FILE`, `ZETA_AGENT_PAGES_DIR`, `ZETA_ROOMS_DB`,
+ *   `ZETA_MESH_ROOT`, `ZETA_BACKEND_AUDIT_FILE`, `ZETA_BLOB_BROKER_CONFIG`,
+ *   `ZETA_BLOB_BROKER_SOCKET`, `ZETA_OWN_INSTANCE_BASE`,
+ *   `ZETA_OWN_INSTANCE_ROOT`, `ZETA_OWN_INSTANCE_ID`, `ZETA_BROWSER_CDP_URL`,
+ *   `ZETA_STUDIO_PAIRING_CODE`, `ZETA_SERVE_COMMAND`: explicit state/socket/
+ *   browser/pairing overrides that would otherwise point at production state
  * - `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`: on Linux/macOS the
  *   resolver sends profile-independent roots (daemon sockets, session-owner
  *   leases, plugin data) under the `$XDG_*` roots / `zeta` when that directory
@@ -85,6 +98,19 @@ export const CLEARED_ENV_KEYS = [
 	"ZETA_WORKTREE_DIR",
 	"ZETA_DAEMON_PROJECT_DIR",
 	"ZETA_DAEMON_RUNTIME_DIR",
+	"ZETA_SESSION_TABS_FILE",
+	"ZETA_AGENT_PAGES_DIR",
+	"ZETA_ROOMS_DB",
+	"ZETA_MESH_ROOT",
+	"ZETA_BACKEND_AUDIT_FILE",
+	"ZETA_BLOB_BROKER_CONFIG",
+	"ZETA_BLOB_BROKER_SOCKET",
+	"ZETA_OWN_INSTANCE_BASE",
+	"ZETA_OWN_INSTANCE_ROOT",
+	"ZETA_OWN_INSTANCE_ID",
+	"ZETA_BROWSER_CDP_URL",
+	"ZETA_STUDIO_PAIRING_CODE",
+	"ZETA_SERVE_COMMAND",
 	"ZETA_SERVE_HOSTNAME",
 	"ZETA_SERVE_TLS_CERT",
 	"ZETA_SERVE_TLS_KEY",
@@ -166,6 +192,14 @@ export interface DevIsolation {
 	agentDir: string;
 	/** Explicit `ZETA_SERVE_REGISTRY`. */
 	serveRegistry: string;
+	/** Explicit `ZETA_SERVE_INSTANCE_DIR` (per-pid registrations). */
+	serveInstanceDir: string;
+	/** Derived web-gateway session-tab registry under the profile root. */
+	tabsFile: string;
+	/** Built Team/Rooms/IM/Models/Board/Plugins pages in this checkout. */
+	pagesDir: string;
+	/** Vite config for the live pages dev server. */
+	pagesViteConfig: string;
 	/** Derived `getStatsDbPath()` target (no env override). */
 	statsDb: string;
 	/** Derived `getZetaDbPath()` target (no env override). */
@@ -176,8 +210,8 @@ export interface DevIsolation {
 	workspaceDir: string;
 	/** Electron `--user-data-dir`. */
 	desktopUserData: string;
-	ports: { web: number; gateway: number; stats: number };
-	urls: { web: string; gateway: string; stats: string };
+	ports: { web: number; gateway: number; stats: number; pages: number };
+	urls: { web: string; gateway: string; stats: string; pages: string };
 	/** Environment variables the launcher exports. */
 	env: Record<string, string>;
 	/** Environment variables the launcher deletes. */
@@ -200,6 +234,10 @@ export function resolveDevIsolation(input: DevIsolationInput = {}): DevIsolation
 	const ports = { ...DEV_PORTS };
 
 	const serveRegistry = path.join(configRoot, "serve.json");
+	const serveInstanceDir = path.join(configRoot, "serve");
+	const tabsFile = path.join(profileRoot, "serve", "state", "tabs.json");
+	const pagesDir = path.join(repoRoot, "terminal", "dist", "zeta-pages");
+	const pagesViteConfig = path.join(repoRoot, "terminal", "frontend", "zeta-pages", "vite.config.ts");
 	const statsDb = path.join(profileRoot, "stats.db");
 	const teamDb = path.join(profileRoot, "data", "zeta.db");
 	const trashDir = path.join(configRoot, "trash", "sessions");
@@ -210,6 +248,7 @@ export function resolveDevIsolation(input: DevIsolationInput = {}): DevIsolation
 		web: `http://127.0.0.1:${ports.web}`,
 		gateway: `http://127.0.0.1:${ports.gateway}`,
 		stats: `http://127.0.0.1:${ports.stats}`,
+		pages: `http://127.0.0.1:${ports.pages}`,
 	};
 
 	const env: Record<string, string> = {
@@ -218,9 +257,17 @@ export function resolveDevIsolation(input: DevIsolationInput = {}): DevIsolation
 		ZETA_CODING_AGENT_DIR: agentDir,
 		ZETA_DEFAULT_WORKSPACE: workspaceDir,
 		ZETA_SERVE_REGISTRY: serveRegistry,
+		ZETA_SERVE_INSTANCE_DIR: serveInstanceDir,
 		ZETA_TRASH_DIR: trashDir,
+		ZETA_WEB_PORT: String(ports.web),
+		ZETA_STATS_PORT: String(ports.stats),
 		ZETA_WEB_GATEWAY_PORT: String(ports.gateway),
 		ZETA_GATEWAY_URL: urls.gateway,
+		ZETA_PAGES_DIR: pagesDir,
+		ZETA_PAGES_DEV_PORT: String(ports.pages),
+		// Vite's backwards proxy targets the dev front door so pages host,
+		// gateway API, stats proxy, and event WebSocket all stay on one origin.
+		ZETA_PAGES_PROXY_TARGET: urls.web,
 	};
 
 	return {
@@ -230,6 +277,10 @@ export function resolveDevIsolation(input: DevIsolationInput = {}): DevIsolation
 		profileRoot,
 		agentDir,
 		serveRegistry,
+		serveInstanceDir,
+		tabsFile,
+		pagesDir,
+		pagesViteConfig,
 		statsDb,
 		teamDb,
 		trashDir,
@@ -279,6 +330,8 @@ export function verifyDevIsolation(isolation: DevIsolation): string[] {
 
 	const statePaths: Array<[string, string]> = [
 		["serve registry", isolation.serveRegistry],
+		["serve instance dir", isolation.serveInstanceDir],
+		["session tabs file", isolation.tabsFile],
 		["stats db", isolation.statsDb],
 		["team db", isolation.teamDb],
 		["trash dir", isolation.trashDir],
@@ -293,16 +346,26 @@ export function verifyDevIsolation(isolation: DevIsolation): string[] {
 			failures.push(`${label} is inside the production root: ${value}`);
 		}
 	}
+	if (!isInside(isolation.pagesDir, isolation.repoRoot)) {
+		failures.push(`pages dir escapes the checkout: ${isolation.pagesDir}`);
+	}
+	if (!isInside(isolation.pagesViteConfig, isolation.repoRoot)) {
+		failures.push(`pages Vite config escapes the checkout: ${isolation.pagesViteConfig}`);
+	}
+	if (isInside(isolation.pagesDir, productionRoot)) {
+		failures.push(`pages dir is inside the production root: ${isolation.pagesDir}`);
+	}
 
 	const ports = isolation.ports;
 	const seen = new Set<number>();
+	const productionPorts = new Set<number>(Object.values(PRODUCTION_PORTS));
 	for (const [name, port] of Object.entries(ports) as Array<[string, number]>) {
 		if (!Number.isInteger(port) || port < 1024 || port > 65535) {
 			failures.push(`${name} port is not an unprivileged TCP port: ${port}`);
 		}
 		if (seen.has(port)) failures.push(`dev ports must be distinct: ${name} reuses ${port}`);
 		seen.add(port);
-		if (port === PRODUCTION_PORTS.web || port === PRODUCTION_PORTS.gateway || port === PRODUCTION_PORTS.stats) {
+		if (productionPorts.has(port)) {
 			failures.push(`${name} port collides with an installed Zeta default: ${port}`);
 		}
 	}
@@ -313,9 +376,15 @@ export function verifyDevIsolation(isolation: DevIsolation): string[] {
 		ZETA_CODING_AGENT_DIR: isolation.agentDir,
 		ZETA_DEFAULT_WORKSPACE: isolation.workspaceDir,
 		ZETA_SERVE_REGISTRY: isolation.serveRegistry,
+		ZETA_SERVE_INSTANCE_DIR: isolation.serveInstanceDir,
 		ZETA_TRASH_DIR: isolation.trashDir,
+		ZETA_WEB_PORT: String(isolation.ports.web),
+		ZETA_STATS_PORT: String(isolation.ports.stats),
 		ZETA_WEB_GATEWAY_PORT: String(isolation.ports.gateway),
 		ZETA_GATEWAY_URL: isolation.urls.gateway,
+		ZETA_PAGES_DIR: isolation.pagesDir,
+		ZETA_PAGES_DEV_PORT: String(isolation.ports.pages),
+		ZETA_PAGES_PROXY_TARGET: isolation.urls.web,
 	};
 	for (const [key, value] of Object.entries(expectedEnv)) {
 		if (isolation.env[key] !== value)

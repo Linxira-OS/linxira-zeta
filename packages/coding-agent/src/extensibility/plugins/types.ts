@@ -275,6 +275,8 @@ export interface InstalledPlugin {
 	enabledFeatures: string[] | null;
 	/** Whether the plugin is enabled */
 	enabled: boolean;
+	/** Live-session owner when the plugin was installed for one session only. */
+	sessionId?: string;
 	/** Host-managed storage roots for this plugin (spec §4.3). */
 	storage?: PluginStorage;
 }
@@ -293,6 +295,11 @@ export interface PluginRuntimeState {
 	enabledFeatures: string[] | null;
 	/** Whether the plugin is enabled */
 	enabled: boolean;
+	/**
+	 * Live-session owner when the plugin was installed for one session only.
+	 * Entries without this field are global and visible to every session.
+	 */
+	sessionId?: string;
 }
 
 /**

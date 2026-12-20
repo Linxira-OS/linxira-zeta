@@ -118,6 +118,8 @@ Breadcrumb writes are best-effort and non-fatal.
 
 Both modes follow the session's continuations: when its conversation went on in a sibling file whose header names it in `continuationOf`, the copy with the newest turn opens instead (unless the named file has turns that copy lacks) and a notice names both files. A file that no longer holds the session its generated name records was replaced under that session; it is followed by that name's id when it no longer parses, or, for a resume key that matched only the file name, when it holds another session.
 
+Before the interactive session opens, startup runs the same session-lease preflight as the in-session picker. If another live process owns the transcript and a reachable host can attach, the launch joins that owner instead of opening a second writer; otherwise it refuses with an owner-aware message and does not rotate to an `open-elsewhere` sibling. An implicit attach fallback never silently continues in-process for a foreign-owned resume.
+
 If a matched session's recorded cwd no longer exists, CLI prompts `Move (re-root) it into the current directory? [Y/n]`. Acceptance opens it and `moveTo(cwd)` relocates it; decline exits cleanly. A non-TTY cannot answer and raises `SessionResolutionError`. Under `--mode rpc`, `--mode rpc-ui` and `--mode acp` no question is asked, with or without a TTY: the session opens where it is stored, with the launch directory as its working directory. A session recorded in a since-removed worktree of the launch checkout's repository is moved into the launch directory without a question, in every mode.
 
 Otherwise the session is opened in its recorded project, including global matches; startup switches process cwd, reloads project-scoped settings/plugins, and re-resolves enabled models before constructing the agent. It does **not** fork merely because the match is cross-project.
@@ -168,11 +170,13 @@ Flow:
 
 ### All projects
 
-In `/resume` or `zetacode --resume`, press Tab or choose **All projects**. Each working directory has a heading with its path and conversation count. Projects with the latest activity appear first. Conversations within each path are sorted by their last update, and the picker starts on the newest conversation. Saved pins still appear on their rows.
+In `/resume` or `zetacode --resume`, press Tab or choose **All projects**. Each working directory has a heading with its path and conversation count. Project groups are ordered by normalized project path, independent of live activity (the default project stays first, then pinned projects, then unpinned projects alphabetically), so agent activity in one repository never swaps group positions. Conversations within each path are sorted by their last update, and the picker starts on the first visible conversation. Saved pins still appear on their rows.
 
 Every conversation is two lines, in both scopes: a title line (selection cursor, pin, title, age, size) and a dim detail line (Normal/Vibe/Team and Plan/Goal, the newest assistant `provider/model`, current/status/fork badges, and the folder). All-projects headers keep their path and conversation count. Either line selects the conversation.
 
-Each path initially shows up to five conversations. Click **Show more** or select it and press Enter to reveal the rest of that path. Search can match conversations beyond the first five without expanding the group first.
+Each path initially shows `resume.recentCount` conversations (default **3**). Click **Show more** or select it and press Enter to reveal the rest of that path. Search can match conversations beyond the initial window without expanding the group first.
+
+In current-project scope the picker shows a compact project usage strip below the session list with real stats-database data: total tokens, cache hit rate, estimated cost, and the top three models by total tokens with their cache hit rates. The strip uses `cacheRead / (input + cacheRead)` for cache hit rate and marks unpriced/unknown cost as unavailable rather than showing `$0.00`. All-projects scope does not aggregate usage; when the stats index is not ready the strip shows an indexing/unavailable state without blocking the picker.
 
 ### Attached to `zetacode serve`
 
@@ -182,6 +186,12 @@ and results there. `/cd <path>` changes the working directory for new work in
 the current backend session, including paths quoted with double quotes. Local
 attachments can use `/cd` without a path to open a directory picker. Running
 background jobs keep the directory they started in.
+
+### Connected-mode session tabs (`zeta code`)
+
+In connected mode (`zetacode` attached to a running host), `serve` owns one global session tab list across projects. Each tab is labeled with its repository/project name and path; switching tabs uses the active attach link and leaves the previous backend session running in the background. Closing a tab (`×`) removes only the view/tab entry, not the conversation or the backend session. Reconnecting restores all previously opened tabs and the active conversation; tabs whose session is not currently running are resumed from their session file when available.
+
+The tab strip `+` action opens the all-projects resume picker (`initialScope: "all"`), so a session can be opened from any project into the shared tab bar. Key shortcuts in the strip: `Ctrl+Tab` / `Alt+]` next tab, `Ctrl+Shift+Tab` / `Alt+[` previous tab, `Alt+T` open the resume picker, `Alt+W` close the active tab. When `tui.screen` is not explicitly set, connected-mode launches default to `fullscreen` so the transcript scrolls inside the TUI while the composer stays pinned at the bottom; standalone launches keep the `inline` default.
 
 ## Resume tree (three-level picker)
 
@@ -223,7 +233,9 @@ Scope, local expansion and the full-path toggle live in `resume-picker-state.v2.
 
 - Up/Down and Page Up/Page Down navigation (clamped, not wrapped)
 - Enter to select
-- live running status: running conversations show an animated indicator in the success color and refresh while the picker stays open; backend conversations can be stopped with the row action or `S` (sessions leased by another standalone Zeta process show as running but refuse cross-process stop)
+- liveness and activity are separate from historical outcome: `●` means a live writer/agent, `○` a known-ended transcript, and `·` an unknown probe; live rows additionally show `running` (animated), `waiting`, or no busy marker for idle. The picker refreshes liveness while open and exposes `L` / `● N live` to open the read-only cross-host roster of live agents and sessions (local leases, hosted wrappers, and mesh peers; unreachable sources stay unknown).
+- backend conversations can be stopped with the row action or `S`; sessions leased by another standalone Zeta process refuse cross-process stop, and a hosted turn with multiple attached clients asks for confirmation before stopping.
+- startup `--resume`/`--continue` and in-session `/resume` share the ownership preflight; foreign-owned transcripts never silently fork.
 - `app.session.delete` (Backspace or Delete by default; Backspace edits a typed search first) to delete after confirmation
 - Esc to cancel; Ctrl+C to exit
 - Tab to toggle current-folder / all-projects scope

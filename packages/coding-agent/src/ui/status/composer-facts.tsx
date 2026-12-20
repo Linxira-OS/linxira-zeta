@@ -191,10 +191,17 @@ export function composerFacts(props: {
 			window > 0 ? `${formatNumber(tokens)} of ${formatNumber(window)} tokens` : "No context window",
 		];
 		if (compactions) lines.push(`Compacted ${compactions === 1 ? "once" : `${compactions} times`}`);
-		// The compaction mark is a dim span: hosts set it smaller than the window it follows.
+		// The compaction mark is a dim span: hosts set it smaller than the text it follows.
 		const mark = compactionMark(state.context);
+		const labelText = percent === null ? undefined : `${Math.round(percent)}%`;
+		const label: TspText | undefined =
+			labelText === undefined ? undefined : mark ? [{ t: labelText }, { t: mark, s: "dim" }] : labelText;
 		const total: TspText | undefined =
-			window > 0 ? (mark ? [{ t: formatNumber(window) }, { t: mark, s: "dim" }] : formatNumber(window)) : undefined;
+			window <= 0
+				? undefined
+				: mark && percent === null
+					? [{ t: formatNumber(window) }, { t: mark, s: "dim" }]
+					: formatNumber(window);
 		if (boundaries) lines.push(`Auto-compact at ${Math.round(boundaries.thresholdPercent)}%`);
 		if (state.speculation === "running") lines.push("Compaction summary in progress");
 		else if (state.speculation === "armed") lines.push("Compaction summary ready");
@@ -225,8 +232,8 @@ export function composerFacts(props: {
 					? [{ value: speculationAt }, { value: used - speculationAt, token: "accent" }]
 					: undefined,
 			marks: marks.length > 0 ? marks : undefined,
-			label: percent === null ? undefined : `${Math.round(percent)}%`,
-			total: window > 0 ? total : undefined,
+			label,
+			total,
 			title: lines.join("\n"),
 		};
 	});

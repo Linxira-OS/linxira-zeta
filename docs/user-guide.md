@@ -40,8 +40,12 @@ side by side on one machine. Override any of them with `--web-port`,
   WebSocket that terminal clients attach to.
 - Stats Dashboard: `127.0.0.1:43147` — usage, cost, request and tool panels,
   with an EN ⇄ 中文 switch in the top-right corner.
-- Scoped Zeta pages: `/pages/{home,team,rooms,im,models,board}` on the serve origin
+- Scoped Zeta pages: `/pages/{home,team,rooms,im,models,board,plugins}` on the serve origin
   (the identity advertises them only when the fallback bundle is built).
+  Open them with `/pages <name>` in the TUI or `zetacode pages open <name>`
+  (`/pages team` or `zetacode pages open team`; bare `/pages` opens `home`).
+  `/team home` and `/team hub` are TUI views, not the HTML Team page; the Team
+  page defaults to Lanes and offers a read-only Hex view.
   `zetacode serve` is the headless backend; there is no separate `zetacode
   web` product command. The archived Work Studio renderer is not a shipping
   surface.
@@ -111,6 +115,31 @@ Session files stay under the instance root; dead roots are garbage-collected
 after seven days. Because the root is isolated, credentials stored in the
 machine-wide `agent.db` are not visible to it — export provider keys in the
 environment, or log in through that instance's web UI.
+
+## Start screen and working directory
+
+Both standalone ZETA and connected zeta code open on a centered start screen:
+the logo sits above a centered composer with the active model/mode row, common
+shortcut hints appear next to it, the current project/path is clickable at the
+bottom-left, and the version is clickable at the bottom-right.
+
+- Launching from the user profile directory (`C:\Users\<user>` on Windows,
+  `$HOME` on Linux) keeps the default working directory at the OS Temp directory
+  and shows that path on the start screen; it does not silently redirect to a
+  project root.
+- Clicking the path opens a centered **Working directory** menu with the
+  current path (repository name + path when inside a project), **Copy path**,
+  **Reveal folder**, directory switching, recent workspaces, and quick
+  locations: Windows drive letters / home / AppData / Desktop; Linux `/`,
+  `/home`, `/mnt`, `/media`, mounted removable media and Desktop. Selecting a
+  path runs the same `/cd` rescope flow.
+- `/cd` without an argument opens the directory picker as a centered overlay
+  (not anchored at the bottom), with the same quick locations and keyboard or
+  pointer navigation. Disk-capacity bars are intentionally omitted because
+  permission-dependent capacity numbers can be wrong.
+- Clicking the version button checks for an update; when a newer release is
+  available it runs the existing update installer in the current session and
+  reports the result visibly.
 
 ## Model configuration
 

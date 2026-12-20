@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- `providerFrameBudget` caps archive frames at half the model image budget (minimum one frame and never above the default maximum), reserving room for live screenshots.
+
 ## [1.5.34] - 2026-12-20
 
 - Version follows the Zeta 1.5.34 release; no package-specific user-facing change.

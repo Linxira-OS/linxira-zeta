@@ -35,10 +35,8 @@ import { collectBackendDoctor } from "../backend/doctor";
 import { fetchBackendWorkState } from "../backend/handoff";
 import { recoverBackendReplicas, type BackendReplicaRecoveryResult } from "../session/backend-replica-recovery";
 import { isPidAlive, listServeRegistrations, pruneStaleServeRegistrations } from "../server/serve-registry";
+import { hostPortsFromEnv } from "../backend/ports";
 import {
-	DAEMON_DEFAULT_GATEWAY_PORT,
-	DAEMON_DEFAULT_STATS_PORT,
-	DAEMON_DEFAULT_WEB_PORT,
 	daemonStatus,
 	readDaemonLogTail,
 	startDaemon,
@@ -267,9 +265,7 @@ export default class Backend extends Command {
 			const result = await startDaemon({
 				access: access.access,
 				cwd: workspace,
-				webPort: DAEMON_DEFAULT_WEB_PORT,
-				statsPort: DAEMON_DEFAULT_STATS_PORT,
-				gatewayPort: DAEMON_DEFAULT_GATEWAY_PORT,
+				...hostPortsFromEnv(process.env),
 			});
 			printStart(result);
 			if (result.action === "failed") await writeBackendEnabledSetting(false);
@@ -308,11 +304,11 @@ export default class Backend extends Command {
 			const result = await stopDaemon({
 				drain: flags.force !== true,
 				drainTimeoutSeconds: flags.timeout ?? 0,
-				onDrainWait: ids => {
-					const key = ids.join(",");
+				onDrainWait: reasons => {
+					const key = reasons.join("\u0000");
 					if (flags.json !== true && key !== lastWait) {
 						lastWait = key;
-						console.log(chalk.dim(`Waiting for ${ids.length} running session(s): ${ids.join(", ")}`));
+						console.log(chalk.dim(`Waiting for active backend work to finish: ${reasons.join("; ")}`));
 					}
 				},
 				shouldCancel: async () => await readBackendEnabledSetting({ settings: await Settings.loadReadOnly() }),

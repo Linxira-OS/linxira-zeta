@@ -87,8 +87,15 @@ export interface RewindSelectorProps {
 	 * a sibling branch below its fork), so the run they open in may have started above them.
 	 */
 	replica?(entries: readonly TranscriptEntryLike[], clipped: boolean): TranscriptReplica;
+	/** Optional parent page that owns the focused keys and delegates them here. */
+	readonly controller?: RewindSelectorController;
 	onSelect(entryId: string): void;
 	onCancel(): void;
+}
+
+/** Handle for an embedded RewindSelector whose keys are dispatched by an enclosing page. */
+export interface RewindSelectorController {
+	onKey?: (key: KeyEvent) => boolean;
 }
 
 /** A rewind point: a user prompt or an assistant reply (with its tool results). */
@@ -576,6 +583,12 @@ export function RewindSelector(props: RewindSelectorProps): JSXNode {
 		}
 		return false;
 	};
+
+	const controller = props.controller;
+	if (controller) controller.onKey = onKey;
+	onCleanup(() => {
+		if (controller?.onKey === onKey) controller.onKey = undefined;
+	});
 
 	const counter = (): { t: string; s: string } => {
 		if (filter()) {

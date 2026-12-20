@@ -82,6 +82,7 @@ export function TspSurfaceMount({
 		if (surface.role === "zeta.git") return t("tsp.gitPage");
 		if (surface.role === "zeta.resume") return t("tsp.resumePage");
 		if (surface.role === "zeta.team.workspace") return t("tsp.teamWorkspace");
+		if (surface.role === "zeta.inspect") return t("tsp.inspectPage");
 		return surface.title || t("tsp.page");
 	};
 

@@ -36,7 +36,9 @@ import { BLOB_EXTERNALIZE_THRESHOLD } from "../../session/session-persistence";
 import { deleteSessionFiles } from "../../session/session-delete";
 import { FileSessionStorage } from "../../session/session-storage";
 import { serializeTitleSlot } from "../../session/session-title-slot";
-import { getRpcSession, type AgentSessionWrapper } from "./agents";
+import { getRpcSession, listLiveRpcSessions, type AgentSessionWrapper } from "./agents";
+import { getMeshNode } from "../../mesh/global";
+import type { MeshAgentInfo } from "../../mesh/types";
 import { invalidateProjectCache, type ProjectInfo, resolveProject } from "./projects";
 import { getRunningSessionIds, notifyBotSessionDeleted, removeRunningSession } from "./running-sessions";
 import { withSessionArtifactMutation } from "./artifact-mutations";
@@ -990,7 +992,33 @@ function windowedMessageBytes(context: SessionContext): number {
 export async function handleListSessions(): Promise<Response> {
 	try {
 		const sessions = await listAllSessionsWeb();
-		return json({ sessions, runningSessionIds: getRunningSessionIds() });
+		let liveAgents: Pick<
+			MeshAgentInfo,
+			"address" | "id" | "role" | "status" | "local" | "workspaceId" | "workspaceAlias" | "workspaceRoot"
+		>[] = [];
+		try {
+			const agents = await getMeshNode()?.agents();
+			if (agents) {
+				liveAgents = agents.map(agent => ({
+					address: agent.address,
+					id: agent.id,
+					role: agent.role,
+					status: agent.status,
+					local: agent.local,
+					...(agent.workspaceId !== undefined ? { workspaceId: agent.workspaceId } : {}),
+					...(agent.workspaceAlias !== undefined ? { workspaceAlias: agent.workspaceAlias } : {}),
+					...(agent.workspaceRoot !== undefined ? { workspaceRoot: agent.workspaceRoot } : {}),
+				}));
+			}
+		} catch (error) {
+			logger.debug("web-gateway: mesh live roster unavailable", { error: String(error) });
+		}
+		return json({
+			sessions,
+			runningSessionIds: getRunningSessionIds(),
+			liveSessions: listLiveRpcSessions(),
+			liveAgents,
+		});
 	} catch (error) {
 		logger.error("web-gateway: list sessions failed", { error: String(error) });
 		return json({ error: String(error) }, 500);

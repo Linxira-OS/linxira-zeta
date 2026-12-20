@@ -12,7 +12,12 @@ import type {
 	LocalRoomResidentReadModel,
 	LocalRoomSummaryReadModel,
 } from "./read-models";
-import type { LocalRoomContactsReadModel, LocalRoomSnapshotReadModel } from "./read-models";
+import type {
+	ConfigWriteResult,
+	ExtensibilityReadModel,
+	LocalRoomContactsReadModel,
+	LocalRoomSnapshotReadModel,
+} from "./read-models";
 import type { TeamGraphReadModel, TeamNodeLifetime } from "./read-models";
 import type { AgentId, CommandRequestId, IdempotencyKey, SessionId, WorkspaceId } from "./ids";
 
@@ -31,6 +36,7 @@ export interface QueryInputMap {
 	"room.get": { readonly roomId: string };
 	"room.log.read": { readonly roomId: string; readonly afterSeq?: number; readonly limit?: number };
 	"room.contacts.list": { readonly roomId: string };
+	"skills.get": EmptyInput;
 }
 
 export interface QueryResultMap {
@@ -43,6 +49,7 @@ export interface QueryResultMap {
 		readonly lastSeq: number;
 	};
 	"room.contacts.list": LocalRoomContactsReadModel;
+	"skills.get": ExtensibilityReadModel;
 }
 
 export type QueryName = keyof QueryInputMap & keyof QueryResultMap;
@@ -84,6 +91,23 @@ export interface CommandInputMap {
 	"room.round.stop": { readonly roomId: string; readonly roundId: string };
 	"room.resident.park": { readonly roomId: string; readonly agentId: string };
 	"room.resident.revive": { readonly roomId: string; readonly agentId: string };
+	"plugins.setEnabled": {
+		readonly name: string;
+		readonly enabled: boolean;
+		readonly scope?: "user" | "project";
+	};
+	"plugins.install": {
+		readonly source: string;
+		readonly scope?: "user" | "project";
+	};
+	"plugins.uninstall": {
+		readonly name: string;
+		readonly scope?: "user" | "project";
+	};
+	"plugins.upgrade": {
+		readonly name: string;
+		readonly scope?: "user" | "project";
+	};
 }
 
 export interface CommandResultMap {
@@ -96,6 +120,10 @@ export interface CommandResultMap {
 	"room.round.stop": LocalRoomEventReadModel;
 	"room.resident.park": LocalRoomResidentReadModel;
 	"room.resident.revive": LocalRoomResidentReadModel;
+	"plugins.setEnabled": ConfigWriteResult;
+	"plugins.install": ConfigWriteResult;
+	"plugins.uninstall": ConfigWriteResult;
+	"plugins.upgrade": ConfigWriteResult;
 }
 
 export type CommandName = keyof CommandInputMap & keyof CommandResultMap;

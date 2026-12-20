@@ -51,15 +51,30 @@ export function contextTone(level: ContextLevel): TspTone | undefined {
 	return level === "normal" ? undefined : "warning";
 }
 
-/** `25.0%/200K`; `<tokens>/?` when the window is unknown (`?` percent while usage is unknown). */
-export function formatContextUsage(percent: number | null, window: number, tokens: number): string {
-	if (!Number.isFinite(window) || window <= 0) return `${formatNumber(tokens)}/?`;
-	return `${percent === null ? "?" : `${percent.toFixed(1)}%`}/${formatNumber(window)}`;
+/** ` ×N` for a compaction count; empty before the first and for non-positive values. */
+export function compactionCountMark(compactions: number | null | undefined): string {
+	return compactions && compactions > 0 ? ` ×${compactions}` : "";
 }
 
-/** ` ×2` after the context window (`1M ×2`): the active branch was compacted twice; empty before the first. */
+/**
+ * `25.0%/200K`, with the compaction mark right after the percentage
+ * (`25.0% ×2/200K`); `?` percent while usage is unknown (`? ×2/200K`), and
+ * `<tokens>/?` (then any mark) when the window is unknown.
+ */
+export function formatContextUsage(
+	percent: number | null,
+	window: number,
+	tokens: number,
+	compactions?: number,
+): string {
+	const mark = compactionCountMark(compactions);
+	if (!Number.isFinite(window) || window <= 0) return `${formatNumber(tokens)}/?${mark}`;
+	return `${percent === null ? "?" : `${percent.toFixed(1)}%`}${mark}/${formatNumber(window)}`;
+}
+
+/** ` ×2`: the active branch was compacted twice; empty before the first. */
 export function compactionMark(context: StatusContext): string {
-	return context.compactions ? ` ×${context.compactions}` : "";
+	return compactionCountMark(context.compactions);
 }
 
 /** What a billing summary covers. */

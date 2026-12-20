@@ -122,6 +122,28 @@ export function backendAttachIntent(
 	};
 }
 
+export type StartupScreenMode = "inline" | "fullscreen";
+
+export interface StartupScreenResolution {
+	/** Effective `tui.screen` value from settings (default inline). */
+	configured?: StartupScreenMode;
+	/** True when the user explicitly configured `tui.screen` (config/project/overlay/env/override). */
+	explicitlyConfigured?: boolean;
+	/** True when this launch has an active connected/attach intent. */
+	attachIntent?: boolean;
+}
+
+/**
+ * Resolve the startup screen mode. Connected/attach launches scroll the
+ * transcript inside the TUI (fullscreen) unless the user explicitly chose a
+ * `tui.screen`; standalone launches keep the inline default.
+ */
+export function resolveStartupScreenMode(options: StartupScreenResolution): StartupScreenMode {
+	if (options.explicitlyConfigured === true) return options.configured ?? "inline";
+	if (options.attachIntent === true) return "fullscreen";
+	return options.configured ?? "inline";
+}
+
 /** Probe retry cadence for a serve that is still coming up. */
 const ATTACH_PROBE_RETRIES = 3;
 const ATTACH_PROBE_RETRY_DELAY_MS = 400;

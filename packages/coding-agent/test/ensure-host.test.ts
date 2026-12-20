@@ -1,5 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { VERSION } from "@linxiraos/pi-utils";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { __resetDirsFromEnvForTests, setAgentDir, VERSION } from "@linxiraos/pi-utils";
 import { ensureHost, HostVersionConflictError } from "@linxiraos/zeta/backend/ensure-host";
 import type { ControlResult } from "@linxiraos/zeta/backend/control";
 import type { ServeRegistration } from "@linxiraos/zeta/server/serve-registry";
@@ -109,5 +112,53 @@ describe("ensureHost version skew", () => {
 		await expect(ensureHost(h.options as never)).rejects.toBeInstanceOf(HostVersionConflictError);
 		expect(h.restarts).toEqual([]);
 		expect(h.starts).toEqual([]);
+	});
+
+	it("binds the dev port block when starting a host from the isolated profile environment", async () => {
+		const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ensure-host-ports-"));
+		const previousAgentDir = process.env.ZETA_CODING_AGENT_DIR;
+		const starts: unknown[] = [];
+		try {
+			setAgentDir(path.join(tempRoot, "agent"));
+			const result = await ensureHost({
+				cwd: "/repo",
+				env: {
+					ZETA_WEB_PORT: "44141",
+					ZETA_STATS_PORT: "44147",
+					ZETA_WEB_GATEWAY_PORT: "44143",
+				},
+				registrations: () => [],
+				probe: async () => null,
+				isAlive: () => false,
+				start: async (input: unknown) => {
+					starts.push(input);
+					return {
+						action: "started",
+						status: {
+							pid: 555,
+							webUrl: "http://127.0.0.1:44141",
+							gatewayUrl: "http://127.0.0.1:44143",
+							statsUrl: "http://127.0.0.1:44147",
+						},
+					} as never;
+				},
+			} as never);
+
+			expect(result).toMatchObject({
+				action: "started",
+				pid: 555,
+				webUrl: "http://127.0.0.1:44141",
+			});
+			expect(starts[0]).toMatchObject({
+				webPort: 44141,
+				statsPort: 44147,
+				gatewayPort: 44143,
+			});
+		} finally {
+			if (previousAgentDir === undefined) delete process.env.ZETA_CODING_AGENT_DIR;
+			else process.env.ZETA_CODING_AGENT_DIR = previousAgentDir;
+			__resetDirsFromEnvForTests();
+			fs.rmSync(tempRoot, { recursive: true, force: true });
+		}
 	});
 });

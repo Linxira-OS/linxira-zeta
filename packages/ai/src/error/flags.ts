@@ -243,7 +243,7 @@ export function isCodexSteerRejection(message: { api?: Api; errorMessage?: strin
  * text they replaced.
  */
 export const TRANSIENT_TRANSPORT_PATTERN =
-	/\b(?:no[_ -]?capacity|(?:high|peak)[ _-]?demand|(?:at|over|insufficient)[ _-]?capacity|capacity[ _-]?(?:exceeded|exhausted)|peak[ _-]?load)\b|overloaded|provider.?returned.?error|rate.?limit|too many requests|auth-gateway\s+5\d{2}(?=[:\s]|$)|\b(?:429|500|502|503|504)\b|service.?unavailable|temporar(?:y|ily)[ _-]?unavailable|server.?error|internal.?error|retry your request|network.?error|connection.?error|connection.?refused|unable.?to.?connect\.\s*is the computer able to access the url\?|other side closed|use of closed network connection|fetch failed|upstream.?connect|upstream.?request.?failed|reset before headers|socket hang up|timed? out|timeout|terminated|retry delay|stream stall|no error details in response|HTTP2(?:StreamReset|RefusedStream|EnhanceYourCalm)|nghttp2_(?:internal_error|refused_stream)|stream closed with error code nghttp2_(?:internal_error|refused_stream)|\bE(?:TIMEOUT|NOTFOUND|NETUNREACH|HOSTUNREACH)\b|\bFailedToOpenSocket\b|no internet connection|couldn.?t reach|couldn.?t connect to|\bEPROTO\b|SSL routines?:|ssl3_(?:get|read|write)_|sslv3[ _]alert|tlsv1[ _]alert|ssl alert|wrong version number|(?:tls|ssl) handshake|handshake (?:failure|failed|timeout|timed out)|unexpected eof|bad record mac|decryption failed|record layer failure|malformed.?function.?call/i;
+	/\b(?:no[_ -]?capacity|(?:high|peak)[ _-]?demand|(?:at|over|insufficient)[ _-]?capacity|capacity[ _-]?(?:exceeded|exhausted)|peak[ _-]?load)\b|overloaded|provider.?returned.?error|rate.?limit|too many requests|auth-gateway\s+5\d{2}(?=[:\s]|$)|\b(?:429|500|502|503|504)\b|service.?unavailable|temporar(?:y|ily)[ _-]?unavailable|server.?error|internal.?error|retry your request|network.?error|connection.?error|connection.?refused|unable.?to.?connect\.\s*is the computer able to access the url\?|other side closed|use of closed network connection|fetch failed|upstream.?connect|upstream.?request.?failed|reset before headers|socket hang up|timed? out|timeout|terminated|retry delay|stream stall|no error details in response|(?:upstream[_ /-]?)?http[_ /-]?2[_ /-]?stream[_ /-]?(?:error|fail(?:ed|ure)?)|upstream[_ /-]?stream[_ /-]?truncated|HTTP2(?:StreamReset|RefusedStream|EnhanceYourCalm)|nghttp2_(?:internal_error|refused_stream)|stream closed with error code nghttp2_(?:internal_error|refused_stream)|\bE(?:TIMEOUT|NOTFOUND|NETUNREACH|HOSTUNREACH)\b|\bFailedToOpenSocket\b|no internet connection|couldn.?t reach|couldn.?t connect to|\bEPROTO\b|SSL routines?:|ssl3_(?:get|read|write)_|sslv3[ _]alert|tlsv1[ _]alert|ssl alert|wrong version number|(?:tls|ssl) handshake|handshake (?:failure|failed|timeout|timed out)|unexpected eof|bad record mac|decryption failed|record layer failure|malformed.?function.?call/i;
 const AUTH_FAILURE_PATTERN =
 	/\b(?:401|403|unauthorized|forbidden|authentication|auth[_ ]?unavailable|no auth available|(?:invalid|no)[_ ]?api[_ ]?key)\b/i;
 const MALFORMED_FUNCTION_CALL_PATTERN =
@@ -261,6 +261,14 @@ const ACCOUNT_POLICY_PATTERN = /\bcyber_policy\b|trusted access for cyber/i;
  * signed-in account may qualify, so the credential is parked rather than invalidated.
  */
 const PLAN_REQUIRED_PATTERN = /\brequires an active Google AI\b[^\n]{0,60}\bsubscription\b/i;
+/**
+ * Google's account-verification 403 ("Your account must be verified before it
+ * can continue using the Gemini API"). Like a plan refusal, another signed-in
+ * account may qualify while this one stays parked with its verification link
+ * actionable, so it is an account-scoped denial, not a dead credential.
+ */
+const ACCOUNT_VERIFICATION_REQUIRED_PATTERN =
+	/\baccount must be verified before (?:it|you) can continue using the Gemini API\b/i;
 export const ANTHROPIC_ACCOUNT_POLICY_PATTERN =
 	/\b(?:oauth_not_allowed_for_organization|permission_error)\b|\bOAuth authentication is currently not allowed for this organization\b/i;
 
@@ -714,7 +722,8 @@ function classifyText(
 		}
 		if (
 			isAnthropicAccountPolicyText(errorMessage, provider, statusClean) ||
-			PLAN_REQUIRED_PATTERN.test(errorMessage)
+			PLAN_REQUIRED_PATTERN.test(errorMessage) ||
+			ACCOUNT_VERIFICATION_REQUIRED_PATTERN.test(errorMessage)
 		) {
 			kinds |= Flag.AccountPolicy;
 		}
@@ -829,6 +838,11 @@ export function classify(error: unknown, api?: Api): number {
 			}
 			if ("code" in link && typeof link.code === "string") {
 				if (isTransientTlsError(link.code)) {
+					kinds |= Flag.Transient;
+				} else if (
+					UPSTREAM_STREAM_ERROR_CODE_PATTERN.test(link.code) &&
+					!isTerminalClientErrorStatus(status(link))
+				) {
 					kinds |= Flag.Transient;
 				} else if (ACCOUNT_POLICY_PATTERN.test(link.code)) {
 					kinds |= Flag.AccountPolicy | Flag.ContentBlocked;
@@ -1343,7 +1357,11 @@ export function isTransientStreamParseError(error: unknown): boolean {
  * non-terminal status treat it as transient (#11805).
  */
 const STREAM_DROP_PATTERN =
-	/stream disconnected before completion|(?:stream|websocket) closed before response\.completed|stream (?:was )?interrupted|stream ended before (?:terminal (?:chunk|completion event)|message_(?:start|delta|stop))|socket disconnected before secure tls connection/i;
+	/stream disconnected before completion|(?:stream|websocket) closed before response\.completed|stream (?:was )?interrupted|stream ended before (?:(?:a )?completion event|terminal (?:chunk|completion event)|message_(?:start|delta|stop))|upstream[_ /-]?stream[_ /-]?truncated|(?:upstream[_ /-]?)?http[_ /-]?2[_ /-]?stream[_ /-]?(?:error|fail(?:ed|ure)?)|socket disconnected before secure tls connection/i;
+
+/** Gateway/Codex error codes for an upstream HTTP/2 stream cut or truncated stream. */
+export const UPSTREAM_STREAM_ERROR_CODE_PATTERN =
+	/^(?:upstream[_ /-]?http[_ /-]?2[_ /-]?stream[_ /-]?(?:error|fail(?:ed|ure)?)|upstream[_ /-]?stream[_ /-]?truncated)$/i;
 
 /**
  * Transport stream-drop diagnostic (see {@link STREAM_DROP_PATTERN}). Unlike
@@ -1353,7 +1371,11 @@ const STREAM_DROP_PATTERN =
  */
 export function isTransientStreamDropError(error: unknown): boolean {
 	if (typeof error === "string") return STREAM_DROP_PATTERN.test(error);
-	return error instanceof Error && STREAM_DROP_PATTERN.test(error.message);
+	if (error instanceof Error) {
+		if (STREAM_DROP_PATTERN.test(error.message)) return true;
+		return "code" in error && typeof error.code === "string" && UPSTREAM_STREAM_ERROR_CODE_PATTERN.test(error.code);
+	}
+	return false;
 }
 
 /** Any malformed stream-envelope error (prefix-tagged or out-of-order events). */

@@ -189,6 +189,11 @@ export interface InstalledPluginEntry {
 	gitCommitSha?: string;
 	/** OMP extension — not in Claude Code's type. CLI/UI concern only in v1. */
 	enabled?: boolean;
+	/**
+	 * Live-session owner when this install belongs to one session only.
+	 * Entries without this field are global and visible to every session.
+	 */
+	sessionId?: string;
 }
 
 /**

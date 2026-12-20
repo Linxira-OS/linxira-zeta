@@ -46,7 +46,7 @@ import type { LocalProtocolOptions } from "../../internal-urls";
 import type { PlanModeState } from "../../plan-mode/state";
 import { sameResumePath } from "../../resume/paths";
 import { createAgentSession } from "../../sdk";
-import { type AgentSession, type ModeId } from "../../session/agent-session";
+import { type AgentSession, type ModeId, SessionHandoffBusyError } from "../../session/agent-session";
 import { attachPagesTimeTravel } from "../pages-host/services/time-travel-boundary";
 import type { AgentSessionEvent } from "../../session/agent-session-events";
 import type { SessionClient } from "../../session/session-entries";
@@ -105,6 +105,15 @@ const DRAIN_BLOCKED_COMMANDS = new Set<AgentCommand["type"]>([
 	"compact",
 	"guided_goal",
 ]);
+/** Commands that start or extend a turn; refused while a local handoff reservation is active. */
+const HANDOFF_BLOCKED_COMMANDS: Record<string, true> = {
+	prompt: true,
+	steer: true,
+	follow_up: true,
+	continue: true,
+	compact: true,
+	guided_goal: true,
+};
 /** Goal ops that arm or resume continuations are new work; get/pause/drop/budget are not. */
 const GOAL_CONTINUATION_MODE_WEB = "web";
 const DRAIN_BLOCKED_GOAL_OPS = new Set<RpcGoalOp>(["create", "resume"]);
@@ -367,6 +376,62 @@ export function getRunningRpcSessionIds(): string[] {
 		.map(wrapper => wrapper.realSessionId);
 }
 
+/** Liveness activity for one hosted session; busy work is distinct from waiting and idle. */
+export type RpcSessionActivity = "running" | "waiting" | "idle";
+
+/** One live hosted session in the gateway listing (canonical id + activity). */
+export interface LiveRpcSessionInfo {
+	readonly id: string;
+	readonly sessionFile: string | null;
+	/** Current segment id of the live manager, when known. */
+	readonly segmentId?: string;
+	/** Canonical conversation id, when known (same as `id` for current wrappers). */
+	readonly conversationId?: string;
+	/** Live working directory of the session, when known. */
+	readonly cwd?: string;
+	readonly activity: RpcSessionActivity;
+	readonly clientCount: number;
+	/** Distinct attached client surfaces (max of SSE streams and protocol sockets). */
+	readonly attachedClients?: number;
+	readonly owner: "host";
+}
+
+/** Every live wrapper this process owns, without exposing transcript bodies. */
+export function listLiveRpcSessions(): LiveRpcSessionInfo[] {
+	const out: LiveRpcSessionInfo[] = [];
+	for (const wrapper of sessions.values()) {
+		if (!wrapper.isAlive()) continue;
+		const activity: RpcSessionActivity = wrapper.isRunning()
+			? "running"
+			: wrapper.hasPendingWork() || wrapper.activeSubagentCount() > 0
+				? "waiting"
+				: "idle";
+		let segmentId: string | undefined;
+		let conversationId: string | undefined;
+		let cwd: string | undefined;
+		try {
+			const manager = wrapper.getSession().sessionManager;
+			segmentId = manager.getSegmentId();
+			conversationId = manager.getSessionId();
+			cwd = manager.getCwd();
+		} catch {
+			// A disposing wrapper's manager may be unavailable; the basic row still describes it.
+		}
+		out.push({
+			id: wrapper.realSessionId,
+			sessionFile: wrapper.sessionFile,
+			...(segmentId === undefined ? {} : { segmentId }),
+			...(conversationId === undefined ? {} : { conversationId }),
+			...(cwd === undefined ? {} : { cwd }),
+			activity,
+			clientCount: wrapper.clientCount(),
+			attachedClients: wrapper.attachedClientCount(),
+			owner: "host",
+		});
+	}
+	return out;
+}
+
 /** Refusal when another local process owns the session's file/segment lease. */
 export class SessionOwnedElsewhereError extends Error {
 	readonly code = "session-owned-elsewhere";
@@ -440,6 +505,8 @@ export class AgentSessionWrapper {
 	#extensionWidgets = new Map<string, { lines: string[]; placement: "aboveEditor" | "belowEditor" }>();
 	/** Serialized last-seen mode states, used to emit `mode_changed` diffs. */
 	#lastModeStates: Record<ModeId, string> = { plan: "null", goal: "null", vibe: "null", team: "null" };
+	/** Active local-handoff reservation nonce; blocks new prompts until commit/cancel/expiry. */
+	#handoffNonce: string | undefined;
 
 	// -- Multi-end session sync (durable-entry replication) ------------------
 	/** Monotonic sequence for durable-entry events; cursor for SSE replay. */
@@ -549,6 +616,43 @@ export class AgentSessionWrapper {
 	/** Live UI transports attached to this session (SSE listeners + protocol clients). */
 	clientCount(): number {
 		return this.#listeners.size + this.#protocolListeners.size;
+	}
+
+	/**
+	 * Distinct attached client surfaces: one full TUI opens both an SSE stream
+	 * and a protocol socket, so the larger transport count is the client count.
+	 */
+	attachedClientCount(): number {
+		return Math.max(this.#listeners.size, this.#protocolListeners.size);
+	}
+
+	/** Current handoff reservation nonce, or undefined. */
+	get handoffNonce(): string | undefined {
+		return this.#handoffNonce;
+	}
+
+	/** Reserve this session for a local handoff; an existing identical nonce is idempotent. */
+	setHandoffNonce(nonce: string): boolean {
+		if (this.#handoffNonce !== undefined && this.#handoffNonce !== nonce) return false;
+		this.#handoffNonce = nonce;
+		return true;
+	}
+
+	/** Release a handoff reservation and re-open input; idempotent and nonce-checked. */
+	releaseHandoffNonce(nonce?: string): void {
+		if (this.#handoffNonce === undefined) return;
+		if (nonce !== undefined && this.#handoffNonce !== nonce) return;
+		this.#handoffNonce = undefined;
+		this.#inner.endHandoff();
+	}
+
+	/** Reasons blocking an idle local handoff, combining wrapper and runtime state. */
+	handoffIdleReasons(): string[] {
+		const reasons = [...this.idleReasons()];
+		for (const reason of this.#inner.handoffBlockers()) {
+			if (!reasons.includes(reason)) reasons.push(reason);
+		}
+		return reasons;
 	}
 
 	/** True while this session holds an unattended dialog or queued input. */
@@ -840,6 +944,9 @@ export class AgentSessionWrapper {
 	async send(command: AgentCommand, client?: SessionClient): Promise<unknown> {
 		if (this.#destroyed) {
 			throw new Error("Agent session is not available");
+		}
+		if (this.#handoffNonce !== undefined && HANDOFF_BLOCKED_COMMANDS[command.type] === true) {
+			throw new SessionHandoffBusyError();
 		}
 		const result = await this.#processCommand(command, client);
 		this.updateRunningState();
@@ -1365,6 +1472,7 @@ export class AgentSessionWrapper {
 	destroy(): Promise<void> {
 		if (this.#destroyCall) return this.#destroyCall;
 		this.#destroyed = true;
+		this.#handoffNonce = undefined;
 		// Fence new work synchronously before the first await (live bridge stop /
 		// runtime dispose); dispose() runs beginDispose again idempotently.
 		this.#inner.beginDispose();
@@ -2104,6 +2212,9 @@ export async function handleAgentCommand(req: Request, sessionId: string): Promi
 		const result = await session.send(body, runClient);
 		return json({ success: true, data: result });
 	} catch (error) {
+		if (error instanceof SessionHandoffBusyError) {
+			return json({ error: error.message, code: error.code }, 409);
+		}
 		if (error instanceof SessionOwnedElsewhereError || error instanceof SessionMoveRefusedError) {
 			return json({ error: error.message, code: "session-owned-elsewhere" }, 409);
 		}

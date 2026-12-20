@@ -1233,6 +1233,11 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 			["responses", responsesClose],
 			["Codex responses", codexClose],
 			["Cursor", cursorClose],
+			[
+				"Codex gateway truncation",
+				"Codex error event: upstream stream ended before a completion event; this turn may be incomplete (code=upstream_stream_truncated)",
+			],
+			["relay HTTP/2 stream error", "upstream_http2_stream_error: Upstream HTTP/2 stream failed"],
 		])("continues a premature %s close after a resolved tool call", (_provider, errorMessage) => {
 			const message = gatewayMessage(
 				[{ type: "toolCall", id: "call-1", name: "bash", arguments: { command: "pwd" } }],
@@ -1497,6 +1502,8 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 				// `error` frame for the missing terminal event; the provider reports it
 				// as the same envelope truncation a dropped connection produces.
 				"Anthropic stream envelope error: error frame received before message_stop (type=server_error code=upstream_stream_truncated): [upstream stream truncated (no completion event; 0 text chars)]",
+				"Codex error event: upstream stream ended before a completion event; this turn may be incomplete (code=upstream_stream_truncated)",
+				"upstream_http2_stream_error: Upstream HTTP/2 stream failed",
 			]) {
 				const message = stalledTextTurn(undefined, errorMessage);
 				const { host, continues } = continuationHost(message);

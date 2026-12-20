@@ -1,6 +1,7 @@
 import { type } from "@linxiraos/zeta-schema";
 import {
 	type AgentTool,
+	type AgentToolContext,
 	type AgentToolResult,
 	type AgentToolUpdateCallback,
 	TOOL_INTERRUPT_ABORT_REASON,
@@ -367,6 +368,7 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 		_params: typeof waitSchema.infer,
 		signal?: AbortSignal,
 		onUpdate?: AgentToolUpdateCallback<CoordinationDetails>,
+		context?: AgentToolContext,
 	): Promise<AgentToolResult<CoordinationDetails>> {
 		// Any wait ends the idle streak unless its window elapses too (`#elapsed`).
 		const idle = this.#idle;
@@ -374,6 +376,11 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 		const registry = this.session.agentRegistry;
 		const senderId = this.session.getAgentId?.() ?? undefined;
 		const messaging = registry && senderId ? { registry, senderId } : undefined;
+		// When this wait is called from inside a running job (an eval cell's bridged
+		// `tool.wait`, a bash command's `wait` tool command), its parentToolCallId is
+		// that job's tool call id. Waiting on or watching that job would block on
+		// itself and suppress the delivery that keeps its owner's run alive.
+		const caller = context?.parentToolCallId;
 		// Stamped once at entry, before any await: a job already settled here
 		// was not handed over by this call (#16052).
 		const callStartedAt = Date.now();
@@ -402,11 +409,15 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 				return interruptedResult();
 			}
 		}
-		const jobs = manager?.getRunningJobs({ ownerId: senderId }) ?? [];
+		const jobs = (manager?.getRunningJobs({ ownerId: senderId }) ?? []).filter(
+			job => caller === undefined || job.toolCallId !== caller,
+		);
 		// An accepted completion whose delivery has not reached the transcript
 		// yet (queued, parked on the yield queue, or skipped while an earlier
 		// wait watched it) is exactly what this wait is for: return it now.
-		const undelivered = manager ? undeliveredJobs(manager, senderId) : [];
+		const undelivered = manager
+			? undeliveredJobs(manager, senderId).filter(job => caller === undefined || job.toolCallId !== caller)
+			: [];
 		if (manager && undelivered.length > 0) {
 			return buildJobResult(this.session, manager, "wait", [...undelivered, ...jobs], [], [], {
 				startedAtMs: callStartedAt,

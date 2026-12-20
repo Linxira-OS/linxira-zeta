@@ -17,7 +17,7 @@ import type { CustomMessage } from "@linxiraos/zeta/session/transcript/messages"
 import { TempDir } from "@linxiraos/pi-utils";
 import { initTheme } from "../src/ui/theme/service";
 import { createModeTerminal } from "./helpers/mode-terminal";
-import { type NativeNode, nativeShell } from "./helpers/native-shell";
+import { type NativeNode, type NativeSurface, nativeShell } from "./helpers/native-shell";
 
 const UP = "\x1b[A";
 const ESCAPE = "\x1b";
@@ -103,6 +103,25 @@ function hasRole(ui: Ui, node: NativeNode, role: string): boolean {
 	return node.p.role === role || node.c.some(id => hasRole(ui, ui.get(id), role));
 }
 
+/** The active tab's top-level blocks in the native Inspect main wrapper. */
+function mainContent(ui: Ui, page: NativeSurface): NativeNode[] {
+	const wrapper = page.main[0]!;
+	const panel = wrapper.c.map(id => ui.get(id)).find(n => n.p.role !== "zeta.inspect.tabs" && n.p.hidden !== true);
+	if (!panel) return [];
+	const nodes = panel.c.map(id => ui.get(id));
+	if (nodes.length === 1 && nodes[0]!.p.role === "zeta.rewind.body") {
+		return nodes[0]!.c.map(id => ui.get(id));
+	}
+	return nodes;
+}
+
+/** The active tab's dock row in the native Inspect dock wrapper. */
+function dockContent(ui: Ui, page: NativeSurface): NativeNode[] {
+	const wrapper = page.dock[0]!;
+	const active = wrapper.c.map(id => ui.get(id)).find(n => n.p.hidden !== true);
+	return active ? active.c.map(id => ui.get(id)) : [];
+}
+
 describe("native rewind page and session reset", () => {
 	let tempDir: TempDir;
 	let authStorage: AuthStorage;
@@ -156,19 +175,58 @@ describe("native rewind page and session reset", () => {
 		await mode.showUserMessageSelector();
 
 		const page = ui.surface("screen");
-		expect(page?.role).toBe("zeta.rewind");
-		expect(page?.main.map(sig)).toEqual([
+		expect(page?.role).toBe("zeta.inspect");
+		const main = mainContent(ui, page!);
+		expect(main.map(sig)).toEqual([
 			"card:zeta.user",
 			"col:zeta.assistant",
 			"card:zeta.user",
 			"text:zeta.rewind.here",
 			"col:zeta.assistant [pick]",
 		]);
-		expect(textOf(ui, page!.main[3]!)).toContain("Continue from here · nothing below to drop");
-		expect(page?.dock.map(sig)).toEqual(["row:zeta.rewind.bar"]);
-		expect(textOf(ui, page!.dock[0]!)).toContain("4/4");
+		expect(textOf(ui, main[3]!)).toContain("Continue from here · nothing below to drop");
+		const dock = dockContent(ui, page!);
+		expect(dock.map(sig)).toEqual(["row:zeta.rewind.bar"]);
+		expect(textOf(ui, dock[0]!)).toContain("4/4");
 		// The page is no sheet of the session.
 		expect(ui.surface("inline")?.layer).toEqual([]);
+	});
+
+	it("switches between Context, Trajectory and Rewind tabs by key and tab click", async () => {
+		await using ui = await nativeShell(mode.shell);
+		await mode.handleContextCommand();
+		let page = ui.surface("screen")!;
+		expect(page.role).toBe("zeta.inspect");
+		let tabs = find(ui, page.main, "tabs")!;
+		expect(tabs.p).toMatchObject({ role: "zeta.inspect.tabs", active: "context" });
+		expect(mainContent(ui, page)[0]!.p.role).toBe("zeta.context");
+		expect(dockContent(ui, page).map(sig)).toEqual(["row:zeta.inspect.actions"]);
+
+		ui.type("\t");
+		page = ui.surface("screen")!;
+		tabs = find(ui, page.main, "tabs")!;
+		expect(tabs.p.active).toBe("trajectory");
+		expect(mainContent(ui, page)[0]!.p.role).toBe("zeta.trajectory");
+		expect(dockContent(ui, page).map(sig)).toEqual(["row:zeta.inspect.actions"]);
+
+		ui.send({ ev: "select", sf: ui.sf, id: tabs.id, item: "rewind" });
+		page = ui.surface("screen")!;
+		expect(find(ui, page.main, "tabs")!.p.active).toBe("rewind");
+		expect(dockContent(ui, page).map(sig)).toEqual(["row:zeta.rewind.bar"]);
+		expect(mainContent(ui, page).some(node => node.p.role === "zeta.turn.usage" || node.k === "card")).toBe(true);
+		ui.type(UP);
+		expect(textOf(ui, dockContent(ui, page)[0]!)).toContain("3/4");
+
+		ui.send({ ev: "select", sf: ui.sf, id: find(ui, page.main, "tabs")!.id, item: "context" });
+		page = ui.surface("screen")!;
+		expect(find(ui, page.main, "tabs")!.p.active).toBe("context");
+		expect(mainContent(ui, page)[0]!.p.role).toBe("zeta.context");
+		expect(dockContent(ui, page).map(sig)).toEqual(["row:zeta.inspect.actions"]);
+
+		ui.send({ ev: "select", sf: ui.sf, id: find(ui, page.main, "tabs")!.id, item: "rewind" });
+		page = ui.surface("screen")!;
+		expect(find(ui, page.main, "tabs")!.p.active).toBe("rewind");
+		expect(textOf(ui, dockContent(ui, page)[0]!)).toContain("3/4");
 	});
 
 	it("moves the outline with the keys: the turns a rewind drops are marked", async () => {
@@ -177,35 +235,36 @@ describe("native rewind page and session reset", () => {
 		ui.type(UP);
 
 		const page = ui.surface("screen")!;
-		expect(page.main.map(sig)).toEqual([
+		const main = mainContent(ui, page);
+		expect(main.map(sig)).toEqual([
 			"card:zeta.user",
 			"col:zeta.assistant",
 			"text:zeta.rewind.here",
 			"card:zeta.user [pick]",
 			"col:zeta.assistant [drop]",
 		]);
-		expect(textOf(ui, page.main[2]!)).toContain(
+		expect(textOf(ui, main[2]!)).toContain(
 			"Rewind to here · the prompt returns to the editor · 1 turn below dropped",
 		);
-		expect(textOf(ui, page.dock[0]!)).toContain("3/4");
+		expect(textOf(ui, dockContent(ui, page)[0]!)).toContain("3/4");
 	});
 
 	it("outlines the turn Tern clicks", async () => {
 		await using ui = await nativeShell(mode.shell);
 		await mode.showUserMessageSelector();
-		const first = ui.surface("screen")!.main[0]!;
+		const first = mainContent(ui, ui.surface("screen")!)[0]!;
 		expect(first.p).toMatchObject({ actions: { click: "rewind-pick" } });
 		ui.send({ ev: "action", sf: ui.sf, id: first.id, act: "rewind-pick" });
 
 		const page = ui.surface("screen")!;
-		expect(page.main.map(sig)).toEqual([
+		expect(mainContent(ui, page).map(sig)).toEqual([
 			"text:zeta.rewind.here",
 			"card:zeta.user [pick]",
 			"col:zeta.assistant [drop]",
 			"card:zeta.user [drop]",
 			"col:zeta.assistant [drop]",
 		]);
-		expect(textOf(ui, page.dock[0]!)).toContain("1/4");
+		expect(textOf(ui, dockContent(ui, page)[0]!)).toContain("1/4");
 	});
 
 	it("closes the page from its native close control and restores focus", async () => {
@@ -213,7 +272,7 @@ describe("native rewind page and session reset", () => {
 		const before = mode.shell.focused();
 		await mode.showUserMessageSelector();
 		const page = ui.surface("screen")!;
-		expect(page.role).toBe("zeta.rewind");
+		expect(page.role).toBe("zeta.inspect");
 
 		ui.send({ ev: "gone", sf: page.id, ids: [page.id] });
 		expect(ui.surface("screen")).toBeUndefined();
@@ -225,25 +284,30 @@ describe("native rewind page and session reset", () => {
 		await using ui = await nativeShell(mode.shell);
 		await mode.showUserMessageSelector();
 		ui.type("f");
-		const field = find(ui, ui.surface("screen")!.dock, "input")!;
+		const field = find(ui, dockContent(ui, ui.surface("screen")!), "input")!;
 		expect(field.p).toMatchObject({ text: "", prompt: "filter: ", sendable: false });
 		ui.send({ ev: "edit", sf: ui.sf, id: field.id, from: 0, to: 0, text: "second", cursor: 6, len: 0 });
 
 		let page = ui.surface("screen")!;
-		expect(page.main.map(sig)).toEqual(["card:zeta.user", "text:zeta.rewind.here", "col:zeta.assistant [pick]"]);
-		expect(textOf(ui, page.dock[0]!)).toContain("2/2");
-		expect(textOf(ui, page.dock[0]!)).toContain("Show all");
+		expect(mainContent(ui, page).map(sig)).toEqual([
+			"card:zeta.user",
+			"text:zeta.rewind.here",
+			"col:zeta.assistant [pick]",
+		]);
+		expect(textOf(ui, dockContent(ui, page)[0]!)).toContain("2/2");
+		expect(textOf(ui, dockContent(ui, page)[0]!)).toContain("Show all");
 
 		ui.send({ ev: "edit", sf: ui.sf, id: field.id, from: 6, to: 6, text: " zzz", cursor: 10, len: 6 });
 		page = ui.surface("screen")!;
-		expect(page.main.map(sig)).toEqual(["text:zeta.rewind.empty"]);
-		expect(textOf(ui, page.main[0]!)).toBe('No turns match "second zzz"');
-		expect(textOf(ui, page.dock[0]!)).toContain("no matches");
+		const empty = mainContent(ui, page);
+		expect(empty.map(sig)).toEqual(["text:zeta.rewind.empty"]);
+		expect(textOf(ui, empty[0]!)).toBe('No turns match "second zzz"');
+		expect(textOf(ui, dockContent(ui, page)[0]!)).toContain("no matches");
 
 		ui.type(ESCAPE);
 		page = ui.surface("screen")!;
-		expect(find(ui, page.dock, "input")).toBeUndefined();
-		expect(page.main).toHaveLength(5);
+		expect(find(ui, dockContent(ui, page), "input")).toBeUndefined();
+		expect(mainContent(ui, page)).toHaveLength(5);
 
 		ui.type(ESCAPE);
 		expect(ui.surface("screen")).toBeUndefined();
@@ -257,18 +321,20 @@ describe("native rewind page and session reset", () => {
 		await mode.showUserMessageSelector();
 
 		let page = ui.surface("screen")!;
-		expect(sig(page.main[0]!)).toBe("row:zeta.rewind.earlier");
-		expect(textOf(ui, page.main[0]!)).toBe("load earlier turns");
-		expect(textOf(ui, page.dock[0]!)).toContain("600/600");
-		expect(textOf(ui, page.dock[0]!)).toContain("earlier turns");
+		let main = mainContent(ui, page);
+		expect(sig(main[0]!)).toBe("row:zeta.rewind.earlier");
+		expect(textOf(ui, main[0]!)).toBe("load earlier turns");
+		expect(textOf(ui, dockContent(ui, page)[0]!)).toContain("600/600");
+		expect(textOf(ui, dockContent(ui, page)[0]!)).toContain("earlier turns");
 
 		ui.type("a");
 		page = ui.surface("screen")!;
-		expect(sig(page.main[0]!)).toBe("card:zeta.user");
-		expect(textOf(ui, page.main[0]!)).toContain("first prompt");
+		main = mainContent(ui, page);
+		expect(sig(main[0]!)).toBe("card:zeta.user");
+		expect(textOf(ui, main[0]!)).toContain("first prompt");
 		// The outline stays on the turn it was on.
-		expect(textOf(ui, page.dock[0]!)).toContain("644/644");
-		expect(sig(page.main.at(-1)!)).toBe("card:zeta.user [pick]");
+		expect(textOf(ui, dockContent(ui, page)[0]!)).toContain("644/644");
+		expect(sig(main.at(-1)!)).toBe("card:zeta.user [pick]");
 	});
 
 	it("shows the totals of the branch's first run, however that run started", async () => {
@@ -288,7 +354,7 @@ describe("native rewind page and session reset", () => {
 		await using ui = await nativeShell(mode.shell);
 		await mode.showUserMessageSelector();
 
-		const reply = ui.surface("screen")!.main.at(-1)!;
+		const reply = mainContent(ui, ui.surface("screen")!).at(-1)!;
 		expect(sig(reply)).toBe("col:zeta.assistant [pick]");
 		expect(hasRole(ui, reply, "zeta.turn.usage")).toBe(true);
 	});
@@ -305,12 +371,12 @@ describe("native rewind page and session reset", () => {
 		await mode.showUserMessageSelector();
 
 		// The tail's totals would count only its part of the run.
-		let reply = ui.surface("screen")!.main.at(-1)!;
+		let reply = mainContent(ui, ui.surface("screen")!).at(-1)!;
 		expect(sig(reply)).toBe("col:zeta.assistant [pick]");
 		expect(hasRole(ui, reply, "zeta.turn.usage")).toBe(false);
 
 		ui.type("a");
-		reply = ui.surface("screen")!.main.at(-1)!;
+		reply = mainContent(ui, ui.surface("screen")!).at(-1)!;
 		expect(sig(reply)).toBe("col:zeta.assistant [pick]");
 		expect(hasRole(ui, reply, "zeta.turn.usage")).toBe(true);
 	});

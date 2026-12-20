@@ -1,5 +1,5 @@
 /**
- * Static serving for the scoped fallback pages (Team/Rooms/IM/Models/Board).
+ * Static serving for the scoped fallback pages (Team/Rooms/IM/Models/Board/Plugins).
  *
  * The pages are a bounded HTML fallback, not a general web renderer. `serve`
  * answers `/api/*` on the same origin and serves the built bundle at
@@ -168,12 +168,12 @@ function fileResponse(req: Request, target: string, extension: string, immutable
 }
 
 /**
- * The Team/Rooms/IM/Models/Board client route a request names, or `null` for
- * another path.
+ * The Team/Rooms/IM/Models/Board/Plugins client route a request names, or
+ * `null` for another path.
  *
  * `/zeta-pages/*` is the mounted bundle path; `/home`, `/team`, `/rooms`,
- * `/im`, `/models` and `/board` are the direct entries; `/pages/*` is the
- * ADR-0101 stable alias.
+ * `/im`, `/models`, `/board` and `/plugins` are the direct entries; `/pages/*`
+ * is the ADR-0101 stable alias.
  * Trailing slashes collapse to the same client route, and the bundle's
  * `/assets/*` files are returned with the mount stripped.
  */
@@ -187,7 +187,8 @@ export function resolvePagesSurfacePath(pathname: string): string | null {
 			normalized === "/rooms" ||
 			normalized === "/im" ||
 			normalized === "/models" ||
-			normalized === "/board"
+			normalized === "/board" ||
+			normalized === "/plugins"
 		)
 			return normalized === "/" ? "/home" : normalized;
 		return null;
@@ -200,7 +201,8 @@ export function resolvePagesSurfacePath(pathname: string): string | null {
 		direct === "/rooms" ||
 		direct === "/im" ||
 		direct === "/models" ||
-		direct === "/board"
+		direct === "/board" ||
+		direct === "/plugins"
 	)
 		return direct;
 	// The bundle's Vite base is `/zeta-pages/`, so hashed assets arrive under

@@ -8,7 +8,8 @@
  * - another version answers → raise a typed conflict, never take the port;
  * - nothing answers → start the daemon (which owns one instance per user).
  */
-import { VERSION, ZETA_GATEWAY_PORT, ZETA_STATS_PORT, ZETA_WEB_PORT } from "@linxiraos/pi-utils";
+import { VERSION, ZETA_GATEWAY_PORT, ZETA_STATS_PORT } from "@linxiraos/pi-utils";
+import { hostPortsFromEnv } from "./ports";
 import { WebConfig } from "../config/web-config";
 import { resolveServeAccess, type ServeAccess } from "../server/serve-access";
 import {
@@ -268,10 +269,11 @@ export async function ensureHost(options: EnsureHostOptions = {}): Promise<Ensur
 	const config = await WebConfig.load();
 	const access = resolveServeAccess({ flags: {}, config: config.getData(), env });
 	if (!access.ok) throw new Error(`Cannot start Zeta Host: ${access.error}`);
+	const defaults = hostPortsFromEnv(env);
 	const ports = {
-		webPort: options.webPort ?? recoveredPorts?.webPort ?? ZETA_WEB_PORT,
-		statsPort: options.statsPort ?? recoveredPorts?.statsPort ?? ZETA_STATS_PORT,
-		gatewayPort: options.gatewayPort ?? recoveredPorts?.gatewayPort ?? ZETA_GATEWAY_PORT,
+		webPort: options.webPort ?? recoveredPorts?.webPort ?? defaults.webPort,
+		statsPort: options.statsPort ?? recoveredPorts?.statsPort ?? defaults.statsPort,
+		gatewayPort: options.gatewayPort ?? recoveredPorts?.gatewayPort ?? defaults.gatewayPort,
 	};
 	// Lazy: a reuse path must not load the daemon command graph. The module
 	// specifier is static, so the bundler still checks it.

@@ -24,6 +24,7 @@ import type { postmortem } from "@linxiraos/pi-utils";
 import type { AdvisorConfig } from "../advisor/advisor-config-types";
 import type { AsyncJob, AsyncJobDeliveryState, AsyncJobManager, AsyncJobManagerApi } from "../async";
 import type { EffectiveExtensionRoots } from "../capability/types";
+import type { SessionPluginScope } from "../extensibility/plugins/session-scope";
 import type { AgentDefinition } from "../task/types";
 import type { AgentRegistryApi } from "../registry/agent-registry";
 import type { SessionClient } from "./session-client";
@@ -217,6 +218,8 @@ export interface AgentSessionConfig {
 	 * provenance survive recursive task discovery.
 	 */
 	extensionRoots?: () => EffectiveExtensionRoots;
+	/** Live session-scoped plugin overrides; defaults to the active scope or a fresh one. */
+	pluginScope?: SessionPluginScope;
 	/**
 	 * Parent-imported extension factories rebound to this session's own
 	 * ExtensionAPI. Forwarded by session forks (e.g. `/tan`) so the child

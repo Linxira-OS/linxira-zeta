@@ -20,6 +20,9 @@ import {
 import type { StatusContext, StatusFacts, StatusLineSettings, StatusModel } from "../../ui/status/facts";
 import type { StatusLineView } from "../types";
 
+/** A fresh session's occupancy: branch-scoped marks like `compactions` never belong to it. */
+export type PredictedStatusContext = Omit<StatusContext, "compactions">;
+
 /** The facts a fresh session's bar shows before the session reports anything. */
 export type PredictedStatusFacts = Pick<
 	StatusFacts,
@@ -31,8 +34,33 @@ export type PredictedStatusFacts = Pick<
 	| "autoCompact"
 	| "compaction"
 	| "profile"
-	| "context"
->;
+> & {
+	readonly context: PredictedStatusContext;
+};
+
+/** A fresh-session context carrying only occupancy: no branch compaction count or stray session fields. */
+function sanitizeContext(context: StatusContext): PredictedStatusContext {
+	return { tokens: context.tokens, window: context.window, percent: context.percent };
+}
+
+function sanitizeModel(model: StatusModel): StatusModel {
+	return {
+		id: model.id,
+		thinking: model.thinking,
+		...(model.name !== undefined ? { name: model.name } : {}),
+		...(model.provider !== undefined ? { provider: model.provider } : {}),
+		...(model.contextWindow !== undefined ? { contextWindow: model.contextWindow } : {}),
+	};
+}
+
+function sanitizeCompaction(
+	compaction: NonNullable<StatusFacts["compaction"]>,
+): NonNullable<StatusFacts["compaction"]> {
+	return {
+		thresholdPercent: compaction.thresholdPercent,
+		speculationPercent: compaction.speculationPercent,
+	};
+}
 
 /** What the next launch's first frame draws in the status bar. */
 export interface StatusPrediction {
@@ -63,7 +91,7 @@ export function predictStatus(facts: StatusFacts, settings: StatusLineSettings, 
 			usingSubscription: facts.usingSubscription,
 			autoCompact: facts.autoCompact,
 			...(fresh.fastTier ? { fastTier: fresh.fastTier } : {}),
-			context: fresh.context,
+			context: sanitizeContext(fresh.context),
 		},
 	};
 }
@@ -71,6 +99,8 @@ export function predictStatus(facts: StatusFacts, settings: StatusLineSettings, 
 /** The predicted bar for `cwd`, as the composer chrome draws a status line. */
 export function predictedStatusLine(prediction: StatusPrediction, cwd: string): StatusLineView {
 	const facts: StatusFacts = {
+		...prediction.facts,
+		// Session values stay zeroed even if a prediction object carried them by accident.
 		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, premiumRequests: 0, cost: 0 },
 		subagents: 0,
 		jobs: 0,
@@ -79,7 +109,6 @@ export function predictedStatusLine(prediction: StatusPrediction, cwd: string): 
 		cwd,
 		home: os.homedir(),
 		now: Date.now(),
-		...prediction.facts,
 	};
 	return { facts: () => facts, settings: () => prediction.settings };
 }
@@ -133,6 +162,7 @@ function isModel(value: unknown): value is StatusModel {
 	);
 }
 
+// Only occupancy is read; `compactions` and any other extra fields are rebuilt away on parse.
 function isContext(value: unknown): value is StatusContext {
 	return (
 		isRecord(value) &&
@@ -168,5 +198,21 @@ function isFacts(value: unknown): value is PredictedStatusFacts {
 /** A cached prediction, or undefined when `value` is not one (an older format, a damaged row). */
 export function parseStatusPrediction(value: unknown): StatusPrediction | undefined {
 	if (!isRecord(value) || !isSettings(value.settings) || !isFacts(value.facts)) return undefined;
-	return { settings: value.settings, facts: value.facts };
+	const { facts } = value;
+	// Rebuild only the fresh-session fields: extra/session-scoped data (a legacy `compactions` mark,
+	// usage cost, ...) must never reach the predicted bar.
+	return {
+		settings: value.settings,
+		facts: {
+			...(facts.model ? { model: sanitizeModel(facts.model) } : {}),
+			...(facts.thinkingLevel !== undefined ? { thinkingLevel: facts.thinkingLevel } : {}),
+			...(facts.autoThinking !== undefined ? { autoThinking: facts.autoThinking } : {}),
+			...(facts.fastTier ? { fastTier: facts.fastTier } : {}),
+			...(facts.compaction ? { compaction: sanitizeCompaction(facts.compaction) } : {}),
+			...(facts.profile !== undefined ? { profile: facts.profile } : {}),
+			usingSubscription: facts.usingSubscription,
+			autoCompact: facts.autoCompact,
+			context: sanitizeContext(facts.context),
+		},
+	};
 }

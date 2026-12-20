@@ -1,5 +1,5 @@
 /** Active Team graph: source-scoped mesh membership joined with Vibe and registry facts. */
-import type { ActiveTeamHubSnapshot } from "../../../modes/view-model/overlays/active-team-hub";
+import type { ActiveTeamHubSnapshot, ActiveTeamEventRow } from "../../../modes/view-model/overlays/active-team-hub";
 import type { AgentId, SessionId } from "../protocol/index.js";
 import type {
 	TeamGraphNode,
@@ -21,6 +21,57 @@ export const TEAM_STATUS: Readonly<Partial<Record<string, TeamNodeStatus>>> = {
 };
 export const LIFETIMES: readonly TeamNodeLifetime[] = ["persistent", "ephemeral"];
 export const UNASSIGNED_CLUSTER_ID = "unassigned";
+/** Room-event tail cap per room in the Team graph read model. */
+export const TEAM_GRAPH_ROOM_EVENT_CAP = 100;
+/** Explicit recipient cap per projected event; protects the graph payload. */
+export const TEAM_GRAPH_TARGET_CAP = 32;
+
+/**
+ * Project the bounded room-event tail without metadata. Explicit recipients are
+ * preserved as a sanitized copy; message bodies stay only in the room detail
+ * list and are never used by topology arc derivation.
+ */
+function projectRoomEvents(events: readonly ActiveTeamEventRow[] | undefined): ReadonlyArray<{
+	readonly seq: number;
+	readonly sentAt: string;
+	readonly senderId: string;
+	readonly senderName: string;
+	readonly body: string;
+	readonly targets?: readonly string[];
+}> {
+	if (!Array.isArray(events) || events.length === 0) return [];
+	const bounded = events.length > TEAM_GRAPH_ROOM_EVENT_CAP ? events.slice(-TEAM_GRAPH_ROOM_EVENT_CAP) : events;
+	const projected: Array<{
+		readonly seq: number;
+		readonly sentAt: string;
+		readonly senderId: string;
+		readonly senderName: string;
+		readonly body: string;
+		readonly targets?: readonly string[];
+	}> = [];
+	for (const event of bounded) {
+		if (typeof event !== "object" || event === null) continue;
+		const targets: string[] = [];
+		const seen = new Set<string>();
+		if (Array.isArray(event.targets)) {
+			for (const target of event.targets) {
+				if (typeof target !== "string" || target === "" || seen.has(target)) continue;
+				seen.add(target);
+				targets.push(target);
+				if (targets.length >= TEAM_GRAPH_TARGET_CAP) break;
+			}
+		}
+		projected.push({
+			seq: event.seq,
+			sentAt: event.sentAt,
+			senderId: event.senderId,
+			senderName: event.senderName,
+			body: event.body,
+			...(targets.length > 0 ? { targets } : {}),
+		});
+	}
+	return projected;
+}
 
 /** Display label for a cwd; the workspace id is the only identity that crosses the wire. */
 export interface WorkspaceLabel {
@@ -170,6 +221,7 @@ export function projectTeamGraph(facts: TeamGraphFacts, query: TeamGraphQuery): 
 		for (const room of snapshot.rooms) {
 			const nodeId = `${clusterId}:room:${room.id}`;
 			const createdAt = room.createdAt ?? "";
+			const roomEvents = Array.isArray(room.events) ? room.events : [];
 			nodes.push({
 				...base,
 				nodeId,
@@ -179,9 +231,9 @@ export function projectTeamGraph(facts: TeamGraphFacts, query: TeamGraphQuery): 
 				roomKind: room.room,
 				memberCount: room.members.length,
 				lastSeq: room.lastSeq,
-				events: room.events,
+				events: projectRoomEvents(roomEvents),
 				createdAt,
-				lastActivityAt: room.updatedAt ?? room.events.at(-1)?.sentAt ?? "",
+				lastActivityAt: room.updatedAt ?? roomEvents.at(-1)?.sentAt ?? "",
 			});
 			for (const member of room.members) {
 				// Mains rooms may include a peer whose Team lane is elsewhere. Keep that actual membership edge.

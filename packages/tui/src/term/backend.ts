@@ -1028,6 +1028,17 @@ export class TermBackend {
 			dockRows += block.rows.length;
 			covering += Math.min(block.covering ?? 0, block.rows.length);
 		}
+		// Optional fixed header (connected-mode session tabs): pinned above the
+		// live transcript in the app-owned viewport, never written to history.
+		const header: Placed[] = [];
+		let headerRows = 0;
+		if (!flush) {
+			for (const node of this.#surface.header?.() ?? []) {
+				const block = this.#paint(node, width);
+				header.push({ block, top: headerRows, left: 0 });
+				headerRows += block.rows.length;
+			}
+		}
 
 		// The committed prefix of main stays in history; the rest is live.
 		const main = this.#surface.main();
@@ -1038,7 +1049,7 @@ export class TermBackend {
 		// Whether a resize replays history at its new width (else blocks leave history whole: see below).
 		const rowWise = this.#driver.replaysOnResize?.() ?? true;
 		this.#checkEmitted(main, start, width, rowWise);
-		const capacity = flush ? 0 : Math.max(0, height - dockRows + covering);
+		const capacity = flush ? 0 : Math.max(0, height - dockRows + covering - headerRows);
 		// An unwritten batch is prepared again when anything that decided it changed: the geometry, the
 		// blocks in `main`, or the rows of a block it painted (a replay it was stays owed).
 		const offered = this.#pending;
@@ -1312,6 +1323,19 @@ export class TermBackend {
 			}
 		}
 		const viewport: string[] = [];
+		/** Header rows prepended at the top of the viewport (connected-mode tabs). */
+		for (const placed of header) {
+			const top = viewport.length;
+			for (const row of placed.block.rows) viewport.push(row);
+			if (placed.block.cursor)
+				cursor = {
+					row: top + placed.block.cursor.row,
+					col: placed.left + placed.block.cursor.col,
+				};
+			for (const hit of placed.block.hits ?? []) hits.push({ hit, top: top + placed.top, left: placed.left });
+		}
+		const headerRowCount = viewport.length;
+		const headerHitEnd = hits.length;
 		/** Viewport rows of a block whose head is in history right above the viewport: its images may reach up there. */
 		let joinedEnd = 0;
 		if (summary > 0) {
@@ -1338,19 +1362,20 @@ export class TermBackend {
 			for (let row = from; row < block.rows.length; row++) viewport.push(block.rows[row]!);
 			// Block rows above `from` sit right above it only when they are in history and the block opens the
 			// viewport; how many are still on screen is known once the viewport is placed (below).
-			if (start === 0 && from === skipAt(i)) joinedEnd = viewport.length;
+			if (start === headerRowCount && from === skipAt(i)) joinedEnd = viewport.length;
 			else dropCutImages(viewport, start);
 			if (block.cursor && block.cursor.row >= from && this.#surface.focused())
 				cursor = { row: top + block.cursor.row, col: block.cursor.col };
 			for (const hit of block.hits ?? []) if (hit.row >= from) hits.push({ hit, top, left: 0 });
 		}
-		const clipped = Math.max(0, viewport.length - capacity);
+		const clipped = Math.max(0, viewport.length - headerRowCount - capacity);
 		if (clipped > 0) {
-			viewport.splice(0, clipped);
-			dropCutImages(viewport, 0);
+			viewport.splice(headerRowCount, clipped);
+			dropCutImages(viewport, headerRowCount);
 			joinedEnd = 0;
-			if (cursor) cursor = cursor.row >= clipped ? { row: cursor.row - clipped, col: cursor.col } : null;
-			for (const entry of hits) (entry as { top: number }).top -= clipped;
+			if (cursor)
+				cursor = cursor.row >= headerRowCount + clipped ? { row: cursor.row - clipped, col: cursor.col } : null;
+			for (let i = headerHitEnd; i < hits.length; i++) (hits[i] as { top: number }).top -= clipped;
 		}
 		// Once the viewport reached the bottom of the screen it keeps its height there when its content
 		// shrinks: blank rows between the live main rows and the dock (no live rows: retirement and
@@ -1500,7 +1525,16 @@ export class TermBackend {
 			dock.push({ block, top: dockRows - skip, left: 0 });
 			dockRows += block.rows.length - skip;
 		}
-		const room = Math.max(0, height - dockRows);
+		// Optional fixed header (connected-mode session tabs) sits above the
+		// transcript window and is never scrolled away.
+		const header: Placed[] = [];
+		let headerRows = 0;
+		for (const node of this.#surface.header?.() ?? []) {
+			const block = this.#paint(node, screenWidth);
+			header.push({ block, top: headerRows, left: 0 });
+			headerRows += block.rows.length;
+		}
+		const room = Math.max(0, height - dockRows - headerRows);
 		const main = this.#surface.main();
 		const lane = screenWidth > 1 && (this.#options.scrollbar?.() ?? true);
 		const width = lane ? screenWidth - 1 : screenWidth;
@@ -1544,10 +1578,11 @@ export class TermBackend {
 			}
 			if (block.cursor && this.#surface.focused()) {
 				const row = top + block.cursor.row;
-				if (row >= 0 && row < window.length) cursor = { row, col: block.cursor.col };
+				if (row >= 0 && row < window.length) cursor = { row: headerRows + row, col: block.cursor.col };
 			}
 			for (const hit of block.hits ?? []) {
-				if (top + hit.row >= 0 && top + hit.row + hit.height <= window.length) hits.push({ hit, top, left: 0 });
+				if (top + hit.row >= 0 && top + hit.row + hit.height <= window.length)
+					hits.push({ hit, top: headerRows + top, left: 0 });
 			}
 		}
 		dropCutImages(window, 0);
@@ -1575,11 +1610,19 @@ export class TermBackend {
 			window,
 			this.#options.theme(),
 		);
-		const rows = window;
+		const rows: string[] = [];
+		for (const placed of header) {
+			const top = rows.length;
+			for (const row of placed.block.rows) rows.push(row);
+			if (placed.block.cursor)
+				cursor = { row: top + placed.block.cursor.row, col: placed.left + placed.block.cursor.col };
+			for (const hit of placed.block.hits ?? []) hits.push({ hit, top: top + placed.top, left: placed.left });
+		}
+		for (const row of window) rows.push(row);
 		if (search) {
 			const bar = search.bar(this.#driver.columns, room);
 			rows.push(bar.text);
-			return { rows, cursor: { row: room, col: bar.col } };
+			return { rows, cursor: { row: headerRows + room, col: bar.col } };
 		}
 		const dockTop = rows.length;
 		for (const placed of dock) {
@@ -1601,7 +1644,12 @@ export class TermBackend {
 	}
 
 	#regions(): UiNode[] {
-		return [...this.#surface.layer(), ...this.#surface.dock(), ...this.#surface.main()];
+		return [
+			...this.#surface.layer(),
+			...this.#surface.dock(),
+			...(this.#surface.header?.() ?? []),
+			...this.#surface.main(),
+		];
 	}
 
 	/**

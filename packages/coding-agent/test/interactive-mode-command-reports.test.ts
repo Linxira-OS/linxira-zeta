@@ -150,6 +150,37 @@ describe("InteractiveMode command reports", () => {
 		expect(mode.shell.focused()).toBe(mode.composer.field);
 	});
 
+	it("renders the unified Inspect tabs in ANSI and cycles Context, Trajectory and Rewind", async () => {
+		mode.handleContextCommand();
+		await term.waitFor(screen => screen.some(row => row.includes("Context")));
+		const findTabs = (): Described | undefined => {
+			const node = mode.shell.overlays.top()?.node;
+			if (!node) return undefined;
+			const root = describeTree(node, staticEnvironment(currentTheme())) as Described;
+			const visit = (current: Described | undefined): Described | undefined => {
+				if (!current) return undefined;
+				if (current.k === "tabs") return current;
+				for (const child of current.c ?? []) {
+					const found = visit(child);
+					if (found) return found;
+				}
+				return undefined;
+			};
+			return visit(root);
+		};
+
+		expect(findTabs()?.p).toMatchObject({ role: "zeta.inspect.tabs", active: "context" });
+		term.press("tab");
+		await term.waitFor(() => findTabs()?.p?.active === "trajectory");
+		term.press("tab");
+		await term.waitFor(() => findTabs()?.p?.active === "rewind");
+		term.press("tab");
+		await term.waitFor(() => findTabs()?.p?.active === "context");
+
+		mode.resetTranscript();
+		expect(mode.shell.overlays.open()).toBe(false);
+	});
+
 	it("closes an open native report sheet when the transcript is reset for another session", () => {
 		goNative();
 		streaming = false;

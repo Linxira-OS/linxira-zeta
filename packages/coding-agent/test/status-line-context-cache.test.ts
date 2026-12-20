@@ -65,6 +65,43 @@ function makeSession(opts: { contextWindow?: number; usage?: ContextUsage | unde
 	};
 }
 
+function sessionManagerWith(compactions: number, cost: number) {
+	return {
+		getSessionName: () => undefined,
+		getSessionId: () => "session-id",
+		getUsageStatistics: () => ({
+			input: 0,
+			output: 0,
+			cacheRead: 0,
+			cacheWrite: 0,
+			orchestrationInput: 0,
+			orchestrationOutput: 0,
+			premiumRequests: 0,
+			cost,
+			subagentCost: 0,
+		}),
+		getCompactionCount: () => compactions,
+	};
+}
+
+function usageReport(percent: number): unknown[] {
+	return [
+		{
+			provider: "anthropic",
+			fetchedAt: Date.now(),
+			limits: [
+				{
+					id: "anthropic:5h",
+					label: "Claude 5 Hour",
+					scope: { provider: "anthropic", windowId: "5h" },
+					window: { id: "5h", label: "5h", resetsAt: Date.now() + 60_000 },
+					amount: { unit: "percent", usedFraction: percent / 100 },
+				},
+			],
+		},
+	];
+}
+
 describe("status line context usage", () => {
 	it("surfaces the provider-anchored tokens and context window from getContextUsage", () => {
 		const { session } = makeSession({
@@ -116,6 +153,77 @@ describe("status line context usage", () => {
 		compactions = 0;
 		line.refresh();
 		expect(line.facts().context.compactions).toBeUndefined();
+	});
+
+	it("drops the previous session's compaction mark and cost when the view rebinds", () => {
+		const compacted = statusSession({
+			getContextUsage: () => ({ tokens: 100, contextWindow: 1_000, percent: 10 }),
+			sessionManager: sessionManagerWith(2, 12.5),
+		});
+		const fresh = statusSession({
+			getContextUsage: () => ({ tokens: 250, contextWindow: 1_000, percent: 25 }),
+			sessionManager: sessionManagerWith(0, 0),
+		});
+		const line = statusLine(compacted);
+		expect(line.facts().context).toMatchObject({ tokens: 100, compactions: 2 });
+		expect(line.facts().usage.cost).toBe(12.5);
+
+		line.setSession(fresh);
+		let facts = line.facts();
+		expect(facts.context).toEqual({ tokens: 250, window: 1_000, percent: 25 });
+		expect(facts.context.compactions).toBeUndefined();
+		expect(facts.usage.cost).toBe(0);
+
+		// Resume/new swaps the session manager under the same session object.
+		Object.assign(fresh, { sessionManager: sessionManagerWith(3, 7) });
+		line.refresh();
+		facts = line.facts();
+		expect(facts.context).toMatchObject({ tokens: 250, compactions: 3 });
+		expect(facts.usage.cost).toBe(7);
+	});
+
+	it("does not let a previous view's in-flight usage fetch suppress the next view's fetch", async () => {
+		vi.useFakeTimers();
+		try {
+			const pendingA = Promise.withResolvers<unknown>();
+			const calls: string[] = [];
+			const modelA = { id: "model-a", provider: "anthropic", contextWindow: 200_000, input: ["text"] };
+			const modelB = { id: "model-b", provider: "anthropic", contextWindow: 200_000, input: ["text"] };
+			const sessionA = statusSession({
+				model: modelA,
+				state: { messages: [], model: modelA },
+				fetchUsageReports: () => {
+					calls.push("a");
+					return pendingA.promise;
+				},
+			});
+			const sessionB = statusSession({
+				model: modelB,
+				state: { messages: [], model: modelB },
+				fetchUsageReports: () => {
+					calls.push("b");
+					return Promise.resolve([]);
+				},
+			});
+			const line = statusLine(sessionA);
+			line.facts();
+			vi.advanceTimersByTime(1_500);
+			await flushStatus();
+			expect(calls).toEqual(["a"]);
+
+			line.setSession(sessionB);
+			line.facts();
+			vi.advanceTimersByTime(1_500);
+			await flushStatus();
+			expect(calls).toEqual(["a", "b"]);
+
+			// The previous view's late answer must not land on the new view.
+			pendingA.resolve(usageReport(90));
+			await flushStatus();
+			expect(line.facts().quota).toBeUndefined();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("re-reads usage when the session reports a change, not on every paint", () => {

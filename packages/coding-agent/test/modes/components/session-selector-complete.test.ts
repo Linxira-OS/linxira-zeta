@@ -98,7 +98,7 @@ describe("session selector complete listing", () => {
 		}
 	});
 
-	it("keeps recent projects at the top when the full scan finds a newer path", async () => {
+	it("keeps project groups in path order when the full scan finds a newer path", async () => {
 		const complete = Promise.withResolvers<SessionSelectorEntry[]>();
 		const old = sessionEntry("old", "Old", "2024-01-01T00:00:00Z", { cwd: "/work/old" });
 		const recent = sessionEntry("recent", "Recent", "2024-01-02T00:00:00Z", { cwd: "/work/recent" });
@@ -112,7 +112,13 @@ describe("session selector complete listing", () => {
 			await Promise.resolve();
 			complete.resolve([old, recent]);
 			await complete.promise;
-			expect(picker.enter()?.id).toBe("recent");
+			const screen = picker.screen();
+			const oldHeader = screen.indexOf("/work/old [1]");
+			const recentHeader = screen.indexOf("/work/recent [1]");
+			expect(oldHeader).toBeGreaterThanOrEqual(0);
+			expect(recentHeader).toBeGreaterThan(oldHeader);
+			// The newer path does not jump above the alphabetically earlier one.
+			expect(picker.enter()?.id).toBe("old");
 		} finally {
 			picker.term.dispose();
 		}

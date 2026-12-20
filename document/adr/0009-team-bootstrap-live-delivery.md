@@ -1,8 +1,8 @@
 # 0009. Team bootstrap journal, live room delivery, and task workers
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-11
-- **Deciders:** Zeta product owner
+- **Deciders:** Zeta product owner; owner accepted implemented behavior 2026-12-20
 - **Links:** [Team foundation](../../docs/team.md), [Task queue design](../team-task-queue.md)
 
 ## Context

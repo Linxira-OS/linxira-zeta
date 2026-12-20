@@ -1,0 +1,191 @@
+/* Plugin management page (`/pages/plugins`). Built on shared page tokens. */
+
+.plugins-page {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-16);
+	max-width: 1080px;
+	margin: 0 auto;
+}
+
+.plugins-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: var(--sp-16);
+	flex-wrap: wrap;
+}
+
+.plugins-head h1 {
+	margin: 0;
+	font-size: var(--fs-22);
+	font-weight: var(--fw-semibold);
+}
+
+.plugins-subtitle {
+	margin: var(--sp-4) 0 0;
+	color: var(--text-3);
+	font-size: var(--fs-12);
+	line-height: 1.5;
+}
+
+.plugins-actions {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-8);
+}
+
+.plugins-note {
+	margin: 0;
+	color: var(--text-3);
+	font-size: var(--fs-11);
+	line-height: 1.5;
+}
+
+.plugins-section,
+.plugins-install {
+	padding: var(--sp-14);
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-10);
+}
+
+.plugins-section-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: var(--sp-10);
+}
+
+.plugins-section-head h2 {
+	margin: 0;
+	font-size: var(--fs-14);
+	font-weight: var(--fw-semibold);
+}
+
+.plugins-section-hint {
+	margin: var(--sp-4) 0 0;
+	color: var(--text-3);
+	font-size: var(--fs-11);
+	line-height: 1.5;
+}
+
+.plugins-empty {
+	margin: 0;
+	color: var(--text-3);
+	font-size: var(--fs-12);
+}
+
+.plugins-rows {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-8);
+}
+
+.plugins-row {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-8);
+	padding: var(--sp-10) var(--sp-12);
+	border: 1px solid var(--border);
+	border-radius: var(--r-8);
+	background: var(--surface-2);
+}
+
+.plugins-row.is-muted {
+	opacity: 0.78;
+}
+
+.plugins-row-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: var(--sp-10);
+	flex-wrap: wrap;
+}
+
+.plugins-identity {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-6);
+	flex-wrap: wrap;
+	min-width: 0;
+}
+
+.plugins-identity h3 {
+	margin: 0;
+	font-size: var(--fs-14);
+	font-weight: var(--fw-semibold);
+}
+
+.plugins-id {
+	color: var(--text-3);
+	font-size: var(--fs-11);
+	overflow-wrap: anywhere;
+}
+
+.plugins-row-status {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-4);
+	flex-wrap: wrap;
+}
+
+.plugins-row-error {
+	margin: 0;
+	color: var(--red);
+	font-size: var(--fs-11);
+	white-space: pre-wrap;
+}
+
+.plugins-contrib {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-4);
+	flex-wrap: wrap;
+}
+
+.plugins-items {
+	color: var(--text-3);
+	font-size: var(--fs-11);
+	overflow-wrap: anywhere;
+}
+
+.plugins-row-actions {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: var(--sp-6);
+	flex-wrap: wrap;
+}
+
+.plugins-confirm {
+	color: var(--text-2);
+	font-size: var(--fs-11);
+	margin-right: auto;
+}
+
+.plugins-install-row {
+	display: flex;
+	align-items: flex-end;
+	gap: var(--sp-10);
+	flex-wrap: wrap;
+}
+
+.plugins-install-source {
+	flex: 1 1 320px;
+}
+
+.plugins-install-scope {
+	flex: 0 1 220px;
+}
+
+.plugins-install-scope .zp-input {
+	font-family: var(--font-ui);
+}
+
+.plugins-warnings {
+	margin: 0;
+	padding-left: var(--sp-16);
+	font-size: var(--fs-11);
+}

@@ -623,6 +623,8 @@ Pre-events are gates: handlers may ask the operator before deciding, so time spe
 
 `session_before_shutdown` asks extensions before the operator ends the session through a close that can still be refused: in the interactive TUI that is `/exit`, `/quit`, Ctrl+D on an empty editor, double Ctrl+C, and quitting from the session selector. It runs before anything is stopped, while extension UI is available, and fires again on each attempt. Forced closes never emit it: fatal workspace errors, `ctx.shutdown()`, OS signals, restart, and RPC/ACP/print/SDK/subagent disposal.
 
+When the TUI is attached to a backend session, `/exit` terminates the backend session (destroying its wrapper while keeping transcript files) and does not gate on a local `session_before_shutdown`; `/quit` detaches and leaves the backend session running. Standalone `/quit` asks the local `session_before_shutdown` before promoting the session to a background host.
+
 The first `{ cancel: true }` keeps the session open. Errors, timeouts, and aborts let the close proceed. The event's `signal` aborts when the close stops waiting: another close request (a further `/exit` or Ctrl+D, a fatal close), an OS signal, or the UI stopping. A cancel delivered after that is ignored. The operator's dialog keys are unchanged; dismissing a prompt resolves it as `undefined`, which closes normally.
 
 A `ctx.shutdown()` request that arrives during the prompt is not cancelled with the operator's quit; it still closes the session at the next settled boundary.

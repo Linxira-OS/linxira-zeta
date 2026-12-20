@@ -703,6 +703,13 @@ export interface Messages {
 	ssModeTeam: string; // Team
 	ssModePlan: string; // Plan
 	ssModeGoal: string; // Goal
+	ssUsageTokens: string; // Tokens
+	ssUsageCacheHit: string; // Cache hit
+	ssUsageCost: string; // Est. cost
+	ssUsageTopModels: string; // Top models
+	ssUsageEmpty: string; // No usage recorded for this project yet
+	ssUsageIndexing: string; // Indexing usage…
+	ssUsageUnavailable: string; // Usage unavailable
 
 	// compaction summary / handoff / branch dividers
 	csLabelCompacted: string; // compacted
@@ -960,6 +967,14 @@ export interface Messages {
 	ccWaitForCompactionHandoff: string; // Wait for context compaction to finish or cancel it before handing off.
 	ccContextHandedOff: string; // Context handed off and compacted in place
 	ccContextTitle: string; // Context header
+	ccInspectTabContext: string;
+	ccInspectTabTrajectory: string;
+	ccInspectTabRewind: string;
+	ccTrajectoryTitle: string;
+	ccTrajectoryEmpty: string;
+	ccTrajectoryRewindFocused: string;
+	ccTrajectoryNoRewind: string;
+	ccTrajectoryActionsFocused: string;
 	ccCannotCreateDirFmt: string; // Cannot create dir, %s = basename
 	ccCreateDirectoryConfirmFmt: string; // Create dir confirm, %s = path
 	ccSessionRenamedToFmt: string; // Rename status, %s = name
@@ -2068,6 +2083,7 @@ export interface Messages {
 	cmdPause: string;
 	cmdForgetApprovals: string;
 	cmdQuit: string;
+	cmdStandalone: string;
 	cmdSidebar: string;
 	cmdMemoryMmDelete: string;
 	cmdMemoryMmReload: string;
@@ -2176,6 +2192,8 @@ export interface Messages {
 	cmdHotkeys: string;
 	cmdTools: string;
 	cmdContext: string;
+	cmdTrajectory: string;
+	cmdTrajectoryAcp: string;
 	cmdExtensions: string;
 	cmdAgents: string;
 	cmdTeam: string;
@@ -2189,6 +2207,16 @@ export interface Messages {
 	cmdTeamUpgrade: string;
 	cmdTeamStatus: string;
 	teamHubUsage: string;
+	cmdPages: string;
+	cmdPagesHome: string;
+	cmdPagesTeam: string;
+	cmdPagesRooms: string;
+	cmdPagesIm: string;
+	cmdPagesModels: string;
+	cmdPagesBoard: string;
+	cmdPagesPlugins: string;
+	pagesUsageFmt: string;
+	pagesOpenedFmt: string;
 	cmdFork: string;
 	cmdForkPane: string;
 	cmdForkWindow: string;
@@ -2829,6 +2857,8 @@ export interface Messages {
 	pluginSelectorNoPluginsInMarketplaces: string; // "Configured marketplaces have no plugins"
 	// ── Plugin settings panel (pi-tui overlays/plugin-settings.ts) ──────────
 	pluginSettingsNoPlugins: string; // "No plugins installed"
+	pluginSettingsInstallNpmLabel: string;
+	pluginSettingsInstallMarketplaceLabel: string;
 	pluginSettingsInstallNpmHint: string; // "Install npm plugins:        zetacode plugin install <package>"
 	pluginSettingsInstallMarketplaceHint: string; // "Install marketplace plugins: zetacode plugin install <name>@<marketplace>"
 	pluginSettingsListFooter: string; // "Enter to configure · Esc to go back"
@@ -2848,6 +2878,31 @@ export interface Messages {
 	pluginSettingsInstalledAtFmt: string; // "installed at  %s"
 	pluginSettingsLastUpdatedFmt: string; // "last updated  %s"
 	pluginSettingsGitShaFmt: string; // "git sha       %s"
+	pluginSettingsConfigureAction: string;
+	pluginSettingsDisabled: string;
+	pluginSettingsToggleNpmDesc: string;
+	pluginSettingsToggleMarketplaceDesc: string;
+	pluginSettingsAllSessions: string;
+	pluginSettingsThisSession: string;
+	pluginSettingsSessionDesc: string;
+	pluginSettingsSessionUnavailable: string;
+	pluginSettingsResetSessionLabel: string;
+	pluginSettingsResetSessionDesc: string;
+	pluginSettingsResetAction: string;
+	pluginSettingsOpenManagerAction: string;
+	pluginSettingsOpenManagerOpenAction: string;
+	pluginSettingsOpenManagerOpenedFmt: string;
+	pluginSettingsOpenManagerFailedFmt: string;
+	pluginSettingsOpenManagerUnavailable: string;
+	pluginSettingsDetailLead: string;
+	pluginSettingsListLead: string;
+	pluginSettingsEmptyLead: string;
+	pluginSettingsInstalledTitle: string;
+	pluginSettingsNoSettings: string;
+	pluginSettingsNoMatches: string;
+	pluginSettingsNoItems: string;
+	pluginSettingsSearchHint: string;
+	pluginSettingsEditAction: string;
 	// ── Settings window runtime pages (pi-tui overlays/settings/runtime-pages.ts) ──
 	settingsRuntimeTitle: string; // "Runtime" section/page title
 	settingsRuntimeLead: string; // lead above the runtime menu rows

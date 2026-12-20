@@ -45,6 +45,7 @@ export const ORDINARY_DEFAULT_PRESETS = ["scout", "reviewer", "security-reviewer
 export const ENHANCED_PRESETS = [
 	"product-manager",
 	"designer",
+	"modeler",
 	"architect",
 	"engineer",
 	"qa-engineer",
@@ -58,6 +59,7 @@ export const ENHANCED_PRESETS = [
 export const BUILTIN_PRESET_LABELS: Readonly<Record<string, string>> = {
 	"product-manager": "产品经理",
 	designer: "设计师",
+	modeler: "三维建模师",
 	architect: "架构师",
 	engineer: "工程师",
 	"qa-engineer": "测试工程师",

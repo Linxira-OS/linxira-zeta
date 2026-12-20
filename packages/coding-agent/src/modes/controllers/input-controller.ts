@@ -192,6 +192,7 @@ const OMP_STATUS_LINE_RE = /^\s*in:\s+\d+\s+out:\s+\d+(?:\s+cache\s+\S+)?\s+t:\s
  */
 const FOCUSED_VIEW_COMMANDS: Record<string, (args: string) => boolean> = {
 	btw: () => true,
+	context: () => true,
 	copy: () => true,
 	effort: () => true,
 	export: () => true,
@@ -202,6 +203,7 @@ const FOCUSED_VIEW_COMMANDS: Record<string, (args: string) => boolean> = {
 	model: () => true,
 	retry: () => true,
 	switch: () => true,
+	trajectory: () => true,
 	usage: args => {
 		const { verb, rest } = parseSubcommand(args);
 		return !verb || (verb === "show" && !rest);
@@ -577,6 +579,7 @@ export class InputController {
 		// An open completion popup takes Esc first (#1655), and Vim takes it to leave Insert or
 		// Visual mode; only then is Esc the interrupt.
 		if (km.matches(key, "app.interrupt") && !this.ctx.composer.completing() && !this.#vimHoldsEscape()) {
+			if (this.#overlayOwnsInterruptKey()) return true;
 			// A draft addressed to an agent drops its address first; the next Esc interrupts.
 			if (!this.ctx.composer.clearAddress()) this.handleInterrupt();
 			return true;
@@ -644,6 +647,26 @@ export class InputController {
 	/** Vim keeps Esc while it means "leave Insert/Visual mode"; a quiet Normal mode gives it back. */
 	#vimHoldsEscape(): boolean {
 		return this.ctx.composer.vimConsumesEscape();
+	}
+
+	/**
+	 * Whether a key that reached the composer must not interrupt the main turn:
+	 * a native host can forward the Escape that closed an overlay to the
+	 * terminal too, and a fullscreen/modal overlay still owns the screen.
+	 */
+	#overlayOwnsInterruptKey(): boolean {
+		const overlays = this.ctx.shell.overlays as typeof this.ctx.shell.overlays & {
+			readonly recentlyClosed?: (windowMs?: number) => boolean;
+			readonly top?: () => { readonly node?: { props?: () => Record<string, unknown> } } | undefined;
+		};
+		if (overlays.recentlyClosed?.(250)) return true;
+		if (overlays.open?.() !== true) return false;
+		const props = (overlays.top?.()?.node?.props?.() ?? {}) as {
+			readonly size?: unknown;
+			readonly modal?: unknown;
+			readonly role?: unknown;
+		};
+		return props.size === "full" || props.modal === true || props.role === "zeta.app.screen";
 	}
 
 	/** Shift+Tab, Tab's way back: from the composer to the ask waiting above it, else the effort cycle. */

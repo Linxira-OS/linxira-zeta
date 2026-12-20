@@ -31,6 +31,7 @@ import { getRoleInfo } from "../../config/model-roles";
 import { settings } from "../../config/settings";
 import { createSettingsHost } from "../../config/settings-ui";
 import { createPluginSettingsHost } from "../../extensibility/plugins/settings-host";
+import type { SessionPluginScope } from "../../extensibility/plugins/session-scope";
 import { clearPluginRootsAndCaches, resolveActiveProjectRegistryPath } from "../../discovery/helpers";
 import {
 	getInstalledPluginsRegistryPath,
@@ -98,7 +99,9 @@ import { loadDirectoryPickerSource } from "../directory-picker-source";
 import { isAttachReplicaPath } from "../../session/attach-replica-path";
 import { isEmptyBackendSession } from "../../backend/client";
 import { mergeAttachSessions, sessionInfoToSelectorEntry } from "./attach-session-merge";
-import type { SessionSelectorEntry } from "../view-model/overlays/session-selector";
+import type { DirectoryPickerSource } from "../view-model/overlays/directory-picker";
+import type { LiveAgentInfo, SessionSelectorEntry } from "../view-model/overlays/session-selector";
+import { applyLocalLeaseLiveness, backendRowLiveness, toLiveAgentInfo } from "../view-model/overlays/session-liveness";
 import { limitMatchesActiveAccount } from "../../slash-commands/helpers/active-oauth-account";
 import { createAgentHubRuntime } from "../agent-hub-runtime";
 import { AgentLifecycleManager } from "../../registry/agent-lifecycle";
@@ -131,6 +134,7 @@ import { AgentHub, type AgentHubHandle, type AgentHubProps } from "../../ui/over
 import { AgentsHub, type AgentsHubHandle } from "../../ui/overlays/pickers/agents-hub";
 import { CopySelector } from "../../ui/overlays/pickers/copy-selector";
 import { DirectoryPickerOverlay } from "../../ui/overlays/pickers/directory-picker";
+import { WorkdirMenuOverlay } from "../../ui/overlays/pickers/workdir-menu";
 import { HistorySearch } from "../../ui/overlays/pickers/history-search";
 import { LogoutAccountSelector } from "../../ui/overlays/pickers/logout-account-selector";
 import { ModelHub, type ModelHubProps } from "../../ui/overlays/pickers/model-hub";
@@ -138,7 +142,7 @@ import type { ModelHubState } from "../../ui/overlays/pickers/model-hub-state";
 import { ModelPicker, type ModelPickerProps, prewarmModelPicker } from "../../ui/overlays/pickers/model-picker";
 import { type OAuthAuthState, OAuthSelector } from "../../ui/overlays/pickers/oauth-selector";
 import { ResetUsageSelector } from "../../ui/overlays/pickers/reset-usage-selector";
-import { hasRewindPoint, RewindSelector } from "../../ui/overlays/pickers/rewind-selector";
+import { hasRewindPoint } from "../../ui/overlays/pickers/rewind-selector";
 import { SessionAccountSelector } from "../../ui/overlays/pickers/session-account-selector";
 import {
 	SessionSelector,
@@ -167,9 +171,7 @@ import {
 	isWithin,
 	fullscreenMenuView,
 	layerContent,
-	layerDock,
 	outcomeLinesView,
-	REWIND_PAGE,
 	successText,
 	transcriptFocus,
 	usageDashboardView,
@@ -179,7 +181,7 @@ import { cfgAdvisorSyncBacklog } from "../../advisor/settings";
 import { cfgBranchSummaryEnabled } from "../../session/context-settings";
 import { cfgCycleOrder, cfgDisabledProviders, cfgModelRoleStorage } from "../../config/model-settings";
 import { cfgDefaultThinkingLevel, cfgRetryFallbackChains, cfgSessionWorktreeScope } from "../../session/settings";
-import { cfgTreeFilterMode } from "../settings";
+import { cfgResumeRecentCount, cfgTreeFilterMode } from "../settings";
 import { cfgTaskAgentModelOverrides } from "../../task/settings";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { listThemes } from "@linxiraos/pi-tui/theme/loader";
@@ -428,6 +430,8 @@ export class SelectorController {
 				// Fullscreen settings editor on the alternate screen: the transcript stays untouched underneath.
 				const initialRuntimePage = takeSettingsPageRequest();
 				const done = () => this.#closeMenu(menu);
+				const pluginScope = (this.ctx.session as typeof this.ctx.session & { pluginScope?: SessionPluginScope })
+					.pluginScope;
 				this.#showFullscreenMenu(
 					"settings",
 					menu,
@@ -441,7 +445,7 @@ export class SelectorController {
 									...new Set(this.ctx.session.getAvailableModels().map(model => model.provider)),
 								].sort((a, b) => a.localeCompare(b)),
 								settings: createSettingsHost(),
-								plugins: createPluginSettingsHost(getProjectDir()),
+								plugins: createPluginSettingsHost(getProjectDir(), { pluginScope }),
 								composerPreviewStatus: {
 									settings: this.ctx.statusLine.settings,
 									facts: this.ctx.statusLine.facts,
@@ -1489,6 +1493,10 @@ export class SelectorController {
 
 	/** The rewind selector (Esc Esc), its outline on the latest turn, or on entry `startAt` (a turn's Rewind to here…). */
 	async showUserMessageSelector(startAt?: string): Promise<void> {
+		if (this.ctx.focusedAgentId !== undefined) {
+			this.ctx.showStatus(M.ccTrajectoryRewindFocused);
+			return;
+		}
 		const entries = this.ctx.sessionManager.getBranch().filter(isTranscriptEntry);
 		if (!hasRewindPoint(entries)) {
 			this.ctx.showStatus("No messages to branch from");
@@ -1496,35 +1504,18 @@ export class SelectorController {
 		}
 
 		return this.#openHistoryPicker(entries.length >= SLOW_TRANSCRIPT_PICKER_ENTRIES, () => {
-			const done = () => {
-				overlay?.close();
-				this.focusActiveEditorArea();
-			};
-			// Fullscreen alternate-screen overlay: the replica draws over the live
-			// transcript, and the normal screen stays untouched until the rewind
-			// itself rewrites it.
-			const native = this.ctx.shell.native();
-			const overlay = this.ctx.shell.overlays.show(
-				() =>
-					fullscreenMenuView(
-						"rewind",
-						RewindSelector({
-							entries,
-							siblingPaths: entryId => this.#siblingBranchPaths(entryId),
-							startAt,
-							terminalRows: () => this.ctx.shell.size().rows,
-							...(native
-								? { replica: (turns, clipped) => this.ctx.createTranscriptReplica(turns, clipped) }
-								: {}),
-							onSelect: entryId => void this.#rewindFromTranscript(entryId, done),
-							onCancel: done,
-						}),
-						undefined,
-						{ ...REWIND_PAGE, onClose: done },
-					),
-				{ focus: layerDock, mouse: "drag" },
-			);
+			this.ctx.openInspect?.("rewind", { startAt });
 		});
+	}
+
+	/** Public bridge for the unified Inspect page's Rewind tab. */
+	siblingBranchPaths(entryId: string): BranchVariantPath[] {
+		return this.#siblingBranchPaths(entryId);
+	}
+
+	/** Public bridge for the unified Inspect page's Rewind selection. */
+	rewindFromTranscript(entryId: string, done: () => void): Promise<void> {
+		return this.#rewindFromTranscript(entryId, done);
 	}
 
 	/**
@@ -1707,6 +1698,10 @@ export class SelectorController {
 	 * onto a new session holding the conversation up to the message. Each keeps the old session on disk.
 	 */
 	async runTurnAction(turn: TurnAct, message: TurnMessage, pending?: SubmittedUserInput): Promise<void> {
+		if (this.ctx.focusedAgentId !== undefined) {
+			this.ctx.showStatus(M.ccTrajectoryActionsFocused);
+			return;
+		}
 		if (turn === "retry" && (this.ctx.composer.text().trim() || this.ctx.composer.pendingImages.length > 0)) {
 			this.ctx.showStatus("Send or clear the draft to retry this turn");
 			return;
@@ -2058,7 +2053,9 @@ export class SelectorController {
 			return;
 		}
 		const source = await loadDirectoryPickerSource();
-		const handle = this.ctx.showEditorAreaDialog(
+		// Mounted in the shell's overlay layer (not the composer slot) so the terminal centers the
+		// picker horizontally and vertically over the screen instead of anchoring it at the bottom.
+		const handle: OverlayHandle = this.ctx.shell.overlays.show(
 			() =>
 				DirectoryPickerOverlay({
 					source,
@@ -2078,7 +2075,60 @@ export class SelectorController {
 		);
 	}
 
-	async showSessionSelector(source?: ForeignSessionSource, workspacePath?: string): Promise<void> {
+	/** Clicking the start screen's path opens the centered working-directory menu. */
+	async showWorkdirMenu(providedSource?: DirectoryPickerSource): Promise<void> {
+		const cwd = this.ctx.sessionManager.getCwd();
+		const home = os.homedir();
+		let source: DirectoryPickerSource;
+		try {
+			source = providedSource ?? (await loadDirectoryPickerSource());
+		} catch (error) {
+			this.ctx.showError(
+				`Failed to load working directories: ${error instanceof Error ? error.message : String(error)}`,
+			);
+			return;
+		}
+		const listing = source.list(null);
+		const seen = new Set<string>();
+		const recent = [...listing.pins, ...listing.recent].filter(entry => {
+			const key = normalizePathForComparison(entry.path);
+			if (seen.has(key)) return false;
+			seen.add(key);
+			return true;
+		});
+		const handle: OverlayHandle = this.ctx.shell.overlays.show(() =>
+			WorkdirMenuOverlay({
+				data: { cwd, home, quick: listing.quick, recent },
+				onCopyPath: () => {
+					handle.close();
+					void copyToClipboard(cwd).then(
+						() => this.ctx.showStatus("Copied path"),
+						error =>
+							this.ctx.showWarning(`Copy failed: ${error instanceof Error ? error.message : String(error)}`),
+					);
+				},
+				onReveal: () => {
+					handle.close();
+					openPath(cwd);
+				},
+				onSwitch: () => {
+					handle.close();
+					void this.showDirectoryPicker();
+				},
+				onSelectDirectory: directory => {
+					handle.close();
+					void this.ctx.handleCdCommand(directory);
+				},
+				onCancel: () => handle.close(),
+			}),
+		);
+	}
+
+	async showSessionSelector(
+		source?: ForeignSessionSource,
+		workspacePath?: string,
+		options?: { initialScope?: "folder" | "all" },
+	): Promise<void> {
 		const cwd = workspacePath ?? this.ctx.sessionManager.getCwd();
 		let sessions: SessionSelectorEntry[];
 		let onSelectSession: (session: SessionSelectorEntry) => Promise<boolean>;
@@ -2132,12 +2182,19 @@ export class SelectorController {
 			// its own (the previous standalone history, or a different backend's
 			// store). Show both: an empty backend picker must never hide local
 			// conversations that are still resumable.
+			const attachLiveAgents: LiveAgentInfo[] = [];
 			const loadAttachedSessions = async (): Promise<SessionSelectorEntry[]> => {
 				const [backendListing, localListing] = await Promise.all([
 					attached.client.listSessions(),
 					SessionManager.listAllForPicker(),
 				]);
-				const running = new Set(backendListing.runningSessionIds);
+				const running = new Set(backendListing.runningSessionIds ?? []);
+				const liveById = new Map((backendListing.liveSessions ?? []).map(live => [live.id, live]));
+				attachLiveAgents.splice(
+					0,
+					attachLiveAgents.length,
+					...(backendListing.liveAgents ?? []).map(toLiveAgentInfo),
+				);
 				const backendSessions: SessionSelectorEntry[] = backendListing.sessions
 					.filter(info => !isAttachReplicaPath(info.path))
 					.filter(info => !info.tag || info.id === attached.sessionId)
@@ -2157,7 +2214,7 @@ export class SelectorController {
 						created: new Date(info.created ?? 0),
 						modified: new Date(info.modified ?? info.created ?? 0),
 						size: info.size ?? 0,
-						status: running.has(info.id) || info.ownedExternally ? "running" : undefined,
+						...backendRowLiveness(info, liveById.get(info.id), running.has(info.id)),
 						...(info.ownedExternally ? { ownedExternally: true } : {}),
 						...(info.model ? { model: info.model } : {}),
 						...(info.continuationCount ? { continuationCount: info.continuationCount } : {}),
@@ -2167,14 +2224,15 @@ export class SelectorController {
 					}));
 				const localSessions = localListing.complete ? await localListing.complete : localListing.sessions;
 				const localEntries = localSessions.map(sessionInfoToSelectorEntry);
-				const leaseIds = localEntries.map(session => session.segmentId ?? session.id);
-				const held = new Set(probeSessionLeases(leaseIds).held);
-				const localStatus = localEntries.map(session =>
-					held.has(session.segmentId ?? session.id) ? { ...session, status: "running" as const } : session,
-				);
+				const leaseReport = probeSessionLeases(localEntries.map(session => session.segmentId ?? session.id));
+				const localStatus = applyLocalLeaseLiveness(localEntries, leaseReport, {
+					currentSessionFile: this.ctx.sessionManager.getSessionFile?.() ?? null,
+					currentRunning: this.ctx.session.isStreaming,
+				});
 				return mergeAttachSessions(backendSessions, localStatus);
 			};
 			const [allSessions, pinnedIds] = await Promise.all([loadAttachedSessions(), loadPinnedSessionIds()]);
+			const initialLiveSessions = allSessions;
 			sessions = allSessions.filter(session => sameResumePath(session.cwd, cwd));
 			const historyStorage = this.ctx.historyStorage;
 			const historyMatcher = historyStorage
@@ -2227,6 +2285,12 @@ export class SelectorController {
 					const all = await loadAttachedSessions();
 					return scope === "all" ? all : all.filter(session => sameResumePath(session.cwd, cwd));
 				},
+				liveSessions: initialLiveSessions,
+				liveAgents: attachLiveAgents,
+				loadLiveRoster: async () => ({
+					sessions: await loadAttachedSessions(),
+					agents: [...attachLiveAgents],
+				}),
 				currentSessionPath: `backend:${attached.sessionId}`,
 				pinnedIds,
 				historyMatcher,
@@ -2273,10 +2337,10 @@ export class SelectorController {
 			]);
 			sessions = listing.sessions;
 			const leaseReport = probeSessionLeases(sessions.map(session => session.segmentId ?? session.id));
-			const liveIds = new Set(leaseReport.held);
-			sessions = sessions.map(session =>
-				liveIds.has(session.segmentId ?? session.id) ? { ...session, status: "running" } : session,
-			);
+			sessions = applyLocalLeaseLiveness(sessions, leaseReport, {
+				currentSessionFile: this.ctx.sessionManager.getSessionFile?.() ?? null,
+				currentRunning: this.ctx.session.isStreaming,
+			});
 			const refreshStandaloneSessions = async (
 				scope: "folder" | "all",
 			): Promise<readonly SessionSelectorEntry[]> => {
@@ -2292,10 +2356,11 @@ export class SelectorController {
 							);
 				const rows = refreshed.complete ? await refreshed.complete : refreshed.sessions;
 				const entries = rows.map(sessionInfoToSelectorEntry);
-				const held = new Set(probeSessionLeases(entries.map(session => session.segmentId ?? session.id)).held);
-				return entries.map(session =>
-					held.has(session.segmentId ?? session.id) ? { ...session, status: "running" } : session,
-				);
+				const report = probeSessionLeases(entries.map(session => session.segmentId ?? session.id));
+				return applyLocalLeaseLiveness(entries, report, {
+					currentSessionFile: this.ctx.sessionManager.getSessionFile?.() ?? null,
+					currentRunning: this.ctx.session.isStreaming,
+				});
 			};
 			const historyStorage = this.ctx.historyStorage;
 			const historyMatcher = historyStorage
@@ -2312,6 +2377,11 @@ export class SelectorController {
 					throw new Error(M.ssStopUnavailable);
 				},
 				loadLive: refreshStandaloneSessions,
+				liveSessions: sessions,
+				loadLiveRoster: async () => ({
+					sessions: await refreshStandaloneSessions("all"),
+					agents: [],
+				}),
 				onDelete: async session => {
 					if (!(await this.#detachActiveSessionBeforeDeletion(session.path))) {
 						return false;
@@ -2371,6 +2441,12 @@ export class SelectorController {
 				currentSessionPath: this.ctx.sessionManager.getSessionFile?.() ?? undefined,
 			};
 		}
+
+		selectorOptions = {
+			...selectorOptions,
+			initialScope: options?.initialScope,
+			recentLimit: cfgResumeRecentCount.get(this.ctx.settings),
+		};
 
 		// Keep the fullscreen picker on the alternate buffer while a selected
 		// session is loaded and its transcript is rebuilt.

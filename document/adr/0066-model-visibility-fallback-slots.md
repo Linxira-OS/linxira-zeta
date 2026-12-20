@@ -1,8 +1,8 @@
 # 0066. Model visibility and fixed three-level fallback slots
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-11
-- **Deciders:** Product (REQ-027/028/029/076), Studio/TUI owners
+- **Deciders:** Product (REQ-027/028/029/076), Studio/TUI owners; owner accepted implemented behavior 2026-12-20
 - **Links:** [PR #321](https://github.com/Linxira-OS/linxira-zeta/pull/321), [model settings](../settings.md#model-selection), [models.md](../models.md), `local://model-visibility-audit.md`
 
 ## Context

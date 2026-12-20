@@ -39,6 +39,12 @@ import { normalizeToolNames } from "../tools/builtin-names";
 import { realpathIfExists, resolveContainedPath } from "./contained-path";
 import { buildPluginDirRoot } from "./plugin-dir-roots";
 import { readPluginManifest } from "../extensibility/plugins/types";
+import {
+	activeSessionPluginScope,
+	sessionPluginKeys,
+	sessionPluginScopeCacheKey,
+	type SessionPluginScope,
+} from "../extensibility/plugins/session-scope";
 
 /**
  * Project config directory of each config source.
@@ -929,6 +935,8 @@ export interface ClaudePluginEntry {
 	lastUpdated: string;
 	gitCommitSha?: string;
 	enabled?: boolean;
+	/** Live-session owner when the marketplace entry belongs to one session only. */
+	sessionId?: string;
 }
 
 /**
@@ -1253,14 +1261,51 @@ export async function isSupersededPluginPath(filePath: string, home: string, cwd
 export function listClaudePluginRoots(
 	home: string,
 	cwd?: string,
+	pluginScope?: SessionPluginScope | null,
 ): Promise<{ roots: ClaudePluginRoot[]; warnings: string[] }> {
-	return readPluginRoots(home, cwd, false);
+	return readPluginRoots(home, cwd, false, pluginScope);
+}
+
+/**
+ * Every registered marketplace install path visible to the live scope, regardless
+ * of its enabled state. Used to keep marketplace-owned runtime links out of the
+ * Zeta extension-package roots without dropping roots owned by another scope.
+ */
+export async function listClaudePluginInstallPaths(
+	home: string,
+	cwd?: string,
+	pluginScope?: SessionPluginScope | null,
+): Promise<string[]> {
+	const { ompRegistryPath, resolvedProjectPath } = await resolvePluginRegistryFiles(home, cwd);
+	const sessionScope = pluginScope === null ? undefined : (pluginScope ?? activeSessionPluginScope());
+	const paths = new Set<string>();
+	for (const filePath of [ompRegistryPath, resolvedProjectPath].filter((p): p is string => p !== null)) {
+		const content = await readFile(filePath);
+		if (!content) continue;
+		const registry = parseClaudePluginsRegistry(content);
+		if (!registry) continue;
+		for (const entries of Object.values(registry.plugins)) {
+			if (!Array.isArray(entries)) continue;
+			for (const entry of entries) {
+				if (typeof entry.installPath !== "string" || entry.installPath.length === 0) continue;
+				if (entry.sessionId !== undefined && entry.sessionId !== sessionScope?.id) continue;
+				paths.add(entry.installPath);
+			}
+		}
+	}
+	return [...paths];
 }
 
 /** {@link listClaudePluginRoots}; with `revalidate`, a cached result whose registry files changed is read again. */
-async function readPluginRoots(home: string, cwd: string | undefined, revalidate: boolean): Promise<PluginRootsResult> {
+async function readPluginRoots(
+	home: string,
+	cwd: string | undefined,
+	revalidate: boolean,
+	pluginScope?: SessionPluginScope | null,
+): Promise<PluginRootsResult> {
 	const { ompRegistryPath, resolvedProjectPath, files } = await resolvePluginRegistryFiles(home, cwd);
-	const cacheKey = `${ompRegistryPath}:${resolvedProjectPath ?? ""}`;
+	const sessionScope = pluginScope === null ? undefined : (pluginScope ?? activeSessionPluginScope());
+	const cacheKey = `${ompRegistryPath}:${resolvedProjectPath ?? ""}\0${sessionPluginScopeCacheKey(sessionScope)}`;
 	const cached = pluginRootsCache.get(cacheKey);
 	if (cached) {
 		if (!revalidate || !(await isStaleRootsEntry(cached))) return cached.result;
@@ -1276,7 +1321,7 @@ async function readPluginRoots(home: string, cwd: string | undefined, revalidate
 	// Cache the in-flight promise so concurrent callers share one computation.
 	const result = (async () => {
 		await signatures;
-		const loaded = await loadClaudePluginRoots(ompRegistryPath, resolvedProjectPath);
+		const loaded = await loadClaudePluginRoots(ompRegistryPath, resolvedProjectPath, sessionScope);
 		await recordRegisteredPluginRoots(loaded.roots);
 		return loaded;
 	})();
@@ -1290,9 +1335,38 @@ async function readPluginRoots(home: string, cwd: string | undefined, revalidate
 	}
 }
 
+/** Read a plugin package's real package name for package-name scoped overrides; undefined when unreadable. */
+async function readPluginPackageName(installPath: string): Promise<string | undefined> {
+	try {
+		const pkg: { name?: unknown } = await Bun.file(path.join(installPath, "package.json")).json();
+		return typeof pkg.name === "string" && pkg.name.length > 0 ? pkg.name : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** Resolve whether a marketplace entry is enabled in the live scope. */
+async function resolveSessionPluginEntryEnabled(
+	scope: SessionPluginScope,
+	pluginId: string,
+	pluginName: string,
+	installPath: string,
+	baseEnabled: boolean,
+): Promise<boolean> {
+	const direct = scope.getOverride(sessionPluginKeys(pluginId, pluginName));
+	if (direct !== undefined) return direct;
+	const packageName = await readPluginPackageName(installPath);
+	if (packageName !== undefined) {
+		const packageOverride = scope.getOverride(sessionPluginKeys(packageName));
+		if (packageOverride !== undefined) return packageOverride;
+	}
+	return baseEnabled;
+}
+
 async function loadClaudePluginRoots(
 	ompRegistryPath: string,
 	resolvedProjectPath: string | null,
+	sessionScope?: SessionPluginScope,
 ): Promise<PluginRootsResult> {
 	const roots: ClaudePluginRoot[] = [];
 	const warnings: string[] = [];
@@ -1323,7 +1397,18 @@ async function loadClaudePluginRoots(
 						warnings.push(`Plugin ${pluginId} entry has no installPath`);
 						continue;
 					}
-					if (entry.enabled === false) continue;
+					if (entry.sessionId !== undefined && entry.sessionId !== sessionScope?.id) continue;
+					let enabled = entry.enabled !== false;
+					if (sessionScope) {
+						enabled = await resolveSessionPluginEntryEnabled(
+							sessionScope,
+							pluginId,
+							pluginName,
+							entry.installPath,
+							enabled,
+						);
+					}
+					if (!enabled) continue;
 					// Deduplicate by installPath within same ID
 					if (roots.some(r => r.id === pluginId && r.path === entry.installPath)) continue;
 
@@ -1365,7 +1450,18 @@ async function loadClaudePluginRoots(
 							warnings.push(`Plugin ${pluginId} entry has no installPath`);
 							continue;
 						}
-						if (entry.enabled === false) continue;
+						if (entry.sessionId !== undefined && entry.sessionId !== sessionScope?.id) continue;
+						let enabled = entry.enabled !== false;
+						if (sessionScope) {
+							enabled = await resolveSessionPluginEntryEnabled(
+								sessionScope,
+								pluginId,
+								pluginName,
+								entry.installPath,
+								enabled,
+							);
+						}
+						if (!enabled) continue;
 						projectRoots.push({
 							id: pluginId,
 							marketplace,
