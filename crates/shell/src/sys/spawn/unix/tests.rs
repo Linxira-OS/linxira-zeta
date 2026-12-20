@@ -578,11 +578,11 @@ fn hosted_externals_lead_their_own_session() {
 	let a = sh("/bin/sleep 30 & wait");
 	let mut p = s.spawn(spec(&a, &env, NEW)).unwrap();
 	let pid = p.pid();
-	assert_eq!((pgid(pid), sid(pid)), (pid, pid), "its own session, not the host's");
+	assert_eq!((pgid(pid), sid(pid)), (pid as i32, pid as i32), "its own session, not the host's");
 	assert_ne!(sid(pid), our_sid());
 	let b = argv(&["/bin/sleep", "30"]);
 	let mut joined = s.spawn(spec(&b, &env, PgroupSpec::Join(pid))).unwrap();
-	assert_eq!(sid(joined.pid()), joined.pid(), "Join still leads its own session");
+	assert_eq!(sid(joined.pid()), joined.pid() as i32, "Join still leads its own session");
 	assert_ne!(sid(joined.pid()), our_sid());
 	joined.signal(Signal::Kill).unwrap();
 	assert_eq!(wait(&mut joined), ExitStatus::Signaled(Signal::Kill));
