@@ -49,7 +49,7 @@ export const TAB_GROUPS: Record<SettingTab, readonly string[]> = {
 		"Skills",
 	],
 	context: ["General", "Compaction", "Zeta Context Cache", "Rules (TTSR)", "Experimental"],
-	memory: ["General", "Taste", "Auto-Learn", "Mnemopi", "Hindsight", "Sharpshooter"],
+	memory: ["General", "Dreaming", "Taste", "Auto-Learn", "Mnemopi", "Hindsight", "Sharpshooter"],
 	files: ["Editing", "Reading", "Read Summaries", "LSP", "Session Trash"],
 	shell: ["Bash", "Eval & Runtimes"],
 	tools: [
@@ -65,6 +65,7 @@ export const TAB_GROUPS: Record<SettingTab, readonly string[]> = {
 		"GitHub",
 		"SiYuan",
 		"Output Limits",
+		"Output",
 		"Execution",
 		"Discovery & MCP",
 		"Extensions",

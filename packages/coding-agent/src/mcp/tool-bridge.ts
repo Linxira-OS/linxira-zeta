@@ -874,7 +874,7 @@ export class MCPTool implements CustomTool<TSchema, MCPToolDetails> {
 		this.mcpToolName = tool.name;
 		this.mcpServerName = connection.name;
 		this.mcpReadOnlyHint = tool.annotations?.readOnlyHint;
-		this.mcpToolExposure = connection.config.toolExposure ?? "all";
+		this.mcpToolExposure = connection.config?.toolExposure ?? "all";
 	}
 
 	async execute(

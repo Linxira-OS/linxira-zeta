@@ -9,6 +9,7 @@
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import { hasFsCode, isEacces } from "@linxiraos/pi-utils";
 import { isRecord } from "@linxiraos/pi-utils/type-guards";
 import { ToolError } from "../tools/tool-errors";
 import {
@@ -336,7 +337,15 @@ export function revalidateTeamWorkerScope(scope: TeamWorkerScope): TeamWorkerSco
 
 /** Infer a worker scope from a checkout path when no explicit scope was attached. */
 function inferTeamWorkerScope(cwd: string): TeamWorkerScope | "none" | { readonly denied: string } {
-	const location = resolveTeamLocationSync(cwd);
+	let location;
+	try {
+		location = resolveTeamLocationSync(cwd);
+	} catch (error) {
+		// Marker probes must not turn an ordinary read of an unreadable path
+		// into a raw filesystem error before the tool wraps its own failure.
+		if (isEacces(error) || hasFsCode(error, "EPERM") || hasFsCode(error, "ENOTDIR")) return "none";
+		throw error;
+	}
 	if (!location) return "none";
 	let catalog: TeamCatalogMarker | null;
 	try {

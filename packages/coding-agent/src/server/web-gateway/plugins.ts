@@ -37,7 +37,7 @@ import {
 import { MarketplaceManager } from "../../extensibility/plugins/marketplace/manager";
 import { readCatalogue, readDeclaredPanels } from "../../extensibility/plugins/panels";
 import { setInstalledPluginEnabled } from "../../extensibility/plugins/toggle";
-import { readPluginManifest, type PluginManifest } from "../../extensibility/plugins/types";
+import { readPluginManifest, type PluginManifest, type PluginPackageJson } from "../../extensibility/plugins/types";
 import { listInstalledPlugins } from "../../extensibility/plugins/loader";
 import {
 	DefaultPackageManager,
@@ -255,10 +255,6 @@ interface RegistryPackageJson {
 	readonly manifest?: PluginManifest;
 }
 
-function asManifest(value: unknown): PluginManifest | undefined {
-	return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as PluginManifest) : undefined;
-}
-
 function stringRecord(value: unknown): Readonly<Record<string, string>> | undefined {
 	if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
 	const out: Record<string, string> = {};
@@ -277,11 +273,7 @@ function readRegistryPackageJson(root: string): RegistryPackageJson | undefined 
 			name: typeof record.name === "string" ? record.name : undefined,
 			version: typeof record.version === "string" ? record.version : undefined,
 			dependencies: stringRecord(record.dependencies),
-			manifest: readPluginManifest({
-				zeta: asManifest(record.zeta),
-				zetacode: asManifest(record.zetacode),
-				pi: asManifest(record.pi),
-			}),
+			manifest: readPluginManifest(record as PluginPackageJson),
 		};
 	} catch {
 		return undefined;

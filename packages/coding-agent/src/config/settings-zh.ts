@@ -65,6 +65,8 @@ export const ZH_GROUP_LABELS: Record<string, string> = {
 	"Rules (TTSR)": "规则（TTSR）",
 	Experimental: "实验性",
 	"Auto-Learn": "自动学习",
+	Dreaming: "梦境",
+	Output: "输出",
 	Mnemopi: "记忆模型",
 	Taste: "写法先进",
 	Catalog: "模型目录",
@@ -1166,6 +1168,10 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		label: "记忆后端",
 		description: "关闭、本地摘要管线、Mnemopi SQLite 或 Hindsight 远程记忆",
 	},
+	"memory.dreaming.enabled": {
+		label: "人格梦境",
+		description: "默认关闭。仅提出供审核的人格候选；需要审核界面和保留策略，且在 memory.backend 关闭时永不运行",
+	},
 	"sharpshooter.model": {
 		label: "Sharpshooter 模型",
 		description: "抽取/整合所用的模型选择器，留空使用 smol 角色",
@@ -1797,6 +1803,11 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	"mcp.enableProjectConfig": {
 		label: "MCP 项目配置",
 		description: "从项目根目录加载 .mcp.json/mcp.json",
+	},
+	"present.enabled": {
+		label: "Present HTML 报告",
+		description:
+			"暴露 `present` 工具以写入自包含 HTML 报告产物并返回紧凑卡片。关闭时仍可通过 html-report 技能写入 local:// 路径",
 	},
 	"mcp.presets.stylekit": {
 		label: "StyleKit MCP",

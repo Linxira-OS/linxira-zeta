@@ -9415,7 +9415,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 */
 	#disposeCall?: Promise<void>;
 	dispose(options: AgentSessionDisposeOptions = {}): Promise<void> {
-		if (!this.#disposeCall) this.#disposeCall = this.#disposeWithTeamCleanup(options);
+		if (!this.#disposeCall) {
+			this.#disposeCall =
+				this.#teamModeEnabled || this.#teamModeOwnerScope
+					? this.#disposeWithTeamCleanup(options)
+					: this.#doDispose(options);
+		}
 		return this.#disposeCall;
 	}
 

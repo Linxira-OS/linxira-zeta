@@ -277,7 +277,13 @@ describe("mcp_manage tool, management core, and zetacode mcp CLI", () => {
 			expect(projectConfig.mcpServers?.local).toBeUndefined();
 
 			// Failed stdio connect rolls back the written config and keeps siblings intact.
-			await installMcpServer(host, { name: "sibling", url: "https://example.com/mcp", scope: "project" });
+			await installMcpServer(host, {
+				name: "sibling",
+				command: process.execPath,
+				args: [FIXTURE_PATH],
+				scope: "project",
+			});
+			await manager.waitForPendingConnections();
 			await expect(
 				admin.installServer({
 					name: "broken",
@@ -287,7 +293,11 @@ describe("mcp_manage tool, management core, and zetacode mcp CLI", () => {
 			).rejects.toThrow(/Failed to connect MCP server "broken".*rolled back/);
 			const afterFailure = await readMCPConfigFile(path.join(projectDir, ".zeta", "mcp.json"));
 			expect(afterFailure.mcpServers?.broken).toBeUndefined();
-			expect(afterFailure.mcpServers?.sibling).toEqual({ type: "http", url: "https://example.com/mcp" });
+			expect(afterFailure.mcpServers?.sibling).toEqual({
+				type: "stdio",
+				command: process.execPath,
+				args: [FIXTURE_PATH],
+			});
 		} finally {
 			await manager.disconnectAll();
 		}

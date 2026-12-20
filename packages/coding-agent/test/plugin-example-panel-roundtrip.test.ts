@@ -1,8 +1,8 @@
 /**
  * Example plugin roundtrip through the normal plugin path.
  *
- * Copies `plugins/examples/example-panel` into a temp user plugins root with a
- * real package manifest/lockfile, then exercises:
+ * Copies `plugins/examples/example-panel` into a temp project plugins root with
+ * a real package manifest/lockfile, then exercises:
  * - declarative panel data reads (list, form, chart, html) with the panel gate
  *   force-enabled via PI_FORCE_PLUGIN_PANELS=1,
  * - plugin page inventory + asset serving and path-traversal refusal,
@@ -64,7 +64,7 @@ beforeAll(() => {
 	home = path.join(tempRoot, "home");
 	agentDir = path.join(tempRoot, "agent");
 	projectDir = path.join(tempRoot, "project");
-	pluginsDir = path.join(home, ".zeta", "plugins");
+	pluginsDir = path.join(projectDir, ".zeta", "plugins");
 	pluginRoot = path.join(pluginsDir, "node_modules", "example-panel");
 	fs.mkdirSync(home, { recursive: true });
 	fs.mkdirSync(agentDir, { recursive: true });
