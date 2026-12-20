@@ -138,7 +138,7 @@ interface UnfinishedTurn {
  * `message`) before or after the snapshot. A custom message after an answer with no
  * snapshot is not the tail, as before. A command the user ran (`!`, `$`) is never the
  * tail: it neither starts nor finishes a turn, so an answer before it stays finished and
- * `/restart` or restore after `!omp update` has nothing to continue.
+ * `/restart` or restore after `!zetacode update` has nothing to continue.
  */
 function findTailIndex(entries: readonly SessionEntry[]): number {
 	let snapshotIndex = -1;

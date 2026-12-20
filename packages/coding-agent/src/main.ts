@@ -2470,6 +2470,7 @@ export async function runRootCommand(
 		const localOnly = Boolean(
 			parsedArgs.noSession ||
 			deps.startBackendOnDemand !== true ||
+			isBunTestRuntime() ||
 			process.env.NODE_ENV === "test" ||
 			process.env.CI === "true",
 		);
@@ -2539,6 +2540,7 @@ export async function runRootCommand(
 				cfgBackendEnabled.get(settingsInstance) &&
 				!parsedArgs.noSession &&
 				deps.startBackendOnDemand === true &&
+				!isBunTestRuntime() &&
 				process.env.NODE_ENV !== "test" &&
 				process.env.CI !== "true";
 			const printIntent = backendAttachIntent(parsedArgs, rawArgs, {

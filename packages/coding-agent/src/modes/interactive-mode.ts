@@ -137,7 +137,7 @@ import type { ResolveContext } from "../internal-urls/index";
 import { shiftImageMarkers } from "./view-model/prompt/composer-attachments";
 import { formatQueueShorthand } from "./view-model/prompt/queue-input";
 import { type SessionContext } from "../session/session-context";
-import type { SessionManager } from "../session/session-manager";
+import { hasConversationalHistory, type SessionManager } from "../session/session-manager";
 import { loadPinnedSessionIds } from "../session/session-pins";
 import {
 	canAutoCreateWorktree,
@@ -2539,7 +2539,11 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.session.slashCommands,
 		);
 
-		this.#frame.setQuiet(cfgStartupQuiet.get(settings));
+		this.#frame.setQuiet(
+			cfgStartupQuiet.get(settings) ||
+				this.session.messages.length > 0 ||
+				hasConversationalHistory(this.sessionManager.getEntries()),
+		);
 		this.#frame.welcome.version.set(this.#version);
 		this.#frame.startScreen.setCwd(this.sessionManager.getCwd());
 		this.#syncHeaderExtras();
@@ -8333,8 +8337,15 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#commandController.clearCommandReport();
 	}
 
+	/** The start screen owns transient status only for a conversation with no persisted history. */
+	#startScreenOwnsStatus(): boolean {
+		if (!untrack(() => this.#frame.startScreen.active())) return false;
+		if (this.session.messages.length > 0) return false;
+		return !hasConversationalHistory(this.sessionManager.getEntries());
+	}
+
 	showStatus(message: string, options?: ShowStatusOptions): void {
-		if (untrack(() => this.#frame.startScreen.active())) {
+		if (this.#startScreenOwnsStatus()) {
 			this.#frame.startScreen.setStatus({ text: message, tone: options?.dim === false ? "accent" : "muted" });
 			return;
 		}
@@ -8347,7 +8358,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.clearOptimisticUserMessage();
 		this.#working.setMessage();
 		this.clearWorking("turn");
-		if (untrack(() => this.#frame.startScreen.active())) {
+		if (this.#startScreenOwnsStatus()) {
 			this.#frame.startScreen.setStatus({ text: message, tone: "error" });
 			return;
 		}
@@ -8366,7 +8377,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	}
 
 	showWarning(message: string, options?: { hideWithToolActivity?: boolean }): void {
-		if (untrack(() => this.#frame.startScreen.active())) {
+		if (this.#startScreenOwnsStatus()) {
 			this.#frame.startScreen.setStatus({ text: message, tone: "warning" });
 			return;
 		}

@@ -1,6 +1,7 @@
 import type { AgentOptions, AgentTelemetryConfig, AgentTool, AgentToolContext } from "@linxiraos/pi-agent-core";
 import type { ToolConversationState } from "./tool-state";
 import type { FetchImpl, ImageContent, Message, Model, ServiceTierByFamily, ToolChoice } from "@linxiraos/pi-ai";
+import { isArkSchema } from "@linxiraos/pi-ai/utils/schema";
 import { logger } from "@linxiraos/pi-utils";
 import type { AsyncJobManagerApi } from "../async/job-manager";
 import type { NotifyBatch } from "../async/notify";
@@ -1071,9 +1072,10 @@ function withPluginScope(tool: Tool, scope: SessionPluginScope | undefined): Too
 		get(target, prop) {
 			if (prop === "execute") return scopedExecute;
 			const value = Reflect.get(target, prop, target);
-			if (typeof value !== "function") return value;
-			// Methods may rely on private class fields; bind them to the real target
-			// instead of the proxy receiver.
+			// Callable ArkType schemas (e.g. `parameters`) must pass through untouched:
+			// binding them drops the schema surface and can fail when no `bind` exists.
+			// Genuine methods are bound so private class fields keep the real target.
+			if (typeof value !== "function" || isArkSchema(value) || typeof value.bind !== "function") return value;
 			let bound = boundMethods.get(prop);
 			if (bound === undefined) {
 				bound = value.bind(target);

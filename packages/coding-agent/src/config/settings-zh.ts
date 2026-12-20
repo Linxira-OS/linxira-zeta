@@ -2782,6 +2782,11 @@ export const ZH_OPTION_TEXTS: Partial<Record<string, { label: string; descriptio
 	"disassembler.backend::ida": { label: "IDA Pro 分析", description: "通过 idalib 分析；未检测到安装时禁用分析" },
 	"disassembler.backend::none": { label: "关闭分析", description: "只读取可执行文件元数据" },
 	"todo.midRunNudges::off": { label: "关闭", description: "运行中不提醒" },
+	"resume.recentCount::1": { label: "1" },
+	"resume.recentCount::2": { label: "2" },
+	"resume.recentCount::3": { label: "3", description: "默认。" },
+	"resume.recentCount::5": { label: "5" },
+	"resume.recentCount::10": { label: "10" },
 	"todo.midRunNudges::capped": {
 		label: "限制次数",
 		description: "每 12 次编辑或命令提醒一次。更新待办或收到用户消息前最多提醒两次",

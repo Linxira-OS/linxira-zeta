@@ -240,6 +240,13 @@ interface Pin {
 	readonly span: number;
 }
 
+/** Whether `node` or one of its descendants carries `role`. */
+function containsRole(node: UiNode, role: string): boolean {
+	if ((node.props() as { role?: unknown }).role === role) return true;
+	for (const child of node.children()) if (containsRole(child, role)) return true;
+	return false;
+}
+
 /** Screen rows above an inline viewport at this size (0 without a pin that reaches it). */
 function screenAbove(pin: Pin | undefined, width: number, height: number): number {
 	if (!pin || pin.width !== width || pin.height !== height) return 0;
@@ -1022,8 +1029,22 @@ export class TermBackend {
 		let dockRows = 0;
 		/** Dock rows drawn over the transcript (a completion popup): they take no room from `main`. */
 		let covering = 0;
-		for (const node of this.#surface.dock()) {
-			const block = this.#paint(node, width);
+		const dockNodes = this.#surface.dock();
+		const startNode = dockNodes.find(node => containsRole(node, "zeta.start.screen"));
+		const startScreen = startNode !== undefined;
+		let dockBlocks: (Block | undefined)[] | undefined;
+		if (startNode) {
+			let otherRows = 0;
+			dockBlocks = dockNodes.map(node => {
+				if (node === startNode) return undefined;
+				const block = this.#paint(node, width);
+				otherRows += block.rows.length;
+				return block;
+			});
+			dockBlocks[dockNodes.indexOf(startNode)] = this.#paint(startNode, width, Math.max(1, height - otherRows));
+		}
+		for (let index = 0; index < dockNodes.length; index++) {
+			const block = dockBlocks?.[index] ?? this.#paint(dockNodes[index]!, width);
 			dock.push({ block, top: dockRows, left: 0 });
 			dockRows += block.rows.length;
 			covering += Math.min(block.covering ?? 0, block.rows.length);
@@ -1392,8 +1413,10 @@ export class TermBackend {
 			const natural = viewport.length + dockRows;
 			// An internal replay starts at row zero. Keep a dock that already reached the bottom
 			// there even if the replacement transcript is short. A display reset discards the pin.
-			const pinned = !resized && pin.bottom && (!replay || dockRows > 0);
-			const bottom = pinned || below + written + natural >= height;
+			// The start screen is a transient full-height first view; it must not pin the
+			// inline viewport to the bottom once normal chat (or a report) replaces it.
+			const pinned = !resized && !startScreen && pin.bottom && (!replay || dockRows > 0);
+			const bottom = !startScreen && (pinned || below + written + natural >= height);
 			// History written under a viewport at the bottom scrolls it: the rows it covered shrink by as much.
 			const hold = pinned ? Math.min(height, (replay ? height : pin.rows) - written) : 0;
 			if (bottom && dockRows > 0) while (viewport.length + dockRows < hold) viewport.push("");
@@ -1406,7 +1429,7 @@ export class TermBackend {
 				height,
 				below: below + written,
 				bottom,
-				reachedBottom: (bottom && dockRows > 0) || (pin?.reachedBottom ?? false),
+				reachedBottom: (bottom && dockRows > 0) || (!startScreen && (pin?.reachedBottom ?? false)),
 				rows: viewport.length + dockRows,
 				span,
 			};
@@ -1509,12 +1532,45 @@ export class TermBackend {
 		const search = this.#search;
 		const dock: Placed[] = [];
 		let dockRows = search ? 1 : 0;
-		for (const node of search ? [] : this.#surface.dock()) {
+		// Optional fixed header (connected-mode session tabs) sits above the
+		// transcript window and is never scrolled away.
+		const header: Placed[] = [];
+		let headerRows = 0;
+		for (const node of this.#surface.header?.() ?? []) {
 			const block = this.#paint(node, screenWidth);
+			header.push({ block, top: headerRows, left: 0 });
+			headerRows += block.rows.length;
+		}
+		const dockNodes = search ? [] : this.#surface.dock();
+		const startNode = dockNodes.find(node => containsRole(node, "zeta.start.screen"));
+		let dockBlocks: (Block | undefined)[] | undefined;
+		if (startNode) {
+			let otherRows = 0;
+			dockBlocks = dockNodes.map(node => {
+				if (node === startNode) return undefined;
+				const block = this.#paint(node, screenWidth);
+				otherRows += block.rows.length;
+				return block;
+			});
+			dockBlocks[dockNodes.indexOf(startNode)] = this.#paint(
+				startNode,
+				screenWidth,
+				Math.max(1, height - headerRows - otherRows - (search ? 1 : 0)),
+			);
+		}
+		for (let index = 0; index < dockNodes.length; index++) {
+			const node = dockNodes[index]!;
+			const block = dockBlocks?.[index] ?? this.#paint(node, screenWidth);
 			// Inline dock painters include breathing room between the ledger and controls.
 			// On the fixed screen give leading, purely decorative blank rows back to the transcript.
 			let skip = 0;
-			if (!dockRows && block.rows[0] === "" && !block.covering && !block.rows.some(holdsImage)) {
+			if (
+				node !== startNode &&
+				!dockRows &&
+				block.rows[0] === "" &&
+				!block.covering &&
+				!block.rows.some(holdsImage)
+			) {
 				while (
 					block.rows[skip] === "" &&
 					block.cursor?.row !== skip &&
@@ -1524,15 +1580,6 @@ export class TermBackend {
 			}
 			dock.push({ block, top: dockRows - skip, left: 0 });
 			dockRows += block.rows.length - skip;
-		}
-		// Optional fixed header (connected-mode session tabs) sits above the
-		// transcript window and is never scrolled away.
-		const header: Placed[] = [];
-		let headerRows = 0;
-		for (const node of this.#surface.header?.() ?? []) {
-			const block = this.#paint(node, screenWidth);
-			header.push({ block, top: headerRows, left: 0 });
-			headerRows += block.rows.length;
 		}
 		const room = Math.max(0, height - dockRows - headerRows);
 		const main = this.#surface.main();

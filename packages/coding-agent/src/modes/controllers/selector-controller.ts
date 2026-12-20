@@ -2339,7 +2339,7 @@ export class SelectorController {
 			const leaseReport = probeSessionLeases(sessions.map(session => session.segmentId ?? session.id));
 			sessions = applyLocalLeaseLiveness(sessions, leaseReport, {
 				currentSessionFile: this.ctx.sessionManager.getSessionFile?.() ?? null,
-				currentRunning: this.ctx.session.isStreaming,
+				currentRunning: this.ctx.session?.isStreaming === true,
 			});
 			const refreshStandaloneSessions = async (
 				scope: "folder" | "all",
@@ -2359,7 +2359,7 @@ export class SelectorController {
 				const report = probeSessionLeases(entries.map(session => session.segmentId ?? session.id));
 				return applyLocalLeaseLiveness(entries, report, {
 					currentSessionFile: this.ctx.sessionManager.getSessionFile?.() ?? null,
-					currentRunning: this.ctx.session.isStreaming,
+					currentRunning: this.ctx.session?.isStreaming === true,
 				});
 			};
 			const historyStorage = this.ctx.historyStorage;

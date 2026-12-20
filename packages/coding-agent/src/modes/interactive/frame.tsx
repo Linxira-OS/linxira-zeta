@@ -605,9 +605,9 @@ export class AppFrame {
 		};
 	}
 
-	/** The welcome card at the top of the transcript (no-op when shown or quiet). */
+	/** The welcome card at the top of the transcript (no-op when shown, quiet, or the start screen owns the first view). */
 	showWelcome(): void {
-		if (this.welcomeBlock || this.#quiet() || !this.shell.ambient.blank()) return;
+		if (this.welcomeBlock || this.#quiet() || this.startScreen.active() || !this.shell.ambient.blank()) return;
 		// The card sits between blank rows, apart from the screen's top and from what follows.
 		this.welcomeBlock = this.shell.transcript.append(
 			() => {

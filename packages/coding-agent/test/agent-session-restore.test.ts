@@ -855,7 +855,7 @@ describe("AgentSession.restoreInterruptedTurn (zetacode --restore)", () => {
 		const userCommands = [
 			{
 				role: "bashExecution" as const,
-				command: "omp update",
+				command: "zetacode update",
 				output: "updated",
 				exitCode: 0,
 				cancelled: false,

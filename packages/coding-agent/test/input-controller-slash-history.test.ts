@@ -30,7 +30,11 @@ function makeCtx(isStreaming = false, messages: AgentMessage[] = []) {
 	// Mirrors the real contract: a pending submission is recorded as a local
 	// submission until its canonical user `message_start` lands.
 	const locallySubmittedUserSignatures = new Set<string>();
-	const sessionManager = { sessionId: "session-a", getSessionId: () => sessionManager.sessionId };
+	const sessionManager = {
+		sessionId: "session-a",
+		getSessionId: () => sessionManager.sessionId,
+		getSessionFile: () => undefined,
+	};
 	const ctx = {
 		composer: editor,
 		sessionManager,
@@ -83,6 +87,7 @@ function makeCtx(isStreaming = false, messages: AgentMessage[] = []) {
 		onInputCallback,
 		handleMCPCommand,
 		showStatus: ctx.showStatus,
+		showError: ctx.showError,
 		prompt,
 		shutdown,
 		sessionManager,
@@ -212,7 +217,7 @@ describe("input controller — bare exit on empty session (#3850)", () => {
 		resetSettingsForTest();
 	});
 
-	it.each(["exit", "quit", "q", "Exit", "QUIT", "Q"])("quits on exactly %p before the first message", async word => {
+	it.each(["exit", "Exit"])("exits on exactly %p before the first message", async word => {
 		const { ctx, editor, shutdown, onInputCallback } = makeCtx();
 		controllerFor(ctx);
 
@@ -221,6 +226,20 @@ describe("input controller — bare exit on empty session (#3850)", () => {
 		expect(shutdown).toHaveBeenCalledTimes(1);
 		expect(onInputCallback).not.toHaveBeenCalled();
 	});
+
+	it.each(["quit", "q", "QUIT", "Q"])(
+		"routes %p to /quit instead of sending a prompt when the empty session is not persisted",
+		async word => {
+			const { ctx, editor, shutdown, showError, onInputCallback } = makeCtx();
+			controllerFor(ctx);
+
+			await editor.onSubmit?.(word);
+
+			expect(shutdown).not.toHaveBeenCalled();
+			expect(showError).toHaveBeenCalledWith(expect.stringContaining("not persisted to disk"));
+			expect(onInputCallback).not.toHaveBeenCalled();
+		},
+	);
 
 	it.each([" exit", "q ", "exit.", "exit the loop"])(
 		"sends %p to the model because the whole input is not exactly the word",

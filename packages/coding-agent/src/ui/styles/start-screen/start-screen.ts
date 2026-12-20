@@ -138,7 +138,7 @@ function paintStartScreen(node: UiNode, cx: PaintContext): Block {
 	const { theme, width } = cx;
 	if (!look || width < 8) return EMPTY_BLOCK;
 	const composer = node.children()[0];
-	const viewport = Math.max(0, Math.trunc(look.rows));
+	const viewport = Math.max(0, Math.trunc(cx.height ?? look.rows));
 	const cardWidth = width >= 48 ? Math.min(width - 4, 76) : Math.max(1, width - 2);
 	const left = Math.max(0, Math.floor((width - cardWidth) / 2));
 	const body: string[] = [];
@@ -196,19 +196,38 @@ function paintStartScreen(node: UiNode, cx: PaintContext): Block {
 	}
 	for (let index = 0; index < topPad; index++) rows.push("");
 	rows.push(...body);
-	let footerTop = -1;
+	let finalFooterTop = -1;
 	if (footer) {
 		if (viewport > 0) while (rows.length < viewport - 1) rows.push("");
 		else rows.push("");
-		footerTop = rows.length;
+		finalFooterTop = rows.length;
 		rows.push(footer.line);
 	}
-	const hits: Hit[] = [];
-	for (const hit of bodyHits) hits.push({ ...hit, row: hit.row + topPad });
-	if (footer && footerTop >= 0) {
-		for (const hit of footer.hits) hits.push({ ...hit, row: hit.row + footerTop });
+	if (viewport > 0 && rows.length > viewport) {
+		if (footer && finalFooterTop >= 0) {
+			const keptBody = rows.slice(0, Math.max(0, viewport - 1));
+			keptBody.push(rows[rows.length - 1]!);
+			rows.length = 0;
+			rows.push(...keptBody);
+			finalFooterTop = rows.length - 1;
+		} else {
+			rows.length = viewport;
+		}
 	}
-	const cursor = bodyCursor ? { row: bodyCursor.row + topPad, col: bodyCursor.col } : undefined;
+	const hits: Hit[] = [];
+	for (const hit of bodyHits) {
+		const row = hit.row + topPad;
+		if (row < rows.length) hits.push({ ...hit, row });
+	}
+	if (footer && finalFooterTop >= 0) {
+		for (const hit of footer.hits) {
+			const row = hit.row + finalFooterTop;
+			if (row < rows.length) hits.push({ ...hit, row });
+		}
+	}
+	const cursorRow = bodyCursor ? bodyCursor.row + topPad : -1;
+	const cursor =
+		bodyCursor && cursorRow >= 0 && cursorRow < rows.length ? { row: cursorRow, col: bodyCursor.col } : undefined;
 	return {
 		rows,
 		...(cursor ? { cursor } : {}),
