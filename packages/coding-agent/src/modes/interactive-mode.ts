@@ -2539,11 +2539,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.session.slashCommands,
 		);
 
-		this.#frame.setQuiet(
-			cfgStartupQuiet.get(settings) ||
-				this.session.messages.length > 0 ||
-				hasConversationalHistory(this.sessionManager.getEntries()),
-		);
+		this.#frame.setQuiet(cfgStartupQuiet.get(settings));
 		this.#frame.welcome.version.set(this.#version);
 		this.#frame.startScreen.setCwd(this.sessionManager.getCwd());
 		this.#syncHeaderExtras();

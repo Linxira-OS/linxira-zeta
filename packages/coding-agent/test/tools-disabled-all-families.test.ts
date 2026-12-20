@@ -160,7 +160,12 @@ describe("tools.disabled is absolute across tool families", () => {
 			expect(session.getToolByName(LINT_TOOL)).toBeDefined();
 
 			cfgToolsDisabled.set(settings, [SEARCH_TOOL]);
-			await waitUntil(() => session.getToolByName(SEARCH_TOOL) === undefined, "search disabled");
+			await waitUntil(
+				() =>
+					session.getToolByName(SEARCH_TOOL) === undefined &&
+					!session.systemPrompt.join("\n").includes(SEARCH_TOOL),
+				"search disabled",
+			);
 			expect(session.getToolByName(SEARCH_TOOL)).toBeUndefined();
 			expect(session.getActiveToolNames()).not.toContain(SEARCH_TOOL);
 			expect(session.systemPrompt.join("\n")).not.toContain(SEARCH_TOOL);

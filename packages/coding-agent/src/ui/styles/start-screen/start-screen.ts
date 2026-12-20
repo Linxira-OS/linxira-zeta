@@ -8,7 +8,7 @@
  */
 import { tuiText, type UiNode } from "@linxiraos/pi-tui";
 import { type Block, defineRolePainter, EMPTY_BLOCK, type Hit, type PaintContext } from "@linxiraos/pi-tui/term/paint";
-import { padTo, spaces, truncate, visibleWidth } from "@linxiraos/pi-tui/text/width";
+import { padTo, spaces, truncate, visibleWidth, wrap } from "@linxiraos/pi-tui/text/width";
 import {
 	START_PATH_ACTION,
 	START_VERSION_ACTION,
@@ -141,58 +141,75 @@ function paintStartScreen(node: UiNode, cx: PaintContext): Block {
 	const viewport = Math.max(0, Math.trunc(cx.height ?? look.rows));
 	const cardWidth = width >= 48 ? Math.min(width - 4, 76) : Math.max(1, width - 2);
 	const left = Math.max(0, Math.floor((width - cardWidth) / 2));
-	const body: string[] = [];
-	const bodyHits: Hit[] = [];
-	let bodyCursor: Block["cursor"];
 
 	const logo = logoRows(look, cx, width);
-	if (logo.length > 0) body.push(...logo, "");
+	const logoSection = logo.length > 0 ? [...logo, ""] : [];
 
 	const meta = metaLine(theme, look);
 	const framed = look.framed && cardWidth >= 12 && composer !== undefined;
 	const innerWidth = framed ? Math.max(1, cardWidth - 4) : cardWidth;
 	const composerBlock = composer ? cx.paint(composer, innerWidth) : EMPTY_BLOCK;
 	const composerRows = composerBlock.rows.length > 0 ? [...composerBlock.rows] : [""];
+	let cardRows: string[];
+	let contentOffsetRow = 0;
+	let contentOffsetCol = left;
 	if (framed) {
 		const cardContent = [...composerRows];
 		if (meta) cardContent.push(centeredLine(meta, innerWidth));
-		const cardRows = frameCard(theme, cardContent, cardWidth, innerWidth);
-		const cardTop = body.length;
-		for (const row of cardRows) body.push(spaces(left) + row);
-		const contentTop = cardTop + 1;
-		if (composerBlock.cursor) {
-			bodyCursor = { row: contentTop + composerBlock.cursor.row, col: left + 2 + composerBlock.cursor.col };
-		}
-		for (const hit of composerBlock.hits ?? []) {
-			bodyHits.push({ ...hit, row: contentTop + hit.row, col: left + 2 + hit.col });
-		}
+		const framedRows = frameCard(theme, cardContent, cardWidth, innerWidth);
+		cardRows = framedRows.map(row => spaces(left) + row);
+		contentOffsetRow = 1;
+		contentOffsetCol = left + 2;
 	} else {
-		const composerTop = body.length;
-		for (const row of composerRows) body.push(spaces(left) + row);
-		if (composerBlock.cursor) {
-			bodyCursor = { row: composerTop + composerBlock.cursor.row, col: left + composerBlock.cursor.col };
-		}
-		for (const hit of composerBlock.hits ?? []) {
-			bodyHits.push({ ...hit, row: composerTop + hit.row, col: left + hit.col });
-		}
-		if (meta) body.push(centeredLine(meta, width));
+		cardRows = composerRows.map(row => spaces(left) + row);
+		if (meta) cardRows.push(centeredLine(meta, width));
 	}
 
+	const hintsRows: string[] = [];
 	if (look.hints.length > 0) {
 		const hints = hintsLine(theme, look.hints);
-		if (hints) body.push("", centeredLine(hints, width));
+		if (hints) hintsRows.push("", centeredLine(hints, width));
 	}
+	const statusRows: string[] = [];
 	if (look.status) {
 		const status = statusLine(theme, look.status);
-		if (status) body.push(centeredLine(status, width));
+		if (status) for (const line of wrap(status, width)) statusRows.push(centeredLine(line, width));
 	}
 
 	const footer = buildFooter(node, cx, look);
+	const available = Math.max(0, viewport - (footer ? 1 : 0));
+	let includeLogo = logoSection.length > 0;
+	let includeHints = hintsRows.length > 0;
+	let includeStatus = statusRows.length > 0;
+	const assemble = (): string[] => [
+		...(includeLogo ? logoSection : []),
+		...cardRows,
+		...(includeHints ? hintsRows : []),
+		...(includeStatus ? statusRows : []),
+	];
+	let body = assemble();
+	if (body.length > available) {
+		includeLogo = false;
+		body = assemble();
+	}
+	if (body.length > available) {
+		includeHints = false;
+		body = assemble();
+	}
+	if (body.length > available) {
+		includeStatus = false;
+		body = assemble();
+	}
+	let cardTop = includeLogo ? logoSection.length : 0;
+	if (body.length > available) {
+		body = body.slice(0, available);
+		cardTop = 0;
+	}
+
 	const rows: string[] = [];
 	let topPad = 0;
-	if (footer && viewport > 0) {
-		const available = Math.max(1, viewport - 1);
-		topPad = body.length <= available ? Math.max(0, Math.floor((available - body.length) / 2)) : 0;
+	if (footer && viewport > 0 && body.length <= available) {
+		topPad = Math.max(0, Math.floor((available - body.length) / 2));
 	}
 	for (let index = 0; index < topPad; index++) rows.push("");
 	rows.push(...body);
@@ -204,20 +221,15 @@ function paintStartScreen(node: UiNode, cx: PaintContext): Block {
 		rows.push(footer.line);
 	}
 	if (viewport > 0 && rows.length > viewport) {
-		if (footer && finalFooterTop >= 0) {
-			const keptBody = rows.slice(0, Math.max(0, viewport - 1));
-			keptBody.push(rows[rows.length - 1]!);
-			rows.length = 0;
-			rows.push(...keptBody);
-			finalFooterTop = rows.length - 1;
-		} else {
-			rows.length = viewport;
-		}
+		rows.length = viewport;
+		if (finalFooterTop >= rows.length) finalFooterTop = -1;
 	}
+
 	const hits: Hit[] = [];
-	for (const hit of bodyHits) {
-		const row = hit.row + topPad;
-		if (row < rows.length) hits.push({ ...hit, row });
+	const contentTop = topPad + cardTop + contentOffsetRow;
+	for (const hit of composerBlock.hits ?? []) {
+		const row = contentTop + hit.row;
+		if (row >= 0 && row < rows.length) hits.push({ ...hit, row, col: contentOffsetCol + hit.col });
 	}
 	if (footer && finalFooterTop >= 0) {
 		for (const hit of footer.hits) {
@@ -225,9 +237,11 @@ function paintStartScreen(node: UiNode, cx: PaintContext): Block {
 			if (row < rows.length) hits.push({ ...hit, row });
 		}
 	}
-	const cursorRow = bodyCursor ? bodyCursor.row + topPad : -1;
+	const cursorRow = composerBlock.cursor ? contentTop + composerBlock.cursor.row : -1;
 	const cursor =
-		bodyCursor && cursorRow >= 0 && cursorRow < rows.length ? { row: cursorRow, col: bodyCursor.col } : undefined;
+		composerBlock.cursor && cursorRow >= 0 && cursorRow < rows.length
+			? { row: cursorRow, col: contentOffsetCol + composerBlock.cursor.col }
+			: undefined;
 	return {
 		rows,
 		...(cursor ? { cursor } : {}),
