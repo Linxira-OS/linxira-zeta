@@ -276,12 +276,20 @@ describe("design bridge agent management", () => {
 		expect(live.getMountedToolCommandNames()).toContain("mcp_manage");
 
 		cfgToolsDisabled.set(settings, ["mcp_manage"]);
-		await waitUntil(() => live.getToolByName("mcp_manage") === undefined, "mcp_manage disabled");
+		await waitUntil(
+			() =>
+				live.getToolByName("mcp_manage") === undefined && !live.getMountedToolCommandNames().includes("mcp_manage"),
+			"mcp_manage disabled",
+		);
 		expect(live.getToolByName("mcp_manage")).toBeUndefined();
 		expect(live.getMountedToolCommandNames()).not.toContain("mcp_manage");
 
 		cfgToolsDisabled.set(settings, []);
-		await waitUntil(() => live.getToolByName("mcp_manage") !== undefined, "mcp_manage restored");
+		await waitUntil(
+			() =>
+				live.getToolByName("mcp_manage") !== undefined && live.getMountedToolCommandNames().includes("mcp_manage"),
+			"mcp_manage restored",
+		);
 		expect(live.getToolByName("mcp_manage")).toBeDefined();
 		expect(live.getMountedToolCommandNames()).toContain("mcp_manage");
 	});

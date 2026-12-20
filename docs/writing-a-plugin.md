@@ -46,10 +46,10 @@ my-plugin/
 }
 ```
 
-Declare `zeta` (the legacy `zetacode` spelling and the upstream `pi` key are
-still read, in that precedence order: `zeta` > `zetacode` > `pi`). Relative paths
-are resolved from the plugin root. A plugin without any of those keys is not a
-plugin package — it will be listed only if it is an extension package.
+Declare `zeta` (or the upstream `pi` key, which is still read; `zeta` wins when
+both are present). Relative paths are resolved from the plugin root. A plugin
+without `zeta` or `pi` is not a plugin package — it will be listed only if it is
+an extension package.
 
 ## 2. Behaviour: a tool and a command
 

@@ -22,18 +22,15 @@ function tempDir(prefix: string): string {
 }
 
 describe("plugin manifest keys", () => {
-	test("accepts zeta, zetacode, and pi with documented precedence", () => {
-		expect([...PLUGIN_MANIFEST_KEYS]).toEqual(["zeta", "zetacode", "pi"]);
+	test("accepts zeta and pi with documented precedence", () => {
+		expect([...PLUGIN_MANIFEST_KEYS]).toEqual(["zeta", "pi"]);
 		const zeta = { version: "1.0.0", name: "zeta" };
-		const zetacode = { version: "1.0.0", name: "zetacode" };
 		const pi = { version: "1.0.0", name: "pi" };
-		expect(readPluginManifest({ zetacode })).toEqual(zetacode);
 		expect(readPluginManifest({ pi })).toEqual(pi);
-		expect(readPluginManifest({ zeta, zetacode, pi })).toEqual(zeta);
-		expect(readPluginManifest({ zetacode, pi })).toEqual(zetacode);
+		expect(readPluginManifest({ zeta, pi })).toEqual(zeta);
 	});
 
-	test("loader discovers a package that declares only the zetacode manifest key", async () => {
+	test("ignores a package that declares only a legacy zetacode manifest key", async () => {
 		const root = tempDir("zeta-manifest-key-");
 		const home = path.join(root, "home");
 		const cwd = path.join(root, "project");
@@ -63,12 +60,10 @@ describe("plugin manifest keys", () => {
 		);
 
 		const plugins = await getEnabledPlugins(cwd, { home });
-		const plugin = plugins.find(candidate => candidate.name === "legacy-zeta-plugin");
-		expect(plugin).toBeDefined();
-		expect(plugin?.manifest.extensions).toEqual(["./index.ts"]);
+		expect(plugins.find(candidate => candidate.name === "legacy-zeta-plugin")).toBeUndefined();
 	});
 
-	test("dev plugin validation accepts the zetacode spelling", () => {
+	test("dev plugin validation rejects a zetacode-only manifest", () => {
 		const agentDir = tempDir("zeta-dev-manifest-key-");
 		const pluginDir = path.join(agentDir, "plugins-dev", "session-1", "legacy");
 		fs.mkdirSync(pluginDir, { recursive: true });
@@ -81,6 +76,6 @@ describe("plugin manifest keys", () => {
 				zetacode: { version: "0.0.0", extensions: ["./index.ts"] },
 			}),
 		);
-		expect(validateDevPluginDirectory(agentDir, "session-1", "legacy").ok).toBe(true);
+		expect(validateDevPluginDirectory(agentDir, "session-1", "legacy").ok).toBe(false);
 	});
 });

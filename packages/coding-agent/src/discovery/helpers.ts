@@ -793,7 +793,7 @@ async function readExtensionModuleManifest(
 
 	const pkg = tryParseJson<Record<string, unknown>>(content);
 	const manifest = readPluginManifest<ExtensionModuleManifest>(
-		pkg as Partial<Record<"zeta" | "zetacode" | "pi", ExtensionModuleManifest>> | null,
+		pkg as Partial<Record<"zeta" | "pi", ExtensionModuleManifest>> | null,
 	);
 	if (manifest && typeof manifest === "object") {
 		return manifest;
@@ -807,7 +807,7 @@ async function readExtensionModuleManifest(
  * Discovery rules:
  * 1. Direct files: `extensions/*.ts` or `*.js` → load
  * 2. Subdirectory with index: `extensions/<ext>/index.ts` or `index.js` → load
- * 3. Subdirectory with package.json: `extensions/<ext>/package.json` with a `zeta`/`zetacode`/`pi` field → load declared paths
+ * 3. Subdirectory with package.json: `extensions/<ext>/package.json` with a `zeta`/`pi` field → load declared paths
  *
  * No recursion beyond one level. Complex packages must use package.json manifest.
  * Uses native glob for fast filesystem scanning with gitignore support.
