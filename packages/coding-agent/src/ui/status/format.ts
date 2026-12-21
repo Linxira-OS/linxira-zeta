@@ -57,8 +57,8 @@ export function compactionCountMark(compactions: number | null | undefined): str
 }
 
 /**
- * `25.0%/200K`, with the compaction mark right after the percentage
- * (`25.0% ×2/200K`); `?` percent while usage is unknown (`? ×2/200K`), and
+ * `25.0%/200K`, with the compaction mark after the context window
+ * (`25.0%/200K ×2`); `?` percent while usage is unknown (`?/200K ×2`), and
  * `<tokens>/?` (then any mark) when the window is unknown.
  */
 export function formatContextUsage(
@@ -69,7 +69,7 @@ export function formatContextUsage(
 ): string {
 	const mark = compactionCountMark(compactions);
 	if (!Number.isFinite(window) || window <= 0) return `${formatNumber(tokens)}/?${mark}`;
-	return `${percent === null ? "?" : `${percent.toFixed(1)}%`}${mark}/${formatNumber(window)}`;
+	return `${percent === null ? "?" : `${percent.toFixed(1)}%`}/${formatNumber(window)}${mark}`;
 }
 
 /** ` ×2`: the active branch was compacted twice; empty before the first. */

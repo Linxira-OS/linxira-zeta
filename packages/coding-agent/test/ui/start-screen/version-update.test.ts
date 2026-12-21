@@ -5,7 +5,6 @@ import { TempDir } from "@linxiraos/pi-utils";
 import { ModelRegistry } from "../../../src/config/model-registry";
 import { resetSettingsForTest, Settings } from "../../../src/config/settings";
 import { InteractiveMode } from "../../../src/modes/interactive-mode";
-import { cfgTuiMouse } from "../../../src/modes/settings";
 import { AgentSession } from "../../../src/session/agent-session";
 import { AuthStorage } from "../../../src/session/auth-storage";
 import { SessionManager } from "../../../src/session/session-manager";
@@ -29,7 +28,6 @@ describe("start screen version/update button", () => {
 		const overrides = {
 			"startup.quiet": false,
 			"composer.shape": "band",
-			"tui.mouse": true,
 			"spelling.autocomplete": "off",
 			"compaction.enabled": false,
 			"retry.enabled": false,
@@ -47,7 +45,6 @@ describe("start screen version/update button", () => {
 		});
 		term = createModeTerminal({ columns: 100, rows: 30, version: "1.0.0", settings: session.settings });
 		mode = new InteractiveMode(session, "1.0.0", () => {}, undefined, undefined, undefined, term.frame);
-		cfgTuiMouse.set(session.settings, true);
 		await mode.init({ suppressWelcomeIntro: true });
 	});
 
@@ -64,7 +61,7 @@ describe("start screen version/update button", () => {
 
 	function versionCell(): { row: number; col: number } {
 		const rows = term.screen();
-		const row = rows.findIndex(line => line.trimEnd().endsWith("v1.0.0"));
+		const row = rows.findIndex(line => line.includes("v1.0.0"));
 		if (row < 0) throw new Error("version label missing");
 		return { row, col: rows[row]!.indexOf("v1.0.0") + 2 };
 	}
@@ -100,6 +97,28 @@ describe("start screen version/update button", () => {
 		term.mouse({ x: col, y: footer });
 		await term.waitFor(() => menu.mock.calls.length > 0);
 		expect(menu).toHaveBeenCalledTimes(1);
+	});
+
+	test("installs an offered update directly without rechecking", async () => {
+		await term.waitFor(rows => rows.some(line => line.includes("v1.0.0")));
+		await term.settle();
+		let checks = 0;
+		const installed: string[] = [];
+		mode.versionUpdateCheck = async () => {
+			checks++;
+			return "2.0.0";
+		};
+		mode.versionUpdateInstall = async version => {
+			installed.push(version);
+		};
+		term.frame.welcome.offerUpdate("2.0.0");
+		await term.waitFor(rows => rows.some(line => line.includes("v2.0.0")));
+		const { row, col } = versionCell();
+		term.mouse({ x: col, y: row });
+		await term.waitFor(() => installed.length > 0);
+		expect(checks).toBe(0);
+		expect(installed).toEqual(["2.0.0"]);
+		await term.waitFor(rows => rows.some(line => line.includes("Updating to v2.0.0…")));
 	});
 
 	test("shows visible status when already up to date or when the check fails", async () => {

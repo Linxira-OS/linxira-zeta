@@ -29,7 +29,7 @@ function triggerText(theme: Theme, props: TspMenuProps): string {
 	return text;
 }
 
-function rowText(theme: Theme, item: MenuRow, width: number, active: boolean): string[] {
+function rowText(theme: Theme, item: MenuRow, width: number, active: boolean, hovered = false): string[] {
 	const mark = item.checked !== undefined || item.radio !== undefined ? (item.checked ? "✓ " : "  ") : "";
 	const icon = item.icon ? `${theme.symbols.icon(item.icon)} ` : "";
 	const keys = item.keys ? keycaps(typeof item.keys === "string" ? [item.keys] : item.keys) : "";
@@ -41,7 +41,7 @@ function rowText(theme: Theme, item: MenuRow, width: number, active: boolean): s
 	line += spaces(Math.max(0, width - visibleWidth(line)));
 	if (item.disabled) line = theme.fg("dim", line);
 	else if (item.danger) line = theme.fg("error", line);
-	if (active && !item.disabled) line = theme.bg("selectedBg", line);
+	if ((active || hovered) && !item.disabled) line = theme.bg("selectedBg", line);
 	const rows = [line];
 	if (item.detail)
 		rows.push(
@@ -59,6 +59,10 @@ definePainter("menu", (node, cx): Block => {
 	const props = node.props() as TspMenuProps;
 	const trigger = truncate(triggerText(theme, props), cx.width);
 	const rows = [trigger];
+	const hovered = cx.hovered(node)?.item;
+	const triggerHovered = cx.hovered(node) !== undefined && hovered === "";
+	const triggerRow = triggerHovered ? theme.bg("selectedBg", trigger) : trigger;
+	rows[0] = triggerRow;
 	const hits: Hit[] = [{ row: 0, col: 0, width: visibleWidth(trigger), height: 1, node, item: "" }];
 	if (!props.open) return { rows, hits };
 	const box = theme.symbols.box;
@@ -78,7 +82,7 @@ definePainter("menu", (node, cx): Block => {
 			continue;
 		}
 		const start = rows.length;
-		for (const line of rowText(theme, item, inner, item.id === props.active))
+		for (const line of rowText(theme, item, inner, item.id === props.active, item.id === hovered))
 			rows.push(`${border(box.vertical)} ${line} ${border(box.vertical)}`);
 		if (!item.disabled)
 			hits.push({ row: start, col: 0, width: cx.width, height: rows.length - start, node, item: item.id });

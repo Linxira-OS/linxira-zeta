@@ -27,9 +27,10 @@ The double-`←` gesture is not a keybinding action. While focused on a subagent
 
 ## Roster and inspector
 
-Fullscreen pickers (including Agent Hub and `/resume`) capture the pointer while
-they are open, so a left click selects a row even when `tui.mouse` is off; the
-setting still governs the main transcript.
+Fullscreen pickers (including Agent Hub and `/resume`) inherit the shell's
+pointer tracking while they are open, so a left click selects a row even when
+`tui.mouse` is off (fullscreen then uses drag tracking); with `tui.mouse` on
+the default, pointer motion also hovers rows and tabs elsewhere in the session.
 
 The roster updates from the session's agent registry and progress events. Its responsive rows show:
 
@@ -99,13 +100,13 @@ Contexts without a local focusable session use the Hub's full-screen transcript 
 
 While subagents run, a pinned `Subagents` block above the editor lists every live agent — sync task calls and detached background spawns alike.
 
-The list stays short: it shows a few rows plus an expander (`display.pinnedAgents: collapsed`, the default), lists everything (`full`), or hides entirely (`off`). Clicking the expander toggles between the two while `tui.mouse` is on.
+The list stays short: it shows a few rows plus an expander (`display.pinnedAgents: collapsed`, the default), lists everything (`full`), or hides entirely (`off`). Clicking the expander toggles between the two while mouse capture (`tui.mouse`, on by default) is on.
 
 Set `display.subagentLivePreview: true` to add a second line under each row showing what that agent is doing: its current tool call (or, between calls, the most recent one) with a one-line detail, plus the elapsed time once a call runs longer than five seconds. Off by default.
 
-Enable `tui.mouse` to click live subagent cards and jump-list rows directly in the main session, without opening the Hub first. A click focuses that card's most recent agent (a jump-list row focuses its exact agent); focusing a parked agent revives it. Hovering a live target lights it up first, so you can see what a click will open.
+With mouse capture on (`tui.mouse`, the default), click live subagent cards and jump-list rows directly in the main session, without opening the Hub first. A click focuses that card's most recent agent (a jump-list row focuses its exact agent); focusing a parked agent revives it. Hovering a live target lights it up first, so you can see what a click will open.
 
-Only rows currently in the live viewport are clickable — retired transcript rows live in terminal scrollback, where clicks cannot map back to content. Enabling capture changes terminal gestures while on: text selection becomes Shift+drag, and the terminal reports wheel ticks to zetacode instead of scrolling, so plain wheel scrolling stops; scroll with the terminal's keyboard scrollback keys or turn capture off. Off by default.
+Only rows currently in the live viewport are clickable — retired transcript rows live in terminal scrollback, where clicks cannot map back to content. Mouse capture changes terminal gestures while on: text selection becomes Shift+drag, and the terminal reports wheel ticks to zetacode instead of scrolling, so plain wheel scrolling stops; scroll with the terminal's keyboard scrollback keys or turn capture off with `tui.mouse: false`.
 
 ## Persisted agents and advisors
 

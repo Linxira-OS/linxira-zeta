@@ -130,16 +130,19 @@ definePainter("tabs", (node, cx): Block => {
 			muted,
 		};
 	});
-	const strip = tabBar(theme, items, props.active, cx.width);
+	const strip = tabBar(theme, items, props.active, cx.width, cx.hovered(node)?.item);
+	const mutedIds = new Set(items.filter(item => item.muted).map(item => item.id));
 	return {
 		rows: strip.rows,
-		hits: strip.zones.map(zone => ({
-			row: zone.row,
-			col: zone.start,
-			width: zone.end - zone.start,
-			height: 1,
-			node: node as UiNode,
-			item: zone.id,
-		})),
+		hits: strip.zones
+			.filter(zone => !mutedIds.has(zone.id))
+			.map(zone => ({
+				row: zone.row,
+				col: zone.start,
+				width: zone.end - zone.start,
+				height: 1,
+				node: node as UiNode,
+				item: zone.id,
+			})),
 	};
 });

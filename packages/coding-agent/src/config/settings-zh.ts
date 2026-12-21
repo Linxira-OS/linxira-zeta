@@ -623,7 +623,7 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	"tui.mouse": {
 		label: "鼠标点击聚焦",
 		description:
-			"捕获主会话中的鼠标点击，使活跃的子智能体卡片和 HUD 行可以点击聚焦，目标上会显示悬停高亮。启用时原生的文本选择变为 Shift+拖拽，滚轮滚动变为 Shift+滚轮",
+			"捕获主会话中的鼠标点击，使活跃的子智能体卡片、HUD 行和控件可以点击聚焦，目标上会显示悬停高亮（默认开启）；扩展链接的点击会交给扩展（链接提示键可在不启用鼠标时选择）。启用时原生的文本选择变为 Shift+拖拽，内联模式下鼠标捕获会停止原生滚轮滚动——请使用终端键盘滚动或关闭此选项",
 	},
 	"tui.vimMode": {
 		label: "Vim 编辑模式",

@@ -24,7 +24,7 @@
 import type { TspPickerAction, TspPickerProps } from "@linxiraos/pi-wire";
 import type { KeyEvent } from "../../events";
 import type { UiNode } from "../../node";
-import { PICKER_HOVER, pickerNavIds, pickerPage, pickerState, pickerTerm } from "../painters/picker";
+import { PICKER_HOVER, PICKER_TAB_HOVER, pickerNavIds, pickerPage, pickerState, pickerTerm } from "../painters/picker";
 import { widgetActionOf, widgetKeyMatches } from "../keymap";
 import { defineWidget, type WidgetContext } from "../widgets";
 
@@ -95,13 +95,21 @@ defineWidget("picker", {
 	mouse(node, mouse, _at, cx, hit) {
 		if (mouse.action === "move") {
 			const hover = pickerState<string | null>(node, PICKER_HOVER, () => null);
-			hover.set(hit.item ?? null);
+			const tabHover = pickerState<string | null>(node, PICKER_TAB_HOVER, () => null);
+			if (hit.act === "tab") {
+				tabHover.set(hit.value ?? null);
+				hover.set(null);
+			} else {
+				tabHover.set(null);
+				hover.set(hit.item ?? null);
+			}
 			return true;
 		}
 		if (mouse.button === "wheel-up" && mouse.action === "press")
 			return select(node, pickerStep(node, -1, { wrap: false }), cx);
 		if (mouse.button === "wheel-down" && mouse.action === "press")
 			return select(node, pickerStep(node, 1, { wrap: false }), cx);
+		if (mouse.button === "left" && mouse.action === "press" && hit.act === "tab") return false;
 		if (mouse.button === "left" && mouse.action === "press" && hit.item !== undefined) {
 			const props = node.props() as TspPickerProps;
 			if (hit.item === props.selected) cx.emit({ type: "activate", key: cx.keypath, item: hit.item });

@@ -705,12 +705,13 @@ function paintAgents(node: UiNode, pen: Pen, view: HubAgentsView, width: number,
 	return { lines: [top, ...body, divider, frameRow(pen, hints, width), bottomBorder(pen, width)], hits };
 }
 
-function sectionTabs(pen: Pen, section: "agents" | "activity"): string {
+function sectionTabs(pen: Pen, section: "agents" | "activity", hovered?: string | null): string {
 	const { theme } = pen;
-	const tab = (id: "agents" | "activity", label: string) =>
-		section === id
-			? theme.bg("selectedBg", theme.style("strong", theme.fg("accent", ` ${label} `)))
-			: theme.fg("muted", ` ${label} `);
+	const tab = (id: "agents" | "activity", label: string) => {
+		if (section === id) return theme.bg("selectedBg", theme.style("strong", theme.fg("accent", ` ${label} `)));
+		if (hovered === id) return theme.bg("selectedBg", theme.fg("text", ` ${label} `));
+		return theme.fg("muted", ` ${label} `);
+	};
 	return `${tab("agents", "1 Agents")}${pen.dimSep}${tab("activity", "2 Activity")}`;
 }
 
@@ -725,11 +726,12 @@ function activityRow(pen: Pen, row: HubActivityLine, selected: boolean, width: n
 	return `${prefix}${pen.dimSep}${oneLine(row.summary, available)}`;
 }
 
-function paintActivity(pen: Pen, view: HubActivityView, width: number, height: number) {
+function paintActivity(node: UiNode, pen: Pen, view: HubActivityView, width: number, height: number) {
 	const { theme } = pen;
 	const inner = Math.max(1, width - 4);
 	const contentRows = Math.max(1, height - FRAME_ROWS);
-	const body = [sectionTabs(pen, "activity")];
+	const hoveredTab = tabHover(node)();
+	const body = [sectionTabs(pen, "activity", hoveredTab)];
 	const search = view.search.editing
 		? theme.fg("accent", `search: ${fieldText(view.search)}`)
 		: view.search.text
@@ -738,6 +740,18 @@ function paintActivity(pen: Pen, view: HubActivityView, width: number, height: n
 	body.push(theme.fg("dim", [view.scope, view.filter, view.follow ? "following" : "paused", search].join(pen.sep)));
 	if (contentRows >= 8) body.push("");
 	const hits: RowHit[] = [];
+	const agentsWidth = visibleWidth(" 1 Agents ");
+	const activityWidth = visibleWidth(" 2 Activity ");
+	const sepWidth = visibleWidth(pen.dimSep);
+	hits.push({ row: 1, col: 2, width: agentsWidth, height: 1, act: "tab", value: "agents" });
+	hits.push({
+		row: 1,
+		col: 2 + agentsWidth + sepWidth,
+		width: activityWidth,
+		height: 1,
+		act: "tab",
+		value: "activity",
+	});
 	const budget = Math.max(0, contentRows - body.length);
 	const rows = view.rows;
 	if (rows.length === 0 && budget > 0) {
@@ -783,7 +797,7 @@ definePickerLook("zeta.hub", (node, cx: PaintContext) => {
 	const height = Math.max(1, hub.height);
 	const { lines, hits } =
 		hub.section === "activity"
-			? paintActivity(pen, hub.activity, width, height)
+			? paintActivity(node, pen, hub.activity, width, height)
 			: paintAgents(node, pen, hub.agents, width, height);
 	const rows = fitFrame(lines, width, height);
 	return { rows, hits: [sheetHit(node, width, rows.length), ...hits.map(hit => ({ ...hit, node }))] };
@@ -792,6 +806,11 @@ definePickerLook("zeta.hub", (node, cx: PaintContext) => {
 /** The hovered roster entry (terminal pointer state). */
 function hover(node: UiNode) {
 	return pickerState<string | null>(node, PICKER_HOVER, () => null);
+}
+
+/** The hovered section tab (terminal pointer state). */
+function tabHover(node: UiNode) {
+	return pickerState<string | null>(node, "hub.tabHover", () => null);
 }
 
 /** The inspector's scroll: rows scrolled for the agent it was scrolled on (another agent starts at the top). */
@@ -822,6 +841,7 @@ export function hubPaintedSplit(node: UiNode): boolean {
 /** Forget the hovered entry: the selection moved by keys, the wheel or the program. */
 export function clearHubHover(node: UiNode): void {
 	hover(node).set(null);
+	tabHover(node).set(null);
 }
 
 /**
@@ -845,17 +865,25 @@ defineRoleWidget("picker", "zeta.hub", {
 	},
 	mouse(node, mouse, _at, cx, hit) {
 		if (mouse.action === "move") {
-			hover(node).set(hit.item ?? null);
+			if (hit.act === "tab") {
+				tabHover(node).set(hit.value ?? null);
+				hover(node).set(null);
+			} else {
+				tabHover(node).set(null);
+				hover(node).set(hit.item ?? null);
+			}
 			return true;
 		}
 		if (mouse.action !== "press") return false;
 		if (mouse.button === "wheel-up" || mouse.button === "wheel-down") {
+			tabHover(node).set(null);
 			hover(node).set(null);
 			const next = pickerStep(node, mouse.button === "wheel-up" ? -1 : 1, { wrap: false });
 			if (next !== undefined) cx.emit({ type: "select", key: cx.keypath, item: next });
 			return true;
 		}
-		if (mouse.button !== "left" || hit.item === undefined) return false;
+		if (mouse.button !== "left" || hit.act === "tab") return false;
+		if (hit.item === undefined) return false;
 		const term = (node.props() as { term?: HubLookTerm }).term;
 		if (term?.hub.section === "agents") {
 			hover(node).set(hit.item);

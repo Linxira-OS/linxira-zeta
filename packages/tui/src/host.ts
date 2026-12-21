@@ -532,11 +532,12 @@ export async function startHost(options: HostOptions): Promise<Host> {
 			checkoutShown: () => false,
 			requestFrame: () => backend.requestRender(),
 			setMouse(tracking) {
+				const previous = mouse;
 				mouse = tracking;
 				// Focus reports drive input-mode recovery in every screen: a host may have reset
 				// raw/VT/paste/keyboard modes while the window was in the background.
 				driver.setMouse(tracking, true);
-				if (tracking === "off") backend.clearHover();
+				if (tracking !== "any" || previous !== tracking) backend.clearHover();
 			},
 			scroll: by => backend.scroll(by),
 			openSearch: () => backend.openSearch(),

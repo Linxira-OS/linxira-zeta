@@ -8504,29 +8504,33 @@ export class InteractiveMode implements InteractiveModeContext {
 	versionUpdateInstall?: (version: string) => Promise<void>;
 
 	/**
-	 * The start screen's bottom-right version button: check the configured
-	 * channel, install a newer version through the existing auto-update worker
-	 * in this session, and show a visible status when up to date or failed.
+	 * The start screen's below-logo version line: install an offered update
+	 * directly, otherwise check the configured channel and install a newer
+	 * release through the existing auto-update worker in this session.
 	 */
 	async activateVersionButton(): Promise<void> {
 		if (this.#versionActionInFlight) return;
 		this.#versionActionInFlight = true;
 		const onStartScreen = untrack(() => this.#frame.startScreen.active());
-		this.#frame.startScreen.setStatus({ text: "Checking for updates…", tone: "accent" });
+		const offered = untrack(() => this.#frame.welcome.update());
+		let latest = offered?.phase === "available" ? offered.version : undefined;
 		try {
-			const latest = this.versionUpdateCheck
-				? await this.versionUpdateCheck()
-				: await checkForAvailableVersion(this.#version, this.settings);
-			if (!latest) {
-				this.#frame.welcome.update.set(null);
-				this.#frame.startScreen.setStatus({
-					text: `Already up to date (v${this.#version})`,
-					tone: "success",
-				});
-				if (!onStartScreen) this.showStatus(`Already up to date (v${this.#version})`);
-				return;
+			if (latest === undefined) {
+				this.#frame.startScreen.setStatus({ text: "Checking for updates…", tone: "accent" });
+				latest = this.versionUpdateCheck
+					? await this.versionUpdateCheck()
+					: await checkForAvailableVersion(this.#version, this.settings);
+				if (!latest) {
+					this.#frame.welcome.update.set(null);
+					this.#frame.startScreen.setStatus({
+						text: `Already up to date (v${this.#version})`,
+						tone: "success",
+					});
+					if (!onStartScreen) this.showStatus(`Already up to date (v${this.#version})`);
+					return;
+				}
+				this.#frame.welcome.offerUpdate(latest);
 			}
-			this.#frame.welcome.offerUpdate(latest);
 			this.#frame.startScreen.setStatus({ text: `Updating to v${latest}…`, tone: "accent" });
 			if (this.#versionInstallInFlight) return;
 			this.#versionInstallInFlight = true;

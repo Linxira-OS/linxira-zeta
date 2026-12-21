@@ -128,7 +128,7 @@ describe("footer symbols", () => {
 		expect(statsRow()).not.toContain(" cr");
 	});
 
-	test("places the compaction mark right after the context percentage", () => {
+	test("places the compaction mark after the context window", () => {
 		const theme = loadThemeSync("dark", { symbolPreset: "unicode" });
 		setCurrentTheme(theme);
 		const statsRow = (ctx: FooterMock["ctx"]): string =>
@@ -150,7 +150,10 @@ describe("footer symbols", () => {
 			});
 
 		expect(statsRow({ tokens: 50_000, contextWindow: 200_000, percent: 25, compactions: 2 })).toContain(
-			"25.0% ×2/200K",
+			"25.0%/200K ×2",
+		);
+		expect(statsRow({ tokens: 50_000, contextWindow: 200_000, percent: 25, compactions: 2 })).not.toContain(
+			"25.0% ×2",
 		);
 		const plain = statsRow({ tokens: 50_000, contextWindow: 200_000, percent: 25 });
 		expect(plain).toContain("25.0%/200K");

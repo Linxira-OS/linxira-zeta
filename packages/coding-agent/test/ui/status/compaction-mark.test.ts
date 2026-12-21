@@ -1,9 +1,8 @@
 /**
- * The active branch's compaction count beside context usage: `context_pct`
- * places ` ×N` right after the percentage (`25.0% ×2/1M`), the canonical
- * `context_total` segment keeps `1M ×2` only when no percentage segment is
- * configured, and the terminal gauge and native composer meter match that
- * placement.
+ * The active branch's compaction count rides the context window: `context_pct`
+ * formats `25.0%/1M ×2`, the canonical `context_total` keeps `1M ×2` when no
+ * percentage segment is configured, and the terminal gauge and native composer
+ * meter put the mark after the window label.
  */
 import { describe, expect, test } from "bun:test";
 import { createRoot, isUiNode, signal } from "@linxiraos/pi-tui";
@@ -34,23 +33,23 @@ describe("compactionMark", () => {
 });
 
 describe("formatContextUsage", () => {
-	test("puts the count right after the percentage and stays plain at zero", () => {
+	test("puts the count after the window and stays plain at zero", () => {
 		expect(formatContextUsage(25, 1_000_000, 250_000)).toBe("25.0%/1M");
 		expect(formatContextUsage(25, 1_000_000, 250_000, 0)).toBe("25.0%/1M");
-		expect(formatContextUsage(25, 1_000_000, 250_000, 2)).toBe("25.0% ×2/1M");
+		expect(formatContextUsage(25, 1_000_000, 250_000, 2)).toBe("25.0%/1M ×2");
 	});
 
 	test("handles an unknown percentage or window cleanly", () => {
 		expect(formatContextUsage(null, 1_000_000, 250_000)).toBe("?/1M");
-		expect(formatContextUsage(null, 1_000_000, 250_000, 2)).toBe("? ×2/1M");
+		expect(formatContextUsage(null, 1_000_000, 250_000, 2)).toBe("?/1M ×2");
 		expect(formatContextUsage(null, 0, 5_000)).toBe("5K/?");
 		expect(formatContextUsage(null, 0, 5_000, 2)).toBe("5K/? ×2");
 	});
 });
 
 describe("context_pct segment", () => {
-	test("puts the count after the percentage before the window", () => {
-		expect(segmentText("context_pct", statusFacts({ context: context({ compactions: 2 }) }))).toBe("25.0% ×2/1M");
+	test("puts the count after the context window", () => {
+		expect(segmentText("context_pct", statusFacts({ context: context({ compactions: 2 }) }))).toBe("25.0%/1M ×2");
 		expect(segmentText("context_pct", statusFacts({ context: context() }))).toBe("25.0%/1M");
 	});
 
@@ -81,7 +80,7 @@ describe("context_total segment", () => {
 			leftSegments: ["context_pct", "context_total"],
 			rightSegments: [],
 		};
-		expect(segmentText("context_pct", facts, settings)).toBe("25.0% ×2/1M");
+		expect(segmentText("context_pct", facts, settings)).toBe("25.0%/1M ×2");
 		expect(segmentText("context_total", facts, settings)).toBe("1M");
 	});
 });
@@ -103,10 +102,10 @@ describe("native composer meter", () => {
 		});
 	}
 
-	test("sends a dim ×N after the percentage label and names the count on hover", () => {
+	test("sends a dim ×N after the window total and names the count on hover", () => {
 		const props = meter(context({ compactions: 2 }));
-		expect(props.label).toEqual([{ t: "25%" }, { t: " ×2", s: "dim" }]);
-		expect(props.total).toBe("1M");
+		expect(props.label).toBe("25%");
+		expect(props.total).toEqual([{ t: "1M" }, { t: " ×2", s: "dim" }]);
 		expect(props.title).toBe("Context 25% used\n250K of 1M tokens\nCompacted 2 times");
 	});
 
@@ -150,16 +149,20 @@ describe("composer top gauge", () => {
 		});
 	}
 
-	test("prints the count after the percentage and keeps the row at its width", () => {
+	test("prints the count after the context window and keeps the row at its width", () => {
 		const text = row(context({ compactions: 2 }), 22);
-		expect(text).toContain("25% ×2");
-		expect(text).toContain("1M");
-		expect(text).not.toContain("1M ×2");
+		expect(text).toContain("1M ×2");
+		expect(text).toContain("25%");
+		expect(text).not.toContain("25% ×2");
+		expect(text.lastIndexOf("×2")).toBeGreaterThan(text.lastIndexOf("1M"));
 		expect(Bun.stringWidth(text)).toBeLessThanOrEqual(22);
 		const plain = row(context(), 22);
 		expect(plain).toContain("25%");
 		expect(plain).toContain("1M");
 		expect(plain).not.toContain("×");
+		const screenshot = row(context({ percent: 45, compactions: 189 }), 30);
+		expect(screenshot).toContain("1M ×189");
+		expect(screenshot).not.toContain("45% ×189");
 	});
 
 	test("puts the count on the window when the percentage is unknown", () => {

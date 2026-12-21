@@ -279,9 +279,8 @@ export class SelectorController {
 		const handle = this.ctx.shell.overlays.show(
 			sheet ? view : () => fullscreenMenuView(kind, view(), options.onKey, page),
 			{
-				// Fullscreen pickers own the pointer while open: clicks select rows
-				// even with `tui.mouse` off, and text selection stays native outside.
-				mouse: "drag",
+				// Pickers inherit the shell's tracking: hover and clicks when mouse
+				// capture is on; fullscreen keeps drag clicks when it is off.
 				focus: root => {
 					const screen = sheet ? root : layerContent(root);
 					menu.focus = options.onKey ? root : (options.focus?.(screen) ?? screen);
@@ -2494,7 +2493,7 @@ export class SelectorController {
 					undefined,
 					{ role: "zeta.resume", onClose: done },
 				),
-			{ focus: sessionSelectorFocus, mouse: "drag" },
+			{ focus: sessionSelectorFocus },
 		);
 	}
 
@@ -3163,7 +3162,6 @@ export class SelectorController {
 					() => fullscreenMenuView("agent-transcript", AgentTranscriptViewer({ model })),
 					{
 						focus: transcriptFocus,
-						mouse: "drag",
 						onClose: () => {
 							viewer = undefined;
 							model.dispose();

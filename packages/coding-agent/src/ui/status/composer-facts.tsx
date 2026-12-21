@@ -193,15 +193,9 @@ export function composerFacts(props: {
 		if (compactions) lines.push(`Compacted ${compactions === 1 ? "once" : `${compactions} times`}`);
 		// The compaction mark is a dim span: hosts set it smaller than the text it follows.
 		const mark = compactionMark(state.context);
-		const labelText = percent === null ? undefined : `${Math.round(percent)}%`;
-		const label: TspText | undefined =
-			labelText === undefined ? undefined : mark ? [{ t: labelText }, { t: mark, s: "dim" }] : labelText;
+		const label: TspText | undefined = percent === null ? undefined : `${Math.round(percent)}%`;
 		const total: TspText | undefined =
-			window <= 0
-				? undefined
-				: mark && percent === null
-					? [{ t: formatNumber(window) }, { t: mark, s: "dim" }]
-					: formatNumber(window);
+			window <= 0 ? undefined : mark ? [{ t: formatNumber(window) }, { t: mark, s: "dim" }] : formatNumber(window);
 		if (boundaries) lines.push(`Auto-compact at ${Math.round(boundaries.thresholdPercent)}%`);
 		if (state.speculation === "running") lines.push("Compaction summary in progress");
 		else if (state.speculation === "armed") lines.push("Compaction summary ready");

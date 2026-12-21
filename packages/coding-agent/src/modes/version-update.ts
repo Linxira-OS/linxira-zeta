@@ -1,5 +1,5 @@
 /**
- * Version/update check for the start screen's bottom-right version button.
+ * Version/update check for the start screen's version line.
  *
  * The install itself reuses the existing auto-update worker (`runAutoUpdate`),
  * exactly like the welcome card's offered update and background launches; this

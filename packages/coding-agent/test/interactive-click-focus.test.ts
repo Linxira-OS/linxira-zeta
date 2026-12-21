@@ -359,6 +359,7 @@ describe("inline click-to-focus geometry", () => {
 
 	it("picks an extension link by its hint tag with tui.mouse off; Esc cancels without picking", async () => {
 		cfgExtensionAssistantTextRenderers.set(mode.settings, true);
+		cfgTuiMouse.set(mode.settings, false);
 		const { activated, firstActivation } = installDemoLinkExtension();
 		await mode.init({ suppressWelcomeIntro: true });
 		void mode.getUserInput();
@@ -418,6 +419,7 @@ describe("inline click-to-focus geometry", () => {
 
 	it("reports links as unavailable with the hint key unbound until tui.mouse turns on", async () => {
 		cfgExtensionAssistantTextRenderers.set(mode.settings, true);
+		cfgTuiMouse.set(mode.settings, false);
 		installDemoLinkExtension();
 		await mode.init({ suppressWelcomeIntro: true });
 		void mode.getUserInput();
@@ -583,6 +585,7 @@ describe("inline click-to-focus geometry", () => {
 
 	it("browses to a link scrolled off the screen, picks it by tag, and redraws its reply", async () => {
 		cfgExtensionAssistantTextRenderers.set(mode.settings, true);
+		cfgTuiMouse.set(mode.settings, false);
 		const { activated, extension } = installDemoLinkExtension();
 		// Opening the early link expands its reply; the handler asks omp to redraw it.
 		let expanded = false;

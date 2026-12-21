@@ -1323,13 +1323,13 @@ export const SETTINGS_SCHEMA = {
 	},
 	"tui.mouse": {
 		type: "boolean",
-		default: false,
+		default: true,
 		ui: {
 			tab: "appearance",
 			group: "Display",
 			label: "Mouse Click-to-Focus",
 			description:
-				"Capture mouse clicks in the main session so live subagent cards and HUD rows focus on click, with a hover highlight on the target. Native text selection becomes Shift+drag and wheel scroll becomes Shift+wheel while on",
+				"Capture mouse clicks in the main session so live subagent cards, HUD rows and controls focus on click, with hover highlights on the target (on by default). Clicks on extension-owned links reach their extension (the link-hint key picks them without the mouse). Native text selection becomes Shift+drag while on, and mouse capture stops native wheel scrolling in inline mode — scroll with the terminal's keyboard scrollback keys or turn this off",
 		},
 	},
 	"tui.tight": {

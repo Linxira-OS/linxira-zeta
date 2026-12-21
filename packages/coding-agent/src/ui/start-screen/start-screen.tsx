@@ -1,14 +1,15 @@
 /** @jsxImportSource @linxiraos/pi-tui */
 /**
- * The OpenCode-style start screen (`zeta.start.screen`): centered logo and
- * composer card (with its model/mode row), shortcut hints, transient status,
- * and the bottom row pairing the clickable working directory with the
- * clickable version/update button.
+ * The OpenCode-style start screen (`zeta.start.screen`): centered logo, the
+ * version/update line beneath it, composer card (with its model/mode row),
+ * shortcut hints, transient status, and the bottom row holding the clickable
+ * working directory. With an offered update, clicking the version line installs
+ * the new version; otherwise it checks for one.
  *
  * The terminal look (`../styles/start-screen`) paints the centered layout
  * around the live composer node; Tern gets the same content as native nodes.
  */
-import { type Accessor, type JSXNode, nativeRendering, type UiNode } from "@linxiraos/pi-tui";
+import { type Accessor, type JSXNode, nativeRendering, tuiText, type UiNode } from "@linxiraos/pi-tui";
 import type { TspSpan } from "@linxiraos/pi-wire";
 import { formatKeyHint } from "../keys/hints";
 import "../styles/start-screen";
@@ -52,16 +53,17 @@ function hintSpans(hints: readonly StartScreenHint[]): TspSpan[] {
 }
 
 function versionSpans(look: StartScreenLook): TspSpan[] {
-	const spans: TspSpan[] = [{ t: `v${look.version}`, s: "dim mono" }];
+	const spans: TspSpan[] = [{ t: `v${look.version}`, s: look.update ? "accent mono" : "dim mono" }];
 	const update = look.update;
 	if (!update) return spans;
 	const tone = updateTone(update);
 	spans.push({ t: ` → v${update.version}`, s: `${tone} mono` });
-	if (update.phase === "available") spans.push({ t: " update available", s: "muted" });
+	if (update.phase === "available")
+		spans.push({ t: ` ${tuiText("welcomeUpdateAvailable", "update available")}`, s: "muted" });
 	else if (update.phase === "ready") spans.push({ t: " next launch", s: tone });
 	else if (update.phase === "failed") spans.push({ t: " update failed", s: tone });
 	else if (update.fraction !== undefined)
-		spans.push({ t: ` ${Math.floor(update.fraction * 100)}%`, s: `${tone} mono` });
+		spans.push({ t: ` ${Math.floor(Math.min(1, Math.max(0, update.fraction)) * 100)}%`, s: `${tone} mono` });
 	else spans.push({ t: " updating…", s: "muted" });
 	return spans;
 }
@@ -81,6 +83,20 @@ export function StartScreen(props: StartScreenProps): JSXNode {
 					/>
 				</col>
 			</row>,
+			<row key="version-row" role="zeta.start.version-row" justify="center" align="center">
+				<text
+					key="version"
+					role="zeta.start.version"
+					spans={versionSpans(look)}
+					wrap="none"
+					actions={{ click: START_VERSION_ACTION }}
+					title={
+						look.update?.phase === "available"
+							? `Install v${look.update.version}`
+							: `Check for updates · v${look.version}`
+					}
+				/>
+			</row>,
 			<col key="card" role="zeta.start.card" align="center">
 				{props.composer}
 				<text key="meta" role="zeta.start.meta" spans={metaSpans(look)} wrap="none" />
@@ -95,7 +111,7 @@ export function StartScreen(props: StartScreenProps): JSXNode {
 				/>
 			) : null,
 			<spacer key="grow" grow={1} />,
-			<row key="footer" role="zeta.start.footer" justify="between" align="center">
+			<row key="footer" role="zeta.start.footer" justify="start" align="center">
 				<text
 					key="path"
 					role="zeta.start.path"
@@ -106,14 +122,6 @@ export function StartScreen(props: StartScreenProps): JSXNode {
 					wrap="none"
 					actions={{ click: START_PATH_ACTION }}
 					title={look.cwd}
-				/>
-				<text
-					key="version"
-					role="zeta.start.version"
-					spans={versionSpans(look)}
-					wrap="none"
-					actions={{ click: START_VERSION_ACTION }}
-					title={`Check for updates · v${look.version}`}
 				/>
 			</row>,
 		];

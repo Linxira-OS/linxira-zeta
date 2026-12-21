@@ -6,6 +6,7 @@ import type { ModelHubRegistry, ModelHubSource } from "../../../../src/modes/vie
 import { ModelHub } from "../../../../src/ui/overlays/pickers/model-hub";
 import { ModelHubState } from "../../../../src/ui/overlays/pickers/model-hub-state";
 import { type Driver, keyFromRaw, pickerSuite } from "./harness";
+import { mountLayer } from "../../../helpers/layer-terminal";
 
 const mk = (id: string, provider: string, reasoning = false, input: ("text" | "image")[] = ["text"]): Model =>
 	buildModel({
@@ -100,6 +101,55 @@ pickerSuite({
 			},
 		};
 	},
+});
+
+describe("model hub pointer tabs", () => {
+	test("hover highlights role and kind tabs and a click switches them", () => {
+		let hub: ModelHubState | undefined;
+		const term = mountLayer(
+			() => (
+				<ModelHub
+					source={source}
+					registry={registry}
+					scopedModels={models.map(model => ({ model }))}
+					callbacks={{ onAssign: () => true, onUnassign: () => {}, onCancel: () => {} }}
+					options={{ currentSelector: "anthropic/claude-sonnet-4-5" }}
+					terminalRows={() => 30}
+					onState={state => {
+						hub = state;
+					}}
+				/>
+			),
+			{ columns: 120, rows: 30 },
+		);
+		try {
+			term.render(120);
+			expect(hub).toBeDefined();
+			hub!.clickSidebarEntry("roles");
+			const roles = term.lines(120);
+			const roleRow = roles.findIndex(line => line.includes("Roles:"));
+			expect(roleRow).toBeGreaterThanOrEqual(0);
+			const chatCol = roles[roleRow]!.indexOf("chat");
+			expect(chatCol).toBeGreaterThanOrEqual(0);
+			term.handleInput(`\x1b[<35;${chatCol + 1};${roleRow + 1}M`);
+			expect(hub!.tabHover).toBe(1);
+			term.handleInput(`\x1b[<0;${chatCol + 1};${roleRow + 1}M`);
+			expect(hub!.roleTab).toBe("chat");
+
+			hub!.clickSidebarEntry("all");
+			const models = term.lines(120);
+			const kindRow = models.findIndex(line => line.includes("Kind:"));
+			expect(kindRow).toBeGreaterThanOrEqual(0);
+			const chatKindCol = models[kindRow]!.indexOf("chat");
+			expect(chatKindCol).toBeGreaterThanOrEqual(0);
+			term.handleInput(`\x1b[<35;${chatKindCol + 1};${kindRow + 1}M`);
+			expect(hub!.tabHover).toBe(1);
+			term.handleInput(`\x1b[<0;${chatKindCol + 1};${kindRow + 1}M`);
+			expect(hub!.modelKindTab).toBe("chat");
+		} finally {
+			term.dispose();
+		}
+	});
 });
 
 describe("model hub flows the corpus does not record", () => {

@@ -25,9 +25,11 @@ background run.
    render the same centered first-screen skeleton: centered logo, centered
    composer card with model/mode metadata, clearly listed common shortcut hints,
    bottom-left clickable working-directory path (repository name + path when
-   available), and bottom-right clickable version. Clicking the version checks
-   for an update and, when available, runs the existing update installer in the
-   current session with visible status.
+   available), and a centered clickable version/update line below the logo
+   (revised 2026-12-21 from the former bottom-right placement). Clicking the
+   version installs an offered update directly, or otherwise checks for an
+   update and runs the existing update installer in the current session with
+   visible status.
 2. **Workspace path UX and Temp default.** Home-directory launches keep the OS
    Temp directory as the initial workspace and show it on the first screen
    without redirecting to a project root. Clicking the path opens a centered

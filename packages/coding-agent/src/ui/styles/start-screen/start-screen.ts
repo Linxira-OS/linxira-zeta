@@ -74,21 +74,35 @@ function statusLine(theme: PaintContext["theme"], status: StartScreenStatus): st
 	return theme.style(tone, text);
 }
 
-function versionLabel(theme: PaintContext["theme"], version: string, update: StartScreenLook["update"]): string {
-	const base = theme.style("dim mono", `v${version}`);
-	if (!update) return base;
+function versionLine(theme: PaintContext["theme"], look: StartScreenLook, width: number): string {
+	const current = theme.style(look.update ? "accent mono" : "dim mono", `v${look.version}`);
+	const update = look.update;
+	if (!update) return truncate(current, width, "…");
 	const head = theme.style(updateTone(update), `→ v${update.version}`);
+	const forms: string[] = [];
 	if (update.phase === "available") {
-		return `${base} ${head} ${theme.style("muted", tuiText("welcomeUpdateAvailable", "update available"))}`;
+		forms.push(
+			`${current} ${head} ${theme.style("muted", tuiText("welcomeUpdateAvailable", "update available"))}`,
+			`${current} ${head}`,
+		);
+	} else if (update.phase === "ready") {
+		forms.push(
+			`${current} ${head} ${theme.style("success", `${theme.symbols.symbol("status.success")} next launch`)}`,
+		);
+		forms.push(`${current} ${head}`);
+	} else if (update.phase === "failed") {
+		forms.push(
+			`${current} ${head} ${theme.style("warning", `${theme.symbols.symbol("status.warning")} update failed`)}`,
+		);
+		forms.push(`${current} ${head}`);
+	} else if (update.fraction !== undefined) {
+		const fraction = Math.min(1, Math.max(0, update.fraction));
+		forms.push(`${current} ${head} ${theme.style("accent", updatePercent(fraction))}`);
+		forms.push(`${current} ${head}`);
+	} else {
+		forms.push(`${current} ${head} ${theme.style("muted", "updating…")}`, `${current} ${head}`);
 	}
-	if (update.phase === "ready") {
-		return `${base} ${head} ${theme.style("success", `${theme.symbols.symbol("status.success")} next launch`)}`;
-	}
-	if (update.phase === "failed") {
-		return `${base} ${head} ${theme.style("warning", `${theme.symbols.symbol("status.warning")} update failed`)}`;
-	}
-	if (update.fraction === undefined) return `${base} ${head} ${theme.style("muted", "updating…")}`;
-	return `${base} ${head} ${theme.style("accent", updatePercent(update.fraction))}`;
+	return forms.find(form => visibleWidth(form) <= width) ?? truncate(`${current} ${head}`, width, "…");
 }
 
 interface FooterBlock {
@@ -100,25 +114,15 @@ function buildFooter(node: UiNode, cx: PaintContext, look: StartScreenLook): Foo
 	const { theme, width } = cx;
 	if (width < 4) return undefined;
 	const hovered = cx.hovered(node)?.act;
-	const right = truncate(versionLabel(theme, look.version, look.update), width, "…");
-	const rightWidth = visibleWidth(right);
-	const leftRoom = Math.max(0, width - rightWidth - 2);
 	const leftStyled = `${theme.style("accent", look.repoName)}${theme.style("dim", `  ${look.cwd}`)}`;
-	const left = leftRoom > 0 ? truncate(leftStyled, leftRoom, "…") : "";
+	const left = truncate(leftStyled, width, "…");
 	const leftWidth = visibleWidth(left);
-	const gap = Math.max(0, width - leftWidth - rightWidth);
 	const leftPainted = leftWidth > 0 && hovered === START_PATH_ACTION ? theme.bgFill("selectedBg", left) : left;
-	const rightPainted = hovered === START_VERSION_ACTION ? theme.bgFill("selectedBg", right) : right;
-	const line = `${leftPainted}${spaces(gap)}${rightPainted}`;
 	const hits: Hit[] = [];
 	if (leftWidth > 0) {
 		hits.push({ row: 0, col: 0, width: leftWidth, height: 1, node, act: START_PATH_ACTION });
 	}
-	const rightCol = width - rightWidth;
-	if (rightWidth > 0) {
-		hits.push({ row: 0, col: rightCol, width: rightWidth, height: 1, node, act: START_VERSION_ACTION });
-	}
-	return { line, hits };
+	return { line: leftPainted, hits };
 }
 
 function frameCard(theme: PaintContext["theme"], rows: readonly string[], width: number, inner: number): string[] {
@@ -143,7 +147,12 @@ function paintStartScreen(node: UiNode, cx: PaintContext): Block {
 	const left = Math.max(0, Math.floor((width - cardWidth) / 2));
 
 	const logo = logoRows(look, cx, width);
-	const logoSection = logo.length > 0 ? [...logo, ""] : [];
+	const versionText = versionLine(theme, look, width);
+	const versionWidth = visibleWidth(versionText);
+	const versionIndent = Math.max(0, Math.floor((width - versionWidth) / 2));
+	const versionHovered = cx.hovered(node)?.act === START_VERSION_ACTION;
+	const versionPainted = versionHovered ? theme.bgFill("selectedBg", versionText) : versionText;
+	const versionRow = spaces(versionIndent) + versionPainted;
 
 	const meta = metaLine(theme, look);
 	const framed = look.framed && cardWidth >= 12 && composer !== undefined;
@@ -178,11 +187,13 @@ function paintStartScreen(node: UiNode, cx: PaintContext): Block {
 
 	const footer = buildFooter(node, cx, look);
 	const available = Math.max(0, viewport - (footer ? 1 : 0));
-	let includeLogo = logoSection.length > 0;
+	let includeLogo = logo.length > 0;
+	let includeVersion = true;
 	let includeHints = hintsRows.length > 0;
 	let includeStatus = statusRows.length > 0;
 	const assemble = (): string[] => [
-		...(includeLogo ? logoSection : []),
+		...(includeLogo ? logo : []),
+		...(includeVersion ? [versionRow, ""] : []),
 		...cardRows,
 		...(includeHints ? hintsRows : []),
 		...(includeStatus ? statusRows : []),
@@ -200,7 +211,11 @@ function paintStartScreen(node: UiNode, cx: PaintContext): Block {
 		includeStatus = false;
 		body = assemble();
 	}
-	let cardTop = includeLogo ? logoSection.length : 0;
+	if (body.length > available) {
+		includeVersion = false;
+		body = assemble();
+	}
+	let cardTop = (includeLogo ? logo.length : 0) + (includeVersion ? 2 : 0);
 	if (body.length > available) {
 		body = body.slice(0, available);
 		cardTop = 0;
@@ -230,6 +245,19 @@ function paintStartScreen(node: UiNode, cx: PaintContext): Block {
 	for (const hit of composerBlock.hits ?? []) {
 		const row = contentTop + hit.row;
 		if (row >= 0 && row < rows.length) hits.push({ ...hit, row, col: contentOffsetCol + hit.col });
+	}
+	if (includeVersion) {
+		const row = topPad + (includeLogo ? logo.length : 0);
+		if (row >= 0 && row < rows.length && versionWidth > 0) {
+			hits.push({
+				row,
+				col: versionIndent,
+				width: versionWidth,
+				height: 1,
+				node,
+				act: START_VERSION_ACTION,
+			});
+		}
 	}
 	if (footer && finalFooterTop >= 0) {
 		for (const hit of footer.hits) {

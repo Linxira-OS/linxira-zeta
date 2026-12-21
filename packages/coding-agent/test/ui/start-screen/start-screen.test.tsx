@@ -18,7 +18,7 @@ describe("OpenCode-style start screen", () => {
 		resetSettingsForTest();
 	});
 
-	test("draws a centered composer card, workspace path and clickable version", async () => {
+	test("draws a centered composer card, workspace path and version below the logo", async () => {
 		initTheme();
 		root = fs.mkdtempSync(path.join(os.tmpdir(), "zeta-start-screen-"));
 		const cwd = path.join(root, "Temp");
@@ -47,12 +47,15 @@ describe("OpenCode-style start screen", () => {
 
 		const footer = rows.findIndex(row => row.includes(cwd));
 		expect(footer).toBe(rows.length - 1);
-		expect(rows[footer]!.trimEnd().endsWith("v2.3.4")).toBe(true);
+		expect(rows[footer]!.trimEnd().endsWith("v2.3.4")).toBe(false);
+		const version = rows.findIndex(row => row.includes("v2.3.4"));
 		const composer = rows.findIndex(row => row.includes("Ask anything…"));
 		const logo = rows.findIndex(row => row.includes("██"));
 		expect(logo).toBeGreaterThanOrEqual(0);
-		expect(composer).toBeGreaterThan(logo);
+		expect(version).toBeGreaterThan(logo);
+		expect(composer).toBeGreaterThan(version);
 		expect(composer).toBeLessThan(footer);
+		expect(rows.filter(row => row.includes("v2.3.4")).length).toBe(1);
 		expect(rows[composer]!.search(/\S/)).toBeGreaterThan(0);
 		expect(rows[composer]!.trimEnd().length).toBeLessThan(100);
 	});
@@ -86,8 +89,9 @@ describe("OpenCode-style start screen", () => {
 		await term.waitFor(() => openWorkdir.mock.calls.length > 0);
 		expect(openWorkdir).toHaveBeenCalledTimes(1);
 
-		const versionCol = rows[footer]!.indexOf("v2.3.4") + 2;
-		term.mouse({ x: versionCol, y: footer });
+		const versionRow = rows.findIndex(row => row.includes("v2.3.4"));
+		const versionCol = rows[versionRow]!.indexOf("v2.3.4") + 2;
+		term.mouse({ x: versionCol, y: versionRow });
 		await term.waitFor(() => activateVersion.mock.calls.length > 0);
 		expect(activateVersion).toHaveBeenCalledTimes(1);
 	});

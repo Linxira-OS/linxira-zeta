@@ -12,6 +12,7 @@
  * reactive state; they are pure functions of what they read.
  */
 import type { HistoryRowMark } from "../driver/contract";
+import type { TspCommonProps } from "@linxiraos/pi-wire";
 import type { CellSize } from "../driver/images/fit";
 import type { ImageRequest, ImageRows, ImageSource } from "../driver/images/store";
 import type { UiKind, UiNode } from "../node";
@@ -34,8 +35,10 @@ export interface Hit {
 	readonly node: UiNode;
 	/** The list item / tab / row key under the pointer, when the node has items. */
 	readonly item?: string;
-	/** The action a click runs (buttons). */
+	/** The action a click runs (buttons, clickable nodes). */
 	readonly act?: string;
+	/** Optional action value (scope/tab/row ids) forwarded with the action event. */
+	readonly value?: string;
 }
 
 /** What a painter returns: rows (none wider than the width it got), plus cursor and hit regions. */
@@ -97,6 +100,7 @@ function sameBlock(a: Block, b: Block): boolean {
 				(x.node !== y.node ||
 					x.item !== y.item ||
 					x.act !== y.act ||
+					x.value !== y.value ||
 					x.row !== y.row ||
 					x.col !== y.col ||
 					x.width !== y.width ||
@@ -221,6 +225,7 @@ export interface PointerHover {
 	readonly node: UiNode;
 	readonly item?: string;
 	readonly act?: string;
+	readonly value?: string;
 }
 
 /** Milliseconds per spinner frame when the host sets no cadence. */
@@ -296,7 +301,25 @@ export function paintNode(env: PaintEnvironment, node: UiNode, width: number, he
 					if (node.props().hidden === true) return EMPTY_BLOCK;
 					const painter = painterFor(node);
 					if (!painter) throw new Error(`pi-tui: no terminal painter for <${node.kind}>`);
-					return painter(node, cx);
+					const block = painter(node, cx);
+					const props = node.props() as TspCommonProps;
+					const clickAct = props.actions?.click;
+					if (!clickAct || block.rows.length === 0) return block;
+					if (block.hits?.some(hit => hit.node === node && hit.act === clickAct)) return block;
+					return {
+						...block,
+						hits: [
+							{
+								row: 0,
+								col: 0,
+								width: cx.width,
+								height: block.rows.length,
+								node,
+								act: clickAct,
+							},
+							...(block.hits ?? []),
+						],
+					};
 				},
 				{ equals: sameBlock },
 			),

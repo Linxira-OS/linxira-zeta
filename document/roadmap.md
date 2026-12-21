@@ -160,12 +160,14 @@ catalog wait. Current-build TSP behavior on the reported workspace is pending.
 | Terminal PTY paths → editor | `term-links.ts` currently opens an external app or a block. Target the active embedded IDE, with one-based line/column when available and an explicit external-open action. |
 | zetaide terminal pane | OSC 8 local targets carry line/column. Ordinary text paths still need that parsing. |
 | zetaide editor navigation | `open_path_in_editor_at` and `OpenFileAt` are available. Ctrl+D jumps to a source TODO. |
-| zetacode native TUI mouse | `tui.mouse` defaults to false. Test specific controls and preserve terminal selection and scroll. The older WinPTY result applies to the standalone IDE's menu and file row. |
+| zetacode native TUI mouse | `tui.mouse` defaults to true (2026-12-21 owner decision). Hover/click backgrounds align with Tern across tabs, buttons, lists, menus, pickers, status segments, and the start-screen path/version line; native text selection uses Shift+drag and native wheel scrolling requires turning mouse capture off. |
 | TSP slash menu click | The TSP peer fixture covers single-click completion, Enter, close and focus return; current packaged host and real IME input still need a run. |
 
-Do **not** fix “TUI mouse unresponsive” by defaulting `tui.mouse` to true: that
-would break native text selection and wheel behavior. Target the actual surface
-and add a hit-test/click route only where requested.
+**2026-12-21 owner decision:** `tui.mouse` defaults to true so controls,
+tabs, and the start-screen path/version line respond to clicks and hover
+highlights. Keep the explicit `tui.mouse: false` escape hatch for native
+selection and wheel behavior, and preserve Shift+drag / keyboard scrollback
+while capture is on.
 
 ### Upstream OMP manual-intake verification (2026-12-07)
 
@@ -1433,7 +1435,7 @@ be folded into this patch (`document/upstream-manual-implementations.md`).
   - **全屏 transcript 体系**:范围 = pi 0.84.0→1.0.0 的 `tuiMode` 全屏模式、transcript 搜索(Ctrl+Shift+F)、
     jump-to-latest、选区自动复制、可拖拽滚动条、`fullscreenWheelScrollLines`。量级 **L(8–20 agent-日)**。
     单列理由:我们当前是「主屏 native 流 + overlay 借 alt-screen」,并刻意保留终端原生选区
-    (`tui.mouse` 默认 false),这不是接线而是新状态机。**开工前先定**:①是否接受 in-app 选区(与终端原生
+    (`tui.mouse` 默认 true 后需 Shift+拖拽或关闭 capture),这不是接线而是新状态机。**开工前先定**:①是否接受 in-app 选区(与终端原生
     选区/复制行为互斥);②alt-screen 生命周期与 native 图像预算/`scroll-view` 的接线边界;③`tuiMode`
     默认值(pi 1.0 起默认 fullscreen,我们是否跟随)。
   - **codemode 引擎**:范围 = pi `packages/codemode`(33 文件,QuickJS 沙箱,外部依赖仅 `quickjs-wasi`,

@@ -146,6 +146,7 @@ Terminal + Linux suite, not the protocol alone.
 | R-14 | 2026-12-19 | 19.8.3/19.8.4 待迁队列复核 | v19.8.3–v19.8.4 | 定位 compaction excludeFromContext/pythonExecution、errorId 丢失、server_error、abort reason、JSON discardable sink、local proxy timeout、Antigravity replay limit；#23347/#23376 需拆分；edit literal 命令与 OMP edit 格式不匹配 | `[~]` |
 | R-15 | 2026-12-19 | 19.8.0–19.8.2 待迁队列复核 | v19.8.0–v19.8.2 | 19.8.0 Codex pong 已存在/补测、edit headers 语法不适用、large rewrite diff 无界与 completion chain 真实缺口；19.8.1 九项均定位缺口；19.8.2 text-tool-call outbound defuse/工具开关缺失 | `[~]` |
 | R-16 | 2026-12-19 | 19.8.3/19.8.4 安全/工具项复核 | v19.8.3–v19.8.4 | 定位 5 个真实缺口（__zeta_fn 页面数据信任、MCP OAuth scheme、browser relay 注册、Windows smart quotes、auth broker token race）；其余等效/不适用/展示 lane；拆 Slice A/B | `[~]` |
+| R-17 | 2026-12-21 | Owner 查看 OMP 当前更新到多少 | v19.8.5–v19.8.6 release notes；基线仍为 v19.3.0（ADR-0108/0115） | GitHub 最新 published release 为 `v19.8.6`（2026-12-20T03:48:12Z），标签列表含 `v19.8.5`；19.8.5/19.8.6 尚未逐项完成只读 intake 分类与 B/C 表登记 | `[~]` |
 
 ### B. 关键修复与兼容项统一表（19.4–19.8.4）
 

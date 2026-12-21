@@ -1,7 +1,7 @@
 /**
  * The OpenCode-style start screen shown for an empty/new session: centered
- * logo and composer card, shortcut hints, and the clickable bottom-left
- * working directory and bottom-right version/update button.
+ * logo and composer card, shortcut hints, the clickable bottom-left working
+ * directory, and a centered version/update line below the logo.
  *
  * The model owns the displayed workspace, transient status line and action
  * wiring; the component/terminal look owns the layout.
@@ -75,9 +75,9 @@ export class StartScreenModel {
 	readonly status = signal<StartScreenStatus | null>(null);
 	/** Whether the first screen currently owns the dock (reactive). */
 	readonly active: Accessor<boolean>;
-	/** Clicking the bottom-left working directory. */
+	/** Clicking the working directory at the bottom-left. */
 	onOpenWorkdir: (() => void) | undefined;
-	/** Clicking the bottom-right version/update button. */
+	/** Clicking the version/update line below the logo. */
 	onActivateVersion: (() => void) | undefined;
 
 	constructor(active: Accessor<boolean>) {

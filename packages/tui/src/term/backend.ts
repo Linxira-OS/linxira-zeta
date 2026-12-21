@@ -37,6 +37,7 @@ import { dropCutImages, holdsImage } from "../driver/images/anchor";
 import { DEFAULT_CELL } from "../driver/images/fit";
 import { KITTY_PLACEHOLDER } from "../driver/images/kitty";
 import { clipViewportImages, maskOverlayImages } from "../driver/images/viewport";
+import type { TspCommonProps } from "@linxiraos/pi-wire";
 import { bubbleEvent, bubbleKey, bubblePaste, keypathOf, pathTo } from "../dispatch";
 import type { KeyEvent } from "../events";
 import type { ScrollRequest, UiNode } from "../node";
@@ -1831,13 +1832,33 @@ export class TermBackend {
 			}
 			if (mouse.action === "press" && mouse.button === "left" && hit.act) {
 				pointer?.reset();
-				bubbleEvent(path, { type: "action", key: keypathOf(path), act: hit.act, mods: mouse.mods });
+				bubbleEvent(path, {
+					type: "action",
+					key: keypathOf(path),
+					act: hit.act,
+					...(hit.value === undefined ? {} : { value: hit.value }),
+					mods: mouse.mods,
+				});
 				return;
 			}
 			if (mouse.action === "press" && mouse.button === "left" && hit.item !== undefined) {
 				pointer?.reset();
 				bubbleEvent(path, { type: "select", key: keypathOf(path), item: hit.item });
 				return;
+			}
+			if (mouse.action === "press" && mouse.button === "left") {
+				const props = hit.node.props() as TspCommonProps;
+				const clickAct = props.actions?.click;
+				if (clickAct) {
+					pointer?.reset();
+					bubbleEvent(path, {
+						type: "action",
+						key: keypathOf(path),
+						act: clickAct,
+						mods: mouse.mods,
+					});
+					return;
+				}
 			}
 		}
 		if (pointer && !cover) {
@@ -1853,15 +1874,24 @@ export class TermBackend {
 			const row = viewportRow - top - hit.row;
 			const col = column - left - hit.col;
 			if (row < 0 || col < 0 || row >= hit.height || col >= hit.width) continue;
+			const props = hit.node.props() as TspCommonProps;
+			const act = hit.act ?? props.actions?.click;
 			next = {
 				node: hit.node,
 				...(hit.item === undefined ? {} : { item: hit.item }),
-				...(hit.act === undefined ? {} : { act: hit.act }),
+				...(act === undefined ? {} : { act }),
+				...(hit.value === undefined ? {} : { value: hit.value }),
 			};
 			break;
 		}
 		const current = this.#hover.peek();
-		if (current?.node === next?.node && current?.item === next?.item && current?.act === next?.act) return;
+		if (
+			current?.node === next?.node &&
+			current?.item === next?.item &&
+			current?.act === next?.act &&
+			current?.value === next?.value
+		)
+			return;
 		this.#hover.set(next);
 	}
 

@@ -36,7 +36,7 @@ import {
 	hubGeometry,
 	hubSidebarRows,
 } from "./hub-frame";
-import { modelBrowserRows, segmentTrack, themeThinkingGlyph } from "./model-browser";
+import { modelBrowserRows, segmentTrack, segmentTrackRanges, themeThinkingGlyph } from "./model-browser";
 
 /** What the hub's picker carries in `term`. */
 export type ModelHubTerm = {
@@ -157,6 +157,7 @@ function rolesView(theme: Theme, hub: ModelHubState, width: number, rows: number
 		theme,
 		ROLE_TABS.map(tab => (tab === "kind" ? "kinds" : tab)),
 		Math.max(0, ROLE_TABS.indexOf(hub.roleTab)),
+		hub.tabHover ?? undefined,
 	);
 	const lines = [
 		cut(
@@ -307,7 +308,12 @@ function bodyRows(theme: Theme, hub: ModelHubState, width: number, rows: number)
 	if (hub.rolesView()) lines.push(...rolesView(theme, hub, width, rows - 1));
 	else if (hub.lockedView()) lines.push(...lockedView(theme, hub, entry, width, rows - 1));
 	else {
-		const kinds = segmentTrack(theme, MODEL_KIND_TABS, Math.max(0, MODEL_KIND_TABS.indexOf(hub.modelKindTab)));
+		const kinds = segmentTrack(
+			theme,
+			MODEL_KIND_TABS,
+			Math.max(0, MODEL_KIND_TABS.indexOf(hub.modelKindTab)),
+			hub.tabHover ?? undefined,
+		);
 		lines.push(
 			truncate(
 				` ${theme.style("dim", "Kind:")} ${kinds}  ${theme.style("dim", keyLabels(theme, ["alt+left", "alt+right"]))}`,
@@ -485,11 +491,41 @@ defineRoleWidget("picker", "zeta.model-hub", {
 	mouse(node, mouse, at, _cx, hit) {
 		const hub = hubOf(node);
 		const strip = hub.strip;
-		hub.routeMouse({ row: at.row, col: at.col, button: mouse.button, action: mouse.action }, hit.width, col => {
-			if (!strip || strip.kind === "name") return undefined;
-			const { ranges } = stripRow(currentTheme(), hub, strip, hit.width - 4);
-			return ranges.find(range => col >= range.start && col < range.end)?.index;
-		});
+		const theme = currentTheme();
+		const { sidebar } = hubGeometry(hit.width, hub.entries);
+		const bodyStart = sidebar + 5;
+		const tabRow = 2;
+		const roles = hub.rolesView();
+		const browser = !roles && hub.isBrowserView(hub.activeEntry()) && !hub.lockedView();
+		const tabLabels = roles
+			? ROLE_TABS.map(tab => (tab === "kind" ? "kinds" : tab))
+			: browser
+				? MODEL_KIND_TABS
+				: undefined;
+		const tabActive = roles
+			? Math.max(0, ROLE_TABS.indexOf(hub.roleTab))
+			: browser
+				? Math.max(0, MODEL_KIND_TABS.indexOf(hub.modelKindTab))
+				: -1;
+		const tabPrefix = roles ? " Roles: " : " Kind: ";
+		const ranges =
+			tabLabels && tabActive >= 0 ? segmentTrackRanges(theme, tabLabels, tabActive, visibleWidth(tabPrefix)) : [];
+		const tabAt = (row: number, col: number): number | undefined => {
+			if (row !== tabRow) return undefined;
+			const bodyCol = col - bodyStart;
+			const index = ranges.findIndex(range => bodyCol >= range.start && bodyCol < range.end);
+			return index >= 0 ? index : undefined;
+		};
+		hub.routeMouse(
+			{ row: at.row, col: at.col, button: mouse.button, action: mouse.action },
+			hit.width,
+			col => {
+				if (!strip || strip.kind === "name") return undefined;
+				const chips = stripRow(theme, hub, strip, hit.width - 4);
+				return chips.ranges.find(range => col >= range.start && col < range.end)?.index;
+			},
+			tabAt,
+		);
 		return true;
 	},
 });

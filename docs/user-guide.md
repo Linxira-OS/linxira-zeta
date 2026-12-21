@@ -119,9 +119,10 @@ environment, or log in through that instance's web UI.
 ## Start screen and working directory
 
 Both standalone ZETA and connected zeta code open on a centered start screen:
-the logo sits above a centered composer with the active model/mode row, common
-shortcut hints appear next to it, the current project/path is clickable at the
-bottom-left, and the version is clickable at the bottom-right.
+the logo sits above a centered version/update line and composer with the
+active model/mode row, common shortcut hints appear next to it, and the current
+project/path is clickable at the bottom-left. Mouse tracking is on by default
+so the path, version line and controls respond to clicks and hover highlights.
 
 - Launching from the user profile directory (`C:\Users\<user>` on Windows,
   `$HOME` on Linux) keeps the default working directory at the OS Temp directory

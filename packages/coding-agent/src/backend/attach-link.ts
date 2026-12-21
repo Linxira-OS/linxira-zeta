@@ -484,7 +484,7 @@ export class BackendAttachLink {
 	#installTabKeys(): void {
 		const intercept = this.#ctx.interceptInput;
 		if (typeof intercept !== "function") return;
-		this.#tabKeysDispose = intercept(event => {
+		this.#tabKeysDispose = intercept.call(this.#ctx, event => {
 			if (event.type !== "key" || event.key.kind === "release") return false;
 			if (!this.tabs.active) return false;
 			const id = event.key.id;

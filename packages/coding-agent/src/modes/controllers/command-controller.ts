@@ -1193,7 +1193,6 @@ export class CommandController {
 		}));
 		const overlay = this.ctx.shell.overlays.show(() => page, {
 			focus: root => root.children()[0] ?? root,
-			mouse: "drag",
 			onClose: () => {
 				if (this.#report?.sheet !== holder.overlay) return;
 				this.#report = undefined;

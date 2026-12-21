@@ -36,6 +36,7 @@ import { padTo, spaces, truncate, visibleWidth, wrap } from "../../text/width";
 import { type Block, definePainter, EMPTY_BLOCK, type Hit, type PaintContext, type Painter } from "../paint";
 import { widgetState } from "../widgets";
 import { stack, styledText } from "./layout";
+import { tabBar } from "./tabs";
 
 // ─── Term facts ─────────────────────────────────────────────────────────────
 
@@ -149,6 +150,9 @@ export function pickerState<T>(node: UiNode, name: string, init: () => T): Signa
 
 /** The item id under the pointer (set by the widget on pointer motion). */
 export const PICKER_HOVER = "hover";
+
+/** The picker tab id under the pointer (set by the widget on pointer motion). */
+export const PICKER_TAB_HOVER = "tabHover";
 
 // ─── Scrolling ──────────────────────────────────────────────────────────────
 
@@ -410,6 +414,7 @@ export function paintPickerList(node: UiNode, theme: Theme, width: number): { ro
 	const rowWidth = overflow ? width - 1 : width;
 	const bar = overflow ? scrollbar(theme, entries.length, start, visible, end - start) : undefined;
 	const current = new Set(props.current ?? []);
+	const hovered = pickerState<string | null>(node, PICKER_HOVER, () => null)();
 	for (let i = start; i < end; i++) {
 		const entry = entries[i]!;
 		let row: string;
@@ -418,6 +423,7 @@ export function paintPickerList(node: UiNode, theme: Theme, width: number): { ro
 		} else {
 			const item = entry.item;
 			const selected = item.id === props.selected;
+			const isHovered = !selected && item.id === hovered && !item.disabled;
 			const text = term.rows?.[item.id];
 			if (text !== undefined) row = inlineRow(theme, { text, selected, width: rowWidth });
 			else if (term.layout === "inline") {
@@ -436,6 +442,7 @@ export function paintPickerList(node: UiNode, theme: Theme, width: number): { ro
 					labelWidth: term.labelWidth,
 				});
 			}
+			if (isHovered) row = theme.bg("selectedBg", padTo(row, rowWidth));
 			hits.push({ row: rows.length, col: 0, width, height: 1, node, item: item.id });
 		}
 		rows.push(bar ? `${padTo(row, rowWidth)}${bar[i - start]}` : row);
@@ -485,6 +492,27 @@ export function paintPickerSheet(node: UiNode, cx: PaintContext): Block {
 	for (const head of term.head ?? []) body.push(...wrap(styledText(theme, head), inner));
 	if (typeof props.query === "string" && term.search !== false) {
 		body.push(queryRow(theme, props.query, inner, props.placeholder));
+	}
+	const tabItems = (props.tabs ?? []).map(tab => {
+		const label = typeof tab.label === "string" ? tab.label : styledText(theme, tab.label);
+		return { id: tab.id, label: tab.count === undefined ? label : `${label} ${tab.count}` };
+	});
+	if (tabItems.length > 0) {
+		const hoveredTab = pickerState<string | null>(node, PICKER_TAB_HOVER, () => null)();
+		const tabs = tabBar(theme, tabItems, props.tab, inner, hoveredTab ?? undefined);
+		const top = body.length;
+		for (const zone of tabs.zones) {
+			hits.push({
+				row: top + zone.row + 1,
+				col: 2 + zone.start,
+				width: zone.end - zone.start,
+				height: 1,
+				node,
+				act: "tab",
+				value: zone.id,
+			});
+		}
+		body.push(...tabs.rows);
 	}
 	const list = paintPickerList(node, theme, inner);
 	for (const hit of list.hits) hits.push({ ...hit, row: hit.row + body.length + 1, col: 2 });
