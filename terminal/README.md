@@ -45,7 +45,9 @@ builds; arm64 is manual/nightly.
 - Chinese localization is being introduced through a typed i18n catalogue; the
   settings surface is being reorganized from raw config files into usable pages.
 
-See [ZETA-FORK.md](./ZETA-FORK.md) for the fork policy and the change log.
+See [ZETA-FORK.md](./ZETA-FORK.md) for provenance and the detailed change log,
+and [ZETA-MODIFICATIONS.md](./ZETA-MODIFICATIONS.md) for the broad modification
+areas and the one-line per-file notice policy.
 Product status is canonical in
 [`rep-docs/product.md`](../rep-docs/product.md#product-status); Work Studio and
 the Electron desktop are **RETIRED**

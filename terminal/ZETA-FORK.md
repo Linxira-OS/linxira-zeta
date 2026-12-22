@@ -15,6 +15,12 @@ release, packaging, npm, or CI publication chain.
   named snapshot/tag and a reviewed import, never by rewriting this tree's
   history.
 
+## Modification overview
+
+See [`ZETA-MODIFICATIONS.md`](./ZETA-MODIFICATIONS.md) for the broad change
+areas and the per-file one-line notice policy. This file remains the detailed
+chronological log.
+
 ## License and issue-reporting policy
 
 Because this is an Apache-2.0 fork:
