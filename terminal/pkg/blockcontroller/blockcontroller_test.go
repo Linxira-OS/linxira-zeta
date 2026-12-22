@@ -4,9 +4,12 @@
 package blockcontroller
 
 import (
+	"errors"
 	"reflect"
+	"sync"
 	"testing"
 
+	"github.com/wavetermdev/waveterm/pkg/resourcecontrol"
 	"github.com/wavetermdev/waveterm/pkg/util/shellutil"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 )
@@ -82,5 +85,103 @@ func TestSwapTokenEnvRendererContract(t *testing.T) {
 				t.Errorf("TERM_PROGRAM = %q, want zetaterm", got)
 			}
 		})
+	}
+}
+
+func TestGetResourceLimitsFromMeta(t *testing.T) {
+	t.Run("missing keys are unlimited", func(t *testing.T) {
+		limits, err := getResourceLimitsFromMeta(waveobj.MetaMapType{})
+		if err != nil {
+			t.Fatalf("getResourceLimitsFromMeta() = %v", err)
+		}
+		if limits != (resourcecontrol.Limits{}) {
+			t.Fatalf("limits = %#v, want zero", limits)
+		}
+	})
+	t.Run("json numbers", func(t *testing.T) {
+		meta := waveobj.MetaMapType{
+			waveobj.MetaKey_TermCPULimit:   float64(1.5),
+			waveobj.MetaKey_TermMemLimitMB: float64(128),
+		}
+		limits, err := getResourceLimitsFromMeta(meta)
+		if err != nil {
+			t.Fatalf("getResourceLimitsFromMeta() = %v", err)
+		}
+		want := resourcecontrol.Limits{CPUCores: 1.5, MemoryMB: 128}
+		if limits != want {
+			t.Fatalf("limits = %#v, want %#v", limits, want)
+		}
+	})
+	t.Run("native ints", func(t *testing.T) {
+		meta := waveobj.MetaMapType{
+			waveobj.MetaKey_TermCPULimit:   int(2),
+			waveobj.MetaKey_TermMemLimitMB: int64(64),
+		}
+		limits, err := getResourceLimitsFromMeta(meta)
+		if err != nil {
+			t.Fatalf("getResourceLimitsFromMeta() = %v", err)
+		}
+		if limits.CPUCores != 2 || limits.MemoryMB != 64 {
+			t.Fatalf("limits = %#v", limits)
+		}
+	})
+	t.Run("fractional memory rejected", func(t *testing.T) {
+		_, err := getResourceLimitsFromMeta(waveobj.MetaMapType{
+			waveobj.MetaKey_TermMemLimitMB: float64(64.5),
+		})
+		if err == nil {
+			t.Fatalf("fractional MB must be rejected")
+		}
+	})
+	t.Run("wrong type rejected", func(t *testing.T) {
+		_, err := getResourceLimitsFromMeta(waveobj.MetaMapType{
+			waveobj.MetaKey_TermCPULimit: "two",
+		})
+		if err == nil {
+			t.Fatalf("string CPU limit must be rejected")
+		}
+	})
+}
+
+func TestShellControllerRuntimeStatusCarriesResourceFields(t *testing.T) {
+	sc := &ShellController{
+		Lock:              &sync.Mutex{},
+		BlockId:           "block1",
+		ConnName:          "local",
+		ProcStatus:        Status_Running,
+		ShellProcPid:      1234,
+		ShellProcPidStart: 1700000000000,
+		ResourceStatus: resourcecontrol.Status{
+			Mode:     resourcecontrol.ModeWindowsJob,
+			CPUCores: 2,
+			MemoryMB: 256,
+			Error:    "warning",
+		},
+	}
+	status := sc.GetRuntimeStatus()
+	if status.ShellProcPid != 1234 || status.ShellProcPidStart != 1700000000000 {
+		t.Fatalf("pid fields = %d/%d", status.ShellProcPid, status.ShellProcPidStart)
+	}
+	if status.ResourceMode != resourcecontrol.ModeWindowsJob ||
+		status.ResourceCPUCores != 2 ||
+		status.ResourceMemoryMB != 256 ||
+		status.ResourceError != "warning" {
+		t.Fatalf("resource fields = %#v", status)
+	}
+}
+
+func TestShellControllerSetResourceLimitsRequiresRunningScope(t *testing.T) {
+	sc := &ShellController{Lock: &sync.Mutex{}, ProcStatus: Status_Init}
+	err := sc.SetResourceLimits(resourcecontrol.Limits{CPUCores: 1})
+	if !errors.Is(err, resourcecontrol.ErrRestartRequired) {
+		t.Fatalf("SetResourceLimits() = %v, want ErrRestartRequired", err)
+	}
+}
+
+func TestShellControllerSetResourceLimitsRejectsInvalid(t *testing.T) {
+	sc := &ShellController{Lock: &sync.Mutex{}, ProcStatus: Status_Running}
+	err := sc.SetResourceLimits(resourcecontrol.Limits{MemoryMB: 1})
+	if err == nil || !reflect.DeepEqual(err.Error(), "invalid memory limit 1 MB: must be 0 (unlimited) or at least 64 MB") {
+		t.Fatalf("SetResourceLimits() = %v, want validation error", err)
 	}
 }
