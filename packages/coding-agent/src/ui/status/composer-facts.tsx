@@ -67,7 +67,7 @@ export type ComposerBarAction =
 /** The live session must supply a destination for every bar control before the frame advertises clicks. */
 export type ComposerBarRoutes = Readonly<Record<ComposerBarAction, (value?: string) => void>>;
 
-const FACT_ACTIONS: Partial<Record<StatusLineSegmentId, ComposerBarAction>> = {
+export const STATUS_SEGMENT_ACTIONS: Partial<Record<StatusLineSegmentId, ComposerBarAction>> = {
 	model: "status.model",
 	context_pct: "status.context",
 	context_total: "status.context",
@@ -151,7 +151,7 @@ export function composerFacts(props: {
 				const view = segmentView(id, state, settings);
 				if (!view) return;
 				const order = side === "left" ? ids.length - index : index + 1;
-				const action = FACT_ACTIONS[id];
+				const action = STATUS_SEGMENT_ACTIONS[id];
 				const cache = id === "cache" ? state.promptCache : undefined;
 				out.push({
 					key: id,
@@ -330,7 +330,7 @@ export function StatusBarPreview(props: {
 			order: number,
 			view: Pick<SegView, "spans" | "icon" | "tone" | "title" | "motion">,
 		): void => {
-			const action = FACT_ACTIONS[key as StatusLineSegmentId];
+			const action = STATUS_SEGMENT_ACTIONS[key as StatusLineSegmentId];
 			segs.push(
 				<seg
 					key={key}

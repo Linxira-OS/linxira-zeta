@@ -1,6 +1,6 @@
 # channel_send
 
-> Push a message to the remote IM channel (WeChat / Feishu / Telegram) the user talks to through `zetacode serve`. The agent decides what is worth forwarding; working-tool output is never sent automatically.
+> Push a message to the remote IM channel (WeChat / Feishu / Telegram / Discord / QQ / Slack) the user talks to through `zetacode serve`. The agent decides what is worth forwarding; working-tool output is never sent automatically.
 
 ## Source
 - Entry: `packages/coding-agent/src/tools/channel-send.ts`
@@ -15,9 +15,11 @@
 | Field | Type | Required | Description |
 |---|---|---:|---|
 | `text` | `string` | Yes | Message body to send. |
-| `to` | `string` | No | Target peer identifier (WeChat user id / Feishu open_id / Telegram chat_id). Defaults to the current turn's origin chat (the user who sent the message being answered). Explicit peers must be allowed by the instance allowlist (`allow.peers` or `allow.mode: "all"`) or bound in `remote.imBindings`. |
+| `to` | `string` | No | Target peer identifier (WeChat user id / Feishu open_id / Telegram chat_id / Discord channel id / QQ group or user id / Slack channel or DM id). Defaults to the current turn's origin chat (the user who sent the message being answered). Explicit peers must be allowed by the instance allowlist (`allow.peers` or `allow.mode: "all"`) or bound in `remote.imBindings`. |
 | `instance` | `string` | No | Exact channel instance id. Use it to choose one bot when several run on the same platform. Defaults to the current turn's origin instance. |
-| `channel` | `"wechat" \| "feishu" \| "telegram" \| "discord" \| "qq"` | No | Platform selector. Defaults to the current turn's origin platform. |
+| `channel` | `"wechat" \| "feishu" \| "telegram" \| "discord" \| "qq" \| "slack"` | No | Platform selector. Defaults to the current turn's origin platform. |
+
+For a Slack instance, configure the bot credential with `zetacode channels login <instance-id> --token xoxb-… --app-token xapp-…` or the browser install `zetacode channels login <instance-id> --oauth` (which also needs the manually minted app-level `xapp-…` token for Socket Mode). The Slack hosted MCP server is a separate agent tool surface, not a `channel_send` target.
 
 ## Outputs
 - `content[0].type = "text"` — `"Sent."` on success.

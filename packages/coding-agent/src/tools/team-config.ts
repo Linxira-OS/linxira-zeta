@@ -20,7 +20,7 @@ const teamConfigSchema = type({
 		"project.put payload: { id, name, kind: 'git'|'dir'|'docs', root, modules: [{ id, paths: [globs] }], inPlace?, checks? }",
 	),
 	"role?": type("object").describe(
-		"role.put payload: { id, purpose, lifecycle: 'resident'|'ephemeral', scopes: [{ projectId, modules: [ids] }], write, retired?, reason? }",
+		"role.put payload: { id, purpose, lifecycle: 'resident'|'ephemeral', scopes: [{ projectId, modules: [ids] }], write, model?, thinking?, retired?, reason? } or { template: 'teacher', model?, thinking? } for the bundled read-only teacher role",
 	),
 });
 

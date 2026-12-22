@@ -4893,10 +4893,16 @@ function ToolView({ node, ctx, depth }: NodeProps) {
 	const previewLines = asNumber(preview.lines);
 	const targetKind = asString(props.targetKind, "text");
 	const href = safeHref(props.href);
+	const ircMessage = asString(props.role) === "zeta.tool.write" && asText(props.title) === "IRC";
 	return (
 		<article
 			{...dom}
-			className={clsx(dom.className, "tsp-tool", props.frame === "inline" ? "tsp-tool-inline" : "tsp-tool-card")}
+			className={clsx(
+				dom.className,
+				"tsp-tool",
+				props.frame === "inline" ? "tsp-tool-inline" : "tsp-tool-card",
+				ircMessage && "tsp-irc-message",
+			)}
 			data-status={status}
 			onClick={commonClickHandler(node, ctx)}
 		>

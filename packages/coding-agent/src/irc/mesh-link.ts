@@ -1,7 +1,7 @@
 /**
  * Instance side of the agent mesh (see `mesh-protocol.ts`): joins the
  * daemon's global room, mirrors its roster, sends messages to agents of other
- * omp instances (any project) and hands theirs to the local {@link IrcBus}.
+ * zetacode instances (any project) and hands theirs to the local {@link IrcBus}.
  *
  * Bound to the interactive main session's settings by {@link bindAgentMesh};
  * without a daemon (or one lacking the `agents` module) the mesh stays empty
@@ -19,6 +19,7 @@ import {
 	AGENT_MESH_KIND,
 	AGENT_MESH_ROOM_KEY,
 	AGENT_MESH_VERSION,
+	compareMeshPeers,
 	formatPeerAddress,
 	lineReader,
 	type MeshDown,
@@ -36,8 +37,8 @@ const REJOIN_DELAY_MS = 1_000;
 
 /** The mesh link of this process. */
 export class AgentMesh {
-	readonly #projectDir: string;
-	/** Canonical {@link #projectDir}, resolved on the first join. */
+	#projectDir: string;
+	/** Canonical project directory, resolved from the session cwd. */
 	#project: string | undefined;
 	readonly #session: AgentSession;
 	readonly #unsubscribeSession: (() => void)[];
@@ -52,28 +53,34 @@ export class AgentMesh {
 	readonly #pending = new Map<string, { resolve: (receipt: IrcDeliveryReceipt) => void; timer: NodeJS.Timeout }>();
 	readonly #wakes = new Map<number, number[]>();
 	#publishQueued = false;
+	#lastActivityAt = Date.now();
+	#syncingProject = false;
+	#syncProjectAgain = false;
 
 	constructor(projectDir: string, session: AgentSession) {
 		this.#projectDir = projectDir;
 		this.#session = session;
-		// A rename or a switch to another session retitles this instance for its peers.
+		// A rename or session/cwd switch retitles and may re-project this instance for peers.
 		this.#unsubscribeSession = [
-			session.sessionManager.onSessionNameChanged(() => this.#schedulePublish()),
-			session.registerSessionChangeCallback(() => this.#schedulePublish()),
+			session.sessionManager.onSessionNameChanged(() => this.#touch()),
+			session.registerSessionChangeCallback(() => {
+				this.#syncProject();
+				this.#touch();
+			}),
 		];
 		this.#rejoin();
 	}
 
-	/** Canonical project directory this instance advertises; undefined until it first joins. */
+	/** Canonical project directory this instance advertises; undefined until it first resolves. */
 	get project(): string | undefined {
 		return this.#project;
 	}
 
-	/** Live instances in this project, or in every project with `allProjects`; this one excluded. */
+	/** Live instances in this project, or in every project with `allProjects`; most recently active first. */
 	peers(options?: { allProjects?: boolean }): MeshPeer[] {
-		return [...this.#peers.values()].filter(
-			peer => peer.pid !== process.pid && (options?.allProjects || peer.project === this.#project),
-		);
+		return [...this.#peers.values()]
+			.filter(peer => peer.pid !== process.pid && (options?.allProjects || peer.project === this.#project))
+			.sort(compareMeshPeers);
 	}
 
 	/** A live instance by pid, whatever its project. */
@@ -102,7 +109,7 @@ export class AgentMesh {
 			return Promise.resolve({
 				to: address,
 				outcome: "failed",
-				error: `No live omp instance with pid ${to.pid}.`,
+				error: `No live zetacode instance with pid ${to.pid}. List peers with agent://peers?all.`,
 			});
 		}
 		const id = crypto.randomUUID();
@@ -116,6 +123,7 @@ export class AgentMesh {
 			resolve: receipt => resolve({ ...receipt, to: address }),
 			timer,
 		});
+		this.#touch();
 		this.#emit({
 			t: "send",
 			id,
@@ -164,7 +172,9 @@ export class AgentMesh {
 
 	async #connect(): Promise<void> {
 		const signal = this.#lifetime.signal;
-		this.#project ??= await canonicalProjectDir(this.#projectDir);
+		const cwd = this.#session.sessionManager.getCwd() || this.#projectDir;
+		if (cwd) this.#projectDir = cwd;
+		this.#project ??= await canonicalProjectDir(cwd);
 		if (signal.aborted) return;
 		const client = await daemonClient();
 		if (signal.aborted || client.welcome.caps[AGENT_MESH_KIND] !== AGENT_MESH_VERSION) return;
@@ -177,7 +187,7 @@ export class AgentMesh {
 				this.#rejoin();
 			});
 			this.#unsubscribeRegistry = AgentRegistry.global().onChange(event => {
-				if (event.type !== "metadata_changed" && event.ref.kind !== "advisor") this.#schedulePublish();
+				if (event.type !== "metadata_changed" && event.ref.kind !== "advisor") this.#touch();
 			});
 		}
 		const opened = await client.open({
@@ -216,6 +226,38 @@ export class AgentMesh {
 		this.#publishState();
 	}
 
+	/** Mark this instance active and publish its updated state. */
+	#touch(): void {
+		this.#lastActivityAt = Date.now();
+		this.#schedulePublish();
+	}
+
+	/** Resolve the session's current cwd to its canonical project directory. */
+	#syncProject(): void {
+		if (this.#lifetime.signal.aborted) return;
+		if (this.#syncingProject) {
+			this.#syncProjectAgain = true;
+			return;
+		}
+		const cwd = this.#session.sessionManager.getCwd() || this.#projectDir;
+		if (cwd) this.#projectDir = cwd;
+		this.#syncingProject = true;
+		void canonicalProjectDir(cwd)
+			.then(project => {
+				if (this.#lifetime.signal.aborted || project === this.#project) return;
+				this.#project = project;
+				this.#schedulePublish();
+			})
+			.catch(error => logger.debug("agent mesh project resolution failed", { error: toError(error).message }))
+			.finally(() => {
+				this.#syncingProject = false;
+				if (this.#syncProjectAgain) {
+					this.#syncProjectAgain = false;
+					this.#syncProject();
+				}
+			});
+	}
+
 	/** Publish state once per microtask, however many changes land in it. */
 	#schedulePublish(): void {
 		if (this.#publishQueued) return;
@@ -227,6 +269,8 @@ export class AgentMesh {
 	}
 
 	#publishState(): void {
+		const currentCwd = this.#session.sessionManager.getCwd();
+		if (currentCwd && currentCwd !== this.#projectDir) this.#syncProject();
 		const project = this.#project;
 		if (!this.#tunnel || project === undefined) return;
 		const registry = AgentRegistry.global();
@@ -248,6 +292,8 @@ export class AgentMesh {
 				status: main?.status ?? "unknown",
 				agents,
 				title: this.#session.sessionManager.getSessionName(),
+				sessionId: this.#session.sessionManager.getSessionId(),
+				lastActivityAt: Math.max(this.#lastActivityAt, main?.lastActivity ?? 0),
 			},
 		});
 	}
@@ -292,6 +338,7 @@ export class AgentMesh {
 				...(message.from === MAIN_AGENT_ID ? {} : { id: message.from }),
 			};
 			const fromLabel = this.label(sender);
+			this.#touch();
 			try {
 				receipt = await IrcBus.global().send({
 					from: formatPeerAddress(sender),

@@ -21,13 +21,14 @@
 import {
 	probeOneBotEndpoint,
 	probeOneBotReversePort,
+	validateSlackCredentials,
 	type ReverseServerFactory,
 	type SocketFactory,
 } from "@linxiraos/pi-channels";
 import type { WebConfig } from "../config/web-config";
 
 /** Channels that pair without a QR code (a pasted credential or an endpoint). */
-export type CredentialChannel = "feishu" | "telegram" | "discord" | "qq";
+export type CredentialChannel = "feishu" | "telegram" | "discord" | "qq" | "slack";
 
 /**
  * The same terminal states `wechat-login` reports. `pending` never escapes
@@ -64,6 +65,8 @@ export interface CredentialLoginOptions {
 	appSecret?: string;
 	domain?: "feishu" | "lark";
 	botToken?: string;
+	/** Slack app-level token (`xapp-…`) for Socket Mode. */
+	appToken?: string;
 	/** QQ forward mode: the bridge's OneBot WebSocket URL. */
 	endpoint?: string;
 	/** QQ access token (reverse mode requires it). */
@@ -332,6 +335,7 @@ function readStored(
 ): {
 	appId?: string;
 	appSecret?: string;
+	appToken?: string;
 	domain?: "feishu" | "lark";
 	botToken?: string;
 	endpoint?: string;
@@ -346,6 +350,7 @@ function readStored(
 	return {
 		appId: str("appId"),
 		appSecret: str("appSecret"),
+		appToken: str("appToken"),
 		domain: c.domain === "lark" ? "lark" : c.domain === "feishu" ? "feishu" : undefined,
 		botToken: str("token") ?? str("botToken"),
 		endpoint: str("endpoint"),
@@ -369,7 +374,14 @@ export async function runCredentialLogin(
 	options: CredentialLoginOptions,
 ): Promise<CredentialLoginResult> {
 	const stored = readStored(options.webConfig, options.instanceId);
-	const secrets = [options.appSecret, options.botToken, stored.appSecret, stored.botToken];
+	const secrets = [
+		options.appSecret,
+		options.botToken,
+		options.appToken,
+		stored.appSecret,
+		stored.botToken,
+		stored.appToken,
+	];
 	const fail = (state: CredentialLoginState, message: string): CredentialLoginResult => ({
 		channel,
 		state,
@@ -398,6 +410,31 @@ export async function runCredentialLogin(
 				credentials: { ...storedCredentials(options.webConfig, options.instanceId), appId, appSecret, domain },
 			});
 			return { channel, state: "connected", identity, credentialsPersisted: true };
+		}
+
+		if (channel === "slack") {
+			const botToken = options.botToken?.trim() || stored.botToken?.trim() || "";
+			const appToken = options.appToken?.trim() || stored.appToken?.trim() || "";
+			if (!botToken) return fail("error", "Slack needs a bot token (xoxb-…)");
+			if (!appToken) return fail("error", "Slack needs an app-level token (xapp-…)");
+			const identity = await validateSlackCredentials({
+				botToken,
+				appToken,
+				...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+				...(options.customFetch ? { customFetch: options.customFetch } : {}),
+				...(options.baseUrl ? { baseUrl: options.baseUrl } : {}),
+			});
+			await options.webConfig.setInstance(options.instanceId, {
+				credentials: { ...storedCredentials(options.webConfig, options.instanceId), botToken, appToken },
+			});
+			const name = identity.name ?? identity.username ?? identity.id;
+			const username = identity.username !== undefined && identity.username !== name ? identity.username : undefined;
+			return {
+				channel,
+				state: "connected",
+				identity: { id: identity.id, name, ...(username ? { username } : {}) },
+				credentialsPersisted: true,
+			};
 		}
 
 		if (channel === "discord") {

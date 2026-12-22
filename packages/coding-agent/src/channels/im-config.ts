@@ -8,9 +8,9 @@
  */
 
 import { createHash } from "node:crypto";
-import { channelCredentialFingerprint } from "@linxiraos/pi-channels";
+import { channelCredentialFingerprint, isSlackAppToken, isSlackBotToken } from "@linxiraos/pi-channels";
 
-export type ChannelPlatform = "wechat" | "feishu" | "telegram" | "discord" | "qq";
+export type ChannelPlatform = "wechat" | "feishu" | "telegram" | "discord" | "qq" | "slack";
 
 export interface WeChatCredentials {
 	botToken?: string;
@@ -41,13 +41,39 @@ export interface QqCredentials {
 	allowedGroups?: string[];
 	allowedUsers?: string[];
 }
+/** Slack Socket Mode: bot token (`xoxb-`) + app-level token (`xapp-`). */
+export interface SlackCredentials {
+	botToken?: string;
+	appToken?: string;
+}
+
+/**
+ * Slack OAuth v2 app client configuration used by the browser login
+ * (`channels login <id> --oauth`). Separate from the runtime tokens so logout
+ * clears only the channel credentials; `clientSecret` is masked wherever
+ * credentials are masked.
+ */
+export interface SlackOAuthSettings {
+	clientId?: string;
+	clientSecret?: string;
+	/** Exact redirect URI advertised to Slack; absent uses the 127.0.0.1 loopback callback. */
+	redirectUri?: string;
+	/** Comma/space separated bot scopes requested during installation. */
+	scopes?: string;
+	/** Opt into PKCE (requires the Slack app's PKCE setting). */
+	pkce?: boolean;
+	/** Local callback port when `redirectUri` is forwarded from a tunnel. */
+	callbackPort?: number;
+	callbackPath?: string;
+}
 
 export type ChannelCredentials =
 	| WeChatCredentials
 	| FeishuCredentials
 	| TelegramCredentials
 	| DiscordCredentials
-	| QqCredentials;
+	| QqCredentials
+	| SlackCredentials;
 
 export interface ChannelInstanceConfig {
 	id: string;
@@ -60,10 +86,12 @@ export interface ChannelInstanceConfig {
 	credentials: Record<string, unknown>;
 	options?: {
 		peerTokens?: Record<string, string>;
-		/** Feishu group receive policy; `all` needs `im:message.group_msg`. */
+		/** Feishu/Slack group receive policy; `all` needs the platform's full-message receive scope. */
 		groupMode?: "mention" | "all";
-		/** Feishu: answer messages authored by other bots. Default false. */
+		/** Feishu/Slack: answer messages authored by other bots. Default false. */
 		respondToBots?: boolean;
+		/** Slack OAuth v2 app client settings for the browser install flow. */
+		slackOAuth?: SlackOAuthSettings;
 	};
 }
 
@@ -192,7 +220,7 @@ export function imModelKey(model: { provider: string; model: string } | undefine
 	return model === undefined ? undefined : `${model.provider}/${model.model}`;
 }
 
-export const CHANNEL_PLATFORMS: readonly ChannelPlatform[] = ["wechat", "feishu", "telegram", "discord", "qq"];
+export const CHANNEL_PLATFORMS: readonly ChannelPlatform[] = ["wechat", "feishu", "telegram", "discord", "qq", "slack"];
 export const IM_AGENT_PRESETS: readonly ImAgentPreset[] = ["companion", "read-only-chat", "roleplay"];
 export const INSTANCE_ID_RE = /^[a-z0-9][a-z0-9_-]{1,31}$/;
 export const BINDING_ID_RE = /^b_[0-9a-f]{16}$/;
@@ -271,6 +299,8 @@ export function credentialFields(platform: ChannelPlatform): string[] {
 			return ["botToken", "allowedChannels", "allowedUsers"];
 		case "qq":
 			return ["endpoint", "token", "mode", "port", "selfId", "allowedGroups", "allowedUsers"];
+		case "slack":
+			return ["botToken", "appToken"];
 	}
 }
 
@@ -454,6 +484,31 @@ export function validateChannelInstances(value: unknown, profiles: readonly ImAg
 				? allowRec.mode
 				: (issues.push({ path: `${p}.allow.mode`, message: 'expected "allowlist" or "all"' }), undefined);
 		const credentials = record(rec.credentials) ?? {};
+		if (rec.platform === "slack") {
+			// Missing tokens are allowed at config time (the adapter refuses to
+			// start and reports "not configured"); present tokens must have the
+			// right Slack prefix so a user token or app token is never mistaken
+			// for the bot token.
+			const botToken = credentials.botToken;
+			if (
+				botToken !== undefined &&
+				botToken !== "" &&
+				(typeof botToken !== "string" || !isSlackBotToken(botToken))
+			) {
+				issues.push({ path: `${p}.credentials.botToken`, message: 'Slack bot token must start with "xoxb-"' });
+			}
+			const appToken = credentials.appToken;
+			if (
+				appToken !== undefined &&
+				appToken !== "" &&
+				(typeof appToken !== "string" || !isSlackAppToken(appToken))
+			) {
+				issues.push({
+					path: `${p}.credentials.appToken`,
+					message: 'Slack app-level token must start with "xapp-"',
+				});
+			}
+		}
 		// One external bot account may be polled by only one enabled instance.
 		// Disabled rows stay legal so an operator can stage a replacement, but
 		// two enabled rows with the same platform account would double-poll the
@@ -489,6 +544,63 @@ export function validateChannelInstances(value: unknown, profiles: readonly ImAg
 				options.respondToBots = optionsRec.respondToBots;
 			} else {
 				issues.push({ path: `${p}.options.respondToBots`, message: "expected a boolean" });
+			}
+		}
+		if (rec.platform === "slack" && optionsRec?.slackOAuth !== undefined) {
+			const oauthRec = record(optionsRec.slackOAuth);
+			if (!oauthRec) {
+				issues.push({ path: `${p}.options.slackOAuth`, message: "expected an object" });
+			} else {
+				const slackOAuth: SlackOAuthSettings = {};
+				for (const key of ["clientId", "clientSecret", "redirectUri", "scopes", "callbackPath"] as const) {
+					const value = oauthRec[key];
+					if (value === undefined) continue;
+					if (typeof value !== "string") {
+						issues.push({ path: `${p}.options.slackOAuth.${key}`, message: "expected a string" });
+						continue;
+					}
+					const trimmed = value.trim();
+					if (CONTROL_RE.test(trimmed)) {
+						issues.push({
+							path: `${p}.options.slackOAuth.${key}`,
+							message: "must not contain control characters",
+						});
+						continue;
+					}
+					if (trimmed === "") continue;
+					if (key === "redirectUri") {
+						let parsed: URL | undefined;
+						try {
+							parsed = new URL(trimmed);
+						} catch {
+							parsed = undefined;
+						}
+						if (!parsed || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) {
+							issues.push({
+								path: `${p}.options.slackOAuth.redirectUri`,
+								message: "Slack OAuth redirect URI must use http or https",
+							});
+							continue;
+						}
+					}
+					slackOAuth[key] = trimmed;
+				}
+				if (oauthRec.pkce !== undefined) {
+					if (typeof oauthRec.pkce === "boolean") slackOAuth.pkce = oauthRec.pkce;
+					else issues.push({ path: `${p}.options.slackOAuth.pkce`, message: "expected a boolean" });
+				}
+				if (oauthRec.callbackPort !== undefined) {
+					const port = oauthRec.callbackPort;
+					if (typeof port === "number" && Number.isInteger(port) && port > 0 && port <= 65535) {
+						slackOAuth.callbackPort = port;
+					} else {
+						issues.push({
+							path: `${p}.options.slackOAuth.callbackPort`,
+							message: "expected an integer port between 1 and 65535",
+						});
+					}
+				}
+				if (Object.keys(slackOAuth).length > 0) options.slackOAuth = slackOAuth;
 			}
 		}
 		if (id && isPlatform(rec.platform) && label && agentProfile && profileIds.has(agentProfile)) {

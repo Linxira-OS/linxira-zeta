@@ -22,7 +22,7 @@ const channelSendSchema = type({
 	"instance?": type("string").describe(
 		"Exact channel instance id. Use it to pick one of several bots on the same platform; defaults to the current turn's origin instance.",
 	),
-	"channel?": type("'wechat' | 'feishu' | 'telegram' | 'discord' | 'qq'").describe(
+	"channel?": type("'wechat' | 'feishu' | 'telegram' | 'discord' | 'qq' | 'slack'").describe(
 		"Platform to use. Defaults to the current turn's origin platform.",
 	),
 });
@@ -33,7 +33,8 @@ export class ChannelSendTool implements AgentTool<typeof channelSendSchema> {
 	readonly name = "channel_send";
 	readonly approval = "write" as const;
 	readonly label = "Channel Send";
-	readonly summary = "Send a message to the remote user through the IM channel (WeChat/Feishu/Telegram/Discord/QQ)";
+	readonly summary =
+		"Send a message to the remote user through the IM channel (WeChat/Feishu/Telegram/Discord/QQ/Slack)";
 	readonly description = channelSendDescription;
 	readonly parameters = channelSendSchema;
 	readonly strict = true;

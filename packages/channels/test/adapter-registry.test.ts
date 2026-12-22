@@ -5,6 +5,7 @@ import {
 	DiscordChannel,
 	FeishuChannel,
 	OneBotChannel,
+	SlackChannel,
 	TelegramChannel,
 	WeChatChannel,
 	buildAdapter,
@@ -23,7 +24,7 @@ import {
 	type StartChannelsOptions,
 } from "../src";
 
-const BUILTIN_PLATFORMS = ["feishu", "discord", "wechat", "telegram", "qq"] as const;
+const BUILTIN_PLATFORMS = ["feishu", "discord", "wechat", "telegram", "qq", "slack"] as const;
 
 const BUILTIN_CAPABILITIES: Record<ChannelPlatform, ChannelAdapterCapabilities> = {
 	feishu: {
@@ -49,6 +50,16 @@ const BUILTIN_CAPABILITIES: Record<ChannelPlatform, ChannelAdapterCapabilities> 
 	wechat: { ...DEFAULT_CHANNEL_ADAPTER_CAPABILITIES, dm: true },
 	telegram: { ...DEFAULT_CHANNEL_ADAPTER_CAPABILITIES, dm: true, group: true, replyTo: true },
 	qq: { ...DEFAULT_CHANNEL_ADAPTER_CAPABILITIES, dm: true, group: true, replyTo: true },
+	slack: {
+		dm: true,
+		group: true,
+		thread: true,
+		mentions: true,
+		replyTo: true,
+		history: true,
+		discovery: true,
+		membershipEvents: true,
+	},
 };
 
 function instance(platform: ChannelPlatform, credentials: Record<string, unknown> = {}): ChannelInstanceConfig {
@@ -152,7 +163,8 @@ describe("channel adapter registry", () => {
 				| typeof DiscordChannel
 				| typeof WeChatChannel
 				| typeof TelegramChannel
-				| typeof OneBotChannel;
+				| typeof OneBotChannel
+				| typeof SlackChannel;
 		}> = [
 			{ platform: "feishu", credentials: { appId: "cli_test", appSecret: "secret" }, create: FeishuChannel },
 			{ platform: "discord", credentials: { botToken: "token" }, create: DiscordChannel },
@@ -162,6 +174,11 @@ describe("channel adapter registry", () => {
 				platform: "qq",
 				credentials: { mode: "forward", endpoint: "ws://127.0.0.1:3001" },
 				create: OneBotChannel,
+			},
+			{
+				platform: "slack",
+				credentials: { botToken: "xoxb-test", appToken: "xapp-test" },
+				create: SlackChannel,
 			},
 		];
 
@@ -183,6 +200,8 @@ describe("channel adapter registry", () => {
 		expect(construct("telegram", {})).toBeUndefined();
 		expect(construct("qq", { mode: "forward" })).toBeUndefined();
 		expect(construct("qq", { mode: "reverse" })).toBeUndefined();
+		expect(construct("slack", { botToken: "xoxb-test" })).toBeUndefined();
+		expect(construct("slack", { appToken: "xapp-test" })).toBeUndefined();
 		expect(construct("wechat", {})).toBeInstanceOf(WeChatChannel);
 	});
 

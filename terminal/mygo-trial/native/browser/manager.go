@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,12 @@ import (
 
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/theme"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/widgets"
+)
+
+const (
+	cdpRequestTimeout      = 600 * time.Millisecond
+	defaultCDPPollInterval = 50 * time.Millisecond
+	defaultCDPPollTimeout  = time.Second
 )
 
 // browserTabDragID identifies a browser tab during drag-to-reorder.
@@ -73,6 +80,12 @@ type TabInfo struct {
 	Automation    bool   `json:"automation,omitempty"`
 }
 
+// tabTargetKey identifies one tab across every browser block in a window.
+type tabTargetKey struct {
+	blockID string
+	tabID   string
+}
+
 // Manager owns native browser blocks inside one MyGo window.
 type Manager struct {
 	win        *mygo.Window
@@ -80,21 +93,45 @@ type Manager struct {
 
 	// cdpEndpoint is the loopback CDP discovery URL, when the system WebView
 	// exposes one (WebView2 on Windows). Empty on platforms without CDP.
-	cdpEndpoint string
+	cdpEndpoint     string
+	cdpPollInterval time.Duration
+	cdpPollTimeout  time.Duration
+	cdpClient       *http.Client
 
 	mu     sync.Mutex
 	blocks map[string]*blockState
+
+	// targetOwners/tabTargets keep target assignment stable across duplicate
+	// URLs, polls, and blocks. A claim survives until its target disappears
+	// from CDP discovery (or the endpoint/manager is reset), so a closed tab's
+	// lingering target cannot be stolen by a newly opened tab.
+	claimMu      sync.Mutex
+	targetOwners map[string]tabTargetKey
+	tabTargets   map[tabTargetKey]string
 }
 
 // NewManager creates a browser manager for win. storageDir may be empty.
 func NewManager(win *mygo.Window, storageDir string) *Manager {
-	return &Manager{win: win, storageDir: storageDir, blocks: make(map[string]*blockState)}
+	return &Manager{
+		win: win, storageDir: storageDir, blocks: make(map[string]*blockState),
+		cdpPollInterval: defaultCDPPollInterval,
+		cdpPollTimeout:  defaultCDPPollTimeout,
+		cdpClient: &http.Client{Transport: &http.Transport{
+			Proxy:               nil,
+			MaxIdleConnsPerHost: 2,
+			IdleConnTimeout:     30 * time.Second,
+		}},
+		targetOwners: make(map[string]tabTargetKey),
+		tabTargets:   make(map[tabTargetKey]string),
+	}
 }
 
 type blockState struct {
-	blockID string
-	manager *Manager
-	model   *TabsModel
+	blockID        string
+	manager        *Manager
+	model          *TabsModel
+	homepage       string
+	searchTemplate string
 
 	tabs    *ui.Signal[[]Tab]
 	active  *ui.Signal[string]
@@ -124,7 +161,21 @@ func tabsEqual(a, b []Tab) bool {
 }
 
 func (m *Manager) newBlockState(blockID, initialURL string) *blockState {
+	return m.newBlockStateWithSearch(blockID, initialURL, "")
+}
+
+func (m *Manager) newBlockStateWithSearch(blockID, initialURL, searchTemplate string) *blockState {
 	model := NewTabsModel(blockID, initialURL, m.storageDir)
+	if initialURL != "" && initialURL != "about:blank" {
+		// A browser block created before the default-URL setting was applied
+		// may have persisted a single blank tab. Seed it once when the block is
+		// first viewed with a configured homepage.
+		snap := model.Snapshot()
+		if len(snap.Tabs) == 1 && (snap.Tabs[0].URL == "" || snap.Tabs[0].URL == "about:blank") {
+			url := initialURL
+			model.Update(snap.Tabs[0].ID, TabPatch{URL: &url})
+		}
+	}
 	snap := model.Snapshot()
 	activeURL := ""
 	for _, tab := range snap.Tabs {
@@ -134,20 +185,22 @@ func (m *Manager) newBlockState(blockID, initialURL string) *blockState {
 		}
 	}
 	st := &blockState{
-		blockID:     blockID,
-		manager:     m,
-		model:       model,
-		tabs:        ui.NewSignalFunc(append([]Tab(nil), snap.Tabs...), tabsEqual),
-		active:      ui.NewSignal(snap.ActiveTabID),
-		urlText:     ui.NewSignal(activeURL),
-		loadErr:     ui.NewSignal(""),
-		canBack:     ui.NewSignal(false),
-		canFwd:      ui.NewSignal(false),
-		loading:     ui.NewSignal(false),
-		views:       make(map[string]*mygo.WebView),
-		loadingByID: make(map[string]bool),
-		shownTabID:  snap.ActiveTabID,
-		shownURL:    activeURL,
+		blockID:        blockID,
+		manager:        m,
+		model:          model,
+		homepage:       initialURL,
+		searchTemplate: searchTemplate,
+		tabs:           ui.NewSignalFunc(append([]Tab(nil), snap.Tabs...), tabsEqual),
+		active:         ui.NewSignal(snap.ActiveTabID),
+		urlText:        ui.NewSignal(activeURL),
+		loadErr:        ui.NewSignal(""),
+		canBack:        ui.NewSignal(false),
+		canFwd:         ui.NewSignal(false),
+		loading:        ui.NewSignal(false),
+		views:          make(map[string]*mygo.WebView),
+		loadingByID:    make(map[string]bool),
+		shownTabID:     snap.ActiveTabID,
+		shownURL:       activeURL,
 	}
 	return st
 }
@@ -158,14 +211,25 @@ func (m *Manager) ensureBlockMain(blockID string) *blockState {
 }
 
 func (m *Manager) ensureBlockURLMain(blockID, initialURL string) *blockState {
+	return m.ensureBlockURLSearchMain(blockID, initialURL, "")
+}
+
+func (m *Manager) ensureBlockURLSearchMain(blockID, initialURL, searchTemplate string) *blockState {
 	m.mu.Lock()
 	st := m.blocks[blockID]
 	if st == nil {
 		if initialURL == "" {
 			initialURL = "about:blank"
 		}
-		st = m.newBlockState(blockID, initialURL)
+		st = m.newBlockStateWithSearch(blockID, initialURL, searchTemplate)
 		m.blocks[blockID] = st
+	} else {
+		if st.searchTemplate == "" {
+			st.searchTemplate = searchTemplate
+		}
+		if st.homepage == "" && initialURL != "" {
+			st.homepage = initialURL
+		}
 	}
 	m.mu.Unlock()
 	return st
@@ -182,19 +246,47 @@ func (m *Manager) block(blockID string) *blockState {
 // CDP and the agent uses the external Chromium fallback).
 func (m *Manager) SetCDPEndpoint(endpoint string) {
 	raw := strings.TrimRight(strings.TrimSpace(endpoint), "/")
-	if raw == "" {
-		m.mu.Lock()
-		m.cdpEndpoint = ""
-		m.mu.Unlock()
-		return
-	}
-	parsed, err := url.Parse(raw)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		raw = ""
+	if raw != "" {
+		parsed, err := url.Parse(raw)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			raw = ""
+		}
 	}
 	m.mu.Lock()
+	changed := m.cdpEndpoint != raw
 	m.cdpEndpoint = raw
 	m.mu.Unlock()
+	if changed {
+		m.clearTargetClaims()
+		if m.cdpClient != nil {
+			m.cdpClient.CloseIdleConnections()
+		}
+	}
+}
+
+func (m *Manager) clearTargetClaims() {
+	m.claimMu.Lock()
+	m.targetOwners = make(map[string]tabTargetKey)
+	m.tabTargets = make(map[tabTargetKey]string)
+	m.claimMu.Unlock()
+}
+
+// claimTargetLocked records targetID for key while claimMu is held. A target
+// already owned by another tab is never reassigned.
+func (m *Manager) claimTargetLocked(key tabTargetKey, targetID string) {
+	if targetID == "" {
+		return
+	}
+	if old := m.tabTargets[key]; old != "" && old != targetID {
+		if owner, ok := m.targetOwners[old]; ok && owner == key {
+			delete(m.targetOwners, old)
+		}
+	}
+	if owner, ok := m.targetOwners[targetID]; ok && owner != key {
+		return
+	}
+	m.tabTargets[key] = targetID
+	m.targetOwners[targetID] = key
 }
 
 func sameCDPURL(a, b string) bool {
@@ -207,6 +299,7 @@ func sameCDPURL(a, b string) bool {
 		if err != nil {
 			return strings.TrimRight(raw, "/")
 		}
+		parsed.Scheme = strings.ToLower(parsed.Scheme)
 		parsed.Fragment = ""
 		parsed.Host = strings.ToLower(parsed.Host)
 		parsed.Path = strings.TrimRight(parsed.Path, "/")
@@ -223,40 +316,257 @@ type cdpTarget struct {
 	Title string `json:"title"`
 }
 
+// cdpTargetEligible accepts page targets whose URL can belong to a managed
+// Terminal browser tab. Worker/browser targets and foreign schemes (devtools,
+// extension, internal pages) can never be claimed.
+func cdpTargetEligible(target cdpTarget) bool {
+	if target.ID == "" {
+		return false
+	}
+	if target.Type != "" && target.Type != "page" {
+		return false
+	}
+	raw := strings.TrimSpace(target.URL)
+	if raw == "" || raw == "about:blank" {
+		return true
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil {
+		return false
+	}
+	return true
+}
+
+func cdpTargetUnsettled(target cdpTarget) bool {
+	raw := strings.TrimSpace(target.URL)
+	return raw == "" || raw == "about:blank"
+}
+
 func (m *Manager) cdpTargets(ctx context.Context) []cdpTarget {
+	targets, _ := m.fetchCDPTargets(ctx, cdpRequestTimeout)
+	return targets
+}
+
+func (m *Manager) fetchCDPTargets(ctx context.Context, timeout time.Duration) ([]cdpTarget, bool) {
 	m.mu.Lock()
 	endpoint := m.cdpEndpoint
 	m.mu.Unlock()
-	if endpoint == "" {
-		return nil
+	if endpoint == "" || timeout <= 0 {
+		return nil, false
 	}
-	url := endpoint
-	if !strings.HasSuffix(url, "/json/list") && !strings.HasSuffix(url, "/json") {
-		url += "/json/list"
+	targetURL := endpoint
+	if !strings.HasSuffix(targetURL, "/json/list") && !strings.HasSuffix(targetURL, "/json") {
+		targetURL += "/json/list"
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, 600*time.Millisecond)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, targetURL, nil)
 	if err != nil {
-		return nil
+		return nil, false
 	}
-	client := &http.Client{Transport: &http.Transport{Proxy: nil}}
+	client := m.cdpClient
+	if client == nil {
+		client = &http.Client{Transport: &http.Transport{Proxy: nil}}
+	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil
+		return nil, false
 	}
 	var list []cdpTarget
 	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&list) != nil {
-		return nil
+		return nil, false
 	}
-	return list
+	if list == nil {
+		list = []cdpTarget{}
+	}
+	return list, true
+}
+
+type cdpTabCandidate struct {
+	key tabTargetKey
+	url string
+}
+
+// liveTabCandidates returns every mounted tab plus any requested handles not
+// yet represented by a block state. Ordering is deterministic: sorted block
+// IDs, then each block's tab order.
+func (m *Manager) liveTabCandidates(blockID string, infos []TabInfo) []cdpTabCandidate {
+	m.mu.Lock()
+	blocks := make(map[string]*blockState, len(m.blocks))
+	for id, st := range m.blocks {
+		blocks[id] = st
+	}
+	m.mu.Unlock()
+
+	ids := make([]string, 0, len(blocks))
+	for id := range blocks {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	seen := make(map[tabTargetKey]bool)
+	out := make([]cdpTabCandidate, 0)
+	add := func(key tabTargetKey, rawURL string) {
+		if key.tabID == "" || seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, cdpTabCandidate{key: key, url: rawURL})
+	}
+	for _, id := range ids {
+		for _, tab := range blocks[id].model.Tabs() {
+			add(tabTargetKey{blockID: id, tabID: tab.ID}, tab.URL)
+		}
+	}
+	for _, info := range infos {
+		add(tabTargetKey{blockID: blockID, tabID: info.TabID}, info.URL)
+	}
+	return out
+}
+
+// reconcileTargets applies claims under claimMu and returns the current target
+// for each requested info. Claims are stable across calls; new matches prefer
+// exact normalized URLs, choose duplicate-URL candidates by target ID, never
+// reuse a foreign/claimed target, and only fall back to an unsettled
+// (blank/empty) target when exactly one tab and one such target remain.
+func (m *Manager) reconcileTargets(targets []cdpTarget, blockID string, infos []TabInfo) map[tabTargetKey]string {
+	candidates := m.liveTabCandidates(blockID, infos)
+
+	byID := make(map[string]cdpTarget, len(targets))
+	for _, target := range targets {
+		if !cdpTargetEligible(target) {
+			continue
+		}
+		if _, exists := byID[target.ID]; exists {
+			continue
+		}
+		byID[target.ID] = target
+	}
+	eligible := make([]cdpTarget, 0, len(byID))
+	for _, target := range byID {
+		eligible = append(eligible, target)
+	}
+	sort.Slice(eligible, func(i, j int) bool { return eligible[i].ID < eligible[j].ID })
+
+	m.claimMu.Lock()
+	defer m.claimMu.Unlock()
+	if m.targetOwners == nil {
+		m.targetOwners = make(map[string]tabTargetKey)
+	}
+	if m.tabTargets == nil {
+		m.tabTargets = make(map[tabTargetKey]string)
+	}
+
+	// Forget claims whose target vanished from a non-empty discovery result.
+	if len(eligible) > 0 {
+		for targetID, owner := range m.targetOwners {
+			if _, ok := byID[targetID]; ok {
+				if _, ok := m.tabTargets[owner]; !ok {
+					delete(m.targetOwners, targetID)
+				}
+				continue
+			}
+			delete(m.targetOwners, targetID)
+			if current, ok := m.tabTargets[owner]; ok && current == targetID {
+				delete(m.tabTargets, owner)
+			}
+		}
+	}
+
+	// Honor explicit caller handles only while the target exists and is unowned.
+	for _, info := range infos {
+		if info.TargetID == "" || info.TabID == "" {
+			continue
+		}
+		if _, ok := byID[info.TargetID]; !ok {
+			continue
+		}
+		key := tabTargetKey{blockID: blockID, tabID: info.TabID}
+		if owner, ok := m.targetOwners[info.TargetID]; ok && owner != key {
+			continue
+		}
+		if existing := m.tabTargets[key]; existing != "" && existing != info.TargetID {
+			continue
+		}
+		m.claimTargetLocked(key, info.TargetID)
+	}
+
+	// Keep valid existing claims; match new tabs by URL deterministically.
+	for _, candidate := range candidates {
+		if targetID, ok := m.tabTargets[candidate.key]; ok {
+			if _, live := byID[targetID]; live {
+				continue
+			}
+			delete(m.tabTargets, candidate.key)
+		}
+		bestID := ""
+		for _, target := range eligible {
+			if _, owned := m.targetOwners[target.ID]; owned {
+				continue
+			}
+			if sameCDPURL(target.URL, candidate.url) {
+				bestID = target.ID
+				break
+			}
+		}
+		if bestID != "" {
+			m.claimTargetLocked(candidate.key, bestID)
+		}
+	}
+
+	// A single remaining tab and single remaining blank/unsettled page target
+	// belong together even before the target reports its requested URL. A
+	// concrete foreign URL is never paired this way.
+	var unmatched []cdpTabCandidate
+	for _, candidate := range candidates {
+		if m.tabTargets[candidate.key] == "" {
+			unmatched = append(unmatched, candidate)
+		}
+	}
+	var unsettled []cdpTarget
+	for _, target := range eligible {
+		if _, owned := m.targetOwners[target.ID]; owned {
+			continue
+		}
+		if cdpTargetUnsettled(target) {
+			unsettled = append(unsettled, target)
+		}
+	}
+	if len(unmatched) == 1 && len(unsettled) == 1 {
+		m.claimTargetLocked(unmatched[0].key, unsettled[0].ID)
+	}
+
+	resolved := make(map[tabTargetKey]string, len(infos))
+	for _, info := range infos {
+		key := tabTargetKey{blockID: blockID, tabID: info.TabID}
+		if targetID := m.tabTargets[key]; targetID != "" {
+			resolved[key] = targetID
+			continue
+		}
+		if info.TargetID != "" {
+			if owner, ok := m.targetOwners[info.TargetID]; !ok || owner == key {
+				resolved[key] = info.TargetID
+			}
+		}
+	}
+	return resolved
 }
 
 func (m *Manager) enrichTabs(ctx context.Context, blockID string, infos []TabInfo) []TabInfo {
+	return m.enrichTabsBounded(ctx, blockID, infos, true)
+}
+
+func (m *Manager) enrichTabsOnce(ctx context.Context, blockID string, infos []TabInfo) []TabInfo {
+	return m.enrichTabsBounded(ctx, blockID, infos, false)
+}
+
+func (m *Manager) enrichTabsBounded(ctx context.Context, blockID string, infos []TabInfo, poll bool) []TabInfo {
 	// Fill a stable positive handle even when the engine exposes no real
 	// webContents id. The agent bridge uses it only as a tab handle.
 	for i := range infos {
@@ -264,43 +574,95 @@ func (m *Manager) enrichTabs(ctx context.Context, blockID string, infos []TabInf
 			infos[i].WebContentsID = tabWebContentsID(blockID, infos[i].TabID)
 		}
 	}
-	targets := m.cdpTargets(ctx)
-	if len(targets) == 0 {
+	if len(infos) == 0 {
 		return infos
 	}
-	used := map[string]bool{}
-	for i := range infos {
-		if infos[i].TargetID != "" {
-			used[infos[i].TargetID] = true
-			continue
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	m.mu.Lock()
+	endpoint := m.cdpEndpoint
+	m.mu.Unlock()
+	if endpoint == "" {
+		return infos
+	}
+
+	interval := m.cdpPollInterval
+	if interval <= 0 {
+		interval = defaultCDPPollInterval
+	}
+	timeout := m.cdpPollTimeout
+	if !poll || timeout < 0 {
+		timeout = 0
+	}
+	deadline := time.Now().Add(timeout)
+
+	apply := func(resolved map[tabTargetKey]string, clearUnresolved bool) bool {
+		allResolved := true
+		for i := range infos {
+			key := tabTargetKey{blockID: blockID, tabID: infos[i].TabID}
+			if targetID := resolved[key]; targetID != "" {
+				infos[i].TargetID = targetID
+			} else if clearUnresolved {
+				infos[i].TargetID = ""
+			}
+			if infos[i].TargetID == "" {
+				allResolved = false
+			}
 		}
-		for _, target := range targets {
-			if target.Type != "" && target.Type != "page" || target.ID == "" || used[target.ID] {
-				continue
+		return allResolved
+	}
+	applyCurrentClaims := func() bool {
+		m.claimMu.Lock()
+		resolved := make(map[tabTargetKey]string, len(infos))
+		for _, info := range infos {
+			key := tabTargetKey{blockID: blockID, tabID: info.TabID}
+			if targetID := m.tabTargets[key]; targetID != "" {
+				resolved[key] = targetID
 			}
-			if sameCDPURL(target.URL, infos[i].URL) ||
-				(target.URL == "about:blank" && infos[i].URL == "about:blank") {
-				infos[i].TargetID = target.ID
-				used[target.ID] = true
-				break
+		}
+		m.claimMu.Unlock()
+		return apply(resolved, false)
+	}
+
+	for {
+		reqTimeout := cdpRequestTimeout
+		if poll && timeout > 0 {
+			if remaining := time.Until(deadline); remaining < reqTimeout {
+				reqTimeout = remaining
 			}
+		}
+		targets, ok := m.fetchCDPTargets(ctx, reqTimeout)
+		if ok {
+			if apply(m.reconcileTargets(targets, blockID, infos), true) || !poll {
+				return infos
+			}
+		} else {
+			if applyCurrentClaims() || !poll {
+				return infos
+			}
+		}
+		if ctx.Err() != nil {
+			return infos
+		}
+		if !poll || timeout <= 0 || !time.Now().Before(deadline) {
+			return infos
+		}
+		wait := interval
+		if remaining := time.Until(deadline); remaining < wait {
+			wait = remaining
+		}
+		if wait <= 0 {
+			return infos
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return infos
+		case <-timer.C:
 		}
 	}
-	// A single page target with no URL match still belongs to the only tab.
-	if len(infos) == 1 && infos[0].TargetID == "" {
-		pageCount := 0
-		onlyID := ""
-		for _, target := range targets {
-			if (target.Type == "" || target.Type == "page") && target.ID != "" {
-				pageCount++
-				onlyID = target.ID
-			}
-		}
-		if pageCount == 1 {
-			infos[0].TargetID = onlyID
-		}
-	}
-	return infos
 }
 
 func tabWebContentsID(blockID, tabID string) int {
@@ -450,6 +812,13 @@ func (st *blockState) attachMain(tabID string, view *mygo.WebView) {
 	})
 }
 
+func (st *blockState) newTabURL() string {
+	if url := strings.TrimSpace(st.homepage); url != "" && url != "about:blank" {
+		return url
+	}
+	return "about:blank"
+}
+
 func (st *blockState) addTabMain(rawURL string, opts TabAddOptions) *Tab {
 	if st.manager.win == nil {
 		return nil
@@ -473,7 +842,7 @@ func (st *blockState) navigateActive() {
 	if raw == "" {
 		return
 	}
-	normalized, err := NormalizeUserURL(raw)
+	normalized, err := NormalizeUserURLWithSearch(raw, st.searchTemplate)
 	if err != nil {
 		st.loadErr.Set(err.Error())
 		return
@@ -525,7 +894,13 @@ func (m *Manager) View(blockID string) ui.Element {
 // ViewURL builds the browser block view and seeds a new block state with the
 // block's configured URL. Existing persisted tabs win over initialURL.
 func (m *Manager) ViewURL(blockID, initialURL string) ui.Element {
-	st := m.ensureBlockURLMain(blockID, initialURL)
+	return m.ViewURLWithSearch(blockID, initialURL, "")
+}
+
+// ViewURLWithSearch seeds the block homepage and the search template used by
+// the address bar. Existing persisted tabs win over the homepage.
+func (m *Manager) ViewURLWithSearch(blockID, initialURL, searchTemplate string) ui.Element {
+	st := m.ensureBlockURLSearchMain(blockID, initialURL, searchTemplate)
 	st.syncViewsMain()
 	root := ui.Column().Style(browserRoot).Children(func() {
 		st.renderTabStrip()
@@ -549,7 +924,7 @@ func (m *Manager) ViewURL(blockID, initialURL string) ui.Element {
 				ui.Text("Start a new tab to browse.").Style(
 					s.FontSize(theme.FontSM), theme.TextMuted,
 				)
-				widgets.PrimaryButton("New tab", func() { st.addTabMain("about:blank", TabAddOptions{}) })
+				widgets.PrimaryButton("New tab", func() { st.addTabMain(st.newTabURL(), TabAddOptions{}) })
 			})
 		}, func() {
 			ui.Column().Style(browserContent).Children(func() {
@@ -623,7 +998,7 @@ func (st *blockState) renderTabStrip() {
 								m.Item("Close other tabs").Disabled(len(st.tabs.Peek()) <= 1).OnClick(func() { st.closeOtherTabsMain(tab.ID) })
 								m.Separator()
 								m.Item("New tab").OnClick(func() {
-									st.addTabMain("about:blank", TabAddOptions{})
+									st.addTabMain(st.newTabURL(), TabAddOptions{})
 								})
 							},
 						})
@@ -632,7 +1007,7 @@ func (st *blockState) renderTabStrip() {
 			})
 		})
 		widgets.IconButton(widgets.Icons.Plus, "New tab", func() {
-			st.addTabMain("about:blank", TabAddOptions{})
+			st.addTabMain(st.newTabURL(), TabAddOptions{})
 		})
 	})
 }
@@ -716,6 +1091,10 @@ func (m *Manager) Close() {
 			}
 		}
 	})
+	m.clearTargetClaims()
+	if m.cdpClient != nil {
+		m.cdpClient.CloseIdleConnections()
+	}
 }
 
 // ListTabs returns current tab info for a block.
@@ -785,7 +1164,7 @@ func (m *Manager) CloseTab(blockID, tabID string) (TabInfo, error) {
 		st.closeTabMain(tabID)
 	})
 	if closeErr == nil {
-		info = m.enrichTabs(context.Background(), blockID, []TabInfo{info})[0]
+		info = m.enrichTabsOnce(context.Background(), blockID, []TabInfo{info})[0]
 	}
 	return info, closeErr
 }
@@ -817,7 +1196,7 @@ func (m *Manager) ActivateTab(blockID, tabID string) (TabInfo, error) {
 		info = tabInfo(blockID, tab, true)
 	})
 	if actErr == nil {
-		info = m.enrichTabs(context.Background(), blockID, []TabInfo{info})[0]
+		info = m.enrichTabsOnce(context.Background(), blockID, []TabInfo{info})[0]
 	}
 	return info, actErr
 }
@@ -841,7 +1220,7 @@ func (m *Manager) PersistTab(blockID, tabID string, persist bool) (TabInfo, erro
 		info = tabInfo(blockID, tab, st.model.Active() == tabID)
 	})
 	if persistErr == nil {
-		info = m.enrichTabs(context.Background(), blockID, []TabInfo{info})[0]
+		info = m.enrichTabsOnce(context.Background(), blockID, []TabInfo{info})[0]
 	}
 	return info, persistErr
 }

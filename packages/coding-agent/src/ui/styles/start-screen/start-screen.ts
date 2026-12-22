@@ -10,6 +10,9 @@ import { tuiText, type UiNode } from "@linxiraos/pi-tui";
 import { type Block, defineRolePainter, EMPTY_BLOCK, type Hit, type PaintContext } from "@linxiraos/pi-tui/term/paint";
 import { padTo, spaces, truncate, visibleWidth, wrap } from "@linxiraos/pi-tui/text/width";
 import {
+	START_EFFORT_ACTION,
+	START_GIT_ACTION,
+	START_MODEL_ACTION,
 	START_PATH_ACTION,
 	START_VERSION_ACTION,
 	type StartScreenHint,
@@ -53,12 +56,40 @@ function logoRows(look: StartScreenLook, cx: PaintContext, width: number): strin
 	return centeredLines(logo, width);
 }
 
-function metaLine(theme: PaintContext["theme"], look: StartScreenLook): string {
-	const parts: string[] = [];
-	if (look.model) parts.push(theme.style("strong", look.model));
-	if (look.effort) parts.push(theme.style("muted", look.effort));
-	if (look.mode) parts.push(theme.style("accent", look.mode));
-	return parts.join(theme.style("dim", " · "));
+interface MetaChip {
+	readonly text: string;
+	readonly width: number;
+	readonly col: number;
+	readonly act?: string;
+}
+
+function metaLine(
+	theme: PaintContext["theme"],
+	look: StartScreenLook,
+	hoveredAct: string | undefined,
+): { readonly text: string; readonly chips: readonly MetaChip[] } {
+	const parts: { readonly plain: string; readonly styled: string; readonly act?: string }[] = [];
+	if (look.model)
+		parts.push({ plain: look.model, styled: theme.style("strong", look.model), act: START_MODEL_ACTION });
+	if (look.effort)
+		parts.push({ plain: look.effort, styled: theme.style("muted", look.effort), act: START_EFFORT_ACTION });
+	if (look.mode) parts.push({ plain: look.mode, styled: theme.style("accent", look.mode) });
+	if (parts.length === 0) return { text: "", chips: [] };
+	let text = "";
+	let col = 0;
+	const chips: MetaChip[] = [];
+	parts.forEach((part, index) => {
+		if (index > 0) {
+			const sep = theme.style("dim", " · ");
+			text += sep;
+			col += visibleWidth(" · ");
+		}
+		const width = visibleWidth(part.plain);
+		chips.push({ text: part.styled, width, col, ...(part.act ? { act: part.act } : {}) });
+		text += part.act && hoveredAct === part.act ? theme.bgFill("selectedBg", part.styled) : part.styled;
+		col += width;
+	});
+	return { text, chips };
 }
 
 function hintsLine(theme: PaintContext["theme"], hints: readonly StartScreenHint[]): string {
@@ -114,15 +145,34 @@ function buildFooter(node: UiNode, cx: PaintContext, look: StartScreenLook): Foo
 	const { theme, width } = cx;
 	if (width < 4) return undefined;
 	const hovered = cx.hovered(node)?.act;
+	const branchIcon = theme.symbols.icon("branch");
+	const gitRaw = look.git ? `${branchIcon ? `${branchIcon} ` : ""}${look.git.label}` : "";
+	const gitStyled = look.git ? theme.style(look.git.counts ? "statusLineGitDirty" : "statusLineGitClean", gitRaw) : "";
+	const right = gitStyled ? truncate(gitStyled, Math.max(2, Math.floor(width / 2)), "…") : "";
+	const rightWidth = visibleWidth(right);
+	const leftMax = Math.max(0, width - (rightWidth > 0 ? rightWidth + 1 : 0));
 	const leftStyled = `${theme.style("accent", look.repoName)}${theme.style("dim", `  ${look.cwd}`)}`;
-	const left = truncate(leftStyled, width, "…");
+	const left = truncate(leftStyled, leftMax, "…");
 	const leftWidth = visibleWidth(left);
 	const leftPainted = leftWidth > 0 && hovered === START_PATH_ACTION ? theme.bgFill("selectedBg", left) : left;
+	const rightPainted = rightWidth > 0 && hovered === START_GIT_ACTION ? theme.bgFill("selectedBg", right) : right;
+	const gap = Math.max(0, width - leftWidth - rightWidth);
+	const line = `${leftPainted}${spaces(gap)}${rightPainted}`;
 	const hits: Hit[] = [];
 	if (leftWidth > 0) {
 		hits.push({ row: 0, col: 0, width: leftWidth, height: 1, node, act: START_PATH_ACTION });
 	}
-	return { line: leftPainted, hits };
+	if (rightWidth > 0) {
+		hits.push({
+			row: 0,
+			col: width - rightWidth,
+			width: rightWidth,
+			height: 1,
+			node,
+			act: START_GIT_ACTION,
+		});
+	}
+	return { line, hits };
 }
 
 function frameCard(theme: PaintContext["theme"], rows: readonly string[], width: number, inner: number): string[] {
@@ -154,7 +204,7 @@ function paintStartScreen(node: UiNode, cx: PaintContext): Block {
 	const versionPainted = versionHovered ? theme.bgFill("selectedBg", versionText) : versionText;
 	const versionRow = spaces(versionIndent) + versionPainted;
 
-	const meta = metaLine(theme, look);
+	const meta = metaLine(theme, look, cx.hovered(node)?.act);
 	const framed = look.framed && cardWidth >= 12 && composer !== undefined;
 	const innerWidth = framed ? Math.max(1, cardWidth - 4) : cardWidth;
 	const composerBlock = composer ? cx.paint(composer, innerWidth) : EMPTY_BLOCK;
@@ -164,14 +214,14 @@ function paintStartScreen(node: UiNode, cx: PaintContext): Block {
 	let contentOffsetCol = left;
 	if (framed) {
 		const cardContent = [...composerRows];
-		if (meta) cardContent.push(centeredLine(meta, innerWidth));
+		if (meta.text) cardContent.push(centeredLine(meta.text, innerWidth));
 		const framedRows = frameCard(theme, cardContent, cardWidth, innerWidth);
 		cardRows = framedRows.map(row => spaces(left) + row);
 		contentOffsetRow = 1;
 		contentOffsetCol = left + 2;
 	} else {
 		cardRows = composerRows.map(row => spaces(left) + row);
-		if (meta) cardRows.push(centeredLine(meta, width));
+		if (meta.text) cardRows.push(centeredLine(meta.text, width));
 	}
 
 	const hintsRows: string[] = [];
@@ -245,6 +295,26 @@ function paintStartScreen(node: UiNode, cx: PaintContext): Block {
 	for (const hit of composerBlock.hits ?? []) {
 		const row = contentTop + hit.row;
 		if (row >= 0 && row < rows.length) hits.push({ ...hit, row, col: contentOffsetCol + hit.col });
+	}
+	if (meta.text && meta.chips.length > 0) {
+		const metaBodyRow = framed ? cardTop + 1 + composerRows.length : cardTop + composerRows.length;
+		const metaRow = topPad + metaBodyRow;
+		const metaWidth = framed ? innerWidth : width;
+		if (metaBodyRow >= 0 && metaBodyRow < body.length && metaRow >= 0 && metaRow < rows.length) {
+			const indent = Math.max(0, Math.floor((metaWidth - visibleWidth(meta.text)) / 2));
+			const metaCol = framed ? left + 2 + indent : indent;
+			for (const chip of meta.chips) {
+				if (!chip.act) continue;
+				hits.push({
+					row: metaRow,
+					col: metaCol + chip.col,
+					width: chip.width,
+					height: 1,
+					node,
+					act: chip.act,
+				});
+			}
+		}
 	}
 	if (includeVersion) {
 		const row = topPad + (includeLogo ? logo.length : 0);

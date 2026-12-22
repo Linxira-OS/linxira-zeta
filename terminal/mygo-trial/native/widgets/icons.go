@@ -2,7 +2,32 @@
 
 package widgets
 
-import "github.com/egoist/mygo/ui"
+import (
+	"sync"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+var menuIconCache sync.Map // *ui.SVG -> ui.MenuIcon
+
+// MenuIconFor converts one shared SVG into a native menu icon. Menus render
+// template icons in their own text color; the conversion is cached because
+// MyGo rasterizes each icon once.
+func MenuIconFor(svg *ui.SVG) ui.MenuIcon {
+	if svg == nil {
+		return nil
+	}
+	if cached, ok := menuIconCache.Load(svg); ok {
+		return cached.(ui.MenuIcon)
+	}
+	icon, err := mygo.NewMenuIconSVG(svg, true)
+	if err != nil {
+		return nil
+	}
+	actual, _ := menuIconCache.LoadOrStore(svg, icon)
+	return actual.(ui.MenuIcon)
+}
 
 // iconSet is the shared 24-unit stroke icon family. Icons inherit text color
 // through ui.Icon so light/dark themes apply without per-icon assets.
@@ -45,10 +70,20 @@ type iconSet struct {
 	More         *ui.SVG
 	CPU          *ui.SVG
 	Users        *ui.SVG
+	List         *ui.SVG
 	Keyboard     *ui.SVG
 	Commit       *ui.SVG
 	CornerDown   *ui.SVG
 	Sidebar      *ui.SVG
+	Minimize     *ui.SVG
+	Maximize     *ui.SVG
+	Restore      *ui.SVG
+	SplitRight   *ui.SVG
+	SplitDown    *ui.SVG
+	Move         *ui.SVG
+	Expand       *ui.SVG
+	History      *ui.SVG
+	Clear        *ui.SVG
 }
 
 // Icons is the single SVG icon set used by native shell, browser, panels and
@@ -92,10 +127,20 @@ var Icons = iconSet{
 	More:         icon(`<circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/>`),
 	CPU:          icon(`<rect x="7" y="7" width="10" height="10" rx="1"/><path d="M4 9h3M4 15h3M17 9h3M17 15h3M9 4v3M15 4v3M9 17v3M15 17v3"/>`),
 	Users:        icon(`<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 5a3 3 0 0 1 0 6"/><path d="M18 20a6 6 0 0 0-3-5.2"/>`),
+	List:         icon(`<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1" fill="currentColor" stroke="none"/>`),
 	Keyboard:     icon(`<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h.01M14 13h.01M18 13h.01M7 16h10"/>`),
 	Commit:       icon(`<circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>`),
 	CornerDown:   icon(`<path d="M6 5v8a4 4 0 0 0 4 4h8"/><path d="M15 14l3 3-3 3"/>`),
 	Sidebar:      icon(`<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>`),
+	Minimize:     icon(`<path d="M5 12h14"/>`),
+	Maximize:     icon(`<rect x="5" y="5" width="14" height="14" rx="1.5"/>`),
+	Restore:      icon(`<rect x="7" y="4" width="13" height="13" rx="1.5"/><path d="M4 8v11a1 1 0 0 0 1 1h11"/>`),
+	SplitRight:   icon(`<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/>`),
+	SplitDown:    icon(`<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 12h18"/>`),
+	Move:         icon(`<path d="M12 3v18M3 12h18"/><path d="M8 7l4-4 4 4M8 17l4 4 4-4M7 8l-4 4 4 4M17 8l4 4-4 4"/>`),
+	Expand:       icon(`<path d="M9 3H3v6M15 3h6v6M9 21H3v-6M15 21h6v-6"/>`),
+	History:      icon(`<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 2"/>`),
+	Clear:        icon(`<path d="M4 7h16M9 7V4h6v3M7 7l1 14h8l1-14"/>`),
 }
 
 // NamedIcon resolves the shared icon names carried by TSP nodes. It returns
@@ -130,6 +175,8 @@ func NamedIcon(name string) *ui.SVG {
 		return Icons.CPU
 	case "users":
 		return Icons.Users
+	case "list":
+		return Icons.List
 	case "brain", "wand", "sparkles":
 		return Icons.Sparkle
 	case "keyboard", "type":
@@ -195,7 +242,8 @@ func allIcons() []*ui.SVG {
 		icons.Folder, icons.FolderOpen, icons.File, icons.Settings, icons.Eye,
 		icons.Warning, icons.Info, icons.Error, icons.Clock, icons.Play, icons.Pause,
 		icons.Send, icons.Search, icons.Copy, icons.Link, icons.Lock, icons.Image,
-		icons.Sparkle, icons.More, icons.CPU, icons.Users, icons.Keyboard,
+		icons.Sparkle, icons.More, icons.CPU, icons.Users, icons.List, icons.Keyboard,
 		icons.Commit, icons.CornerDown, icons.Sidebar,
+		icons.Minimize, icons.Maximize, icons.Restore,
 	}
 }

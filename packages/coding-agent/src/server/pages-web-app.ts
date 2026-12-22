@@ -40,6 +40,35 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
 	".mp4": "video/mp4",
 };
 
+/**
+ * Canonical external-page surface table: route ownership for the static bundle
+ * host, the ADR-0101 `/pages/*` aliases and the serve identity advertisement.
+ * One list prevents identity/route drift (e.g. a page served but omitted from
+ * discovery).
+ */
+export const PAGES_SURFACE_MANIFEST = [
+	{ id: "home", path: "/home" },
+	{ id: "team", path: "/team" },
+	{ id: "rooms", path: "/rooms" },
+	{ id: "im", path: "/im" },
+	{ id: "models", path: "/models" },
+	{ id: "board", path: "/board" },
+	{ id: "plugins", path: "/plugins" },
+	{ id: "settings", path: "/settings" },
+] as const;
+
+export type PagesSurfaceId = (typeof PAGES_SURFACE_MANIFEST)[number]["id"];
+
+/** Short direct entries the main server classifies as pages-static. */
+export const PAGES_DIRECT_ENTRY_PATHS: Readonly<Record<string, true>> = Object.fromEntries(
+	PAGES_SURFACE_MANIFEST.map(entry => [entry.path, true]),
+);
+
+/** Stable ADR-0101 page path (`/pages/<id>/`). */
+export function pagesSurfacePath(id: PagesSurfaceId): string {
+	return `/pages/${id}/`;
+}
+
 /** Zeta-owned Team/Rooms bundle, mounted under `/zeta-pages/`. */
 export function resolvePagesDir(): string | null {
 	const explicit = process.env.ZETA_PAGES_DIR;
@@ -168,43 +197,24 @@ function fileResponse(req: Request, target: string, extension: string, immutable
 }
 
 /**
- * The Team/Rooms/IM/Models/Board/Plugins client route a request names, or
- * `null` for another path.
+ * The Team/Rooms/IM/Models/Board/Plugins/Settings client route a request
+ * names, or `null` for another path.
  *
  * `/zeta-pages/*` is the mounted bundle path; `/home`, `/team`, `/rooms`,
- * `/im`, `/models`, `/board` and `/plugins` are the direct entries; `/pages/*`
- * is the ADR-0101 stable alias.
+ * `/im`, `/models`, `/board`, `/plugins` and `/settings` are the direct
+ * entries; `/pages/*` is the ADR-0101 stable alias.
  * Trailing slashes collapse to the same client route, and the bundle's
  * `/assets/*` files are returned with the mount stripped.
  */
 export function resolvePagesSurfacePath(pathname: string): string | null {
 	const route = (suffix: string): string | null => {
 		const normalized = `/${suffix.replace(/^\/+|\/+$/g, "")}`;
-		if (
-			normalized === "/" ||
-			normalized === "/home" ||
-			normalized === "/team" ||
-			normalized === "/rooms" ||
-			normalized === "/im" ||
-			normalized === "/models" ||
-			normalized === "/board" ||
-			normalized === "/plugins"
-		)
-			return normalized === "/" ? "/home" : normalized;
-		return null;
+		if (normalized === "/") return "/home";
+		return PAGES_DIRECT_ENTRY_PATHS[normalized] === true ? normalized : null;
 	};
 	const direct = pathname.replace(/\/+$/, "") || "/";
 	if (direct === "/") return "/home";
-	if (
-		direct === "/home" ||
-		direct === "/team" ||
-		direct === "/rooms" ||
-		direct === "/im" ||
-		direct === "/models" ||
-		direct === "/board" ||
-		direct === "/plugins"
-	)
-		return direct;
+	if (PAGES_DIRECT_ENTRY_PATHS[direct] === true) return direct;
 	// The bundle's Vite base is `/zeta-pages/`, so hashed assets arrive under
 	// that prefix. Strip the mount and serve them from the pages build; without
 	// this the HTML boots but every asset URL falls through to the Pages build.

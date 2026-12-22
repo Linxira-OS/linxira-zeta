@@ -1553,6 +1553,25 @@ span.tsp-md-image,
     border-color: var(--accent-color);
 }
 
+/* External agent traffic renders as a small message window: accent border,
+   tinted header, and the direction arrow lives in the card title. */
+.tsp-card[data-role^="zeta.irc."] {
+    border-color: var(--accent-color);
+    border-left-width: 3px;
+    background: var(--panel-bg-color);
+    overflow: hidden;
+}
+
+.tsp-card[data-role^="zeta.irc."] > .tsp-card-head {
+    background: var(--hover-bg-color);
+    border-bottom: 1px solid var(--border-color);
+    border-radius: calc(var(--tsp-radius) - 1px) calc(var(--tsp-radius) - 1px) 0 0;
+}
+
+.tsp-card[data-role^="zeta.irc."] > .tsp-card-head .tsp-card-title {
+    color: var(--accent-color);
+}
+
 .tsp-card-head,
 .tsp-section-head {
     display: flex;
@@ -2951,6 +2970,23 @@ input.tsp-input {
     border: 1px solid var(--border-color);
     border-radius: var(--tsp-radius);
     background: var(--panel-bg-color);
+}
+
+.tsp-tool.tsp-irc-message {
+    border-color: var(--accent-color);
+    border-left-width: 3px;
+    background: var(--panel-bg-color);
+    overflow: hidden;
+}
+
+.tsp-tool.tsp-irc-message > .tsp-tool-head {
+    background: var(--hover-bg-color);
+    border-bottom: 1px solid var(--border-color);
+}
+
+.tsp-tool.tsp-irc-message .tsp-tool-title,
+.tsp-tool.tsp-irc-message .tsp-tool-target {
+    color: var(--accent-color);
 }
 
 .tsp-tool-inline {

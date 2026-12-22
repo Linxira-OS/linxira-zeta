@@ -200,6 +200,8 @@ export function projectTeamGraph(facts: TeamGraphFacts, query: TeamGraphQuery): 
 								lifecycle: agent.lifecycle,
 								cli: agent.cli,
 								model: agent.model,
+								thinking: agent.thinking,
+								personaId: agent.personaId,
 								queued: agent.queued,
 							},
 						}

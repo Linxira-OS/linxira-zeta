@@ -14,6 +14,9 @@ import type { TspSpan } from "@linxiraos/pi-wire";
 import { formatKeyHint } from "../keys/hints";
 import "../styles/start-screen";
 import {
+	START_EFFORT_ACTION,
+	START_GIT_ACTION,
+	START_MODEL_ACTION,
 	START_PATH_ACTION,
 	START_VERSION_ACTION,
 	type StartScreenHint,
@@ -27,20 +30,48 @@ export interface StartScreenProps {
 	readonly look: Accessor<StartScreenLook>;
 	onOpenWorkdir?: () => void;
 	onActivateVersion?: () => void;
+	onSwitchModel?: () => void;
+	onCycleEffort?: () => void;
+	onOpenGit?: () => void;
 }
 
-function metaSpans(look: StartScreenLook): TspSpan[] {
-	const spans: TspSpan[] = [];
-	if (look.model) spans.push({ t: look.model, s: "strong" });
+function metaNode(look: StartScreenLook): JSXNode {
+	const children: JSXNode[] = [];
+	const separator = (key: string): JSXNode => <text key={key} spans={[{ t: " · ", s: "dim" }]} wrap="none" />;
+	if (look.model) {
+		children.push(
+			<text
+				key="model"
+				role="zeta.start.model"
+				spans={[{ t: look.model, s: "strong" }]}
+				wrap="none"
+				actions={{ click: START_MODEL_ACTION }}
+				title="Switch model"
+			/>,
+		);
+	}
 	if (look.effort) {
-		if (spans.length > 0) spans.push({ t: " · ", s: "dim" });
-		spans.push({ t: look.effort, s: "muted" });
+		if (children.length > 0) children.push(separator("sep-effort"));
+		children.push(
+			<text
+				key="effort"
+				role="zeta.start.effort"
+				spans={[{ t: look.effort, s: "muted" }]}
+				wrap="none"
+				actions={{ click: START_EFFORT_ACTION }}
+				title="Cycle thinking effort"
+			/>,
+		);
 	}
 	if (look.mode) {
-		if (spans.length > 0) spans.push({ t: " · ", s: "dim" });
-		spans.push({ t: look.mode, s: "accent" });
+		if (children.length > 0) children.push(separator("sep-mode"));
+		children.push(<text key="mode" role="zeta.start.mode" spans={[{ t: look.mode, s: "accent" }]} wrap="none" />);
 	}
-	return spans;
+	return children.length > 0 ? (
+		<row key="meta" role="zeta.start.meta" justify="center" align="center">
+			{children}
+		</row>
+	) : null;
 }
 
 function hintSpans(hints: readonly StartScreenHint[]): TspSpan[] {
@@ -99,7 +130,7 @@ export function StartScreen(props: StartScreenProps): JSXNode {
 			</row>,
 			<col key="card" role="zeta.start.card" align="center">
 				{props.composer}
-				<text key="meta" role="zeta.start.meta" spans={metaSpans(look)} wrap="none" />
+				{metaNode(look)}
 			</col>,
 			<text key="hints" role="zeta.start.hints" spans={hintSpans(look.hints)} wrap="none" />,
 			look.status ? (
@@ -111,7 +142,7 @@ export function StartScreen(props: StartScreenProps): JSXNode {
 				/>
 			) : null,
 			<spacer key="grow" grow={1} />,
-			<row key="footer" role="zeta.start.footer" justify="start" align="center">
+			<row key="footer" role="zeta.start.footer" justify="between" align="center">
 				<text
 					key="path"
 					role="zeta.start.path"
@@ -123,6 +154,16 @@ export function StartScreen(props: StartScreenProps): JSXNode {
 					actions={{ click: START_PATH_ACTION }}
 					title={look.cwd}
 				/>
+				{look.git ? (
+					<text
+						key="git"
+						role="zeta.start.git"
+						spans={[{ t: look.git.label, s: look.git.counts ? "warning" : "success" }]}
+						wrap="none"
+						actions={{ click: START_GIT_ACTION }}
+						title={`Git: ${look.git.label}`}
+					/>
+				) : null}
 			</row>,
 		];
 	};
@@ -134,6 +175,9 @@ export function StartScreen(props: StartScreenProps): JSXNode {
 			onAction={act => {
 				if (act === START_PATH_ACTION) props.onOpenWorkdir?.();
 				else if (act === START_VERSION_ACTION) props.onActivateVersion?.();
+				else if (act === START_MODEL_ACTION) props.onSwitchModel?.();
+				else if (act === START_EFFORT_ACTION) props.onCycleEffort?.();
+				else if (act === START_GIT_ACTION) props.onOpenGit?.();
 			}}
 		>
 			{() => (nativeRendering() ? native() : props.composer)}

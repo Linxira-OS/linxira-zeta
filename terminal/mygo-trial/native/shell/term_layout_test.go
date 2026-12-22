@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/wavesrv"
@@ -37,8 +38,17 @@ func TestTerminalPaneDoesNotFillSibling(t *testing.T) {
 	if !ok || right.W < 20 {
 		t.Fatalf("right pane missing/starved: ok=%v right=%+v", ok, right)
 	}
-	if tt.HasExactText("terminal") || tt.HasExactText("Terminal") {
-		t.Fatalf("terminal block leaked generic kind/title chrome: %v", tt.Texts())
+	// The right rail shows the "Terminal" entry and the native terminal view
+	// can expose its own "Terminal" accessibility label; the terminal block
+	// must not add another generic kind/title header.
+	terminalTexts := 0
+	for _, text := range tt.Texts() {
+		if strings.EqualFold(strings.TrimSpace(text), "terminal") {
+			terminalTexts++
+		}
+	}
+	if terminalTexts > 2 {
+		t.Fatalf("terminal block leaked generic kind/title chrome: %q", tt.Texts())
 	}
 	app.Close()
 }

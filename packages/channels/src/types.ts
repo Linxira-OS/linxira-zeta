@@ -52,9 +52,9 @@ export interface ChannelInstanceConfig {
 	credentials: Record<string, unknown>;
 	options?: {
 		peerTokens?: Record<string, string>;
-		/** Feishu group receive policy; `all` needs `im:message.group_msg`. */
+		/** Feishu/Slack group receive policy; `all` needs the platform's full-message receive scope. */
 		groupMode?: "mention" | "all";
-		/** Feishu: answer messages authored by other bots. Default false. */
+		/** Feishu/Slack: answer messages authored by other bots. Default false. */
 		respondToBots?: boolean;
 	};
 }

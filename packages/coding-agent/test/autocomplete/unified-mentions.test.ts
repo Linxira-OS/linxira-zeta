@@ -408,6 +408,38 @@ describe("AgentsMentionSource (local & foreign mesh subagents)", () => {
 			"stencil · pid 7001",
 		);
 	});
+
+	it("orders same-tier peers by last activity", () => {
+		const recentPeers: MeshPeer[] = [
+			{
+				pid: 11,
+				project: "/work/app",
+				title: "Older",
+				sessionFile: null,
+				status: "idle",
+				agents: [],
+				lastActivityAt: 1_000,
+			},
+			{
+				pid: 22,
+				project: "/work/app",
+				title: "Newer",
+				sessionFile: null,
+				status: "idle",
+				agents: [],
+				lastActivityAt: 5_000,
+			},
+		];
+		const recentSource = new AgentsMentionSource({
+			registry: () => ({ list: () => [] }),
+			mesh: () => ({
+				project: "/work/app",
+				peers: options => (options?.allProjects ? recentPeers : recentPeers.slice()),
+			}),
+		});
+		const result = recentSource.querySync({ trigger: "@", prefix: "@", query: "", rawBody: "" });
+		expect(result.items.map(item => item.insertText)).toEqual(["agent://22", "agent://11"]);
+	});
 });
 
 describe("McpMentionSource & SshMentionSource", () => {

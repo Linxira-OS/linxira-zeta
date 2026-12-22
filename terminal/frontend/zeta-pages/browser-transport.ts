@@ -1,5 +1,14 @@
 import type { ClientBootstrap, ClientCommandAccepted, ClientCommandRequest, ClientEvent, ClientQueryRequest, ClientQueryResponse, ClientTransport, CommandName, QueryName, SubscriptionScope, Unsubscribe } from '@linxiraos/pages-contract';
 import type { ClientContextScope } from '@linxiraos/pages-contract';
+import { isNetworkFetchFailure } from './fetchError';
+import { HOST_RESYNC_REASONS } from './hostEvents';
+
+async function delay(ms: number): Promise<void> {
+  if (ms <= 0) return;
+  const { promise, resolve } = Promise.withResolvers<void>();
+  setTimeout(resolve, ms);
+  return promise;
+}
 
 export interface WebSocketLike { send(data: string): void; close(): void; onopen?: () => void; onmessage?: (event: { data: string }) => void; onclose?: () => void; }
 
@@ -9,7 +18,7 @@ export interface WebSocketLike { send(data: string): void; close(): void; onopen
  */
 export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
-export interface BrowserWebClientOptions { baseUrl: string; contextId?: string; supportsContexts?: boolean; fetcher?: FetchLike; webSocketFactory?: (url: string) => WebSocketLike; /** Reconnect base delay; a test seam, production omits it (500 ms). */ reconnectBaseMs?: number; }
+export interface BrowserWebClientOptions { baseUrl: string; contextId?: string; supportsContexts?: boolean; fetcher?: FetchLike; webSocketFactory?: (url: string) => WebSocketLike; /** Reconnect base delay; a test seam, production omits it (500 ms). */ reconnectBaseMs?: number; /** One-shot retry delay for network-rejected reads; production omits it (200 ms). */ retryDelayMs?: number; }
 
 /**
  * A non-2xx answer from the Pages host.
@@ -80,7 +89,19 @@ export class BrowserWebClientTransport implements ClientTransport {
   private async fetchBootstrap(): Promise<ClientBootstrap> {
     const headers: Record<string, string> = {};
     if (this.#options.contextId) headers['X-Pages-Context'] = this.#options.contextId;
-    const r = await this.#fetch(this.#base+'/api/v1/bootstrap',{method:'GET',credentials:'include',headers});
+    const get = () => this.#fetch(this.#base+'/api/v1/bootstrap',{method:'GET',credentials:'include',headers});
+    let r: Response;
+    try {
+      r = await get();
+    } catch (error) {
+      // A dev page can load before its Vite proxy target answers. Reads are
+      // safe to repeat once on a browser network rejection; HTTP errors and
+      // auth failures are not retried here.
+      if (this.#closed || !isNetworkFetchFailure(error)) throw error;
+      await delay(this.#options.retryDelayMs ?? 200);
+      if (this.#closed) throw new Error('transport_closed');
+      r = await get();
+    }
     if(!r.ok) throw new PagesHttpError(r.status, await errorCode(r));
     const csrf = r.headers.get('x-pages-csrf');
     if(csrf) this.#csrf = csrf;
@@ -103,6 +124,23 @@ export class BrowserWebClientTransport implements ClientTransport {
     let retry: number | undefined;
     let attempts = 0;
     let opened = false;
+    let everOpened = false;
+    let lastEnvelope: { readonly authorityEpoch: number; readonly stateVersion: number; readonly cursor: string; readonly occurredAt: string } | undefined;
+
+    /** The Host does not replay events across a socket gap; one resync is enough. */
+    const emitReconnectResync = () => {
+      if (!active || this.#closed) return;
+      const base = lastEnvelope;
+      const event: ClientEvent = {
+        kind: 'resync.required',
+        reason: HOST_RESYNC_REASONS.reconnect,
+        authorityEpoch: base?.authorityEpoch ?? 0,
+        stateVersion: base?.stateVersion ?? 0,
+        cursor: base?.cursor ?? '',
+        occurredAt: new Date().toISOString(),
+      };
+      try { listener(event); } catch {}
+    };
 
     /**
      * The host closes an event socket on device revoke, session expiry or a
@@ -128,8 +166,29 @@ export class BrowserWebClientTransport implements ClientTransport {
       this.#sockets.add(ws);
       const { promise: opening, resolve, reject } = Promise.withResolvers<void>();
       let settled = false;
-      ws.onopen=()=>{ attempts = 0; opened = true; ws.send(JSON.stringify({scope})); if (!settled) { settled = true; resolve(); } };
-      ws.onmessage=(e)=>{ try { listener(JSON.parse(e.data)); } catch {} };
+      ws.onopen=()=>{
+        attempts = 0;
+        opened = true;
+        ws.send(JSON.stringify({scope}));
+        if (!settled) { settled = true; resolve(); }
+        const reconnecting = everOpened;
+        everOpened = true;
+        if (reconnecting) emitReconnectResync();
+      };
+      ws.onmessage=(e)=>{
+        try {
+          const event = JSON.parse(e.data) as ClientEvent;
+          if (event !== null && typeof event === 'object' && typeof event.kind === 'string') {
+            lastEnvelope = {
+              authorityEpoch: typeof event.authorityEpoch === 'number' ? event.authorityEpoch : 0,
+              stateVersion: typeof event.stateVersion === 'number' ? event.stateVersion : 0,
+              cursor: typeof event.cursor === 'string' ? event.cursor : '',
+              occurredAt: typeof event.occurredAt === 'string' ? event.occurredAt : new Date().toISOString(),
+            };
+          }
+          listener(event);
+        } catch {}
+      };
       ws.onclose=()=>{
         this.#sockets.delete(ws);
         if (!settled) { settled = true; reject(new Error('websocket_closed')); }

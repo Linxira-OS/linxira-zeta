@@ -742,3 +742,313 @@ describe("active Team composer mentions", () => {
 		}
 	});
 });
+
+describe("active Team Hub worker controls", () => {
+	function controlSource() {
+		let current: ActiveTeamHubSnapshot = snapshot();
+		const calls = {
+			spawn: [] as string[],
+			configure: [] as Array<{ workerId: string; command: string }>,
+		};
+		const base = source();
+		const team: ActiveTeamHubSource = {
+			...base,
+			load: async () => current,
+			spawnWorker: async command => {
+				calls.spawn.push(command);
+				const id = `New${calls.spawn.length}`;
+				current = {
+					...current,
+					agents: [
+						...current.agents,
+						{
+							id,
+							label: id,
+							kind: "worker",
+							parentId: "Main",
+							status: "idle",
+							canObserve: true,
+							role: command.startsWith("teacher") ? "teacher" : "explicit",
+							...(command.startsWith("teacher") ? { personaId: "teacher" } : {}),
+							...(command.includes("anthropic/claude-opus-4-6") ? { model: "anthropic/claude-opus-4-6" } : {}),
+							...(command.includes("high") ? { thinking: "high" } : {}),
+						},
+					],
+				};
+				return {
+					id,
+					role: command.startsWith("teacher") ? "teacher" : "explicit",
+					cli: "good",
+					lifecycle: "ephemeral",
+					...(command.startsWith("teacher") ? { personaId: "teacher" } : {}),
+					...(command.includes("anthropic/claude-opus-4-6") ? { model: "anthropic/claude-opus-4-6" } : {}),
+					...(command.includes("high") ? { thinking: "high" } : {}),
+				};
+			},
+			configureWorker: async (workerId, command) => {
+				calls.configure.push({ workerId, command });
+				const model = /--model\s+(\S+)/u.exec(command)?.[1];
+				const thinking = /--thinking\s+(\S+)/u.exec(command)?.[1];
+				current = {
+					...current,
+					agents: current.agents.map(agent =>
+						agent.id === workerId
+							? {
+									...agent,
+									...(model === undefined ? {} : { model }),
+									...(thinking === undefined ? {} : { thinking }),
+								}
+							: agent,
+					),
+				};
+				return {
+					id: workerId,
+					...(model === undefined ? {} : { model }),
+					...(thinking === undefined ? {} : { thinking }),
+					liveUpdated: true,
+				};
+			},
+		};
+		return { source: team, calls, current: () => current };
+	}
+
+	test("n/t/c prompts drive spawn and configure through the source", async () => {
+		const team = controlSource();
+		const model = new ActiveTeamHubModel({
+			source: team.source,
+			refreshMs: 1_000_000,
+			requestRender: () => {},
+		});
+		await model.ready;
+		expect(model.spawnBlockedReason()).toBeUndefined();
+		expect(model.configureBlockedReason()).toBe(M.activeTeamHubConfigureSelectWorker);
+
+		expect(model.beginSpawnWorker()).toBe(true);
+		expect(model.actionOpen).toBe(true);
+		expect(model.actionKind).toBe("spawn");
+		expect(model.actionTitle).toBe(M.activeTeamHubSpawnTitle);
+		model.setActionDraft("explicit --lifecycle ephemeral --model anthropic/claude-opus-4-6 --thinking high");
+		expect(await model.submitAction()).toBe(true);
+		expect(team.calls.spawn).toEqual([
+			"explicit --lifecycle ephemeral --model anthropic/claude-opus-4-6 --thinking high",
+		]);
+		expect(model.actionOpen).toBe(false);
+		expect(model.notice).toContain("Spawned first-level worker New1");
+		expect(model.notice).toContain("model:anthropic/claude-opus-4-6");
+		expect(model.notice).toContain("thinking:high");
+		expect(model.selectedAgent?.id).toBe("New1");
+
+		model.beginSpawnWorker("teacher --model anthropic/claude-opus-4-6 --thinking high");
+		expect(await model.submitAction()).toBe(true);
+		expect(team.calls.spawn.at(-1)).toContain("teacher");
+		expect(model.notice).toContain("persona:teacher");
+
+		// Configure the selected direct first-level worker.
+		model.select("agent:Worker");
+		expect(model.configureBlockedReason()).toBeUndefined();
+		expect(model.beginConfigureWorker()).toBe(true);
+		expect(model.actionKind).toBe("configure");
+		expect(model.actionWorkerId).toBe("Worker");
+		expect(model.actionTitle).toContain("Worker");
+		model.setActionDraft("--model anthropic/claude-opus-4-6 --thinking high");
+		expect(await model.submitAction()).toBe(true);
+		expect(team.calls.configure).toEqual([
+			{ workerId: "Worker", command: "--model anthropic/claude-opus-4-6 --thinking high" },
+		]);
+		expect(model.notice).toContain("live session updated");
+		expect(model.selectedAgent).toMatchObject({
+			model: "anthropic/claude-opus-4-6",
+			thinking: "high",
+		});
+
+		// A room or main cannot be configured; empty prompts and source errors stay visible.
+		model.select("room:team");
+		expect(model.beginConfigureWorker()).toBe(false);
+		expect(model.error).toBe(M.activeTeamHubConfigureSelectWorker);
+		model.select("agent:Main");
+		expect(model.configureBlockedReason()).toBe(M.activeTeamHubConfigureSelectWorker);
+		model.beginSpawnWorker();
+		model.setActionDraft("");
+		expect(await model.submitAction()).toBe(false);
+		expect(model.error).toBe(M.activeTeamHubSpawnRequired);
+		expect(model.actionOpen).toBe(true);
+		expect(model.cancelAction()).toBe(true);
+		expect(model.actionOpen).toBe(false);
+		model.dispose();
+	});
+
+	test("source errors stay in the prompt and cancel leaves the Hub usable", async () => {
+		const team = controlSource();
+		const erroring: ActiveTeamHubSource = {
+			...team.source,
+			spawnWorker: async () => {
+				throw new Error("Role nope is not in the team catalog.");
+			},
+		};
+		const model = new ActiveTeamHubModel({ source: erroring, refreshMs: 1_000_000 });
+		await model.ready;
+		model.beginSpawnWorker("nope");
+		expect(await model.submitAction()).toBe(false);
+		expect(model.error).toBe("Role nope is not in the team catalog.");
+		expect(model.actionOpen).toBe(true);
+		expect(model.actionDraft()).toBe("nope");
+		model.cancelAction();
+		expect(model.actionOpen).toBe(false);
+		expect(model.error).toBeUndefined();
+		model.dispose();
+	});
+
+	test("attached/read-only sources refuse worker controls honestly", async () => {
+		const ctx = createInteractiveModeContext();
+		const presentation = await presentAttachedTeamWorkspace(
+			{ shell: ctx.shell, focusAgentSession: ctx.focusAgentSession },
+			{
+				readTeamHub: async () => ({ active: true, snapshot: snapshot() }),
+				postTeamRoom: async () => ({ seq: 1 }),
+			},
+			{},
+		);
+		if (presentation.kind !== "opened") throw new Error("expected opened");
+		const { model } = presentation.presentation;
+		expect(model.spawnBlockedReason()).toBe(M.activeTeamHubWorkerUnavailable);
+		expect(model.configureBlockedReason()).toBe(M.activeTeamHubWorkerUnavailable);
+		expect(model.beginSpawnWorker()).toBe(false);
+		expect(model.error).toBe(M.activeTeamHubWorkerUnavailable);
+		expect(model.actionOpen).toBe(false);
+		presentation.presentation.handle.close();
+	});
+
+	test("real overlay prompts accept typing, send, cancel and footer actions", async () => {
+		const team = controlSource();
+		const rev = signal(0);
+		const model = new ActiveTeamHubModel({
+			source: team.source,
+			refreshMs: 1_000_000,
+			requestRender: () => rev.set(rev() + 1),
+		});
+		await model.ready;
+		const term = mountOverlay(
+			() =>
+				activeTeamWorkspaceView({
+					model,
+					rev,
+					size: () => ({ columns: 140, rows: 44 }),
+					onClose: () => {},
+				}),
+			{ columns: 140, rows: 44, focusKind: "col" },
+		);
+		try {
+			term.render();
+			const screen = term.screen().join("\n");
+			expect(screen).toContain(M.activeTeamHubSpawnAction);
+			expect(screen).toContain(M.activeTeamHubConfigureAction);
+			expect(screen).toContain("n spawn");
+			expect(screen).toContain("t teacher");
+			const spawnButton = findNode(layerRoot(term), node => node.key() === "spawn-worker");
+			expect(propsOf(spawnButton).disabled).toBeUndefined();
+			const configureButton = findNode(layerRoot(term), node => node.key() === "configure-worker");
+			expect(propsOf(configureButton).disabled).toBe(M.activeTeamHubConfigureSelectWorker);
+
+			// Quick teacher prompt via `t`, edited through the real action editor.
+			term.press("t");
+			term.render();
+			expect(model.actionOpen).toBe(true);
+			expect(model.actionDraft()).toBe("teacher");
+			expect(term.screen().join("\n")).toContain(M.activeTeamHubSpawnTitle);
+			const editor = findNode(layerRoot(term), node => propsOf(node).role === "zeta.editor.team-workspace.action");
+			expect(propsOf(editor).sendable).toBe(true);
+			term.type(" --lifecycle resident");
+			expect(model.actionDraft()).toBe("teacher --lifecycle resident");
+			term.press("enter");
+			await settle();
+			expect(team.calls.spawn).toEqual(["teacher --lifecycle resident"]);
+			expect(model.actionOpen).toBe(false);
+			term.render();
+			expect(term.screen().join("\n")).toContain("Spawned first-level worker New1");
+
+			// Configure the selected worker from the footer button.
+			model.select("agent:Worker");
+			term.render();
+			const configureReady = findNode(layerRoot(term), node => node.key() === "configure-worker");
+			expect(propsOf(configureReady).disabled).toBeUndefined();
+			const panel = findNode(layerRoot(term), node => propsOf(node).role === "zeta.team.workspace.active");
+			panel?.handlers.onAction?.("configure-worker", {
+				type: "action",
+				key: "configure-worker",
+				act: "configure-worker",
+				mods: [],
+			});
+			expect(model.actionOpen).toBe(true);
+			term.render();
+			expect(term.screen().join("\n")).toContain("CONFIGURE WORKER · Worker");
+			term.type("--thinking low");
+			term.press("enter");
+			await settle();
+			expect(team.calls.configure).toEqual([{ workerId: "Worker", command: "--thinking low" }]);
+			expect(model.notice).toContain("Configured Worker: model unchanged · thinking:low");
+
+			// Escape cancels an open prompt without closing the workspace.
+			term.press("n");
+			term.render();
+			expect(model.actionOpen).toBe(true);
+			term.press("escape");
+			expect(model.actionOpen).toBe(false);
+			term.render();
+		} finally {
+			term.dispose();
+			model.dispose();
+		}
+	});
+
+	test("inspector and rows show persona/model/thinking/teacher fields", async () => {
+		const rev = signal(0);
+		const live = new ActiveTeamHubModel({
+			source: {
+				...source(),
+				load: async () => ({
+					...snapshot(),
+					agents: snapshot().agents.map(agent =>
+						agent.id === "Worker"
+							? {
+									...agent,
+									role: "teacher",
+									personaId: "teacher",
+									model: "anthropic/claude-opus-4-6",
+									thinking: "high",
+								}
+							: agent,
+					),
+				}),
+			},
+			refreshMs: 1_000_000,
+			requestRender: () => rev.set(rev() + 1),
+		});
+		await live.ready;
+		live.select("agent:Worker");
+		const term = mountOverlay(
+			() =>
+				activeTeamWorkspaceView({
+					model: live,
+					rev,
+					size: () => ({ columns: 130, rows: 40 }),
+					onClose: () => {},
+				}),
+			{ columns: 130, rows: 40, focusKind: "col" },
+		);
+		try {
+			term.render();
+			const screen = term.screen().join("\n");
+			expect(screen).toContain("teacher");
+			expect(screen).toContain("role:teacher");
+			expect(screen).toContain("persona:teacher");
+			expect(screen).toContain("anthropic/claude-opus-4-6");
+			expect(screen).toContain("thinking:high");
+			const row = live.entries.find(entry => entry.id === "agent:Worker");
+			expect(row?.annotation).toContain("persona:teacher");
+			expect(row?.annotation).toContain("thinking:high");
+		} finally {
+			term.dispose();
+			live.dispose();
+		}
+	});
+});

@@ -5,44 +5,177 @@ package shell
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
 
 type tabDragID string
 
-// registerShortcuts installs the window-scoped P2 shortcuts. Terminal and
-// text inputs keep keys they consume; the rest fall through to these.
+const (
+	chordTimeout = 2 * time.Second
+	chordSplit   = "split"
+)
+
+// registerShortcuts installs the window-scoped shortcuts. Terminal and text
+// inputs keep keys they consume; the rest fall through to these.
 func (a *App) registerShortcuts() {
 	ui.Shortcut(ui.Cmd, ui.KeyT, a.createTab)
 	ui.Shortcut(ui.Cmd, ui.KeyN, a.createBlock)
+	ui.Shortcut(ui.Cmd, ui.KeyComma, a.openSettings)
 	ui.Shortcut(ui.Cmd, ui.KeyD, func() { a.splitFocusedBlock("splitright") })
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyD, func() { a.splitFocusedBlock("splitdown") })
 	ui.Shortcut(ui.Cmd, ui.KeyM, a.magnifyToggle)
 	ui.Shortcut(ui.Cmd, ui.KeyW, a.closeFocusedBlock)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyW, a.closeActiveTab)
-	ui.Shortcut(ui.Cmd, ui.KeyB, a.toggleSidebar)
+	ui.Shortcut(ui.Cmd, ui.KeyI, a.refocusFocusedBlock)
+	ui.Shortcut(ui.Cmd, ui.KeyG, a.openConnectionSelector)
 	ui.Shortcut(ui.Cmd, ui.KeyTab, func() { a.cycleTab(1) })
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyTab, func() { a.cycleTab(-1) })
 	ui.Shortcut(ui.Cmd, ui.KeyBracketRight, func() { a.cycleTab(1) })
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyBracketRight, func() { a.cycleTab(1) })
 	ui.Shortcut(ui.Cmd, ui.KeyBracketLeft, func() { a.cycleTab(-1) })
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyBracketLeft, func() { a.cycleTab(-1) })
+	ui.Shortcut(0, ui.KeyF1, a.openHelp)
 	ui.Shortcut(0, ui.KeyF2, a.beginRenameActiveTab)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyN, a.createWorkspace)
-	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyLeft, func() { a.focusDirection(paneDirectionLeft) })
-	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyRight, func() { a.focusDirection(paneDirectionRight) })
-	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyUp, func() { a.focusDirection(paneDirectionUp) })
-	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyDown, func() { a.focusDirection(paneDirectionDown) })
-	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyH, func() { a.focusDirection(paneDirectionLeft) })
-	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyJ, func() { a.focusDirection(paneDirectionDown) })
-	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyK, func() { a.focusDirection(paneDirectionUp) })
-	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyL, func() { a.focusDirection(paneDirectionRight) })
+	ui.Shortcut(ui.Cmd|ui.Alt, ui.KeyM, a.minimizeWindow)
+	ui.Shortcut(0, ui.KeyF11, func() {
+		if a.Win != nil {
+			a.Win.ToggleFullScreen()
+		}
+	})
+	focusDir := func(direction string) func() {
+		return func() {
+			if a.disableCtrlShiftArrows() {
+				return
+			}
+			a.focusDirection(direction)
+		}
+	}
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyLeft, focusDir(paneDirectionLeft))
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyRight, focusDir(paneDirectionRight))
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyUp, focusDir(paneDirectionUp))
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyDown, focusDir(paneDirectionDown))
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyH, focusDir(paneDirectionLeft))
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyJ, focusDir(paneDirectionDown))
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyK, focusDir(paneDirectionUp))
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyL, focusDir(paneDirectionRight))
+	a.registerSplitChordShortcut()
 	tabs := []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9}
 	for i, key := range tabs {
 		index := i
 		ui.Shortcut(ui.Cmd, key, func() { a.activateTabIndex(index) })
 		ui.Shortcut(ui.Ctrl|ui.Shift, key, func() { a.focusLeafIndex(index) })
+	}
+}
+
+// registerSplitChordShortcut implements the two-step Ctrl+Shift+S chord
+// (MyGo has no chord-keymap API): the first key arms chordMode and the next
+// arrow key splits before or after the focused pane. The arrow shortcuts are
+// installed only while the chord is active so plain arrows keep their normal
+// focus/scroll behavior otherwise.
+func (a *App) registerSplitChordShortcut() {
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyS, a.beginSplitChord)
+	ui.Dynamic(func() {
+		if a.chordMode == nil || a.chordMode.Get() != chordSplit {
+			return
+		}
+		ui.Shortcut(0, ui.KeyLeft, func() { a.handleChordKey(0, ui.KeyLeft) })
+		ui.Shortcut(0, ui.KeyRight, func() { a.handleChordKey(0, ui.KeyRight) })
+		ui.Shortcut(0, ui.KeyUp, func() { a.handleChordKey(0, ui.KeyUp) })
+		ui.Shortcut(0, ui.KeyDown, func() { a.handleChordKey(0, ui.KeyDown) })
+	})
+}
+
+func (a *App) beginSplitChord() {
+	if a.chordMode == nil {
+		return
+	}
+	a.chordMu.Lock()
+	if a.chordCancel != nil {
+		a.chordCancel()
+		a.chordCancel = nil
+	}
+	a.chordSeq++
+	seq := a.chordSeq
+	if c := currentUI(); c != nil {
+		a.chordCancel = c.After(chordTimeout, func() { a.expireSplitChord(seq) })
+	}
+	a.chordMu.Unlock()
+	a.chordMode.Set(chordSplit)
+}
+
+func (a *App) expireSplitChord(seq uint64) {
+	a.chordMu.Lock()
+	if a.chordSeq != seq {
+		a.chordMu.Unlock()
+		return
+	}
+	a.chordCancel = nil
+	a.chordMu.Unlock()
+	if a.chordMode != nil && a.chordMode.Peek() != "" {
+		a.chordMode.Set("")
+	}
+}
+
+func (a *App) clearSplitChord() {
+	a.chordMu.Lock()
+	a.chordSeq++
+	if a.chordCancel != nil {
+		a.chordCancel()
+		a.chordCancel = nil
+	}
+	a.chordMu.Unlock()
+	if a.chordMode != nil && a.chordMode.Peek() != "" {
+		a.chordMode.Set("")
+	}
+}
+
+func (a *App) chordActive() bool {
+	return a.chordMode != nil && a.chordMode.Peek() == chordSplit
+}
+
+// handleChordKey consumes the second key of the split chord. An invalid
+// second key clears the chord and is consumed, as the React chord map does.
+func (a *App) handleChordKey(mods ui.Modifiers, key ui.Key) bool {
+	if !a.chordActive() {
+		return false
+	}
+	a.clearSplitChord()
+	if mods != 0 {
+		return true
+	}
+	switch key {
+	case ui.KeyLeft:
+		a.splitFocusedBlock("splitleft")
+	case ui.KeyRight:
+		a.splitFocusedBlock("splitright")
+	case ui.KeyUp:
+		a.splitFocusedBlock("splitup")
+	case ui.KeyDown:
+		a.splitFocusedBlock("splitdown")
+	}
+	return true
+}
+
+// refocusFocusedBlock restores keyboard focus to the focused layout leaf and
+// its block's focusable view (for example the native terminal view).
+func (a *App) refocusFocusedBlock() {
+	snap := a.currentSnapshot()
+	if snap == nil || snap.Layout == nil {
+		return
+	}
+	leaf := focusedLeafNode(snap, a.focusedNode.Peek())
+	if leaf == nil || leaf.ID == "" {
+		return
+	}
+	if a.focusedNode.Peek() != leaf.ID {
+		a.focusedNode.Set(leaf.ID)
+	}
+	blockID := activeBlockIDForLeaf(snap, leaf)
+	if el, ok := a.focusTargets[blockID]; ok && el.ID() != 0 {
+		el.Focus()
 	}
 }
 
@@ -60,6 +193,24 @@ func (a *App) registerThemeWatch() {
 				host.SetTheme(dark)
 			}
 		}
+	})
+}
+
+// registerLocaleWatch updates the native window title when the UI language
+// changes through app:language. The in-window chrome is rebuilt by the
+// Dynamic locale binding in View, with no native menu bar.
+func (a *App) registerLocaleWatch() {
+	if a.localeWatch {
+		return
+	}
+	a.localeWatch = true
+	ui.Watch(func() string {
+		return a.locale.Get()
+	}, func(locale, prev string) {
+		if locale == prev {
+			return
+		}
+		a.syncWindowTitle(a.Snapshot.Peek(), a.Workspaces.Peek())
 	})
 }
 

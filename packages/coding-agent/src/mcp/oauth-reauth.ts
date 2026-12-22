@@ -372,12 +372,53 @@ export async function probeMcpConnection(
 }
 
 /**
+ * Explicit endpoint pair from the server's `oauth` block. Providers without
+ * metadata discovery (e.g. Slack hosted MCP with manual client credentials)
+ * can launch the browser flow without an anonymous server probe first.
+ */
+function configuredOAuthEndpoints(config: MCPServerConfig): OAuthEndpoints | undefined {
+	const oauth = config.oauth;
+	const authorizationUrl = oauth?.authorizationUrl?.trim();
+	const tokenUrl = oauth?.tokenUrl?.trim();
+	if (!authorizationUrl && !tokenUrl) return undefined;
+	if (!authorizationUrl || !tokenUrl) {
+		throw new Error("oauth.authorizationUrl and oauth.tokenUrl must both be set for explicit OAuth endpoints.");
+	}
+	for (const [field, value] of [
+		["oauth.authorizationUrl", authorizationUrl],
+		["oauth.tokenUrl", tokenUrl],
+	] as const) {
+		let parsed: URL;
+		try {
+			parsed = new URL(value);
+		} catch {
+			throw new Error(`${field} is not a valid URL: ${value}`);
+		}
+		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+			throw new Error(`${field} must use http or https.`);
+		}
+	}
+	const clientId = oauth?.clientId?.trim();
+	const scopes = oauth?.scope?.trim();
+	const resource = oauth?.resource?.trim();
+	return {
+		authorizationUrl,
+		tokenUrl,
+		...(clientId ? { clientId } : {}),
+		...(scopes ? { scopes } : {}),
+		...(resource ? { resource } : {}),
+	};
+}
+
+/**
  * Resolve the OAuth endpoints a reauth needs from the server itself:
  * probe anonymously first (nothing destructive has happened yet), then either
  * take discovery metadata (a clean `initialize` is only weak evidence per the
  * MCP spec, so honor the explicit reauth when the server advertises OAuth) or
  * analyze the auth failure and discover from it. A tool-level challenge
- * overrides the clean probe result.
+ * overrides the clean probe result. Explicitly configured endpoints win
+ * without network discovery, so providers such as Slack MCP work with just
+ * client credentials in mcp.json.
  */
 export async function resolveMcpOAuthEndpointsFromServer(
 	config: MCPServerConfig,
@@ -404,6 +445,8 @@ export async function resolveMcpOAuthEndpointsFromServer(
 				: `stdio servers manage their own credentials, so Zeta has no OAuth to reauthorize. If the service supports OAuth over HTTP, configure it as ${httpHint} instead.`,
 		);
 	}
+	const explicitEndpoints = configuredOAuthEndpoints(config);
+	if (explicitEndpoints) return explicitEndpoints;
 	let connectionSucceeded = false;
 	let connectionError: Error | undefined;
 	try {

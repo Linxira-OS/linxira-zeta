@@ -60,6 +60,7 @@ import type { PagesHostContext } from "./registry.js";
 import { ConversationContexts, type ConversationContext } from "./conversation-contexts.js";
 import { resolveWorkspacePath } from "./ops/workspace.js";
 import { getRpcSession } from "../web-gateway/agents.js";
+import { subscribeStateInvalidation, type StateInvalidationEvent } from "../state-invalidation";
 import { conversationFeed } from "./conversation-feed.js";
 import { currentSessionId, snapshotFor } from "./ops/session.js";
 import type { OperatorStateSnapshot } from "./protocol/contracts/state.js";
@@ -215,6 +216,8 @@ export class PagesHost {
 	readonly #pairingReusable: boolean;
 	readonly #cursors = new Map<string, number>();
 	readonly #feeds = new Map<string, { sessionId: string; dispose: () => void }>();
+	/** Process-bus subscription kept only while at least one page socket is registered. */
+	#unsubscribeInvalidation: (() => void) | undefined;
 
 	constructor(operations: PagesOperations = new PagesOperations(), options: { pairingCode?: string } = {}) {
 		this.#operations = operations;
@@ -251,10 +254,14 @@ export class PagesHost {
 	/**
 	 * Resolve the caller.
 	 *
-	 * A cookie is authoritative when present: the persisted session is looked up
-	 * and bound to its device, and an invalid cookie fails rather than falling
-	 * back to a token header (a revoked session must not be resurrected by a
-	 * machine token the browser also carries). Without a cookie, a device or
+	 * A valid cookie is authoritative: the persisted session is looked up and
+	 * bound to its device. A cookie that no longer resolves fails rather than
+	 * falling back to a token header (a revoked session must not be resurrected
+	 * by a machine token the browser also carries). The one exception is a
+	 * genuine local socket in a plain local install (remote access off): a
+	 * stale/foreign cookie (loopback ports share `pages_session`) must not turn
+	 * every read into 401 and bounce the page to pairing — bootstrap would
+	 * establish the same implicit local authority. Without a cookie, a device or
 	 * machine token authenticated by the gateway is accepted as a stateless
 	 * caller — scope and binding still apply, CSRF does not (no ambient
 	 * authority).
@@ -267,27 +274,36 @@ export class PagesHost {
 		const cookie = pageSessionCookie(req);
 		if (cookie !== undefined) {
 			const live = await sessionStore().get(cookie);
-			if (live === undefined) {
-				this.#closeSockets(cookie);
-				this.#contexts.closeOwner(cookie);
+			if (live !== undefined) {
+				const counters = this.#counters.get(cookie) ?? { outstanding: 0, scope: { scope: "all" } };
+				this.#counters.set(cookie, counters);
+				if (mutate && (req.headers.get(PAGES_CSRF_HEADER) ?? req.headers.get(LEGACY_CSRF_HEADER)) !== live.csrf)
+					return undefined;
+				this.#sessionDevices.set(cookie, live.deviceId);
+				return [
+					cookie,
+					{
+						csrf: live.csrf,
+						expiresAt: live.expiresAt,
+						scope: counters.scope,
+						outstanding: counters.outstanding,
+						deviceId: live.deviceId,
+						...(live.binding !== undefined ? { binding: live.binding } : {}),
+					},
+				];
 			}
-			if (live === undefined) return undefined;
-			const counters = this.#counters.get(cookie) ?? { outstanding: 0, scope: { scope: "all" } };
-			this.#counters.set(cookie, counters);
-			if (mutate && (req.headers.get(PAGES_CSRF_HEADER) ?? req.headers.get(LEGACY_CSRF_HEADER)) !== live.csrf)
-				return undefined;
-			this.#sessionDevices.set(cookie, live.deviceId);
-			return [
-				cookie,
-				{
-					csrf: live.csrf,
-					expiresAt: live.expiresAt,
-					scope: counters.scope,
-					outstanding: counters.outstanding,
-					deviceId: live.deviceId,
-					...(live.binding !== undefined ? { binding: live.binding } : {}),
-				},
-			];
+			this.#closeSockets(cookie);
+			this.#contexts.closeOwner(cookie);
+			if (isGenuinelyLocalRequest(req, remoteAddr)) {
+				const config = await WebConfig.load();
+				if (!isRemoteModeActive(config.getData().remote)) {
+					return [
+						"",
+						{ csrf: "", expiresAt: this.#now(), scope: { scope: "all" }, outstanding: 0, stateless: true },
+					];
+				}
+			}
+			return undefined;
 		}
 		const local = isGenuinelyLocalRequest(req, remoteAddr);
 		const access = local
@@ -655,6 +671,17 @@ export class PagesHost {
 		// A cookie already proves a live session; a stateless token caller is
 		// authorized for reads but gets no cookie here (it pairs explicitly).
 		if (authorized !== undefined && hasCookie) {
+			// A stale/foreign cookie recovered as implicit local authority has no
+			// session behind it; replace it with a fresh local session so later
+			// requests get a real CSRF token and the browser stops sending it.
+			if (authorized[0] === "") {
+				const [sessionId, session] = await this.#createSession();
+				return json(bootstrap, 200, {
+					"set-cookie": this.#sessionCookie(req, sessionId),
+					[PAGES_CSRF_HEADER]: session.csrf,
+					[LEGACY_CSRF_HEADER]: session.csrf,
+				});
+			}
 			// A cookie session needs the CSRF token for mutations; hand it over on
 			// bootstrap as well as on pair so a WebView never needs a JS bridge.
 			return json(bootstrap, 200, {
@@ -890,9 +917,12 @@ export class PagesHost {
 					(selection === undefined || this.#contexts.peek(selection.id) === selection),
 			},
 		};
+		const teamContextCommand =
+			body.commandName === "team.room.post" ||
+			body.commandName === "team.worker.spawn" ||
+			body.commandName === "team.worker.configure";
 		const target =
-			selection !== undefined &&
-			(body.commandName.startsWith("evaluations.") || body.commandName === "team.room.post")
+			selection !== undefined && (body.commandName.startsWith("evaluations.") || teamContextCommand)
 				? selection
 				: (payloadTarget(body) ??
 					(selection !== undefined && SESSION_SELECTION_OPERATIONS.has(body.commandName) ? selection : undefined));
@@ -1026,6 +1056,7 @@ export class PagesHost {
 		const set = this.#sockets.get(sessionId) ?? new Set<PagesSocket>();
 		set.add(socket);
 		this.#sockets.set(sessionId, set);
+		this.#syncInvalidationSubscription();
 		void this.#syncRuntime(sessionId).catch(error =>
 			logger.warn("Pages runtime subscription failed", { error: String(error) }),
 		);
@@ -1041,12 +1072,40 @@ export class PagesHost {
 			this.#sockets.delete(sessionId);
 			this.#stopRuntime(sessionId);
 		}
+		this.#syncInvalidationSubscription();
 		if (set.size === 0) {
 			releasePagesPrivateOwner(sessionId);
 			releasePagesEvaluationOwner(sessionId);
 			releasePredictionPrivateOwner(sessionId);
 		}
 		if (cookieOwner && !this.#memoryOwnerConnected(cookieOwner)) releaseMemoryCredentials(cookieOwner);
+	}
+
+	/**
+	 * Fan an internal state invalidation out to every registered page socket as
+	 * the existing `state.changed` event. The wire contract is unchanged; sockets
+	 * bound to a live session also receive a fresh snapshot through the wrapper's
+	 * normal `state_changed` refresh path.
+	 */
+	notifyStateInvalidated(_event?: StateInvalidationEvent): void {
+		for (const owner of [...this.#sockets.keys()]) {
+			if ((this.#sockets.get(owner)?.size ?? 0) === 0) continue;
+			this.#emit(owner, { kind: "state.changed" });
+		}
+	}
+
+	/** Subscribe to the process invalidation bus only while sockets are attached. */
+	#syncInvalidationSubscription(): void {
+		if (this.#sockets.size > 0) {
+			if (this.#unsubscribeInvalidation !== undefined) return;
+			this.#unsubscribeInvalidation = subscribeStateInvalidation(event => {
+				this.notifyStateInvalidated(event);
+			});
+			return;
+		}
+		if (this.#unsubscribeInvalidation === undefined) return;
+		this.#unsubscribeInvalidation();
+		this.#unsubscribeInvalidation = undefined;
 	}
 
 	/**
@@ -1081,6 +1140,7 @@ export class PagesHost {
 		const sockets = this.#sockets.get(sessionId);
 		if (sockets === undefined) return;
 		this.#sockets.delete(sessionId);
+		this.#syncInvalidationSubscription();
 		for (const socket of sockets) {
 			try {
 				socket.close?.();
@@ -1256,7 +1316,15 @@ const SESSION_SELECTION_OPERATIONS = new Set<string>([
 	"evaluations.openWorkspace",
 	"team.graph.get",
 	"team.room.post",
+	"team.worker.spawn",
+	"team.worker.configure",
 	"session.state",
+	"tabs.list",
+	"tabs.open",
+	"tabs.activate",
+	"tabs.close",
+	"settings.panel.get",
+	"settings.panel.set",
 	"session.transcript.read",
 	"agent.transcript.read",
 	"agent.conversation.read",

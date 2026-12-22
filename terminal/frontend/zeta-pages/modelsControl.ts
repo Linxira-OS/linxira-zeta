@@ -6,7 +6,7 @@
  * duplication of the JSON contract, not a second state source: the page stores
  * one `ModelsControlSnapshot` and both the form and Blueprint render from it.
  */
-import { authFetch } from "./client";
+import { defaultGatewayFetch, type GatewayFetch } from "./gatewayRequest";
 import { isRecord } from "./typeGuards";
 
 export type ControlModelKind =
@@ -181,7 +181,7 @@ export interface ModelsControlSnapshot {
 	};
 }
 
-export type ModelsControlFetcher = (input: string, init?: RequestInit) => Promise<Response>;
+export type ModelsControlFetcher = GatewayFetch;
 
 /**
  * Validate the envelope before it reaches React. A gateway from another
@@ -216,7 +216,9 @@ export function parseModelsControlSnapshot(value: unknown): ModelsControlSnapsho
 	return value as unknown as ModelsControlSnapshot;
 }
 
-export async function fetchModelsControl(fetcher: ModelsControlFetcher = authFetch): Promise<ModelsControlSnapshot> {
+export async function fetchModelsControl(
+	fetcher: ModelsControlFetcher = defaultGatewayFetch,
+): Promise<ModelsControlSnapshot> {
 	const response = await fetcher("/api/models/control", { cache: "no-store", credentials: "include" });
 	if (!response.ok) throw new Error(`models control: HTTP ${response.status}`);
 	return parseModelsControlSnapshot(await response.json());

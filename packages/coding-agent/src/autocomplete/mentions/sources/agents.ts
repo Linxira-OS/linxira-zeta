@@ -291,7 +291,7 @@ export class AgentsMentionSource implements MentionSource {
 						item: buildForeignMainItem(peer, folder, mainHit.tier),
 						distance,
 						statusRank: statusOrder(peer.status),
-						recency: 0,
+						recency: peer.lastActivityAt ?? 0,
 						score: mainHit.score,
 					});
 				}
@@ -307,7 +307,7 @@ export class AgentsMentionSource implements MentionSource {
 					item: buildForeignSubagentItem(peer, sub, folder, subHit.tier),
 					distance,
 					statusRank: statusOrder(sub.status),
-					recency: 0,
+					recency: peer.lastActivityAt ?? 0,
 					score: subHit.score,
 				});
 			}

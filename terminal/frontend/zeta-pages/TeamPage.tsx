@@ -19,6 +19,7 @@ import type {
   WorkspaceId,
 } from "@linxiraos/pages-contract";
 import { hostErrorMessage, waitReceipt } from "./hostError";
+import { useHostInvalidation } from "./hostEvents";
 import { isRecord } from "./typeGuards";
 import { Icon } from "./icons";
 import { useI18n } from "./i18n";
@@ -53,6 +54,7 @@ import {
   teamKindCounts,
   teamLifetimeCounts,
   teamProjectOptions,
+  teamWorkerIsTeacher,
 } from "./teamGraph";
 import {
   buildTeamDemoGraph,
@@ -165,8 +167,27 @@ function NodeCard({
               <span className={`team-chip status-${lifecycle.status}`}>{t(STATUS_KEY[lifecycle.status])}</span>
             </>
           ) : null}
+          {agent && node.worker && teamWorkerIsTeacher(node) ? (
+            <span className="team-chip teacher">{t("teamHome.badge.teacher")}</span>
+          ) : null}
         </span>
-        {agent && node.worker ? <span className="team-node-activity">{[node.worker.role, node.worker.generation === undefined ? undefined : `g${node.worker.generation}`, node.worker.lifecycle, node.worker.cli, node.worker.model].filter(Boolean).join(" · ")}</span> : null}
+        {agent && node.worker ? (
+          <span className="team-node-activity">
+            {[
+              node.worker.role,
+              node.worker.personaId
+                ? t("teamHome.badge.persona", { persona: node.worker.personaId })
+                : undefined,
+              node.worker.generation === undefined ? undefined : `g${node.worker.generation}`,
+              node.worker.lifecycle,
+              node.worker.cli,
+              node.worker.model,
+              node.worker.thinking
+                ? t("teamHome.badge.thinking", { thinking: node.worker.thinking })
+                : undefined,
+            ].filter(Boolean).join(" · ")}
+          </span>
+        ) : null}
         {!agent && node.kind === "db-room" ? <span className="team-node-activity">{node.memberCount ?? 0} members · #{node.lastSeq ?? 0}</span> : null}
         {agent && node.assignment ? <span className="team-node-assignment">{node.assignment}</span> : null}
         {agent && node.activity && node.activity !== node.assignment ? (
@@ -221,7 +242,12 @@ function HexNodeList({
                 <span className="team-object-glyph" aria-hidden="true" />
               )}
               <span className="team-hex-list-name">{item.node.displayName}</span>
-              <span className="muted small">{nodeKindLabel(t, item.node.kind)}</span>
+              <span className="muted small">
+                {nodeKindLabel(t, item.node.kind)}
+                {item.node.kind === "subagent" && teamWorkerIsTeacher(item.node)
+                  ? ` · ${t("teamHome.badge.teacher")}`
+                  : ""}
+              </span>
             </button>
           </li>
         );
@@ -403,9 +429,13 @@ export function TeamHexView({
               const lifecycle = nodeLifecycle(item.node);
               const isSelected = selected === item.nodeId;
               const statusLabel = lifecycle ? t(STATUS_KEY[lifecycle.status]) : nodeKindLabel(t, item.node.kind);
+              const teacherSuffix =
+                item.node.kind === "subagent" && teamWorkerIsTeacher(item.node)
+                  ? ` · ${t("teamHome.badge.teacher")}`
+                  : "";
               const ariaLabel = t("team.hex.nodeLabel", {
                 name: item.node.displayName,
-                kind: nodeKindLabel(t, item.node.kind),
+                kind: `${nodeKindLabel(t, item.node.kind)}${teacherSuffix}`,
                 status: statusLabel,
               });
               return (
@@ -673,6 +703,7 @@ export function TeamPage({ client }: { client: PagesClient }) {
   const [nonce, setNonce] = useState(0);
 
   const graphVersionRef = useRef<string | undefined>(undefined);
+  const loadGraphRef = useRef<(showLoading: boolean) => void>(() => {});
 
   const refresh = useCallback(() => {
     // An explicit refresh must rebuild, not match the previous poll token.
@@ -719,6 +750,7 @@ export function TeamPage({ client }: { client: PagesClient }) {
 
   useEffect(() => {
     if (demoMode) {
+      loadGraphRef.current = () => {};
       if (demoGraph === undefined) {
         const sample = buildTeamDemoGraph();
         setDemoGraph(sample);
@@ -762,6 +794,9 @@ export function TeamPage({ client }: { client: PagesClient }) {
         inFlight = false;
       }
     };
+    loadGraphRef.current = showLoading => {
+      void load(showLoading);
+    };
     void load(true);
     const timer = setInterval(() => void load(false), 2000);
     const onVisibility = () => {
@@ -770,10 +805,15 @@ export function TeamPage({ client }: { client: PagesClient }) {
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       active = false;
+      loadGraphRef.current = () => {};
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [client, demoGraph, demoMode, project, lifetime, nonce, t]);
+
+  useHostInvalidation(client, () => {
+    loadGraphRef.current(false);
+  });
 
   const filterOptions = useMemo(
     () => (graph ? teamFilterOptions(graph) : { rooms: [] }),
@@ -1166,6 +1206,31 @@ export function TeamPage({ client }: { client: PagesClient }) {
             ) : null}
             {selectedAgentId ? (
               <><dt>{t("team.detail.agent")}</dt><dd>{selectedAgentId}</dd></>
+            ) : null}
+            {selectedNode !== undefined && isAgentNode(selectedNode) && selectedNode.worker ? (
+              <>
+                {selectedNode.worker.role ? (
+                  <><dt>{t("team.detail.workerRole")}</dt><dd>{selectedNode.worker.role}</dd></>
+                ) : null}
+                {selectedNode.worker.lifecycle ? (
+                  <><dt>{t("team.detail.lifecycle")}</dt><dd>{t(`teamHome.workerLifecycle.${selectedNode.worker.lifecycle}`)}</dd></>
+                ) : null}
+                {selectedNode.worker.personaId ? (
+                  <><dt>{t("team.detail.persona")}</dt><dd>{selectedNode.worker.personaId}</dd></>
+                ) : null}
+                {selectedNode.worker.model ? (
+                  <><dt>{t("team.detail.model")}</dt><dd>{selectedNode.worker.model}</dd></>
+                ) : null}
+                {selectedNode.worker.thinking ? (
+                  <><dt>{t("team.detail.thinking")}</dt><dd>{selectedNode.worker.thinking}</dd></>
+                ) : null}
+                {selectedNode.worker.cli ? (
+                  <><dt>{t("team.detail.cli")}</dt><dd>{selectedNode.worker.cli}</dd></>
+                ) : null}
+                {teamWorkerIsTeacher(selectedNode) ? (
+                  <><dt>{t("team.detail.teacher")}</dt><dd>{t("teamHome.badge.teacher")}</dd></>
+                ) : null}
+              </>
             ) : null}
             {selectedLifecycle ? (
               <>

@@ -66,6 +66,48 @@ describe("Team hex view rendering semantics", () => {
     expect(markup).not.toMatch(/revive|steer|delete/i);
   });
 
+  test("marks a teacher first-level worker in the graph accessibility label and keyboard list", () => {
+    setLocale("en");
+    const teacherGraph: TeamGraphReadModel = {
+      ...graph,
+      nodes: [
+        ...graph.nodes,
+        {
+          ...base,
+          nodeId: "teacher",
+          parentNodeId: "owner",
+          kind: "subagent",
+          agentId: "teacher-1" as never,
+          displayName: "Prof",
+          role: "worker",
+          worker: {
+            role: "teacher",
+            personaId: "teacher",
+            lifecycle: "resident",
+            model: "strong-model",
+            thinking: "high",
+          },
+          status: "running",
+          executionMode: "vibe",
+          lifetime: "persistent",
+        },
+      ],
+    };
+    const layout = buildTeamHexLayout(teacherGraph);
+    const markup = renderToStaticMarkup(
+      <TeamHexView
+        graph={teacherGraph}
+        layout={layout}
+        arcs={deriveTeamMessageArcs(teacherGraph, layout)}
+        showArcs={false}
+        selected={undefined}
+        onSelect={() => undefined}
+      />,
+    );
+    expect(markup).toContain("VIBE WORKER · Teacher");
+    expect(markup).toContain("Prof · VIBE WORKER · Teacher · Running");
+  });
+
   test("TeamPage defaults to the lanes view and exposes the Lanes | Hex toggle", () => {
     setLocale("en");
     const markup = renderToStaticMarkup(<TeamPage client={{} as never} />);

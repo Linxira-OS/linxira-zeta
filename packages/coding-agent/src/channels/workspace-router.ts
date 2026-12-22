@@ -103,6 +103,9 @@ const PLATFORM_LABEL: Record<string, string> = {
 	wechat: "WeChat",
 	feishu: "Feishu",
 	telegram: "Telegram",
+	discord: "Discord",
+	qq: "QQ",
+	slack: "Slack",
 };
 
 /** Why a routing/session command is refused in a room-bound chat. */

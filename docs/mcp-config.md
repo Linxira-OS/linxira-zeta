@@ -104,7 +104,7 @@ Shared fields for every transport:
 - `instructions?: boolean` — include server-provided instructions in the system prompt (default: `true`). Set `false` to omit that server's instructions without disabling its tools. Like `requestIdFormat`, this is OMP-specific and is ignored in configs translated from other tools.
 - `toolExposure?: "all" | "on-demand"` — tool exposure policy (default: `"all"`). `"all"` keeps the server's tools on the normal discoverable/top-level surface. `"on-demand"` connects the server and caches its definitions, but does not register its `mcp__<server>_*` tools in the session registry, active set, prompt catalog or `xd://` listing until each tool is admitted individually through `mcp_manage request_tool` or the existing `xd://`/runtime enable path. Admission is session-only and survives manager refresh/reconnect; tools added by `tools/list_changed` stay unadmitted, and disabling the server clears admissions. Like `instructions`, this OMP-specific field is ignored by configs translated from other tools (they behave as `"all"`).
 - `auth?: { ... }` — stored-credential metadata; managed credential injection is implemented for OAuth
-- `oauth?: { ... }` — explicit OAuth client and callback settings used during auth/reauth
+- `oauth?: { ... }` — explicit OAuth client, endpoint, scope, resource, and callback settings used during auth/reauth (`clientId`, `clientSecret`, `authorizationUrl`, `tokenUrl`, `scope`, `resource`, `redirectUri`, `callbackPort`, `callbackPath`, `prompt`). Explicit `authorizationUrl`/`tokenUrl` let providers without metadata discovery (such as Slack hosted MCP) launch the browser flow directly.
 
 Disable instructions when a server's guidance conflicts with your tool policy or adds unwanted context to every request, including subagent requests. If no connected server contributes instructions, the MCP Server Instructions section is omitted entirely. `instructions` does not distinguish connections: when two entries under different names describe the same endpoint, only the higher-priority entry is kept, together with its own `instructions` value, so set the option on the entry that wins (see `/mcp list`). A changed value applies to an already-connected server after `/mcp reload`.
 
@@ -280,7 +280,10 @@ profile for untrusted checkouts.
 {
 	"clientId": "...",
 	"clientSecret": "...",
+	"authorizationUrl": "https://provider.example/authorize",
+	"tokenUrl": "https://provider.example/token",
 	"scope": "optional space-separated scopes",
+	"resource": "https://mcp.example.com",
 	"redirectUri": "...",
 	"callbackPort": 3334,
 	"callbackPath": "/oauth/callback",
@@ -289,6 +292,8 @@ profile for untrusted checkouts.
 ```
 
 Use `oauth` when the MCP server requires explicit OAuth client, scope, or callback settings. The callback listener defaults to port `3000` and path `/callback`; an HTTP loopback `redirectUri` supplies its own port/path unless explicitly overridden. An HTTPS loopback redirect requires a distinct `callbackPort` for the local HTTP listener behind your TLS terminator.
+
+Set `authorizationUrl` and `tokenUrl` together to use fixed endpoints instead of server metadata discovery during `/mcp reauth`; this is the usual setup for Slack hosted MCP, which requires manual client credentials. `resource` supplies the RFC 8707 resource indicator (for Slack, `https://mcp.slack.com`). For Slack OAuth URLs, Zeta omits the non-Slack `resource` parameter from authorization/token/refresh requests, omits `scope` on refresh, and treats HTTP 200 `{ "ok": false, "error": … }` token responses as failures.
 
 A configured `oauth.scope` is the exact scope set OMP requests on the initial authorization and on `/mcp reauth`; it takes precedence over scopes advertised by the protected resource or its authentication challenge. Without it, OMP requests the advertised scopes. An `insufficient_scope` step-up challenge still adds the scopes it names to the ones already granted. Authorization-server `scopes_supported` is a catalogue of available scopes, not a request to grant all of them. OMP does not copy that catalogue into the login request. If the resource advertises no scopes, set `oauth.scope` to the scopes allowed for your registered client (for example, `"openid"` for an OpenID Connect login), or leave it unset to use the authorization server's defaults.
 
@@ -307,7 +312,11 @@ Example:
 			"url": "https://mcp.slack.com/mcp",
 			"oauth": {
 				"clientId": "YOUR_SLACK_CLIENT_ID",
-				"clientSecret": "YOUR_SLACK_CLIENT_SECRET"
+				"clientSecret": "YOUR_SLACK_CLIENT_SECRET",
+				"authorizationUrl": "https://slack.com/oauth/v2_user/authorize",
+				"tokenUrl": "https://slack.com/api/oauth.v2.user.access",
+				"scope": "search:read.public,search:read.private,channels:history,chat:write",
+				"resource": "https://mcp.slack.com"
 			},
 			"auth": {
 				"type": "oauth",
@@ -325,6 +334,35 @@ Relevant Slack endpoints from Slack's docs:
 - MCP endpoint: `https://mcp.slack.com/mcp`
 - Authorization endpoint: `https://slack.com/oauth/v2_user/authorize`
 - Token endpoint: `https://slack.com/api/oauth.v2.user.access`
+
+Slack does not support Dynamic Client Registration, so the `clientId`/`clientSecret`
+of a registered internal or Marketplace Slack app are required; the endpoint is
+Streamable HTTP (`type: "http"`), not SSE. This is the **agent-assisted MCP
+binding**: it gives the agent user-authorized Slack tools, but it is not an
+inbound channel listener and never creates a `channels.instances[]` entry.
+For Slack messages as an IM entrance, configure the `platform: slack` Socket
+Mode adapter described in [Channels → Slack](./channels.md#slack); the two
+binding forms may coexist.
+
+Agent-assisted setup uses the existing MCP surfaces:
+
+1. Inspect servers with `mcp_manage` (`action: "servers"` / `"list"`).
+2. Write the `slack` definition (including the `oauth`/`auth` block above) in
+   `~/.zeta/agent/mcp.json` or `.zeta/mcp.json`, install it with `mcp_manage`
+   (`action: "install"`, `target: "slack"`, `url:
+   "https://mcp.slack.com/mcp"`, `oauth: { clientId, clientSecret,
+   authorizationUrl, tokenUrl, scope?, resource? }`), or use `zetacode mcp
+   install slack --url https://mcp.slack.com/mcp --oauth-client-id … --oauth-client-secret …
+   --oauth-authorization-url https://slack.com/oauth/v2_user/authorize
+   --oauth-token-url https://slack.com/api/oauth.v2.user.access`. If a live
+   manager's initial connection fails with an OAuth challenge, the definition
+   is kept and the install reports that authorization is still required.
+3. Authorize the user token with `/mcp reauth slack` (or CLI print mode
+   `zetacode -p '/mcp reauth slack'`; the browser opens and the token is stored
+   per profile keyed by the server URL). Refresh uses the stored `refresh_token`;
+   enable Slack token rotation on the app to receive one.
+4. Verify with `mcp_manage` (`action: "status"` / `"describe"`) and use
+   `request_tool` when the server's tools are admitted on demand.
 
 ## Common copy-paste examples
 
@@ -386,7 +424,11 @@ This matches GitHub's official local Docker image `ghcr.io/github/github-mcp-ser
 			"url": "https://mcp.slack.com/mcp",
 			"oauth": {
 				"clientId": "YOUR_SLACK_CLIENT_ID",
-				"clientSecret": "YOUR_SLACK_CLIENT_SECRET"
+				"clientSecret": "YOUR_SLACK_CLIENT_SECRET",
+				"authorizationUrl": "https://slack.com/oauth/v2_user/authorize",
+				"tokenUrl": "https://slack.com/api/oauth.v2.user.access",
+				"scope": "search:read.public,search:read.private,channels:history,chat:write",
+				"resource": "https://mcp.slack.com"
 			},
 			"auth": {
 				"type": "oauth",
@@ -398,6 +440,10 @@ This matches GitHub's official local Docker image `ghcr.io/github/github-mcp-ser
 	}
 }
 ```
+
+This is agent tooling, not an inbound channel adapter; see the
+[Slack binding-forms section](./channels.md#slack) for the Socket Mode channel
+adapter and how the two modes differ.
 
 ## Secrets and variable resolution
 
@@ -545,7 +591,7 @@ One-click entry points all toggle the same setting and reconcile only `mcp-prese
 - TUI `/settings` → Tools → Discovery & MCP → **StyleKit MCP**, and the Web/desktop settings tools tab
 - `/mcp preset list|install|uninstall|show <preset>` (TUI and ACP/text; `show` prints JSON)
 - `/extensions` dashboard preset row (provider `mcp-presets`)
-- `zetacode mcp preset list|install|uninstall|show <preset>` (also `enable`/`disable`/`remove`/`list`/`show`/`tools`)
+- `zetacode mcp preset list|install|uninstall|show <preset>` (also `enable`/`disable`/`remove`/`list`/`show`/`tools`); `zetacode mcp install <name> --url <url> --oauth-client-id … --oauth-client-secret … --oauth-authorization-url … --oauth-token-url …` writes explicit HTTP OAuth config for servers such as Slack MCP
 - the agent-facing `mcp_manage` tool (see [mcp_manage](./tools/mcp_manage.md))
 
 `/mcp enable|disable|remove stylekit` routes to the setting when no real config entry shadows it and never writes a shadow preset into `mcp.json`; if a real user/project entry named `stylekit` exists, the command operates on that entry instead. In an ACP session the client owns the MCP server list, so installing a preset persists `mcp.presets.stylekit` for future Zeta-hosted sessions and reports that it does not activate in the ACP-owned session.
@@ -603,7 +649,7 @@ That is the default `on-demand` behavior: the server connects and caches its six
 
 ### The agent needs to install or configure another MCP server
 
-Ask the agent to use `mcp_manage` (`install` with `url`/`command` and optional `args`/`headers`/`env`/`toolExposure`/`scope`, then `enable`/`disable`/`remove`/`reload`). It validates configs, writes the selected scope, reconciles the live manager, and rolls back a failed initial connection. CLI/package installation still uses the normal `bash` or `plugin_manager` tools, subject to the existing tool approval/YOLO policy.
+Ask the agent to use `mcp_manage` (`install` with `url`/`command` and optional `args`/`headers`/`env`/`oauth`/`toolExposure`/`scope`, then `enable`/`disable`/`remove`/`reload`). It validates configs, writes the selected scope, reconciles the live manager, and rolls back a failed initial connection—except an HTTP/SSE server with `oauth` metadata whose connection fails with an auth challenge, where the definition is kept pending `/mcp reauth <name>`. `zetacode mcp install` accepts the same OAuth settings via `--oauth-client-id`, `--oauth-client-secret`, `--oauth-authorization-url`, `--oauth-token-url`, `--oauth-scope`, `--oauth-resource`, `--oauth-redirect-uri`, and `--oauth-callback-port`. CLI/package installation still uses the normal `bash` or `plugin_manager` tools, subject to the existing tool approval/YOLO policy.
 
 ### Codex's `node_repl` server is configured but never loads
 

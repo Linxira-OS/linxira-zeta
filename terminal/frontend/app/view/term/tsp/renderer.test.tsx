@@ -1756,6 +1756,30 @@ describe("TspSurface side rail", () => {
 		expect(markup).not.toContain("also hidden");
 	});
 
+	it("renders IRC cards with semantic role and tone hooks for message-window styling", () => {
+		const markup = render([
+			node("irc", "card", { role: "zeta.irc.incoming", tone: "info", head: "IRC ⟵ Anna", collapsible: true }, [
+				node("irc-md", "md", { text: "Review the parser" }),
+			]),
+		]);
+		expect(markup).toContain('data-role="zeta.irc.incoming"');
+		expect(markup).toContain('data-tone="info"');
+		expect(markup).toContain("IRC ⟵ Anna");
+		expect(markup).toContain("tsp-card");
+
+		const outgoing = render([
+			node("irc-out", "tool", {
+				role: "zeta.tool.write",
+				name: "write",
+				title: "IRC",
+				target: "➤ Reviewer",
+				status: "done",
+			}),
+		]);
+		expect(outgoing).toContain("tsp-irc-message");
+		expect(outgoing).toContain("➤ Reviewer");
+	});
+
 	it("keeps the first screen composed: cards, composer and a cell-sized rail", () => {
 		const markup = render([
 			node("root", "col", {}, [

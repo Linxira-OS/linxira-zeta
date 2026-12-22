@@ -87,6 +87,8 @@ import type {
 	ResidentsReadModel,
 	SessionHistoryReadModel,
 	SessionHistoryStatus,
+	SessionTabsView,
+	SettingsPanelReadModel,
 	LocalRoomContactsReadModel,
 	LocalRoomEventReadModel,
 	LocalRoomMemberReadModel,
@@ -168,6 +170,10 @@ export interface QueryInputMap
 	};
 	"residents.list": EmptyInput;
 	"session.state": EmptyInput;
+	/** Global backend-owned session tab strip (TUI/attach and web share one store). */
+	"tabs.list": EmptyInput;
+	/** Full localized web Settings panel; credentials are always masked. */
+	"settings.panel.get": SettingsPanelGetInput;
 	"home.get": EmptyInput;
 	"models.get": { readonly workspaceId?: WorkspaceId };
 	"models.adaptation.resolve": ModelAdaptationInput;
@@ -264,6 +270,10 @@ export interface QueryResultMap
 	"residents.list": ResidentsReadModel;
 	/** Reused from the protocol as a public shape. */
 	"session.state": OperatorStateSnapshot;
+	/** Backend-owned session tab strip with live availability and optimistic revision. */
+	"tabs.list": SessionTabsView;
+	/** Normalized Settings panel payload; credential values stay masked. */
+	"settings.panel.get": SettingsPanelReadModel;
 	"home.get": HomeReadModel;
 	"models.get": ModelConfigReadModel;
 	"models.adaptation.resolve": ModelAdaptationResult;
@@ -465,6 +475,51 @@ export interface AgentDefinitionConfigureInput {
 	readonly overrideModel?: string | null;
 	readonly prewalkOverride?: string | null;
 	readonly advisorOverride?: string | null;
+}
+
+/** Open (or refresh) a backend-owned tab for an existing session. */
+export interface TabsOpenInput {
+	readonly sessionId: string;
+	readonly cwd?: string;
+	readonly title?: string;
+	/** Defaults to true: opening activates the tab and updates the Pages selection. */
+	readonly activate?: boolean;
+	/** Must match the conversation context workspace when one is selected. */
+	readonly workspaceId?: WorkspaceId;
+}
+
+/** Activate one tab; `revision` enables optimistic conflict detection. */
+export interface TabsActivateInput {
+	readonly tabId: string;
+	readonly revision?: number;
+}
+
+/** Close one tab view (never stops the backend session). */
+export interface TabsCloseInput {
+	readonly tabId: string;
+	readonly revision?: number;
+}
+
+/** Query input for the localized web Settings panel. */
+export interface SettingsPanelGetInput {
+	readonly lang?: "en" | "zh";
+}
+
+/** Persist one Settings panel path through the existing gateway writer. */
+export interface SettingsPanelSetInput {
+	readonly path: string;
+	readonly value: unknown;
+	readonly lang?: "en" | "zh";
+}
+
+/** Result of `settings.panel.set`: effective value plus the refreshed panel. */
+export interface SettingsPanelSetResult {
+	readonly ok: true;
+	readonly path: string;
+	readonly value: unknown;
+	/** Layer that still shadows the written global value, when any. */
+	readonly overriddenBy?: string;
+	readonly panel: SettingsPanelReadModel;
 }
 
 /**
@@ -726,6 +781,14 @@ interface CoreCommandInputMap extends EvaluationWorkspaceCommandInputMap {
 	"models.catalog.refresh": EmptyInput;
 	/** Persist the quick model-switch rotation order into config.yml. */
 	"models.cycleOrder.set": { readonly order: ReadonlyArray<string> };
+	/** Open or refresh a backend-owned session tab. */
+	"tabs.open": TabsOpenInput;
+	/** Activate a tab; optional `revision` preserves optimistic conflict semantics. */
+	"tabs.activate": TabsActivateInput;
+	/** Close a tab view; never stops the session. */
+	"tabs.close": TabsCloseInput;
+	/** Persist one non-credential Settings panel path through `PUT /api/settings`. */
+	"settings.panel.set": SettingsPanelSetInput;
 	/** Targeted web-search config write (web_search.* / providers.webSearch* / searxng.* / exa.*). */
 	"models.webSearch.set": ModelWebSearchSetInput;
 	/** Store a search engine api_key in the local credential store (agent.db). */
@@ -878,6 +941,34 @@ interface CoreCommandInputMap extends EvaluationWorkspaceCommandInputMap {
 		readonly workspaceId?: WorkspaceId;
 		readonly sessionId?: SessionId;
 	};
+	/**
+	 * Spawn one direct first-level Team worker from the role catalog through the
+	 * same service as `vibe_spawn`. Requires the active owner/workspace/session.
+	 */
+	"team.worker.spawn": {
+		readonly role: string;
+		readonly lifecycle?: "resident" | "ephemeral";
+		readonly persona?: string;
+		readonly name?: string;
+		readonly prompt?: string;
+		readonly model?: string;
+		readonly thinking?: string;
+		readonly cwd?: string;
+		readonly cli?: "fast" | "good";
+		readonly workspaceId?: WorkspaceId;
+		readonly sessionId?: SessionId;
+	};
+	/**
+	 * Change model/thinking on an existing direct first-level Team worker.
+	 * Updates the live child session when possible and persists for rehydrate.
+	 */
+	"team.worker.configure": {
+		readonly workerId: string;
+		readonly model?: string;
+		readonly thinking?: string;
+		readonly workspaceId?: WorkspaceId;
+		readonly sessionId?: SessionId;
+	};
 	/** Local room commands. Delivery uses the existing session queue, never a new scheduler. */
 	"room.create": {
 		readonly roomKind: "super" | "repo" | "main";
@@ -937,6 +1028,27 @@ interface CoreCommandInputMap extends EvaluationWorkspaceCommandInputMap {
 
 export type CommandInputMap = CoreCommandInputMap & RuntimeCommandInputMap;
 
+/** Projected facts of one user-initiated first-level Team worker spawn. */
+export interface TeamWorkerSpawnResult {
+	readonly workerId: string;
+	readonly jobId: string;
+	readonly role: string;
+	readonly cli: "fast" | "good";
+	readonly lifecycle?: "resident" | "ephemeral";
+	readonly personaId?: string;
+	readonly model?: string;
+	readonly thinking?: string;
+}
+
+/** Outcome of one `team.worker.configure` model/thinking change. */
+export interface TeamWorkerConfigureResult {
+	readonly workerId: string;
+	readonly model?: string;
+	readonly thinking?: string;
+	/** True when the change was also applied to a live local child session. */
+	readonly liveUpdated: boolean;
+}
+
 interface CoreCommandResultMap extends EvaluationWorkspaceCommandResultMap {
 	"timeTravel.settings.set": TimeTravelSettings;
 	"timeTravel.cleanup": { readonly removed: number };
@@ -981,6 +1093,10 @@ interface CoreCommandResultMap extends EvaluationWorkspaceCommandResultMap {
 	"models.discovery.refresh": ConfigWriteResult;
 	"models.catalog.refresh": ModelCatalogRefreshResult;
 	"models.cycleOrder.set": ConfigWriteResult;
+	"tabs.open": SessionTabsView;
+	"tabs.activate": SessionTabsView;
+	"tabs.close": SessionTabsView;
+	"settings.panel.set": SettingsPanelSetResult;
 	"models.webSearch.set": ConfigWriteResult;
 	"models.webSearch.credential.set": ConfigWriteResult;
 	"models.webSearch.credential.remove": ConfigWriteResult;
@@ -1009,6 +1125,8 @@ interface CoreCommandResultMap extends EvaluationWorkspaceCommandResultMap {
 	"git.execute": GitOperationResult;
 	"github.execute": GitHubOperationResult;
 	"team.room.post": { readonly seq: number };
+	"team.worker.spawn": TeamWorkerSpawnResult;
+	"team.worker.configure": TeamWorkerConfigureResult;
 	"room.create": LocalRoomSummaryReadModel;
 	"room.member.add": LocalRoomMemberReadModel;
 	"room.member.remove": { readonly removed: true };

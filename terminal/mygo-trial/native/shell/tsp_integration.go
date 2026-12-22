@@ -4,75 +4,141 @@ package shell
 
 import (
 	"context"
+	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/browser"
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/i18n"
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/theme"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/tsp"
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/wavesrv"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/widgets"
 )
 
+var tspPageHeaderStyle = s.Of(
+	s.Width(s.Fill), s.Height(theme.ControlSM), s.Padding(0, theme.SpaceSM),
+	s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceSM),
+	s.Background(theme.ToolbarBg),
+	s.BorderWidth(0, 0, theme.Hairline, 0), s.BorderColor(theme.BorderSubtle),
+)
+
 // renderTSPHost renders the active native TSP surface for one terminal block.
-// The host snapshot signal drives inner rebuilds so streamed transcript and
-// tool updates do not recreate the surrounding native terminal.
+// The host snapshot signal drives the stateful renderer and the tab strip, so
+// streamed transcript/tool updates neither recreate the surrounding terminal
+// nor reset disclosures, menus and editors.
 func (a *App) renderTSPHost(blockID string, host *tsp.Host, sig *ui.Signal[tsp.HostSnapshot]) {
-	_ = blockID
-	ui.Dynamic(func() {
-		snapshot := sig.Get()
-		surface := activeTSPSurface(snapshot)
-		if surface == nil {
-			return
+	if host == nil || sig == nil {
+		return
+	}
+	state := termHostUIFor(host)
+	if state == nil {
+		return
+	}
+	if state.renderer == nil {
+		state.renderer = tsp.NewRenderer(nil, tsp.RenderOptions{})
+		state.rendererSurfaceID = ""
+		state.rendererRev = -1
+	}
+	ui.Watch(func() int {
+		return sig.Get().Revision
+	}, func(_ int, _ int) {
+		a.syncTSPSurfaceRenderer(host, state, sig)
+	})
+	root := ui.Column().Style(
+		s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
+		s.Align(s.Stretch), s.Background(s.Palette.Background), s.Overflow(s.Clip),
+	).OnKey(func(ev ui.KeyEvent) bool {
+		if host == nil || !host.SupportsSurfaceInput() {
+			return false
 		}
-		opts := tsp.RenderOptions{
-			Emit: func(ev tsp.Event) {
-				host.SendSurfaceEvent(surface.ID, ev)
-			},
-			Blobs:    host.Blobs(),
-			Features: snapshot.Features,
-			OnOpenURL: func(raw string) {
-				if ui.SafeToOpen(raw) {
-					_ = mygo.Shell.OpenExternal(raw)
-				}
-			},
-			OpenWeb: func(node *tsp.Node) {
-				if u, ok := node.Props["url"].(string); ok && u != "" {
-					if ui.SafeToOpen(u) {
-						title, _ := node.Props["title"].(string)
-						a.openWebBlock(u, title)
-					}
-				}
-			},
-			FocusID:      surface.FocusedID,
-			Conversation: surface.Mode == tsp.SurfaceInline && surface.Role == "zeta.session",
+		surface := activeTSPSurface(sig.Peek())
+		if surface == nil || !surface.Listen {
+			return false
 		}
-		ui.Column().Style(
-			s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
-			s.Align(s.Stretch), s.Background(s.Palette.Background), s.Overflow(s.Clip),
-		).Children(func() {
-			visible := visibleSurfaces(snapshot)
-			if len(visible) > 1 {
-				widgets.CompactTabStrip("Surfaces", func() {
-					for _, vs := range visible {
-						vs := vs
-						title := vs.Title
-						if title == "" {
-							title = defaultSurfaceTitle(vs)
-						}
-						widgets.Tab(
-							vs.ID == surface.ID, title, nil, nil,
-							func() { host.ActivateSurface(vs.ID) },
-						)
-					}
-				})
+		seq, ok := encodeSurfaceKey(ev)
+		if !ok {
+			return false
+		}
+		host.SendKey(surface.ID, seq)
+		return true
+	})
+	root.Children(func() {
+		ui.Dynamic(func() {
+			snapshot := sig.Get()
+			surface := activeTSPSurface(snapshot)
+			if surface == nil {
+				return
 			}
-			ui.Column().Style(s.Grow(1), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)), s.Align(s.Stretch)).Children(func() {
-				doc := surface.Document
-				tsp.Render(&doc, opts)
+			visible := visibleSurfaces(snapshot)
+			if !showTSPSurfaceStrip(surface, visible) {
+				return
+			}
+			widgets.CompactTabStrip(a.t(i18n.TspPages), func() {
+				for _, vs := range visible {
+					vs := vs
+					a.renderTSPSurfaceTab(blockID, host, state, vs, vs.ID == surface.ID)
+				}
 			})
 		})
+		ui.Column().Style(s.Grow(1), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)), s.Align(s.Stretch)).Children(func() {
+			state.renderer.Render()
+		})
+		a.renderImageViewer(host)
+	})
+}
+
+func showTSPSurfaceStrip(active *tsp.Surface, visible []tsp.Surface) bool {
+	if active != nil && active.Closable {
+		return true
+	}
+	if len(visible) > 1 {
+		return true
+	}
+	for _, surface := range visible {
+		if surface.Mode != tsp.SurfaceInline && !surface.Kept {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) renderTSPSurfaceTab(blockID string, host *tsp.Host, state *termHostUIState, surface tsp.Surface, active bool) {
+	title := a.surfaceTitleFor(surface)
+	onClose := func() {
+		if state != nil && state.viewer != nil {
+			state.viewer.open.Set(false)
+		}
+		host.CloseSurface(surface.ID)
+	}
+	row := ui.Row().Style(
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceTiny),
+		s.Height(theme.ControlSM),
+	)
+	if surface.Closable {
+		row = row.OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind == ui.PointerPress && ev.Button == 2 {
+				onClose()
+			}
+		})
+	}
+	row.Children(func() {
+		widgets.Tab(active, title, nil, nil, func() { host.ActivateSurface(surface.ID) })
+		if surface.Closable {
+			widgets.CompactIconButton(widgets.Icons.Close, a.tf(i18n.TspCloseSurface, title), onClose)
+		}
+		if surface.Mode != tsp.SurfaceInline {
+			detachLabel := a.tf(i18n.TspOpenInPane, title)
+			widgets.Button(func() {
+				ui.Text("⧉").Style(s.FontSize(theme.FontSM), s.SingleLine(true))
+			}, detachLabel, func() {
+				a.openTSPPageInPane(blockID, surface)
+			})
+		}
 	})
 }
 
@@ -90,11 +156,796 @@ func visibleSurfaces(snapshot tsp.HostSnapshot) []tsp.Surface {
 	return out
 }
 
-func defaultSurfaceTitle(surface tsp.Surface) string {
-	if surface.Role != "" {
-		return surface.Role
+func (a *App) surfaceTitleFor(surface tsp.Surface) string {
+	switch surface.Role {
+	case "zeta.git":
+		return a.t(i18n.TspGitPage)
+	case "zeta.resume":
+		return a.t(i18n.TspResumePage)
+	case "zeta.team.workspace":
+		return a.t(i18n.TspTeamWorkspace)
+	case "zeta.inspect":
+		return a.t(i18n.TspInspectPage)
 	}
-	return "Surface"
+	if title := strings.TrimSpace(surface.Title); title != "" {
+		return title
+	}
+	return a.t(i18n.TspPage)
+}
+
+func defaultSurfaceTitle(surface tsp.Surface) string {
+	switch surface.Role {
+	case "zeta.git":
+		return "Git"
+	case "zeta.resume":
+		return "Resume conversation"
+	case "zeta.team.workspace":
+		return "Team workspace"
+	case "zeta.inspect":
+		return "Inspect"
+	}
+	if title := strings.TrimSpace(surface.Title); title != "" {
+		return title
+	}
+	return "TSP page"
+}
+
+func findTSPSurface(snapshot tsp.HostSnapshot, id string) *tsp.Surface {
+	for i := range snapshot.Surfaces {
+		if snapshot.Surfaces[i].ID == id {
+			return &snapshot.Surfaces[i]
+		}
+	}
+	return nil
+}
+
+// openTSPPageInPane detaches a live non-inline surface into a split page block
+// that shares the owning terminal block's TSP host.
+func (a *App) openTSPPageInPane(termBlockID string, surface tsp.Surface) {
+	if termBlockID == "" || surface.ID == "" || surface.Kept || surface.Mode == tsp.SurfaceInline {
+		return
+	}
+	a.createBlockWithTarget(termBlockID, "splitright", map[string]any{
+		"view":        "tsp",
+		"tsp:host":    termBlockID,
+		"tsp:surface": surface.ID,
+	})
+}
+
+func (a *App) syncTSPSurfaceRenderer(host *tsp.Host, state *termHostUIState, sig *ui.Signal[tsp.HostSnapshot]) {
+	if host == nil || state == nil || state.renderer == nil || sig == nil {
+		return
+	}
+	snapshot := sig.Peek()
+	surface := activeTSPSurface(snapshot)
+	if surface == nil {
+		if state.rendererSurfaceID != "" || state.rendererRev >= 0 {
+			state.renderer.SetDocument(nil)
+			state.rendererSurfaceID = ""
+			state.rendererRev = -1
+		}
+		return
+	}
+	if state.rendererSurfaceID == surface.ID && state.rendererRev == snapshot.Revision {
+		return
+	}
+	state.renderer.SetOptions(a.tspRenderOptions(host, *surface, snapshot, state.viewer))
+	doc := surface.Document
+	state.renderer.SetDocument(&doc)
+	state.rendererSurfaceID = surface.ID
+	state.rendererRev = snapshot.Revision
+}
+
+func (a *App) tspRenderOptions(host *tsp.Host, surface tsp.Surface, snapshot tsp.HostSnapshot, viewer *imageViewerState) tsp.RenderOptions {
+	doc := surface.Document
+	return tsp.RenderOptions{
+		Emit: func(ev tsp.Event) {
+			if host != nil {
+				host.SendSurfaceEvent(surface.ID, ev)
+			}
+		},
+		Blobs:    host.Blobs(),
+		Features: snapshot.Features,
+		OnOpenURL: func(raw string) {
+			if ui.SafeToOpen(raw) {
+				_ = mygo.Shell.OpenExternal(raw)
+			}
+		},
+		OpenWeb: func(node *tsp.Node) {
+			if node == nil {
+				return
+			}
+			if u, ok := node.Props["url"].(string); ok && u != "" {
+				if ui.SafeToOpen(u) {
+					title, _ := node.Props["title"].(string)
+					a.openWebBlock(u, title)
+				}
+			}
+		},
+		OpenImage: func(node *tsp.Node) {
+			if viewer != nil {
+				viewer.openNode(node, &doc)
+			}
+		},
+		FocusID:      surface.FocusedID,
+		Conversation: surface.Mode == tsp.SurfaceInline && surface.Role == "zeta.session",
+	}
+}
+
+// ── Detached TSP pages ──────────────────────────────────────────────────────
+
+type tspPageState struct {
+	blockID           string
+	hostID            string
+	surfaceID         string
+	gen               uint64
+	everLive          bool
+	attached          bool
+	closing           bool
+	renderer          *tsp.Renderer
+	viewer            *imageViewerState
+	live              *ui.Signal[bool]
+	title             *ui.Signal[string]
+	closable          *ui.Signal[bool]
+	emptyMsg          *ui.Signal[string]
+	rendererSurfaceID string
+	rendererRev       int
+}
+
+type tspPageObservation struct {
+	hostsRev     int
+	hostFound    bool
+	snapshotRev  int
+	surfaceFound bool
+	kept         bool
+	inline       bool
+	owner        string
+	live         bool
+	closable     bool
+}
+
+func (a *App) renderTSPPageBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
+	if block == nil {
+		return
+	}
+	hostID, _ := block.Meta["tsp:host"].(string)
+	surfaceID, _ := block.Meta["tsp:surface"].(string)
+	hostID = strings.TrimSpace(hostID)
+	surfaceID = strings.TrimSpace(surfaceID)
+	if hostID == "" || surfaceID == "" {
+		a.renderTSPPageEmpty(a.t(i18n.TspPageUnbound))
+		return
+	}
+	if block.OID == "" {
+		a.renderTSPPageEmpty(a.t(i18n.TspPageUnbound))
+		return
+	}
+	state := a.tspPageStateFor(block.OID, hostID, surfaceID)
+	state.gen++
+	gen := state.gen
+	ui.OnCleanup(func() {
+		if state.gen != gen {
+			return
+		}
+		a.releaseTSPPageState(state)
+		if current, ok := a.tspPages[state.blockID]; ok && current == state {
+			delete(a.tspPages, state.blockID)
+		}
+	})
+	ui.Watch(func() tspPageObservation {
+		return a.observeTSPPage(state.blockID, state.hostID, state.surfaceID)
+	}, func(obs tspPageObservation, _ tspPageObservation) {
+		if state.gen != gen {
+			return
+		}
+		a.applyTSPPageObservation(state, obs)
+	})
+	root := ui.Column().Style(blockStyle).OnKey(func(ev ui.KeyEvent) bool {
+		host := a.hostForTSPPage(state)
+		if host == nil || !host.SupportsSurfaceInput() {
+			return false
+		}
+		sig := a.tspSnaps[state.hostID]
+		if sig == nil {
+			return false
+		}
+		surface := findTSPSurface(sig.Peek(), state.surfaceID)
+		if surface == nil || surface.Kept || surface.Mode == tsp.SurfaceInline || !surface.Listen {
+			return false
+		}
+		seq, ok := encodeSurfaceKey(ev)
+		if !ok {
+			return false
+		}
+		host.SendKey(surface.ID, seq)
+		return true
+	})
+	root.Children(func() {
+		ui.Show(state.live, func() {
+			ui.Column().Style(blockContentStyle).Children(func() {
+				ui.Row().Style(tspPageHeaderStyle).Children(func() {
+					ui.Text(func() string { return state.title.Get() }).Style(
+						s.Grow(1), s.MinWidth(s.Px(0)), s.FontSize(theme.FontSM),
+						s.FontWeight(s.Semibold), s.SingleLine(true),
+					)
+					ui.Show(state.closable, func() {
+						widgets.CompactIconButton(widgets.Icons.Close, a.t(i18n.CommonClose), func() {
+							if host := a.hostForTSPPage(state); host != nil {
+								host.CloseSurface(state.surfaceID)
+							}
+						})
+					})
+				})
+				ui.Column().Style(
+					s.Grow(1), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)), s.Align(s.Stretch),
+				).Children(func() {
+					state.renderer.Render()
+				})
+			})
+			a.renderImageViewerState(state.viewer, func() map[string]tsp.Blob {
+				if host := a.hostForTSPPage(state); host != nil {
+					return host.Blobs()
+				}
+				return nil
+			})
+		}, func() {
+			ui.Column().Style(blockStyle).Children(func() {
+				ui.Dynamic(func() {
+					message := state.emptyMsg.Get()
+					if strings.TrimSpace(message) == "" {
+						return
+					}
+					widgets.EmptyState(message, "")
+				})
+			})
+		})
+	})
+}
+
+func (a *App) renderTSPPageEmpty(message string) {
+	ui.Column().Style(blockStyle).Children(func() {
+		widgets.EmptyState(message, "")
+	})
+}
+
+func (a *App) tspPageStateFor(blockID, hostID, surfaceID string) *tspPageState {
+	if a.tspPages == nil {
+		a.tspPages = make(map[string]*tspPageState)
+	}
+	if existing := a.tspPages[blockID]; existing != nil {
+		if existing.hostID == hostID && existing.surfaceID == surfaceID {
+			return existing
+		}
+		a.releaseTSPPageState(existing)
+		delete(a.tspPages, blockID)
+	}
+	state := &tspPageState{
+		blockID:     blockID,
+		hostID:      hostID,
+		surfaceID:   surfaceID,
+		renderer:    tsp.NewRenderer(nil, tsp.RenderOptions{}),
+		viewer:      &imageViewerState{open: ui.NewSignal(false), index: ui.NewSignal(0)},
+		live:        ui.NewSignal(false),
+		title:       ui.NewSignal(""),
+		closable:    ui.NewSignal(false),
+		emptyMsg:    ui.NewSignal(""),
+		rendererRev: -1,
+	}
+	a.tspPages[blockID] = state
+	return state
+}
+
+func (a *App) releaseTSPPageState(state *tspPageState) {
+	if state == nil {
+		return
+	}
+	if state.attached {
+		if host := a.hostForTSPPage(state); host != nil {
+			host.ReleasePagePane(state.surfaceID, state.blockID)
+		}
+		state.attached = false
+	}
+}
+
+func (a *App) hostForTSPPage(state *tspPageState) *tsp.Host {
+	if state == nil || a == nil {
+		return nil
+	}
+	return a.tspHosts[state.hostID]
+}
+
+func (a *App) observeTSPPage(blockID, hostID, surfaceID string) tspPageObservation {
+	var obs tspPageObservation
+	if a.hostsRev != nil {
+		obs.hostsRev = a.hostsRev.Get()
+	}
+	if a.tspHosts[hostID] == nil {
+		return obs
+	}
+	sig := a.tspSnaps[hostID]
+	if sig == nil {
+		return obs
+	}
+	obs.hostFound = true
+	snapshot := sig.Get()
+	obs.snapshotRev = snapshot.Revision
+	surface := findTSPSurface(snapshot, surfaceID)
+	if surface == nil {
+		return obs
+	}
+	obs.surfaceFound = true
+	obs.kept = surface.Kept
+	obs.inline = surface.Mode == tsp.SurfaceInline
+	obs.owner = snapshot.Detached[surfaceID]
+	obs.live = !obs.kept && !obs.inline && (obs.owner == "" || obs.owner == blockID)
+	obs.closable = surface.Closable
+	return obs
+}
+
+func (a *App) applyTSPPageObservation(state *tspPageState, obs tspPageObservation) {
+	host := a.hostForTSPPage(state)
+	if host == nil || !obs.hostFound {
+		state.attached = false
+		state.live.Set(false)
+		state.closable.Set(false)
+		state.emptyMsg.Set(a.t(i18n.TspPageUnbound))
+		return
+	}
+	if !obs.surfaceFound {
+		if state.attached {
+			host.ReleasePagePane(state.surfaceID, state.blockID)
+			state.attached = false
+		}
+		state.live.Set(false)
+		state.closable.Set(false)
+		state.emptyMsg.Set(a.t(i18n.TspPageClosed))
+		if state.everLive && !state.closing {
+			state.closing = true
+			a.closeTSPPageBlock(state.blockID)
+		}
+		return
+	}
+	if obs.kept || obs.inline {
+		if state.attached {
+			host.ReleasePagePane(state.surfaceID, state.blockID)
+			state.attached = false
+		}
+		state.live.Set(false)
+		state.closable.Set(false)
+		state.emptyMsg.Set(a.t(i18n.TspPageNotDetachable))
+		return
+	}
+	if obs.owner != "" && obs.owner != state.blockID {
+		if state.attached {
+			host.ReleasePagePane(state.surfaceID, state.blockID)
+			state.attached = false
+		}
+		state.live.Set(false)
+		state.closable.Set(false)
+		state.emptyMsg.Set(a.t(i18n.TspPageOwnedElsewhere))
+		return
+	}
+	if !state.attached {
+		if !host.AttachPagePane(state.surfaceID, state.blockID) {
+			state.live.Set(false)
+			state.closable.Set(false)
+			state.emptyMsg.Set(a.t(i18n.TspPageNotDetachable))
+			return
+		}
+		state.attached = true
+	}
+	state.everLive = true
+	sig := a.tspSnaps[state.hostID]
+	if sig == nil {
+		state.live.Set(false)
+		return
+	}
+	snapshot := sig.Peek()
+	surface := findTSPSurface(snapshot, state.surfaceID)
+	if surface == nil {
+		return
+	}
+	state.title.Set(a.surfaceTitleFor(*surface))
+	state.closable.Set(surface.Closable)
+	if state.rendererSurfaceID != surface.ID || state.rendererRev != snapshot.Revision {
+		state.renderer.SetOptions(a.tspRenderOptions(host, *surface, snapshot, state.viewer))
+		doc := surface.Document
+		state.renderer.SetDocument(&doc)
+		state.rendererSurfaceID = surface.ID
+		state.rendererRev = snapshot.Revision
+	}
+	state.emptyMsg.Set("")
+	state.live.Set(true)
+}
+
+// closeTSPPageBlock removes a detached page using the same helpers as pane
+// closes: a page inside a pane closes as a pane child, otherwise as a block.
+func (a *App) closeTSPPageBlock(blockID string) {
+	if blockID == "" {
+		return
+	}
+	if snap := a.currentSnapshot(); snap != nil {
+		for key, candidate := range snap.Blocks {
+			if candidate == nil {
+				continue
+			}
+			if view, _ := candidate.Meta["view"].(string); view != "pane" {
+				continue
+			}
+			for _, child := range candidate.SubBlockIDs {
+				if child == blockID {
+					paneID := candidate.OID
+					if paneID == "" {
+						paneID = key
+					}
+					a.closePaneChild(paneID, blockID)
+					return
+				}
+			}
+		}
+	}
+	a.deleteBlockByID(blockID)
+}
+
+func (a *App) tspPageTitleForBlock(block *wavesrv.Block) string {
+	if block == nil || block.Meta == nil {
+		return ""
+	}
+	hostID, _ := block.Meta["tsp:host"].(string)
+	surfaceID, _ := block.Meta["tsp:surface"].(string)
+	hostID = strings.TrimSpace(hostID)
+	surfaceID = strings.TrimSpace(surfaceID)
+	if hostID == "" || surfaceID == "" {
+		return ""
+	}
+	if sig := a.tspSnaps[hostID]; sig != nil {
+		if surface := findTSPSurface(sig.Peek(), surfaceID); surface != nil {
+			return a.surfaceTitleFor(*surface)
+		}
+	}
+	return ""
+}
+
+// ── Image viewer (zoom modal) ───────────────────────────────────────────────
+
+func collectImageNodes(doc *tsp.Document) []*tsp.Node {
+	if doc == nil {
+		return nil
+	}
+	seen := make(map[string]bool, len(doc.Nodes))
+	var out []*tsp.Node
+	var walk func(*tsp.Node)
+	walk = func(node *tsp.Node) {
+		if node == nil || seen[node.ID] {
+			return
+		}
+		seen[node.ID] = true
+		if node.Kind == "image" && node.Props != nil {
+			blob, _ := node.Props["blob"].(string)
+			builtin, _ := node.Props["builtin"].(string)
+			if blob != "" || builtin != "" {
+				out = append(out, node)
+			}
+		}
+		for _, child := range node.Children {
+			walk(child)
+		}
+	}
+	for _, root := range doc.Roots {
+		walk(root)
+	}
+	return out
+}
+
+func (v *imageViewerState) openNode(node *tsp.Node, doc *tsp.Document) {
+	if v == nil || node == nil {
+		return
+	}
+	images := collectImageNodes(doc)
+	index := -1
+	for i, image := range images {
+		if image.ID == node.ID {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		images = []*tsp.Node{node}
+		index = 0
+	}
+	v.images = images
+	v.index.Set(index)
+	v.open.Set(true)
+}
+
+func (v *imageViewerState) step(delta int) {
+	if v == nil || len(v.images) <= 1 {
+		return
+	}
+	index := (v.index.Peek() + delta) % len(v.images)
+	if index < 0 {
+		index += len(v.images)
+	}
+	v.index.Set(index)
+}
+
+func nativeImageElement(src ui.ImageSource) *ui.ImageElement {
+	switch x := src.(type) {
+	case *ui.Bitmap:
+		return ui.Image(x)
+	case *ui.SVG:
+		return ui.Image(x)
+	}
+	return nil
+}
+
+func (a *App) renderImageViewer(host *tsp.Host) {
+	if host == nil {
+		return
+	}
+	state := termHostUIFor(host)
+	if state == nil || state.viewer == nil {
+		return
+	}
+	a.renderImageViewerState(state.viewer, host.Blobs)
+}
+
+func (a *App) renderImageViewerState(viewer *imageViewerState, blobs func() map[string]tsp.Blob) {
+	if viewer == nil || viewer.open == nil {
+		return
+	}
+	ui.Dialog(viewer.open, func(panel ui.Element) {
+		panel.Style(
+			s.Width(s.Px(720)), s.Height(s.Px(540)),
+			s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(theme.SpaceSM),
+			s.Padding(theme.SpaceLG), s.Background(s.Palette.Background),
+			s.BorderWidth(theme.Hairline), s.BorderColor(s.Palette.Border),
+			s.Radius(theme.RadiusLG),
+		).Label(a.t(i18n.TspImageViewer))
+		ui.Row().Style(
+			s.Width(s.Fill), s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceSM),
+		).Children(func() {
+			ui.Text(a.t(i18n.TspImageViewer)).Style(
+				s.FontSize(theme.FontLG), s.FontWeight(s.Semibold), s.Grow(1), s.SingleLine(true),
+			)
+			ui.Button(a.t(i18n.CommonClose)).OnClick(func() { viewer.open.Set(false) })
+		})
+		ui.Dynamic(func() {
+			images := viewer.images
+			if len(images) == 0 {
+				ui.Text(a.t(i18n.TspImageUnavailable)).Style(muted, s.FontSize(theme.FontSM))
+				return
+			}
+			index := viewer.index.Get()
+			if index < 0 || index >= len(images) {
+				index = 0
+			}
+			image := images[index]
+			name := tsp.ImageDisplayName(image, a.t(i18n.TspImageFallback))
+			ui.Column().Style(
+				s.Grow(1), s.Width(s.Fill), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
+				s.Align(s.Stretch), s.Gap(theme.SpaceSM),
+			).Children(func() {
+				ui.Row().Style(
+					s.Grow(1), s.Width(s.Fill), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
+					s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Gap(theme.SpaceSM),
+				).Children(func() {
+					if len(images) > 1 {
+						ui.Button("‹").Label(a.t(i18n.TspImagePrevious)).OnClick(func() { viewer.step(-1) })
+					}
+					var blobMap map[string]tsp.Blob
+					if blobs != nil {
+						blobMap = blobs()
+					}
+					src, ok := tsp.ImageSourceForNode(image, blobMap)
+					if img := nativeImageElement(src); ok && img != nil {
+						img.Fit(ui.Contain).Style(
+							s.Width(s.Fill), s.Height(s.Fill),
+							s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
+						)
+					} else {
+						ui.Text(a.t(i18n.TspImageUnavailable)).Style(muted, s.FontSize(theme.FontSM))
+					}
+					if len(images) > 1 {
+						ui.Button("›").Label(a.t(i18n.TspImageNext)).OnClick(func() { viewer.step(1) })
+					}
+				})
+				ui.Row().Style(
+					s.Width(s.Fill), s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceSM),
+				).Children(func() {
+					ui.Text(name).Style(muted, s.FontSize(theme.FontSM), s.Grow(1), s.SingleLine(true))
+					if len(images) > 1 {
+						ui.Text(fmt.Sprintf("%d / %d", index+1, len(images))).Style(muted, s.FontSize(theme.FontXS))
+					}
+				})
+			})
+		})
+	})
+}
+
+// ── Addressed surface key sequences (zeta-input) ────────────────────────────
+
+var surfaceNavigationKeys = map[ui.Key]string{
+	ui.KeyUp:    "A",
+	ui.KeyDown:  "B",
+	ui.KeyRight: "C",
+	ui.KeyLeft:  "D",
+	ui.KeyHome:  "H",
+	ui.KeyEnd:   "F",
+	ui.KeyF1:    "P",
+	ui.KeyF2:    "Q",
+	ui.KeyF3:    "R",
+	ui.KeyF4:    "S",
+}
+
+var surfaceTildeKeys = map[ui.Key]int{
+	ui.KeyInsert:   2,
+	ui.KeyDelete:   3,
+	ui.KeyPageUp:   5,
+	ui.KeyPageDown: 6,
+	ui.KeyF5:       15,
+	ui.KeyF6:       17,
+	ui.KeyF7:       18,
+	ui.KeyF8:       19,
+	ui.KeyF9:       20,
+	ui.KeyF10:      21,
+	ui.KeyF11:      23,
+	ui.KeyF12:      24,
+}
+
+var surfaceNamedCharKeys = map[ui.Key]int{
+	ui.KeyEscape:    27,
+	ui.KeyEnter:     13,
+	ui.KeyTab:       9,
+	ui.KeyBackspace: 127,
+}
+
+func shiftSurfaceRune(r rune) rune {
+	switch r {
+	case '1':
+		return '!'
+	case '2':
+		return '@'
+	case '3':
+		return '#'
+	case '4':
+		return '$'
+	case '5':
+		return '%'
+	case '6':
+		return '^'
+	case '7':
+		return '&'
+	case '8':
+		return '*'
+	case '9':
+		return '('
+	case '0':
+		return ')'
+	case '-':
+		return '_'
+	case '=':
+		return '+'
+	case ',':
+		return '<'
+	case '.':
+		return '>'
+	case '/':
+		return '?'
+	case ';':
+		return ':'
+	case '\'':
+		return '"'
+	case '[':
+		return '{'
+	case ']':
+		return '}'
+	case '\\':
+		return '|'
+	case '`':
+		return '~'
+	}
+	return r
+}
+
+func keyRune(key ui.Key, shift bool) (rune, bool) {
+	var r rune
+	switch {
+	case key >= ui.KeyA && key <= ui.KeyZ:
+		r = 'a' + rune(key-ui.KeyA)
+		if shift {
+			r = unicode.ToUpper(r)
+		}
+	case key >= ui.Key0 && key <= ui.Key9:
+		r = '0' + rune(key-ui.Key0)
+		if shift {
+			r = shiftSurfaceRune(r)
+		}
+	default:
+		switch key {
+		case ui.KeySpace:
+			r = ' '
+		case ui.KeyMinus:
+			r = '-'
+		case ui.KeyEqual:
+			r = '='
+		case ui.KeyComma:
+			r = ','
+		case ui.KeyPeriod:
+			r = '.'
+		case ui.KeySlash:
+			r = '/'
+		case ui.KeySemicolon:
+			r = ';'
+		case ui.KeyQuote:
+			r = '\''
+		case ui.KeyBracketLeft:
+			r = '['
+		case ui.KeyBracketRight:
+			r = ']'
+		case ui.KeyBackslash:
+			r = '\\'
+		case ui.KeyBackquote:
+			r = '`'
+		default:
+			return 0, false
+		}
+		if shift && r != ' ' {
+			r = shiftSurfaceRune(r)
+		}
+	}
+	return r, true
+}
+
+// encodeSurfaceKey ports the frontend's encodeSurfaceKey: a complete xterm or
+// CSI-u sequence for a key the native widgets did not consume.
+func encodeSurfaceKey(ev ui.KeyEvent) (string, bool) {
+	mods := 1
+	if ev.Mods&ui.Shift != 0 {
+		mods++
+	}
+	if ev.Mods&ui.Alt != 0 {
+		mods += 2
+	}
+	if ev.Mods&ui.Ctrl != 0 {
+		mods += 4
+	}
+	if ev.Mods&ui.Super != 0 {
+		mods += 8
+	}
+	if nav, ok := surfaceNavigationKeys[ev.Key]; ok {
+		if mods != 1 {
+			return fmt.Sprintf("\x1b[1;%d%s", mods, nav), true
+		}
+		if ev.Key >= ui.KeyF1 && ev.Key <= ui.KeyF4 {
+			return "\x1bO" + nav, true
+		}
+		return "\x1b[" + nav, true
+	}
+	if tilde, ok := surfaceTildeKeys[ev.Key]; ok {
+		if mods == 1 {
+			return fmt.Sprintf("\x1b[%d~", tilde), true
+		}
+		return fmt.Sprintf("\x1b[%d;%d~", tilde, mods), true
+	}
+	if named, ok := surfaceNamedCharKeys[ev.Key]; ok {
+		if mods == 1 {
+			return string(rune(named)), true
+		}
+		return fmt.Sprintf("\x1b[%d;%du", named, mods), true
+	}
+	r, ok := keyRune(ev.Key, ev.Mods&ui.Shift != 0)
+	if !ok {
+		return "", false
+	}
+	if ev.Mods&(ui.Ctrl|ui.Alt|ui.Super) == 0 {
+		return string(r), true
+	}
+	lower := unicode.ToLower(r)
+	if ev.Mods == ui.Ctrl && lower >= 'a' && lower <= 'z' && lower != 'j' && lower != 'm' && lower != 'i' {
+		return string(rune(lower - 'a' + 1)), true
+	}
+	return fmt.Sprintf("\x1b[%d;%du", lower, mods), true
 }
 
 // openWebBlock opens a TSP web node in a real native browser block through

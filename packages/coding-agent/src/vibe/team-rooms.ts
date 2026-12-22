@@ -754,8 +754,8 @@ async function appendAndDeliver(
 		const sender = rooms.log.getMember(target.id, senderId);
 		if (!sender) throw new RoomError(`"${senderId}" is not a member of this Team room`);
 		if (room === "mains" || room === "leader") requireMain(senderId);
-		if (options.replyTo !== undefined && !rooms.log.getEvent(target.id, options.replyTo))
-			throw new RoomError("Reply target is not in this Team room");
+		const replyEvent = options.replyTo === undefined ? undefined : rooms.log.getEvent(target.id, options.replyTo);
+		if (options.replyTo !== undefined && !replyEvent) throw new RoomError("Reply target is not in this Team room");
 		const members = rooms.listMembers(target.id);
 		// Resolve @id/@label/@moduleRole mentions to current members for every
 		// room: a worker can address another worker directly, and a main mention
@@ -775,6 +775,17 @@ async function appendAndDeliver(
 				);
 			});
 			if (matched.length > 0) selectedTargets = matched.map(member => member.memberId);
+		}
+		// A reply without an explicit target or mention goes back to the agent
+		// whose event was answered (teacher/asker routing), never silently to the
+		// room default. Host/user events or a missing member fall back to policy.
+		if (
+			selectedTargets === undefined &&
+			replyEvent?.actor.kind === "agent" &&
+			replyEvent.actor.id !== senderId &&
+			members.some(member => member.memberId === replyEvent.actor.id)
+		) {
+			selectedTargets = [replyEvent.actor.id];
 		}
 		let recipients: RoomMember[];
 		if (selectedTargets !== undefined) {
@@ -858,7 +869,15 @@ export function deliverPendingTeamRoomEvents(
 async function drainTeamRoom(owner: TeamRoomOwner, room: TeamRoomName): Promise<TeamRoomDeliveryView[]> {
 	const rooms = store();
 	const target = requireActive(owner, room);
-	const transport = createAgentRoomDeliveryPort();
+	const baseTransport = createAgentRoomDeliveryPort();
+	const transport: typeof baseTransport = {
+		...baseTransport,
+		deliver(member, context, event, round) {
+			const actorLabel = event.actor.kind === "agent" ? "agent" : event.actor.kind;
+			const replyHint = `Trigger #${event.seq} from ${event.actor.name} (${actorLabel}:${event.actor.id}). Reply with local_room_reply { roomId: "${target.id}", replyTo: ${event.seq} }; an unmentioned reply returns to that sender when they are a room member.`;
+			return baseTransport.deliver(member, `${context}\n${replyHint}`, event, round);
+		},
+	};
 	const blocked = new Set<string>();
 	const coordinator = new RoomDeliveryCoordinator(
 		rooms,

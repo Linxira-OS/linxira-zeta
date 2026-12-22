@@ -309,7 +309,7 @@ export class IrcBus implements IrcBusApi {
 			return {
 				to: message.to,
 				outcome: "failed",
-				error: `Unknown agent "${message.to}" — check the subagent roster or read history:// for known peers.`,
+				error: `Unknown agent "${message.to}" — check the subagent roster, agent://peers (or agent://peers?all across projects) for live peers, or history://${message.to} for this instance's transcript.`,
 			};
 		}
 		// Advisor refs are observability-only transcripts, never messageable peers.

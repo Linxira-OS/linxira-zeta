@@ -38,6 +38,10 @@ export interface MeshState {
 	agents: MeshSubagent[];
 	/** Title of the root session; peers show it in place of the pid. */
 	title?: string;
+	/** Stable root session id; lets callers correlate with local session metadata. */
+	sessionId?: string;
+	/** Last observed activity (epoch ms), used to prefer the most recently active peer. */
+	lastActivityAt?: number;
 }
 
 /** One instance in the room, as the roster shows it. */
@@ -94,4 +98,27 @@ export function parsePeerAddress(address: string): PeerAddress | undefined {
 /** Text form of a {@link PeerAddress}, as used for `IrcMessage.from`/`to`. */
 export function formatPeerAddress(address: PeerAddress): string {
 	return address.id ? `${address.pid}/${address.id}` : String(address.pid);
+}
+
+const PEER_STATUS_RANK: Readonly<Record<MeshPeer["status"], number>> = {
+	running: 0,
+	idle: 1,
+	parked: 2,
+	aborted: 3,
+	unknown: 4,
+};
+
+/**
+ * Order peers for selection: most recently active first, then live/running
+ * status, title, and pid so the result is stable across roster updates.
+ */
+export function compareMeshPeers(a: MeshPeer, b: MeshPeer): number {
+	const activity = (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0);
+	if (activity !== 0) return activity;
+	const status =
+		(PEER_STATUS_RANK[a.status] ?? PEER_STATUS_RANK.unknown) -
+		(PEER_STATUS_RANK[b.status] ?? PEER_STATUS_RANK.unknown);
+	if (status !== 0) return status;
+	const title = (a.title ?? "").localeCompare(b.title ?? "");
+	return title !== 0 ? title : a.pid - b.pid;
 }

@@ -106,6 +106,8 @@ export function projectActiveTeamHub(
 			...(worker?.violations?.length ? { violations: worker.violations } : {}),
 			...(worker?.cli ? { cli: worker.cli } : {}),
 			...(worker?.model ? { model: worker.model } : {}),
+			...(worker?.thinking ? { thinking: worker.thinking } : {}),
+			...(worker?.personaId ? { personaId: worker.personaId } : {}),
 			...(worker?.turnMessage ? { assignment: worker.turnMessage } : {}),
 			...(worker?.queued ? { queued: worker.queued } : {}),
 			...(ref?.activity || worker?.currentTool || worker?.lastActivity
@@ -152,6 +154,9 @@ export interface ActiveTeamHubSourceOptions {
 	/** Row cap; the catalog clamps it to its own maximum. */
 	readonly repoLimit?: number;
 	readonly repoCache?: GitCatalogCache;
+	/** Local owner worker controls; attached mirrors omit them. */
+	readonly spawnWorker?: ActiveTeamHubSource["spawnWorker"];
+	readonly configureWorker?: ActiveTeamHubSource["configureWorker"];
 }
 
 function repoSnapshot(rows: readonly (GitTarget | GitTargetRow)[], truncated: boolean): ActiveTeamRepoSnapshot {
@@ -208,6 +213,8 @@ export function createActiveTeamHubSource(
 			: {}),
 		post: (body, room, targets) =>
 			post(source, source.ownerId, body, room, targets).then(result => ({ seq: result.event.seq })),
+		...(options.spawnWorker ? { spawnWorker: options.spawnWorker } : {}),
+		...(options.configureWorker ? { configureWorker: options.configureWorker } : {}),
 		subscribe: listener => {
 			const offRegistry = AgentRegistry.global().onChange(listener);
 			const offVibe = VibeSessionRegistry.global().onChange(listener);

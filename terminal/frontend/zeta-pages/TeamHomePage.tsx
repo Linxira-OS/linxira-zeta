@@ -16,10 +16,19 @@
  * `zetacode serve` while the TUI remains the terminal operator workspace.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import type { SessionId, TeamAgentNode, TeamGraphReadModel, TeamRoomNode } from "@linxiraos/pages-contract";
+import type {
+  SessionId,
+  TeamAgentNode,
+  TeamGraphReadModel,
+  TeamRoomNode,
+  TeamWorkerSpawnResult,
+} from "@linxiraos/pages-contract";
 import type { PagesWebClient } from "./client";
+import { defaultGatewayFetch } from "./gatewayRequest";
 import { hostErrorMessage, waitReceipt } from "./hostError";
+import { useHostInvalidation } from "./hostEvents";
 import { Icon } from "./icons";
+import { UsagePanel } from "./UsagePanel";
 import { useI18n } from "./i18n";
 import { teamAgentColorToken, teamAgentColorVariables, type TeamAgentColorToken } from "./teamColors";
 import {
@@ -29,12 +38,23 @@ import {
   teamHomeParentSessionId,
   teamHomeRoomMembers,
   teamHomeRunningAgents,
+  teamHomeTeamContext,
   teamHomeTeamRoom,
+  teamHomeWorkerContext,
+  teamHomeWorkerFacts,
   type TeamHomeRoster,
 } from "./teamHome";
+import { TeamHomeGraphSource } from "./teamHomeGraph";
 import { isAgentNode } from "./teamGraph";
 import { teamRoomMentionMembers, teamRoomPostInput } from "./teamMentions";
 import { loadImChatTranscript, loadSubagentChatTranscript, type ImChatBubble } from "./teamImChatGateway";
+import {
+  TeamSpawnWorkerPanel,
+  TeamWorkerConfigurePanel,
+  WorkerBadges,
+  spawnTeamWorker,
+  teamTeacherSpawnInput,
+} from "./TeamWorkerControls";
 import { TeamRoomComposer } from "./TeamPage";
 import "./styles/teamHome.css";
 
@@ -75,29 +95,37 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
   const [busy, setBusy] = useState(false);
   const [sendError, setSendError] = useState("");
   const [nonce, setNonce] = useState(0);
-  const versionRef = useRef<string | undefined>(undefined);
+  const [creatorOpen, setCreatorOpen] = useState(false);
+  const [quickTeacherBusy, setQuickTeacherBusy] = useState(false);
+  const [quickTeacherError, setQuickTeacherError] = useState("");
+  const [quickTeacherCreated, setQuickTeacherCreated] = useState<TeamWorkerSpawnResult | undefined>(undefined);
+  const sourceRef = useRef<TeamHomeGraphSource | undefined>(undefined);
   const messagesRef = useRef<HTMLDivElement | null>(null);
+  const loadGraphRef = useRef<(showLoading: boolean) => void>(() => {});
+  const loadTranscriptRef = useRef<(showLoading: boolean) => void>(() => {});
 
   const refresh = useCallback(() => {
-    versionRef.current = undefined;
+    sourceRef.current?.invalidate();
     setNonce(value => value + 1);
   }, []);
+
+  useHostInvalidation(client, () => {
+    loadGraphRef.current(false);
+    loadTranscriptRef.current(false);
+  });
 
   useEffect(() => {
     let active = true;
     let inFlight = false;
+    const source = new TeamHomeGraphSource(client);
+    sourceRef.current = source;
     const load = async (showLoading: boolean) => {
       if (inFlight || document.visibilityState === "hidden") return;
       inFlight = true;
       if (showLoading) setPhase("loading");
       try {
-        const sinceVersion = versionRef.current;
-        const result = await client.query(
-          "team.graph.get",
-          sinceVersion === undefined ? {} : { sinceVersion },
-        );
+        const result = await source.load();
         if (!active) return;
-        versionRef.current = result.version;
         if (result.unchanged === true) {
           setPhase("ready");
           return;
@@ -113,6 +141,9 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
         inFlight = false;
       }
     };
+    loadGraphRef.current = showLoading => {
+      void load(showLoading);
+    };
     void load(true);
     const timer = setInterval(() => void load(false), 2000);
     const onVisibility = () => {
@@ -121,6 +152,8 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       active = false;
+      if (sourceRef.current === source) sourceRef.current = undefined;
+      loadGraphRef.current = () => {};
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
@@ -134,6 +167,22 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
     return owners;
   }, [graph]);
   const runningAgents = useMemo(() => (graph ? teamHomeRunningAgents(graph) : []), [graph]);
+  const teamContext = useMemo(() => (graph ? teamHomeTeamContext(graph) : {}), [graph]);
+  const quickCreateTeacher = async () => {
+    if (quickTeacherBusy) return;
+    setQuickTeacherBusy(true);
+    setQuickTeacherError("");
+    setQuickTeacherCreated(undefined);
+    try {
+      const result = await spawnTeamWorker(client, teamTeacherSpawnInput(teamContext));
+      setQuickTeacherCreated(result);
+      refresh();
+    } catch (cause) {
+      setQuickTeacherError(hostErrorMessage(cause, t("teamWorker.teacher.error")));
+    } finally {
+      setQuickTeacherBusy(false);
+    }
+  };
   const allAgents = useMemo(
     () =>
       graph
@@ -173,6 +222,14 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
   const selectedIsDirectWorker =
     selectedAgent?.kind === "subagent" &&
     roster.directWorkers.some(worker => worker.nodeId === selectedAgent.nodeId);
+  const selectedWorkerFacts = useMemo(
+    () => (selectedAgent ? teamHomeWorkerFacts(selectedAgent) : undefined),
+    [selectedAgent],
+  );
+  const selectedWorkerContext = useMemo(
+    () => (graph && selectedAgent ? teamHomeWorkerContext(graph, selectedAgent) : {}),
+    [graph, selectedAgent],
+  );
   const teamRoom = useMemo(() => (graph ? teamHomeTeamRoom(graph) : undefined), [graph]);
   const teamRoomOwnerSessionId = useMemo(() => {
     if (!graph || !teamRoom) return undefined;
@@ -200,8 +257,10 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
 
   useEffect(() => {
     let live = true;
+    let inFlight = false;
     let timer: ReturnType<typeof setInterval> | undefined;
     if (!selectedAgent || !graph) {
+      loadTranscriptRef.current = () => {};
       setBubbles([]);
       setTranscriptError("");
       setTranscriptLoading(false);
@@ -211,6 +270,8 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
       ? selectedAgentSessionId !== undefined
       : selectedAgentParentSessionId !== undefined;
     const load = async (showLoading: boolean) => {
+      if (inFlight || document.visibilityState === "hidden") return;
+      inFlight = true;
       if (showLoading) setTranscriptLoading(true);
       try {
         let next: { readonly bubbles: readonly ImChatBubble[] } | undefined;
@@ -229,13 +290,18 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
         if (!live) return;
         setTranscriptError(hostErrorMessage(cause, t("teamHome.transcriptError")));
       } finally {
+        inFlight = false;
         if (live) setTranscriptLoading(false);
       }
+    };
+    loadTranscriptRef.current = showLoading => {
+      void load(showLoading);
     };
     void load(true);
     if (hasSource) timer = setInterval(() => void load(false), 3000);
     return () => {
       live = false;
+      loadTranscriptRef.current = () => {};
       if (timer !== undefined) clearInterval(timer);
     };
   }, [
@@ -261,7 +327,7 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
     setSendError("");
     try {
       if (canPromptAgent && selectedAgent.kind === "agent" && selectedAgent.sessionId) {
-        const response = await fetch(`/api/agent/${encodeURIComponent(String(selectedAgent.sessionId))}`, {
+        const response = await defaultGatewayFetch(`/api/agent/${encodeURIComponent(String(selectedAgent.sessionId))}`, {
           method: "POST",
           credentials: "include",
           headers: { "content-type": "application/json" },
@@ -390,11 +456,51 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
               })}
             </span>
           ) : null}
+          <button
+            type="button"
+            className="btn small outline"
+            aria-expanded={creatorOpen}
+            aria-controls="team-home-worker-creator"
+            onClick={() => setCreatorOpen(open => !open)}
+          >
+            <Icon name="plus" /> {t("teamWorker.spawn.open")}
+          </button>
+          <button
+            type="button"
+            className="btn small outline"
+            disabled={quickTeacherBusy}
+            onClick={() => void quickCreateTeacher()}
+          >
+            {quickTeacherBusy ? t("teamWorker.teacher.busy") : t("teamWorker.teacher.action")}
+          </button>
           <button type="button" className="icon-btn" onClick={refresh} aria-label={t("teamHome.refresh")} data-tip={t("teamHome.refresh")}>
             <Icon name="refresh" />
           </button>
         </div>
       </header>
+
+      {quickTeacherError ? (
+        <div className="team-home-error" role="alert">
+          {quickTeacherError}
+        </div>
+      ) : null}
+      {quickTeacherCreated ? (
+        <div className="team-home-notice success" role="status">
+          {t("teamWorker.teacher.success", { workerId: quickTeacherCreated.workerId })}
+        </div>
+      ) : null}
+
+      {creatorOpen ? (
+        <TeamSpawnWorkerPanel
+          id="team-home-worker-creator"
+          client={client}
+          context={teamContext}
+          onSpawned={() => refresh()}
+          onClose={() => setCreatorOpen(false)}
+        />
+      ) : null}
+
+      <UsagePanel client={client} />
 
       {phase === "error" ? (
         <div className="banner amber" role="alert">
@@ -502,10 +608,14 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
                     const key = teamHomeContactKey(agent);
                     const active = key === selectedKey;
                     const token = teamAgentColorToken(agent.agentId, ownerByCluster.get(agent.clusterId));
+                    const facts = teamHomeWorkerFacts(agent);
                     const detail = [
-                      agent.worker?.role,
-                      agent.status,
-                      agent.worker?.model,
+                      facts.isTeacher ? t("teamHome.badge.teacher") : undefined,
+                      facts.role ?? t("team.agentRole.worker"),
+                      t(`team.status.${agent.status}`),
+                      facts.model,
+                      facts.thinking,
+                      facts.personaId,
                     ].filter(Boolean).join(" · ");
                     return (
                       <li key={key}>
@@ -519,9 +629,10 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
                           <span className="team-home-contact-main">
                             <span className="team-home-contact-name">{agent.displayName}</span>
                             <span className="team-home-contact-sub">
-                              {agent.worker?.role ?? t("team.agentRole.worker")} · {t(`team.status.${agent.status}`)}
-                              {agent.worker?.model ? ` · ${agent.worker.model}` : ""}
+                              {facts.isTeacher ? `${t("teamHome.badge.teacher")} · ` : ""}
+                              {facts.role ?? t("team.agentRole.worker")} · {t(`team.status.${agent.status}`)}
                             </span>
+                            <WorkerBadges agent={agent} />
                           </span>
                           {agent.activity || agent.assignment ? (
                             <span
@@ -586,9 +697,18 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
                       })
                     : selectedAgent
                       ? [
-                          selectedAgent.kind === "agent" ? t("team.agentRole.owner") : selectedAgent.worker?.role ?? t("team.agentRole.worker"),
+                          selectedAgent.kind === "agent"
+                            ? t("team.agentRole.owner")
+                            : selectedWorkerFacts?.role ?? t("team.agentRole.worker"),
+                          selectedWorkerFacts?.isTeacher ? t("teamHome.badge.teacher") : undefined,
                           t(`team.status.${selectedAgent.status}`),
-                          selectedAgent.worker?.model,
+                          selectedWorkerFacts?.model,
+                          selectedWorkerFacts?.thinking
+                            ? t("teamHome.badge.thinking", { thinking: selectedWorkerFacts.thinking })
+                            : undefined,
+                          selectedWorkerFacts?.personaId
+                            ? t("teamHome.badge.persona", { persona: selectedWorkerFacts.personaId })
+                            : undefined,
                         ].filter(Boolean).join(" · ")
                       : ""}
                 </span>
@@ -709,6 +829,7 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
                               <span className="team-home-contact-name">{agent.displayName}</span>
                               <span className="team-home-contact-sub team-home-ellipsis">
                                 {t(`team.status.${agent.status}`)} ·{" "}
+                                {teamHomeWorkerFacts(agent).isTeacher ? `${t("teamHome.badge.teacher")} · ` : ""}
                                 {agent.activity ?? agent.assignment ?? agent.worker?.role ?? agent.kind}
                               </span>
                             </span>
@@ -749,6 +870,12 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
                         ? t("team.agentRole.owner")
                         : selectedAgent.worker?.role ?? t("team.agentRole.worker")}
                     </dd>
+                    {selectedWorkerFacts?.isTeacher ? (
+                      <>
+                        <dt>{t("teamHome.fact.teacher")}</dt>
+                        <dd>{t("teamHome.badge.teacher")}</dd>
+                      </>
+                    ) : null}
                     <dt>{t("teamHome.fact.status")}</dt>
                     <dd>{t(`team.status.${selectedAgent.status}`)}</dd>
                     <dt>{t("teamHome.fact.mode")}</dt>
@@ -777,6 +904,18 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
                       <>
                         <dt>{t("teamHome.fact.model")}</dt>
                         <dd>{selectedAgent.worker.model}</dd>
+                      </>
+                    ) : null}
+                    {selectedAgent.worker?.thinking ? (
+                      <>
+                        <dt>{t("teamHome.fact.thinking")}</dt>
+                        <dd>{selectedAgent.worker.thinking}</dd>
+                      </>
+                    ) : null}
+                    {selectedAgent.worker?.personaId ? (
+                      <>
+                        <dt>{t("teamHome.fact.persona")}</dt>
+                        <dd>{selectedAgent.worker.personaId}</dd>
                       </>
                     ) : null}
                     {selectedAgent.worker?.queued ? (
@@ -819,6 +958,18 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
                 )}
               </section>
 
+              {selectedIsDirectWorker && selectedAgent && graph ? (
+                <section className="team-home-status-section">
+                  <TeamWorkerConfigurePanel
+                    key={selectedAgent.nodeId}
+                    client={client}
+                    worker={selectedAgent}
+                    context={selectedWorkerContext}
+                    onConfigured={() => refresh()}
+                  />
+                </section>
+              ) : null}
+
               {selectedRoom && roomMembers.length > 0 ? (
                 <section className="team-home-status-section">
                   <h3 className="team-home-group-title">{t("teamHome.roomMembers")}</h3>
@@ -838,7 +989,16 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
                               <span className="team-home-contact-sub">
                                 {member.kind === "agent"
                                   ? t("team.agentRole.owner")
-                                  : member.worker?.role ?? t("team.agentRole.worker")}
+                                  : [
+                                      teamHomeWorkerFacts(member).isTeacher ? t("teamHome.badge.teacher") : undefined,
+                                      member.worker?.role ?? t("team.agentRole.worker"),
+                                      member.worker?.model,
+                                      member.worker?.thinking
+                                        ? t("teamHome.badge.thinking", {
+                                            thinking: member.worker.thinking,
+                                          })
+                                        : undefined,
+                                    ].filter(Boolean).join(" · ")}
                               </span>
                             </span>
                           </button>

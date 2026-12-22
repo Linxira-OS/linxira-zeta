@@ -15,7 +15,7 @@
  * prompt, a chip docked on the top rule) and/or as a bar under the composer
  * (`bottomBar`, after a blank row when `bottomBarGap`).
  */
-import type { PaintContext } from "@linxiraos/pi-tui/term/paint";
+import type { Hit, PaintContext } from "@linxiraos/pi-tui/term/paint";
 import type { BoxGlyphs, Theme } from "@linxiraos/pi-tui/theme/contract";
 import { truncate, visibleWidth } from "@linxiraos/pi-tui/text/width";
 
@@ -24,6 +24,8 @@ export interface ComposerStatusContent {
 	readonly content: string;
 	/** Cells of `content`. */
 	readonly width: number;
+	/** Mouse hit regions relative to the status content's first cell. */
+	readonly hits?: readonly Hit[];
 }
 
 /** Where a shape's top chrome carries the status line. */

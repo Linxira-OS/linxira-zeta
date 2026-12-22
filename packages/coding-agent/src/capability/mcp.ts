@@ -63,7 +63,10 @@ export interface MCPServer {
 	oauth?: {
 		clientId?: string;
 		clientSecret?: string;
+		authorizationUrl?: string;
+		tokenUrl?: string;
 		scope?: string;
+		resource?: string;
 		redirectUri?: string;
 		callbackPort?: number;
 		callbackPath?: string;

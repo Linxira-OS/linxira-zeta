@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf16"
 	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
@@ -629,26 +628,6 @@ func runeToUTF16(str string, runeOff int) int {
 		}
 	}
 	return n
-}
-
-// diffUTF16 returns the minimal replaced range between oldText and newText in
-// UTF-16 offsets, matching the wire edit event's shape.
-func diffUTF16(oldText, newText string) (from, to int, inserted string, oldLen int) {
-	oldU := utf16.Encode([]rune(oldText))
-	newU := utf16.Encode([]rune(newText))
-	oldLen = len(oldU)
-	from = 0
-	for from < len(oldU) && from < len(newU) && oldU[from] == newU[from] {
-		from++
-	}
-	oldEnd, newEnd := len(oldU), len(newU)
-	for oldEnd > from && newEnd > from && oldU[oldEnd-1] == newU[newEnd-1] {
-		oldEnd--
-		newEnd--
-	}
-	to = oldEnd
-	inserted = string(utf16.Decode(newU[from:newEnd]))
-	return from, to, inserted, oldLen
 }
 
 // validUTF8Trim protects against invalid UTF-8 byte offsets before slicing.

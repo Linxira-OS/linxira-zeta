@@ -13,6 +13,7 @@
  */
 import * as path from "node:path";
 import { tuiText, tuiTextFmt } from "@linxiraos/pi-tui";
+import { resolveShellDirectory, stripOuterDoubleQuotes } from "../../../tools/path-utils";
 
 /** One directory row the picker can show. */
 export interface DirectoryPickerEntry {
@@ -327,6 +328,42 @@ export class DirectoryPickerModel {
 				this.navigate(row.entry.path);
 				return;
 		}
+	}
+
+	/**
+	 * Enter a typed target path directly: absolute, `~`-relative, Windows drive,
+	 * or relative to the level currently browsed. Invalid targets stay in the
+	 * picker with a visible status instead of closing or navigating silently.
+	 * Returns true when the input was consumed (selected or reported an error).
+	 */
+	submitPath(raw: string): boolean {
+		const trimmed = raw.trim();
+		if (!trimmed) return false;
+		const base = this.#current ?? this.#options.initialPath;
+		let target: string;
+		try {
+			target = resolveShellDirectory(stripOuterDoubleQuotes(trimmed), base);
+		} catch (error) {
+			this.#statusText = String(error instanceof Error ? error.message : error);
+			this.#requestRender();
+			return true;
+		}
+		const listing = this.#options.source.list(target);
+		if (listing.error) {
+			this.#statusText = tuiTextFmt(
+				"cdPickerPathInvalidFmt",
+				"Cannot enter %s: %s",
+				abbreviateDirectory(target, this.#options.home),
+				listing.error,
+			);
+			this.#requestRender();
+			return true;
+		}
+		this.#filtering = false;
+		this.#filter = "";
+		this.select(target);
+		this.#requestRender();
+		return true;
 	}
 
 	/** Switch the session to `directory`; does nothing when it is already the workspace. */

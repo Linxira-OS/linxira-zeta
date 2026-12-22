@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"os"
 	"strings"
 
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/wavesrv"
@@ -105,8 +106,86 @@ func newTermBlockMeta(snap *wavesrv.Snapshot, preferred string) map[string]any {
 	return meta
 }
 
+func (a *App) defaultPreviewPath() string {
+	if wd := strings.TrimSpace(a.WorkingDir()); wd != "" {
+		return wd
+	}
+	if wd, err := os.Getwd(); err == nil && strings.TrimSpace(wd) != "" {
+		return wd
+	}
+	return ""
+}
+
+func (a *App) blockMetaForView(snap *wavesrv.Snapshot, preferred, view string) map[string]any {
+	switch strings.ToLower(strings.TrimSpace(view)) {
+	case "", "term", "terminal":
+		return newTermBlockMeta(snap, preferred)
+	case "web", "browser":
+		meta := map[string]any{"view": "web"}
+		if home := a.browserHomepage(); home != "" {
+			meta["url"] = home
+		}
+		return meta
+	case "preview":
+		meta := map[string]any{"view": "preview"}
+		if path := a.defaultPreviewPath(); path != "" {
+			meta["file"] = path
+		}
+		return meta
+	case "waveconfig", "settings":
+		return map[string]any{"view": "waveconfig"}
+	case "sysinfo", "cpuplot", "performance":
+		return map[string]any{"view": "sysinfo"}
+	case "processviewer", "processes":
+		return map[string]any{"view": "processviewer"}
+	case "help":
+		return map[string]any{"view": "help"}
+	case "tips":
+		return map[string]any{"view": "tips"}
+	default:
+		return newTermBlockMeta(snap, preferred)
+	}
+}
+
+func (a *App) newDefaultBlockMeta(snap *wavesrv.Snapshot, preferred string) map[string]any {
+	return a.blockMetaForView(snap, preferred, a.defaultNewBlockView())
+}
+
+// filesFollowCwdMeta builds the directory preview opened by the right-rail
+// Files entry: rooted at workspaceDir() and tagged so the cwd integration can
+// keep its file meta following the focused workspace directory.
+func (a *App) filesFollowCwdMeta() map[string]any {
+	meta := map[string]any{"view": "preview", "files:followcwd": true}
+	root := strings.TrimSpace(a.workspaceDir())
+	if root == "" {
+		root = strings.TrimSpace(a.defaultPreviewPath())
+	}
+	if root != "" {
+		meta["file"] = root
+	}
+	return meta
+}
+
+// openFilesPreview opens the follow-cwd directory preview in the active tab.
+func (a *App) openFilesPreview() {
+	snap := a.currentSnapshot()
+	if snap == nil || snap.TabID == "" {
+		return
+	}
+	a.createBlockWithTarget("", "", a.filesFollowCwdMeta())
+}
+
 func (a *App) createBlock() {
-	a.createBlockWithTarget("", "", newTermBlockMeta(a.currentSnapshot(), a.focusedNode.Peek()))
+	snap := a.currentSnapshot()
+	a.createBlockWithTarget("", "", a.newDefaultBlockMeta(snap, a.focusedNode.Peek()))
+}
+
+func (a *App) createBlockOfView(view string) {
+	snap := a.currentSnapshot()
+	if snap == nil {
+		return
+	}
+	a.createBlockWithTarget("", "", a.blockMetaForView(snap, a.focusedNode.Peek(), view))
 }
 
 func (a *App) splitFocusedBlock(targetAction string) {
@@ -121,7 +200,7 @@ func (a *App) splitFocusedBlock(targetAction string) {
 	if snap == nil || snap.TabID == "" || targetBlockID == "" {
 		return
 	}
-	a.createBlockWithTarget(targetBlockID, targetAction, newTermBlockMeta(snap, a.focusedNode.Peek()))
+	a.createBlockWithTarget(targetBlockID, targetAction, a.newDefaultBlockMeta(snap, a.focusedNode.Peek()))
 }
 
 func (a *App) createBlockWithTarget(targetBlockID, targetAction string, meta map[string]any) {
@@ -150,6 +229,38 @@ func (a *App) deleteBlockByID(blockID string) {
 		}
 		return rpc.DeleteBlock(ctx, blockID)
 	})
+}
+
+// closeBlockByID closes one page/tile whether it is a leaf or the active child
+// of a pane. The standardized tile close buttons use it so they do not depend
+// on which pane happened to hold focus.
+func (a *App) closeBlockByID(blockID string) {
+	snap := a.currentSnapshot()
+	if snap == nil || blockID == "" {
+		return
+	}
+	if block := snap.Blocks[blockID]; block != nil {
+		if view, _ := block.Meta["view"].(string); view == "pane" {
+			a.deleteBlockByID(blockID)
+			return
+		}
+	}
+	for _, block := range snap.Blocks {
+		if block == nil {
+			continue
+		}
+		view, _ := block.Meta["view"].(string)
+		if view != "pane" {
+			continue
+		}
+		for _, childID := range block.SubBlockIDs {
+			if childID == blockID {
+				a.closePaneChild(block.OID, blockID)
+				return
+			}
+		}
+	}
+	a.deleteBlockByID(blockID)
 }
 
 func (a *App) closeFocusedBlock() {

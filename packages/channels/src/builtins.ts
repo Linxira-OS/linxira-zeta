@@ -12,6 +12,7 @@ import { DiscordChannel } from "./discord";
 import { FeishuChannel } from "./feishu";
 import { OneBotChannel } from "./onebot";
 import { registerBuiltinChannelAdapter, type ChannelAdapterDescriptor } from "./registry";
+import { SlackChannel } from "./slack";
 import { TelegramChannel } from "./telegram";
 import type { ChannelInstanceConfig } from "./types";
 import { WeChatChannel } from "./wechat";
@@ -98,6 +99,24 @@ function createDiscord(options: ChannelAdapterCreateOptions): DiscordChannel | u
 	});
 }
 
+function createSlack(options: ChannelAdapterCreateOptions): SlackChannel | undefined {
+	const { instance } = options;
+	const botToken = credential(instance, "botToken");
+	const appToken = credential(instance, "appToken");
+	if (!botToken || !appToken) return undefined;
+	const onMembershipChange = options.onMembershipChange;
+	return new SlackChannel({
+		instanceId: instance.id,
+		botToken,
+		appToken,
+		onMessage: options.onInbound,
+		attachmentDir: options.attachmentDir,
+		...(instance.options?.groupMode ? { groupMode: instance.options.groupMode } : {}),
+		...(instance.options?.respondToBots ? { respondToBots: true } : {}),
+		...(onMembershipChange ? { onMembershipChange } : {}),
+	});
+}
+
 function createOneBot(options: ChannelAdapterCreateOptions): OneBotChannel | undefined {
 	const { instance } = options;
 	const mode = instance.credentials.mode === "reverse" ? "reverse" : "forward";
@@ -166,6 +185,21 @@ const descriptors: readonly ChannelAdapterDescriptor[] = [
 		label: "QQ over OneBot v11",
 		capabilities: { dm: true, group: true, replyTo: true },
 		create: createOneBot,
+	},
+	{
+		platform: "slack",
+		label: "Slack Socket Mode",
+		capabilities: {
+			dm: true,
+			group: true,
+			thread: true,
+			mentions: true,
+			replyTo: true,
+			history: true,
+			discovery: true,
+			membershipEvents: true,
+		},
+		create: createSlack,
 	},
 ];
 

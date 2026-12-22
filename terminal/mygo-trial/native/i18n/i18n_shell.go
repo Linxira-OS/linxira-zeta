@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package i18n
+
+// Keys added for the 1.6.0 shell chrome: right widget rail, workspace menu,
+// Git dock and first-run welcome guide. English is the source of truth; both
+// catalogs carry the same set.
+const (
+	// Right widget rail.
+	RailLabel     Key = "rail.label"
+	RailTerminal  Key = "rail.terminal"
+	RailFiles     Key = "rail.files"
+	RailWeb       Key = "rail.web"
+	RailSystem    Key = "rail.system"
+	RailResources Key = "rail.resources"
+	RailGit       Key = "rail.git"
+	RailSettings  Key = "rail.settings"
+
+	// Workspace menu.
+	WorkspaceMenuLabelFormat Key = "workspace.menuLabelFormat"
+	WorkspaceSwitch          Key = "workspace.switch"
+	WorkspaceOpen            Key = "workspace.open"
+	WorkspaceSave            Key = "workspace.save"
+	WorkspaceFallbackName    Key = "workspace.fallbackName"
+
+	// Git right dock.
+	GitDockTitle   Key = "git.dockTitle"
+	GitChangesTab  Key = "git.changesTab"
+	GitBranchesTab Key = "git.branchesTab"
+
+	// Top chrome.
+	ChromeMoreActions Key = "chrome.moreActions"
+
+	// First-run welcome guide.
+	WelcomeTitle          Key = "welcome.title"
+	WelcomeSubtitle       Key = "welcome.subtitle"
+	WelcomeTabsTitle      Key = "welcome.tabsTitle"
+	WelcomeTabsBody       Key = "welcome.tabsBody"
+	WelcomePanesTitle     Key = "welcome.panesTitle"
+	WelcomePanesBody      Key = "welcome.panesBody"
+	WelcomeRailTitle      Key = "welcome.railTitle"
+	WelcomeRailBody       Key = "welcome.railBody"
+	WelcomeWorkspaceTitle Key = "welcome.workspaceTitle"
+	WelcomeWorkspaceBody  Key = "welcome.workspaceBody"
+	WelcomeHelpTitle      Key = "welcome.helpTitle"
+	WelcomeHelpBody       Key = "welcome.helpBody"
+	WelcomeDontShowAgain  Key = "welcome.dontShowAgain"
+	WelcomeLanguage       Key = "welcome.language"
+	WelcomeStar           Key = "welcome.star"
+)
+
+func init() {
+	messages := map[Key][2]string{
+		// Rail.
+		RailLabel:     {"Widget rail", "组件栏"},
+		RailTerminal:  {"Terminal", "终端"},
+		RailFiles:     {"Files", "文件"},
+		RailWeb:       {"Web", "网页"},
+		RailSystem:    {"System", "系统"},
+		RailResources: {"Resources", "资源"},
+		RailGit:       {"Git", "Git"},
+		RailSettings:  {"Settings", "设置"},
+
+		// Workspace menu.
+		WorkspaceMenuLabelFormat: {"Workspace: %s", "工作区：%s"},
+		WorkspaceSwitch:          {"Switch workspace", "切换工作区"},
+		WorkspaceOpen:            {"Open workspace", "打开工作区"},
+		WorkspaceSave:            {"Save workspace", "保存工作区"},
+		WorkspaceFallbackName:    {"Workspace", "工作区"},
+
+		// Git dock.
+		GitDockTitle:   {"Git", "Git"},
+		GitChangesTab:  {"Changes", "更改"},
+		GitBranchesTab: {"Branches", "分支"},
+
+		// Top chrome.
+		ChromeMoreActions: {"More actions", "更多操作"},
+
+		// Welcome guide.
+		WelcomeTitle:     {"Welcome to Zeta Terminal", "欢迎使用 Zeta 终端"},
+		WelcomeSubtitle:  {"A quick tour of the native workspace.", "原生工作区快速导览。"},
+		WelcomeTabsTitle: {"Tabs and tear-out", "标签页与拆分"},
+		WelcomeTabsBody: {
+			"Use the top tab strip to switch tabs or press + for a new tab. Drag a tab to reorder it, or pull it past the window edge to tear it out into its own window.",
+			"使用顶部标签栏切换标签页，或点击 + 新建标签页。拖动标签页可重新排序，拖出窗口即可拆分为独立窗口。",
+		},
+		WelcomePanesTitle: {"Tiles and pane tabs", "平铺与窗格标签页"},
+		WelcomePanesBody: {
+			"Split the focused tile from its right-click menu or with Ctrl+D / Ctrl+Shift+D. Add pane tabs with + in the pane tab strip, and drag a pane tab out to open it in a new window.",
+			"通过右键菜单或 Ctrl+D / Ctrl+Shift+D 拆分当前平铺。使用窗格标签栏的 + 添加窗格标签，拖出窗格标签可新建窗口。",
+		},
+		WelcomeRailTitle: {"Right widget rail", "右侧组件栏"},
+		WelcomeRailBody: {
+			"The right rail opens Terminal, Files, Web, System Info, Resource Manager, Git and Settings. Files opens a directory preview that follows the focused workspace directory.",
+			"右侧组件栏可打开终端、文件、网页、系统信息、资源管理器、Git 与设置。文件预览会跟随当前工作区目录。",
+		},
+		WelcomeWorkspaceTitle: {"Workspace menu", "工作区菜单"},
+		WelcomeWorkspaceBody: {
+			"Click the workspace name at the top-left to open/switch workspaces or create a new one. Right-click it for open/switch, save, new, rename and delete actions.",
+			"点击左上角的工作区名称可打开/切换或新建工作区。右键点击该名称可打开/切换、保存、新建、重命名或删除工作区。",
+		},
+		WelcomeHelpTitle: {"Help and shortcuts", "帮助与快捷键"},
+		WelcomeHelpBody: {
+			"Press F1 at any time for the full guide. Drag the empty top chrome to move the window; the buttons on the right minimize, maximize or close it.",
+			"随时按 F1 查看完整指南。拖动顶部空白区域可移动窗口；右上角按钮可最小化、最大化或关闭窗口。",
+		},
+		WelcomeDontShowAgain: {"Don't show again", "不再显示"},
+		WelcomeLanguage:      {"Language", "语言"},
+		WelcomeStar:          {"Star on GitHub", "在 GitHub 上加星"},
+	}
+	for key, pair := range messages {
+		catalog[LocaleEnglish][key] = pair[0]
+		catalog[LocaleChinese][key] = pair[1]
+	}
+}

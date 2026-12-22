@@ -2,21 +2,48 @@
 // SPDX-License-Identifier: Apache-2.0
 
 :root {
+    /* Shared numeric scale — document/agents/surface/design-tokens.md.
+       Terminal palette below remains surface-specific. */
+    --r-4: 6px;
+    --r-6: 9px;
+    --r-8: 12px;
+    --r-10: 16px;
+    --r-full: 999px;
+
+    --sp-2: 2px;
+    --sp-4: 4px;
+    --sp-6: 6px;
+    --sp-8: 8px;
+    --sp-10: 10px;
+    --sp-12: 12px;
+    --sp-14: 14px;
+    --sp-16: 16px;
+    --sp-20: 20px;
+    --sp-24: 24px;
+    --sp-32: 32px;
+
+    --fs-11: 11px;
+    --fs-12: 12px;
+    --fs-14: 14px;
+    --fs-16: 16px;
+    --fs-18: 18px;
+    --fs-22: 22px;
+
     --main-text-color: #f7f7f7;
-    --title-font-size: 18px;
+    --title-font-size: var(--fs-18);
     --window-opacity: 1;
     --secondary-text-color: rgb(195, 200, 194);
     --grey-text-color: #666;
     --main-bg-color: #0e1417;
     --border-color: rgba(255, 255, 255, 0.16);
-    --base-font: normal 14px / normal "Inter", sans-serif;
+    --base-font: normal var(--fs-14) / normal "Inter", sans-serif;
     // Monospace stack for terminal chrome, code blocks, and TSP text. Zeta
     // bundles no font files: each family is a system-font lookup with the next
     // entry (and finally generic monospace) as the fallback. Keep in sync with
     // TERM_MONO_FONT_STACK in view/term/termfonts.ts and --font-mono in
     // tailwindsetup.css.
     --fixed-font:
-        normal 12px / normal "Sarasa Mono SC", "Sarasa Mono TC", "Sarasa Mono J", "Sarasa Mono K",
+        normal var(--fs-12) / normal "Sarasa Mono SC", "Sarasa Mono TC", "Sarasa Mono J", "Sarasa Mono K",
         "Noto Sans Mono CJK SC", "Noto Sans Mono CJK TC", "Noto Sans Mono CJK JP", "Noto Sans Mono CJK KR",
         "Source Han Mono SC", "Source Han Mono TC", "Source Han Mono J", "Source Han Mono K", "Cascadia Mono",
         "Cascadia Code", "JetBrains Mono", "Hack", ui-monospace, "SFMono-Regular", Menlo, Consolas, "DejaVu Sans Mono",
@@ -27,15 +54,15 @@
     --markdown-font-family:
         -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji",
         "Segoe UI Emoji";
-    --markdown-font-size: 14px;
-    --markdown-fixed-font-size: 12px;
+    --markdown-font-size: var(--fs-14);
+    --markdown-fixed-font-size: var(--fs-12);
     --error-color: #f36f5d;
     --warning-color: rgb(224, 185, 86);
     --success-color: #2ac9c1;
     --hover-bg-color: rgba(255, 255, 255, 0.1);
     --block-bg-color: rgba(0, 0, 0, 0.5);
     --block-bg-solid-color: rgb(0, 0, 0);
-    --block-border-radius: 8px;
+    --block-border-radius: var(--r-6);
 
     --keybinding-color: #e0e0e0;
     --keybinding-bg-color: #333;
@@ -47,7 +74,7 @@
     --scrollbar-thumb-hover-color: rgba(255, 255, 255, 0.5);
     --scrollbar-thumb-active-color: rgba(255, 255, 255, 0.6);
 
-    --header-font: 700 11px / normal "Inter", sans-serif;
+    --header-font: 700 var(--fs-11) / normal "Inter", sans-serif;
     --header-icon-size: 14px;
     --header-icon-width: 16px;
     --header-height: 30px;
@@ -91,7 +118,7 @@
     --modal-bg-color: #232323;
     --modal-header-bottom-border-color: rgba(241, 246, 243, 0.15);
     --modal-border-color: rgba(255, 255, 255, 0.12); /* toggle colors */
-    --modal-border-radius: 6px;
+    --modal-border-radius: var(--r-4);
     --toggle-bg-color: var(--border-color);
     --modal-shadow-color: rgba(0, 0, 0, 0.8);
     --modal-box-shadow: box-shadow: 0px 8px 24px 0px var(--modal-shadow-color);

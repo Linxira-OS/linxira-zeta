@@ -122,4 +122,4 @@ Unchanged from the former `launch` tool: the first process op starts a detached 
 - The IRC bus, agent registry, job manager, and launch broker are unchanged subsystems; only the tool surface merged.
 - A running recipient still gets messages injected as non-interrupting asides (`irc:incoming` custom messages, `prompts/system/irc-incoming.md`); replies are real turns.
 - Messaging a parked agent revives it — the only resume primitive; the task tool has no `resume` parameter.
-- TUI rendering is preserved per family: messaging cards (`IRC ➤ / ⟵` headers), job waiting frames (displaceable, shimmering rows), and launch frames render byte-identically to the pre-merge tools; the `hub` renderer only dispatches.
+- TUI rendering is preserved per family: job waiting frames (displaceable, shimmering rows) and launch frames render byte-identically to the pre-merge tools; the `hub` renderer only dispatches. Incoming and outgoing IRC messages (`IRC ➤ / ⟵` headers) draw as persistent small message windows with direction arrows in both the terminal TUI and TSP; they stay visible regardless of `display.toolActivity` and are not expired from the transcript.

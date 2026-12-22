@@ -51,6 +51,53 @@ together.
 [ADR-0163](0163-terminal-release-deferred-until-zeta-code-2-0.md). This ADR
 records the next-version direction only; it authorizes no implementation now.
 
+## Implementation status (2026-12-21)
+
+Next-version implementation started in the working tree (not part of 1.5.35):
+
+- **Single Serve ingress / reverse-control coordination:** machine-profile ownership
+  uses an exclusive `serve-owner.json` claim with per-pid discovery (including
+  explicit-port instances), same-version reuse, version-mismatch refusal and the
+  explicit `--own-instance` isolated exemption. Pages Host recovers stale/foreign
+  loopback cookies with a fresh local session/CSRF pair while remote-access mode
+  remains fail-closed. A canonical `PAGES_SURFACE_MANIFEST` aligns page identity,
+  routes and aliases. An internal state-invalidation bus publishes successful
+  settings/models/plugins/web-config/board mutations, fans out the existing
+  `state.changed` frame to page sockets, and bumps live AgentSessionWrapper state
+  versions for attached TUI refresh; no new public wire event/command was added.
+- **Reconciled external pages:** `zeta-pages` consumes the Serve event stream
+  through a host event gate (authority epoch, cursor gaps, reconnect and
+  `resync.required` trigger one local resync; duplicate events coalesce), refreshes
+  Models/Board/Plugins/Team/Rooms on invalidation, and mounts a native Team Home
+  usage panel using the existing `usage.get`/`stats.dashboard`/`usage.openDashboard`
+  read models with honest unavailable/empty states.
+- **Shared design language foundation:** one documented semantic token/scale
+  contract (`document/agents/surface/design-tokens.md`) aligns zeta-pages tokens,
+  Stats semantic aliases and theme storage (`zeta.theme` with legacy fallback),
+  TSP host CSS scales and MyGo numeric spacing/radius/type constants; terminal and
+  chart palettes remain surface-specific/selectable. Page route/alias ownership is
+  cross-checked between zeta-pages and the server manifest.
+
+Tests/evidence: zeta-pages Vitest (25 files/135 tests), `bun run build:pages`,
+focused coding-agent server suite (including `state-invalidation.test.ts`,
+`pages-surface.test.ts`, `pages-host-auth.test.ts`, `serve-ownership.test.ts`),
+Stats client-theme tests, MyGo theme Go tests and `bun run check:ts`.
+
+Remaining/owner decisions: same-origin Stats proxy versus separate origin; web
+Settings page; session/tab control surface and any new `tabs.*`/settings wire
+commands (requires contract decision); machine-level versus per-surface theme
+preference; full visual/theme/States unification beyond the shared foundation;
+and TUI↔web mutation coordination beyond the invalidation bus.
+
+**Completion update (2026-12-21):** the owner directed full ADR-0180
+completion; the remaining decisions are recorded and implemented under
+[ADR-0183](0183-adr-0180-serve-stats-settings-tabs-and-theme.md) — same-origin
+Stats `/stats/`, web Settings `/settings`, backend-owned `tabs.list` /
+`tabs.open` / `tabs.activate` / `tabs.close` pages operations, canonical
+`zeta.theme` default `system`, and completed design-token/usage/Stats
+alignment. ADR-0139 standalone-first remains unchanged; surface-specific
+palettes remain selectable by design.
+
 ## Consequences
 
 - 1.5.35 ships unchanged; the observed page failure, visual/theme

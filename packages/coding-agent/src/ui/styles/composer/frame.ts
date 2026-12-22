@@ -11,7 +11,14 @@
  * keys are away at an ask above).
  */
 import type { UiNode } from "@linxiraos/pi-tui";
-import { type Block, type Cell, defineRolePainter, EMPTY_BLOCK, type PaintContext } from "@linxiraos/pi-tui/term/paint";
+import {
+	type Block,
+	type Cell,
+	defineRolePainter,
+	EMPTY_BLOCK,
+	type Hit,
+	type PaintContext,
+} from "@linxiraos/pi-tui/term/paint";
 import { truncate, visibleWidth } from "@linxiraos/pi-tui/text/width";
 import { fgSgr } from "@linxiraos/pi-tui/theme/color";
 import {
@@ -105,8 +112,26 @@ function paintComposer(node: UiNode, cx: PaintContext): Block {
 		false,
 	);
 	const rows: string[] = [];
+	const hits: Hit[] = [];
 	const top = shape.top?.(chrome);
+	const topRow = rows.length;
 	if (top !== undefined) rows.push(top);
+	if (top !== undefined && status && shape.statusAttachment) {
+		// The status attachment embeds the same segment nodes painted in the
+		// panel; map their content-relative hits onto the composer's top row.
+		let offsetCol = 0;
+		if (shape.statusAttachment === "top-border") offsetCol = side;
+		else if (shape.statusAttachment === "top-rule-chip") {
+			const chipWidth = Math.min(status.width, Math.max(0, cx.width - 2));
+			offsetCol = Math.max(0, cx.width - chipWidth - 1);
+		}
+		for (const hit of status.hits ?? []) {
+			if (hit.row !== 0) continue;
+			const col = offsetCol + hit.col;
+			const width = Math.min(hit.width, Math.max(0, cx.width - col));
+			if (col >= 0 && col < cx.width && width > 0) hits.push({ ...hit, row: topRow + hit.row, col, width });
+		}
+	}
 	let cursor: Cell | undefined;
 	const fieldRows = block.rows.length > 0 ? block.rows : [""];
 	const firstGutter = fieldRows.length > 1 ? multilineGutter : gutter;
@@ -148,6 +173,7 @@ function paintComposer(node: UiNode, cx: PaintContext): Block {
 	return {
 		rows: term.faint ? rows.map(faint) : rows,
 		...(covering.length > 0 ? { covering: covering.length } : {}),
+		...(hits.length > 0 ? { hits } : {}),
 		...(cursor ? { cursor } : {}),
 	};
 }

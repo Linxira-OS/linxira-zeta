@@ -183,7 +183,8 @@ export function statusRow(cx: PaintContext, segs: readonly UiNode[], options: St
 		let col = at + 1;
 		const parts: string[] = [];
 		for (const slot of slots) {
-			if ("actions" in slot.node.props()) hits.push({ row: 0, col, width: slot.width, height: 1, node: slot.node });
+			const action = (slot.node.props() as { actions?: { click?: string } }).actions?.click;
+			if (action) hits.push({ row: 0, col, width: slot.width, height: 1, node: slot.node, act: action });
 			parts.push(slot.text);
 			col += slot.width + sepWidth + 2;
 		}

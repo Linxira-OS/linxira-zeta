@@ -1,5 +1,5 @@
 /**
- * `/pages [home|team|rooms|im|models|board|plugins]` — open a scoped HTML page hosted
+ * `/pages [home|team|rooms|im|models|board|plugins|settings]` — open a scoped HTML page hosted
  * by the registered local `zetacode serve` in the system browser.
  *
  * `/team home` and `/team hub` remain TUI views; this command is the browser
@@ -36,6 +36,7 @@ export const BUILTIN_PAGES_SLASH_COMMAND: SlashCommandSpec = {
 		{ name: "models", description: () => M.cmdPagesModels },
 		{ name: "board", description: () => M.cmdPagesBoard },
 		{ name: "plugins", description: () => M.cmdPagesPlugins },
+		{ name: "settings", description: () => M.cmdPagesSettings },
 	],
 	handle: async (command, runtime) => {
 		const page = parsePagesPage(command.args);

@@ -93,8 +93,15 @@ function candidateLabel(entry: BotSessionEntry, info: SessionInfo | undefined, a
 	if (name && name !== entry.id && name !== info?.id) return name;
 	const platform = entry.platform ?? "im";
 	const display =
-		{ wechat: "WeChat", feishu: "Feishu", telegram: "Telegram", discord: "Discord", qq: "QQ", im: "IM" }[platform] ??
-		"IM";
+		{
+			wechat: "WeChat",
+			feishu: "Feishu",
+			telegram: "Telegram",
+			discord: "Discord",
+			qq: "QQ",
+			slack: "Slack",
+			im: "IM",
+		}[platform] ?? "IM";
 	return `${alias} · ${display} 会话`;
 }
 

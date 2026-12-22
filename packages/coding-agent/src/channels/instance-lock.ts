@@ -171,7 +171,7 @@ function parseMetadata(text: string): ChannelLockMetadata | null {
 		}
 		// v1: channels: string[] → v2 instances [{id, platform}].
 		if (value.version === 1 && Array.isArray(value.channels)) {
-			const platforms = new Set(["wechat", "feishu", "telegram", "discord", "qq"]);
+			const platforms = new Set(["wechat", "feishu", "telegram", "discord", "qq", "slack"]);
 			return {
 				version: 2,
 				instanceId: value.instanceId,

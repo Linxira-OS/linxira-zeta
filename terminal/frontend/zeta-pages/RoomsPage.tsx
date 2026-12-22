@@ -20,6 +20,7 @@ import type {
   PagesClient,
 } from "@linxiraos/pages-contract";
 import { hostErrorMessage, waitReceipt } from "./hostError";
+import { useHostInvalidation } from "./hostEvents";
 import { Icon } from "./icons";
 import { useI18n } from "./i18n";
 import "./styles/rooms.css";
@@ -65,6 +66,9 @@ export function RoomsPage({ client }: { client: PagesClient }) {
   /** Latest room load wins; a slow earlier read must not replace it. */
   const loadToken = useRef(0);
   const roomsToken = useRef(0);
+  const roomsInFlight = useRef<Promise<void> | undefined>(undefined);
+  const selectedInFlight = useRef<{ readonly roomId: string; readonly promise: Promise<void> } | undefined>(undefined);
+  const markedSeqRef = useRef<{ readonly roomId: string; readonly seq: number } | undefined>(undefined);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -85,60 +89,98 @@ export function RoomsPage({ client }: { client: PagesClient }) {
     [rooms, selected],
   );
 
-  const loadRooms = useCallback(async () => {
-    const token = ++roomsToken.current;
-    setPhase("loading");
-    setError("");
-    try {
-      const result = await client.query("rooms.list", {});
-      if (token !== roomsToken.current) return;
-      setRooms(result.rooms);
-      setSelected(current =>
-        current !== undefined && result.rooms.some(room => room.room.roomId === current)
-          ? current
-          : result.rooms[0]?.room.roomId,
-      );
-      setPhase("ready");
-    } catch (cause) {
-      if (token !== roomsToken.current) return;
-      setError(hostErrorMessage(cause, t("rooms.error")));
-      setPhase("error");
-    }
-  }, [client, t]);
+  const loadRooms = useCallback(
+    async (options: { quiet?: boolean; fresh?: boolean } = {}) => {
+      const { quiet = false, fresh = false } = options;
+      if (roomsInFlight.current !== undefined) {
+        if (!fresh) return roomsInFlight.current;
+        await roomsInFlight.current;
+      }
+      const token = ++roomsToken.current;
+      const task = (async () => {
+        if (!quiet) {
+          setPhase("loading");
+          setError("");
+        }
+        try {
+          const result = await client.query("rooms.list", {});
+          if (token !== roomsToken.current) return;
+          setError("");
+          setRooms(result.rooms);
+          setSelected(current =>
+            current !== undefined && result.rooms.some(room => room.room.roomId === current)
+              ? current
+              : result.rooms[0]?.room.roomId,
+          );
+          setPhase("ready");
+        } catch (cause) {
+          if (token !== roomsToken.current) return;
+          setError(hostErrorMessage(cause, t("rooms.error")));
+          setPhase("error");
+        }
+      })();
+      roomsInFlight.current = task;
+      try {
+        await task;
+      } finally {
+        if (roomsInFlight.current === task) roomsInFlight.current = undefined;
+      }
+    },
+    [client, t],
+  );
 
   const loadSelected = useCallback(
-    async (roomId: string) => {
+    async (roomId: string, options: { quiet?: boolean; fresh?: boolean } = {}) => {
+      const { quiet = false, fresh = false } = options;
+      const existing = selectedInFlight.current;
+      if (existing !== undefined && existing.roomId === roomId) {
+        if (!fresh) return existing.promise;
+        await existing.promise;
+      }
       const token = ++loadToken.current;
-      setLoadingSelected(true);
-      setError("");
-      try {
-        const [next, contactList] = await Promise.all([
-          client.query("room.get", { roomId }),
-          client.query("room.contacts.list", { roomId }),
-        ]);
-        if (token !== loadToken.current) return;
-        setSnapshot(next);
-        setContacts(contactList.contacts);
-        if (next.lastSeq > 0) {
-          try {
-            const handle = await client.command("room.markRead", {
-              roomId,
-              memberId: "user",
-              seq: next.lastSeq,
-            });
-            await waitReceipt(client, handle.requestId);
-          } catch (cause) {
-            // The read already succeeded; a cursor write must not erase it.
-            if (token === loadToken.current) setError(hostErrorMessage(cause, t("rooms.error")));
-          }
+      const task = (async () => {
+        if (!quiet) {
+          setLoadingSelected(true);
+          setError("");
         }
-      } catch (cause) {
-        if (token !== loadToken.current) return;
-        setSnapshot(undefined);
-        setContacts([]);
-        setError(hostErrorMessage(cause, t("rooms.error")));
+        try {
+          const [next, contactList] = await Promise.all([
+            client.query("room.get", { roomId }),
+            client.query("room.contacts.list", { roomId }),
+          ]);
+          if (token !== loadToken.current) return;
+          setSnapshot(next);
+          setContacts(contactList.contacts);
+          setError("");
+          const marked = markedSeqRef.current;
+          if (next.lastSeq > 0 && !(marked?.roomId === roomId && marked.seq >= next.lastSeq)) {
+            try {
+              const handle = await client.command("room.markRead", {
+                roomId,
+                memberId: "user",
+                seq: next.lastSeq,
+              });
+              await waitReceipt(client, handle.requestId);
+              markedSeqRef.current = { roomId, seq: next.lastSeq };
+            } catch (cause) {
+              // The read already succeeded; a cursor write must not erase it.
+              if (token === loadToken.current) setError(hostErrorMessage(cause, t("rooms.error")));
+            }
+          }
+        } catch (cause) {
+          if (token !== loadToken.current) return;
+          setSnapshot(undefined);
+          setContacts([]);
+          setError(hostErrorMessage(cause, t("rooms.error")));
+        } finally {
+          if (token === loadToken.current) setLoadingSelected(false);
+        }
+      })();
+      selectedInFlight.current = { roomId, promise: task };
+      try {
+        await task;
       } finally {
-        if (token === loadToken.current) setLoadingSelected(false);
+        if (selectedInFlight.current?.promise === task) selectedInFlight.current = undefined;
       }
     },
     [client, t],
@@ -147,6 +189,30 @@ export function RoomsPage({ client }: { client: PagesClient }) {
   useEffect(() => {
     void loadRooms();
   }, [loadRooms]);
+
+  useHostInvalidation(client, () => {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    void loadRooms({ quiet: true });
+    if (selected !== undefined) void loadSelected(selected, { quiet: true });
+  });
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const tick = () => {
+      if (document.visibilityState === "hidden") return;
+      void loadRooms({ quiet: true });
+      if (selected !== undefined) void loadSelected(selected, { quiet: true });
+    };
+    const timer = setInterval(tick, 3000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [loadRooms, loadSelected, selected]);
 
   useEffect(() => {
     // A reply target is a sequence in one room; it cannot cross rooms.
@@ -208,8 +274,8 @@ export function RoomsPage({ client }: { client: PagesClient }) {
       });
       setDraft("");
       setReplyTo(undefined);
-      await loadSelected(selected);
-      await loadRooms();
+      await loadSelected(selected, { fresh: true });
+      await loadRooms({ fresh: true });
     }, t("rooms.sent"));
   }, [
     command,
@@ -234,7 +300,7 @@ export function RoomsPage({ client }: { client: PagesClient }) {
       setCreateName("");
       setCreateRepo("");
       setCreateOpen(false);
-      await loadRooms();
+      await loadRooms({ fresh: true });
     }, t("rooms.created"));
   }, [command, createKind, createName, createRepo, loadRooms, run, t]);
 
@@ -250,7 +316,7 @@ export function RoomsPage({ client }: { client: PagesClient }) {
       setMemberId("");
       setMemberName("");
       setMemberOpen(false);
-      await loadSelected(selected);
+      await loadSelected(selected, { fresh: true });
     }, t("rooms.memberAdded"));
   }, [
     command,
@@ -272,7 +338,7 @@ export function RoomsPage({ client }: { client: PagesClient }) {
         roomId: selected,
         roundId: round.roundId,
       });
-      await loadSelected(selected);
+      await loadSelected(selected, { fresh: true });
     }, t("rooms.stopped"));
   }, [command, loadSelected, run, selected, snapshot, t]);
 
@@ -288,7 +354,7 @@ export function RoomsPage({ client }: { client: PagesClient }) {
               agentId: member.memberId,
             },
           );
-          await loadSelected(selected);
+          await loadSelected(selected, { fresh: true });
         },
         action === "park" ? t("rooms.parked") : t("rooms.revived"),
       );
@@ -433,7 +499,7 @@ export function RoomsPage({ client }: { client: PagesClient }) {
                 <button
                   type="button"
                   className="icon-btn"
-                  onClick={() => void loadSelected(selectedRoom.roomId)}
+                  onClick={() => void loadSelected(selectedRoom.roomId, { fresh: true })}
                   aria-label={t("rooms.refresh")}
                   data-tip={t("rooms.refresh")}
                 >

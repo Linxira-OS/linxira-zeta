@@ -44,12 +44,12 @@ export const browserRelayHelp = {
 } satisfies CommandMetadata;
 
 export const channelsHelp = {
-	description: "Inspect, pair, and toggle IM channels (WeChat/Feishu/Telegram/Discord/QQ) without a browser",
+	description: "Inspect, pair, and toggle IM channels (WeChat/Feishu/Telegram/Discord/QQ/Slack) without a browser",
 } satisfies CommandMetadata;
 
 export const pagesHelp = {
 	description:
-		"Open the scoped Team, Rooms, IM, model-control, project-board or plugin-management page hosted by a local zetacode serve",
+		"Open the scoped Team, Rooms, IM, model-control, project-board, plugin-management or Settings page (and same-origin Stats at /stats/) hosted by a local zetacode serve",
 } satisfies CommandMetadata;
 
 export const cleanseHelp = {

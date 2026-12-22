@@ -776,7 +776,14 @@ export function setSessionTerminalTitle(sessionName: string | undefined, cwd?: s
 	terminalTitleRuntime.sessionName = sanitizeTerminalTitlePart(sessionName);
 	terminalTitleRuntime.label = terminalTitleRuntime.sessionName ?? getFallbackTerminalTitle(cwd);
 	emitTerminalTitle();
-	reportTernSession();
+	// A cwd passed here is authoritative (session start, /cd, /move, attach,
+	// collab frames). Report it over OSC 7 whenever it changes so the hosting
+	// terminal block's cmd:cwd metadata and Files tree follow the workspace.
+	// This only updates terminal metadata: a live parent shell process cannot
+	// be chdir'd externally, so no `cd` is written to it.
+	const explicitCwd = normalizeCwdForOsc7(cwd);
+	if (explicitCwd) writeCwdOsc7(explicitCwd);
+	reportTernSessionForCwd(cwd !== undefined ? explicitCwd : undefined);
 }
 
 /**
@@ -802,8 +809,39 @@ export interface TerminalSessionSource {
 let sessionSource: TerminalSessionSource | undefined;
 /** The session file Tern was last told about. */
 let reportedSessionFile: string | undefined;
-/** The working directory Tern was last told about. */
+/** The working directory last reported to the terminal (OSC 7). */
 let reportedCwd: string | undefined;
+
+function normalizeCwdForOsc7(cwd: string | undefined): string | undefined {
+	const trimmed = cwd?.trim();
+	if (!trimmed) return undefined;
+	return path.resolve(trimmed);
+}
+
+/**
+ * Build the `file://` URL for an OSC 7 report. `pathToFileURL` percent-encodes
+ * the platform path (`/C:/...` on Windows); local paths get the reporting
+ * hostname, while UNC paths keep the server as the URL host.
+ */
+function cwdFileUrl(resolvedCwd: string): string {
+	const fileUrl = url.pathToFileURL(resolvedCwd);
+	if (fileUrl.hostname) return fileUrl.href;
+	return `file://${os.hostname()}${fileUrl.pathname}`;
+}
+
+/**
+ * Emit OSC 7 for `resolvedCwd` when it differs from the last reported cwd.
+ * Gated by the same lifecycle latch/TTY checks as title writes: teardown,
+ * headless/ACP (non-TTY) runs and disposed sessions write nothing.
+ */
+function writeCwdOsc7(resolvedCwd: string): void {
+	if (terminalTitleRuntime.disposed) return;
+	if (!process.stdout.isTTY || isTerminalHeadless()) return;
+	const cwd = normalizeCwdForOsc7(resolvedCwd);
+	if (!cwd || cwd === reportedCwd) return;
+	writeTerminalSequence(`\x1b]7;${cwdFileUrl(cwd)}\x07`);
+	reportedCwd = cwd;
+}
 
 /**
  * Name the live session's source. Every session title update (start, new
@@ -822,8 +860,14 @@ export function setTerminalSessionSource(source: TerminalSessionSource | undefin
  * the file as an OSC 1337 user variable holding its absolute path in base64 (no
  * file removes the variable), preceded by {@link TERN_RESTORE_VAR}, and the working
  * directory as OSC 7 (`file://host/path`), as a shell reports it at each prompt.
+ * Explicit cwd updates from {@link setSessionTerminalTitle} emit OSC 7 to any
+ * hosting terminal; this implicit session-source mirror stays Tern-only.
  */
 export function reportTernSession(): void {
+	reportTernSessionForCwd(undefined);
+}
+
+function reportTernSessionForCwd(explicitCwd: string | undefined): void {
 	// OSC 7577 works in any supporting terminal (Zeta Terminal, Rex, ...), gated by OSC7577_TOKEN.
 	reportProgramResume();
 	const program = $env.TERM_PROGRAM?.toLowerCase();
@@ -836,12 +880,16 @@ export function reportTernSession(): void {
 		const value = resolvedFile ? `=${Buffer.from(resolvedFile).toString("base64")}` : "";
 		writeTerminalSequence(`\x1b]1337;SetUserVar=${TERN_SESSION_FILE_VAR}${value}\x07`);
 	}
-	// Without a session the shell takes the directory back at its next prompt.
-	const cwd = sessionSource ? path.resolve(sessionSource.cwd()) : undefined;
-	if (cwd && cwd !== reportedCwd) {
-		writeTerminalSequence(`\x1b]7;file://${os.hostname()}${url.pathToFileURL(cwd).pathname}\x07`);
+	if (explicitCwd) {
+		// setSessionTerminalTitle already reported the authoritative cwd; avoid
+		// emitting a stale sessionSource cwd from an attach/collab frame.
+		writeCwdOsc7(explicitCwd);
+		return;
 	}
-	reportedCwd = cwd;
+	// Without a session the shell takes the directory back at its next prompt.
+	const cwd = sessionSource ? normalizeCwdForOsc7(sessionSource.cwd()) : undefined;
+	if (cwd) writeCwdOsc7(cwd);
+	else reportedCwd = undefined;
 }
 
 /**
@@ -1172,6 +1220,8 @@ export function initTerminalTitleState(): void {
 	}
 	// A fresh claim starts from the shell's title, not whatever the previous
 	// session last emitted: the dedupe cache must not swallow the first write.
+	// The same reset re-reports the cwd over OSC 7 after a prior claim.
+	reportedCwd = undefined;
 	// Releasing the latch alone would leave a stopped timer behind a `working`
 	// state — a frozen spinner frame. Mirror the enable path and re-arm.
 	if (terminalTitleRuntime.state === "working" && terminalTitleRuntime.enabled) startTerminalTitleSpinner();
@@ -1206,6 +1256,7 @@ export function disposeTerminalTitleState(): void {
 	sessionSource = undefined;
 	reportTernSession();
 	terminalTitleRuntime.disposed = true;
+	reportedCwd = undefined;
 	terminalTitleRuntime.unwatchNative?.();
 	terminalTitleRuntime.unwatchNative = undefined;
 	// `popTerminalTitle()` hands the terminal back to the shell, so the runtime no

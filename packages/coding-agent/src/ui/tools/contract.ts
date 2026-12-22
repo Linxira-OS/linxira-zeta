@@ -73,6 +73,8 @@ export interface ToolView {
 	readonly folded?: boolean;
 	/** Frameless: a head line plus a disclosed body. */
 	readonly inline?: boolean;
+	/** Conversation-level traffic (IRC messages): stays visible even when tool activity is hidden. */
+	readonly persistent?: boolean;
 	/** Head actions offered on hover (`copy`, `retry`). */
 	readonly tools?: readonly TspPickerAction[];
 	/**

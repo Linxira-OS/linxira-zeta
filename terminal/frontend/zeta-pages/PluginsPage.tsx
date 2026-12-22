@@ -17,6 +17,7 @@ import type {
 	PluginRecord,
 } from "@linxiraos/pages-contract";
 import { hostErrorMessage, waitReceipt } from "./hostError";
+import { useHostInvalidation } from "./hostEvents";
 import { useI18n } from "./i18n";
 import "./plugins.css";
 
@@ -300,21 +301,34 @@ export function PluginsPage({ client }: { client: PagesClient }) {
 	const [installScope, setInstallScope] = useState<InstallScope>("user");
 	const [pendingUninstall, setPendingUninstall] = useState<PendingUninstall | null>(null);
 	const loadToken = useRef(0);
+	const inFlight = useRef<Promise<void> | undefined>(undefined);
 
 	const load = useCallback(
-		async (quiet = false) => {
+		async (quiet = false, fresh = false) => {
+			if (inFlight.current !== undefined) {
+				if (!fresh) return inFlight.current;
+				await inFlight.current;
+			}
 			const token = ++loadToken.current;
-			if (!quiet) setLoading(true);
-			setError("");
+			const task = (async () => {
+				if (!quiet) setLoading(true);
+				setError("");
+				try {
+					const result = await client.query("skills.get", {});
+					if (token !== loadToken.current) return;
+					setInventory(result);
+				} catch (cause) {
+					if (token !== loadToken.current) return;
+					setError(hostErrorMessage(cause, t("plugins.loadError")));
+				} finally {
+					if (token === loadToken.current) setLoading(false);
+				}
+			})();
+			inFlight.current = task;
 			try {
-				const result = await client.query("skills.get", {});
-				if (token !== loadToken.current) return;
-				setInventory(result);
-			} catch (cause) {
-				if (token !== loadToken.current) return;
-				setError(hostErrorMessage(cause, t("plugins.loadError")));
+				await task;
 			} finally {
-				if (token === loadToken.current) setLoading(false);
+				if (inFlight.current === task) inFlight.current = undefined;
 			}
 		},
 		[client, t],
@@ -323,6 +337,10 @@ export function PluginsPage({ client }: { client: PagesClient }) {
 	useEffect(() => {
 		void load();
 	}, [load]);
+
+	useHostInvalidation(client, () => {
+		void load(true);
+	});
 
 	const command = useCallback(
 		async <TName extends CommandName>(name: TName, input: CommandInput<TName>): Promise<void> => {
@@ -339,7 +357,7 @@ export function PluginsPage({ client }: { client: PagesClient }) {
 			setNotice("");
 			try {
 				await work();
-				await load(true);
+				await load(true, true);
 				setNotice(okText);
 				return true;
 			} catch (cause) {

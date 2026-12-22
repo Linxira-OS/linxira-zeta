@@ -331,13 +331,13 @@ function createIrcContext(options: { liveBlockAbove?: boolean } = {}) {
 	return { ctx, transcript: ctx.shell.transcript, addMessageToChat: ctx.addMessageToChat };
 }
 
-describe("EventController IRC expiry", () => {
+describe("EventController IRC persistence", () => {
 	afterEach(() => {
 		vi.useRealTimers();
 		vi.restoreAllMocks();
 	});
 
-	it("renders IRC messages immediately and removes live-region cards after the TTL", async () => {
+	it("keeps IRC cards in the live region after the old TTL", async () => {
 		vi.useFakeTimers();
 		const message = createIrcMessage(1);
 		const { ctx, transcript } = createIrcContext({ liveBlockAbove: true });
@@ -346,30 +346,36 @@ describe("EventController IRC expiry", () => {
 		await controller.handleEvent({ type: "irc_message", message });
 
 		expect(transcript.blocks()).toHaveLength(2);
-
-		vi.advanceTimersByTime(9_999);
+		vi.advanceTimersByTime(10_000);
 		expect(transcript.blocks()).toHaveLength(2);
-
-		vi.advanceTimersByTime(1);
-		expect(transcript.blocks()).toHaveLength(1);
+		vi.advanceTimersByTime(60_000);
+		expect(transcript.blocks()).toHaveLength(2);
+		expect(
+			transcript
+				.blocks()
+				.map(block => blockText(block, 80))
+				.some(text => text.includes("Ready 1")),
+		).toBe(true);
 	});
 
-	it("evicts the oldest live-region card beyond the cap", async () => {
+	it("keeps every live-region IRC card instead of evicting older ones", async () => {
 		vi.useFakeTimers();
 		const { ctx, transcript } = createIrcContext({ liveBlockAbove: true });
 		const controller = new EventController(ctx);
 
-		for (let i = 0; i < 5; i++) {
+		for (let i = 0; i < 6; i++) {
 			await controller.handleEvent({ type: "irc_message", message: createIrcMessage(100 + i) });
 		}
-		// live block + MAX_LIVE_IRC_CARDS (4): the 5th card evicted the 1st.
-		expect(transcript.blocks()).toHaveLength(5);
+		expect(transcript.blocks()).toHaveLength(7);
 		const rendered = transcript.blocks().map(block => blockText(block, 80));
-		expect(rendered.some(text => text.includes("100"))).toBe(false);
-		expect(rendered.some(text => text.includes("104"))).toBe(true);
+		for (let i = 0; i < 6; i++) {
+			expect(rendered.some(text => text.includes(`Ready ${100 + i}`))).toBe(true);
+		}
+		vi.advanceTimersByTime(60_000);
+		expect(transcript.blocks()).toHaveLength(7);
 	});
 
-	it("does not schedule duplicate expiry for duplicate IRC events", async () => {
+	it("renders duplicate IRC events once", async () => {
 		vi.useFakeTimers();
 		const message = createIrcMessage(2);
 		const { ctx, transcript, addMessageToChat } = createIrcContext({ liveBlockAbove: true });
@@ -381,10 +387,10 @@ describe("EventController IRC expiry", () => {
 		expect(addMessageToChat).toHaveBeenCalledTimes(1);
 		expect(transcript.blocks()).toHaveLength(2);
 		vi.advanceTimersByTime(10_000);
-		expect(transcript.blocks()).toHaveLength(1);
+		expect(transcript.blocks()).toHaveLength(2);
 	});
 
-	it("clears pending IRC expiry timers on dispose", async () => {
+	it("leaves IRC cards in place when the controller disposes", async () => {
 		vi.useFakeTimers();
 		const message = createIrcMessage(3);
 		const { ctx, transcript } = createIrcContext();

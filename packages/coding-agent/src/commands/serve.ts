@@ -184,10 +184,14 @@ export default class Serve extends Command {
 			console.log(chalk.yellow(`  Warning: ${warning}`));
 		}
 
-		// Discovery before binding: an instance already holding this port is
-		// reused (same version) or refused (different version) — never fought
-		// over with a raw EADDRINUSE. `--stats-only` has no HTTP front door, so
-		// an unrelated serve holding the web port must not hijack this launch.
+		// Discovery before binding: one machine profile runs one Serve instance
+		// (ADR-0180). A live instance anywhere in this registry root is the
+		// owner — same version is reused, a different version is refused with
+		// options; only explicit `--own-instance` launches bind their own ports.
+		// `--stats-only` has no HTTP front door, so it skips discovery and the
+		// server-side ownership lock decides whether another Serve already owns
+		// the profile.
+		const isolatedOwn = flags["own-instance"] !== undefined;
 		const targetUrl = formatAccessUrl(access.access, webPort);
 		const plan = statsOnly
 			? ({ action: "start", stale: null, other: null } as const)
@@ -195,6 +199,7 @@ export default class Serve extends Command {
 					discovery: await discoverServeInstance({ targetUrl }),
 					targetUrl,
 					currentVersion: VERSION,
+					isolated: isolatedOwn,
 				});
 
 		if (plan.stale) {
@@ -202,11 +207,13 @@ export default class Serve extends Command {
 		}
 
 		if (plan.action === "reuse") {
-			console.log(chalk.green(`  A running ${CLI_BIN_NAME} serve instance already holds ${targetUrl}.\n`));
+			console.log(chalk.green(`  A running ${CLI_BIN_NAME} serve instance already owns this machine profile.\n`));
 			reportInstance(plan.identity);
 			console.log(chalk.dim(`\n  Reusing it — this process exits without a second listener.`));
 			console.log(
-				chalk.dim(`  Force a separate instance:  ${CLI_BIN_NAME} serve --web-port 30241 --gateway-port 30242`),
+				chalk.dim(
+					`  Isolated own instance:      ${CLI_BIN_NAME} serve --own-instance <empty-dir> --web-port 30241 --gateway-port 30242`,
+				),
 			);
 			console.log(chalk.dim(`  Restart it:                 stop pid ${plan.identity.pid}, then start serve again`));
 			console.log(chalk.dim(`  Registry:                   ${serveRegistryPath()}\n`));
@@ -216,7 +223,7 @@ export default class Serve extends Command {
 		if (plan.action === "version-mismatch") {
 			console.log(
 				chalk.yellow(
-					`  A different ${CLI_BIN_NAME} version already holds ${targetUrl} — refusing to take the port over.\n`,
+					`  A different ${CLI_BIN_NAME} version already owns this machine profile — refusing to start a second Serve.\n`,
 				),
 			);
 			reportInstance(plan.identity);
@@ -225,7 +232,7 @@ export default class Serve extends Command {
 			console.log(chalk.dim(`    • stop the running instance (pid ${plan.identity.pid}), then start serve again`));
 			console.log(
 				chalk.dim(
-					`    • start this one on other ports:  ${CLI_BIN_NAME} serve --web-port 30241 --gateway-port 30242`,
+					`    • start an isolated own instance: ${CLI_BIN_NAME} serve --own-instance <empty-dir> --web-port 30241 --gateway-port 30242`,
 				),
 			);
 			if (plan.identity.webUrl) {
@@ -241,7 +248,7 @@ export default class Serve extends Command {
 				chalk.dim(
 					`  Another ${CLI_BIN_NAME} serve (pid ${plan.other.pid}, version ${plan.other.version}) is running${
 						plan.other.webUrl ? ` at ${plan.other.webUrl}` : ""
-					}; starting a separate listener on ${targetUrl}.`,
+					}; starting the isolated instance on ${targetUrl}.`,
 				),
 			);
 		}

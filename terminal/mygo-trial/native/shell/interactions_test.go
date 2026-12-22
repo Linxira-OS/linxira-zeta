@@ -3,10 +3,11 @@
 package shell
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -59,58 +60,89 @@ func TestApplySplitPercentPreservesSiblingRatios(t *testing.T) {
 	}
 }
 
-func TestShellSidebarCollapseShortcutAndDrag(t *testing.T) {
-	dir := t.TempDir()
+func TestShellHasNoLeftSidebarAndShowsRightRail(t *testing.T) {
 	app := NewApp(nil)
-	app.StorageDir = dir
 	snap := testSnapshot("notes", map[string]any{"title": "Scratch"})
 	app.Snapshot.Set(snap)
 	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "Work"}})
 	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Main", Active: true}})
-	tt := ui.NewTester(app.View, 900, 600)
-	if !tt.HasText("Workspaces") {
-		t.Fatalf("sidebar not shown initially: %v", tt.Texts())
-	}
-	// Drag the sidebar divider to the right; the split signal updates.
-	tt.Drag(ui.Point{X: theme.SidebarWidth + 0.5, Y: 300}, ui.Point{X: theme.SidebarWidth + 60.5, Y: 300})
+	tt := ui.NewTester(app.View, 1000, 700)
+	defer tt.Close()
 	tt.Frame()
-	if app.sidebarWidth.Peek() < theme.SidebarWidth+20 {
-		t.Fatalf("sidebar drag did not resize: %v", app.sidebarWidth.Peek())
+
+	// The left sidebar is gone: no workspace heading/mode row, sidebar
+	// collapse controls or bottom New-block row.
+	for _, gone := range []string{
+		"Workspaces", "New block", "New browser block",
+		"New preview block", "New help block",
+	} {
+		if tt.HasText(gone) {
+			t.Errorf("removed sidebar copy %q still visible: %v", gone, tt.Texts())
+		}
 	}
-	// Cmd+B toggles collapse; the restore control appears in the tab bar.
+	for _, gone := range []string{"Show sidebar", "Collapse sidebar", "Toggle sidebar"} {
+		if _, ok := tt.Find(gone); ok {
+			t.Errorf("removed sidebar control %q still present", gone)
+		}
+	}
+	// Cmd+B no longer toggles a sidebar.
 	tt.Key(ui.Cmd, ui.KeyB)
 	tt.Frame()
-	if !app.sidebarCollapsed.Peek() {
-		t.Fatal("Cmd+B did not collapse sidebar")
+	if app.sidebarCollapsed.Peek() {
+		t.Fatal("Cmd+B toggled the removed sidebar")
 	}
-	if tt.HasText("Workspaces") {
-		t.Fatalf("collapsed sidebar still shows workspace label: %v", tt.Texts())
+
+	// Workspace name lives in the top-left chrome.
+	workspace, ok := tt.Find("Main")
+	if !ok {
+		t.Fatalf("workspace name missing from chrome: %v", tt.Texts())
 	}
-	if _, ok := tt.Find("Show sidebar"); !ok {
-		t.Fatal("show-sidebar control missing while collapsed")
+	if workspace.X > 260 || workspace.Y > 60 {
+		t.Fatalf("workspace name not in top-left chrome: %+v", workspace)
 	}
-	if err := tt.Click("Show sidebar"); err != nil {
-		t.Fatalf("show sidebar: %v", err)
+	for _, label := range []string{"Minimize window", "Maximize window", "Close window", "New tab", "More actions"} {
+		if _, ok := tt.Find(label); !ok {
+			t.Errorf("top chrome control %q missing; texts=%v", label, tt.Texts())
+		}
 	}
+	if _, ok := tt.Find("Work"); !ok {
+		t.Fatalf("top tab missing: %v", tt.Texts())
+	}
+
+	// Right widget rail entries in Wave-like order, each in the 48px rail.
+	railLabels := []string{"Terminal", "Files", "Web", "System Info", "Resource Manager", "Git", "Settings"}
+	prevY := float32(-1)
+	for _, label := range railLabels {
+		rect, ok := tt.Find(label)
+		if !ok {
+			t.Errorf("right rail entry %q missing; texts=%v", label, tt.Texts())
+			continue
+		}
+		if rect.X < 1000-theme.RightRailWidth-8 {
+			t.Errorf("right rail entry %q not placed in right rail: %+v", label, rect)
+		}
+		if label != "Settings" {
+			if rect.Y < prevY {
+				t.Errorf("right rail entry %q out of order: y=%v below %v", label, rect.Y, prevY)
+			}
+			prevY = rect.Y
+		}
+	}
+	terminal, _ := tt.Find("Terminal")
+	settings, _ := tt.Find("Settings")
+	if terminal.Y >= settings.Y {
+		t.Errorf("settings must sit at the bottom of the rail: terminal=%+v settings=%+v", terminal, settings)
+	}
+
+	// Rail labels and tooltips are localized in zh-CN.
+	app.applyFullConfig(map[string]any{"app:language": "zh-CN"}, "", "")
 	tt.Frame()
-	if app.sidebarCollapsed.Peek() || !tt.HasText("Workspaces") {
-		t.Fatalf("sidebar did not restore: collapsed=%v texts=%v", app.sidebarCollapsed.Peek(), tt.Texts())
-	}
-	// Collapse via the sidebar button.
-	if err := tt.Click("Collapse sidebar"); err != nil {
-		t.Fatalf("collapse sidebar: %v", err)
-	}
-	// Let the debounced prefs write land and verify it round-trips.
-	time.Sleep(250 * time.Millisecond)
-	path := filepath.Join(dir, "shell-ui.json")
-	app2 := NewApp(nil)
-	app2.StorageDir = dir
-	app2.ensureShellState()
-	if !app2.sidebarCollapsed.Peek() || app2.sidebarWidth.Peek() == theme.SidebarWidth {
-		t.Fatalf("prefs did not round-trip from %s: width=%v collapsed=%v", path, app2.sidebarWidth.Peek(), app2.sidebarCollapsed.Peek())
+	for _, label := range []string{"终端", "文件", "网页", "系统信息", "资源管理器", "Git", "设置"} {
+		if _, ok := tt.Find(label); !ok {
+			t.Errorf("localized right rail entry %q missing; texts=%v", label, tt.Texts())
+		}
 	}
 	app.Close()
-	app2.Close()
 }
 
 func TestShellTabDragReorders(t *testing.T) {
@@ -216,10 +248,12 @@ func TestShellTabRenameFlow(t *testing.T) {
 	if err := tt.RightClick("Focus"); err != nil {
 		t.Fatalf("right-click tab: %v", err)
 	}
-	if got := tt.Menu(); !slices.Contains(got, "Rename tab") || !slices.Contains(got, "Close tab") {
-		t.Fatalf("tab context menu = %v", got)
+	for _, want := range []string{"Move tab to new window", "Rename tab", "Close tab", "Close other tabs", "New tab"} {
+		if !tt.HasText(want) {
+			t.Fatalf("tab context menu missing %q; texts=%v", want, tt.Texts())
+		}
 	}
-	if err := tt.ChooseMenuItem("Rename tab"); err != nil {
+	if err := tt.Click("Rename tab"); err != nil {
 		t.Fatalf("choose rename tab: %v", err)
 	}
 	tt.Frame()
@@ -231,10 +265,10 @@ func TestShellTabRenameFlow(t *testing.T) {
 	if err := tt.RightClick("Focus"); err != nil {
 		t.Fatalf("right-click tab again: %v", err)
 	}
-	if got := tt.Menu(); !slices.Contains(got, "Close other tabs") {
-		t.Fatalf("tab context menu missing close others: %v", got)
+	if !tt.HasText("Close other tabs") {
+		t.Fatalf("tab context menu missing close others: %v", tt.Texts())
 	}
-	if err := tt.ChooseMenuItem("Close other tabs"); err != nil {
+	if err := tt.Click("Close other tabs"); err != nil {
 		t.Fatalf("choose close other tabs: %v", err)
 	}
 	tt.Frame()
@@ -251,17 +285,21 @@ func TestShellWorkspaceActionsAndRename(t *testing.T) {
 	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "Work"}})
 	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Main"}, {ID: "ws-2", Name: "Secondary"}})
 	tt := ui.NewTester(app.View, 1000, 600)
+	defer tt.Close()
+	tt.Frame()
 
-	if _, ok := tt.Find("New workspace"); !ok {
-		t.Fatal("new-workspace button missing")
+	if _, ok := tt.Find("Workspace: Main"); !ok {
+		t.Fatalf("workspace menu button missing: %v", tt.Texts())
 	}
 	if err := tt.RightClick("Main"); err != nil {
 		t.Fatalf("right-click workspace: %v", err)
 	}
-	if got := tt.Menu(); !slices.Equal(got, []string{"Rename workspace", "Delete workspace"}) {
-		t.Fatalf("workspace context menu = %v", got)
+	for _, want := range []string{"Switch workspace", "New workspace", "Rename workspace", "Delete workspace"} {
+		if !tt.HasText(want) {
+			t.Fatalf("workspace context menu missing %q; texts=%v", want, tt.Texts())
+		}
 	}
-	if err := tt.ChooseMenuItem("Rename workspace"); err != nil {
+	if err := tt.Click("Rename workspace"); err != nil {
 		t.Fatalf("choose rename workspace: %v", err)
 	}
 	tt.Frame()
@@ -279,21 +317,43 @@ func TestShellWorkspaceActionsAndRename(t *testing.T) {
 	if app.renamingWorkspaceID.Peek() != "" {
 		t.Fatal("workspace rename state did not close")
 	}
-
-	rect, ok := tt.Find("Secondary")
-	if !ok {
-		t.Fatal("Secondary workspace not found")
+	if _, ok := tt.Find("Workspace: Primary"); !ok {
+		t.Fatalf("renamed workspace not shown in chrome: %v", tt.Texts())
 	}
-	tt.ClickCount(rect.Center(), 1)
-	tt.ClickCount(rect.Center(), 2)
-	if got := app.renamingWorkspaceID.Peek(); got != "ws-2" {
-		t.Fatalf("double-click renaming workspace = %q, want ws-2", got)
+
+	// Escape cancels an in-progress rename.
+	if err := tt.RightClick("Primary"); err != nil {
+		t.Fatalf("right-click renamed workspace: %v", err)
+	}
+	if err := tt.Click("Rename workspace"); err != nil {
+		t.Fatalf("choose rename again: %v", err)
+	}
+	tt.Frame()
+	if got := app.renamingWorkspaceID.Peek(); got != "ws-1" {
+		t.Fatalf("second rename state = %q, want ws-1", got)
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	if app.renamingWorkspaceID.Peek() != "" {
 		t.Fatal("Escape left workspace rename state open")
 	}
+
+	// Clicking the workspace name opens the same menu with the saved
+	// workspace list.
+	if err := tt.Click("Workspace: Primary"); err != nil {
+		t.Fatalf("click workspace menu: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("Switch workspace") {
+		t.Fatalf("clicked workspace menu did not open: %v", tt.Texts())
+	}
+	tt.Hover("Switch workspace")
+	tt.Frame()
+	if !tt.HasText("Secondary") {
+		t.Fatalf("switch submenu missing saved workspace: %v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
 
 	got := nextWorkspaceName([]WorkspaceEntry{{ID: "a", Name: "Workspace"}, {ID: "b", Name: "workspace 2"}})
 	if got != "Workspace 3" {
@@ -309,5 +369,370 @@ func TestShellWorkspaceActionsAndRename(t *testing.T) {
 	if got := windowTitleFor(nil, list); got != "Zeta Terminal" {
 		t.Fatalf("windowTitleFor(nil) = %q", got)
 	}
+	app.applyFullConfig(map[string]any{"app:language": "zh-CN"}, "", "")
+	if got, want := app.windowTitleFor(snap, list), "Zeta 终端 — Primary"; got != want {
+		t.Fatalf("localized windowTitleFor = %q, want %q", got, want)
+	}
+	if got := windowTitleFor(snap, list); got != "Zeta Terminal — Primary" {
+		t.Fatalf("package windowTitleFor changed = %q", got)
+	}
 	app.Close()
+}
+
+type workspaceServiceCall struct {
+	service string
+	method  string
+	args    []json.RawMessage
+}
+
+func decodeServiceString(t *testing.T, raw json.RawMessage) string {
+	t.Helper()
+	var out string
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("decode service arg %s: %v", string(raw), err)
+	}
+	return out
+}
+
+func TestWorkspaceMenuBackendActions(t *testing.T) {
+	var mu sync.Mutex
+	var calls []workspaceServiceCall
+	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
+		return nil, nil
+	})
+	fake.serviceHandler = func(service, method string, args []json.RawMessage) (any, error) {
+		mu.Lock()
+		calls = append(calls, workspaceServiceCall{
+			service: service, method: method,
+			args: append([]json.RawMessage(nil), args...),
+		})
+		mu.Unlock()
+		switch {
+		case service == "window" && method == "SwitchWorkspace":
+			return map[string]any{"oid": "ws-2", "name": "Secondary"}, nil
+		case service == "workspace" && method == "CreateWorkspace":
+			return "ws-3", nil
+		case service == "workspace" && method == "UpdateWorkspace":
+			return nil, nil
+		case service == "workspace" && method == "DeleteWorkspace":
+			return "ws-2", nil
+		case service == "workspace" && method == "CreateTab":
+			return "tab-2", nil
+		default:
+			return nil, nil
+		}
+	}
+	app := NewApp(client)
+	defer app.Close()
+	attachShellRPC(app, client, rpc)
+	app.applyFullConfig(map[string]any{"app:language": "en"}, "", "")
+	snap := testSnapshot("notes", map[string]any{"title": "Scratch"})
+	app.Snapshot.Set(snap)
+	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "Work"}})
+	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Main"}, {ID: "ws-2", Name: "Secondary"}})
+	tt := ui.NewTester(app.View, 1000, 600)
+	defer tt.Close()
+	tt.Frame()
+
+	callsOf := func(method string) []workspaceServiceCall {
+		mu.Lock()
+		defer mu.Unlock()
+		var out []workspaceServiceCall
+		for _, call := range calls {
+			if call.method == method {
+				out = append(out, call)
+			}
+		}
+		return out
+	}
+
+	if err := tt.RightClick("Main"); err != nil {
+		t.Fatalf("right-click workspace: %v", err)
+	}
+	tt.Hover("Switch workspace")
+	tt.Frame()
+	if err := tt.Click("Secondary"); err != nil {
+		t.Fatalf("switch to Secondary: %v", err)
+	}
+	waitForShellTest(t, "SwitchWorkspace call", func() bool { return len(callsOf("SwitchWorkspace")) >= 1 })
+	switchCalls := callsOf("SwitchWorkspace")
+	if len(switchCalls[0].args) < 2 ||
+		decodeServiceString(t, switchCalls[0].args[0]) != "win-1" ||
+		decodeServiceString(t, switchCalls[0].args[1]) != "ws-2" {
+		t.Fatalf("SwitchWorkspace args = %v", switchCalls[0].args)
+	}
+
+	// New workspace creates and switches to the new workspace.
+	if err := tt.RightClick("Main"); err != nil {
+		t.Fatalf("right-click before new: %v", err)
+	}
+	if err := tt.Click("New workspace"); err != nil {
+		t.Fatalf("new workspace: %v", err)
+	}
+	waitForShellTest(t, "CreateWorkspace call", func() bool {
+		return len(callsOf("CreateWorkspace")) >= 1 && len(callsOf("SwitchWorkspace")) >= 2
+	})
+	createCalls := callsOf("CreateWorkspace")
+	if len(createCalls) == 0 || len(createCalls[0].args) == 0 ||
+		decodeServiceString(t, createCalls[0].args[0]) != "Workspace" {
+		t.Fatalf("CreateWorkspace args = %v", createCalls)
+	}
+
+	// Rename updates the backend workspace name.
+	if err := tt.RightClick("Main"); err != nil {
+		t.Fatalf("right-click before rename: %v", err)
+	}
+	if err := tt.Click("Rename workspace"); err != nil {
+		t.Fatalf("rename workspace: %v", err)
+	}
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("Primary")
+	tt.Key(0, ui.KeyEnter)
+	waitForShellTest(t, "UpdateWorkspace call", func() bool { return len(callsOf("UpdateWorkspace")) >= 1 })
+	updateCalls := callsOf("UpdateWorkspace")
+	if len(updateCalls[0].args) < 2 ||
+		decodeServiceString(t, updateCalls[0].args[0]) != "ws-1" ||
+		decodeServiceString(t, updateCalls[0].args[1]) != "Primary" {
+		t.Fatalf("UpdateWorkspace args = %v", updateCalls[0].args)
+	}
+
+	// Delete switches to a remaining workspace and deletes the current one.
+	if err := tt.RightClick("Primary"); err != nil {
+		t.Fatalf("right-click before delete: %v", err)
+	}
+	if err := tt.Click("Delete workspace"); err != nil {
+		t.Fatalf("delete workspace: %v", err)
+	}
+	waitForShellTest(t, "DeleteWorkspace call", func() bool { return len(callsOf("DeleteWorkspace")) >= 1 })
+	deleteCalls := callsOf("DeleteWorkspace")
+	if len(deleteCalls[0].args) < 1 || decodeServiceString(t, deleteCalls[0].args[0]) != "ws-1" {
+		t.Fatalf("DeleteWorkspace args = %v", deleteCalls[0].args)
+	}
+	if len(callsOf("SwitchWorkspace")) < 3 {
+		t.Fatalf("delete did not switch to a fallback workspace: %v", callsOf("SwitchWorkspace"))
+	}
+
+	// The top chrome + creates a tab through the backend.
+	if err := tt.Click("New tab"); err != nil {
+		t.Fatalf("click new tab: %v", err)
+	}
+	waitForShellTest(t, "CreateTab call", func() bool { return len(callsOf("CreateTab")) >= 1 })
+	createTabCalls := callsOf("CreateTab")
+	if len(createTabCalls[0].args) < 1 || decodeServiceString(t, createTabCalls[0].args[0]) != "ws-1" {
+		t.Fatalf("CreateTab args = %v", createTabCalls[0].args)
+	}
+}
+
+func TestRightRailWidgetActions(t *testing.T) {
+	t.Setenv("MYGO_GHOSTTY_VT", filepath.Join(t.TempDir(), "missing-ghostty-vt.dll"))
+	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
+		if cmd == "createblock" {
+			return "block:new-1", nil
+		}
+		return nil, nil
+	})
+	app := NewApp(client)
+	defer app.Close()
+	attachShellRPC(app, client, rpc)
+	app.applyFullConfig(map[string]any{"app:language": "en"}, "", "")
+	dir := t.TempDir()
+	snap := testSnapshot("term", map[string]any{"cmd:cwd": dir, "connection": "ssh://box"})
+	app.Snapshot.Set(snap)
+	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "Work"}})
+	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Main", Active: true}})
+	tt := ui.NewTester(app.View, 1200, 800)
+	defer tt.Close()
+	tt.Frame()
+
+	decodeCreate := func(index int) map[string]any {
+		calls := fake.callsOf("createblock")
+		if len(calls) <= index {
+			t.Fatalf("createblock call %d missing (have %d)", index, len(calls))
+		}
+		var payload struct {
+			BlockDef struct {
+				Meta map[string]any `json:"meta"`
+			} `json:"blockdef"`
+		}
+		if err := json.Unmarshal(calls[index].Data, &payload); err != nil {
+			t.Fatalf("decode createblock: %v", err)
+		}
+		return payload.BlockDef.Meta
+	}
+	waitCreates := func(n int) {
+		waitForShellTestUI(t, tt, "rail createblock", func() bool {
+			return len(fake.callsOf("createblock")) >= n
+		})
+	}
+
+	if err := tt.Click("New terminal block"); err != nil {
+		t.Fatalf("terminal rail: %v", err)
+	}
+	waitCreates(1)
+	if meta := decodeCreate(0); meta["view"] != "term" || meta["controller"] != "shell" ||
+		meta["cmd:cwd"] != dir || meta["connection"] != "ssh://box" {
+		t.Fatalf("terminal rail meta = %v", meta)
+	}
+
+	if err := tt.Click("Files"); err != nil {
+		t.Fatalf("files rail: %v", err)
+	}
+	waitCreates(2)
+	if meta := decodeCreate(1); meta["view"] != "preview" || meta["file"] != dir || meta["files:followcwd"] != true {
+		t.Fatalf("files rail meta = %v, want follow-cwd directory preview at %q", meta, dir)
+	}
+
+	if err := tt.Click("Web"); err != nil {
+		t.Fatalf("web rail: %v", err)
+	}
+	waitCreates(3)
+	if meta := decodeCreate(2); meta["view"] != "web" {
+		t.Fatalf("web rail meta = %v", meta)
+	}
+
+	if err := tt.Click("System Info"); err != nil {
+		t.Fatalf("sysinfo rail: %v", err)
+	}
+	waitCreates(4)
+	if meta := decodeCreate(3); meta["view"] != "sysinfo" {
+		t.Fatalf("sysinfo rail meta = %v", meta)
+	}
+
+	if err := tt.Click("Resource Manager"); err != nil {
+		t.Fatalf("processviewer rail: %v", err)
+	}
+	waitCreates(5)
+	if meta := decodeCreate(4); meta["view"] != "processviewer" {
+		t.Fatalf("resource manager rail meta = %v, want processviewer", meta)
+	}
+
+	// Git opens the right-side dock with the existing renderers; it does not
+	// create a block.
+	beforeGit := len(fake.callsOf("createblock"))
+	if err := tt.Click("Git"); err != nil {
+		t.Fatalf("git rail: %v", err)
+	}
+	tt.Frame()
+	if !app.gitPaneOpen.Peek() {
+		t.Fatal("Git rail did not open the right-side dock")
+	}
+	for _, want := range []string{"Changes", "Branches", "History", "Diff"} {
+		if !tt.HasText(want) {
+			t.Fatalf("git dock missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+	if len(fake.callsOf("createblock")) != beforeGit {
+		t.Fatal("Git rail unexpectedly created a block")
+	}
+	if err := tt.Click("Git"); err != nil {
+		t.Fatalf("git rail toggle close: %v", err)
+	}
+	tt.Frame()
+	if app.gitPaneOpen.Peek() {
+		t.Fatal("second Git rail click did not close the dock")
+	}
+
+	// Settings opens the existing settings surface without creating a block.
+	if err := tt.Click("Settings"); err != nil {
+		t.Fatalf("settings rail: %v", err)
+	}
+	tt.Frame()
+	if !app.settingsDialogOpen.Peek() {
+		t.Fatal("settings rail did not open the settings dialog")
+	}
+	if len(fake.callsOf("createblock")) != beforeGit {
+		t.Fatal("settings rail unexpectedly created a block")
+	}
+	app.closeSettingsDialog()
+	tt.Frame()
+
+	// New-block actions moved into the top-chrome menu; Help still creates
+	// the native help block.
+	if err := tt.Click("More actions"); err != nil {
+		t.Fatalf("more actions: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("New block") {
+		t.Fatalf("more menu missing New block: %v", tt.Texts())
+	}
+	tt.Hover("New block")
+	tt.Frame()
+	if err := tt.Click("Help"); err != nil {
+		t.Fatalf("new help block from menu: %v", err)
+	}
+	waitCreates(6)
+	if meta := decodeCreate(5); meta["view"] != "help" {
+		t.Fatalf("help block meta = %v, want help", meta)
+	}
+}
+
+func TestUnsavedWorkspaceMenuOffersOpenAndSave(t *testing.T) {
+	var mu sync.Mutex
+	var calls []workspaceServiceCall
+	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
+		return nil, nil
+	})
+	fake.serviceHandler = func(service, method string, args []json.RawMessage) (any, error) {
+		mu.Lock()
+		calls = append(calls, workspaceServiceCall{
+			service: service, method: method,
+			args: append([]json.RawMessage(nil), args...),
+		})
+		mu.Unlock()
+		return nil, nil
+	}
+	app := NewApp(client)
+	defer app.Close()
+	attachShellRPC(app, client, rpc)
+	app.applyFullConfig(map[string]any{"app:language": "en"}, "", "")
+	snap := testSnapshot("notes", map[string]any{"title": "Scratch"})
+	snap.Workspace.Name = ""
+	app.Snapshot.Set(snap)
+	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Workspace", Active: true}})
+	tt := ui.NewTester(app.View, 1000, 600)
+	defer tt.Close()
+	tt.Frame()
+
+	if err := tt.RightClick("Workspace: Workspace"); err != nil {
+		t.Fatalf("right-click unsaved workspace: %v", err)
+	}
+	tt.Frame()
+	for _, want := range []string{"Open workspace", "Save workspace", "New workspace", "Rename workspace", "Delete workspace"} {
+		if !tt.HasText(want) {
+			t.Fatalf("unsaved workspace menu missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("Save workspace"); err != nil {
+		t.Fatalf("save workspace: %v", err)
+	}
+	waitForShellTest(t, "UpdateWorkspace save call", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, call := range calls {
+			if call.method == "UpdateWorkspace" {
+				return true
+			}
+		}
+		return false
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	for _, call := range calls {
+		if call.method != "UpdateWorkspace" {
+			continue
+		}
+		if len(call.args) < 5 || decodeServiceString(t, call.args[0]) != "ws-1" {
+			t.Fatalf("save UpdateWorkspace args = %v", call.args)
+		}
+		var applyDefaults bool
+		if err := json.Unmarshal(call.args[4], &applyDefaults); err != nil {
+			t.Fatalf("decode save flag %s: %v", string(call.args[4]), err)
+		}
+		if !applyDefaults {
+			t.Fatalf("save UpdateWorkspace applyDefaults = false")
+		}
+		return
+	}
+	t.Fatal("workspace save did not call UpdateWorkspace")
 }

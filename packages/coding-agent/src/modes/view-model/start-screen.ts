@@ -18,6 +18,9 @@ import type { VersionUpdate } from "./prompt/welcome";
 
 export const START_PATH_ACTION = "start.path";
 export const START_VERSION_ACTION = "start.version";
+export const START_MODEL_ACTION = "start.model";
+export const START_EFFORT_ACTION = "start.effort";
+export const START_GIT_ACTION = "start.git";
 
 export type StartScreenTone = "muted" | "accent" | "success" | "warning" | "error";
 
@@ -35,7 +38,15 @@ export interface StartScreenHint {
 export interface StartScreenMeta {
 	readonly model?: string;
 	readonly effort?: string;
-	readonly mode: string;
+	/** Present only while a real non-default mode is active (no leftover "Code"). */
+	readonly mode?: string;
+}
+
+export interface StartScreenGit {
+	readonly branch?: string;
+	readonly counts?: string;
+	/** Single-line label, e.g. `main *3 ?2`. */
+	readonly label: string;
 }
 
 export type StartScreenLook = {
@@ -54,7 +65,8 @@ export type StartScreenLook = {
 	readonly framed: boolean;
 	readonly model?: string;
 	readonly effort?: string;
-	readonly mode: string;
+	readonly mode?: string;
+	readonly git?: StartScreenGit;
 };
 
 function repoNameFor(directory: string): string {
@@ -108,7 +120,7 @@ export function startScreenMeta(facts: StatusFacts | undefined): StartScreenMeta
 			? (facts.autoResolvedLevel ?? "auto")
 			: (facts.thinkingLevel ?? "off")
 		: undefined;
-	let mode = "Code";
+	let mode: string | undefined;
 	if (facts?.plan?.enabled || facts?.plan?.paused) mode = facts.plan.paused ? "Plan (paused)" : "Plan";
 	else if (facts?.prewalk) mode = "Prewalk";
 	else if (facts?.goal?.enabled || facts?.goal?.paused) mode = "Goal";
@@ -118,7 +130,27 @@ export function startScreenMeta(facts: StatusFacts | undefined): StartScreenMeta
 	return {
 		...(model ? { model } : {}),
 		...(effort ? { effort } : {}),
-		mode,
+		...(mode ? { mode } : {}),
+	};
+}
+
+/** Branch and working-tree counts for the start screen footer's Git chip. */
+export function startScreenGit(facts: StatusFacts | undefined): StartScreenGit | undefined {
+	const git = facts?.git;
+	if (!git) return undefined;
+	const counts: string[] = [];
+	if (git.status) {
+		if (git.status.unstaged > 0) counts.push(`*${git.status.unstaged}`);
+		if (git.status.staged > 0) counts.push(`+${git.status.staged}`);
+		if (git.status.untracked > 0) counts.push(`?${git.status.untracked}`);
+	}
+	const branch = git.branch ?? undefined;
+	if (!branch && counts.length === 0) return undefined;
+	const countText = counts.join(" ");
+	return {
+		...(branch ? { branch } : {}),
+		...(countText ? { counts: countText } : {}),
+		label: [branch, countText].filter(Boolean).join(" "),
 	};
 }
 

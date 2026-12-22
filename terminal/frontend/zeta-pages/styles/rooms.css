@@ -1,18 +1,21 @@
+/* Rooms page — shared Zeta page tokens (styles/tokens.css) only. */
+
 .rooms-page {
   display: grid;
   grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--sp-12);
   min-height: 0;
   height: 100%;
-  padding: 12px;
+  padding: var(--sp-12);
 }
 
 .room-sidebar {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border: 1px solid var(--border, #2a2a2a);
-  border-radius: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-8);
+  background: var(--surface);
   overflow: hidden;
 }
 
@@ -21,14 +24,14 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border, #2a2a2a);
+  gap: var(--sp-8);
+  padding: var(--sp-10) var(--sp-12);
+  border-bottom: 1px solid var(--border);
 }
 
 .room-title {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--fs-14);
 }
 
 .room-list {
@@ -41,42 +44,43 @@
 .room-list-item {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 8px 12px;
+  gap: var(--sp-2);
+  padding: var(--sp-8) var(--sp-12);
   text-align: left;
   background: transparent;
   border: 0;
-  border-bottom: 1px solid var(--border, #222);
-  color: inherit;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
   cursor: pointer;
 }
+.room-list-item:hover { background: var(--surface-hover); }
 
 .room-list-item.is-selected {
-  background: var(--selected, rgba(120, 160, 255, 0.14));
+  background: var(--selected);
 }
 
 .room-list-name {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .room-list-meta {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-6);
 }
 
 .room-unread,
 .room-chip,
 .room-kind {
-  border-radius: 999px;
-  padding: 0 6px;
-  font-size: 10px;
-  border: 1px solid var(--border, #333);
+  border-radius: var(--r-full);
+  padding: 0 var(--sp-6);
+  font-size: var(--fs-11);
+  border: 1px solid var(--border);
 }
 
 .room-unread {
-  background: var(--accent, #4a7dff);
-  color: #fff;
+  background: var(--accent);
+  color: var(--text-on-accent);
   border-color: transparent;
 }
 
@@ -84,17 +88,18 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border: 1px solid var(--border, #2a2a2a);
-  border-radius: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-8);
+  background: var(--surface);
   overflow: hidden;
 }
 
 .room-contacts {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border, #222);
+  gap: var(--sp-6);
+  padding: var(--sp-8) var(--sp-12);
+  border-bottom: 1px solid var(--border);
 }
 
 .room-contact {
@@ -102,8 +107,8 @@
   align-items: center;
   gap: 5px;
   padding: 3px 6px;
-  border: 1px solid var(--border, #333);
-  border-radius: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-6);
 }
 
 .room-contact-name {
@@ -112,46 +117,36 @@
   color: inherit;
   cursor: pointer;
   padding: 0;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .room-status {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #777;
+  background: var(--text-faint);
 }
 
-.room-status.status-running {
-  background: #3fb950;
-}
-.room-status.status-idle {
-  background: #d29922;
-}
-.room-status.status-parked {
-  background: #8b949e;
-}
-.room-status.status-aborted {
-  background: #f85149;
-}
-.room-status.status-offline {
-  background: #555;
-}
+.room-status.status-running { background: var(--green); }
+.room-status.status-idle { background: var(--amber); }
+.room-status.status-parked { background: var(--text-3); }
+.room-status.status-aborted { background: var(--red); }
+.room-status.status-offline { background: var(--text-faint); }
 
 .room-log {
   flex: 1;
   overflow: auto;
-  padding: 10px 12px;
+  padding: var(--sp-10) var(--sp-12);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--sp-10);
   min-height: 0;
 }
 
 .room-event header {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-8);
 }
 
 .room-event p {
@@ -160,8 +155,8 @@
 }
 
 .room-event.actor-user {
-  border-left: 2px solid var(--accent, #4a7dff);
-  padding-left: 8px;
+  border-left: 2px solid var(--accent);
+  padding-left: var(--sp-8);
 }
 .room-event.actor-system {
   opacity: 0.75;
@@ -170,23 +165,23 @@
 .room-seq,
 .room-reply-chip,
 .room-mentions {
-  font-size: 11px;
-  color: var(--muted, #8b949e);
+  font-size: var(--fs-11);
+  color: var(--muted);
 }
 
 .room-composer {
-  border-top: 1px solid var(--border, #2a2a2a);
-  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  padding: var(--sp-8) var(--sp-12);
 }
 
 .room-composer textarea {
   width: 100%;
   resize: vertical;
-  background: var(--input, #151515);
-  color: inherit;
-  border: 1px solid var(--border, #333);
-  border-radius: 6px;
-  padding: 8px;
+  background: var(--input);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--r-6);
+  padding: var(--sp-8);
   font: inherit;
 }
 
@@ -196,26 +191,26 @@
 .room-modes {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-6);
   flex-wrap: wrap;
 }
 
 .room-composer-actions {
   justify-content: space-between;
-  margin-top: 6px;
+  margin-top: var(--sp-6);
 }
 
 .room-form {
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border, #222);
+  padding: var(--sp-8) var(--sp-12);
+  border-bottom: 1px solid var(--border);
 }
 
 .room-form input,
 .room-form select {
-  background: var(--input, #151515);
-  color: inherit;
-  border: 1px solid var(--border, #333);
-  border-radius: 6px;
+  background: var(--input);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--r-6);
   padding: 5px 7px;
   min-width: 0;
 }
@@ -224,9 +219,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11px;
-  color: var(--muted, #8b949e);
-  padding-bottom: 4px;
+  font-size: var(--fs-11);
+  color: var(--muted);
+  padding-bottom: var(--sp-4);
 }
 
 .room-empty {
@@ -234,7 +229,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 24px;
+  gap: var(--sp-8);
+  padding: var(--sp-24);
   text-align: center;
 }

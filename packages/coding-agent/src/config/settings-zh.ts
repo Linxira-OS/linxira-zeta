@@ -146,7 +146,28 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	"tui.screen": {
 		label: "屏幕模式",
 		description:
-			"普通终端中会话的绘制位置（Tern 自己绘制）：inline 把记录留在终端回滚区；fullscreen 使用备用屏幕，输入框固定在底部，记录在应用内滚动（PgUp/PgDn、Ctrl+Home/Ctrl+End、滚轮），退出时写回终端，除非关闭 Fullscreen Exit Transcript。拖拽选择文本；双击选词，三击选行。⇧+拖拽（iTerm2 为 Option+拖拽）绕过应用选择",
+			"普通终端中会话的绘制位置（Tern 自己绘制）。fullscreen（默认）使用备用屏幕，输入框固定在底部，记录在应用内滚动并带右侧滚动条（PgUp/PgDn、Ctrl+Home/Ctrl+End、滚轮），退出时写回终端，除非关闭 Fullscreen Exit Transcript。inline 把记录留在终端回滚区。拖拽选择文本；双击选词，三击选行。⇧+拖拽（iTerm2 为 Option+拖拽）绕过应用选择",
+	},
+	"tui.fullscreenMouse": {
+		label: "全屏鼠标",
+		description:
+			"在全屏记录中捕获拖拽与滚轮上报。关闭后无需修饰键即可原生选择文本并只用键盘滚动；模态选择器仍可请求鼠标上报",
+	},
+	"tui.copyOnSelect": {
+		label: "选择即复制",
+		description: "全屏模式下松开鼠标即复制选中的记录文本。关闭后需使用复制选区快捷键",
+	},
+	"tui.scrollbar": {
+		label: "全屏滚动条",
+		description: "全屏记录溢出时在右侧显示可交互滚动条。关闭后改为显示紧凑的剩余行数提示",
+	},
+	"tui.wheelLines": {
+		label: "全屏滚轮行数",
+		description: "每次滚轮上报滚动的行数；0 表示自动匹配滚轮速度",
+	},
+	"tui.exitTranscript": {
+		label: "全屏退出时写回记录",
+		description: "正常退出全屏时把记录写回普通屏幕。关闭后保持原屏幕不变",
 	},
 	"find.timeoutMs": {
 		label: "查找超时",

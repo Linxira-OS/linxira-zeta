@@ -42,6 +42,8 @@ import {
 	type FetchLike,
 	type WebSocketLike,
 } from "./browser-transport";
+import { isNetworkFetchFailure } from "./fetchError";
+import { HostEventGate } from "./hostEvents";
 
 export interface ClientState {
 	readonly commands: Readonly<Record<string, CommandState>>;
@@ -54,6 +56,23 @@ export interface PagesWebClientOptions extends BrowserWebClientOptions {
 /** Same-origin fetch that always carries the browser's session cookie. */
 export function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
 	return fetch(input, { ...init, credentials: init?.credentials ?? "include" });
+}
+
+/**
+ * Normalize a page origin into the Serve base used by transports. Opaque
+ * origins (`file:`, sandboxed frames) yield "", letting root-relative URLs
+ * resolve against the document instead of fetching `"null/api/..."`.
+ */
+export function normalizePagesBaseUrl(origin: string | null | undefined): string {
+	const raw = origin?.trim() ?? "";
+	if (raw === "" || raw === "null") return "";
+	try {
+		const parsed = new URL(raw);
+		if (parsed.origin === "null") return "";
+		return parsed.origin.replace(/\/+$/u, "");
+	} catch {
+		return "";
+	}
 }
 
 export type StepUpPrompt = () => Promise<string | null>;
@@ -169,6 +188,7 @@ export class PagesWebClient implements PagesClient {
 	readonly #commands = new Map<string, CommandState>();
 	readonly #listeners = new Set<{ readonly scope: SubscriptionScope; readonly listener: (event: ClientEvent) => void }>();
 	readonly #authLostListeners = new Set<() => void>();
+	readonly #eventGate = new HostEventGate();
 	#transportUnsubscribe: Unsubscribe | undefined;
 	#bootstrapPromise: Promise<ClientBootstrap> | undefined;
 	#bootstrapped = false;
@@ -213,6 +233,7 @@ export class PagesWebClient implements PagesClient {
 		this.#bootstrapPromise = undefined;
 		this.#authLostNotified = false;
 		this.#commands.clear();
+		this.#eventGate.reset();
 		this.#transportUnsubscribe?.();
 		this.#transportUnsubscribe = undefined;
 		const previous = this.#transport;
@@ -241,6 +262,7 @@ export class PagesWebClient implements PagesClient {
 			if (epoch !== this.#transportEpoch) throw { code: "TRANSPORT_ERROR", message: "transport_reset" } satisfies ClientError;
 			this.#bootstrapped = true;
 			this.#authLostNotified = false;
+			this.#eventGate.prime(bootstrap.cursor);
 			return bootstrap;
 		}).catch(error => {
 			this.#reportAuthLost(error);
@@ -256,12 +278,33 @@ export class PagesWebClient implements PagesClient {
 
 	async query<TName extends QueryName>(name: TName, input: QueryInput<TName>): Promise<QueryResult<TName>> {
 		if (!this.#bootstrapped) await this.bootstrap();
+		const send = () => this.#transport.query({ queryName: name, input } as ClientQueryRequest<TName>);
 		let response: ClientQueryResponse<TName>;
 		try {
-			response = await this.#transport.query({ queryName: name, input } as ClientQueryRequest<TName>);
+			response = await send();
 		} catch (error) {
-			this.#reportAuthLost(error);
-			throw asClientError(error);
+			if (!this.#closed && isNetworkFetchFailure(error)) {
+				const ms = this.#options.retryDelayMs ?? 200;
+				if (ms > 0) {
+					const { promise, resolve } = Promise.withResolvers<void>();
+					setTimeout(resolve, ms);
+					await promise;
+				}
+				if (!this.#closed) {
+					try {
+						response = await send();
+					} catch (retryError) {
+						this.#reportAuthLost(retryError);
+						throw asClientError(retryError);
+					}
+				} else {
+					this.#reportAuthLost(error);
+					throw asClientError(error);
+				}
+			} else {
+				this.#reportAuthLost(error);
+				throw asClientError(error);
+			}
 		}
 		if (!response.ok) throw response.error;
 		return response.result;
@@ -338,6 +381,7 @@ export class PagesWebClient implements PagesClient {
 	async close(): Promise<void> {
 		if (this.#closed) return;
 		this.#closed = true;
+		this.#eventGate.reset();
 		this.#transportUnsubscribe?.();
 		this.#transportUnsubscribe = undefined;
 		this.#listeners.clear();
@@ -346,25 +390,34 @@ export class PagesWebClient implements PagesClient {
 
 	#ensureSubscribed(): void {
 		if (this.#transportUnsubscribe !== undefined) return;
-		this.#transportUnsubscribe = this.#transport.subscribe({ scope: "all" }, event => {
-			if (event.kind === "command.receipt") {
-				this.#commands.set(event.receipt.requestId, event.receipt);
-			} else if (event.kind === "command.accepted") {
-				const accepted = event.accepted;
-				const existing = this.#commands.get(accepted.requestId);
-				if (existing === undefined || existing.status === "local_pending") {
-					this.#commands.set(accepted.requestId, {
-						requestId: accepted.requestId,
-						commandName: accepted.commandName,
-						status: "accepted",
-						acceptedAt: accepted.acceptedAt,
-					});
-				}
-			}
-			for (const entry of this.#listeners) {
-				if (eventMatchesScope(entry.scope, event)) entry.listener(event);
-			}
+		this.#transportUnsubscribe = this.#transport.subscribe({ scope: "all" }, raw => {
+			for (const event of this.#eventGate.accept(raw)) this.#deliver(event);
 		});
+	}
+
+	#deliver(event: ClientEvent): void {
+		if (event.kind === "command.receipt") {
+			this.#commands.set(event.receipt.requestId, event.receipt);
+		} else if (event.kind === "command.accepted") {
+			const accepted = event.accepted;
+			const existing = this.#commands.get(accepted.requestId);
+			if (existing === undefined || existing.status === "local_pending") {
+				this.#commands.set(accepted.requestId, {
+					requestId: accepted.requestId,
+					commandName: accepted.commandName,
+					status: "accepted",
+					acceptedAt: accepted.acceptedAt,
+				});
+			}
+		}
+		for (const entry of [...this.#listeners]) {
+			if (!eventMatchesScope(entry.scope, event)) continue;
+			try {
+				entry.listener(event);
+			} catch {
+				// One page listener throwing must not starve the others.
+			}
+		}
 	}
 }
 

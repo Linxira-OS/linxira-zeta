@@ -27,7 +27,7 @@ import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { classifyInstallTarget } from "../../cli/classify-install-target";
 import { getAgentDir, getPluginsDir } from "@linxiraos/pi-utils";
-import { Settings } from "../../config/settings";
+import { reloadLiveSettingsInstances, Settings } from "../../config/settings";
 import { resolveActiveProjectRegistryPath, resolveOrDefaultProjectRegistryPath } from "../../discovery/helpers";
 import { PluginManager } from "../../extensibility/plugins/manager";
 import {
@@ -58,6 +58,7 @@ import type {
 	ZetaPluginPanelInfo,
 	ZetaPluginSourceKind,
 } from "./dto";
+import { publishStateInvalidation } from "../state-invalidation";
 
 function json(data: unknown, status = 200): Response {
 	return Response.json(data, { status });
@@ -563,6 +564,8 @@ async function handlePluginManagementAction(
 			} else {
 				await manager.install(target.spec, { force: body.force });
 			}
+			await reloadLiveSettingsInstances();
+			publishStateInvalidation({ domain: "plugins", cwd, detail: action });
 			return json(await readPlugins(cwd));
 		}
 
@@ -597,6 +600,8 @@ async function handlePluginManagementAction(
 				if (!npmInstalled) return json({ error: `Plugin ${id} is not installed` }, 400);
 				await manager.uninstall(id);
 			}
+			await reloadLiveSettingsInstances();
+			publishStateInvalidation({ domain: "plugins", cwd, detail: action });
 			return json(await readPlugins(cwd));
 		}
 
@@ -607,6 +612,8 @@ async function handlePluginManagementAction(
 			if (!npmInstalled) return json({ error: `Plugin ${id} is not installed` }, 400);
 			await manager.upgrade(id);
 		}
+		await reloadLiveSettingsInstances();
+		publishStateInvalidation({ domain: "plugins", cwd, detail: action });
 		return json(await readPlugins(cwd));
 	} catch (error) {
 		return json({ error: error instanceof Error ? error.message : String(error) }, 400);
@@ -682,6 +689,8 @@ export async function handlePluginsPost(req: Request): Promise<Response> {
 			} catch (error) {
 				return json({ error: error instanceof Error ? error.message : String(error) }, 400);
 			}
+			await reloadLiveSettingsInstances();
+			publishStateInvalidation({ domain: "plugins", cwd, detail: action });
 			return json(await readPlugins(cwd));
 		}
 
@@ -733,6 +742,8 @@ export async function handlePluginsPost(req: Request): Promise<Response> {
 		}
 
 		await settings.flush();
+		await reloadLiveSettingsInstances();
+		publishStateInvalidation({ domain: "plugins", cwd, detail: `plugins.${action}` });
 		return json(await readPlugins(cwd));
 	} catch (error) {
 		return json({ error: error instanceof Error ? error.message : String(error) }, 500);

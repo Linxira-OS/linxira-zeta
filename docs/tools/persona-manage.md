@@ -1,5 +1,13 @@
 # persona_manage
 
+`persona_manage create` accepts optional `model` and `thinking` identity fields
+(validated; applied to first-level workers that bind the persona and persisted
+for rehydrate), plus `template: "teacher"` to create the bundled read-only
+resident knowledge-specialist persona (`role: "teacher"`). Summary/list output
+includes model/thinking so callers can verify what was stored. See
+[Team Hub](../../docs/team-hub.md#creating-workers-modelthinking-controls-and-teacher-adr-0184)
+for the full spawn/configure/teacher flow.
+
 > Create, edit, enable/disable, or delete first-level Team personas and their versioned identity packs (ADR-0094).
 
 ## Source

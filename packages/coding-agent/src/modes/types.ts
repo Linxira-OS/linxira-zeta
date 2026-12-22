@@ -376,7 +376,7 @@ export interface InteractiveModeInitOptions {
 	startupRun?: boolean;
 	/** Host-owned work that can wait until the live composer has had time to handle input. */
 	startupBackgroundWork?: () => void;
-	/** Resolved `tui.screen` for this launch (connected mode defaults to fullscreen). */
+	/** Resolved `tui.screen` for this launch (fullscreen by default; inline opt-in). */
 	screen?: "inline" | "fullscreen";
 }
 

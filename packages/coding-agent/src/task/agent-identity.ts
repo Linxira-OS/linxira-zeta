@@ -11,7 +11,6 @@
 import { formatModelRoleAlias } from "../config/model-roles";
 import type { Settings } from "../config/settings";
 import { resolveModelTargetIdentity } from "../session/model-controls";
-import type { ToolSession } from "../tools";
 import type { ConfiguredThinkingLevel } from "../utils/render-utils";
 
 /** Machine-readable task refusal raised when a deployment scenario cannot be satisfied. */
@@ -69,26 +68,4 @@ export function resolveTaskAgentIdentity(
 		...(target.thinkingLevel === undefined ? {} : { thinkingLevel: target.thinkingLevel }),
 		...(fallback === undefined ? {} : { fallback }),
 	};
-}
-
-/** Bundled definition a Vibe/Team target reuses when no agent of that name exists. */
-export const TEAM_TARGET_BASE_AGENTS = {
-	worker: "task",
-	reviewer: "reviewer",
-} as const;
-
-export type TaskTeamTarget = keyof typeof TEAM_TARGET_BASE_AGENTS;
-
-/** Base agent definition for a Vibe/Team target, or undefined for a normal agent name. */
-export function teamTargetBaseAgent(agentName: string): string | undefined {
-	const lowered = agentName.trim().toLowerCase();
-	return Object.hasOwn(TEAM_TARGET_BASE_AGENTS, lowered)
-		? TEAM_TARGET_BASE_AGENTS[lowered as TaskTeamTarget]
-		: undefined;
-}
-
-/** Active Vibe mode from a ToolSession, used for `fallbackScopes.mode`. */
-export function taskAgentMode(session: ToolSession): string | undefined {
-	const host = session as ToolSession & { getVibeModeState?: () => { enabled?: boolean } | undefined };
-	return host.getVibeModeState?.()?.enabled === true ? "vibe" : undefined;
 }

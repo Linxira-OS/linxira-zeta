@@ -25,16 +25,9 @@ import vibeSendDescription from "../prompts/tools/vibe-send.md" with { type: "te
 import vibeSpawnDescription from "../prompts/tools/vibe-spawn.md" with { type: "text" };
 import vibeWaitDescription from "../prompts/tools/vibe-wait.md" with { type: "text" };
 
-import {
-	type VibeGoalOp,
-	type VibeGoalOutcome,
-	type VibeScreenSnapshot,
-	type VibeSessionState,
-	type VibeWaitOutcome,
-} from "./details/vibe";
-import { VibeSessionRegistry } from "../vibe/runtime";
-import type { TeamCatalogMarker } from "../team/catalog";
-import { assertTeamCatalogRoleSpawnable, resolveTeamSpawnCatalog } from "../team/scope";
+import { type VibeGoalOp, type VibeGoalOutcome, type VibeScreenSnapshot, type VibeWaitOutcome } from "./details/vibe";
+import { VibeSessionRegistry, type VibeConfigureOutcome } from "../vibe/runtime";
+import { configureWorkerSession, spawnWorkerSession } from "../team/worker-service";
 import { TeamConfigTool } from "./team-config";
 import type { Tool, ToolSession } from "./index";
 import { ToolError } from "./tool-errors";
@@ -47,6 +40,7 @@ export const VIBE_TOOL_NAMES = [
 	"vibe_wait",
 	"vibe_kill",
 	"vibe_list",
+	"vibe_configure",
 ] as const;
 
 const outputSchemaInputSchema = type("object | boolean | string | null");
@@ -66,6 +60,12 @@ const vibeSpawnSchema = type({
 	),
 	"persona?": type("string <= 64").describe(
 		"optional Team persona role-pack id (specializes the worker identity; never copies another role's persona)",
+	),
+	"model?": type("string <= 256").describe(
+		"lead-only model selector for this worker (precedence: explicit args > persona > role > bundled CLI default)",
+	),
+	"thinking?": type("string <= 32").describe(
+		"lead-only thinking level for this worker: off, minimal, low, medium, high, xhigh, max, or auto (same precedence as model)",
 	),
 	"name?": type("string <= 48").describe("optional display-id prefix; defaults to role-generation"),
 	"cwd?": type("string > 0").describe(
@@ -119,6 +119,18 @@ const vibeKillSchema = type({
 
 const vibeListSchema = type({});
 
+const vibeConfigureSchema = type({
+	session: type("string > 0").describe(
+		"session id of an existing direct first-level worker from vibe_spawn / vibe_list",
+	),
+	"model?": type("string <= 256").describe(
+		"lead-only model selector to apply to this worker and persist for rehydrate/next generation",
+	),
+	"thinking?": type("string <= 32").describe(
+		"lead-only thinking level to apply to this worker: off, minimal, low, medium, high, xhigh, max, or auto",
+	),
+});
+
 /** Most recent killed ids named in `vibe_list`'s trailing line; older ones fold into `+N more`. */
 const KILLED_IDS_LISTED = 8;
 
@@ -150,42 +162,7 @@ function textResult(text: string, details: VibeToolDetails): AgentToolResult<Vib
 }
 
 /** Refuse a spawn that would create a second worker for the same durable role. */
-export function assertSpawnRole(
-	role: string,
-	existing: { id: string; state: VibeSessionState } | undefined,
-	options: {
-		newGeneration?: boolean;
-		/** Team catalog governing the spawn; absent outside a Team-rooted session (plain Vibe). */
-		catalog?: TeamCatalogMarker;
-		/** Present when the Team marker is still v1; spawning requires `team.upgrade`. */
-		legacyTeamId?: string;
-	},
-): void {
-	if (options.legacyTeamId !== undefined) {
-		throw new ToolError(
-			`Team "${options.legacyTeamId}" uses schema v1. Run team_config { op: "team.upgrade" } (or /team upgrade) before spawning new workers; existing workers remain addressable.`,
-		);
-	}
-	if (existing) {
-		if (!options.newGeneration) {
-			throw new ToolError(
-				`Role "${role}" already belongs to ${existing.id} (${existing.state}). ` +
-					`Use vibe_send "${existing.id}" for the next assignment; pass newGeneration:true only after that worker is idle or dead.`,
-			);
-		}
-		if (existing.state === "starting" || existing.state === "running") {
-			throw new ToolError(
-				`Role "${role}" has a live turn in ${existing.id}. Wait for it or use vibe_send; a new generation cannot overlap it.`,
-			);
-		}
-		return;
-	}
-	if (options.catalog) {
-		assertTeamCatalogRoleSpawnable(options.catalog, role);
-		return;
-	}
-	// Plain Vibe (no Team marker) keeps durable first-use roles without a free-form newRole flag.
-}
+export { assertSpawnRole } from "../team/worker-service";
 
 export class VibeSpawnTool implements AgentTool<typeof vibeSpawnSchema, VibeToolDetails> {
 	readonly name = "vibe_spawn";
@@ -200,18 +177,24 @@ export class VibeSpawnTool implements AgentTool<typeof vibeSpawnSchema, VibeTool
 	}
 
 	async execute(_toolCallId: string, params: typeof vibeSpawnSchema.infer): Promise<AgentToolResult<VibeToolDetails>> {
+		if ((this.session.taskDepth ?? 0) > 0 || this.session.teamPersona !== undefined) {
+			throw new ToolError("vibe_spawn is available only to the main director; workers cannot spawn workers.");
+		}
 		const role = params.role.trim().toLowerCase();
-		const registry = VibeSessionRegistry.global();
-		const resolution = resolveTeamSpawnCatalog(this.session.cwd);
-		assertSpawnRole(role, registry.findRole(this.session, role), {
-			newGeneration: params.newGeneration,
-			...(resolution.kind === "catalog" ? { catalog: resolution.catalog } : {}),
-			...(resolution.kind === "legacy" ? { legacyTeamId: resolution.teamId } : {}),
-		});
-		const { id, jobId } = await registry.spawn(this.session, {
-			...params,
+		const { id, jobId } = await spawnWorkerSession(this.session, {
+			cli: params.cli,
 			role,
+			...(params.lifecycle === undefined ? {} : { lifecycle: params.lifecycle }),
+			...(params.persona === undefined ? {} : { persona: params.persona }),
+			...(params.model === undefined ? {} : { model: params.model }),
+			...(params.thinking === undefined ? {} : { thinking: params.thinking }),
+			...(params.name === undefined ? {} : { name: params.name }),
+			...(params.cwd === undefined ? {} : { cwd: params.cwd }),
 			prompt: params.prompt,
+			...(params.newGeneration === undefined ? {} : { newGeneration: params.newGeneration }),
+			...(params.outputSchema === undefined ? {} : { outputSchema: params.outputSchema }),
+			...(params.schemaMode === undefined ? {} : { schemaMode: params.schemaMode }),
+			...(params.handoffTo === undefined ? {} : { handoffTo: params.handoffTo }),
 		});
 		return textResult(
 			`Spawned ${params.cli} session \`${id}\` (turn job \`${jobId}\`). The turn result will be delivered when it finishes — keep directing other sessions meanwhile.${params.handoffTo ? ` Its settled result will also hand off directly to \`${params.handoffTo}\`.` : ""} Continue this one with vibe_send \`${id}\`.`,
@@ -484,6 +467,70 @@ export class VibeListTool implements AgentTool<typeof vibeListSchema, VibeToolDe
 	}
 }
 
+export interface VibeConfigureToolDetails {
+	readonly op: "configure";
+	readonly capturedAt?: number;
+	readonly screens: VibeScreenSnapshot[];
+	readonly hiddenKilled?: string[];
+	readonly configured?: VibeConfigureOutcome;
+}
+
+export class VibeConfigureTool implements AgentTool<typeof vibeConfigureSchema, VibeConfigureToolDetails> {
+	readonly name = "vibe_configure";
+	readonly approval = "write" as const;
+	readonly label = "Vibe Configure";
+	readonly summary = "Change model or thinking on an existing first-level worker";
+	readonly description: string;
+	readonly parameters = vibeConfigureSchema;
+	readonly strict = true;
+	constructor(private readonly session: ToolSession) {
+		this.description =
+			"Lead-only: switch model and/or thinking on an existing direct first-level worker session by id. " +
+			"The change is applied to the live child session when possible and persisted for rehydrate/next generation. " +
+			"Other owners, nested agents, and dead workers are refused.";
+	}
+
+	async execute(
+		_toolCallId: string,
+		params: typeof vibeConfigureSchema.infer,
+	): Promise<AgentToolResult<VibeConfigureToolDetails>> {
+		if ((this.session.taskDepth ?? 0) > 0 || this.session.teamPersona !== undefined) {
+			throw new ToolError(
+				"vibe_configure is available only to the main director; workers and nested sessions cannot configure workers.",
+			);
+		}
+		if (params.model === undefined && params.thinking === undefined) {
+			throw new ToolError("vibe_configure requires model and/or thinking.");
+		}
+		const configured = await configureWorkerSession(this.session, {
+			session: params.session,
+			...(params.model === undefined ? {} : { model: params.model }),
+			...(params.thinking === undefined ? {} : { thinking: params.thinking }),
+		});
+		const parts = [
+			configured.model ? `model ${configured.model}` : undefined,
+			configured.thinking ? `thinking ${configured.thinking}` : undefined,
+		].filter(Boolean);
+		const persistence = configured.liveUpdated
+			? "live child session updated and persisted"
+			: "persisted for rehydrate and the next turn";
+		return {
+			content: [
+				{
+					type: "text",
+					text: `Configured \`${configured.id}\`: ${parts.join(" · ") || "no change"} (${persistence}).`,
+				},
+			],
+			details: {
+				op: "configure",
+				...wallOf(this.session),
+				configured,
+				capturedAt: Date.now(),
+			},
+		};
+	}
+}
+
 /** Creates the ephemeral worker-control tools used by Vibe and Team modes. */
 const createWorkerControlTools = (session: ToolSession): Tool[] => [
 	new VibeSpawnTool(session),
@@ -493,6 +540,7 @@ const createWorkerControlTools = (session: ToolSession): Tool[] => [
 	new VibeWaitTool(session),
 	new VibeKillTool(session),
 	new VibeListTool(session),
+	new VibeConfigureTool(session),
 ];
 
 export function createVibeTools(session: ToolSession): Tool[] {

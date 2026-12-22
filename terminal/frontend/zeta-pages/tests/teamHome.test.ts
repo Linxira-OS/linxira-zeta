@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { TeamGraphReadModel } from "@linxiraos/pages-contract";
+import type { TeamAgentNode, TeamGraphReadModel } from "@linxiraos/pages-contract";
 import { TEAM_AGENT_PALETTE, teamAgentColorToken } from "../teamColors";
 import {
 	buildTeamHomeRoster,
@@ -7,8 +7,12 @@ import {
 	teamHomeParentSessionId,
 	teamHomeRoomMembers,
 	teamHomeRunningAgents,
+	teamHomeTeamContext,
 	teamHomeTeamRoom,
+	teamHomeWorkerContext,
+	teamHomeWorkerFacts,
 } from "../teamHome";
+import { teamWorkerIsTeacher } from "../teamGraph";
 
 const t0 = "2026-12-18T00:00:00.000Z";
 
@@ -29,6 +33,8 @@ function graph(): TeamGraphReadModel {
 				status: "running",
 				executionMode: "team",
 				lifetime: "persistent",
+				workspaceId: "ws-a" as never,
+				workspaceName: "zeta",
 				activity: "coordinating",
 				createdAt: t0,
 				lastActivityAt: "2026-12-18T00:01:00.000Z",
@@ -132,6 +138,110 @@ describe("Team Home roster", () => {
 		expect(teamHomeRoomMembers(read, teamRoom!).map(node => node.nodeId)).toEqual(["main", "worker"]);
 		expect(teamHomeOwnerId(read, "team:a")).toBe("Main");
 		expect(teamHomeRunningAgents(read).map(node => node.nodeId)).toEqual(["worker", "main"]);
+	});
+
+	test("surfaces resident, model, thinking, persona and teacher facts without inventing them", () => {
+		const read = graph();
+		const worker = read.nodes.find(node => node.nodeId === "worker") as TeamAgentNode;
+		expect(teamHomeWorkerFacts(worker)).toEqual({
+			role: "ui",
+			model: "model-a",
+			lifecycle: "resident",
+			isTeacher: false,
+			isResident: true,
+			isPersistent: true,
+		});
+		const teacher: TeamAgentNode = {
+			...worker,
+			nodeId: "teacher",
+			agentId: "teacher-1" as never,
+			displayName: "Teacher",
+			worker: {
+				role: "teacher",
+				personaId: "teacher",
+				generation: 1,
+				lifecycle: "resident",
+				cli: "good",
+				model: "strong-model",
+				thinking: "high",
+			},
+		};
+		expect(teamWorkerIsTeacher(teacher)).toBe(true);
+		expect(teamHomeWorkerFacts(teacher)).toEqual({
+			role: "teacher",
+			personaId: "teacher",
+			model: "strong-model",
+			thinking: "high",
+			lifecycle: "resident",
+			isTeacher: true,
+			isResident: true,
+			isPersistent: true,
+		});
+		const personaTeacher: TeamAgentNode = {
+			...teacher,
+			worker: { ...teacher.worker, role: "tutor", personaId: "teacher" },
+		};
+		expect(teamWorkerIsTeacher(personaTeacher)).toBe(true);
+		const ephemeral: TeamAgentNode = {
+			...worker,
+			lifetime: "ephemeral",
+			worker: { role: "ui", lifecycle: "ephemeral" },
+		};
+		expect(teamHomeWorkerFacts(ephemeral)).toMatchObject({
+			lifecycle: "ephemeral",
+			isResident: false,
+			isPersistent: false,
+		});
+	});
+
+	test("derives owner workspace/session context for spawn and configure", () => {
+		const read = graph();
+		expect(teamHomeTeamContext(read)).toEqual({
+			workspaceId: "ws-a",
+			sessionId: "root-session",
+		});
+		const worker = read.nodes.find(node => node.nodeId === "worker") as TeamAgentNode;
+		expect(teamHomeWorkerContext(read, worker)).toEqual({
+			workspaceId: "ws-a",
+			sessionId: "root-session",
+		});
+	});
+
+	test("includes a newly spawned teacher in direct workers and Team room members", () => {
+		const read = graph();
+		const worker = read.nodes.find(node => node.nodeId === "worker") as TeamAgentNode;
+		const teacher: TeamAgentNode = {
+			...worker,
+			nodeId: "teacher",
+			agentId: "teacher-1" as never,
+			displayName: "A-Teacher",
+			worker: {
+				role: "teacher",
+				personaId: "teacher",
+				lifecycle: "resident",
+				model: "strong-model",
+				thinking: "high",
+			},
+		};
+		const updated: TeamGraphReadModel = {
+			...read,
+			nodes: [...read.nodes, teacher],
+			edges: [
+				...read.edges,
+				{ edgeId: "s3", kind: "spawn", from: "main", to: "teacher" },
+				{ edgeId: "r3", kind: "room", from: "teacher", to: "team-room" },
+			],
+		};
+		expect(buildTeamHomeRoster(updated).directWorkers.map(node => node.nodeId)).toEqual([
+			"teacher",
+			"worker",
+		]);
+		const teamRoom = teamHomeTeamRoom(updated)!;
+		expect(teamHomeRoomMembers(updated, teamRoom).map(node => node.nodeId)).toEqual([
+			"main",
+			"teacher",
+			"worker",
+		]);
 	});
 
 	test("keeps Team Home colour tokens aligned with the shared palette", () => {

@@ -3,6 +3,7 @@
 package shell
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -175,17 +176,9 @@ func TestPaneContextMenuOffersLayoutActions(t *testing.T) {
 	if err := tt.RightClick("LeftPane"); err != nil {
 		t.Fatalf("right-click pane: %v", err)
 	}
-	menu := tt.Menu()
 	for _, want := range []string{"Split Right", "Split Down", "Magnify Pane", "Close Pane"} {
-		found := false
-		for _, item := range menu {
-			if item == want {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Fatalf("pane menu = %v, missing %q", menu, want)
+		if !tt.HasText(want) {
+			t.Fatalf("pane menu missing %q; texts=%v", want, tt.Texts())
 		}
 	}
 	app.Close()
@@ -218,4 +211,101 @@ func TestMagnifyShortcutRendersOnlyFocusedLeaf(t *testing.T) {
 		t.Fatalf("magnified render = %v", tt.Texts())
 	}
 	app.Close()
+}
+
+func TestDefaultNewBlockViewMappingAndMeta(t *testing.T) {
+	cases := map[string]string{
+		"":              "term",
+		"term":          "term",
+		"terminal":      "term",
+		"web":           "web",
+		"browser":       "web",
+		"preview":       "preview",
+		"files":         "preview",
+		"waveconfig":    "waveconfig",
+		"settings":      "waveconfig",
+		"sysinfo":       "sysinfo",
+		"processviewer": "processviewer",
+		"processes":     "processviewer",
+		"help":          "help",
+		"tips":          "tips",
+		"launcher":      "term",
+		"unknown":       "term",
+	}
+	for raw, want := range cases {
+		if got := defaultNewBlockViewFor(raw); got != want {
+			t.Errorf("defaultNewBlockViewFor(%q) = %q, want %q", raw, got, want)
+		}
+	}
+
+	snap := &wavesrv.Snapshot{
+		Layout: &wavesrv.LayoutState{
+			RootNode: &wavesrv.LayoutNode{
+				ID: "root", FlexDirection: "row", Size: 10,
+				Children: []*wavesrv.LayoutNode{{ID: "leaf", Data: &wavesrv.LayoutData{BlockID: "term-1"}}},
+			},
+			FocusedNodeID: "leaf",
+		},
+		Blocks: map[string]*wavesrv.Block{
+			"term-1": {
+				OID:  "term-1",
+				Meta: map[string]any{"view": "term", "controller": "shell", "cmd:cwd": "/work", "connection": "ssh://box"},
+			},
+		},
+	}
+	app := NewApp(nil)
+	defer app.Close()
+	app.HomeDir = t.TempDir()
+	app.applyFullConfig(map[string]any{"app:defaultnewblock": "preview"}, "", "")
+	meta := app.newDefaultBlockMeta(snap, "")
+	if meta["view"] != "preview" || meta["file"] != app.HomeDir {
+		t.Fatalf("preview default meta = %v", meta)
+	}
+	app.applyFullConfig(map[string]any{"app:defaultnewblock": "term"}, "", "")
+	meta = app.newDefaultBlockMeta(snap, "")
+	if meta["view"] != "term" || meta["controller"] != "shell" || meta["cmd:cwd"] != "/work" || meta["connection"] != "ssh://box" {
+		t.Fatalf("terminal default meta = %v", meta)
+	}
+	app.applyFullConfig(map[string]any{"app:defaultnewblock": "launcher"}, "", "")
+	meta = app.newDefaultBlockMeta(snap, "")
+	if meta["view"] != "term" || meta["controller"] != "shell" {
+		t.Fatalf("unknown default meta fallback = %v", meta)
+	}
+	if meta := app.blockMetaForView(snap, "", "waveconfig"); meta["view"] != "waveconfig" {
+		t.Fatalf("settings meta = %v", meta)
+	}
+	if meta := app.blockMetaForView(snap, "", "sysinfo"); meta["view"] != "sysinfo" {
+		t.Fatalf("sysinfo meta = %v", meta)
+	}
+	if meta := app.blockMetaForView(snap, "", "processviewer"); meta["view"] != "processviewer" {
+		t.Fatalf("processviewer meta = %v, want processviewer", meta)
+	}
+	if meta := app.blockMetaForView(snap, "", "help"); meta["view"] != "help" {
+		t.Fatalf("help meta = %v", meta)
+	}
+}
+
+func TestWebBlockUsesConfiguredHomepageAndLocaleSearch(t *testing.T) {
+	app := NewApp(nil)
+	defer app.Close()
+	app.applyFullConfig(map[string]any{
+		"app:language":      "zh-CN",
+		"web:defaulturl":    "https://example.test/home",
+		"web:defaultsearch": "https://www.google.com/search?q={query}",
+	}, "", "")
+	meta := app.blockMetaForView(nil, "", "web")
+	if meta["view"] != "web" || meta["url"] != "https://example.test/home" {
+		t.Fatalf("web block meta = %+v", meta)
+	}
+	if got := app.browserSearchTemplate(); !strings.Contains(got, "bing.com") {
+		t.Fatalf("Chinese default search = %q, want Bing", got)
+	}
+	app.applyFullConfig(map[string]any{"app:language": "en"}, "", "")
+	if got := app.browserSearchTemplate(); !strings.Contains(got, "google.com") {
+		t.Fatalf("English default search = %q, want Google", got)
+	}
+	app.applyFullConfig(map[string]any{"web:defaultsearch": "https://search.example/?q={query}"}, "", "")
+	if got := app.browserSearchTemplate(); got != "https://search.example/?q={query}" {
+		t.Fatalf("custom search template = %q", got)
+	}
 }

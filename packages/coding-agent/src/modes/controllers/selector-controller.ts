@@ -2118,6 +2118,10 @@ export class SelectorController {
 					handle.close();
 					void this.ctx.handleCdCommand(directory);
 				},
+				onSubmitPath: directory => {
+					handle.close();
+					void this.ctx.handleCdCommand(directory);
+				},
 				onCancel: () => handle.close(),
 			}),
 		);

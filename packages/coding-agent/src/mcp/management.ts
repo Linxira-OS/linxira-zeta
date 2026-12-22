@@ -162,6 +162,8 @@ export interface McpCustomServerInput {
 	timeout?: number;
 	toolExposure?: MCPToolExposure;
 	scope?: "user" | "project";
+	/** Explicit OAuth client/endpoint settings (e.g. Slack hosted MCP). */
+	oauth?: MCPServerConfig["oauth"];
 }
 
 export interface McpManageHost {
@@ -307,6 +309,73 @@ async function rollbackCustomWrite(
 	await refreshHost(host).catch(() => {});
 }
 
+function parseCustomOAuth(value: unknown): MCPServerConfig["oauth"] | undefined {
+	if (value === undefined) return undefined;
+	if (!value || typeof value !== "object" || Array.isArray(value)) {
+		throw new McpManagementError("oauth must be an object.");
+	}
+	const rec = value as Record<string, unknown>;
+	const textField = (key: string, options: { allowEmpty?: boolean } = {}): string | undefined => {
+		const raw = rec[key];
+		if (raw === undefined) return undefined;
+		if (typeof raw !== "string") throw new McpManagementError(`oauth.${key} must be a string.`);
+		const trimmed = raw.trim();
+		if (trimmed === "") return options.allowEmpty ? raw : undefined;
+		return trimmed;
+	};
+	const urlField = (key: string): string | undefined => {
+		const raw = textField(key);
+		if (raw === undefined) return undefined;
+		let parsed: URL;
+		try {
+			parsed = new URL(raw);
+		} catch {
+			throw new McpManagementError(`oauth.${key} must be an http or https URL.`);
+		}
+		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+			throw new McpManagementError(`oauth.${key} must be an http or https URL.`);
+		}
+		return raw;
+	};
+	const clientId = textField("clientId");
+	const clientSecret = textField("clientSecret");
+	const authorizationUrl = urlField("authorizationUrl");
+	const tokenUrl = urlField("tokenUrl");
+	if ((authorizationUrl && !tokenUrl) || (!authorizationUrl && tokenUrl)) {
+		throw new McpManagementError("oauth.authorizationUrl and oauth.tokenUrl must be set together.");
+	}
+	const scope = textField("scope");
+	const resource = urlField("resource");
+	const redirectUri = urlField("redirectUri");
+	const callbackPath = textField("callbackPath");
+	const prompt = textField("prompt", { allowEmpty: true });
+	let callbackPort: number | undefined;
+	if (rec.callbackPort !== undefined) {
+		if (
+			typeof rec.callbackPort !== "number" ||
+			!Number.isInteger(rec.callbackPort) ||
+			rec.callbackPort <= 0 ||
+			rec.callbackPort > 65535
+		) {
+			throw new McpManagementError("oauth.callbackPort must be an integer between 1 and 65535.");
+		}
+		callbackPort = rec.callbackPort;
+	}
+	const oauth: NonNullable<MCPServerConfig["oauth"]> = {
+		...(clientId ? { clientId } : {}),
+		...(clientSecret ? { clientSecret } : {}),
+		...(authorizationUrl ? { authorizationUrl } : {}),
+		...(tokenUrl ? { tokenUrl } : {}),
+		...(scope ? { scope } : {}),
+		...(resource ? { resource } : {}),
+		...(redirectUri ? { redirectUri } : {}),
+		...(callbackPort !== undefined ? { callbackPort } : {}),
+		...(callbackPath ? { callbackPath } : {}),
+		...(prompt !== undefined ? { prompt } : {}),
+	};
+	return Object.keys(oauth).length > 0 ? oauth : undefined;
+}
+
 function buildCustomConfig(input: McpCustomServerInput): MCPServerConfig {
 	const nameError = validateServerName(input.name);
 	if (nameError) throw new McpManagementError(nameError);
@@ -314,6 +383,8 @@ function buildCustomConfig(input: McpCustomServerInput): MCPServerConfig {
 	const hasCommand = typeof input.command === "string" && input.command.trim().length > 0;
 	if (hasUrl && hasCommand) throw new McpManagementError('Use either "url" or "command", not both.');
 	if (!hasUrl && !hasCommand) throw new McpManagementError('Provide "url" (HTTP/SSE) or "command" (stdio).');
+	const oauth = parseCustomOAuth(input.oauth);
+	if (oauth && !hasUrl) throw new McpManagementError('oauth is only supported with an HTTP/SSE "url" server.');
 	if (input.transport === "stdio" && !hasCommand) {
 		throw new McpManagementError('transport "stdio" requires "command".');
 	}
@@ -351,6 +422,7 @@ function buildCustomConfig(input: McpCustomServerInput): MCPServerConfig {
 			type: input.transport === "sse" ? "sse" : "http",
 			url: url.toString(),
 			...(input.headers ? { headers: input.headers } : {}),
+			...(oauth ? { oauth } : {}),
 			...(input.timeout !== undefined ? { timeout: input.timeout } : {}),
 			...(input.toolExposure !== undefined ? { toolExposure: input.toolExposure } : {}),
 		};
@@ -844,6 +916,21 @@ export async function installMcpServer(host: McpManageHost, input: McpCustomServ
 		);
 	}
 	if (live.errors.length > 0 && host.manager) {
+		const oauthPending =
+			Boolean(config.oauth?.authorizationUrl || config.oauth?.clientId) &&
+			live.errors.some(error => /\b(401|403)\b|unauthori[sz]ed|www-authenticate|oauth/i.test(error));
+		if (oauthPending) {
+			return {
+				ok: true,
+				action: "install",
+				server: name,
+				...(reservedPreset?.serverName === name ? { preset: reservedPreset.id } : {}),
+				changed: true,
+				connected: false,
+				...(live.status ? { status: live.status } : {}),
+				message: `Installed MCP server "${name}" (${scope} config); OAuth authorization is required. Run /mcp reauth ${name} to sign in.`,
+			};
+		}
 		await rollbackCustomWrite(host, filePath, name, previous);
 		throw new McpManagementError(
 			`Failed to connect MCP server "${name}"; config rolled back: ${live.errors.join("; ")}`,

@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Cross-instance `agent://` peers now join the daemon's active global room, so `agent://peers` and peer reads/writes include other projects. The roster is ordered by recent activity and shows peer title, project, session id, status, and last activity; plain `@` peer mentions use the same recency order.
+
 ## [1.5.35] - 2026-12-20
 
 ### Added

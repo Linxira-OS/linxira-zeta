@@ -220,6 +220,9 @@ export function loadTeamPersona(
 	}
 	if (!isRecord(value)) return { filePath, warning: `Invalid persona role pack at ${filePath}: expected an object.` };
 	const record = value;
+	// A disabled versioned persona must not load into a new worker session.
+	if (record.enabled === false) return { filePath };
+	const identity = isRecord(record.identity) ? record.identity : undefined;
 	const fileId = typeof record.id === "string" && record.id.length > 0 ? record.id : personaId;
 	const appliesToRaw = record.appliesTo;
 	if (!matchesAppliesTo(appliesToRaw, role)) {
@@ -231,20 +234,34 @@ export function loadTeamPersona(
 	if (role === "main" && (record.role === "worker" || record.appliesTo === "worker")) {
 		return { filePath };
 	}
+	const nonEmptyString = (candidate: unknown): string | undefined =>
+		typeof candidate === "string" && candidate.trim() ? candidate.trim() : undefined;
+	const model = nonEmptyString(record.model) ?? nonEmptyString(identity?.model);
+	const thinking = nonEmptyString(record.thinking) ?? nonEmptyString(identity?.thinking);
+	const instructions =
+		nonEmptyString(record.instructions) ??
+		(typeof identity?.instructions === "string" && identity.instructions.trim() ? identity.instructions : undefined);
+	const skills =
+		stringList(record.skills) ??
+		(identity && Array.isArray(identity.skills) ? stringList(identity.skills) : undefined);
+	const name = nonEmptyString(record.name) ?? nonEmptyString(identity?.name);
+	const purpose =
+		nonEmptyString(record.purpose) ?? nonEmptyString(identity?.responsibility) ?? nonEmptyString(record.description);
+	const memory = record.memory !== undefined ? record.memory : nonEmptyString(identity?.memoryScope);
 	const pack: TeamPersonaPack = {
 		id: fileId,
 		rawRevision: sha256Revision(raw.trim()),
-		...(typeof record.name === "string" && record.name.trim() ? { name: record.name.trim() } : {}),
-		...(typeof record.purpose === "string" && record.purpose.trim() ? { purpose: record.purpose.trim() } : {}),
+		...(name ? { name } : {}),
+		...(purpose ? { purpose } : {}),
 		...(appliesToRaw !== undefined ? { appliesTo: redactAppliesTo(appliesToRaw) } : {}),
 		...(typeof record.systemPrompt === "string" ? { systemPrompt: record.systemPrompt } : {}),
-		...(typeof record.instructions === "string" ? { instructions: record.instructions } : {}),
+		...(instructions !== undefined ? { instructions } : {}),
 		...(typeof record.appendSystemPrompt === "string" ? { appendSystemPrompt: record.appendSystemPrompt } : {}),
 		...(typeof record.prompt === "string" ? { prompt: record.prompt } : {}),
-		...(typeof record.model === "string" && record.model.trim() ? { model: record.model.trim() } : {}),
-		...(typeof record.thinking === "string" && record.thinking.trim() ? { thinking: record.thinking.trim() } : {}),
-		...(stringList(record.skills) ? { skills: stringList(record.skills)! } : {}),
-		...(record.memory !== undefined ? { memory: record.memory } : {}),
+		...(model ? { model } : {}),
+		...(thinking ? { thinking } : {}),
+		...(skills ? { skills } : {}),
+		...(memory !== undefined ? { memory } : {}),
 		...(record.permissions !== undefined ? { permissions: record.permissions } : {}),
 		...(stringList(record.writablePaths) ? { writablePaths: stringList(record.writablePaths)! } : {}),
 		filePath,

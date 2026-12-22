@@ -125,7 +125,7 @@ export function backendAttachIntent(
 export type StartupScreenMode = "inline" | "fullscreen";
 
 export interface StartupScreenResolution {
-	/** Effective `tui.screen` value from settings (default inline). */
+	/** Effective `tui.screen` value from settings (default fullscreen). */
 	configured?: StartupScreenMode;
 	/** True when the user explicitly configured `tui.screen` (config/project/overlay/env/override). */
 	explicitlyConfigured?: boolean;
@@ -134,14 +134,15 @@ export interface StartupScreenResolution {
 }
 
 /**
- * Resolve the startup screen mode. Connected/attach launches scroll the
- * transcript inside the TUI (fullscreen) unless the user explicitly chose a
- * `tui.screen`; standalone launches keep the inline default.
+ * Resolve the startup screen mode. Every launch (standalone and connected)
+ * scrolls the transcript inside the TUI with the composer pinned to the
+ * bottom by default, so a vertical scrollbar exists and the input never
+ * scrolls away. An explicit `tui.screen: inline` keeps terminal scrollback.
  */
 export function resolveStartupScreenMode(options: StartupScreenResolution): StartupScreenMode {
-	if (options.explicitlyConfigured === true) return options.configured ?? "inline";
+	if (options.explicitlyConfigured === true) return options.configured ?? "fullscreen";
 	if (options.attachIntent === true) return "fullscreen";
-	return options.configured ?? "inline";
+	return options.configured ?? "fullscreen";
 }
 
 /** Probe retry cadence for a serve that is still coming up. */

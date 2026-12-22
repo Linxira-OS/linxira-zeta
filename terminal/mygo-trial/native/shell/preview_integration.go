@@ -13,6 +13,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/i18n"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/panels"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/theme"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/wavesrv"
@@ -20,6 +21,7 @@ import (
 )
 
 func (a *App) renderPreviewBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
+	a.syncFollowCwdPreviews(snap)
 	path, _ := block.Meta["file"].(string)
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -29,11 +31,11 @@ func (a *App) renderPreviewBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
 	conn, _ := block.Meta["connection"].(string)
 	if conn != "" && conn != "local" {
 		ui.Column().Style(blockStyle).Children(func() {
-			a.renderPreviewHeader(path, nil)
+			a.renderPreviewHeader(path, nil, block.OID)
 			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Padding(theme.SpaceXL), s.Gap(theme.SpaceSM)).Children(func() {
-				ui.Text("Remote preview").Style(s.FontSize(theme.FontLG), s.FontWeight(s.Semibold))
+				ui.Text(a.t(i18n.PreviewRemoteTitle)).Style(s.FontSize(theme.FontLG), s.FontWeight(s.Semibold))
 				ui.Text(path).Style(muted, s.FontSize(theme.FontSM)).Selectable()
-				ui.Text("Open remote files in the connected terminal or IDE.").Style(muted, s.FontSize(theme.FontSM))
+				ui.Text(a.t(i18n.PreviewRemoteHint)).Style(muted, s.FontSize(theme.FontSM))
 			})
 		})
 		return
@@ -56,6 +58,7 @@ func (a *App) renderPreviewBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
 		}
 		tree.SetOnUp(a.previewParentAction(block.OID, path))
 		ui.Column().Style(blockStyle).Children(func() {
+			a.renderPreviewHeader(path, nil, block.OID)
 			tree.View().Style(s.Width(s.Fill), s.Height(s.Fill))
 		})
 		return
@@ -70,9 +73,9 @@ func (a *App) renderPreviewBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
 		})
 		if err != nil {
 			ui.Column().Style(blockStyle).Children(func() {
-				a.renderPreviewHeader(path, a.previewParentAction(block.OID, path))
+				a.renderPreviewHeader(path, a.previewParentAction(block.OID, path), block.OID)
 				ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Padding(theme.SpaceXL), s.Gap(theme.SpaceSM)).Children(func() {
-					ui.Text("Cannot preview file").Style(s.FontSize(theme.FontLG), s.FontWeight(s.Semibold))
+					ui.Text(a.t(i18n.PreviewCannotOpen)).Style(s.FontSize(theme.FontLG), s.FontWeight(s.Semibold))
 					ui.Text(path).Style(muted, s.FontSize(theme.FontSM)).Selectable()
 					ui.Text(err.Error()).Style(muted, s.FontSize(theme.FontSM)).Selectable()
 				})
@@ -83,7 +86,7 @@ func (a *App) renderPreviewBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
 		model = loaded
 	}
 	ui.Column().Style(blockStyle).Children(func() {
-		a.renderPreviewHeader(path, a.previewParentAction(block.OID, path))
+		a.renderPreviewHeader(path, a.previewParentAction(block.OID, path), block.OID)
 		ui.Column().Style(blockContentStyle).Children(func() {
 			model.View().Style(s.Width(s.Fill), s.Height(s.Fill))
 		})
@@ -115,7 +118,7 @@ func (a *App) openPreviewPath(blockID, path string) {
 	})
 }
 
-func (a *App) renderPreviewHeader(path string, onUp func()) {
+func (a *App) renderPreviewHeader(path string, onUp func(), blockID string) {
 	label := filepath.Base(path)
 	parent := filepath.Dir(path)
 	if wd := a.WorkingDir(); wd != "" {
@@ -129,7 +132,7 @@ func (a *App) renderPreviewHeader(path string, onUp func()) {
 	}
 	widgets.Toolbar(func() {
 		if onUp != nil {
-			widgets.IconButton(widgets.Icons.ArrowUp, "Parent folder", onUp)
+			widgets.IconButton(widgets.Icons.ArrowUp, a.t(i18n.PreviewParentFolder), onUp)
 		}
 		ui.Icon(widgets.Icons.File).Style(
 			s.Width(theme.IconSM), s.Height(theme.IconSM),
@@ -147,6 +150,9 @@ func (a *App) renderPreviewHeader(path string, onUp func()) {
 		} else {
 			ui.Box().Style(s.Grow(1))
 		}
+		widgets.CompactIconButton(widgets.Icons.Close, a.t(i18n.CommonClose), func() {
+			a.closeBlockByID(blockID)
+		})
 	})
 }
 

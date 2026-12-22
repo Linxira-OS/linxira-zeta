@@ -65,7 +65,7 @@ function context() {
 }
 
 describe("IRC tool activity visibility", () => {
-	it("hides live cards, including arrivals while hidden, without hiding conversation", async () => {
+	it("keeps live IRC cards visible when tool activity is hidden", async () => {
 		const { ctx, toolActivity } = context();
 		const controller = new EventController(ctx);
 		const render = () => renderTranscript(ctx).join("\n");
@@ -75,7 +75,7 @@ describe("IRC tool activity visibility", () => {
 			expect(render()).toContain(bodies[0]!);
 			toolActivity.set("hidden");
 			for (const message of messages.slice(1)) await controller.handleEvent({ type: "irc_message", message });
-			expectCoordination(render(), false);
+			expectCoordination(render(), true);
 			expect(render()).toContain("Conversation remains visible");
 			toolActivity.set("detailed");
 			expectCoordination(render(), true);
@@ -84,12 +84,12 @@ describe("IRC tool activity visibility", () => {
 		}
 	});
 
-	it("replays stored IRC cards hidden and reveals them on toggle", () => {
+	it("replays stored IRC cards while tool activity is hidden", () => {
 		const { ctx, helpers, toolActivity } = context();
 		const render = () => renderTranscript(ctx).join("\n");
 		toolActivity.set("hidden");
 		for (const message of messages) helpers.addMessageToChat(message);
-		expectCoordination(render(), false);
+		expectCoordination(render(), true);
 		toolActivity.set("detailed");
 		expectCoordination(render(), true);
 	});

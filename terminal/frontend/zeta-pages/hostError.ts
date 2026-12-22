@@ -5,6 +5,7 @@ import type {
   PagesClient,
   Unsubscribe,
 } from "@linxiraos/pages-contract";
+import { isNetworkFetchFailure } from "./fetchError";
 import { pickLocale } from "./i18n";
 
 const RECEIPT_TIMEOUT_MS = 120_000;
@@ -40,13 +41,29 @@ const TERMINAL = {
 
 /** Prefer Host `ClientError.message`; never collapse to a generic toast. */
 export function hostErrorMessage(error: unknown, fallback: string): string {
+  if (isNetworkFetchFailure(error)) {
+    const raw =
+      error instanceof Error
+        ? error.message
+        : error && typeof error === "object" && "message" in error && typeof error.message === "string"
+          ? error.message
+          : String(error);
+    const origin =
+      typeof window !== "undefined" && window.location.origin && window.location.origin !== "null"
+        ? ` (${window.location.origin})`
+        : "";
+    return pickLocale(
+      `无法连接 Zeta Host${origin}：请确认 zetacode serve 正在运行，且页面与 Host 同源。原始错误：${raw}`,
+      `Cannot reach the Zeta Host${origin}: check that zetacode serve is running and the page is served from the same origin. Original error: ${raw}`,
+    );
+  }
   if (error instanceof Error && error.message.length > 0) {
     const invoke = error.message.match(/^Error invoking remote method '[^']+': ([\s\S]+)$/);
     const inner = invoke?.[1]?.trim();
     if (inner && inner !== "[object Object]") return inner;
   }
   if (error && typeof error === "object" && "message" in error) {
-    const message = (error as { message?: unknown }).message;
+    const message = error.message;
     if (typeof message === "string" && message.length > 0 && message !== "[object Object]") return message;
   }
   if (error instanceof Error && error.message.length > 0) return error.message;

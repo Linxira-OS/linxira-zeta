@@ -53,6 +53,14 @@ export interface McpCliArgs {
 		timeout?: number;
 		toolExposure?: "all" | "on-demand";
 		cwd?: string;
+		oauthClientId?: string;
+		oauthClientSecret?: string;
+		oauthAuthorizationUrl?: string;
+		oauthTokenUrl?: string;
+		oauthScope?: string;
+		oauthResource?: string;
+		oauthRedirectUri?: string;
+		oauthCallbackPort?: number;
 	};
 	/** Test seam: management host; defaults to a config-only host. */
 	host?: McpManageHost;
@@ -206,6 +214,16 @@ export async function runMcpCommand(args: McpCliArgs): Promise<number> {
 				if (!isCustom) {
 					result = await installMcpPreset(host, target);
 				} else {
+					const oauth = {
+						...(args.flags.oauthClientId ? { clientId: args.flags.oauthClientId } : {}),
+						...(args.flags.oauthClientSecret ? { clientSecret: args.flags.oauthClientSecret } : {}),
+						...(args.flags.oauthAuthorizationUrl ? { authorizationUrl: args.flags.oauthAuthorizationUrl } : {}),
+						...(args.flags.oauthTokenUrl ? { tokenUrl: args.flags.oauthTokenUrl } : {}),
+						...(args.flags.oauthScope ? { scope: args.flags.oauthScope } : {}),
+						...(args.flags.oauthResource ? { resource: args.flags.oauthResource } : {}),
+						...(args.flags.oauthRedirectUri ? { redirectUri: args.flags.oauthRedirectUri } : {}),
+						...(args.flags.oauthCallbackPort !== undefined ? { callbackPort: args.flags.oauthCallbackPort } : {}),
+					};
 					const input: McpCustomServerInput = {
 						name: target,
 						...(args.flags.url ? { url: args.flags.url } : {}),
@@ -213,6 +231,7 @@ export async function runMcpCommand(args: McpCliArgs): Promise<number> {
 						...(args.flags.arg?.length ? { args: args.flags.arg } : {}),
 						...(parseKeyValues(args.flags.env) ? { env: parseKeyValues(args.flags.env) } : {}),
 						...(parseKeyValues(args.flags.header) ? { headers: parseKeyValues(args.flags.header) } : {}),
+						...(Object.keys(oauth).length > 0 ? { oauth } : {}),
 						...(args.flags.transport ? { transport: args.flags.transport } : {}),
 						...(args.flags.scope ? { scope: args.flags.scope } : {}),
 						...(args.flags.timeout !== undefined ? { timeout: args.flags.timeout } : {}),

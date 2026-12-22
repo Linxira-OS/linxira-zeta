@@ -28,6 +28,7 @@ The scoped external page bundle is served from `ZETA_PAGES_DIR` (or the packaged
 | `/pages/models/`, `/models` | Read-only model control (providers, roles, fallbacks, typed models, Blueprint) |
 | `/pages/board/`, `/board` | User project board (`.zeta/board/`, drag/drop, keyboard moves, project root selector) |
 | `/pages/plugins/`, `/plugins` | Full plugin management (installed npm/git/link/marketplace plugins: list, enable/disable, install, update, uninstall) |
+| `/pages/settings/`, `/settings` | Settings (runtime, remote access/2FA, channels, models, plugins; existing gateway/pages settings contracts) |
 
 Open a page from the terminal after starting `zetacode serve`:
 
@@ -35,9 +36,9 @@ Open a page from the terminal after starting `zetacode serve`:
   `bun run dev:isolated:serve` + `bun run dev:isolated:pages`) to use the
   isolated checkout profile and Vite dev server without touching an installed
   Zeta; see [Development Isolation](dev-isolation.md);
-- interactive TUI: `/pages <home|team|rooms|im|models|board|plugins>`; bare `/pages`
+- interactive TUI: `/pages <home|team|rooms|im|models|board|plugins|settings>`; bare `/pages`
   opens `home`;
-- CLI: `zetacode pages open <home|team|rooms|im|models|board|plugins>` (`--print` prints
+- CLI: `zetacode pages open <home|team|rooms|im|models|board|plugins|settings>` (`--print` prints
   the URL instead of opening a browser);
 - or open `http://127.0.0.1:43141/pages/team/` (short entry `/team`) directly
   in a paired browser.
@@ -50,7 +51,7 @@ view.
 
 `/zeta-pages/*` remains the mounted alias the page bundle uses for in-app
 navigation. `GET /api/server/identity` advertises the ADR-0101 URLs as
-`pages: {home, team, rooms, im, models, board, plugins}` **only when the bundle actually resolves**
+`pages: {home, team, rooms, im, models, board, plugins, settings}` **only when the bundle actually resolves**
 (`resolvePagesDir()` finds `index.html`); without a build the `pages` field is
 omitted so clients are not sent to a placeholder. `/api/board*` backs the board
 page, and `/api/models/control` backs the model page and never returns
@@ -66,7 +67,7 @@ there is no Next/Electron child process.
 
 - `/` serves Team Home when the bundle is present. `/zeta-pages/*` is the
   mounted bundle path; `/pages/*` and the short `/home`, `/team`, `/rooms`,
-  `/im`, `/models`, `/board`, `/plugins` entries are stable aliases.
+  `/im`, `/models`, `/board`, `/plugins`, `/settings` entries are stable aliases.
   Hashed assets are cached immutably; `index.html` is never cached; a missing
   asset is a 404, not an HTML fallback.
 - without a build, page routes answer a small placeholder naming the terminal,
@@ -91,12 +92,49 @@ During the rename window the server also accepts the old `studio_session`
 cookie and `X-Studio-CSRF`/`X-Studio-Context` headers so an already paired
 browser is not logged out; new cookies and headers use the pages names.
 
+Loopback cookies are shared across every port on `127.0.0.1`, so a
+`pages_session` minted by another local Serve/profile can arrive stale. On a
+plain local install (remote access off), such a cookie on a genuine local
+socket gets the same implicit local authority as a cookie-less request:
+bootstrap replaces it with a fresh local session cookie and CSRF token instead
+of answering `401` and bouncing the page to pairing. Once remote access is
+configured, a stale or revoked cookie still fails closed (`401`); an invalid
+cookie never falls back to a machine or device token.
+
 Both same-origin listeners that accept the upgrade — the main `serve` listener
 and the Web Gateway — register the socket with the pages host on open and
 detach it on close. Command outcomes (`command.receipt`, or `state.changed` when
 there is no result payload) are emitted to the session's registered sockets
 before the `202` acknowledgement returns. A socket whose upgrade succeeds but is
 never registered opens normally and then receives no events.
+
+Successful gateway writes to settings, models, plugins, `web-config` and board
+data publish an internal state-invalidation event (process-local, no new wire
+event kind). Open page sockets receive the existing `state.changed` frame for
+invalidation, and live attached sessions bump their state version so TUI/SSE
+clients re-read the same state; external CLI writes that bypass the gateway
+remain visible after the next reload/refresh. The `zeta-pages` client tracks the
+host event `authorityEpoch` and event cursor: duplicate frames coalesce, and an
+epoch change, cursor gap, event-socket reconnect or server `resync.required`
+triggers one local bootstrap/read-model resync rather than silently missing a
+mutation. Models, Board, Plugins, Team Home and Rooms refresh on invalidation;
+Team Home also renders a native usage panel from `usage.get` (daily totals,
+model breakdown, today's hourly series, honest unavailable states) and opens the
+Stats dashboard through `stats.dashboard` / `usage.openDashboard`.
+
+**Backend tabs and Settings operations (ADR-0183).** The pages contract exposes
+`tabs.list` and commands `tabs.open`, `tabs.activate`, `tabs.close` mapped to
+the backend-owned `SessionTabsRegistry` (`tabs.json`) rather than a second web
+tab store. Activating/opening updates the shared active session and pages
+selection; closing only detaches the view and never stops the backend session;
+stale revisions return `STATE_VERSION_CONFLICT` and mutations emit existing
+invalidation/`state.changed`. The `/settings` page uses `settings.panel.get`
+(schema labels/groups/types/values with credential rows always redacted and
+read-only) and `settings.panel.set` (validated gateway writer) to edit the same
+settings as TUI/TSP without a web-only config store; unknown/credential paths
+are rejected and complex rows fall back safely. Same-origin zeta-pages and
+Stats use canonical `zeta.theme` (`system | light | dark`, default `system`)
+with one-time legacy-key migration.
 
 Per-device credentials live on the gateway surface (see
 [Remote access](./remote-workspaces.md#device-tokens-per-device-revocation)):
@@ -210,13 +248,54 @@ a surface Zeta cannot serve is not advertised and the renderer hides it. An
 unimplemented operation answers `{ok:false, queryName, error:{code:"unsupported", message}}`
 for a query and `400` with the same envelope for a command.
 
-During renderer development, `vite dev` keeps its proxy: `/api` and `/health`
-are forwarded to the gateway port (`--gateway-port`, default `43143`), so the
-same host contract serves the dev page.
+During renderer development, `vite dev` resolves its proxy target at startup
+instead of trusting one static port: it probes `ZETA_PAGES_PROXY_TARGET`, then
+the live `webUrl` recorded in `ZETA_SERVE_REGISTRY`, then
+`ZETA_WEB_GATEWAY_PORT` (falling back to the default gateway port `43143`), and
+uses the first candidate whose `/api/server/identity` answers as Zeta (falling
+back to the first configured target when none answers). `/api` and `/health`
+are forwarded there, so a dev serve started on an explicit or isolated port
+still serves the same host contract to the dev page. The pages resolve
+`/api/v1/*` against the document origin, share that Serve base for gateway REST
+helpers, retry one network-rejected read, and report an unreachable Serve
+origin with the page origin instead of a bare "Failed to fetch".
+
+## Same-origin Stats Dashboard (`/stats/`)
+
+The main `serve` listener reverse-proxies `/stats` and `/stats/*` to the local
+Stats Dashboard origin (`identity.statsUrl`). `/stats` and `/stats/` open the
+dashboard shell; `/stats/api/*` reaches the dashboard API and the SSE stream
+(`/stats/api/events`) on the same origin, so the pages CSP's `frame-src 'self'`
+and `connect-src 'self'` permit embedding/navigation without opening the
+standalone stats port. The proxy preserves method, query, headers (dropping
+hop-by-hop headers and the browser `Origin`), and request body, forces the
+upstream `Host` to the loopback dashboard (its DNS-rebinding guard never sees a
+public host), and forwards response MIME types. Bun's transparent fetch
+decompression is normalized by removing stale `Content-Encoding`/`Content-Length`
+headers; SSE streams pass through without buffering.
+
+The dashboard client is base-path-aware: the proxy stamps
+`x-zeta-stats-base: /stats` onto the upstream request, the dashboard shell adds
+`<base href="/stats/">` and `window.__ZETA_STATS_BASE__="/stats"`, and the built
+HTML references relative assets (`./index.js`, `./index.css`, `./favicon.ico`;
+no CDN). The client's API and event stream therefore use `/stats/api/*` under
+the proxy and `/api/*` on the standalone port. Because the dashboard is
+same-origin under Serve, it shares the canonical `zeta.theme` preference and
+legacy migration. The existing `/api/stats/*` (plus `/api/sync` and
+`/api/request/*`) ingress and the standalone Stats port (`--stats-port`) remain
+usable; both routes share the same remote-access gate (loopback or a live
+credential; forwarded requests need a credential).
+
+With `--web-only` (no dashboard) `/stats` and `/api/stats*` answer
+`503 {"error":"stats_disabled"}`. When the configured dashboard is unreachable
+the proxy answers `502 {"error":"stats_unavailable"}` with `Cache-Control:
+no-store` instead of a fake page. Unsafe paths (encoded traversal, backslashes,
+NUL/control bytes, protocol-relative targets) are rejected before dialing.
 
 ## `zetacode serve`
 
-Start both the Stats Dashboard and Web UI simultaneously.
+Start the Stats Dashboard, Web Gateway, and the scoped pages front door
+together (or only one side with `--stats-only` / `--web-only`).
 
 ```bash
 zetacode serve
@@ -227,10 +306,12 @@ zetacode serve
 | Flag | Short | Default | Description |
 |---|---|---|---|
 | `--stats-port` | `-s` | `43147` | Port for the Stats Dashboard |
-| `--web-port` | `-w` | `43141` | Port for the Web UI |
-| `--no-browser` | — | `false` | Don't open browser automatically |
+| `--web-port` | `-w` | `43141` | HTTP front-door port (pages, Pages host, API) |
+| `--gateway-port` | `-g` | `43143` | Port for the loopback Web Gateway listener |
+| `--no-browser` | — | `true` | Don't open the browser automatically (the default) |
 | `--stats-only` | — | `false` | Start only Stats Dashboard (no HTTP front door/pages; publishes no discovery record) |
 | `--web-only` | — | `false` | Start only the HTTP front door (no Stats Dashboard; `/api/stats*` answers `503 {"error":"stats_disabled"}`) |
+| `--own-instance` | — | — | Isolated own-instance runtime root (per-pid registration, own ports, exempt from the single-profile lock) |
 
 ### Examples
 
@@ -262,51 +343,80 @@ await startZetaServer({ statsOnly: true });
 
 ## Architecture
 
-`zetacode serve` uses `ZetaServer` under the hood. The server:
+`zetacode serve` uses `ZetaServer` under the hood. A normal instance:
 
-1. Starts the Stats Dashboard on port 43147
-2. Starts the Web UI (Next.js) on a random internal port
-3. Starts a `Bun.serve` proxy on port 43141 that routes:
-   - `/api/stats/*` → Stats Dashboard
-   - Everything else → Web UI
-4. Optionally opens the browser to the unified URL
+1. Claims the single-Serve ownership record (`serve-owner.json`) before any
+   listener binds.
+2. Starts the Stats Dashboard on `--stats-port` (unless `--web-only`).
+3. Starts the loopback Web Gateway listener on `--gateway-port` (unless
+   `--stats-only`).
+4. Starts the main `Bun.serve` front door on `--web-port`, serving the scoped
+   pages bundle and dispatching `/health` and `/api/v1/*` to the Pages host,
+   `/api/*` to the gateway, and `/api/stats/*` plus same-origin `/stats` /
+   `/stats/*` to the Stats Dashboard.
+5. Publishes its identity and registration once the listener is bound, so a
+   probe can never find an instance that does not answer yet.
 
-See [zeta-server.md](./zeta-server.md) for the full server architecture.
+`--stats-only` runs only the Stats Dashboard and publishes no discovery record;
+`--web-only` answers `/stats` and `/api/stats*` with `503 {"error":"stats_disabled"}`. See
+[zeta-server.md](./zeta-server.md) for the full server architecture.
 
-## Instance discovery and reuse (multi-surface coexistence)
+## Single Serve ownership and instance discovery (ADR-0180)
 
-A machine can host the same backend from several surfaces (the desktop shell, a
-terminal `zetacode serve`, `zeta-d`). They must not fight over `43141`/`43143`,
-so a starting instance **discovers** a healthy one before it binds:
+One machine profile (the config root, or the directory of `ZETA_SERVE_REGISTRY`
+for tests/portable installs) runs **one** ordinary `zetacode serve`. It is the
+browser/pages ingress and the reverse-control authority that keeps Zeta Code and
+the web pages on the same state. Standalone `zeta`/`zetacode` remain complete
+single-process agents and never auto-spawn or attach a Serve (ADR-0139);
+browser and external-page integration requires the one Serve.
 
-- **Registration file** — a running `zetacode serve` publishes itself to
-  `<config root>/serve.json` (`~/.zeta/serve.json`; `ZETA_SERVE_REGISTRY`
-  overrides the path). It holds `{ pid, webUrl, statsUrl, gatewayUrl, version,
-  startedAt, cwd }` and is written owner-only (`0600`) after the port is bound,
-  replaced atomically, and removed on a clean shutdown. A registration whose
-  `pid` is gone is stale: the next start deletes it (and says so) instead of
-  trusting it. A stats-only instance (`--stats-only`) publishes nothing, because
-  it serves no identity endpoint and could never be confirmed.
+- **Ownership record** — a non-isolated `ZetaServer` claims
+  `<registry dir>/serve-owner.json` exclusively (`wx`, `0600`) before binding
+  any listener. It holds `{ pid, version, startedAt, webUrl, statsUrl,
+  gatewayUrl, cwd }`. A live owner is never evicted; a dead pid or unreadable
+  torn record is stale and may be replaced. Ownership is released only after
+  listeners stop. Isolated `--own-instance <dir>` runtimes (used by CLI-owned
+  `--backend-own` runs) are exempt and keep their own ports/runtime root; they
+  are not a second browser/pages Serve.
+- **Registration files** — a running ordinary `zetacode serve` publishes the
+  compatibility `serve.json` (`<config root>/serve.json`; `ZETA_SERVE_REGISTRY`
+  overrides the path) with `{ pid, webUrl, statsUrl, gatewayUrl, version,
+  startedAt, cwd }`, and every live instance (including isolated own backends)
+  publishes a per-pid file under `<config root>/serve/<pid>.json`
+  (`ZETA_SERVE_INSTANCE_DIR` overrides). Files are written atomically and
+  owner-only (`0600`) after the port is bound, and removed on a clean shutdown.
+  A registration whose `pid` is gone is stale: the next start deletes it (and
+  says so) instead of trusting it, while unparsable records are left alone
+  because they may belong to another build. Own (`own: true`) records stay
+  private to their owning pid and are never visible to unrelated discovery.
+  `--stats-only` publishes no discovery record (it serves no identity endpoint
+  to confirm) but still participates in the ownership claim so two Serve
+  processes cannot race one profile.
 - **Identity probe** — `GET /api/server/identity` reports
-  `{ app: "zeta", version, pid, startedAt, webUrl, statsUrl, gatewayUrl }` from
-  the serving process, so a newcomer can tell *whose* port it is and *which
+  `{ app: "zeta", version, pid, startedAt, webUrl, statsUrl, gatewayUrl, pages }`
+  from the serving process, so a newcomer can tell *whose* port it is and *which
   version* answers there. It rides the existing gateway access gate: a
   non-loopback caller still needs `remote.token`.
+- **Discovery** — before binding, `zetacode serve` probes the URL it is about to
+  bind and every live visible registration in this profile, including explicit
+  port and per-pid records. Probing the registered URLs (not only the
+  compatibility `serve.json`) is what enforces the single owner even after an
+  explicit-port launch.
 - **Same version + healthy** — the newcomer does not start a second listener.
-  `zetacode serve` prints the running instance's URLs and exits `0` (force a
-  separate instance with explicit ports, e.g. `--web-port 30241
-  --gateway-port 30242`); the desktop shell points its window at the running
-  instance and spawns nothing. The desktop also survives a broken launcher
-  resolution in that case, because discovery needs no binary.
-- **Different version** — the port is *not* taken over silently. `zetacode
+  `zetacode serve` prints the running instance's URLs and exits `0`; the desktop
+  shell points its window at the running instance and spawns nothing. The
+  desktop also survives a broken launcher resolution in that case, because
+  discovery needs no binary.
+- **Different version** — the profile is *not* taken over silently. `zetacode
   serve` prints the running and expected versions with the options (stop the old
-  instance, or start on other ports) and exits `1`; the desktop shell shows the
-  same choice instead of failing later with a bind error.
-- **Another port** — an instance that answers somewhere else is reported and the
-  requested listener still starts (`zetacode serve` never second-guesses an
-  explicit `--web-port`). The desktop shell reuses such an instance too: it
-  reads the runtime URLs from discovery and points its window, stats window and
-  gateway calls at them.
+  instance, or use an isolated own-instance backend) and exits `1`; the desktop
+  shell shows the same choice instead of failing later with a bind error.
+- **Explicit ports** — an ordinary launch with `--web-port`/`--gateway-port`
+  does not bypass ownership: a live owner still means reuse or version refusal.
+  The only way to run a second listener is an explicit isolated
+  `--own-instance <empty-dir>` runtime on fresh ports, intended for a
+  CLI-owned backend rather than for serving pages/control plane: external pages
+  always connect to the one ordinary Serve.
 
 ## Desktop entry: `zeta-d` and `--desktop`
 

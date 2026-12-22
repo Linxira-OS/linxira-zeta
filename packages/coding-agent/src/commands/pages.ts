@@ -1,6 +1,6 @@
 /**
- * `zetacode pages open <home|team|rooms|im|models|board|plugins>` — open a scoped page hosted by
- * the registered local `zetacode serve`.
+ * `zetacode pages open <home|team|rooms|im|models|board|plugins|settings>` — open a scoped page
+ * hosted by the registered local `zetacode serve`.
  */
 import { Args, CliUsageError, Command, Flags } from "@linxiraos/pi-utils/cli";
 import { CLI_BIN_NAME } from "@linxiraos/pi-utils/dirs";
@@ -24,7 +24,9 @@ export default class Pages extends Command {
 	async run(): Promise<void> {
 		const { args, flags } = await this.parse(Pages);
 		if (args.action !== "open")
-			throw new CliUsageError(`Usage: ${CLI_BIN_NAME} pages open <home|team|rooms|im|models|board|plugins>`);
+			throw new CliUsageError(
+				`Usage: ${CLI_BIN_NAME} pages open <home|team|rooms|im|models|board|plugins|settings>`,
+			);
 		const name = args.name;
 		if (!name || !isPageName(name)) {
 			throw new CliUsageError(`Unknown page "${name ?? ""}". Expected one of: ${PAGE_NAMES.join(", ")}`);

@@ -1,108 +1,109 @@
 /* ==========================================================================
    zeta stats — design system
-   Pure-black chassis, one inset panel, hairline edges, one accent gradient.
+   Shared token contract: document/agents/surface/design-tokens.md.
+   Core palette and numeric scale mirror
+   terminal/frontend/zeta-pages/styles/tokens.css (no cross-workspace imports);
+   packages/stats/test/client-theme.test.ts asserts parity.
    Page-specific styles live next to their route (`routes/*.css`).
    ========================================================================== */
 
 :root,
-[data-theme="dark"] {
+:root[data-theme="dark"] {
 	color-scheme: dark;
 
-	/* Surface ramp: each step rises one notch off the page. */
-	--bg: #000;
-	--panel: #09090a;
-	--card: #0e0e10;
-	--raised: #17171a;
+	/* Background and surface semantics (canonical values). */
+	--bg: #121519;
+	--bg-inset: #0e1013;
+	--surface: #1a1b1f;
+	--surface-2: #222329;
+	--surface-3: #2b2c33;
+	--surface-hover: rgba(235, 235, 245, 0.05);
+	--surface-active: rgba(235, 235, 245, 0.09);
+	/* Stats local frosted-sheet alpha (design-tokens.md overlay exception). */
 	--overlay: rgba(14, 14, 16, 0.78);
-	--hover: rgba(255, 255, 255, 0.035);
-	--press: rgba(255, 255, 255, 0.06);
-	--selected: rgba(255, 255, 255, 0.075);
 
-	/* Hairlines are alpha so one value reads on every surface step. */
-	--line-1: rgba(255, 255, 255, 0.06);
-	--line-2: rgba(255, 255, 255, 0.09);
-	--line-3: rgba(255, 255, 255, 0.14);
-	--line-4: rgba(255, 255, 255, 0.22);
+	--border: rgba(255, 255, 255, 0.07);
+	--border-strong: rgba(255, 255, 255, 0.12);
 
-	--ink-1: #ededef;
-	--ink-2: #a0a0a8;
-	--ink-3: #6c6c74;
-	--ink-4: #46464c;
-	--ink-inverse: #0a0a0b;
+	--text: #e7e8eb;
+	--text-2: #a7abb4;
+	--text-3: #8b909a;
+	--text-faint: #7c828c;
+	--text-on-accent: #121316;
 
-	/* Accent: zeta cyan → pink. Solid `--accent` for text/strokes, gradient for hero marks. */
-	--accent-a: #5ad8e6;
-	--accent-b: #ed4abf;
-	--accent: #f068c8;
-	--accent-soft: rgba(237, 74, 191, 0.14);
-	--accent-line: rgba(237, 74, 191, 0.35);
-	--accent-gradient: linear-gradient(100deg, var(--accent-a), var(--accent-b));
-	--focus: #5ad8e6;
+	--accent: #60a5fa;
+	--accent-hover: #93c5fd;
+	--accent-soft: rgba(96, 165, 250, 0.14);
+	--accent-softer: rgba(96, 165, 250, 0.08);
+	--accent-border: rgba(96, 165, 250, 0.4);
 
-	/* Status. Live (real-time presence) is reserved for the live indicator. */
-	--ok: #3ecf8e;
-	--ok-soft: rgba(62, 207, 142, 0.13);
-	--warn: #f5a524;
-	--warn-soft: rgba(245, 165, 36, 0.13);
-	--bad: #ff6166;
-	--bad-soft: rgba(255, 97, 102, 0.13);
-	--live: #3ecf8e;
+	--green: #46b983;
+	--green-soft: rgba(70, 185, 131, 0.15);
+	--amber: #e0a23c;
+	--amber-soft: rgba(224, 162, 60, 0.15);
+	--red: #f06568;
+	--red-soft: rgba(240, 101, 104, 0.14);
+	--blue: #5da9e0;
+	--blue-soft: rgba(93, 169, 224, 0.15);
 
-	/* Charts. */
+	/* Stats data-visualisation palette (surface-specific). */
 	--chart-grid: rgba(255, 255, 255, 0.055);
 	--chart-axis: #5c5c64;
 	--chart-cursor: rgba(255, 255, 255, 0.05);
 	--chart-primary: #5ad8e6;
 	--chart-secondary: #ed4abf;
+	--accent-a: var(--chart-primary);
+	--accent-b: var(--chart-secondary);
 
 	--shadow-1: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 1px 2px rgba(0, 0, 0, 0.5);
 	--shadow-2: 0 8px 24px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 255, 255, 0.05) inset;
 	--shadow-3: 0 24px 64px rgba(0, 0, 0, 0.7), 0 1px 0 rgba(255, 255, 255, 0.06) inset;
 }
 
-[data-theme="light"] {
+:root[data-theme="light"] {
 	color-scheme: light;
 
-	--bg: #f2f2f3;
-	--panel: #ffffff;
-	--card: #ffffff;
-	--raised: #f6f6f7;
+	--bg: #fbfbfc;
+	--bg-inset: #ffffff;
+	--surface: #ffffff;
+	--surface-2: #f2f2f5;
+	--surface-3: #e8e8ec;
+	--surface-hover: rgba(20, 20, 30, 0.045);
+	--surface-active: rgba(20, 20, 30, 0.08);
+	/* Stats local frosted-sheet alpha (design-tokens.md overlay exception). */
 	--overlay: rgba(255, 255, 255, 0.8);
-	--hover: rgba(0, 0, 0, 0.03);
-	--press: rgba(0, 0, 0, 0.05);
-	--selected: rgba(0, 0, 0, 0.06);
 
-	--line-1: rgba(0, 0, 0, 0.06);
-	--line-2: rgba(0, 0, 0, 0.09);
-	--line-3: rgba(0, 0, 0, 0.14);
-	--line-4: rgba(0, 0, 0, 0.22);
+	--border: rgba(15, 18, 25, 0.09);
+	--border-strong: rgba(15, 18, 25, 0.16);
 
-	--ink-1: #151518;
-	--ink-2: #5a5a63;
-	--ink-3: #8b8b94;
-	--ink-4: #b9b9c0;
-	--ink-inverse: #ffffff;
+	--text: #1d2129;
+	--text-2: #4e5560;
+	--text-3: #5c636e;
+	--text-faint: #6d7480;
+	--text-on-accent: #ffffff;
 
-	--accent-a: #1fa9bb;
-	--accent-b: #d42ea3;
-	--accent: #c42596;
-	--accent-soft: rgba(212, 46, 163, 0.1);
-	--accent-line: rgba(212, 46, 163, 0.3);
-	--focus: #1fa9bb;
+	--accent: #2563eb;
+	--accent-hover: #1d4ed8;
+	--accent-soft: rgba(37, 99, 235, 0.1);
+	--accent-softer: rgba(37, 99, 235, 0.06);
+	--accent-border: rgba(37, 99, 235, 0.35);
 
-	--ok: #12a36b;
-	--ok-soft: rgba(18, 163, 107, 0.11);
-	--warn: #c77c02;
-	--warn-soft: rgba(199, 124, 2, 0.11);
-	--bad: #dc3a40;
-	--bad-soft: rgba(220, 58, 64, 0.1);
-	--live: #12a36b;
+	--green: #137a52;
+	--green-soft: rgba(19, 122, 82, 0.12);
+	--amber: #8f5a05;
+	--amber-soft: rgba(143, 90, 5, 0.12);
+	--red: #c0272c;
+	--red-soft: rgba(192, 39, 44, 0.1);
+	--blue: #1f6ba3;
+	--blue-soft: rgba(31, 107, 163, 0.12);
 
 	--chart-grid: rgba(0, 0, 0, 0.06);
 	--chart-axis: #9a9aa2;
 	--chart-cursor: rgba(0, 0, 0, 0.04);
 	--chart-primary: #1fa9bb;
 	--chart-secondary: #d42ea3;
+	--accent-a: var(--chart-primary);
+	--accent-b: var(--chart-secondary);
 
 	--shadow-1: 0 1px 2px rgba(0, 0, 0, 0.04);
 	--shadow-2: 0 8px 24px rgba(0, 0, 0, 0.1);
@@ -110,26 +111,112 @@
 }
 
 :root {
+	/* Legacy Stats names forwarded to shared semantics; route CSS keeps consuming these. */
+	--panel: var(--surface);
+	--card: var(--surface);
+	--raised: var(--surface-2);
+	--hover: var(--surface-hover);
+	--press: var(--surface-active);
+	--selected: var(--accent-soft);
+	--line-1: var(--border);
+	--line-2: var(--border);
+	--line-3: var(--border-strong);
+	--line-4: var(--border-strong);
+	--ink-1: var(--text);
+	--ink-2: var(--text-2);
+	--ink-3: var(--text-3);
+	--ink-4: var(--text-faint);
+	--ink-inverse: var(--text-on-accent);
+	--muted: var(--text-3);
+	--focus: var(--accent);
+	--accent-line: var(--accent-border);
+	--accent-gradient: linear-gradient(100deg, var(--accent-a), var(--accent-b));
+	/* Status aliases. `--live` is reserved for the live indicator. */
+	--ok: var(--green);
+	--ok-soft: var(--green-soft);
+	--warn: var(--amber);
+	--warn-soft: var(--amber-soft);
+	--bad: var(--red);
+	--bad-soft: var(--red-soft);
+	--live: var(--green);
+
+	/* Shared numeric scale (design-tokens.md). */
+	--r-4: 6px;
+	--r-6: 9px;
+	--r-8: 12px;
+	--r-10: 16px;
+	--r-full: 999px;
+	--r-chip: var(--r-4);
+	--r-control: var(--r-6);
+	--r-card: var(--r-8);
+	--r-panel: var(--r-10);
+	--r-pill: var(--r-full);
+
+	--density-scale: 1;
+	--sp-2: calc(2px * var(--density-scale));
+	--sp-4: calc(4px * var(--density-scale));
+	--sp-6: calc(6px * var(--density-scale));
+	--sp-8: calc(8px * var(--density-scale));
+	--sp-10: calc(10px * var(--density-scale));
+	--sp-12: calc(12px * var(--density-scale));
+	--sp-14: calc(14px * var(--density-scale));
+	--sp-16: calc(16px * var(--density-scale));
+	--sp-20: calc(20px * var(--density-scale));
+	--sp-24: calc(24px * var(--density-scale));
+	--sp-32: calc(32px * var(--density-scale));
+
+	--ui-font-scale: 1;
+	--ui-fs-11: calc(11px * var(--ui-font-scale));
+	--fs-11: var(--ui-fs-11);
+	--ui-fs-12: calc(12px * var(--ui-font-scale));
+	--fs-12: var(--ui-fs-12);
+	--ui-fs-14: calc(14px * var(--ui-font-scale));
+	--fs-14: var(--ui-fs-14);
+	--ui-fs-16: calc(16px * var(--ui-font-scale));
+	--fs-16: var(--ui-fs-16);
+	--ui-fs-18: calc(18px * var(--ui-font-scale));
+	--fs-18: var(--ui-fs-18);
+	--ui-fs-22: calc(22px * var(--ui-font-scale));
+	--fs-22: var(--ui-fs-22);
+
+	--dur-tactile: 80ms;
+	--dur-fast: 120ms;
+	--dur: 180ms;
+	--dur-slow: 250ms;
+	--dur-slower: 320ms;
+	--dur-hero: 480ms;
+	--dur-flash: 900ms;
+	--dur-marquee: 3000ms;
+	--loop-spin: 800ms;
+	--loop-pulse: 1400ms;
+	--loop-drift: 2400ms;
+	--loop-orbit: 3200ms;
+	--loop-ambient: 18000ms;
+	--ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+	--ease-out: cubic-bezier(0.16, 0.84, 0.44, 1);
+	--ease-in: cubic-bezier(0.5, 0, 0.75, 0);
+	--ease-nav: cubic-bezier(0.32, 0.72, 0, 1);
+	--ease-ios: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+	--ease-emphasis: cubic-bezier(0.38, 0, 0.08, 1);
+	--ease-loop: cubic-bezier(0.42, 0, 0.58, 1);
+	--shift-xs: 4px;
+	--shift-sm: 8px;
+	--shift-md: 12px;
+	--shift-lg: 16px;
+	--stagger: 40ms;
+	--tip-delay: 500ms;
+	/* Stats route animation aliases. */
+	--dur-1: var(--dur-fast);
+	--dur-2: var(--dur);
+	--dur-3: var(--dur-slower);
+
+	/* Stats layout tokens. */
 	--font-sans:
 		"Inter var", "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 	--font-mono: ui-monospace, "SF Mono", "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
-
-	--r-chip: 6px;
-	--r-control: 8px;
-	--r-card: 12px;
-	--r-panel: 16px;
-	--r-pill: 999px;
-
 	--topbar-h: 52px;
 	--sidebar-w: 224px;
 	--gutter: 28px;
-
-	--ease: cubic-bezier(0.2, 0, 0, 1);
-	--ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-	--dur-1: 120ms;
-	--dur-2: 200ms;
-	--dur-3: 360ms;
-	--stagger: 40ms;
 }
 
 /* ==========================================================================

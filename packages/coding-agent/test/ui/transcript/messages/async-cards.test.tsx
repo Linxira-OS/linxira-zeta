@@ -112,7 +112,7 @@ screenSuite("irc-message", corpusCase => {
 	setSystemTime(new Date(inputs.nowMs));
 	const t = toggles();
 	return {
-		node: single(<IrcMessageBlock message={inputs.message} expanded={t.expanded} visible={t.visible} />),
+		node: single(<IrcMessageBlock message={inputs.message} expanded={t.expanded} />),
 		apply: t.apply,
 	};
 });

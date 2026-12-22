@@ -30,7 +30,13 @@ import { ensurePersistedRoster, sessionFileBelongsToRoot } from "../registry/per
 import { IrcBus } from "../irc/bus";
 import { executeSend, isIrcEnabled } from "../irc/messaging";
 import { agentMesh } from "../irc/mesh";
-import { formatPeerAddress, type PeerAddress } from "../irc/mesh-protocol";
+import {
+	compareMeshPeers,
+	formatPeerAddress,
+	type MeshPeer,
+	type MeshSubagent,
+	type PeerAddress,
+} from "../irc/mesh-protocol";
 import type { AgentKindModelChange, AgentModelChange, AgentSessionHandle } from "../session/agent-session-handle";
 import { discoverAgents, getAgent } from "../task/discovery";
 import { cfgTaskAgentModelOverrides, cfgTaskCrossInstance, cfgTaskDisabledAgents } from "../task/settings";
@@ -85,6 +91,85 @@ function decodeSegment(segment: string): string {
 	} catch {
 		return segment;
 	}
+}
+
+/** Minimal mesh view consumed by agent:// resolution; injectable for tests. */
+export interface AgentMeshView {
+	readonly project: string | undefined;
+	peers(options?: { allProjects?: boolean }): MeshPeer[];
+	peer(pid: number): MeshPeer | undefined;
+}
+
+function peerFolder(project: string): string {
+	return path.basename(project.replace(/[\\/]+$/, "")) || project;
+}
+
+function cleanPeerTitle(title: string | undefined): string | undefined {
+	const cleaned = title?.replace(/\s+/g, " ").trim();
+	return cleaned || undefined;
+}
+
+function formatPeerLine(peer: MeshPeer, currentProject: string | undefined, allProjects: boolean): string {
+	const title = cleanPeerTitle(peer.title);
+	const parts = [`- agent://${peer.pid}`];
+	if (title) parts.push(`— ${title}`);
+	const details: string[] = [peer.status];
+	if (allProjects || !currentProject || peer.project !== currentProject) {
+		details.push(`project ${peer.project}`);
+	} else {
+		details.push(`folder ${peerFolder(peer.project)}`);
+	}
+	if (peer.sessionId) details.push(`session ${peer.sessionId}`);
+	if (peer.lastActivityAt) {
+		details.push(`active ${formatDuration(Math.max(0, Date.now() - peer.lastActivityAt))} ago`);
+	}
+	if (peer.agents.length > 0) {
+		details.push(`${peer.agents.length} subagent${peer.agents.length === 1 ? "" : "s"}`);
+	}
+	return `${parts.join(" ")} · ${details.join(" · ")}`;
+}
+
+function formatPeerMetadata(peer: MeshPeer, address: PeerAddress, agent?: MeshSubagent): string {
+	const title = cleanPeerTitle(peer.title);
+	const target = title
+		? address.id
+			? `${title}/${address.id}`
+			: title
+		: address.id
+			? `pid ${peer.pid}/${address.id}`
+			: `pid ${peer.pid}`;
+	const lines = [
+		`# ${target}`,
+		"",
+		`- Peer: pid ${peer.pid}${title ? ` ("${title}")` : ""}`,
+		`- Project: ${peer.project} (${peerFolder(peer.project)})`,
+		`- Session: ${peer.sessionId ?? "unknown"}`,
+		`- Status: ${agent?.status ?? peer.status}`,
+	];
+	if (peer.lastActivityAt) {
+		lines.push(`- Last active: ${formatDuration(Math.max(0, Date.now() - peer.lastActivityAt))} ago`);
+	}
+	if (address.id) {
+		lines.push(`- Subagent: ${address.id}${agent ? ` · ${agent.status}` : " · not listed in peer roster"}`);
+	} else if (peer.agents.length > 0) {
+		lines.push(`- Subagents: ${peer.agents.map(sub => `${sub.id} (${sub.status})`).join(", ")}`);
+	}
+	return lines.join("\n");
+}
+
+function peerMetadataNote(peer: MeshPeer): string {
+	const title = cleanPeerTitle(peer.title);
+	return `Peer: ${title ? `${title} (pid ${peer.pid})` : `pid ${peer.pid}`} · ${peer.project}`;
+}
+
+function prefixPeerMetadata(resource: InternalResource, header: string): InternalResource {
+	const content = `${header}\n\n${resource.content}`;
+	return {
+		...resource,
+		content,
+		size: Buffer.byteLength(content, "utf-8"),
+		notes: ["Peer metadata", ...(resource.notes ?? [])],
+	};
 }
 
 /** What a progress view reads: a live session, else a transcript file. */
@@ -294,6 +379,11 @@ export class AgentProtocolHandler implements ProtocolHandler {
 		linkable: true,
 		write: { via: "handler", payload: "verbatim", scope: "coordination", tier: () => "read" },
 	};
+	readonly #mesh: () => AgentMeshView | undefined;
+
+	constructor(mesh: () => AgentMeshView | undefined = agentMesh) {
+		this.#mesh = mesh;
+	}
 
 	promptDoc(host: SchemeHost): string {
 		return prompt
@@ -395,7 +485,7 @@ export class AgentProtocolHandler implements ProtocolHandler {
 			{ registry, senderId, sessionFileHint: session.getSessionFile?.() },
 			{ to, message: content, progress, remote },
 		);
-		const peer = pid && !pid.local ? agentMesh()?.peer(pid.address.pid) : undefined;
+		const peer = pid && !pid.local ? this.#mesh()?.peer(pid.address.pid) : undefined;
 		const toLabel =
 			peer?.title && pid ? (pid.address.id ? `${peer.title}/${pid.address.id}` : peer.title) : undefined;
 		const message = result.details;
@@ -430,19 +520,50 @@ export class AgentProtocolHandler implements ProtocolHandler {
 		});
 	}
 
-	/** Roster of the other zetacode instances in this project. */
+	/** Roster of the other zetacode instances, ordered by recent activity. */
 	#resolvePeers(url: InternalUrl): InternalResource {
-		const peers = agentMesh()?.peers() ?? [];
-		const content =
-			peers.length === 0
-				? "No other zetacode instances in this project.\n"
-				: `${peers.map(peer => `- agent://${peer.pid} (${peer.status})${peer.title ? `: ${peer.title}` : ""}`).join("\n")}\n\nRead agent://<pid>/<id> for a subagent's output; write agent://<pid> to message its main agent.\n`;
+		const allProjects = url.searchParams.has("all");
+		const mesh = this.#mesh();
+		const peers = [...(mesh?.peers({ allProjects }) ?? [])].sort(compareMeshPeers);
+		const currentProject = mesh?.project;
+		const lines = [
+			allProjects
+				? "# Agent peers (all projects)"
+				: `# Agent peers (this project${currentProject ? `: ${currentProject}` : ""})`,
+			"",
+			`This instance: pid ${process.pid}${currentProject ? ` · project ${currentProject}` : ""}.`,
+		];
+		if (peers.length === 0) {
+			lines.push(
+				"",
+				allProjects
+					? "No other zetacode instances are live in any project."
+					: currentProject
+						? `No other zetacode instances are live in ${currentProject}.`
+						: "No other zetacode instances are live in this project.",
+			);
+		} else {
+			lines.push(
+				"",
+				"Ordered by most recent activity; prefer the first matching peer (warm cache reuse).",
+				"",
+				...peers.map(peer => formatPeerLine(peer, currentProject, allProjects)),
+				"",
+				"Read agent://<pid> for a peer's metadata and progress; agent://<pid>/<id> for a subagent; write agent://<pid> to message its main agent.",
+				...(allProjects ? [] : ["List peers from other projects with agent://peers?all."]),
+			);
+		}
+		const content = `${lines.join("\n").trimEnd()}\n`;
 		return {
 			url: url.href,
 			content,
 			contentType: "text/markdown",
 			size: Buffer.byteLength(content, "utf-8"),
-			notes: [`This instance: ${process.pid}`],
+			notes: [
+				`This instance: ${process.pid}`,
+				...(currentProject ? [`Current project: ${currentProject}`] : []),
+				`Peers: ${peers.length}${allProjects ? " (all projects)" : " (this project)"}`,
+			],
 			shape: "document",
 		};
 	}
@@ -450,36 +571,69 @@ export class AgentProtocolHandler implements ProtocolHandler {
 	/** An agent of another zetacode instance, read from that instance's session files. */
 	async #resolvePeer(url: InternalUrl, target: PidTarget): Promise<InternalResource> {
 		const { pid, id } = target.address;
-		const peer = agentMesh()?.peer(pid);
-		if (!peer) throw new Error(`No zetacode instance with pid ${pid} in this project. List them with agent://peers`);
+		const peer = this.#mesh()?.peer(pid);
+		if (!peer) {
+			throw new Error(
+				`No live zetacode instance with pid ${pid}. List live peers with agent://peers (or agent://peers?all across projects).`,
+			);
+		}
+		const agent = id ? peer.agents.find(candidate => candidate.id === id) : undefined;
+		const header = formatPeerMetadata(peer, target.address, agent);
+		const metadataNote = peerMetadataNote(peer);
+		const withMetadata = (resource: InternalResource): InternalResource =>
+			target.segments.length > 0
+				? { ...resource, notes: [metadataNote, ...(resource.notes ?? [])] }
+				: prefixPeerMetadata(resource, header);
 		const sessionFile = peer.sessionFile;
-		if (!sessionFile) throw new Error(`Instance ${pid} has no session file; its agents cannot be read.`);
+		if (!sessionFile) {
+			if (target.segments.length > 0) throw new Error("No session - agent outputs unavailable");
+			const content = `${header}\n\n${
+				id
+					? `Subagent ${id} has no session transcript available yet${agent ? ` (status: ${agent.status})` : ""}.`
+					: `No session file is available for this peer yet (status: ${peer.status}).`
+			}\n`;
+			return {
+				url: url.href,
+				content,
+				contentType: "text/markdown",
+				size: Buffer.byteLength(content, "utf-8"),
+				notes: [metadataNote, id ? `No transcript for ${id}` : "No session file"],
+				shape: "document",
+			};
+		}
 		if (!id) {
 			if (target.segments.length > 0) throw new Error(`agent://${pid} is a main agent; it has no JSON output.`);
-			return this.#resolveProgress(url, { id: String(pid), status: peer.status, session: null, sessionFile }, false);
+			return withMetadata(
+				await this.#resolveProgress(
+					url,
+					{ id: String(pid), status: peer.status, session: null, sessionFile },
+					false,
+				),
+			);
 		}
 		const dir = sessionFile.slice(0, -".jsonl".length);
-		const agent = peer.agents.find(agent => agent.id === id);
 		const transcript =
 			agent && sessionFileBelongsToRoot(agent.sessionFile, sessionFile)
 				? agent.sessionFile
 				: path.join(dir, `${id}.jsonl`);
-		return this.#resolveOutput(url, {
-			outputId: id,
-			segments: target.segments,
-			dirs: [dir],
-			remoteStatus: agent?.status,
-			remoteProgress: async () => {
-				const exists = await Bun.file(transcript).exists();
-				if (!exists && !agent) return undefined;
-				return {
-					id: formatPeerAddress(target.address),
-					status: agent?.status ?? "not registered",
-					session: null,
-					sessionFile: exists ? transcript : null,
-				};
-			},
-		});
+		return withMetadata(
+			await this.#resolveOutput(url, {
+				outputId: id,
+				segments: target.segments,
+				dirs: [dir],
+				remoteStatus: agent?.status,
+				remoteProgress: async () => {
+					const exists = await Bun.file(transcript).exists();
+					if (!exists && !agent) return undefined;
+					return {
+						id: formatPeerAddress(target.address),
+						status: agent?.status ?? "not registered",
+						session: null,
+						sessionFile: exists ? transcript : null,
+					};
+				},
+			}),
+		);
 	}
 
 	async #resolveOutput(url: InternalUrl, target: OutputTarget): Promise<InternalResource> {

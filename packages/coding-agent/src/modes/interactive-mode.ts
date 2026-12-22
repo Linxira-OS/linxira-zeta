@@ -357,12 +357,17 @@ import {
 	cfgTuiAutoGraph,
 	cfgTuiMouse,
 	cfgTuiColorfulMarkdown,
+	cfgTuiCopyOnSelect,
+	cfgTuiExitTranscript,
+	cfgTuiFullscreenMouse,
 	cfgTuiRenderMermaid,
 	cfgTuiRenderEmbeds,
 	cfgTuiRenderSvg,
 	cfgTuiResizeScrollback,
 	cfgTuiScreen,
+	cfgTuiScrollbar,
 	cfgTuiSidebar,
+	cfgTuiWheelLines,
 	cfgTuiTextSizing,
 	cfgTuiTight,
 	cfgTuiTitleSpinner,
@@ -465,7 +470,6 @@ import {
 import { AnsiText } from "../ui/transcript/ansi-text";
 import type { ExecRun } from "../ui/transcript/exec-run";
 import { applyFileLinkSetting } from "../utils/file-links";
-import { openPath } from "../utils/open";
 import { AppFrame } from "./interactive/frame";
 import { SidebarComponent } from "./components/sidebar";
 import { SidebarGitSource } from "./components/sidebar-git";
@@ -494,6 +498,11 @@ const cfgLiveUiSettings = combine({
 	"tui.maxInlineImages": cfgTuiMaxInlineImages,
 	"tui.resizeScrollback": cfgTuiResizeScrollback,
 	"tui.screen": cfgTuiScreen,
+	"tui.scrollbar": cfgTuiScrollbar,
+	"tui.fullscreenMouse": cfgTuiFullscreenMouse,
+	"tui.copyOnSelect": cfgTuiCopyOnSelect,
+	"tui.wheelLines": cfgTuiWheelLines,
+	"tui.exitTranscript": cfgTuiExitTranscript,
 	"tui.imeSafeCursor": cfgTuiImeSafeCursor,
 	"tui.sidebar": cfgTuiSidebar,
 	autocompleteMaxVisible: cfgAutocompleteMaxVisible,
@@ -2114,13 +2123,14 @@ export class InteractiveMode implements InteractiveModeContext {
 		const showUsage = () => void this.handleUsageCommand();
 		this.#frame.setStatusLine(this.statusLine, {
 			actions: {
-				"status.model": () => this.showModelSelector({ temporaryOnly: true }),
+				// Native TSP keeps its quick model picker; the plain terminal opens the full model page.
+				"status.model": () => this.showModelSelector(this.shell.native() ? { temporaryOnly: true } : undefined),
 				"status.context": () => this.handleContextCommand(),
 				"status.git": () => this.showGitUi(),
 				"status.cost": showUsage,
 				"status.usage": showUsage,
 				"status.cache": () => void this.handleSessionCommand(),
-				"status.path": () => openPath(this.sessionManager.getCwd()),
+				"status.path": () => void this.showWorkdirMenu(),
 				"status.tree": () => this.showTreeSelector(),
 				"thinking.cycle": () => this.#inputController.cycleThinkingFromComposer(),
 				"thinking.set": value => this.#inputController.setThinkingFromComposer(value),
@@ -2179,12 +2189,17 @@ export class InteractiveMode implements InteractiveModeContext {
 		};
 	}
 
-	/** `tui.maxFps`, `tui.hyperlinks` and `tui.textSizing` into the running renderer. */
+	/** `tui.maxFps`, `tui.hyperlinks`, fullscreen interaction and `tui.textSizing` into the running renderer. */
 	#syncFrameSettings(): void {
 		this.#frame.frameInterval.set(1000 / cfgTuiMaxFps.get(this.settings));
 		const hyperlinks = cfgTuiHyperlinks.get(this.settings);
 		this.#frame.hyperlinks.set(hyperlinks === "off" ? false : hyperlinks === "always" ? true : undefined);
 		this.#frame.textSizing.set(cfgTuiTextSizing.get(this.settings));
+		this.#frame.scrollbar.set(cfgTuiScrollbar.get(this.settings));
+		this.#frame.fullscreenMouse.set(cfgTuiFullscreenMouse.get(this.settings));
+		this.#frame.copyOnSelect.set(cfgTuiCopyOnSelect.get(this.settings));
+		this.#frame.wheelLines.set(cfgTuiWheelLines.get(this.settings));
+		this.#frame.exitTranscript.set(cfgTuiExitTranscript.get(this.settings));
 		const motion = cfgMotionResolved.get(this.settings);
 		this.#frame.spinnerInterval.set(motion.spinnerInterval);
 		this.#frame.reduceMotion.set(motion.spinnerInterval === 0);
@@ -2448,9 +2463,10 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	async init(options: InteractiveModeInitOptions = {}): Promise<void> {
 		if (this.isInitialized) return;
-		// Connected/attach launches default to app-owned transcript scrolling unless
-		// the user explicitly configured `tui.screen`; standalone stays inline.
+		// Every launch defaults to app-owned transcript scrolling with a pinned
+		// composer and right-edge scrollbar unless `tui.screen: inline` was chosen.
 		this.#frame.screen.set(options.screen ?? cfgTuiScreen.get(this.settings));
+		this.#syncFrameSettings();
 		// The card waits for its intro; without one it is final now (a resumed transcript retires under it).
 		if (options.suppressWelcomeIntro) this.#frame.welcome.skipIntro();
 		this.#idleMaintenanceActivity.scheduledTurn = target =>
@@ -4006,6 +4022,11 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.composer.setCaret(cfgShowHardwareCursor.get(this.settings) ? "terminal" : "drawn");
 		if (any("tui.resizeScrollback")) this.#frame.setResizeScrollback(cfgTuiResizeScrollback.get(this.settings));
 		if (any("tui.screen")) this.#frame.screen.set(next["tui.screen"]);
+		if (any("tui.scrollbar")) this.#frame.scrollbar.set(next["tui.scrollbar"]);
+		if (any("tui.fullscreenMouse")) this.#frame.fullscreenMouse.set(next["tui.fullscreenMouse"]);
+		if (any("tui.copyOnSelect")) this.#frame.copyOnSelect.set(next["tui.copyOnSelect"]);
+		if (any("tui.wheelLines")) this.#frame.wheelLines.set(next["tui.wheelLines"]);
+		if (any("tui.exitTranscript")) this.#frame.exitTranscript.set(next["tui.exitTranscript"]);
 		if (any("tui.maxInlineImages"))
 			this.shell.host?.driver.images.setBudget(cfgTuiMaxInlineImages.get(this.settings));
 		if (any("autocompleteMaxVisible"))

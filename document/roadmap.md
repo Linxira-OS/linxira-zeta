@@ -85,10 +85,29 @@ accent styling. The next native polish batch added custom ink/slate +
 periwinkle-blue light/dark themes, directory preview with the native file
 tree and parent navigation, browser tab drag reorder/context menus,
 settings filtering, Cmd+1..9 tab shortcuts, TSP theme synchronization, and
-TSP web nodes opening native browser blocks. Remaining parity work is IME
-and live TSP interaction/reconnect checks, Linux visible-window/WebKitGTK
-acceptance, tab tear-out, full panel/shortcut coverage, browser CDP fallback
-hardening, and P6 packaging. MyGo
+TSP web nodes opening native browser blocks. The 2026-12-21 MyGo foundation batch added a short English/Simplified Chinese
+user guide embedded in the native host and packaged under `docs/`, native
+Help → User Guide (`F1`) and About dialogs, a native en/zh-CN catalog synced
+with `app:language`, a Settings menu/shortcut and typed sectioned controls,
+native `sysinfo`/`processviewer`/`tips`/`help` views, sidebar/New Block actions
+for terminal/browser/preview/settings/help. The runtime batch added TSP hello
+feature negotiation and Windows ConPTY reply framing, visibility/reduced-motion
+propagation, terminal scrollback/inline-image settings, transient `/wave/file`
+retry and exit status, native TSP image viewer/close/detach/key forwarding
+(without advertising unimplemented annotator/styles/font/scroll). Browser CDP
+delayed-target and target-claim hardening, packaged payload/prerequisite checks,
+and the REQ-245 MyGo upstream-pin preflight also landed. The follow-up slice
+added detached `view:"tsp"` page blocks with Attach/Release lifecycle and
+stateful per-host/page renderers, TSP IME composition/echo-suppression with the
+pinned MyGo composition API gaps documented, terminal keybindings/connection
+picker/durable+job status, global refocus/split chord, standalone-CLI shim
+rejection, pinned `libghostty-vt` bundling (no runtime download), Linux zip
+executable bits, and Terminal CI packaging/pin checks. Local acceptance now
+includes Windows packaged zip first-launch/reopen + bundled CLI/VT proof and
+Linux WSL native/packaged smoke; remaining parity work is live windowed IME /
+remote SSH-WSL-durable PTY checks, MyGo beta.13 selection/copy/trim API gaps,
+Linux visible WebKitGTK and full NSIS installer build, ACP/launcher/preview-
+editor/file-tree-mutation panels, and broader shortcut coverage. MyGo
 upstream gaps are tracked in
 [`mygo-upstream-gaps.md`](mygo-upstream-gaps.md).
 
@@ -955,6 +974,12 @@ each is an adapter over the same minimal channel interface; add on demand,
 reference `temp/openclaw-ref` (checked out for this survey) for wire
 protocols and auth flows.
 
+Slack is scheduled into the 1.6.0 batch with two distinct bindings: the
+traditional Socket Mode + Web API channel adapter (`slack` platform) and an
+agent-assisted Slack hosted-MCP configuration (`https://mcp.slack.com/mcp`,
+OAuth user token; tool surface, not an inbound listener). Public contract is
+recorded in ADR-0182 / REQ-265; the remaining platforms stay post-first-wave.
+
 ### P1 — Agent relay: handoff into a new conversation (2026-12-09)
 
 `/relay [focus]` 已作为 bundled 自定义命令落地（`src/extensibility/custom-commands/bundled/relay`）：
@@ -1735,6 +1760,16 @@ be folded into this patch (`document/upstream-manual-implementations.md`).
   Linux/Windows packaged Zeta Terminal host matrix and open SDK/wire evidence
   in [TSP acceptance](./tsp-acceptance.md). Team/cross-agent collaboration and
   the full prettier TSP upgrade are deferred to 2.0, which comes later.
+- **1.6.0 batch note (2026-12-22):** owner scheduled the Terminal 1.6.0 UI/packaging batch (ADR-0186 / REQ-269): remove the permanent left sidebar in favor of a Wave-style right widget rail and compact custom chrome; split System Info and Resource Manager with calendar/clock, history, Ctrl-hold pause and permission-aware process termination; make the Files tree follow the current tab's first terminal cwd across Nu/Bash/Zsh/Fish/Pwsh and Zeta Code cwd changes; ship Windows/Linux full-family bundles (zetacode + zetaide) plus pure Terminal-only packages for Arch/system-package consumers with platform-filtered dist binaries. Publication still follows owner tag and clean-history gates.
+- **1.6.0 batch note (2026-12-21):** adds the bilingual MyGo guide/Help/About
+  and native shell/runtime/packaging completion, Slack dual-entry bindings
+  (ADR-0182) plus browser OAuth login (REQ-265/266), complete Team mode
+  lifecycle/controls/model-thinking/teacher support (ADR-0184 / REQ-268), and
+  completed ADR-0180/ADR-0183 surface unification (single-Serve ownership,
+  same-origin Stats `/stats/`, `/settings`, backend-owned tabs operations,
+  event/invalidation reverse control, shared tokens/theme with default
+  `system`, REQ-259/267). Cross-agent collaboration features beyond Team mode
+  and the full stronger TSP upgrade remain 2.0 candidates per ADR-0162.
 - **2.0:** starts after 1.6.0 acceptance and further Zeta-feature hardening;
   ships Team enhancements and the complete stronger, better-looking TSP. No 2.0
   work runs on the archived predecessor history.

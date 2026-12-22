@@ -190,6 +190,15 @@ switches/closes tabs, and drag reorders them. Tabs are scoped to the block and
 restored from local storage after a restart; the block's `url` meta still tracks
 the active tab for compatibility with older clients.
 
+The packaged native host carries the short bilingual Zeta Terminal guide
+([English](../terminal/mygo-trial/guide/user-guide.md) /
+[简体中文](../terminal/mygo-trial/guide/user-guide.zh-CN.md)) under
+`docs/`. Open **Help → User Guide** (`F1`) for the embedded Markdown dialog
+with an English / 简体中文 switch. The guide covers supported platforms,
+first launch, workspaces, terminals, the coding agent, browser/preview panels,
+settings, shortcuts, and troubleshooting; Zeta-specific issues belong in the
+Zeta issue tracker, not the upstream Wave Terminal project.
+
 
 ## Built-in MCP presets and on-demand MCP tools
 
@@ -304,7 +313,13 @@ approval, and nothing is forwarded across rooms automatically.
 The ownerless `<team>/.zeta/team.json` container (schema v2: projects, modules, role catalog, policy; v1 readable but upgrade required before spawn) and the
 `repos/<repo>` / `worktrees/<repo>/<worker>/<home|task>` layout remain for
 launch safety and `/git`: a base repository is never an agent cwd, and one live
-session owns a worker/task worktree. The TSP IM tab consumes the IM backend
+session owns a worker/task worktree. Users can create first-level workers from
+TUI (`/team spawn`) and HTML Team Home (`team.worker.spawn`), configure each
+worker's model/thinking (`vibe_configure`/`team.worker.configure`), and install
+the resident read-only `teacher` role/persona template (`/team teacher`) for
+knowledge queries through the Team room; persistent workers and their
+model/thinking/persona facts refresh automatically in TUI/HTML
+(ADR-0184). The TSP IM tab consumes the IM backend
 selector candidates and the canonical gateway transcript; it keeps no second
 transcript or local numbering. See [vibe-mode.md](./vibe-mode.md) and
 [team-hub.md](./team-hub.md). Board rows, channel bindings, and Vibe
@@ -329,11 +344,11 @@ See [plugins.md](./plugins.md) and [marketplace.md](./marketplace.md).
 
 The native `/usage` overlay shows provider quota cards and a local daily-activity
 calendar and headline figures, read from the local stats database. The scoped
-Pages home card fetches `GET /api/usage/daily` from the `zetacode serve` web
-gateway (see [Web UI API](./web-ui/api.md#get-apiusagedaily)) for the same
-400-day per-day, per-model, and today-hourly series. These are distinct from
-the `zetacode stats` dashboard at `127.0.0.1:43147`; see
-[stats.md](./stats.md).
+Pages Team Home **Usage** panel reads `usage.get` from the pages host for daily
+totals, model breakdown and today-hourly activity, refreshes on Serve host
+invalidations/visibility changes, and opens the stats dashboard via
+`stats.dashboard`/`usage.openDashboard`. These remain distinct from the
+`zetacode stats` dashboard at `127.0.0.1:43147`; see [stats.md](./stats.md).
 
 ## zetaide
 

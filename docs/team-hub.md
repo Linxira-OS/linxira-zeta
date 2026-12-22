@@ -62,6 +62,47 @@ workers only receive their own scoped layers; the Team root has no `AGENTS.md`.
 Applied layer ids/revisions are recorded with content-addressed snapshots for
 replay, and older sessions without layer metadata remain readable.
 
+## Creating workers, model/thinking controls, and teacher (ADR-0184)
+
+Users and the main agent share one first-level worker spawn service:
+
+- **TUI:** `/team spawn <role> [--lifecycle resident|ephemeral] [--persona id]
+  [--model selector] [--thinking level] [--name name] [--prompt text]` creates a
+  direct first-level worker under the active Team main (Team mode must be on).
+  It reuses role catalog, project/module scope, write lease, persona binding and
+  resident-cap validation. `/team teacher [--model selector] [--thinking level]`
+  installs the bundled `teacher` role/persona template; `/team spawn teacher`
+  starts it. The local owner Team Hub exposes the same controls inline: `n`
+  spawns a worker, `t` prefills the read-only teacher template, and `c`
+  configures the selected direct worker's model/thinking (attached mirrors stay
+  read-only because the attach protocol carries no worker-control commands).
+- **HTML:** Team Home has **New worker** and **Create teacher** controls backed
+  by pages operation `team.worker.spawn`; selected direct workers expose model
+  and thinking controls backed by `team.worker.configure`. Both validate the
+  same owner/workspace/session scope as TUI/main spawns.
+- **Model/thinking configuration:** role and persona records accept optional
+  `model`/`thinking` fields; `vibe_spawn` accepts optional lead-only
+  model/thinking overrides. Precedence is explicit spawn override > previous
+  generation on `newGeneration` > persona > role > effective `modelAgents`
+  target > bundled CLI default. Thinking is applied to the child task options,
+  persisted in spawn lifecycle records and preserved across rehydrate/resume.
+  The lead-only `vibe_configure` tool (and pages `team.worker.configure`) can
+  switch model and/or thinking on an existing direct worker; the change applies
+  to the live child session when possible and persists for rehydrate/next turn.
+- **Roster freshness and badges:** `team.graph.get` versions include room
+  membership and Vibe worker facts (state, model, thinking, persona, activity,
+  summary, queue/current tool), so `sinceVersion` invalidates on the first spawn
+  and on worker changes. TUI/HTML show model, thinking, persona, lifecycle and
+  a teacher badge; newly created persistent agents appear in contacts, room
+  members/group chat and the Team graph without waiting for unrelated activity.
+- **Teacher:** a bundled `teacher` template is a resident, read-only
+  (`write: false`) first-level peer with a knowledge-specialist prompt and
+  configurable strong model/thinking. Main queries it with `vibe_send`;
+  first-level siblings query it through the Team room (`@teacher`). A reply
+  without explicit targets/mentions routes back to the triggering asker, and
+  main-originated questions route to main. It has no hidden management
+  hierarchy or spawn authority.
+
 ## TUI invocation and smoke
 
 Start `zetacode` in a normal project, enter `/team`, then `/team hub`. The Hub

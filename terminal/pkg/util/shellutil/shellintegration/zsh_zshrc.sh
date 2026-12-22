@@ -69,9 +69,25 @@ _waveterm_si_compmode() {
   echo "standard"
 }
 
+# Emit an absolute path for OSC 7: MSYS/Git Bash reports /c/... while the
+# terminal and file tree expect a Windows drive path (C:/...).
+_waveterm_si_osc7_path() {
+  local pwd_path="$PWD"
+  if (( $+commands[cygpath] )); then
+    local win_path
+    if win_path=$(cygpath -m "$PWD" 2>/dev/null) && [[ -n "$win_path" ]]; then
+      pwd_path="$win_path"
+    fi
+  fi
+  case "$pwd_path" in
+    [A-Za-z]:*) printf '/%s' "$pwd_path" ;;
+    *) printf '%s' "$pwd_path" ;;
+  esac
+}
+
 _waveterm_si_osc7() {
   _waveterm_si_blocked && return
-  local encoded_pwd=$(_waveterm_si_urlencode "$PWD")
+  local encoded_pwd=$(_waveterm_si_urlencode "$(_waveterm_si_osc7_path)")
   printf '\033]7;file://localhost%s\007' "$encoded_pwd"  # OSC 7 - current directory
 }
 

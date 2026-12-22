@@ -843,7 +843,7 @@ async function runInteractiveMode(
 	backendTarget?: ResolvedBackendTarget,
 	/** `zetacode` runtime pages may auto-start a host; standalone `zeta` never does (ADR-0139). */
 	runtimeHostStartAllowed = false,
-	/** Resolved `tui.screen` for this launch (connected default fullscreen, standalone inline). */
+	/** Resolved `tui.screen` for this launch (fullscreen by default; inline opt-in). */
 	startupScreen?: StartupScreenMode,
 ): Promise<void> {
 	// Captured before setup: the setup wizard may replace the model the fallback warning describes.
@@ -3267,7 +3267,9 @@ export async function runRootCommand(
 				startBackgroundModelDiscovery,
 				hydrateDeferredModelCaches,
 			} = createdSession;
-			if (isInteractive) session.addDisposer(bindAgentMesh(sessionOptions.cwd ?? getProjectDir(), settingsInstance));
+			if (isInteractive) {
+				session.addDisposer(bindAgentMesh(sessionOptions.cwd ?? getProjectDir(), settingsInstance, session));
+			}
 			if (!isInteractive) session.validateRetryFallbackChains();
 
 			const sessionToolNames = session.getAllToolNames();

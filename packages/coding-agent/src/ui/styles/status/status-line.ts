@@ -12,7 +12,7 @@
  * - `zeta.status.hook` (`text`): one extension status.
  */
 import type { UiNode } from "@linxiraos/pi-tui";
-import { type Block, defineRolePainter, EMPTY_BLOCK, type PaintContext } from "@linxiraos/pi-tui/term/paint";
+import { type Block, defineRolePainter, EMPTY_BLOCK, type Hit, type PaintContext } from "@linxiraos/pi-tui/term/paint";
 import { stack } from "@linxiraos/pi-tui/term/painters/layout";
 import { spinnerIndex } from "@linxiraos/pi-tui/term/painters/spinner";
 import { statusRow } from "@linxiraos/pi-tui/term/painters/status";
@@ -182,11 +182,13 @@ function separator(theme: Theme): string {
 }
 
 function paintSegLook(node: UiNode, cx: PaintContext): Block {
-	const props = node.props() as { term?: SegLook };
+	const props = node.props() as { term?: SegLook; actions?: { click?: string } };
 	const look = props.term;
 	if (!look) return EMPTY_BLOCK;
 	const row = new LookPainter(cx, look.title).row(look, cx.width);
-	return row ? { rows: [row] } : EMPTY_BLOCK;
+	if (!row) return EMPTY_BLOCK;
+	const clickable = props.actions?.click !== undefined;
+	return { rows: [clickable && cx.hovered(node) ? cx.theme.bgFill("selectedBg", row) : row] };
 }
 
 function paintBar(node: UiNode, cx: PaintContext): Block {

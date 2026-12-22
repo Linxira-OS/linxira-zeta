@@ -8,7 +8,9 @@
  * models, so the typed-model browser filters and pages instead of mounting
  * every row. No second state and no config writer live here.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { PagesClient } from "@linxiraos/pages-contract";
+import { useHostInvalidation } from "./hostEvents";
 import { pickLocale } from "./i18n";
 import {
 	filterKindModels,
@@ -1041,27 +1043,48 @@ function DetailsView({
 	);
 }
 
-export function ModelsPage({ fetcher }: { fetcher?: ModelsControlFetcher }) {
+export function ModelsPage({ fetcher, client }: { fetcher?: ModelsControlFetcher; client?: PagesClient }) {
 	const [snapshot, setSnapshot] = useState<ModelsControlSnapshot | null>(null);
 	const [mode, setMode] = useState<"graph" | "details">("graph");
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState("");
+	const inFlight = useRef<Promise<void> | undefined>(undefined);
 
-	const load = useCallback(async () => {
-		setLoading(true);
-		setError("");
-		try {
-			setSnapshot(await fetchModelsControl(fetcher));
-		} catch (cause) {
-			setError(cause instanceof Error ? cause.message : String(cause));
-		} finally {
-			setLoading(false);
-		}
-	}, [fetcher]);
+	const load = useCallback(
+		async (options: { quiet?: boolean; fresh?: boolean } = {}) => {
+			const { quiet = false, fresh = false } = options;
+			if (inFlight.current !== undefined) {
+				if (!fresh) return inFlight.current;
+				await inFlight.current;
+			}
+			const task = (async () => {
+				if (!quiet) setLoading(true);
+				setError("");
+				try {
+					setSnapshot(await fetchModelsControl(fetcher));
+				} catch (cause) {
+					setError(cause instanceof Error ? cause.message : String(cause));
+				} finally {
+					setLoading(false);
+				}
+			})();
+			inFlight.current = task;
+			try {
+				await task;
+			} finally {
+				if (inFlight.current === task) inFlight.current = undefined;
+			}
+		},
+		[fetcher],
+	);
 
 	useEffect(() => {
 		void load();
 	}, [load]);
+
+	useHostInvalidation(client, () => {
+		void load({ quiet: true });
+	});
 
 	const graph = useMemo(() => (snapshot === null ? null : buildAgentControlGraph(snapshot)), [snapshot]);
 

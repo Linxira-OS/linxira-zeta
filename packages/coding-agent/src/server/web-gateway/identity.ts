@@ -11,7 +11,7 @@
  */
 
 import { VERSION } from "@linxiraos/pi-utils";
-import { resolvePagesDir } from "../pages-web-app";
+import { resolvePagesDir, pagesSurfacePath, type PagesSurfaceId } from "../pages-web-app";
 
 /** Value of `app` — a non-Zeta server on the port must not be mistaken for ours. */
 export const SERVE_IDENTITY_APP = "zeta";
@@ -40,7 +40,16 @@ export interface ServeIdentity {
 	statsUrl?: string;
 	gatewayUrl?: string | null;
 	/** ADR-0101 external page entries on this server. */
-	pages?: { home?: string; team: string; rooms: string; im: string; board: string; plugins: string };
+	pages?: {
+		home?: string;
+		team: string;
+		rooms: string;
+		im: string;
+		models: string;
+		board: string;
+		plugins: string;
+		settings: string;
+	};
 }
 
 let instanceUrls: ServeInstanceUrls | null = null;
@@ -65,6 +74,7 @@ export function serveIdentity(): ServeIdentity {
 	// identity that promises pages the host cannot answer sends clients to a
 	// placeholder instead of letting them know the surface is absent.
 	const pagesAvailable = pageBase !== undefined && resolvePagesDir() !== null;
+	const page = (id: PagesSurfaceId): string => `${pageBase}${pagesSurfacePath(id)}`;
 	return {
 		app: SERVE_IDENTITY_APP,
 		version: VERSION,
@@ -76,12 +86,14 @@ export function serveIdentity(): ServeIdentity {
 		...(pagesAvailable
 			? {
 					pages: {
-						home: `${pageBase}/pages/home/`,
-						team: `${pageBase}/pages/team/`,
-						rooms: `${pageBase}/pages/rooms/`,
-						im: `${pageBase}/pages/im/`,
-						board: `${pageBase}/pages/board/`,
-						plugins: `${pageBase}/pages/plugins/`,
+						home: page("home"),
+						team: page("team"),
+						rooms: page("rooms"),
+						im: page("im"),
+						models: page("models"),
+						board: page("board"),
+						plugins: page("plugins"),
+						settings: page("settings"),
 					},
 				}
 			: {}),

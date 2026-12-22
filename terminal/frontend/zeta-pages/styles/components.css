@@ -72,7 +72,7 @@
    routine confirm. */
 .btn.danger.solid {
   background: var(--red);
-  color: #fff;
+  color: var(--text-on-accent);
   border-color: var(--red);
 }
 .btn.danger.solid:hover { background: var(--red); filter: brightness(0.92); }
@@ -375,7 +375,7 @@
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.35), transparent);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text-on-accent) 35%, transparent), transparent);
   animation: omp-sweep var(--loop-pulse) var(--ease-loop) infinite;
 }
 
@@ -386,7 +386,7 @@
   /* 0.4 was too weak to isolate a white modal from a light-mode workbench —
      the dense UI behind it stayed legible and competed for attention. 0.5 is
      in the 40-60% range that reliably reads as "the layer below is inert". */
-  background: rgba(15, 15, 25, 0.5);
+  background: var(--overlay);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -398,7 +398,6 @@
   overflow-y: auto;
   padding-bottom: var(--sp-24);
 }
-:root[data-theme="dark"] .modal-backdrop { background: rgba(0, 0, 0, 0.6); }
 /* Leaving: the host keeps the dialog mounted for MOTION_MS.fast (see
    useOverlayPresence) while both layers go. */
 .modal-backdrop.is-leaving {

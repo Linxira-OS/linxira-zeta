@@ -19,7 +19,7 @@ import {
 	readChannelLock,
 } from "./instance-lock";
 
-export const CHANNEL_PLATFORMS: readonly ChannelPlatform[] = ["wechat", "feishu", "telegram", "discord", "qq"];
+export const CHANNEL_PLATFORMS: readonly ChannelPlatform[] = ["wechat", "feishu", "telegram", "discord", "qq", "slack"];
 
 export function isChannelInstanceId(value: string): boolean {
 	return INSTANCE_ID_RE.test(value);
@@ -118,6 +118,8 @@ function configuredFor(instance: ChannelInstanceConfig): boolean {
 			return cred(instance, "mode") === "reverse"
 				? Boolean(cred(instance, "token"))
 				: Boolean(cred(instance, "endpoint"));
+		case "slack":
+			return Boolean(cred(instance, "botToken") && cred(instance, "appToken"));
 	}
 }
 

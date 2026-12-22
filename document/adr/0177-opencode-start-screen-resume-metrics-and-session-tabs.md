@@ -59,9 +59,11 @@ background run.
    available, and closing a tab removes only the view/registry entry without
    stopping the conversation or backend session. The foreground client switches
    tabs through the existing reattach path; the previous backend session keeps
-   running. Connected-mode launches default to `tui.screen=fullscreen` when the
-   setting was not explicitly configured so transcript scrolling stays inside
-   the TUI with the composer pinned at the bottom; standalone keeps `inline`.
+   running. (Revised 2026-12-22 by owner request: both connected-mode and
+   standalone launches default to `tui.screen=fullscreen` when the setting was
+   not explicitly configured, so transcript scrolling stays inside the TUI with
+   the composer pinned at the bottom; `inline` remains available as an explicit
+   opt-out.)
 6. **No Rust TUI / OpenTUI import.** OpenCode's Rust surface comes from its
    desktop/Rust-CLI/AI ports while its shipped TUI is TS + OpenTUI (Zig native
    core with Rust bindings). Zeta keeps its TypeScript/TSP TUI and existing
@@ -78,8 +80,9 @@ background run.
 - Resume usage reads the stats database lazily; the exact project-to-folder
   mapping (including worktrees/subagents/continuations) and unpriced/unknown
   cost handling are part of the UI contract.
-- Connected mode's fullscreen default changes terminal scrollback behavior only
-  for attach launches unless the user explicitly sets `tui.screen`.
+- The fullscreen default changes terminal scrollback behavior for both
+  standalone and attach launches unless the user explicitly sets
+  `tui.screen: inline`.
 
 ## Alternatives
 

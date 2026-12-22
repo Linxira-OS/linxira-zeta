@@ -17,6 +17,14 @@ import {
 } from "../../backend/attach-team-hub";
 import { createActiveTeamHubSource } from "../../vibe/team-hub-data";
 import { resolveSessionOwnerScope } from "../../vibe/runtime";
+import type { AgentSession } from "../../session/agent-session";
+import {
+	agentSessionToolSession,
+	configureWorkerSession,
+	parseTeamConfigureArgs,
+	parseTeamSpawnArgs,
+	spawnTeamWorkerFromAgentSession,
+} from "../../team/worker-service";
 import type { OverlayHandle } from "../../ui/shell";
 import {
 	ActiveTeamWorkspacePanel,
@@ -74,6 +82,70 @@ export interface ActiveTeamWorkspaceSession {
 }
 
 const openByShell = new WeakMap<object, ActiveTeamWorkspacePresentation>();
+
+function workerTokenize(command: string): string[] {
+	return command.trim().split(/\s+/u).filter(Boolean);
+}
+
+/**
+ * Worker controls for a local Team owner session. The Team Hub prompt passes
+ * the raw command line; parsing and dispatch stay in the shared worker
+ * service so `/team spawn`, `vibe_spawn`, Pages and the Hub share validation.
+ */
+export function createAgentSessionWorkerControls(session: AgentSession): {
+	readonly spawnWorker: NonNullable<ActiveTeamHubSource["spawnWorker"]>;
+	readonly configureWorker: NonNullable<ActiveTeamHubSource["configureWorker"]>;
+} {
+	const assertTeamMode = (): void => {
+		if (session.getTeamModeState?.()?.enabled !== true) {
+			throw new Error("Enter Team mode first (/team on), then use Team Hub worker controls.");
+		}
+	};
+	return {
+		spawnWorker: async command => {
+			assertTeamMode();
+			const parsed = parseTeamSpawnArgs(workerTokenize(command));
+			const worker = await spawnTeamWorkerFromAgentSession(session, parsed, { ensureTeacherTemplate: true });
+			return {
+				id: worker.id,
+				role: worker.role,
+				cli: worker.cli,
+				...(worker.lifecycle === undefined ? {} : { lifecycle: worker.lifecycle }),
+				...(worker.personaId === undefined ? {} : { personaId: worker.personaId }),
+				...(worker.model === undefined ? {} : { model: worker.model }),
+				...(worker.thinking === undefined ? {} : { thinking: worker.thinking }),
+			};
+		},
+		configureWorker: async (workerId, command) => {
+			assertTeamMode();
+			const parsed = parseTeamConfigureArgs(workerTokenize(command));
+			const outcome = await configureWorkerSession(agentSessionToolSession(session), {
+				session: workerId,
+				...(parsed.model === undefined ? {} : { model: parsed.model }),
+				...(parsed.thinking === undefined ? {} : { thinking: parsed.thinking }),
+			});
+			return {
+				id: outcome.id,
+				...(outcome.model === undefined ? {} : { model: outcome.model }),
+				...(outcome.thinking === undefined ? {} : { thinking: outcome.thinking }),
+				liveUpdated: outcome.liveUpdated,
+			};
+		},
+	};
+}
+
+function agentSessionForWorkerControls(session: ActiveTeamWorkspaceSession): AgentSession | undefined {
+	const candidate = session as Partial<AgentSession>;
+	return typeof candidate.getAgentId === "function" &&
+		typeof candidate.getTeamModeState === "function" &&
+		typeof candidate.getSessionAgents === "function" &&
+		candidate.sessionManager !== undefined &&
+		typeof candidate.sessionManager.getSessionId === "function" &&
+		candidate.settings !== undefined &&
+		candidate.modelRegistry !== undefined
+		? (candidate as AgentSession)
+		: undefined;
+}
 
 /** Real `/git` flow, loaded on demand so the workspace tree stays light. */
 function openGitInShell(shell: ActiveTeamWorkspaceHost["shell"], repo: ActiveTeamRepoRow): Promise<void> {
@@ -198,6 +270,10 @@ export function presentActiveTeamWorkspaceFromSession(
 		sessionManager: session.sessionManager,
 	});
 	if (!ownerScope) throw new Error("Team workspace requires a stable parent session id.");
-	const source = createActiveTeamHubSource(ownerScope, { cwd: session.sessionManager.getCwd?.() });
+	const workerSession = agentSessionForWorkerControls(session);
+	const source = createActiveTeamHubSource(ownerScope, {
+		cwd: session.sessionManager.getCwd?.(),
+		...(workerSession ? createAgentSessionWorkerControls(workerSession) : {}),
+	});
 	return presentActiveTeamWorkspace(host, { ...options, source });
 }

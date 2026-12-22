@@ -49,6 +49,10 @@ export interface VibeWorkerTeamMetadata {
 	readonly inPlace?: boolean;
 	readonly identityPrompt?: string;
 	readonly identityApplied?: string;
+	/** Configured model selector persisted with the Team worker for rehydrate. */
+	readonly model?: string;
+	/** Configured thinking selector persisted with the Team worker for rehydrate. */
+	readonly thinking?: string;
 }
 
 export interface VibeSpawnLifecycleEvent extends VibeLifecycleBase {
@@ -62,8 +66,20 @@ export interface VibeSpawnLifecycleEvent extends VibeLifecycleBase {
 	/** Absolute retention deadline; persists the ephemeral bound across recovery. */
 	expiresAt?: number;
 	identity?: VibeWorkerIdentity;
+	/** Model selector configured for the worker (args > persona > role > cli default). */
+	model?: string;
+	/** Thinking selector configured for the worker (args > persona > role > cli default). */
+	thinking?: string;
 	/** Team worker metadata; restored so guards survive a process restart. */
 	team?: VibeWorkerTeamMetadata;
+}
+
+export interface VibeConfigureLifecycleEvent extends VibeLifecycleBase {
+	action: "configure";
+	/** Updated model selector; omitted keeps the previous model configuration. */
+	model?: string;
+	/** Updated thinking selector; omitted keeps the previous thinking configuration. */
+	thinking?: string;
 }
 
 export interface VibeTurnLifecycleEvent extends VibeLifecycleBase {
@@ -85,6 +101,7 @@ export interface VibeTombstoneRevocationEvent extends VibeLifecycleBase {
 
 export type VibeLifecycleEvent =
 	| VibeSpawnLifecycleEvent
+	| VibeConfigureLifecycleEvent
 	| VibeTurnLifecycleEvent
 	| VibeTombstoneLifecycleEvent
 	| VibeTombstoneRevocationEvent;
@@ -117,6 +134,8 @@ const WorkerTeamMetadata = type({
 	"inPlace?": "boolean",
 	"identityPrompt?": "string",
 	"identityApplied?": "string",
+	"model?": "string > 0",
+	"thinking?": "string > 0",
 });
 
 const LifecycleEvent = type({
@@ -129,8 +148,16 @@ const LifecycleEvent = type({
 	"cwd?": "string > 0",
 	"expiresAt?": "number",
 	"identity?": WorkerIdentity,
+	"model?": "string > 0",
+	"thinking?": "string > 0",
 	"team?": WorkerTeamMetadata,
 })
+	.or({
+		...lifecycleBase,
+		action: "'configure'",
+		"model?": "string > 0",
+		"thinking?": "string > 0",
+	})
 	.or({
 		...lifecycleBase,
 		action: "'turn-started' | 'turn-settled'",

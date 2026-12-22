@@ -475,6 +475,42 @@ func (r *RPC) ControllerDestroy(ctx context.Context, blockID string) error {
 	return r.Call(ctx, "controllerdestroy", blockID, nil)
 }
 
+// RestartTerminal destroys and resyncs a terminal block controller so a
+// connection or durability change starts a fresh session.
+func (r *RPC) RestartTerminal(ctx context.Context, tabID, blockID string, cols, rows int) error {
+	if err := r.ControllerDestroy(ctx, blockID); err != nil {
+		return err
+	}
+	return r.ResyncTerminal(ctx, tabID, blockID, cols, rows)
+}
+
+// BlockJobStatus fetches durable/job status for a block over WSH.
+func (r *RPC) BlockJobStatus(ctx context.Context, blockID string) (*BlockJobStatusData, error) {
+	var data BlockJobStatusData
+	if err := r.Call(ctx, "blockjobstatus", blockID, &data); err != nil {
+		return nil, err
+	}
+	return &data, nil
+}
+
+// FileRead reads a local or remote file over WSH (`fileread`). Remote paths
+// use FormatRemoteURI output.
+func (r *RPC) FileRead(ctx context.Context, path string) (*FileData, error) {
+	var data FileData
+	if err := r.Call(ctx, "fileread", FileData{Info: &FileInfo{Path: path}}, &data); err != nil {
+		return nil, err
+	}
+	return &data, nil
+}
+
+// FileWrite writes file bytes over WSH (`filewrite`), base64-encoding data.
+func (r *RPC) FileWrite(ctx context.Context, path string, data []byte) error {
+	return r.Call(ctx, "filewrite", FileData{
+		Info:   &FileInfo{Path: path},
+		Data64: encodeBase64(data),
+	}, nil)
+}
+
 // SetMeta updates wave object metadata over WSH.
 func (r *RPC) SetMeta(ctx context.Context, oref string, meta map[string]any) error {
 	return r.Call(ctx, "setmeta", map[string]any{"oref": oref, "meta": meta}, nil)

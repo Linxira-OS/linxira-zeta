@@ -54,6 +54,18 @@ const CHROME_ROWS = 12;
 export function activeTeamWorkspaceKey(model: ActiveTeamHubModel, key: KeyEvent, field?: UiNode): boolean {
 	if (key.kind === "release") return true;
 	const id = listKeyId(key);
+	if (model.actionOpen) {
+		if (id === "escape") {
+			model.cancelAction();
+			return true;
+		}
+		if (id === "enter") {
+			void model.submitAction();
+			return true;
+		}
+		if (field) feedField(field, { key }, edit => model.editActionDraft(edit));
+		return true;
+	}
 	if (model.composerOpen) {
 		if (model.mentionOpen) {
 			if (id === "escape") {
@@ -122,6 +134,15 @@ export function activeTeamWorkspaceKey(model: ActiveTeamHubModel, key: KeyEvent,
 			return true;
 		case "s":
 			model.beginCompose();
+			return true;
+		case "n":
+			model.beginSpawnWorker();
+			return true;
+		case "t":
+			model.beginSpawnWorker("teacher");
+			return true;
+		case "c":
+			model.beginConfigureWorker();
 			return true;
 		case "r":
 			void model.reload();
@@ -192,11 +213,13 @@ function messageBubble(event: ActiveTeamEventRow, ownerId: string | undefined): 
 }
 
 function agentView(agent: ActiveTeamAgentRow): JSXNode {
+	const isTeacher = agent.role === "teacher" || agent.personaId === "teacher";
 	return (
 		<col key="agent" role="zeta.team.workspace.center" gap="xs">
 			<row gap="sm" align="center">
 				<text spans={[{ s: "strong accent", t: agent.label }]} />
 				<badge text={agent.status} tone={statusTone(agent.status)} />
+				{isTeacher ? <badge text="teacher" tone="accent" /> : null}
 			</row>
 			<text
 				spans={[
@@ -205,6 +228,7 @@ function agentView(agent: ActiveTeamAgentRow): JSXNode {
 						t: [
 							agent.kind,
 							agent.role,
+							agent.personaId ? `persona:${agent.personaId}` : undefined,
 							agent.projectId,
 							agent.modules?.length ? agent.modules.join("+") : undefined,
 							agent.lease ? `lease:${agent.lease.status}` : undefined,
@@ -216,8 +240,18 @@ function agentView(agent: ActiveTeamAgentRow): JSXNode {
 					},
 				]}
 			/>
-			{agent.cli || agent.model ? (
-				<text spans={[{ s: "dim", t: [agent.cli, agent.model].filter(Boolean).join(" · ") }]} truncate="end" />
+			{agent.cli || agent.model || agent.thinking ? (
+				<text
+					spans={[
+						{
+							s: "dim",
+							t: [agent.cli, agent.model, agent.thinking ? `thinking:${agent.thinking}` : undefined]
+								.filter(Boolean)
+								.join(" · "),
+						},
+					]}
+					truncate="end"
+				/>
 			) : null}
 			{agent.assignment ? <text spans={[{ s: "muted", t: agent.assignment }]} wrap="word" /> : null}
 			{agent.lastSummary ? <text spans={[{ s: "dim", t: `last: ${agent.lastSummary}` }]} wrap="word" /> : null}
@@ -394,14 +428,72 @@ function composerView(
 	);
 }
 
+function actionView(model: ActiveTeamHubModel, rev: Accessor<unknown>, onField: (node: UiNode) => void): JSXNode {
+	return (
+		<col key="action" role="zeta.team.workspace.action" gap="xs">
+			<text spans={[{ s: "strong accent", t: model.actionTitle }]} />
+			<text spans={[{ s: "dim", t: model.actionHint }]} wrap="word" />
+			<col role="zeta.field">
+				<editor
+					key="action-input"
+					role="zeta.editor.team-workspace.action"
+					ref={node => onField(node)}
+					text={() => (rev(), model.actionDraft())}
+					cursor={() => (rev(), model.actionCursor())}
+					placeholder={model.actionPlaceholder}
+					maxLines={2}
+					sendable={true}
+					onEdit={(edit: TextEdit) => model.editActionDraft(edit)}
+					onSend={() => void model.submitAction()}
+				/>
+			</col>
+			<text spans={[{ s: "dim", t: M.activeTeamHubActionApplyHint }]} />
+		</col>
+	);
+}
+
 function inspector(model: ActiveTeamHubModel): JSXNode {
 	const agent = model.selectedAgent;
 	if (agent) {
+		const isTeacher = agent.role === "teacher" || agent.personaId === "teacher";
 		return (
 			<col key="inspector" role="zeta.team.workspace.inspector" gap="xs">
 				<text spans={[{ s: "dim", t: M.activeTeamHubInspectorLabel }]} />
 				<text spans={[{ s: "strong", t: agent.label }]} truncate="end" />
-				<text spans={[{ s: "muted", t: `${agent.kind} · ${agent.status}` }]} />
+				<text spans={[{ s: "muted", t: `${agent.kind} · ${agent.status}${isTeacher ? " · teacher" : ""}` }]} />
+				{agent.role || agent.personaId ? (
+					<text
+						spans={[
+							{
+								s: "muted",
+								t: [
+									agent.role ? `role:${agent.role}` : undefined,
+									agent.personaId ? `persona:${agent.personaId}` : undefined,
+								]
+									.filter(Boolean)
+									.join(" · "),
+							},
+						]}
+						truncate="end"
+					/>
+				) : null}
+				{agent.model || agent.thinking || agent.cli ? (
+					<text
+						spans={[
+							{
+								s: "muted",
+								t: [
+									agent.cli,
+									agent.model ? `model:${agent.model}` : undefined,
+									agent.thinking ? `thinking:${agent.thinking}` : undefined,
+								]
+									.filter(Boolean)
+									.join(" · "),
+							},
+						]}
+						truncate="end"
+					/>
+				) : null}
 				{agent.activity ? <text spans={[{ s: "dim", t: agent.activity }]} wrap="word" /> : null}
 				{agent.lastActivityAt ? (
 					<text
@@ -456,7 +548,10 @@ function inspector(model: ActiveTeamHubModel): JSXNode {
 	);
 }
 
-function workspaceContent(props: ActiveTeamWorkspacePanelProps, slots: { composer?: UiNode }): JSXNode {
+function workspaceContent(
+	props: ActiveTeamWorkspacePanelProps,
+	slots: { composer?: UiNode; actionField?: UiNode },
+): JSXNode {
 	const { model } = props;
 	const size = props.size?.() ?? DEFAULT_SIZE;
 	const rows = Math.max(4, size.rows - CHROME_ROWS);
@@ -470,6 +565,9 @@ function workspaceContent(props: ActiveTeamWorkspacePanelProps, slots: { compose
 				{model.snapshot ? <text spans={[{ s: "dim", t: `· ${model.snapshot.label}` }]} /> : null}
 				{model.loading ? <text spans={[{ s: "dim", t: M.teamHubLoading }]} /> : null}
 			</row>
+			{model.notice ? (
+				<text role="zeta.team.workspace.notice" spans={[{ s: "success", t: model.notice }]} wrap="word" />
+			) : null}
 			{model.error ? (
 				<text role="zeta.team.workspace.error" spans={[{ s: "error", t: model.error }]} wrap="word" />
 			) : null}
@@ -534,9 +632,17 @@ function workspaceContent(props: ActiveTeamWorkspacePanelProps, slots: { compose
 					})()}
 				</col>
 				<col key="center" basis={40} grow={1} min={{ w: 0 }} gap="xs" role="zeta.team.workspace.main">
-					{selected ? agentView(selected) : selectedRepo ? repoView(selectedRepo) : roomView(model, rows)}
-					{selected || selectedRepo ? null : <spacer grow={1} />}
-					{selected || selectedRepo
+					{model.actionOpen
+						? actionView(model, props.rev, node => {
+								slots.actionField = node;
+							})
+						: selected
+							? agentView(selected)
+							: selectedRepo
+								? repoView(selectedRepo)
+								: roomView(model, rows)}
+					{model.actionOpen || selected || selectedRepo ? null : <spacer grow={1} />}
+					{model.actionOpen || selected || selectedRepo
 						? null
 						: composerView(model, props.rev, node => {
 								slots.composer = node;
@@ -559,6 +665,20 @@ function workspaceContent(props: ActiveTeamWorkspacePanelProps, slots: { compose
 				<ActionButton id="close" label={M.teamHubClose} keys={["escape"]} />
 				<ActionButton id="post" label={M.teamHubPost} keys={["s"]} disabled={model.composeBlockedReason()} />
 				<ActionButton
+					id="spawn-worker"
+					label={M.activeTeamHubSpawnAction}
+					keys={["n"]}
+					disabled={model.spawnBlockedReason()}
+					busy={model.actionBusy && model.actionKind === "spawn"}
+				/>
+				<ActionButton
+					id="configure-worker"
+					label={M.activeTeamHubConfigureAction}
+					keys={["c"]}
+					disabled={model.configureBlockedReason()}
+					busy={model.actionBusy && model.actionKind === "configure"}
+				/>
+				<ActionButton
 					id="open-repo"
 					label={M.activeTeamHubRepoOpenAction}
 					keys={["o"]}
@@ -572,7 +692,7 @@ function workspaceContent(props: ActiveTeamWorkspacePanelProps, slots: { compose
 
 export function ActiveTeamWorkspacePanel(props: ActiveTeamWorkspacePanelProps): JSXNode {
 	const { model } = props;
-	const slots: { composer?: UiNode } = {};
+	const slots: { composer?: UiNode; actionField?: UiNode } = {};
 	return (
 		<col
 			key="workspace"
@@ -580,8 +700,19 @@ export function ActiveTeamWorkspacePanel(props: ActiveTeamWorkspacePanelProps): 
 			grow={1}
 			// Unique to this panel: `col|zeta.team.workspace` belongs to the legacy Team workspace painter.
 			role="zeta.team.workspace.active"
-			onKey={key => activeTeamWorkspaceKey(model, key, model.composerOpen ? slots.composer : undefined)}
+			onKey={key =>
+				activeTeamWorkspaceKey(
+					model,
+					key,
+					model.actionOpen ? slots.actionField : model.composerOpen ? slots.composer : undefined,
+				)
+			}
 			onPaste={(paste: PasteEvent) => {
+				const actionTarget = model.actionOpen ? slots.actionField : undefined;
+				if (actionTarget) {
+					feedField(actionTarget, { paste }, edit => model.editActionDraft(edit));
+					return true;
+				}
 				const target = model.composerOpen ? slots.composer : undefined;
 				if (!target) return false;
 				feedField(target, { paste }, edit => model.editDraft(edit));
@@ -591,6 +722,8 @@ export function ActiveTeamWorkspacePanel(props: ActiveTeamWorkspacePanelProps): 
 				if (act === "close") props.onClose();
 				else if (act === "refresh") void model.reload();
 				else if (act === "open-repo") void model.openSelectedRepo();
+				else if (act === "spawn-worker") model.beginSpawnWorker();
+				else if (act === "configure-worker") model.beginConfigureWorker();
 				else if (act === "post") {
 					if (model.composerOpen) void model.post(model.draft());
 					else model.beginCompose();

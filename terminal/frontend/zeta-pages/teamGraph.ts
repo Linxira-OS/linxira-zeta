@@ -45,6 +45,17 @@ export function nodeRole(node: TeamGraphNode): TeamAgentNode["role"] {
   return node.kind === "agent" || node.kind === "subagent" ? (node.role ?? "unknown") : undefined;
 }
 
+/**
+ * A teacher worker is a first-class peer identified by the bundled `teacher`
+ * role slug and/or persona binding. The Host never hides manager authority in
+ * it, so the page shows an ordinary worker badge plus this marker.
+ */
+export function teamWorkerIsTeacher(node: TeamAgentNode): boolean {
+  const role = node.worker?.role?.trim().toLowerCase();
+  const persona = node.worker?.personaId?.trim().toLowerCase();
+  return role === "teacher" || persona === "teacher";
+}
+
 export interface TeamLane {
   readonly clusterId: string;
   readonly kind: "team" | "unassigned";

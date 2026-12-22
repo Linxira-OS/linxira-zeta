@@ -2,7 +2,7 @@
  * Target selectors shared by the `channel_send` tool, its session hooks, and
  * the router/host sinks they call.
  *
- * `channel` names a platform (wechat/feishu/telegram/discord/qq) while
+ * `channel` names a platform (wechat/feishu/telegram/discord/qq/slack) while
  * `instance` names one bot credential. With several bots of one platform the
  * instance is what disambiguates them; when omitted, a call resolves to the
  * current turn's origin instance.

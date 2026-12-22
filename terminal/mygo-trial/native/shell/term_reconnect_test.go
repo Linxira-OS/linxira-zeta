@@ -23,8 +23,21 @@ import (
 )
 
 type termRPCFake struct {
-	mu     sync.Mutex
-	events []string
+	mu         sync.Mutex
+	events     []string
+	fullConfig map[string]any
+}
+
+func (f *termRPCFake) setFullConfig(cfg map[string]any) {
+	f.mu.Lock()
+	f.fullConfig = cfg
+	f.mu.Unlock()
+}
+
+func (f *termRPCFake) getFullConfig() map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.fullConfig
 }
 
 func newTermRPCFake(t *testing.T) (*httptest.Server, *termRPCFake) {
@@ -60,9 +73,13 @@ func newTermRPCFake(t *testing.T) (*httptest.Server, *termRPCFake) {
 					if msg.ReqID == "" {
 						continue
 					}
-					raw, err := json.Marshal(map[string]any{
-						"command": msg.Command, "resid": msg.ReqID, "source": "wavesrv",
-					})
+					reply := map[string]any{"command": msg.Command, "resid": msg.ReqID, "source": "wavesrv"}
+					if msg.Command == "getfullconfig" {
+						if cfg := fake.getFullConfig(); cfg != nil {
+							reply["data"] = cfg
+						}
+					}
+					raw, err := json.Marshal(reply)
 					if err != nil {
 						return
 					}

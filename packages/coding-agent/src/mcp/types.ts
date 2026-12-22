@@ -117,7 +117,13 @@ interface MCPServerConfigBase {
 	oauth?: {
 		clientId?: string;
 		clientSecret?: string;
+		/** Explicit authorization endpoint (e.g. Slack `https://slack.com/oauth/v2_user/authorize`). */
+		authorizationUrl?: string;
+		/** Explicit token endpoint (e.g. Slack `https://slack.com/api/oauth.v2.user.access`). */
+		tokenUrl?: string;
 		scope?: string;
+		/** RFC 8707 resource indicator (e.g. Slack `https://mcp.slack.com`). */
+		resource?: string;
 		redirectUri?: string;
 		callbackPort?: number;
 		callbackPath?: string;

@@ -32,6 +32,7 @@ builds; arm64 is manual/nightly.
 
 ## What is different in this fork
 
+- **Short user guide:** [English](mygo-trial/guide/user-guide.md) · [简体中文](mygo-trial/guide/user-guide.zh-CN.md). The native host embeds the same guide behind `F1` and the sidebar Help block, and packaged builds carry it under `docs/`.
 - Zeta branding, logo, icons, About window, and documentation links.
 - Built-in Wave cloud AI is removed; the agent surface is Zeta Code over ACP,
   with an optional TSP page on the right. The ACP panel keeps the former
@@ -71,12 +72,21 @@ Windows, GTK4 + WebKitGTK 6.0 on Linux), talking to `wavesrv` through a private
 loopback bridge. It carries no Chromium. Electron remains in the tree as the
 rollback reference and is not packaged.
 
-Release payloads are built by `scripts/package-terminal-mygo.ts` (Windows zip +
-NSIS; Linux zip + tar.zst). Web blocks open managed Terminal windows. File
-previews hand text and Markdown to `zetaide`; PDF, Office files and images open
-in the system browser. There is no in-app Chromium and no in-app Office viewer.
-MyGo remains beta software, and the updater stays disabled
-(`ZETA_UPDATER_DISABLED`) as in the Electron line.
+Release payloads are built by `scripts/package-terminal-mygo.ts`. Windows and
+Linux default to a **full** family bundle containing the MyGo host, the
+matching `zetacode` CLI and the matching `zetaide` binary beside the host
+(Windows zip + NSIS; Linux zip + tar.zst), with `dist/bin` filtered to the
+target platform only (no cross-platform `wavesrv`/`wsh` and no Electron-only
+`dist/main`/`dist/preload`). Linux also ships a **pure** Terminal-only package
+(`linxira-zeta-terminal-linux-x64-<version>-pure.zip` and `.tar.zst`) without
+`zetacode`/`zetaide`; Windows pure builds are zip-only. Full archives keep the
+`linxira-zeta-terminal-<platform>-<version>` names and pure adds `-pure`.
+Arch/system-package consumers can choose the full duplicate-carry bundle or
+the pure archive paired with system `zetacode`/`zetaide` packages. Web blocks
+open managed Terminal windows. File previews hand text and Markdown to
+`zetaide`; PDF, Office files and images open in the system browser. There is no
+in-app Chromium and no in-app Office viewer. MyGo remains beta software, and
+the updater stays disabled (`ZETA_UPDATER_DISABLED`) as in the Electron line.
 
 ## Shell support
 

@@ -43,6 +43,52 @@ func (rc *renderContext) blobImage(id string) (ui.ImageSource, bool) {
 	return resolveBlobImage(blob)
 }
 
+// ImageSourceForNode resolves the drawable picture of an image node: the
+// builtin Zeta mark or a content-addressed image blob. It returns false when
+// the blob is missing or not a decodable image.
+func ImageSourceForNode(n *Node, blobs map[string]Blob) (ui.ImageSource, bool) {
+	if n == nil || n.Props == nil {
+		return nil, false
+	}
+	if asString(n.Props["builtin"]) == "zeta" {
+		if zetaMark == nil {
+			return nil, false
+		}
+		return zetaMark, true
+	}
+	blobID := asString(n.Props["blob"])
+	if blobID == "" || blobs == nil {
+		return nil, false
+	}
+	blob, ok := blobs[blobID]
+	if !ok {
+		return nil, false
+	}
+	return resolveBlobImage(blob)
+}
+
+// ImageDisplayName returns the label an image viewer shows for a node: its
+// alt, the basename of its href, its title, or fallback.
+func ImageDisplayName(n *Node, fallback string) string {
+	if n == nil || n.Props == nil {
+		return fallback
+	}
+	if alt := asString(n.Props["alt"]); alt != "" {
+		return alt
+	}
+	if href := asString(n.Props["href"]); href != "" {
+		path := strings.TrimPrefix(href, "file://")
+		parts := strings.FieldsFunc(path, func(r rune) bool { return r == '/' || r == '\\' })
+		if len(parts) > 0 {
+			return parts[len(parts)-1]
+		}
+	}
+	if title := asString(n.Props["title"]); title != "" {
+		return title
+	}
+	return fallback
+}
+
 func mediaCaption(props map[string]any) string {
 	if alt := asString(props["alt"]); alt != "" {
 		return alt
@@ -1009,6 +1055,8 @@ func (rc *renderContext) toolView(n *Node, depth int) {
 		}
 	}
 
+	role := asString(props["role"])
+	ircMessage := role == "zeta.tool.write" && plainText(title) == "IRC"
 	base := cardStyle
 	if inline {
 		base = s.Of(
@@ -1018,6 +1066,9 @@ func (rc *renderContext) toolView(n *Node, depth int) {
 		)
 	} else {
 		base = s.Of(base, s.Gap(spaceXS))
+	}
+	if ircMessage {
+		base = s.Of(base, s.BorderColor(s.Palette.Accent), s.Background(s.Palette.Surface))
 	}
 	el := ui.Column().Style(styleFor(n, base))
 	el = rc.applyNodeMeta(n, el, firstString(plainText(title), props["intent"], props["name"], "tool"), true)
@@ -1034,7 +1085,11 @@ func (rc *renderContext) toolView(n *Node, depth int) {
 			dotColor := toneText(statusTone(status))
 			dotElement(dotColor)
 			if title != nil {
-				rc.richText(title, s.Of(strongTextStyle, s.NoWrap(true)))
+				titleStyle := s.Of(strongTextStyle, s.NoWrap(true))
+				if ircMessage {
+					titleStyle = s.Of(titleStyle, s.TextColor(s.Palette.Accent))
+				}
+				rc.richText(title, titleStyle)
 			} else if name := asString(props["name"]); name != "" {
 				ui.Text(name).Style(strongTextStyle)
 			}

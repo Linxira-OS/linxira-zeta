@@ -236,6 +236,10 @@ async function loadMCPServers(ctx: LoadContext): Promise<LoadResult<MCPServer>> 
 					| {
 							clientId?: string;
 							clientSecret?: string;
+							authorizationUrl?: string;
+							tokenUrl?: string;
+							scope?: string;
+							resource?: string;
 							redirectUri?: string;
 							callbackPort?: number;
 							callbackPath?: string;

@@ -26,6 +26,14 @@ func nextWorkspaceName(workspaces []WorkspaceEntry) string {
 	}
 }
 
+func (a *App) currentWorkspaceID() string {
+	snap := a.currentSnapshot()
+	if snap == nil {
+		return ""
+	}
+	return snap.WorkspaceID
+}
+
 func (a *App) createWorkspace() {
 	snap := a.currentSnapshot()
 	if snap == nil || snap.WindowID == "" {
@@ -42,6 +50,17 @@ func (a *App) createWorkspace() {
 		}
 		_, err = a.Client.SwitchWorkspace(ctx, snap.WindowID, id)
 		return err
+	})
+}
+
+// saveWorkspace persists the current blank workspace with backend defaults.
+// Naming remains a separate Rename workspace action, matching Wave's flow.
+func (a *App) saveWorkspace(id string) {
+	if id == "" {
+		return
+	}
+	a.runAsync(func(ctx context.Context) error {
+		return a.Client.SaveWorkspace(ctx, id)
 	})
 }
 

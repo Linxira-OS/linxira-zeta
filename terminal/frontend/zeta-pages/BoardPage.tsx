@@ -6,6 +6,7 @@
  * with Alt+Arrow and visible move buttons as the keyboard fallback.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
+import type { PagesClient } from "@linxiraos/pages-contract";
 import {
 	BOARD_COLUMNS,
 	createBoardCard,
@@ -25,6 +26,7 @@ import {
 	type ProjectRootOption,
 } from "./boardGateway";
 import { defaultGatewayFetch, type GatewayFetch } from "./gatewayRequest";
+import { useHostInvalidation } from "./hostEvents";
 import { hostErrorMessage } from "./hostError";
 import { useI18n } from "./i18n";
 import "./styles/board.css";
@@ -280,7 +282,13 @@ function BoardCardView({
 	);
 }
 
-export function BoardPage({ fetcher = defaultGatewayFetch }: { fetcher?: GatewayFetch }) {
+export function BoardPage({
+	fetcher = defaultGatewayFetch,
+	client,
+}: {
+	fetcher?: GatewayFetch;
+	client?: PagesClient;
+}) {
 	const { t } = useI18n();
 	const [roots, setRoots] = useState<ProjectRootOption[]>([]);
 	const [cwd, setCwd] = useState(() => new URLSearchParams(window.location.search).get("cwd") ?? "");
@@ -296,24 +304,47 @@ export function BoardPage({ fetcher = defaultGatewayFetch }: { fetcher?: Gateway
 	const [dragId, setDragId] = useState<string | null>(null);
 	const [dropColumn, setDropColumn] = useState<ColumnKey | null>(null);
 	const loadGeneration = useRef(0);
+	const inFlight = useRef<Promise<void> | undefined>(undefined);
 
 	const refresh = useCallback(
-		async (signal?: AbortSignal) => {
+		async (signal?: AbortSignal, options: { quiet?: boolean; fresh?: boolean } = {}) => {
+			const { quiet = false, fresh = false } = options;
+			if (inFlight.current !== undefined) {
+				// A scoped effect read (signal) must still start for the new root.
+				if (!fresh && signal === undefined) return inFlight.current;
+				await inFlight.current;
+			}
 			const generation = ++loadGeneration.current;
-			setLoading(true);
-			setLoadError("");
-			try {
-				const next = await loadBoardCards(fetcher, cwd, signal);
-				if (generation === loadGeneration.current && signal?.aborted !== true) setSnapshot(next);
-			} catch (error) {
-				if (generation === loadGeneration.current && signal?.aborted !== true) {
-					setLoadError(hostErrorMessage(error, t("board.error.load")));
+			const task = (async () => {
+				if (!quiet) setLoading(true);
+				setLoadError("");
+				try {
+					const next = await loadBoardCards(fetcher, cwd, signal);
+					if (generation === loadGeneration.current && signal?.aborted !== true) setSnapshot(next);
+				} catch (error) {
+					if (generation === loadGeneration.current && signal?.aborted !== true) {
+						setLoadError(hostErrorMessage(error, t("board.error.load")));
+					}
+				} finally {
+					if (generation === loadGeneration.current && signal?.aborted !== true) setLoading(false);
 				}
+			})();
+			inFlight.current = task;
+			try {
+				await task;
 			} finally {
-				if (generation === loadGeneration.current && signal?.aborted !== true) setLoading(false);
+				if (inFlight.current === task) inFlight.current = undefined;
 			}
 		},
 		[cwd, fetcher, t],
+	);
+
+	useHostInvalidation(
+		client,
+		() => {
+			if (rootsReady) void refresh(undefined, { quiet: true });
+		},
+		{ enabled: rootsReady },
 	);
 
 	useEffect(() => {

@@ -7,6 +7,7 @@
 import { logger } from "@linxiraos/pi-utils";
 import { triggerRestartChannels } from "../../channels";
 import { isKnownWebConfigPath, WebConfig } from "../../config/web-config";
+import { publishStateInvalidation } from "../state-invalidation";
 
 function json(data: unknown, status = 200): Response {
 	return Response.json(data, { status });
@@ -101,6 +102,10 @@ export async function handleWebConfigPut(req: Request): Promise<Response> {
 				});
 			});
 		}
+		publishStateInvalidation({
+			domain: "web-config",
+			...(typeof body.path === "string" ? { detail: body.path } : {}),
+		});
 		return json({ ok: true });
 	} catch (error) {
 		return json({ error: error instanceof Error ? error.message : String(error) }, 500);

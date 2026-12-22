@@ -41,7 +41,7 @@ describe("OpenCode-style start screen", () => {
 		expect(text).toContain("send");
 		expect(text).toContain("commands");
 		expect(text).toContain("v2.3.4");
-		expect(text).toContain("Code");
+		expect(text).not.toContain("Code");
 		expect(text).toContain("╭");
 		expect(text).toContain("╰");
 

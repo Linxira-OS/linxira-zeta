@@ -32,6 +32,8 @@ export interface ZipEntry {
 	name: string;
 	/** Absolute or relative path of the file to read. */
 	file: string;
+	/** Unix permission bits for the archive entry (for example 0o755); defaults to 0o644. */
+	mode?: number;
 }
 
 export function crc32(data: Uint8Array): number {
@@ -50,6 +52,7 @@ export async function writeZip(entries: ReadonlyArray<ZipEntry>, outPath: string
 		const packed = zlib.deflateRawSync(raw, { level: 9 });
 		const name = Buffer.from(entry.name, "utf8");
 		const crc = crc32(raw);
+		const mode = 0o100000 | ((entry.mode ?? 0o644) & 0o7777);
 
 		const local = Buffer.alloc(30);
 		local.writeUInt32LE(0x04034b50, 0);
@@ -67,7 +70,8 @@ export async function writeZip(entries: ReadonlyArray<ZipEntry>, outPath: string
 
 		const central = Buffer.alloc(46);
 		central.writeUInt32LE(0x02014b50, 0);
-		central.writeUInt16LE(20, 4);
+		// File system host 3 (Unix) so extractors honor external attributes.
+		central.writeUInt16LE((3 << 8) | 20, 4);
 		central.writeUInt16LE(20, 6);
 		central.writeUInt16LE(0x0800, 8);
 		central.writeUInt16LE(8, 10);
@@ -81,7 +85,7 @@ export async function writeZip(entries: ReadonlyArray<ZipEntry>, outPath: string
 		central.writeUInt16LE(0, 32);
 		central.writeUInt16LE(0, 34);
 		central.writeUInt16LE(0, 36);
-		central.writeUInt32LE((0o100644 << 16) >>> 0, 38);
+		central.writeUInt32LE((mode << 16) >>> 0, 38);
 		central.writeUInt32LE(offset, 42);
 		centrals.push(central, name);
 

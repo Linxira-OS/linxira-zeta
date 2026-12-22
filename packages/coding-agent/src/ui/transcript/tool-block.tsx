@@ -828,7 +828,7 @@ export function ToolBlock(props: { readonly call: ToolCall }): JSXNode {
 	const call = props.call;
 	const facts = call.facts;
 	const body = structural((): JSXNode => {
-		const presentation = facts.presentation();
+		const presentation = call.view()?.persistent ? "full" : facts.presentation();
 		if (typeof presentation === "object") return compactBody(presentation);
 		// A concise row carries no body: unfolding it presents the full card, which builds its own.
 		if (presentation === "concise") return undefined;
@@ -850,11 +850,12 @@ export function ToolBlock(props: { readonly call: ToolCall }): JSXNode {
 	const nodeProps = computed(() => {
 		const state = call.state();
 		const result = facts.result();
+		const view = call.view();
 		return toolNodeProps({
 			id: call.id,
 			name: call.name,
 			label: call.label,
-			view: call.view(),
+			view,
 			status: call.status(),
 			expanded: state.expanded,
 			fold: facts.fold(),
@@ -862,11 +863,12 @@ export function ToolBlock(props: { readonly call: ToolCall }): JSXNode {
 			elapsedMs: state.elapsedMs,
 			sealedWithoutResult: facts.sealed() && (result === undefined || facts.partial()),
 			interruptSkip: result !== undefined && !facts.partial() && isInterruptSkip(result),
-			// A `wait` skipped for steering input waited for nothing: it leaves no card.
+			// Conversation traffic (IRC writes) stays visible with tool activity off;
+			// a `wait` skipped for steering input waited for nothing and leaves no card.
 			hidden:
-				!facts.activityVisible() ||
+				(!view?.persistent && !facts.activityVisible()) ||
 				(call.name === "wait" && result !== undefined && !facts.partial() && isInterruptSkip(result)),
-			presentation: facts.presentation(),
+			presentation: view?.persistent ? "full" : facts.presentation(),
 			activity: facts.activity(),
 			activityLine: activityLine(),
 			running: facts.running(),

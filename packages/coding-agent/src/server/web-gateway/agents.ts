@@ -48,6 +48,7 @@ import { sameResumePath } from "../../resume/paths";
 import { createAgentSession } from "../../sdk";
 import { type AgentSession, type ModeId, SessionHandoffBusyError } from "../../session/agent-session";
 import { attachPagesTimeTravel } from "../pages-host/services/time-travel-boundary";
+import { subscribeStateInvalidation } from "../state-invalidation";
 import type { AgentSessionEvent } from "../../session/agent-session-events";
 import type { SessionClient } from "../../session/session-entries";
 import { SESSION_CLIENT_HEADER, clientFromHeaderValue, hasDevPluginsCapability } from "../../session/session-client";
@@ -344,6 +345,28 @@ type PendingUiResponse = {
 /** Keyed by the persistent (file-header) session id. Exported for the
  * session-sync tests; runtime code must use startRpcSession/getRpcSession. */
 export const sessions = new Map<string, AgentSessionWrapper>();
+
+/**
+ * ADR-0180 slice 3: a successful gateway mutation makes live sessions' cached
+ * settings/model/plugin state stale. Bump each runtime state version so the
+ * existing `state_version_changed` (attached TUI/RPC) and `state_changed`
+ * (SSE/Pages) paths resync without adding a new event type.
+ */
+subscribeStateInvalidation(() => {
+	for (const wrapper of sessions.values()) {
+		if (!wrapper.isAlive()) continue;
+		try {
+			const session = wrapper.getSession();
+			if (typeof session.bumpStateVersion !== "function") continue;
+			session.bumpStateVersion();
+		} catch (error) {
+			logger.warn("web-gateway: failed to bump live session state after invalidation", {
+				sessionId: wrapper.realSessionId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+});
 /** Per-start-key coalescing promise, mirroring web-ui's `globalThis.__piStartLocks`. */
 const startLocks = new Map<string, Promise<{ session: AgentSessionWrapper; realSessionId: string }>>();
 /**

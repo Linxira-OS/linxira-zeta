@@ -4,8 +4,10 @@
  * Routes: `/` and `/home` open Team Home (the chat-app view); `/team` opens the
  * active Team graph; `/rooms` opens local rooms; `/im` opens the IM chat page;
  * `/models` opens the read-only model-control page; `/board` opens the user
- * project board; `/plugins` opens the plugin management page. The same route is recognized
- * under the `/zeta-pages` mount and the ADR-0101 `/pages` alias.
+ * project board; `/plugins` opens the plugin management page; `/settings` opens
+ * the shared web Settings panel. The same route is recognized under the
+ * `/zeta-pages` mount and the ADR-0101 `/pages` alias. The header also links to
+ * the same-origin Stats dashboard at `/stats/`.
  * A `#zeta-pair=` fragment is consumed by `main.tsx` before this mounts.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -15,13 +17,28 @@ import { pickLocale, useI18n } from "./i18n";
 import { BoardPage } from "./BoardPage";
 import { ModelsPage } from "./ModelsPage";
 import { PluginsPage } from "./PluginsPage";
-import { pagePathFor, pageRouteFromPath, type PageRoute } from "./pageRoutes";
+import {
+	PAGE_DEFINITIONS,
+	STATS_NAV_LINK,
+	pagePathFor,
+	pageRouteFromPath,
+	type PageRoute,
+} from "./pageRoutes";
 import { RoomsPage } from "./RoomsPage";
+import { SettingsPage } from "./SettingsPage";
+import { SessionTabStrip } from "./TabStrip";
 import { ImPage } from "./ImPage";
 import { TeamPage } from "./TeamPage";
 import { teamDemoRequested } from "./teamDemo";
 import { TeamHomePage } from "./TeamHomePage";
 import { installStepUpPrompt, PagesHttpError, type PagesWebClient } from "./client";
+import {
+	applyTheme,
+	isThemePreference,
+	readThemePreference,
+	setThemePreference,
+	type ThemePreference,
+} from "./theme";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/components.css";
@@ -39,10 +56,26 @@ export function App({ client, pairCode }: { client: PagesWebClient; pairCode: st
 	const [phase, setPhase] = useState<Phase>("connecting");
 	const [error, setError] = useState("");
 	const [route, setRoute] = useState<PageRoute>(() => pageRouteFromPath(window.location.pathname));
+	const [theme, setTheme] = useState<ThemePreference>(() => readThemePreference());
 	const [pairDraft, setPairDraft] = useState("");
 	const [pairBusy, setPairBusy] = useState(false);
 	const [stepUp, setStepUp] = useState<StepUpRequest | null>(null);
 	const [stepUpDraft, setStepUpDraft] = useState("");
+
+	useEffect(() => {
+		applyTheme(theme);
+		if (theme !== "system" || typeof window.matchMedia !== "function") return;
+		const media = window.matchMedia("(prefers-color-scheme: dark)");
+		const onChange = () => applyTheme(theme);
+		media.addEventListener?.("change", onChange);
+		return () => media.removeEventListener?.("change", onChange);
+	}, [theme]);
+
+	useEffect(() => {
+		if (typeof document === "undefined") return;
+		document.documentElement.lang = locale;
+		document.title = t("teamPages.title");
+	}, [locale, t]);
 
 	useEffect(() => {
 		const onPopState = () => setRoute(pageRouteFromPath(window.location.pathname));
@@ -152,11 +185,16 @@ export function App({ client, pairCode }: { client: PagesWebClient; pairCode: st
 			return <div className="zp-center muted">{t("teamPages.loading")}</div>;
 		}
 		if (phase === "error") {
+			const origin =
+				typeof window !== "undefined" && window.location.origin && window.location.origin !== "null"
+					? window.location.origin
+					: "";
 			return (
 				<div className="zp-center">
 					<div className="zp-card">
 						<h1>{t("teamPages.error.title")}</h1>
 						<p className="zp-error">{error}</p>
+						{origin ? <p className="muted small mono">{origin}</p> : null}
 						<div className="zp-actions">
 							<button type="button" className="btn primary" onClick={() => void boot()}>
 								{t("teamPages.error.retry")}
@@ -197,9 +235,10 @@ export function App({ client, pairCode }: { client: PagesWebClient; pairCode: st
 			);
 		}
 		if (route === "home") return <TeamHomePage client={client} />;
-		if (route === "models") return <ModelsPage />;
+		if (route === "models") return <ModelsPage client={client} />;
 		if (route === "plugins") return <PluginsPage client={client} />;
-		if (route === "board") return <BoardPage />;
+		if (route === "board") return <BoardPage client={client} />;
+		if (route === "settings") return <SettingsPage client={client} />;
 		if (route === "rooms") return <RoomsPage client={client} />;
 		if (route === "im") return <ImPage key="im" />;
 		return <TeamPage key="team" client={client} />;
@@ -210,64 +249,46 @@ export function App({ client, pairCode }: { client: PagesWebClient; pairCode: st
 			<header className="zp-bar">
 				<span className="zp-brand">{t("teamPages.title")}</span>
 				<nav className="zp-nav" aria-label={t("teamPages.nav.label")}>
-					<button
-						type="button"
-						className={route === "home" ? "active" : undefined}
-						aria-current={route === "home" ? "page" : undefined}
-						onClick={() => navigate("home")}
+					{PAGE_DEFINITIONS.map(definition => (
+						<button
+							key={definition.route}
+							type="button"
+							data-page-owner={definition.owner}
+							data-page-group={definition.group}
+							className={route === definition.route ? "active" : undefined}
+							aria-current={route === definition.route ? "page" : undefined}
+							onClick={() => navigate(definition.route)}
+						>
+							{definition.label.key
+								? t(definition.label.key)
+								: pickLocale(definition.label.zh, definition.label.en)}
+						</button>
+					))}
+					<a
+						className="zp-stats-link"
+						href={STATS_NAV_LINK.href}
+						aria-label={t(STATS_NAV_LINK.label.key)}
 					>
-						{t("teamPages.nav.home")}
-					</button>
-					<button
-						type="button"
-						className={route === "team" ? "active" : undefined}
-						aria-current={route === "team" ? "page" : undefined}
-						onClick={() => navigate("team")}
-					>
-						{t("teamPages.nav.team")}
-					</button>
-					<button
-						type="button"
-						className={route === "rooms" ? "active" : undefined}
-						aria-current={route === "rooms" ? "page" : undefined}
-						onClick={() => navigate("rooms")}
-					>
-						{t("teamPages.nav.rooms")}
-					</button>
-					<button
-						type="button"
-						className={route === "im" ? "active" : undefined}
-						aria-current={route === "im" ? "page" : undefined}
-						onClick={() => navigate("im")}
-					>
-						{t("teamWorkspace.im")}
-					</button>
-					<button
-						type="button"
-						className={route === "board" ? "active" : undefined}
-						aria-current={route === "board" ? "page" : undefined}
-						onClick={() => navigate("board")}
-					>
-						{t("board.nav")}
-					</button>
-					<button
-						type="button"
-						className={route === "models" ? "active" : undefined}
-						aria-current={route === "models" ? "page" : undefined}
-						onClick={() => navigate("models")}
-					>
-						{pickLocale("模型", "Models")}
-					</button>
-					<button
-						type="button"
-						className={route === "plugins" ? "active" : undefined}
-						aria-current={route === "plugins" ? "page" : undefined}
-						onClick={() => navigate("plugins")}
-					>
-						{t("plugins.nav")}
-					</button>
+						{t(STATS_NAV_LINK.label.key)}
+					</a>
 				</nav>
 				<span className="zp-spacer" />
+				<select
+					className="zp-locale"
+					aria-label={pickLocale("主题", "Theme")}
+					value={theme}
+					onChange={event => {
+						const next = event.target.value;
+						if (isThemePreference(next)) {
+							setThemePreference(next);
+							setTheme(next);
+						}
+					}}
+				>
+					<option value="system">{pickLocale("跟随系统", "System")}</option>
+					<option value="light">{pickLocale("浅色", "Light")}</option>
+					<option value="dark">{pickLocale("深色", "Dark")}</option>
+				</select>
 				<select
 					className="zp-locale"
 					aria-label={t("teamPages.nav.language")}
@@ -281,6 +302,7 @@ export function App({ client, pairCode }: { client: PagesWebClient; pairCode: st
 					<option value="zh-CN">中文</option>
 				</select>
 			</header>
+			{phase === "ready" ? <SessionTabStrip client={client} /> : null}
 			<main className="zp-main page-body">{body}</main>
 			{stepUp ? (
 				<div className="zp-modal-backdrop" role="dialog" aria-modal="true">

@@ -199,7 +199,7 @@ function customFace(message: CustomOrHookMessage, env: MessageFaceEnv): MessageF
 	}
 	if (isIrcMessageType(customType)) {
 		return {
-			face: () => <IrcMessageBlock message={message} expanded={env.expanded} visible={env.activityVisible} />,
+			face: () => <IrcMessageBlock message={message} expanded={env.expanded} />,
 		};
 	}
 	if (customType === "advisor") {

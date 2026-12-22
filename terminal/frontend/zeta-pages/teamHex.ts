@@ -243,6 +243,8 @@ function normalizeNode(raw: unknown): TeamGraphNode | undefined {
         : undefined;
     const workerCli = raw.worker.cli === "fast" || raw.worker.cli === "good" ? raw.worker.cli : undefined;
     const workerModel = asString(raw.worker.model);
+    const workerThinking = asString(raw.worker.thinking);
+    const workerPersonaId = asString(raw.worker.personaId);
     const workerGeneration =
       typeof raw.worker.generation === "number" && Number.isFinite(raw.worker.generation)
         ? Math.trunc(raw.worker.generation)
@@ -257,6 +259,8 @@ function normalizeNode(raw: unknown): TeamGraphNode | undefined {
       ...(workerLifecycle ? { lifecycle: workerLifecycle } : {}),
       ...(workerCli ? { cli: workerCli } : {}),
       ...(workerModel ? { model: workerModel } : {}),
+      ...(workerThinking ? { thinking: workerThinking } : {}),
+      ...(workerPersonaId ? { personaId: workerPersonaId } : {}),
       ...(workerQueued === undefined ? {} : { queued: workerQueued }),
     };
   }

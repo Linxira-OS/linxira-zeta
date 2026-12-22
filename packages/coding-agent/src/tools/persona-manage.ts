@@ -22,6 +22,14 @@ import {
 	type TeamPersonaRecord,
 } from "../team/personas";
 import personaManageDescription from "../prompts/tools/persona-manage.md" with { type: "text" };
+import {
+	TEACHER_PERSONA_DESCRIPTION,
+	TEACHER_PERSONA_ID,
+	TEACHER_PERSONA_INSTRUCTIONS,
+	TEACHER_PERSONA_NAME,
+	TEACHER_ROLE_ID,
+	TEACHER_TEMPLATE_ID,
+} from "../team/templates";
 import type { ToolSession } from ".";
 import { ToolError } from "./tool-errors";
 
@@ -31,6 +39,9 @@ const personaManageSchema = type({
 	),
 	"id?": type("string").describe(
 		"Persona id slug (lowercase letters, digits, hyphens; 1-32 chars). Required for get/update/enable/disable/delete; create uses it as id unless role is separate",
+	),
+	"template?": type("'teacher'").describe(
+		"create only: start from the bundled read-only teacher persona template (id/role/name/description/instructions defaults; model/thinking still configurable)",
 	),
 	"role?": type("string").describe(
 		"Role-catalog slug this persona links to (defaults to id); validated as a lowercase slug for the future ADR-0128 catalog",
@@ -62,6 +73,8 @@ export interface PersonaManagePersonaSummary {
 	revision: number;
 	identityRevision: number;
 	identityHash: string;
+	model?: string;
+	thinking?: string;
 	pack?: { name: string; hash: string; revision: number; loadedAt: string };
 	updatedAt: string;
 	updatedBy: string;
@@ -84,6 +97,8 @@ function summarizePersona(record: TeamPersonaRecord): PersonaManagePersonaSummar
 		revision: record.revision,
 		identityRevision: record.identity.revision,
 		identityHash: record.identity.hash,
+		...(record.identity.model ? { model: record.identity.model } : {}),
+		...(record.identity.thinking ? { thinking: record.identity.thinking } : {}),
 		...(record.pack
 			? {
 					pack: {
@@ -104,7 +119,13 @@ function personaLine(summary: PersonaManagePersonaSummary): string {
 	const pack = summary.pack
 		? ` pack=${summary.pack.name}@${summary.pack.revision}:${summary.pack.hash.slice(0, 12)}`
 		: " pack=none";
-	return `- ${summary.id} (role ${summary.role}) [${state} rev=${summary.revision} identity=${summary.identityRevision}:${summary.identityHash.slice(0, 12)}]${pack} — ${summary.name}`;
+	const tuning = [
+		summary.model ? `model=${summary.model}` : undefined,
+		summary.thinking ? `thinking=${summary.thinking}` : undefined,
+	]
+		.filter(Boolean)
+		.join(" ");
+	return `- ${summary.id} (role ${summary.role}) [${state} rev=${summary.revision} identity=${summary.identityRevision}:${summary.identityHash.slice(0, 12)}]${pack}${tuning ? ` ${tuning}` : ""} — ${summary.name}`;
 }
 
 function requireId(params: PersonaManageParams): string {
@@ -170,19 +191,31 @@ export class PersonaManageTool implements AgentTool<typeof personaManageSchema, 
 					};
 				}
 				case "create": {
+					if (params.template !== undefined && params.template !== TEACHER_TEMPLATE_ID) {
+						throw new ToolError(
+							`Unknown persona template ${JSON.stringify(params.template)}; supported templates: ${TEACHER_TEMPLATE_ID}.`,
+						);
+					}
+					const template = params.template === TEACHER_TEMPLATE_ID ? TEACHER_TEMPLATE_ID : undefined;
+					const id = template ? params.id?.trim() || TEACHER_PERSONA_ID : requireId(params);
 					const record = createPersona({
 						teamRoot,
-						id: requireId(params),
-						role: params.role,
-						name: params.name,
-						description: params.description,
-						instructions: params.instructions ?? "",
+						id,
+						role: params.role ?? (template ? TEACHER_ROLE_ID : undefined),
+						name: params.name ?? (template ? TEACHER_PERSONA_NAME : undefined),
+						description: params.description ?? (template ? TEACHER_PERSONA_DESCRIPTION : undefined),
+						instructions: params.instructions ?? (template ? TEACHER_PERSONA_INSTRUCTIONS : ""),
 						skills: params.skills,
 						model: typeof params.model === "string" ? params.model : undefined,
 						thinking: typeof params.thinking === "string" ? params.thinking : undefined,
 						memoryScope: params.memoryScope,
 						workingFolder: typeof params.workingFolder === "string" ? params.workingFolder : undefined,
-						responsibility: typeof params.responsibility === "string" ? params.responsibility : undefined,
+						responsibility:
+							typeof params.responsibility === "string"
+								? params.responsibility
+								: template
+									? "read-only knowledge specialist consultation peer"
+									: undefined,
 						actor,
 					});
 					const persona = summarizePersona(record);

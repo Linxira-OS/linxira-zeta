@@ -112,6 +112,25 @@ function isGoogleAuthorizationHost(hostname: string): boolean {
 	return host === "accounts.google.com" || host.endsWith(".accounts.google.com");
 }
 
+/**
+ * Slack's OAuth endpoints follow Slack's own `oauth.v2.access` /
+ * `oauth.v2.user.access` contract and do not accept the MCP RFC 8707
+ * `resource` / `scope` arguments. Skipping those on Slack URLs keeps the
+ * hosted Slack MCP flow usable with the discovered or manually configured
+ * Slack endpoints.
+ */
+function isSlackOAuthEndpoint(rawUrl: string, kind: "authorize" | "token"): boolean {
+	try {
+		const url = new URL(rawUrl);
+		if (!/(^|\.)slack\.com$/i.test(url.hostname)) return false;
+		return kind === "token"
+			? /^\/api\/oauth\.v2(?:\.user)?\.access\/?$/.test(url.pathname)
+			: /^\/oauth\/v2(?:_user)?\/authorize\/?$/.test(url.pathname);
+	} catch {
+		return false;
+	}
+}
+
 function hasOAuthScope(scopes: string | null | undefined, scope: string): boolean {
 	return !!scopes && scopes.split(/\s+/).includes(scope);
 }
@@ -484,10 +503,11 @@ export class MCPOAuthFlow extends OAuthCallbackFlow {
 			params.set("access_type", "offline");
 		}
 		const existingResource = params.get("resource")?.trim();
+		const slackAuthorize = isSlackOAuthEndpoint(this.config.authorizationUrl, "authorize");
 		if (this.#resource && !this.config.stripSameOriginResource) {
 			// Protected-resource or authorization-server metadata identifies the
 			// requested audience; a query carried by the endpoint URL does not.
-			params.set("resource", this.#resource);
+			if (!slackAuthorize) params.set("resource", this.#resource);
 		} else if (existingResource) {
 			// An embedded resource outranks OMP's server-URL fallback. Gateway-
 			// hosted MCP servers can use origin-only or path-scoped audiences.
@@ -501,7 +521,7 @@ export class MCPOAuthFlow extends OAuthCallbackFlow {
 				this.#resource = undefined;
 			}
 		} else if (this.#resource) {
-			params.set("resource", this.#resource);
+			if (!slackAuthorize) params.set("resource", this.#resource);
 		}
 		params.set("redirect_uri", redirectUri);
 		params.set("state", state);
@@ -539,7 +559,7 @@ export class MCPOAuthFlow extends OAuthCallbackFlow {
 		this.#codeVerifier = undefined;
 
 		// Add client secret if provided
-		if (this.#resource) {
+		if (this.#resource && !isSlackOAuthEndpoint(this.config.tokenUrl, "token")) {
 			params.set("resource", this.#resource);
 		}
 		const clientSecret = this.config.clientSecret ?? this.#registeredClientSecret;
@@ -860,15 +880,16 @@ export async function refreshMCPOAuthToken(
 	});
 	const normalizedClientId = clientId?.trim();
 	if (normalizedClientId) params.set("client_id", normalizedClientId);
+	const slackTokenEndpoint = isSlackOAuthEndpoint(tokenUrl, "token");
 	// Drop redundant indicators so refresh stays consistent with the initial
 	// grant; see {@link filterResourceIndicator} for context.
 	const resolvedResource = filterResourceIndicator(resolveResourceUri(resource), filterAnchor, {
 		stripSameOriginResource: optsFromTrailing?.stripSameOriginResource,
 	});
-	if (resolvedResource) params.set("resource", resolvedResource);
+	if (resolvedResource && !slackTokenEndpoint) params.set("resource", resolvedResource);
 	if (clientSecret) params.set("client_secret", clientSecret);
 	const scope = optsFromTrailing?.scope?.trim();
-	if (scope) params.set("scope", scope);
+	if (scope && !slackTokenEndpoint) params.set("scope", scope);
 
 	const response = await fetchImpl(tokenUrl, {
 		method: "POST",
@@ -883,11 +904,21 @@ export async function refreshMCPOAuthToken(
 	}
 
 	const data = (await response.json()) as {
-		access_token: string;
+		access_token?: string;
 		refresh_token?: string;
 		expires_in?: number;
 		scope?: string;
+		ok?: boolean;
+		error?: string;
+		error_description?: string;
 	};
+	// Slack (and similar Web API endpoints) report failure as HTTP 200 with
+	// `{ ok: false, error }` and no access token; never overwrite the stored
+	// credential with an empty access token.
+	if (data.ok === false || typeof data.access_token !== "string" || data.access_token.trim() === "") {
+		const detail = data.error_description ?? data.error;
+		throw new Error(`MCP OAuth refresh returned no access token${detail ? `: ${detail}` : ""}`);
+	}
 	const expiresIn = data.expires_in ?? 3600;
 	const grantedScope = typeof data.scope === "string" ? data.scope.trim() : "";
 	return {

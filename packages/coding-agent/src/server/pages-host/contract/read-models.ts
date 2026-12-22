@@ -248,6 +248,114 @@ export interface SessionHistoryReadModel {
 	readonly total: number;
 }
 
+/** Live turn activity for one backend-owned session tab. */
+export type SessionTabActivity = "running" | "waiting" | "idle";
+
+/**
+ * One backend-owned session tab (mirrors `web-gateway/tabs.ts`). The strip is
+ * global and owned by the serving backend; closing a tab never stops its
+ * session. Paths are included because the tab strip labels and groups tabs by
+ * repo/workspace, matching the TUI/attach tab strip contract.
+ */
+export interface SessionTabView {
+	readonly id: string;
+	readonly sessionId: string;
+	readonly sessionFile: string | null;
+	readonly cwd: string;
+	readonly workspace: string;
+	readonly projectRoot: string;
+	/** Basename of the project/workspace root (repo name in the tab label). */
+	readonly repoName: string;
+	readonly order: number;
+	readonly title?: string;
+	readonly createdAt: string;
+	readonly updatedAt: string;
+	readonly lastActiveAt?: string;
+	readonly active: boolean;
+	/** False when neither a live wrapper nor an on-disk transcript can be found. */
+	readonly available: boolean;
+	readonly live: boolean;
+	readonly activity?: SessionTabActivity;
+	readonly clientCount?: number;
+	/** Visible warning for a missing/deleted session file. */
+	readonly warning?: string;
+}
+
+/** Persisted backend tab strip with live availability/projection. */
+export interface SessionTabsView {
+	readonly version: 1;
+	readonly revision: number;
+	readonly tabs: ReadonlyArray<SessionTabView>;
+	readonly activeTabId: string | null;
+	readonly activeSessionId: string | null;
+	readonly updatedAt: string;
+	readonly warnings: ReadonlyArray<string>;
+}
+
+/** Language requested for the localized settings panel. */
+export type SettingsPanelLanguage = "en" | "zh";
+
+/** Control types the Settings panel renders (mirrors the gateway schema DTO). */
+export type SettingsPanelControlType =
+	| "boolean"
+	| "enum"
+	| "submenu"
+	| "text"
+	| "providerLimits"
+	| "modelRoles"
+	| "multiselect";
+
+/** Section/tab identifiers are open strings; the gateway schema owns the order. */
+export type SettingsPanelScope = "global" | "project";
+
+export interface SettingsPanelTab {
+	readonly id: string;
+	readonly label: string;
+}
+
+export interface SettingsPanelOption {
+	readonly value: string;
+	readonly label: string;
+	readonly description?: string;
+}
+
+/**
+ * One normalized Settings panel row. Sensitive/credential rows are always
+ * masked (`secret`, `redacted`, `readonly` true) and can never be written
+ * through `settings.panel.set`; the raw credential value never crosses the
+ * host boundary.
+ */
+export interface SettingsPanelEntry {
+	readonly path: string;
+	readonly label: string;
+	readonly description?: string;
+	readonly type: SettingsPanelControlType;
+	readonly tab: string;
+	readonly group?: string;
+	readonly value: unknown;
+	readonly default?: unknown;
+	readonly options?: ReadonlyArray<SettingsPanelOption>;
+	readonly values?: ReadonlyArray<string>;
+	readonly visible: boolean;
+	/** True for credential/sensitive settings. */
+	readonly secret: boolean;
+	/** True when `value` is a placeholder rather than the stored value. */
+	readonly redacted: boolean;
+	/** True when the panel must not edit this row. */
+	readonly readonly: boolean;
+	/** Config layers this web panel reads/writes for the row. */
+	readonly scopes: ReadonlyArray<SettingsPanelScope>;
+}
+
+/** Full normalized web Settings panel (tabs, section groups, ordered rows). */
+export interface SettingsPanelReadModel {
+	readonly lang: SettingsPanelLanguage;
+	readonly tabs: ReadonlyArray<SettingsPanelTab>;
+	readonly groups: Readonly<Record<string, ReadonlyArray<string>>>;
+	readonly settings: ReadonlyArray<SettingsPanelEntry>;
+	readonly updatedAt: string;
+}
+
 /** Why a resident session is waiting for the operator, when it is waiting. */
 export type ResidentWaitKind = "approval" | "ask" | "plan";
 
@@ -326,6 +434,8 @@ export interface TeamAgentNode extends TeamGraphNodeBase {
 		readonly lifecycle?: "resident" | "ephemeral";
 		readonly cli?: "fast" | "good";
 		readonly model?: string;
+		readonly thinking?: string;
+		readonly personaId?: string;
 		readonly queued?: number;
 	};
 }

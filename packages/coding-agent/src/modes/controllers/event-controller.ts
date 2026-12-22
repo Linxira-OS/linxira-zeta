@@ -80,18 +80,6 @@ import { streamingStringKeysForTool, ToolArgsRevealController } from "./tool-arg
 
 type AgentSessionEventKind = AgentSessionEvent["type"];
 
-const IRC_MESSAGE_VISIBLE_TTL_MS = 10_000;
-/**
- * Concurrent IRC cards allowed in the transcript's live region. Cards land
- * below a still-live block (a running task), where they cannot commit to
- * native scrollback (commits are prefix-only) — every visible card inflates
- * the live region and pushes the live block's uncommitted rows above the
- * window top, where they are neither on screen nor in history. A swarm burst
- * (several agents coordinating at once) must therefore stay bounded: the
- * oldest live-region card retires as soon as a new one would exceed the cap.
- */
-const MAX_LIVE_IRC_CARDS = 4;
-
 const RAW_PARTIAL_JSON_RENDERERS: Record<string, true> = {
 	bash: true,
 	edit: true,
@@ -365,10 +353,6 @@ export class EventController {
 	#retryPending = false;
 	/** Next-message prediction offered as composer ghost text after a completed turn. */
 	readonly composerPrediction: ComposerPredictionController;
-	#ircExpiryTimers = new Map<string, NodeJS.Timeout>();
-	// Insertion-ordered IRC cards not yet retired; values are the transcript
-	// blocks each card contributed (see #retireIrcCard for the guard).
-	#liveIrcCards = new Map<string, TranscriptBlock[]>();
 	// Most recent `wait` tool block whose result still had every watched job
 	// running. Kept un-finalized (live) so the next `wait` call displaces it —
 	// one persistent poll instead of a stack of "waiting on N jobs" frames —
@@ -618,11 +602,6 @@ export class EventController {
 		this.#toolArgsReveal.stop();
 		this.composerPrediction.cancel();
 		this.#setTerminalProgress(false);
-		for (const timer of this.#ircExpiryTimers.values()) {
-			clearTimeout(timer);
-		}
-		this.#ircExpiryTimers.clear();
-		this.#liveIrcCards.clear();
 	}
 
 	/** Close the open read group to new reads; it settles once no read in it is pending. */
@@ -1347,11 +1326,6 @@ export class EventController {
 		this.#restorePinnedErrorInline = true;
 		this.#retryPending = this.ctx.viewSession.isRetrying;
 		this.composerPrediction.cancel();
-		for (const timer of this.#ircExpiryTimers.values()) {
-			clearTimeout(timer);
-		}
-		this.#ircExpiryTimers.clear();
-		this.#liveIrcCards.clear();
 		this.#displaceablePollComponent = undefined;
 		this.#displaceableTodo = undefined;
 		this.#todoSnapshotsInHistory.clear();
@@ -1673,46 +1647,7 @@ export class EventController {
 		}
 		this.#renderedCustomMessages.add(signature);
 		this.#resetReadGroup();
-		const blocks = this.ctx.addMessageToChat(event.message);
-		this.#scheduleIrcExpiry(signature, blocks);
-		this.#enforceIrcCardCap(signature);
-	}
-
-	#scheduleIrcExpiry(signature: string, blocks: TranscriptBlock[]): void {
-		if (blocks.length === 0 || this.#ircExpiryTimers.has(signature)) return;
-		const timer = setTimeout(() => {
-			this.#ircExpiryTimers.delete(signature);
-			this.#retireIrcCard(signature);
-		}, IRC_MESSAGE_VISIBLE_TTL_MS);
-		timer.unref?.();
-		this.#ircExpiryTimers.set(signature, timer);
-		this.#liveIrcCards.set(signature, blocks);
-	}
-
-	/**
-	 * Remove an expired/evicted IRC card only while none of its rows reached
-	 * terminal scrollback; rows already there stay as final history.
-	 */
-	#retireIrcCard(signature: string): void {
-		const blocks = this.#liveIrcCards.get(signature);
-		this.#liveIrcCards.delete(signature);
-		if (!blocks) return;
-		const transcript = this.ctx.shell.transcript;
-		for (const block of blocks) if (!transcript.retired(block)) transcript.remove(block);
-	}
-
-	/** Evict oldest live-region cards beyond {@link MAX_LIVE_IRC_CARDS}. */
-	#enforceIrcCardCap(latestSignature: string): void {
-		while (this.#liveIrcCards.size > MAX_LIVE_IRC_CARDS) {
-			const oldest = this.#liveIrcCards.keys().next().value;
-			if (oldest === undefined || oldest === latestSignature) return;
-			const timer = this.#ircExpiryTimers.get(oldest);
-			if (timer) {
-				clearTimeout(timer);
-				this.#ircExpiryTimers.delete(oldest);
-			}
-			this.#retireIrcCard(oldest);
-		}
+		this.ctx.addMessageToChat(event.message);
 	}
 
 	/**

@@ -48,7 +48,9 @@ import { AgentLifecycleManager, persistAgentTombstone } from "../registry/agent-
 import { type AgentRef, AgentRegistry, MAIN_AGENT_ID } from "../registry/agent-registry";
 import { registerPersistedSubagents, sessionFileBelongsToRoot } from "../registry/persisted-agents";
 import { isLocalAgentSession } from "../session/agent-session-handle";
+import type { AgentSession } from "../session/agent-session";
 import { SessionManager, SessionPersistenceIndeterminateError } from "../session/session-manager";
+import type { Model } from "@linxiraos/pi-catalog/types";
 import { getBundledAgent } from "../task/agents";
 import {
 	type VibeLifecycleClass,
@@ -61,6 +63,10 @@ import {
 	type VibeSpawnLifecycleEvent,
 	type VibeTombstoneReason,
 } from "./lifecycle";
+import { CLI_THINKING_LEVELS, parseCliThinkingLevel } from "../thinking/levels";
+import { resolveSubagentModelOverride } from "../task/model-switch";
+import { resolveTaskAgentIdentity } from "../task/agent-identity";
+import type { ConfiguredThinkingLevel } from "../utils/render-utils";
 import {
 	attachStructuredOutputMetadata,
 	type ExecutorOptions,
@@ -131,6 +137,64 @@ export const VIBE_CLI_AGENT: Record<VibeCli, string> = {
 	fast: "sonic",
 	good: "task",
 };
+
+/** Validate an explicit worker model selector; empty/absent stays undefined. */
+function workerModelSelector(value: unknown): string | undefined {
+	if (value === undefined) return undefined;
+	if (typeof value !== "string") throw new ToolError("model must be a model selector string.");
+	const trimmed = value.trim();
+	if (!trimmed) throw new ToolError("model must not be empty.");
+	if (trimmed.length > 256 || /[\r\n\0]/.test(trimmed)) {
+		throw new ToolError("model must be a single-line selector up to 256 characters.");
+	}
+	return trimmed;
+}
+
+/** Validate an explicit worker thinking selector; `inherit` is not a valid worker override. */
+function workerThinkingSelector(value: unknown): ConfiguredThinkingLevel | undefined {
+	if (value === undefined) return undefined;
+	if (typeof value !== "string") throw new ToolError("thinking must be a thinking selector string.");
+	const trimmed = value.trim();
+	const parsed = trimmed ? parseCliThinkingLevel(trimmed) : undefined;
+	if (parsed === undefined) {
+		throw new ToolError(`Invalid thinking level "${trimmed}". Expected one of: ${CLI_THINKING_LEVELS.join(", ")}.`);
+	}
+	return parsed;
+}
+
+/** Lenient restore helper for persisted lifecycle metadata; malformed old data is ignored. */
+function restoredThinkingSelector(value: string | undefined): ConfiguredThinkingLevel | undefined {
+	if (typeof value !== "string" || !value.trim()) return undefined;
+	return parseCliThinkingLevel(value.trim());
+}
+
+/** Display fallback for a worker's configured model before the first resolved progress. */
+function modelSelectorFromOverride(override: string | string[] | undefined): string | undefined {
+	if (typeof override === "string") return override.trim() || undefined;
+	const first = override?.[0];
+	return typeof first === "string" && first.trim() ? first.trim() : undefined;
+}
+
+/**
+ * Configured `modelAgents` default for a worker, below explicit args/persona/role
+ * and above the bundled CLI default. Checks the role id first, then the virtual
+ * `worker` target, then the bundled agent name (`task`/`sonic`).
+ */
+function configuredWorkerModelDefaults(
+	settings: ToolSession["settings"],
+	targets: readonly string[],
+): { model?: string; thinkingLevel?: ConfiguredThinkingLevel } {
+	for (const target of targets) {
+		if (!target) continue;
+		const identity = resolveTaskAgentIdentity(settings, target);
+		if (identity.model === undefined && identity.thinkingLevel === undefined) continue;
+		return {
+			...(identity.model === undefined ? {} : { model: identity.model }),
+			...(identity.thinkingLevel === undefined ? {} : { thinkingLevel: identity.thinkingLevel }),
+		};
+	}
+	return {};
+}
 
 /** Rebuild a persisted worker's Team scope from lifecycle metadata + current catalog. */
 function restoreTeamScopeFromSpawn(spawn: VibeSpawnLifecycleEvent): TeamWorkerScope | undefined {
@@ -222,6 +286,7 @@ export interface VibeWorkerView {
 	turnMessage?: string;
 	currentTool?: string;
 	model?: string;
+	thinking?: string;
 	turns: number;
 	queued: number;
 	/** Team catalog project/module/lease/lifecycle facts (ADR-0128). */
@@ -235,6 +300,22 @@ export interface VibeWorkerView {
 	lastSummary?: string;
 	violations?: readonly string[];
 	personaId?: string;
+}
+
+/** Result of configuring model/thinking on an existing first-level worker. */
+export interface VibeConfigureOutcome {
+	id: string;
+	model?: string;
+	thinking?: string;
+	/** True when the change was applied to a live local child session as well as persisted. */
+	liveUpdated: boolean;
+}
+
+interface ResolvedWorkerModelSelection {
+	model?: Model;
+	thinkingLevel?: ConfiguredThinkingLevel;
+	explicitThinkingLevel?: boolean;
+	problem?: string;
 }
 
 export interface VibeParentSession {
@@ -341,6 +422,12 @@ interface VibeRecord {
 	lastAudit?: TeamTurnViolationReport;
 	identity: VibeWorkerIdentity;
 	agent: AgentDefinition;
+	/** Configured model selector from args/persona/role/configure (not expanded). */
+	modelSelector?: string;
+	/** Configured thinking selector from args/persona/role/configure. */
+	thinking?: ConfiguredThinkingLevel;
+	/** Last resolved thinking metadata reported by the executor, for display when no selector was set. */
+	resolvedThinking?: ConfiguredThinkingLevel;
 	modelOverride?: string | string[];
 	/** Pre-expansion role alias behind {@link modelOverride}, when the worker agent named one. */
 	modelRole?: string;
@@ -553,6 +640,12 @@ export class VibeSessionRegistry {
 		parentSessionFile?: string | null;
 		queue?: string[];
 		childSessionFile?: string;
+		role?: string;
+		generation?: number;
+		lifecycle?: VibeLifecycleClass;
+		personaId?: string;
+		model?: string;
+		thinking?: string;
 	}): void {
 		const now = Date.now();
 		const scope: VibeOwnerScope = {
@@ -567,8 +660,15 @@ export class VibeSessionRegistry {
 			parentSessionId: scope.parentSessionId,
 			parentSessionFile: scope.parentSessionFile,
 			childSessionFile: record.childSessionFile,
-			agent: getBundledAgent("sonic")!,
-			identity: { role: "test", generation: 1, lifecycle: "resident" },
+			agent: getBundledAgent(record.cli === "good" ? "task" : "sonic")!,
+			identity: {
+				role: record.role ?? "test",
+				generation: record.generation ?? 1,
+				lifecycle: record.lifecycle ?? "resident",
+			},
+			...(record.personaId ? { personaId: record.personaId } : {}),
+			...(record.model ? { modelSelector: record.model } : {}),
+			...(record.thinking ? { thinking: restoredThinkingSelector(record.thinking) } : {}),
 			state: record.state ?? "running",
 			createdAt: now,
 			lastActivityAt: now,
@@ -1420,7 +1520,8 @@ export class VibeSessionRegistry {
 				lastActivity: record.lastActivity,
 				turnMessage: record.turn ? firstLine(record.turn.message, 80) : undefined,
 				currentTool: record.live?.currentTool,
-				model: record.resolvedModel,
+				model: record.resolvedModel ?? record.modelSelector ?? modelSelectorFromOverride(record.modelOverride),
+				thinking: record.thinking ?? record.resolvedThinking ?? record.agent.thinkingLevel,
 				turns: record.turnCount,
 				queued: record.queue.length,
 				...(record.teamScope
@@ -1626,6 +1727,18 @@ export class VibeSessionRegistry {
 		childSessionFile: string,
 	): VibeRecord {
 		const teamScope = restoreTeamScopeFromSpawn(spawn);
+		let personaPack: TeamPersonaPack | undefined;
+		if (spawn.team?.personaId && spawn.team.teamRoot) {
+			try {
+				personaPack = loadTeamPersona(spawn.team.teamRoot, spawn.team.personaId, "worker").pack;
+			} catch {
+				personaPack = undefined;
+			}
+		}
+		const restoredModel = spawn.model ?? spawn.team?.model ?? personaPack?.model;
+		const restoredThinking = restoredThinkingSelector(
+			spawn.thinking ?? spawn.team?.thinking ?? personaPack?.thinking,
+		);
 		return {
 			id: spawn.id,
 			cli: spawn.cli,
@@ -1637,7 +1750,9 @@ export class VibeSessionRegistry {
 			...(spawn.team?.identityPrompt ? { identityPrompt: spawn.team.identityPrompt } : {}),
 			...(spawn.team?.identityApplied ? { identityApplied: spawn.team.identityApplied } : {}),
 			identity: spawn.identity ?? { role: "worker", generation: 1, lifecycle: "resident" },
-			...this.#resolveWorker(session, spawn.cli),
+			...(restoredModel ? { modelSelector: restoredModel } : {}),
+			...(restoredThinking ? { thinking: restoredThinking } : {}),
+			...this.#resolveWorker(session, spawn.cli, restoredModel),
 			state: "idle",
 			createdAt: spawn.createdAt,
 			expiresAt:
@@ -1760,7 +1875,13 @@ export class VibeSessionRegistry {
 			const candidate = candidates.get(event.id);
 			if (!candidate) continue;
 			candidate.lastActivityAt = Number.isFinite(eventTime) ? eventTime : candidate.lastActivityAt;
-			if (event.action === "turn-started" && event.turn >= candidate.turnCount) {
+			if (event.action === "configure") {
+				candidate.spawn = {
+					...candidate.spawn,
+					...(event.model === undefined ? {} : { model: event.model }),
+					...(event.thinking === undefined ? {} : { thinking: event.thinking }),
+				};
+			} else if (event.action === "turn-started" && event.turn >= candidate.turnCount) {
 				candidate.turnCount = event.turn;
 				candidate.inFlight = true;
 				candidate.accepted = false;
@@ -1912,6 +2033,18 @@ export class VibeSessionRegistry {
 		return workers;
 	}
 
+	/** Newest worker record for a durable role in this owner scope (including a retired generation). */
+	#latestRoleRecord(scope: VibeOwnerScope, role: string): VibeRecord | undefined {
+		const normalized = role.trim().toLowerCase();
+		let latest: VibeRecord | undefined;
+		for (const record of this.#records.values()) {
+			if (record.identity.role !== normalized) continue;
+			if (!matchesScope(record, scope)) continue;
+			if (!latest || record.identity.generation > latest.identity.generation) latest = record;
+		}
+		return latest;
+	}
+
 	/** Existing non-terminal worker for a durable role in this owner scope. */
 	findRole(session: ToolSession, role: string): { id: string; state: VibeSessionState } | undefined {
 		const scope = this.ownerScope(session);
@@ -1935,8 +2068,10 @@ export class VibeSessionRegistry {
 			lifecycle?: VibeLifecycleClass;
 			name?: string;
 			prompt: string;
-			/** Persona-selected model pattern; overrides the bundled agent default. */
+			/** Explicit lead-only model selector; overrides persona/role/bundled default. */
 			model?: string;
+			/** Explicit lead-only thinking selector; overrides persona/role/bundled default. */
+			thinking?: string;
 			/** Optional worker checkout; defaults to the director's cwd. */
 			cwd?: string;
 			/** Optional Team persona role-pack id (ADR-0092). */
@@ -1952,6 +2087,170 @@ export class VibeSessionRegistry {
 	): Promise<VibeSpawnOutcome> {
 		const scope = this.ownerScope(session);
 		return this.#withTerminationLock(scope, () => this.#spawnLocked(session, scope, args));
+	}
+
+	/**
+	 * Change model/thinking on an existing first-level worker. Updates the live
+	 * child session when possible and persists a configure lifecycle record for
+	 * rehydrate/next generation; other owners, nested agents and dead workers
+	 * are refused.
+	 */
+	async configure(
+		session: ToolSession,
+		args: { session: string; model?: string; thinking?: string },
+	): Promise<VibeConfigureOutcome> {
+		const scope = this.ownerScope(session);
+		const record = this.#record(scope, args.session);
+		if (record.killed || record.terminating || record.state === "dead") {
+			throw new ToolError(`Vibe session "${record.id}" is dead. Spawn a new one with vibe_spawn.`);
+		}
+		const ref = AgentRegistry.global().get(record.id);
+		if (ref && (ref.kind !== "sub" || ref.parentId !== record.ownerId)) {
+			throw new ToolError(`Vibe session "${record.id}" is not a direct first-level worker of this session.`);
+		}
+		if (args.model === undefined && args.thinking === undefined) {
+			throw new ToolError("vibe_configure requires model and/or thinking.");
+		}
+		const requestedModel = workerModelSelector(args.model);
+		const requestedThinking = workerThinkingSelector(args.thinking);
+		const nextModel = args.model === undefined ? record.modelSelector : requestedModel;
+		const nextThinking = args.thinking === undefined ? record.thinking : requestedThinking;
+		const registered = this.#registeredAgent(record);
+		const liveHandle = registered?.session;
+		const localLive = liveHandle && isLocalAgentSession(liveHandle) ? liveHandle : undefined;
+		const resolved = requestedModel
+			? this.#resolveWorkerModelSelection(requestedModel, session, localLive)
+			: undefined;
+		if (resolved?.problem) throw new ToolError(resolved.problem);
+		let liveUpdated = false;
+		if (localLive && this.#supportsModelControls(localLive)) {
+			await this.#applyConfigToLocalSession(localLive, {
+				modelSelector: args.model === undefined ? undefined : nextModel,
+				thinking: args.thinking === undefined ? undefined : nextThinking,
+				applyModel: args.model !== undefined,
+				applyThinking: args.thinking !== undefined,
+				resolved,
+			});
+			liveUpdated = true;
+		}
+		if (record.childSessionFile) {
+			const persisted = await this.#appendLifecycleEvent(
+				session,
+				{
+					...this.#eventBase(record),
+					action: "configure",
+					...(args.model === undefined || nextModel === undefined ? {} : { model: nextModel }),
+					...(args.thinking === undefined || nextThinking === undefined ? {} : { thinking: nextThinking }),
+				},
+				record.parentSessionFile,
+				record,
+			);
+			if (!persisted) {
+				throw new ToolError(`Vibe session "${record.id}" changed parent scope before it could be configured.`);
+			}
+		}
+		if (args.model !== undefined) {
+			record.modelSelector = nextModel;
+			record.resolvedModel = undefined;
+			const resolvedWorker = this.#resolveWorker(session, record.cli, nextModel);
+			record.modelOverride = resolvedWorker.modelOverride;
+			record.modelRole = resolvedWorker.modelRole;
+		}
+		if (args.thinking !== undefined) record.thinking = nextThinking;
+		this.#notifyChanged();
+		return {
+			id: record.id,
+			...(record.modelSelector ? { model: record.modelSelector } : {}),
+			...(record.thinking ? { thinking: record.thinking } : {}),
+			liveUpdated,
+		};
+	}
+
+	#supportsModelControls(session: {
+		setModelTemporary?: unknown;
+		setThinkingLevel?: unknown;
+		configuredThinkingLevel?: unknown;
+		settings?: unknown;
+		modelRegistry?: unknown;
+	}): boolean {
+		return (
+			typeof session.setModelTemporary === "function" &&
+			typeof session.setThinkingLevel === "function" &&
+			typeof session.configuredThinkingLevel === "function" &&
+			session.settings !== undefined &&
+			session.modelRegistry !== undefined
+		);
+	}
+
+	#resolveWorkerModelSelection(
+		selector: string,
+		session: ToolSession,
+		liveSession?: AgentSession,
+	): ResolvedWorkerModelSelection | undefined {
+		const host =
+			liveSession !== undefined
+				? { settings: liveSession.settings, modelRegistry: liveSession.modelRegistry }
+				: session.modelRegistry !== undefined
+					? { settings: session.settings, modelRegistry: session.modelRegistry }
+					: undefined;
+		if (!host) return undefined;
+		return resolveSubagentModelOverride(selector, host);
+	}
+
+	/** Apply configured model/thinking to a live local child session; no-op when already matching. */
+	async #applyConfigToLocalSession(
+		live: AgentSession,
+		config: {
+			modelSelector?: string;
+			thinking?: ConfiguredThinkingLevel;
+			applyModel: boolean;
+			applyThinking: boolean;
+			resolved?: ResolvedWorkerModelSelection;
+		},
+	): Promise<void> {
+		const resolved =
+			config.applyModel && config.modelSelector
+				? (config.resolved ?? resolveSubagentModelOverride(config.modelSelector, live))
+				: undefined;
+		if (resolved?.problem) throw new ToolError(resolved.problem);
+		const current = live.model;
+		const target = resolved?.model;
+		const sameModel =
+			!config.applyModel ||
+			(current !== undefined &&
+				target !== undefined &&
+				current.provider === target.provider &&
+				current.id === target.id);
+		const currentThinking = live.configuredThinkingLevel();
+		const desiredThinking = config.thinking;
+		const thinkingChanged =
+			config.applyThinking && desiredThinking !== undefined && currentThinking !== desiredThinking;
+		if (!sameModel && target) {
+			try {
+				await live.setModelTemporary(target, desiredThinking ?? resolved?.thinkingLevel);
+			} catch (error) {
+				throw new ToolError(error instanceof Error ? error.message : String(error));
+			}
+			return;
+		}
+		if (thinkingChanged && desiredThinking !== undefined) {
+			live.setThinkingLevel(desiredThinking);
+		}
+	}
+
+	/** Reconcile a worker's persisted model/thinking onto its revived session before a follow-up turn. */
+	async #applyWorkerConfigBeforeTurn(record: VibeRecord): Promise<void> {
+		if (record.modelSelector === undefined && record.thinking === undefined) return;
+		const registered = this.#registeredAgent(record);
+		if (!registered) return;
+		const live = registered.session ?? (await AgentLifecycleManager.global().ensureLive(record.id));
+		if (!isLocalAgentSession(live) || !this.#supportsModelControls(live)) return;
+		await this.#applyConfigToLocalSession(live, {
+			...(record.modelSelector === undefined ? {} : { modelSelector: record.modelSelector }),
+			...(record.thinking === undefined ? {} : { thinking: record.thinking }),
+			applyModel: record.modelSelector !== undefined,
+			applyThinking: record.thinking !== undefined,
+		});
 	}
 
 	#residentCount(scope: VibeOwnerScope): number {
@@ -1974,6 +2273,7 @@ export class VibeSessionRegistry {
 			name?: string;
 			prompt: string;
 			model?: string;
+			thinking?: string;
 			cwd?: string;
 			persona?: string;
 			newGeneration?: boolean;
@@ -2148,11 +2448,28 @@ export class VibeSessionRegistry {
 			}
 		}
 		const generation = this.#nextRoleGeneration(session, scope, role);
-		const { agent, modelOverride, modelRole } = this.#resolveWorker(
-			session,
-			args.cli,
-			args.model ?? personaPack?.model,
-		);
+		// Precedence: explicit args > previous-generation config (newGeneration only) > persona > role > CLI default.
+		const explicitModel = workerModelSelector(args.model);
+		const explicitThinking = workerThinkingSelector(args.thinking);
+		const previous = args.newGeneration ? this.#latestRoleRecord(scope, role) : undefined;
+		const personaModel = personaPack?.model;
+		const personaThinking = personaPack?.thinking;
+		const roleModel = catalogRole?.model;
+		const roleThinking = catalogRole?.thinking;
+		const agentDefaults = configuredWorkerModelDefaults(session.settings, [role, "worker", VIBE_CLI_AGENT[args.cli]]);
+		const modelSelector =
+			explicitModel ??
+			previous?.modelSelector ??
+			(personaModel === undefined ? undefined : workerModelSelector(personaModel)) ??
+			(roleModel === undefined ? undefined : workerModelSelector(roleModel)) ??
+			(agentDefaults.model === undefined ? undefined : workerModelSelector(agentDefaults.model));
+		const thinking =
+			explicitThinking ??
+			previous?.thinking ??
+			(personaThinking === undefined ? undefined : workerThinkingSelector(personaThinking)) ??
+			(roleThinking === undefined ? undefined : workerThinkingSelector(roleThinking)) ??
+			agentDefaults.thinkingLevel;
+		const { agent, modelOverride, modelRole } = this.#resolveWorker(session, args.cli, modelSelector);
 		const requested = sanitizeAgentId(args.name);
 		const baseName = requested ?? (args.name ? generateTaskName() : `${role}-${generation}`);
 		if (!session.agentOutputManager) {
@@ -2197,6 +2514,8 @@ export class VibeSessionRegistry {
 			...(identityApplied ? { identityApplied } : {}),
 			identity,
 			agent,
+			...(modelSelector ? { modelSelector } : {}),
+			...(thinking ? { thinking } : {}),
 			modelOverride,
 			modelRole,
 			state: "starting",
@@ -2226,6 +2545,8 @@ export class VibeSessionRegistry {
 						identity,
 						childSessionFile: childSessionName,
 						...(record.cwd ? { cwd: record.cwd } : {}),
+						...(modelSelector ? { model: modelSelector } : {}),
+						...(thinking ? { thinking } : {}),
 						...(teamScope
 							? {
 									team: {
@@ -2237,6 +2558,8 @@ export class VibeSessionRegistry {
 										...(teamScope.inPlace ? { inPlace: true } : {}),
 										...(identityPrompt ? { identityPrompt } : {}),
 										...(identityApplied ? { identityApplied } : {}),
+										...(modelSelector ? { model: modelSelector } : {}),
+										...(thinking ? { thinking } : {}),
 									},
 								}
 							: {}),
@@ -3096,7 +3419,7 @@ export class VibeSessionRegistry {
 		};
 		const teamPersona =
 			(session.taskDepth ?? 0) === 0 && this.#teamScopes.has(scopeKey(ownerScope, ""))
-				? resolveTeamPersonaForRole(workerCwd, record.identity.role ?? "worker")
+				? resolveTeamPersonaForRole(workerCwd, record.personaId ?? record.identity.role ?? "worker")
 				: undefined;
 		return {
 			cwd: workerCwd,
@@ -3114,7 +3437,7 @@ export class VibeSessionRegistry {
 			modelRole: record.modelRole,
 			agentMode: "vibe",
 			parentActiveModelPattern: parent.getActiveModelString?.(),
-			thinkingLevel: record.agent.thinkingLevel,
+			thinkingLevel: record.thinking ?? record.agent.thinkingLevel,
 			...(schema === undefined
 				? {}
 				: {
@@ -3198,6 +3521,7 @@ export class VibeSessionRegistry {
 		const onProgress = (progress: AgentProgress): void => {
 			mergeTrace(turn, progress);
 			record.resolvedModel = progress.resolvedModel ?? record.resolvedModel;
+			record.resolvedThinking = progress.resolvedThinkingLevel ?? record.resolvedThinking;
 			// recentOutput is newest-first; keep the latest lines oldest-first for display.
 			record.live = {
 				currentTool: progress.currentTool,
@@ -3335,9 +3659,12 @@ export class VibeSessionRegistry {
 						}
 						if (record.teamScope) teamSnapshot = await captureTeamWorkspaceSnapshot(record.teamScope);
 						// A revived worker starts a fresh AgentSession; reconcile its
-						// journaled goal before the executor builds the turn request so
-						// the active goal prompt lands in this turn.
-						if (!options.first) await this.#restoreGoalForWorkerTurn(record);
+						// journaled goal and configured model/thinking before the executor
+						// builds the turn request so both apply to this turn.
+						if (!options.first) {
+							await this.#applyWorkerConfigBeforeTurn(record);
+							await this.#restoreGoalForWorkerTurn(record);
+						}
 						result = options.first
 							? await runSubprocess(
 									await this.#buildSpawnOptions(session, record, message, turnSignal, onProgress, turn.schema),

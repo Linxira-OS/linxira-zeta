@@ -7,7 +7,7 @@ Use `list`, `presets`, `servers`, `status`, and `describe` to inspect configurat
 - `servers` — alias of `list`.
 - `status` — compact counts of presets, servers, and on-demand admissions.
 - `describe` — one server summary (tool names/summaries, no schemas) or one tool descriptor with schema.
-- `install` — install a built-in preset (`target` as preset id/server name), or a custom server from `target` (name) plus `url` (http/sse) or `command`/`args` (stdio), optional `env`, `headers`, `cwd`, `timeout`, `toolExposure`, `scope`.
+- `install` — install a built-in preset (`target` as preset id/server name), or a custom server from `target` (name) plus `url` (http/sse) or `command`/`args` (stdio), optional `env`, `headers`, `cwd`, `timeout`, `toolExposure`, `scope`. HTTP/SSE servers that require manual OAuth client metadata (for example Slack hosted MCP at `https://mcp.slack.com/mcp`) accept an `oauth` object (`clientId`, `clientSecret`, `authorizationUrl`, `tokenUrl`, `scope`, `resource`, `redirectUri`, `callbackPort`, `callbackPath`, `prompt`); if the initial connection fails with an OAuth challenge the definition stays installed and the user/agent completes authorization with `/mcp reauth <name>`.
 - `enable` / `disable` — toggle a preset (user/global setting) or a configured server; a real user/project config entry shadows the same-named preset.
 - `remove` — uninstall a preset or remove a custom server config entry (optional `scope`); read-only discovered servers are refused with guidance.
 - `reload` — rediscover and reconnect owned MCP servers.

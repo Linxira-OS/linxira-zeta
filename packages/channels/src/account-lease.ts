@@ -87,6 +87,11 @@ export function channelCredentialFingerprint(instance: ChannelAccountIdentity): 
 		case "discord":
 			account = accountString(credentials, "botToken");
 			break;
+		case "slack":
+			// The bot token identifies the Slack app's bot account; the app-level
+			// token only enables Socket Mode and may be rotated independently.
+			account = accountString(credentials, "botToken") || accountString(credentials, "appToken");
+			break;
 		case "qq": {
 			const mode = accountString(credentials, "mode") || "forward";
 			const endpoint = accountString(credentials, "endpoint");

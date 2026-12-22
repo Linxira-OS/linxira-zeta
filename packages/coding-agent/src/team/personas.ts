@@ -22,6 +22,7 @@ import { validateDevPluginDirectoryAt, type DevPluginValidation } from "../exten
 import { isWithin, removeTreeSafely, type DevPluginLocation } from "../extensibility/plugins/dev/paths";
 import { PLUGIN_MANIFEST_KEYS } from "../extensibility/plugins/types";
 import { resolveTeamLocationSync } from "./paths";
+import { normalizeTeamModelSelector, normalizeTeamThinkingLevel } from "./catalog";
 import { TeamError } from "./errors";
 
 export const TEAM_PERSONA_SCHEMA_VERSION = 1;
@@ -284,6 +285,24 @@ function assertOneLine(value: string | undefined, field: string, fallback: strin
 	if (!text) throw new TeamPersonaError(`${field} must not be empty.`);
 	if (/[\r\n]/.test(text)) throw new TeamPersonaError(`${field} must be one line.`);
 	return text.slice(0, 512);
+}
+
+function personaModel(value: string | undefined, field = "identity.model"): string | undefined {
+	if (value === undefined || value.trim() === "") return undefined;
+	try {
+		return normalizeTeamModelSelector(value, field);
+	} catch (error) {
+		throw new TeamPersonaError(error instanceof Error ? error.message : String(error));
+	}
+}
+
+function personaThinking(value: string | undefined, field = "identity.thinking"): string | undefined {
+	if (value === undefined || value.trim() === "") return undefined;
+	try {
+		return normalizeTeamThinkingLevel(value, field);
+	} catch (error) {
+		throw new TeamPersonaError(error instanceof Error ? error.message : String(error));
+	}
 }
 
 function normalizeIdentity(
@@ -565,8 +584,8 @@ export function createPersona(input: TeamPersonaInput): TeamPersonaRecord {
 	const description = assertOneLine(input.description, "description", `Team persona ${name}`);
 	const instructions = assertInstructions(input.instructions);
 	const skills = normalizeSkills(input.skills);
-	const model = input.model?.trim() || undefined;
-	const thinking = input.thinking?.trim() || undefined;
+	const model = personaModel(input.model);
+	const thinking = personaThinking(input.thinking);
 	const memoryScope = input.memoryScope ?? "team";
 	const workingFolder = input.workingFolder === undefined ? undefined : validateWorkingFolder(input.workingFolder);
 	const responsibility = input.responsibility?.trim() || undefined;
@@ -634,18 +653,9 @@ export function updatePersona(teamRoot: string, id: string, patch: TeamPersonaPa
 	const instructions =
 		patch.instructions === undefined ? existing.identity.instructions : assertInstructions(patch.instructions);
 	const skills = patch.skills === undefined ? existing.identity.skills : normalizeSkills(patch.skills);
-	const model =
-		patch.model === undefined
-			? existing.identity.model
-			: patch.model === null
-				? undefined
-				: patch.model.trim() || undefined;
+	const model = patch.model === undefined ? existing.identity.model : personaModel(patch.model ?? undefined);
 	const thinking =
-		patch.thinking === undefined
-			? existing.identity.thinking
-			: patch.thinking === null
-				? undefined
-				: patch.thinking.trim() || undefined;
+		patch.thinking === undefined ? existing.identity.thinking : personaThinking(patch.thinking ?? undefined);
 	const memoryScope = patch.memoryScope ?? existing.identity.memoryScope;
 	const workingFolder =
 		patch.workingFolder === undefined

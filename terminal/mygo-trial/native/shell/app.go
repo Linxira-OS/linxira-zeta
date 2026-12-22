@@ -6,8 +6,12 @@ package shell
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -16,8 +20,12 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/guide"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/browser"
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/gitops"
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/i18n"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/panels"
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/sysmon"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/term"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/theme"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/tsp"
@@ -37,22 +45,82 @@ type WorkspaceEntry struct {
 	Active bool
 }
 
+// WindowHooks lets the native host integrate a shell window with multiple
+// backend windows, the tray, and launch-at-login preferences.
+type WindowHooks struct {
+	// OpenWindow opens a new native window bound to an existing backend
+	// window. screenX/screenY are <= 0 when no drop position was supplied.
+	OpenWindow func(windowID string, screenX, screenY int)
+	// DestroyWindow closes this native window without hide-to-tray or
+	// backend cleanup; used after the backend already closed it.
+	DestroyWindow func()
+	// ShowWindow brings this window to the front (used by the tray).
+	ShowWindow func()
+	// Autostart gets and sets launch-at-login.
+	Autostart    func() bool
+	SetAutostart func(bool) error
+	// CloseToTray gets and sets whether closing the window hides it to tray.
+	CloseToTray    func() bool
+	SetCloseToTray func(bool) error
+	// LocaleChanged reports the resolved app:language tag so the host can
+	// localize tray labels.
+	LocaleChanged func(locale string)
+}
+
 // App owns the native Terminal window state.
 type App struct {
 	Client      *wavesrv.Client
 	Win         *mygo.Window
+	WindowID    string
+	Hooks       WindowHooks
 	StorageDir  string
 	HomeDir     string
 	CDPEndpoint string
 
-	Snapshot   *ui.Signal[*wavesrv.Snapshot]
-	Tabs       *ui.Signal[[]TabEntry]
-	Workspaces *ui.Signal[[]WorkspaceEntry]
-	Error      *ui.Signal[string]
-	Status     *ui.Signal[string]
+	Snapshot           *ui.Signal[*wavesrv.Snapshot]
+	Tabs               *ui.Signal[[]TabEntry]
+	Workspaces         *ui.Signal[[]WorkspaceEntry]
+	Error              *ui.Signal[string]
+	Status             *ui.Signal[string]
+	helpOpen           *ui.Signal[bool]
+	helpLang           *ui.Signal[int]
+	aboutOpen          *ui.Signal[bool]
+	welcomeOpen        *ui.Signal[bool]
+	welcomeLang        *ui.Signal[string]
+	settingsDialogOpen *ui.Signal[bool]
+	settingsSection    *ui.Signal[string]
+	settingsRev        *ui.Signal[int]
+	maximized          *ui.Signal[bool]
+	locale             *ui.Signal[string]
+	perfRev            *ui.Signal[int]
+	perfQuery          *ui.Signal[string]
+	killPID            *ui.Signal[int]
+	killName           *ui.Signal[string]
+	killErr            *ui.Signal[string]
+	jobStatusRev       *ui.Signal[int]
+	chordMode          *ui.Signal[string]
+
+	configMu        sync.RWMutex
+	configSettings  map[string]any
+	configVersion   string
+	configBuildTime string
+
+	perfMu       sync.Mutex
+	perfSnapshot sysmon.Snapshot
+	perfReady    bool
+	perfSampler  *sysmon.Sampler
+	perfCancel   context.CancelFunc
+	perfStarted  bool
+	localeWatch  bool
+
+	chordMu     sync.Mutex
+	chordSeq    uint64
+	chordCancel func()
+	jobStatusMu sync.Mutex
 
 	mu         sync.Mutex
 	ctx        *ui.Context
+	statusKey  i18n.Key
 	initial    *wavesrv.InitialView
 	rpc        *wavesrv.RPC
 	refreshing bool
@@ -64,35 +132,61 @@ type App struct {
 	cancel     context.CancelFunc
 
 	// Main-thread owned block state, created lazily during view building.
-	termBlocks            map[string]*term.Block
-	termSizes             map[string]termSize
-	termRPCs              map[string]*wavesrv.RPC
-	tspHosts              map[string]*tsp.Host
-	tspSnaps              map[string]*ui.Signal[tsp.HostSnapshot]
-	blockTitles           map[string]*ui.Signal[string]
-	blockKey              map[string]string // blockID -> layout container identity
-	splitSignals          map[string]*ui.Signal[float32]
-	sidebarWidth          *ui.Signal[float32]
-	sidebarCollapsed      *ui.Signal[bool]
-	focusedNode           *ui.Signal[string]
-	renamingTabID         *ui.Signal[string]
-	tabRenameDraft        *ui.Signal[string]
-	renamingWorkspaceID   *ui.Signal[string]
-	workspaceRenameDraft  *ui.Signal[string]
-	lastWindowTitle       string
-	themeApplied          bool
-	themeWatch            bool
-	shellPrefsLoaded      bool
-	savedSidebarWidth     float32
-	savedSidebarCollapsed bool
-	layoutPersistSeq      uint64
-	layoutPersistTimer    *time.Timer
-	prefsPersistSeq       uint64
-	prefsPersistTimer     *time.Timer
-	browserMgr            *browser.Manager
-	previews              map[string]*panels.PreviewModel
-	previewTrees          map[string]*panels.FileTree
-	settingsStates        map[string]*settingsState
+	termBlocks           map[string]*term.Block
+	termSizes            map[string]termSize
+	termRPCs             map[string]*wavesrv.RPC
+	tspHosts             map[string]*tsp.Host
+	tspSnaps             map[string]*ui.Signal[tsp.HostSnapshot]
+	hostsRev             *ui.Signal[int]
+	tspPages             map[string]*tspPageState
+	blockTitles          map[string]*ui.Signal[string]
+	blockKey             map[string]string // blockID -> layout container identity
+	splitSignals         map[string]*ui.Signal[float32]
+	sidebarCollapsed     *ui.Signal[bool]
+	focusedNode          *ui.Signal[string]
+	renamingTabID        *ui.Signal[string]
+	tabRenameDraft       *ui.Signal[string]
+	renamingWorkspaceID  *ui.Signal[string]
+	workspaceRenameDraft *ui.Signal[string]
+	lastWindowTitle      string
+	themeApplied         bool
+	themeWatch           bool
+	shellPrefsLoaded     bool
+	savedShellPrefs      shellPrefs
+	welcomeSeen          bool
+	welcomeLangWatched   bool
+	sidebarModeBridge    bool
+	layoutPersistSeq     uint64
+	layoutPersistTimer   *time.Timer
+	browserMgr           *browser.Manager
+	previews             map[string]*panels.PreviewModel
+	previewTrees         map[string]*panels.FileTree
+	sidebarMode          *ui.Signal[string]
+	sidebarTree          *panels.FileTree
+	sidebarTreeRoot      string
+	gitService           *gitops.Service
+	gitStatus            *ui.Signal[gitops.Status]
+	gitBranches          *ui.Signal[[]gitops.Branch]
+	gitLog               *ui.Signal[[]gitops.Commit]
+	gitDiff              *ui.Signal[string]
+	gitCommitMessage     *ui.Signal[string]
+	gitBranchFilter      *ui.Signal[string]
+	gitBranchSelected    *ui.Signal[string]
+	gitDiffPath          *ui.Signal[string]
+	gitDiffStaged        *ui.Signal[bool]
+	gitSelectedCommit    *ui.Signal[string]
+	gitPaneOpen          *ui.Signal[bool]
+	gitPaneTab           *ui.Signal[string]
+	gitLoading           *ui.Signal[bool]
+	gitError             *ui.Signal[string]
+	gitDir               string
+	gitRefreshSeq        uint64
+	settingsStates       map[string]*settingsState
+	blockMenus           map[string]*ui.Signal[bool]
+	connectionDialogs    map[string]*ui.Signal[bool]
+	focusTargets         map[string]ui.Element
+	jobStatuses          map[string]*wavesrv.BlockJobStatusData
+	jobStatusRPC         map[string]*wavesrv.RPC
 }
 
 // AttachWindow gives the app its native window and prepares browser
@@ -102,7 +196,24 @@ func (a *App) AttachWindow(win *mygo.Window) {
 	if win == nil {
 		return
 	}
-	win.SetMenu(a.buildMenu())
+	win.OnMaximize(func() {
+		if a.maximized != nil {
+			a.maximized.Set(true)
+		}
+	})
+	win.OnUnmaximize(func() {
+		if a.maximized != nil {
+			a.maximized.Set(false)
+		}
+	})
+	win.OnRestore(func() {
+		if a.maximized != nil {
+			a.maximized.Set(win.IsMaximized())
+		}
+	})
+	if a.maximized != nil {
+		a.maximized.Set(win.IsMaximized())
+	}
 	a.syncWindowTitle(a.Snapshot.Peek(), a.Workspaces.Peek())
 	if a.browserMgr == nil {
 		a.browserMgr = browser.NewManager(win, a.StorageDir)
@@ -134,16 +245,36 @@ func NewApp(client *wavesrv.Client) *App {
 		Tabs:                 ui.NewSignalFunc([]TabEntry{}, equalTabs),
 		Workspaces:           ui.NewSignalFunc([]WorkspaceEntry{}, equalWorkspaces),
 		Error:                ui.NewSignal(""),
-		Status:               ui.NewSignal("Connecting to wavesrv…"),
+		Status:               ui.NewSignal(i18n.T(i18n.DefaultLocale, i18n.StatusConnecting)),
+		helpOpen:             ui.NewSignal(false),
+		helpLang:             ui.NewSignal(guide.Index(guide.DetectLanguage(os.Getenv))),
+		aboutOpen:            ui.NewSignal(false),
+		welcomeOpen:          ui.NewSignal(false),
+		welcomeLang:          ui.NewSignal(i18n.DefaultLocale),
+		settingsDialogOpen:   ui.NewSignal(false),
+		settingsSection:      ui.NewSignal("terminal-general"),
+		settingsRev:          ui.NewSignal(0),
+		maximized:            ui.NewSignal(false),
+		locale:               ui.NewSignal(i18n.DefaultLocale),
+		perfRev:              ui.NewSignal(0),
+		perfQuery:            ui.NewSignal(""),
+		killPID:              ui.NewSignal(0),
+		killName:             ui.NewSignal(""),
+		killErr:              ui.NewSignal(""),
+		jobStatusRev:         ui.NewSignal(0),
+		chordMode:            ui.NewSignal(""),
+		statusKey:            i18n.StatusConnecting,
+		configSettings:       make(map[string]any),
 		termBlocks:           make(map[string]*term.Block),
 		termSizes:            make(map[string]termSize),
 		termRPCs:             make(map[string]*wavesrv.RPC),
 		tspHosts:             make(map[string]*tsp.Host),
 		tspSnaps:             make(map[string]*ui.Signal[tsp.HostSnapshot]),
+		hostsRev:             ui.NewSignal(0).OwnedWrite(),
+		tspPages:             make(map[string]*tspPageState),
 		blockTitles:          make(map[string]*ui.Signal[string]),
 		blockKey:             make(map[string]string),
 		splitSignals:         make(map[string]*ui.Signal[float32]),
-		sidebarWidth:         ui.NewSignal(float32(theme.SidebarWidth)),
 		sidebarCollapsed:     ui.NewSignal(false),
 		focusedNode:          ui.NewSignal(""),
 		renamingTabID:        ui.NewSignal(""),
@@ -153,6 +284,27 @@ func NewApp(client *wavesrv.Client) *App {
 		readyCh:              make(chan struct{}),
 		previews:             make(map[string]*panels.PreviewModel),
 		previewTrees:         make(map[string]*panels.FileTree),
+		sidebarMode:          ui.NewSignal("workspaces"),
+		gitService:           gitops.New(),
+		gitStatus:            ui.NewSignalFunc(gitops.Status{}, equalGitStatus),
+		gitBranches:          ui.NewSignalFunc([]gitops.Branch{}, equalBranches),
+		gitLog:               ui.NewSignalFunc([]gitops.Commit{}, equalCommits),
+		gitDiff:              ui.NewSignal(""),
+		gitCommitMessage:     ui.NewSignal(""),
+		gitBranchFilter:      ui.NewSignal(""),
+		gitBranchSelected:    ui.NewSignal(""),
+		gitDiffPath:          ui.NewSignal(""),
+		gitDiffStaged:        ui.NewSignal(false),
+		gitSelectedCommit:    ui.NewSignal(""),
+		gitPaneOpen:          ui.NewSignal(false),
+		gitPaneTab:           ui.NewSignal("history"),
+		gitLoading:           ui.NewSignal(false),
+		gitError:             ui.NewSignal(""),
+		blockMenus:           make(map[string]*ui.Signal[bool]),
+		connectionDialogs:    make(map[string]*ui.Signal[bool]),
+		focusTargets:         make(map[string]ui.Element),
+		jobStatuses:          make(map[string]*wavesrv.BlockJobStatusData),
+		jobStatusRPC:         make(map[string]*wavesrv.RPC),
 	}
 }
 
@@ -175,13 +327,17 @@ func (a *App) Start() {
 			c.SetThemes(theme.LightTheme(), theme.DarkTheme())
 		}
 	}
+	if c := ui.Current(); c != nil {
+		a.mu.Lock()
+		a.ctx = c
+		a.mu.Unlock()
+	}
 	a.mu.Lock()
 	if a.started || a.Client == nil {
 		a.mu.Unlock()
 		return
 	}
 	a.started = true
-	a.ctx = ui.Current()
 	ctx, cancel := context.WithCancel(context.Background())
 	a.cancel = cancel
 	a.mu.Unlock()
@@ -218,12 +374,12 @@ func (a *App) loop(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		v, err := a.Client.InitialView(ctx)
+		v, err := a.Client.InitialViewForWindow(ctx, a.backendWindowID())
 		if err == nil {
 			initial = v
 			break
 		}
-		a.post(func() { a.Status.Set("Waiting for wavesrv…") })
+		a.post(func() { a.setStatus(i18n.StatusWaiting) })
 		select {
 		case <-ctx.Done():
 			return
@@ -234,9 +390,12 @@ func (a *App) loop(ctx context.Context) {
 		}
 	}
 	a.mu.Lock()
+	if a.WindowID == "" {
+		a.WindowID = initial.WindowID
+	}
 	a.initial = &initial
 	a.mu.Unlock()
-	a.post(func() { a.Status.Set("Loading workspace…") })
+	a.post(func() { a.setStatus(i18n.StatusLoading) })
 	a.requestRefresh()
 
 	var rpc *wavesrv.RPC
@@ -264,10 +423,11 @@ func (a *App) loop(ctx context.Context) {
 			a.rpc = rpc
 			a.mu.Unlock()
 			subCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-			for _, ev := range []string{"waveobj:update", "workspace:update", "config", "blockclose", "controllerstatus"} {
+			for _, ev := range []string{"waveobj:update", "workspace:update", "config", "blockclose", "controllerstatus", "block:jobstatus"} {
 				_ = rpc.Subscribe(subCtx, ev, nil, true)
 			}
 			cancel()
+			go a.refreshConfig(rpc)
 			a.requestRefresh()
 		}
 		select {
@@ -281,14 +441,19 @@ func (a *App) loop(ctx context.Context) {
 			a.mu.Lock()
 			a.rpc = nil
 			a.mu.Unlock()
-			a.post(func() { a.Status.Set("Reconnecting to wavesrv…") })
+			a.post(func() { a.setStatus(i18n.StatusReconnecting) })
 		case ev, ok := <-rpc.Events():
 			if !ok {
 				continue
 			}
 			switch ev.Event {
-			case "waveobj:update", "workspace:update", "config", "blockclose", "controllerstatus":
+			case "waveobj:update", "workspace:update", "blockclose", "controllerstatus":
 				a.requestRefresh()
+			case "config":
+				a.applyConfigEvent(ev)
+				a.requestRefresh()
+			case "block:jobstatus":
+				a.handleBlockJobStatusEvent(ev)
 			}
 		}
 	}
@@ -326,14 +491,14 @@ func (a *App) refreshLoop() {
 		a.post(func() {
 			if err != nil {
 				a.setError(err)
-				a.Status.Set("wavesrv unavailable")
+				a.setStatus(i18n.StatusUnavailable)
 			} else {
 				a.Error.Set("")
 				a.Snapshot.Set(snap)
 				a.Tabs.Set(tabs)
 				a.Workspaces.Set(workspaces)
 				a.reconcileRenameState(tabs, workspaces)
-				a.Status.Set("")
+				a.setStatus("")
 				a.syncWindowTitle(snap, workspaces)
 				a.readyOnce.Do(func() { close(a.readyCh) })
 			}
@@ -352,7 +517,7 @@ func (a *App) refreshLoop() {
 func (a *App) load() (*wavesrv.Snapshot, []TabEntry, []WorkspaceEntry, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	view, err := a.Client.InitialView(ctx)
+	view, err := a.Client.InitialViewForWindow(ctx, a.backendWindowID())
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -380,7 +545,7 @@ func (a *App) load() (*wavesrv.Snapshot, []TabEntry, []WorkspaceEntry, error) {
 	}
 	tabs := make([]TabEntry, 0, len(snap.Workspace.TabIDs))
 	for _, id := range snap.Workspace.TabIDs {
-		name := "Terminal"
+		name := a.t(i18n.BlockTerminal)
 		if t, err := a.Client.GetTab(ctx, id); err == nil && strings.TrimSpace(t.Name) != "" {
 			name = t.Name
 		} else if id == snap.TabID && snap.Tab != nil && strings.TrimSpace(snap.Tab.Name) != "" {
@@ -429,6 +594,12 @@ func (a *App) runAsync(fn func(ctx context.Context) error) {
 		}
 		a.requestRefresh()
 	}()
+}
+
+func (a *App) backendWindowID() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.WindowID
 }
 
 func (a *App) currentSnapshot() *wavesrv.Snapshot {
@@ -480,9 +651,7 @@ func (a *App) closeTab(id string) {
 		}
 		if out != nil && out.CloseWindow {
 			a.post(func() {
-				if a.Win != nil {
-					a.Win.Close()
-				}
+				a.closeWindowAfterBackendClosed()
 			})
 		}
 		return nil
@@ -553,25 +722,47 @@ func (a *App) Close() {
 	if a.layoutPersistTimer != nil {
 		a.layoutPersistTimer.Stop()
 	}
-	if a.prefsPersistTimer != nil {
-		a.prefsPersistTimer.Stop()
-	}
 	a.mu.Unlock()
+	a.perfMu.Lock()
+	perfCancel := a.perfCancel
+	a.perfCancel = nil
+	a.perfStarted = false
+	a.perfMu.Unlock()
+	if perfCancel != nil {
+		perfCancel()
+	}
 	if cancel != nil {
 		cancel()
 	}
+	a.clearSplitChord()
 	if rpc != nil {
 		_ = rpc.Close()
 	}
 	if a.browserMgr != nil {
 		a.browserMgr.Close()
 	}
-	for _, host := range a.tspHosts {
-		host.Dispose()
+	for id, host := range a.tspHosts {
+		if host != nil {
+			host.Dispose()
+			termHostUIs.Delete(host)
+		}
+		delete(a.tspHosts, id)
+		delete(a.tspSnaps, id)
 	}
+	a.bumpTSPHostsRev()
+	a.tspPages = make(map[string]*tspPageState)
 	for _, b := range a.termBlocks {
 		_ = b.Close()
 	}
+}
+
+// bumpTSPHostsRev notifies detached TSP pages that the terminal-host registry
+// changed so restored splits can bind after their owning host registers.
+func (a *App) bumpTSPHostsRev() {
+	if a == nil || a.hostsRev == nil {
+		return
+	}
+	a.hostsRev.Set(a.hostsRev.Peek() + 1)
 }
 
 func (a *App) blockTitle(blockID, fallback string) *ui.Signal[string] {
@@ -579,7 +770,7 @@ func (a *App) blockTitle(blockID, fallback string) *ui.Signal[string] {
 	if sig == nil {
 		title := strings.TrimSpace(fallback)
 		if title == "" {
-			title = "Terminal"
+			title = a.t(i18n.BlockTerminal)
 		}
 		sig = ui.NewSignal(title)
 		a.blockTitles[blockID] = sig
@@ -609,6 +800,343 @@ func equalWorkspaces(a, b []WorkspaceEntry) bool {
 		}
 	}
 	return true
+}
+
+// currentLocale resolves the active UI language from the app:language
+// setting, falling back to English for unknown values.
+func (a *App) currentLocale() string {
+	if a == nil || a.locale == nil {
+		return i18n.DefaultLocale
+	}
+	return i18n.Resolve(a.locale.Peek())
+}
+
+// Locale returns the resolved UI locale for this window.
+func (a *App) Locale() string {
+	return a.currentLocale()
+}
+
+func (a *App) t(key i18n.Key) string {
+	return i18n.T(a.currentLocale(), key)
+}
+
+func (a *App) tf(key i18n.Key, args ...any) string {
+	return i18n.Tf(a.currentLocale(), key, args...)
+}
+
+func (a *App) setStatus(key i18n.Key) {
+	a.mu.Lock()
+	a.statusKey = key
+	a.mu.Unlock()
+	if key == "" {
+		a.Status.Set("")
+		return
+	}
+	a.Status.Set(a.t(key))
+}
+
+func (a *App) setLocale(tag string) {
+	if a == nil || a.locale == nil {
+		return
+	}
+	resolved := i18n.Resolve(tag)
+	if a.locale.Peek() == resolved {
+		return
+	}
+	a.locale.Set(resolved)
+	if a.helpLang != nil {
+		a.helpLang.Set(guide.Index(resolved))
+	}
+	if a.welcomeLang != nil && a.welcomeLang.Peek() != resolved {
+		a.welcomeLang.Set(resolved)
+	}
+	if a.Hooks.LocaleChanged != nil {
+		a.Hooks.LocaleChanged(resolved)
+	}
+	a.mu.Lock()
+	statusKey := a.statusKey
+	a.mu.Unlock()
+	if statusKey != "" && a.Status != nil {
+		a.Status.Set(a.t(statusKey))
+	}
+}
+
+// applyFullConfig caches the full configuration settings and syncs the UI
+// language from app:language. Missing or unknown tags fall back to English.
+func (a *App) applyFullConfig(settings map[string]any, version, buildTime string) {
+	if a == nil {
+		return
+	}
+	copied := make(map[string]any, len(settings))
+	for key, val := range settings {
+		copied[key] = val
+	}
+	a.configMu.Lock()
+	a.configSettings = copied
+	if v := strings.TrimSpace(version); v != "" {
+		a.configVersion = v
+	}
+	if v := strings.TrimSpace(buildTime); v != "" {
+		a.configBuildTime = v
+	}
+	a.configMu.Unlock()
+	lang := ""
+	if raw, ok := copied["app:language"].(string); ok {
+		lang = raw
+	}
+	a.setLocale(i18n.Resolve(lang))
+}
+
+func (a *App) configString(key string) string {
+	a.configMu.RLock()
+	defer a.configMu.RUnlock()
+	if raw, ok := a.configSettings[key].(string); ok {
+		return strings.TrimSpace(raw)
+	}
+	return ""
+}
+
+func (a *App) configBool(key string) bool {
+	a.configMu.RLock()
+	raw := a.configSettings[key]
+	a.configMu.RUnlock()
+	value, _ := termBoolValue(raw)
+	return value
+}
+
+func (a *App) disableCtrlShiftArrows() bool {
+	return a.configBool("app:disablectrlshiftarrows")
+}
+
+func (a *App) versionInfo() (version, buildTime string) {
+	a.configMu.RLock()
+	version = strings.TrimSpace(a.configVersion)
+	buildTime = strings.TrimSpace(a.configBuildTime)
+	a.configMu.RUnlock()
+	if version == "" {
+		if v := strings.TrimSpace(mygo.App.Version()); v != "" {
+			version = v
+		} else if info, ok := debug.ReadBuildInfo(); ok && info != nil {
+			if v := strings.TrimSpace(info.Main.Version); v != "" && v != "(devel)" {
+				version = v
+			}
+		}
+	}
+	if version == "" {
+		version = "dev"
+	}
+	return version, buildTime
+}
+
+func defaultNewBlockViewFor(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "term", "terminal":
+		return "term"
+	case "web", "browser":
+		return "web"
+	case "preview", "files":
+		return "preview"
+	case "waveconfig", "settings":
+		return "waveconfig"
+	case "sysinfo", "performance":
+		return "sysinfo"
+	case "processviewer", "processes":
+		return "processviewer"
+	case "help":
+		return "help"
+	case "tips":
+		return "tips"
+	default:
+		return "term"
+	}
+}
+
+func (a *App) defaultNewBlockView() string {
+	return defaultNewBlockViewFor(a.configString("app:defaultnewblock"))
+}
+
+// applyLanguageSetting switches the native UI language immediately and pushes
+// the short agent language tag to running agent sessions when supported.
+func (a *App) applyLanguageSetting(tag string) {
+	a.setLocale(i18n.Resolve(tag))
+	agentLang := i18n.AgentLanguage(tag)
+	if agentLang == "" || a.Client == nil {
+		return
+	}
+	client := a.Client
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		_ = client.Service(ctx, "agent", "SetAllConfigOption", nil, nil, "language", agentLang)
+	}()
+}
+
+func (a *App) applySavedSettings(updates map[string]any, st *settingsState) {
+	if len(updates) > 0 {
+		a.configMu.Lock()
+		if a.configSettings == nil {
+			a.configSettings = make(map[string]any)
+		}
+		for key, val := range updates {
+			a.configSettings[key] = val
+		}
+		a.configMu.Unlock()
+	}
+	if st != nil {
+		if st.settings == nil {
+			st.settings = make(map[string]any)
+		}
+		for key, val := range updates {
+			st.settings[key] = val
+		}
+		st.saveErr = ""
+		st.err = ""
+	}
+	a.bumpSettingsRev()
+}
+
+func (a *App) bumpSettingsRev() {
+	if a.settingsRev == nil {
+		return
+	}
+	a.settingsRev.Set(a.settingsRev.Peek() + 1)
+}
+
+func (a *App) loadFullConfig(ctx context.Context, rpc *wavesrv.RPC) (fullConfigReply, error) {
+	var reply fullConfigReply
+	if rpc == nil {
+		return reply, errors.New("wavesrv connection is not ready")
+	}
+	if err := rpc.Call(ctx, "getfullconfig", nil, &reply); err != nil {
+		return reply, err
+	}
+	return reply, nil
+}
+
+func (a *App) refreshConfig(rpc *wavesrv.RPC) {
+	if rpc == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	reply, err := a.loadFullConfig(ctx, rpc)
+	if err != nil {
+		return
+	}
+	a.post(func() {
+		a.applyFullConfig(reply.Settings, reply.Version, reply.BuildTime)
+	})
+}
+
+func parseConfigEvent(ev wavesrv.WaveEvent) (fullConfigReply, bool) {
+	if ev.Data == nil {
+		return fullConfigReply{}, false
+	}
+	raw, err := json.Marshal(ev.Data)
+	if err != nil {
+		return fullConfigReply{}, false
+	}
+	var wrapper struct {
+		FullConfig *fullConfigReply `json:"fullconfig"`
+	}
+	if err := json.Unmarshal(raw, &wrapper); err != nil || wrapper.FullConfig == nil {
+		return fullConfigReply{}, false
+	}
+	return *wrapper.FullConfig, true
+}
+
+func (a *App) applyConfigEvent(ev wavesrv.WaveEvent) {
+	if reply, ok := parseConfigEvent(ev); ok {
+		a.post(func() {
+			a.applyFullConfig(reply.Settings, reply.Version, reply.BuildTime)
+		})
+		return
+	}
+	if rpc := a.rpcClient(); rpc != nil {
+		go a.refreshConfig(rpc)
+	}
+}
+
+func parseBlockJobStatusEvent(data any) (*wavesrv.BlockJobStatusData, bool) {
+	if data == nil {
+		return nil, false
+	}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return nil, false
+	}
+	var status wavesrv.BlockJobStatusData
+	if err := json.Unmarshal(raw, &status); err != nil || strings.TrimSpace(status.BlockID) == "" {
+		return nil, false
+	}
+	return &status, true
+}
+
+func (a *App) handleBlockJobStatusEvent(ev wavesrv.WaveEvent) {
+	status, ok := parseBlockJobStatusEvent(ev.Data)
+	if !ok {
+		return
+	}
+	a.post(func() { a.setBlockJobStatus(status) })
+}
+
+// ensureBlockJobStatus fetches a block's durable/job status once per RPC
+// connection. Later changes arrive through the block:jobstatus event.
+func (a *App) ensureBlockJobStatus(block *wavesrv.Block) {
+	if block == nil || block.OID == "" {
+		return
+	}
+	rpc := a.rpcClient()
+	if rpc == nil {
+		return
+	}
+	a.jobStatusMu.Lock()
+	if a.jobStatusRPC == nil {
+		a.jobStatusRPC = make(map[string]*wavesrv.RPC)
+	}
+	if a.jobStatusRPC[block.OID] == rpc {
+		a.jobStatusMu.Unlock()
+		return
+	}
+	a.jobStatusRPC[block.OID] = rpc
+	a.jobStatusMu.Unlock()
+	blockID := block.OID
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		status, err := rpc.BlockJobStatus(ctx, blockID)
+		if err != nil || status == nil {
+			return
+		}
+		a.post(func() { a.setBlockJobStatus(status) })
+	}()
+}
+
+func (a *App) setBlockJobStatus(status *wavesrv.BlockJobStatusData) {
+	if status == nil || strings.TrimSpace(status.BlockID) == "" {
+		return
+	}
+	copied := *status
+	a.jobStatusMu.Lock()
+	if a.jobStatuses == nil {
+		a.jobStatuses = make(map[string]*wavesrv.BlockJobStatusData)
+	}
+	a.jobStatuses[copied.BlockID] = &copied
+	a.jobStatusMu.Unlock()
+	if a.jobStatusRev != nil {
+		a.jobStatusRev.Set(a.jobStatusRev.Peek() + 1)
+	}
+}
+
+func (a *App) blockJobStatus(blockID string) *wavesrv.BlockJobStatusData {
+	a.jobStatusMu.Lock()
+	defer a.jobStatusMu.Unlock()
+	status := a.jobStatuses[blockID]
+	if status == nil {
+		return nil
+	}
+	copied := *status
+	return &copied
 }
 
 func (a *App) termHTTPHeader() http.Header {

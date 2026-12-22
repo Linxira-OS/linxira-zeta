@@ -22,6 +22,22 @@ const mcpManageSchema = type({
 	"args?": type("string").array().describe("Custom stdio server arguments"),
 	"env?": type({ "[string]": "string" }).describe("Custom stdio server environment variables"),
 	"headers?": type({ "[string]": "string" }).describe("Custom HTTP/SSE server headers"),
+	"oauth?": type({
+		"clientId?": type("string").describe("OAuth client id (e.g. Slack app Client ID)"),
+		"clientSecret?": type("string").describe("OAuth client secret (e.g. Slack app Client Secret)"),
+		"authorizationUrl?": type("string").describe(
+			"Explicit OAuth authorization endpoint (e.g. https://slack.com/oauth/v2_user/authorize)",
+		),
+		"tokenUrl?": type("string").describe(
+			"Explicit OAuth token endpoint (e.g. https://slack.com/api/oauth.v2.user.access)",
+		),
+		"scope?": type("string").describe("Space/comma separated OAuth scopes to request"),
+		"resource?": type("string").describe("RFC 8707 resource indicator (e.g. https://mcp.slack.com)"),
+		"redirectUri?": type("string").describe("Exact redirect URI advertised to the provider"),
+		"callbackPort?": type("number").describe("Local OAuth callback listen port"),
+		"callbackPath?": type("string").describe("Local OAuth callback path"),
+		"prompt?": type("string").describe("OAuth prompt parameter sent on authorization"),
+	}).describe("Explicit OAuth client/endpoint settings for an HTTP/SSE server; authorize with /mcp reauth"),
 	"cwd?": type("string").describe("Custom stdio server working directory"),
 	"transport?": type('"http" | "sse" | "stdio"').describe("Custom server transport (inferred when omitted)"),
 	"timeout?": type("number").describe("Custom server timeout in milliseconds (>= 0)"),
@@ -143,6 +159,22 @@ export class McpManageTool implements AgentTool<typeof mcpManageSchema, McpManag
 				if (!target) throw new ToolError("install requires target (preset id/server name or new server name).");
 				const isCustom = Boolean(params.url || params.command);
 				if (!isCustom) return await admin.installPreset(target);
+				const oauth = params.oauth
+					? {
+							...(params.oauth.clientId !== undefined ? { clientId: params.oauth.clientId } : {}),
+							...(params.oauth.clientSecret !== undefined ? { clientSecret: params.oauth.clientSecret } : {}),
+							...(params.oauth.authorizationUrl !== undefined
+								? { authorizationUrl: params.oauth.authorizationUrl }
+								: {}),
+							...(params.oauth.tokenUrl !== undefined ? { tokenUrl: params.oauth.tokenUrl } : {}),
+							...(params.oauth.scope !== undefined ? { scope: params.oauth.scope } : {}),
+							...(params.oauth.resource !== undefined ? { resource: params.oauth.resource } : {}),
+							...(params.oauth.redirectUri !== undefined ? { redirectUri: params.oauth.redirectUri } : {}),
+							...(params.oauth.callbackPort !== undefined ? { callbackPort: params.oauth.callbackPort } : {}),
+							...(params.oauth.callbackPath !== undefined ? { callbackPath: params.oauth.callbackPath } : {}),
+							...(params.oauth.prompt !== undefined ? { prompt: params.oauth.prompt } : {}),
+						}
+					: undefined;
 				const input: McpCustomServerInput = {
 					name: target,
 					...(params.url !== undefined ? { url: params.url } : {}),
@@ -151,6 +183,7 @@ export class McpManageTool implements AgentTool<typeof mcpManageSchema, McpManag
 					...(params.env !== undefined ? { env: params.env } : {}),
 					...(params.cwd !== undefined ? { cwd: params.cwd } : {}),
 					...(params.headers !== undefined ? { headers: params.headers } : {}),
+					...(oauth && Object.keys(oauth).length > 0 ? { oauth } : {}),
 					...(params.transport !== undefined ? { transport: params.transport } : {}),
 					...(params.timeout !== undefined ? { timeout: params.timeout } : {}),
 					...(params.toolExposure !== undefined ? { toolExposure: params.toolExposure } : {}),

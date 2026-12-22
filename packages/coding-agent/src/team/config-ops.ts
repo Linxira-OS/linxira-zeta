@@ -8,6 +8,8 @@
 import { isRecord } from "@linxiraos/pi-utils/type-guards";
 import {
 	isLegacyTeamMarker,
+	normalizeTeamModelSelector,
+	normalizeTeamThinkingLevel,
 	readTeamCatalog,
 	replaceProjectInCatalog,
 	replaceRoleInCatalog,
@@ -24,8 +26,11 @@ import { appendTeamAudit } from "./audit";
 import { TeamError } from "./errors";
 import { resolveTeamLocation } from "./paths";
 import { TeamLeaseManager } from "./scope";
+import { expandTeamRoleTemplateInput, installTeacherTemplate, TEACHER_ROLE_ID } from "./templates";
+import { runTeamSpawnCommand } from "./worker-service";
 import type { VibeWorkerView } from "../vibe/runtime";
 import { parseLifecycleEvent } from "../vibe/lifecycle";
+import type { AgentSession } from "../session/agent-session";
 
 export type TeamConfigOp = "project.put" | "project.list" | "role.put" | "role.list" | "team.upgrade";
 
@@ -43,6 +48,8 @@ export interface TeamConfigContext {
 export interface TeamCommandContext extends TeamConfigContext {
 	/** Current worker views for `/team status`. */
 	readonly workers?: readonly VibeWorkerView[];
+	/** Live main session for user-initiated `/team spawn` and `/team teacher`. */
+	readonly session?: AgentSession;
 }
 
 export interface TeamConfigResult {
@@ -92,7 +99,13 @@ function formatRoles(catalog: TeamCatalogMarker): string[] {
 	return catalog.roles.map(role => {
 		const scopes = role.scopes.map(scope => `${scope.projectId}:${scope.modules.join("+") || "(none)"}`).join("; ");
 		const retired = role.retiredAt === undefined ? "" : ` [retired ${new Date(role.retiredAt).toISOString()}]`;
-		return `- ${role.id} lifecycle=${role.lifecycle} write=${role.write} scopes=[${scopes || "none"}]${retired} — ${
+		const tuning = [
+			role.model ? `model=${role.model}` : undefined,
+			role.thinking ? `thinking=${role.thinking}` : undefined,
+		]
+			.filter(Boolean)
+			.join(" ");
+		return `- ${role.id} lifecycle=${role.lifecycle} write=${role.write} scopes=[${scopes || "none"}]${tuning ? ` ${tuning}` : ""}${retired} — ${
 			role.purpose
 		}`;
 	});
@@ -244,9 +257,10 @@ async function applyTeamConfigOperationInner(
 		case "role.put": {
 			const { catalog } = await requireCatalog(teamRoot);
 			if (payload.role === undefined) throw new TeamError("role.put requires a `role` object.");
-			const next = replaceRoleInCatalog(catalog, payload.role);
+			const roleInput = expandTeamRoleTemplateInput(catalog, payload.role);
+			const next = replaceRoleInCatalog(catalog, roleInput);
 			await writeTeamMarkerFileAtomic(file, next);
-			const id = isRecord(payload.role) ? String(payload.role.id ?? "") : "";
+			const id = isRecord(roleInput) ? String(roleInput.id ?? "") : "";
 			const role = next.roles.find(entry => entry.id === id);
 			const retired = role?.retiredAt !== undefined;
 			return {
@@ -291,11 +305,34 @@ export interface TeamCommandOutcome {
 	readonly text: string;
 }
 
+function parseTeacherTemplateArgs(tokens: readonly string[]): { model?: string; thinking?: string } {
+	let model: string | undefined;
+	let thinking: string | undefined;
+	for (let index = 0; index < tokens.length; index++) {
+		const flag = tokens[index]!.trim();
+		if (flag !== "--model" && flag !== "--thinking") {
+			throw new TeamError(
+				`Unknown teacher option "${flag}". Usage: /team teacher [--model selector] [--thinking level]`,
+			);
+		}
+		const value = tokens[++index]?.trim();
+		if (!value) throw new TeamError(`${flag} requires a value.`);
+		if (flag === "--model") model = normalizeTeamModelSelector(value, "model");
+		else thinking = normalizeTeamThinkingLevel(value, "thinking");
+	}
+	return {
+		...(model === undefined ? {} : { model }),
+		...(thinking === undefined ? {} : { thinking }),
+	};
+}
+
 function usageText(): string {
 	return [
 		"Usage:",
 		"  /team project list | /team project put <json>",
 		"  /team role list | /team role put <json>",
+		"  /team teacher [--model selector] [--thinking level]",
+		"  /team spawn <role> [--lifecycle resident|ephemeral] [--persona id] [--model selector] [--thinking level] [--name name] [--prompt text]",
 		"  /team upgrade",
 		"  /team status",
 	].join("\n");
@@ -315,6 +352,45 @@ export async function handleTeamSubcommand(
 	if (lower === "status") {
 		const report = await buildTeamStatusReport({ cwd: context.cwd, workers: context.workers });
 		return { ok: true, text: report.text };
+	}
+	if (lower === "spawn") {
+		if (!context.session) {
+			return { ok: false, text: "/team spawn requires a live Team main session." };
+		}
+		const outcome = await runTeamSpawnCommand(context.session, rest);
+		return { ok: outcome.ok, text: outcome.text };
+	}
+	if (lower === "teacher" || (lower === "role" && rest[0]?.toLowerCase() === "template")) {
+		const roleTemplate = lower === "role";
+		if (roleTemplate && rest[1]?.toLowerCase() !== TEACHER_ROLE_ID) {
+			return { ok: false, text: usageText() };
+		}
+		const tokens = roleTemplate ? rest.slice(2) : rest;
+		try {
+			const options = parseTeacherTemplateArgs(tokens);
+			const teamRoot = await resolveTeamRootFromCwd(context.cwd);
+			const actor = context.session?.getAgentId?.() || "team-main";
+			const result = await installTeacherTemplate(teamRoot, { actor, ...options });
+			const tuning = [
+				result.role.model ? `model=${result.role.model}` : undefined,
+				result.role.thinking ? `thinking=${result.role.thinking}` : undefined,
+			]
+				.filter(Boolean)
+				.join(" ");
+			return {
+				ok: true,
+				text: [
+					`Teacher template ready: role "${result.role.id}" (${result.role.lifecycle}, write=${result.role.write}, read-only)${tuning ? ` ${tuning}` : ""}.`,
+					`Persona "${result.persona.id}" (role ${result.persona.role}, revision ${result.persona.revision})${result.persona.enabled ? "" : " [disabled]"}.`,
+					"Spawn it with /team spawn teacher; it remains a first-level peer and replies to room askers.",
+				].join("\n"),
+			};
+		} catch (error) {
+			return {
+				ok: false,
+				text: `teacher template failed: ${error instanceof Error ? error.message : String(error)}`,
+			};
+		}
 	}
 	if (lower === "upgrade" || lower === "team.upgrade" || (lower === "team" && rest[0]?.toLowerCase() === "upgrade")) {
 		try {

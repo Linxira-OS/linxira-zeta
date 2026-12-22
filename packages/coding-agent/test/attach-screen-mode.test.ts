@@ -1,7 +1,7 @@
 /**
- * Connected-mode screen default: attach intent enables app-owned transcript
- * scrolling (fullscreen) unless `tui.screen` was explicitly configured;
- * standalone launches keep the inline default.
+ * Screen default: every plain-terminal launch (standalone and connected)
+ * defaults to app-owned transcript scrolling (fullscreen) unless `tui.screen`
+ * was explicitly configured; explicit inline keeps terminal scrollback.
  */
 import { describe, expect, it } from "bun:test";
 import { backendAttachIntent, resolveStartupScreenMode } from "../src/backend/attach-intent";
@@ -10,10 +10,13 @@ import { cfgTuiScreen } from "../src/modes/settings";
 import { Settings } from "../src/config/settings";
 
 describe("startup screen mode resolution", () => {
-	it("defaults standalone to inline and connected/attach intent to fullscreen", () => {
-		expect(resolveStartupScreenMode({ configured: "inline", explicitlyConfigured: false, attachIntent: false })).toBe(
-			"inline",
-		);
+	it("defaults every launch to fullscreen unless inline was explicitly configured", () => {
+		expect(
+			resolveStartupScreenMode({ configured: "fullscreen", explicitlyConfigured: false, attachIntent: false }),
+		).toBe("fullscreen");
+		expect(
+			resolveStartupScreenMode({ configured: undefined, explicitlyConfigured: false, attachIntent: false }),
+		).toBe("fullscreen");
 		expect(resolveStartupScreenMode({ configured: "inline", explicitlyConfigured: false, attachIntent: true })).toBe(
 			"fullscreen",
 		);
@@ -43,6 +46,7 @@ describe("startup screen mode resolution", () => {
 		const configured = Settings.isolated({ "tui.screen": "inline" });
 		expect(cfgTuiScreen.provenance(unconfigured)).toBe("default");
 		expect(cfgTuiScreen.provenance(configured)).not.toBe("default");
+		expect(cfgTuiScreen.get(unconfigured)).toBe("fullscreen");
 
 		expect(
 			resolveStartupScreenMode({
@@ -50,7 +54,7 @@ describe("startup screen mode resolution", () => {
 				explicitlyConfigured: cfgTuiScreen.provenance(unconfigured) !== "default",
 				attachIntent: standaloneIntent !== undefined,
 			}),
-		).toBe("inline");
+		).toBe("fullscreen");
 		expect(
 			resolveStartupScreenMode({
 				configured: cfgTuiScreen.get(unconfigured),

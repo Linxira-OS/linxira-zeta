@@ -19,6 +19,7 @@ import { sessionOps } from "./session.js";
 import { sessionUtilitiesOps } from "./session-utilities.js";
 import { settingsOps } from "./settings.js";
 import { skillsOps } from "./skills.js";
+import { tabsOps } from "./tabs.js";
 import { teamOps } from "./team.js";
 import { usageOps } from "./usage.js";
 import { workspaceOps } from "./workspace.js";
@@ -43,6 +44,7 @@ import { btwImagesOps } from "./btw-images.js";
 export const PAGES_FAMILIES: readonly PagesFamily[] = [
 	sessionOps,
 	sessionUtilitiesOps,
+	tabsOps,
 	operatorOps,
 	modelsOps,
 	agentsOps,

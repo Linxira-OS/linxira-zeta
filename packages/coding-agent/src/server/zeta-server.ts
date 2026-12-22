@@ -63,10 +63,20 @@ import type { AgentSession } from "../session/agent-session";
 import { AgentRegistry } from "../registry/agent-registry";
 import { SessionManager } from "../session/session-manager";
 import { openPath } from "../utils/open";
-import { clearServeRegistration, writeServeInstanceRegistration, writeServeRegistration } from "./serve-registry";
+import {
+	claimServeOwnership,
+	clearServeRegistration,
+	releaseServeOwnership,
+	writeServeInstanceRegistration,
+	writeServeRegistration,
+	type ServeOwnerRecord,
+} from "./serve-registry";
 import type { ServeTlsPaths } from "./serve-access";
-import { hostIsLoopback, startWebGateway, webGatewayFetch, type WebGatewayInstance } from "./web-gateway";
-import { checkRemoteAccess } from "./web-gateway/remote-access";
+import { startWebGateway, webGatewayFetch, type WebGatewayInstance } from "./web-gateway";
+import { checkRemoteAccess, isGenuinelyLocalRequest } from "./web-gateway/remote-access";
+import { handleStatsRequest, isStatsApiPath, isStatsProxyPath } from "./stats-proxy";
+
+export { normalizeProxiedResponse } from "./stats-proxy";
 import { classifySendError, registerChannelSend } from "./web-gateway/channels";
 import {
 	handleTerminalWsUpgrade,
@@ -75,7 +85,7 @@ import {
 	type TerminalWsData,
 } from "./web-gateway/terminal";
 import { registerServeInstanceUrls } from "./web-gateway/identity";
-import { resolvePagesDir, resolvePagesSurfacePath, servePagesWebApp } from "./pages-web-app";
+import { PAGES_DIRECT_ENTRY_PATHS, resolvePagesDir, resolvePagesSurfacePath, servePagesWebApp } from "./pages-web-app";
 import { isPagesRequest, isPagesWsUpgradeRequest, pagesHost } from "./pages-host";
 import { shutdownPagesEvaluations } from "./pages-host/services/evaluation-runtime";
 import { shutdownComputerPrivateResources } from "./pages-host/services/computer-runtime";
@@ -190,17 +200,6 @@ color:color-mix(in srgb,CanvasText 65%,Canvas);margin-bottom:.6rem}
 </div>
 </main></html>`;
 
-/** Short page entries the scoped bundle also serves directly. */
-const PAGES_DIRECT_ENTRY_PATHS: Readonly<Record<string, true>> = {
-	"/home": true,
-	"/team": true,
-	"/rooms": true,
-	"/im": true,
-	"/models": true,
-	"/board": true,
-	"/plugins": true,
-};
-
 /**
  * Classify an incoming request based on its URL path.
  * Extracted as a standalone function so routing logic can be tested without
@@ -215,7 +214,9 @@ export function classifyRequest(req: Request, gatewayRunning = false, pagesAvail
 		return { type: "pages" };
 	}
 
-	if (path.startsWith("/api/stats") || path === "/api/sync" || path.startsWith("/api/request/")) {
+	// Same-origin Stats Dashboard ingress (ADR-0183) wins over page/gateway
+	// fallbacks and shares the legacy API route classification.
+	if (isStatsProxyPath(path) || isStatsApiPath(path)) {
 		return { type: "stats" };
 	}
 
@@ -225,13 +226,14 @@ export function classifyRequest(req: Request, gatewayRunning = false, pagesAvail
 
 	// Only scoped page entries are served from disk. The retired Work Studio
 	// renderer is never served; there is no Next child.
+	const directPath = path.length > 1 ? path.replace(/\/+$/, "") : path;
 	if (
 		pagesAvailable &&
 		(path === "/" ||
 			path.startsWith("/pages/") ||
 			path === "/zeta-pages" ||
 			path.startsWith("/zeta-pages/") ||
-			PAGES_DIRECT_ENTRY_PATHS[path] === true)
+			PAGES_DIRECT_ENTRY_PATHS[directPath] === true)
 	) {
 		return { type: "pages-static" };
 	}
@@ -257,67 +259,6 @@ export function formatServerUrl(hostname: string, port: number, scheme: "http" |
 	const urlHostname = hostname.includes(":") && !hostname.startsWith("[") ? `[${hostname}]` : hostname;
 	return `${scheme}://${urlHostname}:${port}`;
 }
-/**
- * 向目标 URL 代理转发请求。
- * 将原始请求的 method、headers、body 转发到目标，返回目标响应。
- */
-async function proxyRequest(req: Request, targetBase: string): Promise<Response> {
-	const url = new URL(req.url);
-	const targetUrl = `${targetBase}${url.pathname}${url.search}`;
-
-	try {
-		const headers = new Headers(req.headers);
-		// Remove hop-by-hop headers
-		headers.delete("host");
-		headers.delete("connection");
-		headers.delete("keep-alive");
-		headers.delete("transfer-encoding");
-		headers.delete("te");
-		headers.delete("trailer");
-		headers.delete("upgrade");
-		headers.delete("proxy-authorization");
-		headers.delete("proxy-authenticate");
-		// Internal proxy: the browser origin (127.0.0.1:43141) never matches the
-		// web-ui child port (random ephemeral). web-ui/proxy.ts would 403 every
-		// /api/* call as "cross-origin"; drop the header so the child trusts the
-		// proxied request (same-origin from the browser's perspective anyway).
-		headers.delete("origin");
-
-		const proxyReq = new Request(targetUrl, {
-			method: req.method,
-			headers,
-			body: req.method !== "GET" && req.method !== "HEAD" ? req.body : undefined,
-		});
-
-		const res = await fetch(proxyReq);
-		return normalizeProxiedResponse(res);
-	} catch (err) {
-		logger.debug("Proxy request failed", {
-			target: targetUrl,
-			error: err instanceof Error ? err.message : String(err),
-		});
-		return new Response("Bad Gateway", { status: 502 });
-	}
-}
-
-/**
- * Bun transparently decodes compressed fetch responses but retains their
- * Content-Encoding header. Passing that stale header to Chromium makes it try
- * to decode the already-plain Web UI chunks a second time.
- */
-export function normalizeProxiedResponse(response: Response): Response {
-	if (!response.headers.has("content-encoding")) return response;
-
-	const headers = new Headers(response.headers);
-	headers.delete("content-encoding");
-	headers.delete("content-length");
-	return new Response(response.body, {
-		status: response.status,
-		statusText: response.statusText,
-		headers,
-	});
-}
-
 /** Reply options sent with a delivered plan; a user reply maps to a mode. */
 const PLAN_APPROVAL_INSTRUCTIONS = "回复 1 执行 / 2 压缩后执行 / 3 新会话执行 / 4 取消";
 
@@ -418,6 +359,8 @@ export class ZetaServer {
 	static readonly PLAN_APPROVAL_TTL_MS = 30 * 60_000;
 	readonly #pagesDir = resolvePagesDir();
 	#running = false;
+	/** True when this instance owns the profile's single-Serve lock. */
+	#ownsMachine = false;
 
 	constructor(options: ZetaServerOptions = {}) {
 		this.#options = {
@@ -461,6 +404,25 @@ export class ZetaServer {
 	async start(): Promise<ZetaServerInstance> {
 		if (this.#running) {
 			throw new Error("ZetaServer is already running");
+		}
+		// Single-Serve ownership (ADR-0180): one ordinary Serve owns this
+		// machine profile. Claim before any listener binds so a concurrent
+		// launch cannot start beside us; isolated `--own-instance` runtimes
+		// are explicit exceptions with their own ports and runtime root.
+		const startedAt = new Date();
+		if (!this.#options.instanceRoot) {
+			const owner: ServeOwnerRecord = {
+				pid: process.pid,
+				version: VERSION,
+				startedAt: startedAt.toISOString(),
+				webUrl: this.url,
+				statsUrl: this.statsUrl,
+				gatewayUrl: this.#options.statsOnly ? null : formatServerUrl("127.0.0.1", this.#options.gatewayPort),
+				cwd: process.cwd(),
+			};
+			const claim = claimServeOwnership(owner);
+			if (!claim.ok) throw new Error(claim.message);
+			this.#ownsMachine = true;
 		}
 		this.#running = true;
 
@@ -527,7 +489,6 @@ export class ZetaServer {
 			//    probe can never catch us answering without our URLs; the registry
 			//    file is written only after the port is actually held, so anyone
 			//    who finds us finds a bound, identity-answering instance.
-			const startedAt = new Date();
 			const urls = { webUrl: this.url, statsUrl: this.statsUrl, gatewayUrl: this.#gateway?.url ?? null };
 			if (!statsOnly) {
 				// Stats-only mode serves no HTTP front door or identity endpoint, so it
@@ -568,6 +529,19 @@ export class ZetaServer {
 	}
 
 	async shutdown(): Promise<void> {
+		try {
+			await this.#shutdownResources();
+		} finally {
+			// Release the single-Serve lock only after listeners are down, so a
+			// successor cannot claim the profile and race our sockets.
+			if (this.#ownsMachine) {
+				this.#ownsMachine = false;
+				releaseServeOwnership(process.pid);
+			}
+		}
+	}
+
+	async #shutdownResources(): Promise<void> {
 		this.#running = false;
 
 		// Withdraw discovery state first: a newcomer must never be told to reuse
@@ -1399,6 +1373,9 @@ export class ZetaServer {
 	#createMainServer(): ReturnType<typeof Bun.serve> {
 		const { port, statsPort, webOnly, statsOnly } = this.#options;
 		const pagesDir = this.#pagesDir;
+		// The dashboard binds loopback; this is the origin identity.statsUrl
+		// publishes for a normal local serve, kept loopback so a wildcard/LAN
+		// public Host is never dialed or forwarded to the dashboard.
 		const statsInternal = `http://127.0.0.1:${statsPort}`;
 		const statsEnabled = statsOnly || !webOnly;
 		// The gateway dispatcher lives in-process; there is no second UI child.
@@ -1475,21 +1452,17 @@ export class ZetaServer {
 
 				switch (route.type) {
 					case "stats": {
-						if (!statsEnabled) {
-							// `--web-only` deliberately runs without the Stats Dashboard. Answer
-							// an explicit JSON error instead of a 502 from an unbound loopback port.
-							return Response.json(
-								{ error: "stats_disabled", message: "This serve instance was started with --web-only." },
-								{ status: 503, headers: { "cache-control": "no-store" } },
-							);
-						}
-						// The stats dashboard is a separate service but shares the same
-						// exposure: loopback passes, everyone else needs a live token and
-						// hits the same rate-limited gate.
-						const denied = hostIsLoopback(req, remoteAddr)
-							? null
-							: await checkRemoteAccess(req, remoteAddr ?? "unknown");
-						return denied ?? proxyRequest(req, statsInternal);
+						// The Stats Dashboard shares the same exposure as every other
+						// surface: a genuine loopback caller passes, everyone else
+						// (including a forwarded request behind a local proxy) needs a
+						// live credential and hits the same rate-limited gate.
+						const local = isGenuinelyLocalRequest(req, remoteAddr);
+						const denied = local ? null : await checkRemoteAccess(req, remoteAddr ?? "unknown");
+						if (denied) return denied;
+						// `/stats`, `/stats/*` and the `/api/stats*` family all proxy to the
+						// loopback Stats Dashboard. `--web-only` answers an explicit
+						// `stats_disabled` error instead of dialing an unbound port.
+						return handleStatsRequest(req, { enabled: statsEnabled, origin: statsInternal });
 					}
 					case "gateway":
 						return webGatewayFetch(req, remoteAddr);

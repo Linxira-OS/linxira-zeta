@@ -136,7 +136,9 @@ so the path, version line and controls respond to clicks and hover highlights.
   path runs the same `/cd` rescope flow.
 - `/cd` without an argument opens the directory picker as a centered overlay
   (not anchored at the bottom), with the same quick locations and keyboard or
-  pointer navigation. Disk-capacity bars are intentionally omitted because
+  pointer navigation. Click the path field (or press Tab) to type a target path
+  directly and press Enter to move there; the working-directory menu exposes the
+  same path field. Disk-capacity bars are intentionally omitted because
   permission-dependent capacity numbers can be wrong.
 - Clicking the version button checks for an update; when a newer release is
   available it runs the existing update installer in the current session and

@@ -618,6 +618,183 @@ export async function handleListTabs(options: SessionTabsOptions = {}): Promise<
 	}
 }
 
+/** Input accepted by the shared open-tab mutation (HTTP route and Pages ops). */
+export interface OpenSessionTabInput {
+	readonly sessionId?: string;
+	readonly sessionFile?: string;
+	readonly title?: string;
+	readonly activate?: boolean;
+	readonly runClient?: SessionClient;
+	readonly enableDevPlugins?: boolean;
+}
+
+/** Outcome of opening/attaching a session tab. */
+export interface SessionTabOpenResult {
+	readonly view: SessionTabsView;
+	readonly tabId: string;
+	/** Canonical session id the tab now displays. */
+	readonly sessionId: string;
+	readonly cwd: string;
+	readonly workspace: string;
+}
+
+/**
+ * Open (or refresh/activate) a tab for one live or on-disk session and return
+ * the persisted view plus the tab it touched.
+ */
+export async function openSessionTab(
+	input: OpenSessionTabInput,
+	options: SessionTabsOptions = {},
+): Promise<SessionTabOpenResult> {
+	const sessionId = nonEmptyString(input.sessionId);
+	const sessionFile = nonEmptyString(input.sessionFile);
+	const activate = input.activate !== false;
+	const resolved = await resolveTabSession(
+		{ sessionId, sessionFile },
+		input.runClient ?? "web",
+		input.enableDevPlugins === true,
+	);
+	const requestedTitle = nonEmptyString(input.title);
+	let openedTabId: string | undefined;
+	const registry = await updateSessionTabsRegistry(current => {
+		const now = isoNow(options.now);
+		const existing = current.tabs.find(tab => tab.sessionId === resolved.sessionId);
+		const title = requestedTitle ?? resolved.title ?? existing?.title;
+		const incoming: SessionTabRecord = {
+			id: existing?.id ?? `tab-${randomUUID()}`,
+			sessionId: resolved.sessionId,
+			...(resolved.sessionFile ? { sessionFile: resolved.sessionFile } : {}),
+			cwd: resolved.cwd || existing?.cwd || "",
+			workspace: resolved.workspace || resolved.projectRoot || existing?.workspace || resolved.cwd || "",
+			projectRoot: resolved.projectRoot || existing?.projectRoot || resolved.cwd || "",
+			...(title ? { title } : {}),
+			order: existing?.order ?? current.tabs.length,
+			createdAt: existing?.createdAt ?? now,
+			updatedAt: now,
+			...(existing?.lastActiveAt ? { lastActiveAt: existing.lastActiveAt } : {}),
+		};
+		if (existing) {
+			openedTabId = existing.id;
+			const merged: SessionTabRecord = {
+				...existing,
+				...incoming,
+				createdAt: existing.createdAt,
+			};
+			const changed = !sameTabRecord(existing, merged);
+			if (changed) Object.assign(existing, merged);
+			if (activate && (!current.activeTabId || current.activeTabId !== existing.id || changed)) {
+				activateRecord(current, existing, now);
+				current.revision += 1;
+			} else if (changed) {
+				current.revision += 1;
+			}
+		} else {
+			openedTabId = incoming.id;
+			current.tabs.push(incoming);
+			if (activate) activateRecord(current, incoming, now);
+			current.revision += 1;
+		}
+		current.updatedAt = now;
+	}, options);
+	if (openedTabId === undefined) throw new InvalidSessionTabsRequestError("session tab was not stored");
+	const view = await buildSessionTabsView(registry);
+	const tab = view.tabs.find(entry => entry.id === openedTabId);
+	return {
+		view,
+		tabId: openedTabId,
+		sessionId: tab?.sessionId ?? resolved.sessionId,
+		cwd: tab?.cwd ?? resolved.cwd,
+		workspace: tab?.workspace ?? resolved.workspace,
+	};
+}
+
+/** Outcome of activating or closing one tab. */
+export interface SessionTabMutationResult {
+	readonly view: SessionTabsView;
+	readonly tabId: string;
+	readonly sessionId: string;
+	readonly cwd: string;
+	readonly workspace: string;
+}
+
+/** Activate one tab under an optional optimistic revision. */
+export async function activateSessionTab(
+	tabId: string,
+	revision?: number,
+	options: SessionTabsOptions = {},
+): Promise<SessionTabMutationResult> {
+	const wanted = nonEmptyString(tabId);
+	if (!wanted) throw new InvalidSessionTabsRequestError("tabId is required");
+	const expected = normalizeRevision(revision);
+	let target: SessionTabRecord | undefined;
+	const registry = await updateSessionTabsRegistry(current => {
+		if (expected !== undefined && current.revision !== expected) {
+			throw new SessionTabsRevisionConflictError(current.revision);
+		}
+		const tab = current.tabs.find(entry => entry.id === wanted);
+		if (!tab) throw new InvalidSessionTabsRequestError(`Unknown tab id: ${wanted}`);
+		target = tab;
+		if (current.activeTabId === tab.id) return;
+		const now = isoNow(options.now);
+		activateRecord(current, tab, now);
+		current.revision += 1;
+		current.updatedAt = now;
+	}, options);
+	if (target === undefined) throw new InvalidSessionTabsRequestError(`Unknown tab id: ${wanted}`);
+	return {
+		view: await buildSessionTabsView(registry),
+		tabId: wanted,
+		sessionId: target.sessionId,
+		cwd: target.cwd,
+		workspace: target.workspace,
+	};
+}
+
+/** Close one tab view under an optional optimistic revision; never stops the session. */
+export async function closeSessionTab(
+	tabId: string,
+	revision?: number,
+	options: SessionTabsOptions = {},
+): Promise<SessionTabMutationResult> {
+	const wanted = nonEmptyString(tabId);
+	if (!wanted) throw new SessionTabNotFoundError(tabId);
+	const expected = normalizeRevision(revision);
+	let removed: SessionTabRecord | undefined;
+	const registry = await updateSessionTabsRegistry(current => {
+		if (expected !== undefined && current.revision !== expected) {
+			throw new SessionTabsRevisionConflictError(current.revision);
+		}
+		const index = current.tabs.findIndex(tab => tab.id === wanted);
+		if (index < 0) throw new SessionTabNotFoundError(wanted);
+		removed = current.tabs[index]!;
+		current.tabs.splice(index, 1);
+		current.tabs = current.tabs.map((tab, order) => ({ ...tab, order }));
+		if (current.activeTabId === removed.id) {
+			const next = current.tabs[Math.min(index, current.tabs.length - 1)];
+			current.activeTabId = next?.id ?? null;
+			current.activeSessionId = next?.sessionId ?? null;
+		}
+		current.revision += 1;
+		current.updatedAt = isoNow(options.now);
+	}, options);
+	if (removed === undefined) throw new SessionTabNotFoundError(wanted);
+	return {
+		view: await buildSessionTabsView(registry),
+		tabId: wanted,
+		sessionId: removed.sessionId,
+		cwd: removed.cwd,
+		workspace: removed.workspace,
+	};
+}
+
+function normalizeRevision(revision: number | undefined): number | undefined {
+	if (revision === undefined) return undefined;
+	if (typeof revision !== "number" || !Number.isFinite(revision) || revision < 0) {
+		throw new InvalidSessionTabsRequestError("revision must be a nonnegative number");
+	}
+	return Math.floor(revision);
+}
+
 export async function handleOpenTab(req: Request, options: SessionTabsOptions = {}): Promise<Response> {
 	let body: { sessionId?: unknown; sessionFile?: unknown; activate?: unknown; title?: unknown };
 	try {
@@ -633,9 +810,13 @@ export async function handleOpenTab(req: Request, options: SessionTabsOptions = 
 	const activate = body.activate !== false;
 	const runClient = clientFromHeaderValue(req.headers.get(SESSION_CLIENT_HEADER)) ?? "web";
 	const enableDevPlugins = hasDevPluginsCapability(req.headers);
-	let resolved: ResolvedTabSession;
+	const requestedTitle = nonEmptyString(body.title);
 	try {
-		resolved = await resolveTabSession({ sessionId, sessionFile }, runClient, enableDevPlugins);
+		const result = await openSessionTab(
+			{ sessionId, sessionFile, title: requestedTitle, activate, runClient, enableDevPlugins },
+			options,
+		);
+		return json(result.view);
 	} catch (error) {
 		if (error instanceof InvalidSessionTabsRequestError) return json({ error: error.message }, 400);
 		if (error instanceof SessionTabNotFoundError) {
@@ -646,51 +827,6 @@ export async function handleOpenTab(req: Request, options: SessionTabsOptions = 
 		}
 		if (error instanceof SessionDeletedError) return json({ error: "Session not found" }, 404);
 		logger.error("web-gateway: open tab failed", { sessionId, sessionFile, error: String(error) });
-		return json({ error: String(error) }, 500);
-	}
-	const requestedTitle = nonEmptyString(body.title);
-	try {
-		const registry = await updateSessionTabsRegistry(current => {
-			const now = isoNow(options.now);
-			const existing = current.tabs.find(tab => tab.sessionId === resolved.sessionId);
-			const title = requestedTitle ?? resolved.title ?? existing?.title;
-			const incoming: SessionTabRecord = {
-				id: existing?.id ?? `tab-${randomUUID()}`,
-				sessionId: resolved.sessionId,
-				...(resolved.sessionFile ? { sessionFile: resolved.sessionFile } : {}),
-				cwd: resolved.cwd || existing?.cwd || "",
-				workspace: resolved.workspace || resolved.projectRoot || existing?.workspace || resolved.cwd || "",
-				projectRoot: resolved.projectRoot || existing?.projectRoot || resolved.cwd || "",
-				...(title ? { title } : {}),
-				order: existing?.order ?? current.tabs.length,
-				createdAt: existing?.createdAt ?? now,
-				updatedAt: now,
-				...(existing?.lastActiveAt ? { lastActiveAt: existing.lastActiveAt } : {}),
-			};
-			if (existing) {
-				const merged: SessionTabRecord = {
-					...existing,
-					...incoming,
-					createdAt: existing.createdAt,
-				};
-				const changed = !sameTabRecord(existing, merged);
-				if (changed) Object.assign(existing, merged);
-				if (activate && (!current.activeTabId || current.activeTabId !== existing.id || changed)) {
-					activateRecord(current, existing, now);
-					current.revision += 1;
-				} else if (changed) {
-					current.revision += 1;
-				}
-			} else {
-				current.tabs.push(incoming);
-				if (activate) activateRecord(current, incoming, now);
-				current.revision += 1;
-			}
-			current.updatedAt = now;
-		}, options);
-		return json(await buildSessionTabsView(registry));
-	} catch (error) {
-		logger.error("web-gateway: persist tab failed", { sessionId: resolved.sessionId, error: String(error) });
 		return json({ error: String(error) }, 500);
 	}
 }
@@ -777,23 +913,10 @@ export async function handlePatchTabs(req: Request, options: SessionTabsOptions 
 
 export async function handleDeleteTab(tabId: string, options: SessionTabsOptions = {}): Promise<Response> {
 	try {
-		const registry = await updateSessionTabsRegistry(current => {
-			const index = current.tabs.findIndex(tab => tab.id === tabId);
-			if (index < 0) throw new SessionTabNotFoundError(tabId);
-			const removed = current.tabs[index]!;
-			current.tabs.splice(index, 1);
-			current.tabs = current.tabs.map((tab, order) => ({ ...tab, order }));
-			if (current.activeTabId === removed.id) {
-				const next = current.tabs[Math.min(index, current.tabs.length - 1)];
-				current.activeTabId = next?.id ?? null;
-				current.activeSessionId = next?.sessionId ?? null;
-			}
-			current.revision += 1;
-			current.updatedAt = isoNow(options.now);
-		}, options);
 		// Removing a tab is view/registry-only: the backend session wrapper (and any
 		// running turn) is left completely untouched.
-		return json(await buildSessionTabsView(registry));
+		const result = await closeSessionTab(tabId, undefined, options);
+		return json(result.view);
 	} catch (error) {
 		if (error instanceof SessionTabNotFoundError) return json({ error: "Tab not found" }, 404);
 		logger.error("web-gateway: delete tab failed", { tabId, error: String(error) });

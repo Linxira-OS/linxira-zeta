@@ -58,7 +58,12 @@ import {
 } from "../../ui/dock";
 import { actionKey, activeKeyStyle, formatTooltipKey } from "../../ui/keys/hints";
 import { holdSettle, type Shell, Shell as ShellClass, type TranscriptBlock, ViewList } from "../../ui/shell";
-import { type ComposerBarAction, type ComposerBarRoutes, composerFacts } from "../../ui/status/composer-facts";
+import {
+	type ComposerBarAction,
+	type ComposerBarRoutes,
+	composerFacts,
+	STATUS_SEGMENT_ACTIONS,
+} from "../../ui/status/composer-facts";
 import { createStatusLine, shapePlacement } from "../../ui/status/status-line";
 import { type ComposerStatus, composerShape, type StatusAttachment } from "../../ui/styles/composer/shapes";
 import { StartScreen } from "../../ui/start-screen/start-screen";
@@ -67,7 +72,13 @@ import { Welcome, WelcomeModel } from "../../ui/welcome/welcome";
 import type { StatusFacts } from "../../ui/status/facts";
 import { SIDEBAR_WIDTH, type SidebarComponent } from "../components/sidebar";
 import type { DockModels, StatusLineView } from "../types";
-import { StartScreenModel, startScreenHints, startScreenMeta, type StartScreenLook } from "../view-model/start-screen";
+import {
+	StartScreenModel,
+	startScreenGit,
+	startScreenHints,
+	startScreenMeta,
+	type StartScreenLook,
+} from "../view-model/start-screen";
 import type { SegmentContext } from "../view-model/status-line/types";
 
 /**
@@ -431,14 +442,25 @@ export class AppFrame {
 			return;
 		}
 		const placement = computed(() => shapePlacement(composerShape(this.#shape()), this.composer.completing()));
-		const line = createStatusLine({ settings: statusLine.settings, facts: statusLine.facts, placement });
+		const click = (action: ComposerBarAction) => (live ? { click: action } : undefined);
+		const line = createStatusLine({
+			settings: statusLine.settings,
+			facts: statusLine.facts,
+			placement,
+			click: segment => {
+				const action = STATUS_SEGMENT_ACTIONS[segment];
+				return action ? click(action) : undefined;
+			},
+			onAction: (act, value) => {
+				this.#barRoutes?.get(act)?.(value);
+			},
+		});
 		const chromeStatus = line.chrome.composerStatus;
 		const gatedStatus: ComposerStatus = (cx, attachment, width) =>
 			this.startScreen.active() ? undefined : chromeStatus(cx, attachment, width);
 		this.composer.setStatus(gatedStatus);
 		this.#statusPreview = line.preview;
 		this.#statusPanel.set(line.panel);
-		const click = (action: ComposerBarAction) => (live ? { click: action } : undefined);
 		const facts = composerFacts({ settings: statusLine.settings, facts: statusLine.facts, click });
 		this.composer.setSlots({
 			context: facts.context,
@@ -589,7 +611,9 @@ export class AppFrame {
 
 	/** The live first-screen look: version/update, workspace, status, model/mode and hints. */
 	#startScreenLook(): StartScreenLook {
-		const meta = startScreenMeta(this.#statusLine()?.facts());
+		const facts = this.#statusLine()?.facts();
+		const meta = startScreenMeta(facts);
+		const git = startScreenGit(facts);
 		return {
 			version: this.welcome.version(),
 			update: this.welcome.update(),
@@ -601,6 +625,7 @@ export class AppFrame {
 			hints: startScreenHints(),
 			status: this.startScreen.status(),
 			...meta,
+			...(git ? { git } : {}),
 			framed: !composerShape(this.#shape()).sideBorders,
 		};
 	}
@@ -705,6 +730,9 @@ export class AppFrame {
 								look={() => this.#startScreenLook()}
 								onOpenWorkdir={() => this.startScreen.onOpenWorkdir?.()}
 								onActivateVersion={() => this.startScreen.onActivateVersion?.()}
+								onSwitchModel={() => this.#barRoutes?.get("status.model")?.()}
+								onCycleEffort={() => this.#barRoutes?.get("thinking.cycle")?.()}
+								onOpenGit={() => this.#barRoutes?.get("status.git")?.()}
 							/>
 						);
 					}

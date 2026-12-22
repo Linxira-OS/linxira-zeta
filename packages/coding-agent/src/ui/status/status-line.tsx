@@ -21,6 +21,7 @@ import type { TspSpan, TspTone } from "@linxiraos/pi-wire";
 import { sanitizeHookStatusText, sanitizeStatusText } from "../../modes/view-model/chrome/shared";
 import type { StatusLineSettings } from "../../modes/view-model/status-line/types";
 import type { ContextLineMode, StatusLineSegmentId, StatusLineSeparatorStyle } from "../../config/status-line-schema";
+import type { ComposerBarAction } from "./composer-facts";
 import type { JobWidgetSparkBlock, JobWidgetView } from "../../tools/details/job-widget";
 import type { ComposerShape, ComposerStatusSource, StatusAttachment } from "../styles/composer/shapes";
 import { jobWidgetGlance, plainLine, toneColor } from "../tools/jobs/widget";
@@ -143,6 +144,10 @@ export interface StatusLineProps {
 	readonly settings: Accessor<StatusLineSettings>;
 	readonly facts: Accessor<StatusFacts>;
 	readonly placement: Accessor<StatusPlacement>;
+	/** Clickable-action metadata for a segment (the same actions the native composer advertises). */
+	readonly click?: (segment: StatusLineSegmentId) => { readonly click: ComposerBarAction } | undefined;
+	/** Handles a segment action bubbled from a hit in the panel or embedded status attachment. */
+	readonly onAction?: (act: string, value?: string) => void;
 }
 
 /** The status line's terminal chrome around a composer, drawn on demand. */
@@ -249,13 +254,30 @@ export function createStatusLine(props: StatusLineProps): {
 	const bottoms = { full: bottom("both"), left: bottom("left") };
 	const chrome: StatusChrome = {
 		composerStatus(cx, attachment, width) {
-			const row = cx.paint(tops[attachment], width).rows[0];
-			return row ? { content: row, width: visibleWidth(row) } : undefined;
+			const block = cx.paint(tops[attachment], width);
+			const row = block.rows[0];
+			return row
+				? {
+						content: row,
+						width: visibleWidth(row),
+						...(block.hits && block.hits.length > 0 ? { hits: block.hits } : {}),
+					}
+				: undefined;
 		},
 		bottomBar: (cx, groups, width) => cx.paint(bottoms[groups], width).rows[0] ?? "",
 	};
 	const panel = (
-		<col role="zeta.status.panel" term={(): StatusPanelLook => ({ placement: props.placement() })}>
+		<col
+			role="zeta.status.panel"
+			term={(): StatusPanelLook => ({ placement: props.placement() })}
+			onAction={
+				props.onAction
+					? (act, event) => {
+							props.onAction?.(act, event.value);
+						}
+					: undefined
+			}
+		>
 			<status
 				key="bar"
 				ref={node => {
@@ -282,6 +304,7 @@ export function createStatusLine(props: StatusLineProps): {
 								icon={() => seg()?.icon}
 								tone={() => seg()?.tone}
 								title={() => seg()?.title}
+								actions={() => props.click?.(key as StatusLineSegmentId)}
 								term={() => seg()?.look}
 							>
 								<Show when={() => seg()?.motion}>{motion => <SegMotionNode motion={motion} />}</Show>

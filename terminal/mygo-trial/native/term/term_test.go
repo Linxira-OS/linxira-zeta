@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -228,5 +229,259 @@ func TestConnContinuesAfterResponseBodyEOF(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("Conn.Read stalled after a response body returned EOF with data")
+	}
+}
+
+func TestConnRetriesTransientErrorsPreservingOffset(t *testing.T) {
+	var mu sync.Mutex
+	attempts := 0
+	var offsets []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		offset := r.URL.Query().Get("offset")
+		mu.Lock()
+		attempts++
+		n := attempts
+		offsets = append(offsets, offset)
+		mu.Unlock()
+		switch n {
+		case 1:
+			// A dropped connection before any response bytes.
+			panic(http.ErrAbortHandler)
+		case 2:
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+			return
+		}
+		switch offset {
+		case "", "0":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("first-"))
+		case "6":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("second"))
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer srv.Close()
+
+	c, err := NewConn(ConnConfig{
+		HTTPClient:    srv.Client(),
+		FileURL:       srv.URL + "/wave/file?name=term&zoneid=block-1",
+		BlockID:       "block-1",
+		PollDelay:     time.Millisecond,
+		RetryDelay:    time.Millisecond,
+		MaxRetryDelay: 4 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	var out []byte
+	buf := make([]byte, 64)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && len(out) < len("first-second") {
+		n, err := c.Read(buf)
+		if err != nil && err != io.EOF {
+			t.Fatalf("Read: %v", err)
+		}
+		out = append(out, buf[:n]...)
+	}
+	if got := string(out); got != "first-second" {
+		t.Fatalf("output = %q, want first-second", got)
+	}
+	if c.Offset() != int64(len("first-second")) {
+		t.Fatalf("offset = %d, want %d", c.Offset(), len("first-second"))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if attempts < 4 {
+		t.Fatalf("attempts = %d, want retries before success", attempts)
+	}
+	if offsets[0] != "0" || offsets[1] != "0" || offsets[2] != "0" {
+		t.Fatalf("retry offsets = %v, want 0,0,0", offsets[:3])
+	}
+	if offsets[3] != "6" {
+		t.Fatalf("continuation offset = %q, want 6", offsets[3])
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+type errorBody struct {
+	data []byte
+	err  error
+}
+
+func (b *errorBody) Read(p []byte) (int, error) {
+	if len(b.data) > 0 {
+		n := copy(p, b.data)
+		b.data = b.data[n:]
+		return n, nil
+	}
+	if b.err != nil {
+		err := b.err
+		b.err = nil
+		return 0, err
+	}
+	return 0, io.EOF
+}
+
+func (b *errorBody) Close() error { return nil }
+
+func TestConnRetriesTransientBodyReadError(t *testing.T) {
+	var mu sync.Mutex
+	attempts := 0
+	var offsets []string
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		offset := req.URL.Query().Get("offset")
+		mu.Lock()
+		attempts++
+		offsets = append(offsets, offset)
+		n := attempts
+		mu.Unlock()
+		resp := &http.Response{
+			StatusCode: http.StatusOK,
+			Status:     "200 OK",
+			Header:     make(http.Header),
+			Request:    req,
+		}
+		switch {
+		case n == 1:
+			resp.Body = &errorBody{data: []byte("half-"), err: errors.New("connection reset")}
+		case offset == "5":
+			resp.Body = &errorBody{data: []byte("half-rest")}
+		default:
+			resp.StatusCode = http.StatusNoContent
+			resp.Status = "204 No Content"
+			resp.Body = &errorBody{}
+		}
+		return resp, nil
+	})}
+
+	c, err := NewConn(ConnConfig{
+		HTTPClient:    client,
+		FileURL:       "http://127.0.0.1:1/wave/file?name=term&zoneid=block-2",
+		BlockID:       "block-2",
+		PollDelay:     time.Millisecond,
+		RetryDelay:    time.Millisecond,
+		MaxRetryDelay: 4 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	var out []byte
+	buf := make([]byte, 64)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && len(out) < len("half-half-rest") {
+		n, err := c.Read(buf)
+		if err != nil && err != io.EOF {
+			t.Fatalf("Read: %v", err)
+		}
+		out = append(out, buf[:n]...)
+	}
+	if got := string(out); got != "half-half-rest" {
+		t.Fatalf("output = %q, want half-half-rest", got)
+	}
+	if c.Offset() != int64(len("half-half-rest")) {
+		t.Fatalf("offset = %d, want %d", c.Offset(), len("half-half-rest"))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(offsets) < 2 || offsets[0] != "0" || offsets[1] != "5" {
+		t.Fatalf("offsets = %v, want retry from offset 5", offsets)
+	}
+}
+
+func TestConnDoesNotRetryClientErrorStatus(t *testing.T) {
+	var mu sync.Mutex
+	attempts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		attempts++
+		mu.Unlock()
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+
+	c, err := NewConn(ConnConfig{
+		HTTPClient:    srv.Client(),
+		FileURL:       srv.URL + "/wave/file?name=term&zoneid=block-3",
+		BlockID:       "block-3",
+		PollDelay:     time.Millisecond,
+		RetryDelay:    time.Millisecond,
+		MaxRetryDelay: 2 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	buf := make([]byte, 8)
+	if _, err := c.Read(buf); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("Read error = %v, want 401", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if attempts != 1 {
+		t.Fatalf("attempts = %d, want 1", attempts)
+	}
+}
+
+func TestConnCloseInterruptsRetryBackoff(t *testing.T) {
+	var mu sync.Mutex
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		requests++
+		mu.Unlock()
+		http.Error(w, "busy", http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+
+	c, err := NewConn(ConnConfig{
+		HTTPClient:    srv.Client(),
+		FileURL:       srv.URL + "/wave/file?name=term&zoneid=block-4",
+		BlockID:       "block-4",
+		PollDelay:     time.Millisecond,
+		RetryDelay:    10 * time.Second,
+		MaxRetryDelay: 10 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		buf := make([]byte, 8)
+		_, err := c.Read(buf)
+		done <- err
+	}()
+	deadline := time.Now().Add(time.Second)
+	for {
+		mu.Lock()
+		n := requests
+		mu.Unlock()
+		if n > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Conn.Read never requested the stream")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != io.EOF {
+			t.Fatalf("Read after Close = %v, want io.EOF", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Close did not interrupt retry backoff")
 	}
 }

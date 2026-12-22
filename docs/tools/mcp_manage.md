@@ -38,6 +38,7 @@ Manage Model Context Protocol (MCP) servers and admit on-demand MCP tools for th
 | `tool` | `string` | No | With `describe`: one tool name on the target server. Returns at most that one schema. |
 | `preset` | `string` | No | Preset id for `install` (alias of `target` when no custom `url`/`command`). |
 | `url` / `command` / `args` / `env` / `cwd` / `headers` / `transport` / `timeout` / `toolExposure` / `scope` | typed | No | Custom server definition for `install`; validated before any write. `url` must be http/https; `scope` defaults to `user`. |
+| `oauth` | `{ clientId?, clientSecret?, authorizationUrl?, tokenUrl?, scope?, resource?, redirectUri?, callbackPort?, callbackPath?, prompt? }` | No | Explicit OAuth client/endpoint settings for an HTTP/SSE `install` (e.g. Slack hosted MCP). Both `authorizationUrl` and `tokenUrl` must be set together; URLs must be http/https. Never echoed in `describe`/tool output. |
 
 ## Actions
 
@@ -53,7 +54,19 @@ Manage Model Context Protocol (MCP) servers and admit on-demand MCP tools for th
 - `install`: enable a built-in preset setting (user/global only; project
   provenance is refused), or install/update a custom stdio/http/sse server
   idempotently. Invalid configs fail before writing; a failed initial live
-  connection rolls the config back.
+  connection rolls the config back, except an HTTP/SSE server with explicit
+  `oauth` metadata whose connection fails with an OAuth challenge — its
+  definition is kept and the result reports that `/mcp reauth <name>` is still
+  required. For a hosted server that needs OAuth client metadata and browser
+  authorization first — for example Slack (`https://mcp.slack.com/mcp`, no
+  Dynamic Client Registration) — pass the `oauth` object with `clientId`/
+  `clientSecret` and optional `authorizationUrl` (`https://slack.com/oauth/v2_user/authorize`),
+  `tokenUrl` (`https://slack.com/api/oauth.v2.user.access`), `scope`, and
+  `resource` (`https://mcp.slack.com`), then authorize with
+  `/mcp reauth <name>` (or CLI print mode `zetacode -p '/mcp reauth <name>'`)
+  and verify/reload. `mcp_manage` is not an inbound channel listener (Slack IM
+  uses the separate `platform: slack` channel adapter; see
+  [Channels](../channels.md#slack)).
 - `enable` / `disable`: toggle a real user/project config entry when present;
   otherwise toggle the built-in preset setting (never shadow-writes `mcp.json`).
   Disabling a server disconnects it and clears its session admissions.

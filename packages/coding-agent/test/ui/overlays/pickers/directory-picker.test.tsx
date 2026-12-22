@@ -100,6 +100,48 @@ describe("centered directory picker and working-directory menu", () => {
 		expect(handle.closed).toBe(true);
 	});
 
+	test("typing a target path into the clickable /cd path field moves directly", async () => {
+		initTheme();
+		term = createModeTerminal({
+			columns: 100,
+			rows: 30,
+			settings: Settings.isolated({ "startup.quiet": true }),
+		});
+		await term.start();
+		term.frame.shell.setInlineMouse("any");
+		await term.settle();
+
+		const source = fakeSource();
+		const selected: string[] = [];
+		const handle = term.frame.shell.overlays.show(() =>
+			DirectoryPickerOverlay({
+				source,
+				initialPath: "/start",
+				home: "/home",
+				onSelect: directory => {
+					selected.push(directory);
+					handle.close();
+				},
+				onResume: () => {},
+				onCancel: () => handle.close(),
+			}),
+		);
+		await term.waitFor(rows => rows.some(row => row.includes("Change directory")));
+		await term.settle();
+		const rows = term.screen();
+		const pathRow = rows.findIndex(row => row.includes("Path:"));
+		expect(pathRow).toBeGreaterThan(0);
+		const pathCol = rows[pathRow]!.indexOf("Path:") + 2;
+		term.mouse({ x: pathCol, y: pathRow });
+		await term.settle();
+		term.type("/tmp/target");
+		await term.waitFor(screen => screen.some(row => row.includes("/tmp/target")));
+		term.press("enter");
+		await term.waitFor(() => selected.length > 0);
+		expect(selected).toEqual(["/tmp/target"]);
+		expect(handle.closed).toBe(true);
+	});
+
 	test("the working-directory menu renders centered and selecting a quick location switches via handleCdCommand", async () => {
 		initTheme();
 		term = createModeTerminal({
@@ -150,6 +192,46 @@ describe("centered directory picker and working-directory menu", () => {
 		await term.waitFor(() => selected.length > 0);
 		expect(selected).toEqual(["/home/me"]);
 		expect(showError).not.toHaveBeenCalled();
+	});
+
+	test("typing a target path into the working-directory menu path field moves directly", async () => {
+		initTheme();
+		term = createModeTerminal({
+			columns: 100,
+			rows: 30,
+			settings: Settings.isolated({ "startup.quiet": true }),
+		});
+		await term.start();
+		term.frame.shell.setInlineMouse("any");
+		await term.settle();
+
+		const selected: string[] = [];
+		const ctx = {
+			shell: term.frame.shell,
+			sessionManager: { getCwd: () => "/start" },
+			backendAttach: undefined,
+			handleCdCommand: async (directory: string) => {
+				selected.push(directory);
+			},
+			showStatus: vi.fn(),
+			showWarning: vi.fn(),
+			showError: vi.fn(),
+		} as unknown as InteractiveModeContext;
+
+		await new SelectorController(ctx).showWorkdirMenu(fakeSource());
+		await term.waitFor(rows => rows.some(row => row.includes("Working directory")));
+		await term.settle();
+		const rows = term.screen();
+		const pathRow = rows.findIndex(row => row.includes("Path:"));
+		expect(pathRow).toBeGreaterThan(0);
+		const pathCol = rows[pathRow]!.indexOf("Path:") + 2;
+		term.mouse({ x: pathCol, y: pathRow });
+		await term.settle();
+		term.type("/tmp/menupath");
+		await term.waitFor(screen => screen.some(row => row.includes("/tmp/menupath")));
+		term.press("enter");
+		await term.waitFor(() => selected.length > 0);
+		expect(selected).toEqual(["/tmp/menupath"]);
 	});
 
 	test("workdir menu model routes copy, reveal, switch and directory rows", () => {

@@ -30,13 +30,22 @@ import type {
 	RuntimeInstallState,
 	PagesRuntimeSettingsGetResult,
 	PagesRuntimeSettingsSetResult,
+	SettingsPanelControlType,
+	SettingsPanelEntry,
+	SettingsPanelLanguage,
+	SettingsPanelOption,
+	SettingsPanelReadModel,
+	SettingsPanelScope,
+	SettingsPanelSetResult,
+	SettingsPanelTab,
 } from "../contract/index.js";
-import { gatewayJson, invalid, requiredString, unavailable } from "../gateway.js";
+import { callGateway, gatewayJson, invalid, requiredString, unavailable } from "../gateway.js";
 import type { ApprovalMode, OperatorStateSnapshot } from "../protocol/index.js";
-import type { PagesFamily } from "../registry.js";
+import type { PagesFamily, PagesHostContext } from "../registry.js";
 import { getAgentDir } from "@linxiraos/pi-utils/dirs";
 import { Settings } from "../../../config/settings";
-import { lookup } from "../../../config/registry";
+import { lookup, type AnySetting } from "../../../config/registry";
+import { isCredential } from "../../../config/settings-schema";
 import { cfgMemoryBackend } from "../../../memory-backend/settings";
 import { loadHindsightConfig } from "../../../hindsight/config";
 import { createHindsightClient, HindsightError } from "../../../hindsight/client";
@@ -177,19 +186,22 @@ function isApprovalMode(value: string): value is ApprovalMode {
 /** The settings panel payload, indexed by setting path. */
 type SettingsPanel = ReadonlyMap<string, Readonly<Record<string, unknown>>>;
 
+/** The raw panel rows from `GET /api/settings`. */
+function settingsPanelEntries(payload: unknown): ReadonlyArray<Readonly<Record<string, unknown>>> {
+	if (!isRecord(payload)) throw unavailable("GET /api/settings did not answer with a settings object");
+	const rawEntries = payload["settings"];
+	if (!Array.isArray(rawEntries)) throw unavailable("GET /api/settings did not answer with a settings list");
+	return rawEntries.filter(isRecord);
+}
+
 /**
  * Index the `GET /api/settings` panel payload (`{ settings: [{ path, value,
  * … }] }`) by setting path, so a handler reads one row instead of scanning the
  * whole panel list.
  */
 function indexSettingsPanel(payload: unknown): SettingsPanel {
-	if (!isRecord(payload)) throw unavailable("GET /api/settings did not answer with a settings object");
-	const rawEntries = payload["settings"];
-	if (!Array.isArray(rawEntries)) throw unavailable("GET /api/settings did not answer with a settings list");
-	const entries: readonly unknown[] = rawEntries;
 	const index = new Map<string, Readonly<Record<string, unknown>>>();
-	for (const entry of entries) {
-		if (!isRecord(entry)) continue;
+	for (const entry of settingsPanelEntries(payload)) {
 		const path = stringProperty(entry, "path");
 		if (path !== undefined) index.set(path, entry);
 	}
@@ -329,17 +341,256 @@ async function setApprovalMode(
 	return { mode: effective, syncStatus: "complete", appliedSessions: 0, failedSessions: 0 };
 }
 
-/** Pages family for the environment page and the approval-mode picker. */
+// ---------------------------------------------------------------------------
+// Web Settings panel (ADR-0183): normalized panel read + validated path write
+// ---------------------------------------------------------------------------
+
+const SETTINGS_PANEL_CONTROL_TYPES: Readonly<Record<string, true>> = {
+	boolean: true,
+	enum: true,
+	submenu: true,
+	text: true,
+	providerLimits: true,
+	modelRoles: true,
+	multiselect: true,
+};
+
+function panelInputRecord(input: unknown, op: string): Readonly<Record<string, unknown>> {
+	if (!isRecord(input)) throw invalid(`${op} input must be an object`);
+	return input;
+}
+
+function panelLanguage(record: Readonly<Record<string, unknown>>): SettingsPanelLanguage {
+	const lang = record["lang"];
+	if (lang === undefined) return "en";
+	if (lang !== "en" && lang !== "zh") throw invalid('lang must be "en" or "zh"');
+	return lang;
+}
+
+/** Selected workspace cwd (or process cwd outside a conversation context). */
+async function settingsPanelCwd(context?: PagesHostContext): Promise<string> {
+	const selection = context?.selection ?? currentPagesSelection();
+	if (selection?.closed) throw unavailable("conversation context is closed");
+	return selection ? await resolveWorkspacePath(selection.workspaceId) : process.cwd();
+}
+
+function normalizePanelOptions(value: unknown): SettingsPanelOption[] | undefined {
+	if (!Array.isArray(value)) return undefined;
+	const options: SettingsPanelOption[] = [];
+	for (const option of value) {
+		if (!isRecord(option)) continue;
+		const optionValue = stringProperty(option, "value");
+		const optionLabel = stringProperty(option, "label");
+		if (optionValue === undefined || optionLabel === undefined) continue;
+		const description = stringProperty(option, "description");
+		options.push({
+			value: optionValue,
+			label: optionLabel,
+			...(description === undefined ? {} : { description }),
+		});
+	}
+	return options.length > 0 ? options : undefined;
+}
+
+/** Normalize one gateway panel row; never allow a credential value to cross. */
+function normalizeSettingsPanelEntry(raw: Readonly<Record<string, unknown>>): SettingsPanelEntry | null {
+	const path = stringProperty(raw, "path");
+	if (path === undefined || path === "") return null;
+	const rawType = stringProperty(raw, "type");
+	const type: SettingsPanelControlType =
+		rawType !== undefined && SETTINGS_PANEL_CONTROL_TYPES[rawType] === true
+			? (rawType as SettingsPanelControlType)
+			: "text";
+	const label = stringProperty(raw, "label") ?? path;
+	const description = stringProperty(raw, "description");
+	const tab = stringProperty(raw, "tab") ?? "";
+	const group = stringProperty(raw, "group");
+	const secret = raw["secret"] === true || isCredential(path) || lookup(path)?.isCredential === true;
+	const value = secret ? "••••" : raw["value"];
+	const rawDefault = raw["default"];
+	const options = normalizePanelOptions(raw["options"]);
+	const rawValues = raw["values"];
+	const values = Array.isArray(rawValues)
+		? rawValues.filter((entry): entry is string => typeof entry === "string")
+		: undefined;
+	const visible = typeof raw["visible"] === "boolean" ? raw["visible"] : true;
+	const readonlyRow = secret || raw["readonly"] === true;
+	// The web panel reads the effective value for the selected workspace and
+	// persists through PUT /api/settings, which writes the global layer.
+	const scopes: ReadonlyArray<SettingsPanelScope> = ["global"];
+	return {
+		path,
+		label,
+		...(description === undefined ? {} : { description }),
+		type,
+		tab,
+		...(group === undefined ? {} : { group }),
+		value,
+		...(rawDefault === undefined || secret ? {} : { default: rawDefault }),
+		...(options === undefined ? {} : { options }),
+		...(values === undefined ? {} : { values }),
+		visible,
+		secret,
+		redacted: secret,
+		readonly: readonlyRow,
+		scopes,
+	};
+}
+
+function normalizeSettingsPanel(payload: unknown, lang: SettingsPanelLanguage): SettingsPanelReadModel {
+	if (!isRecord(payload)) throw unavailable("GET /api/settings did not answer with a settings object");
+	const rawTabs = payload["tabs"];
+	if (!Array.isArray(rawTabs)) throw unavailable("GET /api/settings did not answer with a tabs list");
+	const tabs: SettingsPanelTab[] = [];
+	for (const rawTab of rawTabs) {
+		if (!isRecord(rawTab)) continue;
+		const id = stringProperty(rawTab, "id");
+		const label = stringProperty(rawTab, "label");
+		if (id !== undefined && label !== undefined) tabs.push({ id, label });
+	}
+	const groups: Record<string, ReadonlyArray<string>> = {};
+	const rawGroups = payload["groups"];
+	if (isRecord(rawGroups)) {
+		for (const [tabId, value] of Object.entries(rawGroups)) {
+			if (!Array.isArray(value)) continue;
+			groups[tabId] = value.filter((entry): entry is string => typeof entry === "string");
+		}
+	}
+	const settings: SettingsPanelEntry[] = [];
+	for (const rawEntry of settingsPanelEntries(payload)) {
+		const normalized = normalizeSettingsPanelEntry(rawEntry);
+		if (normalized !== null) settings.push(normalized);
+	}
+	return { lang, tabs, groups, settings, updatedAt: new Date().toISOString() };
+}
+
+async function fetchSettingsPanel(lang: SettingsPanelLanguage, cwd: string): Promise<SettingsPanelReadModel> {
+	const reply = await callGateway(SETTINGS_ROUTE, { query: `lang=${lang}`, cwd });
+	if (reply.status < 200 || reply.status >= 300) {
+		throw unavailable(`GET ${SETTINGS_ROUTE} → ${reply.status}`);
+	}
+	return normalizeSettingsPanel(reply.body, lang);
+}
+
+function describeSettingType(setting: AnySetting): string {
+	switch (setting.type) {
+		case "boolean":
+			return "a boolean";
+		case "number":
+			return "a finite number";
+		case "string":
+			return "a string";
+		case "enum":
+			return setting.enumValues && setting.enumValues.length > 0
+				? `one of ${setting.enumValues.join(", ")}`
+				: "an allowed value";
+		case "array":
+			return "an array";
+		case "record":
+			return "an object";
+	}
+}
+
+/** Validate through the registry's own writer rules, reporting only sanitized copy. */
+function validateSettingsPanelValue(setting: AnySetting, path: string, value: unknown): void {
+	try {
+		setting.assertWritable(value);
+		return;
+	} catch {
+		// Re-check the type to distinguish "wrong type" from a custom rule failure
+		// without echoing the caller's raw value back in the error.
+		if (!setting.accepts(value)) {
+			throw invalid(`Invalid value for ${path}: expected ${describeSettingType(setting)}`);
+		}
+		throw invalid(`Invalid value for ${path}`);
+	}
+}
+
+function sanitizedGatewayError(body: unknown): string | undefined {
+	if (!isRecord(body)) return undefined;
+	const raw = body["error"];
+	if (typeof raw !== "string") return undefined;
+	const cleaned = raw
+		.replace(/[\u0000-\u001f\u007f]/gu, " ")
+		.trim()
+		.slice(0, 200);
+	return cleaned === "" ? undefined : cleaned;
+}
+
+/** `settings.panel.get` → normalized `GET /api/settings` payload for the selected cwd. */
+async function readSettingsPanel(input: unknown, context?: PagesHostContext): Promise<SettingsPanelReadModel> {
+	const record = panelInputRecord(input, "settings.panel.get");
+	const lang = panelLanguage(record);
+	const cwd = await settingsPanelCwd(context);
+	return await fetchSettingsPanel(lang, cwd);
+}
+
+/**
+ * `settings.panel.set` → validate a registered non-credential path through the
+ * registry's writer rules, then persist through `PUT /api/settings` (same
+ * writer/reload/invalidation path as the gateway), returning the effective
+ * value and refreshed panel.
+ */
+async function writeSettingsPanel(input: unknown, context?: PagesHostContext): Promise<SettingsPanelSetResult> {
+	const record = panelInputRecord(input, "settings.panel.set");
+	const rawPath = record["path"];
+	if (
+		typeof rawPath !== "string" ||
+		rawPath.trim() === "" ||
+		rawPath.length > 512 ||
+		/[\u0000-\u001f]/u.test(rawPath)
+	) {
+		throw invalid("path must be a non-empty setting path");
+	}
+	const path = rawPath;
+	const lang = panelLanguage(record);
+	const setting = lookup(path);
+	if (setting === undefined) throw invalid(`Unknown setting path: ${path}`);
+	if (setting.isCredential || isCredential(path)) {
+		throw invalid("Credential settings are read-only in the settings panel");
+	}
+	const value = record["value"];
+	validateSettingsPanelValue(setting, path, value);
+	const cwd = await settingsPanelCwd(context);
+	const reply = await callGateway(SETTINGS_ROUTE, {
+		method: "PUT",
+		cwd,
+		body: { path, value },
+	});
+	if (reply.status === 400) {
+		throw invalid(sanitizedGatewayError(reply.body) ?? "The setting value was rejected");
+	}
+	if (reply.status < 200 || reply.status >= 300) {
+		throw unavailable(`PUT ${SETTINGS_ROUTE} → ${reply.status}`);
+	}
+	if (!isRecord(reply.body) || reply.body["ok"] !== true) {
+		throw unavailable(`PUT ${SETTINGS_ROUTE} did not apply ${path}`);
+	}
+	const effective = reply.body["value"] === undefined ? value : reply.body["value"];
+	const overriddenBy = stringProperty(reply.body, "overriddenBy");
+	const panel = await fetchSettingsPanel(lang, cwd);
+	return {
+		ok: true,
+		path,
+		value: effective,
+		...(overriddenBy === undefined ? {} : { overriddenBy }),
+		panel,
+	};
+}
+
+/** Pages family for the environment page, Settings panel and approval-mode picker. */
 export const settingsOps: PagesFamily = {
 	id: "settings",
 	queries: {
 		"environment.get": readEnvironment,
+		"settings.panel.get": readSettingsPanel,
 	},
 	commands: {
 		...sessionCompactionCommands,
 		"permissions.mode.set": setApprovalMode,
 		"runtime.settings.get": readRuntimeSettings,
 		"runtime.settings.set": writeRuntimeSetting,
+		"settings.panel.set": writeSettingsPanel,
 		"approvals.forget": forgetApprovals,
 	},
 };

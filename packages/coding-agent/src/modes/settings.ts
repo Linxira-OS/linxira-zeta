@@ -1694,14 +1694,14 @@ export const cfgTuiScreen = register({
 	prepaint: true,
 	type: "enum",
 	values: ["inline", "fullscreen"] as const,
-	default: "inline",
+	default: "fullscreen",
 	ui: {
 		tab: "appearance",
 		group: "Display",
 		label: "Screen",
 		get description() {
 			const shift = formatKeyHint("shift");
-			return `Where the session draws in a plain terminal (Tern draws its own): inline keeps the transcript in terminal scrollback; fullscreen uses the alternate screen with the composer pinned to the bottom and the transcript scrolled in the app (PgUp/PgDn, Ctrl+Home/Ctrl+End, mouse wheel), written to the terminal on exit unless Fullscreen Exit Transcript is off. Drag to select text; double-click selects a word, triple-click a line. ${shift}+drag (Option+drag in iTerm2) bypasses app selection`;
+			return `Where the session draws in a plain terminal (Tern draws its own). fullscreen (default) uses the alternate screen with the composer pinned to the bottom and the transcript scrolled in the app with a right-edge scrollbar (PgUp/PgDn, Ctrl+Home/Ctrl+End, mouse wheel), written to the terminal on exit unless Fullscreen Exit Transcript is off. inline keeps the transcript in terminal scrollback. Drag to select text; double-click selects a word, triple-click a line. ${shift}+drag (Option+drag in iTerm2) bypasses app selection`;
 		},
 		options: [
 			{
@@ -1715,5 +1715,69 @@ export const cfgTuiScreen = register({
 				description: "Alternate screen, composer pinned to the bottom, transcript scrolled in the app",
 			},
 		],
+	},
+});
+
+export const cfgTuiFullscreenMouse = register({
+	id: "tui.fullscreenMouse",
+	type: "boolean",
+	default: true,
+	ui: {
+		tab: "appearance",
+		group: "Display",
+		label: "Fullscreen Mouse",
+		description:
+			"Capture drags and wheel reports in the fullscreen transcript. Turn off for native selection without modifiers and keyboard-only scrolling. Modal pickers can still request mouse reporting.",
+	},
+});
+
+export const cfgTuiCopyOnSelect = register({
+	id: "tui.copyOnSelect",
+	type: "boolean",
+	default: true,
+	ui: {
+		tab: "appearance",
+		group: "Display",
+		label: "Copy on Select",
+		description:
+			"In fullscreen, copy transcript text on mouse release. Turn off to require the copy-selection key binding.",
+	},
+});
+
+export const cfgTuiScrollbar = register({
+	id: "tui.scrollbar",
+	type: "boolean",
+	default: true,
+	ui: {
+		tab: "appearance",
+		group: "Display",
+		label: "Fullscreen Scrollbar",
+		description:
+			"In fullscreen, show the interactive right-edge scrollbar on transcript overflow. With the scrollbar off, a scrolled transcript shows a compact lines-below count.",
+	},
+});
+
+export const cfgTuiWheelLines = register({
+	id: "tui.wheelLines",
+	type: "number",
+	default: 0,
+	ui: {
+		tab: "appearance",
+		group: "Display",
+		label: "Fullscreen Wheel Lines",
+		description: "Fullscreen rows per wheel report; 0 selects automatic wheel speed.",
+	},
+});
+
+export const cfgTuiExitTranscript = register({
+	id: "tui.exitTranscript",
+	type: "boolean",
+	default: true,
+	ui: {
+		tab: "appearance",
+		group: "Display",
+		label: "Fullscreen Exit Transcript",
+		description:
+			"Append the transcript to the normal screen on graceful fullscreen exit. Turn off to leave the original screen as it was.",
 	},
 });
