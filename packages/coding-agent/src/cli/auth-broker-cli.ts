@@ -61,7 +61,7 @@ import {
 	resolveEffectiveSettings,
 } from "../session/auth-broker-config";
 import { pickIndex, pickOAuthProvider, runTerminalOAuthLogin } from "./oauth-terminal";
-import { ensureTokenFile, generateToken, readTokenFile, writeTokenFile } from "./token-file";
+import { ensureTokenFile, generateToken, writeTokenFile } from "./token-file";
 
 export type AuthBrokerAction = "serve" | "token" | "login" | "logout" | "status" | "import" | "migrate" | "list";
 
