@@ -57,6 +57,75 @@ const (
 	WelcomeDontShowAgain  Key = "welcome.dontShowAgain"
 	WelcomeLanguage       Key = "welcome.language"
 	WelcomeStar           Key = "welcome.star"
+
+	// Shared dialog actions.
+	CommonSaving Key = "common.saving"
+	CommonCancel Key = "common.cancel"
+	CommonSave   Key = "common.save"
+
+	// Built-in Kanban document view.
+	BlockKanban               Key = "block.kanban"
+	KanbanSubtitle            Key = "kanban.subtitle"
+	KanbanAddColumn           Key = "kanban.addColumn"
+	KanbanAddCardFormat       Key = "kanban.addCardFormat"
+	KanbanColumnActionsFormat Key = "kanban.columnActionsFormat"
+	KanbanCardActionsFormat   Key = "kanban.cardActionsFormat"
+	KanbanColumnLabelFormat   Key = "kanban.columnLabelFormat"
+	KanbanCardLabelFormat     Key = "kanban.cardLabelFormat"
+	KanbanBoardSummaryFormat  Key = "kanban.boardSummaryFormat"
+	KanbanCardCountFormat     Key = "kanban.cardCountFormat"
+	KanbanNewColumnTitle      Key = "kanban.newColumnTitle"
+	KanbanRenameColumnTitle   Key = "kanban.renameColumnTitle"
+	KanbanAddCardTitle        Key = "kanban.addCardTitle"
+	KanbanEditCardTitle       Key = "kanban.editCardTitle"
+	KanbanColumnName          Key = "kanban.columnName"
+	KanbanCardText            Key = "kanban.cardText"
+	KanbanEditCard            Key = "kanban.editCard"
+	KanbanDeleteCard          Key = "kanban.deleteCard"
+	KanbanRenameColumn        Key = "kanban.renameColumn"
+	KanbanDeleteColumn        Key = "kanban.deleteColumn"
+	KanbanMoveLeft            Key = "kanban.moveLeft"
+	KanbanMoveRight           Key = "kanban.moveRight"
+	KanbanEmptyTitle          Key = "kanban.emptyTitle"
+	KanbanEmptyBody           Key = "kanban.emptyBody"
+	KanbanErrorTitle          Key = "kanban.errorTitle"
+	KanbanErrorBody           Key = "kanban.errorBody"
+	KanbanReset               Key = "kanban.reset"
+	KanbanUntitledColumn      Key = "kanban.untitledColumn"
+	KanbanUntitledCard        Key = "kanban.untitledCard"
+	KanbanDefaultToDo         Key = "kanban.defaultToDo"
+	KanbanDefaultInProgress   Key = "kanban.defaultInProgress"
+	KanbanDefaultDone         Key = "kanban.defaultDone"
+	KanbanLimitReached        Key = "kanban.limitReached"
+	KanbanSaveFailed          Key = "kanban.saveFailed"
+
+	// Built-in Canvas document view.
+	BlockCanvas             Key = "block.canvas"
+	CanvasSubtitle          Key = "canvas.subtitle"
+	CanvasHint              Key = "canvas.hint"
+	CanvasAddNote           Key = "canvas.addNote"
+	CanvasAddShape          Key = "canvas.addShape"
+	CanvasFit               Key = "canvas.fit"
+	CanvasReset             Key = "canvas.reset"
+	CanvasResetTitle        Key = "canvas.resetTitle"
+	CanvasResetBody         Key = "canvas.resetBody"
+	CanvasResetConfirm      Key = "canvas.resetConfirm"
+	CanvasItemActionsFormat Key = "canvas.itemActionsFormat"
+	CanvasItemLabelFormat   Key = "canvas.itemLabelFormat"
+	CanvasKindNote          Key = "canvas.kindNote"
+	CanvasKindShape         Key = "canvas.kindShape"
+	CanvasEditText          Key = "canvas.editText"
+	CanvasDeleteItem        Key = "canvas.deleteItem"
+	CanvasTextLabel         Key = "canvas.textLabel"
+	CanvasEmptyTitle        Key = "canvas.emptyTitle"
+	CanvasEmptyBody         Key = "canvas.emptyBody"
+	CanvasErrorTitle        Key = "canvas.errorTitle"
+	CanvasErrorBody         Key = "canvas.errorBody"
+	CanvasErrorReset        Key = "canvas.errorReset"
+	CanvasSaveFailed        Key = "canvas.saveFailed"
+	CanvasLimitReached      Key = "canvas.limitReached"
+	CanvasUntitled          Key = "canvas.untitled"
+	CanvasItemCountFormat   Key = "canvas.itemCountFormat"
 )
 
 func init() {
@@ -127,6 +196,75 @@ func init() {
 		WelcomeDontShowAgain: {"Don't show again", "不再显示"},
 		WelcomeLanguage:      {"Language", "语言"},
 		WelcomeStar:          {"Star on GitHub", "在 GitHub 上加星"},
+
+		// Shared dialog actions.
+		CommonSaving: {"Saving…", "正在保存…"},
+		CommonCancel: {"Cancel", "取消"},
+		CommonSave:   {"Save", "保存"},
+
+		// Kanban.
+		BlockKanban:               {"Kanban", "看板"},
+		KanbanSubtitle:            {"Columns and cards saved in this block", "列与卡片保存在此区块中"},
+		KanbanAddColumn:           {"Add column", "添加列"},
+		KanbanAddCardFormat:       {"Add card to %s", "向 %s 添加卡片"},
+		KanbanColumnActionsFormat: {"Column actions for %s", "%s 的列操作"},
+		KanbanCardActionsFormat:   {"Card actions for %s", "%s 的卡片操作"},
+		KanbanColumnLabelFormat:   {"Column: %s", "列：%s"},
+		KanbanCardLabelFormat:     {"Card: %s", "卡片：%s"},
+		KanbanBoardSummaryFormat:  {"Columns: %d · Cards: %d", "列：%d · 卡片：%d"},
+		KanbanCardCountFormat:     {"Cards: %d", "卡片：%d"},
+		KanbanNewColumnTitle:      {"New column", "新建列"},
+		KanbanRenameColumnTitle:   {"Rename column", "重命名列"},
+		KanbanAddCardTitle:        {"Add card", "添加卡片"},
+		KanbanEditCardTitle:       {"Edit card", "编辑卡片"},
+		KanbanColumnName:          {"Column name", "列名称"},
+		KanbanCardText:            {"Card text", "卡片文本"},
+		KanbanEditCard:            {"Edit card text", "编辑卡片文本"},
+		KanbanDeleteCard:          {"Delete card", "删除卡片"},
+		KanbanRenameColumn:        {"Rename column", "重命名列"},
+		KanbanDeleteColumn:        {"Delete column and its cards", "删除列及其卡片"},
+		KanbanMoveLeft:            {"Move left", "向左移动"},
+		KanbanMoveRight:           {"Move right", "向右移动"},
+		KanbanEmptyTitle:          {"No columns yet", "还没有列"},
+		KanbanEmptyBody:           {"Add a column to start planning in this block.", "添加一列，在此区块中开始规划。"},
+		KanbanErrorTitle:          {"Kanban data could not be read", "无法读取看板数据"},
+		KanbanErrorBody:           {"The saved board is invalid, too large, or from an unknown version. The original data is kept until you add a column or reset the board.", "保存的看板无效、过大或版本未知。在你添加列或重置看板之前，原始数据会保留。"},
+		KanbanReset:               {"Reset board", "重置看板"},
+		KanbanUntitledColumn:      {"Untitled column", "未命名列"},
+		KanbanUntitledCard:        {"Untitled card", "未命名卡片"},
+		KanbanDefaultToDo:         {"To do", "待办"},
+		KanbanDefaultInProgress:   {"In progress", "进行中"},
+		KanbanDefaultDone:         {"Done", "已完成"},
+		KanbanLimitReached:        {"This board has reached its column, card, or size limit.", "此看板已达到列数、卡片数或大小上限。"},
+		KanbanSaveFailed:          {"Could not save Kanban changes; the last saved board is shown.", "无法保存看板更改；已显示上次保存的看板。"},
+
+		// Canvas.
+		BlockCanvas:             {"Canvas", "画布"},
+		CanvasSubtitle:          {"Freeform notes and shapes saved in this block", "自由便签与图形保存在此区块中"},
+		CanvasHint:              {"Drag an item to move it. Focus an item and use the arrow keys to nudge it; Delete removes it.", "拖动项目可移动。聚焦项目后用方向键微调，按 Delete 删除。"},
+		CanvasAddNote:           {"Add note", "添加便签"},
+		CanvasAddShape:          {"Add shape", "添加形状"},
+		CanvasFit:               {"Fit to canvas", "适应画布"},
+		CanvasReset:             {"Reset canvas", "重置画布"},
+		CanvasResetTitle:        {"Reset canvas?", "重置画布？"},
+		CanvasResetBody:         {"This removes every note and shape from this canvas.", "这会从此画布中移除所有便签和图形。"},
+		CanvasResetConfirm:      {"Reset", "重置"},
+		CanvasItemActionsFormat: {"Item actions for %s", "%s 的项目操作"},
+		CanvasItemLabelFormat:   {"%s: %s at %d, %d", "%s：%s，位置 %d，%d"},
+		CanvasKindNote:          {"Note", "便签"},
+		CanvasKindShape:         {"Shape", "图形"},
+		CanvasEditText:          {"Edit text", "编辑文本"},
+		CanvasDeleteItem:        {"Delete item", "删除项目"},
+		CanvasTextLabel:         {"Text", "文本"},
+		CanvasEmptyTitle:        {"Canvas is empty", "画布为空"},
+		CanvasEmptyBody:         {"Add a note or shape to start drawing in this block.", "添加便签或图形，在此区块中开始绘制。"},
+		CanvasErrorTitle:        {"Canvas data could not be read", "无法读取画布数据"},
+		CanvasErrorBody:         {"The saved scene is invalid, too large, or from an unknown version. The original data is kept until you add an item or reset the canvas.", "保存的场景无效、过大或版本未知。在你添加项目或重置画布之前，原始数据会保留。"},
+		CanvasErrorReset:        {"Discard and reset", "丢弃并重置"},
+		CanvasSaveFailed:        {"Could not save canvas changes; the last saved scene is shown.", "无法保存画布更改；已显示上次保存的场景。"},
+		CanvasLimitReached:      {"This canvas has reached its item or size limit.", "此画布已达到项目数或大小上限。"},
+		CanvasUntitled:          {"Untitled", "未命名"},
+		CanvasItemCountFormat:   {"Items: %d", "项目：%d"},
 	}
 	for key, pair := range messages {
 		catalog[LocaleEnglish][key] = pair[0]
