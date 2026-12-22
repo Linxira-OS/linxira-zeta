@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Added
+
+- Audio input content accepts declared format/sample rate, known duration, and local source path so providers can enforce request-duration budgets and keep omitted recordings re-readable.
+
+### Fixed
+
+- JSON Schema `pattern` and `patternProperties` compile in Unicode mode (supporting `\p{...}`) with legacy fallback and diagnostics for invalid expressions.
+
 ## [1.5.36] - 2026-12-22
 
 - Version follows the Zeta 1.5.36 release; no package-specific user-facing change.

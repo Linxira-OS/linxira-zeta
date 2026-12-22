@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Version follows the Zeta 1.5.37 release; no package-specific user-facing change.
+
 ## [1.5.36] - 2026-12-22
 
 - Version follows the Zeta 1.5.36 release; no package-specific user-facing change.
