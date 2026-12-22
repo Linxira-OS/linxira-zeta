@@ -57,6 +57,12 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `feat/mygo-parallel-native-20261220` | feat | MyGo native P2–P6 parallel slice: one bounded parity gap with Go tests | main/MygoParallel | 2026-12-20 | 主代理回收增量并合入后删，删前记 SHA |
 | `fix/safe-attach-service-20261220` | fix | Service restart drain/loopback and `backend off` full work-state drain | main/ServiceSafety | 2026-12-20 | 主代理回收增量并合入后删，删前记 SHA |
 | `feat/hex-topology-20261220` | feat | Read-only interactive hexagonal Team topology and bounded message arcs | main/HexTopology | 2026-12-20 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/terminal-resource-backend` | feat | ADR-0187 backend resource scopes: pid/status contract, Linux systemd scope, Windows Job Object, limits RPC | main/ResourceBackend | 2026-12-22 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/terminal-resource-ui` | feat | Native Terminal tab resource hover panel, process attribution, limit editor | main/ResourceUI | 2026-12-22 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/terminal-tab-animation` | feat | Animated tab border/hover and horizontal active indicator | main/TabAnimation | 2026-12-22 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/terminal-notes-notebook` | feat | Built-in Notes and Notebook blocks | main/NotesNotebook | 2026-12-22 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/terminal-kanban-canvas` | feat | Built-in Kanban and Canvas blocks | main/KanbanCanvas | 2026-12-22 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/terminal-database` | feat | Built-in database viewer block | main/DatabaseView | 2026-12-22 | 主代理回收增量并合入后删，删前记 SHA |
 
 
 ## 已退役（删除前登记）
