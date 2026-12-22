@@ -1,17 +1,8 @@
 ## [Unreleased]
 
+## [1.5.36] - 2026-12-22
+
 - Version follows the Zeta 1.5.36 release; no package-specific user-facing change.
-
-## [1.5.35] - 2026-12-20
-
-### Added
-
-- Surfaces support an optional fixed `header` region (used for connected session tabs) rendered above the scrolling main transcript and dock in both native TSP and ANSI backends; hidden panels and header updates reconcile without losing focus.
-- Editor terminal looks accept `placeholderAlign: "left"` for the centered start-screen composer, and multiline composer gutters keep the top-left corner aligned with the vertical guide.
-
-### Fixed
-
-- Native and TSP page tab strips can stay pinned at the top of scrolling content, and hidden tab panels retain their layout/focus contract.
 
 ## [19.3.0] - 2026-11-28
 
@@ -162,6 +153,17 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.35] - 2026-12-20
+
+### Added
+
+- Surfaces support an optional fixed `header` region (used for connected session tabs) rendered above the scrolling main transcript and dock in both native TSP and ANSI backends; hidden panels and header updates reconcile without losing focus.
+- Editor terminal looks accept `placeholderAlign: "left"` for the centered start-screen composer, and multiline composer gutters keep the top-left corner aligned with the vertical guide.
+
+### Fixed
+
+- Native and TSP page tab strips can stay pinned at the top of scrolling content, and hidden tab panels retain their layout/focus contract.
 
 ## [1.5.34] - 2026-12-20
 

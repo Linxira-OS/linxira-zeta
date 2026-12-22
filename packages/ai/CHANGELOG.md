@@ -1,13 +1,8 @@
 ## [Unreleased]
 
+## [1.5.36] - 2026-12-22
+
 - Version follows the Zeta 1.5.36 release; no package-specific user-facing change.
-
-## [1.5.35] - 2026-12-20
-
-### Fixed
-
-- Google account-verification 403 responses are classified as account-scoped policy denials, and upstream HTTP/2 stream and truncated-stream gateway errors are retried as transient instead of treated as terminal failures.
-- Codex stream close emits balanced `text_end`/`thinking_end` events with a content snapshot so partial blocks remain inspectable after the caller resets output.
 
 ## [19.3.0] - 2026-11-28
 
@@ -110,6 +105,13 @@
 - Classified zero-output Devin `invalid_argument` trailers as context overflow when the serialized message history is already large, routing cumulative tool-output payload failures through context maintenance—including artifact-backed shake rescue—instead of retrying the same rejected history.
 
 Older entries are archived in [packages/ai/CHANGELOG.md@de21c0ac454b](https://github.com/Linxira-OS/linxira-zeta/blob/de21c0ac454b1a66d8dfff32b0ed4751a08f809b/packages/ai/CHANGELOG.md).
+
+## [1.5.35] - 2026-12-20
+
+### Fixed
+
+- Google account-verification 403 responses are classified as account-scoped policy denials, and upstream HTTP/2 stream and truncated-stream gateway errors are retried as transient instead of treated as terminal failures.
+- Codex stream close emits balanced `text_end`/`thinking_end` events with a content snapshot so partial blocks remain inspectable after the caller resets output.
 
 ## [1.5.34] - 2026-12-20
 

@@ -1,10 +1,8 @@
 ## [Unreleased]
 
+## [1.5.36] - 2026-12-22
+
 - Version follows the Zeta 1.5.36 release; no package-specific user-facing change.
-
-## [1.5.35] - 2026-12-20
-
-- Version follows the Zeta 1.5.35 release; no package-specific user-facing change.
 
 ## [19.3.0] - 2026-11-28
 
@@ -194,6 +192,10 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.35] - 2026-12-20
+
+- Version follows the Zeta 1.5.35 release; no package-specific user-facing change.
 
 ## [1.5.34] - 2026-12-20
 

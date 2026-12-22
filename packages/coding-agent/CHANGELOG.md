@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.36] - 2026-12-22
+
 ### Changed
 
 - Ask/console desktop notification titles now use `zetacode` instead of the retired `omp` name. The TUI still emits the same OSC 9/OSC 99 notification contract; Zeta Terminal's native host converts it to a system notification.
@@ -7,29 +9,6 @@
 ### Fixed
 
 - Cross-instance `agent://` peers now join the daemon's active global room, so `agent://peers` and peer reads/writes include other projects. The roster is ordered by recent activity and shows peer title, project, session id, status, and last activity; plain `@` peer mentions use the same recency order.
-
-## [1.5.35] - 2026-12-20
-
-### Added
-
-- OpenCode-style start screen with centered logo/composer/shortcut hints, clickable working-directory path and version-update action, centered `/cd` directory picker, and Temp default for home launches; project-scope `/resume` shows real usage metrics and `resume.recentCount`; connected hosts own a global session tab registry (`/api/tabs`) with tab switching and close-detach semantics (ADR-0177).
-- Unified Inspect page with Context, Trajectory and Rewind tabs. `/context` and `/trajectory` open the corresponding tab, `/branch`/`/rewind` and double-Esc open Rewind, tab switching preserves Rewind state, closed pages restore focus, and `/tree`/`/fork` remain separate. Context and Trajectory follow a focused subagent; Rewind and turn actions are main-session-only (ADR-0181).
-- Session-scoped plugin activation with `SessionPluginScope`, session-owned installs, `plugin_manager` `scope` defaulting to `session`, TSP plugin detail All sessions/This session switches, and the hosted `/pages/plugins/` management page (ADR-0178).
-- Distinct `/exit` and `/quit` lifecycle commands: `/exit` terminates, `/quit` detaches or promotes a standalone session to a background host, and `/standalone` demotes an attached local session. Exclusive lease handoff uses gateway adopt/commit/handoff/terminate routes with fail-closed rollback; startup auto-attaches to a unique live owner without starting a host, and terminal 409 conflicts stop reconnect loops (ADR-0179).
-- Cross-host Resume liveness roster and safe-attach lifecycle (ADR-0174), read-only interactive hexagonal Team topology in Serve pages (ADR-0175), and the bundled `modeler` preset for external Sculta 3D modeling (ADR-0176).
-
-### Changed
-
-- Connected mode defaults `tui.screen` to fullscreen when unset so transcript scrolling stays inside the TUI; the backend-owned session tabs render in the fixed TUI/TSP header region and closing a tab does not stop its session.
-- `plugin_manager` mutations default to the live session scope; serve plugin management and pages-host skills routes validate install/update/uninstall actions while rendering plugin text as text.
-- Session handoff suspends writes, blocks new prompts/steers and background work while frozen, and refuses ambiguous or conflicting ownership instead of forking or duplicating writers.
-- Inspect pages keep Context/Trajectory actions in the dock and dock Rewind's counter/filter bar; Trajectory is a read-only projection with timing, token usage, tool steps and main-session turn actions.
-
-### Fixed
-
-- Provider error classification recognizes Google account-verification 403 policy responses and retries upstream HTTP/2/stream-truncation failures; Codex streaming end events retain the closing content snapshot.
-- Composer multiline gutter alignment keeps the corner and vertical guides aligned; directory picker and start-screen layouts stay centered and width-safe.
-- Snapcompact frame budgets reserve half the model image budget (minimum one frame) for live screenshots; stats expose per-folder/model aggregation for resume usage.
 
 ## [19.3.0] - 2026-11-28
 
@@ -189,6 +168,29 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.35] - 2026-12-20
+
+### Added
+
+- OpenCode-style start screen with centered logo/composer/shortcut hints, clickable working-directory path and version-update action, centered `/cd` directory picker, and Temp default for home launches; project-scope `/resume` shows real usage metrics and `resume.recentCount`; connected hosts own a global session tab registry (`/api/tabs`) with tab switching and close-detach semantics (ADR-0177).
+- Unified Inspect page with Context, Trajectory and Rewind tabs. `/context` and `/trajectory` open the corresponding tab, `/branch`/`/rewind` and double-Esc open Rewind, tab switching preserves Rewind state, closed pages restore focus, and `/tree`/`/fork` remain separate. Context and Trajectory follow a focused subagent; Rewind and turn actions are main-session-only (ADR-0181).
+- Session-scoped plugin activation with `SessionPluginScope`, session-owned installs, `plugin_manager` `scope` defaulting to `session`, TSP plugin detail All sessions/This session switches, and the hosted `/pages/plugins/` management page (ADR-0178).
+- Distinct `/exit` and `/quit` lifecycle commands: `/exit` terminates, `/quit` detaches or promotes a standalone session to a background host, and `/standalone` demotes an attached local session. Exclusive lease handoff uses gateway adopt/commit/handoff/terminate routes with fail-closed rollback; startup auto-attaches to a unique live owner without starting a host, and terminal 409 conflicts stop reconnect loops (ADR-0179).
+- Cross-host Resume liveness roster and safe-attach lifecycle (ADR-0174), read-only interactive hexagonal Team topology in Serve pages (ADR-0175), and the bundled `modeler` preset for external Sculta 3D modeling (ADR-0176).
+
+### Changed
+
+- Connected mode defaults `tui.screen` to fullscreen when unset so transcript scrolling stays inside the TUI; the backend-owned session tabs render in the fixed TUI/TSP header region and closing a tab does not stop its session.
+- `plugin_manager` mutations default to the live session scope; serve plugin management and pages-host skills routes validate install/update/uninstall actions while rendering plugin text as text.
+- Session handoff suspends writes, blocks new prompts/steers and background work while frozen, and refuses ambiguous or conflicting ownership instead of forking or duplicating writers.
+- Inspect pages keep Context/Trajectory actions in the dock and dock Rewind's counter/filter bar; Trajectory is a read-only projection with timing, token usage, tool steps and main-session turn actions.
+
+### Fixed
+
+- Provider error classification recognizes Google account-verification 403 policy responses and retries upstream HTTP/2/stream-truncation failures; Codex streaming end events retain the closing content snapshot.
+- Composer multiline gutter alignment keeps the corner and vertical guides aligned; directory picker and start-screen layouts stay centered and width-safe.
+- Snapcompact frame budgets reserve half the model image budget (minimum one frame) for live screenshots; stats expose per-folder/model aggregation for resume usage.
 
 ## [1.5.34] - 2026-12-20
 

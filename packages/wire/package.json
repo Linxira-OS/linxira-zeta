@@ -1,6 +1,6 @@
 {
 	"name": "@linxiraos/pi-wire",
-	"version": "1.5.35",
+	"version": "1.5.36",
 	"description": "Shared wire protocol types for omp packages",
 	"keywords": [
 		"collab",

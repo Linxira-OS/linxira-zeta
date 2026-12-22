@@ -1,12 +1,8 @@
 ## [Unreleased]
 
+## [1.5.36] - 2026-12-22
+
 - Version follows the Zeta 1.5.36 release; no package-specific user-facing change.
-
-## [1.5.35] - 2026-12-20
-
-### Changed
-
-- `providerFrameBudget` caps archive frames at half the model image budget (minimum one frame and never above the default maximum), reserving room for live screenshots.
 
 ## [19.3.0] - 2026-11-28
 
@@ -30,6 +26,12 @@
 ### Added
 
 - `resolveShape()` uses a model's configured `snapcompactShape` in place of its model-line default; an explicit variant still wins and billing still follows the model ([#19591](https://github.com/can1357/oh-my-pi/pull/19591) by [@ryanskidmore](https://github.com/ryanskidmore))
+
+## [1.5.35] - 2026-12-20
+
+### Changed
+
+- `providerFrameBudget` caps archive frames at half the model image budget (minimum one frame and never above the default maximum), reserving room for live screenshots.
 
 ## [1.5.34] - 2026-12-20
 

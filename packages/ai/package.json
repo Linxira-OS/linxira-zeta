@@ -1,6 +1,6 @@
 {
   "name": "@linxiraos/pi-ai",
-  "version": "1.5.35",
+  "version": "1.5.36",
   "description": "Unified LLM API with automatic model discovery and provider configuration",
   "keywords": [
     "ai",
