@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.37] - 2026-12-22
+
 ### Added
 
 - Added Claude Opus 5.6 and Claude Sonnet 5.6: 1,000,000-token context, 128,000-token output, text and image input, adaptive thinking at `low` through `max` (default `medium`) that cannot be turned off. Opus 5.6 is now the Anthropic, Cursor, Kilo, Vercel AI Gateway, LiteLLM, Bifrost, and OpenCode Zen default; Command Code defaults to Sonnet 5.6. Sonnet 5.6 no longer advertises `between_tools` thinking, and both 5.6 models add their documented fallback-credit targets.
@@ -9,10 +11,6 @@
 ### Fixed
 
 - OpenCode Zen and Go no longer surface video, image, speech, transcription, embedding, or realtime roster rows as chat models.
-
-## [1.5.36] - 2026-12-22
-
-- Version follows the Zeta 1.5.36 release; no package-specific user-facing change.
 
 ## [19.3.0] - 2026-11-28
 
@@ -76,6 +74,10 @@
 ### Changed
 
 - Version 1.5.18 lockstep release; no package-specific source change.
+
+## [1.5.36] - 2026-12-22
+
+- Version follows the Zeta 1.5.36 release; no package-specific user-facing change.
 
 ## [1.5.35] - 2026-12-20
 

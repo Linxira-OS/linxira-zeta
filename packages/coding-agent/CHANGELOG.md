@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.37] - 2026-12-22
+
 ### Added
 
 - Built-in Sculta 3D modeling MCP preset (`mcp.presets.sculta`, default off): opt-in stdio preset for the upstream `sculta-3d@0.4.7` package (`eval`, `inspect`, `tx`, `export`) with user-visible settings/`/mcp preset`/`/extensions` toggles and agent-callable `mcp_manage` install/enable/disable/remove. The preset exposes its four tools directly when enabled so `modeler` workers can use them; Zeta does not vendor or distribute the GPL-3.0-or-later Sculta code (ADR-0189).
@@ -19,16 +21,6 @@
 - Resume now runs unanswered tool calls after display-only messages; idle cache warming stops after a failed main stream; evicted eval `agent()` handles remain usable.
 - Decoded-audio budget clamping/source notes and destination-model media limits for compaction and side requests.
 - SQLite `+` selector parsing, write format-drift reporting, LSP code-action line filtering, project-local `tsc` resolution, auth-broker token race, todo JSON `op`, `provider/*` slash matching, discovery proxy support, MCP optional empty strings, symlink cwd equality, and `tab.observe` deadline/cancel propagation.
-
-## [1.5.36] - 2026-12-22
-
-### Changed
-
-- Ask/console desktop notification titles now use `zetacode` instead of the retired `omp` name. The TUI still emits the same OSC 9/OSC 99 notification contract; Zeta Terminal's native host converts it to a system notification.
-
-### Fixed
-
-- Cross-instance `agent://` peers now join the daemon's active global room, so `agent://peers` and peer reads/writes include other projects. The roster is ordered by recent activity and shows peer title, project, session id, status, and last activity; plain `@` peer mentions use the same recency order.
 
 ## [19.3.0] - 2026-11-28
 
@@ -188,6 +180,16 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.36] - 2026-12-22
+
+### Changed
+
+- Ask/console desktop notification titles now use `zetacode` instead of the retired `omp` name. The TUI still emits the same OSC 9/OSC 99 notification contract; Zeta Terminal's native host converts it to a system notification.
+
+### Fixed
+
+- Cross-instance `agent://` peers now join the daemon's active global room, so `agent://peers` and peer reads/writes include other projects. The roster is ordered by recent activity and shows peer title, project, session id, status, and last activity; plain `@` peer mentions use the same recency order.
 
 ## [1.5.35] - 2026-12-20
 
