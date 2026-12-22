@@ -486,8 +486,9 @@ async function handleReauthCommand(rest: string, runtime: SlashCommandRuntime): 
 		return usage(`Server "${name}" not found. Run /mcp list to see configured servers.`, runtime);
 	}
 	if (found.discovered && runtime.mcpManager?.getSource(name)?.provider === "mcp-presets") {
+		const preset = getMcpPreset(name);
 		return usage(
-			`Server "${name}" is a built-in MCP preset (mcp.presets.stylekit); it has no user-editable OAuth config. Add a user-level same-name server in mcp.json to customize it.`,
+			`Server "${name}" is a built-in MCP preset (mcp.presets.${preset?.id ?? name}); it has no user-editable OAuth config. Add a user-level same-name server in mcp.json to customize it.`,
 			runtime,
 		);
 	}
@@ -562,7 +563,7 @@ const MCP_HELP_TEXT = [
 	"  /mcp enable <name>                                      Enable a server",
 	"  /mcp disable <name>                                     Disable a server",
 	"  /mcp remove <name> [--scope project|user]               Remove a server",
-	"  /mcp preset list|install|uninstall|show <preset>        Manage built-in MCP presets (StyleKit)",
+	"  /mcp preset list|install|uninstall|show <preset>        Manage built-in MCP presets (StyleKit, Sculta)",
 	"  /mcp reload                                             Reload MCP runtime",
 	"  /mcp resources                                          List resources from all servers",
 	"  /mcp prompts                                            List prompts from all servers",
@@ -593,7 +594,9 @@ async function handlePresetCommand(rest: string, runtime: SlashCommandRuntime): 
 										: preset.enabled
 											? "installed"
 											: "available";
-								return `${preset.id} | ${state} | ${preset.url ?? "(preset)"} | ${preset.toolCount} read-only tools | ${preset.toolExposure}`;
+								const kind = preset.readOnly ? "read-only tools" : "tools";
+								const location = preset.url ?? (preset.toolExposure === "on-demand" ? "(preset)" : "(stdio)");
+								return `${preset.id} | ${state} | ${location} | ${preset.toolCount} ${kind} | ${preset.toolExposure}`;
 							})
 							.join("\n"),
 			);

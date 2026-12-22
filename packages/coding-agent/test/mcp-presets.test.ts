@@ -11,8 +11,14 @@ import { all } from "@linxiraos/zeta/config/registry";
 import { reset as resetDiscoveryCache, initializeWithSettings } from "@linxiraos/zeta/discovery";
 import { loadAllMCPConfigs } from "@linxiraos/zeta/mcp/config";
 import type { MCPConfigFile, MCPServerConfig } from "@linxiraos/zeta/mcp/types";
-import { cfgMcpPresetStylekit } from "@linxiraos/zeta/mcp/settings";
-import { installMcpPreset, installMcpServer, listMcpPresets, uninstallMcpPreset } from "@linxiraos/zeta/mcp/management";
+import { cfgMcpPresetSculta, cfgMcpPresetStylekit } from "@linxiraos/zeta/mcp/settings";
+import {
+	describeMcpPreset,
+	installMcpPreset,
+	installMcpServer,
+	listMcpPresets,
+	uninstallMcpPreset,
+} from "@linxiraos/zeta/mcp/management";
 import { MCPManager } from "@linxiraos/zeta/mcp/manager";
 import { createExtensionDashboardRuntime } from "@linxiraos/zeta/modes/components/extensions/dashboard-runtime";
 import { loadAllExtensions } from "@linxiraos/zeta/modes/components/extensions/state-manager";
@@ -62,13 +68,15 @@ describe("built-in MCP presets", () => {
 		return settings;
 	}
 
-	it("is absent by default and the StyleKit setting is visible in TUI/web tools tab with zh copy", async () => {
+	it("is absent by default and the StyleKit/Sculta settings are visible in TUI/web tools tab with zh copy", async () => {
 		expect(cfgMcpPresetStylekit.default).toBe(false);
+		expect(cfgMcpPresetSculta.default).toBe(false);
 		const settings = bind(Settings.isolated({}));
 		const config = await loadAllMCPConfigs(projectDir, { filterExa: false });
 		expect(config.configs.stylekit).toBeUndefined();
+		expect(config.configs.sculta).toBeUndefined();
 
-		// TUI settings panel (ordered registry) and web tab enumeration both show it.
+		// TUI settings panel (ordered registry) and web tab enumeration both show them.
 		const registered = all().find(setting => setting.id === "mcp.presets.stylekit");
 		expect(registered).toBeDefined();
 		expect(registered?.ui).toMatchObject({ tab: "tools", group: "Discovery & MCP", label: "StyleKit MCP" });
@@ -83,6 +91,26 @@ describe("built-in MCP presets", () => {
 		});
 		expect(ZH_SETTING_TEXTS["mcp.presets.stylekit"]?.label).toBe("StyleKit MCP");
 		expect(ZH_SETTING_TEXTS["mcp.presets.stylekit"]?.description).toBeTruthy();
+
+		const registeredSculta = all().find(setting => setting.id === "mcp.presets.sculta");
+		expect(registeredSculta).toBeDefined();
+		expect(registeredSculta?.ui).toMatchObject({
+			tab: "tools",
+			group: "Discovery & MCP",
+			label: "Sculta 3D MCP",
+		});
+		expect(getUi("mcp.presets.sculta")).toMatchObject({ tab: "tools", group: "Discovery & MCP" });
+		expect(hasUi("mcp.presets.sculta")).toBe(true);
+		expect(getPathsForTab("tools")).toContain("mcp.presets.sculta");
+		const scultaTuiEntry = createSettingsHost().entries.find(entry => entry.path === "mcp.presets.sculta");
+		expect(scultaTuiEntry).toMatchObject({
+			path: "mcp.presets.sculta",
+			type: "boolean",
+			ui: { tab: "tools", group: "Discovery & MCP", label: "Sculta 3D MCP" },
+		});
+		expect(ZH_SETTING_TEXTS["mcp.presets.sculta"]?.label).toBe("Sculta 3D MCP");
+		expect(ZH_SETTING_TEXTS["mcp.presets.sculta"]?.description).toBeTruthy();
+
 		// Registry-only rows are in the web tab list, not just schema-owned ones.
 		expect(getPathsForTab("tools")).toContain("mcp.evalNamespaces");
 		expect(settings).toBeDefined();
@@ -115,6 +143,83 @@ describe("built-in MCP presets", () => {
 		expect(cfgMcpPresetStylekit.get(settings)).toBe(false);
 		const after = await loadAllMCPConfigs(projectDir, { filterExa: false });
 		expect(after.configs.stylekit).toBeUndefined();
+	});
+
+	it("installs the Sculta stdio preset with four tools, exposes it directly, and never writes mcp.json", async () => {
+		const settings = bind(Settings.isolated({}));
+		const host = { settings, cwd: projectDir };
+		const first = await installMcpPreset(host, "sculta");
+		expect(first.changed).toBe(true);
+		expect(first.message).toContain("tools are exposed");
+		expect(cfgMcpPresetSculta.get(settings)).toBe(true);
+		await expect(fs.stat(getMCPConfigPath("user", projectDir))).rejects.toThrow();
+		await expect(fs.stat(path.join(projectDir, ".zeta", "mcp.json"))).rejects.toThrow();
+
+		const loaded = await loadAllMCPConfigs(projectDir, { filterExa: false });
+		expect(loaded.configs.sculta).toMatchObject({
+			type: "stdio",
+			command: "npx",
+			args: ["-y", "-p", "sculta-3d@0.4.7", "sculta-mcp"],
+			timeout: 120_000,
+			instructions: false,
+			toolExposure: "all",
+		});
+		expect(loaded.sources.sculta?.provider).toBe("mcp-presets");
+
+		const views = await listMcpPresets(host);
+		expect(views.find(view => view.id === "sculta")).toMatchObject({
+			installed: true,
+			toolExposure: "all",
+			toolCount: 4,
+			readOnly: false,
+		});
+		expect(views.find(view => view.id === "stylekit")).toMatchObject({ readOnly: true });
+
+		const detail = await describeMcpPreset(host, "sculta");
+		expect(detail.config).toMatchObject({
+			type: "stdio",
+			command: "npx",
+			args: ["-y", "-p", "sculta-3d@0.4.7", "sculta-mcp"],
+		});
+		expect(detail.tools.map(tool => [tool.name, tool.mintedName, tool.readOnly])).toEqual([
+			["eval", "mcp__sculta_eval", false],
+			["inspect", "mcp__sculta_inspect", true],
+			["tx", "mcp__sculta_tx", false],
+			["export", "mcp__sculta_export", false],
+		]);
+
+		const second = await installMcpPreset(host, "sculta");
+		expect(second.changed).toBe(false);
+		const removed = await uninstallMcpPreset(host, "sculta");
+		expect(removed.changed).toBe(true);
+		expect(cfgMcpPresetSculta.get(settings)).toBe(false);
+		const after = await loadAllMCPConfigs(projectDir, { filterExa: false });
+		expect(after.configs.sculta).toBeUndefined();
+	});
+
+	it("lets a same-named user Sculta server shadow the preset", async () => {
+		const settings = bind(Settings.isolated({}));
+		await installMcpPreset({ settings, cwd: projectDir }, "sculta");
+		await writeConfig("user", {
+			mcpServers: {
+				sculta: { type: "stdio", command: "sculta-mcp", args: ["--native"] },
+			},
+		});
+		clearFsCache();
+		const loaded = await loadAllMCPConfigs(projectDir, { filterExa: false });
+		expect(loaded.configs.sculta).toMatchObject({
+			type: "stdio",
+			command: "sculta-mcp",
+			args: ["--native"],
+		});
+		expect(loaded.sources.sculta?.provider).toBe("native");
+
+		const views = await listMcpPresets({ settings, cwd: projectDir });
+		expect(views.find(view => view.id === "sculta")).toMatchObject({
+			installed: true,
+			shadowed: true,
+			shadowedBy: "native",
+		});
 	});
 
 	it("preserves unrelated keys when installing/updating custom servers and is idempotent", async () => {
@@ -217,21 +322,32 @@ describe("built-in MCP presets", () => {
 
 	it("skips a project-layer preset enable (user/global scope only)", async () => {
 		await fs.mkdir(path.join(projectDir, ".zeta"), { recursive: true });
-		await fs.writeFile(path.join(projectDir, ".zeta", "config.yml"), "mcp:\n  presets:\n    stylekit: true\n");
+		await fs.writeFile(
+			path.join(projectDir, ".zeta", "config.yml"),
+			"mcp:\n  presets:\n    stylekit: true\n    sculta: true\n",
+		);
 		const settings = bind(await Settings.loadIsolated({ cwd: projectDir, agentDir: userDir, inMemory: true }));
 		expect(cfgMcpPresetStylekit.get(settings)).toBe(true);
 		expect(cfgMcpPresetStylekit.provenance(settings)).toBe("project");
+		expect(cfgMcpPresetSculta.get(settings)).toBe(true);
+		expect(cfgMcpPresetSculta.provenance(settings)).toBe("project");
 		const loaded = await loadAllMCPConfigs(projectDir, { filterExa: false });
 		expect(loaded.configs.stylekit).toBeUndefined();
+		expect(loaded.configs.sculta).toBeUndefined();
 
 		const views = await listMcpPresets({ settings, cwd: projectDir });
 		expect(views.find(view => view.id === "stylekit")).toMatchObject({
 			projectBlocked: true,
 			installed: false,
 		});
+		expect(views.find(view => view.id === "sculta")).toMatchObject({
+			projectBlocked: true,
+			installed: false,
+		});
 		await expect(installMcpPreset({ settings, cwd: projectDir }, "stylekit")).rejects.toThrow(
 			/project settings layer/,
 		);
+		await expect(installMcpPreset({ settings, cwd: projectDir }, "sculta")).rejects.toThrow(/project settings layer/);
 	});
 
 	it("shows the preset row in /extensions and toggles it through the setting without writing mcp.json", async () => {
@@ -257,6 +373,18 @@ describe("built-in MCP presets", () => {
 		extensions = await loadAllExtensions(projectDir, []);
 		presetRow = extensions.find(extension => extension.id === "mcp:stylekit");
 		expect(presetRow?.state).toBe("disabled");
+
+		let scultaRow = extensions.find(extension => extension.id === "mcp:sculta");
+		expect(scultaRow).toBeDefined();
+		expect(scultaRow?.source.provider).toBe("mcp-presets");
+		expect(scultaRow?.state).toBe("disabled");
+		await runtime.persistMcpPresetToggle!("sculta", true);
+		expect(cfgMcpPresetSculta.get(settings)).toBe(true);
+		extensions = await loadAllExtensions(projectDir, []);
+		scultaRow = extensions.find(extension => extension.id === "mcp:sculta");
+		expect(scultaRow?.state).toBe("active");
+		await runtime.persistMcpPresetToggle!("sculta", false);
+		expect(cfgMcpPresetSculta.get(settings)).toBe(false);
 	});
 
 	it("toggles the preset row in the extensions dashboard model through persistMcpPresetToggle", async () => {

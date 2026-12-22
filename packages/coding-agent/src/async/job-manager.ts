@@ -154,6 +154,33 @@ export interface EvictedJob {
 	delivered: boolean;
 	/** `expired`: retention ran out; `cleared`: its owner's session was reset, replaced, or switched. */
 	reason: "expired" | "cleared";
+	/**
+	 * Settled result of a subagent job, kept so an eval `agent()` handle can
+	 * still answer `status`/`wait` in a later cell (`runEvalStatus` is
+	 * synchronous and cannot fall back to `agent://`).
+	 * Absent for non-task jobs. Retained even when the row was `cleared`:
+	 * eviction drops queued delivery, not an explicit handle read.
+	 */
+	resultText?: string;
+	/** Failure/cancellation text of such a job. */
+	errorText?: string;
+	/** `latestDetails.evalResult` of such a job: the text plus structured data an eval handle returns. */
+	evalResult?: Record<string, unknown>;
+}
+
+/**
+ * Result fields a subagent job keeps on its {@link EvictedJob} record. Only
+ * task jobs retain results: eval handles are agent handles, and their row is
+ * gone by the time a later cell asks for the outcome.
+ */
+function retainedEvictedResult(job: AsyncJob): Partial<EvictedJob> {
+	if (job.type !== "task" || job.agentId === undefined) return {};
+	const evalResult = job.latestDetails?.evalResult;
+	return {
+		...(job.resultText !== undefined ? { resultText: job.resultText } : {}),
+		...(job.errorText !== undefined ? { errorText: job.errorText } : {}),
+		...(isRecord(evalResult) ? { evalResult } : {}),
+	};
 }
 
 export interface AsyncJob {
@@ -1453,6 +1480,7 @@ export class AsyncJobManager implements AsyncJobManagerApi {
 				evictedAt: Date.now(),
 				delivered,
 				reason,
+				...retainedEvictedResult(job),
 			});
 			if (this.#evicted.size > EVICTED_JOB_LIMIT) {
 				const oldest = this.#evicted.keys().next().value;

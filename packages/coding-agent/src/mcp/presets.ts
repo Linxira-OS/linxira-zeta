@@ -6,21 +6,21 @@
  * exposed through the lowest-priority discovery provider (`mcp-presets`), so a
  * same-named user/project/plugin server or a same-URL entry always wins.
  *
- * Built-in presets never write `mcp.json` or `.zeta/design.yml`: StyleKit is a
- * normal MCP server, not the OpenDesign workspace bridge.
+ * Built-in presets never write `mcp.json` or `.zeta/design.yml`: StyleKit and
+ * Sculta are normal MCP servers, not the OpenDesign workspace bridge.
  */
 import type { MCPToolExposure } from "./types";
 import type { MCPServerConfig } from "./types";
-import { cfgMcpPresetStylekit } from "./settings";
+import { cfgMcpPresetSculta, cfgMcpPresetStylekit } from "./settings";
 
-/** Read-only tool metadata advertised by a preset before the server connects. */
+/** Tool metadata advertised by a preset before the server connects. */
 export interface McpPresetTool {
 	/** MCP tool name as served by the endpoint. */
 	name: string;
 	title: string;
 	description: string;
-	/** All built-in presets advertise read-only tools. */
-	readOnly: true;
+	/** Whether the advertised tool is read-only. */
+	readOnly: boolean;
 }
 
 /** Static built-in MCP preset definition. */
@@ -83,6 +83,33 @@ const STYLEKIT_TOOLS: readonly McpPresetTool[] = [
 	},
 ];
 
+const SCULTA_TOOLS: readonly McpPresetTool[] = [
+	{
+		name: "eval",
+		title: "Run Sculta-Pipe",
+		description: "Run Sculta-Pipe (strict=true default auto-rolls back; auto-lints; out[] exports + inline PNG).",
+		readOnly: false,
+	},
+	{
+		name: "inspect",
+		title: "Inspect Sculta scene",
+		description: "Scene invariants, single-part features, full lint/contacts, or topic spec.",
+		readOnly: true,
+	},
+	{
+		name: "tx",
+		title: "Manage Sculta transaction snapshots",
+		description: "CoW snapshot (eval strict=true already auto-rolls back errors).",
+		readOnly: false,
+	},
+	{
+		name: "export",
+		title: "Export Sculta files",
+		description: "Export .glb/.step/.3mf/.stl/.obj/.svg/.blend/.png (PNGs return inline).",
+		readOnly: false,
+	},
+];
+
 export const MCP_PRESETS: readonly McpPreset[] = [
 	{
 		id: "stylekit",
@@ -111,6 +138,33 @@ export const MCP_PRESETS: readonly McpPreset[] = [
 			},
 		},
 	},
+	{
+		id: "sculta",
+		serverName: "sculta",
+		displayName: "Sculta 3D",
+		description:
+			"Sculta parametric 3D modeling MCP server (eval, inspect, tx, export) via the upstream sculta-3d npm package (GPL-3.0-or-later, not bundled).",
+		settingId: "mcp.presets.sculta",
+		config: {
+			type: "stdio",
+			command: "npx",
+			args: ["-y", "-p", "sculta-3d@0.4.7", "sculta-mcp"],
+			timeout: 120_000,
+			instructions: false,
+			toolExposure: "all",
+		},
+		tools: SCULTA_TOOLS,
+		localOverride: {
+			description:
+				'To pin a native or locally installed Sculta MCP binary instead of npx, add a user-level MCP server named "sculta" in ~/.zeta/agent/mcp.json (for example command "sculta-mcp"); a same-named user config shadows this preset.',
+			config: {
+				type: "stdio",
+				command: "sculta-mcp",
+				instructions: false,
+				toolExposure: "all",
+			},
+		},
+	},
 ];
 
 const PRESETS_BY_ID = new Map<string, McpPreset>();
@@ -131,8 +185,14 @@ export function getMcpPresetBySettingId(settingId: string): McpPreset | undefine
 
 /** Settings handle enabling `preset`, when registered. */
 export function getMcpPresetSetting(preset: McpPreset) {
-	if (preset.id === "stylekit") return cfgMcpPresetStylekit;
-	return undefined;
+	switch (preset.id) {
+		case "stylekit":
+			return cfgMcpPresetStylekit;
+		case "sculta":
+			return cfgMcpPresetSculta;
+		default:
+			return undefined;
+	}
 }
 
 /** Fresh config copy for a preset server entry. */
@@ -140,7 +200,12 @@ export function mcpPresetConfig(preset: McpPreset): MCPServerConfig {
 	return structuredClone(preset.config);
 }
 
-/** Exposure of a preset's tools (all built-ins are on-demand). */
+/** Exposure of a preset's tools. */
 export function mcpPresetToolExposure(preset: McpPreset): MCPToolExposure {
 	return preset.config.toolExposure ?? "all";
+}
+
+/** True only when every advertised preset tool is read-only. */
+export function mcpPresetReadOnly(preset: McpPreset): boolean {
+	return preset.tools.length > 0 && preset.tools.every(tool => tool.readOnly);
 }

@@ -1085,6 +1085,86 @@ describe("lsp regressions", () => {
 		}
 	});
 
+	it("scopes code-action diagnostics to the requested line", async () => {
+		const tempDir = TempDir.createSync("@zeta-lsp-code-action-line-");
+		const targetPath = path.join(tempDir.path(), "target.ts");
+		const lines = ["const a = 1;", "const b = 2;", "const c = 3;", "const d = 4;", "const e = 5;"];
+		const original = `${lines.join("\n")}\n`;
+		const diagnosticOn = (line: number): Diagnostic => ({
+			range: { start: { line, character: 10 }, end: { line, character: 11 } },
+			message: "replace constant",
+			severity: 1,
+		});
+		let seenDiagnostics: Diagnostic[] = [];
+		try {
+			await Bun.write(targetPath, original);
+			const serverConfig: ServerConfig = {
+				command: "fake-lsp",
+				fileTypes: [".ts"],
+				rootMarkers: [],
+				isLinter: true,
+			};
+			installFakeLsp((message, srv) => {
+				if (message.method === "initialize") {
+					srv.send({
+						jsonrpc: "2.0",
+						id: message.id,
+						result: { capabilities: { codeActionProvider: true } },
+					});
+				} else if (message.method === "textDocument/codeAction") {
+					const params = message.params as {
+						textDocument: { uri: string };
+						context: { diagnostics: Diagnostic[] };
+					};
+					seenDiagnostics = params.context.diagnostics;
+					srv.send({
+						jsonrpc: "2.0",
+						id: message.id,
+						result: params.context.diagnostics.map(diagnostic => ({
+							title: "Replace constant",
+							kind: "quickfix",
+							edit: {
+								changes: {
+									[params.textDocument.uri]: [{ range: diagnostic.range, newText: "9" }],
+								},
+							},
+						})),
+					});
+				} else if (message.method === "shutdown") {
+					srv.send({ jsonrpc: "2.0", id: message.id, result: null });
+				} else if (message.method === "exit") {
+					srv.exit(0);
+				}
+			});
+			vi.spyOn(lspConfig, "loadConfig").mockReturnValue({ servers: { "fake-lsp": serverConfig } });
+			const client = await lspClient.getOrCreateClient(serverConfig, tempDir.path(), 1_000);
+			const uri = fileToUri(targetPath);
+			await lspClient.ensureFileOpen(client, targetPath);
+			client.diagnostics.set(uri, {
+				diagnostics: [diagnosticOn(0), diagnosticOn(4)],
+				version: 1,
+			});
+
+			const tool = new LspTool(makeLspSession(tempDir.path()));
+			const result = await tool.execute("code-actions-line", {
+				action: "code_actions",
+				file: targetPath,
+				line: 5,
+				query: "Replace constant",
+				apply: true,
+			});
+
+			expect(result.details?.success).toBe(true);
+			expect(seenDiagnostics.map(diagnostic => diagnostic.range.start.line)).toEqual([4]);
+			expect(await Bun.file(targetPath).text()).toBe(
+				`${["const a = 1;", "const b = 2;", "const c = 3;", "const d = 4;", "const e = 9;"].join("\n")}\n`,
+			);
+		} finally {
+			await lspClient.shutdownAll();
+			tempDir.removeSync();
+		}
+	});
+
 	it("lists and applies source actions the server only returns when asked for by kind", async () => {
 		const tempDir = TempDir.createSync("@zeta-lsp-source-code-actions-");
 		try {

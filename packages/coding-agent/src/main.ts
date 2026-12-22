@@ -973,6 +973,13 @@ async function runInteractiveMode(
 				);
 			}
 		}
+		// Only a local in-process session owns this process's mesh presence.
+		// Attached clients mirror the backend for display; the serve host
+		// advertises and delivers to the real backend sessions, so advertising
+		// the replica here would create dead peers that swallow messages.
+		if (!backendLink) {
+			session.addDisposer(bindAgentMesh(session.sessionManager.getCwd(), session.settings, session));
+		}
 		startDeferredStartupWork?.(mode);
 
 		if (setupWizard && playStartupSplash) {
@@ -3267,9 +3274,6 @@ export async function runRootCommand(
 				startBackgroundModelDiscovery,
 				hydrateDeferredModelCaches,
 			} = createdSession;
-			if (isInteractive) {
-				session.addDisposer(bindAgentMesh(sessionOptions.cwd ?? getProjectDir(), settingsInstance, session));
-			}
 			if (!isInteractive) session.validateRetryFallbackChains();
 
 			const sessionToolNames = session.getAllToolNames();

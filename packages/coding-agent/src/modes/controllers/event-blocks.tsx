@@ -1,22 +1,12 @@
 /** @jsxImportSource @linxiraos/pi-tui */
-/** Transcript blocks the event controller mounts for session events (recap, usage row, TTSR, todo reminder). */
+/** Transcript blocks the event controller mounts for session events (recap, TTSR, todo reminder). */
 import type { JSXNode, Reactive } from "@linxiraos/pi-tui";
 import type { NotificationRule } from "../../session/transcript/ttsr-notification";
-import { UsageRow, type UsageRowProps } from "../../ui/overlays/panels/usage-row";
 import { Recap, type ReminderTodo, TodoReminder, TtsrNotice } from "../../ui/transcript/messages/notices";
 
 /** The idle recap line. */
 export function recapBlock(recap: string): JSXNode {
 	return <Recap recap={recap} />;
-}
-
-/** A request's usage row (tokens, timing, throughput). */
-export function usageRowBlock(props: UsageRowProps): JSXNode {
-	return (
-		<col>
-			<UsageRow {...props} />
-		</col>
-	);
 }
 
 /**

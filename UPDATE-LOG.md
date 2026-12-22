@@ -2,6 +2,14 @@
 
 ## 下一版本（Unreleased）
 
+### Zeta 1.5.37（开发中）
+
+- OMP 19.8.7–19.8.9 手工迁移（ADR-0190，只读参考、Zeta 自有实现与测试）：MCP Unicode schema 正则编译与 `mcp__` 保留名、MCP OAuth 端点强制 HTTP(S)、项目 MCP/Exa 隔离、display-only 后 resume 未答工具调用、cache warmer 失败即停、`eval` `agent()` handle 在 job 淘汰后仍可用、解码音频预算与 compaction/side-request 目标模型媒体限制、SQLite `+` 与 write 格式漂移提示、LSP code action 行定位/项目 `tsc`、auth broker token 并发创建、todo JSON op、`provider/*` slash glob、模型发现代理、MCP 可选空字符串按 schema 保留/省略、symlink cwd 等价、`tab.observe` deadline/cancel。
+- 模型目录：Claude Opus/Sonnet 5.6（1M/128K、自适应思考、默认与 fallback-credit/pricing 规则）以及 Sarvam Token Factory（8 个种子 chat 模型）与 Neuralwatt（per-key `/v1/models`）provider/规则/缓存测试；`gen:compat`/`gen:models` 重新生成。Stencil Cloud 与 Neuralwatt usage 仪表板按 ADR-0190 记录为后续/待 owner 决定。
+- 设置与 transcript：移除遗留 `display.hideToolActivity`（由 `display.toolActivity` 统一启动/实时来源与迁移）；移除每步重复 usage 行和 read 组 usage 噪声，只在回合结束显示一个受 `display.showTokenUsage`/`display.showTurnTime` 控制的 footer（含 `N steps`），终端与 TSP 均有渲染。
+- 自有验收功能 `archive.replay(id, {since?, until?})`：Eval `archive` prelude 的只读 dry-run 会话回放。跨 `continuationOf` 分片合并并只重放 active branch；跳过 thinking/reply；由 `write` 参数与 `edit` 结果快照重建最终文件，未知/裁剪变更标 partial；`bash`/`ssh_exec`/`eval` 只输出 `dry-run` 命令记录，绝不执行命令或写文件。详见 `docs/tools/eval.md` 与 `packages/coding-agent/src/prompts/tools/archive.md`。
+- 跨实例 peer 消息修复（ADR-0191）：`agent://peers`/`agent://<pid>/<root>` 现在按真实 owner 曝光，standalone 会话与 `zetacode serve` 托管的每个顶层会话都可独立寻址，attach 的显示 replica 不再注册成会吞消息的假 peer；多根 host 的轮询状态/标题/活动与断线清理一并补齐，非主根回复保留 `pid/<root-id>` 发件地址。
+
 ### Zeta 1.5.36
 
 - Zeta Terminal 原生通知与顶栏：TUI 已发出的 OSC 9/OSC 99 完成、等待输入与错误通知现在由 MyGo host 转成系统通知（Windows toast / macOS Notification Center / Linux D-Bus），由 `term:desktopnotifications` 控制；通知标题使用 `zetacode` 而不是已退役的 `omp`。顶栏按平台放置窗口控制、文件/拆分/终端搜索/命令面板/设置/通知操作，`+` 跟随最后一个标签并打开添加面板（ADR-0186）。
@@ -14,6 +22,7 @@
 
 ### Zeta 1.6.0（开发中）
 
+- Sculta 三维建模 MCP 预设（ADR-0189 / REQ-273）：新增默认关闭的 `mcp.presets.sculta` 开关（Tools → Discovery & MCP、`/mcp preset`、`/extensions`、`zetacode mcp`、`mcp_manage install/enable/disable/remove sculta`），通过上游 `npx -y -p sculta-3d@0.4.7 sculta-mcp` 提供 `eval`/`inspect`/`tx`/`export` 四个建模工具；启用后直接暴露给 `modeler` worker，保留不内置/不分发 Sculta GPL 代码的边界，worker 不自行安装工具。
 - Zeta Terminal 双语短指南与原生 Help/About：新增中英文 `mygo-trial/guide/user-guide*.md` 并嵌入 native host、随包放入 `docs/`；`Help → User Guide`（`F1`）提供 Markdown 弹窗与 English/简体中文切换，About 展示版本/构建信息（REQ-264）。
 - MyGo 原生 Shell 基础补齐：新增 en/zh-CN 原生 i18n 并跟随 `app:language`；Settings 菜单/快捷键（Cmd/Ctrl+,）与分组化类型化表单（语言、`agent:renderer`、原始标量回退）；原生 `sysinfo`、`processviewer`（Linux `/proc`，其他平台诚实降级）、`tips`、`help` 视图；侧栏/New Block 菜单支持 terminal/browser/preview/settings/help 并遵循 `app:defaultnewblock`。
 - MyGo 运行时契约：TSP hello 协商受支持 features、Windows 本地 ConPTY reply framing；visibility/reduced-motion 传播、`term:scrollback`/`term:disableinlineimages` 解析与元数据优先级；瞬时 `/wave/file` 读取重试、PTY 退出/断线状态显示；原生 TSP 图片查看器、可关闭 surface 关闭控制、detached surface 过滤与 `zeta-input` key forwarding（未实现 annotator/styles/font/scroll 的功能不对外宣告）。

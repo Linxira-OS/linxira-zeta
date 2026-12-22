@@ -1,7 +1,7 @@
 /**
- * Coverage for the per-turn prompt→yield time (bare Δ marker) in transcript usage
- * rows, gated by `display.showTurnTime` — the delta sits right after the turn's
- * timestamp and counts hooks, tool calls, and the final generation.
+ * Coverage for the per-turn prompt→yield time (bare Δ marker) in the turn
+ * footer, gated by `display.showTurnTime` — the delta counts hooks, tool calls,
+ * and the final generation, and measures from the turn's prompt.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
@@ -9,7 +9,6 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import { Agent } from "@linxiraos/pi-agent-core";
-import type { Usage } from "@linxiraos/pi-ai";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
 import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
@@ -26,7 +25,6 @@ import { convertToLlm } from "@linxiraos/zeta/session/messages";
 import type { SessionContext } from "@linxiraos/zeta/session/session-context";
 import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
-import { usageMetrics } from "../src/ui/overlays/panels/usage-row";
 import { createInteractiveModeContext, renderTranscript } from "./helpers/interactive-mode-context";
 
 // 60s of elapsed: 30s between the prompt and the final response's creation,
@@ -72,37 +70,6 @@ function userMessage(text = "build it"): AgentMessage {
 
 const transcriptText = (ctx: InteractiveModeContext): string => renderTranscript(ctx).join("\n");
 
-describe("usage row turn elapsed", () => {
-	const usage = assistantMessage().usage as Usage;
-
-	it("puts the bare-delta prompt→yield time right after the timestamp, apart from the ttft", () => {
-		const metrics = usageMetrics({
-			usage,
-			durationMs: REQUEST_DURATION_MS,
-			ttftMs: 6_700,
-			timestamp: PROMPT_AT,
-			turnElapsedMs: 60_000,
-		});
-		expect(metrics.slice(0, 2)).toEqual([{ value: "2026-01-02 03:04:05" }, { value: TURN_ELAPSED_LABEL }]);
-		expect(metrics).toContainEqual({ icon: "icon.time", value: "6.7s" });
-	});
-
-	it("omits the delta when no elapsed is supplied", () => {
-		expect(usageMetrics({ usage }).some(metric => metric.value.includes("Δ"))).toBe(false);
-	});
-
-	it("rounds fractional elapsed so the label never prints a raw float", () => {
-		// `message.duration` comes from performance.now(); the combined value must
-		// not leak the fraction into the label (roboomp: unstable oversized text).
-		const values = usageMetrics({
-			usage,
-			turnElapsedMs: 347.28381699998863,
-		}).map(metric => metric.value);
-		expect(values).toContain("Δ 347ms");
-		expect(values.join(" ")).not.toContain("347.28381699998863");
-	});
-});
-
 describe("transcript replay turn elapsed", () => {
 	/** Replay `messages` with token usage shown and the turn time on or off; returns the transcript text. */
 	function replay(messages: AgentMessage[], turnTime = true): string {
@@ -143,6 +110,11 @@ describe("transcript replay turn elapsed", () => {
 	it("shows no delta for a legacy message without the local completion stamp", () => {
 		const rendered = replay([userMessage(), assistantMessage({ completedAt: undefined })]);
 		expect(rendered).not.toContain("Δ");
+	});
+	it("rounds fractional elapsed so the footer never prints a raw float", () => {
+		const rendered = replay([userMessage(), assistantMessage({ completedAt: PROMPT_AT + 347.28381699998863 })]);
+		expect(rendered).toContain("Δ 347ms");
+		expect(rendered).not.toContain("347.28381699998863");
 	});
 	it("clears the prompt anchor at a developer-initiated synthetic run during replay", () => {
 		const developer = {

@@ -1,12 +1,14 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { clearWhichCache } from "@linxiraos/pi-utils";
 import {
 	combineDiagnosticsOutputs,
 	combineProjectDescriptions,
 	detectProjectTypes,
 	interpretEmptyDiagnosticsResult,
+	runWorkspaceDiagnostics,
 } from "../src/lsp/workspace-diagnostics";
 
 const command = ["npx", "tsc", "--noEmit"];
@@ -22,6 +24,11 @@ function makeRoot(...markers: string[]): string {
 	}
 	return root;
 }
+
+afterEach(() => {
+	vi.restoreAllMocks();
+	clearWhichCache();
+});
 
 afterAll(() => {
 	for (const root of roots) {
@@ -52,6 +59,9 @@ describe("detectProjectTypes", () => {
 	// both `Cargo.toml` and `tsconfig.json` only ever ran cargo and reported the
 	// workspace verified while TypeScript was never checked at all.
 	test("detects every language in a polyglot root instead of only the first", async () => {
+		vi.spyOn(Bun, "which").mockImplementation(((command: string): string | null =>
+			command === "tsc" ? "/mock/bin/tsc" : null) as typeof Bun.which);
+		clearWhichCache();
 		const detected = await detectProjectTypes(makeRoot("Cargo.toml", "tsconfig.json"));
 
 		const descriptions = detected.map(entry => entry.description);
@@ -63,18 +73,97 @@ describe("detectProjectTypes", () => {
 	});
 
 	test("keeps priority order across all four supported toolchains", async () => {
+		vi.spyOn(Bun, "which").mockReturnValue(null);
+		clearWhichCache();
 		const markers = ["Cargo.toml", "tsconfig.json", "go.mod", "pyproject.toml"];
 		const detected = await detectProjectTypes(makeRoot(...markers));
 
 		expect(detected.map(entry => entry.type)).toEqual(["rust", "typescript", "go", "python"]);
 	});
 
-	test("returns a single entry for a single-language root", async () => {
+	test("resolves tsc from PATH without npx", async () => {
+		vi.spyOn(Bun, "which").mockImplementation(((command: string): string | null =>
+			command === "tsc" ? "/usr/local/bin/tsc" : null) as typeof Bun.which);
+		clearWhichCache();
 		const detected = await detectProjectTypes(makeRoot("tsconfig.json"));
 
 		expect(detected).toHaveLength(1);
 		expect(detected[0]?.type).toBe("typescript");
-		expect(detected[0]?.command).toEqual(["npx", "tsc", "--noEmit"]);
+		expect(detected[0]?.command).toEqual(["/usr/local/bin/tsc", "--noEmit"]);
+	});
+
+	test("prefers the project-local tsc shim over PATH", async () => {
+		const root = makeRoot("tsconfig.json");
+		const binDir = path.join(root, "node_modules", ".bin");
+		fs.mkdirSync(binDir, { recursive: true });
+		const localTsc = path.join(binDir, process.platform === "win32" ? "tsc.cmd" : "tsc");
+		fs.writeFileSync(localTsc, "");
+		vi.spyOn(Bun, "which").mockImplementation(((command: string): string | null =>
+			command === "tsc" ? "/usr/local/bin/tsc" : null) as typeof Bun.which);
+		clearWhichCache();
+
+		const detected = await detectProjectTypes(root);
+
+		expect(detected[0]?.command).toEqual([localTsc, "--noEmit"]);
+	});
+
+	test("falls back to the typescript package launcher when no .bin shim exists", async () => {
+		const root = makeRoot("tsconfig.json");
+		const launcher = path.join(root, "node_modules", "typescript", "bin", "tsc");
+		fs.mkdirSync(path.dirname(launcher), { recursive: true });
+		fs.writeFileSync(launcher, "");
+		vi.spyOn(Bun, "which").mockImplementation(((command: string): string | null =>
+			command === "tsc" ? "/usr/local/bin/tsc" : null) as typeof Bun.which);
+		clearWhichCache();
+
+		const detected = await detectProjectTypes(root);
+
+		expect(detected[0]?.command).toEqual([launcher, "--noEmit"]);
+	});
+
+	test("skips TypeScript diagnostics instead of running npx when tsc is absent", async () => {
+		vi.spyOn(Bun, "which").mockReturnValue(null);
+		clearWhichCache();
+		const root = makeRoot("tsconfig.json");
+
+		const detected = await detectProjectTypes(root);
+		expect(detected).toHaveLength(1);
+		expect(detected[0]?.type).toBe("typescript");
+		expect(detected[0]?.command).toBeUndefined();
+		expect(detected[0]?.description).toContain("skipped");
+
+		const spawnSpy = vi.spyOn(Bun, "spawn");
+		const result = await runWorkspaceDiagnostics(root);
+		expect(spawnSpy).not.toHaveBeenCalled();
+		expect(result.output).toContain("Skipped TypeScript check");
+		expect(result.output).toContain("tsc");
+		expect(result.output).not.toContain("npx");
+	});
+
+	test("runs the resolved local compiler through workspace diagnostics", async () => {
+		const root = makeRoot("tsconfig.json");
+		const binDir = path.join(root, "node_modules", ".bin");
+		fs.mkdirSync(binDir, { recursive: true });
+		const localTsc = path.join(binDir, process.platform === "win32" ? "tsc.cmd" : "tsc");
+		fs.writeFileSync(localTsc, "");
+		vi.spyOn(Bun, "which").mockReturnValue(null);
+		clearWhichCache();
+		const spawnCalls: string[][] = [];
+		vi.spyOn(Bun, "spawn").mockImplementation(((cmd: string[]) => {
+			spawnCalls.push(cmd);
+			return {
+				stdout: new Response("").body,
+				stderr: new Response("").body,
+				exited: Promise.resolve(0),
+				signalCode: null,
+				kill() {},
+			};
+		}) as unknown as typeof Bun.spawn);
+
+		const result = await runWorkspaceDiagnostics(root);
+
+		expect(spawnCalls).toEqual([[localTsc, "--noEmit"]]);
+		expect(result.output).toBe("No issues found");
 	});
 
 	test("treats go.work and go.mod as one toolchain, preferring the workspace", async () => {

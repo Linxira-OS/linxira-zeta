@@ -9,7 +9,7 @@ Manage Model Context Protocol (MCP) servers and admit on-demand MCP tools for th
 - Shared config/live logic: `packages/coding-agent/src/mcp/management.ts`
 - Design bridge lifecycle/admin: `packages/coding-agent/src/design/lifecycle.ts`
 - Built-in presets: `packages/coding-agent/src/mcp/presets.ts`
-- Settings: `packages/coding-agent/src/mcp/settings.ts` (`mcp.presets.stylekit`)
+- Settings: `packages/coding-agent/src/mcp/settings.ts` (`mcp.presets.stylekit`, `mcp.presets.sculta`)
 - Discovery provider: `packages/coding-agent/src/discovery/mcp-presets.ts`
 
 ## Registration / visibility
@@ -44,8 +44,9 @@ Manage Model Context Protocol (MCP) servers and admit on-demand MCP tools for th
 
 - `list` / `servers`: server names with status, transport, exposure, source,
   tool count, and admitted count only — **never tool schemas or tool lists**.
-- `presets`: built-in presets (StyleKit) with installed/shadowed/project-blocked
-  state and tool counts.
+- `presets`: built-in presets (StyleKit, Sculta) with installed/shadowed/project-blocked
+  state and tool counts. StyleKit tools stay on-demand; Sculta's four tools are exposed
+  when the preset is enabled.
 - `status`: compact preset/server/on-demand admission counts.
 - `describe`: one server summary (tool names and summaries, no schemas) or one
   tool descriptor (with that tool's schema only). Exact `mcp__...` targets and
@@ -53,7 +54,7 @@ Manage Model Context Protocol (MCP) servers and admit on-demand MCP tools for th
   the server connects.
 - `install`: enable a built-in preset setting (user/global only; project
   provenance is refused), or install/update a custom stdio/http/sse server
-  idempotently. Invalid configs fail before writing; a failed initial live
+  idempotently. Enabling `sculta` opts into the upstream `npx -y -p sculta-3d@0.4.7 sculta-mcp` GPL-3.0-or-later engine and may fetch it on first connect; Zeta does not bundle or distribute Sculta. Invalid configs fail before writing; a failed initial live
   connection rolls the config back, except an HTTP/SSE server with explicit
   `oauth` metadata whose connection fails with an OAuth challenge — its
   definition is kept and the result reports that `/mcp reauth <name>` is still
@@ -85,7 +86,7 @@ Manage Model Context Protocol (MCP) servers and admit on-demand MCP tools for th
   through the shared validated writer (canonical `od` defaults when absent,
   preserving existing custom command/args), reconcile the live `design` tool
   registration without restarting, and report status. Does not touch `mcp.json`
-  or StyleKit and never registers raw OpenDesign MCP tools.
+  or built-in MCP presets (StyleKit/Sculta) and never registers raw OpenDesign MCP tools.
 - `design_disable`: disable the marker, close the cached OpenDesign MCP child for
   the workspace, and reconcile the live `design` tool out of the registry. This is
   the same behavior as `/design disable`.

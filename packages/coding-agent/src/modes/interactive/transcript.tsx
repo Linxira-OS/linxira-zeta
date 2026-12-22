@@ -88,6 +88,10 @@ export interface DisplayFlags {
 	readonly toolOutputExpanded: Signal<boolean>;
 	/** `display.toolActivity`. */
 	readonly toolActivity: Signal<ToolActivityMode>;
+	/** `display.showTokenUsage`: the turn footer's tokens, cost and step count. */
+	readonly showTokenUsage: Signal<boolean>;
+	/** `display.showTurnTime`: the turn footer's prompt→yield time. */
+	readonly showTurnTime: Signal<boolean>;
 	/** Thinking hidden (the effective state: the setting, or thinking off with nothing to reveal). */
 	readonly hideThinking: Signal<boolean>;
 	readonly proseOnlyThinking: Signal<boolean>;
@@ -320,6 +324,8 @@ export class TranscriptPresenter {
 			cacheInvalidation: signals.cacheInvalidation,
 			servedModelMismatch: signals.servedModelMismatch,
 			turnUsage: signals.turnUsage,
+			showTokenUsage: display.showTokenUsage,
+			showTurnTime: display.showTurnTime,
 			rewound: signals.rewound,
 			thinkingRate,
 			actions: this.#host.onAssistantAction !== undefined,

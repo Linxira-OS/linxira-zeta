@@ -1,5 +1,5 @@
 import { isRecord, truncate } from "@linxiraos/pi-utils";
-import { type AsyncJob, type AsyncJobManagerApi, agentProgress } from "../async";
+import { type AsyncJob, type AsyncJobManagerApi, type EvictedJob, agentProgress } from "../async";
 import { AgentRegistry, MAIN_AGENT_ID } from "../registry/agent-registry";
 import type { ToolSession } from "../tools";
 import { ToolAbortError } from "../tools/tool-errors";
@@ -42,6 +42,7 @@ interface EvalHandleBridgeOptions {
 
 type ResolvedHandle =
 	| { ref: EvalHandleRef; job: AsyncJob; manager: AsyncJobManagerApi }
+	| { ref: EvalHandleRef; evicted: EvictedJob; manager: AsyncJobManagerApi }
 	| { ref: EvalHandleRef; completion: CompletionHandleEntry };
 
 function parseRef(value: unknown): EvalHandleRef {
@@ -75,10 +76,13 @@ function resolveHandle(ref: EvalHandleRef, options: EvalHandleBridgeOptions): Re
 	if (ref.kind === "agent") {
 		const manager = options.session.asyncJobManager;
 		const job = manager?.getJob(ref.id);
-		if (!manager || !job || job.ownerId !== ownerId) {
-			throw new ToolError(`unknown agent handle ${ref.id}; result expired — read agent://${ref.id}`);
-		}
-		return { ref, job, manager };
+		if (manager && job && job.ownerId === ownerId) return { ref, job, manager };
+		// The row may have expired while the eval kernel still holds its
+		// handle. Its evicted record keeps the settled result, so a later
+		// cell's status/wait answers instead of claiming the result is gone.
+		const evicted = manager?.getEvictedJob(ref.id, { ownerId });
+		if (manager && evicted) return { ref, evicted, manager };
+		throw new ToolError(`unknown agent handle ${ref.id}; result expired — read agent://${ref.id}`);
 	}
 	const completion = getCompletionHandle(ref.id);
 	if (!completion || completion.ownerId !== ownerId) {
@@ -87,20 +91,26 @@ function resolveHandle(ref: EvalHandleRef, options: EvalHandleBridgeOptions): Re
 	return { ref, completion };
 }
 
-function agentSnapshot(ref: EvalHandleRef, job: AsyncJob): EvalHandleSnapshot {
-	if (job.status === "running") return { ...ref, status: "running" };
-	if (job.status === "failed") {
-		return { ...ref, status: "failed", error: job.errorText || "Agent failed" };
+interface AgentSnapshotSource {
+	status: AsyncJob["status"];
+	resultText?: string | undefined;
+	errorText?: string | undefined;
+	evalResult?: unknown;
+}
+
+function agentSnapshot(ref: EvalHandleRef, source: AgentSnapshotSource): EvalHandleSnapshot {
+	if (source.status === "running") return { ...ref, status: "running" };
+	if (source.status === "failed") {
+		return { ...ref, status: "failed", error: source.errorText || "Agent failed" };
 	}
-	if (job.status === "cancelled") {
-		return { ...ref, status: "cancelled", error: job.errorText || job.resultText || "Agent cancelled" };
+	if (source.status === "cancelled") {
+		return { ...ref, status: "cancelled", error: source.errorText || source.resultText || "Agent cancelled" };
 	}
 
-	const snapshot: EvalHandleSnapshot = { ...ref, status: "completed", text: job.resultText ?? "" };
-	const evalResult = job.latestDetails?.evalResult;
-	if (isRecord(evalResult)) {
-		if (typeof evalResult.text === "string") snapshot.text = evalResult.text;
-		if (Object.hasOwn(evalResult, "data")) snapshot.data = evalResult.data;
+	const snapshot: EvalHandleSnapshot = { ...ref, status: "completed", text: source.resultText ?? "" };
+	if (isRecord(source.evalResult)) {
+		if (typeof source.evalResult.text === "string") snapshot.text = source.evalResult.text;
+		if (Object.hasOwn(source.evalResult, "data")) snapshot.data = source.evalResult.data;
 	}
 	return snapshot;
 }
@@ -120,15 +130,26 @@ function completionSnapshot(ref: EvalHandleRef, entry: CompletionHandleEntry): E
 }
 
 function snapshot(resolved: ResolvedHandle): EvalHandleSnapshot {
-	return "job" in resolved
-		? agentSnapshot(resolved.ref, resolved.job)
-		: completionSnapshot(resolved.ref, resolved.completion);
+	if ("job" in resolved) {
+		const { job } = resolved;
+		return agentSnapshot(resolved.ref, {
+			status: job.status,
+			resultText: job.resultText,
+			errorText: job.errorText,
+			evalResult: job.latestDetails?.evalResult,
+		});
+	}
+	if ("evicted" in resolved) return agentSnapshot(resolved.ref, resolved.evicted);
+	return completionSnapshot(resolved.ref, resolved.completion);
 }
 
 function cancelResolved(resolved: ResolvedHandle, reason?: unknown): boolean {
 	if ("job" in resolved) {
 		return resolved.manager.cancel(resolved.job.id, { ownerId: resolved.job.ownerId });
 	}
+	// An evicted row is terminal: there is nothing left to abort and the
+	// handle's `cancel()` must read as a no-op, not as an unknown handle.
+	if ("evicted" in resolved) return false;
 	if (resolved.completion.settled) return false;
 	resolved.completion.controller.abort(reason);
 	return true;
@@ -186,7 +207,9 @@ async function waitForSettlement(
 	signal: AbortSignal | undefined,
 ): Promise<"settled" | "timeout" | "aborted"> {
 	const waiting = Promise.allSettled(
-		resolved.map(handle => ("job" in handle ? handle.job.promise : handle.completion.promise)),
+		resolved.map(handle =>
+			"job" in handle ? handle.job.promise : "evicted" in handle ? Promise.resolve() : handle.completion.promise,
+		),
 	).then((): "settled" => "settled");
 	const races: Array<Promise<"settled" | "timeout" | "aborted">> = [waiting];
 	let timeout: NodeJS.Timeout | undefined;
@@ -281,7 +304,9 @@ export async function runEvalWait(
 			if (outcome === "aborted") {
 				for (const handle of resolved) cancelResolved(handle, options.signal?.reason);
 				await Promise.allSettled(
-					resolved.map(handle => ("job" in handle ? handle.job.promise : handle.completion.promise)),
+					resolved.flatMap(handle =>
+						"job" in handle ? [handle.job.promise] : "completion" in handle ? [handle.completion.promise] : [],
+					),
 				);
 				throw new ToolAbortError(undefined, { cause: options.signal?.reason });
 			}

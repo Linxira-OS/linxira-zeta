@@ -270,7 +270,7 @@ describe("bundled capability presets", () => {
 		expect(liaison?.systemPrompt).toContain("prompt text never grants itself permissions");
 	});
 
-	test("modeler targets installed Sculta CLI/MCP with strict verification and no auto-install or GPL copying", () => {
+	test("modeler targets Sculta CLI/MCP and the opt-in preset without worker installs or GPL copying", () => {
 		const modeler = getBundledAgent("modeler");
 		expect(modeler?.tools).toEqual(["read", "write", "edit", "glob", "grep", "bash", "todo"]);
 		expect(modeler?.spawns).toEqual([]);
@@ -281,6 +281,10 @@ describe("bundled capability presets", () => {
 		for (const token of [
 			"sculta",
 			"sculta-mcp",
+			"mcp.presets.sculta",
+			"mcp__sculta_*",
+			"mcp_manage",
+			"sculta-3d@0.4.7",
 			"WT=ok NM=0",
 			"lint/inspect",
 			"boolean_approximate: false",

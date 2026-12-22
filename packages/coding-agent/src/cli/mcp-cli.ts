@@ -111,8 +111,10 @@ function printPresetLines(presets: Awaited<ReturnType<typeof listMcpPresets>>): 
 				: preset.enabled
 					? "installed"
 					: "available";
+		const kind = preset.readOnly ? "read-only tools" : "tools";
+		const location = preset.url ?? (preset.toolExposure === "on-demand" ? "(preset)" : "(stdio)");
 		process.stdout.write(
-			`${preset.id} | ${state} | ${preset.url ?? "(preset)"} | ${preset.toolCount} read-only tools | ${preset.toolExposure}\n`,
+			`${preset.id} | ${state} | ${location} | ${preset.toolCount} ${kind} | ${preset.toolExposure}\n`,
 		);
 	}
 }

@@ -8,6 +8,8 @@ export type ModelManagerConfig = AccountScope & {
 	apiKey?: string;
 	baseUrl?: string;
 	fetch?: FetchImpl;
+	/** Fetch for the shared models.dev catalog; defaults to `fetch`. Kept apart so a provider-scoped proxy stays off it. */
+	catalogFetch?: FetchImpl;
 	/** The supplied fetch already applies provider-specific authentication. */
 	authenticated?: boolean;
 };

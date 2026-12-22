@@ -14,7 +14,6 @@
  *   - `token` / `token --regenerate` — manages the gateway bearer token file.
  *   - `status` — prints the locally-stored gateway token and bind hint.
  */
-import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import {
 	type Api,
@@ -57,7 +56,7 @@ import {
 	resolveEffectiveSettings,
 } from "../session/auth-broker-config";
 import { GATEWAY_MODEL_KINDS, runAuthGatewayStdio } from "./auth-gateway-stdio";
-import { generateToken, readTokenFile, writeTokenFile } from "./token-file";
+import { createTokenFileExclusive, generateToken, readTokenFile, writeTokenFile } from "./token-file";
 
 export type AuthGatewayAction = "serve" | "stdio" | "token" | "status" | "check";
 
@@ -96,34 +95,11 @@ function getTokenFilePath(): string {
 	return path.join(getConfigRootDir(), "auth-gateway.token");
 }
 
-/**
- * Atomically create the token file, refusing to clobber an existing one.
- * Returns `true` on success, `false` when the file already existed (so the
- * caller re-reads it instead of racing another concurrent `ensureToken`).
- */
-async function createTokenExclusive(token: string): Promise<boolean> {
-	const file = getTokenFilePath();
-	await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-	try {
-		// `wx` = O_CREAT | O_EXCL — fails with EEXIST if the file is already there.
-		await fs.writeFile(file, token, { flag: "wx", mode: 0o600 });
-	} catch (err) {
-		if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
-		throw err;
-	}
-	try {
-		await fs.chmod(file, 0o600);
-	} catch {
-		// Best-effort (e.g. Windows).
-	}
-	return true;
-}
-
 async function ensureToken(): Promise<string> {
 	const existing = await readTokenFile(getTokenFilePath());
 	if (existing) return existing;
 	const token = generateToken();
-	if (await createTokenExclusive(token)) return token;
+	if (await createTokenFileExclusive(getTokenFilePath(), token)) return token;
 	// Another concurrent invocation won the create race; read what they wrote.
 	const fromRace = await readTokenFile(getTokenFilePath());
 	if (fromRace) return fromRace;

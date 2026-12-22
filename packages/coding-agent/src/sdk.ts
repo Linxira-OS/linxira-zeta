@@ -258,6 +258,7 @@ import {
 	USER_INTERRUPT_LABEL,
 	wrapSteeringForModel,
 } from "./session/messages";
+import { clampProviderContextAudio } from "./session/provider-audio-budget";
 import {
 	capArchiveFrameBytes,
 	clampProviderContextImageBytes,
@@ -514,6 +515,7 @@ import {
 	cfgMcpIdleStopMinutes,
 	cfgMcpShared,
 	cfgMcpStartupTimeoutMs,
+	cfgMcpPresetSculta,
 	cfgMcpPresetStylekit,
 } from "./mcp/settings";
 import { cfgSecretsEnabled } from "./secrets/settings";
@@ -5540,6 +5542,8 @@ async function createAgentSessionScoped(
 			return async (context: Context, transformModel: Model, signal?: AbortSignal): Promise<Context> => {
 				// First, so the obfuscator also redacts secrets a description read off an image.
 				let transformed = await imageDescriptions.transform(context, transformModel, signal);
+				// Before the obfuscator, so it also redacts the source paths the dropped recordings' notes name.
+				transformed = clampProviderContextAudio(transformed, transformModel);
 				transformed = obfuscator ? obfuscateProviderContext(obfuscator, transformed) : transformed;
 				// The archive was sized for the model active at the last context build; a model switch may have lowered the budget.
 				transformed = capArchiveFrameBytes(transformed, transformModel);
@@ -7153,9 +7157,9 @@ async function createAgentSessionScoped(
 				await owningSession.refreshMCPTools(ownedMCPManager.getTools());
 			});
 			// Built-in preset toggles reconcile only the `mcp-presets` provider
-			// servers (disconnecting/connecting StyleKit without touching unrelated
-			// servers), then refresh this session's tool view.
-			cfgMcpPresetStylekit.listen(owningSession, async () => {
+			// servers (disconnecting/connecting StyleKit or Sculta without touching
+			// unrelated servers), then refresh this session's tool view.
+			const reconcilePresetServers = async () => {
 				if (owningSession.isDisposed) return;
 				try {
 					await ownedMCPManager.reconcileProviderServers("mcp-presets");
@@ -7166,7 +7170,9 @@ async function createAgentSessionScoped(
 				}
 				if (owningSession.isDisposed) return;
 				await owningSession.refreshMCPTools(ownedMCPManager.getTools());
-			});
+			};
+			cfgMcpPresetStylekit.listen(owningSession, reconcilePresetServers);
+			cfgMcpPresetSculta.listen(owningSession, reconcilePresetServers);
 		}
 
 		if (ownedMcpManager && !deferMCPDiscoveryForUI) {

@@ -131,7 +131,7 @@ export const modelsHelp = { description: "List, search, and refresh available mo
 export const pluginHelp = { description: "Manage plugins (install, uninstall, list, etc.)" } satisfies CommandMetadata;
 
 export const mcpHelp = {
-	description: "Manage MCP servers and built-in presets (StyleKit)",
+	description: "Manage MCP servers and built-in presets (StyleKit, Sculta)",
 } satisfies CommandMetadata;
 
 export const playHelp = {

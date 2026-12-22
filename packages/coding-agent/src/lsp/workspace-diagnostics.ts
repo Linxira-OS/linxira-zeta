@@ -1,12 +1,16 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { WhichCachePolicy } from "@linxiraos/pi-utils";
 import { ToolAbortError, throwIfAborted } from "../tools/tool-errors";
+import { resolveCommand } from "./config";
 
 /** Project type detection result */
 export interface ProjectType {
 	type: "rust" | "typescript" | "go" | "python" | "unknown";
 	command?: string[];
 	description: string;
+	/** Set when the toolchain is missing and the checker is skipped with this explanation. */
+	skipReason?: string;
 }
 
 /**
@@ -90,6 +94,23 @@ async function resolveGoWorkspaceDiagnosticsCommand(cwd: string, signal?: AbortS
 }
 
 /**
+ * Resolve the project's TypeScript compiler before PATH: a project-local
+ * `node_modules/.bin/tsc` (or its Windows shim), then the package launcher,
+ * then `tsc` on PATH. `npx` is deliberately not a fallback: it would download
+ * a compiler when the project has none installed.
+ */
+function resolveTypeScriptCompiler(cwd: string): string | null {
+	const localBinNames = process.platform === "win32" ? ["tsc.cmd", "tsc.exe", "tsc.bat", "tsc"] : ["tsc"];
+	for (const name of localBinNames) {
+		const candidate = path.join(cwd, "node_modules", ".bin", name);
+		if (fs.existsSync(candidate)) return candidate;
+	}
+	const packageLauncher = path.join(cwd, "node_modules", "typescript", "bin", "tsc");
+	if (fs.existsSync(packageLauncher)) return packageLauncher;
+	return resolveCommand("tsc", cwd, { cache: WhichCachePolicy.Bypass });
+}
+
+/**
  * Detect every project type present at the workspace root.
  *
  * Detection used to return on the first matching marker, so a polyglot root
@@ -113,8 +134,20 @@ export async function detectProjectTypes(cwd: string, signal?: AbortSignal): Pro
 	}
 
 	if (marker("tsconfig.json")) {
-		const command = ["npx", "tsc", "--noEmit"];
-		detected.push({ type: "typescript", command, description: "TypeScript (tsc --noEmit)" });
+		const compiler = resolveTypeScriptCompiler(cwd);
+		if (compiler) {
+			detected.push({
+				type: "typescript",
+				command: [compiler, "--noEmit"],
+				description: "TypeScript (tsc --noEmit)",
+			});
+		} else {
+			detected.push({
+				type: "typescript",
+				description: "TypeScript (skipped: tsc not installed)",
+				skipReason: "tsc was not found in node_modules/.bin or on PATH; install TypeScript or add tsc to PATH",
+			});
+		}
 	}
 
 	// Check for Go workspaces before single-module Go projects.
@@ -190,6 +223,10 @@ async function mapWithConcurrency<T, R>(
 
 /** Run one language's checker and render its output. */
 async function runProjectDiagnostics(cwd: string, projectType: ProjectType, signal?: AbortSignal): Promise<string> {
+	if (projectType.skipReason !== undefined) {
+		const label = projectType.type === "typescript" ? "TypeScript" : projectType.type;
+		return `Skipped ${label} check: ${projectType.skipReason}.`;
+	}
 	const command = projectType.command;
 	if (!command) {
 		return "Cannot detect project type. Supported: Rust (Cargo.toml), TypeScript (tsconfig.json), Go (go.work/go.mod), Python (pyproject.toml)";

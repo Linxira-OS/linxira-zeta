@@ -700,6 +700,11 @@ export class CacheWarmer {
 	 * its response actually wrote, so the schedule follows the provider's
 	 * decision rather than a guess about the credential. A failed response, or
 	 * one that neither read nor wrote the cache, never publishes its entry.
+	 *
+	 * A failed or aborted response also ends the run: a request that did not
+	 * complete is not worth keeping warm, so idle warming cannot spend on a
+	 * prompt the provider may never have cached. The next real request arms a
+	 * new run and confirms its own entry.
 	 */
 	onResponse(message: AssistantMessage): void {
 		const observed = observedPromptCacheTier(message.usage);
@@ -713,8 +718,12 @@ export class CacheWarmer {
 			}
 		}
 		const run = this.#run;
-		if (!run || run.timer === undefined) return;
-		if (!answers(message, run.model)) return;
+		if (!run || !answers(message, run.model)) return;
+		if (message.stopReason === "error" || message.stopReason === "aborted") {
+			this.#stop(message.stopReason === "aborted" ? "main request aborted" : "main request failed");
+			return;
+		}
+		if (run.timer === undefined) return;
 		if (observed === undefined || observed === run.tier) return;
 		const delayMs = this.#delayFor(run.model, observed);
 		if (delayMs === undefined) {

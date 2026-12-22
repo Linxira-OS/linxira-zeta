@@ -18,6 +18,29 @@ export async function readTokenFile(file: string): Promise<string | null> {
 	}
 }
 
+/**
+ * Atomically create a token file readable only by the current user, refusing
+ * to clobber an existing file. Returns `false` when the file already exists
+ * (`EEXIST`) so concurrent first starts can re-read the winner's token instead
+ * of racing it.
+ */
+export async function createTokenFileExclusive(file: string, token: string): Promise<boolean> {
+	await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+	try {
+		// `wx` = O_CREAT | O_EXCL — fails with EEXIST if the file is already there.
+		await fs.writeFile(file, token, { flag: "wx", mode: 0o600 });
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
+		throw err;
+	}
+	try {
+		await fs.chmod(file, 0o600);
+	} catch {
+		// Best-effort (e.g. Windows).
+	}
+	return true;
+}
+
 /** Write a token file readable only by the current user. */
 export async function writeTokenFile(file: string, token: string): Promise<void> {
 	await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });

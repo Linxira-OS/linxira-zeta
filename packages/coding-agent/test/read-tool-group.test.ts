@@ -12,13 +12,7 @@ import "../src/ui/styles/transcript/read-group";
 import { cfgTuiHyperlinks } from "@linxiraos/zeta/modes/settings";
 import { cfgReadToolResultPreview } from "@linxiraos/zeta/tools/settings";
 import { printRows } from "../src/ui/print-rows";
-import {
-	ReadGroup,
-	ReadGroupBlock,
-	type ReadGroupOptions,
-	type ReadResult,
-	type ReadUsage,
-} from "../src/ui/transcript/read-group";
+import { ReadGroup, ReadGroupBlock, type ReadGroupOptions, type ReadResult } from "../src/ui/transcript/read-group";
 
 function extractLinkUris(text: string): string[] {
 	return [...text.matchAll(/\x1b\]8;[^;]*;([^\x1b]+)\x1b\\/g)].map(match => match[1]!);
@@ -48,10 +42,6 @@ class ReadToolGroupComponent {
 		id: string,
 	) {
 		this.group.updateResult(result as ReadResult, partial, id);
-	}
-
-	attachUsage(ids: readonly string[], usage: ReadUsage, durationMs?: number, ttftMs?: number, timestamp?: number) {
-		this.group.attachUsage(ids, usage, durationMs, ttftMs, timestamp);
 	}
 
 	render(width: number): string[] {
@@ -137,7 +127,7 @@ describe("read group", () => {
 		expect(plain).not.toContain(`${sym("tree.last")} ${sym("status.success")}`);
 	});
 
-	it("nests one usage row beneath the last path from each read-only turn", () => {
+	it("merges same-file selector targets without per-request usage lines", () => {
 		const component = new ReadToolGroupComponent();
 		const onePath = path.resolve("/tmp/one.ts");
 		const twoPath = path.resolve("/tmp/two.ts");
@@ -149,44 +139,10 @@ describe("read group", () => {
 		component.updateResult({ content: [{ type: "text", text: "two" }] }, false, "read-two");
 		component.updateResult({ content: [{ type: "text", text: "three" }] }, false, "read-three");
 
-		const firstUsage = {
-			input: 1111,
-			output: 11,
-			cacheRead: 0,
-			cacheWrite: 0,
-			totalTokens: 1122,
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-		};
-		const parallelUsage = {
-			input: 2222,
-			output: 22,
-			cacheRead: 0,
-			cacheWrite: 0,
-			totalTokens: 2244,
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-		};
-		component.attachUsage(["read-one"], firstUsage, 1000, 500, new Date(2026, 0, 2, 3, 4, 5).getTime());
-		component.attachUsage(
-			["read-two", "read-three"],
-			parallelUsage,
-			2000,
-			600,
-			new Date(2026, 0, 2, 3, 4, 6).getTime(),
-		);
-
-		const lines = Bun.stripANSI(component.render(120).join("\n")).split("\n");
-		const onePathIndex = lines.findIndex(line => line.includes(onePath));
-		const twoPathIndex = lines.findIndex(line => line.includes(twoPath));
-		const threePathIndex = lines.findIndex(line => line.includes(threePath));
-		const firstUsageIndex = lines.findIndex(line => line.includes("2026-01-02 03:04:05"));
-		const parallelUsageIndices = lines
-			.map((line, index) => (line.includes("2026-01-02 03:04:06") ? index : -1))
-			.filter(index => index >= 0);
-
-		expect(firstUsageIndex).toBe(onePathIndex + 1);
-		expect(twoPathIndex).toBeGreaterThan(firstUsageIndex);
-		expect(threePathIndex).toBeGreaterThan(twoPathIndex);
-		expect(parallelUsageIndices).toEqual([threePathIndex + 1]);
+		const plain = Bun.stripANSI(component.render(120).join("\n"));
+		expect(plain).toContain(`Read (3)`);
+		expect(plain).toContain(`${twoPath}:1-2,3-4`);
+		expect(plain).not.toContain("2026-01-02");
 	});
 
 	it("splits a single selector-delimited read argument into child rows", () => {
@@ -388,31 +344,16 @@ describe("read group", () => {
 		expect(matches).toBe(1);
 	});
 
-	it("keeps usage below an inline preview when the summary row is suppressed", () => {
+	it("draws an inline preview without a request usage line", () => {
 		const component = new ReadToolGroupComponent({ showContentPreview: true });
 		const examplePath = path.resolve("/tmp/example.ts");
 		component.updateArgs({ path: examplePath }, "read-preview");
 		component.updateResult({ content: [{ type: "text", text: "line 1\nline 2" }] }, false, "read-preview");
-		component.attachUsage(
-			["read-preview"],
-			{
-				input: 1234,
-				output: 7,
-				cacheRead: 0,
-				cacheWrite: 0,
-			},
-			1000,
-			500,
-			new Date(2026, 0, 2, 3, 4, 5).getTime(),
-		);
 
-		const lines = Bun.stripANSI(component.render(120).join("\n")).split("\n");
-		const previewIndex = lines.findIndex(line => line.includes("line 2"));
-		const usageIndices = lines
-			.map((line, index) => (line.includes("2026-01-02 03:04:05") ? index : -1))
-			.filter(index => index >= 0);
-		expect(usageIndices).toHaveLength(1);
-		expect(usageIndices[0]).toBeGreaterThan(previewIndex);
+		const rendered = Bun.stripANSI(component.render(120).join("\n"));
+		expect(rendered).toContain("line 2");
+		expect(rendered).not.toContain("⤵");
+		expect(rendered).not.toContain("2026-01-02");
 	});
 
 	it("links grouped summary paths to resolved filesystem paths and selector lines", () => {

@@ -182,4 +182,72 @@ describe("Agent — buildSideRequestContext", () => {
 		expect(transformSpy).toHaveBeenCalledTimes(1);
 		expect(context.systemPrompt).toEqual(["transformed-system"]);
 	});
+
+	it("applies the destination model's media limits when it differs from the active model", async () => {
+		const active = buildModel({
+			id: "active-vision",
+			name: "Active Vision",
+			api: "openai-responses",
+			provider: "test",
+			baseUrl: "https://example.invalid",
+			reasoning: false,
+			input: ["text", "image"],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 8_192,
+			maxTokens: 2_048,
+		});
+		const destination = buildModel({
+			id: "destination-text",
+			name: "Destination Text",
+			api: "openai-responses",
+			provider: "test",
+			baseUrl: "https://example.invalid",
+			reasoning: false,
+			input: ["text"],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 8_192,
+			maxTokens: 2_048,
+		});
+		const transformedModels: unknown[] = [];
+		const agent = new Agent({
+			initialState: { model: active, systemPrompt: ["system"], tools: [tool] },
+			transformProviderContext: (ctx, transformModel) => {
+				transformedModels.push(transformModel);
+				if (transformModel.input.includes("image")) return ctx;
+				// A tight-budget, text-only destination cannot take the image; the same
+				// clamp a real compaction request runs must see the destination model.
+				return {
+					...ctx,
+					messages: ctx.messages.map(message => {
+						if (message.role !== "user" || !Array.isArray(message.content)) return message;
+						return {
+							...message,
+							content: message.content.map(part =>
+								part.type === "image" ? { type: "text" as const, text: "[image omitted]" } : part,
+							),
+						};
+					}),
+				};
+			},
+		});
+
+		const context = await agent.buildSideRequestContext(
+			[
+				{
+					role: "user",
+					content: [
+						{ type: "text", text: "Q?" },
+						{ type: "image", data: "AAAA", mimeType: "image/png" },
+					],
+					timestamp: Date.now(),
+				},
+			],
+			["system"],
+			undefined,
+			destination,
+		);
+
+		expect(transformedModels).toEqual([destination]);
+		expect(JSON.stringify(context.messages)).not.toContain('"image"');
+	});
 });

@@ -442,6 +442,59 @@ describe("AgentsMentionSource (local & foreign mesh subagents)", () => {
 	});
 });
 
+describe("AgentsMentionSource multi-root peers", () => {
+	const host: MeshPeer = {
+		pid: 9001,
+		project: "/work/app",
+		title: "Host",
+		sessionFile: null,
+		status: "idle",
+		agents: [],
+		roots: [
+			{
+				id: "Main",
+				project: "/work/app",
+				sessionFile: null,
+				status: "idle",
+				agents: [{ id: "WorkerA", status: "running", sessionFile: "/tmp/worker-a.jsonl" }],
+				title: "Host Main",
+				lastActivityAt: 2_000,
+			},
+			{
+				id: "sess-beta",
+				project: "/work/stencil",
+				sessionFile: null,
+				status: "running",
+				agents: [],
+				title: "Beta",
+				lastActivityAt: 9_000,
+			},
+		],
+	};
+	const source = new AgentsMentionSource({
+		registry: () => ({ list: () => [] }),
+		mesh: () => ({ project: "/work/app", peers: options => (options?.allProjects ? [host] : [host]) }),
+	});
+
+	it("lists every root of a peer as its own mention, plain @ keeping this project's roots", () => {
+		const plain = source.querySync({ trigger: "@", prefix: "@", query: "", rawBody: "" });
+		expect(plain.items.map(item => item.insertText)).toEqual(["agent://9001/WorkerA", "agent://9001"]);
+		expect(plain.items.find(item => item.insertText === "agent://9001")?.pickerItem.facts?.right).toBe("pid 9001");
+
+		const all = source.querySync(parseMentionQuery("@p2p:")!);
+		expect(all.items.map(item => item.insertText)).toEqual([
+			"agent://9001/WorkerA",
+			"agent://9001",
+			"agent://9001/sess-beta",
+			"agent://all",
+		]);
+		const beta = all.items.find(item => item.insertText === "agent://9001/sess-beta");
+		expect(beta?.label).toBe("Beta");
+		expect(beta?.pickerItem.facts?.right).toBe("stencil · pid 9001/sess-beta");
+		expect(beta?.pickerItem.detail).toBe("running");
+	});
+});
+
 describe("McpMentionSource & SshMentionSource", () => {
 	it("lists concrete MCP resources (not templates) and loads unloaded catalogs in the async pass", async () => {
 		const catalogs = new Map<string, { resources: { uri: string; name: string }[]; templates: never[] }>([

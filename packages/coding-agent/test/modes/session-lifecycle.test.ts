@@ -50,6 +50,7 @@ interface CtxHarness {
 	errors: string[];
 	statuses: string[];
 	shutdowns: Array<Record<string, unknown> | undefined>;
+	disposers: Array<() => void>;
 	confirmCloseResult: { value: boolean };
 	promoteCalls: number;
 	demoteCalls: number;
@@ -70,6 +71,7 @@ function context(
 	const errors: string[] = [];
 	const statuses: string[] = [];
 	const shutdowns: Array<Record<string, unknown> | undefined> = [];
+	const disposers: Array<() => void> = [];
 	const confirmCloseResult = { value: options.confirmClose !== false };
 	const harness: CtxHarness = {
 		ctx: undefined as unknown as SessionLifecycleContext,
@@ -77,6 +79,7 @@ function context(
 		errors,
 		statuses,
 		shutdowns,
+		disposers,
 		confirmCloseResult,
 		promoteCalls: 0,
 		demoteCalls: 0,
@@ -84,6 +87,7 @@ function context(
 	};
 	const session = {
 		confirmClose: async () => confirmCloseResult.value,
+		addDisposer: (dispose: () => void) => disposers.push(dispose),
 	} as unknown as AgentSession;
 	const ctx: SessionLifecycleContext = {
 		session,
@@ -267,6 +271,27 @@ describe("session lifecycle commands", () => {
 		});
 		await runStandaloneCommand(failed.ctx, failed.deps);
 		expect(failed.harness.errors).toEqual(["could not be claimed"]);
+	});
+
+	it("/standalone binds and registers the local agent mesh once the backend detach clears the link", async () => {
+		const ok = context({ attach: fakeAttach({ local: true }).attach });
+		const bound: AgentSession[] = [];
+		ok.deps.demote = async () => {
+			ok.ctx.backendAttach = undefined;
+			return {
+				ok: true,
+				sessionId: "conv-1",
+				sessionFile: "/sessions/conv-1.jsonl",
+				cwd: "/work",
+			};
+		};
+		ok.deps.bindMesh = session => {
+			bound.push(session);
+			return () => {};
+		};
+		await runStandaloneCommand(ok.ctx, ok.deps);
+		expect(bound).toEqual([ok.ctx.session]);
+		expect(ok.harness.disposers).toHaveLength(1);
 	});
 
 	it("registers /standalone with /zeta-local alias and keeps /local as the file editor", () => {

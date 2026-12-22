@@ -598,9 +598,21 @@ export async function isSqliteFile(absolutePath: string): Promise<boolean> {
 	}
 }
 
+/**
+ * Encode SQLite selector query parameters with `%20` for spaces. The parser
+ * preserves `+` as literal SQL, so continuation links must not use the
+ * form-urlencoded `+` space encoding.
+ */
+export function encodeSqliteSelectorQuery(params: URLSearchParams): string {
+	return params.toString().replaceAll("+", "%20");
+}
+
 export function parseSqliteSelector(subPath: string, queryString: string): SqliteSelector {
 	const normalizedSubPath = subPath.replace(/^:+/, "").trim();
-	const params = new URLSearchParams(queryString);
+	// SQLite selectors carry raw SQL (`?q=SELECT 1 + 1`, `?where=name LIKE 'a+b'`),
+	// not form-encoded data; `URLSearchParams` would turn a literal `+` into a space.
+	// Escape plusses first so `%20` and `%2B` still decode normally.
+	const params = new URLSearchParams(queryString.replaceAll("+", "%2B"));
 	const rawQuery = params.get("q");
 
 	if (rawQuery !== null) {
@@ -1027,9 +1039,10 @@ export function renderTable(
 		const params = new URLSearchParams({ limit: String(meta.limit), offset: String(nextOffset) });
 		if (meta.where !== undefined) params.set("where", meta.where);
 		if (meta.order !== undefined) params.set("order", meta.order);
+		const query = encodeSqliteSelectorQuery(params);
 		// Keep the full selector usable even when an encoded filter exceeds the table's width.
 		parts.push(
-			replaceTabs(`[${remaining} more rows; append :${meta.table}?${params} to the database path to continue]`),
+			replaceTabs(`[${remaining} more rows; append :${meta.table}?${query} to the database path to continue]`),
 		);
 	}
 	return parts.join("\n");

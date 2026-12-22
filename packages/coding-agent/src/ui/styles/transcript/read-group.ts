@@ -1,12 +1,11 @@
 /**
  * `read-group`: a run of reads with the standard prose inset. No read yet:
- * `• Read`. One read: `✔ Read src/a.ts:1-20` (status glyph, then the path)
- * with usage indented below. Several: `• Read (2)` over a branch tree of rows
- * (a status glyph unless it succeeded, then the path) with each request's
- * usage under its last row. The single head, tree rows and preview titles paint
+ * `• Read`. One read: `✔ Read src/a.ts:1-20` (status glyph, then the path).
+ * Several: `• Read (2)` over a branch tree of rows (a status glyph unless it
+ * succeeded, then the path). The single head, tree rows and preview titles paint
  * their path alike: dim directory, colored file name (a URL whole), muted selectors.
  * At the edge, content previews are framed code or Markdown cells titled
- * `Read <path>`, three rows while folded, each followed by its read's usage.
+ * `Read <path>`, three rows while folded.
  * A presenter's compact read keeps its glyph and label at the edge over its rows;
  * a concise read (`display.toolActivity: concise`) is its recent-activity row.
  * Reads {@link ReadGroupTerm}.
@@ -15,7 +14,7 @@ import type { UiNode } from "@linxiraos/pi-tui";
 import type { Block, PaintContext } from "@linxiraos/pi-tui/term/paint";
 import { languageFromPath } from "@linxiraos/pi-tui/text/lang";
 import { renderMarkdown } from "@linxiraos/pi-tui/text/markdown/index";
-import { truncate, visibleWidth, wrap } from "@linxiraos/pi-tui/text/width";
+import { truncate, visibleWidth } from "@linxiraos/pi-tui/text/width";
 import { styledText } from "@linxiraos/pi-tui/term/painters/layout";
 import { terminalPaddingX } from "../terminal-padding";
 import {
@@ -100,11 +99,6 @@ function previewRows(cx: PaintContext, preview: ReadTermPreview, width: number):
 				},
 				width,
 			);
-	if (preview.usage) {
-		const paddingX = terminalPaddingX(3);
-		const pad = " ".repeat(paddingX);
-		rows.push(...wrap(theme.fg("dim", preview.usage), Math.max(1, width - 2 * paddingX)).map(row => pad + row));
-	}
 	return rows;
 }
 
@@ -140,7 +134,6 @@ function paintReadGroup(node: UiNode, cx: PaintContext): Block {
 			rows.push(
 				...hangingWrap(prefix, " ".repeat(visibleWidth(prefix)), `${title(cx)} ${readPath(cx, single)}`, width),
 			);
-			for (const usage of single.usage) rows.push(...hangingWrap(indent, indent, theme.fg("dim", usage), width));
 		}
 		return { rows: [...rows, ...previews] };
 	}
@@ -164,8 +157,6 @@ function paintReadGroup(node: UiNode, cx: PaintContext): Block {
 				width,
 			),
 		);
-		const usagePrefix = theme.fg("dim", `${indent}${continuation} `);
-		for (const usage of row.usage) rows.push(...hangingWrap(usagePrefix, usagePrefix, theme.fg("dim", usage), width));
 	});
 	return { rows: [...rows, ...previews] };
 }

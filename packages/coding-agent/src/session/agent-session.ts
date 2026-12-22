@@ -679,6 +679,7 @@ import {
 	type SessionEntry,
 } from "./session-entries";
 import { SessionHandoff, type SessionHandoffHost } from "./session-handoff";
+import { sameCwdDirectory } from "./session-paths";
 import type { CompactionCommitListener } from "./compaction-contract";
 import {
 	COMPACTION_CHECK_NONE,
@@ -4803,6 +4804,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					await this.convertMessagesToLlm([...history, ...retained], signal, model),
 					undefined,
 					signal,
+					// A compaction candidate may differ from the active model: apply that model's media limits.
+					model,
 				);
 				// Date/cwd reminder controls are the only messages the transforms
 				// insert: count past them, and leave out any at the cut, so the kept
@@ -7402,7 +7405,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		}
 
 		// Local completion time for prompt→yield timing: stamped here, not by the
-		// provider, so the usage row's Δ is exact and provider-independent — some
+		// provider, so the turn footer's Δ is exact and provider-independent — some
 		// providers never report `duration` (gitlab-duo) or stamp `timestamp` at
 		// request start. Persisted with the message and read on rebuild.
 		if (event.type === "message_end" && event.message.role === "assistant") {
@@ -18316,11 +18319,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			if (options?.preserveLocalCwd) {
 				this.sessionManager.setCwdWithoutRelocation(previousSessionState.cwd);
 			} else {
-				if (!options?.onCwdChange && path.resolve(recordedCwd) !== path.resolve(previousSessionState.cwd)) {
+				if (!options?.onCwdChange && !sameCwdDirectory(recordedCwd, previousSessionState.cwd)) {
 					throw SESSION_CWD_CHANGE_REJECTED;
 				}
 				if (options?.onCwdChange) {
-					if (path.resolve(newCwd) !== path.resolve(previousSessionState.cwd)) {
+					if (!sameCwdDirectory(newCwd, previousSessionState.cwd)) {
 						cwdChangeTarget = newCwd;
 						if (!(await options.onCwdChange(newCwd, previousSessionState.cwd))) {
 							throw SESSION_CWD_CHANGE_REJECTED;

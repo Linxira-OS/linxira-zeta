@@ -11,6 +11,18 @@ owns the TSP contract. The runtime tree is fixed at OMP
 **v19.3.0**. It is the last full upstream tree and it will not move again.
 `omp-upstream/main` and v19.4+ tags are not sources.
 
+## Current upstream intake pointer
+
+- **Runtime baseline:** OMP `v19.3.0`; frozen by ADR-0108. No upstream tree/tag/PR is a source.
+- **Last upstream release reviewed:** `v19.8.9` (published 2026-12-22T02:20:57Z).
+- **Current migration batch:** OMP `v19.8.7`–`v19.8.9` → Zeta **1.5.37**, recorded by
+  [ADR-0190](adr/0190-omp-19-8-7-19-8-9-migration-for-1-5-37.md) and R-18 below.
+- **Not yet fully itemized:** the `v19.8.5`/`v19.8.6` intake remains `[~]` in R-17; do not
+  call the whole v19.8 line synchronized until those rows are closed. `v19.8.5` was tag-only
+  (no GitHub Release); its changes are included in the v19.8.6 release notes.
+- **Rule:** after each migration slice, update R-18/B/C rows and this pointer in the same
+  change; an unrecorded item is not considered synchronized.
+
 **Owner ruling 2026-12-06:** upstream PRs, commits, files, diffs, and tests are
 **references only**. Never fetch/clone/checkout upstream into this repository;
 never `refs/pull/*`, cherry-pick, rebase, `git am`, apply, merge, or copy a file
@@ -147,6 +159,7 @@ Terminal + Linux suite, not the protocol alone.
 | R-15 | 2026-12-19 | 19.8.0–19.8.2 待迁队列复核 | v19.8.0–v19.8.2 | 19.8.0 Codex pong 已存在/补测、edit headers 语法不适用、large rewrite diff 无界与 completion chain 真实缺口；19.8.1 九项均定位缺口；19.8.2 text-tool-call outbound defuse/工具开关缺失 | `[~]` |
 | R-16 | 2026-12-19 | 19.8.3/19.8.4 安全/工具项复核 | v19.8.3–v19.8.4 | 定位 5 个真实缺口（__zeta_fn 页面数据信任、MCP OAuth scheme、browser relay 注册、Windows smart quotes、auth broker token race）；其余等效/不适用/展示 lane；拆 Slice A/B | `[~]` |
 | R-17 | 2026-12-21 | Owner 查看 OMP 当前更新到多少 | v19.8.5–v19.8.6 release notes；基线仍为 v19.3.0（ADR-0108/0115） | GitHub 最新 published release 为 `v19.8.6`（2026-12-20T03:48:12Z），标签列表含 `v19.8.5`；19.8.5/19.8.6 尚未逐项完成只读 intake 分类与 B/C 表登记 | `[~]` |
+| R-18 | 2026-12-22 | Owner 复核 OMP 19.8.6 之后更新，并要求先汇报设置/样式与 Codex/OpenCode 调研 | v19.8.7–v19.8.9；v19.8.5 为 tag-only；基线仍为 v19.3.0（ADR-0108/0115） | 最新 published release 为 `v19.8.9`（2026-12-22T02:20:57Z）；已保存 19.8.6–19.8.9 release notes 与 repo tree 于 `temp/refs/`。初筛：高价值修复候选为循环 fallback、MCP 项目配置/Exa 隔离、MCP Unicode schema、后台 shell 输出留存、eval handle 留存、memory 跨项目、远端压缩/缓存生命周期、音频上限与 compaction 目标模型限制、history 修复与 resume 未答工具调用、LSP 行定位/取消、SQLite `+`、write 格式化漂移、RPC/ACP 事件补齐；功能候选为 `task.capEffortAtParent`、`modelRoleStorage: session`、`thinkingTitles`、aside fold、RPC `/loop`/`/goal`/`todo_updated`/`dictation_levels`。catalog/Stencil/SubQ/Neuralwatt/Grok/Opus 5.6 数据、Tern 展示层与 Agent 无模型 breaking API 不进入手工迁移；待 owner 选定后落 B/C 行与实现 | `[~]` |
 
 ### B. 关键修复与兼容项统一表（19.4–19.8.4）
 
@@ -244,9 +257,31 @@ Terminal + Linux suite, not the protocol alone.
 | `#354` | 19.4 provider/auth/native 手工迁回清单 | `[x]` CLOSED | 候选 8/8 已落地，见 B 表 19.4 行 |
 | `#355` | `/cd` 应切换 workspace/session 而非移动当前 transcript | `[x]` CLOSED | `handleCdCommand` 已落地并保留 `/move` 语义 |
 
+### E. 1.5.37 OMP 19.8.7–19.8.9 migration queue
+
+ADR: [0190](adr/0190-omp-19-8-7-19-8-9-migration-for-1-5-37.md). All items are
+Zeta-authored behavior/data with Zeta tests; OMP release notes/PR numbers are
+locators only. `v19.8.5/v19.8.6` remain partially itemized under R-17.
+
+| 状态 | 批次 | 迁移项 | 结论 / 当前证据 |
+|---|---|---|---|
+| `[~]` | settings/TUI | Remove legacy `display.hideToolActivity`; make `display.toolActivity` the startup/live source; preserve config migration; no duplicate UI row | Applied to root; focused tests passed (11 + 3); `check:ts` passes; awaiting release acceptance |
+| `[~]` | transcript design | Unify TUI/TSP tool grouping, turn footer/stats, thinking header, and settings semantics; do not show per-step timestamp/token spam | Research completed; Slice A (quiet per-step usage, one gated turn footer in terminal/TSP, request count) applied to root; focused tests passed (110 + terminal/TSP 82). Grouped view / thinking header remain open decisions |
+| `[~]` | theme | Theme display/picker/preview TUI/TSP consistency | Dedicated read-only Codex/OpenCode/Zeta study completed; implementation deferred with findings recorded |
+| `[x]` | MCP | Unicode-aware schema `pattern`/`patternProperties`; `mcp__` host-tool reservation; discovered OAuth authorization URL must be HTTP(S); project MCP/Exa isolation audit | Applied to root: Unicode-aware schema regex + diagnostics, `mcp__` reservation, HTTP(S) OAuth endpoint validation, project MCP/Exa opt-out isolation; focused tests passed (18 + 230 schema + 133 OAuth) |
+| `[x]` | session/agent P0 | Resume after display-only messages must run unanswered tool calls | Applied to root; focused tests passed (4) |
+| `[x]` | cache | Stop idle cache warming after a failed main stream; preserve close/disable/context/TTL/miss stops | Applied to root; focused cache-warmer tests passed (51) |
+| `[x]` | eval | `agent()` handles remain usable after job eviction | Applied to root; focused eval handle tests passed (4) |
+| `[x]` | session/audio | Decoded-audio budget and source notes; compaction/side requests use destination model media limits | Applied to root; provider-audio/side-request tests passed (12 pass, 1 skip + 5 side context); compat regeneration/tests passed (1294 rules, 84 pass) |
+| `[~]` | tools/LSP A | SQLite `+` literal; write format-drift result; LSP code-action line targeting; project `tsc`; broker token race | Applied to root; focused tests 246 pass / 11 skip / 1 unrelated Windows symlink `EPERM` failure in an existing LSP regression; new tests covered; awaiting final check |
+| `[x]` | tools/LSP B | todo JSON op; `provider/*` slash matching; discovery proxy; MCP empty optional strings; symlink cwd equality; `tab.observe` abort | Applied to root; focused tests passed (689 pass across todo/model-resolver/mcp-tool-args/same-cwd/browser-observe/model-registry/model-discovery); type/format clean per slice |
+| `[~]` | catalog/model | OMP 19.8.7–19.8.9 model/provider/catalog additions, names/subtext, capabilities, prices, defaults and compat rules | Claude Opus/Sonnet 5.6 + Sarvam Token Factory + Neuralwatt applied and regenerated (`gen:compat` 1302 rules; Sarvam 8 rows; catalog focused tests 221 + 113 + agent registry 16 pass). Residual: Neuralwatt usage dashboard lacks `kwh`/history/rate-limit surface; Kilo/Vercel/Cursor live 5.6 rows await credentialed discovery; Stencil Cloud is a pending owner/provider decision recorded in `pending-investigations.md` |
+| `[x]` | self-history replay | Zeta-owned acceptance: read-only `archive.replay` across continuation shards and active branch; `write`/`edit` final-content projection; bash/SSH/eval commands dry-run only; no thinking; never execute | Applied to root: `archive/replay.ts`, prelude JS/Python/schema, `archive.md`, `docs/tools/eval.md`; `bun test archive-replay.test.ts archive-prelude.test.ts` → 29 pass; `check:ts` passes all packages; `bun check` only blocked by pre-existing `check:rs` link.exe environment |
+| `[x]` | equivalent, guard test later | Circular fallback chains, repeated-prompt history repair, memory snapshot root/session, daemon restart mid-request, bash `local://` artifact retention, duplicate-cache-charge freeze, usage-header credential attribution | Audit found Zeta equivalent; add regression guards where cheap |
+
 ---
 
-## 历史明细（以下分节保留原始证据；状态以统一台账 A–D 为准）
+## 历史明细（以下分节保留原始证据；状态以统一台账 A–E 为准）
 
 ### 历史 Ledger（2026-12-06–2026-12-16）
 

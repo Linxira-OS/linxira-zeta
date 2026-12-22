@@ -97,6 +97,8 @@ import {
 } from "../lsp/settings";
 
 const EXECUTABLE_NOTICE = "[Notice: Made executable via chmod +x]";
+const FORMATTED_ON_WRITE_NOTICE =
+	"Note: formatted on write; the file on disk differs from the content sent. Anchor follow-up edits on the saved content.";
 const URI_LIKE_WRITE_PATH_RE = /^([a-z][a-z0-9+.-]*):\/{1,2}(.*)$/i;
 const MISSING_DELIMITER_RE = /^([a-z][a-z0-9+.-]*)\/+(.*)$/i;
 
@@ -1220,6 +1222,7 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 				// executable-bit check on the verified post-write content —
 				// use it so a drifted write (e.g. client format-on-save) still
 				// hands back a tag that matches what's actually on disk.
+				const formatted = bridgeWrite.text !== cleanContent;
 				const madeExecutable = await maybeMarkExecutableForShebang(absolutePath, bridgeWrite.text);
 				const header = maybeWriteSnapshotHeader(this.session, absolutePath, bridgeWrite.text, displayPath);
 				const verifiedBytes = Buffer.byteLength(bridgeWrite.text, "utf8");
@@ -1228,12 +1231,19 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 				if (stripped) {
 					resultText += `\nNote: auto-stripped hashline display prefixes from content before writing.`;
 				}
+				if (formatted) {
+					resultText += `\n${FORMATTED_ON_WRITE_NOTICE}`;
+				}
 				if (madeExecutable) {
 					resultText += `\n${EXECUTABLE_NOTICE}`;
 				}
 				return {
 					content: [{ type: "text", text: resultText }],
-					details: { resolvedPath: absolutePath, madeExecutable: madeExecutable || undefined },
+					details: {
+						resolvedPath: absolutePath,
+						madeExecutable: madeExecutable || undefined,
+						formatted: formatted || undefined,
+					},
 				};
 			}
 
@@ -1256,6 +1266,7 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 				this.session.bumpFileMutationVersion?.(absolutePath);
 			}
 			const finalContent = diagnostics.finalContent;
+			const formatted = diagnostics.formatted === true || finalContent !== writeContent;
 			journal(finalContent);
 
 			const header = maybeWriteSnapshotHeader(this.session, absolutePath, finalContent, displayPath);
@@ -1283,13 +1294,21 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 			if (conventionNote) {
 				resultText += `\n${conventionNote}`;
 			}
+			if (formatted) {
+				resultText += `\n${FORMATTED_ON_WRITE_NOTICE}`;
+			}
 			if (madeExecutable) {
 				resultText += `\n${EXECUTABLE_NOTICE}`;
 			}
 			if (!diagnostics.diagnostics) {
 				return {
 					content: [{ type: "text", text: resultText }],
-					details: { resolvedPath: absolutePath, madeExecutable: madeExecutable || undefined, changes },
+					details: {
+						resolvedPath: absolutePath,
+						madeExecutable: madeExecutable || undefined,
+						changes,
+						formatted: formatted || undefined,
+					},
 				};
 			}
 
@@ -1300,6 +1319,7 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 					diagnostics: diagnostics.diagnostics,
 					madeExecutable: madeExecutable || undefined,
 					changes,
+					formatted: formatted || undefined,
 					meta: outputMeta()
 						.diagnostics(diagnostics.diagnostics.summary, diagnostics.diagnostics.messages ?? [])
 						.get(),

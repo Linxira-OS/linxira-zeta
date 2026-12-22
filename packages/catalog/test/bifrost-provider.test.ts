@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { DEFAULT_MODEL_PER_PROVIDER } from "@linxiraos/pi-catalog/provider-models/descriptors";
 import { bifrostModelManagerOptions } from "@linxiraos/pi-catalog/provider-models/openai-compat";
 
 async function discover(rows: Record<string, unknown>[]) {
@@ -12,6 +13,10 @@ async function discover(rows: Record<string, unknown>[]) {
 }
 
 describe("Bifrost discovery", () => {
+	test("defaults to the prefixed Claude Opus 5.6 id", () => {
+		expect(DEFAULT_MODEL_PER_PROVIDER.bifrost).toBe("anthropic/claude-opus-5-6");
+	});
+
 	test("routes decision models to openai-decisions and drops non-chat rows", async () => {
 		const models = await discover([
 			{

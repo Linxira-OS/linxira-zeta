@@ -16,7 +16,7 @@ export function turnElapsedMs(
 	return elapsed > 0 ? Math.round(elapsed) : undefined;
 }
 
-/** A finished turn's totals, the native `zeta.turn.usage` line under its last answer. */
+/** A finished turn's totals, the `zeta.turn.usage` footer under its last answer. */
 export interface TurnUsageSummary {
 	/** Prompt→yield wall time; undefined when either end is unknown. */
 	readonly elapsedMs: number | undefined;
@@ -30,6 +30,8 @@ export interface TurnUsageSummary {
 	readonly output: number;
 	/** Billed cost in dollars. */
 	readonly cost: number;
+	/** Assistant requests the turn made (tool-loop steps). */
+	readonly requests: number;
 }
 
 /**
@@ -40,12 +42,14 @@ export class TurnUsageTally {
 	#input = 0;
 	#output = 0;
 	#cost = 0;
+	#requests = 0;
 
 	/** Drop a partial turn (a new prompt, a fresh run). */
 	reset(): void {
 		this.#input = 0;
 		this.#output = 0;
 		this.#cost = 0;
+		this.#requests = 0;
 	}
 
 	add(message: AssistantMessage, turnStartedAt: number | undefined): TurnUsageSummary | undefined {
@@ -53,6 +57,7 @@ export class TurnUsageTally {
 		this.#input += usage.input + usage.cacheWrite + (usage.orchestration?.input ?? 0);
 		this.#output += usage.output + (usage.orchestration?.output ?? 0);
 		this.#cost += usage.cost.total;
+		this.#requests++;
 		if (message.stopReason === "toolUse") return undefined;
 		const summary =
 			this.#input + this.#output > 0 || this.#cost > 0
@@ -61,6 +66,7 @@ export class TurnUsageTally {
 						input: this.#input,
 						output: this.#output,
 						cost: this.#cost,
+						requests: this.#requests,
 					}
 				: undefined;
 		this.reset();

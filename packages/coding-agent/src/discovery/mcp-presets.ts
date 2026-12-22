@@ -21,7 +21,7 @@ import { mcpPresetConfig, getMcpPresetSetting, MCP_PRESETS } from "../mcp/preset
 
 const PROVIDER_ID = "mcp-presets";
 const DISPLAY_NAME = "Built-in MCP Presets";
-const DESCRIPTION = "Built-in one-click MCP presets enabled from user/global settings (StyleKit)";
+const DESCRIPTION = "Built-in one-click MCP presets enabled from user/global settings (StyleKit, Sculta)";
 /** Lowest priority: native/user/project/plugin/standalone configs always win. */
 const PRIORITY = 0;
 
@@ -52,6 +52,14 @@ async function loadMCPServers(_ctx: LoadContext): Promise<LoadResult<MCPServer>>
 			toolExposure: config.toolExposure,
 			url: config.type === "http" || config.type === "sse" ? config.url : undefined,
 			transport: config.type,
+			...(config.type === "stdio"
+				? {
+						command: config.command,
+						...(config.args ? { args: config.args } : {}),
+						...(config.env ? { env: config.env } : {}),
+						...(config.cwd ? { cwd: config.cwd } : {}),
+					}
+				: {}),
 			_source: {
 				provider: PROVIDER_ID,
 				providerName: "",

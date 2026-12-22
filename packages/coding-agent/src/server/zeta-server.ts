@@ -15,6 +15,7 @@ import * as path from "node:path";
 import type { AgentToolResult } from "@linxiraos/pi-agent-core";
 import {
 	getConfigRootDir,
+	isBunTestRuntime,
 	logger,
 	VERSION,
 	ZETA_GATEWAY_PORT,
@@ -54,6 +55,7 @@ import { Settings } from "../config/settings";
 import { WebConfig } from "../config/web-config";
 import { defaultCoordinatorWorkspace, initializeDefaultWorkspace } from "../default-workspace";
 import { IrcBus } from "../irc/bus";
+import { bindHostAgentMesh } from "../irc/mesh";
 import { MeshNode } from "../mesh/mesh-node";
 import { getMeshNode, setMeshNode } from "../mesh/global";
 import { currentLanguage } from "../i18n";
@@ -61,6 +63,7 @@ import { humanizePlanTitle, planFileUrlForSlug, planSlugFromSupplied } from "../
 import type { PlanWorkflow } from "../plan-mode/state";
 import type { AgentSession } from "../session/agent-session";
 import { AgentRegistry } from "../registry/agent-registry";
+import { cfgTaskCrossInstance } from "../task/settings";
 import { SessionManager } from "../session/session-manager";
 import { openPath } from "../utils/open";
 import {
@@ -350,6 +353,9 @@ export class ZetaServer {
 	#router: SessionRouter | null = null;
 	/** Machine-local mesh presence; null when this process runs standalone. */
 	#mesh: MeshNode | null = null;
+	/** Daemon agents-room presence for every serve-hosted root session. */
+	#agentMesh: (() => void) | null = null;
+	#agentMeshSettingsUnlisten: (() => void) | null = null;
 	/** Remote plan-approval pending state, bound to instance+chat+thread+sender.
 	 *  The plan is approved against the session that produced it (relay
 	 *  coordinator or a bot session). */
@@ -477,6 +483,7 @@ export class ZetaServer {
 				// initialized it.
 				const globalSettings = await Settings.current;
 				globalSettings?.startWatching();
+				this.#startAgentMesh(globalSettings ?? null);
 				await this.#startMesh();
 			}
 
@@ -570,6 +577,10 @@ export class ZetaServer {
 		registerRestartChannels(null);
 		registerMainSessionId(null);
 		this.#channelCoordinator = null;
+		this.#agentMeshSettingsUnlisten?.();
+		this.#agentMeshSettingsUnlisten = null;
+		this.#agentMesh?.();
+		this.#agentMesh = null;
 		// The process may outlive this server (programmatic start/stop in tests
 		// and embedders); leave no config watcher armed behind it.
 		const globalSettings = await Settings.current?.catch(() => null);
@@ -756,6 +767,41 @@ export class ZetaServer {
 		await this.#router.ensureRelaySession(coordinatorFile);
 		// Web-UI bot-session deletion reaches the live runtime through this hook.
 		setBotSessionDispose(id => this.#router?.deleteBotSession(id));
+	}
+
+	/** Join the daemon agents room for every serve-hosted root session. */
+	#startAgentMesh(settings: Settings | null): void {
+		// Unit tests start ZetaServer in-process with isolated homes; do not
+		// spawn a machine daemon just to advertise a fixture host. Production
+		// serve always joins the room.
+		if (isBunTestRuntime()) return;
+		const apply = (enabled: boolean) => {
+			if (enabled) {
+				if (this.#agentMesh) return;
+				try {
+					this.#agentMesh = bindHostAgentMesh(defaultCoordinatorWorkspace());
+				} catch (error) {
+					logger.warn("agent-mesh: not joined (continuing standalone)", {
+						error: error instanceof Error ? error.message : String(error),
+					});
+				}
+				return;
+			}
+			this.#agentMesh?.();
+			this.#agentMesh = null;
+		};
+		if (!settings) {
+			apply(true);
+			return;
+		}
+		try {
+			this.#agentMeshSettingsUnlisten = cfgTaskCrossInstance.listen(settings, apply);
+		} catch (error) {
+			logger.warn("agent-mesh: setting listener failed", {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+		apply(cfgTaskCrossInstance.get(settings));
 	}
 
 	/**

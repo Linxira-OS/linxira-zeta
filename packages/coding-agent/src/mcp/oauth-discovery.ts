@@ -24,6 +24,44 @@ export interface OAuthEndpoints {
 	resource?: string;
 }
 
+/** Raised when an OAuth endpoint is not an absolute http/https URL. */
+export class UnsafeOAuthEndpointError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "UnsafeOAuthEndpointError";
+	}
+}
+
+/**
+ * Validate an OAuth endpoint before anything opens a browser or fetches it.
+ * Only absolute `http:`/`https:` URLs are acceptable: metadata, config, and
+ * error bodies must not be able to select `file:`, `javascript:`, `data:`, a
+ * relative path, or an empty value for the authorization redirect.
+ *
+ * @param value Endpoint URL advertised by metadata, config, or an error body.
+ * @param field Diagnostic name for the endpoint.
+ * @returns The trimmed endpoint URL.
+ * @throws {UnsafeOAuthEndpointError} when the value is empty, relative, or not http/https.
+ */
+export function validateOAuthEndpointUrl(value: string | undefined, field: string): string {
+	const trimmed = value?.trim();
+	if (!trimmed) {
+		throw new UnsafeOAuthEndpointError(`${field} is empty; an absolute http or https URL is required.`);
+	}
+	let parsed: URL;
+	try {
+		parsed = new URL(trimmed);
+	} catch {
+		throw new UnsafeOAuthEndpointError(`${field} must be an absolute http or https URL: ${trimmed}`);
+	}
+	if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+		throw new UnsafeOAuthEndpointError(
+			`${field} must use http or https, got ${parsed.protocol.slice(0, -1)}: ${trimmed}`,
+		);
+	}
+	return trimmed;
+}
+
 function readRegistrationUrl(metadata: Record<string, unknown>): string | undefined {
 	const value =
 		metadata.registration_endpoint ??
@@ -481,6 +519,8 @@ export class OAuthIssuerMismatchError extends Error {
  * documents that describe a different resource or issuer.
  *
  * @returns endpoints, or null when no usable metadata was found.
+ * @throws {UnsafeOAuthEndpointError} when no endpoints were found and a
+ *   probed document advertised a non-http/https authorization or token endpoint.
  * @throws {OAuthIssuerMismatchError} when no endpoints were found and an
  *   advertised authorization server failed issuer validation.
  */
@@ -519,6 +559,19 @@ export async function discoverOAuthEndpoints(
 	const visitedResources = new Set<string>();
 	// Advertised authorization servers whose metadata failed issuer validation, keyed by server URL.
 	const issuerRejections = new Map<string, OAuthIssuerRejection>();
+	// First metadata document advertising an endpoint the browser must not open.
+	// Probing continues: another well-known document on the same server may be
+	// authoritative, and only an http/https endpoint may ever be returned.
+	let unsafeEndpointError: UnsafeOAuthEndpointError | undefined;
+	const readHttpEndpoint = (value: unknown, field: string): string | undefined => {
+		try {
+			return validateOAuthEndpointUrl(typeof value === "string" ? value : String(value), field);
+		} catch (error) {
+			unsafeEndpointError ??=
+				error instanceof UnsafeOAuthEndpointError ? error : new UnsafeOAuthEndpointError(String(error));
+			return undefined;
+		}
+	};
 
 	let protectedResource: string | undefined;
 	let protectedScopes = opts?.protectedScopes;
@@ -579,54 +632,72 @@ export async function discoverOAuthEndpoints(
 	): OAuthEndpoints | null => {
 		const metadataScopes = readMetadataScopes(metadata, scopeOptions);
 		if (metadata.authorization_endpoint && metadata.token_endpoint) {
-			// RFC 9728 names this MCP server; an auth server's `resource` is its own default audience.
-			const resource = protectedResource ?? (typeof metadata.resource === "string" ? metadata.resource : undefined);
+			const authorizationUrl = readHttpEndpoint(
+				metadata.authorization_endpoint,
+				"MCP OAuth discovery authorization endpoint",
+			);
+			const tokenUrl = readHttpEndpoint(metadata.token_endpoint, "MCP OAuth discovery token endpoint");
+			if (authorizationUrl && tokenUrl) {
+				// RFC 9728 names this MCP server; an auth server's `resource` is its own default audience.
+				const resource =
+					protectedResource ?? (typeof metadata.resource === "string" ? metadata.resource : undefined);
 
-			return {
-				authorizationUrl: String(metadata.authorization_endpoint),
-				tokenUrl: String(metadata.token_endpoint),
-				issuerUrl: readIssuerUrl(metadata),
-				registrationUrl: readRegistrationUrl(metadata),
-				clientId:
-					typeof metadata.client_id === "string"
-						? metadata.client_id
-						: typeof metadata.clientId === "string"
-							? metadata.clientId
-							: typeof metadata.default_client_id === "string"
-								? metadata.default_client_id
-								: typeof metadata.public_client_id === "string"
-									? metadata.public_client_id
-									: undefined,
-				// An authorization server's supported scopes are a catalogue, not a grant request.
-				scopes: protectedScopes ?? metadataScopes,
-				resource,
-			};
+				return {
+					authorizationUrl,
+					tokenUrl,
+					issuerUrl: readIssuerUrl(metadata),
+					registrationUrl: readRegistrationUrl(metadata),
+					clientId:
+						typeof metadata.client_id === "string"
+							? metadata.client_id
+							: typeof metadata.clientId === "string"
+								? metadata.clientId
+								: typeof metadata.default_client_id === "string"
+									? metadata.default_client_id
+									: typeof metadata.public_client_id === "string"
+										? metadata.public_client_id
+										: undefined,
+					// An authorization server's supported scopes are a catalogue, not a grant request.
+					scopes: protectedScopes ?? metadataScopes,
+					resource,
+				};
+			}
 		}
 
 		if (metadata.oauth || metadata.authorization || metadata.auth) {
 			const oauthData = (metadata.oauth || metadata.authorization || metadata.auth) as Record<string, unknown>;
 			if (typeof oauthData.authorization_url === "string" && typeof oauthData.token_url === "string") {
-				const resource =
-					protectedResource ?? (typeof oauthData.resource === "string" ? oauthData.resource : undefined);
+				const authorizationUrl = readHttpEndpoint(
+					oauthData.authorization_url || String(oauthData.authorizationUrl),
+					"MCP OAuth discovery authorization endpoint",
+				);
+				const tokenUrl = readHttpEndpoint(
+					oauthData.token_url || String(oauthData.tokenUrl),
+					"MCP OAuth discovery token endpoint",
+				);
+				if (authorizationUrl && tokenUrl) {
+					const resource =
+						protectedResource ?? (typeof oauthData.resource === "string" ? oauthData.resource : undefined);
 
-				return {
-					authorizationUrl: oauthData.authorization_url || String(oauthData.authorizationUrl),
-					tokenUrl: oauthData.token_url || String(oauthData.tokenUrl),
-					issuerUrl: readIssuerUrl(oauthData) ?? readIssuerUrl(metadata),
-					registrationUrl: readRegistrationUrl(oauthData),
-					clientId:
-						typeof oauthData.client_id === "string"
-							? oauthData.client_id
-							: typeof oauthData.clientId === "string"
-								? oauthData.clientId
-								: typeof oauthData.default_client_id === "string"
-									? oauthData.default_client_id
-									: typeof oauthData.public_client_id === "string"
-										? oauthData.public_client_id
-										: undefined,
-					scopes: protectedScopes ?? metadataScopes ?? readMetadataScopes(oauthData, scopeOptions),
-					resource,
-				};
+					return {
+						authorizationUrl,
+						tokenUrl,
+						issuerUrl: readIssuerUrl(oauthData) ?? readIssuerUrl(metadata),
+						registrationUrl: readRegistrationUrl(oauthData),
+						clientId:
+							typeof oauthData.client_id === "string"
+								? oauthData.client_id
+								: typeof oauthData.clientId === "string"
+									? oauthData.clientId
+									: typeof oauthData.default_client_id === "string"
+										? oauthData.default_client_id
+										: typeof oauthData.public_client_id === "string"
+											? oauthData.public_client_id
+											: undefined,
+						scopes: protectedScopes ?? metadataScopes ?? readMetadataScopes(oauthData, scopeOptions),
+						resource,
+					};
+				}
 			}
 		}
 
@@ -695,6 +766,7 @@ export async function discoverOAuthEndpoints(
 		}
 	}
 
+	if (unsafeEndpointError) throw unsafeEndpointError;
 	if (issuerRejections.size > 0) throw new OAuthIssuerMismatchError([...issuerRejections.values()]);
 	return null;
 }

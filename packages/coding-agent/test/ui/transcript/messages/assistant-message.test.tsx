@@ -41,7 +41,7 @@ const TS = 1_700_000_000_000;
 const MARKERS = {
 	cacheInvalidation: { reprocessedTokens: 50000 },
 	servedModelMismatch: { requested: "a", served: "b", provider: "p" },
-	turnUsage: { elapsedMs: 12400, input: 19000, output: 500, cost: 0 },
+	turnUsage: { elapsedMs: 12400, input: 19000, output: 500, cost: 0, requests: 3 },
 };
 
 function assistant(content: Content[], out: number, extra: Partial<AssistantMessage> = {}): AssistantMessage {
@@ -211,6 +211,60 @@ screenSuite("assistant-message", (corpusCase, env) => {
 			}
 		},
 	};
+});
+
+test("the turn footer paints its Copy glyph, metrics and exact title on the terminal", () => {
+	const message = assistant([{ type: "text", text: "done" }], 0);
+	const transcript = new Transcript();
+	const block = transcript.append(() => (
+		<AssistantMessageBlock
+			model={{
+				message,
+				finalized: true,
+				actions: signal(true),
+				turnUsage: signal({ elapsedMs: 12_400, input: 19_000, output: 500, cost: 0, requests: 3 }),
+				showTokenUsage: signal(true),
+				showTurnTime: signal(true),
+			}}
+		/>
+	));
+	try {
+		const text = paintNode(staticEnvironment(loadThemeSync("dark")), block.node, 100)
+			.rows.map(row => stripEscapes(row).trimEnd())
+			.join("\n");
+		expect(text).toContain("⧉ · Δ 12.4s · 20K tok · 3 steps this turn");
+		expect(text).not.toContain("⧉ · ·");
+	} finally {
+		transcript.clear();
+	}
+});
+
+test("the turn footer paints Copy only when both settings are off", () => {
+	const message = assistant([{ type: "text", text: "done" }], 0);
+	const transcript = new Transcript();
+	const block = transcript.append(() => (
+		<AssistantMessageBlock
+			model={{
+				message,
+				finalized: true,
+				actions: signal(true),
+				turnUsage: signal({ elapsedMs: 12_400, input: 19_000, output: 500, cost: 0, requests: 3 }),
+				showTokenUsage: signal(false),
+				showTurnTime: signal(false),
+			}}
+		/>
+	));
+	try {
+		const text = paintNode(staticEnvironment(loadThemeSync("dark")), block.node, 100)
+			.rows.map(row => stripEscapes(row).trimEnd())
+			.join("\n");
+		expect(text).toContain("⧉");
+		expect(text).not.toContain("tok");
+		expect(text).not.toContain("steps");
+		expect(text).not.toContain("Δ");
+	} finally {
+		transcript.clear();
+	}
 });
 
 test("a recovered turn shows a compact model and error reason without terminal formatting", () => {

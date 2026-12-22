@@ -152,7 +152,7 @@ Bundled agents are embedded at build time (`src/task/agents.ts`) using text impo
 - `scout`, `reviewer`, and `security-reviewer` from prompt files
 - `task` and `sonic` from the shared `task.md` body plus injected frontmatter; no bundled agent sets `prewalk` — the generic `task` agent's hand-off is armed by the `task.prewalk` setting (default off), or per agent via `/agents` / `task.agentPrewalk` / user agent frontmatter, or judged per assignment via `task.agentPrewalkAuto`
 - opt-in capability presets in the enhanced Vibe/Team groups: `product-manager`, `designer`, `modeler`, `architect`, `engineer`, `qa-engineer`, `release-manager`, `technical-writer`, `data-analyst`, and `external-liaison`; their prompts are English task contracts rather than identity/persona claims
-- `modeler` targets an externally installed Sculta CLI/MCP (`sculta`/`sculta-mcp`) only; its task contract forbids auto-installing tools, fabricating outputs when the engine is missing, and copying Sculta's GPL-3.0/GPL-3.0-or-later code or assets into Zeta
+- `modeler` targets Sculta CLI/MCP (`sculta`/`sculta-mcp`), including the opt-in built-in `mcp.presets.sculta` MCP preset (enabled by the user or top-level agent via `mcp_manage`/`/mcp preset`/settings; upstream `npx -y -p sculta-3d@0.4.7 sculta-mcp` fetched at runtime, GPL-3.0/GPL-3.0-or-later, not distributed by Zeta); its task contract forbids modeler workers from installing tools themselves, fabricating outputs when the engine is missing, and copying Sculta's code or assets into Zeta
 - built-in presets carry Chinese display labels; ordinary defaults belong to `ordinary:default`, while Vibe/Team default group members are explicit mode-specific copies and enhanced presets belong to the opt-in enhanced groups
 
 Loading path:

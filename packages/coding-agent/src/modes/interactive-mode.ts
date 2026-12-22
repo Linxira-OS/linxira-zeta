@@ -318,12 +318,12 @@ import {
 	cfgDisplayAdvisorCollapsedLines,
 	cfgDisplayCacheMissMarker,
 	cfgDisplayCollapseCompacted,
-	cfgDisplayHideToolActivity,
 	cfgDisplayPinnedAgents,
 	cfgDisplayShellVisualization,
 	cfgDisplayShowTokenUsage,
 	cfgDisplayShowTurnTime,
 	cfgDisplaySubagentLivePreview,
+	cfgDisplayToolActivity,
 	cfgTspToolCards,
 	cfgGitChildRepoDiscovery,
 	cfgGitEnabled,
@@ -525,7 +525,7 @@ const cfgLiveUiSettings = combine({
 	"composer.predictionAlternatives": cfgComposerPredictionAlternatives,
 	"compaction.enabled": cfgCompactionEnabled,
 	"compaction.methodOrder": cfgCompactionMethodOrder,
-	"display.hideToolActivity": cfgDisplayHideToolActivity,
+	"display.toolActivity": cfgDisplayToolActivity,
 	"display.tspToolCards": cfgTspToolCards,
 	"display.shellVisualization": cfgDisplayShellVisualization,
 	"terminal.showImages": cfgTerminalShowImages,
@@ -748,6 +748,8 @@ export class InteractiveMode implements InteractiveModeContext {
 	readonly #display: DisplayFlags = {
 		toolOutputExpanded: signal(false),
 		toolActivity: signal<ToolActivityMode>("detailed"),
+		showTokenUsage: signal(false),
+		showTurnTime: signal(false),
 		figureRows: signal<number | undefined>(undefined),
 		hideThinking: signal(false),
 		proseOnlyThinking: signal(true),
@@ -783,13 +785,6 @@ export class InteractiveMode implements InteractiveModeContext {
 	set toolOutputExpanded(expanded: boolean) {
 		this.#display.toolOutputExpanded.set(expanded);
 	}
-	get hideToolActivity(): boolean {
-		return this.#display.toolActivity() === "hidden";
-	}
-	set hideToolActivity(hidden: boolean) {
-		this.#display.toolActivity.set(hidden ? "hidden" : "detailed");
-	}
-
 	/** Reactive tool-activity mode used by the 19.3 transcript presenter. */
 	get toolActivity(): ToolActivityMode {
 		return this.#display.toolActivity();
@@ -1950,7 +1945,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.hud.subagents.onToggle = () => this.#togglePinnedHudExpanded();
 		this.hud.queue.onEdit = () => this.handleDequeue();
 
-		this.#display.toolActivity.set(cfgDisplayHideToolActivity.get(settings) ? "hidden" : "detailed");
+		this.#display.toolActivity.set(cfgDisplayToolActivity.get(settings));
 		this.#hideThinkingBlock = cfgHideThinkingBlock.get(settings);
 		// The focus controller is not built yet, so push the configured flag directly;
 		// later note/setting syncs apply the effective (thinking-off) state.
@@ -3989,9 +3984,11 @@ export class InteractiveMode implements InteractiveModeContext {
 		);
 	}
 
-	/** Transcript display settings the blocks read (`cfgTranscriptDisplay` and the Markdown look). */
+	/** Transcript display settings the blocks read (images, Markdown and shell rendering). */
 	#syncTranscriptDisplaySettings(): void {
 		const display = this.#display;
+		display.showTokenUsage.set(cfgDisplayShowTokenUsage.get(this.settings));
+		display.showTurnTime.set(cfgDisplayShowTurnTime.get(this.settings));
 		display.showImages.set(cfgTerminalShowImages.get(this.settings));
 		display.renderSvg.set(cfgTuiRenderSvg.get(this.settings));
 		display.renderEmbeds.set(cfgTuiRenderEmbeds.get(this.settings));
@@ -4054,10 +4051,10 @@ export class InteractiveMode implements InteractiveModeContext {
 
 		// Field comparisons skip effects the keybinding toggles already applied. The blocks read
 		// these flags reactively; rows already in scrollback change only with a replay.
-		const hideToolActivity = cfgDisplayHideToolActivity.get(this.settings);
-		if (any("display.hideToolActivity") && hideToolActivity !== this.hideToolActivity) {
-			this.hideToolActivity = hideToolActivity;
-			if (!hideToolActivity) this.toolOutputExpanded = false;
+		const toolActivity = cfgDisplayToolActivity.get(this.settings);
+		if (any("display.toolActivity") && toolActivity !== this.toolActivity) {
+			this.toolActivity = toolActivity;
+			if (toolActivity !== "hidden") this.toolOutputExpanded = false;
 			resetDisplay = true;
 		}
 		if (any("display.tspToolCards")) this.shell.ambient.setToolCards(next["display.tspToolCards"]);
@@ -4083,9 +4080,14 @@ export class InteractiveMode implements InteractiveModeContext {
 			resetDisplay = true;
 		}
 
-		// Usage-row detection, compacted-history collapse, and markdown render
-		// options are baked in at build time: rebuild, then retire rows already
-		// committed to native scrollback.
+		// The footer's gates are signals, so live blocks update in place; rows
+		// already committed to native scrollback need the replay below.
+		if (any("display.showTokenUsage", "display.showTurnTime")) {
+			this.#display.showTokenUsage.set(next["display.showTokenUsage"]);
+			this.#display.showTurnTime.set(next["display.showTurnTime"]);
+		}
+		// Turn-footer visibility and compacted-history collapse are baked in at
+		// build time: rebuild, then retire rows already committed to scrollback.
 		if (
 			any(
 				"display.advisorCollapsedLines",

@@ -12,6 +12,7 @@ import type { ModelSpec } from "@linxiraos/pi-catalog/types";
 //   Claude Opus 4.8 (`claude-opus-4-8`) and Claude Opus 5 (`claude-opus-5`).
 //   For Claude Opus 5, it is Claude Opus 4.8. For Claude Sonnet 5.5, it is
 //   Claude Sonnet 5 (`claude-sonnet-5`)."
+// Opus 5.6 adds Opus 5.5 to its targets; Sonnet 5.6 adds Sonnet 5.5.
 
 // Synthetic specs, so the assertions hold the rule, not the bundled snapshot.
 function spec(id: string): ModelSpec<"anthropic-messages"> {
@@ -32,8 +33,10 @@ function spec(id: string): ModelSpec<"anthropic-messages"> {
 describe("anthropic fallback-credit targets", () => {
 	test.each([
 		["claude-fable-5-1", ["claude-opus-4-8", "claude-opus-5"]],
+		["claude-opus-5-6", ["claude-opus-4-8", "claude-opus-5", "claude-opus-5-5"]],
 		["claude-opus-5-5", ["claude-opus-4-8", "claude-opus-5"]],
 		["claude-opus-5", ["claude-opus-4-8"]],
+		["claude-sonnet-5-6", ["claude-sonnet-5", "claude-sonnet-5-5"]],
 		["claude-sonnet-5-5", ["claude-sonnet-5"]],
 	])("%s redeems on exactly its documented targets", (id, expected) => {
 		expect([...fallbackCreditTargets(buildModel(spec(id)))].sort()).toEqual(expected);

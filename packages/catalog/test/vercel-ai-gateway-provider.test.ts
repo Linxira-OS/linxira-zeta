@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { DEFAULT_MODEL_PER_PROVIDER } from "@linxiraos/pi-catalog/provider-models/descriptors";
 import { vercelAiGatewayModelManagerOptions } from "@linxiraos/pi-catalog/provider-models/openai-compat";
 
 describe("Vercel AI Gateway provider", () => {
+	test("defaults to the dotted Claude Opus 5.6 id", () => {
+		expect(DEFAULT_MODEL_PER_PROVIDER["vercel-ai-gateway"]).toBe("anthropic/claude-opus-5.6");
+	});
+
 	test("discovers public models after an expired stored bearer is rejected", async () => {
 		const requests: (string | undefined)[] = [];
 		const options = vercelAiGatewayModelManagerOptions({

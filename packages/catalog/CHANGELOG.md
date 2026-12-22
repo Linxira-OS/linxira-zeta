@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+### Added
+
+- Added Claude Opus 5.6 and Claude Sonnet 5.6: 1,000,000-token context, 128,000-token output, text and image input, adaptive thinking at `low` through `max` (default `medium`) that cannot be turned off. Opus 5.6 is now the Anthropic, Cursor, Kilo, Vercel AI Gateway, LiteLLM, Bifrost, and OpenCode Zen default; Command Code defaults to Sonnet 5.6. Sonnet 5.6 no longer advertises `between_tools` thinking, and both 5.6 models add their documented fallback-credit targets.
+- Added the Sarvam Token Factory provider (`sarvam`) with `SARVAM_API_KEY`, bundled serverless chat models, and live `/v2/models` discovery.
+- Added the Neuralwatt provider (`neuralwatt`) with `NEURALWATT_API_KEY`/`NW_API_KEY`, per-key `/v1/models` discovery, and `/quota` key validation.
+
+### Fixed
+
+- OpenCode Zen and Go no longer surface video, image, speech, transcription, embedding, or realtime roster rows as chat models.
+
 ## [1.5.36] - 2026-12-22
 
 - Version follows the Zeta 1.5.36 release; no package-specific user-facing change.

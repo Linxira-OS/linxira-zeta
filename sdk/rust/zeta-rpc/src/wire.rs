@@ -349,6 +349,9 @@ pub struct AudioInputContent {
 	pub data: Option<String>,
 	pub mime_type: Option<String>,
 	pub filename: Option<String>,
+	pub format: Option<Map<String, Value>>,
+	pub duration_sec: Option<f64>,
+	pub source_path: Option<String>,
 	pub url: Option<String>,
 	pub provider_file: Option<Map<String, Value>>,
 	/// Every key not decoded into a declared field.
@@ -367,6 +370,15 @@ impl Serialize for AudioInputContent {
 		if let Some(value) = &self.filename {
 			map.serialize_entry("filename", value)?;
 		}
+		if let Some(value) = &self.format {
+			map.serialize_entry("format", value)?;
+		}
+		if let Some(value) = &self.duration_sec {
+			map.serialize_entry("durationSec", value)?;
+		}
+		if let Some(value) = &self.source_path {
+			map.serialize_entry("sourcePath", value)?;
+		}
 		if let Some(value) = &self.url {
 			map.serialize_entry("url", value)?;
 		}
@@ -378,6 +390,9 @@ impl Serialize for AudioInputContent {
 				"data" if self.data.is_some() => continue,
 				"mimeType" if self.mime_type.is_some() => continue,
 				"filename" if self.filename.is_some() => continue,
+				"format" if self.format.is_some() => continue,
+				"durationSec" if self.duration_sec.is_some() => continue,
+				"sourcePath" if self.source_path.is_some() => continue,
 				"url" if self.url.is_some() => continue,
 				"providerFile" if self.provider_file.is_some() => continue,
 				_ => {}
@@ -395,6 +410,9 @@ impl<'de> Deserialize<'de> for AudioInputContent {
 			data: take(&mut extra, "data"),
 			mime_type: take(&mut extra, "mimeType"),
 			filename: take(&mut extra, "filename"),
+			format: take(&mut extra, "format"),
+			duration_sec: take(&mut extra, "durationSec"),
+			source_path: take(&mut extra, "sourcePath"),
 			url: take(&mut extra, "url"),
 			provider_file: take(&mut extra, "providerFile"),
 			extra,

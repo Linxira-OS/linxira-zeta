@@ -100,6 +100,46 @@ describe("TspSurface text and spans", () => {
 	});
 });
 
+describe("TspSurface turn footer", () => {
+	it("renders the turn footer row with its exact title, metrics and Copy action", () => {
+		const markup = render([
+			node("footer", "row", { role: "zeta.turn.usage", gap: "xs", align: "center", title: "This turn: 1m · 6,060 tokens (6,000 in · 60 out) · 3 steps" }, [
+				node("copy", "icon", {
+					name: "copy",
+					role: "zeta.turn.copy",
+					title: "Copy answer",
+					aria: "Copy answer",
+					actions: { click: "copy-answer" },
+				}),
+				node("dot", "text", { text: "·" }),
+				node("text", "text", { spans: [{ s: "dim", t: "1m · 6.1K tok · 3 steps this turn" }] }),
+			]),
+		]);
+		expect(markup).toContain('data-role="zeta.turn.usage"');
+		expect(markup).toContain('title="This turn: 1m · 6,060 tokens (6,000 in · 60 out) · 3 steps"');
+		expect(markup).toContain("6.1K tok");
+		expect(markup).toContain("3 steps this turn");
+		expect(markup).toContain('aria-label="Copy answer"');
+	});
+
+	it("renders a quiet footer (Copy only) when both metric settings are off", () => {
+		const markup = render([
+			node("footer", "row", { role: "zeta.turn.usage", gap: "xs", align: "center", title: "This turn: 6,060 tokens (6,000 in · 60 out) · 3 steps" }, [
+				node("copy", "icon", {
+					name: "copy",
+					role: "zeta.turn.copy",
+					title: "Copy answer",
+					aria: "Copy answer",
+					actions: { click: "copy-answer" },
+				}),
+			]),
+		]);
+		expect(markup).toContain('aria-label="Copy answer"');
+		expect(markup).not.toContain("6.1K tok");
+		expect(markup).not.toContain("steps this turn");
+	});
+});
+
 describe("TspSurface el", () => {
 	it("renders an allowed tag with guest classes, text, children and inert attrs", () => {
 		const markup = render([

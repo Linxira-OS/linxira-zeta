@@ -13,6 +13,7 @@ import {
 	type SuffixMatchCache,
 } from "./read-path-resolution";
 import {
+	encodeSqliteSelectorQuery,
 	executeReadQuery,
 	getRowByKey,
 	getRowByRowId,
@@ -209,11 +210,13 @@ export async function readSqlite(
 					dbPath: resolvedSqlitePath.absolutePath,
 				});
 				if (result.truncated && selector.page) {
-					const next = new URLSearchParams({
-						q: selector.sql,
-						limit: String(selector.page.limit),
-						offset: String(selector.page.offset + result.rows.length),
-					});
+					const next = encodeSqliteSelectorQuery(
+						new URLSearchParams({
+							q: selector.sql,
+							limit: String(selector.page.limit),
+							offset: String(selector.page.offset + result.rows.length),
+						}),
+					);
 					output += `\n[More rows; append ?${next} to the database path to continue]`;
 				} else if (result.truncated) {
 					output += `\n[Output capped at ${MAX_RAW_QUERY_ROWS} rows; add a LIMIT/OFFSET clause to the query to page through more]`;

@@ -3491,6 +3491,20 @@ describe("filterAvailableModelsByEnabledPatterns", () => {
 		expect(result).toHaveLength(1);
 		expect(result[0].provider).toBe("anthropic");
 	});
+
+	test("provider/* matches model IDs containing slashes", async () => {
+		const providerModels = [
+			{ ...mockOpenRouterModels[0], provider: "prov", id: "vendor/model" },
+			{ ...mockOpenRouterModels[1], provider: "prov", id: "other/nested/model" },
+			{ ...mockModels[0], provider: "other", id: "vendor/model" },
+		] as Model[];
+		const expected = ["prov/vendor/model", "prov/other/nested/model"];
+		const allowed = filterAvailableModelsByEnabledPatterns(providerModels, ["prov/*"]);
+		expect(allowed.map(formatModelString)).toEqual(expected);
+
+		const scoped = await resolveModelScope(["prov/*"], { getAvailable: () => providerModels });
+		expect(scoped.map(entry => formatModelString(entry.model))).toEqual(expected);
+	});
 	test("preserves literal :max in enabledModels globs", () => {
 		const result = filterAvailableModelsByEnabledPatterns(mockMaxSuffixModels, ["nanogpt/*:max"]);
 		expect(result).toHaveLength(1);

@@ -19,7 +19,7 @@ import {
 	getAssistantMessageLinkTargets,
 	refreshAssistantMessageLinkTargets,
 } from "../../session/transcript/link-targets";
-import { groupedReadUsageCallIds, readArgsCollapseIntoGroup } from "../../session/transcript/read-tool-group";
+import { readArgsCollapseIntoGroup } from "../../session/transcript/read-tool-group";
 import { replyDisplayMessage, toolResultReplies } from "../../session/transcript/reply-write";
 import { ServedModelTracker } from "../../session/transcript/served-model-marker";
 import {
@@ -32,7 +32,6 @@ import {
 } from "../../session/transcript/tool-execution";
 import {
 	assistantHasVisibleContent,
-	assistantUsageIsBilled,
 	normalizeToolArgs,
 	resolveAssistantErrorPresentation,
 	splitAssistantMessageToolTimeline,
@@ -46,14 +45,12 @@ import { normalizeBlobExtension } from "../../utils/image-format";
 import { imageAttachmentSource } from "../../utils/image-source";
 import { previewLine, TRUNCATE_LENGTHS } from "../../utils/render-utils";
 import { decodeStreamedToolArgs, streamingStringKeysForTool } from "../controllers/tool-args-reveal";
-import { recapBlock, usageRowBlock } from "../controllers/event-blocks";
+import { recapBlock } from "../controllers/event-blocks";
 import { extractVisibleAssistantText } from "../rpc/rpc-live";
 import {
 	cfgComposerRecallClearedDrafts,
 	cfgDisplayCacheMissMarker,
 	cfgDisplayCollapseCompacted,
-	cfgDisplayShowTokenUsage,
-	cfgDisplayShowTurnTime,
 	cfgTerminalShowImages,
 } from "../settings";
 import { buildSkillCommandPrompt, invokeSkillCommandFromText, isKnownSkillCommand } from "../skill-command";
@@ -66,7 +63,7 @@ import type {
 	RenderSessionContextOptions,
 	ShowStatusOptions,
 } from "../types";
-import { TurnUsageTally, turnElapsedMs } from "../view-model/overlays/usage-row";
+import { TurnUsageTally } from "../view-model/overlays/usage-row";
 import {
 	materializeImageReferenceLinks,
 	materializeImageReferenceLinksSync,
@@ -466,54 +463,14 @@ export class UiHelpers {
 		};
 		const readToolCallArgs = new Map<string, Record<string, unknown>>();
 		const readToolCallAssistants = new Map<string, AssistantView>();
-		// Defer per-turn metrics until the turn's tool results have materialized.
-		// Read-only invisible turns attach the metrics to their shared compact
-		// group; every other turn keeps the standalone row below its tool blocks.
-		let pendingUsage: Usage | undefined;
-		let pendingUsageDuration: number | undefined;
-		let pendingUsageTtft: number | undefined;
-		let pendingUsageTimestamp: number | undefined;
-		let pendingReadUsageCallIds: string[] | undefined;
-		let pendingUsageTurnElapsed: number | undefined;
 		let turnStartedAt: number | undefined;
 		// Rebuild-time mirror of the controller's turn tally: the message that ends
-		// a run gets the turn's totals, and with them the native footer under its
-		// answer (`⧉ · 12.4s · 19K tok this turn`) whose Copy copies the answer.
+		// a run gets the turn's totals, and with them the footer under its answer
+		// (`⧉ · 12.4s · 19K tok this turn`) whose Copy copies the answer.
 		const turnUsage = new TurnUsageTally();
 		// A clipped replay can open partway through a run: until a run starts in view, the tally would
 		// cover only the replayed part, so that run gets no totals.
 		let runStartUnseen = sessionContext.clipped === true;
-		const flushPendingUsage = () => {
-			if (!pendingUsage) return;
-			const usage = pendingUsage;
-			const usageAttached =
-				pendingReadUsageCallIds !== undefined &&
-				(readGroup?.group?.attachUsage(
-					pendingReadUsageCallIds,
-					usage,
-					pendingUsageDuration,
-					pendingUsageTtft,
-					pendingUsageTimestamp,
-					pendingUsageTurnElapsed,
-				) ??
-					false);
-			if (!usageAttached) {
-				sealReadGroup();
-				// A usage row closes the displacement window: the poll above it stays, sealed (#12248).
-				resolveWaitingPoll();
-				const durationMs = pendingUsageDuration;
-				const ttftMs = pendingUsageTtft;
-				const timestamp = pendingUsageTimestamp;
-				const turnElapsed = pendingUsageTurnElapsed;
-				ctx.present(() => usageRowBlock({ usage, durationMs, ttftMs, timestamp, turnElapsedMs: turnElapsed }));
-			}
-			pendingUsage = undefined;
-			pendingUsageDuration = undefined;
-			pendingUsageTtft = undefined;
-			pendingUsageTimestamp = undefined;
-			pendingReadUsageCallIds = undefined;
-			pendingUsageTurnElapsed = undefined;
-		};
 		// Rebuild-time mirror of the event controller's displaceable-poll
 		// bookkeeping: a `wait` that found every watched job still running is
 		// superseded by the next `wait` call, so a rebuilt transcript collapses a
@@ -566,7 +523,6 @@ export class UiHelpers {
 			// is reached no matter how the prior message exited.
 			if (i > 0) yield;
 			const message = messages[i]!;
-			if (message.role !== "toolResult") flushPendingUsage();
 			if (message.role === "assistant") {
 				const timeline = splitAssistantMessageToolTimeline(message);
 				const assistant = ctx.presentAssistant(timeline.beforeTools, {
@@ -684,17 +640,6 @@ export class UiHelpers {
 				// The tally starts over after a run's last reply, so the next run counts whole even when nothing
 				// marks its start (an agent-attributed custom message resets nothing below).
 				if (message.stopReason !== "toolUse") runStartUnseen = false;
-				pendingUsage =
-					cfgDisplayShowTokenUsage.get(ctx.settings) && assistantUsageIsBilled(message.usage)
-						? message.usage
-						: undefined;
-				pendingUsageDuration = message.duration;
-				pendingUsageTtft = message.ttft;
-				pendingUsageTimestamp = message.timestamp;
-				pendingReadUsageCallIds = pendingUsage ? groupedReadUsageCallIds(message) : undefined;
-				pendingUsageTurnElapsed = cfgDisplayShowTurnTime.get(ctx.settings)
-					? turnElapsedMs(turnStartedAt, message)
-					: undefined;
 			} else if (message.role === "toolResult") {
 				if (options.preservedLiveToolCallIds?.has(message.toolCallId)) continue;
 				const pendingRead = ctx.pendingTools.get(message.toolCallId);
@@ -820,7 +765,6 @@ export class UiHelpers {
 				this.addMessageToChat(message, undefined, ctx);
 			}
 		}
-		flushPendingUsage();
 
 		// The trailing read run has no following break to close it; seal so the
 		// rebuilt group can retire as history even with a never-persisted result.

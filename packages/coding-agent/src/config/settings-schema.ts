@@ -1388,17 +1388,6 @@ export const SETTINGS_SCHEMA = {
 		},
 	},
 
-	"display.hideToolActivity": {
-		type: "boolean",
-		default: false,
-		ui: {
-			tab: "appearance",
-			group: "Display",
-			label: "Hide Tool Activity",
-			description: "Hide model-initiated tool calls and results from the transcript",
-		},
-	},
-
 	"display.showTokenUsage": {
 		type: "boolean",
 		default: false,
@@ -1406,7 +1395,7 @@ export const SETTINGS_SCHEMA = {
 			tab: "appearance",
 			group: "Display",
 			label: "Show Token Usage",
-			description: "Show per-turn token usage on assistant messages",
+			description: "Show the turn footer's token usage, cost and step count on assistant messages",
 		},
 	},
 
@@ -1417,7 +1406,7 @@ export const SETTINGS_SCHEMA = {
 			tab: "appearance",
 			group: "Display",
 			label: "Show Turn Time",
-			description: "Show the total prompt-to-yield time (including tool calls) on assistant message usage rows",
+			description: "Show the total prompt-to-yield time (including tool calls) in the turn footer",
 		},
 	},
 	"display.cacheMissMarker": {

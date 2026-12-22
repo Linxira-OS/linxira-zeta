@@ -208,11 +208,11 @@ Zeta issue tracker, not the upstream Wave Terminal project.
 
 ## Built-in MCP presets and on-demand MCP tools
 
-Zeta ships static one-click MCP presets, starting with the hosted **StyleKit** design-reference server (`https://www.stylekit.top/mcp`, six read-only tools). Enable it from Tools → Discovery & MCP in `/settings` (or the Web/desktop settings tools tab), `/mcp preset list|install|uninstall|show stylekit`, the `/extensions` dashboard, `zetacode mcp preset ...`, or the agent-facing `mcp_manage` tool. It is a normal user/global boolean setting (`mcp.presets.stylekit`, default off), never a shadow-written `mcp.json` entry: a same-named user/project server or same-URL alias wins, and project settings cannot auto-enable it. Preset toggles reconcile only the `mcp-presets` provider's servers, so unrelated MCP connections keep running.
+Zeta ships static one-click MCP presets, starting with the hosted **StyleKit** design-reference server (`https://www.stylekit.top/mcp`, six read-only tools) and the opt-in **Sculta** 3D modeling server (`sculta`, four tools). Enable them from Tools → Discovery & MCP in `/settings` (or the Web/desktop settings tools tab), `/mcp preset list|install|uninstall|show <preset>`, the `/extensions` dashboard, `zetacode mcp preset ...`, or the agent-facing `mcp_manage` tool. Each is a normal user/global boolean setting (`mcp.presets.stylekit`, `mcp.presets.sculta`, default off), never a shadow-written `mcp.json` entry: a same-named user/project server or same-URL/connection alias wins, and project settings cannot auto-enable it. Preset toggles reconcile only the `mcp-presets` provider's servers, so unrelated MCP connections keep running. Sculta's preset runs the upstream `npx -y -p sculta-3d@0.4.7 sculta-mcp` GPL-3.0-or-later package at runtime (Zeta does not bundle or distribute it) and exposes its four tools directly; StyleKit keeps its six tools on-demand.
 
 To keep context small, MCP servers (and StyleKit by default) support `toolExposure: "on-demand"`: the server connects and caches definitions, but its `mcp__<server>_*` tools stay absent from the session registry, active set, prompt catalog, tool commands, and `xd://` listing until individually admitted with `mcp_manage request_tool` (or the existing `xd://`/runtime enable path). `mcp_manage` is a small, discoverable, profile-exempt agent tool (available top-level only, never to restricted subagents; `tools.disabled` can still remove it). Its read actions list servers/presets/counts and describe at most one tool schema; its write actions install/enable/disable/remove/reload both built-in presets and custom stdio/http MCP servers, validating config, reconciling live state, surfacing errors, and rolling back failed connections without any extra approval layer beyond normal tool approval/YOLO. CLI or package installation continues through `bash`/`plugin_manager`. `tools.disabled` remains absolute across MCP refresh/admission, SDK custom tools, late extension registration, and the design bridge, and live settings changes re-run admission. ACP-hosted sessions cannot activate a preset in their client-managed MCP session; `/mcp preset install` persists the setting for future Zeta-hosted sessions and says so. See [MCP configuration](./mcp-config.md#built-in-mcp-presets), [MCP runtime lifecycle](./mcp-runtime-lifecycle.md), and [mcp_manage](./tools/mcp_manage.md).
 
-StyleKit is unrelated to the OpenDesign workspace bridge below: it never writes `.zeta/design.yml` or enables the `design` tool.
+StyleKit and Sculta are unrelated to the OpenDesign workspace bridge below: neither writes `.zeta/design.yml` or enables the `design` tool.
 
 ## Design bridge (OpenDesign)
 
@@ -237,7 +237,7 @@ with `set_group`. See [design.md](./design.md), [manage_agent](./tools/manage-ag
 
 ## 3D modeling preset (Sculta)
 
-The bundled enhanced-group `modeler` preset (`三维建模师`) covers external 3D modeling through a locally installed Sculta CLI/MCP (`sculta`/`sculta-mcp`). Sculta is a separate GPL-3.0/GPL-3.0-or-later tool: it is not part of the OpenDesign bridge, and Zeta does not distribute, vendor, install, or update it. The task contract requires strict watertight verification (`WT=ok NM=0`), lint/inspect checks, `boolean_approximate: false` for booleans, explicit units, and a reproducible source script plus scene exports (`.glb`/`.step`/`.3mf`/`.stl`/`.obj`/`.svg`/`.png`), all contained in the workspace. It forbids auto-running installers or bootstrap commands (`curl`, `irm | iex`, `npx -y`), copying Sculta code or assets into Zeta, and fabricating outputs when the engine is missing. See [design.md](./design.md#3d-modeling-external-sculta) and [ADR-0176](../document/adr/0176-sculta-3d-modeling-integration.md).
+The bundled enhanced-group `modeler` preset (`三维建模师`) covers external 3D modeling through Sculta (`sculta`/`sculta-mcp`, including the opt-in built-in `sculta` MCP preset). Sculta is a separate GPL-3.0/GPL-3.0-or-later tool: it is not part of the OpenDesign bridge, and Zeta does not distribute or vendor it. Enable the default-off `mcp.presets.sculta` preset from Tools → Discovery & MCP, `/mcp preset install sculta`, the `/extensions` dashboard, CLI, or `mcp_manage` (`install`/`enable` target `sculta`); it runs the upstream `npx -y -p sculta-3d@0.4.7 sculta-mcp` package at runtime and exposes `eval`, `inspect`, `tx`, and `export`. The task contract requires strict watertight verification (`WT=ok NM=0`), lint/inspect checks, `boolean_approximate: false` for booleans, explicit units, and a reproducible source script plus scene exports (`.glb`/`.step`/`.3mf`/`.stl`/`.obj`/`.svg`/`.png`), all contained in the workspace. Modeler workers never install or bootstrap tools themselves; the contract bans copying Sculta code or assets into Zeta and fabricating outputs when the engine is missing. See [design.md](./design.md#3d-modeling-external-sculta), [ADR-0176](../document/adr/0176-sculta-3d-modeling-integration.md), and [ADR-0189](../document/adr/0189-sculta-mcp-preset.md).
 
 ## Ultra plan mode
 
@@ -279,8 +279,10 @@ Subagents are first-class: **Agent Hub** is the TUI roster with live activity,
 transcripts, steering, revive and kill (`Alt+A`, `Ctrl+S`); the live roster can
 also open from `zetaide` over ACP ([ADR-0117](../document/adr/0117-agent-and-ide-entry-points.md));
 the **mesh**
-extends `agent://` messaging across `zetacode serve` processes on one machine,
-using the same hub/`agent://`/`ctx.messaging` model. See
+extends `agent://` messaging across standalone ZETA and `zetacode serve`
+processes on one machine, using the same hub/`agent://`/`ctx.messaging` model;
+every live top-level session root is independently addressable and attached
+display replicas are never advertised as peers. See
 [agent-hub.md](./agent-hub.md) and [agent-mesh.md](./agent-mesh.md).
 
 ## Agent modes, workspaces, and IM routing

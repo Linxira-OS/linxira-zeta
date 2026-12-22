@@ -103,6 +103,18 @@ export function stripWindowsExtendedLengthPrefix(input: string): string {
 	return input.slice(4);
 }
 
+/**
+ * Whether two cwd spellings resolve to the same directory through the
+ * filesystem (symlinks and aliases compare equal). Missing paths resolve
+ * through their deepest existing ancestor so a not-yet-created child under a
+ * symlinked parent still compares equal.
+ */
+export function sameCwdDirectory(a: string, b: string): boolean {
+	const left = resolveEquivalentPath(a, { throughMissing: true });
+	const right = resolveEquivalentPath(b, { throughMissing: true });
+	return process.platform === "win32" ? left.toLowerCase() === right.toLowerCase() : left === right;
+}
+
 function encodeLegacyAbsoluteSessionDirName(cwd: string): string {
 	const resolvedCwd = path.resolve(stripWindowsExtendedLengthPrefix(cwd));
 	return `--${resolvedCwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;

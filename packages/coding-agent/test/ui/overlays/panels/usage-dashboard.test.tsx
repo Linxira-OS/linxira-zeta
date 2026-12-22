@@ -7,7 +7,6 @@ import {
 	type UsageDashboardOptions,
 } from "../../../../src/ui/overlays/panels/usage-dashboard-model";
 import { UsageDashboard } from "../../../../src/ui/overlays/panels/usage-dashboard";
-import { UsageRow, type UsageRowProps } from "../../../../src/ui/overlays/panels/usage-row";
 import { type Driver, type Mounted, panelSuite } from "./harness";
 
 process.env.TZ = "UTC";
@@ -85,37 +84,7 @@ const DASHBOARDS: Record<string, Partial<Options>> = {
 	"refresh-error": { refresh: () => Promise.reject(new Error("net\ndown")) },
 };
 
-const ROWS: Record<string, UsageRowProps> = {};
-{
-	const usage = (input: number, output: number, cacheRead = 0, cacheWrite = 0) => ({
-		input,
-		output,
-		cacheRead,
-		cacheWrite,
-	});
-	const stamp = new Date(2026, 0, 1, 18, 5, 9).getTime();
-	ROWS["row-bare"] = { usage: usage(0, 0) };
-	ROWS["row-fast"] = { usage: usage(100, 500), durationMs: 50 };
-	ROWS["row-full"] = {
-		usage: usage(123_456, 7_890, 12_000, 4_000),
-		durationMs: 2000,
-		ttftMs: 900,
-		timestamp: stamp,
-		turnElapsedMs: 6_200,
-	};
-	ROWS["row-no-throughput"] = { usage: usage(1, 0, 5), durationMs: 2000, ttftMs: 0, timestamp: stamp };
-	ROWS["row-elapsed-only"] = { usage: usage(10, 10), turnElapsedMs: 347.2838 };
-}
-
 const settle = () => Bun.sleep(1);
-
-function mountRow(props: UsageRowProps): Mounted {
-	return {
-		view: () => <UsageRow {...props} />,
-		// The recording described with its own clock both times (the steps' contexts never reached it).
-		steps: { "hour12 true": () => {}, "hour12 false": () => {} },
-	};
-}
 
 function mountDashboard(options: Partial<Options>): Mounted {
 	const model = new UsageDashboardModel({
@@ -155,8 +124,6 @@ function mountDashboard(options: Partial<Options>): Mounted {
 panelSuite({
 	dir: "overlays/usage-dashboard",
 	mount(caseName) {
-		const row = ROWS[caseName];
-		if (row) return mountRow(row);
 		const options = DASHBOARDS[caseName];
 		if (!options) throw new Error(`unknown case ${caseName}`);
 		return mountDashboard(options);

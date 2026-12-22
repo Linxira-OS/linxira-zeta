@@ -15,6 +15,7 @@
 import { parseLocalRefPointer } from "@linxiraos/zeta-schema";
 import { isRecord, logger } from "@linxiraos/pi-utils";
 import { areJsonValuesEqual } from "./equality";
+import { compileSchemaRegex } from "./regex";
 import { stamp } from "./stamps";
 
 export interface JsonSchemaValidationIssue {
@@ -269,13 +270,10 @@ function computeSchemaDefinesProperty(schema: unknown, key: string): boolean {
 		const patternProperties = node.patternProperties;
 		if (isRecord(patternProperties)) {
 			for (const [pattern, patternSchema] of Object.entries(patternProperties)) {
-				try {
-					if (new RegExp(pattern).test(key)) {
-						if (patternSchema !== false) return true;
-					}
-				} catch {
-					// Invalid patterns are rejected by validation and cannot declare ownership.
-				}
+				const compiled = compileSchemaRegex(pattern);
+				// Invalid patterns are rejected by validation and cannot declare ownership.
+				if ("error" in compiled) continue;
+				if (compiled.regex.test(key) && patternSchema !== false) return true;
 			}
 		}
 		if (isRecord(node.unevaluatedProperties)) return true;
@@ -547,16 +545,14 @@ function validateObjectKeywords(
 		const patternProperties = schema.patternProperties;
 		for (const pattern in patternProperties) {
 			const patternSchema = patternProperties[pattern];
-			let re: RegExp;
-			try {
-				re = new RegExp(pattern);
-			} catch {
-				pushIssue(issues, path, `invalid patternProperties regex ${pattern}`, { keyword: "patternProperties" });
+			const compiled = compileSchemaRegex(pattern);
+			if ("error" in compiled) {
+				pushIssue(issues, path, `patternProperties: ${compiled.error}`, { keyword: "patternProperties" });
 				valid = false;
 				continue;
 			}
 			for (const key in value) {
-				if (!re.test(key)) continue;
+				if (!compiled.regex.test(key)) continue;
 				known.add(key);
 				valid = validateSchemaNode(patternSchema, value[key], [...path, key], ctx, issues) && valid;
 			}
@@ -709,13 +705,12 @@ function validateStringKeywords(
 		valid = false;
 	}
 	if (typeof schema.pattern === "string") {
-		try {
-			if (!new RegExp(schema.pattern).test(value)) {
-				pushIssue(issues, path, "must match pattern", { keyword: "pattern" });
-				valid = false;
-			}
-		} catch {
-			pushIssue(issues, path, "schema pattern is invalid", { keyword: "pattern" });
+		const compiled = compileSchemaRegex(schema.pattern);
+		if ("error" in compiled) {
+			pushIssue(issues, path, `pattern: ${compiled.error}`, { keyword: "pattern" });
+			valid = false;
+		} else if (!compiled.regex.test(value)) {
+			pushIssue(issues, path, "must match pattern", { keyword: "pattern" });
 			valid = false;
 		}
 	}

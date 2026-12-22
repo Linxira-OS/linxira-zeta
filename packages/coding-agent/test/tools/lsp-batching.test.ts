@@ -457,3 +457,72 @@ describe.skipIf(process.platform === "win32")("write tool shebang execute bits u
 		expect(linted).toEqual([{ file: "slow.py", mode: 0o755 }]);
 	});
 });
+
+describe("write tool format-on-write reporting", () => {
+	let tempDir: TempDir;
+
+	beforeEach(() => {
+		tempDir = TempDir.createSync("@zeta-write-format-drift-");
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		tempDir.removeSync();
+	});
+
+	function createWriteSession(settings: Record<string, unknown> = {}): ToolSession {
+		return {
+			cwd: tempDir.path(),
+			hasUI: false,
+			getSessionFile: () => null,
+			getSessionSpawns: () => "*",
+			settings: Settings.isolated({
+				"lsp.formatOnWrite": true,
+				"lsp.diagnosticsOnWrite": false,
+				...settings,
+			}),
+			enableLsp: true,
+		};
+	}
+
+	it("reports formatted-on-write drift and the persisted byte count", async () => {
+		const formatter = createFormatter(async (_filePath, content) => content.replace("value=1", "value = 1;"));
+		vi.spyOn(lspConfig, "loadConfig").mockReturnValue({ servers: {}, idleTimeoutMs: undefined });
+		vi.spyOn(lspConfig, "getServersForFile").mockReturnValue([["formatter", formatter]]);
+		const filePath = path.join(tempDir.path(), "formatted.ts");
+		const requested = "const value=1\n";
+		const result = await new WriteTool(createWriteSession()).execute("write", {
+			path: filePath,
+			content: requested,
+		});
+		const persisted = await Bun.file(filePath).text();
+		const text = result.content
+			.filter(block => block.type === "text")
+			.map(block => block.text)
+			.join("\n");
+
+		expect(persisted).toBe("const value = 1;\n");
+		expect(persisted).not.toBe(requested);
+		expect(text).toContain("formatted on write");
+		expect(text).toContain(`Successfully wrote ${Buffer.byteLength(persisted)} bytes`);
+		expect(result.details?.formatted).toBe(true);
+	});
+
+	it("does not report drift when the formatter leaves content unchanged", async () => {
+		const formatter = createFormatter(async (_filePath, content) => content);
+		vi.spyOn(lspConfig, "loadConfig").mockReturnValue({ servers: {}, idleTimeoutMs: undefined });
+		vi.spyOn(lspConfig, "getServersForFile").mockReturnValue([["formatter", formatter]]);
+		const filePath = path.join(tempDir.path(), "unchanged.ts");
+		const result = await new WriteTool(createWriteSession()).execute("write", {
+			path: filePath,
+			content: "const value = 1;\n",
+		});
+		const text = result.content
+			.filter(block => block.type === "text")
+			.map(block => block.text)
+			.join("\n");
+
+		expect(text).not.toContain("formatted on write");
+		expect(result.details?.formatted).toBeUndefined();
+	});
+});

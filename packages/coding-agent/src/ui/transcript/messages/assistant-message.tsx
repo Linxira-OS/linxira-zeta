@@ -116,7 +116,12 @@ export interface AssistantMessageModel {
 	readonly errorPinned?: Reactive<boolean>;
 	readonly cacheInvalidation?: Reactive<CacheInvalidation | undefined>;
 	readonly servedModelMismatch?: Reactive<ServedModelMismatch | undefined>;
+	/** The turn's totals; the footer under the answer. */
 	readonly turnUsage?: Reactive<TurnUsageSummary | undefined>;
+	/** `display.showTokenUsage`: the footer's tokens, cost and step count (undefined keeps them visible). */
+	readonly showTokenUsage?: Reactive<boolean>;
+	/** `display.showTurnTime`: the footer's prompt→yield time (undefined keeps it visible). */
+	readonly showTurnTime?: Reactive<boolean>;
 	/** A TTSR rule rewound this partial answer. */
 	readonly rewound?: Reactive<boolean>;
 	/** Whether a host handles transcript actions (controls are only shown when one does). */
@@ -269,18 +274,42 @@ function errorParts(text: string): { code?: string; detail: string } {
 	return { code: code?.[1], detail: detail.join("\n") || "Unknown error" };
 }
 
-/** `12.4s · 20K tok this turn` and its exact title. */
-export function formatTurnUsage(summary: TurnUsageSummary): {
+/** Which footer metrics the display settings show. */
+export interface TurnUsageVisibility {
+	readonly showTokenUsage?: boolean;
+	readonly showTurnTime?: boolean;
+}
+
+/**
+ * `12.4s · 20K tok · 3 steps this turn` and its exact title
+ * (`This turn: 12.4s · 20,000 tokens (18,000 in · 2,000 out) · 3 steps`).
+ * The visible text follows the display settings; the native title always
+ * carries the exact breakdown. No parts when both settings are off.
+ */
+export function formatTurnUsage(
+	summary: TurnUsageSummary,
+	show: TurnUsageVisibility = {},
+): {
 	text: string;
 	title: string;
 } {
+	const showTokens = show.showTokenUsage ?? true;
+	const showTime = show.showTurnTime ?? true;
 	const tokens = summary.input + summary.output;
 	const cost = summary.cost > 0 ? (summary.cost < 0.005 ? "<$0.01" : `$${summary.cost.toFixed(2)}`) : undefined;
 	const seconds = summary.elapsedMs === undefined ? undefined : formatDuration(summary.elapsedMs);
-	const text = [seconds, `${formatNumber(tokens)} tok`, cost].filter(part => part !== undefined).join(" · ");
+	const steps = summary.requests > 1 ? `${summary.requests} steps` : undefined;
+	const text = [
+		showTime && seconds !== undefined ? `Δ ${seconds}` : undefined,
+		showTokens ? `${formatNumber(tokens)} tok` : undefined,
+		showTokens ? cost : undefined,
+		showTokens ? steps : undefined,
+	]
+		.filter(part => part !== undefined)
+		.join(" · ");
 	const exact = `${tokens.toLocaleString("en-US")} tokens (${summary.input.toLocaleString("en-US")} in · ${summary.output.toLocaleString("en-US")} out)`;
-	const title = [seconds, exact, cost].filter(part => part !== undefined).join(" · ");
-	return { text: `${text} this turn`, title: `This turn: ${title}` };
+	const title = [seconds, exact, cost, steps].filter(part => part !== undefined).join(" · ");
+	return { text: text === "" ? "" : `${text} this turn`, title: `This turn: ${title}` };
 }
 
 /** "Thought for 12s" once the thought's time is known, else "Thought". */
@@ -611,7 +640,10 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 			{() => {
 				const summary = usage();
 				if (!summary) return undefined;
-				const line = formatTurnUsage(summary);
+				const line = formatTurnUsage(summary, {
+					showTokenUsage: model.showTokenUsage === undefined ? undefined : read(model.showTokenUsage),
+					showTurnTime: model.showTurnTime === undefined ? undefined : read(model.showTurnTime),
+				});
 				return (
 					<row key="turn-usage" role="zeta.turn.usage" gap="xs" align="center" title={line.title}>
 						{answered() &&
@@ -626,7 +658,7 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 								/>,
 								<text key="dot" text="·" />,
 							]}
-						<text key="text" text={line.text} />
+						{line.text !== "" && <text key="text" spans={[{ s: "dim", t: line.text }]} />}
 					</row>
 				);
 			}}

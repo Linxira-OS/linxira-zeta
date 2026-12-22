@@ -138,7 +138,7 @@ The status result separates layers instead of collapsing them into one boolean:
 
 ## 3D modeling (external Sculta)
 
-The enhanced-group `modeler` preset covers external 3D modeling through a locally installed Sculta CLI (`sculta`) or MCP server (`sculta-mcp`). Sculta is a separate **GPL-3.0/GPL-3.0-or-later** tool: it is **not part of the OpenDesign bridge**, is **not distributed, vendored, or installed by Zeta**, and is **never auto-installed** by the agent or bridge. The `modeler` task contract only invokes an already installed engine, contains source and exports inside the workspace, requires strict watertight verification (`WT=ok NM=0`, lint/inspect, `boolean_approximate: false`), and forbids copying Sculta code or assets (including its AGENTS/SKILL text) into Zeta. A missing engine is reported, never simulated. See [ADR-0176](../document/adr/0176-sculta-3d-modeling-integration.md).
+The enhanced-group `modeler` preset covers external 3D modeling through a locally installed Sculta CLI (`sculta`) or MCP server (`sculta-mcp`). Sculta is a separate **GPL-3.0/GPL-3.0-or-later** tool: it is **not part of the OpenDesign bridge** and is **not distributed or vendored by Zeta**. Zeta provides an opt-in, default-off built-in MCP preset (`mcp.presets.sculta`, also managed by `mcp_manage` and `/mcp preset`) that runs the upstream `npx -y -p sculta-3d@0.4.7 sculta-mcp` package at runtime; the user or top-level agent explicitly enables it, and modeler workers never install or bootstrap anything themselves. The `modeler` task contract keeps source and exports inside the workspace, requires strict watertight verification (`WT=ok NM=0`, lint/inspect, `boolean_approximate: false`), and forbids copying Sculta code or assets (including its AGENTS/SKILL text) into Zeta. A missing engine is reported, never simulated. See [ADR-0176](../document/adr/0176-sculta-3d-modeling-integration.md) and [ADR-0189](../document/adr/0189-sculta-mcp-preset.md).
 
 ## Extension points
 
@@ -166,5 +166,6 @@ Future work should extend the bridge without widening the default surface:
 - [settings](./settings.md): why this is not a settings-registry key.
 - [MCP configuration](./mcp-config.md): why the bridge does not write `.zeta/mcp.json`.
 - [ADR-0176](../document/adr/0176-sculta-3d-modeling-integration.md): external Sculta 3D modeling boundary and bundled `modeler` preset.
+- [ADR-0189](../document/adr/0189-sculta-mcp-preset.md): built-in opt-in Sculta MCP preset and agent-toggleable setup.
 - [Agent Hub](./agent-hub.md): capability presets and groups, including `modeler`.
 - The internal `document/roadmap.md` tracks remaining zetawork and web UI work.

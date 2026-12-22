@@ -22,6 +22,7 @@
 import type { AgentSession } from "../session/agent-session";
 import type { SessionManager } from "../session/session-manager";
 import type { BackendAttachLink } from "../backend/attach-link";
+import { bindAgentMesh } from "../irc/mesh";
 import type { discoverBackends } from "../backend/client";
 import { type DemoteToLocalOptions, type DemoteToLocalResult, demoteSessionToLocal } from "../backend/demote";
 import {
@@ -60,6 +61,8 @@ export interface SessionLifecycleDeps {
 	nonce?: string;
 	promote?: typeof promoteSessionToHost;
 	demote?: typeof demoteSessionToLocal;
+	/** Bind the process mesh after a successful local ownership handoff. */
+	bindMesh?: (session: AgentSession) => () => void;
 }
 
 function errorText(error: unknown): string {
@@ -190,6 +193,18 @@ export async function runStandaloneCommand(
 		onStatus: message => ctx.showStatus(message, { dim: true }),
 	};
 	const result: DemoteToLocalResult = await demote(options);
+	if (!ctx.backendAttach) {
+		// Demotion detached the replica from the host; this process now owns a
+		// local session again and must advertise it on the agent mesh.
+		const bindMesh =
+			deps.bindMesh ??
+			((session: AgentSession) => {
+				if (typeof session.addDisposer !== "function") return () => {};
+				return bindAgentMesh(session.sessionManager.getCwd(), session.settings, session);
+			});
+		const dispose = bindMesh(ctx.session);
+		ctx.session.addDisposer(dispose);
+	}
 	if (!result.ok) {
 		ctx.showError(result.error);
 		return;

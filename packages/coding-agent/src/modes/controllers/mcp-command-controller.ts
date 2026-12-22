@@ -16,6 +16,7 @@ import {
 	OAuthIssuerMismatchError,
 	reconnectMCPServers,
 	resolveMCPTransformContext,
+	UnsafeOAuthEndpointError,
 } from "../../mcp";
 import {
 	findMcpServerForAuth,
@@ -253,7 +254,8 @@ export class MCPCommandController {
 								? currentTheme().fg("success", "installed")
 								: currentTheme().fg("muted", "available");
 					const url = preset.url ? currentTheme().fg("dim", ` ${preset.url}`) : "";
-					return `  ${currentTheme().fg("accent", preset.id)} [${state}]${url} ${currentTheme().fg("muted", `(${preset.toolCount} read-only tools, ${preset.toolExposure})`)}`;
+					const kind = preset.readOnly ? "read-only tools" : "tools";
+					return `  ${currentTheme().fg("accent", preset.id)} [${state}]${url} ${currentTheme().fg("muted", `(${preset.toolCount} ${kind}, ${preset.toolExposure})`)}`;
 				});
 				this.#showReport(
 					"Built-in MCP Presets",
@@ -303,7 +305,7 @@ export class MCPCommandController {
 			"  /mcp resources        List available resources from connected servers",
 			"  /mcp prompts          List available prompts from connected servers",
 			"  /mcp notifications    Show notification capabilities and subscription state",
-			"  /mcp preset list|install|uninstall|show <preset>  Manage built-in MCP presets (StyleKit)",
+			"  /mcp preset list|install|uninstall|show <preset>  Manage built-in MCP presets (StyleKit, Sculta)",
 			"  /mcp help             Show this help message",
 			"",
 		].join("\n");
@@ -460,8 +462,12 @@ export class MCPCommandController {
 									{ protectedScopes: authResult.scopes },
 								);
 							} catch (discoveryError) {
-								// Name a misconfigured advertised server; other failures fall through below.
-								if (discoveryError instanceof OAuthIssuerMismatchError) {
+								// Name a misconfigured advertised server or an endpoint the
+								// browser must not open; other failures fall through below.
+								if (
+									discoveryError instanceof OAuthIssuerMismatchError ||
+									discoveryError instanceof UnsafeOAuthEndpointError
+								) {
 									this.ctx.showError(
 										`Authentication required for "${parsed.initialName}": ${discoveryError.message}`,
 									);
@@ -1484,8 +1490,9 @@ export class MCPCommandController {
 				return;
 			}
 			if (found.discovered && this.ctx.mcpManager?.getSource(name)?.provider === "mcp-presets") {
+				const preset = getMcpPreset(name);
 				this.ctx.showError(
-					`Server "${name}" is a built-in MCP preset (mcp.presets.stylekit); it has no user-editable auth entry. Add a user-level same-name server in mcp.json to customize it, or use /mcp preset show ${name}.`,
+					`Server "${name}" is a built-in MCP preset (mcp.presets.${preset?.id ?? name}); it has no user-editable auth entry. Add a user-level same-name server in mcp.json to customize it, or use /mcp preset show ${preset?.id ?? name}.`,
 				);
 				return;
 			}
@@ -1566,8 +1573,9 @@ export class MCPCommandController {
 			}
 			if (found.discovered && this.ctx.mcpManager?.getSource(name)?.provider === "mcp-presets") {
 				if (!options.silent) {
+					const preset = getMcpPreset(name);
 					this.ctx.showError(
-						`Server "${name}" is a built-in MCP preset (mcp.presets.stylekit); it has no user-editable OAuth config. Add a user-level same-name server in mcp.json to customize it.`,
+						`Server "${name}" is a built-in MCP preset (mcp.presets.${preset?.id ?? name}); it has no user-editable OAuth config. Add a user-level same-name server in mcp.json to customize it.`,
 					);
 				}
 				return;
@@ -1716,6 +1724,11 @@ export class MCPCommandController {
 		}
 
 		const { configs, sources } = await loadAllMCPConfigs(getProjectDir(), {
+			// `/mcp enable` rediscovers the whole config set to bind one server:
+			// honor the same scope and Exa filters as startup so an excluded
+			// project can neither supply the definition nor its Exa key.
+			enableProjectConfig: cfgMcpEnableProjectConfig.get(this.ctx.settings),
+			filterExa: true,
 			extensionRoots: this.ctx.session.effectiveExtensionRoots,
 		});
 		const config = configs[name];

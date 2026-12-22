@@ -14,7 +14,7 @@ import {
 	installMcpServer,
 	type McpManageHost,
 } from "@linxiraos/zeta/mcp/management";
-import { cfgMcpPresetStylekit } from "@linxiraos/zeta/mcp/settings";
+import { cfgMcpPresetSculta, cfgMcpPresetStylekit } from "@linxiraos/zeta/mcp/settings";
 import { MCPManager } from "@linxiraos/zeta/mcp/manager";
 import type { CustomTool } from "@linxiraos/zeta/extensibility/custom-tools/types";
 import { McpManageTool } from "@linxiraos/zeta/tools/mcp-manage";
@@ -135,15 +135,19 @@ describe("mcp_manage tool, management core, and zetacode mcp CLI", () => {
 		const presets = await tool.execute("id", { action: "presets" });
 		const presetText = (presets.content[0] as { text: string }).text;
 		expect(presetText).toContain("stylekit");
+		expect(presetText).toContain("sculta");
 		expect(presetText).not.toContain("stylekit_search_styles");
 		expect(JSON.parse(presetText)).toEqual(
-			expect.arrayContaining([expect.objectContaining({ id: "stylekit", toolExposure: "on-demand", toolCount: 6 })]),
+			expect.arrayContaining([
+				expect.objectContaining({ id: "stylekit", toolExposure: "on-demand", toolCount: 6, readOnly: true }),
+				expect.objectContaining({ id: "sculta", toolExposure: "all", toolCount: 4, readOnly: false }),
+			]),
 		);
 
 		// status counts.
 		const status = await tool.execute("id", { action: "status" });
 		expect(JSON.parse((status.content[0] as { text: string }).text)).toMatchObject({
-			presets: { available: ["stylekit"] },
+			presets: { available: ["stylekit", "sculta"] },
 			servers: { total: 1, connected: 1, onDemand: 1, onDemandAdmitted: 1 },
 		});
 
@@ -179,6 +183,14 @@ describe("mcp_manage tool, management core, and zetacode mcp CLI", () => {
 		const removed = await tool.execute("id", { action: "remove", target: "stylekit" });
 		expect(cfgMcpPresetStylekit.get(settings)).toBe(false);
 		expect((removed.content[0] as { text: string }).text).toContain("Uninstalled built-in MCP preset");
+
+		const scultaInstalled = await tool.execute("id", { action: "install", target: "sculta" });
+		expect(cfgMcpPresetSculta.get(settings)).toBe(true);
+		expect((scultaInstalled.content[0] as { text: string }).text).toContain("tools are exposed");
+		await expect(fs.stat(getMCPConfigPath("user", projectDir))).rejects.toThrow();
+		const scultaRemoved = await tool.execute("id", { action: "remove", target: "sculta" });
+		expect(cfgMcpPresetSculta.get(settings)).toBe(false);
+		expect((scultaRemoved.content[0] as { text: string }).text).toContain("Uninstalled built-in MCP preset");
 
 		const reloaded = await tool.execute("id", { action: "reload" });
 		expect((reloaded.content[0] as { text: string }).text).toContain("Reloaded MCP runtime");
@@ -355,6 +367,8 @@ describe("mcp_manage tool, management core, and zetacode mcp CLI", () => {
 		try {
 			expect(await runMcpCommand({ action: "preset", targets: ["list"], flags: {}, host })).toBe(0);
 			expect(writes.join("")).toContain("stylekit");
+			expect(writes.join("")).toContain("sculta");
+			expect(writes.join("")).toContain("4 tools");
 
 			writes.length = 0;
 			expect(
@@ -383,6 +397,33 @@ describe("mcp_manage tool, management core, and zetacode mcp CLI", () => {
 			// Metadata only: no connection schema in show output.
 			expect(writes.join("")).not.toContain("inputSchema");
 
+			writes.length = 0;
+			expect(
+				await runMcpCommand({ action: "preset", targets: ["show", "sculta"], flags: { json: true }, host }),
+			).toBe(0);
+			const scultaPayload = JSON.parse(writes.join(""));
+			expect(scultaPayload).toMatchObject({
+				id: "sculta",
+				serverName: "sculta",
+				toolExposure: "all",
+				readOnly: false,
+			});
+			expect(scultaPayload.config).toMatchObject({
+				type: "stdio",
+				command: "npx",
+				args: ["-y", "-p", "sculta-3d@0.4.7", "sculta-mcp"],
+				timeout: 120_000,
+				instructions: false,
+				toolExposure: "all",
+			});
+			expect(scultaPayload.tools).toHaveLength(4);
+			expect(scultaPayload.tools[0]).toMatchObject({
+				name: "eval",
+				mintedName: "mcp__sculta_eval",
+				readOnly: false,
+			});
+			expect(writes.join("")).not.toContain("inputSchema");
+
 			// install/enable/disable all route to the setting, never mcp.json.
 			writes.length = 0;
 			expect(await runMcpCommand({ action: "install", targets: ["stylekit"], flags: { json: true }, host })).toBe(0);
@@ -391,6 +432,10 @@ describe("mcp_manage tool, management core, and zetacode mcp CLI", () => {
 			expect(cfgMcpPresetStylekit.get(settings)).toBe(false);
 			expect(await runMcpCommand({ action: "enable", targets: ["stylekit"], flags: { json: true }, host })).toBe(0);
 			expect(cfgMcpPresetStylekit.get(settings)).toBe(true);
+			expect(await runMcpCommand({ action: "install", targets: ["sculta"], flags: { json: true }, host })).toBe(0);
+			expect(cfgMcpPresetSculta.get(settings)).toBe(true);
+			expect(await runMcpCommand({ action: "remove", targets: ["sculta"], flags: { json: true }, host })).toBe(0);
+			expect(cfgMcpPresetSculta.get(settings)).toBe(false);
 			await expect(fs.stat(getMCPConfigPath("user", projectDir))).rejects.toThrow();
 
 			// Custom server install/list/show/remove through CLI.
@@ -438,6 +483,15 @@ describe("mcp_manage tool, management core, and zetacode mcp CLI", () => {
 			expect(JSON.parse(writes.join("")).presets.some((preset: { id: string }) => preset.id === "stylekit")).toBe(
 				true,
 			);
+			writes.length = 0;
+			expect(
+				await runMcpCommand({
+					action: "preset",
+					targets: ["show", "sculta"],
+					flags: { json: true, cwd: projectDir },
+				}),
+			).toBe(0);
+			expect(JSON.parse(writes.join(""))).toMatchObject({ id: "sculta", serverName: "sculta", readOnly: false });
 
 			// Invalid CLI input returns non-zero with a visible error on stderr.
 			expect(

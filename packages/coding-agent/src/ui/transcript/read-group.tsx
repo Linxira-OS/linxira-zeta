@@ -3,12 +3,11 @@
  * A run of consecutive `read` calls shown as one transcript block.
  *
  * One file reads `Read src/a.ts:1-20`; several read `Read (N)` (natively
- * `Read N files`) over one row per file. Reads of one file in one request
- * share a row with their selectors merged (`src/a.ts:1-20,40-50`); a row's
- * status is its worst read's (error over warning over pending). A request's
- * usage hangs under the last row its reads land on. With content previews on,
- * each read with content shows it (numbered code or rendered Markdown,
- * clamped while folded) instead of a row.
+ * `Read N files`) over one row per file. Reads of one file share a row with
+ * their selectors merged (`src/a.ts:1-20,40-50`); a row's status is its worst
+ * read's (error over warning over pending). With content previews on, each
+ * read with content shows it (numbered code or rendered Markdown, clamped
+ * while folded) instead of a row.
  *
  * Extension presenters may draw a read as a compact row of its own or hide
  * it, and `display.toolActivity: concise` draws each read as its concise
@@ -19,8 +18,7 @@
  */
 import * as path from "node:path";
 import { type Accessor, computed, type JSXNode, type Signal, signal } from "@linxiraos/pi-tui";
-import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
-import { formatDuration, formatNumber, isUrlLikePath, sanitizeText } from "@linxiraos/pi-utils";
+import { isUrlLikePath, sanitizeText } from "@linxiraos/pi-utils";
 import type { TspCardStatus, TspSpan, TspText, TspTone } from "@linxiraos/pi-wire";
 import { splitUrlScheme } from "../../internal-urls/url-scheme";
 import type { ReadToolDetails } from "../../tools/details/read";
@@ -33,24 +31,6 @@ import { type CompactRow, conciseActivityLine, type ToolPresentation } from "./t
 
 /** A read's state in the group. */
 export type ReadStatus = "pending" | "success" | "warning" | "error";
-
-/** Token usage of one request. */
-export interface ReadUsage {
-	readonly input: number;
-	readonly output: number;
-	readonly cacheRead: number;
-	readonly cacheWrite: number;
-}
-
-/** One request's usage line, anchored under its last read. */
-export interface ReadUsageRow {
-	readonly ids: readonly string[];
-	readonly usage: ReadUsage;
-	readonly durationMs?: number;
-	readonly ttftMs?: number;
-	readonly timestamp?: number;
-	readonly turnElapsedMs?: number;
-}
 
 /** A read as the group keeps it. */
 export interface ReadEntry {
@@ -232,12 +212,12 @@ function mergedSelectors(selectors: readonly string[]): string {
 	return `${selectors[0]},${selectors[1]},…,${selectors[selectors.length - 1]}`;
 }
 
-/** Rows of targets: a file's selector targets from one request (usage batch) share a row. */
-function summaryRows(targets: readonly Target[], batchOf: (id: string) => string | undefined): SummaryRow[] {
+/** Rows of targets: a file's selector targets share a row. */
+function summaryRows(targets: readonly Target[]): SummaryRow[] {
 	const groups = new Map<string, Target[]>();
 	for (const target of targets) {
 		if (!target.selector || !target.basePath) continue;
-		const key = `${target.basePath}\u0000${batchOf(target.entry.id) ?? ""}`;
+		const key = target.basePath;
 		const list = groups.get(key);
 		if (list) list.push(target);
 		else groups.set(key, [target]);
@@ -323,51 +303,6 @@ function urlHref(target: string): string | undefined {
 	return /^https?:\/\/\S+$/i.test(candidate) ? candidate : undefined;
 }
 
-// ---------------------------------------------------------------- usage
-
-/** `Δ 5.0s  ⤵ 10  ⤴ 20  ⏱ 0.3s  ⚡ 16.7/s`. */
-export function usageLine(row: ReadUsageRow): string {
-	const symbol = (key: string): string => currentTheme().symbols.symbol(key);
-	const parts: string[] = [];
-	const { usage, timestamp, turnElapsedMs, ttftMs, durationMs } = row;
-	if (timestamp !== undefined && Number.isFinite(timestamp) && timestamp > 0) {
-		const d = new Date(timestamp);
-		const pad = (n: number): string => String(n).padStart(2, "0");
-		parts.push(
-			`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`,
-		);
-	}
-	if (turnElapsedMs !== undefined && turnElapsedMs > 0) parts.push(`Δ ${formatDuration(Math.round(turnElapsedMs))}`);
-	parts.push(`${symbol("icon.input")} ${formatNumber(usage.input + usage.cacheWrite)}`);
-	parts.push(`${symbol("icon.output")} ${formatNumber(usage.output)}`);
-	if (usage.cacheRead > 0) parts.push(`${symbol("icon.cache")} ${formatNumber(usage.cacheRead)}`);
-	if (ttftMs && ttftMs > 0) parts.push(`${symbol("icon.time")} ${(ttftMs / 1000).toFixed(1)}s`);
-	if (durationMs && durationMs > 100 && usage.output > 0)
-		parts.push(`${symbol("icon.throughput")} ${((usage.output / durationMs) * 1000).toFixed(1)}/s`);
-	return parts.join("  ");
-}
-
-/** Usage rows per summary row: each under the last row holding one of its reads. */
-function usageByRow(rows: readonly SummaryRow[], usage: readonly ReadUsageRow[]): Map<number, ReadUsageRow[]> {
-	const lastRow = new Map<string, number>();
-	rows.forEach((row, index) => {
-		for (const target of row.targets) lastRow.set(target.entry.id, index);
-	});
-	const out = new Map<number, ReadUsageRow[]>();
-	for (const item of usage) {
-		let at: number | undefined;
-		for (const id of item.ids) {
-			const index = lastRow.get(id);
-			if (index !== undefined && (at === undefined || index > at)) at = index;
-		}
-		if (at === undefined) continue;
-		const list = out.get(at);
-		if (list) list.push(item);
-		else out.set(at, [item]);
-	}
-	return out;
-}
-
 // ---------------------------------------------------------------- the model
 
 /** Options of a read group. */
@@ -376,14 +311,10 @@ export interface ReadGroupOptions {
 	readonly showContentPreview?: boolean;
 }
 
-/** A read run's state: its reads, their usage, expansion, visibility and presenters. */
+/** A read run's state: its reads, expansion, visibility and presenters. */
 export class ReadGroup {
 	readonly showContentPreview: boolean;
 	readonly #entries: Signal<readonly ReadEntry[]> = signal<readonly ReadEntry[]>([]);
-	/** Usage rows by anchor read id. */
-	readonly #usage: Signal<ReadonlyMap<string, ReadUsageRow>> = signal<ReadonlyMap<string, ReadUsageRow>>(new Map());
-	/** The usage anchor of each attached read. */
-	readonly #batch: Signal<ReadonlyMap<string, string>> = signal<ReadonlyMap<string, string>>(new Map());
 	readonly #expanded = signal(false);
 	readonly #activityVisible = signal(true);
 	readonly #sealed = signal(false);
@@ -399,8 +330,6 @@ export class ReadGroup {
 	/** Reads every source the drawing depends on (components run untracked). */
 	readonly track = (): void => {
 		this.#entries();
-		this.#usage();
-		this.#batch();
 		this.#activityVisible();
 		this.#sealed();
 		this.#presenter();
@@ -540,35 +469,6 @@ export class ReadGroup {
 		});
 	}
 
-	/** One request's usage, under the last of its reads in the group. */
-	attachUsage(
-		ids: readonly string[],
-		usage: ReadUsage,
-		durationMs?: number,
-		ttftMs?: number,
-		timestamp?: number,
-		turnElapsedMs?: number,
-	): boolean {
-		const present = new Set(this.#entries().map(entry => entry.id));
-		const attached = ids.filter(id => present.has(id));
-		const anchor = attached[attached.length - 1];
-		if (!anchor) return false;
-		const batch = new Map(this.#batch());
-		for (const id of attached) batch.set(id, anchor);
-		this.#batch.set(batch);
-		const rows = new Map(this.#usage());
-		rows.set(anchor, {
-			ids: attached,
-			usage,
-			durationMs,
-			ttftMs,
-			timestamp,
-			turnElapsedMs,
-		});
-		this.#usage.set(rows);
-		return true;
-	}
-
 	/** Ctrl+O: every read opens or folds. */
 	setExpanded(expanded: boolean): void {
 		this.#expanded.set(expanded);
@@ -643,20 +543,9 @@ export class ReadGroup {
 		);
 	}
 
-	/** Summary rows of `entries` (merged per file and request). */
+	/** Summary rows of `entries` (merged per file). */
 	rows(entries: readonly ReadEntry[]): SummaryRow[] {
-		const batch = this.#batch();
-		return summaryRows(targetsOf(entries), id => batch.get(id));
-	}
-
-	/** Usage rows per summary row of `rows`. */
-	usageFor(rows: readonly SummaryRow[]): Map<number, ReadUsageRow[]> {
-		return usageByRow(rows, [...this.#usage().values()]);
-	}
-
-	/** The usage anchored on a read. */
-	usageOf(id: string): ReadUsageRow | undefined {
-		return this.#usage().get(id);
+		return summaryRows(targetsOf(entries));
 	}
 
 	/** Whether a read shows its content. */
@@ -686,7 +575,6 @@ export interface ReadTermRow {
 	readonly selectors: string;
 	readonly correctedFrom?: string;
 	readonly conflicts?: number;
-	readonly usage: readonly string[];
 	/** Where the path links: the file read (at its first selected line), else a web URL. */
 	readonly link?: { readonly file?: string; readonly url?: string; readonly line?: number };
 }
@@ -702,7 +590,6 @@ export interface ReadTermPreview {
 	readonly expanded: boolean;
 	readonly startLine?: number;
 	readonly lineNumbers?: readonly (number | null)[];
-	readonly usage?: string;
 }
 
 /** Terminal-only facts of a read group (`term`). */
@@ -761,7 +648,7 @@ function termLink(row: SummaryRow): ReadTermRow["link"] {
 	return line === undefined ? { file } : { file, line };
 }
 
-function termRow(row: SummaryRow, usage: readonly ReadUsageRow[]): ReadTermRow {
+function termRow(row: SummaryRow): ReadTermRow {
 	const corrected = rowCorrectedFrom(row);
 	const conflicts = rowConflicts(row);
 	const link = termLink(row);
@@ -770,7 +657,6 @@ function termRow(row: SummaryRow, usage: readonly ReadUsageRow[]): ReadTermRow {
 		...pathParts(row),
 		...(corrected ? { correctedFrom: shortenPath(corrected) } : {}),
 		...(conflicts ? { conflicts } : {}),
-		usage: usage.map(usageLine),
 		...(link ? { link } : {}),
 	};
 }
@@ -810,12 +696,6 @@ function FileRow(props: { readonly row: SummaryRow }): JSXNode {
 			{conflicts ? <badge text={`${conflicts} conflict${conflicts === 1 ? "" : "s"}`} /> : undefined}
 			{detail ? <text spans={detail} lines={1} truncate="end" shrink={1} /> : undefined}
 		</row>
-	);
-}
-
-function UsageText(props: { readonly usage: ReadUsageRow; readonly nodeKey: string }): JSXNode {
-	return (
-		<text propKey={props.nodeKey} spans={[{ s: "dim", t: usageLine(props.usage) }]} wrap="word" role="zeta.usage" />
 	);
 }
 
@@ -927,18 +807,11 @@ function GroupNode(props: GroupNodeProps): JSXNode {
 			}
 		}
 		for (const entry of previews) body.push(<Preview entry={entry} group={group} />);
-		(group.usageFor(rows).get(0) ?? []).forEach((usage, i) => {
-			body.push(<UsageText usage={usage} nodeKey={`u${i}`} />);
-		});
 	} else {
 		head = { target: `${rows.length} files`, targetKind: "text" };
 		const listed = group.rows(entries.filter(entry => !previews.includes(entry)));
-		const usage = group.usageFor(listed);
-		listed.forEach((row, index) => {
+		listed.forEach(row => {
 			body.push(<FileRow row={row} />);
-			(usage.get(index) ?? []).forEach((item, i) => {
-				body.push(<UsageText usage={item} nodeKey={`u${index}.${i}`} />);
-			});
 		});
 		for (const entry of previews) {
 			const split = splitTarget(entry.path);
@@ -953,8 +826,6 @@ function GroupNode(props: GroupNodeProps): JSXNode {
 					<Preview entry={entry} group={group} />
 				</section>,
 			);
-			const own = group.usageOf(entry.id);
-			if (own) body.push(<UsageText usage={own} nodeKey={`u${entry.id}`} />);
 		}
 	}
 	const compact = props.compact;
@@ -1037,23 +908,19 @@ function groupTerm(
 	const previews: ReadTermPreview[] = previewed.map(entry => {
 		const split = splitTarget(entry.path);
 		const linkPath = entry.linkPath ?? (path.isAbsolute(split.path) ? split.path : undefined);
-		const head = termRow(
-			{
-				targetPath: entry.path,
-				basePath: split.path,
-				targets: [
-					{
-						entry,
-						targetPath: entry.path,
-						basePath: split.path,
-						...(linkPath ? { linkPath } : {}),
-						...(split.sel ? { selector: split.sel } : {}),
-					},
-				],
-			},
-			[],
-		);
-		const usage = group.usageOf(entry.id);
+		const head = termRow({
+			targetPath: entry.path,
+			basePath: split.path,
+			targets: [
+				{
+					entry,
+					targetPath: entry.path,
+					basePath: split.path,
+					...(linkPath ? { linkPath } : {}),
+					...(split.sel ? { selector: split.sel } : {}),
+				},
+			],
+		});
 		return {
 			status: entry.status,
 			head,
@@ -1063,13 +930,12 @@ function groupTerm(
 			expanded: entry.expanded,
 			...(entry.codeStartLine !== undefined ? { startLine: entry.codeStartLine } : {}),
 			...(entry.codeLineNumbers ? { lineNumbers: entry.codeLineNumbers } : {}),
-			...(usage ? { usage: usageLine(usage) } : {}),
 		};
 	});
 	if (rows.length === 1) {
 		const row = rows[0]!;
 		const rowPreviews = previews.filter((_, i) => row.targets.some(target => target.entry === previewed[i]));
-		const single = rowPreviews.length > 0 ? undefined : termRow(row, group.usageFor(rows).get(0) ?? []);
+		const single = rowPreviews.length > 0 ? undefined : termRow(row);
 		return {
 			look: "read-group",
 			count: 1,
@@ -1078,11 +944,10 @@ function groupTerm(
 		};
 	}
 	const listed = group.rows(entries.filter(entry => !group.previews(entry)));
-	const usage = group.usageFor(listed);
 	return {
 		look: "read-group",
 		count: rows.length,
-		tree: listed.map((row, index) => termRow(row, usage.get(index) ?? [])),
+		tree: listed.map(row => termRow(row)),
 		previews,
 	};
 }

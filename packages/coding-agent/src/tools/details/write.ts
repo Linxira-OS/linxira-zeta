@@ -12,6 +12,8 @@ export interface WriteToolDetails {
 	madeExecutable?: boolean;
 	/** Verified line delta for a local text write. */
 	changes?: { readonly added: number; readonly removed: number };
+	/** Set when a formatter or editor changed the saved content before it reached disk. */
+	formatted?: boolean;
 	/** Absolute filesystem path the write resolved to. Used by the renderer to wrap
 	 * the (possibly cwd-relative) header path in an OSC 8 `file://` hyperlink. */
 	resolvedPath?: string;

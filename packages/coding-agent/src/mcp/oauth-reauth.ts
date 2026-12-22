@@ -25,6 +25,7 @@ import {
 	discoverOAuthEndpoints,
 	fetchResourceMetadataScopes,
 	insufficientScopeOf,
+	validateOAuthEndpointUrl,
 	type OAuthEndpoints,
 } from "./oauth-discovery";
 import {
@@ -269,6 +270,9 @@ export async function findMcpServerForAuth(
 	const config = mcpManager?.getServerConfig(name);
 	const source = mcpManager?.getSource(name);
 	if (!config || !source) return null;
+	// A manager that loaded before the opt-out was applied can still expose a
+	// project row; never resurrect it through the user-config fallback.
+	if (!enableProjectConfig && source.level === "project") return null;
 
 	return { filePath: userPath, scope: "user", config, discovered: true };
 }
@@ -388,15 +392,7 @@ function configuredOAuthEndpoints(config: MCPServerConfig): OAuthEndpoints | und
 		["oauth.authorizationUrl", authorizationUrl],
 		["oauth.tokenUrl", tokenUrl],
 	] as const) {
-		let parsed: URL;
-		try {
-			parsed = new URL(value);
-		} catch {
-			throw new Error(`${field} is not a valid URL: ${value}`);
-		}
-		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-			throw new Error(`${field} must use http or https.`);
-		}
+		validateOAuthEndpointUrl(value, field);
 	}
 	const clientId = oauth?.clientId?.trim();
 	const scopes = oauth?.scope?.trim();
@@ -557,11 +553,12 @@ export interface McpOAuthFlowRunOptions extends McpOAuthFlowPresentation {
 export async function runMcpOAuthFlow(opts: McpOAuthFlowRunOptions): Promise<OAuthFlowResult> {
 	let parsedAuthUrl: URL;
 	try {
-		parsedAuthUrl = new URL(opts.authUrl);
-		new URL(opts.tokenUrl);
-	} catch {
+		parsedAuthUrl = new URL(validateOAuthEndpointUrl(opts.authUrl, "Authorization URL"));
+		validateOAuthEndpointUrl(opts.tokenUrl, "Token URL");
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
 		throw new Error(
-			`Invalid OAuth URLs. Please check:\n  Authorization URL: ${opts.authUrl}\n  Token URL: ${opts.tokenUrl}`,
+			`Invalid OAuth URLs. ${reason}\n  Authorization URL: ${opts.authUrl}\n  Token URL: ${opts.tokenUrl}`,
 		);
 	}
 

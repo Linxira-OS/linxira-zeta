@@ -4,6 +4,7 @@ import * as path from "node:path";
 import type { AgentEvent } from "@linxiraos/pi-agent-core";
 import { defineRpcClientTool, RpcClient } from "@linxiraos/zeta/modes";
 import { RpcHostToolBridge } from "@linxiraos/zeta/modes/rpc/host-tools";
+import { normalizeHostToolDefinitions } from "@linxiraos/zeta/modes/rpc/rpc-mode";
 import type {
 	RpcHostToolCallRequest,
 	RpcHostToolCancelRequest,
@@ -22,6 +23,25 @@ afterEach(async () => {
 			} catch {}
 		}),
 	);
+});
+
+const hostToolDefinition = (name: string) => ({
+	name,
+	description: "Runs in the embedding host",
+	parameters: { type: "object" as const, properties: {} },
+});
+
+describe("normalizeHostToolDefinitions", () => {
+	it("rejects names reserved for MCP tools", () => {
+		expect(() => normalizeHostToolDefinitions([hostToolDefinition("mcp__github_search")])).toThrow(
+			'Host tool "mcp__github_search" uses the reserved "mcp__" prefix; set_host_tools cannot register tools whose names begin with "mcp__"',
+		);
+	});
+
+	it("accepts ordinary host tool names", () => {
+		const [tool] = normalizeHostToolDefinitions([hostToolDefinition("host_echo")]);
+		expect(tool?.name).toBe("host_echo");
+	});
 });
 
 describe("RpcHostToolBridge", () => {

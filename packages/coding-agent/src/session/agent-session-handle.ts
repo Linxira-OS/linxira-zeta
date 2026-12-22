@@ -62,6 +62,8 @@ export interface AgentSessionManagerHandle {
 	getSessionFile(): string | undefined;
 	/** Artifacts directory, or null when the session is not persisted. */
 	getArtifactsDir(): string | null;
+	/** Display name of the session, when this handle exposes it. */
+	getSessionName?(): string | undefined;
 	/** Per-agent memory namespace, or undefined for project scope. */
 	getMemoryNamespace?(): string | undefined;
 	/** Cumulative usage, including off-transcript model calls and nested task results. */
@@ -121,6 +123,8 @@ export interface AgentSessionHandle {
 	): IrcMessage[];
 	/** Settings this session resolves against (read-only view; absent on remote proxies). */
 	readonly settings?: Settings;
+	/** Current session display name, when this handle exposes it. */
+	readonly sessionName?: string;
 	/** Cross-thread identity token: `${homeThreadId}:${snowflake}`, unique per session object. */
 	readonly instanceKey: string;
 	/** Agent loop pause flag and live state. */

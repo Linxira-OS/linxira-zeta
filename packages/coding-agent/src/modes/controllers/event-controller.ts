@@ -23,11 +23,7 @@ import {
 } from "../../session/messages";
 import { detectCacheInvalidation } from "../../session/transcript/cache-invalidation-marker";
 import { assistantMessageLinkTargets, refreshAssistantMessageLinkTargets } from "../../session/transcript/link-targets";
-import {
-	groupedReadUsageCallIds,
-	readArgsCollapseIntoGroup,
-	readArgsHaveTarget,
-} from "../../session/transcript/read-tool-group";
+import { readArgsCollapseIntoGroup, readArgsHaveTarget } from "../../session/transcript/read-tool-group";
 import { isReplyWrite, replyDisplayMessage, toolResultReplies } from "../../session/transcript/reply-write";
 import { canonicalizeMessage } from "../../session/transcript/thinking-display";
 import {
@@ -42,7 +38,6 @@ import {
 import { textContent } from "../../session/transcript/transcript-entry";
 import {
 	assistantHasVisibleContent,
-	assistantUsageIsBilled,
 	splitAssistantMessageToolTimeline,
 } from "../../session/transcript/transcript-render-helpers";
 import type { NotificationRule } from "../../session/transcript/ttsr-notification";
@@ -61,8 +56,6 @@ import { reportProgramResume } from "../../utils/program-resume";
 import {
 	cfgCompletionNotify,
 	cfgDisplayCacheMissMarker,
-	cfgDisplayShowTokenUsage,
-	cfgDisplayShowTurnTime,
 	cfgDisplaySmoothStreaming,
 	cfgErrorNotify,
 	cfgTerminalShowImages,
@@ -70,11 +63,11 @@ import {
 } from "../settings";
 import type { AssistantView, InteractiveModeContext, PendingTool } from "../types";
 import { displaceableBy } from "../utils/displaceable";
-import { TurnUsageTally, turnElapsedMs } from "../view-model/overlays/usage-row";
+import { TurnUsageTally } from "../view-model/overlays/usage-row";
 import { isWarpCliAgentProtocolActive } from "../warp-events";
 import { ComposerPredictionController } from "./composer-prediction-controller";
 import { formatCompactionPhase } from "./compaction-progress";
-import { recapBlock, todoReminderBlock, ttsrBlock, usageRowBlock } from "./event-blocks";
+import { recapBlock, todoReminderBlock, ttsrBlock } from "./event-blocks";
 import { StreamingRevealController } from "./streaming-reveal";
 import { streamingStringKeysForTool, ToolArgsRevealController } from "./tool-args-reveal";
 
@@ -256,9 +249,9 @@ export class EventController {
 	#closedReadGroups = new Set<PendingTool>();
 	/** Edit-like cards still computing the diff preview an approval dialog waits for, by call id. */
 	#previewPending = new Map<string, PromiseWithResolvers<void>>();
-	/** Timestamp of the current turn's user prompt; drives the usage row's prompt→yield delta. */
+	/** Timestamp of the current turn's user prompt; drives the turn footer's prompt→yield delta. */
 	#turnStartedAt: number | undefined = undefined;
-	/** The running turn's token and cost totals, shown under its last answer on a TSP terminal. */
+	/** The running turn's token and cost totals, shown in the footer under its last answer. */
 	readonly #turnUsage = new TurnUsageTally();
 	/** When the last completed run ended; stale `#turnStartedAt` anchors are cleared against it. */
 	#lastAgentEndAt: number | undefined = undefined;
@@ -1722,7 +1715,7 @@ export class EventController {
 	 * Adopt the rebuild's replayed user-prompt timestamp so a still-running turn
 	 * keeps its prompt→yield delta. Focus attach and mid-turn rebuilds reset the
 	 * controller's turn start before replaying entries; without the handoff the
-	 * in-flight assistant `message_end` would render the usage row without the
+	 * in-flight assistant `message_end` would render the turn footer without the
 	 * elapsed figure. Mirrors {@link inheritDisplaceableTodo}. Drops the
 	 * candidate when the rebuild saw no user message.
 	 */
@@ -2150,38 +2143,6 @@ export class EventController {
 			this.#lastAssistantComponent = lastAssistant;
 			const turnUsage = this.#turnUsage.add(event.message, this.#turnStartedAt);
 			if (turnUsage) lastAssistant.turnUsage.set(turnUsage);
-			if (cfgDisplayShowTokenUsage.get(settings) && assistantUsageIsBilled(event.message.usage)) {
-				const readCallIds = groupedReadUsageCallIds(event.message);
-				const turnElapsed = cfgDisplayShowTurnTime.get(settings)
-					? turnElapsedMs(this.#turnStartedAt, event.message)
-					: undefined;
-				const usageAttached =
-					readCallIds !== undefined &&
-					(this.#lastReadGroup?.group?.attachUsage(
-						readCallIds,
-						event.message.usage,
-						event.message.duration,
-						event.message.ttft,
-						event.message.timestamp,
-						turnElapsed,
-					) ??
-						false);
-				if (!usageAttached) {
-					this.#resetReadGroup();
-					// A usage row below a waiting poll closes its displacement window: the poll stays as history.
-					this.#resolveDisplaceablePoll();
-					const { usage, duration, ttft, timestamp } = event.message;
-					this.ctx.present(() =>
-						usageRowBlock({
-							usage,
-							durationMs: duration,
-							ttftMs: ttft,
-							timestamp,
-							turnElapsedMs: turnElapsed,
-						}),
-					);
-				}
-			}
 			if (displayMessage === event.message) this.ctx.transcriptBlocks.set(event.message, streaming.block);
 			this.ctx.streaming = undefined;
 			this.ctx.streamingMessage = undefined;

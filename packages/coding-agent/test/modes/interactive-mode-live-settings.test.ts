@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { Agent } from "@linxiraos/pi-agent-core";
 import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
 import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { createSettingsHost } from "@linxiraos/zeta/config/settings-ui";
 import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
 import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
 import { AgentSession } from "@linxiraos/zeta/session/agent-session";
@@ -14,6 +15,7 @@ import { TempDir } from "@linxiraos/pi-utils";
 import { createModeTerminal, type ModeTerminal } from "../helpers/mode-terminal";
 
 import {
+	cfgDisplayToolActivity,
 	cfgGitChildRepoDiscovery,
 	cfgStatusLineContextLine,
 	cfgStatusLineLeftSegments,
@@ -94,6 +96,51 @@ describe("InteractiveMode live settings", () => {
 		expect(effective.leftSegments).toEqual(["time", "model"]);
 		expect(effective.contextLine).toBe("off");
 		expect(mode.hideThinkingBlock).toBe(true);
+	});
+
+	it("applies display.toolActivity changes made in /settings", async () => {
+		expect(mode.toolActivity).toBe("detailed");
+		mode.toolOutputExpanded = true;
+		const replay = vi.spyOn(mode.shell.host!, "replayHistory");
+		const host = createSettingsHost();
+		expect(host.entries.filter(entry => entry.path === "display.toolActivity")).toHaveLength(1);
+
+		host.set("display.toolActivity", "concise");
+		await Promise.resolve();
+
+		expect(mode.toolActivity).toBe("concise");
+		expect(mode.toolOutputExpanded).toBe(false);
+		expect(replay).toHaveBeenCalledTimes(1);
+
+		host.set("display.toolActivity", "hidden");
+		await Promise.resolve();
+		expect(mode.toolActivity).toBe("hidden");
+	});
+
+	it("starts from the configured display.toolActivity mode", async () => {
+		cfgDisplayToolActivity.set(session.settings, "concise");
+		await Promise.resolve();
+		expect(mode.toolActivity).toBe("concise");
+
+		const restartedTerm = createModeTerminal();
+		await restartedTerm.start();
+		const restarted = new InteractiveMode(
+			session,
+			"test",
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			restartedTerm.frame,
+		);
+		try {
+			await restarted.init({ suppressWelcomeIntro: true });
+			expect(restarted.toolActivity).toBe("concise");
+		} finally {
+			restarted.stop();
+			await restarted.shell.stop();
+			restartedTerm.dispose();
+		}
 	});
 
 	it("invalidates the idle checkout on both child discovery transitions", async () => {

@@ -1662,7 +1662,7 @@ export class LspTool implements AgentTool<typeof lspSchema, LspToolDetails, Them
 				}
 
 				case "code_actions": {
-					let diagnostics = client.diagnostics.get(uri)?.diagnostics ?? [];
+					let fileDiagnostics = client.diagnostics.get(uri)?.diagnostics ?? [];
 					// A reconcile dropped the stale diagnostics and pushed a didChange (or
 					// reopened a document closed for idleness); the server re-publishes (or a
 					// pull answers) asynchronously, so read the map now and quick-fix
@@ -1681,12 +1681,20 @@ export class LspTool implements AgentTool<typeof lspSchema, LspToolDetails, Them
 								expectedDocumentVersion: client.openFiles.get(uri)?.version,
 							});
 							// No fresh report: the cached one belongs to an older document version.
-							diagnostics = reported ?? [];
+							fileDiagnostics = reported ?? [];
 						} catch (err) {
 							if (err instanceof ToolAbortError || signal?.aborted) throw err;
-							diagnostics = client.diagnostics.get(uri)?.diagnostics ?? [];
+							fileDiagnostics = client.diagnostics.get(uri)?.diagnostics ?? [];
 						}
 					}
+					// Scope the diagnostics to the requested line: providers commonly
+					// return fixes for every diagnostic they receive, so a same-titled
+					// action for another line would apply the wrong edit.
+					const lineRange = {
+						start: { line: position.line, character: 0 },
+						end: { line: position.line, character: Number.MAX_SAFE_INTEGER },
+					};
+					const diagnostics = fileDiagnostics.filter(diagnostic => rangesOverlap(diagnostic.range, lineRange));
 					const requestActions = async (only: string[] | undefined) => {
 						const context: CodeActionContext = { diagnostics, only, triggerKind: 1 };
 						return (await sendRequest(

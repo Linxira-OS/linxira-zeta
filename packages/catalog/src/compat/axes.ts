@@ -160,7 +160,7 @@ export const AXES: Readonly<Record<string, AxisDef>> = {
 	"qwen-preserve-thinking": wire("qwenPreserveThinking", ["openai"]),
 	"reject-root-object-union": wire("rejectRootObjectUnion", OAI),
 	"retry-without-strict-on-grammar-error": wire("retryWithoutStrictOnGrammarError", OAI),
-	"session-header": wire("sessionHeader", OAI, "scalar", ["x-litellm-session-id"]),
+	"session-header": wire("sessionHeader", OAI, "scalar", ["x-litellm-session-id", "x-session-affinity"]),
 	"reasoning-content-field": wire("reasoningContentField", OAI, "scalar", [
 		"reasoning_content",
 		"reasoning",
@@ -560,6 +560,14 @@ export const AXES: Readonly<Record<string, AxisDef>> = {
 	/** Longest image edge the host passes to the model: it downscales larger images to fit first. */
 	"image-max-edge": { key: "imageMaxEdge", set: "catalog", shape: "scalar" },
 	"inline-image-byte-budget": { key: "inlineImageByteBudget", set: "catalog", shape: "scalar" },
+	/**
+	 * Most decoded audio one request may carry, in bytes, across every recording in context: earlier turns and tool
+	 * results included. Set by the model line's audio decoder, not the host, so it applies on every route. The coding
+	 * agent drops the oldest recordings past it. Unassigned: no audio budget.
+	 */
+	"decoded-audio-byte-budget": { key: "decodedAudioByteBudget", set: "catalog", shape: "scalar" },
+	/** Decoded bytes one second of audio costs against `decoded-audio-byte-budget`, whatever its rate and channels. */
+	"decoded-audio-bytes-per-second": { key: "decodedAudioBytesPerSecond", set: "catalog", shape: "scalar" },
 	/**
 	 * Largest request body the host accepts. Where set, the inline-image byte clamp keeps images within what the
 	 * request's other bytes leave of it, and keeps the newest user message's and newest tool result's images past

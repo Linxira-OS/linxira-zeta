@@ -71,6 +71,7 @@ import { isSilentAbort, SKILL_PROMPT_MESSAGE_TYPE, USER_INTERRUPT_LABEL } from "
 import type { UsageStatistics } from "../../session/session-entries";
 import type { SessionInfo as StoredSessionInfo } from "../../session/session-listing";
 import { SessionManager } from "../../session/session-manager";
+import { sameCwdDirectory } from "../../session/session-paths";
 import { executeAcpBuiltinSlashCommand } from "../../slash-commands/acp-builtins";
 import { buildAvailableSlashCommands, toAcpAvailableCommands } from "../../slash-commands/available-commands";
 import { DEFAULT_STT_MODEL_KEY, STT_MODELS } from "../../stt/models";
@@ -1163,7 +1164,7 @@ export class AcpAgent implements Agent {
 		if (this.#host) {
 			const sessions = await this.#host.listSessions();
 			const filtered = params.cwd
-				? sessions.filter(session => path.resolve(session.cwd) === path.resolve(params.cwd!))
+				? sessions.filter(session => sameCwdDirectory(session.cwd, params.cwd!))
 				: sessions;
 			return {
 				sessions: filtered.map(session => ({
@@ -2242,11 +2243,11 @@ export class AcpAgent implements Agent {
 	}
 
 	#assertMatchingCwd(session: AgentSession, cwd: string): void {
-		const expected = path.resolve(cwd);
+		// Same-directory check so a symlink spelling of the cwd (e.g. `/tmp/x` vs
+		// `/private/tmp/x`) matches the runtime cwd a previous load kept.
+		if (sameCwdDirectory(session.sessionManager.getCwd(), cwd)) return;
 		const actual = path.resolve(session.sessionManager.getCwd());
-		if (actual !== expected) {
-			throw new Error(`ACP session ${session.sessionId} is already loaded for ${actual}, not ${expected}`);
-		}
+		throw new Error(`ACP session ${session.sessionId} is already loaded for ${actual}, not ${path.resolve(cwd)}`);
 	}
 
 	async #resolveForkSourceSessionPath(sessionId: string): Promise<string> {

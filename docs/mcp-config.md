@@ -584,19 +584,35 @@ Zeta ships static one-click MCP presets so common servers do not require hand-wr
 | Tool exposure | `on-demand` |
 | Tools | six read-only metadata entries: `stylekit_search_styles`, `stylekit_list_assets`, `stylekit_get_asset`, `stylekit_design_prompt`, `stylekit_get_style`, `stylekit_lint_code` |
 
-Presets never add headers, environment variables, commands, or asset files. A same-named native/user/project/plugin server, or a differently named server with the same connection URL, wins over the preset; set `disabledServers` or `disabledProviders: ["mcp-presets"]` to suppress it. `mcp.presets.stylekit` is user/global-scope only: a project settings layer that tries to enable it is warned about and skipped (project provenance cannot auto-enable a preset). To pin the local stdio package instead, add a user-level server named `stylekit` in `~/.zeta/agent/mcp.json`; the same-name user entry shadows the preset and is documented by `preset show`.
+Presets never write `mcp.json` and never add headers, environment variables, or asset files. A same-named native/user/project/plugin server, or a differently named server with the same connection URL/command, wins over the preset; set `disabledServers` or `disabledProviders: ["mcp-presets"]` to suppress it. `mcp.presets.stylekit` is user/global-scope only: a project settings layer that tries to enable it is warned about and skipped (project provenance cannot auto-enable a preset). To pin the local stdio package instead, add a user-level server named `stylekit` in `~/.zeta/agent/mcp.json`; the same-name user entry shadows the preset and is documented by `preset show`.
 
-One-click entry points all toggle the same setting and reconcile only `mcp-presets`-sourced servers (other MCP servers are not reconnected):
+### Sculta
 
-- TUI `/settings` → Tools → Discovery & MCP → **StyleKit MCP**, and the Web/desktop settings tools tab
+`Sculta` is the built-in opt-in 3D modeling MCP preset. Enable the `mcp.presets.sculta` boolean setting (default `false`) instead of writing `mcp.json`:
+
+| Field | Value |
+| --- | --- |
+| Server name | `sculta` |
+| Transport | `stdio` |
+| Command | `npx -y -p sculta-3d@0.4.7 sculta-mcp` (upstream package; GPL-3.0-or-later, not bundled by Zeta) |
+| Timeout | `120000` ms |
+| Instructions | `false` |
+| Tool exposure | `all` |
+| Tools | `eval`, `inspect`, `tx`, `export` (only `inspect` is read-only; `eval`/`tx`/`export` can mutate scene state or write files) |
+
+Enabling the setting opts into the upstream Sculta runtime; `npx` may fetch `sculta-3d@0.4.7` on first connect. Zeta does not distribute, vendor, or update Sculta, and modeler workers never run their own installs. A same-named native/user/project/plugin server shadows the preset; set `disabledServers` or `disabledProviders: ["mcp-presets"]` to suppress it. To pin a native or locally installed `sculta-mcp` binary instead of `npx`, add a user-level MCP server named `sculta` in `~/.zeta/agent/mcp.json`; that same-name entry shadows the preset and is documented by `preset show`. Sculta's four tools are exposed directly when the preset is enabled so `modeler` workers and the top-level agent can use them without per-tool admission; the `sculta` preset is still opt-in and default-off.
+
+One-click entry points all toggle the same settings and reconcile only `mcp-presets`-sourced servers (other MCP servers are not reconnected):
+
+- TUI `/settings` → Tools → Discovery & MCP → **StyleKit MCP** / **Sculta 3D MCP**, and the Web/desktop settings tools tab
 - `/mcp preset list|install|uninstall|show <preset>` (TUI and ACP/text; `show` prints JSON)
-- `/extensions` dashboard preset row (provider `mcp-presets`)
+- `/extensions` dashboard preset rows (provider `mcp-presets`)
 - `zetacode mcp preset list|install|uninstall|show <preset>` (also `enable`/`disable`/`remove`/`list`/`show`/`tools`); `zetacode mcp install <name> --url <url> --oauth-client-id … --oauth-client-secret … --oauth-authorization-url … --oauth-token-url …` writes explicit HTTP OAuth config for servers such as Slack MCP
 - the agent-facing `mcp_manage` tool (see [mcp_manage](./tools/mcp_manage.md))
 
-`/mcp enable|disable|remove stylekit` routes to the setting when no real config entry shadows it and never writes a shadow preset into `mcp.json`; if a real user/project entry named `stylekit` exists, the command operates on that entry instead. In an ACP session the client owns the MCP server list, so installing a preset persists `mcp.presets.stylekit` for future Zeta-hosted sessions and reports that it does not activate in the ACP-owned session.
+`/mcp enable|disable|remove stylekit` (and `sculta`) routes to the setting when no real config entry shadows it and never writes a shadow preset into `mcp.json`; if a real user/project entry with that name exists, the command operates on that entry instead. In an ACP session the client owns the MCP server list, so installing a preset persists its setting for future Zeta-hosted sessions and reports that it does not activate in the ACP-owned session.
 
-StyleKit is a normal MCP server, not the OpenDesign workspace bridge: it never reads or writes `.zeta/design.yml` and is unrelated to the `design` tool (see [Design bridge](./design.md)).
+StyleKit and Sculta are normal MCP servers, not the OpenDesign workspace bridge: neither reads or writes `.zeta/design.yml` or registers the `design` tool (see [Design bridge](./design.md)).
 
 ## Discovery and precedence
 
@@ -609,9 +625,9 @@ OMP loads providers in descending priority. The MCP-capable order is:
 5. marketplace plugins and Codex
 6. OpenCode
 7. root `mcp.json` / `.mcp.json` fallback files
-8. built-in `mcp-presets` (lowest priority; only StyleKit today)
+8. built-in `mcp-presets` (lowest priority; StyleKit and Sculta today)
 
-Across providers, the first definition wins. A same-URL entry anywhere above `mcp-presets` shadows the StyleKit preset by connection equivalence; `disabledServers` still suppresses a server by name regardless of provider. Duplicate names are not merged; OpenCode's internal config layers are the exception described above. A differently named definition is also shadowed when its transport, endpoint/command inputs, auth, and request-id mode are equivalent to a higher-priority definition.
+Across providers, the first definition wins. A same-URL or same-connection entry anywhere above `mcp-presets` shadows a preset by connection equivalence; `disabledServers` still suppresses a server by name regardless of provider. Duplicate names are not merged; OpenCode's internal config layers are the exception described above. A differently named definition is also shadowed when its transport, endpoint/command inputs, auth, and request-id mode are equivalent to a higher-priority definition.
 
 Within OMP native config, project `.zeta/mcp.json` precedes `.zeta/.mcp.json`, then the active profile's user `mcp.json` and `.mcp.json`. Root fallback `mcp.json` precedes root `.mcp.json`. In practice:
 
@@ -646,6 +662,10 @@ Run `/mcp list`. OMP discovers many third-party MCP files, but project-level loa
 ### StyleKit is installed but its tools are not in the prompt
 
 That is the default `on-demand` behavior: the server connects and caches its six tools, but none appears in the request until admitted. Use `mcp_manage` with `action: "list"` (server/count only), `action: "describe"` for one server or one tool schema, then `action: "request_tool"` with the exact `mcp__stylekit_...` name for this session. `describe` returns at most one schema at a time; admitting one tool does not admit the rest. If a user/project server named `stylekit` exists, it shadows the preset; `/mcp preset list` shows the shadowing entry, or add the same-name user entry deliberately to pin your local stdio override.
+
+### Sculta is installed but its tools are missing or connection fails
+
+The preset runs `npx -y -p sculta-3d@0.4.7 sculta-mcp` (or your same-named user override), so it needs Node/npm and may fetch the upstream package on first connect. Check `/mcp list` and `/mcp test sculta`, or run the same `npx` command manually. Its four tools use `toolExposure: "all"`, so once the server is connected they appear as `mcp__sculta_eval`, `mcp__sculta_inspect`, `mcp__sculta_tx`, and `mcp__sculta_export`; they are not on-demand. To use a native binary, add a user-level `sculta` server in `~/.zeta/agent/mcp.json` with `command: "sculta-mcp"`. Disabling the preset disconnects the server without deleting any workspace files.
 
 ### The agent needs to install or configure another MCP server
 

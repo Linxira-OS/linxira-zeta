@@ -22,7 +22,16 @@ import {
 	validateServerName,
 } from "./config-writer";
 import type { MCPLoadResult, MCPManager } from "./manager";
-import { getMcpPreset, getMcpPresetSetting, MCP_PRESETS, mcpPresetConfig, type McpPreset } from "./presets";
+import { validateOAuthEndpointUrl } from "./oauth-discovery";
+import {
+	getMcpPreset,
+	getMcpPresetSetting,
+	MCP_PRESETS,
+	mcpPresetConfig,
+	mcpPresetReadOnly,
+	mcpPresetToolExposure,
+	type McpPreset,
+} from "./presets";
 import { cfgMcpEnableProjectConfig } from "./settings";
 import { createMCPToolName } from "./tool-bridge";
 import type { MCPConfigFile, MCPServerConfig, MCPToolExposure } from "./types";
@@ -70,7 +79,7 @@ export interface McpPresetView {
 
 export interface McpPresetDetail extends McpPresetView {
 	config: MCPServerConfig;
-	tools: Array<{ name: string; mintedName: string; title: string; description: string; readOnly: true }>;
+	tools: Array<{ name: string; mintedName: string; title: string; description: string; readOnly: boolean }>;
 	localOverride?: { description: string; config: MCPServerConfig };
 }
 
@@ -326,16 +335,11 @@ function parseCustomOAuth(value: unknown): MCPServerConfig["oauth"] | undefined 
 	const urlField = (key: string): string | undefined => {
 		const raw = textField(key);
 		if (raw === undefined) return undefined;
-		let parsed: URL;
 		try {
-			parsed = new URL(raw);
-		} catch {
-			throw new McpManagementError(`oauth.${key} must be an http or https URL.`);
+			return validateOAuthEndpointUrl(raw, `oauth.${key}`);
+		} catch (error) {
+			throw new McpManagementError(error instanceof Error ? error.message : String(error));
 		}
-		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-			throw new McpManagementError(`oauth.${key} must be an http or https URL.`);
-		}
-		return raw;
 	};
 	const clientId = textField("clientId");
 	const clientSecret = textField("clientSecret");
@@ -502,9 +506,9 @@ async function effectivePresetViews(host: McpManageHost): Promise<McpPresetView[
 			projectBlocked,
 			shadowed,
 			...(shadowedBy ? { shadowedBy } : {}),
-			toolExposure: preset.config.toolExposure ?? "all",
+			toolExposure: mcpPresetToolExposure(preset),
 			toolCount: toolCount > 0 ? toolCount : preset.tools.length,
-			readOnly: true,
+			readOnly: mcpPresetReadOnly(preset),
 			...(preset.config.type === "http" || preset.config.type === "sse" ? { url: preset.config.url } : {}),
 		});
 	}
@@ -625,7 +629,7 @@ export async function describeMcpPreset(host: McpManageHost, target: string): Pr
 			mintedName: presetToolMinted(preset, tool.name),
 			title: tool.title,
 			description: tool.description,
-			readOnly: true as const,
+			readOnly: tool.readOnly,
 		})),
 		...(preset.localOverride ? { localOverride: structuredClone(preset.localOverride) } : {}),
 	};
@@ -682,7 +686,7 @@ export async function describeMcpServer(host: McpManageHost, target: string): Pr
 				serverName: preset.serverName,
 				title: tool.title,
 				description: tool.description,
-				readOnly: true,
+				readOnly: tool.readOnly,
 				exposure: preset.config.toolExposure ?? "all",
 				admitted: false,
 			})),
@@ -709,7 +713,7 @@ export async function describeMcpServer(host: McpManageHost, target: string): Pr
 					serverName: view.name,
 					title: tool.title,
 					description: tool.description,
-					readOnly: true,
+					readOnly: tool.readOnly,
 					exposure: presetDef!.config.toolExposure ?? "all",
 					admitted: false,
 				}));
@@ -760,7 +764,7 @@ export async function describeMcpTool(host: McpManageHost, target: string, toolN
 			serverName: preset.serverName,
 			title: presetTool.title,
 			description: presetTool.description,
-			readOnly: true,
+			readOnly: presetTool.readOnly,
 			exposure: preset.config.toolExposure ?? "all",
 			admitted: host.isToolEnabled?.(minted) ?? false,
 			metadataOnly: true,
@@ -830,7 +834,11 @@ export async function installMcpPreset(host: McpManageHost, target: string): Pro
 		server: preset.serverName,
 		preset: preset.id,
 		changed: true,
-		message: `Installed built-in MCP preset "${preset.id}" (${preset.serverName}); tools are on-demand until individually admitted.`,
+		message: `Installed built-in MCP preset "${preset.id}" (${preset.serverName}); ${
+			mcpPresetToolExposure(preset) === "on-demand"
+				? "tools are on-demand until individually admitted."
+				: "tools are exposed when the server connects."
+		}`,
 		...(status ? { status, connected: status === "connected" } : {}),
 	};
 }

@@ -87,7 +87,7 @@
 
 **Execution**
 
-- `file: "*"`: `runWorkspaceDiagnostics()` detects every supported root-marker language in Rust → TypeScript → Go → Python order and runs up to two checkers concurrently. It runs `cargo check --message-format=short` for `Cargo.toml`, `npx tsc --noEmit` for `tsconfig.json`, `pyright` for `pyproject.toml` / `pyrightconfig.json`, and `go build` for `go.work` / `go.mod`. `go.work` takes precedence over `go.mod`: it reads `go work edit -json` and builds every `Use[].DiskPath/...` pattern (falling back to `./...`); a single module uses `./...`. Polyglot output contains ordered per-language sections. Unknown projects return a supported-marker message without spawning a checker.
+- `file: "*"`: `runWorkspaceDiagnostics()` detects every supported root-marker language in Rust → TypeScript → Go → Python order and runs up to two checkers concurrently. It runs `cargo check --message-format=short` for `Cargo.toml`, the project-local `tsc` (`node_modules/.bin/tsc` or the `typescript` package launcher) or `tsc` on `PATH` with `--noEmit` for `tsconfig.json`, `pyright` for `pyproject.toml` / `pyrightconfig.json`, and `go build` for `go.work` / `go.mod`. A `tsconfig.json` workspace with no resolvable `tsc` skips the TypeScript check with an explicit skipped result instead of invoking `npx` (which would download a compiler). `go.work` takes precedence over `go.mod`: it reads `go work edit -json` and builds every `Use[].DiskPath/...` pattern (falling back to `./...`); a single module uses `./...`. Polyglot output contains ordered per-language sections. Unknown projects return a supported-marker message without spawning a checker.
 - Concrete file or glob: `resolveDiagnosticTargets()` treats non-globs as one target, otherwise expands a `Bun.Glob` up to `MAX_GLOB_DIAGNOSTIC_TARGETS`.
 - Per file, every matching server runs: custom clients call `lint(file)`; real LSP servers optionally wait for project load, capture `diagnosticsVersion`, `refreshFile()`, then `waitForDiagnostics()`. It accepts fresh push diagnostics (exact document versions immediately, otherwise a settled publish) and issues `textDocument/diagnostic` when the server supports pull diagnostics. A failed pull with no usable fresh publish is a server failure, not a clean result.
 - Results are deduplicated by range+message and severity-sorted.
@@ -321,7 +321,7 @@ Uses the same location normalization and output shape as `definition`, but sends
    - Private and externally multiplexed servers communicate over local stdio JSON-RPC; the tool itself does not make remote network requests.
 - Subprocesses / native bindings
    - Private fallback spawns language servers with `ptree.spawn()`; shared mode asks the broker-managed project mux for a server, one per connection. A released server stays warm for up to 5 minutes (`SERVER_LINGER_MS` in `lsp/mux/server.ts`) while the mux runs; the mux is a non-persistent broker daemon, so it stops shortly after the project's last Zeta process exits. Before a released server is reused, the mux closes the departed session's documents and removes the workspace folders it added.
-   - Workspace diagnostics spawns `cargo`, `npx`, `go`, or `pyright`.
+   - Workspace diagnostics spawns `cargo`, the resolved local/PATH `tsc`, `go`, or `pyright`; it never uses `npx`.
    - `BiomeClient` and `SwiftLintClient` spawn CLI tools.
    - Optional external `lspmux` detection spawns `lspmux status`; supported servers may be wrapped through `lspmux client`.
 - Session state (transcript, memory, jobs, checkpoints, registries)

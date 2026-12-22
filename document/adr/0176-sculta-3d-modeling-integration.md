@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-20
 - **Deciders:** Zeta owner (direction; implementation choices delegated to the agent)
+- **Superseded by:** [0189](0189-sculta-mcp-preset.md) for decision 4 (built-in MCP preset) and the no-auto-install-from-preset clause of decision 3
 - **Links:** [ADR-0147](0147-agent-presets-and-groups.md), [ADR-0173](0173-agent-design-bridge-and-designer-toggle.md), [Design bridge](../../docs/design.md), [Agent Hub](../../docs/agent-hub.md), [Zeta features](../../docs/zeta-features.md)
 
 ## Context

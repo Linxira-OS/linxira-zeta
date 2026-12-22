@@ -21,6 +21,10 @@ export interface ModelCacheProviderIdOptions extends AccountScope {
 
 const CREDENTIAL_SCOPED_MODEL_CACHE_PROVIDERS: Readonly<Record<string, true>> = {
 	arkanecloud: true,
+	// Neuralwatt's per-key `/v1/models` roster carries the key's models, prices
+	// and effort ladders, and discovery is authoritative; a shared namespace
+	// would serve one key's catalog to another.
+	neuralwatt: true,
 	"opencode-go": true,
 	"opencode-zen": true,
 	"github-copilot": true,
@@ -201,6 +205,21 @@ export function resolveModelCacheProviderId(providerId: string, options: ModelCa
 			// raw configured value while `charmHyperModelManagerOptions` passes a
 			// `/v1`-suffixed one; both must land on one namespace.
 			return `charm-hyper:models-v1:${Bun.hash(normalizeCharmHyperBaseUrl(options.baseUrl)).toString(36)}`;
+		}
+		case "sarvam": {
+			// Authoritative discovery against a public `/v2/models`: the roster does
+			// not vary by key (and `sarvam` is not credential-scoped, so the registry
+			// resolves this namespace without one), but a configured proxy publishes
+			// its own, so the namespace follows the endpoint alone.
+			const baseUrl = (options.baseUrl ?? getDefaultModelDiscoveryBaseUrl(providerId)!).trim().replace(/\/+$/, "");
+			return `sarvam:models-v1:${Bun.hash(baseUrl).toString(36)}`;
+		}
+		case "neuralwatt": {
+			// The key decides which models, prices and effort ladders are visible,
+			// and a configured proxy publishes its own roster; scope by both.
+			const baseUrl = (options.baseUrl ?? getDefaultModelDiscoveryBaseUrl(providerId)!).trim().replace(/\/+$/, "");
+			const scope = `${options.apiKey ?? ""}\u0000${baseUrl}`;
+			return `neuralwatt:models-v1:${Bun.hash(scope).toString(36)}`;
 		}
 		case "kimi-code":
 		case "kimi-code-global": {

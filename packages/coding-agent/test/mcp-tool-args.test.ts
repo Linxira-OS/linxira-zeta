@@ -101,7 +101,7 @@ describe("MCP tool arguments", () => {
 		]);
 	});
 
-	it("omits optional empty placeholders before tools/call", async () => {
+	it("preserves optional empty strings the schema accepts and omits object placeholders", async () => {
 		const calls: CapturedRequest[] = [];
 		const tool = new MCPTool(createCapturedConnection(calls), createSearchToolDefinition());
 
@@ -118,10 +118,52 @@ describe("MCP tool arguments", () => {
 				method: "tools/call",
 				params: {
 					name: "search",
-					arguments: { symbol: "Foo", language: "", line: 0, exact: false },
+					arguments: { symbol: "Foo", language: "", file: "", line: 0, exact: false },
 				},
 			},
 		]);
+	});
+
+	it("omits an optional empty string only when the property schema rejects it", async () => {
+		const forward = async (
+			properties: Record<string, unknown>,
+			args: Record<string, unknown>,
+		): Promise<Record<string, unknown> | undefined> => {
+			const calls: CapturedRequest[] = [];
+			const tool = new MCPTool(createCapturedConnection(calls), {
+				name: "fields",
+				description: "Forward optional fields",
+				inputSchema: { type: "object", properties, required: ["symbol"] },
+			});
+			await tool.execute("call", { symbol: "Foo", ...args }, undefined, unusedContext, undefined);
+			return (calls[0]?.params as { arguments?: Record<string, unknown> } | undefined)?.arguments;
+		};
+
+		// Unconstrained string accepts "": it is data, not a harness placeholder.
+		expect(await forward({ file: { type: "string" } }, { file: "" })).toEqual({ symbol: "Foo", file: "" });
+		// Schemas that pin or match "" accept it.
+		expect(await forward({ file: { type: "string", enum: ["", "a"] } }, { file: "" })).toEqual({
+			symbol: "Foo",
+			file: "",
+		});
+		expect(await forward({ file: { type: "string", const: "" } }, { file: "" })).toEqual({
+			symbol: "Foo",
+			file: "",
+		});
+		expect(await forward({ file: { type: "string", pattern: "^[a-z]*$" } }, { file: "" })).toEqual({
+			symbol: "Foo",
+			file: "",
+		});
+		// Schemas that reject "" drop it as a placeholder instead of failing the call.
+		expect(await forward({ file: { type: "string", minLength: 1 } }, { file: "" })).toEqual({ symbol: "Foo" });
+		expect(await forward({ file: { type: "string", pattern: "^[a-z]+$" } }, { file: "" })).toEqual({
+			symbol: "Foo",
+		});
+		expect(await forward({ file: { type: "string", enum: ["a", "b"] } }, { file: "" })).toEqual({
+			symbol: "Foo",
+		});
+		expect(await forward({ file: { type: "number" } }, { file: "" })).toEqual({ symbol: "Foo" });
+		expect(await forward({ file: { type: "string", pattern: "[" } }, { file: "" })).toEqual({ symbol: "Foo" });
 	});
 
 	it("strips the harness intent field before tools/call", async () => {
@@ -144,7 +186,7 @@ describe("MCP tool arguments", () => {
 		expect(calls).toEqual([
 			{
 				method: "tools/call",
-				params: { name: "search", arguments: { symbol: "Foo", language: "TypeScript" } },
+				params: { name: "search", arguments: { symbol: "Foo", language: "TypeScript", file: "" } },
 			},
 		]);
 	});

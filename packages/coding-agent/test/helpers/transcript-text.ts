@@ -9,7 +9,6 @@ import { stripEscapes } from "@linxiraos/pi-tui/text/ansi";
 import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
 import type { Shell, TranscriptBlock } from "../../src/ui/shell";
 import "../../src/ui/styles/messages";
-import "../../src/ui/styles/panels/usage-row";
 import "../../src/ui/styles/tools";
 import "../../src/ui/styles/transcript/exec-run";
 import "../../src/ui/styles/transcript/read-group";

@@ -55,7 +55,6 @@ import "./panels/spotlight-sheet";
 import "./panels/stats-notice";
 import "./panels/trajectory-viewer";
 import "./panels/usage-dashboard";
-import "./panels/usage-row";
 import "./pickers/agent-hub";
 import "./pickers/agents-hub";
 import "./pickers/common";

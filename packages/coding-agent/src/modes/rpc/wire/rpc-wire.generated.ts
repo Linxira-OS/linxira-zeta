@@ -43,6 +43,9 @@ export interface AudioInputContent {
 	data: string;
 	mimeType: string;
 	filename?: string;
+	format?: Record<string, unknown>;
+	durationSec?: number;
+	sourcePath?: string;
 	url?: string;
 	providerFile?: Record<string, unknown>;
 }

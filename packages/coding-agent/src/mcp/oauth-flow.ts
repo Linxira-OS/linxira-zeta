@@ -12,7 +12,7 @@ import type { FetchImpl } from "@linxiraos/pi-ai/types";
 import { getActiveProfile } from "@linxiraos/pi-utils/dirs";
 import { wrapFetchForExtraCa } from "@linxiraos/pi-utils";
 import type { OAuthCredential } from "../session/auth-storage";
-import { buildWellKnownUrls } from "./oauth-discovery";
+import { buildWellKnownUrls, validateOAuthEndpointUrl } from "./oauth-discovery";
 
 /** Credential-id prefix for OMP-managed MCP OAuth credentials keyed by profile and server URL. */
 const MCP_OAUTH_URL_CREDENTIAL_PREFIX = "mcp_oauth:";
@@ -462,6 +462,13 @@ export class MCPOAuthFlow extends OAuthCallbackFlow {
 	}
 
 	async generateAuthUrl(state: string, redirectUri: string): Promise<{ url: string; instructions?: string }> {
+		// Refuse a non-http(s) endpoint before DCR probes or the browser opener see
+		// it: server-supplied metadata must never pick the opener's scheme.
+		const authUrl = new URL(
+			validateOAuthEndpointUrl(this.config.authorizationUrl, "MCP OAuth authorization endpoint"),
+		);
+		validateOAuthEndpointUrl(this.config.tokenUrl, "MCP OAuth token endpoint");
+
 		if (!this.#resolvedClientId) {
 			await this.#tryRegisterClient(redirectUri);
 			// `unapproved_client` explicitly establishes that registration cannot
@@ -473,7 +480,6 @@ export class MCPOAuthFlow extends OAuthCallbackFlow {
 			}
 		}
 
-		const authUrl = new URL(this.config.authorizationUrl);
 		const params = authUrl.searchParams;
 
 		if (!params.get("response_type")) {
@@ -543,6 +549,9 @@ export class MCPOAuthFlow extends OAuthCallbackFlow {
 	}
 
 	async exchangeToken(code: string, _state: string, redirectUri: string): Promise<OAuthCredentials> {
+		// Credentials must only ever go to an http/https endpoint; a stored or
+		// discovered config must not be able to select another scheme.
+		const tokenUrl = validateOAuthEndpointUrl(this.config.tokenUrl, "MCP OAuth token endpoint");
 		const params = new URLSearchParams({
 			grant_type: "authorization_code",
 			code,
@@ -559,7 +568,7 @@ export class MCPOAuthFlow extends OAuthCallbackFlow {
 		this.#codeVerifier = undefined;
 
 		// Add client secret if provided
-		if (this.#resource && !isSlackOAuthEndpoint(this.config.tokenUrl, "token")) {
+		if (this.#resource && !isSlackOAuthEndpoint(tokenUrl, "token")) {
 			params.set("resource", this.#resource);
 		}
 		const clientSecret = this.config.clientSecret ?? this.#registeredClientSecret;
@@ -567,7 +576,7 @@ export class MCPOAuthFlow extends OAuthCallbackFlow {
 			params.set("client_secret", clientSecret);
 		}
 
-		const response = await this.#fetch(this.config.tokenUrl, {
+		const response = await this.#fetch(tokenUrl, {
 			method: "POST",
 			headers: {
 				"Content-Type": "application/x-www-form-urlencoded",
@@ -869,18 +878,22 @@ export async function refreshMCPOAuthToken(
 	const optsFromTrailing = typeof resourceOrOpts === "object" ? resourceOrOpts : opts;
 	const fetchImpl: FetchImpl = optsFromTrailing?.fetch ?? wrapFetchForExtraCa(fetch);
 	const resource = typeof resourceOrOpts === "string" ? resourceOrOpts : undefined;
+	// Only ever POST credentials to an http/https endpoint: a stored credential
+	// (including one written by hand or by another client) must not be able to
+	// point refresh at file:/javascript:/data:.
+	const endpointUrl = validateOAuthEndpointUrl(tokenUrl, "MCP OAuth token endpoint");
 	// Filter against the authorization-server origin when known (RFC 8414
 	// permits authorize/token endpoints on separate origins). Fall back to
 	// `tokenUrl` for legacy credentials minted before the issuer was persisted
 	// — same-origin servers (the common case) still match correctly.
-	const filterAnchor = optsFromTrailing?.authorizationUrl ?? tokenUrl;
+	const filterAnchor = optsFromTrailing?.authorizationUrl ?? endpointUrl;
 	const params = new URLSearchParams({
 		grant_type: "refresh_token",
 		refresh_token: refreshToken,
 	});
 	const normalizedClientId = clientId?.trim();
 	if (normalizedClientId) params.set("client_id", normalizedClientId);
-	const slackTokenEndpoint = isSlackOAuthEndpoint(tokenUrl, "token");
+	const slackTokenEndpoint = isSlackOAuthEndpoint(endpointUrl, "token");
 	// Drop redundant indicators so refresh stays consistent with the initial
 	// grant; see {@link filterResourceIndicator} for context.
 	const resolvedResource = filterResourceIndicator(resolveResourceUri(resource), filterAnchor, {
@@ -891,7 +904,7 @@ export async function refreshMCPOAuthToken(
 	const scope = optsFromTrailing?.scope?.trim();
 	if (scope && !slackTokenEndpoint) params.set("scope", scope);
 
-	const response = await fetchImpl(tokenUrl, {
+	const response = await fetchImpl(endpointUrl, {
 		method: "POST",
 		headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
 		body: params.toString(),

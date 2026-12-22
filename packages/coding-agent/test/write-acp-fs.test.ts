@@ -100,6 +100,8 @@ describe("write tool ACP fs routing", () => {
 		const text = resultText(result);
 
 		expect(await Bun.file(filePath).text()).toBe(persisted);
+		expect(text).toContain("formatted on write");
+		expect(result.details?.formatted).toBe(true);
 		expect(text).toContain(`[formatted.ts#${hashlineFileHash(persisted)}]`);
 		expect(text).not.toContain(`[formatted.ts#${hashlineFileHash(requested)}]`);
 	});

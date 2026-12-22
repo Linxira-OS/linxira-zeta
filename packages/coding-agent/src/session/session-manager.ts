@@ -141,6 +141,7 @@ import {
 	hasPositiveMovedProjectEvidence,
 	readTerminalBreadcrumbEntry,
 	resolveManagedSessionRoot,
+	sameCwdDirectory,
 	worktreeSessionDirs,
 	writeTerminalBreadcrumb,
 } from "./session-paths";
@@ -3151,12 +3152,17 @@ export class SessionManager {
 		// cannot enter. Keep the current cwd so the session stays where the
 		// user already is.
 		const headerCwd = header.cwd ? path.resolve(header.cwd) : undefined;
-		if (headerCwd && headerCwd !== path.resolve(this.#cwd) && (await directoryIsEnterable(headerCwd))) {
+		// Same directory under a different spelling (symlinked `/tmp` vs
+		// `/private/tmp`): keep the runtime cwd instead of adopting the header's
+		// spelling, so `getCwd()` stays comparable with the cwd a later ACP
+		// `session/load` / `session/resume` passes.
+		const headerMatchesRuntime = headerCwd !== undefined && sameCwdDirectory(headerCwd, this.#cwd);
+		if (headerCwd && !headerMatchesRuntime && (await directoryIsEnterable(headerCwd))) {
 			this.#cwd = headerCwd;
 			this.#sessionDir = path.dirname(resolvedSessionFile);
 			this.#fallbackRuntimeOnly = false;
 			this.#rememberBreadcrumb(this.#cwd, resolvedSessionFile);
-		} else if (headerCwd && headerCwd !== path.resolve(this.#cwd)) {
+		} else if (headerCwd && !headerMatchesRuntime) {
 			// Header cwd not enterable: keep runtime cwd but mark fallback
 			// so workspace changes stay runtime-only until the transcript
 			// is relocated.
@@ -3291,9 +3297,9 @@ export class SessionManager {
 			? path.join(nextSessionDir, path.basename(this.#sessionFile))
 			: undefined;
 		if (
-			resolvedCwd === path.resolve(this.#cwd) &&
+			sameCwdDirectory(resolvedCwd, this.#cwd) &&
 			!this.#fallbackRuntimeOnly &&
-			(!resolvedTargetDir || resolvedTargetDir === path.resolve(this.#sessionDir)) &&
+			(!resolvedTargetDir || sameCwdDirectory(resolvedTargetDir, this.#sessionDir)) &&
 			(!expectedSessionFile || path.resolve(this.#sessionFile!) === path.resolve(expectedSessionFile))
 		) {
 			return;
@@ -3840,7 +3846,7 @@ export class SessionManager {
 
 	setCwdWithoutRelocation(newCwd: string): void {
 		const resolvedCwd = path.resolve(newCwd);
-		if (resolvedCwd === path.resolve(this.#cwd)) {
+		if (sameCwdDirectory(resolvedCwd, this.#cwd)) {
 			this.#fallbackRuntimeOnly = true;
 			return;
 		}

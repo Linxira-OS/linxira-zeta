@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import type { FetchImpl } from "@linxiraos/pi-ai/types";
+import { UnsafeOAuthEndpointError } from "@linxiraos/zeta/mcp/oauth-discovery";
 import { MCPOAuthFlow, refreshMCPOAuthToken } from "@linxiraos/zeta/mcp/oauth-flow";
 
 afterEach(() => {
@@ -61,6 +62,61 @@ async function completeLocalOAuthCallback(url: string): Promise<void> {
 }
 
 describe("mcp oauth flow", () => {
+	it.each(["file:///tmp/authorize", "javascript:alert(document.cookie)"])(
+		"refuses to build an authorization URL with a %s endpoint",
+		async authorizationUrl => {
+			let fetchCalls = 0;
+			const onAuth = vi.fn();
+			const flow = new MCPOAuthFlow(
+				{
+					authorizationUrl,
+					tokenUrl: "https://provider.example/token",
+					clientId: "client-id",
+					fetch: async () => {
+						fetchCalls++;
+						return new Response("not found", { status: 404 });
+					},
+				},
+				{ onAuth },
+			);
+
+			await expect(flow.generateAuthUrl("state", "http://127.0.0.1:53172/callback")).rejects.toBeInstanceOf(
+				UnsafeOAuthEndpointError,
+			);
+			expect(fetchCalls).toBe(0);
+			expect(onAuth).not.toHaveBeenCalled();
+		},
+	);
+
+	it("refuses a non-http token endpoint before the browser step", async () => {
+		let fetchCalls = 0;
+		const onAuth = vi.fn();
+		const flow = new MCPOAuthFlow(
+			{
+				authorizationUrl: "https://provider.example/authorize",
+				tokenUrl: "file:///tmp/token",
+				clientId: "client-id",
+				fetch: async () => {
+					fetchCalls++;
+					return new Response("not found", { status: 404 });
+				},
+			},
+			{ onAuth },
+		);
+
+		await expect(flow.generateAuthUrl("state", "http://127.0.0.1:53172/callback")).rejects.toThrow(
+			/token endpoint must use http or https/,
+		);
+		expect(fetchCalls).toBe(0);
+		expect(onAuth).not.toHaveBeenCalled();
+	});
+
+	it("refuses to refresh against a non-http token endpoint", async () => {
+		await expect(refreshMCPOAuthToken("file:///tmp/token", "refresh-token")).rejects.toBeInstanceOf(
+			UnsafeOAuthEndpointError,
+		);
+	});
+
 	it("uses Codex client name for dynamic client registration", async () => {
 		let registrationPayload: Record<string, unknown> | null = null;
 

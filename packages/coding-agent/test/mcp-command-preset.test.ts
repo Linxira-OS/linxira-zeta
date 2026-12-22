@@ -6,7 +6,7 @@ import { clearCache as clearFsCache } from "@linxiraos/zeta/capability/fs";
 import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
 import { initializeWithSettings, reset as resetDiscoveryCache } from "@linxiraos/zeta/discovery";
 import { readMCPConfigFile } from "@linxiraos/zeta/mcp/config-writer";
-import { cfgMcpPresetStylekit } from "@linxiraos/zeta/mcp/settings";
+import { cfgMcpPresetSculta, cfgMcpPresetStylekit } from "@linxiraos/zeta/mcp/settings";
 import { MCPCommandController } from "@linxiraos/zeta/modes/controllers/mcp-command-controller";
 import type { SourceMeta } from "@linxiraos/zeta/capability/types";
 import type { MCPServerConfig } from "@linxiraos/zeta/mcp/types";
@@ -163,6 +163,26 @@ describe("/mcp preset and guarded preset toggles", () => {
 		expect(await exists(getMCPConfigPath("user", projectDir))).toBe(false);
 	});
 
+	test("shows and toggles the Sculta stdio preset through the setting without platform reconnect-all", async () => {
+		const { controller, ctx, manager, reconcileProviderServers } = createController();
+		await controller.handle("/mcp preset show sculta");
+		expect(ctx.showCommandReport).toHaveBeenCalledWith(expect.objectContaining({ title: "MCP Preset: sculta" }));
+		expect(ctx.showError).not.toHaveBeenCalled();
+
+		await controller.handle("/mcp preset install sculta");
+		expect(cfgMcpPresetSculta.get(settings)).toBe(true);
+		expect(reconcileProviderServers).toHaveBeenCalledWith("mcp-presets");
+		expect(manager.disconnectAll).not.toHaveBeenCalled();
+		expect(manager.discoverAndConnect).not.toHaveBeenCalled();
+		expect(manager.connectServers).not.toHaveBeenCalled();
+		expect(await exists(getMCPConfigPath("user", projectDir))).toBe(false);
+		expect(await exists(path.join(projectDir, ".zeta", "mcp.json"))).toBe(false);
+
+		await controller.handle("/mcp preset uninstall sculta");
+		expect(cfgMcpPresetSculta.get(settings)).toBe(false);
+		expect(await exists(getMCPConfigPath("user", projectDir))).toBe(false);
+	});
+
 	test("routes /mcp enable/disable/remove of the virtual preset to its setting and guards reauth", async () => {
 		const { controller, ctx, manager, reconcileProviderServers } = createController({
 			sourceProvider: "mcp-presets",
@@ -251,6 +271,7 @@ describe("/mcp preset and guarded preset toggles", () => {
 
 		expect(await run("preset list")).toEqual({ consumed: true });
 		expect(outputs.at(-1)).toContain("stylekit");
+		expect(outputs.at(-1)).toContain("sculta");
 
 		outputs.length = 0;
 		expect(await run("preset show stylekit")).toEqual({ consumed: true });
@@ -260,11 +281,37 @@ describe("/mcp preset and guarded preset toggles", () => {
 		expect(outputs.at(-1)).not.toContain("inputSchema");
 
 		outputs.length = 0;
+		expect(await run("preset show sculta")).toEqual({ consumed: true });
+		const shownSculta = JSON.parse(outputs.at(-1) ?? "{}");
+		expect(shownSculta).toMatchObject({
+			id: "sculta",
+			serverName: "sculta",
+			toolExposure: "all",
+			readOnly: false,
+		});
+		expect(shownSculta.config).toMatchObject({
+			type: "stdio",
+			command: "npx",
+			args: ["-y", "-p", "sculta-3d@0.4.7", "sculta-mcp"],
+		});
+		expect(shownSculta.tools).toHaveLength(4);
+		expect(outputs.at(-1)).not.toContain("inputSchema");
+
+		outputs.length = 0;
 		expect(await run("preset install stylekit")).toEqual({ consumed: true });
 		expect(cfgMcpPresetStylekit.get(settings)).toBe(true);
 		expect(outputs.at(-1)).toContain("Saved for Zeta-hosted sessions");
 		expect(reconcileProviderServers).not.toHaveBeenCalled();
 		expect(await exists(getMCPConfigPath("user", projectDir))).toBe(false);
+
+		outputs.length = 0;
+		expect(await run("preset install sculta")).toEqual({ consumed: true });
+		expect(cfgMcpPresetSculta.get(settings)).toBe(true);
+		expect(outputs.at(-1)).toContain("Saved for Zeta-hosted sessions");
+		expect(reconcileProviderServers).not.toHaveBeenCalled();
+		expect(await exists(getMCPConfigPath("user", projectDir))).toBe(false);
+		expect(await run("remove sculta")).toEqual({ consumed: true });
+		expect(cfgMcpPresetSculta.get(settings)).toBe(false);
 
 		expect(await run("disable stylekit")).toEqual({ consumed: true });
 		expect(cfgMcpPresetStylekit.get(settings)).toBe(false);

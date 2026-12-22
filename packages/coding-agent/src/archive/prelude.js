@@ -39,5 +39,6 @@
 		stats: options => call("stats", "stats", options),
 		messages: (id, options) => call("messages", "messages", options, { id }),
 		transcript: (id, options) => call("transcript", "transcript", options, { id }),
+		replay: (id, options) => call("replay", "replay", options, { id }),
 	});
 }

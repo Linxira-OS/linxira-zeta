@@ -692,21 +692,17 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		label: "子智能体实时预览",
 		description: "在每个固定的子智能体行下方显示其当前（或最近一次）工具调用",
 	},
-	"display.hideToolActivity": {
-		label: "隐藏工具活动",
-		description: "从记录中隐藏模型发起的工具调用和结果",
-	},
 	"display.pinnedAgents": {
 		label: "固定智能体",
 		description: "编辑器上方的固定活跃智能体跳转列表（off 隐藏；collapsed 显示数行并可展开；full 列出全部）",
 	},
 	"display.showTokenUsage": {
 		label: "显示 token 用量",
-		description: "在助手消息上显示每轮 token 用量",
+		description: "在助手消息的轮次页脚显示 token 用量、费用和步数",
 	},
 	"display.showTurnTime": {
 		label: "显示轮次耗时",
-		description: "在助手消息的用量行上显示从提示到产出结束的总耗时（含工具调用）",
+		description: "在轮次页脚显示从提示到产出结束的总耗时（含工具调用）",
 	},
 	"display.cacheMissMarker": {
 		label: "缓存未命中标记",
@@ -1838,6 +1834,11 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		label: "StyleKit MCP",
 		description:
 			"启用内置 StyleKit 托管 MCP 服务器（https://www.stylekit.top/mcp）。它的六个只读工具按需提供：逐个准入前不会加入请求；同名用户/项目服务器或相同 URL 条目优先",
+	},
+	"mcp.presets.sculta": {
+		label: "Sculta 3D MCP",
+		description:
+			"启用内置 Sculta 三维建模 MCP 服务器（运行上游 npx sculta-3d@0.4.7 sculta-mcp；GPL-3.0-or-later，运行时获取，不随 Zeta 分发）。启用后直接提供 eval、inspect、tx、export 四个工具；同名用户/项目服务器优先",
 	},
 	"mcp.precedence": {
 		label: "MCP 工具优先级",

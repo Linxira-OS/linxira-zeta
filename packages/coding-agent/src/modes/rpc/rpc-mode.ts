@@ -1024,11 +1024,16 @@ async function resolveRequestedRpcModel(
 	return model;
 }
 
-function normalizeHostToolDefinitions(tools: RpcHostToolDefinition[]): RpcHostToolDefinition[] {
+export function normalizeHostToolDefinitions(tools: RpcHostToolDefinition[]): RpcHostToolDefinition[] {
 	return tools.map((tool, index) => {
 		const name = typeof tool.name === "string" ? tool.name.trim() : "";
 		if (!name) {
 			throw new Error(`Host tool at index ${index} must provide a non-empty name`);
+		}
+		if (name.startsWith("mcp__")) {
+			throw new Error(
+				`Host tool "${name}" uses the reserved "mcp__" prefix; set_host_tools cannot register tools whose names begin with "mcp__"`,
+			);
 		}
 		const description = typeof tool.description === "string" ? tool.description.trim() : "";
 		if (!description) {
