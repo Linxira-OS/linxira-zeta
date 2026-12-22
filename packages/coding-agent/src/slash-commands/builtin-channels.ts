@@ -29,7 +29,7 @@ import type { ParsedSlashCommand, SlashCommandSpec } from "./types";
 const SUBCOMMANDS = [
 	{ name: "status", description: () => M.cmdChannelsStatus },
 	{ name: "instances", description: () => M.cmdChannelsInstances },
-	{ name: "login", description: "Slack OAuth browser login for an instance: login <instance-id>" },
+	{ name: "login", description: () => M.cmdChannelsLogin },
 	{ name: "enable-instance", description: () => M.cmdChannelsEnableInstance },
 	{ name: "disable-instance", description: () => M.cmdChannelsDisableInstance },
 ] as const;

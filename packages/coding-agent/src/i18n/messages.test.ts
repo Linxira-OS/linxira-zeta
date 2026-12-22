@@ -50,6 +50,8 @@ const intentionallyIdentical: Partial<Record<keyof typeof en, true>> = {
 	ssModeTeam: true,
 	oauthOriginEnv: true,
 	grErrHttpStatusFmt: true,
+	// CLI flag syntax is language-neutral; the envelope is copied verbatim.
+	activeTeamHubConfigurePlaceholder: true,
 };
 
 describe("catalogue completeness", () => {

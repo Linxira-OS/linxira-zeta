@@ -65,7 +65,7 @@ describe("libkitty end-to-end", () => {
 	});
 
 	it("paints the submitted user message before any model reply", async () => {
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		const pending = mode.getUserInput();
 		await term.settle();
 
@@ -86,7 +86,7 @@ describe("libkitty end-to-end", () => {
 
 	it("keeps the whole buffer clean across non-overflowing width resizes", async () => {
 		term.resize(140, 40);
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 		term.type("MARKER_DRAFT");
@@ -110,7 +110,7 @@ describe("libkitty end-to-end", () => {
 	});
 
 	it("keeps the screen exact through an overflowing shrink", async () => {
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 		term.type("MARKER_DRAFT");
@@ -133,7 +133,7 @@ describe("libkitty end-to-end", () => {
 	});
 
 	it("keeps one editor through a drag storm, shrink, and grow", async () => {
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 		term.type("MARKER_DRAFT");
@@ -221,7 +221,7 @@ describe("libkitty end-to-end", () => {
 		mode.stop();
 		term.dispose();
 		start(120, 10);
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 
@@ -296,7 +296,7 @@ describe("libkitty end-to-end", () => {
 		mode.stop();
 		term.dispose();
 		start(120, 10);
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 

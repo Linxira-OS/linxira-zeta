@@ -60,7 +60,7 @@ describe("text-mode command reports on a real terminal core", () => {
 	});
 
 	async function mountTranscript(rows: number): Promise<string> {
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 		for (let i = 0; i < rows; i++) mode.present(() => jsx("text", { text: `TRANSCRIPT ${i}` }));

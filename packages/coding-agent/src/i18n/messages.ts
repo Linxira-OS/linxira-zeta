@@ -1962,6 +1962,7 @@ export interface Messages {
 	cmdChannels: string;
 	cmdChannelsStatus: string;
 	cmdChannelsInstances: string;
+	cmdChannelsLogin: string;
 	cmdChannelsEnableInstance: string;
 	cmdChannelsDisableInstance: string;
 	cmdAmbient: string;

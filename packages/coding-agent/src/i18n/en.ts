@@ -1944,6 +1944,7 @@ export const en = {
 	cmdChannels: "Inspect, pair, and toggle IM channels (operator entry)",
 	cmdChannelsStatus: "Show channel runtime, credentials, and routing",
 	cmdChannelsInstances: "instances / targets / bindings",
+	cmdChannelsLogin: "Slack OAuth browser login for an instance: login <instance-id>",
 	cmdChannelsEnableInstance: "enable-instance <instance-id>",
 	cmdChannelsDisableInstance: "disable-instance <instance-id>",
 	cmdAmbient: "Optional ASCII fish tank for TSP terminals",

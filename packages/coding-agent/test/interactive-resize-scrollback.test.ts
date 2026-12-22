@@ -66,7 +66,7 @@ describe("tui.resizeScrollback", () => {
 	}
 
 	it("applies a change made while the session runs to the next resize", async () => {
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 		const driver = mode.shell.host!.driver;

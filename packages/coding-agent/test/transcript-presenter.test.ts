@@ -193,7 +193,7 @@ describe("extension transcript presenters", () => {
 	}
 
 	async function start(): Promise<void> {
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 	}

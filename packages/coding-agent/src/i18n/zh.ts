@@ -1923,6 +1923,7 @@ export const zh = {
 	cmdChannels: "查看、配对与启停 IM 渠道（运维入口）",
 	cmdChannelsStatus: "显示渠道运行状态、凭据与路由",
 	cmdChannelsInstances: "实例 / 目标 / 绑定关系",
+	cmdChannelsLogin: "为实例执行 Slack OAuth 浏览器登录：login <instance-id>",
 	cmdChannelsEnableInstance: "启用实例 <instance-id>",
 	cmdChannelsDisableInstance: "停用实例 <instance-id>",
 	cmdAmbient: "可选的 TSP 终端 ASCII 鱼缸",
