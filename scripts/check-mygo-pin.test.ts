@@ -82,7 +82,7 @@ describe("MyGo local pin and record checks", () => {
 		const repository = await checkMygoPin({ root: REPO_ROOT });
 		expect(repository.problems).toEqual([]);
 		expect(repository.ok).toBe(true);
-		expect(repository.pin).toBe("v1.0.0-beta.13");
+		expect(repository.pin).toBe("v1.0.0-beta.14");
 	});
 
 	test("fails on missing sums, README drift, or a missing pin", async () => {

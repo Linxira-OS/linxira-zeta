@@ -250,7 +250,7 @@ describe("release asset surfaces", () => {
 		expect(trigger).toContain("terminal/make/zeta-terminal${suffix}");
 		expect(trigger).not.toContain("electron-builder --");
 		expect(terminal.jobs?.["notify-packages"]?.uses).toContain(
-			"Linxira-OS/packages/.github/workflows/notify-sync.yml@main",
+			"Linxira/packages/.github/workflows/notify-sync.yml@main",
 		);
 		const installer = fs.readFileSync(path.join(ROOT, "terminal/build/installer-mygo.nsi"), "utf8");
 		expect(installer).toContain('OutFile "linxira-zeta-terminal-win-x64-${APP_VERSION}.exe"');

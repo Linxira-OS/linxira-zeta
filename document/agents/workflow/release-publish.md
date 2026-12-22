@@ -48,7 +48,7 @@
 
 - 公开安装面已经是 **npmjs 的 `@linxiraos/*`**，发布走 OIDC trusted publishing；
   仓库里没有 `.npmrc`、`publishConfig.registry` 或 `npm.pkg.github.com` 引用。
-- `Linxira-OS/packages` 是 Arch Linux 的 PKGBUILD 构建仓，`Linxira-OS/linxira-packages`
+- `Linxira/packages` 是 Arch Linux 的 PKGBUILD 构建仓，`Linxira-OS/linxira-packages`
   是签名的 `[linxira]` pacman 仓库（GitHub Pages）；两者都不是 JavaScript registry，
   不能替代 npm。
 - 同组织的 LKB 只发布 GitHub Release 资产与 GHCR 镜像

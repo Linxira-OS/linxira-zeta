@@ -258,5 +258,5 @@ jobs:
       # linxira-zeta meta update and the signed [linxira-zeta] repository.
       needs: [create_release]
       if: ${{ needs.create_release.result == 'success' }}
-      uses: Linxira-OS/packages/.github/workflows/notify-sync.yml@main
+      uses: Linxira/packages/.github/workflows/notify-sync.yml@main
       secrets: inherit

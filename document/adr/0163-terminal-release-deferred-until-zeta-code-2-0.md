@@ -15,7 +15,7 @@ Zeta Terminal currently has an independent component release line:
 - `scripts/package-terminal-mygo.ts`, the NSIS installer and the release-line
   metadata in `scripts/release-lines.ts` implement that line;
 - `terminal-release.yml` is separate from the Zetacode `v*` release and
-  notifies `Linxira-OS/packages` after a Terminal GitHub Release is created.
+  notifies `Linxira/packages` after a Terminal GitHub Release is created.
 
 ADR-0124 made the MyGo host the default and Terminal v1.5.27 is the latest
 published Terminal release. ADR-0160 makes the native MyGo UI the December

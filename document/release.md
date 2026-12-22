@@ -797,7 +797,7 @@ bundled `zeta` CLI) only** — the vendored editor npm distribution
 (it has since retired outright: TTT payload removed 2026-10-16, package name
 reserved).
 The downstream driver is
-`Linxira-OS/packages` → `packages/zetabin` — a **release-asset PKGBUILD**
+`Linxira/packages` → `packages/zetabin` — a **release-asset PKGBUILD**
 (`source=` points at the GitHub release asset, no `_commit` pin), wired into
 their daily `sync-upstream.py` scanner via an `asset` track mode. Every
 official release therefore auto-propagates to `[linxira]`/linxira-update
