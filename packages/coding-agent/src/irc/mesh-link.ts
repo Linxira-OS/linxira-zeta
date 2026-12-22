@@ -27,6 +27,7 @@ import {
 	formatPeerAddress,
 	lineReader,
 	meshPeerMatchesProject,
+	meshRoots,
 	type MeshDown,
 	type MeshPeer,
 	type MeshRoot,
@@ -472,10 +473,13 @@ export class AgentMesh {
 		const target = findMeshTarget(peer, to.id);
 		if (!target) {
 			const missing = to.id ?? MAIN_AGENT_ID;
+			const ids = meshRoots(peer)
+				.flatMap(root => [root.id, ...root.agents.map(agent => agent.id)])
+				.join(", ");
 			return Promise.resolve({
 				to: address,
 				outcome: "failed",
-				error: `No agent "${missing}" on zetacode instance ${to.pid}. List its agents with agent://${to.pid}.`,
+				error: `No agent "${missing}" on zetacode instance ${to.pid}. It advertises: ${ids || "no roots"}. List agents with agent://${to.pid}.`,
 			});
 		}
 		const targetId = target.subagent?.id ?? target.root.id;

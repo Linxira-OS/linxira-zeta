@@ -32,9 +32,14 @@ import { executeSend, isIrcEnabled } from "../irc/messaging";
 import { agentMesh } from "../irc/mesh";
 import {
 	compareMeshPeers,
+	findMeshTarget,
 	formatPeerAddress,
+	meshRootAddress,
+	meshRoots,
+	primaryMeshRoot,
 	type MeshPeer,
-	type MeshSubagent,
+	type MeshRoot,
+	type MeshTarget,
 	type PeerAddress,
 } from "../irc/mesh-protocol";
 import type { AgentKindModelChange, AgentModelChange, AgentSessionHandle } from "../session/agent-session-handle";
@@ -109,57 +114,77 @@ function cleanPeerTitle(title: string | undefined): string | undefined {
 	return cleaned || undefined;
 }
 
-function formatPeerLine(peer: MeshPeer, currentProject: string | undefined, allProjects: boolean): string {
-	const title = cleanPeerTitle(peer.title);
-	const parts = [`- agent://${peer.pid}`];
+/** The `<pid>` / `<pid>/<root-id>` text a listing gives one root (the primary root keeps the bare pid). */
+function rootAddressId(pid: number, root: MeshRoot, primary: boolean): string {
+	return primary ? String(pid) : `${pid}/${root.id}`;
+}
+
+/**
+ * Whether `root` is the peer's primary root. Compared by id: a legacy peer's
+ * roots are synthesized per call, so object identity does not survive.
+ */
+function isPrimaryMeshRoot(peer: MeshPeer, root: MeshRoot): boolean {
+	return primaryMeshRoot(peer).id === root.id;
+}
+
+function formatRootLine(
+	pid: number,
+	root: MeshRoot,
+	primary: boolean,
+	currentProject: string | undefined,
+	allProjects: boolean,
+): string {
+	const parts = [`- ${primary ? `agent://${pid}` : meshRootAddress(pid, root)}`];
+	const title = cleanPeerTitle(root.title);
 	if (title) parts.push(`— ${title}`);
-	const details: string[] = [peer.status];
-	if (allProjects || !currentProject || peer.project !== currentProject) {
-		details.push(`project ${peer.project}`);
+	const details: string[] = [root.status];
+	if (allProjects || !currentProject || root.project !== currentProject) {
+		details.push(`project ${root.project}`);
 	} else {
-		details.push(`folder ${peerFolder(peer.project)}`);
+		details.push(`folder ${peerFolder(root.project)}`);
 	}
-	if (peer.sessionId) details.push(`session ${peer.sessionId}`);
-	if (peer.lastActivityAt) {
-		details.push(`active ${formatDuration(Math.max(0, Date.now() - peer.lastActivityAt))} ago`);
+	if (root.sessionId) details.push(`session ${root.sessionId}`);
+	if (root.lastActivityAt) {
+		details.push(`active ${formatDuration(Math.max(0, Date.now() - root.lastActivityAt))} ago`);
 	}
-	if (peer.agents.length > 0) {
-		details.push(`${peer.agents.length} subagent${peer.agents.length === 1 ? "" : "s"}`);
+	if (root.agents.length > 0) {
+		const ids = root.agents.map(sub => sub.id).join(", ");
+		details.push(`${root.agents.length} subagent${root.agents.length === 1 ? "" : "s"}: ${ids}`);
 	}
 	return `${parts.join(" ")} · ${details.join(" · ")}`;
 }
 
-function formatPeerMetadata(peer: MeshPeer, address: PeerAddress, agent?: MeshSubagent): string {
-	const title = cleanPeerTitle(peer.title);
-	const target = title
-		? address.id
-			? `${title}/${address.id}`
-			: title
-		: address.id
-			? `pid ${peer.pid}/${address.id}`
-			: `pid ${peer.pid}`;
+function formatPeerMetadata(peer: MeshPeer, resolved: MeshTarget): string {
+	const root = resolved.root;
+	const agent = resolved.subagent;
+	const title = cleanPeerTitle(root.title);
+	const primary = isPrimaryMeshRoot(peer, root);
+	const addressId = rootAddressId(peer.pid, root, primary);
+	const heading = title ? (agent ? `${title}/${agent.id}` : title) : agent ? `${addressId}/${agent.id}` : addressId;
 	const lines = [
-		`# ${target}`,
+		`# ${heading}`,
 		"",
-		`- Peer: pid ${peer.pid}${title ? ` ("${title}")` : ""}`,
-		`- Project: ${peer.project} (${peerFolder(peer.project)})`,
-		`- Session: ${peer.sessionId ?? "unknown"}`,
-		`- Status: ${agent?.status ?? peer.status}`,
+		`- Peer: pid ${addressId}${title ? ` ("${title}")` : ""}`,
+		`- Project: ${root.project} (${peerFolder(root.project)})`,
+		`- Session: ${root.sessionId ?? "unknown"}`,
+		`- Status: ${agent?.status ?? root.status}`,
 	];
-	if (peer.lastActivityAt) {
-		lines.push(`- Last active: ${formatDuration(Math.max(0, Date.now() - peer.lastActivityAt))} ago`);
+	if (root.lastActivityAt) {
+		lines.push(`- Last active: ${formatDuration(Math.max(0, Date.now() - root.lastActivityAt))} ago`);
 	}
-	if (address.id) {
-		lines.push(`- Subagent: ${address.id}${agent ? ` · ${agent.status}` : " · not listed in peer roster"}`);
-	} else if (peer.agents.length > 0) {
-		lines.push(`- Subagents: ${peer.agents.map(sub => `${sub.id} (${sub.status})`).join(", ")}`);
+	if (!primary) lines.push(`- Root: ${root.id} (${root.status})`);
+	if (agent) {
+		lines.push(`- Subagent: ${agent.id} · ${agent.status}`);
+	} else if (root.agents.length > 0) {
+		lines.push(`- Subagents: ${root.agents.map(sub => `${sub.id} (${sub.status})`).join(", ")}`);
 	}
 	return lines.join("\n");
 }
 
-function peerMetadataNote(peer: MeshPeer): string {
-	const title = cleanPeerTitle(peer.title);
-	return `Peer: ${title ? `${title} (pid ${peer.pid})` : `pid ${peer.pid}`} · ${peer.project}`;
+function peerMetadataNote(peer: MeshPeer, root: MeshRoot): string {
+	const title = cleanPeerTitle(root.title);
+	const place = `pid ${rootAddressId(peer.pid, root, isPrimaryMeshRoot(peer, root))}`;
+	return `Peer: ${title ? `${title} (${place})` : place} · ${root.project}`;
 }
 
 function prefixPeerMetadata(resource: InternalResource, header: string): InternalResource {
@@ -486,8 +511,13 @@ export class AgentProtocolHandler implements ProtocolHandler {
 			{ to, message: content, progress, remote },
 		);
 		const peer = pid && !pid.local ? this.#mesh()?.peer(pid.address.pid) : undefined;
-		const toLabel =
-			peer?.title && pid ? (pid.address.id ? `${peer.title}/${pid.address.id}` : peer.title) : undefined;
+		const resolved = peer && pid ? findMeshTarget(peer, pid.address.id) : undefined;
+		const targetTitle = resolved ? cleanPeerTitle(resolved.root.title) : undefined;
+		const toLabel = targetTitle
+			? resolved?.subagent
+				? `${targetTitle}/${resolved.subagent.id}`
+				: targetTitle
+			: undefined;
 		const message = result.details;
 		return {
 			content: [
@@ -526,6 +556,11 @@ export class AgentProtocolHandler implements ProtocolHandler {
 		const mesh = this.#mesh();
 		const peers = [...(mesh?.peers({ allProjects }) ?? [])].sort(compareMeshPeers);
 		const currentProject = mesh?.project;
+		const rows = peers.flatMap(peer =>
+			meshRoots(peer).map(root =>
+				formatRootLine(peer.pid, root, isPrimaryMeshRoot(peer, root), currentProject, allProjects),
+			),
+		);
 		const lines = [
 			allProjects
 				? "# Agent peers (all projects)"
@@ -547,9 +582,9 @@ export class AgentProtocolHandler implements ProtocolHandler {
 				"",
 				"Ordered by most recent activity; prefer the first matching peer (warm cache reuse).",
 				"",
-				...peers.map(peer => formatPeerLine(peer, currentProject, allProjects)),
+				...rows,
 				"",
-				"Read agent://<pid> for a peer's metadata and progress; agent://<pid>/<id> for a subagent; write agent://<pid> to message its main agent.",
+				"Read agent://<pid> for a peer's primary root (metadata and progress); agent://<pid>/<root-id> for another root of a multi-root host; agent://<pid>/<subagent-id> for a subagent. Write to any of them to message that root or subagent.",
 				...(allProjects ? [] : ["List peers from other projects with agent://peers?all."]),
 			);
 		}
@@ -577,59 +612,68 @@ export class AgentProtocolHandler implements ProtocolHandler {
 				`No live zetacode instance with pid ${pid}. List live peers with agent://peers (or agent://peers?all across projects).`,
 			);
 		}
-		const agent = id ? peer.agents.find(candidate => candidate.id === id) : undefined;
-		const header = formatPeerMetadata(peer, target.address, agent);
-		const metadataNote = peerMetadataNote(peer);
+		const resolved = findMeshTarget(peer, id);
+		if (!resolved) {
+			const ids = meshRoots(peer)
+				.flatMap(root => [root.id, ...root.agents.map(candidate => candidate.id)])
+				.join(", ");
+			throw new Error(
+				`No agent "${id ?? MAIN_AGENT_ID}" on zetacode instance ${pid}. Its agents: ${ids || "none advertised"}.\nList them with agent://${pid}.`,
+			);
+		}
+		const root = resolved.root;
+		const agent = resolved.subagent;
+		const primary = isPrimaryMeshRoot(peer, root);
+		const addressId = rootAddressId(pid, root, primary);
+		const header = formatPeerMetadata(peer, resolved);
+		const metadataNote = peerMetadataNote(peer, root);
 		const withMetadata = (resource: InternalResource): InternalResource =>
 			target.segments.length > 0
 				? { ...resource, notes: [metadataNote, ...(resource.notes ?? [])] }
 				: prefixPeerMetadata(resource, header);
-		const sessionFile = peer.sessionFile;
+		const sessionFile = root.sessionFile;
 		if (!sessionFile) {
 			if (target.segments.length > 0) throw new Error("No session - agent outputs unavailable");
+			const place = primary ? "this peer" : addressId;
 			const content = `${header}\n\n${
-				id
-					? `Subagent ${id} has no session transcript available yet${agent ? ` (status: ${agent.status})` : ""}.`
-					: `No session file is available for this peer yet (status: ${peer.status}).`
+				agent
+					? `Subagent ${agent.id} has no session transcript available yet (status: ${agent.status}).`
+					: `No session file is available for ${place} yet (status: ${root.status}).`
 			}\n`;
 			return {
 				url: url.href,
 				content,
 				contentType: "text/markdown",
 				size: Buffer.byteLength(content, "utf-8"),
-				notes: [metadataNote, id ? `No transcript for ${id}` : "No session file"],
+				notes: [metadataNote, agent ? `No transcript for ${agent.id}` : "No session file"],
 				shape: "document",
 			};
 		}
-		if (!id) {
-			if (target.segments.length > 0) throw new Error(`agent://${pid} is a main agent; it has no JSON output.`);
+		if (!agent) {
+			if (target.segments.length > 0)
+				throw new Error(`agent://${addressId} is an agent root; it has no JSON output.`);
 			return withMetadata(
-				await this.#resolveProgress(
-					url,
-					{ id: String(pid), status: peer.status, session: null, sessionFile },
-					false,
-				),
+				await this.#resolveProgress(url, { id: addressId, status: root.status, session: null, sessionFile }, false),
 			);
 		}
 		const dir = sessionFile.slice(0, -".jsonl".length);
-		const transcript =
-			agent && sessionFileBelongsToRoot(agent.sessionFile, sessionFile)
-				? agent.sessionFile
-				: path.join(dir, `${id}.jsonl`);
+		const transcript = sessionFileBelongsToRoot(agent.sessionFile, sessionFile)
+			? agent.sessionFile
+			: path.join(dir, `${agent.id}.jsonl`);
 		return withMetadata(
 			await this.#resolveOutput(url, {
-				outputId: id,
+				outputId: agent.id,
 				segments: target.segments,
 				dirs: [dir],
-				remoteStatus: agent?.status,
+				remoteStatus: agent.status,
 				remoteProgress: async () => {
 					const exists = await Bun.file(transcript).exists();
-					if (!exists && !agent) return undefined;
+					if (!exists) return undefined;
 					return {
 						id: formatPeerAddress(target.address),
-						status: agent?.status ?? "not registered",
+						status: agent.status,
 						session: null,
-						sessionFile: exists ? transcript : null,
+						sessionFile: transcript,
 					};
 				},
 			}),

@@ -280,6 +280,24 @@ describe("AgentMesh", () => {
 		await sendAndSettle({ pid: 202 }, "Main");
 	});
 
+	it("drops a root a peer stops advertising so stale roots are not addressable", async () => {
+		const { mesh, tunnel } = await connectMesh(testSource(selfState()), { publishIntervalMs: 0 });
+		tunnel.emit({ t: "roster", peers: peerList() });
+		expect(mesh.label({ pid: 200, id: "sess-beta" })).toBe("Beta");
+
+		// A host that closes one root republishes without it: the stale root must stop resolving.
+		tunnel.emit({ t: "peer", peer: { ...peerList()[0]!, roots: [mainRoot] } });
+		expect(mesh.label({ pid: 200, id: "sess-beta" })).toBeUndefined();
+		const stale = await mesh.send({ pid: 200, id: "sess-beta" }, "Main", "hello");
+		expect(stale).toMatchObject({ to: "200/sess-beta", outcome: "failed" });
+		expect(stale.error).toContain("Main, Sub");
+
+		// A pid missing from the roster (its instance left) is gone entirely.
+		tunnel.emit({ t: "roster", peers: [] });
+		expect(mesh.peers({ allProjects: true })).toEqual([]);
+		expect((await mesh.send({ pid: 200 }, "Main", "hello")).outcome).toBe("failed");
+	});
+
 	it("republishes source changes without changing the activity timestamp", async () => {
 		const source = testSource(selfState());
 		const { tunnel } = await connectMesh(source, { publishIntervalMs: 0 });

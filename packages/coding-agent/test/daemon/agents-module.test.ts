@@ -26,6 +26,7 @@ class FakeModuleTunnel implements ModuleTunnel {
 	readonly sent: MeshDown[] = [];
 	closed = false;
 	#onData?: (chunk: Uint8Array) => void;
+	#onClose?: () => void;
 
 	constructor(pid: number) {
 		this.client = { connectionId: `c-${pid}`, pid, build: "test" };
@@ -44,8 +45,9 @@ class FakeModuleTunnel implements ModuleTunnel {
 		return Promise.resolve();
 	}
 
-	start(onData: (chunk: Uint8Array) => void, _onClose: () => void): void {
+	start(onData: (chunk: Uint8Array) => void, onClose: () => void): void {
 		this.#onData = onData;
+		this.#onClose = onClose;
 	}
 
 	close(): void {
@@ -54,6 +56,11 @@ class FakeModuleTunnel implements ModuleTunnel {
 
 	emit(message: MeshUp): void {
 		this.#onData?.(new TextEncoder().encode(`${JSON.stringify(message)}\n`));
+	}
+
+	/** Drop the tunnel as a dead process does: the room hears the close callback. */
+	disconnect(): void {
+		this.#onClose?.();
 	}
 }
 
@@ -146,6 +153,19 @@ describe("daemon agents module v4", () => {
 			t: "receipt",
 			id: "send-1",
 			receipt: { to: "sess-beta", outcome: "injected" },
+		});
+
+		// A departed instance leaves the roster: its pid stops being a peer.
+		first.disconnect();
+		const afterLeave = third.sent.filter(message => message.t === "roster").at(-1);
+		expect(afterLeave?.t).toBe("roster");
+		if (afterLeave?.t !== "roster") throw new Error("expected roster frame");
+		expect(afterLeave.peers.some(entry => entry.pid === 500)).toBe(false);
+		second.emit({ t: "send", id: "send-gone", toPid: 500, to: "Main", from: "Main", body: "hello" });
+		expect(second.sent.at(-1)).toMatchObject({
+			t: "receipt",
+			id: "send-gone",
+			receipt: { to: "Main", outcome: "failed" },
 		});
 
 		second.emit({ t: "send", id: "send-missing", toPid: 999, to: "Main", from: "Main", body: "hello" });
