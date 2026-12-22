@@ -1,4 +1,4 @@
-// Copyright 2026, Command Line Inc.
+// Copyright 2026, Linxira OS contributors.
 // SPDX-License-Identifier: Apache-2.0
 
 //go:build !linux && !windows

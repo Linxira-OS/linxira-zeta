@@ -1,5 +1,6 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
+// Zeta modification: 2026-12-22; see terminal/ZETA-MODIFICATIONS.md.
 
 // Generated Code. DO NOT EDIT.
 

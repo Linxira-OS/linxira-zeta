@@ -1,4 +1,4 @@
-// Copyright 2026, Command Line Inc.
+// Copyright 2026, Linxira OS contributors.
 // SPDX-License-Identifier: Apache-2.0
 
 // Package resourcecontrol owns the terminal's per-block CPU and memory caps.
