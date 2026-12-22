@@ -44,6 +44,10 @@ type ConnConfig struct {
 	// OnCwd receives each distinct working directory reported by OSC 7 on the
 	// PTY stream. It is called synchronously from Read on the read goroutine.
 	OnCwd func(string)
+	// OnNotification receives desktop notifications carried by OSC 9 or
+	// OSC 99 sequences. It is called synchronously from Read on the read
+	// goroutine; the host must marshal UI work to its main thread.
+	OnNotification func(Notification)
 	// PollDelay is the pause after an empty/EOF file stream response.
 	PollDelay time.Duration
 	// RetryDelay is the initial backoff after a transient stream error.
@@ -64,6 +68,7 @@ type Conn struct {
 
 	parser *Parser
 	osc7   *OSC7Scanner
+	notify *OSCNotifyScanner
 
 	mu      sync.Mutex
 	offset  int64
@@ -109,8 +114,9 @@ func NewConn(cfg ConnConfig) (*Conn, error) {
 		ctx = context.Background()
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	c := &Conn{cfg: cfg, ctx: ctx, cancel: cancel, parser: NewParser(), osc7: NewOSC7Scanner()}
+	c := &Conn{cfg: cfg, ctx: ctx, cancel: cancel, parser: NewParser(), osc7: NewOSC7Scanner(), notify: NewOSCNotifyScanner()}
 	c.osc7.OnCwd = c.emitCwd
+	c.notify.OnNotify = cfg.OnNotification
 	if cfg.Filter == nil {
 		c.parser.OnCwd = c.emitCwd
 	} else {
@@ -154,6 +160,9 @@ func (c *Conn) SetOffset(offset int64) {
 	c.parser.Reset()
 	if c.osc7 != nil {
 		c.osc7.Reset()
+	}
+	if c.notify != nil {
+		c.notify.Reset()
 	}
 	c.lastCwd = ""
 	c.backoff = 0
@@ -259,6 +268,9 @@ func (c *Conn) Read(p []byte) (int, error) {
 		n, err := read.Read(c.raw[:])
 		if n > 0 {
 			raw := c.raw[:n]
+			if c.notify != nil {
+				raw = c.notify.Feed(raw)
+			}
 			var vt []byte
 			if c.cfg.Filter != nil {
 				stripped := c.osc7.Feed(raw)

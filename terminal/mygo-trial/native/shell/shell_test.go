@@ -1040,10 +1040,10 @@ func TestNewBlockActionsRespectDefaultNewBlock(t *testing.T) {
 	app.closeSettingsDialog()
 	tt.Frame()
 
-	// New-block actions live in the top-chrome menu; Help still creates the
-	// native help block.
-	if err := tt.Click("More actions"); err != nil {
-		t.Fatalf("click more actions: %v", err)
+	// New-block actions live in the add panel after the tabs; Help still
+	// creates the native help block.
+	if err := tt.Click("Add a tab or pane"); err != nil {
+		t.Fatalf("open add panel: %v", err)
 	}
 	tt.Frame()
 	tt.Hover("New block")

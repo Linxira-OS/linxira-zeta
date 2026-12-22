@@ -236,6 +236,8 @@ const (
 	SettingsBellSoundDesc              Key = "settings.bellSoundDesc"
 	SettingsBellIndicator              Key = "settings.bellIndicator"
 	SettingsBellIndicatorDesc          Key = "settings.bellIndicatorDesc"
+	SettingsDesktopNotifications       Key = "settings.desktopNotifications"
+	SettingsDesktopNotificationsDesc   Key = "settings.desktopNotificationsDesc"
 	SettingsCursorShape                Key = "settings.cursorShape"
 	SettingsCursorShapeDesc            Key = "settings.cursorShapeDesc"
 	SettingsCursorBlock                Key = "settings.cursorBlock"
@@ -600,6 +602,8 @@ var catalog = map[string]map[Key]string{
 		SettingsBellSoundDesc:              "Play a sound when a terminal program rings the bell.",
 		SettingsBellIndicator:              "Bell indicator",
 		SettingsBellIndicatorDesc:          "Show a visual indicator when a terminal program rings the bell.",
+		SettingsDesktopNotifications:       "Desktop notifications",
+		SettingsDesktopNotificationsDesc:   "Show system notifications for agent completion, input requests and errors reported through OSC 9/99.",
 		SettingsCursorShape:                "Cursor shape",
 		SettingsCursorShapeDesc:            "Cursor drawn in terminal panes.",
 		SettingsCursorBlock:                "Block",
@@ -954,6 +958,8 @@ var catalog = map[string]map[Key]string{
 		SettingsBellSoundDesc:              "终端程序响铃时播放提示音。",
 		SettingsBellIndicator:              "响铃提示",
 		SettingsBellIndicatorDesc:          "终端程序响铃时显示可视提示。",
+		SettingsDesktopNotifications:       "桌面通知",
+		SettingsDesktopNotificationsDesc:   "为 agent 完成、等待输入和错误显示系统通知（通过 OSC 9/99 上报）。",
 		SettingsCursorShape:                "光标形状",
 		SettingsCursorShapeDesc:            "终端窗格中的光标样式。",
 		SettingsCursorBlock:                "方块",

@@ -64,6 +64,21 @@ type BlockControllerRuntimeStatus struct {
 	ShellProcConnName string `json:"shellprocconnname,omitempty"`
 	ShellProcExitCode int    `json:"shellprocexitcode"`
 	TsunamiPort       int    `json:"tsunamiport,omitempty"`
+
+	// ShellProcPid identifies the local shell process (0 for remote or
+	// unsupported controllers) and is used only for process-tree attribution.
+	ShellProcPid int `json:"shellprocpid,omitempty"`
+	// ShellProcPidStart is the process start time in Unix milliseconds; a
+	// reused pid must not inherit an old terminal's resource scope.
+	ShellProcPidStart int64 `json:"shellprocpidstart,omitempty"`
+	// ResourceMode is the actual enforcement mechanism, e.g. "systemd-scope",
+	// "windows-job" or "unsupported". Empty means no scope was requested.
+	ResourceMode string `json:"resourcemode,omitempty"`
+	// ResourceCPUCores and ResourceMemoryMB are the enforced caps; 0 means
+	// unlimited. They are read from the backend, never from UI drafts.
+	ResourceCPUCores float64 `json:"resourcecpucores,omitempty"`
+	ResourceMemoryMB int64   `json:"resourcememorymb,omitempty"`
+	ResourceError    string  `json:"resourceerror,omitempty"`
 }
 
 // Controller interface that all block controllers must implement

@@ -484,6 +484,27 @@ func (r *RPC) RestartTerminal(ctx context.Context, tabID, blockID string, cols, 
 	return r.ResyncTerminal(ctx, tabID, blockID, cols, rows)
 }
 
+// ControllerStatus fetches the shell controller's live process/resource
+// status through the block service. Older backends leave the resource fields
+// empty; callers must treat that as unknown/unsupported, not as zero limits.
+func (c *Client) ControllerStatus(ctx context.Context, blockID string) (*ControllerStatusData, error) {
+	var data ControllerStatusData
+	if err := c.Service(ctx, "block", "GetControllerStatus", nil, &data, blockID); err != nil {
+		return nil, err
+	}
+	return &data, nil
+}
+
+// SetResourceLimits asks the block controller to enforce CPU cores (0 =
+// unlimited) and memory MB (0 = unlimited) for one terminal block.
+func (c *Client) SetResourceLimits(ctx context.Context, blockID string, cpuCores float64, memoryMB int64) (*ControllerStatusData, error) {
+	var data ControllerStatusData
+	if err := c.Service(ctx, "block", "SetResourceLimits", nil, &data, blockID, cpuCores, memoryMB); err != nil {
+		return nil, err
+	}
+	return &data, nil
+}
+
 // BlockJobStatus fetches durable/job status for a block over WSH.
 func (r *RPC) BlockJobStatus(ctx context.Context, blockID string) (*BlockJobStatusData, error) {
 	var data BlockJobStatusData

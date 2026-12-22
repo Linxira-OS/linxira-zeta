@@ -185,6 +185,8 @@ Zeta Terminal inherits Wave's code but not its telemetry: diagnostic pings,
 telemetry uploads, local telemetry writes and the Wave AI telemetry opt-in are
 disabled at the package boundary. The setting and upstream code stay for merge
 compatibility but never send or record usage.
+The native host follows platform window conventions: macOS traffic lights sit at the left, Windows/Linux controls at the right, and the action group opens files, splits, terminal search, the command palette, settings and notification settings. The `+` control follows the last tab and opens a hover add panel. Agent completion, ask and error notifications travel as OSC 9/99 and become native system notifications.
+
 Zeta Terminal's web block is a tab container: `+` opens a tab, the tab strip
 switches/closes tabs, and drag reorders them. Tabs are scoped to the block and
 restored from local storage after a restart; the block's `url` meta still tracks

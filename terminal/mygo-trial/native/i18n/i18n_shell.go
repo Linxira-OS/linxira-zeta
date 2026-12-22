@@ -29,7 +29,17 @@ const (
 	GitBranchesTab Key = "git.branchesTab"
 
 	// Top chrome.
-	ChromeMoreActions Key = "chrome.moreActions"
+	ChromeCommandPalette Key = "chrome.commandPalette"
+	ChromeSearchTerminal Key = "chrome.searchTerminal"
+	ChromeNotifications  Key = "chrome.notifications"
+	ChromeAddBlock       Key = "chrome.addBlock"
+	ChromeSearchHint     Key = "chrome.searchHint"
+	ChromeSearchEmpty    Key = "chrome.searchEmpty"
+	ChromeSearchCount    Key = "chrome.searchCount"
+	ChromeSearchNext     Key = "chrome.searchNext"
+	ChromeSearchPrevious Key = "chrome.searchPrevious"
+	ChromeNoFocusedTerm  Key = "chrome.noFocusedTerminal"
+	ChromeAppSettings    Key = "chrome.appSettings"
 
 	// First-run welcome guide.
 	WelcomeTitle          Key = "welcome.title"
@@ -74,7 +84,17 @@ func init() {
 		GitBranchesTab: {"Branches", "分支"},
 
 		// Top chrome.
-		ChromeMoreActions: {"More actions", "更多操作"},
+		ChromeCommandPalette: {"Command palette", "命令面板"},
+		ChromeSearchTerminal: {"Search terminal", "搜索终端"},
+		ChromeNotifications:  {"Notification settings", "通知设置"},
+		ChromeAddBlock:       {"Add a tab or pane", "添加标签页或窗格"},
+		ChromeSearchHint:     {"Search this terminal's output", "搜索当前终端输出"},
+		ChromeSearchEmpty:    {"No matches", "没有匹配项"},
+		ChromeSearchCount:    {"%d of %d", "第 %d 个，共 %d 个"},
+		ChromeSearchNext:     {"Next match", "下一个匹配"},
+		ChromeSearchPrevious: {"Previous match", "上一个匹配"},
+		ChromeNoFocusedTerm:  {"Focus a terminal to search its output.", "请先聚焦一个终端再搜索输出。"},
+		ChromeAppSettings:    {"App settings", "应用设置"},
 
 		// Welcome guide.
 		WelcomeTitle:     {"Welcome to Zeta Terminal", "欢迎使用 Zeta 终端"},

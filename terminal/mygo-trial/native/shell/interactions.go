@@ -23,6 +23,8 @@ func (a *App) registerShortcuts() {
 	ui.Shortcut(ui.Cmd, ui.KeyT, a.createTab)
 	ui.Shortcut(ui.Cmd, ui.KeyN, a.createBlock)
 	ui.Shortcut(ui.Cmd, ui.KeyComma, a.openSettings)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyP, a.openCommandPalette)
+	ui.Shortcut(ui.Cmd, ui.KeyF, a.openTerminalSearch)
 	ui.Shortcut(ui.Cmd, ui.KeyD, func() { a.splitFocusedBlock("splitright") })
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyD, func() { a.splitFocusedBlock("splitdown") })
 	ui.Shortcut(ui.Cmd, ui.KeyM, a.magnifyToggle)

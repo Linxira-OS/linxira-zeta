@@ -4,6 +4,7 @@ package shell
 
 import (
 	"regexp"
+	"runtime"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -66,6 +67,26 @@ var (
 		windowControlStyle,
 		s.Hover(s.Background(s.Palette.Danger), s.TextColor(s.Palette.AccentText)),
 		s.Pressed(s.Background(s.Palette.Danger), s.TextColor(s.Palette.AccentText)),
+	)
+	macWindowControlStyle = s.Of(
+		s.Width(14), s.Height(14), s.Radius(7),
+		s.Cursor(s.CursorPointer), s.NoShrink(true),
+		s.BorderWidth(theme.Hairline), s.BorderColor(s.Palette.Border),
+	)
+	macWindowCloseStyle = s.Of(
+		macWindowControlStyle,
+		s.Background(s.Palette.Danger),
+		s.Hover(s.Background(s.Palette.Danger)),
+	)
+	macWindowMinimizeStyle = s.Of(
+		macWindowControlStyle,
+		s.Background(s.Palette.Warning),
+		s.Hover(s.Background(s.Palette.Warning)),
+	)
+	macWindowMaximizeStyle = s.Of(
+		macWindowControlStyle,
+		s.Background(s.Palette.Success),
+		s.Hover(s.Background(s.Palette.Success)),
 	)
 	tabRowStyle = s.Of(
 		s.Direction(s.Horizontal), s.Align(s.Center),
@@ -232,6 +253,8 @@ func (a *App) renderShellContent() {
 		a.renderSettingsDialog()
 		a.renderKillProcessDialog()
 		a.renderWelcomeDialog()
+		a.renderTerminalSearchDialog()
+		a.renderCommandPalette()
 	})
 }
 
@@ -260,9 +283,10 @@ func (a *App) renderTopChrome() {
 		ui.ScrollView().Style(s.Grow(1), s.MinWidth(s.Px(0)), s.Height(s.Fill)).Children(func() {
 			a.renderTabs()
 		})
-		widgets.IconButton(widgets.Icons.Plus, a.t(i18n.ChromeNewTab), a.createTab)
-		widgets.MenuIconButton(widgets.Icons.More, a.t(i18n.ChromeMoreActions), a.shellActionsMenu)
-		a.renderWindowControls()
+		a.renderChromeActions()
+		if runtime.GOOS != "darwin" {
+			a.renderWindowControls()
+		}
 	})
 }
 
@@ -364,31 +388,6 @@ func (a *App) workspaceMenu(m *ui.Menu) {
 	m.Item(a.t(i18n.MenuAbout)).Icon(widgets.MenuIconFor(widgets.Icons.Info)).OnClick(a.openAbout)
 }
 
-// shellActionsMenu is the compact top-chrome overflow menu: new-block
-// actions moved out of the removed left sidebar, plus Help/About. It is
-// rendered through widgets.MenuIconButton, which applies widgets.StyleMenu.
-func (a *App) shellActionsMenu(m *ui.Menu) {
-	m.Item(a.t(i18n.ChromeNewTab)).Icon(widgets.MenuIconFor(widgets.Icons.Plus)).Shortcut(ui.Cmd, ui.KeyT).OnClick(a.createTab)
-	m.Submenu(a.t(i18n.ChromeNewBlock), func(sub *ui.Menu) {
-		sub.Item(a.t(i18n.BlockTerminal)).Icon(widgets.MenuIconFor(widgets.Icons.Terminal)).OnClick(func() { a.createBlockOfView("term") })
-		sub.Item(a.t(i18n.BlockBrowser)).Icon(widgets.MenuIconFor(widgets.Icons.Globe)).OnClick(func() { a.createBlockOfView("web") })
-		sub.Item(a.t(i18n.BlockPreview)).Icon(widgets.MenuIconFor(widgets.Icons.File)).OnClick(func() { a.createBlockOfView("preview") })
-		sub.Item(a.t(i18n.BlockSysinfo)).Icon(widgets.MenuIconFor(widgets.Icons.CPU)).OnClick(func() { a.createBlockOfView("sysinfo") })
-		sub.Item(a.t(i18n.BlockProcessviewer)).Icon(widgets.MenuIconFor(widgets.Icons.List)).OnClick(func() { a.createBlockOfView("processviewer") })
-		sub.Separator()
-		sub.Item(a.t(i18n.BlockHelp)).Icon(widgets.MenuIconFor(widgets.Icons.Keyboard)).OnClick(func() { a.createBlockOfView("help") })
-		sub.Item(a.t(i18n.BlockTips)).Icon(widgets.MenuIconFor(widgets.Icons.Sparkle)).OnClick(func() { a.createBlockOfView("tips") })
-	})
-	m.Item(a.t(i18n.ChromeNewWorkspace)).Icon(widgets.MenuIconFor(widgets.Icons.Workspace)).Shortcut(ui.Cmd|ui.Shift, ui.KeyN).OnClick(a.createWorkspace)
-	m.Separator()
-	m.Item(a.t(i18n.RailFiles)).Icon(widgets.MenuIconFor(widgets.Icons.File)).OnClick(a.openFilesPreview)
-	m.Item(a.t(i18n.RailGit)).Icon(widgets.MenuIconFor(widgets.Icons.Commit)).OnClick(func() { a.toggleGitPane("changes") })
-	m.Item(a.t(i18n.MenuSettings)).Icon(widgets.MenuIconFor(widgets.Icons.Settings)).Shortcut(ui.Cmd, ui.KeyComma).OnClick(a.openSettings)
-	m.Separator()
-	m.Item(a.t(i18n.MenuUserGuide)).Icon(widgets.MenuIconFor(widgets.Icons.Keyboard)).Shortcut(0, ui.KeyF1).OnClick(a.openHelp)
-	m.Item(a.t(i18n.MenuAbout)).Icon(widgets.MenuIconFor(widgets.Icons.Info)).OnClick(a.openAbout)
-}
-
 func (a *App) renderTabs() {
 	ui.Dynamic(func() {
 		tabs := a.Tabs.Get()
@@ -461,6 +460,7 @@ func (a *App) renderTabs() {
 				})
 				_ = tabEl
 			}
+			a.renderAddBlockButton()
 		})
 	})
 }
@@ -489,6 +489,10 @@ func (a *App) currentWorkspaceName() string {
 }
 
 func (a *App) renderWindowControls() {
+	if runtime.GOOS == "darwin" {
+		a.renderMacWindowControls()
+		return
+	}
 	ui.Row().Style(
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceTiny),
 	).Children(func() {
@@ -518,6 +522,26 @@ func (a *App) renderWindowControls() {
 			Children(func() {
 				ui.Icon(widgets.Icons.Close).Style(s.Width(theme.IconSM), s.Height(theme.IconSM))
 			})
+	})
+}
+
+// renderMacWindowControls draws the traffic-light cluster on the left, where
+// macOS users expect it. Order and colors follow AppKit: close, minimize,
+// zoom.
+func (a *App) renderMacWindowControls() {
+	ui.Row().Style(
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8),
+		s.Padding(0, theme.SpaceXS, 0, theme.SpaceSM),
+	).Children(func() {
+		ui.ButtonBase().Role(ui.RoleButton).
+			Label(a.t(i18n.ChromeCloseWindow)).Tooltip(a.t(i18n.ChromeCloseWindow)).
+			OnClick(a.closeWindow).Style(macWindowCloseStyle)
+		ui.ButtonBase().Role(ui.RoleButton).
+			Label(a.t(i18n.ChromeMinimizeWindow)).Tooltip(a.t(i18n.ChromeMinimizeWindow)).
+			OnClick(a.minimizeWindow).Style(macWindowMinimizeStyle)
+		ui.ButtonBase().Role(ui.RoleButton).
+			Label(a.t(i18n.ChromeMaximizeWindow)).Tooltip(a.t(i18n.ChromeMaximizeWindow)).
+			OnClick(a.toggleMaximizeWindow).MaximizeButton().Style(macWindowMaximizeStyle)
 	})
 }
 

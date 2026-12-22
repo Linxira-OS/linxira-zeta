@@ -19,6 +19,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/command"
 
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/guide"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/browser"
@@ -99,6 +100,12 @@ type App struct {
 	killErr            *ui.Signal[string]
 	jobStatusRev       *ui.Signal[int]
 	chordMode          *ui.Signal[string]
+	cmdPalette         *command.State
+	addMenuOpen        *ui.Signal[bool]
+	termSearchOpen     *ui.Signal[bool]
+	termSearchQuery    *ui.Signal[string]
+	termSearchTarget   *ui.Signal[string]
+	termSearchRev      *ui.Signal[int]
 
 	configMu        sync.RWMutex
 	configSettings  map[string]any
@@ -263,6 +270,12 @@ func NewApp(client *wavesrv.Client) *App {
 		killErr:              ui.NewSignal(""),
 		jobStatusRev:         ui.NewSignal(0),
 		chordMode:            ui.NewSignal(""),
+		cmdPalette:           command.NewState(),
+		addMenuOpen:          ui.NewSignal(false),
+		termSearchOpen:       ui.NewSignal(false),
+		termSearchQuery:      ui.NewSignal(""),
+		termSearchTarget:     ui.NewSignal(""),
+		termSearchRev:        ui.NewSignal(0),
 		statusKey:            i18n.StatusConnecting,
 		configSettings:       make(map[string]any),
 		termBlocks:           make(map[string]*term.Block),

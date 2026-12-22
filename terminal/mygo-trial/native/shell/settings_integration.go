@@ -128,6 +128,11 @@ var settingsKnownSpecs = []settingSpec{
 		Kind: settingKindBool, Default: "true",
 	},
 	{
+		Key: "term:desktopnotifications", Section: "terminal",
+		Label: i18n.SettingsDesktopNotifications, Description: i18n.SettingsDesktopNotificationsDesc,
+		Kind: settingKindBool, Default: "true",
+	},
+	{
 		Key: "term:cursor", Section: "terminal",
 		Label: i18n.SettingsCursorShape, Description: i18n.SettingsCursorShapeDesc,
 		Kind: settingKindString, Default: "block",

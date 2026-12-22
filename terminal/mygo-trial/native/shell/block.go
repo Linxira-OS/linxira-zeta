@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"runtime"
 	"sort"
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -874,6 +876,9 @@ func (a *App) newTerminalTransport(block *wavesrv.Block, dark bool) (*tsp.Host, 
 			}
 			a.onTerminalCwd(block.OID, cwd, local)
 		},
+		OnNotification: func(n term.Notification) {
+			a.post(func() { a.showTerminalNotification(block, n) })
+		},
 		Context: context.Background(),
 	})
 	if err != nil {
@@ -947,6 +952,36 @@ func (a *App) ensureTerminal(snap *wavesrv.Snapshot, block *wavesrv.Block) (*ter
 	a.syncTerminalVisibility(snap)
 	a.maybeResyncTerminal(block.OID, snap.TabID)
 	return tb, host, sig, nil
+}
+
+func (a *App) showTerminalNotification(block *wavesrv.Block, n term.Notification) {
+	if block == nil || !mygo.NotificationsSupported() {
+		return
+	}
+	settings, _ := a.termConfigSnapshot()
+	if !boolSettingString(settings["term:desktopnotifications"], true) {
+		return
+	}
+	title := strings.TrimSpace(n.Title)
+	body := strings.TrimSpace(n.Body)
+	if title == "" {
+		title = "Zetacode"
+	}
+	id := strings.TrimSpace(n.ID)
+	if id == "" {
+		id = fmt.Sprintf("notice-%d", time.Now().UnixNano())
+	}
+	err := mygo.NewNotification(mygo.NotificationOptions{
+		ID:     "zeta-terminal:" + block.OID + ":" + id,
+		Title:  title,
+		Body:   body,
+		Group:  "zeta-terminal:" + block.OID,
+		Silent: strings.EqualFold(n.Sound, "silent"),
+		Level:  mygo.NotificationActive,
+	}).Show()
+	if err != nil && !errors.Is(err, mygo.ErrNotificationsDenied) {
+		log.Printf("terminal notification: %v", err)
+	}
 }
 
 func (a *App) renderTerminalBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {

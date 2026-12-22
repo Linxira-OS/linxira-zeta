@@ -146,6 +146,19 @@ type WaveEvent struct {
 	Raw    map[string]any `json:"-"`
 }
 
+// ControllerStatusData mirrors block.BlockControllerRuntimeStatus. Resource
+// fields are additive and absent on older backends.
+type ControllerStatusData struct {
+	BlockID           string  `json:"blockid"`
+	ShellProcStatus   string  `json:"shellprocstatus,omitempty"`
+	ShellProcPid      int     `json:"shellprocpid,omitempty"`
+	ShellProcPidStart int64   `json:"shellprocpidstart,omitempty"`
+	ResourceMode      string  `json:"resourcemode,omitempty"`
+	ResourceCPUCores  float64 `json:"resourcecpucores,omitempty"`
+	ResourceMemoryMB  int64   `json:"resourcememorymb,omitempty"`
+	ResourceError     string  `json:"resourceerror,omitempty"`
+}
+
 // BlockInfoData mirrors wshrpc.BlockInfoData.
 type BlockInfoData struct {
 	BlockID     string `json:"blockid"`

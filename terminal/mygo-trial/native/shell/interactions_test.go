@@ -100,14 +100,69 @@ func TestShellHasNoLeftSidebarAndShowsRightRail(t *testing.T) {
 	if workspace.X > 260 || workspace.Y > 60 {
 		t.Fatalf("workspace name not in top-left chrome: %+v", workspace)
 	}
-	for _, label := range []string{"Minimize window", "Maximize window", "Close window", "New tab", "More actions"} {
+	for _, label := range []string{
+		"Minimize window", "Maximize window", "Close window",
+		"Add a tab or pane", "File tree", "Split Down", "Split Right",
+		"Search terminal", "Command palette", "App settings", "Notification settings",
+	} {
 		if _, ok := tt.Find(label); !ok {
 			t.Errorf("top chrome control %q missing; texts=%v", label, tt.Texts())
 		}
 	}
-	if _, ok := tt.Find("Work"); !ok {
+	tabRect, ok := tt.Find("Work")
+	if !ok {
 		t.Fatalf("top tab missing: %v", tt.Texts())
 	}
+	addRect, ok := tt.Find("Add a tab or pane")
+	if !ok {
+		t.Fatalf("add tab control missing: %v", tt.Texts())
+	}
+	if addRect.X < tabRect.X+tabRect.W {
+		t.Errorf("add control must follow the tab strip: tab=%+v add=%+v", tabRect, addRect)
+	}
+	tt.Hover("Add a tab or pane")
+	tt.Frame()
+	if !tt.HasText("New block") || !tt.HasText("Browser") {
+		t.Fatalf("hovering add did not open its panel: %v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	// Actions keep the requested right-to-left order: files, splits, search,
+	// command, settings, notifications, then window controls.
+	order := []string{"File tree", "Split Down", "Split Right", "Search terminal", "Command palette", "App settings", "Notification settings", "Minimize window", "Maximize window", "Close window"}
+	prevX := float32(-1)
+	for _, label := range order {
+		rect, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("top action %q missing: %v", label, tt.Texts())
+		}
+		if prevX >= 0 && rect.X < prevX {
+			t.Errorf("top action %q moved left of its predecessor: x=%v prev=%v", label, rect.X, prevX)
+		}
+		prevX = rect.X
+	}
+
+	// The command palette and terminal search are real surfaces opened from
+	// the top actions.
+	if err := tt.Click("Command palette"); err != nil {
+		t.Fatalf("open command palette: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("Split Right") || !tt.HasText("New tab") {
+		t.Fatalf("command palette missing actions: %v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if err := tt.Click("Search terminal"); err != nil {
+		t.Fatalf("open terminal search: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("Focus a terminal to search its output.") {
+		t.Fatalf("terminal search missing hint: %v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
 
 	// Right widget rail entries in Wave-like order, each in the 48px rail.
 	railLabels := []string{"Terminal", "Files", "Web", "System Info", "Resource Manager", "Git", "Settings"}
@@ -513,7 +568,12 @@ func TestWorkspaceMenuBackendActions(t *testing.T) {
 		t.Fatalf("delete did not switch to a fallback workspace: %v", callsOf("SwitchWorkspace"))
 	}
 
-	// The top chrome + creates a tab through the backend.
+	// The top chrome + follows the tabs and creates a tab through the add
+	// panel.
+	if err := tt.Click("Add a tab or pane"); err != nil {
+		t.Fatalf("open add panel: %v", err)
+	}
+	tt.Frame()
 	if err := tt.Click("New tab"); err != nil {
 		t.Fatalf("click new tab: %v", err)
 	}
@@ -647,10 +707,10 @@ func TestRightRailWidgetActions(t *testing.T) {
 	app.closeSettingsDialog()
 	tt.Frame()
 
-	// New-block actions moved into the top-chrome menu; Help still creates
-	// the native help block.
-	if err := tt.Click("More actions"); err != nil {
-		t.Fatalf("more actions: %v", err)
+	// New-block actions live in the add panel after the tabs; Help still
+	// creates the native help block.
+	if err := tt.Click("Add a tab or pane"); err != nil {
+		t.Fatalf("open add panel: %v", err)
 	}
 	tt.Frame()
 	if !tt.HasText("New block") {

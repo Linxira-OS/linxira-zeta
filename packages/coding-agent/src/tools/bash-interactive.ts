@@ -115,7 +115,7 @@ class InputWaitWatch {
 		if (Date.now() - this.#lastInput < USER_PRESENT_MS) return;
 		if (cfgPtyNotify.get(this.#settings) === "off") return;
 		notifyTerminal({
-			title: "omp",
+			title: "zetacode",
 			body: "Console waiting for input",
 			type: "console",
 			urgency: "normal",

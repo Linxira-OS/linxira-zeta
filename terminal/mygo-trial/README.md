@@ -9,7 +9,7 @@ the P1 React renderer in a system WebView. See
 [ADR-0160](../../document/adr/0160-terminal-native-go-ui.md). MyGo upstream
 gaps are tracked in [document/mygo-upstream-gaps.md](../../document/mygo-upstream-gaps.md).
 
-Current MyGo upstream pin: `v1.0.0-beta.13` (Go module
+Current MyGo upstream pin: `v1.0.0-beta.14` (Go module
 `github.com/egoist/mygo` in `go.mod`/`go.sum`). Before a
 `zeta-terminal-vX.Y.Z` tag, run `bun scripts/check-mygo-pin.ts --online` from
 the repository root (REQ-245): for a newer compatible release, bump
