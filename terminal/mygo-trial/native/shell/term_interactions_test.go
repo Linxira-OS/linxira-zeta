@@ -254,7 +254,9 @@ func TestTerminalConnectionSelectorAndStatus(t *testing.T) {
 		t.Fatalf("choose ssh connection: %v", err)
 	}
 	waitForShellTest(t, "connection restart RPCs", func() bool {
-		return len(fake.callsOf("setmeta")) > 0 && len(fake.callsOf("controllerresync")) > 0
+		return len(fake.callsOf("setmeta")) > 0 &&
+			len(fake.callsOf("controllerdestroy")) > 0 &&
+			len(fake.callsOf("controllerresync")) > 0
 	})
 	oref, meta := decodeSetMetaPayload(t, fake)
 	if oref != "block:block-1" || meta["connection"] != "ssh://box" {
