@@ -441,7 +441,11 @@ Allowed patterns, in order of preference:
    once (optionally in a background task), stop attending, and act on its
    final output. `gh run watch` long-polls server-side and exits the moment
    the run completes — the sanctioned "stare" tool when the device is not
-   available.
+   available. `scripts/release-v2.ts` does not shell out to `gh run watch`:
+   it polls `gh run view` with a 45 s per-call timeout and a five-failure
+   ceiling so a hung watch or GitHub 502 cannot block the release forever;
+   that is script-internal release work, not agent time, and the script still
+   trusts only a completed `success` verdict.
 3. **Deferred one-shot checks.** If a delay-based approach is used, it must be
    coarse: at most **two ~3500 s deferred tasks per run**, each waking to read
    the run state exactly once (`gh run view --json status,conclusion`) — never
