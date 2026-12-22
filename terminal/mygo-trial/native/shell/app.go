@@ -99,6 +99,7 @@ type App struct {
 	killName           *ui.Signal[string]
 	killErr            *ui.Signal[string]
 	jobStatusRev       *ui.Signal[int]
+	resourceRev        *ui.Signal[int]
 	chordMode          *ui.Signal[string]
 	cmdPalette         *command.State
 	addMenuOpen        *ui.Signal[bool]
@@ -194,6 +195,18 @@ type App struct {
 	focusTargets         map[string]ui.Element
 	jobStatuses          map[string]*wavesrv.BlockJobStatusData
 	jobStatusRPC         map[string]*wavesrv.RPC
+
+	// Resource hover panels are read on the UI thread (resourcePanels) while
+	// controller statuses and the poller's block set are shared with the poll
+	// goroutine under resourceMu.
+	resourcePanels     map[string]*resourcePanelState
+	resourceMu         sync.Mutex
+	resourceStatuses   map[string]*wavesrv.ControllerStatusData
+	resourceErrors     map[string]string
+	resourcePollIDs    map[string]bool
+	resourcePollCancel context.CancelFunc
+	resourcePolling    bool
+	resourcePruneWatch bool
 }
 
 // AttachWindow gives the app its native window and prepares browser
@@ -269,6 +282,7 @@ func NewApp(client *wavesrv.Client) *App {
 		killName:             ui.NewSignal(""),
 		killErr:              ui.NewSignal(""),
 		jobStatusRev:         ui.NewSignal(0),
+		resourceRev:          ui.NewSignal(0),
 		chordMode:            ui.NewSignal(""),
 		cmdPalette:           command.NewState(),
 		addMenuOpen:          ui.NewSignal(false),
@@ -318,6 +332,10 @@ func NewApp(client *wavesrv.Client) *App {
 		focusTargets:         make(map[string]ui.Element),
 		jobStatuses:          make(map[string]*wavesrv.BlockJobStatusData),
 		jobStatusRPC:         make(map[string]*wavesrv.RPC),
+		resourcePanels:       make(map[string]*resourcePanelState),
+		resourceStatuses:     make(map[string]*wavesrv.ControllerStatusData),
+		resourceErrors:       make(map[string]string),
+		resourcePollIDs:      make(map[string]bool),
 	}
 }
 
@@ -744,6 +762,7 @@ func (a *App) Close() {
 	if perfCancel != nil {
 		perfCancel()
 	}
+	a.closeResourcePanels()
 	if cancel != nil {
 		cancel()
 	}
