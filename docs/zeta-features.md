@@ -187,6 +187,10 @@ disabled at the package boundary. The setting and upstream code stay for merge
 compatibility but never send or record usage.
 The native host follows platform window conventions: macOS traffic lights sit at the left, Windows/Linux controls at the right, and the action group opens files, splits, terminal search, the command palette, settings and notification settings. The `+` control follows the last tab and opens a hover add panel. Agent completion, ask and error notifications travel as OSC 9/99 and become native system notifications.
 
+Hovering a top tab or pane tab opens a native resource panel for that tab's terminal process trees: CPU, RSS, process count and top processes. Local Linux/Windows terminals can set hard CPU-core and memory caps from the same panel (0 = unlimited). Linux uses a user systemd scope, Windows a Job Object; macOS, SSH and WSL are explicitly read-only, and a Linux terminal started without a scope requires one restart. Limits are block metadata (`term:cpuquota`, `term:memlimitmb`) and are reported as enforced only by the controller status (ADR-0187).
+
+The add panel also opens built-in local Notes, Notebook, Kanban, Canvas and read-only SQLite Database views. Notes, Notebook, Kanban and Canvas store bounded block-local documents; Database runs single read-only `SELECT`/`PRAGMA`/`EXPLAIN` statements through a fixed-argument `sqlite3` process with time/output bounds and reports a missing engine instead of faking data (ADR-0188). These views do not add a document server, sync or repository writes.
+
 Zeta Terminal's web block is a tab container: `+` opens a tab, the tab strip
 switches/closes tabs, and drag reorders them. Tabs are scoped to the block and
 restored from local storage after a restart; the block's `url` meta still tracks

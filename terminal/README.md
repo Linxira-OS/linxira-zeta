@@ -1,3 +1,4 @@
+<!-- Zeta modification; see terminal/ZETA-MODIFICATIONS.md. -->
 <!-- Zeta fork notice: read ZETA-FORK.md. Report all Zeta-specific issues to Zeta
 maintainers first; do not open upstream issues, PRs, or security reports for this fork. -->
 
@@ -69,10 +70,11 @@ the root release or npm publish flows.
 ### MyGo host (1.5.25 default)
 
 Since 1.5.25 the product host is the [MyGo host](mygo-trial/README.md): one Go
-binary loading the existing renderer in the system web view (WebView2 on
-Windows, GTK4 + WebKitGTK 6.0 on Linux), talking to `wavesrv` through a private
-loopback bridge. It carries no Chromium. Electron remains in the tree as the
-rollback reference and is not packaged.
+binary that talks to `wavesrv` through a private loopback bridge. Since
+ADR-0160 its default UI is the native Go/MyGo shell; the React renderer remains
+for the legacy `-legacy-webview` path and web content only. It carries no
+Chromium. Electron remains in the tree as the rollback reference and is not
+packaged.
 
 Release payloads are built by `scripts/package-terminal-mygo.ts`. Windows and
 Linux default to a **full** family bundle containing the MyGo host, the

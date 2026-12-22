@@ -142,6 +142,16 @@ func (a *App) blockMetaForView(snap *wavesrv.Snapshot, preferred, view string) m
 		return map[string]any{"view": "help"}
 	case "tips":
 		return map[string]any{"view": "tips"}
+	case NotesViewID:
+		return NotesBlockMeta()
+	case NotebookViewID:
+		return NotebookBlockMeta()
+	case KanbanView:
+		return a.NewKanbanBlockMeta()
+	case CanvasView:
+		return a.NewCanvasBlockMeta()
+	case DatabaseViewName:
+		return DatabaseMeta("", "")
 	default:
 		return newTermBlockMeta(snap, preferred)
 	}

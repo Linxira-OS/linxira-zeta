@@ -1,3 +1,4 @@
+// Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 import { cn, fireAndForget } from "@/util/util";
 import { useI18n } from "../../i18n";
 import { memo, useEffect, useState, useSyncExternalStore } from "react";

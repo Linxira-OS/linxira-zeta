@@ -1,3 +1,4 @@
+# Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 
 # Source /etc/profile if it exists
 if [ -f /etc/profile ]; then

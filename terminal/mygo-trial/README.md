@@ -136,7 +136,7 @@ missing. Pass `--skip-installer` to stage and write only the zip for a
 non-publishing packaged smoke on a host without NSIS; no installer is produced
 and no installer is claimed. Pure packages never invoke NSIS.
 
-Packages bundle the pinned MyGo `v1.0.0-beta.13` `libghostty-vt` native library
+Packages bundle the pinned MyGo `v1.0.0-beta.14` `libghostty-vt` native library
 beside the host executable (`ghostty-vt.dll` on Windows, `libghostty-vt.so` on
 Linux; x64 and arm64) so terminal blocks load it locally and never download it
 at runtime. The mapping and SHA-256 hashes come from MyGo's

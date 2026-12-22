@@ -120,10 +120,12 @@ Against the imported Wave snapshot commit
 - locally changed: 206;
 - absent locally: 86 (removed or not imported).
 
-The 206 changed files are not all yet carrying the one-line per-file marker.
-Adding those markers is a mechanical compliance pass, not a request to write
-206 explanations. The detailed history stays in `ZETA-FORK.md`; this file stays
-broad.
+On 2026-12-22 the one-line marker was added mechanically to 192 changed
+text/source/configuration files. The remaining changed entries are binary
+assets (which carry no comments), JSON manifests (which cannot carry comments),
+or files whose change is described here and in `ZETA-FORK.md`. Adding markers
+is a mechanical compliance pass, not a request to write 206 explanations. The
+detailed history stays in `ZETA-FORK.md`; this file stays broad.
 
 ## Related
 

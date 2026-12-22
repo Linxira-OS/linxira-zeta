@@ -1,3 +1,4 @@
+# Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 # add wsh to path, source dynamic script from wsh token
 WAVETERM_WSHBINDIR={{.WSHBINDIR}}
 export PATH="$WAVETERM_WSHBINDIR:$PATH"

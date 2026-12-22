@@ -19,6 +19,7 @@ Start Zeta Terminal. A fresh profile opens a bilingual welcome guide with a lang
 - Each tile/pane inside a page owns its own small tab strip and can hold terminal, files, browser, System Info, Resource Manager or other blocks. Split a pane, drag the divider to resize, or magnify the focused pane. Pane tabs can also be torn out into their own window.
 - The right widget rail opens the common surfaces: **Terminal**, **Files**, **Web**, **System Info**, **Resource Manager**, **Git** and bottom **Settings**. `Ctrl+N` / `Cmd+N` opens a new block using `app:defaultnewblock`.
 - **New Window** from the tray creates another window connected to the same Terminal backend; each window keeps its own active workspace and tab.
+- The top bar controls follow the platform: macOS window buttons sit at the left; Windows/Linux controls sit at the right. The action group opens Files, split Down/Right, terminal search, the command palette, Settings and Notification settings. The `+` control follows the last tab and opens the add panel (terminal, files, browser, Notes, Notebook, Kanban, Canvas, Database, System Info, Resource Manager, Git, Help and Tips). Hover a big tab or pane tab to open its resource panel.
 
 ## Tray and background behavior
 
@@ -39,6 +40,7 @@ Start Zeta Terminal. A fresh profile opens a bilingual welcome guide with a lang
 - The primary GPU is the first hardware adapter, with virtual display adapters kept as fallbacks. Utilization comes from OS GPU counters (PDH on Windows, DRM/sysfs or `nvidia-smi` on Linux); total VRAM uses the Windows driver registry size when available and vendor readings where exposed. Fan/temperature inside the GPU need vendor SDKs or `nvidia-smi`; when no reliable reading exists the card says **Unavailable** rather than copying a CPU thermal zone into the GPU slot.
 - **Resource Manager** is the task-manager view: PID, PPID, name, CPU%, memory/RSS, threads and state, with sortable columns, name/PID filtering and a full scrollable list. Hold **Ctrl** to freeze the snapshot and current sort order; release to resume. **End** asks for confirmation, tries normal permission first, and on access denial requests explicit elevation (Windows UAC or Linux pkexec/sudo) without storing credentials or running the whole app elevated.
 - Tiles and page-like blocks carry a standard top-right close control; terminal, preview, browser and Git chrome use the same icon and tooltip. Window-scoped menu shortcuts use MyGo’s platform symbols (Ctrl on Windows/Linux, Command on macOS), while terminal copy/paste shows the exact per-platform chord. Right-click menus in these pages and the surrounding chrome use the Terminal theme and shortcut labels; empty or irrelevant context menus are suppressed.
+- **Tab resources**: hover a top tab or a pane tab to see its terminal process trees: CPU, RSS, process count and the top processes. The panel is anchored to the tab and uses the shared glass surface. For a local Linux/Windows terminal, the same panel can set hard **CPU cores** and **memory MB** (0 = unlimited). Limits are per terminal block, persisted with the block and shown only after the backend confirms them. Linux uses a user systemd scope; Windows uses a Job Object; macOS, SSH and WSL are read-only and disable Apply. Applying a new limit to a Linux terminal that has no scope shows **Restart required** and a restart action; the terminal restarts with the saved limit.
 
 ## Terminal and coding agent
 
@@ -50,10 +52,19 @@ Run `zetacode` in a terminal block to start the coding agent. The `agent:rendere
 With TSP enabled, open a new terminal block after changing the setting. TSP supports transcript, tool cards, pickers, dialogs and composer input; an unresponsive or unsupported guest falls back to terminal output. Zeta Code reports cwd changes back to the terminal so the Files tree follows the active workspace.
 
 ## Browser and preview blocks
-
 Web blocks use the system WebView (WebView2 on Windows, WebKitGTK on Linux) with native browser chrome and tabs; the right-rail **Web** button opens this surface at `web:defaulturl` (the Zeta repository by default), and new tabs use the same homepage. Address-bar searches use Bing when the UI language is Chinese and Google when it is English; a custom `web:defaultsearch` template takes precedence. Set `web:defaulturl` to `about:blank` if you prefer a blank browser start page. On Windows the agent can automate embedded pages through WebView2 CDP. On Linux, WebKitGTK has no CDP endpoint, so agent browser automation uses the external Chromium/CDP fallback.
 
 Preview blocks render local Markdown, text, unified diffs, CSV/TSV tables and common images. Other formats open in an external application or `zetaide` when available.
+## Notes, Notebook, Kanban, Canvas and Database
+The add panel after the tabs opens built-in local documents:
+
+- **Notes**: a Markdown note saved with the block (bounded to 256 KiB). The status line shows saved / unsaved / saving / failed and offers retry.
+- **Notebook**: an ordered Markdown/text cell list saved as versioned JSON with the block; add, delete, move and change cell kinds. It is a notebook editor, not a Jupyter kernel and it does not execute code.
+- **Kanban**: columns and cards saved as versioned JSON; add/delete columns and cards, edit text and move cards between columns. Movement is menu-driven.
+- **Canvas**: a bounded native sticky-note/shape scene saved with the block; add, delete and edit items, drag or nudge them with the keyboard, and reset.
+- **Database**: a read-only SQLite explorer. Choose a regular local `.db`/`.sqlite` file, browse tables/views and run one `SELECT`, read-only `PRAGMA` or `EXPLAIN` at a time. It invokes a system `sqlite3` with a fixed argument list, a 5-second timeout and bounded output; if `sqlite3` is not installed the view says so instead of pretending to read the file. Results are never persisted.
+
+These documents are local to their block: there is no document server, sync, sharing or repository write. Malformed saved metadata opens a safe empty view and keeps the original value until you edit or reset. Screen-cast is not part of this phase.
 
 ## Settings and language
 
@@ -89,6 +100,8 @@ Open Settings with the gear button at the bottom of the right widget rail (`Ctrl
 | Terminal newline | `Shift+Enter` | `Shift+Enter` |
 | Pause Resource Manager while held | `Ctrl` | `Ctrl` |
 | Open settings | `Ctrl+,` | `Cmd+,` |
+| Command palette | `Ctrl+Shift+P` | `Cmd+Shift+P` |
+| Search terminal output | `Ctrl+F` | `Cmd+F` |
 | User Guide | `F1` | `F1` |
 
 ## Troubleshooting and known limits
@@ -97,6 +110,7 @@ Open Settings with the gear button at the bottom of the right widget rail (`Ctrl
 - **Linux window**: install GTK 4 and WebKitGTK 6.0 runtime packages. Zeta Terminal ships no Chromium.
 - **Browser automation**: on Linux use an external Chromium/CDP browser; WebKitGTK automation is not available.
 - **Cwd shells**: shells without OSC 7 integration fall back to workspace/block cwd metadata; they do not invent a cwd.
+- **Resource limits**: hard CPU/memory caps are available only for local Linux (user systemd) and Windows (Job Object) terminals. macOS, SSH and WSL are read-only: the panel shows the reason and disables Apply. A Linux terminal that was started without a scope must be restarted once after saving a limit; the panel provides the restart action. These caps are operational limits, not a security sandbox.
 - **Package updates** are disabled in the current beta packaging line. Use the package manager or a new build to update.
 - **Headless or remote sessions**: open files in the connected terminal or IDE; remote preview is not rendered natively.
 

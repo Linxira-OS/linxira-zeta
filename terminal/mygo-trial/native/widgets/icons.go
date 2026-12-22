@@ -86,6 +86,7 @@ type iconSet struct {
 	Clear        *ui.SVG
 	Bell         *ui.SVG
 	Command      *ui.SVG
+	Database     *ui.SVG
 }
 
 // Icons is the single SVG icon set used by native shell, browser, panels and
@@ -145,6 +146,7 @@ var Icons = iconSet{
 	Clear:        icon(`<path d="M4 7h16M9 7V4h6v3M7 7l1 14h8l1-14"/>`),
 	Bell:         icon(`<path d="M6 16h12l-1.5-2V9a4.5 4.5 0 0 0-9 0v5z"/><path d="M10 19a2 2 0 0 0 4 0"/>`),
 	Command:      icon(`<path d="M15 4L9 20"/>`),
+	Database:     icon(`<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>`),
 }
 
 // NamedIcon resolves the shared icon names carried by TSP nodes. It returns
@@ -227,6 +229,8 @@ func NamedIcon(name string) *ui.SVG {
 		return Icons.Globe
 	case "more":
 		return Icons.More
+	case "database":
+		return Icons.Database
 	default:
 		return nil
 	}
@@ -248,7 +252,7 @@ func allIcons() []*ui.SVG {
 		icons.Send, icons.Search, icons.Copy, icons.Link, icons.Lock, icons.Image,
 		icons.Sparkle, icons.More, icons.CPU, icons.Users, icons.List, icons.Keyboard,
 		icons.Commit, icons.CornerDown, icons.Sidebar,
-		icons.Bell, icons.Command,
+		icons.Bell, icons.Command, icons.Database,
 		icons.Minimize, icons.Maximize, icons.Restore,
 	}
 }

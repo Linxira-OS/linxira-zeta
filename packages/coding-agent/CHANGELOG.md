@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Ask/console desktop notification titles now use `zetacode` instead of the retired `omp` name. The TUI still emits the same OSC 9/OSC 99 notification contract; Zeta Terminal's native host converts it to a system notification.
+
 ### Fixed
 
 - Cross-instance `agent://` peers now join the daemon's active global room, so `agent://peers` and peer reads/writes include other projects. The roster is ordered by recent activity and shows peer title, project, session id, status, and last activity; plain `@` peer mentions use the same recency order.

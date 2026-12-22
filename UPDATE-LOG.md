@@ -2,6 +2,16 @@
 
 ## 下一版本（Unreleased）
 
+### Zeta 1.5.36
+
+- Zeta Terminal 原生通知与顶栏：TUI 已发出的 OSC 9/OSC 99 完成、等待输入与错误通知现在由 MyGo host 转成系统通知（Windows toast / macOS Notification Center / Linux D-Bus），由 `term:desktopnotifications` 控制；通知标题使用 `zetacode` 而不是已退役的 `omp`。顶栏按平台放置窗口控制、文件/拆分/终端搜索/命令面板/设置/通知操作，`+` 跟随最后一个标签并打开添加面板（ADR-0186）。
+- 标签页资源与硬限制（ADR-0187 / REQ-270）：悬停大标签或窗格标签显示该 tab 内终端进程树的 CPU、RSS、进程数和排行；本地 Linux/Windows 终端可设置 CPU 核数与内存 MB。Linux 使用用户 systemd scope，Windows 使用 Job Object，macOS/SSH/WSL 明确只读；限制按块保存，只有 controller status 确认后才算生效，需要重启时提供重启动作。
+- 标签动效（REQ-271）：MyGo spring/颜色/淡入淡出驱动大标签和窗格标签的 hover、选中圆角边框、close 图标和水平活动指示器，并遵守 reduced motion；不改变关闭、拖动、重命名和菜单命中区域。
+- 内置本地文档（ADR-0188 / REQ-272）：Notes、Notebook、Kanban、Canvas 以有界块元数据保存；Database 为只读 SQLite 浏览器，使用固定参数 `sqlite3`、语句白名单、5 秒超时和输出上限，缺少引擎时明确提示。添加面板与命令面板可打开这些视图；Screen 暂缓。
+- MyGo 上游 pin 升级到 `v1.0.0-beta.14`（Go 1.27.3 保持兼容），并保留 Apache-2.0 LICENSE/NOTICE 与逐文件修改标记。
+
+> Terminal 发布线仍按 ADR-0163 休眠：本版只发布 Zeta Code，不创建 `zeta-terminal-v*` tag、不发布 Terminal 资产。
+
 ### Zeta 1.6.0（开发中）
 
 - Zeta Terminal 双语短指南与原生 Help/About：新增中英文 `mygo-trial/guide/user-guide*.md` 并嵌入 native host、随包放入 `docs/`；`Help → User Guide`（`F1`）提供 Markdown 弹窗与 English/简体中文切换，About 展示版本/构建信息（REQ-264）。

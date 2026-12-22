@@ -1,3 +1,4 @@
+# Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 # We source this file with -NoExit -File
 $env:PATH = {{.WSHBINDIR_PWSH}} + "{{.PATHSEP}}" + $env:PATH
 

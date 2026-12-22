@@ -31,6 +31,7 @@ import (
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/theme"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/tsp"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/wavesrv"
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/widgets"
 )
 
 // TabEntry is a lightweight tab row model for the native tab bar.
@@ -207,6 +208,11 @@ type App struct {
 	resourcePollCancel context.CancelFunc
 	resourcePolling    bool
 	resourcePruneWatch bool
+
+	tabAnims          *widgets.TabAnimations
+	paneTabAnims      *widgets.TabAnimations
+	tabIndicator      *widgets.TabIndicator
+	paneTabIndicators map[string]*widgets.TabIndicator
 }
 
 // AttachWindow gives the app its native window and prepares browser
@@ -336,6 +342,7 @@ func NewApp(client *wavesrv.Client) *App {
 		resourceStatuses:     make(map[string]*wavesrv.ControllerStatusData),
 		resourceErrors:       make(map[string]string),
 		resourcePollIDs:      make(map[string]bool),
+		paneTabIndicators:    make(map[string]*widgets.TabIndicator),
 	}
 }
 
@@ -978,6 +985,16 @@ func defaultNewBlockViewFor(raw string) string {
 		return "help"
 	case "tips":
 		return "tips"
+	case NotesViewID:
+		return NotesViewID
+	case NotebookViewID:
+		return NotebookViewID
+	case KanbanView:
+		return KanbanView
+	case CanvasView:
+		return CanvasView
+	case DatabaseViewName:
+		return DatabaseViewName
 	default:
 		return "term"
 	}

@@ -1,3 +1,4 @@
+// Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 import { ZetaAIIcon } from "@/app/element/zeta-ai-icon";
 import { fireAndForget, makeIconClass } from "@/util/util";
 import { useI18n } from "../../i18n";

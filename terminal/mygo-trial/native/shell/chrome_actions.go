@@ -1,3 +1,4 @@
+// Copyright 2026, Linxira OS contributors.
 // SPDX-License-Identifier: Apache-2.0
 
 package shell
@@ -109,6 +110,11 @@ func (a *App) renderAddBlockButton() {
 			a.addBlockItem(widgets.Icons.Terminal, i18n.BlockTerminal, func() { a.createBlockOfView("term") })
 			a.addBlockItem(widgets.Icons.File, i18n.RailFiles, a.openFilesPreview)
 			a.addBlockItem(widgets.Icons.Globe, i18n.BlockBrowser, func() { a.createBlockOfView("web") })
+			a.addBlockItem(widgets.Icons.File, i18n.BlockNewNotes, func() { a.createBlockOfView(NotesViewID) })
+			a.addBlockItem(widgets.Icons.List, i18n.BlockNewNotebook, func() { a.createBlockOfView(NotebookViewID) })
+			a.addBlockItem(widgets.Icons.Workspace, i18n.BlockKanban, func() { a.createBlockOfView(KanbanView) })
+			a.addBlockItem(widgets.Icons.Image, i18n.BlockCanvas, func() { a.createBlockOfView(CanvasView) })
+			a.addBlockItem(widgets.Icons.Database, i18n.BlockDatabase, func() { a.createBlockOfView(DatabaseViewName) })
 			a.addBlockItem(widgets.Icons.CPU, i18n.BlockSysinfo, func() { a.createBlockOfView("sysinfo") })
 			a.addBlockItem(widgets.Icons.List, i18n.BlockProcessviewer, func() { a.createBlockOfView("processviewer") })
 			a.addBlockItem(widgets.Icons.Commit, i18n.RailGit, func() { a.toggleGitPane("changes") })
@@ -164,6 +170,11 @@ func (a *App) paletteCommands() []command.Item {
 		{ID: "pane.close", Title: a.t(i18n.MenuClosePane), Keywords: "pane close", Shortcut: cmd(ui.Cmd, ui.KeyW)},
 		{ID: "view.files", Title: a.t(i18n.RailFiles), Keywords: "files preview tree", Shortcut: cmd(ui.Cmd|ui.Shift, ui.KeyE)},
 		{ID: "view.git", Title: a.t(i18n.RailGit), Keywords: "git changes branches"},
+		{ID: "view.notes", Title: a.t(i18n.BlockNotes), Keywords: "notes markdown note"},
+		{ID: "view.notebook", Title: a.t(i18n.BlockNotebook), Keywords: "notebook cells docs"},
+		{ID: "view.kanban", Title: a.t(i18n.BlockKanban), Keywords: "kanban board cards"},
+		{ID: "view.canvas", Title: a.t(i18n.BlockCanvas), Keywords: "canvas notes sticky"},
+		{ID: "view.database", Title: a.t(i18n.BlockDatabase), Keywords: "database sqlite query"},
 		{ID: "view.system", Title: a.t(i18n.BlockSysinfo), Keywords: "system info cpu"},
 		{ID: "view.resources", Title: a.t(i18n.BlockProcessviewer), Keywords: "process resource manager"},
 		{ID: "view.help", Title: a.t(i18n.MenuUserGuide), Keywords: "help guide", Shortcut: cmd(0, ui.KeyF1)},
@@ -194,6 +205,16 @@ func (a *App) runPaletteCommand(id string) {
 		a.openFilesPreview()
 	case "view.git":
 		a.toggleGitPane("changes")
+	case "view.notes":
+		a.createBlockOfView(NotesViewID)
+	case "view.notebook":
+		a.createBlockOfView(NotebookViewID)
+	case "view.kanban":
+		a.createBlockOfView(KanbanView)
+	case "view.canvas":
+		a.createBlockOfView(CanvasView)
+	case "view.database":
+		a.createBlockOfView(DatabaseViewName)
 	case "view.system":
 		a.createBlockOfView("sysinfo")
 	case "view.resources":

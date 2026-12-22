@@ -1,3 +1,4 @@
+# Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 # this file is sourced with -C
 # Add Wave binary directory to PATH
 set -x PATH {{.WSHBINDIR}} $PATH

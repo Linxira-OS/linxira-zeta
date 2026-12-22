@@ -1,3 +1,4 @@
+// Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 import { UserConfig, defineConfig, mergeConfig } from "vitest/config";
 import electronViteConfig from "./electron.vite.config";
 

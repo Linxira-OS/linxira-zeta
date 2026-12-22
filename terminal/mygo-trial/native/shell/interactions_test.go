@@ -122,7 +122,7 @@ func TestShellHasNoLeftSidebarAndShowsRightRail(t *testing.T) {
 	}
 	tt.Hover("Add a tab or pane")
 	tt.Frame()
-	if !tt.HasText("New block") || !tt.HasText("Browser") {
+	if !tt.HasText("New block") || !tt.HasText("Browser") || !tt.HasText("New Notes") || !tt.HasText("New Notebook") || !tt.HasText("Kanban") || !tt.HasText("Canvas") || !tt.HasText("Database") {
 		t.Fatalf("hovering add did not open its panel: %v", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)

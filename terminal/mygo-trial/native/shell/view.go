@@ -172,6 +172,18 @@ func (a *App) vibrantSurfaces() bool {
 func (a *App) View() {
 	a.ensureShellState()
 	a.Start()
+	if a.tabAnims == nil {
+		a.tabAnims = widgets.NewTabAnimations()
+	}
+	if a.paneTabAnims == nil {
+		a.paneTabAnims = widgets.NewTabAnimations()
+	}
+	if a.tabIndicator == nil || !a.tabIndicator.Alive() {
+		a.tabIndicator = widgets.NewTabIndicator()
+	}
+	for _, tab := range a.Tabs.Peek() {
+		a.tabAnims.Tab(tab.ID, widgets.TabBig)
+	}
 	ui.Column().Style(s.Dynamic(func() s.Attr {
 		if a.vibrantSurfaces() {
 			return s.Of(
@@ -399,6 +411,8 @@ func (a *App) renderTabs() {
 			activeTab = snap.TabID
 		}
 		row := ui.Row().Style(tabRowStyle).Role(ui.RoleTabList).Label(a.t(i18n.ChromeTabs))
+		tabEls := make([]ui.Element, 0, len(tabs))
+		activeIndex := -1
 		row.Children(func() {
 			for _, tab := range tabs {
 				tab := tab
@@ -428,11 +442,16 @@ func (a *App) renderTabs() {
 				label := a.displayTabName(tab, snap)
 				resourceState := a.resourceTabPanel(tab, label)
 				a.watchResourcePanel(resourceState)
+				var anim *widgets.TabAnimation
+				if a.tabAnims != nil {
+					anim = a.tabAnims.Tab(tab.ID, widgets.TabBig)
+				}
 				tabEl = widgets.TabFrom(widgets.TabSpec{
 					Active:     tab.ID == activeTab,
 					Label:      label,
 					Icon:       widgets.Icons.Terminal,
 					Variant:    widgets.TabBig,
+					Animation:  anim,
 					CloseLabel: a.t(i18n.CommonClose),
 					OnClose:    func() { a.closeTab(tab.ID) },
 					OnClick:    func() { a.setActiveTab(tab.ID) },
@@ -462,14 +481,33 @@ func (a *App) renderTabs() {
 					},
 					MenuPopover: true,
 				})
-				tabEl = tabEl.OnHover(func(in bool) { a.resourcePanelHover(resourceState, in) })
+				tabEl = tabEl.OnHover(func(in bool) {
+					if anim != nil {
+						anim.SetHovered(in)
+					}
+					a.resourcePanelHover(resourceState, in)
+				})
 				ui.Popover(tabEl, resourceState.open, func(panel ui.Element) {
 					a.renderResourcePanel(panel, resourceState)
 				}, ui.Placement{Side: ui.SideBottom, Offset: 6})
+				if tab.ID == activeTab {
+					activeIndex = len(tabEls)
+				}
+				tabEls = append(tabEls, tabEl)
 				_ = tabEl
 			}
 			a.renderAddBlockButton()
 		})
+		if a.tabIndicator != nil {
+			row = a.tabIndicator.Show(row, tabEls, activeIndex)
+		}
+		if a.tabAnims != nil {
+			keys := make([]string, 0, len(tabs))
+			for _, tab := range tabs {
+				keys = append(keys, tab.ID)
+			}
+			a.tabAnims.Retain(keys)
+		}
 	})
 }
 
@@ -891,17 +929,25 @@ func (a *App) renderPane(snap *wavesrv.Snapshot, pane *wavesrv.Block) {
 	active := wavesrv.ActiveBlockInPane(pane)
 	ui.Column().Style(blockStyle).Children(func() {
 		if len(pane.SubBlockIDs) > 1 {
-			widgets.CompactTabStrip(a.t(i18n.ChromePaneTabs), func() {
+			var strip ui.Element
+			paneTabEls := make([]ui.Element, 0, len(pane.SubBlockIDs))
+			activeIndex := -1
+			strip = widgets.CompactTabStrip(a.t(i18n.ChromePaneTabs), func() {
 				for _, childID := range pane.SubBlockIDs {
 					childID := childID
 					title := a.blockTitleText(snap, childID)
 					resourceState := a.resourcePaneTabPanel(snap, pane, childID, title)
 					a.watchResourcePanel(resourceState)
+					var anim *widgets.TabAnimation
+					if a.paneTabAnims != nil {
+						anim = a.paneTabAnims.Tab(pane.OID+"/"+childID, widgets.TabSmall)
+					}
 					var paneTabEl ui.Element
 					paneTabEl = widgets.TabFrom(widgets.TabSpec{
 						Active:     active == childID,
 						Label:      title,
 						Variant:    widgets.TabSmall,
+						Animation:  anim,
 						CloseLabel: a.t(i18n.CommonClose),
 						OnClick:    func() { a.setPaneActive(pane.OID, childID) },
 						OnClose:    func() { a.closePaneChild(pane.OID, childID) },
@@ -919,14 +965,32 @@ func (a *App) renderPane(snap *wavesrv.Snapshot, pane *wavesrv.Block) {
 						},
 						MenuPopover: true,
 					})
-					paneTabEl = paneTabEl.OnHover(func(in bool) { a.resourcePanelHover(resourceState, in) })
+					paneTabEl = paneTabEl.OnHover(func(in bool) {
+						if anim != nil {
+							anim.SetHovered(in)
+						}
+						a.resourcePanelHover(resourceState, in)
+					})
 					ui.Popover(paneTabEl, resourceState.open, func(panel ui.Element) {
 						a.renderResourcePanel(panel, resourceState)
 					}, ui.Placement{Side: ui.SideBottom, Offset: 4})
+					if active == childID {
+						activeIndex = len(paneTabEls)
+					}
+					paneTabEls = append(paneTabEls, paneTabEl)
 					_ = paneTabEl
 				}
 				widgets.CompactIconButton(widgets.Icons.Plus, a.t(i18n.ChromeNewPaneTab), func() { a.addPaneBlock(pane.OID) })
 			})
+			if a.paneTabIndicators == nil {
+				a.paneTabIndicators = make(map[string]*widgets.TabIndicator)
+			}
+			indicator := a.paneTabIndicators[pane.OID]
+			if indicator == nil || !indicator.Alive() {
+				indicator = widgets.NewTabIndicator()
+				a.paneTabIndicators[pane.OID] = indicator
+			}
+			strip = indicator.Show(strip, paneTabEls, activeIndex)
 		}
 		ui.Column().Style(blockContentStyle).Children(func() {
 			child := snap.Blocks[active]
@@ -961,6 +1025,16 @@ func (a *App) renderBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
 		a.renderHelpBlock(snap, block)
 	case "tips":
 		a.renderTipsBlock(snap, block)
+	case NotesViewID:
+		a.renderNotesBlock(snap, block)
+	case NotebookViewID:
+		a.renderNotebookBlock(snap, block)
+	case KanbanView:
+		a.RenderKanbanBlock(snap, block)
+	case CanvasView:
+		a.RenderCanvasBlock(snap, block)
+	case DatabaseViewName:
+		a.RenderDatabaseBlock(snap, block)
 	default:
 		a.renderGenericBlock(snap, block, view)
 	}
@@ -1026,6 +1100,16 @@ func (a *App) blockTitleText(snap *wavesrv.Snapshot, id string) string {
 				return a.t(i18n.BlockHelp)
 			case "tips":
 				return a.t(i18n.BlockTips)
+			case NotesViewID:
+				return a.t(i18n.BlockNotes)
+			case NotebookViewID:
+				return a.t(i18n.BlockNotebook)
+			case KanbanView:
+				return a.t(i18n.BlockKanban)
+			case CanvasView:
+				return a.t(i18n.BlockCanvas)
+			case DatabaseViewName:
+				return a.t(i18n.BlockDatabase)
 			case "":
 				return a.tf(i18n.BlockFallbackFormat, shortID(id))
 			default:
@@ -1067,6 +1151,16 @@ func blockTitleText(snap *wavesrv.Snapshot, id string) string {
 		return "System Info"
 	case "processviewer":
 		return "Resource Manager"
+	case NotesViewID:
+		return "Notes"
+	case NotebookViewID:
+		return "Notebook"
+	case KanbanView:
+		return "Kanban"
+	case CanvasView:
+		return "Canvas"
+	case DatabaseViewName:
+		return "Database"
 	case "":
 		return "Block " + shortID(id)
 	default:

@@ -1,3 +1,4 @@
+// Copyright 2026, Linxira OS contributors.
 // SPDX-License-Identifier: Apache-2.0
 
 package shell
@@ -1324,6 +1325,24 @@ func (a *App) renderResourceLimits(state *resourcePanelState) {
 		if state.noticeDetail != "" {
 			ui.Text(state.noticeDetail).Style(s.FontSize(theme.FontXS), muted, s.Wrap(true))
 		}
+	}
+	restartNeeded := state.noticeKey == i18n.ResourceRestartRequiredNotice ||
+		(target.Status != nil && resourceRestartRequiredText(target.Status.ResourceError))
+	if restartNeeded {
+		ui.Button(a.t(i18n.TerminalRestart)).OnClick(func() {
+			blockID := state.limitBlockID
+			if blockID == "" {
+				return
+			}
+			state.noticeKey = i18n.ResourceRestartRequiredNotice
+			state.noticeDetail = ""
+			state.noticeTone = theme.ToneWarning
+			a.restartTerminalBlock(blockID)
+			if state.open != nil {
+				state.open.Set(false)
+			}
+			a.bumpResourceRev()
+		})
 	}
 }
 

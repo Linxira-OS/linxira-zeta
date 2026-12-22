@@ -1,5 +1,6 @@
 // Copyright 2026, Linxira OS
 // SPDX-License-Identifier: Apache-2.0
+// Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 
 import { globalStore } from "@/app/store/global";
 import { modalsModel } from "@/app/store/modalmodel";

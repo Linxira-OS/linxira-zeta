@@ -355,7 +355,9 @@ func TestTerminalDurableToggleAndActionsMenu(t *testing.T) {
 		t.Fatalf("choose durable restart: %v", err)
 	}
 	waitForShellTest(t, "durable restart RPCs", func() bool {
-		return len(fake.callsOf("setmeta")) > 0 && len(fake.callsOf("controllerresync")) > 0
+		return len(fake.callsOf("setmeta")) > 0 &&
+			len(fake.callsOf("controllerdestroy")) > 0 &&
+			len(fake.callsOf("controllerresync")) > 0
 	})
 	oref, meta := decodeSetMetaPayload(t, fake)
 	if oref != "block:block-1" || meta["term:durable"] != true {

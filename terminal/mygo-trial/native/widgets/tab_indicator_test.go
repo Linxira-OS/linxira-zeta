@@ -1,3 +1,4 @@
+// Copyright 2026, Linxira OS contributors.
 // SPDX-License-Identifier: Apache-2.0
 
 package widgets_test
