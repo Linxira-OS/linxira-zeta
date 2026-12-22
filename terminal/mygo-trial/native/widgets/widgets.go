@@ -259,6 +259,10 @@ type TabSpec struct {
 	// MenuPopover draws the context menu inside the window (PopoverMenu)
 	// with the same theme look as a menu button, instead of the system menu.
 	MenuPopover bool
+	// Animation, when set, animates the tab's background, border, icon and
+	// close icon. Keep one per tab across strip rebuilds, as TabAnimations
+	// does; nil keeps the plain styles and no motion.
+	Animation *TabAnimation
 }
 
 // Tab is one tab in a tab strip. onClose may be nil; icon may be nil.
@@ -306,7 +310,17 @@ func TabFrom(spec TabSpec) ui.Element {
 			rowStyle = tabActiveStyle
 		}
 	}
+	animated := spec.Animation != nil
+	if animated {
+		// The animation paints the background and border itself, so the
+		// row keeps the same box, radius and text states with no fill.
+		rowStyle = animatedTabRowStyle(spec.Variant, spec.Active)
+		spec.Animation.SetActive(spec.Active)
+	}
 	row := ui.Row().Style(rowStyle)
+	if animated {
+		row = row.OnHover(spec.Animation.SetHovered).Draw(spec.Animation.paint)
+	}
 	onPointer := func(ev ui.PointerEvent) {
 		if ev.Kind != ui.PointerPress {
 			return
@@ -361,10 +375,11 @@ func TabFrom(spec TabSpec) ui.Element {
 				if spec.Variant == TabSmall {
 					iconSize = theme.IconXS
 				}
-				ui.Icon(spec.Icon).Style(
-					s.Width(iconSize), s.Height(iconSize),
-					s.TextColor(color),
-				)
+				iconAttrs := []s.Attr{s.Width(iconSize), s.Height(iconSize), s.TextColor(color)}
+				if animated {
+					iconAttrs = append(iconAttrs, ui.LivePose(ui.AnimatedPose{Scale: spec.Animation.iconScale}))
+				}
+				ui.Icon(spec.Icon).Style(iconAttrs...)
 			}
 			labelStyle := s.Of(s.FontSize(labelSize), s.SingleLine(true), s.MaxWidth(maxLabel))
 			if spec.Active {
@@ -388,7 +403,15 @@ func TabFrom(spec TabSpec) ui.Element {
 				}
 			})
 			closeBtn.Children(func() {
-				ui.Icon(Icons.Close).Style(s.Width(closeIconSize), s.Height(closeIconSize))
+				closeAttrs := []s.Attr{s.Width(closeIconSize), s.Height(closeIconSize)}
+				if animated {
+					// The icon fades and shrinks in its own box, so the
+					// close button keeps the full control as its target.
+					closeAttrs = append(closeAttrs,
+						ui.LiveOpacity(spec.Animation.closeAlpha),
+						ui.LivePose(ui.AnimatedPose{Scale: spec.Animation.closeScale}))
+				}
+				ui.Icon(Icons.Close).Style(closeAttrs...)
 			})
 		}
 	})
