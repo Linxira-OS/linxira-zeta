@@ -291,7 +291,14 @@ async function connectServerLive(
 	const source = loaded.sources[name];
 	const errors: string[] = [];
 	if (manager.getConnectionStatus(name) === "disconnected") {
-		const result = await manager.connectServers({ [name]: config }, source ? { [name]: source } : {});
+		// Explicit install/enable mutations must report the real connect outcome
+		// (including rollbackable failures) instead of a mid-handshake "connecting".
+		const result = await manager.connectServers(
+			{ [name]: config },
+			source ? { [name]: source } : {},
+			undefined,
+			0,
+		);
 		const error = result.errors.get(name);
 		if (error) errors.push(error);
 	}

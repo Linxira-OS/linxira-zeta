@@ -15,6 +15,7 @@
 
 - Cross-instance `agent://` peers now advertise every live serve-hosted root and standalone session independently, never attached display replicas; `agent://<pid>/<root>` targeting, non-primary reply routing, metadata refresh, and disconnect cleanup keep `agent://peers` live and addressable (ADR-0191).
 - MCP Unicode schema regex compilation, `mcp__` host-tool reservation, OAuth endpoint scheme validation, and project MCP/Exa opt-out isolation.
+- MCP optional empty string arguments are preserved when the server schema accepts them and omitted only when the schema rejects the empty value, identically on direct and Task-proxy paths.
 - Resume now runs unanswered tool calls after display-only messages; idle cache warming stops after a failed main stream; evicted eval `agent()` handles remain usable.
 - Decoded-audio budget clamping/source notes and destination-model media limits for compaction and side requests.
 - SQLite `+` selector parsing, write format-drift reporting, LSP code-action line filtering, project-local `tsc` resolution, auth-broker token race, todo JSON `op`, `provider/*` slash matching, discovery proxy support, MCP optional empty strings, symlink cwd equality, and `tab.observe` deadline/cancel propagation.

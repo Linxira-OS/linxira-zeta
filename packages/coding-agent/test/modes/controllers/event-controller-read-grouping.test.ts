@@ -151,34 +151,24 @@ describe("EventController read-group accretion", () => {
 		expect(header(groups[0]!)).toContain("Read (4)");
 	});
 
-	it("nests a read-only completion's usage inside the active group", async () => {
+	it("keeps read groups free of per-request usage rows", async () => {
 		cfgDisplayShowTokenUsage.set(settings, true);
 		const { controller, ctx } = createFixture();
-		const message = assistantMessage([thinking("Reviewing the target"), read("usage.ts:1-50")]);
-		message.usage = {
-			input: 1234,
-			output: 7,
-			cacheRead: 0,
-			cacheWrite: 0,
-			totalTokens: 1241,
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-		};
-		message.timestamp = new Date(2026, 0, 2, 3, 4, 5).getTime();
-
-		await controller.handleEvent({ type: "message_start", message } as AgentSessionEvent);
-		await controller.handleEvent({ type: "message_update", message } as AgentSessionEvent);
-		await controller.handleEvent({ type: "message_end", message } as AgentSessionEvent);
+		await streamCompletion(controller, [read("usage.ts:1-50")]);
 
 		const [group] = readGroups(ctx);
 		expect(group).toBeDefined();
-		expect(usageBlocks(ctx)).toEqual([group!.block]);
+		expect(usageBlocks(ctx)).toEqual([]);
 	});
 
-	it("keeps usage standalone when visible content follows a read", async () => {
+	it("puts the turn usage footer on the final answer, not the read group", async () => {
 		cfgDisplayShowTokenUsage.set(settings, true);
 		const { controller, ctx } = createFixture();
-		const message = assistantMessage([read("usage.ts:1-50"), thinking("Read complete")]);
-		message.usage = {
+		await streamCompletion(controller, [read("usage.ts:1-50")]);
+
+		const final = assistantMessage([{ type: "text", text: "Read complete" }]);
+		final.stopReason = "stop";
+		final.usage = {
 			input: 1234,
 			output: 7,
 			cacheRead: 0,
@@ -186,46 +176,15 @@ describe("EventController read-group accretion", () => {
 			totalTokens: 1241,
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 		};
-		message.timestamp = new Date(2026, 0, 2, 3, 4, 5).getTime();
-
-		await controller.handleEvent({ type: "message_start", message } as AgentSessionEvent);
-		await controller.handleEvent({ type: "message_update", message } as AgentSessionEvent);
-		await controller.handleEvent({ type: "message_end", message } as AgentSessionEvent);
+		final.timestamp = new Date(2026, 0, 2, 3, 4, 5).getTime();
+		await controller.handleEvent({ type: "message_start", message: final } as AgentSessionEvent);
+		await controller.handleEvent({ type: "message_update", message: final } as AgentSessionEvent);
+		await controller.handleEvent({ type: "message_end", message: final } as AgentSessionEvent);
 
 		const [group] = readGroups(ctx);
-		expect(group).toBeDefined();
 		const usage = usageBlocks(ctx);
 		expect(usage).toHaveLength(1);
-		expect(usage[0]).not.toBe(group!.block);
-	});
-
-	it("starts a fresh group after standalone usage for a mixed-tool turn ending in read", async () => {
-		cfgDisplayShowTokenUsage.set(settings, true);
-		const { controller, ctx } = createFixture();
-		const message = assistantMessage([toolCall("bash", "bash-mixed", { command: "true" }), read("first.ts:1-50")]);
-		message.usage = {
-			input: 1234,
-			output: 7,
-			cacheRead: 0,
-			cacheWrite: 0,
-			totalTokens: 1241,
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-		};
-		message.timestamp = new Date(2026, 0, 2, 3, 4, 5).getTime();
-
-		await controller.handleEvent({ type: "message_start", message } as AgentSessionEvent);
-		await controller.handleEvent({ type: "message_update", message } as AgentSessionEvent);
-		await controller.handleEvent({ type: "message_end", message } as AgentSessionEvent);
-		await streamCompletion(controller, [read("second.ts:1-50")]);
-
-		const groups = readGroups(ctx);
-		expect(groups).toHaveLength(2);
-		const blocks = ctx.shell.transcript.blocks();
-		const firstGroupIndex = blocks.indexOf(groups[0]!.block);
-		const usageIndex = blocks.indexOf(usageBlocks(ctx)[0]!);
-		const secondGroupIndex = blocks.indexOf(groups[1]!.block);
-		expect(firstGroupIndex).toBeLessThan(usageIndex);
-		expect(usageIndex).toBeLessThan(secondGroupIndex);
+		expect(usage[0]).not.toBe(group?.block);
 	});
 
 	it("starts a new group after a completion that renders visible reasoning", async () => {
