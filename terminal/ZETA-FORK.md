@@ -124,6 +124,8 @@ and REQ-149.
 
 | 2026-12-22 | `mygo-trial/native/{browser/*,shell/{browser_integration.go,pane_actions.go,system_info_view.go,guide.go,pane_actions_test.go,system_info_view_test.go},i18n/*}`, `mygo-trial/guide/*` | Browser blocks now open `web:defaulturl` (Zeta repository by default), seed persisted blank tabs, and use the homepage for new tabs; address-bar searches use Bing for Chinese and Google for English unless `web:defaultsearch` is custom. System Info hides unavailable GPU fan/temperature cards by default with a context-menu override persisted in `sysinfo.json`; welcome gained a locale dropdown. Tests cover homepage metadata, locale search templates, and sensor visibility. |
 
+| 2026-12-22 | `mygo-trial/native/shell/{preview_integration.go,preview_integration_test.go}`, `pkg/util/shellutil/{shellutil_nu_test.go,shellintegration/shell_runtime_test.go}` | Files/Preview header no longer collapses the shell root to `.`: it shows the root basename and real parent path, with the full path as tooltip. Added shell-runtime OSC 7 checks for Git Bash and PowerShell 7, plus the common shell-path detection matrix (bash/zsh/fish/pwsh) so per-shell cwd support stays explicit. |
+
 When further JavaScript, Go, build, or asset files are modified, add one row per
 material change and keep the upstream `LICENSE`/`NOTICE` intact.
 

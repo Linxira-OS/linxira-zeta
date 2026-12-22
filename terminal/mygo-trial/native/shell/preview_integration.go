@@ -118,18 +118,21 @@ func (a *App) openPreviewPath(blockID, path string) {
 	})
 }
 
-func (a *App) renderPreviewHeader(path string, onUp func(), blockID string) {
-	label := filepath.Base(path)
-	parent := filepath.Dir(path)
-	if wd := a.WorkingDir(); wd != "" {
-		if rel, err := filepath.Rel(wd, path); err == nil && !strings.HasPrefix(rel, "..") {
-			label = filepath.Base(rel)
-			parent = filepath.Dir(rel)
-		}
+func previewHeaderPath(path string) (label, parent string) {
+	path = filepath.Clean(strings.TrimSpace(path))
+	if path == "." || path == "" {
+		return path, ""
 	}
+	label = filepath.Base(path)
+	parent = filepath.Dir(path)
 	if parent == "." || parent == string(filepath.Separator) {
 		parent = ""
 	}
+	return label, parent
+}
+
+func (a *App) renderPreviewHeader(path string, onUp func(), blockID string) {
+	label, parent := previewHeaderPath(path)
 	widgets.Toolbar(func() {
 		if onUp != nil {
 			widgets.IconButton(widgets.Icons.ArrowUp, a.t(i18n.PreviewParentFolder), onUp)
@@ -138,12 +141,12 @@ func (a *App) renderPreviewHeader(path string, onUp func(), blockID string) {
 			s.Width(theme.IconSM), s.Height(theme.IconSM),
 			s.TextColor(s.Palette.TextMuted),
 		)
-		ui.Text(label).Style(
+		ui.Text(label).Tooltip(path).Style(
 			s.FontSize(theme.FontSM), s.FontWeight(s.Medium),
 			s.SingleLine(true),
 		)
 		if parent != "" {
-			ui.Text(parent).Style(
+			ui.Text(parent).Tooltip(path).Style(
 				s.FontSize(theme.FontXS), muted,
 				s.SingleLine(true), s.Grow(1), s.MinWidth(s.Px(0)),
 			)
