@@ -186,6 +186,7 @@ func (a *App) View() {
 		a.registerLocaleWatch()
 		a.registerWelcomeLanguageWatch()
 		a.registerSidebarModeBridge()
+		a.registerResourcePanelPruneWatch()
 		ui.Dynamic(func() {
 			_ = a.locale.Get()
 			a.renderShellContent()
@@ -424,9 +425,12 @@ func (a *App) renderTabs() {
 					continue
 				}
 				var tabEl ui.Element
+				label := a.displayTabName(tab, snap)
+				resourceState := a.resourceTabPanel(tab, label)
+				a.watchResourcePanel(resourceState)
 				tabEl = widgets.TabFrom(widgets.TabSpec{
 					Active:     tab.ID == activeTab,
-					Label:      a.displayTabName(tab, snap),
+					Label:      label,
 					Icon:       widgets.Icons.Terminal,
 					Variant:    widgets.TabBig,
 					CloseLabel: a.t(i18n.CommonClose),
@@ -458,6 +462,10 @@ func (a *App) renderTabs() {
 					},
 					MenuPopover: true,
 				})
+				tabEl = tabEl.OnHover(func(in bool) { a.resourcePanelHover(resourceState, in) })
+				ui.Popover(tabEl, resourceState.open, func(panel ui.Element) {
+					a.renderResourcePanel(panel, resourceState)
+				}, ui.Placement{Side: ui.SideBottom, Offset: 6})
 				_ = tabEl
 			}
 			a.renderAddBlockButton()
@@ -887,7 +895,10 @@ func (a *App) renderPane(snap *wavesrv.Snapshot, pane *wavesrv.Block) {
 				for _, childID := range pane.SubBlockIDs {
 					childID := childID
 					title := a.blockTitleText(snap, childID)
-					widgets.TabFrom(widgets.TabSpec{
+					resourceState := a.resourcePaneTabPanel(snap, pane, childID, title)
+					a.watchResourcePanel(resourceState)
+					var paneTabEl ui.Element
+					paneTabEl = widgets.TabFrom(widgets.TabSpec{
 						Active:     active == childID,
 						Label:      title,
 						Variant:    widgets.TabSmall,
@@ -908,6 +919,11 @@ func (a *App) renderPane(snap *wavesrv.Snapshot, pane *wavesrv.Block) {
 						},
 						MenuPopover: true,
 					})
+					paneTabEl = paneTabEl.OnHover(func(in bool) { a.resourcePanelHover(resourceState, in) })
+					ui.Popover(paneTabEl, resourceState.open, func(panel ui.Element) {
+						a.renderResourcePanel(panel, resourceState)
+					}, ui.Placement{Side: ui.SideBottom, Offset: 4})
+					_ = paneTabEl
 				}
 				widgets.CompactIconButton(widgets.Icons.Plus, a.t(i18n.ChromeNewPaneTab), func() { a.addPaneBlock(pane.OID) })
 			})
