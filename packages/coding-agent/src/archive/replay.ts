@@ -151,7 +151,7 @@ const HEADER_CONCURRENCY = 32;
 /** Tools whose calls are reported as dry-run commands, never replayed. */
 const COMMAND_TOOLS = new Set(["bash", "ssh_exec", "eval"]);
 /** Shell-like aliases trivially reported as commands when their arguments carry `command`. */
-const SHELL_LIKE_TOOLS = new Set(["sh", "shell", "exec", "run_command", "terminal"]);
+const SHELL_LIKE_TOOLS = new Set(["sh", "shell", "exec", "terminal"]);
 /** Built-in tools that never edit a filesystem path. */
 const NON_MUTATING_TOOLS = new Set([
 	"read",

@@ -56,3 +56,30 @@ export async function writeTokenFile(file: string, token: string): Promise<void>
 export function generateToken(): string {
 	return crypto.randomBytes(32).toString("base64url");
 }
+
+function pause(ms: number): Promise<void> {
+	const { promise, resolve } = Promise.withResolvers<void>();
+	setTimeout(resolve, ms);
+	return promise;
+}
+
+/**
+ * Return the existing token file, or atomically publish `token` as the first
+ * one. A concurrent creator can expose the file between exclusive creation and
+ * its first write; losers re-read until the winner's content is visible instead
+ * of overwriting it with a second token.
+ */
+export async function ensureTokenFile(file: string, token = generateToken()): Promise<string> {
+	const existing = await readTokenFile(file);
+	if (existing) return existing;
+	if (await createTokenFileExclusive(file, token)) return token;
+	for (let attempt = 0; attempt < 100; attempt += 1) {
+		const fromRace = await readTokenFile(file);
+		if (fromRace) return fromRace;
+		await pause(5);
+	}
+	// Last resort after a vanished or permanently empty file: keep the CLI
+	// usable with a token; a healthy winner is already visible by now.
+	await writeTokenFile(file, token);
+	return token;
+}

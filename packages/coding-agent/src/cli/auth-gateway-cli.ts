@@ -56,7 +56,7 @@ import {
 	resolveEffectiveSettings,
 } from "../session/auth-broker-config";
 import { GATEWAY_MODEL_KINDS, runAuthGatewayStdio } from "./auth-gateway-stdio";
-import { createTokenFileExclusive, generateToken, readTokenFile, writeTokenFile } from "./token-file";
+import { ensureTokenFile, generateToken, readTokenFile, writeTokenFile } from "./token-file";
 
 export type AuthGatewayAction = "serve" | "stdio" | "token" | "status" | "check";
 
@@ -96,17 +96,7 @@ function getTokenFilePath(): string {
 }
 
 async function ensureToken(): Promise<string> {
-	const existing = await readTokenFile(getTokenFilePath());
-	if (existing) return existing;
-	const token = generateToken();
-	if (await createTokenFileExclusive(getTokenFilePath(), token)) return token;
-	// Another concurrent invocation won the create race; read what they wrote.
-	const fromRace = await readTokenFile(getTokenFilePath());
-	if (fromRace) return fromRace;
-	// File existed-then-disappeared between EEXIST and read; last resort, write
-	// our generated token unconditionally so callers don't see an empty string.
-	await writeTokenFile(getTokenFilePath(), token);
-	return token;
+	return ensureTokenFile(getTokenFilePath());
 }
 
 function createBrokerClient(brokerConfig: AuthBrokerClientConfig): AuthBrokerClient {
