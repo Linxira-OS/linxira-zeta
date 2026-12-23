@@ -149,6 +149,13 @@ revision/hash and an optional content-addressed plugin pack:
 <teamRoot>/.zeta/personas/audit.jsonl
 ```
 
+Creating a persona also registers its role in the Team catalog, so
+`vibe_spawn`/`/team spawn <role>` can address it: a new role is `ephemeral` with
+`write: false` and the catalog's policy-allowed read scopes (a persona gains
+capability through its pack, never through repository write scope). A role the
+catalog already defines keeps its own lifecycle/write/scopes; deleting a persona
+retires only the write-less ephemeral role it registered, as a tombstone.
+
 A first-level Team worker whose role slug matches an enabled persona receives
 that persona's identity (frozen at session creation) and its content-addressed
 pack loaded into that session only. Nested workers never bind a persona and are
