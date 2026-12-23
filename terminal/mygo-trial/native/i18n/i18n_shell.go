@@ -63,6 +63,35 @@ const (
 	CommonCancel Key = "common.cancel"
 	CommonSave   Key = "common.save"
 
+	// Terminal session selector (terminal-owned durable jobs, not agent chat).
+	SessionSelectorTitle          Key = "sessionSelector.title"
+	SessionSelectorSubtitle       Key = "sessionSelector.subtitle"
+	SessionSelectorClose          Key = "sessionSelector.close"
+	SessionSelectorReload         Key = "sessionSelector.reload"
+	SessionSelectorLoading        Key = "sessionSelector.loading"
+	SessionSelectorEmptyTitle     Key = "sessionSelector.emptyTitle"
+	SessionSelectorEmptyBody      Key = "sessionSelector.emptyBody"
+	SessionSelectorErrorTitle     Key = "sessionSelector.errorTitle"
+	SessionSelectorUnavailable    Key = "sessionSelector.unavailable"
+	SessionSelectorUnknownCommand Key = "sessionSelector.unknownCommand"
+	SessionSelectorCount          Key = "sessionSelector.count"
+	SessionSelectorNewTerminal    Key = "sessionSelector.newTerminal"
+	SessionSelectorWorking        Key = "sessionSelector.working"
+	SessionStateRunning           Key = "sessionSelector.stateRunning"
+	SessionStateAttached          Key = "sessionSelector.stateAttached"
+	SessionStateStopped           Key = "sessionSelector.stateStopped"
+	SessionKindShell              Key = "sessionSelector.kindShell"
+	SessionKindTask               Key = "sessionSelector.kindTask"
+	SessionFocus                  Key = "sessionSelector.focus"
+	SessionRestart                Key = "sessionSelector.restart"
+	SessionReattach               Key = "sessionSelector.reattach"
+	SessionTerminate              Key = "sessionSelector.terminate"
+	SessionTerminateTitle         Key = "sessionSelector.terminateTitle"
+	SessionTerminateBody          Key = "sessionSelector.terminateBody"
+	SessionTerminateBodyFallback  Key = "sessionSelector.terminateBodyFallback"
+	SessionTerminateConfirm       Key = "sessionSelector.terminateConfirm"
+	SessionAttachedBlock          Key = "sessionSelector.attachedBlock"
+
 	// Built-in Kanban document view.
 	BlockKanban               Key = "block.kanban"
 	KanbanSubtitle            Key = "kanban.subtitle"
@@ -237,6 +266,35 @@ func init() {
 		KanbanDefaultDone:         {"Done", "已完成"},
 		KanbanLimitReached:        {"This board has reached its column, card, or size limit.", "此看板已达到列数、卡片数或大小上限。"},
 		KanbanSaveFailed:          {"Could not save Kanban changes; the last saved board is shown.", "无法保存看板更改；已显示上次保存的看板。"},
+
+		// Terminal session selector.
+		SessionSelectorTitle:          {"Terminal sessions", "终端会话"},
+		SessionSelectorSubtitle:       {"Durable shell jobs this terminal manages", "此终端管理的持久化 Shell 任务"},
+		SessionSelectorClose:          {"Close terminal sessions", "关闭终端会话"},
+		SessionSelectorReload:         {"Reload terminal sessions", "重新加载终端会话"},
+		SessionSelectorLoading:        {"Loading terminal sessions…", "正在加载终端会话…"},
+		SessionSelectorEmptyTitle:     {"No terminal sessions", "没有终端会话"},
+		SessionSelectorEmptyBody:      {"Durable shell jobs started on a remote connection show here.", "在远程连接上启动的持久化 Shell 任务会显示在这里。"},
+		SessionSelectorErrorTitle:     {"Could not load terminal sessions", "无法加载终端会话"},
+		SessionSelectorUnavailable:    {"The terminal backend is not connected.", "终端后端未连接。"},
+		SessionSelectorUnknownCommand: {"Unknown command", "未知命令"},
+		SessionSelectorCount:          {"%d sessions", "%d 个会话"},
+		SessionSelectorNewTerminal:    {"New terminal", "新建终端"},
+		SessionSelectorWorking:        {"Working…", "处理中…"},
+		SessionStateRunning:           {"Running", "运行中"},
+		SessionStateAttached:          {"Attached", "已附加"},
+		SessionStateStopped:           {"Stopped", "已停止"},
+		SessionKindShell:              {"Shell", "Shell"},
+		SessionKindTask:               {"Task", "任务"},
+		SessionFocus:                  {"Focus block", "聚焦区块"},
+		SessionRestart:                {"Restart session", "重启会话"},
+		SessionReattach:               {"Re-attach session", "重新附加会话"},
+		SessionTerminate:              {"Terminate session", "终止会话"},
+		SessionTerminateTitle:         {"Terminate session?", "终止会话？"},
+		SessionTerminateBody:          {"This ends “%s” and removes it from the list.", "这会结束“%s”并将其从列表中移除。"},
+		SessionTerminateBodyFallback:  {"This ends the session and removes it from the list.", "这会结束该会话并将其从列表中移除。"},
+		SessionTerminateConfirm:       {"Terminate", "终止"},
+		SessionAttachedBlock:          {"Block %s", "区块 %s"},
 
 		// Canvas.
 		BlockCanvas:             {"Canvas", "画布"},

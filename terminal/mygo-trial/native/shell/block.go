@@ -1217,6 +1217,9 @@ func (a *App) terminalActionsMenu(blockID string, tb *term.Block) func(m *ui.Men
 		m.Item(a.t(i18n.TerminalRestart)).
 			Icon(widgets.MenuIconFor(widgets.Icons.Reload)).
 			OnClick(func() { a.restartTerminalBlock(blockID) })
+		m.Item(a.t(i18n.SessionSelectorTitle)).
+			Icon(widgets.MenuIconFor(widgets.Icons.History)).
+			OnClick(a.openSessionSelector)
 		settings, connections := a.termConfigSnapshot()
 		if eligible, configured := resolveTermDurable(settings, connections, block); eligible {
 			m.Separator()

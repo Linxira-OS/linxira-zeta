@@ -42,6 +42,7 @@ func (a *App) registerShortcuts() {
 	ui.Shortcut(0, ui.KeyF2, a.beginRenameActiveTab)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyN, a.createWorkspace)
 	ui.Shortcut(ui.Cmd|ui.Alt, ui.KeyM, a.minimizeWindow)
+	ui.Shortcut(ui.Cmd|ui.Alt, ui.KeyS, a.openSessionSelector)
 	ui.Shortcut(0, ui.KeyF11, func() {
 		if a.Win != nil {
 			a.Win.ToggleFullScreen()

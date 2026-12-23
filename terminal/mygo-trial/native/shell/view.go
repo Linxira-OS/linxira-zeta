@@ -268,6 +268,7 @@ func (a *App) renderShellContent() {
 		a.renderKillProcessDialog()
 		a.renderWelcomeDialog()
 		a.renderTerminalSearchDialog()
+		a.renderSessionSelector()
 		a.renderCommandPalette()
 	})
 }

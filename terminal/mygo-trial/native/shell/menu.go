@@ -66,6 +66,7 @@ func (a *App) buildMenu() *mygo.Menu {
 			mygo.Separator(),
 			{Label: a.t(i18n.MenuRefocus), Accelerator: "CmdOrCtrl+I", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.refocusFocusedBlock() }},
 			{Label: a.t(i18n.MenuSwitchConnection), Accelerator: "CmdOrCtrl+G", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.openConnectionSelector() }},
+			{Label: a.t(i18n.SessionSelectorTitle), Accelerator: "CmdOrCtrl+Alt+S", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.openSessionSelector() }},
 			mygo.Separator(),
 			{Label: a.t(i18n.MenuReconnect), Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.RefreshAsync() }},
 		}},

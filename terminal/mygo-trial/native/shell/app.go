@@ -112,6 +112,14 @@ type App struct {
 	termSearchQuery    *ui.Signal[string]
 	termSearchTarget   *ui.Signal[string]
 	termSearchRev      *ui.Signal[int]
+	sessionOpen        *ui.Signal[bool]
+	sessionRows        *ui.Signal[[]wavesrv.TerminalSession]
+	sessionError       *ui.Signal[string]
+	sessionLoading     *ui.Signal[bool]
+	sessionBusy        *ui.Signal[string]
+	sessionConfirmOpen *ui.Signal[bool]
+	sessionConfirmJob  *ui.Signal[string]
+	sessionLoadSeq     uint64
 
 	configMu        sync.RWMutex
 	configSettings  map[string]any
