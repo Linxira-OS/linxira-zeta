@@ -13,6 +13,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/service/agentservice"
 	"github.com/wavetermdev/waveterm/pkg/service/blockservice"
 	"github.com/wavetermdev/waveterm/pkg/service/clientservice"
+	"github.com/wavetermdev/waveterm/pkg/service/jobservice"
 	"github.com/wavetermdev/waveterm/pkg/service/objectservice"
 	"github.com/wavetermdev/waveterm/pkg/service/userinputservice"
 	"github.com/wavetermdev/waveterm/pkg/service/windowservice"
@@ -31,6 +32,7 @@ var ServiceMap = map[string]any{
 	"workspace": &workspaceservice.WorkspaceService{},
 	"userinput": &userinputservice.UserInputService{},
 	"agent":     agentservice.AgentServiceInstance,
+	"job":       jobservice.JobServiceInstance,
 }
 
 var contextRType = reflect.TypeOf((*context.Context)(nil)).Elem()

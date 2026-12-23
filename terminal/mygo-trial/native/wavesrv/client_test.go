@@ -594,3 +594,102 @@ func TestRPCAnswersServerPing(t *testing.T) {
 		t.Fatal("timed out waiting for pong")
 	}
 }
+
+func TestListTerminalSessionsServiceCall(t *testing.T) {
+	var mu sync.Mutex
+	var gotBody struct {
+		Service string            `json:"service"`
+		Method  string            `json:"method"`
+		Args    []json.RawMessage `json:"args"`
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/wave/service" || r.Header.Get("X-AuthKey") != "key" {
+			http.Error(w, "bad", http.StatusForbidden)
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+			http.Error(w, "bad", 400)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []map[string]any{{
+			"jobid": "job-1", "kind": "shell", "connection": "ssh://box",
+			"cmd": "/bin/bash", "cwd": "/srv/app", "attachedblockid": "block-1",
+			"managerstatus": "running", "connected": true, "startts": 10,
+			"unexpectedfield": "tolerated",
+		}}})
+	}))
+	defer srv.Close()
+	webURL, _ := url.Parse(srv.URL)
+	sessions, err := NewClient(webURL, webURL, "key").ListTerminalSessions(context.Background())
+	if err != nil {
+		t.Fatalf("ListTerminalSessions: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if gotBody.Service != "job" || gotBody.Method != "ListTerminalSessions" || len(gotBody.Args) != 0 {
+		t.Fatalf("service request = %+v", gotBody)
+	}
+	if len(sessions) != 1 {
+		t.Fatalf("sessions = %+v", sessions)
+	}
+	got := sessions[0]
+	if got.JobID != "job-1" || got.Kind != "shell" || got.Connection != "ssh://box" ||
+		got.Cmd != "/bin/bash" || got.Cwd != "/srv/app" || got.AttachedBlockID != "block-1" ||
+		got.ManagerStatus != "running" || !got.Connected || got.StartTs != 10 {
+		t.Fatalf("session = %+v", got)
+	}
+}
+
+func TestListTerminalSessionsSkipsMalformedRows(t *testing.T) {
+	payload := json.RawMessage(`[
+		{"jobid":"job-1","cmd":"/bin/bash","connection":"ssh://box","managerstatus":"running"},
+		null,
+		"not-an-object",
+		{"cmd":"/bin/zsh"},
+		{"jobid":"   "},
+		{"jobid":"job-2","cmd":"/usr/bin/make","managerstatus":"done","unknown":{"nested":true}},
+		{"jobid":"job-3","cmdargs":["-l"],"connected":false,"startts":1000}
+	]`)
+	sessions, err := parseTerminalSessions(payload)
+	if err != nil {
+		t.Fatalf("parseTerminalSessions: %v", err)
+	}
+	if len(sessions) != 3 {
+		t.Fatalf("sessions = %+v, want 3 valid rows", sessions)
+	}
+	if sessions[0].JobID != "job-1" || sessions[1].JobID != "job-2" || sessions[2].JobID != "job-3" {
+		t.Fatalf("row order changed: %+v", sessions)
+	}
+	if sessions[2].CmdArgs[0] != "-l" || sessions[2].StartTs != 1000 {
+		t.Fatalf("job-3 fields = %+v", sessions[2])
+	}
+}
+
+func TestListTerminalSessionsPayloadShapes(t *testing.T) {
+	if sessions, err := parseTerminalSessions(nil); err != nil || sessions != nil {
+		t.Fatalf("empty payload = %+v, %v", sessions, err)
+	}
+	if sessions, err := parseTerminalSessions(json.RawMessage("null")); err != nil || sessions != nil {
+		t.Fatalf("null payload = %+v, %v", sessions, err)
+	}
+	if sessions, err := parseTerminalSessions(json.RawMessage("[]")); err != nil || len(sessions) != 0 {
+		t.Fatalf("empty list = %+v, %v", sessions, err)
+	}
+	if _, err := parseTerminalSessions(json.RawMessage(`{"jobid":"job-1"}`)); err == nil {
+		t.Fatal("object payload should be an error")
+	}
+}
+
+func TestListTerminalSessionsServiceErrorSurfaces(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": "job store unavailable"})
+	}))
+	defer srv.Close()
+	webURL, _ := url.Parse(srv.URL)
+	_, err := NewClient(webURL, webURL, "key").ListTerminalSessions(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "job store unavailable") {
+		t.Fatalf("error = %v, want the backend error", err)
+	}
+}
