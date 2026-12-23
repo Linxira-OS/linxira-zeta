@@ -68,6 +68,35 @@ const KINDS: Record<string, () => JSXNode> = {
 	elapsed: () => <elapsed age={4200} />,
 	spinner: () => <spinner label="working" />,
 	shimmer: () => <shimmer text="thinking" />,
+	"chart-line": () => (
+		<chart kind="line" series={[{ label: "cpu", values: [1, 4, null, 2] }]} unit="ms" />
+	),
+	"chart-area": () => <chart kind="area" series={[2, 5, 3]} />,
+	"chart-donut": () => (
+		<chart
+			kind="donut"
+			unit="%"
+			series={[
+				{ label: "a", value: 30 },
+				{ label: "b", value: 70 },
+			]}
+		/>
+	),
+	"chart-scatter": () => (
+		<chart
+			kind="scatter"
+			points={[
+				{ x: 1, y: 2, label: "p1" },
+				{ x: -1, y: 3 },
+			]}
+			xLog
+			xUnit="ms"
+			yUnit="$"
+			xLabel="latency"
+			yLabel="cost"
+		/>
+	),
+	"chart-empty": () => <chart kind="donut" series={[]} summary="no traffic" />,
 };
 
 describe("generic painters", () => {
@@ -100,6 +129,29 @@ describe("generic painters", () => {
 		expect(paint(<spinner />, 10, DEFAULT_SPINNER_INTERVAL_MS * 3)).toEqual([frames[3]!]);
 		expect(paint(<spinner />, 10, 250 * 2, 250)).toEqual([frames[2]!]);
 		expect(paint(<spinner />, 10, DEFAULT_SPINNER_INTERVAL_MS * 3, 0)).toEqual([frames[0]!]);
+	});
+
+	test("chart variants degrade to text rows and an empty chart is its summary", () => {
+		expect(paint(<chart kind="donut" unit="%" series={[{ label: "a", value: 30 }, { label: "b", value: 70 }]} />, 40)).toEqual([
+			"a 30%  b 70%",
+			"100%",
+		]);
+		const scatter = paint(
+			<chart
+				kind="scatter"
+				points={[{ x: 1, y: 2, label: "p1" }, { x: -1, y: 3 }]}
+				xLog
+				xUnit="ms"
+				yUnit="$"
+				xLabel="latency"
+				yLabel="cost"
+			/>,
+			40,
+		);
+		expect(scatter[0]).toBe("latency · cost");
+		expect(scatter).toHaveLength(2);
+		expect(scatter[1]).toContain("p1 1 ms $2");
+		expect(paint(<chart kind="donut" series={[]} summary="no traffic" />, 40)).toEqual(["no traffic"]);
 	});
 
 	test("elapsed counts on from the age it first painted", () => {
