@@ -742,7 +742,7 @@ func (a *App) renderTerminalExitStatus(host *tsp.Host) {
 			return
 		}
 		ui.Row().Style(
-			s.Width(s.Fill), s.Padding(theme.SpaceXS, theme.SpaceSM),
+			s.Width(s.Fill), s.Padding(theme.SpaceXS, theme.SpaceSM), s.NoShrink(true),
 			s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceSM),
 			s.Background(s.Palette.Surface),
 			s.BorderWidth(theme.Hairline, 0, 0, 0), s.BorderColor(s.Palette.Border),
@@ -984,6 +984,22 @@ func (a *App) showTerminalNotification(block *wavesrv.Block, n term.Notification
 	}
 }
 
+var (
+	// terminalViewportStyle is the one flexible row of a terminal block: the
+	// terminal view or the TSP surface fills it and nothing may grow it.
+	terminalViewportStyle = s.Of(
+		s.Direction(s.Vertical), s.Align(s.Stretch),
+		s.Grow(1), s.Width(s.Fill), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
+		s.Overflow(s.Clip),
+	)
+	// terminalViewSlotStyle holds the native VT view exactly in the viewport.
+	terminalViewSlotStyle = s.Of(
+		s.Direction(s.Vertical), s.Align(s.Stretch),
+		s.Grow(1), s.Width(s.Fill), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
+		s.Overflow(s.Clip),
+	)
+)
+
 func (a *App) renderTerminalBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
 	a.refreshTermConfigAsync(snap)
 	a.ensureBlockJobStatus(block)
@@ -1006,16 +1022,21 @@ func (a *App) renderTerminalBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) 
 		snapshot := sig.Get()
 		return snapshot.Active && activeTSPSurface(snapshot) != nil
 	}
-	ui.Column().Style(blockContentStyle, s.Align(s.Stretch)).Children(func() {
+	ui.Column().Style(blockContentStyle, s.Align(s.Stretch), s.Overflow(s.Clip)).Children(func() {
 		a.renderTerminalStatusBar(block, tb)
-		ui.Show(active, func() {
-			a.renderTSPHost(block.OID, host, sig)
-		}, func() {
-			ui.Column().Style(s.Grow(1), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)), s.Align(s.Stretch)).Children(func() {
-				view := tb.View().Style(s.Width(s.Fill), s.Height(s.Fill))
-				if a.focusTargets != nil {
-					a.focusTargets[block.OID] = view
-				}
+		// The terminal viewport takes exactly the room the fixed chrome
+		// (status bar, exit row) leaves, so the VT grid never grows past the
+		// visible pane and the view cannot scroll on each key.
+		ui.Column().Style(terminalViewportStyle).Children(func() {
+			ui.Show(active, func() {
+				a.renderTSPHost(block.OID, host, sig)
+			}, func() {
+				ui.Column().Style(terminalViewSlotStyle).Children(func() {
+					view := tb.View().Style(s.Width(s.Fill), s.Height(s.Fill))
+					if a.focusTargets != nil {
+						a.focusTargets[block.OID] = view
+					}
+				})
 			})
 		})
 		a.renderTerminalExitStatus(host)
@@ -1150,6 +1171,7 @@ func (a *App) renderTerminalStatusBar(block *wavesrv.Block, tb *term.Block) {
 	menuSig := a.terminalMenuSignal(blockID)
 	row := ui.Row().Style(
 		s.Width(s.Fill), s.Height(theme.PaneBarHeight), s.Padding(0, theme.SpaceSM),
+		s.NoShrink(true),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceSM),
 		s.Background(theme.ToolbarBg),
 		s.BorderWidth(0, 0, theme.Hairline, 0), s.BorderColor(theme.BorderSubtle),

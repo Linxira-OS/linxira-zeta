@@ -13,9 +13,11 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// zetaMark is a small native vector mark for the builtin "zeta" image.
+// zetaMark is the Zeta cluster mark: two rounded tiles with the letters
+// knocked out, as assets/zeta-mark.svg draws them. It is the brand mark the
+// builtin image node shows; a lockup adds the ZETA wordmark beside it.
 var zetaMark = func() *ui.SVG {
-	svg, err := ui.ParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 32"><path d="M5 5h22l14 22H19z" fill="currentColor"/><path d="M37 5h22L29 27H15z" fill="currentColor" opacity="0.65"/></svg>`))
+	svg, err := ui.ParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><mask id="zeta-cluster-l" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512"><rect width="512" height="512" fill="#000"/><rect x="64" y="64" width="208" height="208" rx="72" fill="#fff"/><path d="M120 120V200H192" fill="none" stroke="#000" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/><rect x="236" y="236" width="232" height="232" rx="84" fill="#000"/></mask><mask id="zeta-cluster-z" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512"><rect width="512" height="512" fill="#000"/><rect x="256" y="256" width="192" height="192" rx="64" fill="#fff"/><path d="M304 304H400L304 400H400" fill="none" stroke="#000" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/></mask></defs><rect x="64" y="64" width="208" height="208" fill="#2AC9C1" mask="url(#zeta-cluster-l)"/><rect x="256" y="256" width="192" height="192" fill="#F36F5D" mask="url(#zeta-cluster-z)"/></svg>`))
 	if err != nil {
 		return nil
 	}
@@ -211,6 +213,13 @@ func (rc *renderContext) imageView(n *Node) {
 		} else {
 			alt = "Image"
 		}
+	}
+	// The builtin brand image is the Zeta lockup: the cluster mark beside the
+	// ZETA wordmark, so the start screen reads as the product rather than a
+	// thumbnail of two colored blobs.
+	if builtin && !thumb {
+		rc.renderZetaLockup(n, alt)
+		return
 	}
 	fig := ui.Column().Style(styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Start), s.Gap(spaceXS),
@@ -1468,5 +1477,32 @@ func (rc *renderContext) avatarsView(n *Node) {
 			return
 		}
 		ui.Avatar("?", nil).Label("avatar").Style(s.Width(24), s.Height(24))
+	})
+}
+
+// zetaLockupSize is the mark's edge in the builtin lockup, in DIPs. The
+// wordmark beside it carries the brand name at a size that reads at normal
+// pane widths.
+const zetaLockupSize = 34
+
+// renderZetaLockup draws the builtin brand image: the cluster mark next to a
+// solid ZETA wordmark with the product tagline under it.
+func (rc *renderContext) renderZetaLockup(n *Node, alt string) {
+	row := ui.Row().Style(
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceSM),
+		s.Padding(spaceXS, 0),
+	).Label(alt)
+	row = rc.applyNodeMeta(n, row, alt, true)
+	row.Children(func() {
+		if img := imageElement(zetaMark); img != nil {
+			img.Fit(ui.Contain).Style(s.Width(zetaLockupSize), s.Height(zetaLockupSize), s.NoShrink(true))
+		}
+		ui.Column().Style(s.Direction(s.Vertical), s.Align(s.Start), s.Gap(0)).Children(func() {
+			ui.Text("ZETA").Style(s.Of(
+				s.FontSize(fontXL), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text),
+				s.SingleLine(true),
+			))
+			ui.Text("Zeta Code").Style(s.Of(s.FontSize(fontXS), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)))
+		})
 	})
 }

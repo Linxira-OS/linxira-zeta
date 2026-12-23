@@ -9,6 +9,8 @@ A short guide for everyday use. Full documentation: <https://linxira-os.github.i
 ## First launch
 Start Zeta Terminal. A fresh profile opens a bilingual welcome guide with a language dropdown that switches the whole shell and persists the choice; reopen the guide any time with `F1`. The starter workspace opens with a terminal and the right-side widget rail. The window uses Zeta Terminal's own top bar, tabs, workspace menu and minimize/maximize/close controls; there is no native menu bar.
 
+An empty workspace shows the start surface: the **Project** banner names the workspace (or the directory the Files tree and Git views are rooted at) and, when that directory is a Git working tree, its current branch and working-tree counts (`*unstaged +staged ?untracked`). The branch turns amber while there are uncommitted changes; the banner's tooltip carries the full path and the staged/unstaged/untracked totals, and clicking **Git** in the right-side rail opens the same working tree in the Git dock.
+
 ## Workspaces, tabs, panes and windows
 - Click the workspace name in the top bar to open, save, switch or create workspaces. Right-click the workspace name for Open, Save, New, Rename and Delete actions. Multiple workspaces stay saved in the Terminal profile; there is no permanent left sidebar.
 - Top tabs are pages. Use the tab bar to create, close, rename, reorder and drag tabs; drag a tab past the window edge (or choose **Move tab to new window**) to tear it out into an independent window.

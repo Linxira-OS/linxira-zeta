@@ -8,8 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/wavesrv"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/theme"
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/wavesrv"
 )
 
 func TestTerminalPaneDoesNotFillSibling(t *testing.T) {
@@ -51,4 +54,51 @@ func TestTerminalPaneDoesNotFillSibling(t *testing.T) {
 		t.Fatalf("terminal block leaked generic kind/title chrome: %q", tt.Texts())
 	}
 	app.Close()
+}
+
+// TestTerminalBlockViewportFitsChrome covers the live-trial defect where the
+// terminal view overflowed by the status bar and hairline and the transcript
+// appeared to scroll a row on each key: the VT view must stay inside the room
+// the fixed chrome leaves, at the bottom of the block.
+func TestTerminalBlockViewportFitsChrome(t *testing.T) {
+	t.Setenv("MYGO_GHOSTTY_VT", filepath.Join(t.TempDir(), "missing-ghostty-vt.dll"))
+	const width, height = 900, 520
+	app := NewApp(nil)
+	defer app.Close()
+	tt := ui.NewTester(func() {
+		ui.Column().Style(blockStyle).Children(func() {
+			ui.Column().Style(blockContentStyle, s.Align(s.Stretch), s.Overflow(s.Clip)).Children(func() {
+				ui.Row().Style(
+					s.Width(s.Fill), s.Height(theme.PaneBarHeight), s.Padding(0, theme.SpaceSM),
+					s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceSM),
+					s.Background(theme.ToolbarBg), s.NoShrink(true),
+					s.BorderWidth(0, 0, theme.Hairline, 0), s.BorderColor(theme.BorderSubtle),
+				).Label("status-bar")
+				ui.Column().Style(terminalViewportStyle).Children(func() {
+					ui.Column().Style(terminalViewSlotStyle).Children(func() {
+						ui.Box().Label("vt-view").Style(s.Width(s.Fill), s.Height(s.Fill))
+					})
+				})
+			})
+		})
+	}, width, height)
+	defer tt.Close()
+	tt.Frame()
+	bar, ok := tt.Find("status-bar")
+	if !ok {
+		t.Fatal("status bar missing")
+	}
+	view, ok := tt.Find("vt-view")
+	if !ok {
+		t.Fatal("terminal view missing")
+	}
+	if view.Y < bar.Y+bar.H {
+		t.Fatalf("terminal view overlaps the status bar: view %+v, bar %+v", view, bar)
+	}
+	if view.Y+view.H > height+0.5 {
+		t.Fatalf("terminal view overflows the block by %v: %+v", view.Y+view.H-height, view)
+	}
+	if view.Y+view.H < height-0.5 {
+		t.Fatalf("terminal view leaves %v unused rows: %+v", height-(view.Y+view.H), view)
+	}
 }

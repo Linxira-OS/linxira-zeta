@@ -171,6 +171,7 @@ type localStore struct {
 	strings map[string]*ui.Signal[string]
 	sizes   map[string]*ui.Signal[float32]
 	editors map[string]*editorModelEntry
+	scrolls map[string]*ui.ScrollState
 }
 
 func newLocalStore() *localStore {
@@ -205,6 +206,22 @@ func (l *localStore) Size(key string, initial float32) *ui.Signal[float32] {
 	sig := ui.NewSignal(initial)
 	l.sizes[key] = sig
 	return sig
+}
+
+// scroll returns the persistent scroll position of one container.
+func (l *localStore) scroll(key string) *ui.ScrollState {
+	if l == nil {
+		return nil
+	}
+	if l.scrolls == nil {
+		l.scrolls = make(map[string]*ui.ScrollState)
+	}
+	if st, ok := l.scrolls[key]; ok {
+		return st
+	}
+	st := ui.NewScrollState()
+	l.scrolls[key] = st
+	return st
 }
 
 func (l *localStore) String(key, initial string) *ui.Signal[string] {

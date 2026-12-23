@@ -4,6 +4,7 @@ package shell
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -575,5 +576,87 @@ func TestTSPPageChromeLocalized(t *testing.T) {
 	defer tt2.Close()
 	if !tt2.HasText(i18n.T(i18n.LocaleChinese, i18n.TspPageUnbound)) {
 		t.Fatalf("localized unbound placeholder missing: %v", tt2.Texts())
+	}
+}
+
+// TestTSPHostTallTranscriptKeepsComposerAndPickerInsidePane covers the live
+// defect end to end through renderTSPHost: a transcript far taller than the
+// pane must scroll inside the surface, the composer must stay visible, and the
+// working-directory layer must float centred instead of at the bottom edge.
+func TestTSPHostTallTranscriptKeepsComposerAndPickerInsidePane(t *testing.T) {
+	host, sig, _ := newTSPRenderFixture(t)
+	acceptTSPHello(t, host)
+	acceptTSP(t, host, "o", map[string]any{"id": "page", "mode": "inline", "title": "Page"})
+	ops := make([]any, 0, 90)
+	ops = append(ops,
+		[]any{"add", "main", "page", nil, map[string]any{"id": "main", "k": "col"}},
+		[]any{"add", "dock", "page", nil, map[string]any{"id": "dock", "k": "col"}},
+		[]any{"add", "layer", "page", nil, map[string]any{"id": "layer", "k": "col"}},
+	)
+	for i := range 80 {
+		id := fmt.Sprintf("line-%d", i)
+		ops = append(ops, []any{"add", id, "main", nil, map[string]any{
+			"id": id, "k": "text", "p": map[string]any{"text": "transcript line"},
+		}})
+	}
+	ops = append(ops,
+		[]any{"add", "composer", "dock", nil, map[string]any{
+			"id": "composer", "k": "col", "p": map[string]any{"role": "zeta.editor"},
+		}},
+		[]any{"add", "prompt", "composer", nil, map[string]any{
+			"id": "prompt", "k": "editor", "p": map[string]any{"text": "", "aria": "Prompt", "maxLines": 3},
+		}},
+		[]any{"add", "sheet", "layer", nil, map[string]any{
+			"id": "sheet", "k": "overlay",
+			"p": map[string]any{
+				"role": "zeta.overlay.workdir", "head": "Working directory",
+				"anchor": "center", "size": "md",
+			},
+		}},
+		[]any{"add", "sheet-body", "sheet", nil, map[string]any{
+			"id": "sheet-body", "k": "text", "p": map[string]any{"text": "Pick a directory"},
+		}},
+	)
+	acceptTSPFrame(t, host, "page", 1, ops...)
+
+	const height = 480
+	app := NewApp(nil)
+	defer app.Close()
+	tt := ui.NewTester(func() {
+		ui.Column().Style(blockStyle).Children(func() {
+			ui.Column().Style(blockContentStyle).Children(func() {
+				ui.Column().Style(terminalViewportStyle).Children(func() {
+					app.renderTSPHost("block-1", host, sig)
+				})
+			})
+		})
+	}, 900, height)
+	defer tt.Close()
+	tt.Frame()
+
+	prompt, ok := tt.Find("Prompt")
+	if !ok {
+		t.Fatalf("composer missing: %v", tt.Texts())
+	}
+	if prompt.Y < 0 || prompt.Y+prompt.H > height+0.5 {
+		t.Fatalf("composer outside the pane: %+v (bottom %v > %d)", prompt, prompt.Y+prompt.H, height)
+	}
+	panel, ok := tt.Find("Pick a directory")
+	if !ok {
+		t.Fatalf("working-directory layer missing: %v", tt.Texts())
+	}
+	if panel.Y < 0 || panel.Y+panel.H > height+0.5 {
+		t.Fatalf("layer outside the pane: %+v", panel)
+	}
+	centre := panel.Y + panel.H/2
+	if centre < 160 || centre > 320 {
+		t.Fatalf("layer parked at the pane edge: %+v (centre %v)", panel, centre)
+	}
+	first, ok := tt.Find("transcript line")
+	if !ok {
+		t.Fatalf("transcript missing: %v", tt.Texts())
+	}
+	if first.Y >= 0 {
+		t.Fatalf("transcript did not scroll inside the surface: first row at %v", first.Y)
 	}
 }

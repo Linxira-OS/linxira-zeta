@@ -104,6 +104,9 @@ const (
 	ChromeNewPaneTab             Key = "chrome.newPaneTab"
 	ChromeEmptyWorkspace         Key = "chrome.emptyWorkspaceTitle"
 	ChromeEmptyWorkspaceTip      Key = "chrome.emptyWorkspaceHint"
+	ChromeStartBannerLabel       Key = "chrome.startBannerLabel"
+	ChromeStartBannerProjectFmt  Key = "chrome.startBannerProject"
+	ChromeStartBannerNoRepo      Key = "chrome.startBannerNoRepo"
 	ChromeMissingBlock           Key = "chrome.missingBlockTitle"
 	ChromeMissingBlockTip        Key = "chrome.missingBlockHint"
 	ChromeEmptyPane              Key = "chrome.emptyPaneTitle"
@@ -491,6 +494,9 @@ var catalog = map[string]map[Key]string{
 		ChromeNewPaneTab:             "New pane tab",
 		ChromeEmptyWorkspace:         "Empty workspace",
 		ChromeEmptyWorkspaceTip:      "Open a terminal to start working.",
+		ChromeStartBannerLabel:       "Project",
+		ChromeStartBannerProjectFmt:  "Project: %s",
+		ChromeStartBannerNoRepo:      "no Git repository",
 		ChromeMissingBlock:           "Missing block",
 		ChromeMissingBlockTip:        "This workspace item no longer exists.",
 		ChromeEmptyPane:              "Empty pane",
@@ -862,6 +868,9 @@ var catalog = map[string]map[Key]string{
 		ChromeNewPaneTab:             "新建窗格标签页",
 		ChromeEmptyWorkspace:         "空工作区",
 		ChromeEmptyWorkspaceTip:      "打开一个终端开始工作。",
+		ChromeStartBannerLabel:       "项目",
+		ChromeStartBannerProjectFmt:  "项目：%s",
+		ChromeStartBannerNoRepo:      "无 Git 仓库",
 		ChromeMissingBlock:           "区块不存在",
 		ChromeMissingBlockTip:        "此工作区项目已不存在。",
 		ChromeEmptyPane:              "空窗格",
