@@ -401,6 +401,16 @@ func (f *shellRPCFake) callsOf(command string) []shellRPCCall {
 	return out
 }
 
+func (f *shellRPCFake) callCommands() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]string, 0, len(f.calls))
+	for _, call := range f.calls {
+		out = append(out, call.Command)
+	}
+	return out
+}
+
 func newShellRPCFake(t *testing.T, handler func(cmd string, raw json.RawMessage) (any, error)) (*shellRPCFake, *wavesrv.Client, *wavesrv.RPC) {
 	t.Helper()
 	fake := &shellRPCFake{handler: handler}

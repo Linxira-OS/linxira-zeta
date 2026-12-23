@@ -328,7 +328,7 @@ func decodeCreateBlockCall(t *testing.T, raw json.RawMessage) createBlockPayload
 	return payload
 }
 
-func TestOpenTSPPageInPaneBuildsSplitBlock(t *testing.T) {
+func TestOpenTSPPageBuildsSplitBlock(t *testing.T) {
 	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
 		if cmd == "createblock" {
 			return "block:new-1", nil
@@ -340,7 +340,7 @@ func TestOpenTSPPageInPaneBuildsSplitBlock(t *testing.T) {
 	attachShellRPC(app, client, rpc)
 	app.Snapshot.Set(testSnapshot("term", map[string]any{"title": "Terminal"}))
 
-	app.openTSPPageInPane("block-1", tsp.Surface{ID: "page", Mode: tsp.SurfaceScreen, Title: "Page"})
+	app.openTSPPage("block-1", tsp.Surface{ID: "page", Mode: tsp.SurfaceScreen, Title: "Page"})
 	waitForShellTest(t, "createblock", func() bool {
 		return len(fake.callsOf("createblock")) >= 1
 	})
@@ -353,8 +353,8 @@ func TestOpenTSPPageInPaneBuildsSplitBlock(t *testing.T) {
 		t.Fatalf("createblock meta = %v", meta)
 	}
 
-	app.openTSPPageInPane("block-1", tsp.Surface{ID: "inline", Mode: tsp.SurfaceInline})
-	app.openTSPPageInPane("block-1", tsp.Surface{ID: "kept", Mode: tsp.SurfaceScreen, Kept: true})
+	app.openTSPPage("block-1", tsp.Surface{ID: "inline", Mode: tsp.SurfaceInline})
+	app.openTSPPage("block-1", tsp.Surface{ID: "kept", Mode: tsp.SurfaceScreen, Kept: true})
 	time.Sleep(20 * time.Millisecond)
 	if got := len(fake.callsOf("createblock")); got != 1 {
 		t.Fatalf("inline/kept surfaces opened %d extra createblock calls", got-1)
@@ -576,4 +576,421 @@ func TestTSPPageChromeLocalized(t *testing.T) {
 	if !tt2.HasText(i18n.T(i18n.LocaleChinese, i18n.TspPageUnbound)) {
 		t.Fatalf("localized unbound placeholder missing: %v", tt2.Texts())
 	}
+}
+
+// tspPageWorkspace builds the workspace holding the terminal block and, when
+// pageID is set, its detached page block, both reachable in the layout.
+func tspPageWorkspace(pageID string) *wavesrv.Snapshot {
+	snap := testSnapshot("term", map[string]any{"view": "term", "title": "Terminal"})
+	snap.Blocks["block-1"] = &wavesrv.Block{OID: "block-1", Meta: map[string]any{"view": "term", "title": "Terminal"}}
+	if pageID == "" {
+		return snap
+	}
+	snap.Blocks[pageID] = &wavesrv.Block{OID: pageID, Meta: map[string]any{
+		"view": "tsp", "tsp:host": "block-1", "tsp:surface": "page",
+	}}
+	snap.Layout.RootNode = &wavesrv.LayoutNode{
+		ID: "root", FlexDirection: "row", Size: 10,
+		Children: []*wavesrv.LayoutNode{
+			{ID: "leaf", FlexDirection: "row", Size: 10, Data: &wavesrv.LayoutData{BlockID: "block-1"}},
+			{ID: "leaf-page", FlexDirection: "row", Size: 10, Data: &wavesrv.LayoutData{BlockID: pageID}},
+		},
+	}
+	snap.Tab.BlockIDs = []string{"block-1", pageID}
+	return snap
+}
+
+// tspPageFixture builds the app, RPC fake and a host with a live screen
+// surface ready to detach.
+func tspPageFixture(t *testing.T) (*App, *shellRPCFake, *tsp.Host, *ui.Signal[tsp.HostSnapshot], *[]string) {
+	t.Helper()
+	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
+		if cmd == "createblock" {
+			return "block:new-1", nil
+		}
+		return nil, nil
+	})
+	app := NewApp(client)
+	t.Cleanup(app.Close)
+	attachShellRPC(app, client, rpc)
+	host, sig, sent := newTSPRenderFixture(t)
+	acceptTSPHello(t, host)
+	acceptTSP(t, host, "o", map[string]any{
+		"id": "page", "mode": "screen", "title": "Page", "closable": true,
+	})
+	acceptTSPFrame(t, host, "page", 1,
+		[]any{"add", "body", "page", nil, map[string]any{
+			"id": "body", "k": "text", "p": map[string]any{"text": "Page body"},
+		}},
+	)
+	registerTestTSPHost(app, "block-1", host, sig)
+	return app, fake, host, sig, sent
+}
+
+func TestTSPPageDetachCloseReopenClosedLoop(t *testing.T) {
+	app, fake, host, sig, _ := tspPageFixture(t)
+	snap := tspPageWorkspace("")
+	app.Snapshot.Set(snap)
+	// The renderer mounts the terminal surface strip; once the page block
+	// exists the same function repaints it as a detached page.
+	pageOpen := ui.NewSignal(false)
+	pageSig := ui.NewSignal(snap)
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinHeight(s.Px(0))).Children(func() {
+				app.renderTSPHost("block-1", host, sig)
+			})
+			ui.Dynamic(func() {
+				current := pageSig.Get()
+				if !pageOpen.Get() {
+					return
+				}
+				if block := current.Blocks["page-1"]; block != nil {
+					ui.Column().Style(s.Grow(1), s.MinHeight(s.Px(0))).Children(func() {
+						app.renderTSPPageBlock(current, block)
+					})
+				}
+			})
+		})
+	}, 1100, 700)
+	defer tt.Close()
+	tt.Frame()
+
+	detach := i18n.Tf(i18n.LocaleEnglish, i18n.TspOpenInPane, "Page")
+	if err := tt.Click(detach); err != nil {
+		t.Fatalf("click detach: %v", err)
+	}
+	waitForShellTest(t, "detach createblock", func() bool {
+		return len(fake.callsOf("createblock")) == 1
+	})
+
+	// The backend creates the page block.
+	next := tspPageWorkspace("page-1")
+	app.Snapshot.Set(next)
+	pageSig.Set(next)
+	pageOpen.Set(true)
+	waitForShellTestUI(t, tt, "page attach", func() bool {
+		return host.Snapshot().Detached["page"] == "page-1" && tt.HasText("Page body")
+	})
+
+	// Closing the page releases the surface and deletes only the page block.
+	if err := tt.Click(i18n.T(i18n.LocaleEnglish, i18n.TspPageClose)); err != nil {
+		t.Fatalf("click page close: %v", err)
+	}
+	tt.Frame()
+	waitForShellTest(t, "page close deleteblock", func() bool {
+		return len(fake.callsOf("deleteblock")) == 1
+	})
+	if got := host.Snapshot().Detached["page"]; got != "" {
+		t.Fatalf("page close left the surface detached to %q", got)
+	}
+	calls := fake.callsOf("deleteblock")
+	var payload struct {
+		BlockID string `json:"blockid"`
+	}
+	if err := json.Unmarshal(calls[0].Data, &payload); err != nil {
+		t.Fatalf("decode deleteblock: %v", err)
+	}
+	if payload.BlockID != "page-1" {
+		t.Fatalf("page close deleted %q, want page-1 (never the terminal)", payload.BlockID)
+	}
+	if got := len(fake.callsOf("controllerdestroy")); got != 0 {
+		t.Fatalf("page close destroyed %d terminal controllers", got)
+	}
+
+	// The page block disappears from the workspace.
+	pageOpen.Set(false)
+	closed := tspPageWorkspace("")
+	app.Snapshot.Set(closed)
+	pageSig.Set(closed)
+	tt.Frame()
+	if got := host.Snapshot().Detached["page"]; got != "" {
+		t.Fatalf("surface still detached after block removal: %q", got)
+	}
+
+	// Reopening the same surface creates exactly one new page block, which
+	// attaches again.
+	if err := tt.Click(detach); err != nil {
+		t.Fatalf("reopen detach: %v", err)
+	}
+	waitForShellTest(t, "reopen createblock", func() bool {
+		return len(fake.callsOf("createblock")) == 2
+	})
+	reopened := tspPageWorkspace("page-1")
+	app.Snapshot.Set(reopened)
+	pageSig.Set(reopened)
+	pageOpen.Set(true)
+	waitForShellTestUI(t, tt, "page reattach", func() bool {
+		return host.Snapshot().Detached["page"] == "page-1" && tt.HasText("Page body")
+	})
+	if got := app.tspPageBlockFor("block-1", "page"); got != "page-1" {
+		t.Fatalf("page block after reopen = %q, want page-1", got)
+	}
+	if got := len(fake.callsOf("createblock")); got != 2 {
+		t.Fatalf("closed loop issued %d createblock calls, want 2", got)
+	}
+}
+
+func TestTSPPageGuestCloseClosesBlock(t *testing.T) {
+	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
+		return nil, nil
+	})
+	app := NewApp(client)
+	defer app.Close()
+	attachShellRPC(app, client, rpc)
+	host, sig, _ := newTSPRenderFixture(t)
+	acceptTSPHello(t, host)
+	acceptTSP(t, host, "o", map[string]any{"id": "page", "mode": "screen", "title": "Page", "closable": true})
+	registerTestTSPHost(app, "block-1", host, sig)
+	snap := tspPageWorkspace("page-1")
+	app.Snapshot.Set(snap)
+	tt := ui.NewTester(func() {
+		app.renderTSPPageBlock(snap, snap.Blocks["page-1"])
+	}, 700, 500)
+	defer tt.Close()
+	tt.Frame()
+	if host.Snapshot().Detached["page"] != "page-1" {
+		t.Fatalf("page did not attach: %q", host.Snapshot().Detached["page"])
+	}
+
+	// A guest-initiated close (keep=false) must not leave a zombie block.
+	acceptTSP(t, host, "x", map[string]any{"id": "page"})
+	tt.Frame()
+	waitForShellTest(t, "guest close deletes the page block", func() bool {
+		return len(fake.callsOf("deleteblock")) == 1
+	})
+	if got := host.Snapshot().Detached["page"]; got != "" {
+		t.Fatalf("guest close left attachment to %q", got)
+	}
+	if !tt.HasText(i18n.T(i18n.LocaleEnglish, i18n.TspPageClosed)) {
+		t.Fatalf("closed page placeholder missing: %v", tt.Texts())
+	}
+}
+
+func TestTSPPageOwnerTerminalRemovalClosesZombiePage(t *testing.T) {
+	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
+		return nil, nil
+	})
+	app := NewApp(client)
+	defer app.Close()
+	attachShellRPC(app, client, rpc)
+	host, sig, _ := newTSPRenderFixture(t)
+	acceptTSPHello(t, host)
+	acceptTSP(t, host, "o", map[string]any{"id": "page", "mode": "screen", "title": "Page"})
+	registerTestTSPHost(app, "block-1", host, sig)
+	snap := tspPageWorkspace("page-1")
+	app.Snapshot.Set(snap)
+	tt := ui.NewTester(func() {
+		app.renderTSPPageBlock(snap, snap.Blocks["page-1"])
+	}, 700, 500)
+	defer tt.Close()
+	tt.Frame()
+	if host.Snapshot().Detached["page"] != "page-1" {
+		t.Fatalf("page did not attach: %q", host.Snapshot().Detached["page"])
+	}
+
+	// The terminal block is removed (tab closed): its host is disposed and
+	// the detached page must not survive as an unbound zombie.
+	snap = testSnapshot("notes", map[string]any{"title": "Scratch"})
+	app.Snapshot.Set(snap)
+	app.resetTerminalBlock("block-1")
+	waitForShellTest(t, "terminal removal deletes the page block", func() bool {
+		return len(fake.callsOf("deleteblock")) == 1
+	})
+	var payload struct {
+		BlockID string `json:"blockid"`
+	}
+	if err := json.Unmarshal(fake.callsOf("deleteblock")[0].Data, &payload); err != nil {
+		t.Fatalf("decode deleteblock: %v", err)
+	}
+	if payload.BlockID != "page-1" {
+		t.Fatalf("zombie page cleanup deleted %q, want page-1", payload.BlockID)
+	}
+}
+
+func TestTSPPageFocusesExistingBlockInsteadOfDuplicating(t *testing.T) {
+	app, fake, host, sig, _ := tspPageFixture(t)
+	snap := tspPageWorkspace("page-1")
+	app.Snapshot.Set(snap)
+	tt := ui.NewTester(func() {
+		app.renderTSPPageBlock(snap, snap.Blocks["page-1"])
+	}, 700, 500)
+	defer tt.Close()
+	waitForShellTestUI(t, tt, "page attach", func() bool {
+		return host.Snapshot().Detached["page"] == "page-1"
+	})
+
+	before := len(fake.callsOf("createblock"))
+	app.openTSPPage("block-1", tsp.Surface{ID: "page", Mode: tsp.SurfaceScreen, Title: "Page"})
+	time.Sleep(20 * time.Millisecond)
+	if got := len(fake.callsOf("createblock")); got != before {
+		t.Fatalf("open of an attached surface issued %d createblock calls", got-before)
+	}
+	if got := app.focusedNode.Peek(); got != "leaf-page" {
+		t.Fatalf("open of an attached surface focused %q, want leaf-page", got)
+	}
+
+	// A stray second block with the same meta cannot attach a second
+	// renderer: the live owner keeps the surface.
+	dup := tspPageWorkspace("page-1")
+	dup.Blocks["page-2"] = &wavesrv.Block{OID: "page-2", Meta: map[string]any{
+		"view": "tsp", "tsp:host": "block-1", "tsp:surface": "page",
+	}}
+	app.Snapshot.Set(dup)
+	tt.Frame()
+	if got := host.Snapshot().Detached["page"]; got != "page-1" {
+		t.Fatalf("duplicate page block took ownership: %q", got)
+	}
+	_ = sig
+}
+
+func TestTSPPageReclaimsSurfaceFromDeadOwner(t *testing.T) {
+	app, _, host, sig, _ := tspPageFixture(t)
+	// A previous page block owned the surface, then went away without its
+	// cleanup running (window closed, restore raced the delete).
+	if !host.AttachPagePane("page", "dead-page") {
+		t.Fatal("pre-attach failed")
+	}
+	snap := tspPageWorkspace("page-1")
+	app.Snapshot.Set(snap)
+	tt := ui.NewTester(func() {
+		app.renderTSPPageBlock(snap, snap.Blocks["page-1"])
+	}, 700, 500)
+	defer tt.Close()
+	waitForShellTestUI(t, tt, "page reclaim", func() bool {
+		return host.Snapshot().Detached["page"] == "page-1" && tt.HasText("Page body")
+	})
+	_ = sig
+}
+
+func TestTSPPageEscapeNeverClosesBlocks(t *testing.T) {
+	app, fake, host, sig, _ := tspPageFixture(t)
+	snap := tspPageWorkspace("page-1")
+	app.Snapshot.Set(snap)
+	tt := ui.NewTester(func() {
+		app.renderTSPPageBlock(snap, snap.Blocks["page-1"])
+	}, 700, 500)
+	defer tt.Close()
+	waitForShellTestUI(t, tt, "page attach", func() bool {
+		return host.Snapshot().Detached["page"] == "page-1" && tt.HasText("Page body")
+	})
+	_ = sig
+
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if got := len(fake.callsOf("deleteblock")); got != 0 {
+		t.Fatalf("Escape issued %d deleteblock calls", got)
+	}
+	if got := host.Snapshot().Detached["page"]; got != "page-1" {
+		t.Fatalf("Escape released the page: %q", got)
+	}
+	if !tt.HasText("Page body") {
+		t.Fatalf("Escape closed the page view: %v", tt.Texts())
+	}
+}
+
+func TestTSPPageCloseControlVisibleAtNarrowWidth(t *testing.T) {
+	app, fake, host, sig, _ := tspPageFixture(t)
+	snap := tspPageWorkspace("page-1")
+	app.Snapshot.Set(snap)
+	tt := ui.NewTester(func() {
+		app.renderTSPPageBlock(snap, snap.Blocks["page-1"])
+	}, 360, 640)
+	defer tt.Close()
+	waitForShellTestUI(t, tt, "narrow page attach", func() bool {
+		return host.Snapshot().Detached["page"] == "page-1" && tt.HasText("Page body")
+	})
+	_ = sig
+	closeLabel := i18n.T(i18n.LocaleEnglish, i18n.TspPageClose)
+	if _, ok := tt.Find(closeLabel); !ok {
+		t.Fatalf("close control %q missing at 360px: %v", closeLabel, tt.Texts())
+	}
+	if !tt.HasText(i18n.T(i18n.LocaleEnglish, i18n.TspPageHint)) {
+		t.Fatalf("page hint missing at 360px: %v", tt.Texts())
+	}
+	if err := tt.Click(closeLabel); err != nil {
+		t.Fatalf("close control unreachable at 360px: %v", err)
+	}
+	waitForShellTest(t, "narrow close", func() bool {
+		return len(fake.callsOf("deleteblock")) == 1
+	})
+}
+
+func TestTSPPageMenuEntryTracksSurfaceAvailability(t *testing.T) {
+	app, fake, host, sig, sent := tspPageFixture(t)
+	snap := tspPageWorkspace("")
+	app.Snapshot.Set(snap)
+	tt := ui.NewTester(func() {
+		app.renderTerminalStatusBar(snap.Blocks["block-1"], nil)
+	}, 900, 300)
+	defer tt.Close()
+	tt.Frame()
+
+	// With a live detachable surface the menu offers it with its title.
+	guestFrames := len(*sent)
+	if err := tt.RightClick("Standard session"); err != nil {
+		t.Fatalf("right-click terminal status: %v", err)
+	}
+	menu := tt.Menu()
+	if !containsMenuLabel(menu, "Page") {
+		t.Fatalf("terminal menu = %v, missing the page entry", menu)
+	}
+	if err := tt.ChooseMenuItem("Page"); err != nil {
+		t.Fatalf("choose page entry: %v", err)
+	}
+	waitForShellTest(t, "menu page open", func() bool {
+		return len(fake.callsOf("createblock")) == 1
+	})
+	if got := len(*sent); got != guestFrames {
+		t.Fatalf("opening a page sent %d guest frames: %v", got-guestFrames, (*sent)[guestFrames:])
+	}
+
+	// With the page open, choosing the same entry focuses its block.
+	open := tspPageWorkspace("page-1")
+	app.Snapshot.Set(open)
+	tt.Frame()
+	guestFrames = len(*sent)
+	if err := tt.RightClick("Standard session"); err != nil {
+		t.Fatalf("right-click with an open page: %v", err)
+	}
+	if err := tt.ChooseMenuItem("Page"); err != nil {
+		t.Fatalf("choose open page entry: %v", err)
+	}
+	if got := len(fake.callsOf("createblock")); got != 1 {
+		t.Fatalf("focusing an open page issued %d createblock calls", got-1)
+	}
+	if got := app.focusedNode.Peek(); got != "leaf-page" {
+		t.Fatalf("menu focus = %q, want leaf-page", got)
+	}
+	if got := len(*sent); got != guestFrames {
+		t.Fatalf("focusing a page sent %d guest frames: %v", got-guestFrames, (*sent)[guestFrames:])
+	}
+	for _, command := range fake.callCommands() {
+		switch command {
+		case "createblock", "setmeta":
+		default:
+			t.Fatalf("page navigation issued %q; navigation must be presentation only", command)
+		}
+	}
+
+	// Once the host has no detachable surface the entry disappears.
+	acceptTSP(t, host, "o", map[string]any{"id": "other", "mode": "inline"})
+	host.CloseSurface("page")
+	tt.Frame()
+	if err := tt.RightClick("Standard session"); err != nil {
+		t.Fatalf("right-click after close: %v", err)
+	}
+	if menu := tt.Menu(); containsMenuLabel(menu, "Page") {
+		t.Fatalf("page entry stayed after the surface closed: %v", menu)
+	}
+	_ = sig
+}
+
+func containsMenuLabel(menu []string, label string) bool {
+	for _, item := range menu {
+		if item == label {
+			return true
+		}
+	}
+	return false
 }

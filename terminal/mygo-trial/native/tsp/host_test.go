@@ -1081,6 +1081,48 @@ func TestPageOwnership(t *testing.T) {
 	host.ReleasePagePane("page", "block-a")
 }
 
+func TestTransferPagePaneBetweenBlocks(t *testing.T) {
+	host, _, _ := testHost(t, nil)
+	hello(host)
+	host.Accept([]byte(guest("o", map[string]any{"id": "page", "mode": "screen", "title": "Details"})))
+	if !host.AttachPagePane("page", "dead-block") {
+		t.Fatal("attach failed")
+	}
+	// A live owner keeps the page: transfer only moves a dead block's claim.
+	if host.TransferPagePane("page", "other-block", "block-b") {
+		t.Fatal("transfer from a non-owner succeeded")
+	}
+	if got := host.Snapshot().Detached["page"]; got != "dead-block" {
+		t.Fatalf("non-owner transfer changed owner to %q", got)
+	}
+	if !host.TransferPagePane("page", "dead-block", "block-b") {
+		t.Fatal("transfer from the owner failed")
+	}
+	if got := host.Snapshot().Detached["page"]; got != "block-b" {
+		t.Fatalf("owner after transfer = %q, want block-b", got)
+	}
+	// The new owner keeps its claim and can release it after the transfer.
+	if !host.AttachPagePane("page", "block-b") {
+		t.Fatal("transferred page did not attach")
+	}
+	host.ReleasePagePane("page", "dead-block")
+	if got := host.Snapshot().Detached["page"]; got != "block-b" {
+		t.Fatalf("release by the old owner changed owner to %q", got)
+	}
+	host.ReleasePagePane("page", "block-b")
+	if _, detached := host.Snapshot().Detached["page"]; detached {
+		t.Fatal("page still detached after owner release")
+	}
+	// Kept and inline surfaces are never transferable.
+	host.Accept([]byte(guest("o", map[string]any{"id": "inline", "mode": "inline"})))
+	if host.TransferPagePane("inline", "", "block-c") {
+		t.Fatal("inline surface transferred")
+	}
+	if _, detached := host.Snapshot().Detached["inline"]; detached {
+		t.Fatal("inline surface became detached")
+	}
+}
+
 func TestSendEventConPTYAstralAndC1Escaping(t *testing.T) {
 	host, sent, _ := testHost(t, func(options *HostOptions) { options.ReplyFraming = FramingConPTY })
 	hello(host)

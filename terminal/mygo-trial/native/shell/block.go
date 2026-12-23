@@ -1230,6 +1230,22 @@ func (a *App) terminalActionsMenu(blockID string, tb *term.Block) func(m *ui.Men
 					OnClick(func() { a.setBlockDurable(blockID, true) })
 			}
 		}
+		// Guest pages appear only while the host has a live surface to show;
+		// choosing one focuses the open page instead of opening a second.
+		if choices := a.tspPageChoices(blockID); len(choices) > 0 {
+			m.Separator()
+			for _, choice := range choices {
+				choice := choice
+				title := a.surfaceTitleFor(choice.Surface)
+				item := m.Item(title).Icon(widgets.MenuIconFor(widgets.Icons.File))
+				if choice.BlockID != "" {
+					item.Checked(true).Subtitle(a.t(i18n.TspPageFocus))
+				} else {
+					item.Subtitle(a.t(i18n.TspPageOpen))
+				}
+				item.OnClick(func() { a.openTSPPage(blockID, choice.Surface) })
+			}
+		}
 		m.Separator()
 		m.Item(a.t(i18n.CommonClose)).
 			Icon(widgets.MenuIconFor(widgets.Icons.Close)).
