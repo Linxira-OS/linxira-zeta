@@ -809,7 +809,7 @@ func (a *App) renderMain() {
 		return
 	}
 	if snap.Layout == nil || snap.Layout.RootNode == nil {
-		widgets.EmptyState(a.t(i18n.ChromeEmptyWorkspace), a.t(i18n.ChromeEmptyWorkspaceTip))
+		a.renderStartSurface(a.t(i18n.ChromeEmptyWorkspace), a.t(i18n.ChromeEmptyWorkspaceTip))
 		return
 	}
 	node := snap.Layout.RootNode

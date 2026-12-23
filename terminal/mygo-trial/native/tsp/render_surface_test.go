@@ -70,7 +70,8 @@ func TestNonModalOverlayFloats(t *testing.T) {
 }
 
 // TestBuiltinZetaImageIsWordmark covers the start screen branding: the builtin
-// image node draws the ZETA lockup, not the placeholder blob.
+// image node draws the ZETA lockup, not the placeholder blob, and it draws it
+// still — the start surface keeps the wordmark and no decorative backdrop.
 func TestBuiltinZetaImageIsWordmark(t *testing.T) {
 	doc := tdoc(tnode("root", "col", nil,
 		tnode("logo", "image", map[string]any{"builtin": "zeta", "alt": "Zeta", "w": 28}),
@@ -83,11 +84,45 @@ func TestBuiltinZetaImageIsWordmark(t *testing.T) {
 	if strings.Contains(strings.Join(tt.Texts(), " "), "▧") {
 		t.Fatalf("builtin image fell back to a placeholder: %v", tt.Texts())
 	}
+	if tt.Animating() {
+		t.Fatal("the builtin lockup animates; the start surface keeps it still")
+	}
 	if zetaMark == nil {
 		t.Fatal("zeta mark failed to parse")
 	}
 	if left := zetaMark.Unsupported(); len(left) != 0 {
 		t.Fatalf("zeta mark uses unsupported SVG features: %v", left)
+	}
+}
+
+// TestStartSurfaceBrandingHasNoAquarium guards the retired aquarium easter
+// egg: the native start surface draws the ZETA lockup only, with no fish,
+// tank or ambient backdrop behind it.
+func TestStartSurfaceBrandingHasNoAquarium(t *testing.T) {
+	doc := tdoc(tnode("root", "col", nil,
+		tnode("main", "col", nil,
+			tnode("logo", "image", map[string]any{"builtin": "zeta", "alt": "Zeta", "w": 28}),
+			tnode("title", "text", map[string]any{"text": "Open a terminal to start working."}),
+		),
+		tnode("dock", "col", nil,
+			tnode("composer", "col", map[string]any{"role": "zeta.editor"},
+				tnode("input", "editor", map[string]any{"text": "", "aria": "Prompt"}),
+			),
+		),
+	))
+	tt := renderTester(t, doc, RenderOptions{Conversation: true}, 640, 480)
+	defer tt.Close()
+	joined := strings.Join(tt.Texts(), " ")
+	for _, banned := range []string{"🐟", "🐠", "🐡", "🦈", "kelp", "aquarium"} {
+		if strings.Contains(joined, banned) {
+			t.Fatalf("start surface drew %q: %v", banned, tt.Texts())
+		}
+	}
+	if tt.Animating() {
+		t.Fatal("start surface runs a decorative animation")
+	}
+	if !tt.HasText("ZETA") {
+		t.Fatalf("start surface dropped the ZETA wordmark: %v", tt.Texts())
 	}
 }
 

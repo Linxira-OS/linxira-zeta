@@ -203,10 +203,17 @@ func findZetaIDEBinary(exeDir string, lookPath func(string) (string, error)) str
 }
 
 func (a *App) ensureGitForWorkspace() {
+	a.ensureGitDir(a.workspaceDir())
+}
+
+// ensureGitDir points the one git status signal at dir, reading it once when
+// the directory changed. The Git dock and the start banner share the signal,
+// so neither starts a second git process for the same working tree.
+func (a *App) ensureGitDir(dir string) {
 	if a.gitStatus == nil {
 		return
 	}
-	dir := a.workspaceDir()
+	dir = strings.TrimSpace(dir)
 	if dir == "" || dir == a.gitDir {
 		return
 	}
