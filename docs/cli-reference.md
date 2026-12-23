@@ -394,6 +394,28 @@ Run `zetacode <command> --help` for each command's own flags and examples.
 
 `__complete` is an internal, hidden subcommand used by shell completion scripts.
 
+### The in-app update page
+
+In an interactive session, clicking the start screen's version line (or the
+welcome card's offered version) opens `zeta.update`: the current and target
+version, the install method, the phase (`checking`, `available`, `downloading`,
+`verifying`, `installing`, `ready`, `failed`, `current`, `restoring`), a real
+byte count with speed and ETA while a binary download reports them, and the
+kept restore point.
+
+The page drives the same detached worker and status file as `zetacode update`
+and `update.auto`, so an install started there, by a background launch, or by a
+CLI update in another terminal is one run: the page only follows the status
+file, and an install or restore whose lock is already held is refused with the
+busy message instead of starting a second installer. Package-manager steps
+report phases and the exact command they run, never a percentage. A finished
+install or restore shows “ready — restart to apply” with an explicit restart;
+nothing relaunches the session silently. Restore is offered only for the one
+kept point Zeta can reinstall (the verified previous binary, or the exact bun/npm
+package tuple); Homebrew, mise, and Nix show their own command and are never
+faked. The page is unavailable in print, ACP, and other headless modes, where
+`zetacode update` remains the fallback.
+
 ### Worktree clones
 
 When `worktree.clone` is enabled, `omp worktree add` and other clone-first

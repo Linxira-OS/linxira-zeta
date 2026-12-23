@@ -168,7 +168,7 @@ export class WelcomeModel {
 	 * auto-update worker. Unset (a preview, a corpus render) turns a click into
 	 * a no-op.
 	 */
-	onUpdate: ((version: string) => void) | undefined;
+	onUpdate: (() => void) | undefined;
 	/** An intro is due: whoever owns startup will {@link playIntro} or {@link skipIntro}. */
 	readonly #introDue: Signal<boolean>;
 	#timer: Timer | undefined;
@@ -193,10 +193,10 @@ export class WelcomeModel {
 		if (current === null || current.phase === "available") this.update.set({ phase: "available", version });
 	}
 
-	/** A click on the offered line: install its version when one is still on offer. */
+	/** A click on the offered line: open the update page when one is still on offer. */
 	requestUpdate(): void {
 		const update = this.update.peek();
-		if (update?.phase === "available") this.onUpdate?.(update.version);
+		if (update?.phase === "available") this.onUpdate?.();
 	}
 
 	/** Play the intro from `now` (terminal clock); replays when already playing. */

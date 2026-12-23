@@ -230,6 +230,63 @@ describe("downloadBuildFile", () => {
 		expect(received).toEqual([9, 15]);
 	});
 
+	it("reports the verification stage after the last chunk and before the digest comparison", async () => {
+		const events: string[] = [];
+		const targetPath = await target();
+		await downloadBuildFile({
+			url,
+			targetPath,
+			size: Buffer.byteLength(content),
+			sha256,
+			fetchImpl: async () => new Response(content),
+			onProgress: () => events.push("progress"),
+			onVerifying: () => events.push("verifying"),
+		});
+
+		expect(events.at(-1)).toBe("verifying");
+		expect(events.filter(event => event === "verifying")).toHaveLength(1);
+	});
+
+	it("reports verification for a completed stream that then fails the size check", async () => {
+		let verified = false;
+		await expect(
+			downloadBuildFile({
+				url,
+				targetPath: await target(),
+				size: Buffer.byteLength(content) + 1,
+				sha256,
+				fetchImpl: async () => new Response(content),
+				onVerifying: () => {
+					verified = true;
+				},
+			}),
+		).rejects.toThrow("size mismatch");
+		// The stream ended, so the stage is reported before the comparison rejects it.
+		expect(verified).toBe(true);
+	});
+
+	it("does not report verification when the stream itself fails", async () => {
+		let verified = false;
+		const body = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				controller.error(new Error("connection reset mid-body"));
+			},
+		});
+		await expect(
+			downloadBuildFile({
+				url,
+				targetPath: await target(),
+				size: Buffer.byteLength(content),
+				sha256,
+				fetchImpl: async () => new Response(body),
+				onVerifying: () => {
+					verified = true;
+				},
+			}),
+		).rejects.toThrow("connection reset mid-body");
+		expect(verified).toBe(false);
+	});
+
 	it("aborts the response stream as soon as it exceeds the expected size", async () => {
 		const targetPath = await target();
 		let pulls = 0;

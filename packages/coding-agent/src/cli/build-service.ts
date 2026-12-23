@@ -348,6 +348,12 @@ export interface BuildFileDownloadOptions {
 	fetchImpl?: Fetch;
 	/** Bytes received so far, after each chunk. */
 	onProgress?: (received: number) => void;
+	/**
+	 * Called after the last chunk lands and before the size/SHA-256 comparison.
+	 * A caller showing stages reports "verifying" here; the comparison itself is
+	 * not a progress bar.
+	 */
+	onVerifying?: () => void;
 }
 
 async function unlinkIfExists(filePath: string): Promise<void> {
@@ -406,6 +412,7 @@ export async function downloadBuildFile(options: BuildFileDownloadOptions): Prom
 
 	try {
 		await pipeline(response.body, verifier, fs.createWriteStream(options.targetPath, { mode: 0o600 }));
+		options.onVerifying?.();
 		if (size !== options.size) {
 			throw new Error(`Download size mismatch: expected ${options.size} bytes, received ${size}`);
 		}

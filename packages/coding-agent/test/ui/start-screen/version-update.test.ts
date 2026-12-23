@@ -66,24 +66,80 @@ describe("start screen version/update button", () => {
 		return { row, col: rows[row]!.indexOf("v1.0.0") + 2 };
 	}
 
-	test("checks on click and installs a newer release in the session", async () => {
+	test("clicking the version line opens the update page and checks the channel", async () => {
 		await term.waitFor(rows => rows.some(line => line.includes("v1.0.0")));
 		await term.settle();
 		let checks = 0;
-		const installed: string[] = [];
 		mode.versionUpdateCheck = async () => {
 			checks++;
 			return "2.0.0";
 		};
+		const { row, col } = versionCell();
+		term.mouse({ x: col, y: row });
+		await term.waitFor(rows => rows.some(line => line.includes("Update available")));
+		expect(checks).toBe(1);
+		// The page, not the old one-line banner: versions, the install action and
+		// the close key are all there.
+		await term.waitFor(rows => {
+			const text = rows.join("\n");
+			return text.includes("Install update") && text.includes("v2.0.0") && text.includes("Update");
+		});
+	});
+
+	test("clicking the version line opens on an offered update without rechecking", async () => {
+		await term.waitFor(rows => rows.some(line => line.includes("v1.0.0")));
+		await term.settle();
+		let checks = 0;
+		mode.versionUpdateCheck = async () => {
+			checks++;
+			return "2.0.0";
+		};
+		const installs: string[] = [];
 		mode.versionUpdateInstall = async version => {
-			installed.push(version);
+			installs.push(version);
+		};
+		term.frame.welcome.offerUpdate("2.0.0");
+		await term.waitFor(rows => rows.some(line => line.includes("v2.0.0")));
+		const { row, col } = versionCell();
+		term.mouse({ x: col, y: row });
+		await term.waitFor(rows => rows.some(line => line.includes("Install update")));
+		expect(checks).toBe(0);
+		expect(installs).toEqual([]);
+	});
+
+	test("the page's Install action starts the update once and reports progress", async () => {
+		await term.waitFor(rows => rows.some(line => line.includes("v1.0.0")));
+		await term.settle();
+		mode.versionUpdateCheck = async () => "2.0.0";
+		const installs: string[] = [];
+		mode.versionUpdateInstall = async version => {
+			installs.push(version);
+		};
+		term.frame.welcome.offerUpdate("2.0.0");
+		await term.waitFor(rows => rows.some(line => line.includes("v2.0.0")));
+		const { row, col } = versionCell();
+		term.mouse({ x: col, y: row });
+		await term.waitFor(rows => rows.some(line => line.includes("Install update")));
+		// The terminal draws the page's controls as its hint strip; clicking the
+		// Install hint runs the same action the native button does.
+		const installRows = term.screen();
+		const installRow = installRows.findIndex(line => line.includes("Install update"));
+		expect(installRow).toBeGreaterThanOrEqual(0);
+		const installCol = installRows[installRow]!.indexOf("Install update") + 2;
+		term.mouse({ x: installCol, y: installRow });
+		await term.waitFor(() => installs.length > 0);
+		expect(installs).toEqual(["2.0.0"]);
+	});
+
+	test("shows the failure inside the page when the check fails", async () => {
+		await term.waitFor(rows => rows.some(line => line.includes("v1.0.0")));
+		await term.settle();
+		mode.versionUpdateCheck = async () => {
+			throw new Error("network offline");
 		};
 		const { row, col } = versionCell();
 		term.mouse({ x: col, y: row });
-		await term.waitFor(() => installed.length > 0);
-		expect(checks).toBe(1);
-		expect(installed).toEqual(["2.0.0"]);
-		await term.waitFor(rows => rows.some(line => line.includes("Updating to v2.0.0…")));
+		await term.waitFor(rows => rows.some(line => line.includes("network offline")));
 	});
 
 	test("clicking the workspace path opens the working-directory menu", async () => {
@@ -91,49 +147,12 @@ describe("start screen version/update button", () => {
 		await term.settle();
 		const menu = vi.spyOn(mode, "showWorkdirMenu").mockResolvedValue();
 		const rows = term.screen();
-		const footer = rows.findIndex(line => line.includes(tempDir.path()));
+		// The footer shows the repo name and the path, truncated on narrow terminals.
+		const footer = rows.findIndex(line => line.includes(path.basename(tempDir.path())));
 		expect(footer).toBeGreaterThanOrEqual(0);
 		const col = rows[footer]!.indexOf(path.basename(tempDir.path())) + 1;
 		term.mouse({ x: col, y: footer });
 		await term.waitFor(() => menu.mock.calls.length > 0);
 		expect(menu).toHaveBeenCalledTimes(1);
-	});
-
-	test("installs an offered update directly without rechecking", async () => {
-		await term.waitFor(rows => rows.some(line => line.includes("v1.0.0")));
-		await term.settle();
-		let checks = 0;
-		const installed: string[] = [];
-		mode.versionUpdateCheck = async () => {
-			checks++;
-			return "2.0.0";
-		};
-		mode.versionUpdateInstall = async version => {
-			installed.push(version);
-		};
-		term.frame.welcome.offerUpdate("2.0.0");
-		await term.waitFor(rows => rows.some(line => line.includes("v2.0.0")));
-		const { row, col } = versionCell();
-		term.mouse({ x: col, y: row });
-		await term.waitFor(() => installed.length > 0);
-		expect(checks).toBe(0);
-		expect(installed).toEqual(["2.0.0"]);
-		await term.waitFor(rows => rows.some(line => line.includes("Updating to v2.0.0…")));
-	});
-
-	test("shows visible status when already up to date or when the check fails", async () => {
-		await term.waitFor(rows => rows.some(line => line.includes("v1.0.0")));
-		await term.settle();
-		mode.versionUpdateCheck = async () => undefined;
-		let { row, col } = versionCell();
-		term.mouse({ x: col, y: row });
-		await term.waitFor(rows => rows.some(line => line.includes("Already up to date (v1.0.0)")));
-
-		mode.versionUpdateCheck = async () => {
-			throw new Error("network offline");
-		};
-		({ row, col } = versionCell());
-		term.mouse({ x: col, y: row });
-		await term.waitFor(rows => rows.some(line => line.includes("Update check failed: network offline")));
 	});
 });

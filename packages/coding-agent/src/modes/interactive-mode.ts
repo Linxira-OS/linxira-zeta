@@ -17,7 +17,7 @@ import type { KeyId } from "../config/keybindings/key-id";
 import type { AsyncJobManagerApi } from "../async/job-manager";
 import { stopAgentRun } from "../async/job-control";
 import { IrcBus } from "../irc/bus";
-import { M, onLanguageChange } from "../i18n";
+import { formatMessage, M, onLanguageChange } from "../i18n";
 import { wireTuiTexts } from "../i18n/wire-tui";
 import { AgentLifecycleManager } from "../registry/agent-lifecycle";
 import { collectTrayInput, runsInlineAgent, TrayFeed, TrayMainActivity } from "./tray";
@@ -37,6 +37,7 @@ import {
 	getActiveProfile,
 	getProjectDir,
 	isEnoent,
+	isFileLockHeld,
 	logger,
 	postmortem,
 	prompt,
@@ -47,6 +48,8 @@ import { hostHasInheritableConsole } from "../eval/py/spawn-options";
 import chalk from "@linxiraos/pi-utils/chalk";
 
 import { restartArgv } from "../cli/flag-tables";
+import { readUpdateStatus, updateInstallLockPath, updateLogPath, updateStatusPath } from "../cli/update-status";
+import { readRestorePointSummary } from "../cli/update-restore-state";
 import type { CollabGuestLink } from "../collab/guest";
 import { CollabController } from "../collab/controller";
 import type { CollabHost } from "../collab/host";
@@ -455,6 +458,8 @@ import { setActiveTodoDescriptions } from "../ui/tools/todo";
 import { PlanReviewModel } from "../ui/overlays/panels/plan-review-model";
 import { PLAN_SAVE_SHEET, PlanSave } from "../ui/overlays/panels/plan-save";
 import { SESSION_INFO_SHEET, SessionInfo } from "../ui/overlays/panels/session-info";
+import { UPDATE_PAGE_SHEET, UpdatePage } from "../ui/overlays/panels/update-page";
+import { UpdatePageModel } from "./view-model/overlays/update-page";
 import { JOBS_SHEET, JobsPanel } from "../ui/overlays/pickers/jobs-panel";
 import { hasExtensionLinks, LinkBrowser, type LinkReply } from "../ui/overlays/pickers/link-browser";
 import { sheetScreen, showSheet } from "../ui/overlays/sheet";
@@ -1764,8 +1769,9 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.keybindings = KeybindingsManager.inMemory();
 		this.agent = session.agent;
 		this.#version = version;
-		// A click on the start card's update line installs through the auto-update worker.
-		this.#frame.welcome.onUpdate = version => void this.installVersionUpdate(version);
+		// A click on the welcome card's offered version opens the same update page
+		// the start screen's version line opens (ADR-0194).
+		this.#frame.welcome.onUpdate = () => void this.openUpdatePage();
 		this.#frame.startScreen.setCwd(this.sessionManager.getCwd());
 		this.#frame.startScreen.onActivateVersion = () => {
 			void this.activateVersionButton();
@@ -8512,7 +8518,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#frame.welcome.offerUpdate(version);
 		if (untrack(() => this.#frame.startScreen.active())) {
 			this.#frame.startScreen.setStatus({
-				text: `Update v${version} available — click the version to install`,
+				text: formatMessage(M.upAvailableHintFmt, version),
 				tone: "accent",
 			});
 			return;
@@ -8521,63 +8527,89 @@ export class InteractiveMode implements InteractiveModeContext {
 	}
 
 	#updateAttempt: string | undefined;
-	#versionActionInFlight = false;
-	#versionInstallInFlight = false;
+	/** The open update page, while one is up (one page per session). */
+	#updatePage: { readonly model: UpdatePageModel; readonly handle: OverlayHandle } | undefined;
 	/** Test seam: replaces the version button's update check (returns a newer version, or undefined). */
 	versionUpdateCheck?: () => Promise<string | undefined>;
 	/** Test seam: replaces the version button's install step. */
 	versionUpdateInstall?: (version: string) => Promise<void>;
 
 	/**
-	 * The start screen's below-logo version line: install an offered update
-	 * directly, otherwise check the configured channel and install a newer
-	 * release through the existing auto-update worker in this session.
+	 * The start screen's below-logo version line (and the welcome card's offered
+	 * version): open the in-app update page. The page adopts an offered or
+	 * running update, else checks the configured channel itself; its Install,
+	 * Restore and Restart controls then drive the same auto-update coordinator.
 	 */
 	async activateVersionButton(): Promise<void> {
-		if (this.#versionActionInFlight) return;
-		this.#versionActionInFlight = true;
-		const onStartScreen = untrack(() => this.#frame.startScreen.active());
-		const offered = untrack(() => this.#frame.welcome.update());
-		let latest = offered?.phase === "available" ? offered.version : undefined;
-		try {
-			if (latest === undefined) {
-				this.#frame.startScreen.setStatus({ text: "Checking for updates…", tone: "accent" });
-				latest = this.versionUpdateCheck
-					? await this.versionUpdateCheck()
-					: await checkForAvailableVersion(this.#version, this.settings);
-				if (!latest) {
-					this.#frame.welcome.update.set(null);
-					this.#frame.startScreen.setStatus({
-						text: `Already up to date (v${this.#version})`,
-						tone: "success",
-					});
-					if (!onStartScreen) this.showStatus(`Already up to date (v${this.#version})`);
-					return;
-				}
-				this.#frame.welcome.offerUpdate(latest);
-			}
-			this.#frame.startScreen.setStatus({ text: `Updating to v${latest}…`, tone: "accent" });
-			if (this.#versionInstallInFlight) return;
-			this.#versionInstallInFlight = true;
-			const install = this.versionUpdateInstall
-				? this.versionUpdateInstall(latest)
-				: this.installVersionUpdate(latest);
-			void install
-				.catch((error: unknown) => {
-					const message = error instanceof Error ? error.message : String(error);
-					this.#frame.startScreen.setStatus({ text: `Update failed: ${message}`, tone: "warning" });
-					this.showWarning(`Update failed: ${message}`);
-				})
-				.finally(() => {
-					this.#versionInstallInFlight = false;
-				});
-		} catch (error: unknown) {
-			const message = error instanceof Error ? error.message : String(error);
-			this.#frame.startScreen.setStatus({ text: `Update check failed: ${message}`, tone: "warning" });
-			if (!onStartScreen) this.showWarning(`Update check failed: ${message}`);
-		} finally {
-			this.#versionActionInFlight = false;
+		await this.openUpdatePage();
+	}
+
+	/** Open (or raise) the in-app update page (`zeta.update`). */
+	async openUpdatePage(): Promise<void> {
+		const existing = this.#updatePage;
+		if (existing) {
+			this.shell.overlays.raise(existing.handle);
+			return;
 		}
+		const model = new UpdatePageModel({
+			host: {
+				version: this.#version,
+				update: () => {
+					const update = untrack(() => this.#frame.welcome.update());
+					return update?.phase === "updating"
+						? { phase: "updating" as const, version: update.version }
+						: (update ?? null);
+				},
+				// The lock, not just this session's flags: a CLI update in another
+				// terminal must make the page refuse a second installer too.
+				busy: () => isFileLockHeld(updateInstallLockPath()),
+				readStatus: () => readUpdateStatus(updateStatusPath()),
+				readRestore: () => readRestorePointSummary(),
+				check: async () => {
+					const latest = this.versionUpdateCheck
+						? await this.versionUpdateCheck()
+						: await checkForAvailableVersion(this.#version, this.settings);
+					// The page checked the channel itself: a stale offer the startup
+					// check left on the version line must not outlive the answer.
+					if (latest === undefined && untrack(() => this.#frame.welcome.update())?.phase === "available")
+						this.#frame.welcome.update.set(null);
+					return latest;
+				},
+				install: async version => {
+					this.#frame.welcome.offerUpdate(version);
+					// The seam replaces the worker in tests; production drives the
+					// detached auto-update worker, exactly like a background launch.
+					await (this.versionUpdateInstall
+						? this.versionUpdateInstall(version)
+						: this.installVersionUpdate(version));
+				},
+				restore: async () => {
+					// Kept lazy like the install: the update CLI's weight stays out of startup.
+					const { runAutoUpdateRestore } = require("../cli/auto-update") as typeof AutoUpdate;
+					await runAutoUpdateRestore({
+						show: update => this.showVersionUpdate(update),
+						notify: failed => this.showNewVersionNotification(failed),
+					});
+				},
+				restart: () => void this.restart(),
+				close: () => handle.close(),
+				copy: text => copyToClipboard(text),
+			},
+			logPath: updateLogPath(),
+		});
+		const handle = showSheet(
+			this.shell,
+			UPDATE_PAGE_SHEET,
+			() => jsx(UpdatePage, { model, snapshot: model.snapshot }),
+			{
+				onClose: () => {
+					model.dispose();
+					if (this.#updatePage?.model === model) this.#updatePage = undefined;
+				},
+			},
+		);
+		this.#updatePage = { model, handle };
+		await model.open();
 	}
 
 	/**

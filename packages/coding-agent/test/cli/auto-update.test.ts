@@ -1,17 +1,12 @@
 import { describe, expect, it } from "bun:test";
-import {
-	type AutoUpdateState,
-	describeAutoUpdate,
-	RETRY_AFTER_MS,
-	shouldStartWorker,
-} from "@linxiraos/zeta/cli/auto-update";
+import { describeAutoUpdate, RETRY_AFTER_MS, shouldStartWorker } from "@linxiraos/zeta/cli/auto-update";
 import { VERSION } from "@linxiraos/pi-utils";
 
 /** A version newer than the running build. */
 const NEWER = "999.0.0";
 
 describe("auto-update retry hold-off", () => {
-	const finished: AutoUpdateState = { phase: "failed", target: NEWER, at: 1_000 };
+	const finished: { target: string; at: number } = { target: NEWER, at: 1_000 };
 
 	it("starts a worker without a previous run or for a newly offered version", () => {
 		expect(shouldStartWorker(undefined, NEWER, 1_000)).toBe(true);

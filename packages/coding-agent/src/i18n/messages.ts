@@ -3880,6 +3880,54 @@ export interface Messages {
 	udSubagentTokensFmt: string; // "%s tokens"
 	udTokensPerSecFmt: string; // "%s tok/s"
 	udSubagentOpenTip: string; // "Open subagent transcript and details"
+
+	// in-app update page (ADR-0194)
+	upTitle: string; // "Update" page/sheet head
+	upPhaseChecking: string; // "Checking for updates…"
+	upPhaseAvailable: string; // "Update available"
+	upPhaseDownloading: string; // "Downloading"
+	upPhaseVerifying: string; // "Verifying"
+	upPhaseInstalling: string; // "Installing"
+	upPhaseReady: string; // "Ready — restart to apply"
+	upPhaseFailed: string; // "Update failed"
+	upPhaseCurrent: string; // "Up to date"
+	upPhaseRestoring: string; // "Restoring the previous version"
+	upStepChecking: string; // step fallback while checking
+	upStepDownloading: string; // step fallback while downloading
+	upStepVerifying: string; // step fallback while verifying
+	upStepInstalling: string; // step fallback while installing
+	upStepInstallingFmt: string; // step fallback while installing, %s = manager
+	upStepRestoring: string; // step fallback while restoring
+	upCurrentFmt: string; // "Current %s"
+	upTargetFmt: string; // "Target %s"
+	upPreviousFmt: string; // "Previous %s"
+	upMethodFmt: string; // "Method %s"
+	upMethodBinary: string; // "standalone binary"
+	upMethodBrew: string; // "Homebrew"
+	upBytesFmt: string; // "%s of %s", %s = received, %s = total
+	upSpeedFmt: string; // "%s/s", %s = transfer rate
+	upEtaFmt: string; // "%s left", %s = duration
+	upRestorePoint: string; // "Restore point"
+	upRestorePointFmt: string; // "Restore point: %s"
+	upRestoreManualFmt: string; // "Restore manually with: %s"
+	upRestoreUnavailable: string; // "No restore point is kept."
+	upRestoreNone: string; // "There is no previous version to restore."
+	upRestoreAction: string; // "Restore previous version"
+	upRestoreConfirmFmt: string; // "Restore %s? The running session keeps working until you restart."
+	upBusyInstall: string; // another update holds the install lock
+	upUnsupportedFmt: string; // "Cannot update here: %s"
+	upFailedFmt: string; // "Update failed: %s"
+	upNoStatus: string; // the run ended without writing a status
+	upCopied: string; // the manual command was copied
+	upInstallAction: string; // "Install update"
+	upCheckAction: string; // "Check again"
+	upRestartAction: string; // "Restart now"
+	upCloseAction: string; // "Close"
+	upLogFmt: string; // "Log: %s"
+	upIndeterminate: string; // "no byte progress for this step"
+	upCommandFmt: string; // "Runs: %s"
+	upCopyAction: string; // "Copy command"
+	upAvailableHintFmt: string; // startup status: "Update v%s available — click the version to open the update page"
 }
 
 export { M } from "./index";
