@@ -169,20 +169,24 @@ export async function registerPersonaRole(
 }
 
 /**
- * Retire the catalog role a deleted persona owned. A role the Team catalog
- * defined independently (write scope, resident lifecycle, different purpose)
- * stays: deleting a persona must not revoke Team governance. Retirement is a
- * tombstone, so historical workers and transcripts stay addressable.
+ * Retire the catalog role a deleted persona registered, as a tombstone so
+ * historical workers stay addressable and the id is not respawnable by name.
+ *
+ * Only a role that still carries the persona's own registration shape is
+ * touched — ephemeral, write-less, and still bearing the purpose
+ * {@link registerPersonaRole} wrote. A role the Team catalog refined since
+ * (a different purpose, or a write scope someone granted it deliberately) is
+ * governance, not persona data, and deleting a persona must not revoke it.
  */
 export async function retirePersonaRole(
 	teamRoot: string,
-	input: { readonly id: string; readonly reason: string },
+	input: { readonly id: string; readonly purpose: string; readonly reason: string },
 ): Promise<boolean> {
 	const read = await readTeamCatalog(teamRoot);
 	if (!read?.catalog) return false;
 	const existing = findCatalogRole(read.catalog, input.id);
 	if (!existing || existing.retiredAt !== undefined) return false;
-	const personaOwned = !existing.write && existing.lifecycle === "ephemeral" && existing.id === input.id;
+	const personaOwned = !existing.write && existing.lifecycle === "ephemeral" && existing.purpose === input.purpose;
 	if (!personaOwned) return false;
 	const retired: TeamRole = { ...existing, retiredAt: Date.now(), retiredReason: input.reason };
 	await writeTeamMarkerFileAtomic(teamMarkerFile(teamRoot), replaceRoleInCatalog(read.catalog, retired));

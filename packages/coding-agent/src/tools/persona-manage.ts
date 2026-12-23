@@ -299,6 +299,7 @@ export class PersonaManageTool implements AgentTool<typeof personaManageSchema, 
 					const record = deletePersona(teamRoot, requireId(params), actor);
 					const retired = await retirePersonaRole(teamRoot, {
 						id: record.role,
+						purpose: record.description || `Team persona ${record.id}`,
 						reason: `Team persona "${record.id}" was deleted`,
 					});
 					const persona = summarizePersona(record);
