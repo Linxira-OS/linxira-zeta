@@ -902,7 +902,7 @@ describe("Terminal package zip modes", () => {
 });
 
 describe("Terminal package libghostty-vt", () => {
-	test("pins the MyGo v1.0.0-beta.14 native libraries for x64 and arm64", () => {
+	test("pins the MyGo native libraries used by the beta.15 host for x64 and arm64", () => {
 		expect(GHOSTTY_VT_ARTIFACTS).toEqual({
 			"win-x64": {
 				name: "ghostty-vt.dll",

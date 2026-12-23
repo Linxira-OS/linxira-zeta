@@ -104,8 +104,17 @@ sleep 30
 
 				const workerPid = Number.parseInt((await Bun.file(pidFile).text()).trim(), 10);
 				const subreaper = Process.fromPid(child.pid);
-				const command = subreaper?.children()[0];
 				const worker = Process.fromPid(workerPid);
+				// This is an integration test against the native subreaper snapshot:
+				// fake timers cannot drive the external process tree, so poll the
+				// real condition with a bounded deadline instead of a fixed wait.
+				const captureDeadline = Date.now() + 2_000;
+				let command: Process | undefined;
+				while (Date.now() < captureDeadline) {
+					command = subreaper?.children()[0];
+					if (command && worker) break;
+					await Bun.sleep(10);
+				}
 				if (!subreaper || !command || !worker) throw new Error("failed to capture the subreaper process tree");
 				cleanupProcesses.push(worker, command, subreaper);
 				expect(worker.ppid, "the worker must initially belong to the supervised command").toBe(command.pid);
