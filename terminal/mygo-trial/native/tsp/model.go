@@ -8,16 +8,11 @@
 // terminal or protocol code.
 package tsp
 
-// Version identifiers shared by the host and the wire encoder.
+// Host limits the native host and renderer enforce on top of the protocol's
+// own constants, which come from the TSP SDK (sdk.ProtocolVersion,
+// sdk.DefaultAPC, sdk.DefaultCredits, sdk.MaxMessage, sdk.MaxBlob).
 const (
-	Version            = 1
-	APCId              = "tsp"
-	DefaultAPCLimit    = 65_536
-	DefaultCredits     = 2
 	ActivationTimeout  = 1000 // milliseconds
-	MaxMessageBytes    = 4 * 1024 * 1024
-	MaxPendingChunks   = 8
-	MaxChunkParts      = 256
 	MaxOpsPerFrame     = 8192
 	MaxNodesPerSurface = 50_000
 	MaxSurfaces        = 8
@@ -26,90 +21,8 @@ const (
 	MaxStylesheetBytes = 64 * 1024
 	MaxStylesheetTotal = 256 * 1024
 	MaxBlobs           = 32
-	MaxBlobBytes       = 2 * 1024 * 1024
 	MaxBlobTotalBytes  = 16 * 1024 * 1024
 )
-
-// Kinds is the complete TSP v1 component vocabulary in wire order.
-var Kinds = []string{
-	"col",
-	"row",
-	"card",
-	"section",
-	"rule",
-	"spacer",
-	"text",
-	"md",
-	"code",
-	"diff",
-	"ansi",
-	"math",
-	"image",
-	"media",
-	"web",
-	"kv",
-	"stats",
-	"table",
-	"tree",
-	"json",
-	"badge",
-	"kbd",
-	"icon",
-	"spinner",
-	"shimmer",
-	"elapsed",
-	"progress",
-	"rate",
-	"list",
-	"item",
-	"tabs",
-	"editor",
-	"input",
-	"button",
-	"buttons",
-	"menu",
-	"doc",
-	"status",
-	"seg",
-	"overlay",
-	"toast",
-	"rows",
-	"picker",
-	"prefs",
-	"tool",
-	"checklist",
-	"agent",
-	"chart",
-	"meter",
-	"effort",
-	"el",
-	"select",
-	"switch",
-	"slider",
-	"field",
-	"otp",
-	"avatar",
-	"avatars",
-	"breadcrumb",
-	"pager",
-	"empty",
-	"skeleton",
-	"calendar",
-	"date",
-	"menubar",
-	"nav",
-	"split",
-	"scroll",
-	"carousel",
-	"message",
-	"attachment",
-	"trace",
-	"stacktrace",
-	"suggestions",
-	"questions",
-	"block",
-	"shell",
-}
 
 // Tone is the semantic chrome colour of a node.
 type Tone string

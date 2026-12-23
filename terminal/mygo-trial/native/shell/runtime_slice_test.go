@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	sdk "github.com/Linxira-OS/TSP-sdk/go/tsp"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/tsp"
@@ -27,12 +29,16 @@ func hasFeature(list []string, want string) bool {
 
 func TestNativeTSPFeaturesNegotiation(t *testing.T) {
 	features := nativeTSPFeatures(false)
-	for _, want := range []string{"blobs", "settle", "adopt", "dock", "aside", "reduce-motion", "flow", tsp.SurfaceInputFeature} {
+	for _, want := range []string{
+		sdk.TermFeatureBlobs, sdk.TermFeatureSettle, sdk.TermFeatureAdopt,
+		sdk.TermFeatureDock, sdk.TermFeatureAside, sdk.TermFeatureReduceMotion,
+		sdk.TermFeatureFlow, tsp.SurfaceInputFeature,
+	} {
 		if !hasFeature(features, want) {
 			t.Errorf("features %v missing %q", features, want)
 		}
 	}
-	for _, unwanted := range []string{tsp.AnnotateFeature, "styles", "font", "scroll"} {
+	for _, unwanted := range []string{tsp.AnnotateFeature, sdk.TermFeatureStyles, sdk.TermFeatureFont, sdk.TermFeatureScroll} {
 		if hasFeature(features, unwanted) {
 			t.Errorf("features %v unexpectedly advertise %q", features, unwanted)
 		}

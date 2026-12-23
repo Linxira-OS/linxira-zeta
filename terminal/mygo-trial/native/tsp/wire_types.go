@@ -2,16 +2,27 @@
 
 package tsp
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	sdk "github.com/Linxira-OS/TSP-sdk/go/tsp"
+)
 
 // SurfaceInputFeature is the feature both peers advertise when they support
 // addressed surface input events (`key`, `paste`, range edits) instead of raw
 // pty key bytes.
+//
+// The SDK does not export it yet: the Go SDK's feature list predates the
+// wire-level `zeta-input` the TypeScript reference and this host use, and
+// sdk.TermFeature* has no counterpart. TestSDKFeatureVocabulary pins the value
+// to the TypeScript reference's PROGRAM_FEATURES/TERMINAL_FEATURES so the gap
+// stays visible and the name cannot drift.
 const SurfaceInputFeature = "zeta-input"
 
 // AnnotateFeature is the hello feature that asks the guest to route image
-// annotation actions to the terminal's annotator.
-const AnnotateFeature = "annotate"
+// annotation actions to the terminal's annotator. It is the SDK's
+// TermFeatureAnnotate under the name the native renderer has always used.
+const AnnotateFeature = sdk.TermFeatureAnnotate
 
 // CellSize is the terminal cell size in CSS pixels, reported in hello and
 // resize events.

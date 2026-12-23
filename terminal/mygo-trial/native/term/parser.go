@@ -7,20 +7,22 @@ package term
 
 import (
 	"bytes"
-	"encoding/json"
-	"errors"
 	"net/url"
 	"os"
 	"path"
 	"runtime"
 	"strings"
 	"unicode/utf8"
+
+	sdk "github.com/Linxira-OS/TSP-sdk/go/tsp"
 )
 
 const (
-	TSPMaxMessageBytes  = 4 * 1024 * 1024
-	TSPMaxPendingChunks = 8
-	TSPMaxChunkParts    = 256
+	// The PTY bridge reads the same wire the host answers, so its bounds are
+	// the SDK's protocol limits rather than a second copy.
+	TSPMaxMessageBytes  = sdk.MaxMessage
+	TSPMaxPendingChunks = sdk.MaxPendingChunks
+	TSPMaxChunkParts    = sdk.MaxChunkParts
 	// OSC7MaxBytes bounds an OSC 7 URI payload (the bytes after `ESC ] 7 ;`
 	// and before the terminator), matching the frontend handler's 1024-byte
 	// limit so a runaway payload cannot grow the parser's buffer.
@@ -315,56 +317,29 @@ func (m Message) RawPayload() string {
 	return b.String()
 }
 
-// SplitTSPPayload parses `verb;key=value;...;body` matching protocol.ts.
+// SplitTSPPayload parses `verb;key=value;...;body` matching protocol.ts. The
+// split is sdk.SplitMessage's; the host-side rules on top are the ones the pty
+// bridge has always applied: a single lowercase verb (plus the protocol-test
+// verb "t"), and `verb;;body` read as no parameters rather than a body starting
+// with ";". TestSplitTSPPayloadParity pins both to the SDK.
 func SplitTSPPayload(payload string) (Message, bool) {
-	semi := strings.IndexByte(payload, ';')
-	if semi <= 0 {
+	parsed, ok := sdk.SplitMessage([]byte(payload))
+	if !ok {
 		return Message{}, false
 	}
-	verb := payload[:semi]
+	verb := parsed.Verb
 	if !(len(verb) == 1 && verb[0] >= 'a' && verb[0] <= 'z') && verb != "t" {
 		return Message{}, false
 	}
-	rest := payload[semi+1:]
-	params := map[string]string{}
-	for {
-		tail, ok := splitParam(rest)
-		if !ok {
-			break
-		}
-		params[tail.k] = tail.v
-		rest = rest[tail.n:]
+	params := make(map[string]string, len(parsed.Params))
+	for _, param := range parsed.Params {
+		params[param.Key] = param.Value
 	}
-	if len(params) == 0 && strings.HasPrefix(rest, ";") {
-		rest = rest[1:]
+	body := string(parsed.Body)
+	if len(params) == 0 && strings.HasPrefix(body, ";") {
+		body = body[1:]
 	}
-	return Message{Verb: verb, Params: params, Body: rest}, true
-}
-
-type paramToken struct {
-	k, v string
-	n    int
-}
-
-func splitParam(s string) (paramToken, bool) {
-	i := 0
-	for i < len(s) {
-		c := s[i]
-		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' {
-			i++
-			continue
-		}
-		break
-	}
-	if i == 0 || i >= len(s) || s[i] != '=' {
-		return paramToken{}, false
-	}
-	semi := strings.IndexByte(s[i+1:], ';')
-	if semi < 0 {
-		return paramToken{}, false
-	}
-	end := i + 1 + semi
-	return paramToken{k: s[:i], v: s[i+1 : end], n: end + 1}, true
+	return Message{Verb: verb, Params: params, Body: body}, true
 }
 
 // Parser strips complete TSP messages from a PTY stream and returns all other
@@ -597,54 +572,3 @@ func (c *ChunkReader) removeOrder(id string) {
 	}
 }
 
-// MarshalJSON helper for tests/helpers.
-func (m Message) MarshalPayload() string {
-	if len(m.Params) == 0 {
-		return m.Verb + ";" + m.Body
-	}
-	var b bytes.Buffer
-	b.WriteString(m.Verb)
-	b.WriteByte(';')
-	for k, v := range m.Params {
-		b.WriteString(k)
-		b.WriteByte('=')
-		b.WriteString(v)
-		b.WriteByte(';')
-	}
-	b.WriteString(m.Body)
-	return b.String()
-}
-
-// EncodeFrame encodes a message using APC or OSC framing; used by tests and
-// simple local replies.
-func EncodeFrame(verb string, body json.RawMessage, params map[string]string, osc bool) string {
-	var b strings.Builder
-	if osc {
-		b.WriteString("\x1b]877;tsp;")
-	} else {
-		b.WriteString("\x1b_tsp;")
-	}
-	b.WriteString(verb)
-	b.WriteByte(';')
-	for k, v := range params {
-		b.WriteString(k)
-		b.WriteByte('=')
-		b.WriteString(v)
-		b.WriteByte(';')
-	}
-	b.Write(body)
-	if osc {
-		b.WriteByte('\a')
-	} else {
-		b.WriteString("\x1b\\")
-	}
-	return b.String()
-}
-
-// ValidUTF8 reports whether a byte slice is valid UTF-8; helpers for callers
-// normalizing terminal text.
-func ValidUTF8(b []byte) bool { return utf8.Valid(b) }
-
-// ErrOversizedFrame is returned by callers that prefer an error for oversized
-// TSP frames instead of silently dropping them.
-var ErrOversizedFrame = errors.New("TSP frame exceeds limit")

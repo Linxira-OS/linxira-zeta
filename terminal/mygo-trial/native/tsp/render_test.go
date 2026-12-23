@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	sdk "github.com/Linxira-OS/TSP-sdk/go/tsp"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -97,7 +99,7 @@ func tinyPNG(t *testing.T) []byte {
 	return buf.Bytes()
 }
 
-// allKindNodes returns one representative node per TSP kind in tsp.Kinds.
+// allKindNodes returns one representative node per TSP kind in sdk.Kinds.
 func allKindNodes() []*Node {
 	return []*Node{
 		tnode("k-col", "col", map[string]any{"gap": "sm"}, tnode("k-col-text", "text", map[string]any{"text": "col child"})),
@@ -251,8 +253,8 @@ func allKindNodes() []*Node {
 
 func TestAllKindsRender(t *testing.T) {
 	nodes := allKindNodes()
-	if len(nodes) != len(Kinds) {
-		t.Fatalf("allKindNodes has %d nodes, Kinds has %d", len(nodes), len(Kinds))
+	if len(nodes) != len(sdk.Kinds) {
+		t.Fatalf("allKindNodes has %d nodes, Kinds has %d", len(nodes), len(sdk.Kinds))
 	}
 	seen := map[string]bool{}
 	for _, n := range nodes {
@@ -261,7 +263,7 @@ func TestAllKindsRender(t *testing.T) {
 		}
 		seen[n.Kind] = true
 	}
-	for _, kind := range Kinds {
+	for _, kind := range sdk.Kinds {
 		if !seen[kind] {
 			t.Errorf("missing kind coverage: %s", kind)
 		}

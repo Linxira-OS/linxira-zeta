@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"sync"
 	"time"
+
+	sdk "github.com/Linxira-OS/TSP-sdk/go/tsp"
 )
 
 // DefaultActivationTimeout is how long after a hello the host waits for an
@@ -768,13 +770,13 @@ func (h *Host) onQueryLocked(body string) []emitRecord {
 		}
 		reply := helloReply{
 			R:            "hello",
-			V:            Version,
+			V:            sdk.ProtocolVersion,
 			Term:         "zeta",
 			Ver:          HostVersion,
-			Kinds:        Kinds,
+			Kinds:        sdk.Kinds,
 			Features:     h.features,
-			APC:          DefaultAPCLimit,
-			Credits:      DefaultCredits,
+			APC:          sdk.DefaultAPC,
+			Credits:      sdk.DefaultCredits,
 			Cols:         h.cols,
 			Cell:         cell,
 			Dark:         h.dark,
@@ -853,7 +855,7 @@ func (h *Host) onBlobLocked(message RawTspMessage) []emitRecord {
 }
 
 func decodeBlob(body string) ([]byte, bool) {
-	if len(body) == 0 || len(body)%4 != 0 || len(body) > (MaxBlobBytes+2)/3*4+4 {
+	if len(body) == 0 || len(body)%4 != 0 || len(body) > (sdk.MaxBlob+2)/3*4+4 {
 		return nil, false
 	}
 	if !base64Re.MatchString(body) {
@@ -863,7 +865,7 @@ func decodeBlob(body string) ([]byte, bool) {
 	if err != nil {
 		return nil, false
 	}
-	if len(decoded) > MaxBlobBytes {
+	if len(decoded) > sdk.MaxBlob {
 		return nil, false
 	}
 	return decoded, true

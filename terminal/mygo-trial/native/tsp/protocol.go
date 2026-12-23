@@ -3,13 +3,14 @@
 package tsp
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"unicode/utf8"
+
+	sdk "github.com/Linxira-OS/TSP-sdk/go/tsp"
 )
 
 // HostVersion is the terminal implementation version advertised in the hello
@@ -18,6 +19,11 @@ const HostVersion = "1.5.27"
 
 // APC prefix bytes that introduce a TSP message. Both framing forms carry the
 // same payload; ConPTY-safe replies use OSC 877.
+//
+// The SDK frames with these same openers but exports no constant for them
+// (its framingPrefix is unexported), so they are spelled here and pinned by
+// TestSDKFramingParity, which round-trips frames built from these bytes through
+// sdk.Encode, sdk.EncodeWith and sdk.Parser.
 const (
 	apcPrefixBytes = "\x1b_tsp;"
 	oscPrefixBytes = "\x1b]877;tsp;"
@@ -33,15 +39,19 @@ type ReplyFraming string
 
 const (
 	// FramingAPC emits ESC _ tsp;... ESC \.
-	FramingAPC ReplyFraming = "apc"
+	FramingAPC ReplyFraming = ReplyFraming(sdk.FramingAPC)
 	// FramingOSC emits ESC ] 877 ; tsp ; ... ESC \ (or BEL on input).
-	FramingOSC ReplyFraming = "osc"
+	FramingOSC ReplyFraming = ReplyFraming(sdk.FramingOSC)
 	// FramingConPTY emits OSC 877 with every ESC escaped through a Win32
-	// Unicode key record so stock ConPTY forwards it to the guest.
+	// Unicode key record so stock ConPTY forwards it to the guest. It is the
+	// host side of the transport, which the program-side SDK does not frame.
 	FramingConPTY ReplyFraming = "conpty"
 )
 
-// ConPTYEscape is the Win32 console key record stock ConPTY round-trips.
+// ConPTYEscape is the Win32 console key record stock ConPTY round-trips. The
+// SDK keeps the same record unexported (conptyEscape) for its input parser;
+// TestSDKFramingParity pins this copy to it by feeding a ConPTY-framed reply
+// through sdk.Parser.
 const ConPTYEscape = "\x1b[0;0;27;1;0;1_"
 
 var (
@@ -134,7 +144,7 @@ func (p *TspStreamParser) Accept(chunk []byte) TspParseResult {
 			end = findSt(buf, contentStart)
 		}
 		if end < 0 {
-			if len(buf)-start > MaxMessageBytes {
+			if len(buf)-start > sdk.MaxMessage {
 				dropped++
 				p.pending = nil
 				i = len(buf)
@@ -148,7 +158,7 @@ func (p *TspStreamParser) Accept(chunk []byte) TspParseResult {
 		if osc && buf[end] == belByte {
 			terminator = 1
 		}
-		if end-start > MaxMessageBytes {
+		if end-start > sdk.MaxMessage {
 			dropped++
 			i = end + terminator
 			continue
@@ -270,40 +280,34 @@ func isParamKeyByte(b byte) bool {
 }
 
 // SplitTspPayload splits the text after `tsp;` into verb, parameters and body.
+//
+// The split itself is sdk.SplitMessage, so a message the SDK writes always
+// splits the same way here. Two host-side rules are added on top, because the
+// host enforces protocol shape the program-side SDK has no reason to check:
+//
+//   - the verb must be one lowercase letter (the protocol's verb alphabet);
+//   - `verb;;body` — a payload with an empty parameter segment — is read as
+//     having no parameters rather than a body starting with ";". The spec
+//     writes `verb ; params ; body`, and SDK SplitMessage would keep that
+//     leading ";" as body. No encoder emits it, but hand-written guests do.
+//
+// Every accepted payload therefore splits identically to the SDK except the
+// `verb;;body` form, whose parameters stay the same and whose stray separator
+// is dropped. TestSDKSplitMessageParity covers both.
 func SplitTspPayload(payload string) (RawTspMessage, bool) {
-	semi := strings.IndexByte(payload, ';')
-	if semi <= 0 {
+	message, ok := sdk.SplitMessage([]byte(payload))
+	if !ok || len(message.Verb) != 1 || message.Verb[0] < 'a' || message.Verb[0] > 'z' {
 		return RawTspMessage{}, false
 	}
-	verb := payload[:semi]
-	if len(verb) != 1 || verb[0] < 'a' || verb[0] > 'z' {
-		return RawTspMessage{}, false
+	params := make(map[string]string, len(message.Params))
+	for _, param := range message.Params {
+		params[param.Key] = param.Value
 	}
-	rest := payload[semi+1:]
-	params := make(map[string]string)
-	for {
-		keyEnd := 0
-		for keyEnd < len(rest) && isParamKeyByte(rest[keyEnd]) {
-			keyEnd++
-		}
-		if keyEnd == 0 || keyEnd >= len(rest) || rest[keyEnd] != '=' {
-			break
-		}
-		valueStart := keyEnd + 1
-		valueEnd := strings.IndexByte(rest[valueStart:], ';')
-		if valueEnd < 0 {
-			break
-		}
-		valueEnd += valueStart
-		params[rest[:keyEnd]] = rest[valueStart:valueEnd]
-		rest = rest[valueEnd+1:]
+	body := string(message.Body)
+	if len(params) == 0 && strings.HasPrefix(body, ";") {
+		body = body[1:]
 	}
-	// The spec writes `verb ; params ; body`; with no parameters that can arrive
-	// as `verb;;body`, while the guest encoder emits `verb;body`. Accept both.
-	if len(params) == 0 && strings.HasPrefix(rest, ";") {
-		rest = rest[1:]
-	}
-	return RawTspMessage{Verb: verb, Params: params, Body: rest}, true
+	return RawTspMessage{Verb: message.Verb, Params: params, Body: body}, true
 }
 
 type pendingChunk struct {
@@ -344,7 +348,7 @@ func (r *TspChunkReader) feed(message RawTspMessage) (*RawTspMessage, bool) {
 	}
 	entry := r.pending[id]
 	if entry == nil {
-		if len(r.pending) >= MaxPendingChunks {
+		if len(r.pending) >= sdk.MaxPendingChunks {
 			oldest := r.order[0]
 			r.order = r.order[1:]
 			delete(r.pending, oldest)
@@ -362,7 +366,7 @@ func (r *TspChunkReader) feed(message RawTspMessage) (*RawTspMessage, bool) {
 	}
 	entry.parts = append(entry.parts, message.Body)
 	entry.units += utf16Length(message.Body)
-	if entry.units > MaxMessageBytes || len(entry.parts) > MaxChunkParts {
+	if entry.units > sdk.MaxMessage || len(entry.parts) > sdk.MaxChunkParts {
 		r.remove(id)
 		return nil, true
 	}
@@ -398,51 +402,27 @@ var nextChunkID atomic.Uint64
 
 // EncodeTsp encodes one message, chunked to limit body bytes. Parameter keys
 // must match `[A-Za-z0-9_]+` and values must not contain `;`. An omitted limit
-// uses DefaultAPCLimit.
+// uses sdk.DefaultAPC.
+//
+// Framing and chunking are sdk.Encode's, so a host reply is byte-identical to
+// the one the SDK writes for the same verb, params, body and limit. Params are
+// sorted first because a map has no order and sdk.Encode preserves the order it
+// is given.
 func EncodeTsp(verb, body string, params map[string]string, limitArgs ...int) string {
-	limit := DefaultAPCLimit
+	limit := sdk.DefaultAPC
 	if len(limitArgs) > 0 {
 		limit = limitArgs[0]
 	}
-	if len(body) <= limit {
-		return header(verb, params) + body + "\x1b\\"
+	sorted := make([]sdk.Param, 0, len(params))
+	for _, key := range sortedKeys(params) {
+		sorted = append(sorted, sdk.Param{Key: key, Value: params[key]})
 	}
 	id := strconv.FormatUint(nextChunkID.Add(1)-1, 36)
-	step := limit
-	if step < 1 {
-		step = 1
-	}
-	raw := []byte(body)
-	var out strings.Builder
-	out.Grow(len(raw) + 64)
-	start := 0
-	first := true
-	for start < len(raw) {
-		end := len(raw)
-		if len(raw)-start > step {
-			end = start + step
-			for end > start && !canCut(raw, end) {
-				end--
-			}
-			if end == start {
-				end = start + step + 1
-				for end < len(raw) && !canCut(raw, end) {
-					end++
-				}
-			}
-		}
-		last := end >= len(raw)
-		writeChunkHeader(&out, verb, params, id, first, !last)
-		out.Write(raw[start:end])
-		out.WriteString("\x1b\\")
-		first = false
-		start = end
-	}
-	return out.String()
+	return string(sdk.Encode(verb, sorted, []byte(body), limit, id))
 }
 
 // EncodeTspJSON encodes value as a JSON-bodied message. An omitted limit uses
-// DefaultAPCLimit.
+// sdk.DefaultAPC.
 func EncodeTspJSON(verb string, value any, params map[string]string, limitArgs ...int) (string, error) {
 	body, err := json.Marshal(value)
 	if err != nil {
@@ -451,95 +431,20 @@ func EncodeTspJSON(verb string, value any, params map[string]string, limitArgs .
 	return EncodeTsp(verb, string(body), params, limitArgs...), nil
 }
 
-func header(verb string, params map[string]string) string {
-	var out strings.Builder
-	out.WriteString(apcPrefixBytes)
-	out.WriteString(verb)
-	out.WriteByte(';')
-	appendParams(&out, params, "", "")
-	return out.String()
-}
-
-func writeChunkHeader(out *strings.Builder, verb string, params map[string]string, id string, first, more bool) {
-	out.WriteString(apcPrefixBytes)
-	out.WriteString(verb)
-	out.WriteByte(';')
-	if first {
-		appendParams(out, params, "c", id)
-	} else {
-		out.WriteString("c=")
-		out.WriteString(id)
-		out.WriteByte(';')
+// sortedKeys returns params' keys in lexical order, the order sdk.Encode writes
+// them in so a reply does not depend on Go's map iteration.
+func sortedKeys(params map[string]string) []string {
+	keys := make([]string, 0, len(params))
+	for key := range params {
+		keys = append(keys, key)
 	}
-	if more {
-		out.WriteString("m=1;")
-	}
-}
-
-// appendParams writes params in sorted key order, skipping c and m when cID is
-// non-empty, then appends c=<cID>;. Sorting keeps Go map iteration deterministic.
-func appendParams(out *strings.Builder, params map[string]string, cKey, cID string) {
-	if len(params) > 0 {
-		keys := make([]string, 0, len(params))
-		for key := range params {
-			if cKey != "" && (key == "c" || key == "m") {
-				continue
-			}
-			keys = append(keys, key)
-		}
-		sortStrings(keys)
-		for _, key := range keys {
-			out.WriteString(key)
-			out.WriteByte('=')
-			out.WriteString(params[key])
-			out.WriteByte(';')
-		}
-	}
-	if cKey != "" {
-		out.WriteString(cKey)
-		out.WriteByte('=')
-		out.WriteString(cID)
-		out.WriteByte(';')
-	}
-}
-
-func sortStrings(values []string) {
-	for i := 1; i < len(values); i++ {
-		for j := i; j > 0 && values[j] < values[j-1]; j-- {
-			values[j], values[j-1] = values[j-1], values[j]
-		}
-	}
-}
-
-// paramShapedAt reports whether the bytes at at read as a `key=value;` segment.
-func paramShapedAt(raw []byte, at int) bool {
-	i := at
-	for i < len(raw) && isParamKeyByte(raw[i]) {
-		i++
-	}
-	if i == at || i >= len(raw) || raw[i] != '=' {
-		return false
-	}
-	for i++; i < len(raw); i++ {
-		if raw[i] == ';' {
-			return true
-		}
-	}
-	return false
-}
-
-// canCut reports whether a chunk may end before at: on a UTF-8 code point
-// boundary and not in the middle of a parameter-shaped remainder.
-func canCut(raw []byte, at int) bool {
-	return at < len(raw) && (raw[at]&0xc0) != 0x80 && !paramShapedAt(raw, at)
+	slices.Sort(keys)
+	return keys
 }
 
 // SHA256Hex returns the lowercase hex SHA-256 of bytes, the id the SDK uses
 // for content-addressed blobs.
-func SHA256Hex(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
-}
+func SHA256Hex(data []byte) string { return sdk.BlobID(data) }
 
 // FrameReply re-frames an APC-encoded message for the selected transport.
 func FrameReply(message string, framing ReplyFraming) string {
