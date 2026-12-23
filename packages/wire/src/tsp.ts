@@ -150,10 +150,30 @@ export interface TspSpan {
 	fx?: TspEffect;
 	href?: string;
 	/**
+	 * The sources the run cites: a marker follows it, drawn as a quiet numbered chip whose tooltip is the
+	 * source's `title` and `snippet`. A cite without an `href` is ignored. The Zeta `status` extension may
+	 * share a span with it.
+	 */
+	cite?: TspCite | readonly TspCite[];
+	/**
 	 * On a fleet mark (an `md` mark whose `href` is `agent://<id>` or `job://<id>`): the item's state, drawn as
 	 * its glyph and word color. A click on the chip sends `fleet.thread=<id>` on the `md` node.
 	 */
 	status?: TspTrayStatus;
+}
+
+/** One source a span cites. */
+export interface TspCite {
+	/** Where the source is; opened on click. A cite without one is ignored. */
+	href: string;
+	/** The source's title (tooltip, accessible name). */
+	title?: string;
+	/** The number shown (an integer ≥ 1); by default the next free one, in order of first appearance. */
+	n?: number;
+	/** The site a cite chip names (default the `href`'s host). */
+	site?: string;
+	/** A quote shown in the tooltip. */
+	snippet?: string;
 }
 
 /** Text given either as one plain string or as styled spans. */
@@ -206,6 +226,17 @@ export interface TspCommonProps {
 		hold?: readonly TspMenuEntry[];
 		/** Runs on every press starting outside the node (and outside the dock's composer). */
 		outside?: TspAction;
+		/**
+		 * What throwing the node runs, per side: the pointer drags it; released past the threshold toward a side
+		 * with an action (or flicked that way) the action runs, as a click's; short of it, it springs back. Below
+		 * the threshold nothing runs, so ordinary clicks and scrolling never trigger it.
+		 */
+		swipe?: {
+			left?: TspAction;
+			right?: TspAction;
+			up?: TspAction;
+			down?: TspAction;
+		};
 	};
 	/** Addressed action used by the host's dialog close control. */
 	closeAction?: TspAction;
@@ -1053,7 +1084,12 @@ export interface TspPickerProps {
 	current?: readonly string[];
 	/** Total before filtering, for the head count ("12 of 1,604"). */
 	total?: number;
-	preview?: "side" | "below" | "none";
+	/**
+	 * Where the selected item's preview sits: `side` (default, a column in the sheet), `below` (under the
+	 * list), `none`, or `aside`: a card of its own beside the sheet, laid out beside it where the pane has the
+	 * width and falling back to `side` when it does not.
+	 */
+	preview?: "side" | "below" | "none" | "aside";
 	actions?: readonly TspPickerAction[];
 	/** A chip strip docked above the action bar (the model hub's role assignment). */
 	strip?: {
@@ -1320,9 +1356,55 @@ export interface TspChartMark {
 	title?: string;
 }
 
+/** A point of a chart's one series: a bar, a line point or a donut segment. */
+export interface TspChartPoint {
+	/** Absent or `null` on a `line`/`area`: a gap, the line breaks there. */
+	value?: number | null;
+	/** The point's x label (`line`/`area` without `labels`), a bar's or a segment's label. */
+	label?: string;
+	/** Replaces the point's tooltip. */
+	title?: string;
+	/** This bar's fill instead of `token`. */
+	tone?: TspTone;
+	/** `donut`: this segment's colour token. */
+	token?: string;
+}
+
+/** One dot of a `scatter` chart. */
+export interface TspScatterPoint {
+	/** Sent as the `select` event's `item` when the dot is clicked. */
+	id?: string;
+	/** Skipped when not finite, or ≤ 0 under `xLog`. */
+	x: number;
+	/** Skipped when not finite. */
+	y: number;
+	/** Grows the dot by `size / max(size)`; absent draws the smallest dot. */
+	size?: number;
+	/** Drawn beside a tagged dot; the tooltip's head. */
+	label?: string;
+	/** Dots of one group share a series colour and a legend row. */
+	group?: string;
+	/** A short word drawn with the dot (`fastest`). */
+	tag?: string;
+	/** The tag's colour. */
+	tone?: TspTone;
+	/** Replaces the generated tooltip. */
+	title?: string;
+}
+
+/** One series of a `line` or `area` chart with several. */
+export interface TspChartSeries {
+	/** Names its legend chip and its part of the tooltip. */
+	label?: string;
+	/** Its colour token (default the next of the chart palette). */
+	token?: string;
+	/** One entry per point, sharing x positions by index; `null` is a gap. */
+	values: readonly (number | null | { readonly value: number; readonly title?: string })[];
+}
+
 /** Series data drawn natively: the usage heatmap, app dashboards (§9.2). */
 export interface TspChartProps {
-	kind: "heatmap" | "bars" | "spark";
+	kind: "heatmap" | "bars" | "spark" | "line" | "area" | "donut" | "scatter";
 	/** heatmap: rows × columns of 0–1 intensities (null = no data). */
 	cells?: readonly (readonly (number | null)[])[];
 	/** Column labels placed at column indexes (months). */
@@ -1331,16 +1413,45 @@ export interface TspChartProps {
 	rows?: readonly string[];
 	/** Per-cell tooltips, same shape as `cells` (omit for none). */
 	tips?: readonly (readonly (string | null)[])[];
-	/** bars/spark: one series; `tone` fills that one column instead of `token`. */
-	series?: readonly { label?: string; value: number; title?: string; tone?: TspTone }[];
 	/**
-	 * bars/spark: fixed value domain. Without them the low end is 0 and the
-	 * high end the largest series or mark value.
+	 * bars/spark/donut: one series of points, bare numbers or `{ value }`; `line`/`area`: several series, one
+	 * line each. On bars and spark a point's `tone` fills that one column instead of `token`.
+	 */
+	series?: readonly (number | null | TspChartPoint)[] | readonly TspChartSeries[];
+	/** `line`/`area`: the x labels by point index; `""` leaves a point unlabelled. */
+	labels?: readonly string[];
+	/** `line`/`area`/`donut`: written with every value the host prints (`%`, `$`, `tok`). */
+	unit?: string;
+	/** `line`/`area` with one series: the label beside the last point (`true`, the default, its value; `false` none). */
+	last?: boolean | TspText;
+	/** `donut`: what the ring's middle says (default the sum of the values, with `unit`). */
+	total?: TspText;
+	/** `donut`: a quiet line under the ring. */
+	caption?: TspText;
+	/**
+	 * bars/spark/line/area: fixed value domain. Without them the low end is 0 and
+	 * the high end the largest series or mark value.
 	 */
 	min?: number;
 	max?: number;
-	/** bars/spark: dashed horizontal reference lines, in value units. */
+	/** bars/spark/line/area: dashed reference lines, in value units. */
 	marks?: readonly TspChartMark[];
+	/** `scatter`: the dots. */
+	points?: readonly TspScatterPoint[];
+	/** `scatter`: the corner better points lie toward; draws the Pareto frontier and dims the points off it. */
+	frontier?: "up-left" | "up-right" | "down-left" | "down-right";
+	/** `scatter`: a log₁₀ x axis. */
+	xLog?: boolean;
+	/** `scatter`: the x values' unit, written as `unit` is. */
+	xUnit?: string;
+	/** `scatter`: the y values' unit, written as `unit` is. */
+	yUnit?: string;
+	/** `scatter`: the x axis name. */
+	xLabel?: string;
+	/** `scatter`: the y axis name. */
+	yLabel?: string;
+	/** `scatter`: the id of the point drawn ringed. */
+	selected?: string;
 	/** Colour token of the fill (`accent`, `statusLineCost`). */
 	token?: string;
 	summary?: TspText;

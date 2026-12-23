@@ -23,6 +23,21 @@ export interface TspSpan {
     fx?: "shimmer" | "pulse" | "none" | (string & {});
     /** Destination of a link span. Unsafe schemes are ignored. */
     href?: string;
+    /** Sources the run cites: numbered chips follow it, opened on click. */
+    cite?: TspCite | readonly TspCite[];
+    /** Zeta extension: a fleet mark's state (drawn by the mark's own role). */
+    status?: string;
+}
+
+/** One source a span cites (the wire's `TspCite`). */
+export interface TspCite {
+    /** Destination; a cite without a safe one is ignored. */
+    href: string;
+    title?: string;
+    /** The number shown; by default the next free one, in order of first appearance. */
+    n?: number;
+    site?: string;
+    snippet?: string;
 }
 
 /** Text given either as one plain string or as styled spans. */

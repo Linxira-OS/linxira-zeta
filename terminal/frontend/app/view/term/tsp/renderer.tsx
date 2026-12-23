@@ -55,6 +55,7 @@ import { encodeSurfaceKey, pasteClipboard, routablePaste, surfacePasteSelection 
 import { scopeStylesheets } from "./style-scope";
 import type {
 	TspBlobData,
+	TspCite,
 	TspDocument,
 	TspEventValue,
 	TspNode,
@@ -251,6 +252,75 @@ function commonStyle(props: Props, cells = false): CSSProperties {
 function clickAction(props: Props): string | undefined {
 	const actions = asRecord(props.actions);
 	return typeof actions.click === "string" && actions.click.length > 0 ? actions.click : undefined;
+}
+
+/** The four sides `actions.swipe` may name. */
+export type TspSwipeDirection = "left" | "right" | "up" | "down";
+
+const SWIPE_DIRECTIONS: readonly TspSwipeDirection[] = ["left", "right", "up", "down"];
+
+/** The sides a node's `actions.swipe` configures, in wire order. */
+export function swipeDirections(props: Props): TspSwipeDirection[] {
+	const swipe = asRecord(asRecord(props.actions).swipe);
+	return SWIPE_DIRECTIONS.filter(side => typeof swipe[side] === "string" && (swipe[side] as string).length > 0);
+}
+
+/** A press the surface tracks for a possible throw. */
+export interface SwipeGestureStart {
+	readonly x: number;
+	readonly y: number;
+	/** Clock reading (ms) when the press began. */
+	readonly at: number;
+	/** The node that asked for `actions.swipe`; the throw reports on it. */
+	readonly id: string;
+	/** The nearest scroller under the press; moving it means the gesture scrolled, not threw. */
+	readonly scroller?: { readonly element: HTMLElement; readonly top: number };
+}
+
+/** Distance (px) a release must travel before it counts as a throw, not a click. */
+export const SWIPE_DISTANCE_PX = 56;
+/** Distance (px) of a quick flick, which needs no long drag. */
+export const SWIPE_FLICK_PX = 24;
+/** A release this soon (ms) after the press is a flick. */
+export const SWIPE_FLICK_MS = 250;
+/** How much one axis must dominate the other before the gesture has a side at all. */
+export const SWIPE_AXIS_DOMINANCE = 1.4;
+
+/**
+ * The side a press→release throw went, or undefined for a click, a scroll, or
+ * a diagonal without a dominant axis. Thresholds keep ordinary clicks and
+ * wheel/trackpad scrolling from ever reaching an action; a quick flick in one
+ * direction counts as a throw even when it is shorter than a drag.
+ */
+export function swipeDirection(
+	start: SwipeGestureStart,
+	end: { readonly x: number; readonly y: number },
+	now: number,
+): TspSwipeDirection | undefined {
+	const dx = end.x - start.x;
+	const dy = end.y - start.y;
+	const ax = Math.abs(dx);
+	const ay = Math.abs(dy);
+	if (ax === 0 && ay === 0) return undefined;
+	const horizontal = ax > ay * SWIPE_AXIS_DOMINANCE;
+	const vertical = ay > ax * SWIPE_AXIS_DOMINANCE;
+	if (!horizontal && !vertical) return undefined;
+	const distance = horizontal ? ax : ay;
+	const flick = now - start.at <= SWIPE_FLICK_MS && distance >= SWIPE_FLICK_PX;
+	if (!flick && distance < SWIPE_DISTANCE_PX) return undefined;
+	if (horizontal) return dx > 0 ? "right" : "left";
+	return dy > 0 ? "down" : "up";
+}
+
+/** The action event a thrown node reports for `direction`; undefined when that side has no action. */
+export function swipeActionEvent(
+	node: Pick<TspNode, "id" | "props">,
+	direction: TspSwipeDirection,
+): Extract<TspSurfaceEvent, { ev: "action" }> | undefined {
+	const swipe = asRecord(asRecord(node.props.actions).swipe);
+	const act = typeof swipe[direction] === "string" ? (swipe[direction] as string) : undefined;
+	if (!act || act.length === 0) return undefined;
+	return { ev: "action", id: node.id, act };
 }
 
 function modifiers(event: MouseEvent): string[] | undefined {
@@ -451,6 +521,7 @@ interface DomAttrs {
 	"data-actions-menu"?: string;
 	"data-actions-hold"?: string;
 	"data-actions-outside"?: string;
+	"data-actions-swipe"?: string;
 	"data-transition"?: string;
 	"data-transition-ms"?: number;
 	"data-motion-key"?: string;
@@ -502,6 +573,8 @@ function domAttrs(node: TspNode, ctx: RenderContext, options: DomOptions = {}): 
 	if (Array.isArray(actions.menu) && actions.menu.length > 0) attrs["data-actions-menu"] = "true";
 	if (Array.isArray(actions.hold) && actions.hold.length > 0) attrs["data-actions-hold"] = "true";
 	if (typeof actions.outside === "string" && actions.outside.length > 0) attrs["data-actions-outside"] = actions.outside;
+	const swipe = swipeDirections(props);
+	if (swipe.length > 0) attrs["data-actions-swipe"] = swipe.join(" ");
 	if (props.hovercard !== null && typeof props.hovercard === "object") attrs["data-hovercard"] = "true";
 	if (props.transition === "layout") {
 		attrs["data-transition"] = "layout";
@@ -590,12 +663,14 @@ function RichText({ text, fallbackHref }: { text: TspText | undefined; fallbackH
 		const href = safeHref(fallbackHref);
 		return href ? <TextLink href={href}>{text}</TextLink> : <>{text}</>;
 	}
+	const cites = planCites(text);
 	return (
 		<>
 			{text.map((span, index) => {
 				const href = safeHref(span.href ?? fallbackHref);
 				const content = span.t;
-				return href ? (
+				const chips = cites[index];
+				const rendered = href ? (
 					<TextLink key={index} href={href}>
 						<span className={spanClasses(span)}>{content}</span>
 					</TextLink>
@@ -604,8 +679,104 @@ function RichText({ text, fallbackHref }: { text: TspText | undefined; fallbackH
 						{content}
 					</span>
 				);
+				if (chips.length === 0) return rendered;
+				return (
+					<Fragment key={index}>
+						{rendered}
+						{chips.map(chip => (
+							<CiteChip key={chip.n} cite={chip} />
+						))}
+					</Fragment>
+				);
 			})}
 		</>
+	);
+}
+
+/** One cite with its resolved number. */
+interface PlannedCite extends TspCite {
+	n: number;
+}
+
+/**
+ * Number the cites of one text: an explicit `n` wins, the rest take the next
+ * free number in order of first appearance, as the SDK numbers a text's
+ * sources. Cites without a safe destination, or repeated in the same run,
+ * are dropped.
+ */
+export function planCites(spans: readonly TspSpan[]): PlannedCite[][] {
+	const citesOf = (span: TspSpan): TspCite[] => {
+		const raw = span.cite;
+		const list = Array.isArray(raw) ? raw : raw === undefined ? [] : [raw];
+		return list.filter(
+			(cite): cite is TspCite =>
+				typeof cite === "object" && cite !== null && typeof cite.href === "string" && safeHref(cite.href) !== undefined,
+		);
+	};
+	const numbers = new Map<string, number>();
+	const order: { href: string; cite: TspCite }[] = [];
+	for (const span of spans) {
+		for (const cite of citesOf(span)) {
+			const explicit = typeof cite.n === "number" && Number.isInteger(cite.n) && cite.n >= 1 ? Math.floor(cite.n) : undefined;
+			if (explicit !== undefined) {
+				const held = numbers.get(cite.href);
+				if (held === undefined || explicit < held) numbers.set(cite.href, explicit);
+			}
+			order.push({ href: cite.href, cite });
+		}
+	}
+	const taken = new Set(numbers.values());
+	let next = 1;
+	for (const { href, cite } of order) {
+		if (numbers.has(href)) continue;
+		while (taken.has(next)) next++;
+		numbers.set(href, next);
+		taken.add(next);
+	}
+	return spans.map(span => {
+		const seen = new Set<number>();
+		const planned: PlannedCite[] = [];
+		for (const cite of citesOf(span)) {
+			const n = numbers.get(cite.href);
+			if (n === undefined || seen.has(n)) continue;
+			seen.add(n);
+			planned.push({ ...cite, n });
+		}
+		return planned;
+	});
+}
+
+/** The site a cite names: its own `site`, else the destination's host without `www.`. */
+export function citeSite(cite: Pick<TspCite, "href" | "site">): string | undefined {
+	if (cite.site) return cite.site;
+	try {
+		const url = new URL(cite.href);
+		return url.hostname.replace(/^www\./, "") || undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** A quiet numbered reference after a cited run; the tooltip carries the source's title and snippet. */
+function CiteChip({ cite }: { cite: PlannedCite }) {
+	const href = safeHref(cite.href);
+	if (!href) return null;
+	const site = citeSite(cite);
+	const tip = [cite.title ?? site, cite.snippet].filter(Boolean).join("\n");
+	const external = /^https?:/i.test(href);
+	return (
+		<a
+			className="tsp-cite"
+			href={href}
+			target={external ? "_blank" : undefined}
+			rel={external ? "noopener noreferrer" : undefined}
+			title={tip || undefined}
+			aria-label={[cite.title ?? site ?? href, cite.snippet].filter(Boolean).join(": ")}
+			data-n={cite.n}
+			onClick={event => event.stopPropagation()}
+		>
+			{cite.n}
+		</a>
 	);
 }
 
@@ -3989,7 +4160,30 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 	const [hovered, setHovered] = useState<string | undefined>(undefined);
 	const [anchored, setAnchored] = useState(false);
 	const [queryDraft, setQueryDraft] = useState<string | null>(null);
+	const [asideWidth, setAsideWidth] = useState<number | undefined>(undefined);
 	const pendingQueries = useRef<string[]>([]);
+
+	// `preview: "aside"` draws the children as a card of their own beside the
+	// sheet where the pane has the room; a narrow pane falls back to `side`.
+	useLayoutEffect(() => {
+		if (props.preview !== "aside") return;
+		const picker = pickerRef.current;
+		if (!picker) return;
+		const measure = () => {
+			const surface = picker.closest<HTMLElement>(".tsp-surface");
+			setAsideWidth(surface?.clientWidth ?? picker.parentElement?.clientWidth);
+		};
+		measure();
+		if (typeof ResizeObserver === "undefined") {
+			window.addEventListener("resize", measure);
+			return () => window.removeEventListener("resize", measure);
+		}
+		const observer = new ResizeObserver(measure);
+		const surface = picker.closest<HTMLElement>(".tsp-surface");
+		if (surface) observer.observe(surface);
+		return () => observer.disconnect();
+	}, [props.preview]);
+
 	useLayoutEffect(() => {
 		const pending = pendingQueries.current;
 		const match = pending.indexOf(query ?? "");
@@ -4081,6 +4275,13 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 		observer.observe(picker);
 		return () => observer.disconnect();
 	}, [anchorKind, anchorCaret]);
+
+	// The preview's placement: an `aside` card only where the pane has room;
+	// a full-screen picker has none, so it keeps the inline column.
+	const previewPlacement = pickerPreviewPlacement(props.size === "screen" ? "side" : props.preview, asideWidth);
+	const hasPreview = node.children.length > 0 && previewPlacement !== "none";
+	const inlinePreview = hasPreview && previewPlacement !== "aside";
+	const asidePreview = hasPreview && previewPlacement === "aside";
 
 	const hitsMap = props.hits as
 		| Readonly<Record<string, readonly (readonly [number, number])[]>>
@@ -4174,7 +4375,7 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 		</div>
 	);
 
-	return (
+	const sheet = (
 		<div
 			ref={pickerRef}
 			{...dom}
@@ -4190,6 +4391,7 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 			)}
 			data-layout={layout}
 			data-search={search}
+			data-preview={previewPlacement}
 			data-anchor={anchorKind === "none" ? undefined : anchorKind}
 			data-anchor-node={anchorCaret}
 			data-focus={asString(props.focus) || undefined}
@@ -4387,10 +4589,17 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 						</div>
 					) : null}
 				</div>
-				{props.preview !== "none" && node.children.length > 0 ? (
-					<div className="tsp-picker-preview">{renderChildren(node, ctx, depth)}</div>
+				{inlinePreview ? (
+					<div className="tsp-picker-preview" data-placement={previewPlacement}>
+						{renderChildren(node, ctx, depth)}
+					</div>
 				) : null}
 			</div>
+			{asidePreview ? (
+				<div className="tsp-picker-preview tsp-picker-preview-aside" data-placement="aside">
+					{renderChildren(node, ctx, depth)}
+				</div>
+			) : null}
 			{strip ? (
 				<div className="tsp-picker-strip">
 					{strip.label !== undefined ? (
@@ -4450,9 +4659,29 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 			) : null}
 		</div>
 	);
+
+	return sheet;
 }
 
 const PICKER_ITEM_SELECTOR = ':is([role="option"], [role="treeitem"])[data-item-id]:not([aria-disabled="true"])';
+
+/** Narrowest pane (px) that draws a picker preview as a card beside the sheet rather than inside it. */
+export const PICKER_ASIDE_MIN_WIDTH = 900;
+
+/**
+ * Where a picker's `preview` draws. `aside` needs room for both the sheet and
+ * its own card; a narrower pane falls back to `side`, and the other values
+ * mean what they always did. Before measurement the aside is assumed to fit.
+ */
+export function pickerPreviewPlacement(
+	preview: unknown,
+	availableWidth: number | undefined,
+): "side" | "below" | "none" | "aside" {
+	if (preview === "none" || preview === "below") return preview;
+	if (preview !== "aside") return "side";
+	if (availableWidth === undefined) return "aside";
+	return availableWidth >= PICKER_ASIDE_MIN_WIDTH ? "aside" : "side";
+}
 
 /** Move keyboard focus inside a picker list and return the item it landed on. */
 function movePickerItem(list: HTMLElement, delta: number): string | undefined {
@@ -5257,26 +5486,217 @@ function AgentView({ node, ctx, depth }: NodeProps) {
 // Charts, meters and effort
 // ═══════════════════════════════════════════════════════════════════════════
 
-interface ChartSeries {
+interface ChartPoint {
+	value?: number | null;
 	label?: string;
-	value: number;
 	title?: string;
 	tone?: string;
+	token?: string;
 }
 interface ChartMark {
 	value: number;
 	tone?: string;
 	title?: string;
 }
+/** One `line`/`area` series carrying several; `values` share x positions by index. */
+interface ChartSeriesDef {
+	label?: string;
+	token?: string;
+	values: readonly (number | null | { value?: number; title?: string })[];
+}
+interface ScatterPoint {
+	id?: string;
+	x: number;
+	y: number;
+	size?: number;
+	label?: string;
+	group?: string;
+	tag?: string;
+	tone?: string;
+	title?: string;
+}
+
+/**
+ * Series colours cycle through Zeta's semantic theme tokens; the chart invents
+ * no palette of its own, so a themed terminal recolours every series at once.
+ */
+const SERIES_TONES = ["accent", "info", "success", "warning", "error", "user"] as const;
+
+function seriesTone(index: number): string {
+	return SERIES_TONES[index % SERIES_TONES.length]!;
+}
+
+/** A guest colour token as a CSS variable reference; anything but a plain name is dropped. */
+function tokenVar(value: unknown): string | undefined {
+	const token = asString(value);
+	return /^[A-Za-z][\w-]*$/.test(token) ? `var(--${token})` : undefined;
+}
+
+/** The declared colour of one series: its own `token` variable, else its place in {@link SERIES_TONES}. */
+function seriesVars(index: number, token: unknown): CSSProperties {
+	const custom = tokenVar(token);
+	return {
+		"--tsp-series-tone": `var(--${seriesTone(index)})`,
+		...(custom ? { "--tsp-series-color": custom } : {}),
+	} as CSSProperties;
+}
+
+/** A series entry as a point: a bare number, `null`, or `{ value, label, title, tone }`. */
+function chartPointOf(entry: unknown): ChartPoint | undefined {
+	if (typeof entry === "number") return { value: entry };
+	if (entry === null) return { value: null };
+	if (typeof entry !== "object" || Array.isArray(entry)) return undefined;
+	const record = entry as Record<string, unknown>;
+	return {
+		value: typeof record.value === "number" || record.value === null ? (record.value as number | null) : undefined,
+		label: asString(record.label) || undefined,
+		title: asString(record.title) || undefined,
+		tone: asString(record.tone) || undefined,
+		token: asString(record.token) || undefined,
+	};
+}
+
+/** The bar/spark/donut points of a chart, its `series` entries read in order. */
+function chartPoints(props: Props): ChartPoint[] {
+	const points: ChartPoint[] = [];
+	for (const entry of asArray<unknown>(props.series)) {
+		const point = chartPointOf(entry);
+		if (point) points.push(point);
+	}
+	return points;
+}
+
+/**
+ * The `line`/`area` series: entries carrying `values` are several lines; a
+ * flat list is one line. Ragged series keep their own lengths, and entries
+ * without a value stay gaps the line breaks at.
+ */
+function chartLineSeries(props: Props): ChartSeriesDef[] {
+	const entries = asArray<unknown>(props.series);
+	const multi = entries.filter(
+		(entry): entry is Record<string, unknown> =>
+			typeof entry === "object" &&
+			entry !== null &&
+			!Array.isArray(entry) &&
+			Array.isArray((entry as Record<string, unknown>).values),
+	);
+	if (multi.length > 0) {
+		return multi.map(entry => ({
+			label: asString(entry.label) || undefined,
+			token: asString(entry.token) || undefined,
+			values: asArray<number | null | { value?: number; title?: string }>(entry.values),
+		}));
+	}
+	const points = chartPoints(props);
+	if (points.length === 0) return [];
+	return [
+		{
+			values: points.map(point =>
+				typeof point.value === "number" ? { value: point.value, title: point.title } : null,
+			),
+		},
+	];
+}
+
+/** The drawable value of a line entry, or undefined for a gap. */
+function lineValue(entry: number | null | { value?: number; title?: string } | undefined): number | undefined {
+	if (typeof entry === "number") return Number.isFinite(entry) ? entry : undefined;
+	if (entry === null || entry === undefined) return undefined;
+	return typeof entry.value === "number" && Number.isFinite(entry.value) ? entry.value : undefined;
+}
+
+/** A value with its unit, as the SDK's host prints it (`$5`, `12%`, `186 tok/s`). */
+export function chartValue(value: number, unit: string): string {
+	const shown = Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/\.?0+$/, "");
+	if (unit === "$" || unit === "€" || unit === "£" || unit === "¥") {
+		return `${value < 0 ? "−" : ""}${unit}${Math.abs(value)}`;
+	}
+	if (!unit) return shown;
+	return /^[%×°]/.test(unit) ? `${shown}${unit}` : `${shown} ${unit}`;
+}
+
+/** Which corner better scatter points lie toward (`up-left`: high y, low x). */
+export function frontierBetter(frontier: string): { x: 1 | -1; y: 1 | -1 } {
+	switch (frontier) {
+		case "up-left":
+			return { x: -1, y: 1 };
+		case "down-left":
+			return { x: -1, y: -1 };
+		case "down-right":
+			return { x: 1, y: -1 };
+		default:
+			return { x: 1, y: 1 };
+	}
+}
+
+/**
+ * Indices of the Pareto frontier under `better`: the points no other point
+ * beats on both axes (a tie on one axis is not a loss). Points sharing both
+ * values all stay on it.
+ */
+export function scatterFrontier(
+	points: readonly { x: number; y: number }[],
+	better: { x: 1 | -1; y: 1 | -1 },
+): Set<number> {
+	const front = new Set<number>();
+	for (let index = 0; index < points.length; index++) {
+		const point = points[index]!;
+		let dominated = false;
+		for (let other = 0; other < points.length; other++) {
+			if (other === index) continue;
+			const rival = points[other]!;
+			const bx = (rival.x - point.x) * better.x;
+			const by = (rival.y - point.y) * better.y;
+			if (bx >= 0 && by >= 0 && (bx > 0 || by > 0)) {
+				dominated = true;
+				break;
+			}
+		}
+		if (!dominated) front.add(index);
+	}
+	return front;
+}
+
+/** Scatter points that draw: finite, and (under `xLog`) a positive x; `index` is their wire index. */
+function scatterPoints(props: Props): { point: ScatterPoint; index: number }[] {
+	const log = props.xLog === true;
+	const drawn: { point: ScatterPoint; index: number }[] = [];
+	for (const [index, raw] of asArray<ScatterPoint>(props.points).entries()) {
+		if (!raw || !Number.isFinite(raw.x) || !Number.isFinite(raw.y)) continue;
+		if (log && raw.x <= 0) continue;
+		drawn.push({ point: raw, index });
+	}
+	return drawn;
+}
+
+function ChartSummary({ summary }: { summary: TspText | undefined }) {
+	return summary !== undefined ? (
+		<div className="tsp-chart-summary">
+			<RichText text={summary} />
+		</div>
+	) : null;
+}
 
 function ChartView({ node, ctx }: NodeProps) {
 	const props = node.props;
 	const dom = domAttrs(node, ctx, { label: asString(props.summary) || undefined });
-	const kind = props.kind === "heatmap" || props.kind === "bars" || props.kind === "spark" ? props.kind : "spark";
+	const kind =
+		props.kind === "heatmap" ||
+		props.kind === "bars" ||
+		props.kind === "spark" ||
+		props.kind === "line" ||
+		props.kind === "area" ||
+		props.kind === "donut" ||
+		props.kind === "scatter"
+			? props.kind
+			: "spark";
 	const size = props.size === "sm" || props.size === "lg" ? props.size : "md";
 	const summary = asText(props.summary);
-	const token = asString(props.token);
-	const rootStyle = { ...dom.style, ...(token ? ({ "--tsp-chart-token": `var(--${token})` } as CSSProperties) : {}) };
+	const token = tokenVar(props.token);
+	const rootStyle = { ...dom.style, ...(token ? ({ "--tsp-chart-token": token } as CSSProperties) : {}) };
+	const unit = asString(props.unit);
+	const label = asString(props.summary) || undefined;
+	const classes = clsx(dom.className, "tsp-chart", `tsp-chart-${size}`);
 
 	if (kind === "heatmap") {
 		const cells = asArray<readonly (number | null)[]>(props.cells);
@@ -5285,12 +5705,7 @@ function ChartView({ node, ctx }: NodeProps) {
 		const tips = asArray<readonly (string | null)[]>(props.tips);
 		const columnCount = cells.reduce((max, row) => Math.max(max, row.length), 0);
 		return (
-			<div
-				{...dom}
-				style={rootStyle}
-				className={clsx(dom.className, "tsp-chart", `tsp-chart-${size}`)}
-				data-kind="heatmap"
-			>
+			<div {...dom} style={rootStyle} className={classes} data-kind="heatmap">
 				{cols.length > 0 ? (
 					<div
 						className="tsp-heatmap-cols"
@@ -5328,16 +5743,309 @@ function ChartView({ node, ctx }: NodeProps) {
 						</div>
 					))}
 				</div>
-				{summary !== undefined ? (
-					<div className="tsp-chart-summary">
-						<RichText text={summary} />
-					</div>
-				) : null}
+				<ChartSummary summary={summary} />
 			</div>
 		);
 	}
 
-	const series = asArray<ChartSeries>(props.series).filter(item => item && Number.isFinite(item.value));
+	if (kind === "line" || kind === "area") {
+		const series = chartLineSeries(props);
+		const marks = asArray<ChartMark>(props.marks).filter(mark => mark && Number.isFinite(mark.value));
+		const values: number[] = [];
+		for (const line of series) {
+			for (const entry of line.values) {
+				const value = lineValue(entry);
+				if (value !== undefined) values.push(value);
+			}
+		}
+		for (const mark of marks) values.push(mark.value);
+		const min = asNumber(props.min) ?? 0;
+		const max = asNumber(props.max) ?? Math.max(1, ...values);
+		const domain = Math.max(1e-9, max - min);
+		const ratio = (value: number) => Math.max(0, Math.min(1, (value - min) / domain));
+		const longest = series.reduce((count, line) => Math.max(count, line.values.length), 0);
+		const width = 100;
+		const height = 32;
+		const atX = (index: number) => (longest <= 1 ? 0 : (index / (longest - 1)) * width);
+		const shapes = series.map(line => {
+			let stroke = "";
+			let fill = "";
+			let run: { x: number; y: number }[] = [];
+			const closeRun = () => {
+				if (run.length === 0) return;
+				const first = run[0]!;
+				const last = run.at(-1)!;
+				stroke += `M${run.map(point => `${point.x.toFixed(2)},${point.y.toFixed(2)}`).join(" L")} `;
+				fill += `M${first.x.toFixed(2)},${height} L${run
+					.map(point => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
+					.join(" L")} L${last.x.toFixed(2)},${height} Z `;
+				run = [];
+			};
+			line.values.forEach((entry, index) => {
+				const value = lineValue(entry);
+				if (value === undefined) {
+					closeRun();
+					return;
+				}
+				run.push({ x: atX(index), y: height - ratio(value) * height });
+			});
+			closeRun();
+			return { stroke: stroke.trim(), fill: fill.trim() };
+		});
+		const drawn = shapes.some(shape => shape.stroke.length > 0);
+		const lastSeries = series.at(-1);
+		const lastValue = lastSeries
+			? [...lastSeries.values].reverse().map(lineValue).find(value => value !== undefined)
+			: undefined;
+		const lastNote = props.last;
+		return (
+			<div {...dom} style={rootStyle} className={classes} data-kind={kind} data-empty={drawn ? undefined : "true"}>
+				<div className="tsp-chart-plot">
+					<svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label={label}>
+						{marks.map((mark, index) => {
+							const y = height - ratio(mark.value) * height;
+							return (
+								<line
+									key={index}
+									x1={0}
+									x2={width}
+									y1={y}
+									y2={y}
+									className="tsp-chart-mark"
+									data-tone={toneOf(mark.tone)}
+								>
+									<title>{mark.title ?? chartValue(mark.value, unit)}</title>
+								</line>
+							);
+						})}
+						{series.map((line, index) => (
+							<g key={index} style={seriesVars(index, line.token)} data-series-index={index}>
+								{kind === "area" && shapes[index]?.fill ? (
+									<path d={shapes[index]!.fill} className="tsp-chart-area" />
+								) : null}
+								{shapes[index]?.stroke ? <path d={shapes[index]!.stroke} className="tsp-chart-line" /> : null}
+							</g>
+						))}
+					</svg>
+				</div>
+				{series.some(line => line.label) ? (
+					<div className="tsp-chart-series-legend">
+						{series.map((line, index) =>
+							line.label ? (
+								<span
+									key={index}
+									className="tsp-chart-series-chip"
+									style={seriesVars(index, line.token)}
+								>
+									{line.label}
+								</span>
+							) : null,
+						)}
+					</div>
+				) : null}
+				{!drawn ? (
+					<div className="tsp-chart-empty">{ctx.tt("tsp.empty")}</div>
+				) : lastValue !== undefined && lastNote !== false ? (
+					<div className="tsp-chart-last">
+						{typeof lastNote === "object" || typeof lastNote === "string" ? (
+							<RichText text={lastNote as TspText} />
+						) : null}
+						<span>{chartValue(lastValue, unit)}</span>
+					</div>
+				) : null}
+				<ChartSummary summary={summary} />
+			</div>
+		);
+	}
+
+	if (kind === "donut") {
+		const segments = chartPoints(props)
+			.map((point, index) => ({ point, index }))
+			.filter(
+				segment =>
+					typeof segment.point.value === "number" &&
+					Number.isFinite(segment.point.value) &&
+					segment.point.value > 0,
+			);
+		const total = segments.reduce((sum, segment) => sum + (segment.point.value ?? 0), 0);
+		const radius = 15.9155;
+		const circumference = 2 * Math.PI * radius;
+		const totalText = asText(props.total);
+		let consumed = 0;
+		return (
+			<div
+				{...dom}
+				style={rootStyle}
+				className={classes}
+				data-kind="donut"
+				data-empty={segments.length > 0 ? undefined : "true"}
+			>
+				<div className="tsp-chart-plot tsp-chart-donut-plot">
+					<svg viewBox="0 0 42 42" role="img" aria-label={label}>
+						<circle className="tsp-chart-donut-track" cx={21} cy={21} r={radius} />
+						{segments.map(segment => {
+							const value = segment.point.value ?? 0;
+							const length = total > 0 ? (value / total) * circumference : 0;
+							const dash = `${length} ${circumference - length}`;
+							const start = -consumed;
+							consumed += length;
+							return (
+								<circle
+									key={segment.index}
+									cx={21}
+									cy={21}
+									r={radius}
+									className="tsp-chart-donut-segment"
+									style={seriesVars(segment.index, segment.point.token)}
+									strokeDasharray={dash}
+									strokeDashoffset={start}
+								>
+									<title>
+										{segment.point.title ??
+											`${segment.point.label ?? `#${segment.index + 1}`} ${chartValue(value, unit)}`}
+									</title>
+								</circle>
+							);
+						})}
+					</svg>
+					<span className="tsp-chart-donut-total">
+						{totalText !== undefined ? <RichText text={totalText} /> : chartValue(total, unit)}
+					</span>
+				</div>
+				{segments.length > 0 ? (
+					<ul className="tsp-chart-legend">
+						{segments.map(segment => (
+							<li key={segment.index} className="tsp-chart-legend-row">
+								<span className="tsp-chart-legend-dot" style={seriesVars(segment.index, segment.point.token)} />
+								<span className="tsp-chart-legend-label">{segment.point.label ?? ""}</span>
+								<span className="tsp-chart-legend-value">{chartValue(segment.point.value ?? 0, unit)}</span>
+							</li>
+						))}
+					</ul>
+				) : (
+					<div className="tsp-chart-empty">{ctx.tt("tsp.empty")}</div>
+				)}
+				{props.caption !== undefined ? (
+					<div className="tsp-chart-caption">
+						<RichText text={asText(props.caption)} />
+					</div>
+				) : null}
+				<ChartSummary summary={summary} />
+			</div>
+		);
+	}
+
+	if (kind === "scatter") {
+		const drawn = scatterPoints(props);
+		const xLog = props.xLog === true;
+		const xUnit = asString(props.xUnit);
+		const yUnit = asString(props.yUnit);
+		const projected = drawn.map(entry => ({
+			...entry,
+			px: xLog ? Math.log10(entry.point.x) : entry.point.x,
+		}));
+		const xs = projected.map(entry => entry.px);
+		const ys = projected.map(entry => entry.point.y);
+		const xMin = Math.min(...xs);
+		const xMax = Math.max(...xs);
+		const yMin = Math.min(...ys);
+		const yMax = Math.max(...ys);
+		const xSpan = Math.max(1e-9, xMax - xMin);
+		const ySpan = Math.max(1e-9, yMax - yMin);
+		// A single value on an axis draws mid-box instead of dividing by zero.
+		const xAt = (value: number) => (xs.length === 0 || xSpan <= 1e-9 ? 50 : 6 + ((value - xMin) / xSpan) * 88);
+		const yAt = (value: number) => (ys.length === 0 || ySpan <= 1e-9 ? 50 : 94 - ((value - yMin) / ySpan) * 88);
+		const sizes = drawn.map(entry =>
+			typeof entry.point.size === "number" && Number.isFinite(entry.point.size) ? Math.max(0, entry.point.size) : 0,
+		);
+		const maxSize = Math.max(0, ...sizes);
+		const better = props.frontier ? frontierBetter(asString(props.frontier)) : undefined;
+		const frontier = better ? scatterFrontier(drawn.map(entry => entry.point), better) : undefined;
+		const selected = asString(props.selected);
+		const groups = [...new Set(drawn.map(entry => entry.point.group).filter((group): group is string => Boolean(group)))];
+		const groupTone = (group: string | undefined) => (group === undefined ? 0 : Math.max(0, groups.indexOf(group)));
+		const axes = [asString(props.xLabel), asString(props.yLabel)].filter(Boolean);
+		return (
+			<div
+				{...dom}
+				style={rootStyle}
+				className={classes}
+				data-kind="scatter"
+				data-empty={drawn.length > 0 ? undefined : "true"}
+			>
+				<div className="tsp-chart-plot tsp-chart-scatter-plot">
+					{drawn.length > 0 ? (
+						<svg viewBox="0 0 100 100" role="img" aria-label={label}>
+							{projected.map((entry, position) => {
+								const point = entry.point;
+								const radius = maxSize > 0 ? 1.6 + (sizes[position]! / maxSize) * 3.4 : 2;
+								const dimmed = frontier !== undefined && !frontier.has(entry.index);
+								return (
+									<circle
+										key={entry.index}
+										cx={xAt(entry.px)}
+										cy={yAt(point.y)}
+										r={radius}
+										className="tsp-chart-dot"
+										style={seriesVars(groupTone(point.group), undefined)}
+										data-dimmed={dimmed || undefined}
+										data-selected={selected !== undefined && point.id === selected ? "true" : undefined}
+										data-frontier={frontier?.has(entry.index) ? "true" : undefined}
+									>
+										<title>
+											{point.title ??
+												[
+													point.label,
+													chartValue(point.x, xUnit),
+													chartValue(point.y, yUnit),
+												]
+													.filter(Boolean)
+													.join(" ")}
+										</title>
+									</circle>
+								);
+							})}
+						</svg>
+					) : null}
+					{drawn
+						.filter(({ point }) => point.tag || point.label)
+						.map(({ point, index }, position) => {
+							return (
+								<span
+									key={`dot-${index}`}
+									className="tsp-chart-dot-label"
+									data-tone={toneOf(point.tone)}
+									style={{
+										left: `${xAt(projected[position]!.px)}%`,
+										top: `${yAt(point.y)}%`,
+									}}
+								>
+									{point.tag ? <span className="tsp-chart-dot-tag">{point.tag}</span> : null}
+									{point.label ?? ""}
+								</span>
+							);
+						})}
+					{drawn.length === 0 ? <div className="tsp-chart-empty">{ctx.tt("tsp.empty")}</div> : null}
+				</div>
+				{axes.length > 0 ? <div className="tsp-chart-axes">{axes.join(" · ")}</div> : null}
+				{groups.length > 1 ? (
+					<ul className="tsp-chart-legend">
+						{groups.map(group => (
+							<li key={group} className="tsp-chart-legend-row">
+								<span className="tsp-chart-legend-dot" style={seriesVars(groupTone(group), undefined)} />
+								<span className="tsp-chart-legend-label">{group}</span>
+							</li>
+						))}
+					</ul>
+				) : null}
+				<ChartSummary summary={summary} />
+			</div>
+		);
+	}
+
+	const series = chartPoints(props).filter(
+		(item): item is ChartPoint & { value: number } => typeof item.value === "number" && Number.isFinite(item.value),
+	);
 	const marks = asArray<ChartMark>(props.marks).filter(mark => mark && Number.isFinite(mark.value));
 	const values = [...series.map(item => item.value), ...marks.map(mark => mark.value)];
 	const min = asNumber(props.min) ?? 0;
@@ -5354,19 +6062,9 @@ function ChartView({ node, ctx }: NodeProps) {
 			return `${x.toFixed(2)},${y.toFixed(2)}`;
 		});
 		return (
-			<div
-				{...dom}
-				style={rootStyle}
-				className={clsx(dom.className, "tsp-chart", `tsp-chart-${size}`)}
-				data-kind="spark"
-			>
+			<div {...dom} style={rootStyle} className={classes} data-kind="spark" data-empty={series.length > 0 ? undefined : "true"}>
 				<div className="tsp-chart-plot">
-					<svg
-						viewBox={`0 0 ${width} ${height}`}
-						preserveAspectRatio="none"
-						role="img"
-						aria-label={asString(props.summary) || undefined}
-					>
+					<svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label={label}>
 						{marks.map((mark, index) => {
 							const y = height - ratio(mark.value) * height;
 							return (
@@ -5379,7 +6077,7 @@ function ChartView({ node, ctx }: NodeProps) {
 									className="tsp-chart-mark"
 									data-tone={toneOf(mark.tone)}
 								>
-									<title>{mark.title ?? String(mark.value)}</title>
+									<title>{mark.title ?? chartValue(mark.value, unit)}</title>
 								</line>
 							);
 						})}
@@ -5390,22 +6088,13 @@ function ChartView({ node, ctx }: NodeProps) {
 						) : null}
 					</svg>
 				</div>
-				{summary !== undefined ? (
-					<div className="tsp-chart-summary">
-						<RichText text={summary} />
-					</div>
-				) : null}
+				<ChartSummary summary={summary} />
 			</div>
 		);
 	}
 
 	return (
-		<div
-			{...dom}
-			style={rootStyle}
-			className={clsx(dom.className, "tsp-chart", `tsp-chart-${size}`)}
-			data-kind="bars"
-		>
+		<div {...dom} style={rootStyle} className={classes} data-kind="bars" data-empty={series.length > 0 ? undefined : "true"}>
 			<div className="tsp-chart-plot tsp-chart-bars-plot">
 				{marks.map((mark, index) => (
 					<div
@@ -5413,7 +6102,7 @@ function ChartView({ node, ctx }: NodeProps) {
 						className="tsp-chart-mark tsp-chart-mark-horizontal"
 						data-tone={toneOf(mark.tone)}
 						style={{ bottom: `${ratio(mark.value) * 100}%` }}
-						title={mark.title ?? String(mark.value)}
+						title={mark.title ?? chartValue(mark.value, unit)}
 					/>
 				))}
 				<div className="tsp-chart-bars">
@@ -5423,18 +6112,14 @@ function ChartView({ node, ctx }: NodeProps) {
 							className="tsp-chart-bar"
 							data-tone={toneOf(item.tone)}
 							style={{ height: `${Math.max(0.5, ratio(item.value) * 100)}%` }}
-							title={item.title ?? item.label ?? String(item.value)}
+							title={item.title ?? item.label ?? chartValue(item.value, unit)}
 						>
 							<span className="tsp-chart-bar-label">{item.label ?? ""}</span>
 						</span>
 					))}
 				</div>
 			</div>
-			{summary !== undefined ? (
-				<div className="tsp-chart-summary">
-					<RichText text={summary} />
-				</div>
-			) : null}
+			<ChartSummary summary={summary} />
 		</div>
 	);
 }
@@ -6195,7 +6880,6 @@ function AttachmentView({ node, ctx }: NodeProps) {
 	const ext = asString(props.ext) || /\.([\w]+)$/.exec(name)?.[1]?.toUpperCase();
 	const rawSize = props.size;
 	const size = typeof rawSize === "number" ? formatFileSize(rawSize) : asString(rawSize);
-	const meta = asString(props.meta) || [ext || mime, size].filter(Boolean).join(" · ");
 	const href = asString(props.href);
 	const url = asString(props.url);
 	const target =
@@ -6204,18 +6888,61 @@ function AttachmentView({ node, ctx }: NodeProps) {
 		(/^(?:https?:|file:|\/)/i.test(url) ? safeHref(url) : undefined);
 	const external = target !== undefined && /^https?:/i.test(target);
 	const unavailable = target === undefined ? ctx.tt("tsp.attachment.unavailable") : undefined;
+	const variant = props.variant === "tile" || props.variant === "pill" ? props.variant : "chip";
+	const blobId = asString(props.blob);
+	const blob = blobId ? ctx.blobs.get(blobId) : undefined;
+	const thumb = useImageSource(blob);
+	const [thumbFailed, setThumbFailed] = useState(false);
+	useEffect(() => setThumbFailed(false), [thumb]);
+	const rawState = asString(props.state);
+	const state =
+		rawState === "uploading" || rawState === "processing" || rawState === "error" || rawState === "done"
+			? rawState
+			: "idle";
+	const busy = state === "uploading" || state === "processing";
+	const rawProgress = props.progress;
+	const progress =
+		typeof rawProgress === "number" && Number.isFinite(rawProgress)
+			? Math.max(0, Math.min(1, rawProgress))
+			: undefined;
+	const errorText = state === "error" ? asString(props.error) : undefined;
+	const meta = errorText ?? (asString(props.meta) || [ext || mime, size].filter(Boolean).join(" · "));
+	const removable = props.removable === true;
+	const actionList = asArray<Record<string, unknown>>(props.actions)
+		.map(entry => {
+			const act = asString(entry.act);
+			return {
+				act,
+				icon: asString(entry.icon) || act,
+				title: asString(entry.title) || act,
+			};
+		})
+		.filter(entry => entry.act.length > 0);
 	const label = dom["aria-label"] ?? name;
+	const showThumb = thumb !== undefined && !thumbFailed;
 	return (
 		<div
 			{...dom}
-			className={clsx(dom.className, "tsp-attachment")}
+			className={clsx(dom.className, "tsp-attachment", `tsp-attachment-${variant}`)}
 			data-kind="attachment"
+			data-variant={variant}
+			data-state={state}
+			data-busy={busy || undefined}
 			data-unavailable={unavailable ? "true" : undefined}
 			title={dom.title ?? unavailable}
 			aria-label={label}
 		>
 			<span className="tsp-attachment-icon" aria-hidden="true">
-				<IconGlyph name="file" />
+				{showThumb ? (
+					<img
+						className="tsp-attachment-thumb"
+						src={thumb}
+						alt=""
+						onError={() => setThumbFailed(true)}
+					/>
+				) : (
+					<IconGlyph name="file" />
+				)}
 			</span>
 			{target ? (
 				<a
@@ -6230,6 +6957,54 @@ function AttachmentView({ node, ctx }: NodeProps) {
 				<span className="tsp-attachment-name">{name}</span>
 			)}
 			{meta ? <span className="tsp-attachment-detail">{meta}</span> : null}
+			{busy ? (
+				<span
+					className="tsp-attachment-progress"
+					data-indeterminate={progress === undefined || undefined}
+					role="progressbar"
+					aria-valuemin={0}
+					aria-valuemax={100}
+					aria-valuenow={progress === undefined ? undefined : Math.round(progress * 100)}
+				>
+					<span
+						className="tsp-attachment-progress-fill"
+						style={progress === undefined ? undefined : { width: `${progress * 100}%` }}
+					/>
+				</span>
+			) : null}
+			{actionList.length > 0 || removable ? (
+				<span className="tsp-attachment-actions">
+					{actionList.map(action => (
+						<button
+							key={action.act}
+							type="button"
+							className="tsp-attachment-action"
+							title={action.title}
+							aria-label={action.title}
+							onClick={event => {
+								event.stopPropagation();
+								ctx.emit({ ev: "action", id: node.id, act: action.act });
+							}}
+						>
+							<IconGlyph name={action.icon} />
+						</button>
+					))}
+					{removable ? (
+						<button
+							type="button"
+							className="tsp-attachment-action tsp-attachment-remove"
+							title={ctx.tt("common.delete")}
+							aria-label={ctx.tt("common.delete")}
+							onClick={event => {
+								event.stopPropagation();
+								ctx.emit({ ev: "action", id: node.id, act: "remove" });
+							}}
+						>
+							<IconGlyph name="x" />
+						</button>
+					) : null}
+				</span>
+			) : null}
 		</div>
 	);
 }
@@ -7422,6 +8197,7 @@ export function TspSurface({
 	const motionPrimedRef = useRef(false);
 	const menuRef = useRef<HTMLDivElement | null>(null);
 	const holdRef = useRef<{ timer: number; x: number; y: number; pointerId: number } | null>(null);
+	const swipeRef = useRef<SwipeGestureStart | null>(null);
 	const suppressClickRef = useRef(false);
 	const [hover, setHover] = useState<{ hostId: string; card: TspNode } | null>(null);
 	const hoverRef = useRef(hover);
@@ -7774,10 +8550,24 @@ export function TspSurface({
 	const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
 		const target = event.target instanceof Element ? event.target : null;
 		if (!target) return;
+		swipeRef.current = null;
 		if (modalForeground) {
 			const panel = nodeElement(event.currentTarget, modalForeground.id);
 			if (!panel?.contains(target)) event.preventDefault();
 			return;
+		}
+		// A node asking for `actions.swipe` hears throws from this press.
+		const swipeHost = target.closest<HTMLElement>("[data-actions-swipe]");
+		const swipeId = swipeHost?.getAttribute("data-tsp-id");
+		if (swipeHost && swipeId) {
+			const scroller = findScrollContainer(target);
+			swipeRef.current = {
+				x: event.clientX,
+				y: event.clientY,
+				at: Date.now(),
+				id: swipeId,
+				scroller: scroller ? { element: scroller, top: scroller.scrollTop } : undefined,
+			};
 		}
 		if (target.closest(".tsp-context-menu")) return;
 		if (menuRef.current && !menuRef.current.contains(target)) setMenu(null);
@@ -7817,8 +8607,34 @@ export function TspSurface({
 
 	const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
 		const hold = holdRef.current;
-		if (!hold) return;
-		if (Math.abs(event.clientX - hold.x) > 8 || Math.abs(event.clientY - hold.y) > 8) cancelHold();
+		if (hold && (Math.abs(event.clientX - hold.x) > 8 || Math.abs(event.clientY - hold.y) > 8)) cancelHold();
+	};
+
+	/**
+	 * A release ends a possible throw. The side is decided by distance with a
+	 * dominant axis (a flick counts too), so a click, a scroll or a diagonal
+	 * drag never reaches an action; below the threshold the node springs back.
+	 */
+	const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>): void => {
+		cancelHold();
+		const start = swipeRef.current;
+		swipeRef.current = null;
+		if (!start || event.button > 0) return;
+		// The press scrolled its list: that is scrolling, never a throw.
+		if (start.scroller && Math.abs(start.scroller.element.scrollTop - start.scroller.top) > 1) return;
+		const direction = swipeDirection(start, { x: event.clientX, y: event.clientY }, Date.now());
+		if (!direction) return;
+		const node = doc.nodes.get(start.id);
+		const action = node ? swipeActionEvent(node, direction) : undefined;
+		if (!action) return;
+		// A throw is not a click: swallow the activation that may follow it.
+		suppressClickRef.current = true;
+		ctx.emit(action);
+	};
+
+	const cancelSwipe = (): void => {
+		cancelHold();
+		swipeRef.current = null;
 	};
 
 	const handleContextMenu = (event: MouseEvent<HTMLDivElement>): void => {
@@ -7983,8 +8799,8 @@ export function TspSurface({
 			onPointerOut={handlePointerOut}
 			onPointerDown={handlePointerDown}
 			onPointerMove={handlePointerMove}
-			onPointerUp={cancelHold}
-			onPointerCancel={cancelHold}
+			onPointerUp={handlePointerUp}
+			onPointerCancel={cancelSwipe}
 			onContextMenu={handleContextMenu}
 			onClickCapture={handleClickCapture}
 		>

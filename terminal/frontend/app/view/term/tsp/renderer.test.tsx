@@ -26,6 +26,13 @@ import {
 	formatFileSize,
 	propNodeToTspNode,
 	revealElement,
+	PICKER_ASIDE_MIN_WIDTH,
+	pickerPreviewPlacement,
+	planCites,
+	citeSite,
+	swipeActionEvent,
+	swipeDirection,
+	swipeDirections,
 	scrollNodeIntoDirection,
 	stepGalleryIndex,
 	typeaheadHandoff,
@@ -1723,6 +1730,212 @@ describe("TspSurface dialogs, pickers and interaction props", () => {
 		expect(card?.kind).toBe("col");
 		expect(card?.props.gap).toBe("sm");
 		expect(card?.children[0]).toMatchObject({ kind: "text", props: { text: "inside" } });
+	});
+});
+
+describe("TspSurface swipe gestures", () => {
+	it("names the configured sides and reports the throw on its node", () => {
+		const card = node("card", "card", { actions: { swipe: { left: "archive", right: "star" } } });
+		expect(swipeDirections(card.props)).toEqual(["left", "right"]);
+		expect(swipeActionEvent(card, "left")).toEqual({ ev: "action", id: "card", act: "archive" });
+		expect(swipeActionEvent(card, "right")).toEqual({ ev: "action", id: "card", act: "star" });
+		expect(swipeActionEvent(card, "up")).toBeUndefined();
+		const markup = render([card]);
+		expect(markup).toContain('data-actions-swipe="left right"');
+	});
+
+	it("fires only past the threshold with a dominant axis; clicks, scrolling and diagonals never throw", () => {
+		const start = { x: 100, y: 100, at: 1_000, id: "card" };
+		// A click and a small jitter never throw.
+		expect(swipeDirection(start, { x: 100, y: 100 }, 1_050)).toBeUndefined();
+		expect(swipeDirection(start, { x: 106, y: 103 }, 1_900)).toBeUndefined();
+		// A slow short drag stays below the distance threshold.
+		expect(swipeDirection(start, { x: 140, y: 100 }, 2_500)).toBeUndefined();
+		// A quick flick past the flick distance throws, a slow drag past the drag distance too.
+		expect(swipeDirection(start, { x: 76, y: 102 }, 1_100)).toBe("left");
+		expect(swipeDirection(start, { x: 170, y: 98 }, 2_500)).toBe("right");
+		// A diagonal without a dominant axis never throws, however long.
+		expect(swipeDirection(start, { x: 220, y: 190 }, 1_100)).toBeUndefined();
+	});
+});
+
+describe("TspSurface picker preview placement", () => {
+	it("draws the aside card only where the pane has room, else falls back to side", () => {
+		expect(PICKER_ASIDE_MIN_WIDTH).toBe(900);
+		expect(pickerPreviewPlacement("aside", undefined)).toBe("aside");
+		expect(pickerPreviewPlacement("aside", 1200)).toBe("aside");
+		expect(pickerPreviewPlacement("aside", PICKER_ASIDE_MIN_WIDTH - 1)).toBe("side");
+		expect(pickerPreviewPlacement("side", 1200)).toBe("side");
+		expect(pickerPreviewPlacement("below", 1200)).toBe("below");
+		expect(pickerPreviewPlacement("none", 1200)).toBe("none");
+	});
+
+	it("marks the sheet with the resolved placement", () => {
+		const markup = render([
+			node("aside", "picker", { title: "Models", query: "", items: [], order: [], preview: "aside" }, [
+				node("aside-preview", "text", { text: "preview body" }),
+			]),
+			node("below", "picker", { title: "Models", query: "", items: [], order: [], preview: "below" }, [
+				node("below-preview", "text", { text: "below body" }),
+			]),
+		]);
+		expect(markup).toContain('data-preview="aside"');
+		expect(markup).toContain("tsp-picker-preview-aside");
+		expect(markup).toContain('data-preview="below"');
+		expect(markup.match(/tsp-picker-preview-aside/g) ?? []).toHaveLength(1);
+	});
+});
+
+describe("TspSurface citations", () => {
+	it("numbers cites per href, keeps an explicit number, and drops unsafe or repeated ones", () => {
+		const spans = [
+			{ t: "first", cite: { href: "https://a.example/x", title: "A" } },
+			{ t: "second", cite: { href: "https://b.example/y", n: 7 } },
+			{ t: "again", cite: { href: "https://a.example/x", title: "A" } },
+			{ t: "bad", cite: { href: "javascript:alert(1)" } },
+		];
+		const planned = planCites(spans);
+		expect(planned[0]!.map(cite => cite.n)).toEqual([1]);
+		expect(planned[1]!.map(cite => cite.n)).toEqual([7]);
+		expect(planned[2]!.map(cite => cite.n)).toEqual([1]);
+		expect(planned[3]).toEqual([]);
+		expect(citeSite({ href: "https://www.example.com/a" })).toBe("example.com");
+		expect(citeSite({ href: "https://example.com/a", site: "Example" })).toBe("Example");
+	});
+
+	it("draws a chip with the tooltip and keeps the status extension on the same span", () => {
+		const markup = render([
+			node("a", "text", {
+				spans: [
+					{ t: "cited run", s: "strong", status: "running", cite: { href: "https://example.com/a", title: "Source A", snippet: "quote" } },
+				],
+			}),
+		]);
+		expect(markup).toContain("tsp-cite");
+		expect(markup).toContain('data-n="1"');
+		expect(markup).toContain('href="https://example.com/a"');
+		expect(markup).toContain("Source A");
+		expect(markup).toContain("quote");
+		expect(markup).toContain("tsp-tok-strong");
+	});
+});
+
+describe("TspSurface chart variants", () => {
+	it("draws line, area, donut and scatter with the series tokens", () => {
+		const line = render([
+			node("line", "chart", { kind: "line", series: [{ label: "one", values: [1, 2, null, 4] }], labels: ["a", "b", "c", "d"] }),
+		]);
+		expect(line).toContain('data-kind="line"');
+		expect(line).toContain("tsp-chart-line");
+		const area = render([node("area", "chart", { kind: "area", series: [1, 2, 3] })]);
+		expect(area).toContain('data-kind="area"');
+		expect(area).toContain("tsp-chart-area");
+		const donut = render([
+			node("donut", "chart", {
+				kind: "donut",
+				unit: "%",
+				series: [
+					{ label: "a", value: 30 },
+					{ label: "b", value: 70 },
+				],
+			}),
+		]);
+		expect(donut).toContain('data-kind="donut"');
+		expect(donut).toContain("tsp-chart-donut-segment");
+		expect(donut).toContain("tsp-chart-donut-total");
+		const scatter = render([
+			node("scatter", "chart", {
+				kind: "scatter",
+				points: [
+					{ x: 1, y: 2, label: "p1" },
+					{ x: 2, y: 3, label: "p2" },
+				],
+				frontier: "up-right",
+				xUnit: "ms",
+				yUnit: "$",
+			}),
+		]);
+		expect(scatter).toContain('data-kind="scatter"');
+		expect(scatter).toContain("tsp-chart-dot");
+		expect(scatter).toContain('data-frontier="true"');
+	});
+
+	it("draws an empty variant as the empty note, and skips ragged or non-finite points", () => {
+		const empty = render([node("empty", "chart", { kind: "line", series: [] })]);
+		expect(empty).toContain('data-empty="true"');
+		const ragged = render([
+			node("ragged", "chart", {
+				kind: "line",
+				series: [
+					{ values: [1, 2, 3] },
+					{ values: [4] },
+				],
+			}),
+		]);
+		expect(ragged).toContain('data-kind="line"');
+		expect(ragged).not.toContain('data-empty="true"');
+		const scatter = render([
+			node("dots", "chart", {
+				kind: "scatter",
+				xLog: true,
+				points: [
+					{ x: -1, y: 1 },
+					{ x: 0, y: 2 },
+					{ x: 10, y: 3 },
+				],
+			}),
+		]);
+		expect(scatter.match(/class="tsp-chart-dot"/g) ?? []).toHaveLength(1);
+	});
+});
+
+describe("TspSurface attachment completeness", () => {
+	it("renders the variant, meta line, removable × and ordered actions", () => {
+		const markup = render([
+			node("att", "attachment", {
+				name: "notes.txt",
+				variant: "tile",
+				meta: "TXT · 12 B",
+				removable: true,
+				actions: [
+					{ act: "open", icon: "open", title: "Open" },
+					{ act: "copy", icon: "copy" },
+				],
+				href: "https://example.com/notes.txt",
+			}),
+		]);
+		expect(markup).toContain('data-variant="tile"');
+		expect(markup).toContain("TXT · 12 B");
+		expect(markup).toContain('aria-label="Open"');
+		expect(markup).toContain('aria-label="copy"');
+		expect(markup).toContain('aria-label="Delete"');
+		expect(markup).toContain("tsp-attachment-remove");
+		expect(markup).toContain("tsp-attachment-action");
+	});
+
+	it("shows the upload state: a progress line while busy, the error line in the error state", () => {
+		const busy = render([
+			node("up", "attachment", { name: "shot.png", state: "uploading", progress: 0.4 }),
+			node("busy", "attachment", { name: "waiting.png", state: "processing" }),
+		]);
+		expect(busy).toContain('data-state="uploading"');
+		expect(busy).toContain('data-busy="true"');
+		expect(busy).toContain("width:40%");
+		expect(busy).toContain('data-indeterminate="true"');
+		const failed = render([
+			node("bad", "attachment", { name: "gone.png", state: "error", error: "Upload failed" }),
+		]);
+		expect(failed).toContain('data-state="error"');
+		expect(failed).toContain("Upload failed");
+	});
+
+	it("falls back to the file glyph when the blob thumbnail is missing", () => {
+		// The thumbnail URL is made in an effect, so a host with no blob (and the
+		// static render) draw the file glyph instead of a broken <img>.
+		const markup = render([node("thumb", "attachment", { name: "shot.png", blob: "missing-blob" })]);
+		expect(markup).toContain("tsp-attachment-icon");
+		expect(markup).not.toContain("<img");
+		expect(markup).toContain('data-icon="file"');
 	});
 });
 

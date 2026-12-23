@@ -275,6 +275,112 @@ describe("TspHost blobs", () => {
 });
 
 describe("TspHost frames", () => {
+	it("carries the new contract fields through a frame unchanged", () => {
+		const { host, sent } = createHost();
+		const props = {
+			kind: "donut",
+			unit: "%",
+			series: [
+				{ label: "a", value: 30 },
+				{ label: "b", value: 70 },
+			],
+			points: [{ id: "p1", x: 1, y: 2, group: "g", tag: "fastest", tone: "success" }],
+			frontier: "up-right",
+			xLog: true,
+			xUnit: "ms",
+			yUnit: "$",
+			selected: "p1",
+		};
+		host.accept(
+			guest("q", { q: "hello", v: [1], app: "zetacode" }) +
+				guest("o", { id: "main", mode: "screen" }) +
+				guest("f", {
+					sf: "main",
+					s: 2,
+					ops: [
+						["add", "n1", "main", null, { id: "n1", k: "chart", p: props }],
+						[
+							"add",
+							"n2",
+							"main",
+							null,
+							{
+								id: "n2",
+								k: "attachment",
+								p: {
+									name: "shot.png",
+									variant: "tile",
+									blob: "sha-abc",
+									state: "uploading",
+									progress: 0.4,
+									error: "Upload failed",
+									removable: true,
+									actions: [{ act: "open", icon: "open", title: "Open" }],
+								},
+							},
+						],
+						[
+							"add",
+							"n3",
+							"main",
+							null,
+							{
+								id: "n3",
+								k: "picker",
+								p: { preview: "aside", title: "Models", query: "", items: [], order: [] },
+							},
+						],
+						[
+							"add",
+							"n4",
+							"main",
+							null,
+							{
+								id: "n4",
+								k: "text",
+								p: {
+									spans: [
+										{
+											t: "run",
+											cite: { href: "https://example.com/a", title: "A", n: 1, site: "example.com" },
+											status: "running",
+										},
+									],
+									actions: { swipe: { left: "archive" } },
+								},
+							},
+						],
+					],
+				}),
+		);
+		const nodes = host.getSnapshot().surfaces[0]!.nodes;
+		expect(nodes.get("n1")?.p).toMatchObject({
+			kind: "donut",
+			points: [expect.objectContaining({ id: "p1", group: "g", tag: "fastest" })],
+			frontier: "up-right",
+			xLog: true,
+			xUnit: "ms",
+			yUnit: "$",
+			selected: "p1",
+		});
+		expect(nodes.get("n2")?.p).toMatchObject({
+			variant: "tile",
+			blob: "sha-abc",
+			state: "uploading",
+			progress: 0.4,
+			error: "Upload failed",
+			removable: true,
+			actions: [{ act: "open", icon: "open", title: "Open" }],
+		});
+		expect(nodes.get("n3")?.p.preview).toBe("aside");
+		const span = (nodes.get("n4")?.p.spans as readonly Record<string, unknown>[])[0]!;
+		expect(span.cite).toEqual({ href: "https://example.com/a", title: "A", n: 1, site: "example.com" });
+		expect(span.status).toBe("running");
+		expect(nodes.get("n4")?.p.actions).toEqual({ swipe: { left: "archive" } });
+		expect(sentBodies(sent)).toContainEqual({ ev: "ack", sf: "main", s: 2 });
+		host.dispose();
+	});
+
 	it("answers hello and acknowledges a frame from one fake-guest write", () => {
 		const { host, sent } = createHost();
 		host.accept(
