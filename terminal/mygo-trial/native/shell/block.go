@@ -19,6 +19,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	sdk "github.com/Linxira-OS/TSP-sdk/go/tsp"
+
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/i18n"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/term"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/theme"
@@ -50,13 +52,13 @@ var errTermRPCUnavailable = errors.New("wavesrv connection is not ready")
 // annotator is only advertised when a real hook is wired.
 func nativeTSPFeatures(annotator bool) []string {
 	features := []string{
-		"blobs",
-		"settle",
-		"adopt",
-		"dock",
-		"aside",
-		"reduce-motion",
-		"flow",
+		sdk.TermFeatureBlobs,
+		sdk.TermFeatureSettle,
+		sdk.TermFeatureAdopt,
+		sdk.TermFeatureDock,
+		sdk.TermFeatureAside,
+		sdk.TermFeatureReduceMotion,
+		sdk.TermFeatureFlow,
 		tsp.SurfaceInputFeature,
 	}
 	if annotator {

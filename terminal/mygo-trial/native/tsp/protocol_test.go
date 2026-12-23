@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	sdk "github.com/Linxira-OS/TSP-sdk/go/tsp"
 )
 
 const esc = "\x1b"
@@ -141,7 +143,7 @@ func TestChunkReaderReassembles(t *testing.T) {
 
 func TestParserDropsOversizedMessage(t *testing.T) {
 	parser := &TspStreamParser{}
-	input := esc + "_tsp;f;;" + strings.Repeat("x", MaxMessageBytes) + esc + `\`
+	input := esc + "_tsp;f;;" + strings.Repeat("x", sdk.MaxMessage) + esc + `\`
 	result := parser.Accept([]byte(input))
 	if len(result.Messages) != 0 || result.Dropped != 1 || len(result.Passthrough) != 0 {
 		t.Fatalf("messages=%d dropped=%d passthrough=%d", len(result.Messages), result.Dropped, len(result.Passthrough))
@@ -150,7 +152,7 @@ func TestParserDropsOversizedMessage(t *testing.T) {
 
 func TestParserDropsOversizedPartialMessage(t *testing.T) {
 	parser := &TspStreamParser{}
-	result := parser.Accept([]byte(esc + "_tsp;f;;" + strings.Repeat("x", MaxMessageBytes+1)))
+	result := parser.Accept([]byte(esc + "_tsp;f;;" + strings.Repeat("x", sdk.MaxMessage+1)))
 	if len(result.Messages) != 0 || result.Dropped != 1 || len(result.Passthrough) != 0 {
 		t.Fatalf("messages=%d dropped=%d passthrough=%d", len(result.Messages), result.Dropped, len(result.Passthrough))
 	}
@@ -161,7 +163,7 @@ func TestParserDropsOversizedPartialMessage(t *testing.T) {
 
 func TestChunkReaderDropsTooManyParts(t *testing.T) {
 	reader := &TspChunkReader{}
-	for index := 0; index < MaxChunkParts; index++ {
+	for index := 0; index < sdk.MaxChunkParts; index++ {
 		if whole := reader.Feed(RawTspMessage{Verb: "f", Params: map[string]string{"c": "id", "m": "1"}, Body: "x"}); whole != nil {
 			t.Fatalf("chunk %d complete early", index)
 		}
@@ -207,7 +209,9 @@ func TestEncodeTspChunksAtUTF8AndParamBoundaries(t *testing.T) {
 		if !utf8.Valid(chunkBody) {
 			t.Fatalf("chunk %d body is not valid UTF-8", index)
 		}
-		if paramShapedAt(chunkBody, 0) {
+		// A chunk must not begin with a `key=value;` segment, which a guest's
+		// splitter would read as another parameter and swallow from the body.
+		if resumed, ok := sdk.SplitMessage(append([]byte("f;"), chunkBody...)); !ok || len(resumed.Params) != 0 || !bytes.Equal(resumed.Body, chunkBody) {
 			t.Fatalf("chunk %d starts with a parameter-shaped remainder: %q", index, message.Body)
 		}
 		whole = reader.Feed(message)
@@ -267,13 +271,13 @@ func TestChunkReaderLimitsAndEviction(t *testing.T) {
 	if whole := reader.Feed(RawTspMessage{Verb: "f", Params: map[string]string{"m": "1"}, Body: "x"}); whole != nil {
 		t.Fatal("expected malformed m=1 to drop")
 	}
-	// Oldest pending entry is evicted once MaxPendingChunks are in flight.
-	for i := 0; i < MaxPendingChunks; i++ {
+	// Oldest pending entry is evicted once sdk.MaxPendingChunks are in flight.
+	for i := 0; i < sdk.MaxPendingChunks; i++ {
 		id := string(rune('a' + i))
 		reader.Feed(RawTspMessage{Verb: "f", Params: map[string]string{"c": id, "m": "1"}, Body: "1"})
 	}
 	reader.Feed(RawTspMessage{Verb: "f", Params: map[string]string{"c": "z", "m": "1"}, Body: "2"})
-	if reader.PendingCount() != MaxPendingChunks {
+	if reader.PendingCount() != sdk.MaxPendingChunks {
 		t.Fatalf("pending = %d", reader.PendingCount())
 	}
 	// Evicted id cannot complete any more.

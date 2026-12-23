@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	sdk "github.com/Linxira-OS/TSP-sdk/go/tsp"
 )
 
 type fakeTimer struct {
@@ -157,17 +159,17 @@ func TestHelloAdvertisesCapabilities(t *testing.T) {
 	reply := bodyMap(t, decodeSent(t, *sent)[0])
 	if !objectMatches(reply, map[string]any{
 		"r":            "hello",
-		"v":            1,
+		"v":            sdk.ProtocolVersion,
 		"term":         "zeta",
 		"features":     []string{"adopt", "scroll"},
 		"cell":         map[string]any{"w": 8, "h": 16},
 		"hour12":       false,
-		"apc":          DefaultAPCLimit,
-		"credits":      DefaultCredits,
+		"apc":          sdk.DefaultAPC,
+		"credits":      sdk.DefaultCredits,
 		"cols":         100,
 		"dark":         true,
 		"reduceMotion": false,
-		"kinds":        Kinds,
+		"kinds":        sdk.Kinds,
 	}) {
 		t.Fatalf("unexpected hello: %#v", reply)
 	}
@@ -950,7 +952,7 @@ func TestBlobsLimitsEvictionAndMalformed(t *testing.T) {
 	host.Accept([]byte(guestParams("b", map[string]string{"id": blobID, "mime": "image/png"}, "not base64!")))
 	host.Accept([]byte(guestParams("b", map[string]string{"id": "b2", "mime": "not a mime"}, "AAAA")))
 	host.Accept([]byte(guestParams("b", map[string]string{"id": "b3", "mime": "image/png"}, "")))
-	oversized := make([]byte, MaxBlobBytes+1)
+	oversized := make([]byte, sdk.MaxBlob+1)
 	uploadBlob(t, host, "b4", oversized, "image/png")
 	if len(host.Blobs()) != 0 {
 		t.Fatalf("malformed blobs stored: %d", len(host.Blobs()))
