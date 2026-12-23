@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { richMarkdownToPlainMarkdown } from "../../src/text/markdown/rich";
+import { renderMarkdownFrame } from "../../src/text/markdown/render";
+import { loadThemeSync } from "../../src/theme";
 
 describe("rich markdown degradation", () => {
 	test("degrades callouts, details, tabs, columns, cards, timeline and stats", () => {
@@ -167,5 +169,31 @@ describe("rich markdown degradation", () => {
 	test("keeps file and internal links readable in plain markdown", () => {
 		const source = "See [src](file:src/a.ts:12), [local](local://PLAN.md) and [artifact](artifact://3).";
 		expect(richMarkdownToPlainMarkdown(source)).toBe(source);
+	});
+
+	test("streams rich containers without leaking syntax or rewriting settled rows", () => {
+		const documents = [
+			["# Report", "", ":::warning Disk full", "Body **text** here.", ":::", "", "Done."],
+			["# T", "", ":::tabs", ":::tab First", "left", ":::", ":::tab Second", "right", ":::", ":::", "", "End."],
+			[":::stats", "- Build: 12 -> 18 (+50%)", "- Tests: 40", ":::", "", "tail"],
+			["Intro", "", "```svg", '<svg><circle r="1"/></svg>', "```", "", "Done."],
+		];
+		const options = { theme: loadThemeSync("dark"), paddingX: 1, stream: true };
+		for (const lines of documents) {
+			const source = lines.join("\n");
+			const settled = renderMarkdownFrame(source, 40, options).rows;
+			for (let length = 0; length <= source.length; length++) {
+				const frame = renderMarkdownFrame(source.slice(0, length), 40, options);
+				const shown = frame.rows.join("\n");
+				// The degraded stream must never show raw rich syntax or markup.
+				expect(shown, source.slice(0, length)).not.toContain(":::");
+				expect(shown, source.slice(0, length)).not.toContain("<svg");
+				expect(shown, source.slice(0, length)).not.toContain("<details");
+				// A row already reported stable may never change as more text arrives.
+				for (let row = 0; row < Math.min(frame.stable, settled.length); row++) {
+					expect(frame.rows[row], `${source.slice(0, length)} row ${row}`).toBe(settled[row]);
+				}
+			}
+		}
 	});
 });

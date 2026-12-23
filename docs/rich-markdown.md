@@ -44,10 +44,14 @@ own ordered/unordered marker per level.
 
 - Raw HTML is never executed in replies; only the documented `<details>` /
   `<summary>` collapse is parsed.
-- Inline SVG is sanitized before rendering: scripts, `foreignObject`, frames,
-  objects/embeds, event attributes, non-anchor `href`/`xlink:href`,
-  `javascript:`, CSS `@import` and remote `url()` are stripped/removed. A
-  malicious or malformed SVG falls back to non-executing source text.
+- Inline SVG is sanitized by allowlist before rendering: only known SVG
+  elements and presentation attributes survive; `href`/`xlink:href` and CSS
+  `url()` may only reference the same document (`#id`). Scripts (including
+  prefixed `<svg:script>`), `foreignObject`, frames, objects/embeds, `<style>`
+  blocks, event attributes, `javascript:`, CSS `@import` and remote `url()` are
+  removed. Elements and attributes outside the allowlist are dropped, and an
+  unclosed, mismatched or unparseable figure falls back to non-executing source
+  text.
 - Image/media sources must use a safe scheme (`http(s)`, `file:`, `local:`,
   `artifact:`, relative, or `data:image/*`); `javascript:` and `data:text/html`
   are rejected. TSP renders `local:`/`artifact:` images as readable attachment

@@ -23,7 +23,7 @@ The file is written at the session's `local://` root (`<artifacts>/local/<filena
 ## Safety contract
 
 - No HTML executes in the chat stream. The host opens the artifact in a sandboxed preview with the injected CSP (`default-src 'none'; script-src 'none'; ...`).
-- Rejected before writing: `<script>`, frames/objects/embeds, forms, event attributes, `javascript:`, `@import`, external/remote CSS, media, document resources, and non-anchor `href`s.
+- Rejected before writing: `<script>` (including prefixed forms such as `<svg:script>`), frames/objects/embeds/framesets, `<foreignObject>`, forms, event attributes, `javascript:`, `@import`, external/remote CSS, media, document resources, and non-anchor `href`s.
 - Only in-document `#anchor` links and `data:image/*` inline images are allowed; plain text URLs are allowed as text.
 - The `local://` root containment check rejects traversal; writes go through a temporary file and atomic rename.
 - The tool is unavailable while `present.enabled=false`; setting the prompt or a preset cannot enable it.

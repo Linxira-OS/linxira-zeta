@@ -338,6 +338,63 @@ describe("rich markdown blocks", () => {
         expect(entity).not.toContain("<svg");
     });
 
+    it("rejects unclosed, self-closing and attribute-borne SVG escape hatches", () => {
+        // A rejected figure falls back to inert source text: the payload may stay
+        // readable, but it must never become markup.
+        const inert = (markup: string) => {
+            expect(markup).toContain('data-svg-rejected="true"');
+            expect(markup).not.toContain("<svg");
+            expect(markup).not.toContain("<img");
+            expect(markup).not.toContain('src="https://evil.example');
+        };
+
+        // An unclosed <foreignObject> used to swallow the figure and hand the
+        // HTML inside it back to the DOM as live markup.
+        inert(render('```svg\n<svg><foreignObject><img src="https://evil.example/x.png"></svg>\n```'));
+
+        // A self-closing <foreignObject> used to leave the trailing HTML live.
+        const selfClosingForeignObject = render(
+            '```svg\n<svg><foreignObject/><img src="https://evil.example/x.png"/></svg>\n```'
+        );
+        expect(selfClosingForeignObject).not.toContain("<img");
+        expect(selfClosingForeignObject).not.toContain('src="https://evil.example');
+
+        // `<img src>` is not an SVG element, so it leaves no trace at all.
+        const svgImg = render('```svg\n<svg><img src="https://evil.example/x.png"/></svg>\n```');
+        expect(svgImg).not.toContain("<img");
+        expect(svgImg).not.toContain('src="https://evil.example');
+
+        // <style> carries CSS `url()` and `@import`, so it is dropped with its body.
+        const styleElement = render(
+            '```svg\n<svg><style>.a{fill:url(https://evil.example/x.png)}</style><rect class="a"/></svg>\n```'
+        );
+        expect(styleElement).not.toContain("evil.example");
+        expect(styleElement).not.toContain("<style");
+        expect(styleElement).toContain("<rect");
+
+        // Paint-server references on presentation attributes obey the same
+        // same-document rule as an inline `style` value.
+        const paintServer = render(
+            '```svg\n<svg><rect fill="url(https://evil.example/x.png#a)" filter="url(//evil.example/x.svg#f)"/></svg>\n```'
+        );
+        expect(paintServer).not.toContain("evil.example");
+
+        // Mismatched close tags mean the figure is malformed, not silently repaired.
+        const mismatched = render("```svg\n<svg><g><rect/></svg>\n```");
+        expect(mismatched).toContain('data-svg-rejected="true"');
+
+        // An unknown attribute is dropped rather than forwarded to the DOM.
+        const unknownAttribute = render(
+            '```svg\n<svg><rect data-shell="rm -rf /" width="1" height="1"/></svg>\n```'
+        );
+        expect(unknownAttribute).not.toContain("data-shell");
+        expect(unknownAttribute).toContain("<rect");
+
+        const safeSameDocument = render('```svg\n<svg><rect style="fill:url(#g)" width="1"/></svg>\n```');
+        expect(safeSameDocument).toContain('style="fill:url(#g)"');
+        expect(safeSameDocument).toContain("<rect");
+    });
+
     it("highlights diff lines, renders media tags and links file:line references", () => {
         const markup = render(
             [

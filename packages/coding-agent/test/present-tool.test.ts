@@ -4,7 +4,13 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 import { Settings } from "@linxiraos/zeta/config/settings";
-import { PresentTool, PRESENT_CSP, presentFilename, validatePresentHtml } from "@linxiraos/zeta/tools/present";
+import {
+	PresentTool,
+	PRESENT_CSP,
+	PRESENT_MAX_HTML_CHARS,
+	presentFilename,
+	validatePresentHtml,
+} from "@linxiraos/zeta/tools/present";
 import { resolveBuiltinToolPlan, type ToolSession } from "@linxiraos/zeta/tools";
 import { BUILTIN_TOOL_HELP } from "@linxiraos/zeta/tools/builtin-names";
 
@@ -62,6 +68,17 @@ describe("present HTML and filename validation", () => {
 			'<html><body><a href="#ok">ok</a><a href="https://example.com">second</a></body></html>',
 			'<html><body><img src="data:image/png;base64,AAAA"><img src="https://example.com/x.png"></body></html>',
 			'<html><head><style>.x{background:url("data:image/png;base64,AAAA")} .y{background:url("https://x/y.png")}</style></head></html>',
+			// A namespace prefix must not hide a script tag from the gate.
+			"<html><body><svg:script>alert(1)</svg:script></body></html>",
+			// <foreignObject> is the documented way to smuggle live HTML into SVG.
+			"<html><body><svg><foreignObject><body>x</body></foreignObject></svg></body></html>",
+			"<html><frameset><frame src='https://x'></frameset></html>",
+			"<html><body><object data='https://x'></object></body></html>",
+			"<html><body><embed src='https://x'></body></html>",
+			"<html><body><svg><use href='https://evil.example/x.svg#a'/></svg></body></html>",
+			"<html><body><svg><image href='//evil.example/x.png'/></svg></body></html>",
+			"<html><head><style>@font-face{src:url(https://evil.example/f.woff)}</style></head></html>",
+			"<html><body><a href='mailto:report'>m</a></body></html>",
 		];
 		for (const html of bad) {
 			expect(() => validatePresentHtml(html), html).toThrow();
@@ -87,6 +104,26 @@ describe("present HTML and filename validation", () => {
 		expect(() => presentFilename("x", "../escape.html")).toThrow();
 		expect(() => presentFilename("x", "Report.HTML")).toThrow();
 		expect(() => presentFilename("x", "a/b.html")).toThrow();
+		expect(() => presentFilename("x", "a/../b.html")).toThrow();
+		expect(() => presentFilename("x", "..%2f.html")).toThrow();
+		expect(() => presentFilename("x", "\\\\server\\share\\x.html")).toThrow();
+		expect(() => presentFilename("x", "x.html\\")).toThrow();
+		expect(() => presentFilename("x", "")).toThrow();
+	});
+
+	test("rejects an oversized or empty document before anything is written", () => {
+		expect(() => validatePresentHtml("")).toThrow();
+		const oversize = `<div>${"x".repeat(PRESENT_MAX_HTML_CHARS)}</div>`;
+		expect(() => validatePresentHtml(oversize)).toThrow(/character limit/);
+		// Exactly at the limit still passes, so the cap is off-by-one free.
+		const atLimit = "x".repeat(PRESENT_MAX_HTML_CHARS);
+		expect(validatePresentHtml(atLimit)).toContain(PRESENT_CSP);
+	});
+
+	test("the disabled tool is absent from help and the resolved plan", async () => {
+		const plan = await resolveBuiltinToolPlan(toolSession(Settings.isolated()));
+		expect(plan.isAllowed("present")).toBe(false);
+		expect(BUILTIN_TOOL_HELP.present.defaultState).toBe("off");
 	});
 });
 
