@@ -59,8 +59,10 @@ export function validatePresentHtml(html: string): string {
 	}
 	if (/\u0000/.test(html)) throw new ToolError("present html contains a NUL byte.");
 	const forbidden: readonly [RegExp, string][] = [
-		[/<\s*script\b/i, "scripts"],
-		[/<\s*(?:iframe|frame|object|embed|applet)\b/i, "embedded frames or objects"],
+		// Namespace prefixes (`<svg:script>`) are still a script element to the parser.
+		[/<\s*(?:[a-z0-9_-]+:)?script\b/i, "scripts"],
+		[/<\s*(?:iframe|frame|frameset|object|embed|applet)\b/i, "embedded frames or objects"],
+		[/<\s*(?:[a-z0-9_-]+:)?foreignObject\b/i, "foreignObject HTML islands"],
 		[/<\s*(?:link|base)\b/i, "external document resources"],
 		[/<\s*meta\b[^>]*http-equiv\s*=\s*["']?refresh/i, "meta refresh"],
 		[/\son[a-z0-9_-]+\s*=/i, "inline event handlers"],

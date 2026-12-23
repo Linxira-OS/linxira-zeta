@@ -532,43 +532,287 @@ function calloutMeta(raw: string | undefined): { kind: string; title: string } {
     return CALLOUT_KINDS[key] ?? { kind: key, title: key.charAt(0).toUpperCase() + key.slice(1) };
 }
 
+/** Elements an inline SVG figure may contain; anything else is dropped with its subtree. */
+const SVG_ELEMENTS: Readonly<Record<string, true>> = {
+    svg: true,
+    g: true,
+    defs: true,
+    symbol: true,
+    use: true,
+    marker: true,
+    pattern: true,
+    mask: true,
+    clippath: true,
+    lineargradient: true,
+    radialgradient: true,
+    stop: true,
+    filter: true,
+    feblend: true,
+    fecolormatrix: true,
+    fecomponenttransfer: true,
+    fecomposite: true,
+    feconvolvematrix: true,
+    fediffuselighting: true,
+    fedisplacementmap: true,
+    fedistantlight: true,
+    fedropshadow: true,
+    feflood: true,
+    fefunca: true,
+    fefuncb: true,
+    fefuncg: true,
+    fefuncr: true,
+    fegaussianblur: true,
+    feimage: true,
+    femerge: true,
+    femergenode: true,
+    femorphology: true,
+    feoffset: true,
+    fepointlight: true,
+    fespecularlighting: true,
+    fespotlight: true,
+    fetile: true,
+    feturbulence: true,
+    circle: true,
+    ellipse: true,
+    rect: true,
+    line: true,
+    polyline: true,
+    polygon: true,
+    path: true,
+    text: true,
+    tspan: true,
+    textpath: true,
+    title: true,
+    desc: true,
+    image: true,
+};
+
 /**
- * Remove executable or remote-capable constructs from inline SVG. The result
- * is rendered only as SVG markup; scripts, foreignObject, event attributes,
- * external/style imports and URL-bearing attributes are stripped or rejected.
+ * SVG elements removed together with everything they contain: they carry HTML
+ * or scripting, so nothing inside them may survive.
+ */
+const SVG_VOIDED: Readonly<Record<string, true>> = {
+    script: true,
+    foreignobject: true,
+    iframe: true,
+    object: true,
+    embed: true,
+    "annotation-xml": true,
+    import: true,
+};
+
+/** SVG attributes kept as authored; every other attribute is dropped. */
+const SVG_ATTRIBUTES: Readonly<Record<string, true>> = {
+    id: true, class: true, style: true, transform: true, viewbox: true, width: true, height: true, x: true, y: true,
+    x1: true, y1: true, x2: true, y2: true, cx: true, cy: true, r: true, rx: true, ry: true, d: true, points: true,
+    fill: true, "fill-opacity": true, "fill-rule": true, stroke: true, "stroke-width": true, "stroke-opacity": true,
+    "stroke-linecap": true, "stroke-linejoin": true, "stroke-dasharray": true, "stroke-dashoffset": true,
+    "stroke-miterlimit": true, opacity: true, color: true, "font-family": true, "font-size": true, "font-style": true,
+    "font-weight": true, "text-anchor": true, "dominant-baseline": true, "letter-spacing": true,
+    "text-decoration": true, offset: true, "stop-color": true, "stop-opacity": true, gradientunits: true,
+    gradienttransform: true, patternunits: true, patterntransform: true, spreadmethod: true, clippathunits: true,
+    maskunits: true, maskcontentunits: true, preserveaspectratio: true, "clip-path": true, "clip-rule": true,
+    mask: true, filter: true, "marker-start": true, "marker-mid": true, "marker-end": true, markerwidth: true,
+    markerheight: true, markerunits: true, refx: true, refy: true, orient: true, "paint-order": true,
+    "shape-rendering": true, "vector-effect": true, pathlength: true, version: true, role: true, "aria-label": true,
+    xmlns: true, "xmlns:xlink": true, "xlink:href": true, href: true, fx: true, fy: true, fr: true, in: true,
+    in2: true, result: true, stddeviation: true, values: true, type: true, mode: true, operator: true, k1: true,
+    k2: true, k3: true, k4: true, order: true, kernelmatrix: true, divisor: true, bias: true, targetx: true,
+    targety: true, edgemode: true, preservealpha: true, surfacescale: true, diffuseconstant: true,
+    specularconstant: true, specularexponent: true, limitingconeangle: true, pointsatx: true, pointsaty: true,
+    pointsatz: true, z: true, scale: true, xchannelselector: true, ychannelselector: true, basefrequency: true,
+    numoctaves: true, seed: true, stitchtiles: true, radius: true, tablevalues: true, slope: true, intercept: true,
+    amplitude: true, exponent: true, azimuth: true, elevation: true, lengthadjust: true, textlength: true,
+    startoffset: true, method: true, spacing: true, side: true, unselectable: true,
+};
+
+/** A CSS `url()` inside an inline `style` may only reference a same-document paint server. */
+function sanitizeSvgCss(css: string): string | null {
+    if (/@import|javascript:|vbscript:|expression\s*\(|-moz-binding|behavior\s*:|<|>/i.test(css)) return null;
+    for (const match of css.matchAll(/url\s*\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi)) {
+        const target = (match[1] ?? match[2] ?? match[3] ?? "").trim();
+        if (!target.startsWith("#")) return null;
+    }
+    return css;
+}
+
+/**
+ * Parse one start/end tag at `source[from]`, returning the tag name, its
+ * attributes and the index just past the tag. Returns `null` when the tag is
+ * malformed; the caller then rejects the whole figure.
+ */
+function parseSvgTag(
+    source: string,
+    from: number
+): { name: string; attrs: [string, string][]; selfClosing: boolean; end: number } | null {
+    // Caller guarantees source[from] === "<".
+    let index = from + 1;
+    const closing = source[index] === "/";
+    if (closing) index++;
+    const nameStart = index;
+    while (index < source.length && /[A-Za-z0-9_:.-]/.test(source[index]!)) index++;
+    if (index === nameStart) return null;
+    const name = source.slice(nameStart, index).toLowerCase();
+    const attrs: [string, string][] = [];
+    for (;;) {
+        while (index < source.length && /\s/.test(source[index]!)) index++;
+        if (index >= source.length) return null;
+        if (source[index] === ">") return { name, attrs, selfClosing: false, end: index + 1 };
+        if (source[index] === "/" && source[index + 1] === ">") {
+            return { name, attrs, selfClosing: true, end: index + 2 };
+        }
+        const attrStart = index;
+        while (index < source.length && !/[\s=/>]/.test(source[index]!)) index++;
+        if (index === attrStart) return null;
+        const attrName = source.slice(attrStart, index).toLowerCase();
+        while (index < source.length && /\s/.test(source[index]!)) index++;
+        if (source[index] !== "=") {
+            attrs.push([attrName, ""]);
+            continue;
+        }
+        index++;
+        while (index < source.length && /\s/.test(source[index]!)) index++;
+        const quote = source[index];
+        if (quote === '"' || quote === "'") {
+            const valueStart = ++index;
+            while (index < source.length && source[index] !== quote) index++;
+            if (index >= source.length) return null;
+            attrs.push([attrName, source.slice(valueStart, index)]);
+            index++;
+        } else {
+            const valueStart = index;
+            while (index < source.length && !/[\s>]/.test(source[index]!)) index++;
+            if (index === valueStart) return null;
+            attrs.push([attrName, source.slice(valueStart, index)]);
+        }
+    }
+}
+
+/**
+ * Escape an attribute value or CDATA body. Text nodes themselves cannot hold
+ * `<` (the scanner splits on it), so this covers every value that survives.
+ */
+function escapeSvgAttribute(value: string): string {
+    return value
+        .replace(/&(?!(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);)/gi, "&amp;")
+        .replace(/[<>"']/g, (char) =>
+            char === "<" ? "&lt;" : char === ">" ? "&gt;" : char === '"' ? "&quot;" : "&#39;"
+        );
+}
+
+/**
+ * Sanitize an inline SVG figure by allowlist: only known SVG elements and
+ * presentation attributes survive, `href`/`xlink:href` must be same-document
+ * fragments, and CSS `url()` references must be same-document paint servers.
+ * Anything the allowlist does not recognize is dropped rather than rewritten,
+ * and a malformed figure is rejected outright (`null`), which makes the
+ * caller fall back to non-executing source text.
  */
 export function sanitizeInlineSvg(source: string): string | null {
     const trimmed = source.trim();
     if (trimmed.length === 0 || trimmed.length > 512 * 1024) return null;
     if (!/^<svg(?:\s|>)/i.test(trimmed) || !/<\/svg>\s*$/i.test(trimmed)) return null;
     if (/<!(?:doctype|entity)\b/i.test(trimmed)) return null;
-    let out = trimmed;
-    out = out.replace(/<(?:[a-z0-9_-]+:)?script\b[\s\S]*?<\/(?:[a-z0-9_-]+:)?script\s*>/gi, "");
-    out = out.replace(/<(?:[a-z0-9_-]+:)?script\b[^>]*\/?>/gi, "");
-    out = out.replace(/<(?:[a-z0-9_-]+:)?foreignObject\b[\s\S]*?<\/(?:[a-z0-9_-]+:)?foreignObject\s*>/gi, "");
-    out = out.replace(/<(?:iframe|object|embed|link|meta|base|form|input|video|audio|canvas)\b[\s\S]*?(?:<\/[^>]+>|\/?>)/gi, "");
-    out = out.replace(/<(?:animate|animateMotion|animateTransform|set)\b[^>]*\/?>/gi, "");
-    out = out.replace(/[\s/]on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
-    out = out.replace(/[\s/](?:href|xlink:href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi, (match, dq, sq, bare) => {
-        const value = String(dq ?? sq ?? bare ?? "").trim();
-        if (value.startsWith("#")) return match;
-        return "";
-    });
-    out = out.replace(/[\s/]style\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi, (match, dq, sq, bare) => {
-        if (dq === undefined && sq === undefined && bare !== undefined) return "";
-        const css = String(dq ?? sq ?? "")
-            .replace(/@import[^;]*;?/gi, "")
-            .replace(/url\s*\(\s*(?!["']?#)[^)]*\)/gi, "")
-            .replace(/expression\s*\([^)]*\)/gi, "");
-        return ` style="${css.replace(/"/g, "&quot;")}"`;
-    });
-    out = out.replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, (block) => {
-        if (/@import|url\s*\(\s*["']?(?!["']?#)|expression\s*\(|javascript:/i.test(block)) {
-            return "";
+    const lower = trimmed.toLowerCase();
+    const open: string[] = [];
+    let out = "";
+    let index = 0;
+    /** Skip to just past the close tag of `name`, or `null` when it never closes. */
+    const skipSubtree = (name: string, from: number): number | null => {
+        const close = lower.indexOf(`</${name}`, from);
+        if (close === -1) return null;
+        const closeEnd = lower.indexOf(">", close);
+        return closeEnd === -1 ? null : closeEnd + 1;
+    };
+    while (index < trimmed.length) {
+        const char = trimmed[index]!;
+        if (char !== "<") {
+            const next = trimmed.indexOf("<", index);
+            const text = trimmed.slice(index, next === -1 ? trimmed.length : next);
+            out += open.length > 0 ? text : "";
+            index = next === -1 ? trimmed.length : next;
+            continue;
         }
-        return block;
-    });
-    out = out.replace(/javascript:/gi, "");
+        if (trimmed.startsWith("<!--", index)) {
+            const close = trimmed.indexOf("-->", index + 4);
+            if (close === -1) return null;
+            index = close + 3;
+            continue;
+        }
+        if (trimmed.startsWith("<![CDATA[", index)) {
+            const close = trimmed.indexOf("]]>", index + 9);
+            if (close === -1) return null;
+            out += open.length > 0 ? escapeSvgAttribute(trimmed.slice(index + 9, close)) : "";
+            index = close + 3;
+            continue;
+        }
+        const tag = parseSvgTag(trimmed, index);
+        if (!tag) return null;
+        // Elements that carry HTML or scripting leave no trace, content included.
+        if (SVG_VOIDED[tag.name] === true) {
+            if (tag.selfClosing) {
+                index = tag.end;
+                continue;
+            }
+            const after = skipSubtree(tag.name, tag.end);
+            if (after === null) return null;
+            index = after;
+            continue;
+        }
+        if (trimmed[index + 1] === "/") {
+            // A close tag only pops the element that is actually open; a stray or
+            // mismatched close tag means the figure is malformed.
+            if (open.at(-1) !== tag.name) return null;
+            open.pop();
+            out += `</${tag.name}>`;
+            index = tag.end;
+            continue;
+        }
+        if (SVG_ELEMENTS[tag.name] !== true) {
+            if (tag.selfClosing) {
+                index = tag.end;
+                continue;
+            }
+            const after = skipSubtree(tag.name, tag.end);
+            if (after === null) return null;
+            index = after;
+            continue;
+        }
+        let attrs = "";
+        for (const [name, rawValue] of tag.attrs) {
+            if (SVG_ATTRIBUTES[name] !== true) continue;
+            if (name === "href" || name === "xlink:href") {
+                if (!rawValue.trim().startsWith("#")) continue;
+                attrs += ` ${name}="${escapeSvgAttribute(rawValue.trim())}"`;
+                continue;
+            }
+            if (name === "style") {
+                const css = sanitizeSvgCss(rawValue);
+                if (css === null || css.trim() === "") continue;
+                attrs += ` style="${escapeSvgAttribute(css)}"`;
+                continue;
+            }
+            // Paint-server references can also appear on presentation attributes
+            // (`fill`, `filter`, `clip-path`, `mask`, `marker-*`); they must obey
+            // the same same-document rule as an inline `style` value.
+            if (/url\s*\(/i.test(rawValue)) {
+                const css = sanitizeSvgCss(rawValue);
+                if (css === null || css.trim() === "") continue;
+                attrs += ` ${name}="${escapeSvgAttribute(css)}"`;
+                continue;
+            }
+            attrs += ` ${name}="${escapeSvgAttribute(rawValue)}"`;
+        }
+        if (tag.selfClosing) {
+            out += `<${tag.name}${attrs}/>`;
+            index = tag.end;
+            continue;
+        }
+        out += `<${tag.name}${attrs}>`;
+        open.push(tag.name);
+        index = tag.end;
+    }
+    if (open.length !== 0) return null;
     if (!/^<svg(?:\s|>)/i.test(out) || !/<\/svg>\s*$/i.test(out)) return null;
     return out;
 }
