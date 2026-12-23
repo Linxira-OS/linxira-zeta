@@ -1,12 +1,14 @@
 ## [Unreleased]
 
-### Fixed
-
-- Repository metadata now names the canonical `Linxira/linxira-zeta` GitHub repository so npm trusted publishing and provenance checks match GitHub Actions.
+## [1.5.38] - 2026-12-23
 
 ### Changed
 
 - Unified per-agent model configuration on canonical `modelAgents` entries: normal `task` runs, Vibe/Team workers, Agents Hub and Models pages resolve model, thinking level and scoped fallback consistently; legacy `task.agentModelOverrides` remains a migrated fallback.
+
+### Fixed
+
+- Repository metadata now names the canonical `Linxira/linxira-zeta` GitHub repository so npm trusted publishing and provenance checks match GitHub Actions.
 
 ## [19.3.0] - 2026-11-28
 
