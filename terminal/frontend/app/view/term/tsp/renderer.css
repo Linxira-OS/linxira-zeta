@@ -2528,6 +2528,32 @@ input.tsp-input {
     overflow: auto;
 }
 
+/* `preview: "aside"`: the card leaves the sheet (the renderer only picks it
+   when the pane has room) and sits beside it, anchored to the sheet's head. */
+.tsp-picker:where([data-preview="aside"]) {
+    max-width: min(560px, calc(100% - 360px));
+    overflow: visible;
+}
+
+.tsp-picker:not(.tsp-picker-anchored):where([data-preview="aside"]) {
+    position: relative;
+}
+
+.tsp-picker-preview-aside {
+    position: absolute;
+    top: 0;
+    left: calc(100% + var(--tsp-gap-md));
+    z-index: 1;
+    width: 340px;
+    max-height: 100%;
+    padding: 8px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--tsp-radius);
+    background: var(--modal-bg-color, var(--main-bg-color));
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.35);
+    overflow: auto;
+}
+
 .tsp-picker-confirm {
     display: flex;
     align-items: center;
@@ -3557,6 +3583,165 @@ input.tsp-input {
     color: var(--secondary-text-color);
 }
 
+.tsp-chart-empty,
+.tsp-chart-caption,
+.tsp-chart-axes,
+.tsp-chart-last {
+    color: var(--grey-text-color);
+    font-size: 10px;
+}
+
+.tsp-chart-area {
+    fill: color-mix(in srgb, var(--tsp-series-color, var(--tsp-series-tone)) 18%, transparent);
+    stroke: none;
+}
+
+.tsp-chart-series-legend,
+.tsp-chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--secondary-text-color);
+    font-size: 10px;
+}
+
+.tsp-chart-series-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.tsp-chart-series-chip::before,
+.tsp-chart-legend-dot {
+    content: "";
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 2px;
+    background: var(--tsp-series-color, var(--tsp-series-tone));
+}
+
+.tsp-chart-legend-dot {
+    flex: 0 0 7px;
+}
+
+.tsp-chart-legend-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+}
+
+.tsp-chart-legend-value {
+    color: var(--grey-text-color);
+    margin-inline-start: 2px;
+}
+
+.tsp-chart-donut-plot {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 84px;
+}
+
+.tsp-chart-donut-plot svg {
+    width: 84px;
+    height: 84px;
+    flex: 0 0 auto;
+}
+
+.tsp-chart-donut-track {
+    fill: none;
+    stroke: var(--border-color);
+    stroke-width: 6;
+}
+
+.tsp-chart-donut-segment {
+    fill: none;
+    stroke: var(--tsp-series-color, var(--tsp-series-tone));
+    stroke-width: 6;
+    transform: rotate(-90deg);
+    transform-origin: 21px 21px;
+}
+
+.tsp-chart-donut-total {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--main-text-color);
+    font-weight: 600;
+    pointer-events: none;
+}
+
+.tsp-chart-scatter-plot {
+    height: 128px;
+}
+
+.tsp-chart-dot {
+    fill: var(--tsp-series-color, var(--tsp-series-tone));
+    stroke: var(--main-bg-color);
+    stroke-width: 0.8;
+}
+
+.tsp-chart-dot[data-dimmed="true"] {
+    opacity: 0.35;
+}
+
+.tsp-chart-dot[data-selected="true"] {
+    stroke: var(--main-text-color);
+    stroke-width: 1.6;
+}
+
+.tsp-chart-dot-label {
+    position: absolute;
+    transform: translate(-50%, -140%);
+    padding: 0 2px;
+    border-radius: 2px;
+    background: var(--tsp-canvas);
+    color: var(--secondary-text-color);
+    font-size: 9px;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.tsp-chart-dot-tag {
+    margin-inline-end: 3px;
+    color: var(--tsp-tone, var(--accent-color));
+    font-weight: 600;
+}
+
+/* `cite`: a quiet numbered reference after a cited run. */
+.tsp-cite {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 13px;
+    height: 13px;
+    margin-inline-start: 2px;
+    padding: 0 3px;
+    border: 1px solid var(--border-color);
+    border-radius: 3px;
+    background: transparent;
+    color: var(--secondary-text-color);
+    font-size: 9px;
+    font-weight: 600;
+    line-height: 1;
+    text-decoration: none;
+    vertical-align: super;
+    cursor: pointer;
+}
+
+.tsp-cite:hover,
+.tsp-cite:focus-visible {
+    border-color: var(--accent-color);
+    color: var(--accent-color);
+}
+
 .tsp-heatmap {
     display: flex;
     flex-direction: column;
@@ -4478,8 +4663,128 @@ input.tsp-input {
 }
 
 .tsp-attachment {
+    position: relative;
     flex-direction: row;
     align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 3px 8px 3px 5px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--tsp-radius);
+    background: var(--panel-bg-color, transparent);
+}
+
+.tsp-attachment-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    flex: 0 0 22px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--main-text-color) 8%, transparent);
+    overflow: hidden;
+    color: var(--secondary-text-color);
+}
+
+.tsp-attachment-thumb {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.tsp-attachment-tile {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 4px;
+    width: 68px;
+    text-align: start;
+}
+
+.tsp-attachment-tile .tsp-attachment-icon {
+    width: 100%;
+    height: 68px;
+    flex-basis: 68px;
+    border-radius: 4px;
+}
+
+.tsp-attachment-pill {
+    border-radius: 999px;
+    padding-inline: 4px 10px;
+}
+
+.tsp-attachment[data-state="error"] {
+    border-color: var(--error-color);
+}
+
+.tsp-attachment[data-state="error"] .tsp-attachment-detail {
+    color: var(--error-color);
+    opacity: 1;
+}
+
+.tsp-attachment[data-state="done"] .tsp-attachment-detail {
+    color: var(--success-color);
+}
+
+.tsp-attachment[data-busy="true"] .tsp-attachment-name {
+    background: linear-gradient(
+        90deg,
+        var(--main-text-color) 0%,
+        color-mix(in srgb, var(--main-text-color) 35%, transparent) 50%,
+        var(--main-text-color) 100%
+    );
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: tsp-shimmer 1.2s linear infinite;
+}
+
+.tsp-attachment-progress {
+    width: 42px;
+    flex: 0 0 42px;
+    height: 3px;
+    border-radius: 999px;
+    background: var(--border-color);
+    overflow: hidden;
+}
+
+.tsp-attachment-progress-fill {
+    display: block;
+    height: 100%;
+    background: var(--accent-color);
+}
+
+.tsp-attachment-progress[data-indeterminate="true"] .tsp-attachment-progress-fill {
+    width: 40%;
+    animation: tsp-indeterminate 1.1s ease-in-out infinite;
+}
+
+.tsp-attachment-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin-inline-start: auto;
+}
+
+.tsp-attachment-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--secondary-text-color);
+    font: inherit;
+    cursor: pointer;
+}
+
+.tsp-attachment-action:hover {
+    background: var(--hover-bg-color);
+    color: var(--main-text-color);
 }
 
 .tsp-attachment-name {

@@ -7,12 +7,18 @@
  *   filled in eighths; `marks` draw a dashed line where a bar leaves room.
  * - `heatmap`: one shaded cell per intensity (`░▒▓█`), row labels on the left
  *   and column labels above.
+ * - `line`/`area`: one sparkline row per series, `label value` ahead of it
+ *   (an area's fill is the terminal's business; rows are the same).
+ * - `donut`: the segments as `label value` pairs joined by two spaces.
+ * - `scatter`: one `label x y` row per drawn dot, skipping non-finite points
+ *   and (under `xLog`) a non-positive x.
  *
  * Values run from `min` (default 0) to `max` (default the largest value or
  * mark); a value's `tone` colors its cell, else the chart's `token`. A
- * `summary` follows as a muted line.
+ * `summary` follows as a muted line. A chart with nothing to draw is an empty
+ * block: its `summary` (when the program sends one) is the whole text.
  */
-import type { TspChartProps, TspTone } from "@linxiraos/pi-wire";
+import type { TspChartPoint, TspChartProps, TspChartSeries, TspText, TspTone } from "@linxiraos/pi-wire";
 import { padTo, truncate, visibleWidth } from "../../text/width";
 import type { Theme } from "../../theme/contract";
 import { type Block, definePainter, EMPTY_BLOCK } from "../paint";
@@ -115,29 +121,94 @@ export function peakBuckets(
 	return out;
 }
 
-type Series = NonNullable<TspChartProps["series"]>;
+/** One bar/spark point after reading bare numbers and `{ value }` entries alike. */
+interface FlatPoint {
+	value: number;
+	tone?: TspTone;
+	title?: string;
+	label?: string;
+}
+
+/** A `series` entry as a flat point; `null` and a missing value are gaps. */
+function flatPoint(entry: TspChartPoint | number | null): FlatPoint | undefined {
+	if (typeof entry === "number") return present(entry) ? { value: entry } : undefined;
+	if (entry === null || entry === undefined) return undefined;
+	return present(entry.value)
+		? { value: entry.value, tone: entry.tone, title: entry.title, label: entry.label }
+		: undefined;
+}
+
+/** The bar/spark points of a chart (gaps dropped). */
+function flatPoints(props: TspChartProps): FlatPoint[] {
+	const out: FlatPoint[] = [];
+	for (const entry of props.series ?? []) {
+		const point = flatPoint(entry as TspChartPoint | number | null);
+		if (point) out.push(point);
+	}
+	return out;
+}
+
+/** One entry of a line/area series: a value, a gap, or a value with its tooltip. */
+type LineEntry = number | null | { value?: number; title?: string };
+
+/** One line/area series: its name (when it has one) and its entries. */
+interface LineDef {
+	label?: string;
+	values: readonly LineEntry[];
+}
+
+/**
+ * The line/area series: entries carrying `values` are several lines; a flat
+ * list is one line, its points read as values. Ragged series keep their own
+ * lengths, and an entry without a value stays a gap.
+ */
+function lineSeries(props: TspChartProps): LineDef[] {
+	const entries = props.series ?? [];
+	const multi = entries.filter(
+		(entry): entry is TspChartSeries =>
+			typeof entry === "object" && entry !== null && Array.isArray((entry as TspChartSeries).values),
+	);
+	if (multi.length > 0) return multi.map(series => ({ label: series.label, values: series.values }));
+	const flat: LineEntry[] = [];
+	for (const entry of entries) {
+		if (typeof entry === "number") flat.push(entry);
+		else if (entry === null) flat.push(null);
+		else if (typeof entry === "object") {
+			const point = entry as TspChartPoint;
+			flat.push({ value: typeof point.value === "number" ? point.value : undefined, title: point.title });
+		}
+	}
+	return [{ values: flat }];
+}
+
+/** A line entry's drawable value; a gap is `undefined`. */
+export function lineEntryValue(entry: number | null | { value?: number } | undefined): number | undefined {
+	if (typeof entry === "number") return present(entry) ? entry : undefined;
+	if (!entry || typeof entry !== "object") return undefined;
+	return present(entry.value) ? entry.value : undefined;
+}
 
 /** The series squeezed into `width` cells: each cell the largest of its share, with that value's tone. */
-function fitSeries(series: Series, width: number): Series {
-	if (series.length <= width) return series;
-	const out: { value: number; tone?: TspTone }[] = [];
+function fitSeries(series: readonly FlatPoint[], width: number): FlatPoint[] {
+	if (series.length <= width) return [...series];
+	const out: FlatPoint[] = [];
 	for (let cell = 0; cell < width; cell++) {
 		const start = Math.floor((cell * series.length) / width);
 		const end = Math.max(start + 1, Math.floor(((cell + 1) * series.length) / width));
 		let best = series[start]!;
 		for (let i = start + 1; i < end; i++) if (series[i]!.value > best.value) best = series[i]!;
-		out.push(best.tone === undefined ? { value: best.value } : { value: best.value, tone: best.tone });
+		out.push(best);
 	}
 	return out;
 }
 
 /** The domain of a bars/spark chart. */
-function domainOf(props: TspChartProps, series: Series): { min: number; max: number } {
+function domainOf(props: TspChartProps, series: readonly FlatPoint[]): { min: number; max: number } {
 	const min = props.min ?? 0;
 	let max = props.max;
 	if (max === undefined) {
 		max = min;
-		for (const item of series) if (present(item.value) && item.value > max) max = item.value;
+		for (const item of series) if (item.value > max) max = item.value;
 		for (const mark of props.marks ?? []) if (mark.value > max) max = mark.value;
 	}
 	return { min, max };
@@ -151,24 +222,22 @@ function colorize(theme: Theme, props: TspChartProps, tone: TspTone | undefined,
 const BAR_ROWS = { sm: 3, md: 5, lg: 8 } as const;
 
 function paintSpark(props: TspChartProps, theme: Theme, width: number): string[] {
-	const series = fitSeries(props.series ?? [], width);
+	const series = fitSeries(flatPoints(props), width);
 	const { min, max } = domainOf(props, series);
 	let row = "";
 	for (const item of series) {
-		const glyph = present(item.value) ? SPARK_LEVELS[levelOf(fractionOf(item.value, min, max))]! : " ";
+		const glyph = SPARK_LEVELS[levelOf(fractionOf(item.value, min, max))]!;
 		row += colorize(theme, props, item.tone, glyph);
 	}
 	return [row];
 }
 
 function paintBars(props: TspChartProps, theme: Theme, width: number): string[] {
-	const series = fitSeries(props.series ?? [], width);
+	const series = fitSeries(flatPoints(props), width);
 	if (series.length === 0) return [];
 	const { min, max } = domainOf(props, series);
 	const height = BAR_ROWS[props.size ?? "md"];
-	const eighths = series.map(item =>
-		present(item.value) ? Math.round(fractionOf(item.value, min, max) * height * 8) : 0,
-	);
+	const eighths = series.map(item => Math.round(fractionOf(item.value, min, max) * height * 8));
 	const markRows = new Set(
 		(props.marks ?? []).map(
 			mark => height - 1 - Math.min(height - 1, Math.floor(fractionOf(mark.value, min, max) * height)),
@@ -223,16 +292,129 @@ function paintHeatmap(props: TspChartProps, theme: Theme, width: number): string
 	return rows;
 }
 
+/** A value with its unit, as the wire prints it (`$5`, `12%`, `186 tok/s`). */
+export function chartValue(value: number, unit: string | undefined): string {
+	const shown = Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/\.?0+$/, "");
+	const suffix = unit ?? "";
+	if (suffix === "$" || suffix === "€" || suffix === "£" || suffix === "¥") {
+		return `${value < 0 ? "−" : ""}${suffix}${Math.abs(value)}`;
+	}
+	if (!suffix) return shown;
+	return /^[%×°]/.test(suffix) ? `${shown}${suffix}` : `${shown} ${suffix}`;
+}
+
+/**
+ * `line`/`area` as sparkline rows, one per series: a series label leads its
+ * row, and a gap keeps its place (an area is the same rows, its fill is the
+ * terminal's business).
+ */
+function paintLines(props: TspChartProps, theme: Theme, width: number): string[] {
+	const rows: string[] = [];
+	const { min, max } = lineDomain(props);
+	for (const series of lineSeries(props)) {
+		const values = series.values.map(lineEntryValue);
+		const squeezed = values.length > width ? bucketMax(values, width) : values;
+		const glyphs = sparkline(squeezed, {
+			min,
+			max,
+			style: glyph => (props.token ? theme.style(props.token, glyph) : glyph),
+		});
+		const label = series.label ? `${series.label} ` : "";
+		rows.push(truncate(label + glyphs, width));
+	}
+	return rows;
+}
+
+/** The value domain of `line`/`area`: `min` (0 by default) to `max` (the largest value or mark). */
+function lineDomain(props: TspChartProps): { min: number; max: number } {
+	const min = props.min ?? 0;
+	if (props.max !== undefined) return { min, max: props.max };
+	let max = min;
+	for (const series of lineSeries(props)) {
+		for (const entry of series.values) {
+			const value = lineEntryValue(entry);
+			if (value !== undefined && value > max) max = value;
+		}
+	}
+	for (const mark of props.marks ?? []) if (mark.value > max) max = mark.value;
+	return { min, max };
+}
+
+/** `values` squeezed to `width` cells: each cell the largest of its share; a run without values stays a gap. */
+function bucketMax(values: readonly (number | undefined)[], width: number): (number | undefined)[] {
+	const cells = Math.max(1, Math.floor(width));
+	if (values.length <= cells) return [...values];
+	const out: (number | undefined)[] = [];
+	for (let cell = 0; cell < cells; cell++) {
+		const start = Math.floor((cell * values.length) / cells);
+		const end = Math.max(start + 1, Math.floor(((cell + 1) * values.length) / cells));
+		let best: number | undefined;
+		for (let i = start; i < end; i++) {
+			const value = values[i];
+			if (value !== undefined && (best === undefined || value > best)) best = value;
+		}
+		out.push(best);
+	}
+	return out;
+}
+
+/** `donut`: the segments as `label value` pairs on one row, the total under it. */
+function paintDonut(props: TspChartProps, width: number, theme: Theme): string[] {
+	const parts: string[] = [];
+	for (const part of flatPoints(props)) {
+		parts.push([part.label, chartValue(part.value, props.unit)].filter(Boolean).join(" "));
+	}
+	if (parts.length === 0) return [];
+	const segments = flatPoints(props);
+	const total =
+		typeof props.total === "string"
+			? props.total
+			: chartValue(
+					segments.reduce((sum, part) => sum + part.value, 0),
+					props.unit,
+				);
+	return [
+		truncate(props.token ? theme.style(props.token, parts.join("  ")) : parts.join("  "), width),
+		theme.fg("muted", truncate(total, width)),
+	];
+}
+
+/** `scatter`: one `label x y` row per drawn dot. */
+function paintScatter(props: TspChartProps, width: number, theme: Theme): string[] {
+	const log = props.xLog === true;
+	const rows: string[] = [];
+	for (const point of props.points ?? []) {
+		if (!point || !present(point.x) || !present(point.y)) continue;
+		if (log && point.x <= 0) continue;
+		const text = [point.label, chartValue(point.x, props.xUnit), chartValue(point.y, props.yUnit)]
+			.filter(Boolean)
+			.join(" ");
+		rows.push(truncate(text, width));
+	}
+	if (rows.length === 0) return [];
+	const axes = [props.xLabel, props.yLabel].filter(Boolean).join(" · ");
+	if (axes) rows.unshift(theme.fg("muted", truncate(axes, width)));
+	return rows;
+}
+
 definePainter("chart", (node, cx): Block => {
 	const props = node.props() as TspChartProps;
 	const width = Math.max(1, cx.width);
+	const summary: TspText | undefined = props.summary;
 	const rows =
 		props.kind === "spark"
 			? paintSpark(props, cx.theme, width)
 			: props.kind === "bars"
 				? paintBars(props, cx.theme, width)
-				: paintHeatmap(props, cx.theme, width);
-	if (props.summary !== undefined)
-		rows.push(truncate(cx.theme.fg("muted", styledText(cx.theme, props.summary)), width));
+				: props.kind === "line"
+					? paintLines(props, cx.theme, width)
+					: props.kind === "area"
+						? paintLines(props, cx.theme, width)
+						: props.kind === "donut"
+							? paintDonut(props, width, cx.theme)
+							: props.kind === "scatter"
+								? paintScatter(props, width, cx.theme)
+								: paintHeatmap(props, cx.theme, width);
+	if (summary !== undefined) rows.push(truncate(cx.theme.fg("muted", styledText(cx.theme, summary)), width));
 	return rows.length === 0 ? EMPTY_BLOCK : { rows };
 });
