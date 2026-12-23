@@ -770,6 +770,11 @@ export function readPersonaAudit(teamRoot: string): PersonaAuditRecord[] {
 	return records;
 }
 
+/** A persona that only the Team main may instantiate (ADR-0092 role filtering). */
+export function isMainOnlyPersona(record: Pick<TeamPersonaRecord, "id" | "role">): boolean {
+	return record.id === "main" || record.role === "main";
+}
+
 /** Enabled persona by id first, then by role slug. */
 export function resolveEnabledPersona(teamRoot: string, idOrRole: string): TeamPersonaRecord | null {
 	const key = typeof idOrRole === "string" ? idOrRole.trim().toLowerCase() : "";
@@ -781,7 +786,9 @@ export function resolveEnabledPersona(teamRoot: string, idOrRole: string): TeamP
 
 /**
  * Resolve the first-level persona binding for a Vibe/Team worker spawned with
- * `role` in a directory under a Team root. Only enabled personas bind.
+ * `role` in a directory under a Team root. Only enabled personas bind, and a
+ * worker never binds the main's persona: that identity is main-private
+ * (ADR-0092), so an explicit `persona: "main"` resolves to no binding.
  */
 export function resolveTeamPersonaForRole(cwd: string, role: string): TeamPersonaBinding | undefined {
 	let teamRoot: string;
@@ -794,7 +801,7 @@ export function resolveTeamPersonaForRole(cwd: string, role: string): TeamPerson
 	}
 	try {
 		const persona = resolveEnabledPersona(teamRoot, role);
-		if (!persona) return undefined;
+		if (!persona || isMainOnlyPersona(persona)) return undefined;
 		return { teamRoot, personaId: persona.id };
 	} catch {
 		// A broken persona record must not fail an unrelated worker spawn.

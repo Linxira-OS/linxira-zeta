@@ -21,12 +21,16 @@ import {
 } from "./catalog";
 import { TeamError } from "./errors";
 import { readPersona, validatePersonaId } from "./personas";
-import { assertTeamCatalogRoleSpawnable, resolveTeamSpawnCatalog } from "./scope";
+import { assertTeamSpawnAdmitted, resolveTeamSpawnCatalog } from "./scope";
 import { installTeacherTemplate, TEACHER_PERSONA_ID, TEACHER_ROLE_ID } from "./templates";
 import type { VibeLifecycleClass } from "../vibe/lifecycle";
 import { VibeSessionRegistry, type VibeConfigureOutcome, type VibeOwnerScope } from "../vibe/runtime";
 
-/** Refuse a spawn that would create a second worker for the same durable role. */
+/**
+ * Refuse a spawn that would create a second worker for the same durable role.
+ * Thin adapter over the shared admission so the tool surface and the runtime
+ * never drift apart in wording or rule order.
+ */
 export function assertSpawnRole(
 	role: string,
 	existing: { id: string; state: VibeSessionState } | undefined,
@@ -38,30 +42,18 @@ export function assertSpawnRole(
 		legacyTeamId?: string;
 	},
 ): void {
-	if (options.legacyTeamId !== undefined) {
-		throw new ToolError(
-			`Team "${options.legacyTeamId}" uses schema v1. Run team_config { op: "team.upgrade" } (or /team upgrade) before spawning new workers; existing workers remain addressable.`,
-		);
-	}
-	if (existing) {
-		if (!options.newGeneration) {
-			throw new ToolError(
-				`Role "${role}" already belongs to ${existing.id} (${existing.state}). ` +
-					`Use vibe_send "${existing.id}" for the next assignment; pass newGeneration:true only after that worker is idle or dead.`,
-			);
-		}
-		if (existing.state === "starting" || existing.state === "running") {
-			throw new ToolError(
-				`Role "${role}" has a live turn in ${existing.id}. Wait for it or use vibe_send; a new generation cannot overlap it.`,
-			);
-		}
-		return;
-	}
-	if (options.catalog) {
-		assertTeamCatalogRoleSpawnable(options.catalog, role);
-		return;
-	}
-	// Plain Vibe (no Team marker) keeps durable first-use roles without a free-form newRole flag.
+	assertTeamSpawnAdmitted(
+		options.legacyTeamId !== undefined
+			? { kind: "legacy", teamRoot: "", teamId: options.legacyTeamId }
+			: options.catalog
+				? { kind: "catalog", teamRoot: "", catalog: options.catalog }
+				: { kind: "none" },
+		role,
+		{
+			...(options.newGeneration === undefined ? {} : { newGeneration: options.newGeneration }),
+			...(existing ? { existing } : {}),
+		},
+	);
 }
 
 export interface SpawnWorkerSessionArgs {

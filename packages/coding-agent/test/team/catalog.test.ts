@@ -834,3 +834,89 @@ describe("team_config operations, retirement and observability", () => {
 		expect(resolveRoleProject(catalog, integrator, { teamRoot: "/tmp/team" })?.id).toBe("zeta");
 	});
 });
+
+describe("ADR-0128 acceptance regressions", () => {
+	test("an omitted role lifecycle falls back to policy.defaultLifecycle", () => {
+		const base = sampleCatalog();
+		const parsed = parseTeamCatalogMarker({
+			...base,
+			roles: base.roles.map(role => {
+				const { lifecycle: _lifecycle, ...rest } = role;
+				return rest;
+			}),
+			policy: { ...base.policy, defaultLifecycle: "ephemeral" },
+		});
+		expect(parsed.roles.map(role => role.lifecycle)).toEqual(["ephemeral", "ephemeral", "ephemeral"]);
+		expect(() =>
+			replaceRoleInCatalog(
+				{ ...base, policy: { ...base.policy, defaultLifecycle: "ephemeral" } },
+				{
+					id: "reviewer",
+					purpose: "reviews cli changes",
+					scopes: [{ projectId: "zeta", modules: ["cli"] }],
+					write: true,
+				},
+			),
+		).not.toThrow();
+	});
+
+	test("a copy-on-write workspace never rolls back through the project source", async () => {
+		const teamRoot = path.join(scratch, "cow-team");
+		const catalog = sampleCatalog();
+		const projectRoot = path.join(teamRoot, "docs/handbook");
+		await fs.mkdir(path.join(projectRoot, "adr"), { recursive: true });
+		await fs.writeFile(path.join(projectRoot, "adr/001.md"), "source\n", "utf8");
+		const role = catalog.roles.find(entry => entry.id === "integrator")!;
+		// A worker bound to the project root itself has no isolated copy.
+		const scope = buildTeamWorkerScope({
+			teamRoot,
+			catalog: { ...catalog, projects: catalog.projects.map(project => ({ ...project, inPlace: true })) },
+			role,
+			projectId: "handbook",
+			workspaceRoot: projectRoot,
+		});
+		const before = await captureTeamWorkspaceSnapshot(scope);
+		await fs.mkdir(path.join(projectRoot, "outside"), { recursive: true });
+		await fs.writeFile(path.join(projectRoot, "outside/leak.md"), "leak\n", "utf8");
+		const report = await auditAndRevertTeamTurn(scope, before);
+		expect(report.violations).toEqual(["outside/leak.md"]);
+		// In place: reported, never deleted from the only copy.
+		expect(report.unreverted).toEqual(["outside/leak.md"]);
+		expect(await fs.readFile(path.join(projectRoot, "outside/leak.md"), "utf8")).toBe("leak\n");
+	});
+
+	test("concurrent catalog writes serialize instead of losing an update", async () => {
+		const teamRoot = path.join(scratch, "lock-team");
+		await writeCatalog(teamRoot, sampleCatalog());
+		const [left, right] = await Promise.all([
+			applyTeamConfigOperation(teamRoot, "project.put", {
+				project: { id: "alpha", name: "alpha", kind: "dir", root: "docs/alpha", modules: [{ id: "src", paths: ["**"] }] },
+			}),
+			applyTeamConfigOperation(teamRoot, "project.put", {
+				project: { id: "beta", name: "beta", kind: "dir", root: "docs/beta", modules: [{ id: "src", paths: ["**"] }] },
+			}),
+		]);
+		expect(left.changed && right.changed).toBe(true);
+		const marker = (await readTeamMarkerFile(teamRoot)) as TeamCatalogMarker;
+		expect(marker.projects.map(project => project.id)).toContain("alpha");
+		expect(marker.projects.map(project => project.id)).toContain("beta");
+	});
+
+	test("/team status keeps out-of-scope changes after the in-memory record is gone", async () => {
+		const teamRoot = path.join(scratch, "durable-status-team");
+		await writeCatalog(teamRoot, sampleCatalog());
+		const { appendTeamAudit } = await import("../../src/team/audit");
+		appendTeamAudit(teamRoot, {
+			action: "worker.violation",
+			outcome: "error",
+			agentId: "registry-9",
+			roleId: "registry",
+			violations: ["terminal/leak.tsx"],
+			reverted: ["terminal/leak.tsx"],
+			unreverted: [],
+		});
+		const status = await buildTeamStatusReport({ cwd: teamRoot, workers: [] });
+		expect(status.data.outOfScopeChanges).toEqual([{ workerId: "registry-9", paths: ["terminal/leak.tsx"] }]);
+		expect(status.text).toContain("terminal/leak.tsx");
+	});
+});

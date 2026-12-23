@@ -178,7 +178,7 @@
 - 修复 `zetacode update` 在 npm 全局安装下把正常的 `zetacode/1.5.25` launcher 判成不可用，并误走 Stencil build service 的失败链；更新校验同时接受 `zeta/` 与 `zetacode/` 前缀。
 - 未产生对话的 `/new` 不再落成可恢复的空白会话；未使用的 fresh boundary 保持懒写入，退出后不会出现在 Resume。
 - Snapcompact 遇到没有单一字体覆盖的字符时改为打印 `?`，不再整段退回文本/其他压缩方法。
-- Vibe/Team 角色改为持久身份：一个角色最多一个存活或停靠 worker，已有角色用 `vibe_send` 继续，新角色需 `newRole`，`newGeneration` 只替换空闲/已死亡 worker（ADR-0127/0128）。
+- Vibe/Team 角色改为持久身份：一个角色最多一个存活或停靠 worker，已有角色用 `vibe_send` 继续；Team 模式的新角色先登记到 `.zeta/team.json` 角色目录（ADR-0128 移除了 `newRole`），`newGeneration` 只替换空闲/已死亡 worker（ADR-0127/0128）。
 - 新增 Agent chat 页面：左侧列出 Team room 与 agent，右侧显示房间事件或 agent 会话 transcript。
 - Terminal 1.5.26 随独立 `zeta-terminal-v1.5.26` tag 发布 Windows/Linux MyGo 载荷，并携带匹配的 `zetacode` CLI。
 

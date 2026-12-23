@@ -9,7 +9,7 @@ import { prompt } from "@linxiraos/pi-utils";
 import teamConfigDescription from "../prompts/tools/team-config.md" with { type: "text" };
 import { applyTeamConfigOperation, resolveTeamRootFromCwd, type TeamConfigOp } from "../team/config-ops";
 import { VibeSessionRegistry } from "../vibe/runtime";
-import type { Tool, ToolSession } from "./index";
+import type { ToolSession } from "./index";
 import { ToolError } from "./tool-errors";
 
 const teamConfigSchema = type({
@@ -70,8 +70,4 @@ export class TeamConfigTool implements AgentTool<typeof teamConfigSchema, TeamCo
 			throw new ToolError(error instanceof Error ? error.message : String(error));
 		}
 	}
-}
-
-export function createTeamConfigTool(session: ToolSession): Tool[] {
-	return [new TeamConfigTool(session)];
 }

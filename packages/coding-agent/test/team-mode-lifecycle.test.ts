@@ -13,6 +13,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import { Database } from "bun:sqlite";
+import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { Agent } from "@linxiraos/pi-agent-core";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
@@ -207,6 +208,42 @@ describe("Team mode lifecycle", () => {
 			message => message.role === "custom" && message.customType === TEAM_MODE_CONTEXT_MESSAGE_TYPE,
 		);
 	}
+
+	it("journals the applied main identity layers with the team mode change", async () => {
+		const marker = path.join(tempDir.path(), ".zeta", "team.json");
+		await Bun.write(
+			marker,
+			JSON.stringify({ schemaVersion: 1, kind: "team", teamId: "journal", name: "Journal" }),
+		);
+		try {
+			harness = await startHarness(await makeManager());
+			expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+			const entry = harness.session.sessionManager
+				.getEntries()
+				.findLast(candidate => candidate.type === "mode_change" && candidate.mode === "team");
+			const data =
+				entry?.type === "mode_change"
+					? (entry.data as { identity?: { applied?: string; layers?: unknown[] } } | undefined)
+					: undefined;
+			// Layers come from the isolated test agent dir; the scope layer always applies.
+			expect(data?.identity?.applied).toContain("assignment-scope@sha256:");
+			expect(data?.identity?.layers).toHaveLength(5);
+		} finally {
+			await fs.rm(path.join(tempDir.path(), ".zeta"), { recursive: true, force: true });
+		}
+	});
+
+	it("keeps a team transcript without identity metadata readable", async () => {
+		const manager = await makeManager();
+		// A transcript written before layer metadata existed.
+		journalTeam(manager);
+		await manager.flush();
+		harness = await startHarness(manager);
+		const entry = manager.getEntries().find(candidate => candidate.type === "mode_change");
+		expect((entry?.data as { identity?: unknown } | undefined)?.identity).toBeUndefined();
+		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
+		expect(manager.buildSessionContext().mode).toBe("team");
+	});
 
 	it("restores Team mode on cold resume from the persisted journal entry", async () => {
 		const manager = await makeManager();

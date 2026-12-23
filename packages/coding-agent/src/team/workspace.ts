@@ -6,11 +6,12 @@
  * outside the role scope are reported and reverted.
  */
 import * as fsp from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { type TeamCatalogMarker, type TeamProject, type TeamProjectKind, type TeamRole } from "./catalog";
 import { TeamError } from "./errors";
-import { canonicalPath } from "./paths";
+import { canonicalPath, samePath } from "./paths";
 import { isPathAllowedByTeamScope, type TeamWorkerScope } from "./scope";
 
 export interface TeamWorkspaceInfo {
@@ -39,6 +40,21 @@ async function existsDirectory(target: string): Promise<boolean> {
 	}
 }
 
+/**
+ * Copy one file, preferring a reflink (copy-on-write) where the filesystem
+ * supports it and falling back to a full copy. A hardlink is deliberately not
+ * used: an in-place write by a shell tool would mutate the project source
+ * through the shared inode.
+ */
+async function copyFileCow(from: string, to: string): Promise<void> {
+	try {
+		await fsp.copyFile(from, to, fsConstants.COPYFILE_FICLONE);
+	} catch {
+		// Filesystem without reflink support; take the full copy.
+		await fsp.copyFile(from, to);
+	}
+}
+
 async function copyTree(source: string, destination: string): Promise<void> {
 	await fsp.mkdir(destination, { recursive: true });
 	const entries = await fsp.readdir(source, { withFileTypes: true });
@@ -54,10 +70,10 @@ async function copyTree(source: string, destination: string): Promise<void> {
 				// Fall back to a copy on platforms without symlink privilege.
 				const target = await fsp.stat(from).catch(() => undefined);
 				if (target?.isDirectory()) await copyTree(from, to);
-				else if (target) await fsp.copyFile(from, to);
+				else if (target) await copyFileCow(from, to);
 			});
 		} else if (entry.isFile()) {
-			await fsp.copyFile(from, to);
+			await copyFileCow(from, to);
 		}
 	}
 }
@@ -179,18 +195,6 @@ export async function prepareTeamWorkerWorkspace(input: PrepareTeamWorkspaceInpu
 		inPlace: false,
 		created: true,
 	};
-}
-
-/** Resolve the workspace root a spawn should use for a project/role pair (no filesystem mutation). */
-export function expectedTeamWorkspaceRoot(
-	teamRoot: string,
-	project: Pick<TeamProject, "id" | "root" | "kind" | "inPlace">,
-	roleId: string,
-	entry = "home",
-): string {
-	const projectRoot = path.resolve(teamRoot, project.root);
-	if (project.kind !== "git" && project.inPlace === true) return projectRoot;
-	return path.join(teamRoot, "worktrees", project.id, roleId, entry);
 }
 
 // ---------------------------------------------------------------------------
@@ -428,6 +432,10 @@ async function revertGitPath(
 async function revertCopiedPath(scope: TeamWorkerScope, relPath: string): Promise<boolean> {
 	const target = path.join(scope.workspaceRoot, relPath);
 	const source = path.join(scope.projectRoot, relPath);
+	// A worker bound to the project root itself (explicit cwd, non-`inPlace`
+	// project) has no isolated copy: deleting the target would delete the only
+	// copy, so never roll back and let the caller report it as unreverted.
+	if (samePath(source, target)) return false;
 	let sourceStat;
 	try {
 		sourceStat = await fsp.stat(source);
