@@ -27,6 +27,10 @@ func (rc *renderContext) colView(n *Node, depth int) {
 	if asBoolOr(props["wrap"], false) {
 		base = s.Of(base, s.Wrap(true))
 	}
+	if main, dock, side, layer, ok := splitRegions(n); ok {
+		rc.renderRegionRoot(n, depth, main, dock, side, layer)
+		return
+	}
 	if composer := composerFrameStyle(asString(props["role"])); composer != (s.Attr{}) {
 		base = s.Of(base, composer)
 	}

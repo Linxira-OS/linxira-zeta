@@ -3,10 +3,12 @@
 package tsp
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
 	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // TestComposerFrameIsVisible covers the start screen's nearly invisible input
@@ -86,5 +88,135 @@ func TestBuiltinZetaImageIsWordmark(t *testing.T) {
 	}
 	if left := zetaMark.Unsupported(); len(left) != 0 {
 		t.Fatalf("zeta mark uses unsupported SVG features: %v", left)
+	}
+}
+
+// regionSurfaceDoc builds the guest's real shape: a tall transcript in `main`,
+// the composer in `dock`, and an optional `layer` holding the model picker or
+// the working-directory dialog.
+func regionSurfaceDoc(lines int, overlay *Node) *Document {
+	main := tnode("main", "col", map[string]any{"gap": "sm"})
+	for i := range lines {
+		main.Children = append(main.Children, tnode("line-"+strconv.Itoa(i), "text", map[string]any{"text": "transcript line"}))
+	}
+	dock := tnode("dock", "col", nil,
+		tnode("composer", "col", map[string]any{"role": "zeta.editor"},
+			tnode("input", "editor", map[string]any{"text": "", "aria": "Prompt", "maxLines": 3}),
+		),
+	)
+	children := []*Node{main, dock}
+	if overlay != nil {
+		children = append(children, tnode("layer", "col", nil, overlay))
+	}
+	return tdoc(tnode("root", "col", nil, children...))
+}
+
+// regionSurfaceView renders a region document the way the shell mounts one:
+// in a column that owns the pane's height.
+func regionSurfaceView(doc *Document) func() {
+	return func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			Render(doc, RenderOptions{Conversation: true})
+		})
+	}
+}
+
+// TestRegionSurfaceKeepsTallTranscriptInside is the acceptance case for a long
+// session: a transcript far taller than the pane must not stretch the surface,
+// and the composer must stay visible at the bottom of the pane.
+func TestRegionSurfaceKeepsTallTranscriptInside(t *testing.T) {
+	const height = 420
+	tt := ui.NewTester(regionSurfaceView(regionSurfaceDoc(80, nil)), 720, height)
+	defer tt.Close()
+	tt.Frame()
+	prompt, ok := tt.Find("Prompt")
+	if !ok {
+		t.Fatalf("composer missing from the surface: %v", tt.Texts())
+	}
+	if prompt.Y < 0 || prompt.Y+prompt.H > height+0.5 {
+		t.Fatalf("composer outside the pane: %+v (bottom %v > %d)", prompt, prompt.Y+prompt.H, height)
+	}
+	// The transcript is taller than the pane, so it scrolls inside `main`
+	// instead of growing the surface: its first row sits above the viewport.
+	first, ok := tt.Find("transcript line")
+	if !ok {
+		t.Fatalf("transcript missing: %v", tt.Texts())
+	}
+	if first.Y >= 0 {
+		t.Fatalf("transcript did not scroll inside main: first row at %v", first.Y)
+	}
+}
+
+// TestRegionSurfaceCentresPickersAndWorkdirSheet keeps the model picker and
+// the working-directory dialog off the window's bottom edge and inside the
+// pane, whichever anchor the guest sends.
+func TestRegionSurfaceCentresPickersAndWorkdirSheet(t *testing.T) {
+	cases := []struct {
+		name   string
+		anchor any
+		modal  bool
+	}{
+		{name: "workdir", anchor: "center"},
+		{name: "workdir modal", anchor: "center", modal: true},
+		{name: "model picker", anchor: nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			props := map[string]any{
+				"role": "zeta.overlay.workdir", "head": "Working directory",
+				"size": "md",
+			}
+			if tc.anchor != nil {
+				props["anchor"] = tc.anchor
+			}
+			if tc.modal {
+				props["modal"] = true
+			}
+			overlay := tnode("sheet", "overlay", props,
+				tnode("body", "text", map[string]any{"text": "Pick a directory"}),
+			)
+			tt := ui.NewTester(regionSurfaceView(regionSurfaceDoc(80, overlay)), 720, 420)
+			defer tt.Close()
+			tt.Frame()
+			panel, ok := tt.Find("Pick a directory")
+			if !ok {
+				t.Fatalf("layer child not rendered: %v", tt.Texts())
+			}
+			if panel.Y < 0 || panel.Y+panel.H > 420.5 {
+				t.Fatalf("%s panel outside the pane: %+v", tc.name, panel)
+			}
+			centre := panel.Y + panel.H/2
+			if centre < 150 || centre > 270 {
+				t.Fatalf("%s panel parked at the edge: %+v (centre %v)", tc.name, panel, centre)
+			}
+			if _, ok := tt.Find("Prompt"); !ok {
+				t.Fatalf("%s: composer disappeared under the layer: %v", tc.name, tt.Texts())
+			}
+		})
+	}
+}
+
+// TestRegionSurfaceScrollStaysInsideMain proves the page's own scrolling does
+// not move the shell: a wheel over the transcript scrolls `main`, and the
+// pinned composer keeps its place.
+func TestRegionSurfaceScrollStaysInsideMain(t *testing.T) {
+	tt := ui.NewTester(regionSurfaceView(regionSurfaceDoc(80, nil)), 720, 420)
+	defer tt.Close()
+	tt.Frame()
+	before, ok := tt.Find("Prompt")
+	if !ok {
+		t.Fatalf("composer missing: %v", tt.Texts())
+	}
+	tt.Scroll(ui.Point{X: 200, Y: 150}, 0, -120)
+	tt.Frame()
+	after, ok := tt.Find("Prompt")
+	if !ok {
+		t.Fatalf("composer gone after scrolling: %v", tt.Texts())
+	}
+	if after.Y != before.Y {
+		t.Fatalf("scrolling the transcript moved the pinned composer: %v -> %v", before.Y, after.Y)
+	}
+	if after.Y+after.H > 420.5 {
+		t.Fatalf("composer left the pane after scrolling: %+v", after)
 	}
 }
