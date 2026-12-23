@@ -15,7 +15,6 @@ import type { DevPluginHost } from "../src/extensibility/plugins/dev/runtime";
 import {
 	createPersona,
 	createPersonaDevPluginRuntime,
-	deletePersona,
 	listPersonas,
 	personaAuditPath,
 	personaDevRoot,
@@ -33,6 +32,9 @@ import {
 import { PersonaManageTool } from "../src/tools/persona-manage";
 import { PluginManagerTool } from "../src/tools/plugin-manager";
 import { resolveBuiltinToolPlan } from "../src/tools/registry";
+import { readTeamCatalogSync, type TeamCatalogMarker } from "../src/team/catalog";
+import { assertTeamCatalogRoleSpawnable } from "../src/team/scope";
+import { installTeacherTemplate } from "../src/team/templates";
 import type { ToolSession } from "../src/tools";
 
 const tempDirs: string[] = [];
@@ -63,6 +65,29 @@ function makeTeamRoot(): { teamRoot: string; repoDir: string } {
 		name: "Acme",
 	});
 	return { teamRoot, repoDir };
+}
+
+/**
+ * A schema v2 Team root: the catalog that `vibe_spawn`/`/team spawn` validate
+ * role ids against. Personas created here must register a spawnable role.
+ */
+function makeCatalogTeamRoot(): { teamRoot: string; repoDir: string; catalog: TeamCatalogMarker } {
+	const teamRoot = tempDir("zeta-team-persona-v2-");
+	const repoDir = path.join(teamRoot, "repos", "app");
+	fs.mkdirSync(repoDir, { recursive: true });
+	const catalog: TeamCatalogMarker = {
+		schemaVersion: 2,
+		kind: "team",
+		teamId: "acme",
+		name: "Acme",
+		policy: { defaultLifecycle: "ephemeral", maxResidents: 8, allowCrossProjectRead: true, requireModuleScope: true },
+		projects: [
+			{ id: "app", name: "App", kind: "dir", root: "repos/app", modules: [{ id: "core", paths: ["src/**"] }] },
+		],
+		roles: [],
+	};
+	writeJson(path.join(teamRoot, ".zeta", "team.json"), catalog);
+	return { teamRoot, repoDir, catalog };
 }
 
 function makeHost(): {
@@ -191,6 +216,92 @@ describe("Team persona data and audit", () => {
 		expect(audit[1]!.personaRevision).toBe(2);
 		expect(audit[1]!.details?.previousIdentityHash).toBe(first.identity.hash);
 		expect(fs.existsSync(personaAuditPath(teamRoot))).toBe(true);
+	});
+
+	test("persona_manage registers a spawnable ephemeral read-only role in a v2 Team catalog and retires it on delete", async () => {
+		const { teamRoot, repoDir } = makeCatalogTeamRoot();
+		const session = makeToolSession(teamRoot, { taskDepth: 0, getAgentId: () => "Main" });
+		const tool = PersonaManageTool.createIf(session)!;
+
+		const created = await tool.execute("1", {
+			action: "create",
+			id: "auditor",
+			description: "Audits changes",
+			instructions: "Audit the assigned change and report findings.",
+		});
+		expect(created.details!.persona?.role).toBe("auditor");
+		// ADR-0094: "the role is registered in the Team database" — a persona role
+		// that is absent from the v2 catalog cannot be spawned at all.
+		const registered = readTeamCatalogSync(teamRoot)!.catalog!;
+		const role = registered.roles.find(entry => entry.id === "auditor")!;
+		expect(role).toMatchObject({ purpose: "Audits changes", lifecycle: "ephemeral", write: false });
+		expect(role.scopes).toEqual([{ projectId: "app", modules: ["core"] }]);
+		// Spawnable by `vibe_spawn`/`/team spawn`, and the persona binds to it.
+		expect(() => assertTeamCatalogRoleSpawnable(registered, "auditor")).not.toThrow();
+		expect(resolveTeamPersonaForRole(repoDir, "auditor")?.personaId).toBe("auditor");
+
+		// A role the Team catalog already defines keeps its own semantics: creating a
+		// persona must never widen or narrow Team governance.
+		fs.writeFileSync(
+			path.join(teamRoot, ".zeta", "team.json"),
+			`${JSON.stringify(
+				{
+					...registered,
+					roles: [
+						...registered.roles.filter(entry => entry.id !== "auditor"),
+						{
+							...role,
+							purpose: "Team-defined auditor",
+							lifecycle: "resident",
+							write: true,
+							scopes: [{ projectId: "app", modules: ["core"] }],
+						},
+					],
+				},
+				null,
+				"\t",
+			)}\n`,
+			"utf8",
+		);
+		await tool.execute("2", { action: "update", id: "auditor", description: "Audits changes closely" });
+		const preserved = readTeamCatalogSync(teamRoot)!.catalog!.roles.find(entry => entry.id === "auditor")!;
+		expect(preserved).toMatchObject({
+			purpose: "Team-defined auditor",
+			lifecycle: "resident",
+			write: true,
+		});
+
+		// Deleting the persona must not revoke a role the Team catalog governs.
+		const deleted = await tool.execute("3", { action: "delete", id: "auditor" });
+		expect(deleted.content[0]?.type === "text" && deleted.content[0].text).not.toContain(
+			"retired in the Team catalog",
+		);
+		const preservedAfterDelete = readTeamCatalogSync(teamRoot)!.catalog!.roles.find(entry => entry.id === "auditor")!;
+		expect(preservedAfterDelete.retiredAt).toBeUndefined();
+		expect(preservedAfterDelete.write).toBe(true);
+
+		// A persona-owned role (the shape `create` registers) is tombstoned instead,
+		// so a deleted persona's role cannot be spawned by name again.
+		await tool.execute("4", { action: "create", id: "scribe", instructions: "Record decisions." });
+		const owned = readTeamCatalogSync(teamRoot)!.catalog!.roles.find(entry => entry.id === "scribe")!;
+		expect(owned).toMatchObject({ lifecycle: "ephemeral", write: false });
+		const ownedDelete = await tool.execute("5", { action: "delete", id: "scribe" });
+		expect(ownedDelete.content[0]?.type === "text" && ownedDelete.content[0].text).toContain(
+			"retired in the Team catalog",
+		);
+		const retiredRole = readTeamCatalogSync(teamRoot)!.catalog!.roles.find(entry => entry.id === "scribe")!;
+		expect(retiredRole.retiredAt).toBeGreaterThan(0);
+		expect(() => assertTeamCatalogRoleSpawnable(readTeamCatalogSync(teamRoot)!.catalog!, "scribe")).toThrow(
+			/is retired/,
+		);
+
+		// The bundled `teacher` role is defined by the template, never by persona
+		// creation: its resident read-only semantics must survive the persona write.
+		await installTeacherTemplate(teamRoot, { actor: "Main" });
+		const teacherRole = readTeamCatalogSync(teamRoot)!.catalog!.roles.find(entry => entry.id === "teacher")!;
+		expect(teacherRole).toMatchObject({ lifecycle: "resident", write: false });
+		await tool.execute("6", { action: "update", id: "teacher", description: "Changed via persona_manage" });
+		expect(readTeamCatalogSync(teamRoot)!.catalog!.roles.find(entry => entry.id === "teacher")).toEqual(teacherRole);
 	});
 
 	test("store rejects invalid slugs and duplicate personas, and tool rejects workers and non-Team roots", async () => {

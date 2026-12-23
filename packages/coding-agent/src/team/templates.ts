@@ -86,6 +86,34 @@ export function buildTeacherRole(
 }
 
 /**
+ * Read scopes for a persona-created role: every declared project whose modules
+ * satisfy `policy.requireModuleScope`. A persona is a first-level role, so the
+ * role it registers must be spawnable by `vibe_spawn`/`/team spawn`.
+ */
+function personaRoleScopes(catalog: TeamCatalogMarker): TeamRoleScope[] {
+	return catalog.projects
+		.map(project => ({ projectId: project.id, modules: project.modules.map(module => module.id) }))
+		.filter(scope => scope.modules.length > 0 || !catalog.policy.requireModuleScope);
+}
+
+/**
+ * Build the catalog role a Team persona registers (ADR-0094: "the role is
+ * registered in the Team database"). Persona roles are ephemeral and
+ * write-less: a persona carries capability through its scoped pack, so creating
+ * one never grants repository write scope. Model/thinking stay on the persona
+ * record (they outrank the role layer), so the role carries no selector.
+ */
+function buildPersonaRole(catalog: TeamCatalogMarker, id: string, purpose: string): TeamRole {
+	const scopes = personaRoleScopes(catalog);
+	if (scopes.length === 0) {
+		throw new TeamError(
+			`Cannot register persona role "${id}": the Team catalog has no project scope. Define one with team_config project.put first.`,
+		);
+	}
+	return { id, purpose, lifecycle: "ephemeral", scopes, write: false };
+}
+
+/**
  * Expand `team_config role.put { template: "teacher", ... }` sugar into a full
  * teacher role. Existing role model/thinking survive when not overridden.
  */
@@ -114,6 +142,51 @@ export function expandTeamRoleTemplateInput(catalog: TeamCatalogMarker, input: u
 		...(model === undefined ? {} : { model }),
 		...(thinking === undefined ? {} : { thinking }),
 	});
+}
+
+/**
+ * Register the catalog role backing a persona in a v2 Team, so `vibe_spawn`
+ * and `/team spawn` can address it by role id (ADR-0094).
+ *
+ * - A v1 Team has no role catalog: return `null` — the persona still works as
+ *   identity data but nothing spawns until `/team upgrade`.
+ * - An existing role is the Team catalog's, not the persona's: its lifecycle,
+ *   write scope, scopes and purpose are left exactly as `team_config role.put`
+ *   defined them. This is what keeps the bundled `teacher` role (resident,
+ *   read-only) intact when its persona is created through the template.
+ */
+export async function registerPersonaRole(
+	teamRoot: string,
+	input: { readonly id: string; readonly purpose: string },
+): Promise<{ readonly role: TeamRole; readonly registered: boolean } | null> {
+	const read = await readTeamCatalog(teamRoot);
+	if (!read?.catalog) return null;
+	const existing = findCatalogRole(read.catalog, input.id);
+	if (existing) return { role: existing, registered: false };
+	const role = buildPersonaRole(read.catalog, input.id, input.purpose);
+	await writeTeamMarkerFileAtomic(teamMarkerFile(teamRoot), replaceRoleInCatalog(read.catalog, role));
+	return { role, registered: true };
+}
+
+/**
+ * Retire the catalog role a deleted persona owned. A role the Team catalog
+ * defined independently (write scope, resident lifecycle, different purpose)
+ * stays: deleting a persona must not revoke Team governance. Retirement is a
+ * tombstone, so historical workers and transcripts stay addressable.
+ */
+export async function retirePersonaRole(
+	teamRoot: string,
+	input: { readonly id: string; readonly reason: string },
+): Promise<boolean> {
+	const read = await readTeamCatalog(teamRoot);
+	if (!read?.catalog) return false;
+	const existing = findCatalogRole(read.catalog, input.id);
+	if (!existing || existing.retiredAt !== undefined) return false;
+	const personaOwned = !existing.write && existing.lifecycle === "ephemeral" && existing.id === input.id;
+	if (!personaOwned) return false;
+	const retired: TeamRole = { ...existing, retiredAt: Date.now(), retiredReason: input.reason };
+	await writeTeamMarkerFileAtomic(teamMarkerFile(teamRoot), replaceRoleInCatalog(read.catalog, retired));
+	return true;
 }
 
 /** Install/refresh the bundled teacher role and persona in a v2 Team. */

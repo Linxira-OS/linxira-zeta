@@ -23,6 +23,8 @@ import {
 } from "../team/personas";
 import personaManageDescription from "../prompts/tools/persona-manage.md" with { type: "text" };
 import {
+	registerPersonaRole,
+	retirePersonaRole,
 	TEACHER_PERSONA_DESCRIPTION,
 	TEACHER_PERSONA_ID,
 	TEACHER_PERSONA_INSTRUCTIONS,
@@ -218,12 +220,22 @@ export class PersonaManageTool implements AgentTool<typeof personaManageSchema, 
 									: undefined,
 						actor,
 					});
+					const role = await registerPersonaRole(teamRoot, {
+						id: record.role,
+						purpose: record.description || `Team persona ${record.id}`,
+					});
 					const persona = summarizePersona(record);
 					return {
 						content: [
 							{
 								type: "text",
-								text: `Created Team persona "${persona.id}" (role ${persona.role}) at revision ${persona.revision}; identity pack ${persona.identityRevision}:${persona.identityHash.slice(0, 12)}. The change is in the audit journal.`,
+								text: `Created Team persona "${persona.id}" (role ${persona.role}) at revision ${persona.revision}; identity pack ${persona.identityRevision}:${persona.identityHash.slice(0, 12)}. The change is in the audit journal.${
+									role === null
+										? ` Role "${persona.role}" is not in the Team catalog (schema v1); run /team upgrade before spawning it.`
+										: role.registered
+											? ` Role "${persona.role}" was registered in the Team catalog as an ephemeral, read-only first-level role.`
+											: ""
+								}`,
 							},
 						],
 						details: { action: "create", persona },
@@ -245,12 +257,20 @@ export class PersonaManageTool implements AgentTool<typeof personaManageSchema, 
 						...(params.responsibility === undefined ? {} : { responsibility: params.responsibility }),
 					};
 					const record = updatePersona(teamRoot, id, patch);
+					const role = await registerPersonaRole(teamRoot, {
+						id: record.role,
+						purpose: record.description || `Team persona ${record.id}`,
+					});
 					const persona = summarizePersona(record);
 					return {
 						content: [
 							{
 								type: "text",
-								text: `Updated Team persona "${persona.id}" to revision ${persona.revision} (identity pack ${persona.identityRevision}:${persona.identityHash.slice(0, 12)}).`,
+								text: `Updated Team persona "${persona.id}" to revision ${persona.revision} (identity pack ${persona.identityRevision}:${persona.identityHash.slice(0, 12)}).${
+									role?.registered
+										? ` Role "${persona.role}" was registered in the Team catalog as an ephemeral, read-only first-level role.`
+										: ""
+								}`,
 							},
 						],
 						details: { action: "update", persona },
@@ -277,12 +297,18 @@ export class PersonaManageTool implements AgentTool<typeof personaManageSchema, 
 				}
 				case "delete": {
 					const record = deletePersona(teamRoot, requireId(params), actor);
+					const retired = await retirePersonaRole(teamRoot, {
+						id: record.role,
+						reason: `Team persona "${record.id}" was deleted`,
+					});
 					const persona = summarizePersona(record);
 					return {
 						content: [
 							{
 								type: "text",
-								text: `Deleted Team persona "${persona.id}". Its pack will not load into new sessions; existing transcripts and the audit journal remain readable.`,
+								text: `Deleted Team persona "${persona.id}". Its pack will not load into new sessions; existing transcripts and the audit journal remain readable.${
+									retired ? ` Role "${persona.role}" was retired in the Team catalog (tombstone kept).` : ""
+								}`,
 							},
 						],
 						details: { action: "delete", persona },
