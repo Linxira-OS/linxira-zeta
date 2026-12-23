@@ -65,6 +65,7 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `feat/terminal-kanban-canvas` | feat | Built-in Kanban and Canvas blocks | main/KanbanCanvas | 2026-12-22 | 主代理回收增量并合入后删，删前记 SHA |
 | `feat/terminal-database` | feat | Built-in database viewer block | main/DatabaseView | 2026-12-22 | 主代理回收增量并合入后删，删前记 SHA |
 | `feat/update-page-194-core` | feat | ADR-0194/REQ-278 backend core: versioned update status v1/v2, verifying/method/detail progress, one bounded restore point, detached restore worker, install-lock suppression | main/UpdatePageCore | 2026-12-23 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/update-page-194-ui` | feat | ADR-0194/REQ-278 in-app `zeta.update` page/overlay: phases with bytes/speed/ETA or honest indeterminate steps, install/restore/restart actions, busy-lock refusal, start-screen and welcome entry, EN/zh-CN strings | main/UpdatePageUi | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
 
 
 ## 已退役（删除前登记）

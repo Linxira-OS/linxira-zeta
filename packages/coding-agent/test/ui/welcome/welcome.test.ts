@@ -197,8 +197,8 @@ describe("welcome update line", () => {
 	test("the card's action runs only while an update is on offer", () => {
 		initTheme();
 		const model = new WelcomeModel("1.5.30");
-		const installed: string[] = [];
-		model.onUpdate = version => installed.push(version);
+		const opened: string[] = [];
+		model.onUpdate = () => opened.push("opened");
 		const tree = jsx(Welcome, {
 			version: model.version,
 			update: model.update,
@@ -217,15 +217,15 @@ describe("welcome update line", () => {
 			});
 
 		act();
-		expect(installed).toEqual([]);
+		expect(opened).toEqual([]);
 
 		model.offerUpdate("1.5.31");
 		act();
-		expect(installed).toEqual(["1.5.31"]);
+		expect(opened).toEqual(["opened"]);
 
 		model.update.set({ phase: "updating", version: "1.5.31" });
 		act();
-		expect(installed).toEqual(["1.5.31"]);
+		expect(opened).toEqual(["opened"]);
 	});
 
 	test("a click on the rendered line installs the offered version once, then goes inert", async () => {
@@ -237,8 +237,8 @@ describe("welcome update line", () => {
 			settings: Settings.isolated({ "startup.quiet": false }),
 		});
 		await term.start();
-		const installed: string[] = [];
-		term.frame.welcome.onUpdate = version => installed.push(version);
+		const opened: string[] = [];
+		term.frame.welcome.onUpdate = () => opened.push("opened");
 		term.frame.welcome.offerUpdate("1.5.31");
 		await term.waitFor(rows => rows.some(row => row.includes("update available")), 5000);
 		term.frame.shell.setInlineMouse("any");
@@ -256,8 +256,8 @@ describe("welcome update line", () => {
 		expect(bg()).not.toBe(resting);
 
 		term.mouse({ x: col, y: row });
-		await term.waitFor(() => installed.length > 0);
-		expect(installed).toEqual(["1.5.31"]);
+		await term.waitFor(() => opened.length > 0);
+		expect(opened).toEqual(["opened"]);
 
 		// No offer: the same line is a label and a click does nothing.
 		term.frame.welcome.update.set(null);
@@ -265,6 +265,6 @@ describe("welcome update line", () => {
 		const plainRow = term.screen().findIndex(line => line.includes("v1.5.30"));
 		term.mouse({ x: Math.max(0, term.screen()[plainRow]!.indexOf("v1.5.30")), y: plainRow });
 		await term.settle();
-		expect(installed).toEqual(["1.5.31"]);
+		expect(opened).toEqual(["opened"]);
 	});
 });

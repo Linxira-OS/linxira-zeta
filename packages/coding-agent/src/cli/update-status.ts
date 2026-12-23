@@ -172,6 +172,16 @@ export function updateLogPath(): string {
 	return path.join(updateStateDir(), "auto-update.log");
 }
 
+/**
+ * The install lock (`install`) inside the update state directory. `zetacode
+ * update`, the auto-update worker, and a restore all hold it while they change
+ * the install, so an observer (the in-app update page) can tell that another
+ * updater is running without loading the update CLI.
+ */
+export function updateInstallLockPath(stateDir = updateStateDir()): string {
+	return path.join(stateDir, "install");
+}
+
 function optionalString(value: unknown): string | undefined {
 	return typeof value === "string" ? value : undefined;
 }

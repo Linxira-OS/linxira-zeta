@@ -57,7 +57,7 @@ import {
 	recordCommandRestorePoint,
 	recordUnsupportedRestorePoint,
 } from "./update-restore-state";
-import { updateStateDir, type UpdateMethod, type UpdateRestoreSummary } from "./update-status";
+import { updateInstallLockPath, updateStateDir, type UpdateMethod, type UpdateRestoreSummary } from "./update-status";
 
 import { cfgUpdateChannel } from "../modes/settings";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
@@ -2392,7 +2392,7 @@ export class UpdateBusyError extends Error {
 
 /** Where the install lock lives; the directory is created before the lock is taken. */
 function installLockPath(stateDir = updateStateDir()): string {
-	return path.join(stateDir, "install");
+	return updateInstallLockPath(stateDir);
 }
 
 /**
