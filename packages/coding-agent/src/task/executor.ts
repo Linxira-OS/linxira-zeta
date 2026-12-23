@@ -599,6 +599,8 @@ export interface ExecutorOptions {
 	subagentEventBus?: EventBus;
 	contextFiles?: ContextFileEntry[];
 	noContextFiles?: boolean;
+	/** Team worker module/path write scope (ADR-0128); attached to the worker's file tools. */
+	teamWriteScope?: import("../team/scope").TeamWorkerScope;
 	skills?: Skill[];
 	promptTemplates?: PromptTemplate[];
 	workspaceTree?: WorkspaceTree;
@@ -5443,6 +5445,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 					requireYieldTool: structured,
 					contextFiles: options.contextFiles,
 					noContextFiles: options.noContextFiles,
+					...(options.teamWriteScope ? { teamWriteScope: options.teamWriteScope } : {}),
 					// Subagents never receive AGENTS.md, including from additional workspace roots they rediscover.
 					excludeAgentsMd: true,
 					skills: options.skills,

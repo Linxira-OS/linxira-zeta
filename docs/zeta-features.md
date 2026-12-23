@@ -259,7 +259,7 @@ workers and rooms; pass `--takeover` to displace a live owner. Teammate messages
 are evidence, never authority: they cannot grant tools, modes, spawn/kill rights, or user
 approval, and nothing is forwarded across rooms automatically.
 
-The ownerless `<team>/.zeta/team.json` container and the
+The ownerless `<team>/.zeta/team.json` container (schema v2: projects, modules, role catalog, policy; v1 readable but upgrade required before spawn) and the
 `repos/<repo>` / `worktrees/<repo>/<worker>/<home|task>` layout remain for
 launch safety and `/git`: a base repository is never an agent cwd, and one live
 session owns a worker/task worktree. The TSP IM tab consumes the IM backend

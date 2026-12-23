@@ -79,6 +79,26 @@ import {
 	type StructuredSubagentSchemaMode,
 } from "../task/task-details";
 import { teamWriteLaunchGuard } from "../team/entry";
+import type { TeamRole, TeamUpgradeWorker } from "../team/catalog";
+import {
+	acquireRoleModuleLeases,
+	assertTeamCatalogRoleSpawnable,
+	buildTeamWorkerScope,
+	releaseTeamModuleLeases,
+	resolveRoleProject,
+	resolveTeamSpawnCatalog,
+	TeamLeaseManager,
+	type TeamModuleLease,
+	type TeamWorkerScope,
+} from "../team/scope";
+import {
+	auditAndRevertTeamTurn,
+	captureTeamWorkspaceSnapshot,
+	formatTeamViolationNotice,
+	prepareTeamWorkerWorkspace,
+	type TeamTurnViolationReport,
+} from "../team/workspace";
+import { loadTeamIdentity, loadTeamPersona, type TeamPersonaPack } from "../team/identity";
 import type { ToolSession } from "../tools";
 import { buildOutputValidator } from "../tools/output-schema-validator";
 import { acquireWriterLease, type WriterLease } from "../utils/repo-lock";
@@ -145,6 +165,17 @@ export interface VibeWorkerView {
 	model?: string;
 	turns: number;
 	queued: number;
+	/** Team catalog project/module/lease/lifecycle facts (ADR-0128). */
+	projectId?: string;
+	modules?: readonly string[];
+	lease?: {
+		readonly projectId: string;
+		readonly modules: readonly string[];
+		readonly status: "held" | "released" | "violation";
+	};
+	lastSummary?: string;
+	violations?: readonly string[];
+	personaId?: string;
 }
 
 export interface VibeParentSession {
@@ -238,6 +269,17 @@ interface VibeRecord {
 	childSessionFile?: string;
 	/** Checkout cwd the worker was spawned in (per-worktree writer lease key). */
 	cwd?: string;
+	/** Team catalog worker scope (role modules, workspace, leases), fixed at spawn. */
+	teamScope?: TeamWorkerScope;
+	teamLeases?: TeamModuleLease[];
+	personaId?: string;
+	/** Rendered identity-layer prompt passed to the worker's first turn. */
+	identityPrompt?: string;
+	identityApplied?: string;
+	lastSummary?: string;
+	violations?: string[];
+	violationsReverted?: string[];
+	lastAudit?: TeamTurnViolationReport;
 	identity: VibeWorkerIdentity;
 	agent: AgentDefinition;
 	modelOverride?: string | string[];
@@ -1058,6 +1100,24 @@ export class VibeSessionRegistry {
 				model: record.resolvedModel,
 				turns: record.turnCount,
 				queued: record.queue.length,
+				...(record.teamScope
+					? {
+							projectId: record.teamScope.projectId,
+							modules: record.teamScope.modules,
+							lease: {
+								projectId: record.teamScope.projectId,
+								modules: record.teamScope.modules,
+								status: (record.violations?.length
+									? "violation"
+									: record.state !== "dead" && !record.killed && record.teamLeases?.length
+										? "held"
+										: "released") as "held" | "released" | "violation",
+							},
+						}
+					: {}),
+				...(record.lastSummary ? { lastSummary: record.lastSummary } : {}),
+				...(record.violations?.length ? { violations: record.violations } : {}),
+				...(record.personaId ? { personaId: record.personaId } : {}),
 			}));
 	}
 
@@ -1104,6 +1164,24 @@ export class VibeSessionRegistry {
 							.map(entry => firstLine(`${entry.tool}${entry.args ? `(${entry.args})` : ""}`, TRACE_LINE_MAX))
 					: [],
 				outputTail: (record.live?.outputTail ?? []).map(line => firstLine(line, 100)),
+				role: record.identity.role,
+				generation: record.identity.generation,
+				lifecycle: record.identity.lifecycle,
+				...(record.teamScope
+					? {
+							projectId: record.teamScope.projectId,
+							modules: record.teamScope.modules,
+							lease: `${record.teamScope.projectId}/${record.teamScope.modules.join("+") || "(none)"}:${
+								record.violations?.length
+									? "violation"
+									: record.state !== "dead" && !record.killed && record.teamLeases?.length
+										? "held"
+										: "released"
+							}`,
+						}
+					: {}),
+				...(record.lastSummary ? { lastSummary: record.lastSummary } : {}),
+				...(record.violations?.length ? { violations: record.violations } : {}),
 				lastActivity: record.lastActivity,
 				lastActivityAt: record.lastActivityAt,
 				...(goalState?.goal ? { goal: { status: goalState.goal.status, enabled: goalState.enabled } } : {}),
@@ -1396,6 +1474,29 @@ export class VibeSessionRegistry {
 		return generation;
 	}
 
+	/** Live/parked worker identities for `team.upgrade` role seeding. */
+	upgradeWorkerInputs(session?: VibeParentSession): TeamUpgradeWorker[] {
+		let scope: VibeOwnerScope | undefined;
+		if (session) {
+			try {
+				scope = this.ownerScope(session);
+			} catch {
+				scope = undefined;
+			}
+		}
+		const workers: TeamUpgradeWorker[] = [];
+		for (const record of this.#records.values()) {
+			if (scope && !matchesScope(record, scope)) continue;
+			if (record.killed || record.state === "dead") continue;
+			workers.push({
+				role: record.identity.role ?? "worker",
+				lifecycle: record.identity.lifecycle,
+				...(record.cwd ? { cwd: record.cwd } : {}),
+			});
+		}
+		return workers;
+	}
+
 	/** Existing non-terminal worker for a durable role in this owner scope. */
 	findRole(session: ToolSession, role: string): { id: string; state: VibeSessionState } | undefined {
 		const scope = this.ownerScope(session);
@@ -1423,6 +1524,10 @@ export class VibeSessionRegistry {
 			model?: string;
 			/** Optional worker checkout; defaults to the director's cwd. */
 			cwd?: string;
+			/** Optional Team persona role-pack id (ADR-0092). */
+			persona?: string;
+			/** Explicit replacement generation after the role's worker is idle/dead. */
+			newGeneration?: boolean;
 			/** Optional structured verdict schema for the first turn. */
 			outputSchema?: unknown;
 			schemaMode?: StructuredSubagentSchemaMode;
@@ -1432,6 +1537,16 @@ export class VibeSessionRegistry {
 	): Promise<VibeSpawnOutcome> {
 		const scope = this.ownerScope(session);
 		return this.#withTerminationLock(scope, () => this.#spawnLocked(session, scope, args));
+	}
+
+	#residentCount(scope: VibeOwnerScope): number {
+		let count = 0;
+		for (const record of this.#records.values()) {
+			if (!matchesScope(record, scope)) continue;
+			if (record.killed || record.state === "dead") continue;
+			if (record.identity.lifecycle === "resident") count++;
+		}
+		return count;
 	}
 
 	async #spawnLocked(
@@ -1445,6 +1560,8 @@ export class VibeSessionRegistry {
 			prompt: string;
 			model?: string;
 			cwd?: string;
+			persona?: string;
+			newGeneration?: boolean;
 			outputSchema?: unknown;
 			schemaMode?: StructuredSubagentSchemaMode;
 			handoffTo?: string;
@@ -1460,14 +1577,116 @@ export class VibeSessionRegistry {
 		if (!/^[a-z][a-z0-9-]{0,31}$/.test(role)) {
 			throw new ToolError("Worker role must be a stable module slug (1-32 lowercase letters, digits, or hyphens).");
 		}
-		const workerCwd = args.cwd?.trim() ? path.resolve(session.cwd, args.cwd.trim()) : session.cwd;
-		const workerCwdStat = await fs.stat(workerCwd).catch(() => undefined);
-		if (!workerCwdStat?.isDirectory()) {
-			throw new ToolError(`Worker cwd does not exist or is not a directory: ${args.cwd ?? workerCwd}`);
+		const teamResolution = resolveTeamSpawnCatalog(session.cwd);
+		if (teamResolution.kind === "legacy") {
+			throw new ToolError(
+				`Team "${teamResolution.teamId}" uses schema v1. Run team_config { op: "team.upgrade" } (or /team upgrade) before spawning new workers; existing workers remain addressable.`,
+			);
 		}
-		const lifecycle = args.lifecycle ?? "resident";
+		const catalog = teamResolution.kind === "catalog" ? teamResolution.catalog : undefined;
+		let catalogRole: TeamRole | undefined;
+		if (catalog) {
+			catalogRole = assertTeamCatalogRoleSpawnable(catalog, role);
+			const existing = this.findRole(session, role);
+			if (existing) {
+				if (!args.newGeneration) {
+					throw new ToolError(
+						`Role "${role}" already belongs to ${existing.id} (${existing.state}). ` +
+							`Use vibe_send "${existing.id}" for the next assignment; pass newGeneration:true only after that worker is idle or dead.`,
+					);
+				}
+				if (existing.state === "starting" || existing.state === "running") {
+					throw new ToolError(
+						`Role "${role}" has a live turn in ${existing.id}. Wait for it or use vibe_send; a new generation cannot overlap it.`,
+					);
+				}
+			}
+		}
+		let lifecycle: VibeLifecycleClass = args.lifecycle ?? "resident";
+		let workerCwd: string;
+		let teamScope: TeamWorkerScope | undefined;
+		let personaId: string | undefined;
+		let personaPack: TeamPersonaPack | undefined;
+		let identityPrompt: string | undefined;
+		let identityApplied: string | undefined;
+		if (catalog && catalogRole && teamResolution.kind === "catalog") {
+			lifecycle = args.lifecycle ?? catalogRole.lifecycle ?? catalog.policy.defaultLifecycle;
+			if (lifecycle === "resident") {
+				const residents = this.#residentCount(scope);
+				if (residents >= catalog.policy.maxResidents) {
+					throw new ToolError(
+						`Team resident cap reached (${residents}/${catalog.policy.maxResidents}). ` +
+							"Retire an idle resident or spawn this role as ephemeral.",
+					);
+				}
+			}
+			const project = resolveRoleProject(catalog, catalogRole, {
+				...(args.cwd?.trim() ? { cwd: args.cwd.trim(), teamRoot: teamResolution.teamRoot } : {}),
+				teamRoot: teamResolution.teamRoot,
+			});
+			if (!project) {
+				throw new ToolError(
+					`Role "${catalogRole.id}" has no resolvable project scope. Add one with team_config role.put.`,
+				);
+			}
+			const explicitCwd = args.cwd?.trim();
+			if (explicitCwd) {
+				workerCwd = path.resolve(session.cwd, explicitCwd);
+				const stat = await fs.stat(workerCwd).catch(() => undefined);
+				if (!stat?.isDirectory()) {
+					throw new ToolError(`Worker cwd does not exist or is not a directory: ${explicitCwd}`);
+				}
+			} else {
+				const workspace = await prepareTeamWorkerWorkspace({
+					teamRoot: teamResolution.teamRoot,
+					catalog,
+					role: catalogRole,
+					projectId: project.id,
+				});
+				workerCwd = workspace.workspaceRoot;
+			}
+			personaId = args.persona?.trim() || catalogRole.id;
+			teamScope = buildTeamWorkerScope({
+				teamRoot: teamResolution.teamRoot,
+				catalog,
+				role: catalogRole,
+				projectId: project.id,
+				workspaceRoot: workerCwd,
+				inPlace: project.inPlace === true && !explicitCwd,
+				personaId,
+			});
+			personaPack = loadTeamPersona(teamResolution.teamRoot, personaId, "worker").pack;
+			const identity = loadTeamIdentity({
+				teamRoot: teamResolution.teamRoot,
+				cwd: workerCwd,
+				role: "worker",
+				roleId: catalogRole.id,
+				personaId,
+				assignment: args.prompt,
+				projectId: project.id,
+				modules: teamScope.modules,
+				lifecycle,
+				workspaceRoot: workerCwd,
+				sessionId: scope.parentSessionId,
+			});
+			identityPrompt = identity.prompt || undefined;
+			identityApplied = identity.applied.map(layer => `${layer.id}@${layer.revision}`).join(", ");
+			if (identity.warnings.length > 0) {
+				logger.warn("vibe: team identity warnings", { role, warnings: identity.warnings });
+			}
+		} else {
+			workerCwd = args.cwd?.trim() ? path.resolve(session.cwd, args.cwd.trim()) : session.cwd;
+			const workerCwdStat = await fs.stat(workerCwd).catch(() => undefined);
+			if (!workerCwdStat?.isDirectory()) {
+				throw new ToolError(`Worker cwd does not exist or is not a directory: ${args.cwd ?? workerCwd}`);
+			}
+		}
 		const generation = this.#nextRoleGeneration(session, scope, role);
-		const { agent, modelOverride, modelRole } = this.#resolveWorker(session, args.cli, args.model);
+		const { agent, modelOverride, modelRole } = this.#resolveWorker(
+			session,
+			args.cli,
+			args.model ?? personaPack?.model,
+		);
 		const requested = sanitizeAgentId(args.name);
 		const baseName = requested ?? (args.name ? generateTaskName() : `${role}-${generation}`);
 		if (!session.agentOutputManager) {
@@ -1478,6 +1697,19 @@ export class VibeSessionRegistry {
 		await session.agentOutputManager.reserve(reservedIds);
 		const id = await session.agentOutputManager.allocate(baseName);
 		const identity: VibeWorkerIdentity = { role, generation, lifecycle };
+		let teamLeases: TeamModuleLease[] | undefined;
+		if (catalog && catalogRole && teamResolution.kind === "catalog") {
+			try {
+				teamLeases = await acquireRoleModuleLeases(
+					new TeamLeaseManager(teamResolution.teamRoot),
+					catalog,
+					catalogRole.id,
+					{ agentId: id, sessionId: scope.parentSessionId },
+				);
+			} catch (error) {
+				throw new ToolError(error instanceof Error ? error.message : String(error));
+			}
+		}
 
 		const parentSessionFile = scope.parentSessionFile;
 		const childSessionName = `${id}.jsonl`;
@@ -1494,6 +1726,11 @@ export class VibeSessionRegistry {
 			parentSessionFile,
 			childSessionFile,
 			cwd: workerCwd,
+			...(teamScope ? { teamScope } : {}),
+			...(teamLeases ? { teamLeases } : {}),
+			...(personaId ? { personaId } : {}),
+			...(identityPrompt ? { identityPrompt } : {}),
+			...(identityApplied ? { identityApplied } : {}),
 			identity,
 			agent,
 			modelOverride,
@@ -1548,6 +1785,7 @@ export class VibeSessionRegistry {
 			return { id, jobId };
 		} catch (error) {
 			this.#forgetTeamWorkerReady(scope, id);
+			await releaseTeamModuleLeases(record.teamLeases);
 			record.killed = true;
 			record.state = "dead";
 			record.lastActivityAt = Date.now();
@@ -2107,6 +2345,8 @@ export class VibeSessionRegistry {
 		record.state = "dead";
 		record.lastActivityAt = Date.now();
 		record.lastActivity = reason === "completed" ? "completed" : reason === "ttl-exceeded" ? "TTL expired" : "killed";
+		await releaseTeamModuleLeases(record.teamLeases);
+		record.teamLeases = undefined;
 		this.#notifyChanged();
 		const deadline = teardownDeadline ?? Date.now() + this.#teardownGraceMs;
 		await this.#releaseTerminalTree(record, descendants, manager, deadline);
@@ -2259,8 +2499,10 @@ export class VibeSessionRegistry {
 			inheritedSessionAgents: session.getSessionAgents?.(),
 			mcpManager: session.mcpManager ?? MCPManager.instance(),
 			mcpToolScope: session.mcpToolScope,
-			contextFiles: session.contextFiles,
-			noContextFiles: session.noContextFiles,
+			...(record.identityPrompt ? { context: record.identityPrompt } : {}),
+			...(record.teamScope
+				? { teamWriteScope: record.teamScope, contextFiles: [], noContextFiles: true }
+				: { contextFiles: session.contextFiles, noContextFiles: session.noContextFiles }),
 			skills: [...(session.skills ?? [])],
 			workspaceTree: session.workspaceTree,
 			promptTemplates: session.promptTemplates,
@@ -2346,6 +2588,9 @@ export class VibeSessionRegistry {
 				record.lastActivityAt = Date.now();
 				this.#notifyChanged();
 				try {
+					record.lastAudit = undefined;
+					record.violations = undefined;
+					record.violationsReverted = undefined;
 					const parent = this.#parentForRecord(record, session);
 					const turnStartedPersisted = await this.#appendLifecycleEvent(
 						parent,
@@ -2370,6 +2615,10 @@ export class VibeSessionRegistry {
 						signal,
 					);
 					try {
+						await Promise.allSettled((record.teamLeases ?? []).map(lease => lease.heartbeat()));
+						const teamSnapshot = record.teamScope
+							? await captureTeamWorkspaceSnapshot(record.teamScope)
+							: undefined;
 						// A revived worker starts a fresh AgentSession; reconcile its
 						// journaled goal before the executor builds the turn request so
 						// the active goal prompt lands in this turn.
@@ -2398,6 +2647,20 @@ export class VibeSessionRegistry {
 												outputSchemaSource: "caller" as const,
 											}),
 								});
+						if (record.teamScope && teamSnapshot) {
+							const audit = await auditAndRevertTeamTurn(record.teamScope, teamSnapshot).catch(error => {
+								logger.warn("vibe: post-turn Team scope audit failed", {
+									id: record.id,
+									error: error instanceof Error ? error.message : String(error),
+								});
+								return undefined;
+							});
+							if (audit) {
+								record.lastAudit = audit;
+								record.violations = audit.violations;
+								record.violationsReverted = audit.reverted;
+							}
+						}
 						return await this.#settleTurn(session, manager, record, turn, ownJobId, turnIndex, result);
 					} finally {
 						await writerLease?.release();
@@ -2508,6 +2771,12 @@ export class VibeSessionRegistry {
 				? `turn ${turnIndex} ${status}: ${result.abortReason ?? result.error ?? ""}`
 				: (result.lastIntent ?? result.output),
 		);
+		record.lastSummary = firstLine(
+			failed
+				? `turn ${turnIndex} ${status}: ${result.abortReason ?? result.error ?? ""}`
+				: result.output || "(no output)",
+			160,
+		);
 
 		let response = result.output.trim() || "(no output)";
 		let responseTruncated = false;
@@ -2576,6 +2845,8 @@ export class VibeSessionRegistry {
 				...(outputRef ? [`Output: ${outputRef}`] : []),
 			].join("\n");
 		}
+		const violationNotice = record.lastAudit ? formatTeamViolationNotice(record.lastAudit) : "";
+		if (violationNotice) text = `${text}\n\n${violationNotice}`;
 		if (failed) throw new VibeTurnError(text, result.structuredOutput);
 		if (turn.handoffTo !== undefined) {
 			try {

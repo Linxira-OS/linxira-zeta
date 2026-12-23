@@ -2181,8 +2181,12 @@ export const en = {
 	cmdTeamOff: "Exit Team mode and restore the previous toolset",
 	cmdTeamHub: "Open the active Team's source-bound workers and room history",
 	cmdTeamAttach: "Attach this session to an existing Team by key (rebinds the lead, keeps workers)",
+	cmdTeamProject: "List or define Team catalog projects (list | put <json>)",
+	cmdTeamRole: "List or define Team catalog roles (list | put <json>; retired: true tombstones a role)",
+	cmdTeamUpgrade: "Idempotently upgrade a v1 Team marker to the v2 catalog",
+	cmdTeamStatus: "Report Team workers, scopes, leases and resident-cap pressure",
 	teamHubUsage:
-		"Usage: /team [on|off|attach <key> [--takeover]|hub] — enter or leave Vibe-backed Team mode, attach to an existing Team, or open its live rooms and workers.",
+		"Usage: /team [on|off|attach <key> [--takeover]|hub|project list|put <json>|role list|put <json>|upgrade|status] — Team mode, live rooms/workers, project/module/role catalog, and status.",
 	cmdFork: "Fork this session, or open it in a multiplexer pane or window",
 	cmdForkPane: "Open the fork in a new terminal pane",
 	cmdForkWindow: "Open the fork in a new multiplexer window",

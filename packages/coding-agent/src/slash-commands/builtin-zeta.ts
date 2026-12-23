@@ -23,10 +23,12 @@ import {
 } from "../tools/dynamic-tools";
 import { discoverBin } from "../utils/bin-discovery";
 import { createActiveTeamHubSource } from "../vibe/team-hub-data";
+import { VibeSessionRegistry } from "../vibe/runtime";
+import { handleTeamSubcommand } from "../team/config-ops";
 import { cfgLanguage } from "../zeta-settings";
 import { restoreDetachedDraft } from "./helpers/draft";
 import { commandConsumed, usage } from "./helpers/parse";
-import type { ParsedSlashCommand, SlashCommandSpec, TuiSlashCommandRuntime } from "./types";
+import type { ParsedSlashCommand, SlashCommandRuntime, SlashCommandSpec, TuiSlashCommandRuntime } from "./types";
 
 /**
  * Zeta-originated slash commands.
@@ -35,6 +37,56 @@ import type { ParsedSlashCommand, SlashCommandSpec, TuiSlashCommandRuntime } fro
  * cannot silently drop them: this module is re-exported from
  * `builtin-registry.ts` alongside the upstream command groups.
  */
+
+const TEAM_CATALOG_SUBCOMMANDS = new Set([
+	"project",
+	"project.list",
+	"project.put",
+	"role",
+	"role.list",
+	"role.put",
+	"upgrade",
+	"team",
+	"team.upgrade",
+	"status",
+]);
+
+function isTeamCatalogCommand(parts: readonly string[]): boolean {
+	const first = parts[0]?.toLowerCase() ?? "";
+	const second = parts[1]?.toLowerCase() ?? "";
+	if (!TEAM_CATALOG_SUBCOMMANDS.has(first)) return false;
+	if (first === "project" || first === "role") return second === "" || second === "list" || second === "put";
+	if (first === "team") return second === "upgrade";
+	return true;
+}
+
+async function runTeamCatalogCommand(
+	parts: readonly string[],
+	cwd: string,
+	sessionManager: SlashCommandRuntime["sessionManager"],
+	session?: { getAgentId?: () => string | undefined },
+) {
+	const parentSessionId = sessionManager.getSessionId();
+	const parentSessionFile = sessionManager.getSessionFile() ?? null;
+	let workers;
+	if (parentSessionId) {
+		try {
+			workers = VibeSessionRegistry.global().view({
+				ownerId: session?.getAgentId?.() ?? "Main",
+				parentSessionId,
+				parentSessionFile: parentSessionFile ? path.resolve(parentSessionFile) : null,
+			});
+		} catch {
+			workers = undefined;
+		}
+	}
+	return await handleTeamSubcommand(parts, {
+		cwd,
+		sessionManager,
+		upgradeWorkers: VibeSessionRegistry.global().upgradeWorkerInputs(),
+		...(workers ? { workers } : {}),
+	});
+}
 
 export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
@@ -75,13 +127,17 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		name: "team",
 		description: () => M.cmdTeam,
 		icon: "agents",
-		inlineHint: "[on|off|hub|attach <key>]",
+		inlineHint: "[on|off|hub|attach <key>|project|role|upgrade|status]",
 		subcommands: [
 			{ name: "home", description: () => M.cmdTeamHome },
 			{ name: "hub", description: () => M.cmdTeamHub },
 			{ name: "attach", description: () => M.cmdTeamAttach },
 			{ name: "on", description: () => M.cmdTeamOn },
 			{ name: "off", description: () => M.cmdTeamOff },
+			{ name: "project", description: () => M.cmdTeamProject },
+			{ name: "role", description: () => M.cmdTeamRole },
+			{ name: "upgrade", description: () => M.cmdTeamUpgrade },
+			{ name: "status", description: () => M.cmdTeamStatus },
 		],
 		subcommandOptional: true,
 		allowArgs: true,
@@ -110,6 +166,23 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 					return { consumed: true, failed: true };
 				}
 				return commandConsumed();
+			}
+			if (isTeamCatalogCommand(parts)) {
+				try {
+					const outcome = await runTeamCatalogCommand(
+						parts,
+						runtime.cwd || runtime.sessionManager.getCwd(),
+						runtime.sessionManager,
+						runtime.session,
+					);
+					if (outcome) {
+						await runtime.output(outcome.text);
+						return outcome.ok ? commandConsumed() : { consumed: true, failed: true };
+					}
+				} catch (error) {
+					await runtime.output(`Team command failed: ${error instanceof Error ? error.message : String(error)}`);
+					return { consumed: true, failed: true };
+				}
 			}
 			if (subName === "room-sync" && parts.includes("--leader")) {
 				try {
@@ -194,7 +267,28 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			return commandConsumed();
 		},
 		handleTui: async (command, runtime) => {
-			const sub = command.args.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+			const parts = command.args.trim().split(/\s+/).filter(Boolean);
+			const sub = parts[0]?.toLowerCase() ?? "";
+			if (isTeamCatalogCommand(parts)) {
+				try {
+					const outcome = await runTeamCatalogCommand(
+						parts,
+						runtime.ctx.sessionManager.getCwd(),
+						runtime.ctx.sessionManager,
+						runtime.ctx.session,
+					);
+					if (outcome) {
+						if (outcome.ok) runtime.ctx.presentCommandOutput(() => outcome.text);
+						else runtime.ctx.showWarning(outcome.text);
+					}
+				} catch (error) {
+					runtime.ctx.showWarning(
+						`Team command failed: ${error instanceof Error ? error.message : String(error)}`,
+					);
+				}
+				runtime.ctx.composer.setText("");
+				return;
+			}
 			if (sub === "on" || sub === "off") {
 				if (!runtime.ctx.handleTeamModeCommand) {
 					runtime.ctx.showError("Team mode is unavailable in this host build.");

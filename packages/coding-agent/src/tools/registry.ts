@@ -263,6 +263,8 @@ export interface ToolSession {
 	skipPythonPreflight?: boolean;
 	/** Pre-loaded context files (AGENTS.md, etc) */
 	contextFiles?: ContextFileEntry[];
+	/** Team worker module/path write scope (ADR-0128); absent outside a Team worker session. */
+	teamWriteScope?: import("../team/scope").TeamWorkerScope;
 	/** No context files beyond `contextFiles`, not even for additional workspace roots (forwarded to subagents) */
 	noContextFiles?: boolean;
 	/** Pre-loaded workspace tree (forwarded to subagents to skip re-scanning) */

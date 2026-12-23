@@ -2152,8 +2152,12 @@ export const zh = {
 	cmdTeamOff: "退出 Team 模式并恢复原有工具集",
 	cmdTeamHub: "打开活动 Team 源会话的 worker 与房间历史",
 	cmdTeamAttach: "按 Team 键把当前会话接入已有 Team（重绑 lead，保留 worker）",
+	cmdTeamProject: "列出或定义 Team 目录项目（list | put <json>）",
+	cmdTeamRole: "列出或定义 Team 目录角色（list | put <json>；retired: true 作为 tombstone 退休）",
+	cmdTeamUpgrade: "把 v1 Team 标记幂等升级到 v2 目录",
+	cmdTeamStatus: "报告 Team worker、scope、lease 与 resident 上限压力",
 	teamHubUsage:
-		"用法：/team [on|off|attach <键> [--takeover]|hub] —— 进入或退出 Vibe 承载的 Team 模式，接入已有 Team，或打开其实时房间与 worker。",
+		"用法：/team [on|off|attach <键> [--takeover]|hub|project list|put <json>|role list|put <json>|upgrade|status] —— Team 模式、实时房间/worker、项目/模块/角色目录与状态。",
 	cmdFork: "分叉此会话，或在新终端面板 / 多路复用窗口中打开",
 	cmdForkPane: "在新终端面板中打开分叉",
 	cmdForkWindow: "在新多路复用窗口中打开分叉",

@@ -312,6 +312,7 @@ import trackingContinuityPrompt from "../prompts/system/tracking-continuity.md" 
 import skillfulNoticePrompt from "../prompts/system/skillful-notice.md" with { type: "text" };
 import vibeModeActivePrompt from "../prompts/system/vibe-mode-active.md" with { type: "text" };
 import teamModeActivePrompt from "../prompts/team/team-mode-active.md" with { type: "text" };
+import { buildTeamMainIdentitySection } from "../team/identity";
 import {
 	deobfuscateAssistantContent,
 	deobfuscateSessionContext,
@@ -11249,15 +11250,27 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	#buildTeamModeMessage(): CustomMessage | null {
 		if (!this.#teamModeEnabled) return null;
-		const trackingDir = getProjectTrackingDir(this.sessionManager.getCwd());
+		const cwd = this.sessionManager.getCwd();
+		const trackingDir = getProjectTrackingDir(cwd);
+		let content = prompt.render(teamModeActivePrompt, {
+			trackingDir,
+			adrSkill: this.#teamAdrSkillBody ?? "",
+		});
+		let identitySection: ReturnType<typeof buildTeamMainIdentitySection> = undefined;
+		try {
+			identitySection = buildTeamMainIdentitySection(cwd, this.sessionManager.getSessionId?.() ?? undefined);
+		} catch (error) {
+			logger.warn("Team mode: identity layers could not be assembled", { error: String(error) });
+		}
+		if (identitySection?.content) {
+			content = `${content}\n\n<team-identity-layers>\n${identitySection.content}\n</team-identity-layers>`;
+		}
 		return {
 			role: "custom",
 			customType: TEAM_MODE_CONTEXT_MESSAGE_TYPE,
-			content: prompt.render(teamModeActivePrompt, {
-				trackingDir,
-				adrSkill: this.#teamAdrSkillBody ?? "",
-			}),
+			content,
 			display: false,
+			...(identitySection ? { details: { identity: identitySection.metadata } } : {}),
 			attribution: "agent",
 			timestamp: Date.now(),
 		};

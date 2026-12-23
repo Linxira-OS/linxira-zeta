@@ -30,10 +30,12 @@ with a main + direct-worker structure rather than a flat director; there is no P
 reporting line or rank
 ([ADR-0112](../document/adr/0112-peer-main-sessions-no-pm-leader.md)):
 
-- `vibe_spawn` requires a stable module `role` (a lowercase slug such as `planner`), separate
-  from the assignment text; ids default to `<role>-<generation>`. Call `vibe_list` first: an
-  existing role is continued with `vibe_send`, never respawned. A new module role needs
-  `newRole: true`; `newGeneration: true` only replaces an idle or dead role.
+- `vibe_spawn` requires a catalog `role` id from the Team's `.zeta/team.json` schema v2 (or a
+  durable first-use role in plain Vibe outside a Team root), separate from the assignment text;
+  ids default to `<role>-<generation>`. Call `vibe_list` first: an existing role is continued
+  with `vibe_send`, never respawned. Unknown or retired catalog roles fail with the available
+  role list; `newGeneration: true` only replaces an idle or dead role. A v1 Team remains readable
+  but cannot spawn new workers until `/team upgrade` / `team_config team.upgrade`.
 - `lifecycle: "resident" | "ephemeral"` controls retention. Residents use the task executor's
   idle TTL to park and revive when their owner sends another assignment. Ephemeral workers
   terminate after a successful final turn and any already queued directives, or at a persisted
@@ -122,18 +124,63 @@ worker effort via spawn/model configuration.
 
 | Tool         | Input and behavior                                                                                                                                                                                   |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `vibe_spawn` | `{ cli: "fast" | "good", role, prompt, newRole?, newGeneration?, lifecycle?, name?, cwd?, outputSchema?, schemaMode?, handoffTo? }`. `role` is a durable module slug (1-32 characters), never an assignment; call `vibe_list` and reuse an existing role with `vibe_send`. A first role needs `newRole: true`; `newGeneration: true` only replaces an idle/dead role. `prompt` is this turn's assignment. `cwd` optionally runs the worker in its own worktree/checkout; writers in distinct worktrees lease independently and can run concurrently. Omitted names become `<role>-<generation>`; explicit names are sanitized and collision-suffixed. `outputSchema` requests a structured verdict for the first turn; `schemaMode` defaults to `permissive` (`strict` fails invalid outputs). Optional `handoffTo` names a live direct verifier worker session; the settled first-turn result is delivered there directly. |
+| `vibe_spawn` | `{ cli: "fast" | "good", role, prompt, newGeneration?, lifecycle?, persona?, name?, cwd?, outputSchema?, schemaMode?, handoffTo? }`. `role` is a catalog role id (1-32 characters), never an assignment; call `vibe_list` and reuse an existing role with `vibe_send`. Unknown/retired catalog roles fail with the available role list; a v1 Team cannot spawn until upgraded. `newGeneration: true` only replaces an idle/dead role. `lifecycle` defaults to the catalog role lifecycle / `policy.defaultLifecycle`; `maxResidents` is a hard cap. `persona` selects `.zeta/personas/<id>.json` (defaults to the role id). `prompt` is this turn's assignment. `cwd` optionally runs the worker in its own worktree/checkout; writers in distinct worktrees lease independently and can run concurrently. Omitted names become `<role>-<generation>`; explicit names are sanitized and collision-suffixed. `outputSchema` requests a structured verdict for the first turn; `schemaMode` defaults to `permissive` (`strict` fails invalid outputs). Optional `handoffTo` names a live direct verifier worker session; the settled first-turn result is delivered there directly. |
 | `vibe_send`  | `{ session, message, outputSchema?, schemaMode?, handoffTo? }`. Steers a streaming turn at its next step; if a turn exists but cannot be steered, queues an automatic next turn; if idle/parked, starts the next turn immediately. `outputSchema`/`schemaMode`/`handoffTo` apply only when starting a new turn; a mid-turn send cannot change the active turn's contract. |
 | `vibe_broadcast` | `{ message }`. Sends one message to every live direct worker (parity with `write agent://all`). In Team mode with no live direct worker accepting it, records one room-only fallback event in the Team room. |
 | `vibe_goal`  | `{ session, op: "set" \| "get" \| "clear", objective?, token_budget? }`. Assigns, inspects, or clears a persistent goal on one direct worker. The worker enters goal mode in its own session; the goal is journaled in its child transcript and restored on idle park/revive. Nested and foreign workers reject. |
 | `vibe_wait`  | `{ sessions?, timeout? }`. Waits for the first watched turn to settle (all in-flight workers when omitted), default 30 seconds. It acknowledges settled jobs so their result is not delivered twice. |
 | `vibe_kill`  | `{ session }`. Cancels an in-flight turn, clears queued messages, releases the worker, and retains any initialized transcript at `history://<id>`.                                                   |
-| `vibe_list`  | `{}`. Lists sessions in spawn order with tier, state, turn/queue counts, resolved model, and recent activity.                                                                                        |
+| `vibe_list`  | `{}`. Lists sessions in spawn order with tier, state, turn/queue counts, catalog role/lifecycle/generation, project/module/lease, last summary, violations, resolved model, and recent activity.                                                                                        |
 
 Role governance is enforced by `vibe_spawn`: a role maps to at most one live worker in the
-owner scope, and an unknown role is refused unless the caller declares it with
-`newRole: true`. Assignments belong in `prompt`; naming a role after a task (`docs-fix`,
-`registry-audit`) defeats reuse and is rejected by the prompt contract.
+owner scope, unknown or retired catalog roles list the available roles, and a role without a
+project/module scope cannot spawn. Assignments belong in `prompt`; naming a role after a task
+(`docs-fix`, `registry-audit`) defeats reuse and is rejected by the prompt contract.
+
+## Team catalog, projects, modules, and write leases
+
+The Team marker `.zeta/team.json` schema v2 declares projects (`kind: "git" | "dir" | "docs"`
+with module path globs), the role catalog (`purpose`, `lifecycle`, `scopes`, `write`) and policy
+(`defaultLifecycle`, `maxResidents`, `allowCrossProjectRead`, `requireModuleScope`). The lead
+manages it with the lead-only `team_config` tool or the equivalent commands:
+
+```text
+/team project list
+/team project put {"id":"zeta","name":"zeta","kind":"git","root":"repos/zeta","modules":[{"id":"cli","paths":["packages/coding-agent/**"]}]}
+/team role list
+/team role put {"id":"registry","purpose":"registry metadata","lifecycle":"resident","scopes":[{"projectId":"zeta","modules":["cli"]}],"write":true}
+/team upgrade
+/team status
+```
+
+`team_config` operations are `project.put`, `project.list`, `role.put`, `role.list`, and
+`team.upgrade`; every write validates the whole v2 marker and replaces `team.json` atomically
+(temp file + rename). `team.upgrade` is idempotent: it creates one `git` project per
+`repos/<repo>` and seeds roles from live/parked workers; unresolvable workers become the
+`legacy` role with no scope. Role retirement (`role.put` with `retired: true`) is a tombstone,
+never a delete, so history and transcripts stay addressable.
+
+Projects: `git` keeps the `<team>/worktrees/<project>/<role>/<home|task>` layout; `dir`/`docs`
+copy-on-write a workspace copy there without requiring Git (unless `inPlace: true`).
+
+Write leases are durable (`<team>/.zeta/team/leases/`) per project/module pair with owner,
+pid, host, heartbeat, and stale reclaim. File tools hard-deny writes outside the role's module
+globs; shell writes cannot be perfectly blocked, so the runtime snapshots the worker workspace
+each turn, reports out-of-scope changed paths, and reverts them when isolated (`inPlace`
+workspaces only report). Read access follows `policy.allowCrossProjectRead`.
+
+## Team identity layers (ADR-0092)
+
+Team prompt identity is composed from five explicit layers, in order: global user instructions
+(`<agentDir>/AGENTS.md`), repository `AGENTS.md` in the worker checkout, the Team profile
+(`.zeta/team-profile.md`, optional `appliesTo`/`roles`/`persona` frontmatter), the persona role
+pack (`.zeta/personas/<id>.json`), and the assignment/session scope. Main and workers only
+receive the layers scoped to them: a worker never gets the main persona or the Team root's
+`AGENTS.md`, and the main never gets a worker's persona. The Team root deliberately keeps no
+`AGENTS.md`. Prompt assembly records applied layer ids/content revisions in session metadata
+and in `<team>/.zeta/team/identity/history.jsonl` with content-addressed snapshots so an audit
+can replay the exact prompt an old session saw; sessions without identity metadata remain
+readable.
 
 Spawn and send return immediately. Each worker-turn result self-delivers into the director conversation through the async job manager as a compact envelope: activity counts, a preview-capped response, and output/transcript artifact references (`agent://<id>` / `history://<id>`). The per-tool trace stays on the live worker screen and in `history://<id>` instead of being replayed into context every turn. Running `fast` and `good` workers on independent workstreams concurrently is the normal shape.
 

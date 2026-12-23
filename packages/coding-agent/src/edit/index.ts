@@ -59,6 +59,7 @@ import {
 } from "../tools/file-write-fallback";
 import { outputMeta, resolveOutputMaxColumns } from "../tools/output-meta";
 import { ToolError } from "../tools/tool-errors";
+import { assertTeamWriteAllowed } from "../team/scope";
 import { DEFAULT_MAX_COLUMN } from "../tools/streaming-output";
 import { type EditMode, getPatchInputMode } from "../tools/details/edit";
 import { resolveEditMode, resolveEditToolMode } from "../utils/edit-mode";
@@ -1213,6 +1214,8 @@ export class EditTool implements AgentTool<TInput> {
 				path: request.path,
 			});
 		}
+		assertTeamWriteAllowed(this.session, request.path);
+		if (request.moveTo) assertTeamWriteAllowed(this.session, request.moveTo);
 		const journaled = this.session.recordFileChange !== undefined;
 		const before = journaled ? await readSnapshot(request.path) : undefined;
 		const journal = (file: string, after: string | null, snapshot: FileSnapshot | undefined = before) => {

@@ -2183,6 +2183,10 @@ export interface Messages {
 	cmdTeamOff: string;
 	cmdTeamHub: string;
 	cmdTeamAttach: string;
+	cmdTeamProject: string;
+	cmdTeamRole: string;
+	cmdTeamUpgrade: string;
+	cmdTeamStatus: string;
 	teamHubUsage: string;
 	cmdFork: string;
 	cmdForkPane: string;

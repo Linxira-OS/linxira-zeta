@@ -205,6 +205,9 @@ function agentView(agent: ActiveTeamAgentRow): JSXNode {
 						t: [
 							agent.kind,
 							agent.role,
+							agent.projectId,
+							agent.modules?.length ? agent.modules.join("+") : undefined,
+							agent.lease ? `lease:${agent.lease.status}` : undefined,
 							agent.generation === undefined ? undefined : `g${agent.generation}`,
 							agent.lifecycle,
 						]
@@ -217,6 +220,10 @@ function agentView(agent: ActiveTeamAgentRow): JSXNode {
 				<text spans={[{ s: "dim", t: [agent.cli, agent.model].filter(Boolean).join(" · ") }]} truncate="end" />
 			) : null}
 			{agent.assignment ? <text spans={[{ s: "muted", t: agent.assignment }]} wrap="word" /> : null}
+			{agent.lastSummary ? <text spans={[{ s: "dim", t: `last: ${agent.lastSummary}` }]} wrap="word" /> : null}
+			{agent.violations?.length ? (
+				<text spans={[{ s: "warning", t: `violations: ${agent.violations.join(", ")}` }]} wrap="word" />
+			) : null}
 			{agent.queued ? <text spans={[{ s: "warning", t: M.activeTeamHubQueuedFmt(agent.queued) }]} /> : null}
 			<text spans={[{ s: "dim", t: M.activeTeamHubObserveHint }]} wrap="word" />
 		</col>

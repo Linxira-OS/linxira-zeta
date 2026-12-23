@@ -33,6 +33,7 @@ import { capParseErrors, formatCodeFrameLine, formatParseErrors } from "../utils
 import { formatCount } from "@linxiraos/pi-utils";
 import { PREVIEW_PENDING_NOTICE, queueResolveHandler } from "./resolve";
 import { ToolError } from "./tool-errors";
+import { assertTeamWriteGlobAllowed } from "../team/scope";
 import { toolResult } from "./tool-result";
 
 const astEditOpSchema = type({
@@ -280,6 +281,10 @@ export class AstEditTool implements AgentTool<typeof astEditSchema, AstEditToolD
 			}
 			const normalizedRewrites = Object.fromEntries(ops);
 			const maxFiles = $envpos("PI_MAX_AST_FILES", 1000);
+
+			for (const rawPath of params.paths) {
+				if (!parseReadUrlTarget(rawPath)) assertTeamWriteGlobAllowed(this.session, rawPath);
+			}
 
 			const resolveContext = sessionResolveContext(this.session, { signal });
 			// Internal URLs resolve inside the native rewrite, bounded by the tier this call was approved at.
