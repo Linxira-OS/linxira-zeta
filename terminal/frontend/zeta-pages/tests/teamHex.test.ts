@@ -178,6 +178,19 @@ describe("Team hex layout", () => {
 		expect(() => deriveTeamMessageArcs({ nodes: "nope" } as never)).not.toThrow();
 	});
 
+	test("normalizes unknown or missing liveness facts to offline", () => {
+		const weird = { ...agent("weird"), status: "mystery" } as unknown as TeamGraphNode;
+		const missing = { ...agent("missing") } as Record<string, unknown>;
+		delete missing.status;
+		const graph = {
+			...graphFixture(),
+			nodes: [weird, missing as unknown as TeamGraphNode],
+		} as TeamGraphReadModel;
+		const layout = buildTeamHexLayout(graph);
+		expect(layout.nodeById.get("weird")?.node).toMatchObject({ status: "offline" });
+		expect(layout.nodeById.get("missing")?.node).toMatchObject({ status: "offline" });
+	});
+
 	test("never copies room event bodies into layout nodes", () => {
 		const layout = buildTeamHexLayout(explicitGraph);
 		expect(JSON.stringify(layout.nodes)).not.toContain("TOP SECRET BODY");
@@ -355,5 +368,29 @@ describe("Team hex message arcs", () => {
 		expect(firstArc?.arcId).not.toBe(secondArc?.arcId);
 		expect(firstArc?.targetIdentity).toContain("#g1");
 		expect(secondArc?.targetIdentity).toContain("#g2");
+	});
+
+	test("bounds the global event window across rooms", () => {
+		const events = Array.from({ length: 5 }, (_, index) => ({
+			seq: index + 1,
+			sentAt: base.createdAt,
+			senderId: "owner",
+			senderName: "Owner",
+			body: "body",
+			targets: ["worker-a"],
+		}));
+		const graph: TeamGraphReadModel = {
+			...graphFixture(),
+			nodes: [
+				agent("owner", { kind: "agent", role: "owner", displayName: "Owner" }),
+				agent("worker-a", { parentNodeId: "owner", displayName: "Worker A" }),
+				room("room-a", events),
+				room("room-b", events),
+			],
+		};
+		const arcs = deriveTeamMessageArcs(graph, { maxEvents: 2, maxEventsPerRoom: 5 });
+		expect(arcs).toHaveLength(1);
+		expect(arcs[0]?.roomNodeId).toBe("room-a");
+		expect(arcs[0]?.count).toBe(2);
 	});
 });
