@@ -1,11 +1,12 @@
 /**
  * Standalone Team/Rooms/IM entry.
  *
- * Routes: `/` and `/home` open Team Home (the chat-app view); `/team` opens the
- * active Team graph; `/rooms` opens local rooms; `/im` opens the IM chat page;
- * `/models` opens the read-only model-control page; `/board` opens the user
- * project board; `/plugins` opens the plugin management page; `/settings` opens
- * the shared web Settings panel. The same route is recognized under the
+ * Routes: `/` and `/home` open Team Home (the chat-app view); `/resume` opens
+ * the read-only session history page; `/team` opens the active Team graph;
+ * `/rooms` opens local rooms; `/im` opens the IM chat page; `/models` opens the
+ * read-only model-control page; `/board` opens the user project board;
+ * `/plugins` opens the plugin management page; `/settings` opens the shared web
+ * Settings panel. The same route is recognized under the
  * `/zeta-pages` mount and the ADR-0101 `/pages` alias. The header also links to
  * the same-origin Stats dashboard at `/stats/`.
  * A `#zeta-pair=` fragment is consumed by `main.tsx` before this mounts.
@@ -24,6 +25,7 @@ import {
 	pageRouteFromPath,
 	type PageRoute,
 } from "./pageRoutes";
+import { ResumePage } from "./ResumePage";
 import { RoomsPage } from "./RoomsPage";
 import { SettingsPage } from "./SettingsPage";
 import { SessionTabStrip } from "./TabStrip";
@@ -235,6 +237,7 @@ export function App({ client, pairCode }: { client: PagesWebClient; pairCode: st
 			);
 		}
 		if (route === "home") return <TeamHomePage client={client} />;
+		if (route === "resume") return <ResumePage key="resume" client={client} />;
 		if (route === "models") return <ModelsPage client={client} />;
 		if (route === "plugins") return <PluginsPage client={client} />;
 		if (route === "board") return <BoardPage client={client} />;

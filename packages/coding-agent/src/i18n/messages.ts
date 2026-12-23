@@ -2217,6 +2217,7 @@ export interface Messages {
 	teamHubUsage: string;
 	cmdPages: string;
 	cmdPagesHome: string;
+	cmdPagesResume: string;
 	cmdPagesTeam: string;
 	cmdPagesRooms: string;
 	cmdPagesIm: string;

@@ -1,5 +1,5 @@
 /**
- * `zetacode pages open <home|team|rooms|im|models|board|plugins|settings>` — open a scoped page
+ * `zetacode pages open <home|resume|team|rooms|im|models|board|plugins|settings>` — open a scoped page
  * hosted by the registered local `zetacode serve`.
  */
 import { Args, CliUsageError, Command, Flags } from "@linxiraos/pi-utils/cli";
@@ -25,7 +25,7 @@ export default class Pages extends Command {
 		const { args, flags } = await this.parse(Pages);
 		if (args.action !== "open")
 			throw new CliUsageError(
-				`Usage: ${CLI_BIN_NAME} pages open <home|team|rooms|im|models|board|plugins|settings>`,
+				`Usage: ${CLI_BIN_NAME} pages open <home|resume|team|rooms|im|models|board|plugins|settings>`,
 			);
 		const name = args.name;
 		if (!name || !isPageName(name)) {

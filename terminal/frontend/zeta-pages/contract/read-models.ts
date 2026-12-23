@@ -5,7 +5,7 @@
  * so this standalone entry has no dependency on web-app or packages/* source.
  * Shapes are type-only and must stay byte-compatible with the Host.
  */
-import type { AgentId, SessionId, WorkspaceId } from "./ids";
+import type { AgentId, EnvironmentId, HistoryEntryId, OpaqueCursor, SessionId, ThreadId, WorkspaceId } from "./ids";
 
 /** Active graph emits registry mains, actual Vibe workers and room rows. */
 export type TeamNodeKind = "db-room" | "agent" | "subagent";
@@ -497,4 +497,154 @@ export interface SettingsPanelReadModel {
 	readonly groups: Readonly<Record<string, ReadonlyArray<string>>>;
 	readonly settings: ReadonlyArray<SettingsPanelEntry>;
 	readonly updatedAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// Session history (`history.list`) — the Resume page's only read model.
+// ---------------------------------------------------------------------------
+
+/** Active or archived, exactly as the Host's `/api/sessions[/archived]` split. */
+export type SessionHistoryStatus = "active" | "archived";
+
+/** Deterministic latest-task projection (`session/session-task-summary.ts`). */
+export type SessionTaskSummaryStatus = "completed" | "incomplete" | "unknown";
+export type SessionTaskSummarySource = "completed_turn" | "open_turn" | "none";
+
+export interface SessionTaskSummary {
+	readonly status: SessionTaskSummaryStatus;
+	/** Latest task's user intent, short single-line plain text. */
+	readonly intent?: string;
+	/** Last assistant result of that completed turn. Absent while open. */
+	readonly result?: string;
+	readonly at?: string;
+	readonly source: SessionTaskSummarySource;
+}
+
+/** Which client created a session or initiated its latest run. */
+export type SessionClient = "cli" | "web" | "desktop" | "automation";
+
+/** IM/bot/relay provenance; absent on personal sessions. */
+export interface ImSessionOriginSummary {
+	readonly kind: "im";
+	readonly channel?: string;
+	readonly chatId?: string;
+	readonly botSessionId?: string;
+	readonly workspaceAlias?: string;
+	readonly agentId?: string;
+	readonly bindingId?: string;
+}
+
+export type SessionOriginSummary = ImSessionOriginSummary;
+
+/**
+ * One session-history row: opaque ids plus a safe, path-free summary. This
+ * mirrors the Host's `SessionHistoryEntry` exactly; the page renders its own
+ * view of it and never derives a second store.
+ */
+export interface SessionHistoryEntry {
+	readonly historyId: HistoryEntryId;
+	readonly threadId: ThreadId;
+	readonly environmentId: EnvironmentId;
+	readonly sessionId?: SessionId;
+	/** Canonical cwd identity; optional for older Hosts. Never a path. */
+	readonly workspaceId?: WorkspaceId;
+	/** Full directory basename; never an absolute cwd or session path. */
+	readonly workspaceName?: string;
+	/** Safe persisted title; absent while the session is untitled. */
+	readonly title?: string;
+	/** Safe summary snippet; never a path. */
+	readonly summary?: string;
+	readonly startedAt: string;
+	readonly lastActiveAt: string;
+	readonly messageCount: number;
+	readonly status: SessionHistoryStatus;
+	readonly pinned?: boolean;
+	readonly origin?: SessionOriginSummary;
+	readonly client?: SessionClient;
+	readonly runClient?: SessionClient;
+	readonly taskSummary?: SessionTaskSummary;
+}
+
+export interface SessionHistoryReadModel {
+	readonly entries: ReadonlyArray<SessionHistoryEntry>;
+	readonly total: number;
+}
+
+// ---------------------------------------------------------------------------
+// Conversation transcript (`conversation.open`) — read-only row detail.
+// ---------------------------------------------------------------------------
+
+export type ConversationRole = "user" | "assistant" | "system";
+
+export type ConversationContentBlock =
+	| { type: "text"; text: string; truncated?: boolean }
+	| { type: "thinking"; text: string; truncated?: boolean }
+	| {
+			type: "toolCall";
+			toolCallId: string;
+			toolName: string;
+			arguments?: unknown;
+			truncated?: boolean;
+	  }
+	| {
+			type: "toolResult";
+			toolCallId: string;
+			toolName?: string;
+			output?: string;
+			data?: unknown;
+			isError: boolean;
+			truncated?: boolean;
+	  };
+
+export type ConversationMessageItem = {
+	readonly kind: "message";
+	readonly itemId: string;
+	readonly parentId: string | null;
+	readonly createdAt: string;
+	readonly role: ConversationRole;
+	readonly content: ReadonlyArray<ConversationContentBlock>;
+};
+
+export type ConversationCompactionItem = {
+	readonly kind: "compaction";
+	readonly itemId: string;
+	readonly parentId: string | null;
+	readonly createdAt: string;
+	readonly summary: string;
+	readonly shortSummary?: string;
+	readonly warning?: string;
+};
+
+export type ConversationResetBoundaryItem = {
+	readonly kind: "resetBoundary";
+	readonly itemId: string;
+	readonly parentId: string | null;
+	readonly createdAt: string;
+};
+
+export type ConversationItem = ConversationMessageItem | ConversationCompactionItem | ConversationResetBoundaryItem;
+
+/** Page of the current active branch, oldest-to-newest. */
+export interface ConversationTranscriptPage {
+	readonly runtimeEpoch: number;
+	readonly sessionId: SessionId;
+	readonly branchLeafId: string | null;
+	readonly items: ReadonlyArray<ConversationItem>;
+	readonly olderCursor?: OpaqueCursor;
+	readonly headCursor: OpaqueCursor;
+	readonly hasMoreBefore: boolean;
+}
+
+/** A conversation surface the page asks to read. */
+export type ConversationTarget = { readonly kind: "session"; readonly sessionId: SessionId };
+
+export type ConversationResolvedTarget = {
+	readonly kind: "session";
+	readonly sessionId: SessionId;
+	readonly conversationSessionId: SessionId;
+};
+
+export interface ConversationOpenResult {
+	readonly target: ConversationResolvedTarget;
+	readonly page: ConversationTranscriptPage;
 }

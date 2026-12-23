@@ -6,10 +6,23 @@
  * bilingual label once. `App` renders navigation from this table and the route
  * helpers below keep the mounted prefixes working.
  */
-export type PageRoute = "home" | "team" | "rooms" | "im" | "models" | "board" | "plugins" | "settings";
+export type PageRoute =
+	| "home"
+	| "resume"
+	| "team"
+	| "rooms"
+	| "im"
+	| "models"
+	| "board"
+	| "plugins"
+	| "settings";
 
-/** Owning Zeta domain for a page; drives navigation grouping and guidance. */
-export type PageOwner = "team" | "rooms" | "im" | "board" | "models" | "plugins" | "settings";
+/**
+ * Owning Zeta domain for a page; drives navigation grouping and guidance.
+ * Session history is a workspace surface (the same store the TUI `/resume`
+ * picker reads), not a Team feature, so it gets its own owner.
+ */
+export type PageOwner = "team" | "sessions" | "rooms" | "im" | "board" | "models" | "plugins" | "settings";
 
 export interface PageLabel {
 	/** Existing terminal dictionary key when one already owns the copy. */
@@ -36,6 +49,15 @@ export const PAGE_DEFINITIONS: readonly PageDefinition[] = [
 		owner: "team",
 		path: "/home",
 		label: { key: "teamPages.nav.home", zh: "团队主页", en: "Team Home" },
+		host: "serve",
+		requiresHost: true,
+		group: "team",
+	},
+	{
+		route: "resume",
+		owner: "sessions",
+		path: "/resume",
+		label: { key: "resumePage.nav", zh: "会话续接", en: "Resume" },
 		host: "serve",
 		requiresHost: true,
 		group: "team",

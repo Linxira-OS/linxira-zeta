@@ -42,6 +42,8 @@ export interface ServeIdentity {
 	/** ADR-0101 external page entries on this server. */
 	pages?: {
 		home?: string;
+		/** Session history page; absent on a serve older than this field. */
+		resume?: string;
 		team: string;
 		rooms: string;
 		im: string;
@@ -87,6 +89,7 @@ export function serveIdentity(): ServeIdentity {
 			? {
 					pages: {
 						home: page("home"),
+						resume: page("resume"),
 						team: page("team"),
 						rooms: page("rooms"),
 						im: page("im"),

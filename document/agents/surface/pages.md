@@ -7,7 +7,7 @@ TSP 是主路径；Team / Rooms / IM 保留精简 HTML 页面壳作为复杂交�
 
 ```text
 terminal/frontend/zeta-pages
-  route "team" / "rooms" / "im" / "models" / "board"
+  route "resume" / "team" / "rooms" / "im" / "models" / "board"
         |
         +-- PagesWebClient / BrowserWebClientTransport (/api/v1/*)
         +-- useI18n / Icon / AppSelect / CSS tokens
@@ -40,6 +40,7 @@ host:
 ```text
 terminal/frontend/zeta-pages/
   App.tsx / pageRoutes.ts     # route selection and shared chrome
+  ResumePage.tsx / resumeGateway.ts  # session history + read-only transcript
   TeamPage.tsx / TeamImChatPane.tsx
   RoomsPage.tsx / ImPage.tsx / ModelsPage.tsx / BoardPage.tsx
   client.ts / browser-transport.ts  # /api/v1 query/command/events

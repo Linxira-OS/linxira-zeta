@@ -2186,8 +2186,9 @@ export const zh = {
 	cmdTeamTeacher: "安装内置的只读 teacher 角色与人设模板",
 	teamHubUsage:
 		"用法：/team [on|off|attach <键> [--takeover]|hub|spawn <role> [参数]|teacher [--model ...] [--thinking ...]|project list|put <json>|role list|put <json>|upgrade|status] —— Team 模式、实时房间/worker、一级 worker 创建、teacher 模板、项目/模块/角色目录与状态。",
-	cmdPages: "在浏览器中打开本机 zetacode serve 托管的 Team/Rooms/IM/Models/Board/Plugins/Settings HTML 页面",
+	cmdPages: "在浏览器中打开本机 zetacode serve 托管的 Resume/Team/Rooms/IM/Models/Board/Plugins/Settings HTML 页面",
 	cmdPagesHome: "打开 Team Home HTML 页面",
+	cmdPagesResume: "打开会话续接 HTML 页面（只读历史）",
 	cmdPagesTeam: "打开 Team HTML 页面（Lanes 与 Hex 视图）",
 	cmdPagesRooms: "打开 Rooms HTML 页面",
 	cmdPagesIm: "打开 IM 运行时 HTML 页面",

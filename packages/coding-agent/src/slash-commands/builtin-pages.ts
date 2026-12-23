@@ -1,5 +1,5 @@
 /**
- * `/pages [home|team|rooms|im|models|board|plugins|settings]` — open a scoped HTML page hosted
+ * `/pages [home|resume|team|rooms|im|models|board|plugins|settings]` — open a scoped HTML page hosted
  * by the registered local `zetacode serve` in the system browser.
  *
  * `/team home` and `/team hub` remain TUI views; this command is the browser
@@ -30,6 +30,7 @@ export const BUILTIN_PAGES_SLASH_COMMAND: SlashCommandSpec = {
 	subcommandOptional: true,
 	subcommands: [
 		{ name: "home", description: () => M.cmdPagesHome },
+		{ name: "resume", description: () => M.cmdPagesResume },
 		{ name: "team", description: () => M.cmdPagesTeam },
 		{ name: "rooms", description: () => M.cmdPagesRooms },
 		{ name: "im", description: () => M.cmdPagesIm },

@@ -171,7 +171,7 @@ describe("/pages interactive TUI command", () => {
 		expect(discoverSpy).not.toHaveBeenCalled();
 		expect(openSpy).not.toHaveBeenCalled();
 		expect(harness.showWarning).toHaveBeenCalledWith(expect.stringContaining("Usage: /pages"));
-		expect(harness.showWarning.mock.calls[0]?.[0]).toContain("home|team|rooms|im|models|board");
+		expect(harness.showWarning.mock.calls[0]?.[0]).toContain("home|resume|team|rooms|im|models|board");
 	});
 });
 
