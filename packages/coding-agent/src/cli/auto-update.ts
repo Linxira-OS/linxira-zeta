@@ -31,7 +31,15 @@
  */
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { APP_NAME, compareVersions, isFileLockHeld, logger, tryAcquireFileLock, VERSION } from "@linxiraos/pi-utils";
+import {
+	APP_NAME,
+	CLI_BIN_NAME,
+	compareVersions,
+	isFileLockHeld,
+	logger,
+	tryAcquireFileLock,
+	VERSION,
+} from "@linxiraos/pi-utils";
 import type { FileLockHandle } from "@linxiraos/pi-utils/file-lock";
 import type { Subprocess } from "bun";
 import type { VersionUpdate } from "../modes/view-model/prompt/welcome";
@@ -298,7 +306,7 @@ async function settleInstall(
 			return {
 				phase: "current",
 				previousVersion: VERSION,
-				detail: `${APP_NAME} is up to date.`,
+				detail: `${CLI_BIN_NAME} is up to date.`,
 				restore,
 			};
 		case "unsupported":
@@ -308,7 +316,7 @@ async function settleInstall(
 				phase: "verifying",
 				version: outcome.version,
 				method: writer.method,
-				detail: `Checking the installed ${APP_NAME} launcher…`,
+				detail: `Checking the installed ${CLI_BIN_NAME} launcher…`,
 			});
 			const { actual, path: launcher } = await options.verify(outcome.version);
 			if (actual !== undefined && compareVersions(actual, VERSION) > 0) {
@@ -320,7 +328,7 @@ async function settleInstall(
 					version: actual,
 					previousVersion: VERSION,
 					method: writer.method,
-					detail: `${APP_NAME} ${actual} is installed; restart to apply it.`,
+					detail: `${CLI_BIN_NAME} ${actual} is installed; restart to apply it.`,
 					restore,
 				};
 			}
@@ -381,7 +389,7 @@ export async function executeAutoUpdateJob(options: AutoUpdateJobOptions): Promi
 				phase: "restoring",
 				version: point.version,
 				restore: await readRestoreSummary(),
-				detail: `Restoring ${APP_NAME} ${point.version}…`,
+				detail: `Restoring ${CLI_BIN_NAME} ${point.version}…`,
 			});
 			let outcome: Awaited<ReturnType<typeof runRestoreCommand>>;
 			try {
@@ -403,7 +411,7 @@ export async function executeAutoUpdateJob(options: AutoUpdateJobOptions): Promi
 			await writer.progress({
 				phase: "verifying",
 				version: outcome.version,
-				detail: `Checking the restored ${APP_NAME} launcher…`,
+				detail: `Checking the restored ${CLI_BIN_NAME} launcher…`,
 			});
 			const verification = await verify(outcome.version);
 			if (verification.actual !== outcome.version) {
@@ -419,7 +427,7 @@ export async function executeAutoUpdateJob(options: AutoUpdateJobOptions): Promi
 				version: outcome.version,
 				...(outcome.previousVersion !== undefined ? { previousVersion: outcome.previousVersion } : {}),
 				method: point.method,
-				detail: `Restored ${APP_NAME} ${outcome.version}; restart to apply it.`,
+				detail: `Restored ${CLI_BIN_NAME} ${outcome.version}; restart to apply it.`,
 				restore: await readRestoreSummary(),
 			};
 		}

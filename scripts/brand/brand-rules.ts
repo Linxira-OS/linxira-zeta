@@ -71,7 +71,7 @@ export const OH_MY_PI_ALLOW_FILES = [
 	"packages/coding-agent/src/tools/acp-bridge.ts", // example session-path doc comment
 	"crates/pi-shell/src/minimizer/filters/git.rs", // git output fixtures (arbitrary remotes)
 	"packages/coding-agent/src/cli/gallery-fixtures/", // TUI gallery sample data
-	"packages/coding-agent/src/cli/update-cli.ts", // pre-existing main debt: self-update REPO/MISE fallbacks
+	"packages/coding-agent/src/cli/update-cli.ts", // self-update Homebrew tap/formula constants (can1357/tap/zeta)
 	"package.json", // pre-existing main debt: PI_IMAGE docker tag default + robomp scripts
 	"CONTRIBUTING.md", // pre-existing main debt: upstream-facing contributing doc
 	"packages/coding-agent/CHANGELOG.md", // changelog entries describe the residue itself

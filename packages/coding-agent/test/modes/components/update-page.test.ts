@@ -271,7 +271,7 @@ describe("update page model", () => {
 					available: false,
 					version: "1.5.38",
 					method: "mise",
-					command: "mise install --force github:can1357/oh-my-pi@1.5.38",
+					command: "mise install --force github:can1357/zeta@1.5.38",
 				},
 			}),
 		});

@@ -66,7 +66,7 @@ export { isSourceCheckout };
 
 const PACKAGE = "@linxiraos/zeta";
 const HOMEBREW_FORMULA = "can1357/tap/zeta";
-const MISE_TOOL = "github:can1357/oh-my-pi";
+const MISE_TOOL = "github:can1357/zeta";
 const NIX_STORE_DIR = "/nix/store";
 const RELEASE_METADATA_TIMEOUT_MS = 30_000;
 

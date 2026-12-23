@@ -244,7 +244,7 @@ describe("unsupported restore points", () => {
 		await recordCommandRestorePoint({
 			method: "mise",
 			version: "1.5.38",
-			command: "mise install --force github:can1357/oh-my-pi@1.5.38",
+			command: "mise install --force github:can1357/zeta@1.5.38",
 			dir: restoreDir,
 		});
 		const outcome = await runRestoreCommand({

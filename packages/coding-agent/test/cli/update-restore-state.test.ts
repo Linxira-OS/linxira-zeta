@@ -66,7 +66,7 @@ describe("restore point manifest validation", () => {
 				method: "mise",
 				version: "1.5.38",
 				capturedAt: 1,
-				command: "mise install --force github:can1357/oh-my-pi@1.5.38",
+				command: "mise install --force github:can1357/zeta@1.5.38",
 			}),
 		).toMatchObject({ kind: "command" });
 		expect(
@@ -220,7 +220,7 @@ describe("restore point storage", () => {
 		await recordCommandRestorePoint({
 			method: "mise",
 			version: "1.5.38",
-			command: "mise install --force github:can1357/oh-my-pi@1.5.38",
+			command: "mise install --force github:can1357/zeta@1.5.38",
 			dir,
 		});
 		expect(await readRestorePointSummary(dir)).toMatchObject({ available: false, version: "1.5.38", method: "mise" });
