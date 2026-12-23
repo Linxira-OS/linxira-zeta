@@ -331,6 +331,66 @@ describe("backend scope acceptance", () => {
 		expect(banks.recallBankIds).not.toEqual(dmBanks.recallBankIds);
 	});
 
+	test("a group turn never reads a DM: neither its scope nor its stored data", async () => {
+		const settings = Settings.isolated({ "memory.backend": "local", "memory.extractionMode": "manual" });
+		const dm = memoryScopeBindingFromImScopes(makeScopes({ kind: "dm" }));
+		const group = memoryScopeBindingFromImScopes(makeScopes({ kind: "group" }));
+		const dmKey = memoryScopeStorageKey(dm, dm.write)!;
+		expect(dmKey.startsWith("im-dm:")).toBe(true);
+
+		// The DM's own turn writes its private conversation scope.
+		const dmSession = {
+			sessionManager: {
+				getSessionFile: () => null,
+				getMemoryNamespace: () => undefined,
+				getMemoryScopes: () => makeScopes({ kind: "dm" }),
+			},
+		} as never;
+		const saved = await localBackend.save!(
+			{ agentDir, cwd, session: dmSession, memoryScopes: dm, writeTarget: dm.write },
+			{ content: "DM-ONLY-PRIVATE-FACT" },
+		);
+		expect(saved.stored).toBe(1);
+		expect(await Bun.file(path.join(getMemoryRoot(agentDir, cwd, dmKey), "learned.md")).text()).toContain(
+			"DM-ONLY-PRIVATE-FACT",
+		);
+
+		// A group turn in the same instance/profile shares the persona scope but
+		// must not see that DM scope at all: not in its read set, not in its prompt.
+		const groupSession = {
+			sessionManager: {
+				getSessionFile: () => null,
+				getMemoryNamespace: () => undefined,
+				getMemoryScopes: () => makeScopes({ kind: "group" }),
+			},
+		} as never;
+		const groupKeys = memoryScopeStorageKeys(group, group.read);
+		expect(groupKeys).not.toContain(dmKey);
+		expect(groupKeys.every(key => !key?.startsWith("im-dm:"))).toBe(true);
+
+		const personaRoot = getMemoryRoot(agentDir, cwd, "im-persona:feishu-main:companion");
+		await fs.mkdir(personaRoot, { recursive: true });
+		await Bun.write(path.join(personaRoot, "learned.md"), "- SHARED-PERSONA-FACT\n");
+		const groupInstructions = await buildMemoryToolDeveloperInstructions(agentDir, cwd, settings, groupSession);
+		expect(groupInstructions).toContain("SHARED-PERSONA-FACT");
+		expect(groupInstructions).not.toContain("DM-ONLY-PRIVATE-FACT");
+
+		// The DM turn reads persona then its own private scope, never a group's.
+		const dmInstructions = await buildMemoryToolDeveloperInstructions(agentDir, cwd, settings, dmSession);
+		expect(dmInstructions).toContain("DM-ONLY-PRIVATE-FACT");
+		expect(dmInstructions!.indexOf("SHARED-PERSONA-FACT")).toBeLessThan(
+			dmInstructions!.indexOf("DM-ONLY-PRIVATE-FACT"),
+		);
+	});
+
+	test("a conversation id cannot forge a thread qualifier into another scope key", () => {
+		const crafted = makeScopes({ conversationId: "conv-1:thread:t-2", kind: "group" });
+		const realThread = makeScopes({ conversationId: "conv-1", kind: "group", threadId: "t-2" });
+		expect(crafted.conversation.key).not.toBe(realThread.conversation.key);
+		expect(crafted.conversation.key).toBe("im-conversation:feishu-main:companion:conv-1~3Athread~3At-2");
+		expect(realThread.conversation.key).toBe("im-conversation:feishu-main:companion:conv-1:thread:t-2");
+	});
+
 	test("taste reads persona then conversation and writes conversation", () => {
 		const binding = memoryScopeBindingFromImScopes(makeScopes());
 		const settings = Settings.isolated({ "memory.backend": "local", "taste.scoping": "per-project" });
