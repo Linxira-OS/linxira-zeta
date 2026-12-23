@@ -29,7 +29,7 @@ for the full spawn/configure/teacher flow.
 | --- | --- | ---: | --- |
 | `action` | `"list" \| "get" \| "create" \| "update" \| "enable" \| "disable" \| "delete" \| "audit"` | Yes | Persona or audit operation. |
 | `id` | `string` | Mutations / get | Persona id slug (`[a-z][a-z0-9-]{0,31}`); `create` also uses it as the default role. |
-| `role` | `string` | No | Role-catalog slug the persona links to (defaults to `id`; validated for the future ADR-0128 catalog). |
+| `role` | `string` | No | Role-catalog slug the persona links to (defaults to `id`). `create`/`update` register that role in the Team catalog (see below). |
 | `name` | `string` | No | Display name (one line). |
 | `description` | `string` | No | One-line responsibility summary. |
 | `instructions` | `string` | `create` | Initial identity-pack text, stored as versioned data (not anonymous prompt injection). |
@@ -45,6 +45,26 @@ for the full spawn/configure/teacher flow.
 
 - `content[0].text`: human-readable summary.
 - `details`: `{ action, persona?, personas?, audit? }`; each persona summary includes `id`, `role`, `name`, `enabled`, `revision`, `identityRevision`, `identityHash`, and active `pack` metadata (`name`, `hash`, `revision`, `loadedAt`).
+
+## Catalog role registration
+
+Creating a persona registers its role in the Team catalog (`.zeta/team.json`
+schema v2) so `vibe_spawn` and `/team spawn <role>` can address it — an
+unregistered role id fails `assertTeamCatalogRoleSpawnable` with the available
+role list, which would make the persona unspawnable.
+
+- A newly registered role is `lifecycle: "ephemeral"` and `write: false`, with
+  the same read scopes the catalog's `requireModuleScope` policy allows. A
+  persona carries capability through its scoped plugin pack; creating one never
+  grants repository write scope.
+- A role the catalog already defines keeps its own `lifecycle`, `write` and
+  `scopes`; `create`/`update` only refresh its `purpose` text. Deleting the
+  persona does not revoke a Team-defined role.
+- Deleting a persona retires the write-less ephemeral role it registered, as a
+  tombstone with a reason, so historical workers stay addressable and the id
+  cannot be spawned by name again.
+- On a schema v1 Team there is no role catalog: the persona is still stored and
+  audited, but nothing spawns it until `/team upgrade`.
 
 ## Data layout and audit
 

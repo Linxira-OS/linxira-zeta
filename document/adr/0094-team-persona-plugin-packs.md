@@ -45,17 +45,35 @@ audit path. It needs a persona-scoped dev root, pack hash/revision, load/reload
 isolation and clear UI for what capabilities a persona gained. Until accepted
 and implemented, the current interactive-main-only rule remains in force.
 
-## Implementation status (2026-12-19)
+## Implementation status (2026-12-24)
 
 - Persona store, versioned identity packs, durable audit journal, and
   content-addressed snapshots (`<teamRoot>/.zeta/personas/`): `packages/coding-agent/src/team/personas.ts`.
 - Lead-only `persona_manage` built-in tool and Team mode tool wiring:
   `packages/coding-agent/src/tools/persona-manage.ts`, `tools/registry.ts`, `tools/builtin-names.ts`.
+- Role registration in the Team database: `create`/`update` register the
+  persona's role in the v2 role catalog (`team/templates.ts`,
+  `registerPersonaRole`), so `vibe_spawn`/`/team spawn` can address it. A new
+  role is `ephemeral` + `write: false` (capability comes from the pack, never
+  from write scope); a catalog-defined role keeps its own lifecycle/write/scopes;
+  `delete` retires only the write-less ephemeral role the persona registered.
+  A v1 Team has no catalog, so registration is a no-op there until `/team upgrade`.
 - First-level persona binding (Team main → depth-1 Vibe/Team worker, frozen
   identity prompt, startup pack load) and nested-worker refusal:
   `sdk.ts`, `task/executor.ts`, `vibe/runtime.ts`, `session/agent-session.ts`;
   the persona-scoped dev root/policy/audit extends `extensibility/plugins/dev/` and `tools/plugin-manager.ts`.
 - Focused coverage: `packages/coding-agent/test/team-persona-packs.test.ts`.
+
+### Acceptance
+
+| Decision item | Evidence |
+| --- | --- |
+| Team main creates a persona + identity pack; role registered in the Team database; versioned data, not anonymous prompt | "creates, edits, disables…" and "registers a spawnable… role" tests in `team-persona-packs.test.ts` |
+| Pack stored under the persona data root, loaded only into that first-level persona session, content-addressed | "loads a content-addressed pack into that persona session only…"; `personaDevRoot`/`personaPacksRoot` |
+| Dev lifecycle extended only for first-level personas; nested workers refused; promotion/export stays a user CLI action | "plugin_manager in a first-level persona session manages only its scoped pack…" (nested + unbound worker refused; `install`/`set_enabled` refused) |
+| Pack cannot write repo source, grant credentials, self-promote, open external sends, or affect another persona/Team | "persona pack policy blocks repository writes, credentials, self-promotion, external sends, and cross-persona mutations" |
+| A failed pack load leaves the previous tool set | "invalid or escaping packs are rejected without removing the previous live tool set" |
+| New role cannot silently acquire IM/external rights | Host grants stay separate (ADR-0093): the registered role is `write: false` and carries no IM/external capability; personas get no `im_control` grant from creation |
 
 ## Alternatives
 
