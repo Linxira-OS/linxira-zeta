@@ -88,7 +88,7 @@ import { findCatalogRole, readTeamCatalogSync, type TeamRole, type TeamUpgradeWo
 import { appendTeamAudit } from "../team/audit";
 import {
 	acquireRoleModuleLeases,
-	assertTeamCatalogRoleSpawnable,
+	assertTeamSpawnAdmitted,
 	buildTeamWorkerScope,
 	isTeamWorkerCwdInRoleProject,
 	releaseTeamModuleLeases,
@@ -2378,55 +2378,28 @@ export class VibeSessionRegistry {
 			throw new ToolError("Worker role must be a stable module slug (1-32 lowercase letters, digits, or hyphens).");
 		}
 		const teamResolution = resolveTeamSpawnCatalog(session.cwd);
-		if (teamResolution.kind === "legacy") {
-			throw new ToolError(
-				`Team "${teamResolution.teamId}" uses schema v1. Run team_config { op: "team.upgrade" } (or /team upgrade) before spawning new workers; existing workers remain addressable.`,
-			);
-		}
 		const catalog = teamResolution.kind === "catalog" ? teamResolution.catalog : undefined;
 		let catalogRole: TeamRole | undefined;
-		if (catalog) {
-			try {
-				catalogRole = assertTeamCatalogRoleSpawnable(catalog, role);
-			} catch (error) {
-				if (teamResolution.kind === "catalog") {
-					appendTeamAudit(teamResolution.teamRoot, {
-						action: "generation.assign",
-						outcome: "error",
-						role,
-						error: error instanceof Error ? error.message : String(error),
-					});
-				}
-				throw error;
+		try {
+			// Plain Vibe (no Team marker) keeps its programmatic duplicate-role
+			// behavior: the director tool boundary enforces one worker per role
+			// (ADR-0127), while direct registry spawns in a plain checkout do not.
+			const existing = catalog ? this.findRole(session, role) : undefined;
+			assertTeamSpawnAdmitted(teamResolution, role, {
+				...(args.newGeneration === undefined ? {} : { newGeneration: args.newGeneration }),
+				...(existing ? { existing } : {}),
+			});
+			if (catalog) catalogRole = findCatalogRole(catalog, role);
+		} catch (error) {
+			if (teamResolution.kind === "catalog") {
+				appendTeamAudit(teamResolution.teamRoot, {
+					action: "generation.assign",
+					outcome: "error",
+					role,
+					error: error instanceof Error ? error.message : String(error),
+				});
 			}
-			const existing = this.findRole(session, role);
-			if (existing) {
-				if (!args.newGeneration) {
-					appendTeamAudit(teamResolution.kind === "catalog" ? teamResolution.teamRoot : "", {
-						action: "generation.assign",
-						outcome: "error",
-						role,
-						existingId: existing.id,
-						error: "role already owned",
-					});
-					throw new ToolError(
-						`Role "${role}" already belongs to ${existing.id} (${existing.state}). ` +
-							`Use vibe_send "${existing.id}" for the next assignment; pass newGeneration:true only after that worker is idle or dead.`,
-					);
-				}
-				if (existing.state === "starting" || existing.state === "running") {
-					appendTeamAudit(teamResolution.kind === "catalog" ? teamResolution.teamRoot : "", {
-						action: "generation.assign",
-						outcome: "error",
-						role,
-						existingId: existing.id,
-						error: "live turn",
-					});
-					throw new ToolError(
-						`Role "${role}" has a live turn in ${existing.id}. Wait for it or use vibe_send; a new generation cannot overlap it.`,
-					);
-				}
-			}
+			throw error;
 		}
 		let lifecycle: VibeLifecycleClass = args.lifecycle ?? "resident";
 		let workerCwd: string;
@@ -3799,8 +3772,9 @@ export class VibeSessionRegistry {
 						heartbeatStopped = true;
 						clearInterval(heartbeatTimer);
 						signal?.removeEventListener("abort", onParentAbort);
-						if (record.teamScope && teamSnapshot) {
-							const audit = await auditAndRevertTeamTurn(record.teamScope, teamSnapshot).catch(error => {
+						const auditedScope = record.teamScope;
+						if (auditedScope && teamSnapshot) {
+							const audit = await auditAndRevertTeamTurn(auditedScope, teamSnapshot).catch(error => {
 								logger.warn("vibe: post-turn Team scope audit failed", {
 									id: record.id,
 									error: error instanceof Error ? error.message : String(error),
@@ -3811,6 +3785,21 @@ export class VibeSessionRegistry {
 								record.lastAudit = audit;
 								record.violations = audit.violations;
 								record.violationsReverted = audit.reverted;
+								// Lease violations must outlive the in-memory record so
+								// `/team status` still reports them after a restart.
+								if (audit.violations.length > 0) {
+									appendTeamAudit(auditedScope.teamRoot, {
+										action: "worker.violation",
+										outcome: "error",
+										roleId: auditedScope.roleId,
+										agentId: record.id,
+										projectId: auditedScope.projectId,
+										modules: auditedScope.modules,
+										violations: audit.violations,
+										reverted: audit.reverted,
+										unreverted: audit.unreverted,
+									});
+								}
 							}
 						}
 						if (teamLeases?.length) {

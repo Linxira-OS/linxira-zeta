@@ -5,6 +5,7 @@
  * Every catalog write validates the complete v2 marker, then replaces
  * `.zeta/team.json` atomically (temp file + rename).
  */
+import { withFileLock } from "@linxiraos/pi-utils/file-lock";
 import { isRecord } from "@linxiraos/pi-utils/type-guards";
 import {
 	isLegacyTeamMarker,
@@ -22,7 +23,7 @@ import {
 	type TeamUpgradeResult,
 	type TeamUpgradeWorker,
 } from "./catalog";
-import { appendTeamAudit } from "./audit";
+import { appendTeamAudit, readTeamAudit } from "./audit";
 import { TeamError } from "./errors";
 import { resolveTeamLocation } from "./paths";
 import { TeamLeaseManager } from "./scope";
@@ -33,6 +34,9 @@ import { parseLifecycleEvent } from "../vibe/lifecycle";
 import type { AgentSession } from "../session/agent-session";
 
 export type TeamConfigOp = "project.put" | "project.list" | "role.put" | "role.list" | "team.upgrade";
+
+/** Newest audit records `/team status` scans for durable lease violations. */
+const OUT_OF_SCOPE_AUDIT_WINDOW = 500;
 
 export interface TeamConfigSessionManager {
 	getEntries(): readonly { readonly type?: string; readonly customType?: string; readonly data?: unknown }[];
@@ -218,19 +222,24 @@ async function applyTeamConfigOperationInner(
 			};
 		}
 		case "project.put": {
-			const { catalog } = await requireCatalog(teamRoot);
 			if (payload.project === undefined) throw new TeamError("project.put requires a `project` object.");
-			const next = replaceProjectInCatalog(catalog, payload.project);
-			await writeTeamMarkerFileAtomic(file, next);
-			const project = isRecord(payload.project) ? String(payload.project.id ?? "") : "";
-			return {
-				ok: true,
-				op,
-				schemaVersion: 2,
-				changed: true,
-				text: catalogText(next, `Saved project "${project}"`),
-				data: next,
-			};
+			// Serialize the read-modify-write: two concurrent team_config calls
+			// would otherwise each write a marker derived from the same snapshot
+			// and silently drop one change.
+			return withFileLock(file, async () => {
+				const { catalog } = await requireCatalog(teamRoot);
+				const next = replaceProjectInCatalog(catalog, payload.project);
+				await writeTeamMarkerFileAtomic(file, next);
+				const project = isRecord(payload.project) ? String(payload.project.id ?? "") : "";
+				return {
+					ok: true,
+					op,
+					schemaVersion: 2,
+					changed: true,
+					text: catalogText(next, `Saved project "${project}"`),
+					data: next,
+				};
+			});
 		}
 		case "role.list": {
 			const read = await readTeamCatalog(teamRoot);
@@ -255,25 +264,29 @@ async function applyTeamConfigOperationInner(
 			};
 		}
 		case "role.put": {
-			const { catalog } = await requireCatalog(teamRoot);
 			if (payload.role === undefined) throw new TeamError("role.put requires a `role` object.");
-			const roleInput = expandTeamRoleTemplateInput(catalog, payload.role);
-			const next = replaceRoleInCatalog(catalog, roleInput);
-			await writeTeamMarkerFileAtomic(file, next);
-			const id = isRecord(roleInput) ? String(roleInput.id ?? "") : "";
-			const role = next.roles.find(entry => entry.id === id);
-			const retired = role?.retiredAt !== undefined;
-			return {
-				ok: true,
-				op,
-				schemaVersion: 2,
-				changed: true,
-				text: catalogText(
-					next,
-					retired ? `Retired role "${id}" (tombstone kept; history remains addressable)` : `Saved role "${id}"`,
-				),
-				data: next,
-			};
+			return withFileLock(file, async () => {
+				const { catalog } = await requireCatalog(teamRoot);
+				const roleInput = expandTeamRoleTemplateInput(catalog, payload.role);
+				const next = replaceRoleInCatalog(catalog, roleInput);
+				await writeTeamMarkerFileAtomic(file, next);
+				const id = isRecord(roleInput) ? String(roleInput.id ?? "") : "";
+				const role = next.roles.find(entry => entry.id === id);
+				const retired = role?.retiredAt !== undefined;
+				return {
+					ok: true,
+					op,
+					schemaVersion: 2,
+					changed: true,
+					text: catalogText(
+						next,
+						retired
+							? `Retired role "${id}" (tombstone kept; history remains addressable)`
+							: `Saved role "${id}"`,
+					),
+					data: next,
+				};
+			});
 		}
 	}
 }
@@ -535,9 +548,22 @@ export async function buildTeamStatusReport(
 	const unboundWorkers = workers
 		.filter(worker => !roleIsBound(roleById.get(worker.identity.role ?? "")))
 		.map(worker => worker.id);
-	const outOfScopeChanges = workers
-		.filter(worker => worker.violations && worker.violations.length > 0)
-		.map(worker => ({ workerId: worker.id, paths: worker.violations! }));
+	// Live records carry the newest report; the audit ledger keeps the ones a
+	// restarted runtime no longer has in memory (ADR-0128 §3: the runtime
+	// records the post-turn changed-path set).
+	const outOfScopeByWorker = new Map<string, readonly string[]>();
+	for (const record of readTeamAudit(teamRoot).slice(-OUT_OF_SCOPE_AUDIT_WINDOW)) {
+		if (record.action !== "worker.violation") continue;
+		if (typeof record.agentId !== "string" || !Array.isArray(record.violations)) continue;
+		const paths = record.violations.filter((path): path is string => typeof path === "string");
+		if (paths.length === 0) continue;
+		outOfScopeByWorker.set(record.agentId, paths);
+	}
+	for (const worker of workers) {
+		if (!worker.violations?.length) continue;
+		outOfScopeByWorker.set(worker.id, worker.violations);
+	}
+	const outOfScopeChanges = [...outOfScopeByWorker].map(([workerId, paths]) => ({ workerId, paths }));
 	const leases = await new TeamLeaseManager(teamRoot).list();
 	const heldLeases = leases.filter(lease => !lease.stale);
 	const staleLeases = leases.filter(lease => lease.stale);
@@ -545,7 +571,7 @@ export async function buildTeamStatusReport(
 		worker => worker.state !== "dead" && worker.identity.lifecycle === "resident",
 	).length;
 	const maxResidents = catalog.policy.maxResidents;
-	const atCap = residents >= maxResidents;
+	const atCap = residents >= maxResidents && maxResidents > 0;
 	const retiredRoles = catalog.roles.filter(role => role.retiredAt !== undefined).length;
 	const lines = [
 		`Team ${catalog.name} (${catalog.teamId}) — schema v2`,

@@ -3482,7 +3482,23 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			}
 		}
 		if (this.isStreaming) await this.sendTeamModeContext({ deliverAs: "steer" });
-		if (options.persistModeChange !== false) this.sessionManager.appendModeChange("team", { previousTools });
+		if (options.persistModeChange !== false) {
+			// Record the applied identity layers in the journal (ADR-0092): a
+			// resumed session and an audit can see which persona/profile versions
+			// assembled this main, and an older transcript without the field stays
+			// readable (it simply cannot claim a scoped identity).
+			let identity: NonNullable<ReturnType<typeof buildTeamMainIdentitySection>>["metadata"] | undefined;
+			try {
+				identity = buildTeamMainIdentitySection(
+					this.sessionManager.getCwd(),
+					this.sessionManager.getSessionId?.() ?? undefined,
+					{ agentDir: this.settings.getAgentDir() },
+				)?.metadata;
+			} catch (error) {
+				logger.warn("Team mode: identity metadata was not recorded", { error: String(error) });
+			}
+			this.sessionManager.appendModeChange("team", { previousTools, ...(identity ? { identity } : {}) });
+		}
 		await vibeRegistry.syncTeamMembers(ownerScope);
 	}
 
@@ -11973,7 +11989,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		});
 		let identitySection: ReturnType<typeof buildTeamMainIdentitySection> = undefined;
 		try {
-			identitySection = buildTeamMainIdentitySection(cwd, this.sessionManager.getSessionId?.() ?? undefined);
+			identitySection = buildTeamMainIdentitySection(cwd, this.sessionManager.getSessionId?.() ?? undefined, {
+				agentDir: this.settings.getAgentDir(),
+			});
 		} catch (error) {
 			logger.warn("Team mode: identity layers could not be assembled", { error: String(error) });
 		}

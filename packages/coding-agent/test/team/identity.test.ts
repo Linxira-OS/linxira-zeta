@@ -389,3 +389,55 @@ describe("ADR-0092 five-layer team identity assembly", () => {
 		}
 	});
 });
+
+describe("ADR-0092 role filtering at the persona binding boundary", () => {
+	test("a worker never binds the main persona, by id or by role slug", async () => {
+		const { createPersona, isMainOnlyPersona, resolveTeamPersonaForRole } = await import(
+			"../../src/team/personas"
+		);
+		const boundRoot = path.join(root, "binding-team");
+		await writeText(
+			path.join(boundRoot, ".zeta", "team.json"),
+			JSON.stringify({
+				schemaVersion: 2,
+				kind: "team",
+				teamId: "bound",
+				name: "Bound",
+				projects: [{ id: "repo", name: "repo", kind: "dir", root: "docs", modules: [{ id: "src", paths: ["**"] }] }],
+				roles: [
+					{
+						id: "worker-role",
+						purpose: "worker role",
+						lifecycle: "resident",
+						scopes: [{ projectId: "repo", modules: ["src"] }],
+						write: true,
+					},
+				],
+				policy: { defaultLifecycle: "ephemeral", maxResidents: 4, allowCrossProjectRead: true, requireModuleScope: true },
+			}),
+		);
+		createPersona({
+			teamRoot: boundRoot,
+			id: "main",
+			instructions: "MAIN_ONLY_FORBIDDEN",
+			actor: "Main",
+		});
+		expect(resolveTeamPersonaForRole(boundRoot, "main")).toBeUndefined();
+		// A persona bound to the "main" role slug is main-private too, even when a
+		// worker names it explicitly.
+		expect(isMainOnlyPersona({ id: "lead", role: "main" })).toBe(true);
+		expect(isMainOnlyPersona({ id: "main", role: "main" })).toBe(true);
+		expect(isMainOnlyPersona({ id: "registry", role: "registry" })).toBe(false);
+		createPersona({
+			teamRoot: boundRoot,
+			id: "worker-role",
+			instructions: "WORKER_ALLOWED",
+			actor: "Main",
+		});
+		expect(resolveTeamPersonaForRole(boundRoot, "worker-role")).toEqual({
+			teamRoot: boundRoot,
+			personaId: "worker-role",
+		});
+	});
+});
+

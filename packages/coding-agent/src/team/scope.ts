@@ -11,6 +11,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { hasFsCode, isEacces } from "@linxiraos/pi-utils";
 import { isRecord } from "@linxiraos/pi-utils/type-guards";
+import type { VibeSessionState } from "../tools/details/vibe";
 import { ToolError } from "../tools/tool-errors";
 import {
 	availableRoleIds,
@@ -212,6 +213,47 @@ export function assertTeamCatalogRoleSpawnable(catalog: TeamCatalogMarker, roleI
 		}
 	}
 	return role;
+}
+
+export interface TeamSpawnAdmissionOptions {
+	readonly newGeneration?: boolean;
+	/** Role already owning this catalog role in the current owner scope, if any. */
+	readonly existing?: { readonly id: string; readonly state: VibeSessionState };
+}
+
+/**
+ * One admission check for every spawn path: `vibe_spawn`, `/team spawn`, the
+ * Pages operation, and direct `VibeSessionRegistry.spawn` callers. The catalog
+ * is the only role source (a v1 marker blocks spawning until `team.upgrade`),
+ * and one worker owns one durable role.
+ */
+export function assertTeamSpawnAdmitted(
+	resolution: TeamSpawnCatalogResolution,
+	roleId: string,
+	options: TeamSpawnAdmissionOptions = {},
+): void {
+	if (resolution.kind === "legacy") {
+		throw new ToolError(
+			`Team "${resolution.teamId}" uses schema v1. Run team_config { op: "team.upgrade" } (or /team upgrade) before spawning new workers; existing workers remain addressable.`,
+		);
+	}
+	// An existing owner is reported before the catalog lookup: its worker stays
+	// reachable with `vibe_send` even when the role was retired or removed.
+	const existing = options.existing;
+	if (existing) {
+		if (!options.newGeneration) {
+			throw new ToolError(
+				`Role "${roleId}" already belongs to ${existing.id} (${existing.state}). ` +
+					`Use vibe_send "${existing.id}" for the next assignment; pass newGeneration:true only after that worker is idle or dead.`,
+			);
+		}
+		if (existing.state === "starting" || existing.state === "running") {
+			throw new ToolError(
+				`Role "${roleId}" has a live turn in ${existing.id}. Wait for it or use vibe_send; a new generation cannot overlap it.`,
+			);
+		}
+	}
+	if (resolution.kind === "catalog") assertTeamCatalogRoleSpawnable(resolution.catalog, roleId);
 }
 
 // ---------------------------------------------------------------------------
@@ -699,7 +741,12 @@ export class TeamLeaseManager {
 				}
 				break;
 			} catch (error) {
-				if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+				const code = (error as NodeJS.ErrnoException).code;
+				// Windows reports a delete-pending or still-open lock file as
+				// EPERM/EACCES instead of EEXIST; both mean "someone else holds it",
+				// so they take the same wait-and-retry path.
+				const contended = code === "EEXIST" || (process.platform === "win32" && (code === "EPERM" || code === "EACCES"));
+				if (!contended) throw error;
 				try {
 					const parsed = JSON.parse(await fsp.readFile(lockFile, "utf8")) as unknown;
 					if (isRecord(parsed) && typeof parsed.at === "number") {

@@ -29,8 +29,9 @@ assignment.
 - **One worker per role** in the owner scope. If a live or parked worker owns
   the role, spawn is refused with that worker's id; the caller must use
   `vibe_send`.
-- **Explicit role creation.** A role with no worker is refused unless the
-  caller passes `newRole: true`. This makes a new role a deliberate durable
+- **Explicit role creation.** A role with no worker is accepted by plain Vibe.
+  In Team mode the role must already exist in the catalog (ADR-0128 removed
+  the free-form `newRole` flag): a durable role is a deliberate catalog
   decision instead of an accidental per-task name.
 - **Explicit replacement.** `newGeneration: true` starts another generation
   only after the existing worker is idle or dead; a running/starting role
@@ -46,8 +47,8 @@ rules and tells the director to call `vibe_list` first.
 - A task is an assignment, not a worker; repeated work returns to the same
   session and keeps its context.
 - Resident worker count stops growing with the number of one-off fixes.
-- The caller must make role creation visible; the first spawn of a module role
-  needs `newRole: true`.
+- The caller must make role creation visible; in Team mode the first spawn of
+  a module role needs a `team_config role.put` catalog entry.
 - Internal/programmatic spawns that do not go through the tool keep their
   current behavior; enforcement lives at the director tool boundary.
 - Team mode inherits the rule because it uses the same worker-control tools.

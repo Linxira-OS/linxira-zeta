@@ -212,8 +212,9 @@ is a tombstone, not a delete: history and transcripts remain addressable.
 ## Acceptance
 
 - Schema parse/validate/write tests for v2, plus idempotent v1→v2 upgrade.
-- Spawn rejects an unknown role and a role without a scope; duplicate role
-  still returns the existing worker id.
+- Spawn rejects an unknown role and a role without a scope; a duplicate role is
+  refused naming the existing worker id (ADR-0127), so no second worker is
+  created.
 - A role can read across projects but `edit`/`write` outside its module paths
   fails; shell changes outside scope are reported after the turn.
 - A `dir`/`docs` project spawns without Git and produces a workspace copy.

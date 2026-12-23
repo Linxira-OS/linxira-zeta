@@ -119,10 +119,6 @@ export function findCatalogRole(catalog: Pick<TeamCatalogMarker, "roles">, roleI
 	return catalog.roles.find(role => role.id === roleId);
 }
 
-export function isRoleRetired(role: Pick<TeamRole, "retiredAt">): boolean {
-	return role.retiredAt !== undefined;
-}
-
 export function isRootWideModule(module: Pick<TeamModule, "paths">): boolean {
 	return module.paths.some(pattern => normalizeGlob(pattern) === "**");
 }
@@ -351,7 +347,7 @@ function parseRoleScope(value: unknown, label: string, file?: string): TeamRoleS
 /** Parse one role object (also used by role.put with extra retired fields). */
 export function parseTeamRole(
 	value: unknown,
-	options: { file?: string; label?: string; allowRetiredInput?: boolean } = {},
+	options: { file?: string; label?: string; allowRetiredInput?: boolean; defaultLifecycle?: TeamRoleLifecycle } = {},
 ): TeamRole & { retiredInput?: boolean; retiredReasonInput?: string } {
 	const label = options.label ?? "role";
 	const file = options.file;
@@ -367,7 +363,7 @@ export function parseTeamRole(
 	const purpose = requireString(record.purpose, `${label}.purpose`, file);
 	const model = normalizeTeamModelSelector(record.model, `${label}.model`, file);
 	const thinking = normalizeTeamThinkingLevel(record.thinking, `${label}.thinking`, file);
-	const lifecycle = record.lifecycle;
+	const lifecycle = record.lifecycle ?? options.defaultLifecycle ?? DEFAULT_TEAM_POLICY.defaultLifecycle;
 	if (typeof lifecycle !== "string" || !(TEAM_ROLE_LIFECYCLES as readonly string[]).includes(lifecycle)) {
 		throw new TeamError(
 			`Invalid ${label}.lifecycle (expected ${TEAM_ROLE_LIFECYCLES.join(" | ")}${file ? `): ${file}` : ")"}`,
@@ -514,7 +510,11 @@ export function parseTeamCatalogMarker(value: unknown, file?: string): TeamCatal
 	}
 	const policy = parsePolicy(record.policy, file);
 	const roles = record.roles.map((entry, index) => {
-		const parsed = parseTeamRole(entry, { file, label: `team marker.roles[${index}]` });
+		const parsed = parseTeamRole(entry, {
+			file,
+			label: `team marker.roles[${index}]`,
+			defaultLifecycle: policy.defaultLifecycle,
+		});
 		const { retiredInput: _retiredInput, retiredReasonInput: _retiredReasonInput, ...role } = parsed;
 		return role;
 	});
@@ -544,10 +544,6 @@ export function parseTeamMarkerValue(value: unknown, file?: string): TeamMarker 
 	throw new TeamError(
 		`Unsupported team marker schemaVersion ${String(record.schemaVersion)} (expected ${TEAM_LEGACY_SCHEMA_VERSION} or ${TEAM_SCHEMA_VERSION}${file ? `): ${file}` : ")"}`,
 	);
-}
-
-export function isTeamCatalogMarker(marker: TeamMarker | null | undefined): marker is TeamCatalogMarker {
-	return marker?.schemaVersion === TEAM_SCHEMA_VERSION;
 }
 
 /** Read and parse `.zeta/team.json`, or `null` when absent. */
@@ -780,7 +776,11 @@ export function replaceRoleInCatalog(catalog: TeamCatalogMarker, roleInput: unkn
 		validateTeamCatalog(updated);
 		return updated;
 	}
-	const parsed = parseTeamRole(roleInput, { label: "role.put.role", allowRetiredInput: true });
+	const parsed = parseTeamRole(roleInput, {
+		label: "role.put.role",
+		allowRetiredInput: true,
+		defaultLifecycle: catalog.policy.defaultLifecycle,
+	});
 	const { retiredInput, retiredReasonInput, ...base } = parsed;
 	let role: TeamRole = base;
 	if (retiredInput === true) {
