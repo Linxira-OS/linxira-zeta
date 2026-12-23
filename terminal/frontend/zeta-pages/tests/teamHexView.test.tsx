@@ -66,6 +66,40 @@ describe("Team hex view rendering semantics", () => {
     expect(markup).not.toMatch(/revive|steer|delete/i);
   });
 
+  test("projects liveness into status dots and labels, normalizing unknown status to offline", () => {
+    setLocale("en");
+    const unknownNode = {
+      ...base,
+      nodeId: "unknown",
+      parentNodeId: "owner",
+      kind: "subagent" as const,
+      agentId: "unknown" as never,
+      displayName: "Unknown",
+      role: "worker" as const,
+      status: "mystery" as never,
+      executionMode: "vibe" as const,
+      lifetime: "persistent" as const,
+    };
+    const liveGraph: TeamGraphReadModel = { ...graph, nodes: [...graph.nodes, unknownNode] };
+    const layout = buildTeamHexLayout(liveGraph);
+    const markup = renderToStaticMarkup(
+      <TeamHexView
+        graph={liveGraph}
+        layout={layout}
+        arcs={deriveTeamMessageArcs(liveGraph, layout)}
+        showArcs={false}
+        selected={undefined}
+        onSelect={() => undefined}
+      />,
+    );
+    expect(markup).toContain("Owner · AGENT · Idle");
+    expect(markup).toContain("Worker A · VIBE WORKER · Parked");
+    expect(markup).toContain("Worker B · VIBE WORKER · Running");
+    expect(markup).toContain("Unknown · VIBE WORKER · Offline");
+    expect(markup).not.toContain('data-status="mystery"');
+    expect((markup.match(/data-status="/g) ?? []).length).toBe(4);
+  });
+
   test("marks a teacher first-level worker in the graph accessibility label and keyboard list", () => {
     setLocale("en");
     const teacherGraph: TeamGraphReadModel = {
