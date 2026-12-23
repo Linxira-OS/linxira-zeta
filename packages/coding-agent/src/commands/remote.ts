@@ -13,6 +13,8 @@ import {
 	listRemoteSshHosts,
 	REMOTE_DEFAULT_PORT,
 	removeRemoteSshHost,
+	remoteHostJson,
+	remoteSshTunnelTarget,
 	resolveRemoteSshHost,
 	type RemoteSshHost,
 	type RemoteSshScope,
@@ -45,16 +47,7 @@ async function hostOrDefault(name: string | undefined, cwd: string): Promise<Rem
 }
 
 async function runTunnel(host: RemoteSshHost, localPort?: number): Promise<number> {
-	const tunnel = await openRemoteSshTunnel(
-		{
-			name: host.name,
-			host: host.host,
-			username: host.username,
-			port: host.port,
-			remotePort: host.remotePort,
-		},
-		localPort === undefined ? {} : { localPort },
-	);
+	const tunnel = await openRemoteSshTunnel(remoteSshTunnelTarget(host), localPort === undefined ? {} : { localPort });
 	const stop = (): void => {
 		void tunnel.close();
 	};
@@ -82,13 +75,7 @@ async function runAttach(
 	options: { sessionId?: string; newSession?: boolean; cwd?: string; localPort?: number },
 ): Promise<number> {
 	const tunnel = await openRemoteSshTunnel(
-		{
-			name: host.name,
-			host: host.host,
-			username: host.username,
-			port: host.port,
-			remotePort: host.remotePort,
-		},
+		remoteSshTunnelTarget(host),
 		options.localPort === undefined ? {} : { localPort: options.localPort },
 	);
 	const attachArgs = buildRemoteAttachArgs(tunnel.baseUrl, host, {
@@ -172,17 +159,7 @@ export default class Remote extends Command {
 						process.stdout.write(
 							`${JSON.stringify(
 								{
-									hosts: hosts.map(host => ({
-										id: host.id,
-										name: host.name,
-										host: host.host,
-										...(host.username ? { username: host.username } : {}),
-										...(host.port !== undefined ? { port: host.port } : {}),
-										remotePort: host.remotePort,
-										...(host.cwd ? { cwd: host.cwd } : {}),
-										...(host.description ? { description: host.description } : {}),
-										scope: host.scope,
-									})),
+									hosts: hosts.map(remoteHostJson),
 								},
 								null,
 								2,

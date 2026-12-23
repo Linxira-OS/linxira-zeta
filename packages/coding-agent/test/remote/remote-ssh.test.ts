@@ -9,6 +9,8 @@ import {
 	mergeRemoteSshHosts,
 	REMOTE_DEFAULT_PORT,
 	remoteHostId,
+	remoteHostJson,
+	remoteSshTunnelTarget,
 	removeRemoteSshHost,
 } from "../../src/remote/registry";
 import { buildSshTunnelArgs, openRemoteSshTunnel, type TunnelExit, type TunnelProcess } from "../../src/remote/tunnel";
@@ -65,9 +67,13 @@ describe("Remote SSH host registry", () => {
 			expect(added.id).toBe(remoteHostId("prod", { host: "prod.example", username: "lin", port: 2222 }));
 			expect(added.remotePort).toBe(REMOTE_DEFAULT_PORT);
 			expect(added.scope).toBe("user");
+			expect(added.keyPath).toBe("/keys/prod");
 			const listed = await listRemoteSshHosts(options);
 			expect(listed).toHaveLength(1);
 			expect(listed[0]).toEqual(added);
+			expect(remoteSshTunnelTarget(listed[0]).keyPath).toBe("/keys/prod");
+			expect(remoteHostJson(listed[0])).not.toHaveProperty("keyPath");
+			expect(JSON.stringify(remoteHostJson(listed[0]))).not.toContain("/keys/prod");
 
 			// Re-adding without --host promotes/preserves the existing fields and keeps the id.
 			const promoted = await addRemoteSshHost("prod", { remotePort: 43150, cwd: "/srv/other" }, options);
@@ -76,6 +82,7 @@ describe("Remote SSH host registry", () => {
 			expect(promoted.host).toBe("prod.example");
 			expect(promoted.username).toBe("lin");
 			expect(promoted.cwd).toBe("/srv/other");
+			expect(promoted.keyPath).toBe("/keys/prod");
 
 			await addRemoteSshHost("plain", { host: "plain.example" }, { ...options, scope: "project" });
 			expect((await listRemoteSshHosts(options)).map(host => host.name)).toEqual(["plain", "prod"]);
@@ -102,6 +109,85 @@ describe("Remote SSH host registry", () => {
 			await fs.rm(dir, { recursive: true, force: true });
 		}
 	});
+
+	it("resolves project hosts from the workspace cwd and keeps user hosts in the agent dir", async () => {
+		const workspace = await tempDir();
+		const agentDir = await tempDir();
+		try {
+			const projectPath = path.join(workspace, ".zeta", "ssh.json");
+			await fs.mkdir(path.dirname(projectPath), { recursive: true });
+			await fs.writeFile(
+				projectPath,
+				JSON.stringify({ hosts: { proj: { host: "proj.example", remotePort: 43143 } } }),
+			);
+			const userPath = path.join(agentDir, "ssh.json");
+			await fs.writeFile(userPath, JSON.stringify({ hosts: { home: { host: "home.example", remotePort: 43144 } } }));
+			const hosts = await listRemoteSshHosts({ cwd: workspace, userPath });
+			expect(hosts.map(host => [host.name, host.scope])).toEqual([
+				["home", "user"],
+				["proj", "project"],
+			]);
+			// Without the user file the project host is still found from cwd alone.
+			const projectOnly = await listRemoteSshHosts({ cwd: workspace, userPath: path.join(agentDir, "none.json") });
+			expect(projectOnly.map(host => host.name)).toEqual(["proj"]);
+		} finally {
+			await fs.rm(workspace, { recursive: true, force: true });
+			await fs.rm(agentDir, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("zetacode remote list --json", () => {
+	it("sees project hosts from its working directory and omits identity paths", async () => {
+		const workspace = await tempDir();
+		const agentDir = await tempDir();
+		const cliEntry = path.resolve(import.meta.dir, "../../src/cli.ts");
+		try {
+			const projectPath = path.join(workspace, ".zeta", "ssh.json");
+			await fs.mkdir(path.dirname(projectPath), { recursive: true });
+			await fs.writeFile(
+				projectPath,
+				JSON.stringify({
+					hosts: {
+						proj: {
+							host: "proj.example",
+							username: "lin",
+							keyPath: "/keys/secret-prod",
+							remotePort: 43143,
+						},
+					},
+				}),
+			);
+			const userPath = path.join(agentDir, "ssh.json");
+			await fs.writeFile(
+				userPath,
+				JSON.stringify({ hosts: { home: { host: "home.example", username: "lin", remotePort: 43144 } } }),
+			);
+			const child = Bun.spawn([process.execPath, cliEntry, "remote", "list", "--json"], {
+				cwd: workspace,
+				env: { ...process.env, ZETA_CODING_AGENT_DIR: agentDir, ZETA_PROFILE: "" },
+				stdout: "pipe",
+				stderr: "pipe",
+			});
+			const [code, stdout, stderr] = await Promise.all([
+				child.exited,
+				new Response(child.stdout).text(),
+				new Response(child.stderr).text(),
+			]);
+			expect(stderr).toBe("");
+			expect(code).toBe(0);
+			const payload = JSON.parse(stdout) as { hosts: Record<string, unknown>[] };
+			expect(payload.hosts.map(host => [host.name, host.scope])).toEqual([
+				["home", "user"],
+				["proj", "project"],
+			]);
+			expect(payload.hosts[1]).toMatchObject({ name: "proj", host: "proj.example", scope: "project" });
+			expect(stdout).not.toContain("/keys/secret-prod");
+		} finally {
+			await fs.rm(workspace, { recursive: true, force: true });
+			await fs.rm(agentDir, { recursive: true, force: true });
+		}
+	}, 30_000);
 });
 
 const target = { name: "prod", host: "prod.example", username: "lin", port: 2222, remotePort: 43143 };
@@ -119,6 +205,27 @@ describe("Remote SSH tunnel", () => {
 		expect(args.at(-1)).toBe("lin@prod.example");
 		expect(args.slice(-3, -1)).toEqual(["-p", "2222"]);
 		expect(args.some(arg => arg === "bash" || arg === "sh" || arg === "exec")).toBe(false);
+		expect(args).not.toContain("-i");
+	});
+
+	it("passes the configured identity key to ssh through both tunnel paths", () => {
+		const host = {
+			id: "ssh-key",
+			name: "prod",
+			host: "prod.example",
+			username: "lin",
+			port: 2222,
+			keyPath: "/keys/prod",
+			remotePort: 43143,
+			scope: "user" as const,
+		};
+		const tunnelTarget = remoteSshTunnelTarget(host);
+		expect(tunnelTarget.keyPath).toBe("/keys/prod");
+		const args = buildSshTunnelArgs(tunnelTarget, 50123);
+		const keyIndex = args.indexOf("-i");
+		expect(keyIndex).toBeGreaterThan(-1);
+		expect(args[keyIndex + 1]).toBe("/keys/prod");
+		expect(args.at(-1)).toBe("lin@prod.example");
 	});
 
 	it("rejects option-looking hosts/usernames and invalid ports", () => {

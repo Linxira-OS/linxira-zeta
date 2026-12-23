@@ -16,6 +16,7 @@
 
 ### Fixed
 
+- Remote SSH: `remote add --key` now reaches the managed tunnel as `ssh -i` (while `remote list --json` keeps omitting identity paths), project-scope hosts resolve from the command's working directory, and MyGo's attach block runs `zetacode remote attach` through a direct `cmd` block instead of an interactive shell.
 - `/team off` no longer leaves Team mode, tools, or owner scope behind after compaction rotates the transcript segment or worker teardown fails; deferred segment rotation waits for Team/Vibe exit and cleanup errors are reported after the mode is deterministically disabled.
 - Per-turn cost text and `turn_stats` keep sub-cent precision (`$0.0034`, `<$0.0001`) instead of collapsing every small turn to `<$0.01`; `task` subagent usage is included in the turn tally, matching cumulative session totals.
 

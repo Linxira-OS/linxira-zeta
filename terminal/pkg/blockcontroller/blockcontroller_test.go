@@ -7,6 +7,7 @@ package blockcontroller
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 
@@ -41,6 +42,28 @@ func TestCreateCmdStrAndOptsDirectArgv(t *testing.T) {
 	want := []string{"zetacode", "--standalone", "a b"}
 	if !reflect.DeepEqual(opts.Argv, want) {
 		t.Fatalf("Argv = %#v, want %#v", opts.Argv, want)
+	}
+}
+
+func TestCreateCmdStrAndOptsDirectArgvAllowsSpacedExecutable(t *testing.T) {
+	cli := `C:\Users\ETPau\AppData\Local\Programs\Zeta Terminal\zetacode.exe`
+	meta := waveobj.MetaMapType{
+		waveobj.MetaKey_Cmd:      cli,
+		waveobj.MetaKey_CmdShell: false,
+		waveobj.MetaKey_CmdArgs:  []any{"remote", "attach", "prod"},
+	}
+	cmdStr, opts, err := createCmdStrAndOpts("test-block", meta, "local")
+	if err != nil {
+		t.Fatalf("createCmdStrAndOpts: %v", err)
+	}
+	want := []string{cli, "remote", "attach", "prod"}
+	if !reflect.DeepEqual(opts.Argv, want) {
+		t.Fatalf("Argv = %#v, want %#v", opts.Argv, want)
+	}
+	// The shell-quoted form is what the remote/WSL launch paths run; it must
+	// keep the spaced executable path as one word.
+	if !strings.HasPrefix(cmdStr, "'") || !strings.Contains(cmdStr, "remote attach prod") {
+		t.Fatalf("cmdStr = %q", cmdStr)
 	}
 }
 

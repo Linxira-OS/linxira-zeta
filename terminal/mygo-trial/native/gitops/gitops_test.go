@@ -42,8 +42,10 @@ func TestParsePorcelainStatusHandlesStagedUnstagedUntrackedAndRename(t *testing.
 
 func TestStatusQueriesRepositoryAndCounts(t *testing.T) {
 	var calls []string
+	var dirs []string
 	svc := NewWithRunner(func(_ context.Context, dir string, args ...string) (string, error) {
 		calls = append(calls, strings.Join(args, " "))
+		dirs = append(dirs, dir)
 		joined := strings.Join(args, " ")
 		switch {
 		case joined == "rev-parse --show-toplevel":
@@ -76,6 +78,52 @@ func TestStatusQueriesRepositoryAndCounts(t *testing.T) {
 	}
 	if len(calls) == 0 {
 		t.Fatal("no git calls recorded")
+	}
+	// The rev-parse root ends in a newline; no later git call may receive it
+	// verbatim as its working directory. The initial rev-parse itself runs in
+	// the caller's directory.
+	for i, dir := range dirs {
+		want := "/repo"
+		if i == 0 {
+			want = "/workspace"
+		}
+		if dir != want {
+			t.Fatalf("git call %q ran in %q, want %q", calls[i], dir, want)
+		}
+	}
+}
+
+func TestStatusTrimsToplevelBeforeLaterGitCalls(t *testing.T) {
+	for _, toplevel := range []string{"/repo\n", "/repo\r\n", "  /repo  \n"} {
+		var dirs []string
+		svc := NewWithRunner(func(_ context.Context, dir string, args ...string) (string, error) {
+			dirs = append(dirs, dir)
+			switch {
+			case len(args) > 0 && args[0] == "rev-parse" && len(args) == 2 && args[1] == "--show-toplevel":
+				return toplevel, nil
+			case len(args) > 0 && args[0] == "rev-parse" && len(args) == 3 && args[2] == "HEAD":
+				return "main\n", nil
+			case len(args) > 0 && args[0] == "status":
+				return " M a.go\x00", nil
+			}
+			return "", errors.New("unexpected " + strings.Join(args, " "))
+		})
+		st, err := svc.Status(context.Background(), "/workspace")
+		if err != nil {
+			t.Fatalf("Status(%q) = %v", toplevel, err)
+		}
+		if !st.IsRepo || st.Root != "/repo" || st.Branch != "main" || len(st.Changes) != 1 {
+			t.Fatalf("Status(%q) = %#v", toplevel, st)
+		}
+		for i, dir := range dirs {
+			want := "/repo"
+			if i == 0 {
+				want = "/workspace"
+			}
+			if dir != want {
+				t.Fatalf("Status(%q) git call %d ran in %q, want %q", toplevel, i, dir, want)
+			}
+		}
 	}
 }
 

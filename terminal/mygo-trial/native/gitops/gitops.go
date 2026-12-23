@@ -96,7 +96,14 @@ func (s *Service) Status(ctx context.Context, dir string) (Status, error) {
 	if err != nil {
 		return Status{IsRepo: false}, nil
 	}
-	st := Status{IsRepo: true, Root: strings.TrimSpace(root)}
+	// rev-parse terminates its output with a newline. Windows CreateProcess
+	// rejects a working directory with trailing whitespace (ERROR_DIRECTORY),
+	// so every later git call must receive the trimmed root.
+	root = strings.TrimSpace(root)
+	if root == "" {
+		return Status{IsRepo: false}, nil
+	}
+	st := Status{IsRepo: true, Root: root}
 	if branch, err := s.exec(ctx, root, "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
 		st.Branch = strings.TrimSpace(branch)
 		if st.Branch == "HEAD" {
