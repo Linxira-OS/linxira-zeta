@@ -505,6 +505,42 @@ func (c *Client) SetResourceLimits(ctx context.Context, blockID string, cpuCores
 	return &data, nil
 }
 
+// ListTerminalSessions lists the durable shell/task sessions this terminal's
+// job controller manages. It reads the job service projection only: no agent
+// or conversation storage is involved.
+func (c *Client) ListTerminalSessions(ctx context.Context) ([]TerminalSession, error) {
+	var raw json.RawMessage
+	if err := c.Service(ctx, "job", "ListTerminalSessions", nil, &raw); err != nil {
+		return nil, err
+	}
+	return parseTerminalSessions(raw)
+}
+
+// parseTerminalSessions decodes the job service payload leniently: rows that
+// are not objects or carry no job id are skipped, and unknown fields are
+// ignored so newer backends keep working.
+func parseTerminalSessions(raw json.RawMessage) ([]TerminalSession, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	var rows []json.RawMessage
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		return nil, fmt.Errorf("decode job.ListTerminalSessions: %w", err)
+	}
+	sessions := make([]TerminalSession, 0, len(rows))
+	for _, row := range rows {
+		var session TerminalSession
+		if err := json.Unmarshal(row, &session); err != nil {
+			continue
+		}
+		if strings.TrimSpace(session.JobID) == "" {
+			continue
+		}
+		sessions = append(sessions, session)
+	}
+	return sessions, nil
+}
+
 // BlockJobStatus fetches durable/job status for a block over WSH.
 func (r *RPC) BlockJobStatus(ctx context.Context, blockID string) (*BlockJobStatusData, error) {
 	var data BlockJobStatusData

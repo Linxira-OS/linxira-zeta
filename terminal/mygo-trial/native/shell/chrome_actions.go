@@ -184,6 +184,7 @@ func (a *App) paletteCommands() []command.Item {
 		{ID: "window.settings", Title: a.t(i18n.MenuSettings), Keywords: "settings preferences", Shortcut: cmd(ui.Cmd, ui.KeyComma)},
 		{ID: "window.notifications", Title: a.t(i18n.ChromeNotifications), Keywords: "notifications bell sound"},
 		{ID: "search.terminal", Title: a.t(i18n.ChromeSearchTerminal), Keywords: "search find terminal output", Shortcut: cmd(ui.Cmd, ui.KeyF)},
+		{ID: "terminal.sessions", Title: a.t(i18n.SessionSelectorTitle), Keywords: "sessions jobs durable terminal", Shortcut: cmd(ui.Cmd|ui.Alt, ui.KeyS)},
 	}
 }
 
@@ -233,6 +234,8 @@ func (a *App) runPaletteCommand(id string) {
 		a.openNotificationSettings()
 	case "search.terminal":
 		a.openTerminalSearch()
+	case "terminal.sessions":
+		a.openSessionSelector()
 	}
 }
 

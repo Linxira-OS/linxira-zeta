@@ -846,6 +846,25 @@ type BlockJobStatusData struct {
 	CmdExitSignal string `json:"cmdexitsignal,omitempty"`
 }
 
+// TerminalSession is one durable shell/task job the terminal's job controller
+// manages, as listed by jobservice.ListTerminalSessions. It is a read-only
+// projection of terminal job state: no agent/conversation data is included.
+type TerminalSession struct {
+	JobId           string   `json:"jobid"`
+	Kind            string   `json:"kind,omitempty"` // shell, task
+	Connection      string   `json:"connection,omitempty"`
+	Cmd             string   `json:"cmd,omitempty"`
+	CmdArgs         []string `json:"cmdargs,omitempty"`
+	Cwd             string   `json:"cwd,omitempty"`
+	AttachedBlockId string   `json:"attachedblockid,omitempty"`
+	ManagerStatus   string   `json:"managerstatus,omitempty"` // init, running, done
+	DoneReason      string   `json:"donereason,omitempty"`
+	StartupError    string   `json:"startuperror,omitempty"`
+	Connected       bool     `json:"connected,omitempty"`
+	StartTs         int64    `json:"startts,omitempty"`
+	ExitTs          int64    `json:"exitts,omitempty"`
+}
+
 type FocusedBlockData struct {
 	BlockId                    string              `json:"blockid"`
 	ViewType                   string              `json:"viewtype"`

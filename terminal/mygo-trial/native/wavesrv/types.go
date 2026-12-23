@@ -180,6 +180,25 @@ type BlockJobStatusData struct {
 	CmdExitSignal string `json:"cmdexitsignal,omitempty"`
 }
 
+// TerminalSession mirrors wshrpc.TerminalSession: one durable shell/task job
+// managed by the terminal's job controller, as returned by the job service's
+// ListTerminalSessions. It carries terminal job identity only.
+type TerminalSession struct {
+	JobID           string   `json:"jobid"`
+	Kind            string   `json:"kind,omitempty"`
+	Connection      string   `json:"connection,omitempty"`
+	Cmd             string   `json:"cmd,omitempty"`
+	CmdArgs         []string `json:"cmdargs,omitempty"`
+	Cwd             string   `json:"cwd,omitempty"`
+	AttachedBlockID string   `json:"attachedblockid,omitempty"`
+	ManagerStatus   string   `json:"managerstatus,omitempty"`
+	DoneReason      string   `json:"donereason,omitempty"`
+	StartupError    string   `json:"startuperror,omitempty"`
+	Connected       bool     `json:"connected,omitempty"`
+	StartTs         int64    `json:"startts,omitempty"`
+	ExitTs          int64    `json:"exitts,omitempty"`
+}
+
 // FileData mirrors the wshrpc.FileData payload used by `fileread` and
 // `filewrite`.
 type FileData struct {
