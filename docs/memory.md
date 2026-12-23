@@ -137,9 +137,11 @@ operation writes the persona scope:
 **Backends.** `MemoryBackend` consumes the ordered read set and explicit write
 target; a session without scopes keeps the single-namespace behavior:
 
-- local: `learned.md`, `memory_summary.md`, `MEMORY.md`, and generated skills
-  are read from the persona root then the conversation root; ordinary writes and
-  consolidation target the conversation root.
+- local: `memory_summary.md` and `learned.md` are read from the persona root
+  then the conversation root, in that order, and both feed the prompt. Ordinary
+  writes, consolidation, and the `memory://root` artifacts (`MEMORY.md`,
+  `skills/`) stay on the conversation root; persona `MEMORY.md`/`skills/` are
+  not injected and are not reachable through `memory://root`.
 - Mnemopi: the persona bank and conversation bank form the ordered recall set;
   retention and ordinary saves target the conversation bank; promotion targets
   the persona bank.

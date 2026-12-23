@@ -8,6 +8,10 @@ import { hindsightBackend } from "../src/hindsight/backend";
 import { loadHindsightConfig } from "../src/hindsight/config";
 import { HindsightSessionState } from "../src/hindsight/state";
 import { localBackend } from "../src/memory-backend/local-backend";
+import { mnemopiBackend } from "../src/mnemopi/backend";
+import { loadMnemopiConfig } from "../src/mnemopi/config";
+import { loadMnemopi, loadMnemopiCore, MnemopiSessionState, setMnemopiSessionState } from "../src/mnemopi/state";
+import type { AgentSession } from "../src/session/agent-session";
 import {
 	promoteMemoryToPersona,
 	readPersonaPromotionRecords,
@@ -237,5 +241,86 @@ describe("Hindsight dual-bank read set and explicit write target", () => {
 		);
 		expect(promoted.stored).toBe(1);
 		expect(retainCalls.at(-1)).toEqual({ bankId: "persona-bank", content: "Persona fact" });
+	});
+});
+
+describe("Mnemopi dual-bank read set and explicit write target", () => {
+	test("ordinary saves and promotion land in different banks, and recall reads persona first", async () => {
+		await Promise.all([loadMnemopi(), loadMnemopiCore()]);
+		const dbDir = TempDir.createSync("@memory-promotion-mnemopi-");
+		try {
+			const settings = Settings.isolated({
+				"memory.backend": "mnemopi",
+				"mnemopi.noEmbeddings": true,
+				"mnemopi.llmMode": "none",
+				"mnemopi.autoRetain": false,
+				"mnemopi.scoping": "per-project",
+			});
+			const sessionCwd = "/tmp/project";
+			const binding = memoryScopeBindingFromImScopes(IM_SCOPES, "im:feishu-main:companion:conv-1");
+			const config = loadMnemopiConfig(settings, dbDir.path(), binding.legacyNamespace, binding);
+			const personaBank = config.personaBank;
+			const conversationBank = config.retainBank;
+			if (!personaBank || !conversationBank) {
+				throw new Error("Expected the dual-scope contract to resolve a persona and conversation bank");
+			}
+			expect(config.recallBanks).toHaveLength(2);
+			expect(conversationBank).not.toBe(personaBank);
+			expect(config.recallBanks).toEqual([personaBank, conversationBank]);
+
+			const session = {
+				sessionId: "mnemopi-promotion",
+				sessionManager: {
+					getEntries: () => [],
+					getCwd: () => sessionCwd,
+					getArtifactsDir: () => null,
+					getSessionId: () => "mnemopi-promotion",
+					getMemoryNamespace: () => binding.legacyNamespace,
+					getMemoryScopes: () => IM_SCOPES,
+				},
+				emitNotice: () => {},
+				getHindsightSessionState: () => undefined,
+				settings,
+			} as unknown as AgentSession;
+			const state: MnemopiSessionState = new MnemopiSessionState({
+				sessionId: "mnemopi-promotion",
+				config,
+				session,
+			});
+			setMnemopiSessionState(session, state);
+			try {
+				const ordinary = await mnemopiBackend.save!(
+					{ agentDir: dbDir.path(), cwd: sessionCwd, session, memoryScopes: binding },
+					{ content: "Conversation-scope fact" },
+				);
+				expect(ordinary.stored).toBe(1);
+				const ordinaryBank = state.getScopedMemory(ordinary.ids![0]!)!.bank;
+				expect(ordinaryBank).toBe(conversationBank);
+
+				const promoted = await mnemopiBackend.save!(
+					{
+						agentDir: dbDir.path(),
+						cwd: sessionCwd,
+						session,
+						memoryScopes: binding,
+						writeTarget: binding.promotion,
+					},
+					{ content: "Persona-scope fact", source: "memory-promotion" },
+				);
+				expect(promoted.stored).toBe(1);
+				const promotedBank = state.getScopedMemory(promoted.ids![0]!)!.bank;
+				expect(promotedBank).toBe(personaBank);
+				expect(promotedBank).not.toBe(ordinaryBank);
+
+				// The persona bank is part of the ordered read set, so an ordinary
+				// recall in this conversation sees the promoted fact.
+				const recalled = state.getScopedRecallTargets().map(target => target.bank);
+				expect(recalled).toEqual([personaBank, conversationBank]);
+			} finally {
+				await state.dispose({ consolidate: false });
+			}
+		} finally {
+			dbDir.removeSync();
+		}
 	});
 });
