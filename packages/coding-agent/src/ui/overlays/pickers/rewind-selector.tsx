@@ -832,8 +832,8 @@ export function RewindSelector(props: RewindSelectorProps): JSXNode {
 		return { nodes, strip: branches, places };
 	});
 
-	const hint = (keys: readonly string[][], label: () => string): JSXNode => (
-		<row align="center" gap="xs">
+	const hint = (keys: readonly string[][], label: () => string, act?: string): JSXNode => (
+		<row align="center" gap="xs" actions={act === undefined ? undefined : { click: act }}>
 			{keys.map(key => (
 				<kbd keys={key} />
 			))}
@@ -868,7 +868,9 @@ export function RewindSelector(props: RewindSelectorProps): JSXNode {
 				else if (act === "cancel") {
 					if (filter()) filter.set(undefined);
 					else props.onCancel();
-				}
+				} else if (act === "filter") openFilter();
+				else if (act === "earlier") loadFull();
+				else if (act === "expand") toggleExpanded();
 			}}
 		>
 			<text
@@ -903,8 +905,8 @@ export function RewindSelector(props: RewindSelectorProps): JSXNode {
 				{hint([["left"], ["right"]], () =>
 					filter() ? "user turns" : columns().length > 0 ? "branches" : "user turns",
 				)}
-				{() => (filter() ? null : hint([["f"]], () => "filter"))}
-				{() => (!filter() && truncated() ? hint([["a"]], () => "earlier turns") : null)}
+				{() => (filter() ? null : hint([["f"]], () => "filter", "filter"))}
+				{() => (!filter() && truncated() ? hint([["a"]], () => "earlier turns", "earlier") : null)}
 			</row>
 			<row key="actions" align="center" gap="sm" role="zeta.actions">
 				<spacer grow={1} />

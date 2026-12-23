@@ -25,7 +25,7 @@ import {
 	type Run,
 } from "../../overlays/panels/context-viewer";
 import { M } from "../../../i18n";
-import { bindingGlyph, boxRows, selectNavGlyphs, termOf } from "./common";
+import { bindingGlyph, boxRows, hintHits, layoutHintSegments, selectNavGlyphs, termOf } from "./common";
 
 const MAP_MIN_WIDTH = 52;
 const MAP_GAP_MIN_WIDTH = 72;
@@ -219,7 +219,7 @@ function entryBody(theme: Theme, model: ContextViewerModel, width: number, heigh
 	return scrolled(theme, lines, model.entryOffset, height, width);
 }
 
-function hints(model: ContextViewerModel): string {
+function hints(model: ContextViewerModel) {
 	const state = model.state;
 	const canOpen =
 		state === "overview"
@@ -227,15 +227,24 @@ function hints(model: ContextViewerModel): string {
 			: state === "category" && model.selectedEntry() !== undefined;
 	const movement =
 		state === "overview" ? M.ctxHintSelectScroll : state === "category" ? M.ctxHintSelect : M.ctxHintScroll;
-	return [
-		`${selectNavGlyphs()} ${movement}`,
-		state === "entry" &&
-			`${bindingGlyph("tui.select.pageUp", "pageUp")}/${bindingGlyph("tui.select.pageDown", "pageDown")} ${M.ctxHintPage}`,
-		canOpen && `${bindingGlyph("tui.select.confirm", "enter")} ${M.ctxHintOpen}`,
-		`${bindingGlyph("tui.select.cancel", "escape")} ${state === "overview" ? M.adCloseItem.toLowerCase() : M.adBack.toLowerCase()}`,
-	]
-		.filter(Boolean)
-		.join(" · ");
+	return layoutHintSegments(
+		[
+			{ text: `${selectNavGlyphs()} ${movement}` },
+			...(state === "entry"
+				? [
+						{
+							text: `${bindingGlyph("tui.select.pageUp", "pageUp")}/${bindingGlyph("tui.select.pageDown", "pageDown")} ${M.ctxHintPage}`,
+						},
+					]
+				: []),
+			...(canOpen ? [{ text: `${bindingGlyph("tui.select.confirm", "enter")} ${M.ctxHintOpen}`, act: "open" }] : []),
+			{
+				text: `${bindingGlyph("tui.select.cancel", "escape")} ${state === "overview" ? M.adCloseItem.toLowerCase() : M.adBack.toLowerCase()}`,
+				act: state === "overview" ? "close" : "back",
+			},
+		],
+		" · ",
+	);
 }
 
 defineRolePainter("col", "zeta.context", (node, cx): Block => {
@@ -256,17 +265,22 @@ defineRolePainter("col", "zeta.context", (node, cx): Block => {
 		model.state === "overview"
 			? `${M.ccContextTitle} · ${model.modelLabel}`
 			: model.category!.label.replace(/\n/g, " ");
+	const hint = hints(model);
 	const content = [
 		...summary.map(line => truncate(theme.fg("dim", line), width)),
 		...body.slice(0, height),
 		"\u0000",
-		truncate(theme.fg("dim", hints(model)), width),
+		truncate(theme.fg("dim", hint.text), width),
 	];
 	const rows = boxRows(theme, title, content, cx.width);
 	const box = theme.symbols.box;
 	const ruleAt = rows.findIndex(row => row.includes("\u0000"));
 	rows[ruleAt] = theme.fg("border", `${box.teeRight}${box.horizontal.repeat(cx.width - 2)}${box.teeLeft}`);
-	if (terminalRows >= 4) return { rows };
-	if (terminalRows === 3) return { rows: [rows[0]!, rows.at(-2)!, rows.at(-1)!] };
+	if (terminalRows >= 4) return { rows, hits: hintHits(hint.ranges, { row: ruleAt + 1, col: 2, width, node }) };
+	if (terminalRows === 3)
+		return {
+			rows: [rows[0]!, rows.at(-2)!, rows.at(-1)!],
+			hits: hintHits(hint.ranges, { row: 1, col: 2, width, node }),
+		};
 	return { rows: terminalRows === 2 ? [rows[0]!, rows.at(-1)!] : [rows.at(-1)!] };
 });

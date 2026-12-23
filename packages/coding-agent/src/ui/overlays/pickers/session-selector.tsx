@@ -1029,7 +1029,9 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 					))
 				)}
 				<row key="hints" gap="md" role="zeta.overlay.hints" wrap={true}>
-					<text spans={[{ t: "Esc / L close", s: "muted" }]} />
+					<row align="center" actions={{ click: "close" }}>
+						<text spans={[{ t: "Esc / L close", s: "muted" }]} />
+					</row>
 				</row>
 			</col>
 		</card>
@@ -1131,27 +1133,38 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		];
 	};
 	/** The key hints under the list, naming only what this picker can do. */
-	const hints = (): string => {
+	const hintParts = (): readonly { readonly text: string; readonly act?: string }[] => {
 		const keybindings = getKeybindings();
-		const parts: string[] = [];
+		const parts: { text: string; act?: string }[] = [];
 		const deleteKeys = props.onDelete ? keybindings.keysFor("app.session.delete") : [];
-		if (deleteKeys.length > 0) parts.push(`${formatKeyHints(deleteKeys)} ${M.ssDeleteAction}`);
+		if (deleteKeys.length > 0)
+			parts.push({ text: `${formatKeyHints(deleteKeys)} ${M.ssDeleteAction}`, act: "delete" });
 		if (selectorActivity(selected()) === "running" && props.onStop)
-			parts.push(`${formatKeyHint("S")} ${M.ssStopAction}`);
-		if (props.onDelete) parts.push(`${formatKeyHint("D")} ${M.ssDeleteProject}`);
-		if (props.onRename) parts.push(`${formatKeyHint("f2")} ${M.ssRename}`);
+			parts.push({ text: `${formatKeyHint("S")} ${M.ssStopAction}`, act: "stop" });
+		if (props.onDelete) parts.push({ text: `${formatKeyHint("D")} ${M.ssDeleteProject}`, act: "delete-project" });
+		if (props.onRename) parts.push({ text: `${formatKeyHint("f2")} ${M.ssRename}`, act: "rename" });
 		if (props.onSetPinned) {
 			const session = selected();
 			const pinned = session !== undefined && pins().has(session.id);
 			const [pinKey] = keybindings.keysFor(pinned ? "app.session.unpin" : "app.session.pin");
-			if (pinKey) parts.push(`${formatKeyHint(pinKey)} ${pinned ? M.resumeUnpinAction : M.resumePinAction}`);
+			if (pinKey)
+				parts.push({
+					text: `${formatKeyHint(pinKey)} ${pinned ? M.resumeUnpinAction : M.resumePinAction}`,
+					act: "pin",
+				});
 		}
 		if (props.liveSessions || props.liveAgents || props.loadLiveRoster || liveCount() > 0)
-			parts.push(`${formatKeyHint("L")} ${liveCount()} live`);
-		parts.push(`${formatKeyHint("enter")} ${M.ssSelectAction}`);
-		parts.push(`${formatKeyHint("tab")} ${scope() === "all" ? M.ssCurrentFolder : M.ssAllProjects}`);
-		parts.push(`${formatKeyHint(appInterruptKeys(keybindings)[0] ?? "escape")} ${M.ssCancelAction}`);
-		return `[${parts.join(" · ")}]`;
+			parts.push({ text: `${formatKeyHint("L")} ${liveCount()} live`, act: "live" });
+		parts.push({ text: `${formatKeyHint("enter")} ${M.ssSelectAction}`, act: "resume" });
+		parts.push({
+			text: `${formatKeyHint("tab")} ${scope() === "all" ? M.ssCurrentFolder : M.ssAllProjects}`,
+			act: "scope",
+		});
+		parts.push({
+			text: `${formatKeyHint(appInterruptKeys(keybindings)[0] ?? "escape")} ${M.ssCancelAction}`,
+			act: "close",
+		});
+		return parts;
 	};
 	const term = (): SessionsLookTerm => {
 		const at = now();
@@ -1162,6 +1175,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		const dialog = rename();
 		const scopeLabel = props.scopeLabel ?? (scope() === "all" ? M.ssAllProjects : M.ssCurrentFolder);
 		const usage = usageLook();
+		const hints = hintParts();
 		return {
 			look: "zeta.sessions",
 			title: props.title ?? `${M.ssTitleResume} (${scopeLabel})`,
@@ -1220,7 +1234,8 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			...(dialog ? { rename: dialog.line } : {}),
 			empty: cwd ? M.ssNoSessionsFound : M.ssEmptyNoFolderSessions,
 			...(usage ? { usage } : {}),
-			hints: hints(),
+			hints: `[${hints.map(part => part.text).join(" · ")}]`,
+			hintSegments: hints,
 			budget: lineBudget(),
 			...(props.fillHeight ? { fill: terminalRows() } : {}),
 		};
@@ -1229,6 +1244,10 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	const handleAction = (act: string): void => {
 		if (props.locked?.()) return;
 		errorOpen.set(false);
+		if (act === "rename-submit") {
+			if (rename()) void submitRename();
+			return;
+		}
 		if (stopConfirm()) {
 			if (act === "stop-confirm") {
 				const target = stopConfirm();
@@ -1269,8 +1288,8 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 
 	/** While renaming, the sheet gives way to the session card holding the rename form. */
 	const renameCard = (): JSXNode => {
-		const hint = (keys: string[][], label: string): JSXNode => (
-			<row align="center" gap="xs">
+		const hint = (keys: string[][], label: string, act?: string): JSXNode => (
+			<row align="center" gap="xs" actions={act === undefined ? undefined : { click: act }}>
 				{keys.map(k => (
 					<kbd keys={k} />
 				))}
@@ -1319,9 +1338,9 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 					{hint([["D"]], M.ssDeleteProject)}
 					{hint([["f2"]], M.ssRename)}
 					{hint([actionKbd("app.session.pin", "alt+k")], M.resumePinAction)}
-					{hint([confirmKbd()], M.ssSelectAction)}
+					{hint([confirmKbd()], M.ssSelectAction, "rename-submit")}
 					{hint([["tab"]], M.ssAllProjects)}
-					{hint([interruptKbd()], M.ssCancelAction)}
+					{hint([interruptKbd()], M.ssCancelAction, "close")}
 				</row>
 			</card>
 		);

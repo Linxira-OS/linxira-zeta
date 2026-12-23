@@ -333,7 +333,10 @@ export function TrajectoryViewer(props: { readonly model: TrajectoryViewerModel 
 				term={{ model, rev: untrack(model.rev) }}
 				onKey={key => model.key(key.id)}
 				onAction={act => {
-					if (act === "trajectory-back") {
+					if (act === "trajectory-open") {
+						model.activate();
+						model.touch();
+					} else if (act === "trajectory-back") {
 						model.back();
 						model.touch();
 					} else if (act === "inspect-close") {

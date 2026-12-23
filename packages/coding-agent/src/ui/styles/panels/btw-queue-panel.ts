@@ -11,7 +11,7 @@ import type { Theme } from "@linxiraos/pi-tui/theme/contract";
 import { sanitizeDisplayLine } from "../../../extensibility/inventory/display-text";
 import { BTW_STATUS } from "../../overlays/panels/btw-history-panel-model";
 import { type BtwQueueModel, answerPreview, queueItemLabel } from "../../overlays/panels/btw-queue-panel-model";
-import { bindingGlyph, boxRows, termOf } from "./common";
+import { bindingGlyph, boxRows, hintHits, layoutHintSegments, termOf } from "./common";
 
 function rowText(theme: Theme, model: BtwQueueModel, index: number, width: number): string {
 	const item = model.items[index]!;
@@ -38,15 +38,23 @@ defineRolePainter("col", "zeta.btwQueue.sheet", (node: UiNode, cx): Block => {
 	const inner = Math.max(1, cx.width - 4);
 	const unread = model.unread();
 	const summary = `${theme.style("strong", unread > 0 ? `${unread} unread` : "No unread questions")}${theme.fg("dim", ` · ${model.items.length} recent`)}`;
-	const hints = [
-		theme.fg("dim", `${bindingGlyph("tui.select.confirm", "enter", theme)} open`),
-		theme.fg("dim", `${theme.fg("accent", "i")} add to draft`),
-		theme.fg("dim", `${theme.fg("accent", "x")} dismiss`),
-		theme.fg("dim", `${bindingGlyph("tui.select.cancel", "escape", theme)} close`),
-	].join(theme.fg("dim", " · "));
+	const hintParts = [
+		{ text: `${bindingGlyph("tui.select.confirm", "enter", theme)} open`, act: "open" },
+		{ text: `${theme.fg("accent", "i")} add to draft`, act: "inject" },
+		{ text: `${theme.fg("accent", "x")} dismiss`, act: "dismiss" },
+		{ text: `${bindingGlyph("tui.select.cancel", "escape", theme)} close`, act: "close" },
+	];
+	const hintLayout = layoutHintSegments(hintParts, " · ");
+	const hints = hintParts.map(part => theme.fg("dim", part.text)).join(theme.fg("dim", " · "));
 	if (height < 5) {
 		const rows = [summary, ...model.items.map((_, index) => rowText(theme, model, index, inner)), hints];
-		return { rows: rows.slice(0, height).map(row => truncate(row, cx.width)) };
+		const shown = rows.slice(0, height);
+		const hintRow = rows.length - 1;
+		return {
+			rows: shown.map(row => truncate(row, cx.width)),
+			hits:
+				hintRow < shown.length ? hintHits(hintLayout.ranges, { row: hintRow, col: 0, width: cx.width, node }) : [],
+		};
 	}
 	// Two border rows, one summary and one hint row; the rest is the list window.
 	const listRows = Math.max(1, height - 4);
@@ -62,5 +70,8 @@ defineRolePainter("col", "zeta.btwQueue.sheet", (node: UiNode, cx): Block => {
 		rows.push(index < model.items.length ? rowText(theme, model, index, inner) : "");
 	}
 	rows.push(truncate(hints, inner));
-	return { rows: boxRows(theme, "Side questions", rows, cx.width) };
+	return {
+		rows: boxRows(theme, "Side questions", rows, cx.width),
+		hits: hintHits(hintLayout.ranges, { row: rows.length, col: 2, width: inner, node }),
+	};
 });

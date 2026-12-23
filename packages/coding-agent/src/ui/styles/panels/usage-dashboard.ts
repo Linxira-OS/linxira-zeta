@@ -29,7 +29,7 @@ import {
 	type UsageDashboardModel,
 } from "../../overlays/panels/usage-dashboard-model";
 import { hangingWrap } from "../tools/frame";
-import { bindingGlyph, boxRows, keyGlyph, selectNavGlyphs, termOf } from "./common";
+import { bindingGlyph, boxRows, hintHits, keyGlyph, layoutHintSegments, selectNavGlyphs, termOf } from "./common";
 
 const CARD_MIN_WIDTH = 32;
 const CARD_GUTTER = 3;
@@ -294,19 +294,22 @@ defineRolePainter("col", "zeta.usage.dashboard", (node, cx): Block => {
 		: fetchedAt
 			? formatMessage(M.udCheckedAgoFmt, formatDuration(model.nowMs - fetchedAt))
 			: "";
-	const hints = [
-		maxScroll > 0 && `${selectNavGlyphs()} ${M.ctxHintScroll}`,
-		model.options.refresh && `r ${M.udRefreshAction.toLowerCase()}`,
-		detail
-			? `${keyGlyph("tab")} ${M.udOverviewTab.toLowerCase()}`
-			: `${bindingGlyph("tui.select.confirm", "enter")} ${M.udDetailsTab.toLowerCase()}`,
-		`${bindingGlyph("tui.select.cancel", "escape")} ${detail ? M.adBack.toLowerCase() : M.adCloseItem.toLowerCase()}`,
-	]
-		.filter(Boolean)
-		.join(" · ");
+	const hints = layoutHintSegments(
+		[
+			...(maxScroll > 0 ? [{ text: `${selectNavGlyphs()} ${M.ctxHintScroll}` }] : []),
+			...(model.options.refresh ? [{ text: `r ${M.udRefreshAction.toLowerCase()}`, act: "refresh" }] : []),
+			detail
+				? { text: `${keyGlyph("tab")} ${M.udOverviewTab.toLowerCase()}`, act: "overview" }
+				: { text: `${bindingGlyph("tui.select.confirm", "enter")} ${M.udDetailsTab.toLowerCase()}`, act: "detail" },
+			detail
+				? { text: `${bindingGlyph("tui.select.cancel", "escape")} ${M.adBack.toLowerCase()}`, act: "back" }
+				: { text: `${bindingGlyph("tui.select.cancel", "escape")} ${M.adCloseItem.toLowerCase()}`, act: "close" },
+		],
+		" · ",
+	);
 	const shown = body.slice(model.scroll, model.scroll + bodyRows);
 	while (shown.length < bodyRows) shown.push("");
-	const content = [checked && theme.fg("dim", checked), ...shown, DIVIDER, theme.fg("dim", hints)];
+	const content = [checked && theme.fg("dim", checked), ...shown, DIVIDER, theme.fg("dim", hints.text)];
 	const rows = boxRows(
 		theme,
 		detail ? M.udDetailsTitle : M.ccUsageTitle,
@@ -316,7 +319,13 @@ defineRolePainter("col", "zeta.usage.dashboard", (node, cx): Block => {
 	const box = theme.symbols.box;
 	const at = rows.findIndex(row => row.includes(DIVIDER));
 	rows[at] = theme.fg("border", `${box.teeRight}${box.horizontal.repeat(cx.width - 2)}${box.teeLeft}`);
-	return { rows, hits: [{ row: 0, col: 0, width: cx.width, height: rows.length, node }] };
+	return {
+		rows,
+		hits: [
+			{ row: 0, col: 0, width: cx.width, height: rows.length, node },
+			...hintHits(hints.ranges, { row: at + 1, col: 2, width: cx.width - 4, node }),
+		],
+	};
 });
 
 defineRoleWidget("col", "zeta.usage.dashboard", {

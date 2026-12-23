@@ -92,10 +92,10 @@ function normalize(option: HookSelectorOptionInput): HookSelectorOption {
 	return description ? { label: option.label, description } : { label: option.label };
 }
 
-/** A key hint: keys (each its keycaps, TSP key names) and what they do. */
-function hint(keys: readonly string[][], label: string): JSXNode {
+/** A key hint: keys (each its keycaps, TSP key names) and what they do; `act` makes it clickable. */
+function hint(keys: readonly string[][], label: string, act?: string): JSXNode {
 	return (
-		<row align="center" gap="xs">
+		<row align="center" gap="xs" actions={act === undefined ? undefined : { click: act }}>
 			{keys.map(key => (
 				<kbd keys={key} />
 			))}
@@ -407,8 +407,8 @@ export function HookSelector(props: HookSelectorProps): JSXNode {
 			) : (
 				<row key="hints" role="zeta.overlay.hints" gap="md" wrap={true}>
 					{hint([actionKbd("tui.select.up", "up"), actionKbd("tui.select.down", "down")], "navigate")}
-					{hint([confirmKbd()], "select")}
-					{hint([cancelKbd()], "cancel")}
+					{hint([confirmKbd()], "select", "confirm")}
+					{hint([cancelKbd()], "cancel", "cancel")}
 				</row>
 			)}
 		</card>

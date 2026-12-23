@@ -6,7 +6,7 @@ import { type Block, defineRolePainter, EMPTY_BLOCK } from "@linxiraos/pi-tui/te
 import { inputLine } from "@linxiraos/pi-tui/term/painters/prefs";
 import { truncate, visibleWidth } from "@linxiraos/pi-tui/text/width";
 import type { TspInputProps } from "@linxiraos/pi-wire";
-import { bindingGlyph, boxRows, propsOf, termOf } from "./common";
+import { bindingGlyph, boxRows, hintHits, layoutHintSegments, propsOf, termOf } from "./common";
 
 defineRolePainter("col", "zeta.planSave", (node, cx): Block => {
 	const theme = cx.theme;
@@ -22,9 +22,15 @@ defineRolePainter("col", "zeta.planSave", (node, cx): Block => {
 		const suggested = termOf<{ suggested: string }>(node).suggested ?? "";
 		field = `${theme.style("inverse", " ")}${theme.fg("dim", truncate(suggested, Math.max(0, room - 1), theme.symbols.ellipsis))}`;
 	} else field = inputLine(text, props.cursor ?? text.length, room, "");
-	const hints = theme.fg(
-		"dim",
-		`${bindingGlyph("tui.input.submit", "enter", theme)} save · ${bindingGlyph("tui.select.cancel", "escape", theme)} cancel`,
+	const hints = layoutHintSegments(
+		[
+			{ text: `${bindingGlyph("tui.input.submit", "enter", theme)} save`, act: "save" },
+			{ text: `${bindingGlyph("tui.select.cancel", "escape", theme)} cancel`, act: "cancel" },
+		],
+		" · ",
 	);
-	return { rows: boxRows(theme, "Save plan", [`${prompt}${field}`, hints], cx.width) };
+	return {
+		rows: boxRows(theme, "Save plan", [`${prompt}${field}`, theme.fg("dim", hints.text)], cx.width),
+		hits: hintHits(hints.ranges, { row: 2, col: 2, width: inner, node }),
+	};
 });

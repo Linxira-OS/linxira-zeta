@@ -164,6 +164,8 @@ export function AgentTranscriptViewer(props: { readonly model: AgentTranscriptVi
 			onKey={key => model.key(key.id, key.text)}
 			onAction={act => {
 				if (act === "close") model.escape();
+				else if (act === "expand") model.toggleExpanded();
+				else if (act === "send") model.submit();
 			}}
 		>
 			{part(() => {
@@ -212,8 +214,13 @@ export function AgentTranscriptViewer(props: { readonly model: AgentTranscriptVi
 			))}
 			{part(() => {
 				const hints: KeyHint[] = [];
-				if (model.sendable) hints.push({ keys: actionKbd("tui.input.submit", "enter"), label: "send" });
-				hints.push({ keys: (model.deps.expandKeys[0] ?? "ctrl+o").split("+"), label: "expand" });
+				if (model.sendable)
+					hints.push({ keys: actionKbd("tui.input.submit", "enter"), label: "send", act: "send" });
+				hints.push({
+					keys: (model.deps.expandKeys[0] ?? "ctrl+o").split("+"),
+					label: "expand",
+					act: "expand",
+				});
 				return <Hints hints={hints} />;
 			})}
 		</card>

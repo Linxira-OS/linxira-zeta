@@ -9,7 +9,18 @@ import { type Block, defineRolePainter, EMPTY_BLOCK } from "@linxiraos/pi-tui/te
 import { styledText } from "@linxiraos/pi-tui/term/painters/layout";
 import { padTo, truncate, wrap } from "@linxiraos/pi-tui/text/width";
 import type { TspItemProps, TspListProps, TspTextProps } from "@linxiraos/pi-wire";
-import { bindingGlyph, boxRows, findNode, keyLabels, plainText, propsOf, selectNavGlyphs, termOf } from "./common";
+import {
+	bindingGlyph,
+	boxRows,
+	findNode,
+	hintHits,
+	keyLabels,
+	layoutHintSegments,
+	plainText,
+	propsOf,
+	selectNavGlyphs,
+	termOf,
+} from "./common";
 import { appApproveKeys } from "../../../config/keybindings/matchers";
 import { expandKeyLabel } from "../../keys/hints";
 
@@ -71,31 +82,43 @@ defineRolePainter("col", "zeta.editor.ask.approval", (node, cx): Block => {
 	}
 	const approve = `${keyLabels(theme, appApproveKeys())} approve`;
 	const deny = `${bindingGlyph("tui.select.cancel", "escape", theme)} deny`;
-	const hints = term.drafting
-		? [`${bindingGlyph("tui.input.submit", "enter", theme)} deny and send`, approve, deny]
-		: [
-				`${selectNavGlyphs(theme)} choose`,
-				`${bindingGlyph("tui.select.confirm", "enter", theme)} select`,
-				approve,
-				deny,
-			];
-	if (term.expandable) hints.push(`${expandKeyLabel(theme)} ${term.expanded ? "less" : "details"}`);
-	// A draft holds the keys: no scrolling, and typing already steers.
-	if (!term.drafting) {
-		if (lines.length > DETAIL_ROWS)
-			hints.push(
-				`${bindingGlyph("tui.select.pageUp", "pageUp", theme)}/${bindingGlyph("tui.select.pageDown", "pageDown", theme)} scroll`,
-			);
-		if (term.draftHost) hints.push("type to deny and steer");
-	}
+	const hints = layoutHintSegments(
+		[
+			...(term.drafting
+				? [
+						{ text: `${bindingGlyph("tui.input.submit", "enter", theme)} deny and send` },
+						{ text: approve, act: "approve" },
+						{ text: deny, act: "deny" },
+					]
+				: [
+						{ text: `${selectNavGlyphs(theme)} choose` },
+						{ text: `${bindingGlyph("tui.select.confirm", "enter", theme)} select` },
+						{ text: approve, act: "approve" },
+						{ text: deny, act: "deny" },
+					]),
+			...(term.expandable
+				? [{ text: `${expandKeyLabel(theme)} ${term.expanded ? "less" : "details"}`, act: "expand" }]
+				: []),
+			// A draft holds the keys: no scrolling, and typing already steers.
+			...(!term.drafting && lines.length > DETAIL_ROWS
+				? [
+						{
+							text: `${bindingGlyph("tui.select.pageUp", "pageUp", theme)}/${bindingGlyph("tui.select.pageDown", "pageDown", theme)} scroll`,
+						},
+					]
+				: []),
+			...(!term.drafting && term.draftHost ? [{ text: "type to deny and steer" }] : []),
+		],
+		" · ",
+	);
 	const box = theme.symbols.box;
 	const rows = boxRows(
 		theme,
 		term.title ?? "",
-		[...content, "\u0000", truncate(theme.fg("dim", hints.join(" · ")), inner, theme.symbols.ellipsis)],
+		[...content, "\u0000", truncate(theme.fg("dim", hints.text), inner, theme.symbols.ellipsis)],
 		cx.width,
 	);
 	const ruleAt = rows.findIndex(row => row.includes("\u0000"));
 	rows[ruleAt] = theme.fg("border", `${box.teeRight}${box.horizontal.repeat(cx.width - 2)}${box.teeLeft}`);
-	return { rows };
+	return { rows, hits: hintHits(hints.ranges, { row: ruleAt + 1, col: 2, width: inner, node }) };
 });

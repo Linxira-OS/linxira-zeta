@@ -14,21 +14,39 @@ import {
 	trajectoryStepKindLabel,
 } from "../../overlays/panels/trajectory-viewer";
 import { M } from "../../../i18n";
-import { bindingGlyph, boxRows, selectNavGlyphs, termOf } from "./common";
+import { bindingGlyph, boxRows, hintHits, layoutHintSegments, selectNavGlyphs, termOf } from "./common";
 
 function stylize(theme: Theme, text: string, style?: string): string {
 	return style ? theme.style(style, text) : text;
 }
 
-function hints(model: TrajectoryViewerModel): string {
-	const esc = `${bindingGlyph("tui.select.cancel", "escape")} ${
-		model.state === "detail" ? M.adBack.toLowerCase() : M.adCloseItem.toLowerCase()
-	}`;
+function hints(model: TrajectoryViewerModel) {
+	const esc = {
+		text: `${bindingGlyph("tui.select.cancel", "escape")} ${
+			model.state === "detail" ? M.adBack.toLowerCase() : M.adCloseItem.toLowerCase()
+		}`,
+		act: model.state === "detail" ? "trajectory-back" : "inspect-close",
+	};
 	if (model.state === "list") {
-		return `${selectNavGlyphs()} select · ${bindingGlyph("tui.select.confirm", "enter")} inspect · ${esc}`;
+		return layoutHintSegments(
+			[
+				{ text: `${selectNavGlyphs()} select` },
+				{ text: `${bindingGlyph("tui.select.confirm", "enter")} inspect`, act: "trajectory-open" },
+				esc,
+			],
+			" · ",
+		);
 	}
-	const actions = model.options.actionsEnabled === false ? "" : ` · e edit · r retry · w rewind · f fork`;
-	return `${esc}${actions}`;
+	const actions =
+		model.options.actionsEnabled === false
+			? []
+			: [
+					{ text: "e edit", act: "trajectory-edit" },
+					{ text: "r retry", act: "trajectory-retry" },
+					{ text: "w rewind", act: "trajectory-rewind" },
+					{ text: "f fork", act: "trajectory-fork" },
+				];
+	return layoutHintSegments([esc, ...actions], " · ");
 }
 
 function listBody(theme: Theme, model: TrajectoryViewerModel, width: number, height: number): string[] {
@@ -126,18 +144,23 @@ defineRolePainter("col", "zeta.trajectory", (node, cx): Block => {
 			model.data.usage.total,
 		)} tokens${model.data.durationMs !== undefined ? ` · ${formatTrajectoryDuration(model.data.durationMs)}` : ""}`,
 	];
+	const hint = hints(model);
 	const content = [
 		...summary.map(line => truncate(theme.fg("dim", line), width)),
 		...body.slice(0, height),
 		"\u0000",
-		truncate(theme.fg("dim", hints(model)), width),
+		truncate(theme.fg("dim", hint.text), width),
 	];
 	const rows = boxRows(theme, M.ccTrajectoryTitle, content, cx.width);
 	const box = theme.symbols.box;
 	const ruleAt = rows.findIndex(row => row.includes("\u0000"));
 	if (ruleAt >= 0)
 		rows[ruleAt] = theme.fg("border", `${box.teeRight}${box.horizontal.repeat(cx.width - 2)}${box.teeLeft}`);
-	if (terminalRows >= 4) return { rows };
-	if (terminalRows === 3) return { rows: [rows[0]!, rows.at(-2)!, rows.at(-1)!] };
+	if (terminalRows >= 4) return { rows, hits: hintHits(hint.ranges, { row: ruleAt + 1, col: 2, width, node }) };
+	if (terminalRows === 3)
+		return {
+			rows: [rows[0]!, rows.at(-2)!, rows.at(-1)!],
+			hits: hintHits(hint.ranges, { row: 1, col: 2, width, node }),
+		};
 	return { rows: terminalRows === 2 ? [rows[0]!, rows.at(-1)!] : [rows.at(-1)!] };
 });

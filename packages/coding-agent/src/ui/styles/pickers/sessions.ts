@@ -29,6 +29,7 @@ import { truncateResumePath } from "../../../modes/view-model/overlays/resume-tr
 import { replaceTabs } from "../../../utils/text-width";
 import { paintHookPanel } from "./hook";
 import type { TspPickerProps } from "@linxiraos/pi-wire";
+import { hintHits, layoutHintSegments } from "../panels/common";
 import { caretField } from "./common";
 
 /** One session row. */
@@ -102,6 +103,8 @@ export type SessionsLookTerm = PickerTerm & {
 	readonly usage?: SessionsLookUsage;
 	/** The key hints under the list. */
 	readonly hints: string;
+	/** Clickable segments inside `hints`; absent keeps the strip informational. */
+	readonly hintSegments?: readonly { readonly text: string; readonly act?: string }[];
 	/** Rows the session list may take. */
 	readonly budget: number;
 	/** Terminal rows the frame stretches to, its hints pinned at the bottom. */
@@ -411,7 +414,16 @@ function paintFrame(
 		...[...body, ...footer].map(row => boxRow(theme, width, truncate(row, inner))),
 		boxBottom(theme, width),
 	];
-	return { rows, hits: [sheetHit(node, width, rows.length), ...hits.filter(hit => hit.row < body.length + 1)] };
+	const hintRow = 1 + body.length + 1 + usage.length;
+	const hintLayout = term.hintSegments ? layoutHintSegments(term.hintSegments, " · ") : undefined;
+	const hintRegions =
+		hintLayout && term.hintSegments
+			? hintHits(hintLayout.ranges, { row: hintRow, col: 3, width: Math.max(0, inner - 1), node })
+			: [];
+	return {
+		rows,
+		hits: [sheetHit(node, width, rows.length), ...hits.filter(hit => hit.row < body.length + 1), ...hintRegions],
+	};
 }
 
 function paintSessions(node: UiNode, cx: PaintContext): Block {

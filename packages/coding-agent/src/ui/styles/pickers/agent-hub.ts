@@ -36,7 +36,7 @@ import {
 } from "../../overlays/pickers/agent-hub-model";
 import { keyLabel } from "../../keys/hints";
 import { agentColored } from "../../tools/agent-identity";
-import { bindingGlyph } from "../panels/common";
+import { bindingGlyph, hintHits, layoutHintSegments } from "../panels/common";
 
 /** A row's role badge. */
 export interface HubBadge {
@@ -621,7 +621,12 @@ function detailPanel(
 
 // ─── Sections ───────────────────────────────────────────────────────────────
 
-function keyHints(pen: Pen, view: HubAgentsView, narrowDetails: boolean, inner: number): string {
+function keyHints(
+	pen: Pen,
+	view: HubAgentsView,
+	narrowDetails: boolean,
+	inner: number,
+): { text: string; ranges: ReturnType<typeof layoutHintSegments>["ranges"] } {
 	const next = view.viewMode === "roster" ? "by parent" : "flat";
 	const filter = view.filter.editing
 		? `/${fieldText(view.filter)}  ·  `
@@ -633,20 +638,46 @@ function keyHints(pen: Pen, view: HubAgentsView, narrowDetails: boolean, inner: 
 	const esc = bindingGlyph("tui.select.cancel", "escape", theme);
 	const pages = `${bindingGlyph("tui.select.pageUp", "pageUp", theme)}/${bindingGlyph("tui.select.pageDown", "pageDown", theme)}`;
 	const tab = keyLabel(theme, "tab");
-	if (narrowDetails)
-		return pen.theme.fg(
-			"dim",
-			`${filter}1:agents  2:activity  ${tab}:roster  ${pages}:scroll  ${ok}:open  t:${next}  ${esc}:roster`,
-		);
-	if (inner < FULL_HINTS_WIDTH)
-		return pen.theme.fg(
-			"dim",
-			`${filter}j/k:select  ${ok}:open  t:${next}  ${tab}:details  r/x:manage  ${esc}:close`,
-		);
-	return pen.theme.fg(
-		"dim",
-		`${filter}1:agents  2:activity  j/k/wheel:select  ${pages}:details  ${ok}/click:open  t:${next}  r:revive  x:kill  ${esc}:close`,
-	);
+	const layout = narrowDetails
+		? layoutHintSegments(
+				[
+					{ text: `${filter}1:agents` },
+					{ text: "2:activity" },
+					{ text: `${tab}:roster` },
+					{ text: `${pages}:scroll` },
+					{ text: `${ok}:open`, act: "open" },
+					{ text: `t:${next}`, act: "view" },
+					{ text: `${esc}:roster` },
+				],
+				"  ",
+			)
+		: inner < FULL_HINTS_WIDTH
+			? layoutHintSegments(
+					[
+						{ text: `${filter}j/k:select` },
+						{ text: `${ok}:open`, act: "open" },
+						{ text: `t:${next}`, act: "view" },
+						{ text: `${tab}:details` },
+						{ text: "r/x:manage" },
+						{ text: `${esc}:close`, act: "close" },
+					],
+					"  ",
+				)
+			: layoutHintSegments(
+					[
+						{ text: `${filter}1:agents` },
+						{ text: "2:activity" },
+						{ text: "j/k/wheel:select" },
+						{ text: `${pages}:details` },
+						{ text: `${ok}/click:open`, act: "open" },
+						{ text: `t:${next}`, act: "view" },
+						{ text: "r:revive", act: "revive" },
+						{ text: "x:kill", act: "kill" },
+						{ text: `${esc}:close`, act: "close" },
+					],
+					"  ",
+				);
+	return { text: theme.fg("dim", layout.text), ranges: layout.ranges };
 }
 
 function paintAgents(node: UiNode, pen: Pen, view: HubAgentsView, width: number, height: number) {
@@ -702,7 +733,11 @@ function paintAgents(node: UiNode, pen: Pen, view: HubAgentsView, width: number,
 		divider = rule(pen, width);
 	}
 	const hints = keyHints(pen, view, !split && view.narrowDetails, inner);
-	return { lines: [top, ...body, divider, frameRow(pen, hints, width), bottomBorder(pen, width)], hits };
+	for (const hit of hintHits(hints.ranges, { row: contentRows + 2, col: 2, width: inner, node })) {
+		const { node: _, ...rowHit } = hit;
+		hits.push(rowHit);
+	}
+	return { lines: [top, ...body, divider, frameRow(pen, hints.text, width), bottomBorder(pen, width)], hits };
 }
 
 function sectionTabs(pen: Pen, section: "agents" | "activity", hovered?: string | null): string {
@@ -773,17 +808,25 @@ function paintActivity(node: UiNode, pen: Pen, view: HubActivityView, width: num
 		topBorder(pen, width, "Agent Hub"),
 		...body.slice(0, contentRows).map(line => frameRow(pen, line, width)),
 	];
-	lines.push(rule(pen, width));
-	lines.push(
-		frameRow(
-			pen,
-			theme.fg(
-				"dim",
-				`1:agents  j/k:select  ${bindingGlyph("tui.select.confirm", "enter", theme)}:transcript  ${keyLabel(theme, "space")}:follow  f:filter  s:scope  /:search  ${bindingGlyph("tui.select.cancel", "escape", theme)}:close`,
-			),
-			width,
-		),
+	const hints = layoutHintSegments(
+		[
+			{ text: "1:agents" },
+			{ text: "j/k:select" },
+			{ text: `${bindingGlyph("tui.select.confirm", "enter", theme)}:transcript`, act: "open" },
+			{ text: `${keyLabel(theme, "space")}:follow`, act: "follow" },
+			{ text: "f:filter", act: "filter" },
+			{ text: "s:scope", act: "agents" },
+			{ text: "/:search", act: "filter" },
+			{ text: `${bindingGlyph("tui.select.cancel", "escape", theme)}:close`, act: "close" },
+		],
+		"  ",
 	);
+	for (const hit of hintHits(hints.ranges, { row: contentRows + 2, col: 2, width: inner, node })) {
+		const { node: _, ...rowHit } = hit;
+		hits.push(rowHit);
+	}
+	lines.push(rule(pen, width));
+	lines.push(frameRow(pen, theme.fg("dim", hints.text), width));
 	lines.push(bottomBorder(pen, width));
 	return { lines, hits };
 }

@@ -802,6 +802,9 @@ export function UsageDashboard(props: { readonly model: UsageDashboardModel }): 
 					onAction={act => {
 						if (act === "refresh") void model.refresh();
 						else if (act === "close") model.close();
+						else if (act === "detail") model.setView("detail");
+						else if (act === "overview") model.setView("overview");
+						else if (act === "back") model.back();
 					}}
 					onSelect={(item, event) => {
 						if (event.key.split("/").pop() === "tabs" && (item === "overview" || item === "detail"))

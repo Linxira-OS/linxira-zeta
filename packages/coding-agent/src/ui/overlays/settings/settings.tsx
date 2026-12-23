@@ -1045,6 +1045,11 @@ export function SettingsWindow(props: {
 	// ── Events ──────────────────────────────────────────────────────────
 
 	const onEvent = (event: UiEvent): void => {
+		if (event.type === "action" && event.act === "x-prefs-key" && typeof event.value === "string") {
+			const key = event.value;
+			onKey({ id: key, kind: "press", raw: "", ...(key === "space" ? { text: " " } : {}) });
+			return;
+		}
 		const page = searching() ? null : hostPage();
 		if (page) {
 			const window =
@@ -1371,6 +1376,13 @@ export function SettingsWindow(props: {
 					: sectionFocus()
 						? M.settingsFooterSections
 						: M.settingsFooterDefault,
+			footerKeys: searching()
+				? ["enter", "tab", "escape"]
+				: bodyView
+					? ["tab", "escape"]
+					: sectionFocus()
+						? ["down", "tab", "right", "escape"]
+						: ["enter", "tab", undefined, "escape"],
 			menuPreview: { rows: ["theme.dark", "theme.light"], line: previewLine() },
 			error: open?.kind === "text" ? open.error : undefined,
 			body: bodyView,
