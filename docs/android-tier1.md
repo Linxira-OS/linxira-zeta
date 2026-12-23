@@ -99,6 +99,11 @@ committed.
 ## Known holds
 
 - **Owner hold 2026-11-12:** Android native development and formal release assets are paused (ADR-0034 / roadmap Owner holds). The source, CLI interface, and debug-build evidence stay available; no device/emulator install, release key, or release asset is produced while held. The owner said 「安卓这边可以先挂着，等我后面开，反正现在接口有就行了」; re-entry requires the owner to reopen Android.
+- The WebView opens the paired host root and exposes one overflow entry per pages route
+  it needs (`Sessions` → `/resume`). Route names are one bundle segment; `HostTarget.pagesUrl`
+  rejects anything that could escape the root or smuggle a query/fragment, and the WebView
+  client still permits only same-origin main-frame navigation. `PagesRouteTest` covers the URL
+  builder; the route itself is the `zeta-pages` bundle's (see `docs/zeta-serve-web.md`).
 - The CLI build, unit tests, and debug APK are verified on this Windows host;
   **no device/emulator install or instrumentation run** was performed.
   `adb devices -l` is empty; do not claim a working install on a phone.
