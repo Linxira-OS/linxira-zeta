@@ -161,6 +161,11 @@ function paintComposer(node: UiNode, cx: PaintContext): Block {
 	const bottom = shape.bottom?.(chrome);
 	if (bottom !== undefined) rows.push(bottom);
 
+	// The telemetry info row sits under the shape, outside its chrome: text
+	// only, never a hit target and never the field's caret.
+	const info = node.children().find(child => child.key() === "info");
+	if (info) rows.push(...cx.paint(info, cx.width).rows);
+
 	// The popup covers the transcript above the composer rather than taking room from it.
 	const popup = node.children().find(child => {
 		if (child.kind === "overlay") return true;

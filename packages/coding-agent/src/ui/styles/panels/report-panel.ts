@@ -5,7 +5,7 @@
  */
 import { type Block, defineRolePainter, EMPTY_BLOCK } from "@linxiraos/pi-tui/term/paint";
 import { visibleWidth } from "@linxiraos/pi-tui/text/width";
-import { boxRows, termOf } from "./common";
+import { boxRows, hintHits, layoutHintSegments, termOf } from "./common";
 
 /** How far the report body scrolls: written by each terminal paint, read by the panel's scroll keys. */
 export interface ReportGeometry {
@@ -48,8 +48,19 @@ defineRolePainter("col", "zeta.report", (node, cx): Block => {
 		});
 	}
 	if (term.geometry) term.geometry.maxOffset = maxOffset;
-	const hint = `${overflow ? "PgUp/PgDn scroll · " : ""}${term.closeKey ?? "Esc"} to close`;
-	const content = ["", ...rows, "", theme.fg("muted", hint)];
+	const hint = layoutHintSegments(
+		[
+			...(overflow ? [{ text: "PgUp/PgDn scroll" }] : []),
+			{ text: `${term.closeKey ?? "Esc"} to close`, act: "close" },
+		],
+		" · ",
+	);
+	const content = ["", ...rows, "", theme.fg("muted", hint.text)];
 	const box = boxRows(theme, (term.title ?? "").replace(/\s*\n\s*/g, " "), content, cx.width);
-	return { rows: term.maxRows === undefined ? box : box.slice(0, Math.max(0, term.maxRows)) };
+	const out = term.maxRows === undefined ? box : box.slice(0, Math.max(0, term.maxRows));
+	const hintRow = content.length;
+	return {
+		rows: out,
+		hits: hintRow < out.length ? hintHits(hint.ranges, { row: hintRow, col: 2, width: inner, node }) : [],
+	};
 });

@@ -219,7 +219,10 @@ punctuation from Chinese IMEs is auto-normalized):
   [`docs/plan-approval.md`](/docs/plan-approval.md).
 
 Full command reference and the routing model live in
-[`docs/remote-workspaces.md`](/docs/remote-workspaces.md).
+[`docs/remote-workspaces.md`](/docs/remote-workspaces.md). Remote SSH hosts
+(`zetacode remote add/list/attach`) open a managed loopback SSH tunnel to a
+remote `zetacode serve`, which owns the attached session and execution; see
+[Remote SSH hosts](/docs/remote-workspaces.md#remote-ssh-hosts).
 
 ## Desktop tray
 
@@ -245,16 +248,22 @@ binary is refused on purpose.
 
 ## CLI sidebar and turn telemetry
 
-Two display features live in the interactive TUI:
+Interactive TUI displays:
 
-- **Sidebar** (`/sidebar`, or the `tui.sidebar` setting): a 36-column right-hand
-  gutter showing the context gauge, todo progress, detached subagents, MCP
-  server health, unread side questions (click the entry to open `/btw queue`),
-  and a cached Git panel with the current branch, ahead/behind,
+- **Sidebar** (`/sidebar`, or the `tui.sidebar` setting, on by default): a
+  36-column right-hand gutter showing the context gauge, todo progress, detached
+  subagents, MCP server health, unread side questions (click the entry to open
+  `/btw queue`), and a cached Git panel with the current branch, ahead/behind,
   staged/unstaged/untracked counts, and the last five commits. The Git panel
   hides itself outside a repository (or with Git integration disabled), and
-  the sidebar needs at least 100 terminal columns; scrolled-back history never
-  contains sidebar text.
+  the sidebar needs at least 100 terminal columns; narrower terminals hide it
+  automatically and scrolled-back history never contains sidebar text.
+- **Composer info row**: a dim telemetry line under the input shows the current
+  turn's elapsed time, session tokens, prompt-cache hit rate, and (when enabled)
+  live generation tok/s.
+- **Transcript actions**: click a tool card header to expand or collapse it; a
+  finished assistant answer offers **Copy** and **Fork** buttons; right-click a
+  text selection in the transcript to copy it (a short "copied" toast confirms).
 - **Turn telemetry** (`statusLine.turnTelemetry`, on by default): a dim line
   above the editor after each turn showing throughput (tokens/s), time to
   first token, duration, tokens, and cost. Add the `turn_stats` status-line

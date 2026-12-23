@@ -434,10 +434,78 @@ export function resetLabel(nowMs: number, resetMs: number): { text: string; titl
 
 export type UsageView = "overview" | "detail";
 
+/** The current conversation's summary from the live session stats (no transcript scan). */
+export interface UsageDashboardSessionSummary {
+	readonly id?: string;
+	readonly title?: string;
+	/** Active `provider/model`, when the session has one. */
+	readonly model?: string;
+	readonly requests: number;
+	readonly totalTokens: number;
+	readonly cost: number;
+	/** The main session's own spend, excluding completed task-result child billing. */
+	readonly ownCost?: number;
+	/** The main session's own token volume (input + output + cache write), excluding child task billing. */
+	readonly ownTokens?: number;
+	/** The main session's own assistant requests. */
+	readonly ownRequests?: number;
+}
+
+/** A subagent's outcome as the usage dashboard summarizes it. */
+export type UsageDashboardSubagentOutcome = "running" | "completed" | "failed" | "aborted";
+
+/** One subagent row in the session/subagent usage breakdown. */
+export interface UsageDashboardSubagentRow {
+	readonly id: string;
+	readonly name: string;
+	readonly role?: string;
+	readonly model?: string;
+	readonly outcome: UsageDashboardSubagentOutcome;
+	readonly tokens: number;
+	readonly requests: number;
+	readonly tools: number;
+	readonly cost: number;
+	readonly durationMs: number;
+	/** Tokens per second over the measured duration, when both are positive. */
+	readonly speed?: number;
+	readonly contextTokens?: number;
+	readonly contextWindow?: number;
+}
+
+/** Main-versus-subagent usage for the current session. */
+export interface UsageDashboardSubagentsSummary {
+	readonly rows: readonly UsageDashboardSubagentRow[];
+	readonly count: number;
+	readonly running: number;
+	readonly completed: number;
+	readonly failed: number;
+	readonly aborted: number;
+	/** Completed over finished (completed + failed + aborted); absent before any finished subagent. */
+	readonly successRate?: number;
+	readonly cost: number;
+	readonly tokens: number;
+	readonly requests: number;
+	readonly averageCost: number;
+	readonly averageTokens: number;
+	readonly averageRequests: number;
+}
+
+/** The repository the dashboard was opened from. */
+export interface UsageDashboardRepoSummary {
+	readonly root: string;
+	readonly name: string;
+}
+
 export interface UsageDashboardData {
 	readonly reports: UsageReport[];
 	readonly sessionAiu?: AiuTotals;
 	readonly unavailableAccounts?: readonly UnavailableUsageAccount[];
+	/** Current-session model/usage summary, when the host can supply it. */
+	readonly session?: UsageDashboardSessionSummary;
+	/** Subagent usage breakdown for the current session, when the host can supply it. */
+	readonly subagents?: UsageDashboardSubagentsSummary;
+	/** Current-repository identity, when the host can supply it. */
+	readonly repo?: UsageDashboardRepoSummary;
 }
 
 export interface UsageDashboardOptions extends UsageDashboardData {
@@ -451,6 +519,8 @@ export interface UsageDashboardOptions extends UsageDashboardData {
 	readonly loadActivity: (push: (points: DailyActivityPoint[]) => void, signal: AbortSignal) => Promise<void>;
 	/** Re-fetch the reports (`r`); null when nothing came back. */
 	readonly refresh?: () => Promise<UsageDashboardData | null>;
+	/** Open a subagent's transcript/details from its usage row. */
+	readonly onOpenSubagent?: (id: string) => void;
 	readonly onClose: () => void;
 	/** Terminal rows (the sheet fills them). */
 	readonly terminalRows: () => number;
@@ -483,7 +553,13 @@ export class UsageDashboardModel {
 	readonly loaded: Promise<void>;
 
 	constructor(readonly options: UsageDashboardOptions) {
-		this.data = { reports: options.reports, unavailableAccounts: options.unavailableAccounts };
+		this.data = {
+			reports: options.reports,
+			unavailableAccounts: options.unavailableAccounts,
+			...(options.session ? { session: options.session } : {}),
+			...(options.subagents ? { subagents: options.subagents } : {}),
+			...(options.repo ? { repo: options.repo } : {}),
+		};
 		this.nowMs = this.now();
 		this.cards = buildProviderCards(this.data.reports, this.nowMs, this.data.unavailableAccounts);
 		this.loaded = this.#load();
@@ -553,7 +629,14 @@ export class UsageDashboardModel {
 			const data = await refresh();
 			if (this.#closed) return;
 			if (data) {
-				this.data = data;
+				// A refresh may carry only the reports; keep the session/repo context.
+				this.data = {
+					reports: data.reports,
+					unavailableAccounts: data.unavailableAccounts,
+					...((data.session ?? this.data.session) ? { session: data.session ?? this.data.session } : {}),
+					...((data.subagents ?? this.data.subagents) ? { subagents: data.subagents ?? this.data.subagents } : {}),
+					...((data.repo ?? this.data.repo) ? { repo: data.repo ?? this.data.repo } : {}),
+				};
 				this.nowMs = this.now();
 				this.cards = buildProviderCards(data.reports, this.nowMs, data.unavailableAccounts);
 				this.#detail = null;
@@ -570,6 +653,12 @@ export class UsageDashboardModel {
 	back(): void {
 		if (this.view === "detail") this.setView("overview");
 		else this.close();
+	}
+
+	/** Open a subagent's transcript and details from a usage row. */
+	openSubagent(id: string): void {
+		if (this.#closed) return;
+		this.options.onOpenSubagent?.(id);
 	}
 
 	close(): void {

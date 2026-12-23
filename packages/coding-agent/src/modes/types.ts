@@ -454,6 +454,8 @@ export interface AgentHubOpenOptions {
 	initialSection?: "agents" | "activity";
 	/** Open Activity filtered to this subagent. */
 	activityAgentId?: string;
+	/** Open this subagent's transcript viewer directly (e.g. from a usage row). */
+	initialAgentId?: string;
 	/** The agents-hub key: on a native host showing tray cards, focus moves into the tray instead. */
 	trayFirst?: boolean;
 }

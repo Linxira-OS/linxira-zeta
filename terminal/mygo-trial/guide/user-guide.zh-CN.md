@@ -1,19 +1,15 @@
 # Zeta Terminal 用户指南
-
 面向日常使用的简短说明。完整文档：<https://linxira-os.github.io/zh/docs/>。
 
 ## 支持的平台
-
 - **Windows 10/11 x64**：需要 WebView2，以及 Nushell 或 PowerShell 7+（`pwsh.exe`）。不支持 Windows PowerShell 5.1 和 `cmd.exe`。
 - **Linux x64**：需要 GTK 4 和 WebKitGTK 6.0。推荐 Nushell，也支持 Bash、Zsh 和 Fish。
 - **全家桶安装包**会在 Terminal 宿主旁携带匹配版本的 `zetacode` CLI 与 `zetaide`，并优先使用它们。**纯 Terminal 包**不携带两者，使用 PATH 或系统包提供的匹配命令（Arch/LinxiraOS 可选择系统包）。
 
 ## 首次启动
-
 启动 Zeta Terminal。新配置首次打开会显示中英文欢迎指南，并带有语言下拉菜单：选择后立即切换整个界面并记住选择；之后可随时按 `F1` 重新打开。起始工作区会打开终端与右侧 Widget 栏。窗口使用 Zeta Terminal 自己的顶部栏、标签页、工作区菜单以及最小化/最大化/关闭按钮，不显示原生菜单栏。
 
 ## 工作区、标签页、窗格和窗口
-
 - 点击顶部栏的工作区名称可以打开、保存、切换或新建工作区；右键工作区名称会弹出 Open、Save、New、Rename、Delete 菜单。多个工作区会保存在 Terminal 配置中；不再有常驻左侧栏。
 - 顶部标签页是页面级 Tab。在标签栏新建、关闭、重命名、拖动排序标签页；把标签页拖出窗口边缘（或选择 **Move tab to new window**）可拆成独立窗口。
 - 页面内的每个贴图/窗格拥有自己的小标签栏，可放置终端、文件树、浏览器、系统信息、资源管理器等区块。可以拆分窗格、拖动分隔线调整大小或放大当前窗格；窗格标签也可以拖出成为独立窗口。
@@ -23,8 +19,8 @@
 
 ## 托盘与后台行为
 
-- Zeta Terminal 在系统托盘保留带自有图标的入口。左键显示或新建窗口；右键菜单提供 Open、New Window、Settings、Start at login、Close to tray 和 Quit。
-- **Close to tray** 默认开启：关闭窗口只会隐藏窗口，终端和块会继续运行。在设置或托盘菜单中关闭后，关闭最后一个窗口会退出程序。
+- Zeta Terminal 在系统托盘保留带自有图标的入口。左键显示或新建窗口；右键菜单提供 Open、New Window、Settings、Refresh backend、Restart backend、Stop backend、Start at login、Close to tray 和 Quit。Refresh 重新读取后端视图；Restart 重启宿主与内嵌 `wavesrv`；Stop 先关闭内嵌后端再退出宿主。
+- **Close to tray** 默认开启：关闭窗口只会隐藏窗口，终端和块会继续运行。仍有终端会话运行时，关闭窗口会询问要 **Hide to tray** 还是 **Keep open**，不会静默隐藏。在设置或托盘菜单中关闭 Close to tray 后，关闭最后一个窗口会退出程序。
 - **Start at login** 默认关闭。开启后，登录启动时若托盘可用会直接隐藏到托盘。
 - 同一配置只允许一个 Zeta Terminal 主机运行；再次启动会聚焦或恢复已有窗口。
 
@@ -49,7 +45,11 @@
 - `tui`（默认）：普通终端界面。
 - `tsp`：使用 Zeta Terminal 内的原生 TSP 界面。
 
-启用 TSP 后请新建终端块再启动智能体。TSP 支持会话记录、工具卡片、选择器、对话框和输入框；无法响应或不支持 TSP 的客户程序会回退到终端输出。Zeta Code 会把工作目录变化上报给终端，文件树会跟随当前工作区。
+启用 TSP 后请新建终端块再启动智能体。TSP 支持会话记录、工具卡片、选择器、对话框和输入框；无法响应或不支持 TSP 的客户程序会回退到终端输出。普通文本与 Markdown 文本可选择；选中后右键可复制到剪贴板（可点击的树/选择器行保留自己的操作，不会劫持点击）。Zeta Code 会把工作目录变化上报给终端，文件树会跟随当前工作区。
+
+## 远程 SSH
+
+远程 SSH 让远端 `zetacode serve` 拥有会话和执行，Zeta Terminal 只负责显示。用 `zetacode remote add <name> --host <address> [--user <user>] [--port <port>] [--remote-port 43143]` 配置主机（也可以把已有的 `zetacode ssh add` 主机用 `zetacode remote add <name>` 提升为远程 SSH 主机），然后在命令面板、窗口菜单或添加面板打开 **远程 SSH**。选择主机后会创建运行随包 `zetacode remote attach <host>` 的终端块，它启动受控的仅 loopback SSH 隧道并 attach 完整 TUI。会话、工具与模型调用都在远端；关闭本地视图不会停止远端会话。连接需要系统 SSH key/agent 认证（由常规 SSH 配置提供），SSH 端点不会额外要求 Zeta TOTP。手机扫码/设备密钥配对和每端点 2FA 策略不在本批范围内。
 
 ## 浏览器与预览块
 网页块使用系统 WebView（Windows 为 WebView2，Linux 为 WebKitGTK），带原生浏览器栏和标签页；右侧栏的 **网页** 按钮按 `web:defaulturl` 打开（默认是 Zeta 仓库），新建标签页也使用该首页。地址栏搜索在中文界面默认使用必应、英文界面默认使用 Google；自定义 `web:defaultsearch` 模板优先。若希望浏览器从空白页开始，把 `web:defaulturl` 设为 `about:blank`。Windows 上智能体可通过 WebView2 CDP 自动化内嵌页面；Linux 的 WebKitGTK 没有 CDP，智能体浏览器自动化使用外部 Chromium/CDP 回退。

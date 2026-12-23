@@ -1578,13 +1578,13 @@ export const cfgRecap = combine({ enabled: cfgRecapEnabled, idleSeconds: cfgReca
 export const cfgTuiSidebar = register({
 	id: "tui.sidebar",
 	type: "boolean",
-	default: false,
+	default: true,
 	ui: {
 		tab: "appearance",
 		group: "Display",
 		label: "Sidebar",
 		description:
-			"Show the right-hand sidebar (context gauge, todos, subagents, MCP health, and cached git branch/status/recent commits)",
+			"Show the right-hand sidebar when the terminal is wide enough for it (context gauge, todos, subagents, MCP health, and cached git branch/status/recent commits); hidden on narrow widths",
 	},
 });
 

@@ -11,14 +11,23 @@ import type { Accessor, JSXNode } from "@linxiraos/pi-tui";
 import type { BackendTab, BackendTabsState } from "../../backend/client";
 import { shortenPath } from "../../utils/render-utils";
 
+/** The session this client shows while the backend has no tab for it yet. */
+export interface SessionTabsCurrent {
+	readonly repoName?: string;
+	readonly path?: string;
+	readonly title?: string;
+}
+
 export interface SessionTabsModel {
 	readonly state: Accessor<BackendTabsState>;
 	readonly onActivate: (tabId: string) => void;
 	readonly onClose: (tabId: string) => void;
 	readonly onAdd: () => void;
+	/** The current session, shown as a default tab before the backend reports any tab. */
+	readonly current?: Accessor<SessionTabsCurrent | undefined>;
 }
 
-function tabPathLabel(tab: BackendTab): string {
+function tabPathLabel(tab: Pick<BackendTab, "projectRoot" | "cwd">): string {
 	const raw = tab.projectRoot || tab.cwd || "";
 	const shortened = shortenPath(raw);
 	return shortened.length > 48 ? `…${shortened.slice(-47)}` : shortened;
@@ -31,6 +40,14 @@ function tabButtonLabel(tab: BackendTab, active: boolean): string {
 	const path = tabPathLabel(tab);
 	const core = path && path !== repo ? `${repo} ${path}` : repo;
 	return marker ? `${marker} ${core}` : core;
+}
+
+/** The fallback current-session tab before the backend reports any tab. */
+function currentTabLabel(current: SessionTabsCurrent | undefined): string {
+	const repo = current?.repoName?.trim() || "";
+	const path = current?.path ? tabPathLabel({ projectRoot: current.path, cwd: current.path }) : "";
+	const core = path && path !== repo ? `${repo} ${path}` : repo;
+	return core ? `▸ ${core}` : "▸ Current session";
 }
 
 export function SessionTabs(props: SessionTabsModel): JSXNode {
@@ -54,8 +71,24 @@ export function SessionTabs(props: SessionTabsModel): JSXNode {
 				}
 			}}
 		>
-			{() =>
-				props.state().tabs.map(tab => (
+			{() => {
+				const tabs = props.state().tabs;
+				if (tabs.length === 0) {
+					const current = props.current?.();
+					return (
+						<row key="current-session" gap="none" align="center">
+							<button
+								key="current"
+								role="zeta.session.tab"
+								text={currentTabLabel(current)}
+								variant="primary"
+								on={true}
+								title={current?.title ?? current?.path ?? "Current session"}
+							/>
+						</row>
+					);
+				}
+				return tabs.map(tab => (
 					<row key={`tab-${tab.id}`} gap="none" align="center">
 						<button
 							key={`open-${tab.id}`}
@@ -81,8 +114,8 @@ export function SessionTabs(props: SessionTabsModel): JSXNode {
 							actions={{ click: `session-tabs.close:${tab.id}` }}
 						/>
 					</row>
-				))
-			}
+				));
+			}}
 			<button
 				key="add"
 				role="zeta.session.tab.add"

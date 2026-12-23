@@ -316,6 +316,11 @@ export function CleansePanel(props: CleansePanelProps): JSXNode {
 			gap="sm"
 			tone={() => ending()?.tone}
 			term={{ title: `/cleanse${request?.trim() ? ` ${request.replace(/\s+/g, " ").trim()}` : ""}` }}
+			onAction={act => {
+				if (act !== "cancel" && act !== "dismiss") return;
+				if (run.ending$()) props.onDismiss?.();
+				else props.onCancel?.();
+			}}
 			onKey={key => {
 				if (!matchesAppInterrupt(key)) return false;
 				if (run.ending$()) props.onDismiss?.();
@@ -340,13 +345,16 @@ export function CleansePanel(props: CleansePanelProps): JSXNode {
 			{() => run.ending$() === "error" && <text key="error" wrap="word" spans={[{ s: "error", t: run.error$() }]} />}
 			{() => {
 				const end = ending();
-				if (!end) return <Hints nodeKey="footer" hints={[{ keys: interruptKbd(), label: "cancel /cleanse" }]} />;
+				if (!end)
+					return (
+						<Hints nodeKey="footer" hints={[{ keys: interruptKbd(), label: "cancel /cleanse", act: "cancel" }]} />
+					);
 				return (
 					<row key="footer" align="center" gap="md" wrap>
 						<text
 							spans={[{ s: end.tone, t: `${currentTheme().symbols.symbol(`status.${end.tone}`)} ${end.label}` }]}
 						/>
-						<Hints hints={[{ keys: interruptKbd(), label: "dismiss" }]} />
+						<Hints hints={[{ keys: interruptKbd(), label: "dismiss", act: "dismiss" }]} />
 					</row>
 				);
 			}}

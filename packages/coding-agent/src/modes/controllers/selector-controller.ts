@@ -48,6 +48,7 @@ import type {
 } from "../../modes/types";
 import type { SessionOAuthAccountList } from "../../session/agent-session-types";
 import type { AiuTotals } from "../../session/aiu-billing";
+import { directSessionMetrics } from "../view-model/overlays/agent-hub-projection";
 import type { ResetCreditAccountStatus, ResetCreditRedeemOutcome } from "../../session/auth-storage";
 import { credentialStoreLabel } from "../../session/auth-broker-config";
 import {
@@ -62,7 +63,12 @@ import { isTranscriptEntry, type TranscriptEntry } from "../../session/session-c
 import { isUserRequestEntry } from "../../session/transcript/transcript-entry";
 import type { TurnAct, TurnMessage } from "../../session/transcript/transcript-actions";
 import type { SessionEntry, SessionTreeNode } from "../../session/session-entries";
-import { findSessionContinuation, readSessionInfo } from "../../session/session-listing";
+import {
+	findSessionContinuation,
+	readSessionInfo,
+	type PickerListing,
+	type SessionInfo,
+} from "../../session/session-listing";
 import { SessionManager } from "../../session/session-manager";
 import { loadPinnedSessionIds, setSessionPinned } from "../../session/session-pins";
 import { sameResumePath } from "../../resume/paths";
@@ -97,7 +103,14 @@ import { getEditorCommand, openInEditor } from "../../utils/external-editor";
 import { collapseSharedUsageReports } from "../../session/usage-display";
 import { loadDirectoryPickerSource } from "../directory-picker-source";
 import { isAttachReplicaPath } from "../../session/attach-replica-path";
-import { isEmptyBackendSession } from "../../backend/client";
+import {
+	type BackendClient,
+	type BackendLiveSession,
+	type BackendLiveSessionsResult,
+	type BackendSessionInfo,
+	type BackendSessionList,
+	isEmptyBackendSession,
+} from "../../backend/client";
 import { mergeAttachSessions, sessionInfoToSelectorEntry } from "./attach-session-merge";
 import type { DirectoryPickerSource } from "../view-model/overlays/directory-picker";
 import type { LiveAgentInfo, SessionSelectorEntry } from "../view-model/overlays/session-selector";
@@ -129,7 +142,11 @@ import { ExtensionDashboard } from "../../ui/overlays/panels/extensions-dashboar
 import { ExtensionDashboardModel } from "../../ui/overlays/panels/extensions-dashboard-model";
 import { LoginDialog, LoginDialogState } from "../../ui/overlays/panels/login-dialog";
 import { UsageDashboard } from "../../ui/overlays/panels/usage-dashboard";
-import { UsageDashboardModel } from "../../ui/overlays/panels/usage-dashboard-model";
+import {
+	type DailyActivityPoint,
+	UsageDashboardModel,
+	type UsageDashboardSubagentsSummary,
+} from "../../ui/overlays/panels/usage-dashboard-model";
 import { AgentHub, type AgentHubHandle, type AgentHubProps } from "../../ui/overlays/pickers/agent-hub";
 import { AgentsHub, type AgentsHubHandle } from "../../ui/overlays/pickers/agents-hub";
 import { CopySelector } from "../../ui/overlays/pickers/copy-selector";
@@ -225,6 +242,244 @@ function treeSize(roots: readonly SessionTreeNode[]): number {
 		for (const child of node.children) pending.push(child);
 	}
 	return size;
+}
+
+/** Lease facts a cached picker listing applies to its rows. */
+export interface PickerLeaseFacts {
+	readonly held: readonly string[];
+	readonly unknown: readonly string[];
+}
+
+/** One pass of a picker listing, with lease liveness already applied. */
+function pickerEntries(
+	sessions: readonly SessionInfo[],
+	probeLeases: (ids: readonly string[]) => PickerLeaseFacts,
+	currentSessionFile: () => string | null,
+	currentRunning: () => boolean,
+): SessionSelectorEntry[] {
+	const entries = sessions.map(sessionInfoToSelectorEntry);
+	const report = probeLeases(entries.map(session => session.segmentId ?? session.id));
+	return applyLocalLeaseLiveness(entries, report, {
+		currentSessionFile: currentSessionFile(),
+		currentRunning: currentRunning(),
+	});
+}
+
+/**
+ * One picker's local listing: indexed rows paint first, the full scan replaces
+ * them once it settles. Both passes are mapped and lease-probed exactly once;
+ * a live tick only reads the cached pass.
+ */
+export class PickerListingCache {
+	readonly #probeLeases: (ids: readonly string[]) => PickerLeaseFacts;
+	readonly #currentSessionFile: () => string | null;
+	readonly #currentRunning: () => boolean;
+	#rows: readonly SessionSelectorEntry[] = [];
+	readonly complete: Promise<SessionSelectorEntry[]>;
+
+	constructor(
+		listing: PickerListing,
+		probeLeases: (ids: readonly string[]) => PickerLeaseFacts,
+		currentSessionFile: () => string | null = () => null,
+		currentRunning: () => boolean = () => false,
+	) {
+		this.#probeLeases = probeLeases;
+		this.#currentSessionFile = currentSessionFile;
+		this.#currentRunning = currentRunning;
+		this.#rows = this.#map(listing.sessions);
+		this.complete = listing.complete.then(rows => {
+			const entries = this.#map(rows);
+			this.#rows = entries;
+			return entries;
+		});
+		// A picker that closes before the scan settles must not report an unhandled rejection.
+		void this.complete.catch(() => {});
+	}
+
+	#map(rows: readonly SessionInfo[]): SessionSelectorEntry[] {
+		return pickerEntries(rows, this.#probeLeases, this.#currentSessionFile, this.#currentRunning);
+	}
+
+	/** The newest pass: indexed rows until the full scan lands, then its rows. */
+	rows(): readonly SessionSelectorEntry[] {
+		return this.#rows;
+	}
+}
+
+/** Backend and local sources behind the attached Resume picker. */
+export interface AttachedSessionListingSource {
+	/** Current backend session id: its tagged row stays discoverable. */
+	readonly sessionId: string;
+	listBackend(): Promise<BackendSessionList>;
+	listLive(): Promise<BackendLiveSessionsResult>;
+	listLocal(): Promise<PickerListing>;
+	probeLeases(ids: readonly string[]): PickerLeaseFacts;
+	currentSessionFile(): string | null;
+	currentRunning(): boolean;
+}
+
+/** One attached listing paint: merged rows plus the backend's live agents. */
+export interface AttachedSessionSnapshot {
+	readonly sessions: SessionSelectorEntry[];
+	readonly agents: LiveAgentInfo[];
+}
+
+/**
+ * Attached Resume listing. The backend owns backend sessions and their
+ * liveness, so every live tick re-reads only the cheap live endpoint; the
+ * local tree is listed once for the picker's lifetime and its full scan fills
+ * `completeSessions()` when it settles. A live tick never scans local sessions
+ * and never waits for the full scan.
+ */
+export class AttachedSessionListing {
+	readonly #source: AttachedSessionListingSource;
+	readonly #local: Promise<PickerListingCache>;
+	#localComplete: readonly SessionSelectorEntry[] | undefined;
+	#backendBase: readonly BackendSessionInfo[] = [];
+	#live = new Map<string, BackendLiveSession>();
+	#running = new Set<string>();
+	#agents: LiveAgentInfo[] = [];
+	#backendRows: SessionSelectorEntry[] = [];
+
+	constructor(source: AttachedSessionListingSource) {
+		this.#source = source;
+		this.#local = source
+			.listLocal()
+			.then(
+				listing =>
+					new PickerListingCache(listing, source.probeLeases, source.currentSessionFile, source.currentRunning),
+			);
+		void this.#local.catch(() => {});
+		void this.#local.then(local =>
+			local.complete.then(
+				rows => {
+					this.#localComplete = rows;
+				},
+				() => {},
+			),
+		);
+	}
+
+	#buildBackendRows(): SessionSelectorEntry[] {
+		return (
+			this.#backendBase
+				.filter(info => !isAttachReplicaPath(info.path))
+				.filter(info => !info.tag || info.id === this.#source.sessionId)
+				// Same empty-session predicate as auto-attach/Pages: header-only or
+				// untitled 0-turn stubs are hidden, while titled or first-prompt
+				// 0-turn sessions stay discoverable.
+				.filter(info => !isEmptyBackendSession(info))
+				.map(info => {
+					const live = this.#live.get(info.id);
+					return {
+						path: `backend:${info.id}`,
+						id: info.id,
+						cwd: info.cwd,
+						// The gateway's branch is the one recorded when the session
+						// started; a worktree session falls back to its linked branch,
+						// exactly as attach target resolution does.
+						branch: info.branch ?? info.worktreeBranch,
+						title: info.name,
+						created: new Date(info.created ?? 0),
+						modified: new Date(info.modified ?? info.created ?? 0),
+						size: info.size ?? 0,
+						...backendRowLiveness(info, live, this.#running.has(info.id)),
+						...(info.ownedExternally ? { ownedExternally: true } : {}),
+						...(info.model ? { model: info.model } : {}),
+						...(info.continuationCount ? { continuationCount: info.continuationCount } : {}),
+						parentSessionPath: info.parentSessionId ? `backend:${info.parentSessionId}` : undefined,
+						firstMessage: info.firstMessage ?? "",
+						allMessagesText: "",
+					};
+				})
+		);
+	}
+
+	#applyBackend(listing: BackendSessionList): void {
+		this.#backendBase = listing.sessions;
+		this.#live = new Map((listing.liveSessions ?? []).map(live => [live.id, live]));
+		this.#running = new Set(listing.runningSessionIds ?? []);
+		this.#agents = (listing.liveAgents ?? []).map(toLiveAgentInfo);
+		this.#backendRows = this.#buildBackendRows();
+	}
+
+	#applyLive(sessions: readonly BackendLiveSession[]): void {
+		this.#live = new Map(sessions.map(live => [live.id, live]));
+		// The live endpoint is authoritative for activity: a session it no longer
+		// reports is not running, even when the opening listing said it was.
+		this.#running = new Set(sessions.filter(live => live.activity === "running").map(live => live.id));
+		this.#backendRows = this.#buildBackendRows();
+	}
+
+	#merge(local: readonly SessionSelectorEntry[]): AttachedSessionSnapshot {
+		return {
+			sessions: mergeAttachSessions(this.#backendRows, local),
+			agents: [...this.#agents],
+		};
+	}
+
+	/** Opening paint: backend rows plus local indexed rows, never the local full scan. */
+	async initial(): Promise<AttachedSessionSnapshot> {
+		const [local, backend] = await Promise.all([this.#local, this.#source.listBackend()]);
+		this.#applyBackend(backend);
+		return this.#merge(local.rows());
+	}
+
+	/** Backend live refresh; local rows and their scan state stay cached. */
+	async refreshLive(): Promise<AttachedSessionSnapshot> {
+		const local = await this.#local;
+		try {
+			this.#applyLive((await this.#source.listLive()).sessions);
+		} catch {
+			// Older gateways lack the live endpoint; the full listing is still cheap
+			// next to the local scan this refresh exists to avoid.
+			this.#applyBackend(await this.#source.listBackend());
+		}
+		return this.#merge(this.#localComplete ?? local.rows());
+	}
+
+	/** Full backend re-list (Tab / live roster); the local pass stays cached. */
+	async refreshAll(): Promise<AttachedSessionSnapshot> {
+		const [local, backend] = await Promise.all([this.#local, this.#source.listBackend()]);
+		this.#applyBackend(backend);
+		return this.#merge(this.#localComplete ?? local.rows());
+	}
+
+	/** The local full scan's rows merged with the newest backend rows. */
+	async completeSessions(): Promise<SessionSelectorEntry[]> {
+		const local = await this.#local;
+		return this.#merge(await local.complete).sessions;
+	}
+}
+
+/** Where `/usage` history streams from: the serve endpoint when attached, else the local worker. */
+export interface UsageActivityLoadOptions {
+	readonly backend?: Pick<BackendClient, "getUsageActivity">;
+	readonly local?: (push: (points: DailyActivityPoint[]) => void, signal?: AbortSignal) => Promise<void>;
+}
+
+/**
+ * Stream the `/usage` heatmap. Attached clients read the serve endpoint and
+ * keep the worker's two-phase semantics: stored rows push first, the coalesced
+ * transcript sync pushes fresh rows (a failed sync leaves the first paint
+ * marked stale by the model). Standalone keeps its local worker.
+ */
+export async function loadUsageActivity(
+	push: (points: DailyActivityPoint[]) => void,
+	signal: AbortSignal | undefined,
+	options: UsageActivityLoadOptions = {},
+): Promise<void> {
+	if (!options.backend) {
+		await (options.local ?? loadDailyActivity)(push, signal);
+		return;
+	}
+	const backend = options.backend;
+	const stored = await backend.getUsageActivity({ signal });
+	if (signal?.aborted) return;
+	if (stored.length > 0) push(stored);
+	const fresh = await backend.getUsageActivity({ sync: true, signal });
+	if (signal?.aborted) return;
+	push(fresh);
 }
 
 /** Menus that open at most once: a repeat request focuses the open one. */
@@ -541,12 +796,21 @@ export class SelectorController {
 	 * idiom): compact subscriptions grid + daily activity heatmap, with the
 	 * classic full report one keypress away. Takes no transcript space.
 	 */
-	showUsageDashboard(reports: UsageReport[], sessionAiu?: AiuTotals): void {
+	showUsageDashboard(
+		reports: UsageReport[],
+		sessionAiu?: AiuTotals,
+		usage?: {
+			readonly readSummary: () => UsageDashboardSubagentsSummary | undefined;
+			readonly onOpenSubagent?: (id: string) => void;
+		},
+	): void {
 		// Checked here, not before the fetch: a repeat `/usage` whose fetch lands
 		// while the first dashboard is open focuses it instead of stacking a copy.
 		const kind = "usage-dashboard";
 		if (this.#focusOpenMenu(kind)) return;
 		const authStorage = this.ctx.session.modelRegistry.authStorage;
+		const sessionManager = this.ctx.sessionManager;
+		const cwd = sessionManager?.getCwd?.() ?? "";
 		const dashboardData = (reports: UsageReport[]) => {
 			const accounts = selectReportableAccounts(
 				collectStoredAccounts(authStorage),
@@ -556,10 +820,49 @@ export class SelectorController {
 				provider: account.provider,
 				label: [accountIdentityLabel(account), usageAuthRejectedHint(account)].filter(Boolean).join(" — "),
 			}));
-			return { reports, unavailableAccounts };
+			const stats =
+				typeof this.ctx.session.getSessionStats === "function" ? this.ctx.session.getSessionStats() : undefined;
+			const model = this.ctx.session.model;
+			const title = sessionManager?.getSessionName?.();
+			const subagents = usage?.readSummary();
+			const usageStats =
+				typeof sessionManager?.getUsageStatistics === "function" ? sessionManager.getUsageStatistics() : undefined;
+			const ownCost =
+				usageStats && Number.isFinite(usageStats.cost) && Number.isFinite(usageStats.subagentCost)
+					? Math.max(0, usageStats.cost - usageStats.subagentCost)
+					: undefined;
+			const direct =
+				ownCost === undefined || stats === undefined
+					? undefined
+					: directSessionMetrics(this.ctx.session as Parameters<typeof directSessionMetrics>[0], ownCost);
+			return {
+				reports,
+				unavailableAccounts,
+				...(stats
+					? {
+							session: {
+								...(stats.sessionId ? { id: stats.sessionId } : {}),
+								...(title ? { title } : {}),
+								...(model ? { model: `${model.provider}/${model.id}` } : {}),
+								requests: stats.assistantMessages ?? 0,
+								totalTokens: stats.tokens?.total ?? 0,
+								cost: stats.cost ?? 0,
+								...(ownCost === undefined ? {} : { ownCost }),
+								...(direct === undefined ? {} : { ownTokens: direct.tokens, ownRequests: direct.requests }),
+							},
+						}
+					: {}),
+				...(subagents ? { subagents } : {}),
+				...(cwd ? { repo: { root: cwd, name: path.basename(cwd) || cwd } } : {}),
+			};
 		};
 		const data = dashboardData(reports);
-		if (reports.length === 0 && data.unavailableAccounts.length === 0 && sessionAiu === undefined) {
+		if (
+			reports.length === 0 &&
+			data.unavailableAccounts.length === 0 &&
+			data.subagents === undefined &&
+			sessionAiu === undefined
+		) {
 			this.ctx.showWarning("No usage data available.");
 			return;
 		}
@@ -586,7 +889,8 @@ export class SelectorController {
 			// A rejection leaves the dashboard up with "History unavailable" in place of the heatmap.
 			loadActivity: async (push, signal) => {
 				try {
-					await loadDailyActivity(push, signal);
+					const backend = this.ctx.backendAttach?.client;
+					await loadUsageActivity(push, signal, backend ? { backend } : {});
 				} catch (error) {
 					logger.warn("Usage activity history unavailable", {
 						error: error instanceof Error ? error.message : String(error),
@@ -599,6 +903,12 @@ export class SelectorController {
 				return refreshed && dashboardData(refreshed);
 			},
 			terminalRows: () => size().rows,
+			onOpenSubagent: usage?.onOpenSubagent
+				? id => {
+						this.#closeMenu(menu);
+						usage.onOpenSubagent?.(id);
+					}
+				: undefined,
 			onClose: () => this.#closeMenu(menu),
 		});
 		// Keep focus on the stable layer when the dashboard rebuilds its body.
@@ -2189,59 +2499,29 @@ export class SelectorController {
 			// A client attached to a host may still have a local session tree of
 			// its own (the previous standalone history, or a different backend's
 			// store). Show both: an empty backend picker must never hide local
-			// conversations that are still resumable.
+			// conversations that are still resumable. The local tree is listed
+			// once for the picker's lifetime, so the 1s live refresh re-reads only
+			// the backend's cheap live roster.
 			const attachLiveAgents: LiveAgentInfo[] = [];
-			const loadAttachedSessions = async (): Promise<SessionSelectorEntry[]> => {
-				const [backendListing, localListing] = await Promise.all([
-					attached.client.listSessions(),
-					SessionManager.listAllForPicker(),
-				]);
-				const running = new Set(backendListing.runningSessionIds ?? []);
-				const liveById = new Map((backendListing.liveSessions ?? []).map(live => [live.id, live]));
-				attachLiveAgents.splice(
-					0,
-					attachLiveAgents.length,
-					...(backendListing.liveAgents ?? []).map(toLiveAgentInfo),
-				);
-				const backendSessions: SessionSelectorEntry[] = backendListing.sessions
-					.filter(info => !isAttachReplicaPath(info.path))
-					.filter(info => !info.tag || info.id === attached.sessionId)
-					// Same empty-session predicate as auto-attach/Pages: header-only or
-					// untitled 0-turn stubs are hidden, while titled or first-prompt
-					// 0-turn sessions stay discoverable.
-					.filter(info => !isEmptyBackendSession(info))
-					.map(info => ({
-						path: `backend:${info.id}`,
-						id: info.id,
-						cwd: info.cwd,
-						// The gateway's branch is the one recorded when the session
-						// started; a worktree session falls back to its linked branch,
-						// exactly as attach target resolution does.
-						branch: info.branch ?? info.worktreeBranch,
-						title: info.name,
-						created: new Date(info.created ?? 0),
-						modified: new Date(info.modified ?? info.created ?? 0),
-						size: info.size ?? 0,
-						...backendRowLiveness(info, liveById.get(info.id), running.has(info.id)),
-						...(info.ownedExternally ? { ownedExternally: true } : {}),
-						...(info.model ? { model: info.model } : {}),
-						...(info.continuationCount ? { continuationCount: info.continuationCount } : {}),
-						parentSessionPath: info.parentSessionId ? `backend:${info.parentSessionId}` : undefined,
-						firstMessage: info.firstMessage ?? "",
-						allMessagesText: "",
-					}));
-				const localSessions = localListing.complete ? await localListing.complete : localListing.sessions;
-				const localEntries = localSessions.map(sessionInfoToSelectorEntry);
-				const leaseReport = probeSessionLeases(localEntries.map(session => session.segmentId ?? session.id));
-				const localStatus = applyLocalLeaseLiveness(localEntries, leaseReport, {
-					currentSessionFile: this.ctx.sessionManager.getSessionFile?.() ?? null,
-					currentRunning: this.ctx.session.isStreaming,
-				});
-				return mergeAttachSessions(backendSessions, localStatus);
-			};
-			const [allSessions, pinnedIds] = await Promise.all([loadAttachedSessions(), loadPinnedSessionIds()]);
+			const attachedListing = new AttachedSessionListing({
+				sessionId: attached.sessionId,
+				listBackend: () => attached.client.listSessions(),
+				listLive: () => attached.client.listLiveSessions(),
+				listLocal: () => SessionManager.listAllForPicker(),
+				probeLeases: probeSessionLeases,
+				currentSessionFile: () => this.ctx.sessionManager.getSessionFile?.() ?? null,
+				currentRunning: () => this.ctx.session.isStreaming,
+			});
+			const [attachInitial, pinnedIds] = await Promise.all([attachedListing.initial(), loadPinnedSessionIds()]);
+			attachLiveAgents.splice(0, attachLiveAgents.length, ...attachInitial.agents);
+			const allSessions = attachInitial.sessions;
 			const initialLiveSessions = allSessions;
 			sessions = allSessions.filter(session => sameResumePath(session.cwd, cwd));
+			const completeAttachedSessions = attachedListing
+				.completeSessions()
+				.then(all => all.filter(session => sameResumePath(session.cwd, cwd)));
+			// The picker may close before the local scan lands; the overlay drops it.
+			void completeAttachedSessions.catch(() => {});
 			const historyStorage = this.ctx.historyStorage;
 			const historyMatcher = historyStorage
 				? (query: string) => historyStorage.matchingSessionIds(query)
@@ -2288,17 +2568,29 @@ export class SelectorController {
 					await attached.client.send(session.id, { type: "abort" });
 				},
 				projectName: path.basename(cwd),
-				loadAllSessions: async () => ({ sessions: await loadAttachedSessions() }),
+				loadAllSessions: async () => {
+					const snapshot = await attachedListing.refreshAll();
+					attachLiveAgents.splice(0, attachLiveAgents.length, ...snapshot.agents);
+					return {
+						sessions: snapshot.sessions,
+						complete: attachedListing.completeSessions(),
+					};
+				},
 				loadLive: async scope => {
-					const all = await loadAttachedSessions();
-					return scope === "all" ? all : all.filter(session => sameResumePath(session.cwd, cwd));
+					const snapshot = await attachedListing.refreshLive();
+					attachLiveAgents.splice(0, attachLiveAgents.length, ...snapshot.agents);
+					return scope === "all"
+						? snapshot.sessions
+						: snapshot.sessions.filter(session => sameResumePath(session.cwd, cwd));
 				},
 				liveSessions: initialLiveSessions,
 				liveAgents: attachLiveAgents,
-				loadLiveRoster: async () => ({
-					sessions: await loadAttachedSessions(),
-					agents: [...attachLiveAgents],
-				}),
+				loadLiveRoster: async () => {
+					const snapshot = await attachedListing.refreshAll();
+					attachLiveAgents.splice(0, attachLiveAgents.length, ...snapshot.agents);
+					return { sessions: snapshot.sessions, agents: [...attachLiveAgents] };
+				},
+				completeSessions: completeAttachedSessions,
 				currentSessionPath: `backend:${attached.sessionId}`,
 				pinnedIds,
 				historyMatcher,
@@ -2343,33 +2635,28 @@ export class SelectorController {
 				),
 				loadPinnedSessionIds(),
 			]);
-			sessions = listing.sessions;
-			const leaseReport = probeSessionLeases(sessions.map(session => session.segmentId ?? session.id));
-			sessions = applyLocalLeaseLiveness(sessions, leaseReport, {
-				currentSessionFile: this.ctx.sessionManager.getSessionFile?.() ?? null,
-				currentRunning: this.ctx.session?.isStreaming === true,
-			});
-			const refreshStandaloneSessions = async (
-				scope: "folder" | "all",
-			): Promise<readonly SessionSelectorEntry[]> => {
-				const refreshed =
-					scope === "all"
-						? await SessionManager.listAllForPicker()
-						: await SessionManager.listForPicker(
-								cwd,
-								workspacePath === undefined ? this.ctx.sessionManager.getSessionDir() : undefined,
-								undefined,
-								cfgSessionWorktreeScope.get(this.ctx.settings),
-								this.ctx.settings,
-							);
-				const rows = refreshed.complete ? await refreshed.complete : refreshed.sessions;
-				const entries = rows.map(sessionInfoToSelectorEntry);
-				const report = probeSessionLeases(entries.map(session => session.segmentId ?? session.id));
-				return applyLocalLeaseLiveness(entries, report, {
-					currentSessionFile: this.ctx.sessionManager.getSessionFile?.() ?? null,
-					currentRunning: this.ctx.session?.isStreaming === true,
-				});
+			// Two passes once per picker: indexed rows paint first and the full
+			// scan fills later; the 1s live tick reads the cached rows instead of
+			// rescanning the session tree.
+			const folderCache = new PickerListingCache(
+				listing,
+				probeSessionLeases,
+				() => this.ctx.sessionManager.getSessionFile?.() ?? null,
+				() => this.ctx.session?.isStreaming === true,
+			);
+			sessions = [...folderCache.rows()];
+			let allCache: PickerListingCache | undefined;
+			const loadAllSessionsCached = async (): Promise<PickerListingCache> => {
+				allCache ??= new PickerListingCache(
+					await SessionManager.listAllForPicker(),
+					probeSessionLeases,
+					() => this.ctx.sessionManager.getSessionFile?.() ?? null,
+					() => this.ctx.session?.isStreaming === true,
+				);
+				return allCache;
 			};
+			const refreshStandaloneSessions = async (scope: "folder" | "all"): Promise<readonly SessionSelectorEntry[]> =>
+				scope === "all" ? (await loadAllSessionsCached()).rows() : folderCache.rows();
 			const historyStorage = this.ctx.historyStorage;
 			const historyMatcher = historyStorage
 				? (query: string) => historyStorage.matchingSessionIds(query)
@@ -2442,8 +2729,11 @@ export class SelectorController {
 				},
 				historyMatcher,
 				projectName: path.basename(cwd),
-				completeSessions: listing.complete,
-				loadAllSessions: () => SessionManager.listAllForPicker(),
+				completeSessions: folderCache.complete,
+				loadAllSessions: async () => {
+					const all = await loadAllSessionsCached();
+					return { sessions: [...all.rows()], complete: all.complete };
+				},
 				pinnedIds,
 				// Tolerant of partial contexts and in-memory sessions (undefined file means no marker).
 				currentSessionPath: this.ctx.sessionManager.getSessionFile?.() ?? undefined,
@@ -3113,7 +3403,8 @@ export class SelectorController {
 		// A repeat request reuses the open hub, still honoring its deep link (`/hub` → activity).
 		const reuseOpenHub = (): boolean => {
 			if (!this.#focusOpenMenu("agent-hub")) return false;
-			if (options?.activityAgentId) this.#agentHub?.showActivity(options.activityAgentId);
+			if (options?.initialAgentId) this.#agentHub?.showAgent(options.initialAgentId);
+			else if (options?.activityAgentId) this.#agentHub?.showActivity(options.activityAgentId);
 			else if (options?.initialSection) this.#agentHub?.showSection(options.initialSection);
 			return true;
 		};
@@ -3161,6 +3452,10 @@ export class SelectorController {
 					hubKeys,
 					onClose: () => viewer?.close(),
 					onHubClose: done,
+					onOpenMainUsage: () => {
+						done();
+						void this.ctx.handleUsageCommand();
+					},
 					initialEntryId: entryId,
 					actions: transcriptActions,
 					hour12: this.ctx.shell.hour12,
@@ -3226,6 +3521,8 @@ export class SelectorController {
 					},
 				},
 			);
+			if (options?.initialAgentId && runtime.registry.get(options.initialAgentId))
+				openTranscript(options.initialAgentId);
 		};
 
 		// The double-← gesture stays inert when neither live nor saved subagents

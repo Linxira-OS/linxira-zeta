@@ -1996,6 +1996,7 @@ export class EventController {
 	async #handleMessageEnd(event: Extract<AgentSessionEvent, { type: "message_end" }>): Promise<void> {
 		// The persistence slot exists before message_end notification, unlike
 		// tool_execution_end. Resolve HUD identity only after canonical append.
+		if (event.message.role === "toolResult") this.#turnUsage.addToolResult(event.message);
 		if (event.message.role === "toolResult" && event.message.toolName === "todo" && !event.message.isError) {
 			const details = event.message.details as { op?: string; phases?: TodoPhase[] } | undefined;
 			if (details?.op !== "view" && details?.phases) {

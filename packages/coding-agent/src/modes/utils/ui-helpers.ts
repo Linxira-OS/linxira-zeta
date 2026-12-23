@@ -641,6 +641,7 @@ export class UiHelpers {
 				// marks its start (an agent-attributed custom message resets nothing below).
 				if (message.stopReason !== "toolUse") runStartUnseen = false;
 			} else if (message.role === "toolResult") {
+				turnUsage.addToolResult(message);
 				if (options.preservedLiveToolCallIds?.has(message.toolCallId)) continue;
 				const pendingRead = ctx.pendingTools.get(message.toolCallId);
 				// Mirror the call side: resolve the wire toolName through the registry

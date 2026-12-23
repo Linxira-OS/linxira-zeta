@@ -228,7 +228,12 @@ export class ProcessTerminalInput implements TerminalInput {
 	#inBandResize = false;
 	#colorSchemeReports = false;
 	#restoreModes: number[] = [];
+	/** The app-requested mouse mode; the terminal may temporarily see `off` while Ctrl is held. */
 	#mouse: MouseTracking = "off";
+	/** The mouse mode last written to the terminal (differs from `#mouse` while Ctrl suspends mouse reporting). */
+	#mouseSent: MouseTracking = "off";
+	/** A win32-input-mode bare Ctrl record currently holds Ctrl down. */
+	#ctrlModifier = false;
 	#reportFocus = false;
 	#titlePushed = false;
 	/** Re-assert bracketed paste before input and output: some hosts reset it (iTerm2's state toggle, tmux panes). */
@@ -305,7 +310,12 @@ export class ProcessTerminalInput implements TerminalInput {
 
 		this.#decoder = new InputDecoder(
 			{ input: event => this.#onInput(event), reply: reply => this.#onReply(reply) },
-			{ ...options.decoder, clock: this.#clock, backspaceIsCtrl: rawBackspaceIsCtrl(env) },
+			{
+				...options.decoder,
+				clock: this.#clock,
+				backspaceIsCtrl: rawBackspaceIsCtrl(env),
+				onCtrlChange: down => this.#onCtrlChange(down),
+			},
 		);
 		this.#decoder.isStalled = options.isLoopStalled;
 		// ConPTY often ignores the attach-time `?9001l`, so a record head may
@@ -367,6 +377,8 @@ export class ProcessTerminalInput implements TerminalInput {
 	async start(): Promise<void> {
 		if (this.#started) return;
 		this.#started = true;
+		this.#ctrlModifier = false;
+		this.#mouseSent = "off";
 		this.#enterRawMode();
 		this.#stdin.on("data", this.#onData);
 		this.#stdin.on("end", this.#onEnd);
@@ -476,6 +488,8 @@ export class ProcessTerminalInput implements TerminalInput {
 		this.#syncCprPending();
 
 		this.#port.write(this.#restoreSequence());
+		this.#mouseSent = "off";
+		this.#ctrlModifier = false;
 		this.#cursorShape = undefined;
 		this.#progress = false;
 		this.#cancelProgress = null;
@@ -521,6 +535,8 @@ export class ProcessTerminalInput implements TerminalInput {
 		this.#colorSchemeReports = false;
 		this.#restoreModes = [];
 		this.#mouse = "off";
+		this.#mouseSent = "off";
+		this.#ctrlModifier = false;
 		this.#reportFocus = false;
 		this.#titlePushed = false;
 		this.#sixelAdvertised = false;
@@ -555,9 +571,45 @@ export class ProcessTerminalInput implements TerminalInput {
 			this.#port.write(reportFocus ? "\x1b[?1004h" : "\x1b[?1004l");
 		}
 		if (tracking === this.#mouse) return;
-		let out = this.#mouse === "off" ? "" : `\x1b[?${MOUSE_MODES[this.#mouse]}l`;
-		out += tracking === "off" ? "\x1b[?1006l" : `\x1b[?${MOUSE_MODES[tracking]}h\x1b[?1006h`;
 		this.#mouse = tracking;
+		this.#syncMouse();
+	}
+
+	/** Windows Terminal zooms on Ctrl+wheel only while VT mouse reporting is off. */
+	#windowsTerminalZoom(): boolean {
+		return (
+			Boolean(this.#env.WT_SESSION) &&
+			!this.#identity.ssh &&
+			this.#identity.multiplexer === null &&
+			(this.#nativeConsole || this.#wsl)
+		);
+	}
+
+	/** Mouse mode the terminal should currently use. */
+	#activeMouse(): MouseTracking {
+		return this.#ctrlModifier && this.#windowsTerminalZoom() ? "off" : this.#mouse;
+	}
+
+	/**
+	 * Bare Ctrl records arrive only from win32-input-mode. Release VT mouse reporting while
+	 * Ctrl is held so Windows Terminal's own Ctrl+wheel zoom stays available; re-enable on
+	 * release. A wheel report cannot trigger this after the fact: Windows Terminal routes
+	 * Ctrl+wheel to the application whenever mouse reporting is on.
+	 */
+	#onCtrlChange(down: boolean): void {
+		if (this.#ctrlModifier === down) return;
+		this.#ctrlModifier = down;
+		if (this.#started) this.#syncMouse();
+	}
+
+	#syncMouse(): void {
+		const next = this.#activeMouse();
+		if (next === this.#mouseSent) return;
+		let out = "";
+		if (this.#mouseSent !== "off") out += `\x1b[?${MOUSE_MODES[this.#mouseSent]}l`;
+		if (next === "off") out += "\x1b[?1006l";
+		else out += `\x1b[?${MOUSE_MODES[next]}h\x1b[?1006h`;
+		this.#mouseSent = next;
 		this.#port.write(out);
 	}
 
@@ -595,7 +647,10 @@ export class ProcessTerminalInput implements TerminalInput {
 		// never enabled the mode (a focus loss may have cleared the host's copy).
 		if (this.#win32Input || this.#decoder.win32Decoded) out += "\x1b[?9001h";
 		if (this.#modifyOtherKeys) out += "\x1b[>4;2m";
-		if (this.#mouse !== "off") out += `\x1b[?${MOUSE_MODES[this.#mouse]}h\x1b[?1006h`;
+		const activeMouse = this.#activeMouse();
+		if (activeMouse !== "off") out += `\x1b[?${MOUSE_MODES[activeMouse]}h\x1b[?1006h`;
+		else if (this.#mouse !== "off") out += `\x1b[?${MOUSE_MODES[this.#mouse]}l\x1b[?1006l`;
+		this.#mouseSent = activeMouse;
 		this.#port.write(out);
 	}
 
@@ -1010,6 +1065,11 @@ export class ProcessTerminalInput implements TerminalInput {
 
 	#enableKitty(reported: number): void {
 		if (this.#kittyFlags !== null) return;
+		// Windows Terminal reports Ctrl+wheel zoom as mouse input while VT mouse reporting is on.
+		// Its win32-input-mode records can report bare Ctrl press/release (the negotiated kitty
+		// flags below do not), so keep win32 records there and release mouse reporting just for
+		// that gesture. The keyboard probe's DA1 sentinel enables the win32 fallback.
+		if (this.#windowsTerminalZoom()) return;
 		// The host already proved it encodes keys (IME text included) as win32
 		// records. A late keyboard-protocol reply must not switch that stream:
 		// `?9001l` is frequently ignored on ConPTY, and the records that keep

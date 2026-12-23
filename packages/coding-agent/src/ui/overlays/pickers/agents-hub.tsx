@@ -1472,7 +1472,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 		return nodes;
 	};
 
-	type Hint = { keys: readonly string[]; label: string };
+	type Hint = { keys: readonly string[]; label: string; act?: string };
 	const hints = (): Hint[] => {
 		const confirm = actionKeyId("tui.select.confirm", "enter");
 		const cancel = actionKeyId("tui.select.cancel", "escape");
@@ -1500,8 +1500,8 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 			}
 			return [
 				{ keys: ["left", "right"], label: "choose" },
-				{ keys: [confirm], label: strip.property ? "apply" : "open" },
-				{ keys: [cancel], label: strip.property ? "back" : "cancel" },
+				{ keys: [confirm], label: strip.property ? "apply" : "open", act: "apply" },
+				{ keys: [cancel], label: strip.property ? "back" : "cancel", act: "back" },
 			];
 		}
 		if (assigning)
@@ -1534,19 +1534,19 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 			return [
 				{ keys: nav, label: "scopes" },
 				{ keys: ["right", confirm], label: "agents" },
-				...(deps.createGroup ? [{ keys: ["n"], label: "new group" }] : []),
-				...(userGroup && deps.renameGroup ? [{ keys: ["r"], label: "rename group" }] : []),
-				...(userGroup && deps.deleteGroup ? [{ keys: ["x"], label: "delete group" }] : []),
-				{ keys: [cancel], label: "close" },
+				...(deps.createGroup ? [{ keys: ["n"], label: "new group", act: "new-group" }] : []),
+				...(userGroup && deps.renameGroup ? [{ keys: ["r"], label: "rename group", act: "rename-group" }] : []),
+				...(userGroup && deps.deleteGroup ? [{ keys: ["x"], label: "delete group", act: "delete-group" }] : []),
+				{ keys: [cancel], label: "close", act: "close" },
 			];
 		}
 		return [
-			{ keys: [confirm], label: "configure" },
-			{ keys: ["space"], label: "enable/disable" },
+			{ keys: [confirm], label: "configure", act: "configure" },
+			{ keys: ["space"], label: "enable/disable", act: "toggle" },
 			{ keys: nav, label: "rows" },
 			{ keys: [], label: "type to search" },
-			{ keys: ["ctrl+r"], label: "reload" },
-			{ keys: [cancel], label: "close" },
+			{ keys: ["ctrl+r"], label: "reload", act: "reload" },
+			{ keys: [cancel], label: "close", act: "close" },
 		];
 	};
 
@@ -1612,7 +1612,7 @@ export function AgentsHub(props: AgentsHubProps): JSXNode {
 	const hintsNode = (): JSXNode => (
 		<row key="hints" gap="md" wrap role="zeta.overlay.hints">
 			{hints().map(hint => (
-				<row gap="xs" align="center">
+				<row gap="xs" align="center" actions={hint.act === undefined ? undefined : { click: hint.act }}>
 					{hint.keys.map(key => (
 						<kbd keys={key.split("+")} />
 					))}

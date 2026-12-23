@@ -278,6 +278,58 @@ The SSH layer authenticated the person who opened the tunnel. 2FA covers phone
 and reverse-proxy access, not an SSH tunnel; do not expose a forwarded port to
 anyone you would not trust with an unlocked terminal.
 
+### Remote SSH hosts
+
+Remote SSH makes that same boundary a product surface. The remote
+`zetacode serve` owns the session, transcript, tools, model calls, memory,
+MCP, and execution; the local client only opens a managed loopback tunnel and
+attaches the full TUI (`--attach --backend-url <tunnel>`). A remote host never
+falls back to a local fork.
+
+Configure an existing SSH account as a Remote SSH host:
+
+```bash
+# existing account: promote it and use the remote serve gateway port (default
+# 43143, loopback 127.0.0.1:43143 on the remote machine)
+zetacode ssh add prod --host prod.example --user lin
+zetacode remote add prod --remote-port 43143
+
+# or create the account + Remote SSH record together
+zetacode remote add lab --host 192.0.2.10 --user lin --key ~/.ssh/id_ed25519
+
+zetacode remote list [--json]
+zetacode remote attach prod              # tunnel + full TUI attach
+zetacode remote attach prod --new        # new session on the remote host
+zetacode remote attach prod --session <id>
+zetacode remote tunnel prod              # tunnel only, prints its loopback URL
+zetacode remote remove prod
+```
+
+The tunnel is `ssh -N -n -T` with `BatchMode=yes`,
+`ExitOnForwardFailure=yes`, `StrictHostKeyChecking=accept-new`,
+`RequestTTY=no`, `PermitLocalCommand=no`, server keepalives, and a single
+`-L 127.0.0.1:<ephemeral>:127.0.0.1:<remotePort>` argument. Hosts and usernames
+that look like options are rejected; ports and arguments are validated and
+passed without a local shell. Readiness requires the loopback URL to answer
+`/api/server/identity` as Zeta; exit, timeout, cancellation, and close all
+terminate the SSH child. The local side is loopback-only and the port is
+released with the tunnel.
+
+SSH authentication is the default access boundary for a Remote SSH endpoint:
+**SSH endpoints do not require an extra Zeta TOTP**. Existing direct LAN,
+public, and reverse-proxy serve access rules (token/TLS/TOTP) are unchanged;
+per-endpoint/device 2FA policy and QR/device-key pairing are follow-up work
+(see [ADR-0195](../document/adr/0195-remote-ssh-managed-tunnel-and-host-registry.md)).
+The phone key is a device key, not an IP allowlist: pairing must authorize a
+device public key and pin the host key, never transfer a reusable private key
+through a QR code.
+
+In Zeta Terminal (MyGo), open **Remote SSH** from the command palette, the
+menu, or the add panel; it lists `zetacode remote list --json` and opens a
+terminal block that runs the bundled CLI's `remote attach <host>` through its
+managed tunnel. Native remote TSP/agent blocks and host-grouped Resume are not
+part of this first slice.
+
 ```bash
 # loopback only (default): open http://127.0.0.1:43141
 zetacode serve

@@ -3373,36 +3373,37 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			cfgTrackingEnabled.provenance(this.settings) === "runtime" ? cfgTrackingEnabled.get(this.settings) : undefined;
 		const previousBoardOverride =
 			cfgBoardEnabled.provenance(this.settings) === "runtime" ? cfgBoardEnabled.get(this.settings) : undefined;
-		this.#teamTrackingPreviousOverride = previousOverride;
-		this.#teamBoardPreviousOverride = previousBoardOverride;
-		cfgTrackingEnabled.override(this.settings, true);
-		// The board belongs to Team mode: the setting is off for an ordinary
-		// session, and the tool is registered/activated for the Team set below.
-		cfgBoardEnabled.override(this.settings, true);
-		// Open the worker scope exactly like Vibe does: spawn admission is closed
-		// after a previous Vibe exit until a new scope is activated.
 		const vibeRegistry = VibeSessionRegistry.global();
 		const parentSession = this.#vibeParentSession();
-		const ownerScope = vibeRegistry.ownerScope(parentSession);
-		vibeRegistry.activateScope(ownerScope, true, parentSession);
-		this.#teamModeOwnerScope = ownerScope;
-		const baseTools = ["read"];
-		if (this.hasBuiltInTool("todo")) baseTools.push("todo");
-		baseTools.push("tracking_update");
-		// Team messaging rides the durable local room log: the lead and workers
-		// exchange task/review events there instead of a second transcript.
-		for (const name of ["local_room_read", "local_room_post", "local_room_reply", "local_room_forward"]) {
-			if (this.hasBuiltInTool(name)) baseTools.push(name);
-		}
-		if (this.hasBuiltInTool("im_control")) baseTools.push("im_control");
-		// ADR-0094: the Team main creates/manages personas and its own dev packs.
-		if (this.hasBuiltInTool("persona_manage")) baseTools.push("persona_manage");
-		if (this.hasBuiltInTool("plugin_manager")) baseTools.push("plugin_manager");
-		// Team mode owns the project board. An unrestricted session registers it
-		// on activation; an explicitly enabled/requested session already has it.
-		if (this.hasBuiltInTool("board") || !this.restrictToolNames) baseTools.push("board");
+		let ownerScope: VibeOwnerScope | undefined;
 		let createdTeamScope = false;
 		try {
+			this.#teamTrackingPreviousOverride = previousOverride;
+			this.#teamBoardPreviousOverride = previousBoardOverride;
+			cfgTrackingEnabled.override(this.settings, true);
+			// The board belongs to Team mode: the setting is off for an ordinary
+			// session, and the tool is registered/activated for the Team set below.
+			cfgBoardEnabled.override(this.settings, true);
+			// Open the worker scope exactly like Vibe does: spawn admission is closed
+			// after a previous Vibe exit until a new scope is activated.
+			ownerScope = vibeRegistry.ownerScope(parentSession);
+			vibeRegistry.activateScope(ownerScope, true, parentSession);
+			this.#teamModeOwnerScope = ownerScope;
+			const baseTools = ["read"];
+			if (this.hasBuiltInTool("todo")) baseTools.push("todo");
+			baseTools.push("tracking_update");
+			// Team messaging rides the durable local room log: the lead and workers
+			// exchange task/review events there instead of a second transcript.
+			for (const name of ["local_room_read", "local_room_post", "local_room_reply", "local_room_forward"]) {
+				if (this.hasBuiltInTool(name)) baseTools.push(name);
+			}
+			if (this.hasBuiltInTool("im_control")) baseTools.push("im_control");
+			// ADR-0094: the Team main creates/manages personas and its own dev packs.
+			if (this.hasBuiltInTool("persona_manage")) baseTools.push("persona_manage");
+			if (this.hasBuiltInTool("plugin_manager")) baseTools.push("plugin_manager");
+			// Team mode owns the project board. An unrestricted session registers it
+			// on activation; an explicitly enabled/requested session already has it.
+			if (this.hasBuiltInTool("board") || !this.restrictToolNames) baseTools.push("board");
 			// A prior exit that failed before persisting/terminating its workers
 			// must be retried before admitting a fresh roster; otherwise re-entry
 			// would show stale workers next to new ones.
@@ -3414,17 +3415,56 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			ensureTeam(ownerScope, this.sessionManager.getSessionId());
 			await this.activateTeamTools(baseTools);
 		} catch (error) {
-			if (createdTeamScope) leaveTeam(ownerScope);
-			vibeRegistry.deactivateTeamScope(ownerScope);
-			if (previousOverride === undefined) cfgTrackingEnabled.clearOverride(this.settings);
-			else cfgTrackingEnabled.override(this.settings, previousOverride);
-			if (previousBoardOverride === undefined) cfgBoardEnabled.clearOverride(this.settings);
-			else cfgBoardEnabled.override(this.settings, previousBoardOverride);
+			const recordRollbackFailure = (context: string, cleanupError: unknown): void => {
+				logger.warn(context, {
+					error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+				});
+			};
+			if (ownerScope) {
+				if (createdTeamScope) {
+					try {
+						leaveTeam(ownerScope);
+					} catch (cleanupError) {
+						recordRollbackFailure("Team mode entry rollback: failed to leave Team", cleanupError);
+					}
+				}
+				try {
+					vibeRegistry.deactivateTeamScope(ownerScope);
+				} catch (cleanupError) {
+					recordRollbackFailure("Team mode entry rollback: failed to deactivate Team scope", cleanupError);
+				}
+			}
+			try {
+				if (previousOverride === undefined) cfgTrackingEnabled.clearOverride(this.settings);
+				else cfgTrackingEnabled.override(this.settings, previousOverride);
+			} catch (cleanupError) {
+				recordRollbackFailure("Team mode entry rollback: failed to restore tracking override", cleanupError);
+			}
+			try {
+				if (previousBoardOverride === undefined) cfgBoardEnabled.clearOverride(this.settings);
+				else cfgBoardEnabled.override(this.settings, previousBoardOverride);
+			} catch (cleanupError) {
+				recordRollbackFailure("Team mode entry rollback: failed to restore board override", cleanupError);
+			}
+			try {
+				await this.deactivateTeamTools(previousTools);
+			} catch (cleanupError) {
+				recordRollbackFailure("Team mode entry rollback: failed to restore tools", cleanupError);
+				try {
+					await this.removeTeamToolsPreservingActive();
+				} catch (fallbackError) {
+					recordRollbackFailure(
+						"Team mode entry rollback: failed to remove Team tools after restore failure",
+						fallbackError,
+					);
+				}
+			}
 			this.#teamTrackingPreviousOverride = undefined;
 			this.#teamBoardPreviousOverride = undefined;
 			this.#teamModeOwnerScope = undefined;
 			throw error;
 		}
+		if (!ownerScope) throw new Error("Team mode owner scope was not created.");
 		this.#teamModePreviousTools = previousTools;
 		this.#teamModeEnabled = true;
 		this.bumpStateVersion();
@@ -3655,88 +3695,135 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		const transcriptIsSource =
 			scope !== undefined &&
 			sourceFileMatches(scope.parentSessionFile, this.sessionManager.getSessionFile() ?? null);
+		const previousTools = this.#teamModePreviousTools ?? [];
+		const previousOverride = this.#teamTrackingPreviousOverride;
+		const previousBoardOverride = this.#teamBoardPreviousOverride;
 		let failure: unknown;
 		let teardownFailed = false;
 		const recordFailure = (context: string, error: unknown): void => {
 			logger.warn(context, { error: error instanceof Error ? error.message : String(error) });
 			failure ??= error;
 		};
-		await this.withQueueDrainPaused(async () => {
-			if (this.isStreaming) {
-				await this.abort();
-			}
-			// A displaced old lead must only drop its own transient Team state:
-			// the new live owner keeps its workers, rooms, and admission intact.
-			if (scope && ownsTeam) {
-				// Persisting tombstones is preferred, but a worker teardown failure
-				// must not strand Team mode forever. The registry keeps the scope in
-				// its failed-exit set, so re-entry retries killAll before admitting a
-				// fresh roster; cleanup below always completes and the first failure
-				// is rethrown at the end so the UI reports it.
+		try {
+			await this.withQueueDrainPaused(async () => {
 				try {
-					await registry.killAll(parent, scope);
-				} catch (error) {
-					teardownFailed = true;
-					recordFailure("Team mode exit: failed to terminate Team workers", error);
+					if (this.isStreaming) {
+						try {
+							await this.abort();
+						} catch (error) {
+							recordFailure("Team mode exit: failed to abort the active turn", error);
+						}
+					}
+					// A displaced old lead must only drop its own transient Team state:
+					// the new live owner keeps its workers, rooms, and admission intact.
+					if (scope && ownsTeam) {
+						// Persisting tombstones is preferred, but a worker teardown failure
+						// must not strand Team mode forever. The registry keeps the scope in
+						// its failed-exit set, so re-entry retries killAll before admitting a
+						// fresh roster; cleanup below always completes and the first failure
+						// is rethrown at the end so the UI reports it.
+						try {
+							await registry.killAll(parent, scope);
+						} catch (error) {
+							teardownFailed = true;
+							recordFailure("Team mode exit: failed to terminate Team workers", error);
+						}
+						try {
+							leaveTeam(scope);
+						} catch (error) {
+							recordFailure("Team mode exit: failed to leave Team", error);
+						}
+					}
+				} finally {
+					// Local restoration MUST finish even when aborting, worker teardown,
+					// scope persistence, or tool restoration failed. Every step records its
+					// own failure so one rejection never skips the remaining cleanup; the
+					// first error is rethrown after the mode is deterministically off.
+					if (scope && ownsTeam) {
+						try {
+							registry.deactivateTeamScope(scope);
+						} catch (error) {
+							recordFailure("Team mode exit: failed to deactivate Team scope", error);
+						}
+					}
+					try {
+						await this.deactivateTeamTools(previousTools);
+					} catch (error) {
+						recordFailure("Team mode exit: failed to restore tools", error);
+						// Team's ephemeral tools must not stay active just because the
+						// pre-Team toolset could not be rebuilt; removing them preserves
+						// as much of the prior surface as can be applied.
+						try {
+							await this.removeTeamToolsPreservingActive();
+						} catch (fallbackError) {
+							logger.warn("Team mode exit: failed to remove Team tools after restore failure", {
+								error: fallbackError instanceof Error ? fallbackError.message : String(fallbackError),
+							});
+						}
+					}
+					try {
+						this.#stripTeamContextMessages();
+					} catch (error) {
+						recordFailure("Team mode exit: failed to strip Team context", error);
+					}
+					try {
+						if (previousOverride === undefined) cfgTrackingEnabled.clearOverride(this.settings);
+						else cfgTrackingEnabled.override(this.settings, previousOverride);
+					} catch (error) {
+						recordFailure("Team mode exit: failed to restore tracking override", error);
+					}
+					try {
+						if (previousBoardOverride === undefined) cfgBoardEnabled.clearOverride(this.settings);
+						else cfgBoardEnabled.override(this.settings, previousBoardOverride);
+					} catch (error) {
+						recordFailure("Team mode exit: failed to restore board override", error);
+					}
+					if (ownsTeam || !transcriptIsSource) {
+						try {
+							this.sessionManager.appendModeChange("none");
+						} catch (error) {
+							recordFailure("Team mode exit: failed to persist mode exit", error);
+						}
+					}
+					if (scope) {
+						if (ownsTeam && teardownFailed) {
+							// Keep the attach binding and source writer so a re-entry can retry
+							// the failed teardown against the same stored scope.
+						} else {
+							try {
+								registry.unbindOwnerScope(parent);
+							} catch (error) {
+								recordFailure("Team mode exit: failed to unbind Team scope", error);
+							}
+							try {
+								await this.#releaseAttachScopeSource(scope);
+							} catch (error) {
+								recordFailure("Team mode exit: failed to release Team source writer", error);
+							}
+						}
+					}
+					// A failed teardown stays keyed to the transcript file for retry on
+					// re-entry; rotating the deferred segment now would move the parent
+					// file out from under that failed-exit scope.
+					if (!teardownFailed) {
+						try {
+							this.#flushDeferredCompactionSegment();
+						} catch (error) {
+							recordFailure("Team mode exit: failed to flush deferred compaction segment", error);
+						}
+					}
 				}
-				try {
-					leaveTeam(scope);
-				} catch (error) {
-					recordFailure("Team mode exit: failed to leave Team", error);
-				}
-				try {
-					registry.deactivateTeamScope(scope);
-				} catch (error) {
-					recordFailure("Team mode exit: failed to deactivate Team scope", error);
-				}
-			}
-			try {
-				await this.deactivateTeamTools(this.#teamModePreviousTools ?? []);
-			} catch (error) {
-				recordFailure("Team mode exit: failed to restore tools", error);
-			}
+			});
+		} catch (error) {
+			recordFailure("Team mode exit: failed to finish Team cleanup", error);
+		} finally {
 			this.#teamModeEnabled = false;
-		});
-		this.#stripTeamContextMessages();
-		const previousOverride = this.#teamTrackingPreviousOverride;
-		const previousBoardOverride = this.#teamBoardPreviousOverride;
-		this.#teamTrackingPreviousOverride = undefined;
-		this.#teamBoardPreviousOverride = undefined;
-		if (previousOverride === undefined) cfgTrackingEnabled.clearOverride(this.settings);
-		else cfgTrackingEnabled.override(this.settings, previousOverride);
-		if (previousBoardOverride === undefined) cfgBoardEnabled.clearOverride(this.settings);
-		else cfgBoardEnabled.override(this.settings, previousBoardOverride);
-		if (ownsTeam || !transcriptIsSource) {
-			try {
-				this.sessionManager.appendModeChange("none");
-			} catch (error) {
-				recordFailure("Team mode exit: failed to persist mode exit", error);
-			}
+			this.#teamModeOwnerScope = undefined;
+			this.#teamModePreviousTools = undefined;
+			this.#teamTrackingPreviousOverride = undefined;
+			this.#teamBoardPreviousOverride = undefined;
+			this.bumpStateVersion();
 		}
-		if (scope) {
-			if (ownsTeam && teardownFailed) {
-				// Keep the attach binding and source writer so a re-entry can retry
-				// the failed teardown against the same stored scope.
-			} else {
-				try {
-					registry.unbindOwnerScope(parent);
-				} catch (error) {
-					recordFailure("Team mode exit: failed to unbind Team scope", error);
-				}
-				try {
-					await this.#releaseAttachScopeSource(scope);
-				} catch (error) {
-					recordFailure("Team mode exit: failed to release Team source writer", error);
-				}
-			}
-		}
-		this.#teamModeOwnerScope = undefined;
-		this.#teamModePreviousTools = undefined;
-		// A failed teardown stays keyed to the transcript file for retry on
-		// re-entry; rotating the deferred segment now would move the parent file
-		// out from under that failed-exit scope.
-		if (!teardownFailed) this.#flushDeferredCompactionSegment();
-		this.bumpStateVersion();
 		if (failure) throw failure;
 	}
 
@@ -3797,22 +3884,50 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 */
 	async exitTeamModePreservingActive(): Promise<void> {
 		if (!this.#teamModeEnabled) return;
-		await this.withQueueDrainPaused(async () => {
-			await this.removeTeamToolsPreservingActive();
-			this.#teamModeEnabled = false;
-			this.bumpStateVersion();
-		});
-		this.#stripTeamContextMessages();
 		const previousOverride = this.#teamTrackingPreviousOverride;
 		const previousBoardOverride = this.#teamBoardPreviousOverride;
-		this.#teamTrackingPreviousOverride = undefined;
-		this.#teamBoardPreviousOverride = undefined;
-		if (previousOverride === undefined) cfgTrackingEnabled.clearOverride(this.settings);
-		else cfgTrackingEnabled.override(this.settings, previousOverride);
-		if (previousBoardOverride === undefined) cfgBoardEnabled.clearOverride(this.settings);
-		else cfgBoardEnabled.override(this.settings, previousBoardOverride);
-		this.#teamModeOwnerScope = undefined;
-		this.#teamModePreviousTools = undefined;
+		let failure: unknown;
+		const recordFailure = (context: string, error: unknown): void => {
+			logger.warn(context, { error: error instanceof Error ? error.message : String(error) });
+			failure ??= error;
+		};
+		try {
+			await this.withQueueDrainPaused(async () => {
+				try {
+					await this.removeTeamToolsPreservingActive();
+				} catch (error) {
+					recordFailure("Team mode exit: failed to remove Team tools", error);
+				} finally {
+					try {
+						this.#stripTeamContextMessages();
+					} catch (error) {
+						recordFailure("Team mode exit: failed to strip Team context", error);
+					}
+					try {
+						if (previousOverride === undefined) cfgTrackingEnabled.clearOverride(this.settings);
+						else cfgTrackingEnabled.override(this.settings, previousOverride);
+					} catch (error) {
+						recordFailure("Team mode exit: failed to restore tracking override", error);
+					}
+					try {
+						if (previousBoardOverride === undefined) cfgBoardEnabled.clearOverride(this.settings);
+						else cfgBoardEnabled.override(this.settings, previousBoardOverride);
+					} catch (error) {
+						recordFailure("Team mode exit: failed to restore board override", error);
+					}
+				}
+			});
+		} catch (error) {
+			recordFailure("Team mode exit: failed to finish Team cleanup", error);
+		} finally {
+			this.#teamModeEnabled = false;
+			this.#teamModeOwnerScope = undefined;
+			this.#teamModePreviousTools = undefined;
+			this.#teamTrackingPreviousOverride = undefined;
+			this.#teamBoardPreviousOverride = undefined;
+			this.bumpStateVersion();
+		}
+		if (failure) throw failure;
 	}
 
 	async getPlanFileContent(planFilePath: string): Promise<string | null> {

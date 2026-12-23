@@ -201,6 +201,11 @@ export const skillHelp = {
 
 export const sshHelp = { description: "Manage SSH host configurations" } satisfies CommandMetadata;
 
+export const remoteHelp = {
+	description:
+		"Configure Remote SSH hosts and attach through a managed loopback tunnel (remote serve owns sessions, tools and execution)",
+} satisfies CommandMetadata;
+
 export const statsHelp = { description: "View usage statistics" } satisfies CommandMetadata;
 
 export const streamHelp = {

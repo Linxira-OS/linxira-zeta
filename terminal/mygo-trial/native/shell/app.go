@@ -90,6 +90,10 @@ type App struct {
 	welcomeOpen        *ui.Signal[bool]
 	welcomeLang        *ui.Signal[string]
 	settingsDialogOpen *ui.Signal[bool]
+	remoteSSHOpen      *ui.Signal[bool]
+	remoteSSHHosts     *ui.Signal[[]remoteHostEntry]
+	remoteSSHLoading   *ui.Signal[bool]
+	remoteSSHError     *ui.Signal[string]
 	settingsSection    *ui.Signal[string]
 	settingsRev        *ui.Signal[int]
 	maximized          *ui.Signal[bool]
@@ -278,6 +282,10 @@ func NewApp(client *wavesrv.Client) *App {
 		welcomeOpen:          ui.NewSignal(false),
 		welcomeLang:          ui.NewSignal(i18n.DefaultLocale),
 		settingsDialogOpen:   ui.NewSignal(false),
+		remoteSSHOpen:        ui.NewSignal(false),
+		remoteSSHHosts:       ui.NewSignalFunc([]remoteHostEntry{}, remoteHostsEqual),
+		remoteSSHLoading:     ui.NewSignal(false),
+		remoteSSHError:       ui.NewSignal(""),
 		settingsSection:      ui.NewSignal("terminal-general"),
 		settingsRev:          ui.NewSignal(0),
 		maximized:            ui.NewSignal(false),
@@ -1186,6 +1194,51 @@ func (a *App) blockJobStatus(blockID string) *wavesrv.BlockJobStatusData {
 	}
 	copied := *status
 	return &copied
+}
+
+// HasRunningTerminals reports whether this app currently holds at least one
+// live shell/terminal controller. Durable sessions report through their job
+// status; standard shells report through their controller status when the
+// backend has exposed it. A caller can use this before hiding a window to
+// tray so a running terminal is not silently orphaned.
+func (a *App) HasRunningTerminals() bool {
+	a.resourceMu.Lock()
+	statuses := make([]*wavesrv.ControllerStatusData, 0, len(a.resourceStatuses))
+	for _, status := range a.resourceStatuses {
+		if status != nil {
+			statuses = append(statuses, status)
+		}
+	}
+	a.resourceMu.Unlock()
+
+	for _, status := range statuses {
+		procStatus := strings.ToLower(strings.TrimSpace(status.ShellProcStatus))
+		if procStatus == "running" || procStatus == "started" || status.ShellProcPid > 0 {
+			return true
+		}
+	}
+
+	a.jobStatusMu.Lock()
+	jobStatuses := make([]*wavesrv.BlockJobStatusData, 0, len(a.jobStatuses))
+	for _, status := range a.jobStatuses {
+		if status != nil {
+			jobStatuses = append(jobStatuses, status)
+		}
+	}
+	a.jobStatusMu.Unlock()
+
+	for _, status := range jobStatuses {
+		if strings.TrimSpace(status.JobID) == "" {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(status.Status)) {
+		case "done":
+			continue
+		default:
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) termHTTPHeader() http.Header {

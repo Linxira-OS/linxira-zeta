@@ -9,9 +9,9 @@
  * them (j/k, g/G, PgUp/PgDn, the wheel) and following its end.
  */
 import { For, type JSXNode, untrack } from "@linxiraos/pi-tui";
-import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { formatDuration, formatNumber } from "@linxiraos/pi-utils";
 import type { TspSpan, TspTone } from "@linxiraos/pi-wire";
+import { formatMessage, M } from "../../../i18n";
 import { sanitizeErrorLine } from "../../../modes/view-model/chrome/error-block";
 import { formatContextUsage } from "../../status/format";
 import "../../styles/panels/agent-transcript-viewer";
@@ -21,7 +21,14 @@ import { TranscriptBlocks } from "../../transcript/messages/panel";
 import { BranchSummaryBlock, CompactionSummaryBlock } from "../../transcript/messages/summaries";
 import { SyntheticMessage, UserMessage } from "../../transcript/messages/user-message";
 import { ToolBlock } from "../../transcript/tool-block";
-import type { AgentTranscriptViewerModel, ViewerAgentStatus, ViewerBlock } from "./agent-transcript-viewer-model";
+import type {
+	AgentTranscriptViewerModel,
+	ViewerAgentStatus,
+	ViewerBlock,
+	ViewerDetails,
+	ViewerOutcome,
+} from "./agent-transcript-viewer-model";
+import { localDateTime } from "../pickers/agent-hub-model";
 import { applyEdit, EscCloseButton, Hints, type KeyHint } from "./common";
 import { actionKbd } from "../../keys/hints";
 
@@ -86,38 +93,130 @@ function Block(props: { readonly model: AgentTranscriptViewerModel; readonly blo
 	}
 }
 
-/** The stats row: context use as a bar, then tools, time and cost. */
+/** Outcome label shared by the details view. */
+function outcomeLabel(outcome: ViewerOutcome): string {
+	switch (outcome) {
+		case "running":
+			return M.transcriptOutcomeRunning;
+		case "completed":
+			return M.transcriptOutcomeCompleted;
+		case "failed":
+			return M.transcriptOutcomeFailed;
+		case "aborted":
+			return M.transcriptOutcomeAborted;
+	}
+}
+
+/** The stats row: context use as a bar, then tokens, speed, time and cost; click opens details. */
 function Stats(props: { readonly model: AgentTranscriptViewerModel }): JSXNode {
-	const progress = props.model.progress();
-	if (!progress) return null;
-	const windowed = !!progress.contextTokens && progress.contextTokens > 0 && !!progress.contextWindow;
+	const metrics = props.model.metrics();
+	const windowed =
+		!!metrics.contextTokens && metrics.contextTokens > 0 && !!metrics.contextWindow && metrics.contextWindow > 0;
 	const spans: TspSpan[] = [];
 	const push = (span: TspSpan) => {
 		if (spans.length > 0) spans.push({ s: "dim", t: SEP });
 		spans.push(span);
 	};
-	if (progress.toolCount > 0)
+	if (metrics.tokens > 0) push({ s: "dim", t: formatMessage(M.udSubagentTokensFmt, formatNumber(metrics.tokens)) });
+	if (metrics.speed !== undefined)
 		push({
 			s: "dim",
-			t: `${formatNumber(progress.toolCount)} ${currentTheme().symbols.symbol("icon.extensionTool")}`,
+			t: formatMessage(M.udTokensPerSecFmt, formatNumber(Math.max(1, Math.round(metrics.speed)))),
 		});
-	if (progress.contextTokens && progress.contextTokens > 0 && !windowed)
-		push({ s: "dim", t: formatNumber(progress.contextTokens) });
-	if (progress.durationMs > 0) push({ s: "dim", t: formatDuration(progress.durationMs) });
-	if (progress.cost > 0) push({ s: "statusLineCost", t: `$${progress.cost.toFixed(2)}` });
+	if (metrics.durationMs > 0) push({ s: "dim", t: formatDuration(metrics.durationMs) });
+	if (metrics.cost > 0) push({ s: "statusLineCost", t: `$${metrics.cost.toFixed(2)}` });
 	if (!windowed && spans.length === 0) return null;
-	const fraction = windowed ? progress.contextTokens! / progress.contextWindow! : 0;
+	const fraction = windowed ? metrics.contextTokens! / metrics.contextWindow! : 0;
 	return (
-		<row key="stats" gap="md" align="center">
+		<row
+			key="stats"
+			role="zeta.hub.transcript.stats"
+			gap="md"
+			align="center"
+			actions={{ click: "details" }}
+			title={M.transcriptDetailsTitle}
+		>
 			{windowed && (
 				<progress
 					value={Math.min(1, fraction)}
-					label={formatContextUsage(fraction * 100, progress.contextWindow!, progress.contextTokens!)}
+					label={formatContextUsage(fraction * 100, metrics.contextWindow!, metrics.contextTokens!)}
 					max={{ w: "24ch" }}
 				/>
 			)}
 			{spans.length > 0 && <text spans={spans} truncate="end" />}
 		</row>
+	);
+}
+
+/** The per-subagent details behind a stats click: identity, outcome, usage, times and artifacts. */
+function Details(props: { readonly model: AgentTranscriptViewerModel }): JSXNode {
+	const details: ViewerDetails = props.model.details();
+	const metrics = details.metrics;
+	const rows: JSXNode[] = [];
+	const add = (id: string, label: string, value: string) => {
+		rows.push(
+			<text
+				key={id}
+				role="zeta.hub.transcript.detail"
+				spans={[{ s: "muted", t: `${label}: ` }, { t: value }]}
+				truncate="end"
+			/>,
+		);
+	};
+	add("status", M.transcriptDetailsStatus, details.status);
+	add("kind", M.transcriptDetailsKind, details.parent ? `${details.kind} ${SEP} ${details.parent}` : details.kind);
+	if (details.role) add("role", M.transcriptDetailsRole, details.role);
+	if (details.model) add("model", M.transcriptDetailsModel, details.model);
+	add("outcome", M.transcriptDetailsOutcome, outcomeLabel(details.outcome));
+	const breakdown =
+		metrics.inputTokens + metrics.outputTokens + metrics.cacheRead + metrics.cacheWrite > 0
+			? ` (${formatMessage(
+					M.transcriptDetailsBreakdownFmt,
+					formatNumber(metrics.inputTokens),
+					formatNumber(metrics.outputTokens),
+					formatNumber(metrics.cacheWrite),
+					formatNumber(metrics.cacheRead),
+				)})`
+			: "";
+	add(
+		"tokens",
+		M.transcriptDetailsTokens,
+		`${formatMessage(M.udSubagentTokensFmt, formatNumber(metrics.tokens))}${breakdown}`,
+	);
+	if (metrics.speed !== undefined)
+		add(
+			"speed",
+			M.transcriptDetailsSpeed,
+			formatMessage(M.udTokensPerSecFmt, formatNumber(Math.max(1, Math.round(metrics.speed)))),
+		);
+	add("requests", M.transcriptDetailsRequests, formatNumber(metrics.requests));
+	add("tools", M.transcriptDetailsTools, formatNumber(metrics.tools));
+	add("cost", M.transcriptDetailsCost, `$${metrics.cost.toFixed(4)}`);
+	if (metrics.durationMs > 0) add("duration", M.transcriptDetailsDuration, formatDuration(metrics.durationMs));
+	if (metrics.contextTokens !== undefined && metrics.contextTokens > 0) {
+		const context =
+			metrics.contextWindow !== undefined && metrics.contextWindow > 0
+				? `${formatNumber(metrics.contextTokens)} / ${formatNumber(metrics.contextWindow)} (${((metrics.contextTokens / metrics.contextWindow) * 100).toFixed(1)}%)`
+				: formatNumber(metrics.contextTokens);
+		add("context", M.transcriptDetailsContext, context);
+	}
+	if (details.children > 0) add("children", M.transcriptDetailsChildren, String(details.children));
+	if (details.createdAt !== undefined)
+		add("registered", M.transcriptDetailsRegistered, localDateTime(details.createdAt));
+	if (details.acceptedAt !== undefined)
+		add("accepted", M.transcriptDetailsAccepted, localDateTime(details.acceptedAt));
+	if (details.terminalAt !== undefined)
+		add("terminal", M.transcriptDetailsTerminal, localDateTime(details.terminalAt));
+	if (details.artifacts.length > 0) add("artifacts", M.transcriptDetailsArtifacts, details.artifacts.join(SEP));
+	return (
+		<col key="details" role="zeta.hub.transcript.details" gap="xs">
+			<text
+				key="title"
+				role="zeta.hub.transcript.details.title"
+				spans={[{ s: "accent", t: `${M.transcriptDetailsTitle}${SEP}${details.name}` }]}
+			/>
+			{rows}
+		</col>
 	);
 }
 
@@ -164,6 +263,13 @@ export function AgentTranscriptViewer(props: { readonly model: AgentTranscriptVi
 			onKey={key => model.key(key.id, key.text)}
 			onAction={act => {
 				if (act === "close") model.escape();
+				else if (act === "back") model.back();
+				else if (act === "expand") model.toggleExpanded();
+				else if (act === "send") model.submit();
+				else if (act === "details") model.showStats();
+				else if (act === "main-usage") model.openMainUsage();
+				else if (act === "top") model.scrollToTop();
+				else if (act === "bottom") model.scrollToBottom();
 			}}
 		>
 			{part(() => {
@@ -187,18 +293,20 @@ export function AgentTranscriptViewer(props: { readonly model: AgentTranscriptVi
 					</row>
 				);
 			})}
-			{() =>
-				model.blocks().length > 0
-					? transcript
-					: part(() => (
-							<text
-								key="placeholder"
-								spans={[{ s: "dim", t: sanitizeErrorLine(model.placeholder(), NATIVE_LINE_WIDTH) }]}
-								wrap="word"
-							/>
-						))
-			}
 			{part(() => {
+				if (model.view() === "stats") return <Details model={model} />;
+				return model.blocks().length > 0 ? (
+					transcript
+				) : (
+					<text
+						key="placeholder"
+						spans={[{ s: "dim", t: sanitizeErrorLine(model.placeholder(), NATIVE_LINE_WIDTH) }]}
+						wrap="word"
+					/>
+				);
+			})}
+			{part(() => {
+				if (model.view() === "stats") return null;
 				const notice = model.shownNotice();
 				return (
 					notice && (
@@ -206,14 +314,27 @@ export function AgentTranscriptViewer(props: { readonly model: AgentTranscriptVi
 					)
 				);
 			})}
-			{part(() => model.sendable && field)}
-			{part(() => (
-				<Stats model={model} />
-			))}
+			{part(() => (model.view() === "stats" || !model.sendable ? null : field))}
+			{part(() => (model.view() === "stats" ? null : <Stats model={model} />))}
 			{part(() => {
+				if (model.view() === "stats") {
+					const hints: KeyHint[] = [{ keys: ["esc"], label: M.adBack.toLowerCase(), act: "back" }];
+					if (model.deps.onOpenMainUsage)
+						hints.push({ keys: ["u"], label: M.transcriptDetailsMainUsage, act: "main-usage" });
+					return <Hints hints={hints} />;
+				}
 				const hints: KeyHint[] = [];
-				if (model.sendable) hints.push({ keys: actionKbd("tui.input.submit", "enter"), label: "send" });
-				hints.push({ keys: (model.deps.expandKeys[0] ?? "ctrl+o").split("+"), label: "expand" });
+				if (model.sendable)
+					hints.push({ keys: actionKbd("tui.input.submit", "enter"), label: M.btwActSend, act: "send" });
+				hints.push({ keys: ["esc"], label: M.btwActClose, act: "close" });
+				hints.push({
+					keys: (model.deps.expandKeys[0] ?? "ctrl+o").split("+"),
+					label: model.expanded() ? M.askCollapseWord : M.askExpandWord,
+					act: "expand",
+				});
+				hints.push({ keys: ["j", "k"], label: M.btwActScroll });
+				hints.push({ keys: ["g"], label: M.transcriptTopWord, act: "top" });
+				hints.push({ keys: ["shift+g"], label: M.transcriptBottomWord, act: "bottom" });
 				return <Hints hints={hints} />;
 			})}
 		</card>

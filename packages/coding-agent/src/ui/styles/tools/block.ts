@@ -22,6 +22,7 @@ import { anchoredRise } from "@linxiraos/pi-tui/driver/images/anchor";
 import { coveredCells, hasGraphics } from "@linxiraos/pi-tui/driver/output/ansi";
 import { type Block, defineRolePainter, EMPTY_BLOCK, type Hit, type PaintContext } from "@linxiraos/pi-tui/term/paint";
 import { styledText } from "@linxiraos/pi-tui/term/painters/layout";
+import { defineRoleWidget } from "@linxiraos/pi-tui/term/widgets";
 import { truncate, visibleWidth } from "@linxiraos/pi-tui/text/width";
 import { formatDuration } from "@linxiraos/pi-utils";
 import { spinnerIndex } from "@linxiraos/pi-tui/term/painters/spinner";
@@ -31,7 +32,10 @@ import { tint, tintRow } from "./default";
 import { imageLink, resultPictures } from "./file-common";
 import { bodySpans, paintPresenterRows } from "../figures/presented";
 import { type HubRecentLine, recentActivityRow } from "../pickers/agent-hub";
-import { lookFor, type ToolProps, toolProps } from "./look";
+import { isExpanded, lookFor, type ToolProps, toolProps } from "./look";
+
+/** The action a click on a concise row or a card header runs: fold or unfold the card. */
+export const TOOL_TOGGLE_ACTION = "tool.toggle";
 
 /** `cx` with some fields replaced (its getters keep reading the paint environment). */
 function withContext(
@@ -127,9 +131,9 @@ function paintAllocated(node: UiNode, cx: PaintContext, rows: number): Block {
 
 /**
  * A concise row: the recent-activity row, then how long the call has run (whole seconds, ticking)
- * or ran, when the transcript saw it run.
+ * or ran, when the transcript saw it run. A click anywhere on the row unfolds the card.
  */
-function paintConcise(props: ToolProps, line: HubRecentLine, cx: PaintContext): Block {
+function paintConcise(node: UiNode, props: ToolProps, line: HubRecentLine, cx: PaintContext): Block {
 	const term = props.term;
 	const elapsed =
 		term?.running && term.startedAt !== undefined
@@ -138,8 +142,12 @@ function paintConcise(props: ToolProps, line: HubRecentLine, cx: PaintContext): 
 				? formatDuration(props.took)
 				: undefined;
 	const tail = elapsed ? cx.theme.fg("dim", ` ${elapsed}`) : "";
+	if (cx.height === 0) return { rows: [] };
 	const row = recentActivityRow(cx.theme, line, Math.max(1, cx.width - visibleWidth(tail)));
-	return { rows: cx.height === 0 ? [] : [truncate(`${row}${tail}`, cx.width)] };
+	return {
+		rows: [truncate(`${row}${tail}`, cx.width)],
+		hits: [{ row: 0, col: 0, width: cx.width, height: 1, node, act: TOOL_TOGGLE_ACTION }],
+	};
 }
 
 /**
@@ -204,7 +212,7 @@ function headAndTail(block: Block, rows: number): Block | undefined {
 function paintCompact(node: UiNode, cx: PaintContext): Block {
 	const props = toolProps(node);
 	const line = props.term?.activityLine;
-	if (props.term?.compact === "concise" && line) return paintConcise(props, line, cx);
+	if (props.term?.compact === "concise" && line) return paintConcise(node, props, line, cx);
 	const glyph = compactGlyph(node, props, cx);
 	const withLabel = props.term?.compact === "label";
 	const shown = withLabel ? styledText(cx.theme, props.target) : compactText(props, cx);
@@ -257,7 +265,29 @@ function linkImagePlaceholders(node: UiNode, cx: PaintContext, block: Block): Bl
 
 /** The look's rows (a boxed look in its tinted box), without margins; image placeholders linked. */
 function paintLook(node: UiNode, cx: PaintContext): Block {
-	return linkImagePlaceholders(node, cx, withPictures(node, cx, paintLookRows(node, cx)));
+	const block = linkImagePlaceholders(node, cx, withPictures(node, cx, paintLookRows(node, cx)));
+	if (toolProps(node).collapsible !== true) return block;
+	const header = headerRows(block);
+	if (!header) return block;
+	return {
+		...block,
+		hits: [
+			{ row: header.row, col: 0, width: cx.width, height: header.height, node, act: TOOL_TOGGLE_ACTION },
+			...(block.hits ?? []),
+		],
+	};
+}
+
+/**
+ * The card's header rows: its heading (`block.heading`, else through its first non-blank row),
+ * without any leading blank rows. Only these rows are clickable, never the body.
+ */
+function headerRows(block: Block): { row: number; height: number } | undefined {
+	const heading = block.heading ?? block.rows.findIndex(row => Bun.stripANSI(row).trim().length > 0) + 1;
+	const end = Math.min(heading, block.rows.length);
+	let row = 0;
+	while (row < end && Bun.stripANSI(block.rows[row] ?? "").trim().length === 0) row++;
+	return end > row ? { row, height: end - row } : undefined;
 }
 
 function paintLookRows(node: UiNode, cx: PaintContext): Block {
@@ -286,3 +316,22 @@ function paintLookRows(node: UiNode, cx: PaintContext): Block {
 }
 
 defineRolePainter("tool", "zeta.tool", paintToolBlock, { prefix: true });
+
+/**
+ * A click on a concise row or a detailed card's header unfolds or folds the card: the tool node's
+ * `onToggle` applies the fold, exactly as a native terminal's fold does (so Ctrl+O still resets it
+ * on its next change and native TSP folds are untouched). Body rows carry no hit, so text
+ * selection inside the card is not intercepted.
+ */
+defineRoleWidget(
+	"tool",
+	"zeta.tool",
+	{
+		mouse(node, mouse, _at, cx, hit) {
+			if (hit.act !== TOOL_TOGGLE_ACTION || mouse.action !== "press" || mouse.button !== "left") return false;
+			cx.emit({ type: "toggle", key: cx.keypath, collapsed: isExpanded(toolProps(node)) });
+			return true;
+		},
+	},
+	{ prefix: true },
+);

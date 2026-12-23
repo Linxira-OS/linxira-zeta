@@ -301,6 +301,11 @@ export const commands: CommandEntry[] = [
 		help: commandHelp.sshHelp,
 	},
 	{
+		name: "remote",
+		load: () => import("./commands/remote").then(m => m.default),
+		help: commandHelp.remoteHelp,
+	},
+	{
 		name: "sources",
 		load: () => import("./commands/sources").then(m => m.default),
 		help: { description: "List, approve, or revoke foreign project sources" },

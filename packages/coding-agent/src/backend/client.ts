@@ -174,6 +174,22 @@ export interface BackendSessionList {
 	liveAgents?: BackendLiveAgent[];
 }
 
+/** One local calendar day of `/usage` activity (`GET /api/usage/activity`). */
+export interface BackendUsageActivityPoint {
+	day: string;
+	cost: number;
+	requests: number;
+}
+
+function isBackendUsageActivityPoint(value: unknown): value is BackendUsageActivityPoint {
+	return (
+		isRecord(value) &&
+		typeof value.day === "string" &&
+		typeof value.cost === "number" &&
+		typeof value.requests === "number"
+	);
+}
+
 /** One backend-owned session tab (`GET /api/tabs`). */
 export interface BackendTab {
 	id: string;
@@ -558,6 +574,24 @@ export class BackendClient {
 			liveSessions: Array.isArray(body.liveSessions) ? body.liveSessions : [],
 			liveAgents: Array.isArray(body.liveAgents) ? body.liveAgents : [],
 		};
+	}
+
+	/**
+	 * Daily `/usage` activity from the backend's stats database. Without `sync`
+	 * this answers the stored rows immediately (first paint); `sync: true` waits
+	 * for the coalesced transcript sync and returns the fresh rows.
+	 */
+	async getUsageActivity(
+		options: { sync?: boolean; signal?: AbortSignal } = {},
+	): Promise<BackendUsageActivityPoint[]> {
+		const response = await this.request(options.sync ? "/api/usage/activity?sync=1" : "/api/usage/activity", {
+			signal: options.signal,
+		});
+		const body = (await response.json()) as { points?: unknown };
+		if (!Array.isArray(body.points)) return [];
+		return body.points
+			.filter(isBackendUsageActivityPoint)
+			.map(point => ({ day: point.day, cost: point.cost, requests: point.requests }));
 	}
 
 	/** Delete one backend session by id (`DELETE /api/sessions/:id`). */

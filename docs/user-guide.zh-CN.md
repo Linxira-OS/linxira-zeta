@@ -127,7 +127,7 @@ Zeta 会通过 Telegram、飞书、微信、Discord 或 QQ 回复你的消息，
   **4** 取消。同一计划也可在 Web 界面中审批。
 
 完整命令参考与路由模型见
-[`docs/remote-workspaces.md`](/docs/remote-workspaces.md)。
+[`docs/remote-workspaces.md`](/docs/remote-workspaces.md)。远程 SSH 主机（`zetacode remote add/list/attach`）通过受控 loopback SSH 隧道连接远端的 `zetacode serve`；被附着的会话和执行都由远端主机拥有，详见 [远程 SSH 主机](/docs/remote-workspaces.md#remote-ssh-hosts)。
 
 完整命令参考与路由模型见 `docs/remote-workspaces.md`。
 
@@ -152,14 +152,16 @@ npm 安装也可以用 `zetacode --desktop [cwd]` 打开桌面 GUI；未找到�
 
 ## CLI 侧边栏与回合遥测
 
-交互式 TUI 提供两个显示特性：
+交互式 TUI 提供：
 
-- **侧边栏**（`/sidebar`，或设置 `tui.sidebar`）：36 列右侧栏显示上下文仪表、
+- **侧边栏**（`/sidebar`，或设置 `tui.sidebar`，默认开启）：36 列右侧栏显示上下文仪表、
   待办进度、分离子代理、MCP 服务器健康状态、未读侧边问题（点击条目打开
   `/btw queue`），以及缓存的 Git 面板——当前分支、
   ahead/behind、已暂存/未暂存/未跟踪计数和最近五次提交。不在仓库中（或关闭
   Git 集成）时 Git 面板自动隐藏；侧边栏需要至少 100 列终端宽度，
   更窄时自动隐藏；上翻的历史记录中不含侧边栏文本。
+- **输入框信息行**：输入框下方显示本回合耗时、会话 token 数、提示缓存命中率，以及开启时的实时生成 tok/s。
+- **会话动作**：点击工具卡片标题可展开/折叠；完成的助手回复提供 **Copy** 与 **Fork** 按钮；在会话记录中选中文本后右键即可复制，并显示短暂“已复制”提示。
 - **回合遥测**（`statusLine.turnTelemetry`，默认开启）：每回合结束后编辑器上方
   出现一行暗色遥测信息——吞吐（token/s）、首 token 延迟、耗时、token 数与费用。
   将 `turn_stats` 加入状态栏片段可持久显示同样数据。

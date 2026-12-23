@@ -108,6 +108,7 @@ func (a *App) renderAddBlockButton() {
 				s.Padding(0, theme.SpaceXS, theme.SpaceXS, theme.SpaceXS),
 			)
 			a.addBlockItem(widgets.Icons.Terminal, i18n.BlockTerminal, func() { a.createBlockOfView("term") })
+			a.addBlockItem(widgets.Icons.Globe, i18n.RemoteSSHTitle, a.openRemoteSSHSelector)
 			a.addBlockItem(widgets.Icons.File, i18n.RailFiles, a.openFilesPreview)
 			a.addBlockItem(widgets.Icons.Globe, i18n.BlockBrowser, func() { a.createBlockOfView("web") })
 			a.addBlockItem(widgets.Icons.File, i18n.BlockNewNotes, func() { a.createBlockOfView(NotesViewID) })
@@ -179,6 +180,7 @@ func (a *App) paletteCommands() []command.Item {
 		{ID: "view.resources", Title: a.t(i18n.BlockProcessviewer), Keywords: "process resource manager"},
 		{ID: "view.help", Title: a.t(i18n.MenuUserGuide), Keywords: "help guide", Shortcut: cmd(0, ui.KeyF1)},
 		{ID: "view.about", Title: a.t(i18n.MenuAbout), Keywords: "about version"},
+		{ID: "remote.ssh", Title: a.t(i18n.RemoteSSHTitle), Keywords: "remote ssh host attach"},
 		{ID: "window.settings", Title: a.t(i18n.MenuSettings), Keywords: "settings preferences", Shortcut: cmd(ui.Cmd, ui.KeyComma)},
 		{ID: "window.notifications", Title: a.t(i18n.ChromeNotifications), Keywords: "notifications bell sound"},
 		{ID: "search.terminal", Title: a.t(i18n.ChromeSearchTerminal), Keywords: "search find terminal output", Shortcut: cmd(ui.Cmd, ui.KeyF)},
@@ -223,6 +225,8 @@ func (a *App) runPaletteCommand(id string) {
 		a.openHelp()
 	case "view.about":
 		a.openAbout()
+	case "remote.ssh":
+		a.openRemoteSSHSelector()
 	case "window.settings":
 		a.openSettings()
 	case "window.notifications":

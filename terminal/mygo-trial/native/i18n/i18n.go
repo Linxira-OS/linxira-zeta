@@ -160,7 +160,24 @@ const (
 	TraySettings     Key = "tray.settings"
 	TrayStartAtLogin Key = "tray.startAtLogin"
 	TrayCloseToTray  Key = "tray.closeToTray"
+	TrayServeRefresh Key = "tray.serveRefresh"
+	TrayServeRestart Key = "tray.serveRestart"
+	TrayServeStop    Key = "tray.serveStop"
 	TrayQuit         Key = "tray.quit"
+
+	// Remote SSH.
+	RemoteSSHTitle       Key = "remote.ssh.title"
+	RemoteSSHLoading     Key = "remote.ssh.loading"
+	RemoteSSHEmpty       Key = "remote.ssh.empty"
+	RemoteSSHUnavailable Key = "remote.ssh.unavailable"
+	RemoteSSHRetry       Key = "remote.ssh.retry"
+	RemoteSSHAttachHint  Key = "remote.ssh.attachHint"
+
+	// Close confirmation.
+	DialogCloseRunningTitle Key = "dialog.closeRunning.title"
+	DialogCloseRunningBody  Key = "dialog.closeRunning.body"
+	DialogCloseAndHide      Key = "dialog.closeAndHide"
+	DialogKeepOpen          Key = "dialog.keepOpen"
 
 	// Settings surface.
 	SettingsTitle                      Key = "settings.title"
@@ -527,7 +544,22 @@ var catalog = map[string]map[Key]string{
 		TraySettings:     "Settings…",
 		TrayStartAtLogin: "Start at login",
 		TrayCloseToTray:  "Close window to tray",
+		TrayServeRefresh: "Refresh backend",
+		TrayServeRestart: "Restart backend",
+		TrayServeStop:    "Stop backend",
 		TrayQuit:         "Quit Zeta Terminal",
+
+		RemoteSSHTitle:       "Remote SSH",
+		RemoteSSHLoading:     "Loading Remote SSH hosts…",
+		RemoteSSHEmpty:       "No Remote SSH hosts. Add one with `zetacode remote add <name> --host <address>`.",
+		RemoteSSHUnavailable: "Could not load Remote SSH hosts: %s",
+		RemoteSSHRetry:       "Retry",
+		RemoteSSHAttachHint:  "Attach through a managed SSH tunnel; the remote host owns sessions and execution.",
+
+		DialogCloseRunningTitle: "Terminal is running",
+		DialogCloseRunningBody:  "A terminal session is still running. Hide Zeta Terminal to the tray, or keep this window open?",
+		DialogCloseAndHide:      "Hide to tray",
+		DialogKeepOpen:          "Keep open",
 
 		SettingsTitle:                      "Settings",
 		SettingsSubtitle:                   "Terminal and Zeta Code preferences",
@@ -883,7 +915,22 @@ var catalog = map[string]map[Key]string{
 		TraySettings:     "设置…",
 		TrayStartAtLogin: "开机自启",
 		TrayCloseToTray:  "关闭窗口时最小化到托盘",
+		TrayServeRefresh: "刷新后端",
+		TrayServeRestart: "重启后端",
+		TrayServeStop:    "停止后端",
 		TrayQuit:         "退出 Zeta 终端",
+
+		RemoteSSHTitle:       "远程 SSH",
+		RemoteSSHLoading:     "正在加载远程 SSH 主机…",
+		RemoteSSHEmpty:       "未配置远程 SSH 主机。运行 `zetacode remote add <name> --host <address>` 添加。",
+		RemoteSSHUnavailable: "无法加载远程 SSH 主机：%s",
+		RemoteSSHRetry:       "重试",
+		RemoteSSHAttachHint:  "通过受控 SSH 隧道连接；会话与执行都在远程主机上。",
+
+		DialogCloseRunningTitle: "终端正在运行",
+		DialogCloseRunningBody:  "仍有终端会话在运行。要隐藏 Zeta 终端到托盘，还是保持窗口打开？",
+		DialogCloseAndHide:      "隐藏到托盘",
+		DialogKeepOpen:          "保持打开",
 
 		SettingsTitle:                      "设置",
 		SettingsSubtitle:                   "终端与 Zeta Code 偏好设置",

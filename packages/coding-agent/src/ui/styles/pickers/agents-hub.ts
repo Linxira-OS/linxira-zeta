@@ -19,7 +19,7 @@ import type { Theme } from "@linxiraos/pi-tui/theme/contract";
 import type { TspSpan } from "@linxiraos/pi-wire";
 import type { GeneratedAgentSpec } from "../../overlays/pickers/agents-hub";
 import type { ModelBrowserState } from "../../overlays/pickers/model-browser-state";
-import { keyGlyph } from "../panels/common";
+import { hintHits, keyGlyph, layoutHintSegments } from "../panels/common";
 import { hubChipRow, hubFrameRows, hubGeometry, type HubSidebarEntry, hubSidebarRows } from "./hub-frame";
 import { modelBrowserRows } from "./model-browser";
 
@@ -82,7 +82,10 @@ export type AgentsHubBody =
 
 /** What the footer shows. */
 export type AgentsHubFooter =
-	| { readonly kind: "hints"; readonly hints: readonly { readonly keys: readonly string[]; readonly label: string }[] }
+	| {
+			readonly kind: "hints";
+			readonly hints: readonly { readonly keys: readonly string[]; readonly label: string; readonly act?: string }[];
+	  }
 	| {
 			readonly kind: "chips";
 			readonly prefix: readonly TspSpan[];
@@ -269,18 +272,25 @@ function createRows(
 	return lines.slice(0, rows);
 }
 
-function footerRow(theme: Theme, footer: AgentsHubFooter, width: number): { row: string; chips: Hit[] } {
+function footerRow(theme: Theme, footer: AgentsHubFooter, width: number, node: UiNode): { row: string; hits: Hit[] } {
 	if (footer.kind === "hints") {
-		const text = footer.hints
-			.map(hint => (hint.keys.length > 0 ? `${hint.keys.map(keyGlyph).join("/")} ${hint.label}` : hint.label))
-			.join(" · ");
-		return { row: truncate(theme.style("dim", text), width), chips: [] };
+		const layout = layoutHintSegments(
+			footer.hints.map(hint => ({
+				text: hint.keys.length > 0 ? `${hint.keys.map(keyGlyph).join("/")} ${hint.label}` : hint.label,
+				...(hint.act === undefined ? {} : { act: hint.act }),
+			})),
+			" · ",
+		);
+		return {
+			row: truncate(theme.style("dim", layout.text), width),
+			hits: hintHits(layout.ranges, { row: 0, col: 2, width, node }),
+		};
 	}
 	if (footer.kind === "pattern") {
 		const label = theme.style("accent", footer.label);
 		const fieldWidth = Math.max(8, Math.min(40, width - visibleWidth(footer.label) - 4));
 		const field = truncate(`> ${caretText(footer.text, footer.cursor)}`, fieldWidth);
-		return { row: truncate(`${label} ${field}`, width), chips: [] };
+		return { row: truncate(`${label} ${field}`, width), hits: [] };
 	}
 	const chips = hubChipRow(
 		theme,
@@ -292,13 +302,14 @@ function footerRow(theme: Theme, footer: AgentsHubFooter, width: number): { row:
 	);
 	return {
 		row: chips.row,
-		chips: chips.ranges.map(
+		hits: chips.ranges.map(
 			range =>
 				({
 					row: 0,
 					col: range.start,
 					width: range.end - range.start,
 					height: 1,
+					node,
 					item: `chip:${range.index}`,
 				}) as Hit,
 		),
@@ -371,8 +382,8 @@ function paintAgentsHub(node: UiNode, cx: PaintContext): Block {
 		if (entry.kind !== "separator" && row >= 0 && row < contentRows)
 			hits.push({ row: 1 + row, col: 2, width: geometry.sidebar, height: 1, node, item: `scope:${entry.id}` });
 	});
-	const footer = footerRow(theme, term.footer, width - 4);
-	for (const chip of footer.chips) hits.push({ ...chip, row: contentRows + 2, node });
+	const footer = footerRow(theme, term.footer, width - 4, node);
+	for (const hit of footer.hits) hits.push({ ...hit, row: contentRows + 2 });
 	const rows = hubFrameRows(theme, width, "Agents", sidebar, body.slice(0, contentRows), footer.row, geometry.sidebar);
 	return { rows, hits: [{ row: 0, col: 0, width, height: rows.length, node }, ...hits] };
 }
@@ -388,6 +399,8 @@ const widget: Widget = {
 		const term = termOf(node);
 		if (!term) return false;
 		const item = hit.item ?? "";
+		// A footer hint carries its action: let the backend bubble it to the hub's `onAction`.
+		if (mouse.action === "press" && mouse.button === "left" && hit.act !== undefined) return false;
 		if (mouse.action === "press" && mouse.button === "left" && item.startsWith("chip:")) {
 			cx.emit({ type: "activate", key: "footer/strip", item: item.slice(5) });
 			return true;

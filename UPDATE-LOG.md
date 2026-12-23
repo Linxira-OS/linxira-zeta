@@ -2,6 +2,16 @@
 
 ## 下一版本（Unreleased）
 
+### Zeta 1.5.39
+
+- Team 模式退出修复：compaction 后的 transcript segment 轮转在 Team/Vibe 活跃期间延迟到退出后执行；`/team off` 分步 best-effort 清理 worker、owner scope、Team 工具、tracking/board override 与 Team 上下文，持久化 `mode_change: none`，teardown 失败不再让 Team mode 卡死，并保留 fork 重锚、Team 激活时拒绝移动与重进重试语义。
+- TUI 连接模式体验：侧边栏默认开启且可在普通终端按宽度绘制（36 列、至少 100 列）；输入框下方新增耗时/token/缓存命中率/实时 tok/s 信息行；会话 tab 条始终可见 `+` 并在后端无 tab 时显示当前会话默认 tab；工具卡片标题可点击展开/折叠；助手回复提供 Copy/Fork；终端会话记录支持右键复制选中文本并显示提示。
+- 用量与恢复：连接服务端时 `/usage` 的日活动数据走 `/api/usage/activity`（先已有记录再合并同步），头部显示当前会话模型与仓库；`/resume` 当前项目用量条显示各模型 token 占比进度条与缓存命中率；连接模式 Resume 首屏使用缓存列表，后台补全本地与实时行。
+- 子代理用量与 transcript 详情：`/usage` 区分主代理自身与子代理消耗，展示子代理数量、总/平均成本与 token、按已完成终态计算的成功率，并逐行显示结果、成本、token、token 速度、请求数且可点击打开对应子代理；Agent Hub transcript viewer 底部提示本地化且可点击（发送/关闭/展开收起/顶部/底部），stats 行显示 token 用量、token 速度、耗时、成本与上下文，点击进入子代理详情（结果、token 拆分、速度、请求、工具、成本、时间、产物）并可回链主代理 `/usage`。
+- Zeta Terminal（MyGo）：TSP 普通文本/Markdown 可选择并在右键时复制；托盘菜单新增 Refresh/Restart/Stop backend 控制内嵌 `wavesrv`；有运行中终端时关闭窗口会询问 Hide to tray / Keep open。
+- Remote SSH 首切片（ADR-0195 / REQ-224）：`zetacode remote add/list/remove/tunnel/attach` 把现有 SSH 账号登记为 Remote SSH 主机并打开受控的仅 loopback `ssh -L` 隧道，校验远端 `/api/server/identity` 后以 `--attach --backend-url` 附着完整 TUI（远端 `serve` 拥有会话/工具/模型/执行，本地不 fork）；MyGo 命令面板/菜单/添加面板的远程 SSH 对话框列出主机并在终端块运行 `remote attach`。SSH 端点默认以 SSH 为认证边界、不额外要求 Zeta TOTP；LAN/公网 access 规则不变；手机扫码设备密钥配对与每端点 2FA 策略留待后续。
+- 每轮成本显示修正：低于 $0.01 的回合费用不再统一显示 `<$0.01`，按实际精度显示（如 `$0.0034`，低于 $0.0001 才显示 `<$0.0001`）；`turn_stats` 同步；`task` 子代理 usage 计入当前回合汇总，与会话累计一致。
+
 ### Zeta 1.5.38
 
 - 修复 npm 发布身份（REQ-277）：所有发布包的 `repository.url`/`bugs.url`、native leaf 生成清单和 `setup-npm-trust.ts` 默认仓库改用规范的 `Linxira/linxira-zeta` GitHub 仓库，与 GitHub Actions OIDC trusted publishing 身份一致；修复 1.5.36/1.5.37 npm 发布在 trusted-publisher 校验处返回 404 的问题，使 npm 恢复发布。1.5.36/1.5.37 的 GitHub Releases 已发布，npm 版本由本版恢复。

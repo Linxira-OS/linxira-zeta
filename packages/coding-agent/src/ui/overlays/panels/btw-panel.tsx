@@ -111,21 +111,21 @@ function footerOf(props: BtwPanelProps): Footer {
 			case "aborted":
 				return {
 					status: { s: "warning", t: `${symbols.symbol("status.warning")} Cancelled` },
-					hints: [{ keys: interruptKbd(), label: "to close" }],
+					hints: [{ keys: interruptKbd(), label: "to close", act: "close" }],
 				};
 			case "error":
 				return {
 					status: { s: "error", t: `${symbols.symbol("status.error")} Error` },
-					hints: [{ keys: interruptKbd(), label: "to close" }],
+					hints: [{ keys: interruptKbd(), label: "to close", act: "close" }],
 				};
 		}
-		if (!hasText) return { hints: [{ keys: interruptKbd(), label: "to close" }] };
+		if (!hasText) return { hints: [{ keys: interruptKbd(), label: "to close", act: "close" }] };
 		const hints: KeyHint[] = [];
-		if (props.canInject?.()) hints.push({ keys: ["alt", "i"], label: "to inject" });
-		hints.push({ keys: ["c"], label: copied ? "to copy again" : "to copy" });
-		if (props.canBranch?.() ?? true) hints.push({ keys: ["b"], label: "to branch" });
-		if (props.canFollowUp()) hints.push({ keys: ["f"], label: "to follow up" });
-		hints.push({ keys: interruptKbd(), label: "to close" });
+		if (props.canInject?.()) hints.push({ keys: ["alt", "i"], label: "to inject", act: "inject" });
+		hints.push({ keys: ["c"], label: copied ? "to copy again" : "to copy", act: "copy" });
+		if (props.canBranch?.() ?? true) hints.push({ keys: ["b"], label: "to branch", act: "branch" });
+		if (props.canFollowUp()) hints.push({ keys: ["f"], label: "to follow up", act: "follow-up" });
+		hints.push({ keys: interruptKbd(), label: "to close", act: "close" });
 		return copied ? { status: { s: "success", t: "✓ Copied to clipboard" }, hints } : { hints };
 	});
 }
@@ -172,6 +172,17 @@ export function BtwPanel(props: BtwPanelProps): JSXNode {
 				// Only the default title carries the copy badge.
 				const copied = title === undefined && state.copied() && state.status() === "complete";
 				return { title: title ?? `/btw ${props.question}`, copied };
+			}}
+			onAction={act => {
+				const status = untrack(state.status);
+				if (act === "cancel" || act === "close") {
+					if (status === "streaming") props.onCancel?.();
+					else props.onClose?.();
+				} else if (status !== "complete") return;
+				else if (act === "copy") props.onCopy?.();
+				else if (act === "branch") props.onBranch?.();
+				else if (act === "follow-up") props.onFollowUp?.();
+				else if (act === "inject") props.onInject?.();
 			}}
 			onKey={key => {
 				const status = untrack(state.status);

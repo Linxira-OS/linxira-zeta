@@ -1,4 +1,4 @@
-import type { AssistantMessage } from "@linxiraos/pi-ai";
+import type { AssistantMessage, Usage } from "@linxiraos/pi-ai";
 
 /**
  * Prompt→yield wall time for a turn, from pure local timestamps: the user
@@ -34,6 +34,27 @@ export interface TurnUsageSummary {
 	readonly requests: number;
 }
 
+interface ToolResultUsageCarrier {
+	readonly toolName?: string;
+	readonly details?: unknown;
+}
+
+/** Task subagent usage is carried on the tool result, like session stats. */
+function taskUsage(message: ToolResultUsageCarrier): Usage | undefined {
+	if (message.toolName !== "task" || !message.details || typeof message.details !== "object") return undefined;
+	const usage = Reflect.get(message.details, "usage");
+	if (!usage || typeof usage !== "object") return undefined;
+	const value = usage as Partial<Usage>;
+	if (
+		typeof value.input !== "number" ||
+		typeof value.output !== "number" ||
+		typeof value.cacheWrite !== "number" ||
+		typeof value.cost?.total !== "number"
+	)
+		return undefined;
+	return value as Usage;
+}
+
 /**
  * Sums the requests of a turn. {@link add} returns the turn's summary on the
  * message that ends the run (any stop but `toolUse`) and starts over.
@@ -50,6 +71,15 @@ export class TurnUsageTally {
 		this.#output = 0;
 		this.#cost = 0;
 		this.#requests = 0;
+	}
+
+	/** Billed subagent work routed through `task` belongs to the turn that spawned it. */
+	addToolResult(message: ToolResultUsageCarrier): void {
+		const usage = taskUsage(message);
+		if (!usage) return;
+		this.#input += usage.input + usage.cacheWrite + (usage.orchestration?.input ?? 0);
+		this.#output += usage.output + (usage.orchestration?.output ?? 0);
+		this.#cost += usage.cost.total;
 	}
 
 	add(message: AssistantMessage, turnStartedAt: number | undefined): TurnUsageSummary | undefined {

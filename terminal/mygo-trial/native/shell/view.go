@@ -264,6 +264,7 @@ func (a *App) renderShellContent() {
 		a.renderHelpDialog()
 		a.renderAboutDialog()
 		a.renderSettingsDialog()
+		a.renderRemoteSSHDialog()
 		a.renderKillProcessDialog()
 		a.renderWelcomeDialog()
 		a.renderTerminalSearchDialog()

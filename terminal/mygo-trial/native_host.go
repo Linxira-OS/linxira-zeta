@@ -67,6 +67,13 @@ type nativeHost struct {
 	closeToTray bool
 	locale      string
 	startErr    error
+
+	// Backend control hooks are installed by the native entrypoint. They let
+	// the tray manage the embedded wavesrv without exposing process details to
+	// the shell package.
+	backendRefresh func() error
+	backendRestart func() error
+	backendStop    func() error
 }
 
 func newNativeHost(client *wavesrv.Client, storageDir, homeDir, cdpEndpoint string) *nativeHost {
@@ -80,6 +87,27 @@ func newNativeHost(client *wavesrv.Client, storageDir, homeDir, cdpEndpoint stri
 		locale:      i18n.DefaultLocale,
 	}
 	return host
+}
+
+// SetBackendControl installs the embedded-backend lifecycle actions used by
+// the tray menu. Any action may be nil when the host has no embedded backend.
+func (host *nativeHost) SetBackendControl(refresh, restart, stop func() error) {
+	host.mu.Lock()
+	host.backendRefresh = refresh
+	host.backendRestart = restart
+	host.backendStop = stop
+	host.mu.Unlock()
+}
+
+func (host *nativeHost) backendAction(action func() error) {
+	if action == nil {
+		return
+	}
+	go func() {
+		if err := action(); err != nil {
+			log.Printf("Zeta Terminal: backend action: %v", err)
+		}
+	}()
 }
 
 func (host *nativeHost) hostPrefsPath() string {
@@ -200,6 +228,25 @@ func (host *nativeHost) buildTrayMenu(locale string) *mygo.Menu {
 		mygo.Separator(),
 		{Label: t(i18n.TraySettings), Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 			host.openSettingsFromTray()
+		}},
+		mygo.Separator(),
+		{Label: t(i18n.TrayServeRefresh), Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
+			host.mu.Lock()
+			action := host.backendRefresh
+			host.mu.Unlock()
+			host.backendAction(action)
+		}},
+		{Label: t(i18n.TrayServeRestart), Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
+			host.mu.Lock()
+			action := host.backendRestart
+			host.mu.Unlock()
+			host.backendAction(action)
+		}},
+		{Label: t(i18n.TrayServeStop), Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
+			host.mu.Lock()
+			action := host.backendStop
+			host.mu.Unlock()
+			host.backendAction(action)
 		}},
 		mygo.Separator(),
 		{
@@ -411,6 +458,30 @@ func (host *nativeHost) openWindow(windowID string, opts openWindowOptions) *nat
 		}
 		if host.closeToTrayEnabled() && host.trayReady {
 			e.PreventDefault()
+			if session.app != nil && session.app.HasRunningTerminals() {
+				go func() {
+					res, err := mygo.Dialog.Message(mygo.MessageOptions{
+						Parent:        w,
+						Type:          mygo.MessageQuestion,
+						Title:         host.t(i18n.DialogCloseRunningTitle),
+						Message:       host.t(i18n.DialogCloseRunningBody),
+						Buttons:       []string{host.t(i18n.DialogCloseAndHide), host.t(i18n.DialogKeepOpen)},
+						DefaultButton: 0,
+						CancelButton:  1,
+					})
+					if err != nil || res.Button != 0 {
+						return
+					}
+					mygo.RunOnMain(func() {
+						if w.IsDestroyed() {
+							return
+						}
+						w.Hide()
+						session.hidden = true
+					})
+				}()
+				return
+			}
 			w.Hide()
 			session.hidden = true
 		}

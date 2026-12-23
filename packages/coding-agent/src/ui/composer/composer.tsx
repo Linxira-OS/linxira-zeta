@@ -164,6 +164,8 @@ export interface ComposerSlots {
 	readonly extras?: JSXNode;
 	readonly usage?: JSXNode;
 	readonly dictation?: JSXNode;
+	/** The non-interactive telemetry row under the bar (turn elapsed, tokens, cache, rate). */
+	readonly info?: JSXNode;
 }
 
 /** A styled range over the draft (an extension's decoration). */
@@ -2781,6 +2783,7 @@ export class Composer {
 					{() => this.#slots().dictation}
 					{submitControl}
 				</row>
+				{() => this.#slots().info}
 				{popup}
 			</col>
 		);

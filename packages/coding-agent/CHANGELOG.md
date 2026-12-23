@@ -1,5 +1,24 @@
 ## [Unreleased]
 
+### Added
+
+- TUI: composer info row (current turn elapsed, session tokens, cache hit rate, optional live tok/s), clickable tool-card headers, per-answer **Copy** and **Fork** actions, and right-click copy with a short toast.
+- TUI: session tab strip keeps `+` visible with a default current-session tab before the backend reports tabs; connected resume first paint uses cached listings and refreshes live rows without rescanning the session tree.
+- `/resume` project usage strip now shows each top model's token share with a progress bar alongside its cache-hit rate.
+- `/usage` dashboard header includes the current conversation model and repository context; attached clients read daily activity from the serve `/api/usage/activity` endpoint.
+- `/usage` separates the main agent's own spend, tokens and requests from subagents: subagent count, total and average cost/tokens, success rate over finished subagents, and one clickable row per subagent (outcome, cost, tokens, token speed, requests) that opens its transcript and details.
+- Agent Hub transcript viewer footer hints are localized and clickable (send, close, expand/collapse, top/bottom); its stats row shows token usage, token speed, duration, cost and context, and clicking it opens per-subagent details (outcome, token breakdown, speed, requests, tools, cost, context, timestamps, artifacts) with a main-usage cross-link back to `/usage`.
+- Remote SSH hosts: `zetacode remote add/list/remove` manages `ssh.json` hosts with a loopback gateway port and stable host id; `remote tunnel` opens a managed `ssh -N -L 127.0.0.1:<ephemeral>:127.0.0.1:<remotePort>` tunnel with identity readiness checks and guaranteed child cleanup; `remote attach` attaches the full TUI to the remote serve (optional `--session`/`--new`). MyGo exposes a Remote SSH dialog over `remote list --json`.
+
+### Changed
+
+- Sidebar (`tui.sidebar`) is on by default and renders in plain terminals as well as TSP hosts when the terminal is wide enough (36-column rail, minimum 100 columns).
+
+### Fixed
+
+- `/team off` no longer leaves Team mode, tools, or owner scope behind after compaction rotates the transcript segment or worker teardown fails; deferred segment rotation waits for Team/Vibe exit and cleanup errors are reported after the mode is deterministically disabled.
+- Per-turn cost text and `turn_stats` keep sub-cent precision (`$0.0034`, `<$0.0001`) instead of collapsing every small turn to `<$0.01`; `task` subagent usage is included in the turn tally, matching cumulative session totals.
+
 ## [1.5.38] - 2026-12-23
 
 ### Changed

@@ -176,7 +176,7 @@ Every conversation is two lines, in both scopes: a title line (selection cursor,
 
 Each path initially shows `resume.recentCount` conversations (default **3**). Click **Show more** or select it and press Enter to reveal the rest of that path. Search can match conversations beyond the initial window without expanding the group first.
 
-In current-project scope the picker shows a compact project usage strip below the session list with real stats-database data: total tokens, cache hit rate, estimated cost, and the top three models by total tokens with their cache hit rates. The strip uses `cacheRead / (input + cacheRead)` for cache hit rate and marks unpriced/unknown cost as unavailable rather than showing `$0.00`. All-projects scope does not aggregate usage; when the stats index is not ready the strip shows an indexing/unavailable state without blocking the picker.
+In current-project scope the picker shows a compact project usage strip below the session list with real stats-database data: total tokens, cache hit rate, estimated cost, and the top three models by total tokens with each model's token share as a progress bar and its cache hit rate. The strip uses `cacheRead / (input + cacheRead)` for cache hit rate and marks unpriced/unknown cost as unavailable rather than showing `$0.00`. All-projects scope does not aggregate usage; when the stats index is not ready the strip shows an indexing/unavailable state without blocking the picker.
 
 ### Attached to `zetacode serve`
 
@@ -191,7 +191,7 @@ background jobs keep the directory they started in.
 
 In connected mode (`zetacode` attached to a running host), `serve` owns one global session tab list across projects. Each tab is labeled with its repository/project name and path; switching tabs uses the active attach link and leaves the previous backend session running in the background. Closing a tab (`×`) removes only the view/tab entry, not the conversation or the backend session. Reconnecting restores all previously opened tabs and the active conversation; tabs whose session is not currently running are resumed from their session file when available.
 
-The tab strip `+` action opens the all-projects resume picker (`initialScope: "all"`), so a session can be opened from any project into the shared tab bar. Key shortcuts in the strip: `Ctrl+Tab` / `Alt+]` next tab, `Ctrl+Shift+Tab` / `Alt+[` previous tab, `Alt+T` open the resume picker, `Alt+W` close the active tab. When `tui.screen` is not explicitly set, both connected-mode and standalone launches default to `fullscreen` so the transcript scrolls inside the TUI while the composer stays pinned at the bottom; set `tui.screen: inline` to keep the transcript in terminal scrollback.
+The tab strip keeps a `+` action visible even when the backend reports no tabs; until a backend tab exists it also shows the current conversation as a default tab. `+` opens the all-projects resume picker (`initialScope: "all"`), so a session can be opened from any project into the shared tab bar. Key shortcuts in the strip: `Ctrl+Tab` / `Alt+]` next tab, `Ctrl+Shift+Tab` / `Alt+[` previous tab, `Alt+T` open the resume picker, `Alt+W` close the active tab. When `tui.screen` is not explicitly set, both connected-mode and standalone launches default to `fullscreen` so the transcript scrolls inside the TUI while the composer stays pinned at the bottom; set `tui.screen: inline` to keep the transcript in terminal scrollback.
 
 ## Resume tree (three-level picker)
 

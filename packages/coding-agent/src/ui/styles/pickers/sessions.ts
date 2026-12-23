@@ -29,6 +29,7 @@ import { truncateResumePath } from "../../../modes/view-model/overlays/resume-tr
 import { replaceTabs } from "../../../utils/text-width";
 import { paintHookPanel } from "./hook";
 import type { TspPickerProps } from "@linxiraos/pi-wire";
+import { hintHits, layoutHintSegments } from "../panels/common";
 import { caretField } from "./common";
 
 /** One session row. */
@@ -71,6 +72,9 @@ export interface SessionsLookUsageModel {
 	readonly model: string;
 	/** Already formatted cache-hit percentage. */
 	readonly cacheHitRate: string;
+	/** Model's share of the project's total tokens (0..1) and its formatted label. */
+	readonly share: number;
+	readonly shareLabel: string;
 }
 
 /** Project-scope usage ledger shown above the key hints (never in all-projects scope). */
@@ -102,6 +106,8 @@ export type SessionsLookTerm = PickerTerm & {
 	readonly usage?: SessionsLookUsage;
 	/** The key hints under the list. */
 	readonly hints: string;
+	/** Clickable segments inside `hints`; absent keeps the strip informational. */
+	readonly hintSegments?: readonly { readonly text: string; readonly act?: string }[];
 	/** Rows the session list may take. */
 	readonly budget: number;
 	/** Terminal rows the frame stretches to, its hints pinned at the bottom. */
@@ -356,14 +362,16 @@ function usageRows(theme: PaintContext["theme"], width: number, usage: SessionsL
 		`${theme.style("muted", M.ssUsageCost)} ${theme.style("strong", usage.cost)}`,
 	].join(` ${dot} `);
 	const rows = [truncate(metrics, width)];
-	if (usage.models.length > 0) {
-		const models = usage.models
-			.map(
-				model =>
-					`${theme.style("strong", model.model || model.provider)} ${theme.style("accent", model.cacheHitRate)}`,
-			)
-			.join(` ${dot} `);
-		rows.push(truncate(`${theme.style("muted", M.ssUsageTopModels)} ${models}`, width));
+	const filledGlyph = theme.symbols.symbol("progress.filled") || "━";
+	const emptyGlyph = theme.symbols.symbol("progress.empty") || "─";
+	const barWidth = Math.max(6, Math.min(14, width - 36));
+	for (const [index, model] of usage.models.entries()) {
+		const share = Math.max(0, Math.min(1, Number.isFinite(model.share) ? model.share : 0));
+		const filled = Math.round(share * barWidth);
+		const bar = `${theme.style("accent", filledGlyph.repeat(filled))}${theme.style("dim", emptyGlyph.repeat(barWidth - filled))}`;
+		const label = index === 0 ? `${M.ssUsageTopModels} ` : "  ";
+		const text = `${theme.style("muted", label)}${theme.style("strong", model.model || model.provider)} ${theme.style("accent", model.shareLabel)} ${bar} ${theme.style("muted", model.cacheHitRate)}`;
+		rows.push(truncate(text, width));
 	}
 	return rows;
 }
@@ -411,7 +419,16 @@ function paintFrame(
 		...[...body, ...footer].map(row => boxRow(theme, width, truncate(row, inner))),
 		boxBottom(theme, width),
 	];
-	return { rows, hits: [sheetHit(node, width, rows.length), ...hits.filter(hit => hit.row < body.length + 1)] };
+	const hintRow = 1 + body.length + 1 + usage.length;
+	const hintLayout = term.hintSegments ? layoutHintSegments(term.hintSegments, " · ") : undefined;
+	const hintRegions =
+		hintLayout && term.hintSegments
+			? hintHits(hintLayout.ranges, { row: hintRow, col: 3, width: Math.max(0, inner - 1), node })
+			: [];
+	return {
+		rows,
+		hits: [sheetHit(node, width, rows.length), ...hits.filter(hit => hit.row < body.length + 1), ...hintRegions],
+	};
 }
 
 function paintSessions(node: UiNode, cx: PaintContext): Block {

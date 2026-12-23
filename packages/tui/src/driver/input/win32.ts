@@ -27,8 +27,27 @@ const VK_RETURN = 13;
 const VK_ESCAPE = 27;
 const VK_SPACE = 32;
 const VK_PACKET = 231;
+const VK_CONTROL = 17;
+const VK_LCONTROL = 162;
+const VK_RCONTROL = 163;
 /** Modifier and lock keys: their own presses carry no input. */
-const MODIFIER_VKS = new Set([16, 17, 18, 20, 91, 92, 93, 144, 145, 160, 161, 162, 163, 164, 165]);
+const MODIFIER_VKS = new Set([
+	16,
+	VK_CONTROL,
+	18,
+	20,
+	91,
+	92,
+	93,
+	144,
+	145,
+	160,
+	161,
+	VK_LCONTROL,
+	VK_RCONTROL,
+	164,
+	165,
+]);
 
 /** Navigation keys: CSI final (`1;mod X`) or tilde number (`n;mod ~`). */
 const NAV_KEYS: Readonly<Record<number, { readonly final?: string; readonly tilde?: number }>> = {
@@ -103,6 +122,19 @@ export function isWin32RecordHead(tail: string): boolean {
 
 export class Win32RecordDecoder {
 	#highSurrogate = "";
+	/** Bare Ctrl records report press/release; the control state below is derived from them. */
+	#ctrlDown = false;
+
+	/** Whether the last bare Ctrl record left Ctrl held. */
+	get ctrlDown(): boolean {
+		return this.#ctrlDown;
+	}
+
+	/** Forget partial text and modifier state between terminal sessions. */
+	reset(): void {
+		this.#highSurrogate = "";
+		this.#ctrlDown = false;
+	}
 
 	/** The bytes one record stands for (empty for releases, bare modifiers and half a surrogate pair). */
 	decode(seq: string): string {
@@ -117,6 +149,7 @@ export class Win32RecordDecoder {
 			number,
 		];
 		const count = Math.min(Math.max(repeat, 1), 0xffff);
+		if (vk === VK_CONTROL || vk === VK_LCONTROL || vk === VK_RCONTROL) this.#ctrlDown = down !== 0;
 		if (!down) {
 			// Alt+Numpad composition arrives on the Alt release.
 			return vk === 18 && uc ? String.fromCharCode(uc) : "";

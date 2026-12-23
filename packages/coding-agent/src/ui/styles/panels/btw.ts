@@ -7,9 +7,19 @@ import type { UiNode } from "@linxiraos/pi-tui";
 import { type Block, defineRolePainter, EMPTY_BLOCK, type PaintContext } from "@linxiraos/pi-tui/term/paint";
 import { styledText } from "@linxiraos/pi-tui/term/painters/layout";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
-import { wrap } from "@linxiraos/pi-tui/text/width";
+import { visibleWidth, wrap } from "@linxiraos/pi-tui/text/width";
 import type { TspTextProps } from "@linxiraos/pi-wire";
-import { boxRows, hintText, plainText, propsOf, roleOf, termOf } from "./common";
+import {
+	boxRows,
+	hintEntries,
+	hintHits,
+	layoutHintSegments,
+	plainText,
+	propsOf,
+	roleOf,
+	termOf,
+	type HintRange,
+} from "./common";
 
 defineRolePainter("card", "zeta.btw.inject", (node, cx): Block => {
 	const theme = cx.theme;
@@ -62,23 +72,56 @@ export function paintSheet(node: UiNode, cx: PaintContext): Block {
 		content.push(...(rows.length === 0 && child.kind === "text" ? [""] : rows));
 	}
 	const footer = children.at(-1);
+	let footerStart = -1;
+	let footerRanges: readonly HintRange[] = [];
 	if (footer && children.length > 1) {
 		if (content.length > 1) content.push("");
-		content.push(...wrap(footerText(node, footer, theme), inner));
+		const info = footerInfo(node, footer, theme);
+		const lines = wrap(info.text, inner);
+		footerStart = content.length;
+		content.push(...lines);
+		if (lines.length === 1) footerRanges = info.ranges;
 	}
 	const title = `${(term.title ?? "").replace(/[\r\n]+/g, " ")}${term.copied ? " ✓ Copied" : ""}`;
-	return { rows: boxRows(theme, title, content, width) };
+	return {
+		rows: boxRows(theme, title, content, width),
+		hits:
+			footerStart >= 0 && footerRanges.length > 0
+				? hintHits(footerRanges, { row: 1 + footerStart, col: 2, width: inner, node })
+				: [],
+	};
 }
 
 defineRolePainter("col", "zeta.overlay.btw", paintSheet);
 
-function footerText(sheet: UiNode, footer: UiNode, theme: Theme): string {
-	if (footer.kind === "text") return styledText(theme, propsOf<TspTextProps>(footer).spans);
-	if (roleOf(footer) === "zeta.overlay.hints") return theme.fg("muted", hintText(footer, " · "));
+function hintLayoutOf(hints: UiNode) {
+	const layout = layoutHintSegments(
+		hintEntries(hints).map(entry => ({ text: entry.text, ...(entry.act === undefined ? {} : { act: entry.act }) })),
+		" · ",
+	);
+	return layout;
+}
+
+function footerInfo(sheet: UiNode, footer: UiNode, theme: Theme): { text: string; ranges: readonly HintRange[] } {
+	if (footer.kind === "text") return { text: styledText(theme, propsOf<TspTextProps>(footer).spans), ranges: [] };
+	if (roleOf(footer) === "zeta.overlay.hints") {
+		const layout = hintLayoutOf(footer);
+		return { text: theme.fg("muted", layout.text), ranges: layout.ranges };
+	}
 	const [status, hints] = footer.children();
 	const statusProps = status ? propsOf<TspTextProps>(status) : {};
-	const hintLine = hints ? ` · ${hintText(hints, " · ")}` : "";
+	const hintLayout = hints && roleOf(hints) === "zeta.overlay.hints" ? hintLayoutOf(hints) : undefined;
+	const hintLine = hintLayout ? ` · ${hintLayout.text}` : "";
+	const offset = hintLayout ? visibleWidth(plainText(statusProps.spans)) + 3 : 0;
+	const ranges = (hintLayout?.ranges ?? []).map(range => ({
+		start: range.start + offset,
+		end: range.end + offset,
+		act: range.act,
+	}));
 	const tone = TONE_COLORS[(sheet.props() as { tone?: string }).tone ?? ""];
-	if (tone) return theme.fg(tone, `${plainText(statusProps.spans)}${hintLine}`);
-	return `${styledText(theme, statusProps.spans)}${theme.fg("muted", hintLine)}`;
+	if (tone) return { text: theme.fg(tone, `${plainText(statusProps.spans)}${hintLine}`), ranges };
+	return {
+		text: `${styledText(theme, statusProps.spans)}${theme.fg("muted", hintLine)}`,
+		ranges,
+	};
 }

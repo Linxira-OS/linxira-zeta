@@ -278,8 +278,9 @@ describe("tool block viewport allocation", () => {
 				.slice(1, -1)
 				.every(row => row.includes("output")),
 		).toBe(true);
-		expect(hits?.map(({ row, height, item }) => ({ row, height, item }))).toEqual([
-			{ row: 1, height: 6, item: "0-Alpha" },
+		expect(hits?.map(({ row, height, item, act }) => ({ row, height, item, act }))).toEqual([
+			{ row: 0, height: 1, item: undefined, act: "tool.toggle" },
+			{ row: 1, height: 6, item: "0-Alpha", act: "subagents.focus=0-Alpha" },
 		]);
 	});
 

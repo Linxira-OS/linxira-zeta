@@ -175,6 +175,8 @@ export interface AgentHubHandle {
 	showSection(section: AgentHubSection): void;
 	/** Show live activity for one agent. */
 	showActivity(id: string): void;
+	/** Open one agent's transcript viewer over the open hub. */
+	showAgent(id: string): void;
 	/** Let one `←` close the hub (the editor's `←←` that opened it consumed the first tap). */
 	armCloseTap(): void;
 	/** Resolves once saved subagents are registered. */
@@ -975,6 +977,9 @@ export function AgentHub<T extends AgentRecordLike>(
 
 	props.ref?.({
 		showSection: switchSection,
+		showAgent: id => {
+			openChat(id);
+		},
 		showActivity: id => {
 			activityAgentId = id;
 			activityFilter = "all";

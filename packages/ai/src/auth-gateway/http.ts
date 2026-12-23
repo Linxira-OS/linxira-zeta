@@ -141,12 +141,22 @@ export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
 
 const TOKEN_ENCODER = new TextEncoder();
 
-/** The token of an `Authorization: Bearer <token>` header, trimmed; `undefined` without one. */
+/**
+ * The gateway bearer, trimmed; `undefined` without one. `Authorization:
+ * Bearer` wins, then the SDK-native headers: Anthropic clients send
+ * `x-api-key` and Gemini clients send `x-goog-api-key`. Query-string keys stay
+ * unsupported so credentials cannot leak through URLs and access logs.
+ */
 export function readBearerToken(req: Request): string | undefined {
 	const header = req.headers.get("authorization");
-	if (!header) return undefined;
-	const match = header.match(/^Bearer\s+(.+)$/i);
-	return match ? match[1].trim() : undefined;
+	if (header) {
+		const match = header.match(/^Bearer\s+(.+)$/i);
+		if (match) return match[1].trim();
+	}
+	const sdkKey = req.headers.get("x-api-key") ?? req.headers.get("x-goog-api-key");
+	if (sdkKey === null) return undefined;
+	const trimmed = sdkKey.trim();
+	return trimmed.length > 0 ? trimmed : undefined;
 }
 
 export function isAuthorized(req: Request, tokens: ReadonlySet<string>): boolean {
@@ -322,7 +332,7 @@ const CORS_HEADERS: Record<string, string> = {
 	"Access-Control-Allow-Origin": "*",
 	"Access-Control-Allow-Methods": "GET, POST, OPTIONS",
 	"Access-Control-Allow-Headers":
-		"authorization, content-type, anthropic-version, anthropic-beta, anthropic-user-profile-id, openai-organization, openai-project, x-stainless-*, x-api-key",
+		"authorization, content-type, anthropic-version, anthropic-beta, anthropic-user-profile-id, openai-organization, openai-project, x-stainless-*, x-api-key, x-goog-api-key",
 	"Access-Control-Expose-Headers":
 		"x-request-id, request-id, x-litellm-model-id, x-litellm-model-api-base, x-litellm-response-cost, x-litellm-response-duration-ms, openai-processing-ms",
 	"Access-Control-Max-Age": "86400",

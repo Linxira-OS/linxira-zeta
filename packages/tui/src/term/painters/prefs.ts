@@ -810,8 +810,35 @@ function paintWindow(node: UiNode, cx: PaintContext): Block {
 	for (let i = 0; i < contentRows; i++) rows.push(frameRow(theme, content[i] ?? "", width));
 	for (const line of previewRows) rows.push(frameRow(theme, line, width));
 	rows.push(frameRule(theme, width, theme.symbols.box.teeRight, theme.symbols.box.teeLeft));
-	rows.push(frameRow(theme, theme.fg("dim", footerHint(theme, props, term, runs)), width));
+	const footer = footerHint(theme, props, term, runs);
+	rows.push(frameRow(theme, theme.fg("dim", footer), width));
 	rows.push(frameRule(theme, width, theme.symbols.box.bottomLeft, theme.symbols.box.bottomRight));
+	const footerKeys = term?.footerKeys;
+	if (footerKeys && footerKeys.length > 0) {
+		const parts = footer.split(" · ");
+		if (parts.length === footerKeys.length) {
+			const footerRow = rows.length - 2;
+			let start = 0;
+			parts.forEach((part, index) => {
+				const end = start + visibleWidth(part);
+				const key = footerKeys[index];
+				if (key !== undefined && start < inner) {
+					const clipped = Math.min(end, inner);
+					if (clipped > start)
+						hits.push({
+							row: footerRow,
+							col: 2 + start,
+							width: clipped - start,
+							height: 1,
+							node,
+							act: "x-prefs-key",
+							value: key,
+						});
+				}
+				start = end + 3;
+			});
+		}
+	}
 	return { rows, hits };
 }
 

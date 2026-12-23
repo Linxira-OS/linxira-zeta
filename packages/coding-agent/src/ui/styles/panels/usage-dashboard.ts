@@ -6,12 +6,12 @@
  * providers on one line, then draws the activity calendar to the width;
  * Details shows the classic report. The wheel scrolls two rows a notch.
  */
-import { type Block, defineRolePainter, EMPTY_BLOCK } from "@linxiraos/pi-tui/term/paint";
+import { type Block, defineRolePainter, EMPTY_BLOCK, type Hit } from "@linxiraos/pi-tui/term/paint";
 import { defineRoleWidget } from "@linxiraos/pi-tui/term/widgets";
 import { fgSgr } from "@linxiraos/pi-tui/theme/color";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
 import { sliceCells, truncate, truncateMiddle, visibleWidth, wrap } from "@linxiraos/pi-tui/text/width";
-import { formatDuration } from "@linxiraos/pi-utils";
+import { formatDuration, formatNumber } from "@linxiraos/pi-utils";
 import { colorLuma, hexToRgb, rgbToHex } from "@linxiraos/pi-utils/color";
 import { sanitizeDisplayLine } from "../../../extensibility/inventory/display-text";
 import { formatMessage, M } from "../../../i18n";
@@ -27,9 +27,11 @@ import {
 	type ProviderCard,
 	pressureTone,
 	type UsageDashboardModel,
+	formatCost,
+	requestsText,
 } from "../../overlays/panels/usage-dashboard-model";
 import { hangingWrap } from "../tools/frame";
-import { bindingGlyph, boxRows, keyGlyph, selectNavGlyphs, termOf } from "./common";
+import { bindingGlyph, boxRows, hintHits, keyGlyph, layoutHintSegments, selectNavGlyphs, termOf } from "./common";
 
 const CARD_MIN_WIDTH = 32;
 const CARD_GUTTER = 3;
@@ -271,6 +273,119 @@ function calendarLines(theme: Theme, model: UsageDashboardModel, inner: number):
 	return lines;
 }
 
+function subagentOutcomeLabel(outcome: "running" | "completed" | "failed" | "aborted"): string {
+	switch (outcome) {
+		case "running":
+			return M.transcriptOutcomeRunning;
+		case "completed":
+			return M.transcriptOutcomeCompleted;
+		case "failed":
+			return M.transcriptOutcomeFailed;
+		case "aborted":
+			return M.transcriptOutcomeAborted;
+	}
+}
+
+/** Main-vs-subagent usage above the provider cards; each subagent row is clickable. */
+function sessionUsageBlock(
+	theme: Theme,
+	model: UsageDashboardModel,
+	inner: number,
+): { lines: string[]; hits: { line: number; act: string }[] } {
+	const lines: string[] = [];
+	const hits: { line: number; act: string }[] = [];
+	const session = model.data.session;
+	const subagents = model.data.subagents;
+	if (!session && !subagents) return { lines, hits };
+	lines.push(theme.style("strong", theme.fg("accent", M.udSessionTitle)));
+	if (session) {
+		const cost = formatCost(session.ownCost ?? session.cost);
+		const tokens = session.ownTokens ?? session.totalTokens;
+		const requests = session.ownRequests ?? session.requests;
+		lines.push(
+			`${theme.fg("muted", `${M.udMainAgent}:`)} ${theme.fg("text", cost)} ${theme.fg(
+				"dim",
+				`· ${formatMessage(M.udSubagentTokensFmt, formatNumber(tokens))} · ${requestsText(requests)}`,
+			)}`,
+		);
+	}
+	if (subagents) {
+		if (subagents.count === 0) {
+			lines.push(theme.fg("dim", M.udSubagentsNone));
+		} else {
+			const count = formatMessage(M.udSubagentsCountFmt, formatNumber(subagents.count));
+			const running =
+				subagents.running > 0
+					? ` ${theme.fg("dim", `· ${subagents.running} ${M.transcriptOutcomeRunning.toLowerCase()}`)}`
+					: "";
+			lines.push(`${theme.fg("muted", `${M.udSubagentsTitle}:`)} ${theme.fg("text", count)}${running}`);
+			const summary: string[] = [];
+			if (subagents.cost > 0)
+				summary.push(
+					`${formatCost(subagents.cost)} · ${formatMessage(M.udSubagentsAvgCostFmt, formatCost(subagents.averageCost))}`,
+				);
+			if (subagents.tokens > 0)
+				summary.push(formatMessage(M.udSubagentsAvgTokensFmt, formatNumber(Math.round(subagents.averageTokens))));
+			if (summary.length > 0) lines.push(`  ${theme.fg("dim", summary.join(" · "))}`);
+			if (subagents.successRate !== undefined) {
+				const finished = subagents.completed + subagents.failed + subagents.aborted;
+				lines.push(
+					`  ${theme.fg(
+						"text",
+						formatMessage(
+							M.udSuccessRateFmt,
+							Math.round(subagents.successRate * 100),
+							subagents.completed,
+							finished,
+						),
+					)}`,
+				);
+			}
+			for (const row of subagents.rows) {
+				const line = lines.length;
+				const color =
+					row.outcome === "running"
+						? "accent"
+						: row.outcome === "completed"
+							? "success"
+							: row.outcome === "failed"
+								? "error"
+								: "warning";
+				const details = [
+					subagentOutcomeLabel(row.outcome),
+					row.cost > 0 ? formatCost(row.cost) : undefined,
+					row.tokens > 0 ? formatMessage(M.udSubagentTokensFmt, formatNumber(row.tokens)) : undefined,
+					row.speed !== undefined
+						? formatMessage(M.udTokensPerSecFmt, formatNumber(Math.max(1, Math.round(row.speed))))
+						: undefined,
+					row.requests > 0 ? requestsText(row.requests) : undefined,
+				]
+					.filter((part): part is string => Boolean(part))
+					.join(" · ");
+				lines.push(
+					truncate(
+						`  ${theme.fg(color, "●")} ${theme.fg("text", sanitizeDisplayLine(row.name))} ${theme.fg("dim", details)}`,
+						inner,
+					),
+				);
+				hits.push({ line, act: `open-subagent:${row.id}` });
+			}
+		}
+	}
+	lines.push("");
+	return { lines, hits };
+}
+
+function overviewBody(
+	theme: Theme,
+	model: UsageDashboardModel,
+	inner: number,
+): { lines: string[]; hits: { line: number; act: string }[] } {
+	const summary = sessionUsageBlock(theme, model, inner);
+	const lines = [...summary.lines, ...cardsGrid(theme, model, inner), "", ...calendarLines(theme, model, inner)];
+	return { lines, hits: summary.hits };
+}
+
 const DIVIDER = "\u0000";
 
 defineRolePainter("col", "zeta.usage.dashboard", (node, cx): Block => {
@@ -280,9 +395,8 @@ defineRolePainter("col", "zeta.usage.dashboard", (node, cx): Block => {
 	const height = Math.max(14, model.options.terminalRows());
 	const inner = Math.max(20, cx.width - 4);
 	const detail = model.view === "detail";
-	const body = detail
-		? model.detailLines(inner)
-		: [...cardsGrid(theme, model, inner), "", ...calendarLines(theme, model, inner)];
+	const overview = detail ? undefined : overviewBody(theme, model, inner);
+	const body = detail ? model.detailLines(inner) : (overview?.lines ?? []);
 	const bodyRows = Math.max(5, height - 5);
 	model.viewportRows = bodyRows;
 	const maxScroll = Math.max(0, body.length - bodyRows);
@@ -294,19 +408,22 @@ defineRolePainter("col", "zeta.usage.dashboard", (node, cx): Block => {
 		: fetchedAt
 			? formatMessage(M.udCheckedAgoFmt, formatDuration(model.nowMs - fetchedAt))
 			: "";
-	const hints = [
-		maxScroll > 0 && `${selectNavGlyphs()} ${M.ctxHintScroll}`,
-		model.options.refresh && `r ${M.udRefreshAction.toLowerCase()}`,
-		detail
-			? `${keyGlyph("tab")} ${M.udOverviewTab.toLowerCase()}`
-			: `${bindingGlyph("tui.select.confirm", "enter")} ${M.udDetailsTab.toLowerCase()}`,
-		`${bindingGlyph("tui.select.cancel", "escape")} ${detail ? M.adBack.toLowerCase() : M.adCloseItem.toLowerCase()}`,
-	]
-		.filter(Boolean)
-		.join(" · ");
+	const hints = layoutHintSegments(
+		[
+			...(maxScroll > 0 ? [{ text: `${selectNavGlyphs()} ${M.ctxHintScroll}` }] : []),
+			...(model.options.refresh ? [{ text: `r ${M.udRefreshAction.toLowerCase()}`, act: "refresh" }] : []),
+			detail
+				? { text: `${keyGlyph("tab")} ${M.udOverviewTab.toLowerCase()}`, act: "overview" }
+				: { text: `${bindingGlyph("tui.select.confirm", "enter")} ${M.udDetailsTab.toLowerCase()}`, act: "detail" },
+			detail
+				? { text: `${bindingGlyph("tui.select.cancel", "escape")} ${M.adBack.toLowerCase()}`, act: "back" }
+				: { text: `${bindingGlyph("tui.select.cancel", "escape")} ${M.adCloseItem.toLowerCase()}`, act: "close" },
+		],
+		" · ",
+	);
 	const shown = body.slice(model.scroll, model.scroll + bodyRows);
 	while (shown.length < bodyRows) shown.push("");
-	const content = [checked && theme.fg("dim", checked), ...shown, DIVIDER, theme.fg("dim", hints)];
+	const content = [checked && theme.fg("dim", checked), ...shown, DIVIDER, theme.fg("dim", hints.text)];
 	const rows = boxRows(
 		theme,
 		detail ? M.udDetailsTitle : M.ccUsageTitle,
@@ -316,7 +433,23 @@ defineRolePainter("col", "zeta.usage.dashboard", (node, cx): Block => {
 	const box = theme.symbols.box;
 	const at = rows.findIndex(row => row.includes(DIVIDER));
 	rows[at] = theme.fg("border", `${box.teeRight}${box.horizontal.repeat(cx.width - 2)}${box.teeLeft}`);
-	return { rows, hits: [{ row: 0, col: 0, width: cx.width, height: rows.length, node }] };
+	const bodyHits: Hit[] = [];
+	if (overview) {
+		for (const hit of overview.hits) {
+			const visible = hit.line - model.scroll;
+			if (visible < 0 || visible >= bodyRows) continue;
+			// content[0] is the checked/status row; shown body starts at box row 2.
+			bodyHits.push({ row: 2 + visible, col: 2, width: inner, height: 1, node, act: hit.act });
+		}
+	}
+	return {
+		rows,
+		hits: [
+			{ row: 0, col: 0, width: cx.width, height: rows.length, node },
+			...hintHits(hints.ranges, { row: at + 1, col: 2, width: cx.width - 4, node }),
+			...bodyHits,
+		],
+	};
 });
 
 defineRoleWidget("col", "zeta.usage.dashboard", {

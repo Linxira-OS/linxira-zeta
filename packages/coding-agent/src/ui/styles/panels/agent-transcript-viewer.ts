@@ -7,23 +7,28 @@
  * and a closing rule. The wheel scrolls three rows a notch.
  */
 import type { UiNode } from "@linxiraos/pi-tui";
-import { type Block, defineRolePainter, EMPTY_BLOCK, type PaintContext } from "@linxiraos/pi-tui/term/paint";
+import { untrack } from "@linxiraos/pi-tui";
+import { type Block, defineRolePainter, EMPTY_BLOCK, type Hit, type PaintContext } from "@linxiraos/pi-tui/term/paint";
 import { defineRoleWidget } from "@linxiraos/pi-tui/term/widgets";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
 import { stripEscapes } from "@linxiraos/pi-tui/text/ansi";
 import { padTo, truncate, visibleWidth } from "@linxiraos/pi-tui/text/width";
 import { formatDuration, formatNumber } from "@linxiraos/pi-utils";
+import { formatMessage, M } from "../../../i18n";
 import { sanitizeErrorLine } from "../../../modes/view-model/chrome/error-block";
 import type {
 	AgentTranscriptViewerModel,
 	ViewerAgentStatus,
+	ViewerDetails,
+	ViewerOutcome,
 } from "../../overlays/panels/agent-transcript-viewer-model";
 import { formatContextUsage } from "../../status/format";
 import { type ComposerChromeContext, caretOverflow, composerRowLines, composerShape } from "../composer/shapes";
 import "../messages";
 import "../tools";
+import { localDateTime } from "../../overlays/pickers/agent-hub-model";
 import { keyLabel } from "../../keys/hints";
-import { bindingGlyph, findNode, roleOf, termOf } from "./common";
+import { bindingGlyph, findNode, type HintSegment, hintHits, layoutHintSegments, roleOf, termOf } from "./common";
 
 const STATUS_COLOR: Readonly<Record<ViewerAgentStatus, string>> = {
 	running: "success",
@@ -48,38 +53,137 @@ function headerLines(theme: Theme, model: AgentTranscriptViewerModel): string[] 
 }
 
 function statsLine(theme: Theme, model: AgentTranscriptViewerModel): string | undefined {
-	const progress = model.progress();
-	if (!progress) return undefined;
+	const metrics = model.metrics();
 	const sep = theme.symbols.symbol("sep.dot");
-	const stats: string[] = [];
-	if (progress.toolCount > 0)
-		stats.push(`${formatNumber(progress.toolCount)} ${theme.symbols.symbol("icon.extensionTool")}`);
-	if (progress.contextTokens && progress.contextTokens > 0) {
-		stats.push(
-			progress.contextWindow && progress.contextWindow > 0
-				? formatContextUsage(
-						(progress.contextTokens / progress.contextWindow) * 100,
-						progress.contextWindow,
-						progress.contextTokens,
-					)
-				: formatNumber(progress.contextTokens),
+	const parts: string[] = [];
+	if (
+		metrics.contextTokens !== undefined &&
+		metrics.contextTokens > 0 &&
+		metrics.contextWindow !== undefined &&
+		metrics.contextWindow > 0
+	) {
+		parts.push(
+			theme.fg(
+				"dim",
+				formatContextUsage(
+					(metrics.contextTokens / metrics.contextWindow) * 100,
+					metrics.contextWindow,
+					metrics.contextTokens,
+				),
+			),
 		);
 	}
-	if (progress.durationMs > 0) stats.push(formatDuration(progress.durationMs));
-	const parts: string[] = [];
-	if (stats.length > 0) parts.push(theme.fg("dim", stats.join(sep)));
-	if (progress.cost > 0) parts.push(theme.fg("statusLineCost", `$${progress.cost.toFixed(2)}`));
+	if (metrics.tokens > 0)
+		parts.push(theme.fg("dim", formatMessage(M.udSubagentTokensFmt, formatNumber(metrics.tokens))));
+	if (metrics.speed !== undefined)
+		parts.push(
+			theme.fg("dim", formatMessage(M.udTokensPerSecFmt, formatNumber(Math.max(1, Math.round(metrics.speed))))),
+		);
+	if (metrics.durationMs > 0) parts.push(theme.fg("dim", formatDuration(metrics.durationMs)));
+	if (metrics.cost > 0) parts.push(theme.fg("statusLineCost", `$${metrics.cost.toFixed(2)}`));
 	return parts.length > 0 ? parts.join(sep) : undefined;
 }
 
-function hintLine(theme: Theme, model: AgentTranscriptViewerModel): string {
-	const keys = [
-		`${keyLabel(theme, "escape")}:close`,
-		`${keyLabel(theme, model.deps.expandKeys[0] ?? "ctrl+o")}:expand`,
-		`${model.sendable ? "empty input → " : ""}j/k:scroll`,
-		`g/${keyLabel(theme, "shift+g")}:top/bottom`,
-	].join("  ");
-	return theme.fg("dim", model.sendable ? `${bindingGlyph("tui.input.submit", "enter", theme)}:send  ${keys}` : keys);
+function outcomeLabel(outcome: ViewerOutcome): string {
+	switch (outcome) {
+		case "running":
+			return M.transcriptOutcomeRunning;
+		case "completed":
+			return M.transcriptOutcomeCompleted;
+		case "failed":
+			return M.transcriptOutcomeFailed;
+		case "aborted":
+			return M.transcriptOutcomeAborted;
+	}
+}
+
+/** The transcript footer's clickable actions (send, close, expand/collapse, top, bottom). */
+function transcriptHints(theme: Theme, model: AgentTranscriptViewerModel): ReturnType<typeof layoutHintSegments> {
+	const segments: HintSegment[] = [];
+	if (model.sendable)
+		segments.push({ text: `${bindingGlyph("tui.input.submit", "enter", theme)} ${M.btwActSend}`, act: "send" });
+	segments.push({ text: `${keyLabel(theme, "escape")} ${M.btwActClose}`, act: "close" });
+	const expanded = untrack(model.expanded);
+	segments.push({
+		text: `${keyLabel(theme, model.deps.expandKeys[0] ?? "ctrl+o")} ${expanded ? M.askCollapseWord : M.askExpandWord}`,
+		act: "expand",
+	});
+	segments.push({ text: `${keyLabel(theme, "j")}/${keyLabel(theme, "k")} ${M.btwActScroll}` });
+	segments.push({ text: `${keyLabel(theme, "g")} ${M.transcriptTopWord}`, act: "top" });
+	segments.push({ text: `${keyLabel(theme, "shift+g")} ${M.transcriptBottomWord}`, act: "bottom" });
+	return layoutHintSegments(segments, " · ");
+}
+
+/** The details view's footer: esc back, and the cross-link to the main agent's usage page. */
+function detailsHints(theme: Theme, model: AgentTranscriptViewerModel): ReturnType<typeof layoutHintSegments> {
+	const segments: HintSegment[] = [{ text: `${keyLabel(theme, "escape")} ${M.adBack.toLowerCase()}`, act: "back" }];
+	if (model.deps.onOpenMainUsage)
+		segments.push({ text: `${keyLabel(theme, "u")} ${M.transcriptDetailsMainUsage}`, act: "main-usage" });
+	return layoutHintSegments(segments, " · ");
+}
+
+/** The per-subagent details behind the clickable stats row. */
+function detailsLines(theme: Theme, details: ViewerDetails): string[] {
+	const metrics = details.metrics;
+	const line = (label: string, value: string): string => `${theme.fg("muted", `${label}:`)} ${value}`;
+	const lines: string[] = [
+		theme.style(
+			"strong",
+			theme.fg("accent", `${M.transcriptDetailsTitle} ${theme.symbols.symbol("sep.dot")} ${details.name}`),
+		),
+	];
+	lines.push(line(M.transcriptDetailsStatus, details.status));
+	lines.push(
+		line(
+			M.transcriptDetailsKind,
+			details.parent ? `${details.kind} ${theme.symbols.symbol("sep.dot")} ${details.parent}` : details.kind,
+		),
+	);
+	if (details.role) lines.push(line(M.transcriptDetailsRole, details.role));
+	if (details.model) lines.push(line(M.transcriptDetailsModel, details.model));
+	lines.push(line(M.transcriptDetailsOutcome, outcomeLabel(details.outcome)));
+	const tokens = `${formatMessage(M.udSubagentTokensFmt, formatNumber(metrics.tokens))}${
+		metrics.inputTokens + metrics.outputTokens + metrics.cacheRead + metrics.cacheWrite > 0
+			? ` (${formatMessage(
+					M.transcriptDetailsBreakdownFmt,
+					formatNumber(metrics.inputTokens),
+					formatNumber(metrics.outputTokens),
+					formatNumber(metrics.cacheWrite),
+					formatNumber(metrics.cacheRead),
+				)})`
+			: ""
+	}`;
+	lines.push(line(M.transcriptDetailsTokens, tokens));
+	if (metrics.speed !== undefined)
+		lines.push(
+			line(
+				M.transcriptDetailsSpeed,
+				formatMessage(M.udTokensPerSecFmt, formatNumber(Math.max(1, Math.round(metrics.speed)))),
+			),
+		);
+	lines.push(line(M.transcriptDetailsRequests, formatNumber(metrics.requests)));
+	lines.push(line(M.transcriptDetailsTools, formatNumber(metrics.tools)));
+	lines.push(line(M.transcriptDetailsCost, `$${metrics.cost.toFixed(4)}`));
+	if (metrics.durationMs > 0) lines.push(line(M.transcriptDetailsDuration, formatDuration(metrics.durationMs)));
+	if (metrics.contextTokens !== undefined && metrics.contextTokens > 0) {
+		const context =
+			metrics.contextWindow !== undefined && metrics.contextWindow > 0
+				? `${formatNumber(metrics.contextTokens)} / ${formatNumber(metrics.contextWindow)} (${((metrics.contextTokens / metrics.contextWindow) * 100).toFixed(1)}%)`
+				: formatNumber(metrics.contextTokens);
+		lines.push(line(M.transcriptDetailsContext, context));
+	}
+	if (details.children > 0) lines.push(line(M.transcriptDetailsChildren, String(details.children)));
+	if (details.createdAt !== undefined)
+		lines.push(line(M.transcriptDetailsRegistered, localDateTime(details.createdAt)));
+	if (details.acceptedAt !== undefined)
+		lines.push(line(M.transcriptDetailsAccepted, localDateTime(details.acceptedAt)));
+	if (details.terminalAt !== undefined)
+		lines.push(line(M.transcriptDetailsTerminal, localDateTime(details.terminalAt)));
+	if (details.artifacts.length > 0) {
+		lines.push(`${theme.fg("muted", `${M.transcriptDetailsArtifacts}:`)} ${details.artifacts[0]}`);
+		for (const artifact of details.artifacts.slice(1)) lines.push(`  ${artifact}`);
+	}
+	return lines;
 }
 
 /** The draft in the rounded field (its last row merged into the bottom border). */
@@ -185,27 +289,42 @@ defineRolePainter("card", "zeta.hub.transcript", (node, cx): Block => {
 	const chrome = (line: string) => ` ${truncate(line, Math.max(0, width - 1))}`;
 
 	const header = headerLines(theme, model);
+	const view = model.view();
 	const footer: string[] = [];
-	const notice = model.shownNotice();
+	const notice = view === "transcript" ? model.shownNotice() : undefined;
 	if (notice) footer.push(theme.fg("error", sanitizeErrorLine(notice, chromeWidth)));
-	const editor = model.sendable ? findNode(node, child => child.kind === "editor") : undefined;
+	const editor =
+		view === "transcript" && model.sendable ? findNode(node, child => child.kind === "editor") : undefined;
 	if (editor) footer.push(...fieldRows(cx, editor, chromeWidth));
-	const stats = statsLine(theme, model);
-	if (stats) footer.push(stats);
-	footer.push(hintLine(theme, model));
+	let statsRow = -1;
+	if (view === "transcript") {
+		const stats = statsLine(theme, model);
+		if (stats) {
+			statsRow = footer.length;
+			footer.push(stats);
+		}
+	}
+	const hints = view === "stats" ? detailsHints(theme, model) : transcriptHints(theme, model);
+	const hintRow = footer.length;
+	footer.push(theme.fg("dim", hints.text));
 
-	const transcript = findNode(node, child => roleOf(child) === "zeta.transcript");
-	let lines = [` ${theme.fg("dim", sanitizeErrorLine(model.placeholder(), Math.max(10, content - 1)))}`];
-	if (transcript) {
-		const painted = transcriptRows(cx, transcript, content);
-		lines = painted.rows;
-		// Opened from an activity row: start at that entry once.
-		const reveal = model.revealEntry;
-		const at = reveal === undefined ? -1 : model.blocks().findIndex(block => block.id === reveal);
-		if (at !== -1 && painted.starts[at] !== undefined) {
-			model.revealEntry = undefined;
-			model.followTail = false;
-			model.scroll = painted.starts[at]!;
+	let lines: string[];
+	if (view === "stats") {
+		lines = detailsLines(theme, model.details());
+	} else {
+		const transcript = findNode(node, child => roleOf(child) === "zeta.transcript");
+		lines = [` ${theme.fg("dim", sanitizeErrorLine(model.placeholder(), Math.max(10, content - 1)))}`];
+		if (transcript) {
+			const painted = transcriptRows(cx, transcript, content);
+			lines = painted.rows;
+			// Opened from an activity row: start at that entry once.
+			const reveal = model.revealEntry;
+			const at = reveal === undefined ? -1 : model.blocks().findIndex(block => block.id === reveal);
+			if (at !== -1 && painted.starts[at] !== undefined) {
+				model.revealEntry = undefined;
+				model.followTail = false;
+				model.scroll = painted.starts[at]!;
+			}
 		}
 	}
 	const height = Math.max(0, Math.trunc(model.deps.terminalRows()));
@@ -219,7 +338,12 @@ defineRolePainter("card", "zeta.hub.transcript", (node, cx): Block => {
 		...footer.map(chrome),
 		rule,
 	];
-	return { rows, hits: [{ row: 0, col: 0, width, height: rows.length, node }] };
+	const footerRow = (index: number) => header.length + 2 + bodyHeight + index;
+	const hits: Hit[] = [{ row: 0, col: 0, width, height: rows.length, node }];
+	if (view === "transcript" && statsRow >= 0)
+		hits.push({ row: footerRow(statsRow), col: 1, width: chromeWidth, height: 1, node, act: "details" });
+	hits.push(...hintHits(hints.ranges, { row: footerRow(hintRow), col: 1, width: chromeWidth, node }));
+	return { rows, hits };
 });
 
 defineRoleWidget("card", "zeta.hub.transcript", {

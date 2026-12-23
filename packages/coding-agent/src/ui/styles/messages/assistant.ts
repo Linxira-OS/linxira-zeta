@@ -332,6 +332,16 @@ function paintAssistant(node: UiNode, cx: PaintContext): Block {
 		} else if (role.startsWith("zeta.marker.")) {
 			pulse();
 			rows.push(...cx.paint(child, cx.width).rows);
+		} else if (role === "zeta.turn.actions") {
+			pulse();
+			const bar = cx.paint(child, cx.width);
+			if (bar.rows.length > 0) {
+				if (rendered) rows.push("");
+				const top = rows.length;
+				rows.push(...bar.rows);
+				for (const hit of bar.hits ?? []) hits.push({ ...hit, row: hit.row + top });
+				rendered = true;
+			}
 		} else if (role === "zeta.turn.usage") {
 			pulse();
 			const footer = turnUsageRows(cx, child);

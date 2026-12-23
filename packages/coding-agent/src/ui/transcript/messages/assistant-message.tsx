@@ -43,6 +43,7 @@ import type { TspSpan, TspTone } from "@linxiraos/pi-wire";
 import type { TurnUsageSummary } from "../../../modes/view-model/overlays/usage-row";
 import type { CacheInvalidation } from "../../../session/transcript/cache-invalidation-marker";
 import { chartFence, hasChartTable, lookupTableChart, splitTableCharts } from "../../../session/transcript/table-chart";
+import { formatUsdCost } from "../../../utils/cost-format";
 import { splitReaction } from "../../../session/transcript/reaction";
 import type { ServedModelMismatch } from "../../../session/transcript/served-model-marker";
 import {
@@ -296,7 +297,7 @@ export function formatTurnUsage(
 	const showTokens = show.showTokenUsage ?? true;
 	const showTime = show.showTurnTime ?? true;
 	const tokens = summary.input + summary.output;
-	const cost = summary.cost > 0 ? (summary.cost < 0.005 ? "<$0.01" : `$${summary.cost.toFixed(2)}`) : undefined;
+	const cost = formatUsdCost(summary.cost);
 	const seconds = summary.elapsedMs === undefined ? undefined : formatDuration(summary.elapsedMs);
 	const steps = summary.requests > 1 ? `${summary.requests} steps` : undefined;
 	const text = [
@@ -637,6 +638,32 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 				return info && <CacheMissMarker info={info} />;
 			}}
 			{() => rewound() && <badge key="rewound" text="↺ rewound" tone="muted" role="zeta.assistant.rewound-tag" />}
+			{() => {
+				if (!answered() || !flag(model.finalized, false) || !actions() || rewound()) return undefined;
+				// Copy and Fork only: Retry, Rewind and the rest stay on the turn's hold menu.
+				return (
+					<row key="turn-actions" role="zeta.turn.actions" gap="sm" align="center">
+						<button
+							key="copy"
+							text="Copy"
+							role="zeta.turn.action"
+							title="Copy answer"
+							aria="Copy answer"
+							variant="quiet"
+							actions={{ click: "copy-answer" }}
+						/>
+						<button
+							key="fork"
+							text="Fork"
+							role="zeta.turn.action"
+							title="Fork from here into a new session"
+							aria="Fork from here"
+							variant="quiet"
+							actions={{ click: "fork-turn" }}
+						/>
+					</row>
+				);
+			}}
 			{() => {
 				const summary = usage();
 				if (!summary) return undefined;

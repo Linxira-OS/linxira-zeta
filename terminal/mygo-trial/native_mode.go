@@ -77,6 +77,31 @@ func runNative(dist, profile string, smoke bool, nativeTitlebar bool) error {
 	defer b.close()
 	client := wavesrv.NewClient(b.web, b.ws, b.key)
 	host := newNativeHost(client, filepath.Join(profile, "state"), filepath.Join(profile, "home"), cdpEndpoint)
+	host.SetBackendControl(
+		// Refresh: re-read the backend view/config without restarting wavesrv.
+		func() error {
+			host.withActiveWindow(func(session *nativeWindowSession) {
+				if session.app != nil {
+					session.app.RefreshAsync()
+				}
+			})
+			return nil
+		},
+		// Restart: relaunch the host, which brings wavesrv up again with its
+		// current dist/profile and closes this UI cleanly.
+		func() error {
+			host.quitting = true
+			mygo.App.Relaunch(os.Args[1:]...)
+			return nil
+		},
+		// Stop: close wavesrv, then the host. The profile remains intact.
+		func() error {
+			b.close()
+			host.quitting = true
+			mygo.App.Quit()
+			return nil
+		},
+	)
 
 	mygo.App.OnBeforeQuit(func(_ *mygo.QuitEvent) {
 		host.quitting = true

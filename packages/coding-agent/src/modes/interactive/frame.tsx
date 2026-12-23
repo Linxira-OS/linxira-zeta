@@ -31,7 +31,7 @@ import type { BackendTabsController } from "../../backend/attach-tabs";
 import { SessionTabs } from "../../ui/components/session-tabs";
 import type { Keybinding } from "../../config/keybindings/app-keybindings";
 import { getKeybindings } from "../../config/keybindings/keybindings";
-import { Composer, ComposerChips } from "../../ui/composer";
+import { Composer, ComposerChips, ComposerInfo } from "../../ui/composer";
 import {
 	DeferredCommand,
 	DeferredCommandModel,
@@ -190,16 +190,12 @@ export class AppFrame {
 	readonly #sidebarRevision = signal(0);
 	/**
 	 * Whether the side rail is actually drawn this frame: `tui.sidebar` is on,
-	 * a session sidebar is mounted, the terminal renders TSP surfaces natively
-	 * (a plain ANSI terminal has no side region), and the terminal is wide
-	 * enough to keep the main column usable.
+	 * a session sidebar is mounted, and the terminal is wide enough to keep
+	 * the main column usable. Both Tern and the plain terminal renderer draw
+	 * the rail; the width gate keeps narrow terminals single-column.
 	 */
 	readonly sidebarVisible: Accessor<boolean> = computed(
-		() =>
-			this.#sidebarEnabled() &&
-			this.#sidebar() !== undefined &&
-			this.shell.native() &&
-			this.shell.size().columns >= SIDEBAR_MIN_COLUMNS,
+		() => this.#sidebarEnabled() && this.#sidebar() !== undefined && this.shell.size().columns >= SIDEBAR_MIN_COLUMNS,
 	);
 	#barRoutes: ReadonlyMap<string, (value?: string) => void> | undefined;
 	/** Shortest gap between terminal frames, ms (`1000 / tui.maxFps`). */
@@ -223,7 +219,6 @@ export class AppFrame {
 		updatedAt: "",
 		warnings: [],
 	});
-	readonly #sessionTabsVisible: Signal<boolean> = signal(false);
 	#sessionTabsUnsubscribe: (() => void) | undefined;
 	readonly copyOnSelect: Signal<boolean> = signal(true);
 	readonly wheelLines: Signal<number> = signal(0);
@@ -353,7 +348,7 @@ export class AppFrame {
 		this.shell.setSidebar(sidebar ? () => () => this.#sidebarNode() : undefined);
 	}
 
-	/** `tui.sidebar`: whether the rail may show (still gated by native rendering and width). */
+	/** `tui.sidebar`: whether the rail may show (still gated by width). */
 	setSidebarEnabled(enabled: boolean): void {
 		this.#sidebarEnabled.set(enabled);
 	}
@@ -363,29 +358,39 @@ export class AppFrame {
 		this.#sessionTabsUnsubscribe?.();
 		this.#sessionTabsUnsubscribe = undefined;
 		if (!tabs) {
-			this.#sessionTabsVisible.set(false);
 			this.shell.setHeader(undefined);
 			return;
 		}
+		this.#sessionTabsState.set({
+			revision: 0,
+			tabs: [],
+			activeTabId: null,
+			activeSessionId: null,
+			updatedAt: "",
+			warnings: [],
+		});
 		this.#sessionTabsUnsubscribe = tabs.subscribe(state => {
 			this.#sessionTabsState.set(state);
-			this.#sessionTabsVisible.set(tabs.active);
 		});
-		this.#sessionTabsVisible.set(tabs.active);
-		this.shell.setHeader(() =>
-			this.#sessionTabsVisible() ? (
-				<SessionTabs
-					state={this.#sessionTabsState}
-					onActivate={tabId => {
-						void tabs.activateTab(tabId);
-					}}
-					onClose={tabId => {
-						void tabs.closeTab(tabId);
-					}}
-					onAdd={() => tabs.openResumePage()}
-				/>
-			) : undefined,
-		);
+		// The header mounts once for the whole connection: its tab model stays reactive, so the
+		// default current-session tab (or `+` before the first backend answer) never depends on a
+		// one-shot visibility check at mount time.
+		this.shell.setHeader(() => (
+			<SessionTabs
+				state={this.#sessionTabsState}
+				current={() => ({
+					repoName: this.startScreen.repoName(),
+					path: this.startScreen.cwd(),
+				})}
+				onActivate={tabId => {
+					void tabs.activateTab(tabId);
+				}}
+				onClose={tabId => {
+					void tabs.closeTab(tabId);
+				}}
+				onAdd={() => tabs.openResumePage()}
+			/>
+		));
 	}
 
 	/** A non-reactive source (detached agents, MCP sets) changed: rebuild the rail next frame. */
@@ -395,8 +400,10 @@ export class AppFrame {
 
 	/**
 	 * The side region's contents this frame. The mounted view is one reactive
-	 * accessor, so `tui.sidebar`, Tern's native flag and terminal resizes all
-	 * re-evaluate without remounting the rail's root.
+	 * accessor, so `tui.sidebar` and terminal resizes all re-evaluate without
+	 * remounting the rail's root. A compact hide control leads the rail; it
+	 * only collapses this session's rail rather than changing `tui.sidebar`
+	 * or the third-party widget gate (`tui.sidebarWidgets`).
 	 */
 	#sidebarNode(): JSXNode {
 		this.#sidebarRevision();
@@ -407,7 +414,26 @@ export class AppFrame {
 		const tree = sidebar.build(sidebarContext(statusLine.facts()));
 		if (!tree) return undefined;
 		return (
-			<col role="zeta.sidebar.rail" basis={SIDEBAR_WIDTH} shrink={0}>
+			<col
+				role="zeta.sidebar.rail"
+				basis={SIDEBAR_WIDTH}
+				shrink={0}
+				onAction={act => {
+					if (act === "sidebar.hide") this.#sidebarEnabled.set(false);
+				}}
+			>
+				<row key="sidebar.header" role="zeta.sidebar.header" align="center" gap="sm">
+					<row key="sidebar.header.gap" grow={1} />
+					<button
+						key="sidebar.hide"
+						role="zeta.sidebar.hide"
+						text="×"
+						variant="quiet"
+						size="sm"
+						title="Hide sidebar"
+						actions={{ click: "sidebar.hide" }}
+					/>
+				</row>
 				{tree}
 			</col>
 		);
@@ -525,6 +551,8 @@ export class AppFrame {
 			},
 			extras: facts.extras,
 			usage: facts.usage,
+			// Reading-only telemetry: no actions, never focused, and the clickable status line stays a row of its own below.
+			info: live ? <ComposerInfo facts={statusLine.facts} {...(live.rate ? { rate: live.rate } : {})} /> : undefined,
 			dictation: () => {
 				const state = this.dictation();
 				if (state === undefined) return undefined;

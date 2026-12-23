@@ -3354,6 +3354,33 @@ export interface Messages {
 	transcriptNoMessages: string; // empty placeholder
 	transcriptLoadingRemote: string; // remote loading placeholder
 	transcriptNoSessionFile: string; // no-session placeholder
+	transcriptTopWord: string; // "top"
+	transcriptBottomWord: string; // "bottom"
+	transcriptDetailsTitle: string; // "Agent details"
+	transcriptDetailsStatus: string; // "Status"
+	transcriptDetailsKind: string; // "Kind"
+	transcriptDetailsParent: string; // "Parent"
+	transcriptDetailsRole: string; // "Role"
+	transcriptDetailsModel: string; // "Model"
+	transcriptDetailsOutcome: string; // "Outcome"
+	transcriptDetailsTokens: string; // "Tokens"
+	transcriptDetailsSpeed: string; // "Token speed"
+	transcriptDetailsRequests: string; // "Requests"
+	transcriptDetailsTools: string; // "Tool calls"
+	transcriptDetailsCost: string; // "Cost"
+	transcriptDetailsContext: string; // "Context"
+	transcriptDetailsDuration: string; // "Duration"
+	transcriptDetailsChildren: string; // "Children"
+	transcriptDetailsArtifacts: string; // "Artifacts"
+	transcriptDetailsRegistered: string; // "Registered"
+	transcriptDetailsAccepted: string; // "Accepted"
+	transcriptDetailsTerminal: string; // "Ended"
+	transcriptDetailsBreakdownFmt: string; // "in %s · out %s · cache write %s · cache read %s"
+	transcriptDetailsMainUsage: string; // "main usage"
+	transcriptOutcomeRunning: string; // "running"
+	transcriptOutcomeCompleted: string; // "completed"
+	transcriptOutcomeFailed: string; // "failed"
+	transcriptOutcomeAborted: string; // "aborted"
 
 	// ── ask dialog (ask-dialog.ts) ─────────────────────────────────────────
 	askSubmitOption: string; // "Submit" tab + row (display mapping of sentinel)
@@ -3840,6 +3867,18 @@ export interface Messages {
 	udExpiresShortFmt: string; // "expires %s"
 	udDaybreakLowerFmt: string; // "daybreak · %s"
 	udUsageUnavailableFmt: string; // "%s — usage unavailable"
+	udSessionTitle: string; // "Session and subagents"
+	udMainAgent: string; // "Main agent"
+	udSubagentsTitle: string; // "Subagents"
+	udSubagentsCountFmt: string; // "%s subagents"
+	udSubagentsAvgCostFmt: string; // "avg %s per subagent"
+	udSubagentsAvgTokensFmt: string; // "avg %s tokens"
+	udSuccessLabel: string; // "Success rate"
+	udSuccessRateFmt: string; // "success rate %s% (%s/%s finished)"
+	udSubagentsNone: string; // "No subagents in this session yet."
+	udSubagentTokensFmt: string; // "%s tokens"
+	udTokensPerSecFmt: string; // "%s tok/s"
+	udSubagentOpenTip: string; // "Open subagent transcript and details"
 }
 
 export { M } from "./index";

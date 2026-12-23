@@ -94,6 +94,11 @@ export function OmfgPanel(props: OmfgPanelProps): JSXNode {
 			gap="sm"
 			tone={() => ending()?.tone}
 			term={{ title: `/omfg${complaint.trim() ? ` ${complaint.replace(/\s+/g, " ").trim()}` : ""}` }}
+			onAction={act => {
+				if (act !== "cancel" && act !== "dismiss") return;
+				if (untrack(state.end)) props.onDismiss?.();
+				else props.onCancel?.();
+			}}
 			onKey={key => {
 				if (!matchesAppInterrupt(key)) return false;
 				if (untrack(state.end)) props.onDismiss?.();
@@ -119,13 +124,13 @@ export function OmfgPanel(props: OmfgPanelProps): JSXNode {
 			}}
 			{() => {
 				const end = ending();
-				if (!end) return <Hints hints={[{ keys: interruptKbd(), label: "cancel /omfg" }]} />;
+				if (!end) return <Hints hints={[{ keys: interruptKbd(), label: "cancel /omfg", act: "cancel" }]} />;
 				return (
 					<row align="center" gap="md" wrap>
 						<text
 							spans={[{ s: end.tone, t: `${currentTheme().symbols.symbol(`status.${end.tone}`)} ${end.label}` }]}
 						/>
-						<Hints hints={[{ keys: interruptKbd(), label: "dismiss" }]} />
+						<Hints hints={[{ keys: interruptKbd(), label: "dismiss", act: "dismiss" }]} />
 					</row>
 				);
 			}}

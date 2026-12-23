@@ -70,3 +70,33 @@ func TestHostSetCloseToTrayPersistsAndSyncsLocale(t *testing.T) {
 		t.Fatal("empty tray label")
 	}
 }
+
+func TestHostBackendControlHooksAndServeLabels(t *testing.T) {
+	host := newNativeHost(nil, t.TempDir(), t.TempDir(), "")
+	for _, key := range []i18n.Key{
+		i18n.TrayServeRefresh,
+		i18n.TrayServeRestart,
+		i18n.TrayServeStop,
+		i18n.DialogCloseRunningTitle,
+		i18n.DialogCloseRunningBody,
+		i18n.DialogCloseAndHide,
+		i18n.DialogKeepOpen,
+	} {
+		if got := host.t(key); got == "" {
+			t.Fatalf("empty i18n label for %q", key)
+		}
+	}
+	done := make(chan string, 1)
+	host.SetBackendControl(
+		func() error { done <- "refresh"; return nil },
+		func() error { done <- "restart"; return nil },
+		func() error { done <- "stop"; return nil },
+	)
+	host.mu.Lock()
+	actions := []func() error{host.backendRefresh, host.backendRestart, host.backendStop}
+	host.mu.Unlock()
+	for _, action := range actions {
+		host.backendAction(action)
+		<-done
+	}
+}

@@ -60,6 +60,9 @@ func (rc *renderContext) textView(n *Node) {
 		el = rc.richText(text, base)
 	}
 	el = rc.applyNodeMeta(n, el, plainText(text), true)
+	if href == "" && clickActionOf(props) == "" {
+		el = el.Selectable()
+	}
 	_ = el
 }
 

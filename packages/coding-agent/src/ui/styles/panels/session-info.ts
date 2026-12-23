@@ -6,7 +6,7 @@
  */
 import { type Block, defineRolePainter, EMPTY_BLOCK } from "@linxiraos/pi-tui/term/paint";
 import { padTo, wrap } from "@linxiraos/pi-tui/text/width";
-import { bindingGlyph, boxRows, selectNavGlyphs, termOf } from "./common";
+import { bindingGlyph, boxRows, hintHits, layoutHintSegments, selectNavGlyphs, termOf } from "./common";
 
 interface InfoTerm {
 	readonly report: string;
@@ -40,17 +40,15 @@ defineRolePainter("col", "zeta.info", (node, cx): Block => {
 			);
 	}
 	const box = theme.symbols.box;
-	const rows = boxRows(
-		theme,
-		"Session Info",
+	const hints = layoutHintSegments(
 		[
-			...body,
-			"\u0000",
-			theme.fg("dim", `${selectNavGlyphs()} scroll · ${bindingGlyph("tui.select.cancel", "escape")} close`),
+			{ text: `${selectNavGlyphs()} scroll` },
+			{ text: `${bindingGlyph("tui.select.cancel", "escape")} close`, act: "close" },
 		],
-		cx.width,
+		" · ",
 	);
+	const rows = boxRows(theme, "Session Info", [...body, "\u0000", theme.fg("dim", hints.text)], cx.width);
 	const ruleAt = rows.findIndex(row => row.includes("\u0000"));
 	rows[ruleAt] = theme.fg("border", `${box.teeRight}${box.horizontal.repeat(cx.width - 2)}${box.teeLeft}`);
-	return { rows };
+	return { rows, hits: hintHits(hints.ranges, { row: ruleAt + 1, col: 2, width: inner, node }) };
 });

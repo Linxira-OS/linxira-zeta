@@ -4,7 +4,7 @@
  * four rows then a muted `… +N more lines` hint), the muted dismissal note,
  * and a closing rule.
  */
-import { type Block, defineRolePainter } from "@linxiraos/pi-tui/term/paint";
+import { type Block, defineRolePainter, type Hit } from "@linxiraos/pi-tui/term/paint";
 import { wrap } from "@linxiraos/pi-tui/text/width";
 import { terminalPaddingX } from "../terminal-padding";
 import { expandKeyLabel } from "../../keys/hints";
@@ -45,14 +45,16 @@ defineRolePainter("row", "zeta.errorBanner", (node, cx): Block => {
 	}
 	const rule = theme.fg("error", theme.symbols.box.horizontal.repeat(cx.width));
 	const rows = ["", rule, ...body.slice(0, MAX_ROWS)];
+	const hits: Hit[] = [];
 	if (body.length > MAX_ROWS) {
 		// A cut headline leaves its bold open over the hint.
 		const hint = theme.fg("dim", `  … +${body.length - MAX_ROWS} more lines (${expandKeyLabel(theme)} to expand)`);
+		hits.push({ row: rows.length, col: pad.length, width: inner, height: 1, node, act: "details" });
 		rows.push(`${pad}${headRows.length > MAX_ROWS ? theme.style("strong", hint) : hint}`);
 	}
 	for (const row of wrap(theme.fg("dim", "Dismissed when you send your next message."), inner)) {
 		rows.push(pad + row);
 	}
 	rows.push(rule);
-	return { rows };
+	return { rows, hits };
 });

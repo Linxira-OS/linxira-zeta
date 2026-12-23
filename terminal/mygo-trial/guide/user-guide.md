@@ -1,19 +1,15 @@
 # Zeta Terminal User Guide
-
 A short guide for everyday use. Full documentation: <https://linxira-os.github.io/zh/docs/>.
 
 ## Supported platforms
-
 - **Windows 10/11 x64**: WebView2, Nushell or PowerShell 7+ (`pwsh.exe`). Windows PowerShell 5.1 and `cmd.exe` are not supported.
 - **Linux x64**: GTK 4 and WebKitGTK 6.0. Nushell is recommended; Bash, Zsh and Fish are also supported.
 - **Full packages** include a matching `zetacode` CLI and `zetaide` beside the Terminal host and prefer them. **Pure packages** omit both and use the matching commands from PATH or system packages (Arch/LinxiraOS may use system packages).
 
 ## First launch
-
 Start Zeta Terminal. A fresh profile opens a bilingual welcome guide with a language dropdown that switches the whole shell and persists the choice; reopen the guide any time with `F1`. The starter workspace opens with a terminal and the right-side widget rail. The window uses Zeta Terminal's own top bar, tabs, workspace menu and minimize/maximize/close controls; there is no native menu bar.
 
 ## Workspaces, tabs, panes and windows
-
 - Click the workspace name in the top bar to open, save, switch or create workspaces. Right-click the workspace name for Open, Save, New, Rename and Delete actions. Multiple workspaces stay saved in the Terminal profile; there is no permanent left sidebar.
 - Top tabs are pages. Use the tab bar to create, close, rename, reorder and drag tabs; drag a tab past the window edge (or choose **Move tab to new window**) to tear it out into an independent window.
 - Each tile/pane inside a page owns its own small tab strip and can hold terminal, files, browser, System Info, Resource Manager or other blocks. Split a pane, drag the divider to resize, or magnify the focused pane. Pane tabs can also be torn out into their own window.
@@ -23,8 +19,8 @@ Start Zeta Terminal. A fresh profile opens a bilingual welcome guide with a lang
 
 ## Tray and background behavior
 
-- Zeta Terminal keeps a system-tray icon with its own logo. Click it to show or create a window; right-click for Open, New Window, Settings, Start at login, Close to tray and Quit.
-- **Close to tray** is on by default: closing the window hides it while terminals and blocks keep running. Disable it in Settings or the tray menu to make closing the last window quit.
+- Zeta Terminal keeps a system-tray icon with its own logo. Click it to show or create a window; right-click for Open, New Window, Settings, Refresh backend, Restart backend, Stop backend, Start at login, Close to tray and Quit. Refresh re-reads the backend view; Restart relaunches the host and embedded `wavesrv`; Stop closes the embedded backend before quitting the host.
+- **Close to tray** is on by default: closing the window hides it while terminals and blocks keep running. When a terminal session is still running, closing asks whether to **Hide to tray** or **Keep open** instead of silently hiding it. Disable Close to tray in Settings or the tray menu to make closing the last window quit.
 - **Start at login** is off by default. When enabled, a login launch starts hidden in the tray when the tray is available.
 - Only one Zeta Terminal host runs per profile. Launching it again focuses or restores an existing window.
 
@@ -49,7 +45,11 @@ Run `zetacode` in a terminal block to start the coding agent. The `agent:rendere
 - `tui` (default): the plain terminal UI.
 - `tsp`: the native TSP surface inside Zeta Terminal.
 
-With TSP enabled, open a new terminal block after changing the setting. TSP supports transcript, tool cards, pickers, dialogs and composer input; an unresponsive or unsupported guest falls back to terminal output. Zeta Code reports cwd changes back to the terminal so the Files tree follows the active workspace.
+With TSP enabled, open a new terminal block after changing the setting. TSP supports transcript, tool cards, pickers, dialogs and composer input; an unresponsive or unsupported guest falls back to terminal output. Plain text and Markdown text surfaces are selectable; right-clicking a selection copies it to the clipboard (clickable tree/picker rows keep their action and do not hijack the click). Zeta Code reports cwd changes back to the terminal so the Files tree follows the active workspace.
+
+## Remote SSH
+
+Remote SSH lets a remote `zetacode serve` own the session and execution while Zeta Terminal only displays it. Configure hosts with `zetacode remote add <name> --host <address> [--user <user>] [--port <port>] [--remote-port 43143]` (or promote an existing `zetacode ssh add` host with `zetacode remote add <name>`), then open **Remote SSH** from the command palette, the window menu, or the add panel. Choosing a host opens a terminal block running the bundled `zetacode remote attach <host>`, which starts a managed loopback-only SSH tunnel and attaches the full TUI. Sessions, tools and model calls stay on the remote host; closing the local view does not stop the remote session. SSH keys/agent authentication are required (configured through normal SSH config), and SSH endpoints do not ask for a separate Zeta TOTP. Phone QR/device-key pairing and per-endpoint 2FA policy are not part of this first slice.
 
 ## Browser and preview blocks
 Web blocks use the system WebView (WebView2 on Windows, WebKitGTK on Linux) with native browser chrome and tabs; the right-rail **Web** button opens this surface at `web:defaulturl` (the Zeta repository by default), and new tabs use the same homepage. Address-bar searches use Bing when the UI language is Chinese and Google when it is English; a custom `web:defaultsearch` template takes precedence. Set `web:defaulturl` to `about:blank` if you prefer a blank browser start page. On Windows the agent can automate embedded pages through WebView2 CDP. On Linux, WebKitGTK has no CDP endpoint, so agent browser automation uses the external Chromium/CDP fallback.

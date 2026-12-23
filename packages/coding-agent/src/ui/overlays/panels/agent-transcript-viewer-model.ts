@@ -35,6 +35,28 @@ export interface ViewerAgentRef {
 	readonly status: ViewerAgentStatus;
 	readonly parentId?: string;
 	readonly sessionFile?: string | null;
+	readonly displayName?: string;
+	readonly createdAt?: number;
+	readonly history?: {
+		readonly modelRole?: string;
+		readonly resolvedModel?: string;
+		readonly directCost?: number;
+		readonly metrics?: {
+			readonly tokens: number;
+			readonly requests: number;
+			readonly tools: number;
+			readonly cost: number;
+			readonly durationMs: number;
+			readonly durationKind?: "active" | "span" | "unknown";
+			readonly contextTokens?: number;
+			readonly contextWindow?: number;
+		};
+		readonly outputPath?: string;
+		readonly patchPath?: string;
+		readonly branchName?: string;
+		readonly nestedPatchPaths?: readonly string[];
+	};
+	readonly lifecycle?: { readonly responseAt?: number; readonly acceptedAt?: number; readonly terminalAt?: number };
 }
 
 /**
@@ -56,12 +78,53 @@ export interface ViewerProgress {
 	readonly durationMs: number;
 	readonly toolCount: number;
 	readonly cost: number;
+	readonly tokens?: number;
+	readonly requests?: number;
+	readonly modelRole?: string;
+	readonly resolvedModel?: string;
+}
+
+/** Aggregate usage the viewer shows in its stats row and details view. */
+export interface ViewerMetrics {
+	readonly tokens: number;
+	readonly requests: number;
+	readonly tools: number;
+	readonly cost: number;
+	readonly durationMs: number;
+	readonly durationKind?: "active" | "span" | "unknown";
+	readonly contextTokens?: number;
+	readonly contextWindow?: number;
+	readonly speed?: number;
+	readonly inputTokens: number;
+	readonly outputTokens: number;
+	readonly cacheRead: number;
+	readonly cacheWrite: number;
+}
+
+export type ViewerOutcome = "running" | "completed" | "failed" | "aborted";
+
+/** The per-subagent details behind the clickable stats row. */
+export interface ViewerDetails {
+	readonly id: string;
+	readonly name: string;
+	readonly status: ViewerAgentStatus;
+	readonly kind: string;
+	readonly parent?: string;
+	readonly role?: string;
+	readonly model?: string;
+	readonly outcome: ViewerOutcome;
+	readonly metrics: ViewerMetrics;
+	readonly children: number;
+	readonly artifacts: readonly string[];
+	readonly createdAt?: number;
+	readonly acceptedAt?: number;
+	readonly terminalAt?: number;
 }
 
 export interface AgentTranscriptViewerDeps {
 	readonly agentId: string;
 	readonly transcript: AgentTranscriptSource;
-	readonly registry: { get(id: string): ViewerAgentRef | undefined };
+	readonly registry: { get(id: string): ViewerAgentRef | undefined; list?: () => readonly ViewerAgentRef[] };
 	/** Collab guest: the host serves the transcript. */
 	readonly remote?: AgentHubRemote;
 	/** Progress snapshot source for the stats row. */
@@ -92,6 +155,8 @@ export interface AgentTranscriptViewerDeps {
 	readonly onClose: () => void;
 	/** Close the viewer and the hub. */
 	readonly onHubClose: () => void;
+	/** Open the main agent's usage/cost dashboard (cross-link from subagent details). */
+	readonly onOpenMainUsage?: () => void;
 	/** Re-read interval (ms); default 250. */
 	readonly pollMs?: number;
 	/** Entry to start the terminal view at (opened from an activity row). */
@@ -201,6 +266,8 @@ export class AgentTranscriptViewerModel {
 	readonly blocks = signal<readonly ViewerBlock[]>([]);
 	/** Tools and thinking expanded (Ctrl+O). */
 	readonly expanded = signal(false);
+	/** Transcript body, or the per-subagent details behind the stats row. */
+	readonly view = signal<"transcript" | "stats">("transcript");
 	/** Model of the transcript (first assistant reply, else the last model change). */
 	model: string | undefined;
 	/** Send failure shown above the draft. */
@@ -229,6 +296,7 @@ export class AgentTranscriptViewerModel {
 	#tools = new Map<string, ToolCall>();
 	#tally = new TurnUsageTally();
 	#turnStartedAt: number | undefined;
+	#lifetime = { tokens: 0, requests: 0, tools: 0, cost: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 	#poll: NodeJS.Timeout | undefined;
 	#disposed = false;
 	/** The registry entry and progress last shown. */
@@ -280,6 +348,109 @@ export class AgentTranscriptViewerModel {
 		const progress = session?.progress;
 		if (!progress || session.status !== "active" || session.progressAt === undefined) return progress;
 		return { ...progress, durationMs: progress.durationMs + Math.max(0, Date.now() - session.progressAt) };
+	}
+
+	/** Aggregate usage behind the stats row: live progress, persisted history, else the parsed transcript. */
+	metrics(): ViewerMetrics {
+		const ref = this.ref();
+		const progress = this.progress();
+		const history = ref?.history?.metrics;
+		const life = this.#lifetime;
+		const tokens = progress?.tokens || history?.tokens || life.tokens;
+		const requests = progress?.requests || history?.requests || life.requests;
+		const tools = progress?.toolCount || history?.tools || life.tools;
+		const cost = progress?.cost || ref?.history?.directCost || history?.cost || life.cost;
+		const durationMs = progress?.durationMs || history?.durationMs || 0;
+		const contextTokens = progress?.contextTokens ?? history?.contextTokens;
+		const contextWindow = progress?.contextWindow ?? history?.contextWindow;
+		const inputTokens = life.input || (progress?.tokens !== undefined ? tokens : 0);
+		const outputTokens = life.output;
+		return {
+			tokens,
+			requests,
+			tools,
+			cost,
+			durationMs,
+			durationKind: progress ? "active" : history?.durationKind,
+			...(contextTokens === undefined ? {} : { contextTokens }),
+			...(contextWindow === undefined ? {} : { contextWindow }),
+			...(tokens > 0 && durationMs > 0 ? { speed: tokens / (durationMs / 1000) } : {}),
+			inputTokens,
+			outputTokens,
+			cacheRead: life.cacheRead,
+			cacheWrite: life.cacheWrite,
+		};
+	}
+
+	#outcome(ref: ViewerAgentRef | undefined): ViewerOutcome {
+		const session = this.deps.observers?.getSession(this.deps.agentId);
+		if (session?.status === "active") return "running";
+		if (session?.status === "completed") return "completed";
+		if (session?.status === "failed") return "failed";
+		if (session?.status === "aborted") return "aborted";
+		if (ref?.status === "aborted") return "aborted";
+		if (ref?.status === "running") return "running";
+		if (ref?.lifecycle?.acceptedAt !== undefined || ref?.lifecycle?.responseAt !== undefined) return "completed";
+		if (ref?.status === "parked" || ref?.status === "idle") return "completed";
+		return "running";
+	}
+
+	/** Everything the clickable stats row opens: identity, outcome, usage and artifacts. */
+	details(): ViewerDetails {
+		const id = this.deps.agentId;
+		const ref = this.ref();
+		const progress = this.progress();
+		const list = this.deps.registry.list?.() ?? [];
+		const artifacts = [
+			...(ref?.history?.outputPath ? [`Output ${ref.history.outputPath}`] : []),
+			...(ref?.history?.patchPath ? [`Patch ${ref.history.patchPath}`] : []),
+			...(ref?.history?.nestedPatchPaths ?? []).map(path => `Nested patch ${path}`),
+			...(ref?.history?.branchName ? [`Branch ${ref.history.branchName}`] : []),
+		];
+		return {
+			id,
+			name: ref?.displayName ?? id,
+			status: ref?.status ?? "parked",
+			kind: ref?.kind ?? "sub",
+			...(ref?.parentId ? { parent: ref.parentId } : {}),
+			...(progress?.modelRole || ref?.history?.modelRole
+				? { role: progress?.modelRole ?? ref?.history?.modelRole }
+				: {}),
+			...(progress?.resolvedModel || ref?.history?.resolvedModel || this.model
+				? { model: progress?.resolvedModel ?? ref?.history?.resolvedModel ?? this.model }
+				: {}),
+			outcome: this.#outcome(ref),
+			metrics: this.metrics(),
+			children: list.filter(child => child.parentId === id && child.kind !== "advisor").length,
+			artifacts,
+			...(ref?.createdAt === undefined ? {} : { createdAt: ref.createdAt }),
+			...(ref?.lifecycle?.acceptedAt === undefined ? {} : { acceptedAt: ref.lifecycle.acceptedAt }),
+			...(ref?.lifecycle?.terminalAt === undefined ? {} : { terminalAt: ref.lifecycle.terminalAt }),
+		};
+	}
+
+	/** Open the per-subagent details page behind the stats row. */
+	showStats(): void {
+		this.view.set("stats");
+		this.scroll = 0;
+		this.followTail = false;
+		this.touch();
+	}
+
+	/** Esc/back: details return to the transcript, else close the viewer. */
+	back(): void {
+		if (untrack(this.view) === "stats") {
+			this.view.set("transcript");
+			this.followTail = true;
+			this.touch();
+			return;
+		}
+		this.escape();
+	}
+
+	/** Cross-link from details to the main agent's usage dashboard. */
+	openMainUsage(): void {
+		this.deps.onOpenMainUsage?.();
 	}
 
 	/** What the body says while there are no messages. */
@@ -497,8 +668,26 @@ export class AgentTranscriptViewerModel {
 		this.#tools.clear();
 		this.#tally.reset();
 		this.#turnStartedAt = undefined;
+		this.#lifetime = { tokens: 0, requests: 0, tools: 0, cost: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 		this.blocks.set([]);
 		this.#append(entries);
+	}
+
+	#addLifetime(message: Extract<SessionMessageEntryLike["message"], { role: "assistant" }>): void {
+		const usage = message.usage;
+		if (!usage) return;
+		const input = usage.input ?? 0;
+		const output = usage.output ?? 0;
+		const cacheRead = usage.cacheRead ?? 0;
+		const cacheWrite = usage.cacheWrite ?? 0;
+		this.#lifetime.input += input;
+		this.#lifetime.output += output;
+		this.#lifetime.cacheRead += cacheRead;
+		this.#lifetime.cacheWrite += cacheWrite;
+		this.#lifetime.tokens += input + output + cacheWrite;
+		this.#lifetime.requests++;
+		this.#lifetime.cost += usage.cost?.total ?? 0;
+		this.#lifetime.tools += message.content.filter(part => part.type === "toolCall").length;
 	}
 
 	#append(entries: readonly SessionMessageEntryLike[]): void {
@@ -543,6 +732,7 @@ export class AgentTranscriptViewerModel {
 					break;
 				}
 				case "assistant": {
+					this.#addLifetime(message);
 					const usage = this.#tally.add(message, this.#turnStartedAt);
 					added.push({ kind: "assistant", id: entry.id, message, usage });
 					for (const part of message.content) {
@@ -605,6 +795,12 @@ export class AgentTranscriptViewerModel {
 
 	/** Esc: clear a non-empty draft, else close. */
 	escape(): void {
+		if (untrack(this.view) === "stats") {
+			this.view.set("transcript");
+			this.followTail = true;
+			this.touch();
+			return;
+		}
 		if (this.draft.text.trim() !== "") {
 			this.draft = { text: "", cursor: 0 };
 			this.touch();
@@ -660,16 +856,21 @@ export class AgentTranscriptViewerModel {
 			this.deps.onHubClose();
 			return true;
 		}
+		const statsView = untrack(this.view) === "stats";
 		if (id === "escape") {
 			this.escape();
 			return true;
 		}
-		if (this.deps.expandKeys.includes(id)) {
+		if (statsView && (text === "u" || id === "u")) {
+			this.openMainUsage();
+			return true;
+		}
+		if (!statsView && this.deps.expandKeys.includes(id)) {
 			this.toggleExpanded();
 			return true;
 		}
-		// Typing a message takes every key; an empty draft leaves them to scrolling.
-		if (!this.sendable || this.draft.text.trim() === "") {
+		// Typing a message takes every key; an empty draft (and the details view) leaves them to scrolling.
+		if (statsView || !this.sendable || this.draft.text.trim() === "") {
 			const page = Math.max(1, this.bodyHeight);
 			const delta: Record<string, number> = {
 				up: -1,
@@ -694,6 +895,7 @@ export class AgentTranscriptViewerModel {
 				return true;
 			}
 		}
+		if (statsView) return false;
 		if (this.sendable && getKeybindings().matchesId(id, "tui.input.submit")) {
 			this.submit();
 			return true;

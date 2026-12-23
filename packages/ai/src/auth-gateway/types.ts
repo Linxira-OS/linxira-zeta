@@ -15,10 +15,12 @@ import type {
  *
  * The gateway sits between unauthenticated clients (containerized zeta,
  * llm-git, …) and the broker. It accepts provider-format HTTP requests
- * (OpenAI chat-completions / Anthropic messages / OpenAI Responses),
- * dispatches them through pi-ai's `streamSimple()`, and translates the
- * canonical event stream back to the matching wire format. The gateway
- * injects `Authorization` server-side so clients never see access tokens.
+ * (OpenAI chat-completions / Anthropic messages / OpenAI Responses / Gemini
+ * generateContent), dispatches them through pi-ai's `streamSimple()`, and
+ * translates the canonical event stream back to the matching wire format. The
+ * gateway injects upstream credentials server-side so clients never see access
+ * tokens; inbound authentication accepts Bearer, `x-api-key`, and
+ * `x-goog-api-key`.
  */
 
 /** Default bind. Loopback-only — front with reverse proxy for remote access. */
@@ -88,6 +90,8 @@ export interface AuthGatewayParsedRequestOptions {
 	cacheRetention?: CacheRetention;
 	/** OpenAI Responses `prompt_cache_key`; also seeds provider routing when no separate session id exists. */
 	promptCacheKey?: string;
+	/** Gemini/Vertex caller-owned context cache resource name. */
+	cachedContent?: string;
 	/** OpenAI Responses `previous_response_id` for response chaining. */
 	previousResponseId?: string;
 	/** OpenAI / abuse-tracking `user` field. */
@@ -122,6 +126,16 @@ export interface AuthGatewayParsedRequest {
 	options: AuthGatewayParsedRequestOptions;
 }
 
+/** Route context a format parser may need when the model or stream mode lives outside the JSON body. */
+export interface AuthGatewayParseContext {
+	/** Model id extracted from the request path (Gemini `/models/{model}:generateContent`). */
+	modelId?: string;
+	/** Stream mode selected by the path (`:streamGenerateContent`). */
+	stream?: boolean;
+	/** Gemini `alt` query value. Only `sse` is accepted for streaming. */
+	alt?: string;
+}
+
 export interface AuthGatewayStreamControl {
 	/** Gateway request signal. Encoders stop producing frames when it aborts. */
 	signal?: AbortSignal;
@@ -130,7 +144,7 @@ export interface AuthGatewayStreamControl {
 }
 
 export interface AuthGatewayFormatModule {
-	parseRequest(body: unknown, headers?: Headers): AuthGatewayParsedRequest;
+	parseRequest(body: unknown, headers?: Headers, context?: AuthGatewayParseContext): AuthGatewayParsedRequest;
 	encodeResponse(message: AssistantMessage, requestedModelId: string): Record<string, unknown>;
 	encodeStream(
 		events: AssistantMessageEventStream,

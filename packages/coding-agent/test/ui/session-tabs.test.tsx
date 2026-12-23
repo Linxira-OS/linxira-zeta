@@ -7,6 +7,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { resolveChildren, signal, type UiNode } from "@linxiraos/pi-tui";
 import type { BackendTab, BackendTabsState } from "../../src/backend/client";
+import type { BackendTabsController } from "../../src/backend/attach-tabs";
 import { SessionTabs } from "../../src/ui/components/session-tabs";
 import { createModeTerminal, type ModeTerminal } from "../helpers/mode-terminal";
 import { nativeShell } from "../helpers/native-shell";
@@ -37,6 +38,38 @@ function state(tabs: BackendTab[]): BackendTabsState {
 		activeSessionId: tabs.find(entry => entry.active)?.sessionId ?? null,
 		updatedAt: "2026-12-20T00:00:00.000Z",
 		warnings: [],
+	};
+}
+
+function tabsController(initial: BackendTabsState) {
+	let current = initial;
+	let opened = 0;
+	const listeners = new Set<(next: BackendTabsState) => void>();
+	const controller = {
+		active: false,
+		get state() {
+			return current;
+		},
+		subscribe(listener: (next: BackendTabsState) => void) {
+			listeners.add(listener);
+			listener(current);
+			return () => listeners.delete(listener);
+		},
+		async activateTab() {
+			return true;
+		},
+		async closeTab() {},
+		openResumePage() {
+			opened++;
+		},
+	} as unknown as BackendTabsController;
+	return {
+		controller,
+		emit(next: BackendTabsState) {
+			current = next;
+			for (const listener of listeners) listener(next);
+		},
+		opened: () => opened,
 	};
 }
 
@@ -154,6 +187,69 @@ describe("SessionTabs component", () => {
 		term.press("pageup");
 		await term.waitFor(rows => !rows.some(row => row.includes("line 29")));
 		expect(term.screen()[0]).toContain("zeta");
+	});
+
+	it("renders a default current-session tab plus + with zero tabs", () => {
+		const tabs = signal(state([]));
+		const actions: string[] = [];
+		const build = () =>
+			resolveChildren(
+				<SessionTabs
+					state={tabs}
+					current={() => ({ repoName: "zeta", path: "/work/zeta" })}
+					onActivate={id => actions.push(`activate:${id}`)}
+					onClose={id => actions.push(`close:${id}`)}
+					onAdd={() => actions.push("add")}
+				/>,
+			)()[0]!;
+		const root = build();
+		expect(buttons(root).map(node => (node.props() as { text?: string }).text)).toEqual(["▸ zeta /work/zeta", "+"]);
+		root.handlers.onAction?.("session-tabs.add", { type: "action", key: "", act: "session-tabs.add", mods: [] });
+		expect(actions).toEqual(["add"]);
+
+		tabs.set(state([tab({ id: "tab-a", sessionId: "s-a", active: true })]));
+		const updated = build();
+		expect(buttons(updated).map(node => (node.props() as { text?: string }).text)).toContain("▸ zeta /work/zeta");
+		expect(buttons(updated).map(node => (node.props() as { text?: string }).text)).toContain("×");
+	});
+
+	it("mounts and keeps the connected header reactive with zero tabs or active false", () => {
+		term = createModeTerminal({ columns: 100, rows: 16 });
+		const frame = term.frame;
+		frame.startScreen.setCwd("/work/zeta");
+		const currentLabel = `▸ zeta ${frame.startScreen.cwd()}`;
+		const fake = tabsController(state([]));
+		frame.setSessionTabs(fake.controller);
+		const header = () => frame.shell.surface.header?.() ?? [];
+		const texts = () => buttons(header()[0]!).map(node => (node.props() as { text?: string }).text);
+		expect(header()).toHaveLength(1);
+		expect(texts()).toEqual([currentLabel, "+"]);
+		header()[0]!.handlers.onAction?.("session-tabs.add", {
+			type: "action",
+			key: "",
+			act: "session-tabs.add",
+			mods: [],
+		});
+		expect(fake.opened()).toBe(1);
+
+		fake.emit(
+			state([
+				tab({
+					id: "tab-x",
+					sessionId: "s-x",
+					active: true,
+					projectRoot: "/work/other",
+					repoName: "other",
+					cwd: "/work/other",
+				}),
+			]),
+		);
+		expect(texts()).toContain("▸ other /work/other");
+		fake.emit(state([]));
+		expect(texts()).toEqual([currentLabel, "+"]);
+
+		frame.setSessionTabs(undefined);
+		expect(header()).toHaveLength(0);
 	});
 
 	it("renders the header strip in the plain terminal renderer", async () => {

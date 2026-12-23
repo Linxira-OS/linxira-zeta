@@ -76,9 +76,10 @@ describe("session selector project usage strip", () => {
 			expect(rendered).toContain("Cache hit 33.3%");
 			expect(rendered).toContain("Est. cost ~$1.23");
 			expect(rendered).toContain("Top models");
-			expect(rendered).toContain("claude-sonnet-4-5 20.0%");
-			expect(rendered).toContain("gpt-5 50.0%");
-			expect(rendered).toContain("gemini-2.5-pro 0.0%");
+			expect(rendered).toContain("claude-sonnet-4-5 58.3%");
+			expect(rendered).toContain("gpt-5 25.0%");
+			expect(rendered).toContain("gemini-2.5-pro 16.7%");
+			expect(rendered).toContain("━━━━");
 			// The strip sits above the key hints.
 			const lines = rendered.split("\n");
 			const metricsRow = lines.findIndex(line => line.includes("Est. cost"));

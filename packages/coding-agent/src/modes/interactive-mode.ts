@@ -114,6 +114,8 @@ import { AgentRegistry, MAIN_AGENT_ID } from "../registry/agent-registry";
 import { registerPersistedSubagents } from "../registry/persisted-agents";
 import type { AgentCostSnapshot } from "./view-model/overlays/agent-hub-projection";
 import { sumSubagentTreeCost } from "./agent-hub-runtime";
+import { summarizeUsageSubagents } from "./view-model/overlays/usage-dashboard-subagents";
+import type { AiuTotals } from "../session/aiu-billing";
 import {
 	type AgentSession,
 	type AgentSessionEvent,
@@ -9226,8 +9228,22 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#selectorController.showSettingsSelector();
 	}
 
-	showUsageDashboard(reports: UsageReport[]): void {
-		this.#selectorController.showUsageDashboard(reports);
+	showUsageDashboard(reports: UsageReport[], sessionAiu?: AiuTotals): void {
+		const readSummary = () => {
+			if (this.collabGuest) return undefined;
+			const rootSessionFile =
+				this.backendAttach?.canonicalSessionPath ?? this.sessionManager.getSessionFile() ?? undefined;
+			this.#hydratePersistedSubagentCosts(rootSessionFile);
+			return summarizeUsageSubagents({
+				refs: AgentRegistry.global().list(),
+				observers: this.#observerRegistry,
+				rootSessionFile,
+			});
+		};
+		this.#selectorController.showUsageDashboard(reports, sessionAiu, {
+			readSummary,
+			onOpenSubagent: id => this.showAgentHub({ initialAgentId: id }),
+		});
 	}
 
 	showAdvisorConfigure(): void {

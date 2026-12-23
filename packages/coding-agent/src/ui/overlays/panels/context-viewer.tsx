@@ -852,6 +852,7 @@ export function ContextViewer(props: ContextViewerProps): JSXNode {
 					onAction={act => {
 						if (act === "close") model.onClose();
 						else if (act === "back") model.back();
+						else if (act === "open") model.activate();
 						model.touch();
 					}}
 				>

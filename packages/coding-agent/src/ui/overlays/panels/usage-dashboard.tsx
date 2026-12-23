@@ -11,7 +11,7 @@
  */
 import { resolveUsedFraction, type UsageReport } from "@linxiraos/pi-ai";
 import { type JSXNode, untrack } from "@linxiraos/pi-tui";
-import { formatDuration } from "@linxiraos/pi-utils";
+import { formatDuration, formatNumber } from "@linxiraos/pi-utils";
 import type { TspSpan, TspText, TspTone } from "@linxiraos/pi-wire";
 import { sanitizeDisplayLine } from "../../../extensibility/inventory/display-text";
 import { formatMessage, M } from "../../../i18n";
@@ -49,6 +49,9 @@ import {
 	resetLabel,
 	shortDate,
 	type UsageDashboardModel,
+	type UsageDashboardSubagentOutcome,
+	type UsageDashboardSubagentsSummary,
+	type UsageDashboardSessionSummary,
 } from "./usage-dashboard-model";
 import { keyTitle } from "../../styles/panels/common";
 import { actionKeyId, cancelKbd } from "../../keys/hints";
@@ -167,6 +170,11 @@ function Head(props: { readonly model: UsageDashboardModel }): JSXNode {
 			<text spans={dim(M.udAgo)} />,
 		];
 	}
+	const session = model.data.session;
+	const context = [session?.title ?? session?.id, session?.model, model.data.repo?.name]
+		.filter((part): part is string => Boolean(part))
+		.map(part => sanitizeDisplayLine(part));
+	const contextTitle = session ? `${requestsText(session.requests)} · ${formatCost(session.cost)}` : undefined;
 	return (
 		<row key="head" role="zeta.usage.head" gap="md" align="center">
 			<tabs
@@ -179,6 +187,9 @@ function Head(props: { readonly model: UsageDashboardModel }): JSXNode {
 				variant={segmentedVariant}
 			/>
 			<spacer grow={1} />
+			{context.length > 0 && (
+				<text role="zeta.usage.context" spans={dim(context.join(" · "))} truncate="end" title={contextTitle} />
+			)}
 			<row key="checked" gap="xs" align="baseline" shrink={1}>
 				{checked}
 			</row>
@@ -506,6 +517,123 @@ function Activity(props: {
 	);
 }
 
+function subagentOutcomeLabel(outcome: UsageDashboardSubagentOutcome): string {
+	switch (outcome) {
+		case "running":
+			return M.transcriptOutcomeRunning;
+		case "completed":
+			return M.transcriptOutcomeCompleted;
+		case "failed":
+			return M.transcriptOutcomeFailed;
+		case "aborted":
+			return M.transcriptOutcomeAborted;
+	}
+}
+
+function subagentOutcomeTone(outcome: UsageDashboardSubagentOutcome): TspTone {
+	switch (outcome) {
+		case "running":
+			return "accent";
+		case "completed":
+			return "success";
+		case "failed":
+			return "error";
+		default:
+			return "warning";
+	}
+}
+
+function SessionUsage(props: {
+	readonly session: UsageDashboardSessionSummary | undefined;
+	readonly subagents: UsageDashboardSubagentsSummary | undefined;
+}): JSXNode {
+	const { session, subagents } = props;
+	if (!session && !subagents) return null;
+	const rows: JSXNode[] = [];
+	if (session) {
+		rows.push(
+			<row key="main" role="zeta.usage.main" gap="sm" align="baseline">
+				<text spans={dim(`${M.udMainAgent}:`)} />
+				<text spans={[{ s: "strong", t: formatCost(session.ownCost ?? session.cost) }]} />
+				<text
+					spans={dim(
+						`· ${formatMessage(M.udSubagentTokensFmt, formatNumber(session.ownTokens ?? session.totalTokens))} · ${requestsText(session.ownRequests ?? session.requests)}`,
+					)}
+				/>
+			</row>,
+		);
+	}
+	if (subagents) {
+		if (subagents.count === 0) {
+			rows.push(<text key="none" role="zeta.usage.subagents.none" spans={dim(M.udSubagentsNone)} />);
+		} else {
+			const count = formatMessage(M.udSubagentsCountFmt, formatNumber(subagents.count));
+			const finished = subagents.completed + subagents.failed + subagents.aborted;
+			const summary = [
+				subagents.cost > 0
+					? `${formatCost(subagents.cost)} · ${formatMessage(M.udSubagentsAvgCostFmt, formatCost(subagents.averageCost))}`
+					: undefined,
+				subagents.tokens > 0
+					? formatMessage(M.udSubagentsAvgTokensFmt, formatNumber(Math.round(subagents.averageTokens)))
+					: undefined,
+				subagents.successRate !== undefined
+					? formatMessage(
+							M.udSuccessRateFmt,
+							Math.round(subagents.successRate * 100),
+							subagents.completed,
+							finished,
+						)
+					: undefined,
+			].filter((part): part is string => part !== undefined);
+			rows.push(
+				<row key="subagents-head" role="zeta.usage.subagents" gap="sm" align="baseline" wrap>
+					<text spans={dim(`${M.udSubagentsTitle}:`)} />
+					<text spans={[{ t: count }]} />
+					{subagents.running > 0 && (
+						<text
+							spans={[{ s: "accent", t: `· ${subagents.running} ${M.transcriptOutcomeRunning.toLowerCase()}` }]}
+						/>
+					)}
+					{summary.length > 0 && <text spans={dim(`· ${summary.join(" · ")}`)} truncate="end" />}
+				</row>,
+			);
+			for (const row of subagents.rows) {
+				const details = [
+					subagentOutcomeLabel(row.outcome),
+					row.cost > 0 ? formatCost(row.cost) : undefined,
+					row.tokens > 0 ? formatMessage(M.udSubagentTokensFmt, formatNumber(row.tokens)) : undefined,
+					row.speed !== undefined
+						? formatMessage(M.udTokensPerSecFmt, formatNumber(Math.max(1, Math.round(row.speed))))
+						: undefined,
+					row.requests > 0 ? requestsText(row.requests) : undefined,
+				]
+					.filter((part): part is string => part !== undefined)
+					.join(" · ");
+				rows.push(
+					<row
+						key={`subagent:${row.id}`}
+						role="zeta.usage.subagent"
+						gap="sm"
+						align="baseline"
+						actions={{ click: `open-subagent:${row.id}` }}
+						title={`${sanitizeDisplayLine(row.name)} · ${M.udSubagentOpenTip}`}
+					>
+						<text spans={[{ s: subagentOutcomeTone(row.outcome), t: "●" }]} />
+						<text spans={[{ t: sanitizeDisplayLine(row.name) }]} truncate="end" />
+						<text spans={dim(details)} truncate="end" />
+					</row>,
+				);
+			}
+		}
+	}
+	return (
+		<col key="session-usage" role="zeta.usage.session" gap="xs">
+			<SectionHead title={M.udSessionTitle} />
+			{rows}
+		</col>
+	);
+}
+
 function Overview(props: { readonly model: UsageDashboardModel }): JSXNode {
 	const { model } = props;
 	const framed: ProviderCard[] = [];
@@ -567,8 +695,17 @@ function Overview(props: { readonly model: UsageDashboardModel }): JSXNode {
 			/>
 		</row>
 	) : null;
+	const subagents = model.data.subagents;
+	const hasSessionUsage = Boolean(model.data.session || subagents);
 	const quiet = calendar !== undefined && calendar.totalCost <= 0 && calendar.totalRequests <= 0;
-	if (framed.length === 0 && quiet && !model.activityError && !model.syncError && sessionAiu === undefined) {
+	if (
+		framed.length === 0 &&
+		quiet &&
+		!model.activityError &&
+		!model.syncError &&
+		sessionAiu === undefined &&
+		!hasSessionUsage
+	) {
 		return (
 			<col key="empty" role="zeta.usage.empty" gap="sm" align="center">
 				<icon key="icon" name="gauge" />
@@ -597,6 +734,7 @@ function Overview(props: { readonly model: UsageDashboardModel }): JSXNode {
 	];
 	if (accounts > framed.length) meta.push(formatMessage(M.udAccountsCountFmt, accounts));
 	return [
+		<SessionUsage key="session-usage" session={model.data.session} subagents={subagents} />,
 		<Stats key="stats" model={model} framed={framed} calendar={calendar} figures={figures} />,
 		<col key="quotas" role="zeta.usage.quotas">
 			<SectionHead title={M.udQuotasTitle}>
@@ -802,6 +940,10 @@ export function UsageDashboard(props: { readonly model: UsageDashboardModel }): 
 					onAction={act => {
 						if (act === "refresh") void model.refresh();
 						else if (act === "close") model.close();
+						else if (act === "detail") model.setView("detail");
+						else if (act === "overview") model.setView("overview");
+						else if (act === "back") model.back();
+						else if (act.startsWith("open-subagent:")) model.openSubagent(act.slice("open-subagent:".length));
 					}}
 					onSelect={(item, event) => {
 						if (event.key.split("/").pop() === "tabs" && (item === "overview" || item === "detail"))

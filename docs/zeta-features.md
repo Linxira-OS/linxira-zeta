@@ -75,6 +75,19 @@ backend.
 - **Dialogs** (`select`/`confirm`/`input`/`editor`/`ask`) fan out to every
   attached surface; the first answer wins.
 
+## Remote SSH hosts
+
+`zetacode remote add <name> --host <address> [--remote-port 43143]` promotes or
+creates an SSH account entry as a Remote SSH host; `remote list` shows configured
+hosts and `remote attach <name>` opens the full TUI through a managed loopback-only
+`ssh -L` tunnel (optional `--session <id>` or `--new`). The remote `zetacode serve`
+owns sessions, tools, models, memory, and execution; the local side keeps no
+session copy and fails closed when the tunnel/identity probe fails. SSH is the
+default authentication boundary (no extra Zeta TOTP on SSH endpoints); direct
+LAN/public serve access rules are unchanged. QR device-key pairing and
+per-endpoint/device 2FA policy are follow-ups. See
+[Remote workspaces](./remote-workspaces.md#remote-ssh-hosts).
+
 ## IDE and Markdown handoff
 
 In the full Agent TUI, run `/ide` to open the current workspace in Zeta IDE,
@@ -351,7 +364,17 @@ See [plugins.md](./plugins.md) and [marketplace.md](./marketplace.md).
 ## Usage dashboard
 
 The native `/usage` overlay shows provider quota cards and a local daily-activity
-calendar and headline figures, read from the local stats database. The scoped
+calendar and headline figures, read from the local stats database; its header
+includes the current conversation title/model and repository context. Its
+session breakdown separates the main agent's own spend, tokens and requests from
+subagents: it lists the subagent count, total and average cost/tokens, success
+rate over finished subagents (completed versus failed/aborted), and one clickable
+row per subagent with its outcome, cost, tokens, token speed and requests. Clicking
+a row opens that subagent's transcript viewer/details; the details view links
+back to this usage page. When
+attached to `zetacode serve`, the daily activity series is read from the
+backend's `/api/usage/activity` endpoint (stored rows first, then the coalesced
+transcript sync) instead of spawning a local stats worker. The scoped
 Pages Team Home **Usage** panel reads `usage.get` from the pages host for daily
 totals, model breakdown and today-hourly activity, refreshes on Serve host
 invalidations/visibility changes, and opens the stats dashboard via

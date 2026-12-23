@@ -23,9 +23,11 @@ import { InteractiveMode } from "../src/modes/interactive-mode";
 import { AgentRegistry, type AgentRef } from "../src/registry/agent-registry";
 import { AgentSession } from "../src/session/agent-session";
 import { AuthStorage, SqliteAuthCredentialStore } from "../src/session/auth-storage";
+import { TEAM_MODE_CONTEXT_MESSAGE_TYPE } from "../src/session/messages";
 import { SessionManager } from "../src/session/session-manager";
 import { resolveTeamEntry } from "../src/team/entry";
 import { createTools, type ToolSession } from "../src/tools";
+import { cfgBoardEnabled, cfgTrackingEnabled } from "../src/tools/settings";
 import { createTeamTools, createVibeTools } from "../src/tools/vibe";
 import { initTheme } from "../src/ui/theme/service";
 import { EventBus } from "../src/utils/event-bus";
@@ -183,6 +185,29 @@ describe("Team mode lifecycle", () => {
 		});
 	}
 
+	function currentTeamScope(session: AgentSession) {
+		const manager = session.sessionManager;
+		const parentSessionFile = manager.getSessionFile();
+		if (!parentSessionFile) throw new Error("Expected a Team parent session file");
+		return { ownerId: "Main", parentSessionId: manager.getSessionId(), parentSessionFile };
+	}
+
+	function appendTeamContext(session: AgentSession): void {
+		session.agent.state.messages.push({
+			role: "custom",
+			customType: TEAM_MODE_CONTEXT_MESSAGE_TYPE,
+			content: [{ type: "text", text: "team directive" }],
+			display: false,
+			timestamp: Date.now(),
+		} as never);
+	}
+
+	function hasTeamContext(session: AgentSession): boolean {
+		return session.agent.state.messages.some(
+			message => message.role === "custom" && message.customType === TEAM_MODE_CONTEXT_MESSAGE_TYPE,
+		);
+	}
+
 	it("restores Team mode on cold resume from the persisted journal entry", async () => {
 		const manager = await makeManager();
 		journalTeam(manager);
@@ -316,18 +341,135 @@ describe("Team mode lifecycle", () => {
 	it("exits Team mode when worker teardown fails, reports the error, and allows re-entry", async () => {
 		harness = await startHarness(await makeManager());
 		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		const scope = currentTeamScope(harness.session);
+		expect(isActiveTeamScope(scope)).toBe(true);
+		expect(cfgTrackingEnabled.get(settings)).toBe(true);
+		expect(cfgBoardEnabled.get(settings)).toBe(true);
+		appendTeamContext(harness.session);
 		const registry = VibeSessionRegistry.global();
 		const killAll = vi.spyOn(registry, "killAll").mockRejectedValueOnce(new Error("tombstone write failed"));
 		const error = vi.spyOn(harness.mode, "showError");
 		expect(await harness.mode.handleTeamModeCommand(false)).toBe(false);
-		expect(error).toHaveBeenCalled();
+		expect(error).toHaveBeenCalledWith(expect.stringContaining("tombstone write failed"));
 		expect(harness.session.getTeamModeState()).toBeUndefined();
 		expect(harness.mode.teamModeEnabled).toBe(false);
 		expect(harness.session.getEnabledToolNames()).not.toContain("vibe_spawn");
+		expect(harness.session.getActiveToolNames()).not.toContain("vibe_spawn");
+		expect(harness.session.getEnabledToolNames()).not.toContain("team_config");
+		expect(harness.session.getAllToolNames()).not.toContain("team_config");
+		expect(hasTeamContext(harness.session)).toBe(false);
 		expect(harness.session.sessionManager.buildSessionContext().mode).toBe("none");
+		expect(isActiveTeamScope(scope)).toBe(false);
+		expect(cfgTrackingEnabled.get(settings)).toBe(false);
+		expect(cfgBoardEnabled.get(settings)).toBe(false);
 		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
 		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
 		expect(killAll).toHaveBeenCalledTimes(1);
+	});
+
+	it("exits Team mode when aborting the active turn fails, then allows re-entry", async () => {
+		harness = await startHarness(await makeManager());
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		const scope = currentTeamScope(harness.session);
+		expect(isActiveTeamScope(scope)).toBe(true);
+		expect(cfgTrackingEnabled.get(settings)).toBe(true);
+		expect(cfgBoardEnabled.get(settings)).toBe(true);
+		appendTeamContext(harness.session);
+		harness.session.agent.state.isStreaming = true;
+		const abort = vi.spyOn(harness.session, "abort").mockRejectedValueOnce(new Error("abort failed"));
+		const error = vi.spyOn(harness.mode, "showError");
+
+		expect(await harness.mode.handleTeamModeCommand(false)).toBe(false);
+
+		expect(abort).toHaveBeenCalledTimes(1);
+		expect(error).toHaveBeenCalledWith(expect.stringContaining("abort failed"));
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(harness.mode.teamModeEnabled).toBe(false);
+		expect(harness.session.getEnabledToolNames()).not.toContain("vibe_spawn");
+		expect(harness.session.getActiveToolNames()).not.toContain("vibe_spawn");
+		expect(harness.session.getEnabledToolNames()).not.toContain("team_config");
+		expect(harness.session.getAllToolNames()).not.toContain("team_config");
+		expect(hasTeamContext(harness.session)).toBe(false);
+		expect(harness.session.sessionManager.buildSessionContext().mode).toBe("none");
+		expect(isActiveTeamScope(scope)).toBe(false);
+		expect(cfgTrackingEnabled.get(settings)).toBe(false);
+		expect(cfgBoardEnabled.get(settings)).toBe(false);
+
+		harness.session.agent.state.isStreaming = false;
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
+	});
+
+	it("exits Team mode through the backend mode_exit path when aborting fails", async () => {
+		harness = await startHarness(await makeManager());
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		const scope = currentTeamScope(harness.session);
+		harness.session.agent.state.isStreaming = true;
+		vi.spyOn(harness.session, "abort").mockRejectedValueOnce(new Error("backend abort failed"));
+
+		await expect(harness.session.exitMode("team")).rejects.toThrow("backend abort failed");
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(harness.session.getEnabledToolNames()).not.toContain("vibe_spawn");
+		expect(harness.session.getActiveToolNames()).not.toContain("vibe_spawn");
+		expect(harness.session.sessionManager.buildSessionContext().mode).toBe("none");
+		expect(isActiveTeamScope(scope)).toBe(false);
+	});
+
+	it("exits Team mode when restoring the pre-Team toolset fails, removing Team tools", async () => {
+		harness = await startHarness(await makeManager());
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		const scope = currentTeamScope(harness.session);
+		const restore = vi
+			.spyOn(harness.session, "deactivateTeamTools")
+			.mockRejectedValueOnce(new Error("tool restore failed"));
+		const error = vi.spyOn(harness.mode, "showError");
+
+		expect(await harness.mode.handleTeamModeCommand(false)).toBe(false);
+
+		expect(restore).toHaveBeenCalledTimes(1);
+		expect(error).toHaveBeenCalledWith(expect.stringContaining("tool restore failed"));
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(harness.mode.teamModeEnabled).toBe(false);
+		expect(harness.session.getEnabledToolNames()).not.toContain("vibe_spawn");
+		expect(harness.session.getActiveToolNames()).not.toContain("vibe_spawn");
+		expect(harness.session.getEnabledToolNames()).not.toContain("team_config");
+		expect(harness.session.getAllToolNames()).not.toContain("team_config");
+		expect(harness.session.sessionManager.buildSessionContext().mode).toBe("none");
+		expect(isActiveTeamScope(scope)).toBe(false);
+		expect(cfgTrackingEnabled.get(settings)).toBe(false);
+		expect(cfgBoardEnabled.get(settings)).toBe(false);
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+	});
+
+	it("retries worker teardown on re-entry after scope persistence fails", async () => {
+		harness = await startHarness(await makeManager());
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		const scope = currentTeamScope(harness.session);
+		const manager = harness.session.sessionManager;
+		const atomic = vi
+			.spyOn(manager, "appendEntriesAtomically")
+			.mockRejectedValueOnce(new Error("tombstone write failed"));
+		const registry = VibeSessionRegistry.global();
+		const killAll = vi.spyOn(registry, "killAll");
+		const error = vi.spyOn(harness.mode, "showError");
+
+		expect(await harness.mode.handleTeamModeCommand(false)).toBe(false);
+
+		expect(atomic).toHaveBeenCalled();
+		expect(error).toHaveBeenCalledWith(expect.stringContaining("tombstone write failed"));
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(harness.session.getEnabledToolNames()).not.toContain("vibe_spawn");
+		expect(harness.session.getActiveToolNames()).not.toContain("vibe_spawn");
+		expect(harness.session.sessionManager.buildSessionContext().mode).toBe("none");
+		expect(isActiveTeamScope(scope)).toBe(false);
+		expect(cfgTrackingEnabled.get(settings)).toBe(false);
+		expect(cfgBoardEnabled.get(settings)).toBe(false);
+		expect(registry.hasFailedModeExit(scope)).toBe(true);
+
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
+		expect(killAll).toHaveBeenCalledTimes(2);
+		expect(registry.hasFailedModeExit(scope)).toBe(false);
 	});
 
 	it("defers compaction segment rotation until Team mode exits and rotates afterwards", async () => {

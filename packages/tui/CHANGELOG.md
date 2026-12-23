@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+### Added
+
+- Term backend paints a fixed right rail beside the main column and keeps overlays across the full terminal width.
+- Transcript right-click copies the active selection (and does not start a drag or clear the selection).
+
+### Fixed
+
+- Ctrl+mouse-wheel zoom works in Windows Terminal while fullscreen mouse reporting and the internal scrollbar are active; bare Ctrl press/release temporarily yields VT mouse reporting to the terminal zoom shortcut.
+
 ## [1.5.38] - 2026-12-23
 
 - Repository metadata now names the canonical `Linxira/linxira-zeta` GitHub repository so npm trusted publishing and provenance checks match GitHub Actions.
