@@ -25,6 +25,7 @@ import {
 import { appendTeamAudit } from "./audit";
 import { TeamError } from "./errors";
 import { resolveTeamLocation } from "./paths";
+import { presetForTeamRole } from "./role-presets";
 import { TeamLeaseManager } from "./scope";
 import { expandTeamRoleTemplateInput, installTeacherTemplate, TEACHER_ROLE_ID } from "./templates";
 import { runTeamSpawnCommand } from "./worker-service";
@@ -105,7 +106,11 @@ function formatRoles(catalog: TeamCatalogMarker): string[] {
 		]
 			.filter(Boolean)
 			.join(" ");
-		return `- ${role.id} lifecycle=${role.lifecycle} write=${role.write} scopes=[${scopes || "none"}]${tuning ? ` ${tuning}` : ""}${retired} — ${
+		// ADR-0147: a role id matching a bundled preset runs that preset's task
+		// contract and tool/spawn defaults; show the binding so the lead knows it.
+		const preset = presetForTeamRole(role.id);
+		const presetNote = preset ? ` preset=${preset.name}${preset.requiredHostGrants ? ` grants=${preset.requiredHostGrants.join("+")}` : ""}` : "";
+		return `- ${role.id} lifecycle=${role.lifecycle} write=${role.write} scopes=[${scopes || "none"}]${tuning ? ` ${tuning}` : ""}${presetNote}${retired} — ${
 			role.purpose
 		}`;
 	});

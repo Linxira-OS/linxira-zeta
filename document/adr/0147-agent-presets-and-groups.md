@@ -104,6 +104,34 @@ current Team role/scope constraints.
 - Team role-catalog enforcement is still a later dependency for module-level
   write scopes.
 
+## Implementation status (2026-12-24)
+
+- **Role → ADR-0128 catalog ids.** A Team catalog role id is also a bundled preset
+  slug, so `src/team/role-presets.ts` maps them by exact slug (`presetForTeamRole`).
+  A Team worker spawned for a role that names a bundled preset runs that preset's
+  task contract, tool allowlist, spawn list, TODO ownership, and
+  `requires-host-grants` declarations instead of the generic `sonic`/`task` CLI
+  tier. Plain-Vibe roles (no Team catalog) keep the CLI tier unchanged. Roles
+  without a bundled preset (`registry`, `editor`, …) keep the CLI tier.
+- **Catalog authority is unchanged.** The preset never widens a role's `write`
+  flag or its project/module scopes; the lease guard still enforces the catalog,
+  so a `write: false` role stays read-only even when its preset lists `edit`/
+  `write`. `team_config role.list` shows `preset=<slug>` and the preset's
+  declared `grants=…` so the lead can see the binding.
+- **Host grants reach the worker only from the host.** Vibe/Team worker spawns
+  now forward the parent session's explicit `hostGrants`; a preset's
+  `requires-host-grants` is a declaration, never a grant. With no parent grant a
+  `release-manager` worker gets no `release.*` capability and an
+  `external-liaison` worker gets no `external.send`, so listen-only remains the
+  default and prompt text cannot grant itself powers.
+- `release-manager` and `external-liaison` keep the 2026-12-19 read-only /
+  listen-only defaults; no publish, tag, push, or external-send tool is exposed
+  by default.
+- `coordinator` remains **not implemented, and not created as a ranked role**:
+  per-group functional coordination is blocked on the ADR-0091/0112 TeamPlan
+  user-confirmation flow, which does not exist in this tree. Recorded as a
+  dependency, not as a shipped preset.
+
 ## Implementation status (2026-12-19)
 
 - `/agents` detail actions now include **Groups**, editing comma-separated group memberships directly. Project/user preset files are rewritten in place; editing a bundled preset writes a project override under `.zeta/agents/<name>.md` (the bundled source stays immutable). Validation rejects empty/unknown group ids.
@@ -129,17 +157,22 @@ current Team role/scope constraints.
 
 1. Exact default tool/model/spawn values for product manager, designer, and
    other enhanced presets remain tunable in their prompt files; new presets ship
-   explicit tool/spawn/TODO defaults and host-grant declarations.
+   explicit tool/spawn/TODO defaults and host-grant declarations. **All currently
+   shipped presets declare explicit tools, spawns, and TODO ownership**, and
+   model/effort inherits unless a preset pins a model, so this is a tuning
+   surface rather than an open gap.
 2. Copy/link semantics for Vibe/Team default presets after a built-in preset
    later changes (current mode-specific entries carry `copyOf` metadata).
 3. Group membership editing directly in `/agents` — implemented 2026-12-19 via
    the **Groups** detail action and project-override rule for bundled presets.
 4. Whether a stricter per-mode role catalog (ADR-0128) further restricts
-   enhanced presets at Team entry points — Team catalog lands in the same 1.5
-   queue.
-5. Per-group functional `coordinator` remains dependent on the ADR-0091/0112
-   TeamPlan flow; no hidden manager role is created before that confirmation
-   surface exists.
+   enhanced presets at Team entry points — **resolved 2026-12-24**: a catalog
+   role id maps to the bundled preset of the same slug, and the catalog keeps
+   write/scope authority; the preset cannot widen either.
+5. Per-group functional `coordinator` remains **blocked on ADR-0091/0112**: it
+   requires the TeamPlan plan-then-user-confirmation surface, which is not
+   implemented in this tree. No hidden manager role and no ranked coordinator
+   preset is created while that dependency is open.
 
 ## Alternatives
 
