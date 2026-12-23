@@ -1,0 +1,19 @@
+time_sec,event_id,kind,workspace,tab,from,to,parent_id,status,summary_zh,summary_en
+6.2,MSG-001,group_message,external,phone,Release teammate,group,SRC-017,received,Linux 构建失败并 @Zeta,Linux build failed and mentions Zeta
+8.0,MSG-002,bot_reply,external,phone,Zeta bot,group,MSG-001,delivered,收到，正在检查来源。,Received. Checking the source.
+16.0,SRC-017,im_ingress,project-a,tab1,serve-owned session,ZETA main,MSG-001,attached,构建告警来源卡进入会话,Build alert source card enters the session
+18.0,TUI-01,agent_stream,project-a,tab1,ZETA main,local tool,SRC-017,running,检查构建日志与变更范围,Inspecting build logs and change scope
+21.5,TUI-TOOL-01,tool_call,project-a,tab1,ZETA main,fixture tool,TUI-01,running,读取模拟日志摘要,Reading simulated log summary
+25.0,TUI-RESULT-01,tool_result,project-a,tab1,fixture tool,ZETA main,TUI-TOOL-01,complete,定位到 linux-amd64 目标,Located the linux-amd64 target
+37.0,IRC-REQ-017,peer_irc,project-a-to-project-b,tab1-to-tab4,ZETA main,Standard main,SRC-017,delivered,请核对 linux-amd64 失败是否与最近配置变更相关,Please check whether the linux-amd64 failure relates to the recent config change
+49.0,STD-TASK-01,standard_assignment,project-b,tab4,Standard main,Standard worker A,IRC-REQ-017,started,检查 runner 配置,Inspect runner configuration
+49.5,STD-TASK-02,standard_assignment,project-b,tab4,Standard main,Standard worker B,IRC-REQ-017,started,检查最近变更,Inspect recent changes
+53.0,STD-RPT-01,final_report,project-b,tab4,Standard worker A,Standard main,STD-TASK-01,complete,runner 镜像缺少依赖,Runner image is missing a dependency
+55.0,STD-RPT-02,final_report,project-b,tab4,Standard worker B,Standard main,STD-TASK-02,complete,配置变更未触及该依赖,The config change did not touch that dependency
+57.0,IRC-REPLY-017,peer_irc,project-b-to-project-a,tab4-to-tab1,Standard main,ZETA main,IRC-REQ-017,delivered,已定位为 runner 镜像依赖缺失，变更本身无关,The runner image is missing a dependency; the change is unrelated
+61.0,VIBE-01,vibe_director,project-a,tab2,Vibe director,Vibe workers,SRC-017,started,并行归纳修复建议,Organizing parallel repair recommendations
+66.0,VIBE-RPT-01,final_report,project-a,tab2,Vibe worker,Vibe director,VIBE-01,complete,建议补齐 runner 依赖并增加检查,Suggest adding the runner dependency and a validation check
+71.0,TEAM-IRC-01,team_peer_irc,project-b,tab3,Team worker A,Team worker B,TEAM-TASK-01,delivered,你确认这个 runner 约束对两个项目都适用吗,Does this runner constraint apply to both projects?
+75.0,TEAM-IRC-02,team_peer_irc,project-b,tab3,Team worker B,Team worker A,TEAM-IRC-01,delivered,是的，另一个项目也使用相同镜像基线,Yes, the other project uses the same image baseline
+82.0,MSG-003,user_followup,external,phone,Current user,group,SRC-017,sent,那我现在可以继续发布了吗,Can I continue the release now?
+84.0,MSG-004,bot_reply,external,phone,Zeta bot,group,MSG-003,delivered,可以，先补齐 runner 依赖并通过检查再继续发布。,Yes. Add the runner dependency and pass validation before continuing.

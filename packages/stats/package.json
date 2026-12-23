@@ -1,6 +1,6 @@
 {
 	"name": "@linxiraos/pi-stats",
-	"version": "1.5.37",
+	"version": "1.5.38",
 	"description": "Local observability dashboard for omp AI usage statistics",
 	"keywords": [
 		"ai",

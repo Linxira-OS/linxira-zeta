@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.38] - 2026-12-23
+
 - Repository metadata now names the canonical `Linxira/linxira-zeta` GitHub repository so npm trusted publishing and provenance checks match GitHub Actions.
 
 ## [1.5.37] - 2026-12-22

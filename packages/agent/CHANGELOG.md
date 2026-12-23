@@ -1,14 +1,10 @@
 ## [Unreleased]
 
+## [1.5.38] - 2026-12-23
+
 ### Fixed
 
 - Repository metadata now names the canonical `Linxira/linxira-zeta` GitHub repository so npm trusted publishing and provenance checks match GitHub Actions.
-
-## [1.5.37] - 2026-12-22
-
-### Fixed
-
-- Side-request context building accepts a target model so fallback/compaction summaries apply that model’s media limits; unpaired-tool-call recovery ignores context-excluded trailing rows (`!!` bash runs and excluded custom messages).
 
 ## [19.3.0] - 2026-11-28
 
@@ -198,6 +194,12 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.37] - 2026-12-22
+
+### Fixed
+
+- Side-request context building accepts a target model so fallback/compaction summaries apply that model’s media limits; unpaired-tool-call recovery ignores context-excluded trailing rows (`!!` bash runs and excluded custom messages).
 
 ## [1.5.36] - 2026-12-22
 

@@ -1,0 +1,816 @@
+{
+  "schemaVersion": 1,
+  "workingBaseline": {
+    "durationSec": 80,
+    "frameRate": 24,
+    "frameSize": [
+      1920,
+      1080
+    ],
+    "seed": 42,
+    "offlineDeterministic": true,
+    "absoluteTimelineSeconds": true,
+    "copyByLocale": true,
+    "notFinalDeliverySpec": true,
+    "tspMeaning": "Zeta Terminal host natively lays out and draws guest UI nodes and handles input; the TUI remains a character grid.",
+    "hardSemantics": [
+      "Only the optional zetacode serve owns external IM channel ingress. Tab1 ZETA is shown as a session routed by serve for this scene, never as a standalone IM listener.",
+      "Tab1-to-Tab4 is explicit main-agent peer IRC, with parent source SRC-017.",
+      "Standard worker outputs are final report artifacts read by Standard main. Worker-to-parent IRC is prohibited in these shots.",
+      "Vibe director reads worker final reports. Worker-to-director IRC is prohibited in these shots.",
+      "Team first-level worker peer IRC appears only in Tab3 Team Hub."
+    ],
+    "workspacePathDisplay": "Absolute Linux paths are synthetic fixture data, rendered in each TUI/TSP bottom path/status area.",
+    "crossWorkspaceHandoff": "IRC-REQ-017 originates in Project A and is received by Standard main in Project B."
+  },
+  "shots": [
+    {
+      "id": "S01",
+      "rangeSec": [
+        0,
+        5
+      ],
+      "beat": "Establish terminal and tab rail",
+      "camera": {
+        "yawDeg": [
+          -14,
+          -12
+        ],
+        "pitchDeg": 22,
+        "dollyM": 0.3,
+        "focus": "terminal edge"
+      },
+      "action": "thin accent line wakes terminal outline",
+      "copy": [
+        "film.opening"
+      ],
+      "sound": "low tonal rise",
+      "transition": "line resolves to tabs"
+    },
+    {
+      "id": "S02",
+      "rangeSec": [
+        5,
+        11
+      ],
+      "beat": "Four tabs across two linked project workspaces",
+      "camera": {
+        "yawDeg": [
+          -14,
+          -5
+        ],
+        "pitchDeg": [
+          18,
+          8
+        ],
+        "dollyM": 0.15,
+        "focus": "tab rail"
+      },
+      "composition": "all tab names stay legible",
+      "action": "generic pointer selects ZETA Tab 1; clicked frame also changes active border",
+      "tabs": [
+        {
+          "n": 1,
+          "title": "ZETA",
+          "workspaceRef": "project-a"
+        },
+        {
+          "n": 2,
+          "title": "Zeta Code · Vibe",
+          "workspaceRef": "project-a"
+        },
+        {
+          "n": 3,
+          "title": "Zeta Code · Team",
+          "workspaceRef": "project-b"
+        },
+        {
+          "n": 4,
+          "title": "Zeta Code · Standard",
+          "workspaceRef": "project-b"
+        }
+      ],
+      "copy": [
+        "film.fourTabs"
+      ],
+      "sound": "soft click",
+      "transition": "focus pulls into TUI"
+    },
+    {
+      "id": "S03",
+      "rangeSec": [
+        11,
+        20
+      ],
+      "beat": "Neutral phone group chat receives an alert",
+      "camera": {
+        "yawDeg": 0,
+        "pitchDeg": 2,
+        "focus": "message bodies",
+        "dof": "phone sharp, computer soft"
+      },
+      "composition": "phone left, desktop right background",
+      "events": [
+        "MSG-001",
+        "MSG-002"
+      ],
+      "sourceId": "SRC-017",
+      "copy": [
+        "im.inbound",
+        "im.botAck",
+        "speaker.member",
+        "speaker.bot"
+      ],
+      "sound": "quiet delivery tick",
+      "transition": "source edge moves focus toward Tab 1"
+    },
+    {
+      "id": "S04",
+      "rangeSec": [
+        20,
+        27
+      ],
+      "beat": "Tab 1 keeps source and streams a bounded inspection request",
+      "camera": {
+        "yawDeg": -2,
+        "pitchDeg": 7,
+        "focus": "terminal text"
+      },
+      "surface": "TUI",
+      "tab": 1,
+      "events": [
+        "SRC-017",
+        "TRIAGE-01"
+      ],
+      "copy": [
+        "zeta.triage",
+        "zeta.inspect"
+      ],
+      "action": "type two short lines, blink caret after pause, click send",
+      "sound": "sparse keystrokes",
+      "transition": "click opens peer IRC card",
+      "workspaceRef": "project-a"
+    },
+    {
+      "id": "S05",
+      "rangeSec": [
+        27,
+        34
+      ],
+      "beat": "Fold the Project A to Project B peer IRC request into one paper plane",
+      "camera": {
+        "yawDeg": [
+          -2,
+          -8
+        ],
+        "pitchDeg": [
+          8,
+          12
+        ],
+        "focus": "card / Tab4 landing"
+      },
+      "curve": [
+        [
+          0.24,
+          0.52,
+          0.03
+        ],
+        [
+          0.31,
+          0.2,
+          0.15
+        ],
+        [
+          0.67,
+          0.19,
+          0.12
+        ],
+        [
+          0.78,
+          0.47,
+          0.035
+        ]
+      ],
+      "flightSec": 2.75,
+      "easing": "easeInOutCubic",
+      "maxRollDeg": 12,
+      "maxLiftM": 0.16,
+      "eventId": "IRC-REQ-017",
+      "sourceId": "SRC-017",
+      "from": "Project A · ZETA · Tab 1 main",
+      "to": "Project B · Standard · Tab 4 main",
+      "foldKeys": [
+        {
+          "t": 0.0,
+          "pose": "flat card lifts from Project A TUI"
+        },
+        {
+          "t": 0.25,
+          "pose": "center crease folds to 35 degrees"
+        },
+        {
+          "t": 0.48,
+          "pose": "wings fold to 68 degrees"
+        },
+        {
+          "t": 0.72,
+          "pose": "rigid paper plane locks into flight"
+        },
+        {
+          "t": 2.5,
+          "pose": "ease down toward Project B Tab 4"
+        },
+        {
+          "t": 2.75,
+          "pose": "arrive in Tab 4 content area"
+        },
+        {
+          "t": 2.88,
+          "pose": "Tab 4 activates as wings begin to unfold"
+        },
+        {
+          "t": 3.42,
+          "pose": "same mesh restores as IRC receive card"
+        }
+      ],
+      "copy": [
+        "irc.standardRequest"
+      ],
+      "sound": "light paper rustle, tick on arrival",
+      "transition": "card unfolds into receiving panel",
+      "fromWorkspaceRef": "project-a",
+      "toWorkspaceRef": "project-b"
+    },
+    {
+      "id": "S06",
+      "rangeSec": [
+        34,
+        43
+      ],
+      "beat": "Standard main delegates and reads final reports",
+      "surface": "TUI",
+      "camera": {
+        "yawDeg": [
+          -8,
+          -2
+        ],
+        "pitchDeg": [
+          10,
+          3
+        ],
+        "focus": "transcript"
+      },
+      "tab": 4,
+      "events": [
+        "IRC-REQ-017",
+        "STD-TASK-01",
+        "STD-TASK-02",
+        "STD-RPT-01",
+        "STD-RPT-02"
+      ],
+      "copy": [
+        "standard.received",
+        "standard.task",
+        "standard.reportA",
+        "standard.reportB"
+      ],
+      "action": "main reads both completed artifacts; workers do not emit IRC",
+      "sound": "two gentle completion ticks",
+      "transition": "main clicks explicit peer reply",
+      "sessionId": "SESSION-DEMO-04",
+      "workspaceRef": "project-b"
+    },
+    {
+      "id": "S07",
+      "rangeSec": [
+        43,
+        50
+      ],
+      "beat": "Standard main replies to peer ZETA over IRC",
+      "camera": {
+        "yawDeg": [
+          -2,
+          -9
+        ],
+        "pitchDeg": [
+          3,
+          7
+        ],
+        "focus": "flat reply card"
+      },
+      "eventId": "IRC-REPLY-017",
+      "parentId": "IRC-REQ-017",
+      "from": "Project B · Standard · Tab 4 main",
+      "to": "Project A · ZETA · Tab 1 main",
+      "copy": [
+        "irc.standardReply"
+      ],
+      "sound": "quiet arrival",
+      "transition": "reply card border becomes Tab2 selection border",
+      "fromWorkspaceRef": "project-b",
+      "toWorkspaceRef": "project-a"
+    },
+    {
+      "id": "S08",
+      "rangeSec": [
+        50,
+        57
+      ],
+      "beat": "Vibe director assigns work and reads reports",
+      "surface": "TUI",
+      "camera": {
+        "yawDeg": [
+          -10,
+          -4
+        ],
+        "pitchDeg": [
+          10,
+          4
+        ],
+        "focus": "worker state and reports"
+      },
+      "tab": 2,
+      "events": [
+        "VIBE-RUN-02",
+        "VIBE-RUN-03",
+        "VIBE-RPT-01",
+        "VIBE-RPT-02"
+      ],
+      "copy": [
+        "scene.parallelModeVignette",
+        "vibe.director",
+        "vibe.workerA",
+        "vibe.workerB",
+        "vibe.report"
+      ],
+      "action": "director controls workers, worker reports return as results, no IRC",
+      "sound": "subtle state ticks",
+      "transition": "status dot matches Team roster dot",
+      "sourceId": "SHOWCASE-VIBE-01",
+      "workspaceRef": "project-a"
+    },
+    {
+      "id": "S09",
+      "rangeSec": [
+        57,
+        65
+      ],
+      "beat": "Team first-level worker asks sibling a question by IRC",
+      "surface": "Team Hub TUI",
+      "camera": {
+        "yawDeg": [
+          -4,
+          -1
+        ],
+        "pitchDeg": [
+          5,
+          2
+        ],
+        "focus": [
+          "roster",
+          "IRC sender/recipient",
+          "room event"
+        ]
+      },
+      "tab": 3,
+      "roomId": "TEAM-ROOM-07",
+      "events": [
+        "IRC-TEAM-04",
+        "IRC-TEAM-05",
+        "TEAM-ROOM-EVT-08"
+      ],
+      "from": "TEAM-VERIFY",
+      "to": "TEAM-RUNNER",
+      "copy": [
+        "scene.parallelModeVignette",
+        "team.question",
+        "team.answer",
+        "team.roomUpdate"
+      ],
+      "action": "show main plus two first-level workers; worker peer question and answer then durable room note",
+      "sound": "two message ticks",
+      "transition": "room card match-cuts into Tab4 content bounds",
+      "workspaceRef": "project-b"
+    },
+    {
+      "id": "S10",
+      "rangeSec": [
+        65,
+        71
+      ],
+      "beat": "Same Tab4 session and events shown as TSP native surface",
+      "surface": "Zeta Terminal native TSP",
+      "camera": {
+        "yawDeg": [
+          -2,
+          0
+        ],
+        "pitchDeg": [
+          4,
+          0
+        ],
+        "focus": "semantic cards and composer"
+      },
+      "tab": 4,
+      "sessionId": "SESSION-DEMO-04",
+      "sameTranscriptAs": "S06",
+      "events": [
+        "IRC-REQ-017",
+        "STD-RPT-01",
+        "STD-RPT-02"
+      ],
+      "copy": [
+        "film.sameSession"
+      ],
+      "action": "click message card and show composer focus; no browser chrome and no duplicate session",
+      "sound": "soft click",
+      "transition": "card outline match-cuts to phone bubble",
+      "workspaceRef": "project-b"
+    },
+    {
+      "id": "S11",
+      "rangeSec": [
+        71,
+        76
+      ],
+      "beat": "Phone owner follows up and bot closes original chat",
+      "camera": {
+        "yawDeg": [
+          0,
+          -4
+        ],
+        "pitchDeg": [
+          1,
+          5
+        ],
+        "focus": "phone answer"
+      },
+      "events": [
+        "MSG-003",
+        "MSG-004"
+      ],
+      "sourceId": "SRC-017",
+      "conversationId": "IM-CHAT-03",
+      "copy": [
+        "im.userFollowup",
+        "im.finalAnswer",
+        "speaker.owner"
+      ],
+      "action": "phone and terminal briefly share frame then pull focus to answer",
+      "sound": "two subdued message ticks",
+      "transition": "accent line settles into product mark",
+      "workspaceRef": "project-b"
+    },
+    {
+      "id": "S12",
+      "rangeSec": [
+        76,
+        80
+      ],
+      "beat": "End card",
+      "camera": {
+        "yawDeg": [
+          -4,
+          0
+        ],
+        "pitchDeg": [
+          3,
+          0
+        ],
+        "focus": "wordmark"
+      },
+      "copy": [
+        "film.tagline"
+      ],
+      "sound": "short musical resolution",
+      "transition": "fade out"
+    }
+  ],
+  "locales": {
+    "zh-CN": {
+      "film.opening": "从一条消息开始",
+      "film.fourTabs": "四个标签，两个项目工作区",
+      "film.sameSession": "同一会话 · 不同呈现",
+      "film.tagline": "让每一次交接都清晰可见",
+      "im.inbound": "昨晚的构建检查在桌面端构建后失败。@Zeta，可以帮忙排查吗？",
+      "im.botAck": "我会核对失败项，并保留消息来源。",
+      "speaker.member": "Maya · 群成员",
+      "speaker.bot": "Zeta · 机器人",
+      "speaker.owner": "你 · 手机",
+      "zeta.triage": "收到构建告警。保留来源，交给 Standard 会话核对失败步骤。",
+      "zeta.inspect": "只读比较失败场景与最近一次通过记录。",
+      "irc.standardRequest": "请对比失败场景和最近一次通过记录。来源：SRC-017",
+      "standard.received": "收到 ZETA 的内部请求。先核对来源与失败步骤。",
+      "standard.task": "分别核对失败场景与最近一次通过记录。",
+      "standard.reportA": "检查完成。失败记录：1 条。",
+      "standard.reportB": "检查完成。最近一次通过记录可供比较。",
+      "irc.standardReply": "已核对两份最终报告。发现一条失败记录，可与最近一次通过结果关联。",
+      "vibe.director": "我来分派检查并阅读 worker 的最终报告。",
+      "vibe.workerA": "正在核对失败场景",
+      "vibe.workerB": "正在整理可对照记录",
+      "vibe.report": "两项检查已完成，最终报告已交给 director。",
+      "team.question": "我不确定边界规则。Runner，失败的重试是否仍算失败事件？",
+      "team.answer": "是。失败重试仍保留为失败事件，不会覆盖原记录。",
+      "team.roomUpdate": "已把边界结论记入 Team 房间。",
+      "im.userFollowup": "具体哪一步失败了？请给我对应记录。",
+      "im.finalAnswer": "失败发生在检查步骤 2。对应来源：SRC-017。",
+      "source.label": "来源",
+      "sender.label": "发件人",
+      "recipient.label": "收件人",
+      "scene.parallelModeVignette": "独立功能演示 · 同一假告警"
+    },
+    "en": {
+      "film.opening": "It starts with a message",
+      "film.fourTabs": "Four tabs, two project workspaces",
+      "film.sameSession": "Same session · different rendering",
+      "film.tagline": "Every handoff, in view",
+      "im.inbound": "Last night's build check failed after the desktop build. @Zeta, could you take a look?",
+      "im.botAck": "I'll check the failure and keep its source attached.",
+      "speaker.member": "Maya · member",
+      "speaker.bot": "Zeta · bot",
+      "speaker.owner": "You · phone",
+      "zeta.triage": "Build alert received. Keep the source and ask the Standard session to verify the failing step.",
+      "zeta.inspect": "Compare the failed scenario with the last passing record, read-only.",
+      "irc.standardRequest": "Compare the failed scenario with the last passing record. Source: SRC-017",
+      "standard.received": "Internal request from ZETA received. Verify the source and failing step first.",
+      "standard.task": "Check the failing scenario and last passing record separately.",
+      "standard.reportA": "Check complete. Failed records: 1.",
+      "standard.reportB": "Check complete. Last passing record is available for comparison.",
+      "irc.standardReply": "Read both final reports. Found one failed record linked to the last passing run.",
+      "vibe.director": "I'll assign the checks and read each worker's final report.",
+      "vibe.workerA": "Checking the failed scenario",
+      "vibe.workerB": "Preparing comparable records",
+      "vibe.report": "Both checks are complete. The final reports are with the director.",
+      "team.question": "I'm unsure about the edge-case rule. Runner, does a failed retry still count as a failure?",
+      "team.answer": "Yes. A failed retry remains a failure event and does not replace the original record.",
+      "team.roomUpdate": "Edge-case finding added to the Team room.",
+      "im.userFollowup": "Which step failed? Please share the matching record.",
+      "im.finalAnswer": "The failure is at check step 2. Matching source: SRC-017.",
+      "source.label": "Source",
+      "sender.label": "From",
+      "recipient.label": "To",
+      "scene.parallelModeVignette": "Parallel feature demo · same fixture alert"
+    }
+  },
+  "events": [
+    {
+      "sec": 12.2,
+      "id": "MSG-001",
+      "kind": "external-im.inbound",
+      "conversation": "IM-CHAT-03",
+      "sender": "member:Maya",
+      "recipient": "group:IM-CHAT-03",
+      "source": "SRC-017",
+      "copy": "im.inbound"
+    },
+    {
+      "sec": 13.45,
+      "id": "MSG-002",
+      "kind": "external-im.bot-ack",
+      "conversation": "IM-CHAT-03",
+      "sender": "bot:Zeta",
+      "recipient": "group:IM-CHAT-03",
+      "parent": "MSG-001",
+      "source": "SRC-017",
+      "copy": "im.botAck"
+    },
+    {
+      "sec": 20.6,
+      "id": "SRC-017",
+      "kind": "hosted-session.inbound",
+      "conversation": "IM-CHAT-03",
+      "sender": "bot:Zeta",
+      "recipient": "session:ZETA-TAB-1",
+      "ingressOwner": "optional-zetacode-serve",
+      "parent": "MSG-001",
+      "copy": "zeta.triage",
+      "workspaceRef": "project-a",
+      "workspacePath": "/home/zeta/workspaces/project-a"
+    },
+    {
+      "sec": 22.4,
+      "id": "TRIAGE-01",
+      "kind": "tui.stream",
+      "sender": "ZETA-TAB-1",
+      "recipient": "local-turn",
+      "parent": "SRC-017",
+      "copy": "zeta.inspect",
+      "workspaceRef": "project-a",
+      "workspacePath": "/home/zeta/workspaces/project-a"
+    },
+    {
+      "sec": 27.6,
+      "id": "IRC-REQ-017",
+      "kind": "peer-irc.request",
+      "sender": "ZETA-TAB-1.main",
+      "recipient": "STANDARD-TAB-4.main",
+      "parent": "SRC-017",
+      "deliverySec": 34,
+      "copy": "irc.standardRequest",
+      "senderWorkspaceRef": "project-a",
+      "recipientWorkspaceRef": "project-b",
+      "workspacePathRoute": "/home/zeta/workspaces/project-a → /home/zeta/workspaces/project-b"
+    },
+    {
+      "sec": 35.1,
+      "id": "STD-TASK-01",
+      "kind": "standard.task.start",
+      "sender": "STANDARD-TAB-4.main",
+      "recipient": "STANDARD-CHECK-01",
+      "parent": "IRC-REQ-017",
+      "endSec": 39,
+      "workspaceRef": "project-b",
+      "workspacePath": "/home/zeta/workspaces/project-b"
+    },
+    {
+      "sec": 35.25,
+      "id": "STD-TASK-02",
+      "kind": "standard.task.start",
+      "sender": "STANDARD-TAB-4.main",
+      "recipient": "STANDARD-CHECK-02",
+      "parent": "IRC-REQ-017",
+      "endSec": 39.6,
+      "workspaceRef": "project-b",
+      "workspacePath": "/home/zeta/workspaces/project-b"
+    },
+    {
+      "sec": 38.2,
+      "id": "STD-RPT-01",
+      "kind": "standard.final-report",
+      "sender": "STANDARD-CHECK-01",
+      "recipient": "STANDARD-TAB-4.main",
+      "parent": "STD-TASK-01",
+      "secDone": 39,
+      "irc": false,
+      "copy": "standard.reportA",
+      "workspaceRef": "project-b",
+      "workspacePath": "/home/zeta/workspaces/project-b"
+    },
+    {
+      "sec": 39,
+      "id": "STD-RPT-02",
+      "kind": "standard.final-report",
+      "sender": "STANDARD-CHECK-02",
+      "recipient": "STANDARD-TAB-4.main",
+      "parent": "STD-TASK-02",
+      "secDone": 39.6,
+      "irc": false,
+      "copy": "standard.reportB",
+      "workspaceRef": "project-b",
+      "workspacePath": "/home/zeta/workspaces/project-b"
+    },
+    {
+      "sec": 44,
+      "id": "IRC-REPLY-017",
+      "kind": "peer-irc.reply",
+      "sender": "STANDARD-TAB-4.main",
+      "recipient": "ZETA-TAB-1",
+      "parent": "IRC-REQ-017",
+      "copy": "irc.standardReply",
+      "senderWorkspaceRef": "project-b",
+      "recipientWorkspaceRef": "project-a",
+      "workspacePathRoute": "/home/zeta/workspaces/project-b → /home/zeta/workspaces/project-a"
+    },
+    {
+      "sec": 51.2,
+      "id": "VIBE-RUN-02",
+      "kind": "vibe.director.assign",
+      "sender": "VIBE-TAB-2.director",
+      "recipient": "VIBE-WORKER-A",
+      "copy": "vibe.workerA",
+      "source": "SHOWCASE-VIBE-01",
+      "workspaceRef": "project-a",
+      "workspacePath": "/home/zeta/workspaces/project-a"
+    },
+    {
+      "sec": 51.35,
+      "id": "VIBE-RUN-03",
+      "kind": "vibe.director.assign",
+      "sender": "VIBE-TAB-2.director",
+      "recipient": "VIBE-WORKER-B",
+      "copy": "vibe.workerB",
+      "source": "SHOWCASE-VIBE-01",
+      "workspaceRef": "project-a",
+      "workspacePath": "/home/zeta/workspaces/project-a"
+    },
+    {
+      "sec": 54.5,
+      "id": "VIBE-RPT-01",
+      "kind": "vibe.final-report",
+      "sender": "VIBE-WORKER-A",
+      "recipient": "VIBE-TAB-2.director",
+      "parent": "VIBE-RUN-02",
+      "irc": false,
+      "copy": "vibe.report",
+      "workspaceRef": "project-a",
+      "workspacePath": "/home/zeta/workspaces/project-a"
+    },
+    {
+      "sec": 55,
+      "id": "VIBE-RPT-02",
+      "kind": "vibe.final-report",
+      "sender": "VIBE-WORKER-B",
+      "recipient": "VIBE-TAB-2.director",
+      "parent": "VIBE-RUN-03",
+      "irc": false,
+      "copy": "vibe.report",
+      "workspaceRef": "project-a",
+      "workspacePath": "/home/zeta/workspaces/project-a"
+    },
+    {
+      "sec": 59.2,
+      "id": "IRC-TEAM-04",
+      "kind": "team.first-level-peer-question",
+      "room": "TEAM-ROOM-07",
+      "sender": "TEAM-VERIFY",
+      "recipient": "TEAM-RUNNER",
+      "copy": "team.question",
+      "workspaceRef": "project-b",
+      "workspacePath": "/home/zeta/workspaces/project-b"
+    },
+    {
+      "sec": 61.3,
+      "id": "IRC-TEAM-05",
+      "kind": "team.first-level-peer-answer",
+      "room": "TEAM-ROOM-07",
+      "sender": "TEAM-RUNNER",
+      "recipient": "TEAM-VERIFY",
+      "parent": "IRC-TEAM-04",
+      "copy": "team.answer",
+      "workspaceRef": "project-b",
+      "workspacePath": "/home/zeta/workspaces/project-b"
+    },
+    {
+      "sec": 63.1,
+      "id": "TEAM-ROOM-EVT-08",
+      "kind": "team.room-post",
+      "room": "TEAM-ROOM-07",
+      "sender": "TEAM-VERIFY",
+      "recipient": "TEAM-ROOM-07",
+      "parent": "IRC-TEAM-05",
+      "copy": "team.roomUpdate",
+      "workspaceRef": "project-b",
+      "workspacePath": "/home/zeta/workspaces/project-b"
+    },
+    {
+      "sec": 72,
+      "id": "MSG-003",
+      "kind": "external-im.user-followup",
+      "conversation": "IM-CHAT-03",
+      "sender": "member:phone-owner",
+      "recipient": "group:IM-CHAT-03",
+      "parent": "SRC-017",
+      "copy": "im.userFollowup"
+    },
+    {
+      "sec": 73.1,
+      "id": "MSG-004",
+      "kind": "external-im.bot-answer",
+      "conversation": "IM-CHAT-03",
+      "sender": "bot:Zeta",
+      "recipient": "group:IM-CHAT-03",
+      "parent": "MSG-003",
+      "source": "SRC-017",
+      "copy": "im.finalAnswer"
+    }
+  ],
+  "workspaces": {
+    "project-a": {
+      "label": "Project A",
+      "path": "/home/zeta/workspaces/project-a",
+      "fake": true
+    },
+    "project-b": {
+      "label": "Project B",
+      "path": "/home/zeta/workspaces/project-b",
+      "fake": true
+    }
+  },
+  "tabWorkspace": {
+    "1": "project-a",
+    "2": "project-a",
+    "3": "project-b",
+    "4": "project-b"
+  },
+  "heroPilot": {
+    "durationSec": 7,
+    "frameRate": 24,
+    "frameCount": 168,
+    "frameSize": [
+      1920,
+      1080
+    ],
+    "renderEngine": "Blender EEVEE",
+    "locales": [
+      "zh-CN",
+      "en"
+    ],
+    "scope": "first 7-second visual proof, not the full 80-second film",
+    "receiveEventId": "IRC-REQ-017",
+    "pathTransition": {
+      "from": "project-a",
+      "to": "project-b",
+      "display": "bottom status/composer row"
+    }
+  }
+}

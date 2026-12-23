@@ -1,30 +1,10 @@
 ## [Unreleased]
 
+## [1.5.38] - 2026-12-23
+
 ### Fixed
 
 - Repository metadata now names the canonical `Linxira/linxira-zeta` GitHub repository so npm trusted publishing and provenance checks match GitHub Actions.
-
-## [1.5.37] - 2026-12-22
-
-### Added
-
-- Built-in Sculta 3D modeling MCP preset (`mcp.presets.sculta`, default off): opt-in stdio preset for the upstream `sculta-3d@0.4.7` package (`eval`, `inspect`, `tx`, `export`) with user-visible settings/`/mcp preset`/`/extensions` toggles and agent-callable `mcp_manage` install/enable/disable/remove. The preset exposes its four tools directly when enabled so `modeler` workers can use them; Zeta does not vendor or distribute the GPL-3.0-or-later Sculta code (ADR-0189).
-- `archive.replay(id, { since?, until? })` in the Eval archive prelude: read-only dry-run replay across `continuationOf` segments and the active branch; reconstructs files from `write`/`edit` records, marks unknown/pruned mutations partial, lists `bash`/`ssh_exec`/`eval` only as dry-run commands, and omits thinking/reply text.
-- Claude Opus 5.6 and Claude Sonnet 5.6 catalog rows/rules, plus the Sarvam Token Factory (`sarvam`) and Neuralwatt (`neuralwatt`) providers.
-
-### Changed
-
-- Removed per-request usage rows and read-group usage lines from the transcript; each turn now shows one footer with requests/steps gated by `display.showTokenUsage` and `display.showTurnTime`, in both terminal and TSP.
-- Removed legacy `display.hideToolActivity`; `display.toolActivity` is the single startup/live source with config migration.
-
-### Fixed
-
-- Cross-instance `agent://` peers now advertise every live serve-hosted root and standalone session independently, never attached display replicas; `agent://<pid>/<root>` targeting, non-primary reply routing, metadata refresh, and disconnect cleanup keep `agent://peers` live and addressable (ADR-0191).
-- MCP Unicode schema regex compilation, `mcp__` host-tool reservation, OAuth endpoint scheme validation, and project MCP/Exa opt-out isolation.
-- MCP optional empty string arguments are preserved when the server schema accepts them and omitted only when the schema rejects the empty value, identically on direct and Task-proxy paths.
-- Resume now runs unanswered tool calls after display-only messages; idle cache warming stops after a failed main stream; evicted eval `agent()` handles remain usable.
-- Decoded-audio budget clamping/source notes and destination-model media limits for compaction and side requests.
-- SQLite `+` selector parsing, write format-drift reporting, LSP code-action line filtering, project-local `tsc` resolution, auth-broker token race, todo JSON `op`, `provider/*` slash matching, discovery proxy support, MCP optional empty strings, symlink cwd equality, and `tab.observe` deadline/cancel propagation.
 
 ## [19.3.0] - 2026-11-28
 
@@ -184,6 +164,28 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.37] - 2026-12-22
+
+### Added
+
+- Built-in Sculta 3D modeling MCP preset (`mcp.presets.sculta`, default off): opt-in stdio preset for the upstream `sculta-3d@0.4.7` package (`eval`, `inspect`, `tx`, `export`) with user-visible settings/`/mcp preset`/`/extensions` toggles and agent-callable `mcp_manage` install/enable/disable/remove. The preset exposes its four tools directly when enabled so `modeler` workers can use them; Zeta does not vendor or distribute the GPL-3.0-or-later Sculta code (ADR-0189).
+- `archive.replay(id, { since?, until? })` in the Eval archive prelude: read-only dry-run replay across `continuationOf` segments and the active branch; reconstructs files from `write`/`edit` records, marks unknown/pruned mutations partial, lists `bash`/`ssh_exec`/`eval` only as dry-run commands, and omits thinking/reply text.
+- Claude Opus 5.6 and Claude Sonnet 5.6 catalog rows/rules, plus the Sarvam Token Factory (`sarvam`) and Neuralwatt (`neuralwatt`) providers.
+
+### Changed
+
+- Removed per-request usage rows and read-group usage lines from the transcript; each turn now shows one footer with requests/steps gated by `display.showTokenUsage` and `display.showTurnTime`, in both terminal and TSP.
+- Removed legacy `display.hideToolActivity`; `display.toolActivity` is the single startup/live source with config migration.
+
+### Fixed
+
+- Cross-instance `agent://` peers now advertise every live serve-hosted root and standalone session independently, never attached display replicas; `agent://<pid>/<root>` targeting, non-primary reply routing, metadata refresh, and disconnect cleanup keep `agent://peers` live and addressable (ADR-0191).
+- MCP Unicode schema regex compilation, `mcp__` host-tool reservation, OAuth endpoint scheme validation, and project MCP/Exa opt-out isolation.
+- MCP optional empty string arguments are preserved when the server schema accepts them and omitted only when the schema rejects the empty value, identically on direct and Task-proxy paths.
+- Resume now runs unanswered tool calls after display-only messages; idle cache warming stops after a failed main stream; evicted eval `agent()` handles remain usable.
+- Decoded-audio budget clamping/source notes and destination-model media limits for compaction and side requests.
+- SQLite `+` selector parsing, write format-drift reporting, LSP code-action line filtering, project-local `tsc` resolution, auth-broker token race, todo JSON `op`, `provider/*` slash matching, discovery proxy support, MCP optional empty strings, symlink cwd equality, and `tab.observe` deadline/cancel propagation.
 
 ## [1.5.36] - 2026-12-22
 

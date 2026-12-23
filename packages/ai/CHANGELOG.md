@@ -1,18 +1,10 @@
 ## [Unreleased]
 
+## [1.5.38] - 2026-12-23
+
 ### Fixed
 
 - Repository metadata now names the canonical `Linxira/linxira-zeta` GitHub repository so npm trusted publishing and provenance checks match GitHub Actions.
-
-## [1.5.37] - 2026-12-22
-
-### Added
-
-- Audio input content accepts declared format/sample rate, known duration, and local source path so providers can enforce request-duration budgets and keep omitted recordings re-readable.
-
-### Fixed
-
-- JSON Schema `pattern` and `patternProperties` compile in Unicode mode (supporting `\p{...}`) with legacy fallback and diagnostics for invalid expressions.
 
 ## [19.3.0] - 2026-11-28
 
@@ -115,6 +107,16 @@
 - Classified zero-output Devin `invalid_argument` trailers as context overflow when the serialized message history is already large, routing cumulative tool-output payload failures through context maintenance—including artifact-backed shake rescue—instead of retrying the same rejected history.
 
 Older entries are archived in [packages/ai/CHANGELOG.md@de21c0ac454b](https://github.com/Linxira-OS/linxira-zeta/blob/de21c0ac454b1a66d8dfff32b0ed4751a08f809b/packages/ai/CHANGELOG.md).
+
+## [1.5.37] - 2026-12-22
+
+### Added
+
+- Audio input content accepts declared format/sample rate, known duration, and local source path so providers can enforce request-duration budgets and keep omitted recordings re-readable.
+
+### Fixed
+
+- JSON Schema `pattern` and `patternProperties` compile in Unicode mode (supporting `\p{...}`) with legacy fallback and diagnostics for invalid expressions.
 
 ## [1.5.36] - 2026-12-22
 
