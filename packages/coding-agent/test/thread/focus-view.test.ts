@@ -149,6 +149,7 @@ function focusHarness(): FocusHarness {
 	const focus: { controller?: SessionFocusController } = {};
 	const ctx = {
 		session: main,
+		composer: new Composer(),
 		get viewSession() {
 			return focus.controller?.target ?? main;
 		},

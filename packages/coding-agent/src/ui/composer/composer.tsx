@@ -352,6 +352,24 @@ interface DraftState {
 	readonly links: readonly (string | undefined)[];
 }
 
+/**
+ * A whole draft, detached from the composer: the value {@link Composer.draftSnapshot} returns and
+ * {@link Composer.restoreDraft} puts back. One app holds one per view it shows (the composer's
+ * draft already names its chips in its text, so the two round-trip unchanged).
+ */
+export interface ComposerDraft {
+	/** The draft text, chip labels included. */
+	readonly text: string;
+	/** The caret's UTF-16 offset in {@link text}. */
+	readonly cursor: number;
+	/** The chips the text names (attachment chips and token chips). */
+	readonly atoms: readonly Atom[];
+	/** The attached images (the pictures the chips stand for). */
+	readonly images: readonly DraftImage[];
+	/** Each image's source link, parallel to {@link images}. */
+	readonly links: readonly (string | undefined)[];
+}
+
 /** A recallable prompt: its text and, for a draft or a submission made here, what its chips stood for. */
 interface HistoryEntry {
 	readonly text: string;
@@ -835,6 +853,36 @@ export class Composer {
 		this.pendingImages.push(...images);
 		this.pendingImageLinks.push(...images.map(() => undefined));
 		this.setCollapsedText(text);
+	}
+
+	/**
+	 * The whole draft as a value: text, caret, chips and attached images with their links. What a
+	 * view holds while another one is shown; put back unchanged, it round-trips.
+	 */
+	draftSnapshot(): ComposerDraft {
+		const text = this.#text();
+		return {
+			text,
+			cursor: this.#cursor(),
+			atoms: this.#atoms.peek().filter(atom => text.includes(atom.label)),
+			images: [...this.pendingImages],
+			links: [...this.pendingImageLinks],
+		};
+	}
+
+	/**
+	 * Replace the whole draft with `draft` ({@link draftSnapshot}): the view it belongs to is shown
+	 * again, so nothing goes to recall history. Chips its text no longer names are dropped.
+	 */
+	restoreDraft(draft: ComposerDraft): void {
+		this.#resetDraft();
+		const text = draft.text;
+		this.#restoreState({
+			atoms: draft.atoms.filter(atom => text.includes(atom.label)),
+			images: draft.images,
+			links: draft.links,
+		});
+		this.#change(0, 0, text, draft.cursor, "history");
 	}
 
 	/** `[Image #N…]`/`[Video #N…]` markers of pending images back into chips, then the app's collapser. */

@@ -828,6 +828,51 @@ describe("InputController escape behavior", () => {
 		expect(spies.abort).not.toHaveBeenCalled();
 	});
 
+	it("keeps a focused view's draft on Esc instead of destroying it", () => {
+		const { ctx, editor } = createContext();
+		Object.defineProperty(ctx, "focusedAgentId", { value: "Worker", configurable: true });
+		editor.setText("steer the worker");
+		const controller = new InputController(ctx);
+
+		controller.setupKeyHandlers();
+		controller.handleInterrupt();
+
+		expect(editor.expandedText()).toBe("steer the worker");
+		expect(ctx.unfocusSession).not.toHaveBeenCalled();
+	});
+
+	it("keeps a focused view's pending attachments on Esc with an empty text draft", () => {
+		const { ctx, editor } = createContext();
+		Object.defineProperty(ctx, "focusedAgentId", { value: "Worker", configurable: true });
+		editor.insertAtom(editor.chipLabel("image", 1), "[Image #1]", {
+			kind: "image",
+			image: { type: "image", data: "aGk=", mimeType: "image/png" },
+		});
+		const controller = new InputController(ctx);
+
+		controller.setupKeyHandlers();
+		controller.handleInterrupt();
+
+		expect(editor.pendingImages).toHaveLength(1);
+		expect(ctx.unfocusSession).not.toHaveBeenCalled();
+	});
+
+	it("returns to main on a second focused Esc once the draft is empty", () => {
+		const { ctx, editor } = createContext();
+		Object.defineProperty(ctx, "focusedAgentId", { value: "Worker", configurable: true });
+		editor.setText("steer the worker");
+		const controller = new InputController(ctx);
+
+		controller.setupKeyHandlers();
+		controller.handleInterrupt();
+		expect(ctx.unfocusSession).not.toHaveBeenCalled();
+
+		// Ctrl+C is what clears a draft (into recall history); an empty composer then leaves.
+		editor.clearDraft();
+		controller.handleInterrupt();
+		expect(ctx.unfocusSession).toHaveBeenCalledTimes(1);
+	});
+
 	it("returns focused subagent view to main on Esc without aborting its active maintenance (#2819)", () => {
 		const { ctx } = createContext();
 		Object.defineProperty(ctx, "focusedAgentId", { value: "Worker", configurable: true });

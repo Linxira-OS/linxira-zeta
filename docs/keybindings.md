@@ -209,7 +209,7 @@ A selection that would cut through an attachment chip such as `📷 #1` or `📄
 - **Insert mode** → switch to Normal mode (an open autocomplete popup gets the first Escape to dismiss it).
 - **Visual mode**, or a half-typed count or operator → cancel back to a quiet Normal mode.
 - **Replace mode** (`R`) → switch to Normal mode, stepping back onto the last overwritten character.
-- **Normal mode with nothing pending** → falls through to app behavior: dismiss autocomplete, abort active work, or run the configured double-Escape action with an empty editor. An idle main-session draft is preserved; bash/python and focused-agent views have their own Escape behavior.
+- **Normal mode with nothing pending** → falls through to app behavior: dismiss autocomplete, abort active work, or run the configured double-Escape action with an empty editor. A non-empty draft is preserved in every view — main session, bash/python and a focused subagent alike; an empty composer in a focused-agent view returns to the main session.
 
 Vim keys never shadow app chords: `Ctrl`-combinations, `Enter`, and `Tab` keep their normal behavior in every mode, so `Enter` still submits from Normal mode. There are two exceptions: `Ctrl+R` is Vim's redo in Normal mode (history search stays on it in Insert mode), and `Ctrl+[` does what `Escape` does inside the Vim modes, whichever keyboard protocol the terminal uses. Such a key also cancels a half-typed command (`d`, `r`, `f`) first, so the command never carries over into the next prompt. In Normal mode `Up`/`Down` are `k`/`j`, history steps included; in Insert mode they browse history as without Vim mode.
 
