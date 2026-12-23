@@ -8,95 +8,88 @@
  * mise), while the launch shows the progress after the welcome banner's version
  * label. The worker outlives the session, so quitting mid-download never
  * strands a half-run package manager; the next launch simply starts the new
- * build.
+ * build. The same worker restores a kept previous install when it is spawned
+ * with `ZETA_UPDATE_JOB=restore` ({@link runAutoUpdateRestore}).
  *
- * One status file (`~/.zeta/update/auto-update.json`) connects them. Only the
- * worker holding its lock writes it, and the OS drops that lock when the worker
- * exits, so "lock held" is how any launch knows a worker is running: it follows
- * that worker instead of starting another, and reads the outcome once the lock
- * is free. A finished attempt at a version holds off the next attempt at it for
- * {@link RETRY_AFTER_MS}; meanwhile a failed one falls back to the startup
- * notice.
+ * One status file (`~/.zeta/update/auto-update.json`) connects them; its
+ * versioned model lives in `update-status.ts`. Only the worker holding its lock
+ * writes it, and the OS drops that lock when the worker exits, so "lock held"
+ * is how any launch knows a worker is running: it follows that worker instead
+ * of starting another, and reads the outcome once the lock is free. The worker
+ * also takes the install lock before it writes a running status, so a CLI
+ * update in another terminal is never raced, and a busy lock never clobbers
+ * the previous status. A finished attempt at a version holds off the next
+ * attempt at it for {@link RETRY_AFTER_MS}; meanwhile a failed one falls back
+ * to the startup notice.
  *
  * Running sessions keep their files: a binary install renames the running
  * `zeta.exe` aside (Windows permits that for a mapped image, not an overwrite)
- * and leaves the backup to a later sweep, and the natives loader runs each
- * release's `.node` from a per-version copy under `~/.zeta/natives/`, so bun and
- * npm can replace the `node_modules` copy an old session would otherwise lock.
+ * and keeps a verified copy as the restore point, and the natives loader runs
+ * each release's `.node` from a per-version copy under `~/.zeta/natives/`, so
+ * bun and npm can replace the `node_modules` copy an old session would
+ * otherwise lock.
  */
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import type { VersionUpdate } from "../modes/view-model/prompt/welcome";
-import {
-	APP_NAME,
-	compareVersions,
-	getUpdateStateDir,
-	isEnoent,
-	isFileLockHeld,
-	isRecord,
-	logger,
-	tryAcquireFileLock,
-	VERSION,
-} from "@linxiraos/pi-utils";
+import { APP_NAME, compareVersions, isFileLockHeld, logger, tryAcquireFileLock, VERSION } from "@linxiraos/pi-utils";
+import type { FileLockHandle } from "@linxiraos/pi-utils/file-lock";
 import type { Subprocess } from "bun";
+import type { VersionUpdate } from "../modes/view-model/prompt/welcome";
 import { spawnDetached } from "../subprocess/detached";
 import { resolveWorkerSpawnCmd, workerEnvFromParent } from "../subprocess/worker-client";
+import { readRestorePoint, readRestorePointSummary } from "./update-restore-state";
+import { runRestoreCommand } from "./update-restore";
+import {
+	describeAutoUpdate,
+	isFinalUpdatePhase,
+	readUpdateStatus,
+	updateLogPath,
+	updateStatusPath,
+	UpdateStatusWriter,
+	type UpdateJob,
+	type UpdateRestoreSummary,
+	type UpdateStatusWrite,
+} from "./update-status";
 import {
 	canSelfUpdate,
+	isInstallLockHeld,
 	runUpdateCommand,
 	syncRelayAfterVerifiedUpdate,
+	tryAcquireInstallLock,
 	type UpdateOutcome,
-	type UpdateProgress,
+	type UpdateProgressListener,
 	verifyInstalledVersion,
 } from "./update-cli";
 import { AUTO_UPDATE_WORKER_ARG } from "./worker-selectors";
 
+export {
+	describeAutoUpdate,
+	estimateTransfer,
+	parseUpdateStatus,
+	readUpdateStatus,
+	UPDATE_STATUS_SCHEMA,
+	updateLogPath,
+	updateStatusPath,
+	type UpdateMethod,
+	type UpdatePhase,
+	type UpdateRestoreSummary,
+	type UpdateStatus,
+} from "./update-status";
+
 /** Env var carrying the version the spawning launch's check offered. */
 const TARGET_ENV = "ZETA_AUTO_UPDATE_TARGET";
 
+/** Env var (value `restore`) selecting the worker's restore mode. */
+export const UPDATE_JOB_ENV = "ZETA_UPDATE_JOB";
+
 /** How often a launch re-reads the status file while a worker runs. */
 const POLL_MS = 250;
-
-/** Least time between two progress writes in the same phase. */
-const PROGRESS_WRITE_MS = 200;
 
 /** A finished attempt at a version holds off the next attempt at that version this long. */
 export const RETRY_AFTER_MS = 6 * 60 * 60_000;
 
 /** Hard stop for a worker; a binary download alone gives up after 15 minutes. */
 const WORKER_DEADLINE_MS = 30 * 60_000;
-
-/** Worker phases; `done`, `current`, and `failed` end a run. */
-export type AutoUpdatePhase = "checking" | "downloading" | "installing" | "done" | "current" | "failed";
-
-/** Every worker phase, mapped to whether it ends a run. */
-const PHASE_IS_FINAL: Record<AutoUpdatePhase, boolean> = {
-	checking: false,
-	downloading: false,
-	installing: false,
-	done: true,
-	current: true,
-	failed: true,
-};
-
-/** The worker's status file. */
-export interface AutoUpdateState {
-	phase: AutoUpdatePhase;
-	/** Version the spawning launch's check offered; keys the retry hold-off. */
-	target?: string;
-	/** Version being installed, or (`done`) the version the PATH launcher now reports. */
-	version?: string;
-	/** Bytes downloaded so far of `total` (`downloading`). */
-	received?: number;
-	total?: number;
-	/** Why the run failed. */
-	error?: string;
-	/** `Date.now()` at the write. */
-	at: number;
-}
-
-/** A status write: everything but the stamp and the target, which the writer adds. */
-type StateUpdate = Omit<AutoUpdateState, "at" | "target">;
 
 /** Where {@link runAutoUpdate} reports. */
 export interface AutoUpdateSinks {
@@ -106,82 +99,16 @@ export interface AutoUpdateSinks {
 	notify(version: string): void;
 }
 
-function statePath(): string {
-	return path.join(getUpdateStateDir(), "auto-update.json");
-}
-
-function logPath(): string {
-	return path.join(getUpdateStateDir(), "auto-update.log");
-}
-
-function isPhase(value: unknown): value is AutoUpdatePhase {
-	return typeof value === "string" && Object.hasOwn(PHASE_IS_FINAL, value);
-}
-
-function optionalString(value: unknown): string | undefined {
-	return typeof value === "string" ? value : undefined;
-}
-
-/** Parse a status file; undefined when malformed (e.g. read mid-write). */
-function parseState(text: string): AutoUpdateState | undefined {
-	let value: unknown;
-	try {
-		value = JSON.parse(text);
-	} catch {
-		return undefined;
-	}
-	if (!isRecord(value) || !isPhase(value.phase) || typeof value.at !== "number") return undefined;
-	return {
-		phase: value.phase,
-		target: optionalString(value.target),
-		version: optionalString(value.version),
-		received: typeof value.received === "number" ? value.received : undefined,
-		total: typeof value.total === "number" ? value.total : undefined,
-		error: optionalString(value.error),
-		at: value.at,
-	};
-}
-
-/** The status file; undefined when absent, or unreadable while the worker rewrites it. */
-async function readState(file: string): Promise<AutoUpdateState | undefined> {
-	try {
-		// node:fs rather than Bun.file: on Windows a rejected Bun.file read holds no loop handle (#13470).
-		return parseState(await fs.readFile(file, "utf8"));
-	} catch (err) {
-		if (!isEnoent(err)) logger.debug("auto-update: status file unreadable", { file, error: String(err) });
-		return undefined;
-	}
-}
-
-/** What the welcome banner shows for a worker's `state`; null when nothing (no update, or no version to name). */
-export function describeAutoUpdate(state: AutoUpdateState): VersionUpdate | null {
-	const version = state.version ?? state.target;
-	if (version === undefined) return null;
-	switch (state.phase) {
-		case "checking":
-		case "installing":
-			return { phase: "updating", version };
-		case "downloading":
-			return {
-				phase: "updating",
-				version,
-				fraction: state.total ? (state.received ?? 0) / state.total : undefined,
-			};
-		case "done":
-			return compareVersions(version, VERSION) > 0 ? { phase: "ready", version } : null;
-		case "failed":
-			return { phase: "failed", version };
-		case "current":
-			return null;
-	}
-}
-
 /**
  * Whether a launch whose check offered `target` starts a worker, given the
  * status `last` left by the previous run: always for a new version, else once
  * that run is {@link RETRY_AFTER_MS} old, however it ended.
  */
-export function shouldStartWorker(last: AutoUpdateState | undefined, target: string, now = Date.now()): boolean {
+export function shouldStartWorker(
+	last: { target?: string; at: number } | undefined,
+	target: string,
+	now = Date.now(),
+): boolean {
 	if (last?.target !== target) return true;
 	return now - last.at >= RETRY_AFTER_MS;
 }
@@ -211,23 +138,29 @@ export async function runAutoUpdate(
 			if (version) sinks.notify(version);
 			return;
 		}
-		const file = statePath();
+		const file = updateStatusPath();
 		if (isFileLockHeld(file)) return await follow(file, sinks);
 		const target = await check;
 		// Another launch may have started a worker while this one was checking.
 		if (isFileLockHeld(file)) return await follow(file, sinks);
 		if (!target) return;
-		const last = await readState(file);
+		const last = await readUpdateStatus(file);
 		if (last && !options?.retry && !shouldStartWorker(last, target)) {
 			const shown = describeAutoUpdate(last);
 			if (shown?.phase === "ready") sinks.show(shown);
 			else if (last.phase !== "current") sinks.notify(target);
 			return;
 		}
+		// A CLI update in another terminal holds only the install lock, not the
+		// worker's status lock: never start a second installer beside it.
+		if (isInstallLockHeld()) {
+			logger.debug("auto-update: another update holds the install lock; not starting a worker");
+			return;
+		}
 		await fs.mkdir(path.dirname(file), { recursive: true });
 		const { cmd, cwd } = resolveWorkerSpawnCmd(AUTO_UPDATE_WORKER_ARG);
 		// Appending: a worker that loses the start race to a live one must not clobber its log.
-		const { proc } = spawnDetached(cmd, cwd, workerEnvFromParent({ [TARGET_ENV]: target }), logPath(), {
+		const { proc } = spawnDetached(cmd, cwd, workerEnvFromParent({ [TARGET_ENV]: target }), updateLogPath(), {
 			append: true,
 		});
 		await follow(file, sinks, { target, worker: proc });
@@ -236,7 +169,36 @@ export async function runAutoUpdate(
 	}
 }
 
-/** A worker this launch spawned, with the version its check offered. */
+/**
+ * Restore the kept previous install through the same detached worker and
+ * status file, in restore mode. The version comes from the trusted restore
+ * manifest only; no caller-supplied version or URL is accepted.
+ */
+export async function runAutoUpdateRestore(sinks: AutoUpdateSinks): Promise<void> {
+	try {
+		if (!(await canSelfUpdate())) return;
+		const file = updateStatusPath();
+		if (isFileLockHeld(file)) return await follow(file, sinks);
+		if (isInstallLockHeld()) {
+			logger.debug("auto-update: another update holds the install lock; not starting a restore worker");
+			return;
+		}
+		const point = await readRestorePoint();
+		// A command/unsupported point has no version Zeta may install on its own;
+		// the page shows its exact command instead.
+		if (!point || (point.kind !== "binary" && point.kind !== "package")) return;
+		await fs.mkdir(path.dirname(file), { recursive: true });
+		const { cmd, cwd } = resolveWorkerSpawnCmd(AUTO_UPDATE_WORKER_ARG);
+		const { proc } = spawnDetached(cmd, cwd, workerEnvFromParent({ [UPDATE_JOB_ENV]: "restore" }), updateLogPath(), {
+			append: true,
+		});
+		await follow(file, sinks, { target: point.version, worker: proc });
+	} catch (err) {
+		logger.warn("auto-update: restore stopped", { error: err instanceof Error ? err.message : String(err) });
+	}
+}
+
+/** A worker this launch spawned, with the version its request named. */
 interface SpawnedWorker {
 	target: string;
 	worker: Subprocess;
@@ -269,18 +231,18 @@ async function follow(file: string, sinks: AutoUpdateSinks, spawned?: SpawnedWor
 		const held = isFileLockHeld(file);
 		// Free lock and no spawned worker still starting up: the run is over.
 		if (!held && exited) break;
-		const state = held ? await readState(file) : undefined;
+		const state = held ? await readUpdateStatus(file) : undefined;
 		// Under a held lock a final status is either the previous run's (the
 		// worker has not written yet) or this run's just before release.
-		if (state && !PHASE_IS_FINAL[state.phase]) {
+		if (state && !isFinalUpdatePhase(state.phase)) {
 			live = true;
 			show(describeAutoUpdate(state));
 		}
 		await Bun.sleep(POLL_MS);
 	}
-	const final = await readState(file);
+	const final = await readUpdateStatus(file);
 	let outcome: VersionUpdate | null;
-	if (final && PHASE_IS_FINAL[final.phase] && (live || final.at >= since)) {
+	if (final && isFinalUpdatePhase(final.phase) && (live || final.at >= since)) {
 		outcome = describeAutoUpdate(final);
 	} else if (live || spawned) {
 		const version = final?.version ?? final?.target ?? spawned?.target;
@@ -292,99 +254,257 @@ async function follow(file: string, sinks: AutoUpdateSinks, spawned?: SpawnedWor
 	if (outcome?.phase === "failed") sinks.notify(outcome.version);
 }
 
-/** Serialized status writes with download progress throttled; only the lock holder makes them. */
-class StatusWriter {
-	#queue: Promise<void> = Promise.resolve();
-	#phase: AutoUpdatePhase | undefined;
-	#writtenAt = 0;
-	/** Version the install reported last, kept for a failure that names none. */
-	version: string | undefined;
+/** Why a worker could not start, or the locks it holds. */
+export type WorkerLockResult =
+	| { kind: "acquired"; status: FileLockHandle; install: FileLockHandle }
+	| { kind: "status-busy" }
+	| { kind: "install-busy" };
 
-	constructor(
-		private readonly file: string,
-		private readonly target: string | undefined,
-	) {}
-
-	put(update: StateUpdate): Promise<void> {
-		const state: AutoUpdateState = { ...update, target: this.target, at: Date.now() };
-		this.#phase = state.phase;
-		this.#writtenAt = state.at;
-		const text = JSON.stringify(state);
-		this.#queue = this.#queue
-			.then(() => Bun.write(this.file, text))
-			.then(
-				() => {},
-				err => logger.warn("auto-update: status write failed", { error: String(err) }),
-			);
-		return this.#queue;
+/**
+ * Take the status lock and then the install lock before a worker writes any
+ * running status. Another worker (status lock) or a CLI update in another
+ * terminal (install lock) makes this return "busy" without touching the status
+ * file or spawning an installer.
+ */
+export function acquireAutoUpdateWorkerLocks(
+	options: { statusFile?: string; installStateDir?: string } = {},
+): WorkerLockResult {
+	const status = tryAcquireFileLock(options.statusFile ?? updateStatusPath());
+	if (!status) return { kind: "status-busy" };
+	const install = tryAcquireInstallLock(options.installStateDir);
+	if (!install) {
+		status.release();
+		return { kind: "install-busy" };
 	}
-
-	progress(progress: UpdateProgress): void {
-		this.version = progress.version;
-		const complete = progress.phase === "downloading" && progress.received >= progress.total;
-		if (progress.phase === this.#phase && !complete && Date.now() - this.#writtenAt < PROGRESS_WRITE_MS) return;
-		void this.put(progress);
-	}
+	return { kind: "acquired", status, install };
 }
 
-/** The final status for `outcome`; an install counts once the PATH launcher reports a version newer than this build. */
-async function settle(outcome: UpdateOutcome): Promise<StateUpdate> {
+/** Settling seams so the worker's final status is testable without PATH or a manifest. */
+interface SettleOptions {
+	verify: typeof verifyInstalledVersion;
+	readRestoreSummary: () => Promise<UpdateRestoreSummary | undefined>;
+}
+
+/** The final status for an install `outcome`; an install counts once the PATH launcher reports a newer version. */
+async function settleInstall(
+	outcome: UpdateOutcome,
+	writer: UpdateStatusWriter,
+	options: SettleOptions,
+): Promise<UpdateStatusWrite> {
+	const restore = await options.readRestoreSummary();
 	switch (outcome.kind) {
 		case "current":
 		case "available":
-			return { phase: "current" };
+			return {
+				phase: "current",
+				previousVersion: VERSION,
+				detail: `${APP_NAME} is up to date.`,
+				restore,
+			};
 		case "unsupported":
-			return { phase: "failed", error: outcome.reason };
+			return { phase: "failed", error: outcome.reason, restore };
 		case "installed": {
-			const { actual, path: launcher } = await verifyInstalledVersion(outcome.version);
+			await writer.progress({
+				phase: "verifying",
+				version: outcome.version,
+				method: writer.method,
+				detail: `Checking the installed ${APP_NAME} launcher…`,
+			});
+			const { actual, path: launcher } = await options.verify(outcome.version);
 			if (actual !== undefined && compareVersions(actual, VERSION) > 0) {
 				// The installer already synced an exact verification. The worker also
 				// accepts a different newer version (e.g. a concurrent package update).
 				if (actual !== outcome.version) await syncRelayAfterVerifiedUpdate(launcher);
-				return { phase: "done", version: actual };
+				return {
+					phase: "ready",
+					version: actual,
+					previousVersion: VERSION,
+					method: writer.method,
+					detail: `${APP_NAME} ${actual} is installed; restart to apply it.`,
+					restore,
+				};
 			}
 			return {
 				phase: "failed",
 				version: outcome.version,
+				previousVersion: VERSION,
+				restore,
 				error: `${launcher ?? APP_NAME} still reports ${actual ?? "no version"}`,
 			};
 		}
 	}
 }
 
+/** Injectable seams for {@link executeAutoUpdateJob}; production uses the real worker stack. */
+export interface AutoUpdateJobOptions {
+	job: UpdateJob;
+	statusFile: string;
+	target?: string;
+	/** Install lease the worker already holds. */
+	installLock?: FileLockHandle;
+	/** Manifest directory override for tests. */
+	restoreDir?: string;
+	/** Restore execution seam; production runs {@link runRestoreCommand}. */
+	runRestore?: typeof runRestoreCommand;
+	/** Install execution seam; production runs the update command under the held lock. */
+	runInstall?: (onProgress: UpdateProgressListener) => Promise<UpdateOutcome>;
+	/** Installed-version seam used to settle a run. */
+	verify?: typeof verifyInstalledVersion;
+	/** Restore-summary seam; production reads the on-disk manifest. */
+	readRestoreSummary?: () => Promise<UpdateRestoreSummary | undefined>;
+}
+
+/**
+ * Run one worker job against `statusFile`, writing every status transition and
+ * returning the final one. Never exits, so the worker entry and tests share one
+ * implementation. A restore takes its version from the trusted manifest only.
+ */
+export async function executeAutoUpdateJob(options: AutoUpdateJobOptions): Promise<UpdateStatusWrite> {
+	const { job, statusFile } = options;
+	const writer = new UpdateStatusWriter(statusFile, options.target, job);
+	const readRestoreSummary = options.readRestoreSummary ?? (() => readRestorePointSummary(options.restoreDir));
+	const verify = options.verify ?? verifyInstalledVersion;
+	// Writes are serialized inside the writer; awaiting here only orders the
+	// queue, so a status read right after a stage always sees that stage.
+	const onProgress: UpdateProgressListener = progress => {
+		void writer.progress(progress);
+	};
+
+	// The final status is written here, not by the caller, so the file always
+	// ends with the outcome (and a runner that never returns leaves the last
+	// phase visible until the worker's deadline).
+	const final = await (async (): Promise<UpdateStatusWrite> => {
+		if (job === "restore") {
+			const point = await readRestorePoint(options.restoreDir);
+			if (!point) return { phase: "failed", error: "No restore point is kept." };
+			await writer.put({
+				phase: "restoring",
+				version: point.version,
+				restore: await readRestoreSummary(),
+				detail: `Restoring ${APP_NAME} ${point.version}…`,
+			});
+			let outcome: Awaited<ReturnType<typeof runRestoreCommand>>;
+			try {
+				outcome = await (options.runRestore ?? runRestoreCommand)({
+					onProgress,
+					...(options.restoreDir !== undefined ? { restoreDir: options.restoreDir } : {}),
+				});
+			} catch (err) {
+				return {
+					phase: "failed",
+					version: point.version,
+					error: err instanceof Error ? err.message : String(err),
+					restore: await readRestoreSummary(),
+				};
+			}
+			if (outcome.kind === "unsupported") {
+				return { phase: "failed", error: outcome.reason, restore: await readRestoreSummary() };
+			}
+			await writer.progress({
+				phase: "verifying",
+				version: outcome.version,
+				detail: `Checking the restored ${APP_NAME} launcher…`,
+			});
+			const verification = await verify(outcome.version);
+			if (verification.actual !== outcome.version) {
+				return {
+					phase: "failed",
+					version: outcome.version,
+					error: `${verification.path ?? APP_NAME} still reports ${verification.actual ?? "no version"}`,
+					restore: await readRestoreSummary(),
+				};
+			}
+			return {
+				phase: "ready",
+				version: outcome.version,
+				...(outcome.previousVersion !== undefined ? { previousVersion: outcome.previousVersion } : {}),
+				method: point.method,
+				detail: `Restored ${APP_NAME} ${outcome.version}; restart to apply it.`,
+				restore: await readRestoreSummary(),
+			};
+		}
+
+		await writer.put({
+			phase: "checking",
+			previousVersion: VERSION,
+			detail: "Checking for updates…",
+		});
+		const runInstall =
+			options.runInstall ??
+			(() =>
+				runUpdateCommand({
+					force: false,
+					check: false,
+					...(options.installLock !== undefined ? { installLock: options.installLock } : {}),
+					onProgress,
+				}));
+		let outcome: UpdateOutcome;
+		try {
+			outcome = await runInstall(onProgress);
+		} catch (err) {
+			return {
+				phase: "failed",
+				version: writer.version,
+				previousVersion: VERSION,
+				error: err instanceof Error ? err.message : String(err),
+				restore: await readRestoreSummary(),
+			};
+		}
+		return await settleInstall(outcome, writer, { verify, readRestoreSummary });
+	})();
+	await writer.put(final);
+	return final;
+}
+
 /**
  * Worker entry (`__zeta_worker_auto_update`): install the newest release the
- * way `zetacode update` would, mirroring progress into the status file, and record
- * the outcome. Exits at once when another worker holds the status lock.
+ * way `zetacode update` would, or restore the kept previous install when
+ * `ZETA_UPDATE_JOB=restore`, mirroring progress into the status file and
+ * recording the outcome. Exits at once, without writing a status, when another
+ * worker holds the status lock or any update holds the install lock.
  */
 export async function runAutoUpdateWorker(): Promise<never> {
-	const file = statePath();
+	const job: UpdateJob = process.env[UPDATE_JOB_ENV] === "restore" ? "restore" : "install";
+	const file = updateStatusPath();
 	await fs.mkdir(path.dirname(file), { recursive: true });
-	const lock = tryAcquireFileLock(file);
-	if (!lock) process.exit(0);
+	const locks = acquireAutoUpdateWorkerLocks({ statusFile: file });
+	if (locks.kind !== "acquired") {
+		// A busy install lock must not overwrite the status the other update owns.
+		console.log(`auto-update: worker not started (${locks.kind})`);
+		process.exit(0);
+	}
 	// Launches open the log for appending; the run that owns the lock starts it afresh.
-	await fs.truncate(logPath(), 0).catch(() => {});
-	const writer = new StatusWriter(file, process.env[TARGET_ENV] || undefined);
-	const finish = async (update: StateUpdate): Promise<never> => {
+	await fs.truncate(updateLogPath(), 0).catch(() => {});
+	const writer = new UpdateStatusWriter(file, process.env[TARGET_ENV] || undefined, job);
+	let finished = false;
+	const finish = async (update: UpdateStatusWrite): Promise<never> => {
+		finished = true;
+		// `executeAutoUpdateJob` already wrote this outcome; writing it again here
+		// keeps the deadline path and an unexpected throw covered too.
 		await writer.put(update);
 		// stdout is the worker log (`auto-update.log`), after `zetacode update`'s own output.
-		console.log(["auto-update:", update.phase, update.version, update.error].filter(Boolean).join(" "));
-		lock.release();
+		console.log([`auto-update[${job}]:`, update.phase, update.version, update.error].filter(Boolean).join(" "));
+		locks.install.release();
+		locks.status.release();
 		process.exit(update.phase === "failed" ? 1 : 0);
 	};
 	const deadline = setTimeout(() => {
+		if (finished) return;
 		void finish({
 			phase: "failed",
 			version: writer.version,
 			error: `gave up after ${WORKER_DEADLINE_MS / 60_000} minutes`,
 		});
 	}, WORKER_DEADLINE_MS);
-	await writer.put({ phase: "checking" });
-	let final: StateUpdate;
+	let final: UpdateStatusWrite;
 	try {
-		final = await settle(
-			await runUpdateCommand({ force: false, check: false, onProgress: progress => writer.progress(progress) }),
-		);
+		// The job writes every transition, including the final status.
+		final = await executeAutoUpdateJob({
+			job,
+			statusFile: file,
+			installLock: locks.install,
+			...(process.env[TARGET_ENV] ? { target: process.env[TARGET_ENV] } : {}),
+		});
 	} catch (err) {
 		final = { phase: "failed", version: writer.version, error: err instanceof Error ? err.message : String(err) };
 	}

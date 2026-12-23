@@ -15,7 +15,6 @@ import {
 	compareVersions,
 	formatBytes,
 	getProjectDir,
-	getUpdateStateDir,
 	isCompiledBinary,
 	isEnoent,
 	logger,
@@ -26,7 +25,7 @@ import {
 	WhichCachePolicy,
 } from "@linxiraos/pi-utils";
 import chalk from "@linxiraos/pi-utils/chalk";
-import { type FileLockHandle, tryAcquireFileLock, withFileLock } from "@linxiraos/pi-utils/file-lock";
+import { type FileLockHandle, isFileLockHeld, tryAcquireFileLock, withFileLock } from "@linxiraos/pi-utils/file-lock";
 import { Settings, settings } from "../config/settings";
 import { hostHasInheritableConsole } from "../eval/py/spawn-options";
 import {
@@ -52,6 +51,13 @@ import {
 	type NpmRegistryResolver,
 	npmRegistryPackageUrl,
 } from "./npm-registry";
+import {
+	captureBinaryRestorePoint,
+	capturePackageRestorePoint,
+	recordCommandRestorePoint,
+	recordUnsupportedRestorePoint,
+} from "./update-restore-state";
+import { updateStateDir, type UpdateMethod, type UpdateRestoreSummary } from "./update-status";
 
 import { cfgUpdateChannel } from "../modes/settings";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
@@ -96,12 +102,23 @@ function currentNativeTag(): string {
 
 /**
  * Live progress of an install, for callers that display it (the auto-update
- * banner). `installing` covers the binary swap and package-manager runs, which
- * report no byte count.
+ * worker's status file and the in-app update page). `downloading` counts bytes;
+ * `verifying` covers the size/SHA-256 check and the installed-version check;
+ * `installing` covers the binary swap and package-manager runs, which report no
+ * byte count — callers must never invent a percentage for those.
  */
+type UpdateProgressBase = {
+	version: string;
+	/** How the install runs, when known. */
+	method?: UpdateMethod;
+	/** Human-readable current step. */
+	detail?: string;
+};
+
 export type UpdateProgress =
-	| { phase: "downloading"; version: string; received: number; total: number }
-	| { phase: "installing"; version: string };
+	| ({ phase: "downloading"; received: number; total: number } & UpdateProgressBase)
+	| ({ phase: "verifying" } & UpdateProgressBase)
+	| ({ phase: "installing" } & UpdateProgressBase);
 
 /** Receives {@link UpdateProgress} while an update installs. */
 export type UpdateProgressListener = (progress: UpdateProgress) => void;
@@ -224,6 +241,19 @@ export interface BinaryReplacementOptions {
 	backupPath: string;
 	expectedVersion: string;
 	verifyInstalledVersion: (expectedVersion: string) => Promise<InstalledVersionVerification>;
+	/** Called after the swap and before the installed-version check. */
+	onVerifying?: () => void;
+	/**
+	 * Version the replaced launcher reported. When given, the verified backup is
+	 * copied into the restore directory as the one previous install before the
+	 * backup is deleted; a capture failure marks restore unavailable instead of
+	 * failing the update.
+	 */
+	previousVersion?: string;
+	/** `false` skips the restore-point capture (a restore rotates its own point). */
+	captureRestorePoint?: boolean;
+	/** Manifest directory override for tests; defaults to `~/.zeta/update/restore`. */
+	restoreDir?: string;
 }
 
 async function getBunGlobalBinDir(): Promise<string | undefined> {
@@ -384,8 +414,6 @@ function isManagerOwnedBinEntry(linkTarget: string | undefined, nodeModulesDir: 
 	// global node_modules tree.
 	return linkTarget === undefined || (nodeModulesDir !== undefined && isPathInManagerRoot(linkTarget, nodeModulesDir));
 }
-
-type UpdateMethod = "brew" | "mise" | "nix" | "bun" | "npm" | "binary";
 
 interface UpdateMethodResolutionOptions {
 	homebrewPrefix?: string;
@@ -605,6 +633,36 @@ async function resolveUpdateTarget(options: { allowPackageManagers: boolean }): 
 	if (bunBinDir) return { method: "bun" };
 
 	throw new Error(`Could not resolve ${CLI_BIN_NAME} binary path in PATH`);
+}
+
+/**
+ * How an explicit restore sees the current install: which manager owns it, the
+ * launcher path a binary restore would replace, and the version it displaces.
+ */
+export interface RestoreTarget {
+	method: UpdateMethod;
+	/** Launcher path for a binary or bun/npm install. */
+	path?: string;
+	/** Version the current PATH launcher reports (the version a restore displaces). */
+	previousVersion: string;
+}
+
+/**
+ * Resolve the current install for a restore with the same rules as an update.
+ * A binary target names the file to replace; a package-manager target names its
+ * launcher so the restore can refuse when ownership changed.
+ */
+export async function resolveRestoreTarget(): Promise<RestoreTarget> {
+	const target = await resolveUpdateTarget({ allowPackageManagers: true });
+	if (target.method === "binary") {
+		return { method: "binary", path: target.path, previousVersion: await installedBuildVersion(target.path) };
+	}
+	const verification = await verifyInstalledVersion(VERSION);
+	return {
+		method: target.method,
+		path: target.method === "bun" || target.method === "npm" ? target.path : undefined,
+		previousVersion: verification.actual ?? VERSION,
+	};
 }
 
 /** Bound on `omp.rename` hops so a broken pointer chain cannot loop forever. */
@@ -1239,6 +1297,7 @@ export async function replaceBinaryForUpdate(options: BinaryReplacementOptions):
 		}
 		await fs.promises.rename(options.tempPath, options.targetPath);
 
+		options.onVerifying?.();
 		const verification = await options.verifyInstalledVersion(options.expectedVersion);
 		if (!verification.ok) {
 			throw new Error(
@@ -1247,11 +1306,20 @@ export async function replaceBinaryForUpdate(options: BinaryReplacementOptions):
 		}
 
 		backupReady = false;
-		// Swap done and verified. On Windows the backup is still the running
-		// process image and cannot be unlinked until this process exits, and on
-		// macOS unlinking the still-mapped backup would break the live image's
-		// TCC permission attribution, so either way a failure here must NOT fail
-		// an otherwise-successful update.
+		// Swap done and verified. Keep the verified previous launcher as the one
+		// restore point before the backup is deleted; a capture failure only
+		// costs restore availability, never the completed update.
+		if (options.previousVersion !== undefined && options.captureRestorePoint !== false) {
+			await captureBinaryRestorePoint({
+				backupPath: options.backupPath,
+				version: options.previousVersion,
+				...(options.restoreDir !== undefined ? { dir: options.restoreDir } : {}),
+			});
+		}
+		// On Windows the backup is still the running process image and cannot be
+		// unlinked until this process exits, and on macOS unlinking the still-mapped
+		// backup would break the live image's TCC permission attribution, so either
+		// way a failure here must NOT fail an otherwise-successful update.
 		await removeBackupBestEffort(options.backupPath);
 		return verification;
 	} catch (err) {
@@ -1413,8 +1481,11 @@ export function buildMiseForceInstallArgs(expectedVersion: string): string[] {
  * Matches Bun Shell otherwise: the binary resolves from PATH only (Bun.spawn
  * searches the cwd first on Windows), and the child gets the live
  * `process.env` (Bun.spawn without `env` gets the startup environment).
+ *
+ * Exported for an explicit pinned restore, which must run through the same
+ * manager seam as an install.
  */
-async function runInstaller(
+export async function runInstaller(
 	[name, ...args]: string[],
 	env: Record<string, string | undefined> = process.env,
 ): Promise<number> {
@@ -1567,11 +1638,22 @@ async function npmSupportsReleaseAgeOverride(): Promise<boolean> {
  * the manager left unusable, or `undefined` when a rename migration already
  * verified and reported its own result.
  */
-async function updateViaBun(release: ReleaseInfo): Promise<InstalledVersionVerification | undefined> {
+async function updateViaBun(
+	release: ReleaseInfo,
+	onProgress?: UpdateProgressListener,
+): Promise<InstalledVersionVerification | undefined> {
 	console.log(chalk.dim("Updating via bun..."));
 	let verification: InstalledVersionVerification | undefined;
 	if (release.packages.pkg !== PACKAGE) {
 		await migrateRenamedInstall(release, packageManagerMigrationSteps("bun", release));
+		// A rename migration leaves the manager able to reinstall only under the
+		// new name, so a pinned restore of the old tuple is not a real restore.
+		await recordUnsupportedRestorePoint({
+			method: "bun",
+			version: VERSION,
+			reason: `This install migrated from ${PACKAGE} to ${release.packages.pkg}; reinstall the previous package manually.`,
+			command: `bun install -g ${PACKAGE}@${VERSION}`,
+		});
 	} else {
 		const args = buildBunInstallArgs(release.version, currentNativeTag(), release.packages, {
 			registry: release.registry,
@@ -1581,7 +1663,14 @@ async function updateViaBun(release: ReleaseInfo): Promise<InstalledVersionVerif
 		if (exitCode !== 0) {
 			throw new Error(`bun install failed with exit code ${exitCode}`);
 		}
+		onProgress?.({
+			phase: "verifying",
+			version: release.version,
+			method: "bun",
+			detail: "Checking the launcher bun installed…",
+		});
 		verification = await verifyInstalledVersion(release.version);
+		if (verification.ok) await capturePackageManagerRestorePoint("bun", release);
 	}
 	try {
 		const pruneResult = await pruneBunCacheAfterGlobalInstall();
@@ -1594,10 +1683,19 @@ async function updateViaBun(release: ReleaseInfo): Promise<InstalledVersionVerif
 	return verification;
 }
 
-async function updateViaNpm(release: ReleaseInfo): Promise<InstalledVersionVerification | undefined> {
+async function updateViaNpm(
+	release: ReleaseInfo,
+	onProgress?: UpdateProgressListener,
+): Promise<InstalledVersionVerification | undefined> {
 	console.log(chalk.dim("Updating via npm..."));
 	if (release.packages.pkg !== PACKAGE) {
 		await migrateRenamedInstall(release, packageManagerMigrationSteps("npm", release));
+		await recordUnsupportedRestorePoint({
+			method: "npm",
+			version: VERSION,
+			reason: `This install migrated from ${PACKAGE} to ${release.packages.pkg}; reinstall the previous package manually.`,
+			command: `npm install -g ${PACKAGE}@${VERSION}`,
+		});
 		return undefined;
 	}
 	const args = buildNpmInstallArgs(release.version, currentNativeTag(), release.packages, {
@@ -1610,8 +1708,30 @@ async function updateViaNpm(release: ReleaseInfo): Promise<InstalledVersionVerif
 	if (exitCode !== 0) {
 		throw new Error(`npm install failed with exit code ${exitCode}`);
 	}
+	onProgress?.({
+		phase: "verifying",
+		version: release.version,
+		method: "npm",
+		detail: "Checking the launcher npm installed…",
+	});
+	const verification = await verifyInstalledVersion(release.version);
+	if (verification.ok) await capturePackageManagerRestorePoint("npm", release);
+	return verification;
+}
 
-	return await verifyInstalledVersion(release.version);
+/** Keep the exact running package tuple as the restore point a manager reinstall can return to. */
+async function capturePackageManagerRestorePoint(
+	manager: "bun" | "npm",
+	release: ReleaseInfo,
+): Promise<UpdateRestoreSummary | undefined> {
+	return await capturePackageRestorePoint({
+		manager,
+		version: VERSION,
+		// The install being replaced is the running build, including its package names.
+		packages: CURRENT_PACKAGES,
+		nativeTag: currentNativeTag(),
+		registry: release.registry,
+	});
 }
 /** Injectable steps for {@link updateViaManager}; mirrors {@link RenameMigrationSteps}. */
 export interface ManagerUpdateSteps {
@@ -1640,7 +1760,7 @@ function packageManagerUpdateSteps(
 ): ManagerUpdateSteps {
 	return {
 		manager,
-		install: () => (manager === "bun" ? updateViaBun(release) : updateViaNpm(release)),
+		install: () => (manager === "bun" ? updateViaBun(release, onProgress) : updateViaNpm(release, onProgress)),
 		verify: () => verifyInstalledVersion(release.version),
 		repair: async launcherPath => {
 			// The launcher is a manager's script or shim, never a build a patch
@@ -1651,8 +1771,20 @@ function packageManagerUpdateSteps(
 			if (isWindowsScriptLauncherPath(launcherPath)) {
 				await updateViaShimTakeover(launcherPath, build, { onProgress });
 			} else {
-				await updateViaBinaryAt(launcherPath, build, { onProgress });
+				// Repair changes ownership from the manager to a standalone binary;
+				// a copied launcher would not be a faithful manager restore point.
+				await updateViaBinaryAt(launcherPath, build, {
+					onProgress,
+					previousVersion: VERSION,
+					captureRestorePoint: false,
+				});
 			}
+			await recordUnsupportedRestorePoint({
+				method: manager,
+				version: VERSION,
+				reason: `${manager} no longer manages this launcher after the standalone binary repair; reinstall the package to return to a manager install.`,
+				command: `${manager} install -g ${PACKAGE}@${VERSION}`,
+			});
 		},
 	};
 }
@@ -1720,7 +1852,47 @@ export async function updateViaManager(
 	);
 }
 
-async function updateViaHomebrew(expectedVersion: string, force: boolean): Promise<void> {
+/**
+ * Homebrew does not keep a previous formula revision to reinstall, so a update
+ * replaces any earlier point with an explicit unsupported entry and the exact
+ * recovery command rather than a fake restore.
+ */
+async function recordHomebrewRestoreHint(): Promise<void> {
+	await recordCommandRestorePoint({
+		method: "brew",
+		version: VERSION,
+		command: `brew install ${HOMEBREW_FORMULA}`,
+		reason: "Homebrew does not pin previous formula revisions; reinstall the current formula instead.",
+	});
+}
+
+/** mise can pin an exact version again: show the exact command instead of running it. */
+async function recordMiseRestoreHint(): Promise<void> {
+	await recordCommandRestorePoint({
+		method: "mise",
+		version: VERSION,
+		command: `mise install --force ${MISE_TOOL}@${VERSION}`,
+		reason:
+			"mise restores by installing the exact pinned tool version; run the command or use the update page's copy action.",
+	});
+}
+
+/** Nix installs are immutable and never self-update. */
+async function recordNixRestoreHint(): Promise<void> {
+	await recordUnsupportedRestorePoint({
+		method: "nix",
+		version: VERSION,
+		reason:
+			"This installation is managed by Nix; update the flake input or profile that provides zeta, then rebuild.",
+		command: "nix profile upgrade zeta",
+	});
+}
+
+async function updateViaHomebrew(
+	expectedVersion: string,
+	force: boolean,
+	onProgress?: UpdateProgressListener,
+): Promise<void> {
 	console.log(chalk.dim("Updating Homebrew formulae..."));
 	const updateExitCode = await runInstaller(["brew", "update"]);
 	if (updateExitCode !== 0) {
@@ -1734,10 +1906,20 @@ async function updateViaHomebrew(expectedVersion: string, force: boolean): Promi
 		throw new Error(`brew ${args[0]} failed with exit code ${exitCode}`);
 	}
 
+	onProgress?.({
+		phase: "verifying",
+		version: expectedVersion,
+		method: "brew",
+		detail: "Checking the Homebrew-installed launcher…",
+	});
 	await finishVerifiedUpdate(await verifyInstalledVersion(expectedVersion), expectedVersion);
 }
 
-async function updateViaMise(expectedVersion: string, force: boolean): Promise<void> {
+async function updateViaMise(
+	expectedVersion: string,
+	force: boolean,
+	onProgress?: UpdateProgressListener,
+): Promise<void> {
 	console.log(chalk.dim("Updating via mise..."));
 	const env = buildMiseUpdateEnv();
 	const help = await runHiddenCommand(["mise", "upgrade", "--help"], { env });
@@ -1756,6 +1938,12 @@ async function updateViaMise(expectedVersion: string, force: boolean): Promise<v
 		}
 	}
 
+	onProgress?.({
+		phase: "verifying",
+		version: expectedVersion,
+		method: "mise",
+		detail: "Checking the mise-installed launcher…",
+	});
 	await finishVerifiedUpdate(await verifyInstalledVersion(expectedVersion), expectedVersion);
 }
 
@@ -1804,6 +1992,8 @@ async function installFromPatch(
 	options: BuildDownloadOptions,
 ): Promise<boolean> {
 	try {
+		// Only probe the patch base here; a mismatch is the expected case for an
+		// install the patch was not made for and must not flash a verify stage.
 		if ((await fileDigest(paths.basePath)).sha256 !== patch.fromSha256) return false;
 	} catch {
 		return false;
@@ -1818,9 +2008,29 @@ async function installFromPatch(
 			sha256: patch.sha256,
 			fetchImpl: options.fetchImpl,
 			onProgress: received =>
-				options.onProgress?.({ phase: "downloading", version: build.version, received, total: patch.size }),
+				options.onProgress?.({
+					phase: "downloading",
+					version: build.version,
+					received,
+					total: patch.size,
+					method: "binary",
+					detail: `Downloading patch${from} (${formatBytes(patch.size)})…`,
+				}),
+			onVerifying: () =>
+				options.onProgress?.({
+					phase: "verifying",
+					version: build.version,
+					method: "binary",
+					detail: "Verifying the downloaded patch (SHA-256)…",
+				}),
 		});
 		await (options.applyPatch ?? applyBinaryPatch)(paths.basePath, paths.patchPath, paths.tempPath);
+		options.onProgress?.({
+			phase: "verifying",
+			version: build.version,
+			method: "binary",
+			detail: "Verifying the patched build (SHA-256)…",
+		});
 		const result = await fileDigest(paths.tempPath);
 		if (result.size !== build.file.size || result.sha256 !== build.file.sha256) {
 			throw new Error(
@@ -1864,7 +2074,21 @@ async function downloadBuild(
 		sha256: build.file.sha256,
 		fetchImpl: options.fetchImpl,
 		onProgress: received =>
-			options.onProgress?.({ phase: "downloading", version: build.version, received, total: build.file.size }),
+			options.onProgress?.({
+				phase: "downloading",
+				version: build.version,
+				received,
+				total: build.file.size,
+				method: "binary",
+				detail: `Downloading ${build.file.name} (${formatBytes(build.file.size)})…`,
+			}),
+		onVerifying: () =>
+			options.onProgress?.({
+				phase: "verifying",
+				version: build.version,
+				method: "binary",
+				detail: "Verifying the downloaded build (SHA-256)…",
+			}),
 	});
 	await fs.promises.chmod(paths.tempPath, 0o755);
 	console.log(chalk.dim(`Verified sha256:${build.file.sha256}`));
@@ -1881,6 +2105,12 @@ export async function updateViaBinaryAt(
 		/** Refuse replacement unless the existing path is a non-script OMP executable. */
 		validateExistingTarget?: boolean;
 		verifyInstalledVersion?: typeof verifyInstalledVersion;
+		/** Version of the install being replaced; set by production callers to keep it as the restore point. */
+		previousVersion?: string;
+		/** `false` skips keeping the displaced launcher as a restore point (restore rotation handles it). */
+		captureRestorePoint?: boolean;
+		/** Manifest directory override for tests. */
+		restoreDir?: string;
 	} = {},
 ): Promise<void> {
 	if (options.validateExistingTarget) await validateExistingUpdateTarget(targetPath);
@@ -1897,7 +2127,12 @@ export async function updateViaBinaryAt(
 	const tempPath = `${targetPath}.${attempt}.new`;
 	const backupPath = `${targetPath}.${attempt}.bak`;
 	await downloadBuild(build, { basePath: targetPath, patchPath: `${targetPath}.${attempt}.patch`, tempPath }, options);
-	options.onProgress?.({ phase: "installing", version: build.version });
+	options.onProgress?.({
+		phase: "installing",
+		version: build.version,
+		method: "binary",
+		detail: `Replacing ${path.basename(targetPath)}…`,
+	});
 
 	// Serialize the target swap and stale-artifact sweep per target so two
 	// overlapping `zetacode update` runs never replace the same binary concurrently
@@ -1911,6 +2146,16 @@ export async function updateViaBinaryAt(
 			backupPath,
 			expectedVersion: build.version,
 			verifyInstalledVersion: options.verifyInstalledVersion ?? (version => verifyBinaryAtPath(targetPath, version)),
+			onVerifying: () =>
+				options.onProgress?.({
+					phase: "verifying",
+					version: build.version,
+					method: "binary",
+					detail: "Checking the installed launcher…",
+				}),
+			...(options.previousVersion !== undefined ? { previousVersion: options.previousVersion } : {}),
+			...(options.captureRestorePoint !== undefined ? { captureRestorePoint: options.captureRestorePoint } : {}),
+			...(options.restoreDir !== undefined ? { restoreDir: options.restoreDir } : {}),
 		});
 		// The launcher is no longer bun-managed: drop bun's metadata sidecar so
 		// the next update classifies this install as a standalone binary instead
@@ -1969,7 +2214,12 @@ export async function updateViaShimTakeover(
 	const attempt = `${Date.now()}.${process.pid}.${updateAttemptSeq++}`;
 	const tempPath = `${exePath}.${attempt}.new`;
 	await downloadBuild(build, { basePath: exePath, patchPath: `${exePath}.${attempt}.patch`, tempPath }, options);
-	options.onProgress?.({ phase: "installing", version: build.version });
+	options.onProgress?.({
+		phase: "installing",
+		version: build.version,
+		method: "binary",
+		detail: `Installing ${CLI_BIN_NAME}.exe beside the script launcher…`,
+	});
 	const forwarded: Array<{ launcher: string; original: string }> = [];
 	const stuck: string[] = [];
 	// Serialize the launcher swap and artifact sweep so two overlapping updates
@@ -2007,6 +2257,12 @@ export async function updateViaShimTakeover(
 		// Verify the exe by its explicit path: $which cached the shim path when
 		// the update target was resolved, and the shim was just renamed away, so
 		// a PATH re-resolution here would test a file that no longer exists.
+		options.onProgress?.({
+			phase: "verifying",
+			version: build.version,
+			method: "binary",
+			detail: "Checking the installed launcher…",
+		});
 		const verify = options.verifyBinary ?? verifyBinaryAtPath;
 		const verification = await verify(exePath, build.version);
 		if (!verification.ok) {
@@ -2101,6 +2357,13 @@ export interface UpdateOptions {
 	/** Switch to and persist this channel; unset keeps `update.channel`. */
 	channel?: UpdateChannel;
 	onProgress?: UpdateProgressListener;
+	/**
+	 * Install lock the caller already holds (the auto-update worker and restore
+	 * take it before writing a running status, so a busy lock never overwrites
+	 * the previous status). `runUpdateCommand` then neither takes nor releases
+	 * it. Unset: `runUpdateCommand` takes and releases the lock itself.
+	 */
+	installLock?: FileLockHandle;
 }
 
 /** How {@link runUpdateCommand} ended without an error. */
@@ -2119,16 +2382,47 @@ function updateError(what: string, err: unknown): Error {
 	return new Error(`${what}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
 }
 
+/** Raised when another `zetacode update`, auto-update worker, or restore holds the install lock. */
+export class UpdateBusyError extends Error {
+	constructor() {
+		super(`Another ${CLI_BIN_NAME} update is already running; try again once it finishes.`);
+		this.name = "UpdateBusyError";
+	}
+}
+
+/** Where the install lock lives; the directory is created before the lock is taken. */
+function installLockPath(stateDir = updateStateDir()): string {
+	return path.join(stateDir, "install");
+}
+
+/**
+ * Whether an update or restore currently holds the install lock (a CLI in
+ * another terminal, the auto-update worker, or this process). Observes without
+ * taking the lock.
+ */
+export function isInstallLockHeld(stateDir = updateStateDir()): boolean {
+	return isFileLockHeld(installLockPath(stateDir));
+}
+
+/**
+ * Take the install lock without waiting. Callers that must not start a second
+ * installer (the auto-update worker, the update page) check this before
+ * writing a running status; `null` means another update owns it.
+ */
+export function tryAcquireInstallLock(stateDir?: string): FileLockHandle | null {
+	const file = installLockPath(stateDir);
+	fs.mkdirSync(path.dirname(file), { recursive: true });
+	return tryAcquireFileLock(file);
+}
+
 /**
  * Lock held while an update installs, so `zetacode update` and the background
  * auto-update never run two installers (two `bun install -g`, or a package
  * manager racing a binary swap) against the same install.
  */
 function acquireInstallLock(): FileLockHandle {
-	const dir = getUpdateStateDir();
-	fs.mkdirSync(dir, { recursive: true });
-	const lock = tryAcquireFileLock(path.join(dir, "install"));
-	if (!lock) throw new Error(`Another ${CLI_BIN_NAME} update is already running; try again once it finishes.`);
+	const lock = tryAcquireInstallLock();
+	if (!lock) throw new UpdateBusyError();
 	return lock;
 }
 
@@ -2176,9 +2470,9 @@ async function runBinaryUpdate(
 	request: UpdateRequest,
 ): Promise<UpdateOutcome> {
 	assertShippedBinaryHost();
+	const fromVersion = target ? await installedBuildVersion(target.path) : VERSION;
 	let build: BuildAnswer;
 	try {
-		const fromVersion = target ? await installedBuildVersion(target.path) : VERSION;
 		build = await fetchBuild({ channel: request.channel }, { fromVersion });
 	} catch (err) {
 		throw updateError("Failed to check for updates", err);
@@ -2191,6 +2485,7 @@ async function runBinaryUpdate(
 		await updateViaBinaryAt(target.path, build, {
 			validateExistingTarget: target.validateExistingTarget,
 			onProgress: request.onProgress,
+			previousVersion: fromVersion,
 		});
 		if (request.persistChannel) persistChannel(request.channel);
 	} catch (err) {
@@ -2236,8 +2531,18 @@ async function updateToStandaloneBinary(
 		await updateViaBinaryAt(target.path, build, {
 			validateExistingTarget: target.validateExistingTarget,
 			onProgress,
+			previousVersion: fromVersion,
 		});
-		if (target.replacesSymlink) console.log(chalk.yellow(unmanaged));
+		if (target.replacesSymlink) {
+			console.log(chalk.yellow(unmanaged));
+			await recordUnsupportedRestorePoint({
+				method: "binary",
+				version: VERSION,
+				reason: `${manager} no longer manages this launcher; restoring the package would not return it. Reinstall the package manually.`,
+				command:
+					manager === "bun" ? `bun install -g ${PACKAGE}@${VERSION}` : `npm install -g ${PACKAGE}@${VERSION}`,
+			});
+		}
 		return build.version;
 	}
 	// Without package-manager routing only a Windows script launcher resolves
@@ -2247,6 +2552,13 @@ async function updateToStandaloneBinary(
 	console.log(chalk.dim("This release ships as a standalone binary; replacing the script launcher."));
 	await updateViaShimTakeover(target.path, build, { onProgress });
 	console.log(chalk.yellow(unmanaged));
+	// The launcher was replaced by a standalone binary; a package pin cannot undo it.
+	await recordUnsupportedRestorePoint({
+		method: "binary",
+		version: VERSION,
+		reason: `${manager} no longer manages this launcher; restoring the package would not return it. Reinstall the package manually.`,
+		command: manager === "bun" ? `bun install -g ${PACKAGE}@${VERSION}` : `npm install -g ${PACKAGE}@${VERSION}`,
+	});
 	return build.version;
 }
 
@@ -2286,19 +2598,23 @@ async function runManagedUpdate(
 			const reason = "This installation is managed by Nix and cannot update itself.";
 			console.log(chalk.yellow(reason));
 			console.log(chalk.dim("Update the flake input or profile that provides omp, then rebuild."));
+			await recordNixRestoreHint();
 			return { kind: "unsupported", reason };
 		}
-		const installing = (): void => request.onProgress?.({ phase: "installing", version: release.version });
+		const installing = (method: UpdateMethod, detail: string): void =>
+			request.onProgress?.({ phase: "installing", version: release.version, method, detail });
 		if (target.method === "brew") {
-			installing();
-			await updateViaHomebrew(release.version, request.force);
+			installing("brew", "Updating the Homebrew formula…");
+			await updateViaHomebrew(release.version, request.force, request.onProgress);
+			await recordHomebrewRestoreHint();
 		} else if (target.method === "mise") {
-			installing();
-			await updateViaMise(release.version, request.force);
+			installing("mise", "Updating the mise tool…");
+			await updateViaMise(release.version, request.force, request.onProgress);
+			await recordMiseRestoreHint();
 		} else if (shouldForceBinaryUpdate(release)) {
 			installed = await updateToStandaloneBinary(target.method, release, request.channel, request.onProgress);
 		} else {
-			installing();
+			installing(target.method, `Updating with ${target.method}…`);
 			await updateViaManager(
 				release,
 				target.path,
@@ -2346,7 +2662,7 @@ export async function runUpdateCommand(opts: UpdateOptions): Promise<UpdateOutco
 		onProgress: opts.onProgress,
 	};
 
-	const lock = opts.check ? undefined : acquireInstallLock();
+	const lock = opts.check || opts.installLock ? undefined : acquireInstallLock();
 	try {
 		let target: UpdateTarget | undefined;
 		let targetError: unknown;
