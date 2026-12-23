@@ -954,13 +954,13 @@ func createCmdStrAndOpts(blockId string, blockMeta waveobj.MetaMapType, connName
 	}
 	useShell := blockMeta.GetBool(waveobj.MetaKey_CmdShell, true)
 	if !useShell {
-		if strings.Contains(cmdStr, " ") {
-			return "", nil, fmt.Errorf("cmd should not have spaces if cmd:shell is false (use cmd:args)")
-		}
 		cmdArgs := blockMeta.GetStringList(waveobj.MetaKey_CmdArgs)
-		// The local PTY path executes this argv directly. cmdStr remains the
-		// shell-quoted form for the remote/WSL launch paths.
+		// The local PTY path executes this argv directly, so the program may
+		// be an absolute path containing spaces (for example
+		// `...\Zeta Terminal\zetacode.exe`). cmdStr is only the quoted form
+		// for the remote/WSL launch paths.
 		cmdOpts.Argv = append([]string{cmdStr}, cmdArgs...)
+		cmdStr = utilfn.ShellQuote(cmdStr, false, -1)
 		for _, arg := range cmdArgs {
 			cmdStr = cmdStr + " " + utilfn.ShellQuote(arg, false, -1)
 		}

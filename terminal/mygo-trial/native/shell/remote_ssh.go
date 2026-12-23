@@ -46,6 +46,23 @@ func remoteHostsEqual(a, b []remoteHostEntry) bool {
 	return slices.Equal(a, b)
 }
 
+// validRemoteHostName mirrors the CLI's validateHostName: letters, numbers,
+// dash, underscore and dot.
+func validRemoteHostName(name string) bool {
+	if name == "" || len(name) > 100 {
+		return false
+	}
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case r == '-', r == '_', r == '.':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 func parseRemoteSshHosts(raw []byte) ([]remoteHostEntry, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
@@ -73,6 +90,12 @@ func parseRemoteSshHosts(raw []byte) ([]remoteHostEntry, error) {
 		if entry.Name == "" || entry.Host == "" {
 			return nil, errors.New("Remote SSH host list contains an entry without name or host")
 		}
+		// The name is passed to `zetacode remote attach <name>` as an argv
+		// element; reject anything the CLI could read as a flag or that is not
+		// a supported host name (mirrors config-writer validateHostName).
+		if !validRemoteHostName(entry.Name) {
+			return nil, fmt.Errorf("Remote SSH host %q has an invalid name", entry.Name)
+		}
 		if entry.RemotePort < 1 || entry.RemotePort > 65535 {
 			return nil, fmt.Errorf("Remote SSH host %q has invalid remotePort %d", entry.Name, entry.RemotePort)
 		}
@@ -89,8 +112,10 @@ func parseRemoteSshHosts(raw []byte) ([]remoteHostEntry, error) {
 }
 
 // remoteCLIPath prefers the matching CLI shipped beside the Terminal host
-// (main.go's preferBundledZetacode sets ZETACODE_PATH); development runs fall
-// back to `zetacode` on PATH.
+// (main.go's preferBundledZetacode sets ZETACODE_PATH from the sidecar), and
+// only then `zetacode` on PATH. A PATH installation may be an older release
+// without the `remote` command, which runRemoteListCLI reports as a
+// compatibility error instead of a raw flag failure.
 func remoteCLIPath() string {
 	if path := strings.TrimSpace(os.Getenv("ZETACODE_PATH")); path != "" {
 		return path
@@ -98,17 +123,67 @@ func remoteCLIPath() string {
 	return "zetacode"
 }
 
-// runRemoteListCLI is replaceable in tests.
-var runRemoteListCLI = func(ctx context.Context) ([]byte, error) {
+// remoteCLIUnsupportedError reports a selected CLI that predates Remote SSH.
+// MyGo runs `zetacode remote ...` directly, so an older release rejects the
+// subcommand or its flags; naming the CLI path and required version makes
+// that actionable.
+func remoteCLIUnsupportedError(cli string, stderr string) error {
+	text := strings.ToLower(stderr)
+	unsupported := strings.Contains(text, "unknown flag") ||
+		strings.Contains(text, "unknown command") ||
+		strings.Contains(text, "unexpected argument") ||
+		strings.Contains(text, "unrecognized")
+	if !unsupported {
+		return nil
+	}
+	return fmt.Errorf(
+		"the zetacode CLI at '%s' does not support `remote` (Remote SSH needs a matching 1.5.39+ CLI); set ZETACODE_PATH to the bundled CLI or install the matching CLI",
+		remoteCLILabel(cli),
+	)
+}
+
+// remoteCLILabel resolves a bare `zetacode` to the executable the OS would run
+// so the compatibility error names the actual stale installation.
+func remoteCLILabel(cli string) string {
+	cli = strings.TrimSpace(cli)
+	if cli == "" {
+		return "zetacode"
+	}
+	if strings.ContainsAny(cli, `/\`) {
+		return cli
+	}
+	if path, err := exec.LookPath(cli); err == nil && strings.TrimSpace(path) != "" {
+		return strings.TrimSpace(path)
+	}
+	return cli
+}
+
+// remoteListCommand builds `zetacode remote list --json`. The CLI resolves
+// project-scope hosts from its working directory, so the active workspace
+// must be passed through. A missing directory surfaces as the spawn error
+// instead of silently listing another project's hosts.
+func remoteListCommand(ctx context.Context, dir string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, remoteCLIPath(), "remote", "list", "--json")
+	if dir = strings.TrimSpace(dir); dir != "" {
+		cmd.Dir = dir
+	}
 	cmd.WaitDelay = 2 * time.Second
 	hideDatabaseWindow(cmd)
+	return cmd
+}
+
+// runRemoteListCLI is replaceable in tests.
+var runRemoteListCLI = func(ctx context.Context, dir string) ([]byte, error) {
+	cmd := remoteListCommand(ctx, dir)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if msg != "" {
+			if compat := remoteCLIUnsupportedError(remoteCLIPath(), msg); compat != nil {
+				return nil, compat
+			}
 			return nil, errors.New(msg)
 		}
 		if ctx.Err() != nil {
@@ -125,10 +200,13 @@ func (a *App) loadRemoteSSHHosts() {
 	}
 	a.remoteSSHLoading.Set(true)
 	a.remoteSSHError.Set("")
+	// Project-scope hosts are <workspace>/.zeta/ssh.json, so the list must run
+	// where the CLI also runs `remote attach`.
+	dir := strings.TrimSpace(a.workspaceDir())
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), remoteListTimeout)
 		defer cancel()
-		raw, err := runRemoteListCLI(ctx)
+		raw, err := runRemoteListCLI(ctx, dir)
 		var hosts []remoteHostEntry
 		if err == nil {
 			hosts, err = parseRemoteSshHosts(raw)
@@ -174,25 +252,33 @@ func remoteHostMeta(host remoteHostEntry) string {
 	return strings.Join(parts, " · ")
 }
 
-// remoteAttachBlockMeta creates a local terminal that runs the bundled CLI's
-// managed tunnel + attach; the remote serve still owns the session.
-func remoteAttachBlockMeta(host remoteHostEntry, cli string) map[string]any {
+// remoteAttachBlockMeta creates a local command block that runs the bundled
+// CLI's managed tunnel + attach; the remote serve still owns the session.
+// Wavesrv starts a plain interactive shell for `controller: "shell"` blocks
+// and never reads cmd/cmd:args, so attach must use the `cmd` controller with
+// an argv (cmd:shell false). cwd pins project-scope host lookup to the active
+// workspace.
+func remoteAttachBlockMeta(host remoteHostEntry, cli, cwd string) map[string]any {
 	cli = strings.TrimSpace(cli)
 	if cli == "" {
 		cli = "zetacode"
 	}
-	return map[string]any{
+	meta := map[string]any{
 		"view":       "term",
-		"controller": "shell",
+		"controller": "cmd",
 		"title":      "Remote SSH: " + host.Name,
 		"cmd":        cli,
 		"cmd:args":   []string{"remote", "attach", host.Name},
 		"cmd:shell":  false,
 	}
+	if cwd = strings.TrimSpace(cwd); cwd != "" {
+		meta["cmd:cwd"] = cwd
+	}
+	return meta
 }
 
 func (a *App) attachRemoteSSHHost(host remoteHostEntry) {
-	a.createBlockWithTarget("", "", remoteAttachBlockMeta(host, remoteCLIPath()))
+	a.createBlockWithTarget("", "", remoteAttachBlockMeta(host, remoteCLIPath(), a.workspaceDir()))
 }
 
 func (a *App) renderRemoteSSHDialog() {

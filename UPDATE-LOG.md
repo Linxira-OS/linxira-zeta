@@ -10,7 +10,8 @@
 - 子代理用量与 transcript 详情：`/usage` 区分主代理自身与子代理消耗，展示子代理数量、总/平均成本与 token、按已完成终态计算的成功率，并逐行显示结果、成本、token、token 速度、请求数且可点击打开对应子代理；Agent Hub transcript viewer 底部提示本地化且可点击（发送/关闭/展开收起/顶部/底部），stats 行显示 token 用量、token 速度、耗时、成本与上下文，点击进入子代理详情（结果、token 拆分、速度、请求、工具、成本、时间、产物）并可回链主代理 `/usage`。
 - Zeta Terminal（MyGo）：TSP 普通文本/Markdown 可选择并在右键时复制；托盘菜单新增 Refresh/Restart/Stop backend 控制内嵌 `wavesrv`；有运行中终端时关闭窗口会询问 Hide to tray / Keep open。
 - Remote SSH 首切片（ADR-0195 / REQ-224）：`zetacode remote add/list/remove/tunnel/attach` 把现有 SSH 账号登记为 Remote SSH 主机并打开受控的仅 loopback `ssh -L` 隧道，校验远端 `/api/server/identity` 后以 `--attach --backend-url` 附着完整 TUI（远端 `serve` 拥有会话/工具/模型/执行，本地不 fork）；MyGo 命令面板/菜单/添加面板的远程 SSH 对话框列出主机并在终端块运行 `remote attach`。SSH 端点默认以 SSH 为认证边界、不额外要求 Zeta TOTP；LAN/公网 access 规则不变；手机扫码设备密钥配对与每端点 2FA 策略留待后续。
-- 每轮成本显示修正：低于 $0.01 的回合费用不再统一显示 `<$0.01`，按实际精度显示（如 `$0.0034`，低于 $0.0001 才显示 `<$0.0001`）；`turn_stats` 同步；`task` 子代理 usage 计入当前回合汇总，与会话累计一致。
+- Remote SSH 修复（ADR-0195 / REQ-224）：`remote add --key` 的密钥现在通过受控隧道以 `ssh -i` 生效（`remote list --json` 仍不输出身份路径），项目范围主机按命令工作目录解析；MyGo 的 attach 块改用 `cmd` 控制器并以工作区根目录运行 `zetacode remote attach`，不再被 wavesrv 当作交互 shell；MyGo 的 Git 页在 Windows 上不再因 `rev-parse` 结果末尾换行导致 `ERROR_DIRECTORY`。
+低于 $0.01 的回合费用不再统一显示 `<$0.01`，按实际精度显示（如 `$0.0034`，低于 $0.0001 才显示 `<$0.0001`）；`turn_stats` 同步；`task` 子代理 usage 计入当前回合汇总，与会话累计一致。
 
 ### Zeta 1.5.38
 

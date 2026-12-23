@@ -17,6 +17,7 @@ import {
 	updateSSHHost,
 	validateHostName,
 } from "../ssh/config-writer";
+import type { RemoteSshTunnelTarget } from "./tunnel";
 
 /** Gateway default on the remote `zetacode serve` (loopback 127.0.0.1:43143). */
 export const REMOTE_DEFAULT_PORT = ZETA_GATEWAY_PORT;
@@ -29,6 +30,8 @@ export interface RemoteSshHost {
 	readonly host: string;
 	readonly username?: string;
 	readonly port?: number;
+	/** Identity file passed to the managed tunnel as `ssh -i`; never printed. */
+	readonly keyPath?: string;
 	/** Remote serve gateway loopback port reached through `ssh -L`. */
 	readonly remotePort: number;
 	readonly cwd?: string;
@@ -100,10 +103,54 @@ function toRemoteHost(
 		host: config.host,
 		...(config.username ? { username: config.username } : {}),
 		...(config.port !== undefined ? { port: config.port } : {}),
+		...(config.keyPath ? { keyPath: config.keyPath } : {}),
 		remotePort: config.remotePort,
 		...(config.remoteCwd ? { cwd: config.remoteCwd } : {}),
 		...(config.description ? { description: config.description } : {}),
 		scope,
+	};
+}
+
+/** Wire shape of `zetacode remote list --json`; identity paths stay on this machine. */
+export interface RemoteSshHostJson {
+	id: string;
+	name: string;
+	host: string;
+	username?: string;
+	port?: number;
+	remotePort: number;
+	cwd?: string;
+	description?: string;
+	scope: RemoteSshScope;
+}
+
+/** Project a host for `remote list --json`; `keyPath` is deliberately omitted. */
+export function remoteHostJson(host: RemoteSshHost): RemoteSshHostJson {
+	return {
+		id: host.id,
+		name: host.name,
+		host: host.host,
+		...(host.username ? { username: host.username } : {}),
+		...(host.port !== undefined ? { port: host.port } : {}),
+		remotePort: host.remotePort,
+		...(host.cwd ? { cwd: host.cwd } : {}),
+		...(host.description ? { description: host.description } : {}),
+		scope: host.scope,
+	};
+}
+
+/**
+ * Managed-tunnel target for a host. The configured identity key must reach
+ * `ssh -i`: the tunnel runs with `BatchMode=yes` and no keyboard prompts.
+ */
+export function remoteSshTunnelTarget(host: RemoteSshHost): RemoteSshTunnelTarget {
+	return {
+		name: host.name,
+		host: host.host,
+		...(host.username ? { username: host.username } : {}),
+		...(host.port !== undefined ? { port: host.port } : {}),
+		...(host.keyPath ? { keyPath: host.keyPath } : {}),
+		remotePort: host.remotePort,
 	};
 }
 
@@ -217,6 +264,7 @@ export async function addRemoteSshHost(
 		host: next.host,
 		...(next.username ? { username: next.username } : {}),
 		...(next.port !== undefined ? { port: next.port } : {}),
+		...(next.keyPath ? { keyPath: next.keyPath } : {}),
 		remotePort: next.remotePort!,
 		...(next.remoteCwd ? { cwd: next.remoteCwd } : {}),
 		...(next.description ? { description: next.description } : {}),

@@ -34,24 +34,84 @@ func TestParseRemoteSshHosts(t *testing.T) {
 }
 
 func TestRemoteAttachBlockMeta(t *testing.T) {
-	meta := remoteAttachBlockMeta(remoteHostEntry{Name: "prod"}, `C:\Zeta\zetacode.exe`)
-	if meta["view"] != "term" || meta["controller"] != "shell" || meta["cmd"] != `C:\Zeta\zetacode.exe` {
+	meta := remoteAttachBlockMeta(remoteHostEntry{Name: "prod"}, `C:\Zeta\zetacode.exe`, `C:\workspace`)
+	// A `shell` controller starts an interactive login shell and ignores
+	// cmd/cmd:args; wavesrv only executes the argv through `cmd`.
+	if meta["view"] != "term" || meta["controller"] != "cmd" || meta["cmd"] != `C:\Zeta\zetacode.exe` {
 		t.Fatalf("meta = %+v", meta)
 	}
 	if meta["cmd:shell"] != false {
 		t.Fatalf("cmd:shell = %v", meta["cmd:shell"])
 	}
+	if meta["cmd:cwd"] != `C:\workspace` {
+		t.Fatalf("cmd:cwd = %v", meta["cmd:cwd"])
+	}
 	args, ok := meta["cmd:args"].([]string)
 	if !ok || strings.Join(args, " ") != "remote attach prod" {
 		t.Fatalf("cmd:args = %#v", meta["cmd:args"])
+	}
+	empty := remoteAttachBlockMeta(remoteHostEntry{Name: "prod"}, "  ", " ")
+	if empty["cmd"] != "zetacode" {
+		t.Fatalf("empty CLI fallback = %v", empty["cmd"])
+	}
+	if _, ok := empty["cmd:cwd"]; ok {
+		t.Fatalf("blank cwd must not pin the attach block: %+v", empty)
+	}
+	if empty["controller"] != "cmd" {
+		t.Fatalf("controller = %v", empty["controller"])
+	}
+}
+
+func TestRemoteListCommandUsesWorkspaceDir(t *testing.T) {
+	workspace := t.TempDir()
+	cmd := remoteListCommand(context.Background(), "  "+workspace+"  ")
+	if cmd.Dir != workspace {
+		t.Fatalf("remote list dir = %q, want workspace %q", cmd.Dir, workspace)
+	}
+	if got := strings.Join(cmd.Args[1:], " "); got != "remote list --json" {
+		t.Fatalf("remote list args = %q", got)
+	}
+	if cmd := remoteListCommand(context.Background(), "   "); cmd.Dir != "" {
+		t.Fatalf("blank workspace pinned dir %q", cmd.Dir)
+	}
+}
+
+func TestRemoteCLIUnsupportedErrorNamesCLIAndVersion(t *testing.T) {
+	err := remoteCLIUnsupportedError(`C:\npm\zetacode.cmd`, "Error: unknown flag: --json\nRun `zetacode --help` for available flags.\n")
+	if err == nil {
+		t.Fatal("unknown flag from an old CLI was not classified")
+	}
+	msg := err.Error()
+	for _, want := range []string{`C:\npm\zetacode.cmd`, "1.5.39", "ZETACODE_PATH"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("compat error %q missing %q", msg, want)
+		}
+	}
+	if remoteCLIUnsupportedError("zetacode", "ssh: connect to host prod.example port 22: refused") != nil {
+		t.Fatal("unrelated CLI stderr was classified as an old CLI")
+	}
+}
+
+func TestParseRemoteSshHostsRejectsInvalidNames(t *testing.T) {
+	for _, name := range []string{"-oProxyCommand=calc", "prod host", "prod;rm", "prod/../x"} {
+		raw := `{"hosts":[{"name":"` + name + `","host":"h","remotePort":43143}]}`
+		if _, err := parseRemoteSshHosts([]byte(raw)); err == nil {
+			t.Fatalf("invalid host name %q accepted", name)
+		}
+	}
+	if !validRemoteHostName("prod-1.example_2") {
+		t.Fatal("valid host name rejected")
 	}
 }
 
 func TestRemoteSSHDialogListsHostsAndAttachesThroughTunnel(t *testing.T) {
 	orig := runRemoteListCLI
 	defer func() { runRemoteListCLI = orig }()
-	runRemoteListCLI = func(context.Context) ([]byte, error) {
-		return []byte(`{"hosts":[{"id":"ssh-1","name":"prod","host":"prod.example","username":"lin","remotePort":43143,"scope":"user"}]}`), nil
+	workspace := t.TempDir()
+	var listDirs []string
+	runRemoteListCLI = func(_ context.Context, dir string) ([]byte, error) {
+		listDirs = append(listDirs, dir)
+		return []byte(`{"hosts":[{"id":"ssh-1","name":"prod","host":"prod.example","username":"lin","remotePort":43143,"scope":"project"}]}`), nil
 	}
 	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
 		return nil, nil
@@ -59,7 +119,7 @@ func TestRemoteSSHDialogListsHostsAndAttachesThroughTunnel(t *testing.T) {
 	app := NewApp(client)
 	defer app.Close()
 	attachShellRPC(app, client, rpc)
-	app.Snapshot.Set(testSnapshot("notes", nil))
+	app.Snapshot.Set(testSnapshot("term", map[string]any{"cmd:cwd": workspace}))
 	tt := ui.NewTester(app.View, 1000, 700)
 	defer tt.Close()
 
@@ -68,6 +128,9 @@ func TestRemoteSSHDialogListsHostsAndAttachesThroughTunnel(t *testing.T) {
 		hosts := app.remoteSSHHosts.Peek()
 		return len(hosts) == 1 && hosts[0].Name == "prod"
 	})
+	if len(listDirs) != 1 || listDirs[0] != workspace {
+		t.Fatalf("remote list dirs = %#v, want workspace %q", listDirs, workspace)
+	}
 	tt.Frame()
 	if !tt.HasText("prod") || !tt.HasText("lin@prod.example") || !tt.HasText("gateway 127.0.0.1:43143") {
 		t.Fatalf("Remote SSH dialog missing host details: %v", tt.Texts())
@@ -81,12 +144,16 @@ func TestRemoteSSHDialogListsHostsAndAttachesThroughTunnel(t *testing.T) {
 	})
 	call := fake.callsOf("createblock")[0]
 	payload := decodeCreateBlockCall(t, call.Data)
-	if payload.BlockDef.Meta["view"] != "term" || payload.BlockDef.Meta["cmd:shell"] != false {
-		t.Fatalf("remote attach meta = %+v", payload.BlockDef.Meta)
+	meta := payload.BlockDef.Meta
+	if meta["view"] != "term" || meta["cmd:shell"] != false || meta["controller"] != "cmd" {
+		t.Fatalf("remote attach meta = %+v", meta)
 	}
-	args, _ := payload.BlockDef.Meta["cmd:args"].([]any)
+	if meta["cmd:cwd"] != workspace {
+		t.Fatalf("remote attach cwd = %v, want workspace %q", meta["cmd:cwd"], workspace)
+	}
+	args, _ := meta["cmd:args"].([]any)
 	if len(args) != 3 || args[0] != "remote" || args[1] != "attach" || args[2] != "prod" {
-		t.Fatalf("remote attach args = %#v", payload.BlockDef.Meta["cmd:args"])
+		t.Fatalf("remote attach args = %#v", meta["cmd:args"])
 	}
 	if app.remoteSSHOpen.Peek() {
 		t.Fatal("dialog did not close after choosing host")
