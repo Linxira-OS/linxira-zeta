@@ -504,6 +504,20 @@ Open `/model` and enter the **Roles** view to assign roles and edit their fallba
 
 For a role, `modelRoles.<role>` is the primary and `retry.fallbackChains.<role>` is the fallback list. For model-kind roles, an unset chain uses that role's built-in priority list; `[]` explicitly means **no fallbacks**. The `retry.fallbackChains.default` chain is for chat-role/session fallback and never replaces a model-kind role's own chain. Explicit search entries such as `web/parallel`, `web/perplexity`, `web/exa`, and `web/firecrawl` are attempted as configured candidates, including their supported anonymous modes; missing required credentials still produce an availability error for that explicit entry.
 
+Per-agent and Vibe/Team target overrides live under `modelAgents` in `config.yml`. Each key is an agent name or the virtual Team/Vibe targets `worker` and `reviewer`; the value is a selector string or `{ model, thinkingLevel, fallback }`:
+
+```yaml
+modelAgents:
+   reviewer:
+      model: openai/gpt-5.2
+      thinkingLevel: low
+      fallback:
+         - openai/gpt-5-mini
+   worker: anthropic/claude-sonnet-4-5
+```
+
+For a `task` subagent the precedence is request/per-call `model` → `modelAgents.<agent>` → legacy `task.agentModelOverrides` → agent definition frontmatter → role/parent fallback. Vibe/Team workers use the same resolver below their explicit spawn arguments, persona, and role model. `fallbackScopes` provides scoped fallback chains (`agent`, `role`, `mode`, `retry`, `resume`, and model kinds); a scoped chain is independent and absent scopes do not inherit another scope.
+
 For one-shot searches, `omp search`, `omp q`, and `omp web-search` accept a catalog selector through `--model`, for example `omp web-search --model web/duckduckgo "current Bun release"`. The in-session `web_search` tool has no per-call model override: it follows `modelRoles.web` and `retry.fallbackChains.web`.
 
 Image selection likewise uses full catalog model selectors, not provider names: set `modelRoles.image`, its fallback chain, or the `generate_image` request's optional `model`. OpenRouter image models run through OpenRouter's native images API.
@@ -513,6 +527,8 @@ Existing configs are migrated automatically when loaded. Retired backend selecto
 | Key                    | Type    | Default                     | Notes                                                                                                                                                                                                                                                                                                                                                   |
 | ---------------------- | ------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `modelRoles`           | record  | `{}`                        | Map of role name to primary selector or ordered primary candidates. Custom chat roles can be introduced through assignments, `modelTags`, or `cycleOrder`. `--smol`/`--slow`/`--plan` and their `PI_*_MODEL` vars override those roles for a run; `--model` selects the active chat model.                                                              |
+| `modelAgents`          | record  | `{}`                        | Per-agent (or `worker`/`reviewer`) identity: a selector string or `{ model, thinkingLevel, fallback }`. Sits above legacy `task.agentModelOverrides`, agent frontmatter, and role/parent fallback.                                                                                                                                                       |
+| `fallbackScopes`       | record  | `{}`                        | Scoped fallback chain maps (`agent`, `role`, `mode`, `retry`, `resume`, and model kinds). Chains are independent; one scope never borrows another.                                                                                                                                                                                                      |
 | `modelRoleStorage`     | enum    | `global`                    | `global` saves model-selector role assignments in the active global/profile config; `project` saves only those role assignments in `<cwd>/.zeta/config.yml`. Missing project roles fall back to global roles.                                                                                                                                            |
 | `modelPresets`         | record  | `{}`                        | Named model presets, each `{ modelRoles, defaultThinkingLevel }`. Written by `/modelpreset save` and the `/models` Roles view (`s`); applied by `/modelpreset switch`. Saves write only the named entry to the global config; project-defined presets are listed and applied but never copied globally. See [Model presets](./models.md#model-presets). |
 | `modelTags`            | record  | `{}`                        | Custom role/tag metadata; can introduce additional chat roles.                                                                                                                                                                                                                                                                                          |

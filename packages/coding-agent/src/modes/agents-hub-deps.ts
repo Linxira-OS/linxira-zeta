@@ -7,6 +7,7 @@ import { isEnoent, prompt } from "@linxiraos/pi-utils";
 import { YAML } from "bun";
 import type { EffectiveExtensionRoots } from "../capability/types";
 import { getConfigDirs } from "../config";
+import { cfgModelAgents } from "../config/model-settings";
 import type { ModelRegistry } from "../config/model-registry";
 import {
 	resolveAgentAdvisorSelection,
@@ -30,6 +31,7 @@ import {
 } from "../task/agent-groups";
 import { validateUserGroupDraft, writeAgentGroups, writeUserGroup } from "../task/agent-presets";
 import { discoverAgents, type DiscoveryResult } from "../task/discovery";
+import { effectiveAgentModelOverride, updateModelAgentEntry } from "../task/agent-identity";
 import { resolveAgentPrewalkDefault } from "../task/prewalk";
 import { createModelBrowserSource } from "./model-browser-source";
 import {
@@ -77,15 +79,15 @@ export function createAgentsHubDeps(
 			const { agents } = await discoverAgents(cwd, undefined, extensionRoots());
 			const disabled = new Set(cfgTaskDisabledAgents.get(settings));
 			const overrides = cfgTaskAgentModelOverrides.get(settings);
+			const modelAgents = cfgModelAgents.get(settings);
 			const prewalkOverrides = cfgTaskAgentPrewalk.get(settings);
 			const advisorOverrides = cfgTaskAgentAdvisor.get(settings);
 			return agents.map(agent => {
-				const override = overrides[agent.name];
-				const overrideModel = (Array.isArray(override) ? override.join(",") : (override ?? "")).trim();
+				const overrideModel = effectiveAgentModelOverride(modelAgents, overrides, agent.name);
 				return {
 					...agent,
 					disabled: disabled.has(agent.name),
-					overrideModel: overrideModel || undefined,
+					overrideModel,
 					prewalkOverride: prewalkOverrides[agent.name]?.trim() || undefined,
 					advisorOverride: advisorOverrides[agent.name]?.trim() || undefined,
 				};
@@ -203,27 +205,39 @@ export function createAgentsHubDeps(
 		},
 		setAgentDisabled: (name, { disabled }) => cfgTaskDisabledAgents.setMember(settings, name, { member: disabled }),
 		setAgentOverride: (property, name, value) => {
-			const setting =
-				property === "model"
-					? cfgTaskAgentModelOverrides
-					: property === "prewalk"
-						? cfgTaskAgentPrewalk
-						: cfgTaskAgentAdvisor;
 			if (property !== "model") {
+				const setting = property === "prewalk" ? cfgTaskAgentPrewalk : cfgTaskAgentAdvisor;
 				setting.setEntry(settings, name, value);
 				return;
 			}
-			// A session-only pick (Alt+P) is a runtime override of the whole map and would mask this
-			// saved entry. Drop the override for `name` only; other agents keep their session picks.
-			const active = cfgTaskAgentModelOverrides.get(settings);
-			cfgTaskAgentModelOverrides.setEntry(settings, name, value);
-			cfgTaskAgentModelOverrides.clearOverride(settings);
-			const persisted = cfgTaskAgentModelOverrides.get(settings);
-			const sessionPicks = Object.entries(active).filter(
-				([agent, pick]) => agent !== name && JSON.stringify(pick) !== JSON.stringify(persisted[agent]),
+			// Write the canonical per-agent identity, preserving its thinking/fallback fields.
+			// A session-only pick (Alt+P) is a runtime override of the whole map and would mask
+			// this saved entry. Drop the override for `name` only; other agents keep their picks.
+			const activeAgents = cfgModelAgents.get(settings);
+			const current = Object.hasOwn(activeAgents, name) ? activeAgents[name] : undefined;
+			const nextEntry = updateModelAgentEntry(current, value);
+			cfgModelAgents.setEntry(settings, name, nextEntry);
+			cfgModelAgents.clearOverride(settings);
+			const persistedAgents = cfgModelAgents.get(settings);
+			const modelSessionPicks = Object.entries(activeAgents).filter(
+				([agent, pick]) => agent !== name && JSON.stringify(pick) !== JSON.stringify(persistedAgents[agent]),
 			);
-			if (sessionPicks.length > 0) {
-				cfgTaskAgentModelOverrides.override(settings, { ...persisted, ...Object.fromEntries(sessionPicks) });
+			if (modelSessionPicks.length > 0) {
+				cfgModelAgents.override(settings, { ...persistedAgents, ...Object.fromEntries(modelSessionPicks) });
+			}
+			// Migrate the legacy entry away so the canonical choice is the effective one.
+			const activeLegacy = cfgTaskAgentModelOverrides.get(settings);
+			cfgTaskAgentModelOverrides.setEntry(settings, name, undefined);
+			cfgTaskAgentModelOverrides.clearOverride(settings);
+			const persistedLegacy = cfgTaskAgentModelOverrides.get(settings);
+			const legacySessionPicks = Object.entries(activeLegacy).filter(
+				([agent, pick]) => agent !== name && JSON.stringify(pick) !== JSON.stringify(persistedLegacy[agent]),
+			);
+			if (legacySessionPicks.length > 0) {
+				cfgTaskAgentModelOverrides.override(settings, {
+					...persistedLegacy,
+					...Object.fromEntries(legacySessionPicks),
+				});
 			}
 		},
 		generateAgent: async (description, onText) => {

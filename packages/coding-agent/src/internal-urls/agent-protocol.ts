@@ -44,7 +44,8 @@ import {
 } from "../irc/mesh-protocol";
 import type { AgentKindModelChange, AgentModelChange, AgentSessionHandle } from "../session/agent-session-handle";
 import { discoverAgents, getAgent } from "../task/discovery";
-import { cfgTaskAgentModelOverrides, cfgTaskCrossInstance, cfgTaskDisabledAgents } from "../task/settings";
+import { resolveTaskAgentIdentity } from "../task/agent-identity";
+import { cfgTaskCrossInstance, cfgTaskDisabledAgents } from "../task/settings";
 import { spawnDenial } from "../task/spawn-policy";
 import { CLI_THINKING_LEVELS, parseCliThinkingLevel } from "../thinking/levels";
 import type { ToolSession } from "../tools";
@@ -362,10 +363,10 @@ async function resolveModelChange(session: ToolSession, selector: string): Promi
 	if (!agent) {
 		throw new Error(`Unknown agent kind "${kind}". Use a permitted task agent kind, optionally with :effort.`);
 	}
-	const overrides = cfgTaskAgentModelOverrides.get(session.settings);
+	const identity = resolveTaskAgentIdentity(session.settings, kind);
 	const patterns = resolveAgentModelPatterns({
 		settings: session.settings,
-		settingsOverride: Object.hasOwn(overrides, kind) ? overrides[kind] : undefined,
+		settingsOverride: identity.model ?? identity.legacyModel,
 		agentModel: agent.model,
 		activeModelPattern: session.getActiveModelString?.(),
 		fallbackModelPattern: session.getModelString?.(),

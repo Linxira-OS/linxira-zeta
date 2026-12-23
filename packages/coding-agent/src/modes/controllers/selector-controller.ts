@@ -179,9 +179,10 @@ import {
 
 import { cfgAdvisorSyncBacklog } from "../../advisor/settings";
 import { cfgBranchSummaryEnabled } from "../../session/context-settings";
-import { cfgCycleOrder, cfgDisabledProviders, cfgModelRoleStorage } from "../../config/model-settings";
+import { cfgCycleOrder, cfgDisabledProviders, cfgModelAgents, cfgModelRoleStorage } from "../../config/model-settings";
 import { cfgDefaultThinkingLevel, cfgRetryFallbackChains, cfgSessionWorktreeScope } from "../../session/settings";
 import { cfgResumeRecentCount, cfgTreeFilterMode } from "../settings";
+import { effectiveAgentModelOverride } from "../../task/agent-identity";
 import { cfgTaskAgentModelOverrides } from "../../task/settings";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { listThemes } from "@linxiraos/pi-tui/theme/loader";
@@ -961,8 +962,12 @@ export class SelectorController {
 		const currentSelector = current ? `${current.provider}/${current.id}` : undefined;
 		// Preselect the effective Task model in task mode: the configured override,
 		// else the session model (the bundled task agent inherits it by default).
-		const taskOverride = cfgTaskAgentModelOverrides.get(this.ctx.settings).task;
-		const taskSelector = (Array.isArray(taskOverride) ? taskOverride[0] : taskOverride) ?? currentSelector;
+		const taskOverride = effectiveAgentModelOverride(
+			cfgModelAgents.get(this.ctx.settings),
+			cfgTaskAgentModelOverrides.get(this.ctx.settings),
+			"task",
+		);
+		const taskSelector = taskOverride ?? currentSelector;
 		const menu = this.#claimMenu(menuKind);
 		const done = () => {
 			if (this.#openMenus.get(menuKind) !== menu) return;
@@ -1037,8 +1042,8 @@ export class SelectorController {
 				if (!isCurrent()) return;
 				// Session-only: layer the Task override onto the runtime settings
 				// layer so it is never persisted, mirroring the session-model pick.
-				cfgTaskAgentModelOverrides.override(this.ctx.settings, {
-					...cfgTaskAgentModelOverrides.get(this.ctx.settings),
+				cfgModelAgents.override(this.ctx.settings, {
+					...cfgModelAgents.get(this.ctx.settings),
 					task: selector,
 				});
 				this.ctx.showStatus(`Task subagent model (session-only): ${selector}. Use /agents to persist.`);

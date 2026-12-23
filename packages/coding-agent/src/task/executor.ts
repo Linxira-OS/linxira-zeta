@@ -135,6 +135,7 @@ import { agentDisplayName } from "./agent-groups";
 import { attributeSubagentError } from "./error-attribution";
 import { generateTaskLabel } from "./label";
 import { resolveAgentPrewalkDefault } from "./prewalk";
+import { resolveTaskAgentIdentity } from "./agent-identity";
 import { isReadOnlyAgent } from "./read-only-policy";
 import { formatTaskResultSummary } from "./result-summary";
 import { subprocessToolRegistry } from "./subprocess-tool-registry";
@@ -351,6 +352,22 @@ function resolveSubagentRetryFallbackCandidates(
 	return candidates;
 }
 
+/** Drop disabled-provider entries from a fallback chain while keeping unresolved selectors. */
+function filterSubagentFallbackChain(
+	settings: Settings,
+	modelRegistry: ModelRegistry,
+	chain: readonly string[] | undefined,
+): string[] | undefined {
+	if (!Array.isArray(chain) || !chain.every(entry => typeof entry === "string")) {
+		return undefined;
+	}
+	const disabledProviders = new Set(cfgDisabledProviders.get(settings));
+	return chain.filter(entry => {
+		const resolved = resolveModelOverride([entry], modelRegistry, settings);
+		return !resolved.model || !disabledProviders.has(resolved.model.provider);
+	});
+}
+
 /**
  * Chain a single-model subagent inherits when its own model patterns supply no
  * fallbacks of their own. The child is pinned to a `subagent:<id>` role whose
@@ -379,11 +396,7 @@ function resolveSubagentInheritedRetryFallbackChain(
 	if (!Array.isArray(fallbackChain) || !fallbackChain.every(entry => typeof entry === "string")) {
 		return undefined;
 	}
-	const disabledProviders = new Set(cfgDisabledProviders.get(settings));
-	return fallbackChain.filter(entry => {
-		const resolved = resolveModelOverride([entry], modelRegistry, settings);
-		return !resolved.model || !disabledProviders.has(resolved.model.provider);
-	});
+	return filterSubagentFallbackChain(settings, modelRegistry, fallbackChain);
 }
 
 function installSubagentRetryFallbackChain(args: {
@@ -391,10 +404,12 @@ function installSubagentRetryFallbackChain(args: {
 	id: string;
 	candidates: SubagentRetryFallbackCandidate[];
 	inheritedFallbackChain: string[] | undefined;
+	/** Explicit `modelAgents`/scoped chain: presence wins over candidates and inheritance; [] disables fallbacks. */
+	configuredFallbackChain?: readonly string[];
 	model: Model<Api> | undefined;
 	authFallbackUsed: boolean;
 }): string | undefined {
-	const { settings, id, candidates, inheritedFallbackChain, model, authFallbackUsed } = args;
+	const { settings, id, candidates, inheritedFallbackChain, configuredFallbackChain, model, authFallbackUsed } = args;
 	if (!model || authFallbackUsed || candidates.length === 0) return undefined;
 
 	const selectedIndex = candidates.findIndex(
@@ -402,8 +417,10 @@ function installSubagentRetryFallbackChain(args: {
 	);
 	if (selectedIndex < 0) return undefined;
 	const fallbackSelectors = candidates.slice(selectedIndex + 1).map(candidate => candidate.selector);
-	// A single configured model may reuse its role's (or the default) configured chain, but never an implicit parent fallback.
-	const fallbackChain = fallbackSelectors.length > 0 ? fallbackSelectors : inheritedFallbackChain;
+	// An explicit per-agent chain wins over implicit multi-model candidates and
+	// role/default inheritance. Without one, keep the existing precedence.
+	const fallbackChain =
+		configuredFallbackChain ?? (fallbackSelectors.length > 0 ? fallbackSelectors : inheritedFallbackChain);
 	if (!Array.isArray(fallbackChain) || !fallbackChain.every(entry => typeof entry === "string")) {
 		return undefined;
 	}
@@ -470,7 +487,7 @@ export function collectIrcPeerRoster(
 /** Options for subagent execution */
 export interface ExecutorOptions {
 	/** Zeta agent mode. */
-	agentMode?: unknown;
+	agentMode?: string;
 	cwd: string;
 	/** Cost gate of the parent session tree; the subagent's requests count toward it. */
 	costGate?: CostGateApi;
@@ -517,6 +534,12 @@ export interface ExecutorOptions {
 	modelOverride?: string | string[];
 	/** Explicit pre-expansion model role alias selected for this run. */
 	modelRole?: string;
+	/** Explicit fallback chain from `modelAgents`/`fallbackScopes`; presence replaces inherited chains. */
+	modelFallbackChain?: readonly string[];
+	/** Explicit `modelAgents.thinkingLevel`; wins over lower-priority selector suffixes. */
+	identityThinkingLevel?: ConfiguredThinkingLevel;
+	/** False for a host/per-call or extension-selected model; `modelAgents` must not reinterpret it. */
+	applyAgentIdentity?: boolean;
 	/** Extension routing note for the chosen model; surfaced as `resolvedModelRoute`. */
 	modelRoute?: string;
 	/**
@@ -4925,6 +4948,29 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 	}
 
 	const settings = options.settings ?? Settings.isolated();
+	// Direct executor callers (no pre-resolved modelOverride) still get the
+	// same `modelAgents`/legacy identity resolution as task and Vibe spawns.
+	const directIdentity =
+		options.applyAgentIdentity !== false && options.perCallModelGrants === undefined && modelOverride === undefined
+			? resolveTaskAgentIdentity(settings, agent.name, options.agentMode)
+			: undefined;
+	const directIdentityApplies =
+		directIdentity !== undefined &&
+		(directIdentity.model !== undefined ||
+			directIdentity.legacyModel !== undefined ||
+			directIdentity.thinkingLevel !== undefined ||
+			directIdentity.fallback !== undefined);
+	const directModel = directIdentityApplies ? (directIdentity.model ?? directIdentity.legacyModel) : undefined;
+	const spawnModelOverride = directModel ?? modelOverride;
+	const spawnModelRole = directModel === undefined ? modelRole : resolveExplicitModelRole(directModel, settings);
+	const spawnModelFallbackChain =
+		options.modelFallbackChain ?? (directIdentityApplies ? directIdentity.fallback : undefined);
+	const spawnIdentityThinkingLevel =
+		options.identityThinkingLevel ?? (directIdentityApplies ? directIdentity.thinkingLevel : undefined);
+	const spawnThinkingLevel =
+		directIdentityApplies && directIdentity.thinkingLevel !== undefined
+			? directIdentity.thinkingLevel
+			: thinkingLevel;
 	// Per-agent advisor: the agent definition's `advisor` frontmatter or the
 	// `task.agentAdvisor` settings override (agent name → "on"/"off"/model
 	// pattern) pairs the spawned session with an advisor. Subagents default to
@@ -5008,7 +5054,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 		isIrcEnabled(subagentSettings, childDepth) &&
 		(toolNames === undefined || toolNames.includes("write"));
 
-	const modelPatterns = normalizeModelPatterns(modelOverride ?? agent.model);
+	const modelPatterns = normalizeModelPatterns(spawnModelOverride ?? agent.model);
 	const sessionFile = subtaskSessionFile ?? null;
 	const spawnsEnv = atMaxDepth
 		? ""
@@ -5034,8 +5080,8 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 		parentActiveModelPattern: options.parentActiveModelPattern,
 		parentActiveProvider: options.parentActiveProvider,
 		journalTaskLabel: options.journalTaskLabel,
-		modelOverride,
-		modelRole,
+		modelOverride: spawnModelOverride,
+		modelRole: spawnModelRole,
 		modelRoute: options.modelRoute,
 		signal,
 		onProgress,
@@ -5063,8 +5109,8 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 		agent,
 		completionProbe,
 		description: options.description,
-		modelOverride,
-		modelRole,
+		modelOverride: spawnModelOverride,
+		modelRole: spawnModelRole,
 		eventBus: options.eventBus,
 		subagentEventBus: options.subagentEventBus,
 		parentToolCallId: options.parentToolCallId,
@@ -5154,12 +5200,17 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 					null)
 				: undefined;
 			const configuredModelPatterns = resolveConfiguredModelPatterns(modelPatterns, settings);
+			const explicitFallbackChain = spawnModelFallbackChain;
+			const configuredFallbackChain =
+				explicitFallbackChain === undefined
+					? undefined
+					: filterSubagentFallbackChain(subagentSettings, modelRegistry, explicitFallbackChain);
 			const inheritedRetryFallbackChain =
-				configuredModelPatterns.length === 1
+				configuredFallbackChain === undefined && configuredModelPatterns.length === 1
 					? resolveSubagentInheritedRetryFallbackChain(
 							subagentSettings,
 							modelRegistry,
-							modelRole ?? resolveExplicitModelRole(modelPatterns, subagentSettings),
+							spawnModelRole ?? resolveExplicitModelRole(modelPatterns, subagentSettings),
 						)
 					: undefined;
 			const {
@@ -5233,6 +5284,13 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 								const candidate = resolveModelOverride([entry], modelRegistry, subagentSettings).model;
 								return candidate?.provider === allowedProvider;
 							}),
+				configuredFallbackChain:
+					allowedProvider === undefined
+						? configuredFallbackChain
+						: configuredFallbackChain?.filter(entry => {
+								const candidate = resolveModelOverride([entry], modelRegistry, subagentSettings).model;
+								return candidate?.provider === allowedProvider;
+							}),
 				model,
 				authFallbackUsed,
 			});
@@ -5270,15 +5328,23 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 				explicitThinkingLevel && resolvedThinkingLevel !== AUTO_THINKING
 					? clampThinkingLevelToCeiling(model, resolvedThinkingLevel, spawnEffortCeiling)
 					: resolvedThinkingLevel;
-			const agentThinkingLevel = defaultWorkerThinkingSelector(model, thinkingLevel);
+			const agentThinkingLevel = defaultWorkerThinkingSelector(model, spawnThinkingLevel);
+			const identityThinkingLevel =
+				spawnIdentityThinkingLevel === undefined
+					? undefined
+					: defaultWorkerThinkingSelector(model, spawnIdentityThinkingLevel);
 			if (model) {
 				const displayLevel =
 					effortLevel ??
-					(explicitThinkingLevel
-						? explicitLevel
-						: agentThinkingLevel !== undefined && agentThinkingLevel !== AUTO_THINKING
-							? agentThinkingLevel
-							: undefined);
+					(identityThinkingLevel !== undefined
+						? identityThinkingLevel !== AUTO_THINKING
+							? identityThinkingLevel
+							: undefined
+						: explicitThinkingLevel
+							? explicitLevel
+							: agentThinkingLevel !== undefined && agentThinkingLevel !== AUTO_THINKING
+								? agentThinkingLevel
+								: undefined);
 				progress.resolvedModelIdentity = formatModelStringWithRouting(model);
 				progress.resolvedThinkingLevel = displayLevel;
 				progress.resolvedModel =
@@ -5286,12 +5352,17 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 						? formatModelSelectorValue(progress.resolvedModelIdentity, displayLevel)
 						: progress.resolvedModelIdentity;
 			}
-			// Precedence: per-call `:level` > caller `effort` > explicit `:level`
-			// suffix on the resolved model pattern > agent-definition default
-			// (e.g. task's `auto`; DeepSeek workers resolve this to max) >
-			// pattern-derived level.
+			// Precedence: per-call `:level` > caller `effort` > configured
+			// `modelAgents.thinkingLevel` > explicit `:level` suffix on the resolved
+			// model pattern > agent-definition default (e.g. task's `auto`; DeepSeek
+			// workers resolve this to max) > pattern-derived level.
 			const effectiveThinkingLevel =
-				effortLevel ?? (explicitThinkingLevel ? explicitLevel : (agentThinkingLevel ?? resolvedThinkingLevel));
+				effortLevel ??
+				(identityThinkingLevel !== undefined
+					? identityThinkingLevel
+					: explicitThinkingLevel
+						? explicitLevel
+						: (agentThinkingLevel ?? resolvedThinkingLevel));
 			resolvedAt = performance.now();
 			const effectiveCwd = worktree ?? cwd;
 			const sessionManagerPromise = sessionFile
@@ -5427,13 +5498,15 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 					oauthAccountPools: options.oauthAccountPools,
 					inheritedSessionAgents: options.inheritedSessionAgents,
 					model,
-					modelPattern: model || modelOverride === undefined ? undefined : modelPatterns,
+					modelPattern: model || spawnModelOverride === undefined ? undefined : modelPatterns,
 					modelPatternParentFallback:
-						model || modelOverride === undefined ? undefined : options.parentActiveModelPattern,
+						model || spawnModelOverride === undefined ? undefined : options.parentActiveModelPattern,
 					modelPatternFallbackRole:
-						model || modelOverride === undefined ? undefined : subagentRetryFallbackRole(id),
+						model || spawnModelOverride === undefined ? undefined : subagentRetryFallbackRole(id),
 					modelPatternDefaultFallbackChain:
-						model || modelOverride === undefined ? undefined : inheritedRetryFallbackChain,
+						model || spawnModelOverride === undefined
+							? undefined
+							: (configuredFallbackChain ?? inheritedRetryFallbackChain),
 					thinkingLevel: effectiveThinkingLevel,
 					...(perCallModelGrants || allowedProvider !== undefined
 						? {
@@ -5601,9 +5674,13 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 			// says why): name the agent and the setting to fix instead of letting the
 			// first prompt fail with the generic `/login` error.
 			if (!session.model && modelFallbackMessage) {
-				const role = modelRole ?? resolveExplicitModelRole(modelOverride ?? agent.model, subagentSettings);
+				const role =
+					spawnModelRole ?? resolveExplicitModelRole(spawnModelOverride ?? agent.model, subagentSettings);
 				const configure = [
 					...(role ? [`\`modelRoles.${role}\``] : []),
+					...(directIdentityApplies && directIdentity.model !== undefined
+						? [`\`modelAgents.${agent.name}.model\``]
+						: []),
 					`\`task.agentModelOverrides.${agent.name}\``,
 				].join(" or ");
 				throw new Error(
@@ -5695,7 +5772,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 				tools: persistedSubagentTools,
 				mountedTools: session.getMountedToolCommandNames(),
 				agent: agent.name,
-				modelRole: modelRole ?? resolveExplicitModelRole(modelOverride ?? agent.model, subagentSettings),
+				modelRole: spawnModelRole ?? resolveExplicitModelRole(spawnModelOverride ?? agent.model, subagentSettings),
 				resolvedModel: progress.resolvedModel,
 				...(perCallModelGrants
 					? {
@@ -5972,8 +6049,8 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 			agent,
 			task,
 			assignment,
-			modelOverride,
-			modelRole,
+			modelOverride: spawnModelOverride,
+			modelRole: spawnModelRole,
 			outputSchema,
 			outputSchemaMode: options.outputSchemaMode,
 			outputSchemaSource: options.outputSchemaSource,

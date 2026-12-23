@@ -2,9 +2,11 @@
 
 ## 下一版本（Unreleased）
 
-### Zeta 1.5.38（开发中）
+### Zeta 1.5.38
 
 - 修复 npm 发布身份（REQ-277）：所有发布包的 `repository.url`/`bugs.url`、native leaf 生成清单和 `setup-npm-trust.ts` 默认仓库改用规范的 `Linxira/linxira-zeta` GitHub 仓库，与 GitHub Actions OIDC trusted publishing 身份一致；修复 1.5.36/1.5.37 npm 发布在 trusted-publisher 校验处返回 404 的问题，使 npm 恢复发布。1.5.36/1.5.37 的 GitHub Releases 已发布，npm 版本由本版恢复。
+- 模型配置统一（`modelAgents` canonical）：normal `task`、Vibe/Team worker、Agents Hub 与 Models 页面统一解析 model、thinkingLevel 与 scoped fallback；旧 `task.agentModelOverrides` 保留为迁移回退，Vibe/Team virtual target 走统一解析。
+- MyGo 上游 pin 升级到 `v1.0.0-beta.15`，适配 markdown `OnLink` 返回 `bool` 的新签名，panel/TSP 链接行为保持兼容。
 
 ### Zeta 1.5.37
 

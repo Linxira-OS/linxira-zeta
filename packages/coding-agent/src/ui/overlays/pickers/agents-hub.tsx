@@ -82,7 +82,7 @@ export interface HubAgent {
 	prewalk?: boolean | string;
 	advisor?: boolean | string;
 	disabled: boolean;
-	/** `task.agentModelOverrides[name]` as a comma-joined pattern list. */
+	/** Effective per-agent override: canonical `modelAgents[name]` first, then legacy `task.agentModelOverrides[name]`. */
 	overrideModel?: string;
 	/** `task.agentPrewalk[name]`: "on", "off", or a model pattern. */
 	prewalkOverride?: string;

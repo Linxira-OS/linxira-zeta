@@ -21,6 +21,7 @@ import * as executorModule from "@linxiraos/zeta/task/executor";
 import * as nameGenerator from "@linxiraos/zeta/task/name-generator";
 import type { SingleResult } from "@linxiraos/zeta/task/task-details";
 import type { ToolSession } from "@linxiraos/zeta/tools";
+import type { ConfiguredThinkingLevel } from "@linxiraos/zeta/utils/render-utils";
 import type { VibeCli } from "@linxiraos/zeta/tools/details/vibe";
 import { VibeSessionRegistry } from "@linxiraos/zeta/vibe/runtime";
 
@@ -109,6 +110,28 @@ describe("vibe worker spawn options", () => {
 
 		expect(options.modelOverride).toEqual(["openai-codex/sol"]);
 		expect(options.modelRole).toBeUndefined();
+	});
+
+	it("uses modelAgents model, thinking and fallback ahead of legacy overrides", async () => {
+		const options = await spawnAndCaptureOptions(
+			"good",
+			Settings.isolated({
+				modelRoles: { default: "anthropic/opus", task: "anthropic/sonnet" },
+				modelAgents: {
+					worker: {
+						model: "openai/canonical",
+						thinkingLevel: "high",
+						fallback: ["openai/fallback"],
+					},
+				},
+				"task.agentModelOverrides": { task: "openai-codex/legacy", worker: "openai-codex/legacy" },
+			}),
+		);
+
+		expect(options.modelOverride).toBe("openai/canonical");
+		expect(options.thinkingLevel).toBe("high" as ConfiguredThinkingLevel);
+		expect(options.identityThinkingLevel).toBe("high" as ConfiguredThinkingLevel);
+		expect(options.modelFallbackChain).toEqual(["openai/fallback"]);
 	});
 
 	it("restricts the first spawn to the worker agent's account pool, as revival does", async () => {

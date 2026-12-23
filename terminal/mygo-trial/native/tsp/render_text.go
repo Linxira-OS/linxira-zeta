@@ -73,8 +73,15 @@ func normalizeSpans(v any) []textSpan {
 func (rc *renderContext) markdownOptions(n *Node) *markdown.Options {
 	opts := &markdown.Options{
 		Extensions: parser.Default | parser.ExtDollarMath,
-		OnLink: func(url string) {
+		// MyGo beta.15 OnLink reports whether the app handled the click:
+		// in-page anchors stay with the view's built-in scrolling and
+		// unsupported schemes stay ignored.
+		OnLink: func(url string) bool {
+			if strings.HasPrefix(url, "#") || safeHref(url) == "" {
+				return false
+			}
 			rc.openURL(url)
+			return true
 		},
 		Math: func(tex string) {
 			rc.mathBlock(tex, true)

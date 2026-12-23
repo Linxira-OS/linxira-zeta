@@ -33,7 +33,7 @@ import {
 	type AsyncJobRunResult,
 } from "../async/job-manager";
 import { validateAgentAccountPools } from "../config/account-pools";
-import { resolveAgentModelSelection } from "../config/model-resolver";
+import { resolveAgentModelSelection, resolveExplicitModelRole } from "../config/model-resolver";
 import {
 	assignWorkerGoal,
 	clearWorkerGoal,
@@ -65,7 +65,7 @@ import {
 } from "./lifecycle";
 import { CLI_THINKING_LEVELS, parseCliThinkingLevel } from "../thinking/levels";
 import { resolveSubagentModelOverride } from "../task/model-switch";
-import { resolveTaskAgentIdentity } from "../task/agent-identity";
+import { resolveTaskAgentIdentity, type TaskAgentIdentity } from "../task/agent-identity";
 import type { ConfiguredThinkingLevel } from "../utils/render-utils";
 import {
 	attachStructuredOutputMetadata,
@@ -118,7 +118,7 @@ import { calculateTokensPerSecond } from "../utils/token-rate";
 
 import { type VibeBroadcastOutcome, type VibeCli, type VibeGoalOp, type VibeGoalOutcome } from "../tools/details/vibe";
 
-import { cfgTaskAgentAccountPools, cfgTaskAgentModelOverrides, cfgTaskEnableLsp } from "../task/settings";
+import { cfgTaskAgentAccountPools, cfgTaskEnableLsp } from "../task/settings";
 import {
 	deliverPendingTeamRoomEvents,
 	isActiveTeamScope,
@@ -175,25 +175,44 @@ function modelSelectorFromOverride(override: string | string[] | undefined): str
 	return typeof first === "string" && first.trim() ? first.trim() : undefined;
 }
 
+interface WorkerModelDefaults {
+	readonly identity?: TaskAgentIdentity;
+	readonly model?: string;
+	readonly thinkingLevel?: ConfiguredThinkingLevel;
+}
+
+/** Bundled agent's model role, used to key fallback scopes while resolving a worker target. */
+function bundledWorkerRole(target: string): string | undefined {
+	const agent = getBundledAgent(target);
+	return agent?.model ? resolveExplicitModelRole(agent.model) : undefined;
+}
+
 /**
- * Configured `modelAgents` default for a worker, below explicit args/persona/role
- * and above the bundled CLI default. Checks the role id first, then the virtual
- * `worker` target, then the bundled agent name (`task`/`sonic`).
+ * Configured defaults for a worker from the same resolver as a normal task
+ * spawn: `modelAgents` first, legacy `task.agentModelOverrides` second, then the
+ * bundled agent definition. Checks the role id first, then the virtual
+ * `worker` target, then the bundled agent name.
  */
 function configuredWorkerModelDefaults(
 	settings: ToolSession["settings"],
 	targets: readonly string[],
-): { model?: string; thinkingLevel?: ConfiguredThinkingLevel } {
+): WorkerModelDefaults {
+	let fallbackOnly: TaskAgentIdentity | undefined;
 	for (const target of targets) {
 		if (!target) continue;
-		const identity = resolveTaskAgentIdentity(settings, target);
-		if (identity.model === undefined && identity.thinkingLevel === undefined) continue;
-		return {
-			...(identity.model === undefined ? {} : { model: identity.model }),
-			...(identity.thinkingLevel === undefined ? {} : { thinkingLevel: identity.thinkingLevel }),
-		};
+		const role = bundledWorkerRole(target);
+		const identity = resolveTaskAgentIdentity(settings, target, "vibe", role === undefined ? {} : { role });
+		const model = identity.model ?? identity.legacyModel;
+		if (model !== undefined || identity.thinkingLevel !== undefined) {
+			return {
+				identity,
+				...(identity.model === undefined ? {} : { model: identity.model }),
+				...(identity.thinkingLevel === undefined ? {} : { thinkingLevel: identity.thinkingLevel }),
+			};
+		}
+		if (identity.fallback !== undefined && fallbackOnly === undefined) fallbackOnly = identity;
 	}
-	return {};
+	return fallbackOnly === undefined ? {} : { identity: fallbackOnly };
 }
 
 /** Rebuild a persisted worker's Team scope from lifecycle metadata + current catalog. */
@@ -372,6 +391,10 @@ interface ResolvedVibeWorker {
 	modelOverride?: string | string[];
 	/** Pre-expansion role alias behind {@link modelOverride}, when the worker agent named one. */
 	modelRole?: string;
+	/** Explicit fallback chain from `modelAgents`/`fallbackScopes` for this worker. */
+	modelFallbackChain?: readonly string[];
+	/** Selected thinking level with identity priority when the worker model came from config. */
+	identityThinkingLevel?: ConfiguredThinkingLevel;
 }
 
 interface VibeTurnSchema {
@@ -431,6 +454,10 @@ interface VibeRecord {
 	modelOverride?: string | string[];
 	/** Pre-expansion role alias behind {@link modelOverride}, when the worker agent named one. */
 	modelRole?: string;
+	/** Explicit fallback chain from `modelAgents`/`fallbackScopes` for this worker. */
+	modelFallbackChain?: readonly string[];
+	/** Selected thinking level with identity priority when the worker model came from config. */
+	identityThinkingLevel?: ConfiguredThinkingLevel;
 	state: VibeSessionState;
 	createdAt: number;
 	lastActivityAt: number;
@@ -1182,25 +1209,56 @@ export class VibeSessionRegistry {
 		if (options.sync !== false) await this.#syncTeamMembersForRecord(record);
 	}
 
-	#resolveWorker(session: VibeParentSession, cli: VibeCli, model?: string): ResolvedVibeWorker {
+	#resolveWorker(
+		session: VibeParentSession,
+		cli: VibeCli,
+		model?: string,
+		options: {
+			role?: string;
+			identity?: TaskAgentIdentity;
+			identityThinkingLevel?: ConfiguredThinkingLevel;
+		} = {},
+	): ResolvedVibeWorker {
 		const agentName = VIBE_CLI_AGENT[cli];
 		const agent = getBundledAgent(agentName);
 		if (!agent) {
 			throw new ToolError(`Bundled agent "${agentName}" for vibe cli "${cli}" is unavailable.`);
 		}
-		if (model?.trim()) return { agent, modelOverride: model.trim(), modelRole: "persona" };
-		const agentModelOverrides = cfgTaskAgentModelOverrides.get(session.settings);
+		if (model?.trim()) {
+			if (options.identity === undefined) return { agent, modelOverride: model.trim(), modelRole: "persona" };
+			const identity = options.identity;
+			const identityThinkingLevel = options.identityThinkingLevel ?? identity.thinkingLevel;
+			return {
+				agent,
+				modelOverride: model.trim(),
+				modelRole: resolveExplicitModelRole(model, session.settings),
+				...(identity.fallback === undefined ? {} : { modelFallbackChain: identity.fallback }),
+				...(identityThinkingLevel === undefined ? {} : { identityThinkingLevel }),
+			};
+		}
+		const identity =
+			options.identity ??
+			configuredWorkerModelDefaults(session.settings, [options.role ?? "", "worker", agentName]).identity;
 		// Same contract as the task spawn path: the expansion discards the role
 		// alias (`@task`, `@smol`), so patterns and role identity come from one
 		// call — the child's inherited retry-fallback chain is keyed off the role.
+		const settingsOverride = identity?.model ?? identity?.legacyModel ?? model?.trim();
 		const { patterns, role } = resolveAgentModelSelection({
-			settingsOverride: agentModelOverrides[agentName],
+			settingsOverride,
 			agentModel: agent.model,
 			settings: session.settings,
 			activeModelPattern: session.getActiveModelString?.(),
 			fallbackModelPattern: session.getModelString?.(),
 		});
-		return { agent, modelOverride: patterns, modelRole: role };
+		const identityThinkingLevel =
+			identity === undefined ? undefined : (options.identityThinkingLevel ?? identity.thinkingLevel);
+		return {
+			agent,
+			modelOverride: patterns,
+			modelRole: role,
+			...(identity?.fallback === undefined ? {} : { modelFallbackChain: identity.fallback }),
+			...(identityThinkingLevel === undefined ? {} : { identityThinkingLevel }),
+		};
 	}
 
 	/**
@@ -1739,6 +1797,28 @@ export class VibeSessionRegistry {
 		const restoredThinking = restoredThinkingSelector(
 			spawn.thinking ?? spawn.team?.thinking ?? personaPack?.thinking,
 		);
+		const role = spawn.identity?.role;
+		const workerDefaults = configuredWorkerModelDefaults(session.settings, [
+			role ?? "",
+			"worker",
+			VIBE_CLI_AGENT[spawn.cli],
+		]);
+		const restoredIdentity =
+			workerDefaults.identity !== undefined &&
+			(restoredModel === undefined || restoredModel === workerDefaults.model)
+				? workerDefaults.identity
+				: undefined;
+		const resolvedWorker = this.#resolveWorker(session, spawn.cli, restoredModel, {
+			...(role === undefined ? {} : { role }),
+			...(restoredIdentity === undefined
+				? {}
+				: {
+						identity: restoredIdentity,
+						...((restoredThinking ?? workerDefaults.thinkingLevel)
+							? { identityThinkingLevel: restoredThinking ?? workerDefaults.thinkingLevel }
+							: {}),
+					}),
+		});
 		return {
 			id: spawn.id,
 			cli: spawn.cli,
@@ -1752,7 +1832,7 @@ export class VibeSessionRegistry {
 			identity: spawn.identity ?? { role: "worker", generation: 1, lifecycle: "resident" },
 			...(restoredModel ? { modelSelector: restoredModel } : {}),
 			...(restoredThinking ? { thinking: restoredThinking } : {}),
-			...this.#resolveWorker(session, spawn.cli, restoredModel),
+			...resolvedWorker,
 			state: "idle",
 			createdAt: spawn.createdAt,
 			expiresAt:
@@ -2155,8 +2235,13 @@ export class VibeSessionRegistry {
 			const resolvedWorker = this.#resolveWorker(session, record.cli, nextModel);
 			record.modelOverride = resolvedWorker.modelOverride;
 			record.modelRole = resolvedWorker.modelRole;
+			record.modelFallbackChain = undefined;
+			record.identityThinkingLevel = undefined;
 		}
-		if (args.thinking !== undefined) record.thinking = nextThinking;
+		if (args.thinking !== undefined) {
+			record.thinking = nextThinking;
+			if (record.identityThinkingLevel !== undefined) record.identityThinkingLevel = nextThinking;
+		}
 		this.#notifyChanged();
 		return {
 			id: record.id,
@@ -2457,19 +2542,34 @@ export class VibeSessionRegistry {
 		const roleModel = catalogRole?.model;
 		const roleThinking = catalogRole?.thinking;
 		const agentDefaults = configuredWorkerModelDefaults(session.settings, [role, "worker", VIBE_CLI_AGENT[args.cli]]);
-		const modelSelector =
+		const higherModel =
 			explicitModel ??
 			previous?.modelSelector ??
 			(personaModel === undefined ? undefined : workerModelSelector(personaModel)) ??
-			(roleModel === undefined ? undefined : workerModelSelector(roleModel)) ??
-			(agentDefaults.model === undefined ? undefined : workerModelSelector(agentDefaults.model));
+			(roleModel === undefined ? undefined : workerModelSelector(roleModel));
+		const modelSelector =
+			higherModel ?? (agentDefaults.model === undefined ? undefined : workerModelSelector(agentDefaults.model));
 		const thinking =
 			explicitThinking ??
 			previous?.thinking ??
 			(personaThinking === undefined ? undefined : workerThinkingSelector(personaThinking)) ??
 			(roleThinking === undefined ? undefined : workerThinkingSelector(roleThinking)) ??
 			agentDefaults.thinkingLevel;
-		const { agent, modelOverride, modelRole } = this.#resolveWorker(session, args.cli, modelSelector);
+		const workerIdentity = higherModel === undefined ? agentDefaults.identity : undefined;
+		const { agent, modelOverride, modelRole, modelFallbackChain, identityThinkingLevel } = this.#resolveWorker(
+			session,
+			args.cli,
+			modelSelector,
+			{
+				role,
+				...(workerIdentity === undefined
+					? {}
+					: {
+							identity: workerIdentity,
+							...(thinking === undefined ? {} : { identityThinkingLevel: thinking }),
+						}),
+			},
+		);
 		const requested = sanitizeAgentId(args.name);
 		const baseName = requested ?? (args.name ? generateTaskName() : `${role}-${generation}`);
 		if (!session.agentOutputManager) {
@@ -2518,6 +2618,8 @@ export class VibeSessionRegistry {
 			...(thinking ? { thinking } : {}),
 			modelOverride,
 			modelRole,
+			...(modelFallbackChain === undefined ? {} : { modelFallbackChain }),
+			...(identityThinkingLevel === undefined ? {} : { identityThinkingLevel }),
 			state: "starting",
 			createdAt,
 			expiresAt,
@@ -3435,6 +3537,8 @@ export class VibeSessionRegistry {
 			detached: true,
 			modelOverride: record.modelOverride,
 			modelRole: record.modelRole,
+			...(record.modelFallbackChain === undefined ? {} : { modelFallbackChain: record.modelFallbackChain }),
+			...(record.identityThinkingLevel === undefined ? {} : { identityThinkingLevel: record.identityThinkingLevel }),
 			agentMode: "vibe",
 			parentActiveModelPattern: parent.getActiveModelString?.(),
 			thinkingLevel: record.thinking ?? record.agent.thinkingLevel,

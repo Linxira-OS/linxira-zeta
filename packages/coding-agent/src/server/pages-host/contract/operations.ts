@@ -468,7 +468,7 @@ export interface AgentDefinitionDeleteInput {
 	readonly expectedHash?: string;
 }
 
-/** Persist `task.disabledAgents` / `task.agentModelOverrides` / `task.agentPrewalk` / `task.agentAdvisor`. */
+/** Persist `task.disabledAgents` / canonical `modelAgents` (legacy `task.agentModelOverrides` migrates) / `task.agentPrewalk` / `task.agentAdvisor`. */
 export interface AgentDefinitionConfigureInput {
 	readonly name: string;
 	readonly disabled?: boolean;
