@@ -35,7 +35,7 @@ import { compareVersions } from "../packages/utils/src/version";
 import { isPublicRelease, readReleaseScope, renderTraceability } from "./release-scope";
 
 const changelogGlob = new Glob("packages/*/CHANGELOG.md");
-const REPO = process.env.OMP_REPO ?? process.env.GITHUB_REPOSITORY ?? "Linxira-OS/linxira-zeta";
+const REPO = process.env.OMP_REPO ?? process.env.GITHUB_REPOSITORY ?? "Linxira/linxira-zeta";
 
 /**
  * The example-plugin environment's asset name. It carries the *plugin's* own

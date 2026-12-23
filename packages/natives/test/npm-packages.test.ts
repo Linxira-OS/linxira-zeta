@@ -25,7 +25,7 @@ describe("generated native npm leaf packages", () => {
 		expect(manifest.license).toBe("MIT");
 		expect(manifest.repository).toEqual({
 			type: "git",
-			url: "git+https://github.com/Linxira-OS/linxira-zeta.git",
+			url: "git+https://github.com/Linxira/linxira-zeta.git",
 			directory: "packages/natives",
 		});
 		expect("exports" in manifest).toBe(false);

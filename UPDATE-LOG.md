@@ -2,7 +2,11 @@
 
 ## 下一版本（Unreleased）
 
-### Zeta 1.5.37（开发中）
+### Zeta 1.5.38（开发中）
+
+- 修复 npm 发布身份（REQ-277）：所有发布包的 `repository.url`/`bugs.url`、native leaf 生成清单和 `setup-npm-trust.ts` 默认仓库改用规范的 `Linxira/linxira-zeta` GitHub 仓库，与 GitHub Actions OIDC trusted publishing 身份一致；修复 1.5.36/1.5.37 npm 发布在 trusted-publisher 校验处返回 404 的问题，使 npm 恢复发布。1.5.36/1.5.37 的 GitHub Releases 已发布，npm 版本由本版恢复。
+
+### Zeta 1.5.37
 
 - OMP 19.8.7–19.8.9 手工迁移（ADR-0190，只读参考、Zeta 自有实现与测试）：MCP Unicode schema 正则编译与 `mcp__` 保留名、MCP OAuth 端点强制 HTTP(S)、项目 MCP/Exa 隔离、display-only 后 resume 未答工具调用、cache warmer 失败即停、`eval` `agent()` handle 在 job 淘汰后仍可用、解码音频预算与 compaction/side-request 目标模型媒体限制、SQLite `+` 与 write 格式漂移提示、LSP code action 行定位/项目 `tsc`、auth broker token 并发创建、todo JSON op、`provider/*` slash glob、模型发现代理、MCP 可选空字符串按 schema 保留/省略、symlink cwd 等价、`tab.observe` deadline/cancel。
 - 模型目录：Claude Opus/Sonnet 5.6（1M/128K、自适应思考、默认与 fallback-credit/pricing 规则）以及 Sarvam Token Factory（8 个种子 chat 模型）与 Neuralwatt（per-key `/v1/models`）provider/规则/缓存测试；`gen:compat`/`gen:models` 重新生成。Stencil Cloud 与 Neuralwatt usage 仪表板按 ADR-0190 记录为后续/待 owner 决定。
