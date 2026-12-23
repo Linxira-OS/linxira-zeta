@@ -952,14 +952,16 @@ export class InputController {
 			return;
 		}
 		if (this.ctx.focusedAgentId) {
-			// Esc never interrupts the focused agent's turn: clear typed text,
-			// else return the view to the main session. Interrupt via empty
-			// steer-flush submit if needed.
-			if (this.ctx.composer.text().trim()) {
-				this.ctx.composer.setText("");
-			} else {
-				void this.ctx.unfocusSession();
+			// Esc never interrupts the focused agent's turn, and never destroys this view's draft:
+			// the same rule as the main view below. A non-empty composer (text or attachments) is
+			// left alone — the focus controller parks each view's draft, so nothing is lost by
+			// staying — and only an empty composer returns to the main session, matching the
+			// viewing header's "Esc on an empty draft". Ctrl+C still clears into recall history.
+			if (this.ctx.composer.text().trim() !== "" || this.ctx.composer.pendingImages.length > 0) {
+				this.ctx.lastEscapeTime = 0;
+				return;
 			}
+			void this.ctx.unfocusSession();
 			return; // double-escape backtrack (/tree, /branch) stays main-only
 		}
 		if (this.ctx.collabGuest) {

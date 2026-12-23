@@ -114,6 +114,47 @@ describe("composer draft restore", () => {
 		ed.press("\x1f");
 		expect(ed.chips()).toEqual([{ kind: "image", n: 1, image }]);
 	});
+
+	it("round-trips a whole draft through draftSnapshot and restoreDraft", () => {
+		const ed = editor();
+		ed.composer.setDraft("[Image #1, 800x600] check this", [image]);
+		ed.composer.insertTextAttachment("a whole pasted block");
+		const caret = ed.composer.text().length;
+		ed.composer.setCursor(caret);
+		const snapshot = ed.composer.draftSnapshot();
+		expect(ed.chips()).toEqual([
+			{ kind: "image", n: 1, image },
+			{ kind: "paste", n: 1 },
+		]);
+
+		ed.composer.setText("another view's draft");
+		ed.composer.clearDraft({ recall: false });
+		ed.composer.restoreDraft(snapshot);
+
+		expect(ed.composer.text()).toBe(snapshot.text);
+		expect(ed.composer.cursor()).toBe(caret);
+		expect(ed.chips()).toEqual([
+			{ kind: "image", n: 1, image },
+			{ kind: "paste", n: 1 },
+		]);
+		expect(ed.composer.pendingImages).toEqual([image]);
+		expect(ed.composer.expandedText()).toContain("[Image #1, 800x600] check this");
+		expect(ed.composer.expandedText()).toContain("a whole pasted block");
+	});
+
+	it("restores a draft without recording what it replaces for recall", () => {
+		const ed = editor();
+		ed.composer.setText("restored draft");
+		const parked = ed.composer.draftSnapshot();
+		ed.composer.setText("view being left");
+		ed.composer.restoreDraft(parked);
+		expect(ed.composer.text()).toBe("restored draft");
+
+		ed.composer.clearDraft({ recall: false });
+		// The draft it replaced was never recorded: Up on the empty draft finds nothing.
+		ed.press(KEYS.up!);
+		expect(ed.composer.text()).toBe("");
+	});
 });
 
 describe("cleared draft recall", () => {

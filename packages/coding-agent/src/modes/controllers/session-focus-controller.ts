@@ -15,6 +15,7 @@ import type { AgentSessionEvent } from "../../session/agent-session";
 import { sameMessageContent, sessionMessagePersistenceKey } from "../../session/turn-persistence";
 import { setRunStatus } from "../../utils/run-status";
 import type { InteractiveModeContext } from "../types";
+import { FocusDraftStore } from "./focus-draft-store";
 
 /** Whether a rebuild's own reads of the session already show `event`, the `arrival`-th it emitted. */
 type ShownByRebuild = (event: AgentSessionEvent, arrival: number) => boolean;
@@ -68,6 +69,12 @@ export function pickRecentFocusableAgentId(refs: readonly AgentRef[], currentId?
  * AgentRegistry) without touching the main session underneath; unfocusing
  * re-attaches the main session and rebuilds the transcript from its
  * authoritative state.
+ *
+ * Every view owns its composer draft: switching views stashes the draft the
+ * outgoing one typed (text, chips and attachments) and restores the incoming
+ * one's, so a main draft never becomes a subagent's or vice versa. A view
+ * shown for the first time starts with an empty composer. Stashes live only in
+ * this controller and are dropped with it.
  */
 export class SessionFocusController {
 	#focusedAgentId: string | undefined;
@@ -82,6 +89,10 @@ export class SessionFocusController {
 	#shownAgentId: string | undefined;
 	/** Session id → entries already seen in this process; a return digest is memory-only. */
 	#seenEntries = new Map<string, number>();
+	/** Composer drafts parked by view while another one is shown ({@link #swapDrafts}). */
+	readonly #drafts = new FocusDraftStore();
+	/** View whose draft the composer field holds: the focused agent's id, `undefined` for the main view. */
+	#draftOwner: string | undefined;
 
 	constructor(
 		private ctx: InteractiveModeContext,
@@ -128,6 +139,7 @@ export class SessionFocusController {
 		} else {
 			++this.#attachGeneration;
 			this.#markSeen(this.#attachedSession);
+			this.#swapDrafts(id);
 			this.#focusedAgentId = id;
 			this.#attachedSession = session;
 			this.#registryUnsubscribe ??= this.registry.onChange(e => this.#onRegistryEvent(e));
@@ -171,13 +183,46 @@ export class SessionFocusController {
 	async #detachToMain(): Promise<void> {
 		if (!this.#focusedAgentId) return;
 		this.#markSeen(this.#attachedSession);
+		this.#swapDrafts(undefined);
 		this.#focusedAgentId = undefined;
 		this.#attachedSession = undefined;
 		await this.#attach(this.ctx.session);
 	}
 
+	/**
+	 * Show view `to`'s draft: park the one the composer field holds for the view that typed it
+	 * ({@link #draftOwner}) and put `to`'s back, or an empty composer when it has none.
+	 *
+	 * A tool-approval dialog owns the composer while it is open: what is typed there steers the
+	 * main session from any view, so that draft counts as the main view's and stays in the field
+	 * across a switch (the arriving view's own draft waits for the next switch to it).
+	 */
+	#swapDrafts(to: string | undefined): void {
+		const composer = this.ctx.composer;
+		if (this.ctx.approvalOwnsComposer) {
+			this.#drafts.keep(undefined, composer.draftSnapshot());
+			this.#draftOwner = undefined;
+			return;
+		}
+		this.#drafts.keep(this.#draftOwner, composer.draftSnapshot());
+		this.#draftOwner = to;
+		const incoming = this.#drafts.take(to);
+		if (incoming) composer.restoreDraft(incoming);
+		else composer.clearDraft({ recall: false });
+	}
+
 	dispose(): void {
 		this.ctx.syncIdleMaintenanceView(null);
+		// The session teardown persists whatever the composer holds as the main session's draft, so
+		// hand the main view's back before the stashes go; otherwise a subagent's draft would come
+		// back as the main session's after a restart. Without a parked main draft the field is left
+		// as it is, so text typed just before the exit is still persisted.
+		if (this.#draftOwner !== undefined) {
+			const mainDraft = this.#drafts.take(undefined);
+			if (mainDraft) this.ctx.composer.restoreDraft(mainDraft);
+		}
+		this.#drafts.clear();
+		this.#draftOwner = undefined;
 		// A pending revive — or a running attachment — must not land during
 		// teardown: invalidate both generations the way leave-main does.
 		this.#focusRequestSeq++;
@@ -287,6 +332,8 @@ export class SessionFocusController {
 				this.#attachedSession = undefined;
 				// Keep a failed main replay subscribed; never recursively recover it.
 				if (target !== this.ctx.session) {
+					// Back to main: park the failed view's draft and give the main view its own back.
+					this.#swapDrafts(undefined);
 					try {
 						await this.#attach(this.ctx.session);
 					} catch (recoveryError) {

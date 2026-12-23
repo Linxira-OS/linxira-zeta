@@ -481,6 +481,7 @@ export interface InteractiveModeContext {
 	readonly shell: Shell;
 	/**
 	 * The prompt composer (`src/ui/composer`): draft (`text()`, `setText`, `clearDraft`,
+	 * `draftSnapshot`/`restoreDraft` for handing a whole draft to another view,
 	 * `insertTextAttachment`, `insertAtom`, `pendingImages`, `chips()`), history (`addToHistory`),
 	 * `submit()`, state (`setState`, `setFaint`, `setBorderColor`, `setDisableSubmit`, `setSlots`)
 	 * and extension hooks (`addKeyHandler` — runs before the composer's own bindings while it has

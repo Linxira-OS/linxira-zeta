@@ -7,6 +7,7 @@ import type { InteractiveModeContext } from "@linxiraos/zeta/modes/types";
 import { AgentLifecycleManager } from "@linxiraos/zeta/registry/agent-lifecycle";
 import { AgentRegistry, MAIN_AGENT_ID, type AgentRef } from "@linxiraos/zeta/registry/agent-registry";
 import type { AgentSession, AgentSessionEvent } from "@linxiraos/zeta/session/agent-session";
+import { Composer } from "../src/ui/composer/composer";
 
 interface SessionStub {
 	session: AgentSession;
@@ -64,6 +65,7 @@ interface Harness {
 	ctx: InteractiveModeContext;
 	controller: SessionFocusController;
 	registry: AgentRegistry;
+	lifecycle: AgentLifecycleManager;
 	main: SessionStub;
 	handledEvents: unknown[];
 	/** Views the awaiting row was offered for, by `showAsyncWait()`. */
@@ -109,6 +111,7 @@ function makeHarness(options: { renderInitialMessages?: () => void | Promise<voi
 
 	const ctx = {
 		session: main.session,
+		composer: new Composer(),
 		get viewSession() {
 			return controller.target ?? main.session;
 		},
@@ -163,6 +166,7 @@ function makeHarness(options: { renderInitialMessages?: () => void | Promise<voi
 		ctx,
 		controller,
 		registry,
+		lifecycle,
 		main,
 		handledEvents,
 		asyncWaitShows: () => asyncWaitShows,
@@ -372,6 +376,127 @@ describe("SessionFocusController", () => {
 			[parent.session, "Parent"],
 			[h.main.session, undefined],
 		]);
+	});
+
+	it("keeps the main draft and the focused agent's draft apart across focus and back", async () => {
+		const h = makeHarness();
+		const worker = makeSessionStub();
+		registerSub(h.registry, "Worker", worker.session, MAIN_AGENT_ID);
+		h.ctx.composer.setText("main draft");
+
+		await h.controller.focusAgent("Worker");
+		// The subagent's view starts empty: the main draft never becomes its own.
+		expect(h.ctx.composer.text()).toBe("");
+		h.ctx.composer.setText("worker draft");
+
+		await h.controller.unfocus();
+		expect(h.ctx.composer.text()).toBe("main draft");
+
+		await h.controller.focusAgent("Worker");
+		expect(h.ctx.composer.text()).toBe("worker draft");
+	});
+
+	it("restores each agent's own draft when switching focus A → B → A", async () => {
+		const h = makeHarness();
+		const a = makeSessionStub();
+		const b = makeSessionStub();
+		registerSub(h.registry, "A", a.session, MAIN_AGENT_ID);
+		registerSub(h.registry, "B", b.session, MAIN_AGENT_ID);
+
+		await h.controller.focusAgent("A");
+		h.ctx.composer.setText("draft for A");
+		await h.controller.focusAgent("B");
+		expect(h.ctx.composer.text()).toBe("");
+		h.ctx.composer.setText("draft for B");
+
+		await h.controller.focusAgent("A");
+		expect(h.ctx.composer.text()).toBe("draft for A");
+		await h.controller.unfocus();
+		expect(h.ctx.composer.text()).toBe("");
+		await h.controller.focusAgent("B");
+		expect(h.ctx.composer.text()).toBe("draft for B");
+	});
+
+	it("round-trips attachment chips and their images with the draft they belong to", async () => {
+		const h = makeHarness();
+		const worker = makeSessionStub();
+		registerSub(h.registry, "Worker", worker.session, MAIN_AGENT_ID);
+		const image = { type: "image" as const, data: "aGk=", mimeType: "image/png" };
+		const label = h.ctx.composer.chipLabel("image", 1);
+		h.ctx.composer.insertAtom(label, "[Image #1]", { kind: "image", image, link: "/tmp/a.png" });
+		h.ctx.composer.insertText("describe this");
+
+		await h.controller.focusAgent("Worker");
+		expect(h.ctx.composer.text()).toBe("");
+		expect(h.ctx.composer.pendingImages).toEqual([]);
+		h.ctx.composer.setText("worker text");
+
+		await h.controller.unfocus();
+		expect(h.ctx.composer.text()).toContain(label);
+		expect(h.ctx.composer.pendingImages).toEqual([image]);
+		expect(h.ctx.composer.pendingImageLinks).toEqual(["/tmp/a.png"]);
+		expect(h.ctx.composer.expandedText()).toBe("[Image #1] describe this");
+
+		await h.controller.focusAgent("Worker");
+		expect(h.ctx.composer.text()).toBe("worker text");
+	});
+
+	it("drops the parked drafts on dispose, handing the main view's back first", async () => {
+		const h = makeHarness();
+		const worker = makeSessionStub();
+		registerSub(h.registry, "Worker", worker.session, MAIN_AGENT_ID);
+		h.ctx.composer.setText("main draft");
+		await h.controller.focusAgent("Worker");
+		h.ctx.composer.setText("worker draft");
+
+		h.controller.dispose();
+		// The main draft comes back so the teardown persists it as the main session's, not the
+		// subagent's; the subagent's stash is gone.
+		expect(h.ctx.composer.text()).toBe("main draft");
+
+		const next = new SessionFocusController(h.ctx, h.registry, () => h.lifecycle);
+		await next.focusAgent("Worker");
+		expect(h.ctx.composer.text()).toBe("");
+		await next.unfocus();
+		expect(h.ctx.composer.text()).toBe("main draft");
+		next.dispose();
+	});
+
+	it("leaves an approval-owned draft in the composer across a focus switch", async () => {
+		const h = makeHarness();
+		const worker = makeSessionStub();
+		registerSub(h.registry, "Worker", worker.session, MAIN_AGENT_ID);
+		h.ctx.composer.setText("answer for the approval");
+		h.ctx.approvalOwnsComposer = true;
+
+		await h.controller.focusAgent("Worker");
+		expect(h.ctx.composer.text()).toBe("answer for the approval");
+		await h.controller.unfocus();
+		expect(h.ctx.composer.text()).toBe("answer for the approval");
+
+		// Once the dialog releases the composer, a switch parks the draft the field holds for the
+		// main view and shows the incoming view's own.
+		h.ctx.approvalOwnsComposer = false;
+		h.ctx.composer.setText("main draft after approval");
+		await h.controller.focusAgent("Worker");
+		expect(h.ctx.composer.text()).toBe("");
+		await h.controller.unfocus();
+		expect(h.ctx.composer.text()).toBe("main draft after approval");
+	});
+
+	it("gives the main draft back when a focus attachment fails and main is reattached", async () => {
+		const h = makeHarness({
+			renderInitialMessages: () => {
+				if (h.controller.focusedAgentId) throw new Error("replay failed");
+			},
+		});
+		const worker = makeSessionStub();
+		registerSub(h.registry, "Worker", worker.session, MAIN_AGENT_ID);
+		h.ctx.composer.setText("main draft");
+
+		await expect(h.controller.focusAgent("Worker")).rejects.toThrow("replay failed");
+		expect(h.controller.focusedAgentId).toBeUndefined();
+		expect(h.ctx.composer.text()).toBe("main draft");
 	});
 
 	it("parking the focused agent auto-unfocuses back to the main session", async () => {

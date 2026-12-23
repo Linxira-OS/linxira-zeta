@@ -48,6 +48,7 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | 分支 | 类别 | 内容 | 负责人 | 建立 | 何时删 |
 |---|---|---|---|---|---|
 | `fix/tui-clickable-actions` | fix | Audit TUI overlay footers and make action hints clickable across TSP/TUI pages | main/TuiClickableOverlays | 2026-12-23 | 主代理回收增量并合入后删，删前记 SHA |
+| `fix/tui-focus-drafts` | fix | Focused-subagent views keep their own composer draft (text/chips/images per view); focused Esc no longer destroys a draft | main/TuiFocusDrafts | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
 | `docs/adr-15-queue-governance` | docs | 记录 ADR-0128/0092/0094/0114/0147 进入 1.5 主线队列，接受 ADR-0114 范围并同步台账/ADR 索引 | main/Governance | 2026-12-19 | owner 要求清理/合并后删，删前记 SHA |
 | `feat/team-catalog-identity-128-92` | feat | ADR-0128 Team projects/modules/role catalog + ADR-0092 五层身份组装 | main/TeamCatalog | 2026-12-19 | owner 要求清理/合并后删，删前记 SHA |
 | `feat/team-persona-packs-94` | feat | ADR-0094 persona-scoped plugin packs 与审计/隔离 | main/TeamPersona | 2026-12-19 | owner 要求清理/合并后删，删前记 SHA |
