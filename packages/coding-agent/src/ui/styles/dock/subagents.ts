@@ -105,14 +105,22 @@ function paintSubagents(node: UiNode, cx: PaintContext): Block {
 	const shown = entries.slice(0, layout.items);
 	const live = preview && shown.some(entry => entry.call?.live && entry.call.startedAt !== undefined);
 	const now = live ? cx.now() : 0;
+	// One band for the row (and its live-preview row) under the pointer: the tree glyphs sit
+	// outside it, so the band reads as a highlight on the clickable content, not a full-width bar.
+	const hoveredAct = cx.hovered(node)?.act;
+	const band = (row: string, act: string): string =>
+		hoveredAct === act ? `${pad} ${theme.bgFill("selectedBg", row.slice(pad.length + 1))}` : row;
 	shown.forEach((entry, index) => {
+		const act = `subagents.focus=${entry.id}`;
 		const last = index === shown.length - 1;
 		const top = rows.length;
 		const branch = `${dim(symbols.symbol(last ? "tree.last" : "tree.branch"))} `;
-		rows.push(`${pad}${truncate(` ${branch}${headLine(theme, entry, rowWidth)}`, content, "")}`);
+		rows.push(band(`${pad}${truncate(` ${branch}${headLine(theme, entry, rowWidth)}`, content, "")}`, act));
 		if (preview && entry.call) {
 			const hang = last ? "   " : `${dim(symbols.symbol("tree.vertical"))}  `;
-			rows.push(`${pad}${truncate(` ${hang}${callLine(theme, entry.call, rowWidth, now)}`, content, "")}`);
+			rows.push(
+				band(`${pad}${truncate(` ${hang}${callLine(theme, entry.call, rowWidth, now)}`, content, "")}`, act),
+			);
 		}
 		hits.push({
 			row: top,
@@ -133,7 +141,7 @@ function paintSubagents(node: UiNode, cx: PaintContext): Block {
 			node,
 			act: "subagents.toggle",
 		});
-		rows.push(`${pad}${truncate(` ${dim(label)}`, content, "")}`);
+		rows.push(band(`${pad}${truncate(` ${dim(label)}`, content, "")}`, "subagents.toggle"));
 	}
 	return { rows, hits };
 }

@@ -47,6 +47,23 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 
 | 分支 | 类别 | 内容 | 负责人 | 建立 | 何时删 |
 |---|---|---|---|---|---|
+| `fix/tui-focus-drafts` | fix | 聚焦视图 Esc 保留草稿 + 每视图 draft 所有权/往返（`bab385b243f`） | main/TuiFocusDrafts | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
+| `fix/mygo-terminal-render-16` | fix | MyGo 原生终端视口/输入框/弹层/字标与 TSP main-dock-layer 区域布局（`90746be84de`、`07e9d099386`） | main/MyGoRender | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/mygo-start-banner` | feat | MyGo start surface: ZETA lockup + project banner, no aquarium | main/MyGoBanner | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/rich-output-final` | feat | ADR-0170 rich Markdown + sanitizer + `present`（默认关闭）单独抽出的 lane | main/RichOutput | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/android-pages-nav` | feat | Android WebView 菜单 “Sessions” 打开 `/resume`（`HostTarget.pagesUrl` 单元测试 + 文档） | main/AndroidPages | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/zeta-pages-resume` | feat | zeta-pages `/resume` 会话续接页（只读 `history.list`/`conversation.open`，115ca5003e1） | main/PagesResume | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/tsp-sdk-contract-gaps` | feat | TSP swipe/picker aside/line-area-donut-scatter/cite/attachment 渲染与 TUI 文本降级（f590cf8ab87） | main/TspGaps | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/mygo-tsp-sdk-0-1-0` | feat | MyGo trial 改用 TSP-sdk go/tsp v0.1.0 并替换本地 wire 常量 | main/MyGoSdkPin | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/mygo-tsp-pages-closure` | feat | MyGo 原生 TSP 页面闭环：resume/git/team/inspect 页面入口、关闭/重开与层级 | main/MyGoPages | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/mygo-terminal-session-selector` | feat | 终端自有会话选择器：只读 durable Job 列表与原生页（ADR-0196） | main/MyGoSelector | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/update-page-194-core` | feat | ADR-0194 应用内更新核心：状态文件/阶段/进度/restore（`5bbe028afa6`） | main/UpdateCore | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/update-page-194-ui` | feat | ADR-0194 更新页 TUI/TSP 呈现与入口 | main/UpdateUI | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/backend-session-tabs` | feat | 后端共享会话 tab 列表（`822c000aa19`） | main/BackendTabs | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/pages-slash-command-20261220` | feat | `/pages` 与 `zetacode pages` 页面入口 | main/PagesSlash | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
+| `fix/plugin-session-core` | fix | 插件会话核心修复（`822c000aa19`） | main/PluginSession | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/session-mode-handoff` | feat | 会话模式切换/交接（`822c000aa19`） | main/ModeHandoff | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
+| `fix/status-session-isolation-20261220` | fix | 会话状态隔离修复（`822c000aa19`） | main/StatusIsolation | 2026-12-24 | 主代理回收增量并合入后删，删前记 SHA |
 | `fix/tui-clickable-actions` | fix | Audit TUI overlay footers and make action hints clickable across TSP/TUI pages | main/TuiClickableOverlays | 2026-12-23 | 主代理回收增量并合入后删，删前记 SHA |
 | `docs/adr-15-queue-governance` | docs | 记录 ADR-0128/0092/0094/0114/0147 进入 1.5 主线队列，接受 ADR-0114 范围并同步台账/ADR 索引 | main/Governance | 2026-12-19 | owner 要求清理/合并后删，删前记 SHA |
 | `feat/team-catalog-identity-128-92` | feat | ADR-0128 Team projects/modules/role catalog + ADR-0092 五层身份组装 | main/TeamCatalog | 2026-12-19 | owner 要求清理/合并后删，删前记 SHA |

@@ -6,7 +6,7 @@ Zeta loads three different things that are all called "plugins". They share the 
 
 | Shape | Identified by | Installed by | Managed by |
 | --- | --- | --- | --- |
-| **Zeta plugin** (npm, git, local link, or marketplace install) | `package.json` with a `zeta`/`zetacode`/`pi` manifest block, and an entry in the plugin lockfile | `zetacode plugin install …`, `zetacode plugin link …`, `/marketplace install name@marketplace` | `zetacode plugin …`, `/plugins …` |
+| **Zeta plugin** (npm, git, local link, or marketplace install) | `package.json` with a `zeta`/`pi` manifest block, and an entry in the plugin lockfile | `zetacode plugin install …`, `zetacode plugin link …`, `/marketplace install name@marketplace` | `zetacode plugin …`, `/plugins …` |
 | **Agent Plugins package** | a root `plugin.json` whose `$schema` is `https://agent-plugins.org/schemas/1.0.0/plugin.schema.json` | dropped into any plugin root by a marketplace or by hand | discovered only; contributes `skills/` and `mcp.json` |
 | **Extension package** | a directory named in the `extensions` setting (or `-e`/`--extension`, or the desktop "packages" UI) | `zetacode config set extensions …`, the desktop UI, `-e` | `settings.extensions` / `settings.disabledExtensions` |
 
@@ -40,7 +40,7 @@ Project scope (created by an explicit `--scope project` marketplace install, or 
 
 ### Manifest keys, one loader
 
-A plugin declares its manifest in `package.json` under one of three keys, in this precedence order: `zeta` (ours), the legacy `zetacode` spelling, then the upstream `pi` key that stays readable so an upstream package still loads. Every surface — the CLI's listing and health checks, the session loader, extension-directory resolution, and the sub-discovery provider — reads the same list (`PLUGIN_MANIFEST_KEYS` in `packages/coding-agent/src/extensibility/plugins/types.ts`, through `readPluginManifest`), so a package that `zetacode plugin list` accepts is exactly the set a session can load. A `zeta`-only manifest loads; so do a `zetacode`-only or `pi`-only one; a package declaring several is read through the first key present.
+A plugin declares its manifest in `package.json` under one of two keys, in this precedence order: `zeta` (ours), then the upstream `pi` key that stays readable so an upstream package still loads. The `zetacode` spelling is **not** a manifest key — `zetacode` is the CLI binary name, not a plugin format. Every surface — the CLI's listing and health checks, the session loader, extension-directory resolution, and the sub-discovery provider — reads the same list (`PLUGIN_MANIFEST_KEYS` in `packages/coding-agent/src/extensibility/plugins/types.ts`, through `readPluginManifest`), so a package that `zetacode plugin list` accepts is exactly the set a session can load. A `zeta`-only manifest loads; so does a `pi`-only one; a package declaring both is read through `zeta` first.
 
 The keys the loader consumes are `extensions` (module entry points) and `features`; the runtime also reads `settings` (schema for `zetacode plugin config`) and `locales` (message catalogues for `ctx.t()`, see below). `tools`, `hooks`, and `commands` manifest keys are resolved by `resolvePluginToolPaths`/`resolvePluginHookPaths`/`resolvePluginCommandPaths`, but nothing in the product calls them — a plugin contributes its tools/commands/hooks by registering them from an `extensions` module. `skills` is likewise **not** an implemented manifest key: a plugin's skills are found by directory convention (`<plugin>/skills/<name>/SKILL.md`).
 

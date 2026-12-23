@@ -31,10 +31,14 @@ var fullscreen = mygo.NewEvent[bool]("zeta:fullscreen")
 func main() {
 	dist := flag.String("dist", "", "Terminal build directory containing frontend/ and bin/ (default: <exe>/dist)")
 	profile := flag.String("profile", "", "profile directory (default: the per-user zeta-terminal directory)")
+	agentDir := flag.String("agent-dir", "", "trial-only: Zeta agent data directory whose sessions Resume should list (default: <profile>/agent)")
 	smoke := flag.Bool("smoke-test", false, "check window/workspace startup in a hidden window and exit")
 	nativeTitlebar := flag.Bool("native-titlebar", false, "use MyGo's hidden title bar with native window controls")
 	legacyWebView := flag.Bool("legacy-webview", false, "roll back to the P1 React renderer in a system WebView")
 	flag.Parse()
+	if dir := strings.TrimSpace(*agentDir); dir != "" {
+		_ = os.Setenv("ZETA_TRIAL_AGENT_DIR", dir)
+	}
 	preferBundledZetacode()
 	var err error
 	if *legacyWebView {

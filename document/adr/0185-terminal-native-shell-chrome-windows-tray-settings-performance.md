@@ -30,7 +30,9 @@ disturb the host process.
    controls, dialogs and overlays with MyGo widgets and shared `theme` tokens.
    Glass/acrylic surfaces are used only when MyGo reports vibrancy available
    and the user has not requested reduced transparency; otherwise solid theme
-   surfaces apply. Native menu definitions remain in `menu.go` as shortcut
+   surfaces apply. **2026-12-23 update:** MyGo frosted/acrylic materials are
+   disabled for now; native chrome, rails and overlays use opaque theme
+   surfaces until MyGo can render readable blur. Native menu definitions remain in `menu.go` as shortcut
    descriptors only and are not installed as an OS menu bar.
 2. **Two-level tabs and multi-window tear-out.** Big tabs are workspace tabs;
    small tabs are pane children. Dragging a big tab outside the window or using

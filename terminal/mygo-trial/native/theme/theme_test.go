@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestSemanticToneMapping(t *testing.T) {
@@ -148,6 +149,32 @@ func TestApplicationPaletteIsClassicSoftwarePalette(t *testing.T) {
 	for i, c := range AnsiColors {
 		if !c.IsSet() {
 			t.Errorf("ANSI color %d is unset", i)
+		}
+	}
+}
+
+func TestOpaqueNativeSurfaces(t *testing.T) {
+	surfaces := map[string]s.Color{
+		"SidebarBg": SidebarBg,
+		"ToolbarBg": ToolbarBg,
+		"PanelBg":   PanelBg,
+		"CardBg":    CardBg,
+		"OverlayBg": OverlayBg,
+		"InsetBg":   InsetBg,
+	}
+	for name, color := range surfaces {
+		if color.A != 255 {
+			t.Errorf("%s alpha = %d, want opaque 255", name, color.A)
+		}
+	}
+	for name, palette := range map[string]*ui.Theme{"light": LightTheme(), "dark": DarkTheme()} {
+		for token, color := range map[string]s.Color{
+			"Background": palette.Background,
+			"Surface":    palette.Surface,
+		} {
+			if color.A != 255 {
+				t.Errorf("%s palette %s alpha = %d, want opaque 255", name, token, color.A)
+			}
 		}
 	}
 }

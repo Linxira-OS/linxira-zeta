@@ -37,8 +37,8 @@ var (
 		s.Width(390), s.MaxHeight(s.Px(640)),
 		s.Padding(theme.SpaceMD), s.Gap(theme.SpaceSM),
 		s.Direction(s.Vertical), s.Align(s.Stretch),
-		s.Background(theme.GlassPanelBg),
-		s.BorderWidth(theme.Hairline), s.BorderColor(theme.GlassBorder),
+		s.Background(theme.OverlayBg),
+		s.BorderWidth(theme.Hairline), s.BorderColor(s.Palette.Border),
 		s.Radius(theme.RadiusLG), s.Shadow(theme.OverlayShadow),
 	)
 	resourcePanelBodyStyle = s.Of(

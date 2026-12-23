@@ -69,7 +69,7 @@ func runNative(dist, profile string, smoke bool, nativeTitlebar bool) error {
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	b, err := startBackend(ctx, backendPath, dist, profile)
+	b, err := startBackendWithAgentDir(ctx, backendPath, dist, profile, os.Getenv("ZETA_TRIAL_AGENT_DIR"))
 	cancel()
 	if err != nil {
 		return err

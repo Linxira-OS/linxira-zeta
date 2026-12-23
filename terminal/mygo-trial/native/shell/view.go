@@ -26,7 +26,6 @@ var (
 		s.BorderWidth(0, 0, theme.Hairline, 0), s.BorderColor(theme.BorderSubtle),
 	)
 	chromeBarSolidStyle = s.Of(chromeBarBaseStyle, s.Background(theme.ToolbarBg))
-	chromeBarGlassStyle = s.Of(chromeBarBaseStyle, s.Background(theme.GlassChromeBg))
 	chromeDividerStyle  = s.Of(s.Width(theme.Hairline), s.Height(20), s.Background(s.Palette.Border), s.NoShrink(true))
 	statusChipStyle     = s.Of(
 		s.Direction(s.Horizontal), s.Align(s.Center),
@@ -132,8 +131,7 @@ var (
 		s.Background(theme.ToolbarBg), s.NoShrink(true),
 		s.BorderWidth(0, 0, 0, theme.Hairline), s.BorderColor(theme.BorderSubtle),
 	)
-	rightRailGlassStyle = s.Of(rightRailStyle, s.Background(theme.GlassChromeBg))
-	bannerStyle         = s.Of(
+	bannerStyle = s.Of(
 		s.Width(s.Fill), s.Padding(theme.SpaceSM, theme.SpaceMD),
 		s.Background(theme.BgError), s.TextColor(s.Palette.Danger),
 		s.BorderWidth(0, 0, theme.Hairline, 0), s.BorderColor(s.Palette.Danger),
@@ -155,19 +153,6 @@ var (
 	)
 )
 
-// vibrantSurfaces reports whether MyGo's translucent window material is
-// actually visible and the user has not asked for reduced transparency.
-func (a *App) vibrantSurfaces() bool {
-	c := ui.Current()
-	if c == nil {
-		return false
-	}
-	if c.Preferences().ReduceTransparency {
-		return false
-	}
-	return c.Vibrancy().Get()
-}
-
 // View is the root MyGo view for the native Terminal window.
 func (a *App) View() {
 	a.ensureShellState()
@@ -184,15 +169,7 @@ func (a *App) View() {
 	for _, tab := range a.Tabs.Peek() {
 		a.tabAnims.Tab(tab.ID, widgets.TabBig)
 	}
-	ui.Column().Style(s.Dynamic(func() s.Attr {
-		if a.vibrantSurfaces() {
-			return s.Of(
-				s.Width(s.Fill), s.Height(s.Fill),
-				s.Background(s.Transparent), s.TextColor(s.Palette.Text),
-			)
-		}
-		return rootStyle
-	})).Children(func() {
+	ui.Column().Style(rootStyle).Children(func() {
 		a.registerShortcuts()
 		a.registerThemeWatch()
 		a.registerLocaleWatch()
@@ -273,12 +250,7 @@ func (a *App) renderShellContent() {
 }
 
 func (a *App) renderTopChrome() {
-	ui.Row().Style(s.Dynamic(func() s.Attr {
-		if a.vibrantSurfaces() {
-			return chromeBarGlassStyle
-		}
-		return chromeBarSolidStyle
-	})).DragWindow().Role(ui.RoleToolbar).Label(a.t(i18n.AppName)).Children(func() {
+	ui.Row().Style(chromeBarSolidStyle).DragWindow().Role(ui.RoleToolbar).Label(a.t(i18n.AppName)).Children(func() {
 		a.renderWorkspaceSwitcher()
 		ui.Box().Style(chromeDividerStyle)
 		ui.Dynamic(func() {
@@ -649,12 +621,7 @@ func (a *App) renderGitDock() {
 // terminal, files, web, system info, resource manager, Git and bottom
 // settings.
 func (a *App) renderRightRail() {
-	ui.Column().Style(s.Dynamic(func() s.Attr {
-		if a.vibrantSurfaces() {
-			return rightRailGlassStyle
-		}
-		return rightRailStyle
-	})).Role(ui.RoleNavigation).Label(a.t(i18n.RailLabel)).Children(func() {
+	ui.Column().Style(rightRailStyle).Role(ui.RoleNavigation).Label(a.t(i18n.RailLabel)).Children(func() {
 		ui.Dynamic(func() {
 			_ = a.Snapshot.Get()
 			_ = a.focusedNode.Get()

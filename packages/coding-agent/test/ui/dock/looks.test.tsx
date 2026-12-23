@@ -84,6 +84,36 @@ describe("subagents HUD", () => {
 		]);
 	});
 
+	test("bands the expander and an agent row while the pointer is over them", () => {
+		const model = new SubagentHudModel();
+		model.entries.set(["a", "b", "c", "d"].map(id => entry(id)));
+		createRoot(dispose => {
+			try {
+				const root = resolveChildren(<SubagentHud model={model} />)()[0]!;
+				const before = paintNode(env, root, 80);
+				const expander = before.rows.findIndex(row => stripEscapes(row).includes("more — expand"));
+				expect(expander).toBeGreaterThanOrEqual(0);
+
+				env.setHover({ node: root, act: "subagents.toggle" });
+				const hovered = paintNode(env, root, 80);
+				expect(hovered.rows[expander]).not.toBe(before.rows[expander]);
+				expect(hovered.rows[expander]).toContain("\x1b[48;");
+
+				const agentRow = hovered.rows.findIndex(row => stripEscapes(row).includes("Work on b"));
+				env.setHover({ node: root, act: "subagents.focus=b" });
+				const agentHovered = paintNode(env, root, 80);
+				expect(agentHovered.rows[agentRow]).not.toBe(before.rows[agentRow]);
+				expect(agentHovered.rows[agentRow]).toContain("\x1b[48;");
+
+				env.setHover(null);
+				const cleared = paintNode(env, root, 80);
+				expect(cleared.rows).toEqual(before.rows);
+			} finally {
+				dispose();
+			}
+		});
+	});
+
 	test("an agent that only waits on its own agents gets a muted mark, one at work an accent one", () => {
 		const session = (id: string, currentTool: string): ObservableSession => ({
 			id,

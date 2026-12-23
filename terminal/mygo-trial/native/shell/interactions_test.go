@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/theme"
@@ -581,6 +582,21 @@ func TestWorkspaceMenuBackendActions(t *testing.T) {
 	createTabCalls := callsOf("CreateTab")
 	if len(createTabCalls[0].args) < 1 || decodeServiceString(t, createTabCalls[0].args[0]) != "ws-1" {
 		t.Fatalf("CreateTab args = %v", createTabCalls[0].args)
+	}
+}
+
+func TestShellSurfacesRemainOpaque(t *testing.T) {
+	styles := map[string]s.Attr{
+		"root":       rootStyle,
+		"chrome":     chromeBarSolidStyle,
+		"right rail": rightRailStyle,
+		"add menu":   addBlockPanelStyle,
+		"resource":   resourcePopoverStyle,
+	}
+	for name, attr := range styles {
+		if got := s.Resolve(attr).Background(); got.A != 255 {
+			t.Errorf("%s background alpha = %d, want opaque 255", name, got.A)
+		}
 	}
 }
 

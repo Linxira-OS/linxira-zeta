@@ -1,8 +1,8 @@
 import type { KeyEvent } from "@linxiraos/pi-tui";
 
-/** Consecutive mechanical (fast + steady) deltas that confirm a configured key is held and start
- *  recording. Needs a sustained metronomic cadence, so jittery typing and deliberate taps never
- *  reach it. */
+/** Consecutive steady auto-repeat gaps that confirm a held key and start recording. A key's
+ *  first repeat follows its keyboard repeat delay; later repeats arrive at the repeat rate, so
+ *  jittery typing and deliberate taps never reach this count. */
 export const SPACE_HOLD_MECHANICAL_RUN = 2;
 
 /** What a recognized push-to-talk hold drives — the start and stop callbacks. */
@@ -21,8 +21,14 @@ export const SPACE_REPEAT_MAX_GAP_MS = 120;
 export const SPACE_REPEAT_JITTER_MS = 18;
 /** Jitter, as a share of the smaller gap, slower repeat rates may show. */
 export const SPACE_REPEAT_JITTER_RATIO = 0.35;
+/** First repeat after at least this pause is the OS auto-repeat delay, not human typing. */
+export const SPACE_HOLD_REPEAT_DELAY_MIN_MS = 250;
+/** The delay before the first repeat is clamped here; a longer pause is ordinary typing. */
+export const SPACE_HOLD_REPEAT_DELAY_MAX_MS = 1_500;
+/** Max gap once a delayed auto-repeat has started (Windows repeat-rate setting). */
+export const SPACE_HOLD_REPEAT_MAX_GAP_MS = 500;
 /** Idle gap (ms) after the last repeat that counts as the key's release. */
-export const SPACE_HOLD_RELEASE_MS = 250;
+export const SPACE_HOLD_RELEASE_MS = 500;
 /** A release timer this late (ms) means the event loop stalled; wait one more window before ending. */
 export const SPACE_HOLD_STALL_SLACK_MS = 100;
 
@@ -41,10 +47,10 @@ export function holdText(key: KeyEvent): string | undefined {
 }
 
 /**
- * Push-to-talk on a held key. A held key auto-repeats at a steady fast cadence: the gesture
- * watches the gaps between presses of a configured key and recognizes a hold once
- * {@link SPACE_HOLD_MECHANICAL_RUN} consecutive gaps are fast and steady. Deliberate taps and
- * irregular fast typing stay typed; only the text typed during the recognized run is deleted.
+ * Push-to-talk on a held key. A held key auto-repeats at a steady cadence after the keyboard's
+ * repeat delay; the gesture watches the gaps between presses of a configured key and recognizes
+ * a hold once {@link SPACE_HOLD_MECHANICAL_RUN} steady repeat gaps arrive. Deliberate taps and
+ * irregular typing stay typed; only the text typed during the recognized run is deleted.
  * The hold ends at the first other key or once repeats stop for {@link SPACE_HOLD_RELEASE_MS}.
  */
 export class SpaceHoldGesture {
@@ -56,11 +62,12 @@ export class SpaceHoldGesture {
 	readonly #allowed: () => boolean;
 	/** Units typed during the current run (deleted when it turns into a hold). */
 	#typed = 0;
-	#lastTyped = 0;
 	#runKey: string | undefined;
 	#steady = 0;
 	#prevGap: number | undefined;
 	#lastAt: number | undefined;
+	/** The hold's first repeat may arrive after the OS auto-repeat delay (Windows 250-1000 ms). */
+	#delayed = false;
 	#activeKey: string | undefined;
 	#releaseTimer: NodeJS.Timeout | undefined;
 
@@ -98,44 +105,67 @@ export class SpaceHoldGesture {
 		if (previousAt === undefined) {
 			this.#steady = 0;
 			this.#typed = 0;
-			this.#lastTyped = 0;
 			return step;
 		}
 		const gap = now - previousAt;
+		if (this.#delayed) {
+			if (gap > SPACE_HOLD_REPEAT_MAX_GAP_MS) {
+				this.#resetRun();
+				return step;
+			}
+			return this.#countRepeat(gap, candidate, step, handler);
+		}
 		const prevGap = this.#prevGap;
-		this.#prevGap = gap;
 		if (prevGap === undefined) {
-			// The first interval: a slow one makes the first press final.
-			this.#steady = 0;
-			if (gap > SPACE_REPEAT_MAX_GAP_MS) {
-				this.#typed = 0;
-				this.#lastTyped = 0;
+			if (gap <= SPACE_REPEAT_MAX_GAP_MS) {
+				this.#prevGap = gap;
+				return step;
 			}
-			return step;
-		}
-		const fast = gap <= SPACE_REPEAT_MAX_GAP_MS && prevGap <= SPACE_REPEAT_MAX_GAP_MS;
-		const tolerance = Math.max(SPACE_REPEAT_JITTER_MS, Math.min(gap, prevGap) * SPACE_REPEAT_JITTER_RATIO);
-		if (!fast || Math.abs(gap - prevGap) > tolerance) {
-			this.#steady = 0;
-			// A fast gap after a slow one may still roll back the previous press and this one.
-			if (gap <= SPACE_REPEAT_MAX_GAP_MS && prevGap > SPACE_REPEAT_MAX_GAP_MS) this.#typed = this.#lastTyped;
-			else {
-				this.#typed = 0;
-				this.#lastTyped = 0;
+			// Windows waits for its keyboard repeat delay before the first repeat. A pause this
+			// long is not human double-typing at a steady cadence, so later steady repeats start
+			// the hold; anything longer is ordinary typing.
+			if (gap >= SPACE_HOLD_REPEAT_DELAY_MIN_MS && gap <= SPACE_HOLD_REPEAT_DELAY_MAX_MS) {
+				this.#delayed = true;
+				this.#steady = 0;
+				return step;
 			}
-			return step;
-		}
-		if (++this.#steady >= SPACE_HOLD_MECHANICAL_RUN) {
-			this.#deleteTyped(this.#typed);
 			this.#resetRun();
-			this.#activeKey = candidate;
-			try {
-				handler.onStart();
-			} finally {
-				// Arm only once onStart returns: a synchronous start (opening the microphone) can block the
-				// loop past the release window, and that block is not an idle gap between repeats (#16121).
-				if (this.#activeKey === candidate) this.#armRelease();
-			}
+			return step;
+		}
+		if (gap > SPACE_REPEAT_MAX_GAP_MS) {
+			this.#resetRun();
+			return step;
+		}
+		return this.#countRepeat(gap, candidate, step, handler);
+	}
+
+	/** Count one steady repeat interval; start the hold once the mechanical run is reached. */
+	#countRepeat(gap: number, candidate: string, step: SpaceHoldStep, handler: SpaceHoldHandler): SpaceHoldStep {
+		const prevGap = this.#prevGap;
+		if (prevGap === undefined) {
+			// The first repeat after the OS delay.
+			this.#prevGap = gap;
+			this.#steady = 1;
+			return step;
+		}
+		const tolerance = Math.max(SPACE_REPEAT_JITTER_MS, Math.min(gap, prevGap) * SPACE_REPEAT_JITTER_RATIO);
+		if (Math.abs(gap - prevGap) > tolerance) {
+			// A jittery repeat does not confirm a hold, but it is still one repeat of this run.
+			this.#prevGap = gap;
+			this.#steady = 1;
+			return step;
+		}
+		this.#prevGap = gap;
+		if (++this.#steady < SPACE_HOLD_MECHANICAL_RUN) return step;
+		this.#deleteTyped(this.#typed);
+		this.#resetRun();
+		this.#activeKey = candidate;
+		try {
+			handler.onStart();
+		} finally {
+			// Arm only once onStart returns: a synchronous start (opening the microphone) can block the
+			// loop past the release window, and that block is not an idle gap between repeats (#16121).
+			if (this.#activeKey === candidate) this.#armRelease();
 		}
 		return "swallow";
 	}
@@ -143,7 +173,6 @@ export class SpaceHoldGesture {
 	/** Record the length the composer actually typed for the preceding `"type"` step. */
 	recordTyped(length: number): void {
 		this.#typed += Math.max(0, length);
-		this.#lastTyped = Math.max(0, length);
 	}
 
 	/** End any hold and stop its timer. */
@@ -154,11 +183,11 @@ export class SpaceHoldGesture {
 
 	#resetRun(): void {
 		this.#typed = 0;
-		this.#lastTyped = 0;
 		this.#runKey = undefined;
 		this.#steady = 0;
 		this.#prevGap = undefined;
 		this.#lastAt = undefined;
+		this.#delayed = false;
 	}
 
 	#armRelease(): void {

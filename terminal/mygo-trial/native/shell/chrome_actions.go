@@ -34,7 +34,7 @@ var (
 	)
 	addBlockPanelStyle = s.Of(
 		s.Width(272), s.Padding(theme.SpaceSM), s.Gap(theme.SpaceXS),
-		s.Background(theme.GlassChromeBg),
+		s.Background(theme.OverlayBg),
 		s.BorderWidth(theme.Hairline), s.BorderColor(s.Palette.Border),
 		s.Radius(theme.RadiusLG), s.Shadow(theme.OverlayShadow),
 	)

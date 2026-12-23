@@ -421,12 +421,6 @@ func (host *nativeHost) openWindow(windowID string, opts openWindowOptions) *nat
 	} else {
 		windowOpts.StateKey = "window-" + windowID
 	}
-	switch runtime.GOOS {
-	case "windows":
-		windowOpts.Vibrancy = mygo.VibrancyAcrylic
-	case "darwin":
-		windowOpts.Vibrancy = mygo.VibrancyUnderWindow
-	}
 	if opts.ScreenX > 0 || opts.ScreenY > 0 {
 		x, y := host.windowPosition(opts.ScreenX, opts.ScreenY, windowOpts.Width, windowOpts.Height)
 		windowOpts.Position = &mygo.Point{X: x, Y: y}

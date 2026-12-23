@@ -60,6 +60,14 @@ func randomKey() string {
 }
 
 func startBackend(ctx context.Context, executable, dist, profile string) (*backend, error) {
+	return startBackendWithAgentDir(ctx, executable, dist, profile, "")
+}
+
+// startBackendWithAgentDir starts wavesrv with the trial profile isolated. An explicit
+// agentDir (the -agent-dir trial flag) points ZETA_CODING_AGENT_DIR at a session store
+// the user chooses, so validating the TSP renderer can reuse real conversations
+// without touching the host profile.
+func startBackendWithAgentDir(ctx context.Context, executable, dist, profile, agentDir string) (*backend, error) {
 	dataDir := filepath.Join(profile, "data")
 	// wavesrv binds a pathname Unix socket on both Linux and Windows.
 	if len(filepath.Join(dataDir, "wave.sock")) >= 108 {
@@ -69,6 +77,10 @@ func startBackend(ctx context.Context, executable, dist, profile string) (*backe
 	b.cmd = exec.Command(executable)
 	hideConsole(b.cmd)
 	b.cmd.Dir = filepath.Join(profile, "home")
+	resolvedAgentDir := strings.TrimSpace(agentDir)
+	if resolvedAgentDir == "" {
+		resolvedAgentDir = filepath.Join(profile, "agent")
+	}
 	b.cmd.Env = append(os.Environ(),
 		"WAVETERM_AUTH_KEY="+b.key,
 		"WAVETERM_DATA_HOME="+dataDir,
@@ -79,7 +91,7 @@ func startBackend(ctx context.Context, executable, dist, profile string) (*backe
 		"APPDATA="+filepath.Join(profile, "appdata"), "LOCALAPPDATA="+filepath.Join(profile, "cache"),
 		"XDG_CONFIG_HOME="+filepath.Join(profile, "xdg-config"), "XDG_DATA_HOME="+filepath.Join(profile, "xdg-data"),
 		"XDG_CACHE_HOME="+filepath.Join(profile, "cache"), "XDG_STATE_HOME="+filepath.Join(profile, "state"),
-		"ZETA_CODING_AGENT_DIR="+filepath.Join(profile, "agent"), "PI_CONFIG_FILES=",
+		"ZETA_CODING_AGENT_DIR="+resolvedAgentDir, "PI_CONFIG_FILES=",
 	)
 	b.cmd.Stdout = os.Stderr
 	var err error

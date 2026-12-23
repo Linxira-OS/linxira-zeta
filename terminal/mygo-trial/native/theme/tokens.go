@@ -105,15 +105,6 @@ var (
 	BorderSubtle = s.LightDark(s.Hex("#ececec"), s.Hex("#333333"))
 	ShadowColor  = s.LightDark(s.RGBA(0, 0, 0, 0.16), s.RGBA(0, 0, 0, 0.48))
 
-	// Glass surfaces keep text readable over MyGo's Acrylic/translucent window
-	// material while letting the desktop blur through. Reduce Transparency
-	// turns glass.Glass materials opaque in MyGo itself.
-	GlassWindowBg  = s.LightDark(s.RGBA(244, 246, 250, 0.70), s.RGBA(24, 26, 31, 0.70))
-	GlassChromeBg  = s.LightDark(s.RGBA(248, 249, 252, 0.62), s.RGBA(22, 24, 29, 0.58))
-	GlassSidebarBg = s.LightDark(s.RGBA(244, 246, 250, 0.58), s.RGBA(20, 22, 27, 0.52))
-	GlassPanelBg   = s.LightDark(s.RGBA(255, 255, 255, 0.80), s.RGBA(30, 32, 38, 0.78))
-	GlassBorder    = s.LightDark(s.RGBA(15, 23, 42, 0.12), s.RGBA(255, 255, 255, 0.10))
-
 	SmallTabActiveBg   = s.LightDark(s.Hex("#dbeafe"), s.Hex("#1e3a54"))
 	SmallTabActiveText = s.LightDark(s.Hex("#0b5cab"), s.Hex("#8ec8ff"))
 

@@ -12,9 +12,10 @@ The native Terminal host already samples the whole machine through
 blocks. It has no live terminal process identity, so it cannot attribute CPU
 or memory to a tab, and it cannot cap a terminal process tree.
 
-The owner wants, from a big tab or a pane tab, a glass hover panel showing the
+The owner wants, from a big tab or a pane tab, a hover panel showing the
 terminal process tree's CPU and memory, plus a way to cap that terminal to a
-number of CPUs and a fixed amount of memory. "Physical" caps must not be
+number of CPUs and a fixed amount of memory. **2026-12-23 update:** the hover
+panel uses an opaque theme overlay surface while MyGo translucency is disabled. "Physical" caps must not be
 presented where the OS has no hard-cap mechanism.
 
 ## Decision
