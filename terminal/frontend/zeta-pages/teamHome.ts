@@ -7,11 +7,13 @@
  * resolves the root session used to read a worker's canonical transcript.
  */
 import type {
+  SessionId,
   TeamAgentNode,
   TeamGraphReadModel,
   TeamRoomNode,
+  WorkspaceId,
 } from "@linxiraos/pages-contract";
-import { isAgentNode } from "./teamGraph";
+import { isAgentNode, teamWorkerIsTeacher } from "./teamGraph";
 
 export interface TeamHomeRoster {
   /** Team rooms, ordered team → mains → leader, then by display name. */
@@ -106,6 +108,104 @@ export function teamHomeParentSessionId(
   return undefined;
 }
 
+/** Facts surfaced on worker contacts, graph nodes and the inspector. */
+export interface TeamHomeWorkerFacts {
+  readonly role?: string;
+  readonly personaId?: string;
+  readonly model?: string;
+  readonly thinking?: string;
+  readonly lifecycle?: "resident" | "ephemeral";
+  readonly isTeacher: boolean;
+  readonly isResident: boolean;
+  readonly isPersistent: boolean;
+}
+
+/** Project only the worker facts the roster actually received from the Host. */
+export function teamHomeWorkerFacts(agent: TeamAgentNode): TeamHomeWorkerFacts {
+  const worker = agent.worker;
+  const lifecycle = worker?.lifecycle;
+  const isResident = lifecycle === "resident";
+  const isPersistent =
+    isResident || (lifecycle === undefined && agent.kind === "subagent" && agent.lifetime === "persistent");
+  return {
+    ...(worker?.role ? { role: worker.role } : {}),
+    ...(worker?.personaId ? { personaId: worker.personaId } : {}),
+    ...(worker?.model ? { model: worker.model } : {}),
+    ...(worker?.thinking ? { thinking: worker.thinking } : {}),
+    ...(lifecycle ? { lifecycle } : {}),
+    isTeacher: teamWorkerIsTeacher(agent),
+    isResident,
+    isPersistent,
+  };
+}
+
+/** Owning main of one cluster: explicit owner first, then any main agent. */
+export function teamHomeOwnerAgent(
+  graph: TeamGraphReadModel,
+  clusterId: string,
+): TeamAgentNode | undefined {
+  const agents = graph.nodes.filter(
+    (node): node is TeamAgentNode => isAgentNode(node) && node.clusterId === clusterId,
+  );
+  return (
+    agents.find(agent => agent.kind === "agent" && agent.role === "owner") ??
+    agents.find(agent => agent.kind === "agent")
+  );
+}
+
+/** Owner-scoped workspace/session context sent with worker spawn/configure. */
+export interface TeamHomeOwnerContext {
+  readonly workspaceId?: WorkspaceId;
+  readonly sessionId?: SessionId;
+}
+
+/** Context for one cluster's owner session, used to scope worker operations. */
+export function teamHomeOwnerContext(
+  graph: TeamGraphReadModel,
+  clusterId: string,
+): TeamHomeOwnerContext {
+  const owner = teamHomeOwnerAgent(graph, clusterId);
+  const room = graph.nodes.find(
+    (node): node is TeamRoomNode =>
+      node.kind === "db-room" && node.clusterId === clusterId && node.roomKind === "team",
+  );
+  const workspaceId = room?.workspaceId ?? owner?.workspaceId;
+  return {
+    ...(workspaceId !== undefined ? { workspaceId } : {}),
+    ...(owner?.sessionId !== undefined ? { sessionId: owner.sessionId } : {}),
+  };
+}
+
+/** Context for the active Team's owner (team room cluster, else first team/unassigned). */
+export function teamHomeTeamContext(graph: TeamGraphReadModel): TeamHomeOwnerContext {
+  const teamRoom = teamHomeTeamRoom(graph);
+  const clusterId =
+    teamRoom?.clusterId ??
+    graph.clusters.find(cluster => cluster.kind === "team")?.clusterId ??
+    graph.clusters[0]?.clusterId;
+  if (clusterId !== undefined) return teamHomeOwnerContext(graph, clusterId);
+  const owner = graph.nodes.find(
+    (node): node is TeamAgentNode => node.kind === "agent" && node.role === "owner",
+  );
+  return {
+    ...(owner?.workspaceId !== undefined ? { workspaceId: owner.workspaceId } : {}),
+    ...(owner?.sessionId !== undefined ? { sessionId: owner.sessionId } : {}),
+  };
+}
+
+/** Context for one worker: its cluster owner, falling back to the worker's workspace. */
+export function teamHomeWorkerContext(
+  graph: TeamGraphReadModel,
+  agent: TeamAgentNode,
+): TeamHomeOwnerContext {
+  const ownerContext = teamHomeOwnerContext(graph, agent.clusterId);
+  const workspaceId = agent.workspaceId ?? ownerContext.workspaceId;
+  return {
+    ...(workspaceId !== undefined ? { workspaceId } : {}),
+    ...(ownerContext.sessionId !== undefined ? { sessionId: ownerContext.sessionId } : {}),
+  };
+}
+
 /** Running agents, most recent activity first. */
 export function teamHomeRunningAgents(graph: TeamGraphReadModel): TeamAgentNode[] {
   return graph.nodes
@@ -115,13 +215,7 @@ export function teamHomeRunningAgents(graph: TeamGraphReadModel): TeamAgentNode[
 
 /** The owning main id of a cluster, when one is present; used for palette identity. */
 export function teamHomeOwnerId(graph: TeamGraphReadModel, clusterId: string): string | undefined {
-  const agents = graph.nodes.filter(
-    (node): node is TeamAgentNode => isAgentNode(node) && node.clusterId === clusterId,
-  );
-  return (
-    agents.find(agent => agent.kind === "agent" && agent.role === "owner")?.agentId ??
-    agents.find(agent => agent.kind === "agent")?.agentId
-  );
+  return teamHomeOwnerAgent(graph, clusterId)?.agentId;
 }
 
 /** The durable Team room, used for first-level worker DMs via room targeting. */

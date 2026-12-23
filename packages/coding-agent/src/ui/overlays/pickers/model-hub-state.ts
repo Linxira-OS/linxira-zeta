@@ -236,6 +236,7 @@ export class ModelHubState {
 	#activeEntryId = "all";
 	#sidebarScroll = 0;
 	#sidebarHover: number | null = null;
+	#tabHover: number | null = null;
 	/** Arrow-key ownership: the sidebar (`scope`) or the rows (`list`). */
 	#focus: "scope" | "list" = "scope";
 
@@ -419,6 +420,10 @@ export class ModelHubState {
 
 	get sidebarHover(): number | null {
 		return this.#sidebarHover;
+	}
+
+	get tabHover(): number | null {
+		return this.#tabHover;
 	}
 
 	isRefreshing(providerId: string | undefined): boolean {
@@ -1882,6 +1887,7 @@ export class ModelHubState {
 		event: { row: number; col: number; button: string; action: string },
 		width: number,
 		chipAt: (col: number) => number | undefined,
+		tabAt?: (row: number, col: number) => number | undefined,
 	): void {
 		if (this.#assignmentPending) return;
 		const rows = this.contentRows();
@@ -1896,6 +1902,7 @@ export class ModelHubState {
 		const click = event.button === "left" && event.action === "press";
 		const entry = this.activeEntry();
 		const rolesView = this.rolesView();
+		const tab = tabAt?.(event.row, event.col);
 		batch(() => {
 			if (event.row === footerRow && this.#strip) {
 				const strip = this.#strip;
@@ -1919,6 +1926,7 @@ export class ModelHubState {
 						this.browser.wheel(wheel, this.#browserRow(bodyLine));
 				}
 			} else if (event.action === "move") {
+				this.#tabHover = tab ?? null;
 				this.#sidebarHover = overSidebar ? this.#sidebarEntryAt(content) : null;
 				if (overBody && rolesView) {
 					const line = bodyLine - 1;
@@ -1931,7 +1939,18 @@ export class ModelHubState {
 					else this.browser.clearHover();
 				}
 			} else if (click) {
-				if (overSidebar) {
+				if (tab !== undefined) {
+					if (rolesView) {
+						const next = ROLE_TABS[tab];
+						if (next) this.#setRoleTab(next);
+					} else if (this.isBrowserView(entry)) {
+						const next = MODEL_KIND_TABS[tab];
+						if (next) {
+							this.#modelKindTab = next;
+							this.#applyModelKind();
+						}
+					}
+				} else if (overSidebar) {
 					const index = this.#sidebarEntryAt(content);
 					this.clickSidebarEntry(index === null ? undefined : this.#entries[index]?.id);
 				} else if (overBody) {

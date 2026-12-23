@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
+	"strings"
 )
 
 // Window mirrors waveobj.Window.
@@ -145,11 +146,71 @@ type WaveEvent struct {
 	Raw    map[string]any `json:"-"`
 }
 
+// ControllerStatusData mirrors block.BlockControllerRuntimeStatus. Resource
+// fields are additive and absent on older backends.
+type ControllerStatusData struct {
+	BlockID           string  `json:"blockid"`
+	ShellProcStatus   string  `json:"shellprocstatus,omitempty"`
+	ShellProcPid      int     `json:"shellprocpid,omitempty"`
+	ShellProcPidStart int64   `json:"shellprocpidstart,omitempty"`
+	ResourceMode      string  `json:"resourcemode,omitempty"`
+	ResourceCPUCores  float64 `json:"resourcecpucores,omitempty"`
+	ResourceMemoryMB  int64   `json:"resourcememorymb,omitempty"`
+	ResourceError     string  `json:"resourceerror,omitempty"`
+}
+
 // BlockInfoData mirrors wshrpc.BlockInfoData.
 type BlockInfoData struct {
 	BlockID     string `json:"blockid"`
 	TabID       string `json:"tabid"`
 	WorkspaceID string `json:"workspaceid"`
+}
+
+// BlockJobStatusData mirrors wshrpc.BlockJobStatusData: the durable/job
+// status reported by the `blockjobstatus` RPC and `block:jobstatus` event.
+type BlockJobStatusData struct {
+	BlockID       string `json:"blockid"`
+	JobID         string `json:"jobid"`
+	Status        string `json:"status,omitempty"`
+	VersionTs     int64  `json:"versionts"`
+	DoneReason    string `json:"donereason,omitempty"`
+	StartupError  string `json:"startuperror,omitempty"`
+	CmdExitTs     int64  `json:"cmdexitts,omitempty"`
+	CmdExitCode   *int   `json:"cmdexitcode,omitempty"`
+	CmdExitSignal string `json:"cmdexitsignal,omitempty"`
+}
+
+// FileData mirrors the wshrpc.FileData payload used by `fileread` and
+// `filewrite`.
+type FileData struct {
+	Info   *FileInfo `json:"info,omitempty"`
+	Data64 string    `json:"data64,omitempty"`
+}
+
+// FileInfo mirrors the subset of wshrpc.FileInfo used by native callers.
+type FileInfo struct {
+	Path      string `json:"path"`
+	Dir       string `json:"dir,omitempty"`
+	Name      string `json:"name,omitempty"`
+	StatError string `json:"staterror,omitempty"`
+	NotFound  bool   `json:"notfound,omitempty"`
+	Size      int64  `json:"size,omitempty"`
+	ModeStr   string `json:"modestr,omitempty"`
+	ModTime   int64  `json:"modtime,omitempty"`
+	IsDir     bool   `json:"isdir,omitempty"`
+	MimeType  string `json:"mimetype,omitempty"`
+	ReadOnly  bool   `json:"readonly,omitempty"`
+}
+
+// FormatRemoteURI formats a path with a connection name for fileread/filewrite,
+// matching the frontend's formatRemoteUri: wsh://<connection>/<path>. Local
+// connections use the "local" host when the connection is blank.
+func FormatRemoteURI(connection, path string) string {
+	conn := strings.TrimSpace(connection)
+	if conn == "" {
+		conn = "local"
+	}
+	return "wsh://" + conn + "/" + path
 }
 
 // ServiceResponse is the raw service envelope.

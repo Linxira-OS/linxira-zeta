@@ -1,6 +1,6 @@
 {
 	"name": "@linxiraos/zeta-schema",
-	"version": "1.5.33",
+	"version": "1.5.38",
 	"description": "ArkType-compatible runtime schema validation with lazy JIT compilation",
 	"keywords": [
 		"arktype",
@@ -10,13 +10,13 @@
 	],
 	"homepage": "https://linxira-os.github.io/zeta/",
 	"bugs": {
-		"url": "https://github.com/Linxira-OS/linxira-zeta/issues"
+		"url": "https://github.com/Linxira/linxira-zeta/issues"
 	},
 	"license": "MIT",
 	"author": "Linxira-OS",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/Linxira-OS/linxira-zeta.git",
+		"url": "git+https://github.com/Linxira/linxira-zeta.git",
 		"directory": "packages/omptype"
 	},
 	"files": [

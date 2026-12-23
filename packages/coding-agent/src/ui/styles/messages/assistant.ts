@@ -16,7 +16,8 @@
  *   at 8 rows with a `… +N more lines` expansion hint while collapsed
  *   (hidden while the same error is pinned and collapsed); the abort label;
  *   or the recovered-retry note, each after a blank row.
- * - Markers draw as dividers; the rewound tag and usage line are native-only.
+ * - Markers draw as dividers; the rewound tag is native-only. The turn
+ *   footer (`⧉ · 12.4s · 19K tok this turn`) paints on both surfaces.
  * - While a block streams, the rows before it and its finished head are
  *   reported stable.
  */
@@ -30,7 +31,7 @@ import {
 	renderMarkdownFrame,
 	takeExtensionLinks,
 } from "@linxiraos/pi-tui/text/markdown/index";
-import { replaceTabs, wrap } from "@linxiraos/pi-tui/text/width";
+import { replaceTabs, visibleWidth, wrap } from "@linxiraos/pi-tui/text/width";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
 import { formatNumber } from "@linxiraos/pi-utils";
 import { terminalPaddingX } from "../terminal-padding";
@@ -198,6 +199,32 @@ function mixHex(from: string, to: string, share: number): string {
 	return `#${out.toString(16).padStart(6, "0")}`;
 }
 
+/**
+ * The turn footer: its dim metrics, with the Copy glyph leading when the
+ * answer has one. Both surfaces show it; this is the terminal painter.
+ */
+function turnUsageRows(cx: PaintContext, node: UiNode): Block {
+	const copy = node.children().find(child => propsOf<{ role?: string }>(child).role === "zeta.turn.copy");
+	// Skip the Copy separator dot: the painter composes its own glyph/text gap.
+	const text = node.children().find(child => {
+		if (child.kind !== "text") return false;
+		const props = propsOf<{ text?: string; spans?: readonly { t: string }[] }>(child);
+		return (props.spans?.length ?? 0) > 0 || (props.text !== undefined && props.text !== "·");
+	});
+	const textProps = text === undefined ? {} : propsOf<{ text?: string; spans?: readonly { t: string }[] }>(text);
+	const bodyText = textProps.spans?.map(span => span.t).join("") ?? textProps.text ?? "";
+	const glyph = copy === undefined ? "" : cx.theme.symbols.icon(propsOf<{ name?: string }>(copy).name ?? "copy");
+	const body = [glyph, bodyText].filter(part => part !== "").join(" · ");
+	if (body === "") return { rows: [] };
+	const rows = paddedText(cx.theme.fg("dim", body), cx.width);
+	if (copy === undefined || glyph === "") return { rows };
+	const paddingX = terminalPaddingX();
+	return {
+		rows,
+		hits: [{ row: 0, col: paddingX, width: visibleWidth(glyph), height: 1, node: copy, act: "copy-answer" }],
+	};
+}
+
 function imageRows(cx: PaintContext, image: UiNode): readonly string[] {
 	const mime = termOf<{ mime: string }>(image).mime ?? propsOf<{ alt: string }>(image).alt ?? "image";
 	const label = cx.theme.fg("toolOutput", `[Image: ${mime}]`);
@@ -305,6 +332,26 @@ function paintAssistant(node: UiNode, cx: PaintContext): Block {
 		} else if (role.startsWith("zeta.marker.")) {
 			pulse();
 			rows.push(...cx.paint(child, cx.width).rows);
+		} else if (role === "zeta.turn.actions") {
+			pulse();
+			const bar = cx.paint(child, cx.width);
+			if (bar.rows.length > 0) {
+				if (rendered) rows.push("");
+				const top = rows.length;
+				rows.push(...bar.rows);
+				for (const hit of bar.hits ?? []) hits.push({ ...hit, row: hit.row + top });
+				rendered = true;
+			}
+		} else if (role === "zeta.turn.usage") {
+			pulse();
+			const footer = turnUsageRows(cx, child);
+			if (footer.rows.length > 0) {
+				if (rendered) rows.push("");
+				const top = rows.length;
+				rows.push(...footer.rows);
+				for (const hit of footer.hits ?? []) hits.push({ ...hit, row: hit.row + top });
+				rendered = true;
+			}
 		}
 	}
 	pulse();

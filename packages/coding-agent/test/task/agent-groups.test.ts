@@ -28,11 +28,14 @@ import { DEFAULT_AGENT_GROUP_ID, type AgentDefinition } from "@linxiraos/zeta/ta
 const CHINESE_LABELS: Record<string, string> = {
 	"product-manager": "产品经理",
 	designer: "设计师",
+	modeler: "三维建模师",
 	architect: "架构师",
 	engineer: "工程师",
 	"qa-engineer": "测试工程师",
 	"technical-writer": "文档编辑",
 	"data-analyst": "数据分析师",
+	"release-manager": "发布管理员",
+	"external-liaison": "对外联络员",
 	scout: "调研员",
 	reviewer: "代码审查员",
 	"security-reviewer": "安全审查员",
@@ -212,7 +215,7 @@ describe("built-in groups and labels", () => {
 describe("bundled capability presets", () => {
 	beforeEach(() => clearBundledAgentsCache());
 
-	test("ships all twelve presets with Chinese labels and group memberships", () => {
+	test("ships all fifteen presets with Chinese labels and group memberships", () => {
 		const agents = loadBundledAgents();
 		for (const slug of Object.keys(CHINESE_LABELS)) {
 			const agent = getBundledAgent(slug);
@@ -247,6 +250,62 @@ describe("bundled capability presets", () => {
 			]) {
 				expect(prompt, `${slug} missing ${section}`).toContain(section);
 			}
+		}
+	});
+
+	test("release-manager has no remote publish permission by default and external-liaison stays listen-only", () => {
+		const release = getBundledAgent("release-manager");
+		expect(release?.tools).not.toContain("github");
+		expect(release?.tools).not.toContain("gitlab");
+		expect(release?.tools).not.toContain("channel_send");
+		expect(release?.requiredHostGrants).toEqual(["release.push", "release.tag", "release.publish"]);
+		expect(release?.systemPrompt).toContain("no push/tag/publish action is performed by default");
+
+		const liaison = getBundledAgent("external-liaison");
+		expect(liaison?.tools).not.toContain("channel_send");
+		expect(liaison?.tools).not.toContain("workspace_run");
+		expect(liaison?.tools).not.toContain("im_control");
+		expect(liaison?.requiredHostGrants).toEqual(["external.listen", "external.send"]);
+		expect(liaison?.systemPrompt).toContain("Default mode is listen-only");
+		expect(liaison?.systemPrompt).toContain("prompt text never grants itself permissions");
+	});
+
+	test("modeler targets Sculta CLI/MCP and the opt-in preset without worker installs or GPL copying", () => {
+		const modeler = getBundledAgent("modeler");
+		expect(modeler?.tools).toEqual(["read", "write", "edit", "glob", "grep", "bash", "todo"]);
+		expect(modeler?.spawns).toEqual([]);
+		expect(modeler?.groups).toEqual([AGENT_GROUP_IDS.vibeEnhanced, AGENT_GROUP_IDS.teamEnhanced]);
+		expect(modeler?.ownsTodo).toBe(true);
+
+		const prompt = modeler?.systemPrompt ?? "";
+		for (const token of [
+			"sculta",
+			"sculta-mcp",
+			"mcp.presets.sculta",
+			"mcp__sculta_*",
+			"mcp_manage",
+			"sculta-3d@0.4.7",
+			"WT=ok NM=0",
+			"lint/inspect",
+			"boolean_approximate: false",
+			"units",
+			".glb",
+			".step",
+			".3mf",
+			".stl",
+			".obj",
+			".svg",
+			".png",
+			"workspace",
+			"never fabricate",
+			"Never auto-run installers",
+			"curl",
+			"irm | iex",
+			"npx -y",
+			"GPL-3.0/GPL-3.0-or-later",
+			"AGENTS/SKILL",
+		]) {
+			expect(prompt, `modeler missing ${token}`).toContain(token);
 		}
 	});
 });

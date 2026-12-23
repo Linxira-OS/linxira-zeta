@@ -55,4 +55,27 @@ describe("resolveInvokedArgv makes every zeta launch standalone", () => {
 	test("the compiled zeta binary name is recognized", () => {
 		expect(resolveInvokedArgv("zeta.exe", ["hello"])).toEqual(["--standalone", "hello"]);
 	});
+
+	test("backend and attach flags are a usage error naming zetacode", () => {
+		for (const argv of [
+			["--backend"],
+			["--backend-own"],
+			["--backend-url", "http://127.0.0.1:1"],
+			["--attach"],
+			["--attach-session", "s1"],
+			["--attach-new"],
+			["-p", "--backend", "hello"],
+		]) {
+			expect(() => resolveInvokedArgv("zeta", argv)).toThrow(/zetacode/);
+		}
+		// A prompt after `--` is literal text, not a flag.
+		expect(resolveInvokedArgv("zeta", ["--", "--backend"])).toEqual(["--standalone", "--", "--backend"]);
+	});
+
+	test("serve and backend subcommands still route normally", () => {
+		expect(resolveCliArgv(resolveInvokedArgv("zeta", ["serve"]))).toEqual({ argv: ["serve"] });
+		expect(resolveCliArgv(resolveInvokedArgv("zeta", ["backend", "status"]))).toEqual({
+			argv: ["backend", "status"],
+		});
+	});
 });

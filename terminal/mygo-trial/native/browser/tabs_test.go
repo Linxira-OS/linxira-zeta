@@ -132,3 +132,20 @@ func TestURLValidationAndSelectorExpression(t *testing.T) {
 		t.Fatalf("expression options missing: %s", expr)
 	}
 }
+
+func TestNormalizeUserURLWithSearchTemplate(t *testing.T) {
+	got, err := NormalizeUserURLWithSearch("zeta terminal", "https://www.bing.com/search?q={query}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "www.bing.com/search") || !strings.Contains(got, "zeta+terminal") {
+		t.Fatalf("bing search URL = %q", got)
+	}
+	got, err = NormalizeUserURLWithSearch("zeta", "javascript:{query}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "google.com/search") {
+		t.Fatalf("unsafe template fallback = %q", got)
+	}
+}

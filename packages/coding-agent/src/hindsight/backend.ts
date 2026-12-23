@@ -14,13 +14,15 @@ import type { MemoryBackend, MemoryBackendStartOptions, MemoryPromptPreparation 
 import hindsightInstructions from "../prompts/system/hindsight-instructions.md" with { type: "text" };
 import type { AgentSession } from "../session/agent-session";
 import { shortenPath } from "../utils/render-utils";
-import { type BankScope, computeBankScope, type HindsightBankSet } from "./bank";
+import { computeBankScopesForBinding, type HindsightBankSet } from "./bank";
 import { createHindsightClient } from "./client";
 import { type HindsightConfig, isHindsightConfigured, loadHindsightConfig } from "./config";
 import { type HindsightMessage, hasSubstantiveContent, prepareUserRetentionTranscript } from "./content";
 import { HindsightSessionState } from "./state";
 
 import { cfgMemoryBackend } from "../memory-backend/settings";
+import { redactMemorySecrets } from "../memory-backend/redact";
+import { memoryScopeBindingForOperation, resolveWriteScope } from "../memory-backend/scopes";
 import { memoryToolRefs } from "../memory-backend/tool-names";
 
 /** Reload the active session's mental-model cache and prompt. */
@@ -50,6 +52,8 @@ export const hindsightBackend: MemoryBackend = {
 					sessionId,
 					client: parent.client,
 					bankId: parent.bankId,
+					recallBankIds: parent.recallBankIds ?? [parent.bankId],
+					personaBankId: parent.personaBankId,
 					retainTags: parent.retainTags,
 					recallTags: parent.recallTags,
 					recallTagsMatch: parent.recallTagsMatch,
@@ -75,7 +79,7 @@ export const hindsightBackend: MemoryBackend = {
 			return;
 		}
 
-		await installPrimaryState(session, settings, new Set());
+		await installPrimaryState(session, settings, new Set(), options.memoryScopes);
 	},
 
 	async buildDeveloperInstructions(_agentDir, _cwd, settings, session): Promise<string | undefined> {
@@ -144,6 +148,51 @@ export const hindsightBackend: MemoryBackend = {
 		const { transcript } = prepareUserRetentionTranscript(input.messages);
 		if (!transcript) return;
 		await state.enqueueRetain(`window:${input.id}`, [{ content: transcript }]);
+	},
+
+	async save(context, input) {
+		const { session } = context;
+		const state = session?.getHindsightSessionState();
+		const primary = state?.aliasOf ?? state;
+		if (!primary) {
+			return {
+				backend: "hindsight",
+				stored: 0,
+				message: "Hindsight backend is not initialised for this session.",
+			};
+		}
+		const content = redactMemorySecrets(input.content.trim());
+		if (!content) return { backend: "hindsight", stored: 0, message: "Memory content is empty." };
+		const binding = memoryScopeBindingForOperation(context);
+		const target = resolveWriteScope(binding, context.writeTarget);
+		let bankId = primary.bankId;
+		if (target.kind === "persona") {
+			if (!primary.personaBankId) {
+				return {
+					backend: "hindsight",
+					stored: 0,
+					message: "Hindsight persona scope is not available for this session.",
+				};
+			}
+			bankId = primary.personaBankId;
+		}
+		if (!(primary instanceof HindsightSessionState)) {
+			return {
+				backend: "hindsight",
+				stored: 0,
+				message: "Hindsight backend cannot write through an aliased parent state.",
+			};
+		}
+		try {
+			await primary.retainFact(content, { bankId, source: input.source, context: input.context });
+		} catch (error) {
+			return {
+				backend: "hindsight",
+				stored: 0,
+				message: `Hindsight did not store the memory: ${error instanceof Error ? error.message : String(error)}`,
+			};
+		}
+		return { backend: "hindsight", stored: 1 };
 	},
 
 	async preCompactionContext(
@@ -313,6 +362,7 @@ async function installPrimaryState(
 	session: AgentSession,
 	settings: Settings,
 	banksSet: HindsightBankSet,
+	binding = memoryScopeBindingForOperation({ session }),
 ): Promise<HindsightSessionState | undefined> {
 	const sessionId = session.sessionId;
 	if (!sessionId) return undefined;
@@ -321,11 +371,8 @@ async function installPrimaryState(
 	if (!isHindsightConfigured(config)) return undefined;
 
 	const client = createHindsightClient(config);
-	const scope = computeBankScope(
-		config,
-		session.sessionManager.getCwd(),
-		session.sessionManager?.getMemoryNamespace?.(),
-	);
+	const banks = computeBankScopesForBinding(config, session.sessionManager.getCwd(), binding);
+	const scope = banks.retain;
 
 	// Cleanup any stale state for this session (defensive — prevents leaks
 	// when a session is reused without going through dispose). Flush the
@@ -349,6 +396,8 @@ async function installPrimaryState(
 		sessionId,
 		client,
 		bankId: scope.bankId,
+		recallBankIds: banks.recallBankIds,
+		personaBankId: banks.personaBankId,
 		retainTags: scope.retainTags,
 		recallTags: scope.recallTags,
 		recallTagsMatch: scope.recallTagsMatch,
@@ -412,10 +461,10 @@ async function reconcilePrimaryState(session: AgentSession): Promise<boolean> {
 	}
 	if (!current) return false;
 
-	const next = computeBankScope(
+	const next = computeBankScopesForBinding(
 		config,
 		session.sessionManager.getCwd(),
-		session.sessionManager?.getMemoryNamespace?.(),
+		memoryScopeBindingForOperation({ session }),
 	);
 	if (bankScopesEqual(next, current) && hindsightConfigsEqual(current.config, config)) return false;
 
@@ -467,14 +516,20 @@ function stringArraysEqual(a: string[] | undefined, b: string[] | undefined): bo
  * actually move the bank or its tag filters.
  */
 function bankScopesEqual(
-	scope: BankScope,
-	state: Pick<HindsightSessionState, "bankId" | "retainTags" | "recallTags" | "recallTagsMatch">,
+	scope: ReturnType<typeof computeBankScopesForBinding>,
+	state: Pick<
+		HindsightSessionState,
+		"bankId" | "recallBankIds" | "personaBankId" | "retainTags" | "recallTags" | "recallTagsMatch"
+	>,
 ): boolean {
+	const retain = scope.retain;
 	return (
-		scope.bankId === state.bankId &&
-		stringArraysEqual(scope.retainTags, state.retainTags) &&
-		stringArraysEqual(scope.recallTags, state.recallTags) &&
-		scope.recallTagsMatch === state.recallTagsMatch
+		retain.bankId === state.bankId &&
+		state.personaBankId === scope.personaBankId &&
+		stringArraysEqual(scope.recallBankIds, [...state.recallBankIds]) &&
+		stringArraysEqual(retain.retainTags, state.retainTags) &&
+		stringArraysEqual(retain.recallTags, state.recallTags) &&
+		retain.recallTagsMatch === state.recallTagsMatch
 	);
 }
 

@@ -158,6 +158,14 @@ function readMessagesAiu(session: NonNullable<AgentRecordLike["session"]>): AiuT
 	return totals;
 }
 
+/** The main session's own metrics, excluding child task-result billing. */
+export function directSessionMetrics(
+	session: NonNullable<AgentRecordLike["session"]>,
+	directCost?: number,
+): AgentMetrics | undefined {
+	return readSessionMetrics(session, directCost);
+}
+
 /**
  * Read direct assistant usage from a live session. SessionStats also includes
  * usage embedded in completed `task` tool results, so using it for a parent

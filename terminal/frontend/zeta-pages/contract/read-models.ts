@@ -62,6 +62,8 @@ export interface TeamAgentNode extends TeamGraphNodeBase {
 		readonly lifecycle?: "resident" | "ephemeral";
 		readonly cli?: "fast" | "good";
 		readonly model?: string;
+		readonly thinking?: string;
+		readonly personaId?: string;
 		readonly queued?: number;
 	};
 }
@@ -80,6 +82,8 @@ export interface TeamRoomNode extends TeamGraphNodeBase {
 		readonly senderId: string;
 		readonly senderName: string;
 		readonly body: string;
+		/** Explicit first-level recipients of an internal post; absent means the room default. */
+		readonly targets?: readonly string[];
 	}>;
 }
 
@@ -245,4 +249,252 @@ export interface LocalRoomProposalReadModel {
 	readonly status: "open" | "accepted" | "rejected" | "stale";
 	readonly createdAt: string;
 	readonly resolvedAt?: string;
+}
+
+/** Skill origin as OMP discovery would classify it. Never a filesystem path. */
+export type SkillScope = "workspace" | "global" | "builtin";
+export type SkillSourceKind = "native" | "plugin" | "managed";
+
+/** One configured skill (only the fields the pages consume). */
+export interface SkillRecord {
+	readonly name: string;
+	readonly desc: string;
+	readonly scope: SkillScope;
+	readonly sourceKind: SkillSourceKind;
+	readonly sourceLabel: string;
+	readonly enabled: boolean;
+	readonly hide: boolean;
+	readonly error?: string;
+}
+
+export type PluginSourceKind = "npm" | "marketplace" | "link" | "git";
+export type PluginConfigStatus = "configured" | "error";
+export type PluginPanelKind = "list" | "form" | "chart" | "html";
+
+export interface PluginPanelRecord {
+	readonly id: string;
+	readonly title: string;
+	readonly kind: PluginPanelKind;
+}
+
+/** One configured plugin from the Zeta-native registry. */
+export interface PluginRecord {
+	/** Addressable registry key: `name@marketplace` or the package name. */
+	readonly name: string;
+	/** Display name from `plugin.json`; falls back to the package name. */
+	readonly title: string;
+	readonly version: string;
+	readonly sourceKind: PluginSourceKind;
+	/** Safe display label: npm / 市场 / 链接 / git. */
+	readonly srcLabel: string;
+	readonly scope: "user" | "project";
+	readonly enabled: boolean;
+	/** Set when an enabled project-scoped install overrides this user-scoped copy. */
+	readonly shadowedBy?: "project";
+	readonly status: PluginConfigStatus;
+	readonly tools: number;
+	readonly commands: number;
+	readonly hooks: number;
+	readonly ui: boolean;
+	readonly toolItems: ReadonlyArray<string>;
+	readonly commandItems: ReadonlyArray<string>;
+	readonly hookItems: ReadonlyArray<string>;
+	readonly uiItems: ReadonlyArray<string>;
+	readonly panels: ReadonlyArray<PluginPanelRecord>;
+	readonly err?: string;
+}
+
+/** Configured skills + plugins inventory. */
+export interface ExtensibilityReadModel {
+	readonly skills: ReadonlyArray<SkillRecord>;
+	readonly plugins: ReadonlyArray<PluginRecord>;
+	/** Pre-redacted collision / parse notes. Never paths. */
+	readonly warnings: ReadonlyArray<string>;
+	readonly generatedAt: string;
+	readonly unavailableReason?: string;
+}
+
+export type ConfigRuntimeEffect = "immediate" | "new-session" | "restart-process";
+
+/** Terminal result of a config mutation. */
+export interface ConfigWriteResult {
+	readonly applied: boolean;
+	readonly runtimeEffect: ConfigRuntimeEffect;
+	readonly message?: string;
+	readonly contentHash?: string;
+}
+
+export interface TokenUsageDayPoint {
+	readonly date: string;
+	readonly totalTokens: number;
+}
+
+/** Safe model id for the homepage usage legend. Never a path. */
+export interface TokenUsageModelRef {
+	readonly id: string;
+}
+
+/** Per-model tokens for one local calendar day. */
+export interface TokenUsageModelDayPoint {
+	readonly date: string;
+	readonly model: string;
+	readonly tokens: number;
+}
+
+/** Per-model tokens for one local hour of today (`0`–`23`). */
+export interface TokenUsageHourPoint {
+	readonly hour: number;
+	readonly model: string;
+	readonly tokens: number;
+}
+
+/**
+ * Homepage usage read model. Aggregates only: no session files, folders, or
+ * other filesystem facts.
+ */
+export interface TokenUsageReadModel {
+	readonly generatedAt: string;
+	readonly days: ReadonlyArray<TokenUsageDayPoint>;
+	readonly models: ReadonlyArray<TokenUsageModelRef>;
+	readonly byModel: ReadonlyArray<TokenUsageModelDayPoint>;
+	readonly hours: ReadonlyArray<TokenUsageHourPoint>;
+	readonly unavailableReason?: string;
+}
+
+/** Loopback endpoint of the native `zetacode stats` dashboard. */
+export interface StatsDashboardReadModel {
+	readonly available: boolean;
+	/** Loopback dashboard URL with a `#/<section>?range=<range>` deep link. */
+	readonly url?: string;
+	/** User-facing reason when no dashboard answered. */
+	readonly reason?: string;
+}
+
+/**
+ * One workspace row for the workbench/home surfaces. Carries only the
+ * opaque workspace id, a basename-only display name and the last-open
+ * timestamp. Never a path, cwd or root: paths live in the Host registry.
+ */
+export interface WorkspaceRecord {
+	readonly workspaceId: WorkspaceId;
+	/** Basename only. Never a path. */
+	readonly name: string;
+	readonly lastOpenedAt: string | null;
+	readonly active: boolean;
+}
+
+/** Workspace inventory read model; the active workspace is optional. */
+export interface WorkspaceListReadModel {
+	readonly workspaces: ReadonlyArray<WorkspaceRecord>;
+	readonly activeWorkspaceId?: WorkspaceId;
+	/** Coordinator/default workspace, independent of renderer selection. */
+	readonly defaultWorkspaceId?: WorkspaceId;
+}
+
+/** Live turn activity for one backend-owned session tab. */
+export type SessionTabActivity = "running" | "waiting" | "idle";
+
+/**
+ * One backend-owned session tab (mirrors `web-gateway/tabs.ts`). The strip is
+ * global and owned by the serving backend; closing a tab never stops its
+ * session. Paths are included because the tab strip labels and groups tabs by
+ * repo/workspace, matching the TUI/attach tab strip contract.
+ */
+export interface SessionTabView {
+	readonly id: string;
+	readonly sessionId: string;
+	readonly sessionFile: string | null;
+	readonly cwd: string;
+	readonly workspace: string;
+	readonly projectRoot: string;
+	/** Basename of the project/workspace root (repo name in the tab label). */
+	readonly repoName: string;
+	readonly order: number;
+	readonly title?: string;
+	readonly createdAt: string;
+	readonly updatedAt: string;
+	readonly lastActiveAt?: string;
+	readonly active: boolean;
+	/** False when neither a live wrapper nor an on-disk transcript can be found. */
+	readonly available: boolean;
+	readonly live: boolean;
+	readonly activity?: SessionTabActivity;
+	readonly clientCount?: number;
+	/** Visible warning for a missing/deleted session file. */
+	readonly warning?: string;
+}
+
+/** Persisted backend tab strip with live availability/projection. */
+export interface SessionTabsView {
+	readonly version: 1;
+	readonly revision: number;
+	readonly tabs: ReadonlyArray<SessionTabView>;
+	readonly activeTabId: string | null;
+	readonly activeSessionId: string | null;
+	readonly updatedAt: string;
+	readonly warnings: ReadonlyArray<string>;
+}
+
+/** Language requested for the localized settings panel. */
+export type SettingsPanelLanguage = "en" | "zh";
+
+/** Control types the Settings panel renders (mirrors the gateway schema DTO). */
+export type SettingsPanelControlType =
+	| "boolean"
+	| "enum"
+	| "submenu"
+	| "text"
+	| "providerLimits"
+	| "modelRoles"
+	| "multiselect";
+
+/** Section/tab identifiers are open strings; the gateway schema owns the order. */
+export type SettingsPanelScope = "global" | "project";
+
+export interface SettingsPanelTab {
+	readonly id: string;
+	readonly label: string;
+}
+
+export interface SettingsPanelOption {
+	readonly value: string;
+	readonly label: string;
+	readonly description?: string;
+}
+
+/**
+ * One normalized Settings panel row. Sensitive/credential rows are always
+ * masked (`secret`, `redacted`, `readonly` true) and can never be written
+ * through `settings.panel.set`; the raw credential value never crosses the
+ * host boundary.
+ */
+export interface SettingsPanelEntry {
+	readonly path: string;
+	readonly label: string;
+	readonly description?: string;
+	readonly type: SettingsPanelControlType;
+	readonly tab: string;
+	readonly group?: string;
+	readonly value: unknown;
+	readonly default?: unknown;
+	readonly options?: ReadonlyArray<SettingsPanelOption>;
+	readonly values?: ReadonlyArray<string>;
+	readonly visible: boolean;
+	/** True for credential/sensitive settings. */
+	readonly secret: boolean;
+	/** True when `value` is a placeholder rather than the stored value. */
+	readonly redacted: boolean;
+	/** True when the panel must not edit this row. */
+	readonly readonly: boolean;
+	/** Config layers this web panel reads/writes for the row. */
+	readonly scopes: ReadonlyArray<SettingsPanelScope>;
+}
+
+/** Full normalized web Settings panel (tabs, section groups, ordered rows). */
+export interface SettingsPanelReadModel {
+	readonly lang: SettingsPanelLanguage;
+	readonly tabs: ReadonlyArray<SettingsPanelTab>;
+	readonly groups: Readonly<Record<string, ReadonlyArray<string>>>;
+	readonly settings: ReadonlyArray<SettingsPanelEntry>;
+	readonly updatedAt: string;
 }

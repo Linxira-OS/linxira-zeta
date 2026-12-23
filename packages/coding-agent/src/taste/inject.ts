@@ -17,6 +17,7 @@ import type { AgentSession } from "../session/agent-session";
 import { cfgMemoryBackend } from "../memory-backend/settings";
 import { cfgTasteEnabled, cfgTasteConfidenceFloor, cfgTasteInjectionTokenLimit } from "./settings";
 import { resolveTasteScopes, type TasteScopeKey } from "./scope";
+import { memoryScopeBindingForOperation } from "../memory-backend/scopes";
 import { injectionScore, shouldInject } from "./score";
 import {
 	daysBetween,
@@ -51,8 +52,14 @@ export async function buildTasteInstructions(options: TasteInjectOptions): Promi
 	if (cfgTasteEnabled.get(options.settings) !== true) return undefined;
 	const agentId = options.agentId ?? options.session?.getAgentId();
 	const namespace = options.session?.sessionManager?.getMemoryNamespace?.();
+	const memoryScopes = options.session ? memoryScopeBindingForOperation({ session: options.session }) : undefined;
 	const scopes = resolveTasteScopes(
-		{ cwd: options.cwd, agentId, ...(namespace ? { namespace } : {}) },
+		{
+			cwd: options.cwd,
+			agentId,
+			...(namespace ? { namespace } : {}),
+			...(memoryScopes ? { memoryScopes } : {}),
+		},
 		options.settings,
 	);
 	return renderTasteBlock({ ...options, scopes });

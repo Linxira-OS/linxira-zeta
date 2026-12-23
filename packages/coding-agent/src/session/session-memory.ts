@@ -13,6 +13,7 @@ import { releaseSharpshooterSession } from "../sharpshooter/backend";
 import { releaseTasteSession, startTasteSession } from "../taste/lifecycle";
 import { canonicalMemoryNamespace } from "../memories";
 import { startWindowLearning, type WindowLearningHandle } from "../memory-backend/window-learning";
+import { sessionMemoryScopeBinding } from "../memory-backend/scopes";
 
 import { cfgMemoryBackend } from "../memory-backend/settings";
 
@@ -348,16 +349,19 @@ export class SessionMemory {
 			await this.#disposeMemoryBackendState(true, retain);
 			this.#runtimeCwd = cwd;
 			if (this.#memoryAgentDir && this.#memoryTaskDepth === 0 && !this.#host.isDisposed()) {
+				const backendSession = this.#host.memoryBackendSession();
 				const backend = await resolveMemoryBackend(this.#host.settings);
 				await backend.start({
-					session: this.#host.memoryBackendSession(),
+					session: backendSession,
 					settings: this.#host.settings,
 					modelRegistry: this.#host.modelRegistry,
 					agentDir: this.#memoryAgentDir,
 					taskDepth: this.#memoryTaskDepth,
+					memoryScopes: sessionMemoryScopeBinding(backendSession),
 				});
 				try {
 					const session = this.#host.memoryBackendSession();
+					const memoryScopes = sessionMemoryScopeBinding(session);
 					this.#windowLearning = await startWindowLearning({
 						session,
 						settings: this.#host.settings,
@@ -366,6 +370,7 @@ export class SessionMemory {
 						namespace:
 							session.sessionManager?.getMemoryNamespace?.() ??
 							canonicalMemoryNamespace(session.sessionManager.getCwd()),
+						memoryScopes,
 						taskDepth: this.#memoryTaskDepth,
 					});
 				} catch (error) {

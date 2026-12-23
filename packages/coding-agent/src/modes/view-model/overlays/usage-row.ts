@@ -1,4 +1,4 @@
-import type { AssistantMessage } from "@linxiraos/pi-ai";
+import type { AssistantMessage, Usage } from "@linxiraos/pi-ai";
 
 /**
  * Prompt→yield wall time for a turn, from pure local timestamps: the user
@@ -16,7 +16,7 @@ export function turnElapsedMs(
 	return elapsed > 0 ? Math.round(elapsed) : undefined;
 }
 
-/** A finished turn's totals, the native `zeta.turn.usage` line under its last answer. */
+/** A finished turn's totals, the `zeta.turn.usage` footer under its last answer. */
 export interface TurnUsageSummary {
 	/** Prompt→yield wall time; undefined when either end is unknown. */
 	readonly elapsedMs: number | undefined;
@@ -30,6 +30,29 @@ export interface TurnUsageSummary {
 	readonly output: number;
 	/** Billed cost in dollars. */
 	readonly cost: number;
+	/** Assistant requests the turn made (tool-loop steps). */
+	readonly requests: number;
+}
+
+interface ToolResultUsageCarrier {
+	readonly toolName?: string;
+	readonly details?: unknown;
+}
+
+/** Task subagent usage is carried on the tool result, like session stats. */
+function taskUsage(message: ToolResultUsageCarrier): Usage | undefined {
+	if (message.toolName !== "task" || !message.details || typeof message.details !== "object") return undefined;
+	const usage = Reflect.get(message.details, "usage");
+	if (!usage || typeof usage !== "object") return undefined;
+	const value = usage as Partial<Usage>;
+	if (
+		typeof value.input !== "number" ||
+		typeof value.output !== "number" ||
+		typeof value.cacheWrite !== "number" ||
+		typeof value.cost?.total !== "number"
+	)
+		return undefined;
+	return value as Usage;
 }
 
 /**
@@ -40,12 +63,23 @@ export class TurnUsageTally {
 	#input = 0;
 	#output = 0;
 	#cost = 0;
+	#requests = 0;
 
 	/** Drop a partial turn (a new prompt, a fresh run). */
 	reset(): void {
 		this.#input = 0;
 		this.#output = 0;
 		this.#cost = 0;
+		this.#requests = 0;
+	}
+
+	/** Billed subagent work routed through `task` belongs to the turn that spawned it. */
+	addToolResult(message: ToolResultUsageCarrier): void {
+		const usage = taskUsage(message);
+		if (!usage) return;
+		this.#input += usage.input + usage.cacheWrite + (usage.orchestration?.input ?? 0);
+		this.#output += usage.output + (usage.orchestration?.output ?? 0);
+		this.#cost += usage.cost.total;
 	}
 
 	add(message: AssistantMessage, turnStartedAt: number | undefined): TurnUsageSummary | undefined {
@@ -53,6 +87,7 @@ export class TurnUsageTally {
 		this.#input += usage.input + usage.cacheWrite + (usage.orchestration?.input ?? 0);
 		this.#output += usage.output + (usage.orchestration?.output ?? 0);
 		this.#cost += usage.cost.total;
+		this.#requests++;
 		if (message.stopReason === "toolUse") return undefined;
 		const summary =
 			this.#input + this.#output > 0 || this.#cost > 0
@@ -61,6 +96,7 @@ export class TurnUsageTally {
 						input: this.#input,
 						output: this.#output,
 						cost: this.#cost,
+						requests: this.#requests,
 					}
 				: undefined;
 		this.reset();

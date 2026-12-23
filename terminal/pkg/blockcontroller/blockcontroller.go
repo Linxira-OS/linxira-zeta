@@ -1,11 +1,14 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
+// Zeta modification: 2026-12-22; see terminal/ZETA-MODIFICATIONS.md.
+// Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 
 package blockcontroller
 
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log"
@@ -19,6 +22,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/jobcontroller"
 	"github.com/wavetermdev/waveterm/pkg/remote"
 	"github.com/wavetermdev/waveterm/pkg/remote/conncontroller"
+	"github.com/wavetermdev/waveterm/pkg/resourcecontrol"
 	"github.com/wavetermdev/waveterm/pkg/util/ds"
 	"github.com/wavetermdev/waveterm/pkg/util/shellutil"
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
@@ -64,6 +68,24 @@ type BlockControllerRuntimeStatus struct {
 	ShellProcConnName string `json:"shellprocconnname,omitempty"`
 	ShellProcExitCode int    `json:"shellprocexitcode"`
 	TsunamiPort       int    `json:"tsunamiport,omitempty"`
+
+	// ShellProcPid identifies the local shell process (0 for remote or
+	// unsupported controllers) and is used only for process-tree attribution.
+	ShellProcPid int `json:"shellprocpid,omitempty"`
+	// ShellProcPidStart is the process start time in Unix milliseconds; a
+	// reused pid must not inherit an old terminal's resource scope.
+	ShellProcPidStart int64 `json:"shellprocpidstart,omitempty"`
+	// ResourceMode is the actual enforcement mechanism: "systemd-scope",
+	// "windows-job" or "unsupported". Empty means a local Windows/Linux
+	// terminal where no scope was requested.
+	ResourceMode string `json:"resourcemode,omitempty"`
+	// ResourceCPUCores and ResourceMemoryMB are the enforced caps; 0 means
+	// unlimited. They are read from the backend, never from UI drafts.
+	ResourceCPUCores float64 `json:"resourcecpucores,omitempty"`
+	ResourceMemoryMB int64   `json:"resourcememorymb,omitempty"`
+	// ResourceError explains an unsupported platform/connection or a failed
+	// scope operation. It never contains a value reported as enforced.
+	ResourceError string `json:"resourceerror,omitempty"`
 }
 
 // Controller interface that all block controllers must implement
@@ -299,6 +321,46 @@ func GetBlockControllerRuntimeStatus(blockId string) *BlockControllerRuntimeStat
 		return nil
 	}
 	return controller.GetRuntimeStatus()
+}
+
+type resourceLimitsSetter interface {
+	SetResourceLimits(limits resourcecontrol.Limits) error
+}
+
+// SetResourceLimits applies a request from the native resource panel. Limits
+// that must wait for a restart (there is no live scope) are persisted and
+// returned with ErrRestartRequired so the UI can offer a restart. Unsupported
+// platforms return ErrUnsupported and persist nothing.
+func SetResourceLimits(ctx context.Context, blockId string, cpuCores float64, memoryMB int64) (*BlockControllerRuntimeStatus, error) {
+	limits := resourcecontrol.Limits{CPUCores: cpuCores, MemoryMB: memoryMB}
+	if err := resourcecontrol.ValidateLimits(limits); err != nil {
+		return nil, err
+	}
+	controller := getController(blockId)
+	if controller == nil {
+		return nil, fmt.Errorf("no block controller for block %q", blockId)
+	}
+	setter, ok := controller.(resourceLimitsSetter)
+	if !ok {
+		return nil, resourcecontrol.UnsupportedError("this terminal controller")
+	}
+	applyErr := setter.SetResourceLimits(limits)
+	if applyErr != nil && !errors.Is(applyErr, resourcecontrol.ErrRestartRequired) {
+		return nil, applyErr
+	}
+	persistCtx, cancelFn := context.WithTimeout(ctx, DefaultTimeout)
+	defer cancelFn()
+	persistCtx = waveobj.ContextWithUpdates(persistCtx)
+	metaUpdate := waveobj.MetaMapType{
+		waveobj.MetaKey_TermCPULimit:   limits.CPUCores,
+		waveobj.MetaKey_TermMemLimitMB: limits.MemoryMB,
+	}
+	err := wstore.UpdateObjectMeta(persistCtx, waveobj.MakeORef(waveobj.OType_Block, blockId), metaUpdate, false)
+	if err != nil {
+		return nil, fmt.Errorf("error persisting resource limits: %w", err)
+	}
+	wps.Broker.SendUpdateEvents(waveobj.ContextGetUpdatesRtn(persistCtx))
+	return controller.GetRuntimeStatus(), applyErr
 }
 
 func DestroyBlockController(blockId string) {

@@ -2,6 +2,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { CompactionCancelledError, type CompactionOutcome } from "@linxiraos/pi-agent-core/compaction";
+import { Tokenizer } from "@linxiraos/pi-agent-core";
 import {
 	getEnvApiKey,
 	getProviderDetails,
@@ -37,18 +38,22 @@ import {
 	seedAlreadyExists,
 	summarizeMentalModel,
 } from "../../hindsight";
-import { memoryStatsUnavailableMessage, resolveMemoryBackend } from "../../memory-backend";
+import { memoryStatsUnavailableMessage, promoteMemoryToPersona, resolveMemoryBackend } from "../../memory-backend";
 import { jobDisplayLabel } from "../../async/job-label";
 import { promptCacheDetails } from "../view-model/status-line/prompt-cache";
 import { type MoveOverlayResult } from "../view-model/overlays/move-overlay";
 import { moveDirectorySource } from "../move-directory-source";
 import type { InteractiveModeContext } from "../../modes/types";
 import { continuesConversation } from "../utils/conversation-position";
-import { computeSessionContextBreakdown } from "../../session/context-usage-runtime";
-import { buildSessionContextView } from "../../session/context-view";
+import { computeSessionContextBreakdown, type ContextBreakdownSession } from "../../session/context-usage-runtime";
+import { buildSessionContextView, type ContextViewSession } from "../../session/context-view";
+import type { ContextViewData } from "../../session/context-view-model";
+import { buildSessionTrajectory } from "../../session/trajectory";
+import { isTranscriptEntry } from "../../session/session-context";
+import type { AgentViewSession } from "../../session/agent-session-handle";
 import { sessionModeRows } from "../../slash-commands/helpers/session-modes";
 import { buildToolsMarkdown } from "../../slash-commands/helpers/tools-markdown";
-import type { AsyncJobSnapshotItem } from "../../session/agent-session";
+import type { AgentSession, AsyncJobSnapshotItem } from "../../session/agent-session";
 import { buildJobTree, jobTreeGuide, jobTreeIndent } from "../view-model/overlays/job-tree";
 import type { AuthStorage, OAuthAccountIdentity } from "../../session/auth-storage";
 import { type CompactMode, findCompactMode } from "../../session/compact-modes";
@@ -114,11 +119,12 @@ import { resolveCliEntryCmd } from "../../subprocess/worker-client";
 import { appInterruptKeys } from "../../config/keybindings/matchers";
 import { buildHotkeysMarkdown } from "../../ui/keys/hotkeys";
 import { actionKey } from "../../ui/keys/hints";
-import { ContextViewerModel, contextHead } from "../../ui/overlays/panels/context-viewer";
+import { ContextViewerModel } from "../../ui/overlays/panels/context-viewer";
+import { InspectController, inspectPageView, type InspectTab } from "../../ui/overlays/panels/inspect-screen";
+import { hasRewindPoint, RewindSelector } from "../../ui/overlays/pickers/rewind-selector";
 import type { OverlayHandle } from "../../ui/shell/overlays";
 import { ExecRun } from "../../ui/transcript/exec-run";
 import {
-	contextViewerView,
 	hotkeysSheetView,
 	loaderView,
 	markdownView,
@@ -1045,38 +1051,156 @@ export class CommandController {
 	}
 
 	handleContextCommand(): void {
-		const session = this.ctx.session;
-		if (!session.model) {
-			this.ctx.showWarning("Context usage is unavailable: no model is selected for this session.");
-			return;
+		this.openInspect("context");
+	}
+
+	handleTrajectoryCommand(): void {
+		this.openInspect("trajectory");
+	}
+
+	/** Build the context snapshot from the main or focused session; throws no UI error itself. */
+	#contextDataFor(
+		view: AgentViewSession,
+		focused: boolean,
+	): { readonly data: ContextViewData } | { readonly error: string } {
+		if (!view.model) {
+			return { error: "Context usage is unavailable: no model is selected for this session." };
 		}
-		// Validate capacity before tokenizing the whole history into a snapshot.
-		const breakdown = computeSessionContextBreakdown(session, { snapcompactSavings: true });
+		if (focused) {
+			const tokenizer = new Tokenizer(view.model);
+			const getInfos = (
+				view as unknown as {
+					getAllToolInfos?: () => readonly {
+						readonly name: string;
+						readonly sourceInfo?: { readonly source?: string; readonly path?: string };
+					}[];
+				}
+			).getAllToolInfos;
+			const adapter = {
+				model: view.model,
+				systemPrompt: view.systemPrompt,
+				messages: view.messages,
+				settings: view.settings,
+				sessionManager: view.sessionManager,
+				agent: {
+					tokenizer,
+					state: { tools: view.agent.state.tools, messages: view.agent.state.messages },
+				},
+				hasBuiltInTool: (name: string) => view.hasBuiltInTool(name),
+				...(typeof getInfos === "function" ? { getAllToolInfos: () => getInfos.call(view) } : {}),
+			};
+			const breakdown = computeSessionContextBreakdown(adapter as unknown as ContextBreakdownSession, {
+				snapcompactSavings: true,
+			});
+			if (!(breakdown.contextWindow > 0) || !Number.isFinite(breakdown.contextWindow)) {
+				return { error: "Context usage is unavailable: the model's context window is unknown or invalid." };
+			}
+			return {
+				data: buildSessionContextView(adapter as unknown as ContextViewSession, breakdown),
+			};
+		}
+		const main = view as AgentSession;
+		const breakdown = computeSessionContextBreakdown(main, { snapcompactSavings: true });
 		if (!(breakdown.contextWindow > 0) || !Number.isFinite(breakdown.contextWindow)) {
-			this.ctx.showWarning("Context usage is unavailable: the model's context window is unknown or invalid.");
+			return { error: "Context usage is unavailable: the model's context window is unknown or invalid." };
+		}
+		return { data: buildSessionContextView(main, breakdown) };
+	}
+
+	/**
+	 * Open the unified Inspect page on Context, Trajectory or Rewind.
+	 * Context/Trajectory follow `viewSession` (main or focused subagent); Rewind
+	 * is main-session-only and keeps the selector's existing branch/fork path.
+	 */
+	openInspect(tab: InspectTab, options: { readonly startAt?: string } = {}): void {
+		const focused = this.ctx.focusedAgentId !== undefined;
+		if (tab === "rewind" && focused) {
+			this.ctx.showWarning(M.ccTrajectoryRewindFocused);
 			return;
 		}
-		const data = buildSessionContextView(session, breakdown);
 		this.#clearReport();
 		this.#closeReportSheet();
+		const view = (focused ? this.ctx.viewSession : this.ctx.session) as AgentViewSession;
+		const native = this.ctx.shell.native();
 		const size = this.ctx.shell.size;
-		const model = new ContextViewerModel(
-			data,
-			() => size().rows,
-			() => this.#closeReportSheet(),
-			{ columns: () => size().columns, hour12: this.ctx.shell.hour12 },
-		);
-		// The viewer rebuilds its root as it changes view: its keys are taken on the sheet.
-		const { view, dispose } = createRoot(dispose => ({ dispose, view: contextViewerView(model) }));
-		this.#showSheet(view, dispose, {
-			// A full-screen page in a terminal; natively a sheet titled by the open category.
-			page: !this.ctx.shell.native(),
-			head: () => {
-				model.rev();
-				return contextHead(model);
-			},
-			onKey: key => model.key(key.id),
+		let initialContext: { readonly data: ContextViewData } | undefined;
+		if (tab === "context") {
+			const result = this.#contextDataFor(view, focused);
+			if ("error" in result) {
+				this.ctx.showWarning(result.error);
+				return;
+			}
+			initialContext = result;
+		}
+		const entries = (view?.sessionManager?.getBranch() ?? []).filter(isTranscriptEntry);
+		const canRewind = !focused && hasRewindPoint(entries) && typeof this.ctx.inspectRewindEntry === "function";
+		const rewindNotice = focused ? M.ccTrajectoryRewindFocused : canRewind ? undefined : M.ccTrajectoryNoRewind;
+		const holder: { overlay?: OverlayHandle } = {};
+		let closed = false;
+		const close = (): void => {
+			if (closed) return;
+			closed = true;
+			holder.overlay?.close();
+		};
+		const createContextModel = () => {
+			const result = initialContext ?? this.#contextDataFor(view, focused);
+			if ("error" in result) return { error: result.error };
+			return new ContextViewerModel(
+				result.data,
+				() => Math.max(1, size().rows - (native ? 0 : 1)),
+				() => close(),
+				{ columns: () => size().columns, hour12: this.ctx.shell.hour12 },
+			);
+		};
+		const controller = new InspectController({
+			initialTab: tab,
+			focused,
+			native,
+			onClose: close,
+			createContextModel,
+			trajectoryData: buildSessionTrajectory(entries),
+			trajectoryTerminalRows: () => Math.max(1, size().rows - (native ? 0 : 1)),
+			onTurnAction: focused
+				? undefined
+				: (act, message) => {
+						close();
+						void this.ctx.runTurnAction?.(act, { role: "user", at: message.at });
+					},
+			rewindNotice,
+			...(canRewind
+				? {
+						mountRewind: (rewindController: Parameters<typeof RewindSelector>[0]["controller"]) =>
+							RewindSelector({
+								entries,
+								siblingPaths: entryId => this.ctx.inspectSiblingBranchPaths?.(entryId) ?? [],
+								startAt: options.startAt,
+								terminalRows: () => Math.max(1, size().rows - (native ? 0 : 1)),
+								...(native && typeof this.ctx.createTranscriptReplica === "function"
+									? { replica: (turns, clipped) => this.ctx.createTranscriptReplica(turns, clipped) }
+									: {}),
+								controller: rewindController,
+								onSelect: entryId => {
+									void (this.ctx.inspectRewindEntry?.(entryId, close) ?? Promise.resolve());
+								},
+								onCancel: close,
+							}),
+					}
+				: {}),
 		});
+		const { view: page, dispose } = createRoot(dispose => ({
+			dispose,
+			view: inspectPageView(controller),
+		}));
+		const overlay = this.ctx.shell.overlays.show(() => page, {
+			focus: root => root.children()[0] ?? root,
+			onClose: () => {
+				if (this.#report?.sheet !== holder.overlay) return;
+				this.#report = undefined;
+				dispose();
+			},
+		});
+		holder.overlay = overlay;
+		this.#report = { dispose, sheet: overlay };
 	}
 
 	async handleMemoryCommand(text: string): Promise<void> {
@@ -1163,12 +1287,38 @@ export class CommandController {
 			return;
 		}
 
+		if (action === "promote") {
+			const fact = argumentText.slice("promote".length).trim();
+			if (!fact) {
+				this.ctx.showError("Usage: /memory promote <fact to promote into the persona scope>");
+				return;
+			}
+			try {
+				const result = await promoteMemoryToPersona({
+					agentDir,
+					cwd: this.ctx.sessionManager.getCwd(),
+					settings: this.ctx.settings,
+					session: this.ctx.session,
+					input: { fact, reviewed: true, reviewer: "user", note: "explicit /memory promote" },
+				});
+				if (!result.promoted) {
+					this.ctx.showError(`Memory promotion rejected: ${result.reason ?? "not stored"}`);
+					return;
+				}
+				this.ctx.showStatus("Memory promoted to the persona scope.");
+				await this.ctx.session?.refreshBaseSystemPrompt?.();
+			} catch (error) {
+				this.ctx.showError(`Memory promotion failed: ${error instanceof Error ? error.message : String(error)}`);
+			}
+			return;
+		}
+
 		if (action === "mm") {
 			await this.#handleMentalModelsSubcommand(argumentText);
 			return;
 		}
 
-		this.ctx.showError("Usage: /memory <view|stats|diagnose|clear|reset|enqueue|rebuild|queue|sync|mm ...>");
+		this.ctx.showError("Usage: /memory <view|stats|diagnose|clear|reset|enqueue|rebuild|queue|sync|promote|mm ...>");
 	}
 
 	async #handleMentalModelsSubcommand(argumentText: string): Promise<void> {
@@ -1413,6 +1563,14 @@ export class CommandController {
 	}
 
 	async #runNewSessionFlow(options?: NewSessionOptions, label: string = M.ccNewSessionStarted): Promise<boolean> {
+		if (this.ctx.session.getTeamModeState?.()?.enabled) {
+			this.ctx.showWarning("Exit Team mode first.");
+			return false;
+		}
+		if (this.ctx.session.getVibeModeState?.()?.enabled) {
+			this.ctx.showWarning("Exit vibe mode first.");
+			return false;
+		}
 		this.ctx.clearTransientSessionUi();
 
 		if (this.ctx.session.isCompacting) {
@@ -1509,6 +1667,14 @@ export class CommandController {
 	}
 
 	async handleForkCommand(placement?: "pane" | "window"): Promise<void> {
+		if (this.ctx.session.getTeamModeState?.()?.enabled) {
+			this.ctx.showWarning("Exit Team mode first.");
+			return;
+		}
+		if (this.ctx.session.getVibeModeState?.()?.enabled) {
+			this.ctx.showWarning("Exit vibe mode first.");
+			return;
+		}
 		if (placement !== undefined) {
 			await this.#handleForkTerminalCommand(placement);
 			return;
@@ -2115,6 +2281,9 @@ export class CommandController {
 				excludeFromContext,
 				onRecorded: message => presentation.record(message),
 				useUserShell: true,
+				// This local TUI `!` cell has a real viewer and vterm replay.
+				executionHost: "terminal",
+				consoleMode: "pty",
 				// User-shell zsh/fish `!` commands run on a headless PTY; raw
 				// bytes render through the run's vterm replay (color-safe).
 				pty: {

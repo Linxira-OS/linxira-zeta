@@ -45,10 +45,16 @@ func (*AgentService) ListModels(ctx context.Context) (string, error) {
 	if command == "" {
 		command = "zetacode"
 	}
-	cmd := exec.CommandContext(ctx, command, "models", "--json", "--kind", "chat")
+	const commandTimeout = 25 * time.Second
+	runCtx, cancel := context.WithTimeout(ctx, commandTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, command, "models", "--json", "--kind", "chat")
 	hideConsoleWindow(cmd)
 	out, err := cmd.Output()
 	if err != nil {
+		if runCtx.Err() == context.DeadlineExceeded {
+			return "", fmt.Errorf("zetacode models timed out after %s", commandTimeout)
+		}
 		if exitErr, ok := err.(*exec.ExitError); ok && len(exitErr.Stderr) > 0 {
 			return "", fmt.Errorf("zetacode models failed: %s", string(exitErr.Stderr))
 		}

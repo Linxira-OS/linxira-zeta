@@ -6,6 +6,7 @@
  * suggestion (the typed path when none match), ctrl+g cancels.
  */
 import { type JSXNode, signal, untrack } from "@linxiraos/pi-tui";
+import { M } from "../../../i18n";
 import type {
 	MoveDirectoryEntry,
 	MoveDirectorySource,
@@ -64,7 +65,7 @@ export function MoveOverlay(props: MoveOverlayProps): JSXNode {
 	return (
 		<card
 			role="zeta.dialog.move"
-			head="Move to directory"
+			head={M.moveTitle}
 			onKey={key => {
 				if (matchesSelectCancel(key) || key.id === "ctrl+g") {
 					props.onDone(undefined);
@@ -105,7 +106,7 @@ export function MoveOverlay(props: MoveOverlayProps): JSXNode {
 		>
 			<col role="zeta.form.field" gap="sm">
 				<input
-					prompt="Path: "
+					prompt={M.movePathPrompt}
 					sendable={false}
 					text={text}
 					cursor={cursor}
@@ -125,7 +126,7 @@ export function MoveOverlay(props: MoveOverlayProps): JSXNode {
 				onActivate={item => {
 					if (selectResult(item)) confirm();
 				}}
-				empty={() => (text() === "" ? undefined : [{ s: "dim", t: "No matching directories" }])}
+				empty={() => (text() === "" ? undefined : [{ s: "dim", t: M.moveNoMatchingDirectories }])}
 			>
 				{() =>
 					results().map(entry => (
@@ -134,28 +135,28 @@ export function MoveOverlay(props: MoveOverlayProps): JSXNode {
 				}
 			</list>
 			<row align="center" gap="md" wrap>
-				<text spans={[{ s: "dim", t: "Type to filter" }]} />
+				<text spans={[{ s: "dim", t: M.moveTypeToFilter }]} />
 				<row key="hints" role="zeta.overlay.hints" gap="md" wrap>
 					<row align="center" gap="xs">
 						<kbd keys={actionKbd("tui.select.up", "up")} />
 						<kbd keys={actionKbd("tui.select.down", "down")} />
-						<text spans={[{ s: "muted", t: "navigate" }]} />
+						<text spans={[{ s: "muted", t: M.moveNavigateHint }]} />
 					</row>
 				</row>
 			</row>
 			<row key="actions" role="zeta.actions" align="center" gap="sm">
-				<ActionButton id="accept" label="Accept" title="Accept  ⇥" keys={["tab"]} />
+				<ActionButton id="accept" label={M.moveAcceptAction} title={`${M.moveAcceptAction}  ⇥`} keys={["tab"]} />
 				<spacer grow={1} />
 				<ActionButton
 					id="cancel"
-					label="Cancel"
-					title={`Cancel  ${keyTitle(actionKeyId("tui.select.cancel", "escape"))}`}
+					label={M.moveCancelAction}
+					title={`${M.moveCancelAction}  ${keyTitle(actionKeyId("tui.select.cancel", "escape"))}`}
 					keys={cancelKbd()}
 				/>
 				<ActionButton
 					id="confirm"
-					label="Confirm"
-					title={`Confirm  ${keyTitle(actionKeyId("tui.select.confirm", "enter"))}`}
+					label={M.moveConfirmAction}
+					title={`${M.moveConfirmAction}  ${keyTitle(actionKeyId("tui.select.confirm", "enter"))}`}
 					tone="accent"
 					keys={confirmKbd()}
 				/>

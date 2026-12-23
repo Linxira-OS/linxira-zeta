@@ -1,3 +1,4 @@
+# Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 # We source this file with -NoExit -File
 $env:PATH = {{.WSHBINDIR_PWSH}} + "{{.PATHSEP}}" + $env:PATH
 
@@ -28,14 +29,38 @@ function Global:_waveterm_si_blocked {
     return ($env:TMUX -or $env:STY -or $env:TERM -like "tmux*" -or $env:TERM -like "screen*")
 }
 
+function Global:_waveterm_si_escape_segment {
+    param([string]$Segment)
+    if ($Segment -match '^[A-Za-z]:$') { return $Segment }
+    return [System.Uri]::EscapeDataString($Segment)
+}
+
+function Global:_waveterm_si_osc7_url {
+    param([string]$Path)
+    $normalized = $Path -replace '\\', '/'
+    if ($normalized -match '^//') {
+        # UNC path: \\server\share -> file://server/share
+        $parts = $normalized.Substring(2) -split '/', 2
+        if ($parts.Length -lt 2 -or [string]::IsNullOrEmpty($parts[0])) { return $null }
+        $encodedShare = (@($parts[1] -split '/') | ForEach-Object { _waveterm_si_escape_segment $_ }) -join '/'
+        return "file://$($parts[0])/$encodedShare"
+    }
+    if ($normalized -match '^[A-Za-z]:') {
+        $normalized = '/' + $normalized
+    } elseif (-not $normalized.StartsWith('/')) {
+        $normalized = '/' + $normalized
+    }
+    $segments = $normalized.Split('/') | ForEach-Object { _waveterm_si_escape_segment $_ }
+    return 'file://localhost' + ($segments -join '/')
+}
+
 function Global:_waveterm_si_osc7 {
     if (_waveterm_si_blocked) { return }
-    
-    # Percent-encode the raw path as-is (handles UNC, drive letters, etc.)
-    $encoded_pwd = [System.Uri]::EscapeDataString($PWD.Path)
-    
+    $url = _waveterm_si_osc7_url $PWD.ProviderPath
+    if (-not $url) { return }
+
     # OSC 7 - current directory
-    Write-Host -NoNewline "`e]7;file://localhost/$encoded_pwd`a"
+    Write-Host -NoNewline "`e]7;$url`a"
 }
 
 function Global:_waveterm_si_prompt {

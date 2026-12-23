@@ -49,7 +49,13 @@ import {
 	parseAriaRefSelector,
 	resolveAriaRefHandle,
 } from "./aria/aria-snapshot";
-import { resolveOpTimeouts, resolveWaitTimeout, ZERO_MATCH_FAIL_FAST_MS, ZERO_MATCH_POLL_MS } from "./op-timeouts";
+import {
+	resolveOpTimeouts,
+	resolveWaitTimeout,
+	untilAbortedOrReleased,
+	ZERO_MATCH_FAIL_FAST_MS,
+	ZERO_MATCH_POLL_MS,
+} from "./op-timeouts";
 import { type BrowserA11yOptions, type BrowserA11yResult, formatA11ySummary, runA11yAudit } from "./a11y/audit";
 import {
 	applyUserAgentOverride,
@@ -397,6 +403,12 @@ interface OpOptions {
 	 * once the dialog is answered); `"answers"` ends it as done (an input the page answered with the dialog).
 	 */
 	dialog?: "blocks" | "answers";
+	/**
+	 * Whether `fn` observes its abort signal to run bounded cleanup or turn the abort into an action diagnostic
+	 * ({@link ClickRefusedError}, {@link TypingInterruptedError}), so `#runOp` awaits `fn` instead of cutting it off
+	 * with a generic abort race.
+	 */
+	handlesAbort?: boolean;
 	/** What the call saw when its deadline fired (e.g. the current URL), appended to the timeout error. */
 	timeoutNote?: () => string;
 }
@@ -1739,37 +1751,65 @@ function isObservedDocumentGone(element: ObservedElement): boolean {
 	return element.frame._loaderId !== element.loaderId;
 }
 
+async function disposeActionHandle(handle: ElementHandle | undefined, signal?: AbortSignal): Promise<void> {
+	if (!handle) return;
+	if (signal?.aborted) void handle.dispose().catch(() => undefined);
+	else await handle.dispose().catch(() => undefined);
+}
+
 /**
  * Resolve an observed element to a handle in its frame's main world, or null when the node is
  * gone, has left the document, or the frame no longer shows the document it was observed in (any
- * resolution failure counts as gone). Text nodes resolve to their parent.
+ * resolution failure counts as gone). Text nodes resolve to their parent. Honors `signal`, disposing
+ * handles that resolve after an abort, so a cancelled viewport walk cannot leave resolutions behind.
  */
-async function resolveObservedElement(observed: ObservedElement): Promise<ElementHandle | null> {
+async function resolveObservedElement(observed: ObservedElement, signal?: AbortSignal): Promise<ElementHandle | null> {
+	throwIfAborted(signal);
 	if (isObservedDocumentGone(observed)) return null;
 	let node: JSHandle;
 	try {
-		node = await observed.frame.mainRealm().adoptBackendNode(observed.backendNodeId);
+		node = await untilAbortedOrReleased(
+			signal,
+			observed.frame.mainRealm().adoptBackendNode(observed.backendNodeId),
+			async late => {
+				await late.dispose().catch(() => undefined);
+			},
+		);
 	} catch {
+		throwIfAborted(signal);
 		return null;
 	}
 	try {
-		const resolved = await node.evaluateHandle(value => {
-			const candidate = value as unknown as { nodeType: number; parentElement: Element | null };
-			const element = (candidate.nodeType === 3 ? candidate.parentElement : value) as unknown as Element | null;
-			if (!element?.isConnected) return null;
-			// The document itself (the root `includeAll` lists) has no owner document.
-			const owner: unknown = candidate.nodeType === 9 ? value : element.ownerDocument;
-			return owner === document ? element : null;
-		});
+		throwIfAborted(signal);
+		const resolved = await untilAbortedOrReleased(
+			signal,
+			node.evaluateHandle(value => {
+				const candidate = value as unknown as { nodeType: number; parentElement: Element | null };
+				const element = (candidate.nodeType === 3 ? candidate.parentElement : value) as unknown as Element | null;
+				if (!element?.isConnected) return null;
+				// The document itself (the root `includeAll` lists) has no owner document.
+				const owner: unknown = candidate.nodeType === 9 ? value : element.ownerDocument;
+				return owner === document ? element : null;
+			}),
+			async late => {
+				await late.dispose().catch(() => undefined);
+			},
+		);
+		if (signal?.aborted) {
+			void resolved.dispose().catch(() => undefined);
+			throwIfAborted(signal);
+		}
 		const element = resolved.asElement();
 		// The frame may have committed another document while the node resolved.
 		if (element && !isObservedDocumentGone(observed)) return element as ElementHandle;
 		await resolved.dispose().catch(() => undefined);
 		return null;
-	} catch {
+	} catch (error) {
+		if (signal?.aborted) throw error;
 		return null;
 	} finally {
-		await node.dispose().catch(() => undefined);
+		if (signal?.aborted) void node.dispose().catch(() => undefined);
+		else await node.dispose().catch(() => undefined);
 	}
 }
 
@@ -1830,18 +1870,20 @@ function waitForQuietDom(quietMs: number, timeoutMs: number): Promise<boolean> {
 	return promise;
 }
 
-async function collectObservationEntries(
+export async function collectObservationEntries(
 	core: WorkerCore,
 	frame: Frame,
 	node: SerializedAXNode,
 	entries: ObservationEntry[],
 	options: {
+		signal?: AbortSignal;
 		viewportOnly: boolean;
 		includeAll: boolean;
 		compact: boolean;
 		interactiveAncestors: Set<SerializedAXNode>;
 	},
 ): Promise<void> {
+	throwIfAborted(options.signal);
 	const emptyStructural =
 		(node.role === "generic" || node.role === "none" || node.role === "group") &&
 		!node.name &&
@@ -1855,8 +1897,17 @@ async function collectObservationEntries(
 		let handle: ElementHandle | null = null;
 		let inViewport = true;
 		if (options.viewportOnly) {
-			handle = await resolveObservedElement(observed);
-			inViewport = (await handle?.isIntersectingViewport().catch(() => false)) ?? false;
+			handle = await resolveObservedElement(observed, options.signal);
+			try {
+				const resolved = handle;
+				inViewport = resolved
+					? await untilAborted(options.signal, () => resolved.isIntersectingViewport().catch(() => false))
+					: false;
+				throwIfAborted(options.signal);
+			} catch (error) {
+				await disposeActionHandle(handle ?? undefined, options.signal);
+				throw error;
+			}
 		}
 		if (inViewport) {
 			const id = core.observeElement(observed, handle ?? undefined);
@@ -1882,7 +1933,7 @@ async function collectObservationEntries(
 				states,
 			});
 		} else {
-			await handle?.dispose().catch(() => undefined);
+			await disposeActionHandle(handle ?? undefined, options.signal);
 		}
 	}
 	for (const child of node.children ?? []) {
@@ -2904,7 +2955,9 @@ export class WorkerCore {
 					arming.catch(() => undefined),
 				);
 			if (opts?.awaitNavigation) await this.#awaitRequestedNavigation(opSignal, perOpTimeoutMs);
-			if (!watchdog && !dialogs) return await fn(opSignal);
+			if (!watchdog && !dialogs) {
+				return opts?.handlesAbort ? await fn(opSignal) : await untilAborted(opSignal, () => fn(opSignal));
+			}
 			const racedSignal = AbortSignal.any([opSignal, earlyAc.signal]);
 			const racers = [fn(racedSignal)];
 			if (watchdog) racers.push(this.#zeroMatchWatchdog(watchdog.selector, label, watchdog.afterMs, racedSignal));
@@ -2918,7 +2971,8 @@ export class WorkerCore {
 					}),
 				);
 			}
-			return await Promise.race(racers);
+			const raced = Promise.race(racers);
+			return opts?.handlesAbort ? await raced : await untilAborted(opSignal, () => raced);
 		} catch (err) {
 			// Fail fast with a named, attributable error instead of the opaque whole-cell timeout:
 			// our per-op deadline fired, or puppeteer's own (equal) timeout fired first — having
@@ -3096,7 +3150,7 @@ export class WorkerCore {
 					this.#actionGeneration++;
 					return fn(sig);
 				},
-				selectorOpts,
+				{ handlesAbort: true, ...selectorOpts },
 			);
 		const act = <T>(
 			label: string,
@@ -3909,6 +3963,7 @@ export class WorkerCore {
 		compact?: boolean;
 		signal?: AbortSignal;
 	}): Promise<Observation> {
+		throwIfAborted(options.signal);
 		const page = this.#requirePage();
 		this.#clearElementCache();
 		const includeAll = options.includeAll ?? false;
@@ -3917,7 +3972,7 @@ export class WorkerCore {
 		if (options.selector) {
 			root =
 				parseAriaRefSelector(options.selector) !== null
-					? await this.#resolveAriaRef(options.selector)
+					? await this.#resolveAriaRef(options.selector, options.signal)
 					: ((await untilAborted(options.signal, () =>
 							page.$(normalizeSelector(options.selector!)),
 						)) as ElementHandle | null);
@@ -3950,6 +4005,7 @@ export class WorkerCore {
 		for (const tree of trees) {
 			if (options.compact) collectInteractiveObservationAncestors(tree.snapshot, interactiveAncestors);
 			await collectObservationEntries(this, tree.frame, tree.snapshot, entries, {
+				signal: options.signal,
 				includeAll,
 				viewportOnly,
 				compact: options.compact ?? false,
@@ -4321,9 +4377,15 @@ export class WorkerCore {
 		return handle;
 	}
 
-	async #resolveAriaRef(id: string): Promise<ElementHandle> {
+	async #resolveAriaRef(id: string, signal?: AbortSignal): Promise<ElementHandle> {
 		const ref = parseAriaRefSelector(id) ?? id.trim();
-		const handle = await resolveAriaRefHandle(this.#requirePage(), ref);
+		const handle = await untilAbortedOrReleased(
+			signal,
+			resolveAriaRefHandle(this.#requirePage(), ref),
+			async late => {
+				await late?.dispose().catch(() => undefined);
+			},
+		);
 		if (!handle) {
 			throw new ToolError(
 				`Unknown ARIA ref ${JSON.stringify(ref)}. Run tab.ariaSnapshot() to refresh refs (they renumber each snapshot).`,

@@ -3,7 +3,8 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { createRoot } from "@linxiraos/pi-tui";
-import type { BackendSessionInfo } from "@linxiraos/zeta/backend/client";
+import { __resetDirsFromEnvForTests, setAgentDir, TempDir } from "@linxiraos/pi-utils";
+import type { BackendLiveAgent, BackendLiveSession, BackendSessionInfo } from "@linxiraos/zeta/backend/client";
 import { Settings } from "@linxiraos/zeta/config/settings";
 import { SelectorController } from "@linxiraos/zeta/modes/controllers/selector-controller";
 import * as SessionSelectorScreen from "../../../src/ui/overlays/pickers/session-selector";
@@ -107,12 +108,19 @@ function createResumeContext(opts: { flushFails?: boolean; sourceCwd?: string; p
 function attachBackend(
 	ctx: InteractiveModeContext,
 	sessions: readonly BackendSessionInfo[],
-	options: { runningSessionIds?: string[]; sessionId?: string } = {},
+	options: {
+		runningSessionIds?: string[];
+		sessionId?: string;
+		liveSessions?: BackendLiveSession[];
+		liveAgents?: BackendLiveAgent[];
+	} = {},
 ) {
 	const sessionId = options.sessionId ?? "active-session";
 	const listSessions = vi.fn(async () => ({
 		sessions,
 		runningSessionIds: options.runningSessionIds ?? [],
+		liveSessions: options.liveSessions ?? [],
+		liveAgents: options.liveAgents ?? [],
 	}));
 	const deleteOther = vi.fn(async () => {});
 	const deleteActive = vi.fn(async () => "replacement-session");
@@ -402,10 +410,15 @@ describe("SelectorController.handleResumeSession preflight flush", () => {
 			firstMessage: "active first",
 			size: 0,
 			status: "running",
+			liveness: "live",
+			activity: "running",
+			liveSource: "host",
 		});
 		expect(picker.sessions.find(session => session.id === "other-session")).toMatchObject({
 			title: "Other session",
 			status: undefined,
+			liveness: "dead",
+			liveSource: "none",
 			parentSessionPath: "backend:active-session",
 		});
 		expect(picker.currentSessionPath).toBe("backend:active-session");
@@ -417,6 +430,102 @@ describe("SelectorController.handleResumeSession preflight flush", () => {
 		const all = await picker.loadAllSessions!();
 		expect(all.sessions.map(session => session.id)).toContain("elsewhere");
 		expect(all.sessions.find(session => session.id === "elsewhere")?.branch).toBe("feature/worktree");
+	});
+
+	it("marks idle hosted wrappers live without a busy spinner and exposes mesh peers in the live roster", async () => {
+		const { ctx, getPicker } = createResumeContext();
+		attachBackend(
+			ctx,
+			[
+				{
+					id: "idle-host",
+					cwd: "/tmp/source-project",
+					name: "Idle host",
+					modified: "2024-01-04T00:00:00.000Z",
+				},
+			],
+			{
+				sessionId: "idle-host",
+				liveSessions: [{ id: "idle-host", activity: "idle", clientCount: 1, owner: "host" }],
+				liveAgents: [
+					{
+						id: "peer",
+						address: "ws-b/peer",
+						role: "main",
+						status: "running",
+						local: false,
+						workspaceId: "ws-b",
+						workspaceAlias: "device-b",
+					},
+				],
+			},
+		);
+		const controller = new SelectorController(ctx);
+		await controller.showSessionSelector();
+		const picker = getPicker();
+		if (!picker) throw new Error("Expected the session picker");
+		expect(picker.sessions.find(session => session.id === "idle-host")).toMatchObject({
+			liveness: "live",
+			activity: "idle",
+			liveSource: "host",
+			liveClientCount: 1,
+		});
+		const roster = await picker.loadLiveRoster!();
+		expect(roster.agents).toEqual([
+			expect.objectContaining({ id: "peer", workspaceAlias: "device-b", local: false, status: "running" }),
+		]);
+	});
+
+	it("hides empty backend stubs in the connected picker but keeps titled and first-prompt 0-turn rows", async () => {
+		const previousAgentDir = process.env.ZETA_CODING_AGENT_DIR;
+		const temp = TempDir.createSync("@pi-resume-empty-picker-");
+		setAgentDir(temp.join("agent"));
+		try {
+			vi.spyOn(SessionManager, "listAllForPicker").mockResolvedValue({
+				sessions: [],
+				complete: Promise.resolve([]),
+			});
+			const { ctx, getPicker } = createResumeContext();
+			attachBackend(ctx, [
+				{
+					id: "empty-stub",
+					cwd: "/tmp/source-project",
+					created: "2026-01-01T00:00:00.000Z",
+					modified: "2026-01-05T00:00:00.000Z",
+					empty: true,
+					messageCount: 0,
+					firstMessage: "(no messages)",
+				},
+				{
+					id: "titled-zero-turn",
+					cwd: "/tmp/source-project",
+					created: "2026-01-01T00:00:00.000Z",
+					modified: "2026-01-04T00:00:00.000Z",
+					name: "Titled 0-turn",
+					messageCount: 0,
+					firstMessage: "(no messages)",
+				},
+				{
+					id: "prompt-zero-turn",
+					cwd: "/tmp/source-project",
+					created: "2026-01-01T00:00:00.000Z",
+					modified: "2026-01-03T00:00:00.000Z",
+					messageCount: 1,
+					firstMessage: "first prompt only",
+				},
+			]);
+			const controller = new SelectorController(ctx);
+			await controller.showSessionSelector();
+			const picker = getPicker();
+			if (!picker) throw new Error("Expected the session picker");
+
+			expect(picker.sessions.map(session => session.id)).toEqual(["titled-zero-turn", "prompt-zero-turn"]);
+		} finally {
+			if (previousAgentDir === undefined) delete process.env.ZETA_CODING_AGENT_DIR;
+			else process.env.ZETA_CODING_AGENT_DIR = previousAgentDir;
+			__resetDirsFromEnvForTests();
+			temp.removeSync();
+		}
 	});
 
 	it("renames a backend session through the gateway, never through the replica file", async () => {

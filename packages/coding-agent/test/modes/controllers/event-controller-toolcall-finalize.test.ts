@@ -95,7 +95,7 @@ describe("EventController finalizes assistant block when tool-call args stream",
 		expect(finalized).toBe(false);
 	});
 
-	it("marks the streaming assistant finalized even when the per-turn usage row is enabled", async () => {
+	it("marks the streaming assistant finalized even when the turn footer is enabled", async () => {
 		await Settings.init({ inMemory: true, cwd: process.cwd() });
 		cfgDisplayShowTokenUsage.set(settings, true);
 		const message = makeStreamingMessage([
@@ -106,10 +106,9 @@ describe("EventController finalizes assistant block when tool-call args stream",
 		expect(finalized).toBe(true);
 	});
 
-	it("emits the per-turn usage row with the turn's local timestamp at message_end", async () => {
+	it("renders the turn footer under the answer at message_end, not a separate usage row", async () => {
 		await Settings.init({ inMemory: true, cwd: process.cwd() });
 		cfgDisplayShowTokenUsage.set(settings, true);
-		// Fixed local wall-clock time; single-digit fields exercise zero-padding.
 		const timestamp = new Date(2026, 0, 2, 3, 4, 5).getTime();
 		const message: AssistantMessage = {
 			...makeStreamingMessage([{ type: "text", text: "done" }]),
@@ -128,11 +127,13 @@ describe("EventController finalizes assistant block when tool-call args stream",
 			AgentSessionEvent,
 			{ type: "message_end" }
 		>);
-		const row = ctx.shell.transcript.blocks().at(-1);
-		expect(row).toBeDefined();
-		expect(row).not.toBe(ctx.transcriptBlocks.get(message));
-		// The row stamps the turn's local wall-clock time.
-		expect(blockText(row!)).toContain("03:04");
+		const last = ctx.shell.transcript.blocks().at(-1);
+		expect(last).toBeDefined();
+		expect(last).toBe(ctx.transcriptBlocks.get(message));
+		const text = blockText(last!);
+		expect(text).toContain("done");
+		expect(text).toContain("1.2K tok this turn");
+		expect(text).not.toContain("03:04");
 	});
 });
 describe("EventController finalizes orphaned post-tool assistant segments", () => {

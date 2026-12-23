@@ -28,21 +28,33 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 const ROOT = path.join(import.meta.dir, "..");
+const REPO_ROOT = path.resolve(ROOT, "..", "..");
+const PACKAGES_ROOT = path.join(REPO_ROOT, "packages");
 
 /** Product sources are scanned in full; these test helpers spawn shells too. */
-const EXTRA_SPAWN_SOURCES = ["test/shell-process-worker.test.ts"] as const;
+const EXTRA_SPAWN_SOURCES = ["packages/coding-agent/test/shell-process-worker.test.ts"] as const;
 
-function filesUnder(entry: string): string[] {
-	const full = path.join(ROOT, entry);
-	if (fs.statSync(full).isFile()) return [full];
-	return fs.readdirSync(full, { withFileTypes: true }).flatMap(dirent => {
-		const child = path.join(full, dirent.name);
-		if (dirent.isDirectory()) return filesUnder(path.relative(ROOT, child));
+function filesUnder(directory: string): string[] {
+	if (fs.statSync(directory).isFile()) return [directory];
+	return fs.readdirSync(directory, { withFileTypes: true }).flatMap(dirent => {
+		const child = path.join(directory, dirent.name);
+		if (dirent.isDirectory()) return filesUnder(child);
 		return dirent.isFile() && /\.tsx?$/u.test(child) ? [child] : [];
 	});
 }
 
-const rel = (file: string): string => path.relative(ROOT, file).replaceAll("\\", "/");
+/** Every `packages/<pkg>/src` production source, across the whole workspace. */
+function productionSources(): string[] {
+	const files: string[] = [];
+	for (const entry of fs.readdirSync(PACKAGES_ROOT, { withFileTypes: true })) {
+		if (!entry.isDirectory()) continue;
+		const src = path.join(PACKAGES_ROOT, entry.name, "src");
+		if (fs.existsSync(src) && fs.statSync(src).isDirectory()) files.push(...filesUnder(src));
+	}
+	return files;
+}
+
+const rel = (file: string): string => path.relative(REPO_ROOT, file).replaceAll("\\", "/");
 
 const BRACKET_PAIRS: Record<string, string> = { "(": ")", "{": "}", "[": "]" };
 const CLOSERS: Record<string, true> = { ")": true, "}": true, "]": true };
@@ -321,7 +333,7 @@ const SPAWN_FAMILY: Record<string, true> = {
 	execFileAsync: true,
 };
 
-const IMPORTED_FROM_CHILD_PROCESS = /\bimport\s+([\s\S]{0,400}?)\s+from\s+["'](?:node:)?child_process["']/gu;
+const IMPORTED_FROM_CHILD_PROCESS = /\bimport\s+([^;]*?)\bfrom\s+["'](?:node:)?child_process["']/gu;
 
 interface SpawnNames {
 	/** Local names bound to a child_process spawn-family export. */
@@ -362,7 +374,10 @@ const WINDOWS_HIDE = /windowsHide\s*:\s*(?!\s*(?:false\b|0\b))/u;
  * `keeps the hidden spawn wrappers hidden` verifies each file still does.
  */
 const HIDDEN_OPTIONS_BUILDERS: Record<string, string> = {
-	resolveDaemonSpawnOptions: "src/launch/spawn-options.ts",
+	resolveDaemonSpawnOptions: "packages/coding-agent/src/launch/spawn-options.ts",
+	resolveHostedSpawnOptions: "packages/coding-agent/src/backend/hosted-spawn.ts",
+	runtimeInstallSpawnOptions: "packages/utils/src/runtime-install.ts",
+	agySpawnOptions: "packages/ai/src/providers/antigravity-cli/spawn-options.ts",
 };
 
 /** Names the call passes straight through as an options value. */
@@ -394,6 +409,8 @@ function initializerOf(source: string, masked: string, name: string): string | u
 function hiddenOptions(expression: string, source: string, masked: string, depth = 0): boolean {
 	if (WINDOWS_HIDE.test(expression)) return true;
 	if (depth >= 3) return false;
+	const directBuilder = /^\s*([A-Za-z_$][\w$]*)\s*\(/u.exec(expression);
+	if (directBuilder && Object.hasOwn(HIDDEN_OPTIONS_BUILDERS, directBuilder[1])) return true;
 	for (const name of optionsNames(expression)) {
 		const initializer = initializerOf(source, masked, name);
 		if (initializer === undefined) continue;
@@ -463,25 +480,43 @@ function spawnSites(source: string, masked: string): SpawnSite[] {
  * to one of these files fails until its target is reviewed here.
  */
 const NON_CONSOLE_SPAWN_ALLOWLIST: Record<string, { sites: number; reason: string }> = {
-	"src/cli/desktop-entry.ts": { sites: 1, reason: "launches Zeta.exe, the GUI desktop app" },
-	"src/daemon/client.ts": { sites: 1, reason: "POSIX branch only; the win32 branch uses native spawnBreakaway" },
-	"src/tools/browser/launch.ts": {
+	"packages/coding-agent/src/cli/desktop-entry.ts": {
+		sites: 1,
+		reason: "launches Zeta.exe, the GUI desktop app",
+	},
+	"packages/coding-agent/src/daemon/client.ts": {
+		sites: 1,
+		reason: "POSIX branch only; the win32 branch uses native spawnBreakaway",
+	},
+	"packages/coding-agent/src/tools/browser/launch.ts": {
 		sites: 2,
 		reason: "Linux executable probe and POSIX-only --version probe of a GUI browser",
 	},
-	"src/tools/browser/registry.ts": {
+	"packages/coding-agent/src/tools/browser/registry.ts": {
 		sites: 1,
 		reason: "launches the user's GUI browser, whose window is the product",
 	},
-	"src/tools/browser/relay/chrome/oscrypt.ts": {
+	"packages/coding-agent/src/tools/browser/relay/chrome/oscrypt.ts": {
 		sites: 1,
 		reason: "macOS keychain `security` command; no Windows console exists",
 	},
-	"src/tools/browser/relay/chromium-profiles.ts": { sites: 1, reason: "restarts the user's GUI browser" },
-	"src/tools/browser/relay/wsl-networking.ts": { sites: 1, reason: "WSL-only /bin/wslinfo probe" },
-	"src/tools/browser/webkit/host.ts": { sites: 1, reason: "WebKit browser host, a GUI window process" },
-	"src/tools/browser/webkit/viewer.ts": { sites: 1, reason: "WebKit viewer, a GUI window process" },
-	"src/utils/open.ts": { sites: 1, reason: "WSL-only wslpath helper" },
+	"packages/coding-agent/src/tools/browser/relay/chromium-profiles.ts": {
+		sites: 1,
+		reason: "restarts the user's GUI browser",
+	},
+	"packages/coding-agent/src/tools/browser/relay/wsl-networking.ts": {
+		sites: 1,
+		reason: "WSL-only /bin/wslinfo probe",
+	},
+	"packages/coding-agent/src/tools/browser/webkit/host.ts": {
+		sites: 1,
+		reason: "WebKit browser host, a GUI window process",
+	},
+	"packages/coding-agent/src/tools/browser/webkit/viewer.ts": {
+		sites: 1,
+		reason: "WebKit viewer, a GUI window process",
+	},
+	"packages/coding-agent/src/utils/open.ts": { sites: 1, reason: "WSL-only wslpath helper" },
 };
 
 /**
@@ -504,42 +539,101 @@ const KNOWN_SOURCE_LEAKS: Record<string, { sites: number; note: string }> = {};
  */
 const VISIBLE_TERMINAL_LAUNCHER =
 	/x-terminal-emulator|gnome-terminal|xfce4-terminal|["']konsole["']|["']xterm["']|["']open["'],\s*["']-a["'],\s*["']Terminal["']|open -a Terminal|tell application ["']Terminal|["']wt\.exe["']|WindowsTerminal\.exe|["']cmd\.exe["'],\s*["']\/d["'],\s*["']\/s["'],\s*["']\/c["'],\s*["']start["']|\bconhost(?:\.exe)?\b/u;
-const VISIBLE_TERMINAL_ALLOWLIST: Record<string, true> = { "src/server/web-gateway/open.ts": true };
+const VISIBLE_TERMINAL_ALLOWLIST: Record<string, true> = {
+	"packages/coding-agent/src/server/web-gateway/open.ts": true,
+};
 
 /** `createTerminal` is the ACP editor-terminal opt-in; only these modules may call it. */
 const CREATE_TERMINAL_SOURCES: Record<string, true> = {
-	"src/tools/bash.ts": true,
-	"src/modes/acp/acp-client-bridge.ts": true,
-	"src/session/client-bridge.ts": true,
-	"src/extensibility/extensions/types.ts": true,
+	"packages/coding-agent/src/tools/bash.ts": true,
+	"packages/coding-agent/src/modes/acp/acp-client-bridge.ts": true,
+	"packages/coding-agent/src/session/client-bridge.ts": true,
+	"packages/coding-agent/src/extensibility/extensions/types.ts": true,
 };
 
 /** Namespaced spawn wrappers that set `windowsHide` themselves. */
 const HIDDEN_SPAWN_WRAPPERS: Record<string, string> = {
-	ptree: path.join(ROOT, "..", "utils", "src", "ptree.ts"),
+	ptree: "packages/utils/src/ptree.ts",
+	runHiddenCommand: "packages/utils/src/hidden-command.ts",
 };
 
-const SCANNED_FILES = [...filesUnder("src"), ...EXTRA_SPAWN_SOURCES.map(entry => path.join(ROOT, entry))];
+/**
+ * Bun shell template commands (`Bun.$` / `$` imported from "bun") cannot set
+ * `windowsHide`, so a console command launched through one flashes a window on
+ * Windows. Product code must use `runHiddenCommand` or `Bun.spawn` with
+ * `windowsHide` instead; only tests and explicit visible-terminal paths may be
+ * allowlisted here.
+ */
+const BUN_SHELL_ALLOWLIST: Record<string, { sites: number; reason: string }> = {};
+
+const SCANNED_FILES = [...productionSources(), ...EXTRA_SPAWN_SOURCES.map(entry => path.join(REPO_ROOT, entry))];
+
+const BUN_IMPORT = /\bimport\s+([^;]*?)\bfrom\s+["']bun["']/gu;
+
+/** Local names bound to Bun's shell tag (`$` or `$ as ...`) plus `Bun.$`. */
+function shellTagNames(source: string): string[] {
+	const names = ["Bun.$"];
+	for (const match of source.matchAll(BUN_IMPORT)) {
+		const braces = /\{([\s\S]*?)\}/u.exec(match[1]);
+		if (!braces) continue;
+		for (const part of braces[1].split(",")) {
+			const [original, alias] = part.split(/\s+as\s+/u).map(part => part.trim());
+			if (original === "$") names.push(alias || "$");
+		}
+	}
+	return names;
+}
+
+interface ShellSite {
+	line: number;
+	name: string;
+}
+
+/**
+ * Bun shell commands used as tagged templates in the masked code view.
+ * Template contents are blanked by the lexer, leaving the tag and its opening
+ * backtick, so comments, strings and regex literals cannot look like one.
+ */
+function shellTagSites(source: string, masked: string): ShellSite[] {
+	const sites: ShellSite[] = [];
+	for (const name of shellTagNames(source)) {
+		const pattern = name
+			.split(".")
+			.map(part => part.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
+			.join("\\s*\\.\\s*");
+		const call = new RegExp(`(?<![A-Za-z0-9_$.])${pattern}\\s*\``, "gu");
+		for (const match of masked.matchAll(call)) {
+			sites.push({
+				line: masked.slice(0, match.index).split("\n").length,
+				name,
+			});
+		}
+	}
+	return sites;
+}
 
 interface FileAnalysis {
 	sites: SpawnSite[];
+	shellSites: ShellSite[];
 	launchesVisibleTerminal: boolean;
 	callsCreateTerminal: boolean;
 }
 
 /** Cheap per-file gate before the lexer: a spawn call always names its callee. */
 const MAY_SPAWN = /\bspawn|execFile|createTerminal/u;
+const MAY_SHELL = /\bBun\s*\.\s*\$|["']bun["']/u;
 
 /** Every scanned file, stripped and lexed once. */
 const ANALYSIS: Record<string, FileAnalysis> = {};
 for (const file of SCANNED_FILES) {
 	const name = rel(file);
 	const source = fs.readFileSync(file, "utf8");
-	const perhaps = MAY_SPAWN.test(source) || VISIBLE_TERMINAL_LAUNCHER.test(source);
+	const perhaps = MAY_SPAWN.test(source) || VISIBLE_TERMINAL_LAUNCHER.test(source) || MAY_SHELL.test(source);
 	const stripped = perhaps ? stripSource(source) : undefined;
-	const inProductSource = name.startsWith("src/");
+	const inProductSource = name.startsWith("packages/") && name.includes("/src/");
 	ANALYSIS[name] = {
 		sites: stripped ? spawnSites(source, stripped.code) : [],
+		shellSites: stripped ? shellTagSites(source, stripped.code) : [],
 		launchesVisibleTerminal:
 			inProductSource && stripped !== undefined && VISIBLE_TERMINAL_LAUNCHER.test(stripped.comments),
 		callsCreateTerminal: inProductSource && stripped !== undefined && /\.createTerminal\s*\(/u.test(stripped.code),
@@ -547,8 +641,10 @@ for (const file of SCANNED_FILES) {
 }
 
 const UNHIDDEN_COUNT: Record<string, number> = {};
+const SHELL_COUNT: Record<string, number> = {};
 for (const [name, analysis] of Object.entries(ANALYSIS)) {
 	UNHIDDEN_COUNT[name] = analysis.sites.filter(site => !site.hidden).length;
+	SHELL_COUNT[name] = analysis.shellSites.length;
 }
 
 describe("spawns never open a console window", () => {
@@ -579,7 +675,43 @@ describe("spawns never open a console window", () => {
 		}
 	});
 
-	it("scans every spawn family across product sources", () => {
+	it("hides every Bun shell tag in product sources", () => {
+		const failures: string[] = [];
+		for (const [name, analysis] of Object.entries(ANALYSIS)) {
+			for (const site of analysis.shellSites) {
+				if (Object.hasOwn(BUN_SHELL_ALLOWLIST, name)) continue;
+				failures.push(`${name}:${site.line} ${site.name}\`...\` without windowsHide`);
+			}
+		}
+		expect(failures, "Bun shell commands missing windowsHide (use runHiddenCommand or Bun.spawn)").toEqual([]);
+	});
+
+	it("allows Bun shell tags only in tests or explicit visible-terminal paths", () => {
+		for (const [name, entry] of Object.entries(BUN_SHELL_ALLOWLIST)) {
+			expect(entry.reason.length, `${name} shell allowlist entry needs a reason`).toBeGreaterThan(0);
+			const isTest = /(?:^|\/)test\//u.test(name);
+			expect(
+				isTest || Object.hasOwn(VISIBLE_TERMINAL_ALLOWLIST, name),
+				`${name} may use Bun shell only in tests or an explicit visible-terminal path`,
+			).toBe(true);
+			expect(SHELL_COUNT[name] ?? 0, `${name}: shell allowlist count is stale`).toBe(entry.sites);
+		}
+	});
+
+	it("detects Bun shell template usage in code, not comments or string literals", () => {
+		const sample = [
+			"// Bun.$`commented`",
+			'const literal = "Bun.$`string`";',
+			'import { $ } from "bun";',
+			"const a = await Bun.$`bun --version`;",
+			"const b = await $`git status`;",
+			"const c = `prefix ${await $`inner --flag`} suffix`;",
+		].join("\n");
+		const sites = shellTagSites(sample, stripSource(sample).code);
+		expect(sites.map(site => site.name)).toEqual(["Bun.$", "$", "$"]);
+	});
+
+	it("scans every spawn family across all packages' product sources", () => {
 		const callees: Record<string, true> = {};
 		for (const analysis of Object.values(ANALYSIS)) {
 			for (const site of analysis.sites) callees[site.callee] = true;
@@ -588,13 +720,16 @@ describe("spawns never open a console window", () => {
 			expect(Object.hasOwn(callees, callee), `guard no longer finds any ${callee}() call`).toBe(true);
 		}
 		for (const name of [
-			"src/subprocess/worker-client.ts",
-			"src/utils/shell-snapshot.ts",
-			"src/server/web-gateway/open.ts",
-			"src/server/web-gateway/file-index.ts",
-			"src/server/web-gateway/skill-updates.ts",
-			"src/utils/directory-listing.ts",
-			"src/commands/daemon.ts",
+			"packages/coding-agent/src/subprocess/worker-client.ts",
+			"packages/coding-agent/src/utils/shell-snapshot.ts",
+			"packages/coding-agent/src/server/web-gateway/open.ts",
+			"packages/coding-agent/src/server/web-gateway/file-index.ts",
+			"packages/coding-agent/src/server/web-gateway/skill-updates.ts",
+			"packages/coding-agent/src/utils/directory-listing.ts",
+			"packages/coding-agent/src/commands/daemon.ts",
+			"packages/utils/src/ptree.ts",
+			"packages/ai/src/providers/aws-credentials.ts",
+			"packages/tui/src/driver/mux/notify.ts",
 		]) {
 			expect(ANALYSIS[name]?.sites.length ?? 0, `${name} has no spawn-family call`).toBeGreaterThan(0);
 		}
@@ -602,16 +737,17 @@ describe("spawns never open a console window", () => {
 
 	it("keeps the hidden spawn wrappers hidden", () => {
 		for (const [wrapper, file] of Object.entries(HIDDEN_OPTIONS_BUILDERS)) {
-			const source = fs.readFileSync(path.join(ROOT, file), "utf8");
+			const source = fs.readFileSync(path.join(REPO_ROOT, file), "utf8");
 			expect(source, `${file} no longer sets windowsHide`).toMatch(WINDOWS_HIDE);
 			expect(source, `${file} does not define ${wrapper}`).toContain(`function ${wrapper}`);
 		}
 		for (const [wrapper, file] of Object.entries(HIDDEN_SPAWN_WRAPPERS)) {
-			const source = fs.readFileSync(file, "utf8");
+			const pathName = path.join(REPO_ROOT, file);
+			const source = fs.readFileSync(pathName, "utf8");
 			const sites = spawnSites(source, stripSource(source).code);
 			expect(sites.length, `${wrapper} wrapper has no Bun.spawn`).toBeGreaterThan(0);
 			for (const site of sites) {
-				expect(site.hidden, `${rel(file)}:${site.line} ${wrapper}.spawn lost windowsHide`).toBe(true);
+				expect(site.hidden, `${rel(pathName)}:${site.line} ${wrapper}.spawn lost windowsHide`).toBe(true);
 			}
 		}
 	});
@@ -621,7 +757,10 @@ describe("spawns never open a console window", () => {
 			if (!analysis.launchesVisibleTerminal) continue;
 			expect(Object.hasOwn(VISIBLE_TERMINAL_ALLOWLIST, name), `${name} launches a visible terminal`).toBe(true);
 		}
-		const opener = fs.readFileSync(path.join(ROOT, "src/server/web-gateway/open.ts"), "utf8");
+		const opener = fs.readFileSync(
+			path.join(REPO_ROOT, "packages/coding-agent/src/server/web-gateway/open.ts"),
+			"utf8",
+		);
 		expect(opener).toContain("handleOpenPost");
 		expect(opener).toContain('type: "terminal"');
 	});
@@ -634,5 +773,134 @@ describe("spawns never open a console window", () => {
 				`${name} calls createTerminal outside the ACP opt-in`,
 			).toBe(true);
 		}
+	});
+});
+
+/** Product sources as `{name, text}` for the layout-ownership guards below. */
+const PRODUCT_TEXTS = productionSources().map(file => ({
+	name: rel(file),
+	text: fs.readFileSync(file, "utf8"),
+}));
+
+/** The masked text inside the bracket opened at `open` (exclusive). */
+function balancedText(masked: string, open: number): string {
+	const opener = masked[open];
+	const closer = opener === "(" ? ")" : opener === "{" ? "}" : "]";
+	let depth = 0;
+	for (let i = open + 1; i < masked.length; i++) {
+		const ch = masked[i];
+		if (ch === opener) depth++;
+		else if (ch === closer) {
+			if (depth === 0) return masked.slice(open + 1, i);
+			depth--;
+		}
+	}
+	return masked.slice(open + 1);
+}
+
+/** Whether `expression` (masked code) or the const it names sets `layout`. */
+function setsLayout(masked: string, expression: string): boolean {
+	if (/\blayout\s*(?::|[,}])/u.test(expression)) return true;
+	const identifier = /^\s*([A-Za-z_$][\w$]*)\s*$/u.exec(expression)?.[1];
+	if (!identifier) return false;
+	const declaration = new RegExp(`\\b(?:const|let|var)\\s+${identifier}\\b[^=]*=\\s*\\{`, "u").exec(masked);
+	if (!declaration) return false;
+	const open = (declaration.index ?? 0) + declaration[0].length - 1;
+	return /\blayout\s*(?::|[,}])/u.test(balancedText(masked, open));
+}
+
+describe("execution host and console ownership", () => {
+	it("never reads the ambient hosted-shell environment variable in product source", () => {
+		const offenders = PRODUCT_TEXTS.filter(({ text }) => text.includes("ZETA_HOSTED_SHELL")).map(({ name }) => name);
+		expect(offenders).toEqual([]);
+	});
+
+	it("passes explicit layout at every product native Shell/executeShell call", () => {
+		const failures: string[] = [];
+		for (const { name, text } of PRODUCT_TEXTS) {
+			if (!/["']@linxiraos\/pi-natives["']/u.test(text)) continue;
+			const nativeImports = [
+				...text.matchAll(/import\s+(?:type\s+)?\{([^}]*)\}\s+from\s+["']@linxiraos\/pi-natives["']/gsu),
+			].map(match => match[1]);
+			const imported = new Set(
+				nativeImports
+					.flatMap(clause => clause.split(","))
+					.map(
+						part =>
+							part
+								.trim()
+								.replace(/^type\s+/u, "")
+								.split(/\s+as\s+/u)[0] ?? "",
+					),
+			);
+			const masked = stripSource(text).code;
+			const checkCalls = (pattern: RegExp, label: string) => {
+				for (const match of masked.matchAll(pattern)) {
+					const open = (match.index ?? 0) + match[0].length - 1;
+					const args = balancedText(masked, open);
+					if (!setsLayout(masked, args)) {
+						const line = masked.slice(0, match.index ?? 0).split("\n").length;
+						failures.push(`${name}:${line} ${label} without explicit layout`);
+					}
+				}
+			};
+			if (imported.has("Shell")) checkCalls(/\bnew\s+Shell\s*\(/gu, "new Shell()");
+			if (imported.has("executeShell")) checkCalls(/\bexecuteShell\s*\(/gu, "executeShell()");
+		}
+		expect(failures).toEqual([]);
+	});
+
+	it("keeps PTY creation behind an explicit viewer token", () => {
+		const interactive = PRODUCT_TEXTS.find(item => item.name.endsWith("src/tools/bash-interactive.ts"))!.text;
+		expect(interactive).toMatch(/if\s*\(options\.viewer\s*!==\s*"custom-view"\)/u);
+		expect(interactive).toMatch(/viewer:\s*PtyViewer/u);
+		const executor = PRODUCT_TEXTS.find(item => item.name.endsWith("src/exec/bash-executor.ts"))!.text;
+		expect(executor).toMatch(/options\?\.consoleMode\s*===\s*"pty"/u);
+		expect(executor).not.toContain("ZETA_HOSTED_SHELL");
+		const bash = PRODUCT_TEXTS.find(item => item.name.endsWith("src/tools/bash.ts"))!.text;
+		expect(bash).toMatch(/resolvePtyViewer\(/u);
+		expect(bash).toMatch(/viewer:\s*run\.viewer/u);
+	});
+
+	it("spawns process shells with an explicit process-shell layout", () => {
+		const worker = PRODUCT_TEXTS.find(item => item.name.endsWith("src/exec/shell-process-worker.ts"))!.text;
+		expect(worker).toMatch(/executionHost:\s*"process-shell"/u);
+		expect(worker).toMatch(/resolveShellLayout\(/u);
+		const services = PRODUCT_TEXTS.find(item => item.name.endsWith("src/launch/services.ts"))!.text;
+		expect(services).toMatch(/console:\s*pty\s*\?\s*"pty"\s*:\s*"hidden"/u);
+		const bash = PRODUCT_TEXTS.find(item => item.name.endsWith("src/tools/bash.ts"))!.text;
+		expect(bash).toMatch(/console:\s*"pty"/u);
+	});
+
+	it("never inherits stdio for background serve/handoff/own-host spawns", () => {
+		for (const name of [
+			"packages/coding-agent/src/commands/serve.ts",
+			"packages/coding-agent/src/server/serve-handoff.ts",
+			"packages/coding-agent/src/backend/control.ts",
+			"packages/coding-agent/src/backend/own-host.ts",
+			"packages/coding-agent/src/commands/daemon.ts",
+			"packages/coding-agent/src/backend/hosted-spawn.ts",
+		]) {
+			const text = PRODUCT_TEXTS.find(item => item.name === name)?.text ?? "";
+			expect(text, `${name} is missing`).not.toBe("");
+			expect(text, `${name} inherits stdio in a background spawn`).not.toMatch(
+				/stdio\s*:\s*(?:["']inherit["']|\[[^\]]*["']inherit["'])/u,
+			);
+		}
+		const serve = PRODUCT_TEXTS.find(item => item.name.endsWith("src/commands/serve.ts"))!.text;
+		expect(serve).toContain("spawnHostedProcess");
+		expect(serve).not.toMatch(/\bBun\.spawn\s*\(/u);
+		const hosted = PRODUCT_TEXTS.find(item => item.name.endsWith("src/backend/hosted-spawn.ts"))!.text;
+		expect(hosted).toContain("windowsHide: true");
+		expect(hosted).toContain("resolveHostedSpawnOptions");
+	});
+
+	it("keeps attach-side VCS helpers on the hidden native path", async () => {
+		const statusLine = PRODUCT_TEXTS.find(item => item.name.endsWith("src/modes/interactive/status-line.ts"))!.text;
+		expect(statusLine).toContain("@linxiraos/pi-natives/vcs");
+		expect(statusLine).not.toMatch(/["']node:child_process["']|["']child_process["']/u);
+		const attach = PRODUCT_TEXTS.find(item => item.name.endsWith("src/backend/attach-link.ts"))!.text;
+		expect(attach).toMatch(/runBash[\s\S]*#wire\.bash\(/u);
+		expect(attach).not.toMatch(/new\s+PtySession\s*\(/u);
 	});
 });

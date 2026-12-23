@@ -364,10 +364,15 @@ export class TranscriptPointer {
 		return true;
 	}
 
-	/** A report not consumed by a widget or layer. Only unmodified left presses start a drag. */
+	/** A report not consumed by a widget or layer. Only unmodified left presses start a drag; a right press copies a selection. */
 	input(mouse: MouseEvent, row: number): void {
 		const view = this.#view;
 		if (!view || mouse.action !== "press") return;
+		if (mouse.button === "right") {
+			// No selection: nothing to copy and no toast. A right press never starts a drag or moves the selection.
+			if (this.#active) this.copy();
+			return;
+		}
 		if (mouse.button === "wheel-up" || mouse.button === "wheel-down") {
 			const direction = mouse.button === "wheel-up" ? -1 : 1;
 			const lines = this.#wheel.lines(direction, this.host.now(), this.host.wheelLines());

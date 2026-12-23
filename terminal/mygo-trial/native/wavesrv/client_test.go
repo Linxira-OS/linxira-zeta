@@ -4,6 +4,7 @@ package wavesrv
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -400,6 +401,156 @@ func TestRPCCommandHandlerAndExtraRoute(t *testing.T) {
 	case <-wsDone:
 	case <-time.After(2 * time.Second):
 		t.Fatal("websocket server did not close")
+	}
+}
+
+func TestRPCJobStatusFileOpsAndRestart(t *testing.T) {
+	var mu sync.Mutex
+	var order []string
+	gotReadPath, gotWritePath, gotWriteData := "", "", ""
+	gotResyncTab, gotResyncBlock := "", ""
+	gotResyncCols, gotResyncRows := 0, 0
+	srv := httptest.NewServer(websocket.Handler(func(ws *websocket.Conn) {
+		for {
+			var env struct {
+				WSCommand string          `json:"wscommand"`
+				Message   json.RawMessage `json:"message"`
+			}
+			if err := websocket.JSON.Receive(ws, &env); err != nil {
+				return
+			}
+			var msg struct {
+				Command string          `json:"command"`
+				ReqID   string          `json:"reqid"`
+				Data    json.RawMessage `json:"data"`
+			}
+			if err := json.Unmarshal(env.Message, &msg); err != nil {
+				t.Errorf("message: %v", err)
+				return
+			}
+			reply := func(data any) {
+				raw, _ := json.Marshal(data)
+				_ = websocket.JSON.Send(ws, map[string]any{
+					"eventtype": "rpc",
+					"data": map[string]any{
+						"command": msg.Command, "resid": msg.ReqID, "source": "wavesrv",
+						"data": json.RawMessage(raw),
+					},
+				})
+			}
+			switch msg.Command {
+			case "routeannounce":
+			case "blockjobstatus":
+				var blockID string
+				_ = json.Unmarshal(msg.Data, &blockID)
+				reply(map[string]any{
+					"blockid": blockID, "jobid": "job-1", "status": "connected",
+					"versionts": 42, "cmdexitcode": 7,
+				})
+			case "fileread":
+				var payload FileData
+				_ = json.Unmarshal(msg.Data, &payload)
+				if payload.Info != nil {
+					mu.Lock()
+					gotReadPath = payload.Info.Path
+					mu.Unlock()
+				}
+				reply(FileData{
+					Info:   &FileInfo{Path: gotReadPath, Name: "note.md", Size: 5},
+					Data64: base64.StdEncoding.EncodeToString([]byte("hello")),
+				})
+			case "filewrite":
+				var payload FileData
+				_ = json.Unmarshal(msg.Data, &payload)
+				if payload.Info != nil {
+					mu.Lock()
+					gotWritePath = payload.Info.Path
+					gotWriteData = payload.Data64
+					mu.Unlock()
+				}
+				reply(nil)
+			case "controllerdestroy":
+				var blockID string
+				_ = json.Unmarshal(msg.Data, &blockID)
+				mu.Lock()
+				order = append(order, "destroy:"+blockID)
+				mu.Unlock()
+				reply(nil)
+			case "controllerresync":
+				var payload struct {
+					TabID   string `json:"tabid"`
+					BlockID string `json:"blockid"`
+					RTOpts  struct {
+						TermSize struct {
+							Cols int `json:"cols"`
+							Rows int `json:"rows"`
+						} `json:"termsize"`
+					} `json:"rtopts"`
+				}
+				_ = json.Unmarshal(msg.Data, &payload)
+				mu.Lock()
+				order = append(order, "resync:"+payload.BlockID)
+				gotResyncTab, gotResyncBlock = payload.TabID, payload.BlockID
+				gotResyncCols, gotResyncRows = payload.RTOpts.TermSize.Cols, payload.RTOpts.TermSize.Rows
+				mu.Unlock()
+				reply(nil)
+			default:
+				reply(nil)
+			}
+		}
+	}))
+	defer srv.Close()
+	wsURL, _ := url.Parse(srv.URL)
+	c := NewClient(wsURL, wsURL, "key")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	rpc, err := c.Dial(ctx, "tab:tab-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rpc.Close()
+
+	status, err := rpc.BlockJobStatus(ctx, "block-1")
+	if err != nil {
+		t.Fatalf("BlockJobStatus: %v", err)
+	}
+	if status.BlockID != "block-1" || status.JobID != "job-1" || status.Status != "connected" ||
+		status.VersionTs != 42 || status.CmdExitCode == nil || *status.CmdExitCode != 7 {
+		t.Fatalf("job status = %+v", status)
+	}
+	uri := FormatRemoteURI("box", "/remote/note.md")
+	if uri != "wsh://box//remote/note.md" {
+		t.Fatalf("FormatRemoteURI = %q", uri)
+	}
+	if got := FormatRemoteURI("", "~/note.md"); got != "wsh://local/~/note.md" {
+		t.Fatalf("FormatRemoteURI local = %q", got)
+	}
+	file, err := rpc.FileRead(ctx, uri)
+	if err != nil {
+		t.Fatalf("FileRead: %v", err)
+	}
+	if file.Info == nil || file.Info.Name != "note.md" || file.Data64 != base64.StdEncoding.EncodeToString([]byte("hello")) {
+		t.Fatalf("file read = %+v", file)
+	}
+	if err := rpc.FileWrite(ctx, uri, []byte("updated")); err != nil {
+		t.Fatalf("FileWrite: %v", err)
+	}
+	if err := rpc.RestartTerminal(ctx, "tab-1", "block-1", 120, 40); err != nil {
+		t.Fatalf("RestartTerminal: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if gotReadPath != uri {
+		t.Fatalf("fileread path = %q, want %q", gotReadPath, uri)
+	}
+	if gotWritePath != uri || gotWriteData != base64.StdEncoding.EncodeToString([]byte("updated")) {
+		t.Fatalf("filewrite path=%q data=%q", gotWritePath, gotWriteData)
+	}
+	if len(order) != 2 || order[0] != "destroy:block-1" || order[1] != "resync:block-1" {
+		t.Fatalf("restart order = %v", order)
+	}
+	if gotResyncTab != "tab-1" || gotResyncBlock != "block-1" || gotResyncCols != 120 || gotResyncRows != 40 {
+		t.Fatalf("resync payload = tab=%q block=%q size=%dx%d", gotResyncTab, gotResyncBlock, gotResyncCols, gotResyncRows)
 	}
 }
 

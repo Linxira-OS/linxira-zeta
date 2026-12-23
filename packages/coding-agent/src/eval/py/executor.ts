@@ -4,6 +4,8 @@ import * as path from "node:path";
 import { getProjectDir, isRecord, logger, Snowflake } from "@linxiraos/pi-utils";
 import type { ArtifactAllocator, OutputArtifactError } from "../../tools/streaming-output";
 import type { ToolSession } from "../../tools";
+import { BROWSER_OWNER_ENV, browserOwnerTag } from "../../exec/session-processes";
+import { owningSessionId } from "../../tools/session-id";
 import { formatTimeoutNotice } from "../../tools/details/bash";
 import {
 	abortReasonError,
@@ -263,9 +265,15 @@ const formatKernelTimeoutAnnotation = formatSessionKernelTimeoutAnnotation;
 
 async function startKernel(cwd: string, options: PythonExecutorOptions): Promise<PythonKernel> {
 	requireRemainingTimeoutMs(options.deadlineMs);
+	const ownerSessionId = options.toolSession ? owningSessionId(options.toolSession) : undefined;
+	const managedEnv = buildManagedKernelEnv(options);
+	const env =
+		ownerSessionId && ownerSessionId.length > 0
+			? { ...managedEnv, [BROWSER_OWNER_ENV]: browserOwnerTag(ownerSessionId) }
+			: managedEnv;
 	return await PythonKernel.start({
 		cwd,
-		env: buildManagedKernelEnv(options),
+		env,
 		signal: options.signal,
 		deadlineMs: options.deadlineMs,
 		interpreter: options.interpreter,

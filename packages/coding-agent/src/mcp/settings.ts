@@ -149,3 +149,31 @@ export const cfgMcpNotificationDebounceMs = register({
 			"Debounce window in milliseconds for MCP resource updates before injecting them into the conversation",
 	},
 });
+
+/** Built-in StyleKit MCP preset. User/global scope only; project provenance cannot auto-enable it. */
+export const cfgMcpPresetStylekit = register({
+	id: "mcp.presets.stylekit",
+	type: "boolean",
+	default: false,
+	ui: {
+		tab: "tools",
+		group: "Discovery & MCP",
+		label: "StyleKit MCP",
+		description:
+			"Enable the built-in StyleKit hosted MCP server (https://www.stylekit.top/mcp). Its six read-only tools stay on-demand: they are not added to the request until admitted individually; a same-named user/project server or same-URL entry wins",
+	},
+});
+
+/** Built-in Sculta 3D modeling MCP preset. User/global scope only; project provenance cannot auto-enable it. */
+export const cfgMcpPresetSculta = register({
+	id: "mcp.presets.sculta",
+	type: "boolean",
+	default: false,
+	ui: {
+		tab: "tools",
+		group: "Discovery & MCP",
+		label: "Sculta 3D MCP",
+		description:
+			"Enable the built-in Sculta 3D modeling MCP server via upstream npx sculta-3d@0.4.7 sculta-mcp (GPL-3.0-or-later, fetched at runtime, not bundled). Its four tools (eval, inspect, tx, export) are exposed when enabled; a same-named user/project server wins",
+	},
+});

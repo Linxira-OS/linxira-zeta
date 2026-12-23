@@ -505,6 +505,14 @@ export class SessionTools {
 	#rpcHostToolNames = new Set<string>();
 	#mcpManagerToolNames = new Set<string>();
 	#extensionMcpTools = new Map<string, AgentTool>();
+	/** Raw manager MCP definitions from the latest refresh, keyed by minted name. */
+	#mcpRawTools = new Map<string, CustomTool>();
+	/** On-demand MCP definitions from the latest refresh; unregistered until admitted for this session. */
+	#onDemandMcpTools = new Map<string, CustomTool>();
+	/** Session-only admission set for on-demand MCP tools; survives refresh/reconnect, cleared on server disable. */
+	#admittedOnDemandMcpTools = new Set<string>();
+	/** Active manager MCP tools removed by tools.disabled, restored when the setting clears. */
+	#disabledMcpToolSelection = new Set<string>();
 	#analysisMcpShadowReasons: Readonly<Record<string, string>> = {};
 	#analysisSuppressedNativeTools = new Set<string>();
 	#analysisSelectedNativeTools = new Set<string>();
@@ -1241,9 +1249,18 @@ export class SessionTools {
 		return tool !== undefined && this.#builtInToolNames.has(tool.name);
 	}
 
+	#adaptMcpCustomTool(customTool: CustomTool): AgentTool {
+		const extensionRunner = this.#host.extensionRunner();
+		const wrapped = wrapToolWithMetaNotice(
+			CustomToolAdapter.wrap(customTool, this.#getCustomToolContext) as AgentTool,
+		);
+		return (extensionRunner ? new ExtensionToolWrapper(wrapped, extensionRunner) : wrapped) as AgentTool;
+	}
+
 	/**
 	 * Activates one already registered tool, registering the project `board`
-	 * on demand. Shared by `xd://enable` and explicit runtime requests; a
+	 * on demand, and admits an on-demand MCP tool for this session. Shared by
+	 * `xd://enable`, `mcp_manage request_tool` and explicit runtime requests; a
 	 * `tools.disabled` name, or a built-in outside `tools.profile`, stays refused.
 	 */
 	enableToolByName(rawName: string): Promise<{ enabled: boolean; reason?: string }> {
@@ -1251,6 +1268,17 @@ export class SessionTools {
 			const name = normalizeToolName(rawName);
 			if (!isBuiltinAllowedByToolProfile(name, this.#host.settings)) {
 				return { enabled: false, reason: `${name} is disabled by tools.profile or tools.disabled` };
+			}
+			const onDemandTool = this.#onDemandMcpTools.get(name);
+			if (onDemandTool) {
+				// Admission is session-only and exact: the tool is registered and
+				// activated here, while every sibling remains unregistered.
+				this.#admittedOnDemandMcpTools.add(name);
+				this.#disabledMcpToolSelection.delete(name);
+				if (!this.#toolRegistry.has(name)) {
+					this.#toolRegistry.set(name, this.#adaptMcpCustomTool(onDemandTool));
+					this.#mcpManagerToolNames.add(name);
+				}
 			}
 			if (!this.#toolRegistry.has(name)) {
 				if (name !== "board" || !this.#ensureBoardRegistered) {
@@ -2993,6 +3021,50 @@ export class SessionTools {
 				this.setToolBuiltIn(name, builtIn);
 				if (activate) enabled.add(name);
 			}
+			let externalChanged = false;
+			// `tools.disabled` is absolute for every family. Built-ins are handled
+			// by the delta above; remove disabled non-built-in entries here and let
+			// their owners restore them when the setting clears.
+			for (const name of [...this.#toolRegistry.keys()]) {
+				if (this.#builtInToolNames.has(name) || this.#mcpManagerToolNames.has(name)) continue;
+				if (!isToolDisabledBySettings(name, this.#host.settings)) continue;
+				this.#toolRegistry.delete(name);
+				enabled.delete(name);
+				externalChanged = true;
+			}
+			// Re-evaluate manager MCP admission: disabled tools leave the registry
+			// and active set; non-disabled cached definitions return, while
+			// unadmitted on-demand tools stay absent.
+			for (const [name, rawTool] of this.#mcpRawTools) {
+				const disabled = isToolDisabledBySettings(name, this.#host.settings);
+				const admitted = rawTool.mcpToolExposure !== "on-demand" || this.#admittedOnDemandMcpTools.has(name);
+				const registeredHere = this.#mcpManagerToolNames.has(name) && this.#toolRegistry.has(name);
+				if (disabled || !admitted) {
+					if (!registeredHere) continue;
+					if (enabled.has(name)) this.#disabledMcpToolSelection.add(name);
+					this.#toolRegistry.delete(name);
+					this.#mcpManagerToolNames.delete(name);
+					enabled.delete(name);
+					externalChanged = true;
+					continue;
+				}
+				if (this.#toolRegistry.has(name)) continue;
+				this.#toolRegistry.set(name, this.#adaptMcpCustomTool(rawTool));
+				this.#mcpManagerToolNames.add(name);
+				if (this.#disabledMcpToolSelection.delete(name) || rawTool.mcpToolExposure !== "on-demand") {
+					enabled.add(name);
+				}
+				externalChanged = true;
+			}
+			for (const name of [...this.#mcpManagerToolNames]) {
+				if (!isToolDisabledBySettings(name, this.#host.settings)) continue;
+				if (!this.#toolRegistry.has(name)) continue;
+				if (enabled.has(name)) this.#disabledMcpToolSelection.add(name);
+				this.#toolRegistry.delete(name);
+				this.#mcpManagerToolNames.delete(name);
+				enabled.delete(name);
+				externalChanged = true;
+			}
 			const commandsChanged = delta.toolCommands !== this.#toolCommands;
 			if (commandsChanged) {
 				this.#toolCommands = delta.toolCommands;
@@ -3007,6 +3079,7 @@ export class SessionTools {
 				!refreshPrompt &&
 				!commandsChanged &&
 				!xdevChanged &&
+				!externalChanged &&
 				delta.added.length === 0 &&
 				delta.removed.length === 0
 			)
@@ -3376,6 +3449,9 @@ export class SessionTools {
 		const previousShadowReasons = this.#analysisMcpShadowReasons;
 		const previousSuppressedNativeTools = this.#analysisSuppressedNativeTools;
 		const previousAnalysisSelection = this.#analysisSelectedNativeTools;
+		const previousMcpRawTools = this.#mcpRawTools;
+		const previousOnDemandMcpTools = this.#onDemandMcpTools;
+		const previousAdmittedOnDemandMcpTools = new Set(this.#admittedOnDemandMcpTools);
 		const restorePreviousMcpTools = () => {
 			for (const name of this.#toolRegistry.keys()) {
 				if (isMCPToolName(name)) this.#toolRegistry.delete(name);
@@ -3385,19 +3461,45 @@ export class SessionTools {
 			this.#analysisMcpShadowReasons = previousShadowReasons;
 			this.#analysisSuppressedNativeTools = previousSuppressedNativeTools;
 			this.#analysisSelectedNativeTools = previousAnalysisSelection;
+			this.#mcpRawTools = previousMcpRawTools;
+			this.#onDemandMcpTools = previousOnDemandMcpTools;
+			this.#admittedOnDemandMcpTools = previousAdmittedOnDemandMcpTools;
 		};
 
-		const extensionRunner = this.#host.extensionRunner();
 		const profileTools = this.#host.mcpToolFilter ? mcpTools.filter(this.#host.mcpToolFilter) : mcpTools;
 		const admittedTools = analysis ? analysis.filterTools(profileTools) : profileTools;
-		const managerTools = deduplicateMCPToolsByName(admittedTools).map(customTool => {
-			const wrapped = wrapToolWithMetaNotice(
-				CustomToolAdapter.wrap(customTool, this.#getCustomToolContext) as AgentTool,
-			);
-			return (extensionRunner ? new ExtensionToolWrapper(wrapped, extensionRunner) : wrapped) as AgentTool;
+		const managerRawTools = deduplicateMCPToolsByName(admittedTools);
+		const nextMcpRawTools = new Map<string, CustomTool>();
+		const nextOnDemandMcpTools = new Map<string, CustomTool>();
+		for (const tool of managerRawTools) {
+			nextMcpRawTools.set(tool.name, tool);
+			if (tool.mcpToolExposure === "on-demand") nextOnDemandMcpTools.set(tool.name, tool);
+		}
+		// Painless lifecycle: an admission survives refreshes/reconnects while the
+		// exact tool still exists; tools added later stay unadmitted, and a server
+		// disable removes its tools here, clearing their admissions.
+		for (const name of [...this.#admittedOnDemandMcpTools]) {
+			if (!nextOnDemandMcpTools.has(name)) this.#admittedOnDemandMcpTools.delete(name);
+		}
+		for (const name of [...this.#disabledMcpToolSelection]) {
+			if (!nextMcpRawTools.has(name)) this.#disabledMcpToolSelection.delete(name);
+		}
+		this.#mcpRawTools = nextMcpRawTools;
+		this.#onDemandMcpTools = nextOnDemandMcpTools;
+
+		const selectableManagerTools = managerRawTools.filter(tool => {
+			if (isToolDisabledBySettings(tool.name, this.#host.settings)) return false;
+			if (tool.mcpToolExposure === "on-demand" && !this.#admittedOnDemandMcpTools.has(tool.name)) return false;
+			return true;
 		});
+		const managerTools = selectableManagerTools.map(customTool => this.#adaptMcpCustomTool(customTool));
 		const managerToolSet = new Set(managerTools);
-		const candidates = [...this.#extensionMcpTools.values(), ...managerTools];
+		const candidates = [
+			...[...this.#extensionMcpTools.values()].filter(
+				tool => !isToolDisabledBySettings(tool.name, this.#host.settings),
+			),
+			...managerTools,
+		];
 		const reconciledTools = deduplicateMCPToolsByName(analysis ? analysis.filterTools(candidates) : candidates);
 		this.#analysisMcpShadowReasons = analysis?.shadowReasons ?? {};
 		this.#analysisSuppressedNativeTools = new Set(analysis?.nativeToolsToSuppress ?? []);
@@ -3430,6 +3532,7 @@ export class SessionTools {
 		for (const name of this.#toolRegistry.keys()) {
 			if (
 				isMCPToolName(name) &&
+				!isToolDisabledBySettings(name, this.#host.settings) &&
 				(previousActiveMcpToolNames.has(name) ||
 					(!vibeActive && this.#mcpManagerToolNames.has(name) && !previousMcpTools.has(name)))
 			) {

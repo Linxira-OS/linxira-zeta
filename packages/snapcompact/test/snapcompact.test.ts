@@ -1843,18 +1843,42 @@ describe("archive helpers", () => {
 		});
 	});
 	it("caps images at the deployment's budget and unknown hosts at the safe floor", () => {
-		const ramp = buildModel({ ...toModelSpec(getBundledModel("anthropic", "claude-opus-5-5")), provider: "ramp" });
+		const opus = getBundledModel("anthropic", "claude-opus-5-5");
+		const ramp = buildModel({ ...toModelSpec(opus), provider: "ramp" });
 		expect(snapcompact.providerImageBudget(ramp)).toBe(snapcompact.DEFAULT_PROVIDER_IMAGE_BUDGET);
 		expect(snapcompact.providerImageBudget(undefined)).toBe(snapcompact.DEFAULT_PROVIDER_IMAGE_BUDGET);
-		expect(snapcompact.providerFrameBudget(ramp)).toBe(snapcompact.DEFAULT_PROVIDER_IMAGE_BUDGET);
+		// Archive frames take at most half the provider image budget, reserving the rest for live screenshots.
+		const unknownHalf = Math.max(1, Math.floor(snapcompact.DEFAULT_PROVIDER_IMAGE_BUDGET / 2));
+		expect(snapcompact.providerFrameBudget(ramp)).toBe(unknownHalf);
+		expect(snapcompact.providerFrameBudget(undefined)).toBe(unknownHalf);
 		// The frame cap never exceeds the default frame count, even under a 600-image budget.
-		const opus = getBundledModel("anthropic", "claude-opus-5-5");
 		expect(snapcompact.providerImageBudget(opus)).toBe(600);
 		expect(snapcompact.providerFrameBudget(opus)).toBe(snapcompact.MAX_FRAMES_DEFAULT);
-		// The strictest Anthropic budget (200k-window models) still holds a full default archive.
-		expect(snapcompact.MAX_FRAMES_DEFAULT).toBeLessThanOrEqual(
-			snapcompact.providerImageBudget(getBundledModel("anthropic", "claude-haiku-4-5")),
-		);
+		// The strictest Anthropic budget (100 images on 200k-window models) splits evenly.
+		const haiku = getBundledModel("anthropic", "claude-haiku-4-5");
+		expect(snapcompact.providerImageBudget(haiku)).toBe(100);
+		expect(snapcompact.providerFrameBudget(haiku)).toBe(50);
+	});
+
+	it("halves the provider image budget for archive frames, keeping at least one frame", () => {
+		const opus = getBundledModel("anthropic", "claude-opus-5-5");
+		const withImageBudget = (imageCountBudget: number) => ({ ...opus, imageCountBudget });
+		for (const [budget, frames] of [
+			[1, 1], // minimum one archive frame even when half rounds to zero
+			[2, 1],
+			[3, 1],
+			[4, 2],
+			[5, 2],
+			[7, 3],
+			[10, 5],
+			[160, snapcompact.MAX_FRAMES_DEFAULT],
+			[161, snapcompact.MAX_FRAMES_DEFAULT],
+			[162, snapcompact.MAX_FRAMES_DEFAULT],
+			[600, snapcompact.MAX_FRAMES_DEFAULT],
+		] as const) {
+			expect(snapcompact.providerImageBudget(withImageBudget(budget))).toBe(budget);
+			expect(snapcompact.providerFrameBudget(withImageBudget(budget))).toBe(frames);
+		}
 	});
 });
 

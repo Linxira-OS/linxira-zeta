@@ -43,7 +43,7 @@ import { distributionManifests, NPM_DISTRIBUTIONS } from "./npm-distributions.ts
 const repoRoot = path.join(import.meta.dir, "..");
 const MIN_NPM = "11.16.0";
 const DEFAULT_WORKFLOW = "ci.yml";
-const FALLBACK_REPO = "Linxira-OS/linxira-zeta";
+const FALLBACK_REPO = "Linxira/linxira-zeta";
 const PLACEHOLDER_VERSION = "0.0.0";
 
 interface NativeLeafTarget {

@@ -74,6 +74,7 @@ function convertToLegacyConfig(server: MCPServer): MCPServerConfig {
 		timeout: server.timeout,
 		requestIdFormat: server.requestIdFormat,
 		instructions: server.instructions,
+		toolExposure: server.toolExposure,
 		auth: server.auth,
 		oauth: server.oauth,
 	};
@@ -160,9 +161,15 @@ export async function loadAllMCPConfigs(cwd: string, options?: LoadMCPConfigsOpt
 	};
 
 	// Scope exclusions drop entries entirely BEFORE deduplication: with project
-	// config disabled, a project entry must not shadow anything.
-	const includeServer = (server: MCPServer & { _source: SourceMeta }): boolean =>
-		enableProjectConfig || server._source.level !== "project";
+	// config disabled, a project entry must not shadow anything. Built-in preset
+	// rows exist in discovery even when their setting is off (so the /extensions
+	// dashboard can toggle them); disabled preset rows are dropped here rather
+	// than suppressed, so they never claim a name or let the user allowlist
+	// force-enable a preset behind its own setting.
+	const includeServer = (server: MCPServer & { _source: SourceMeta }): boolean => {
+		if (server._source.provider === "mcp-presets" && server.enabled === false) return false;
+		return enableProjectConfig || server._source.level !== "project";
+	};
 
 	// Disabled servers are suppressed rather than dropped: they still own their
 	// name at key-level dedupe (a disabled project `foo` keeps a same-named,

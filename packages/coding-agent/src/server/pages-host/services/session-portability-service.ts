@@ -341,7 +341,9 @@ export class PagesSessionPortabilityService {
 				this.#check(operation.sessionId, host);
 				members = 2 + info.artifacts + info.blobs;
 			} else {
-				const release = new FileSessionStorage().claimSession(operation.targetSessionId, source);
+				const release = new FileSessionStorage().claimSession(operation.targetSessionId, source, {
+					failClosed: true,
+				});
 				if (!release)
 					throw new PagesOpError("UNAVAILABLE", "The source session is being written by another process");
 				try {

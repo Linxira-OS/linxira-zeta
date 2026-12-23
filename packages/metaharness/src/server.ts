@@ -506,6 +506,7 @@ export class ManagerServer {
 			// Own process group: a manager restart (Ctrl+C / --hot dev cycle) must
 			// not deliver terminal signals to runners — that killed live runs.
 			detached: true,
+			windowsHide: true,
 		});
 		const child: ManagedChild = { proc, jobName, cancelled: false };
 		this.#children.set(jobName, child);

@@ -187,6 +187,63 @@ func TestDetectPreviewKind(t *testing.T) {
 	ui.NewTester(func() { UnsupportedPreview("x.pdf", "") }, 300, 200)
 }
 
+func TestSettingsSelectNumberReadOnlyAndLocalizedLabels(t *testing.T) {
+	var changes []string
+	model := NewSettingsModel([]SettingsSection{{
+		Title: "General",
+		Fields: []SettingField{
+			{
+				Key: "lang", Label: "Language", Kind: SettingSelect, Value: "zh-CN",
+				Options: []string{"en", "zh-CN"}, OptionLabels: []string{"English", "中文"},
+				OnChange: func(key, value string) { changes = append(changes, key+"="+value) },
+			},
+			{Key: "max", Label: "Max", Kind: SettingNumber, Value: "12"},
+			{Key: "raw", Label: "raw", Kind: SettingReadOnly, Value: `["a"]`},
+			{Key: "flag", Label: "Flag", Kind: SettingToggle, Value: "true"},
+		},
+	}}, nil)
+	model.SetLabels(SettingsLabels{
+		FilterPlaceholder: "筛选设置", NoMatches: "没有匹配的设置",
+		UnsavedChanges: "未保存的更改", Reset: "重置", Save: "保存设置",
+	})
+	tt := ui.NewTester(func() { model.View("") }, 700, 500)
+	for _, want := range []string{"Language", "English", "中文", "Max", "raw", `["a"]`, "Flag"} {
+		if !tt.HasText(want) {
+			t.Fatalf("settings UI missing %q: %v", want, tt.Texts())
+		}
+	}
+	if _, ok := model.Values()["raw"]; ok {
+		t.Fatal("read-only field leaked into editable values")
+	}
+	if err := tt.Click("English"); err != nil {
+		t.Fatalf("click select option: %v", err)
+	}
+	if model.Values()["lang"] != "en" {
+		t.Fatalf("select value = %q, want en", model.Values()["lang"])
+	}
+	if len(changes) != 1 || changes[0] != "lang=en" {
+		t.Fatalf("select changes = %v", changes)
+	}
+	if err := tt.Click("Flag"); err != nil {
+		t.Fatalf("toggle flag: %v", err)
+	}
+	tt.Frame()
+	if !model.Dirty() {
+		t.Fatal("model should be dirty after select and toggle")
+	}
+	if _, ok := tt.Find("重置"); !ok {
+		t.Fatalf("localized reset button missing: %v", tt.Texts())
+	}
+	if !tt.HasText("未保存的更改") {
+		t.Fatalf("localized unsaved label missing: %v", tt.Texts())
+	}
+	model.SetQuery("no-match")
+	tt.Frame()
+	if !tt.HasText("没有匹配的设置") {
+		t.Fatalf("localized empty filter text missing: %v", tt.Texts())
+	}
+}
+
 func TestSettingsViewRendersAndSaves(t *testing.T) {
 	var saved map[string]string
 	model := NewSettingsModel([]SettingsSection{{

@@ -37,6 +37,10 @@ const RUNTIME_ONLY_PROVIDERS = new Set([
 	// frozen into the bundled catalog.
 	"otari",
 	"arkanecloud",
+	// Neuralwatt's per-key `/v1/models` roster is live and credential-scoped
+	// (neuralwattModelManagerOptions discovers its models, prices, limits and
+	// effort ladders per API key), so no rows are frozen into the bundled catalog.
+	"neuralwatt",
 	// Self-hosted Bifrost gateway (bifrostModelManagerOptions discovers its
 	// /v1/models roster live against BIFROST_BASE_URL), so no rows are
 	// frozen into the bundled catalog.

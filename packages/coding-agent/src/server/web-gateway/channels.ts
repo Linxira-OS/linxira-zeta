@@ -37,8 +37,9 @@
 
 import { logger } from "@linxiraos/pi-utils";
 import type { ChannelInstanceId } from "../../channels";
-import { triggerRestartChannels } from "../../channels";
+import { isOutboundPeerAllowed, outboundPeerDeniedMessage, triggerRestartChannels } from "../../channels";
 import { runCredentialLogin } from "../../channels/credential-login";
+import { runSlackOAuthLogin } from "../../channels/slack-oauth";
 import { WebConfig } from "../../config/web-config";
 import { renderQrSvg } from "../pairing";
 
@@ -139,6 +140,16 @@ export async function handleChannelSend(req: Request): Promise<Response> {
 	const send = sink;
 	if (!send) return json({ error: "IM channels are not started" }, 404);
 
+	// Outbound targets obey the same bound/allowed peer policy as the
+	// in-process `channel_send` tool: an arbitrary platform id is never a
+	// valid destination, even for a privileged operator caller.
+	const webConfig = await WebConfig.shared();
+	const instance = webConfig.getChannelInstance(instanceId);
+	if (!instance) return json({ error: `Channel instance not enabled: ${instanceId}` }, 404);
+	if (!isOutboundPeerAllowed(instance, to, webConfig.getImBindings())) {
+		return json({ error: outboundPeerDeniedMessage(instanceId, to) }, 400);
+	}
+
 	let outcome: ChannelSendOutcome;
 	try {
 		outcome = await send(instanceId, to, text);
@@ -170,7 +181,8 @@ export async function handleChannelSend(req: Request): Promise<Response> {
 
 /**
  * `POST /api/channels/credentials` — validate, then save, a Feishu app
- * credential, a Telegram/Discord bot token, or a QQ OneBot endpoint.
+ * credential, a Telegram/Discord bot token, a Slack bot + app-level token, or
+ * a QQ OneBot endpoint.
  *
  * The GUI and the CLI call the same `runCredentialLogin`: the platform must
  * accept the credential before `web.yml` changes, and the response carries the
@@ -178,13 +190,22 @@ export async function handleChannelSend(req: Request): Promise<Response> {
  * A rejected credential is a caller error (400); a platform timeout is 504.
  *
  * Body: `{ channel: "feishu", appId?, appSecret?, domain? }`,
- * `{ channel: "telegram" | "discord", botToken? }`, or
+ * `{ channel: "telegram" | "discord", botToken? }`,
+ * `{ channel: "slack", botToken?, appToken? }`, or
  * `{ channel: "qq", endpoint?, token?, mode?, port? }`. Omitted fields fall
  * back to the values already stored, so "re-validate what is saved" is the
- * same route. Nothing is written unless the platform (or, for QQ forward
- * mode, the bridge's `get_login_info`) accepted it.
+ * same route. A Slack instance additionally accepts `{ oauth: true,
+ * clientId?, clientSecret?, redirectUri?, scopes?, pkce?, appToken? }` to run
+ * the browser OAuth v2 flow; the browser opens on this host and the route
+ * answers after the callback (or timeout) with the same redacted result
+ * shape. Nothing is written unless the platform (or, for QQ forward mode, the
+ * bridge's `get_login_info`) accepted it.
  */
-export async function handleChannelCredentials(req: Request): Promise<Response> {
+export interface ChannelCredentialRouteDeps {
+	runSlackOAuthLogin?: typeof runSlackOAuthLogin;
+}
+
+export async function handleChannelCredentials(req: Request, deps: ChannelCredentialRouteDeps = {}): Promise<Response> {
 	let body: unknown;
 	try {
 		body = await req.json();
@@ -205,11 +226,69 @@ export async function handleChannelCredentials(req: Request): Promise<Response> 
 	const field = (key: string): string | undefined => requiredText(record[key]) ?? undefined;
 	const port = typeof record.port === "number" && Number.isInteger(record.port) ? record.port : undefined;
 
+	if (record.oauth === true) {
+		if (channel !== "slack") {
+			return json({ error: "OAuth login is only supported for Slack channel instances" }, 400);
+		}
+		const runOAuth = deps.runSlackOAuthLogin ?? runSlackOAuthLogin;
+		const result = await runOAuth({
+			webConfig,
+			instanceId,
+			clientId: field("clientId"),
+			clientSecret: field("clientSecret"),
+			redirectUri: field("redirectUri"),
+			scopes: field("scopes"),
+			pkce: record.pkce === true ? true : record.pkce === false ? false : undefined,
+			appToken: field("appToken"),
+			signal: req.signal,
+			onAuth: info => {
+				logger.info("Slack OAuth authorization URL", {
+					instanceId,
+					url: info.launchUrl ?? info.url,
+				});
+			},
+		});
+		if (result.state !== "connected") {
+			return json(
+				{
+					instanceId,
+					platform: "slack",
+					state: result.state,
+					identity: result.identity,
+					credentialsPersisted: false,
+					botTokenStored: false,
+					appTokenRequired: false,
+					appTokenStored: false,
+					error: result.error ?? "Slack OAuth login failed",
+				},
+				result.state === "timeout" ? 504 : 400,
+			);
+		}
+		void triggerRestartChannels()?.catch(error => {
+			logger.warn("Channel restart after credential change failed", {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		});
+		return json({
+			ok: true,
+			instanceId,
+			platform: "slack",
+			state: result.state,
+			identity: result.identity,
+			credentialsPersisted: result.credentialsPersisted,
+			botTokenStored: result.botTokenStored,
+			appTokenRequired: result.appTokenRequired,
+			appTokenStored: result.appTokenStored,
+			...(result.nextStep ? { nextStep: result.nextStep } : {}),
+		});
+	}
+
 	const result = await runCredentialLogin(channel, {
 		webConfig,
 		instanceId,
 		appId: field("appId"),
 		appSecret: field("appSecret"),
+		appToken: field("appToken"),
 		domain: record.domain === "lark" ? "lark" : record.domain === "feishu" ? "feishu" : undefined,
 		botToken: field("botToken"),
 		endpoint: field("endpoint"),

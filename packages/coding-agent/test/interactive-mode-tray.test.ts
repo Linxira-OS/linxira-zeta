@@ -644,6 +644,62 @@ describe("InteractiveMode tray", () => {
 		expect(mode.hud.pills.trayHost()).toBe(false);
 	});
 
+	it("keeps a foreign root's subagents out of the badge, HUD counts, and tray", async () => {
+		const registry = AgentRegistry.global();
+		const rootFile = session.sessionManager.getSessionFile();
+		if (!rootFile) throw new Error("expected this session to own a transcript path");
+		const localId = "ScopedLocal";
+		const foreignIds = ["ScopedForeign", "ScopedForeignParked", "ScopedForeignFileless"];
+		try {
+			registry.register({
+				id: localId,
+				displayName: localId,
+				kind: "sub",
+				parentId: "Main",
+				session: null,
+				sessionFile: transcript(localId),
+				status: "running",
+			});
+			registry.register({
+				id: "ScopedForeign",
+				displayName: "ScopedForeign",
+				kind: "sub",
+				parentId: "OtherRoot",
+				session: null,
+				sessionFile: path.join(tempDir.path(), "foreign-root", "ScopedForeign.jsonl"),
+				status: "running",
+			});
+			registry.register({
+				id: "ScopedForeignParked",
+				displayName: "ScopedForeignParked",
+				kind: "sub",
+				parentId: "OtherRoot",
+				session: null,
+				sessionFile: path.join(tempDir.path(), "foreign-root", "ScopedForeignParked.jsonl"),
+				status: "parked",
+			});
+			registry.register({
+				id: "ScopedForeignFileless",
+				displayName: "ScopedForeignFileless",
+				kind: "sub",
+				parentId: "OtherRoot",
+				session: null,
+				status: "running",
+			});
+			const setRunning = spyOn(mode.statusLine, "setRunningSubagents");
+			mode.syncRunningSubagentBadge();
+			expect(setRunning).toHaveBeenCalledWith([localId]);
+			expect(mode.hud.pills.agentsRunning()).toBe(1);
+			expect(mode.hud.pills.agentsInSession()).toBe(1);
+			await traySynced();
+			const serialized = JSON.stringify(describeDock(mode));
+			expect(serialized).toContain(localId);
+			expect(serialized).not.toContain("ScopedForeign");
+		} finally {
+			for (const id of [localId, ...foreignIds]) registry.unregister(id);
+		}
+	});
+
 	it("moves focus into the tray on the agents-hub key only on a native tray host showing cards", async () => {
 		native.set(false);
 		await seed();

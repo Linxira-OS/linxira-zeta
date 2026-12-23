@@ -19,6 +19,8 @@ export interface DecoderSink {
 export interface InputDecoderOptions extends TokenizerOptions {
 	/** Raw 0x08 is Ctrl+Backspace (see `rawBackspaceIsCtrl`). */
 	readonly backspaceIsCtrl?: boolean;
+	/** A bare win32-input-mode Ctrl record changed whether Ctrl is held. */
+	readonly onCtrlChange?: (down: boolean) => void;
 }
 
 export class InputDecoder {
@@ -30,6 +32,7 @@ export class InputDecoder {
 	readonly #relay: InputTokenizer;
 	readonly #records = new Win32RecordDecoder();
 	readonly #backspaceIsCtrl: boolean;
+	readonly #onCtrlChange: ((down: boolean) => void) | undefined;
 	#kitty = false;
 	#processing = false;
 	/** Inside {@link process} (both streams): a paste there marks the key after it. */
@@ -43,6 +46,7 @@ export class InputDecoder {
 	constructor(sink: DecoderSink, options: InputDecoderOptions = {}) {
 		this.#sink = sink;
 		this.#backspaceIsCtrl = options.backspaceIsCtrl ?? false;
+		this.#onCtrlChange = options.onCtrlChange;
 		const paste = (text: string): void => {
 			this.#sink.input({ type: "paste", paste: { text } });
 			this.#afterPaste = this.#reading;
@@ -141,6 +145,7 @@ export class InputDecoder {
 		this.#relay.clear();
 		this.#recordBytes = "";
 		this.#win32Decoded = false;
+		this.#records.reset();
 	}
 
 	#flushRecords(): void {
@@ -161,7 +166,9 @@ export class InputDecoder {
 			// forgetting record encoding there corrupts split records and IME text.
 			this.#win32Decoded = true;
 			this.win32 = true;
+			const ctrl = this.#records.ctrlDown;
 			this.#recordBytes += this.#records.decode(seq);
+			if (this.#records.ctrlDown !== ctrl) this.#onCtrlChange?.(this.#records.ctrlDown);
 			if (!this.#processing) this.#flushRecords();
 			return;
 		}

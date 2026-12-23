@@ -962,7 +962,7 @@ export class TspHost {
 			// are live UI and go away, and a later `o adopt` takes the surface
 			// over with the main document intact.
 			const nodes = new Map(surface.nodes);
-			for (const live of ["dock", "layer", "side"]) {
+			for (const live of ["dock", "layer", "side", "header"]) {
 				if (nodes.has(live)) {
 					removeSubtree(nodes, live);
 				}

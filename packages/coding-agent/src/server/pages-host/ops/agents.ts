@@ -15,10 +15,13 @@
  *   `.zeta/agents`, extension/plugin agent roots, then the bundled roster
  *   (first wins by name). This is the configured inventory, not the Runtime's
  *   loaded Agent Hub.
- * - the `task.*` overlay fields (`disabled`, `overrideModel`, `prewalkOverride`,
- *   `advisorOverride`) → `GET /api/settings/values`, which reports registered
- *   settings even when the settings panel hides them; `configure` writes those
- *   same paths through `PUT /api/settings` after validating the discovered name.
+ * - the `task.*`/`modelAgents` overlay fields (`disabled`, `overrideModel`,
+ *   `prewalkOverride`, `advisorOverride`) → `GET /api/settings/values`, which
+ *   reports registered settings even when the settings panel hides them;
+ *   `configure` writes those same paths through `PUT /api/settings` after
+ *   validating the discovered name. Model overrides write canonical
+ *   `modelAgents` and migrate/remove the legacy `task.agentModelOverrides`
+ *   entry for that agent.
  *
  * `editable` / `canDelete` / `canFork` are still `false` for every row: this
  * host writes per-agent overlays only, not definition files. The per-agent model
@@ -45,6 +48,7 @@ import { gatewayJson, invalid, PagesOpError, unavailable } from "../gateway.js";
 import type { PagesFamily } from "../registry.js";
 import { AgentLifecycleManager } from "../../../registry/agent-lifecycle.js";
 import { AgentRegistry, type AgentRef } from "../../../registry/agent-registry.js";
+import { applyAgentModelOverrideWrite, effectiveAgentModelOverride } from "../../../task/agent-identity.js";
 
 const SETTINGS_ROUTE = "/api/settings";
 const SETTINGS_VALUES_ROUTE = "/api/settings/values";
@@ -53,6 +57,7 @@ const SETTINGS_VALUES_ROUTE = "/api/settings/values";
 const OVERLAY_PATHS = [
 	"task.disabledAgents",
 	"task.agentModelOverrides",
+	"modelAgents",
 	"task.agentPrewalk",
 	"task.agentAdvisor",
 ] as const;
@@ -76,10 +81,11 @@ const SOURCE_LABELS: Readonly<Record<AgentDefinitionSource, string>> = {
 	plugin: "插件",
 };
 
-/** `task.*` overlays, narrowed from the settings values map. */
+/** `task.*`/`modelAgents` overlays, narrowed from the settings values map. */
 interface AgentOverlays {
 	readonly disabled: ReadonlySet<string>;
-	readonly modelOverrides: Readonly<Record<string, unknown>>;
+	readonly modelAgents: Readonly<Record<string, unknown>>;
+	readonly legacyModelOverrides: Readonly<Record<string, unknown>>;
 	readonly prewalk: Readonly<Record<string, unknown>>;
 	readonly advisor: Readonly<Record<string, unknown>>;
 }
@@ -113,7 +119,8 @@ async function readOverlays(): Promise<AgentOverlays> {
 	const values = body["values"];
 	return {
 		disabled: stringSet(valueOf(values, "task.disabledAgents")),
-		modelOverrides: overlayMap(valueOf(values, "task.agentModelOverrides"), "task.agentModelOverrides"),
+		modelAgents: overlayMap(valueOf(values, "modelAgents"), "modelAgents"),
+		legacyModelOverrides: overlayMap(valueOf(values, "task.agentModelOverrides"), "task.agentModelOverrides"),
 		prewalk: overlayMap(valueOf(values, "task.agentPrewalk"), "task.agentPrewalk"),
 		advisor: overlayMap(valueOf(values, "task.agentAdvisor"), "task.agentAdvisor"),
 	};
@@ -135,7 +142,7 @@ function overrideText(value: unknown): string | undefined {
 /** Project one discovered definition. */
 function toRecord(agent: AgentDefinition, overlays: AgentOverlays): AgentDefinitionRecord {
 	const thinkingLevel = thinkingLevelOf(agent.thinkingLevel);
-	const overrideModel = overrideText(overlays.modelOverrides[agent.name]);
+	const overrideModel = effectiveAgentModelOverride(overlays.modelAgents, overlays.legacyModelOverrides, agent.name);
 	const prewalkOverride = overrideText(overlays.prewalk[agent.name]);
 	const advisorOverride = overrideText(overlays.advisor[agent.name]);
 	const promptPacked = agent.source === "bundled" && agent.systemPrompt.trim() === "";
@@ -263,12 +270,14 @@ function overrideValue(value: unknown, field: string): string | null {
 }
 
 /**
- * `agents.definition.configure` → the four `task.*` overlays in config.yml.
+ * `agents.definition.configure` → the `task.*`/`modelAgents` overlays in config.yml.
  *
  * This is the real write behind the per-agent model dropdown: the agent
  * definition file is not rewritten (that remains the dedicated definition
  * editor), only its persisted per-agent selection/disable/prewalk/advisor layer.
- * A stale or unknown agent name is refused against the same discovery roster
+ * Model overrides land in canonical `modelAgents`; an existing legacy
+ * `task.agentModelOverrides` entry for the agent is migrated away. A stale or
+ * unknown agent name is refused against the same discovery roster
  * `agents.definitions.get` reports.
  */
 async function configureAgent(input: CommandInput<"agents.definition.configure">): Promise<ConfigWriteResult> {
@@ -287,6 +296,7 @@ async function configureAgent(input: CommandInput<"agents.definition.configure">
 	const disabled = Array.isArray(disabledValue)
 		? disabledValue.filter((entry): entry is string => typeof entry === "string")
 		: [];
+	const modelAgents = overlay(values["modelAgents"], "modelAgents");
 	const modelOverrides = overlay(values["task.agentModelOverrides"], "task.agentModelOverrides");
 	const prewalkOverrides = overlay(values["task.agentPrewalk"], "task.agentPrewalk");
 	const advisorOverrides = overlay(values["task.agentAdvisor"], "task.agentAdvisor");
@@ -307,7 +317,7 @@ async function configureAgent(input: CommandInput<"agents.definition.configure">
 		}
 	}
 	const applyOverride = async (
-		key: "overrideModel" | "prewalkOverride" | "advisorOverride",
+		key: "prewalkOverride" | "advisorOverride",
 		map: Record<string, unknown>,
 		path: string,
 	): Promise<void> => {
@@ -318,7 +328,17 @@ async function configureAgent(input: CommandInput<"agents.definition.configure">
 		await putSetting(path, map);
 		wrote = true;
 	};
-	await applyOverride("overrideModel", modelOverrides, "task.agentModelOverrides");
+	if (has("overrideModel")) {
+		const value = overrideValue(input.overrideModel, "overrideModel");
+		const result = applyAgentModelOverrideWrite(modelAgents, modelOverrides, name, value);
+		if (JSON.stringify(result.modelAgents) !== JSON.stringify(modelAgents)) {
+			await putSetting("modelAgents", result.modelAgents);
+		}
+		if (JSON.stringify(result.legacyOverrides) !== JSON.stringify(modelOverrides)) {
+			await putSetting("task.agentModelOverrides", result.legacyOverrides);
+		}
+		wrote = true;
+	}
 	await applyOverride("prewalkOverride", prewalkOverrides, "task.agentPrewalk");
 	await applyOverride("advisorOverride", advisorOverrides, "task.agentAdvisor");
 
@@ -357,7 +377,10 @@ export const agentsOps: PagesFamily = {
 		},
 		"agent.kill": async input => {
 			const ref = mutationRef(input);
-			const released = await AgentLifecycleManager.global().release(ref.id, ref, { tombstone: true });
+			const released = await AgentLifecycleManager.global().releaseTree(ref.id, {
+				expected: ref,
+				tombstone: true,
+			});
 			if (!released) throw new PagesOpError("STATE_VERSION_CONFLICT", `Agent "${ref.id}" was not released`);
 			return undefined;
 		},
@@ -368,7 +391,7 @@ export const agentsOps: PagesFamily = {
 		},
 		"agent.release": async input => {
 			const ref = mutationRef(input);
-			const released = await AgentLifecycleManager.global().release(ref.id, ref);
+			const released = await AgentLifecycleManager.global().releaseTree(ref.id, { expected: ref });
 			if (!released) throw new PagesOpError("STATE_VERSION_CONFLICT", `Agent "${ref.id}" was not released`);
 			return undefined;
 		},

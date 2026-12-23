@@ -196,6 +196,22 @@ export function getApprovalGrants(agentDir: string = getAgentDir(), sessionId?: 
 	return new ApprovalGrants(session, cache);
 }
 
+/**
+ * Forget one conversation's in-memory grants. Called when its session is
+ * disposed/closed so a resumed session id starts with no stale session-tier
+ * approvals and the per-directory map cannot grow without bound.
+ */
+export function clearApprovalSessionGrants(sessionId: string, agentDir: string = getAgentDir()): void {
+	const dirKey = agentDirKey(agentDir);
+	const sessions = sessionsByDir.get(dirKey);
+	if (!sessions) return;
+	const session = sessions.get(sessionId);
+	if (!session) return;
+	session.clear();
+	sessions.delete(sessionId);
+	if (sessions.size === 0) sessionsByDir.delete(dirKey);
+}
+
 /** Forget every remembered approval under an agent directory: the database and every session tier. */
 export function clearApprovalGrants(agentDir: string = getAgentDir()): void {
 	const dirKey = agentDirKey(agentDir);

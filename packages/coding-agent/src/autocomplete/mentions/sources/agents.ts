@@ -2,17 +2,19 @@
  * Unified mention source for local subagents ({@link AgentRegistry}) and
  * foreign peer instances/subagents ({@link agentMesh}).
  *
- * 100% synchronous Tier 0. Deduplicates strictly by target URL, leads foreign
- * subagent rows with their own `sub.id` (never truncating clones of a long
- * peer session title), and hides parked/aborted agents in unlocked `@` queries.
- * Unlocked `@` lists peers of this project only; `@p2p:` adds every
- * other project's, tagged with their folder name.
+ * 100% synchronous Tier 0. Every root of a multi-root peer is a row of its own
+ * (`agent://<pid>` for the primary root, `agent://<pid>/<root-id>` otherwise),
+ * so a serve host never collapses into one mention. Deduplicates strictly by
+ * target URL, leads foreign subagent rows with their own `sub.id` (never
+ * truncating clones of a long peer session title), and hides parked/aborted
+ * agents in unlocked `@` queries. Unlocked `@` lists this project's roots
+ * only; `@p2p:` adds every other project's, tagged with their folder name.
  */
 import * as path from "node:path";
 import type { TspTone } from "@linxiraos/pi-wire";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { agentMesh } from "../../../irc/mesh";
-import type { MeshPeer, MeshSubagent } from "../../../irc/mesh-protocol";
+import { type MeshPeer, type MeshSubagent, meshRoots, primaryMeshRoot } from "../../../irc/mesh-protocol";
 import { AgentRegistry, type AgentRef, type AgentStatus, MAIN_AGENT_ID } from "../../../registry/agent-registry";
 import { FuzzyQuery, FuzzyText } from "../../../utils/fuzzy";
 import {
@@ -151,17 +153,19 @@ function buildLocalAgentItem(ref: AgentRef, tier: MatchTier): MentionItem {
 	};
 }
 
-/** `pid <n>`, led by the peer's folder name when `folder` is set (another project). */
-function peerPlace(peer: MeshPeer, folder: string | undefined): string {
-	return folder ? `${folder} · pid ${peer.pid}` : `pid ${peer.pid}`;
+interface ForeignItemOptions {
+	url: string;
+	/** Place fact of the owning root: `pid 200`, or `pid 200/<root-id>` for another root of a multi-root host. */
+	place: string;
+	tier: MatchTier;
 }
 
-function buildForeignMainItem(peer: MeshPeer, folder: string | undefined, tier: MatchTier): MentionItem {
-	const url = `agent://${peer.pid}`;
-	const title = compactTitle(peer.title, `pid ${peer.pid}`);
-	const tone = statusTone(peer.status);
-	const pidFact = peerPlace(peer, folder);
-	const detail = peer.status === "unknown" ? pidFact : `${peer.status} · ${pidFact}`;
+/** Another instance's root: `agent://<pid>` for its primary root, `agent://<pid>/<root-id>` otherwise. */
+function buildForeignRootItem(
+	options: ForeignItemOptions & { title: string; status: AgentStatus | "unknown" },
+): MentionItem {
+	const { url, place, tier, title, status } = options;
+	const tone = statusTone(status);
 	return {
 		category: "agents",
 		tier,
@@ -169,32 +173,26 @@ function buildForeignMainItem(peer: MeshPeer, folder: string | undefined, tier: 
 		insertText: url,
 		appendSpace: true,
 		label: title,
-		description: detail,
-		nativeDetail: peer.status === "unknown" ? "peer session" : peer.status,
-		state: pidFact,
+		description: status === "unknown" ? place : `${status} · ${place}`,
+		nativeDetail: status === "unknown" ? "peer session" : status,
+		state: place,
 		icon: currentTheme().symbols.symbol("mention.peer"),
 		iconName: "users",
 		pickerItem: {
 			id: `agent:${url}`,
 			label: title,
-			detail: peer.status === "unknown" ? "peer session" : peer.status,
+			detail: status === "unknown" ? "peer session" : status,
 			dot: tone,
 			badges: [{ text: "peer", tone: "accent" }],
-			facts: { right: pidFact },
+			facts: { right: place },
 		},
 	};
 }
 
-function buildForeignSubagentItem(
-	peer: MeshPeer,
-	sub: MeshSubagent,
-	folder: string | undefined,
-	tier: MatchTier,
-): MentionItem {
-	const url = `agent://${peer.pid}/${sub.id}`;
-	const peerName = compactTitle(peer.title, `pid ${peer.pid}`);
+/** Another instance's subagent, shown under the root that owns it. */
+function buildForeignSubagentItem(options: ForeignItemOptions & { sub: MeshSubagent; rootName: string }): MentionItem {
+	const { url, place, tier, sub, rootName } = options;
 	const tone = statusTone(sub.status);
-	const pidFact = peerPlace(peer, folder);
 	// Lead with `sub.id` so sibling subagents under one peer never truncate to identical clones.
 	return {
 		category: "agents",
@@ -203,18 +201,18 @@ function buildForeignSubagentItem(
 		insertText: url,
 		appendSpace: true,
 		label: sub.id,
-		description: `${peerName} · ${sub.status}`,
-		nativeDetail: peerName,
-		state: pidFact,
+		description: `${rootName} · ${sub.status}`,
+		nativeDetail: rootName,
+		state: place,
 		icon: currentTheme().symbols.symbol("mention.peer"),
 		iconName: "users",
 		pickerItem: {
 			id: `agent:${url}`,
 			label: sub.id,
-			detail: peerName,
+			detail: rootName,
 			dot: tone,
 			badges: [{ text: "peer", tone: "accent" }],
-			facts: { right: pidFact },
+			facts: { right: place },
 		},
 	};
 }
@@ -236,10 +234,15 @@ export class AgentsMentionSource implements MentionSource {
 			.list()
 			.filter(ref => ref.kind !== "advisor" && ref.id !== MAIN_AGENT_ID && (explicit || isLiveStatus(ref.status)));
 		const mesh = this.#host.mesh ? this.#host.mesh() : agentMesh();
+		const meshProject = mesh?.project;
 		const peers = mesh?.peers({ allProjects: explicit }) ?? [];
 		const livePeers = explicit
 			? peers
-			: peers.filter(peer => isLiveStatus(peer.status) || peer.agents.some(sub => isLiveStatus(sub.status)));
+			: peers.filter(peer =>
+					meshRoots(peer).some(
+						root => isLiveStatus(root.status) || root.agents.some(sub => isLiveStatus(sub.status)),
+					),
+				);
 
 		const hasAny = localRefs.length > 0 || livePeers.length > 0;
 		if (!hasAny) {
@@ -273,43 +276,55 @@ export class AgentsMentionSource implements MentionSource {
 		}
 
 		for (const peer of livePeers) {
-			const peerTitle = compactTitle(peer.title, `pid ${peer.pid}`);
-			const peerProject = "project" in peer ? peer.project : undefined;
-			const folder =
-				peerProject === (mesh as { project?: string } | undefined)?.project
-					? undefined
-					: peerProject
-						? path.basename(peerProject)
-						: undefined;
-			const distance = folder ? 2 : 1;
-			const where = `peer ${peer.pid}${folder ? ` ${folder}` : ""}`;
-			if (explicit || isLiveStatus(peer.status)) {
-				const mainHit = scoreMatch(trimmed, fuzzyQuery, peerTitle, `${where} ${peer.status}`, explicit);
-				if (mainHit) {
+			const roots = meshRoots(peer);
+			const primaryId = primaryMeshRoot(peer).id;
+			for (const root of roots) {
+				const isPrimary = root.id === primaryId;
+				const folder = root.project && root.project !== meshProject ? path.basename(root.project) : undefined;
+				// Plain `@` lists this project's roots; `@p2p:` (explicit) adds the others, folder-tagged.
+				if (folder && !explicit) continue;
+				const distance = folder ? 2 : 1;
+				// The primary root keeps the bare pid; every other root is its own addressable agent.
+				const addressId = isPrimary ? String(peer.pid) : `${peer.pid}/${root.id}`;
+				const place = folder ? `${folder} · pid ${addressId}` : `pid ${addressId}`;
+				const url = `agent://${addressId}`;
+				const rootName = compactTitle(root.title, isPrimary ? `pid ${peer.pid}` : root.id);
+				const where = `peer ${peer.pid}${folder ? ` ${folder}` : ""}${isPrimary ? "" : ` ${root.id}`}`;
+				if (explicit || isLiveStatus(root.status)) {
+					const rootHit = scoreMatch(trimmed, fuzzyQuery, rootName, `${where} ${root.status}`, explicit);
+					if (rootHit) {
+						pushUnique({
+							url,
+							item: buildForeignRootItem({
+								url,
+								place,
+								tier: rootHit.tier,
+								title: rootName,
+								status: root.status,
+							}),
+							distance,
+							statusRank: statusOrder(root.status),
+							recency: root.lastActivityAt ?? 0,
+							score: rootHit.score,
+						});
+					}
+				}
+
+				for (const sub of root.agents) {
+					if (sub.id === MAIN_AGENT_ID) continue;
+					if (!explicit && !isLiveStatus(sub.status)) continue;
+					const subUrl = `agent://${peer.pid}/${sub.id}`;
+					const subHit = scoreMatch(trimmed, fuzzyQuery, sub.id, `${rootName} ${where} ${sub.status}`, explicit);
+					if (!subHit) continue;
 					pushUnique({
-						url: `agent://${peer.pid}`,
-						item: buildForeignMainItem(peer, folder, mainHit.tier),
+						url: subUrl,
+						item: buildForeignSubagentItem({ url: subUrl, place, tier: subHit.tier, sub, rootName }),
 						distance,
-						statusRank: statusOrder(peer.status),
-						recency: 0,
-						score: mainHit.score,
+						statusRank: statusOrder(sub.status),
+						recency: root.lastActivityAt ?? 0,
+						score: subHit.score,
 					});
 				}
-			}
-
-			for (const sub of peer.agents) {
-				if (sub.id === MAIN_AGENT_ID) continue;
-				if (!explicit && !isLiveStatus(sub.status)) continue;
-				const subHit = scoreMatch(trimmed, fuzzyQuery, sub.id, `${peerTitle} ${where} ${sub.status}`, explicit);
-				if (!subHit) continue;
-				pushUnique({
-					url: `agent://${peer.pid}/${sub.id}`,
-					item: buildForeignSubagentItem(peer, sub, folder, subHit.tier),
-					distance,
-					statusRank: statusOrder(sub.status),
-					recency: 0,
-					score: subHit.score,
-				});
 			}
 		}
 

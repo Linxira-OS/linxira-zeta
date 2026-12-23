@@ -23,9 +23,8 @@ import type { AgentMessage, AgentState } from "@linxiraos/pi-agent-core";
 import type { AssistantMessage, InputContent } from "@linxiraos/pi-ai";
 import { dropToolCallReasoningDetail } from "@linxiraos/pi-ai/providers/openai-completions";
 import { dropReasoningDetailsEnvelopes } from "@linxiraos/pi-ai/utils/reasoning-source";
-import { $which, logger } from "@linxiraos/pi-utils";
+import { $which, logger, runHiddenCommand } from "@linxiraos/pi-utils";
 import { DEFAULT_SHARE_URL } from "@linxiraos/pi-wire";
-import { $ } from "bun";
 import { obfuscateToolArguments } from "../secrets/message-transform";
 import type { SecretObfuscator } from "../secrets/obfuscator";
 import { SecretValueSet } from "../secrets/placeholder";
@@ -638,7 +637,7 @@ function capLongStrings(value: unknown, cap: number): void {
 /** Create a secret gist holding base64 of the sealed blob; null when `gh` is unusable. */
 async function tryCreateGist(sealed: Uint8Array): Promise<{ id: string; url: string } | null> {
 	if (!$which("gh")) return null;
-	const auth = await $`gh auth status`.quiet().nothrow();
+	const auth = await runHiddenCommand(["gh", "auth", "status"]);
 	if (auth.exitCode !== 0) {
 		logger.debug("share: gh present but not authenticated; falling back to share server");
 		return null;
@@ -648,14 +647,14 @@ async function tryCreateGist(sealed: Uint8Array): Promise<{ id: string; url: str
 	try {
 		const file = path.join(dir, GIST_FILENAME);
 		await Bun.write(file, Buffer.from(sealed).toString("base64"));
-		const result = await $`gh gist create --public=false ${file}`.quiet().nothrow();
+		const result = await runHiddenCommand(["gh", "gist", "create", "--public=false", file]);
 		if (result.exitCode !== 0) {
 			logger.warn("share: gist creation failed; falling back to share server", {
-				stderr: result.stderr.toString("utf-8").trim().slice(0, 500),
+				stderr: result.stderr.trim().slice(0, 500),
 			});
 			return null;
 		}
-		const url = result.text().trim().split("\n").pop()?.trim() ?? "";
+		const url = result.stdout.trim().split("\n").pop()?.trim() ?? "";
 		const id = url.split("/").pop() ?? "";
 		if (!GIST_ID_RE.test(id)) {
 			logger.warn("share: could not parse gist id from gh output", { url });

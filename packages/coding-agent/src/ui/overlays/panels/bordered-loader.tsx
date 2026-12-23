@@ -36,7 +36,7 @@ export function BorderedLoader(props: BorderedLoaderProps): JSXNode {
 					<text key="message" spans={() => [{ s: "muted", t: message() }]} />
 				</row>
 			</row>
-			<Hints hints={[{ keys: cancelKbd(), label: "cancel" }]} />
+			<Hints hints={[{ keys: cancelKbd(), label: "cancel", act: "cancel" }]} />
 		</card>
 	);
 }

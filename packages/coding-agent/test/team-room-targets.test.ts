@@ -145,6 +145,17 @@ describe("internal Team room targets", () => {
 		expect(result.deliveries.map(item => item.agentId)).toEqual([peerMain]);
 	});
 
+	test("syncMembers preserves a worker's homeSessionId when a later sync omits sessionId", () => {
+		const first = syncMembers(owner, [{ id: workerA, parentId: mainId, sessionId: "worker-session-1" }]);
+		expect(first.team.members.find(member => member.agentId === workerA)?.homeSessionId).toBe("worker-session-1");
+
+		const second = syncMembers(owner, [{ id: workerA, parentId: mainId }]);
+		expect(second.team.members.find(member => member.agentId === workerA)?.homeSessionId).toBe("worker-session-1");
+
+		const updated = syncMembers(owner, [{ id: workerA, parentId: mainId, sessionId: "worker-session-2" }]);
+		expect(updated.team.members.find(member => member.agentId === workerA)?.homeSessionId).toBe("worker-session-2");
+	});
+
 	test("the pages host route resolves the active room and forwards targets", async () => {
 		const active = listTeamSnapshots().find(team => team.ownerScope.ownerId === mainId);
 		if (!active) throw new Error("expected an active Team");

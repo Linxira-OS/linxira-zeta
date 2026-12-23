@@ -5,13 +5,22 @@ package shell
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
+	"golang.org/x/net/websocket"
 
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/i18n"
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/sysmon"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/tsp"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/wavesrv"
 )
@@ -43,18 +52,46 @@ func TestNativeShellRendersWorkspaceAndBlocks(t *testing.T) {
 	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "Work"}})
 	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Main", Active: true}})
 	tt := ui.NewTester(app.View, 1000, 700)
-	for _, want := range []string{"Zeta Terminal", "Main", "Work", "Scratch"} {
+	for _, want := range []string{"Main", "Work", "Scratch"} {
 		if !tt.HasText(want) {
 			t.Errorf("native shell missing %q; texts=%v", want, tt.Texts())
 		}
 	}
-	if tt.HasExactText("notes") || tt.HasExactText("block") {
+	if _, ok := tt.Find("Workspace: Main"); !ok {
+		t.Errorf("workspace menu button missing; texts=%v", tt.Texts())
+	}
+	for _, rail := range []string{"Terminal", "Files", "Web", "System Info", "Resource Manager", "Git", "Settings"} {
+		if _, ok := tt.Find(rail); !ok {
+			t.Errorf("right rail entry %q missing; texts=%v", rail, tt.Texts())
+		}
+	}
+	if tt.HasText("notes") || tt.HasExactText("block") {
 		t.Errorf("generic placeholder leaked internal kind label: %v", tt.Texts())
 	}
 	if !tt.HasText("This view is not available in the native host yet.") {
 		t.Errorf("generic placeholder copy missing: %v", tt.Texts())
 	}
 	app.Close()
+}
+
+func TestDefaultTabNamesReflectFocusedBlock(t *testing.T) {
+	app := NewApp(nil)
+	defer app.Close()
+	app.applyFullConfig(map[string]any{"app:language": "en"}, "1.0.0", "")
+	snap := testSnapshot("sysinfo", nil)
+	if got := app.displayTabName(TabEntry{ID: "tab-1", Name: "T1"}, snap); got != "System Info" {
+		t.Fatalf("active T1 label = %q, want System Info", got)
+	}
+	if got := app.displayTabName(TabEntry{ID: "tab-2", Name: "T2"}, snap); got != "Terminal 2" {
+		t.Fatalf("inactive T2 label = %q, want Terminal 2", got)
+	}
+	if got := app.displayTabName(TabEntry{ID: "tab-1", Name: "Work"}, snap); got != "Work" {
+		t.Fatalf("custom tab name changed to %q", got)
+	}
+	app.applyFullConfig(map[string]any{"app:language": "zh-CN"}, "1.0.0", "")
+	if got := app.displayTabName(TabEntry{ID: "tab-1", Name: "T1"}, snap); got != "系统信息" {
+		t.Fatalf("localized active T1 label = %q, want 系统信息", got)
+	}
 }
 
 func TestNativeShellPreviewBlock(t *testing.T) {
@@ -131,29 +168,6 @@ func TestAutomationCommandValidation(t *testing.T) {
 	_, err := app.handleWSHCommand(ctx, "webtablist", json.RawMessage(`{"blockid":"b1"}`))
 	if err == nil || !strings.Contains(err.Error(), "browser manager is not ready") {
 		t.Errorf("no-window webtablist: err = %v", err)
-	}
-}
-
-func TestBuildSettingsModel(t *testing.T) {
-	var got map[string]string
-	model, kinds := buildSettingsModel(map[string]any{
-		"agent:renderer": "tsp",
-		"flag":           true,
-		"max":            float64(12),
-		"skip":           map[string]any{},
-	}, func(vals map[string]string) { got = vals })
-	if !kinds["flag"] || kinds["agent:renderer"] {
-		t.Fatalf("kinds = %v", kinds)
-	}
-	if vals := model.Values(); vals["agent:renderer"] != "tsp" || vals["flag"] != "true" || vals["max"] != "12" {
-		t.Fatalf("values = %v", vals)
-	}
-	if _, ok := model.Values()["skip"]; ok {
-		t.Fatal("non-scalar setting should be omitted")
-	}
-	model.Save()
-	if got == nil || got["agent:renderer"] != "tsp" || got["flag"] != "true" {
-		t.Fatalf("saved = %v", got)
 	}
 }
 
@@ -361,4 +375,719 @@ func TestNativeShellWideHeaderDoesNotStarveSibling(t *testing.T) {
 		t.Fatalf("right pane starved by wide header: ok=%v right=%+v", ok, right)
 	}
 	app.Close()
+}
+
+type shellRPCCall struct {
+	Command string
+	Data    json.RawMessage
+}
+
+type shellRPCFake struct {
+	mu             sync.Mutex
+	calls          []shellRPCCall
+	handler        func(cmd string, raw json.RawMessage) (any, error)
+	serviceHandler func(service, method string, args []json.RawMessage) (any, error)
+}
+
+func (f *shellRPCFake) callsOf(command string) []shellRPCCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []shellRPCCall
+	for _, call := range f.calls {
+		if call.Command == command {
+			out = append(out, call)
+		}
+	}
+	return out
+}
+
+func newShellRPCFake(t *testing.T, handler func(cmd string, raw json.RawMessage) (any, error)) (*shellRPCFake, *wavesrv.Client, *wavesrv.RPC) {
+	t.Helper()
+	fake := &shellRPCFake{handler: handler}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/wave/service" {
+			var req struct {
+				Service string            `json:"service"`
+				Method  string            `json:"method"`
+				Args    []json.RawMessage `json:"args"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			fake.mu.Lock()
+			h := fake.serviceHandler
+			fake.mu.Unlock()
+			reply := map[string]any{}
+			if h == nil {
+				reply["error"] = "unexpected service call"
+			} else if data, err := h(req.Service, req.Method, req.Args); err != nil {
+				reply["error"] = err.Error()
+			} else {
+				reply["success"] = true
+				if data != nil {
+					raw, err := json.Marshal(data)
+					if err != nil {
+						http.Error(w, err.Error(), http.StatusInternalServerError)
+						return
+					}
+					reply["data"] = json.RawMessage(raw)
+				}
+			}
+			_ = json.NewEncoder(w).Encode(reply)
+			return
+		}
+		if r.URL.Path != "/ws" {
+			http.NotFound(w, r)
+			return
+		}
+		websocket.Handler(func(ws *websocket.Conn) {
+			defer ws.Close()
+			for {
+				var env struct {
+					WSCommand string          `json:"wscommand"`
+					Message   json.RawMessage `json:"message"`
+				}
+				if err := websocket.JSON.Receive(ws, &env); err != nil {
+					return
+				}
+				var msg struct {
+					Command string          `json:"command"`
+					ReqID   string          `json:"reqid"`
+					Data    json.RawMessage `json:"data"`
+				}
+				if err := json.Unmarshal(env.Message, &msg); err != nil {
+					return
+				}
+				if msg.Command == "routeannounce" || msg.ReqID == "" {
+					continue
+				}
+				fake.mu.Lock()
+				fake.calls = append(fake.calls, shellRPCCall{Command: msg.Command, Data: append(json.RawMessage(nil), msg.Data...)})
+				h := fake.handler
+				fake.mu.Unlock()
+				reply := map[string]any{
+					"command": msg.Command, "resid": msg.ReqID, "source": "wavesrv",
+				}
+				var result any
+				var err error
+				if h != nil {
+					result, err = h(msg.Command, msg.Data)
+				}
+				if err != nil {
+					reply["error"] = err.Error()
+				} else if result != nil {
+					raw, err := json.Marshal(result)
+					if err != nil {
+						return
+					}
+					reply["data"] = json.RawMessage(raw)
+				}
+				rawReply, err := json.Marshal(reply)
+				if err != nil {
+					return
+				}
+				if err := websocket.JSON.Send(ws, map[string]any{
+					"eventtype": "rpc", "data": json.RawMessage(rawReply),
+				}); err != nil {
+					return
+				}
+			}
+		}).ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := wavesrv.NewClient(u, u, "key")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	rpc, err := client.Dial(ctx, "tab:tab-1")
+	if err != nil {
+		t.Fatalf("dial fake rpc: %v", err)
+	}
+	t.Cleanup(func() { _ = rpc.Close() })
+	return fake, client, rpc
+}
+
+func attachShellRPC(app *App, client *wavesrv.Client, rpc *wavesrv.RPC) {
+	app.Client = client
+	app.mu.Lock()
+	app.rpc = rpc
+	app.mu.Unlock()
+}
+
+func waitForShellTest(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func waitForShellTestUI(t *testing.T, tt *ui.Tester, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if cond() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func TestSettingsDialogShowsHumanLabelsAndSaves(t *testing.T) {
+	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
+		switch cmd {
+		case "getfullconfig":
+			return map[string]any{
+				"settings": map[string]any{
+					"app:language":             "en",
+					"agent:renderer":           "tui",
+					"app:defaultnewblock":      "term",
+					"term:scrollback":          float64(3000),
+					"term:disableinlineimages": true,
+					"unknown:raw_key":          "hidden",
+				},
+				"version":   "1.2.3",
+				"buildtime": "2026-12-01",
+			}, nil
+		case "setconfig":
+			return nil, nil
+		}
+		return nil, nil
+	})
+	app := NewApp(client)
+	defer app.Close()
+	attachShellRPC(app, client, rpc)
+	app.Snapshot.Set(testSnapshot("notes", nil))
+	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "Work"}})
+	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Main", Active: true}})
+	tt := ui.NewTester(app.View, 1200, 900)
+	defer tt.Close()
+	tt.Key(ui.Cmd, ui.KeyComma)
+	tt.Frame()
+
+	var st *settingsState
+	waitForShellTestUI(t, tt, "settings load", func() bool {
+		st = app.settingsStates[settingsDialogStateKey]
+		return st != nil && !st.loading && len(st.initial) > 0
+	})
+	tt.Frame()
+	for _, want := range []string{
+		"Settings", "Terminal and Zeta Code preferences", "TERMINAL", "ZETA CODE",
+		"General", "Language", "Start at login", "Close window to tray",
+	} {
+		if !tt.HasText(want) {
+			t.Errorf("settings dialog missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+	for _, forbidden := range []string{"app:language", "term:scrollback", "term:disableinlineimages", "unknown:raw_key"} {
+		if tt.HasText(forbidden) {
+			t.Errorf("settings dialog leaked raw key %q; texts=%v", forbidden, tt.Texts())
+		}
+	}
+	if err := tt.Click("Terminal"); err != nil {
+		t.Fatalf("open terminal section: %v", err)
+	}
+	tt.Frame()
+	for _, want := range []string{"Default shell", "Scrollback lines", "Inline images", "Durable terminal sessions"} {
+		if !tt.HasText(want) {
+			t.Errorf("terminal section missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("Agent"); err != nil {
+		t.Fatalf("open Zeta agent section: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("Agent rendering") {
+		t.Fatalf("Zeta agent section missing Agent rendering: %v", tt.Texts())
+	}
+	st.values["app:language"].Set(i18n.LocaleChinese)
+	st.values["term:scrollback"].Set("4096")
+	st.values["agent:renderer"].Set("tsp")
+	st.bools["term:disableinlineimages"].Set(true)
+	tt.Frame()
+	if err := tt.Click("Save settings"); err != nil {
+		t.Fatalf("save settings: %v", err)
+	}
+	waitForShellTestUI(t, tt, "setconfig", func() bool {
+		return len(fake.callsOf("setconfig")) > 0
+	})
+	calls := fake.callsOf("setconfig")
+	var updates map[string]any
+	if err := json.Unmarshal(calls[0].Data, &updates); err != nil {
+		t.Fatalf("decode setconfig: %v (%s)", err, calls[0].Data)
+	}
+	if updates["app:language"] != "zh-CN" || updates["agent:renderer"] != "tsp" || updates["term:scrollback"] != float64(4096) {
+		t.Fatalf("updates = %v", updates)
+	}
+	if updates["term:disableinlineimages"] != false {
+		t.Fatalf("inverted inline images update = %v, want false", updates["term:disableinlineimages"])
+	}
+	if _, ok := updates["unknown:raw_key"]; ok {
+		t.Fatalf("unknown raw key was overwritten: %v", updates)
+	}
+	if app.currentLocale() != i18n.LocaleChinese {
+		t.Fatalf("locale after save = %q, want zh-CN", app.currentLocale())
+	}
+	tt.Frame()
+	if !tt.HasText("设置") || !tt.HasText("终端与 Zeta Code 偏好设置") {
+		t.Fatalf("settings UI did not switch to Chinese: %v", tt.Texts())
+	}
+	version, buildTime := app.versionInfo()
+	if version != "1.2.3" || buildTime != "2026-12-01" {
+		t.Fatalf("version info = %q %q", version, buildTime)
+	}
+}
+
+func TestSettingsNativeTogglesUseHostHooks(t *testing.T) {
+	app := NewApp(nil)
+	defer app.Close()
+	autostart := false
+	closeTray := true
+	app.Hooks.Autostart = func() bool { return autostart }
+	app.Hooks.SetAutostart = func(v bool) error { autostart = v; return nil }
+	app.Hooks.CloseToTray = func() bool { return closeTray }
+	app.Hooks.SetCloseToTray = func(v bool) error { closeTray = v; return nil }
+	st := newSettingsState()
+	st.loading = false
+	st.settings = map[string]any{}
+	st.initSignals()
+	app.syncNativeSettingsSignals(st)
+	if st.autostart.Peek() || !st.closeToTray.Peek() {
+		t.Fatalf("default native toggles = autostart:%v closeToTray:%v", st.autostart.Peek(), st.closeToTray.Peek())
+	}
+	app.setStartAtLogin(st, true)
+	app.setCloseToTray(st, false)
+	if !autostart || closeTray {
+		t.Fatalf("hook values = autostart:%v closeToTray:%v", autostart, closeTray)
+	}
+}
+
+func TestSettingsZetaModelsSectionLoadsCatalog(t *testing.T) {
+	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
+		switch cmd {
+		case "getfullconfig", "getglobalconfig":
+			return map[string]any{"settings": map[string]any{}}, nil
+		}
+		return nil, nil
+	})
+	fake.serviceHandler = func(service, method string, args []json.RawMessage) (any, error) {
+		if service == "agent" && method == "ListModels" {
+			return `{"models":[{"provider":"anthropic","id":"claude-sonnet","name":"Claude Sonnet","contextWindow":200000,"maxTokens":8192,"reasoning":true,"cost":{"input":3,"output":15}}]}`, nil
+		}
+		return nil, errors.New("unexpected service call " + service + "." + method)
+	}
+	app := NewApp(client)
+	defer app.Close()
+	attachShellRPC(app, client, rpc)
+	app.Snapshot.Set(testSnapshot("notes", nil))
+	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "Work"}})
+	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Main", Active: true}})
+	tt := ui.NewTester(app.View, 1200, 900)
+	defer tt.Close()
+	tt.Key(ui.Cmd, ui.KeyComma)
+	tt.Frame()
+	var st *settingsState
+	waitForShellTestUI(t, tt, "models loaded", func() bool {
+		st = app.settingsStates[settingsDialogStateKey]
+		return st != nil && !st.loading && st.modelsLoaded
+	})
+	tt.Frame()
+	if err := tt.Click("Models"); err != nil {
+		t.Fatalf("open models section: %v", err)
+	}
+	tt.Frame()
+	for _, want := range []string{"Claude Sonnet", "anthropic", "Context 200K", "Reasoning", "Copy selector", "anthropic/claude-sonnet"} {
+		if !tt.HasText(want) {
+			t.Errorf("models section missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+}
+
+func TestSettingsZetaModelsErrorStateOffersRetry(t *testing.T) {
+	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
+		switch cmd {
+		case "getfullconfig", "getglobalconfig":
+			return map[string]any{"settings": map[string]any{}}, nil
+		}
+		return nil, nil
+	})
+	fake.serviceHandler = func(service, method string, args []json.RawMessage) (any, error) {
+		if service == "agent" && method == "ListModels" {
+			return nil, errors.New("zetacode models timed out after 25s")
+		}
+		return nil, errors.New("unexpected service call " + service + "." + method)
+	}
+	app := NewApp(client)
+	defer app.Close()
+	attachShellRPC(app, client, rpc)
+	app.Snapshot.Set(testSnapshot("notes", nil))
+	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "Work"}})
+	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Main", Active: true}})
+	tt := ui.NewTester(app.View, 1200, 900)
+	defer tt.Close()
+	tt.Key(ui.Cmd, ui.KeyComma)
+	tt.Frame()
+	var st *settingsState
+	waitForShellTestUI(t, tt, "models error", func() bool {
+		st = app.settingsStates[settingsDialogStateKey]
+		return st != nil && !st.modelsLoading && st.modelsErr != ""
+	})
+	tt.Frame()
+	if err := tt.Click("Models"); err != nil {
+		t.Fatalf("open models section: %v", err)
+	}
+	tt.Frame()
+	for _, want := range []string{"Could not load Zeta Code models: zetacode models timed out after 25s", "Retry"} {
+		if !tt.HasText(want) {
+			t.Errorf("models error state missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+}
+
+func TestParseZetaModelsCatalog(t *testing.T) {
+	models, err := parseZetaModels(`{"models":[{"provider":"anthropic","id":"claude","name":"Claude","selector":"anthropic/claude","contextWindow":200000,"maxTokens":8192,"reasoning":true,"cost":{"input":3,"output":15}}]}`)
+	if err != nil || len(models) != 1 {
+		t.Fatalf("parseZetaModels = %+v, %v", models, err)
+	}
+	if models[0].Name != "Claude" || models[0].ContextWindow != 200000 || models[0].Cost == nil || *models[0].Cost.Input != 3 {
+		t.Fatalf("model = %+v", models[0])
+	}
+	if list, err := parseZetaModels(`[{"provider":"p","id":"m"}]`); err != nil || len(list) != 1 || list[0].Selector != "p/m" {
+		t.Fatalf("list parse = %+v, %v", list, err)
+	}
+	if empty, err := parseZetaModels(`{"models":[]}`); err != nil || len(empty) != 0 {
+		t.Fatalf("empty object parse = %+v, %v", empty, err)
+	}
+	if formatTokenCount(200000) != "200K" || formatTokenCount(1500000) != "1.5M" || formatModelCost(3) != "$3" || formatModelCost(1.25) != "$1.25" {
+		t.Fatal("format helpers produced unexpected values")
+	}
+}
+
+func TestSettingsDialogFallbackFromShortcut(t *testing.T) {
+	app := NewApp(nil)
+	defer app.Close()
+	tt := ui.NewTester(app.View, 1000, 700)
+	defer tt.Close()
+	tt.Key(ui.Cmd, ui.KeyComma)
+	tt.Frame()
+	if !app.settingsDialogOpen.Peek() {
+		t.Fatal("Cmd+, did not open the settings dialog")
+	}
+	waitForShellTestUI(t, tt, "settings dialog error", func() bool {
+		st := app.settingsStates[settingsDialogStateKey]
+		return st != nil && st.err != ""
+	})
+	tt.Frame()
+	if !tt.HasText("Settings unavailable") || !tt.HasText("The Terminal service is not ready") {
+		t.Fatalf("settings dialog error not shown: %v", tt.Texts())
+	}
+	if err := tt.Click("Close"); err != nil {
+		t.Fatalf("close settings dialog: %v", err)
+	}
+	tt.Frame()
+	if app.settingsDialogOpen.Peek() {
+		t.Fatal("settings dialog did not close")
+	}
+}
+
+func TestAppLanguageFromFullConfigAndConfigEvent(t *testing.T) {
+	_, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
+		if cmd == "getfullconfig" {
+			return map[string]any{
+				"settings":  map[string]any{"app:language": "zh-CN", "agent:renderer": "tsp"},
+				"version":   "9.9.9",
+				"buildtime": "2026-12-21",
+			}, nil
+		}
+		return nil, nil
+	})
+	app := NewApp(client)
+	defer app.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	reply, err := app.loadFullConfig(ctx, rpc)
+	if err != nil {
+		t.Fatalf("loadFullConfig: %v", err)
+	}
+	app.applyFullConfig(reply.Settings, reply.Version, reply.BuildTime)
+	if got := app.currentLocale(); got != i18n.LocaleChinese {
+		t.Fatalf("locale = %q, want zh-CN", got)
+	}
+	if version, buildTime := app.versionInfo(); version != "9.9.9" || buildTime != "2026-12-21" {
+		t.Fatalf("version info = %q %q", version, buildTime)
+	}
+	app.applyFullConfig(map[string]any{"app:language": "fr"}, "", "")
+	if got := app.currentLocale(); got != i18n.LocaleEnglish {
+		t.Fatalf("unknown app:language fallback = %q, want en", got)
+	}
+	app.applyConfigEvent(wavesrv.WaveEvent{
+		Event: "config",
+		Data: map[string]any{"fullconfig": map[string]any{
+			"settings": map[string]any{"app:language": "zh-CN"},
+		}},
+	})
+	if got := app.currentLocale(); got != i18n.LocaleChinese {
+		t.Fatalf("config event locale = %q, want zh-CN", got)
+	}
+
+	app.Snapshot.Set(testSnapshot("notes", map[string]any{"title": "Scratch"}))
+	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "Work"}})
+	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Main", Active: true}})
+	tt := ui.NewTester(app.View, 1000, 700)
+	defer tt.Close()
+	for _, want := range []string{"终端", "文件", "网页", "系统信息", "资源管理器", "设置", "原生宿主尚不支持此视图。"} {
+		if !tt.HasText(want) {
+			t.Errorf("Chinese chrome missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+	app.applyFullConfig(map[string]any{"app:language": "en"}, "", "")
+	tt.Frame()
+	for _, want := range []string{"Terminal", "Files", "Web", "System Info", "Resource Manager", "Settings", "This view is not available in the native host yet."} {
+		if !tt.HasText(want) {
+			t.Errorf("English chrome missing after reload %q; texts=%v", want, tt.Texts())
+		}
+	}
+}
+
+func TestOpenSettingsAlwaysOpensDialog(t *testing.T) {
+	app := NewApp(nil)
+	defer app.Close()
+	snap := testSnapshot("notes", map[string]any{"title": "Scratch"})
+	snap.Layout = &wavesrv.LayoutState{RootNode: &wavesrv.LayoutNode{
+		ID: "root", FlexDirection: "row", Size: 10,
+		Children: []*wavesrv.LayoutNode{
+			{ID: "left", FlexDirection: "column", Size: 10, Data: &wavesrv.LayoutData{BlockID: "block-1"}},
+			{ID: "right", FlexDirection: "column", Size: 10, Data: &wavesrv.LayoutData{BlockID: "settings-1"}},
+		},
+	}}
+	snap.Blocks["settings-1"] = &wavesrv.Block{OID: "settings-1", Meta: map[string]any{"view": "waveconfig"}}
+	app.Snapshot.Set(snap)
+	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "Work"}})
+	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Main", Active: true}})
+	tt := ui.NewTester(app.View, 1000, 700)
+	defer tt.Close()
+	tt.Frame()
+	if err := tt.Click("Settings"); err != nil {
+		t.Fatalf("click settings gear: %v", err)
+	}
+	tt.Frame()
+	if !app.settingsDialogOpen.Peek() {
+		t.Fatal("openSettings did not open the unified settings dialog")
+	}
+}
+
+func TestPerformanceBlockRendersRealSnapshot(t *testing.T) {
+	app := NewApp(nil)
+	defer app.Close()
+	app.applyFullConfig(map[string]any{"app:language": "en"}, "", "")
+	app.perfMu.Lock()
+	app.perfStarted = true
+	app.perfReady = true
+	app.perfSnapshot = sysmon.Snapshot{
+		TS: 1700000000000,
+		CPU: sysmon.CPUMetrics{
+			Usage: 25, HasUsage: true, Cores: []float64{10, 40},
+			Load1: 0.5, Load5: 0.4, Load15: 0.3, HasLoad: true,
+		},
+		Memory: sysmon.MemoryMetrics{TotalGB: 16, UsedGB: 4, AvailableGB: 12, Has: true},
+		GPUs: []sysmon.GPU{{
+			Name: "Test GPU", Usage: 42, HasUsage: true,
+			VRAMUsed: 2.5, VRAMTotal: 8, HasVRAM: true,
+			TempC: 55, HasTemp: true, FanRPM: 1200, HasFan: true,
+		}},
+		Fans: []sysmon.FanMetric{{Name: "cpu_fan", RPM: 900}},
+		Processes: []sysmon.ProcessInfo{{
+			PID: os.Getpid(), Name: "zeta-test", Threads: 7, CPU: 1.5, HasCPU: true, RSSMB: 42.5, HasRSS: true,
+		}},
+	}
+	app.perfMu.Unlock()
+	app.Snapshot.Set(testSnapshot("sysinfo", nil))
+	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "Work"}})
+	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Main", Active: true}})
+	tt := ui.NewTester(app.View, 1200, 900)
+	defer tt.Close()
+	tt.Frame()
+	for _, want := range []string{
+		"System Info", "Live host, CPU, memory, GPU and clock metrics", "25%",
+		"4.0 / 16.0 GB", "Test GPU", "42%", "2.5 / 8.0 GB",
+		"1200 RPM", "55°C", "Core 0", "10%",
+	} {
+		if !tt.HasText(want) {
+			t.Errorf("system info view missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+	if tt.HasText("zeta-test") {
+		t.Errorf("system info view merged the process table: %v", tt.Texts())
+	}
+	app.applyFullConfig(map[string]any{"app:language": "zh-CN"}, "", "")
+	tt.Frame()
+	for _, want := range []string{"系统信息", "实时主机、CPU、内存、GPU 与时钟指标", "内存", "风扇", "温度"} {
+		if !tt.HasText(want) {
+			t.Errorf("localized system info view missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+}
+
+func TestPreviewFallbackLocalized(t *testing.T) {
+	app := NewApp(nil)
+	defer app.Close()
+	app.HomeDir = t.TempDir()
+	app.applyFullConfig(map[string]any{"app:language": "zh-CN"}, "", "")
+	snap := testSnapshot("preview", map[string]any{
+		"file": "/remote/project/file.txt", "connection": "ssh:box",
+	})
+	app.Snapshot.Set(snap)
+	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "Work"}})
+	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Main", Active: true}})
+	tt := ui.NewTester(app.View, 1000, 700)
+	defer tt.Close()
+	for _, want := range []string{"远程预览", "请在已连接的终端或 IDE 中打开远程文件。"} {
+		if !tt.HasText(want) {
+			t.Errorf("localized remote preview missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+	app.Snapshot.Set(testSnapshot("preview", map[string]any{"file": filepath.Join(t.TempDir(), "missing.txt")}))
+	tt.Frame()
+	if !tt.HasText("无法预览文件") {
+		t.Fatalf("localized preview failure missing: %v", tt.Texts())
+	}
+}
+
+func TestNewBlockActionsRespectDefaultNewBlock(t *testing.T) {
+	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
+		if cmd == "createblock" {
+			return "block:new-1", nil
+		}
+		return nil, nil
+	})
+	app := NewApp(client)
+	defer app.Close()
+	attachShellRPC(app, client, rpc)
+	app.HomeDir = t.TempDir()
+	app.applyFullConfig(map[string]any{"app:defaultnewblock": "web"}, "", "")
+	dir := t.TempDir()
+	app.Snapshot.Set(testSnapshot("notes", map[string]any{"title": "Scratch", "cmd:cwd": dir}))
+	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "Work"}})
+	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Main", Active: true}})
+	tt := ui.NewTester(app.View, 1100, 800)
+	defer tt.Close()
+	tt.Frame()
+
+	decodeCreate := func(index int) map[string]any {
+		calls := fake.callsOf("createblock")
+		if len(calls) <= index {
+			t.Fatalf("createblock call %d missing (have %d)", index, len(calls))
+		}
+		var payload struct {
+			BlockDef struct {
+				Meta map[string]any `json:"meta"`
+			} `json:"blockdef"`
+		}
+		if err := json.Unmarshal(calls[index].Data, &payload); err != nil {
+			t.Fatalf("decode createblock: %v", err)
+		}
+		return payload.BlockDef.Meta
+	}
+
+	// The right-rail Web entry opens the native browser block.
+	if err := tt.Click("Web"); err != nil {
+		t.Fatalf("click web rail: %v", err)
+	}
+	waitForShellTestUI(t, tt, "browser createblock", func() bool { return len(fake.callsOf("createblock")) >= 1 })
+	if meta := decodeCreate(0); meta["view"] != "web" {
+		t.Fatalf("browser block meta = %v", meta)
+	}
+
+	// The right-rail Files entry opens a follow-cwd directory preview
+	// rooted at workspaceDir().
+	if err := tt.Click("Files"); err != nil {
+		t.Fatalf("click files rail: %v", err)
+	}
+	waitForShellTestUI(t, tt, "preview createblock", func() bool { return len(fake.callsOf("createblock")) >= 2 })
+	if meta := decodeCreate(1); meta["view"] != "preview" || meta["file"] != dir || meta["files:followcwd"] != true {
+		t.Fatalf("preview block meta = %v, want file %q with files:followcwd", meta, dir)
+	}
+
+	// The default New Block action (Cmd+N) must honor app:defaultnewblock=web.
+	tt.Key(ui.Cmd, ui.KeyN)
+	waitForShellTestUI(t, tt, "default createblock", func() bool { return len(fake.callsOf("createblock")) >= 3 })
+	if meta := decodeCreate(2); meta["view"] != "web" {
+		t.Fatalf("default block meta = %v, want web", meta)
+	}
+
+	// The bottom Settings rail entry opens the unified settings dialog and
+	// must not create a block.
+	if err := tt.Click("Settings"); err != nil {
+		t.Fatalf("click settings rail: %v", err)
+	}
+	tt.Frame()
+	if !app.settingsDialogOpen.Peek() {
+		t.Fatal("settings rail did not open the settings dialog")
+	}
+	if len(fake.callsOf("createblock")) != 3 {
+		t.Fatalf("settings rail unexpectedly created a block: %d calls", len(fake.callsOf("createblock")))
+	}
+	app.closeSettingsDialog()
+	tt.Frame()
+
+	// New-block actions live in the add panel after the tabs; Help still
+	// creates the native help block.
+	if err := tt.Click("Add a tab or pane"); err != nil {
+		t.Fatalf("open add panel: %v", err)
+	}
+	tt.Frame()
+	tt.Hover("New block")
+	tt.Frame()
+	if err := tt.Click("Help"); err != nil {
+		t.Fatalf("click new help block from menu: %v", err)
+	}
+	waitForShellTestUI(t, tt, "help createblock", func() bool { return len(fake.callsOf("createblock")) >= 4 })
+	if meta := decodeCreate(3); meta["view"] != "help" {
+		t.Fatalf("help block meta = %v, want help", meta)
+	}
+}
+
+func TestSettingsSaveValidationAndError(t *testing.T) {
+	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
+		switch cmd {
+		case "getfullconfig":
+			return map[string]any{
+				"settings": map[string]any{"app:language": "en", "term:scrollback": float64(3000)},
+			}, nil
+		case "setconfig":
+			return nil, errors.New("disk full")
+		}
+		return nil, nil
+	})
+	app := NewApp(client)
+	defer app.Close()
+	attachShellRPC(app, client, rpc)
+	st := newSettingsState()
+	st.loading = false
+	st.settings = map[string]any{"app:language": "en", "term:scrollback": float64(3000)}
+	st.initSignals()
+	st.values["term:scrollback"].Set("not-a-number")
+	app.saveSettings(st)
+	if st.saveErr != "Invalid number for Scrollback lines" {
+		t.Fatalf("invalid number error = %q", st.saveErr)
+	}
+	if len(fake.callsOf("setconfig")) != 0 {
+		t.Fatal("invalid number should not call setconfig")
+	}
+	st.values["term:scrollback"].Set("4096")
+	app.saveSettings(st)
+	waitForShellTest(t, "save error", func() bool { return st.saveErr != "" })
+	if !strings.Contains(st.saveErr, "Could not save settings") || !strings.Contains(st.saveErr, "disk full") {
+		t.Fatalf("save error = %q", st.saveErr)
+	}
 }

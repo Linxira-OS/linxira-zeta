@@ -127,6 +127,8 @@ export interface ZetaPluginInfo {
 	sourceKind: ZetaPluginSourceKind;
 	scope: "user" | "project";
 	enabled: boolean;
+	/** Set when an enabled project-scoped install overrides this user-scoped copy. */
+	shadowedBy?: "project";
 	toolItems: string[];
 	commandItems: string[];
 	hookItems: string[];

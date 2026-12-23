@@ -1,5 +1,6 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
+// Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 
 import { boundNumber } from "@/util/util";
 import { t } from "../../i18n";

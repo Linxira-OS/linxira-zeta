@@ -2,9 +2,12 @@ name: Terminal release
 
 # Zeta Terminal is an independent product line on its own
 # `zeta-terminal-vX.Y.Z` tag. Since ADR-0124 the release ships the MyGo host
-# (system WebView2 / WebKitGTK) instead of Electron: a Go binary plus the
-# frontend, wavesrv and the matching zetacode CLI. Windows gets zip + NSIS,
-# Linux zip + tar.zst; nothing attaches to the Zetacode `v*` release.
+# (system WebView2 / WebKitGTK) instead of Electron. ADR-0186 makes the default
+# Windows/Linux package a full family bundle (host + matching zetacode CLI +
+# zetaide, target-platform dist/bin only): Windows gets zip + NSIS and Linux
+# gets zip + tar.zst; Linux also produces `-pure` Terminal-only zip + tar.zst
+# for Arch/system-package consumers. Nothing attaches to the Zetacode `v*`
+# release, and publication remains behind the owner/tag gates (ADR-0161/0163).
 on:
    push:
       tags: ["zeta-terminal-v*"]
@@ -138,27 +141,39 @@ jobs:
               version="${tag#zeta-terminal-v}"
               suffix=""
               cli="packages/coding-agent/dist/zeta-cli-linux-x64"
+              ide="termide/npm/ide-linux-x64/bin/termide-linux-x64"
               if [ "${{ matrix.platform }}" = "win-x64" ]; then
                  suffix=".exe"
                  cli="packages/coding-agent/dist/zeta-cli-win32-x64.exe"
+                 ide="termide/npm/ide-windows-x64/bin/termide.exe"
               fi
-              args=(--platform "${{ matrix.platform }}" --version "$version"
+              common=(--platform "${{ matrix.platform }}" --version "$version"
                 --host "terminal/make/zeta-terminal${suffix}" --dist terminal/dist
-                --cli "$cli" --builtin-plugins packages/coding-agent/dist/builtin-plugins
+                --builtin-plugins packages/coding-agent/dist/builtin-plugins
                 --out terminal/make)
+              full_args=("${common[@]}" --variant full --cli "$cli" --ide "$ide")
               if [ "${{ matrix.platform }}" = "win-x64" ]; then
                  # Chocolatey installs NSIS outside the step PATH; point the packager at it directly.
-                 args+=(--makensis "/c/Program Files (x86)/NSIS/makensis.exe")
+                 full_args+=(--makensis "/c/Program Files (x86)/NSIS/makensis.exe")
               fi
-              bun scripts/package-terminal-mygo.ts "${args[@]}"
+              bun scripts/package-terminal-mygo.ts "${full_args[@]}"
+              if [ "${{ matrix.platform }}" != "win-x64" ]; then
+                 # Linux also produces the Terminal-only pure archive for Arch/system packages.
+                 pure_args=("${common[@]}" --variant pure)
+                 bun scripts/package-terminal-mygo.ts "${pure_args[@]}"
+              fi
          - name: Upload Terminal package
            uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
            with:
               name: terminal-${{ matrix.platform }}
+              # Full archives keep linxira-zeta-terminal-<platform>-<version>;
+              # Linux pure archives add the `-pure` suffix.
               path: |
                  terminal/make/linxira-zeta-terminal-*.zip
                  terminal/make/linxira-zeta-terminal-*.tar.zst
                  terminal/make/linxira-zeta-terminal-*.exe
+                 terminal/make/linxira-zeta-terminal-*-pure.zip
+                 terminal/make/linxira-zeta-terminal-*-pure.tar.zst
               if-no-files-found: error
 
    create_release:
@@ -183,16 +198,22 @@ jobs:
               set -euo pipefail
               version="${{ inputs.tag || github.ref_name }}"
               version="${version#zeta-terminal-v}"
-              linux_count=$(ls terminal/make/linxira-zeta-terminal-linux-x64-*.zip 2>/dev/null | wc -l)
-              win_count=$(ls terminal/make/linxira-zeta-terminal-win-x64-*.zip 2>/dev/null | wc -l)
-              win_installer_count=$(ls terminal/make/linxira-zeta-terminal-win-x64-*.exe 2>/dev/null | wc -l)
-              tar_count=$(ls terminal/make/linxira-zeta-terminal-linux-x64-*.tar.zst 2>/dev/null | wc -l)
-              if [ "$linux_count" -lt 1 ] || [ "$tar_count" -lt 1 ] || [ "$win_count" -lt 1 ] || [ "$win_installer_count" -lt 1 ]; then
-                 echo "::error::Expected Linux zip/tar.zst and Windows zip/installer for ${version} (linux=${linux_count} tar=${tar_count} win=${win_count} win-installer=${win_installer_count})"
-                 exit 1
-              fi
+              expected=(
+                "linxira-zeta-terminal-linux-x64-${version}.zip"
+                "linxira-zeta-terminal-linux-x64-${version}.tar.zst"
+                "linxira-zeta-terminal-linux-x64-${version}-pure.zip"
+                "linxira-zeta-terminal-linux-x64-${version}-pure.tar.zst"
+                "linxira-zeta-terminal-win-x64-${version}.zip"
+                "linxira-zeta-terminal-win-x64-${version}.exe"
+              )
+              for name in "${expected[@]}"; do
+                 if [ ! -s "terminal/make/${name}" ]; then
+                    echo "::error::Missing Terminal artifact terminal/make/${name}"
+                    exit 1
+                 fi
+              done
               for asset in terminal/make/linxira-zeta-terminal-*.zip terminal/make/linxira-zeta-terminal-*.tar.zst terminal/make/linxira-zeta-terminal-*.exe; do
-                 if ! echo "$asset" | grep -q -- "-${version}\.\(zip\|tar\.zst\|exe\)$"; then
+                 if ! echo "$asset" | grep -Eq -- "-${version}(-pure)?\.(zip|tar\.zst|exe)$"; then
                     echo "::error::Terminal asset $asset does not carry the tag version ${version}"
                     exit 1
                  fi
@@ -237,5 +258,5 @@ jobs:
       # linxira-zeta meta update and the signed [linxira-zeta] repository.
       needs: [create_release]
       if: ${{ needs.create_release.result == 'success' }}
-      uses: Linxira-OS/packages/.github/workflows/notify-sync.yml@main
+      uses: Linxira/packages/.github/workflows/notify-sync.yml@main
       secrets: inherit

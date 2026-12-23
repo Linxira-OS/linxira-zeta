@@ -16,6 +16,7 @@ import {
 	workerHostEntry,
 } from "@linxiraos/pi-utils";
 import { stripGitRepoLocationEnv } from "@linxiraos/pi-utils/env";
+import { Process, ProcessStatus } from "@linxiraos/pi-natives";
 
 import type { Subprocess } from "bun";
 
@@ -387,11 +388,7 @@ export function createWorkerSubprocess<Outbound>(options: {
 		// Recycle the (possibly still-alive) worker; mark the exit intentional so
 		// the SIGKILL's onExit does not surface a duplicate error.
 		intentionalExit.value = true;
-		try {
-			proc.kill("SIGKILL");
-		} catch {
-			// Already gone.
-		}
+		void terminateSubprocessTree(proc);
 	});
 	// Don't keep the parent event loop alive on an idle worker; the dispose
 	// path calls `terminate()` explicitly. Bun's test runner starves IPC for
@@ -523,6 +520,36 @@ async function drainStderrCapture(capture: StderrCapture, exitLabel: string, tai
 }
 
 /**
+ * Hard-terminate a worker subprocess and its descendants. Children launched by
+ * model code (Puppeteer/Playwright Chromium from an eval cell) inherit the
+ * worker's process tree, often in their own detached process groups; a
+ * leader-only SIGKILL leaves them orphaned. The native terminate walks
+ * descendants and (when the worker leads its own group) signals the group,
+ * then falls back to Bun's own kill for fake/untracked children.
+ */
+async function terminateSubprocessTree(proc: Subprocess): Promise<void> {
+	const pid = (proc as unknown as { pid?: number }).pid;
+	if (typeof pid === "number" && pid > 1) {
+		const ref = Process.fromPid(pid);
+		// Only take the native path for a process we can prove is our child; a
+		// stale/foreign pid (or a test's synthetic pid) falls back to Bun's kill.
+		if (ref && ref.status() === ProcessStatus.Running && ref.ppid === process.pid) {
+			try {
+				const group = ref.groupId() === ref.pid;
+				await ref.terminate({ group, gracefulMs: -1, timeoutMs: 1_000 });
+			} catch {
+				// Already gone or inaccessible; the direct kill below still runs.
+			}
+		}
+	}
+	try {
+		proc.kill("SIGKILL");
+	} catch {
+		// Already gone.
+	}
+}
+
+/**
  * Wrap a {@link SpawnedSubprocess} as a {@link WorkerHandle}. The `send`
  * strategy is injected so each client keeps its exact IPC-send behaviour (e.g.
  * `safeSend` vs an inline guarded `proc.send`). `terminate()` SIGKILLs: the
@@ -548,11 +575,7 @@ export function createWorkerHandle<Inbound, Outbound>(
 		},
 		async terminate() {
 			intentionalExit.value = true;
-			try {
-				proc.kill("SIGKILL");
-			} catch {
-				// Already gone.
-			}
+			await terminateSubprocessTree(proc);
 		},
 	};
 }

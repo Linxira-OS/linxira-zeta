@@ -67,7 +67,7 @@ export type ComposerBarAction =
 /** The live session must supply a destination for every bar control before the frame advertises clicks. */
 export type ComposerBarRoutes = Readonly<Record<ComposerBarAction, (value?: string) => void>>;
 
-const FACT_ACTIONS: Partial<Record<StatusLineSegmentId, ComposerBarAction>> = {
+export const STATUS_SEGMENT_ACTIONS: Partial<Record<StatusLineSegmentId, ComposerBarAction>> = {
 	model: "status.model",
 	context_pct: "status.context",
 	context_total: "status.context",
@@ -151,7 +151,7 @@ export function composerFacts(props: {
 				const view = segmentView(id, state, settings);
 				if (!view) return;
 				const order = side === "left" ? ids.length - index : index + 1;
-				const action = FACT_ACTIONS[id];
+				const action = STATUS_SEGMENT_ACTIONS[id];
 				const cache = id === "cache" ? state.promptCache : undefined;
 				out.push({
 					key: id,
@@ -191,10 +191,11 @@ export function composerFacts(props: {
 			window > 0 ? `${formatNumber(tokens)} of ${formatNumber(window)} tokens` : "No context window",
 		];
 		if (compactions) lines.push(`Compacted ${compactions === 1 ? "once" : `${compactions} times`}`);
-		// The compaction mark is a dim span: hosts set it smaller than the window it follows.
+		// The compaction mark is a dim span: hosts set it smaller than the text it follows.
 		const mark = compactionMark(state.context);
+		const label: TspText | undefined = percent === null ? undefined : `${Math.round(percent)}%`;
 		const total: TspText | undefined =
-			window > 0 ? (mark ? [{ t: formatNumber(window) }, { t: mark, s: "dim" }] : formatNumber(window)) : undefined;
+			window <= 0 ? undefined : mark ? [{ t: formatNumber(window) }, { t: mark, s: "dim" }] : formatNumber(window);
 		if (boundaries) lines.push(`Auto-compact at ${Math.round(boundaries.thresholdPercent)}%`);
 		if (state.speculation === "running") lines.push("Compaction summary in progress");
 		else if (state.speculation === "armed") lines.push("Compaction summary ready");
@@ -225,8 +226,8 @@ export function composerFacts(props: {
 					? [{ value: speculationAt }, { value: used - speculationAt, token: "accent" }]
 					: undefined,
 			marks: marks.length > 0 ? marks : undefined,
-			label: percent === null ? undefined : `${Math.round(percent)}%`,
-			total: window > 0 ? total : undefined,
+			label,
+			total,
 			title: lines.join("\n"),
 		};
 	});
@@ -329,7 +330,7 @@ export function StatusBarPreview(props: {
 			order: number,
 			view: Pick<SegView, "spans" | "icon" | "tone" | "title" | "motion">,
 		): void => {
-			const action = FACT_ACTIONS[key as StatusLineSegmentId];
+			const action = STATUS_SEGMENT_ACTIONS[key as StatusLineSegmentId];
 			segs.push(
 				<seg
 					key={key}

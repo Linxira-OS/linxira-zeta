@@ -133,7 +133,7 @@ export interface ResumeTreeConversationRow {
 
 export type ResumeTreeRow = ResumeTreeProjectRow | ResumeTreeWorkspaceRow | ResumeTreeConversationRow;
 
-/** Display caps for the initial recent-first tree; a "more" row lifts them. */
+/** Display caps for the initial tree; a "more" row lifts them. */
 export const RECENT_PROJECT_LIMIT = 5;
 export const RECENT_CONVERSATION_LIMIT = 5;
 export const MORE_PROJECTS_KEY = "\u0000resume:more-projects";
@@ -742,9 +742,9 @@ export interface ResumeTreeState {
 	collapsedProjects: Set<string>;
 	expandedProjects: Set<string>;
 	collapsedWorkspaces: Set<string>;
-	/** The user asked to see projects beyond the recent-five window. */
+	/** The user asked to see projects beyond the default five-project window. */
 	showAllProjects?: boolean;
-	/** Workspaces whose conversation list was expanded past the recent-five window. */
+	/** Workspaces whose conversation list was expanded past the default five-conversation window. */
 	expandedConversationGroups?: Set<string>;
 }
 
@@ -806,7 +806,7 @@ export function flattenResumeRows(
 		flat.push({ row, parentKey: row.workspaceKey });
 	}
 
-	// Search must expose every matching conversation. The recent-first caps below
+	// Search must expose every matching conversation. The browsing caps below
 	// are only for browsing, never for a query's result set.
 	if (searching) return flat;
 

@@ -43,6 +43,7 @@ import {
 	loadFilesFromDir,
 	mergeLoadResults,
 	parseRequestIdFormat,
+	parseToolExposure,
 	SOURCE_PATHS,
 	scanSkillsFromDir,
 } from "./helpers";
@@ -202,12 +203,20 @@ async function loadMCPServers(ctx: LoadContext): Promise<LoadResult<MCPServer>> 
 				);
 			}
 
+			const toolExposure = parseToolExposure(serverConfig.toolExposure);
+			if (toolExposure === undefined && serverConfig.toolExposure != null) {
+				logger.warn(
+					`MCP server "${serverName}": invalid toolExposure ${JSON.stringify(serverConfig.toolExposure)}, ignoring`,
+				);
+			}
+
 			result.push({
 				name: serverName,
 				enabled,
 				timeout,
 				requestIdFormat,
 				instructions,
+				toolExposure,
 				command: serverConfig.command as string | undefined,
 				args: serverConfig.args as string[] | undefined,
 				env: serverConfig.env as Record<string, string> | undefined,
@@ -227,6 +236,10 @@ async function loadMCPServers(ctx: LoadContext): Promise<LoadResult<MCPServer>> 
 					| {
 							clientId?: string;
 							clientSecret?: string;
+							authorizationUrl?: string;
+							tokenUrl?: string;
+							scope?: string;
+							resource?: string;
 							redirectUri?: string;
 							callbackPort?: number;
 							callbackPath?: string;

@@ -15,7 +15,7 @@
  * prompt, a chip docked on the top rule) and/or as a bar under the composer
  * (`bottomBar`, after a blank row when `bottomBarGap`).
  */
-import type { PaintContext } from "@linxiraos/pi-tui/term/paint";
+import type { Hit, PaintContext } from "@linxiraos/pi-tui/term/paint";
 import type { BoxGlyphs, Theme } from "@linxiraos/pi-tui/theme/contract";
 import { truncate, visibleWidth } from "@linxiraos/pi-tui/text/width";
 
@@ -24,6 +24,8 @@ export interface ComposerStatusContent {
 	readonly content: string;
 	/** Cells of `content`. */
 	readonly width: number;
+	/** Mouse hit regions relative to the status content's first cell. */
+	readonly hits?: readonly Hit[];
 }
 
 /** Where a shape's top chrome carries the status line. */
@@ -111,6 +113,8 @@ export interface ComposerShape {
 	readonly gutter?: string;
 	/** Theme-derived prompt gutter, taking precedence over {@link gutter}. */
 	gutterFor?(theme: Theme, box: BoxGlyphs): string;
+	/** Theme-derived first-row gutter when the field spans multiple rows; defaults to {@link gutterFor}. */
+	multilineGutterFor?(theme: Theme, box: BoxGlyphs): string;
 	/** Theme-derived continuation gutter; defaults to blanks matching the first gutter. */
 	gutterContinuationFor?(theme: Theme, box: BoxGlyphs): string;
 	/** Default padding inside the side chrome. */
@@ -279,6 +283,7 @@ const band: ComposerShape = {
 	bottomBar: "none",
 	sideBorders: false,
 	gutterFor: (_theme, box) => `${box.bottomLeft}${box.horizontal} `,
+	multilineGutterFor: (_theme, box) => `${box.topLeft}${box.horizontal} `,
 	gutterContinuationFor: (_theme, box) => `${box.vertical}  `,
 	paddingX: 0,
 	sideWidth: () => 0,

@@ -9,6 +9,19 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+/**
+ * One development-plugin scope. `boundaryRoot` is the outer directory the
+ * whole development tree must resolve inside (the user agent directory, or a
+ * Team root); `devRoot` contains the per-session/persona plugin roots; and
+ * `sessionRoot` is the single directory whose named plugin folders the
+ * lifecycle may create, replace, or delete.
+ */
+export interface DevPluginLocation {
+	readonly boundaryRoot: string;
+	readonly devRoot: string;
+	readonly sessionRoot: string;
+}
+
 /** Root for session-scoped development plugins. */
 export function devPluginsRoot(agentDir: string): string {
 	return path.join(agentDir, "plugins-dev");
@@ -17,6 +30,15 @@ export function devPluginsRoot(agentDir: string): string {
 /** One session's development directory. */
 export function sessionDevRoot(agentDir: string, sessionId: string): string {
 	return path.join(devPluginsRoot(agentDir), safeSegment(sessionId, "session id"));
+}
+
+/** Location of one session's development plugins under an agent directory. */
+export function devPluginLocation(agentDir: string, sessionId: string): DevPluginLocation {
+	return {
+		boundaryRoot: agentDir,
+		devRoot: devPluginsRoot(agentDir),
+		sessionRoot: sessionDevRoot(agentDir, sessionId),
+	};
 }
 
 /** The production plugin directory a user promote writes to. */
@@ -56,17 +78,47 @@ export function safeSegment(value: string, field: string): string {
  * A not-yet-created plugin is still checked lexically.
  */
 export function resolveDevPluginPath(agentDir: string, sessionId: string, name: string): string {
+	return resolveDevPluginPathIn(devPluginLocation(agentDir, sessionId), name);
+}
+
+/**
+ * Resolve a plugin name under an explicit development location and prove the
+ * result stays inside it both lexically and after resolving links. A junction
+ * or symlink at any root or plugin directory that escapes the boundary is
+ * rejected; a not-yet-created plugin is still checked lexically.
+ */
+export function resolveDevPluginPathIn(location: DevPluginLocation, name: string): string {
 	if (!isValidDevPluginName(name)) throw new Error(`Invalid plugin name "${name}".`);
-	const root = sessionDevRoot(agentDir, sessionId);
+	const root = location.sessionRoot;
 	const candidate = path.join(root, name);
 	if (!isWithin(candidate, root)) throw new Error(`Plugin path escapes the session development directory.`);
+	if (!isWithin(root, location.devRoot)) {
+		throw new Error("The session development directory must stay inside the development plugin root.");
+	}
+	// No existing component between the boundary root and the plugin may be a
+	// symlink/junction: even a link that stays inside the Team could redirect a
+	// persona pack into another persona or a repository.
+	const relativeToBoundary = path.relative(path.resolve(location.boundaryRoot), path.resolve(candidate));
+	let walk = path.resolve(location.boundaryRoot);
+	for (const segment of relativeToBoundary.split(path.sep)) {
+		if (!segment || segment === ".") continue;
+		walk = path.join(walk, segment);
+		let stat: fs.Stats;
+		try {
+			stat = fs.lstatSync(walk);
+		} catch {
+			break;
+		}
+		if (stat.isSymbolicLink()) {
+			throw new Error("The development plugin path contains a symlink or junction; refusing to resolve it.");
+		}
+	}
 
-	const devRoot = devPluginsRoot(agentDir);
-	if (fs.existsSync(devRoot)) {
-		const realAgentDir = realPathOrSelf(agentDir);
-		const realDevRoot = realPathOrSelf(devRoot);
-		if (!isWithin(realDevRoot, realAgentDir)) {
-			throw new Error("The development plugin root resolves outside the agent directory.");
+	if (fs.existsSync(location.devRoot)) {
+		const realBoundaryRoot = realPathOrSelf(location.boundaryRoot);
+		const realDevRoot = realPathOrSelf(location.devRoot);
+		if (!isWithin(realDevRoot, realBoundaryRoot)) {
+			throw new Error("The development plugin root resolves outside its boundary directory.");
 		}
 		if (fs.existsSync(root)) {
 			const realRoot = realPathOrSelf(root);
@@ -128,7 +180,12 @@ export function containedExistingFile(root: string, relativePath: string): strin
 
 /** A directory listing of plugin names, ignoring hidden entries and files. */
 export function listDevPluginNames(agentDir: string, sessionId: string): string[] {
-	const root = sessionDevRoot(agentDir, sessionId);
+	return listDevPluginNamesIn(devPluginLocation(agentDir, sessionId));
+}
+
+/** {@link listDevPluginNames} for an explicit location. */
+export function listDevPluginNamesIn(location: DevPluginLocation): string[] {
+	const root = location.sessionRoot;
 	let entries: fs.Dirent[];
 	try {
 		entries = fs.readdirSync(root, { withFileTypes: true });

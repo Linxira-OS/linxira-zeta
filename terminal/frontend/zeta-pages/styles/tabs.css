@@ -1,0 +1,162 @@
+/* Backend-owned session tab strip in the App chrome. */
+
+.zp-tabbar {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-8);
+	flex: 0 0 auto;
+	min-width: 0;
+	padding: var(--sp-6) var(--sp-16);
+	border-bottom: 1px solid var(--border);
+	background: var(--surface-2);
+	overflow-x: auto;
+}
+
+.zp-tabs {
+	display: flex;
+	align-items: stretch;
+	gap: var(--sp-4);
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow-x: auto;
+	scrollbar-width: thin;
+}
+
+.zp-tab {
+	display: flex;
+	align-items: stretch;
+	min-width: 0;
+	max-width: 260px;
+	border: 1px solid var(--border);
+	border-radius: var(--r-6);
+	background: var(--surface);
+}
+
+.zp-tab.is-active {
+	border-color: var(--accent-border);
+	background: var(--accent-softer);
+}
+
+.zp-tab.is-unavailable {
+	opacity: 0.72;
+}
+
+.zp-tab-main {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--sp-2);
+	min-width: 0;
+	padding: var(--sp-4) var(--sp-8);
+	background: transparent;
+	color: var(--text-2);
+	text-align: left;
+}
+
+.zp-tab.is-active .zp-tab-main {
+	color: var(--text);
+}
+
+.zp-tab-title {
+	max-width: 180px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--fs-11);
+	font-weight: var(--fw-medium);
+}
+
+.zp-tab-meta {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-4);
+	min-width: 0;
+}
+
+.zp-tab-repo {
+	max-width: 120px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--text-3);
+	font-family: var(--font-mono);
+	font-size: var(--fs-11);
+}
+
+.zp-tab-warn {
+	color: var(--amber);
+	font-size: var(--fs-11);
+}
+
+.zp-tab-close {
+	align-self: stretch;
+	padding: 0 var(--sp-6);
+	color: var(--text-3);
+	font-size: var(--fs-14);
+}
+
+.zp-tab-close:hover {
+	background: var(--surface-hover);
+	color: var(--text);
+}
+
+.zp-tab-add {
+	flex: none;
+	min-width: var(--tap-min);
+	height: var(--tap-min);
+	padding: 0 var(--sp-8);
+	border: 1px solid var(--border-strong);
+	border-radius: var(--r-6);
+	background: var(--surface);
+	color: var(--text-2);
+	font-size: var(--fs-14);
+	font-weight: var(--fw-semibold);
+}
+
+.zp-tab-add:hover {
+	background: var(--surface-hover);
+	color: var(--text);
+}
+
+.zp-tab-add:disabled {
+	opacity: 0.45;
+	cursor: not-allowed;
+}
+
+.zp-tab-empty {
+	padding: var(--sp-4) var(--sp-6);
+	color: var(--text-3);
+	font-size: var(--fs-11);
+	white-space: nowrap;
+}
+
+.zp-tabbar-error {
+	color: var(--red);
+	font-size: var(--fs-11);
+	white-space: nowrap;
+}
+
+.zp-tabbar-notice,
+.zp-tabbar-note {
+	color: var(--text-3);
+	font-size: var(--fs-11);
+}
+
+.zp-tabbar-notice {
+	white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+	.zp-tabbar {
+		flex-wrap: wrap;
+		padding: var(--sp-6) var(--sp-12);
+	}
+
+	.zp-tab {
+		max-width: 200px;
+	}
+
+	.zp-tab-title {
+		max-width: 130px;
+	}
+}

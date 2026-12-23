@@ -451,11 +451,19 @@ describe("overlapping session switches", () => {
 		const target = createSession();
 		const sessionFile = target.sessionManager.getSessionFile();
 		const pending = await startRefusedSwitch(target, "held");
+		// Attach the rejection observer synchronously: dispose() awaits async
+		// teardown before the test can await the queued transition's rejection.
 		const starting = target.newSession();
+		const startingFailure = starting.then(
+			() => undefined,
+			(error: unknown) => error,
+		);
 		const disposing = target.dispose();
 		pending.refuse();
 		await Promise.allSettled([pending.done, disposing]);
-		await expect(starting).rejects.toThrow("disposed before this session transition could run");
+		const failure = await startingFailure;
+		expect(failure).toBeInstanceOf(Error);
+		expect((failure as Error).message).toContain("disposed before this session transition could run");
 		expect(target.sessionManager.getSessionFile()).toBe(sessionFile);
 	}, 30_000);
 });

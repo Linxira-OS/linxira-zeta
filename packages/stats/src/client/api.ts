@@ -1,3 +1,4 @@
+import { statsApiBase } from "./basePath";
 import type {
 	CostDashboardStats,
 	FolderStats,
@@ -21,8 +22,6 @@ import type {
 	ToolDashboardStats,
 	TrackingSnapshot,
 } from "./types";
-
-const API_BASE = "/api";
 
 export class ApiError extends Error {
 	status: number;
@@ -86,7 +85,7 @@ async function fetchJson<T>(endpoint: string, options?: RequestInit, previous?: 
 const ACTION_HEADERS = { "X-Zeta-Stats-Action": "1" };
 
 export async function getOverviewStats(range: TimeRange = "24h", signal?: AbortSignal): Promise<OverviewStats> {
-	return fetchJson<OverviewStats>(`${API_BASE}/stats/overview?range=${encodeURIComponent(range)}`, {
+	return fetchJson<OverviewStats>(`${statsApiBase()}/stats/overview?range=${encodeURIComponent(range)}`, {
 		signal,
 	});
 }
@@ -95,7 +94,7 @@ export async function getModelDashboardStats(
 	range: TimeRange = "24h",
 	signal?: AbortSignal,
 ): Promise<ModelDashboardStats> {
-	return fetchJson<ModelDashboardStats>(`${API_BASE}/stats/model-dashboard?range=${encodeURIComponent(range)}`, {
+	return fetchJson<ModelDashboardStats>(`${statsApiBase()}/stats/model-dashboard?range=${encodeURIComponent(range)}`, {
 		signal,
 	});
 }
@@ -104,11 +103,11 @@ export async function getCostDashboardStats(
 	range: TimeRange = "24h",
 	signal?: AbortSignal,
 ): Promise<CostDashboardStats> {
-	return fetchJson<CostDashboardStats>(`${API_BASE}/stats/costs?range=${encodeURIComponent(range)}`, { signal });
+	return fetchJson<CostDashboardStats>(`${statsApiBase()}/stats/costs?range=${encodeURIComponent(range)}`, { signal });
 }
 
 export async function getRecentRequests(limit = 50, signal?: AbortSignal): Promise<MessageStats[]> {
-	return fetchJson<MessageStats[]>(`${API_BASE}/stats/recent?limit=${limit}`, { signal });
+	return fetchJson<MessageStats[]>(`${statsApiBase()}/stats/recent?limit=${limit}`, { signal });
 }
 
 export async function getRecentErrors(
@@ -116,76 +115,82 @@ export async function getRecentErrors(
 	limit = 50,
 	signal?: AbortSignal,
 ): Promise<MessageStats[]> {
-	return fetchJson<MessageStats[]>(`${API_BASE}/stats/errors?range=${encodeURIComponent(range)}&limit=${limit}`, {
-		signal,
-	});
+	return fetchJson<MessageStats[]>(
+		`${statsApiBase()}/stats/errors?range=${encodeURIComponent(range)}&limit=${limit}`,
+		{
+			signal,
+		},
+	);
 }
 
 export async function getRequestDetails(id: number, signal?: AbortSignal): Promise<RequestDetails> {
-	return fetchJson<RequestDetails>(`${API_BASE}/request/${id}`, { signal });
+	return fetchJson<RequestDetails>(`${statsApiBase()}/request/${id}`, { signal });
 }
 
 /** Whether the page may close the dashboard (`zetacode stats` shown in place of a Tern block). */
 export async function getClosable(signal?: AbortSignal): Promise<boolean> {
-	const { closable } = await fetchJson<{ closable: boolean }>(`${API_BASE}/close`, { signal });
+	const { closable } = await fetchJson<{ closable: boolean }>(`${statsApiBase()}/close`, { signal });
 	return closable;
 }
 
 /** Close the dashboard: its host takes the page away and stops serving it. */
 export async function closeDashboard(): Promise<void> {
-	const endpoint = `${API_BASE}/close`;
+	const endpoint = `${statsApiBase()}/close`;
 	const res = await fetch(endpoint, { method: "POST", headers: ACTION_HEADERS });
 	if (!res.ok) throw new ApiError(res.status, endpoint, await readErrorMessage(res, endpoint));
 }
 
 /** Ask the server to start a background sync; progress arrives on the `/api/events` stream. */
 export async function requestSync(): Promise<LiveStatus> {
-	return fetchJson<LiveStatus>(`${API_BASE}/sync`, { method: "POST" });
+	return fetchJson<LiveStatus>(`${statsApiBase()}/sync`, { method: "POST" });
 }
 
 export async function getFrustrationDashboardStats(
 	range: TimeRange = "24h",
 	signal?: AbortSignal,
 ): Promise<FrustrationDashboardStats> {
-	return fetchJson<FrustrationDashboardStats>(`${API_BASE}/stats/frustration?range=${encodeURIComponent(range)}`, {
-		signal,
-	});
+	return fetchJson<FrustrationDashboardStats>(
+		`${statsApiBase()}/stats/frustration?range=${encodeURIComponent(range)}`,
+		{
+			signal,
+		},
+	);
 }
 
 /** Pre-run cost quote for judging every unjudged message in `range`. */
 export async function getFrustrationEstimate(range: TimeRange, signal?: AbortSignal): Promise<FrustrationEstimate> {
-	return fetchJson<FrustrationEstimate>(`${API_BASE}/frustration/estimate?range=${encodeURIComponent(range)}`, {
+	return fetchJson<FrustrationEstimate>(`${statsApiBase()}/frustration/estimate?range=${encodeURIComponent(range)}`, {
 		signal,
 	});
 }
 
 /** Start the judge run over the unjudged messages in `range`. Spends money. */
 export async function startFrustrationRun(range: TimeRange): Promise<FrustrationJobStatus> {
-	return fetchJson<FrustrationJobStatus>(`${API_BASE}/frustration/judge?range=${encodeURIComponent(range)}`, {
+	return fetchJson<FrustrationJobStatus>(`${statsApiBase()}/frustration/judge?range=${encodeURIComponent(range)}`, {
 		method: "POST",
 		headers: ACTION_HEADERS,
 	});
 }
 
 export async function cancelFrustrationRun(): Promise<FrustrationJobStatus> {
-	return fetchJson<FrustrationJobStatus>(`${API_BASE}/frustration/cancel`, {
+	return fetchJson<FrustrationJobStatus>(`${statsApiBase()}/frustration/cancel`, {
 		method: "POST",
 		headers: ACTION_HEADERS,
 	});
 }
 
 export async function getFolderStats(range: TimeRange = "24h", signal?: AbortSignal): Promise<FolderStats[]> {
-	return fetchJson<FolderStats[]>(`${API_BASE}/stats/folders?range=${encodeURIComponent(range)}`, { signal });
+	return fetchJson<FolderStats[]>(`${statsApiBase()}/stats/folders?range=${encodeURIComponent(range)}`, { signal });
 }
 
 /** Project folders in the stats registry, most recently active first. */
 export async function getTrackingProjects(signal?: AbortSignal): Promise<{ projects: string[] }> {
-	return fetchJson<{ projects: string[] }>(`${API_BASE}/tracking/projects`, { signal });
+	return fetchJson<{ projects: string[] }>(`${statsApiBase()}/tracking/projects`, { signal });
 }
 
 /** Read-only tracking snapshot for one project folder from the stats registry. */
 export async function getTrackingSnapshot(project: string, signal?: AbortSignal): Promise<TrackingSnapshot> {
-	return fetchJson<TrackingSnapshot>(`${API_BASE}/tracking?project=${encodeURIComponent(project)}`, { signal });
+	return fetchJson<TrackingSnapshot>(`${statsApiBase()}/tracking?project=${encodeURIComponent(project)}`, { signal });
 }
 
 export async function getGainDashboardStats(
@@ -195,7 +200,7 @@ export async function getGainDashboardStats(
 ): Promise<GainDashboardStats> {
 	const params = new URLSearchParams({ range });
 	if (project) params.set("project", project);
-	return fetchJson<GainDashboardStats>(`${API_BASE}/stats/gain?${params}`, { signal });
+	return fetchJson<GainDashboardStats>(`${statsApiBase()}/stats/gain?${params}`, { signal });
 }
 
 export async function getSpotlightDashboardStats(
@@ -204,30 +209,33 @@ export async function getSpotlightDashboardStats(
 	signal?: AbortSignal,
 ): Promise<SpotlightDashboardStats> {
 	return fetchJson<SpotlightDashboardStats>(
-		`${API_BASE}/stats/spotlight?range=${encodeURIComponent(range)}&agent=${encodeURIComponent(agent)}`,
+		`${statsApiBase()}/stats/spotlight?range=${encodeURIComponent(range)}&agent=${encodeURIComponent(agent)}`,
 		{ signal },
 	);
 }
 
 /** One experiment session's context per request, with and without shaping. */
 export async function getSpotlightSessionContext(file: string, signal?: AbortSignal): Promise<SpotlightSessionContext> {
-	return fetchJson<SpotlightSessionContext>(`${API_BASE}/stats/spotlight/session?file=${encodeURIComponent(file)}`, {
-		signal,
-	});
+	return fetchJson<SpotlightSessionContext>(
+		`${statsApiBase()}/stats/spotlight/session?file=${encodeURIComponent(file)}`,
+		{
+			signal,
+		},
+	);
 }
 
 export async function getToolDashboardStats(
 	range: TimeRange = "24h",
 	signal?: AbortSignal,
 ): Promise<ToolDashboardStats> {
-	return fetchJson<ToolDashboardStats>(`${API_BASE}/stats/tools?range=${encodeURIComponent(range)}`, { signal });
+	return fetchJson<ToolDashboardStats>(`${statsApiBase()}/stats/tools?range=${encodeURIComponent(range)}`, { signal });
 }
 
 export async function getProviderDashboardStats(
 	range: TimeRange = "24h",
 	signal?: AbortSignal,
 ): Promise<ProviderDashboardStats> {
-	return fetchJson<ProviderDashboardStats>(`${API_BASE}/stats/providers?range=${encodeURIComponent(range)}`, {
+	return fetchJson<ProviderDashboardStats>(`${statsApiBase()}/stats/providers?range=${encodeURIComponent(range)}`, {
 		signal,
 	});
 }
@@ -240,13 +248,13 @@ export async function getProviderWindowStats(
 ): Promise<ProviderWindowStats> {
 	const params = new URLSearchParams({ range });
 	if (provider !== null) params.set("provider", provider);
-	return fetchJson<ProviderWindowStats>(`${API_BASE}/stats/provider-windows?${params}`, { signal });
+	return fetchJson<ProviderWindowStats>(`${statsApiBase()}/stats/provider-windows?${params}`, { signal });
 }
 
 export async function getSessions(limit = 100, q?: string, signal?: AbortSignal): Promise<SessionSummary[]> {
 	const params = new URLSearchParams({ limit: String(limit) });
 	if (q) params.set("q", q);
-	return fetchJson<SessionSummary[]>(`${API_BASE}/sessions?${params}`, { signal });
+	return fetchJson<SessionSummary[]>(`${statsApiBase()}/sessions?${params}`, { signal });
 }
 
 /**
@@ -260,7 +268,7 @@ export async function getSessionTrace(
 ): Promise<SessionTrace> {
 	// `no-store`: validation is ours (above); the browser cache would only keep a second multi-MB copy.
 	return fetchJson<SessionTrace>(
-		`${API_BASE}/session/trace?file=${encodeURIComponent(file)}`,
+		`${statsApiBase()}/session/trace?file=${encodeURIComponent(file)}`,
 		{ signal, cache: "no-store" },
 		previous,
 	);
@@ -273,7 +281,7 @@ export async function getSessionEntryDetail(
 	signal?: AbortSignal,
 ): Promise<{ entry: unknown }> {
 	return fetchJson<{ entry: unknown }>(
-		`${API_BASE}/session/entry?file=${encodeURIComponent(file)}&id=${encodeURIComponent(id)}`,
+		`${statsApiBase()}/session/entry?file=${encodeURIComponent(file)}&id=${encodeURIComponent(id)}`,
 		{ signal },
 	);
 }

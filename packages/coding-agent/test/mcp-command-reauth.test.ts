@@ -1232,4 +1232,36 @@ describe("/mcp auth commands", () => {
 			restoreEnvValue("MCP_OAUTH_CLIENT_SECRET", originalClientSecret);
 		}
 	});
+
+	test("refuses configured non-http OAuth endpoints before probing or opening a browser", async () => {
+		await Bun.write(
+			configPath,
+			`${JSON.stringify(
+				{
+					mcpServers: {
+						envserver: {
+							type: "http",
+							url: RAW_SERVER_URL,
+							oauth: {
+								authorizationUrl: "file:///tmp/authorize",
+								tokenUrl: "https://auth.example.com/token",
+							},
+						},
+					},
+				},
+				null,
+				2,
+			)}\n`,
+		);
+		const authStorage = freshAuthStorage();
+		const connectToServer = vi.spyOn(mcpClient, "connectToServer");
+		const login = vi.spyOn(oauthFlow.MCPOAuthFlow.prototype, "login");
+		const { controller, showError } = createController(authStorage);
+
+		await controller.handle("/mcp reauth envserver");
+
+		expect(showError).toHaveBeenCalledWith(expect.stringContaining("oauth.authorizationUrl must use http or https"));
+		expect(connectToServer).not.toHaveBeenCalled();
+		expect(login).not.toHaveBeenCalled();
+	});
 });

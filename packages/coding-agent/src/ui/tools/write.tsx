@@ -13,6 +13,7 @@ import * as path from "node:path";
 import type { TspSpan, TspTone } from "@linxiraos/pi-wire";
 import type { JSXNode } from "@linxiraos/pi-tui";
 import { shortenHome } from "@linxiraos/pi-tui/text/sanitize";
+import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { formatDuration } from "@linxiraos/pi-utils";
 import type {
 	ToolActivity,
@@ -191,11 +192,13 @@ function messageView(target: string, body: string, result: ToolResult<WriteDetai
 			meta: meta.map(span => (span.t === "broadcast" ? { ...span, s: "dim" } : span)),
 		},
 	};
-	const label = toolHead("IRC", { s: "accent", t: recipient }, ...meta);
+	const outbound = currentTheme().symbols.symbol("nav.selected");
+	const label = toolHead("IRC", { s: "accent", t: `${outbound} ${recipient}` }, ...meta);
 	if (result?.isError && receipts.length === 0) {
 		return {
 			label,
 			tone: "error",
+			persistent: true,
 			body: <ErrorText message={resultText(result) || "Message delivery failed."} />,
 			term,
 		};
@@ -203,6 +206,7 @@ function messageView(target: string, body: string, result: ToolResult<WriteDetai
 	return {
 		label,
 		tone: error ? "error" : undefined,
+		persistent: true,
 		body: [
 			<QuotedPreview body={body} />,
 			result !== undefined && receipts.length === 0 ? (

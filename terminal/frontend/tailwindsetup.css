@@ -1,3 +1,4 @@
+/* Zeta modification; see terminal/ZETA-MODIFICATIONS.md. */
 /* Copyright 2026, Command Line Inc.
    SPDX-License-Identifier: Apache-2.0 */
 
@@ -50,11 +51,13 @@
         -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji",
         "Segoe UI Emoji";
 
+    /* Dense terminal chrome exception: below the shared 11px minimum. */
     --text-xxs: 10px;
     --text-title: 18px;
     --text-default: 14px;
 
-    --radius: 8px;
+    /* Shared control radius (--r-6); see design-tokens.md. */
+    --radius: 9px;
 
     /* ANSI Colors (Default Dark Palette) */
     --ansi-black: #757575;
@@ -92,6 +95,33 @@
 }
 
 :root {
+    /* Shared numeric scale — document/agents/surface/design-tokens.md.
+       Palette stays terminal-surface-specific; these values are contract. */
+    --r-4: 6px;
+    --r-6: 9px;
+    --r-8: 12px;
+    --r-10: 16px;
+    --r-full: 999px;
+
+    --sp-2: 2px;
+    --sp-4: 4px;
+    --sp-6: 6px;
+    --sp-8: 8px;
+    --sp-10: 10px;
+    --sp-12: 12px;
+    --sp-14: 14px;
+    --sp-16: 16px;
+    --sp-20: 20px;
+    --sp-24: 24px;
+    --sp-32: 32px;
+
+    --fs-11: 11px;
+    --fs-12: 12px;
+    --fs-14: 14px;
+    --fs-16: 16px;
+    --fs-18: 18px;
+    --fs-22: 22px;
+
     --zoomfactor: 1;
     --zoomfactor-inv: 1;
 }

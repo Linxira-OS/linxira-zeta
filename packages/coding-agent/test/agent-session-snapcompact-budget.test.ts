@@ -196,6 +196,7 @@ describe("AgentSession snapcompact frame-budget sizing", () => {
 		expect(maxFrames).toBeLessThanOrEqual(
 			snapcompact.maxFramesForDataBudget(snapcompact.resolveShape(model), snapcompact.frameDataBytesBudget(model)),
 		);
+		expect(maxFrames).toBeLessThanOrEqual(snapcompact.providerFrameBudget(model));
 		expect(maxFrames).toBeGreaterThan(0);
 
 		// Verify the FULL projection — base (non-message + kept-recent) +
@@ -310,7 +311,7 @@ describe("AgentSession snapcompact frame-budget sizing", () => {
 		);
 	});
 
-	it("caps maxFrames at the provider image budget so unknown gateways do not archive frames the send path will drop", async () => {
+	it("caps maxFrames at half the provider image budget so unknown gateways keep the rest for live screenshots", async () => {
 		const model = session.model;
 		if (!model) throw new Error("Expected model");
 		session.agent.setModel({ ...model, provider: "ramp", contextWindow: 500_000 });
@@ -332,7 +333,9 @@ describe("AgentSession snapcompact frame-budget sizing", () => {
 		await session.compact(undefined, { mode: "snapcompact" });
 
 		expect(compactSpy).toHaveBeenCalledTimes(1);
-		expect(compactSpy.mock.calls[0]?.[1]?.maxFrames).toBe(snapcompact.DEFAULT_PROVIDER_IMAGE_BUDGET);
+		expect(compactSpy.mock.calls[0]?.[1]?.maxFrames).toBe(
+			Math.max(1, Math.floor(snapcompact.DEFAULT_PROVIDER_IMAGE_BUDGET / 2)),
+		);
 	});
 
 	it.each([

@@ -490,6 +490,24 @@ describe("interactive /usage account visibility", () => {
 		expect(mounted()).toBeUndefined();
 	});
 
+	it("refreshes the native /usage sheet from its Refresh button", async () => {
+		await using ui = await nativeShell();
+		let fetches = 0;
+		await command(
+			async () => {
+				fetches++;
+				return [];
+			},
+			[],
+			ui.shell,
+		).handleUsageCommand();
+		const before = fetches;
+		expect(ui.node("button", "refresh").p.text).toBe("Refresh");
+		ui.click("button", "refresh");
+		await Bun.sleep(1);
+		expect(fetches).toBe(before + 1);
+	});
+
 	it("keeps a missing Claude subscription visible beside its same-email sibling's real usage", async () => {
 		const report: UsageReport = {
 			provider: "anthropic",

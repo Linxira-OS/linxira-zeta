@@ -15,7 +15,11 @@ import { AgentLifecycleManager } from "@linxiraos/zeta/registry/agent-lifecycle"
 import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
 import { AgentStorage } from "@linxiraos/zeta/session/agent-storage";
 import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
-import type { RetryFallbackRole, ServingModel } from "@linxiraos/zeta/session/retry-fallback-chains";
+import {
+	getRetryFallbackRole,
+	type RetryFallbackRole,
+	type ServingModel,
+} from "@linxiraos/zeta/session/retry-fallback-chains";
 import { TurnRecovery, type TurnRecoveryHost } from "@linxiraos/zeta/session/turn-recovery";
 import { runSubprocess } from "@linxiraos/zeta/task/executor";
 import type { AgentDefinition } from "@linxiraos/zeta/task/types";
@@ -25,6 +29,7 @@ import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 import { createSessionDefaults } from "../helpers/session-defaults";
 
 import { cfgRetryFallbackChains } from "@linxiraos/zeta/session/settings";
+import type { ConfiguredThinkingLevel } from "@linxiraos/zeta/utils/render-utils";
 
 function model(provider: string, id: string): Model<Api> {
 	return buildModel({
@@ -291,6 +296,50 @@ describe("subagent runtime model resolution", () => {
 		expect(result.modelOverride).toEqual(["primary/bad-runtime-model", "fallback/working-model"]);
 		expect(result.resolvedModel).toBe("fallback/working-model");
 		expect(result.resolvedModelIsFallback).toBe(true);
+	});
+
+	it("prefers an explicit per-agent fallback chain and thinking level over candidates and suffix", async () => {
+		const primary = model("primary", "bad-runtime-model");
+		const fallback = model("fallback", "working-model");
+		let childFallbackRole: RetryFallbackRole | undefined;
+		let childThinking: string | undefined;
+		vi.spyOn(sdkModule, "createAgentSession").mockImplementation(async options => {
+			if (!options) throw new Error("Expected createAgentSession options");
+			childFallbackRole = options.settings
+				? getRetryFallbackRole(options.settings, "subagent:explicit-chain")
+				: undefined;
+			childThinking = options.thinkingLevel;
+			return { session: createYieldingSession(), extensionsResult: {}, setToolUIContext: () => {} } as never;
+		});
+
+		const agent: AgentDefinition = { name: "task", description: "test", systemPrompt: "test", source: "bundled" };
+		const settings = Settings.isolated({
+			"retry.fallbackChains": { default: ["global/inherited-model"] },
+		});
+		settings.setModelRole("default", "primary/bad-runtime-model");
+		await runSubprocess({
+			cwd: "/tmp",
+			agent,
+			task: "work",
+			index: 0,
+			id: "explicit-chain",
+			modelOverride: ["primary/bad-runtime-model:low"],
+			identityThinkingLevel: "high" as ConfiguredThinkingLevel,
+			modelFallbackChain: ["fallback/working-model"],
+			settings,
+			modelRegistry: {
+				refresh: async () => {},
+				getAvailable: () => [primary, fallback],
+				getApiKey: async () => "test-key",
+			} as never,
+			enableLsp: false,
+		});
+
+		expect(childThinking).toBe("high");
+		expect(childFallbackRole).toEqual({
+			primary: "primary/bad-runtime-model:low",
+			chain: ["fallback/working-model"],
+		});
 	});
 
 	it("persists the installed subagent fallback role for cold revival", async () => {

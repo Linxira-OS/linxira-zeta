@@ -849,7 +849,12 @@ export async function receiveFeishuMessage(data: FeishuMessageEvent, options: Fe
 		return;
 	}
 	const mentions = parseMentions(message.mentions, options.botOpenId);
-	const isGroup = message.chat_type === "group";
+	// Only an explicit private/p2p chat_type is a DM. A missing or unknown
+	// chat_type is treated as a group entrance (mention gate, non-private
+	// memory scope) instead of silently becoming a private conversation.
+	const chatType: InboundMessage["chatType"] =
+		message.chat_type === "p2p" || message.chat_type === "private" ? "dm" : "group";
+	const isGroup = chatType === "group";
 	const ref: FeishuContextRef = {
 		chatId,
 		...(message.message_id ? { messageId: message.message_id } : {}),
@@ -903,7 +908,7 @@ export async function receiveFeishuMessage(data: FeishuMessageEvent, options: Fe
 	const chatMeta = isGroup ? options.chatMeta?.get(chatId) : undefined;
 	options.onMessage({
 		peer: chatId,
-		chatType: isGroup ? "group" : "dm",
+		chatType,
 		...(chatMeta?.name ? { chatName: chatMeta.name } : {}),
 		...(chatMeta?.external === undefined ? {} : { chatExternal: chatMeta.external }),
 		...(senderId ? { senderId } : {}),

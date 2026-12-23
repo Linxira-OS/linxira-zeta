@@ -92,6 +92,7 @@ describe("capture failure across background and cancellation boundaries", () => 
 			const result = await new BashTool(session).execute("background", { command: "echo example", async: true });
 			const jobId = result.details?.async?.jobId;
 			if (!jobId) throw new Error("Expected background job");
+			expect(manager.getJob(jobId)?.toolCallId).toBe("background");
 			await manager.getJob(jobId)?.promise;
 			await manager.drainDeliveries();
 			expect(manager.getJob(jobId)?.status).toBe("completed");
@@ -135,6 +136,7 @@ describe("capture failure across background and cancellation boundaries", () => 
 			});
 			const jobId = result.details?.async?.jobId;
 			if (!jobId) throw new Error("Expected background eval");
+			expect(manager.getJob(jobId)?.toolCallId).toBe("eval");
 			gate.resolve();
 			await manager.getJob(jobId)?.promise;
 			await manager.drainDeliveries();

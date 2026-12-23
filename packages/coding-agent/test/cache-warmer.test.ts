@@ -643,6 +643,45 @@ describe("cache warmer lifecycle", () => {
 		expect(kept.warmer.cacheEntry).toEqual({ touchedAt: confirmedAt, tier: "short", ttlMs: 300_000 });
 	});
 
+	test("a failed main request stops idle warming instead of prewarming the failed prompt", async () => {
+		const h = harness();
+		start(h);
+		h.warmer.onResponse(makeMessage(makeUsage({ cacheRead: PROMPT_TOKENS }), "error"));
+		h.warmer.onAgentSettled();
+		expect(h.warmer.status).toMatchObject({ state: "inactive", reason: "main request failed" });
+		// The entry's lifetime is 300s and the first decision was due at 270s;
+		// advancing to 290s (TTL minus the 10s expiry margin) crosses that point.
+		// A failed response must leave no timer that spends on its prompt.
+		await advance(SHORT_DELAY_MS + 20_000);
+		expect(h.replays).toHaveLength(0);
+		expect(h.refreshes).toEqual([]);
+	});
+
+	test("an aborted main request stops idle warming but keeps its confirmed entry; a later success resumes", async () => {
+		const model = makeModel();
+		// Price a 100k-token prompt high enough to clear the idle savings floor.
+		model.cost = { ...model.cost, cacheRead: 0.5, cacheWrite: 7.5 };
+		const h = harness();
+		start(h, {}, model);
+		h.warmer.onResponse(makeMessage(makeUsage({ cacheRead: PROMPT_TOKENS }), "aborted"));
+		h.warmer.onAgentSettled();
+		expect(h.warmer.status).toMatchObject({ state: "inactive", reason: "main request aborted" });
+		// The aborted stream reported reading the entry, so it stays visible for
+		// idle compaction; warming it further is what stops.
+		expect(h.warmer.cacheEntry).toMatchObject({ tier: "short", ttlMs: 300_000 });
+		await advance(SHORT_DELAY_MS + 20_000);
+		expect(h.replays).toHaveLength(0);
+		expect(h.refreshes).toEqual([]);
+
+		// A later real request arms its own run; once its response confirms a
+		// cache write, idle warming may spend again.
+		start(h, {}, model);
+		h.warmer.onResponse(makeMessage(makeUsage({ cacheWrite: PROMPT_TOKENS })));
+		h.warmer.onAgentSettled();
+		await advance(SHORT_DELAY_MS);
+		expect(h.replays).toHaveLength(1);
+	});
+
 	test("a refresh that hits the cache confirms and extends the entry; a rewrite extends it and stops; a miss does not", async () => {
 		const h = harness();
 		start(h);

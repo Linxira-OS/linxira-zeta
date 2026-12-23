@@ -69,11 +69,7 @@
   border: 1px solid var(--border);
   border-radius: var(--r-8);
   background: var(--surface);
-  box-shadow: 0 1px 2px rgba(15, 18, 25, 0.05);
-}
-
-:root[data-theme="dark"] .team-home-panel {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 8%, transparent);
 }
 
 .team-home-panel-head,
@@ -266,7 +262,7 @@
 }
 
 .team-home-dot.status-aborted {
-  background: var(--red, #dc2626);
+  background: var(--red);
 }
 
 .team-home-conversation {
@@ -396,10 +392,10 @@
 .team-home-error {
   margin: var(--sp-8) var(--sp-12) 0;
   padding: var(--sp-6) var(--sp-8);
-  border: 1px solid var(--red-border, var(--border-strong));
+  border: 1px solid var(--red-border);
   border-radius: var(--r-6);
-  background: var(--red-soft, var(--surface-hover));
-  color: var(--red, #dc2626);
+  background: var(--red-soft);
+  color: var(--red);
   font-size: var(--fs-12);
 }
 
@@ -426,6 +422,174 @@
   min-width: 0;
   color: var(--text-2);
   overflow-wrap: anywhere;
+}
+
+/* ---------- Worker badges, creation form and configure controls ---------- */
+.team-home-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+
+.team-home-badge {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 0 var(--sp-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  background: var(--surface-2);
+  color: var(--text-3);
+  font-size: var(--fs-10);
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.team-home-badge.teacher {
+  border-color: var(--amber);
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-weight: var(--fw-semibold);
+}
+
+.team-home-badge.role {
+  border-color: var(--border-strong);
+  color: var(--text-2);
+}
+
+.team-home-badge.lifecycle-resident,
+.team-home-badge.lifecycle-persistent {
+  border-color: var(--green);
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.team-home-badge.model,
+.team-home-badge.thinking {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+
+.team-home-badge.persona {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.team-home-notice {
+  margin: var(--sp-8) var(--sp-12) 0;
+  padding: var(--sp-6) var(--sp-8);
+  border: 1px solid var(--border);
+  border-radius: var(--r-6);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-12);
+}
+
+.team-home-notice.success {
+  border-color: var(--green);
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.team-home-creator {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-10);
+  padding: var(--sp-10) var(--sp-12);
+  border: 1px solid var(--border);
+  border-radius: var(--r-8);
+  background: var(--surface);
+}
+
+.team-home-creator-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-8);
+}
+
+.team-home-creator-head p {
+  margin: var(--sp-2) 0 0;
+  line-height: 1.5;
+}
+
+.team-home-creator-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--sp-10);
+}
+
+.team-home-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+  color: var(--text-3);
+  font-size: var(--fs-11);
+}
+
+.team-home-field.full,
+.team-home-creator-actions.full {
+  grid-column: 1 / -1;
+}
+
+.team-home-field input,
+.team-home-field select,
+.team-home-field textarea {
+  width: 100%;
+  min-width: 0;
+  padding: var(--sp-6) var(--sp-8);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-6);
+  background: var(--input);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-12);
+  line-height: 1.5;
+}
+
+.team-home-field textarea {
+  min-height: 56px;
+  resize: vertical;
+}
+
+.team-home-field input:focus-visible,
+.team-home-field select:focus-visible,
+.team-home-field textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.team-home-field input:disabled,
+.team-home-field select:disabled,
+.team-home-field textarea:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.team-home-creator-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  flex-wrap: wrap;
+}
+
+.team-home-creator-spacer {
+  flex: 1;
+}
+
+.team-home-creator .team-home-error,
+.team-home-creator .team-home-notice {
+  margin: 0;
+}
+
+.team-home-config .team-home-facts {
+  padding: 0;
 }
 
 @media (max-width: 1120px) {

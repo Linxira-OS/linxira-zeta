@@ -18,9 +18,8 @@
  * report is posted publicly and keeps the diagnostics the upstream client
  * already attached (agent, version, model, platform, arch, install id).
  */
-import { $env, $which, APP_NAME, getInstallId, logger, VERSION } from "@linxiraos/pi-utils";
+import { $env, $which, APP_NAME, getInstallId, logger, runHiddenCommand, VERSION } from "@linxiraos/pi-utils";
 import type { FetchImpl } from "@linxiraos/pi-ai";
-import { $ } from "bun";
 import { M } from "../i18n";
 
 /** Default destination repository for user feedback. */
@@ -106,9 +105,9 @@ export type GhTokenRunner = (ghPath: string) => Promise<string | undefined>;
 
 async function readGhAuthToken(ghPath: string): Promise<string | undefined> {
 	try {
-		const result = await $`${ghPath} auth token --hostname github.com`.quiet().nothrow();
+		const result = await runHiddenCommand([ghPath, "auth", "token", "--hostname", "github.com"]);
 		if (result.exitCode !== 0) return undefined;
-		const token = result.text().trim();
+		const token = result.stdout.trim();
 		return token.length > 0 ? token : undefined;
 	} catch {
 		return undefined;

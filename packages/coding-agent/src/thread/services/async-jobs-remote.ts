@@ -115,6 +115,7 @@ export class RemoteAsyncJob implements AsyncJob {
 	readonly endTime?: number;
 	readonly label: string;
 	readonly intent?: string;
+	readonly toolCallId?: string;
 	readonly resultText?: string;
 	readonly errorText?: string;
 	readonly structured?: AsyncJob["structured"];
@@ -139,6 +140,7 @@ export class RemoteAsyncJob implements AsyncJob {
 		this.endTime = wire.endTime;
 		this.label = wire.label;
 		this.intent = wire.intent;
+		this.toolCallId = wire.toolCallId;
 		this.resultText = wire.resultText;
 		this.errorText = wire.errorText;
 		this.structured = wire.structured;
@@ -276,6 +278,7 @@ export class RemoteAsyncJobManager implements AsyncJobManagerApi {
 			queued: options?.queued,
 			foreground: options?.foreground,
 			intent: options?.intent,
+			toolCallId: options?.toolCallId,
 			feed: feed?.wire(),
 		};
 		const id = this.#remote.callSync("register", type, label, wired, wireOptions);

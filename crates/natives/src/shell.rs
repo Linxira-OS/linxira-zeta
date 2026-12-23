@@ -22,8 +22,9 @@ use napi::{
 use napi_derive::napi;
 use omp_shell::{
 	MinimizerResult as CoreMinimizerResult, PipeTaps, Shell as CoreShell,
-	ShellExecuteOptions as CoreShellExecuteOptions, ShellOptions as CoreShellOptions,
-	ShellRunOptions as CoreShellRunOptions, ShellRunResult as CoreShellRunResult,
+	ShellExecuteOptions as CoreShellExecuteOptions, ShellLayout as CoreShellLayout,
+	ShellOptions as CoreShellOptions, ShellRunOptions as CoreShellRunOptions,
+	ShellRunResult as CoreShellRunResult,
 	approval::{
 		ApprovalAndClause as CoreApprovalAndClause, ApprovalDialect,
 		ApprovalSimpleCommand as CoreApprovalSimpleCommand,
@@ -336,35 +337,53 @@ impl From<MinimizerOptions> for minimizer::MinimizerOptions {
 	}
 }
 
+/// Parse the explicit native shell layout offered to JS.
+fn parse_shell_layout(value: Option<&str>) -> Result<Option<CoreShellLayout>> {
+	match value {
+		None => Ok(None),
+		Some("terminal") => Ok(Some(CoreShellLayout::Terminal)),
+		Some("hosted") => Ok(Some(CoreShellLayout::Hosted)),
+		Some("process") => Ok(Some(CoreShellLayout::Process)),
+		Some(other) => Err(Error::new(
+			napi::Status::InvalidArg,
+			format!("layout must be \"terminal\", \"hosted\", or \"process\", got {other:?}"),
+		)),
+	}
+}
+
 /// Options for configuring a persistent shell session.
 #[napi(object, object_to_js = false)]
 pub struct ShellOptions {
 	/// Environment variables to apply once per session.
-	pub session_env:     Option<HashMap<String, String>>,
+	pub session_env:   Option<HashMap<String, String>>,
 	/// Optional snapshot file to source on session creation.
-	pub snapshot_path:   Option<String>,
+	pub snapshot_path: Option<String>,
 	/// Optional per-command output minimizer configuration.
-	pub minimizer:       Option<MinimizerOptions>,
+	pub minimizer:     Option<MinimizerOptions>,
 	/// Filesystem backing every run of this session (native when absent).
-	pub filesystem:      Option<ShellFilesystem>,
+	pub filesystem:    Option<ShellFilesystem>,
 	/// The shell is this process's own: every run reads the process's stdin
 	/// and writes its stdout and stderr directly (`run` streams no chunks and
-	/// minimizes nothing), and externals stay in the process's session and
-	/// process group, sharing its controlling terminal.
-	pub process:         Option<bool>,
-	/// Share this process's console rather than creating a private `ConPTY` per
-	/// external; backend-hosted shells set this to avoid window flashes.
-	pub inherit_console: Option<bool>,
+	/// minimizes nothing); externals' placement follows `layout`.
+	pub process:       Option<bool>,
+	/// Explicit console/terminal ownership layout: `"terminal"` (standalone
+	/// default: detached no-tty sessions on Unix, private windowless console
+	/// on Windows), `"hosted"` (backend: hidden console on Windows, detached
+	/// sessions on Unix), or `"process"` (viewer-owned terminal/PTY; process
+	/// shells only). Absent selects `"terminal"`, or `"process"` when
+	/// `process: true`.
+	#[napi(ts_type = "'terminal' | 'hosted' | 'process'")]
+	pub layout:        Option<String>,
 }
 
-impl From<ShellOptions> for CoreShellOptions {
-	fn from(value: ShellOptions) -> Self {
-		Self {
-			session_env:     value.session_env,
-			snapshot_path:   value.snapshot_path,
-			minimizer:       value.minimizer.map(Into::into),
-			filesystem:      value.filesystem.map_or_default(ShellFilesystem::into_fs),
-			inherit_console: value.inherit_console.unwrap_or(false),
+impl ShellOptions {
+	fn into_core(self, layout: Option<CoreShellLayout>) -> CoreShellOptions {
+		CoreShellOptions {
+			session_env: self.session_env,
+			snapshot_path: self.snapshot_path,
+			minimizer: self.minimizer.map(Into::into),
+			filesystem: self.filesystem.map_or_default(ShellFilesystem::into_fs),
+			layout,
 		}
 	}
 }
@@ -578,6 +597,10 @@ pub struct ShellExecuteOptions<'env> {
 	pub signal:        Option<Unknown<'env>>,
 	/// Filesystem backing the command (native when absent).
 	pub filesystem:    Option<ShellFilesystem>,
+	/// Explicit console/terminal ownership layout: `"terminal"` (default),
+	/// `"hosted"`, or `"process"`. Environment variables never select it.
+	#[napi(ts_type = "'terminal' | 'hosted' | 'process'")]
+	pub layout:        Option<String>,
 }
 
 /// Telemetry for a single minimization.
@@ -665,14 +688,23 @@ pub struct Shell {
 impl Shell {
 	/// Create a new shell session from optional configuration.
 	///
-	/// The options set session-scoped environment variables and a snapshot path.
+	/// The options set session-scoped environment variables, a snapshot path
+	/// and the explicit terminal/console layout.
 	#[napi(constructor)]
-	pub fn new(options: Option<ShellOptions>) -> Self {
-		let inner = match options {
-			Some(options) if options.process == Some(true) => CoreShell::for_process(options.into()),
-			options => CoreShell::new(options.map(Into::into)),
+	pub fn new(options: Option<ShellOptions>) -> Result<Self> {
+		let process = options.as_ref().and_then(|options| options.process) == Some(true);
+		let layout = parse_shell_layout(
+			options
+				.as_ref()
+				.and_then(|options| options.layout.as_deref()),
+		)?;
+		let core_options = options.map(|options| options.into_core(layout));
+		let inner = if process {
+			CoreShell::for_process(core_options.unwrap_or_default())
+		} else {
+			CoreShell::new(core_options)
 		};
-		Self { inner: Arc::new(inner) }
+		Ok(Self { inner: Arc::new(inner) })
 	}
 
 	/// A new shell with this one's options whose session starts from this
@@ -827,16 +859,17 @@ pub fn execute_shell<'env>(
 	on_chunk: Option<ThreadsafeFunction<String, UnknownReturnValue>>,
 ) -> Result<PromiseRaw<'env, ShellRunResult>> {
 	let cancel_token = task::CancelToken::new(options.timeout_ms, options.signal);
+	let layout = parse_shell_layout(options.layout.as_deref())?;
 	let exec_options = CoreShellExecuteOptions {
-		command:         options.command,
-		cwd:             options.cwd,
-		env:             options.env,
-		session_env:     options.session_env,
-		timeout_ms:      options.timeout_ms,
-		snapshot_path:   options.snapshot_path,
-		minimizer:       options.minimizer.map(Into::into),
-		filesystem:      options.filesystem.map_or_default(ShellFilesystem::into_fs),
-		inherit_console: cfg!(windows) && std::env::var_os("ZETA_HOSTED_SHELL").is_some(),
+		command: options.command,
+		cwd: options.cwd,
+		env: options.env,
+		session_env: options.session_env,
+		timeout_ms: options.timeout_ms,
+		snapshot_path: options.snapshot_path,
+		minimizer: options.minimizer.map(Into::into),
+		filesystem: options.filesystem.map_or_default(ShellFilesystem::into_fs),
+		layout,
 	};
 	task::future(env, "shell.execute", async move {
 		let (chunk_tx, drain_handle) = bridge_chunks(on_chunk);

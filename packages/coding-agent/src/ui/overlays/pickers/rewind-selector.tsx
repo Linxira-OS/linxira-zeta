@@ -87,8 +87,15 @@ export interface RewindSelectorProps {
 	 * a sibling branch below its fork), so the run they open in may have started above them.
 	 */
 	replica?(entries: readonly TranscriptEntryLike[], clipped: boolean): TranscriptReplica;
+	/** Optional parent page that owns the focused keys and delegates them here. */
+	readonly controller?: RewindSelectorController;
 	onSelect(entryId: string): void;
 	onCancel(): void;
+}
+
+/** Handle for an embedded RewindSelector whose keys are dispatched by an enclosing page. */
+export interface RewindSelectorController {
+	onKey?: (key: KeyEvent) => boolean;
 }
 
 /** A rewind point: a user prompt or an assistant reply (with its tool results). */
@@ -577,6 +584,12 @@ export function RewindSelector(props: RewindSelectorProps): JSXNode {
 		return false;
 	};
 
+	const controller = props.controller;
+	if (controller) controller.onKey = onKey;
+	onCleanup(() => {
+		if (controller?.onKey === onKey) controller.onKey = undefined;
+	});
+
 	const counter = (): { t: string; s: string } => {
 		if (filter()) {
 			const shown = matches();
@@ -819,8 +832,8 @@ export function RewindSelector(props: RewindSelectorProps): JSXNode {
 		return { nodes, strip: branches, places };
 	});
 
-	const hint = (keys: readonly string[][], label: () => string): JSXNode => (
-		<row align="center" gap="xs">
+	const hint = (keys: readonly string[][], label: () => string, act?: string): JSXNode => (
+		<row align="center" gap="xs" actions={act === undefined ? undefined : { click: act }}>
 			{keys.map(key => (
 				<kbd keys={key} />
 			))}
@@ -855,7 +868,9 @@ export function RewindSelector(props: RewindSelectorProps): JSXNode {
 				else if (act === "cancel") {
 					if (filter()) filter.set(undefined);
 					else props.onCancel();
-				}
+				} else if (act === "filter") openFilter();
+				else if (act === "earlier") loadFull();
+				else if (act === "expand") toggleExpanded();
 			}}
 		>
 			<text
@@ -890,8 +905,8 @@ export function RewindSelector(props: RewindSelectorProps): JSXNode {
 				{hint([["left"], ["right"]], () =>
 					filter() ? "user turns" : columns().length > 0 ? "branches" : "user turns",
 				)}
-				{() => (filter() ? null : hint([["f"]], () => "filter"))}
-				{() => (!filter() && truncated() ? hint([["a"]], () => "earlier turns") : null)}
+				{() => (filter() ? null : hint([["f"]], () => "filter", "filter"))}
+				{() => (!filter() && truncated() ? hint([["a"]], () => "earlier turns", "earlier") : null)}
 			</row>
 			<row key="actions" align="center" gap="sm" role="zeta.actions">
 				<spacer grow={1} />

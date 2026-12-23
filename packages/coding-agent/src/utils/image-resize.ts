@@ -272,9 +272,11 @@ function pickSmallest(...candidates: Array<{ buffer: Uint8Array; mimeType: strin
 }
 
 /** Polyfill for Buffer.toBase64, technically since it derives from Uint8Array it should exist but Bun reasons... */
-Buffer.prototype.toBase64 = function (this: Buffer) {
-	return new Uint8Array(this.buffer, this.byteOffset, this.byteLength).toBase64();
-};
+if (typeof Buffer.prototype.toBase64 !== "function") {
+	Buffer.prototype.toBase64 = function (this: Buffer) {
+		return new Uint8Array(this.buffer, this.byteOffset, this.byteLength).toBase64();
+	};
+}
 
 interface EncodedCandidate {
 	buffer: Uint8Array;

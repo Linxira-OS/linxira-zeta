@@ -7,7 +7,7 @@
  * run started never reaches the model.
  */
 import { afterEach, describe, expect, test, vi } from "bun:test";
-import { Agent } from "@linxiraos/pi-agent-core";
+import { Agent, type AgentToolContext } from "@linxiraos/pi-agent-core";
 import type { AssistantMessage } from "@linxiraos/pi-ai";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
@@ -15,11 +15,14 @@ import { AsyncJobManager } from "@linxiraos/zeta/async";
 import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
 import { Settings } from "@linxiraos/zeta/config/settings";
 import { runPrintMode } from "@linxiraos/zeta/modes/print-mode";
+import { AgentRegistry } from "@linxiraos/zeta/registry/agent-registry";
 import { AgentSession } from "@linxiraos/zeta/session/agent-session";
 import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import { convertToLlm } from "@linxiraos/zeta/session/messages";
 import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import type { ToolSession } from "@linxiraos/zeta/tools";
 import { cfgAsyncPrintWake } from "@linxiraos/zeta/tools/settings";
+import { WaitTool } from "@linxiraos/zeta/tools/wait";
 
 function assistant(text: string): AssistantMessage {
 	return { role: "assistant", content: [{ type: "text", text }], stopReason: "stop" } as unknown as AssistantMessage;
@@ -347,5 +350,124 @@ describe("print mode async-result wake with a real session", () => {
 
 		expect(lines.join("")).toBe("JOB_DONE_42\n");
 		expect(mock.calls).toHaveLength(2);
+	});
+
+	test("with async.printWake, a background eval cell waiting on its subagent keeps holding the run", async () => {
+		const { lines } = captureStdout();
+		const manager = new AsyncJobManager({});
+		AsyncJobManager.setInstance(manager);
+		const registry = new AgentRegistry();
+		const settings = Settings.isolated({ "compaction.enabled": false, "todo.enabled": false });
+		const toolSession = {
+			cwd: process.cwd(),
+			hasUI: false,
+			settings,
+			agentRegistry: registry,
+			asyncJobManager: manager,
+			getAgentId: () => "Main",
+			getSessionFile: () => null,
+			getSessionSpawns: () => "*",
+		} as unknown as ToolSession;
+		const waitStart = Promise.withResolvers<void>();
+		const waitReturned = Promise.withResolvers<void>();
+		const subagentGate = Promise.withResolvers<string>();
+		const cellGate = Promise.withResolvers<void>();
+		let calls = 0;
+		let sawCellResult = false;
+		const mock = createMockModel({
+			handler: context => {
+				calls++;
+				if (calls > 1) {
+					sawCellResult = context.messages.some(message =>
+						typeof message.content === "string"
+							? message.content.includes("CELL_DONE")
+							: message.content.some(part => part.type === "text" && part.text.includes("CELL_DONE")),
+					);
+					return { content: ["CELL_RESULT_42"] };
+				}
+				// A started subagent and a backgrounded eval cell whose bridged wait waits on it.
+				manager.register("task", "Scout", () => subagentGate.promise, {
+					id: "Scout",
+					agentId: "Scout",
+					ownerId: "Main",
+				});
+				manager.register(
+					"eval",
+					"cell",
+					async () => {
+						await waitStart.promise;
+						await new WaitTool(toolSession).execute("bridged-wait", {}, undefined, undefined, {
+							parentToolCallId: "eval-call",
+						} as AgentToolContext);
+						waitReturned.resolve();
+						await cellGate.promise;
+						return "CELL_DONE";
+					},
+					{ id: "eval-cell", ownerId: "Main", toolCallId: "eval-call" },
+				);
+				return { content: ["STARTED"] };
+			},
+		});
+		const agent = new Agent({
+			getApiKey: () => "test-key",
+			initialState: { model: getBundledModel("anthropic", "claude-sonnet-4-5")!, systemPrompt: ["Test"], tools: [] },
+			convertToLlm,
+			streamFn: mock.stream,
+		});
+		const authStorage = await AuthStorage.create(":memory:");
+		authStorages.push(authStorage);
+		authStorage.keys.setRuntime("anthropic", "test-key");
+		const session = new AgentSession({
+			agent,
+			sessionManager: SessionManager.inMemory(),
+			settings,
+			modelRegistry: new ModelRegistry(authStorage),
+			agentId: "Main",
+			agentRegistry: registry,
+			asyncJobManager: manager,
+		});
+		const watched: string[] = [];
+		const watchCalled = Promise.withResolvers<void>();
+		const watchJobs = manager.watchJobs.bind(manager);
+		vi.spyOn(manager, "watchJobs").mockImplementation(ids => {
+			const count = watchJobs(ids);
+			watched.push(...ids);
+			watchCalled.resolve();
+			return count;
+		});
+		const paused = Promise.withResolvers<void>();
+		const unsubscribe = session.subscribe(event => {
+			if (event.type === "agent_pause") paused.resolve();
+		});
+		const run = runPrintMode(session, { mode: "text", messages: ["go"] });
+		try {
+			await paused.promise;
+			waitStart.resolve();
+			await watchCalled.promise;
+			// The cell's own wait must not watch the job running it: a watched job's
+			// delivery is suppressed, so it would stop holding this paused run open.
+			expect(watched).toEqual(["Scout"]);
+			expect(session.isRunActive).toBe(true);
+			expect(session.wakeSources?.jobs).toContain("eval-cell");
+
+			subagentGate.resolve("Scout found it");
+			await waitReturned.promise;
+			expect(manager.getJob("eval-cell")?.status).toBe("running");
+			expect(manager.getJob("eval-cell")?.abortController.signal.aborted).toBe(false);
+			expect(session.isRunActive).toBe(true);
+
+			cellGate.resolve();
+			expect(await run).toBe(0);
+			expect(lines.join("")).toBe("CELL_RESULT_42\n");
+			expect(sawCellResult).toBe(true);
+			expect(mock.calls).toHaveLength(2);
+		} finally {
+			unsubscribe();
+			waitStart.resolve();
+			subagentGate.resolve("cleanup");
+			cellGate.resolve();
+			await run.catch(() => {});
+			await manager.dispose();
+		}
 	});
 });

@@ -266,6 +266,45 @@ function pointer(
 	cx: WidgetContext,
 	hit?: Hit,
 ): boolean {
+	if (mouse.action === "press" && mouse.button === "left" && hit?.act === "x-prefs-key" && hit.value) {
+		const key = hit.value;
+		const editing = props.editing;
+		if (editing && editing.row !== undefined) {
+			// An open editor owns the keys: a footer click closes only it on Escape; other hints do nothing.
+			if (key === "escape") cx.emit({ type: "action", key: cx.keypath, act: "close", value: editing.row, mods: [] });
+			return true;
+		}
+		switch (key) {
+			case "enter":
+			case "space": {
+				const items = itemsOf(node);
+				const id = selectedRow(props, prefsProps(node).term, items);
+				const row = id === undefined ? undefined : findRow(props, id);
+				if (row) activateRow(row, cx);
+				return true;
+			}
+			case "tab":
+				// The program owns Tab (search/section focus/page switching): run the key it would see.
+				cx.emit({ type: "action", key: cx.keypath, act: "x-prefs-key", value: key, mods: [] });
+				return true;
+			case "escape":
+				if (isSearching(props))
+					cx.emit({ type: "action", key: cx.keypath, act: "x-prefs-key", value: key, mods: [] });
+				else cx.emit({ type: "action", key: cx.keypath, act: "close", mods: [] });
+				return true;
+			case "up":
+			case "down":
+				if (prefsProps(node).term?.sectionFocus) jumpSection(node, key === "down" ? 1 : -1, cx);
+				else moveRow(node, key === "down" ? 1 : -1, true, cx);
+				return true;
+			case "left":
+			case "right":
+				stepPage(node, key === "right" ? 1 : -1, cx);
+				return true;
+		}
+		return true;
+	}
+	if (hit?.act !== undefined) return false;
 	const item = hit?.item ?? "";
 	const colon = item.indexOf(":");
 	const kind = colon < 0 ? item : item.slice(0, colon);

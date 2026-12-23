@@ -39,13 +39,14 @@ describe("command reports in Tern", () => {
 			ui,
 			/** The composer's text. */
 			draft,
-			controller(session: object = {}): CommandController {
+			controller(session: object = {}, overrides: Record<string, unknown> = {}): CommandController {
 				return new CommandController({
 					shell: ui.shell,
 					keybindings: KeybindingsManager.inMemory(),
 					commandReportRows: () => undefined,
 					session,
 					showWarning: () => {},
+					...overrides,
 				} as unknown as InteractiveModeContext);
 			},
 			/** The sheet in the layer and the column it wraps. */
@@ -225,39 +226,106 @@ describe("command reports in Tern", () => {
 			resetSettingsForTest();
 		});
 
-		it("mounts the viewer as a report sheet whose title follows the open category, and Escape steps back out to the composer", async () => {
+		it("opens the Inspect page on Context, and Escape steps back out to the composer", async () => {
 			await using app = await tern();
 			const { ui, draft } = app;
 			app.controller(session).handleContextCommand();
 
-			const { overlay, content } = app.sheet();
-			expect(overlay.p).toEqual({
-				role: "zeta.overlay.report",
-				head: [
-					{ t: "Context", s: "strong" },
-					{ t: ` · ${session.model?.name}`, s: "muted" },
-				],
-				anchor: "center",
-				// A narrow pane: the viewer's list is tall enough to fill it.
-				size: "full",
-				modal: true,
-			});
-			expect(content.p.role).toBe("zeta.context");
+			const page = ui.surface("screen")!;
+			expect(page.role).toBe("zeta.inspect");
+			const tabs = ui.node("tabs", "tabs");
+			expect(tabs.p).toMatchObject({ role: "zeta.inspect.tabs", active: "context" });
+			expect(ui.shell.overlays.open()).toBe(true);
 
-			// The system prompt holds one block: activating it opens that entry, titled by its category.
+			// The system prompt holds one block: activating it opens that entry in the same page.
 			const categories = ui.node("list", "categories");
 			ui.send({ ev: "activate", sf: ui.sf, id: categories.id, item: ui.node("item", "system-prompt").id });
-			expect(ui.node("overlay").p.head).toEqual([
-				{ t: "Context", s: "strong" },
-				{ t: " · System Prompt", s: "muted" },
-			]);
+			expect(ui.surface("screen")!.role).toBe("zeta.inspect");
+			expect(ui.node("tabs", "tabs").p.active).toBe("context");
+			expect(ui.node("col", "entry-system-prompt%2F0")).toBeDefined();
 
 			pressKey(ui.shell, "escape");
-			expect(ui.node("overlay").p.head).toEqual(overlay.p.head);
+			expect(ui.node("list", "categories")).toBeDefined();
 			pressKey(ui.shell, "escape");
 			expect(ui.shell.overlays.open()).toBe(false);
 			ui.type("next");
 			expect(draft()).toBe("next");
+		});
+
+		it("scopes Context and Trajectory to the focused view and keeps Rewind main-only", async () => {
+			await using app = await tern();
+			const { ui } = app;
+			const focused = new AgentSession({
+				agent: new Agent({
+					getApiKey: () => "test-key",
+					initialState: {
+						model: session.model!,
+						systemPrompt: ["focused system unique"],
+						tools: [],
+						messages: [{ role: "user", content: "focused prompt unique", timestamp: 1 }],
+					},
+				}),
+				sessionManager: SessionManager.inMemory(tempDir.path()),
+				settings: Settings.isolated({ "compaction.enabled": false, "todo.enabled": false }),
+				modelRegistry: new ModelRegistry(authStorage),
+				autoTitle: false,
+			});
+			try {
+				focused.sessionManager.appendMessage({ role: "user", content: "focused prompt unique", timestamp: 1 });
+				focused.sessionManager.appendMessage({
+					role: "assistant",
+					content: [{ type: "text", text: "focused reply" }],
+					api: "anthropic-messages",
+					provider: "anthropic",
+					model: "claude-sonnet-4-5",
+					stopReason: "stop",
+					usage: {
+						input: 3,
+						output: 2,
+						cacheRead: 0,
+						cacheWrite: 0,
+						totalTokens: 5,
+						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+					},
+					timestamp: 2,
+				});
+				const warnings: string[] = [];
+				const controller = app.controller(session, {
+					focusedAgentId: "worker-1",
+					viewSession: focused,
+					showWarning: (message: string) => warnings.push(message),
+				});
+				controller.handleContextCommand();
+
+				const page = ui.surface("screen")!;
+				expect(page.role).toBe("zeta.inspect");
+				let tabs = ui.node("tabs", "tabs");
+				expect(tabs.p.active).toBe("context");
+				expect(JSON.stringify(tabs.p.items)).toContain('"s":"muted"');
+				const categories = ui.node("list", "categories");
+				ui.send({ ev: "activate", sf: ui.sf, id: categories.id, item: ui.node("item", "system-prompt").id });
+				let tree = JSON.stringify(ui.tree(page.id));
+				expect(tree).toContain("focused system unique");
+				expect(tree).not.toContain("one system block");
+
+				// Tab cycles Context <-> Trajectory and skips the muted Rewind tab.
+				ui.type("\t");
+				tabs = ui.node("tabs", "tabs");
+				expect(tabs.p.active).toBe("trajectory");
+				tree = JSON.stringify(ui.tree(ui.surface("screen")!.id));
+				expect(tree).toContain("focused prompt unique");
+				ui.type("\t");
+				expect(ui.node("tabs", "tabs").p.active).toBe("context");
+				ui.send({ ev: "select", sf: ui.sf, id: ui.node("tabs", "tabs").id, item: "rewind" });
+				expect(ui.node("tabs", "tabs").p.active).toBe("context");
+
+				// Direct rewind entry from a focused view warns and keeps the current page.
+				controller.openInspect("rewind");
+				expect(warnings).toEqual([expect.stringContaining("main session only")]);
+				expect(ui.surface("screen")!.role).toBe("zeta.inspect");
+			} finally {
+				await focused.dispose();
+			}
 		});
 	});
 });

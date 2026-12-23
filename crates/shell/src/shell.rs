@@ -182,16 +182,54 @@ struct ShellConfig {
 	seed:          Option<Image>,
 }
 
+/// Who owns the console/terminal of a shell's externals.
+///
+/// The product layers choose this explicitly from their execution host and
+/// console mode; the ambient environment never selects it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShellLayout {
+	/// Standalone/agent terminal default: every external leads its own
+	/// detached session on Unix (`setsid`, no controlling terminal) and gets a
+	/// private windowless pseudoconsole (owned) or hidden console (released)
+	/// on Windows. The certified standalone behavior.
+	#[default]
+	Terminal,
+	/// A viewer-owned terminal/PTY (the process shell started on a pseudo-
+	/// terminal): externals stay in this process's session and process group,
+	/// sharing its controlling terminal and the signals the terminal sends.
+	/// Only an explicit viewer capability (`supportsCustomView`) may select it.
+	Process,
+	/// A hosted backend with no visible terminal: on Unix every external
+	/// leads its own detached session (never sharing the serve process's
+	/// controlling terminal); on Windows every external gets its own hidden
+	/// console (`CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP`, `SW_HIDE`) in
+	/// its job, never the host's shared console.
+	Hosted,
+}
+
+impl ShellLayout {
+	/// The spawn session layout this shell layout selects.
+	#[must_use]
+	pub const fn sessions(self) -> Sessions {
+		match self {
+			Self::Terminal => Sessions::Detach,
+			Self::Process => Sessions::Inherit,
+			Self::Hosted => Sessions::Hosted,
+		}
+	}
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ShellOptions {
-	pub session_env:     Option<HashMap<String, String>>,
-	pub snapshot_path:   Option<String>,
-	pub minimizer:       Option<minimizer::MinimizerOptions>,
+	pub session_env:   Option<HashMap<String, String>>,
+	pub snapshot_path: Option<String>,
+	pub minimizer:     Option<minimizer::MinimizerOptions>,
 	/// Filesystem backing every run of the session (native by default).
-	pub filesystem:      Fs,
-	/// Share this process's console rather than creating a private `ConPTY` per
-	/// external. Backend-hosted shells use it to avoid Windows window flashes.
-	pub inherit_console: bool,
+	pub filesystem:    Fs,
+	/// Explicit terminal/console ownership layout. `None` selects the
+	/// constructor's default: [`ShellLayout::Terminal`] for [`Shell::new`],
+	/// [`ShellLayout::Process`] for [`Shell::for_process`].
+	pub layout:        Option<ShellLayout>,
 }
 
 struct ShellRunConfig {
@@ -263,17 +301,18 @@ pub struct ShellRunResult {
 
 #[derive(Debug, Clone, Default)]
 pub struct ShellExecuteOptions {
-	pub command:         String,
-	pub cwd:             Option<String>,
-	pub env:             Option<HashMap<String, String>>,
-	pub session_env:     Option<HashMap<String, String>>,
-	pub timeout_ms:      Option<u32>,
-	pub snapshot_path:   Option<String>,
-	pub minimizer:       Option<minimizer::MinimizerOptions>,
+	pub command:       String,
+	pub cwd:           Option<String>,
+	pub env:           Option<HashMap<String, String>>,
+	pub session_env:   Option<HashMap<String, String>>,
+	pub timeout_ms:    Option<u32>,
+	pub snapshot_path: Option<String>,
+	pub minimizer:     Option<minimizer::MinimizerOptions>,
 	/// Filesystem backing the command (native by default).
-	pub filesystem:      Fs,
-	/// Share this process's console in one-shot runs (Windows only).
-	pub inherit_console: bool,
+	pub filesystem:    Fs,
+	/// Explicit terminal/console ownership layout. `None` selects
+	/// [`ShellLayout::Terminal`].
+	pub layout:        Option<ShellLayout>,
 }
 
 pub type ShellExecuteResult = ShellRunResult;
@@ -297,24 +336,25 @@ impl SessionHandles {
 }
 
 pub struct Shell {
-	session:         Arc<TokioMutex<Option<ShellSessionCore>>>,
-	abort_state:     ShellAbortState,
-	config:          ShellConfig,
-	active:          ActiveSession,
+	session:     Arc<TokioMutex<Option<ShellSessionCore>>>,
+	abort_state: ShellAbortState,
+	config:      ShellConfig,
+	active:      ActiveSession,
 	/// The shell is this process's own ([`Shell::for_process`]).
-	process:         bool,
-	/// Externals share this process's console instead of receiving a private
-	/// pseudoconsole. A hosted backend has no UI console to draw, but it does
-	/// have a hidden one; sharing it avoids a conhost window per command.
-	inherit_console: bool,
+	process:     bool,
+	/// Which terminal/console ownership layout externals get.
+	layout:      ShellLayout,
 	/// The URL mounts of the session (`urlmap`); a fork starts with a copy.
-	mounts:          Mounts,
+	mounts:      Mounts,
 }
 
 impl Shell {
 	#[must_use]
 	pub fn new(options: Option<ShellOptions>) -> Self {
-		let inherit_console = options.as_ref().is_some_and(|opt| opt.inherit_console);
+		let layout = options
+			.as_ref()
+			.and_then(|opt| opt.layout)
+			.unwrap_or(ShellLayout::Terminal);
 		let config = match options {
 			None => ShellConfig {
 				session_env:   None,
@@ -338,7 +378,7 @@ impl Shell {
 			},
 		};
 		let mut shell = Self::with_config(config);
-		shell.inherit_console = inherit_console;
+		shell.layout = layout;
 		shell
 	}
 
@@ -346,13 +386,15 @@ impl Shell {
 	/// commands, as a service or on a pseudo-terminal it leads.
 	///
 	/// Every command reads the process's stdin and writes its stdout and
-	/// stderr directly: nothing is captured, streamed or minimized. Externals
-	/// stay in the process's session and process group, so they share its
-	/// controlling terminal and the signals the terminal sends. Everything
-	/// else is [`Shell::new`]'s: pi's utilities and tools resolve first and
+	/// stderr directly: nothing is captured, streamed or minimized. Externals'
+	/// session placement follows the explicit `layout` (`Process` by default,
+	/// sharing the process's controlling terminal; `Hosted` for a pipe-only
+	/// service; `Terminal` for a detached default). Everything else is
+	/// [`Shell::new`]'s: pi's utilities and tools resolve first and
 	/// `options.filesystem` serves URL paths.
 	#[must_use]
 	pub fn for_process(options: ShellOptions) -> Self {
+		let layout = options.layout.unwrap_or(ShellLayout::Process);
 		let mut shell = Self::with_config(ShellConfig {
 			session_env:   options.session_env,
 			snapshot_path: options.snapshot_path,
@@ -361,6 +403,7 @@ impl Shell {
 			seed:          None,
 		});
 		shell.process = true;
+		shell.layout = layout;
 		shell
 	}
 
@@ -371,7 +414,7 @@ impl Shell {
 			config,
 			active: ActiveSession::default(),
 			process: false,
-			inherit_console: false,
+			layout: ShellLayout::Terminal,
 			mounts: Mounts::default(),
 		}
 	}
@@ -391,7 +434,7 @@ impl Shell {
 			..self.config.clone()
 		});
 		fork.mounts = self.mounts.snapshot();
-		fork.inherit_console = self.inherit_console;
+		fork.layout = self.layout;
 		fork
 	}
 
@@ -446,7 +489,7 @@ impl Shell {
 			self.active.clone(),
 			self.config.clone(),
 			self.process,
-			self.inherit_console,
+			self.layout,
 			self.mounts.clone(),
 			run_config,
 			on_chunk,
@@ -520,7 +563,7 @@ pub async fn execute_shell(
 		.minimizer
 		.as_ref()
 		.map(minimizer::MinimizerConfig::from_options);
-	let inherit_console = options.inherit_console;
+	let layout = options.layout.unwrap_or_default();
 	let config = ShellConfig {
 		session_env:   options.session_env,
 		snapshot_path: options.snapshot_path,
@@ -539,7 +582,7 @@ pub async fn execute_shell(
 		speech: None,
 		commands: None,
 	};
-	run_shell_oneshot(config, run_config, on_chunk, cancel_token, inherit_console).await
+	run_shell_oneshot(config, run_config, on_chunk, cancel_token, layout).await
 }
 
 /// Optional per-stream raw byte sinks for [`execute_shell_streams`].
@@ -564,7 +607,7 @@ pub async fn execute_shell_streams(
 	streams: StreamSinks,
 	cancel_token: CancelToken,
 ) -> Result<ShellExecuteResult> {
-	let inherit_console = options.inherit_console;
+	let layout = options.layout.unwrap_or_default();
 	let config = ShellConfig {
 		session_env:   options.session_env,
 		snapshot_path: options.snapshot_path,
@@ -583,7 +626,7 @@ pub async fn execute_shell_streams(
 		speech:     None,
 		commands:   None,
 	};
-	run_shell_oneshot_streams(config, run_config, streams, cancel_token, inherit_console).await
+	run_shell_oneshot_streams(config, run_config, streams, cancel_token, layout).await
 }
 
 /// How long a cancelled run waits for its task to wind down before aborting
@@ -671,7 +714,7 @@ async fn run_shell_session(
 	active: ActiveSession,
 	config: ShellConfig,
 	process: bool,
-	inherit_console: bool,
+	layout: ShellLayout,
 	mounts: Mounts,
 	run_config: ShellRunConfig,
 	on_chunk: Option<Sender<String>>,
@@ -690,9 +733,7 @@ async fn run_shell_session(
 			let core = if let Some(core) = &mut *session_guard {
 				core
 			} else {
-				let core =
-					create_session_as(&config, Some(&tokio_cancel), process, inherit_console, mounts)
-						.await?;
+				let core = create_session_as(&config, Some(&tokio_cancel), layout, mounts).await?;
 				*active.lock() = Some(SessionHandles::of(&core.session));
 				session_guard.insert(core)
 			};
@@ -750,15 +791,14 @@ async fn run_shell_oneshot(
 	run_config: ShellRunConfig,
 	on_chunk: Option<Sender<String>>,
 	ct: CancelToken,
-	inherit_console: bool,
+	layout: ShellLayout,
 ) -> Result<ShellExecuteResult> {
 	let tokio_cancel = CancellationToken::new();
 	let mut task = tokio::spawn({
 		let tokio_cancel = tokio_cancel.clone();
 		async move {
 			// The session ends with this task: its background jobs end with it.
-			let mut session =
-				create_session_for_run(&config, Some(&tokio_cancel), inherit_console).await?;
+			let mut session = create_session_for_run(&config, Some(&tokio_cancel), layout).await?;
 			run_shell_command(&mut session, &run_config, on_chunk, tokio_cancel).await
 		}
 	});
@@ -786,14 +826,13 @@ async fn run_shell_oneshot_streams(
 	run_config: ShellRunConfig,
 	streams: StreamSinks,
 	ct: CancelToken,
-	inherit_console: bool,
+	layout: ShellLayout,
 ) -> Result<ShellExecuteResult> {
 	let tokio_cancel = CancellationToken::new();
 	let mut task = tokio::spawn({
 		let tokio_cancel = tokio_cancel.clone();
 		async move {
-			let mut session =
-				create_session_for_run(&config, Some(&tokio_cancel), inherit_console).await?;
+			let mut session = create_session_for_run(&config, Some(&tokio_cancel), layout).await?;
 			run_shell_command_streams(&mut session, &run_config, streams, tokio_cancel).await
 		}
 	});
@@ -949,7 +988,7 @@ fn merge_path_values(_existing: &str, incoming: &str) -> String {
 
 #[cfg(test)]
 async fn create_session(config: &ShellConfig) -> Result<ShellSessionCore> {
-	create_session_for_run(config, None, false).await
+	create_session_for_run(config, None, ShellLayout::Terminal).await
 }
 
 /// Copies the host environment into `vars` (the shell's starting
@@ -1049,18 +1088,16 @@ fn initial_cwd() -> BString {
 async fn create_session_for_run(
 	config: &ShellConfig,
 	cancel_token: Option<&CancellationToken>,
-	inherit_console: bool,
+	layout: ShellLayout,
 ) -> Result<ShellSessionCore> {
-	create_session_as(config, cancel_token, false, inherit_console, Mounts::default()).await
+	create_session_as(config, cancel_token, layout, Mounts::default()).await
 }
 
-/// [`create_session_for_run`] with `mounts` in front of its filesystem; with
-/// `process`, the session of a process's own shell ([`Shell::for_process`]).
+/// [`create_session_for_run`] with `mounts` in front of its filesystem.
 async fn create_session_as(
 	config: &ShellConfig,
 	cancel_token: Option<&CancellationToken>,
-	process: bool,
-	inherit_console: bool,
+	layout: ShellLayout,
 	mounts: Mounts,
 ) -> Result<ShellSessionCore> {
 	let cancel = cancel_token.cloned().unwrap_or_default();
@@ -1089,17 +1126,7 @@ async fn create_session_as(
 		runtime,
 		output_decoding: None,
 	};
-	let sessions = if process {
-		Sessions::Inherit
-	} else if cfg!(windows) && inherit_console {
-		// A hosted backend has no visible terminal. `Inherit` would make
-		// Windows attach Git/CMD children to its hidden console, which can
-		// allocate a visible console host; hidden mode gives every external
-		// its own `CREATE_NO_WINDOW` console instead.
-		Sessions::InheritHidden
-	} else {
-		Sessions::Detach
-	};
+	let sessions = layout.sessions();
 	let session = Session::start(session_config, config.seed.as_ref(), sessions)
 		.map_err(|err| Error::msg(format!("Failed to initialize shell: {err}")))?;
 	let mut core = ShellSessionCore {

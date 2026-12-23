@@ -1,7 +1,8 @@
 /** @jsxImportSource @linxiraos/pi-tui */
 /**
- * Resume a session (`/resume`). Tab switches to projects ordered by latest
- * activity, with up to five conversations per path until expanded. Search
+ * Resume a session (`/resume`). Tab switches to projects ordered by normalized
+ * path (stable as activity arrives), with up to five conversations per path
+ * until expanded; conversations inside each path stay newest-first. Search
  * still ranks matches across the full scope. The preview follows selection.
  *
  * Enter resumes; Backspace (on an empty query) asks to delete; F2 renames in
@@ -11,6 +12,7 @@ import * as path from "node:path";
 import {
 	batch,
 	computed,
+	effect,
 	type JSXNode,
 	type KeyEvent,
 	onCleanup,
@@ -20,26 +22,45 @@ import {
 	type UiNode,
 	tuiText,
 	tuiTextFmt,
+	untrack,
 } from "@linxiraos/pi-tui";
-import { formatBytes } from "@linxiraos/pi-utils";
+import { formatBytes, formatNumber, formatPercent } from "@linxiraos/pi-utils";
 import { currentLanguage, M } from "../../../i18n";
 import type { TspPickerAction, TspPickerGroup, TspPickerItem, TspSpan, TspTone } from "@linxiraos/pi-wire";
 import { RECENT_CONVERSATION_LIMIT } from "../../../modes/view-model/overlays/resume-tree";
 import {
 	compareSessionRecency,
 	rankSessionSearchMatches,
+	type LiveAgentInfo,
 	type SessionHistoryMatcher,
 	type SessionListing,
 	type SessionSelectorEntry,
 	type SessionSelectorStatus,
 } from "../../../modes/view-model/overlays/session-selector";
+import {
+	liveAgentActivity,
+	liveAgentLiveness,
+	livenessGlyph,
+	livenessLabel,
+	selectorActivity,
+	selectorLiveness,
+} from "../../../modes/view-model/overlays/session-liveness";
+import { compareResumePathKeys } from "../../../resume/order";
 import { resumePathKey } from "../../../resume/paths";
+import {
+	emptyProjectUsageSummary,
+	formatProjectUsageCost,
+	loadProjectUsage,
+	projectStatsFolders,
+	type ProjectUsageSummary,
+} from "../../../resume/project-usage";
 import { tokenHits } from "../../styles/pickers/common";
 import {
 	sessionModeDetailLabel,
 	sessionModeLabel,
 	sessionModeTone,
 	type SessionsLookTerm,
+	type SessionsLookUsage,
 } from "../../styles/pickers/sessions";
 import { findNode } from "../../styles/panels/common";
 import { applyEdit } from "../panels/common";
@@ -68,8 +89,18 @@ export interface SessionSelectorProps {
 	onSetPinned?(session: SessionSelectorEntry, pinned: boolean): Promise<void>;
 	/** Re-list the visible scope while the picker stays open (live running status). */
 	loadLive?(scope: "folder" | "all"): Promise<readonly SessionSelectorEntry[]>;
+	/** Cross-host sessions known when the picker opened (used by the live roster). */
+	readonly liveSessions?: readonly SessionSelectorEntry[];
+	/** Live agents from mesh/host peers known when the picker opened. */
+	readonly liveAgents?: readonly LiveAgentInfo[];
+	/** Refresh the cross-host live roster on demand. */
+	loadLiveRoster?(): Promise<{ sessions: readonly SessionSelectorEntry[]; agents?: readonly LiveAgentInfo[] }>;
 	/** Every project's sessions (Tab); absent: no scope switch. */
 	loadAllSessions?(): Promise<SessionListing>;
+	/** Initial scope when opened from a specific entry (e.g. the tab strip `+` opens all projects). */
+	readonly initialScope?: "folder" | "all";
+	/** Recent sessions shown per project before expanding (default: resume.recentCount / legacy limit). */
+	readonly recentLimit?: number;
 	/** The complete folder listing replacing the preliminary `sessions` once it settles. */
 	readonly completeSessions?: Promise<readonly SessionSelectorEntry[]>;
 	/** Session ids whose recorded prompts match a query (prompt history), merged into the ranking. */
@@ -95,6 +126,29 @@ export interface SessionSelectorProps {
 	now?(): number;
 	/** Local midnight of the day groups (default: from `now`). */
 	dayStart?(): number;
+	/** Override the project usage ledger loader (tests / alternate hosts). */
+	projectUsageLoader?(sessions: readonly SessionSelectorEntry[]): Promise<ProjectUsageSummary>;
+	/** Canonical project root for scoping usage folders; defaults from session cwds. */
+	readonly projectRoot?: string;
+}
+
+function usageLookFor(summary: ProjectUsageSummary): SessionsLookUsage {
+	if (summary.status !== "ready") {
+		return { status: summary.status, ...(summary.reason ? { reason: summary.reason } : {}) };
+	}
+	return {
+		status: "ready",
+		totalTokens: formatNumber(summary.totalTokens),
+		cacheHitRate: formatPercent(summary.cacheHitRate),
+		cost: formatProjectUsageCost(summary),
+		models: summary.topModels.map(model => ({
+			provider: model.provider,
+			model: model.model,
+			cacheHitRate: formatPercent(model.cacheHitRate),
+			share: summary.totalTokens > 0 ? model.totalTokens / summary.totalTokens : 0,
+			shareLabel: formatPercent(summary.totalTokens > 0 ? model.totalTokens / summary.totalTokens : 0),
+		})),
+	};
 }
 
 /** Focus the picker or the title field when the rename form takes its place. */
@@ -207,7 +261,8 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	const titles = signal(new Map<string, string>());
 	const deleted = signal(new Set<string>());
 	const pins = signal<ReadonlySet<string>>(props.pinnedIds ?? new Set());
-	const scope = signal<"folder" | "all">("folder");
+	const scope = signal<"folder" | "all">(props.initialScope === "all" && props.loadAllSessions ? "all" : "folder");
+	const recentLimit = (): number => Math.max(1, Math.floor(props.recentLimit ?? RECENT_CONVERSATION_LIMIT));
 	const global = signal<readonly SessionSelectorEntry[] | undefined>(undefined);
 	const message = signal<{ kind: "loading" | "error"; text: string } | undefined>(undefined);
 	const errorOpen = signal(false);
@@ -215,6 +270,11 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	/** The delete question's highlighted answer in the terminal (`Yes` first). */
 	const deleteAnswer = signal<"yes" | "no">("yes");
 	const rename = signal<{ session: SessionSelectorEntry; line: LineState } | undefined>(undefined);
+	const liveOpen = signal(false);
+	const stopConfirm = signal<SessionSelectorEntry | undefined>(undefined);
+	const liveSessions = signal<readonly SessionSelectorEntry[]>(props.liveSessions ?? props.sessions);
+	const liveAgents = signal<readonly LiveAgentInfo[]>(props.liveAgents ?? []);
+	const liveLoading = signal(false);
 	const search = signal<LineState>({ text: "", cursor: 0 });
 	const spinFrame = signal(0);
 	const folderSessions = signal<readonly SessionSelectorEntry[]>(props.sessions);
@@ -241,6 +301,69 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		);
 	};
 	adoptComplete(props.completeSessions, sessions => folderSessions.set(sessions));
+
+	/** Project-scope usage strip: loaded lazily for the folder scope only, never across all projects. */
+	const projectUsage = signal<ProjectUsageSummary | undefined>(undefined);
+	const usageKey = computed(() => {
+		if (scope() !== "folder") return "";
+		const sessions = folderSessions();
+		if (!props.projectUsageLoader && projectStatsFolders(sessions).length === 0) return "";
+		return sessions
+			.map(session => `${session.path}\0${session.cwd}`)
+			.sort()
+			.join("\n");
+	});
+	let usageRequest = 0;
+	let usageRetry: Timer | undefined;
+	onCleanup(() => clearTimeout(usageRetry));
+	const refreshUsage = (request: number, load: () => Promise<ProjectUsageSummary>): void => {
+		void load().then(
+			summary => {
+				if (!alive || request !== usageRequest) return;
+				projectUsage.set(summary);
+				if (summary.status === "indexing") {
+					clearTimeout(usageRetry);
+					usageRetry = setTimeout(() => {
+						if (alive && request === usageRequest) refreshUsage(request, load);
+					}, 1200);
+					(usageRetry as { unref?: () => void }).unref?.();
+				}
+			},
+			() => {
+				if (!alive || request !== usageRequest) return;
+				projectUsage.set(emptyProjectUsageSummary("unavailable"));
+			},
+		);
+	};
+	effect(() => {
+		const key = usageKey();
+		const request = ++usageRequest;
+		clearTimeout(usageRetry);
+		if (!key) {
+			projectUsage.set(undefined);
+			return;
+		}
+		const sessions = untrack(() => folderSessions());
+		projectUsage.set(emptyProjectUsageSummary("indexing"));
+		const loader = props.projectUsageLoader;
+		const load = (): Promise<ProjectUsageSummary> =>
+			loader
+				? loader(sessions)
+				: loadProjectUsage({
+						sessions: sessions.map(session => ({ path: session.path, cwd: session.cwd })),
+						projectRoot: props.projectRoot,
+					});
+		refreshUsage(request, load);
+	});
+	const usageLook = (): SessionsLookUsage | undefined => {
+		const summary = scope() === "folder" ? projectUsage() : undefined;
+		return summary ? usageLookFor(summary) : undefined;
+	};
+	const usageRowCount = (): number => {
+		const look = usageLook();
+		if (!look) return 0;
+		return look.status === "ready" && look.models.length > 0 ? 1 + look.models.length : 1;
+	};
 
 	const withEdits = (list: readonly SessionSelectorEntry[]): SessionSelectorEntry[] =>
 		list
@@ -272,7 +395,9 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			if (group) group.sessions.push(session);
 			else groups.set(key, { label: shortenPath(cwd), sessions: [session] });
 		}
-		return groups;
+		// Project groups keep their order as activity lands (stable normalized
+		// path order); only the conversations inside each group follow recency.
+		return new Map([...groups].sort(([a], [b]) => compareResumePathKeys(a, b)));
 	});
 	const visible = computed<SessionRow[]>(() => {
 		const groups = projects();
@@ -281,7 +406,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			const rows: SessionRow[] = [];
 			for (const [key, { label, sessions }] of groups) {
 				const count = sessions.length;
-				const shown = expanded.has(key) ? count : Math.min(count, RECENT_CONVERSATION_LIMIT);
+				const shown = expanded.has(key) ? count : Math.min(count, recentLimit());
 				for (let i = 0; i < shown; i++) {
 					const session = sessions[i]!;
 					rows.push({
@@ -334,10 +459,10 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		onCleanup(() => clearInterval(liveTimer));
 	}
 	let spinTimer: Timer | undefined;
-	if (props.loadLive || props.sessions.some(session => session.status === "running")) {
+	if (props.loadLive || props.sessions.some(session => selectorActivity(session) === "running")) {
 		spinTimer = setInterval(() => {
 			if (!alive) return;
-			if (visible().some(row => "session" in row && row.session.status === "running")) {
+			if (visible().some(row => "session" in row && selectorActivity(row.session) === "running")) {
 				spinFrame.set((spinFrame() + 1) % SPINNER_FRAMES.length);
 			}
 		}, 120);
@@ -404,8 +529,8 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		selectAt(Math.max(0, Math.min(list.length - 1, selectedIndex() + delta)));
 	};
 	const terminalRows = (): number => read(props.terminalRows) ?? 40;
-	/** Rows the session list may take: the frame, the search field, the hints and one spare row come off the terminal. */
-	const lineBudget = (): number => Math.max(8, terminalRows() - 8);
+	/** Rows the session list may take: the frame, the search field, the hints, usage strip and one spare row come off the terminal. */
+	const lineBudget = (): number => Math.max(8, terminalRows() - 8 - usageRowCount());
 	const pageSize = (): number => Math.max(2, Math.floor(lineBudget() / 2));
 
 	const setQuery = (line: LineState): void => {
@@ -421,7 +546,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		if (changed) followPreview();
 	};
 	const expand = (row: Extract<SessionRow, { projectKey: string }>): void => {
-		const next = projects()?.get(row.projectKey)?.sessions[RECENT_CONVERSATION_LIMIT];
+		const next = projects()?.get(row.projectKey)?.sessions[recentLimit()];
 		if (!next) return;
 		batch(() => {
 			expandedProjects.set(new Set([...expandedProjects(), row.projectKey]));
@@ -482,9 +607,8 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			errorOpen.set(true);
 		});
 	let stopping = false;
-	const stopSelected = async (): Promise<void> => {
-		const session = selected();
-		if (!session || session.status !== "running" || !props.onStop || stopping) return;
+	const stopSession = async (session: SessionSelectorEntry): Promise<void> => {
+		if (!props.onStop || stopping) return;
 		stopping = true;
 		try {
 			const result = await props.onStop(session);
@@ -495,6 +619,15 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		} finally {
 			stopping = false;
 		}
+	};
+	const stopSelected = async (): Promise<void> => {
+		const session = selected();
+		if (!session || selectorActivity(session) !== "running" || !props.onStop || stopping) return;
+		if ((session.liveClientCount ?? 0) > 1) {
+			stopConfirm.set(session);
+			return;
+		}
+		await stopSession(session);
 	};
 	const requestRename = (): void => {
 		const session = selected();
@@ -532,6 +665,29 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		pins.set(updated);
 	};
 	let toggling = false;
+	const ensureAllLoaded = async (): Promise<void> => {
+		if (global() || !props.loadAllSessions || toggling) return;
+		toggling = true;
+		message.set({ kind: "loading", text: M.resumeLoading });
+		try {
+			const listing = await props.loadAllSessions();
+			if (listing.complete && listing.sessions.some(session => !session.cwd)) {
+				// Index-only rows do not yet have the working directory used to group them.
+				global.set(await listing.complete);
+			} else {
+				global.set(listing.sessions);
+				adoptComplete(listing.complete, sessions => {
+					global.set(sessions);
+					if (scope() === "all") followPreview();
+				});
+			}
+			message.set(undefined);
+		} catch (err) {
+			showError(err);
+		} finally {
+			toggling = false;
+		}
+	};
 	const toggleScope = async (): Promise<void> => {
 		if (toggling || confirmDelete() || rename()) return;
 		if (scope() === "all") {
@@ -572,12 +728,37 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		});
 		followPreview();
 	};
+	// Opening directly into the all-projects scope (e.g. the tab strip `+`) loads it lazily.
+	effect(() => {
+		if (scope() === "all" && !global()) void ensureAllLoaded();
+	});
 
 	const onKey = (key: KeyEvent): boolean => {
 		if (key.kind === "release" || props.locked?.()) return true;
+		const keybindings = getKeybindings();
+		const pendingStop = stopConfirm();
+		if (pendingStop) {
+			if (matchesAppInterrupt(key, keybindings) || matchesSelectCancel(key, keybindings)) {
+				stopConfirm.set(undefined);
+			} else if (keybindings.matches(key, "tui.input.submit") || key.text === "S") {
+				stopConfirm.set(undefined);
+				void stopSession(pendingStop);
+			}
+			return true;
+		}
+		if (liveOpen()) {
+			if (
+				matchesAppInterrupt(key, keybindings) ||
+				key.id === "L" ||
+				key.id === "l" ||
+				key.text?.toLowerCase() === "l"
+			) {
+				liveOpen.set(false);
+			}
+			return true;
+		}
 		errorOpen.set(false);
 		const dialog = rename();
-		const keybindings = getKeybindings();
 		if (dialog) {
 			if (matchesSelectCancel(key, keybindings)) rename.set(undefined);
 			else if (keybindings.matches(key, "tui.input.submit")) void submitRename();
@@ -611,8 +792,21 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			requestProjectDelete();
 			return true;
 		}
-		if (key.text === "S" && search().text.length === 0 && selected()?.status === "running" && props.onStop) {
+		if (
+			key.text === "S" &&
+			search().text.length === 0 &&
+			selectorActivity(selected()) === "running" &&
+			props.onStop
+		) {
 			void stopSelected();
+			return true;
+		}
+		if (
+			key.text === "L" &&
+			search().text.length === 0 &&
+			(props.liveSessions || props.liveAgents || props.loadLiveRoster || liveCount() > 0)
+		) {
+			openLiveRoster();
 			return true;
 		}
 		if (keybindings.matches(key, "app.session.pin")) {
@@ -668,9 +862,17 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		const sessionItem = (session: SessionSelectorEntry): TspPickerItem => {
 			const first = firstDisplayedMessage(session).replace(/\s+/g, " ").trim();
 			const label = sessionLabel(session);
-			const badges: NonNullable<TspPickerItem["badges"]>[number][] = [
-				{ text: sessionModeLabel(session.mode), tone: sessionModeTone(session.mode), title: M.ssMode },
-			];
+			const badges: NonNullable<TspPickerItem["badges"]>[number][] = [];
+			const liveness = selectorLiveness(session);
+			const activity = selectorActivity(session);
+			if (liveness) {
+				badges.push({
+					text: `${livenessGlyph(liveness)} ${livenessLabel(liveness)}`,
+					tone: liveness === "live" ? "success" : "muted",
+					title: liveness === "live" ? "live" : liveness === "dead" ? "ended" : "unknown",
+				});
+			}
+			badges.push({ text: sessionModeLabel(session.mode), tone: sessionModeTone(session.mode), title: M.ssMode });
 			const modeDetail = sessionModeDetailLabel(session.modeDetail);
 			if (modeDetail) badges.push({ text: modeDetail, tone: "muted", title: M.ssMode });
 			if (session.parentSessionPath)
@@ -679,11 +881,12 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 					title: M.ssForkedFromFmt.replace("%s", parentLabel(session.parentSessionPath)),
 				});
 			if (session.path === props.currentSessionPath) badges.push({ text: M.resumeCurrentLabel, tone: "accent" });
-			if (session.status === "running")
+			if (activity === "running")
 				badges.push({
 					text: `${SPINNER_FRAMES[spinFrame() % SPINNER_FRAMES.length]} ${M.ssStatusRunning}`,
 					tone: "success",
 				});
+			else if (activity === "waiting") badges.push({ text: `… ${M.ssStatusPending}`, tone: "warning" });
 			const when = pickerDate(session.modified.getTime());
 			const detailSpans: TspSpan[] = [];
 			if (session.model) detailSpans.push({ t: session.model, s: "dim" });
@@ -757,14 +960,95 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		}
 		return out;
 	};
+	const liveRoster = computed(() => {
+		const rows: { id: string; glyph: string; text: string; detail: string }[] = [];
+		for (const session of liveSessions()) {
+			if (selectorLiveness(session) !== "live") continue;
+			const activity = selectorActivity(session);
+			rows.push({
+				id: `session:${session.id}`,
+				glyph: "●",
+				text: sessionLabel(session),
+				detail: [activity, session.liveSource, session.cwd].filter(Boolean).join(" · "),
+			});
+		}
+		for (const agent of liveAgents()) {
+			if (liveAgentLiveness(agent) !== "live") continue;
+			const activity = liveAgentActivity(agent);
+			rows.push({
+				id: `agent:${agent.address}`,
+				glyph: "●",
+				text: agent.id,
+				detail: [agent.role, activity, agent.local ? "local" : "mesh", agent.workspaceAlias ?? agent.workspaceId]
+					.filter(Boolean)
+					.join(" · "),
+			});
+		}
+		return rows;
+	});
+	const liveCount = computed(() => liveRoster().length);
+	const openLiveRoster = (): void => {
+		liveOpen.set(true);
+		const load = props.loadLiveRoster;
+		if (!load) return;
+		liveLoading.set(true);
+		void load()
+			.then(
+				next => {
+					if (!alive) return;
+					liveSessions.set(next.sessions);
+					liveAgents.set(next.agents ?? []);
+				},
+				() => {},
+			)
+			.finally(() => {
+				if (alive) liveLoading.set(false);
+			});
+	};
+	const liveRosterCard = (): JSXNode => (
+		<card
+			head={`● ${liveCount()} live`}
+			role="zeta.overlay.live-roster"
+			closeAction="close"
+			onAction={handleAction}
+			onKey={onKey}
+		>
+			<col gap="sm" role="zeta.live.roster">
+				{liveLoading() ? <text role="zeta.live.loading" text="Loading live roster…" /> : null}
+				{liveRoster().length === 0 ? (
+					<text role="zeta.live.empty" text="No live agents or sessions" />
+				) : (
+					liveRoster().map(entry => (
+						<text
+							key={entry.id}
+							role="zeta.live.entry"
+							spans={[
+								{ t: `${entry.glyph} `, s: "success" },
+								{ t: entry.text, s: "strong" },
+								...(entry.detail ? [{ t: ` · ${entry.detail}`, s: "muted" as const }] : []),
+							]}
+						/>
+					))
+				)}
+				<row key="hints" gap="md" role="zeta.overlay.hints" wrap={true}>
+					<row align="center" actions={{ click: "close" }}>
+						<text spans={[{ t: "Esc / L close", s: "muted" }]} />
+					</row>
+				</row>
+			</col>
+		</card>
+	);
 	const actions = (): TspPickerAction[] => {
 		const row = selectedRow();
 		const more = row && "projectKey" in row;
 		const out = [pickerAction("resume", more ? row.label : M.ssResumeAction, confirmKbd(), { primary: true })];
 		const session = selected();
 		const [deleteKey] = getKeybindings().keysFor("app.session.delete");
-		if (!more && session?.status === "running" && props.onStop) {
+		if (!more && selectorActivity(session) === "running" && props.onStop) {
 			out.push(pickerAction("stop", M.ssStopAction, "S"));
+		}
+		if (props.liveSessions || props.liveAgents || props.loadLiveRoster || liveCount() > 0) {
+			out.push(pickerAction("live", `● ${liveCount()} live`, "L"));
 		}
 		if (!more && props.onDelete && deleteKey) {
 			out.push(pickerAction("delete", M.resumeDeletePermanent, kbdOf(deleteKey)));
@@ -811,7 +1095,10 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		if (shown.continuationCount && shown.continuationCount > 0) {
 			facts.push({
 				k: [{ t: M.ssRotations, s: "muted" }],
-				v: M.ssRotationsFmt.replace("%d", String(shown.continuationCount)),
+				v:
+					shown.continuationCount === 1
+						? M.ssRotationsOne
+						: M.ssRotationsFmt.replace("%d", String(shown.continuationCount)),
 			});
 		}
 		if (shown.cwd) facts.push({ k: [{ t: M.ssFolder, s: "muted" }], v: cwdSpans(shown.cwd) });
@@ -848,32 +1135,49 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		];
 	};
 	/** The key hints under the list, naming only what this picker can do. */
-	const hints = (): string => {
+	const hintParts = (): readonly { readonly text: string; readonly act?: string }[] => {
 		const keybindings = getKeybindings();
-		const parts: string[] = [];
+		const parts: { text: string; act?: string }[] = [];
 		const deleteKeys = props.onDelete ? keybindings.keysFor("app.session.delete") : [];
-		if (deleteKeys.length > 0) parts.push(`${formatKeyHints(deleteKeys)} ${M.ssDeleteAction}`);
-		if (selected()?.status === "running" && props.onStop) parts.push(`${formatKeyHint("S")} ${M.ssStopAction}`);
-		if (props.onDelete) parts.push(`${formatKeyHint("D")} ${M.ssDeleteProject}`);
-		if (props.onRename) parts.push(`${formatKeyHint("f2")} ${M.ssRename}`);
+		if (deleteKeys.length > 0)
+			parts.push({ text: `${formatKeyHints(deleteKeys)} ${M.ssDeleteAction}`, act: "delete" });
+		if (selectorActivity(selected()) === "running" && props.onStop)
+			parts.push({ text: `${formatKeyHint("S")} ${M.ssStopAction}`, act: "stop" });
+		if (props.onDelete) parts.push({ text: `${formatKeyHint("D")} ${M.ssDeleteProject}`, act: "delete-project" });
+		if (props.onRename) parts.push({ text: `${formatKeyHint("f2")} ${M.ssRename}`, act: "rename" });
 		if (props.onSetPinned) {
 			const session = selected();
 			const pinned = session !== undefined && pins().has(session.id);
 			const [pinKey] = keybindings.keysFor(pinned ? "app.session.unpin" : "app.session.pin");
-			if (pinKey) parts.push(`${formatKeyHint(pinKey)} ${pinned ? M.resumeUnpinAction : M.resumePinAction}`);
+			if (pinKey)
+				parts.push({
+					text: `${formatKeyHint(pinKey)} ${pinned ? M.resumeUnpinAction : M.resumePinAction}`,
+					act: "pin",
+				});
 		}
-		parts.push(`${formatKeyHint("enter")} ${M.ssSelectAction}`);
-		parts.push(`${formatKeyHint("tab")} ${scope() === "all" ? M.ssCurrentFolder : M.ssAllProjects}`);
-		parts.push(`${formatKeyHint(appInterruptKeys(keybindings)[0] ?? "escape")} ${M.ssCancelAction}`);
-		return `[${parts.join(" · ")}]`;
+		if (props.liveSessions || props.liveAgents || props.loadLiveRoster || liveCount() > 0)
+			parts.push({ text: `${formatKeyHint("L")} ${liveCount()} live`, act: "live" });
+		parts.push({ text: `${formatKeyHint("enter")} ${M.ssSelectAction}`, act: "resume" });
+		parts.push({
+			text: `${formatKeyHint("tab")} ${scope() === "all" ? M.ssCurrentFolder : M.ssAllProjects}`,
+			act: "scope",
+		});
+		parts.push({
+			text: `${formatKeyHint(appInterruptKeys(keybindings)[0] ?? "escape")} ${M.ssCancelAction}`,
+			act: "close",
+		});
+		return parts;
 	};
 	const term = (): SessionsLookTerm => {
 		const at = now();
 		const cwd = showCwd();
 		const grouped = browseProjects();
 		const choice = confirmDelete();
+		const pendingStop = stopConfirm();
 		const dialog = rename();
 		const scopeLabel = props.scopeLabel ?? (scope() === "all" ? M.ssAllProjects : M.ssCurrentFolder);
+		const usage = usageLook();
+		const hints = hintParts();
 		return {
 			look: "zeta.sessions",
 			title: props.title ?? `${M.ssTitleResume} (${scopeLabel})`,
@@ -891,8 +1195,12 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 					current: session.path === props.currentSessionPath,
 					pinned: pins().has(session.id),
 					status: session.status,
+					liveness: selectorLiveness(session),
+					activity: selectorActivity(session),
 					statusGlyph:
-						session.status === "running" ? SPINNER_FRAMES[spinFrame() % SPINNER_FRAMES.length] : undefined,
+						selectorActivity(session) === "running"
+							? SPINNER_FRAMES[spinFrame() % SPINNER_FRAMES.length]
+							: undefined,
 					mode: session.mode ?? "normal",
 					...(session.modeDetail ? { modeDetail: session.modeDetail } : {}),
 					...(session.model ? { model: session.model } : {}),
@@ -903,23 +1211,33 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 				};
 			}),
 			message: message(),
-			...(choice
+			...(pendingStop
 				? {
 						confirm: {
-							name:
-								choice.sessions.length === 1
-									? choice.label
-									: M.ssDeleteProjectFmt
-											.replace("%d", String(choice.sessions.length))
-											.replace("%s", choice.label),
-							answer: deleteAnswer(),
-							title: choice.sessions.length === 1 ? M.ssDeleteSessionTitle : M.ssDeleteProjectTitle,
+							name: `${sessionLabel(pendingStop)} · ${pendingStop.liveClientCount ?? 0} clients`,
+							answer: "yes" as const,
+							title: "Stop running turn?",
 						},
 					}
-				: {}),
+				: choice
+					? {
+							confirm: {
+								name:
+									choice.sessions.length === 1
+										? choice.label
+										: M.ssDeleteProjectFmt
+												.replace("%d", String(choice.sessions.length))
+												.replace("%s", choice.label),
+								answer: deleteAnswer(),
+								title: choice.sessions.length === 1 ? M.ssDeleteSessionTitle : M.ssDeleteProjectTitle,
+							},
+						}
+					: {}),
 			...(dialog ? { rename: dialog.line } : {}),
 			empty: cwd ? M.ssNoSessionsFound : M.ssEmptyNoFolderSessions,
-			hints: hints(),
+			...(usage ? { usage } : {}),
+			hints: `[${hints.map(part => part.text).join(" · ")}]`,
+			hintSegments: hints,
 			budget: lineBudget(),
 			...(props.fillHeight ? { fill: terminalRows() } : {}),
 		};
@@ -928,6 +1246,22 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	const handleAction = (act: string): void => {
 		if (props.locked?.()) return;
 		errorOpen.set(false);
+		if (act === "rename-submit") {
+			if (rename()) void submitRename();
+			return;
+		}
+		if (stopConfirm()) {
+			if (act === "stop-confirm") {
+				const target = stopConfirm();
+				stopConfirm.set(undefined);
+				if (target) void stopSession(target);
+			} else if (act === "close" || act === "cancel") stopConfirm.set(undefined);
+			return;
+		}
+		if (liveOpen()) {
+			if (act === "close" || act === "cancel") liveOpen.set(false);
+			return;
+		}
 		const choice = confirmDelete();
 		if (act === "delete-confirm") void doDelete();
 		else if (act === "cancel") {
@@ -939,6 +1273,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			else props.onCancel();
 		} else if (choice || rename()) return;
 		else if (act === "resume") resume();
+		else if (act === "live") openLiveRoster();
 		else if (act === "stop") void stopSelected();
 		else if (act === "delete") requestDelete();
 		else if (act === "delete-project") requestProjectDelete();
@@ -955,8 +1290,8 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 
 	/** While renaming, the sheet gives way to the session card holding the rename form. */
 	const renameCard = (): JSXNode => {
-		const hint = (keys: string[][], label: string): JSXNode => (
-			<row align="center" gap="xs">
+		const hint = (keys: string[][], label: string, act?: string): JSXNode => (
+			<row align="center" gap="xs" actions={act === undefined ? undefined : { click: act }}>
 				{keys.map(k => (
 					<kbd keys={k} />
 				))}
@@ -1005,9 +1340,9 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 					{hint([["D"]], M.ssDeleteProject)}
 					{hint([["f2"]], M.ssRename)}
 					{hint([actionKbd("app.session.pin", "alt+k")], M.resumePinAction)}
-					{hint([confirmKbd()], M.ssSelectAction)}
+					{hint([confirmKbd()], M.ssSelectAction, "rename-submit")}
 					{hint([["tab"]], M.ssAllProjects)}
-					{hint([interruptKbd()], M.ssCancelAction)}
+					{hint([interruptKbd()], M.ssCancelAction, "close")}
 				</row>
 			</card>
 		);
@@ -1017,6 +1352,8 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	return () =>
 		renaming() ? (
 			renameCard()
+		) : liveOpen() ? (
+			liveRosterCard()
 		) : (
 			<picker
 				icon="history"
@@ -1028,6 +1365,20 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 				preview="side"
 				query={() => search().text}
 				cursor={() => search().cursor}
+				subtitle={() => {
+					// Tern's native picker ignores the terminal look's footer strip; reuse the existing subtitle primitive.
+					const look = usageLook();
+					if (!look || look.status !== "ready") return undefined;
+					const parts = [
+						`${M.ssUsageTokens} ${look.totalTokens}`,
+						`${M.ssUsageCacheHit} ${look.cacheHitRate}`,
+						`${M.ssUsageCost} ${look.cost}`,
+						...look.models.map(
+							model => `${model.model || model.provider} ${model.shareLabel} (${model.cacheHitRate})`,
+						),
+					];
+					return parts.join(" · ");
+				}}
 				placeholder={placeholder}
 				columns={[
 					{ id: "when", format: "time" },
@@ -1045,6 +1396,14 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 				message={() => (state() !== "ready" ? message()?.text : undefined)}
 				empty={() => (scope() === "all" || !props.loadAllSessions ? M.resumeEmptyAll : M.resumeEmptyProject)}
 				confirm={() => {
+					const pendingStop = stopConfirm();
+					if (pendingStop) {
+						return {
+							text: `${sessionLabel(pendingStop)} is running with ${pendingStop.liveClientCount ?? 0} clients attached. Stop it?`,
+							act: "stop-confirm",
+							label: M.ssStopAction,
+						};
+					}
 					const choice = confirmDelete();
 					return choice
 						? {

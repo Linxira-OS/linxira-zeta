@@ -1,3 +1,4 @@
+<!-- Zeta modification; see terminal/ZETA-MODIFICATIONS.md. -->
 # Building Wave Terminal
 
 These instructions are for setting up dependencies and building Wave Terminal from source on macOS, Linux, and Windows.

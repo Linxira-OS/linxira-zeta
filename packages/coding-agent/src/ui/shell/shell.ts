@@ -30,6 +30,7 @@ import {
 	signal,
 	startHost,
 	type UiNode,
+	jsx,
 	untrack,
 } from "@linxiraos/pi-tui";
 import type { InputEvent, TerminalDriverOptions } from "@linxiraos/pi-tui/driver/index";
@@ -50,10 +51,11 @@ function ensureTerminalStylesLoaded(): void {
 	require("../styles");
 }
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
+import { M } from "../../i18n";
 import { copyToClipboard, isClipboardTerminalLocal } from "../../utils/clipboard";
 import { AmbientStateSignal } from "./ambient";
 import { Dock, type DockSlot, NATIVE_DOCK, NATIVE_TAIL, TERMINAL_DOCK } from "./dock";
-import { Overlays } from "./overlays";
+import { type OverlayHandle, Overlays } from "./overlays";
 import { Transcript } from "./transcript";
 import { Slot, type ViewFactory } from "./views";
 
@@ -117,6 +119,8 @@ export class Shell {
 	 * ANSI terminal ignores it rather than folding it into the dock.
 	 */
 	readonly side = new Slot();
+	/** The fixed top strip (connected-mode session tabs), above the transcript. */
+	readonly header = new Slot();
 	readonly overlays: Overlays;
 	readonly surface: Surface;
 	readonly #native: Signal<boolean> = signal(false);
@@ -134,6 +138,9 @@ export class Shell {
 	#home: UiNode | null = null;
 	#host: Host | undefined;
 	#theme: Accessor<Theme> | undefined;
+	/** The transient "copied" toast (terminal right-click copy), while it shows. */
+	#copyToast: OverlayHandle | undefined;
+	#copyToastTimer: Timer | undefined;
 
 	constructor() {
 		this.overlays = new Overlays({
@@ -148,6 +155,7 @@ export class Shell {
 			// Built inside the surface's root so it is disposed with the surface.
 			const ambient = this.ambient.createNode();
 			return {
+				header: this.header.view,
 				main: () => (this.#native() ? [this.transcript.nativeNodes, nativeTail] : this.transcript.nodes),
 				dock: () => [this.ambient.enabled() ? ambient : undefined, this.#native() ? nativeDock : terminalDock],
 				layer: this.overlays.nodes,
@@ -208,6 +216,45 @@ export class Shell {
 		this.side.set(view);
 	}
 
+	/** Mount the fixed top strip (`undefined` empties it). */
+	setHeader(view: ViewFactory | undefined): void {
+		this.header.set(view);
+	}
+
+	/**
+	 * Show the transient "copied" toast a terminal right-click selection raises
+	 * (top overlay, never focused, gone after a moment). A second copy replaces it.
+	 */
+	#showCopiedToast(): void {
+		this.#copyToast?.close();
+		clearTimeout(this.#copyToastTimer);
+		this.#copyToastTimer = undefined;
+		const handle: OverlayHandle = this.overlays.show(
+			() =>
+				jsx("overlay", {
+					anchor: "top",
+					role: "zeta.toast.copied.overlay",
+					term: { width: 32 },
+					children: jsx("toast", { role: "zeta.toast.copied", text: M.btwCopiedToClipboard }),
+				}),
+			{
+				focus: false,
+				onClose: () => {
+					if (this.#copyToast !== handle) return;
+					this.#copyToast = undefined;
+					clearTimeout(this.#copyToastTimer);
+					this.#copyToastTimer = undefined;
+				},
+			},
+		);
+		this.#copyToast = handle;
+		this.#copyToastTimer = setTimeout(() => {
+			this.#copyToastTimer = undefined;
+			handle.close();
+		}, 1600);
+		this.#copyToastTimer.unref?.();
+	}
+
 	/** Start rendering on the process terminal. */
 	async start(options: ShellStartOptions): Promise<void> {
 		const host = await startHost({
@@ -233,8 +280,10 @@ export class Shell {
 			...(options.spinnerInterval !== undefined ? { spinnerInterval: options.spinnerInterval } : {}),
 			...(options.reduceMotion ? { reduceMotion: options.reduceMotion } : {}),
 			...(options.screen ? { screen: options.screen } : {}),
-			copySelection: text =>
-				void copyToClipboard(text, { terminalOnly: !isClipboardTerminalLocal(), passthrough: true }),
+			copySelection: text => {
+				void copyToClipboard(text, { terminalOnly: !isClipboardTerminalLocal(), passthrough: true });
+				this.#showCopiedToast();
+			},
 			isPrompt: node => this.transcript.blockOf(node)?.prompt === true,
 			...(options.copyOnSelect ? { copyOnSelect: options.copyOnSelect } : {}),
 			...(options.wheelLines ? { wheelLines: options.wheelLines } : {}),
@@ -298,6 +347,10 @@ export class Shell {
 	async stop(): Promise<void> {
 		const host = this.#host;
 		this.#host = undefined;
+		clearTimeout(this.#copyToastTimer);
+		this.#copyToastTimer = undefined;
+		this.#copyToast?.close();
+		this.#copyToast = undefined;
 		this.#unwatchResize?.();
 		this.#unwatchResize = undefined;
 		this.#unwatchHost?.();

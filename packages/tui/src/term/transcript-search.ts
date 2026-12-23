@@ -2,8 +2,9 @@ import type { InputEvent } from "../driver/contract";
 import type { TextEdit } from "../events";
 import { UiNode } from "../node";
 import { batch, createRoot, signal } from "../reactive";
+import { tuiText, tuiTextFmt } from "../i18n";
 import { flattenLine, singleLine, stripControl } from "../text/sanitize";
-import { padTo, truncate } from "../text/width";
+import { padTo, truncate, visibleWidth } from "../text/width";
 import { widgetKeyMatches, widgetKeys } from "./keymap";
 import { type PaintEnvironment, paintNode } from "./paint";
 import { plainTranscriptText, styleTranscriptCells, transcriptLine } from "./transcript-cells";
@@ -260,23 +261,28 @@ export class TranscriptSearch {
 			? ""
 			: this.#matches.length
 				? `${this.#selected + 1}/${this.#matches.length}`
-				: "No matches";
-		const prefix = width >= 15 ? "Find: " : "/".slice(0, width - 1);
-		const available = width - prefix.length - 1;
+				: tuiText("tsNoMatches", "No matches");
+		const prefix = width >= 15 ? tuiText("tsFindLabel", "Find: ") : "/".slice(0, width - 1);
+		const prefixWidth = visibleWidth(prefix);
+		const available = width - prefixWidth - 1;
 		const next = widgetKeys("select.confirm")[0] ?? "ctrl+g";
 		const cancel = widgetKeys("select.cancel")[0] ?? "ctrl+c";
-		const hint = `  ${next} next · ctrl+enter keep · ${cancel} cancel`;
-		const help = available >= count.length + hint.length + 22 ? hint : "";
-		const controls = available >= count.length + help.length + 6 ? " ↑ ↓" : "";
+		const hint = tuiTextFmt("tsHintFmt", "  %s next · ctrl+enter keep · %s cancel", next, cancel);
+		const countWidth = visibleWidth(count);
+		const hintWidth = visibleWidth(hint);
+		const help = available >= countWidth + hintWidth + 22 ? hint : "";
+		const helpWidth = visibleWidth(help);
+		const controls = available >= countWidth + helpWidth + 6 ? " ↑ ↓" : "";
 		const suffix = truncate(`${count ? ` ${count}` : ""}${help}${controls}`, available, "");
-		const fieldWidth = width - prefix.length - suffix.length;
+		const suffixWidth = visibleWidth(suffix);
+		const fieldWidth = width - prefixWidth - suffixWidth;
 		const field = paintNode(this.#env, this.#field, fieldWidth);
 		this.#barRow = row;
 		this.#nextCol = controls ? width - 1 : -1;
 		this.#previousCol = controls ? width - 3 : -1;
 		return {
 			text: prefix + padTo(field.rows[0] ?? "", fieldWidth) + this.#env.theme().fg("dim", suffix),
-			col: prefix.length + Math.min(fieldWidth - 1, Math.max(0, field.cursor?.col ?? 0)),
+			col: prefixWidth + Math.min(fieldWidth - 1, Math.max(0, field.cursor?.col ?? 0)),
 		};
 	}
 }

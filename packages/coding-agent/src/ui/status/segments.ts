@@ -6,6 +6,7 @@
 import { pathToFileURL } from "node:url";
 import type { SymbolSet } from "@linxiraos/pi-tui/theme/contract";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
+import { truncate, visibleWidth } from "@linxiraos/pi-tui/text/width";
 import { formatDuration, formatNumber } from "@linxiraos/pi-utils";
 import type { TspSpan, TspTone } from "@linxiraos/pi-wire";
 import type { StatusLineSegmentId } from "../../config/status-line-schema";
@@ -249,12 +250,12 @@ function loopLimit(limit: NonNullable<StatusFacts["loop"]>["limit"], now: number
 	return `${seconds}s left`;
 }
 
-/** Loop condition as `until: <command>`, cut to 40 columns. */
+/** Loop condition as `until: <command>`, cut to 40 cells. */
 function loopCondition(condition: NonNullable<NonNullable<StatusFacts["loop"]>["condition"]>): string {
 	const label = condition.until ? "until" : "while";
 	const command = sanitizeStatusText(condition.command);
-	const room = Math.max(1, 40 - label.length - 2);
-	return `${label}: ${command.length > room ? `${command.slice(0, Math.max(0, room - 1))}…` : command}`;
+	const room = Math.max(1, 40 - visibleWidth(label) - 2);
+	return `${label}: ${truncate(command, room, "…")}`;
 }
 
 function modeSeg(input: SegInput): SegView | null {
@@ -518,10 +519,13 @@ function costSeg(input: SegInput): SegView | null {
 
 function contextSeg(input: SegInput): SegView {
 	const { facts } = input;
-	const { percent, window, tokens } = facts.context;
+	const { percent, window, tokens, compactions } = facts.context;
 	const level = contextLevel(percent ?? 0, window);
 	const color = contextColor(level);
-	const text = percent === null && window > 0 ? formatNumber(window) : formatContextUsage(percent, window, tokens);
+	const text =
+		percent === null && window > 0
+			? formatNumber(window) + compactionMark(facts.context)
+			: formatContextUsage(percent, window, tokens, compactions);
 	const spans: TspSpan[] = [span(text, color)];
 	const pieces: LookPiece[] = [{ icon: "context" }, { t: text, s: color }];
 	if (facts.autoCompact) {
@@ -570,7 +574,7 @@ function usageSeg(input: SegInput): SegView | null {
 	const groups: TspSpan[][] = [];
 	if (quota.tier) {
 		const tier = sanitizeStatusText(quota.tier);
-		if (tier) groups.push([span(tier.length > 40 ? `${tier.slice(0, 39)}…` : tier, nativeAccent(input, "accent"))]);
+		if (tier) groups.push([span(truncate(tier, 40, "…"), nativeAccent(input, "accent"))]);
 	}
 	const window = (label: string, percent: number, reset: number | undefined, unit: "m" | "h", floor: boolean) => {
 		const whole = floor ? Math.floor(percent) : Math.round(percent);
@@ -752,7 +756,9 @@ export function segmentView(
 				{ icon: "context", s: "statusLineContext" },
 				{ t: text, s: "statusLineContext" },
 			];
-			const mark = compactionMark(facts.context);
+			const percentageShown =
+				settings.leftSegments.includes("context_pct") || settings.rightSegments.includes("context_pct");
+			const mark = percentageShown ? "" : compactionMark(facts.context);
 			if (mark) {
 				spans.push(span(mark, "dim"));
 				pieces.push({ t: mark, s: "dim" });

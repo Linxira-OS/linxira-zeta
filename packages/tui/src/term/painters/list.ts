@@ -58,9 +58,11 @@ definePainter("list", (node, cx): Block => {
 	const rows: string[] = [];
 	const hits: Hit[] = [];
 	const inner = Math.max(0, cx.width - 2);
+	const hoveredItem = cx.hovered(node)?.item;
 	for (const item of shown) {
 		const key = item.key();
 		const selected = selectable && key !== undefined && key === props.selected;
+		const hovered = selectable && !selected && key !== undefined && key === hoveredItem;
 		const marker = selectable
 			? selected
 				? theme.style("accent", theme.symbols.symbol("nav.cursor") || "❯")
@@ -70,7 +72,9 @@ definePainter("list", (node, cx): Block => {
 		const start = rows.length;
 		for (let r = 0; r < block.rows.length; r++) {
 			const row = block.rows[r]!;
-			rows.push(`${r === 0 ? marker : " "} ${selected ? theme.style("strong", row) : row}`);
+			let line = `${r === 0 ? marker : " "} ${selected ? theme.style("strong", row) : row}`;
+			if (selected || hovered) line = theme.bg("selectedBg", truncate(line, cx.width, ""));
+			rows.push(line);
 		}
 		if (block.rows.length > 0)
 			hits.push({

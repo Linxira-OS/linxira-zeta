@@ -98,6 +98,12 @@ import { loadPromptTemplates as loadPromptTemplatesInternal, type PromptTemplate
 import { buildServiceTierByFamily } from "./config/service-tier";
 import { bindEffects, combine } from "./config/registry";
 import { findScopedSettings, Settings } from "./config/settings";
+import {
+	getProcessExecutionHost,
+	resolveConsoleMode,
+	type ConsoleMode,
+	type ExecutionHost,
+} from "./exec/execution-layout";
 import type { CursorMcpResourceAdapter } from "./cursor";
 import type * as CursorBridgeTools from "./cursor-bridge-tools";
 import { daemonMutex } from "./daemon/modules/mutex";
@@ -159,6 +165,7 @@ import { resolvePath } from "./extensibility/utils";
 import {
 	type LoadSkillsOptions,
 	loadSkills as loadSkillsInternal,
+	loadSkillsFromDir as loadSkillsFromDirInternal,
 	type Skill,
 	type SkillWarning,
 	setActiveSkills,
@@ -189,6 +196,7 @@ import { isEvalNamespaceTool, MCPEvalNamespaceCatalog } from "./mcp/eval-namespa
 import { mapPromptArguments } from "./mcp/prompt-args";
 import { MCP_CONNECTION_STATUS_EVENT_CHANNEL, type McpConnectionStatusEvent } from "./mcp/startup-events";
 import { resolveMCPToolAlias } from "./mcp/tool-bridge";
+import { createMcpAdmin } from "./mcp/management";
 import { createSessionMemoryRuntimeContext, resolveMemoryBackend } from "./memory-backend";
 import { cfgMemoryBackend } from "./memory-backend/settings";
 import { MEMORY_BACKEND_TOOL_NAMES } from "./memory-backend/tool-names";
@@ -250,6 +258,7 @@ import {
 	USER_INTERRUPT_LABEL,
 	wrapSteeringForModel,
 } from "./session/messages";
+import { clampProviderContextAudio } from "./session/provider-audio-budget";
 import {
 	capArchiveFrameBytes,
 	clampProviderContextImageBytes,
@@ -367,6 +376,21 @@ import { ToolConversationState } from "./tools/tool-state";
 import { WriteTool } from "./tools/write";
 import { createTeamTools, createVibeTools } from "./tools/vibe";
 import {
+	personaPackLocation,
+	personaPromptSection,
+	readPersona,
+	validatePersonaPackPolicy,
+	type TeamPersonaBinding,
+	type TeamPersonaRecord,
+} from "./team/personas";
+import { validateDevPluginDirectoryAt } from "./extensibility/plugins/dev/manifest";
+import {
+	activeSessionPluginScope,
+	createSessionPluginScope,
+	runWithSessionPluginScope,
+	type SessionPluginScope,
+} from "./extensibility/plugins/session-scope";
+import {
 	createModelJobCaptionWriter,
 	createModelJobWidgetAuthor,
 	type JobCaptionWriter,
@@ -385,6 +409,7 @@ import { ToolContextStore } from "./tools/context";
 import { IrcBus } from "./irc/bus";
 import { isIrcEnabled } from "./irc/messaging";
 import { isDesignEnabled } from "./design/config";
+import { createDesignAdmin } from "./design/lifecycle";
 import { designTool } from "./design/tool";
 import { imageGenTool } from "./tools/image-gen";
 import { isFindEnabled } from "./tools/jfind";
@@ -421,6 +446,7 @@ import {
 	cfgToolsCommands,
 	cfgToolsCommandDocs,
 	cfgToolsCommandInline,
+	cfgToolsDisabled,
 	cfgSessionToolGates,
 	cfgTodoBackend,
 } from "./tools/settings";
@@ -489,6 +515,8 @@ import {
 	cfgMcpIdleStopMinutes,
 	cfgMcpShared,
 	cfgMcpStartupTimeoutMs,
+	cfgMcpPresetSculta,
+	cfgMcpPresetStylekit,
 } from "./mcp/settings";
 import { cfgSecretsEnabled } from "./secrets/settings";
 import {
@@ -983,8 +1011,9 @@ export interface CreateAgentSessionOptions {
 	/** Limit the session to explicitly supplied tool names, without discovered extras. */
 	restrictToolNames?: boolean;
 	/**
-	 * Per-runtime agent profile options. The profile's `memoryNamespace` is
-	 * pinned on the session header before memory backends resolve their scope.
+	 * Per-runtime agent profile options. The profile's `memoryNamespace` and
+	 * `memoryScopes` are pinned on the session header before memory backends
+	 * resolve their read set and write target.
 	 */
 	agentProfile?: AgentProfileOptions;
 	/**
@@ -1015,6 +1044,17 @@ export interface CreateAgentSessionOptions {
 	/** Task recursion depth (for subagent sessions). Default: 0 */
 	taskDepth?: number;
 	/**
+	 * Live session-scoped plugin overrides. Top-level sessions create their own
+	 * scope; subagents inherit the active parent scope unless one is supplied.
+	 */
+	pluginScope?: SessionPluginScope;
+	/**
+	 * First-level Team persona binding (ADR-0094). Set only by a Team main's
+	 * spawn for a depth-1 worker whose role matches an enabled persona; nested
+	 * workers never inherit it.
+	 */
+	teamPersona?: TeamPersonaBinding;
+	/**
 	 * Mark the session as a `/tan` fork: an idle wait then steers the fork to
 	 * wait again while its assignment is blocked.
 	 */
@@ -1032,6 +1072,10 @@ export interface CreateAgentSessionOptions {
 	 * "main" for a top-level session / "sub" for a subagent.
 	 */
 	agentName?: string;
+	/** Explicit Host-granted capabilities for this session; omitted means none. */
+	hostGrants?: readonly string[];
+	/** Host capabilities the active preset declares it may use. */
+	requiredHostGrants?: readonly string[];
 	/** Optional shared agent registry for IRC routing. Default: AgentRegistry.global(). */
 	agentRegistry?: AgentRegistryApi;
 	/**
@@ -1083,6 +1127,14 @@ export interface CreateAgentSessionOptions {
 	/** Whether UI is available (enables interactive tools like ask). Default: false */
 	hasUI?: boolean;
 	/**
+	 * Explicit execution host for tools and shells: `terminal` (standalone TUI/
+	 * CLI), `hosted` (serve/web gateway/ACP/RPC) or `process-shell`. Defaults to
+	 * the process host set by the CLI/server entry point, else `terminal`.
+	 */
+	executionHost?: ExecutionHost;
+	/** Explicit console ownership mode; defaults from {@link executionHost}. */
+	consoleMode?: ConsoleMode;
+	/**
 	 * When a resumed session's saved models cannot be restored even after
 	 * discovery, allow continuing with a warning on another model: the settings
 	 * default at startup (`modelFallbackMessage`), or the current model when
@@ -1101,9 +1153,10 @@ export interface CreateAgentSessionOptions {
 	 */
 	interactivePrompts?: boolean;
 	/**
-	 * Expose the session-local `plugin_manager` dev lifecycle in a non-TTY
-	 * interactive host (ACP/Terminal) even though TUI-only `hasUI` stays false.
-	 * Subagent and headless sessions never enable it.
+	 * Explicit capability for the session-local `plugin_manager` dev lifecycle.
+	 * Interactive TUI launches, ACP hosts (local or host-owned), and TUI/ACP
+	 * attached sessions set this; dialogs-only `hasUI` (web chat, rpc-ui) does
+	 * not. Subagent and headless sessions never enable it.
 	 */
 	enableDevPlugins?: boolean;
 	/** Keep `ask` advertised in a headless fork sharing a parent's tool-schema prefix; calls still fail without UI. */
@@ -2110,10 +2163,20 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 	const extensionRoots = options.extensionRoots?.();
 	const explicit = extensionRoots?.explicit ?? options.additionalExtensionPaths ?? [];
 	const mode = extensionRoots?.mode ?? (options.disableExtensionDiscovery ? "explicit-only" : "merge");
-	return await withZetaExtensionRootScope(explicit, mode, () => createAgentSessionScoped(options));
+	// Subagents inherit the live parent scope; top-level sessions always get
+	// their own scope so helper sessions cannot mutate a caller's overrides.
+	const isChildSession = Boolean(options.parentTaskPrefix) || (options.taskDepth ?? 0) > 0;
+	const pluginScope =
+		options.pluginScope ?? (isChildSession ? activeSessionPluginScope() : undefined) ?? createSessionPluginScope();
+	return await withZetaExtensionRootScope(explicit, mode, () =>
+		runWithSessionPluginScope(pluginScope, () => createAgentSessionScoped(options, pluginScope)),
+	);
 }
 
-async function createAgentSessionScoped(options: CreateAgentSessionOptions): Promise<CreateAgentSessionResult> {
+async function createAgentSessionScoped(
+	options: CreateAgentSessionOptions,
+	pluginScope: SessionPluginScope,
+): Promise<CreateAgentSessionResult> {
 	if (options.systemPromptTemplate !== undefined && options.customSystemPrompt !== undefined) {
 		throw new Error("systemPromptTemplate cannot be combined with a literal custom system prompt");
 	}
@@ -2361,6 +2424,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		);
 	if (options.agentProfile?.memoryNamespace !== undefined) {
 		await sessionManager.setMemoryNamespace(options.agentProfile.memoryNamespace);
+	}
+	if (options.agentProfile?.memoryScopes !== undefined) {
+		await sessionManager.setMemoryScopes(options.agentProfile.memoryScopes);
 	}
 	const configuredDirs = options.additionalDirectories
 		? options.additionalDirectories
@@ -2618,6 +2684,25 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	}
 
 	const taskDepth = options.taskDepth ?? 0;
+	// ADR-0094: only a first-level Team worker (depth 1) may instantiate a
+	// persona. Nested workers never inherit the binding, and a disabled or
+	// deleted persona is not loaded for new sessions.
+	let teamPersona: TeamPersonaBinding | undefined;
+	let teamPersonaRecord: TeamPersonaRecord | undefined;
+	if (taskDepth === 1 && options.teamPersona) {
+		try {
+			const record = readPersona(options.teamPersona.teamRoot, options.teamPersona.personaId);
+			if (record?.enabled) {
+				teamPersona = options.teamPersona;
+				teamPersonaRecord = record;
+			}
+		} catch (error) {
+			logger.warn("Ignoring invalid Team persona binding", {
+				personaId: options.teamPersona.personaId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
 
 	// Resolves the session/agent thinking level using the same precedence we
 	// apply at startup: explicit option → persisted session entry → restored
@@ -2746,6 +2831,35 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		const discovered = await (discoveredSkillsPromise ?? Promise.resolve({ skills: [], warnings: [] }));
 		skills = discovered.skills;
 		skillWarnings = discovered.warnings;
+	}
+	// ADR-0094: a first-level Team persona's content-addressed pack may ship
+	// skills; they load into this session only and never shadow existing names.
+	if (teamPersona && teamPersonaRecord?.pack) {
+		const packLocation = personaPackLocation(
+			teamPersona.teamRoot,
+			teamPersona.personaId,
+			teamPersonaRecord.pack.hash,
+		);
+		let packSkillsDir: string | undefined;
+		try {
+			const validation = validateDevPluginDirectoryAt(packLocation, teamPersonaRecord.pack.name);
+			if (validation.ok && validatePersonaPackPolicy(validation).length === 0) {
+				packSkillsDir = path.join(validation.root, "skills");
+			}
+		} catch {
+			// A missing or tampered pack snapshot contributes no skills.
+		}
+		if (packSkillsDir !== undefined) {
+			const packSkills = await loadSkillsFromDirInternal({
+				dir: packSkillsDir,
+				source: "persona-pack:project",
+			});
+			if (packSkills.skills.length > 0) {
+				const existingNames = new Set(skills.map(skill => skill.name));
+				skills = [...skills, ...packSkills.skills.filter(skill => !existingNames.has(skill.name))];
+			}
+			if (packSkills.warnings.length > 0) skillWarnings = [...skillWarnings, ...packSkills.warnings];
+		}
 	}
 
 	// Bucket discovered rules in one pass now that session history (for restored TTSR state) is ready.
@@ -2926,13 +3040,20 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// Updated by setToolUIContext once the mode installs its UI. A backend
 		// gateway declares hasUI for dialogs but cannot draw a PTY/custom view.
 		const toolUiCapabilities = { supportsCustomView: false };
+		const executionHost = options.executionHost ?? getProcessExecutionHost();
+		const consoleMode = resolveConsoleMode(executionHost, options.consoleMode);
 		const toolSession: ToolSession = {
 			get cwd() {
 				return sessionManager.getCwd();
 			},
+			agentName: resolvedAgentName,
+			hostGrants: options.hostGrants,
+			requiredHostGrants: options.requiredHostGrants,
 			get supportsCustomView() {
 				return toolUiCapabilities.supportsCustomView;
 			},
+			executionHost,
+			consoleMode,
 			effectiveExtensionRoots: buildSessionExtensionRoots,
 			get costGate() {
 				return currentCostGate();
@@ -2942,11 +3063,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			toolRegistry,
 			hasUI: options.hasUI ?? false,
 			canPromptUser: options.interactivePrompts ?? options.hasUI ?? false,
-			...(taskDepth === 0 &&
-			!options.parentTaskPrefix &&
-			(options.hasUI === true || options.enableDevPlugins === true)
-				? { devPlugins: () => session.getDevPluginRuntime() }
-				: {}),
+			...(teamPersona
+				? { teamPersona, devPlugins: () => session.getDevPluginRuntime() }
+				: taskDepth === 0 && !options.parentTaskPrefix && options.enableDevPlugins === true
+					? { devPlugins: () => session.getDevPluginRuntime() }
+					: {}),
 			advertiseHeadlessAsk: options.advertiseHeadlessAsk,
 			settingsApproval: options.settingsApproval === true && !isSubagentSession,
 			tuiTranscript,
@@ -3012,6 +3133,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				return prewalk !== undefined || deferredPrewalk !== undefined;
 			},
 			taskDepth: options.taskDepth ?? 0,
+			pluginScope,
 			tanFork: options.tanFork === true,
 			getSessionFile: () => sessionManager.getSessionFile() ?? null,
 			sessionManager,
@@ -3033,6 +3155,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			},
 			getPromptCacheEntry: () => session?.promptCacheEntry,
 			hasWakeAfterTurn: () => session?.hasWakeAfterTurn() ?? false,
+			getToolCommandEntries: () => session?.getToolCommandEntries() ?? [],
+			getMountedXdevToolNames: () => session?.getMountedXdevToolNames() ?? [],
 			getToolByName: name => session?.getToolByName(name),
 			getToolForEvalBridge: name => session?.getToolForEvalBridge(name),
 			getAdvertisedEvalToolNames: () => session?.getAdvertisedEvalToolNames() ?? [],
@@ -3325,50 +3449,51 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				if (cfgMcpNotifications.get(settings)) {
 					deferredMCPManager.setNotificationsEnabled(true);
 				}
-				startDeferredMCPDiscovery = liveSession => {
-					if (initialMcpDiscovery) return initialMcpDiscovery;
-					if (startupMcpSuperseded || liveSession.isDisposed) return Promise.resolve();
-					// Each configured server's first mount, whether discovery or a later `onToolsChanged`
-					// (a slow or retried connect) brings it, is part of this startup, not a change.
-					liveSession.setMCPStartupMounts(toolName => deferredMCPManager.isStartupMount(toolName));
-					const discovery = (async () => {
-						try {
-							const mcpResult = await logger.time("discoverAndLoadMCPTools", () =>
-								deferredMCPManager.discoverAndConnect({
-									...mcpDiscoverOptions,
-									enableProjectConfig: cfgMcpEnableProjectConfig.get(settings),
-									startup: true,
-								}),
-							);
-							// The session can be torn down while servers are still connecting.
-							// Don't resurrect tools on a disposed session, and don't leak the
-							// server leases the connect just took.
-							if (liveSession.isDisposed) {
-								await deferredMCPManager.disconnectAll();
-								return;
+				startDeferredMCPDiscovery = liveSession =>
+					runWithSessionPluginScope(pluginScope, () => {
+						if (initialMcpDiscovery) return initialMcpDiscovery;
+						if (startupMcpSuperseded || liveSession.isDisposed) return Promise.resolve();
+						// Each configured server's first mount, whether discovery or a later `onToolsChanged`
+						// (a slow or retried connect) brings it, is part of this startup, not a change.
+						liveSession.setMCPStartupMounts(toolName => deferredMCPManager.isStartupMount(toolName));
+						const discovery = (async () => {
+							try {
+								const mcpResult = await logger.time("discoverAndLoadMCPTools", () =>
+									deferredMCPManager.discoverAndConnect({
+										...mcpDiscoverOptions,
+										enableProjectConfig: cfgMcpEnableProjectConfig.get(settings),
+										startup: true,
+									}),
+								);
+								// The session can be torn down while servers are still connecting.
+								// Don't resurrect tools on a disposed session, and don't leak the
+								// server leases the connect just took.
+								if (liveSession.isDisposed) {
+									await deferredMCPManager.disconnectAll();
+									return;
+								}
+								applyMCPEnvironment(mcpResult);
+								logMCPLoadErrors(mcpResult.errors);
+								// Connected MCP tools are
+								// enabled and mounted as tool commands right away, so a turn whose
+								// wait runs out still carries them.
+								await liveSession.refreshMCPTools(mcpResult.tools);
+								// Discovery returns after the startup window while slower servers keep
+								// connecting. Give them the first turn's wait budget, then publish the
+								// final snapshot so that turn's prompt carries their instructions too.
+								await deferredMCPManager.waitForStartup(MCP_DISCOVERY_TURN_WAIT_MS);
+								if (liveSession.isDisposed) return;
+								await liveSession.refreshMCPTools(deferredMCPManager.getTools());
+							} catch (error) {
+								logger.error("MCP tool load failed", {
+									path: ".mcp.json",
+									error: error instanceof Error ? error.message : String(error),
+								});
 							}
-							applyMCPEnvironment(mcpResult);
-							logMCPLoadErrors(mcpResult.errors);
-							// Connected MCP tools are
-							// enabled and mounted as tool commands right away, so a turn whose
-							// wait runs out still carries them.
-							await liveSession.refreshMCPTools(mcpResult.tools);
-							// Discovery returns after the startup window while slower servers keep
-							// connecting. Give them the first turn's wait budget, then publish the
-							// final snapshot so that turn's prompt carries their instructions too.
-							await deferredMCPManager.waitForStartup(MCP_DISCOVERY_TURN_WAIT_MS);
-							if (liveSession.isDisposed) return;
-							await liveSession.refreshMCPTools(deferredMCPManager.getTools());
-						} catch (error) {
-							logger.error("MCP tool load failed", {
-								path: ".mcp.json",
-								error: error instanceof Error ? error.message : String(error),
-							});
-						}
-					})();
-					initialMcpDiscovery = discovery;
-					return discovery;
-				};
+						})();
+						initialMcpDiscovery = discovery;
+						return discovery;
+					});
 			} else {
 				const mcpResult = await logger.time("discoverAndLoadMCPTools", discoverAndLoadMCPTools, cwd, {
 					...mcpDiscoverOptions,
@@ -3435,8 +3560,13 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			inlineExtensions.push(createAutoresearchExtension);
 			// Discovered MCP tools register through their own extension; the file custom
 			// tools stay a separate per-cwd extension so a cwd change can swap them alone.
-			if (initialMcpManagerTools.length > 0) {
-				inlineExtensions.push(createCustomToolsExtension([...initialMcpManagerTools]));
+			// On-demand tools and tools.disabled names are excluded here; the session
+			// stores their definitions on the post-construction refresh instead.
+			const startupMcpExtensionTools = initialMcpManagerTools.filter(
+				tool => tool.mcpToolExposure !== "on-demand" && !isToolDisabledBySettings(tool.name, settings),
+			);
+			if (startupMcpExtensionTools.length > 0) {
+				inlineExtensions.push(createCustomToolsExtension(startupMcpExtensionTools));
 			}
 		}
 		// Forward the path list (NOT the loaded tools) to subagents so they
@@ -4320,6 +4450,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			createAnnotationsAPI,
 			agentRegistry,
 			IrcBus.global(),
+			toolSession.executionHost,
+			toolSession.consoleMode,
 		);
 		// A dialog waits for the user, not the agent: the session lets the display sleep while one is open.
 		const trackUserWait: UserWaitTracker = dialog => (hasSession ? session.waitForUser(dialog) : dialog());
@@ -4366,21 +4498,42 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// stay unwrapped. The extension runner exposes it to re-registered tools via createContext.
 		const nativeToolsByName = new Map<string, Tool>(toolSession.toolCommands?.tools ?? undefined);
 
-		const registeredTools = restrictToolNames ? [] : extensionRunner.getAllRegisteredTools();
-		const initialRegisteredTools = new WeakSet(registeredTools);
+		const registeredToolsAll = restrictToolNames ? [] : extensionRunner.getAllRegisteredTools();
+		/** Managed non-built-in tools skipped/removed by `tools.disabled`, restored live when it clears. */
+		const toolsHiddenByDisabled = new Set<string>();
+		const registeredTools = registeredToolsAll.filter(registeredTool => {
+			const name = registeredTool.definition.name;
+			if (isToolDisabledBySettings(name, settings)) {
+				toolsHiddenByDisabled.add(name);
+				return false;
+			}
+			return true;
+		});
+		const initialRegisteredTools = new WeakSet(registeredToolsAll);
 		// Manager-owned proxies register like SDK custom tools but are classified
 		// as manager tools via their origins. An explicitly supplied custom tool
 		// keeps its name: the proxy is dropped rather than registered as a loser
 		// whose manager classification would let a refresh replace the winner.
-		const explicitCustomTools =
+		const explicitCustomToolsAll =
 			restrictToolNames && options.allowRestrictedCustomTools !== true
 				? []
 				: (options.customTools?.filter(tool => !isLegacyBuiltinToolDefinition(tool)) ?? []);
-		const explicitCustomToolNames = new Set(explicitCustomTools.map(tool => tool.name));
-		const sdkMcpTools = restrictToolNames
+		const explicitCustomToolNames = new Set(explicitCustomToolsAll.map(tool => tool.name));
+		const sdkMcpToolsAll = restrictToolNames
 			? []
 			: (options.mcpTools ?? []).filter(tool => !explicitCustomToolNames.has(tool.name));
-		initialMcpManagerTools.push(...sdkMcpTools);
+		const explicitCustomTools = explicitCustomToolsAll.filter(tool => {
+			if (isToolDisabledBySettings(tool.name, settings)) {
+				toolsHiddenByDisabled.add(tool.name);
+				return false;
+			}
+			return (isCustomTool(tool) ? tool.mcpToolExposure : undefined) !== "on-demand";
+		});
+		const sdkMcpTools = sdkMcpToolsAll.filter(tool => {
+			if (isToolDisabledBySettings(tool.name, settings)) return false;
+			return tool.mcpToolExposure !== "on-demand";
+		});
+		initialMcpManagerTools.push(...sdkMcpToolsAll);
 		const sdkCustomTools = [...sdkMcpTools, ...explicitCustomTools];
 		const sdkCustomToolNames = new Set(sdkCustomTools.map(tool => tool.name));
 		const allCustomTools = [
@@ -4471,7 +4624,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			// The design bridge is a workspace opt-in, not a user-level setting.
 			// Without `.zeta/design.yml` it stays unregistered, so other repos keep
 			// the standard tool surface and pay no MCP/CLI startup cost.
-			const designRequested = !options.toolNames || options.toolNames.includes("design");
+			const designRequested =
+				(!options.toolNames || options.toolNames.includes("design")) &&
+				!isToolDisabledBySettings("design", settings);
 			if (designRequested && (await isDesignEnabled(cwd))) {
 				wanted.push(designTool as unknown as CustomTool);
 			}
@@ -4486,6 +4641,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				removed.push(name);
 			}
 			for (const tool of wanted) {
+				if (isToolDisabledBySettings(tool.name, settings)) continue;
 				if (toolRegistry.has(tool.name)) continue;
 				const definition = customToolToDefinition(tool);
 				const [adapted] = wrapRegisteredTools(
@@ -4624,6 +4780,66 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			removed.push(...custom.removed);
 			for (const entry of custom.added) {
 				added.push({ name: entry.name, builtIn: false, activate: entry.hidden !== true });
+			}
+			// `tools.disabled` stays absolute across SDK custom tools and extension
+			// registrations. SessionTools removes disabled entries; remember them
+			// here and restore the exact definitions when the setting clears.
+			for (const tool of explicitCustomToolsAll) {
+				if (isToolDisabledBySettings(tool.name, settings)) {
+					toolsHiddenByDisabled.add(tool.name);
+					continue;
+				}
+				if (!toolsHiddenByDisabled.has(tool.name)) continue;
+				if ((isCustomTool(tool) ? tool.mcpToolExposure : undefined) === "on-demand") continue;
+				if (toolRegistry.has(tool.name)) {
+					toolsHiddenByDisabled.delete(tool.name);
+					continue;
+				}
+				const definition = isCustomTool(tool) ? customToolToDefinition(tool) : tool;
+				const [adapted] = wrapRegisteredTools(
+					[{ definition, extensionPath: "<sdk>", sourceInfo: extensionToolSourceInfo(definition, "<sdk>") }],
+					extensionRunner,
+				);
+				if (!adapted) continue;
+				const entry = new ExtensionToolWrapper(wrapToolWithMetaNotice(adapted), extensionRunner) as Tool;
+				toolRegistry.set(tool.name, entry);
+				builtInRegistryToolNames.delete(tool.name);
+				session.setToolBuiltIn(tool.name, false);
+				toolsHiddenByDisabled.delete(tool.name);
+				added.push({ name: tool.name, builtIn: false, activate: entry.hidden !== true });
+			}
+			if (!restrictToolNames) {
+				for (const registered of extensionRunner.getAllRegisteredTools()) {
+					const name = registered.definition.name;
+					if (isToolDisabledBySettings(name, settings)) {
+						toolsHiddenByDisabled.add(name);
+						continue;
+					}
+					if (!toolsHiddenByDisabled.has(name)) continue;
+					if (
+						toolRegistry.has(name) ||
+						sdkCustomToolNames.has(name) ||
+						session.hasRpcHostTool(name) ||
+						session.hasMCPManagerTool(name)
+					) {
+						toolsHiddenByDisabled.delete(name);
+						continue;
+					}
+					if (extensionRunner.getRegisteredTool(name) !== registered) continue;
+					const [wrapped] = wrapRegisteredTools([registered], extensionRunner);
+					if (!wrapped) continue;
+					const entry = new ExtensionToolWrapper(wrapToolWithMetaNotice(wrapped), extensionRunner) as Tool;
+					toolRegistry.set(name, entry);
+					builtInRegistryToolNames.delete(name);
+					session.setToolBuiltIn(name, false);
+					if (isMCPToolName(name)) session.setExtensionMCPTool(name, entry);
+					toolsHiddenByDisabled.delete(name);
+					added.push({
+						name,
+						builtIn: false,
+						activate: entry.hidden !== true && registered.definition.defaultInactive !== true,
+					});
+				}
 			}
 			syncToolCommandState();
 			return { added, removed, toolCommands: toolSession.toolCommands };
@@ -4912,6 +5128,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 						learn: hasSession ? session.hasBuiltInTool("learn") : builtInRegistryToolNames.has("learn"),
 					});
 			const appendParts: string[] = [];
+			if (teamPersonaRecord) appendParts.push(personaPromptSection(teamPersonaRecord));
 			if (memoryInstructions) appendParts.push(memoryInstructions);
 			// The taste block follows the memory block and precedes auto-learn: it is
 			// a refinement of memory, and it carries its own precedence line.
@@ -5325,6 +5542,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			return async (context: Context, transformModel: Model, signal?: AbortSignal): Promise<Context> => {
 				// First, so the obfuscator also redacts secrets a description read off an image.
 				let transformed = await imageDescriptions.transform(context, transformModel, signal);
+				// Before the obfuscator, so it also redacts the source paths the dropped recordings' notes name.
+				transformed = clampProviderContextAudio(transformed, transformModel);
 				transformed = obfuscator ? obfuscateProviderContext(obfuscator, transformed) : transformed;
 				// The archive was sized for the model active at the last context build; a model switch may have lowered the budget.
 				transformed = capArchiveFrameBytes(transformed, transformModel);
@@ -5843,28 +6062,29 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			? (): Promise<MCPLoadResult | undefined> => {
 					const takesOverStartup = startDeferredMCPDiscovery && !initialMcpDiscovery && !startupMcpSuperseded;
 					startupMcpSuperseded = true;
-					const reload = async (): Promise<MCPLoadResult | undefined> => {
-						await initialMcpDiscovery;
-						// Dispose already ran its one disconnect; never spawn servers after it.
-						if (session.isDisposed) return undefined;
-						owningMcpManager.setCwd(sessionManager.getCwd());
-						const result = await reconnectMCPServers(owningMcpManager, session, {
-							...mcpDiscoverOptions,
-							enableProjectConfig: cfgMcpEnableProjectConfig.get(settings),
-							filterBrowser: session.getEvalPreludes().some(definition => definition.name === "browser"),
-							builtinTransforms: resolveMCPTransformContext(settings, {
-								evalActive: session.getActiveToolNames().includes("eval"),
-							}),
-							extensionRoots: buildSessionExtensionRoots(),
+					const reload = (): Promise<MCPLoadResult | undefined> =>
+						runWithSessionPluginScope(pluginScope, async () => {
+							await initialMcpDiscovery;
+							// Dispose already ran its one disconnect; never spawn servers after it.
+							if (session.isDisposed) return undefined;
+							owningMcpManager.setCwd(sessionManager.getCwd());
+							const result = await reconnectMCPServers(owningMcpManager, session, {
+								...mcpDiscoverOptions,
+								enableProjectConfig: cfgMcpEnableProjectConfig.get(settings),
+								filterBrowser: session.getEvalPreludes().some(definition => definition.name === "browser"),
+								builtinTransforms: resolveMCPTransformContext(settings, {
+									evalActive: session.getActiveToolNames().includes("eval"),
+								}),
+								extensionRoots: buildSessionExtensionRoots(),
+							});
+							if (session.isDisposed) {
+								await owningMcpManager.disconnectAll();
+								return undefined;
+							}
+							applyMCPEnvironment(result);
+							logMCPLoadErrors(result.errors);
+							return result;
 						});
-						if (session.isDisposed) {
-							await owningMcpManager.disconnectAll();
-							return undefined;
-						}
-						applyMCPEnvironment(result);
-						logMCPLoadErrors(result.errors);
-						return result;
-					};
 					const next = ownedMcpReload.catch(() => {}).then(reload);
 					ownedMcpReload = next;
 					if (takesOverStartup) session.setPendingMCPDiscovery(next.then(() => {}));
@@ -5925,6 +6145,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			promptTemplates,
 			slashCommands,
 			extensionRunner,
+			teamPersona,
+			pluginScope,
 			getEvalPreludes,
 			evalToolSession: toolSession,
 			customCommands: customCommandsResult.commands,
@@ -6036,6 +6258,38 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// The session now owns its cost gate; the interactive TUI starts compression after its first frame.
 		if (options.deferHintCompression !== true) session.startHintCompression();
 		credentialNoticeSession = session;
+		// `mcp_manage` is a top-level owner tool only; subagents never receive the
+		// admin callback (and MCPManagerApi stays read-only for them).
+		if (!restrictToolNames && taskDepth === 0 && !isSubagentSession) {
+			const adminManager = mcpManager instanceof MCPManager ? mcpManager : undefined;
+			toolSession.mcpAdmin = createMcpAdmin({
+				settings,
+				cwd: () => sessionManager.getCwd(),
+				...(adminManager ? { manager: adminManager } : {}),
+				refresh: tools => session.refreshMCPTools(tools),
+				requestTool: name => session.enableToolByName(name),
+				...(reloadOwnedMcpServers ? { reload: () => reloadOwnedMcpServers() } : {}),
+				isToolEnabled: name => session.getEnabledToolNames().includes(name),
+				discovery: { filterExa: true },
+			});
+			const initialSessionCwd = sessionManager.getCwd();
+			toolSession.designAdmin = createDesignAdmin({
+				cwd: () => {
+					const current = sessionManager.getCwd();
+					// Design registration reads the create-session cwd; a test/embedder manager
+					// that stayed on the process default must not redirect the workspace marker.
+					return current === initialSessionCwd &&
+						options.cwd !== undefined &&
+						path.resolve(current) !== path.resolve(cwd)
+						? cwd
+						: current;
+				},
+				reconcile: async () => {
+					await session.reconcileBuiltinTools({ refreshPrompt: true });
+				},
+				isToolDisabled: () => isToolDisabledBySettings("design", settings),
+			});
+		}
 		// Tool state belongs to one conversation: /new and switchSession fire the
 		// change callbacks, so start a fresh one there. Stale hashline tags would
 		// otherwise surface as "issued in this session" in mismatch diagnostics
@@ -6100,6 +6354,19 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				}
 			};
 			cfgSessionToolGates.listen(session, () => reconcileGatedTools());
+			// MCP definitions also honor `tools.disabled` live: re-run admission from
+			// the same manager snapshot so disabled names leave and admitted/eligible
+			// names return without a restart.
+			cfgToolsDisabled.listen(session, async () => {
+				if (session.isDisposed || !mcpManager) return;
+				try {
+					await session.refreshMCPTools(mcpManager.getTools());
+				} catch (error) {
+					logger.warn("MCP admission refresh after tools.disabled failed", {
+						error: error instanceof Error ? error.message : String(error),
+					});
+				}
+			});
 			// `find.enabled: auto` follows the judge role; a role change only touches
 			// the prompt when it actually adds or removes `find`.
 			cfgModelRoles.listen(session, () => reconcileGatedTools({ refreshPrompt: false }));
@@ -6126,11 +6393,15 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		const scheduleToolRegistration = (registered: RegisteredTool, signal?: AbortSignal): Promise<void> => {
 			const scheduled = scheduledToolRegistrations.get(registered);
 			if (scheduled) return scheduled;
+			const name = registered.definition.name;
+			if (isToolDisabledBySettings(name, settings)) {
+				toolsHiddenByDisabled.add(name);
+				return Promise.resolve();
+			}
 			const activationSignal = signal ?? AbortSignal.timeout(EXTENSION_HANDLER_TIMEOUT_MS);
 
 			const [wrapped] = wrapRegisteredTools([registered], extensionRunner);
 			if (!wrapped) return Promise.resolve();
-			const name = registered.definition.name;
 			const liveTool = new ExtensionToolWrapper(wrapToolWithMetaNotice(wrapped), extensionRunner);
 			// Capture ordinary extension precedence while the listener observes this exact registration.
 			// A later same-name registration may replace the extension map before serialized activation runs.
@@ -6165,6 +6436,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				builtInRegistryToolNames.delete(name);
 				session.setToolBuiltIn(name, false);
 				session.setExtensionMCPTool(name, liveTool);
+				toolsHiddenByDisabled.delete(name);
 				try {
 					if ((registered.definition.defaultInactive || registered.definition.hidden) && !explicitlyRequested) {
 						if (!alreadyEnabled) return;
@@ -6444,36 +6716,43 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				}
 			};
 			const queueProjectScopeReconcile = (): Promise<void> => {
-				const next = extensionReconcile.catch(() => {}).then(reconcileProjectScope);
+				const next = extensionReconcile
+					.catch(() => {})
+					.then(() => runWithSessionPluginScope(pluginScope, reconcileProjectScope));
 				extensionReconcile = next;
 				return next;
 			};
 			cfgExtensionSources.listen(session, () =>
 				queueProjectScopeReconcile().then(() => session.refreshSkillsAndCommands()),
 			);
-			session.setProjectScopeRefresher(async () => {
-				await refreshAgentDiscovery(sessionManager.getCwd(), buildSessionExtensionRoots());
-				await queueProjectScopeReconcile();
-				if (!reloadOwnedMcpServers || session.isDisposed) return;
-				// Servers reconnect in the background; turns wait for them, bounded, like startup.
-				session.setPendingMCPDiscovery(
-					session.reloadMCPServers().then(
-						() => {},
-						error => {
-							logger.error("MCP reload after cwd change failed", {
-								error: error instanceof Error ? error.message : String(error),
-							});
-						},
-					),
-				);
-			});
+			session.setProjectScopeRefresher(() =>
+				runWithSessionPluginScope(pluginScope, async () => {
+					await refreshAgentDiscovery(sessionManager.getCwd(), buildSessionExtensionRoots());
+					await queueProjectScopeReconcile();
+					if (!reloadOwnedMcpServers || session.isDisposed) return;
+					// Servers reconnect in the background; turns wait for them, bounded, like startup.
+					session.setPendingMCPDiscovery(
+						session.reloadMCPServers().then(
+							() => {},
+							error => {
+								logger.error("MCP reload after cwd change failed", {
+									error: error instanceof Error ? error.message : String(error),
+								});
+							},
+						),
+					);
+				}),
+			);
 			// Live TypeScript custom commands: editing `commands/<name>/index.*`
 			// reloads that module in place and re-advertises the palette.
 			if (!options.disableExtensionDiscovery && !restrictToolNames) {
 				const customCommandWatcher = new CustomCommandWatcher({
 					cwd,
 					agentDir,
-					onChange: async () => session.applyCustomCommandReload(await discoverCustomTSCommands(cwd, agentDir)),
+					onChange: async () =>
+						session.applyCustomCommandReload(
+							await runWithSessionPluginScope(pluginScope, () => discoverCustomTSCommands(cwd, agentDir)),
+						),
 				});
 				void customCommandWatcher.start();
 				disposeCallbacks.add(() => customCommandWatcher.stop());
@@ -6527,6 +6806,15 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 						// resources (kernels, MCP, LSP) are still live. Subagent disposal
 						// must NOT touch the global lifecycle.
 						const vibeRegistry = VibeSessionRegistry.global();
+						if (session.getTeamModeState?.()?.enabled === true) {
+							try {
+								await session.exitTeamMode();
+							} catch (error) {
+								logger.warn("Session dispose: Team mode exit failed", {
+									error: error instanceof Error ? error.message : String(error),
+								});
+							}
+						}
 						const vibeParentSession = {
 							getAgentId: () => resolvedAgentId,
 							getSessionId: () => sessionManager.getSessionId(),
@@ -6868,6 +7156,23 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				if (owningSession.isDisposed) return;
 				await owningSession.refreshMCPTools(ownedMCPManager.getTools());
 			});
+			// Built-in preset toggles reconcile only the `mcp-presets` provider
+			// servers (disconnecting/connecting StyleKit or Sculta without touching
+			// unrelated servers), then refresh this session's tool view.
+			const reconcilePresetServers = async () => {
+				if (owningSession.isDisposed) return;
+				try {
+					await ownedMCPManager.reconcileProviderServers("mcp-presets");
+				} catch (error) {
+					logger.warn("MCP preset reconcile failed", {
+						error: error instanceof Error ? error.message : String(error),
+					});
+				}
+				if (owningSession.isDisposed) return;
+				await owningSession.refreshMCPTools(ownedMCPManager.getTools());
+			};
+			cfgMcpPresetStylekit.listen(owningSession, reconcilePresetServers);
+			cfgMcpPresetSculta.listen(owningSession, reconcilePresetServers);
 		}
 
 		if (ownedMcpManager && !deferMCPDiscoveryForUI) {
@@ -6876,9 +7181,22 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			for (let i = 0; sameMcpManagerTools && i < currentMcpManagerTools.length; i++) {
 				sameMcpManagerTools = currentMcpManagerTools[i] === initialMcpManagerTools[i];
 			}
-			if (!sameMcpManagerTools) {
+			const needsAdmissionRefresh = currentMcpManagerTools.some(
+				tool => tool.mcpToolExposure === "on-demand" || isToolDisabledBySettings(tool.name, settings),
+			);
+			if (!sameMcpManagerTools || needsAdmissionRefresh) {
 				await session.refreshMCPTools(currentMcpManagerTools);
 			}
+		} else if (
+			!deferMCPDiscoveryForUI &&
+			initialMcpManagerTools.some(
+				tool => tool.mcpToolExposure === "on-demand" || isToolDisabledBySettings(tool.name, settings),
+			)
+		) {
+			// Caller-supplied `mcpTools` (no owned manager): still hand on-demand and
+			// disabled definitions to the session's admission filter instead of
+			// registering them from the startup extension surface.
+			await session.refreshMCPTools(deduplicateMCPToolsByName(initialMcpManagerTools));
 		}
 
 		if (deferredExtensionPaths.length > 0) {
@@ -6918,6 +7236,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			session.setPendingMCPDiscovery(options.deferInteractiveStartupWork ? startDiscovery : startDiscovery());
 		}
 		startupCleanup.move();
+		if (teamPersona) await session.activateTeamPersonaPack();
 		return {
 			session,
 			extensionsResult,

@@ -7,6 +7,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
 import type { StatusLineSettings } from "@linxiraos/zeta/modes/view-model/status-line/types";
+import { clampStart } from "@linxiraos/zeta/ui/status/format";
 import { effectiveStatusSettings, segmentView } from "@linxiraos/zeta/ui/status/segments";
 import { visibleWidth } from "@linxiraos/pi-tui/text/width";
 import { segmentText, statusFacts, statusText } from "./helpers/session-status-line";
@@ -64,6 +65,48 @@ describe("path segment truncation at varying maxLength", () => {
 
 	it("still renders a visible segment at maxLength=4", () => {
 		expect(visibleWidth(pathText(4))).toBeGreaterThan(0);
+	});
+});
+
+describe("CJK cell-width truncation", () => {
+	it("clamps a path by cells instead of UTF-16 units", () => {
+		const out = clampStart("中文目录/子目录/文件", 8);
+		expect(out.startsWith("…")).toBe(true);
+		expect(visibleWidth(out)).toBeLessThanOrEqual(8);
+		expect(visibleWidth(out)).toBeGreaterThan(2);
+		expect(clampStart("abcdefghij", 6)).toBe("…fghij");
+	});
+
+	it("cuts loop conditions by cell width", () => {
+		const command = "中文命令".repeat(20);
+		const text =
+			segmentText("mode", statusFacts({ loop: { state: "running", condition: { until: true, command } } })) ?? "";
+		expect(text).toContain("until: ");
+		const part = text.slice(text.indexOf("until: ") + 7);
+		expect(visibleWidth(part)).toBeLessThanOrEqual(33);
+		expect(part.endsWith("…")).toBe(true);
+	});
+
+	it("cuts the quota tier by cell width", () => {
+		const tier = "中文等级".repeat(20);
+		const view = segmentView(
+			"usage",
+			statusFacts({ quota: { tier, fiveHour: { percent: 50 } } }),
+			effectiveStatusSettings({ preset: "custom" }),
+		);
+		expect(view).not.toBeNull();
+		const shown = view!.spans[0]?.t ?? "";
+		expect(visibleWidth(shown)).toBeLessThanOrEqual(40);
+		expect(shown.endsWith("…")).toBe(true);
+	});
+
+	it("keeps path maxLength in cells for CJK paths", () => {
+		const out =
+			segmentText("path", statusFacts({ cwd: "/home/user/项目/中文目录/文件名字", home: "/home/user" }), {
+				preset: "custom",
+				segmentOptions: { path: { maxLength: 10, abbreviate: false, stripWorkPrefix: false } },
+			}) ?? "";
+		expect(visibleWidth(out)).toBeLessThanOrEqual(10);
 	});
 });
 

@@ -200,6 +200,36 @@ describe("Team catalog runtime spawn", () => {
 		expect(screens[0]?.lease).toContain("handbook/adr");
 	});
 
+	test("spawn failure after job registration cancels the job and releases its module lease", async () => {
+		await docsFixture();
+		let aborted = false;
+		vi.spyOn(executorModule, "runSubprocess").mockImplementation(async options => {
+			const waiter = Promise.withResolvers<void>();
+			const onAbort = () => {
+				aborted = true;
+				waiter.reject(new Error("aborted"));
+			};
+			if (options.signal?.aborted) onAbort();
+			else options.signal?.addEventListener("abort", onAbort, { once: true });
+			await waiter.promise.catch(() => undefined);
+			return resultFor(options, "never");
+		});
+		const registry = VibeSessionRegistry.global();
+		registry.setTeardownGraceForTesting(100);
+		// The roster sync is the post-registration step that fails the spawn.
+		vi.spyOn(registry, "syncTeamMembers").mockRejectedValue(new Error("sync exploded"));
+
+		await expect(registry.spawn(parent, { cli: "fast", role: "editor", prompt: "work" })).rejects.toThrow(
+			"sync exploded",
+		);
+
+		expect(aborted).toBe(true);
+		expect(manager.getRunningJobs()).toHaveLength(0);
+		const leaseFile = new TeamLeaseManager(root).leaseFile("handbook", "adr");
+		expect(await Bun.file(leaseFile).exists()).toBe(false);
+		expect(registry.view({ ownerId: "Main", parentSessionId: "parent-1", parentSessionFile: null })).toEqual([]);
+	});
+
 	test("v1 team, unknown role, unscoped role and duplicate role are refused; resident cap enforced", async () => {
 		await fs.mkdir(path.join(root, ".zeta"), { recursive: true });
 		await fs.writeFile(

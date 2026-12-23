@@ -1,7 +1,6 @@
 import { combine, effect, register, type Setting } from "../config/registry";
 import type { Settings } from "../config/settings";
 import { MOTION_MODES, MOTION_PRESETS } from "../config/motion-presets";
-import { cfgReadToolResultPreview } from "../tools/settings";
 import { MAGIC_KEYWORDS, type MagicKeywordId } from "./magic-keywords";
 import { TREE_FILTER_MODES } from "./view-model/overlays/tree-selector";
 import {
@@ -40,6 +39,26 @@ export const cfgAutoResume = register({
 		label: "Auto Resume",
 		description:
 			"Automatically resume the most recent session in the current directory. If its model cannot be restored and model fallback is disabled, interactive startup warns and starts a new session without the saved history",
+	},
+});
+
+export const cfgResumeRecentCount = register({
+	id: "resume.recentCount",
+	type: "number",
+	default: 3,
+	ui: {
+		tab: "interaction",
+		group: "Startup & Updates",
+		label: "Resume Recent Sessions",
+		description:
+			"Number of recent sessions shown per project in the all-projects resume page before expanding; default 3.",
+		options: [
+			{ value: "1", label: "1" },
+			{ value: "2", label: "2" },
+			{ value: "3", label: "3", description: "Default." },
+			{ value: "5", label: "5" },
+			{ value: "10", label: "10" },
+		],
 	},
 });
 
@@ -653,14 +672,14 @@ export const cfgTuiHyperlinks = register({
 export const cfgTuiMouse = register({
 	id: "tui.mouse",
 	type: "boolean",
-	default: false,
+	default: true,
 	ui: {
 		tab: "appearance",
 		group: "Display",
 		label: "Mouse Click-to-Focus",
 		get description() {
 			const shift = formatKeyHint("shift");
-			return `Capture mouse clicks in the main session so live subagent cards and HUD rows focus on click, with a hover highlight on the target, and clicks on extension-owned links reach their extension (the link-hint key picks them without the mouse). Native text selection becomes ${shift}+drag while on, and mouse capture stops wheel scrolling — the terminal reports wheel ticks to zetacode instead — so scroll with the terminal's keyboard scrollback keys, or turn this off`;
+			return `Capture mouse clicks in the main session so live subagent cards and HUD rows focus on click, with a hover highlight on the target (on by default), and clicks on extension-owned links reach their extension (the link-hint key picks them without the mouse). Native text selection becomes ${shift}+drag while on, and mouse capture stops wheel scrolling — the terminal reports wheel ticks to zetacode instead — so scroll with the terminal's keyboard scrollback keys, or turn this off`;
 		},
 	},
 });
@@ -777,18 +796,6 @@ export const cfgDisplaySmoothStreaming = register({
 	},
 });
 
-export const cfgDisplayHideToolActivity = register({
-	id: "display.hideToolActivity",
-	type: "boolean",
-	default: false,
-	ui: {
-		tab: "appearance",
-		group: "Display",
-		label: "Hide Tool Activity",
-		description: "Hide model-initiated tool calls and results from the transcript",
-	},
-});
-
 export const cfgDisplayShowTokenUsage = register({
 	id: "display.showTokenUsage",
 	type: "boolean",
@@ -797,7 +804,7 @@ export const cfgDisplayShowTokenUsage = register({
 		tab: "appearance",
 		group: "Display",
 		label: "Show Token Usage",
-		description: "Show per-turn token usage on assistant messages",
+		description: "Show the turn footer's token usage, cost and step count on assistant messages",
 	},
 });
 
@@ -809,7 +816,7 @@ export const cfgDisplayShowTurnTime = register({
 		tab: "appearance",
 		group: "Display",
 		label: "Show Turn Time",
-		description: "Show the total prompt-to-yield time (including tool calls) on assistant message usage rows",
+		description: "Show the total prompt-to-yield time (including tool calls) in the turn footer",
 	},
 });
 
@@ -856,18 +863,6 @@ export const cfgDisplayAdvisorCollapsedLines = register({
 		],
 	},
 });
-/** Transcript display preferences the shell applies to its tool, message and image blocks. */
-export const cfgTranscriptDisplay = combine({
-	hideToolActivity: cfgDisplayHideToolActivity,
-	shellVisualization: cfgDisplayShellVisualization,
-	readToolResultPreview: cfgReadToolResultPreview,
-	showImages: cfgTerminalShowImages,
-	cacheMissMarker: cfgDisplayCacheMissMarker,
-	showTokenUsage: cfgDisplayShowTokenUsage,
-	showTurnTime: cfgDisplayShowTurnTime,
-	advisorCollapsedLines: cfgDisplayAdvisorCollapsedLines,
-});
-
 export const cfgDisplayCollapseCompacted = register({
 	id: "display.collapseCompacted",
 	type: "boolean",
@@ -1583,13 +1578,13 @@ export const cfgRecap = combine({ enabled: cfgRecapEnabled, idleSeconds: cfgReca
 export const cfgTuiSidebar = register({
 	id: "tui.sidebar",
 	type: "boolean",
-	default: false,
+	default: true,
 	ui: {
 		tab: "appearance",
 		group: "Display",
 		label: "Sidebar",
 		description:
-			"Show the right-hand sidebar (context gauge, todos, subagents, MCP health, and cached git branch/status/recent commits)",
+			"Show the right-hand sidebar when the terminal is wide enough for it (context gauge, todos, subagents, MCP health, and cached git branch/status/recent commits); hidden on narrow widths",
 	},
 });
 
@@ -1674,14 +1669,14 @@ export const cfgTuiScreen = register({
 	prepaint: true,
 	type: "enum",
 	values: ["inline", "fullscreen"] as const,
-	default: "inline",
+	default: "fullscreen",
 	ui: {
 		tab: "appearance",
 		group: "Display",
 		label: "Screen",
 		get description() {
 			const shift = formatKeyHint("shift");
-			return `Where the session draws in a plain terminal (Tern draws its own): inline keeps the transcript in terminal scrollback; fullscreen uses the alternate screen with the composer pinned to the bottom and the transcript scrolled in the app (PgUp/PgDn, Ctrl+Home/Ctrl+End, mouse wheel), written to the terminal on exit unless Fullscreen Exit Transcript is off. Drag to select text; double-click selects a word, triple-click a line. ${shift}+drag (Option+drag in iTerm2) bypasses app selection`;
+			return `Where the session draws in a plain terminal (Tern draws its own). fullscreen (default) uses the alternate screen with the composer pinned to the bottom and the transcript scrolled in the app with a right-edge scrollbar (PgUp/PgDn, Ctrl+Home/Ctrl+End, mouse wheel), written to the terminal on exit unless Fullscreen Exit Transcript is off. inline keeps the transcript in terminal scrollback. Drag to select text; double-click selects a word, triple-click a line. ${shift}+drag (Option+drag in iTerm2) bypasses app selection`;
 		},
 		options: [
 			{
@@ -1695,5 +1690,69 @@ export const cfgTuiScreen = register({
 				description: "Alternate screen, composer pinned to the bottom, transcript scrolled in the app",
 			},
 		],
+	},
+});
+
+export const cfgTuiFullscreenMouse = register({
+	id: "tui.fullscreenMouse",
+	type: "boolean",
+	default: true,
+	ui: {
+		tab: "appearance",
+		group: "Display",
+		label: "Fullscreen Mouse",
+		description:
+			"Capture drags and wheel reports in the fullscreen transcript. Turn off for native selection without modifiers and keyboard-only scrolling. Modal pickers can still request mouse reporting.",
+	},
+});
+
+export const cfgTuiCopyOnSelect = register({
+	id: "tui.copyOnSelect",
+	type: "boolean",
+	default: true,
+	ui: {
+		tab: "appearance",
+		group: "Display",
+		label: "Copy on Select",
+		description:
+			"In fullscreen, copy transcript text on mouse release. Turn off to require the copy-selection key binding.",
+	},
+});
+
+export const cfgTuiScrollbar = register({
+	id: "tui.scrollbar",
+	type: "boolean",
+	default: true,
+	ui: {
+		tab: "appearance",
+		group: "Display",
+		label: "Fullscreen Scrollbar",
+		description:
+			"In fullscreen, show the interactive right-edge scrollbar on transcript overflow. With the scrollbar off, a scrolled transcript shows a compact lines-below count.",
+	},
+});
+
+export const cfgTuiWheelLines = register({
+	id: "tui.wheelLines",
+	type: "number",
+	default: 0,
+	ui: {
+		tab: "appearance",
+		group: "Display",
+		label: "Fullscreen Wheel Lines",
+		description: "Fullscreen rows per wheel report; 0 selects automatic wheel speed.",
+	},
+});
+
+export const cfgTuiExitTranscript = register({
+	id: "tui.exitTranscript",
+	type: "boolean",
+	default: true,
+	ui: {
+		tab: "appearance",
+		group: "Display",
+		label: "Fullscreen Exit Transcript",
+		description:
+			"Append the transcript to the normal screen on graceful fullscreen exit. Turn off to leave the original screen as it was.",
 	},
 });

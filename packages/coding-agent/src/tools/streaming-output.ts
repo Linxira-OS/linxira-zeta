@@ -1167,6 +1167,11 @@ export class OutputSink {
 				tailChunk = capped.substring(headSlice.text.length);
 				tailBytes = cappedBytes - headSlice.bytes;
 			}
+			// Close the head window once any bytes overflow it. A multi-byte
+			// character that did not fit leaves room under the limit; a later
+			// chunk filling it would put text from after the overflow ahead of
+			// the bytes already routed to the tail, reordering the output.
+			this.#headRetentionDisabled = true;
 		}
 
 		this.#pushTail(tailChunk, tailBytes);

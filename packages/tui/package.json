@@ -1,6 +1,6 @@
 {
 	"name": "@linxiraos/pi-tui",
-	"version": "1.5.33",
+	"version": "1.5.38",
 	"description": "TSP-first terminal UI: one component tree, rendered natively over the Terminal Surface Protocol or as terminal rows",
 	"keywords": [
 		"cli",
@@ -13,7 +13,7 @@
 	],
 	"homepage": "https://linxira-os.github.io/zeta/",
 	"bugs": {
-		"url": "https://github.com/Linxira-OS/linxira-zeta/issues"
+		"url": "https://github.com/Linxira/linxira-zeta/issues"
 	},
 	"license": "MIT",
 	"author": "Linxira-OS",
@@ -22,7 +22,7 @@
 	],
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/Linxira-OS/linxira-zeta.git",
+		"url": "git+https://github.com/Linxira/linxira-zeta.git",
 		"directory": "packages/tui"
 	},
 	"files": [

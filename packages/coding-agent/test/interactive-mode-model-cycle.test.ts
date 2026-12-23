@@ -96,7 +96,7 @@ describe("InteractiveMode model-cycle track", () => {
 		mode.composer.setText("unsent draft");
 		ui.click("meter", "context");
 		expect(ui.node("list", "categories").c).toContain(ui.node("item", "free").id);
-		ui.click("button", "close");
+		ui.click("button", "inspect-close");
 		expect(mode.shell.overlays.open()).toBe(false);
 		expect(mode.composer.text()).toBe("unsent draft");
 	});

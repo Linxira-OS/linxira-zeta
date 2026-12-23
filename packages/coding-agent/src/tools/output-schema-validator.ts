@@ -8,6 +8,7 @@
  * cannot be rejected post-mortem (or vice versa).
  */
 import {
+	compileSchemaRegex,
 	dereferenceJsonSchema,
 	isValidJsonSchema,
 	type JsonSchemaValidationIssue,
@@ -329,11 +330,9 @@ function schemaAcceptsSectionLabel(jsonSchema: Record<string, unknown>, label: s
 	const patternProperties = jsonSchema.patternProperties;
 	if (patternProperties !== null && typeof patternProperties === "object" && !Array.isArray(patternProperties)) {
 		for (const pattern in patternProperties) {
-			try {
-				if (new RegExp(pattern).test(label)) return true;
-			} catch {
-				// `isValidJsonSchema` already rejected malformed regexes; ignore any unexpected runtime mismatch.
-			}
+			const compiled = compileSchemaRegex(pattern);
+			// `isValidJsonSchema` already rejected malformed regexes; ignore any unexpected runtime mismatch.
+			if (!("error" in compiled) && compiled.regex.test(label)) return true;
 		}
 	}
 	return jsonSchema.additionalProperties !== false;

@@ -51,6 +51,27 @@ const USAGE_TOP_MODELS = 5;
 /** Stated when the stats database holds no usage at all. */
 export const USAGE_EMPTY_REASON = "Zeta's statistics database has no recorded usage yet";
 
+/** One local calendar day of aggregate activity for the native `/usage` heatmap. */
+export interface UsageActivityPoint {
+	readonly day: string;
+	readonly cost: number;
+	readonly requests: number;
+}
+
+/** `GET /api/usage/activity` body. */
+export interface UsageActivityResponse {
+	readonly points: readonly UsageActivityPoint[];
+	readonly generatedAt: string;
+}
+
+/** The stats reads the activity endpoint needs; tests replace it to skip SQLite. */
+export interface UsageActivityReader {
+	/** Stored rows, read without taking the stats database's write lock. */
+	readonly readStored: () => Promise<readonly UsageActivityPoint[] | null>;
+	/** Sync the transcripts once, then read the fresh aggregate. */
+	readonly readFresh: () => Promise<readonly UsageActivityPoint[]>;
+}
+
 /** The aggregate rows the shaping below needs; `getUsageHistory` satisfies it. */
 export interface UsageDailySource {
 	readonly days: readonly { readonly day: string; readonly totalTokens: number }[];
@@ -152,6 +173,99 @@ async function readStatsHistory(now: number): Promise<UsageDailySource> {
 	// Idempotent; the dashboard's own SSE handler calls the same singleton.
 	statsLive().start();
 	return getUsageHistory(now);
+}
+
+/** One dashboard row as the wire shape (the stats row also carries total tokens). */
+function activityPoints(
+	rows: readonly { readonly day: string; readonly cost: number; readonly requests: number }[],
+): UsageActivityPoint[] {
+	return rows.map(row => ({ day: row.day, cost: row.cost, requests: row.requests }));
+}
+
+let statsDatabase: Promise<typeof import("@linxiraos/pi-stats/db")> | undefined;
+
+/** Lazy stats graph: only a process that serves a usage read loads SQLite. */
+function statsDb(): Promise<typeof import("@linxiraos/pi-stats/db")> {
+	return (statsDatabase ??= import("@linxiraos/pi-stats/db"));
+}
+
+async function readStoredActivity(): Promise<readonly UsageActivityPoint[] | null> {
+	try {
+		const { readDailyActivity } = await statsDb();
+		const rows = readDailyActivity();
+		return rows ? activityPoints(rows) : null;
+	} catch {
+		// A read failure is the first paint's empty answer, never the sync's failure.
+		return null;
+	}
+}
+
+/** One transcript sync shared per reader across a first paint and its follow-up. */
+const ACTIVITY_REFRESH_TTL_MS = 10_000;
+const activityRefreshByReader = new WeakMap<
+	UsageActivityReader,
+	{ at: number; promise: Promise<readonly UsageActivityPoint[]> }
+>();
+
+function cachedActivityRefresh(reader: UsageActivityReader): Promise<readonly UsageActivityPoint[]> {
+	const now = Date.now();
+	const cached = activityRefreshByReader.get(reader);
+	if (cached && now - cached.at < ACTIVITY_REFRESH_TTL_MS) return cached.promise;
+	const entry = { at: now, promise: Promise.resolve().then(reader.readFresh) };
+	activityRefreshByReader.set(reader, entry);
+	void entry.promise.catch(() => {
+		if (activityRefreshByReader.get(reader) === entry) activityRefreshByReader.delete(reader);
+	});
+	return entry.promise;
+}
+
+async function refreshActivity(): Promise<UsageActivityPoint[]> {
+	const [{ syncAllSessions }, { getDailyActivity }] = await Promise.all([
+		import("@linxiraos/pi-stats/aggregator"),
+		statsDb(),
+	]);
+	await syncAllSessions();
+	return activityPoints(await getDailyActivity());
+}
+
+const DEFAULT_ACTIVITY_READER: UsageActivityReader = {
+	readStored: readStoredActivity,
+	readFresh: refreshActivity,
+};
+
+/**
+ * GET /api/usage/activity — the native `/usage` heatmap's daily cost/requests.
+ *
+ * Unlike `/api/usage/daily` (the Pages card's token/model/hourly series), this
+ * answers the dashboard's `DailyActivityPoint[]` shape and follows the TUI's
+ * two-phase load: the plain request paints the stored rows at once and starts
+ * the coalesced sync in the background; `?sync=1` waits for that sync and
+ * answers the fresh rows. A sync failure is a 500 so the TUI keeps the first
+ * paint and marks it stale, exactly like its local worker.
+ */
+export async function handleUsageActivity(
+	options: { readonly sync?: boolean } = {},
+	reader: UsageActivityReader = DEFAULT_ACTIVITY_READER,
+): Promise<Response> {
+	const generatedAt = new Date().toISOString();
+	if (!options.sync) {
+		const stored = await reader.readStored().catch(() => null);
+		// Warm the follow-up request without holding the first paint.
+		void cachedActivityRefresh(reader).catch(() => {});
+		return Response.json({ points: stored ?? [], generatedAt } satisfies UsageActivityResponse);
+	}
+	try {
+		const points = await cachedActivityRefresh(reader);
+		return Response.json({ points, generatedAt } satisfies UsageActivityResponse);
+	} catch (error) {
+		return Response.json(
+			{
+				error: `Zeta could not sync its usage activity: ${error instanceof Error ? error.message : String(error)}`,
+				generatedAt,
+			},
+			{ status: 500 },
+		);
+	}
 }
 
 /**

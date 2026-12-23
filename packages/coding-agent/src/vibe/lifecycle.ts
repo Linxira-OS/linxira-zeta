@@ -39,17 +39,47 @@ export interface VibeLifecycleBase {
 	parentSessionId: string;
 }
 
+/** Team catalog facts needed to reconstruct a worker's scope after a restart. */
+export interface VibeWorkerTeamMetadata {
+	readonly teamRoot: string;
+	readonly projectId: string;
+	readonly roleId: string;
+	readonly personaId?: string;
+	readonly workspaceRoot?: string;
+	readonly inPlace?: boolean;
+	readonly identityPrompt?: string;
+	readonly identityApplied?: string;
+	/** Configured model selector persisted with the Team worker for rehydrate. */
+	readonly model?: string;
+	/** Configured thinking selector persisted with the Team worker for rehydrate. */
+	readonly thinking?: string;
+}
+
 export interface VibeSpawnLifecycleEvent extends VibeLifecycleBase {
 	action: "spawn";
 	cli: VibeCli;
 	agent: string;
 	childSessionFile: string;
 	createdAt: number;
-	/** Worker checkout cwd at spawn; used for per-worktree writer leases after revival. */
+	/** Worker checkout cwd at spawn; restored for turn guards and cwd resolution after revival. */
 	cwd?: string;
 	/** Absolute retention deadline; persists the ephemeral bound across recovery. */
 	expiresAt?: number;
 	identity?: VibeWorkerIdentity;
+	/** Model selector configured for the worker (args > persona > role > cli default). */
+	model?: string;
+	/** Thinking selector configured for the worker (args > persona > role > cli default). */
+	thinking?: string;
+	/** Team worker metadata; restored so guards survive a process restart. */
+	team?: VibeWorkerTeamMetadata;
+}
+
+export interface VibeConfigureLifecycleEvent extends VibeLifecycleBase {
+	action: "configure";
+	/** Updated model selector; omitted keeps the previous model configuration. */
+	model?: string;
+	/** Updated thinking selector; omitted keeps the previous thinking configuration. */
+	thinking?: string;
 }
 
 export interface VibeTurnLifecycleEvent extends VibeLifecycleBase {
@@ -71,6 +101,7 @@ export interface VibeTombstoneRevocationEvent extends VibeLifecycleBase {
 
 export type VibeLifecycleEvent =
 	| VibeSpawnLifecycleEvent
+	| VibeConfigureLifecycleEvent
 	| VibeTurnLifecycleEvent
 	| VibeTombstoneLifecycleEvent
 	| VibeTombstoneRevocationEvent;
@@ -94,6 +125,19 @@ const WorkerIdentity = type({
 	lifecycle: "'resident' | 'ephemeral'",
 });
 
+const WorkerTeamMetadata = type({
+	teamRoot: "string > 0",
+	projectId: "string > 0",
+	roleId: "string > 0",
+	"personaId?": "string > 0",
+	"workspaceRoot?": "string > 0",
+	"inPlace?": "boolean",
+	"identityPrompt?": "string",
+	"identityApplied?": "string",
+	"model?": "string > 0",
+	"thinking?": "string > 0",
+});
+
 const LifecycleEvent = type({
 	...lifecycleBase,
 	action: "'spawn'",
@@ -104,7 +148,16 @@ const LifecycleEvent = type({
 	"cwd?": "string > 0",
 	"expiresAt?": "number",
 	"identity?": WorkerIdentity,
+	"model?": "string > 0",
+	"thinking?": "string > 0",
+	"team?": WorkerTeamMetadata,
 })
+	.or({
+		...lifecycleBase,
+		action: "'configure'",
+		"model?": "string > 0",
+		"thinking?": "string > 0",
+	})
 	.or({
 		...lifecycleBase,
 		action: "'turn-started' | 'turn-settled'",

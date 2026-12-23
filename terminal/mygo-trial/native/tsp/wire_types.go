@@ -9,6 +9,10 @@ import "encoding/json"
 // pty key bytes.
 const SurfaceInputFeature = "zeta-input"
 
+// AnnotateFeature is the hello feature that asks the guest to route image
+// annotation actions to the terminal's annotator.
+const AnnotateFeature = "annotate"
+
 // CellSize is the terminal cell size in CSS pixels, reported in hello and
 // resize events.
 type CellSize struct {

@@ -188,10 +188,14 @@ func (rc *renderContext) cardView(n *Node, depth int) {
 	openSig := rc.loc.Bool("card-open:"+n.ID, !collapsed)
 
 	base := styleFor(n, cardStyle)
+	role := asString(props["role"])
+	ircCard := strings.HasPrefix(role, "zeta.irc.")
 	if variant == "bare" {
 		base = s.Of(base, s.Background(s.Palette.Background), s.BorderWidth(0), s.Padding(0))
 	} else if asBoolOr(props["inset"], false) {
 		base = s.Of(base, s.Background(s.Palette.Surface), s.BorderWidth(0))
+	} else if ircCard {
+		base = s.Of(base, s.BorderColor(s.Palette.Accent), s.Background(s.Palette.Surface))
 	}
 	if selected {
 		base = s.Of(base, s.BorderColor(s.Palette.Accent))
@@ -217,7 +221,11 @@ func (rc *renderContext) cardView(n *Node, depth int) {
 					dotElement(toneText(statusTone(status)))
 				}
 				if head != nil {
-					rc.richText(head, s.Of(strongTextStyle, s.FontSize(fontMD)))
+					headStyle := s.Of(strongTextStyle, s.FontSize(fontMD))
+					if ircCard {
+						headStyle = s.Of(headStyle, s.TextColor(s.Palette.Accent))
+					}
+					rc.richText(head, headStyle)
 				}
 			})
 		}

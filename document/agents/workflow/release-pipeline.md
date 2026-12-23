@@ -60,7 +60,7 @@ Zetacode; component tags never feed `release_metadata` or `zetacode update`.
    version against the manifests, and creates the `zeta-terminal-v1.5.21`
    GitHub Release with those assets, `LICENSE`, `THIRD-PARTY-NOTICES.txt` and
    `SHA256SUMS.txt`.
-3. `notify-packages` calls `Linxira-OS/packages/.github/workflows/notify-sync.yml`
+3. `notify-packages` calls `Linxira/packages/.github/workflows/notify-sync.yml`
    after the release exists (requires the org `PACKAGES_SYNC_TOKEN`). The
    packages `auto-bump` job runs
    `sync-upstream.py` (terminal/assets) and then `sync-zeta-suite.py`, which

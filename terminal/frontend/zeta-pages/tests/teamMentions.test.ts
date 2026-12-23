@@ -172,7 +172,7 @@ describe("browser Team room member completion", () => {
 		expect(applyTeamMention("hello @Wor", 10, members[1]!).value).toBe("hello @Worker A ");
 	});
 
-	test("builds the team.room.post input with optional explicit targets", () => {
+	test("builds the team.room.post input with optional explicit targets and scope ids", () => {
 		expect(teamRoomPostInput(teamRoom, "  hello  ", [])).toEqual({ roomId: "team_a", body: "hello" });
 		expect(teamRoomPostInput(teamRoom, "hello", ["Main", "WorkerA"])).toEqual({
 			roomId: "team_a",
@@ -183,6 +183,14 @@ describe("browser Team room member completion", () => {
 			roomId: "leader_a",
 			body: "hello",
 			targets: ["Main", "Peer"],
+		});
+		const scopedRoom: TeamRoomNode = { ...teamRoom, workspaceId: "ws-a" as never };
+		expect(teamRoomPostInput(scopedRoom, "hello", ["WorkerA"], { sessionId: "session-a" as never })).toEqual({
+			roomId: "team_a",
+			body: "hello",
+			targets: ["WorkerA"],
+			workspaceId: "ws-a",
+			sessionId: "session-a",
 		});
 	});
 });

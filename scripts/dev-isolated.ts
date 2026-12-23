@@ -2,8 +2,12 @@
 /**
  * Launch the source checkout under the developer isolation profile.
  *
- *   bun scripts/dev-isolated.ts                 # CLI/TUI in the dev profile
- *   bun scripts/dev-isolated.ts serve           # dev web/stats/gateway stack
+ *   bun scripts/dev-isolated.ts                 # dev zetacode TUI (connected mode)
+ *   bun scripts/dev-isolated.ts zeta            # dev ZETA (standalone, local only)
+ *   bun scripts/dev-isolated.ts code            # dev zetacode TUI (alias: cli/tui)
+ *   bun scripts/dev-isolated.ts serve           # dev host + pages + stats + gateway
+ *   bun scripts/dev-isolated.ts pages           # Vite dev server for the HTML pages
+ *   bun scripts/dev-isolated.ts demo            # dev serve + pages Vite dev server
  *   bun scripts/dev-isolated.ts stats           # dev stats dashboard only
  *   bun scripts/dev-isolated.ts desktop         # Electron shell on dev state
  *   bun scripts/dev-isolated.ts --print         # resolved paths/ports/env
@@ -24,16 +28,18 @@ import {
 	type DevIsolation,
 } from "./dev-isolation";
 
-type Mode = "cli" | "tui" | "serve" | "stats" | "desktop";
+type Mode = "cli" | "tui" | "zeta" | "code" | "serve" | "pages" | "demo" | "stats" | "desktop";
 
-const MODES: readonly Mode[] = ["cli", "tui", "serve", "stats", "desktop"];
+const MODES: readonly Mode[] = ["cli", "tui", "zeta", "code", "serve", "pages", "demo", "stats", "desktop"];
 
 const USAGE = `Usage: bun scripts/dev-isolated.ts [--print|--check|--json|--help] [mode] [args...]
 
 Modes:
-  cli        Interactive CLI/TUI with the dev profile (default)
-  tui        Alias for cli
-  serve      Dev Web UI + stats dashboard + web gateway on dev ports
+  zeta       Standalone dev ZETA (local-first; never attaches to a host)
+  code       Dev zetacode TUI in connected mode (default; aliases: cli/tui)
+  serve      Dev host + built HTML pages + stats dashboard + web gateway
+  pages      Vite dev server for live HTML page editing (needs a dev serve)
+  demo       Start dev serve (if needed) and the pages Vite dev server
   stats      Dev stats dashboard only
   desktop    Electron desktop shell using dev state (requires a running dev serve)
 
@@ -44,6 +50,8 @@ Isolation flags:
   --help     Show this help`;
 
 const CLI_ENTRY = path.join("packages", "coding-agent", "src", "cli.ts");
+const STANDALONE_ENTRY = path.join("packages", "coding-agent", "src", "cli-standalone.ts");
+const VITE_BIN = path.join("node_modules", "vite", "bin", "vite.js");
 const DESKTOP_DIR = "desktop";
 
 interface ParsedArgs {
@@ -93,17 +101,21 @@ function describeIsolation(isolation: DevIsolation): Record<string, string> {
 		"agent dir": isolation.agentDir,
 		"team db": isolation.teamDb,
 		"serve registry": isolation.serveRegistry,
+		"serve instance dir": isolation.serveInstanceDir,
+		"session tabs": isolation.tabsFile,
 		"stats db": isolation.statsDb,
 		"trash dir": isolation.trashDir,
 		workspace: isolation.workspaceDir,
 		"desktop user data": isolation.desktopUserData,
-		"web app dir": isolation.webAppDir,
+		"pages dir": isolation.pagesDir,
 		"web port": String(isolation.ports.web),
 		"gateway port": String(isolation.ports.gateway),
 		"stats port": String(isolation.ports.stats),
+		"pages port": String(isolation.ports.pages),
 		"web url": isolation.urls.web,
 		"gateway url": isolation.urls.gateway,
 		"stats url": isolation.urls.stats,
+		"pages url": isolation.urls.pages,
 	};
 }
 
@@ -140,7 +152,7 @@ function verify(isolation: DevIsolation, json: boolean): boolean {
 		console.log(JSON.stringify({ ok: failures.length === 0, failures }, null, 2));
 	} else if (failures.length === 0) {
 		console.log(
-			`check-dev-isolation: ok (root ${isolation.configRoot}; ports ${isolation.ports.web}/${isolation.ports.gateway}/${isolation.ports.stats})`,
+			`check-dev-isolation: ok (root ${isolation.configRoot}; ports ${isolation.ports.web}/${isolation.ports.gateway}/${isolation.ports.stats}/${isolation.ports.pages})`,
 		);
 	} else {
 		for (const failure of failures) console.error(`check-dev-isolation: ${failure}`);
@@ -148,12 +160,12 @@ function verify(isolation: DevIsolation, json: boolean): boolean {
 	return failures.length === 0;
 }
 
-function warnAboutRenderer(isolation: DevIsolation): void {
-	const index = path.join(isolation.webAppDir, "index.html");
+function warnAboutPages(isolation: DevIsolation): void {
+	const index = path.join(isolation.pagesDir, "index.html");
 	if (!fs.existsSync(index)) {
 		console.warn(
-			`dev-isolated: web-app renderer is not built at ${isolation.webAppDir}; ` +
-				`run \`npm ci && npm run build\` in retired/web-app, or serve shows the placeholder page.`,
+			`dev-isolated: built HTML pages are missing at ${isolation.pagesDir}; run \`bun run build:pages\`, ` +
+				`or use \`bun scripts/dev-isolated.ts demo\` for the Vite dev server.`,
 		);
 	}
 }
@@ -164,8 +176,8 @@ async function spawnInherited(cmd: string[], env: NodeJS.ProcessEnv, cwd: string
 	process.exit(code ?? 0);
 }
 
-function cliCommand(isolation: DevIsolation, args: string[]): string[] {
-	return [process.execPath, path.join(isolation.repoRoot, CLI_ENTRY), ...args];
+function cliCommand(isolation: DevIsolation, args: string[], entry: string = CLI_ENTRY): string[] {
+	return [process.execPath, path.join(isolation.repoRoot, entry), ...args];
 }
 
 function serveArgs(isolation: DevIsolation): string[] {
@@ -179,6 +191,33 @@ function serveArgs(isolation: DevIsolation): string[] {
 		String(isolation.ports.stats),
 		"--no-browser",
 	];
+}
+
+function pagesCommand(isolation: DevIsolation): string[] {
+	const vite = path.join(isolation.repoRoot, VITE_BIN);
+	if (!fs.existsSync(vite)) fail(`Vite is not installed at ${vite}; run \`bun install\` first.`);
+	if (!fs.existsSync(isolation.pagesViteConfig)) {
+		fail(`pages Vite config is missing at ${isolation.pagesViteConfig}`);
+	}
+	return [
+		process.execPath,
+		vite,
+		"--config",
+		isolation.pagesViteConfig,
+		"--host",
+		"127.0.0.1",
+		"--port",
+		String(isolation.ports.pages),
+		"--strictPort",
+	];
+}
+
+function pagesEnv(isolation: DevIsolation, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+	return {
+		...env,
+		ZETA_PAGES_DEV_PORT: String(isolation.ports.pages),
+		ZETA_PAGES_PROXY_TARGET: isolation.urls.web,
+	};
 }
 
 function findElectron(desktopDir: string): string | null {
@@ -207,13 +246,13 @@ interface RegistryRecord {
 }
 
 async function devServeIsRunning(isolation: DevIsolation): Promise<boolean> {
-	let record: RegistryRecord;
+	let url = isolation.urls.web;
 	try {
-		record = (await Bun.file(isolation.serveRegistry).json()) as RegistryRecord;
+		const record = (await Bun.file(isolation.serveRegistry).json()) as RegistryRecord;
+		if (record.webUrl) url = record.webUrl;
 	} catch {
-		return false;
+		// Missing or torn registry: fall through to the dedicated dev URL.
 	}
-	const url = record.webUrl || isolation.urls.web;
 	try {
 		const response = await fetch(`${url.replace(/\/+$/, "")}/api/server/identity`, {
 			signal: AbortSignal.timeout(2_500),
@@ -222,6 +261,25 @@ async function devServeIsRunning(isolation: DevIsolation): Promise<boolean> {
 	} catch {
 		return false;
 	}
+}
+
+async function waitForDevServe(isolation: DevIsolation, child: Bun.Subprocess, timeoutMs = 25_000): Promise<boolean> {
+	let exited = false;
+	void child.exited.then(
+		() => {
+			exited = true;
+		},
+		() => {
+			exited = true;
+		},
+	);
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		if (exited) return false;
+		if (await devServeIsRunning(isolation)) return true;
+		await Bun.sleep(200);
+	}
+	return false;
 }
 
 async function launchDesktop(isolation: DevIsolation, env: NodeJS.ProcessEnv, args: string[]): Promise<never> {
@@ -251,6 +309,92 @@ async function launchDesktop(isolation: DevIsolation, env: NodeJS.ProcessEnv, ar
 	);
 }
 
+async function launchPages(isolation: DevIsolation, env: NodeJS.ProcessEnv, args: string[]): Promise<never> {
+	if (!(await devServeIsRunning(isolation))) {
+		fail(
+			`no dev serve instance answers at ${isolation.urls.web}. Start one first:\n` +
+				`  bun scripts/dev-isolated.ts serve\n` +
+				`or run \`bun scripts/dev-isolated.ts demo\` to start both.`,
+		);
+	}
+	console.log(
+		`dev-isolated: HTML pages dev server at ${isolation.urls.pages}/zeta-pages/ (API proxy ${isolation.urls.web})`,
+	);
+	await spawnInherited([...pagesCommand(isolation), ...args], pagesEnv(isolation, env), process.cwd());
+}
+
+async function launchDemo(isolation: DevIsolation, env: NodeJS.ProcessEnv, args: string[]): Promise<never> {
+	const viteCommand = [...pagesCommand(isolation), ...args];
+	const children: Bun.Subprocess[] = [];
+	let stopping = false;
+	const shutdown = (code: number): never => {
+		if (!stopping) {
+			stopping = true;
+			for (const child of children) {
+				try {
+					child.kill();
+				} catch {
+					// already gone
+				}
+			}
+		}
+		process.exit(code);
+	};
+	process.on("SIGINT", () => shutdown(0));
+	process.on("SIGTERM", () => shutdown(0));
+
+	let serve: Bun.Subprocess | undefined;
+	if (!(await devServeIsRunning(isolation))) {
+		serve = Bun.spawn({
+			cmd: cliCommand(isolation, serveArgs(isolation)),
+			env,
+			cwd: process.cwd(),
+			stdio: ["inherit", "inherit", "inherit"],
+		});
+		children.push(serve);
+		if (!(await waitForDevServe(isolation, serve))) {
+			for (const child of children) {
+				try {
+					child.kill();
+				} catch {
+					// already gone
+				}
+			}
+			fail(`dev serve did not become ready at ${isolation.urls.web}`);
+		}
+	}
+	const pages = Bun.spawn({
+		cmd: viteCommand,
+		env: pagesEnv(isolation, env),
+		cwd: process.cwd(),
+		stdio: ["inherit", "inherit", "inherit"],
+	});
+	children.push(pages);
+	console.log(
+		`dev-isolated: demo ready\n` +
+			`  pages (Vite): ${isolation.urls.pages}/zeta-pages/\n` +
+			`  host + API:   ${isolation.urls.web}\n` +
+			`  gateway:      ${isolation.urls.gateway}\n` +
+			`  stats:        ${isolation.urls.stats}`,
+	);
+	const exits: Array<Promise<{ name: string; code: number | null }>> = [
+		pages.exited.then(code => ({ name: "pages", code })),
+	];
+	if (serve) exits.push(serve.exited.then(code => ({ name: "serve", code })));
+	const first = await Promise.race(exits);
+	if (!stopping) {
+		for (const child of children) {
+			try {
+				child.kill();
+			} catch {
+				// already gone
+			}
+		}
+	}
+	if (first.code !== 0) console.error(`dev-isolated: ${first.name} exited with code ${first.code ?? "null"}`);
+	process.exit(first.code ?? 0);
+}
+
 const parsed = parseArgs(process.argv.slice(2));
 const isolation = resolveDevIsolation();
 
@@ -262,11 +406,17 @@ if (parsed.print) {
 	process.exit(0);
 }
 
-if (parsed.mode === "serve" || parsed.mode === "desktop") warnAboutRenderer(isolation);
+if (parsed.mode === "serve" || parsed.mode === "desktop") warnAboutPages(isolation);
 const env = applyDevIsolationEnv(isolation);
 
 if (parsed.mode === "desktop") {
 	await launchDesktop(isolation, env, parsed.passthrough);
+}
+if (parsed.mode === "pages") {
+	await launchPages(isolation, env, parsed.passthrough);
+}
+if (parsed.mode === "demo") {
+	await launchDemo(isolation, env, parsed.passthrough);
 }
 
 const command =
@@ -274,6 +424,8 @@ const command =
 		? cliCommand(isolation, [...serveArgs(isolation), ...parsed.passthrough])
 		: parsed.mode === "stats"
 			? cliCommand(isolation, ["stats", "--port", String(isolation.ports.stats), ...parsed.passthrough])
-			: cliCommand(isolation, parsed.passthrough);
+			: parsed.mode === "zeta"
+				? cliCommand(isolation, parsed.passthrough, STANDALONE_ENTRY)
+				: cliCommand(isolation, parsed.passthrough);
 
 await spawnInherited(command, env, process.cwd());

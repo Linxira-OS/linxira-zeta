@@ -750,6 +750,8 @@ exit 64
 					timeout: 15000,
 					sessionKey: "zsh-pty",
 					useUserShell: true,
+					executionHost: "terminal",
+					consoleMode: "pty",
 					pty: {
 						cols: 80,
 						rows: 24,
@@ -816,6 +818,8 @@ exit 64
 				cwd: tempDir,
 				timeout: 15000,
 				useUserShell: true,
+				executionHost: "terminal",
+				consoleMode: "pty",
 				pty: {
 					cols: 80,
 					rows: 24,

@@ -10,7 +10,6 @@
  * This is the active Team product; it has no legacy database fallback.
  */
 
-import * as path from "node:path";
 import type { ActiveTeamHubSnapshot } from "../../modes/view-model/overlays/active-team-hub";
 import { AgentRegistry, MAIN_AGENT_ID } from "../../registry/agent-registry";
 import { VibeSessionRegistry, type VibeOwnerScope } from "../../vibe/runtime";
@@ -39,12 +38,19 @@ export type BackendTeamHubRead =
 function ownerScope(session: TeamHubSession): VibeOwnerScope | undefined {
 	const parentSessionId = session.sessionManager.getSessionId();
 	if (!parentSessionId) return undefined;
-	const parentSessionFile = session.sessionManager.getSessionFile();
-	return {
-		ownerId: session.getAgentId() ?? MAIN_AGENT_ID,
-		parentSessionId,
-		parentSessionFile: parentSessionFile ? path.resolve(parentSessionFile) : null,
+	const source = {
+		getAgentId: () => session.getAgentId() ?? MAIN_AGENT_ID,
+		getSessionId: () => parentSessionId,
+		getSessionFile: () => session.sessionManager.getSessionFile() ?? null,
 	};
+	const registry = VibeSessionRegistry.global();
+	let scope: VibeOwnerScope;
+	try {
+		scope = registry.ownerScope(source);
+	} catch {
+		return undefined;
+	}
+	return registry.ownsScope(source, scope) ? scope : undefined;
 }
 
 /**
@@ -62,9 +68,15 @@ export function readBackendTeamHub(session: TeamHubSession): BackendTeamHubRead 
 		// The snapshot below still exposes the existing rooms; the next Hub read retries.
 	}
 	const rooms = snapshot(scope, { limit: 100 });
+	const activeOwnerSessionId = VibeSessionRegistry.global().activeTeamHolder(scope);
 	return {
 		active: true,
-		snapshot: projectActiveTeamHub(rooms, VibeSessionRegistry.global().view(scope), AgentRegistry.global()),
+		snapshot: projectActiveTeamHub(
+			rooms,
+			VibeSessionRegistry.global().view(scope),
+			AgentRegistry.global(),
+			activeOwnerSessionId === undefined ? {} : { activeOwnerSessionId },
+		),
 	};
 }
 

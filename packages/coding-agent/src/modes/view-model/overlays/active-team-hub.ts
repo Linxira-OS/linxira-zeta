@@ -35,6 +35,8 @@ export interface ActiveTeamAgentRow {
 	readonly violations?: readonly string[];
 	readonly cli?: "fast" | "good";
 	readonly model?: string;
+	readonly thinking?: string;
+	readonly personaId?: string;
 	readonly assignment?: string;
 	readonly queued?: number;
 	/** Registry generation, used by the host to reject a recycled id on focus. */
@@ -202,6 +204,26 @@ export interface ActiveTeamRepoSnapshot {
 /** Rows one workspace pane shows before the section reports the remainder. */
 export const ACTIVE_TEAM_REPO_LIMIT = 40;
 
+/** Result of a user-initiated first-level worker spawn from the Team Hub. */
+export interface ActiveTeamWorkerSpawnResult {
+	readonly id: string;
+	readonly role: string;
+	readonly cli?: string;
+	readonly lifecycle?: "resident" | "ephemeral";
+	readonly personaId?: string;
+	readonly model?: string;
+	readonly thinking?: string;
+}
+
+/** Result of configuring an existing first-level worker's model/thinking. */
+export interface ActiveTeamWorkerConfigureResult {
+	readonly id: string;
+	readonly model?: string;
+	readonly thinking?: string;
+	/** True when a live local child session received the change as well as persistence. */
+	readonly liveUpdated: boolean;
+}
+
 export interface ActiveTeamHubSource {
 	load(): Promise<ActiveTeamHubSnapshot>;
 	/** Optional Team catalog. Publish selectable targets before reading their Git summaries. */
@@ -215,6 +237,12 @@ export interface ActiveTeamHubSource {
 		room: "team" | "mains" | "leader",
 		targets?: readonly string[],
 	): Promise<{ readonly seq: number }>;
+	/**
+	 * Optional user worker controls. Local Team owner sources provide the shared
+	 * spawn/configure service; attached read-only mirrors omit them.
+	 */
+	spawnWorker?(command: string): Promise<ActiveTeamWorkerSpawnResult>;
+	configureWorker?(workerId: string, command: string): Promise<ActiveTeamWorkerConfigureResult>;
 	subscribe?(listener: () => void): () => void;
 }
 
@@ -252,6 +280,25 @@ function repoDirtyLabel(summary: NonNullable<ActiveTeamRepoRow["summary"]>): str
 	if (summary.unstaged > 0) parts.push(`~${summary.unstaged}`);
 	if (summary.untracked > 0) parts.push(`?${summary.untracked}`);
 	return parts.length > 0 ? parts.join(" ") : undefined;
+}
+
+function activeTeamWorkerSpawnDetails(result: ActiveTeamWorkerSpawnResult): string {
+	return [
+		result.role,
+		result.lifecycle,
+		result.personaId ? `persona:${result.personaId}` : undefined,
+		result.model ? `model:${result.model}` : undefined,
+		result.thinking ? `thinking:${result.thinking}` : undefined,
+	]
+		.filter((part): part is string => Boolean(part))
+		.join(" · ");
+}
+
+function activeTeamWorkerConfigureDetails(result: ActiveTeamWorkerConfigureResult): string {
+	return [
+		result.model ? `model:${result.model}` : "model unchanged",
+		result.thinking ? `thinking:${result.thinking}` : "thinking unchanged",
+	].join(" · ");
 }
 
 /** The bounded repository section: one row per target plus a cap/truncation label. */
@@ -319,7 +366,9 @@ export function activeTeamEntries(
 		});
 	}
 	const agents = snapshot.agents.filter(agent =>
-		matches(`${agent.id} ${agent.label} ${agent.role ?? ""} ${agent.activity ?? ""} ${agent.status}`),
+		matches(
+			`${agent.id} ${agent.label} ${agent.role ?? ""} ${agent.activity ?? ""} ${agent.status} ${agent.personaId ?? ""} ${agent.model ?? ""} ${agent.thinking ?? ""}`,
+		),
 	);
 	if (agents.length) rows.push({ id: "agents", kind: "label", label: M.activeTeamHubAgentsLabel });
 	for (const agent of agents) {
@@ -336,6 +385,7 @@ export function activeTeamEntries(
 				[
 					agent.status,
 					agent.role,
+					agent.personaId ? `persona:${agent.personaId}` : undefined,
 					agent.projectId,
 					agent.modules?.length ? agent.modules.join("+") : undefined,
 					lease,
@@ -343,6 +393,8 @@ export function activeTeamEntries(
 					agent.lifecycle,
 					agent.lastSummary,
 					agent.cli,
+					agent.model,
+					agent.thinking ? `thinking:${agent.thinking}` : undefined,
 				]
 					.filter(Boolean)
 					.join(" · "),
@@ -394,6 +446,14 @@ export class ActiveTeamHubModel {
 	#mention: { start: number; query: string; selected: number } | undefined;
 	#composerOpen = false;
 	#error: string | undefined;
+	#notice: string | undefined;
+	#action:
+		| { readonly kind: "spawn" }
+		| { readonly kind: "configure"; readonly workerId: string; readonly workerLabel: string }
+		| undefined;
+	#actionDraft = "";
+	#actionCursor = 0;
+	#actionBusy = false;
 	#loading = false;
 	#reloadAgain = false;
 	#repos: ActiveTeamRepoRow[] = [];
@@ -453,6 +513,10 @@ export class ActiveTeamHubModel {
 	get error(): string | undefined {
 		return this.#error;
 	}
+	/** Success feedback from the last worker action; cleared when a new action starts. */
+	get notice(): string | undefined {
+		return this.#notice;
+	}
 	get observing(): boolean {
 		return this.#observing;
 	}
@@ -462,6 +526,40 @@ export class ActiveTeamHubModel {
 	/** Whether the composer is open for the current room. */
 	get composerOpen(): boolean {
 		return this.#composerOpen;
+	}
+	/** Whether the inline worker action prompt is open. */
+	get actionOpen(): boolean {
+		return this.#action !== undefined;
+	}
+	get actionKind(): "spawn" | "configure" | undefined {
+		return this.#action?.kind;
+	}
+	get actionBusy(): boolean {
+		return this.#actionBusy;
+	}
+	/** The configured worker id captured when the prompt opened, if any. */
+	get actionWorkerId(): string | undefined {
+		return this.#action?.kind === "configure" ? this.#action.workerId : undefined;
+	}
+	get actionTitle(): string {
+		if (this.#action?.kind === "configure") {
+			return M.activeTeamHubConfigureTitleFmt(this.#action.workerLabel);
+		}
+		return M.activeTeamHubSpawnTitle;
+	}
+	get actionHint(): string {
+		const action = this.#action;
+		if (action?.kind === "configure") {
+			const agent = this.#snapshot?.agents.find(row => row.id === action.workerId);
+			return M.activeTeamHubConfigureHintFmt(
+				agent?.model ?? M.activeTeamHubModelDefault,
+				agent?.thinking ?? M.activeTeamHubModelDefault,
+			);
+		}
+		return M.activeTeamHubSpawnHint;
+	}
+	get actionPlaceholder(): string {
+		return this.#action?.kind === "configure" ? M.activeTeamHubConfigurePlaceholder : M.activeTeamHubSpawnPlaceholder;
 	}
 	/** The selected room's timeline. */
 	get timeline(): ActiveTeamRoomRow | undefined {
@@ -546,7 +644,7 @@ export class ActiveTeamHubModel {
 					const snapshot = await this.#deps.source.load();
 					if (this.#disposed) return;
 					this.#snapshot = snapshot;
-					this.#error = undefined;
+					if (!this.#action) this.#error = undefined;
 					this.#rebuild();
 				} catch (error) {
 					this.#error = error instanceof Error ? error.message : String(error);
@@ -880,6 +978,164 @@ export class ActiveTeamHubModel {
 			this.#posting = false;
 			this.#requestRender();
 		}
+	}
+
+	/** The action prompt's draft text (spawn command or configure flags). */
+	actionDraft(): string {
+		return this.#actionDraft;
+	}
+
+	/** The action prompt's caret, clamped into the draft. */
+	actionCursor(): number {
+		return Math.max(0, Math.min(this.#actionCursor, this.#actionDraft.length));
+	}
+
+	/** Why the spawn-worker action cannot run; undefined when the local source supports it. */
+	spawnBlockedReason(): string | undefined {
+		if (!this.#deps.source.spawnWorker) return M.activeTeamHubWorkerUnavailable;
+		if (this.#actionBusy) return M.activeTeamHubWorkerBusy;
+		return undefined;
+	}
+
+	/** Why the configure-worker action cannot run; undefined on a configurable direct worker. */
+	configureBlockedReason(): string | undefined {
+		if (!this.#deps.source.configureWorker) return M.activeTeamHubWorkerUnavailable;
+		if (this.#actionBusy) return M.activeTeamHubWorkerBusy;
+		const agent = this.selectedAgent;
+		if (
+			!agent ||
+			agent.kind !== "worker" ||
+			(agent.parentId !== undefined && agent.parentId !== this.#snapshot?.ownerId)
+		) {
+			return M.activeTeamHubConfigureSelectWorker;
+		}
+		return undefined;
+	}
+
+	/** Open the inline spawn prompt (`initial` lets `t` prefill the teacher role). */
+	beginSpawnWorker(initial = ""): boolean {
+		const blocked = this.spawnBlockedReason();
+		if (blocked) {
+			this.#error = blocked;
+			this.#requestRender();
+			return false;
+		}
+		this.#composerOpen = false;
+		this.#mention = undefined;
+		this.#action = { kind: "spawn" };
+		this.#actionDraft = initial;
+		this.#actionCursor = initial.length;
+		this.#error = undefined;
+		this.#notice = undefined;
+		this.#requestRender();
+		return true;
+	}
+
+	/** Open the inline configure prompt for the selected direct first-level worker. */
+	beginConfigureWorker(): boolean {
+		const blocked = this.configureBlockedReason();
+		const agent = this.selectedAgent;
+		if (blocked || !agent) {
+			this.#error = blocked ?? M.activeTeamHubConfigureSelectWorker;
+			this.#requestRender();
+			return false;
+		}
+		this.#composerOpen = false;
+		this.#mention = undefined;
+		this.#action = { kind: "configure", workerId: agent.id, workerLabel: agent.label };
+		this.#actionDraft = "";
+		this.#actionCursor = 0;
+		this.#error = undefined;
+		this.#notice = undefined;
+		this.#requestRender();
+		return true;
+	}
+
+	/** Replace the action prompt draft, with the caret at `cursor`. */
+	setActionDraft(value: string, cursor = value.length): void {
+		if (!this.#action || this.#actionBusy) return;
+		this.#actionDraft = value;
+		this.#actionCursor = Math.max(0, Math.min(cursor, value.length));
+		this.#requestRender();
+	}
+
+	/** Apply a terminal field edit over `[from, to)` to the action prompt draft. */
+	editActionDraft(edit: TextEdit): void {
+		if (!this.#action || this.#actionBusy) return;
+		const text = this.#actionDraft;
+		if (edit.len !== text.length) return;
+		const next = `${text.slice(0, edit.from)}${edit.text}${text.slice(edit.to)}`;
+		this.#actionDraft = next;
+		this.#actionCursor = Math.max(0, Math.min(edit.cursor, next.length));
+		this.#requestRender();
+	}
+
+	/** Close the action prompt without applying anything. */
+	cancelAction(): boolean {
+		if (!this.#action || this.#actionBusy) return false;
+		this.#action = undefined;
+		this.#actionDraft = "";
+		this.#actionCursor = 0;
+		this.#error = undefined;
+		this.#requestRender();
+		return true;
+	}
+
+	/** Apply the action prompt through the source's shared worker service. */
+	async submitAction(): Promise<boolean> {
+		const action = this.#action;
+		if (!action || this.#actionBusy) return false;
+		const command = this.#actionDraft.trim();
+		if (!command) {
+			this.#error = action.kind === "spawn" ? M.activeTeamHubSpawnRequired : M.activeTeamHubConfigureRequired;
+			this.#requestRender();
+			return false;
+		}
+		this.#actionBusy = true;
+		this.#error = undefined;
+		this.#requestRender();
+		try {
+			if (action.kind === "spawn") {
+				const spawn = this.#deps.source.spawnWorker;
+				if (!spawn) throw new Error(M.activeTeamHubWorkerUnavailable);
+				const result = await spawn(command);
+				if (this.#disposed) return false;
+				this.#closeAction();
+				await this.refresh();
+				if (this.#disposed) return false;
+				const entryId = `agent:${result.id}`;
+				if (this.#entries.some(row => row.id === entryId)) this.select(entryId);
+				this.#notice = M.activeTeamHubWorkerSpawnedFmt(result.id, activeTeamWorkerSpawnDetails(result));
+				return true;
+			}
+			const configure = this.#deps.source.configureWorker;
+			if (!configure) throw new Error(M.activeTeamHubWorkerUnavailable);
+			const result = await configure(action.workerId, command);
+			if (this.#disposed) return false;
+			this.#closeAction();
+			await this.refresh();
+			if (this.#disposed) return false;
+			this.#notice = M.activeTeamHubWorkerConfiguredFmt(
+				result.id,
+				activeTeamWorkerConfigureDetails(result),
+				result.liveUpdated,
+			);
+			return true;
+		} catch (error) {
+			if (!this.#disposed) {
+				this.#error = error instanceof Error ? error.message : String(error);
+			}
+			return false;
+		} finally {
+			this.#actionBusy = false;
+			this.#requestRender();
+		}
+	}
+
+	#closeAction(): void {
+		this.#action = undefined;
+		this.#actionDraft = "";
+		this.#actionCursor = 0;
 	}
 
 	/** Escape: leave the body pane, clear the filter, else close the view. */

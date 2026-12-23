@@ -264,6 +264,9 @@ class AudioInputContent(TypedDict):
     """Base64-encoded audio bytes."""
     mimeType: str
     filename: NotRequired[str]
+    format: NotRequired[JsonObject]
+    durationSec: NotRequired[float]
+    sourcePath: NotRequired[str]
     url: NotRequired[str]
     providerFile: NotRequired[JsonObject]
 

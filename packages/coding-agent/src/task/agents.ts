@@ -13,9 +13,12 @@ import scoutMd from "../prompts/agents/scout.md" with { type: "text" };
 import architectMd from "../prompts/agents/architect.md" with { type: "text" };
 import dataAnalystMd from "../prompts/agents/data-analyst.md" with { type: "text" };
 import designerMd from "../prompts/agents/designer.md" with { type: "text" };
+import modelerMd from "../prompts/agents/modeler.md" with { type: "text" };
 import engineerMd from "../prompts/agents/engineer.md" with { type: "text" };
 import productManagerMd from "../prompts/agents/product-manager.md" with { type: "text" };
 import qaEngineerMd from "../prompts/agents/qa-engineer.md" with { type: "text" };
+import releaseManagerMd from "../prompts/agents/release-manager.md" with { type: "text" };
+import externalLiaisonMd from "../prompts/agents/external-liaison.md" with { type: "text" };
 import securityReviewerMd from "../prompts/agents/security-reviewer.md" with { type: "text" };
 import taskMd from "../prompts/agents/task.md" with { type: "text" };
 import technicalWriterMd from "../prompts/agents/technical-writer.md" with { type: "text" };
@@ -57,9 +60,12 @@ const EMBEDDED_AGENT_DEFS: EmbeddedAgentDef[] = [
 	{ fileName: "security-reviewer.md", template: securityReviewerMd },
 	{ fileName: "product-manager.md", template: productManagerMd },
 	{ fileName: "designer.md", template: designerMd },
+	{ fileName: "modeler.md", template: modelerMd },
 	{ fileName: "architect.md", template: architectMd },
 	{ fileName: "engineer.md", template: engineerMd },
 	{ fileName: "qa-engineer.md", template: qaEngineerMd },
+	{ fileName: "release-manager.md", template: releaseManagerMd },
+	{ fileName: "external-liaison.md", template: externalLiaisonMd },
 	{ fileName: "technical-writer.md", template: technicalWriterMd },
 	{ fileName: "data-analyst.md", template: dataAnalystMd },
 	{

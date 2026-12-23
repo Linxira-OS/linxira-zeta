@@ -13,6 +13,7 @@
  */
 import * as path from "node:path";
 import { tuiText, tuiTextFmt } from "@linxiraos/pi-tui";
+import { resolveShellDirectory, stripOuterDoubleQuotes } from "../../../tools/path-utils";
 
 /** One directory row the picker can show. */
 export interface DirectoryPickerEntry {
@@ -40,6 +41,10 @@ export interface DirectoryPickerListing {
 	roots: DirectoryPickerEntry[];
 	/** Pinned directories, always shown first. */
 	pins: DirectoryPickerEntry[];
+	/** Cross-platform quick locations (home, AppData, Desktop, drives, mounts, …). */
+	quick: DirectoryPickerEntry[];
+	/** Recently used project/workspace directories. */
+	recent: DirectoryPickerEntry[];
 	/** Subdirectories of `current`, folders only. */
 	directories: DirectoryPickerEntry[];
 	/** Whether `current` itself can become the session directory. */
@@ -76,7 +81,7 @@ export interface DirectoryPickerOptions {
 	onChange?: () => void;
 }
 
-export type DirectoryPickerRowKind = "use" | "parent" | "pin" | "root" | "dir" | "note";
+export type DirectoryPickerRowKind = "use" | "parent" | "pin" | "quick" | "recent" | "root" | "dir" | "note";
 
 /** One rendered row: what activating it does, and its picker item fields. */
 export interface DirectoryPickerRow {
@@ -135,7 +140,13 @@ export function buildDirectoryPickerRows(
 			description: abbreviateDirectory(listing.parent, home),
 		});
 	}
+	const pathKey = (value: string): string => {
+		const resolved = path.resolve(value);
+		return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+	};
+	const seen = new Set<string>();
 	for (const pin of listing.pins) {
+		seen.add(pathKey(pin.path));
 		const pinnedPath = abbreviateDirectory(pin.path, home);
 		rows.push({
 			kind: "pin",
@@ -147,6 +158,20 @@ export function buildDirectoryPickerRows(
 			state: tuiText("cdPickerPinned", "pin"),
 		});
 	}
+	const rootsHere = current === null ? new Set(listing.roots.map(root => pathKey(root.path))) : undefined;
+	const pushLocation = (kind: "quick" | "recent", entry: DirectoryPickerEntry): void => {
+		const key = pathKey(entry.path);
+		if (seen.has(key) || rootsHere?.has(key)) return;
+		seen.add(key);
+		rows.push({
+			kind,
+			entry,
+			label: entry.name,
+			description: entry.detail ?? abbreviateDirectory(entry.path, home),
+		});
+	};
+	for (const entry of listing.quick ?? []) pushLocation("quick", entry);
+	for (const entry of listing.recent ?? []) pushLocation("recent", entry);
 	for (const root of listing.roots) {
 		rows.push({ kind: "root", entry: root, label: root.name, description: root.detail });
 	}
@@ -296,11 +321,49 @@ export class DirectoryPickerModel {
 				this.select(row.entry.path);
 				return;
 			case "parent":
+			case "quick":
+			case "recent":
 			case "root":
 			case "dir":
 				this.navigate(row.entry.path);
 				return;
 		}
+	}
+
+	/**
+	 * Enter a typed target path directly: absolute, `~`-relative, Windows drive,
+	 * or relative to the level currently browsed. Invalid targets stay in the
+	 * picker with a visible status instead of closing or navigating silently.
+	 * Returns true when the input was consumed (selected or reported an error).
+	 */
+	submitPath(raw: string): boolean {
+		const trimmed = raw.trim();
+		if (!trimmed) return false;
+		const base = this.#current ?? this.#options.initialPath;
+		let target: string;
+		try {
+			target = resolveShellDirectory(stripOuterDoubleQuotes(trimmed), base);
+		} catch (error) {
+			this.#statusText = String(error instanceof Error ? error.message : error);
+			this.#requestRender();
+			return true;
+		}
+		const listing = this.#options.source.list(target);
+		if (listing.error) {
+			this.#statusText = tuiTextFmt(
+				"cdPickerPathInvalidFmt",
+				"Cannot enter %s: %s",
+				abbreviateDirectory(target, this.#options.home),
+				listing.error,
+			);
+			this.#requestRender();
+			return true;
+		}
+		this.#filtering = false;
+		this.#filter = "";
+		this.select(target);
+		this.#requestRender();
+		return true;
 	}
 
 	/** Switch the session to `directory`; does nothing when it is already the workspace. */

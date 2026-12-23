@@ -14,6 +14,12 @@ export interface SSHHostConfig {
 	keyPath?: string;
 	description?: string;
 	compat?: boolean;
+	/** Stable Remote SSH host id (ADR-0195); absent on plain SSH configs. */
+	id?: string;
+	/** Loopback gateway port owned by remote `zetacode serve`; enables Remote SSH. */
+	remotePort?: number;
+	/** Default remote working directory for new attached sessions. */
+	remoteCwd?: string;
 }
 
 export interface SSHConfigFile {

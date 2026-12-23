@@ -1112,6 +1112,18 @@ export interface AudioInputContent {
 	mimeType: string;
 	/** Preferred filename for provider uploads and diagnostics. */
 	filename?: string;
+	/**
+	 * Declared audio format, when the container or caller knows it. Required for headerless `audio/pcm`, whose
+	 * duration is derived from its sample rate; other formats are probed from their container bytes.
+	 */
+	format?: {
+		type: string;
+		sampleRate?: number;
+	};
+	/** Known or probed duration in seconds, used by provider request-duration budgets. */
+	durationSec?: number;
+	/** Local path or `local://` session URL where the source file is kept, so an omitted recording can be re-read. */
+	sourcePath?: string;
 	/** Provider-native file reference preferred only by its matching provider. */
 	providerFile?: ProviderFileReference;
 	/** Optional provider-fetchable URL mirror. */

@@ -48,6 +48,26 @@ export function sessionConversationIdFromPrefix(prefix: Uint8Array): string | un
 	return sessionHeaderFromPrefix(prefix)?.conversationId;
 }
 
+export interface SessionHeaderIds {
+	/** This file's segment id (`header.id`). */
+	id: string;
+	/** Canonical conversation id, when the v4 header records one. */
+	conversationId?: string;
+}
+
+/** Bounded leading-header read returning the segment id and optional conversation id. Never throws. */
+export function readSessionHeaderIdentitySync(filePath: string): SessionHeaderIds | undefined {
+	try {
+		return peekFileSync(filePath, SESSION_HEADER_READ_LIMIT, prefix => {
+			const header = sessionHeaderFromPrefix(prefix);
+			if (!header) return undefined;
+			return header.conversationId ? { id: header.id, conversationId: header.conversationId } : { id: header.id };
+		});
+	} catch {
+		return undefined;
+	}
+}
+
 /**
  * The session id in `content`'s header, past the optional title slot, using
  * the same tolerant rules as the file readers (leading whitespace, title

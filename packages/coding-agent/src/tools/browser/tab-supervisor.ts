@@ -32,6 +32,7 @@ import {
 	closeRelayTarget,
 	forgetSharedTarget,
 	forgetSharedTargets,
+	markSharedTargetUnclosed,
 	recordSharedTarget,
 	type SharedTargetScope,
 } from "./orphan-registry";
@@ -2114,10 +2115,13 @@ async function releaseTabInner(tab: TabSession, name: string, opts: ReleaseTabOp
 				// The target outlived its close, so it is still open in the
 				// shared Chromium. Keep its durable ownership record — the only
 				// handle a later reap has on it — instead of forgetting a target
-				// that was never closed, and re-check the browser itself: a
-				// Chromium that stopped answering its CDP endpoint holds every
-				// unclosable target and must be replaced, not left to grow until
-				// the last zetacode client in the project exits.
+				// that was never closed, and mark it for the same retry mechanism
+				// scratch pages use on the next attach/sweep while this owner
+				// process lives. Also re-check the browser itself: a Chromium that
+				// stopped answering its CDP endpoint holds every unclosable target
+				// and must be replaced, not left to grow until the last zetacode
+				// client in the project exits.
+				markSharedTargetUnclosed(scope, tab.targetId);
 				recheckSharedBrowser(scope);
 			} else {
 				void forgetSharedTarget(scope, tab.targetId);
@@ -2165,16 +2169,44 @@ export async function dropHeadlessTabs(): Promise<void> {
  * outlives omp, is let go instead of closed: the page stays open for the
  * user. Tabs in browsers zetacode launched stay zeta's to close, persist or not.
  */
+export function countTabsForOwner(ownerId: string): number {
+	if (!ownerId) return 0;
+	let count = 0;
+	for (const tab of tabs.values()) if (tab.ownerSessionId === ownerId) count++;
+	return count;
+}
+
+/** Bounded concurrency for owner tab teardown, so many tabs finish in the caller's budget. */
+const OWNER_RELEASE_CONCURRENCY = 4;
+
 export async function releaseTabsForOwner(ownerId: string, opts: ReleaseTabOptions = {}): Promise<number> {
 	if (!ownerId) return 0;
 	const names = [...tabs.values()].filter(tab => tab.ownerSessionId === ownerId).map(tab => tab.name);
+	if (names.length === 0) return 0;
 	let count = 0;
-	for (const name of names) {
-		// Read right before `releaseTab` looks the name up, so the choice is made for the tab it releases.
-		const tab = tabs.get(name);
-		const keepPage = tab?.persist === true && tab.kindTag === "relay";
-		if (await releaseTab(name, { ...opts, keepPage })) count++;
-	}
+	let next = 0;
+	const worker = async (): Promise<void> => {
+		for (;;) {
+			const index = next++;
+			if (index >= names.length) return;
+			const name = names[index]!;
+			// Read right before `releaseTab` looks the name up, so the choice is made for the tab it releases.
+			const tab = tabs.get(name);
+			const keepPage = tab?.persist === true && tab.kindTag === "relay";
+			try {
+				if (await releaseTab(name, { ...opts, keepPage })) count++;
+			} catch (error) {
+				// One failed tab must not stop the rest of this owner's tabs from being attempted.
+				logger.warn("Failed to release an owned browser tab during session cleanup", {
+					name,
+					ownerId,
+					error: error instanceof Error ? error.message : String(error),
+				});
+			}
+		}
+	};
+	const workers = Math.min(OWNER_RELEASE_CONCURRENCY, names.length);
+	await Promise.all(Array.from({ length: workers }, () => worker()));
 	return count;
 }
 
@@ -3274,8 +3306,12 @@ async function forceKillTabTeardown(tab: WorkerTabSession): Promise<void> {
 	tabs.delete(tab.name);
 	const scope = sharedTargetScopeOf(tab.browser);
 	if (scope) {
-		if (targetClosed) void forgetSharedTarget(scope, tab.targetId);
-		else recheckSharedBrowser(scope);
+		if (targetClosed) {
+			void forgetSharedTarget(scope, tab.targetId);
+		} else {
+			markSharedTargetUnclosed(scope, tab.targetId);
+			recheckSharedBrowser(scope);
+		}
 	}
 }
 

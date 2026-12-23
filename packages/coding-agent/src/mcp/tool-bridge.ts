@@ -7,7 +7,7 @@ import { formatMCPProgress, MCP_TOOL_NAME_PREFIX, type MCPToolDetails } from "..
 import type { MCPProgress } from "../tools/mcp-progress";
 import type { AgentToolUpdateCallback } from "@linxiraos/pi-agent-core";
 import type { ImageContent, TextContent, TSchema } from "@linxiraos/pi-ai";
-import { normalizeSchemaForMCP } from "@linxiraos/pi-ai/utils/schema";
+import { isJsonSchemaValueValid, normalizeSchemaForMCP } from "@linxiraos/pi-ai/utils/schema";
 import { isRecord, logger, untilAborted } from "@linxiraos/pi-utils";
 import { INTENT_FIELD } from "@linxiraos/pi-wire";
 import type { CustomTool, CustomToolContext, CustomToolResult } from "../extensibility/custom-tools/types";
@@ -124,12 +124,29 @@ function normalizeToolArgs(value: unknown): MCPToolArgs {
 	return value as MCPToolArgs;
 }
 
-function isUnusedOptionalPlaceholder(value: unknown): boolean {
-	return (
-		value === undefined ||
-		value === "" ||
-		(typeof value === "object" && value !== null && !Array.isArray(value) && Object.keys(value).length === 0)
-	);
+/**
+ * Whether the property's schema accepts `""` as an intentional value rather
+ * than a harness placeholder. `minLength`, a `pattern` rejecting `""`, an
+ * `enum` without `""`, a `const` other than `""`, or a non-string type all
+ * reject it, and a broken server-supplied schema flags validation false
+ * instead of throwing out of argument preparation.
+ */
+function schemaAcceptsEmptyString(propertySchema: unknown, inputSchema: MCPToolDefinition["inputSchema"]): boolean {
+	try {
+		return isJsonSchemaValueValid(propertySchema, "", inputSchema);
+	} catch {
+		return false;
+	}
+}
+
+function isUnusedOptionalPlaceholder(
+	value: unknown,
+	propertySchema: unknown,
+	inputSchema: MCPToolDefinition["inputSchema"],
+): boolean {
+	if (value === undefined) return true;
+	if (value === "") return !schemaAcceptsEmptyString(propertySchema, inputSchema);
+	return typeof value === "object" && value !== null && !Array.isArray(value) && Object.keys(value).length === 0;
 }
 
 function omitUnusedOptionalArgs(args: MCPToolArgs, inputSchema: MCPToolDefinition["inputSchema"]): MCPToolArgs {
@@ -139,7 +156,11 @@ function omitUnusedOptionalArgs(args: MCPToolArgs, inputSchema: MCPToolDefinitio
 	let cleaned: MCPToolArgs | undefined;
 	const required = new Set(inputSchema.required ?? []);
 	for (const [key, value] of Object.entries(args)) {
-		if (required.has(key) || !Object.hasOwn(properties, key) || !isUnusedOptionalPlaceholder(value)) {
+		if (
+			required.has(key) ||
+			!Object.hasOwn(properties, key) ||
+			!isUnusedOptionalPlaceholder(value, properties[key], inputSchema)
+		) {
 			continue;
 		}
 		cleaned ??= { ...args };
@@ -836,6 +857,8 @@ export class MCPTool implements CustomTool<TSchema, MCPToolDetails> {
 	readonly mcpServerName: string;
 	/** Server-declared read-only behavior for prewalk; approval stays conservative. */
 	readonly mcpReadOnlyHint: boolean | undefined;
+	/** Admission policy of the owning server: `"on-demand"` tools require per-tool admission. */
+	readonly mcpToolExposure: "all" | "on-demand";
 	readonly approval = "write" as const;
 	/** Render completed MCP calls with the result header replacing the pending call header. */
 	readonly mergeCallAndResult = true;
@@ -872,6 +895,7 @@ export class MCPTool implements CustomTool<TSchema, MCPToolDetails> {
 		this.mcpToolName = tool.name;
 		this.mcpServerName = connection.name;
 		this.mcpReadOnlyHint = tool.annotations?.readOnlyHint;
+		this.mcpToolExposure = connection.config?.toolExposure ?? "all";
 	}
 
 	async execute(
@@ -976,6 +1000,7 @@ export class DeferredMCPTool {
 	readonly parameters: TSchema;
 	readonly mcpToolName: string;
 	readonly mcpServerName: string;
+	readonly mcpToolExposure: "all" | "on-demand";
 	readonly approval = "write" as const;
 	readonly strict = false as const;
 
@@ -983,6 +1008,7 @@ export class DeferredMCPTool {
 		serverName: string,
 		private readonly tool: MCPToolDefinition,
 		private readonly getConnection: () => Promise<MCPServerConnection>,
+		exposure: "all" | "on-demand" = "all",
 	) {
 		this.name = createMCPToolName(serverName, tool.name);
 		this.label = `${serverName}/${tool.name}`;
@@ -990,6 +1016,7 @@ export class DeferredMCPTool {
 		this.parameters = normalizeSchemaForMCP(tool.inputSchema) as TSchema;
 		this.mcpToolName = tool.name;
 		this.mcpServerName = serverName;
+		this.mcpToolExposure = exposure;
 	}
 
 	async execute(...args: Parameters<MCPTool["execute"]>): ReturnType<MCPTool["execute"]> {

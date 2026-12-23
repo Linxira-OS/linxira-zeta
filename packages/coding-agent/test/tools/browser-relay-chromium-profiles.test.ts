@@ -1,6 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
+import * as path from "node:path";
 import { TempDir } from "@linxiraos/pi-utils";
-import { findUnpackedInstalls } from "../../src/tools/browser/relay/chromium-profiles";
+import {
+	type ChromiumBrowser,
+	findUnpackedInstalls,
+	stopBrowser,
+} from "../../src/tools/browser/relay/chromium-profiles";
 
 const ID = "abcdefghijklmnopabcdefghijklmnop";
 
@@ -88,5 +93,34 @@ describe("findUnpackedInstalls", () => {
 				developerMode: false,
 			},
 		]);
+	});
+});
+
+describe("stopBrowser", () => {
+	it("runs the browser process probe hidden on every platform", async () => {
+		const spawn = vi.spyOn(Bun, "spawn").mockImplementation(
+			(..._args: unknown[]) =>
+				({
+					stdout: new Response("").body,
+					stderr: new Response("").body,
+					exited: Promise.resolve(0),
+				}) as never,
+		);
+		try {
+			const browser: ChromiumBrowser = {
+				name: "Google Chrome",
+				dir: home.join("chrome"),
+				executable: path.join(home.path(), "Google Chrome"),
+				app: "Google Chrome.app",
+				keychain: "Chrome Safe Storage",
+				resourceDirs: [],
+			};
+			await expect(stopBrowser(browser, 1)).resolves.toBe(false);
+			expect(spawn).toHaveBeenCalledTimes(1);
+			const [, options] = spawn.mock.calls[0] as unknown as [string[], { windowsHide?: boolean }];
+			expect(options.windowsHide).toBe(true);
+		} finally {
+			spawn.mockRestore();
+		}
 	});
 });

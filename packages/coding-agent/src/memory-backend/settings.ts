@@ -39,6 +39,25 @@ export const cfgMemoryBackend = register({
 	},
 });
 
+/**
+ * Persona-only background dreaming (ADR-0114). Default off; even when enabled
+ * it requires a review surface and an explicit retention policy, never runs
+ * while `memory.backend` is off, and never writes conversation scopes or sends
+ * channel output.
+ */
+export const cfgMemoryDreamingEnabled = register({
+	id: "memory.dreaming.enabled",
+	type: "boolean",
+	default: false,
+	ui: {
+		tab: "memory",
+		group: "Dreaming",
+		label: "Persona Dreaming",
+		description:
+			"Off by default. Proposes persona candidates for review only; requires a review surface and retention policy and never runs when memory.backend is off",
+	},
+});
+
 /** Automatic cadence, committed windows, or explicit tool writes only. */
 export const cfgMemoryExtractionMode = register({
 	id: "memory.extractionMode",

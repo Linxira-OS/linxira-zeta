@@ -1,5 +1,7 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
+// Zeta modification: 2026-12-22; see terminal/ZETA-MODIFICATIONS.md.
+// Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 
 package waveobj
 
@@ -121,6 +123,8 @@ type MetaTSType struct {
 	TermBellIndicator       *bool    `json:"term:bellindicator,omitempty"`
 	TermOsc52               string   `json:"term:osc52,omitempty"`
 	TermDurable             *bool    `json:"term:durable,omitempty"`
+	TermCPULimit            *float64 `json:"term:cpuquota,omitempty"`
+	TermMemLimitMB          *int64   `json:"term:memlimitmb,omitempty"`
 
 	WebZoom          float64 `json:"web:zoom,omitempty"`
 	WebHideNav       *bool   `json:"web:hidenav,omitempty"`

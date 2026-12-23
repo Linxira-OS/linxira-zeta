@@ -30,6 +30,13 @@ type ClientData struct {
 
 // InitialView resolves the active client/window/workspace/tab.
 func (c *Client) InitialView(ctx context.Context) (InitialView, error) {
+	return c.InitialViewForWindow(ctx, "")
+}
+
+// InitialViewForWindow resolves the client/window/workspace/tab for a specific
+// backend window. An empty windowID picks the client's first window (the
+// historical single-window behavior).
+func (c *Client) InitialViewForWindow(ctx context.Context, windowID string) (InitialView, error) {
 	var data ClientData
 	if err := c.Service(ctx, "client", "GetClientData", nil, &data); err != nil {
 		return InitialView{}, err
@@ -37,8 +44,22 @@ func (c *Client) InitialView(ctx context.Context) (InitialView, error) {
 	if data.ID == "" || len(data.WindowIDs) == 0 || data.WindowIDs[0] == "" {
 		return InitialView{}, fmt.Errorf("wavesrv returned no workspace window")
 	}
+	selected := data.WindowIDs[0]
+	if windowID != "" {
+		found := false
+		for _, id := range data.WindowIDs {
+			if id == windowID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return InitialView{}, fmt.Errorf("window %s is not attached to this client", windowID)
+		}
+		selected = windowID
+	}
 	var win Window
-	if err := c.Service(ctx, "window", "GetWindow", nil, &win, data.WindowIDs[0]); err != nil {
+	if err := c.Service(ctx, "window", "GetWindow", nil, &win, selected); err != nil {
 		return InitialView{}, err
 	}
 	if win.WorkspaceID == "" {
@@ -52,9 +73,106 @@ func (c *Client) InitialView(ctx context.Context) (InitialView, error) {
 		return InitialView{}, fmt.Errorf("wavesrv returned no active tab")
 	}
 	return InitialView{
-		ClientID: data.ID, WindowID: data.WindowIDs[0], WorkspaceID: ws.OID,
+		ClientID: data.ID, WindowID: selected, WorkspaceID: ws.OID,
 		TabID: ws.ActiveTabID, Activate: true, TosAgreed: data.TosAgreed,
 	}, nil
+}
+
+// WinSize is the backend window size payload.
+type WinSize struct {
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
+// MoveTabToNewWindowRtn mirrors workspaceservice.MoveTabToNewWindow result.
+type MoveTabToNewWindowRtn struct {
+	WindowID          string `json:"windowid"`
+	WorkspaceID       string `json:"workspaceid"`
+	TabID             string `json:"tabid"`
+	SourceWindowID    string `json:"sourcewindowid,omitempty"`
+	SourceWorkspaceID string `json:"sourceworkspaceid,omitempty"`
+	SourceEmpty       bool   `json:"sourceempty,omitempty"`
+}
+
+// MoveSubBlockToNewWindowRtn mirrors workspaceservice.MoveSubBlockToNewWindow result.
+type MoveSubBlockToNewWindowRtn struct {
+	WindowID          string `json:"windowid"`
+	WorkspaceID       string `json:"workspaceid"`
+	TabID             string `json:"tabid"`
+	BlockID           string `json:"blockid"`
+	PaneID            string `json:"paneid"`
+	SourceWindowID    string `json:"sourcewindowid,omitempty"`
+	SourceWorkspaceID string `json:"sourceworkspaceid,omitempty"`
+	SourceTabID       string `json:"sourcetabid,omitempty"`
+}
+
+// CreateWindow creates a new backend window (and scratch workspace when
+// workspaceID is empty).
+func (c *Client) CreateWindow(ctx context.Context, winSize *WinSize, workspaceID string) (*Window, error) {
+	var win Window
+	var sizeArg any
+	if winSize != nil {
+		sizeArg = winSize
+	}
+	if err := c.Service(ctx, "window", "CreateWindow", nil, &win, sizeArg, workspaceID); err != nil {
+		return nil, err
+	}
+	if win.OID == "" {
+		return nil, fmt.Errorf("wavesrv returned an empty window id")
+	}
+	return &win, nil
+}
+
+// CloseWindow closes a backend window from the native host.
+func (c *Client) CloseWindow(ctx context.Context, windowID string, fromNative bool) error {
+	return c.Service(ctx, "window", "CloseWindow", nil, nil, windowID, fromNative)
+}
+
+// FocusWindow marks a backend window as the client's focused window.
+func (c *Client) FocusWindow(ctx context.Context, windowID string) error {
+	return c.Service(ctx, "client", "FocusWindow", nil, nil, windowID)
+}
+
+// MoveTabToNewWindow moves a big/workspace tab into its own new window.
+func (c *Client) MoveTabToNewWindow(ctx context.Context, workspaceID, tabID string, winSize *WinSize) (*MoveTabToNewWindowRtn, error) {
+	var out MoveTabToNewWindowRtn
+	var sizeArg any
+	if winSize != nil {
+		sizeArg = winSize
+	}
+	if err := c.Service(ctx, "workspace", "MoveTabToNewWindow", nil, &out, workspaceID, tabID, sizeArg); err != nil {
+		return nil, err
+	}
+	if out.WindowID == "" {
+		return nil, fmt.Errorf("wavesrv returned no window for moved tab")
+	}
+	return &out, nil
+}
+
+// MoveSubBlockToNewWindow moves a small/pane tab into its own new window.
+func (c *Client) MoveSubBlockToNewWindow(ctx context.Context, paneID, blockID string, winSize *WinSize) (*MoveSubBlockToNewWindowRtn, error) {
+	var out MoveSubBlockToNewWindowRtn
+	var sizeArg any
+	if winSize != nil {
+		sizeArg = winSize
+	}
+	if err := c.Service(ctx, "workspace", "MoveSubBlockToNewWindow", nil, &out, paneID, blockID, sizeArg); err != nil {
+		return nil, err
+	}
+	if out.WindowID == "" {
+		return nil, fmt.Errorf("wavesrv returned no window for moved pane tab")
+	}
+	return &out, nil
+}
+
+// ListAgentModels returns the raw JSON payload from `zetacode models --json`
+// through the backend's agent service.
+func (c *Client) ListAgentModels(ctx context.Context) (string, error) {
+	var raw string
+	if err := c.Service(ctx, "agent", "ListModels", nil, &raw); err != nil {
+		return "", err
+	}
+	return raw, nil
 }
 
 // GetWindow fetches a window.
@@ -174,6 +292,13 @@ func (c *Client) DeleteWorkspace(ctx context.Context, workspaceID string) (strin
 // UpdateWorkspace renames a workspace while keeping its icon and color.
 func (c *Client) UpdateWorkspace(ctx context.Context, workspaceID, name string) error {
 	return c.Service(ctx, "workspace", "UpdateWorkspace", nil, nil, workspaceID, name, "", "", false)
+}
+
+// SaveWorkspace persists a blank workspace with its default name, icon and
+// color; callers can rename it afterwards. This mirrors Wave's "Save
+// workspace" action for the initial unsaved workspace.
+func (c *Client) SaveWorkspace(ctx context.Context, workspaceID string) error {
+	return c.Service(ctx, "workspace", "UpdateWorkspace", nil, nil, workspaceID, "", "", "", true)
 }
 
 func (c *Client) CreateBlock(ctx context.Context, windowID, tabID string, blockDef map[string]any, rtOpts map[string]any) (string, error) {

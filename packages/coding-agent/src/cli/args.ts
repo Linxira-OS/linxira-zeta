@@ -98,7 +98,7 @@ export interface Args {
 	pluginDirs?: string[];
 	print?: boolean;
 	printThoughts?: boolean;
-	/** Route a print/RPC launch through a running `zetacode serve` backend instead of a local session. */
+	/** Route an interactive or print/json launch through a running `zetacode serve` backend instead of a local session. */
 	backend?: boolean;
 	/** Attach the interactive TUI to the running backend's newest session in this cwd. */
 	attach?: boolean;
@@ -529,10 +529,26 @@ export function parseArgs(inputArgs: string[], extensionFlags?: Map<string, { ty
 	if (result.systemPrompt !== undefined && result.systemPromptTemplate !== undefined) {
 		throw new CliUsageError("--system-prompt and --system-prompt-template cannot be combined");
 	}
+	const explicitBackend =
+		result.backend === true ||
+		result.backendOwn === true ||
+		result.backendUrl !== undefined ||
+		result.attach === true ||
+		result.attachSession !== undefined ||
+		result.attachNew === true;
+	if (result.standalone && explicitBackend) {
+		throw new CliUsageError(
+			"--standalone is a local-only launch and cannot be combined with --backend, --attach, --attach-session, --attach-new, --backend-url, or --backend-own. " +
+				"Use `zetacode ...` for backend mode, or drop --standalone for a local launch.",
+		);
+	}
+	if ((result.mode === "rpc" || result.mode === "rpc-ui") && explicitBackend) {
+		throw new CliUsageError(
+			"RPC mode (`--mode rpc`/`rpc-ui`) runs a local process and does not support --backend, --attach, --attach-session, --attach-new, --backend-url, or --backend-own. " +
+				"Use `zetacode acp` for host-owned protocol sessions, `zetacode -p --backend` for headless backend runs, or drop the flag.",
+		);
+	}
 	if (result.backendOwn) {
-		if (result.standalone) {
-			throw new CliUsageError("--backend-own starts an isolated backend; it cannot be combined with --standalone");
-		}
 		if (result.backendUrl !== undefined) {
 			throw new CliUsageError(
 				"--backend-own starts its own backend; it cannot be combined with --backend-url (use --attach --backend-url to pin one)",

@@ -5,7 +5,7 @@
  * All providers translate their native format to this shape.
  */
 
-import type { MCPRequestIdFormat } from "../mcp/types";
+import type { MCPRequestIdFormat, MCPToolExposure } from "../mcp/types";
 import { defineCapability } from ".";
 import type { SourceMeta } from "./types";
 
@@ -23,6 +23,8 @@ export interface MCPServer {
 	requestIdFormat?: MCPRequestIdFormat;
 	/** Include server-provided instructions in the system prompt (default: true) */
 	instructions?: boolean;
+	/** Tool admission policy: "all" (default) or "on-demand" (admit each tool individually). */
+	toolExposure?: MCPToolExposure;
 	/** Command to run (for stdio transport) */
 	command?: string;
 	/** Command arguments */
@@ -61,7 +63,10 @@ export interface MCPServer {
 	oauth?: {
 		clientId?: string;
 		clientSecret?: string;
+		authorizationUrl?: string;
+		tokenUrl?: string;
 		scope?: string;
+		resource?: string;
 		redirectUri?: string;
 		callbackPort?: number;
 		callbackPath?: string;

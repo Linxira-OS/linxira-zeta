@@ -138,7 +138,10 @@ interface OpenCodeMCPConfig {
 	oauth?: {
 		clientId?: string;
 		clientSecret?: string;
+		authorizationUrl?: string;
+		tokenUrl?: string;
 		scope?: string;
+		resource?: string;
 		callbackPort?: number;
 		redirectUri?: string;
 	};
@@ -169,7 +172,10 @@ function normalizeOAuth(value: unknown): MCPServer["oauth"] | undefined {
 	const oauth = {
 		clientId: typeof value.clientId === "string" ? value.clientId : undefined,
 		clientSecret: typeof value.clientSecret === "string" ? value.clientSecret : undefined,
+		authorizationUrl: typeof value.authorizationUrl === "string" ? value.authorizationUrl : undefined,
+		tokenUrl: typeof value.tokenUrl === "string" ? value.tokenUrl : undefined,
 		scope: typeof value.scope === "string" ? value.scope : undefined,
+		resource: typeof value.resource === "string" ? value.resource : undefined,
 		callbackPort: typeof value.callbackPort === "number" ? value.callbackPort : undefined,
 		redirectUri: typeof value.redirectUri === "string" ? value.redirectUri : undefined,
 	};

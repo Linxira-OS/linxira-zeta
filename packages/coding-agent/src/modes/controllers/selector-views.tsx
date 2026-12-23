@@ -2,6 +2,7 @@
 /** Layers and blocks the selector controller mounts around its screens. */
 import type { JSXNode, KeyEvent, PageProps, UiNode } from "@linxiraos/pi-tui";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
+import { M } from "../../i18n";
 import "../../ui/styles/apps/screen/look";
 
 /** A page Tern styles as the session it belongs to. */
@@ -37,7 +38,7 @@ export function usageDashboardView(native: boolean, content: JSXNode, onKey: (ke
 			anchor="center"
 			size="lg"
 			modal
-			head="Usage"
+			head={M.ccUsageTitle}
 			onKey={onKey}
 		>
 			{content}

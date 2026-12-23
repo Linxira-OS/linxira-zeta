@@ -28,10 +28,10 @@ Any of the following opens the same selector:
 - `/tree`
 - configured keybinding for the `app.session.tree` action
 
-Double-escape on an empty editor follows `doubleEscapeAction`: `rewind` (default) opens the fullscreen transcript rewind selector, `tree` opens this tree selector, and `none` disables the shortcut. Transcript rewind calls `navigateTree(..., { summarize: false })` for every target and stays in the current session file. User-request drafts replace the editor text.
+Double-escape on an empty editor follows `doubleEscapeAction`: `rewind` (default) opens the unified Inspect page on its fullscreen transcript Rewind tab, `tree` opens this tree selector, and `none` disables the shortcut. `/trajectory` and `/context` open the same Inspect page on their respective tabs, and `Tab`/`Shift+Tab` switch tabs. Transcript rewind calls `navigateTree(..., { summarize: false })` for every target and stays in the current session file. User-request drafts replace the editor text.
 
 Rewind opens on the latest ~600 entries, keeping whole user turns (which may exceed the limit). Press `a` for all earlier history without changing the selected point or branch.
-Press `f` to filter the replayed transcript (loading the whole branch); Left/Right navigate the rewind selector's sibling-branch strip when available. These controls belong to transcript rewind, not the tree selector below.
+Press `f` to filter the replayed transcript (loading the whole branch); Left/Right navigate the rewind selector's sibling-branch strip when available. These controls belong to transcript rewind, not the tree selector below. Rewind and its turn actions are available in the main session only; Context and Trajectory follow a focused subagent view when one is focused.
 
 ## Tree UI model
 

@@ -39,7 +39,15 @@ import {
 } from "./cli/args";
 import { applyExtensionFlags, type ExtensionFlagSink } from "./cli/extension-flags";
 import type * as FileProcessor from "./cli/file-processor";
-import { backendAttachIntent, resolveStartupTransport, type ResolvedBackendTarget } from "./backend/attach-intent";
+import {
+	BackendAttachError,
+	backendAttachIntent,
+	resolveStartupScreenMode,
+	resolveStartupTransport,
+	type ResolvedBackendTarget,
+	type StartupScreenMode,
+	type StartupTransport,
+} from "./backend/attach-intent";
 import { cfgBackendEnabled } from "./backend/settings";
 import { buildInitialMessage } from "./cli/initial-message";
 import { KeybindingsManager } from "./config/keybindings/keybindings";
@@ -50,6 +58,7 @@ import type * as BuildService from "./cli/build-service";
 import type * as AutoUpdate from "./cli/auto-update";
 import type * as UpdateCli from "./cli/update-cli";
 import { applyStartupCwd } from "./cli/startup-cwd";
+import { standaloneEntryGlobal } from "./cli/standalone-entry";
 import { isSourceCheckout, managedInstallName } from "./cli/managed-install";
 import { discoverAppendSystemPromptPath } from "./config";
 import { cfgNoJudge, cfgNoSpotlight, cfgOffline } from "./config/auxiliary-model-policy";
@@ -131,6 +140,8 @@ import {
 	type SessionInfo,
 } from "./session/session-listing";
 import { ForkSourceNotFoundError, SessionManager, SessionMoveRefusedError } from "./session/session-manager";
+import { FileSessionStorage, localResumeLeaseRefusal } from "./session/session-storage";
+import { formatAmbiguousLiveOwnerMessage, resolveStartupSessionOwner } from "./backend/live-session-owner";
 import { forkIfMovedAway } from "./session/session-transfer";
 import { shouldShowStartupSplash } from "./startup-splash";
 import {
@@ -166,6 +177,7 @@ import { cfgAdvisorEnabled } from "./advisor/settings";
 import { syncRelayInstallsOnStartup } from "./tools/browser/relay/installs";
 import { claimTerminal } from "./tools/browser/terminal-owner";
 import { cfgBashReapBackground } from "./exec/settings";
+import { configureProcessExecutionHost } from "./exec/execution-layout";
 import { cfgAsyncPrintWake, cfgLaunchPersist, cfgToolsApprovalMode } from "./tools/settings";
 import {
 	cfgAutocompleteMaxVisible,
@@ -184,6 +196,7 @@ import {
 	cfgThemeDark,
 	cfgThemeLight,
 	cfgTuiResizeScrollback,
+	cfgTuiScreen,
 	cfgTuiSpinnerInterval,
 	cfgTuiVimMode,
 	cfgTuiMaxFps,
@@ -828,6 +841,10 @@ async function runInteractiveMode(
 	startupRestore?: () => Promise<RestoreOutcome>,
 	modelFallbackMessage?: string,
 	backendTarget?: ResolvedBackendTarget,
+	/** `zetacode` runtime pages may auto-start a host; standalone `zeta` never does (ADR-0139). */
+	runtimeHostStartAllowed = false,
+	/** Resolved `tui.screen` for this launch (fullscreen by default; inline opt-in). */
+	startupScreen?: StartupScreenMode,
 ): Promise<void> {
 	// Captured before setup: the setup wizard may replace the model the fallback warning describes.
 	const modelBeforeSetup = session.model;
@@ -852,6 +869,7 @@ async function runInteractiveMode(
 			startupLease?.frame,
 			subagentEventBus,
 		);
+		mode.runtimeHostStartAllowed = runtimeHostStartAllowed;
 		startupLease?.adopt();
 	} catch (error) {
 		startupLease?.dispose();
@@ -905,6 +923,7 @@ async function runInteractiveMode(
 				suppressWelcomeIntro: resuming || setupScenes.length > 0 || playStartupSplash,
 				clearInitialTerminalHistory: true,
 				autoStartCollab: joinLink === undefined,
+				screen: startupScreen,
 				// Setup scenes and the startup worktree question wait on the user before any
 				// prompt runs, so they keep the boot `idle`. The worktree check runs before its
 				// async git check, so a folder where the question never shows also keeps `idle`.
@@ -929,7 +948,7 @@ async function runInteractiveMode(
 					const { restartBackend } = await import("./backend/control");
 					const result = await restartBackend(
 						{ identity: target.identity, baseUrl: target.baseUrl, own: false },
-						{ cwd: process.cwd(), force: true, timeoutMs: 15_000 },
+						{ cwd: process.cwd(), force: false, timeoutMs: 15_000 },
 					);
 					return result.status === "ok";
 				},
@@ -944,10 +963,22 @@ async function runInteractiveMode(
 				// client's launch directory (which looks attached but has the
 				// wrong cwd and no history).
 				if (backendTarget.explicit) throw error;
+				const resumedFile = session.sessionManager.getSessionFile();
+				if (resuming && resumedFile) {
+					const refusal = localResumeLeaseRefusal(session.sessionManager.getSessionId(), resumedFile, null);
+					if (refusal) throw new SessionResolutionError(refusal);
+				}
 				mode.showWarning(
 					`Could not attach to the backend (${error instanceof Error ? error.message : String(error)}); continuing in-process.`,
 				);
 			}
+		}
+		// Only a local in-process session owns this process's mesh presence.
+		// Attached clients mirror the backend for display; the serve host
+		// advertises and delivers to the real backend sessions, so advertising
+		// the replica here would create dead peers that swallow messages.
+		if (!backendLink) {
+			session.addDisposer(bindAgentMesh(session.sessionManager.getCwd(), session.settings, session));
 		}
 		startDeferredStartupWork?.(mode);
 
@@ -1501,6 +1532,18 @@ function validateSessionPersistenceArgs(parsed: Pick<Args, "continue" | "noSessi
 		throw new SessionResolutionError("--continue requires session persistence");
 	}
 }
+
+/** Refusal when startup resume/continue would open a transcript owned by another live process. */
+export function resumeLeaseRefusal(
+	manager: Pick<SessionManager, "getSessionId" | "getSessionFile">,
+	parsed: Pick<Args, "resume" | "continue" | "fork" | "noSession">,
+): string | undefined {
+	if (parsed.noSession || parsed.fork || (parsed.resume === undefined && !parsed.continue)) return undefined;
+	const file = manager.getSessionFile();
+	if (!file) return undefined;
+	return localResumeLeaseRefusal(manager.getSessionId(), file, null);
+}
+
 /**
  * Resolves CLI session flags into an existing, forked, in-memory, or cancelled session manager.
  *
@@ -1517,6 +1560,12 @@ export async function createSessionManager(
 	options: {
 		nativeFlagOwnership?: "preliminary" | "resolved";
 		onSessionContinuation?: (continuation: SessionContinuation) => void;
+		/**
+		 * Standalone startup auto-attach seam: accept a copy another live
+		 * process holds so the caller can resolve a live backend owner and
+		 * attach instead of skipping it and starting a fresh session.
+		 */
+		acceptLeasedSession?: (sessionPath: string) => boolean | Promise<boolean>;
 	} = {},
 ): Promise<SessionManager | undefined> {
 	if (parsed.fork) {
@@ -1612,6 +1661,7 @@ export async function createSessionManager(
 			await SessionManager.continueRecent(cwd, parsed.sessionDir, undefined, {
 				...CLI_SESSION,
 				onSessionContinuation: options.onSessionContinuation,
+				...(options.acceptLeasedSession ? { acceptLeasedSession: options.acceptLeasedSession } : {}),
 			}),
 			parsed.sessionDir,
 		);
@@ -1635,6 +1685,7 @@ export async function createSessionManager(
 			await SessionManager.continueRecent(cwd, parsed.sessionDir, undefined, {
 				...CLI_SESSION,
 				onSessionContinuation: options.onSessionContinuation,
+				...(options.acceptLeasedSession ? { acceptLeasedSession: options.acceptLeasedSession } : {}),
 			}),
 			parsed.sessionDir,
 		);
@@ -2232,6 +2283,9 @@ export async function runRootCommand(
 		// session-critical database connection picks the right busy timeout.
 		// See getDbBusyTimeoutMs().
 		const isProtocolMode = mode === "rpc" || mode === "rpc-ui" || mode === "acp";
+		// Explicit process host: standalone TUI/CLI runs on the terminal; protocol
+		// and serve launches host sessions without a visible terminal.
+		configureProcessExecutionHost(isProtocolMode ? "hosted" : "terminal");
 		// Protocol modes own stdin; treating it as prompt text would consume JSON-RPC frames before their transports start.
 		const pipedInput = isProtocolMode ? undefined : await logger.time("readPipedInput", readPipedInput);
 		// Without a terminal on stdin the TUI cannot run, so such a launch is always
@@ -2346,9 +2400,6 @@ export async function runRootCommand(
 		if (parsedArgs.noPty || parsedArgs.mode === "rpc-ui") {
 			Bun.env.PI_NO_PTY = "1";
 		}
-		if (parsedArgs.mode === "acp" || parsedArgs.mode === "rpc" || parsedArgs.mode === "rpc-ui") {
-			Bun.env.ZETA_HOSTED_SHELL = "1";
-		}
 		if (
 			parsedArgs.noTitle ||
 			parsedArgs.mode === "rpc" ||
@@ -2423,10 +2474,30 @@ export async function runRootCommand(
 			light: cfgThemeLight.get(settingsInstance),
 		});
 
+		const localOnly = Boolean(
+			parsedArgs.noSession ||
+			deps.startBackendOnDemand !== true ||
+			isBunTestRuntime() ||
+			process.env.NODE_ENV === "test" ||
+			process.env.CI === "true",
+		);
+		const attachIntentActive =
+			isInteractive &&
+			backendAttachIntent(parsedArgs, rawArgs, {
+				interactive: true,
+				backendEnabled: cfgBackendEnabled.get(settingsInstance) && !localOnly,
+			}) !== undefined;
+		const startupScreen = resolveStartupScreenMode({
+			configured: cfgTuiScreen.get(settingsInstance),
+			explicitlyConfigured: cfgTuiScreen.provenance(settingsInstance) !== "default",
+			attachIntent: attachIntentActive,
+		});
+
 		applyStartupComposerPreferences({
 			quiet: cfgStartupQuiet.get(settingsInstance),
 			composerShape: cfgComposerShape.get(settingsInstance),
 			resizeScrollback: cfgTuiResizeScrollback.get(settingsInstance),
+			screen: startupScreen,
 			autocompleteMaxVisible: cfgAutocompleteMaxVisible.get(settingsInstance),
 			vim: cfgTuiVimMode.get(settingsInstance),
 			theme: {
@@ -2458,6 +2529,97 @@ export async function runRootCommand(
 			parsedArgs.restore ||
 			isForeignSessionImport(parsedArgs),
 		);
+		// The standalone `zeta` launcher (`__zetaStandaloneEntry`) joins an already
+		// running backend that hosts the session it selected. `zetacode --standalone`
+		// remains strictly local, and no launch shape auto-starts a host here.
+		const standaloneAutoAttachEligible =
+			isInteractive &&
+			mode !== "acp" &&
+			parsedArgs.noSession !== true &&
+			parsedArgs.fork === undefined &&
+			standaloneEntryGlobal().__zetaStandaloneEntry === true;
+		// Print/json launches can run on a backend: explicit backend/attach flags
+		// request it (and fail closed when missing), while `backend.enabled` uses a
+		// reachable default backend when one answers and otherwise stays local.
+		// Resolve here, before any local SessionManager/session is constructed.
+		if (!isInteractive && (mode === "text" || mode === "json")) {
+			const printBackendEnabled =
+				cfgBackendEnabled.get(settingsInstance) &&
+				!parsedArgs.noSession &&
+				deps.startBackendOnDemand === true &&
+				!isBunTestRuntime() &&
+				process.env.NODE_ENV !== "test" &&
+				process.env.CI !== "true";
+			const printIntent = backendAttachIntent(parsedArgs, rawArgs, {
+				interactive: false,
+				print: true,
+				backendEnabled: printBackendEnabled,
+			});
+			if (printIntent) {
+				let printTransport: StartupTransport | undefined;
+				try {
+					printTransport = await resolveStartupTransport(parsedArgs, rawArgs, {
+						interactive: false,
+						print: true,
+						backendEnabled: printBackendEnabled,
+						cwd,
+						...(printIntent.own
+							? {
+									ensureHost: async ({ cwd: hostCwd }: { cwd: string }) => {
+										const { startOwnHost } = await import("./backend/own-host");
+										return startOwnHost({ cwd: hostCwd });
+									},
+								}
+							: {}),
+					});
+				} catch (error) {
+					if (!(error instanceof BackendAttachError)) throw error;
+					process.stderr.write(`${chalk.red(`Error: ${error.message}`)}\n`);
+					stopStartupWatchdog();
+					await postmortem.quit(1);
+					return;
+				}
+				if (printTransport.kind === "backend") {
+					if (reportInvalidFlagValues(parsedArgs) || reportUnrecognizedFlags(parsedArgs)) {
+						process.exit(2);
+					}
+					const processedFiles =
+						parsedArgs.fileArgs.length > 0
+							? await logger.time("processFileArguments", () => {
+									const { processFileArguments } = require("./cli/file-processor") as typeof FileProcessor;
+									return processFileArguments(parsedArgs.fileArgs, {
+										autoResizeImages: cfgImagesAutoResize.get(settingsInstance),
+									});
+								})
+							: undefined;
+					const promptArgs = { ...parsedArgs, messages: [...parsedArgs.messages] };
+					const { initialMessage, initialImages } = buildInitialMessage({
+						parsed: promptArgs,
+						fileText: processedFiles?.text,
+						fileImages: processedFiles?.images,
+						stdinContent: pipedInput,
+					});
+					const messages = [...(initialMessage !== undefined ? [initialMessage] : []), ...promptArgs.messages];
+					stopStartupWatchdog();
+					if (!$env.PI_TIMING) logger.endTiming();
+					const { runBackendPrintMode } = await import("./backend/print");
+					const exitCode = await runBackendPrintMode({
+						intent: printTransport.target,
+						target: printTransport.target,
+						cwd,
+						messages,
+						images: initialImages,
+						mode,
+						printThoughts: parsedArgs.printThoughts,
+						onNotice: line => process.stderr.write(`${line}\n`),
+					});
+					if ($env.PI_TIMING) logger.printTimings();
+					await postmortem.quit(exitCode);
+					return;
+				}
+			}
+		}
+
 		// An explicit backend attach is a view of the session the backend process
 		// already owns; this process only keeps a local fallback replica and must
 		// not take the worktree away from the backend (multiple attach clients are
@@ -2577,6 +2739,7 @@ export async function runRootCommand(
 					{
 						nativeFlagOwnership: "preliminary",
 						onSessionContinuation: continuation => resumedContinuations.push(continuation),
+						...(standaloneAutoAttachEligible ? { acceptLeasedSession: () => true } : {}),
 					},
 				);
 			}
@@ -2723,6 +2886,45 @@ export async function runRootCommand(
 				}
 			}
 		}
+
+		let autoAttachTarget: ResolvedBackendTarget | undefined;
+		if (standaloneAutoAttachEligible && sessionManager && !parsedArgs.noSession && parsedArgs.fork === undefined) {
+			const targetFile = sessionManager.getSessionFile();
+			if (targetFile && sessionManager.isSessionOnDisk()) {
+				const owner = await resolveStartupSessionOwner({
+					sessionFile: targetFile,
+					sessionId: sessionManager.getSessionId(),
+					segmentId: sessionManager.getSegmentId(),
+				});
+				if (owner.kind === "attach") {
+					const placeholderCwd = sessionManager.getCwd();
+					await sessionManager.close().catch(() => undefined);
+					// Attaching is a view, not a worktree owner; drop any launch lease.
+					await releaseTeamWorktreeLease();
+					// Persist-disabled placeholder that still reads real files: the attach
+					// link switches it to the on-disk replica before this launch writes.
+					sessionManager = SessionManager.inMemory(placeholderCwd, new FileSessionStorage());
+					autoAttachTarget = {
+						sessionId: owner.match.live.id,
+						newSession: false,
+						explicit: true,
+						backend: owner.match.target,
+					};
+				} else if (owner.kind === "ambiguous") {
+					throw new SessionResolutionError(
+						formatAmbiguousLiveOwnerMessage(`Session ${owner.conversationId}`, owner.matches),
+					);
+				} else if (owner.kind === "owned-elsewhere") {
+					const detail =
+						owner.lease === null
+							? `Cannot verify ownership of session ${owner.conversationId} (${owner.file}): the session ownership lock could not be probed.`
+							: `Session ${owner.conversationId} (${owner.file}) is owned by another live Zeta process, but no same-version Zeta host reports it as live.`;
+					throw new SessionResolutionError(
+						`${detail} Close the other writer or attach explicitly with \`zetacode --attach-session ${owner.conversationId}\`; this launch will not open a second writer.`,
+					);
+				}
+			}
+		}
 		await pluginPreloadPromise;
 
 		let startupTelemetry: CreateAgentSessionOptions["telemetry"];
@@ -2756,6 +2958,11 @@ export async function runRootCommand(
 			options.authStorage = authStorage;
 			options.modelRegistry = modelRegistry;
 			options.hasUI = isInteractive || mode === "rpc-ui";
+			// Explicit capability: the interactive TUI (including attach) gets the
+			// session-local plugin dev lifecycle; dialogs-only hasUI does not imply it.
+			options.enableDevPlugins = isInteractive;
+			options.executionHost = isProtocolMode ? "hosted" : "terminal";
+			options.consoleMode = isProtocolMode ? "hidden" : "visible";
 			options.allowSessionModelFallback = isInteractive;
 			options.hydrateStartupModelCaches = hydrateLaunchModelCaches;
 			options.settingsApproval = isInteractive;
@@ -2774,7 +2981,7 @@ export async function runRootCommand(
 		// createSession). ACP enforces and leases each `session/new` workspace in
 		// its factory instead.
 		if (mode !== "acp") {
-			await bindTeamWorktreeSession(sessionOptions.cwd ?? cwd, !attachesToBackend);
+			await bindTeamWorktreeSession(sessionOptions.cwd ?? cwd, !attachesToBackend && !autoAttachTarget);
 		}
 		const marketplaceAutoUpdateOptions: MarketplaceAutoUpdateOptions = {
 			autoUpdate: cfgMarketplaceAutoUpdate.get(settingsInstance),
@@ -3067,7 +3274,6 @@ export async function runRootCommand(
 				startBackgroundModelDiscovery,
 				hydrateDeferredModelCaches,
 			} = createdSession;
-			if (isInteractive) session.addDisposer(bindAgentMesh(sessionOptions.cwd ?? getProjectDir(), settingsInstance));
 			if (!isInteractive) session.validateRetryFallbackChains();
 
 			const sessionToolNames = session.getAllToolNames();
@@ -3306,89 +3512,90 @@ export async function runRootCommand(
 				// session is the contract; an ambient `serve` must not replace it (the
 				// replica switch aborts the session mid-startup). An explicit
 				// `--backend`/`--attach` still names its host.
-				const localOnly = Boolean(
-					parsedArgs.noSession ||
-					deps.startBackendOnDemand !== true ||
-					process.env.NODE_ENV === "test" ||
-					process.env.CI === "true",
-				);
-				const transport = await resolveStartupTransport(parsedArgs, rawArgs, {
-					interactive: true,
-					backendEnabled: cfgBackendEnabled.get(settingsInstance) && !localOnly,
-					cwd: process.cwd(),
-					...(localOnly
-						? {}
-						: {
-								ensureHost: async ({ cwd, own }: { cwd: string; own?: boolean }) => {
-									if (own) {
-										const { startOwnHost } = await import("./backend/own-host");
-										return startOwnHost({ cwd });
-									}
-									const { ensureHost } = await import("./backend/ensure-host");
-									return ensureHost({ cwd, channels: false, recover: true });
-								},
-								handoff: async ({
-									targets,
-									cwd,
-								}: {
-									targets: readonly {
-										baseUrl: string;
-										identity: {
-											pid: number;
-											version: string;
-											webUrl?: string;
-											statsUrl?: string;
-											gatewayUrl?: string | null;
-										};
-									}[];
-									cwd: string;
-								}) => {
-									const target = targets[0];
-									if (!target) return false;
-									const { requestBackendHandoff } = await import("./backend/handoff");
-									const outcome = await requestBackendHandoff({
-										identity: target.identity,
-										baseUrl: target.baseUrl,
+				let backendTarget: ResolvedBackendTarget | undefined = autoAttachTarget;
+				if (!backendTarget) {
+					const transport = await resolveStartupTransport(parsedArgs, rawArgs, {
+						interactive: true,
+						backendEnabled: cfgBackendEnabled.get(settingsInstance) && !localOnly,
+						cwd: process.cwd(),
+						...(localOnly
+							? {}
+							: {
+									ensureHost: async ({ cwd, own }: { cwd: string; own?: boolean }) => {
+										if (own) {
+											const { startOwnHost } = await import("./backend/own-host");
+											return startOwnHost({ cwd });
+										}
+										const { ensureHost } = await import("./backend/ensure-host");
+										return ensureHost({ cwd, channels: false, recover: true });
+									},
+									handoff: async ({
+										targets,
 										cwd,
-										// Let a normal in-flight turn finish before replacing the
-										// host; a longer job gets the side-by-side path instead.
-										waitForIdle: true,
-										waitTimeoutMs: 5 * 60_000,
-									});
-									return outcome.status === "ready";
-								},
-								recoverHost: async ({ targets, cwd }) => {
-									const { fetchBackendWorkState } = await import("./backend/handoff");
-									const { restartBackend } = await import("./backend/control");
-									for (const target of targets) {
-										const work = await fetchBackendWorkState({
+									}: {
+										targets: readonly {
+											baseUrl: string;
+											identity: {
+												pid: number;
+												version: string;
+												webUrl?: string;
+												statsUrl?: string;
+												gatewayUrl?: string | null;
+											};
+										}[];
+										cwd: string;
+									}) => {
+										const target = targets[0];
+										if (!target) return false;
+										const { requestBackendHandoff } = await import("./backend/handoff");
+										const outcome = await requestBackendHandoff({
 											identity: target.identity,
 											baseUrl: target.baseUrl,
+											cwd,
+											// Let a normal in-flight turn finish before replacing the
+											// host; a longer job gets the side-by-side path instead.
+											waitForIdle: true,
+											waitTimeoutMs: 5 * 60_000,
 										});
-										// Never kill a backend with a turn, dialog or
-										// subagent in flight; a busy old version keeps
-										// its course and this launch gets an isolated host.
-										if (work?.idle !== true) continue;
-										// Do not force here: work can start between the
-										// probe and the restart, and a forced restart would
-										// kill that turn. A non-forced restart re-reads the
-										// work state and refuses if the host became busy.
-										const result = await restartBackend(
-											{ identity: target.identity, baseUrl: target.baseUrl, own: false },
-											{ cwd, force: false },
-										);
-										if (result.status === "ok") return true;
-									}
-									return false;
-								},
-							}),
-				});
-				const backendTarget = transport.kind === "backend" ? transport.target : undefined;
+										return outcome.status === "ready";
+									},
+									recoverHost: async ({ targets, cwd }) => {
+										const { fetchBackendWorkState } = await import("./backend/handoff");
+										const { restartBackend } = await import("./backend/control");
+										for (const target of targets) {
+											const work = await fetchBackendWorkState({
+												identity: target.identity,
+												baseUrl: target.baseUrl,
+											});
+											// Never kill a backend with a turn, dialog or
+											// subagent in flight; a busy old version keeps
+											// its course and this launch gets an isolated host.
+											if (work?.idle !== true) continue;
+											// Do not force here: work can start between the
+											// probe and the restart, and a forced restart would
+											// kill that turn. A non-forced restart re-reads the
+											// work state and refuses if the host became busy.
+											const result = await restartBackend(
+												{ identity: target.identity, baseUrl: target.baseUrl, own: false },
+												{ cwd, force: false },
+											);
+											if (result.status === "ok") return true;
+										}
+										return false;
+									},
+								}),
+					});
+					backendTarget = transport.kind === "backend" ? transport.target : undefined;
+				}
+				if (!backendTarget && sessionManager) {
+					const refusal = resumeLeaseRefusal(sessionManager, parsedArgs);
+					if (refusal) exitForSessionResolutionError(new SessionResolutionError(refusal));
+				}
 				// The startup handoff is bounded; a long-running old host falls back to a
 				// side-by-side instance. Keep probing only the idle case and migrate the
 				// old default host once its turn ends, without blocking or killing it.
 				const stopBackendCatchUp =
-					backendTarget && !localOnly
+					backendTarget && !autoAttachTarget && !localOnly
 						? (await import("./backend/backend-catchup")).scheduleBackendCatchUp({ cwd: process.cwd() })
 						: undefined;
 				try {
@@ -3422,6 +3629,10 @@ export async function runRootCommand(
 							: undefined,
 						modelFallbackMessage,
 						backendTarget,
+						!localOnly &&
+							parsedArgs.standalone !== true &&
+							standaloneEntryGlobal().__zetaStandaloneEntry !== true,
+						startupScreen,
 					);
 				} finally {
 					stopBackendCatchUp?.();
@@ -3459,6 +3670,7 @@ export async function runRootCommand(
 			process.stderr.write(`${chalk.red(`Error: ${error.message}`)}\n`);
 			process.exit(1);
 		}
+		if (error instanceof SessionResolutionError) exitForSessionResolutionError(error);
 		throw error;
 	} finally {
 		unregisterTeamWorktreeLease?.();

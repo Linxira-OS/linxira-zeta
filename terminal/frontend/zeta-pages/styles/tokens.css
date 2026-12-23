@@ -1,6 +1,11 @@
 /* ============================================================
    Zeta — Design Tokens
    Light / Dark 双主题，通过 html[data-theme] 切换
+
+   Shared contract: document/agents/surface/design-tokens.md.
+   The core palette and numeric scale below are the reference copy mirrored
+   (never imported across workspaces) by packages/stats, the TSP host CSS and
+   MyGo native theme; parity is enforced by tests.
    ============================================================ */
 
 /* The motion patterns travel with the tokens they spend: every entry that
@@ -219,6 +224,7 @@
   --surface-3: #e8e8ec;
   --surface-hover: rgba(20, 20, 30, 0.045);
   --surface-active: rgba(20, 20, 30, 0.08);
+  --overlay: rgba(15, 18, 25, 0.45);
 
   --border: rgba(15, 18, 25, 0.09);
   --border-strong: rgba(15, 18, 25, 0.16);
@@ -392,6 +398,7 @@
   --surface-3: #2b2c33;
   --surface-hover: rgba(235, 235, 245, 0.05);
   --surface-active: rgba(235, 235, 245, 0.09);
+  --overlay: rgba(0, 0, 0, 0.6);
 
   --border: rgba(255, 255, 255, 0.07);
   --border-strong: rgba(255, 255, 255, 0.12);
@@ -535,6 +542,21 @@
   --tint-purple: var(--tint-violet);
   --tint-purple-soft: var(--tint-violet-soft);
   --warning-soft: var(--amber-soft);
+
+  /* External pages (zeta-pages) semantic tokens — single source for both
+     themes and both locales. Page CSS consumes these or the core tokens above;
+     it must not redeclare backgrounds, text, status or input surfaces. */
+  --input: var(--bg-inset);
+  --muted: var(--text-3);
+  --panel: var(--surface);
+  --selected: var(--accent-soft);
+  --yellow: var(--amber);
+  --surface-raised: var(--surface);
+  --fs-20: calc(20px * var(--ui-font-scale));
+  --radius-md: var(--r-8);
+  --red-border: color-mix(in srgb, var(--red) 35%, transparent);
+  --tab-height: 32px;
+  --mono: var(--font-mono);
 }
 
 /* ---------------- Explorer 文件类型 · 三通道严格模式（spec §2 C1 二裁） ----------------

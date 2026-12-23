@@ -80,4 +80,19 @@ describe("Google error body classification", () => {
 			"Google API error (400): * GenerateContentRequest.contents[2].parts[0].function_response.name: Name cannot be empty.",
 		);
 	});
+
+	it("preserves the account verification link and parks the credential as account-scoped policy", async () => {
+		const verificationUrl = "https://aistudio.google.com/verify-account";
+		const { error, errorMessage } = await failedTurn(403, {
+			error: {
+				code: 403,
+				message: `Your account must be verified before it can continue using the Gemini API. Verify your account at ${verificationUrl}.`,
+				status: "PERMISSION_DENIED",
+			},
+		});
+
+		expect(errorMessage).toContain(verificationUrl);
+		expect(AIError.isAccountPolicyError(error)).toBe(true);
+		expect(AIError.isDefinitiveOAuthFailure(error)).toBe(false);
+	});
 });

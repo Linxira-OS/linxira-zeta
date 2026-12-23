@@ -10,6 +10,7 @@ import {
 	exportAgyCredentials,
 	refreshAgyCredentials,
 } from "../../providers/antigravity-cli/credentials";
+import { agySpawnOptions } from "../../providers/antigravity-cli/spawn-options";
 import type { OAuthController, OAuthCredentials } from "./types";
 
 const PROVIDER = "antigravity-cli";
@@ -178,12 +179,12 @@ export async function loginAntigravityCli(ctrl: OAuthController): Promise<OAuthC
 				"--app-data-dir",
 				path.join(directory, "antigravity-cli"),
 			],
-			{
+			agySpawnOptions({
 				stdin: "pipe",
 				stdout: "pipe",
 				stderr: "pipe",
 				env: { ...Bun.env, ...agyCredentialEnv(), AGY_CLI_DISABLE_AUTO_UPDATE: "1" },
-			},
+			}),
 		);
 		child = process;
 		const onAbort = () => process.kill("SIGKILL");

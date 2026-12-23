@@ -155,6 +155,34 @@ export const launchHelp = {
 		"no-ui": Flags.boolean({
 			description: "With --mode rpc or rpc-ui: run extensions headless (rpc-ui tool UI remains enabled)",
 		}),
+		standalone: Flags.boolean({
+			aliases: ["local"],
+			description: "Pure local process; never discovers, starts, or attaches to a backend",
+		}),
+		attach: Flags.boolean({
+			description: "Attach to this workspace's backend (fails if missing or ambiguous)",
+		}),
+		"attach-session": Flags.string({
+			description: "Attach to one backend session id",
+		}),
+		"attach-new": Flags.boolean({
+			description: "Attach and create a fresh backend session",
+		}),
+		backend: Flags.boolean({
+			description:
+				"Route an interactive or print/json launch through a backend; print/json also uses a reachable backend when backend.enabled is on (RPC rejects it)",
+		}),
+		"backend-url": Flags.string({
+			description: "Pin one backend gateway URL for --attach/--backend",
+		}),
+		"backend-own": Flags.boolean({
+			description:
+				"Start an isolated backend this launch owns: fresh loopback ports, private runtime root under ~/.zeta/instances/<id>, IM/MCP/browser integrations off, cleaned up on exit; cannot be combined with --standalone or --backend-url",
+		}),
+		"plugin-dir": Flags.string({
+			description: "Load plugin from a directory (repeatable)",
+			multiple: true,
+		}),
 		"print-thoughts": Flags.boolean({ description: "Include thinking blocks in print mode text output" }),
 		"max-time": Flags.string({ description: "Stop the session after this duration (e.g., 600, 10m, 1h)" }),
 		"warn-cost": Flags.string({

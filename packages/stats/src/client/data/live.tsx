@@ -9,6 +9,7 @@
  */
 
 import { type ReactNode, useEffect, useSyncExternalStore } from "react";
+import { statsApiBase } from "../basePath";
 import * as api from "../api";
 import type { LiveStatus, LiveSyncStatus } from "../types";
 
@@ -99,7 +100,7 @@ export function currentLiveVersion(): number {
 /** Owns the `/api/events` stream; mount once at the app root. */
 export function LiveProvider({ children }: { children: ReactNode }) {
 	useEffect(() => {
-		const source = new EventSource("/api/events");
+		const source = new EventSource(`${statsApiBase()}/events`);
 		source.onopen = () => setConnected(true);
 		source.onerror = () => setConnected(false);
 		source.onmessage = event => receive(JSON.parse(event.data) as LiveStatus);

@@ -17,6 +17,8 @@
  *   POST /v1/chat/completions              → OpenAI chat-completions in/out
  *   POST /v1/messages                      → Anthropic messages in/out
  *   POST /v1/responses                     → OpenAI Responses in/out
+ *   POST /v1beta/models/:model:generateContent → Gemini native in/out
+ *   POST /v1beta/models/:model:streamGenerateContent → Gemini native SSE out
  *   POST /v1/pi/stream                     → native pi-ai stream in/out
  *   POST /v1/systemone | /alpha/decisions  → TypeSafe System One judgments (routes/systemone)
  *   POST /v1/images[/generations|/edits]   → image generation, OpenAI/OpenRouter wire (routes/images)
@@ -34,8 +36,10 @@ import { clampThinkingLevelForModel, getSupportedEfforts } from "@linxiraos/pi-c
 import { type PiNativeModelsResponse, toPiNativeModelSpec } from "@linxiraos/pi-catalog/discovery/pi-native";
 import { type ModelKind, modelKind } from "@linxiraos/pi-catalog/types";
 import { logger } from "@linxiraos/pi-utils";
+import { asRecord } from "@linxiraos/pi-utils/type-guards";
 import { classifyGatewayError } from "../error/gateway";
 import * as anthropicMessages from "../providers/anthropic-messages-server";
+import * as googleGemini from "../providers/google-generative-ai-server";
 import * as openaiChat from "../providers/openai-chat-server";
 import * as openaiResponses from "../providers/openai-responses-server";
 import * as piNative from "../providers/pi-native-server";
@@ -77,9 +81,10 @@ import { handleTranscriptions } from "./routes/transcriptions";
 import { handleVideoContent, handleVideoPoll, handleVideoSubmit } from "./routes/video";
 import { AuthGatewaySessionStateStore } from "./session-state";
 import type {
-	AuthGatewayServerHandle,
 	AuthGatewayFormatModule as FormatModule,
+	AuthGatewayParseContext,
 	AuthGatewayParsedRequest as ParsedFormatRequest,
+	AuthGatewayServerHandle,
 } from "./types";
 import { DEFAULT_AUTH_GATEWAY_BIND } from "./types";
 
@@ -98,6 +103,38 @@ const FORMAT_ROUTES: Record<string, FormatRoute> = {
 	"/v1/messages": { module: anthropicMessages, label: "anthropic-messages", api: "anthropic-messages" },
 	"/v1/responses": { module: openaiResponses, label: "openai-responses", api: "openai-responses" },
 };
+
+const GEMINI_ROUTE: FormatRoute = {
+	module: googleGemini,
+	label: "google-generative-ai",
+	api: "google-generative-ai",
+};
+
+/** `/v1beta/models/{model}:generateContent` and its streaming form. */
+const GEMINI_PATH = /^\/(?:v1beta|v1)\/models\/(.+):(generateContent|streamGenerateContent)$/;
+
+interface GeminiRouteMatch extends AuthGatewayParseContext {
+	modelId: string;
+	stream: boolean;
+}
+
+function matchGeminiRoute(pathname: string, alt: string | null): GeminiRouteMatch | undefined {
+	const match = GEMINI_PATH.exec(pathname);
+	if (!match) return undefined;
+	let modelId = match[1]!;
+	try {
+		modelId = decodeURIComponent(modelId);
+	} catch {
+		// Keep the raw path segment; the resolver will report an unknown model.
+	}
+	if (modelId.startsWith("models/")) modelId = modelId.slice("models/".length);
+	if (modelId.length === 0) return undefined;
+	return {
+		modelId,
+		stream: match[2] === "streamGenerateContent",
+		...(alt !== null ? { alt } : {}),
+	};
+}
 
 // (passthrough fast-path removed — it bypassed pi-ai provider logic, in
 // particular the Anthropic Claude-Code OAuth system-prompt prefix injection.
@@ -234,6 +271,7 @@ function buildStreamOptions(parsed: ParsedFormatRequest, model: Model<Api>, sign
 	}
 	if (options.serviceTier !== undefined) opts.serviceTier = options.serviceTier;
 	if (options.cacheRetention !== undefined) opts.cacheRetention = options.cacheRetention;
+	if (options.cachedContent !== undefined) opts.cachedContent = options.cachedContent;
 	if (options.include !== undefined) opts.include = options.include;
 	// Client-supplied `prompt_cache_key` wins; otherwise derive a stable
 	// key from the model + system + tools so prefix caching engages on
@@ -314,6 +352,7 @@ async function handleFormatEndpoint(
 	req: Request,
 	peer: string,
 	sessionStates: AuthGatewaySessionStateStore,
+	routeContext?: AuthGatewayParseContext,
 ): Promise<Response> {
 	const startedAt = performance.now();
 	const requestId = crypto.randomUUID();
@@ -329,15 +368,13 @@ async function handleFormatEndpoint(
 	}
 	if (controller.signal.aborted) return clientClosedResponse(route);
 
-	// All three supported wire formats put the model id on a top-level `model`
-	// field. Read it without running the full strict schema so the route can
-	// produce a coherent error envelope when the model id is missing.
-	const modelId =
-		typeof body === "object" && body !== null && typeof (body as { model?: unknown }).model === "string"
-			? (body as { model: string }).model
-			: undefined;
+	// Most wires put the model id on a top-level `model` field; Gemini puts it
+	// in the path. Read the body field without running the full strict schema
+	// so the route can produce a coherent error envelope when neither exists.
+	const bodyModel = asRecord(body)?.model;
+	const modelId = routeContext?.modelId ?? (typeof bodyModel === "string" ? bodyModel : undefined);
 	if (!modelId) {
-		return route.module.formatError(400, "invalid_request_error", "Missing top-level `model` field");
+		return route.module.formatError(400, "invalid_request_error", "Missing model id in request");
 	}
 
 	const model = bootOpts.resolveModel(modelId, { api: route.api });
@@ -356,7 +393,7 @@ async function handleFormatEndpoint(
 	// credential it last handed out to that session).
 	let parsed: ParsedFormatRequest;
 	try {
-		parsed = route.module.parseRequest(body, req.headers);
+		parsed = route.module.parseRequest(body, req.headers, routeContext);
 		if (route.module === openaiChat) openaiChat.adoptReplayedGeminiSignatures(parsed.context, model);
 	} catch (error) {
 		if (controller.signal.aborted) return clientClosedResponse(route);
@@ -890,6 +927,7 @@ const LOGGABLE_PATHS: Record<string, true> = {
 
 /** Only static routes reach logs verbatim; dynamic or unknown paths may carry caller-supplied secrets. */
 function loggablePath(pathname: string): string {
+	if (GEMINI_PATH.test(pathname)) return "<google-generative-ai>";
 	return Object.hasOwn(FORMAT_ROUTES, pathname) || Object.hasOwn(LOGGABLE_PATHS, pathname) ? pathname : "<unrouted>";
 }
 
@@ -940,7 +978,8 @@ function scopeRouteOptions(opts: AuthGatewayRouteOptions, client: AuthGatewayCli
 export function createAuthGatewayRouter(hostOpts: AuthGatewayRouteOptions): AuthGatewayRouter {
 	const sessionStates = new AuthGatewaySessionStateStore();
 	const route = async (req: Request, peer: string, client?: AuthGatewayClientScope): Promise<Response> => {
-		const pathname = new URL(req.url).pathname;
+		const url = new URL(req.url);
+		const pathname = url.pathname;
 		const opts = client ? scopeRouteOptions(hostOpts, client) : hostOpts;
 		try {
 			// Aggregated usage — backed by AuthStorage's 5-min per-credential cache.
@@ -963,6 +1002,13 @@ export function createAuthGatewayRouter(hostOpts: AuthGatewayRouteOptions): Auth
 			const formatRoute = FORMAT_ROUTES[pathname];
 			if (formatRoute && req.method === "POST") {
 				return await handleFormatEndpoint(formatRoute, opts, req, peer, sessionStates);
+			}
+			const geminiRoute =
+				pathname.startsWith("/v1beta/models/") || pathname.startsWith("/v1/models/")
+					? matchGeminiRoute(pathname, url.searchParams.get("alt"))
+					: undefined;
+			if (geminiRoute && req.method === "POST") {
+				return await handleFormatEndpoint(GEMINI_ROUTE, opts, req, peer, sessionStates, geminiRoute);
 			}
 
 			// Pi-native fast path. Same auth + provider plumbing as the

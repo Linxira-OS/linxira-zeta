@@ -14,6 +14,7 @@
 import type { ModelRegistry } from "../config/model-registry";
 import type { Settings } from "../config/settings";
 import { cfgMemoryBackend } from "../memory-backend/settings";
+import { memoryScopeBindingForOperation } from "../memory-backend/scopes";
 import type { AgentSession } from "../session/agent-session";
 import { maybeStartTasteExtraction } from "./extract";
 import { startTasteScheduler } from "./scheduler";
@@ -71,6 +72,7 @@ export function startTasteSession(options: {
 			...(session.sessionManager?.getMemoryNamespace?.()
 				? { namespace: session.sessionManager?.getMemoryNamespace?.() }
 				: {}),
+			memoryScopes: memoryScopeBindingForOperation({ session }),
 		});
 		const unsubscribe = session.subscribe(event => {
 			// `message_start` is the only event carrying the committed prompt itself,

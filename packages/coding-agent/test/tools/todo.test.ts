@@ -603,6 +603,29 @@ describe("TodoTool lenient init shapes", () => {
 		expect(result.details?.phases[0]?.tasks.map(task => task.content)).toEqual(["From list"]);
 	});
 
+	it("unwraps a JSON-encoded operation from op", async () => {
+		const tool = new TodoTool(createSession());
+		const init = await tool.execute("call-1", {
+			op: '{"op":"init","list":[{"phase":"Work","items":["First"]}]}',
+		} as never);
+		expect(init.isError).toBeUndefined();
+		expect(init.details?.op).toBe("init");
+		expect(init.details?.phases).toEqual([{ name: "Work", tasks: [{ content: "First", status: "in_progress" }] }]);
+
+		const append = await tool.execute("call-2", {
+			op: '{"op":"append","phase":"Work","items":["Second"]}',
+		} as never);
+		expect(append.isError).toBeUndefined();
+		expect(append.details?.op).toBe("append");
+		expect(append.details?.phases[0]?.tasks.map(task => task.content)).toEqual(["First", "Second"]);
+
+		const encodedInit = await new TodoTool(createSession()).execute("call-3", {
+			op: '{"op":"init","phase":"Cleanup","items":["Remove dead code"]}',
+		} as never);
+		expect(encodedInit.isError).toBeUndefined();
+		expect(encodedInit.details?.phases.map(phase => phase.name)).toEqual(["Cleanup"]);
+	});
+
 	it("still errors when init has neither list nor items", async () => {
 		const tool = new TodoTool(createSession());
 		const result = await tool.execute("call-1", { op: "init" });

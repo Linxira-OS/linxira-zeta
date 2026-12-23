@@ -994,7 +994,12 @@ jobs:
               bun test scripts/ci-test-ts.test.ts scripts/release.test.ts scripts/run-rs-task.test.ts
          - name: Test Feishu inbound media and bounded attachment storage
            run: bun test packages/channels/test/feishu.test.ts packages/channels/test/attachments.test.ts
-         # Orphan suite: `packages/stats` is a workspace package that sits in no
+         # Other orphan suites (`packages/channels`, `packages/browser-relay`,
+         # `packages/collab-web`, `packages/metaharness`,
+         # `plugins/examples/example-panel`) are wired into the
+         # `ci-test-ts.ts` workspace/native buckets above.
+         #
+         # Remaining orphan suite: `packages/stats` is a workspace package that sits in no
          # `ci-test-ts.ts` bucket (neither `fastWorkspacePackages` nor
          # `nativeAndIntegrationPackages`), so neither CI nor the local
          # `bun run test:ts` ever ran its 214 tests. It runs *here*, not in
@@ -1538,7 +1543,7 @@ jobs:
    # through the published Replaces/Conflicts. ~/.zeta is seeded and compared
    # byte-for-byte, and the bundled kernel must report the upgraded version.
    #
-   # The [linxira-zeta] rebuild is asynchronous in Linxira-OS/packages, so this
+   # The [linxira-zeta] rebuild is asynchronous in Linxira/packages, so this
    # job runs after the release is published and is advisory: a lagging package
    # repository must not fail a release, but a broken upgrade must be visible.
    verify_linux_upgrade:
@@ -1560,9 +1565,9 @@ jobs:
               mkdir -p temp/upgrade
               gh release download v1.4.10 --repo Linxira-OS/linxira-zeta \
                 --pattern 'linxira-zeta-1.4.10-1-x86_64.pkg.tar.zst' --dir temp/upgrade --clobber
-              gh release download zeta-repo --repo Linxira-OS/packages \
+              gh release download zeta-repo --repo Linxira/packages \
                 --pattern 'linxira-zeta.db.tar.zst' --dir temp/upgrade --clobber
-              gh release download zeta-repo --repo Linxira-OS/packages \
+              gh release download zeta-repo --repo Linxira/packages \
                 --pattern 'linxira-zeta-*.pkg.tar.zst' --dir temp/upgrade --clobber
               old=$(ls temp/upgrade/linxira-zeta-1.4.10-*.pkg.tar.zst)
               # The suite meta package is linxira-zeta-<version>-<rel>-any; it
@@ -1884,5 +1889,5 @@ jobs:
       # pushes skip release_github, so this job is skipped as well.
       needs: [release_github, release_metadata]
       if: ${{ needs.release_metadata.outputs.is-release == 'true' && needs.release_github.result == 'success' }}
-      uses: Linxira-OS/packages/.github/workflows/notify-sync.yml@main
+      uses: Linxira/packages/.github/workflows/notify-sync.yml@main
       secrets: inherit

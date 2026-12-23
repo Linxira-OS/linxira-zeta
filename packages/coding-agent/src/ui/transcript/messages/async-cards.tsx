@@ -14,7 +14,8 @@
  *   `Supervised process output` row per reporting source with its first
  *   matching lines under it (natively the notice's body).
  * - `IrcMessageBlock` (`irc:*` custom messages) and `ParentIrcMessage` (a
- *   consumed parent steer): IRC cards; only the former hides with tool activity.
+ *   consumed parent steer): IRC cards; both stay visible regardless of tool
+ *   activity because they are conversation traffic, not tool noise.
  *
  * Terminal looks: `zeta.status-block` (`src/ui/styles/messages/notice.ts`),
  * `zeta.activity` (`panel.ts`), the `zeta.custom` frame (`frame.ts`) and the
@@ -368,7 +369,7 @@ export function ircMessage(
 	};
 }
 
-/** An IRC coordination message (`irc:incoming` / `irc:autoreply` / `irc:relay` / `irc:workpool`), hidden with tool activity. */
+/** An IRC coordination message (`irc:incoming` / `irc:autoreply` / `irc:relay` / `irc:workpool`), always shown as conversation traffic. */
 export function IrcMessageBlock(props: {
 	message: {
 		readonly customType: string;
@@ -376,18 +377,13 @@ export function IrcMessageBlock(props: {
 		readonly timestamp: number;
 	};
 	expanded: Reactive<boolean>;
-	visible: Reactive<boolean>;
 }): JSXNode {
 	const { customType, details, timestamp } = props.message;
 	const card = ircMessage(customType, details as IrcMessageDetails | undefined, timestamp) ?? {
 		kind: "relay",
 		timestamp,
 	};
-	return (
-		<ToolActivity visible={props.visible}>
-			<IrcMessageCard message={card} expanded={() => read(props.expanded)} />
-		</ToolActivity>
-	);
+	return <IrcMessageCard message={card} expanded={() => read(props.expanded)} />;
 }
 
 /** A parent's steer the session consumed (a user message's `parentIrc`): an incoming IRC card, shown with tool activity off too. */

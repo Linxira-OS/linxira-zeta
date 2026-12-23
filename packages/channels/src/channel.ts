@@ -13,7 +13,7 @@
  */
 
 /** A platform. Not unique in a runtime: several instances may share one. */
-export type ChannelPlatform = "wechat" | "feishu" | "telegram" | "discord" | "qq";
+export type ChannelPlatform = "wechat" | "feishu" | "telegram" | "discord" | "qq" | "slack";
 
 /** Compatibility name for the platform type (no runtime authority of its own). */
 export type ChannelId = ChannelPlatform;
@@ -22,7 +22,14 @@ export type ChannelId = ChannelPlatform;
 export type ChannelInstanceId = string;
 
 /** Every instance is deny-by-default; the allowlist must be non-empty. */
-export const DENY_BY_DEFAULT_CHANNELS: readonly ChannelPlatform[] = ["wechat", "feishu", "telegram", "discord", "qq"];
+export const DENY_BY_DEFAULT_CHANNELS: readonly ChannelPlatform[] = [
+	"wechat",
+	"feishu",
+	"telegram",
+	"discord",
+	"qq",
+	"slack",
+];
 
 export interface ChatImage {
 	data: Uint8Array;
@@ -138,6 +145,7 @@ export const CHANNEL_PLATFORM_CAPABILITIES: Record<ChannelPlatform, ChannelCapab
 	telegram: { maxTextLength: 4_096, supportsImages: true, supportsFiles: false, supportsTyping: false },
 	discord: { maxTextLength: 2_000, supportsImages: true, supportsFiles: true, supportsTyping: true },
 	qq: { maxTextLength: 4_500, supportsImages: true, supportsFiles: false, supportsTyping: false },
+	slack: { maxTextLength: 40_000, supportsImages: true, supportsFiles: true, supportsTyping: false },
 };
 
 export type ChannelHealthState = "connecting" | "ready" | "degraded" | "auth-failed" | "stopped";

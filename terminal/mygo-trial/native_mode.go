@@ -6,16 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"runtime"
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
-	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/shell"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/wavesrv"
 )
 
@@ -51,10 +48,16 @@ func runNative(dist, profile string, smoke bool, nativeTitlebar bool) error {
 	if err != nil {
 		return err
 	}
+	_ = nativeTitlebar // custom title bar is always used; flag kept for CLI compatibility
 	mygo.App.SetName("Zeta Terminal")
 	mygo.App.SetPath(mygo.PathUserData, filepath.Join(profile, "webview"))
 	mygo.App.SetPath(mygo.PathCache, filepath.Join(profile, "cache"))
 	mygo.App.SetPath(mygo.PathLogs, filepath.Join(profile, "logs"))
+	// No native menu bar: the in-window chrome, tray and shortcuts own commands.
+	mygo.App.SetMenu(nil)
+	if !mygo.App.RequestSingleInstanceLock() {
+		return nil
+	}
 	// WebView2 supports CDP for the agent browser tool. Preserve explicit
 	// browser arguments, and only advertise an internal endpoint when the
 	// host actually knows a reachable port. Linux WebKitGTK has no CDP, so
@@ -73,66 +76,134 @@ func runNative(dist, profile string, smoke bool, nativeTitlebar bool) error {
 	}
 	defer b.close()
 	client := wavesrv.NewClient(b.web, b.ws, b.key)
-	app := shell.NewApp(client)
-	app.StorageDir = filepath.Join(profile, "state")
-	app.HomeDir = filepath.Join(profile, "home")
-	app.CDPEndpoint = cdpEndpoint
-
-	var smokeErr <-chan error
-	mygo.App.WhenReady(func() {
-		opts := mygo.WindowOptions{
-			Title: "Zeta Terminal", Width: 1180, Height: 780, Hidden: smoke,
-			Content: ui.View(app.View),
-		}
-		if nativeTitlebar {
-			opts.TitleBarStyle = mygo.TitleBarHidden
-			opts.TitleBarHeight = 33
-		}
-		w := mygo.NewWindow(opts)
-		app.AttachWindow(w)
-		w.OnReadyToShow(w.Show)
-		w.OnClosed(func() {
-			app.Close()
-			mygo.App.Quit()
-		})
-		if smoke {
-			result := make(chan error, 1)
-			smokeErr = result
-			go func() {
-				waitCtx, waitCancel := context.WithTimeout(context.Background(), 15*time.Second)
-				defer waitCancel()
-				if err := app.WaitReady(waitCtx); err != nil {
-					result <- fmt.Errorf("native UI did not load the workspace: %w", err)
-				} else {
-					log.Print("MyGo native smoke passed: workspace snapshot loaded")
-					result <- nil
+	host := newNativeHost(client, filepath.Join(profile, "state"), filepath.Join(profile, "home"), cdpEndpoint)
+	host.SetBackendControl(
+		// Refresh: re-read the backend view/config without restarting wavesrv.
+		func() error {
+			host.withActiveWindow(func(session *nativeWindowSession) {
+				if session.app != nil {
+					session.app.RefreshAsync()
 				}
-				mygo.RunOnMain(mygo.App.Quit)
-			}()
+			})
+			return nil
+		},
+		// Restart: relaunch the host, which brings wavesrv up again with its
+		// current dist/profile and closes this UI cleanly.
+		func() error {
+			host.quitting = true
+			mygo.App.Relaunch(os.Args[1:]...)
+			return nil
+		},
+		// Stop: close wavesrv, then the host. The profile remains intact.
+		func() error {
+			b.close()
+			host.quitting = true
+			mygo.App.Quit()
+			return nil
+		},
+	)
+
+	mygo.App.OnBeforeQuit(func(_ *mygo.QuitEvent) {
+		host.quitting = true
+	})
+	mygo.App.OnQuitCanceled(func() {
+		host.quitting = false
+	})
+	mygo.App.OnWindowAllClosed(func() {
+		if !host.trayReady {
+			mygo.App.Quit()
 		}
+	})
+	mygo.App.OnQuit(func() {
+		if host.tray != nil {
+			host.tray.Destroy()
+			host.tray = nil
+			host.trayReady = false
+		}
+	})
+	mygo.App.OnSecondInstance(func(_ []string, _ string) {
+		host.showOrCreateWindow()
+	})
+
+	var smokeCh chan error
+	if smoke {
+		smokeCh = make(chan error, 1)
+	}
+	mygo.App.WhenReady(func() {
+		host.start(smoke, smokeCh)
 	})
 	stopped := make(chan struct{})
 	defer close(stopped)
 	go func() {
 		select {
 		case <-b.done:
-			mygo.RunOnMain(mygo.App.Quit)
+			host.post(func() {
+				host.quitting = true
+				mygo.App.Quit()
+			})
 		case <-stopped:
 		}
 	}()
-	if err := mygo.App.Run(); err != nil {
-		return err
+	runErr := mygo.App.Run()
+	host.stop()
+	if runErr != nil {
+		return runErr
+	}
+	if host.startErr != nil {
+		return host.startErr
 	}
 	select {
 	case <-b.done:
 		return fmt.Errorf("wavesrv stopped while the native UI was open: %v", b.exitErr)
-	case err := <-smokeErr:
-		return err
 	default:
-		if smoke {
+	}
+	if smoke {
+		select {
+		case err := <-smokeCh:
+			if err != nil {
+				return err
+			}
+			if host.startErr != nil {
+				return host.startErr
+			}
+			return nil
+		default:
+			if host.startErr != nil {
+				return host.startErr
+			}
 			return errors.New("MyGo exited before the native smoke completed")
 		}
-		return nil
+	}
+	return nil
+}
+
+// findBundledZetacode returns the matching CLI shipped beside the host
+// executable, when present. Packaged Zeta Terminal puts zetacode beside
+// zeta-terminal so model discovery never falls back to a system wrapper.
+func findBundledZetacode(hostExe string) string {
+	if hostExe == "" {
+		return ""
+	}
+	dir := filepath.Dir(hostExe)
+	for _, name := range []string{"zetacode", "zetacode.exe"} {
+		candidate := filepath.Join(dir, name)
+		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
+			return candidate
+		}
+	}
+	return ""
+}
+
+func preferBundledZetacode() {
+	if os.Getenv("ZETACODE_PATH") != "" {
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	if bundled := findBundledZetacode(exe); bundled != "" {
+		_ = os.Setenv("ZETACODE_PATH", bundled)
 	}
 }
 

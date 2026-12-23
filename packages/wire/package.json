@@ -1,6 +1,6 @@
 {
 	"name": "@linxiraos/pi-wire",
-	"version": "1.5.33",
+	"version": "1.5.38",
 	"description": "Shared wire protocol types for omp packages",
 	"keywords": [
 		"collab",
@@ -10,13 +10,13 @@
 	],
 	"homepage": "https://linxira-os.github.io/zeta/",
 	"bugs": {
-		"url": "https://github.com/Linxira-OS/linxira-zeta/issues"
+		"url": "https://github.com/Linxira/linxira-zeta/issues"
 	},
 	"license": "MIT",
 	"author": "Can Boluk",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/Linxira-OS/linxira-zeta.git",
+		"url": "git+https://github.com/Linxira/linxira-zeta.git",
 		"directory": "packages/wire"
 	},
 	"files": [

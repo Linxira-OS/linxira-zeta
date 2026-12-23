@@ -19,6 +19,8 @@ import type { JSXNode } from "./types";
 
 /** What a program declares for each region. */
 export interface SurfaceTemplate {
+	/** Optional fixed header above main (session tabs, a title strip). */
+	readonly header?: JSXNode;
 	readonly main?: JSXNode;
 	readonly dock?: JSXNode;
 	readonly layer?: JSXNode;
@@ -52,6 +54,8 @@ export function isSettled(node: UiNode): boolean {
 
 /** A mounted program UI. */
 export interface Surface {
+	/** Optional fixed header above main; absent when the template declares none. */
+	readonly header?: Accessor<readonly UiNode[]>;
 	readonly main: Accessor<readonly UiNode[]>;
 	readonly dock: Accessor<readonly UiNode[]>;
 	readonly layer: Accessor<readonly UiNode[]>;
@@ -71,6 +75,7 @@ export function createSurface(template: () => SurfaceTemplate): Surface {
 		const regions = template();
 		const focused = signal<UiNode | null>(null);
 		return {
+			...(regions.header === undefined ? {} : { header: resolveChildren(regions.header) }),
 			main: resolveChildren(regions.main),
 			dock: resolveChildren(regions.dock),
 			layer: resolveChildren(regions.layer),

@@ -19,6 +19,7 @@ import { SessionManager } from "../session/session-manager";
 import type { SessionStorage } from "../session/session-storage";
 import { defaultCoordinatorWorkspace } from "../default-workspace";
 import { resolveProject, type ProjectInfo } from "../server/web-gateway/projects";
+import { compareResumeProjects, compareResumeWorkspaces } from "./order";
 import { resumePathKey, sameResumePath } from "./paths";
 import { loadResumePreferences, type LoadResumePreferencesOptions } from "./preferences";
 import type {
@@ -79,10 +80,6 @@ function projectName(root: string): string {
 /** Shared workspace identity for gateway rows and cwd-only history records. */
 export function resumeWorkspaceIdentity(directory: string): { key: string; name: string } {
 	return { key: resumePathKey(directory), name: projectName(directory) };
-}
-
-function activityTime(value: Date | null): number {
-	return value ? value.getTime() : Number.NEGATIVE_INFINITY;
 }
 
 /** Pinned first, then most recently modified, then most recently created. */
@@ -154,24 +151,8 @@ function createWorkspace(
 	};
 }
 
-function sortWorkspaces(workspaces: ResumeWorkspace[]): ResumeWorkspace[] {
-	return [...workspaces].sort((a, b) => {
-		if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-		const activity = activityTime(b.lastActivity) - activityTime(a.lastActivity);
-		if (activity !== 0) return activity;
-		return a.name.localeCompare(b.name) || a.key.localeCompare(b.key);
-	});
-}
-
-function sortProjects(projects: ResumeProject[]): ResumeProject[] {
-	return [...projects].sort((a, b) => {
-		if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
-		if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-		const activity = activityTime(b.lastActivity) - activityTime(a.lastActivity);
-		if (activity !== 0) return activity;
-		return a.displayName.localeCompare(b.displayName) || a.key.localeCompare(b.key);
-	});
-}
+// Groups keep their place as conversations change: pinned/default precedence,
+// then normalized path order, never newest activity.
 
 function latestActivity(conversations: readonly ResumeConversation[]): Date | null {
 	let latest: Date | null = null;
@@ -347,7 +328,6 @@ export async function buildResumeDirectory(options: BuildResumeDirectoryOptions)
 	}
 
 	const projects: ResumeProject[] = [];
-	const workspaces: ResumeWorkspace[] = [];
 	const conversations: ResumeConversation[] = [];
 	for (const bucket of buckets.values()) {
 		const project = bucket.project;
@@ -361,10 +341,9 @@ export async function buildResumeDirectory(options: BuildResumeDirectoryOptions)
 				conversations: workspace.conversations.length,
 				pinnedConversations: countPinned(workspace.conversations),
 			};
-			workspaces.push(workspace);
 		}
 		project.conversations.sort(compareResumeConversations);
-		project.workspaces = sortWorkspaces([...bucket.workspaces.values()]);
+		project.workspaces = [...bucket.workspaces.values()].sort(compareResumeWorkspaces);
 		project.lastActivity = latestActivity(project.conversations);
 		project.counts = {
 			conversations: project.conversations.length,
@@ -377,7 +356,7 @@ export async function buildResumeDirectory(options: BuildResumeDirectoryOptions)
 
 	linkConversationParents(conversations);
 
-	const sortedProjects = sortProjects(projects);
+	const sortedProjects = [...projects].sort(compareResumeProjects);
 	disambiguateProjectNames(sortedProjects);
 	return {
 		projects: sortedProjects,

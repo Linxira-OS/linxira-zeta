@@ -50,6 +50,7 @@ describe("read audio", () => {
 			data: bytes.toString("base64"),
 			mimeType: "audio/mpeg",
 			filename: "clip.mp3",
+			sourcePath: "clip.mp3",
 		});
 		const text = result.content
 			.filter(block => block.type === "text")

@@ -243,10 +243,19 @@ export class ExtensionDashboardModel {
 	async #toggleMcp(id: string, enabled: boolean): Promise<void> {
 		const name = id.slice("mcp:".length);
 		const owner = this.extensions.find(ext => ext.id === id && !isShadowedExtension(ext));
-		const writable =
-			owner && (owner.source.provider === "native" || owner.source.provider === "mcp-json") ? owner.path : undefined;
 		try {
-			await this.runtime.persistMcpToggle(name, enabled, writable);
+			if (owner?.source.provider === "mcp-presets") {
+				if (!this.runtime.persistMcpPresetToggle) {
+					throw new Error("This host cannot toggle built-in MCP presets.");
+				}
+				await this.runtime.persistMcpPresetToggle(name, enabled);
+			} else {
+				const writable =
+					owner && (owner.source.provider === "native" || owner.source.provider === "mcp-json")
+						? owner.path
+						: undefined;
+				await this.runtime.persistMcpToggle(name, enabled, writable);
+			}
 		} catch (error) {
 			logger.warn("Failed to persist MCP toggle", { name, enabled, error: String(error) });
 			await this.#reload();

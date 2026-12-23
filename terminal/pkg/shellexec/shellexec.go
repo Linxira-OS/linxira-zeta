@@ -1,5 +1,7 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
+// Zeta modification: 2026-12-22; see terminal/ZETA-MODIFICATIONS.md.
+// Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 
 package shellexec
 
@@ -24,6 +26,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/jobcontroller"
 	"github.com/wavetermdev/waveterm/pkg/panichandler"
 	"github.com/wavetermdev/waveterm/pkg/remote/conncontroller"
+	"github.com/wavetermdev/waveterm/pkg/resourcecontrol"
 	"github.com/wavetermdev/waveterm/pkg/util/pamparse"
 	"github.com/wavetermdev/waveterm/pkg/util/shellutil"
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
@@ -48,6 +51,13 @@ type CommandOptsType struct {
 	// directly under the PTY, so a pane shell never relays the guest's TSP
 	// bytes. Empty means the existing shell / shell -c behavior.
 	Argv []string `json:"argv,omitempty"`
+	// BlockId identifies the block that owns this shell. It is used only to
+	// name a local resource scope.
+	BlockId string `json:"blockid,omitempty"`
+	// ResourceLimits are enforced for a local shell when non-zero. Remote,
+	// WSL and unsupported platforms ignore them at launch; callers report
+	// that state explicitly instead of claiming a cap.
+	ResourceLimits resourcecontrol.Limits `json:"resourcelimits,omitempty"`
 }
 
 type ShellProc struct {
@@ -56,6 +66,16 @@ type ShellProc struct {
 	CloseOnce *sync.Once
 	DoneCh    chan any // closed after proc.Wait() returns
 	WaitErr   error    // WaitErr is synchronized by DoneCh (written before DoneCh is closed) and CloseOnce
+	// Resource is the local shell's enforcement scope. It is nil for remote
+	// and WSL shells and for callers that do not use resource control.
+	Resource *resourcecontrol.Handle
+}
+
+func (sp *ShellProc) Pid() int {
+	if sp == nil || sp.Cmd == nil {
+		return 0
+	}
+	return sp.Cmd.Pid()
 }
 
 func (sp *ShellProc) Close() {
@@ -716,13 +736,31 @@ func StartLocalShellProc(logCtx context.Context, termSize waveobj.TermSize, cmdS
 	if termSize.Rows <= 0 || termSize.Cols <= 0 {
 		return nil, fmt.Errorf("invalid term size: %v", termSize)
 	}
-	shellutil.AddTokenSwapEntry(cmdOpts.SwapToken)
-	cmdPty, err := pty.StartWithSize(ecmd, &pty.Winsize{Rows: uint16(termSize.Rows), Cols: uint16(termSize.Cols)})
+	resourceHandle, err := resourcecontrol.PrepareLocal(cmdOpts.BlockId, cmdOpts.ResourceLimits)
 	if err != nil {
 		return nil, err
 	}
+	if err := resourceHandle.WrapCommand(ecmd); err != nil {
+		resourceHandle.Release()
+		return nil, err
+	}
+	shellutil.AddTokenSwapEntry(cmdOpts.SwapToken)
+	cmdPty, err := pty.StartWithSize(ecmd, &pty.Winsize{Rows: uint16(termSize.Rows), Cols: uint16(termSize.Cols)})
+	if err != nil {
+		resourceHandle.Release()
+		return nil, err
+	}
+	if err := resourceHandle.AfterStart(ecmd.Process.Pid); err != nil {
+		// Never leave a shell running after we failed to put it under the
+		// requested scope, and never report the scope as enforced.
+		ecmd.Process.Kill()
+		_ = ecmd.Wait()
+		cmdPty.Close()
+		resourceHandle.Release()
+		return nil, err
+	}
 	cmdWrap := MakeCmdWrap(ecmd, cmdPty, isShell)
-	return &ShellProc{Cmd: cmdWrap, ConnName: connName, CloseOnce: &sync.Once{}, DoneCh: make(chan any)}, nil
+	return &ShellProc{Cmd: cmdWrap, ConnName: connName, CloseOnce: &sync.Once{}, DoneCh: make(chan any), Resource: resourceHandle}, nil
 }
 
 func RunSimpleCmdInPty(ecmd *exec.Cmd, termSize waveobj.TermSize) ([]byte, error) {

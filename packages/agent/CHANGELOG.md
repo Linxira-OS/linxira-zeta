@@ -1,10 +1,10 @@
 ## [Unreleased]
 
-## [1.5.33] - 2026-12-17
+## [1.5.38] - 2026-12-23
 
 ### Fixed
 
-- User messages converted for LLM provider calls no longer forward analytics-only `promptOrigin` metadata.
+- Repository metadata now names the canonical `Linxira/linxira-zeta` GitHub repository so npm trusted publishing and provenance checks match GitHub Actions.
 
 ## [19.3.0] - 2026-11-28
 
@@ -194,6 +194,30 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.37] - 2026-12-22
+
+### Fixed
+
+- Side-request context building accepts a target model so fallback/compaction summaries apply that model’s media limits; unpaired-tool-call recovery ignores context-excluded trailing rows (`!!` bash runs and excluded custom messages).
+
+## [1.5.36] - 2026-12-22
+
+- Version follows the Zeta 1.5.36 release; no package-specific user-facing change.
+
+## [1.5.35] - 2026-12-20
+
+- Version follows the Zeta 1.5.35 release; no package-specific user-facing change.
+
+## [1.5.34] - 2026-12-20
+
+- Version follows the Zeta 1.5.34 release; no package-specific user-facing change.
+
+## [1.5.33] - 2026-12-17
+
+### Fixed
+
+- User messages converted for LLM provider calls no longer forward analytics-only `promptOrigin` metadata.
 
 ## [1.5.32] - 2026-12-17
 

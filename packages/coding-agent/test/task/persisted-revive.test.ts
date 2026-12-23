@@ -582,6 +582,87 @@ describe("persisted subagent revival", () => {
 		AgentRegistry.resetGlobalForTests();
 	});
 
+	it("derives depth 1 for a direct child of a non-main root session id", async () => {
+		const cwd = makeTempDir("@pi-root-id-depth-");
+		const sessionFile = await createPersistedSession(cwd, undefined, undefined, undefined, {
+			tools: ["read", "yield"],
+			ownsTodo: true,
+		});
+		AgentRegistry.resetGlobalForTests();
+		const registry = AgentRegistry.global();
+		const rootId = "other-root-session";
+		registry.register({
+			id: rootId,
+			displayName: "Other Root",
+			kind: "main",
+			session: null,
+			sessionFile: path.join(cwd, "other-root.jsonl"),
+			status: "running",
+		});
+		let captured: CreateAgentSessionOptions | undefined;
+		vi.spyOn(sdkModule, "createAgentSession").mockImplementation(async options => {
+			captured = options;
+			return { session: createRevivedSession([]).session } as CreateAgentSessionResult;
+		});
+
+		const ref = { ...createRef(sessionFile), id: "root-child", displayName: "Root Child", parentId: rootId };
+		const reviver = await createFactory(cwd)(ref);
+		if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
+		await reviver(ref);
+
+		expect(captured?.taskDepth).toBe(1);
+		expect(captured?.ownsTodo).toBe(true);
+		AgentRegistry.resetGlobalForTests();
+	});
+
+	it("keeps broken or cyclic parent chains at a non-root depth", async () => {
+		const cwd = makeTempDir("@pi-broken-chain-depth-");
+		const missingFile = await createPersistedSession(cwd, undefined, undefined, undefined, {
+			tools: ["read", "yield"],
+			ownsTodo: true,
+		});
+		AgentRegistry.resetGlobalForTests();
+		const registry = AgentRegistry.global();
+		registry.register({
+			id: "cycle-a",
+			displayName: "Cycle A",
+			kind: "sub",
+			parentId: "cycle-b",
+			session: null,
+			sessionFile: null,
+			status: "parked",
+		});
+		registry.register({
+			id: "cycle-b",
+			displayName: "Cycle B",
+			kind: "sub",
+			parentId: "cycle-a",
+			session: null,
+			sessionFile: null,
+			status: "parked",
+		});
+		const calls: CreateAgentSessionOptions[] = [];
+		vi.spyOn(sdkModule, "createAgentSession").mockImplementation(async options => {
+			if (options) calls.push(options);
+			return { session: createRevivedSession([]).session } as CreateAgentSessionResult;
+		});
+
+		const missingRef = { ...createRef(missingFile), id: "missing-child", parentId: "gone-parent" };
+		const missingReviver = await createFactory(cwd)(missingRef);
+		if (typeof missingReviver !== "function") throw new Error("Expected a persisted reviver");
+		await missingReviver(missingRef);
+		expect(calls[0]?.taskDepth).toBeGreaterThan(1);
+		expect(calls[0]?.ownsTodo).toBeUndefined();
+
+		const cycleRef = { ...missingRef, id: "cycle-child", parentId: "cycle-a" };
+		const cycleReviver = await createFactory(cwd)(cycleRef);
+		if (typeof cycleReviver !== "function") throw new Error("Expected a persisted reviver");
+		await cycleReviver(cycleRef);
+		expect(calls[1]?.taskDepth).toBeGreaterThan(1);
+		expect(calls[1]?.ownsTodo).toBeUndefined();
+		AgentRegistry.resetGlobalForTests();
+	});
+
 	it("preserves normal revival capability wiring for contracts without the marker", async () => {
 		const cwd = makeTempDir("@pi-normal-revive-");
 		const sessionFile = await createPersistedSession(cwd);

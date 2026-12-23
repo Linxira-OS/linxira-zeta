@@ -12,7 +12,7 @@ import { registerProvider } from "../capability";
 import { readFile } from "../capability/fs";
 import { type MCPServer, mcpCapability } from "../capability/mcp";
 import type { LoadContext, LoadResult, SourceMeta } from "../capability/types";
-import { createSourceMeta, expandEnvVarsDeep, parseRequestIdFormat } from "./helpers";
+import { createSourceMeta, expandEnvVarsDeep, parseRequestIdFormat, parseToolExposure } from "./helpers";
 
 const PROVIDER_ID = "mcp-json";
 const DISPLAY_NAME = "MCP Config";
@@ -28,6 +28,7 @@ interface MCPConfigFile {
 			timeout?: number;
 			requestIdFormat?: "string" | "number";
 			instructions?: boolean;
+			toolExposure?: "all" | "on-demand";
 			command?: string;
 			args?: string[];
 			env?: Record<string, string>;
@@ -45,6 +46,10 @@ interface MCPConfigFile {
 			oauth?: {
 				clientId?: string;
 				clientSecret?: string;
+				authorizationUrl?: string;
+				tokenUrl?: string;
+				scope?: string;
+				resource?: string;
 				redirectUri?: string;
 				callbackPort?: number;
 				callbackPath?: string;
@@ -101,12 +106,21 @@ function transformMCPConfig(config: MCPConfigFile, source: SourceMeta): MCPServe
 				});
 			}
 
+			const toolExposure = parseToolExposure(serverConfig.toolExposure);
+			if (toolExposure === undefined && serverConfig.toolExposure !== undefined) {
+				logger.warn("MCP server has invalid 'toolExposure' value, ignoring", {
+					name,
+					value: serverConfig.toolExposure,
+				});
+			}
+
 			const server: MCPServer = {
 				name,
 				enabled,
 				timeout,
 				requestIdFormat,
 				instructions,
+				toolExposure,
 				command: serverConfig.command,
 				args: serverConfig.args,
 				env: serverConfig.env,

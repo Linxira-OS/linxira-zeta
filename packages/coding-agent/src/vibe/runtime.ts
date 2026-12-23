@@ -24,7 +24,6 @@ import {
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import * as vcs from "@linxiraos/pi-natives/vcs";
 import { escapeXmlAttribute, isRecord, logger, prompt, Snowflake } from "@linxiraos/pi-utils";
 import {
 	AsyncJobError,
@@ -34,7 +33,7 @@ import {
 	type AsyncJobRunResult,
 } from "../async/job-manager";
 import { validateAgentAccountPools } from "../config/account-pools";
-import { resolveAgentModelSelection } from "../config/model-resolver";
+import { resolveAgentModelSelection, resolveExplicitModelRole } from "../config/model-resolver";
 import {
 	assignWorkerGoal,
 	clearWorkerGoal,
@@ -49,7 +48,9 @@ import { AgentLifecycleManager, persistAgentTombstone } from "../registry/agent-
 import { type AgentRef, AgentRegistry, MAIN_AGENT_ID } from "../registry/agent-registry";
 import { registerPersistedSubagents, sessionFileBelongsToRoot } from "../registry/persisted-agents";
 import { isLocalAgentSession } from "../session/agent-session-handle";
+import type { AgentSession } from "../session/agent-session";
 import { SessionManager, SessionPersistenceIndeterminateError } from "../session/session-manager";
+import type { Model } from "@linxiraos/pi-catalog/types";
 import { getBundledAgent } from "../task/agents";
 import {
 	type VibeLifecycleClass,
@@ -62,6 +63,10 @@ import {
 	type VibeSpawnLifecycleEvent,
 	type VibeTombstoneReason,
 } from "./lifecycle";
+import { CLI_THINKING_LEVELS, parseCliThinkingLevel } from "../thinking/levels";
+import { resolveSubagentModelOverride } from "../task/model-switch";
+import { resolveTaskAgentIdentity, type TaskAgentIdentity } from "../task/agent-identity";
+import type { ConfiguredThinkingLevel } from "../utils/render-utils";
 import {
 	attachStructuredOutputMetadata,
 	type ExecutorOptions,
@@ -70,7 +75,6 @@ import {
 } from "../task/executor";
 import { generateTaskName, sanitizeAgentId } from "../task/name-generator";
 import { AgentOutputManager } from "../task/output-manager";
-import { agentAncestorIds } from "../task/spawn-policy";
 import { type AgentDefinition, TASK_SUBAGENT_LIFECYCLE_CHANNEL } from "../task/types";
 import {
 	type AgentProgress,
@@ -79,14 +83,19 @@ import {
 	type StructuredSubagentSchemaMode,
 } from "../task/task-details";
 import { teamWriteLaunchGuard } from "../team/entry";
-import type { TeamRole, TeamUpgradeWorker } from "../team/catalog";
+import { resolveTeamPersonaForRole } from "../team/personas";
+import { findCatalogRole, readTeamCatalogSync, type TeamRole, type TeamUpgradeWorker } from "../team/catalog";
+import { appendTeamAudit } from "../team/audit";
 import {
 	acquireRoleModuleLeases,
 	assertTeamCatalogRoleSpawnable,
 	buildTeamWorkerScope,
+	isTeamWorkerCwdInRoleProject,
 	releaseTeamModuleLeases,
 	resolveRoleProject,
 	resolveTeamSpawnCatalog,
+	revalidateTeamWorkerScope,
+	teamLeaseHeartbeatIntervalMs,
 	TeamLeaseManager,
 	type TeamModuleLease,
 	type TeamWorkerScope,
@@ -97,11 +106,11 @@ import {
 	formatTeamViolationNotice,
 	prepareTeamWorkerWorkspace,
 	type TeamTurnViolationReport,
+	type TeamWorkspaceSnapshot,
 } from "../team/workspace";
 import { loadTeamIdentity, loadTeamPersona, type TeamPersonaPack } from "../team/identity";
 import type { ToolSession } from "../tools";
 import { buildOutputValidator } from "../tools/output-schema-validator";
-import { acquireWriterLease, type WriterLease } from "../utils/repo-lock";
 import { formatDuration } from "@linxiraos/pi-tui/term/painters/elapsed";
 import { ToolError } from "../tools/tool-errors";
 import type { EventBus } from "../utils/event-bus";
@@ -109,8 +118,14 @@ import { calculateTokensPerSecond } from "../utils/token-rate";
 
 import { type VibeBroadcastOutcome, type VibeCli, type VibeGoalOp, type VibeGoalOutcome } from "../tools/details/vibe";
 
-import { cfgTaskAgentAccountPools, cfgTaskAgentModelOverrides, cfgTaskEnableLsp } from "../task/settings";
-import { deliverPendingTeamRoomEvents, isActiveTeamScope, post as postTeamRoom, syncMembers } from "./team-rooms";
+import { cfgTaskAgentAccountPools, cfgTaskEnableLsp } from "../task/settings";
+import {
+	deliverPendingTeamRoomEvents,
+	isActiveTeamScope,
+	leaveTeam,
+	post as postTeamRoom,
+	syncMembers,
+} from "./team-rooms";
 /**
  * CLI flavor → bundled agent type. This IS the model-tier mapping: `sonic`
  * carries `model: "@smol"` (the configured fast/low-latency role) and `task`
@@ -122,6 +137,108 @@ export const VIBE_CLI_AGENT: Record<VibeCli, string> = {
 	fast: "sonic",
 	good: "task",
 };
+
+/** Validate an explicit worker model selector; empty/absent stays undefined. */
+function workerModelSelector(value: unknown): string | undefined {
+	if (value === undefined) return undefined;
+	if (typeof value !== "string") throw new ToolError("model must be a model selector string.");
+	const trimmed = value.trim();
+	if (!trimmed) throw new ToolError("model must not be empty.");
+	if (trimmed.length > 256 || /[\r\n\0]/.test(trimmed)) {
+		throw new ToolError("model must be a single-line selector up to 256 characters.");
+	}
+	return trimmed;
+}
+
+/** Validate an explicit worker thinking selector; `inherit` is not a valid worker override. */
+function workerThinkingSelector(value: unknown): ConfiguredThinkingLevel | undefined {
+	if (value === undefined) return undefined;
+	if (typeof value !== "string") throw new ToolError("thinking must be a thinking selector string.");
+	const trimmed = value.trim();
+	const parsed = trimmed ? parseCliThinkingLevel(trimmed) : undefined;
+	if (parsed === undefined) {
+		throw new ToolError(`Invalid thinking level "${trimmed}". Expected one of: ${CLI_THINKING_LEVELS.join(", ")}.`);
+	}
+	return parsed;
+}
+
+/** Lenient restore helper for persisted lifecycle metadata; malformed old data is ignored. */
+function restoredThinkingSelector(value: string | undefined): ConfiguredThinkingLevel | undefined {
+	if (typeof value !== "string" || !value.trim()) return undefined;
+	return parseCliThinkingLevel(value.trim());
+}
+
+/** Display fallback for a worker's configured model before the first resolved progress. */
+function modelSelectorFromOverride(override: string | string[] | undefined): string | undefined {
+	if (typeof override === "string") return override.trim() || undefined;
+	const first = override?.[0];
+	return typeof first === "string" && first.trim() ? first.trim() : undefined;
+}
+
+interface WorkerModelDefaults {
+	readonly identity?: TaskAgentIdentity;
+	readonly model?: string;
+	readonly thinkingLevel?: ConfiguredThinkingLevel;
+}
+
+/** Bundled agent's model role, used to key fallback scopes while resolving a worker target. */
+function bundledWorkerRole(target: string): string | undefined {
+	const agent = getBundledAgent(target);
+	return agent?.model ? resolveExplicitModelRole(agent.model) : undefined;
+}
+
+/**
+ * Configured defaults for a worker from the same resolver as a normal task
+ * spawn: `modelAgents` first, legacy `task.agentModelOverrides` second, then the
+ * bundled agent definition. Checks the role id first, then the virtual
+ * `worker` target, then the bundled agent name.
+ */
+function configuredWorkerModelDefaults(
+	settings: ToolSession["settings"],
+	targets: readonly string[],
+): WorkerModelDefaults {
+	let fallbackOnly: TaskAgentIdentity | undefined;
+	for (const target of targets) {
+		if (!target) continue;
+		const role = bundledWorkerRole(target);
+		const identity = resolveTaskAgentIdentity(settings, target, "vibe", role === undefined ? {} : { role });
+		const model = identity.model ?? identity.legacyModel;
+		if (model !== undefined || identity.thinkingLevel !== undefined) {
+			return {
+				identity,
+				...(identity.model === undefined ? {} : { model: identity.model }),
+				...(identity.thinkingLevel === undefined ? {} : { thinkingLevel: identity.thinkingLevel }),
+			};
+		}
+		if (identity.fallback !== undefined && fallbackOnly === undefined) fallbackOnly = identity;
+	}
+	return fallbackOnly === undefined ? {} : { identity: fallbackOnly };
+}
+
+/** Rebuild a persisted worker's Team scope from lifecycle metadata + current catalog. */
+function restoreTeamScopeFromSpawn(spawn: VibeSpawnLifecycleEvent): TeamWorkerScope | undefined {
+	const team = spawn.team;
+	if (!team) return undefined;
+	try {
+		const catalog = readTeamCatalogSync(team.teamRoot)?.catalog;
+		if (!catalog) return undefined;
+		const role = findCatalogRole(catalog, team.roleId);
+		if (!role) return undefined;
+		const workspaceRoot =
+			team.workspaceRoot ?? spawn.cwd ?? path.join(team.teamRoot, "worktrees", team.projectId, team.roleId, "home");
+		return buildTeamWorkerScope({
+			teamRoot: team.teamRoot,
+			catalog,
+			role,
+			projectId: team.projectId,
+			workspaceRoot,
+			inPlace: team.inPlace === true,
+			personaId: team.personaId,
+		});
+	} catch {
+		return undefined;
+	}
+}
 
 /** One completed tool call in the per-turn activity trace. */
 interface VibeTraceEntry {
@@ -149,6 +266,31 @@ export interface VibeOwnerScope {
 	parentSessionFile: string | null;
 }
 
+/** Rollback snapshot for a Team scope's bindings, holder, and source writer. */
+export interface TeamScopeOwnershipSnapshot {
+	active: boolean;
+	holderSessionId?: string;
+	source?: VibeSourceSession;
+	bindings: Array<{ sessionId: string; scope: VibeOwnerScope }>;
+	displaced: Array<[string, string]>;
+}
+
+/** Minimal session shape needed to resolve a Vibe/Team owner scope. */
+export interface VibeScopeSource {
+	getAgentId?: () => string | null | undefined;
+	getSessionId?: () => string | null | undefined;
+	getSessionFile: () => string | null | undefined;
+}
+
+/** Session-like shape whose owner scope may be overridden by `/team attach`. */
+export interface VibeScopedSession {
+	getAgentId?: () => string | null | undefined;
+	readonly sessionManager?: {
+		getSessionId?: () => string | null | undefined;
+		getSessionFile?: () => string | null | undefined;
+	};
+}
+
 /** Read-only worker facts shared by Team room and host projections. */
 export interface VibeWorkerView {
 	id: string;
@@ -163,6 +305,7 @@ export interface VibeWorkerView {
 	turnMessage?: string;
 	currentTool?: string;
 	model?: string;
+	thinking?: string;
 	turns: number;
 	queued: number;
 	/** Team catalog project/module/lease/lifecycle facts (ADR-0128). */
@@ -176,6 +319,22 @@ export interface VibeWorkerView {
 	lastSummary?: string;
 	violations?: readonly string[];
 	personaId?: string;
+}
+
+/** Result of configuring model/thinking on an existing first-level worker. */
+export interface VibeConfigureOutcome {
+	id: string;
+	model?: string;
+	thinking?: string;
+	/** True when the change was applied to a live local child session as well as persisted. */
+	liveUpdated: boolean;
+}
+
+interface ResolvedWorkerModelSelection {
+	model?: Model;
+	thinkingLevel?: ConfiguredThinkingLevel;
+	explicitThinkingLevel?: boolean;
+	problem?: string;
 }
 
 export interface VibeParentSession {
@@ -232,6 +391,10 @@ interface ResolvedVibeWorker {
 	modelOverride?: string | string[];
 	/** Pre-expansion role alias behind {@link modelOverride}, when the worker agent named one. */
 	modelRole?: string;
+	/** Explicit fallback chain from `modelAgents`/`fallbackScopes` for this worker. */
+	modelFallbackChain?: readonly string[];
+	/** Selected thinking level with identity priority when the worker model came from config. */
+	identityThinkingLevel?: ConfiguredThinkingLevel;
 }
 
 interface VibeTurnSchema {
@@ -267,7 +430,7 @@ interface VibeRecord {
 	parentSessionId: string;
 	parentSessionFile: string | null;
 	childSessionFile?: string;
-	/** Checkout cwd the worker was spawned in (per-worktree writer lease key). */
+	/** Checkout cwd the worker was spawned in (resolved for turn guards after revival). */
 	cwd?: string;
 	/** Team catalog worker scope (role modules, workspace, leases), fixed at spawn. */
 	teamScope?: TeamWorkerScope;
@@ -282,9 +445,19 @@ interface VibeRecord {
 	lastAudit?: TeamTurnViolationReport;
 	identity: VibeWorkerIdentity;
 	agent: AgentDefinition;
+	/** Configured model selector from args/persona/role/configure (not expanded). */
+	modelSelector?: string;
+	/** Configured thinking selector from args/persona/role/configure. */
+	thinking?: ConfiguredThinkingLevel;
+	/** Last resolved thinking metadata reported by the executor, for display when no selector was set. */
+	resolvedThinking?: ConfiguredThinkingLevel;
 	modelOverride?: string | string[];
 	/** Pre-expansion role alias behind {@link modelOverride}, when the worker agent named one. */
 	modelRole?: string;
+	/** Explicit fallback chain from `modelAgents`/`fallbackScopes` for this worker. */
+	modelFallbackChain?: readonly string[];
+	/** Selected thinking level with identity priority when the worker model came from config. */
+	identityThinkingLevel?: ConfiguredThinkingLevel;
 	state: VibeSessionState;
 	createdAt: number;
 	lastActivityAt: number;
@@ -372,6 +545,25 @@ function firstLine(text: string, max = 100): string {
 
 function scopeKey(scope: VibeOwnerScope, id: string): string {
 	return `${scope.parentSessionId}\0${scope.parentSessionFile ?? ""}\0${scope.ownerId}\0${id}`;
+}
+
+/** Resolve equivalent scopes across path spelling/segments. */
+export function sameOwnerScope(left: VibeOwnerScope, right: VibeOwnerScope): boolean {
+	if (left.ownerId !== right.ownerId || left.parentSessionId !== right.parentSessionId) return false;
+	if (left.parentSessionFile === right.parentSessionFile) return true;
+	if (left.parentSessionFile === null || right.parentSessionFile === null) return false;
+	return path.resolve(left.parentSessionFile) === path.resolve(right.parentSessionFile);
+}
+
+/** Resolve a session-like handle through the global registry's attach overrides. */
+export function resolveSessionOwnerScope(session: VibeScopedSession): VibeOwnerScope | undefined {
+	const parentSessionId = session.sessionManager?.getSessionId?.();
+	if (!parentSessionId) return undefined;
+	return VibeSessionRegistry.global().ownerScope({
+		getAgentId: () => session.getAgentId?.() ?? null,
+		getSessionId: () => parentSessionId,
+		getSessionFile: () => session.sessionManager?.getSessionFile?.() ?? null,
+	});
 }
 
 function matchesScope(record: VibeRecord, scope: VibeOwnerScope): boolean {
@@ -475,6 +667,12 @@ export class VibeSessionRegistry {
 		parentSessionFile?: string | null;
 		queue?: string[];
 		childSessionFile?: string;
+		role?: string;
+		generation?: number;
+		lifecycle?: VibeLifecycleClass;
+		personaId?: string;
+		model?: string;
+		thinking?: string;
 	}): void {
 		const now = Date.now();
 		const scope: VibeOwnerScope = {
@@ -489,8 +687,15 @@ export class VibeSessionRegistry {
 			parentSessionId: scope.parentSessionId,
 			parentSessionFile: scope.parentSessionFile,
 			childSessionFile: record.childSessionFile,
-			agent: getBundledAgent("sonic")!,
-			identity: { role: "test", generation: 1, lifecycle: "resident" },
+			agent: getBundledAgent(record.cli === "good" ? "task" : "sonic")!,
+			identity: {
+				role: record.role ?? "test",
+				generation: record.generation ?? 1,
+				lifecycle: record.lifecycle ?? "resident",
+			},
+			...(record.personaId ? { personaId: record.personaId } : {}),
+			...(record.model ? { modelSelector: record.model } : {}),
+			...(record.thinking ? { thinking: restoredThinkingSelector(record.thinking) } : {}),
 			state: record.state ?? "running",
 			createdAt: now,
 			lastActivityAt: now,
@@ -510,6 +715,7 @@ export class VibeSessionRegistry {
 	readonly #listeners = new Set<() => void>();
 	readonly #terminationTails = new Map<string, Promise<void>>();
 	readonly #terminatedScopes = new Set<string>();
+	readonly #failedExitScopes = new Set<string>();
 	readonly #teamScopes = new Set<string>();
 	/** Team scope key → workers whose first live session still owes pending room rounds a drain. */
 	readonly #teamReadyWaiters = new Map<string, Set<string>>();
@@ -571,33 +777,80 @@ export class VibeSessionRegistry {
 
 	/** Session id → Team owner scope bound by team attach (ADR 0123). */
 	readonly #scopeOverrides = new Map<string, VibeOwnerScope>();
+	/** Team scope key → the live session id currently holding its admission. */
+	readonly #teamScopeHolders = new Map<string, string>();
+	/** Displaced session id → Team scope key it may no longer act on. */
+	readonly #displacedHolders = new Map<string, string>();
+	/** Team scope key → source transcript writer adopted by an attached session. */
+	readonly #scopeSources = new Map<string, VibeSourceSession>();
 
-	ownerScope(session: VibeParentSession): VibeOwnerScope {
-		const boundId = session.getSessionId?.();
-		const bound = boundId ? this.#scopeOverrides.get(boundId) : undefined;
-		if (bound) return bound;
-		const parentSessionId = session.getSessionId?.();
-		if (!parentSessionId) {
-			throw new ToolError("Vibe sessions require a stable parent session id.");
+	ownerScope(session: VibeScopeSource): VibeOwnerScope {
+		const sessionId = session.getSessionId?.();
+		const bound = sessionId ? this.#scopeOverrides.get(sessionId) : undefined;
+		const scope =
+			bound ??
+			(() => {
+				if (!sessionId) {
+					throw new ToolError("Vibe sessions require a stable parent session id.");
+				}
+				const parentSessionFile = session.getSessionFile();
+				return {
+					ownerId: session.getAgentId?.() ?? MAIN_AGENT_ID,
+					parentSessionId: sessionId,
+					parentSessionFile: parentSessionFile ? path.resolve(parentSessionFile) : null,
+				};
+			})();
+		if (sessionId && this.#displacedHolders.has(sessionId)) {
+			throw new ToolError("This Team scope was taken over by another live session.");
 		}
-		const parentSessionFile = session.getSessionFile();
-		return {
-			ownerId: session.getAgentId?.() ?? MAIN_AGENT_ID,
-			parentSessionId,
-			parentSessionFile: parentSessionFile ? path.resolve(parentSessionFile) : null,
-		};
+		return scope;
+	}
+
+	/** Raw attach binding for a session id, without deriving a session scope. */
+	boundOwnerScope(sessionId: string): VibeOwnerScope | undefined {
+		return this.#scopeOverrides.get(sessionId);
 	}
 
 	/** Bind one session to an existing Team scope (ADR 0123 attach). */
-	bindOwnerScope(session: VibeParentSession, scope: VibeOwnerScope): void {
+	bindOwnerScope(session: VibeScopeSource, scope: VibeOwnerScope): void {
 		const id = session.getSessionId?.();
 		if (!id) throw new ToolError("Team attach requires a stable parent session id.");
+		for (const [otherId, otherScope] of this.#scopeOverrides) {
+			if (otherId !== id && sameOwnerScope(otherScope, scope)) this.#scopeOverrides.delete(otherId);
+		}
 		this.#scopeOverrides.set(id, scope);
+		this.#displacedHolders.delete(id);
+		this.#notifyChanged();
 	}
 
-	unbindOwnerScope(session: VibeParentSession): void {
+	unbindOwnerScope(session: VibeScopeSource): void {
 		const id = session.getSessionId?.();
-		if (id) this.#scopeOverrides.delete(id);
+		if (!id) return;
+		this.#scopeOverrides.delete(id);
+		this.#notifyChanged();
+	}
+
+	/**
+	 * Carry an attach binding and Team holder across whole-session fork/branch
+	 * where the same AgentSession mints a new session id. Returns whether a
+	 * binding moved.
+	 */
+	rebindOwnerScopeSession(previousSessionId: string, nextSessionId: string): boolean {
+		if (!previousSessionId || !nextSessionId || previousSessionId === nextSessionId) return false;
+		const bound = this.#scopeOverrides.get(previousSessionId);
+		if (!bound) return false;
+		this.#scopeOverrides.delete(previousSessionId);
+		this.#scopeOverrides.set(nextSessionId, bound);
+		for (const [key, holder] of this.#teamScopeHolders) {
+			if (holder === previousSessionId) this.#teamScopeHolders.set(key, nextSessionId);
+		}
+		const displaced = this.#displacedHolders.get(previousSessionId);
+		if (displaced) {
+			this.#displacedHolders.delete(previousSessionId);
+			this.#displacedHolders.set(nextSessionId, displaced);
+		}
+		this.#notifyChanged();
+		return true;
 	}
 
 	/** Whether this process currently admits spawns for a Team scope (any lead). */
@@ -605,18 +858,122 @@ export class VibeSessionRegistry {
 		return this.#teamScopes.has(scopeKey(scope, ""));
 	}
 
+	/** Live holder session id of an admitted Team scope, when one is tracked. */
+	activeTeamHolder(scope: VibeOwnerScope): string | undefined {
+		const key = scopeKey(scope, "");
+		if (!this.#teamScopes.has(key)) return undefined;
+		return this.#teamScopeHolders.get(key) ?? scope.parentSessionId;
+	}
+
+	/**
+	 * Whether `session` is the live owner of `scope`. Attached scopes resolve the
+	 * stored scope through the binding; displaced/old holders reject so they can
+	 * never kill or leave the new owner's workers/rooms.
+	 */
+	ownsScope(session: VibeScopeSource, scope: VibeOwnerScope): boolean {
+		const sessionId = session.getSessionId?.();
+		if (!sessionId) return false;
+		const key = scopeKey(scope, "");
+		if (this.#displacedHolders.get(sessionId) === key) return false;
+		const holder = this.#teamScopeHolders.get(key);
+		if (holder !== undefined) return holder === sessionId;
+		try {
+			const resolved = this.ownerScope(session);
+			return resolved.ownerId === scope.ownerId && resolved.parentSessionId === scope.parentSessionId;
+		} catch {
+			return false;
+		}
+	}
+
+	/** Register the source transcript writer for an attached Team scope. */
+	registerScopeSource(scope: VibeOwnerScope, source: VibeSourceSession): void {
+		const key = scopeKey(scope, "");
+		if (this.#scopeSources.get(key) === source) return;
+		this.#scopeSources.set(key, source);
+		this.#notifyChanged();
+	}
+
+	unregisterScopeSource(scope: VibeOwnerScope, source: VibeSourceSession): void {
+		const key = scopeKey(scope, "");
+		if (this.#scopeSources.get(key) !== source) return;
+		this.#scopeSources.delete(key);
+		this.#notifyChanged();
+	}
+
+	/** Snapshot Team ownership for atomic attach rollback. */
+	captureScopeOwnership(scope: VibeOwnerScope): TeamScopeOwnershipSnapshot {
+		const key = scopeKey(scope, "");
+		const bindings: Array<{ sessionId: string; scope: VibeOwnerScope }> = [];
+		for (const [sessionId, bound] of this.#scopeOverrides) {
+			if (sameOwnerScope(bound, scope)) bindings.push({ sessionId, scope: bound });
+		}
+		return {
+			active: this.#teamScopes.has(key),
+			...(this.#teamScopeHolders.has(key) ? { holderSessionId: this.#teamScopeHolders.get(key)! } : {}),
+			...(this.#scopeSources.has(key) ? { source: this.#scopeSources.get(key)! } : {}),
+			bindings,
+			displaced: [...this.#displacedHolders],
+		};
+	}
+
+	restoreScopeOwnership(scope: VibeOwnerScope, snapshot: TeamScopeOwnershipSnapshot): void {
+		const key = scopeKey(scope, "");
+		for (const [sessionId, bound] of this.#scopeOverrides) {
+			if (sameOwnerScope(bound, scope)) this.#scopeOverrides.delete(sessionId);
+		}
+		for (const binding of snapshot.bindings) this.#scopeOverrides.set(binding.sessionId, binding.scope);
+		this.#displacedHolders.clear();
+		for (const [sessionId, displacedKey] of snapshot.displaced) this.#displacedHolders.set(sessionId, displacedKey);
+		if (snapshot.active) {
+			this.#teamScopes.add(key);
+			if (snapshot.holderSessionId) this.#teamScopeHolders.set(key, snapshot.holderSessionId);
+			else this.#teamScopeHolders.delete(key);
+		} else {
+			this.#teamScopes.delete(key);
+			this.#teamScopeHolders.delete(key);
+		}
+		if (snapshot.source) this.#scopeSources.set(key, snapshot.source);
+		else this.#scopeSources.delete(key);
+		this.#notifyChanged();
+	}
+
+	/**
+	 * Whether a previous mode exit failed before its workers were persisted and
+	 * terminated. Re-entering the mode retries teardown before admitting new
+	 * workers so a failed exit cannot duplicate the old roster.
+	 */
+	hasFailedModeExit(scope: VibeOwnerScope): boolean {
+		return this.#failedExitScopes.has(scopeKey(scope, ""));
+	}
+
 	/** Re-open spawn admission after an explicit Vibe-mode entry. */
-	activateScope(scope: VibeOwnerScope, team = false): void {
-		this.#terminatedScopes.delete(scopeKey(scope, ""));
-		if (team) this.#teamScopes.add(scopeKey(scope, ""));
+	activateScope(scope: VibeOwnerScope, team = false, holderSession?: VibeScopeSource): void {
+		const key = scopeKey(scope, "");
+		this.#terminatedScopes.delete(key);
+		if (team) {
+			const holderId = holderSession?.getSessionId?.();
+			if (holderId) {
+				const previous = this.#teamScopeHolders.get(key);
+				if (previous && previous !== holderId) this.#displacedHolders.set(previous, key);
+				this.#teamScopeHolders.set(key, holderId);
+				this.#displacedHolders.delete(holderId);
+			}
+			this.#teamScopes.add(key);
+			this.#notifyChanged();
+		}
 	}
 
 	deactivateTeamScope(scope: VibeOwnerScope): void {
 		const key = scopeKey(scope, "");
 		this.#teamScopes.delete(key);
+		this.#teamScopeHolders.delete(key);
+		for (const [sessionId, displacedKey] of this.#displacedHolders) {
+			if (displacedKey === key) this.#displacedHolders.delete(sessionId);
+		}
 		this.#teamReadyWaiters.delete(key);
 		this.#teamReadyWatches.get(key)?.unsubscribe();
 		this.#teamReadyWatches.delete(key);
+		this.#notifyChanged();
 	}
 
 	/**
@@ -690,20 +1047,22 @@ export class VibeSessionRegistry {
 	/** Reconcile only the Team owner whose exact source owns these direct workers. */
 	async syncTeamMembers(scope: VibeOwnerScope): Promise<void> {
 		if (!this.#teamScopes.has(scopeKey(scope, "")) || !isActiveTeamScope(scope)) return;
-		syncMembers(
-			scope,
-			this.view(scope)
-				.filter(worker => worker.state !== "dead")
-				.map(worker => ({
-					id: worker.id,
-					parentId: scope.ownerId,
-					role: worker.identity.role,
-					generation: worker.identity.generation,
-					lifecycle: worker.identity.lifecycle,
-					label: worker.id,
-					sessionFile: worker.sessionFile,
-				})),
-		);
+		const workers = [...this.#records.values()]
+			.filter(record => matchesScope(record, scope) && record.state !== "dead")
+			.sort((a, b) => a.createdAt - b.createdAt)
+			.map(record => ({
+				id: record.id,
+				parentId: scope.ownerId,
+				role: record.identity.role,
+				generation: record.identity.generation,
+				lifecycle: record.identity.lifecycle,
+				label: record.id,
+				// Keep the worker membership's live home session populated:
+				// updateMember writes home_session_id NULL when this is omitted.
+				sessionId: scope.parentSessionId,
+				...(record.childSessionFile ? { sessionFile: record.childSessionFile } : {}),
+			}));
+		syncMembers(scope, workers);
 		await deliverPendingTeamRoomEvents(scope);
 		await deliverPendingTeamRoomEvents(scope, "mains");
 	}
@@ -806,25 +1165,100 @@ export class VibeSessionRegistry {
 		}
 	}
 
-	#resolveWorker(session: VibeParentSession, cli: VibeCli, model?: string): ResolvedVibeWorker {
+	/** Release a record's Team module leases; keep the view honest until they are gone. */
+	async #releaseRecordLeases(record: VibeRecord): Promise<void> {
+		const leases = record.teamLeases;
+		if (!leases?.length) return;
+		try {
+			await releaseTeamModuleLeases(leases);
+		} catch (error) {
+			logger.warn("vibe: failed to release Team module leases on terminal cleanup", {
+				id: record.id,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		} finally {
+			if (record.teamLeases === leases) record.teamLeases = undefined;
+		}
+	}
+
+	/** Reconcile room membership after a terminal record change without masking the caller's error. */
+	async #syncTeamMembersForRecord(record: VibeRecord): Promise<void> {
+		try {
+			await this.syncTeamMembers(record);
+		} catch (error) {
+			logger.warn("vibe: failed to sync Team room membership after terminal transition", {
+				id: record.id,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+
+	/**
+	 * Central terminal transition: mark dead, release leases, optionally drop
+	 * the record, and reconcile Team room membership exactly once.
+	 */
+	async #markRecordDead(record: VibeRecord, options: { remove?: boolean; sync?: boolean } = {}): Promise<void> {
+		clearTimeout(record.expiryTimer);
+		record.expiryTimer = undefined;
+		record.queue.length = 0;
+		record.state = "dead";
+		this.#forgetTeamWorkerReady(record, record.id);
+		await this.#releaseRecordLeases(record);
+		if (options.remove) this.#records.delete(scopeKey(record, record.id));
+		this.#notifyChanged();
+		if (options.sync !== false) await this.#syncTeamMembersForRecord(record);
+	}
+
+	#resolveWorker(
+		session: VibeParentSession,
+		cli: VibeCli,
+		model?: string,
+		options: {
+			role?: string;
+			identity?: TaskAgentIdentity;
+			identityThinkingLevel?: ConfiguredThinkingLevel;
+		} = {},
+	): ResolvedVibeWorker {
 		const agentName = VIBE_CLI_AGENT[cli];
 		const agent = getBundledAgent(agentName);
 		if (!agent) {
 			throw new ToolError(`Bundled agent "${agentName}" for vibe cli "${cli}" is unavailable.`);
 		}
-		if (model?.trim()) return { agent, modelOverride: model.trim(), modelRole: "persona" };
-		const agentModelOverrides = cfgTaskAgentModelOverrides.get(session.settings);
+		if (model?.trim()) {
+			if (options.identity === undefined) return { agent, modelOverride: model.trim(), modelRole: "persona" };
+			const identity = options.identity;
+			const identityThinkingLevel = options.identityThinkingLevel ?? identity.thinkingLevel;
+			return {
+				agent,
+				modelOverride: model.trim(),
+				modelRole: resolveExplicitModelRole(model, session.settings),
+				...(identity.fallback === undefined ? {} : { modelFallbackChain: identity.fallback }),
+				...(identityThinkingLevel === undefined ? {} : { identityThinkingLevel }),
+			};
+		}
+		const identity =
+			options.identity ??
+			configuredWorkerModelDefaults(session.settings, [options.role ?? "", "worker", agentName]).identity;
 		// Same contract as the task spawn path: the expansion discards the role
 		// alias (`@task`, `@smol`), so patterns and role identity come from one
 		// call — the child's inherited retry-fallback chain is keyed off the role.
+		const settingsOverride = identity?.model ?? identity?.legacyModel ?? model?.trim();
 		const { patterns, role } = resolveAgentModelSelection({
-			settingsOverride: agentModelOverrides[agentName],
+			settingsOverride,
 			agentModel: agent.model,
 			settings: session.settings,
 			activeModelPattern: session.getActiveModelString?.(),
 			fallbackModelPattern: session.getModelString?.(),
 		});
-		return { agent, modelOverride: patterns, modelRole: role };
+		const identityThinkingLevel =
+			identity === undefined ? undefined : (options.identityThinkingLevel ?? identity.thinkingLevel);
+		return {
+			agent,
+			modelOverride: patterns,
+			modelRole: role,
+			...(identity?.fallback === undefined ? {} : { modelFallbackChain: identity.fallback }),
+			...(identityThinkingLevel === undefined ? {} : { identityThinkingLevel }),
+		};
 	}
 
 	/**
@@ -835,29 +1269,47 @@ export class VibeSessionRegistry {
 	 * follow-up would inherit the new session's artifact directory.
 	 */
 	#parentForRecord(record: VibeRecord, session: VibeParentSession): VibeParentSession {
-		const source = record.source;
-		if (!source) return session;
 		const currentSessionId = session.getSessionId?.();
 		const currentSessionFile = session.getSessionFile();
 		const currentFile = currentSessionFile ? path.resolve(currentSessionFile) : null;
-		const sourceFile = source.parentSessionFile ? path.resolve(source.parentSessionFile) : null;
-		if (currentSessionId === source.parentSessionId && currentFile === sourceFile) return session;
-		return {
-			getAgentId: () => record.ownerId,
-			getSessionId: () => source.parentSessionId,
-			getSessionFile: () => source.parentSessionFile,
-			sessionManager: source.sessionManager,
-			asyncJobManager: session.asyncJobManager,
-			settings: session.settings,
-			getActiveModelString: () => source.activeModelString,
-			getModelString: () => source.activeModelString,
-			serializePersistence: source.serializePersistence,
-		};
+		const recordFile = record.parentSessionFile ? path.resolve(record.parentSessionFile) : null;
+		if (currentSessionId === record.parentSessionId && currentFile === recordFile) return session;
+		const source = this.#scopeSources.get(scopeKey(record, "")) ?? record.source;
+		if (source) {
+			const sourceFile = source.parentSessionFile ? path.resolve(source.parentSessionFile) : null;
+			if (currentSessionId === source.parentSessionId && currentFile === sourceFile) return session;
+			return {
+				getAgentId: () => record.ownerId,
+				getSessionId: () => source.parentSessionId,
+				getSessionFile: () => source.parentSessionFile,
+				sessionManager: source.sessionManager,
+				asyncJobManager: session.asyncJobManager,
+				settings: session.settings,
+				getActiveModelString: () => source.activeModelString,
+				getModelString: () => source.activeModelString,
+				serializePersistence: source.serializePersistence,
+			};
+		}
+		if (record.parentSessionFile === null) {
+			// A fileless Team scope has no durable transcript writer: keep the
+			// record's own name/file identity so an attached session's unrelated
+			// transcript is never used as the worker parent.
+			return {
+				getAgentId: () => record.ownerId,
+				getSessionId: () => record.parentSessionId,
+				getSessionFile: () => null,
+				asyncJobManager: session.asyncJobManager,
+				settings: session.settings,
+				getActiveModelString: () => session.getActiveModelString?.(),
+				getModelString: () => session.getModelString?.(),
+			};
+		}
+		return session;
 	}
 
 	#originForRecord(record: VibeRecord, session: VibeParentSession): AsyncJobOrigin | undefined {
 		const parent = this.#parentForRecord(record, session);
-		if (!record.source || parent === session) return undefined;
+		if (parent === session) return undefined;
 		return { sessionId: record.parentSessionId, sessionFile: record.parentSessionFile };
 	}
 
@@ -867,9 +1319,10 @@ export class VibeSessionRegistry {
 		expectedParentSessionFile: string | null,
 		record: VibeRecord,
 	): Promise<boolean> {
+		const parent = this.#parentForRecord(record, session);
 		record.pendingPersistence += 1;
 		try {
-			return await this.#appendLifecycleEventLocked(session, event, expectedParentSessionFile);
+			return await this.#appendLifecycleEventLocked(parent, event, expectedParentSessionFile);
 		} finally {
 			record.pendingPersistence -= 1;
 		}
@@ -953,7 +1406,25 @@ export class VibeSessionRegistry {
 		records: readonly VibeRecord[],
 	): Promise<void> {
 		const pending = records.filter(record => !record.terminalPersisted);
-		const sessionManager = session.sessionManager;
+		let targetManager = session.sessionManager;
+		let serializePersistence: VibeParentSession["serializePersistence"];
+		// Attached sessions write lifecycle records into the source transcript
+		// that owns the workers, never into the transcript that happened to
+		// attach to the Team.
+		if (session.getSessionId?.() !== scope.parentSessionId) {
+			const source = this.#scopeSources.get(scopeKey(scope, ""));
+			if (source) {
+				targetManager = source.sessionManager;
+				serializePersistence = source.serializePersistence;
+			} else if (scope.parentSessionFile !== null) {
+				if (pending.some(record => record.childSessionFile !== undefined)) {
+					throw new ToolError(`Team source transcript "${scope.parentSessionId}" is not attached.`);
+				}
+				for (const record of pending) record.terminalPersisted = true;
+				return;
+			}
+		}
+		const sessionManager = targetManager;
 		if (!sessionManager) {
 			if (pending.some(record => record.childSessionFile)) {
 				throw new ToolError("Vibe mode exit cannot persist worker tombstones without the parent session manager.");
@@ -962,37 +1433,47 @@ export class VibeSessionRegistry {
 			return;
 		}
 		const currentScope = this.ownerScope(session);
-		if (
-			currentScope.ownerId !== scope.ownerId ||
-			currentScope.parentSessionId !== scope.parentSessionId ||
-			currentScope.parentSessionFile !== scope.parentSessionFile
-		) {
+		// Segment rotation and /move keep the canonical conversation id and owner;
+		// only a real session/agent change invalidates the exit target. The
+		// parentSessionFile guard used to reject a same-conversation segment
+		// change (e.g. compaction while a mode was active), leaving the mode
+		// permanently unexitable after the first tombstone write failed.
+		if (currentScope.ownerId !== scope.ownerId || currentScope.parentSessionId !== scope.parentSessionId) {
 			throw new ToolError("Vibe parent session changed before mode exit could be persisted.");
 		}
-		const parentSessionFile = currentScope.parentSessionFile;
 		const persistedPending = pending.filter(record => record.childSessionFile !== undefined);
 		for (const record of persistedPending) {
+			const recordParentFile = record.parentSessionFile;
 			if (
-				!parentSessionFile ||
-				path.resolve(parentSessionFile.slice(0, -6), `${record.id}.jsonl`) !== record.childSessionFile
+				!recordParentFile ||
+				path.resolve(recordParentFile.slice(0, -6), `${record.id}.jsonl`) !== record.childSessionFile
 			) {
 				throw new ToolError(`Vibe session "${record.id}" changed parent scope before termination.`);
 			}
 		}
-		const appendEntriesAtomically = sessionManager.appendEntriesAtomically;
-		if (!appendEntriesAtomically) {
-			throw new ToolError("Vibe mode exit requires atomic parent-session persistence.");
-		}
-		await appendEntriesAtomically.call(sessionManager, () => {
-			for (const record of persistedPending) {
-				sessionManager.appendCustomEntry(VIBE_LIFECYCLE_CUSTOM_TYPE, {
-					...this.#eventBase(record),
-					action: "tombstone",
-					reason: "mode-exit",
-				});
+		const writeAtomic = async (manager: NonNullable<VibeParentSession["sessionManager"]>): Promise<boolean> => {
+			const appendEntriesAtomically = manager.appendEntriesAtomically;
+			if (!appendEntriesAtomically) {
+				throw new ToolError("Vibe mode exit requires atomic parent-session persistence.");
 			}
-			sessionManager.appendModeChange?.("none");
-		});
+			await appendEntriesAtomically.call(manager, () => {
+				for (const record of persistedPending) {
+					manager.appendCustomEntry(VIBE_LIFECYCLE_CUSTOM_TYPE, {
+						...this.#eventBase(record),
+						action: "tombstone",
+						reason: "mode-exit",
+					});
+				}
+				manager.appendModeChange?.("none");
+			});
+			return true;
+		};
+		if (serializePersistence) {
+			const written = await serializePersistence(writeAtomic);
+			if (!written) throw new ToolError(`Team source transcript "${scope.parentSessionId}" is unavailable.`);
+		} else {
+			await writeAtomic(sessionManager);
+		}
 		for (const record of pending) record.terminalPersisted = true;
 	}
 
@@ -1097,7 +1578,8 @@ export class VibeSessionRegistry {
 				lastActivity: record.lastActivity,
 				turnMessage: record.turn ? firstLine(record.turn.message, 80) : undefined,
 				currentTool: record.live?.currentTool,
-				model: record.resolvedModel,
+				model: record.resolvedModel ?? record.modelSelector ?? modelSelectorFromOverride(record.modelOverride),
+				thinking: record.thinking ?? record.resolvedThinking ?? record.agent.thinkingLevel,
 				turns: record.turnCount,
 				queued: record.queue.length,
 				...(record.teamScope
@@ -1109,7 +1591,7 @@ export class VibeSessionRegistry {
 								modules: record.teamScope.modules,
 								status: (record.violations?.length
 									? "violation"
-									: record.state !== "dead" && !record.killed && record.teamLeases?.length
+									: record.teamLeases?.length
 										? "held"
 										: "released") as "held" | "released" | "violation",
 							},
@@ -1172,11 +1654,7 @@ export class VibeSessionRegistry {
 							projectId: record.teamScope.projectId,
 							modules: record.teamScope.modules,
 							lease: `${record.teamScope.projectId}/${record.teamScope.modules.join("+") || "(none)"}:${
-								record.violations?.length
-									? "violation"
-									: record.state !== "dead" && !record.killed && record.teamLeases?.length
-										? "held"
-										: "released"
+								record.violations?.length ? "violation" : record.teamLeases?.length ? "held" : "released"
 							}`,
 						}
 					: {}),
@@ -1306,14 +1784,55 @@ export class VibeSessionRegistry {
 		spawn: VibeSpawnLifecycleEvent,
 		childSessionFile: string,
 	): VibeRecord {
+		const teamScope = restoreTeamScopeFromSpawn(spawn);
+		let personaPack: TeamPersonaPack | undefined;
+		if (spawn.team?.personaId && spawn.team.teamRoot) {
+			try {
+				personaPack = loadTeamPersona(spawn.team.teamRoot, spawn.team.personaId, "worker").pack;
+			} catch {
+				personaPack = undefined;
+			}
+		}
+		const restoredModel = spawn.model ?? spawn.team?.model ?? personaPack?.model;
+		const restoredThinking = restoredThinkingSelector(
+			spawn.thinking ?? spawn.team?.thinking ?? personaPack?.thinking,
+		);
+		const role = spawn.identity?.role;
+		const workerDefaults = configuredWorkerModelDefaults(session.settings, [
+			role ?? "",
+			"worker",
+			VIBE_CLI_AGENT[spawn.cli],
+		]);
+		const restoredIdentity =
+			workerDefaults.identity !== undefined &&
+			(restoredModel === undefined || restoredModel === workerDefaults.model)
+				? workerDefaults.identity
+				: undefined;
+		const resolvedWorker = this.#resolveWorker(session, spawn.cli, restoredModel, {
+			...(role === undefined ? {} : { role }),
+			...(restoredIdentity === undefined
+				? {}
+				: {
+						identity: restoredIdentity,
+						...((restoredThinking ?? workerDefaults.thinkingLevel)
+							? { identityThinkingLevel: restoredThinking ?? workerDefaults.thinkingLevel }
+							: {}),
+					}),
+		});
 		return {
 			id: spawn.id,
 			cli: spawn.cli,
 			...scope,
 			childSessionFile,
 			cwd: spawn.cwd,
+			...(teamScope ? { teamScope } : {}),
+			...(spawn.team?.personaId ? { personaId: spawn.team.personaId } : {}),
+			...(spawn.team?.identityPrompt ? { identityPrompt: spawn.team.identityPrompt } : {}),
+			...(spawn.team?.identityApplied ? { identityApplied: spawn.team.identityApplied } : {}),
 			identity: spawn.identity ?? { role: "worker", generation: 1, lifecycle: "resident" },
-			...this.#resolveWorker(session, spawn.cli),
+			...(restoredModel ? { modelSelector: restoredModel } : {}),
+			...(restoredThinking ? { thinking: restoredThinking } : {}),
+			...resolvedWorker,
 			state: "idle",
 			createdAt: spawn.createdAt,
 			expiresAt:
@@ -1328,6 +1847,75 @@ export class VibeSessionRegistry {
 			pendingPersistence: 0,
 			terminalPersisted: false,
 		};
+	}
+
+	/** Release any durable Team module leases a rehydrated spawn may have left behind. */
+	async #releaseLeasesForSpawn(session: VibeParentSession, spawn: VibeSpawnLifecycleEvent): Promise<void> {
+		const managerWithCwd = session.sessionManager as { getCwd?: () => string } | undefined;
+		const sessionWithCwd = session as VibeParentSession & { cwd?: string };
+		const cwd = spawn.cwd ?? sessionWithCwd.cwd ?? managerWithCwd?.getCwd?.();
+		let teamRoot = spawn.team?.teamRoot;
+		if (!teamRoot) {
+			if (!cwd) return;
+			const resolution = resolveTeamSpawnCatalog(cwd);
+			if (resolution.kind === "none") return;
+			teamRoot = resolution.teamRoot;
+		}
+		try {
+			const manager = new TeamLeaseManager(teamRoot);
+			await manager.releaseAgentLeases(spawn.id, { sessionId: spawn.parentSessionId });
+			const remaining = (await manager.list()).filter(entry => entry.agentId === spawn.id);
+			if (remaining.length > 0) {
+				logger.warn("vibe: rehydrated worker still holds Team module leases after reconcile", {
+					id: spawn.id,
+					remaining: remaining.length,
+				});
+			}
+		} catch (error) {
+			logger.warn("vibe: failed to release leases for rehydrated worker", {
+				id: spawn.id,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+
+	/**
+	 * Close a spawn record that never began a turn (crash between the durable
+	 * spawn entry and the first turn started): tombstone it and release the
+	 * module leases/registry state it may have reserved.
+	 */
+	async #retireNeverStartedSpawn(
+		session: VibeParentSession,
+		scope: VibeOwnerScope,
+		spawn: VibeSpawnLifecycleEvent,
+		childSessionFile: string | undefined,
+	): Promise<void> {
+		await this.#releaseLeasesForSpawn(session, spawn);
+		const syntheticChildFile =
+			childSessionFile ?? path.resolve(session.getSessionFile()!.slice(0, -6), `${spawn.id}.jsonl`);
+		const record = this.#restoredRecord(session, scope, spawn, syntheticChildFile);
+		record.state = "dead";
+		record.killed = true;
+		record.turnCount = 0;
+		try {
+			record.terminalPersisted = await this.#appendTombstone(session, record, "spawn-failed");
+		} catch (error) {
+			logger.warn("vibe: failed to persist tombstone for never-started worker", {
+				id: spawn.id,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+		const ref = this.#registeredAgent(record);
+		if (ref) {
+			try {
+				await AgentLifecycleManager.global().release(record.id, ref);
+			} catch (error) {
+				logger.warn("vibe: failed to release never-started worker ref", {
+					id: spawn.id,
+					error: error instanceof Error ? error.message : String(error),
+				});
+			}
+		}
 	}
 
 	/** Reconcile resumable and terminal workers from the persisted parent journal. */
@@ -1367,7 +1955,13 @@ export class VibeSessionRegistry {
 			const candidate = candidates.get(event.id);
 			if (!candidate) continue;
 			candidate.lastActivityAt = Number.isFinite(eventTime) ? eventTime : candidate.lastActivityAt;
-			if (event.action === "turn-started" && event.turn >= candidate.turnCount) {
+			if (event.action === "configure") {
+				candidate.spawn = {
+					...candidate.spawn,
+					...(event.model === undefined ? {} : { model: event.model }),
+					...(event.thinking === undefined ? {} : { thinking: event.thinking }),
+				};
+			} else if (event.action === "turn-started" && event.turn >= candidate.turnCount) {
 				candidate.turnCount = event.turn;
 				candidate.inFlight = true;
 				candidate.accepted = false;
@@ -1386,9 +1980,24 @@ export class VibeSessionRegistry {
 			const spawn = allSpawns.get(id);
 			if (!spawn) continue;
 			const childSessionFile = await this.#resolvePersistedChild(sessionFile, spawn, { requireAgentMatch: false });
-			if (!childSessionFile) continue;
+			if (!childSessionFile) {
+				// A terminal intent whose child transcript never materialized still
+				// owns any module lease acquired before the spawn journal entry.
+				await this.#releaseLeasesForSpawn(session, spawn);
+				const retained = this.#records.get(scopeKey(scope, id));
+				if (retained) {
+					await this.#markRecordDead(retained, { remove: true, sync: true });
+				}
+				continue;
+			}
 			const retained = this.#records.get(scopeKey(scope, id));
+			if (retained?.terminalCleanupComplete) {
+				clearTimeout(retained.expiryTimer);
+				this.#records.delete(scopeKey(scope, id));
+				continue;
+			}
 			const record = retained ?? this.#restoredRecord(session, scope, spawn, childSessionFile);
+			if (!retained) await this.#releaseLeasesForSpawn(session, spawn);
 			record.terminalPersisted = true;
 			await this.#killRecord(record, session.asyncJobManager, session, terminalIntents.get(id)!);
 			clearTimeout(record.expiryTimer);
@@ -1399,11 +2008,19 @@ export class VibeSessionRegistry {
 		for (const candidate of candidates.values()) {
 			const { spawn } = candidate;
 			if (candidate.tombstoneReason || terminalIntents.has(spawn.id)) continue;
-			const childSessionFile = await this.#resolvePersistedChild(sessionFile, spawn);
-			if (!childSessionFile) continue;
 			const key = scopeKey(scope, spawn.id);
 			if (this.#records.has(key)) continue;
+			const childSessionFile = await this.#resolvePersistedChild(sessionFile, spawn);
+			if (candidate.turnCount < 1) {
+				// A spawn entry with no turn-started is a crash before the worker
+				// ever ran; close it with a synthetic tombstone instead of leaving
+				// its role/leases reserved forever.
+				await this.#retireNeverStartedSpawn(session, scope, spawn, childSessionFile);
+				continue;
+			}
+			if (!childSessionFile) continue;
 			const record = this.#restoredRecord(session, scope, spawn, childSessionFile);
+			await this.#releaseLeasesForSpawn(session, spawn);
 			if (record.identity.lifecycle === "ephemeral" && (candidate.accepted || record.expiresAt! <= Date.now())) {
 				await this.#killRecord(
 					record,
@@ -1413,7 +2030,6 @@ export class VibeSessionRegistry {
 				);
 				continue;
 			}
-			if (candidate.turnCount < 1) continue;
 			const existing = AgentRegistry.global().get(spawn.id);
 			const existingIsResumable =
 				existing?.kind === "sub" &&
@@ -1497,6 +2113,18 @@ export class VibeSessionRegistry {
 		return workers;
 	}
 
+	/** Newest worker record for a durable role in this owner scope (including a retired generation). */
+	#latestRoleRecord(scope: VibeOwnerScope, role: string): VibeRecord | undefined {
+		const normalized = role.trim().toLowerCase();
+		let latest: VibeRecord | undefined;
+		for (const record of this.#records.values()) {
+			if (record.identity.role !== normalized) continue;
+			if (!matchesScope(record, scope)) continue;
+			if (!latest || record.identity.generation > latest.identity.generation) latest = record;
+		}
+		return latest;
+	}
+
 	/** Existing non-terminal worker for a durable role in this owner scope. */
 	findRole(session: ToolSession, role: string): { id: string; state: VibeSessionState } | undefined {
 		const scope = this.ownerScope(session);
@@ -1520,8 +2148,10 @@ export class VibeSessionRegistry {
 			lifecycle?: VibeLifecycleClass;
 			name?: string;
 			prompt: string;
-			/** Persona-selected model pattern; overrides the bundled agent default. */
+			/** Explicit lead-only model selector; overrides persona/role/bundled default. */
 			model?: string;
+			/** Explicit lead-only thinking selector; overrides persona/role/bundled default. */
+			thinking?: string;
 			/** Optional worker checkout; defaults to the director's cwd. */
 			cwd?: string;
 			/** Optional Team persona role-pack id (ADR-0092). */
@@ -1537,6 +2167,175 @@ export class VibeSessionRegistry {
 	): Promise<VibeSpawnOutcome> {
 		const scope = this.ownerScope(session);
 		return this.#withTerminationLock(scope, () => this.#spawnLocked(session, scope, args));
+	}
+
+	/**
+	 * Change model/thinking on an existing first-level worker. Updates the live
+	 * child session when possible and persists a configure lifecycle record for
+	 * rehydrate/next generation; other owners, nested agents and dead workers
+	 * are refused.
+	 */
+	async configure(
+		session: ToolSession,
+		args: { session: string; model?: string; thinking?: string },
+	): Promise<VibeConfigureOutcome> {
+		const scope = this.ownerScope(session);
+		const record = this.#record(scope, args.session);
+		if (record.killed || record.terminating || record.state === "dead") {
+			throw new ToolError(`Vibe session "${record.id}" is dead. Spawn a new one with vibe_spawn.`);
+		}
+		const ref = AgentRegistry.global().get(record.id);
+		if (ref && (ref.kind !== "sub" || ref.parentId !== record.ownerId)) {
+			throw new ToolError(`Vibe session "${record.id}" is not a direct first-level worker of this session.`);
+		}
+		if (args.model === undefined && args.thinking === undefined) {
+			throw new ToolError("vibe_configure requires model and/or thinking.");
+		}
+		const requestedModel = workerModelSelector(args.model);
+		const requestedThinking = workerThinkingSelector(args.thinking);
+		const nextModel = args.model === undefined ? record.modelSelector : requestedModel;
+		const nextThinking = args.thinking === undefined ? record.thinking : requestedThinking;
+		const registered = this.#registeredAgent(record);
+		const liveHandle = registered?.session;
+		const localLive = liveHandle && isLocalAgentSession(liveHandle) ? liveHandle : undefined;
+		const resolved = requestedModel
+			? this.#resolveWorkerModelSelection(requestedModel, session, localLive)
+			: undefined;
+		if (resolved?.problem) throw new ToolError(resolved.problem);
+		let liveUpdated = false;
+		if (localLive && this.#supportsModelControls(localLive)) {
+			await this.#applyConfigToLocalSession(localLive, {
+				modelSelector: args.model === undefined ? undefined : nextModel,
+				thinking: args.thinking === undefined ? undefined : nextThinking,
+				applyModel: args.model !== undefined,
+				applyThinking: args.thinking !== undefined,
+				resolved,
+			});
+			liveUpdated = true;
+		}
+		if (record.childSessionFile) {
+			const persisted = await this.#appendLifecycleEvent(
+				session,
+				{
+					...this.#eventBase(record),
+					action: "configure",
+					...(args.model === undefined || nextModel === undefined ? {} : { model: nextModel }),
+					...(args.thinking === undefined || nextThinking === undefined ? {} : { thinking: nextThinking }),
+				},
+				record.parentSessionFile,
+				record,
+			);
+			if (!persisted) {
+				throw new ToolError(`Vibe session "${record.id}" changed parent scope before it could be configured.`);
+			}
+		}
+		if (args.model !== undefined) {
+			record.modelSelector = nextModel;
+			record.resolvedModel = undefined;
+			const resolvedWorker = this.#resolveWorker(session, record.cli, nextModel);
+			record.modelOverride = resolvedWorker.modelOverride;
+			record.modelRole = resolvedWorker.modelRole;
+			record.modelFallbackChain = undefined;
+			record.identityThinkingLevel = undefined;
+		}
+		if (args.thinking !== undefined) {
+			record.thinking = nextThinking;
+			if (record.identityThinkingLevel !== undefined) record.identityThinkingLevel = nextThinking;
+		}
+		this.#notifyChanged();
+		return {
+			id: record.id,
+			...(record.modelSelector ? { model: record.modelSelector } : {}),
+			...(record.thinking ? { thinking: record.thinking } : {}),
+			liveUpdated,
+		};
+	}
+
+	#supportsModelControls(session: {
+		setModelTemporary?: unknown;
+		setThinkingLevel?: unknown;
+		configuredThinkingLevel?: unknown;
+		settings?: unknown;
+		modelRegistry?: unknown;
+	}): boolean {
+		return (
+			typeof session.setModelTemporary === "function" &&
+			typeof session.setThinkingLevel === "function" &&
+			typeof session.configuredThinkingLevel === "function" &&
+			session.settings !== undefined &&
+			session.modelRegistry !== undefined
+		);
+	}
+
+	#resolveWorkerModelSelection(
+		selector: string,
+		session: ToolSession,
+		liveSession?: AgentSession,
+	): ResolvedWorkerModelSelection | undefined {
+		const host =
+			liveSession !== undefined
+				? { settings: liveSession.settings, modelRegistry: liveSession.modelRegistry }
+				: session.modelRegistry !== undefined
+					? { settings: session.settings, modelRegistry: session.modelRegistry }
+					: undefined;
+		if (!host) return undefined;
+		return resolveSubagentModelOverride(selector, host);
+	}
+
+	/** Apply configured model/thinking to a live local child session; no-op when already matching. */
+	async #applyConfigToLocalSession(
+		live: AgentSession,
+		config: {
+			modelSelector?: string;
+			thinking?: ConfiguredThinkingLevel;
+			applyModel: boolean;
+			applyThinking: boolean;
+			resolved?: ResolvedWorkerModelSelection;
+		},
+	): Promise<void> {
+		const resolved =
+			config.applyModel && config.modelSelector
+				? (config.resolved ?? resolveSubagentModelOverride(config.modelSelector, live))
+				: undefined;
+		if (resolved?.problem) throw new ToolError(resolved.problem);
+		const current = live.model;
+		const target = resolved?.model;
+		const sameModel =
+			!config.applyModel ||
+			(current !== undefined &&
+				target !== undefined &&
+				current.provider === target.provider &&
+				current.id === target.id);
+		const currentThinking = live.configuredThinkingLevel();
+		const desiredThinking = config.thinking;
+		const thinkingChanged =
+			config.applyThinking && desiredThinking !== undefined && currentThinking !== desiredThinking;
+		if (!sameModel && target) {
+			try {
+				await live.setModelTemporary(target, desiredThinking ?? resolved?.thinkingLevel);
+			} catch (error) {
+				throw new ToolError(error instanceof Error ? error.message : String(error));
+			}
+			return;
+		}
+		if (thinkingChanged && desiredThinking !== undefined) {
+			live.setThinkingLevel(desiredThinking);
+		}
+	}
+
+	/** Reconcile a worker's persisted model/thinking onto its revived session before a follow-up turn. */
+	async #applyWorkerConfigBeforeTurn(record: VibeRecord): Promise<void> {
+		if (record.modelSelector === undefined && record.thinking === undefined) return;
+		const registered = this.#registeredAgent(record);
+		if (!registered) return;
+		const live = registered.session ?? (await AgentLifecycleManager.global().ensureLive(record.id));
+		if (!isLocalAgentSession(live) || !this.#supportsModelControls(live)) return;
+		await this.#applyConfigToLocalSession(live, {
+			...(record.modelSelector === undefined ? {} : { modelSelector: record.modelSelector }),
+			...(record.thinking === undefined ? {} : { thinking: record.thinking }),
+			applyModel: record.modelSelector !== undefined,
+			applyThinking: record.thinking !== undefined,
+		});
 	}
 
 	#residentCount(scope: VibeOwnerScope): number {
@@ -1559,6 +2358,7 @@ export class VibeSessionRegistry {
 			name?: string;
 			prompt: string;
 			model?: string;
+			thinking?: string;
 			cwd?: string;
 			persona?: string;
 			newGeneration?: boolean;
@@ -1586,16 +2386,42 @@ export class VibeSessionRegistry {
 		const catalog = teamResolution.kind === "catalog" ? teamResolution.catalog : undefined;
 		let catalogRole: TeamRole | undefined;
 		if (catalog) {
-			catalogRole = assertTeamCatalogRoleSpawnable(catalog, role);
+			try {
+				catalogRole = assertTeamCatalogRoleSpawnable(catalog, role);
+			} catch (error) {
+				if (teamResolution.kind === "catalog") {
+					appendTeamAudit(teamResolution.teamRoot, {
+						action: "generation.assign",
+						outcome: "error",
+						role,
+						error: error instanceof Error ? error.message : String(error),
+					});
+				}
+				throw error;
+			}
 			const existing = this.findRole(session, role);
 			if (existing) {
 				if (!args.newGeneration) {
+					appendTeamAudit(teamResolution.kind === "catalog" ? teamResolution.teamRoot : "", {
+						action: "generation.assign",
+						outcome: "error",
+						role,
+						existingId: existing.id,
+						error: "role already owned",
+					});
 					throw new ToolError(
 						`Role "${role}" already belongs to ${existing.id} (${existing.state}). ` +
 							`Use vibe_send "${existing.id}" for the next assignment; pass newGeneration:true only after that worker is idle or dead.`,
 					);
 				}
 				if (existing.state === "starting" || existing.state === "running") {
+					appendTeamAudit(teamResolution.kind === "catalog" ? teamResolution.teamRoot : "", {
+						action: "generation.assign",
+						outcome: "error",
+						role,
+						existingId: existing.id,
+						error: "live turn",
+					});
 					throw new ToolError(
 						`Role "${role}" has a live turn in ${existing.id}. Wait for it or use vibe_send; a new generation cannot overlap it.`,
 					);
@@ -1636,6 +2462,23 @@ export class VibeSessionRegistry {
 				if (!stat?.isDirectory()) {
 					throw new ToolError(`Worker cwd does not exist or is not a directory: ${explicitCwd}`);
 				}
+				const launchGuard = teamWriteLaunchGuard(workerCwd);
+				if (!launchGuard.allowed) {
+					throw new ToolError(launchGuard.reason ?? "This Team checkout is not an agent workspace.");
+				}
+				if (
+					!isTeamWorkerCwdInRoleProject({
+						teamRoot: teamResolution.teamRoot,
+						project,
+						role: catalogRole,
+						cwd: workerCwd,
+					})
+				) {
+					throw new ToolError(
+						`Worker cwd "${explicitCwd}" is outside role "${catalogRole.id}" project "${project.id}" binding. ` +
+							`Use the project root or a worktree under worktrees/${project.id}/${catalogRole.id}/.`,
+					);
+				}
 			} else {
 				const workspace = await prepareTeamWorkerWorkspace({
 					teamRoot: teamResolution.teamRoot,
@@ -1644,6 +2487,10 @@ export class VibeSessionRegistry {
 					projectId: project.id,
 				});
 				workerCwd = workspace.workspaceRoot;
+				const launchGuard = teamWriteLaunchGuard(workerCwd);
+				if (!launchGuard.allowed) {
+					throw new ToolError(launchGuard.reason ?? "This Team checkout is not an agent workspace.");
+				}
 			}
 			personaId = args.persona?.trim() || catalogRole.id;
 			teamScope = buildTeamWorkerScope({
@@ -1680,12 +2527,48 @@ export class VibeSessionRegistry {
 			if (!workerCwdStat?.isDirectory()) {
 				throw new ToolError(`Worker cwd does not exist or is not a directory: ${args.cwd ?? workerCwd}`);
 			}
+			const launchGuard = teamWriteLaunchGuard(workerCwd);
+			if (!launchGuard.allowed) {
+				throw new ToolError(launchGuard.reason ?? "This Team checkout is not an agent workspace.");
+			}
 		}
 		const generation = this.#nextRoleGeneration(session, scope, role);
-		const { agent, modelOverride, modelRole } = this.#resolveWorker(
+		// Precedence: explicit args > previous-generation config (newGeneration only) > persona > role > CLI default.
+		const explicitModel = workerModelSelector(args.model);
+		const explicitThinking = workerThinkingSelector(args.thinking);
+		const previous = args.newGeneration ? this.#latestRoleRecord(scope, role) : undefined;
+		const personaModel = personaPack?.model;
+		const personaThinking = personaPack?.thinking;
+		const roleModel = catalogRole?.model;
+		const roleThinking = catalogRole?.thinking;
+		const agentDefaults = configuredWorkerModelDefaults(session.settings, [role, "worker", VIBE_CLI_AGENT[args.cli]]);
+		const higherModel =
+			explicitModel ??
+			previous?.modelSelector ??
+			(personaModel === undefined ? undefined : workerModelSelector(personaModel)) ??
+			(roleModel === undefined ? undefined : workerModelSelector(roleModel));
+		const modelSelector =
+			higherModel ?? (agentDefaults.model === undefined ? undefined : workerModelSelector(agentDefaults.model));
+		const thinking =
+			explicitThinking ??
+			previous?.thinking ??
+			(personaThinking === undefined ? undefined : workerThinkingSelector(personaThinking)) ??
+			(roleThinking === undefined ? undefined : workerThinkingSelector(roleThinking)) ??
+			agentDefaults.thinkingLevel;
+		const workerIdentity = higherModel === undefined ? agentDefaults.identity : undefined;
+		const { agent, modelOverride, modelRole, modelFallbackChain, identityThinkingLevel } = this.#resolveWorker(
 			session,
 			args.cli,
-			args.model ?? personaPack?.model,
+			modelSelector,
+			{
+				role,
+				...(workerIdentity === undefined
+					? {}
+					: {
+							identity: workerIdentity,
+							...(thinking === undefined ? {} : { identityThinkingLevel: thinking }),
+						}),
+			},
 		);
 		const requested = sanitizeAgentId(args.name);
 		const baseName = requested ?? (args.name ? generateTaskName() : `${role}-${generation}`);
@@ -1697,18 +2580,17 @@ export class VibeSessionRegistry {
 		await session.agentOutputManager.reserve(reservedIds);
 		const id = await session.agentOutputManager.allocate(baseName);
 		const identity: VibeWorkerIdentity = { role, generation, lifecycle };
-		let teamLeases: TeamModuleLease[] | undefined;
-		if (catalog && catalogRole && teamResolution.kind === "catalog") {
-			try {
-				teamLeases = await acquireRoleModuleLeases(
-					new TeamLeaseManager(teamResolution.teamRoot),
-					catalog,
-					catalogRole.id,
-					{ agentId: id, sessionId: scope.parentSessionId },
-				);
-			} catch (error) {
-				throw new ToolError(error instanceof Error ? error.message : String(error));
-			}
+		if (catalog && teamResolution.kind === "catalog") {
+			appendTeamAudit(teamResolution.teamRoot, {
+				action: "generation.assign",
+				outcome: "ok",
+				role,
+				generation,
+				agentId: id,
+				parentSessionId: scope.parentSessionId,
+				lifecycle,
+				...(teamScope ? { projectId: teamScope.projectId, modules: teamScope.modules } : {}),
+			});
 		}
 
 		const parentSessionFile = scope.parentSessionFile;
@@ -1727,14 +2609,17 @@ export class VibeSessionRegistry {
 			childSessionFile,
 			cwd: workerCwd,
 			...(teamScope ? { teamScope } : {}),
-			...(teamLeases ? { teamLeases } : {}),
 			...(personaId ? { personaId } : {}),
 			...(identityPrompt ? { identityPrompt } : {}),
 			...(identityApplied ? { identityApplied } : {}),
 			identity,
 			agent,
+			...(modelSelector ? { modelSelector } : {}),
+			...(thinking ? { thinking } : {}),
 			modelOverride,
 			modelRole,
+			...(modelFallbackChain === undefined ? {} : { modelFallbackChain }),
+			...(identityThinkingLevel === undefined ? {} : { identityThinkingLevel }),
 			state: "starting",
 			createdAt,
 			expiresAt,
@@ -1749,6 +2634,7 @@ export class VibeSessionRegistry {
 		const key = scopeKey(scope, id);
 		this.#records.set(key, record);
 		let spawnPersisted = false;
+		let jobId: string | undefined;
 		try {
 			if (childSessionFile) {
 				spawnPersisted = await this.#appendLifecycleEvent(
@@ -1761,6 +2647,24 @@ export class VibeSessionRegistry {
 						identity,
 						childSessionFile: childSessionName,
 						...(record.cwd ? { cwd: record.cwd } : {}),
+						...(modelSelector ? { model: modelSelector } : {}),
+						...(thinking ? { thinking } : {}),
+						...(teamScope
+							? {
+									team: {
+										teamRoot: teamScope.teamRoot,
+										projectId: teamScope.projectId,
+										roleId: teamScope.roleId,
+										...(personaId ? { personaId } : {}),
+										workspaceRoot: workerCwd,
+										...(teamScope.inPlace ? { inPlace: true } : {}),
+										...(identityPrompt ? { identityPrompt } : {}),
+										...(identityApplied ? { identityApplied } : {}),
+										...(modelSelector ? { model: modelSelector } : {}),
+										...(thinking ? { thinking } : {}),
+									},
+								}
+							: {}),
 						createdAt,
 						...(expiresAt === undefined ? {} : { expiresAt }),
 					},
@@ -1774,7 +2678,7 @@ export class VibeSessionRegistry {
 			// window is retried at the `started` frame instead of waiting for the
 			// next room event or a navigation to drain it.
 			this.#awaitTeamWorkerReady(scope, session.eventBus, id);
-			const jobId = this.#registerTurnJob(session, manager, record, args.prompt, {
+			jobId = this.#registerTurnJob(session, manager, record, args.prompt, {
 				first: true,
 				...(schema === undefined ? {} : { schema }),
 				...(handoffTo === undefined ? {} : { handoffTo }),
@@ -1785,20 +2689,68 @@ export class VibeSessionRegistry {
 			return { id, jobId };
 		} catch (error) {
 			this.#forgetTeamWorkerReady(scope, id);
-			await releaseTeamModuleLeases(record.teamLeases);
 			record.killed = true;
-			record.state = "dead";
 			record.lastActivityAt = Date.now();
 			record.lastActivity = "spawn failed";
-			if (childSessionFile) {
-				// A rejected terminal write leaves this dead record in the map so mode exit can retry it.
-				record.terminalPersisted = await this.#appendTombstone(session, record, "spawn-failed");
-				if (!record.terminalPersisted) {
-					throw new ToolError("Vibe parent session changed before spawn failure could be persisted.");
+			// A job registered before the failure must not outlive the rejected
+			// spawn: cancel it and wait for its settlement before deleting state.
+			if (jobId !== undefined) {
+				try {
+					manager.cancel(jobId, { ownerId: record.ownerId });
+				} catch (cleanupError) {
+					logger.warn("vibe: failed to cancel spawn job after spawn failure", {
+						id,
+						jobId,
+						error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+					});
+				}
+				try {
+					const job = manager.getJob(jobId);
+					if (job) {
+						const task = this.#trackJobSettlement(record, job);
+						const settled = await waitForVibeTeardown([task], Date.now() + this.#teardownGraceMs);
+						if (!settled) {
+							logger.warn("vibe: timed out waiting for cancelled spawn job to settle", { id, jobId });
+						}
+					}
+				} catch (cleanupError) {
+					logger.warn("vibe: failed to await cancelled spawn job settlement", {
+						id,
+						jobId,
+						error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+					});
 				}
 			}
-			this.#records.delete(key);
-			await this.syncTeamMembers(scope);
+			let persisted = !childSessionFile;
+			if (childSessionFile) {
+				// A rejected terminal write leaves this dead record in the map so mode exit can retry it.
+				try {
+					persisted = await this.#appendTombstone(session, record, "spawn-failed");
+				} catch (cleanupError) {
+					logger.warn("vibe: failed to persist spawn-failure tombstone", {
+						id,
+						error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+					});
+					persisted = false;
+				}
+				if (!persisted) {
+					logger.warn("vibe: spawn-failure tombstone was not persisted; mode exit will retry", { id });
+				}
+			}
+			record.terminalPersisted = persisted;
+			if (catalog && teamResolution.kind === "catalog") {
+				appendTeamAudit(teamResolution.teamRoot, {
+					action: "generation.assign",
+					outcome: "error",
+					phase: "spawn",
+					role,
+					generation,
+					agentId: id,
+					error: error instanceof Error ? error.message : String(error),
+				});
+			}
+			// The original error wins even if cleanup (tombstone, sync, leases) fails.
+			await this.#markRecordDead(record, { remove: persisted, sync: true });
 			throw error;
 		}
 	}
@@ -2074,6 +3026,10 @@ export class VibeSessionRegistry {
 	/** Detach one parent's process-local workers without tombstoning their persisted conversations. */
 	async suspendScope(scope: VibeOwnerScope, manager?: AsyncJobManagerApi): Promise<number> {
 		const records = [...this.#records.values()].filter(record => matchesScope(record, scope));
+		const key = scopeKey(scope, "");
+		const wasTeamScope =
+			this.#teamScopes.has(key) ||
+			records.some(record => record.teamScope !== undefined || record.teamLeases !== undefined);
 		const teardown = records.map(record => ({
 			record,
 			ref: this.#registeredAgent(record),
@@ -2081,14 +3037,19 @@ export class VibeSessionRegistry {
 		}));
 		for (const { record } of teardown) {
 			clearTimeout(record.expiryTimer);
+			record.expiryTimer = undefined;
 			record.suspended = true;
 			record.queue.length = 0;
 			record.state = "dead";
 			record.lastActivityAt = Date.now();
 			record.lastActivity = "suspended for parent-session switch";
+			this.#forgetTeamWorkerReady(scope, record.id);
 			this.#records.delete(scopeKey(scope, record.id));
 			if (record.turn && manager) manager.cancel(record.turn.jobId, { ownerId: record.ownerId });
 		}
+		// Team module leases are process-local ownership too: a suspended scope
+		// must not leave their files held while its records are gone.
+		await Promise.all(records.map(record => this.#releaseRecordLeases(record)));
 		if (teardown.length > 0) this.#notifyChanged();
 		const deadline = Date.now() + this.#teardownGraceMs;
 		const cleanup = teardown.map(entry => ({
@@ -2115,7 +3076,91 @@ export class VibeSessionRegistry {
 				await this.#releaseRefWithinDeadline(record.id, lateRef, deadline, "detach");
 			}
 		}
+		if (wasTeamScope) {
+			// Suspending a Team no longer has process-local workers to observe;
+			// retire their room memberships and close the admission so no stale
+			// member or lease survives (the durable key remains attachable).
+			try {
+				await this.syncTeamMembers(scope);
+			} catch (error) {
+				logger.warn("vibe: failed to sync Team room membership during suspend", {
+					error: error instanceof Error ? error.message : String(error),
+				});
+			}
+			try {
+				leaveTeam(scope);
+			} catch (error) {
+				logger.warn("vibe: failed to leave Team rooms during suspend", {
+					error: error instanceof Error ? error.message : String(error),
+				});
+			}
+			this.deactivateTeamScope(scope);
+		}
 		return records.length;
+	}
+
+	/**
+	 * Terminate every worker owned by a deprecated scope after a reset
+	 * transition (fork/branch) re-anchored the session to a new transcript.
+	 */
+	async retireScope(scope: VibeOwnerScope, manager?: AsyncJobManagerApi): Promise<number> {
+		return this.#withTerminationLock(scope, async () => {
+			const records = [...this.#records.values()].filter(record => matchesScope(record, scope));
+			const teardown = records.map(record => ({
+				record,
+				ref: this.#registeredAgent(record),
+				jobId: record.turn?.jobId,
+				job: record.turn && manager ? manager.getJob(record.turn.jobId) : undefined,
+			}));
+			for (const { record, jobId } of teardown) {
+				clearTimeout(record.expiryTimer);
+				record.expiryTimer = undefined;
+				record.terminating = true;
+				record.killed = true;
+				record.queue.length = 0;
+				record.state = "dead";
+				record.turn = undefined;
+				record.live = undefined;
+				record.lastActivityAt = Date.now();
+				record.lastActivity = "abandoned by session reset";
+				this.#forgetTeamWorkerReady(scope, record.id);
+				if (jobId && manager) manager.cancel(jobId, { ownerId: record.ownerId });
+			}
+			await Promise.all(records.map(record => this.#releaseRecordLeases(record)));
+			if (teardown.length > 0) this.#notifyChanged();
+			const deadline = Date.now() + this.#teardownGraceMs;
+			const cleanup = teardown.map(entry => ({
+				...entry,
+				releaseTask: entry.ref ? this.#trackAgentRelease(entry.record.id, entry.ref, "release") : undefined,
+				jobTask: entry.job ? this.#trackJobSettlement(entry.record, entry.job) : undefined,
+			}));
+			await waitForVibeTeardown(
+				cleanup.flatMap(entry => [entry.releaseTask, entry.jobTask].filter(task => task !== undefined)),
+				deadline,
+			);
+			for (const { record, ref, releaseTask, job, jobTask } of cleanup) {
+				if (ref && releaseTask) this.#finishAgentRelease(record.id, ref, releaseTask, "release");
+				if (job && jobTask?.status() === "pending") {
+					logger.warn("vibe: timed out waiting for abandoned worker turn; cleanup continues in the background", {
+						id: record.id,
+						jobId: job.id,
+					});
+				}
+				record.state = "dead";
+				record.turn = undefined;
+				record.live = undefined;
+				record.queue.length = 0;
+				record.terminalCleanupComplete = true;
+			}
+			try {
+				await this.syncTeamMembers(scope);
+			} catch (error) {
+				logger.warn("vibe: failed to sync Team room membership after retiring scope", {
+					error: error instanceof Error ? error.message : String(error),
+				});
+			}
+			return records.length;
+		});
 	}
 
 	#continueSuspendedCleanup(scope: VibeOwnerScope, record: VibeRecord, jobTask: TrackedVibeTeardown): void {
@@ -2146,14 +3191,20 @@ export class VibeSessionRegistry {
 	/** Kill every live session in one parent scope after durably recording the complete mode-exit intent. */
 	async killAll(session: VibeParentSession, ownerScope?: VibeOwnerScope): Promise<number> {
 		const scope = ownerScope ?? this.ownerScope(session);
+		if (!this.ownsScope(session, scope)) {
+			throw new ToolError("Team scope is no longer owned by this session.");
+		}
+		const key = scopeKey(scope, "");
 		return this.#withTerminationLock(scope, async () => {
 			try {
 				const killed = await this.#killAllLocked(session, scope);
-				this.#terminatedScopes.add(scopeKey(scope, ""));
+				this.#failedExitScopes.delete(key);
+				this.#terminatedScopes.add(key);
 				return killed;
 			} catch (error) {
+				this.#failedExitScopes.add(key);
 				if (error instanceof SessionPersistenceIndeterminateError) {
-					this.#terminatedScopes.add(scopeKey(scope, ""));
+					this.#terminatedScopes.add(key);
 				}
 				throw error;
 			}
@@ -2345,8 +3396,7 @@ export class VibeSessionRegistry {
 		record.state = "dead";
 		record.lastActivityAt = Date.now();
 		record.lastActivity = reason === "completed" ? "completed" : reason === "ttl-exceeded" ? "TTL expired" : "killed";
-		await releaseTeamModuleLeases(record.teamLeases);
-		record.teamLeases = undefined;
+		await this.#releaseRecordLeases(record);
 		this.#notifyChanged();
 		const deadline = teardownDeadline ?? Date.now() + this.#teardownGraceMs;
 		await this.#releaseTerminalTree(record, descendants, manager, deadline);
@@ -2461,6 +3511,18 @@ export class VibeSessionRegistry {
 		// Same exact-name pool task dispatch and persisted revival apply, so a
 		// worker is restricted from its first turn, not only after a revive.
 		const agentAccountPools = validateAgentAccountPools(cfgTaskAgentAccountPools.get(session.settings));
+		// ADR-0094: a Team main's first-level worker whose role matches an enabled
+		// Team persona receives that persona's identity and scoped pack. Nested
+		// workers (parent taskDepth > 0) never bind.
+		const ownerScope: VibeOwnerScope = {
+			ownerId: record.ownerId,
+			parentSessionId: record.parentSessionId,
+			parentSessionFile: record.parentSessionFile,
+		};
+		const teamPersona =
+			(session.taskDepth ?? 0) === 0 && this.#teamScopes.has(scopeKey(ownerScope, ""))
+				? resolveTeamPersonaForRole(workerCwd, record.personaId ?? record.identity.role ?? "worker")
+				: undefined;
 		return {
 			cwd: workerCwd,
 			costGate: session.costGate,
@@ -2471,12 +3533,15 @@ export class VibeSessionRegistry {
 			index: 0,
 			id: record.id,
 			taskDepth: session.taskDepth ?? 0,
+			...(teamPersona ? { teamPersona } : {}),
 			detached: true,
 			modelOverride: record.modelOverride,
 			modelRole: record.modelRole,
+			...(record.modelFallbackChain === undefined ? {} : { modelFallbackChain: record.modelFallbackChain }),
+			...(record.identityThinkingLevel === undefined ? {} : { identityThinkingLevel: record.identityThinkingLevel }),
 			agentMode: "vibe",
 			parentActiveModelPattern: parent.getActiveModelString?.(),
-			thinkingLevel: record.agent.thinkingLevel,
+			thinkingLevel: record.thinking ?? record.agent.thinkingLevel,
 			...(schema === undefined
 				? {}
 				: {
@@ -2560,6 +3625,7 @@ export class VibeSessionRegistry {
 		const onProgress = (progress: AgentProgress): void => {
 			mergeTrace(turn, progress);
 			record.resolvedModel = progress.resolvedModel ?? record.resolvedModel;
+			record.resolvedThinking = progress.resolvedThinkingLevel ?? record.resolvedThinking;
 			// recentOutput is newest-first; keep the latest lines oldest-first for display.
 			record.live = {
 				currentTool: progress.currentTool,
@@ -2606,33 +3672,113 @@ export class VibeSessionRegistry {
 						throw new ToolError(`Vibe session "${record.id}" changed parent scope before its turn started.`);
 					}
 					const followUpParent = this.#parentForRecord(record, session);
-					// Serialize each worker's own checkout (a worktree stays its
-					// own lease key); idle workers hold nothing.
-					const writerLease = await acquireVibeWorkerWriterLease(
-						vibeWorkerLeaseCwd(session.cwd, record.id, record.cwd),
-						record.id,
-						followUpParent.getAgentId?.() ?? undefined,
-						signal,
-					);
+					const turnAbort = new AbortController();
+					const onParentAbort = () => turnAbort.abort(signal.reason);
+					if (signal?.aborted) onParentAbort();
+					else signal?.addEventListener("abort", onParentAbort, { once: true });
+					const turnSignal = turnAbort.signal;
+					let teamLeases: TeamModuleLease[] | undefined;
+					let teamSnapshot: TeamWorkspaceSnapshot | undefined;
+					let result: SingleResult | undefined;
+					let runError: unknown;
+					let leaseFailure: unknown;
+					let heartbeatTimer: NodeJS.Timeout | undefined;
+					let heartbeatRunning = false;
+					let heartbeatStopped = false;
+					const heartbeatLeases = async (): Promise<void> => {
+						if (!teamLeases?.length) return;
+						await Promise.all(teamLeases.map(lease => lease.heartbeat()));
+					};
 					try {
-						await Promise.allSettled((record.teamLeases ?? []).map(lease => lease.heartbeat()));
-						const teamSnapshot = record.teamScope
-							? await captureTeamWorkspaceSnapshot(record.teamScope)
-							: undefined;
+						// Re-resolve a live Team worker's scope against the current
+						// catalog before every turn: role.put narrowing/retirement takes
+						// effect without waiting for a new spawn.
+						if (record.teamScope) {
+							const previous = record.teamScope;
+							try {
+								const next = revalidateTeamWorkerScope(previous);
+								record.teamScope = next;
+								appendTeamAudit(next.teamRoot, {
+									action: "worker.revalidate",
+									outcome: "ok",
+									roleId: next.roleId,
+									agentId: record.id,
+									projectId: next.projectId,
+									modules: next.modules,
+								});
+							} catch (error) {
+								appendTeamAudit(previous.teamRoot, {
+									action: "worker.revalidate",
+									outcome: "error",
+									roleId: previous.roleId,
+									agentId: record.id,
+									error: error instanceof Error ? error.message : String(error),
+								});
+								throw error;
+							}
+						}
+						if (record.teamScope) {
+							const scope = record.teamScope;
+							const catalog = readTeamCatalogSync(scope.teamRoot)?.catalog;
+							if (catalog) {
+								teamLeases = await acquireRoleModuleLeases(
+									new TeamLeaseManager(scope.teamRoot),
+									catalog,
+									scope.roleId,
+									{ agentId: record.id, sessionId: record.parentSessionId },
+								);
+							} else if (scope.write) {
+								throw new ToolError(
+									`Team catalog is unavailable at ${scope.teamRoot}; cannot verify the write lease for role "${scope.roleId}".`,
+								);
+							}
+							if (teamLeases?.length) {
+								record.teamLeases = teamLeases;
+								await heartbeatLeases();
+								heartbeatTimer = setInterval(() => {
+									if (heartbeatRunning || leaseFailure !== undefined) return;
+									heartbeatRunning = true;
+									void (async () => {
+										try {
+											await heartbeatLeases();
+										} catch (error) {
+											if (heartbeatStopped) return;
+											leaseFailure ??= error;
+											turnAbort.abort(error);
+										} finally {
+											heartbeatRunning = false;
+										}
+									})();
+								}, teamLeaseHeartbeatIntervalMs());
+								heartbeatTimer.unref?.();
+							}
+						}
+						// Workers share a checkout optimistically (no whole-run writer
+						// lease, ADR-0171). The Team base-repo guard still applies to the
+						// resolved turn cwd before any worker writes.
+						const turnCwd = resolveVibeWorkerTurnCwd(session.cwd, record.id, record.cwd);
+						const turnGuard = teamWriteLaunchGuard(turnCwd);
+						if (!turnGuard.allowed) {
+							throw new ToolError(turnGuard.reason ?? "This Team checkout is not an agent workspace.");
+						}
+						if (record.teamScope) teamSnapshot = await captureTeamWorkspaceSnapshot(record.teamScope);
 						// A revived worker starts a fresh AgentSession; reconcile its
-						// journaled goal before the executor builds the turn request so
-						// the active goal prompt lands in this turn.
-						if (!options.first) await this.#restoreGoalForWorkerTurn(record);
-						const result = options.first
+						// journaled goal and configured model/thinking before the executor
+						// builds the turn request so both apply to this turn.
+						if (!options.first) {
+							await this.#applyWorkerConfigBeforeTurn(record);
+							await this.#restoreGoalForWorkerTurn(record);
+						}
+						result = options.first
 							? await runSubprocess(
-									await this.#buildSpawnOptions(session, record, message, signal, onProgress, turn.schema),
+									await this.#buildSpawnOptions(session, record, message, turnSignal, onProgress, turn.schema),
 								)
 							: await runSubagentFollowUpTurn({
 									id: record.id,
 									agent: record.agent,
 									message,
 									description: `vibe ${record.cli} session`,
-									signal,
+									signal: turnSignal,
 									onProgress,
 									eventBus: session.eventBus,
 									subagentEventBus: session.subagentEventBus,
@@ -2647,6 +3793,12 @@ export class VibeSessionRegistry {
 												outputSchemaSource: "caller" as const,
 											}),
 								});
+					} catch (error) {
+						runError = error;
+					} finally {
+						heartbeatStopped = true;
+						clearInterval(heartbeatTimer);
+						signal?.removeEventListener("abort", onParentAbort);
 						if (record.teamScope && teamSnapshot) {
 							const audit = await auditAndRevertTeamTurn(record.teamScope, teamSnapshot).catch(error => {
 								logger.warn("vibe: post-turn Team scope audit failed", {
@@ -2661,17 +3813,30 @@ export class VibeSessionRegistry {
 								record.violationsReverted = audit.reverted;
 							}
 						}
-						return await this.#settleTurn(session, manager, record, turn, ownJobId, turnIndex, result);
-					} finally {
-						await writerLease?.release();
+						if (teamLeases?.length) {
+							try {
+								await releaseTeamModuleLeases(teamLeases);
+							} catch (error) {
+								logger.warn("vibe: failed to release Team module leases after turn", {
+									id: record.id,
+									error: error instanceof Error ? error.message : String(error),
+								});
+								if (leaseFailure === undefined) leaseFailure = error;
+							}
+							if (record.teamLeases === teamLeases) record.teamLeases = undefined;
+						}
 					}
+					if (runError !== undefined) throw runError;
+					if (leaseFailure !== undefined) throw leaseFailure;
+					return await this.#settleTurn(session, manager, record, turn, ownJobId, turnIndex, result!);
 				} catch (error) {
 					if (error instanceof VibeTurnError) throw error;
 					if (record.turn?.jobId === ownJobId) await this.#finishTurn(session, manager, record, ownJobId);
 					const reason = error instanceof Error ? error.message : String(error);
 					record.lastActivity = firstLine(`turn failed: ${reason}`);
+					const notice = record.lastAudit ? formatTeamViolationNotice(record.lastAudit) : "";
 					throw new VibeTurnError(
-						`[vibe:${record.id} cli=${record.cli} turn=${turnIndex}] turn failed: ${reason}`,
+						`[vibe:${record.id} cli=${record.cli} turn=${turnIndex}] turn failed: ${reason}${notice ? `\n\n${notice}` : ""}`,
 					);
 				}
 			},
@@ -2700,8 +3865,7 @@ export class VibeSessionRegistry {
 		record.live = undefined;
 		record.lastActivityAt = Date.now();
 		if (record.killed || record.suspended) {
-			record.state = "dead";
-			this.#notifyChanged();
+			await this.#markRecordDead(record, { remove: record.suspended, sync: true });
 			return;
 		}
 		if (record.terminating) return;
@@ -2716,21 +3880,43 @@ export class VibeSessionRegistry {
 			await this.#killRecord(record, manager, parent, "unrecoverable");
 			return;
 		}
-		const settledPersisted = await this.#appendLifecycleEvent(
-			parent,
-			{
-				...this.#eventBase(record),
-				action: "turn-settled",
-				turn: record.turnCount,
-				accepted: accepted && record.queue.length === 0,
-			},
-			record.parentSessionFile,
-			record,
-		);
+		let settledPersisted = false;
+		let settlePersistenceError: unknown;
+		try {
+			settledPersisted = await this.#appendLifecycleEvent(
+				parent,
+				{
+					...this.#eventBase(record),
+					action: "turn-settled",
+					turn: record.turnCount,
+					accepted: accepted && record.queue.length === 0,
+				},
+				record.parentSessionFile,
+				record,
+			);
+		} catch (error) {
+			settlePersistenceError = error;
+			logger.warn("vibe: failed to persist worker turn settlement", {
+				id: record.id,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
 		if (record.childSessionFile && !settledPersisted) {
-			record.state = "dead";
+			// Terminal cleanup must not be bypassed because the parent journal
+			// rejected the settle entry: release leases and retire the room member
+			// first, then try the durable tombstone path.
+			await this.#markRecordDead(record, { sync: true });
+			try {
+				await this.#killRecord(record, manager, parent, "unrecoverable");
+			} catch (error) {
+				logger.warn("vibe: failed to finalize unrecoverable worker after settle persistence failure", {
+					id: record.id,
+					error: error instanceof Error ? error.message : String(error),
+				});
+			}
 			return;
 		}
+		if (settlePersistenceError) throw settlePersistenceError;
 		if (record.terminating) return;
 		if (accepted && record.identity.lifecycle === "ephemeral" && record.queue.length === 0) {
 			await this.#killRecord(record, manager, parent, "completed");
@@ -2908,38 +4094,11 @@ export function aggregateVibeWorkerTokensPerSecond(ownerId: string): number | nu
 }
 
 /**
- * Resolve the checkout a Vibe worker turn should lease: its live session cwd
- * (a revived worker may sit in its own worktree), then the cwd recorded at
+ * Resolve the checkout a Vibe worker turn runs in for guards: its live session
+ * cwd (a revived worker may sit in its own worktree), then the cwd recorded at
  * spawn, then the director cwd for legacy records.
  */
-export function vibeWorkerLeaseCwd(fallbackCwd: string, workerAgentId: string, recordedCwd?: string): string {
+export function resolveVibeWorkerTurnCwd(fallbackCwd: string, workerAgentId: string, recordedCwd?: string): string {
 	const liveCwd = AgentRegistry.global().get(workerAgentId)?.session?.sessionManager?.getCwd?.();
 	return liveCwd ?? recordedCwd ?? fallbackCwd;
-}
-
-/**
- * A Vibe worker turn writes in its own checkout, so it takes that checkout's
- * writer lease for the turn (per cwd, not for the worker's lifetime: an idle
- * worker holds nothing). Workers in separate worktrees therefore run
- * concurrently, while two workers sharing one checkout serialize their write
- * turns instead of interleaving edits; a Team base repository is refused
- * outright. A plain non-repository directory has no shared git metadata and
- * skips the lease.
- */
-export async function acquireVibeWorkerWriterLease(
-	cwd: string,
-	workerAgentId: string,
-	parentAgentId: string | undefined,
-	signal?: AbortSignal,
-): Promise<WriterLease | undefined> {
-	if (!vcs.repo(cwd)) return undefined;
-	const guard = teamWriteLaunchGuard(cwd);
-	if (!guard.allowed) throw new ToolError(guard.reason ?? "This Team checkout is not an agent workspace.");
-	return await acquireWriterLease(cwd, {
-		agentId: workerAgentId,
-		parentAgentId,
-		ancestorIds: agentAncestorIds(parentAgentId),
-		signal,
-		label: "vibe worker",
-	});
 }

@@ -1,7 +1,8 @@
 /**
  * Pages operations — skills, plugins, capability and slash-command manifests.
  *
- * Owned operations: `skills.*`, `plugins.setEnabled`, `capabilities.get`,
+ * Owned operations: `skills.*`, `plugins.setEnabled`, `plugins.install`,
+ * `plugins.uninstall`, `plugins.upgrade`, `capabilities.get`,
  * `commands.getManifest`.
  *
  * A handler takes the contract input and returns the contract result; it
@@ -25,6 +26,10 @@
  *                               `POST /api/plugins { action, id, scope, cwd }`,
  *                               which applies the CLI's enable/disable
  *                               precedence (marketplace registry or lockfile)
+ * - `plugins.install` / `plugins.uninstall` / `plugins.upgrade`
+ *                             → `POST /api/plugins { action: "plugin-*", ... }`,
+ *                               which drives PluginManager / MarketplaceManager
+ *                               exactly like the CLI lifecycle commands
  * - `capabilities.get`        → the manifest already carried in
  *                               `PagesHostContext`, not rebuilt here
  *
@@ -287,6 +292,7 @@ interface RawZetaPlugin {
 	readonly sourceKind: PluginSourceKind;
 	readonly scope: "user" | "project";
 	readonly enabled: boolean;
+	readonly shadowedBy: "project" | undefined;
 	readonly toolItems: readonly string[];
 	readonly commandItems: readonly string[];
 	readonly hookItems: readonly string[];
@@ -331,6 +337,7 @@ function readZetaPlugin(raw: unknown): RawZetaPlugin | undefined {
 		sourceKind: pluginSourceKindOf(stringField(raw, "sourceKind")),
 		scope: raw.scope === "project" ? "project" : "user",
 		enabled: raw.enabled !== false,
+		shadowedBy: raw.shadowedBy === "project" ? "project" : undefined,
 		toolItems: stringList(raw, "toolItems"),
 		commandItems: stringList(raw, "commandItems"),
 		hookItems: stringList(raw, "hookItems"),
@@ -350,6 +357,7 @@ function toPluginRecord(plugin: RawZetaPlugin): PluginRecord {
 		srcLabel: PLUGIN_SOURCE_LABELS[plugin.sourceKind],
 		scope: plugin.scope,
 		enabled: plugin.enabled,
+		...(plugin.shadowedBy === undefined ? {} : { shadowedBy: plugin.shadowedBy }),
 		status: plugin.error === undefined ? "configured" : "error",
 		tools: plugin.toolItems.length,
 		commands: plugin.commandItems.length,
@@ -571,10 +579,64 @@ async function setPluginEnabled(input: CommandInput<"plugins.setEnabled">): Prom
 	};
 }
 
+/** POST /api/plugins for one plugin mutation: 4xx are invalid input, 5xx unavailable. */
+async function postPluginMutation(body: Record<string, unknown>): Promise<void> {
+	const reply = await callGateway(PLUGINS_ROUTE, { method: "POST", body });
+	if (reply.status >= 200 && reply.status < 300) return;
+	const detail =
+		isRecord(reply.body) && typeof reply.body.error === "string" && reply.body.error !== ""
+			? reply.body.error
+			: undefined;
+	if (reply.status >= 400 && reply.status < 500) {
+		throw invalid(detail ?? `POST ${PLUGINS_ROUTE} rejected with ${reply.status}`);
+	}
+	throw unavailable(`POST ${PLUGINS_ROUTE} → ${reply.status}${detail === undefined ? "" : `: ${detail}`}`);
+}
+
+async function installPlugin(input: CommandInput<"plugins.install">): Promise<ConfigWriteResult> {
+	const source = requiredString(input, "source").trim();
+	if (source === "") throw invalid("source must be a non-empty string");
+	const scope = optionalScope(input);
+	await postPluginMutation({
+		action: "plugin-install",
+		source,
+		...(scope === undefined ? {} : { scope }),
+		cwd: await projectCwd(),
+	});
+	return { applied: true, runtimeEffect: "new-session", message: `Plugin installed from ${source}` };
+}
+
+async function uninstallPlugin(input: CommandInput<"plugins.uninstall">): Promise<ConfigWriteResult> {
+	const name = requiredString(input, "name").trim();
+	if (name === "") throw invalid("name must be a non-empty string");
+	const scope = optionalScope(input);
+	await postPluginMutation({
+		action: "plugin-uninstall",
+		id: name,
+		...(scope === undefined ? {} : { scope }),
+		cwd: await projectCwd(),
+	});
+	return { applied: true, runtimeEffect: "new-session", message: `Plugin ${name} uninstalled` };
+}
+
+async function upgradePlugin(input: CommandInput<"plugins.upgrade">): Promise<ConfigWriteResult> {
+	const name = requiredString(input, "name").trim();
+	if (name === "") throw invalid("name must be a non-empty string");
+	const scope = optionalScope(input);
+	await postPluginMutation({
+		action: "plugin-upgrade",
+		id: name,
+		...(scope === undefined ? {} : { scope }),
+		cwd: await projectCwd(),
+	});
+	return { applied: true, runtimeEffect: "new-session", message: `Plugin ${name} upgraded` };
+}
+
 /**
  * Skills family: the configured inventory read, the two enable/disable
- * mutations, and the two folder reveals. `commands.getManifest` stays
- * unregistered because the slash-command list has no host-reachable route.
+ * mutations, the plugin lifecycle commands, and the two folder reveals.
+ * `commands.getManifest` stays unregistered because the slash-command list has
+ * no host-reachable route.
  */
 export const skillsOps: PagesFamily = {
 	id: "skills",
@@ -587,5 +649,8 @@ export const skillsOps: PagesFamily = {
 		"skills.reveal": revealSkill,
 		"skills.revealRoot": revealSkillRoot,
 		"plugins.setEnabled": setPluginEnabled,
+		"plugins.install": installPlugin,
+		"plugins.uninstall": uninstallPlugin,
+		"plugins.upgrade": upgradePlugin,
 	},
 };

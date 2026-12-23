@@ -1,5 +1,7 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
+// Zeta modification: 2026-12-22; see terminal/ZETA-MODIFICATIONS.md.
+// Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 
 package shellexec
 
@@ -26,6 +28,7 @@ type ConnInterface interface {
 	Start() error
 	ExitCode() int
 	ExitSignal() string
+	Pid() int
 	StdinPipe() (io.WriteCloser, error)
 	StdoutPipe() (io.ReadCloser, error)
 	StderrPipe() (io.ReadCloser, error)
@@ -52,6 +55,13 @@ func MakeCmdWrap(cmd *exec.Cmd, cmdPty pty.Pty, isShell bool) CmdWrap {
 
 func (cw CmdWrap) Kill() {
 	cw.Cmd.Process.Kill()
+}
+
+func (cw CmdWrap) Pid() int {
+	if cw.Cmd == nil || cw.Cmd.Process == nil {
+		return 0
+	}
+	return cw.Cmd.Process.Pid
 }
 
 func (cw CmdWrap) Wait() error {
@@ -165,6 +175,12 @@ func (sw SessionWrap) Kill() {
 	sw.Session.Close()
 }
 
+// Pid is unavailable for an SSH session; the remote shell pid is not the
+// local ssh client pid and must not be used for local attribution.
+func (sw SessionWrap) Pid() int {
+	return 0
+}
+
 func (sw SessionWrap) KillGraceful(timeout time.Duration) {
 	sw.Kill()
 }
@@ -234,6 +250,11 @@ type WslCmdWrap struct {
 func (wcw WslCmdWrap) Kill() {
 	wcw.Tty.Close()
 	wcw.Close()
+}
+
+// Pid is unavailable for a WSL session; wsl.exe is not the guest shell.
+func (wcw WslCmdWrap) Pid() int {
+	return 0
 }
 
 func (wcw WslCmdWrap) KillGraceful(timeout time.Duration) {

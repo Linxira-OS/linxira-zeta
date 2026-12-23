@@ -10,6 +10,24 @@ export type SessionSelectorStatus =
 	| "running"
 	| "unknown";
 
+/** Whether a session has a live writer/agent, independent of its historical outcome. */
+export type SessionLiveness = "live" | "dead" | "unknown";
+
+/** What a live session is doing; separate from the liveness dot. */
+export type SessionActivity = "running" | "waiting" | "idle";
+
+/** One live agent/peer surfaced by the cross-host roster. */
+export interface LiveAgentInfo {
+	id: string;
+	address: string;
+	role: string;
+	status: "running" | "idle" | "parked" | "gone";
+	local: boolean;
+	workspaceId?: string;
+	workspaceAlias?: string;
+	workspaceRoot?: string;
+}
+
 /**
  * Primary working mode of a resumable session, always shown as one picker
  * badge: Normal, Vibe, or Team. Derived from the persisted `mode_change`
@@ -36,6 +54,14 @@ export interface SessionSelectorEntry {
 	firstMessage: string;
 	allMessagesText: string;
 	status?: SessionSelectorStatus;
+	/** Live writer/agent state; absent on legacy rows that only know historical status. */
+	liveness?: SessionLiveness;
+	/** Busy/waiting/idle activity when the source can report it. */
+	activity?: SessionActivity;
+	/** Where the liveness fact came from. */
+	liveSource?: "host" | "local-lease" | "mesh" | "none";
+	/** Attached UI transports for a host-owned session, when known. */
+	liveClientCount?: number;
 	/** Primary mode read from the session journal; absent only on rows not yet content-scanned (read as normal). */
 	mode?: SessionMode;
 	/** Secondary Plan/Goal annotation from the same journal snapshot; absent otherwise. */

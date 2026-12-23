@@ -7,8 +7,8 @@
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import path from "node:path";
-import { logger, prompt, Snowflake } from "@linxiraos/pi-utils";
-import { shortenPath } from "../utils/render-utils";
+import { prompt, Snowflake } from "@linxiraos/pi-utils";
+import { type ConfiguredThinkingLevel, shortenPath } from "../utils/render-utils";
 import { modelKind } from "@linxiraos/pi-catalog/types";
 import {
 	resolveAgentModelSelection,
@@ -43,10 +43,9 @@ import { owningSessionId } from "../tools/session-id";
 import { isIrcEnabled } from "../irc/messaging";
 import { buildOutputValidator } from "../tools/output-schema-validator";
 import { trackLateCleanup } from "../utils/late-cleanup";
-import { acquireWriterLease, type WriterLease, WriterLeaseConflictError } from "../utils/repo-lock";
-import * as vcs from "@linxiraos/pi-natives/vcs";
 import { teamWriteLaunchGuard } from "../team/entry";
 import { type DiscoveryResult, discoverAgents, getAgent } from "./discovery";
+import { resolveTaskAgentIdentity, taskAgentMode, teamTargetBaseAgent } from "./agent-identity";
 import { isReadOnlyAgent } from "./read-only-policy";
 import { renderStepPrompts } from "./steps";
 import {
@@ -69,16 +68,9 @@ import {
 	runIsolatedSubprocess,
 } from "./isolation-runner";
 import { generateTaskName, sanitizeAgentId } from "./name-generator";
-import { AgentOutputManager } from "./output-manager";
+import { AgentOutputManager, isPathSafeAgentOutputId } from "./output-manager";
 import { ovnfsWorkspace } from "./ovnfs";
-import {
-	agentAncestorIds,
-	type RootSpawnLease,
-	resolveRootAgentId,
-	resolveSpawnPolicy,
-	rootSpawnBudgetFor,
-	spawnDenial,
-} from "./spawn-policy";
+import { resolveSpawnPolicy, spawnDenial } from "./spawn-policy";
 import type { AgentDefinition } from "./types";
 import type {
 	AgentProgress,
@@ -224,6 +216,14 @@ export interface EffectiveSubagentPolicy {
 	modelOverride?: string[];
 	/** Explicit pre-expansion model role alias selected for this run. */
 	modelRole?: string;
+	/** Explicit fallback chain from `modelAgents`/`fallbackScopes`; presence replaces inherited chains. */
+	modelFallbackChain?: readonly string[];
+	/** Explicit `modelAgents.thinkingLevel`; wins over lower-priority selector suffixes. */
+	identityThinkingLevel?: ConfiguredThinkingLevel;
+	/** Whether `modelAgents` identity applies (false for a host/per-call or extension-selected model). */
+	applyAgentIdentity?: boolean;
+	/** Active Vibe mode used by `fallbackScopes.mode`. */
+	agentMode?: string;
 	/** Extension routing note explaining a `before_subagent_spawn` model replacement. */
 	modelRoute?: string;
 	/** Exact-name `task.agentServiceTierOverrides` entry for this agent, applied after model resolution. */
@@ -417,7 +417,7 @@ function preflightPerCallModel(
 	request: StructuredSubagentRequest,
 	selector: unknown,
 	agent: AgentDefinition,
-	hasModelOverride: boolean,
+	configuredModel: string | undefined,
 	userTaggedEffort: boolean,
 	parentModelPattern: string | undefined,
 ): PerCallModelGrants {
@@ -428,9 +428,9 @@ function preflightPerCallModel(
 	if (request.model !== undefined) fail("A call cannot supply both a host model and a per-call model.");
 	const disabled = perCallModelDisabledReason(settings, request.invocationKind);
 	if (disabled) fail(disabled);
-	if (hasModelOverride) {
+	if (configuredModel) {
 		fail(
-			`Per-call model conflicts with task.agentModelOverrides for agent "${agent.name}". Omit model to use the configured override.`,
+			`Per-call model conflicts with ${configuredModel} for agent "${agent.name}". Omit model to use the configured override.`,
 		);
 	}
 	if (userTaggedEffort) {
@@ -519,6 +519,10 @@ export async function resolveEffectiveSubagentPolicy(
 	});
 	const spawnPolicy = resolveSpawnPolicy(request.session.getSessionSpawns());
 	const agentName = request.agent?.trim() || spawnPolicy.defaultAgent;
+	const agentMode = taskAgentMode(request.session);
+	// An explicit host/per-call model is an operator choice; identity fields must
+	// not reinterpret it. Configured `modelAgents` still conflicts with per-call.
+	const applyAgentIdentity = request.model === undefined && request.perCallModel === undefined;
 	const planMode = request.session.getPlanModeState?.()?.enabled === true;
 	assertPlanControlsAllowed(request, planMode);
 	const denial = spawnDenial(request.session, agentName, request.blockedAgent);
@@ -527,7 +531,16 @@ export async function resolveEffectiveSubagentPolicy(
 	const discovery = await discoverAgentsShared(request.session.cwd, request.session.effectiveExtensionRoots?.());
 	const sessionAgents = request.session.getSessionAgents?.() ?? [];
 	const agents = [...discovery.agents, ...sessionAgents];
-	const agent = getAgent(agents, agentName);
+	let agent = getAgent(agents, agentName);
+	let resolvedFromTeamBase = false;
+	if (!agent) {
+		const baseName = teamTargetBaseAgent(agentName);
+		const base = baseName === undefined ? undefined : getAgent(agents, baseName);
+		if (base) {
+			agent = { ...base, name: agentName };
+			resolvedFromTeamBase = true;
+		}
+	}
 	if (!agent) {
 		const available = agents.map(candidate => candidate.name).join(", ") || "none";
 		const searched = discovery.searchedDirs?.map(dir => shortenPath(dir)).join(", ") || "none";
@@ -546,7 +559,16 @@ export async function resolveEffectiveSubagentPolicy(
 			`Agent "${agentName}" is disabled in settings. Enable it via /agents, or use a different agent type.${enabled.length > 0 ? ` Available: ${enabled.join(", ")}` : ""}`,
 		);
 	}
-	const effectiveAgent = planMode ? createPlanModeAgent(agent) : agent;
+	const agentRole = resolveExplicitModelRole(agent.model, request.session.settings);
+	const identityOptions: { useTeamRole?: boolean; role?: string } = {};
+	if (agentRole !== undefined) identityOptions.role = agentRole;
+	if (resolvedFromTeamBase) identityOptions.useTeamRole = true;
+	const agentIdentity = resolveTaskAgentIdentity(request.session.settings, agentName, agentMode, identityOptions);
+	const plannedAgent = planMode ? createPlanModeAgent(agent) : agent;
+	const effectiveAgent =
+		applyAgentIdentity && agentIdentity.thinkingLevel !== undefined
+			? { ...plannedAgent, thinkingLevel: agentIdentity.thinkingLevel }
+			: plannedAgent;
 	// An agent declaring `structured: true` keeps its result contract when the caller opts out (`task.structured` off).
 	const schema = resolveSchema(
 		request,
@@ -563,6 +585,15 @@ export async function resolveEffectiveSubagentPolicy(
 		}
 	}
 	const agentModelOverrides = cfgTaskAgentModelOverrides.get(request.session.settings);
+	const legacyAgentModelOverride = Object.hasOwn(agentModelOverrides, agentName)
+		? agentModelOverrides[agentName]
+		: undefined;
+	const configuredModel =
+		agentIdentity.model !== undefined
+			? `modelAgents.${agentName}.model`
+			: legacyAgentModelOverride !== undefined
+				? `task.agentModelOverrides.${agentName}`
+				: undefined;
 	const agentServiceTierOverrides = validateAgentServiceTierOverrides(
 		cfgTaskAgentServiceTierOverrides.get(request.session.settings),
 	);
@@ -591,7 +622,7 @@ export async function resolveEffectiveSubagentPolicy(
 					request,
 					perCallSelector,
 					agent,
-					Object.hasOwn(agentModelOverrides, agentName),
+					configuredModel,
 					userTaggedEffort,
 					// A multi-upstream or otherwise richer parent route cannot grant a simpler selector.
 					parentActiveModel
@@ -601,7 +632,11 @@ export async function resolveEffectiveSubagentPolicy(
 	const parentActiveModelPattern = perCallModelGrants ? undefined : request.session.getActiveModelString?.();
 	const modelResolution = {
 		requestModel: request.model,
-		settingsOverride: agentModelOverrides[agentName],
+		settingsOverride: applyAgentIdentity
+			? (agentIdentity.model ??
+				agentIdentity.legacyModel ??
+				(resolvedFromTeamBase ? agentIdentity.teamModel : undefined))
+			: legacyAgentModelOverride,
 		agentModel: effectiveAgent.model,
 		settings: request.session.settings,
 		activeModelPattern: parentActiveModelPattern,
@@ -629,6 +664,14 @@ export async function resolveEffectiveSubagentPolicy(
 		effectiveAgent,
 		modelOverride,
 		modelRole,
+		...(applyAgentIdentity && agentIdentity.fallback !== undefined
+			? { modelFallbackChain: agentIdentity.fallback }
+			: {}),
+		...(applyAgentIdentity && agentIdentity.thinkingLevel !== undefined
+			? { identityThinkingLevel: agentIdentity.thinkingLevel }
+			: {}),
+		applyAgentIdentity,
+		...(agentMode === undefined ? {} : { agentMode }),
 		serviceTierOverride,
 		compactionThresholdOverride,
 		oauthAccountPools,
@@ -688,7 +731,12 @@ async function applySpawnHook(
 	if (spawnResult?.model === undefined) return policy;
 	const replacement = resolveConfiguredModelPatterns(spawnResult.model, request.session.settings);
 	if (replacement.length === 0) return policy;
-	return { ...policy, modelOverride: replacement, modelRoute: spawnResult.note };
+	return {
+		...policy,
+		modelOverride: replacement,
+		modelRoute: spawnResult.note,
+		applyAgentIdentity: false,
+	};
 }
 
 /** Reserve a session-global agent id only after preflight has succeeded. */
@@ -696,12 +744,18 @@ export async function reserveStructuredSubagentId(
 	session: ToolSession,
 	identity: StructuredSubagentIdentity | undefined,
 ): Promise<string> {
-	if (identity?.id) return identity.id;
+	if (identity?.id) {
+		if (!isPathSafeAgentOutputId(identity.id)) {
+			throw new StructuredSubagentError("preflight", `Invalid agent id: ${JSON.stringify(identity.id)}`);
+		}
+		return identity.id;
+	}
 	const manager =
 		session.agentOutputManager ??
 		new AgentOutputManager(session.getArtifactsDir ?? (() => null), { settings: session.settings });
 	session.agentOutputManager ??= manager;
-	return manager.allocate(sanitizeAgentId(identity?.label) ?? generateTaskName());
+	const label = sanitizeAgentId(identity?.label) ?? sanitizeAgentId(generateTaskName()) ?? generateTaskName();
+	return manager.allocate(label);
 }
 
 interface ArtifactLease {
@@ -764,7 +818,10 @@ function buildExecutorOptions(
 	return {
 		cwd: session.cwd,
 		costGate: session.costGate,
+		hostGrants: session.hostGrants,
 		additionalDirectories: session.additionalDirectories,
+		executionHost: session.executionHost,
+		consoleMode: session.consoleMode,
 		getApiKey: session.getApiKey,
 		credentialSourceSessionId: session.getCredentialSourceSessionId?.(),
 		agent: policy.effectiveAgent,
@@ -784,6 +841,10 @@ function buildExecutorOptions(
 		acquiredAt: request.acquiredAt,
 		modelOverride: policy.modelOverride,
 		modelRole: policy.modelRole,
+		modelFallbackChain: policy.modelFallbackChain,
+		identityThinkingLevel: policy.identityThinkingLevel,
+		applyAgentIdentity: policy.applyAgentIdentity,
+		...(policy.agentMode === undefined ? {} : { agentMode: policy.agentMode }),
 		modelRoute: policy.modelRoute,
 		serviceTierOverride: policy.serviceTierOverride,
 		compactionThresholdOverride: policy.compactionThresholdOverride,
@@ -971,58 +1032,15 @@ function describeSalvagedWork(result: SingleResult): string {
 }
 
 /**
- * Reserve this spawn's place in the root-wide descendant budget. Distinct
- * from the session semaphore: one tree cannot multiply `task.maxConcurrency`
- * by its depth, and a parent blocked on a child transfers its own slot instead
- * of deadlocking the child out.
+ * Non-isolated write-capable spawns share the parent checkout optimistically
+ * (no whole-run writer lease, ADR-0171). A Team base repository is still never
+ * an agent workspace; read-only and isolated runs follow their own paths.
  */
-async function acquireRootSpawnSlot(request: StructuredSubagentRequest, agentId: string): Promise<RootSpawnLease> {
-	const budget = rootSpawnBudgetFor(resolveRootAgentId(request.session));
-	try {
-		return await budget.acquire({
-			agentId,
-			parentAgentId: request.session.getAgentId?.() ?? undefined,
-			signal: request.signal,
-		});
-	} catch (error) {
-		if (request.signal?.aborted) throw error;
-		throw new StructuredSubagentError("preflight", error instanceof Error ? error.message : String(error), {
-			cause: error,
-		});
-	}
-}
-
-/**
- * A non-isolated writer gets an exclusive lease on its checkout for the run.
- * Read-only agents never take one, so scouts stay parallel; a descendant of
- * the current holder (a writer spawning its own writer) joins it.
- */
-async function acquireNonIsolatedWriterLease(
-	request: StructuredSubagentRequest,
-	policy: EffectiveSubagentPolicy,
-	agentId: string,
-): Promise<WriterLease | undefined> {
-	if (policy.isIsolated || policy.planMode || isReadOnlyAgent(policy.effectiveAgent)) return undefined;
-	// Only a real checkout needs cross-spawn write serialization; a plain
-	// directory has no shared git metadata to corrupt.
-	if (!vcs.repo(request.session.cwd)) return undefined;
+function assertTeamSubagentWriteAllowed(request: StructuredSubagentRequest, policy: EffectiveSubagentPolicy): void {
+	if (policy.isIsolated || policy.planMode || isReadOnlyAgent(policy.effectiveAgent)) return;
 	const guard = teamWriteLaunchGuard(request.session.cwd);
 	if (!guard.allowed) {
 		throw new StructuredSubagentError("preflight", guard.reason ?? "This checkout is not an agent workspace.");
-	}
-	try {
-		const parentAgentId = request.session.getAgentId?.() ?? undefined;
-		return await acquireWriterLease(request.session.cwd, {
-			agentId,
-			parentAgentId,
-			ancestorIds: agentAncestorIds(parentAgentId),
-			signal: request.signal,
-		});
-	} catch (error) {
-		if (error instanceof WriterLeaseConflictError) {
-			throw new StructuredSubagentError("preflight", error.message, { cause: error });
-		}
-		throw error;
 	}
 }
 
@@ -1044,8 +1062,6 @@ export async function runStructuredSubagent(request: StructuredSubagentRequest):
 	// failure must carry the exit status and artifact the child produced.
 	let settled: SingleResult | undefined;
 	let retainSalvagedArtifact = false;
-	let rootLease: RootSpawnLease | undefined;
-	let writerLease: WriterLease | undefined;
 	let mergeFailed = false;
 	const onSubprocessResult =
 		request.invocationKind === "eval"
@@ -1075,11 +1091,10 @@ export async function runStructuredSubagent(request: StructuredSubagentRequest):
 				);
 			}
 		}
-		// Admission is root-wide and checkout-wide; both are held only for the
-		// run and released in the finalizer. A read-only scout takes no writer
-		// lease, so parallel research is unaffected.
-		rootLease = await acquireRootSpawnSlot(request, id);
-		writerLease = await acquireNonIsolatedWriterLease(request, policy, id);
+		// Parallel non-isolated writers share this checkout optimistically; only
+		// the Team base-repo guard below can refuse the launch. Concurrency is
+		// bounded by the caller's session semaphore, not a whole-run checkout lease.
+		assertTeamSubagentWriteAllowed(request, policy);
 		// An inline (`detached: false`) spawn keeps its parent's tool call open
 		// until the child finishes: no message to the parent lands before then.
 		const releaseHold =
@@ -1196,16 +1211,6 @@ export async function runStructuredSubagent(request: StructuredSubagentRequest):
 			{ cause: error, result: settled },
 		);
 	} finally {
-		// Free the checkout before artifact cleanup: another queued writer may
-		// start immediately, and cleanup is only local file I/O.
-		try {
-			await writerLease?.release();
-		} catch (error) {
-			logger.warn("writer lease release failed", {
-				error: error instanceof Error ? error.message : String(error),
-			});
-		}
-		rootLease?.release();
 		const shouldRetainArtifacts =
 			request.detached === true ||
 			retainSalvagedArtifact ||

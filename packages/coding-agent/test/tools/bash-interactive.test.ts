@@ -60,6 +60,7 @@ describe("runInteractiveBashPty", () => {
 		const command = `printf 'probe=%s term=%s ci=%s no_color=%s git_editor=%s gpg_tty=%s tty=%s\\n' "\${OMP_PTY_PROBE-unset}" "$TERM" "\${CI-unset}" "\${NO_COLOR-unset}" "\${GIT_EDITOR-unset}" "\${GPG_TTY-unset}" "$([ -t 0 ] && echo yes)"`;
 		const result = await runInteractiveBashPty(headlessUi(), {
 			command,
+			viewer: "custom-view",
 			application: "/bin/bash",
 			args: ["-c", command],
 			cwd: tempDir.path(),
@@ -116,6 +117,7 @@ describe("runInteractiveBashPty", () => {
 			}),
 			{
 				command,
+				viewer: "custom-view",
 				application: "/bin/bash",
 				args: ["-c", command],
 				cwd: tempDir.path(),

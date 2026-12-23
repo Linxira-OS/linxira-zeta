@@ -12,7 +12,7 @@ import type { FetchImpl } from "@linxiraos/pi-ai/types";
 import { getActiveProfile } from "@linxiraos/pi-utils/dirs";
 import { wrapFetchForExtraCa } from "@linxiraos/pi-utils";
 import type { OAuthCredential } from "../session/auth-storage";
-import { buildWellKnownUrls } from "./oauth-discovery";
+import { buildWellKnownUrls, validateOAuthEndpointUrl } from "./oauth-discovery";
 
 /** Credential-id prefix for OMP-managed MCP OAuth credentials keyed by profile and server URL. */
 const MCP_OAUTH_URL_CREDENTIAL_PREFIX = "mcp_oauth:";
@@ -110,6 +110,25 @@ const CALLBACK_PATH = "/callback";
 function isGoogleAuthorizationHost(hostname: string): boolean {
 	const host = hostname.toLowerCase();
 	return host === "accounts.google.com" || host.endsWith(".accounts.google.com");
+}
+
+/**
+ * Slack's OAuth endpoints follow Slack's own `oauth.v2.access` /
+ * `oauth.v2.user.access` contract and do not accept the MCP RFC 8707
+ * `resource` / `scope` arguments. Skipping those on Slack URLs keeps the
+ * hosted Slack MCP flow usable with the discovered or manually configured
+ * Slack endpoints.
+ */
+function isSlackOAuthEndpoint(rawUrl: string, kind: "authorize" | "token"): boolean {
+	try {
+		const url = new URL(rawUrl);
+		if (!/(^|\.)slack\.com$/i.test(url.hostname)) return false;
+		return kind === "token"
+			? /^\/api\/oauth\.v2(?:\.user)?\.access\/?$/.test(url.pathname)
+			: /^\/oauth\/v2(?:_user)?\/authorize\/?$/.test(url.pathname);
+	} catch {
+		return false;
+	}
 }
 
 function hasOAuthScope(scopes: string | null | undefined, scope: string): boolean {
@@ -443,6 +462,13 @@ export class MCPOAuthFlow extends OAuthCallbackFlow {
 	}
 
 	async generateAuthUrl(state: string, redirectUri: string): Promise<{ url: string; instructions?: string }> {
+		// Refuse a non-http(s) endpoint before DCR probes or the browser opener see
+		// it: server-supplied metadata must never pick the opener's scheme.
+		const authUrl = new URL(
+			validateOAuthEndpointUrl(this.config.authorizationUrl, "MCP OAuth authorization endpoint"),
+		);
+		validateOAuthEndpointUrl(this.config.tokenUrl, "MCP OAuth token endpoint");
+
 		if (!this.#resolvedClientId) {
 			await this.#tryRegisterClient(redirectUri);
 			// `unapproved_client` explicitly establishes that registration cannot
@@ -454,7 +480,6 @@ export class MCPOAuthFlow extends OAuthCallbackFlow {
 			}
 		}
 
-		const authUrl = new URL(this.config.authorizationUrl);
 		const params = authUrl.searchParams;
 
 		if (!params.get("response_type")) {
@@ -484,10 +509,11 @@ export class MCPOAuthFlow extends OAuthCallbackFlow {
 			params.set("access_type", "offline");
 		}
 		const existingResource = params.get("resource")?.trim();
+		const slackAuthorize = isSlackOAuthEndpoint(this.config.authorizationUrl, "authorize");
 		if (this.#resource && !this.config.stripSameOriginResource) {
 			// Protected-resource or authorization-server metadata identifies the
 			// requested audience; a query carried by the endpoint URL does not.
-			params.set("resource", this.#resource);
+			if (!slackAuthorize) params.set("resource", this.#resource);
 		} else if (existingResource) {
 			// An embedded resource outranks OMP's server-URL fallback. Gateway-
 			// hosted MCP servers can use origin-only or path-scoped audiences.
@@ -501,7 +527,7 @@ export class MCPOAuthFlow extends OAuthCallbackFlow {
 				this.#resource = undefined;
 			}
 		} else if (this.#resource) {
-			params.set("resource", this.#resource);
+			if (!slackAuthorize) params.set("resource", this.#resource);
 		}
 		params.set("redirect_uri", redirectUri);
 		params.set("state", state);
@@ -523,6 +549,9 @@ export class MCPOAuthFlow extends OAuthCallbackFlow {
 	}
 
 	async exchangeToken(code: string, _state: string, redirectUri: string): Promise<OAuthCredentials> {
+		// Credentials must only ever go to an http/https endpoint; a stored or
+		// discovered config must not be able to select another scheme.
+		const tokenUrl = validateOAuthEndpointUrl(this.config.tokenUrl, "MCP OAuth token endpoint");
 		const params = new URLSearchParams({
 			grant_type: "authorization_code",
 			code,
@@ -539,7 +568,7 @@ export class MCPOAuthFlow extends OAuthCallbackFlow {
 		this.#codeVerifier = undefined;
 
 		// Add client secret if provided
-		if (this.#resource) {
+		if (this.#resource && !isSlackOAuthEndpoint(tokenUrl, "token")) {
 			params.set("resource", this.#resource);
 		}
 		const clientSecret = this.config.clientSecret ?? this.#registeredClientSecret;
@@ -547,7 +576,7 @@ export class MCPOAuthFlow extends OAuthCallbackFlow {
 			params.set("client_secret", clientSecret);
 		}
 
-		const response = await this.#fetch(this.config.tokenUrl, {
+		const response = await this.#fetch(tokenUrl, {
 			method: "POST",
 			headers: {
 				"Content-Type": "application/x-www-form-urlencoded",
@@ -849,28 +878,33 @@ export async function refreshMCPOAuthToken(
 	const optsFromTrailing = typeof resourceOrOpts === "object" ? resourceOrOpts : opts;
 	const fetchImpl: FetchImpl = optsFromTrailing?.fetch ?? wrapFetchForExtraCa(fetch);
 	const resource = typeof resourceOrOpts === "string" ? resourceOrOpts : undefined;
+	// Only ever POST credentials to an http/https endpoint: a stored credential
+	// (including one written by hand or by another client) must not be able to
+	// point refresh at file:/javascript:/data:.
+	const endpointUrl = validateOAuthEndpointUrl(tokenUrl, "MCP OAuth token endpoint");
 	// Filter against the authorization-server origin when known (RFC 8414
 	// permits authorize/token endpoints on separate origins). Fall back to
 	// `tokenUrl` for legacy credentials minted before the issuer was persisted
 	// — same-origin servers (the common case) still match correctly.
-	const filterAnchor = optsFromTrailing?.authorizationUrl ?? tokenUrl;
+	const filterAnchor = optsFromTrailing?.authorizationUrl ?? endpointUrl;
 	const params = new URLSearchParams({
 		grant_type: "refresh_token",
 		refresh_token: refreshToken,
 	});
 	const normalizedClientId = clientId?.trim();
 	if (normalizedClientId) params.set("client_id", normalizedClientId);
+	const slackTokenEndpoint = isSlackOAuthEndpoint(endpointUrl, "token");
 	// Drop redundant indicators so refresh stays consistent with the initial
 	// grant; see {@link filterResourceIndicator} for context.
 	const resolvedResource = filterResourceIndicator(resolveResourceUri(resource), filterAnchor, {
 		stripSameOriginResource: optsFromTrailing?.stripSameOriginResource,
 	});
-	if (resolvedResource) params.set("resource", resolvedResource);
+	if (resolvedResource && !slackTokenEndpoint) params.set("resource", resolvedResource);
 	if (clientSecret) params.set("client_secret", clientSecret);
 	const scope = optsFromTrailing?.scope?.trim();
-	if (scope) params.set("scope", scope);
+	if (scope && !slackTokenEndpoint) params.set("scope", scope);
 
-	const response = await fetchImpl(tokenUrl, {
+	const response = await fetchImpl(endpointUrl, {
 		method: "POST",
 		headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
 		body: params.toString(),
@@ -883,11 +917,21 @@ export async function refreshMCPOAuthToken(
 	}
 
 	const data = (await response.json()) as {
-		access_token: string;
+		access_token?: string;
 		refresh_token?: string;
 		expires_in?: number;
 		scope?: string;
+		ok?: boolean;
+		error?: string;
+		error_description?: string;
 	};
+	// Slack (and similar Web API endpoints) report failure as HTTP 200 with
+	// `{ ok: false, error }` and no access token; never overwrite the stored
+	// credential with an empty access token.
+	if (data.ok === false || typeof data.access_token !== "string" || data.access_token.trim() === "") {
+		const detail = data.error_description ?? data.error;
+		throw new Error(`MCP OAuth refresh returned no access token${detail ? `: ${detail}` : ""}`);
+	}
 	const expiresIn = data.expires_in ?? 3600;
 	const grantedScope = typeof data.scope === "string" ? data.scope.trim() : "";
 	return {

@@ -193,7 +193,7 @@ describe("extension transcript presenters", () => {
 	}
 
 	async function start(): Promise<void> {
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 	}
@@ -258,7 +258,7 @@ describe("extension transcript presenters", () => {
 			usage: USAGE,
 			timestamp: 10,
 		});
-		view.turnUsage.set({ elapsedMs: 50, input: 1, output: 2, cost: 0 });
+		view.turnUsage.set({ elapsedMs: 50, input: 1, output: 2, cost: 0, requests: 1 });
 		await using ui = await nativeShell(mode.shell);
 		ui.click("icon", "copy");
 		expect(copied).toHaveBeenCalledWith("Checking the config\n\nThe config is valid.");

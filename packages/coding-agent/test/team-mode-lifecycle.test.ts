@@ -23,12 +23,16 @@ import { InteractiveMode } from "../src/modes/interactive-mode";
 import { AgentRegistry, type AgentRef } from "../src/registry/agent-registry";
 import { AgentSession } from "../src/session/agent-session";
 import { AuthStorage, SqliteAuthCredentialStore } from "../src/session/auth-storage";
+import { TEAM_MODE_CONTEXT_MESSAGE_TYPE } from "../src/session/messages";
 import { SessionManager } from "../src/session/session-manager";
 import { resolveTeamEntry } from "../src/team/entry";
 import { createTools, type ToolSession } from "../src/tools";
+import { cfgBoardEnabled, cfgTrackingEnabled } from "../src/tools/settings";
 import { createTeamTools, createVibeTools } from "../src/tools/vibe";
 import { initTheme } from "../src/ui/theme/service";
 import { EventBus } from "../src/utils/event-bus";
+import { VibeSessionRegistry } from "../src/vibe/runtime";
+import { isActiveTeamScope, snapshot as readTeamSnapshot } from "../src/vibe/team-rooms";
 import { createModeTerminal, type ModeTerminal } from "./helpers/mode-terminal";
 import { backendAttachTeamMode } from "../src/backend/attach-commands";
 
@@ -181,6 +185,29 @@ describe("Team mode lifecycle", () => {
 		});
 	}
 
+	function currentTeamScope(session: AgentSession) {
+		const manager = session.sessionManager;
+		const parentSessionFile = manager.getSessionFile();
+		if (!parentSessionFile) throw new Error("Expected a Team parent session file");
+		return { ownerId: "Main", parentSessionId: manager.getSessionId(), parentSessionFile };
+	}
+
+	function appendTeamContext(session: AgentSession): void {
+		session.agent.state.messages.push({
+			role: "custom",
+			customType: TEAM_MODE_CONTEXT_MESSAGE_TYPE,
+			content: [{ type: "text", text: "team directive" }],
+			display: false,
+			timestamp: Date.now(),
+		} as never);
+	}
+
+	function hasTeamContext(session: AgentSession): boolean {
+		return session.agent.state.messages.some(
+			message => message.role === "custom" && message.customType === TEAM_MODE_CONTEXT_MESSAGE_TYPE,
+		);
+	}
+
 	it("restores Team mode on cold resume from the persisted journal entry", async () => {
 		const manager = await makeManager();
 		journalTeam(manager);
@@ -217,6 +244,347 @@ describe("Team mode lifecycle", () => {
 		const restored = new Set(harness.session.getEnabledToolNames());
 		for (const name of PREVIOUS_TOOLS) expect(restored.has(name)).toBe(true);
 		expect(restored.has("vibe_spawn")).toBe(false);
+	});
+
+	it("exits Team mode after a committed compaction rotates the transcript segment", async () => {
+		harness = await startHarness(await makeManager());
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		harness.session.sessionManager.appendMessage({
+			role: "assistant",
+			content: [{ type: "text", text: "team work" }],
+			api: "anthropic-messages",
+			provider: "anthropic",
+			model: "claude-sonnet-4-5",
+			usage: {
+				input: 1,
+				output: 1,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 2,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			},
+			stopReason: "stop",
+			timestamp: Date.now(),
+		});
+		await harness.session.flushToDisk();
+		const before = harness.session.sessionManager.getSessionFile();
+		const segmented = harness.session.sessionManager.segmentAfterCompaction();
+		expect(segmented).toBeDefined();
+		expect(segmented).not.toBe(before);
+
+		expect(await harness.mode.handleTeamModeCommand(false)).toBe(true);
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(harness.mode.teamModeEnabled).toBe(false);
+		expect(harness.session.sessionManager.buildSessionContext().mode).toBe("none");
+	});
+
+	it("persists worker tombstones after segment rotation and exits Team mode", async () => {
+		const manager = await makeManager();
+		harness = await startHarness(manager);
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		harness.session.sessionManager.appendMessage({
+			role: "assistant",
+			content: [{ type: "text", text: "team worker work" }],
+			api: "anthropic-messages",
+			provider: "anthropic",
+			model: "claude-sonnet-4-5",
+			usage: {
+				input: 1,
+				output: 1,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 2,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			},
+			stopReason: "stop",
+			timestamp: Date.now(),
+		});
+		await harness.session.flushToDisk();
+		const parentFile = harness.session.sessionManager.getSessionFile();
+		if (!parentFile) throw new Error("Expected parent session file");
+		const parentSessionId = harness.session.sessionManager.getSessionId();
+		const workerDir = parentFile.slice(0, -6);
+		await Bun.write(path.join(workerDir, ".probe"), "");
+		const childManager = SessionManager.create(tempDir.path(), workerDir);
+		const childFile = childManager.getSessionFile();
+		if (!childFile) throw new Error("Expected child session file");
+		await childManager.ensureOnDisk();
+		await childManager.close();
+		const workerId = path.basename(childFile, ".jsonl");
+		const registry = VibeSessionRegistry.global();
+		registry.registerRecordForTests({
+			id: workerId,
+			ownerId: "Main",
+			parentSessionId,
+			parentSessionFile: parentFile,
+			childSessionFile: childFile,
+			state: "running",
+		});
+		const before = manager.getSessionFile();
+		const segmented = manager.segmentAfterCompaction();
+		expect(segmented).toBeDefined();
+		expect(segmented).not.toBe(before);
+
+		expect(await harness.mode.handleTeamModeCommand(false)).toBe(true);
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(manager.buildSessionContext().mode).toBe("none");
+		const workers = registry.view({ ownerId: "Main", parentSessionId, parentSessionFile: parentFile });
+		expect(workers.find(worker => worker.id === workerId)?.state).toBe("dead");
+		const tombstone = manager.getEntries().find(entry => {
+			if (entry.type !== "custom" || entry.customType !== "vibe-session-lifecycle") return false;
+			const data = entry.data as { action?: string; id?: string; reason?: string } | undefined;
+			return data?.action === "tombstone" && data.id === workerId && data.reason === "mode-exit";
+		});
+		expect(tombstone).toBeDefined();
+	});
+
+	it("exits Team mode when worker teardown fails, reports the error, and allows re-entry", async () => {
+		harness = await startHarness(await makeManager());
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		const scope = currentTeamScope(harness.session);
+		expect(isActiveTeamScope(scope)).toBe(true);
+		expect(cfgTrackingEnabled.get(settings)).toBe(true);
+		expect(cfgBoardEnabled.get(settings)).toBe(true);
+		appendTeamContext(harness.session);
+		const registry = VibeSessionRegistry.global();
+		const killAll = vi.spyOn(registry, "killAll").mockRejectedValueOnce(new Error("tombstone write failed"));
+		const error = vi.spyOn(harness.mode, "showError");
+		expect(await harness.mode.handleTeamModeCommand(false)).toBe(false);
+		expect(error).toHaveBeenCalledWith(expect.stringContaining("tombstone write failed"));
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(harness.mode.teamModeEnabled).toBe(false);
+		expect(harness.session.getEnabledToolNames()).not.toContain("vibe_spawn");
+		expect(harness.session.getActiveToolNames()).not.toContain("vibe_spawn");
+		expect(harness.session.getEnabledToolNames()).not.toContain("team_config");
+		expect(harness.session.getAllToolNames()).not.toContain("team_config");
+		expect(hasTeamContext(harness.session)).toBe(false);
+		expect(harness.session.sessionManager.buildSessionContext().mode).toBe("none");
+		expect(isActiveTeamScope(scope)).toBe(false);
+		expect(cfgTrackingEnabled.get(settings)).toBe(false);
+		expect(cfgBoardEnabled.get(settings)).toBe(false);
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
+		expect(killAll).toHaveBeenCalledTimes(1);
+	});
+
+	it("exits Team mode when aborting the active turn fails, then allows re-entry", async () => {
+		harness = await startHarness(await makeManager());
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		const scope = currentTeamScope(harness.session);
+		expect(isActiveTeamScope(scope)).toBe(true);
+		expect(cfgTrackingEnabled.get(settings)).toBe(true);
+		expect(cfgBoardEnabled.get(settings)).toBe(true);
+		appendTeamContext(harness.session);
+		harness.session.agent.state.isStreaming = true;
+		const abort = vi.spyOn(harness.session, "abort").mockRejectedValueOnce(new Error("abort failed"));
+		const error = vi.spyOn(harness.mode, "showError");
+
+		expect(await harness.mode.handleTeamModeCommand(false)).toBe(false);
+
+		expect(abort).toHaveBeenCalledTimes(1);
+		expect(error).toHaveBeenCalledWith(expect.stringContaining("abort failed"));
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(harness.mode.teamModeEnabled).toBe(false);
+		expect(harness.session.getEnabledToolNames()).not.toContain("vibe_spawn");
+		expect(harness.session.getActiveToolNames()).not.toContain("vibe_spawn");
+		expect(harness.session.getEnabledToolNames()).not.toContain("team_config");
+		expect(harness.session.getAllToolNames()).not.toContain("team_config");
+		expect(hasTeamContext(harness.session)).toBe(false);
+		expect(harness.session.sessionManager.buildSessionContext().mode).toBe("none");
+		expect(isActiveTeamScope(scope)).toBe(false);
+		expect(cfgTrackingEnabled.get(settings)).toBe(false);
+		expect(cfgBoardEnabled.get(settings)).toBe(false);
+
+		harness.session.agent.state.isStreaming = false;
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
+	});
+
+	it("exits Team mode through the backend mode_exit path when aborting fails", async () => {
+		harness = await startHarness(await makeManager());
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		const scope = currentTeamScope(harness.session);
+		harness.session.agent.state.isStreaming = true;
+		vi.spyOn(harness.session, "abort").mockRejectedValueOnce(new Error("backend abort failed"));
+
+		await expect(harness.session.exitMode("team")).rejects.toThrow("backend abort failed");
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(harness.session.getEnabledToolNames()).not.toContain("vibe_spawn");
+		expect(harness.session.getActiveToolNames()).not.toContain("vibe_spawn");
+		expect(harness.session.sessionManager.buildSessionContext().mode).toBe("none");
+		expect(isActiveTeamScope(scope)).toBe(false);
+	});
+
+	it("exits Team mode when restoring the pre-Team toolset fails, removing Team tools", async () => {
+		harness = await startHarness(await makeManager());
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		const scope = currentTeamScope(harness.session);
+		const restore = vi
+			.spyOn(harness.session, "deactivateTeamTools")
+			.mockRejectedValueOnce(new Error("tool restore failed"));
+		const error = vi.spyOn(harness.mode, "showError");
+
+		expect(await harness.mode.handleTeamModeCommand(false)).toBe(false);
+
+		expect(restore).toHaveBeenCalledTimes(1);
+		expect(error).toHaveBeenCalledWith(expect.stringContaining("tool restore failed"));
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(harness.mode.teamModeEnabled).toBe(false);
+		expect(harness.session.getEnabledToolNames()).not.toContain("vibe_spawn");
+		expect(harness.session.getActiveToolNames()).not.toContain("vibe_spawn");
+		expect(harness.session.getEnabledToolNames()).not.toContain("team_config");
+		expect(harness.session.getAllToolNames()).not.toContain("team_config");
+		expect(harness.session.sessionManager.buildSessionContext().mode).toBe("none");
+		expect(isActiveTeamScope(scope)).toBe(false);
+		expect(cfgTrackingEnabled.get(settings)).toBe(false);
+		expect(cfgBoardEnabled.get(settings)).toBe(false);
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+	});
+
+	it("retries worker teardown on re-entry after scope persistence fails", async () => {
+		harness = await startHarness(await makeManager());
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		const scope = currentTeamScope(harness.session);
+		const manager = harness.session.sessionManager;
+		const atomic = vi
+			.spyOn(manager, "appendEntriesAtomically")
+			.mockRejectedValueOnce(new Error("tombstone write failed"));
+		const registry = VibeSessionRegistry.global();
+		const killAll = vi.spyOn(registry, "killAll");
+		const error = vi.spyOn(harness.mode, "showError");
+
+		expect(await harness.mode.handleTeamModeCommand(false)).toBe(false);
+
+		expect(atomic).toHaveBeenCalled();
+		expect(error).toHaveBeenCalledWith(expect.stringContaining("tombstone write failed"));
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(harness.session.getEnabledToolNames()).not.toContain("vibe_spawn");
+		expect(harness.session.getActiveToolNames()).not.toContain("vibe_spawn");
+		expect(harness.session.sessionManager.buildSessionContext().mode).toBe("none");
+		expect(isActiveTeamScope(scope)).toBe(false);
+		expect(cfgTrackingEnabled.get(settings)).toBe(false);
+		expect(cfgBoardEnabled.get(settings)).toBe(false);
+		expect(registry.hasFailedModeExit(scope)).toBe(true);
+
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
+		expect(killAll).toHaveBeenCalledTimes(2);
+		expect(registry.hasFailedModeExit(scope)).toBe(false);
+	});
+
+	it("defers compaction segment rotation until Team mode exits and rotates afterwards", async () => {
+		const manager = await makeManager();
+		journalTeam(manager);
+		for (let index = 0; index < 3; index++) {
+			manager.appendMessage({
+				role: "user",
+				content: [{ type: "text", text: `team follow-up ${index}` }],
+				timestamp: Date.now() + index * 2,
+			});
+			manager.appendMessage({
+				role: "assistant",
+				content: [{ type: "text", text: `team answer ${index}` }],
+				api: "anthropic-messages",
+				provider: "anthropic",
+				model: "claude-sonnet-4-5",
+				usage: {
+					input: 1,
+					output: 1,
+					cacheRead: 0,
+					cacheWrite: 0,
+					totalTokens: 2,
+					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+				},
+				stopReason: "stop",
+				timestamp: Date.now() + index * 2 + 1,
+			});
+		}
+		await manager.flush();
+		const extensionRunner = {
+			hasHandlers: (type: string) => type === "session_before_compact",
+			emit: async (event: { type: string; preparation?: { firstKeptEntryId?: string; tokensBefore?: number } }) => {
+				if (event.type !== "session_before_compact" || !event.preparation) return undefined;
+				return {
+					compaction: {
+						summary: "compacted during Team",
+						firstKeptEntryId: event.preparation.firstKeptEntryId,
+						tokensBefore: event.preparation.tokensBefore,
+					},
+				};
+			},
+			emitBeforeAgentStart: async () => undefined,
+		};
+		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		if (!model) throw new Error("Expected claude-sonnet-4-5 in the bundled model catalog");
+		const compactionSettings = Settings.isolated({ "compaction.keepRecentTokens": 1 });
+		const toolSession: ToolSession = {
+			cwd: tempDir.path(),
+			hasUI: false,
+			getSessionFile: () => manager.getSessionFile() ?? null,
+			getSessionSpawns: () => "*",
+			settings: compactionSettings,
+		};
+		const tools = await createTools(toolSession, ["read", "edit", "write", "bash", "todo", "tracking_update"]);
+		const session = new AgentSession({
+			agent: new Agent({ initialState: { model, systemPrompt: ["Test"], tools } }),
+			sessionManager: manager,
+			settings: compactionSettings,
+			modelRegistry,
+			toolRegistry: new Map(tools.map(tool => [tool.name, tool])),
+			builtInToolNames: tools.map(tool => tool.name),
+			createVibeTools: () => createVibeTools(toolSession),
+			createTeamTools: () => createTeamTools(toolSession),
+			extensionRunner: extensionRunner as never,
+		});
+		session.subscribe(() => {});
+		try {
+			await session.enterTeamMode();
+			expect(session.getTeamModeState()).toEqual({ enabled: true });
+			const before = manager.getSessionFile();
+			expect(before).toBeDefined();
+			await session.compact();
+			expect(manager.getSessionFile()).toBe(before);
+
+			await session.exitTeamMode();
+			expect(session.getTeamModeState()).toBeUndefined();
+			expect(manager.getSessionFile()).not.toBe(before);
+			expect(manager.buildSessionContext().mode).toBe("none");
+		} finally {
+			await session.dispose();
+		}
+	});
+
+	it("exits Vibe mode after a committed compaction rotates the transcript segment", async () => {
+		harness = await startHarness(await makeManager());
+		await harness.mode.handleVibeModeCommand();
+		expect(harness.mode.vibeModeEnabled).toBe(true);
+		harness.session.sessionManager.appendMessage({
+			role: "assistant",
+			content: [{ type: "text", text: "vibe work" }],
+			api: "anthropic-messages",
+			provider: "anthropic",
+			model: "claude-sonnet-4-5",
+			usage: {
+				input: 1,
+				output: 1,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 2,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			},
+			stopReason: "stop",
+			timestamp: Date.now(),
+		});
+		await harness.session.flushToDisk();
+		const before = harness.session.sessionManager.getSessionFile();
+		const segmented = harness.session.sessionManager.segmentAfterCompaction();
+		expect(segmented).toBeDefined();
+		expect(segmented).not.toBe(before);
+
+		await expect(harness.mode.handleVibeModeCommand()).resolves.toBe(false);
+		expect(harness.mode.vibeModeEnabled).toBe(false);
+		expect(harness.session.getVibeModeState()).toBeUndefined();
+		expect(harness.session.sessionManager.buildSessionContext().mode).toBe("none");
 	});
 
 	it("re-anchors Team mode after a whole-session fork so /team off persists on the new session", async () => {
@@ -262,6 +630,107 @@ describe("Team mode lifecycle", () => {
 
 		expect(await harness.mode.handleTeamModeCommand(false)).toBe(true);
 		expect(harness.session.getTeamModeState()).toBeUndefined();
+	});
+
+	it("refuses new/drop/fork while Team mode is active and keeps /clear working", async () => {
+		harness = await startHarness(await makeManager());
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		harness.session.sessionManager.appendMessage({
+			role: "user",
+			content: "team context",
+			timestamp: Date.now(),
+		});
+		await harness.session.flushToDisk();
+		const sessionFile = harness.session.sessionManager.getSessionFile();
+		const sessionId = harness.session.sessionManager.getSessionId();
+		const warning = vi.spyOn(harness.mode, "showWarning");
+
+		await expect(harness.session.newSession()).rejects.toThrow("Exit Team mode first");
+		await expect(harness.session.newSession({ drop: true })).rejects.toThrow("Exit Team mode first");
+		await expect(harness.session.moveSession(path.join(tempDir.path(), "other-project"))).rejects.toThrow(
+			"Exit Team mode first",
+		);
+		expect(harness.session.sessionManager.getSessionFile()).toBe(sessionFile);
+		expect(harness.session.sessionManager.getSessionId()).toBe(sessionId);
+		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
+
+		await expect(harness.mode.handleClearCommand()).resolves.toBeUndefined();
+		await expect(harness.mode.handleNewCommand()).resolves.toBeUndefined();
+		await expect(harness.mode.handleForkCommand()).resolves.toBeUndefined();
+		await expect(harness.mode.handleDeleteCommand(true)).resolves.toBeUndefined();
+		await expect(harness.mode.handleMoveCommand(path.join(tempDir.path(), "other-project"))).resolves.toBeUndefined();
+		expect(warning).toHaveBeenCalledTimes(5);
+		expect(warning).toHaveBeenCalledWith("Exit Team mode first.");
+		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
+		expect(harness.session.sessionManager.getSessionFile()).toBe(sessionFile);
+
+		warning.mockClear();
+		await harness.mode.handleResetContextCommand();
+		expect(warning).not.toHaveBeenCalled();
+		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
+	});
+
+	it("retires the departed Team scope when a fork re-anchors Team mode", async () => {
+		harness = await startHarness(await makeManager());
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		harness.session.sessionManager.appendMessage({
+			role: "user",
+			content: "keep collaborating",
+			timestamp: Date.now(),
+		});
+		await harness.session.flushToDisk();
+		const manager = harness.session.sessionManager;
+		const parentSessionFile = manager.getSessionFile();
+		if (!parentSessionFile) throw new Error("Expected parent session file");
+		const scope = {
+			ownerId: "Main",
+			parentSessionId: manager.getSessionId(),
+			parentSessionFile,
+		};
+		const registry = VibeSessionRegistry.global();
+		registry.registerRecordForTests({
+			id: "forked-out-worker",
+			ownerId: "Main",
+			parentSessionId: scope.parentSessionId,
+			parentSessionFile,
+			state: "running",
+		});
+		await registry.syncTeamMembers(scope);
+		expect(readTeamSnapshot(scope).team.members.map(member => member.agentId)).toContain("forked-out-worker");
+		expect(isActiveTeamScope(scope)).toBe(true);
+
+		expect(await harness.session.fork()).toBe(true);
+		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
+		const retired = registry.view(scope).find(worker => worker.id === "forked-out-worker");
+		expect(retired).toMatchObject({ id: "forked-out-worker", state: "dead" });
+		expect(isActiveTeamScope(scope)).toBe(false);
+		expect(await harness.mode.handleTeamModeCommand(false)).toBe(true);
+		expect(harness.session.sessionManager.buildSessionContext().mode).toBe("none");
+	});
+
+	it("exits Team mode and retires room admission when the session is disposed", async () => {
+		harness = await startHarness(await makeManager());
+		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
+		harness.session.sessionManager.appendMessage({
+			role: "user",
+			content: "team before dispose",
+			timestamp: Date.now(),
+		});
+		await harness.session.flushToDisk();
+		const manager = harness.session.sessionManager;
+		const parentSessionFile = manager.getSessionFile();
+		if (!parentSessionFile) throw new Error("Expected parent session file");
+		const scope = {
+			ownerId: "Main",
+			parentSessionId: manager.getSessionId(),
+			parentSessionFile,
+		};
+		expect(isActiveTeamScope(scope)).toBe(true);
+
+		await harness.session.dispose();
+
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(isActiveTeamScope(scope)).toBe(false);
 	});
 
 	it("does not open an overlay on /team on, opens the active workspace on /team and /team hub, and closes it on /team off", async () => {

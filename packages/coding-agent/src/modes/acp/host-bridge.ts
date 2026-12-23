@@ -57,7 +57,7 @@ export class HostAcpBridge {
 		const host = await ensureHost({ cwd, channels: false, recover: true });
 		const base = host.gatewayUrl ?? host.webUrl;
 		if (!base) throw new Error("Zeta host did not report a gateway URL");
-		return new HostAcpBridge(new BackendClient(base), sink, cwd);
+		return new HostAcpBridge(new BackendClient(base, undefined, { enableDevPlugins: true }), sink, cwd);
 	}
 
 	async newSession(cwd: string): Promise<string> {

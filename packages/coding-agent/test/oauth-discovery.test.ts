@@ -8,6 +8,8 @@ import {
 	fetchResourceMetadataScopes,
 	OAuthIssuerMismatchError,
 	rfc9728ProtectedResourceMetadataUrl,
+	UnsafeOAuthEndpointError,
+	validateOAuthEndpointUrl,
 } from "@linxiraos/zeta/mcp/oauth-discovery";
 import { type FetchInput, mockFetch } from "./helpers/fetch-mock";
 
@@ -1025,5 +1027,88 @@ describe("bounded discovery fetches", () => {
 			{ fetch: hangingFetch, signal: AbortSignal.timeout(50) },
 		);
 		expect(scopes).toBeUndefined();
+	});
+});
+
+describe("OAuth endpoint scheme validation", () => {
+	const discoveryMetadata = (authorizationUrl: string, tokenUrl: string): FetchImpl =>
+		mockFetch((input: FetchInput) => {
+			if (String(input) === "https://mcp.example.com/.well-known/oauth-protected-resource/mcp") {
+				return Response.json({ authorization_endpoint: authorizationUrl, token_endpoint: tokenUrl });
+			}
+			return new Response("not found", { status: 404 });
+		});
+
+	it.each([
+		"file:///tmp/authorize",
+		"javascript:alert(document.cookie)",
+		"data:text/html,<script>alert(1)</script>",
+		"/oauth/authorize",
+	])("refuses a %s authorization endpoint from discovery metadata", async authorizationUrl => {
+		const rejection = await discoverOAuthEndpoints("https://mcp.example.com/mcp", undefined, undefined, {
+			fetch: discoveryMetadata(authorizationUrl, "https://auth.example.com/token"),
+		}).catch((error: unknown) => error);
+
+		expect(rejection).toBeInstanceOf(UnsafeOAuthEndpointError);
+		expect((rejection as Error).message).toContain("MCP OAuth discovery authorization endpoint");
+		expect((rejection as Error).message).toContain("http or https");
+	});
+
+	it("refuses a non-http token endpoint from discovery metadata", async () => {
+		const rejection = await discoverOAuthEndpoints("https://mcp.example.com/mcp", undefined, undefined, {
+			fetch: discoveryMetadata("https://auth.example.com/authorize", "file:///tmp/token"),
+		}).catch((error: unknown) => error);
+
+		expect(rejection).toBeInstanceOf(UnsafeOAuthEndpointError);
+		expect((rejection as Error).message).toContain("MCP OAuth discovery token endpoint");
+	});
+
+	it("refuses a non-http endpoint from nested discovery metadata", async () => {
+		const fetchImpl = mockFetch((input: FetchInput) =>
+			String(input) === "https://mcp.example.com/.well-known/oauth-protected-resource/mcp"
+				? Response.json({
+						oauth: {
+							authorization_url: "javascript:alert(1)",
+							token_url: "https://auth.example.com/token",
+						},
+					})
+				: new Response("not found", { status: 404 }),
+		);
+
+		await expect(
+			discoverOAuthEndpoints("https://mcp.example.com/mcp", undefined, undefined, { fetch: fetchImpl }),
+		).rejects.toBeInstanceOf(UnsafeOAuthEndpointError);
+	});
+
+	it("accepts absolute http and https endpoints from discovery metadata", async () => {
+		const oauth = await discoverOAuthEndpoints("https://mcp.example.com/mcp", undefined, undefined, {
+			fetch: discoveryMetadata("http://auth.example.com/authorize", "https://auth.example.com/token"),
+		});
+
+		expect(oauth).toMatchObject({
+			authorizationUrl: "http://auth.example.com/authorize",
+			tokenUrl: "https://auth.example.com/token",
+		});
+	});
+
+	it.each([
+		"file:///tmp/authorize",
+		"javascript:alert(1)",
+		"data:text/html,<script>alert(1)</script>",
+		"ftp://auth.example.com/authorize",
+		"/oauth/authorize",
+		"",
+		"   ",
+	])("refuses %p as an OAuth endpoint", value => {
+		expect(() => validateOAuthEndpointUrl(value, "test.endpoint")).toThrow(UnsafeOAuthEndpointError);
+	});
+
+	it("accepts and trims absolute http/https endpoints", () => {
+		expect(validateOAuthEndpointUrl("  https://auth.example.com/authorize  ", "test.endpoint")).toBe(
+			"https://auth.example.com/authorize",
+		);
+		expect(validateOAuthEndpointUrl("http://127.0.0.1:8080/authorize", "test.endpoint")).toBe(
+			"http://127.0.0.1:8080/authorize",
+		);
 	});
 });

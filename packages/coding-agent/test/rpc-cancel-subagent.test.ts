@@ -90,6 +90,46 @@ describe("handleRpcCancelSubagent", () => {
 		expect(ref?.session).toBeNull();
 	});
 
+	test("cancels the subagent's running and parked descendants too", async () => {
+		emitLifecycle("SubagentA", "started");
+		registerLiveAgent("SubagentA");
+		const globalRegistry = AgentRegistry.global();
+		globalRegistry.register({
+			id: "Child",
+			displayName: "Child",
+			kind: "sub",
+			parentId: "SubagentA",
+			session: {
+				abort: async () => {
+					calls.push("abort:Child");
+				},
+				dispose: async () => {
+					calls.push("dispose:Child");
+				},
+			} as never,
+			sessionFile: path.join(sessionDir, "Child.jsonl"),
+			status: "running",
+		});
+		globalRegistry.register({
+			id: "Grand",
+			displayName: "Grand",
+			kind: "sub",
+			parentId: "Child",
+			session: null,
+			sessionFile: path.join(sessionDir, "Grand.jsonl"),
+			status: "parked",
+		});
+
+		await expect(handleRpcCancelSubagent(registry, "SubagentA")).resolves.toBe(true);
+
+		expect(calls).toContain("dispose:Child");
+		for (const id of ["SubagentA", "Child", "Grand"]) {
+			expect(globalRegistry.get(id)).toMatchObject({ status: "aborted", session: null });
+		}
+		expect(await Bun.file(path.join(sessionDir, "Child.jsonl.tombstone")).exists()).toBe(true);
+		expect(await Bun.file(path.join(sessionDir, "Grand.jsonl.tombstone")).exists()).toBe(true);
+	});
+
 	test("does not touch another session's same-name subagent", async () => {
 		// This session's roster lists SubagentA, but the process-global registry
 		// now holds a different session's agent under the same id.

@@ -1,4 +1,4 @@
-import { lookup } from "./registry";
+import { all, lookup } from "./registry";
 // Side-effect import: the registry only knows a setting once its domain module
 // has run `register()`. The schema helpers below are reached from the gateway
 // panel and `/settings reset`, which can be the first thing to touch config —
@@ -335,6 +335,25 @@ export const SETTINGS_SCHEMA = {
 			group: "Startup & Updates",
 			label: "Auto Resume",
 			description: "Automatically resume the most recent session in the current directory",
+		},
+	},
+
+	"resume.recentCount": {
+		type: "number",
+		default: 3,
+		ui: {
+			tab: "interaction",
+			group: "Startup & Updates",
+			label: "Resume Recent Sessions",
+			description:
+				"Number of recent sessions shown per project in the all-projects resume page before expanding; default 3.",
+			options: [
+				{ value: "1", label: "1" },
+				{ value: "2", label: "2" },
+				{ value: "3", label: "3", description: "Default." },
+				{ value: "5", label: "5" },
+				{ value: "10", label: "10" },
+			],
 		},
 	},
 
@@ -1304,13 +1323,13 @@ export const SETTINGS_SCHEMA = {
 	},
 	"tui.mouse": {
 		type: "boolean",
-		default: false,
+		default: true,
 		ui: {
 			tab: "appearance",
 			group: "Display",
 			label: "Mouse Click-to-Focus",
 			description:
-				"Capture mouse clicks in the main session so live subagent cards and HUD rows focus on click, with a hover highlight on the target. Native text selection becomes Shift+drag and wheel scroll becomes Shift+wheel while on",
+				"Capture mouse clicks in the main session so live subagent cards, HUD rows and controls focus on click, with hover highlights on the target (on by default). Clicks on extension-owned links reach their extension (the link-hint key picks them without the mouse). Native text selection becomes Shift+drag while on, and mouse capture stops native wheel scrolling in inline mode — scroll with the terminal's keyboard scrollback keys or turn this off",
 		},
 	},
 	"tui.tight": {
@@ -1369,17 +1388,6 @@ export const SETTINGS_SCHEMA = {
 		},
 	},
 
-	"display.hideToolActivity": {
-		type: "boolean",
-		default: false,
-		ui: {
-			tab: "appearance",
-			group: "Display",
-			label: "Hide Tool Activity",
-			description: "Hide model-initiated tool calls and results from the transcript",
-		},
-	},
-
 	"display.showTokenUsage": {
 		type: "boolean",
 		default: false,
@@ -1387,7 +1395,7 @@ export const SETTINGS_SCHEMA = {
 			tab: "appearance",
 			group: "Display",
 			label: "Show Token Usage",
-			description: "Show per-turn token usage on assistant messages",
+			description: "Show the turn footer's token usage, cost and step count on assistant messages",
 		},
 	},
 
@@ -1398,7 +1406,7 @@ export const SETTINGS_SCHEMA = {
 			tab: "appearance",
 			group: "Display",
 			label: "Show Turn Time",
-			description: "Show the total prompt-to-yield time (including tool calls) on assistant message usage rows",
+			description: "Show the total prompt-to-yield time (including tool calls) in the turn footer",
 		},
 	},
 	"display.cacheMissMarker": {
@@ -6629,8 +6637,7 @@ export function getDefault<P extends SettingPath>(path: P): SettingValue<P> {
 
 /** Check if a path has UI metadata (should appear in settings panel) */
 export function hasUi(path: SettingPath): boolean {
-	const definition = SETTINGS_SCHEMA[path as keyof Schema];
-	return definition !== undefined && "ui" in definition;
+	return getUi(path) !== undefined;
 }
 
 /**
@@ -6657,12 +6664,23 @@ export function getUi(path: SettingPath): AnyUiMetadata | undefined {
 	return def && "ui" in def ? (def.ui as AnyUiMetadata) : undefined;
 }
 
-/** Get all paths for a specific tab */
+/**
+ * Get all paths for a specific tab. The retained schema carries the
+ * Zeta-owned keys; the registry carries the migrated settings, including
+ * registry-only rows such as `mcp.presets.*`. Enumerate the union once so the
+ * web/desktop panel matches the TUI settings panel.
+ */
 export function getPathsForTab(tab: SettingTab): SettingPath[] {
-	return (Object.keys(SETTINGS_SCHEMA) as SettingPath[]).filter(path => {
-		const ui = getUi(path);
-		return ui?.tab === tab;
-	});
+	const seen = new Set<SettingPath>();
+	const paths: SettingPath[] = [];
+	const add = (path: SettingPath): void => {
+		if (seen.has(path)) return;
+		seen.add(path);
+		if (getUi(path)?.tab === tab) paths.push(path);
+	};
+	for (const path of Object.keys(SETTINGS_SCHEMA) as SettingPath[]) add(path);
+	for (const setting of all()) add(setting.id);
+	return paths;
 }
 
 /** Get the type of a setting */

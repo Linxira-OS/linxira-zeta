@@ -1,8 +1,13 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
+// Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 
 import * as electron from "electron";
+import os from "node:os";
+import path from "node:path";
 import { getWebServerEndpoint } from "../frontend/util/endpoints";
+import { openLinkDestination, type LinkResolveOptions } from "./emain-link-router";
+import { callWithOriginalXdgCurrentDesktopAsync, getWaveConfigDir, getWaveDataDir } from "./emain-platform";
 
 export const WaveAppPathVarName = "WAVETERM_APP_PATH";
 export const WaveAppResourcesPathVarName = "WAVETERM_RESOURCES_PATH";
@@ -97,6 +102,40 @@ export function handleCtrlShiftState(sender: Electron.WebContents, waveEvent: Wa
     }
 }
 
+export function navigationLinkResolveOptions(): LinkResolveOptions {
+    const homeDir = electron.app.getPath("home");
+    return {
+        cwd: process.cwd(),
+        homeDir,
+        dataDir: getWaveDataDir(),
+        configDir: getWaveConfigDir(),
+        tempDir: os.tmpdir(),
+        zetaDir: path.join(homeDir, ".zeta"),
+    };
+}
+
+/** Open one navigation link through the scheme allowlist and path-containment checks. */
+export async function openSafeNavigationUrl(url: string): Promise<boolean> {
+    try {
+        return await openLinkDestination(
+            {
+                openExternal: (target) =>
+                    callWithOriginalXdgCurrentDesktopAsync(() => electron.shell.openExternal(target)),
+                openPath: (filePath) =>
+                    callWithOriginalXdgCurrentDesktopAsync(async () => {
+                        const excuse = await electron.shell.openPath(filePath);
+                        if (excuse) console.error(`Failed to open ${filePath}: ${excuse}`);
+                    }),
+            },
+            url,
+            navigationLinkResolveOptions()
+        );
+    } catch (err) {
+        console.error(`Navigation link failed ${url}:`, err);
+        return false;
+    }
+}
+
 export function shNavHandler(event: Electron.Event<Electron.WebContentsWillNavigateEventParams>, url: string) {
     const isDev = !electron.app.isPackaged;
     if (
@@ -111,12 +150,10 @@ export function shNavHandler(event: Electron.Event<Electron.WebContentsWillNavig
         return;
     }
     event.preventDefault();
-    if (url.startsWith("https://") || url.startsWith("http://") || url.startsWith("file://")) {
-        console.log("open external, shNav", url);
-        electron.shell.openExternal(url);
-    } else {
-        console.log("navigation canceled", url);
-    }
+    void openSafeNavigationUrl(url).then((opened) => {
+        if (opened) console.log("open external, shNav", url);
+        else console.log("navigation canceled", url);
+    });
 }
 
 function frameOrAncestorHasName(frame: Electron.WebFrameMain, name: string): boolean {
@@ -142,7 +179,7 @@ export function shFrameNavHandler(event: Electron.Event<Electron.WebContentsWill
         // this will *not* effect the initial load because srcdoc does not count as an electron navigation
         console.log("open external, frameNav", url);
         event.preventDefault();
-        electron.shell.openExternal(url);
+        void openSafeNavigationUrl(url);
         return;
     }
     if (
@@ -174,7 +211,7 @@ export function shFrameNavHandler(event: Electron.Event<Electron.WebContentsWill
             }
             // If navigation is not to expected port, open externally
             event.preventDefault();
-            electron.shell.openExternal(url);
+            void openSafeNavigationUrl(url);
             return;
         } catch (e) {
             // Invalid URL, fall through to prevent navigation

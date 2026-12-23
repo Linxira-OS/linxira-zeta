@@ -5,7 +5,7 @@ import { type PluginPackageJson, readPluginManifest } from "../plugins/types";
 
 /** Selected extension files and whether a manifest suppresses convention fallback. */
 export interface ExtensionDirectoryResolution {
-	/** Whether package.json declares a non-empty `zeta/omp/pi` extensions array. */
+	/** Whether package.json declares a non-empty `zeta/pi` extensions array. */
 	declared: boolean;
 	/** Existing files selected by the authoritative manifest or directory conventions. */
 	files: string[];

@@ -830,7 +830,7 @@ export async function handleRpcCancelSubagent(
 	// tombstone write is reported here instead of escaping as an unhandled
 	// rejection while the abort is pending.
 	const [released, aborted] = await Promise.allSettled([
-		AgentLifecycleManager.global().release(subagentId, owned.ref, { tombstone: true }),
+		AgentLifecycleManager.global().releaseTree(subagentId, { expected: owned.ref, tombstone: true }),
 		owned.session.abort({ reason: USER_INTERRUPT_LABEL }),
 	]);
 	if (released.status === "rejected") throw released.reason;
@@ -1024,11 +1024,16 @@ async function resolveRequestedRpcModel(
 	return model;
 }
 
-function normalizeHostToolDefinitions(tools: RpcHostToolDefinition[]): RpcHostToolDefinition[] {
+export function normalizeHostToolDefinitions(tools: RpcHostToolDefinition[]): RpcHostToolDefinition[] {
 	return tools.map((tool, index) => {
 		const name = typeof tool.name === "string" ? tool.name.trim() : "";
 		if (!name) {
 			throw new Error(`Host tool at index ${index} must provide a non-empty name`);
+		}
+		if (name.startsWith("mcp__")) {
+			throw new Error(
+				`Host tool "${name}" uses the reserved "mcp__" prefix; set_host_tools cannot register tools whose names begin with "mcp__"`,
+			);
 		}
 		const description = typeof tool.description === "string" ? tool.description.trim() : "";
 		if (!description) {

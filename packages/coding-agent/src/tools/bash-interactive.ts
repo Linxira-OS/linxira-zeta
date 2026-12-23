@@ -9,6 +9,7 @@ import { StreamNewlineNormalizer } from "../utils/stream-newlines";
 import { holdBlockedStatus } from "../utils/run-status";
 import { TerminalGraphicsDecoder } from "../utils/terminal-graphics";
 import { appendImageLinks } from "../utils/image-temp";
+import type { PtyViewer } from "./bash-pty-selection";
 import { resolveOutputMaxColumns, resolveOutputSinkArtifactMaxBytes, resolveOutputSinkHeadBytes } from "./output-meta";
 import { createRoot, effect, nativeRendering, untrack } from "@linxiraos/pi-tui";
 import { notifyTerminal } from "@linxiraos/pi-tui/driver/session";
@@ -114,7 +115,7 @@ class InputWaitWatch {
 		if (Date.now() - this.#lastInput < USER_PRESENT_MS) return;
 		if (cfgPtyNotify.get(this.#settings) === "off") return;
 		notifyTerminal({
-			title: "omp",
+			title: "zetacode",
 			body: "Console waiting for input",
 			type: "console",
 			urgency: "normal",
@@ -136,6 +137,8 @@ export async function runInteractiveBashPty(
 	ui: Pick<NonNullable<AgentToolContext["ui"]>, "custom">,
 	options: {
 		command: string;
+		/** Explicit viewer capability; without it the request degrades to pipes. */
+		viewer: PtyViewer;
 		application: string;
 		args: string[];
 		cwd: string;
@@ -148,6 +151,22 @@ export async function runInteractiveBashPty(
 		onStart?: (pid: number) => void;
 	},
 ): Promise<BashInteractiveResult> {
+	// A native `PtySession` (ConPTY on Windows) is never created without the
+	// explicit viewer token resolved from a local `supportsCustomView` UI.
+	if (options.viewer !== "custom-view") {
+		const notice = "[pty unavailable; ran without]\n";
+		return {
+			exitCode: undefined,
+			cancelled: false,
+			timedOut: false,
+			output: notice,
+			truncated: false,
+			totalLines: 1,
+			totalBytes: notice.length,
+			outputLines: 1,
+			outputBytes: notice.length,
+		};
+	}
 	const settings = await Settings.init();
 	const graphics = new TerminalGraphicsDecoder();
 	const newlines = new StreamNewlineNormalizer();

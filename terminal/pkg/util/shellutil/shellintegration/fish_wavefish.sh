@@ -1,3 +1,4 @@
+# Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 # this file is sourced with -C
 # Add Wave binary directory to PATH
 set -x PATH {{.WSHBINDIR}} $PATH
@@ -17,10 +18,29 @@ function _waveterm_si_blocked
     set -q TMUX; or set -q STY; or string match -q 'tmux*' -- $TERM; or string match -q 'screen*' -- $TERM
 end
 
+function _waveterm_si_osc7_path
+    set -l pwd_path $PWD
+    if command -q cygpath
+        set -l win_path (cygpath -m $PWD 2>/dev/null)
+        if test -n "$win_path"
+            set pwd_path $win_path
+        end
+    end
+    if string match -qr '^[A-Za-z]:' -- $pwd_path
+        printf '/%s' $pwd_path
+    else
+        printf '%s' $pwd_path
+    end
+end
+
 function _waveterm_si_osc7
     _waveterm_si_blocked; and return
-    # Use fish-native URL encoding
-    set -l encoded_pwd (string escape --style=url -- "$PWD")
+    set -l raw_path (_waveterm_si_osc7_path)
+    # Encode the path but keep '/' literal so the URL has a real path part.
+    set -l encoded_pwd (string escape --style=url -- "$raw_path" | string replace -a '%2F' '/' | string replace -a '%2f' '/')
+    if not string match -q '/*' -- $encoded_pwd
+        set encoded_pwd "/$encoded_pwd"
+    end
     printf '\033]7;file://localhost%s\007' $encoded_pwd
 end
 

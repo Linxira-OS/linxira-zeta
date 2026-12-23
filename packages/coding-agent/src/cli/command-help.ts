@@ -44,11 +44,12 @@ export const browserRelayHelp = {
 } satisfies CommandMetadata;
 
 export const channelsHelp = {
-	description: "Inspect, pair, and toggle IM channels (WeChat/Feishu/Telegram/Discord/QQ) without a browser",
+	description: "Inspect, pair, and toggle IM channels (WeChat/Feishu/Telegram/Discord/QQ/Slack) without a browser",
 } satisfies CommandMetadata;
 
 export const pagesHelp = {
-	description: "Open the scoped Team, Rooms, IM, model-control or project-board page hosted by a local zetacode serve",
+	description:
+		"Open the scoped Team, Rooms, IM, model-control, project-board, plugin-management or Settings page (and same-origin Stats at /stats/) hosted by a local zetacode serve",
 } satisfies CommandMetadata;
 
 export const cleanseHelp = {
@@ -129,6 +130,10 @@ export const modelsHelp = { description: "List, search, and refresh available mo
 
 export const pluginHelp = { description: "Manage plugins (install, uninstall, list, etc.)" } satisfies CommandMetadata;
 
+export const mcpHelp = {
+	description: "Manage MCP servers and built-in presets (StyleKit, Sculta)",
+} satisfies CommandMetadata;
+
 export const playHelp = {
 	description: "Replay a /record session recording in the terminal (space pauses, q quits)",
 } satisfies CommandMetadata;
@@ -195,6 +200,11 @@ export const skillHelp = {
 } satisfies CommandMetadata;
 
 export const sshHelp = { description: "Manage SSH host configurations" } satisfies CommandMetadata;
+
+export const remoteHelp = {
+	description:
+		"Configure Remote SSH hosts and attach through a managed loopback tunnel (remote serve owns sessions, tools and execution)",
+} satisfies CommandMetadata;
 
 export const statsHelp = { description: "View usage statistics" } satisfies CommandMetadata;
 

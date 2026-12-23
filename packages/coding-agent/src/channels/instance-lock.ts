@@ -24,6 +24,19 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { ChannelPlatform } from "@linxiraos/pi-channels";
 
+export {
+	acquireChannelAccountLease,
+	channelAccountLeasePath,
+	channelCredentialFingerprint,
+	channelInstanceFingerprint,
+	defaultChannelAccountLeaseDir,
+	readChannelAccountLease,
+	type AcquireChannelAccountLeaseResult,
+	type ChannelAccountLeaseHandle,
+	type ChannelAccountLeaseOwner,
+	type ChannelAccountLeaseSnapshot,
+} from "@linxiraos/pi-channels";
+
 export const CHANNEL_LOCK_FILENAME = "channels.lock";
 
 /** Attempts (15 ms apart) while a contender keeps replacing the lock file. */
@@ -158,7 +171,7 @@ function parseMetadata(text: string): ChannelLockMetadata | null {
 		}
 		// v1: channels: string[] → v2 instances [{id, platform}].
 		if (value.version === 1 && Array.isArray(value.channels)) {
-			const platforms = new Set(["wechat", "feishu", "telegram", "discord", "qq"]);
+			const platforms = new Set(["wechat", "feishu", "telegram", "discord", "qq", "slack"]);
 			return {
 				version: 2,
 				instanceId: value.instanceId,

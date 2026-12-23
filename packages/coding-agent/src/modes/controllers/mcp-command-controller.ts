@@ -16,6 +16,7 @@ import {
 	OAuthIssuerMismatchError,
 	reconnectMCPServers,
 	resolveMCPTransformContext,
+	UnsafeOAuthEndpointError,
 } from "../../mcp";
 import {
 	findMcpServerForAuth,
@@ -48,6 +49,14 @@ import {
 	removeManagedMcpOAuthCredentials,
 } from "../../mcp/oauth-credentials";
 import type { MCPAuthChallenge, MCPConfigFile, MCPServerConfig, MCPServerConnection } from "../../mcp/types";
+import {
+	describeMcpPreset,
+	listMcpPresets,
+	setMcpPresetEnabled,
+	uninstallMcpPreset,
+	type McpManageHost,
+} from "../../mcp/management";
+import { getMcpPreset, getMcpPresetSetting } from "../../mcp/presets";
 import { shortenPath } from "../../utils/render-utils";
 import { copyToClipboard } from "../../utils/clipboard";
 import { openPath } from "../../utils/open";
@@ -211,8 +220,66 @@ export class MCPCommandController {
 			case "reload":
 				await this.#handleReload();
 				break;
+			case "preset":
+				await this.#handlePreset(parts.slice(2));
+				break;
 			default:
 				this.ctx.showError(`Unknown subcommand: ${subcommand}. Type /mcp help for usage.`);
+		}
+	}
+
+	#managementHost(): McpManageHost {
+		return {
+			settings: this.ctx.settings,
+			cwd: () => getProjectDir(),
+			manager: this.ctx.mcpManager,
+			refresh: tools => this.ctx.session.refreshMCPTools(tools),
+		};
+	}
+
+	/** `/mcp preset list|install|uninstall|show <preset>` — one-click built-in presets. */
+	async #handlePreset(args: string[]): Promise<void> {
+		const action = (args[0] ?? "list").toLowerCase();
+		const target = args.slice(1).join(" ").trim();
+		const host = this.#managementHost();
+		try {
+			if (action === "list") {
+				const presets = await listMcpPresets(host);
+				const lines = presets.map(preset => {
+					const state = preset.projectBlocked
+						? currentTheme().fg("warning", "blocked by project settings")
+						: preset.shadowed
+							? currentTheme().fg("warning", `shadowed${preset.shadowedBy ? ` by ${preset.shadowedBy}` : ""}`)
+							: preset.enabled
+								? currentTheme().fg("success", "installed")
+								: currentTheme().fg("muted", "available");
+					const url = preset.url ? currentTheme().fg("dim", ` ${preset.url}`) : "";
+					const kind = preset.readOnly ? "read-only tools" : "tools";
+					return `  ${currentTheme().fg("accent", preset.id)} [${state}]${url} ${currentTheme().fg("muted", `(${preset.toolCount} ${kind}, ${preset.toolExposure})`)}`;
+				});
+				this.#showReport(
+					"Built-in MCP Presets",
+					lines.length > 0 ? lines.join("\n") : currentTheme().fg("muted", "No built-in MCP presets."),
+				);
+				return;
+			}
+			if (!target) {
+				this.ctx.showError(`Preset name required. Usage: /mcp preset ${action} <preset>`);
+				return;
+			}
+			if (action === "show") {
+				const detail = await describeMcpPreset(host, target);
+				this.#showReport(`MCP Preset: ${detail.id}`, JSON.stringify(detail, null, 2));
+				return;
+			}
+			if (action === "install" || action === "uninstall") {
+				const result = await setMcpPresetEnabled(host, target, action === "install");
+				this.#showMessage(["", currentTheme().fg("success", result.message), ""].join("\n"));
+				return;
+			}
+			this.ctx.showError(`Unknown /mcp preset subcommand: ${action}. Use /mcp preset list|install|uninstall|show.`);
+		} catch (error) {
+			this.ctx.showError(error instanceof Error ? error.message : String(error));
 		}
 	}
 
@@ -238,6 +305,7 @@ export class MCPCommandController {
 			"  /mcp resources        List available resources from connected servers",
 			"  /mcp prompts          List available prompts from connected servers",
 			"  /mcp notifications    Show notification capabilities and subscription state",
+			"  /mcp preset list|install|uninstall|show <preset>  Manage built-in MCP presets (StyleKit, Sculta)",
 			"  /mcp help             Show this help message",
 			"",
 		].join("\n");
@@ -394,8 +462,12 @@ export class MCPCommandController {
 									{ protectedScopes: authResult.scopes },
 								);
 							} catch (discoveryError) {
-								// Name a misconfigured advertised server; other failures fall through below.
-								if (discoveryError instanceof OAuthIssuerMismatchError) {
+								// Name a misconfigured advertised server or an endpoint the
+								// browser must not open; other failures fall through below.
+								if (
+									discoveryError instanceof OAuthIssuerMismatchError ||
+									discoveryError instanceof UnsafeOAuthEndpointError
+								) {
 									this.ctx.showError(
 										`Authentication required for "${parsed.initialName}": ${discoveryError.message}`,
 									);
@@ -1026,6 +1098,31 @@ export class MCPCommandController {
 			const filePath = scope === "user" ? userPath : projectPath;
 			const config = await readMCPConfigFile(filePath);
 			if (!config.mcpServers?.[name]) {
+				const preset = getMcpPreset(name);
+				if (preset) {
+					const [userConfig, projectConfig] = await Promise.all([
+						readMCPConfigFile(userPath),
+						cfgMcpEnableProjectConfig.get(this.ctx.settings)
+							? readMCPConfigFile(projectPath)
+							: Promise.resolve(null),
+					]);
+					if (!userConfig.mcpServers?.[name] && !projectConfig?.mcpServers?.[name]) {
+						if (getMcpPresetSetting(preset)?.get(this.ctx.settings)) {
+							try {
+								const result = await uninstallMcpPreset(this.#managementHost(), preset.id);
+								this.#showMessage(["", currentTheme().fg("success", result.message), ""].join("\n"));
+								return;
+							} catch (error) {
+								this.ctx.showError(error instanceof Error ? error.message : String(error));
+								return;
+							}
+						}
+						this.ctx.showError(
+							`Server "${name}" is a built-in MCP preset (mcp.presets.${preset.id}) and is not installed. Use /mcp preset install ${preset.id} to enable it.`,
+						);
+						return;
+					}
+				}
 				this.ctx.showError(`Server "${name}" not found in ${scope} config.`);
 				return;
 			}
@@ -1234,6 +1331,23 @@ export class MCPCommandController {
 		}
 
 		try {
+			// A built-in preset without a real user/project config entry toggles its
+			// setting; never shadow-write it into mcp.json.
+			const preset = getMcpPreset(name);
+			if (preset) {
+				const cwd = getProjectDir();
+				const [userConfig, projectConfig] = await Promise.all([
+					readMCPConfigFile(getMCPConfigPath("user", cwd)),
+					cfgMcpEnableProjectConfig.get(this.ctx.settings)
+						? readMCPConfigFile(getMCPConfigPath("project", cwd))
+						: Promise.resolve(null),
+				]);
+				if (!userConfig.mcpServers?.[name] && !projectConfig?.mcpServers?.[name]) {
+					const result = await setMcpPresetEnabled(this.#managementHost(), preset.id, enabled);
+					this.#showMessage(["", currentTheme().fg("success", result.message), ""].join("\n"));
+					return;
+				}
+			}
 			// A server a built-in transform dropped counts as disabled: enabling it
 			// records an explicit enable, which outranks the transform.
 			const dropped = this.ctx.mcpManager?.getBuiltinDrops().get(name);
@@ -1367,7 +1481,19 @@ export class MCPCommandController {
 				enableProjectConfig: cfgMcpEnableProjectConfig.get(this.ctx.settings),
 			});
 			if (!found) {
-				this.ctx.showError(`Server "${name}" not found.`);
+				const preset = getMcpPreset(name);
+				this.ctx.showError(
+					preset
+						? `Server "${name}" is a built-in MCP preset (mcp.presets.${preset.id}). Use /mcp preset show ${preset.id} or add a user-level same-name server in mcp.json to customize it.`
+						: `Server "${name}" not found.`,
+				);
+				return;
+			}
+			if (found.discovered && this.ctx.mcpManager?.getSource(name)?.provider === "mcp-presets") {
+				const preset = getMcpPreset(name);
+				this.ctx.showError(
+					`Server "${name}" is a built-in MCP preset (mcp.presets.${preset?.id ?? name}); it has no user-editable auth entry. Add a user-level same-name server in mcp.json to customize it, or use /mcp preset show ${preset?.id ?? name}.`,
+				);
 				return;
 			}
 
@@ -1435,7 +1561,23 @@ export class MCPCommandController {
 				enableProjectConfig: cfgMcpEnableProjectConfig.get(this.ctx.settings),
 			});
 			if (!found) {
-				if (!options.silent) this.ctx.showError(`Server "${name}" not found.`);
+				const preset = getMcpPreset(name);
+				if (!options.silent) {
+					this.ctx.showError(
+						preset
+							? `Server "${name}" is a built-in MCP preset (mcp.presets.${preset.id}). Use /mcp preset show ${preset.id} or add a user-level same-name server in mcp.json to customize it.`
+							: `Server "${name}" not found.`,
+					);
+				}
+				return;
+			}
+			if (found.discovered && this.ctx.mcpManager?.getSource(name)?.provider === "mcp-presets") {
+				if (!options.silent) {
+					const preset = getMcpPreset(name);
+					this.ctx.showError(
+						`Server "${name}" is a built-in MCP preset (mcp.presets.${preset?.id ?? name}); it has no user-editable OAuth config. Add a user-level same-name server in mcp.json to customize it.`,
+					);
+				}
 				return;
 			}
 			if (found.config.enabled === false) {
@@ -1582,6 +1724,11 @@ export class MCPCommandController {
 		}
 
 		const { configs, sources } = await loadAllMCPConfigs(getProjectDir(), {
+			// `/mcp enable` rediscovers the whole config set to bind one server:
+			// honor the same scope and Exa filters as startup so an excluded
+			// project can neither supply the definition nor its Exa key.
+			enableProjectConfig: cfgMcpEnableProjectConfig.get(this.ctx.settings),
+			filterExa: true,
 			extensionRoots: this.ctx.session.effectiveExtensionRoots,
 		});
 		const config = configs[name];

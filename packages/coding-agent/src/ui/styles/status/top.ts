@@ -17,7 +17,7 @@
  * compaction starts and where auto-compaction fires.
  */
 import type { UiNode } from "@linxiraos/pi-tui";
-import { type Block, defineRolePainter, EMPTY_BLOCK, type PaintContext } from "@linxiraos/pi-tui/term/paint";
+import { type Block, defineRolePainter, EMPTY_BLOCK, type Hit, type PaintContext } from "@linxiraos/pi-tui/term/paint";
 import { fitStatus } from "@linxiraos/pi-tui/term/painters/status";
 import { visibleWidth } from "@linxiraos/pi-tui/text/width";
 import { fgSgr } from "@linxiraos/pi-tui/theme/color";
@@ -72,7 +72,8 @@ function embeddedPercent(percent: number): string {
 /** Cells the embedded gauge needs for its labels (the window label alone while usage is unknown). */
 function embeddedWidth(context: StatusContext): number {
 	const { percent } = context;
-	const windowLabel = formatNumber(context.window) + compactionMark(context);
+	const mark = compactionMark(context);
+	const windowLabel = formatNumber(context.window) + mark;
 	return (percent === null ? 0 : embeddedPercent(percent).length + 2) + windowLabel.length + 2;
 }
 
@@ -94,8 +95,9 @@ function gauge(look: StatusTopLook, width: number, embedded: boolean, cx: PaintC
 	let windowStart = -1;
 	let scale = width;
 	if (embedded && width >= embeddedWidth(look.context)) {
+		const mark = compactionMark(look.context);
 		percentLabel = percent === null ? "" : embeddedPercent(overflow ? percent : clamped);
-		windowLabel = formatNumber(look.context.window) + compactionMark(look.context);
+		windowLabel = formatNumber(look.context.window) + mark;
 		if (overflow) {
 			percentStart = width - percentLabel.length;
 			windowStart = percentStart - 1 - windowLabel.length;
@@ -194,6 +196,7 @@ function paintTop(node: UiNode, cx: PaintContext): Block {
 	const bandCap = band && caps ? theme.symbols.symbol("sep.powerlineCapLeft") : "";
 
 	let segs = look.segs;
+	const contextNode = look.segs.find(isContext);
 	if (band) segs = segs.filter(seg => seg.key() !== "session_name");
 	const embedded =
 		!chip &&
@@ -222,27 +225,67 @@ function paintTop(node: UiNode, cx: PaintContext): Block {
 	const sepSgr = theme.fgSgr("statusLineSep");
 	const capSgr = bg.replace("\x1b[48;", "\x1b[38;");
 	const unfaint = look.faint ? "\x1b[22m" : "";
-	const group = (texts: readonly string[], separator: string): string =>
-		texts.length === 0 ? "" : `${bg}${fg} ${texts.join(` ${sepSgr}${separator}${fg} `)} ${RESET}`;
-	const left = group(
-		fit.left.map(seg => seg.text),
-		sep.left,
-	);
-	const right = group(
-		fit.right.map(seg => seg.text),
-		sep.right,
-	);
+	const hits: Hit[] = [];
+	const separatorWidth = visibleWidth(sep.left);
+	const highlight = (text: string): string => `${theme.bgFill("selectedBg", text)}${bg}${fg}`;
+	const renderGroup = (slots: readonly (typeof fit.left)[number][], separator: string, baseCol: number): string => {
+		if (slots.length === 0) return "";
+		let out = `${bg}${fg} `;
+		let col = baseCol + 1;
+		slots.forEach((slot, index) => {
+			if (index > 0) {
+				out += ` ${sepSgr}${separator}${fg} `;
+				col += 1 + separatorWidth + 1;
+			}
+			const action = (slot.node.props() as { actions?: { click?: string } }).actions?.click;
+			const text = action && cx.hovered(slot.node) ? highlight(slot.text) : slot.text;
+			if (action) hits.push({ row: 0, col, width: slot.width, height: 1, node: slot.node, act: action });
+			out += text;
+			col += slot.width;
+		});
+		out += ` ${RESET}`;
+		return out;
+	};
+	const leftBase = bandCap ? visibleWidth(bandCap) : 0;
+	const left = renderGroup(fit.left, sep.left, leftBase);
 	const leftRow = left
 		? (bandCap ? `${capSgr}${unfaint}${bandCap}${RESET}` : "") +
 			left +
 			(caps ? `${capSgr}${unfaint}${caps.right}${RESET}` : "")
 		: "";
+	const leftLength = leftRow ? fit.leftWidth : 0;
+	const simple = width === 0 || (chip && (!leftRow || fit.right.length === 0));
+	let middle = "";
+	let rightStart = leftLength;
+	if (!simple) {
+		const middleWidth = Math.max(1, width - fit.leftWidth - fit.rightWidth);
+		middle = gauge(look, middleWidth, embedded, cx);
+		if (contextNode) {
+			const contextAction = (contextNode.props() as { actions?: { click?: string } }).actions?.click;
+			if (contextAction) {
+				if (cx.hovered(contextNode)) middle = `${theme.bgFill("selectedBg", middle)}${bg}`;
+				hits.push({
+					row: 0,
+					col: leftLength,
+					width: middleWidth,
+					height: 1,
+					node: contextNode,
+					act: contextAction,
+				});
+			}
+		}
+		rightStart = leftLength + middleWidth;
+	} else if (leftRow && fit.right.length > 0) {
+		rightStart = leftLength + 1;
+	}
+	const rightBase = caps ? visibleWidth(caps.left) : 0;
+	const right = renderGroup(fit.right, sep.right, rightStart + rightBase);
 	const rightRow = right ? (caps ? `${capSgr}${unfaint}${caps.left}${RESET}` : "") + right : "";
 	let row: string;
-	if (width === 0 || (chip && (!leftRow || !rightRow))) row = leftRow + (leftRow && rightRow ? " " : "") + rightRow;
-	else row = leftRow + gauge(look, Math.max(1, width - fit.leftWidth - fit.rightWidth), embedded, cx) + rightRow;
+	if (simple) row = leftRow + (leftRow && rightRow ? " " : "") + rightRow;
+	else row = leftRow + middle + rightRow;
 	if (look.faint) row = `\x1b[2m${row.replaceAll(RESET, `${RESET}\x1b[2m`)}\x1b[22m`;
-	return { rows: [row] };
+	return { rows: [row], ...(hits.length > 0 ? { hits } : {}) };
 }
 
 defineRolePainter("status", "zeta.status.top", paintTop);

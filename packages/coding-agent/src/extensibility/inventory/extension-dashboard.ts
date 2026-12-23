@@ -10,6 +10,8 @@ export interface ExtensionDashboardRuntime {
 	loadExtensions(disabledIds: string[]): Promise<Extension[]>;
 	toggleProvider(providerId: string): boolean;
 	persistMcpToggle(name: string, enabled: boolean, sourcePath?: string): Promise<void>;
+	/** Persist a built-in preset toggle through its setting (never mcp.json). */
+	persistMcpPresetToggle?(name: string, enabled: boolean): Promise<void>;
 	applyMcpToggle(name: string, enabled: boolean): Promise<void>;
 	subscribeMcpChanges(onChange: () => void): Array<() => void>;
 	mcpSource?: MCPRuntimeSource;

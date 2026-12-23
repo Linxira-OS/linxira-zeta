@@ -1,8 +1,8 @@
 # 0015. Local Super/Repo/Main rooms are a durable log independent of Team DB rooms
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-12
-- **Deciders:** Zeta owner (REQ070 local super/repo/main rooms + resident contacts)
+- **Deciders:** Zeta owner (REQ070 local super/repo/main rooms + resident contacts); owner accepted implemented behavior 2026-12-20
 - **Links:** [design](../super-agent-rooms.md), [runtime docs](../../docs/rooms.md), [room log](../../packages/coding-agent/src/rooms/db.ts), [delivery](../../packages/coding-agent/src/rooms/delivery.ts), [Studio family](../../packages/coding-agent/src/server/pages-host/ops/rooms.ts)
 
 ## Context

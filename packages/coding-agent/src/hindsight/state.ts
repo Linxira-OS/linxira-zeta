@@ -7,7 +7,7 @@ import { cfgMemoryExtractionMode } from "../memory-backend/settings";
 import type { MemoryPromptPreparation } from "../memory-backend/types";
 import type { AgentSession } from "../session/agent-session";
 import { type BankScope, ensureBankExists, type HindsightBankSet } from "./bank";
-import type { HindsightClientApi } from "./client";
+import type { HindsightClientApi, RecallResult } from "./client";
 import type { HindsightConfig } from "./config";
 import {
 	composeRecallQuery,
@@ -46,6 +46,10 @@ interface RecallOutcome {
 export interface HindsightSessionStateApi {
 	readonly client: HindsightClientApi;
 	readonly bankId: string;
+	/** Ordered recall banks (persona then conversation); defaults to `[bankId]`. */
+	readonly recallBankIds?: readonly string[];
+	/** Persona bank reserved for explicit promotion writes. */
+	readonly personaBankId?: string;
 	readonly retainTags?: string[];
 	readonly recallTags?: string[];
 	readonly recallTagsMatch?: "any" | "all" | "any_strict" | "all_strict";
@@ -61,6 +65,10 @@ export interface HindsightSessionStateOptions {
 	sessionId: string;
 	client: HindsightClientApi;
 	bankId: string;
+	/** Ordered recall banks (persona then conversation); defaults to `[bankId]`. */
+	recallBankIds?: readonly string[];
+	/** Persona bank reserved for explicit promotion writes. */
+	personaBankId?: string;
 	/** Tags on project-scoped retains (transcripts and tool writes) — non-empty in per-project-tagged mode. Global tool writes omit them. */
 	retainTags?: string[];
 	/** Tag filter applied to every recall/reflect — non-empty in per-project-tagged mode. */
@@ -245,6 +253,10 @@ export class HindsightSessionState implements HindsightSessionStateApi {
 	sessionId: string;
 	client: HindsightClientApi;
 	bankId: string;
+	/** Ordered recall banks (persona then conversation); defaults to `[bankId]`. */
+	recallBankIds: readonly string[];
+	/** Persona bank reserved for explicit promotion writes. */
+	personaBankId?: string;
 	/** Tags on project-scoped retains (transcripts and tool writes) — non-empty in per-project-tagged mode. Global tool writes omit them. */
 	retainTags?: string[];
 	/** Tag filter applied to every recall/reflect — non-empty in per-project-tagged mode. */
@@ -292,6 +304,9 @@ export class HindsightSessionState implements HindsightSessionStateApi {
 		this.sessionId = options.sessionId;
 		this.client = options.client;
 		this.bankId = options.bankId;
+		this.recallBankIds =
+			options.recallBankIds && options.recallBankIds.length > 0 ? [...options.recallBankIds] : [options.bankId];
+		this.personaBankId = options.personaBankId;
 		this.retainTags = options.retainTags;
 		this.recallTags = options.recallTags;
 		this.recallTagsMatch = options.recallTagsMatch;
@@ -350,6 +365,27 @@ export class HindsightSessionState implements HindsightSessionStateApi {
 		await this.retainQueue.enqueue(toolCallId, items);
 	}
 
+	/**
+	 * Explicit save write to the conversation bank by default, or the persona
+	 * bank when the caller resolved the promotion target.
+	 */
+	async retainFact(
+		content: string,
+		options: { bankId?: string; source?: string; context?: string } = {},
+	): Promise<void> {
+		const bankId = options.bankId ?? this.bankId;
+		await ensureBankExists(this.client, bankId, this.config, this.banksSet);
+		await this.client.retain(bankId, content, {
+			context: options.context ?? this.config.retainContext,
+			metadata: {
+				session_id: this.sessionId,
+				...(options.source ? { source: options.source } : {}),
+			},
+			tags: bankId === this.bankId ? this.retainTags : undefined,
+			async: true,
+		});
+	}
+
 	async flushRetainQueue(): Promise<void> {
 		await this.retainQueue.flush();
 	}
@@ -357,16 +393,34 @@ export class HindsightSessionState implements HindsightSessionStateApi {
 	async recallForContext(query: string, signal?: AbortSignal): Promise<RecallOutcome> {
 		const generation = this.#recallGeneration;
 		try {
-			const response = await this.client.recall(this.bankId, query, {
-				budget: this.config.recallBudget,
-				maxTokens: this.config.recallMaxTokens,
-				types: this.config.recallTypes.length > 0 ? this.config.recallTypes : undefined,
-				tags: this.recallTags,
-				tagsMatch: this.recallTagsMatch,
-				signal,
-			});
-			if (signal?.aborted) return { context: null, ok: false };
-			const results = response.results ?? [];
+			const bankIds = this.recallBankIds.length > 0 ? this.recallBankIds : [this.bankId];
+			const results: RecallResult[] = [];
+			let succeeded = 0;
+			let lastError: unknown;
+			for (const bankId of bankIds) {
+				try {
+					const response = await this.client.recall(bankId, query, {
+						budget: this.config.recallBudget,
+						maxTokens: this.config.recallMaxTokens,
+						types: this.config.recallTypes.length > 0 ? this.config.recallTypes : undefined,
+						tags: this.recallTags,
+						tagsMatch: this.recallTagsMatch,
+						signal,
+					});
+					if (signal?.aborted) return { context: null, ok: false };
+					succeeded++;
+					results.push(...(response.results ?? []));
+				} catch (err) {
+					if (signal?.aborted) return { context: null, ok: false };
+					lastError = err;
+					if (bankIds.length === 1) throw err;
+					logger.debug("Hindsight: recall failed for one scoped bank", {
+						bankId,
+						error: err instanceof Error ? err.message : String(err),
+					});
+				}
+			}
+			if (succeeded === 0 && lastError !== undefined) throw lastError;
 			if (results.length === 0) return { context: null, ok: true };
 			const formatted = formatMemories(results);
 			const block = `<memories>\n${this.config.recallPromptPreamble}\n\n${formatted}\n</memories>`;
@@ -603,6 +657,7 @@ export class HindsightSessionState implements HindsightSessionStateApi {
 			this.config.hindsightApiUrl,
 			Bun.hash(this.config.hindsightApiToken ?? "").toString(16),
 			this.bankId,
+			this.recallBankIds,
 			this.recallTags ?? [],
 			this.recallTagsMatch ?? null,
 		]);

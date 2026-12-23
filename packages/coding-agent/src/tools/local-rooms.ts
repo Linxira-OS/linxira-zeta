@@ -17,8 +17,25 @@ import localRoomReplyDescription from "../prompts/tools/local-room-reply.md" wit
 import { RoomError } from "../rooms/errors";
 import { recordRoomReply, roomRuntime } from "../rooms/transport";
 import type { RoomEvent } from "../rooms/types";
+import { VibeSessionRegistry } from "../vibe/runtime";
 import { isTeamRoomId, post as postTeamRoom, reply as replyTeamRoom, teamRoomScopeForMember } from "../vibe/team-rooms";
 import type { Tool, ToolSession } from "./index";
+
+/**
+ * Team room source identity for this tool caller. An attached owner session
+ * resolves the stored Team scope, so the room admits the owner instead of
+ * rejecting its different transcript id.
+ */
+function teamSourceSessionId(session: ToolSession): string | undefined {
+	const sessionId = session.getSessionId?.() ?? session.sessionManager?.getSessionId?.();
+	if (!sessionId) return undefined;
+	const file = session.getSessionFile();
+	return VibeSessionRegistry.global().ownerScope({
+		getAgentId: () => session.getAgentId?.() ?? null,
+		getSessionId: () => sessionId,
+		getSessionFile: () => file,
+	}).parentSessionId;
+}
 
 export const LOCAL_ROOM_TOOL_NAMES = [
 	"local_room_read",
@@ -83,11 +100,7 @@ export class LocalRoomReadTool implements AgentTool<typeof readSchema, { rooms?:
 					if (!isTeamRoomId(room.id)) return true;
 					if (!memberId) return false;
 					try {
-						teamRoomScopeForMember(
-							room.id,
-							memberId,
-							this.session.getSessionId?.() ?? this.session.sessionManager?.getSessionId?.(),
-						);
+						teamRoomScopeForMember(room.id, memberId, teamSourceSessionId(this.session));
 						return true;
 					} catch {
 						return false;
@@ -107,11 +120,7 @@ export class LocalRoomReadTool implements AgentTool<typeof readSchema, { rooms?:
 				};
 			}
 			if (isTeamRoomId(params.roomId))
-				teamRoomScopeForMember(
-					params.roomId,
-					sender(this.session),
-					this.session.getSessionId?.() ?? this.session.sessionManager?.getSessionId?.(),
-				);
+				teamRoomScopeForMember(params.roomId, sender(this.session), teamSourceSessionId(this.session));
 			const snapshot = rooms.snapshot(params.roomId, {
 				...(params.afterSeq === undefined ? {} : { afterSeq: params.afterSeq }),
 				...(params.limit === undefined ? {} : { limit: params.limit }),
@@ -154,11 +163,7 @@ export class LocalRoomPostTool implements AgentTool<typeof postSchema, { event?:
 		try {
 			const memberId = sender(this.session);
 			if (isTeamRoomId(params.roomId)) {
-				const scope = teamRoomScopeForMember(
-					params.roomId,
-					memberId,
-					this.session.getSessionId?.() ?? this.session.sessionManager?.getSessionId?.(),
-				);
+				const scope = teamRoomScopeForMember(params.roomId, memberId, teamSourceSessionId(this.session));
 				const result = await postTeamRoom(scope.owner, memberId, params.body, scope.room);
 				return { content: [{ type: "text", text: `Posted #${result.event.seq} to room ${params.roomId}.` }] };
 			}
@@ -237,11 +242,7 @@ export class LocalRoomReplyTool implements AgentTool<typeof replySchema, { seq: 
 		try {
 			const memberId = sender(this.session);
 			if (isTeamRoomId(params.roomId)) {
-				const scope = teamRoomScopeForMember(
-					params.roomId,
-					memberId,
-					this.session.getSessionId?.() ?? this.session.sessionManager?.getSessionId?.(),
-				);
+				const scope = teamRoomScopeForMember(params.roomId, memberId, teamSourceSessionId(this.session));
 				const result = await replyTeamRoom(scope.owner, memberId, params.body, params.replyTo, scope.room);
 				return {
 					content: [{ type: "text", text: `Replied as #${result.event.seq}.` }],

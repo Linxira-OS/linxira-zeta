@@ -1,10 +1,11 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
+// Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 
 import { RpcApi } from "@/app/store/wshclientapi";
 import { adaptFromElectronKeyEvent, checkKeyPressed } from "@/util/keyutil";
 import { CHORD_TIMEOUT } from "@/util/sharedconst";
-import { Rectangle, shell, WebContentsView } from "electron";
+import { Rectangle, WebContentsView } from "electron";
 import { createNewWaveWindow, getWaveWindowById } from "emain/emain-window";
 import path from "path";
 import { configureAuthKeyRequestInjection } from "./authkey";
@@ -18,6 +19,7 @@ import {
     resetZoomLevel,
     shFrameNavHandler,
     shNavHandler,
+    openSafeNavigationUrl,
 } from "./emain-util";
 import { ElectronWshClient } from "./emain-wsh";
 import { pasteTrace, pasteTraceEnabled } from "./paste-trace";
@@ -367,12 +369,9 @@ export async function getOrCreateWebViewForTab(waveWindowId: string, tabId: stri
             }
         }
     });
-    tabView.webContents.setWindowOpenHandler(({ url, frameName }) => {
-        if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("file://")) {
-            console.log("openExternal fallback", url);
-            shell.openExternal(url);
-        }
-        console.log("window-open denied", url);
+    tabView.webContents.setWindowOpenHandler(({ url }) => {
+        console.log("window-open requested", url);
+        void openSafeNavigationUrl(url);
         return { action: "deny" };
     });
     tabView.webContents.on("blur", () => {

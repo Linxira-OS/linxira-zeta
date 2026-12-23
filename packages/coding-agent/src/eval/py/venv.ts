@@ -1,7 +1,6 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { $which, isEnoent, type RuntimeInstallPhase, withFileLock } from "@linxiraos/pi-utils";
-import { $ } from "bun";
+import { $which, isEnoent, runHiddenCommand, type RuntimeInstallPhase, withFileLock } from "@linxiraos/pi-utils";
 
 /** Version-keyed Python environment provisioned by uv or a compatible system interpreter. */
 export interface ManagedVenvOptions {
@@ -29,7 +28,7 @@ async function systemPython(options: ManagedVenvOptions): Promise<string> {
 	const candidates = new Set([$which("python3"), $which("python")]);
 	for (const python of candidates) {
 		if (!python) continue;
-		const check = await $`${python} -c ${probe} ${min} ${below}`.quiet().nothrow();
+		const check = await runHiddenCommand([python, "-c", probe, min, below]);
 		if (check.exitCode === 0) return python;
 	}
 	throw new Error(`${options.label} needs \`uv\` or Python ${min}–<${below} on PATH`);
@@ -60,24 +59,31 @@ export async function ensureManagedVenv(
 			const interpreter = uv ?? (await systemPython(options));
 			// A mismatched marker can leave incompatible packages or a partially installed environment.
 			await fs.rm(dir, { recursive: true, force: true });
-			const create = await (
-				uv
-					? $`${uv} venv --quiet --python ${`>=${options.python.min},<${options.python.below}`} ${dir}`
-					: $`${interpreter} -m venv ${dir}`
-			)
-				.quiet()
-				.nothrow();
+			const create = uv
+				? await runHiddenCommand([
+						uv,
+						"venv",
+						"--quiet",
+						"--python",
+						`>=${options.python.min},<${options.python.below}`,
+						dir,
+					])
+				: await runHiddenCommand([interpreter, "-m", "venv", dir]);
 			if (create.exitCode !== 0)
-				throw new Error(`${label} venv failed (exit ${create.exitCode}): ${create.stderr.toString().trim()}`);
-			const pip = await (
-				uv
-					? $`${uv} pip install --quiet --python ${python} ${install}`
-					: $`${python} -m pip install --quiet --disable-pip-version-check ${install}`
-			)
-				.quiet()
-				.nothrow();
+				throw new Error(`${label} venv failed (exit ${create.exitCode}): ${create.stderr.trim()}`);
+			const pip = uv
+				? await runHiddenCommand([uv, "pip", "install", "--quiet", "--python", python, ...install])
+				: await runHiddenCommand([
+						python,
+						"-m",
+						"pip",
+						"install",
+						"--quiet",
+						"--disable-pip-version-check",
+						...install,
+					]);
 			if (pip.exitCode !== 0)
-				throw new Error(`${label} pip install failed (exit ${pip.exitCode}): ${pip.stderr.toString().trim()}`);
+				throw new Error(`${label} pip install failed (exit ${pip.exitCode}): ${pip.stderr.trim()}`);
 			await Bun.write(markerPath, `${key}\n`);
 			return python;
 		},

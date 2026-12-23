@@ -16,6 +16,8 @@ test("lightweight cache resolver matches scoped descriptor inputs", () => {
 		{ providerId: "muse-code", baseUrl: "https://api.meta.example/subscriber/v1" },
 		{ providerId: "opencode-go", baseUrl: "https://opencode.example/go" },
 		{ providerId: "opencode-zen", baseUrl: "https://opencode.example/zen/v1/" },
+		{ providerId: "sarvam", baseUrl: "https://proxy.example/sarvam/v2/" },
+		{ providerId: "neuralwatt", baseUrl: "https://proxy.example/neuralwatt/v1/" },
 		{ providerId: "vllm", baseUrl: "http://vllm.example:8000/v1" },
 	] as const;
 	for (const { providerId, baseUrl } of cases) {
@@ -25,6 +27,41 @@ test("lightweight cache resolver matches scoped descriptor inputs", () => {
 		const options = descriptor.createModelManagerOptions(config);
 		expect(resolveModelCacheProviderId(providerId, config)).toBe(options.cacheProviderId ?? providerId);
 	}
+});
+
+test("Sarvam cache scope follows the endpoint, never the key", () => {
+	const canonical = resolveModelCacheProviderId("sarvam", {});
+	expect(canonical).toBe(resolveModelCacheProviderId("sarvam", { baseUrl: "https://api.sarvam.ai/v2/" }));
+	expect(canonical).toBe(
+		resolveModelCacheProviderId("sarvam", { apiKey: "sk-a", baseUrl: "https://api.sarvam.ai/v2" }),
+	);
+	expect(canonical).not.toBe(resolveModelCacheProviderId("sarvam", { baseUrl: "https://proxy.example/v2" }));
+});
+
+test("Neuralwatt cache scope isolates credentials on the same endpoint", () => {
+	const accountA = resolveModelCacheProviderId("neuralwatt", {
+		apiKey: "nw-account-a",
+		baseUrl: "https://proxy.example/v1",
+	});
+	expect(accountA).toBe(
+		resolveModelCacheProviderId("neuralwatt", {
+			apiKey: "nw-account-a",
+			baseUrl: "https://proxy.example/v1/",
+		}),
+	);
+	expect(accountA).not.toBe(
+		resolveModelCacheProviderId("neuralwatt", {
+			apiKey: "nw-account-b",
+			baseUrl: "https://proxy.example/v1",
+		}),
+	);
+	expect(accountA).not.toBe(
+		resolveModelCacheProviderId("neuralwatt", {
+			apiKey: "nw-account-a",
+			baseUrl: "https://other-proxy.example/v1",
+		}),
+	);
+	expect(accountA).not.toContain("nw-account-a");
 });
 
 test("LiteLLM cache scope isolates credentials on the same proxy", () => {

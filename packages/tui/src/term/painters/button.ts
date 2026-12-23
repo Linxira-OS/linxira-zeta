@@ -40,7 +40,7 @@ export function clickAction(node: UiNode): string {
 }
 
 /** One button's styled label, without the backend's hit. */
-export function buttonLabel(theme: Theme, props: TspButtonProps, focused = false): string {
+export function buttonLabel(theme: Theme, props: TspButtonProps, focused = false, hovered = false): string {
 	const icon = props.busy ? (theme.symbols.spinnerFrames[0] ?? "") : props.icon ? theme.symbols.icon(props.icon) : "";
 	const parts = [icon, props.text ?? "", props.keys && props.keys.length > 0 ? keycaps(props.keys) : ""].filter(
 		part => part !== "",
@@ -61,15 +61,16 @@ export function buttonLabel(theme: Theme, props: TspButtonProps, focused = false
 		default:
 			styled = text;
 	}
-	if (props.on || focused) styled = theme.bg("selectedBg", styled);
+	if (props.on || focused || hovered) styled = theme.bg("selectedBg", styled);
 	return styled;
 }
 
 definePainter("button", (node, cx): Block => {
 	if (cx.width <= 0) return EMPTY_BLOCK;
 	const props = node.props() as TspButtonProps;
-	const row = truncate(buttonLabel(cx.theme, props, cx.focused(node)), cx.width);
 	const inert = props.disabled || props.busy;
+	const hovered = !inert && cx.hovered(node) !== undefined;
+	const row = truncate(buttonLabel(cx.theme, props, cx.focused(node), hovered), cx.width);
 	return {
 		rows: [row],
 		hits: inert ? [] : [{ row: 0, col: 0, width: visibleWidth(row), height: 1, node, act: clickAction(node) }],

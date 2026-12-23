@@ -104,6 +104,13 @@ current Team role/scope constraints.
 - Team role-catalog enforcement is still a later dependency for module-level
   write scopes.
 
+## Implementation status (2026-12-19)
+
+- `/agents` detail actions now include **Groups**, editing comma-separated group memberships directly. Project/user preset files are rewritten in place; editing a bundled preset writes a project override under `.zeta/agents/<name>.md` (the bundled source stays immutable). Validation rejects empty/unknown group ids.
+- Added enhanced presets `release-manager` (发布管理员) and `external-liaison` (对外联络员) with task-contract prompts, explicit tool/spawn/TODO defaults, and host-grant declarations. `release-manager` defaults to read-only checks and blocks `git push`/`git tag`/package publish/`gh release` unless the matching `release.push`/`release.tag`/`release.publish` Host grant is supplied. `external-liaison` is listen-only by default with no `channel_send`/`workspace_run`/`im_control` tools; external listen/send requires `external.listen`/`external.send` Host grants, and prompt text never grants capabilities.
+- `coordinator` is deliberately not added as a preset/rank: per-group functional coordination remains dependent on the ADR-0091/0112 TeamPlan user-confirmation flow; until that flow is available there is no hidden manager role.
+- Existing enhanced presets keep explicit task-contract prompts, tools, spawn lists, and `owns-todo: true`; default model/effort inheritance is unchanged unless a preset deliberately overrides it.
+
 ## Implementation status (2026-12-15)
 
 - User groups persist in `agent-groups.json` under the user/project config
@@ -121,12 +128,18 @@ current Team role/scope constraints.
 ## Open points
 
 1. Exact default tool/model/spawn values for product manager, designer, and
-   other enhanced presets remain tunable in their prompt files.
+   other enhanced presets remain tunable in their prompt files; new presets ship
+   explicit tool/spawn/TODO defaults and host-grant declarations.
 2. Copy/link semantics for Vibe/Team default presets after a built-in preset
    later changes (current mode-specific entries carry `copyOf` metadata).
-3. Group membership editing directly in `/agents` (currently frontmatter).
+3. Group membership editing directly in `/agents` — implemented 2026-12-19 via
+   the **Groups** detail action and project-override rule for bundled presets.
 4. Whether a stricter per-mode role catalog (ADR-0128) further restricts
-   enhanced presets at Team entry points.
+   enhanced presets at Team entry points — Team catalog lands in the same 1.5
+   queue.
+5. Per-group functional `coordinator` remains dependent on the ADR-0091/0112
+   TeamPlan flow; no hidden manager role is created before that confirmation
+   surface exists.
 
 ## Alternatives
 

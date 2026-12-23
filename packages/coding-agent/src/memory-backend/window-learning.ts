@@ -7,6 +7,12 @@ import { tasteWriteScope } from "../taste/consolidate";
 import { cfgTasteEnabled, cfgTasteExtractionMode } from "../taste/settings";
 import { extractTasteWindow } from "../taste/window-extract";
 import { resolveMemoryBackend } from "./resolve";
+import {
+	legacyMemoryScopeBinding,
+	memoryScopeBindingForOperation,
+	memoryScopeStorageKey,
+	type MemoryScopeBinding,
+} from "./scopes";
 import { cfgMemoryBackend, cfgMemoryExtractionMode } from "./settings";
 import type { MemoryLearningWindow } from "./window-types";
 import { WindowLearningQueue } from "./window-queue";
@@ -22,7 +28,9 @@ export interface WindowLearningOptions {
 	modelRegistry: ModelRegistry;
 	agentDir: string;
 	/** SDK-resolved namespace: `im:` binding scopes or the canonical repository scope. */
-	namespace: string;
+	namespace?: string;
+	/** Dual-scope read set and explicit write target; falls back to the single `namespace`. */
+	memoryScopes?: MemoryScopeBinding;
 	taskDepth: number;
 }
 
@@ -91,13 +99,19 @@ export async function startWindowLearning(options: WindowLearningOptions): Promi
 	if (options.taskDepth > 0 || cfgMemoryBackend.get(settings) === "off") {
 		return { stop: async () => {}, flush: async () => {} };
 	}
-	const queue = new WindowLearningQueue(options.agentDir, options.namespace, session.sessionId);
-	// `namespace` is the SDK-resolved value; taste scopes prefer it once the
-	// namespace prerequisite lands, so no cwd/agent identity can leak across bindings.
+	const cwd = session.sessionManager.getCwd();
+	const binding =
+		options.memoryScopes ??
+		(options.namespace ? legacyMemoryScopeBinding(options.namespace) : memoryScopeBindingForOperation({ session }));
+	// Window learning is an ordinary turn writer: its journal keys off the
+	// explicit write target (conversation/legacy namespace), never persona.
+	const writeStorageKey = memoryScopeStorageKey(binding, binding.write) ?? options.namespace ?? cwd;
+	const queue = new WindowLearningQueue(options.agentDir, writeStorageKey, session.sessionId);
 	const scopeContext = {
-		cwd: session.sessionManager.getCwd(),
+		cwd,
 		agentId: session.getAgentId(),
-		namespace: options.namespace,
+		namespace: writeStorageKey,
+		memoryScopes: binding,
 	};
 	let stopped = false;
 	let running: Promise<void> | undefined;
@@ -130,7 +144,13 @@ export async function startWindowLearning(options: WindowLearningOptions): Promi
 							if (window.memory && !window.memoryDone) {
 								if (!backend.learnWindow) throw new Error(`${backend.id} does not implement window learning`);
 								await backend.learnWindow(
-									{ agentDir: options.agentDir, cwd: session.sessionManager.getCwd(), session },
+									{
+										agentDir: options.agentDir,
+										cwd,
+										session,
+										memoryScopes: binding,
+										writeTarget: binding.write,
+									},
 									window,
 								);
 								window.memoryDone = true;

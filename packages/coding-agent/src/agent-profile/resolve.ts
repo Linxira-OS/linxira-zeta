@@ -93,13 +93,17 @@ export function resolveImAgentProfileRuntime(
 	const memoryNamespace = explicitNamespace
 		? `${explicitNamespace}@${context.bindingId}`
 		: `im:${context.instanceId}:${context.profileId}:${context.bindingId}`;
-	// Advisory labels only. The current backends still key off the single
-	// `memoryNamespace` above; entrance privacy is owned by the channel router
-	// and is not available here, so this resolves a non-private conversation.
+	// Entrance privacy comes from the router (`chatType`): only an explicit `dm`
+	// resolves the private-DM scope; an unclassified entrance stays non-private.
+	// A DM never carries a thread qualifier.
+	const kind = context.chatType === "dm" ? "dm" : context.chatType ? "group" : undefined;
+	const threadId = kind === "dm" ? undefined : context.threadId;
 	const memoryScopes = resolveImMemoryScopes({
 		instanceId: context.instanceId,
 		profileId: context.profileId,
 		conversationId: context.bindingId,
+		...(kind === undefined ? {} : { kind }),
+		...(threadId === undefined ? {} : { threadId }),
 	});
 	const persona: AgentProfilePersona | undefined = context.personaText?.trim()
 		? { appendSystemPrompt: context.personaText.trim() }

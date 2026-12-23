@@ -13,6 +13,9 @@ describe("shell process arguments", () => {
 		expect(parseShellProcessArgs(shellProcessArgs(spec))).toEqual(spec);
 		expect(parseShellProcessArgs(shellProcessArgs({ command: "" }))).toEqual({ command: "" });
 		expect(shellProcessArgs(spec).at(-1)).toBe(spec.command);
+		const ptySpec = { command: "true", console: "pty" as const };
+		expect(parseShellProcessArgs(shellProcessArgs(ptySpec))).toEqual(ptySpec);
+		expect(parseShellProcessArgs(["--console", "bogus", "--", "true"])).toBeUndefined();
 	});
 
 	it("reject a command line that is not a spec", () => {

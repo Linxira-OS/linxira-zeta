@@ -36,6 +36,7 @@ import { padTo, spaces, truncate, visibleWidth, wrap } from "../../text/width";
 import { type Block, definePainter, EMPTY_BLOCK, type Hit, type PaintContext, type Painter } from "../paint";
 import { widgetState } from "../widgets";
 import { stack, styledText } from "./layout";
+import { tabBar } from "./tabs";
 
 // ─── Term facts ─────────────────────────────────────────────────────────────
 
@@ -149,6 +150,9 @@ export function pickerState<T>(node: UiNode, name: string, init: () => T): Signa
 
 /** The item id under the pointer (set by the widget on pointer motion). */
 export const PICKER_HOVER = "hover";
+
+/** The picker tab id under the pointer (set by the widget on pointer motion). */
+export const PICKER_TAB_HOVER = "tabHover";
 
 // ─── Scrolling ──────────────────────────────────────────────────────────────
 
@@ -377,14 +381,44 @@ export function keyCapsFor(theme: Theme, keys: readonly string[]): string {
 	return formatKeyCaps(keys, { preset: theme.symbols.preset, platform: keyHintPlatform() });
 }
 
-/** Draw enabled picker action hints with keycaps in the theme's symbol preset. */
-export function actionHintFor(theme: Theme, actions: readonly TspPickerAction[] | undefined): string {
-	const parts: string[] = [];
+/** One clickable action hint segment: visible columns inside the hint row and the action a click runs. */
+export interface PickerHintSegment {
+	readonly start: number;
+	readonly end: number;
+	readonly act: string;
+}
+
+/**
+ * Draw enabled picker action hints with keycaps in the theme's symbol preset,
+ * recording each action's visible columns for pointer hits.
+ */
+export function actionHintLayout(
+	theme: Theme,
+	actions: readonly TspPickerAction[] | undefined,
+): { readonly text: string; readonly segments: readonly PickerHintSegment[] } {
+	let text = "";
+	let col = 0;
+	const segments: PickerHintSegment[] = [];
+	let first = true;
 	for (const action of actions ?? []) {
 		if (!action.keys || action.keys.length === 0 || action.disabled) continue;
-		parts.push(`${keyCapsFor(theme, action.keys)} ${action.label.toLowerCase()}`);
+		if (!first) {
+			text += " · ";
+			col += 3;
+		}
+		first = false;
+		const start = col;
+		const part = `${keyCapsFor(theme, action.keys)} ${action.label.toLowerCase()}`;
+		text += part;
+		col += visibleWidth(part);
+		segments.push({ start, end: col, act: action.id });
 	}
-	return parts.join(" · ");
+	return { text, segments };
+}
+
+/** Draw enabled picker action hints with keycaps in the theme's symbol preset. */
+export function actionHintFor(theme: Theme, actions: readonly TspPickerAction[] | undefined): string {
+	return actionHintLayout(theme, actions).text;
 }
 
 // ─── The default sheet ──────────────────────────────────────────────────────
@@ -410,6 +444,7 @@ export function paintPickerList(node: UiNode, theme: Theme, width: number): { ro
 	const rowWidth = overflow ? width - 1 : width;
 	const bar = overflow ? scrollbar(theme, entries.length, start, visible, end - start) : undefined;
 	const current = new Set(props.current ?? []);
+	const hovered = pickerState<string | null>(node, PICKER_HOVER, () => null)();
 	for (let i = start; i < end; i++) {
 		const entry = entries[i]!;
 		let row: string;
@@ -418,6 +453,7 @@ export function paintPickerList(node: UiNode, theme: Theme, width: number): { ro
 		} else {
 			const item = entry.item;
 			const selected = item.id === props.selected;
+			const isHovered = !selected && item.id === hovered && !item.disabled;
 			const text = term.rows?.[item.id];
 			if (text !== undefined) row = inlineRow(theme, { text, selected, width: rowWidth });
 			else if (term.layout === "inline") {
@@ -436,6 +472,7 @@ export function paintPickerList(node: UiNode, theme: Theme, width: number): { ro
 					labelWidth: term.labelWidth,
 				});
 			}
+			if (isHovered) row = theme.bg("selectedBg", padTo(row, rowWidth));
 			hits.push({ row: rows.length, col: 0, width, height: 1, node, item: item.id });
 		}
 		rows.push(bar ? `${padTo(row, rowWidth)}${bar[i - start]}` : row);
@@ -445,22 +482,38 @@ export function paintPickerList(node: UiNode, theme: Theme, width: number): { ro
 
 /** The hint and note rows under the list. */
 export function paintPickerFooter(node: UiNode, theme: Theme, width: number): string[] {
+	return paintPickerFooterBlock(node, theme, width).rows;
+}
+
+/** The hint and note rows under the list, with hits on the action hints. */
+export function paintPickerFooterBlock(node: UiNode, theme: Theme, width: number): { rows: string[]; hits: Hit[] } {
 	const props = node.props() as TspPickerProps;
 	const term = pickerTerm(node);
 	const rows: string[] = [];
-	const hint = term.hint === undefined ? actionHintFor(theme, props.actions) : term.hint;
+	const hits: Hit[] = [];
+	const actionHint = term.hint === undefined ? actionHintLayout(theme, props.actions) : undefined;
+	const hint = term.hint === undefined ? (actionHint?.text ?? "") : term.hint;
 	if (hint !== null && plainText(hint).length > 0) {
 		// A plain hint is muted; spans carry their own styles (a warning in its place).
 		const text = typeof hint === "string" ? theme.style("muted", hint) : styledText(theme, hint);
-		if (term.hintWrap) rows.push(...wrap(text, width));
-		else rows.push(truncate(text, width, theme.symbols.ellipsis));
+		const wrapped = term.hintWrap ? wrap(text, width) : [truncate(text, width, theme.symbols.ellipsis)];
+		const row = rows.length;
+		rows.push(...wrapped);
+		if (actionHint && wrapped.length === 1) {
+			for (const segment of actionHint.segments) {
+				if (segment.start >= width) continue;
+				const end = Math.min(segment.end, width);
+				if (end <= segment.start) continue;
+				hits.push({ row, col: 2 + segment.start, width: end - segment.start, height: 1, node, act: segment.act });
+			}
+		}
 	}
 	for (const note of term.notes ?? []) {
 		const text = styledText(theme, note);
 		if (text.length === 0) rows.push("");
 		else rows.push(...wrap(text, width));
 	}
-	return rows;
+	return { rows, hits };
 }
 
 /**
@@ -486,6 +539,27 @@ export function paintPickerSheet(node: UiNode, cx: PaintContext): Block {
 	if (typeof props.query === "string" && term.search !== false) {
 		body.push(queryRow(theme, props.query, inner, props.placeholder));
 	}
+	const tabItems = (props.tabs ?? []).map(tab => {
+		const label = typeof tab.label === "string" ? tab.label : styledText(theme, tab.label);
+		return { id: tab.id, label: tab.count === undefined ? label : `${label} ${tab.count}` };
+	});
+	if (tabItems.length > 0) {
+		const hoveredTab = pickerState<string | null>(node, PICKER_TAB_HOVER, () => null)();
+		const tabs = tabBar(theme, tabItems, props.tab, inner, hoveredTab ?? undefined);
+		const top = body.length;
+		for (const zone of tabs.zones) {
+			hits.push({
+				row: top + zone.row + 1,
+				col: 2 + zone.start,
+				width: zone.end - zone.start,
+				height: 1,
+				node,
+				act: "tab",
+				value: zone.id,
+			});
+		}
+		body.push(...tabs.rows);
+	}
 	const list = paintPickerList(node, theme, inner);
 	for (const hit of list.hits) hits.push({ ...hit, row: hit.row + body.length + 1, col: 2 });
 	body.push(...list.rows);
@@ -497,7 +571,10 @@ export function paintPickerSheet(node: UiNode, cx: PaintContext): Block {
 		);
 		if (preview.rows.length > 0) body.push("", ...preview.rows);
 	}
-	body.push(...paintPickerFooter(node, theme, inner));
+	const footer = paintPickerFooterBlock(node, theme, inner);
+	const footerStart = body.length;
+	body.push(...footer.rows);
+	for (const hit of footer.hits) hits.push({ ...hit, row: hit.row + footerStart + 1 });
 	const title = term.title === undefined ? props.title : term.title;
 	const rows = [boxTop(theme, width, title), ...body.map(row => boxRow(theme, width, row)), boxBottom(theme, width)];
 	return { rows, hits: [sheetHit(node, width, rows.length), ...hits] };

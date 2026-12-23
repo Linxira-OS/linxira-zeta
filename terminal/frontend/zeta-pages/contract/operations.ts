@@ -12,13 +12,28 @@ import type {
 	LocalRoomResidentReadModel,
 	LocalRoomSummaryReadModel,
 } from "./read-models";
-import type { LocalRoomContactsReadModel, LocalRoomSnapshotReadModel } from "./read-models";
-import type { TeamGraphReadModel, TeamNodeLifetime } from "./read-models";
+import type {
+	ConfigWriteResult,
+	ExtensibilityReadModel,
+	LocalRoomContactsReadModel,
+	LocalRoomSnapshotReadModel,
+} from "./read-models";
+import type {
+	SessionTabsView,
+	SettingsPanelReadModel,
+	StatsDashboardReadModel,
+	TeamGraphReadModel,
+	TeamNodeLifetime,
+	TokenUsageReadModel,
+	WorkspaceListReadModel,
+} from "./read-models";
 import type { AgentId, CommandRequestId, IdempotencyKey, SessionId, WorkspaceId } from "./ids";
 
 export type EmptyInput = Readonly<Record<string, never>>;
 
 export interface QueryInputMap {
+	/** Host workspace inventory; used by the tab strip's new-session action. */
+	"projects.list": EmptyInput;
 	"team.graph.get": {
 		readonly workspaceId?: WorkspaceId;
 		readonly lifetime?: TeamNodeLifetime;
@@ -31,9 +46,19 @@ export interface QueryInputMap {
 	"room.get": { readonly roomId: string };
 	"room.log.read": { readonly roomId: string; readonly afterSeq?: number; readonly limit?: number };
 	"room.contacts.list": { readonly roomId: string };
+	"skills.get": EmptyInput;
+	"usage.get": EmptyInput;
+	/** Native dashboard endpoint the statistics action probes first. */
+	"stats.dashboard": EmptyInput;
+	/** Global backend-owned session tab strip (TUI/attach and web share one store). */
+	"tabs.list": EmptyInput;
+	/** Full localized web Settings panel; credentials are always masked. */
+	"settings.panel.get": SettingsPanelGetInput;
 }
 
 export interface QueryResultMap {
+	/** Host workspace inventory. */
+	"projects.list": WorkspaceListReadModel;
 	"team.graph.get": TeamGraphReadModel;
 	"rooms.list": { readonly rooms: ReadonlyArray<LocalRoomSummaryReadModel> };
 	"room.get": LocalRoomSnapshotReadModel;
@@ -43,6 +68,13 @@ export interface QueryResultMap {
 		readonly lastSeq: number;
 	};
 	"room.contacts.list": LocalRoomContactsReadModel;
+	"skills.get": ExtensibilityReadModel;
+	"usage.get": TokenUsageReadModel;
+	"stats.dashboard": StatsDashboardReadModel;
+	/** Backend-owned session tab strip with live availability and optimistic revision. */
+	"tabs.list": SessionTabsView;
+	/** Normalized Settings panel payload; credential values stay masked. */
+	"settings.panel.get": SettingsPanelReadModel;
 }
 
 export type QueryName = keyof QueryInputMap & keyof QueryResultMap;
@@ -69,6 +101,34 @@ export interface CommandInputMap {
 		readonly body: string;
 		/** First-level member ids; absent keeps the room default (main). */
 		readonly targets?: ReadonlyArray<string>;
+		/** Optional target workspace/session; must match the room's real owner/workspace. */
+		readonly workspaceId?: WorkspaceId;
+		readonly sessionId?: SessionId;
+	};
+	/**
+	 * Spawn one direct first-level Team worker from the role catalog. Requires
+	 * the active Team owner/workspace/session (validated by the Host).
+	 */
+	"team.worker.spawn": {
+		readonly role: string;
+		readonly lifecycle?: "resident" | "ephemeral";
+		readonly persona?: string;
+		readonly name?: string;
+		readonly prompt?: string;
+		readonly model?: string;
+		readonly thinking?: string;
+		readonly cwd?: string;
+		readonly cli?: "fast" | "good";
+		readonly workspaceId?: WorkspaceId;
+		readonly sessionId?: SessionId;
+	};
+	/** Change model/thinking on an existing direct first-level Team worker. */
+	"team.worker.configure": {
+		readonly workerId: string;
+		readonly model?: string;
+		readonly thinking?: string;
+		readonly workspaceId?: WorkspaceId;
+		readonly sessionId?: SessionId;
 	};
 	"room.post": {
 		readonly roomId: string;
@@ -81,6 +141,111 @@ export interface CommandInputMap {
 	"room.round.stop": { readonly roomId: string; readonly roundId: string };
 	"room.resident.park": { readonly roomId: string; readonly agentId: string };
 	"room.resident.revive": { readonly roomId: string; readonly agentId: string };
+	"plugins.setEnabled": {
+		readonly name: string;
+		readonly enabled: boolean;
+		readonly scope?: "user" | "project";
+	};
+	"plugins.install": {
+		readonly source: string;
+		readonly scope?: "user" | "project";
+	};
+	"plugins.uninstall": {
+		readonly name: string;
+		readonly scope?: "user" | "project";
+	};
+	"plugins.upgrade": {
+		readonly name: string;
+		readonly scope?: "user" | "project";
+	};
+	/** Hand the probed statistics dashboard deep link to the system browser. */
+	"usage.openDashboard": EmptyInput;
+	/** Create a live session in an explicitly named registered workspace. */
+	"session.create": {
+		readonly workspaceId: WorkspaceId;
+		readonly noContextFiles?: boolean;
+		readonly model?: string;
+	};
+	/** Open (or refresh) a backend-owned tab for an existing session. */
+	"tabs.open": TabsOpenInput;
+	/** Activate one tab; `revision` enables optimistic conflict detection. */
+	"tabs.activate": TabsActivateInput;
+	/** Close one tab view (never stops the backend session). */
+	"tabs.close": TabsCloseInput;
+	/** Persist one Settings panel path through the existing gateway writer. */
+	"settings.panel.set": SettingsPanelSetInput;
+}
+
+/** Open (or refresh) a backend-owned tab for an existing session. */
+export interface TabsOpenInput {
+	readonly sessionId: string;
+	readonly cwd?: string;
+	readonly title?: string;
+	/** Defaults to true: opening activates the tab and updates the Pages selection. */
+	readonly activate?: boolean;
+	/** Must match the conversation context workspace when one is selected. */
+	readonly workspaceId?: WorkspaceId;
+}
+
+/** Activate one tab; `revision` enables optimistic conflict detection. */
+export interface TabsActivateInput {
+	readonly tabId: string;
+	readonly revision?: number;
+}
+
+/** Close one tab view (never stops the backend session). */
+export interface TabsCloseInput {
+	readonly tabId: string;
+	readonly revision?: number;
+}
+
+/** Query input for the localized web Settings panel. */
+export interface SettingsPanelGetInput {
+	readonly lang?: "en" | "zh";
+}
+
+/** Persist one Settings panel path through the existing gateway writer. */
+export interface SettingsPanelSetInput {
+	readonly path: string;
+	readonly value: unknown;
+	readonly lang?: "en" | "zh";
+}
+
+/** Result of `settings.panel.set`: effective value plus the refreshed panel. */
+export interface SettingsPanelSetResult {
+	readonly ok: true;
+	readonly path: string;
+	readonly value: unknown;
+	/** Layer that still shadows the written global value, when any. */
+	readonly overriddenBy?: string;
+	readonly panel: SettingsPanelReadModel;
+}
+
+/** Consumed subset of the Host `OperatorStateSnapshot` returned by `session.create`. */
+export interface SessionCreateResult {
+	readonly sessionId: SessionId;
+	readonly sessionTitle?: string;
+}
+
+/** Projected facts of one user-initiated first-level Team worker spawn. */
+export interface TeamWorkerSpawnResult {
+	readonly workerId: string;
+	readonly jobId: string;
+	readonly role: string;
+	readonly cli: "fast" | "good";
+	readonly lifecycle?: "resident" | "ephemeral";
+	readonly personaId?: string;
+	readonly model?: string;
+	readonly thinking?: string;
+}
+
+/** Outcome of one `team.worker.configure` model/thinking change. */
+export interface TeamWorkerConfigureResult {
+	readonly workerId: string;
+	readonly model?: string;
+	readonly thinking?: string;
+	/** True when the change was also applied to a live local child session. */
+	readonly liveUpdated: boolean;
 }
 
 export interface CommandResultMap {
@@ -88,11 +253,24 @@ export interface CommandResultMap {
 	"room.member.add": LocalRoomMemberReadModel;
 	"room.member.remove": { readonly removed: true };
 	"team.room.post": { readonly seq: number };
+	"team.worker.spawn": TeamWorkerSpawnResult;
+	"team.worker.configure": TeamWorkerConfigureResult;
 	"room.post": LocalRoomPostReadModel;
 	"room.markRead": { readonly roomId: string; readonly seq: number };
 	"room.round.stop": LocalRoomEventReadModel;
 	"room.resident.park": LocalRoomResidentReadModel;
 	"room.resident.revive": LocalRoomResidentReadModel;
+	"plugins.setEnabled": ConfigWriteResult;
+	"plugins.install": ConfigWriteResult;
+	"plugins.uninstall": ConfigWriteResult;
+	"plugins.upgrade": ConfigWriteResult;
+	"usage.openDashboard": ConfigWriteResult;
+	/** New session snapshot; the pages tab strip consumes its `sessionId`. */
+	"session.create": SessionCreateResult;
+	"tabs.open": SessionTabsView;
+	"tabs.activate": SessionTabsView;
+	"tabs.close": SessionTabsView;
+	"settings.panel.set": SettingsPanelSetResult;
 }
 
 export type CommandName = keyof CommandInputMap & keyof CommandResultMap;
@@ -185,11 +363,20 @@ export interface ClientEventBase {
 }
 
 export type ClientEvent =
+	| (ClientEventBase & { readonly kind: "snapshot"; readonly snapshot: unknown })
 	| (ClientEventBase & { readonly kind: "state.changed" })
 	| (ClientEventBase & { readonly kind: "command.accepted"; readonly accepted: ClientCommandAccepted })
 	| (ClientEventBase & { readonly kind: "command.receipt"; readonly receipt: CommandReceipt })
 	| (ClientEventBase & { readonly kind: "resync.required"; readonly reason: string })
-	| (ClientEventBase & { readonly kind: "diagnostics.changed" });
+	| (ClientEventBase & { readonly kind: "diagnostics.changed" })
+	| (ClientEventBase & {
+			readonly kind: "conversation.changed";
+			readonly sessionId: SessionId;
+			readonly streamSeq: number;
+			readonly eventSeq: number;
+			readonly update: unknown;
+	  })
+	| (ClientEventBase & { readonly kind: "computer.changed"; readonly change: unknown });
 
 export type SubscriptionScope =
 	| { readonly scope: "all" }

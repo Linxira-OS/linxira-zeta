@@ -25,6 +25,7 @@ import {
 	discoverOAuthEndpoints,
 	fetchResourceMetadataScopes,
 	insufficientScopeOf,
+	validateOAuthEndpointUrl,
 	type OAuthEndpoints,
 } from "./oauth-discovery";
 import {
@@ -269,6 +270,9 @@ export async function findMcpServerForAuth(
 	const config = mcpManager?.getServerConfig(name);
 	const source = mcpManager?.getSource(name);
 	if (!config || !source) return null;
+	// A manager that loaded before the opt-out was applied can still expose a
+	// project row; never resurrect it through the user-config fallback.
+	if (!enableProjectConfig && source.level === "project") return null;
 
 	return { filePath: userPath, scope: "user", config, discovered: true };
 }
@@ -372,12 +376,45 @@ export async function probeMcpConnection(
 }
 
 /**
+ * Explicit endpoint pair from the server's `oauth` block. Providers without
+ * metadata discovery (e.g. Slack hosted MCP with manual client credentials)
+ * can launch the browser flow without an anonymous server probe first.
+ */
+function configuredOAuthEndpoints(config: MCPServerConfig): OAuthEndpoints | undefined {
+	const oauth = config.oauth;
+	const authorizationUrl = oauth?.authorizationUrl?.trim();
+	const tokenUrl = oauth?.tokenUrl?.trim();
+	if (!authorizationUrl && !tokenUrl) return undefined;
+	if (!authorizationUrl || !tokenUrl) {
+		throw new Error("oauth.authorizationUrl and oauth.tokenUrl must both be set for explicit OAuth endpoints.");
+	}
+	for (const [field, value] of [
+		["oauth.authorizationUrl", authorizationUrl],
+		["oauth.tokenUrl", tokenUrl],
+	] as const) {
+		validateOAuthEndpointUrl(value, field);
+	}
+	const clientId = oauth?.clientId?.trim();
+	const scopes = oauth?.scope?.trim();
+	const resource = oauth?.resource?.trim();
+	return {
+		authorizationUrl,
+		tokenUrl,
+		...(clientId ? { clientId } : {}),
+		...(scopes ? { scopes } : {}),
+		...(resource ? { resource } : {}),
+	};
+}
+
+/**
  * Resolve the OAuth endpoints a reauth needs from the server itself:
  * probe anonymously first (nothing destructive has happened yet), then either
  * take discovery metadata (a clean `initialize` is only weak evidence per the
  * MCP spec, so honor the explicit reauth when the server advertises OAuth) or
  * analyze the auth failure and discover from it. A tool-level challenge
- * overrides the clean probe result.
+ * overrides the clean probe result. Explicitly configured endpoints win
+ * without network discovery, so providers such as Slack MCP work with just
+ * client credentials in mcp.json.
  */
 export async function resolveMcpOAuthEndpointsFromServer(
 	config: MCPServerConfig,
@@ -404,6 +441,8 @@ export async function resolveMcpOAuthEndpointsFromServer(
 				: `stdio servers manage their own credentials, so Zeta has no OAuth to reauthorize. If the service supports OAuth over HTTP, configure it as ${httpHint} instead.`,
 		);
 	}
+	const explicitEndpoints = configuredOAuthEndpoints(config);
+	if (explicitEndpoints) return explicitEndpoints;
 	let connectionSucceeded = false;
 	let connectionError: Error | undefined;
 	try {
@@ -514,11 +553,12 @@ export interface McpOAuthFlowRunOptions extends McpOAuthFlowPresentation {
 export async function runMcpOAuthFlow(opts: McpOAuthFlowRunOptions): Promise<OAuthFlowResult> {
 	let parsedAuthUrl: URL;
 	try {
-		parsedAuthUrl = new URL(opts.authUrl);
-		new URL(opts.tokenUrl);
-	} catch {
+		parsedAuthUrl = new URL(validateOAuthEndpointUrl(opts.authUrl, "Authorization URL"));
+		validateOAuthEndpointUrl(opts.tokenUrl, "Token URL");
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
 		throw new Error(
-			`Invalid OAuth URLs. Please check:\n  Authorization URL: ${opts.authUrl}\n  Token URL: ${opts.tokenUrl}`,
+			`Invalid OAuth URLs. ${reason}\n  Authorization URL: ${opts.authUrl}\n  Token URL: ${opts.tokenUrl}`,
 		);
 	}
 

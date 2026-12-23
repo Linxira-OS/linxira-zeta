@@ -13,6 +13,7 @@
 import { type Accessor, type JSXNode, read, type Reactive, signal } from "@linxiraos/pi-tui";
 import type { PickerTerm } from "@linxiraos/pi-tui/term/painters/picker";
 import type { TspPickerAction, TspPickerColumn, TspPickerItem, TspPickerProps } from "@linxiraos/pi-wire";
+import { M } from "../../../i18n";
 import { cancelKbd, confirmKbd } from "../../keys/hints";
 
 /** Key of the picker child; its events arrive at this keypath. */
@@ -35,7 +36,7 @@ export function pickerAction(
 }
 
 /** The `Close` action every sheet ends its bar with, on the selector cancel key (`tui.select.cancel`). */
-export function closeAction(label = "Close"): TspPickerAction {
+export function closeAction(label = M.selectCloseAction): TspPickerAction {
 	return pickerAction("close", label, cancelKbd(), { end: true });
 }
 
@@ -80,7 +81,7 @@ export function SelectSheet(props: SelectSheetProps): JSXNode {
 	);
 	const has = (id: string): boolean => items().some(item => item.id === id);
 	const actions = [
-		pickerAction("confirm", props.confirmLabel ?? "Select", confirmKbd(), { primary: true }),
+		pickerAction("confirm", props.confirmLabel ?? M.selectConfirmAction, confirmKbd(), { primary: true }),
 		closeAction(),
 	];
 	return (
@@ -90,7 +91,7 @@ export function SelectSheet(props: SelectSheetProps): JSXNode {
 				title={props.title}
 				subtitle={() => read(props.subtitle)}
 				icon={props.icon}
-				noun={props.noun ?? "options"}
+				noun={props.noun ?? M.selectNounOptions}
 				size="md"
 				layout="rows"
 				preview="none"

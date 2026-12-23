@@ -7,6 +7,7 @@ import { type Block, defineRolePainter } from "@linxiraos/pi-tui/term/paint";
 import { inputLine } from "@linxiraos/pi-tui/term/painters/prefs";
 import { wrap } from "@linxiraos/pi-tui/text/width";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
+import { M } from "../../../i18n";
 import { hangingWrap } from "../tools/frame";
 import {
 	type AsyncLine,
@@ -120,5 +121,5 @@ defineRolePainter("col", "zeta.mcpAddWizard", (node, cx): Block => {
 			content.push(...part);
 		});
 	content.push("");
-	return { rows: boxRows(cx.theme, "Add MCP Server", content, cx.width) };
+	return { rows: boxRows(cx.theme, M.mcpWizardTitle, content, cx.width) };
 });

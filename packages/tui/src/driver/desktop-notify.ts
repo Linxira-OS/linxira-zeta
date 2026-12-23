@@ -116,6 +116,7 @@ export function sendDesktopNotification(message: string | TerminalNotification):
 			stdin: "ignore",
 			stdout: "ignore",
 			stderr: "ignore",
+			windowsHide: true,
 		}).unref();
 	} catch {
 		// Best-effort: a failed spawn is silent.

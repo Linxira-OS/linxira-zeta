@@ -42,7 +42,29 @@
 
 2026-12-18：57 条本地历史分支已完成审计并全部退役（唯一提交归档于
 `~/.zeta/parked-evidence/2026-12-18/branch-cleanup/branches.bundle`，17 MB）；
-`main` 是当前唯一本地分支。当前无在册分支。
+`main` 是当前唯一本地分支。当前在册分支见下表（2026-12-19 并行任务批次，
+worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/worktree）。
+
+| 分支 | 类别 | 内容 | 负责人 | 建立 | 何时删 |
+|---|---|---|---|---|---|
+| `fix/tui-clickable-actions` | fix | Audit TUI overlay footers and make action hints clickable across TSP/TUI pages | main/TuiClickableOverlays | 2026-12-23 | 主代理回收增量并合入后删，删前记 SHA |
+| `docs/adr-15-queue-governance` | docs | 记录 ADR-0128/0092/0094/0114/0147 进入 1.5 主线队列，接受 ADR-0114 范围并同步台账/ADR 索引 | main/Governance | 2026-12-19 | owner 要求清理/合并后删，删前记 SHA |
+| `feat/team-catalog-identity-128-92` | feat | ADR-0128 Team projects/modules/role catalog + ADR-0092 五层身份组装 | main/TeamCatalog | 2026-12-19 | owner 要求清理/合并后删，删前记 SHA |
+| `feat/team-persona-packs-94` | feat | ADR-0094 persona-scoped plugin packs 与审计/隔离 | main/TeamPersona | 2026-12-19 | owner 要求清理/合并后删，删前记 SHA |
+| `feat/im-memory-scopes-114` | feat | ADR-0114 persona/conversation/DM memory scopes + dreaming 门禁 | main/MemoryScopes | 2026-12-19 | owner 要求清理/合并后删，删前记 SHA |
+| `feat/agent-presets-roles-147` | feat | ADR-0147 presets/roles 补完与安全边界 | main/PresetsRoles | 2026-12-19 | owner 要求清理/合并后删，删前记 SHA |
+| `feat/rich-output-tsp` | feat | Rich Markdown 安全解析/降级与 TSP 原生渲染 | main/RichTsp | 2026-12-19 | owner 要求清理/合并后删，删前记 SHA |
+| `feat/rich-output-present` | feat | Rich 多模态附件、`present` 工具（默认关闭）与 artifact preview | main/RichPresent | 2026-12-19 | owner 要求清理/合并后删，删前记 SHA |
+| `feat/mygo-parallel-native-20261220` | feat | MyGo native P2–P6 parallel slice: one bounded parity gap with Go tests | main/MygoParallel | 2026-12-20 | 主代理回收增量并合入后删，删前记 SHA |
+| `fix/safe-attach-service-20261220` | fix | Service restart drain/loopback and `backend off` full work-state drain | main/ServiceSafety | 2026-12-20 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/hex-topology-20261220` | feat | Read-only interactive hexagonal Team topology and bounded message arcs | main/HexTopology | 2026-12-20 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/terminal-resource-backend` | feat | ADR-0187 backend resource scopes: pid/status contract, Linux systemd scope, Windows Job Object, limits RPC | main/ResourceBackend | 2026-12-22 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/terminal-resource-ui` | feat | Native Terminal tab resource hover panel, process attribution, limit editor | main/ResourceUI | 2026-12-22 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/terminal-tab-animation` | feat | Animated tab border/hover and horizontal active indicator | main/TabAnimation | 2026-12-22 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/terminal-notes-notebook` | feat | Built-in Notes and Notebook blocks | main/NotesNotebook | 2026-12-22 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/terminal-kanban-canvas` | feat | Built-in Kanban and Canvas blocks | main/KanbanCanvas | 2026-12-22 | 主代理回收增量并合入后删，删前记 SHA |
+| `feat/terminal-database` | feat | Built-in database viewer block | main/DatabaseView | 2026-12-22 | 主代理回收增量并合入后删，删前记 SHA |
+
 
 ## 已退役（删除前登记）
 

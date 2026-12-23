@@ -9,9 +9,10 @@
  * 给出选项，绝不静默抢占。
  */
 
-import { CLI_BIN_NAME, logger, VERSION, ZETA_GATEWAY_PORT, ZETA_STATS_PORT, ZETA_WEB_PORT } from "@linxiraos/pi-utils";
+import { CLI_BIN_NAME, logger, VERSION } from "@linxiraos/pi-utils";
 import { Command, Flags } from "@linxiraos/pi-utils/cli";
 import chalk from "chalk";
+import { hostPortsFromEnv } from "../backend/ports";
 import { WebConfig } from "../config/web-config";
 import { readBackendAutostartSetting } from "../autostart/setting";
 import { readBackendEnabledSetting } from "../backend/setting";
@@ -26,8 +27,10 @@ import { setGatewayDraining } from "../server/web-gateway/draining";
 import * as fs from "node:fs";
 import { runHandoffSwap } from "../server/serve-handoff";
 import { appendBackendAudit } from "../backend/audit";
+import { spawnHostedProcess } from "../backend/hosted-spawn";
 import * as path from "node:path";
 import { OWN_RETIRE_MARKER } from "../backend/own-host";
+import { configureProcessExecutionHost } from "../exec/execution-layout";
 
 /** Identity lines shared by the reuse / mismatch reports. */
 function reportInstance(identity: ServeIdentity): void {
@@ -44,6 +47,8 @@ function reportInstance(identity: ServeIdentity): void {
 	if (identity.statsUrl) console.log(chalk.dim(`    Stats:       ${identity.statsUrl}`));
 }
 
+const SERVE_DEFAULT_PORTS = hostPortsFromEnv();
+
 export default class Serve extends Command {
 	static description = "Start the Stats Dashboard and Zeta pages (no browser)";
 
@@ -51,12 +56,12 @@ export default class Serve extends Command {
 		"stats-port": Flags.integer({
 			char: "s",
 			description: "Port for the Stats Dashboard",
-			default: ZETA_STATS_PORT,
+			default: SERVE_DEFAULT_PORTS.statsPort,
 		}),
 		"web-port": Flags.integer({
 			char: "w",
 			description: "HTTP front-door port (pages and API)",
-			default: ZETA_WEB_PORT,
+			default: SERVE_DEFAULT_PORTS.webPort,
 		}),
 		host: Flags.string({
 			description: "Public bind hostname (non-loopback requires remote.token + TLS or --allow-plain-http)",
@@ -78,7 +83,7 @@ export default class Serve extends Command {
 		"gateway-port": Flags.integer({
 			char: "g",
 			description: "Port for the Web Gateway (127.0.0.1 only)",
-			default: ZETA_GATEWAY_PORT,
+			default: SERVE_DEFAULT_PORTS.gatewayPort,
 		}),
 		"no-browser": Flags.boolean({
 			description: "Don't open the browser automatically (default)",
@@ -118,11 +123,10 @@ export default class Serve extends Command {
 
 	async run(): Promise<void> {
 		ensureAgentDirEnv();
-		// A backend has no terminal surface: do not expose `pty` in the bash
-		// schema and never let an explicit service request open a ConPTY. This
-		// is the process-level backstop behind the gateway's capability flag.
-		process.env.PI_NO_PTY = "1";
-		process.env.ZETA_HOSTED_SHELL = "1";
+		// A backend host has no terminal surface: every session it creates gets
+		// the hosted execution host and hidden console layout explicitly. No
+		// ambient hosted-shell or PTY kill-switch environment variable is needed.
+		configureProcessExecutionHost("hosted");
 
 		const { flags } = await this.parse(Serve);
 
@@ -180,23 +184,36 @@ export default class Serve extends Command {
 			console.log(chalk.yellow(`  Warning: ${warning}`));
 		}
 
-		// Discovery before binding: an instance already holding this port is
-		// reused (same version) or refused (different version) — never fought
-		// over with a raw EADDRINUSE.
+		// Discovery before binding: one machine profile runs one Serve instance
+		// (ADR-0180). A live instance anywhere in this registry root is the
+		// owner — same version is reused, a different version is refused with
+		// options; only explicit `--own-instance` launches bind their own ports.
+		// `--stats-only` has no HTTP front door, so it skips discovery and the
+		// server-side ownership lock decides whether another Serve already owns
+		// the profile.
+		const isolatedOwn = flags["own-instance"] !== undefined;
 		const targetUrl = formatAccessUrl(access.access, webPort);
-		const discovery = await discoverServeInstance({ targetUrl });
-		const plan = planServeStart({ discovery, targetUrl, currentVersion: VERSION });
+		const plan = statsOnly
+			? ({ action: "start", stale: null, other: null } as const)
+			: planServeStart({
+					discovery: await discoverServeInstance({ targetUrl }),
+					targetUrl,
+					currentVersion: VERSION,
+					isolated: isolatedOwn,
+				});
 
 		if (plan.stale) {
 			console.log(chalk.dim(`  Removed a stale registration (pid ${plan.stale.pid} is no longer running).`));
 		}
 
 		if (plan.action === "reuse") {
-			console.log(chalk.green(`  A running ${CLI_BIN_NAME} serve instance already holds ${targetUrl}.\n`));
+			console.log(chalk.green(`  A running ${CLI_BIN_NAME} serve instance already owns this machine profile.\n`));
 			reportInstance(plan.identity);
 			console.log(chalk.dim(`\n  Reusing it — this process exits without a second listener.`));
 			console.log(
-				chalk.dim(`  Force a separate instance:  ${CLI_BIN_NAME} serve --web-port 30241 --gateway-port 30242`),
+				chalk.dim(
+					`  Isolated own instance:      ${CLI_BIN_NAME} serve --own-instance <empty-dir> --web-port 30241 --gateway-port 30242`,
+				),
 			);
 			console.log(chalk.dim(`  Restart it:                 stop pid ${plan.identity.pid}, then start serve again`));
 			console.log(chalk.dim(`  Registry:                   ${serveRegistryPath()}\n`));
@@ -206,7 +223,7 @@ export default class Serve extends Command {
 		if (plan.action === "version-mismatch") {
 			console.log(
 				chalk.yellow(
-					`  A different ${CLI_BIN_NAME} version already holds ${targetUrl} — refusing to take the port over.\n`,
+					`  A different ${CLI_BIN_NAME} version already owns this machine profile — refusing to start a second Serve.\n`,
 				),
 			);
 			reportInstance(plan.identity);
@@ -215,7 +232,7 @@ export default class Serve extends Command {
 			console.log(chalk.dim(`    • stop the running instance (pid ${plan.identity.pid}), then start serve again`));
 			console.log(
 				chalk.dim(
-					`    • start this one on other ports:  ${CLI_BIN_NAME} serve --web-port 30241 --gateway-port 30242`,
+					`    • start an isolated own instance: ${CLI_BIN_NAME} serve --own-instance <empty-dir> --web-port 30241 --gateway-port 30242`,
 				),
 			);
 			if (plan.identity.webUrl) {
@@ -231,7 +248,7 @@ export default class Serve extends Command {
 				chalk.dim(
 					`  Another ${CLI_BIN_NAME} serve (pid ${plan.other.pid}, version ${plan.other.version}) is running${
 						plan.other.webUrl ? ` at ${plan.other.webUrl}` : ""
-					}; starting a separate listener on ${targetUrl}.`,
+					}; starting the isolated instance on ${targetUrl}.`,
 				),
 			);
 		}
@@ -257,20 +274,23 @@ export default class Serve extends Command {
 			// down first (withdrawing discovery) and replace the process with the
 			// same argv, so the operator's launch flags and service manager
 			// contract survive the restart.
+			const spawnServeReplacement = (): void => {
+				// A background/hosted replacement never inherits this process's
+				// stdio or console: output appends to the daemon log, Windows uses
+				// CREATE_NO_WINDOW (not a bare DETACHED_PROCESS), POSIX setsids.
+				const child = spawnHostedProcess({
+					command: [process.execPath, ...process.argv.slice(1)],
+					cwd: process.cwd(),
+					env: process.env,
+				});
+				child.unref();
+				process.exit(0);
+			};
 			registerServeRestartHandler(async () => {
 				console.log(chalk.dim("\n  Restarting serve..."));
 				await instance?.shutdown().catch(() => {});
 				registerServeRestartHandler(null);
-				const child = Bun.spawn([process.execPath, ...process.argv.slice(1)], {
-					cwd: process.cwd(),
-					env: process.env,
-					stdio: ["inherit", "inherit", "inherit"],
-					// The replacement is a console program; a windowless host must not
-					// give it a visible console window during restart/handoff.
-					windowsHide: true,
-				});
-				child.unref();
-				process.exit(0);
+				spawnServeReplacement();
 			});
 
 			// Version handoff: a newer client asks this process to step aside. The
@@ -278,15 +298,8 @@ export default class Serve extends Command {
 			// the response flushes, flushes transcripts, releases the ports, starts
 			// the replacement, and re-execs this process if that fails.
 			let handoffInFlight = false;
-			const reexecSelf = (stdio: "inherit" | "ignore"): void => {
-				const child = Bun.spawn([process.execPath, ...process.argv.slice(1)], {
-					cwd: process.cwd(),
-					env: process.env,
-					stdio: [stdio, stdio, stdio],
-					windowsHide: true,
-				});
-				child.unref();
-				process.exit(0);
+			const reexecSelf = (): void => {
+				spawnServeReplacement();
 			};
 			registerServeHandoffHandler(async request => {
 				if (handoffInFlight) return { status: "busy", reasons: ["a handoff is already in progress"] };
@@ -324,7 +337,7 @@ export default class Serve extends Command {
 								registerServeRestartHandler(null);
 								await instance?.shutdown().catch(() => {});
 							},
-							reexec: () => reexecSelf("ignore"),
+							reexec: () => reexecSelf(),
 						});
 						if (result.status === "handed-off") process.exit(0);
 						handoffInFlight = false;

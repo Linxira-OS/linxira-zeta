@@ -1,14 +1,8 @@
 ## [Unreleased]
 
-## [1.5.33] - 2026-12-17
+## [1.5.38] - 2026-12-23
 
-### Added
-
-- The frustration dashboard's manual judge now also scores user prompt quality (0–3), shows the five-dimension prompt-quality radar and prompt-quality column, adds an emotional-stability self-check, and explicitly covers Chinese and voice-transcribed text; slash-command and prompt-template expansions are excluded from user-message statistics.
-
-### Fixed
-
-- The dashboard Host allowlist reads `ZETA_STATS_ALLOWED_HOSTS`, matching the documented contract.
+- Repository metadata now names the canonical `Linxira/linxira-zeta` GitHub repository so npm trusted publishing and provenance checks match GitHub Actions.
 
 ## [19.3.0] - 2026-11-28
 
@@ -54,6 +48,36 @@
 ### Changed
 
 - Version 1.5.18 lockstep release; no package-specific source change.
+
+## [1.5.37] - 2026-12-22
+
+- Version follows the Zeta 1.5.37 release; no package-specific user-facing change.
+
+## [1.5.36] - 2026-12-22
+
+- Version follows the Zeta 1.5.36 release; no package-specific user-facing change.
+
+## [1.5.35] - 2026-12-20
+
+### Added
+
+- `getStatsByFolderModel` aggregates token, cost and cache statistics per project folder, model and provider for project-scoped Resume usage metrics.
+
+## [1.5.34] - 2026-12-20
+
+### Fixed
+
+- Stats port-conflict probing (`lsof`, `ps`, `netstat`, `tasklist`) runs through the hidden command helper and no longer flashes Windows console windows.
+
+## [1.5.33] - 2026-12-17
+
+### Added
+
+- The frustration dashboard's manual judge now also scores user prompt quality (0–3), shows the five-dimension prompt-quality radar and prompt-quality column, adds an emotional-stability self-check, and explicitly covers Chinese and voice-transcribed text; slash-command and prompt-template expansions are excluded from user-message statistics.
+
+### Fixed
+
+- The dashboard Host allowlist reads `ZETA_STATS_ALLOWED_HOSTS`, matching the documented contract.
 
 ## [1.5.32] - 2026-12-17
 

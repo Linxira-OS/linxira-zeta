@@ -13,6 +13,7 @@ import * as fsp from "node:fs/promises";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isRecord } from "@linxiraos/pi-utils/type-guards";
+import { parseCliThinkingLevel } from "../thinking/levels";
 import { TeamError } from "./errors";
 
 /** Current Team marker schema version. */
@@ -54,6 +55,10 @@ export interface TeamRole {
 	readonly lifecycle: TeamRoleLifecycle;
 	readonly scopes: readonly TeamRoleScope[];
 	readonly write: boolean;
+	/** Optional model selector applied to workers of this role (args > persona > role > cli default). */
+	readonly model?: string;
+	/** Optional thinking selector applied to workers of this role (args > persona > role > cli default). */
+	readonly thinking?: string;
 	/** Retirement tombstone: the role stays listed and historical workers remain addressable. */
 	readonly retiredAt?: number;
 	readonly retiredReason?: string;
@@ -147,6 +152,39 @@ function requireString(value: unknown, label: string, file?: string): string {
 		throw new TeamError(`Invalid ${label} (expected a non-empty string${file ? `): ${file}` : ")"}`);
 	}
 	return value;
+}
+
+const TEAM_MODEL_SELECTOR_MAX = 256;
+
+/** Validate an optional Team model selector; returns the trimmed selector or undefined. */
+export function normalizeTeamModelSelector(value: unknown, label: string, file?: string): string | undefined {
+	if (value === undefined) return undefined;
+	if (typeof value !== "string") {
+		throw new TeamError(`Invalid ${label} (expected a non-empty model selector${file ? `): ${file}` : ")"}`);
+	}
+	const trimmed = value.trim();
+	if (!trimmed || trimmed.length > TEAM_MODEL_SELECTOR_MAX || /[\r\n\0]/.test(trimmed)) {
+		throw new TeamError(
+			`Invalid ${label} "${trimmed}" (expected a single-line model selector up to ${TEAM_MODEL_SELECTOR_MAX} characters${file ? `: ${file}` : ")"}`,
+		);
+	}
+	return trimmed;
+}
+
+/** Validate an optional Team thinking selector; returns the canonical selector or undefined. */
+export function normalizeTeamThinkingLevel(value: unknown, label: string, file?: string): string | undefined {
+	if (value === undefined) return undefined;
+	if (typeof value !== "string") {
+		throw new TeamError(`Invalid ${label} (expected a thinking selector${file ? `): ${file}` : ")"}`);
+	}
+	const trimmed = value.trim();
+	const parsed = trimmed ? parseCliThinkingLevel(trimmed) : undefined;
+	if (parsed === undefined) {
+		throw new TeamError(
+			`Invalid ${label} "${trimmed}" (expected one of: off, minimal, low, medium, high, xhigh, max, auto${file ? `): ${file}` : ")"}`,
+		);
+	}
+	return parsed;
 }
 
 function normalizeGlob(pattern: string): string {
@@ -318,7 +356,7 @@ export function parseTeamRole(
 	const label = options.label ?? "role";
 	const file = options.file;
 	const record = requireRecord(value, label, file);
-	const allowed = ["id", "purpose", "lifecycle", "scopes", "write", "retiredAt", "retiredReason"];
+	const allowed = ["id", "purpose", "lifecycle", "scopes", "write", "model", "thinking", "retiredAt", "retiredReason"];
 	if (options.allowRetiredInput) allowed.push("retired", "reason");
 	assertKnownKeys(record, allowed, label, file);
 	const id = requireString(record.id, `${label}.id`, file);
@@ -327,6 +365,8 @@ export function parseTeamRole(
 			`Invalid ${label}.id "${id}" (expected slug [a-z][a-z0-9-]{0,31}${file ? `): ${file}` : ")"}`,
 		);
 	const purpose = requireString(record.purpose, `${label}.purpose`, file);
+	const model = normalizeTeamModelSelector(record.model, `${label}.model`, file);
+	const thinking = normalizeTeamThinkingLevel(record.thinking, `${label}.thinking`, file);
 	const lifecycle = record.lifecycle;
 	if (typeof lifecycle !== "string" || !(TEAM_ROLE_LIFECYCLES as readonly string[]).includes(lifecycle)) {
 		throw new TeamError(
@@ -364,6 +404,8 @@ export function parseTeamRole(
 		lifecycle: lifecycle as TeamRoleLifecycle,
 		scopes,
 		write: record.write,
+		...(model === undefined ? {} : { model }),
+		...(thinking === undefined ? {} : { thinking }),
 		...(record.retiredAt === undefined ? {} : { retiredAt: record.retiredAt }),
 		...(record.retiredReason === undefined ? {} : { retiredReason: record.retiredReason }),
 		...(options.allowRetiredInput && record.retired !== undefined ? { retiredInput: record.retired as boolean } : {}),
@@ -405,7 +447,13 @@ function validateRoleReferences(
 					`Invalid role "${role.id}": project "${scope.projectId}" has no module "${moduleId}"${fileSuffix}`,
 				);
 			}
-			if (options.forPut && projectIds.size < 2 && isRootWideModule(module) && role.scopes.length < 2) {
+			if (
+				options.forPut &&
+				role.write &&
+				projectIds.size < 2 &&
+				isRootWideModule(module) &&
+				role.scopes.length < 2
+			) {
 				throw new TeamError(
 					`Invalid role "${role.id}": root-wide module "${module.id}" (paths ["**"]) is allowed only for an integration role spanning multiple projects${fileSuffix}`,
 				);

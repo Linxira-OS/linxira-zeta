@@ -16,6 +16,18 @@ import { splitText } from "./text";
 
 export type TelegramInboundHandler = (message: InboundMessage) => void;
 
+/**
+ * Telegram chat type → inbound surface. Only an explicit `private` chat is a
+ * DM; an unknown or missing type stays non-private (group policy) so it never
+ * resolves the private-DM memory scope.
+ */
+export function classifyTelegramChatType(chatType: string | undefined): InboundMessage["chatType"] {
+	if (chatType === "private") return "dm";
+	if (chatType === "group" || chatType === "supergroup") return "group";
+	if (chatType === "channel") return "channel";
+	return "group";
+}
+
 export interface TelegramChannelOptions {
 	/** Stable instance id; defaults to the platform name for legacy callers. */
 	instanceId?: string;
@@ -121,12 +133,7 @@ export class TelegramChannel implements ChatChannel {
 					});
 					this.#onMessage({
 						peer: String(chatId),
-						chatType:
-							chatType === "group" || chatType === "supergroup"
-								? "group"
-								: chatType === "channel"
-									? "channel"
-									: "dm",
+						chatType: classifyTelegramChatType(chatType),
 						...(typeof from?.id === "number" ? { senderId: String(from.id) } : {}),
 						...(from?.username || from?.first_name ? { senderName: from.username ?? from.first_name } : {}),
 						body: text,

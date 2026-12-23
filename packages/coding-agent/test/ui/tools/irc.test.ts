@@ -28,7 +28,10 @@ test("IRC message cards use the active preset's directional glyphs in native and
 				p: { role: "zeta.irc.relay", head: [{ s: "toolTitle strong", t: "IRC Anna  Ben" }] },
 			});
 			const ascii = staticEnvironment(loadThemeSync("dark", { symbolPreset: "ascii" }));
-			expect(paintNode(ascii, node, 100).rows.map(row => Bun.stripANSI(row))).toEqual(["# IRC Anna -> Ben"]);
+			const rows = paintNode(ascii, node, 100).rows.map(row => Bun.stripANSI(row));
+			expect(rows).toHaveLength(2);
+			expect(rows[0]).toContain("IRC Anna -> Ben");
+			expect(rows[1]).toMatch(/^\+[-+]+\+$/);
 		} finally {
 			dispose();
 		}

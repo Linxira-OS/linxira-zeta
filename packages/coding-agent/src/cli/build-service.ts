@@ -31,8 +31,7 @@
 import * as fs from "node:fs";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { $env, APP_NAME, CLI_BIN_NAME, isEnoent, isRecord, VERSION } from "@linxiraos/pi-utils";
-import { $ } from "bun";
+import { $env, APP_NAME, CLI_BIN_NAME, isEnoent, isRecord, runHiddenCommand, VERSION } from "@linxiraos/pi-utils";
 import {
 	isTimeoutError,
 	isUnsupportedProxyError,
@@ -143,8 +142,8 @@ export function isMuslLinuxForTest(options: MuslDetectionOptions): boolean {
 
 async function detectLddOutput(): Promise<string> {
 	try {
-		const result = await $`ldd --version`.quiet().nothrow();
-		return `${result.stdout.toString("utf-8")}\n${result.stderr.toString("utf-8")}`;
+		const result = await runHiddenCommand(["ldd", "--version"]);
+		return `${result.stdout}\n${result.stderr}`;
 	} catch {
 		return "";
 	}

@@ -1,10 +1,12 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
+// Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 
 import * as electron from "electron";
 import { FastAverageColor } from "fast-average-color";
 import fs from "fs";
 import * as child_process from "node:child_process";
+import os from "node:os";
 import * as path from "path";
 import { PNG } from "pngjs";
 import { Readable } from "stream";
@@ -20,7 +22,8 @@ import {
     setWasActive,
 } from "./emain-activity";
 import { createBuilderWindow, getAllBuilderWindows, getBuilderWindowByWebContentsId } from "./emain-builder";
-import { callWithOriginalXdgCurrentDesktopAsync, unamePlatform } from "./emain-platform";
+import { callWithOriginalXdgCurrentDesktopAsync, getWaveConfigDir, getWaveDataDir, unamePlatform } from "./emain-platform";
+import { openLinkDestination, type LinkResolveOptions } from "./emain-link-router";
 import { getWaveTabViewByWebContentsId } from "./emain-tabview";
 import { handleCtrlShiftState } from "./emain-util";
 import { getWaveVersion } from "./emain-wavesrv";
@@ -29,6 +32,38 @@ import { ElectronWshClient } from "./emain-wsh";
 import { pasteTrace } from "./paste-trace";
 
 const electronApp = electron.app;
+
+function markdownLinkResolveOptions(): LinkResolveOptions {
+    const homeDir = electron.app.getPath("home");
+    return {
+        cwd: process.cwd(),
+        homeDir,
+        dataDir: getWaveDataDir(),
+        configDir: getWaveConfigDir(),
+        tempDir: os.tmpdir(),
+        zetaDir: path.join(homeDir, ".zeta"),
+    };
+}
+
+async function openSafeLink(rawHref: string): Promise<void> {
+    try {
+        await openLinkDestination(
+            {
+                openExternal: (url) =>
+                    callWithOriginalXdgCurrentDesktopAsync(() => electron.shell.openExternal(url)),
+                openPath: (filePath) =>
+                    callWithOriginalXdgCurrentDesktopAsync(async () => {
+                        const excuse = await electron.shell.openPath(filePath);
+                        if (excuse) console.error(`Failed to open ${filePath}: ${excuse}`);
+                    }),
+            },
+            rawHref,
+            markdownLinkResolveOptions()
+        );
+    } catch (err) {
+        console.error(`Failed to open link ${rawHref}:`, err);
+    }
+}
 
 let webviewFocusId: number = null;
 let webviewKeys: string[] = [];
@@ -196,15 +231,17 @@ function saveImageFileWithNativeDialog(
 export function initIpcHandlers() {
     electron.ipcMain.on("open-external", (event, url) => {
         if (url && typeof url === "string") {
-            fireAndForget(() =>
-                callWithOriginalXdgCurrentDesktopAsync(() =>
-                    electron.shell.openExternal(url).catch((err) => {
-                        console.error(`Failed to open URL ${url}:`, err);
-                    })
-                )
-            );
+            fireAndForget(() => openSafeLink(url));
         } else {
             console.error("Invalid URL received in open-external event:", url);
+        }
+    });
+
+    electron.ipcMain.on("open-markdown-link", (event, href) => {
+        if (href && typeof href === "string") {
+            fireAndForget(() => openSafeLink(href));
+        } else {
+            console.error("Invalid URL received in open-markdown-link event:", href);
         }
     });
 

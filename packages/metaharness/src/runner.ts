@@ -29,12 +29,12 @@ const REPO_ROOT = path.resolve(import.meta.dir, "..", "..", "..");
 const PKG_DIR = path.resolve(import.meta.dir, "..");
 const AGENT_DIR = path.join(PKG_DIR, "agent");
 const CODING_AGENT_DIR = path.join(REPO_ROOT, "packages", "coding-agent");
-const AGENT_IMPORT_PATH = "omp_local:OmpLocal";
+const AGENT_IMPORT_PATH = "zeta_local:OmpLocal";
 const PI_UPSTREAM_IMPORT_PATH = "pi_upstream:PiUpstream";
 /** Upstream `@earendil-works/pi-coding-agent` version pinned for `--agent pi`. */
 const PI_UPSTREAM_VERSION = "0.86.1";
 /** Agents this runner installs itself (config + secrets travel via `OMP_BENCH_*`). */
-const MANAGED_AGENTS: Record<string, true> = { omp: true, pi: true };
+const MANAGED_AGENTS: Record<string, true> = { zeta: true, omp: true, pi: true };
 
 /** Container-side mount points for `--install source` (must match zeta_local.py defaults). */
 const SOURCE_SRC_MOUNT = "/opt/zeta/src";
@@ -1006,7 +1006,7 @@ function writeReport(st: RenderState, benchDir: string, exitCode: number): strin
 // ──────────────────────────────────────────────────────────────────── setup
 
 function which(bin: string): string | null {
-	const r = spawnSync("bash", ["-lc", `command -v ${bin}`], { encoding: "utf8" });
+	const r = spawnSync("bash", ["-lc", `command -v ${bin}`], { encoding: "utf8", windowsHide: true });
 	const out = r.stdout?.trim();
 	return r.status === 0 && out ? out : null;
 }
@@ -1026,6 +1026,7 @@ function buildTarball(benchDir: string): string {
 		cwd: CODING_AGENT_DIR,
 		encoding: "utf8",
 		stdio: ["ignore", "pipe", "pipe"],
+		windowsHide: true,
 	});
 	if (r.status !== 0) {
 		process.stderr.write((r.stdout ?? "") + (r.stderr ?? ""));
@@ -1076,7 +1077,10 @@ function repoBunVersion(): string {
 
 /** Native arch of the docker daemon (what non-emulated task containers run as). */
 function dockerServerArch(): "arm64" | "x64" {
-	const r = spawnSync("docker", ["version", "--format", "{{.Server.Arch}}"], { encoding: "utf8" });
+	const r = spawnSync("docker", ["version", "--format", "{{.Server.Arch}}"], {
+		encoding: "utf8",
+		windowsHide: true,
+	});
 	const a = (r.stdout ?? "").trim();
 	if (a === "arm64" || a === "aarch64") return "arm64";
 	if (a === "amd64" || a === "x86_64") return "x64";
@@ -1187,7 +1191,10 @@ export function prepareSourceDeps(cfg: Config): SourceMount {
 						"-c",
 						script,
 					];
-		const r = spawnSync(runArgv[0], runArgv.slice(1), { stdio: ["ignore", "inherit", "inherit"] });
+		const r = spawnSync(runArgv[0], runArgv.slice(1), {
+			stdio: ["ignore", "inherit", "inherit"],
+			windowsHide: true,
+		});
 		if (r.status !== 0) {
 			fs.rmSync(stampFile, { force: true });
 			throw new Error(`source deps install failed (${runArgv[0]} exit ${r.status})`);
@@ -1321,7 +1328,10 @@ function gatewayHealthOk(url: string): boolean {
 		.replace("host.docker.internal", "127.0.0.1")
 		.replace(VMNET_HOST_IP, "127.0.0.1")
 		.replace(/\/+$/, "");
-	const r = spawnSync("curl", ["-s", "--max-time", "4", `${hostUrl}/healthz`], { encoding: "utf8" });
+	const r = spawnSync("curl", ["-s", "--max-time", "4", `${hostUrl}/healthz`], {
+		encoding: "utf8",
+		windowsHide: true,
+	});
 	return r.status === 0 && (r.stdout ?? "").includes('"ok":true');
 }
 
@@ -1516,7 +1526,7 @@ function listHarborContainers(): DockerContainer[] {
 			"--format",
 			'{{.ID}}\t{{.State}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.project.working_dir"}}',
 		],
-		{ encoding: "utf8" },
+		{ encoding: "utf8", windowsHide: true },
 	);
 	if (res.status !== 0 || !res.stdout) return [];
 	const out: DockerContainer[] = [];
@@ -1547,7 +1557,10 @@ function runDockerCleanup(force: boolean): void {
 			process.stdout.write(
 				dim(`${force ? "Force-removing" : "Removing"} ${ids.length} leftover Harbor container(s)...\n`),
 			);
-			const rm = spawnSync("docker", force ? ["rm", "-f", ...ids] : ["rm", ...ids], { encoding: "utf8" });
+			const rm = spawnSync("docker", force ? ["rm", "-f", ...ids] : ["rm", ...ids], {
+				encoding: "utf8",
+				windowsHide: true,
+			});
 			if (rm.status !== 0) {
 				process.stdout.write(yellow(`  docker rm failed: ${(rm.stderr ?? "").trim() || `exit ${rm.status}`}\n`));
 			}
@@ -1563,6 +1576,7 @@ function runDockerCleanup(force: boolean): void {
 
 		const netInspect = spawnSync("docker", ["network", "ls", "--format", "{{.ID}}\t{{.Labels}}"], {
 			encoding: "utf8",
+			windowsHide: true,
 		});
 		if (netInspect.status === 0 && netInspect.stdout) {
 			const netIdsToRemove: string[] = [];
@@ -1578,7 +1592,10 @@ function runDockerCleanup(force: boolean): void {
 			if (netIdsToRemove.length > 0) {
 				process.stdout.write(dim(`Removing ${netIdsToRemove.length} stale trial Docker network(s)...\n`));
 				for (const netId of netIdsToRemove) {
-					const rmNet = spawnSync("docker", ["network", "rm", netId], { encoding: "utf8" });
+					const rmNet = spawnSync("docker", ["network", "rm", netId], {
+						encoding: "utf8",
+						windowsHide: true,
+					});
 					if (rmNet.status !== 0) {
 						process.stdout.write(
 							yellow(
@@ -1711,6 +1728,7 @@ async function runBenchmark(cfg: Config): Promise<BenchmarkRun> {
 		stdout: logFd,
 		stderr: logFd,
 		stdin: "ignore",
+		windowsHide: true,
 	});
 
 	const expected = cfg.resume

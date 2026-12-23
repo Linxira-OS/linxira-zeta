@@ -1098,11 +1098,13 @@ async function deleteRole(input: CommandInput<"models.roles.delete">): Promise<C
 		"modelRoles",
 		"retry.fallbackChains",
 		"task.agentModelOverrides",
+		"modelAgents",
 	]);
 	const tags = isRecord(values.modelTags) ? { ...values.modelTags } : {};
 	const roles = isRecord(values.modelRoles) ? { ...values.modelRoles } : {};
 	const chains = isRecord(values["retry.fallbackChains"]) ? { ...values["retry.fallbackChains"] } : {};
 	const overrides = isRecord(values["task.agentModelOverrides"]) ? values["task.agentModelOverrides"] : {};
+	const modelAgents = isRecord(values.modelAgents) ? values.modelAgents : {};
 
 	// Never orphan an agent on a deleted purpose role: the agent would silently
 	// fall through to default at runtime. The caller must reassign or inherit.
@@ -1114,7 +1116,7 @@ async function deleteRole(input: CommandInput<"models.roles.delete">): Promise<C
 		// overrides when the agent roots cannot be scanned.
 		agents = [];
 	}
-	const agentRefs = findAgentRoleReferences(agents, overrides, id);
+	const agentRefs = findAgentRoleReferences(agents, overrides, id, modelAgents);
 	const roleRefs = findRoleAssignmentReferences(roles, id).filter(name => name !== id);
 	const references = [...agentRefs.map(name => `agent:${name}`), ...roleRefs.map(name => `role:${name}`)];
 	if (references.length > 0) {

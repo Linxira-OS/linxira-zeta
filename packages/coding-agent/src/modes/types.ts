@@ -4,6 +4,7 @@ import type { AssistantMessage, ImageContent, Model, Usage, UsageReport } from "
 import type { Accessor, JSXNode, KeyEvent, Signal, UiNode } from "@linxiraos/pi-tui";
 
 import type { TspText, TspTone } from "@linxiraos/pi-wire";
+import type { BackendTabsController } from "../backend/attach-tabs";
 import type { CollabController } from "../collab/controller";
 import type { CollabGuestLink } from "../collab/guest";
 import type { CollabHost } from "../collab/host";
@@ -53,6 +54,9 @@ import type { CacheInvalidation } from "../session/transcript/cache-invalidation
 import type { BashExecutionMessage, PythonExecutionMessage } from "../session/transcript/messages";
 import type { ServedModelMismatch, ServedModelTracker } from "../session/transcript/served-model-marker";
 import type { TranscriptEntryLike } from "../session/transcript/transcript-entry";
+import type { TurnAct, TurnMessage } from "../session/transcript/transcript-actions";
+import type { InspectTab } from "../ui/overlays/panels/inspect-screen";
+import type { BranchVariantPath } from "./view-model/overlays/rewind-selector";
 import type { DictationTarget } from "../stt";
 import type { LspStartupServerInfo } from "../tools";
 import type { TodoItem, TodoPhase } from "../tools/details/todo";
@@ -372,6 +376,8 @@ export interface InteractiveModeInitOptions {
 	startupRun?: boolean;
 	/** Host-owned work that can wait until the live composer has had time to handle input. */
 	startupBackgroundWork?: () => void;
+	/** Resolved `tui.screen` for this launch (fullscreen by default; inline opt-in). */
+	screen?: "inline" | "fullscreen";
 }
 
 export type InteractiveSelectorDialogOptions = ExtensionUIDialogOptions &
@@ -448,6 +454,8 @@ export interface AgentHubOpenOptions {
 	initialSection?: "agents" | "activity";
 	/** Open Activity filtered to this subagent. */
 	activityAgentId?: string;
+	/** Open this subagent's transcript viewer directly (e.g. from a usage row). */
+	initialAgentId?: string;
 	/** The agents-hub key: on a native host showing tray cards, focus moves into the tray instead. */
 	trayFirst?: boolean;
 }
@@ -766,7 +774,7 @@ export interface InteractiveModeContext {
 	init(options?: InteractiveModeInitOptions): Promise<void>;
 	playWelcomeIntro(): void;
 	/** Close and quit. Operator quits are cancellable by extensions; pass `cancellable: false` for forced closes. */
-	shutdown(options?: { cancellable?: boolean }): Promise<void>;
+	shutdown(options?: { cancellable?: boolean; suppressHint?: boolean; hintSessionId?: string }): Promise<void>;
 	/** Restart with the original launch flags, resuming this session. Refuse if the working directory was removed. */
 	restart(): Promise<void>;
 	/** Request graceful shutdown at the next fully settled boundary, including background turns. */
@@ -1000,6 +1008,7 @@ export interface InteractiveModeContext {
 	handleHotkeysCommand(): void;
 	handleToolsCommand(): void;
 	handleContextCommand(): void;
+	handleTrajectoryCommand(): void;
 	handleDumpCommand(): Promise<void>;
 	handleDumpAllCommand(): Promise<void>;
 	handleDumpAnonCommand(): Promise<void>;
@@ -1028,6 +1037,13 @@ export interface InteractiveModeContext {
 	handleCdCommand(targetPath: string): Promise<void>;
 	/** Live link to an attached backend while this client is attached (`/restart backend`). */
 	backendAttach?: import("../backend/attach-link").BackendAttachLink;
+	/** Connected-mode global session tabs strip (undefined in standalone mode). */
+	setBackendTabs?(tabs: BackendTabsController | undefined): void;
+	/**
+	 * Whether `/2fa`/`/channels` runtime pages may start the machine host when no
+	 * serve answers. `zetacode` opts in; standalone `zeta`/`--standalone` never do.
+	 */
+	runtimeHostStartAllowed?: boolean;
 	/** Loop snapshot mirrored from the attached backend onto the status line. */
 	setBackendLoopStatus?(
 		status: { state: "paused" | "running" | "waiting"; limit?: unknown; condition?: unknown } | undefined,
@@ -1062,6 +1078,8 @@ export interface InteractiveModeContext {
 	 * Optional: a host without the picker overlay omits it and the caller says so.
 	 */
 	showDirectoryPicker?(): Promise<void>;
+	/** Start screen path click: open the centered working-directory menu. */
+	showWorkdirMenu?(): Promise<void>;
 	/** `/wt`: fork the checkout into a new worktree (keeping changes unless `keepChanges` is false) and move there. */
 	handleWorktreeCommand(branch?: string, options?: { keepChanges?: boolean }): Promise<void>;
 	withBtwSessionMove(operation: () => Promise<boolean>): Promise<boolean>;
@@ -1102,11 +1120,19 @@ export interface InteractiveModeContext {
 	switchSessionModel(model: Model, thinkingLevel?: ConfiguredThinkingLevel): Promise<void>;
 	showPluginSelector(mode?: "install" | "uninstall"): Promise<void>;
 	showUserMessageSelector(startAt?: string): Promise<void>;
+	openInspect?(tab: InspectTab, options?: { readonly startAt?: string }): void;
+	inspectSiblingBranchPaths?(entryId: string): BranchVariantPath[];
+	inspectRewindEntry?(entryId: string, done: () => void): Promise<void>;
+	runTurnAction?(turn: TurnAct, message: TurnMessage, pending?: SubmittedUserInput): Promise<void>;
 	showCopySelector(): Promise<void>;
 	showTreeSelector(): Promise<void>;
 	/** Open the `/effort` picker over the levels the current model accepts. */
 	showThinkingSelector(): void;
-	showSessionSelector(source?: ForeignSessionSource, workspacePath?: string): void;
+	showSessionSelector(
+		source?: ForeignSessionSource,
+		workspacePath?: string,
+		options?: { initialScope?: "folder" | "all" },
+	): void;
 	/** Settle side requests before replacing the session or deleting its artifacts. */
 	prepareSessionSwitch(): Promise<void>;
 	handleResumeSession(sessionPath: string, options?: ResumeSessionOptions): Promise<void>;

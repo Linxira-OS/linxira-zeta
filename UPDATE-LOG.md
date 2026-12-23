@@ -2,7 +2,81 @@
 
 ## 下一版本（Unreleased）
 
-### Zeta 1.5.33（2026-12-18）
+### Zeta 1.5.39
+
+- Team 模式退出修复：compaction 后的 transcript segment 轮转在 Team/Vibe 活跃期间延迟到退出后执行；`/team off` 分步 best-effort 清理 worker、owner scope、Team 工具、tracking/board override 与 Team 上下文，持久化 `mode_change: none`，teardown 失败不再让 Team mode 卡死，并保留 fork 重锚、Team 激活时拒绝移动与重进重试语义。
+- TUI 连接模式体验：侧边栏默认开启且可在普通终端按宽度绘制（36 列、至少 100 列）；输入框下方新增耗时/token/缓存命中率/实时 tok/s 信息行；会话 tab 条始终可见 `+` 并在后端无 tab 时显示当前会话默认 tab；工具卡片标题可点击展开/折叠；助手回复提供 Copy/Fork；终端会话记录支持右键复制选中文本并显示提示。
+- 用量与恢复：连接服务端时 `/usage` 的日活动数据走 `/api/usage/activity`（先已有记录再合并同步），头部显示当前会话模型与仓库；`/resume` 当前项目用量条显示各模型 token 占比进度条与缓存命中率；连接模式 Resume 首屏使用缓存列表，后台补全本地与实时行。
+- 子代理用量与 transcript 详情：`/usage` 区分主代理自身与子代理消耗，展示子代理数量、总/平均成本与 token、按已完成终态计算的成功率，并逐行显示结果、成本、token、token 速度、请求数且可点击打开对应子代理；Agent Hub transcript viewer 底部提示本地化且可点击（发送/关闭/展开收起/顶部/底部），stats 行显示 token 用量、token 速度、耗时、成本与上下文，点击进入子代理详情（结果、token 拆分、速度、请求、工具、成本、时间、产物）并可回链主代理 `/usage`。
+- Zeta Terminal（MyGo）：TSP 普通文本/Markdown 可选择并在右键时复制；托盘菜单新增 Refresh/Restart/Stop backend 控制内嵌 `wavesrv`；有运行中终端时关闭窗口会询问 Hide to tray / Keep open。
+- Remote SSH 首切片（ADR-0195 / REQ-224）：`zetacode remote add/list/remove/tunnel/attach` 把现有 SSH 账号登记为 Remote SSH 主机并打开受控的仅 loopback `ssh -L` 隧道，校验远端 `/api/server/identity` 后以 `--attach --backend-url` 附着完整 TUI（远端 `serve` 拥有会话/工具/模型/执行，本地不 fork）；MyGo 命令面板/菜单/添加面板的远程 SSH 对话框列出主机并在终端块运行 `remote attach`。SSH 端点默认以 SSH 为认证边界、不额外要求 Zeta TOTP；LAN/公网 access 规则不变；手机扫码设备密钥配对与每端点 2FA 策略留待后续。
+- 每轮成本显示修正：低于 $0.01 的回合费用不再统一显示 `<$0.01`，按实际精度显示（如 `$0.0034`，低于 $0.0001 才显示 `<$0.0001`）；`turn_stats` 同步；`task` 子代理 usage 计入当前回合汇总，与会话累计一致。
+
+### Zeta 1.5.38
+
+- 修复 npm 发布身份（REQ-277）：所有发布包的 `repository.url`/`bugs.url`、native leaf 生成清单和 `setup-npm-trust.ts` 默认仓库改用规范的 `Linxira/linxira-zeta` GitHub 仓库，与 GitHub Actions OIDC trusted publishing 身份一致；修复 1.5.36/1.5.37 npm 发布在 trusted-publisher 校验处返回 404 的问题，使 npm 恢复发布。1.5.36/1.5.37 的 GitHub Releases 已发布，npm 版本由本版恢复。
+- 模型配置统一（`modelAgents` canonical）：normal `task`、Vibe/Team worker、Agents Hub 与 Models 页面统一解析 model、thinkingLevel 与 scoped fallback；旧 `task.agentModelOverrides` 保留为迁移回退，Vibe/Team virtual target 走统一解析。
+- MyGo 上游 pin 升级到 `v1.0.0-beta.15`，适配 markdown `OnLink` 返回 `bool` 的新签名，panel/TSP 链接行为保持兼容。
+
+### Zeta 1.5.37
+
+- OMP 19.8.7–19.8.9 手工迁移（ADR-0190，只读参考、Zeta 自有实现与测试）：MCP Unicode schema 正则编译与 `mcp__` 保留名、MCP OAuth 端点强制 HTTP(S)、项目 MCP/Exa 隔离、display-only 后 resume 未答工具调用、cache warmer 失败即停、`eval` `agent()` handle 在 job 淘汰后仍可用、解码音频预算与 compaction/side-request 目标模型媒体限制、SQLite `+` 与 write 格式漂移提示、LSP code action 行定位/项目 `tsc`、auth broker token 并发创建、todo JSON op、`provider/*` slash glob、模型发现代理、MCP 可选空字符串按 schema 保留/省略、symlink cwd 等价、`tab.observe` deadline/cancel。
+- 模型目录：Claude Opus/Sonnet 5.6（1M/128K、自适应思考、默认与 fallback-credit/pricing 规则）以及 Sarvam Token Factory（8 个种子 chat 模型）与 Neuralwatt（per-key `/v1/models`）provider/规则/缓存测试；`gen:compat`/`gen:models` 重新生成。Stencil Cloud 与 Neuralwatt usage 仪表板按 ADR-0190 记录为后续/待 owner 决定。
+- 设置与 transcript：移除遗留 `display.hideToolActivity`（由 `display.toolActivity` 统一启动/实时来源与迁移）；移除每步重复 usage 行和 read 组 usage 噪声，只在回合结束显示一个受 `display.showTokenUsage`/`display.showTurnTime` 控制的 footer（含 `N steps`），终端与 TSP 均有渲染。
+- 自有验收功能 `archive.replay(id, {since?, until?})`：Eval `archive` prelude 的只读 dry-run 会话回放。跨 `continuationOf` 分片合并并只重放 active branch；跳过 thinking/reply；由 `write` 参数与 `edit` 结果快照重建最终文件，未知/裁剪变更标 partial；`bash`/`ssh_exec`/`eval` 只输出 `dry-run` 命令记录，绝不执行命令或写文件。详见 `docs/tools/eval.md` 与 `packages/coding-agent/src/prompts/tools/archive.md`。
+- 跨实例 peer 消息修复（ADR-0191）：`agent://peers`/`agent://<pid>/<root>` 现在按真实 owner 曝光，standalone 会话与 `zetacode serve` 托管的每个顶层会话都可独立寻址，attach 的显示 replica 不再注册成会吞消息的假 peer；多根 host 的轮询状态/标题/活动与断线清理一并补齐，非主根回复保留 `pid/<root-id>` 发件地址。
+
+### Zeta 1.5.36
+
+- Zeta Terminal 原生通知与顶栏：TUI 已发出的 OSC 9/OSC 99 完成、等待输入与错误通知现在由 MyGo host 转成系统通知（Windows toast / macOS Notification Center / Linux D-Bus），由 `term:desktopnotifications` 控制；通知标题使用 `zetacode` 而不是已退役的 `omp`。顶栏按平台放置窗口控制、文件/拆分/终端搜索/命令面板/设置/通知操作，`+` 跟随最后一个标签并打开添加面板（ADR-0186）。
+- 标签页资源与硬限制（ADR-0187 / REQ-270）：悬停大标签或窗格标签显示该 tab 内终端进程树的 CPU、RSS、进程数和排行；本地 Linux/Windows 终端可设置 CPU 核数与内存 MB。Linux 使用用户 systemd scope，Windows 使用 Job Object，macOS/SSH/WSL 明确只读；限制按块保存，只有 controller status 确认后才算生效，需要重启时提供重启动作。
+- 标签动效（REQ-271）：MyGo spring/颜色/淡入淡出驱动大标签和窗格标签的 hover、选中圆角边框、close 图标和水平活动指示器，并遵守 reduced motion；不改变关闭、拖动、重命名和菜单命中区域。
+- 内置本地文档（ADR-0188 / REQ-272）：Notes、Notebook、Kanban、Canvas 以有界块元数据保存；Database 为只读 SQLite 浏览器，使用固定参数 `sqlite3`、语句白名单、5 秒超时和输出上限，缺少引擎时明确提示。添加面板与命令面板可打开这些视图；Screen 暂缓。
+- MyGo 上游 pin 升级到 `v1.0.0-beta.14`（Go 1.27.3 保持兼容），并保留 Apache-2.0 LICENSE/NOTICE 与逐文件修改标记。
+
+> Terminal 发布线仍按 ADR-0163 休眠：本版只发布 Zeta Code，不创建 `zeta-terminal-v*` tag、不发布 Terminal 资产。
+
+### Zeta 1.6.0（开发中）
+
+- Sculta 三维建模 MCP 预设（ADR-0189 / REQ-273）：新增默认关闭的 `mcp.presets.sculta` 开关（Tools → Discovery & MCP、`/mcp preset`、`/extensions`、`zetacode mcp`、`mcp_manage install/enable/disable/remove sculta`），通过上游 `npx -y -p sculta-3d@0.4.7 sculta-mcp` 提供 `eval`/`inspect`/`tx`/`export` 四个建模工具；启用后直接暴露给 `modeler` worker，保留不内置/不分发 Sculta GPL 代码的边界，worker 不自行安装工具。
+- Zeta Terminal 双语短指南与原生 Help/About：新增中英文 `mygo-trial/guide/user-guide*.md` 并嵌入 native host、随包放入 `docs/`；`Help → User Guide`（`F1`）提供 Markdown 弹窗与 English/简体中文切换，About 展示版本/构建信息（REQ-264）。
+- MyGo 原生 Shell 基础补齐：新增 en/zh-CN 原生 i18n 并跟随 `app:language`；Settings 菜单/快捷键（Cmd/Ctrl+,）与分组化类型化表单（语言、`agent:renderer`、原始标量回退）；原生 `sysinfo`、`processviewer`（Linux `/proc`，其他平台诚实降级）、`tips`、`help` 视图；侧栏/New Block 菜单支持 terminal/browser/preview/settings/help 并遵循 `app:defaultnewblock`。
+- MyGo 运行时契约：TSP hello 协商受支持 features、Windows 本地 ConPTY reply framing；visibility/reduced-motion 传播、`term:scrollback`/`term:disableinlineimages` 解析与元数据优先级；瞬时 `/wave/file` 读取重试、PTY 退出/断线状态显示；原生 TSP 图片查看器、可关闭 surface 关闭控制、detached surface 过滤与 `zeta-input` key forwarding（未实现 annotator/styles/font/scroll 的功能不对外宣告）。
+- Terminal 浏览器与打包硬化：CDP target 延迟轮询与跨块 claim/重复 URL/foreign target 去重，`ZETA_TERMINAL_CDP_PORT` 与 loopback 端口探测；打包校验 frontend/wavesrv/wsh/CLI 版本一致性并保留 `docs/` 指南与 `docs/runtime-prerequisites.md`；新增 REQ-245 MyGo pin 预检与上游比较（ADR-0163 继续休眠 Terminal 发布线）。
+- Slack 双入口：新增官方 Socket Mode + Web API channel adapter（DM/group/thread/mention/replyTo/history/discovery/attachments/dedupe/allowlist/lease，`slack` platform/config/CLI/status）与独立的 Slack hosted MCP 绑定（`https://mcp.slack.com/mcp`，OAuth user token；明确不是入站 listener），记录于 ADR-0182（REQ-265）。Slack 增加浏览器 OAuth 授权弹窗流程：通道 `channels login slack --oauth` / TUI `/channels login` 走 loopback 回调、state/PKCE/超时校验与 token 交换（Socket Mode app token 明确引导），MCP 绑定支持显式 `oauth` endpoints 与 `/mcp reauth slack` 浏览器授权；凭据脱敏/保存测试覆盖（REQ-266）。
+- ADR-0180 表面统一（REQ-259）：`zetacode serve` 按机器 profile 强制单实例所有权（`serve-owner.json` 排他 claim、per-pid 发现含显式端口、显式 `--own-instance` 隔离），Pages Host 对本地过期/外来 cookie 自动恢复（远端访问仍 fail closed）；`zeta-pages` 通过 host event gate 消费 Serve 事件（epoch/cursor gap/重连/resync 去重与一次性 resync），Models/Board/Plugins/Team/Rooms 自动刷新；Team Home 新增 `usage.get` 用量面板与 Stats 打开动作；Serve 内部失效总线在 settings/models/plugins/web-config/board 写入后向页面推送既有 `state.changed` 并提升 live wrapper 状态版本；页面清单/导航/主题 token 与 Stats/TSP/MyGo 共享语义 token/尺度对齐；修复同源/Serve base、Vite dev proxy 目标解析和 fetch 错误分类。
+- ADR-0180 完整化（ADR-0183 / REQ-267）：Serve 在主入口同源代理 Stats Dashboard `/stats/`（含子路径/资产/SSE/错误与 loopback 边界，`/api/stats/*` 与独立端口保留），Stats 客户端支持 base path；页面清单/导航/identity 加入 `settings`（`/settings`、`/pages/settings/`、`/zeta-pages/settings`）与同源 Stats 链接；新增后端 `tabs.list`/`tabs.open`/`tabs.activate`/`tabs.close` 页面操作映射到 `SessionTabsRegistry`（不复用第二 tab store）与 Web TabStrip（激活/关闭/经现有 `projects.list`+`session.create` 新建会话）；新增 `settings.panel.get`/`settings.panel.set` 与 SettingsPage（凭据脱敏只读、基础类型编辑、复杂项诚实只读回退）；`zeta.theme` 默认 `system` 并保留旧键迁移；完成后测试见验证记录。
+- Team 模式完整化（ADR-0184 / REQ-268）：`team.graph.get` 版本纳入房间成员与 Vibe worker 事实（state/model/thinking/persona/activity/summary/queue/currentTool），持久 worker 自动刷新 TUI/HTML 联系人、群聊成员与关系图；TUI `/team spawn` 与 Team Hub `n`/`t`/`c` 内联操作、HTML Team Home **New worker/Create teacher** 与单 worker model/thinking 配置表单；`vibe_spawn` 支持 lead-only `model`/`thinking`，角色/persona 支持可选 model/thinking，新增 lead-only `vibe_configure` 与 pages `team.worker.configure`，思考强度实际应用且 spawn/rehydrate 保留配置；新增 resident/read-only 的 `teacher` 模板角色/persona（`/team teacher`、`/team spawn teacher`），Team room 回复默认路由回触发提问者；TUI/HTML 展示 model/thinking/persona/teacher 徽章。
+- MyGo TSP 与终端交互补齐：分离式 `view:"tsp"` 页面块（延迟绑定 host、Attach/Release、所有权限定、关闭与 ever-live 自动关闭）与每 host/page 状态化 `tsp.Renderer`；TSP IME composition 状态机、提交最小 diff、pending host 延迟与旧 echo 抑制；终端 Ctrl+Shift+C/V、Ctrl/Cmd+K clear、Shift+Enter 换行、复制选择设置、连接选择器（Cmd/Ctrl+G）、durable/restart/jobstatus/connection 状态、`fileread`/`filewrite` RPC 与 `wsh://` 远程 URI；全局 refocus（Cmd/Ctrl+I）、`app:disablectrlshiftarrows` 与 Ctrl+Shift+S 分屏 chord。
+- Terminal 打包验收硬化：拒绝 `node_modules/.bin` Bun shim 等非独立 CLI，隔离/暂存后复验 `zetacode --version`；Windows 新增 `--skip-installer` 非发布 zip 验收路径；Linux zip 保留可执行权限；随包在 host 旁放入固定 SHA-256 的 MyGo `libghostty-vt`（不运行时下载），并补充打包/上游 pin/MyGo 构建 CI 任务与安装器条目。
+
+### Zeta 1.5.35（2026-12-21）
+
+- OpenCode 风格起始页与连接模式会话 tabs：居中 logo/composer/快捷键提示、可点击工作目录路径与版本更新入口、居中 `/cd` 目录选择器、从用户主目录启动时保持 Temp 默认工作区；项目范围 `/resume` 显示真实用量统计并支持 `resume.recentCount`；backend 拥有全局 `/api/tabs` 会话 tab 注册表，重连恢复并支持切换，关闭 tab 不停止后台会话（ADR-0177）。
+- 会话级插件 scope 与托管插件页：`SessionPluginScope` 按 live session 隔离启用状态与会话安装，`plugin_manager` 默认 `scope: session`；TSP 插件详情提供 All sessions/This session 独立开关，`/pages/plugins/` 提供完整浏览器安装/更新/卸载管理（ADR-0178）。
+- `/exit` 与 `/quit` 语义区分：`/exit` 终止会话，`/quit` 在 attached 下 detach、standalone 下 promote 到后台 host；`/standalone` 可将 attached 本地会话 demote 回 standalone；独占 lease handoff、启动时自动 attach 唯一 live owner、409 冲突停止重连（ADR-0179）。
+- 统一 Inspect 页面：Context、Trajectory、Rewind 共用全屏页面与顶栏 tabs；`/context`、`/trajectory`、`/branch`/`/rewind`（及 double-Esc）分别打开对应 tab；TUI 与 Tern 一致，切换 tab 保留 Rewind 选择/过滤状态，关闭恢复焦点；`/tree` 与 `/fork` 保持独立。聚焦子代理时 Context/Trajectory 跟随该会话，Rewind 与轮次操作仅主会话可用（ADR-0181）。
+- Resume 跨设备存活状态与安全连接（ADR-0174）、只读可交互六边形 Team 拓扑页（ADR-0175）、外部 Sculta 3D 建模 `modeler` 预设（ADR-0176）。
+- 修复：Google 账户验证 403 与上游 HTTP/2/流截断错误分类重试、Codex 流结束 partial 快照；TUI 多行 composer gutter 对齐、固定 header 区域；Snapcompact 预留一半图像预算给实时截图；stats 按项目目录+模型聚合。
+
+> 上游基线：仍为 OMP v19.3.0 分叉（ADR-0108/0115）；本版未引入上游 Git 历史或整树同步，全部为 Zeta 自有实现与手工兼容修复。
+
+### Zeta 1.5.34（2026-12-20）
+
+- Team 主线补齐 ADR-0128/0092/0094/0114/0147：`.zeta/team.json` schema v2 项目/模块/角色目录与 `team_config`、`/team project|role|upgrade|status`；五层身份组装；一级 Team persona 与内容寻址插件包（`persona_manage`、审计、回滚）；`im-persona`/`im-conversation`/`im-dm` 记忆 scope、显式 promotion 与默认关闭的 persona dreaming；release-manager/external-liaison 预设、functional coordinator 边界与 `manage_agent` 分组/启停开关（ADR-0169）。
+- Rich agent output 与多模态回复：TSP 原生安全 Rich Markdown（callouts/details/tabs/columns/cards/timeline/stats/tree/inference badge/clickable `file:line`/diff/净化 inline SVG/图片媒体附件），TUI/终端/IM/ACP/export 可读降级；统一附件/标注回传；默认关闭的 `present` HTML 报告工具写入自包含 artifact 并以严格 CSP/sandbox 预览（ADR-0170）。
+- 并行写入：非隔离 task/eval 子代理、Team 与 Vibe worker 采用乐观共享工作树并发，移除整轮 checkout writer lease 与粗暴的根/批次硬拒绝；保留短 git 锁、Team 隔离/项目模块 lease、`task.maxConcurrency` 排队与 per-session JSON 写入（ADR-0171）。
+- MCP 与设计桥：内置 StyleKit MCP 预设（`mcp.presets.stylekit`）、per-server `toolExposure: "on-demand"` 按需工具暴露、discoverable/profile-exempt `mcp_manage`、`/mcp preset` 与 CLI 配置流；Agent 可查询/开关 OpenDesign bridge（`design_status`/`design_enable`/`design_disable`）、`design` 按需发现、`manage_agent set_enabled/set_group` 切换 designer（ADR-0172、ADR-0173）。
+- `/team off` 修复：Team/Vibe 活跃期间延迟 compaction 后的 transcript segment 轮转，退出时分步 best-effort 清理 worker/scope/工具/override/context 并持久化 `mode_change: none`；worker teardown 失败不会卡死 Team mode，错误可见且重进可重试，保留 fork 重锚与 `/move`/`/wt` 拒绝契约。
+- Windows 隐藏控制台：显式 ExecutionHost/Shell `layout`（`terminal`/`hosted`/`process`），统一 `windowsHide`/`CREATE_NO_WINDOW` 覆盖 shell、runtime-install、VCS/git、stats 端口探测、Antigravity/Perplexity helper、TUI notify/tmux、mnemopi `getconf` 与 Rust detached spawn；connected/attach/无控制台会话不再闪出 Git Bash/console 窗口。
+- 连接模式与会话生命周期：裸进入不再自动 resume/创建空幽灵会话，删除会话写 tombstone 不反弹；backend print/rpc、serve modes、session ownership、2FA 写边界、IM 账号租约/thread 上下文/出站白名单/DM-group 分类、plugin CLI/panel/page、浏览器统一生命周期清理与真实运行模拟测试补齐。
+- 多代理与稳定性修复：subagent 取消/审批缓存/主代理 id/预设/分组、Vibe/Team worker/room/lease 生命周期、TUI chrome i18n/宽度、Rich Markdown 链接路由、export 渲染及 orphan 测试套件接入 CI。
+
+> 上游基线：仍为 OMP v19.3.0 分叉（ADR-0108/0115）；本版未引入上游 Git 历史或整树同步，全部为 Zeta 自有实现与手工兼容修复。
+
+## [1.5.33] - 2026-12-17
+
+### Zeta 1.5.33
 
 - TSP 统一更名为 Terminal Surface Protocol；Zeta Terminal 设置 `TERM_PROGRAM=zetaterm` 并导出 `TSP_ENABLE`，TUI/agent 识别新终端标识并保留旧 `tern`/`waveterm` 兼容；MyGo host 固定升级到 `v1.0.0-beta.13`。
 - Zeta Terminal 侧栏组件打开新 pane，不再覆盖当前 pane 的已有 tab；pane 仍拥有自己的 tab（ADR-0157，取代 ADR-0154）。

@@ -4,6 +4,7 @@ import * as path from "node:path";
 import type * as Zlib from "node:zlib";
 import { Shell } from "@linxiraos/pi-natives";
 import { isEnoent, logger } from "@linxiraos/pi-utils";
+import { resolveShellLayout, type ConsoleMode, type ExecutionHost } from "./execution-layout";
 import { cfgBashDirenvLoadTimeoutMs } from "./settings";
 
 let zlibCache: typeof Zlib | undefined;
@@ -233,7 +234,7 @@ async function allowedFile(
 /** Load a project environment with zetacode-shell's native direnv builtin. */
 export async function loadDirenvEnv(
 	cwd: string,
-	opts?: { timeoutMs?: number; signal?: AbortSignal },
+	opts?: { timeoutMs?: number; signal?: AbortSignal; executionHost?: ExecutionHost; consoleMode?: ConsoleMode },
 ): Promise<DirenvExportDiff | null> {
 	let signal = opts?.signal;
 	try {
@@ -269,7 +270,10 @@ export async function loadDirenvEnv(
 		exportCache.delete(candidate);
 		const config = await configWatches(base);
 		signal.throwIfAborted();
-		const shell = new Shell({ sessionEnv: { ...base, [UTILITY_GATE]: "0" } });
+		const shell = new Shell({
+			sessionEnv: { ...base, [UTILITY_GATE]: "0" },
+			layout: resolveShellLayout({ executionHost: opts?.executionHost, consoleMode: opts?.consoleMode }),
+		});
 		// Only the builtin knows whether load_dotenv is enabled. A nearer .env
 		// must not mask a parent's .envrc or change its startup directory.
 		const envrc =

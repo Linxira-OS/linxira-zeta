@@ -38,10 +38,23 @@ type ConnConfig struct {
 	OnTSPFrame func([]byte)
 	// Filter optionally replaces the built-in TSP splitter: it receives raw
 	// PTY bytes and returns only the bytes VT should see (for example
-	// tsp.Host.Accept). When set, OnTSPFrame is not called.
+	// tsp.Host.Accept). When set, OnTSPFrame is not called. OSC 7 reports are
+	// stripped before Filter is called.
 	Filter func([]byte) []byte
+	// OnCwd receives each distinct working directory reported by OSC 7 on the
+	// PTY stream. It is called synchronously from Read on the read goroutine.
+	OnCwd func(string)
+	// OnNotification receives desktop notifications carried by OSC 9 or
+	// OSC 99 sequences. It is called synchronously from Read on the read
+	// goroutine; the host must marshal UI work to its main thread.
+	OnNotification func(Notification)
 	// PollDelay is the pause after an empty/EOF file stream response.
 	PollDelay time.Duration
+	// RetryDelay is the initial backoff after a transient stream error.
+	// Zero uses 100ms.
+	RetryDelay time.Duration
+	// MaxRetryDelay caps the retry backoff. Zero uses 2s.
+	MaxRetryDelay time.Duration
 	// Context bounds the connection; nil uses context.Background().
 	Context context.Context
 }
@@ -54,13 +67,19 @@ type Conn struct {
 	cancel context.CancelFunc
 
 	parser *Parser
+	osc7   *OSC7Scanner
+	notify *OSCNotifyScanner
 
-	mu     sync.Mutex
-	offset int64
-	read   io.ReadCloser
-	vt     []byte
-	closed bool
-	raw    [8192]byte
+	mu      sync.Mutex
+	offset  int64
+	read    io.ReadCloser
+	vt      []byte
+	closed  bool
+	lastCwd string
+	raw     [8192]byte
+
+	// backoff is the next transient-error wait; zero starts at RetryDelay.
+	backoff time.Duration
 }
 
 // NewConn validates cfg and returns a PTY connection.
@@ -81,12 +100,44 @@ func NewConn(cfg ConnConfig) (*Conn, error) {
 	if cfg.PollDelay <= 0 {
 		cfg.PollDelay = 25 * time.Millisecond
 	}
+	if cfg.RetryDelay <= 0 {
+		cfg.RetryDelay = 100 * time.Millisecond
+	}
+	if cfg.MaxRetryDelay <= 0 {
+		cfg.MaxRetryDelay = 2 * time.Second
+	}
+	if cfg.MaxRetryDelay < cfg.RetryDelay {
+		cfg.MaxRetryDelay = cfg.RetryDelay
+	}
 	ctx := cfg.Context
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	return &Conn{cfg: cfg, ctx: ctx, cancel: cancel, parser: NewParser()}, nil
+	c := &Conn{cfg: cfg, ctx: ctx, cancel: cancel, parser: NewParser(), osc7: NewOSC7Scanner(), notify: NewOSCNotifyScanner()}
+	c.osc7.OnCwd = c.emitCwd
+	c.notify.OnNotify = cfg.OnNotification
+	if cfg.Filter == nil {
+		c.parser.OnCwd = c.emitCwd
+	} else {
+		c.parser.OnCwd = nil
+	}
+	return c, nil
+}
+
+// emitCwd dedupes OSC 7 reports for the connection before invoking OnCwd.
+func (c *Conn) emitCwd(cwd string) {
+	if cwd == "" || c.cfg.OnCwd == nil {
+		return
+	}
+	c.mu.Lock()
+	if c.lastCwd == cwd {
+		c.mu.Unlock()
+		return
+	}
+	c.lastCwd = cwd
+	c.mu.Unlock()
+	c.cfg.OnCwd(cwd)
 }
 
 // Offset returns the next byte offset in the block's term stream.
@@ -107,6 +158,14 @@ func (c *Conn) SetOffset(offset int64) {
 	c.closeReadLocked()
 	c.vt = nil
 	c.parser.Reset()
+	if c.osc7 != nil {
+		c.osc7.Reset()
+	}
+	if c.notify != nil {
+		c.notify.Reset()
+	}
+	c.lastCwd = ""
+	c.backoff = 0
 	c.mu.Unlock()
 }
 
@@ -139,6 +198,8 @@ func (c *Conn) nextRequest(offset int64) (*http.Request, error) {
 
 // Read returns VT bytes for the terminal after removing TSP frames. It
 // transparently reopens the wavesrv file stream to continue at the same offset.
+// Transient stream errors are retried with exponential backoff while keeping
+// the offset of the last byte the terminal received.
 func (c *Conn) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
@@ -155,8 +216,9 @@ func (c *Conn) Read(p []byte) (int, error) {
 			c.mu.Unlock()
 			return n, nil
 		}
-		if c.read == nil {
-			offset := c.offset
+		read := c.read
+		offset := c.offset
+		if read == nil {
 			req, err := c.nextRequest(offset)
 			if err != nil {
 				c.mu.Unlock()
@@ -167,16 +229,26 @@ func (c *Conn) Read(p []byte) (int, error) {
 			resp, err := client.Do(req)
 			if err != nil {
 				if c.ctx.Err() != nil {
-					return 0, c.ctx.Err()
+					return 0, c.contextError()
 				}
-				return 0, err
+				if waitErr := c.waitTransient(); waitErr != nil {
+					return 0, waitErr
+				}
+				continue
 			}
 			if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
 				resp.Body.Close()
+				if RetryableStreamStatus(resp.StatusCode) {
+					if waitErr := c.waitTransient(); waitErr != nil {
+						return 0, waitErr
+					}
+					continue
+				}
 				return 0, fmt.Errorf("term: read stream: %s", resp.Status)
 			}
 			if resp.StatusCode == http.StatusNoContent {
 				resp.Body.Close()
+				c.resetBackoff()
 				if err := c.waitPoll(); err != nil {
 					return 0, err
 				}
@@ -190,19 +262,24 @@ func (c *Conn) Read(p []byte) (int, error) {
 			}
 			c.read = resp.Body
 			c.mu.Unlock()
+			continue
 		}
-		c.mu.Lock()
-		read := c.read
-		offset := c.offset
 		c.mu.Unlock()
 		n, err := read.Read(c.raw[:])
 		if n > 0 {
+			raw := c.raw[:n]
+			if c.notify != nil {
+				raw = c.notify.Feed(raw)
+			}
 			var vt []byte
 			if c.cfg.Filter != nil {
-				vt = c.cfg.Filter(c.raw[:n])
+				stripped := c.osc7.Feed(raw)
+				if len(stripped) > 0 {
+					vt = c.cfg.Filter(stripped)
+				}
 			} else {
 				var frames []Message
-				vt, frames, _ = c.parser.Feed(c.raw[:n])
+				vt, frames, _ = c.parser.Feed(raw)
 				for _, frame := range frames {
 					if c.cfg.OnTSPFrame != nil {
 						c.cfg.OnTSPFrame([]byte(frame.RawPayload()))
@@ -212,6 +289,7 @@ func (c *Conn) Read(p []byte) (int, error) {
 			c.mu.Lock()
 			c.offset = offset + int64(n)
 			c.mu.Unlock()
+			c.resetBackoff()
 			if len(vt) > 0 {
 				c.mu.Lock()
 				c.vt = append(c.vt, vt...)
@@ -224,12 +302,13 @@ func (c *Conn) Read(p []byte) (int, error) {
 				c.mu.Lock()
 				c.closeReadLocked()
 				c.mu.Unlock()
-				if err != io.EOF && c.ctx.Err() == nil {
-					return 0, err
-				}
 				if c.ctx.Err() != nil {
-					return 0, c.ctx.Err()
+					return 0, c.contextError()
 				}
+				// An EOF after data means this response ended; the next loop
+				// returns vt and the next Read reopens at the saved offset. A
+				// non-EOF read error is transient: the offset already includes
+				// n bytes, and the next Read retries there.
 			}
 			continue
 		}
@@ -237,14 +316,19 @@ func (c *Conn) Read(p []byte) (int, error) {
 			c.mu.Lock()
 			c.closeReadLocked()
 			c.mu.Unlock()
-			if err != io.EOF && c.ctx.Err() == nil {
-				return 0, err
-			}
 			if c.ctx.Err() != nil {
-				return 0, c.ctx.Err()
+				return 0, c.contextError()
 			}
-			// EOF means this stream response ended; reopen at the saved offset.
-			if waitErr := c.waitPoll(); waitErr != nil {
+			if err == io.EOF {
+				// EOF means this stream response ended; reopen at the saved offset.
+				c.resetBackoff()
+				if waitErr := c.waitPoll(); waitErr != nil {
+					return 0, waitErr
+				}
+				continue
+			}
+			// Body read errors are transient; retry from the same offset.
+			if waitErr := c.waitTransient(); waitErr != nil {
 				return 0, waitErr
 			}
 			continue
@@ -255,6 +339,59 @@ func (c *Conn) Read(p []byte) (int, error) {
 			}
 		}
 	}
+}
+
+// RetryableStreamStatus reports whether a `/wave/file` HTTP status is
+// transient and worth retrying from the same offset.
+func RetryableStreamStatus(code int) bool {
+	return code == http.StatusRequestTimeout || code == http.StatusTooEarly ||
+		code == http.StatusTooManyRequests || (code >= 500 && code <= 599)
+}
+
+func (c *Conn) contextError() error {
+	c.mu.Lock()
+	closed := c.closed
+	c.mu.Unlock()
+	if closed {
+		return io.EOF
+	}
+	return c.ctx.Err()
+}
+
+// waitTransient sleeps for the next exponential backoff step, interrupting on
+// close or context cancellation.
+func (c *Conn) waitTransient() error {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return io.EOF
+	}
+	if c.backoff <= 0 {
+		c.backoff = c.cfg.RetryDelay
+	} else if c.backoff > c.cfg.MaxRetryDelay/2 {
+		c.backoff = c.cfg.MaxRetryDelay
+	} else {
+		c.backoff *= 2
+	}
+	if c.backoff > c.cfg.MaxRetryDelay {
+		c.backoff = c.cfg.MaxRetryDelay
+	}
+	delay := c.backoff
+	c.mu.Unlock()
+	t := time.NewTimer(delay)
+	defer t.Stop()
+	select {
+	case <-c.ctx.Done():
+		return c.contextError()
+	case <-t.C:
+		return nil
+	}
+}
+
+func (c *Conn) resetBackoff() {
+	c.mu.Lock()
+	c.backoff = 0
+	c.mu.Unlock()
 }
 
 func (c *Conn) waitPoll() error {

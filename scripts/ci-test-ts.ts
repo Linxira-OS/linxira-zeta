@@ -108,6 +108,10 @@ const fastWorkspacePackages = [
 	"packages/snapcompact",
 	"packages/agent",
 	"packages/mnemopi",
+	"packages/channels",
+	"packages/metaharness",
+	// Dependency-free example plugin; its own `bun test test` command.
+	"plugins/examples/example-panel",
 ];
 
 // These suites cover the native package, TUI/browser-ish behavior, local servers,
@@ -117,6 +121,8 @@ const nativeAndIntegrationPackages = [
 	"packages/natives",
 	"packages/tui",
 	"packages/export-web",
+	"packages/browser-relay",
+	"packages/collab-web",
 	"packages/typescript-edit-benchmark",
 ];
 

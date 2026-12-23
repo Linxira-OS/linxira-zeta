@@ -123,7 +123,7 @@ Session definitions are appended after discovered agents, so an existing agent w
 
 ## Watch running agents
 
-After dispatch, press `Alt+A` to open [Agent Hub](./agent-hub.md). Its live roster shows each task agent's status, current activity, model, age, and usage. Select an agent to read its transcript and steer it directly; parked agents can be revived from the same view. Enable `tui.mouse` to click live task cards and jump-list rows instead, or watch the pinned `Subagents` block above the editor.
+After dispatch, press `Alt+A` to open [Agent Hub](./agent-hub.md). Its live roster shows each task agent's status, current activity, model, age, and usage. Select an agent to read its transcript and steer it directly; parked agents can be revived from the same view. With mouse capture on (`tui.mouse`, the default), click live task cards and jump-list rows instead, or watch the pinned `Subagents` block above the editor.
 
 ### `vibe_spawn` tier routing
 
@@ -151,7 +151,8 @@ Bundled agents are embedded at build time (`src/task/agents.ts`) using text impo
 
 - `scout`, `reviewer`, and `security-reviewer` from prompt files
 - `task` and `sonic` from the shared `task.md` body plus injected frontmatter; no bundled agent sets `prewalk` — the generic `task` agent's hand-off is armed by the `task.prewalk` setting (default off), or per agent via `/agents` / `task.agentPrewalk` / user agent frontmatter, or judged per assignment via `task.agentPrewalkAuto`
-- opt-in capability presets in the enhanced Vibe/Team groups: `product-manager`, `designer`, `architect`, `engineer`, `qa-engineer`, `technical-writer`, and `data-analyst`; their prompts are English task contracts rather than identity/persona claims
+- opt-in capability presets in the enhanced Vibe/Team groups: `product-manager`, `designer`, `modeler`, `architect`, `engineer`, `qa-engineer`, `release-manager`, `technical-writer`, `data-analyst`, and `external-liaison`; their prompts are English task contracts rather than identity/persona claims
+- `modeler` targets Sculta CLI/MCP (`sculta`/`sculta-mcp`), including the opt-in built-in `mcp.presets.sculta` MCP preset (enabled by the user or top-level agent via `mcp_manage`/`/mcp preset`/settings; upstream `npx -y -p sculta-3d@0.4.7 sculta-mcp` fetched at runtime, GPL-3.0/GPL-3.0-or-later, not distributed by Zeta); its task contract forbids modeler workers from installing tools themselves, fabricating outputs when the engine is missing, and copying Sculta's code or assets into Zeta
 - built-in presets carry Chinese display labels; ordinary defaults belong to `ordinary:default`, while Vibe/Team default group members are explicit mode-specific copies and enhanced presets belong to the opt-in enhanced groups
 
 Loading path:

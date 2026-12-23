@@ -129,6 +129,7 @@ export interface AgentActivitySource {
 export interface AgentLifecycleLike<T extends AgentRecordLike = AgentRecordLike> {
 	ensureLive(id: string): Promise<unknown>;
 	release(id: string, expected: T, options: { tombstone: true }): Promise<boolean>;
+	releaseTree(id: string, options: { expected?: T; tombstone: true }): Promise<boolean>;
 }
 
 /** Collab guest: actions run on the host. */
@@ -174,6 +175,8 @@ export interface AgentHubHandle {
 	showSection(section: AgentHubSection): void;
 	/** Show live activity for one agent. */
 	showActivity(id: string): void;
+	/** Open one agent's transcript viewer over the open hub. */
+	showAgent(id: string): void;
 	/** Let one `←` close the hub (the editor's `←←` that opened it consumed the first tap). */
 	armCloseTap(): void;
 	/** Resolves once saved subagents are registered. */
@@ -662,7 +665,7 @@ export function AgentHub<T extends AgentRecordLike>(
 		void (async () => {
 			try {
 				if (ref.status === "running" && ref.session) await ref.session.abort({ reason: "Interrupted by user" });
-				await props.lifecycle().release(ref.id, ref, { tombstone: true });
+				await props.lifecycle().releaseTree(ref.id, { expected: ref, tombstone: true });
 			} catch (error) {
 				notice = error instanceof Error ? error.message : String(error);
 			}
@@ -974,6 +977,9 @@ export function AgentHub<T extends AgentRecordLike>(
 
 	props.ref?.({
 		showSection: switchSection,
+		showAgent: id => {
+			openChat(id);
+		},
 		showActivity: id => {
 			activityAgentId = id;
 			activityFilter = "all";

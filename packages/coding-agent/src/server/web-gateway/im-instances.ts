@@ -22,6 +22,7 @@ import {
 import type { ChannelInstanceConfig, ImAgentProfile, ImBinding, ImTarget } from "../../channels/im-config";
 import { credentialFields, imRoomModeLabel, targetKey, targetScopedBindingId } from "../../channels/im-config";
 import { runCredentialLogin } from "../../channels/credential-login";
+import { runSlackOAuthLogin } from "../../channels/slack-oauth";
 import { WebConfig } from "../../config/web-config";
 import { defaultCoordinatorWorkspace } from "../../default-workspace";
 import { FileSessionStorage } from "../../session/session-storage";
@@ -69,6 +70,14 @@ function maskedInstances(instances: readonly ChannelInstanceConfig[]): unknown[]
 									),
 								}
 							: {}),
+						...(instance.options.slackOAuth?.clientSecret
+							? {
+									slackOAuth: {
+										...instance.options.slackOAuth,
+										clientSecret: "••••",
+									},
+								}
+							: {}),
 					},
 				}
 			: {}),
@@ -98,6 +107,8 @@ function hasCredentials(instance: ChannelInstanceConfig): boolean {
 		case "telegram":
 		case "discord":
 			return has("botToken");
+		case "slack":
+			return has("botToken") && has("appToken");
 		case "qq":
 			return has("endpoint");
 	}
@@ -371,6 +382,7 @@ export async function handleChannelsStatus(): Promise<Response> {
 			...(target.reason ? { targetReason: target.reason } : {}),
 			...(instance.platform === "wechat" ? { qrPending: qr !== null } : {}),
 			boundPeers: data.remote.imBindings?.filter(binding => binding.instanceId === instance.id).length ?? 0,
+			...(status?.accountHolder ? { accountHolder: status.accountHolder } : {}),
 		};
 	});
 	return json({
@@ -725,7 +737,15 @@ export async function handleImCommands(req: Request): Promise<Response> {
 	});
 }
 
-export async function handleChannelValidate(req: Request, instanceId: string): Promise<Response> {
+export interface ChannelValidateRouteDeps {
+	runSlackOAuthLogin?: typeof runSlackOAuthLogin;
+}
+
+export async function handleChannelValidate(
+	req: Request,
+	instanceId: string,
+	deps: ChannelValidateRouteDeps = {},
+): Promise<Response> {
 	const webConfig = await WebConfig.shared();
 	const instance = webConfig.getChannelInstance(instanceId);
 	if (!instance) return json({ error: "Unknown instance" }, 404);
@@ -734,11 +754,63 @@ export async function handleChannelValidate(req: Request, instanceId: string): P
 	const body = (await readBody(req)) ?? {};
 	const field = (key: string): string | undefined =>
 		typeof body[key] === "string" && (body[key] as string).trim() !== "" ? (body[key] as string).trim() : undefined;
+	if (body.oauth === true) {
+		if (instance.platform !== "slack") {
+			return json({ state: "error", error: "OAuth login is only supported for Slack instances" }, 400);
+		}
+		const runOAuth = deps.runSlackOAuthLogin ?? runSlackOAuthLogin;
+		const result = await runOAuth({
+			webConfig,
+			instanceId,
+			clientId: field("clientId"),
+			clientSecret: field("clientSecret"),
+			redirectUri: field("redirectUri"),
+			scopes: field("scopes"),
+			pkce: body.pkce === true ? true : body.pkce === false ? false : undefined,
+			appToken: field("appToken"),
+			signal: req.signal,
+			onAuth: info => {
+				logger.info("Slack OAuth authorization URL", {
+					instanceId,
+					url: info.launchUrl ?? info.url,
+				});
+			},
+		});
+		if (result.state !== "connected") {
+			return json(
+				{
+					state: result.state,
+					error: result.error ?? "Slack OAuth login failed",
+					identity: result.identity,
+					credentialsPersisted: false,
+					botTokenStored: false,
+					appTokenRequired: false,
+					appTokenStored: false,
+				},
+				result.state === "timeout" ? 504 : 400,
+			);
+		}
+		void triggerRestartChannels()?.catch(error => {
+			logger.warn("Channel restart after credential change failed", {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		});
+		return json({
+			state: "connected",
+			identity: result.identity,
+			credentialsPersisted: result.credentialsPersisted,
+			botTokenStored: result.botTokenStored,
+			appTokenRequired: result.appTokenRequired,
+			appTokenStored: result.appTokenStored,
+			...(result.nextStep ? { nextStep: result.nextStep } : {}),
+		});
+	}
 	const result = await runCredentialLogin(instance.platform, {
 		webConfig,
 		instanceId,
 		appId: field("appId"),
 		appSecret: field("appSecret"),
+		appToken: field("appToken"),
 		domain: body.domain === "lark" ? "lark" : body.domain === "feishu" ? "feishu" : undefined,
 		botToken: field("botToken"),
 		endpoint: field("endpoint"),

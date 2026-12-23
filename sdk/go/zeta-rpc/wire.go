@@ -215,6 +215,9 @@ type AudioInputContent struct {
 	Data         string                     `json:"data"`
 	MimeType     string                     `json:"mimeType"`
 	Filename     *string                    `json:"filename,omitempty"`
+	Format       map[string]json.RawMessage `json:"format,omitempty"`
+	DurationSec  *float64                   `json:"durationSec,omitempty"`
+	SourcePath   *string                    `json:"sourcePath,omitempty"`
 	URL          *string                    `json:"url,omitempty"`
 	ProviderFile map[string]json.RawMessage `json:"providerFile,omitempty"`
 	// Extra holds undeclared keys and declared keys whose value did not decode (that field stays zero).
@@ -233,6 +236,9 @@ func (v *AudioInputContent) decodeFrom(raw map[string]json.RawMessage) error {
 	d.required("data", &out.Data)
 	d.required("mimeType", &out.MimeType)
 	d.optional("filename", &out.Filename)
+	d.optional("format", &out.Format)
+	d.optional("durationSec", &out.DurationSec)
+	d.optional("sourcePath", &out.SourcePath)
 	d.optional("url", &out.URL)
 	d.optional("providerFile", &out.ProviderFile)
 	out.Extra = d.rest()

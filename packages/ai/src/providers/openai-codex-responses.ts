@@ -302,6 +302,8 @@ const CODEX_RETRYABLE_EVENT_CODES = new Set([
 	"model_error",
 	"server_error",
 	"internal_error",
+	"upstream_http2_stream_error",
+	"upstream_stream_truncated",
 	AIError.CODEX_NATIVE_LANE_STEER_REJECTED_CODE,
 ]);
 /**
@@ -3077,6 +3079,13 @@ class CodexStreamProcessor {
 		const open = new Set<CodexOpenItem>(runtime.openItems.values());
 		for (const entry of runtime.openItemsByOutputIndex.values()) open.add(entry);
 		if (runtime.currentEntry) open.add(runtime.currentEntry);
+		// The caller resets `output` immediately after this method, before the
+		// queued events are consumed. Deliver balancing ends against a content
+		// snapshot so `event.partial.content[contentIndex]` still names the block
+		// being closed instead of the empty (or next attempt's) content.
+		let closingPartial: AssistantMessage | undefined;
+		const snapshotPartial = (): AssistantMessage =>
+			(closingPartial ??= { ...output, content: output.content.map(block => ({ ...block })) });
 		for (const entry of open) {
 			const block = entry.block;
 			if (block?.type === "thinking") {
@@ -3084,10 +3093,15 @@ class CodexStreamProcessor {
 					type: "thinking_end",
 					contentIndex: entry.contentIndex,
 					content: block.thinking,
-					partial: output,
+					partial: snapshotPartial(),
 				});
 			} else if (block?.type === "text") {
-				stream.push({ type: "text_end", contentIndex: entry.contentIndex, content: block.text, partial: output });
+				stream.push({
+					type: "text_end",
+					contentIndex: entry.contentIndex,
+					content: block.text,
+					partial: snapshotPartial(),
+				});
 			}
 		}
 	}
@@ -4723,7 +4737,8 @@ export function isRetryableCodexFailureEvent(rawEvent: Record<string, unknown>):
 		!!message &&
 		(CODEX_RETRYABLE_EVENT_MESSAGE.test(message) ||
 			AIError.PYTHON_HTTP2_STREAM_RESET_PATTERN.test(message) ||
-			AIError.PYTHON_HTTP_INCOMPLETE_CHUNK_PATTERN.test(message))
+			AIError.PYTHON_HTTP_INCOMPLETE_CHUNK_PATTERN.test(message) ||
+			AIError.isTransientStreamDropError(message))
 	);
 }
 

@@ -31,9 +31,22 @@ async function maybeAutoChdir(parsed: Args): Promise<StartupCwdResult> {
 		return {};
 	}
 
-	const candidates =
-		process.platform === "win32" ? [path.join(home, "tmp")] : [path.join(home, "tmp"), "/tmp", "/var/tmp"];
+	// A launch from the user's home directory lands in Temp (the OS temporary
+	// directory: `%TEMP%` on Windows, `/tmp` on Linux) instead of staying in or
+	// writing to home. The first screen shows that path; users switch away with
+	// the path menu. Older `~/tmp` / `/tmp` / `/var/tmp` candidates remain only
+	// as fallbacks when the OS temp directory is unavailable.
+	const candidates = [
+		os.tmpdir(),
+		...(process.platform === "win32" ? [] : ["/tmp", "/var/tmp"]),
+		path.join(home, "tmp"),
+	];
+	const tried = new Set<string>();
 	for (const candidate of candidates) {
+		if (!candidate) continue;
+		const normalized = normalizePath(candidate);
+		if (tried.has(normalized)) continue;
+		tried.add(normalized);
 		try {
 			if (!(await directoryExists(candidate))) {
 				continue;
@@ -43,16 +56,6 @@ async function maybeAutoChdir(parsed: Args): Promise<StartupCwdResult> {
 		} catch {
 			// Try next candidate.
 		}
-	}
-
-	try {
-		const fallback = os.tmpdir();
-		if (fallback && normalizePath(fallback) !== cwd && (await directoryExists(fallback))) {
-			setProjectDir(fallback);
-			return { autoChdir: { from: home, to: fallback } };
-		}
-	} catch {
-		// Ignore fallback errors.
 	}
 	return {};
 }

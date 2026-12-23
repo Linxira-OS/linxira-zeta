@@ -72,4 +72,8 @@ export interface PluginSummary {
 	source: string;
 	enabled: boolean;
 	path?: string;
+	/** Whether the install is global or owned by one live session. */
+	ownership?: "global" | "session";
+	/** Owning live session id when ownership is "session". */
+	sessionId?: string;
 }

@@ -21,6 +21,7 @@ import type {
 	ToolTier,
 } from "@linxiraos/pi-agent-core";
 import type { ImageContent } from "@linxiraos/pi-ai";
+import { $which, isEnoent, logger, prompt, spillUrl } from "@linxiraos/pi-utils";
 import {
 	analyzeBashApproval,
 	type ApprovalAndClause,
@@ -31,8 +32,6 @@ import {
 	type ShellCommands,
 	shellBuiltins,
 } from "@linxiraos/pi-natives";
-import { $which, isEnoent, logger, prompt, spillUrl } from "@linxiraos/pi-utils";
-import { $env } from "@linxiraos/pi-utils/env";
 import {
 	compileNotifyPattern,
 	formatAsyncJobLabel,
@@ -44,10 +43,11 @@ import {
 import { shellChangeSnapshots } from "../commit/selective/journal";
 import { type BoardEntry, registerOnBoard } from "../daemon/client";
 import { applyDirenvPreflight, type BashResult, executeBash, sessionShellEnv } from "../exec/bash-executor";
-import { BASH_SESSION_ENV, bashSessionTag } from "../exec/session-processes";
+import { BASH_SESSION_ENV, BROWSER_OWNER_ENV, bashSessionTag, browserOwnerTag } from "../exec/session-processes";
 import { shellMounts, shellProcessCommand } from "../exec/shell-process";
 import { createToolCommandHandler, toolCommandNames } from "../exec/tool-command-host";
 import { InternalUrlRouter } from "../internal-urls";
+import { assertReleaseCommandAllowed } from "../host-grants";
 import { sessionResolveContext } from "../internal-urls/context";
 import {
 	InternalUrlFilesystem,
@@ -82,7 +82,7 @@ import { applyPatchShellInput } from "./bash-apply-patch";
 import { hostCommandUrls, urlBacking } from "./bash-host-urls";
 import { bashInterception } from "./bash-interceptor";
 import { rewriteGitWorktreeAdd } from "./bash-worktree-rewrite";
-import { canUseInteractiveBashPty, serviceUsesPty } from "./bash-pty-selection";
+import { canUseInteractiveBashPty, resolvePtyViewer, serviceUsesPty, type PtyViewer } from "./bash-pty-selection";
 import { resolveEvalBackends } from "./eval-backends";
 import { invalidateGithubCacheForBashCommand, invalidateGithubCacheForBashResult } from "./gh-cache-invalidation";
 import { serviceLogs, startService, type ServiceReady } from "../launch/services";
@@ -1391,7 +1391,12 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 
 	/** Whether `pty: true` can get a terminal: only a host with a real custom view. */
 	get #ptyAvailable(): boolean {
-		return this.session.supportsCustomView === true && $env.PI_NO_PTY !== "1";
+		return canUseInteractiveBashPty(true, {
+			hasUI: this.session.hasUI,
+			ui: { supportsCustomView: this.session.supportsCustomView },
+			executionHost: this.session.executionHost,
+			consoleMode: this.session.consoleMode,
+		});
 	}
 	// Non-pty calls run alongside each other (the executor isolates overlapping
 	// runs on the same shell session); pty takes over the terminal UI and must
@@ -1445,7 +1450,10 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			session: this.session,
 			toolCallId: options.toolCallId,
 			signal: options.signal,
-			context: options.context,
+			// A tool command runs inside this bash job: `parentToolCallId` names the
+			// call whose job it must not wait on (a command `wait` invoked from inside
+			// its own background job).
+			context: options.context && { ...options.context, parentToolCallId: options.toolCallId },
 			onDispatch: (dispatch, index) => {
 				recorder.finish(dispatch, index);
 				onChange?.();
@@ -1479,6 +1487,9 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			// Membership tag for processes the call leaves running, scoped to this zetacode process
 			// (session-processes.ts).
 			[BASH_SESSION_ENV]: bashSessionTag(sessionId),
+			// Browser children launched by this shell inherit the session owner, so
+			// the leftover reaper can contain automation browsers at session end.
+			[BROWSER_OWNER_ENV]: browserOwnerTag(sessionId),
 			PI_TOOL_CALL_ID: toolCallId,
 		};
 	}
@@ -1509,6 +1520,8 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 				minimize: !nativeShapingOff(this.session),
 				gitGuard: cfgBashGitGuard.get(this.session.settings),
 				ovnfs: ovnfsCommand(this.session.settings),
+				executionHost: this.session.executionHost,
+				consoleMode: this.session.consoleMode,
 				timeout: 10_000,
 				signal,
 			});
@@ -1542,6 +1555,8 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		ui: Pick<NonNullable<AgentToolContext["ui"]>, "custom">,
 		run: {
 			command: string;
+			/** Explicit viewer capability resolved by {@link resolvePtyViewer}. */
+			viewer: PtyViewer;
 			/** Host directory the process starts in. */
 			hostCwd: string;
 			/** URL directory its shell enters first. */
@@ -1563,7 +1578,8 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			if (source !== undefined) await fs.promises.writeFile(source, script, { mode: 0o600 });
 			return await runInteractiveBashPty(ui, {
 				command: run.command,
-				...shellProcessCommand({ command: run.command, source, cwd: run.urlCwd }),
+				viewer: run.viewer,
+				...shellProcessCommand({ command: run.command, source, cwd: run.urlCwd, console: "pty" }),
 				cwd: run.hostCwd,
 				env: { ...seed.env, ...run.sessionEnv },
 				timeoutMs: run.timeoutMs,
@@ -1979,6 +1995,8 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 						cwd: options.commandCwd,
 						env: options.sessionEnv,
 						minimize: !nativeShapingOff(this.session),
+						executionHost: this.session.executionHost,
+						consoleMode: this.session.consoleMode,
 						// A call that starts in the foreground runs in the session's
 						// persistent shell, like the direct path, so its variables,
 						// functions, and options reach the next call even after it is
@@ -2101,6 +2119,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 					trace: () => liveTrace ?? latestProgressDetails?.trace,
 				},
 				intent: options.intent,
+				toolCallId: options.toolCallId,
 				widgetInputs: {
 					sources: () => [outputTap, ...pipeSources.list()],
 					brief: () => ({
@@ -2169,6 +2188,11 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		onUpdate?: AgentToolUpdateCallback<BashToolDetails>,
 		ctx?: AgentToolContext,
 	): Promise<AgentToolResult<BashToolDetails>> {
+		try {
+			assertReleaseCommandAllowed(this.session, rawCommand);
+		} catch (error) {
+			throw new ToolError(error instanceof Error ? error.message : String(error));
+		}
 		let command = rawCommand;
 		// The session this call belongs to, captured before any await: a session
 		// change while the call waits must not move it into the new session's
@@ -2348,7 +2372,12 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			const seed = await this.#sessionSeed(sessionId, hostCwd, signal);
 			// Only a readiness wait can outlast a steer; without `ready` the start
 			// returns once the process spawns.
-			const servicePty = serviceUsesPty(pty, ctx);
+			const servicePty = serviceUsesPty(pty, {
+				hasUI: this.session.hasUI,
+				ui: ctx?.ui,
+				executionHost: this.session.executionHost,
+				consoleMode: this.session.consoleMode,
+			});
 			if (pty === true && !servicePty) pendingNotices.push("[pty unavailable; ran without]");
 			const service = await startService(
 				this.session,
@@ -2575,6 +2604,8 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 						timeoutMs: cfgBashDirenvLoadTimeoutMs.get(this.session.settings),
 						callerTimeoutMs: timeoutMs,
 						direnvSetting: cfgBashDirenv.get(this.session.settings),
+						executionHost: this.session.executionHost,
+						consoleMode: this.session.consoleMode,
 					},
 				)
 			: undefined;
@@ -2864,7 +2895,14 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			}
 		}
 
-		const interactiveUi = canUseInteractiveBashPty(pty === true, ctx) ? ctx?.ui : undefined;
+		const ptyContext = {
+			hasUI: this.session.hasUI,
+			ui: ctx?.ui,
+			executionHost: this.session.executionHost,
+			consoleMode: this.session.consoleMode,
+		};
+		const viewer = resolvePtyViewer(pty === true, ptyContext);
+		const interactiveUi = viewer ? ctx?.ui : undefined;
 		if (pty && !interactiveUi) {
 			pendingNotices.push("[pty unavailable; ran without]");
 		}
@@ -2888,6 +2926,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		const result: BashResult | BashInteractiveResult = interactiveUi
 			? await this.#runOnTerminal(interactiveUi, {
 					command,
+					viewer: viewer!,
 					hostCwd,
 					urlCwd: virtualCwd,
 					sessionId,
@@ -2903,6 +2942,8 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 					env: sessionEnv,
 					sessionKey: sessionId,
 					minimize: !nativeShapingOff(this.session),
+					executionHost: this.session.executionHost,
+					consoleMode: this.session.consoleMode,
 					isSessionCurrent: () => (this.session.getSessionId?.() ?? undefined) === sessionId,
 					timeout: timeoutMs ?? 0,
 					signal,

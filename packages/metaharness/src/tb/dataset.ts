@@ -1,7 +1,6 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { isEnoent } from "@linxiraos/pi-utils";
-import { $ } from "bun";
+import { isEnoent, runHiddenCommand } from "@linxiraos/pi-utils";
 import type { TbTask } from "./types";
 
 interface TaskFilter {
@@ -39,8 +38,8 @@ function repositoryName(source: string): string {
 	return basename;
 }
 
-function gitError(action: string, source: string, stderr: Uint8Array): Error {
-	const detail = new TextDecoder().decode(stderr).trim();
+function gitError(action: string, source: string, stderr: string): Error {
+	const detail = stderr.trim();
 	return new Error(`${action} ${source} failed${detail ? `: ${detail}` : ""}`);
 }
 
@@ -62,10 +61,10 @@ export async function resolveDataset(source: string, cacheDir: string): Promise<
 	const checkoutDir = path.join(absoluteCache, repositoryName(source));
 	const gitDir = path.join(checkoutDir, ".git");
 	if ((await directoryStat(gitDir)) === "directory") {
-		const result = await $`git pull --ff-only`.cwd(checkoutDir).quiet().nothrow();
+		const result = await runHiddenCommand(["git", "pull", "--ff-only"], { cwd: checkoutDir });
 		if (result.exitCode !== 0) throw gitError("Updating", source, result.stderr);
 	} else {
-		const result = await $`git clone --depth 1 ${source} ${checkoutDir}`.quiet().nothrow();
+		const result = await runHiddenCommand(["git", "clone", "--depth", "1", source, checkoutDir]);
 		if (result.exitCode !== 0) throw gitError("Cloning", source, result.stderr);
 	}
 

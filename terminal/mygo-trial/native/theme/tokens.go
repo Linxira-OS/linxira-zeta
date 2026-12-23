@@ -7,27 +7,47 @@ package theme
 
 import s "github.com/egoist/mygo/style"
 
-// Layout, spacing, radius and type tokens. The scale is intentionally small:
-// new UI should compose these values instead of introducing local constants.
+// Layout, spacing, radius and type tokens. The numeric scale is shared with
+// the web surfaces (document/agents/surface/design-tokens.md); the palette in
+// app_theme.go stays MyGo's selectable terminal palette. New UI should compose
+// these values instead of introducing local constants.
 const (
 	Hairline = 1
 
-	SpaceTiny = 2
-	SpaceXS   = 4
-	SpaceSM   = 8
-	SpaceMD   = 12
-	SpaceLG   = 16
-	SpaceXL   = 24
+	// Shared spacing ladder (px). The T-shirt aliases below preserve the
+	// original call sites.
+	Space2  = 2
+	Space4  = 4
+	Space6  = 6
+	Space8  = 8
+	Space10 = 10
+	Space12 = 12
+	Space14 = 14
+	Space16 = 16
+	Space20 = 20
+	Space24 = 24
+	Space32 = 32
 
-	RadiusSM   = 4
-	RadiusMD   = 6
-	RadiusLG   = 8
+	SpaceTiny = Space2
+	SpaceXS   = Space4
+	SpaceSM   = Space8
+	SpaceMD   = Space12
+	SpaceLG   = Space16
+	SpaceXL   = Space24
+
+	// Shared radius ladder: small (r-4) 6, control (r-6) 9, card (r-8) 12,
+	// modal (r-10) 16, pill 999.
+	RadiusSM   = 6
+	RadiusMD   = 9
+	RadiusLG   = 12
+	RadiusXL   = 16
 	RadiusPill = 999
 
+	// Shared type ladder (px).
 	FontXS  = 11
 	FontSM  = 12
-	FontMD  = 13
-	FontLG  = 15
+	FontMD  = 14
+	FontLG  = 16
 	FontXL  = 18
 	Font2XL = 22
 
@@ -44,10 +64,17 @@ const (
 	ControlMD = 28
 	ControlLG = 32
 
-	TabBarHeight     = 32
+	TabBarHeight     = 40
+	ChromeBarHeight  = 42
+	BigTabHeight     = 34
+	SmallTabHeight   = 24
 	ToolbarHeight    = 32
-	PaneBarHeight    = 28
+	PaneBarHeight    = 30
 	BottomBarHeight  = 48
+	RightRailWidth   = 48
+	RailButtonWidth  = 44
+	RailButtonHeight = 46
+	RailFontSize     = 10
 	SidebarWidth     = 220
 	SidebarMinWidth  = 160
 	SidebarMaxWidth  = 420
@@ -77,6 +104,18 @@ var (
 	TabActiveBg  = s.LightDark(s.Hex("#ffffff"), s.Hex("#1e1e1e"))
 	BorderSubtle = s.LightDark(s.Hex("#ececec"), s.Hex("#333333"))
 	ShadowColor  = s.LightDark(s.RGBA(0, 0, 0, 0.16), s.RGBA(0, 0, 0, 0.48))
+
+	// Glass surfaces keep text readable over MyGo's Acrylic/translucent window
+	// material while letting the desktop blur through. Reduce Transparency
+	// turns glass.Glass materials opaque in MyGo itself.
+	GlassWindowBg  = s.LightDark(s.RGBA(244, 246, 250, 0.70), s.RGBA(24, 26, 31, 0.70))
+	GlassChromeBg  = s.LightDark(s.RGBA(248, 249, 252, 0.62), s.RGBA(22, 24, 29, 0.58))
+	GlassSidebarBg = s.LightDark(s.RGBA(244, 246, 250, 0.58), s.RGBA(20, 22, 27, 0.52))
+	GlassPanelBg   = s.LightDark(s.RGBA(255, 255, 255, 0.80), s.RGBA(30, 32, 38, 0.78))
+	GlassBorder    = s.LightDark(s.RGBA(15, 23, 42, 0.12), s.RGBA(255, 255, 255, 0.10))
+
+	SmallTabActiveBg   = s.LightDark(s.Hex("#dbeafe"), s.Hex("#1e3a54"))
+	SmallTabActiveText = s.LightDark(s.Hex("#0b5cab"), s.Hex("#8ec8ff"))
 
 	ColorInfo    = s.LightDark(s.Hex("#005fb8"), s.Hex("#3794ff"))
 	ColorPending = s.LightDark(s.Hex("#8250df"), s.Hex("#c586c0"))

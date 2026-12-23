@@ -17,6 +17,7 @@ import {
 	nativeRendering,
 	type Signal,
 	signal,
+	tuiText,
 	type UiNode,
 } from "@linxiraos/pi-tui";
 import type { ResizeScrollback, TerminalDriverOptions } from "@linxiraos/pi-tui/driver/index";
@@ -25,9 +26,12 @@ import type { ScreenMode, SelectionMotion, TranscriptScroll } from "@linxiraos/p
 import { renderBlock } from "@linxiraos/pi-tui/term/render";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { setSymbolPreset } from "../../ui/theme/service";
+import type { BackendTabsState } from "../../backend/client";
+import type { BackendTabsController } from "../../backend/attach-tabs";
+import { SessionTabs } from "../../ui/components/session-tabs";
 import type { Keybinding } from "../../config/keybindings/app-keybindings";
 import { getKeybindings } from "../../config/keybindings/keybindings";
-import { Composer, ComposerChips } from "../../ui/composer";
+import { Composer, ComposerChips, ComposerInfo } from "../../ui/composer";
 import {
 	DeferredCommand,
 	DeferredCommandModel,
@@ -54,14 +58,27 @@ import {
 } from "../../ui/dock";
 import { actionKey, activeKeyStyle, formatTooltipKey } from "../../ui/keys/hints";
 import { holdSettle, type Shell, Shell as ShellClass, type TranscriptBlock, ViewList } from "../../ui/shell";
-import { type ComposerBarAction, type ComposerBarRoutes, composerFacts } from "../../ui/status/composer-facts";
+import {
+	type ComposerBarAction,
+	type ComposerBarRoutes,
+	composerFacts,
+	STATUS_SEGMENT_ACTIONS,
+} from "../../ui/status/composer-facts";
 import { createStatusLine, shapePlacement } from "../../ui/status/status-line";
-import { composerShape, type StatusAttachment } from "../../ui/styles/composer/shapes";
+import { type ComposerStatus, composerShape, type StatusAttachment } from "../../ui/styles/composer/shapes";
+import { StartScreen } from "../../ui/start-screen/start-screen";
 import { welcomeTip } from "../../ui/welcome/tips";
 import { Welcome, WelcomeModel } from "../../ui/welcome/welcome";
 import type { StatusFacts } from "../../ui/status/facts";
 import { SIDEBAR_WIDTH, type SidebarComponent } from "../components/sidebar";
 import type { DockModels, StatusLineView } from "../types";
+import {
+	StartScreenModel,
+	startScreenGit,
+	startScreenHints,
+	startScreenMeta,
+	type StartScreenLook,
+} from "../view-model/start-screen";
 import type { SegmentContext } from "../view-model/status-line/types";
 
 /**
@@ -113,6 +130,8 @@ export interface AppFrameOptions {
 	readonly version: string;
 	/** Composer shape id (`composer.shape`). */
 	readonly shape: string;
+	/** Working directory shown on the start screen before a session binds one (default: the project dir). */
+	readonly cwd?: string;
 	/** `startup.quiet`: no welcome card. */
 	readonly quiet?: boolean;
 	/**
@@ -156,6 +175,7 @@ export class AppFrame {
 	readonly shell: Shell = new ShellClass();
 	readonly composer: Composer;
 	readonly welcome: WelcomeModel;
+	readonly startScreen: StartScreenModel;
 	readonly hud: DockModels;
 	/** `!`/`$` runs waiting for the turn to end (the `pendingShell` slot's stack). */
 	readonly pendingShellRuns = new ViewList();
@@ -170,16 +190,12 @@ export class AppFrame {
 	readonly #sidebarRevision = signal(0);
 	/**
 	 * Whether the side rail is actually drawn this frame: `tui.sidebar` is on,
-	 * a session sidebar is mounted, the terminal renders TSP surfaces natively
-	 * (a plain ANSI terminal has no side region), and the terminal is wide
-	 * enough to keep the main column usable.
+	 * a session sidebar is mounted, and the terminal is wide enough to keep
+	 * the main column usable. Both Tern and the plain terminal renderer draw
+	 * the rail; the width gate keeps narrow terminals single-column.
 	 */
 	readonly sidebarVisible: Accessor<boolean> = computed(
-		() =>
-			this.#sidebarEnabled() &&
-			this.#sidebar() !== undefined &&
-			this.shell.native() &&
-			this.shell.size().columns >= SIDEBAR_MIN_COLUMNS,
+		() => this.#sidebarEnabled() && this.#sidebar() !== undefined && this.shell.size().columns >= SIDEBAR_MIN_COLUMNS,
 	);
 	#barRoutes: ReadonlyMap<string, (value?: string) => void> | undefined;
 	/** Shortest gap between terminal frames, ms (`1000 / tui.maxFps`). */
@@ -194,6 +210,16 @@ export class AppFrame {
 	readonly textSizing: Signal<boolean> = signal(false);
 	/** `tui.screen`: where the terminal renderer draws the session. */
 	readonly screen: Signal<ScreenMode> = signal<ScreenMode>("inline");
+	/** Connected-mode session tabs: the shared strip model and visibility. */
+	readonly #sessionTabsState: Signal<BackendTabsState> = signal<BackendTabsState>({
+		revision: 0,
+		tabs: [],
+		activeTabId: null,
+		activeSessionId: null,
+		updatedAt: "",
+		warnings: [],
+	});
+	#sessionTabsUnsubscribe: (() => void) | undefined;
 	readonly copyOnSelect: Signal<boolean> = signal(true);
 	readonly wheelLines: Signal<number> = signal(0);
 	readonly scrollbar: Signal<boolean> = signal(true);
@@ -214,11 +240,17 @@ export class AppFrame {
 		this.#rolls = { nag: Math.random(), tip: Math.random() };
 		this.#shape = signal(options.shape);
 		this.#quiet = signal(options.quiet === true);
+		this.startScreen = new StartScreenModel(
+			() =>
+				!this.#quiet() && this.shell.ambient.blank() && !this.shell.transcript.blocks().some(block => !block.head),
+		);
+		if (options.cwd) this.startScreen.setCwd(options.cwd);
 		this.composer = new Composer({
 			shape: options.shape,
 			vim: options.vim === true,
 			caret: options.hardwareCursor === false ? "drawn" : "terminal",
 			imeSafeCursor: options.imeSafeCursor === true,
+			placeholderAlign: () => (this.startScreen.active() ? "left" : "right"),
 			dictating: () => {
 				const state = this.dictation();
 				return state === "recording" || state === "transcribing";
@@ -253,6 +285,8 @@ export class AppFrame {
 			return motion !== undefined && (this.shell.host?.extendSelection(motion) ?? false);
 		});
 		this.welcome = new WelcomeModel(options.version, { intro: options.intro === true });
+		this.startScreen.onActivateVersion = () => this.welcome.requestUpdate();
+		this.composer.setPlaceholder([{ t: tuiText("startComposerPlaceholder", "Ask anything…"), s: "dim" }]);
 		const todo = new TodoHudModel();
 		const status = new StatusHudModel(todo);
 		this.hud = {
@@ -314,9 +348,49 @@ export class AppFrame {
 		this.shell.setSidebar(sidebar ? () => () => this.#sidebarNode() : undefined);
 	}
 
-	/** `tui.sidebar`: whether the rail may show (still gated by native rendering and width). */
+	/** `tui.sidebar`: whether the rail may show (still gated by width). */
 	setSidebarEnabled(enabled: boolean): void {
 		this.#sidebarEnabled.set(enabled);
+	}
+
+	/** Mount the connected-mode session tab strip in the shell header; undefined hides it (standalone). */
+	setSessionTabs(tabs: BackendTabsController | undefined): void {
+		this.#sessionTabsUnsubscribe?.();
+		this.#sessionTabsUnsubscribe = undefined;
+		if (!tabs) {
+			this.shell.setHeader(undefined);
+			return;
+		}
+		this.#sessionTabsState.set({
+			revision: 0,
+			tabs: [],
+			activeTabId: null,
+			activeSessionId: null,
+			updatedAt: "",
+			warnings: [],
+		});
+		this.#sessionTabsUnsubscribe = tabs.subscribe(state => {
+			this.#sessionTabsState.set(state);
+		});
+		// The header mounts once for the whole connection: its tab model stays reactive, so the
+		// default current-session tab (or `+` before the first backend answer) never depends on a
+		// one-shot visibility check at mount time.
+		this.shell.setHeader(() => (
+			<SessionTabs
+				state={this.#sessionTabsState}
+				current={() => ({
+					repoName: this.startScreen.repoName(),
+					path: this.startScreen.cwd(),
+				})}
+				onActivate={tabId => {
+					void tabs.activateTab(tabId);
+				}}
+				onClose={tabId => {
+					void tabs.closeTab(tabId);
+				}}
+				onAdd={() => tabs.openResumePage()}
+			/>
+		));
 	}
 
 	/** A non-reactive source (detached agents, MCP sets) changed: rebuild the rail next frame. */
@@ -326,8 +400,10 @@ export class AppFrame {
 
 	/**
 	 * The side region's contents this frame. The mounted view is one reactive
-	 * accessor, so `tui.sidebar`, Tern's native flag and terminal resizes all
-	 * re-evaluate without remounting the rail's root.
+	 * accessor, so `tui.sidebar` and terminal resizes all re-evaluate without
+	 * remounting the rail's root. A compact hide control leads the rail; it
+	 * only collapses this session's rail rather than changing `tui.sidebar`
+	 * or the third-party widget gate (`tui.sidebarWidgets`).
 	 */
 	#sidebarNode(): JSXNode {
 		this.#sidebarRevision();
@@ -338,7 +414,26 @@ export class AppFrame {
 		const tree = sidebar.build(sidebarContext(statusLine.facts()));
 		if (!tree) return undefined;
 		return (
-			<col role="zeta.sidebar.rail" basis={SIDEBAR_WIDTH} shrink={0}>
+			<col
+				role="zeta.sidebar.rail"
+				basis={SIDEBAR_WIDTH}
+				shrink={0}
+				onAction={act => {
+					if (act === "sidebar.hide") this.#sidebarEnabled.set(false);
+				}}
+			>
+				<row key="sidebar.header" role="zeta.sidebar.header" align="center" gap="sm">
+					<row key="sidebar.header.gap" grow={1} />
+					<button
+						key="sidebar.hide"
+						role="zeta.sidebar.hide"
+						text="×"
+						variant="quiet"
+						size="sm"
+						title="Hide sidebar"
+						actions={{ click: "sidebar.hide" }}
+					/>
+				</row>
 				{tree}
 			</col>
 		);
@@ -373,11 +468,25 @@ export class AppFrame {
 			return;
 		}
 		const placement = computed(() => shapePlacement(composerShape(this.#shape()), this.composer.completing()));
-		const line = createStatusLine({ settings: statusLine.settings, facts: statusLine.facts, placement });
-		this.composer.setStatus(line.chrome.composerStatus);
+		const click = (action: ComposerBarAction) => (live ? { click: action } : undefined);
+		const line = createStatusLine({
+			settings: statusLine.settings,
+			facts: statusLine.facts,
+			placement,
+			click: segment => {
+				const action = STATUS_SEGMENT_ACTIONS[segment];
+				return action ? click(action) : undefined;
+			},
+			onAction: (act, value) => {
+				this.#barRoutes?.get(act)?.(value);
+			},
+		});
+		const chromeStatus = line.chrome.composerStatus;
+		const gatedStatus: ComposerStatus = (cx, attachment, width) =>
+			this.startScreen.active() ? undefined : chromeStatus(cx, attachment, width);
+		this.composer.setStatus(gatedStatus);
 		this.#statusPreview = line.preview;
 		this.#statusPanel.set(line.panel);
-		const click = (action: ComposerBarAction) => (live ? { click: action } : undefined);
 		const facts = composerFacts({ settings: statusLine.settings, facts: statusLine.facts, click });
 		this.composer.setSlots({
 			context: facts.context,
@@ -442,6 +551,8 @@ export class AppFrame {
 			},
 			extras: facts.extras,
 			usage: facts.usage,
+			// Reading-only telemetry: no actions, never focused, and the clickable status line stays a row of its own below.
+			info: live ? <ComposerInfo facts={statusLine.facts} {...(live.rate ? { rate: live.rate } : {})} /> : undefined,
 			dictation: () => {
 				const state = this.dictation();
 				if (state === undefined) return undefined;
@@ -526,6 +637,27 @@ export class AppFrame {
 		return renderBlock(preview(shape.statusAttachment), width, { env: staticEnvironment(currentTheme()) }).rows[0];
 	}
 
+	/** The live first-screen look: version/update, workspace, status, model/mode and hints. */
+	#startScreenLook(): StartScreenLook {
+		const facts = this.#statusLine()?.facts();
+		const meta = startScreenMeta(facts);
+		const git = startScreenGit(facts);
+		return {
+			version: this.welcome.version(),
+			update: this.welcome.update(),
+			introStart: this.welcome.introStart(),
+			cwd: this.startScreen.cwd(),
+			repoName: this.startScreen.repoName(),
+			home: this.startScreen.home(),
+			rows: this.shell.size().rows,
+			hints: startScreenHints(),
+			status: this.startScreen.status(),
+			...meta,
+			...(git ? { git } : {}),
+			framed: !composerShape(this.#shape()).sideBorders,
+		};
+	}
+
 	/** The welcome card at the top of the transcript (no-op when shown or quiet). */
 	showWelcome(): void {
 		if (this.welcomeBlock || this.#quiet() || !this.shell.ambient.blank()) return;
@@ -535,7 +667,7 @@ export class AppFrame {
 				// The intro repaints the card on the terminal clock: it settles once the intro is over.
 				holdSettle(this.welcome.live);
 				return (
-					<col role="zeta.welcome.block">
+					<col role="zeta.welcome.block" hidden={() => this.startScreen.active()}>
 						<spacer size="sm" />
 						<Welcome
 							version={this.welcome.version}
@@ -616,12 +748,32 @@ export class AppFrame {
 		dock.slot("widgetsAbove").set(() => <HookWidgets model={hud.widgets} placement="aboveEditor" />);
 		dock.slot("widgetsBelow").set(() => <HookWidgets model={hud.widgets} placement="belowEditor" />);
 		dock.slot("composer").set(() => (
-			<col key="composer">
-				{/* A waiting tool approval shares the composer's column, over the editor that takes its typing. */}
-				{dock.slot("approval").view}
-				{() => this.editorArea() ?? this.composer.node}
-				{/* Tern draws zetacode's composer with its own bar: the terminal status bar is the terminal's. */}
-				{() => (this.shell.native() ? undefined : this.#statusPanel())}
+			<col key="composer-slot">
+				{() => {
+					const dialog = this.editorArea();
+					if (this.startScreen.active() && !dialog) {
+						return (
+							<StartScreen
+								composer={this.composer.node}
+								look={() => this.#startScreenLook()}
+								onOpenWorkdir={() => this.startScreen.onOpenWorkdir?.()}
+								onActivateVersion={() => this.startScreen.onActivateVersion?.()}
+								onSwitchModel={() => this.#barRoutes?.get("status.model")?.()}
+								onCycleEffort={() => this.#barRoutes?.get("thinking.cycle")?.()}
+								onOpenGit={() => this.#barRoutes?.get("status.git")?.()}
+							/>
+						);
+					}
+					return (
+						<col key="composer">
+							{/* A waiting tool approval shares the composer's column, over the editor that takes its typing. */}
+							{dock.slot("approval").view()}
+							{dialog ?? this.composer.node}
+							{/* Tern draws zetacode's composer with its own bar: the terminal status bar is the terminal's. */}
+							{this.shell.native() ? undefined : this.#statusPanel()}
+						</col>
+					);
+				}}
 			</col>
 		));
 		dock.slot("pills").set(() => <HudPills model={hud.pills} />);

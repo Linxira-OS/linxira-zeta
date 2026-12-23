@@ -18,7 +18,8 @@ import {
 	type ChannelsAdminSnapshot,
 } from "../channels/admin-view";
 import { collectChannelStatus, setChannelEnabled } from "../channels/channel-status";
-import { restartSessionChannels } from "../channels/session-host";
+import { formatCredentialIdentity } from "../channels/credential-login";
+import { runSlackOAuthLogin } from "../channels/slack-oauth";
 import { WebConfig } from "../config/web-config";
 import { M } from "../i18n";
 import { requestSettingsPage } from "../ui/overlays/settings/page-request";
@@ -28,14 +29,16 @@ import type { ParsedSlashCommand, SlashCommandSpec } from "./types";
 const SUBCOMMANDS = [
 	{ name: "status", description: () => M.cmdChannelsStatus },
 	{ name: "instances", description: () => M.cmdChannelsInstances },
+	{ name: "login", description: () => M.cmdChannelsLogin },
 	{ name: "enable-instance", description: () => M.cmdChannelsEnableInstance },
 	{ name: "disable-instance", description: () => M.cmdChannelsDisableInstance },
 ] as const;
 
 const USAGE = [
-	"Usage: /channels [status|instances|enable-instance|disable-instance] [id]",
+	"Usage: /channels [status|instances|login|enable-instance|disable-instance] [id]",
 	"",
 	"  /channels status                 instances, targets and bindings (redacted)",
+	"  /channels login <instance-id>    Slack browser OAuth (uses options.slackOAuth in web.yml)",
 	"  /channels enable-instance <id>   per-instance switch (channels.instances)",
 	"  /channels disable-instance <id>",
 	"",
@@ -109,12 +112,82 @@ async function setInstanceEnabledById(
 		ctx.showStatus(`Could not update ${id}: ${error instanceof Error ? error.message : String(error)}`);
 		return;
 	}
-	const restart = await restartSessionChannels();
+	// `zetacode serve` is the only IM runtime owner; this session never starts
+	// channel adapters. Point the operator at the live host's IM page or a
+	// serve restart instead of claiming a nonexistent CLI host.
 	ctx.showStatus(
-		restart?.started
-			? `${id} ${enabled ? "enabled" : "disabled"}; runtime restarted (${restart.host.instances.join(", ") || "no channels"}).`
-			: `${id} ${enabled ? "enabled" : "disabled"} in ${webConfig.path}. The next session will start it.`,
+		`${id} ${enabled ? "enabled" : "disabled"} in ${webConfig.path}. Apply it in \`zetacode serve\` (IM runtime page or restart serve).`,
 	);
+}
+
+interface ChannelsLoginContext {
+	showStatus(message: string): void;
+	showError(message: string): void;
+	presentCommandOutput(factory: () => string): void;
+}
+
+export interface ChannelsLoginDeps {
+	runSlackOAuthLogin?: typeof runSlackOAuthLogin;
+	webConfig?: WebConfig;
+}
+
+/** `/channels login <instance-id>` — Slack browser OAuth without printing secrets. */
+export async function runChannelsLoginAction(
+	ctx: ChannelsLoginContext,
+	args: readonly string[],
+	deps: ChannelsLoginDeps = {},
+): Promise<void> {
+	const instanceId = args.find(arg => !arg.startsWith("-"));
+	if (!instanceId) {
+		ctx.showError("Usage: /channels login <instance-id> [--oauth]");
+		return;
+	}
+	const webConfig = deps.webConfig ?? (await WebConfig.load());
+	const instance = webConfig.getChannelInstance(instanceId);
+	if (!instance) {
+		ctx.showError(`Unknown instance: ${instanceId}`);
+		return;
+	}
+	if (instance.platform !== "slack") {
+		ctx.showError(
+			`/channels login supports Slack browser OAuth; use \`zetacode channels login ${instanceId}\` for ${instance.platform}.`,
+		);
+		return;
+	}
+	const stored = instance.options?.slackOAuth ?? {};
+	if (!stored.clientId || (!stored.clientSecret && stored.pkce !== true)) {
+		ctx.showError(
+			`Slack OAuth for ${instanceId} needs options.slackOAuth.clientId and clientSecret (or pkce: true) in web.yml, or run \`zetacode channels login ${instanceId} --oauth --client-id … --client-secret …\`.`,
+		);
+		return;
+	}
+	ctx.showStatus(`Opening Slack authorization for ${instanceId}…`);
+	try {
+		const result = await (deps.runSlackOAuthLogin ?? runSlackOAuthLogin)({
+			webConfig,
+			instanceId,
+			openBrowser: true,
+			timeoutMs: 180_000,
+			onAuth: info => {
+				ctx.presentCommandOutput(() => `Slack authorization URL (opened in your browser):\n${info.url}`);
+				ctx.showStatus(`Waiting for Slack authorization for ${instanceId} in your browser…`);
+			},
+			onProgress: message => ctx.showStatus(message),
+		});
+		if (result.state === "connected") {
+			const who = formatCredentialIdentity(result.identity);
+			const next = result.appTokenRequired && result.nextStep ? ` ${result.nextStep}` : "";
+			ctx.showStatus(
+				`Slack instance ${instanceId} connected${who ? ` as ${who}` : ""}. Credentials saved to ${webConfig.path}.${next}`,
+			);
+		} else {
+			ctx.showError(
+				`Slack login ${result.state === "timeout" ? "timed out" : "failed"}: ${result.error ?? "unknown error"}`,
+			);
+		}
+	} catch (error) {
+		ctx.showError(`Slack login failed: ${error instanceof Error ? error.message : String(error)}`);
+	}
 }
 
 export const BUILTIN_CHANNELS_SLASH_COMMAND: SlashCommandSpec = {
@@ -151,6 +224,10 @@ export const BUILTIN_CHANNELS_SLASH_COMMAND: SlashCommandSpec = {
 				await setInstanceEnabledById(ctx, webConfig, id, action.toLowerCase() === "enable-instance");
 				return commandConsumed();
 			}
+
+			case "login":
+				await runChannelsLoginAction(ctx, rest);
+				return commandConsumed();
 
 			case "help":
 				ctx.presentCommandOutput(() => USAGE);

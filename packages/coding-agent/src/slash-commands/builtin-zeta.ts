@@ -49,13 +49,16 @@ const TEAM_CATALOG_SUBCOMMANDS = new Set([
 	"team",
 	"team.upgrade",
 	"status",
+	"spawn",
+	"teacher",
 ]);
 
 function isTeamCatalogCommand(parts: readonly string[]): boolean {
 	const first = parts[0]?.toLowerCase() ?? "";
 	const second = parts[1]?.toLowerCase() ?? "";
 	if (!TEAM_CATALOG_SUBCOMMANDS.has(first)) return false;
-	if (first === "project" || first === "role") return second === "" || second === "list" || second === "put";
+	if (first === "project") return second === "" || second === "list" || second === "put";
+	if (first === "role") return second === "" || second === "list" || second === "put" || second === "template";
 	if (first === "team") return second === "upgrade";
 	return true;
 }
@@ -64,18 +67,20 @@ async function runTeamCatalogCommand(
 	parts: readonly string[],
 	cwd: string,
 	sessionManager: SlashCommandRuntime["sessionManager"],
-	session?: { getAgentId?: () => string | undefined },
+	session?: SlashCommandRuntime["session"],
 ) {
 	const parentSessionId = sessionManager.getSessionId();
 	const parentSessionFile = sessionManager.getSessionFile() ?? null;
 	let workers;
 	if (parentSessionId) {
 		try {
-			workers = VibeSessionRegistry.global().view({
-				ownerId: session?.getAgentId?.() ?? "Main",
-				parentSessionId,
-				parentSessionFile: parentSessionFile ? path.resolve(parentSessionFile) : null,
-			});
+			workers = VibeSessionRegistry.global().view(
+				VibeSessionRegistry.global().ownerScope({
+					getAgentId: () => session?.getAgentId?.() ?? "Main",
+					getSessionId: () => parentSessionId,
+					getSessionFile: () => parentSessionFile,
+				}),
+			);
 		} catch {
 			workers = undefined;
 		}
@@ -85,6 +90,7 @@ async function runTeamCatalogCommand(
 		sessionManager,
 		upgradeWorkers: VibeSessionRegistry.global().upgradeWorkerInputs(),
 		...(workers ? { workers } : {}),
+		...(session ? { session } : {}),
 	});
 }
 
@@ -127,13 +133,19 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		name: "team",
 		description: () => M.cmdTeam,
 		icon: "agents",
-		inlineHint: "[on|off|hub|attach <key>|project|role|upgrade|status]",
+		inlineHint: "[on|off|hub|attach <key>|spawn|teacher|project|role|upgrade|status]",
 		subcommands: [
 			{ name: "home", description: () => M.cmdTeamHome },
 			{ name: "hub", description: () => M.cmdTeamHub },
 			{ name: "attach", description: () => M.cmdTeamAttach },
 			{ name: "on", description: () => M.cmdTeamOn },
 			{ name: "off", description: () => M.cmdTeamOff },
+			{
+				name: "spawn",
+				description: () => M.cmdTeamSpawn,
+				usage: "<role> [--lifecycle resident|ephemeral] [--persona id] [--model selector] [--thinking level] [--name name] [--prompt text]",
+			},
+			{ name: "teacher", description: () => M.cmdTeamTeacher, usage: "[--model selector] [--thinking level]" },
 			{ name: "project", description: () => M.cmdTeamProject },
 			{ name: "role", description: () => M.cmdTeamRole },
 			{ name: "upgrade", description: () => M.cmdTeamUpgrade },
@@ -190,11 +202,13 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 						await runtime.output("Enter /team before syncing the Leader room.");
 						return commandConsumed();
 					}
-					const source = createActiveTeamHubSource({
-						ownerId: runtime.session.getAgentId() ?? "Main",
-						parentSessionId: runtime.sessionManager.getSessionId(),
-						parentSessionFile: runtime.sessionManager.getSessionFile() ?? null,
-					});
+					const source = createActiveTeamHubSource(
+						VibeSessionRegistry.global().ownerScope({
+							getAgentId: () => runtime.session.getAgentId() ?? "Main",
+							getSessionId: () => runtime.sessionManager.getSessionId(),
+							getSessionFile: () => runtime.sessionManager.getSessionFile() ?? null,
+						}),
+					);
 					const snapshot = await source.load();
 					const leader = snapshot.rooms.find(room => room.room === "leader");
 					await runtime.output(
@@ -242,11 +256,13 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 					await runtime.output("Enter /team before opening /team hub.");
 					return commandConsumed();
 				}
-				const source = createActiveTeamHubSource({
-					ownerId: runtime.session.getAgentId() ?? "Main",
-					parentSessionId: runtime.sessionManager.getSessionId(),
-					parentSessionFile: runtime.sessionManager.getSessionFile() ?? null,
-				});
+				const source = createActiveTeamHubSource(
+					VibeSessionRegistry.global().ownerScope({
+						getAgentId: () => runtime.session.getAgentId() ?? "Main",
+						getSessionId: () => runtime.sessionManager.getSessionId(),
+						getSessionFile: () => runtime.sessionManager.getSessionFile() ?? null,
+					}),
+				);
 				const snapshot = await source.load();
 				await runtime.output(
 					[

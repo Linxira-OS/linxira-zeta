@@ -451,13 +451,15 @@ async function streamEvents(baseUrl: string, sessionId: string, signal: AbortSig
 		switch (event.type) {
 			case "mode_changed": {
 				const mode = event.mode;
-				if (mode !== "plan" && mode !== "goal" && mode !== "vibe") break;
+				if (mode !== "plan" && mode !== "goal" && mode !== "vibe" && mode !== "team") break;
 				const raw = event.state;
 				if (isRecord(raw) && raw.enabled === true) {
 					if (mode === "plan") {
 						process.stdout.write(`${M.imPlanModeEnabledFmt.replace("%s", planFilePathOf(raw))}\n`);
 					} else if (mode === "goal") {
 						process.stdout.write(`${M.imAttachGoalModeActiveFmt.replace("%s", goalObjectiveOf(raw))}\n`);
+					} else if (mode === "team") {
+						process.stdout.write(`${M.teamModeEnabled}\n`);
 					} else {
 						process.stdout.write(`${M.imAttachVibeModeActive}\n`);
 					}
@@ -465,6 +467,8 @@ async function streamEvents(baseUrl: string, sessionId: string, signal: AbortSig
 					process.stdout.write("Plan mode disabled.\n");
 				} else if (mode === "goal") {
 					process.stdout.write("Goal mode disabled.\n");
+				} else if (mode === "team") {
+					process.stdout.write(`${M.teamModeDisabled}\n`);
 				} else {
 					process.stdout.write("Vibe mode disabled.\n");
 				}

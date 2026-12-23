@@ -23,13 +23,17 @@ import * as path from "node:path";
 import { getSessionsDir, logger } from "@linxiraos/pi-utils";
 import { WebConfig } from "../../config/web-config";
 import { parseSessionContent } from "../../session/session-loader";
+import { readSessionHeaderIdentitySync } from "../../session/session-header-id";
+import { FileSessionStorage } from "../../session/session-storage";
 import { serializeTitleSlot } from "../../session/session-title-slot";
 import { removeRunningSession } from "./running-sessions";
+import { isSessionDeleted, isSessionTombstoned } from "./session-tombstones";
 import {
+	claimSessionFileForMutation,
 	disposeSessionRegistryEntry,
 	invalidateSessionListCache,
 	readSessionHeader,
-	resolveSessionPath,
+	resolveGatewaySessionTarget,
 	sessionPathKey,
 } from "./sessions";
 import type { SessionInfo } from "./types";
@@ -158,35 +162,44 @@ function resolveCollision(destFile: string): string {
  */
 export async function handleArchiveSession(sessionId: string): Promise<Response> {
 	try {
-		const filePath = await resolveSessionPath(sessionId);
-		if (!filePath) {
+		if (isSessionDeleted(sessionId)) {
 			return Response.json({ error: "Session not found" }, { status: 404 });
 		}
-
-		reParentChildren(filePath);
-
-		const webConfig = await WebConfig.load();
-		const disposed = await disposeSessionRegistryEntry(webConfig, filePath);
-		if (disposed === "relay-protected") {
-			return Response.json({ error: "relay 会话不可归档" }, { status: 400 });
+		const target = await resolveGatewaySessionTarget(sessionId);
+		if (!target || isSessionTombstoned(target.ids, target.filePath)) {
+			return Response.json({ error: "Session not found" }, { status: 404 });
 		}
+		const filePath = target.filePath;
+		const claimed = claimSessionFileForMutation(filePath);
+		if (!claimed.ok) return claimed.response;
+		try {
+			reParentChildren(filePath);
 
-		// Destination: <archive>/<encoded-cwd-dir>/<original-filename>.
-		const archiveRoot = getArchivedSessionsRoot();
-		const destDir = path.join(archiveRoot, path.basename(path.dirname(filePath)));
-		fs.mkdirSync(destDir, { recursive: true });
-		const destFile = resolveCollision(path.join(destDir, path.basename(filePath)));
+			const webConfig = await WebConfig.load();
+			const disposed = await disposeSessionRegistryEntry(webConfig, filePath);
+			if (disposed === "relay-protected") {
+				return Response.json({ error: "relay 会话不可归档" }, { status: 400 });
+			}
 
-		const sourceArtifacts = artifactsDirFor(filePath);
-		const destArtifacts = artifactsDirFor(destFile);
+			// Destination: <archive>/<encoded-cwd-dir>/<original-filename>.
+			const archiveRoot = getArchivedSessionsRoot();
+			const destDir = path.join(archiveRoot, path.basename(path.dirname(filePath)));
+			fs.mkdirSync(destDir, { recursive: true });
+			const destFile = resolveCollision(path.join(destDir, path.basename(filePath)));
 
-		removeRunningSession(sessionId);
-		fs.renameSync(filePath, destFile);
-		if (fs.existsSync(sourceArtifacts)) {
-			fs.renameSync(sourceArtifacts, destArtifacts);
+			const sourceArtifacts = artifactsDirFor(filePath);
+			const destArtifacts = artifactsDirFor(destFile);
+
+			for (const id of [sessionId, target.canonicalSessionId, ...target.ids]) removeRunningSession(id);
+			fs.renameSync(filePath, destFile);
+			if (fs.existsSync(sourceArtifacts)) {
+				fs.renameSync(sourceArtifacts, destArtifacts);
+			}
+			invalidateSessionListCache();
+			return Response.json({ ok: true, archivePath: destFile });
+		} finally {
+			claimed.claim.release();
 		}
-		invalidateSessionListCache();
-		return Response.json({ ok: true, archivePath: destFile });
 	} catch (error) {
 		logger.error("web-gateway: archive session failed", { sessionId, error: String(error) });
 		return Response.json({ error: String(error) }, { status: 500 });
@@ -210,26 +223,46 @@ export async function handleUnarchiveSession(sessionId: string): Promise<Respons
 		} catch {
 			return Response.json({ error: "Session not archived" }, { status: 404 });
 		}
-		const target = candidates.find(file => readSessionHeader(file)?.id === sessionId);
+		const target = candidates.find(file => {
+			const header = readSessionHeader(file);
+			return header?.id === sessionId || header?.conversationId === sessionId;
+		});
 		if (!target) {
 			return Response.json({ error: "Session not archived" }, { status: 404 });
 		}
-
-		// The archive dir name encodes the project root (see session-paths), so
-		// restoring it verbatim reconstructs the original live layout.
-		const destDir = path.join(getSessionsDir(), path.basename(path.dirname(target)));
-		fs.mkdirSync(destDir, { recursive: true });
-		const destFile = resolveCollision(path.join(destDir, path.basename(target)));
-
-		const sourceArtifacts = artifactsDirFor(target);
-		const destArtifacts = artifactsDirFor(destFile);
-
-		fs.renameSync(target, destFile);
-		if (fs.existsSync(sourceArtifacts)) {
-			fs.renameSync(sourceArtifacts, destArtifacts);
+		const identity = readSessionHeaderIdentitySync(target);
+		if (!identity) {
+			return Response.json({ error: "Session not archived" }, { status: 404 });
 		}
-		invalidateSessionListCache();
-		return Response.json({ ok: true, path: destFile });
+		const release = new FileSessionStorage().claimSession(identity.id, target, { failClosed: true });
+		if (!release) {
+			return Response.json(
+				{
+					code: "session-owned-elsewhere",
+					error: "The archived session is owned by another live Zeta process or its ownership lease is unavailable.",
+				},
+				{ status: 409 },
+			);
+		}
+		try {
+			// The archive dir name encodes the project root (see session-paths), so
+			// restoring it verbatim reconstructs the original live layout.
+			const destDir = path.join(getSessionsDir(), path.basename(path.dirname(target)));
+			fs.mkdirSync(destDir, { recursive: true });
+			const destFile = resolveCollision(path.join(destDir, path.basename(target)));
+
+			const sourceArtifacts = artifactsDirFor(target);
+			const destArtifacts = artifactsDirFor(destFile);
+
+			fs.renameSync(target, destFile);
+			if (fs.existsSync(sourceArtifacts)) {
+				fs.renameSync(sourceArtifacts, destArtifacts);
+			}
+			invalidateSessionListCache();
+			return Response.json({ ok: true, path: destFile });
+		} finally {
+			release();
+		}
 	} catch (error) {
 		logger.error("web-gateway: unarchive session failed", { sessionId, error: String(error) });
 		return Response.json({ error: String(error) }, { status: 500 });

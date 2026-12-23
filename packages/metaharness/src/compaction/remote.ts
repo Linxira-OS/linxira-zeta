@@ -33,6 +33,7 @@ export class RemoteHost {
 			stdin: opts.stdin === undefined ? "ignore" : new TextEncoder().encode(opts.stdin),
 			stdout: "pipe",
 			stderr: "pipe",
+			windowsHide: true,
 		});
 		const [stdout, stderr, exitCode] = await Promise.all([
 			new Response(child.stdout).text(),
@@ -65,7 +66,7 @@ export class RemoteHost {
 	spawn(sshArgs: string[], command?: string): Subprocess<"ignore", "pipe", "pipe"> {
 		const argv = ["ssh", ...SSH_OPTIONS, ...sshArgs, this.host];
 		if (command !== undefined) argv.push(command);
-		return Bun.spawn(argv, { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+		return Bun.spawn(argv, { stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true });
 	}
 
 	/**
@@ -106,6 +107,7 @@ export class RemoteHost {
 		const child = Bun.spawn(["scp", "-q", "-r", "-o", "BatchMode=yes", from, to], {
 			stdout: "ignore",
 			stderr: "pipe",
+			windowsHide: true,
 		});
 		const [stderr, exitCode] = await Promise.all([new Response(child.stderr).text(), child.exited]);
 		if (exitCode !== 0) throw new Error(`scp ${from} ${to} exited ${exitCode}: ${stderr.trim()}`);

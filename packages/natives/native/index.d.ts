@@ -4286,6 +4286,11 @@ export interface ShellExecuteOptions {
   signal?: unknown
   /** Filesystem backing the command (native when absent). */
   filesystem?: ShellFilesystem
+  /**
+   * Explicit console/terminal ownership layout: `"terminal"` (default),
+   * `"hosted"`, or `"process"`. Environment variables never select it.
+   */
+  layout?: "terminal" | "hosted" | "process"
 }
 
 /** One host text file a command changed, as `onFileChange` receives it. */
@@ -4639,16 +4644,18 @@ export interface ShellOptions {
   /**
    * The shell is this process's own: every run reads the process's stdin
    * and writes its stdout and stderr directly (`run` streams no chunks and
-   * minimizes nothing), and externals stay in the process's session and
-   * process group, sharing its controlling terminal.
+   * minimizes nothing); externals' placement follows `layout`.
    */
   process?: boolean
   /**
-   * Share this process's console instead of creating a private ConPTY for
-   * each external. A backend-hosted shell sets this so Windows never flashes
-   * a console window per command.
+   * Explicit console/terminal ownership layout: `"terminal"` (standalone
+   * default: detached no-tty sessions on Unix, private windowless console
+   * on Windows), `"hosted"` (backend: hidden console on Windows, detached
+   * sessions on Unix), or `"process"` (viewer-owned terminal/PTY; process
+   * shells only). Absent selects `"terminal"`, or `"process"` when
+   * `process: true`.
    */
-  inheritConsole?: boolean
+  layout?: "terminal" | "hosted" | "process"
 }
 
 /**
@@ -4863,12 +4870,13 @@ export interface SnapcompactRenderOptions {
 /**
  * Start a detached Windows process outside this process's job objects.
  *
- * Like Bun's `detached` spawn, the child gets no console (`DETACHED_PROCESS`),
- * its own process group, and null stdio. Unlike it, the child also leaves
- * every job this process belongs to (`CREATE_BREAKAWAY_FROM_JOB`), so a
- * terminal host that terminates its job on close does not take the child
- * down. A job that forbids breakaway makes `CreateProcessW` fail with
- * `ERROR_ACCESS_DENIED`; the child is then started inside the job.
+ * The child leaves every job this process belongs to
+ * (`CREATE_BREAKAWAY_FROM_JOB`), so a terminal host that terminates its job
+ * on close does not take the child down, and gets its own hidden console
+ * (`CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP`, null stdio) rather than a
+ * bare `DETACHED_PROCESS` with no console at all. A job that forbids breakaway
+ * makes `CreateProcessW` fail with `ERROR_ACCESS_DENIED`; the child is then
+ * started inside the job with the same hidden console.
  *
  * Returns the child's pid.
  *

@@ -19,6 +19,7 @@ import {
 
 import { renderStructuredJson, structuredStatusLabel, taskAgentHandles } from "../session/async-job-delivery";
 import { AGENT_KILL_LABEL, type InterruptReason } from "../session/transcript/messages";
+import { collectSubagentDescendants } from "../registry/agent-lifecycle";
 import type { StructuredSubagentOutput } from "../task/task-details";
 import { parseConfiguredThinkingLevel } from "../thinking/levels";
 
@@ -680,8 +681,14 @@ export async function cancelAgentRegistration(
 			await ref.session.abort({ reason });
 		}
 		if (lifecycle) {
-			await lifecycle.release(id, undefined, { tombstone: true });
+			await lifecycle.releaseTree(id, { tombstone: true });
 		} else {
+			// No lifecycle owner: still terminalize every registered descendant so
+			// a nested child cannot outlive the cancelled parent.
+			for (const member of registry ? collectSubagentDescendants(registry, id) : []) {
+				await member.session?.dispose();
+				registry?.unregister(member.id, member);
+			}
 			await ref.session?.dispose();
 			registry?.unregister(id);
 		}

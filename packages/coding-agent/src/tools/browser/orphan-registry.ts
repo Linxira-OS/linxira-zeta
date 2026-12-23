@@ -453,7 +453,11 @@ export async function reapOrphanSharedTargets(browser: Browser, scope: SharedTar
 		}
 	}
 	if (closed > 0) logger.debug("Reaped orphaned shared-browser targets", { count: closed, daemon: scope.daemonName });
-	return closed;
+	// Also retry closes this live owner could not confirm on an earlier tab close
+	// (same mechanism scratch pages use); dead-owner reaping and live-owner retries
+	// share one sweep point on attach.
+	const retried = await retryUnclosedSharedTargets(browser, scope);
+	return closed + retried;
 }
 
 /** Test-only reset of the in-process ownership state. */

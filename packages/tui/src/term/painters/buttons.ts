@@ -21,15 +21,16 @@ definePainter("buttons", (node, cx): Block => {
 	let row = "";
 	const hits: Hit[] = [];
 	node.children().forEach((child, index) => {
-		const text =
-			child.kind === "button"
-				? buttonLabel(cx.theme, child.props() as TspButtonProps, index === focusIndex)
-				: (cx.paint(child, Math.max(1, cx.width - visibleWidth(row))).rows[0] ?? "");
+		const childProps = child.kind === "button" ? (child.props() as TspButtonProps) : undefined;
+		const hovered = childProps !== undefined && cx.hovered(child) !== undefined;
+		const text = childProps
+			? buttonLabel(cx.theme, childProps, index === focusIndex, hovered)
+			: (cx.paint(child, Math.max(1, cx.width - visibleWidth(row))).rows[0] ?? "");
 		if (text === "") return;
 		if (row !== "") row += gap;
 		const col = visibleWidth(row);
 		row += text;
-		if (child.kind === "button")
+		if (childProps && !childProps.disabled && !childProps.busy)
 			hits.push({ row: 0, col, width: visibleWidth(text), height: 1, node: child, act: clickAction(child) });
 	});
 	const cut = truncate(row, cx.width);

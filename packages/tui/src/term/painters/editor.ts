@@ -324,6 +324,8 @@ export type EditorTerm = {
 	readonly caretEnd?: "bar" | "block" | "none";
 	/** The placeholder the terminal shows instead of `placeholder`; null shows none. */
 	readonly placeholder?: TspText | null;
+	/** Where an empty field's placeholder sits: flush right (default) or left at the caret (start screen). */
+	readonly placeholderAlign?: "left" | "right";
 	/** The selection drawn instead of `anchor`…`cursor`, as `[from, to)` (Vim's inclusive visual modes). */
 	readonly selection?: { readonly from: number; readonly to: number } | null;
 	/** Cells right of the wrap width an end-of-row caret may take (padding the chrome lends it). */
@@ -657,12 +659,20 @@ export function paintField(node: UiNode, cx: PaintContext, options?: { wrap?: bo
 		if (hasCaret && caret >= row.textEnd && r === rows.length - 1) {
 			if (placeholder !== null && placeholder !== "") {
 				const label = styledSpans(theme, placeholder);
-				// An unwrapped field (`input`) lays out unbounded: right-align against the cells it shows.
-				const fieldWidth = Math.min(wrapWidth, Math.max(1, room - overflow));
-				const gap = fieldWidth - width - visibleWidth(plainText(placeholder));
-				if (gap >= 1) {
-					tail += `${" ".repeat(gap)}${label}${base[0]}`;
-					width = fieldWidth;
+				const labelWidth = visibleWidth(plainText(placeholder));
+				if (term?.placeholderAlign === "left") {
+					if (labelWidth <= Math.max(0, wrapWidth - width)) {
+						tail += label;
+						width += labelWidth;
+					}
+				} else {
+					// An unwrapped field (`input`) lays out unbounded: right-align against the cells it shows.
+					const fieldWidth = Math.min(wrapWidth, Math.max(1, room - overflow));
+					const gap = fieldWidth - width - labelWidth;
+					if (gap >= 1) {
+						tail += `${" ".repeat(gap)}${label}${base[0]}`;
+						width = fieldWidth;
+					}
 				}
 			} else if (props.ghost) {
 				const ghost = truncate(props.ghost, Math.max(0, wrapWidth - width), "");

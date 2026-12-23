@@ -846,3 +846,348 @@
   color: var(--danger);
   font-size: var(--fs-12);
 }
+
+/* Read-only Hex topology view: deterministic cells, existing relations and
+   bounded recent-message arcs. No animations are added beyond hover/selection
+   transitions, which motion.css collapses under reduced motion. */
+.team-view-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-8);
+}
+
+.team-hex-arc-toggle.active,
+.team-demo-toggle.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.team-badge.demo {
+  border-color: var(--tint-violet-border);
+  color: var(--tint-violet);
+  background: var(--tint-violet-soft);
+}
+
+.team-demo-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  padding: var(--sp-8) var(--sp-10);
+  border: 1px solid var(--tint-violet-border);
+  border-radius: var(--r-8);
+  background: var(--tint-violet-soft);
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+}
+
+.team-demo-banner .icon {
+  color: var(--tint-violet);
+}
+
+.team-demo-banner b {
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+}
+
+.team-demo-controls {
+  margin-top: var(--sp-10);
+  padding-top: var(--sp-8);
+  border-top: 1px solid var(--border);
+}
+
+.team-demo-controls h3 {
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-12);
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+}
+
+.team-demo-controls p {
+  margin: 0 0 var(--sp-8);
+}
+
+.team-demo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-6);
+}
+
+.team-demo-room-note {
+  margin: var(--sp-8) 0 0;
+  padding: var(--sp-8) var(--sp-10);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-6);
+  background: var(--surface-2);
+}
+
+.team-hex-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-8);
+  padding: var(--sp-10);
+  border: 1px solid var(--border);
+  border-radius: var(--r-8);
+  background: var(--surface);
+}
+
+.team-hex-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-8);
+}
+
+.team-hex-zoom {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+}
+
+.team-hex-zoom-value {
+  min-width: 4ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.team-hex-canvas {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-6);
+  background: var(--surface-2);
+}
+
+.team-hex-svg {
+  display: block;
+  width: 100%;
+  height: min(68vh, 640px);
+  min-height: 320px;
+}
+
+.team-hex-cluster polygon {
+  fill: var(--accent-softer);
+  stroke: var(--border-strong);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}
+
+.team-hex-cluster.kind-unassigned polygon {
+  fill: var(--surface);
+  stroke-dasharray: 2 4;
+}
+
+.team-hex-cluster-label {
+  fill: var(--text-3);
+  font-size: 11px;
+  font-weight: var(--fw-medium);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+
+.team-hex-edges,
+.team-hex-arcs {
+  pointer-events: none;
+}
+
+.team-hex-edge {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 1.4;
+}
+
+.team-hex-edge.edge-spawn {
+  stroke: var(--accent-border);
+}
+
+.team-hex-edge.edge-room {
+  stroke: var(--tint-blue);
+  stroke-dasharray: 3 3;
+}
+
+.team-hex-arc path {
+  fill: none;
+  stroke: var(--blue);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  opacity: 0.85;
+}
+
+.team-hex-arc.kind-room-default path {
+  stroke: var(--amber);
+  stroke-dasharray: 4 3;
+  opacity: 0.75;
+}
+
+.team-hex-node {
+  cursor: pointer;
+  outline: none;
+}
+
+.team-hex-node-shape {
+  fill: var(--bg-inset);
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+  transition: fill 120ms ease, stroke 120ms ease;
+}
+
+.team-hex-node[data-kind="agent"] .team-hex-node-shape {
+  fill: var(--accent-softer);
+  stroke: var(--accent);
+}
+
+.team-hex-node[data-kind="subagent"] .team-hex-node-shape {
+  stroke: var(--tint-teal);
+}
+
+.team-hex-node[data-kind="db-room"] .team-hex-node-shape {
+  fill: var(--surface);
+  stroke: var(--tint-blue);
+  stroke-dasharray: 3 2;
+}
+
+.team-hex-node[data-lifetime="ephemeral"] .team-hex-node-shape {
+  stroke-dasharray: 4 2;
+}
+
+.team-hex-node:hover .team-hex-node-shape {
+  stroke: var(--accent);
+}
+
+.team-hex-node.is-selected .team-hex-node-shape {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+
+.team-hex-node:focus-visible .team-hex-node-shape {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-dasharray: none;
+}
+
+.team-hex-node-name {
+  fill: var(--text);
+  font-size: 10.5px;
+  font-weight: var(--fw-semibold);
+  pointer-events: none;
+}
+
+.team-hex-node-kind {
+  fill: var(--text-3);
+  font-size: 7.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  pointer-events: none;
+}
+
+.team-hex-node-status {
+  stroke: var(--bg-inset);
+  stroke-width: 1.5;
+}
+
+.team-hex-node-status.status-running {
+  fill: var(--green);
+}
+
+.team-hex-node-status.status-idle {
+  fill: var(--blue);
+}
+
+.team-hex-node-status.status-parked {
+  fill: var(--amber);
+}
+
+.team-hex-node-status.status-aborted {
+  fill: var(--red);
+}
+
+.team-hex-node-status.status-offline {
+  fill: var(--surface-3);
+  stroke: var(--text-faint);
+  stroke-dasharray: 2 1;
+}
+
+.team-hex-node-object {
+  fill: var(--tint-blue);
+}
+
+.team-hex-list {
+  border-top: 1px solid var(--border);
+  padding-top: var(--sp-8);
+}
+
+.team-hex-list summary {
+  cursor: pointer;
+  color: var(--text-2);
+  font-size: var(--fs-12);
+}
+
+.team-hex-list-items {
+  list-style: none;
+  margin: var(--sp-8) 0 0;
+  padding: 0;
+  max-height: 240px;
+  overflow: auto;
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.team-hex-list-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  width: 100%;
+  padding: var(--sp-4) var(--sp-8);
+  border: 1px solid transparent;
+  border-radius: var(--r-4);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  text-align: left;
+}
+
+.team-hex-list-item:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.team-hex-list-item.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-softer);
+  color: var(--text);
+}
+
+.team-hex-list-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.team-hex-fallback {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-8);
+  padding: var(--sp-10) var(--sp-12);
+  border: 1px solid var(--amber);
+  border-radius: var(--r-8);
+  background: var(--amber-soft);
+}
+
+.team-hex-fallback-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  color: var(--text);
+  font-size: var(--fs-12);
+}
+
+.team-hex-fallback .team-hex-list-items {
+  max-height: 320px;
+}

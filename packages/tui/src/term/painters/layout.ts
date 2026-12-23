@@ -82,8 +82,43 @@ export function stack(blocks: readonly Block[], gap: number): Block {
 
 function paintCol(node: UiNode, cx: PaintContext): Block {
 	const props = node.props() as { gap?: TspSpace };
-	const blocks = node.children().map(child => cx.paint(child, cx.width));
-	return stack(blocks, spaceRows(props.gap));
+	const children = node.children();
+	const gap = spaceRows(props.gap);
+	if (cx.height === undefined || children.length === 0) {
+		return stack(
+			children.map(child => cx.paint(child, cx.width)),
+			gap,
+		);
+	}
+	const grows = children.map(child => (child.props() as { grow?: number }).grow ?? 0);
+	if (!grows.some(grow => grow > 0)) {
+		return stack(
+			children.map(child => cx.paint(child, cx.width)),
+			gap,
+		);
+	}
+	const blocks: Block[] = children.map(() => EMPTY_BLOCK);
+	let fixedRows = 0;
+	for (let index = 0; index < children.length; index++) {
+		if (grows[index]! > 0) continue;
+		const block = cx.paint(children[index]!, cx.width);
+		blocks[index] = block;
+		fixedRows += block.rows.length;
+	}
+	const gaps = gap * Math.max(0, children.length - 1);
+	const available = Math.max(1, cx.height - fixedRows - gaps);
+	const totalGrow = grows.reduce((sum, grow) => sum + grow, 0);
+	let lastGrow = -1;
+	for (let index = 0; index < grows.length; index++) if (grows[index]! > 0) lastGrow = index;
+	let remaining = available;
+	for (let index = 0; index < children.length; index++) {
+		const grow = grows[index]!;
+		if (grow <= 0) continue;
+		const share = index === lastGrow ? remaining : Math.max(1, Math.floor((available * grow) / totalGrow));
+		blocks[index] = cx.paint(children[index]!, cx.width, share);
+		remaining = Math.max(0, remaining - share);
+	}
+	return stack(blocks, gap);
 }
 
 interface RowChildProps {

@@ -255,6 +255,91 @@ describe("ProcessTerminalInput keyboard negotiation", () => {
 		expect(h.out()).toContain("\x1b[?9001l");
 	});
 
+	it("keeps Windows Terminal on win32-input-mode so bare Ctrl reports reach the mouse zoom guard", () => {
+		const h = setup({
+			conpty: true,
+			nativeWindowsConsole: true,
+			platform: "win32",
+			env: { WT_SESSION: "x" },
+		});
+		void h.input.start();
+		h.feed("\x1b[?0u");
+		expect(h.out()).not.toContain("\x1b[>1u");
+		h.feed(DA1);
+		expect(h.out()).toContain("\x1b[?9001h");
+	});
+
+	it("releases mouse reporting while Ctrl is held in Windows Terminal and restores it on release", () => {
+		const h = setup({
+			conpty: true,
+			nativeWindowsConsole: true,
+			platform: "win32",
+			env: { WT_SESSION: "x" },
+		});
+		void h.input.start();
+		h.settle();
+		h.input.setMouse("any");
+		h.writes.length = 0;
+		h.feed("\x1b[17;29;0;1;8;1_");
+		expect(h.writes).toEqual(["\x1b[?1003l\x1b[?1006l"]);
+		h.writes.length = 0;
+		h.feed("\x1b[17;29;0;0;0;1_");
+		expect(h.writes).toEqual(["\x1b[?1003h\x1b[?1006h"]);
+	});
+
+	it("does not enable mouse reporting requested while Ctrl is held until Ctrl releases", () => {
+		const h = setup({
+			conpty: true,
+			nativeWindowsConsole: true,
+			platform: "win32",
+			env: { WT_SESSION: "x" },
+		});
+		void h.input.start();
+		h.settle();
+		h.feed("\x1b[17;29;0;1;8;1_");
+		h.writes.length = 0;
+		h.input.setMouse("click");
+		expect(h.writes).toEqual([]);
+		h.feed("\x1b[17;29;0;0;0;1_");
+		expect(h.writes).toEqual(["\x1b[?1000h\x1b[?1006h"]);
+	});
+
+	it("keeps mouse reporting unchanged for Ctrl records outside Windows Terminal", () => {
+		const h = setup({ conpty: true, nativeWindowsConsole: true, platform: "win32" });
+		void h.input.start();
+		h.settle();
+		h.input.setMouse("any");
+		h.writes.length = 0;
+		h.feed("\x1b[17;29;0;1;8;1_");
+		expect(h.writes).toEqual([]);
+	});
+
+	it("keeps Linux kitty negotiation and mouse reporting independent of the Windows Terminal zoom guard", () => {
+		const h = setup({ platform: "linux", env: {} });
+		void h.input.start();
+		h.feed("\x1b[?0u");
+		h.settle();
+		expect(h.out()).toContain("\x1b[>5u");
+		expect(h.out()).not.toContain("\x1b[?9001h");
+		h.writes.length = 0;
+		h.input.setMouse("any");
+		expect(h.writes).toEqual(["\x1b[?1003h\x1b[?1006h"]);
+	});
+
+	it("uses win32 input records for the Windows Terminal zoom guard under WSL", () => {
+		const h = setup({
+			platform: "linux",
+			env: { WT_SESSION: "x", WSL_DISTRO_NAME: "Ubuntu" },
+			conpty: true,
+			nativeWindowsConsole: false,
+		});
+		void h.input.start();
+		h.feed("\x1b[?0u");
+		expect(h.out()).not.toContain("\x1b[>5u");
+		h.feed(DA1);
+		expect(h.out()).toContain("\x1b[?9001h");
+	});
+
 	it("decodes a win32 Enter when its ESC timer expires before stdin delivers the rest", () => {
 		const h = setup({ conpty: true, nativeWindowsConsole: true, platform: "win32", decoder: { keyTimeout: 20 } });
 		void h.input.start();

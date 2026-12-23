@@ -849,6 +849,57 @@ describe("AgentSession.restoreInterruptedTurn (zetacode --restore)", () => {
 		expect(hasRestorableTurn(sessionManager.getBranch())).toBe(false);
 	});
 
+	it("leaves a finished turn followed only by a ! or $ command as it is", async () => {
+		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		if (!model) throw new Error("Expected bundled Anthropic test model to exist");
+		const userCommands = [
+			{
+				role: "bashExecution" as const,
+				command: "zetacode update",
+				output: "updated",
+				exitCode: 0,
+				cancelled: false,
+				truncated: false,
+				timestamp: Date.now(),
+			},
+			{
+				role: "pythonExecution" as const,
+				code: "print('updated')",
+				output: "updated\n",
+				exitCode: 0,
+				cancelled: false,
+				truncated: false,
+				timestamp: Date.now(),
+			},
+		];
+		for (const userCommand of userCommands) {
+			const sessionManager = SessionManager.inMemory();
+			sessionManager.appendMessage({ role: "user", content: "say hi", timestamp: Date.now() });
+			sessionManager.appendMessage(assistant(model, { content: [{ type: "text", text: "hi" }] }));
+			sessionManager.appendMessage(userCommand);
+			sessionManager.appendCustomEntry(SESSION_EXIT_CUSTOM_TYPE, {
+				reason: "sighup",
+				kind: "signal",
+				recordedAt: new Date().toISOString(),
+			});
+			const { session: restored, mock } = open(model, sessionManager, [], []);
+			await expect(restored.restoreInterruptedTurn()).resolves.toBe(false);
+			expect(mock.calls.length).toBe(0);
+			expect(
+				sessionManager
+					.getBranch()
+					.some(
+						entry =>
+							entry.type === "message" &&
+							entry.message.role === "assistant" &&
+							entry.message.stopReason === "aborted",
+					),
+			).toBe(false);
+			await restored.dispose();
+			session = undefined;
+		}
+	});
+
 	it("leaves an idle snapshot followed only by a display-only custom message", () => {
 		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected bundled Anthropic test model to exist");

@@ -413,14 +413,28 @@ async function readPipe(stream: ReadableStream<Uint8Array> | null): Promise<stri
 	return new Response(stream).text();
 }
 
+/**
+ * Spawn options for the runtime installer (`bun install`). The installer is a
+ * console program: hide it so a console-less host (ACP/editor, background
+ * service) never gets a console window on Windows; stdout/stderr stay piped
+ * to report failures.
+ */
+export function runtimeInstallSpawnOptions(env: Record<string, string | undefined> = { ...Bun.env, BUN_BE_BUN: "1" }) {
+	return {
+		env,
+		stdout: "pipe" as const,
+		stderr: "pipe" as const,
+		windowsHide: true,
+	};
+}
+
 async function runRuntimeInstall(runtimeDir: string): Promise<void> {
 	// `process.execPath` is plain bun in source/bundle mode and the compiled
 	// binary otherwise; BUN_BE_BUN makes the compiled binary act as bun.
-	const proc = Bun.spawn([process.execPath, "install", "--cwd", runtimeDir, "--production"], {
-		env: { ...Bun.env, BUN_BE_BUN: "1" },
-		stdout: "pipe",
-		stderr: "pipe",
-	});
+	const proc = Bun.spawn(
+		[process.execPath, "install", "--cwd", runtimeDir, "--production"],
+		runtimeInstallSpawnOptions(),
+	);
 	const [stdout, stderr, exitCode] = await Promise.all([
 		readPipe(proc.stdout as ReadableStream<Uint8Array> | null),
 		readPipe(proc.stderr as ReadableStream<Uint8Array> | null),

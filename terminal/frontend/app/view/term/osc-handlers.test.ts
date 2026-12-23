@@ -1,3 +1,4 @@
+// Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 import { describe, expect, it } from "vitest";
 
 import { isClaudeCodeCommand, parseOsc16162 } from "./osc-handlers";

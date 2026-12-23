@@ -25,6 +25,7 @@
  * losing a phone must not lock the operator out of the machine itself.
  */
 
+import { classifyOperation } from "../web-gateway/scope";
 import { renderQrSvg } from "../pairing";
 import {
 	getRemoteAuthLimiter,
@@ -187,10 +188,12 @@ export async function twoFactorStepUpDenial(
 }
 
 /**
- * Path-aware gate for `webGatewayFetch`. Only the surfaces named by the
- * contract are gated: device mutations, machine-token lifecycle, and Pages
- * pairing/command (the latter handled in `PagesHost`). Reads stay open so the
- * UI can render a code prompt.
+ * Gate for `webGatewayFetch`. Every write route is covered by the twelve-hour
+ * write window (device mutations and machine-token lifecycle keep the stricter
+ * ten-minute step-up); reads stay open so the UI can render a code prompt.
+ * Verification, pairing and other credential-self routes are exempt: they are
+ * how a caller obtains a grant and carry their own proof. A genuinely local
+ * caller is always exempt via the denial helpers.
  */
 export async function guardGatewayTwoFactor(
 	req: Request,
@@ -198,12 +201,16 @@ export async function guardGatewayTwoFactor(
 	pathname: string,
 ): Promise<Response | null> {
 	if (req.method === "GET" || req.method === "HEAD") return null;
+	// `self` covers POST /api/auth/2fa/verify, /api/v1/pair and
+	// /api/v1/session/revoke; 2FA management handlers enforce local/fresh
+	// step-up themselves, so only ordinary writes need the central write gate.
+	if (classifyOperation(pathname, req.method) === "self") return null;
 	if (pathname === "/api/remote/devices/revoke-all") return twoFactorStepUpDenial(req, remoteAddr);
 	if (/^\/api\/remote\/devices\/[A-Za-z0-9_-]{1,64}$/u.test(pathname)) return twoFactorStepUpDenial(req, remoteAddr);
 	if (pathname === "/api/remote/token/rotate" || pathname === "/api/remote/token/revoke") {
 		return twoFactorStepUpDenial(req, remoteAddr);
 	}
-	return null;
+	return twoFactorWriteDenial(req, remoteAddr);
 }
 
 /**

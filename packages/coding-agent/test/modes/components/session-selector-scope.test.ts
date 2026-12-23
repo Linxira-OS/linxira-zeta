@@ -63,7 +63,7 @@ describe("session selector scope toggle", () => {
 		}
 	});
 
-	it("lists recent projects first and expands only the clicked path without resuming a session", async () => {
+	it("orders project groups by path, keeps session recency inside each, and expands only the clicked path", async () => {
 		const recent = Array.from({ length: 7 }, (_, index) =>
 			sessionEntry(
 				`recent-${index}`,
@@ -90,11 +90,19 @@ describe("session selector scope toggle", () => {
 			picker.press("tab");
 			await settle();
 			const screen = picker.screen();
-			expect(screen.indexOf("/work/recent [7]")).toBeGreaterThanOrEqual(0);
-			expect(screen.indexOf("/work/old [6]")).toBeGreaterThan(screen.indexOf("/work/recent [7]"));
-			expect(screen).toContain("Recent conversation 4");
+			const oldHeader = screen.indexOf("/work/old [6]");
+			const recentHeader = screen.indexOf("/work/recent [7]");
+			expect(oldHeader).toBeGreaterThanOrEqual(0);
+			expect(recentHeader).toBeGreaterThan(oldHeader);
+			// Newest activity is in a different project, but that changes only the
+			// rows inside its group, never the project order.
+			const newestRecent = screen.indexOf("Recent conversation 0", recentHeader);
+			expect(newestRecent).toBeGreaterThanOrEqual(0);
+			expect(screen.indexOf("Recent conversation 4", recentHeader)).toBeGreaterThan(newestRecent);
+			expect(screen).toContain("Old conversation 0");
 			expect(screen).not.toContain("Recent conversation 5");
 			expect(screen).not.toContain("Recent conversation 6");
+			expect(screen).not.toContain("Old conversation 5");
 			const more = screen.split("\n").findIndex(line => line.includes("Show more (2)"));
 			expect(more).toBeGreaterThanOrEqual(0);
 			picker.term.mouse({ row: more, col: 6, button: "left", action: "press", mods: [] });
@@ -102,6 +110,62 @@ describe("session selector scope toggle", () => {
 			expect(picker.screen()).toContain("Recent conversation 6");
 			expect(picker.screen()).not.toContain("Old conversation 5");
 			expect(picker.enter()?.id).toBe(recent[5]!.id);
+		} finally {
+			picker.term.dispose();
+		}
+	});
+
+	it("keeps project groups in path order when live activity and status move between them", async () => {
+		const alphaRunning = sessionEntry("alpha-running", "Alpha running", "2024-01-02T00:00:00Z", {
+			path: "/work/alpha/alpha-running.jsonl",
+			cwd: "/work/alpha",
+			status: "running",
+		});
+		const alphaIdle = sessionEntry("alpha-idle", "Alpha idle", "2024-01-01T00:00:00Z", {
+			path: "/work/alpha/alpha-idle.jsonl",
+			cwd: "/work/alpha",
+			status: "complete",
+		});
+		const betaIdle = sessionEntry("beta-idle", "Beta idle", "2024-01-03T00:00:00Z", {
+			path: "/work/beta/beta-idle.jsonl",
+			cwd: "/work/beta",
+			status: "complete",
+		});
+		let liveLoads = 0;
+		const picker = mountSessionSelector({
+			sessions: [alphaRunning, alphaIdle],
+			loadAllSessions: async () => ({ sessions: [alphaRunning, alphaIdle, betaIdle] }),
+			loadLive: async scope => {
+				liveLoads++;
+				expect(scope).toBe("all");
+				// Activity moves to beta and alpha's running session settles; neither
+				// may swap the project groups.
+				return [
+					{ ...alphaRunning, status: "complete", modified: new Date("2024-01-02T00:00:00Z") },
+					alphaIdle,
+					{ ...betaIdle, status: "running", modified: new Date("2024-06-01T00:00:00Z") },
+				];
+			},
+			onStop: async () => {},
+		});
+		try {
+			picker.press("tab");
+			await settle();
+			const before = picker.screen();
+			const alphaBefore = before.indexOf("/work/alpha [2]");
+			expect(alphaBefore).toBeGreaterThanOrEqual(0);
+			expect(before.indexOf("/work/beta [1]")).toBeGreaterThan(alphaBefore);
+
+			picker.press("S");
+			await settle();
+			expect(liveLoads).toBe(1);
+			const after = picker.screen();
+			const alphaAfter = after.indexOf("/work/alpha [2]");
+			expect(alphaAfter).toBeGreaterThanOrEqual(0);
+			expect(after.indexOf("/work/beta [1]")).toBeGreaterThan(alphaAfter);
+			// Selection stays on alpha's newest row instead of jumping to the newly
+			// active project's group.
+			expect(picker.enter()?.id).toBe("alpha-running");
 		} finally {
 			picker.term.dispose();
 		}
@@ -158,6 +222,33 @@ describe("session selector scope toggle", () => {
 			expect(rendered).toContain("(current folder)");
 			expect(rendered).not.toContain("(all projects)");
 			expect(rendered).not.toContain("other-project");
+		} finally {
+			picker.term.dispose();
+		}
+	});
+
+	it("opens directly in all-projects scope and honors the configured recent limit", async () => {
+		const sessions = Array.from({ length: 5 }, (_, index) =>
+			createSession(`recent-${index}`, `Recent conversation ${index}`, "/work/recent"),
+		);
+		let loads = 0;
+		const picker = mountSessionSelector({
+			sessions: [],
+			initialScope: "all",
+			recentLimit: 3,
+			loadAllSessions: async () => {
+				loads++;
+				return { sessions };
+			},
+		});
+		try {
+			await settle();
+			const rendered = picker.screen();
+			expect(rendered).toContain("(all projects)");
+			expect(loads).toBe(1);
+			expect(rendered).toContain("Show more (2)");
+			expect(rendered).toContain("Recent conversation 0");
+			expect(rendered).not.toContain("Recent conversation 4");
 		} finally {
 			picker.term.dispose();
 		}

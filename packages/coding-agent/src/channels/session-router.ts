@@ -25,6 +25,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { type ChannelInstanceId, type ChannelSendOptions, ReplyCorrelator } from "@linxiraos/pi-channels";
 import { isEnoent, logger, Snowflake } from "@linxiraos/pi-utils";
+import { richMarkdownToPlainMarkdown } from "@linxiraos/pi-tui/text/markdown/rich";
 import { getAgentDir } from "@linxiraos/pi-utils/dirs";
 import type { BotSessionEntry, WebConfig } from "../config/web-config";
 import { Settings, type SettingProvenance } from "../config/settings";
@@ -44,6 +45,7 @@ import { FileSessionStorage } from "../session/session-storage";
 import { isImSession, sameSessionOrigin, type SessionOrigin } from "../session/session-origin";
 import type { ChannelSendRequest, ChannelSendTarget } from "./channel-send-target";
 import type { ImControlParams, ImControlResult } from "./im-control";
+import { isOutboundPeerAllowed, outboundPeerDeniedMessage } from "./outbound-policy";
 import {
 	type ImBinding,
 	type ImRoomMode,
@@ -60,6 +62,7 @@ import {
 } from "../session/session-im";
 import { isImUserMessageMetadata, normalizeImMessageMetadata } from "../session/session-im";
 import { isRootAgentRef } from "../registry/agent-registry";
+import { resolveSessionOwnerScope } from "../vibe/runtime";
 import {
 	DEFAULT_TEAM_ROOM_TAIL_LIMIT,
 	isActiveTeamScope,
@@ -118,6 +121,8 @@ export interface BotSessionProject {
 
 /** Context carried from one platform inbound message into its transcript entry. */
 export interface ImDeliveryContext {
+	/** Platform chat surface; `dm` resolves the private-DM scope, others a non-private conversation. */
+	chatType?: "dm" | "group" | "channel" | "thread";
 	threadId?: string;
 	userId?: string;
 	/** Platform message id used for provenance and dedupe. */
@@ -181,6 +186,9 @@ export async function postImMessageToTeamRoom(options: {
 }): Promise<ImRoomDeliveryResult> {
 	const room = imBindingRoom(options.binding);
 	if (!room) return { ok: false, error: "This binding is not bound to a Team room" };
+	if (options.binding.role === "observe") {
+		return { ok: false, error: "Observe-only bindings record without posting to a Team room" };
+	}
 	const agentId = options.session.getAgentId();
 	const ref = agentId ? AgentRegistry.global().get(agentId) : undefined;
 	if (!agentId || !ref || !isRootAgentRef(ref)) {
@@ -192,12 +200,13 @@ export async function postImMessageToTeamRoom(options: {
 			error: "Team mode is off in the bound main session. Enable Team mode or set this chat to Main only.",
 		};
 	}
-	const owner = {
-		ownerId: agentId,
-		parentSessionId: options.session.sessionManager.getSessionId(),
-		parentSessionFile: options.session.sessionManager.getSessionFile() ?? null,
-	};
-	if (!isActiveTeamScope(owner)) {
+	let owner: TeamRoomOwner | undefined;
+	try {
+		owner = resolveSessionOwnerScope(options.session);
+	} catch {
+		owner = undefined;
+	}
+	if (!owner || owner.ownerId !== agentId || !isActiveTeamScope(owner)) {
 		return { ok: false, error: "The bound main session has no active Team room. Enter Team mode and retry." };
 	}
 	const messageId = options.context?.messageId ?? `${options.channelId}:${options.peer}:${Date.now().toString(36)}`;
@@ -289,7 +298,19 @@ export function teamRoomMirrorTargets(
 		const session = sessionFor(binding);
 		if (!session) continue;
 		if ((session.getAgentId() ?? "") !== notice.owner.ownerId) continue;
-		if (session.sessionManager?.getSessionId() !== notice.owner.parentSessionId) continue;
+		let scope: TeamRoomOwner | undefined;
+		try {
+			scope = resolveSessionOwnerScope(session);
+		} catch {
+			scope = undefined;
+		}
+		if (!scope || scope.parentSessionId !== notice.owner.parentSessionId) continue;
+		if (
+			scope.parentSessionFile !== null &&
+			notice.owner.parentSessionFile !== null &&
+			path.resolve(scope.parentSessionFile) !== path.resolve(notice.owner.parentSessionFile)
+		)
+			continue;
 		if (!session.getTeamModeState()?.enabled) continue;
 		targets.push({ binding, text: formatTeamRoomMirror(notice) });
 	}
@@ -376,6 +397,8 @@ interface ActiveRun {
 interface BotChatTarget {
 	channelId: ChannelInstanceId;
 	peer: string;
+	threadId?: string;
+	userId?: string;
 }
 
 /** One distinct instance/chat origin of the calling session's active turn. */
@@ -475,9 +498,19 @@ function samePath(a: string | undefined, b: string | undefined): boolean {
 export class SessionRouter {
 	readonly #coordinator: AgentSession;
 	readonly #webConfig: WebConfig;
-	readonly #getLastInbound: () => { channelId: ChannelInstanceId; peer: string } | null;
+	readonly #getLastInbound: () => {
+		channelId: ChannelInstanceId;
+		peer: string;
+		threadId?: string;
+		userId?: string;
+	} | null;
 	/** Coordinator turn origins owned by ChannelHost's reply correlator. */
-	readonly #getActiveInbound: () => readonly { instanceId: ChannelInstanceId; peer: string; threadId?: string }[];
+	readonly #getActiveInbound: () => readonly {
+		instanceId: ChannelInstanceId;
+		peer: string;
+		threadId?: string;
+		userId?: string;
+	}[];
 	readonly #sendText: (
 		channelId: ChannelInstanceId,
 		to: string,
@@ -556,10 +589,23 @@ export class SessionRouter {
 		coordinator: AgentSession;
 		webConfig: WebConfig;
 		getLastInbound: () =>
-			| ({ channelId: ChannelInstanceId; peer: string } | { instanceId: string; peer: string })
+			| (
+					| {
+							channelId: ChannelInstanceId;
+							peer: string;
+							threadId?: string;
+							userId?: string;
+					  }
+					| { instanceId: string; peer: string; threadId?: string; userId?: string }
+			  )
 			| null;
 		/** Chats claimed by the host's currently open coordinator turn. */
-		getActiveInbound?: () => readonly { instanceId: ChannelInstanceId; peer: string; threadId?: string }[];
+		getActiveInbound?: () => readonly {
+			instanceId: ChannelInstanceId;
+			peer: string;
+			threadId?: string;
+			userId?: string;
+		}[];
 		sendText: (channelId: ChannelInstanceId, to: string, text: string, options?: ChannelSendOptions) => Promise<void>;
 		/** Default cwd for newly created bot sessions (defaults to process.cwd()). */
 		defaultCwd?: string;
@@ -582,9 +628,15 @@ export class SessionRouter {
 		this.#getLastInbound = () => {
 			const last = options.getLastInbound();
 			if (!last) return null;
-			return "channelId" in last
-				? { channelId: last.channelId, peer: last.peer }
-				: { channelId: last.instanceId as ChannelInstanceId, peer: last.peer };
+			const base =
+				"channelId" in last
+					? { channelId: last.channelId, peer: last.peer }
+					: { channelId: last.instanceId as ChannelInstanceId, peer: last.peer };
+			return {
+				...base,
+				...(last.threadId ? { threadId: last.threadId } : {}),
+				...(last.userId ? { userId: last.userId } : {}),
+			};
 		};
 		this.#getActiveInbound = options.getActiveInbound ?? (() => []);
 		this.#sendText = options.sendText;
@@ -682,8 +734,8 @@ export class SessionRouter {
 		if (existing) return existing;
 		const correlator = new ReplyCorrelator({
 			sendText: async (target, text) => {
-				// Origin is delivery metadata. Ordinary answers stay byte-for-byte
-				// unchanged; only a late answer after a switch needs a separate notice.
+				// Origin is delivery metadata. Ordinary answers keep their wording; rich
+				// Markdown containers degrade to readable Markdown for the IM surface.
 				const current = this.#webConfig.findImBinding(target.instanceId, target.peer, target.context ?? {});
 				const currentLabel = current ? `${targetKey(current.target)} · ${current.agentProfileId}` : undefined;
 				const replyOptions: ChannelSendOptions | undefined =
@@ -693,10 +745,11 @@ export class SessionRouter {
 								...(target.messageId ? { replyToMessageId: target.messageId } : {}),
 								...(target.context?.threadId ? { threadId: target.context.threadId } : {}),
 							};
+				const compact = richMarkdownToPlainMarkdown(text);
 				if (target.originLabel && currentLabel && currentLabel !== target.originLabel) {
 					await this.#sendText(target.instanceId, target.peer, `原目标回复：${target.originLabel}`, replyOptions);
 				}
-				await this.#sendText(target.instanceId, target.peer, text, replyOptions);
+				await this.#sendText(target.instanceId, target.peer, compact, replyOptions);
 			},
 		});
 		this.#bridges.set(key, correlator);
@@ -761,6 +814,8 @@ export class SessionRouter {
 				const { session } = await createAgentSession({
 					cwd: resolved,
 					disableExtensionDiscovery: true,
+					executionHost: "hosted",
+					consoleMode: "hidden",
 				});
 				const unsubscribe = session.subscribe(event => this.#onTargetEvent(resolved, event));
 				this.#sessions.set(resolved, { session, unsubscribe });
@@ -976,16 +1031,40 @@ export class SessionRouter {
 	}
 
 	/**
+	 * Merge the entrance route context onto an entry. A non-DM surface is sticky:
+	 * a shared conversation that ever has a group entrance must stay non-private
+	 * even if a DM entrance later names the same conversation.
+	 */
+	#withRouteContext(entry: BotSessionEntry, context?: ImDeliveryContext): BotSessionEntry {
+		const chatType =
+			entry.chatType && entry.chatType !== "dm" ? entry.chatType : (context?.chatType ?? entry.chatType);
+		const threadId = entry.threadId ?? context?.threadId;
+		if (chatType === entry.chatType && threadId === entry.threadId) return entry;
+		return {
+			...entry,
+			...(chatType === undefined ? {} : { chatType }),
+			...(threadId === undefined ? {} : { threadId }),
+		};
+	}
+
+	/**
 	 * A conversation materialized from the first entrance carries its owner
 	 * metadata. Later entrances must reuse it, never replace its profile/target
 	 * or runtime identity; missing metadata is stamped exactly once.
 	 */
-	async #stampBindingSession(entry: BotSessionEntry, binding: ImBinding): Promise<void> {
+	async #stampBindingSession(entry: BotSessionEntry, binding: ImBinding, context?: ImDeliveryContext): Promise<void> {
 		const ownsIdentity = entry.instanceId && entry.bindingId && entry.agentProfileId && entry.target;
 		// A model override is conversation state, not entrance state: record the
 		// first explicit one on the entry so a later entrance inherits it.
-		if (ownsIdentity && (entry.model || !binding.model)) return;
-		const updated: BotSessionEntry = {
+		if (ownsIdentity && (entry.model || !binding.model)) {
+			const withRoute = this.#withRouteContext(
+				entry,
+				context ?? (binding.threadId ? { threadId: binding.threadId } : undefined),
+			);
+			if (withRoute !== entry) await this.#webConfig.upsertBotSession(withRoute);
+			return;
+		}
+		const base: BotSessionEntry = {
 			...entry,
 			...(entry.instanceId ? {} : { instanceId: binding.instanceId }),
 			...(entry.bindingId ? {} : { bindingId: targetScopedBindingId(binding) }),
@@ -996,6 +1075,10 @@ export class SessionRouter {
 			...(entry.chatId ? {} : { chatId: binding.chatId }),
 			...(entry.lang || !binding.lang ? {} : { lang: binding.lang }),
 		};
+		const updated = this.#withRouteContext(
+			base,
+			context ?? (binding.threadId ? { threadId: binding.threadId } : undefined),
+		);
 		await this.#webConfig.upsertBotSession(updated);
 	}
 
@@ -1009,7 +1092,10 @@ export class SessionRouter {
 	 * conversation (same transcript, target, profile and runtime). It never
 	 * forks a copy; incompatible target/profile/model is an explicit error.
 	 */
-	async ensureImBindingSession(binding: ImBinding): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+	async ensureImBindingSession(
+		binding: ImBinding,
+		context?: ImDeliveryContext,
+	): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
 		if (binding.sessionId === "relay") return { ok: true, id: "relay" };
 		// A reusable worker/subagent id is not a conversation: external IM binds
 		// the main session, whose room choice selects the group surface.
@@ -1035,7 +1121,7 @@ export class SessionRouter {
 				!binding.model ||
 				(current.model.provider === binding.model.provider && current.model.model === binding.model.model);
 			if (current.cwd === resolved.cwd && targetMatches && profileMatches && modelMatches) {
-				await this.#stampBindingSession(current, binding);
+				await this.#stampBindingSession(current, binding, context);
 				return { ok: true, id: current.id };
 			}
 			if (shared || current.reusesExistingTranscript) {
@@ -1061,7 +1147,7 @@ export class SessionRouter {
 					},
 				);
 			}
-			await this.#stampBindingSession(existing, binding);
+			await this.#stampBindingSession(existing, binding, context);
 			return { ok: true, id: existing.id };
 		}
 		// A shared `sessionId` selected before its first message must become one
@@ -1101,6 +1187,8 @@ export class SessionRouter {
 			...(binding.model ? { model: binding.model } : {}),
 			platform: binding.platform,
 			chatId: binding.chatId,
+			...(context?.chatType ? { chatType: context.chatType } : {}),
+			...((binding.threadId ?? context?.threadId) ? { threadId: binding.threadId ?? context?.threadId } : {}),
 			...(binding.lang ? { lang: binding.lang } : {}),
 			createdAt: new Date().toISOString(),
 		};
@@ -1550,7 +1638,7 @@ export class SessionRouter {
 	async resolveChatTarget(
 		channelId: ChannelInstanceId,
 		peer: string,
-		context: { threadId?: string; userId?: string } = {},
+		context: ImDeliveryContext = {},
 	): Promise<ChatRouteTarget> {
 		// A room binding always owns its chat: `@agent use`, `@workspace use`
 		// and per-chat session switches must never route around the room. The
@@ -1565,7 +1653,7 @@ export class SessionRouter {
 					error: "A room binding requires a registered main conversation, not the relay",
 				};
 			}
-			const ensured = await this.ensureImBindingSession(imBinding);
+			const ensured = await this.ensureImBindingSession(imBinding, context);
 			if (!ensured.ok) return { kind: "unavailable", alias: imBinding.agentProfileId, error: ensured.error };
 			return { kind: "bot", id: ensured.id };
 		}
@@ -1624,7 +1712,7 @@ export class SessionRouter {
 		) {
 			return this.#workspaceTarget(imBinding.target.workspace);
 		}
-		const ensured = await this.ensureImBindingSession(imBinding);
+		const ensured = await this.ensureImBindingSession(imBinding, context);
 		if (!ensured.ok) return { kind: "unavailable", alias: imBinding.agentProfileId, error: ensured.error };
 		return { kind: "bot", id: ensured.id };
 	}
@@ -1743,10 +1831,14 @@ export class SessionRouter {
 	}
 
 	/** Resolve the effective workspace alias for one chat ("" = relay coordinator). */
-	async bindingFor(channelId: ChannelInstanceId, peer: string): Promise<string | null> {
+	async bindingFor(
+		channelId: ChannelInstanceId,
+		peer: string,
+		context: { threadId?: string; userId?: string } = {},
+	): Promise<string | null> {
 		const runtime = this.#runtimeBindings.get(`${channelId}:${peer}`);
 		if (runtime) return runtime;
-		const binding = this.#webConfig.findImBinding(channelId, peer);
+		const binding = this.#webConfig.findImBinding(channelId, peer, context);
 		if (!binding) return null;
 		if (binding.target.kind === "workspace") return binding.target.workspace;
 		return null;
@@ -1823,12 +1915,16 @@ export class SessionRouter {
 	 * direct/relay route, persona activation, project-layer memory backend, and
 	 * the relay report policy.
 	 */
-	async statusSnapshot(channelId: ChannelInstanceId, peer: string): Promise<ChatStatusSnapshot> {
+	async statusSnapshot(
+		channelId: ChannelInstanceId,
+		peer: string,
+		context: { threadId?: string; userId?: string } = {},
+	): Promise<ChatStatusSnapshot> {
 		// A selected bot session owns the chat's project; otherwise the persisted
 		// binding (then the channel default) decides the landing workspace.
-		const botId = await this.activeBotSessionIdFor(channelId, peer);
+		const botId = await this.activeBotSessionIdFor(channelId, peer, context);
 		const botEntry = botId ? this.#webConfig.getBotSession(botId) : undefined;
-		const binding = await this.bindingFor(channelId, peer);
+		const binding = await this.bindingFor(channelId, peer, context);
 		const boundDir = binding && binding !== COORDINATOR_ALIAS ? this.resolveDir(binding) : undefined;
 		const directDir = botEntry?.cwd ?? boundDir;
 		const workspaceAlias = botEntry?.workspaceAlias ?? (boundDir ? binding : null);
@@ -2260,6 +2356,11 @@ export class SessionRouter {
 		if (!profile) throw new Error(`Unknown agent profile "${entry.agentProfileId}"`);
 		const cwd = entry.cwd ?? this.#defaultCwd;
 		const personaText = await loadImAgentProfilePersona(profile, { cwd });
+		const binding = this.#webConfig
+			.getImBindings()
+			.find(candidate => candidate.id === entry.bindingId || targetScopedBindingId(candidate) === entry.bindingId);
+		const threadId = entry.threadId ?? binding?.threadId;
+		const chatType = entry.chatType ?? (binding?.threadId ? "thread" : undefined);
 		const options = resolveImAgentProfileRuntime(profile, {
 			instanceId: entry.instanceId,
 			profileId: entry.agentProfileId,
@@ -2267,6 +2368,8 @@ export class SessionRouter {
 			agentDir: getAgentDir(),
 			cwd,
 			...(personaText === undefined ? {} : { personaText }),
+			...(chatType === undefined ? {} : { chatType }),
+			...(threadId === undefined ? {} : { threadId }),
 		});
 		return entry.model ? { ...options, model: `${entry.model.provider}/${entry.model.model}` } : options;
 	}
@@ -2377,6 +2480,8 @@ export class SessionRouter {
 		const { session } = await createAgentSession({
 			cwd: manager.getCwd(),
 			sessionManager: manager,
+			executionHost: "hosted",
+			consoleMode: "hidden",
 			...(agentProfile === undefined ? {} : { agentProfile }),
 			channelSend: this.#channelSend ? opts => this.#channelSend!(opts, caller) : undefined,
 			workspaceRun: this.#workspaceRun ? opts => this.#workspaceRun!(opts, caller) : undefined,
@@ -2483,13 +2588,25 @@ export class SessionRouter {
 	 * session id → the chat it is currently replying to (else its bound chat,
 	 * else the relay's last inbound). Never guesses a wrong chat.
 	 */
-	resolveImControlChat(sessionKey: string): { channelId: ChannelInstanceId; peer: string } | null {
+	resolveImControlChat(
+		sessionKey: string,
+	): { channelId: ChannelInstanceId; peer: string; threadId?: string; userId?: string } | null {
 		if (sessionKey === "coordinator") return this.#getLastInbound();
 		const reply = this.#botLastChat.get(sessionKey);
-		if (reply) return { channelId: reply.channelId, peer: reply.peer };
+		if (reply)
+			return {
+				channelId: reply.channelId,
+				peer: reply.peer,
+				...(reply.threadId ? { threadId: reply.threadId } : {}),
+				...(reply.userId ? { userId: reply.userId } : {}),
+			};
 		const entry = this.#webConfig.getBotSession(sessionKey);
 		if (entry?.platform && entry.chatId)
-			return { channelId: entry.platform as ChannelInstanceId, peer: entry.chatId };
+			return {
+				channelId: entry.platform as ChannelInstanceId,
+				peer: entry.chatId,
+				...(entry.threadId ? { threadId: entry.threadId } : {}),
+			};
 		return this.#getLastInbound();
 	}
 
@@ -2540,16 +2657,16 @@ export class SessionRouter {
 		) {
 			throw new Error("The requested IM message does not belong to the calling wake turn");
 		}
-		return postForwardedIm(
-			{
-				ownerId: ref.id,
-				parentSessionId: session.sessionManager.getSessionId(),
-				parentSessionFile: session.sessionManager.getSessionFile() ?? null,
-			},
-			body,
-			{ ...sources[0]! },
-			room,
-		);
+		let owner: TeamRoomOwner | undefined;
+		try {
+			owner = resolveSessionOwnerScope(session);
+		} catch {
+			owner = undefined;
+		}
+		if (!owner || owner.ownerId !== ref.id) {
+			throw new Error("route_team_room requires an active Team scope owned by the calling main");
+		}
+		return postForwardedIm(owner, body, { ...sources[0]! }, room);
 	}
 
 	/** Drop one chat/thread/sender's bot-session pointer (falls back to the relay). */
@@ -2591,9 +2708,14 @@ export class SessionRouter {
 	}
 
 	/** Set a chat's reply language and apply it to its active bot session. */
-	async setLanguage(channelId: ChannelInstanceId, peer: string, lang: "zh" | "en"): Promise<void> {
-		await this.#webConfig.patchImBinding(channelId, peer, { lang });
-		const activeId = await this.activeBotSessionIdFor(channelId, peer);
+	async setLanguage(
+		channelId: ChannelInstanceId,
+		peer: string,
+		lang: "zh" | "en",
+		context: { threadId?: string; userId?: string } = {},
+	): Promise<void> {
+		await this.#webConfig.patchImBinding(channelId, peer, { lang }, context);
+		const activeId = await this.activeBotSessionIdFor(channelId, peer, context);
 		if (!activeId) return;
 		const handle = this.#botSessions.get(activeId);
 		if (!handle) return;
@@ -2638,6 +2760,27 @@ export class SessionRouter {
 	}
 
 	/**
+	 * Re-resolve the entry's memory scope contract when the router learned its
+	 * surface later (e.g. a DM whose first delivery happened after startup) and
+	 * re-apply the backend only if the contract actually moved.
+	 */
+	async #refreshSessionMemoryScopes(handle: { entry: BotSessionEntry; session: AgentSession }): Promise<void> {
+		const agentProfile = await this.agentProfileForEntry(handle.entry).catch(() => undefined);
+		const next = agentProfile?.memoryScopes;
+		if (!next) return;
+		const manager = handle.session.sessionManager;
+		if (!manager?.setMemoryScopes || !manager?.getMemoryScopes) return;
+		const current = manager.getMemoryScopes();
+		if (JSON.stringify(current) === JSON.stringify(next)) return;
+		await manager.setMemoryScopes(next);
+		await handle.session.applyMemoryBackend({ retainMnemopi: false }).catch(error => {
+			logger.warn("Failed to re-apply memory backend after memory scope change", {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		});
+	}
+
+	/**
 	 * Deliver an inbound message into a bot session and bind the chat so the
 	 * session's final reply returns to that chat. The reply is correlated by
 	 * the delivered message (see {@link ReplyCorrelator}), so two chats sharing
@@ -2650,20 +2793,37 @@ export class SessionRouter {
 		body: string,
 		context: ImDeliveryContext = {},
 	): Promise<{ ok: true } | { ok: false; error: string }> {
+		const binding = this.#webConfig.findImBinding(channelId, peer, context);
+		const routeContext: ImDeliveryContext = {
+			...(context.chatType ? { chatType: context.chatType } : {}),
+			...((context.threadId ?? binding?.threadId) ? { threadId: context.threadId ?? binding?.threadId } : {}),
+		};
 		let handle = this.#botSessions.get(id);
 		if (!handle) {
-			const entry = this.#webConfig.getBotSession(id);
+			let entry = this.#webConfig.getBotSession(id);
 			if (!entry) return { ok: false, error: `Bot session "${id}" is not registered` };
+			const withRoute = this.#withRouteContext(entry, routeContext);
+			if (withRoute !== entry) {
+				await this.#webConfig.upsertBotSession(withRoute);
+				entry = withRoute;
+			}
 			const ensured = await this.ensureBotSession(entry);
 			if (!ensured.ok) return ensured;
 			handle = this.#botSessions.get(id);
 			if (!handle) return { ok: false, error: `Bot session "${id}" did not start` };
+		} else {
+			const withRoute = this.#withRouteContext(handle.entry, routeContext);
+			if (withRoute !== handle.entry) {
+				await this.#webConfig.upsertBotSession(withRoute);
+				handle.entry = withRoute;
+			}
 		}
-		const binding = this.#webConfig.findImBinding(channelId, peer, context);
-		if (binding && imBindingRoom(binding) && binding.sessionId === id) {
+		if (binding && handle) await this.#refreshSessionMemoryScopes(handle);
+		if (binding && imBindingRoom(binding) && binding.sessionId === id && binding.role !== "observe") {
 			// A room-bound chat never becomes a normal user turn in the main.
 			// The room log is the durable destination; delivery to the main and
-			// its direct workers is the room's job.
+			// its direct workers is the room's job. Observe-only bindings never
+			// post: they fall through to the sink branch below to record only.
 			const result = await postImMessageToTeamRoom({
 				binding,
 				session: handle.session,
@@ -2674,13 +2834,23 @@ export class SessionRouter {
 				context,
 			});
 			if (!result.ok) return result;
-			this.#botLastChat.set(id, { channelId, peer });
+			this.#botLastChat.set(id, {
+				channelId,
+				peer,
+				...((context.threadId ?? binding.threadId) ? { threadId: context.threadId ?? binding.threadId } : {}),
+				...((context.userId ?? binding.userId) ? { userId: context.userId ?? binding.userId } : {}),
+			});
 			await this.#rememberBotChat(id, channelId, peer);
 			return { ok: true };
 		}
 		const lang = (await this.languageFor(channelId, peer, context)) ?? handle.entry.lang;
 		if (lang) this.#applyLanguageToSession(handle.session, lang);
-		this.#botLastChat.set(id, { channelId, peer });
+		this.#botLastChat.set(id, {
+			channelId,
+			peer,
+			...((context.threadId ?? binding?.threadId) ? { threadId: context.threadId ?? binding?.threadId } : {}),
+			...((context.userId ?? binding?.userId) ? { userId: context.userId ?? binding?.userId } : {}),
+		});
 		await this.#rememberBotChat(id, channelId, peer);
 		const bridge = this.#bridgeFor(id, handle.session);
 		const messageId = Snowflake.next();
@@ -3004,8 +3174,8 @@ export class SessionRouter {
 		const target = this.resolvePush(opts, caller);
 		if (!target) throw new Error("No channel or peer bound to this session");
 		const instance = this.#webConfig.getChannelInstance(target.channelId);
-		if (!instance || (instance.allow.mode !== "all" && !instance.allow.peers.includes(target.to))) {
-			throw new Error(`channel_send: peer "${target.to}" is not in the ${target.channelId} instance allowlist`);
+		if (!instance || !isOutboundPeerAllowed(instance, target.to, this.#webConfig.getImBindings())) {
+			throw new Error(outboundPeerDeniedMessage(target.channelId, target.to));
 		}
 		await this.#sendText(target.channelId, target.to, opts.text);
 	}
@@ -3116,13 +3286,13 @@ export class SessionRouter {
 			binding.sessionId === "relay" ? this.#coordinator : this.#botSessions.get(binding.sessionId)?.session;
 		const agentId = session?.getAgentId();
 		if (!session || !agentId || !session.getTeamModeState()?.enabled) return undefined;
-		const manager = session.sessionManager;
-		if (!manager) return undefined;
-		const owner: TeamRoomOwner = {
-			ownerId: agentId,
-			parentSessionId: manager.getSessionId(),
-			parentSessionFile: manager.getSessionFile?.() ?? null,
-		};
+		let owner: TeamRoomOwner | undefined;
+		try {
+			owner = resolveSessionOwnerScope(session);
+		} catch {
+			owner = undefined;
+		}
+		if (!owner || owner.ownerId !== agentId) return undefined;
 		return isActiveTeamScope(owner) ? { owner, room } : undefined;
 	}
 

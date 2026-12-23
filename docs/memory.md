@@ -55,6 +55,7 @@ The `memory://root[/…]` rows are file-backed and only exist with `memory.backe
 | `queue`               | Show pending memory deltas awaiting consolidation                                                                        |
 | `sync`                | Run memory consolidation now                                                                                             |
 | `clear` / `reset`     | Delete active backend memory data/artifacts                                                                              |
+| `promote <fact>`      | Explicitly promote one reviewed fact into the shared IM persona scope (rejects secrets/conversation-only details, writes audit record) |
 | `enqueue` / `rebuild` | Force consolidation/retention work for the active backend                                                                |
 | `mm …`                | Hindsight mental-model maintenance (`list`/`show`/`refresh`/`history`/`seed`/`delete`/`reload`); unsupported in ACP mode |
 
@@ -101,29 +102,71 @@ The default workspace (`~/.zeta/workspace`) is the only directory shipped with
 this project-layer opt-in; see
 [Default workspace](./default-workspace.md#memory).
 
-## Persona and conversation scopes (Proposed)
+## Persona and conversation scopes
 
-**Current.** A session header carries at most one `memoryNamespace`, and every
-backend keys off that one value (or the project cwd when it is absent): the
-local memory root, the Mnemopi and Hindsight banks, taste stores, and the
-window-learning journal each have one scope per runtime. An IM profile's
-resolved `AgentProfileOptions.memoryNamespace` is pinned on the started
-session's header by `createAgentSession`, so that existing single scope reaches
-the backend lookups. The conversation transcript is a separate JSONL record;
-memory is injected, derived context, not transcript history.
-`AgentProfileOptions.memoryScopes` carries advisory `im-persona:…`,
-`im-conversation:…`, and `im-dm:…` labels for an IM runtime, but **no backend
-reads them** and they do not change recall or writes. Team tracking files and
-`rooms.db` are operational project/Team state, not persona memory.
+IM runtimes use the three-scope contract from
+[ADR-0114](../document/adr/0114-persona-memory-scopes.md):
 
-**Proposed, not shipped** ([ADR-0114](../document/adr/0114-persona-memory-scopes.md)).
-An IM turn would read the shared persona scope plus the current conversation
-scope only, and write the current conversation unless an explicitly promoted
-fact targets persona. A direct message would use its private-DM scope and never
-be read from a group. Dreaming would run only in persona mode, propose
-persona candidates for review, emit no channel output, and default off; no
-dreaming module exists today. The backend gate stays closed until a backend can
-consume two read scopes and a distinct write target.
+| Scope | Key | Use |
+| --- | --- | --- |
+| persona | `im-persona:<instance>:<profile>` | durable relationship/persona facts shared by every conversation of one instance and profile |
+| conversation | `im-conversation:<instance>:<profile>:<conversation>[:thread:<thread>]` | the current group, channel, or thread conversation |
+| private DM | `im-dm:<instance>:<profile>:<conversation>` | a one-to-one direct message |
+
+These keys are logical identifiers, not storage paths and not `memoryNamespace`
+values. The router passes the entrance surface (`group`/`channel`/`thread` vs
+`dm`) and thread qualifier when the profile runtime resolves, so an explicit
+`dm` gets the private-DM scope and an unclassified entrance stays a non-private
+conversation.
+
+**Read and write policy.** A turn reads exactly the persona scope and the
+current conversation scope, in that order. A group or channel turn never reads
+a private DM scope, and a DM never reads another person's DM. An ordinary turn
+writes the current conversation scope. Only an explicit, reviewed promotion
+operation writes the persona scope:
+
+- `/memory promote <fact>` in TUI/ACP, or the
+  `promoteMemoryToPersona` API with `reviewed: true` and a `reviewer`.
+- Promotion rejects secrets and conversation-only details (raw messages,
+  attachments, transcript markers, multiline dumps), writes the exact persona
+  scope, and appends an audit record under
+  `<agentDir>/memories/persona-promotions/`.
+- Extraction, `retain`, `learn`, window learning, taste, and dreaming never
+  auto-promote facts into the persona scope.
+
+**Backends.** `MemoryBackend` consumes the ordered read set and explicit write
+target; a session without scopes keeps the single-namespace behavior:
+
+- local: `learned.md`, `memory_summary.md`, `MEMORY.md`, and generated skills
+  are read from the persona root then the conversation root; ordinary writes and
+  consolidation target the conversation root.
+- Mnemopi: the persona bank and conversation bank form the ordered recall set;
+  retention and ordinary saves target the conversation bank; promotion targets
+  the persona bank.
+- Hindsight: recall reads the persona bank then the conversation bank, retains
+  the conversation bank, and exposes the persona bank only for explicit
+  promotion writes.
+- taste: the preference store reads the persona then conversation agent stores
+  and writes new candidates/consolidation to the conversation store.
+- window learning: the journal and learned windows key off the conversation
+  write target, never persona.
+
+**Migration and existing namespaces.** The pre-scope per-binding
+`memoryNamespace` stays on session headers and remains the storage alias for the
+conversation scope when present, so existing `im:…` / configured-namespace
+data is immediately readable and writable as the conversation scope without a
+copy migration. New persona data lives under its own `im-persona:…` scope.
+Sessions without `memoryScopes` (personal or written before this contract)
+continue to use their single namespace exactly as before. The conversation
+transcript remains a separate JSONL record; Team tracking files and `rooms.db`
+are operational project/Team state, not persona memory.
+
+**Dreaming (default off).** `memory.dreaming.enabled` defaults to `false`.
+Persona dreaming may read only the persona scope and propose persona candidates
+to a review surface; it never writes conversation scopes, never sends channel
+output, never runs while `memory.backend` is `off`, and refuses to run without
+both a review surface and an explicit retention policy. Candidate acceptance is
+still an explicit promotion.
 
 ## How it works
 
@@ -172,6 +215,7 @@ If the requested memory role is not configured, memory model resolution falls ba
 | ------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `memory.backend`                      | `off`   | Select `local` for this pipeline; legacy `memories.enabled: true` is migrated to `memory.backend: local` when no explicit backend is set                  |
 | `memory.extractionMode`               | `auto`  | `auto` keeps backend cadence, `window` learns only committed discarded regions, `manual` leaves explicit tools and `/memory enqueue` as the only triggers |
+| `memory.dreaming.enabled`             | `false` | Persona-only dreaming proposals for review; requires a review surface and retention policy and never runs while `memory.backend` is `off`               |
 | `memories.maxRolloutAgeDays`          | `30`    | Sessions older than this are not processed                                                                                                                |
 | `memories.minRolloutIdleHours`        | `12`    | Sessions active more recently than this are skipped                                                                                                       |
 | `memories.maxRolloutsPerStartup`      | `64`    | Cap on sessions processed in a single startup                                                                                                             |

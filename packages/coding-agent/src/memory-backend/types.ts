@@ -12,6 +12,7 @@ import type { Settings } from "../config/settings";
 import type { HindsightSessionStateApi } from "../hindsight/state";
 import type { MnemopiSessionStateApi } from "../mnemopi/state";
 import type { AgentSession } from "../session/agent-session";
+import type { MemoryScopeBinding, MemoryScopeRef } from "./scopes";
 import type { MemoryLearningWindow } from "./window-types";
 
 export type MemoryBackendId = "off" | "local" | "hindsight" | "mnemopi" | "sharpshooter";
@@ -75,6 +76,13 @@ export interface MemoryBackendOperationContext {
 	agentDir: string;
 	cwd: string;
 	session?: AgentSession;
+	/** Resolved dual-scope read set and write target; defaults to the session's header contract. */
+	memoryScopes?: MemoryScopeBinding;
+	/**
+	 * Explicit write target for this operation. Ordinary writes use the current
+	 * conversation; only the explicit promotion surface passes the persona scope.
+	 */
+	writeTarget?: MemoryScopeRef;
 }
 
 export interface MemoryRuntimeContext {
@@ -89,6 +97,8 @@ export interface MemoryBackendStartOptions {
 	modelRegistry: ModelRegistry;
 	agentDir: string;
 	taskDepth: number;
+	/** Resolved dual-scope read set and write target; defaults to the session's header contract. */
+	memoryScopes?: MemoryScopeBinding;
 	parentHindsightSessionState?: HindsightSessionStateApi;
 	parentMnemopiSessionState?: MnemopiSessionStateApi;
 }

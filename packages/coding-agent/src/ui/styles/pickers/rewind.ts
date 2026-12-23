@@ -10,9 +10,9 @@
  */
 import type { UiNode } from "@linxiraos/pi-tui";
 import { type Block, defineRolePainter, type PaintContext } from "@linxiraos/pi-tui/term/paint";
-import { truncate } from "@linxiraos/pi-tui/text/width";
+import { truncate, visibleWidth } from "@linxiraos/pi-tui/text/width";
 import { expandKeyLabel, keyLabel } from "../../keys/hints";
-import { bindingGlyph, selectNavGlyphs, termOf } from "../panels/common";
+import { bindingGlyph, hintHits, layoutHintSegments, selectNavGlyphs, termOf } from "../panels/common";
 import { caretField } from "./common";
 import { type Lane, type LaneItem, laneRows, transcriptScreen } from "./transcript-view";
 
@@ -74,13 +74,30 @@ function paintRewind(node: UiNode, cx: PaintContext): Block {
 	if (!term.turns || !term.columns || !term.counter || !term.sideLabel || width < 8) return { rows: [] };
 	const counter = theme.style(term.counter.s, term.counter.t);
 	const steps = `${selectNavGlyphs(theme)} step  ${keyLabel(theme, "left")}/${keyLabel(theme, "right")} ${term.sideLabel}`;
-	const rewind = `${keyLabel(theme, "enter")} rewind`;
-	const cancel = bindingGlyph("tui.select.cancel", "escape", theme);
-	const earlier = term.truncated ? `  ${keyLabel(theme, "a")} earlier turns` : "";
-	const hints = term.filter
-		? `${steps}  ${rewind}  ${cancel} show all`
-		: `${steps}  ${keyLabel(theme, "f")} filter  ${rewind}${earlier}  ${expandKeyLabel(theme)} expand  ${cancel} cancel`;
-	const status = `${counter}  ${theme.style("dim", hints)}`;
+	const rewind = { text: `${keyLabel(theme, "enter")} rewind`, act: "rewind" };
+	const cancel = { text: bindingGlyph("tui.select.cancel", "escape", theme), act: "cancel" };
+	const hints = layoutHintSegments(
+		term.filter
+			? [{ text: steps }, rewind, { ...cancel, text: `${cancel.text} show all` }]
+			: [
+					{ text: steps },
+					{ text: `${keyLabel(theme, "f")} filter`, act: "filter" },
+					rewind,
+					...(term.truncated ? [{ text: `${keyLabel(theme, "a")} earlier turns`, act: "earlier" }] : []),
+					{ text: `${expandKeyLabel(theme)} expand`, act: "expand" },
+					{ ...cancel, text: `${cancel.text} cancel` },
+				],
+		"  ",
+	);
+	const status = `${counter}  ${theme.style("dim", hints.text)}`;
+	const hintCol = term.filter
+		? visibleWidth(
+				caretField(theme, ` ${theme.style("accent", "filter:")} `, term.filter.text, term.filter.cursor, width),
+			) +
+			2 +
+			visibleWidth(counter) +
+			2
+		: 1 + visibleWidth(counter) + 2;
 	const footer = term.filter
 		? `${caretField(theme, ` ${theme.style("accent", "filter:")} `, term.filter.text, term.filter.cursor, width)}  ${status}`
 		: ` ${status}`;
@@ -97,7 +114,11 @@ function paintRewind(node: UiNode, cx: PaintContext): Block {
 		};
 	}
 	const head = ` ${theme.symbols.icon("rewind")} ${theme.style("strong", "Rewind")}${theme.symbols.symbol("sep.dot")}${theme.style("dim", "pick the point to continue from")}`;
-	return transcriptScreen(node, cx, { head, body, footer, rows: term.rows });
+	const screen = transcriptScreen(node, cx, { head, body, footer, rows: term.rows });
+	return {
+		rows: screen.rows,
+		hits: hintHits(hints.ranges, { row: screen.rows.length - 2, col: hintCol, width, node }),
+	};
 }
 
 defineRolePainter("row", "zeta.rewind.bar", paintRewind);

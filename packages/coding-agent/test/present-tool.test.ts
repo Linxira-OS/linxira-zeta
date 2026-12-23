@@ -1,0 +1,113 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import * as fs from "node:fs/promises";
+import * as os from "node:os";
+import * as path from "node:path";
+import { removeWithRetries } from "@linxiraos/pi-utils";
+import { Settings } from "@linxiraos/zeta/config/settings";
+import { PresentTool, PRESENT_CSP, presentFilename, validatePresentHtml } from "@linxiraos/zeta/tools/present";
+import { resolveBuiltinToolPlan, type ToolSession } from "@linxiraos/zeta/tools";
+import { BUILTIN_TOOL_HELP } from "@linxiraos/zeta/tools/builtin-names";
+
+let tempRoot: string;
+
+beforeEach(async () => {
+	tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-present-"));
+});
+
+afterEach(async () => {
+	await removeWithRetries(tempRoot);
+});
+
+function toolSession(settings: Settings): ToolSession {
+	return {
+		cwd: tempRoot,
+		hasUI: false,
+		getSessionFile: () => null,
+		getSessionSpawns: () => "*",
+		settings,
+		getArtifactsDir: () => path.join(tempRoot, "artifacts"),
+		getSessionId: () => "session-1",
+	};
+}
+
+describe("present tool availability", () => {
+	test("is absent by default and appears only when present.enabled is on", async () => {
+		expect(BUILTIN_TOOL_HELP.present.defaultState).toBe("off");
+		expect((await resolveBuiltinToolPlan(toolSession(Settings.isolated()))).isAllowed("present")).toBe(false);
+		const enabled = Settings.isolated({ "present.enabled": true });
+		expect((await resolveBuiltinToolPlan(toolSession(enabled))).isAllowed("present")).toBe(true);
+	});
+
+	test("direct execution refuses when the setting is off", async () => {
+		const tool = new PresentTool(toolSession(Settings.isolated()));
+		await expect(
+			tool.execute("c1", { title: "Audit", html: "<!doctype html><html><body>ok</body></html>" }),
+		).rejects.toThrow("present is disabled");
+	});
+});
+
+describe("present HTML and filename validation", () => {
+	test("rejects executable, embedded, and external resource content", () => {
+		const bad = [
+			"<!doctype html><html><head><script>alert(1)</script></head></html>",
+			"<html><body><iframe src='https://x'></iframe></body></html>",
+			"<html><body onclick='x()'>hi</body></html>",
+			"<html><head><link rel='stylesheet' href='https://cdn.example/x.css'></head></html>",
+			"<html><head><style>@import 'https://cdn.example/x.css';</style></head></html>",
+			"<html><body style='background:url(https://cdn.example/x.png)'>x</body></html>",
+			"<html><body><img src='data:text/html;base64,PHNjcmlwdD4='></body></html>",
+			"<html><body><a href='https://example.com'>x</a></body></html>",
+			"<html><body><a href='#ok'>ok</a></body></html>".replace("#ok", "javascript:alert(1)"),
+			"<html><head><meta http-equiv='refresh' content='0;url=https://x'></head></html>",
+			'<html><body><a href="#ok">ok</a><a href="https://example.com">second</a></body></html>',
+			'<html><body><img src="data:image/png;base64,AAAA"><img src="https://example.com/x.png"></body></html>',
+			'<html><head><style>.x{background:url("data:image/png;base64,AAAA")} .y{background:url("https://x/y.png")}</style></head></html>',
+		];
+		for (const html of bad) {
+			expect(() => validatePresentHtml(html), html).toThrow();
+		}
+	});
+
+	test("accepts self-contained inline CSS/SVG, anchors, data images, and injects the CSP", () => {
+		const html = validatePresentHtml(
+			'<!doctype html><html><head><style>body{color:red}</style></head><body><a href="#findings">Findings</a><svg viewBox="0 0 1 1"><rect width="1" height="1"/></svg><img alt="x" src="data:image/png;base64,AAAA"></body></html>',
+		);
+		expect(html).toContain(PRESENT_CSP);
+		expect(html).toContain("Findings");
+		expect(validatePresentHtml("<div>plain</div>")).toContain(PRESENT_CSP);
+		const spoofed = validatePresentHtml(
+			'<html><head><meta http-equiv="Content-Security-Policy" content="default-src *"></head><body>content-security-policy</body></html>',
+		);
+		expect(spoofed).toContain(PRESENT_CSP);
+	});
+
+	test("keeps filenames within a safe lowercase basename", () => {
+		expect(presentFilename("Release Audit 2026", undefined)).toBe("release-audit-2026.html");
+		expect(presentFilename("x", "my-report.html")).toBe("my-report.html");
+		expect(() => presentFilename("x", "../escape.html")).toThrow();
+		expect(() => presentFilename("x", "Report.HTML")).toThrow();
+		expect(() => presentFilename("x", "a/b.html")).toThrow();
+	});
+});
+
+describe("present artifact writing", () => {
+	test("writes under local:// and returns a sandboxed card", async () => {
+		const settings = Settings.isolated({ "present.enabled": true });
+		const tool = new PresentTool(toolSession(settings));
+		const result = await tool.execute("c1", {
+			title: "Status Report",
+			summary: "Everything green.",
+			html: "<!doctype html><html><head><title>x</title></head><body><h1>Report</h1></body></html>",
+		});
+		const card = result.details?.card;
+		expect(card).toBeDefined();
+		expect(card!.url).toBe("local://status-report.html");
+		expect(card!.sandboxed).toBe(true);
+		expect(card!.size).toBeGreaterThan(0);
+		expect(card!.path.startsWith(path.join(tempRoot, "artifacts", "local"))).toBe(true);
+		const written = await fs.readFile(card!.path, "utf8");
+		expect(written).toContain(PRESENT_CSP);
+		expect(written).toContain("<h1>Report</h1>");
+		expect(result.content[0]?.type === "text" ? result.content[0].text : "").toContain("local://status-report.html");
+	});
+});

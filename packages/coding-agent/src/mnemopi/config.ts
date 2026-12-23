@@ -4,6 +4,7 @@ import * as path from "node:path";
 import type { MnemopiOptions } from "@linxiraos/pi-mnemopi";
 import { $envExact, getMemoriesDir, logger, withLoopPhase } from "@linxiraos/pi-utils";
 import type { Settings } from "../config/settings";
+import { memoryScopeStorageKey, memoryScopeStorageKeys, type MemoryScopeBinding } from "../memory-backend/scopes";
 import { expandTilde } from "../tools/path-utils";
 
 import {
@@ -50,6 +51,8 @@ export interface MnemopiBackendConfig {
 	globalBank?: string;
 	retainBank?: string;
 	recallBanks?: readonly string[];
+	/** Persona-scope recall bank when the dual-scope contract is active. */
+	personaBank?: string;
 	scoping?: MnemopiScoping;
 	autoRecall: boolean;
 	autoRetain: boolean;
@@ -73,6 +76,7 @@ export function loadMnemopiConfig(
 	settings: Settings,
 	agentDir: string,
 	memoryNamespace?: string,
+	binding?: MemoryScopeBinding,
 ): MnemopiBackendConfig {
 	const configuredDbPath = cfgMnemopiDbPath.get(settings);
 	const cwd = settings.getCwd();
@@ -81,9 +85,16 @@ export function loadMnemopiConfig(
 	const dbPath = configuredDbPath?.trim()
 		? expandTilde(configuredDbPath.trim()).replaceAll("/", path.sep)
 		: path.join(getMemoriesDir(agentDir), "mnemopi", "mnemopi.db");
-	const scope = computeMnemopiBankScope(cfgMnemopiBank.get(settings), cwd, scoping, memoryNamespace);
+	const scope = binding
+		? computeMnemopiBankScopeForBinding(cfgMnemopiBank.get(settings), cwd, scoping, binding)
+		: computeMnemopiBankScope(cfgMnemopiBank.get(settings), cwd, scoping, memoryNamespace);
+	// A namespace/scope is a hard privacy boundary: never fold sibling cwd banks
+	// into an isolated binding's recall set. Legacy cwd rescue stays project-only.
+	const isolated = binding?.scoped === true || Boolean(memoryNamespace?.trim());
 	const recallBanks =
-		scoping === "global" ? scope.recallBanks : extendRecallWithLegacyBanks(scope.recallBanks, dbPath, cwd);
+		scoping === "global" || isolated
+			? scope.recallBanks
+			: extendRecallWithLegacyBanks(scope.recallBanks, dbPath, cwd);
 	const llmMode = cfgMnemopiLlmMode.get(settings);
 	const embeddingOverride = cfgMnemopiEmbeddingModel.get(settings);
 	const embeddingVariant = cfgMnemopiEmbeddingVariant.get(settings);
@@ -100,6 +111,7 @@ export function loadMnemopiConfig(
 		globalBank: scope.globalBank,
 		retainBank: scope.retainBank,
 		recallBanks,
+		...(scope.personaBank === undefined ? {} : { personaBank: scope.personaBank }),
 		scoping,
 		autoRecall: cfgMnemopiAutoRecall.get(settings),
 		autoRetain: cfgMnemopiAutoRetain.get(settings),
@@ -151,6 +163,7 @@ export interface MnemopiBankScope {
 	globalBank: string;
 	retainBank: string;
 	recallBanks: readonly string[];
+	personaBank?: string;
 }
 
 /**
@@ -170,8 +183,7 @@ export function computeMnemopiBankScope(
 	if (memoryNamespace !== undefined && memoryNamespace.trim().length > 0) {
 		// A per-agent namespace owns every mode: an agent's memory is never the
 		// shared global bank and never another project's bank.
-		const label = sanitizeBankName(memoryNamespace) ?? "agent";
-		const bank = limitBankName(`${label}-${Bun.hash(memoryNamespace).toString(36)}`);
+		const bank = namespaceBank(memoryNamespace);
 		return { baseBank: bank, bank, globalBank: bank, retainBank: bank, recallBanks: [bank] };
 	}
 	const project = projectBank(configured, cwd);
@@ -202,6 +214,55 @@ export function computeMnemopiBankScope(
 				recallBanks: project === globalBank ? [project] : [project, globalBank],
 			};
 	}
+}
+
+function namespaceBank(memoryNamespace: string): string {
+	const label = sanitizeBankName(memoryNamespace) ?? "agent";
+	return limitBankName(`${label}-${Bun.hash(memoryNamespace).toString(36)}`);
+}
+
+/**
+ * Resolve banks for the dual-scope contract: read set [persona, current
+ * conversation] and explicit write (retain) target = conversation. The
+ * conversation storage key keeps the legacy per-binding namespace when present
+ * so existing data continues as the conversation scope; the persona scope gets
+ * its own bank.
+ */
+export function computeMnemopiBankScopeForBinding(
+	configured: string | undefined,
+	cwd: string,
+	scoping: MnemopiScoping,
+	binding: MemoryScopeBinding,
+): MnemopiBankScope {
+	if (!binding.scoped) {
+		const namespace = binding.legacyNamespace?.trim();
+		return computeMnemopiBankScope(
+			configured,
+			cwd,
+			scoping,
+			namespace && namespace.length > 0 ? namespace : undefined,
+		);
+	}
+	const bankForKey = (key: string | undefined): string =>
+		key !== undefined && key.length > 0 ? namespaceBank(key) : computeMnemopiBankScope(configured, cwd, scoping).bank;
+	const writeKey = memoryScopeStorageKey(binding, binding.write);
+	const retainBank = bankForKey(writeKey);
+	const recallBanks: string[] = [];
+	for (const key of memoryScopeStorageKeys(binding, binding.read)) {
+		const bank = bankForKey(key);
+		if (!recallBanks.includes(bank)) recallBanks.push(bank);
+	}
+	if (!recallBanks.includes(retainBank)) recallBanks.push(retainBank);
+	const personaKey = binding.promotion ? memoryScopeStorageKey(binding, binding.promotion) : undefined;
+	const personaBank = personaKey === undefined ? undefined : bankForKey(personaKey);
+	return {
+		baseBank: retainBank,
+		bank: retainBank,
+		globalBank: retainBank,
+		retainBank,
+		recallBanks,
+		...(personaBank === undefined ? {} : { personaBank }),
+	};
 }
 
 function sharedBank(configured: string | undefined): string {

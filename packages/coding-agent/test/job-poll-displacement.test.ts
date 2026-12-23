@@ -16,7 +16,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import { resetSettingsForTest, Settings, settings } from "@linxiraos/zeta/config/settings";
 import { EventController } from "@linxiraos/zeta/modes/controllers/event-controller";
-import { cfgDisplayShowTokenUsage } from "@linxiraos/zeta/modes/settings";
 import type { InteractiveModeContext, PendingTool } from "@linxiraos/zeta/modes/types";
 import { displaceableBy } from "@linxiraos/zeta/modes/utils/displaceable";
 import { UiHelpers } from "@linxiraos/zeta/modes/utils/ui-helpers";
@@ -27,7 +26,7 @@ import { createTestTerminal, type TestTerminal } from "@linxiraos/pi-tui/testing
 import { stripEscapes } from "@linxiraos/pi-tui/text/ansi";
 import { PLAIN_THEME } from "@linxiraos/pi-tui/theme/plain";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
-import { createInteractiveModeContext, renderTranscript } from "./helpers/interactive-mode-context";
+import { contextDisplay, createInteractiveModeContext, renderTranscript } from "./helpers/interactive-mode-context";
 
 type JobStatus = "running" | "completed" | "failed" | "cancelled";
 
@@ -240,19 +239,19 @@ describe("wait and todo displacement", () => {
 		expect(renderTranscript(fixture.ctx).join("\n").split("waiting on 2 jobs")).toHaveLength(2);
 	});
 
-	it("keeps a waiting poll beside the usage row that landed below it when the next wait starts", async () => {
-		cfgDisplayShowTokenUsage.set(settings, true);
+	it("displaces a waiting poll across an intervening assistant turn, whose footer still lands", async () => {
+		contextDisplay(fixture.ctx).showTokenUsage.set(true);
 		const first = await run(fixture, "t1", "wait", {}, pollResult(["running", "running"]));
 		const message = assistantCalls([], 4242);
 		await fixture.controller.handleEvent({ type: "message_start", message });
 		await fixture.controller.handleEvent({ type: "message_end", message });
-		await run(fixture, "t2", "wait", {}, pollResult(["running", "running"]));
+		const second = await run(fixture, "t2", "wait", {}, pollResult(["running", "running"]));
 
-		expect(shown(fixture, first)).toBe(true);
+		expect(shown(fixture, first)).toBe(false);
+		expect(shown(fixture, second)).toBe(true);
 		const rows = renderTranscript(fixture.ctx);
-		const poll = rows.findIndex(row => row.includes("waiting on"));
-		expect(poll).toBeGreaterThanOrEqual(0);
-		expect(rows.findIndex(row => row.includes("4.2K"))).toBeGreaterThan(poll);
+		expect(rows.filter(row => row.includes("waiting on"))).toHaveLength(1);
+		expect(rows.filter(row => row.includes("4.2K tok this turn"))).toHaveLength(1);
 	});
 
 	it("seals the waiting poll in place when a different tool runs next", async () => {
@@ -539,7 +538,7 @@ describe("#12248 completed wait turn replay", () => {
 
 	afterEach(() => resetSettingsForTest());
 
-	it("retains each wait with its original metrics", () => {
+	it("collapses repeated wait polls but keeps each completed turn's footer", () => {
 		const messages = [
 			assistantCalls([{ id: "w1", name: "wait", arguments: {} }], 4242),
 			toolResult("w1", "wait", pollResult(["running"])),
@@ -552,12 +551,8 @@ describe("#12248 completed wait turn replay", () => {
 		helpers.renderSessionContext({ messages } as SessionContext);
 
 		const rows = renderTranscript(ctx);
-		const polls = rows.flatMap((row, index) => (row.includes("waiting on") ? [index] : []));
-		expect(polls).toHaveLength(2);
-		for (const [i, label] of ["4.2K", "2.1K"].entries()) {
-			const metrics = rows.findIndex(row => row.includes(label));
-			expect(metrics).toBeGreaterThan(polls[i]!);
-			if (i === 0) expect(metrics).toBeLessThan(polls[1]!);
+		expect(rows.filter(row => row.includes("waiting on"))).toHaveLength(1);
+		for (const label of ["4.2K tok this turn", "2.1K tok this turn"]) {
 			expect(rows.filter(row => row.includes(label))).toHaveLength(1);
 		}
 	});

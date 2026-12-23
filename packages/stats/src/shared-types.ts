@@ -67,6 +67,17 @@ export interface FolderStats extends AggregatedStats {
 }
 
 /**
+ * Stats grouped by project folder and model.
+ */
+export interface FolderModelStats extends AggregatedStats {
+	folder: string;
+	model: string;
+	provider: string;
+	/** Sum of stored `total_tokens` (which may include orchestration tokens beyond the input/output/cache split). */
+	totalTokens: number;
+}
+
+/**
  * Time series data point.
  */
 export interface TimeSeriesPoint {

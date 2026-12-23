@@ -18,6 +18,7 @@
 import { logger } from "@linxiraos/pi-utils";
 import type { LoopConditionConfig } from "./view-model/status-line/loop";
 import type { BashResult } from "../exec/bash-executor";
+import type { ConsoleMode, ExecutionHost } from "../exec/execution-layout";
 import { executeBash, sessionShellEnv } from "../exec/bash-executor";
 import { TRUNCATE_LENGTHS } from "../utils/render-utils";
 import { truncateToWidth } from "../utils/text-width";
@@ -44,6 +45,10 @@ export interface LoopConditionOptions {
 	sessionFile?: string;
 	/** Asked once the run settles; `false` drops the condition shell if the owning session was left mid-run. */
 	isSessionCurrent?: () => boolean;
+	/** Explicit execution host; omitted defaults to the process default. */
+	executionHost?: ExecutionHost;
+	/** Explicit console mode; omitted defaults from the execution host. */
+	consoleMode?: ConsoleMode;
 }
 
 /**
@@ -107,6 +112,8 @@ export async function evaluateLoopCondition(
 			sessionKey: `${LOOP_CONDITION_SESSION_KEY}:${options.sessionId}`,
 			isSessionCurrent: options.isSessionCurrent,
 			env: sessionShellEnv({ id: options.sessionId, file: options.sessionFile }),
+			executionHost: options.executionHost,
+			consoleMode: options.consoleMode,
 		});
 	} catch (error) {
 		logger.error("loop condition failed to start", { command: condition.command, error: String(error) });

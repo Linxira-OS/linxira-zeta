@@ -45,9 +45,11 @@ const servedIds = [
 	"claude-opus-4-8",
 	"claude-opus-5",
 	"claude-opus-5-5",
+	"claude-opus-5-6",
 	"claude-sonnet-4-6",
 	"claude-sonnet-5",
 	"claude-sonnet-5-5",
+	"claude-sonnet-5-6",
 	"deepseek/deepseek-v4-flash",
 	"deepseek/deepseek-v4-flash-fast",
 	"deepseek/deepseek-v4-flash-vision-exp",
@@ -543,13 +545,13 @@ describe("Command Code provider support", () => {
 	test("registers discovery, defaults, and both API key environment names", () => {
 		const descriptor = PROVIDER_DESCRIPTORS.find(item => item.providerId === "commandcode");
 		expect(descriptor).toMatchObject({
-			defaultModel: "claude-sonnet-5",
+			defaultModel: "claude-sonnet-5-6",
 			allowUnauthenticated: true,
 			dynamicModelsAuthoritative: true,
 			catalogDiscovery: { label: "Command Code", allowUnauthenticated: true },
 			skipCrossProviderReferenceFills: true,
 		});
-		expect(DEFAULT_MODEL_PER_PROVIDER.commandcode).toBe("claude-sonnet-5");
+		expect(DEFAULT_MODEL_PER_PROVIDER.commandcode).toBe("claude-sonnet-5-6");
 		// Fresh installs resolve the default synchronously from the bundle:
 		// dropping the default id from models.json must fail here, not at boot.
 		expect(getBundledModels("commandcode").some(model => model.id === DEFAULT_MODEL_PER_PROVIDER.commandcode)).toBe(
@@ -708,6 +710,8 @@ describe("Command Code provider support", () => {
 	test("prices ids served after the 2026-09-29 snapshot from command-code@1.88.5", async () => {
 		const laterIds = [
 			"claude-haiku-5-5",
+			"claude-opus-5-6",
+			"claude-sonnet-5-6",
 			"deepseek/deepseek-v4.1-flash-ultrafast",
 			"gpt-6.1-sol",
 			"gpt-6.1-terra",
@@ -743,6 +747,19 @@ describe("Command Code provider support", () => {
 			cacheWrite: 2.5,
 			longContext: { inputThreshold: 272_000, input: 4, output: 15, cacheRead: 0.2, cacheWrite: 5 },
 		});
+		// The client catalog prices both 5.6 models like their 5.5 versions.
+		expect(models.find(model => model.id === "claude-opus-5-6")?.cost).toMatchObject({
+			input: 4,
+			output: 20,
+			cacheRead: 0.2,
+			cacheWrite: 5,
+		});
+		expect(models.find(model => model.id === "claude-sonnet-5-6")?.cost).toMatchObject({
+			input: 2,
+			output: 10,
+			cacheRead: 0.1,
+			cacheWrite: 2.5,
+		});
 	});
 
 	// Provider client catalog c8a96b62: neutral discovery must recover these deployment capabilities.
@@ -752,6 +769,8 @@ describe("Command Code provider support", () => {
 				ids: [
 					"claude-fable-5-2",
 					"claude-haiku-5-5",
+					"claude-opus-5-6",
+					"claude-sonnet-5-6",
 					"gpt-6.1-sol",
 					"gpt-6.1-terra",
 					"meta/muse-ember",

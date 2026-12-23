@@ -116,7 +116,7 @@ test("native session selection, rename/edit, and Resume address the same session
 	expect(picked).toHaveBeenCalledWith(expect.objectContaining({ path: target.id }));
 });
 
-test("native Resume opens on the newest path, searches hidden rows and opens a single group's older sessions", async () => {
+test("native Resume keeps project groups in path order, searches hidden rows and opens a single group's older sessions", async () => {
 	await using ui = await nativeShell();
 	const current = mk(100, "Old current", "old", "/w/old");
 	const recent = Array.from({ length: 7 }, (_, index) =>
@@ -149,11 +149,15 @@ test("native Resume opens on the newest path, searches hidden rows and opens a s
 	};
 	send({ ev: "action", act: "scope" });
 	await Promise.resolve();
-	expect(shown().selected).toBe(recent[0]!.path);
-	expect(shown().order?.[0]).toMatchObject({ label: "/w/recent", count: 7 });
+	// Alphabetical project order: /w/old precedes /w/recent even though
+	// /w/recent has newer activity.
+	expect(shown().selected).toBe(current.path);
+	expect(shown().order?.[0]).toMatchObject({ label: "/w/old", count: 1 });
+	expect(shown().order?.[1]).toBe(current.path);
+	expect(shown().order?.[2]).toMatchObject({ label: "/w/recent", count: 7 });
 	const more = shown().items?.find(item => item.role === "zeta.resume.more");
 	expect(more?.label).toBe("Show more (2)");
-	expect(shown().order?.slice(1, 7)).toEqual([...recent.slice(0, 5).map(session => session.path), more!.id]);
+	expect(shown().order?.slice(3, 9)).toEqual([...recent.slice(0, 5).map(session => session.path), more!.id]);
 	send({ ev: "change", item: "query", value: "Recent title 7" });
 	expect(shown().order?.[0]).toBe(recent[6]!.path);
 	send({ ev: "change", item: "query", value: "" });
@@ -161,7 +165,7 @@ test("native Resume opens on the newest path, searches hidden rows and opens a s
 	ui.type("\r");
 	expect(picked).not.toHaveBeenCalled();
 	expect(shown().selected).toBe(recent[5]!.path);
-	expect(shown().order?.slice(1, 8)).toEqual(recent.map(session => session.path));
+	expect(shown().order?.slice(3, 10)).toEqual(recent.map(session => session.path));
 	send({ ev: "activate", item: recent[5]!.path });
 	expect(picked).toHaveBeenCalledWith(recent[5]);
 });

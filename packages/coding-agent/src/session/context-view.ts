@@ -1,5 +1,11 @@
 import type { AgentMessage, Tokenizer } from "@linxiraos/pi-agent-core";
-import type { AnthropicServerToolContent, AssistantMessage, InputContent } from "@linxiraos/pi-ai";
+import type {
+	AnthropicServerToolContent,
+	AssistantMessage,
+	InputContent,
+	Model,
+	Tool as AiTool,
+} from "@linxiraos/pi-ai";
 import { isSurvivingAssistant } from "@linxiraos/pi-ai/providers/transform-messages";
 import {
 	CONTEXT_CATEGORIES,
@@ -13,13 +19,50 @@ import {
 import {
 	type ContextBreakdown,
 	claimPromptSources,
+	EMPTY_STRING_PARTS,
 	type SystemPromptSource,
+	type SystemPromptSources,
 	toolSchemaFragments,
 } from "./context-usage";
 import { stringifyJson } from "@linxiraos/pi-utils";
 import type { AgentSession } from "./agent-session";
-import { computeSessionContextBreakdown } from "./context-usage-runtime";
+import { type ContextBreakdownSession, computeSessionContextBreakdown } from "./context-usage-runtime";
 import { type ContextViewMessage, convertMessagesForContextView } from "./messages";
+
+/** Tool schema shape consumed by the context view; matches context-usage's internal `ContextTool`. */
+export type ContextViewTool = Pick<AiTool, "name" | "description" | "parameters" | "examples">;
+
+/** Provenance the view reads for a registered tool. */
+export interface ContextViewToolSource {
+	readonly source?: string;
+	readonly path?: string;
+}
+
+/** Registered tool metadata the view reads when available. */
+export interface ContextViewToolInfo {
+	readonly name: string;
+	readonly sourceInfo?: ContextViewToolSource;
+}
+
+/**
+ * Structural session surface the context snapshot builder reads. `AgentSession`
+ * satisfies it directly; focused subagent views adapt their `AgentViewSession`.
+ */
+export interface ContextViewSession {
+	readonly model: Model | undefined;
+	readonly systemPrompt?: readonly string[];
+	readonly systemPromptSources?: SystemPromptSources;
+	readonly agent: {
+		readonly tokenizer: Tokenizer;
+		readonly state: {
+			readonly tools: readonly ContextViewTool[];
+			readonly messages: readonly AgentMessage[];
+		};
+		prunesToolDescriptions?(model: Model | undefined): boolean;
+	};
+	getAllToolInfos?(): readonly ContextViewToolInfo[];
+	hasBuiltInTool?(name: string): boolean;
+}
 
 const ENCRYPTED_THINKING = "[Encrypted thinking]";
 
@@ -130,9 +173,9 @@ function changedPromptNotice(left: readonly SystemPromptSource[]): string | unde
  * Each fragment leaves a colored marker in its block; markers are display-only and carry no tokens.
  * Returns the Overview notices for sources left in System Prompt.
  */
-function appendSystemPromptEntries(session: AgentSession, state: SnapshotBuildState): string[] {
+function appendSystemPromptEntries(session: ContextViewSession, state: SnapshotBuildState): string[] {
 	const tokenizer = session.agent.tokenizer;
-	const effective = session.systemPrompt;
+	const effective = session.systemPrompt ?? EMPTY_STRING_PARTS;
 	const { byBlock: claims, left } = claimPromptSources(effective, session.systemPromptSources);
 	for (const [index, block] of effective.entries()) {
 		const blockClaims = claims.get(index) ?? [];
@@ -176,14 +219,14 @@ function appendSystemPromptEntries(session: AgentSession, state: SnapshotBuildSt
 	return notice ? [notice] : [];
 }
 
-function appendToolDefinitionEntries(session: AgentSession, state: SnapshotBuildState): void {
-	const toolSourcesByName = new Map(session.getAllToolInfos().map(info => [info.name, info.sourceInfo]));
+function appendToolDefinitionEntries(session: ContextViewSession, state: SnapshotBuildState): void {
+	const toolSourcesByName = new Map((session.getAllToolInfos?.() ?? []).map(info => [info.name, info.sourceInfo]));
 	for (const [index, tool] of session.agent.state.tools.entries()) {
-		const categoryId = session.hasBuiltInTool(tool.name) ? "built-in-tools" : "custom-tools";
+		const categoryId = session.hasBuiltInTool?.(tool.name) ? "built-in-tools" : "custom-tools";
 		// Count the compact wire text; show the same fragments with an indented schema.
 		const { fragments, display, schemaError } = toolSchemaFragments(tool, {
 			displayIndent: 2,
-			pruneDescriptions: session.agent.prunesToolDescriptions(session.model),
+			pruneDescriptions: session.agent.prunesToolDescriptions?.(session.model) ?? false,
 		});
 		const tokens = session.model?.toolSchemasInContext === false ? 0 : session.agent.tokenizer.countTokens(fragments);
 		const shown = display ?? fragments;
@@ -262,7 +305,7 @@ function appendServerToolEntry(
 }
 
 function appendAssistantMessageEntries(
-	session: AgentSession,
+	session: ContextViewSession,
 	state: SnapshotBuildState,
 	message: AssistantMessage,
 	{ sourceIndex, convertedIndex }: ContextViewMessage,
@@ -357,10 +400,11 @@ function appendAssistantMessageEntries(
 	}
 }
 
-function appendMessageEntries(session: AgentSession, state: SnapshotBuildState): void {
+function appendMessageEntries(session: ContextViewSession, state: SnapshotBuildState): void {
 	const tokenizer = session.agent.tokenizer;
 	const sourceMessages = session.agent.state.messages;
-	const convertedMessages = convertMessagesForContextView(sourceMessages, session.model);
+	// Conversion only reads the transcript (slicing when it wraps steering messages).
+	const convertedMessages = convertMessagesForContextView(sourceMessages as AgentMessage[], session.model);
 	const latestSurvivingAssistantIndex = convertedMessages.findLastIndex(
 		({ message }) => message.role === "assistant" && isSurvivingAssistant(message, session.model ?? undefined),
 	);
@@ -418,11 +462,27 @@ function finalizeToolOutputGroups(state: SnapshotBuildState): void {
 	for (const group of toolOutputCategory.children) group.entries.sort(chronological);
 }
 
+function isBreakdownSession(session: ContextViewSession): session is ContextViewSession & ContextBreakdownSession {
+	const settings = Reflect.get(session, "settings");
+	const sessionManager = Reflect.get(session, "sessionManager");
+	return (
+		typeof settings === "object" && settings !== null && typeof sessionManager === "object" && sessionManager !== null
+	);
+}
+
 /** Sample once on open without session hooks, provider transforms, or file I/O. */
-export function buildSessionContextView(
-	session: AgentSession,
-	breakdown: ContextBreakdown = computeSessionContextBreakdown(session, { snapcompactSavings: true }),
-): ContextViewData {
+export function buildSessionContextView(session: AgentSession, breakdown?: ContextBreakdown): ContextViewData;
+export function buildSessionContextView(session: ContextViewSession, breakdown: ContextBreakdown): ContextViewData;
+export function buildSessionContextView(session: ContextViewSession, breakdown?: ContextBreakdown): ContextViewData {
+	let resolvedBreakdown = breakdown;
+	if (resolvedBreakdown === undefined) {
+		if (!isBreakdownSession(session)) {
+			throw new Error(
+				"buildSessionContextView requires a breakdown when the session does not expose compaction inputs",
+			);
+		}
+		resolvedBreakdown = computeSessionContextBreakdown(session, { snapcompactSavings: true });
+	}
 	const categories: ContextViewCategory[] = CONTEXT_CATEGORIES.map(({ id, label }) => ({
 		id,
 		label,
@@ -440,5 +500,5 @@ export function buildSessionContextView(
 	appendMessageEntries(session, state);
 	finalizeToolOutputGroups(state);
 
-	return { breakdown, categories, notices };
+	return { breakdown: resolvedBreakdown, categories, notices };
 }

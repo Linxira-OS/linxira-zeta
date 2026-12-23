@@ -3,6 +3,7 @@ export * from "./attachments";
 export * from "./autocomplete";
 export * from "./chips";
 export * from "./composer";
+export * from "./info";
 export type { VimMode } from "./vim";
 export * from "./vim-editor";
 export {

@@ -938,27 +938,37 @@ export class DiscordChannel implements ChatChannel {
 		const hasListedAttachments = (message.attachments ?? []).some(item => text(item.url) !== "");
 		if (body === "" && !hasListedAttachments) return;
 
-		// Resolve channel metadata after the mention gate, so ignored guild
-		// prose never costs a REST call; attachments download in parallel.
 		// Discord's MESSAGE_CREATE omits the channel type for DMs, so a direct
 		// conversation is classified once from READY.private_channels or one
-		// bounded GET /channels/:id. Type 3 is a group DM and must not be
-		// presented as a 1:1 DM; an unavailable lookup keeps the old 1:1
-		// behavior so real DMs still work without Read Messages permission.
+		// bounded GET /channels/:id. Only an explicit type-1 channel is a 1:1
+		// DM; type 3 is a group DM and an unavailable lookup stays non-private
+		// (group policy: mention/reply gate, no private-DM memory scope).
+		let info: DiscordChannelInfo | undefined;
+		if (isDirect) info = await this.#resolveChannelInfo(peer);
+		const isPrivateDm = isDirect && info?.type === 1;
+		const isGroupDm = isDirect && info?.type === 3;
+		if (!isPrivateDm && !mentioned && !repliedToBot && !command) return;
+
+		// Guild prose above was gated before resolving metadata; accepted guild
+		// messages and direct chats now resolve metadata and attachments in
+		// parallel.
 		const attachmentsTask = command ? Promise.resolve<InboundAttachment[]>([]) : this.#downloadAttachments(message);
-		const [info, attachments] = await Promise.all([this.#resolveChannelInfo(peer), attachmentsTask]);
+		const [resolvedInfo, attachments] = await Promise.all([
+			isDirect ? Promise.resolve(info) : this.#resolveChannelInfo(peer),
+			attachmentsTask,
+		]);
+		info = resolvedInfo;
 		// Keep guild provenance for listConversations() without overwriting the
 		// type/parent/name the lookup just found.
 		if (!isDirect) this.#rememberChannel({ id: peer, guild_id: guildId });
 		const isThread = !isDirect && isThreadChannelType(info?.type);
-		const isGroupDm = isDirect && info?.type === 3;
 		// The cached guild channel/thread already carries its name; no extra REST
 		// call is made just to label the inbound message.
 		const chatName = text(info?.name);
 
-		if (!command && this.#shouldBackfill(isDirect) && !this.#historyDone.has(peer)) {
+		if (!command && this.#shouldBackfill(isPrivateDm) && !this.#historyDone.has(peer)) {
 			this.#historyDone.add(peer);
-			const history = await this.#recentHistory(peer, messageId, info, isDirect);
+			const history = await this.#recentHistory(peer, messageId, info, isPrivateDm);
 			if (history) body = body === "" ? history : `${history}\n\n${body}`;
 		}
 
@@ -982,10 +992,10 @@ export class DiscordChannel implements ChatChannel {
 			const name = text(user.global_name) || text(user.username);
 			return [{ id, ...(name === "" ? {} : { name }), type: user.bot === true ? "bot" : "user" }];
 		});
-		const chatType: InboundMessage["chatType"] = isGroupDm
-			? "group"
+		const chatType: InboundMessage["chatType"] = isPrivateDm
+			? "dm"
 			: isDirect
-				? "dm"
+				? "group"
 				: isThread
 					? "thread"
 					: "channel";

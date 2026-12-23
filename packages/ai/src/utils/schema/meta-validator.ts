@@ -1,5 +1,6 @@
 import { isRecord } from "@linxiraos/pi-utils";
 import { areJsonValuesEqual } from "./equality";
+import { compileSchemaRegex } from "./regex";
 import { epochNext, once } from "./stamps";
 
 /**
@@ -139,11 +140,7 @@ function checkNode(node: Json, epoch: number): boolean {
 	if ("uniqueItems" in node && typeof node.uniqueItems !== "boolean") return false;
 	if ("pattern" in node) {
 		if (typeof node.pattern !== "string") return false;
-		try {
-			new RegExp(node.pattern);
-		} catch {
-			return false;
-		}
+		if ("error" in compileSchemaRegex(node.pattern)) return false;
 	}
 	if ("format" in node && typeof node.format !== "string") return false;
 	if ("nullable" in node && typeof node.nullable !== "boolean") return false;

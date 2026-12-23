@@ -1,5 +1,5 @@
 // =============================================================================
-// Plugin Manifest Types (from the package.json zeta/omp/pi field)
+// Plugin Manifest Types (from the package.json zeta/pi field)
 // =============================================================================
 
 /**
@@ -22,7 +22,7 @@ export interface PluginFeature {
 }
 
 /**
- * Plugin manifest from the package.json `zeta/pi` field.
+ * Plugin manifest from the package.json `zeta`/`pi` field.
  */
 export interface PluginManifest {
 	/** Plugin display name (defaults to package name) */
@@ -135,10 +135,11 @@ export interface PluginChartPanel extends PluginPanelBase {
 }
 
 /**
- * A web page: the host opens `/plugins/view/<plugin>/<page>` for this plugin.
+ * A web page: the host opens `/plugins/view/<plugin>/<path>` for this plugin.
  *
- * `entry` is the page path the web-ui host already addresses, so an html panel
- * adds no second URL scheme — it points at the one that exists.
+ * `entry` is the page path the gateway already serves (`/api/plugin-assets/`
+ * serves the same package file), so an html panel adds no second URL scheme —
+ * it points at the one that exists.
  */
 export interface PluginHtmlPanel extends PluginPanelBase {
 	kind: "html";
@@ -274,6 +275,8 @@ export interface InstalledPlugin {
 	enabledFeatures: string[] | null;
 	/** Whether the plugin is enabled */
 	enabled: boolean;
+	/** Live-session owner when the plugin was installed for one session only. */
+	sessionId?: string;
 	/** Host-managed storage roots for this plugin (spec §4.3). */
 	storage?: PluginStorage;
 }
@@ -292,6 +295,11 @@ export interface PluginRuntimeState {
 	enabledFeatures: string[] | null;
 	/** Whether the plugin is enabled */
 	enabled: boolean;
+	/**
+	 * Live-session owner when the plugin was installed for one session only.
+	 * Entries without this field are global and visible to every session.
+	 */
+	sessionId?: string;
 }
 
 /**

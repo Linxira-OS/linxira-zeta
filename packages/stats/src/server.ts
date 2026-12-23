@@ -1,8 +1,8 @@
 import type { Dirent } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as nodePath from "node:path";
-import { isEnoent, logger, ZETA_STATS_PORT } from "@linxiraos/pi-utils";
-import { $, type Server } from "bun";
+import { isEnoent, logger, runHiddenCommand, ZETA_STATS_PORT } from "@linxiraos/pi-utils";
+import type { Server } from "bun";
 import {
 	getCostDashboardStats,
 	getDashboardStats,
@@ -157,9 +157,9 @@ const ensureClientBuild = async () => {
 
 	logger.debug("Building stats client");
 	const packageRoot = nodePath.join(import.meta.dir, "..");
-	const buildResult = await $`bun run build.ts`.cwd(packageRoot).quiet().nothrow();
+	const buildResult = await runHiddenCommand(["bun", "run", "build.ts"], { cwd: packageRoot });
 	if (buildResult.exitCode !== 0) {
-		const output = buildResult.text().trim();
+		const output = buildResult.stdout.trim();
 		const details = output ? `\n${output}` : "";
 		throw new Error(`Failed to build stats client (exit ${buildResult.exitCode})${details}`);
 	}
@@ -171,6 +171,24 @@ const ensureClientBuild = async () => {
  * trigger a paid judge run through a cross-site form or `fetch`.
  */
 const STATS_ACTION_HEADER = "X-Zeta-Stats-Action";
+
+/** Header set by the same-origin Serve proxy to stamp the external mount path. */
+export const STATS_BASE_PATH_HEADER = "x-zeta-stats-base";
+
+/** Validate an external mount path (`/stats` → `/stats`, `/` → `""`). */
+export function normalizeStatsBasePath(raw: string | null | undefined): string {
+	if (typeof raw !== "string") return "";
+	const trimmed = raw.trim();
+	if (trimmed === "" || trimmed === "/") return "";
+	if (!trimmed.startsWith("/")) return "";
+	if (trimmed.includes("//") || /[\u0000-\u001f\u007f\\"'<>`]/.test(trimmed)) return "";
+	const withoutTrailing = trimmed.replace(/\/+$/, "");
+	if (withoutTrailing === "") return "";
+	for (const segment of withoutTrailing.slice(1).split("/")) {
+		if (segment === "" || segment === "." || segment === "..") return "";
+	}
+	return withoutTrailing;
+}
 
 /** What the page's Close calls; unset, the page offers none. */
 let closeHandler: (() => void) | undefined;
@@ -440,45 +458,95 @@ export async function handleApi(req: Request): Promise<Response> {
 	return new Response("Not Found", { status: 404 });
 }
 
+/** Normalize a request pathname for on-disk/archive lookup, rejecting traversal. */
+function normalizeStaticRequestPath(requestPath: string): string | null {
+	if (!requestPath.startsWith("/")) return null;
+	if (/[\u0000-\u001f\u007f\\]/.test(requestPath)) return null;
+	let decoded: string;
+	try {
+		decoded = decodeURIComponent(requestPath);
+	} catch {
+		return null;
+	}
+	if (decoded.includes("\0") || decoded.includes("\\")) return null;
+	if (decoded.split("/").some(segment => segment === "..")) return null;
+	const normalized = nodePath.posix.normalize(decoded);
+	if (!normalized.startsWith("/")) return null;
+	return normalized === "/" ? "/" : normalized.replace(/\/+$/, "") || "/";
+}
+
 /**
  * Handle static file requests.
  */
-async function handleStatic(requestPath: string): Promise<Response> {
-	const wantsIndex = requestPath === "/" || requestPath.endsWith("index.html");
+async function handleStatic(requestPath: string, basePath = ""): Promise<Response> {
+	const safePath = normalizeStaticRequestPath(requestPath);
+	if (safePath === null) return new Response("Not Found", { status: 404 });
+	const relative = safePath === "/" ? "index.html" : safePath.slice(1);
+	const extension = nodePath.posix.extname(safePath).toLowerCase();
+	// A missing asset must stay a 404, never silently become the HTML shell.
+	const looksLikeAsset = extension !== "" && extension !== ".html";
+	const isHtmlEntry = relative === "index.html" || relative.endsWith("/index.html");
+
 	if (USE_EMBEDDED_CLIENT) {
 		const files = await getEmbeddedClientFiles();
-		const file = files.get(requestPath.slice(1)) ?? files.get("index.html");
+		let file = files.get(relative);
+		let serveShell = isHtmlEntry;
+		if (!file && !looksLikeAsset) {
+			file = files.get("index.html");
+			serveShell = true;
+		}
 		if (!file) return new Response("Not Found", { status: 404 });
-		return wantsIndex ? shellResponse(await file.text()) : new Response(file);
+		return serveShell ? shellResponse(await file.text(), basePath) : new Response(file);
 	}
 
-	const filePath = requestPath === "/" ? "/index.html" : requestPath;
-	const fullPath = nodePath.join(STATIC_DIR, filePath);
-
+	const fullPath = nodePath.resolve(STATIC_DIR, relative);
+	const withinRoot = nodePath.relative(STATIC_DIR, fullPath);
+	if (withinRoot.startsWith("..") || nodePath.isAbsolute(withinRoot)) {
+		return new Response("Not Found", { status: 404 });
+	}
 	const file = Bun.file(fullPath);
 	if (await file.exists()) {
-		return filePath.endsWith("index.html") ? shellResponse(await file.text()) : new Response(file);
+		return isHtmlEntry ? shellResponse(await file.text(), basePath) : new Response(file);
 	}
+	if (looksLikeAsset) return new Response("Not Found", { status: 404 });
 
 	// SPA fallback
 	const index = Bun.file(nodePath.join(STATIC_DIR, "index.html"));
 	if (await index.exists()) {
-		return shellResponse(await index.text());
+		return shellResponse(await index.text(), basePath);
 	}
 
 	return new Response("Not Found", { status: 404 });
 }
 
 /**
- * The shell HTML with the host's language stamped in — `<html lang>` plus an
- * inline global the client reads at boot (`resolveInitialLocale`), the same
- * pre-paint pattern the persisted theme uses.
+ * The shell HTML with the host's language and same-origin mount path stamped
+ * in — `<html lang>`, `<base href>` when proxied, and inline globals the client
+ * reads at boot (`resolveInitialLocale`, `statsBasePath`), the same pre-paint
+ * pattern the persisted theme uses.
  */
-function shellResponse(html: string): Response {
+function shellResponse(html: string, basePath = ""): Response {
 	const locale = dashboardLocale;
-	const stamped = html
-		.replace(/<html lang="[^"]*"/, `<html lang="${locale}"`)
-		.replace("</head>", `<script>window.__ZETA_STATS_LOCALE__=${JSON.stringify(locale)}</script></head>`);
+	let stamped = html.replace(/<html lang="[^"]*"/, `<html lang="${locale}"`);
+	if (basePath !== "") {
+		const href = `${basePath}/`
+			.replaceAll("&", "&amp;")
+			.replaceAll('"', "&quot;")
+			.replaceAll("<", "&lt;")
+			.replaceAll(">", "&gt;");
+		const baseJson = JSON.stringify(basePath)
+			.replaceAll("<", "\\u003c")
+			.replaceAll(">", "\\u003e")
+			.replaceAll("&", "\\u0026");
+		const injection = `<base href="${href}"><script>window.__ZETA_STATS_BASE__=${baseJson}</script>`;
+		stamped = /<head[^>]*>/i.test(stamped)
+			? stamped.replace(/<head([^>]*)>/i, `<head$1>${injection}`)
+			: `${injection}${stamped}`;
+	}
+	stamped = stamped.replace(
+		"</head>",
+		`<script>window.__ZETA_STATS_LOCALE__=${JSON.stringify(locale)}</script></head>`,
+	);
 	return new Response(stamped, { headers: { "content-type": "text/html; charset=utf-8" } });
 }
 
@@ -563,6 +631,7 @@ function createDashboardServer(port: number, hostname: string): Server<undefined
 				);
 			}
 			const path = url.pathname;
+			const basePath = normalizeStatsBasePath(req.headers.get(STATS_BASE_PATH_HEADER));
 
 			// The identity header lets another omp session's reuse probe positively
 			// recognize this dashboard without allowing cross-origin API reads.
@@ -589,7 +658,7 @@ function createDashboardServer(port: number, hostname: string): Server<undefined
 				if (path.startsWith("/api/")) {
 					response = await handleApi(req);
 				} else {
-					response = await handleStatic(path);
+					response = await handleStatic(path, basePath);
 				}
 
 				// Add the dashboard identity header to all responses.

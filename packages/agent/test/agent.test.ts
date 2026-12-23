@@ -210,6 +210,73 @@ describe("Agent", () => {
 		expect(result.content).toContainEqual({ type: "text", text: "ok:again" });
 	});
 
+	it("continue() re-executes unpaired tool calls behind a trailing excluded bash row", async () => {
+		const toolSchema = type({ value: type("string") });
+		const executed: string[] = [];
+		const tool: AgentTool<typeof toolSchema, { value: string }> = {
+			name: "probe",
+			label: "Probe",
+			description: "Probe tool",
+			parameters: toolSchema,
+			async execute(_toolCallId, params) {
+				executed.push(params.value);
+				return { content: [{ type: "text", text: `ok:${params.value}` }], details: params };
+			},
+		};
+		// One response only: the persistent `!!` row must not hide the assistant's
+		// unanswered call, and the single model call is the post-tool continuation.
+		const mock = createMockModel({ responses: [{ content: ["done after replay"] }] });
+		const excludedBashRow = {
+			role: "bashExecution",
+			command: "echo hidden",
+			output: "hidden",
+			exitCode: 0,
+			cancelled: false,
+			truncated: false,
+			excludeFromContext: true,
+			timestamp: Date.now(),
+		} as unknown as AgentMessage;
+		const agent = new Agent({
+			initialState: {
+				model: mock.model,
+				systemPrompt: ["Test"],
+				tools: [tool],
+				messages: [
+					createUserMessage("run the probe"),
+					createAssistantMessage(
+						[{ type: "toolCall", id: "call_1", name: "probe", arguments: { value: "again" } }],
+						"toolUse",
+					),
+					excludedBashRow,
+				],
+			},
+			streamFn: mock.stream,
+		});
+		const events: AgentEvent[] = [];
+		agent.subscribe(event => events.push(event));
+
+		await agent.continue();
+
+		expect(executed).toEqual(["again"]);
+		const started = events.find(
+			(event): event is Extract<AgentEvent, { type: "agent_start" }> => event.type === "agent_start",
+		);
+		expect(started?.resumedToolCallIds).toEqual(["call_1"]);
+		// The display-only row stays in the transcript; the new result is emitted
+		// before the assistant response that follows the resumed batch.
+		expect(agent.state.messages.map((message): string => message.role)).toEqual([
+			"user",
+			"assistant",
+			"bashExecution",
+			"toolResult",
+			"assistant",
+		]);
+		const emittedRoles = events.flatMap(event => (event.type === "message_end" ? [event.message.role] : []));
+		expect(emittedRoles).toEqual(["toolResult", "assistant"]);
+		expect(mock.calls.length).toBe(1);
+		expect(mock.calls[0]?.context.messages.map(message => message.role)).toEqual(["user", "assistant", "toolResult"]);
+	});
+
 	it("classifies one-at-a-time steering from the next queued mixed source", async () => {
 		const cases = [
 			{

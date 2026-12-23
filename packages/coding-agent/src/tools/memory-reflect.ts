@@ -77,14 +77,20 @@ export class MemoryReflectTool implements AgentTool<typeof memoryReflectSchema> 
 			}
 
 			try {
-				await ensureBankExists(state.client, state.bankId, state.config, state.banksSet);
-				const response = await state.client.reflect(state.bankId, params.query, {
-					context: params.context,
-					budget: state.config.recallBudget,
-					tags: state.recallTags,
-					tagsMatch: state.recallTagsMatch,
-				});
-				const text = response.text?.trim() || "No relevant information found to reflect on.";
+				const bankIds = state.recallBankIds?.length ? state.recallBankIds : [state.bankId];
+				const texts: string[] = [];
+				for (const bankId of bankIds) {
+					await ensureBankExists(state.client, bankId, state.config, state.banksSet);
+					const response = await state.client.reflect(bankId, params.query, {
+						context: params.context,
+						budget: state.config.recallBudget,
+						tags: state.recallTags,
+						tagsMatch: state.recallTagsMatch,
+					});
+					const part = response.text?.trim();
+					if (part) texts.push(part);
+				}
+				const text = texts.join("\n\n") || "No relevant information found to reflect on.";
 				return {
 					content: [{ type: "text", text }],
 					details: {},

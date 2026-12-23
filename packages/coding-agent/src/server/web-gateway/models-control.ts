@@ -49,10 +49,11 @@ import {
 	type ResolvedModelTarget,
 	type ScenarioBoundaryOutcome,
 	resolveModelTargetIdentity,
-	resolveTeamModelTarget,
-	resolveVibeModelTarget,
 	TEAM_MODEL_TARGET_IDS,
+	TEAM_MODEL_TARGETS,
 } from "../../session/model-controls";
+import { resolveEffectiveAgentModelTarget } from "../../task/agent-identity";
+import { cfgTaskAgentModelOverrides } from "../../task/settings";
 import { getSharedAuthStorage, getSharedModelRegistry } from "./auth";
 
 /** Exact path the gateway dispatches; the standalone page repeats it by contract. */
@@ -339,7 +340,7 @@ function scenarioTargetDto(
 	catalog: Model[],
 	resolveModel: FallbackModelResolver,
 ): ModelControlScenarioTarget {
-	const identity = resolveModelTargetIdentity(settings, target, { resolveModel });
+	const identity = resolveEffectiveAgentModelTarget(settings, target, { resolveModel });
 	const selectors = [identity.selector, ...identity.fallback];
 	const decision = enforceScenarioBoundary(
 		scenario,
@@ -488,15 +489,36 @@ export function buildModelsControlSnapshot({
 	);
 
 	const roles = Object.keys(settings.getModelRoles()).map(role => roleDto(role, settings, catalog, resolveModel));
-	const agentNames = Object.keys(cfgModelAgents.get(settings));
+	const modelAgents = cfgModelAgents.get(settings);
+	const legacyModelOverrides = cfgTaskAgentModelOverrides.get(settings);
+	const agentNames = [...new Set([...Object.keys(modelAgents), ...Object.keys(legacyModelOverrides)])].filter(
+		name => name.trim() !== "",
+	);
 	const agents = agentNames.map(target =>
-		targetDto(resolveModelTargetIdentity(settings, target, { resolveModel }), settings, catalog),
+		targetDto(resolveEffectiveAgentModelTarget(settings, target, { resolveModel }), settings, catalog),
 	);
 	const teamTargets = TEAM_MODEL_TARGET_IDS.map(target =>
-		targetDto(resolveTeamModelTarget(settings, target, { resolveModel }), settings, catalog),
+		targetDto(
+			resolveEffectiveAgentModelTarget(settings, target, {
+				kind: "team",
+				role: TEAM_MODEL_TARGETS[target],
+				resolveModel,
+			}),
+			settings,
+			catalog,
+		),
 	);
 	const vibeTargets = TEAM_MODEL_TARGET_IDS.map(target =>
-		targetDto(resolveVibeModelTarget(settings, target, { resolveModel }), settings, catalog),
+		targetDto(
+			resolveEffectiveAgentModelTarget(settings, target, {
+				kind: "team",
+				role: TEAM_MODEL_TARGETS[target],
+				mode: "vibe",
+				resolveModel,
+			}),
+			settings,
+			catalog,
+		),
 	);
 
 	const scenarios: ModelControlScenario[] = Object.entries(cfgModelScenarios.get(settings)).map(

@@ -6,14 +6,15 @@
  * providers on one line, then draws the activity calendar to the width;
  * Details shows the classic report. The wheel scrolls two rows a notch.
  */
-import { type Block, defineRolePainter, EMPTY_BLOCK } from "@linxiraos/pi-tui/term/paint";
+import { type Block, defineRolePainter, EMPTY_BLOCK, type Hit } from "@linxiraos/pi-tui/term/paint";
 import { defineRoleWidget } from "@linxiraos/pi-tui/term/widgets";
 import { fgSgr } from "@linxiraos/pi-tui/theme/color";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
 import { sliceCells, truncate, truncateMiddle, visibleWidth, wrap } from "@linxiraos/pi-tui/text/width";
-import { formatDuration } from "@linxiraos/pi-utils";
+import { formatDuration, formatNumber } from "@linxiraos/pi-utils";
 import { colorLuma, hexToRgb, rgbToHex } from "@linxiraos/pi-utils/color";
 import { sanitizeDisplayLine } from "../../../extensibility/inventory/display-text";
+import { formatMessage, M } from "../../../i18n";
 import { formatAiuCredits } from "../../../session/aiu-billing";
 import {
 	activityErrorDetail,
@@ -26,9 +27,11 @@ import {
 	type ProviderCard,
 	pressureTone,
 	type UsageDashboardModel,
+	formatCost,
+	requestsText,
 } from "../../overlays/panels/usage-dashboard-model";
 import { hangingWrap } from "../tools/frame";
-import { bindingGlyph, boxRows, keyGlyph, selectNavGlyphs, termOf } from "./common";
+import { bindingGlyph, boxRows, hintHits, keyGlyph, layoutHintSegments, selectNavGlyphs, termOf } from "./common";
 
 const CARD_MIN_WIDTH = 32;
 const CARD_GUTTER = 3;
@@ -67,32 +70,37 @@ function cardLines(
 	geometry: RowGeometry,
 ): string[] {
 	const content = Math.max(1, width - 2);
-	const accounts = card.accounts > 1 ? theme.fg("dim", `${card.accounts} accts`) : "";
+	const accounts = card.accounts > 1 ? theme.fg("dim", formatMessage(M.udAccountsFmt, card.accounts)) : "";
 	const nameBudget = width - 2 - visibleWidth(accounts) - (accounts ? 1 : 0);
 	const name = theme.style("strong", truncate(card.name, Math.max(4, nameBudget)));
 	const pad = Math.max(0, width - 2 - visibleWidth(name) - visibleWidth(accounts));
 	const lines = [`${statusIcon(theme, cardStatus(card))} ${name}${" ".repeat(pad)}${accounts}`];
 	const indented = (color: string, text: string) => `  ${theme.fg(color, truncate(text, width - 2))}`;
 	for (const account of card.daybreakAccounts ?? [])
-		lines.push(indented("success", `daybreak · ${account.replace(/[\r\n\t]+/g, " ")}`));
+		lines.push(indented("success", formatMessage(M.udDaybreakLowerFmt, account.replace(/[\r\n\t]+/g, " "))));
 	const resets = card.resetCredits;
 	if (resets) {
-		let text = `✦ ${resets.bankedCount} reset${resets.bankedCount === 1 ? "" : "s"}`;
-		if (resets.redeemableCount !== resets.bankedCount) text += ` · ${resets.redeemableCount} usable`;
+		const noun = resets.bankedCount === 1 ? M.udResetNounOne : M.udResetNounMany;
+		let text = `✦ ${resets.bankedCount} ${noun}`;
+		if (resets.redeemableCount !== resets.bankedCount)
+			text += ` · ${formatMessage(M.udUsableShortFmt, resets.redeemableCount)}`;
 		if (resets.soonestExpiryMs !== undefined)
-			text += resets.soonestExpiryMs > 0 ? ` · expires ${formatDuration(resets.soonestExpiryMs)}` : " · expired";
+			text +=
+				resets.soonestExpiryMs > 0
+					? ` · ${formatMessage(M.udExpiresShortFmt, formatDuration(resets.soonestExpiryMs))}`
+					: ` · ${M.udExpired}`;
 		lines.push(indented(resets.redeemableCount > 0 ? "success" : "warning", text));
 		if (resets.redeemableCount === 0 && resets.unavailableReasons.length > 0) {
 			const reason = resets.unavailableReasons.join(" • ").replace(/[\r\n\t]+/g, " ");
-			lines.push(indented("dim", `unavailable: ${reason}`));
+			lines.push(indented("dim", formatMessage(M.udUnavailableFmt, reason)));
 		}
 	}
 	for (const account of card.unavailableAccounts) {
-		for (const line of wrap(sanitizeDisplayLine(`${account} — usage unavailable`), content))
+		for (const line of wrap(sanitizeDisplayLine(formatMessage(M.udUsageUnavailableFmt, account)), content))
 			lines.push(`  ${theme.fg("dim", line)}`);
 	}
 	if (card.unlimited) {
-		lines.push(`  ${theme.fg("dim", "no limits")}`);
+		lines.push(`  ${theme.fg("dim", M.udNoLimits)}`);
 		return lines;
 	}
 	for (let index = 0; index < Math.min(card.windows.length, CARD_MAX_WINDOWS); index++) {
@@ -122,7 +130,7 @@ function cardLines(
 		for (const line of hangingWrap(prefix, hang, text, content)) lines.push(`  ${line}`);
 	}
 	const hidden = card.windows.length - CARD_MAX_WINDOWS;
-	if (hidden > 0) lines.push(`  ${theme.fg("dim", `+${hidden} more`)}`);
+	if (hidden > 0) lines.push(`  ${theme.fg("dim", formatMessage(M.udMoreFmt, hidden))}`);
 	return lines;
 }
 
@@ -130,12 +138,20 @@ function cardsGrid(theme: Theme, model: UsageDashboardModel, inner: number): str
 	const lines: string[] = [];
 	const sessionAiu = model.options.sessionAiu;
 	if (sessionAiu) {
-		lines.push(`${theme.fg("muted", "Session AI Credits")}: ${theme.fg("text", formatAiuCredits(sessionAiu, 4))}`);
+		lines.push(`${theme.fg("muted", M.udSessionCredits)}: ${theme.fg("text", formatAiuCredits(sessionAiu, 4))}`);
 		if (sessionAiu.unknownCalls > 0)
-			lines.push(theme.fg("dim", `${sessionAiu.unknownCalls.toLocaleString()} calls without billing frame`));
+			lines.push(
+				theme.fg(
+					"dim",
+					formatMessage(
+						sessionAiu.unknownCalls === 1 ? M.udSessionUnknownCallsOneFmt : M.udSessionUnknownCallsManyFmt,
+						sessionAiu.unknownCalls.toLocaleString(),
+					),
+				),
+			);
 		lines.push("");
 	}
-	if (model.cards.length === 0) return [...lines, theme.fg("dim", "No usage data available.")];
+	if (model.cards.length === 0) return [...lines, theme.fg("dim", M.udNoUsageData)];
 	const active = model.cards.filter(card => !card.idle);
 	const idle = model.cards.filter(card => card.idle);
 	const columns = Math.max(1, Math.floor((inner + CARD_GUTTER) / (CARD_MIN_WIDTH + CARD_GUTTER)));
@@ -193,7 +209,9 @@ function cardsGrid(theme: Theme, model: UsageDashboardModel, inner: number): str
 	if (idle.length > 0) {
 		if (active.length > 0) lines.push("");
 		const names = idle.map(card => card.name).join(" · ");
-		lines.push(truncate(`${statusIcon(theme, "ok")} ${theme.fg("dim", `untouched: ${names}`)}`, inner));
+		lines.push(
+			truncate(`${statusIcon(theme, "ok")} ${theme.fg("dim", formatMessage(M.udUntouchedFmt, names))}`, inner),
+		);
 	}
 	return lines;
 }
@@ -218,21 +236,21 @@ function heatRamp(theme: Theme): string[] {
 function calendarLines(theme: Theme, model: UsageDashboardModel, inner: number): string[] {
 	if (model.activityError) {
 		const detail = activityErrorDetail(model.activityError);
-		return [theme.fg("dim", detail ? `Usage history unavailable (${detail}).` : "Usage history unavailable.")];
+		return [theme.fg("dim", detail ? formatMessage(M.udHistoryUnavailableFmt, detail) : M.udHistoryUnavailable)];
 	}
 	const points = model.activity;
-	if (!points) return [theme.fg("dim", "Loading usage history…")];
+	if (!points) return [theme.fg("dim", M.udHistoryLoading)];
 	const labelWidth = 2;
 	const weeks = Math.max(4, Math.min(53, Math.floor((inner - labelWidth) / 2)));
 	const calendar = buildCalendar(points, weeks, model.now());
 	const ramp = heatRamp(theme);
 	const state = model.syncing
-		? theme.fg("dim", " · syncing…")
+		? theme.fg("dim", M.udSyncingSuffix)
 		: model.syncError
 			? theme.fg("dim", ` · ${model.staleNote()}`)
 			: "";
 	const lines = [
-		`${theme.style("strong", theme.fg("accent", "Activity"))} ${theme.fg("dim", `${activityTotals(calendar)} · last ${weeks} weeks`)}${state}`,
+		`${theme.style("strong", theme.fg("accent", M.udActivityTitle))} ${theme.fg("dim", formatMessage(M.udActivityRangeFmt, activityTotals(calendar), weeks))}${state}`,
 		"",
 	];
 	let months = " ".repeat(labelWidth);
@@ -255,6 +273,119 @@ function calendarLines(theme: Theme, model: UsageDashboardModel, inner: number):
 	return lines;
 }
 
+function subagentOutcomeLabel(outcome: "running" | "completed" | "failed" | "aborted"): string {
+	switch (outcome) {
+		case "running":
+			return M.transcriptOutcomeRunning;
+		case "completed":
+			return M.transcriptOutcomeCompleted;
+		case "failed":
+			return M.transcriptOutcomeFailed;
+		case "aborted":
+			return M.transcriptOutcomeAborted;
+	}
+}
+
+/** Main-vs-subagent usage above the provider cards; each subagent row is clickable. */
+function sessionUsageBlock(
+	theme: Theme,
+	model: UsageDashboardModel,
+	inner: number,
+): { lines: string[]; hits: { line: number; act: string }[] } {
+	const lines: string[] = [];
+	const hits: { line: number; act: string }[] = [];
+	const session = model.data.session;
+	const subagents = model.data.subagents;
+	if (!session && !subagents) return { lines, hits };
+	lines.push(theme.style("strong", theme.fg("accent", M.udSessionTitle)));
+	if (session) {
+		const cost = formatCost(session.ownCost ?? session.cost);
+		const tokens = session.ownTokens ?? session.totalTokens;
+		const requests = session.ownRequests ?? session.requests;
+		lines.push(
+			`${theme.fg("muted", `${M.udMainAgent}:`)} ${theme.fg("text", cost)} ${theme.fg(
+				"dim",
+				`· ${formatMessage(M.udSubagentTokensFmt, formatNumber(tokens))} · ${requestsText(requests)}`,
+			)}`,
+		);
+	}
+	if (subagents) {
+		if (subagents.count === 0) {
+			lines.push(theme.fg("dim", M.udSubagentsNone));
+		} else {
+			const count = formatMessage(M.udSubagentsCountFmt, formatNumber(subagents.count));
+			const running =
+				subagents.running > 0
+					? ` ${theme.fg("dim", `· ${subagents.running} ${M.transcriptOutcomeRunning.toLowerCase()}`)}`
+					: "";
+			lines.push(`${theme.fg("muted", `${M.udSubagentsTitle}:`)} ${theme.fg("text", count)}${running}`);
+			const summary: string[] = [];
+			if (subagents.cost > 0)
+				summary.push(
+					`${formatCost(subagents.cost)} · ${formatMessage(M.udSubagentsAvgCostFmt, formatCost(subagents.averageCost))}`,
+				);
+			if (subagents.tokens > 0)
+				summary.push(formatMessage(M.udSubagentsAvgTokensFmt, formatNumber(Math.round(subagents.averageTokens))));
+			if (summary.length > 0) lines.push(`  ${theme.fg("dim", summary.join(" · "))}`);
+			if (subagents.successRate !== undefined) {
+				const finished = subagents.completed + subagents.failed + subagents.aborted;
+				lines.push(
+					`  ${theme.fg(
+						"text",
+						formatMessage(
+							M.udSuccessRateFmt,
+							Math.round(subagents.successRate * 100),
+							subagents.completed,
+							finished,
+						),
+					)}`,
+				);
+			}
+			for (const row of subagents.rows) {
+				const line = lines.length;
+				const color =
+					row.outcome === "running"
+						? "accent"
+						: row.outcome === "completed"
+							? "success"
+							: row.outcome === "failed"
+								? "error"
+								: "warning";
+				const details = [
+					subagentOutcomeLabel(row.outcome),
+					row.cost > 0 ? formatCost(row.cost) : undefined,
+					row.tokens > 0 ? formatMessage(M.udSubagentTokensFmt, formatNumber(row.tokens)) : undefined,
+					row.speed !== undefined
+						? formatMessage(M.udTokensPerSecFmt, formatNumber(Math.max(1, Math.round(row.speed))))
+						: undefined,
+					row.requests > 0 ? requestsText(row.requests) : undefined,
+				]
+					.filter((part): part is string => Boolean(part))
+					.join(" · ");
+				lines.push(
+					truncate(
+						`  ${theme.fg(color, "●")} ${theme.fg("text", sanitizeDisplayLine(row.name))} ${theme.fg("dim", details)}`,
+						inner,
+					),
+				);
+				hits.push({ line, act: `open-subagent:${row.id}` });
+			}
+		}
+	}
+	lines.push("");
+	return { lines, hits };
+}
+
+function overviewBody(
+	theme: Theme,
+	model: UsageDashboardModel,
+	inner: number,
+): { lines: string[]; hits: { line: number; act: string }[] } {
+	const summary = sessionUsageBlock(theme, model, inner);
+	const lines = [...summary.lines, ...cardsGrid(theme, model, inner), "", ...calendarLines(theme, model, inner)];
+	return { lines, hits: summary.hits };
+}
+
 const DIVIDER = "\u0000";
 
 defineRolePainter("col", "zeta.usage.dashboard", (node, cx): Block => {
@@ -264,40 +395,61 @@ defineRolePainter("col", "zeta.usage.dashboard", (node, cx): Block => {
 	const height = Math.max(14, model.options.terminalRows());
 	const inner = Math.max(20, cx.width - 4);
 	const detail = model.view === "detail";
-	const body = detail
-		? model.detailLines(inner)
-		: [...cardsGrid(theme, model, inner), "", ...calendarLines(theme, model, inner)];
+	const overview = detail ? undefined : overviewBody(theme, model, inner);
+	const body = detail ? model.detailLines(inner) : (overview?.lines ?? []);
 	const bodyRows = Math.max(5, height - 5);
 	model.viewportRows = bodyRows;
 	const maxScroll = Math.max(0, body.length - bodyRows);
 	if (model.scroll > maxScroll) model.scroll = maxScroll;
 	const fetchedAt = model.fetchedAt();
+	const refreshing = M.udRefreshing;
 	const checked = model.refreshing
-		? "refreshing…"
+		? `${refreshing[0]!.toLowerCase()}${refreshing.slice(1)}`
 		: fetchedAt
-			? `checked ${formatDuration(model.nowMs - fetchedAt)} ago`
+			? formatMessage(M.udCheckedAgoFmt, formatDuration(model.nowMs - fetchedAt))
 			: "";
-	const hints = [
-		maxScroll > 0 && `${selectNavGlyphs()} scroll`,
-		model.options.refresh && "r refresh",
-		detail ? `${keyGlyph("tab")} overview` : `${bindingGlyph("tui.select.confirm", "enter")} details`,
-		`${bindingGlyph("tui.select.cancel", "escape")} ${detail ? "back" : "close"}`,
-	]
-		.filter(Boolean)
-		.join(" · ");
+	const hints = layoutHintSegments(
+		[
+			...(maxScroll > 0 ? [{ text: `${selectNavGlyphs()} ${M.ctxHintScroll}` }] : []),
+			...(model.options.refresh ? [{ text: `r ${M.udRefreshAction.toLowerCase()}`, act: "refresh" }] : []),
+			detail
+				? { text: `${keyGlyph("tab")} ${M.udOverviewTab.toLowerCase()}`, act: "overview" }
+				: { text: `${bindingGlyph("tui.select.confirm", "enter")} ${M.udDetailsTab.toLowerCase()}`, act: "detail" },
+			detail
+				? { text: `${bindingGlyph("tui.select.cancel", "escape")} ${M.adBack.toLowerCase()}`, act: "back" }
+				: { text: `${bindingGlyph("tui.select.cancel", "escape")} ${M.adCloseItem.toLowerCase()}`, act: "close" },
+		],
+		" · ",
+	);
 	const shown = body.slice(model.scroll, model.scroll + bodyRows);
 	while (shown.length < bodyRows) shown.push("");
-	const content = [checked && theme.fg("dim", checked), ...shown, DIVIDER, theme.fg("dim", hints)];
+	const content = [checked && theme.fg("dim", checked), ...shown, DIVIDER, theme.fg("dim", hints.text)];
 	const rows = boxRows(
 		theme,
-		detail ? "Usage · Details" : "Usage",
+		detail ? M.udDetailsTitle : M.ccUsageTitle,
 		content.map(line => truncate(line, cx.width - 4)),
 		cx.width,
 	);
 	const box = theme.symbols.box;
 	const at = rows.findIndex(row => row.includes(DIVIDER));
 	rows[at] = theme.fg("border", `${box.teeRight}${box.horizontal.repeat(cx.width - 2)}${box.teeLeft}`);
-	return { rows, hits: [{ row: 0, col: 0, width: cx.width, height: rows.length, node }] };
+	const bodyHits: Hit[] = [];
+	if (overview) {
+		for (const hit of overview.hits) {
+			const visible = hit.line - model.scroll;
+			if (visible < 0 || visible >= bodyRows) continue;
+			// content[0] is the checked/status row; shown body starts at box row 2.
+			bodyHits.push({ row: 2 + visible, col: 2, width: inner, height: 1, node, act: hit.act });
+		}
+	}
+	return {
+		rows,
+		hits: [
+			{ row: 0, col: 0, width: cx.width, height: rows.length, node },
+			...hintHits(hints.ranges, { row: at + 1, col: 2, width: cx.width - 4, node }),
+			...bodyHits,
+		],
+	};
 });
 
 defineRoleWidget("col", "zeta.usage.dashboard", {

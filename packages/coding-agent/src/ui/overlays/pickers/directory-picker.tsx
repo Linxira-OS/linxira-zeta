@@ -12,12 +12,12 @@
  * - Ctrl+P pins/unpins the highlighted folder, Ctrl+R resumes that folder's
  *   conversations, r refreshes, and the action bar mirrors the same actions.
  */
-import { type JSXNode, type KeyEvent, type PasteEvent, signal, tuiText } from "@linxiraos/pi-tui";
+import { type JSXNode, type KeyEvent, type PasteEvent, signal, type TextEdit, tuiText } from "@linxiraos/pi-tui";
 import { matchesSelectCancel, selectKeyId } from "../../../config/keybindings/matchers";
 import type { DirectoryPickerSource } from "../../../modes/view-model/overlays/directory-picker";
 import { DirectoryPickerModel } from "../../../modes/view-model/overlays/directory-picker";
 import { cancelKbd, confirmKbd, formatKeyHint, kbdOf } from "../../keys/hints";
-import { ActionButton } from "../panels/common";
+import { ActionButton, applyEdit, type LineValue } from "../panels/common";
 
 /** How many rows the list keeps before its `… N more` row. */
 const MAX_VISIBLE_ROWS = 12;
@@ -62,8 +62,84 @@ export function DirectoryPickerOverlay(props: DirectoryPickerOverlayProps): JSXN
 		revision();
 		return model;
 	};
+	const pathText = signal("");
+	const pathCursor = signal(0);
+	const pathFocused = signal(false);
+	const setPathLine = (line: LineValue): void => {
+		pathText.set(line.text);
+		pathCursor.set(line.cursor);
+	};
+	const applyPathEdit = (edit: TextEdit): void => {
+		const next = applyEdit({ text: pathText(), cursor: pathCursor() }, edit);
+		if (next) setPathLine(next);
+	};
+	const handlePathKey = (key: KeyEvent): boolean => {
+		const line = { text: pathText(), cursor: pathCursor() };
+		const replace = (from: number, to: number, text: string, cursor: number): void =>
+			applyPathEdit({ from, to, text, cursor, len: line.text.length });
+		if (matchesSelectCancel(key)) {
+			pathFocused.set(false);
+			return true;
+		}
+		if (selectKeyId(key) === "enter") {
+			if (line.text.trim()) {
+				model.submitPath(line.text);
+				if (!model.closed) pathFocused.set(true);
+			} else pathFocused.set(false);
+			return true;
+		}
+		if (key.id === "tab") {
+			pathFocused.set(false);
+			return true;
+		}
+		if (key.id === "left") {
+			const before = Array.from(line.text.slice(0, line.cursor));
+			const g = before.at(-1);
+			replace(0, 0, "", line.cursor - (g?.length ?? 0));
+			return true;
+		}
+		if (key.id === "right") {
+			const after = Array.from(line.text.slice(line.cursor))[0];
+			replace(0, 0, "", line.cursor + (after?.length ?? 0));
+			return true;
+		}
+		if (key.id === "home" || key.id === "ctrl+a") {
+			replace(0, 0, "", 0);
+			return true;
+		}
+		if (key.id === "end" || key.id === "ctrl+e") {
+			replace(0, 0, "", line.text.length);
+			return true;
+		}
+		if (key.id === "backspace" || key.id === "ctrl+h") {
+			const before = Array.from(line.text.slice(0, line.cursor));
+			const g = before.pop();
+			if (g !== undefined) replace(line.cursor - g.length, line.cursor, "", line.cursor - g.length);
+			return true;
+		}
+		if (key.id === "delete" || key.id === "ctrl+d") {
+			const after = Array.from(line.text.slice(line.cursor))[0];
+			if (after !== undefined) replace(line.cursor, line.cursor + after.length, "", line.cursor);
+			return true;
+		}
+		if (key.id === "ctrl+u") {
+			replace(0, line.cursor, "", 0);
+			return true;
+		}
+		if (key.id === "ctrl+k") {
+			replace(line.cursor, line.text.length, "", line.cursor);
+			return true;
+		}
+		const typed = isTypedText(key);
+		if (typed !== undefined) {
+			replace(line.cursor, line.cursor, typed, line.cursor + typed.length);
+			return true;
+		}
+		return false;
+	};
 	const activate = (index: number): void => {
 		if (!Number.isInteger(index) || index < 0) return;
+		pathFocused.set(false);
 		model.activate(index);
 	};
 	const resumeHighlighted = (): void => {
@@ -71,14 +147,21 @@ export function DirectoryPickerOverlay(props: DirectoryPickerOverlayProps): JSXN
 		if (directory) model.resume(directory);
 	};
 	const hint = (): string =>
-		state().filtering
-			? tuiText("cdPickerFilterHint", "type to filter · Enter open · Esc clear filter")
-			: tuiText(
-					"cdPickerNavHint",
-					"j/k move · type or / to filter · Enter open · ⌫ up · r refresh · Ctrl+P pin · Ctrl+R resume",
-				);
+		pathFocused()
+			? tuiText("cdPickerPathEditingHint", "Editing path · Enter move · Esc back to list")
+			: state().filtering
+				? tuiText("cdPickerFilterHint", "type to filter · Enter open · Esc clear filter")
+				: tuiText(
+						"cdPickerNavHint",
+						"j/k move · type or / to filter · Tab/click path to type a target · Enter open · ⌫ up · r refresh · Ctrl+P pin · Ctrl+R resume",
+					);
 	const onKey = (key: KeyEvent): boolean => {
 		if (key.kind === "release") return false;
+		if (pathFocused()) return handlePathKey(key);
+		if (key.id === "tab") {
+			pathFocused.set(true);
+			return true;
+		}
 		if (matchesSelectCancel(key)) {
 			// Esc first removes a typed filter, then closes the picker on the next press.
 			if (model.filtering && model.filter.length > 0) model.cancelFiltering();
@@ -163,12 +246,26 @@ export function DirectoryPickerOverlay(props: DirectoryPickerOverlayProps): JSXN
 	const onPaste = (paste: PasteEvent): boolean => {
 		const text = paste.text.replace(/[\r\n]+/g, " ").trim();
 		if (!text) return true;
+		if (pathFocused()) {
+			const line = { text: pathText(), cursor: pathCursor() };
+			applyPathEdit({
+				from: line.cursor,
+				to: line.cursor,
+				text,
+				cursor: line.cursor + text.length,
+				len: line.text.length,
+			});
+			return true;
+		}
 		if (!model.filtering) model.startFiltering("");
 		model.setFilter(model.filter + text);
 		return true;
 	};
 	const onAction = (act: string): void => {
 		switch (act) {
+			case "focus-path":
+				pathFocused.set(true);
+				return;
 			case "open":
 				model.activate();
 				return;
@@ -190,15 +287,49 @@ export function DirectoryPickerOverlay(props: DirectoryPickerOverlayProps): JSXN
 		<overlay
 			role="zeta.overlay.cd"
 			head={tuiText("cdPickerTitle", "Change directory")}
+			anchor="center"
+			size="md"
 			closeAction="cancel"
 			onKey={onKey}
 			onPaste={onPaste}
 			onAction={onAction}
 		>
 			{() => <text key="breadcrumb" spans={[{ t: state().title, s: "accent" }]} wrap="none" />}
+			<row
+				key="path-row"
+				role="zeta.cd.path-row"
+				align="center"
+				gap="xs"
+				actions={{ click: "focus-path" }}
+				title={tuiText("cdPickerPathHint", "Click the path field or press Tab to type a target path")}
+			>
+				<text
+					key="path-label"
+					spans={() => [
+						{
+							t: `${pathFocused() ? "▸ " : "  "}${tuiText("cdPickerPathLabel", "Path")}: `,
+							s: pathFocused() ? "accent" : "dim",
+						},
+					]}
+					wrap="none"
+				/>
+				<input
+					key="path-input"
+					role="zeta.cd.path-input"
+					grow={1}
+					text={() => pathText()}
+					cursor={() => pathCursor()}
+					placeholder={tuiText(
+						"cdPickerPathPlaceholder",
+						"Type a target path and press Enter (e.g. ~/project or C:\\path)",
+					)}
+					sendable={false}
+					onEdit={edit => applyPathEdit(edit)}
+				/>
+			</row>
 			{() => {
 				const message = state().statusText;
-				return message ? <text key="status" spans={[{ t: message, s: "dim" }]} wrap="none" /> : null;
+				return message ? <text key="status" spans={[{ t: message, s: "dim" }]} wrap="word" /> : null;
 			}}
 			<list
 				key="rows"
@@ -214,6 +345,7 @@ export function DirectoryPickerOverlay(props: DirectoryPickerOverlayProps): JSXN
 							key={String(index)}
 							label={row.label}
 							detail={row.description}
+							icon={row.entry.icon}
 							value={row.state}
 							disabled={row.disabled}
 						/>

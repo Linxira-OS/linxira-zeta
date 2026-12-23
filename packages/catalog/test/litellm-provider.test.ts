@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "bun:test";
 import { buildModel } from "@linxiraos/pi-catalog/build";
+import { DEFAULT_MODEL_PER_PROVIDER } from "@linxiraos/pi-catalog/provider-models/descriptors";
 import {
 	fetchLiteLLMRichModels,
 	litellmModelManagerOptions,
@@ -170,6 +171,10 @@ afterEach(() => {
 });
 
 describe("LiteLLM provider discovery", () => {
+	test("defaults to Claude Opus 5.6", () => {
+		expect(DEFAULT_MODEL_PER_PROVIDER.litellm).toBe("claude-opus-5-6");
+	});
+
 	test("recovers a bare catalog name without changing its namespaced selector", async () => {
 		const options = litellmModelManagerOptions({
 			apiKey: "sk-rich",

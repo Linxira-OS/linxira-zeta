@@ -115,9 +115,10 @@ describe("Skill URI reader capability", () => {
 
 describe("Task MCP proxy parity", () => {
 	const NOISY_INPUT = { body: "x", optional: "", [INTENT_FIELD]: "js prelude" };
-	const CLEAN_ARGS = { body: "x" };
+	// `optional` is an unconstrained string in STRICT_TOOL, so the schema accepts "" as data.
+	const CLEAN_ARGS = { body: "x", optional: "" };
 
-	it("strips harness intent and empty placeholders on the parent direct path", async () => {
+	it("strips harness intent and preserves schema-valid empty optionals on the parent direct path", async () => {
 		const calls: CapturedRequest[] = [];
 		const tool = new MCPTool(createCapturedConnection(calls), STRICT_TOOL);
 
@@ -126,7 +127,7 @@ describe("Task MCP proxy parity", () => {
 		expect(calls).toEqual([{ method: "tools/call", params: { name: "comment", arguments: CLEAN_ARGS } }]);
 	});
 
-	it("strips harness intent and empty placeholders through the Task proxy path", async () => {
+	it("strips harness intent and preserves schema-valid empty optionals through the Task proxy path", async () => {
 		const calls: CapturedRequest[] = [];
 		const manager = new MCPManager(process.cwd());
 		vi.spyOn(manager, "getTools").mockReturnValue([new MCPTool(createCapturedConnection(calls), STRICT_TOOL)]);
@@ -139,7 +140,7 @@ describe("Task MCP proxy parity", () => {
 
 		await proxy.execute("call-1", NOISY_INPUT, undefined, unusedContext, undefined);
 
-		// Identical outbound arguments to the parent path — no `i`, no empty optional.
+		// Identical outbound arguments to the parent path — no `i`, schema-valid empty optional preserved.
 		expect(calls).toEqual([{ method: "tools/call", params: { name: "comment", arguments: CLEAN_ARGS } }]);
 	});
 

@@ -284,4 +284,33 @@ describe("the setup page in Tern", () => {
 		await done;
 		expect(ui.page()).toBeUndefined();
 	});
+
+	it("dismisses the setup page from its native close control and restores focus", async () => {
+		await using ui = await nativeShell();
+		const before = ui.shell.focused();
+		const done = runProviderSetupWizard(setupContext(ui.shell).ctx);
+		ui.type(ENTER);
+		await settle();
+		expect(screen(ui.page())).toEqual(["col:zeta.setup.scene"]);
+
+		const page = ui.surface("screen")!;
+		expect(page.role).toBe("zeta.app.setup");
+		ui.send({ ev: "gone", sf: page.id, ids: [page.id] });
+		await settle();
+		await done;
+		expect(ui.page()).toBeUndefined();
+		expect(ui.shell.overlays.open()).toBe(false);
+		expect(ui.shell.focused()).toBe(before);
+	});
+
+	it("dismisses the startup splash page from its native close control", async () => {
+		await using ui = await nativeShell();
+		const done = runStartupSplash(setupContext(ui.shell).ctx);
+		const page = ui.surface("screen")!;
+		expect(page.role).toBe("zeta.app.setup");
+		ui.send({ ev: "gone", sf: page.id, ids: [page.id] });
+		await done;
+		expect(ui.page()).toBeUndefined();
+		expect(ui.shell.overlays.open()).toBe(false);
+	});
 });

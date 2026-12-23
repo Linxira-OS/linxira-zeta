@@ -35,6 +35,7 @@ import type {
 	CostTimeSeriesPoint,
 	DailyActivityPoint,
 	DashboardStats,
+	FolderModelStats,
 	FolderStats,
 	ModelDailyActivityPoint,
 	ModelHourlyActivityPoint,
@@ -595,18 +596,22 @@ function toolSource(database: Database, cutoff: number | null, fine: boolean): S
 	return { sql: parts.join(" UNION ALL "), params };
 }
 
-/** Run `select … FROM (<facts>) f <tail>` over the message facts for a window. */
+/**
+ * Run `select … FROM (<facts>) f <tail>` over the message facts for a window.
+ * `params` bind placeholders in `tail` after the source's own parameters.
+ */
 function queryMessages<T>(
 	window: Pick<RangeWindow, "cutoff"> & { bucketMs?: number },
 	select: string,
 	tail = "",
 	database: Database | null = currentDb(),
+	params: readonly (string | number)[] = [],
 ): T[] {
 	if (!database) return [];
 	const fine = window.bucketMs !== undefined && window.bucketMs < HOUR_MS;
 	const source = messageSource(database, normalizeCutoff(window.cutoff), fine);
 	// `query` caches the compiled statement: the SQL varies only over a small set of shapes.
-	return database.query(`SELECT ${select} FROM (${source.sql}) f ${tail}`).all(...source.params) as T[];
+	return database.query(`SELECT ${select} FROM (${source.sql}) f ${tail}`).all(...source.params, ...params) as T[];
 }
 
 function queryTools<T>(window: Pick<RangeWindow, "cutoff"> & { bucketMs?: number }, select: string, tail = ""): T[] {
@@ -747,6 +752,31 @@ export function getStatsByFolder(cutoff: number | null = null, limit = Number.MA
 		`f.folder AS folder, ${AGGREGATE_COLUMNS}`,
 		`GROUP BY f.folder ORDER BY requests DESC LIMIT ${Math.max(0, Math.floor(limit))}`,
 	).map(row => ({ folder: row.folder, ...toAggregatedStats(row) }));
+}
+
+/**
+ * Aggregates per (folder, model, provider), biggest stored token total first.
+ * When `folders` is supplied, only those stats folder buckets are included.
+ */
+export function getStatsByFolderModel(cutoff: number | null = null, folders?: readonly string[]): FolderModelStats[] {
+	if (folders && folders.length === 0) return [];
+	const filter = folders ? `WHERE f.folder IN (${folders.map(() => "?").join(", ")})` : "";
+	return queryMessages<
+		AggregateRow & { folder: string; model: string; provider: string; total_tokens: number | null }
+	>(
+		{ cutoff },
+		`f.folder AS folder, f.model AS model, f.provider AS provider, SUM(f.total_tokens) AS total_tokens, ${AGGREGATE_COLUMNS}`,
+		`${filter} GROUP BY f.folder, f.model, f.provider
+		 ORDER BY SUM(f.total_tokens) DESC, f.folder, f.model, f.provider`,
+		undefined,
+		folders,
+	).map(row => ({
+		folder: row.folder,
+		model: row.model,
+		provider: row.provider,
+		totalTokens: row.total_tokens ?? 0,
+		...toAggregatedStats(row),
+	}));
 }
 
 /** Distinct project folders the stats registry knows, most recently active first. */

@@ -24,11 +24,37 @@ import {
 export const BASH_SESSION_ENV = "ZETA_BASH_SESSION";
 
 /**
+ * Environment tag carried by bash/eval child processes (and everything they
+ * spawn: Puppeteer/Playwright Chromium, Electron, etc.) naming the owning agent
+ * session and the zetacode pid that started them.
+ */
+export const BROWSER_OWNER_ENV = "ZETA_BROWSER_OWNER";
+
+/**
  * {@link BASH_SESSION_ENV} value for the processes this omp process's bash calls start under
  * `sessionId`; empty when there is no session.
  */
 export function bashSessionTag(sessionId: string): string {
 	return sessionId ? `${sessionId}@${process.pid}` : "";
+}
+
+/** {@link BROWSER_OWNER_ENV} value: `<sessionId>@<ownerPid>`, matching {@link ownedTagged}. */
+export function browserOwnerTag(sessionId: string): string {
+	return `${sessionId}@${process.pid}`;
+}
+
+/**
+ * Whether a process command line looks like a Chromium/Electron-family browser
+ * launched for automation (headless or CDP). Used to contain agent-run browser
+ * children tagged with {@link BROWSER_OWNER_ENV}; never used to scan or kill
+ * arbitrary Chrome instances without the session tag.
+ */
+export function isBrowserAutomationCommand(command: string): boolean {
+	const executable = /(?:^|[\\/])([^\s\\/]+)(?:\s|$)/i.exec(command)?.[1] ?? "";
+	if (!/(?:chrome|chromium|msedge|microsoft-edge|brave|vivaldi|opera|electron)/i.test(executable)) return false;
+	return /(?:^|\s)(?:--headless(?:=\S+)?|--remote-debugging-(?:port|pipe)(?:=\S+)?|--enable-automation)(?=\s|$)/i.test(
+		command,
+	);
 }
 
 /** A leftover root: `nohup` when it ignores SIGHUP, else `&`. */
@@ -56,6 +82,14 @@ export function listLeftoverProcesses(
 	if (!sessionId) return [];
 	const procs = ownedTagged(sessionId, listProcessesWithEnvPrefix(BASH_SESSION_ENV, `${sessionId}@`));
 	const seen = new Set(procs.map(proc => proc.pid));
+	// Bash/eval cells can launch their own browser automation (Puppeteer etc.);
+	// those children inherit ZETA_BROWSER_OWNER. Only tagged browser processes
+	// matching automation flags/headless/CDP are added, never a user's Chrome.
+	for (const proc of ownedTagged(sessionId, listProcessesWithEnvPrefix(BROWSER_OWNER_ENV, `${sessionId}@`))) {
+		if (seen.has(proc.pid) || !isBrowserAutomationCommand(proc.command)) continue;
+		procs.push(proc);
+		seen.add(proc.pid);
+	}
 	const unseen = held.filter(proc => !seen.has(proc.pid)).map(proc => proc.pid);
 	if (unseen.length > 0) procs.push(...processInfo(unseen));
 	const detached = new Set(held.filter(proc => proc.detached).map(proc => proc.pid));

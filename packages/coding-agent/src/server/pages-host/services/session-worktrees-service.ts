@@ -271,7 +271,7 @@ export class PagesSessionWorktreesService {
 		const releases: Array<() => void> = [];
 		try {
 			for (const session of sessions) {
-				const release = new FileSessionStorage().claimSession(session.id, session.path);
+				const release = new FileSessionStorage().claimSession(session.id, session.path, { failClosed: true });
 				if (!release) throw invalid("A live session still owns this worktree");
 				releases.push(release);
 			}

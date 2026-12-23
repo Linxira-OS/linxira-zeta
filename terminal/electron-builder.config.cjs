@@ -1,3 +1,4 @@
+// Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 const { Arch } = require("electron-builder");
 const pkg = require("./package.json");
 const fs = require("fs");

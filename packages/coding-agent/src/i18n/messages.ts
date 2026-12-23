@@ -703,6 +703,13 @@ export interface Messages {
 	ssModeTeam: string; // Team
 	ssModePlan: string; // Plan
 	ssModeGoal: string; // Goal
+	ssUsageTokens: string; // Tokens
+	ssUsageCacheHit: string; // Cache hit
+	ssUsageCost: string; // Est. cost
+	ssUsageTopModels: string; // Top models
+	ssUsageEmpty: string; // No usage recorded for this project yet
+	ssUsageIndexing: string; // Indexing usage…
+	ssUsageUnavailable: string; // Usage unavailable
 
 	// compaction summary / handoff / branch dividers
 	csLabelCompacted: string; // compacted
@@ -960,6 +967,14 @@ export interface Messages {
 	ccWaitForCompactionHandoff: string; // Wait for context compaction to finish or cancel it before handing off.
 	ccContextHandedOff: string; // Context handed off and compacted in place
 	ccContextTitle: string; // Context header
+	ccInspectTabContext: string;
+	ccInspectTabTrajectory: string;
+	ccInspectTabRewind: string;
+	ccTrajectoryTitle: string;
+	ccTrajectoryEmpty: string;
+	ccTrajectoryRewindFocused: string;
+	ccTrajectoryNoRewind: string;
+	ccTrajectoryActionsFocused: string;
 	ccCannotCreateDirFmt: string; // Cannot create dir, %s = basename
 	ccCreateDirectoryConfirmFmt: string; // Create dir confirm, %s = path
 	ccSessionRenamedToFmt: string; // Rename status, %s = name
@@ -1947,6 +1962,7 @@ export interface Messages {
 	cmdChannels: string;
 	cmdChannelsStatus: string;
 	cmdChannelsInstances: string;
+	cmdChannelsLogin: string;
 	cmdChannelsEnableInstance: string;
 	cmdChannelsDisableInstance: string;
 	cmdAmbient: string;
@@ -2068,12 +2084,19 @@ export interface Messages {
 	cmdPause: string;
 	cmdForgetApprovals: string;
 	cmdQuit: string;
+	cmdStandalone: string;
 	cmdSidebar: string;
 	cmdMemoryMmDelete: string;
 	cmdMemoryMmReload: string;
+	cmdMemoryPromote: string;
 	cmdCd: string;
 	cdPickerNavHint: string;
 	cdPickerFilterHint: string;
+	cdPickerPathLabel: string;
+	cdPickerPathPlaceholder: string;
+	cdPickerPathHint: string;
+	cdPickerPathEditingHint: string;
+	cdPickerPathInvalidFmt: (path: string, error: string) => string;
 	cdPickerTitle: string;
 	cdPickerUseThisFolder: string;
 	cdPickerDrives: string;
@@ -2175,6 +2198,8 @@ export interface Messages {
 	cmdHotkeys: string;
 	cmdTools: string;
 	cmdContext: string;
+	cmdTrajectory: string;
+	cmdTrajectoryAcp: string;
 	cmdExtensions: string;
 	cmdAgents: string;
 	cmdTeam: string;
@@ -2187,7 +2212,20 @@ export interface Messages {
 	cmdTeamRole: string;
 	cmdTeamUpgrade: string;
 	cmdTeamStatus: string;
+	cmdTeamSpawn: string;
+	cmdTeamTeacher: string;
 	teamHubUsage: string;
+	cmdPages: string;
+	cmdPagesHome: string;
+	cmdPagesTeam: string;
+	cmdPagesRooms: string;
+	cmdPagesIm: string;
+	cmdPagesModels: string;
+	cmdPagesBoard: string;
+	cmdPagesPlugins: string;
+	cmdPagesSettings: string;
+	pagesUsageFmt: string;
+	pagesOpenedFmt: string;
 	cmdFork: string;
 	cmdForkPane: string;
 	cmdForkWindow: string;
@@ -2197,6 +2235,7 @@ export interface Messages {
 	cmdLogout: string;
 	cmdMcp: string;
 	cmdMcpAdd: string;
+	cmdMcpPreset: string;
 	cmdMcpList: string;
 	cmdMcpRemove: string;
 	cmdMcpTest: string;
@@ -2827,6 +2866,8 @@ export interface Messages {
 	pluginSelectorNoPluginsInMarketplaces: string; // "Configured marketplaces have no plugins"
 	// ── Plugin settings panel (pi-tui overlays/plugin-settings.ts) ──────────
 	pluginSettingsNoPlugins: string; // "No plugins installed"
+	pluginSettingsInstallNpmLabel: string;
+	pluginSettingsInstallMarketplaceLabel: string;
 	pluginSettingsInstallNpmHint: string; // "Install npm plugins:        zetacode plugin install <package>"
 	pluginSettingsInstallMarketplaceHint: string; // "Install marketplace plugins: zetacode plugin install <name>@<marketplace>"
 	pluginSettingsListFooter: string; // "Enter to configure · Esc to go back"
@@ -2846,6 +2887,31 @@ export interface Messages {
 	pluginSettingsInstalledAtFmt: string; // "installed at  %s"
 	pluginSettingsLastUpdatedFmt: string; // "last updated  %s"
 	pluginSettingsGitShaFmt: string; // "git sha       %s"
+	pluginSettingsConfigureAction: string;
+	pluginSettingsDisabled: string;
+	pluginSettingsToggleNpmDesc: string;
+	pluginSettingsToggleMarketplaceDesc: string;
+	pluginSettingsAllSessions: string;
+	pluginSettingsThisSession: string;
+	pluginSettingsSessionDesc: string;
+	pluginSettingsSessionUnavailable: string;
+	pluginSettingsResetSessionLabel: string;
+	pluginSettingsResetSessionDesc: string;
+	pluginSettingsResetAction: string;
+	pluginSettingsOpenManagerAction: string;
+	pluginSettingsOpenManagerOpenAction: string;
+	pluginSettingsOpenManagerOpenedFmt: string;
+	pluginSettingsOpenManagerFailedFmt: string;
+	pluginSettingsOpenManagerUnavailable: string;
+	pluginSettingsDetailLead: string;
+	pluginSettingsListLead: string;
+	pluginSettingsEmptyLead: string;
+	pluginSettingsInstalledTitle: string;
+	pluginSettingsNoSettings: string;
+	pluginSettingsNoMatches: string;
+	pluginSettingsNoItems: string;
+	pluginSettingsSearchHint: string;
+	pluginSettingsEditAction: string;
 	// ── Settings window runtime pages (pi-tui overlays/settings/runtime-pages.ts) ──
 	settingsRuntimeTitle: string; // "Runtime" section/page title
 	settingsRuntimeLead: string; // lead above the runtime menu rows
@@ -3288,6 +3354,33 @@ export interface Messages {
 	transcriptNoMessages: string; // empty placeholder
 	transcriptLoadingRemote: string; // remote loading placeholder
 	transcriptNoSessionFile: string; // no-session placeholder
+	transcriptTopWord: string; // "top"
+	transcriptBottomWord: string; // "bottom"
+	transcriptDetailsTitle: string; // "Agent details"
+	transcriptDetailsStatus: string; // "Status"
+	transcriptDetailsKind: string; // "Kind"
+	transcriptDetailsParent: string; // "Parent"
+	transcriptDetailsRole: string; // "Role"
+	transcriptDetailsModel: string; // "Model"
+	transcriptDetailsOutcome: string; // "Outcome"
+	transcriptDetailsTokens: string; // "Tokens"
+	transcriptDetailsSpeed: string; // "Token speed"
+	transcriptDetailsRequests: string; // "Requests"
+	transcriptDetailsTools: string; // "Tool calls"
+	transcriptDetailsCost: string; // "Cost"
+	transcriptDetailsContext: string; // "Context"
+	transcriptDetailsDuration: string; // "Duration"
+	transcriptDetailsChildren: string; // "Children"
+	transcriptDetailsArtifacts: string; // "Artifacts"
+	transcriptDetailsRegistered: string; // "Registered"
+	transcriptDetailsAccepted: string; // "Accepted"
+	transcriptDetailsTerminal: string; // "Ended"
+	transcriptDetailsBreakdownFmt: string; // "in %s · out %s · cache write %s · cache read %s"
+	transcriptDetailsMainUsage: string; // "main usage"
+	transcriptOutcomeRunning: string; // "running"
+	transcriptOutcomeCompleted: string; // "completed"
+	transcriptOutcomeFailed: string; // "failed"
+	transcriptOutcomeAborted: string; // "aborted"
 
 	// ── ask dialog (ask-dialog.ts) ─────────────────────────────────────────
 	askSubmitOption: string; // "Submit" tab + row (display mapping of sentinel)
@@ -3508,6 +3601,23 @@ export interface Messages {
 	activeTeamHubRepoStatusFmt: (staged: number, unstaged: number, untracked: number) => string;
 	activeTeamHubRepoNoCommits: string;
 	activeTeamHubRepoLoading: string;
+	activeTeamHubSpawnAction: string;
+	activeTeamHubConfigureAction: string;
+	activeTeamHubSpawnTitle: string;
+	activeTeamHubConfigureTitleFmt: (label: string) => string;
+	activeTeamHubSpawnHint: string;
+	activeTeamHubSpawnPlaceholder: string;
+	activeTeamHubConfigureHintFmt: (model: string, thinking: string) => string;
+	activeTeamHubConfigurePlaceholder: string;
+	activeTeamHubActionApplyHint: string;
+	activeTeamHubSpawnRequired: string;
+	activeTeamHubConfigureRequired: string;
+	activeTeamHubWorkerUnavailable: string;
+	activeTeamHubConfigureSelectWorker: string;
+	activeTeamHubWorkerBusy: string;
+	activeTeamHubModelDefault: string;
+	activeTeamHubWorkerSpawnedFmt: (id: string, details: string) => string;
+	activeTeamHubWorkerConfiguredFmt: (id: string, details: string, liveUpdated: boolean) => string;
 	teamHubLoading: string;
 	teamHubNoTeam: string;
 	teamHubNoRooms: string;
@@ -3636,6 +3746,139 @@ export interface Messages {
 	settingsLimitsLimitFmt: (value: string) => string;
 	settingsLimitsClearAll: string;
 	settingsLimitsClearAllDetail: string;
+
+	// ── Transcript summaries, search, overlays, selector chrome ────────────
+	csLabelRemoteCompacted: string; // "remote-compacted"
+	csLabelSoftCompacted: string; // "soft-compacted"
+	csLabelSnapCompacted: string; // "snap-compacted"
+	csLabelShaken: string; // "shaken"
+	csSummaryFramesFmt: string; // "Summary · %s snapcompact frame%s attached"
+	csSummaryDefault: string; // "Summary of the earlier conversation"
+	csHeadHandoff: string; // "Handed off"
+	csHeadBranch: string; // "Branch summarized"
+	tsFindLabel: string; // "Find: "
+	tsNoMatches: string; // "No matches"
+	tsHintFmt: string; // "  %s next · ctrl+enter keep · %s cancel"
+	movePathPrompt: string; // "Path: "
+	moveTypeToFilter: string; // "Type to filter"
+	moveNavigateHint: string; // "navigate"
+	moveAcceptAction: string; // "Accept"
+	moveCancelAction: string; // "Cancel"
+	moveConfirmAction: string; // "Confirm"
+	ctxHintSelectScroll: string; // "select/scroll"
+	ctxHintSelect: string; // "select"
+	ctxHintScroll: string; // "scroll"
+	ctxHintPage: string; // "page"
+	ctxHintOpen: string; // "open"
+	mcpAddHead: string; // "Add MCP server"
+	mcpAddAuthNotNeeded: string; // "Auth · not needed"
+	mcpAddReviewTitle: string; // "Review and save"
+	mcpAddReviewLead: string; // "zetacode connects to the server as soon as it is saved."
+	mcpAddContinue: string; // "Continue"
+	mcpAddSaveServer: string; // "Save server"
+	mcpAddBack: string; // "Back"
+	mcpAddCancel: string; // "Cancel"
+	selectConfirmAction: string; // "Select"
+	selectCloseAction: string; // "Close"
+	selectNounOptions: string; // "options"
+	ssRotationsOne: string; // "1 segment"
+	udStatusExhausted: string; // "Exhausted"
+	udStatusExhaustedLower: string; // "exhausted"
+	udStatusNoData: string; // "No data"
+	udStatusUnderPressure: string; // "Under pressure"
+	udStatusOk: string; // "OK"
+	udStatusUnknown: string; // "Unknown"
+	udLeftSuffix: string; // " left"
+	udRefreshing: string; // "Refreshing…"
+	udRefreshFailedFmt: string; // "Refresh failed: %s"
+	udUpdated: string; // "Updated"
+	udAgo: string; // "ago"
+	udOverviewTab: string; // "Overview"
+	udDetailsTab: string; // "Details"
+	udRefreshAction: string; // "Refresh"
+	udTightestQuota: string; // "Tightest quota"
+	udEveryQuotaUntouched: string; // "Every quota untouched"
+	udNoQuotasReported: string; // "No quotas reported"
+	udHistoryUnavailableShort: string; // "History unavailable"
+	udLoading: string; // "Loading…"
+	udPastYear: string; // "Past year"
+	udLast30Days: string; // "Last 30 days"
+	udBusiestDay: string; // "Busiest day"
+	udNoActivityYet: string; // "No activity yet"
+	udRequestsUnitOne: string; // "request"
+	udRequestsUnitMany: string; // "requests"
+	udRequestCountOneFmt: string; // "%s request"
+	udRequestCountManyFmt: string; // "%s requests"
+	udAccountsCountFmt: string; // "%s accounts"
+	udUsableNowFmt: string; // "%s usable now"
+	udExpiresInFmt: string; // "expires in %s"
+	udExpired: string; // "expired"
+	udUnavailableFmt: string; // "unavailable: %s"
+	udResetsBankedOneFmt: string; // "%s reset banked"
+	udResetsBankedManyFmt: string; // "%s resets banked"
+	udDaybreakFmt: string; // "Daybreak · %s"
+	udDaybreakAccessFmt: string; // "Daybreak access · %s"
+	udNoUsageDataFmt: string; // "%s: no usage data"
+	udMoreInDetailsFmt: string; // "%s more in Details"
+	udDetailsTip: string; // "Details lists every quota per account"
+	udNoActivity: string; // "No activity"
+	udSyncing: string; // "Syncing"
+	udNoActivityWeeksFmt: string; // "No activity in the last %s weeks"
+	udActivityRangeFmt: string; // "%s · last %s weeks"
+	udActivityTotalsFmt: string; // "%s · %s requests"
+	udStreakFmt: string; // "%s active day%s · longest streak %s day%s"
+	udHeatLess: string; // "Less"
+	udHeatMore: string; // "More"
+	udEmptyTitle: string; // "No usage yet"
+	udEmptyBody: string; // empty-state description
+	udQuotasTitle: string; // "Quotas"
+	udQuotasNote: string; // "Each quota shows the mean across a provider's accounts…"
+	udNoUsageData: string; // "No usage data available."
+	udNothingUsed: string; // "Nothing used on any quota yet."
+	udSessionCredits: string; // "Session AI Credits"
+	udSessionUnknownCallsOneFmt: string; // "%s call without billing frame"
+	udSessionUnknownCallsManyFmt: string; // "%s calls without billing frame"
+	udSessionReported: string; // "Reported this session"
+	udSessionLowerBoundFmt: string; // "Lower bound; %s calls without a billing frame"
+	udSessionChargeTip: string; // "Server-reported session AI-credit charge"
+	udProviderCountOneFmt: string; // "1 provider"
+	udProviderCountManyFmt: string; // "%s providers"
+	udNotes: string; // "Notes"
+	udSavedResetOneFmt: string; // "%s saved reset"
+	udSavedResetManyFmt: string; // "%s saved resets"
+	udResetsFactFmt: string; // "Resets · %s"
+	udAccountFmt: string; // "account %s"
+	udAmountUsedFmt: string; // "%s used"
+	udResetsInFmt: string; // "resets in %s"
+	udResetsTitleFmt: string; // "Resets %s %s, %s"
+	udNotSynced: string; // "not synced"
+	udNotSyncedFmt: string; // "not synced (%s)"
+	udColLimit: string; // "Limit"
+	udColAccount: string; // "Account"
+	udColLeft: string; // "Left"
+	udColResets: string; // "Resets"
+	udUntouched: string; // "Untouched"
+	udNoUsageDataLabel: string; // "No usage data"
+	udNoUsageReportTipFmt: string; // "No usage report came back for %s: ..."
+	udNoQuotaWindowsTip: string; // "These providers report no quota windows to track"
+	udResetNounOne: string; // "reset"
+	udResetNounMany: string; // "resets"
+	udUsableShortFmt: string; // "%s usable"
+	udExpiresShortFmt: string; // "expires %s"
+	udDaybreakLowerFmt: string; // "daybreak · %s"
+	udUsageUnavailableFmt: string; // "%s — usage unavailable"
+	udSessionTitle: string; // "Session and subagents"
+	udMainAgent: string; // "Main agent"
+	udSubagentsTitle: string; // "Subagents"
+	udSubagentsCountFmt: string; // "%s subagents"
+	udSubagentsAvgCostFmt: string; // "avg %s per subagent"
+	udSubagentsAvgTokensFmt: string; // "avg %s tokens"
+	udSuccessLabel: string; // "Success rate"
+	udSuccessRateFmt: string; // "success rate %s% (%s/%s finished)"
+	udSubagentsNone: string; // "No subagents in this session yet."
+	udSubagentTokensFmt: string; // "%s tokens"
+	udTokensPerSecFmt: string; // "%s tok/s"
+	udSubagentOpenTip: string; // "Open subagent transcript and details"
 }
 
 export { M } from "./index";

@@ -454,8 +454,15 @@ func ValidateURL(raw string) (string, error) {
 }
 
 // NormalizeUserURL turns user input (host, localhost, search-like text) into
-// a safe URL; only http(s)/about:blank are accepted.
+// a safe URL; only http(s)/about:blank are accepted. The default search engine
+// is Google; NormalizeUserURLWithSearch applies the configured template.
 func NormalizeUserURL(raw string) (string, error) {
+	return NormalizeUserURLWithSearch(raw, "")
+}
+
+// NormalizeUserURLWithSearch is NormalizeUserURL with a configurable search
+// template containing {query}. Invalid templates fall back to Google.
+func NormalizeUserURLWithSearch(raw, searchTemplate string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", errors.New("URL is empty")
@@ -486,5 +493,22 @@ func NormalizeUserURL(raw string) (string, error) {
 	if strings.Contains(host, ".") && !strings.ContainsAny(host, " \t") {
 		return ValidateURL("https://" + raw)
 	}
-	return ValidateURL("https://www.google.com/search?q=" + url.QueryEscape(raw))
+	return ValidateURL(searchURL(searchTemplate, raw))
+}
+
+// searchURL resolves a user search term through a validated search template.
+// Only http(s) templates are accepted; the built-in default is Google.
+func searchURL(template, query string) string {
+	template = strings.TrimSpace(template)
+	if template == "" {
+		template = "https://www.google.com/search?q={query}"
+	}
+	if !strings.Contains(template, "{query}") {
+		template = "https://www.google.com/search?q={query}"
+	}
+	candidate := strings.ReplaceAll(template, "{query}", url.QueryEscape(query))
+	if normalized, err := ValidateURL(candidate); err == nil {
+		return normalized
+	}
+	return "https://www.google.com/search?q=" + url.QueryEscape(query)
 }

@@ -40,6 +40,7 @@ export type {
 	ImAgentProfile,
 	ImBinding,
 	ImTarget,
+	SlackOAuthSettings,
 } from "../channels/im-config";
 
 /** A registered remote workspace with a user-facing alias. */
@@ -77,6 +78,13 @@ export interface BotSessionEntry {
 	workspaceAlias?: string;
 	/** Bound channel chat id (bot sessions only). */
 	chatId?: string;
+	/**
+	 * Entrance surface reported by the IM adapter (`dm` is the only private
+	 * one). Persisted so a restarted runtime resolves the same memory scope.
+	 */
+	chatType?: "dm" | "group" | "channel" | "thread";
+	/** Thread qualifier on the entrance conversation, when the adapter reports one. */
+	threadId?: string;
 	/** Bound platform (bot sessions only). */
 	platform?: string;
 	/** Reply language for this session (`!lang`). */
@@ -485,7 +493,7 @@ function migrateLegacyConfig(raw: Record<string, unknown>): { changed: boolean; 
 	if (typeof channels !== "object" || channels === null || Array.isArray(channels))
 		return { changed: false, data: raw };
 	const legacy = channels as Record<string, unknown>;
-	const platforms = ["wechat", "feishu", "telegram", "discord", "qq"] as const;
+	const platforms = ["wechat", "feishu", "telegram", "discord", "qq", "slack"] as const;
 	if (!platforms.some(platform => typeof legacy[platform] === "object" && legacy[platform] !== null)) {
 		return { changed: false, data: raw };
 	}
@@ -546,6 +554,7 @@ function migrateLegacyConfig(raw: Record<string, unknown>): { changed: boolean; 
 			"endpoint",
 			"appId",
 			"appSecret",
+			"appToken",
 			"domain",
 			"token",
 			"mode",
@@ -837,6 +846,9 @@ export class WebConfig {
 					instance.options.peerTokens[peer] = MASKED_TOKEN;
 				}
 			}
+			if (instance.options?.slackOAuth?.clientSecret) {
+				instance.options.slackOAuth.clientSecret = MASKED_TOKEN;
+			}
 		}
 		for (const secretPath of Object.keys(SECRET_PATHS)) {
 			const segments = secretPath.split(".");
@@ -914,19 +926,26 @@ export class WebConfig {
 						}
 						return merged;
 					};
+					const slackOAuth =
+						entry.options?.slackOAuth !== undefined || stored?.options?.slackOAuth !== undefined
+							? merge({ ...entry.options?.slackOAuth }, { ...stored?.options?.slackOAuth })
+							: undefined;
+					const peerTokens =
+						entry.options?.peerTokens !== undefined || stored?.options?.peerTokens !== undefined
+							? merge(entry.options?.peerTokens ?? {}, stored?.options?.peerTokens)
+							: undefined;
+					const nextOptions =
+						entry.options === undefined
+							? stored?.options
+							: {
+									...entry.options,
+									...(peerTokens ? { peerTokens } : {}),
+									...(slackOAuth ? { slackOAuth } : {}),
+								};
 					return {
 						...entry,
 						credentials: merge(entry.credentials ?? {}, stored?.credentials),
-						...(entry.options?.peerTokens
-							? {
-									options: {
-										...entry.options,
-										peerTokens: merge(entry.options.peerTokens, stored?.options?.peerTokens),
-									},
-								}
-							: entry.options === undefined && stored?.options
-								? { options: stored.options }
-								: {}),
+						...(nextOptions !== undefined ? { options: nextOptions } : {}),
 					};
 				});
 			}

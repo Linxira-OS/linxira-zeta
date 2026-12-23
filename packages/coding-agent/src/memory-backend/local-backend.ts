@@ -7,6 +7,12 @@ import {
 	saveLearnedLesson,
 	startMemoryStartupTask,
 } from "../memories";
+import {
+	memoryScopeBindingForOperation,
+	memoryScopeStorageKey,
+	memoryScopeStorageKeys,
+	resolveWriteScope,
+} from "./scopes";
 import type { MemoryBackend } from "./types";
 
 /**
@@ -28,18 +34,18 @@ export const localBackend: MemoryBackend = {
 	},
 	async clear(agentDir, cwd, session) {
 		clearMemoryToolDeveloperInstructionsCache(session);
-		await clearMemoryData(agentDir, cwd, session?.sessionManager?.getMemoryNamespace?.());
+		const binding = memoryScopeBindingForOperation(session ? { session } : undefined);
+		for (const key of memoryScopeStorageKeys(binding, binding.read)) {
+			await clearMemoryData(agentDir, cwd, key);
+		}
 	},
 	async enqueue(agentDir, cwd, session) {
 		await enqueueLocalMemory(agentDir, cwd, session);
 	},
 	async save(context, input) {
-		return saveLearnedLesson(
-			context.agentDir,
-			context.cwd,
-			input,
-			context.session?.sessionManager?.getMemoryNamespace?.(),
-		);
+		const binding = memoryScopeBindingForOperation(context);
+		const target = resolveWriteScope(binding, context.writeTarget);
+		return saveLearnedLesson(context.agentDir, context.cwd, input, memoryScopeStorageKey(binding, target));
 	},
 	async status() {
 		return {

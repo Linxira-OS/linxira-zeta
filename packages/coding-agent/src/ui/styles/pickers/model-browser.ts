@@ -80,8 +80,9 @@ export function segmentPalette(theme: Theme, count: number): string[] {
 /**
  * A segment track (the ctrl+p cycle, kind and role tabs): position-colored
  * labels split by thin separators, the active one filled as a capped chip.
+ * `hover` bands a non-active label under the pointer without changing width.
  */
-export function segmentTrack(theme: Theme, labels: readonly string[], active: number): string {
+export function segmentTrack(theme: Theme, labels: readonly string[], active: number, hover?: number): string {
 	const symbol = theme.symbols.symbol.bind(theme.symbols);
 	const thin = theme.style("statusLineSep", symbol("sep.powerlineThin"));
 	const palette = segmentPalette(theme, labels.length);
@@ -91,7 +92,8 @@ export function segmentTrack(theme: Theme, labels: readonly string[], active: nu
 		if (i > 0) track += i === active || i - 1 === active ? "  " : ` ${thin} `;
 		const color = palette[i % palette.length]!;
 		if (i !== active) {
-			track += theme.fg(color, label);
+			const styled = theme.fg(color, label);
+			track += i === hover ? theme.bg("selectedBg", styled) : styled;
 			return;
 		}
 		const fill = theme.fgSgr(color).replace("\x1b[38;", "\x1b[48;");
@@ -100,6 +102,26 @@ export function segmentTrack(theme: Theme, labels: readonly string[], active: nu
 		track += `${theme.fg(color, symbol("sep.powerlineRight"))}${fill}${contrast}\x1b[1m ${label} \x1b[22m\x1b[49m\x1b[39m${theme.fg(color, symbol("sep.powerlineLeft"))}`;
 	});
 	return track;
+}
+
+/** Columns of each label on a {@link segmentTrack}, starting at `startCol`. */
+export function segmentTrackRanges(
+	theme: Theme,
+	labels: readonly string[],
+	active: number,
+	startCol = 0,
+): { start: number; end: number }[] {
+	const thinWidth = visibleWidth(theme.symbols.symbol("sep.powerlineThin"));
+	const capWidth = visibleWidth(theme.symbols.symbol("sep.powerlineRight"));
+	const ranges: { start: number; end: number }[] = [];
+	let col = startCol;
+	labels.forEach((label, i) => {
+		if (i > 0) col += i === active || i - 1 === active ? 2 : thinWidth + 2;
+		const width = i === active ? visibleWidth(label) + capWidth * 2 + 2 : visibleWidth(label);
+		ranges.push({ start: col, end: col + width });
+		col += width;
+	});
+	return ranges;
 }
 
 /** Total width of present columns joined by two-space gaps. */

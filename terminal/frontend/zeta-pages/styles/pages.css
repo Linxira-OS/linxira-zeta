@@ -242,8 +242,8 @@ img.profile-edit-avatar-img { display: block; }
   position: absolute;
   inset: 0;
   border-radius: var(--r-full);
-  background: rgba(15, 15, 25, 0.45);
-  color: #fff;
+  background: var(--overlay);
+  color: var(--text-on-accent);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -284,7 +284,7 @@ img.profile-edit-avatar-img { display: block; }
   flex: none;
   overflow: hidden;
   border-radius: var(--r-10);
-  background: #0b0b0f;
+  background: var(--bg-inset);
   touch-action: none;
   cursor: grab;
   user-select: none;
@@ -589,9 +589,9 @@ img.profile-edit-avatar-img { display: block; }
   width: 36px; height: 36px; border-radius: var(--r-full);
   display: flex; align-items: center; justify-content: center; flex: none;
 }
-.env-summary.ok .es-icon { background: var(--green); color: #fff; }
-.env-summary.warn .es-icon { background: var(--amber); color: #fff; }
-.env-summary.fail .es-icon { background: var(--red); color: #fff; }
+.env-summary.ok .es-icon { background: var(--green); color: var(--text-on-accent); }
+.env-summary.warn .es-icon { background: var(--amber); color: var(--text-on-accent); }
+.env-summary.fail .es-icon { background: var(--red); color: var(--text-on-accent); }
 .env-summary .es-copy { flex: 1; min-width: 0; }
 .env-summary .es-copy b { font-size: var(--fs-14); display: block; }
 .env-summary .es-actions { display: flex; gap: var(--sp-8); flex: none; flex-wrap: wrap; }
@@ -886,7 +886,7 @@ img.profile-edit-avatar-img { display: block; }
     0 0 18px -2px color-mix(in srgb, var(--accent) 32%, transparent),
     0 4px 14px -8px color-mix(in srgb, var(--accent) 40%, transparent);
 }
-.cap-item.has-error { border-color: rgba(192, 39, 44, 0.28); }
+.cap-item.has-error { border-color: var(--red-border); }
 .cap-item.has-error:hover,
 .cap-item.has-error:focus-within {
   border-color: color-mix(in srgb, var(--red) 55%, transparent);
@@ -1028,7 +1028,7 @@ img.profile-edit-avatar-img { display: block; }
   display: flex; align-items: flex-start; gap: var(--sp-8);
   padding: var(--sp-10) var(--sp-14);
   background: var(--red-soft);
-  border-top: 1px solid rgba(192, 39, 44, 0.28);
+  border-top: 1px solid var(--red-border);
   font-size: var(--fs-12); color: var(--red); line-height: 1.45;
 }
 .cap-error svg { flex-shrink: 0; width: 13px; height: 13px; margin-top: 1px; }
@@ -1362,3 +1362,11 @@ details.diag-advanced .da-body { padding: 0 var(--sp-14) var(--sp-12); }
 .stats-demo-cell { background: var(--surface); padding: var(--sp-12) var(--sp-14); display: flex; flex-direction: column; gap: 2px; }
 .stats-demo-cell .l { font-size: var(--fs-11); color: var(--text-3); }
 .stats-demo-cell .v { font-family: var(--font-mono); font-size: var(--fs-16); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+
+/* Teacher worker marker on Team graph nodes (bundled read-only peer role). */
+.team-chip.teacher {
+  border-color: var(--amber);
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-weight: var(--fw-semibold);
+}

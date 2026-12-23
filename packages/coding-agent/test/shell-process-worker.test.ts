@@ -99,7 +99,12 @@ function onTerminal(
 	const waiting: Array<{ marker: string; resolve: () => void }> = [];
 	const done = session
 		.startArgv(
-			{ ...shellProcessCommand({ command }), cwd, timeoutMs: 60_000, env: { TERM: "xterm-256color" } },
+			{
+				...shellProcessCommand({ command, console: "pty" }),
+				cwd,
+				timeoutMs: 60_000,
+				env: { TERM: "xterm-256color" },
+			},
 			(_error, chunk) => {
 				if (!chunk) return;
 				output += chunk.replaceAll("\r\n", "\n");

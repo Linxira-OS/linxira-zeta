@@ -100,14 +100,14 @@ registered workspaces, while another workspace cannot deliver a message, leave
 offline mail for, or wake its sessions. Wake envelopes and mailbox drains apply
 the same inbound refusal as direct messages.
 
-## Persona and conversation memory gap
+## Persona and conversation memory
 
-`PERSONA.md` above is the only workspace persona input today. The multi-scope
-persona / conversation / private-DM model, explicit promotion into the shared
-persona scope, and persona-only dreaming with review remain **Proposed**
-([ADR-0114](../document/adr/0114-persona-memory-scopes.md)): the current
-backend gate is open — every Mnemopi/local backend still consumes one
-`memoryNamespace` per runtime, and `AgentProfileOptions.memoryScopes` is
-advisory metadata. No dreaming module exists, and Team tracking / `rooms.db`
-must not be repurposed as persona memory. See [Memory](./memory.md#persona-and-conversation-scopes-proposed)
-for the proposed read/write policy and the missing backend capability.
+`PERSONA.md` above is the workspace persona input. IM runtimes additionally use
+the three-scope persona / conversation / private-DM contract from
+[ADR-0114](../document/adr/0114-persona-memory-scopes.md): turns read the
+shared persona scope then the current conversation scope, ordinary turns write
+the conversation scope, and only explicit reviewed promotion writes persona.
+Persona-only dreaming is default off and gated on a review surface and
+retention policy. Team tracking / `rooms.db` are not person memory. See
+[Memory](./memory.md#persona-and-conversation-scopes) for the read/write policy,
+backend behavior, existing-namespace migration, and dreaming rules.

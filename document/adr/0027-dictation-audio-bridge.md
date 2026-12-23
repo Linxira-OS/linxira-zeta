@@ -1,8 +1,8 @@
 # 0027. Host-owned draft dictation over a desktop-only ordered audio bridge
 
-- **Status:** Proposed (draft number; reservation list has not reached 0027)
+- **Status:** Accepted
 - **Date:** 2026-11-12
-- **Deciders:** Zeta voice lane (implementation review pending)
+- **Deciders:** Zeta voice lane; owner accepted implemented behavior 2026-12-20
 - **Links:** [REQ-075](../requirements-ledger.md), [Studio surfaces](../../docs/work-studio-archive.md), [Desktop app](../../docs/desktop-app.md)
 
 ## Context

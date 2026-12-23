@@ -14,12 +14,12 @@ import type { UiNode } from "@linxiraos/pi-tui";
 import { type Block, defineRolePainter, type Hit, type PaintContext } from "@linxiraos/pi-tui/term/paint";
 import { definePickerLook, PICKER_HOVER, type PickerTerm, pickerState } from "@linxiraos/pi-tui/term/painters/picker";
 import { defineRoleWidget, type Widget } from "@linxiraos/pi-tui/term/widgets";
-import { replaceTabs, truncate, visibleWidth, wrap } from "@linxiraos/pi-tui/text/width";
+import { padTo, replaceTabs, truncate, visibleWidth, wrap } from "@linxiraos/pi-tui/text/width";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
 import type { TspSpan } from "@linxiraos/pi-wire";
 import type { GeneratedAgentSpec } from "../../overlays/pickers/agents-hub";
 import type { ModelBrowserState } from "../../overlays/pickers/model-browser-state";
-import { keyGlyph } from "../panels/common";
+import { hintHits, keyGlyph, layoutHintSegments } from "../panels/common";
 import { hubChipRow, hubFrameRows, hubGeometry, type HubSidebarEntry, hubSidebarRows } from "./hub-frame";
 import { modelBrowserRows } from "./model-browser";
 
@@ -82,7 +82,10 @@ export type AgentsHubBody =
 
 /** What the footer shows. */
 export type AgentsHubFooter =
-	| { readonly kind: "hints"; readonly hints: readonly { readonly keys: readonly string[]; readonly label: string }[] }
+	| {
+			readonly kind: "hints";
+			readonly hints: readonly { readonly keys: readonly string[]; readonly label: string; readonly act?: string }[];
+	  }
 	| {
 			readonly kind: "chips";
 			readonly prefix: readonly TspSpan[];
@@ -150,7 +153,8 @@ function listRows(
 	const visible = Math.max(3, rows - LIST_TOP - DETAIL_ROWS);
 	const scroll = Math.max(0, Math.min(body.scroll, Math.max(0, body.rows.length - visible)));
 	let nameWidth = 0;
-	for (const row of body.rows) if (row.name !== undefined) nameWidth = Math.max(nameWidth, visibleWidth(row.name));
+	for (const row of body.rows)
+		if (row.name !== undefined) nameWidth = Math.max(nameWidth, visibleWidth(replaceTabs(row.name)));
 	const cursorGlyph = theme.style("accent", theme.symbols.symbol("nav.cursor"));
 	for (let i = scroll; i < Math.min(body.rows.length, scroll + visible); i++) {
 		const row = body.rows[i]!;
@@ -165,7 +169,7 @@ function listRows(
 		const dot = row.disabled
 			? theme.style("dim", theme.symbols.symbol("status.disabled"))
 			: theme.style("success", theme.symbols.symbol("status.enabled"));
-		const name = replaceTabs(row.name).padEnd(nameWidth);
+		const name = padTo(replaceTabs(row.name), nameWidth);
 		const label = row.disabled ? theme.style("dim", name) : selected ? theme.style("strong accent", name) : name;
 		const badges: string[] = [];
 		if (row.override) badges.push(theme.style("warning", row.override));
@@ -268,18 +272,25 @@ function createRows(
 	return lines.slice(0, rows);
 }
 
-function footerRow(theme: Theme, footer: AgentsHubFooter, width: number): { row: string; chips: Hit[] } {
+function footerRow(theme: Theme, footer: AgentsHubFooter, width: number, node: UiNode): { row: string; hits: Hit[] } {
 	if (footer.kind === "hints") {
-		const text = footer.hints
-			.map(hint => (hint.keys.length > 0 ? `${hint.keys.map(keyGlyph).join("/")} ${hint.label}` : hint.label))
-			.join(" · ");
-		return { row: truncate(theme.style("dim", text), width), chips: [] };
+		const layout = layoutHintSegments(
+			footer.hints.map(hint => ({
+				text: hint.keys.length > 0 ? `${hint.keys.map(keyGlyph).join("/")} ${hint.label}` : hint.label,
+				...(hint.act === undefined ? {} : { act: hint.act }),
+			})),
+			" · ",
+		);
+		return {
+			row: truncate(theme.style("dim", layout.text), width),
+			hits: hintHits(layout.ranges, { row: 0, col: 2, width, node }),
+		};
 	}
 	if (footer.kind === "pattern") {
 		const label = theme.style("accent", footer.label);
 		const fieldWidth = Math.max(8, Math.min(40, width - visibleWidth(footer.label) - 4));
 		const field = truncate(`> ${caretText(footer.text, footer.cursor)}`, fieldWidth);
-		return { row: truncate(`${label} ${field}`, width), chips: [] };
+		return { row: truncate(`${label} ${field}`, width), hits: [] };
 	}
 	const chips = hubChipRow(
 		theme,
@@ -291,13 +302,14 @@ function footerRow(theme: Theme, footer: AgentsHubFooter, width: number): { row:
 	);
 	return {
 		row: chips.row,
-		chips: chips.ranges.map(
+		hits: chips.ranges.map(
 			range =>
 				({
 					row: 0,
 					col: range.start,
 					width: range.end - range.start,
 					height: 1,
+					node,
 					item: `chip:${range.index}`,
 				}) as Hit,
 		),
@@ -370,8 +382,8 @@ function paintAgentsHub(node: UiNode, cx: PaintContext): Block {
 		if (entry.kind !== "separator" && row >= 0 && row < contentRows)
 			hits.push({ row: 1 + row, col: 2, width: geometry.sidebar, height: 1, node, item: `scope:${entry.id}` });
 	});
-	const footer = footerRow(theme, term.footer, width - 4);
-	for (const chip of footer.chips) hits.push({ ...chip, row: contentRows + 2, node });
+	const footer = footerRow(theme, term.footer, width - 4, node);
+	for (const hit of footer.hits) hits.push({ ...hit, row: contentRows + 2 });
 	const rows = hubFrameRows(theme, width, "Agents", sidebar, body.slice(0, contentRows), footer.row, geometry.sidebar);
 	return { rows, hits: [{ row: 0, col: 0, width, height: rows.length, node }, ...hits] };
 }
@@ -387,6 +399,8 @@ const widget: Widget = {
 		const term = termOf(node);
 		if (!term) return false;
 		const item = hit.item ?? "";
+		// A footer hint carries its action: let the backend bubble it to the hub's `onAction`.
+		if (mouse.action === "press" && mouse.button === "left" && hit.act !== undefined) return false;
 		if (mouse.action === "press" && mouse.button === "left" && item.startsWith("chip:")) {
 			cx.emit({ type: "activate", key: "footer/strip", item: item.slice(5) });
 			return true;

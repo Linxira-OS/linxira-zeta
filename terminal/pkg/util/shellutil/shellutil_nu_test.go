@@ -227,3 +227,22 @@ func parseMajorMinor(t *testing.T, version string) (int, int) {
 	}
 	return major, minor
 }
+
+func TestGetShellTypeFromShellPathCommonShells(t *testing.T) {
+	cases := map[string]string{
+		"bash":                              ShellType_bash,
+		"bash.exe":                          ShellType_bash,
+		`E:\Program Files\Git\bin\bash.exe`: ShellType_bash,
+		"zsh":                               ShellType_zsh,
+		"zsh.exe":                           ShellType_zsh,
+		"fish":                              ShellType_fish,
+		"fish.exe":                          ShellType_fish,
+		"pwsh":                              ShellType_pwsh,
+		"pwsh.exe":                          ShellType_pwsh,
+	}
+	for path, want := range cases {
+		if got := GetShellTypeFromShellPath(path); got != want {
+			t.Errorf("GetShellTypeFromShellPath(%q) = %q, want %q", path, got, want)
+		}
+	}
+}

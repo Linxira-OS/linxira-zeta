@@ -1,7 +1,5 @@
-import type { AssistantMessage } from "@linxiraos/pi-ai";
 import { InternalUrlRouter } from "../../internal-urls/router";
 import { splitUrlScheme } from "../../internal-urls/url-scheme";
-import { canonicalizeMessage } from "./thinking-display";
 
 /**
  * Extract the read call's target path. `path` is the canonical arg; `file_path`
@@ -32,30 +30,4 @@ export function readArgsCollapseIntoGroup(args: unknown): boolean {
 	const url = splitUrlScheme(target);
 	const spec = url && InternalUrlRouter.instance().spec(url.scheme);
 	return !spec || spec.compactTranscript === true;
-}
-
-/**
- * The grouped read calls that can own a turn's usage row. Mixed-tool turns and visible content
- * after a read keep the standalone row so request metrics keep their transcript order.
- */
-export function groupedReadUsageCallIds(message: AssistantMessage): string[] | undefined {
-	const toolCallIds: string[] = [];
-	let sawToolCall = false;
-	for (const content of message.content) {
-		if (content.type === "toolCall") {
-			if (content.name !== "read" || !readArgsCollapseIntoGroup(content.arguments)) return undefined;
-			sawToolCall = true;
-			toolCallIds.push(content.id);
-			continue;
-		}
-		if (
-			sawToolCall &&
-			(content.type === "image" ||
-				(content.type === "text" && canonicalizeMessage(content.text)) ||
-				(content.type === "thinking" && canonicalizeMessage(content.thinking)))
-		) {
-			return undefined;
-		}
-	}
-	return toolCallIds.length > 0 ? toolCallIds : undefined;
 }

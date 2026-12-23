@@ -14,7 +14,7 @@ function classify(risk: Classification["risk"], effect: Classification["effect"]
 }
 
 // A row covers every supported subcommand, not only the bare/status invocation.
-classify("normal", "read", "changelog tools context dirs team hotkeys extensions agents hub tree sidebar");
+classify("normal", "read", "changelog tools context dirs team hotkeys extensions agents hub tree sidebar pages");
 classify(
 	"normal",
 	"session",

@@ -177,6 +177,9 @@ def _make_archive():
                 silent,
             )
 
+        async def replay(self, id, *, since=None, until=None, silent=False):
+            return await _call("replay", {"id": id, "since": since, "until": until}, silent)
+
     return _Archive()
 
 

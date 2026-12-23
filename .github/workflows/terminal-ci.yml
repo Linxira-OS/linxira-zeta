@@ -8,11 +8,15 @@ on:
       branches: [main, "dev/*"]
       paths:
          - "terminal/**"
+         - "scripts/package-terminal-mygo*.ts"
+         - "scripts/check-mygo-pin*.ts"
          - ".github/workflows/terminal-ci.yml"
    pull_request:
       branches: [main]
       paths:
          - "terminal/**"
+         - "scripts/package-terminal-mygo*.ts"
+         - "scripts/check-mygo-pin*.ts"
          - ".github/workflows/terminal-ci.yml"
    workflow_dispatch:
 
@@ -123,3 +127,20 @@ jobs:
          - name: Test the MyGo host
            working-directory: terminal/mygo-trial
            run: go test ./...
+         - name: Build the MyGo host
+           working-directory: terminal/mygo-trial
+           run: go build ./...
+
+   mygo-packaging:
+      name: Terminal MyGo packaging and pin checks
+      runs-on: ubuntu-latest
+      timeout-minutes: 15
+      steps:
+         - uses: actions/checkout@v4
+         - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+           with:
+              bun-version: 1.4.5
+         - name: Packaging and upstream-pin tests
+           run: bun test scripts/package-terminal-mygo.test.ts scripts/check-mygo-pin.test.ts
+         - name: Check current MyGo pin record
+           run: bun scripts/check-mygo-pin.ts

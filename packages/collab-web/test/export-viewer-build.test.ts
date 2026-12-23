@@ -79,7 +79,7 @@ describe("hosted export viewer build", () => {
 			};
 			let mutations = 0;
 			runInNewContext(bytes.toString("utf8"), {
-				ompMarkdown: dependency === "Markdown" ? undefined : { Marked },
+				zetaMarkdown: dependency === "Markdown" ? undefined : { Marked },
 				document: {
 					createElement() {
 						mutations++;
@@ -98,7 +98,7 @@ describe("hosted export viewer build", () => {
 	it("catches synchronous initialization failures and renders them as status text", () => {
 		const status = { textContent: "Loading viewer…" };
 		runInNewContext(bytes.toString("utf8"), {
-			ompMarkdown: { Marked },
+			zetaMarkdown: { Marked },
 			hljs: { getLanguage() {}, highlight() {}, highlightAuto() {} },
 			document: {
 				createElement() {
@@ -177,14 +177,14 @@ describe("hosted export viewer build", () => {
 			document,
 			HTMLElement: class extends HTMLElement {
 				constructor() {
-					super("omp-tool-view", document);
+					super("zeta-tool-view", document);
 				}
 			},
 			customElements: {
 				get: (name: string) => elements.get(name),
 				define: (name: string, element: typeof HTMLElement) => elements.set(name, element),
 			},
-			ompMarkdown: { Marked: SharedMarked },
+			zetaMarkdown: { Marked: SharedMarked },
 			hljs,
 			URL,
 			URLSearchParams,
@@ -210,7 +210,7 @@ describe("hosted export viewer build", () => {
 		).toBeNull();
 		expect(parsers).toHaveLength(2);
 		expect(parsers[0]).not.toBe(parsers[1]);
-		expect(document.head.firstElementChild?.getAttribute("data-omp-export-viewer")).toBe("");
+		expect(document.head.firstElementChild?.getAttribute("data-zeta-export-viewer")).toBe("");
 		expect(document.getElementById("custom-theme")?.previousElementSibling).toBe(document.head.firstElementChild);
 		const assistant = document.querySelector(".assistant-message");
 		expect(assistant?.textContent).toContain("$x^2$");
@@ -238,7 +238,7 @@ describe("hosted export viewer build", () => {
 		// actual registered React wrapper and deliver its normal connection callback.
 		runInContext(
 			`
-			const tool = new (customElements.get("omp-tool-view"))();
+			const tool = new (customElements.get("zeta-tool-view"))();
 			tool.setAttribute("payload", ${JSON.stringify(JSON.stringify(payload))});
 			document.body.appendChild(tool);
 			tool.connectedCallback();
@@ -247,8 +247,8 @@ describe("hosted export viewer build", () => {
 		);
 		try {
 			flushWork();
-			expect(document.querySelector("omp-tool-view .tr-md math")).not.toBeNull();
-			expect(document.querySelector("omp-tool-view .shared-highlight")?.textContent).toBe("const toolCode = 2;");
+			expect(document.querySelector("zeta-tool-view .tr-md math")).not.toBeNull();
+			expect(document.querySelector("zeta-tool-view .shared-highlight")?.textContent).toBe("const toolCode = 2;");
 			expect(highlighted.some(code => code.includes("const transcriptCode = 1;"))).toBe(true);
 			expect(highlighted).toContain("const toolCode = 2;");
 			expect(parsers[1]?.parse("$x^2$", { async: false })).toBe("<p>$x^2$</p>\n");

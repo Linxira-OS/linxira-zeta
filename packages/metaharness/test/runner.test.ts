@@ -73,8 +73,8 @@ describe("install modes", () => {
 			nodeModules: ["node_modules"],
 		});
 		expect(env.OMP_BENCH_INSTALL).toBe("source");
-		expect(env.OMP_BENCH_SOURCE_DIR).toBe("/opt/omp/src");
-		expect(env.OMP_BENCH_SOURCE_BUN).toBe("/opt/omp/bin/bun");
+		expect(env.OMP_BENCH_SOURCE_DIR).toBe("/opt/zeta/src");
+		expect(env.OMP_BENCH_SOURCE_BUN).toBe("/opt/zeta/bin/bun");
 		expect(env.OMP_BENCH_SOURCE_ARCH).toBe("arm64");
 	});
 

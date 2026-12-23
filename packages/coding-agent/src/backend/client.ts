@@ -26,6 +26,7 @@ import {
 } from "../server/serve-registry";
 import type { ServeIdentity } from "../server/web-gateway/identity";
 import type { UsageStatistics } from "../session/session-entries";
+import { DEV_PLUGINS_CAPABILITY, SESSION_CAPABILITIES_HEADER } from "../session/session-client";
 
 /** Standalone web-gateway port used when no env override is set. */
 export const DEFAULT_BACKEND_PORT = ZETA_GATEWAY_PORT;
@@ -67,11 +68,188 @@ export interface BackendSessionInfo {
 	tag?: string;
 	/** True when another local process (standalone zeta) holds this session's lease. */
 	ownedExternally?: boolean;
+	/**
+	 * True for a header-only/0-turn stub with no title or first prompt.
+	 * Auto-selection and pickers skip these; an explicit session id still works.
+	 */
+	empty?: boolean;
+}
+
+export interface BackendLiveSession {
+	id: string;
+	/** Canonical transcript file when known. */
+	sessionFile?: string | null;
+	/** Current JSONL segment id when the host reports it. */
+	segmentId?: string;
+	/** Canonical conversation id when the host reports it. */
+	conversationId?: string;
+	/** Live working directory when the host reports it. */
+	cwd?: string;
+	activity: "running" | "waiting" | "idle";
+	clientCount?: number;
+	/** Distinct attached client surfaces (SSE streams / protocol sockets). */
+	attachedClients?: number;
+	owner?: "host" | "standalone" | "remote";
+	hostId?: string;
+}
+
+export interface BackendLiveSessionsResult {
+	sessions: BackendLiveSession[];
+	draining: boolean;
+}
+
+export interface BackendAdoptRequest {
+	nonce: string;
+	sessionFile: string;
+	sessionId?: string;
+	segmentId?: string;
+	conversationId?: string;
+	cwd: string;
+	size?: number;
+	mtimeMs?: number;
+}
+
+export interface BackendAdoptResult {
+	ok: true;
+	nonce: string;
+	sessionId: string;
+	segmentId: string;
+	conversationId: string;
+	sessionFile: string;
+	cwd: string;
+	size: number;
+	mtimeMs: number;
+	live: boolean;
+}
+
+export interface BackendLocalHandoffPrepareResult {
+	ok: true;
+	nonce: string;
+	sessionId: string;
+	sessionFile: string;
+	cwd: string;
+	segmentId: string;
+	conversationId: string;
+	size: number;
+	mtimeMs: number;
+	idle: boolean;
+}
+
+export interface BackendLocalHandoffCommitResult {
+	ok: true;
+	nonce: string;
+	terminated: true;
+	sessionId: string;
+	sessionFile: string;
+	cwd: string;
+	segmentId: string;
+	conversationId: string;
+}
+
+export interface BackendTerminateSessionResult {
+	ok: true;
+	terminated: boolean;
+	live?: boolean;
+	sessionId: string;
+	sessionFile?: string | null;
+	cwd?: string;
+	segmentId?: string;
+}
+
+export interface BackendLiveAgent {
+	id: string;
+	address: string;
+	role: string;
+	status: "running" | "idle" | "parked" | "gone";
+	local: boolean;
+	workspaceId?: string;
+	workspaceAlias?: string;
+	workspaceRoot?: string;
 }
 
 export interface BackendSessionList {
 	sessions: BackendSessionInfo[];
 	runningSessionIds?: string[];
+	liveSessions?: BackendLiveSession[];
+	liveAgents?: BackendLiveAgent[];
+}
+
+/** One local calendar day of `/usage` activity (`GET /api/usage/activity`). */
+export interface BackendUsageActivityPoint {
+	day: string;
+	cost: number;
+	requests: number;
+}
+
+function isBackendUsageActivityPoint(value: unknown): value is BackendUsageActivityPoint {
+	return (
+		isRecord(value) &&
+		typeof value.day === "string" &&
+		typeof value.cost === "number" &&
+		typeof value.requests === "number"
+	);
+}
+
+/** One backend-owned session tab (`GET /api/tabs`). */
+export interface BackendTab {
+	id: string;
+	sessionId: string;
+	sessionFile: string | null;
+	cwd: string;
+	workspace: string;
+	projectRoot: string;
+	repoName: string;
+	order: number;
+	title?: string;
+	createdAt: string;
+	updatedAt: string;
+	lastActiveAt?: string;
+	active: boolean;
+	available: boolean;
+	live: boolean;
+	activity?: "running" | "waiting" | "idle";
+	clientCount?: number;
+	warning?: string;
+}
+
+/** The shared global tab strip, as the backend reports it. */
+export interface BackendTabsState {
+	revision: number;
+	tabs: BackendTab[];
+	activeTabId: string | null;
+	activeSessionId: string | null;
+	updatedAt: string;
+	warnings: string[];
+}
+
+export interface BackendOpenTabInput {
+	sessionId?: string;
+	sessionFile?: string;
+	activate?: boolean;
+	title?: string;
+}
+
+export interface BackendPatchTabsInput {
+	revision: number;
+	activeTabId?: string | null;
+	order?: string[];
+}
+
+function normalizeBackendTabsState(body: unknown): BackendTabsState {
+	const record = isRecord(body) ? body : {};
+	const tabs = Array.isArray(record.tabs)
+		? record.tabs.filter((tab): tab is BackendTab => isRecord(tab) && typeof tab.id === "string")
+		: [];
+	return {
+		revision: typeof record.revision === "number" && Number.isFinite(record.revision) ? record.revision : 0,
+		tabs,
+		activeTabId: typeof record.activeTabId === "string" ? record.activeTabId : null,
+		activeSessionId: typeof record.activeSessionId === "string" ? record.activeSessionId : null,
+		updatedAt: typeof record.updatedAt === "string" ? record.updatedAt : "",
+		warnings: Array.isArray(record.warnings)
+			? record.warnings.filter((warning): warning is string => typeof warning === "string")
+			: [],
+	};
 }
 
 /** A raw shell of the session detail DTO; only fields the client uses are typed. */
@@ -201,6 +379,22 @@ export function normalizeCwdForCompare(cwd: string): string {
 }
 
 /**
+ * Shared empty-session predicate for backend listings. The gateway computes
+ * `empty` with the runtime `isEmptySession` predicate (header-only stubs with
+ * no title or first prompt); older hosts that omit the flag fall back to the
+ * same observable shape without dropping rows that merely lack counters.
+ */
+export function isEmptyBackendSession(
+	session: Pick<BackendSessionInfo, "empty" | "name" | "firstMessage" | "messageCount">,
+): boolean {
+	if (session.empty !== undefined) return session.empty;
+	if (session.messageCount !== 0) return false;
+	if (session.name?.trim()) return false;
+	const first = session.firstMessage?.trim();
+	return first === undefined || first === "" || first === "(no messages)";
+}
+
+/**
  * Most recently modified session bound to `cwd`, or undefined. Sessions for
  * every repository are considered; only the exact cwd matches (the same rule
  * `zeta serve` uses for project grouping).
@@ -220,7 +414,11 @@ export function pickMostRecentSessionForCwd(
 			normalizeCwdForCompare(session.cwd) === target &&
 			!session.tag &&
 			// A standalone zeta process owns this session; attaching would split it.
-			!session.ownedExternally,
+			!session.ownedExternally &&
+			// A freshly created/header-only stub must never become the auto-attach
+			// target (or the backend bootstrap would attach to an empty ghost); an
+			// empty-only folder therefore falls through to "create a new session".
+			!isEmptyBackendSession(session),
 	);
 	const newest = (list: readonly BackendSessionInfo[]): BackendSessionInfo | undefined =>
 		list.reduce<BackendSessionInfo | undefined>((best, session) => {
@@ -255,22 +453,47 @@ export class BackendHttpError extends Error {
 	constructor(
 		readonly status: number,
 		message: string,
+		readonly body?: unknown,
 	) {
 		super(message);
 		this.name = "BackendHttpError";
 	}
 }
 
+/** Busy reasons attached to a 409 handoff response, when present. */
+export function backendErrorReasons(error: unknown): string[] {
+	if (!(error instanceof BackendHttpError) || !isRecord(error.body)) return [];
+	const reasons = error.body.reasons;
+	return Array.isArray(reasons) ? reasons.filter((reason): reason is string => typeof reason === "string") : [];
+}
+
+/** Backend error code (e.g. `session-owned-elsewhere`) when present. */
+export function backendErrorCode(error: unknown): string | undefined {
+	if (!(error instanceof BackendHttpError) || !isRecord(error.body)) return undefined;
+	return typeof error.body.code === "string" ? error.body.code : undefined;
+}
+
+/** Per-client capabilities requested on the gateway session it creates or revives. */
+export interface BackendClientOptions {
+	/** Ask the host to expose the session-local plugin dev lifecycle (TUI/ACP). */
+	readonly enableDevPlugins?: boolean;
+}
+
 /** Typed HTTP/SSE client over one gateway origin. */
 export class BackendClient {
 	/** Trailing slashes are stripped so every path concatenation is safe. */
 	readonly baseUrl: string;
+	readonly #capabilityHeaders: Readonly<Record<string, string>>;
 
 	constructor(
 		baseUrl: string,
 		private readonly fetchImpl: typeof fetch = fetch,
+		options: BackendClientOptions = {},
 	) {
 		this.baseUrl = baseUrl.replace(/\/+$/, "");
+		this.#capabilityHeaders = options.enableDevPlugins
+			? { [SESSION_CAPABILITIES_HEADER]: DEV_PLUGINS_CAPABILITY }
+			: {};
 	}
 
 	private async request(pathname: string, init?: RequestInit): Promise<Response> {
@@ -279,18 +502,20 @@ export class BackendClient {
 			headers: {
 				accept: "application/json",
 				...(init?.body ? { "content-type": "application/json" } : {}),
+				...this.#capabilityHeaders,
 				...init?.headers,
 			},
 		});
 		if (!response.ok) {
 			let message = `HTTP ${response.status}`;
+			let parsed: unknown;
 			try {
-				const body = (await response.json()) as { error?: unknown };
-				if (typeof body.error === "string") message = body.error;
+				parsed = await response.json();
+				if (isRecord(parsed) && typeof parsed.error === "string") message = parsed.error;
 			} catch {
 				// non-JSON error body: keep the status
 			}
-			throw new BackendHttpError(response.status, message);
+			throw new BackendHttpError(response.status, message, parsed);
 		}
 		return response;
 	}
@@ -319,12 +544,22 @@ export class BackendClient {
 	 * another host), not by `zetacode serve`; the caller must report that
 	 * instead of pretending the restart happened.
 	 */
-	async restartServer(): Promise<{ accepted: boolean; reason?: string }> {
-		const response = await this.request("/api/server/restart", { method: "POST" });
-		const body = (await response.json()) as { accepted?: unknown; reason?: unknown };
+	async restartServer(options: { force?: boolean } = {}): Promise<{
+		accepted: boolean;
+		reason?: string;
+		reasons?: string[];
+	}> {
+		const response = await this.request("/api/server/restart", {
+			method: "POST",
+			...(options.force ? { body: JSON.stringify({ force: true }) } : {}),
+		});
+		const body = (await response.json()) as { accepted?: unknown; reason?: unknown; reasons?: unknown };
 		return {
 			accepted: body.accepted === true,
 			...(typeof body.reason === "string" ? { reason: body.reason } : {}),
+			...(Array.isArray(body.reasons)
+				? { reasons: body.reasons.filter((entry): entry is string => typeof entry === "string") }
+				: {}),
 		};
 	}
 
@@ -336,12 +571,151 @@ export class BackendClient {
 		return {
 			sessions: Array.isArray(body.sessions) ? body.sessions : [],
 			runningSessionIds: Array.isArray(body.runningSessionIds) ? body.runningSessionIds : [],
+			liveSessions: Array.isArray(body.liveSessions) ? body.liveSessions : [],
+			liveAgents: Array.isArray(body.liveAgents) ? body.liveAgents : [],
 		};
+	}
+
+	/**
+	 * Daily `/usage` activity from the backend's stats database. Without `sync`
+	 * this answers the stored rows immediately (first paint); `sync: true` waits
+	 * for the coalesced transcript sync and returns the fresh rows.
+	 */
+	async getUsageActivity(
+		options: { sync?: boolean; signal?: AbortSignal } = {},
+	): Promise<BackendUsageActivityPoint[]> {
+		const response = await this.request(options.sync ? "/api/usage/activity?sync=1" : "/api/usage/activity", {
+			signal: options.signal,
+		});
+		const body = (await response.json()) as { points?: unknown };
+		if (!Array.isArray(body.points)) return [];
+		return body.points
+			.filter(isBackendUsageActivityPoint)
+			.map(point => ({ day: point.day, cost: point.cost, requests: point.requests }));
 	}
 
 	/** Delete one backend session by id (`DELETE /api/sessions/:id`). */
 	async deleteSession(sessionId: string, signal?: AbortSignal): Promise<void> {
 		await this.request(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE", signal });
+	}
+
+	/** Cheap live-session list (`GET /api/sessions/live`) without a disk scan. */
+	async listLiveSessions(signal?: AbortSignal): Promise<BackendLiveSessionsResult> {
+		const response = await this.request("/api/sessions/live", { signal });
+		const body = (await response.json()) as { sessions?: unknown; draining?: unknown };
+		const sessions = Array.isArray(body.sessions)
+			? body.sessions.filter(
+					(entry): entry is BackendLiveSession =>
+						isRecord(entry) && typeof entry.id === "string" && typeof entry.activity === "string",
+				)
+			: [];
+		return { sessions, draining: body.draining === true };
+	}
+
+	/** Reserve an adoption of a suspended standalone session (`POST /api/sessions/adopt`). */
+	async prepareAdopt(input: BackendAdoptRequest, signal?: AbortSignal): Promise<BackendAdoptResult> {
+		const response = await this.request("/api/sessions/adopt", {
+			method: "POST",
+			body: JSON.stringify(input),
+			signal,
+		});
+		return (await response.json()) as BackendAdoptResult;
+	}
+
+	/** Commit a reserved adoption, starting the backend wrapper fail-closed (`POST /api/sessions/adopt/commit`). */
+	async commitAdopt(
+		input: { nonce: string; sessionFile?: string; sessionId?: string; size?: number; mtimeMs?: number },
+		signal?: AbortSignal,
+	): Promise<BackendAdoptResult> {
+		const response = await this.request("/api/sessions/adopt/commit", {
+			method: "POST",
+			body: JSON.stringify(input),
+			signal,
+		});
+		return (await response.json()) as BackendAdoptResult;
+	}
+
+	/** Prepare a local handoff of a backend-owned session (`POST /api/sessions/:id/handoff/local`). */
+	async prepareLocalHandoff(
+		sessionId: string,
+		input: { nonce: string; timeoutMs?: number },
+		signal?: AbortSignal,
+	): Promise<BackendLocalHandoffPrepareResult> {
+		const response = await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/handoff/local`, {
+			method: "POST",
+			body: JSON.stringify(input),
+			signal,
+		});
+		return (await response.json()) as BackendLocalHandoffPrepareResult;
+	}
+
+	/** Commit a prepared local handoff, destroying the wrapper and releasing its lease. */
+	async commitLocalHandoff(
+		sessionId: string,
+		nonce: string,
+		signal?: AbortSignal,
+	): Promise<BackendLocalHandoffCommitResult> {
+		const response = await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/handoff/local/commit`, {
+			method: "POST",
+			body: JSON.stringify({ nonce }),
+			signal,
+		});
+		return (await response.json()) as BackendLocalHandoffCommitResult;
+	}
+
+	/** Release a prepared local handoff reservation without destroying the session. */
+	async cancelLocalHandoff(
+		sessionId: string,
+		nonce: string,
+		signal?: AbortSignal,
+	): Promise<{ ok: boolean; cancelled: boolean }> {
+		const response = await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/handoff/local/cancel`, {
+			method: "POST",
+			body: JSON.stringify({ nonce }),
+			signal,
+		});
+		return (await response.json()) as { ok: boolean; cancelled: boolean };
+	}
+
+	/** Abort/destroy a live backend wrapper for `/exit`, keeping the transcript files. */
+	async terminateSession(sessionId: string, signal?: AbortSignal): Promise<BackendTerminateSessionResult> {
+		const response = await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/terminate`, {
+			method: "POST",
+			signal,
+		});
+		return (await response.json()) as BackendTerminateSessionResult;
+	}
+
+	/** The backend's global tab strip (all projects) plus the active tab/session. */
+	async getTabs(signal?: AbortSignal): Promise<BackendTabsState> {
+		const response = await this.request("/api/tabs", { signal });
+		return normalizeBackendTabsState(await response.json());
+	}
+
+	/** Open or activate a backend tab; resumes a dormant session via the backend's RPC store. */
+	async openTab(input: BackendOpenTabInput, signal?: AbortSignal): Promise<BackendTabsState> {
+		const response = await this.request("/api/tabs", {
+			method: "POST",
+			body: JSON.stringify(input),
+			signal,
+		});
+		return normalizeBackendTabsState(await response.json());
+	}
+
+	/** Reorder/activate tabs with optimistic revision checking (409 on a stale revision). */
+	async patchTabs(input: BackendPatchTabsInput, signal?: AbortSignal): Promise<BackendTabsState> {
+		const response = await this.request("/api/tabs", {
+			method: "PATCH",
+			body: JSON.stringify(input),
+			signal,
+		});
+		return normalizeBackendTabsState(await response.json());
+	}
+
+	/** Close one tab view; the backend session (and any running turn) keeps running. */
+	async deleteTab(tabId: string, signal?: AbortSignal): Promise<BackendTabsState> {
+		const response = await this.request(`/api/tabs/${encodeURIComponent(tabId)}`, { method: "DELETE", signal });
+		return normalizeBackendTabsState(await response.json());
 	}
 
 	/** Rename the backend-owned session title (`PATCH /api/sessions/:id`). */
@@ -503,7 +877,7 @@ export class BackendClient {
 		const response = await this.fetchImpl(
 			`${this.baseUrl}/api/agent/${encodeURIComponent(sessionId)}/events${query}`,
 			{
-				headers: { accept: "text/event-stream" },
+				headers: { accept: "text/event-stream", ...this.#capabilityHeaders },
 				signal: options.signal,
 			},
 		);

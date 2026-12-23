@@ -165,6 +165,12 @@ Printing an image or figure attaches it to the result for both the model and the
 
 Enabled extension preludes add globals (such as `browser`) with documentation at `help://eval/<name>`. Their host calls resolve approval and availability against the live session; disabling a prelude also prevents previously captured functions from retaining host access.
 
+### Archive prelude (`archive`)
+
+The read-only `archive` prelude is enabled by `archive.enabled` (default `true`) and is available as the `archive` object in both Eval runtimes. Its methods list recent projects, past sessions and recaps, search prompts/transcripts, and query tool-call activity. See the model-facing reference in `packages/coding-agent/src/prompts/tools/archive.md`.
+
+`archive.replay(id, { since?, until? })` is a **strictly read-only dry-run replay** of one conversation's active branch. It follows `continuationOf` across compaction segments (oldest→newest), deduplicates retained entries, resolves the active leaf, and excludes abandoned branches/rewinds. It reconstructs final file contents from successful `write` arguments and `edit` result snapshots (`details.newText`/`perFileResults[].newText`); pruned or unknown mutations are marked `partial`/`unknown`. `bash`, `ssh_exec`, `eval`, and trivially shell-like calls are returned only as `status: "dry-run"` command records and are **never executed**. Thinking and reply blocks are not included. With `since`/`until`, returned operations and commands are filtered to the window while final file content still reflects the full active branch.
+
 ### `judge()` and judgment batches
 
 `await judge(state, questions)` returns answers keyed by question id. State is a nonempty string, JSON object, or JSON array. Questions have `type: "choice"`, `"bool"`, or `"score"` plus nonempty `instructions`: choice needs at least two label/rubric entries; score needs at least two ordered level descriptions; bool returns a probability in `.bool`, not a boolean. The session's `judge` role resolves the backend.

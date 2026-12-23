@@ -55,7 +55,9 @@ import { createSessionDefaults } from "../helpers/session-defaults";
 
 import { cfgRetryModelFallback } from "@linxiraos/zeta/session/settings";
 import { cfgEvalToolsEnabled } from "@linxiraos/zeta/eval/settings";
+import { cfgModelAgents } from "@linxiraos/zeta/config/model-settings";
 import { cfgTaskAgentModelOverrides, cfgTaskEnableEffort } from "@linxiraos/zeta/task/settings";
+import type { ConfiguredThinkingLevel } from "@linxiraos/zeta/utils/render-utils";
 
 const AGENT: AgentDefinition = {
 	name: "worker",
@@ -610,6 +612,77 @@ describe("structured subagent primitive", () => {
 
 		expect(policy.modelRole).toBe("definition");
 		expect(policy.modelOverride).toEqual(["openai/gpt-4o"]);
+	});
+
+	it("resolves modelAgents model, thinking level and fallback ahead of legacy overrides", async () => {
+		mockDiscovery({ ...AGENT, model: ["@definition"], thinkingLevel: "low" as ConfiguredThinkingLevel });
+		const childSession = session({ modelRoles: { definition: "openai/gpt-4o" } });
+		cfgTaskAgentModelOverrides.override(childSession.settings, { worker: "openai/legacy:medium" });
+		cfgModelAgents.override(childSession.settings, {
+			worker: {
+				model: "openai/canonical:low",
+				thinkingLevel: "high" as ConfiguredThinkingLevel,
+				fallback: ["openai/fallback"],
+			},
+		});
+		const dispatched: executorModule.ExecutorOptions[] = [];
+		vi.spyOn(executorModule, "runSubprocess").mockImplementation(async options => {
+			dispatched.push(options);
+			return result();
+		});
+
+		const settled = await runStructuredSubagent(request({ session: childSession, retainArtifacts: true }));
+
+		expect(settled.policy.modelOverride).toEqual(["openai/canonical:low"]);
+		expect(settled.policy.identityThinkingLevel).toBe("high" as ConfiguredThinkingLevel);
+		expect(settled.policy.modelFallbackChain).toEqual(["openai/fallback"]);
+		expect(dispatched[0]).toMatchObject({
+			modelOverride: ["openai/canonical:low"],
+			thinkingLevel: "high",
+			identityThinkingLevel: "high",
+			modelFallbackChain: ["openai/fallback"],
+		});
+		await fs.rm(settled.artifactsDir, { recursive: true, force: true });
+	});
+
+	it("keeps canonical thinking and fallback while a legacy entry supplies the model", async () => {
+		mockDiscovery({ ...AGENT, model: ["@definition"] });
+		const childSession = session({ modelRoles: { definition: "openai/gpt-4o" } });
+		cfgTaskAgentModelOverrides.override(childSession.settings, { worker: "openai/legacy:medium" });
+		cfgModelAgents.override(childSession.settings, {
+			worker: { thinkingLevel: "high" as ConfiguredThinkingLevel, fallback: ["openai/fallback"] },
+		});
+
+		const policy = await resolveEffectiveSubagentPolicy(request({ session: childSession }));
+
+		expect(policy.modelOverride).toEqual(["openai/legacy:medium"]);
+		expect(policy.modelRole).toBeUndefined();
+		expect(policy.identityThinkingLevel).toBe("high" as ConfiguredThinkingLevel);
+		expect(policy.modelFallbackChain).toEqual(["openai/fallback"]);
+	});
+
+	it("still honors legacy task.agentModelOverrides when modelAgents is absent", async () => {
+		mockDiscovery({ ...AGENT, model: ["@definition"] });
+		const childSession = session({ modelRoles: { definition: "openai/gpt-4o" } });
+		cfgTaskAgentModelOverrides.override(childSession.settings, { worker: "openai/legacy" });
+
+		const policy = await resolveEffectiveSubagentPolicy(request({ session: childSession }));
+
+		expect(policy.modelOverride).toEqual(["openai/legacy"]);
+		expect(policy.modelRole).toBeUndefined();
+		expect(policy.modelFallbackChain).toBeUndefined();
+	});
+
+	it("routes a Vibe/Team worker target through the bundled task contract", async () => {
+		mockDiscovery({ ...AGENT, name: "task", model: ["@task"] });
+		const childSession = session({ modelRoles: { task: "shared/task" } });
+		cfgModelAgents.override(childSession.settings, { worker: { model: "own/worker-model" } });
+
+		const policy = await resolveEffectiveSubagentPolicy(request({ session: childSession, agent: "worker" }));
+
+		expect(policy.agent.name).toBe("worker");
+		expect(policy.modelOverride).toEqual(["own/worker-model"]);
+		expect(policy.modelRole).toBeUndefined();
 	});
 
 	it("lets before_subagent_spawn replace model patterns at dispatch without dropping role identity", async () => {

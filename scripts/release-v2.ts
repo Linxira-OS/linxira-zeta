@@ -169,36 +169,84 @@ async function assertConsistency(version: string): Promise<void> {
  */
 const CI_WAIT_POLL_MS = 60_000;
 const CI_WAIT_TIMEOUT_MS = 90 * 60_000;
+const CI_WAIT_MAX_POLL_FAILURES = 5;
+const GH_QUERY_TIMEOUT_MS = 45_000;
+
+interface GhRunProgress {
+	status?: string;
+	conclusion?: string | null;
+	jobs?: Array<{ status?: string; conclusion?: string | null }>;
+}
+
+/** Run `gh` with a hard timeout, returning undefined for a missing/failed/empty response. */
+async function ghJson<T>(args: string[]): Promise<T | undefined> {
+	const proc = Bun.spawn(["gh", ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+	const timer = setTimeout(() => proc.kill(), GH_QUERY_TIMEOUT_MS);
+	const [exitCode, stdout] = await Promise.all([proc.exited, new Response(proc.stdout).text()]);
+	clearTimeout(timer);
+	if (exitCode !== 0) return undefined;
+	try {
+		return JSON.parse(stdout) as T;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * A compact progress line for the release log. The full run URL and per-job
+ * state stay on GitHub; a release needs only "still running" versus terminal.
+ */
+export function formatRunProgress(run: GhRunProgress): string {
+	const jobs = run.jobs ?? [];
+	const completed = jobs.filter(job => job.status === "completed").length;
+	const failed = jobs.filter(job => job.conclusion === "failure" || job.conclusion === "timed_out").length;
+	const counts = jobs.length > 0 ? ` (${completed}/${jobs.length} jobs${failed > 0 ? `, ${failed} failed` : ""})` : "";
+	return `${run.status ?? "unknown"}${counts}`;
+}
 
 /**
  * Locate the push-event CI run for `sha` (`gh run list` by headSha + event).
  * Returns the run database id, or null while the run has not registered yet
- * (GitHub lags the push by a few seconds).
+ * or when GitHub's API is temporarily unavailable.
  */
 async function findPushRunId(sha: string): Promise<string | null> {
-	const out = await $`gh run list --commit ${sha} --event push --workflow ci.yml --limit 5 --json databaseId`.text();
-	const runs = JSON.parse(out) as Array<{ databaseId: number }>;
-	return runs.length > 0 ? String(runs[0].databaseId) : null;
+	const runs = await ghJson<Array<{ databaseId: number }>>([
+		"run",
+		"list",
+		"--commit",
+		sha,
+		"--event",
+		"push",
+		"--workflow",
+		"ci.yml",
+		"--limit",
+		"5",
+		"--json",
+		"databaseId",
+	]);
+	return runs !== undefined && runs.length > 0 ? String(runs[0].databaseId) : null;
 }
 
 /**
- * Wait (poll ≥60 s, max 90 min) for `sha`'s push run to finish, via
- * `gh run watch <id> --exit-status`. True only on a green run. A missing run
- * (the commit was never pushed, or GitHub is lagging) fails loudly after the
- * ceiling — it never passes silently on an API hiccup.
+ * Wait (poll ≥60 s, max 90 min) for `sha`'s push run to finish. Polls
+ * `gh run view` with a per-call timeout instead of `gh run watch`: a hung
+ * watch or an intermittent GitHub 502 must not leave the release waiting
+ * forever, and only a completed `success` count as green.
  */
 export async function waitForPushRunGreen(
 	sha: string,
 	what: string,
-	opts: { pollMs?: number; timeoutMs?: number } = {},
+	opts: { pollMs?: number; timeoutMs?: number; maxFailures?: number } = {},
 ): Promise<boolean> {
 	const pollMs = opts.pollMs ?? CI_WAIT_POLL_MS;
 	const timeoutMs = opts.timeoutMs ?? CI_WAIT_TIMEOUT_MS;
+	const maxFailures = opts.maxFailures ?? CI_WAIT_MAX_POLL_FAILURES;
 	console.log(`Waiting for CI on ${what} ${sha} (poll ${pollMs / 1000}s, max ${timeoutMs / 60_000}min)...`);
 	const deadline = Date.now() + timeoutMs;
+	let failures = 0;
 
 	let runId: string | null = null;
-	while ((runId = await findPushRunId(sha)) === null) {
+	while (runId === null) {
 		if (Date.now() > deadline) {
 			console.error(
 				`Timed out waiting for a push run on ${what} ${sha} to register on GitHub. ` +
@@ -206,44 +254,65 @@ export async function waitForPushRunGreen(
 			);
 			return false;
 		}
-		await Bun.sleep(pollMs);
+		runId = await findPushRunId(sha);
+		if (runId === null) {
+			if (++failures > maxFailures) {
+				console.error(
+					`GitHub did not return a push run for ${what} ${sha} after ${maxFailures} consecutive failures. ` +
+						"Treating the source commit as unverified.",
+				);
+				return false;
+			}
+			await Bun.sleep(pollMs);
+		}
 	}
-	// `gh run watch` needs the URL for the link anyway; resolve once here:
+
+	// `gh run view` needs the URL for the link anyway; resolve once here:
 	const origin = (await git(["remote", "get-url", "origin"]).text())
 		.trim()
 		.replace(/^git@github\.com:/, "https://github.com/")
 		.replace(/\.git$/, "");
 	console.log(`  Run: ${origin}/actions/runs/${runId}`);
+	failures = 0;
+	let lastLine = "";
+	while (Date.now() < deadline) {
+		const run = await ghJson<GhRunProgress>(["run", "view", runId, "--json", "status,conclusion,jobs"]);
+		if (run === undefined) {
+			if (++failures > maxFailures) {
+				console.error(
+					`GitHub did not return status for run ${runId} after ${maxFailures} consecutive failures. ` +
+						"Treating the source commit as unverified.",
+				);
+				return false;
+			}
+			console.error(`  GitHub API unavailable (${failures}/${maxFailures}); retrying.`);
+			await Bun.sleep(pollMs);
+			continue;
+		}
+		failures = 0;
+		const line = formatRunProgress(run);
+		if (line !== lastLine) {
+			console.log(`  Run ${runId}: ${line}`);
+			lastLine = line;
+		}
+		if (run.status === "completed") {
+			if (!isVerifiedCiConclusion(run.conclusion)) {
+				console.error(
+					`Push run ${runId} on ${what} ${sha} ended ${run.status}/${run.conclusion ?? "unknown"}; ` +
+						"only a completed success proves the source commit (cancelled/skipped do not count).",
+				);
+				return false;
+			}
+			return true;
+		}
+		await Bun.sleep(pollMs);
+	}
 
-	const proc = Bun.spawn(["gh", "run", "watch", runId, "--exit-status", "--interval", String(pollMs / 1000)], {
-		stdin: "ignore",
-		stdout: "inherit",
-		stderr: "inherit",
-	});
-	const timer = setTimeout(() => {
-		console.error(`\nTimed out after ${timeoutMs / 60_000} minutes waiting for the push run.`);
-		proc.kill();
-	}, deadline - Date.now());
-	const exitCode = await proc.exited;
-	clearTimeout(timer);
-	if (exitCode !== 0) {
-		console.error(`Push run ${runId} on ${what} ${sha} did not succeed (exit ${exitCode}).`);
-		return false;
-	}
-	// `gh run watch --exit-status` is not the evidence: a cancelled/skipped run
-	// must never count as a green source commit. Read the run's final verdict.
-	const verdict = JSON.parse((await $`gh run view ${runId} --json status,conclusion`.text()) as string) as {
-		status?: string;
-		conclusion?: string | null;
-	};
-	if (verdict.status !== "completed" || !isVerifiedCiConclusion(verdict.conclusion)) {
-		console.error(
-			`Push run ${runId} on ${what} ${sha} ended ${verdict.status ?? "unknown"}/${verdict.conclusion ?? "unknown"}; ` +
-				"only a completed success proves the source commit (cancelled/skipped do not count).",
-		);
-		return false;
-	}
-	return true;
+	console.error(
+		`Timed out after ${timeoutMs / 60_000} minutes waiting for run ${runId} on ${what} ${sha}. ` +
+			"Treating the source commit as unverified.",
+	);
+	return false;
 }
 
 async function assertReleaseLogs(): Promise<void> {

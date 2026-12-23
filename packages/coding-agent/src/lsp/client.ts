@@ -16,7 +16,7 @@ import { ToolAbortError, ToolError, throwIfAborted } from "../tools/tool-errors"
 import { resolveSyscallTarget } from "../tools/path-utils";
 import { findRepoRoot } from "../capability/fs";
 import { getConfig } from "./config";
-import { applyWorkspaceEdit, type ExecutedWorkspaceChange } from "./edits";
+import { applyWorkspaceEdit, type ExecutedWorkspaceChange, flattenWorkspaceTextEdits } from "./edits";
 import { getLspmuxCommand, isLspmuxSupported } from "./lspmux";
 import { daemonClient } from "../daemon/client";
 import type { DaemonTunnel } from "../daemon/protocol";
@@ -267,7 +267,6 @@ async function connectSharedLspTransport(opts: {
 	cwd: string;
 	env?: Record<string, string>;
 	initializationOptions: unknown;
-	signal?: AbortSignal;
 }): Promise<LspTransport | null> {
 	try {
 		const daemon = await daemonClient();
@@ -280,8 +279,9 @@ async function connectSharedLspTransport(opts: {
 			initializationOptions: opts.initializationOptions,
 			spawnEnv: workerEnvFromParent(opts.env),
 		};
-		// `acquire` and `open` are quick and not abortable: an abandoned answer would leave a
-		// reservation or lease this process can never drop. Abort is checked between steps.
+		// `acquire`, `open` and `attach` are shared daemon operations, never bound to a
+		// single caller's signal: abandoning them mid-flight would leave reservations or
+		// leases behind and let one canceled call tear down the shared server.
 		const reservation = await daemon.call<LspAcquireResult>(LSP_MODULE_KIND, LSP_ACQUIRE_METHOD, params);
 		const { scope, key, token } = reservation;
 		let lease: string | undefined;
@@ -290,11 +290,9 @@ async function connectSharedLspTransport(opts: {
 			lease = undefined;
 		};
 		try {
-			opts.signal?.throwIfAborted();
 			const opened = await daemon.open({ kind: LSP_MODULE_KIND, scope, key, params });
 			lease = opened.lease;
-			opts.signal?.throwIfAborted();
-			return tunnelTransport(await daemon.attach(opened.unit.id, token, opts.signal), release);
+			return tunnelTransport(await daemon.attach(opened.unit.id, token), release);
 		} catch (error) {
 			release();
 			// Without this the instance stays reserved and the next acquire starts a duplicate server.
@@ -302,7 +300,6 @@ async function connectSharedLspTransport(opts: {
 			throw error;
 		}
 	} catch (error) {
-		if (opts.signal?.aborted) throw error;
 		logger.debug("Shared LSP transport unavailable; falling back to local spawn", {
 			command: opts.command,
 			cwd: opts.cwd,
@@ -553,6 +550,75 @@ export interface WatchedFileChange {
 
 function abortReason(signal: AbortSignal): Error {
 	return signal.reason instanceof Error ? signal.reason : new ToolAbortError();
+}
+
+/**
+ * Wait for shared work with a caller signal, rejecting that caller on abort
+ * without touching the shared promise. The promise stays observed so a late
+ * rejection never becomes unhandled.
+ */
+function awaitWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+	if (!signal) return promise;
+	if (signal.aborted) {
+		void promise.catch(() => {});
+		return Promise.reject(abortReason(signal));
+	}
+	const { promise: result, resolve, reject } = Promise.withResolvers<T>();
+	const onAbort = () => {
+		signal.removeEventListener("abort", onAbort);
+		void promise.catch(() => {});
+		reject(abortReason(signal));
+	};
+	signal.addEventListener("abort", onAbort, { once: true });
+	promise.then(
+		value => {
+			signal.removeEventListener("abort", onAbort);
+			resolve(value);
+		},
+		error => {
+			signal.removeEventListener("abort", onAbort);
+			reject(error);
+		},
+	);
+	return result;
+}
+
+/**
+ * Wait for a cold start that began in shared-LSP mode. A daemon-shared startup
+ * is detached from its callers: aborting this one stops only the wait, leaving
+ * the server startup alive for concurrent and later callers. If the shared
+ * transport was unavailable and the startup fell back to a private process,
+ * that process is wired to this caller's signal and cleans up before rejecting.
+ */
+function waitForSharedAttemptedStartup(
+	promise: Promise<LspClient>,
+	isSharedStartup: () => boolean,
+	signal?: AbortSignal,
+): Promise<LspClient> {
+	if (!signal) return promise;
+	if (signal.aborted) {
+		if (!isSharedStartup()) return promise;
+		void promise.catch(() => {});
+		return Promise.reject(abortReason(signal));
+	}
+	const { promise: result, resolve, reject } = Promise.withResolvers<LspClient>();
+	const onAbort = () => {
+		if (!isSharedStartup()) return;
+		signal.removeEventListener("abort", onAbort);
+		reject(abortReason(signal));
+	};
+	signal.addEventListener("abort", onAbort, { once: true });
+	promise.then(
+		value => {
+			signal.removeEventListener("abort", onAbort);
+			resolve(value);
+		},
+		error => {
+			signal.removeEventListener("abort", onAbort);
+			reject(error);
+		},
+	);
+	return result;
 }
 
 class LspDrainAbortError extends Error {
@@ -1623,7 +1689,7 @@ export async function getOrCreateClient(
 	// Check if another coroutine is already creating this client
 	const existingLock = clientLocks.get(key);
 	if (existingLock) {
-		return existingLock.promise;
+		return awaitWithSignal(existingLock.promise, signal);
 	}
 	if (invalidatedClientKeys.has(key)) {
 		throw new Error(`LSP configuration was superseded during reload: ${config.command}`);
@@ -1645,7 +1711,7 @@ export async function getOrCreateClient(
 			return clientAfterReload;
 		}
 		const lockAfterReload = clientLocks.get(key);
-		if (lockAfterReload) return lockAfterReload.promise;
+		if (lockAfterReload) return awaitWithSignal(lockAfterReload.promise, signal);
 		if (invalidatedClientKeys.has(key)) {
 			throw new Error(`LSP configuration was superseded during reload: ${config.command}`);
 		}
@@ -1663,6 +1729,8 @@ export async function getOrCreateClient(
 
 	// Create new client with lock
 	const lockToken = Symbol();
+	const sharedAtEntry = isSharedLspEnabled();
+	let sharedStartup = sharedAtEntry;
 	const clientPromise = (async () => {
 		const baseCommand = config.resolvedCommand ?? config.command;
 		const baseArgs = config.args ?? [];
@@ -1682,10 +1750,12 @@ export async function getOrCreateClient(
 		// Prefer the daemon-shared server unless an external lspmux wrapper is
 		// already multiplexing this command. Any shared-path failure falls back
 		// to a private spawn so LSP never regresses on daemon trouble.
-		const sharedProc =
-			isSharedLspEnabled() && command === baseCommand
-				? await connectSharedLspTransport({ command, args, cwd, env, initializationOptions, signal })
-				: null;
+		const sharedAttempt = sharedAtEntry && isSharedLspEnabled() && command === baseCommand;
+		sharedStartup = sharedAttempt;
+		const sharedProc = sharedAttempt
+			? await connectSharedLspTransport({ command, args, cwd, env, initializationOptions })
+			: null;
+		if (!sharedProc) sharedStartup = false;
 		const proc =
 			sharedProc ??
 			ptree.spawn([command, ...args], {
@@ -1758,7 +1828,11 @@ export async function getOrCreateClient(
 			() => startup.abort(new LspRequestTimeoutError("initialize", startupMs)),
 			startupMs,
 		);
-		const startupSignal = signal ? AbortSignal.any([signal, startup.signal]) : startup.signal;
+		// A daemon-shared startup belongs to other callers too: only its own deadline
+		// (or failure) may abort the handshake. Private cold starts stay bound to the
+		// initiating caller's signal and tear down their process on cancel (#3962).
+		const cancelSignal = sharedProc ? undefined : signal;
+		const startupSignal = cancelSignal ? AbortSignal.any([cancelSignal, startup.signal]) : startup.signal;
 		try {
 			// Send initialize request
 			const initResult = (await sendRequest(
@@ -1813,10 +1887,10 @@ export async function getOrCreateClient(
 			else proc.kill();
 			const cause = err instanceof Error ? err.message : String(err);
 			const message = `Failed to initialize LSP server ${command}: ${cause}`;
-			if (signal?.aborted) {
+			if (cancelSignal?.aborted) {
 				// Preserve explicit caller cancellation. Tool deadlines still need the command
 				// in their reported error, rather than the generic post-start request timeout.
-				if (!isTimeoutError(signal.reason)) throw err;
+				if (!isTimeoutError(cancelSignal.reason)) throw err;
 				throw new ToolError(message);
 			}
 			// Short warmup/writethrough budgets don't prove the server is broken.
@@ -1826,12 +1900,14 @@ export async function getOrCreateClient(
 			throw new Error(message, { cause: err });
 		} finally {
 			clearTimeout(startupTimer);
-			if (clientLocks.get(key)?.token === lockToken) clientLocks.delete(key);
 		}
 	})();
+	const trackedPromise = clientPromise.finally(() => {
+		if (clientLocks.get(key)?.token === lockToken) clientLocks.delete(key);
+	});
 
-	clientLocks.set(key, { promise: clientPromise, cwd, config, token: lockToken });
-	return clientPromise;
+	clientLocks.set(key, { promise: trackedPromise, cwd, config, token: lockToken });
+	return sharedAtEntry ? waitForSharedAttemptedStartup(trackedPromise, () => sharedStartup, signal) : trackedPromise;
 }
 
 /** Return an active or already-starting client without starting a language server. */
@@ -2185,6 +2261,34 @@ export async function reconcileOpenFilesFromDisk(
 		if (await syncOpenFileFromDisk(client, uriToFile(uri), uri, unreadable, signal)) reconciled++;
 	}
 	return reconciled;
+}
+
+/**
+ * Open every existing file document whose text `edit` changes and that `client` does
+ * not already hold open, reading its content from disk.
+ *
+ * A server answering a workspace request from an index of unopened files may return
+ * ranges based on text that predates an edit made outside OMP. Opening the document
+ * syncs its disk content into the server before the request is re-issued, so ranges
+ * are computed against the text the edit is applied to (#23553). Returns whether at
+ * least one document was newly opened.
+ */
+export async function openEditedDocuments(
+	client: LspClient,
+	edit: WorkspaceEdit,
+	signal?: AbortSignal,
+): Promise<boolean> {
+	let opened = false;
+	for (const uri of flattenWorkspaceTextEdits(edit).keys()) {
+		throwIfAborted(signal);
+		if (!uri.startsWith("file://")) continue;
+		const filePath = uriToFile(uri);
+		const documentUri = fileToUri(filePath);
+		if (client.openFiles.has(uri) || client.openFiles.has(documentUri)) continue;
+		await ensureFileOpen(client, filePath, signal);
+		if (client.openFiles.has(uri) || client.openFiles.has(documentUri)) opened = true;
+	}
+	return opened;
 }
 
 /**

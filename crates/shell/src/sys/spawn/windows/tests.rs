@@ -20,7 +20,7 @@ use windows_sys::Win32::{
 	},
 };
 
-use super::{JobConsole, shared_console_flags};
+use super::{JobConsole, hidden_console_flags, shared_console_flags};
 use crate::{
 	bash::{
 		CmdTag, EnvView, ExitStatus, ExtProc, JobId, Lineage, PgroupSpec, RunId, SigSet, Signal,
@@ -137,8 +137,9 @@ fn shared_console_spawns_never_allocate_a_console() {
 /// A hosted shell must not hand Git/CMD a console Windows can make visible.
 #[test]
 fn hosted_shells_use_a_hidden_console() {
-	assert!(matches!(JobConsole::new(Sessions::InheritHidden, false), JobConsole::Hidden));
-	assert!(matches!(JobConsole::new(Sessions::InheritHidden, true), JobConsole::Own));
+	assert_eq!(hidden_console_flags(), CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+	assert!(matches!(JobConsole::new(Sessions::Hosted, false), JobConsole::Hidden));
+	assert!(matches!(JobConsole::new(Sessions::Hosted, true), JobConsole::Hidden));
 	assert!(matches!(JobConsole::new(Sessions::Inherit, false), JobConsole::Shared));
 }
 
@@ -537,6 +538,8 @@ fn only_detach_externals_get_a_console_of_their_own() {
 	for (sessions, lineage, shared) in [
 		(Sessions::Detach, Lineage::default(), false),
 		(Sessions::Detach, RELEASED, false),
+		(Sessions::Hosted, Lineage::default(), false),
+		(Sessions::Hosted, RELEASED, false),
 		(Sessions::Inherit, Lineage::default(), true),
 	] {
 		let s = spawner(sessions, LONG);

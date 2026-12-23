@@ -9,6 +9,7 @@ bindings/
 *.log
 *.tsbuildinfo
 bin/
+wsh
 *.dmg
 *.exe
 .DS_Store

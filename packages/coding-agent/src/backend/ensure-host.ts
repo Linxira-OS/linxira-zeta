@@ -8,12 +8,14 @@
  * - another version answers → raise a typed conflict, never take the port;
  * - nothing answers → start the daemon (which owns one instance per user).
  */
-import { VERSION, ZETA_GATEWAY_PORT, ZETA_STATS_PORT, ZETA_WEB_PORT } from "@linxiraos/pi-utils";
+import { VERSION, ZETA_GATEWAY_PORT, ZETA_STATS_PORT } from "@linxiraos/pi-utils";
+import { hostPortsFromEnv } from "./ports";
 import { WebConfig } from "../config/web-config";
 import { resolveServeAccess, type ServeAccess } from "../server/serve-access";
 import {
 	clearServeRegistration,
 	isPidAlive,
+	isServeRegistrationVisible,
 	listServeRegistrations,
 	pruneStaleServeRegistrations,
 	probeServeIdentity,
@@ -201,7 +203,11 @@ export async function ensureHost(options: EnsureHostOptions = {}): Promise<Ensur
 	const probe = options.probe ?? probeServeIdentity;
 	const wanted = options.timeoutMs ?? 1_500;
 	if (!options.registrations) pruneStaleServeRegistrations();
-	const registrations = options.registrations?.() ?? listServeRegistrations();
+	// Injected registries get the same own-visibility rule as the on-disk list:
+	// an unrelated launch must never probe/reuse/handoff another pid's own backend.
+	const registrations = (options.registrations?.() ?? listServeRegistrations()).filter(registration =>
+		isServeRegistrationVisible(registration),
+	);
 	const { live, unresponsive } = await probeRegistrations(probe, wanted, registrations, options.isAlive ?? isPidAlive);
 	const sameVersion = live.find(entry => entry.identity.version === VERSION);
 	if (sameVersion) {
@@ -263,10 +269,11 @@ export async function ensureHost(options: EnsureHostOptions = {}): Promise<Ensur
 	const config = await WebConfig.load();
 	const access = resolveServeAccess({ flags: {}, config: config.getData(), env });
 	if (!access.ok) throw new Error(`Cannot start Zeta Host: ${access.error}`);
+	const defaults = hostPortsFromEnv(env);
 	const ports = {
-		webPort: options.webPort ?? recoveredPorts?.webPort ?? ZETA_WEB_PORT,
-		statsPort: options.statsPort ?? recoveredPorts?.statsPort ?? ZETA_STATS_PORT,
-		gatewayPort: options.gatewayPort ?? recoveredPorts?.gatewayPort ?? ZETA_GATEWAY_PORT,
+		webPort: options.webPort ?? recoveredPorts?.webPort ?? defaults.webPort,
+		statsPort: options.statsPort ?? recoveredPorts?.statsPort ?? defaults.statsPort,
+		gatewayPort: options.gatewayPort ?? recoveredPorts?.gatewayPort ?? defaults.gatewayPort,
 	};
 	// Lazy: a reuse path must not load the daemon command graph. The module
 	// specifier is static, so the bundler still checks it.
@@ -277,7 +284,10 @@ export async function ensureHost(options: EnsureHostOptions = {}): Promise<Ensur
 		access: access.access satisfies ServeAccess,
 		cwd: options.cwd ?? process.cwd(),
 		env,
-		channels: options.channels ?? true,
+		// IM channels are an explicit opt-in: only `serve --channels` (or an
+		// enabled web.yml instance inside serve) owns adapters. Callers that do
+		// want a forced channel start pass `channels: true` deliberately.
+		channels: options.channels === true,
 		...(options.cliInvocation ? { cliInvocation: options.cliInvocation } : {}),
 	});
 	if (result.action === "failed" || result.status.pid === null || result.status.webUrl === null) {

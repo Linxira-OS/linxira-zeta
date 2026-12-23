@@ -43,9 +43,12 @@ export function classifyOperation(pathname: string, method: string): OperationSc
  * Scopes are explicit grants, the same way `device-registry` stores them: a
  * device is issued `["read", "write"]` unless an operator narrows it, `write`
  * does **not** imply `read`, and an empty set reaches nothing — not even its
- * own identity routes.
+ * own identity routes. A self route (status, verify, pair, session revoke) is
+ * usable by either scope: a write-only device must be able to verify its own
+ * second factor, while a read-only device still needs to read its status.
  */
 export function scopeSatisfies(scopes: readonly string[], operation: OperationScope): boolean {
+	if (operation === "self") return scopes.includes("read") || scopes.includes("write");
 	if (operation === "write") return scopes.includes("write");
 	return scopes.includes("read");
 }

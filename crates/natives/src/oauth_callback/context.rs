@@ -111,6 +111,15 @@ impl Context {
 			.stdin(Stdio::null())
 			.stdout(Stdio::from(stdout))
 			.stderr(Stdio::from(stderr));
+		#[cfg(windows)]
+		{
+			use std::os::windows::process::CommandExt;
+			const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+			const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+			// Callback helpers are console programs; a console-less host must
+			// not get a console window, and the helper ranks in its own group.
+			command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+		}
 		let mut child = match command.spawn() {
 			Ok(child) => child,
 			Err(error) => {

@@ -18,7 +18,7 @@
  * killed on this CLI's exit, and the instance root plus registry record are
  * removed only when they still describe this pid.
  */
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawnSync, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as os from "node:os";
@@ -32,6 +32,7 @@ import {
 	ZETA_WEB_PORT,
 } from "@linxiraos/pi-utils";
 import { resolveCliInvocation } from "../commands/daemon";
+import { spawnHostedProcess } from "./hosted-spawn";
 import {
 	clearServeRegistration,
 	isPidAlive,
@@ -278,11 +279,11 @@ export function ownServeCommand(
 /** Spawn one serve process with its stderr tail captured and its pid known. */
 function spawnServe(input: OwnSpawnInput): OwnChild {
 	const tail: string[] = [];
-	const child: ChildProcess = spawn(input.command[0]!, input.command.slice(1), {
+	const child: ChildProcess = spawnHostedProcess({
+		command: input.command,
 		cwd: input.cwd,
 		env: input.env,
-		stdio: ["ignore", "ignore", "pipe"],
-		windowsHide: true,
+		captureStderr: true,
 	});
 	const stderr = child.stderr;
 	stderr?.setEncoding("utf8");

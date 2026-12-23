@@ -1,10 +1,12 @@
 /**
- * `zeta.irc.*` cards: `✉ IRC Anna ➤ Ben reply · 1m ago`, then the message's
- * non-blank lines behind a dim quote rail — three (cut to the row) and an
- * expand hint while collapsed, every line wrapped once expanded.
+ * `zeta.irc.*` cards: a small rounded message window headed
+ * `✉ IRC Anna ➤ Ben reply · 1m ago`, then the message's non-blank lines behind
+ * a dim quote rail — three (cut to the row) and an expand hint while collapsed,
+ * every line wrapped once expanded.
  */
 import type { UiNode } from "@linxiraos/pi-tui";
 import { type Block, defineRolePainter, type PaintContext } from "@linxiraos/pi-tui/term/paint";
+import { boxRows } from "@linxiraos/pi-tui/term/painters/card";
 import { elapsedAt } from "@linxiraos/pi-tui/term/painters/elapsed";
 import { replaceTabs, truncate, visibleWidth, wrap } from "@linxiraos/pi-tui/text/width";
 import { formatAge } from "@linxiraos/pi-utils";
@@ -64,10 +66,9 @@ function paintIrcCard(node: UiNode, cx: PaintContext): Block {
 	const title = props.term?.message ? ircTitle(props.term.message, theme) : (head[0]?.t ?? "");
 	let line = `${theme.fg("accent", theme.symbols.symbol("tool.irc"))} ${theme.fg("accent", title)}`;
 	if (meta.length > 0) line += ` ${theme.fg("dim", meta.join(" · "))}`;
-	const rows = [line];
 	const md = children.find(child => child.kind === "md");
-	if (md) rows.push(...bodyRows(cx, (md.props() as { text?: string }).text ?? "", props.term?.expanded === true));
-	return { rows: rows.map(row => truncate(row, cx.width)) };
+	const body = md ? bodyRows(cx, (md.props() as { text?: string }).text ?? "", props.term?.expanded === true) : [];
+	return { rows: boxRows(theme, body, cx.width, line, "accent") };
 }
 
 defineRolePainter("card", "zeta.irc", paintIrcCard, { prefix: true });

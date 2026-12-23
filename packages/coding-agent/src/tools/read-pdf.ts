@@ -117,7 +117,14 @@ export async function renderPdfPageScreenshot(
 	let browser: BrowserHandle | undefined;
 	try {
 		const acquiredBrowser = await untilAborted(renderSignal, () =>
-			acquireBrowser({ kind: "headless", headless: true }, { cwd: session.cwd, signal: renderSignal }),
+			acquireBrowser(
+				{ kind: "headless", headless: true },
+				{
+					cwd: session.cwd,
+					signal: renderSignal,
+					ownerSessionId: session.getEvalKernelOwnerId?.() ?? undefined,
+				},
+			),
 		);
 		browser = acquiredBrowser;
 		holdBrowser(acquiredBrowser);

@@ -18,6 +18,7 @@ import {
 } from "@linxiraos/pi-tui";
 import { type WidgetContext, widgetFor, widgetState } from "@linxiraos/pi-tui/term/widgets";
 import type { TspMark, TspSpan, TspTone } from "@linxiraos/pi-wire";
+import { M } from "../../../i18n";
 
 /** What an {@link ActionButton} takes. */
 export interface ActionButtonProps {
@@ -76,11 +77,12 @@ export function ActionButton(props: ActionButtonProps): JSXNode {
 export function EscCloseButton(props: { readonly act?: string; readonly nodeKey?: string }): JSXNode {
 	const key = props.nodeKey ?? "esc-close";
 	const actions = { click: props.act ?? "close" };
+	const label = M.adCloseItem;
 	return () =>
 		nativeSupports("button") ? (
-			<button key={key} role="zeta.btn" keys={["escape"]} actions={actions} title="Close  esc" aria="Close" />
+			<button key={key} role="zeta.btn" keys={["escape"]} actions={actions} title={`${label}  esc`} aria={label} />
 		) : (
-			<row key={key} role="zeta.btn" align="center" actions={actions} title="Close  esc">
+			<row key={key} role="zeta.btn" align="center" actions={actions} title={`${label}  esc`}>
 				<kbd keys={["escape"]} />
 			</row>
 		);
@@ -157,16 +159,24 @@ export function segmentedVariant(): "segmented" | undefined {
 	return nativeSupports("button") ? "segmented" : undefined;
 }
 
-/** One key hint: the key(s) and what they do. */
+/** One key hint: the key(s) and what they do; `act` runs the same action as the key. */
 export interface KeyHint {
 	readonly keys: readonly string[];
 	readonly label: string;
+	/** Action id a click dispatches to the overlay; absent for an informational hint. */
+	readonly act?: string;
 }
 
-/** A key hint: `kbd` beside a muted label. */
-export function Hint(props: { readonly keys: readonly string[]; readonly label: string; readonly nodeKey?: string }) {
+/** A key hint: `kbd` beside a muted label; an actionable hint is clickable. */
+export function Hint(props: {
+	readonly keys: readonly string[];
+	readonly label: string;
+	readonly act?: string;
+	readonly nodeKey?: string;
+}) {
+	const actions = props.act === undefined ? undefined : { click: props.act };
 	return (
-		<row key={props.nodeKey} align="center" gap="xs">
+		<row key={props.nodeKey} align="center" gap="xs" actions={actions}>
 			<kbd keys={props.keys} />
 			<text spans={[{ s: "muted", t: props.label }] satisfies TspSpan[]} />
 		</row>
@@ -178,7 +188,7 @@ export function Hints(props: { readonly hints: Reactive<readonly KeyHint[]>; rea
 	const hints = () => (typeof props.hints === "function" ? props.hints() : props.hints);
 	return (
 		<row key={props.nodeKey ?? "hints"} role="zeta.overlay.hints" gap="md" wrap>
-			{() => hints().map(hint => <Hint keys={hint.keys} label={hint.label} />)}
+			{() => hints().map(hint => <Hint keys={hint.keys} label={hint.label} act={hint.act} />)}
 		</row>
 	);
 }
@@ -215,15 +225,17 @@ export function applyMaskedEdit(line: LineValue, edit: TextEdit): LineValue | un
 export interface KeycapHint {
 	readonly keys: readonly (readonly string[])[];
 	readonly label: string;
+	/** Action id a click dispatches to the overlay; absent for an informational hint. */
+	readonly act?: string;
 }
 
-/** A hint strip (`zeta.overlay.hints`) of {@link KeycapHint}s. */
+/** A hint strip (`zeta.overlay.hints`) of {@link KeycapHint}s; actionable hints are clickable. */
 export function KeycapHints(props: { readonly nodeKey: string; readonly hints: () => readonly KeycapHint[] }): JSXNode {
 	return (
 		<row key={props.nodeKey} role="zeta.overlay.hints" gap="md" wrap>
 			{() =>
 				props.hints().map(hint => (
-					<row align="center" gap="xs">
+					<row align="center" gap="xs" actions={hint.act === undefined ? undefined : { click: hint.act }}>
 						{hint.keys.map(keys => (
 							<kbd keys={keys} />
 						))}

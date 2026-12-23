@@ -1615,6 +1615,8 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails> {
 			data: bytes.toBase64(),
 			mimeType,
 			filename: path.basename(absolutePath),
+			// Lets a request-time audio budget name where to re-read an omitted recording.
+			sourcePath: resolvedDisplayPath,
 		};
 		const text = applySuffix(
 			`Audio: ${resolvedDisplayPath}\nMIME: ${mimeType}\nBytes: ${fileSize} (${formatBytes(fileSize)})\nNative audio input attached.`,

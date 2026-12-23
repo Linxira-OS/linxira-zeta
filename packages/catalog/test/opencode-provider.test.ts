@@ -10,6 +10,7 @@ import { readModelCache, writeModelCache } from "@linxiraos/pi-catalog/model-cac
 import { resolveProviderModels } from "@linxiraos/pi-catalog/model-manager";
 import { getSupportedEfforts } from "@linxiraos/pi-catalog/model-thinking";
 import { getBundledModels } from "@linxiraos/pi-catalog/models";
+import { DEFAULT_MODEL_PER_PROVIDER } from "@linxiraos/pi-catalog/provider-models/descriptors";
 import {
 	fetchWellKnownModels,
 	MODELS_DEV_PROVIDER_DESCRIPTORS,
@@ -576,6 +577,85 @@ describe("Shared models.dev catalog fallback", () => {
 });
 
 describe("OpenCode provider discovery", () => {
+	test("bundles Opus 5.6 as the Zen default on the Zeta Messages base", () => {
+		expect(DEFAULT_MODEL_PER_PROVIDER["opencode-zen"]).toBe("claude-opus-5-6");
+		const seed = seedModels("opencode-zen").find(model => model.id === "claude-opus-5-6");
+		expect(seed).toMatchObject({
+			name: "Claude Opus 5.6",
+			api: "anthropic-messages",
+			baseUrl: "https://opencode.ai/zen",
+			reasoning: true,
+			input: ["text", "image"],
+			supportsTools: true,
+			cost: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
+			contextWindow: 1_000_000,
+			maxTokens: 128_000,
+		});
+	});
+
+	test.each([
+		["opencode-zen", opencodeZenModelManagerOptions],
+		["opencode-go", opencodeGoModelManagerOptions],
+	] as const)("drops non-chat roster rows on %s", async (provider, factory) => {
+		const roster = [
+			{ id: "gpt-5.6-sol", type: "chat", name: "GPT-5.6 Sol" },
+			{ id: "veo-4", type: "video" },
+			{ id: "imagen-5", type: "image" },
+			{ id: "speech-3", type: "speech" },
+			{ id: "transcribe-3", type: "transcription" },
+			{ id: "embed-3", type: "embedding" },
+			{ id: "realtime-2", type: "realtime" },
+			{ id: "decision-next", type: "decision" },
+			{ id: "untyped-model" },
+		];
+		const options = factory({
+			apiKey: "user_test",
+			fetch: async () => Response.json({ data: roster }),
+		});
+		const models = (await options.fetchDynamicModels?.()) ?? [];
+		const ids = new Set(models.map(model => model.id));
+
+		expect(ids.has("gpt-5.6-sol"), provider).toBe(true);
+		expect(ids.has("untyped-model"), provider).toBe(true);
+		expect(models.find(model => model.id === "decision-next")?.kind, provider).toBe("judge");
+		for (const id of ["veo-4", "imagen-5", "speech-3", "transcribe-3", "embed-3", "realtime-2"]) {
+			expect(ids.has(id), `${provider} ${id}`).toBe(false);
+		}
+	});
+
+	test("keeps one authored Opus 5.6 seed when the live roster also lists it", async () => {
+		const fetchMock: FetchImpl = async () =>
+			Response.json({
+				data: [
+					{ id: "claude-opus-5-6", type: "chat", name: "Claude Opus 5.6" },
+					{ id: "gpt-5.6-sol", type: "chat", name: "GPT-5.6 Sol" },
+				],
+			});
+		const options = opencodeZenModelManagerOptions({ apiKey: "user_test", fetch: fetchMock });
+		const models = ((await options.fetchDynamicModels?.()) ?? []).map(spec => buildModel(spec));
+
+		const rows = models.filter(model => model.id === "claude-opus-5-6");
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({
+			api: "anthropic-messages",
+			baseUrl: "https://opencode.ai/zen",
+			input: ["text", "image"],
+			supportsTools: true,
+			cost: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
+		});
+		// The seeded row follows a configured proxy base without losing its route.
+		const proxied = opencodeZenModelManagerOptions({
+			apiKey: "user_test",
+			baseUrl: "https://proxy.example/zen/v1",
+			fetch: fetchMock,
+		});
+		const proxiedRows = ((await proxied.fetchDynamicModels?.()) ?? []).map(spec => buildModel(spec));
+		expect(proxiedRows.find(model => model.id === "claude-opus-5-6")).toMatchObject({
+			api: "anthropic-messages",
+			baseUrl: "https://proxy.example/zen",
+		});
+	});
+
 	test("discovers the Zen Jev judge seed beside the served roster", async () => {
 		const fetchMock: FetchImpl = async () =>
 			Response.json({ data: [{ id: "gpt-5.6-sol", name: "GPT-5.6 Sol", context_length: 400_000 }] });

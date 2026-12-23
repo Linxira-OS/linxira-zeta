@@ -2,7 +2,9 @@ import { describe, expect, it } from "bun:test";
 import { createMockModel } from "@linxiraos/pi-ai/providers/mock";
 import { Agent } from "@linxiraos/pi-agent-core";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { cancelAgentRegistration } from "@linxiraos/zeta/async/job-control";
 import { AsyncJobManager } from "@linxiraos/zeta/async/job-manager";
+import { AgentLifecycleManager } from "@linxiraos/zeta/registry/agent-lifecycle";
 import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
 import { Settings } from "@linxiraos/zeta/config/settings";
 import { parseInternalUrl } from "@linxiraos/zeta/internal-urls/parse";
@@ -77,6 +79,77 @@ describe("proc://<id>/kill of a running subagent", () => {
 			await manager.dispose();
 			authStorage.close();
 			await tempDir.remove();
+		}
+	});
+});
+
+describe("cancelAgentRegistration descendants", () => {
+	it("terminalizes a cancelled agent's running and parked descendants", async () => {
+		const tempDir = TempDir.createSync("@pi-agent-cancel-tree-");
+		const registry = new AgentRegistry();
+		const lifecycle = new AgentLifecycleManager(registry);
+		const files = {
+			worker: tempDir.join("Worker.jsonl"),
+			child: tempDir.join("Child.jsonl"),
+			grand: tempDir.join("Grand.jsonl"),
+		};
+		for (const file of Object.values(files)) await Bun.write(file, "");
+		const aborts: string[] = [];
+		const disposed: string[] = [];
+		const live = (id: string) => ({
+			abort: async () => {
+				aborts.push(id);
+			},
+			dispose: async () => {
+				disposed.push(id);
+			},
+		});
+		registry.register({
+			id: "Worker",
+			displayName: "Worker",
+			kind: "sub",
+			parentId: "Main",
+			session: live("Worker") as never,
+			sessionFile: files.worker,
+			status: "running",
+		});
+		registry.register({
+			id: "Child",
+			displayName: "Child",
+			kind: "sub",
+			parentId: "Worker",
+			session: live("Child") as never,
+			sessionFile: files.child,
+			status: "running",
+		});
+		registry.register({
+			id: "Grand",
+			displayName: "Grand",
+			kind: "sub",
+			parentId: "Child",
+			session: null,
+			sessionFile: files.grand,
+			status: "parked",
+		});
+		try {
+			const outcome = await cancelAgentRegistration(
+				{ agentRegistry: registry, agentLifecycle: () => lifecycle },
+				"Main",
+				"Worker",
+				"Stopped by parent agent",
+			);
+			expect(outcome).toMatchObject({ id: "Worker", status: "cancelled" });
+			expect(aborts).toEqual(["Worker"]);
+			expect(disposed).toEqual(["Child", "Worker"]);
+			for (const id of ["Worker", "Child", "Grand"]) {
+				expect(registry.get(id)).toMatchObject({ status: "aborted", session: null });
+			}
+			for (const file of Object.values(files)) {
+				expect(await Bun.file(`${file}.tombstone`).exists()).toBe(true);
+			}
+		} finally {
+			lifecycle.dispose(Date.now());
+			tempDir.removeSync();
 		}
 	});
 });

@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { INTENT_FIELD, toolIntentLabel } from "@linxiraos/pi-wire";
+import { richMarkdownToPlainMarkdown } from "@linxiraos/pi-tui/text/markdown/rich";
 import type {
 	SessionNotification,
 	SessionUpdate,
@@ -326,7 +327,7 @@ function mapAssistantMessageUpdate(
 				return [];
 			}
 			sessionUpdate = "agent_message_chunk";
-			text = extractAssistantMessageText(event.assistantMessageEvent.message);
+			text = richMarkdownToPlainMarkdown(extractAssistantMessageText(event.assistantMessageEvent.message));
 			if (text.length > 0 && progress) {
 				progress.textEmitted = true;
 			}
@@ -369,7 +370,7 @@ function mapAssistantMessageEnd(
 	if (!progress || progress.textEmitted) {
 		return [];
 	}
-	const text = extractAssistantMessageText(event.message);
+	const text = richMarkdownToPlainMarkdown(extractAssistantMessageText(event.message));
 	if (text.length === 0) {
 		return [];
 	}

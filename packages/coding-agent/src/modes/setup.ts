@@ -15,7 +15,7 @@ import { CURRENT_SETUP_VERSION } from "../config/setup-version";
 import { presentFullscreen } from "../ui/apps/fullscreen";
 import { StartupSplash } from "../ui/setup/splash";
 import type { GlyphPreset, SetupHost, SetupScene, ThemeLook } from "../ui/setup/types";
-import { ALL_SCENES, SetupWizard } from "../ui/setup/wizard";
+import { ALL_SCENES, type SetupWizardModel, SetupWizard } from "../ui/setup/wizard";
 import {
 	endThemePreview,
 	getAvailableThemesWithPaths,
@@ -202,6 +202,7 @@ export async function runSetupWizard(
 		const clock = setupClock();
 		await presentFullscreen<void>(ctx.shell, screen => {
 			const { promise, resolve } = Promise.withResolvers<void>();
+			let wizard: SetupWizardModel | undefined;
 			return {
 				view: (): JSXNode =>
 					jsx(SetupWizard, {
@@ -211,10 +212,17 @@ export async function runSetupWizard(
 						now: clock.now,
 						rows: screen.rows,
 						focus: (node: UiNode) => ctx.shell.focus(node),
+						ref: (model: SetupWizardModel) => {
+							wizard = model;
+						},
 						onDone: () => resolve(),
 					}),
 				done: promise,
 				page: SETUP_PAGE,
+				onClose: () => {
+					if (wizard) wizard.finish();
+					else resolve();
+				},
 				mouse: "click",
 				dispose: () => clock.stop(),
 			};
@@ -243,6 +251,7 @@ export async function runStartupSplash(ctx: InteractiveModeContext): Promise<voi
 			view: (): JSXNode => jsx(StartupSplash, { version: VERSION, now: clock.now, onDone: () => resolve() }),
 			done: promise,
 			page: SETUP_PAGE,
+			onClose: () => resolve(),
 			mouse: "click",
 			dispose: () => clock.stop(),
 		};

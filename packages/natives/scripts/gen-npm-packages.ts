@@ -116,7 +116,7 @@ export function buildLeafManifest({ tag, os, cpu, files, version }: BuildLeafMan
 		license: "MIT",
 		repository: {
 			type: "git",
-			url: "git+https://github.com/Linxira-OS/linxira-zeta.git",
+			url: "git+https://github.com/Linxira/linxira-zeta.git",
 			directory: "packages/natives",
 		},
 		engines: {

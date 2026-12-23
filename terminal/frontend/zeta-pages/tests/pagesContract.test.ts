@@ -15,9 +15,16 @@ const source = (file: string): string => readFileSync(`${pagesDir}${file}`, "utf
 const PAGE_FILES = [
 	"App.tsx",
 	"ModelsPage.tsx",
+	"PluginsPage.tsx",
 	"RoomsPage.tsx",
+	"SettingsPage.tsx",
+	"TabStrip.tsx",
+	"TeamHomePage.tsx",
 	"TeamPage.tsx",
+	"TeamWorkerControls.tsx",
 	"TeamImChatPane.tsx",
+	"teamHomeGraph.ts",
+	"UsagePanel.tsx",
 	"modelsControl.ts",
 	"modelsBlueprint.ts",
 ];

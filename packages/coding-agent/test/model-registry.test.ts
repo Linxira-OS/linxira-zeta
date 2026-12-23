@@ -7,6 +7,7 @@ import { Effort, type FetchImpl, type Model, type OpenAICompat, type ThinkingCon
 import { streamOpenAICompletions } from "@linxiraos/pi-ai/providers/openai-completions";
 import { resolveOpenAIRequestSetup } from "@linxiraos/pi-ai/providers/openai-shared";
 import { streamSimple } from "@linxiraos/pi-ai/stream";
+import { __resetProxyCache } from "@linxiraos/pi-ai/utils/proxy";
 import { buildModel } from "@linxiraos/pi-catalog/build";
 import { toPiNativeModelSpec } from "@linxiraos/pi-catalog/discovery/pi-native";
 import { resolveMaxContextWindow } from "@linxiraos/pi-catalog/compat/context-window";
@@ -249,6 +250,104 @@ describe("ModelRegistry", () => {
 			opts?.fetch ? { fetch: opts.fetch } : undefined,
 		);
 	}
+
+	describe("discovery proxy routing", () => {
+		const PROVIDER_PROXY = "http://provider-proxy.example.com:8080";
+		let restoreEnv: () => void;
+
+		beforeEach(() => {
+			const saved = ["PI_PROXY", "PI_PROXY_DEEPINFRA", "PI_PROXY_DISCOVERY_PROVIDER", "PI_PROXY_ANTHROPIC"].map(
+				name => [name, Bun.env[name]] as const,
+			);
+			for (const [name] of saved) delete Bun.env[name];
+			restoreEnv = () => {
+				for (const [name, value] of saved) {
+					if (value === undefined) delete Bun.env[name];
+					else Bun.env[name] = value;
+				}
+			};
+			__resetProxyCache();
+		});
+
+		afterEach(() => {
+			restoreEnv();
+			__resetProxyCache();
+		});
+
+		/** Answer discovery probes while recording each request's proxy init. */
+		function recordProxies(): { fetch: FetchImpl; calls: Array<{ url: string; proxy: unknown }> } {
+			const calls: Array<{ url: string; proxy: unknown }> = [];
+			const fetch: FetchImpl = async (input, init) => {
+				const url = input instanceof Request ? input.url : String(input);
+				calls.push({ url, proxy: (init as { proxy?: unknown } | undefined)?.proxy });
+				if (new URL(url).hostname === "catalog.stencil.so") return Response.json({});
+				if (new URL(url).hostname === "api.deepinfra.com") {
+					return Response.json({ data: [{ id: "deepinfra-discovered", metadata: { tags: ["chat"] } }] });
+				}
+				return Response.json({ data: [{ id: "discovered-model" }] });
+			};
+			return { fetch, calls };
+		}
+
+		test("routes built-in provider discovery through PI_PROXY_<PROVIDER>", async () => {
+			Bun.env.PI_PROXY_DEEPINFRA = PROVIDER_PROXY;
+			authStorage.keys.setRuntime("deepinfra", "deepinfra-test-key");
+			const { fetch, calls } = recordProxies();
+			const registry = new ModelRegistry(authStorage, modelsJsonPath, { fetch });
+
+			await registry.refreshProvider("deepinfra", "online");
+
+			const endpointCalls = calls.filter(call => new URL(call.url).hostname === "api.deepinfra.com");
+			expect(endpointCalls.length).toBeGreaterThan(0);
+			expect(endpointCalls.every(call => call.proxy === PROVIDER_PROXY)).toBe(true);
+		});
+
+		test("routes configured provider discovery through PI_PROXY_<PROVIDER>", async () => {
+			Bun.env.PI_PROXY_DISCOVERY_PROVIDER = PROVIDER_PROXY;
+			writeRawModelsJson({
+				"discovery-provider": {
+					api: "openai-responses",
+					baseUrl: "https://discovery.example.com/v1",
+					apiKey: "TEST_KEY",
+					discovery: { type: "openai-models-list" },
+				},
+			});
+			const { fetch, calls } = recordProxies();
+			const registry = new ModelRegistry(authStorage, modelsJsonPath, { fetch });
+
+			await registry.refreshProvider("discovery-provider", "online");
+
+			expect(calls).toContainEqual({ url: "https://discovery.example.com/v1/models", proxy: PROVIDER_PROXY });
+		});
+
+		test("keeps shared models.dev catalog requests off PI_PROXY_<PROVIDER>", async () => {
+			Bun.env.PI_PROXY_ANTHROPIC = PROVIDER_PROXY;
+			authStorage.keys.setRuntime("anthropic", "sk-ant-test-key");
+			const { fetch, calls } = recordProxies();
+			const registry = new ModelRegistry(authStorage, modelsJsonPath, { fetch });
+
+			await registry.refreshProvider("anthropic", "online");
+
+			const catalog = calls.filter(call => new URL(call.url).hostname === "catalog.stencil.so");
+			const listing = calls.filter(call => new URL(call.url).hostname === "api.anthropic.com");
+			expect(catalog.length).toBeGreaterThan(0);
+			expect(catalog.every(call => call.proxy === undefined)).toBe(true);
+			expect(listing.length).toBeGreaterThan(0);
+			expect(listing.every(call => call.proxy === PROVIDER_PROXY)).toBe(true);
+		});
+
+		test("leaves discovery unproxied when no proxy is set for the provider", async () => {
+			authStorage.keys.setRuntime("deepinfra", "deepinfra-test-key");
+			const { fetch, calls } = recordProxies();
+			const registry = new ModelRegistry(authStorage, modelsJsonPath, { fetch });
+
+			await registry.refreshProvider("deepinfra", "online");
+
+			const endpointCalls = calls.filter(call => new URL(call.url).hostname === "api.deepinfra.com");
+			expect(endpointCalls.length).toBeGreaterThan(0);
+			expect(endpointCalls.every(call => call.proxy === undefined)).toBe(true);
+		});
+	});
 
 	describe("model kind pools", () => {
 		test("zero-argument pools remain chat-only while find remains kind-agnostic", () => {

@@ -1,5 +1,7 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
+// Zeta modification: 2026-12-22; see terminal/ZETA-MODIFICATIONS.md.
+// Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 
 package blockservice
 
@@ -33,6 +35,20 @@ func (bs *BlockService) SendCommand_Meta() tsgenmeta.MethodMeta {
 
 func (bs *BlockService) GetControllerStatus(ctx context.Context, blockId string) (*blockcontroller.BlockControllerRuntimeStatus, error) {
 	return blockcontroller.GetBlockControllerRuntimeStatus(blockId), nil
+}
+
+func (*BlockService) SetResourceLimits_Meta() tsgenmeta.MethodMeta {
+	return tsgenmeta.MethodMeta{
+		Desc:     "set hard CPU/memory limits for a terminal block",
+		ArgNames: []string{"blockid", "cpucores", "memorymb"},
+	}
+}
+
+// SetResourceLimits enforces CPU cores (0 = unlimited) and memory MB
+// (0 = unlimited) for one terminal block. It returns the authoritative
+// controller status; restart-required and unsupported failures are errors.
+func (bs *BlockService) SetResourceLimits(ctx context.Context, blockId string, cpuCores float64, memoryMB int64) (*blockcontroller.BlockControllerRuntimeStatus, error) {
+	return blockcontroller.SetResourceLimits(ctx, blockId, cpuCores, memoryMB)
 }
 
 func (*BlockService) SaveTerminalState_Meta() tsgenmeta.MethodMeta {

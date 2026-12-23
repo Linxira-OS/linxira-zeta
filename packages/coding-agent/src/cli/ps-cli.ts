@@ -30,8 +30,9 @@ import { formatDuration } from "@linxiraos/pi-utils";
 import chalk from "@linxiraos/pi-utils/chalk";
 import { closeDaemonClient, daemonClient, probeDaemon } from "../daemon/client";
 import type { DaemonClient, DaemonSignal, UnitSnapshot } from "../daemon/protocol";
+import { sweepBrowserJanitor } from "../tools/browser/process-registry";
 import { isSharedBrowserUnit, restartSharedBrowser } from "../tools/browser/shared-daemon";
-import { collectBoard, KILL_GRACE_MS, resolveUnit } from "./ps-data";
+import { collectBoard, KILL_GRACE_MS, resolveUnit, targetProjectDir } from "./ps-data";
 
 export type PsAction = "list" | "info" | "logs" | "stop" | "kill" | "restart" | "send" | "mode";
 
@@ -285,10 +286,12 @@ async function runAction(cmd: PsCommandArgs, name: string): Promise<void> {
 			case "kill": {
 				const timeoutMs = cmd.action === "kill" ? KILL_GRACE_MS : Math.round((cmd.flags.timeout ?? 5) * 1000);
 				printUnitResult(cmd, cmd.action === "kill" ? "Killed" : "Stopped", await stopUnit(client, unit, timeoutMs));
+				await sweepBrowserJanitor({ projectDir: await targetProjectDir(cmd.flags) }).catch(() => undefined);
 				return;
 			}
 			case "restart":
 				printUnitResult(cmd, "Restarted", await restartUnit(client, unit));
+				await sweepBrowserJanitor({ projectDir: await targetProjectDir(cmd.flags) }).catch(() => undefined);
 				return;
 			case "send": {
 				const signalName = cmd.flags.signal?.toUpperCase();

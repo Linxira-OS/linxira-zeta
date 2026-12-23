@@ -265,6 +265,12 @@ export interface SessionInfo {
 	taskSummary?: SessionTaskSummary;
 	/** True when the session's cwd resolves inside the OS temp dir (scratch sessions). */
 	temp?: boolean;
+	/**
+	 * True for a header-only/0-turn stub with no title or first prompt (shared
+	 * `isEmptySession` predicate). Clients skip these for auto-selection and
+	 * default listings; an explicit id still resolves the session.
+	 */
+	empty?: boolean;
 }
 
 export interface SessionContext {

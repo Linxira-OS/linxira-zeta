@@ -10,9 +10,11 @@
  *
  * Whatever starts this command line keeps it windowless: a PTY session runs it
  * on a ConPTY pseudoconsole (a hidden console host, never a window), and a pipe
- * session's process is created hidden (`CREATE_NO_WINDOW`/`windowsHide`). A
- * shell process without a console passes that on to its externals (see
- * `crates/shell/src/sys/spawn/windows.rs`).
+ * session's process is created hidden (`CREATE_NO_WINDOW`/`windowsHide`). The
+ * worker's `--console` mode selects the explicit shell layout: `pty` shares the
+ * viewer-owned terminal (`process`), while `hidden`/absent is the hosted layout
+ * (hidden consoles on Windows, detached sessions on Unix) and never shares a
+ * host terminal.
  */
 import * as fs from "node:fs/promises";
 import type { ToolTier } from "@linxiraos/pi-agent-core";

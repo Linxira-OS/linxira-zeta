@@ -26,7 +26,7 @@
  * unsupported.
  */
 
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
@@ -44,7 +44,8 @@ import {
 } from "@linxiraos/pi-utils";
 import { detectInstallForm, type InstallForm } from "../autostart/install-form";
 import { readBackendAutostartSetting, writeBackendAutostartSetting } from "../autostart/setting";
-import { withoutUpstreamPreloads } from "../backend/child-env";
+import { spawnHostedProcess } from "../backend/hosted-spawn";
+import { hostPortsFromEnv } from "../backend/ports";
 import { readBackendEnabledSetting } from "../backend/setting";
 import { acquireChannelLock, readChannelLock } from "../channels/instance-lock";
 import { daemonHelp } from "../cli/command-help";
@@ -335,25 +336,18 @@ function defaultRuntime(overrides: Partial<DaemonRuntime> | undefined): DaemonRu
  * the child keeps writing to the same file.
  */
 async function spawnBackend(input: SpawnBackendInput): Promise<SpawnedBackend> {
-	await fs.mkdir(path.dirname(input.logPath), { recursive: true, mode: 0o700 });
-	const logHandle = await fs.open(input.logPath, "a", 0o600);
-	try {
-		const child = spawn(input.command[0] as string, input.command.slice(1), {
-			cwd: input.cwd,
-			env: withoutUpstreamPreloads(input.env),
-			detached: true,
-			stdio: ["ignore", logHandle.fd, logHandle.fd],
-			windowsHide: true,
-		});
-		await new Promise<void>((resolve, reject) => {
-			child.once("error", reject);
-			child.once("spawn", () => resolve());
-		});
-		child.unref();
-		return { pid: child.pid ?? 0, unref: () => child.unref() };
-	} finally {
-		await logHandle.close().catch(() => {});
-	}
+	const child = spawnHostedProcess({
+		command: input.command,
+		cwd: input.cwd,
+		env: input.env,
+		logPath: input.logPath,
+	});
+	const spawned = Promise.withResolvers<void>();
+	child.once("error", spawned.reject);
+	child.once("spawn", spawned.resolve);
+	await spawned.promise;
+	child.unref();
+	return { pid: child.pid ?? 0, unref: () => child.unref() };
 }
 
 export interface DaemonStatusOptions {
@@ -786,16 +780,22 @@ export interface DaemonStopOptions {
 	runtime?: Partial<DaemonRuntime>;
 	/** Grace period before the hard kill, in seconds (default 10). */
 	timeoutSeconds?: number;
-	/** Wait for running turns to finish before stopping. */
+	/** Wait for active backend work (turns, dialogs, queued input, subagents) to finish before stopping. */
 	drain?: boolean;
 	/** Drain wait limit in seconds; 0/undefined waits until idle. */
 	drainTimeoutSeconds?: number;
-	/** Injectable running-session probe for tests. */
-	fetchRunningSessionIds?: (gatewayUrl: string) => Promise<string[]>;
-	/** Called when a drain check still finds running sessions. */
-	onDrainWait?: (sessionIds: readonly string[]) => void;
+	/** Injectable backend work-state probe for tests. */
+	fetchWorkState?: (gatewayUrl: string) => Promise<BackendDrainState>;
+	/** Called when a drain check still finds active work. */
+	onDrainWait?: (reasons: readonly string[]) => void;
 	/** Return true to abort the drain and leave the backend running. */
 	shouldCancel?: () => boolean | Promise<boolean>;
+}
+
+/** The subset of `/api/server/work-state` the drain loop needs. */
+export interface BackendDrainState {
+	idle: boolean;
+	reasons: string[];
 }
 
 /** Drain was superseded (for example, `backend on` re-enabled mode). */
@@ -805,35 +805,39 @@ export class DrainCancelledError extends Error {
 	}
 }
 
-async function fetchRunningSessionIds(gatewayUrl: string): Promise<string[]> {
-	const response = await fetch(`${gatewayUrl.replace(/\/$/, "")}/api/agent/running`, {
+async function probeBackendWorkState(gatewayUrl: string): Promise<BackendDrainState> {
+	const response = await fetch(`${gatewayUrl.replace(/\/$/, "")}/api/server/work-state`, {
+		headers: { accept: "application/json" },
 		signal: AbortSignal.timeout(5_000),
 	});
-	if (!response.ok) throw new Error(`running-session probe failed: HTTP ${response.status}`);
-	const body = (await response.json()) as { runningSessionIds?: unknown };
-	return Array.isArray(body.runningSessionIds)
-		? body.runningSessionIds.filter((id): id is string => typeof id === "string")
-		: [];
+	if (!response.ok) throw new Error(`backend work-state probe failed: HTTP ${response.status}`);
+	const body = (await response.json()) as { idle?: unknown; reasons?: unknown };
+	if (typeof body.idle !== "boolean") throw new Error("backend work-state probe returned an invalid response");
+	return {
+		idle: body.idle,
+		reasons: Array.isArray(body.reasons) ? body.reasons.filter((r): r is string => typeof r === "string") : [],
+	};
 }
 
-/** Wait until every active turn has finished; throws on probe failure or timeout. */
+/** Wait until the backend reports no active work; throws on probe failure or timeout. */
 async function drainBackend(gatewayUrl: string, options: DaemonStopOptions, runtime: DaemonRuntime): Promise<void> {
-	const probe = options.fetchRunningSessionIds ?? fetchRunningSessionIds;
+	const probe = options.fetchWorkState ?? probeBackendWorkState;
 	const deadline =
 		options.drainTimeoutSeconds && options.drainTimeoutSeconds > 0
 			? runtime.now() + options.drainTimeoutSeconds * 1000
 			: undefined;
 	while (true) {
 		if (await options.shouldCancel?.()) throw new DrainCancelledError();
-		const sessionIds = await probe(gatewayUrl);
-		if (sessionIds.length === 0) {
+		const state = await probe(gatewayUrl);
+		if (state.idle) {
 			if (await options.shouldCancel?.()) throw new DrainCancelledError();
 			return;
 		}
+		const reasons = state.reasons.length > 0 ? state.reasons : ["backend reported busy work"];
 		if (deadline !== undefined && runtime.now() >= deadline) {
-			throw new Error(`timed out waiting for ${sessionIds.length} running session(s): ${sessionIds.join(", ")}`);
+			throw new Error(`timed out waiting for ${reasons.length} active work item(s): ${reasons.join("; ")}`);
 		}
-		options.onDrainWait?.(sessionIds);
+		options.onDrainWait?.(reasons);
 		await runtime.sleep(1_000);
 	}
 }
@@ -1715,10 +1719,11 @@ export default class Daemon extends Command {
 		if (!isDaemonAction(action)) throw new CliUsageError(`Unknown action: ${action}`);
 
 		const paths = resolveDaemonPaths();
+		const defaults = hostPortsFromEnv(process.env);
 		const ports: DaemonPorts = {
-			webPort: flags["web-port"] ?? DAEMON_DEFAULT_WEB_PORT,
-			statsPort: flags["stats-port"] ?? DAEMON_DEFAULT_STATS_PORT,
-			gatewayPort: flags["gateway-port"] ?? DAEMON_DEFAULT_GATEWAY_PORT,
+			webPort: flags["web-port"] ?? defaults.webPort,
+			statsPort: flags["stats-port"] ?? defaults.statsPort,
+			gatewayPort: flags["gateway-port"] ?? defaults.gatewayPort,
 		};
 
 		switch (action) {

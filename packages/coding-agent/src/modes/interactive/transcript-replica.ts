@@ -5,9 +5,9 @@
  * reads there exactly as it does in the session.
  *
  * Each entry that draws something is a {@link ReplicaTurn}. Tool results fold
- * into the turn that drew their call (rewinding a turn keeps its output), and a
- * request's usage row, which the replay flushes when the next entry starts,
- * stays with the turn it measures. Entries that draw nothing have no turn.
+ * into the turn that drew their call (rewinding a turn keeps its output), and
+ * blocks the replay mounts ahead of the entry's own blocks stay with the turn
+ * above them. Entries that draw nothing have no turn.
  */
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import { type Signal, signal, type UiNode } from "@linxiraos/pi-tui";
@@ -89,7 +89,7 @@ export class TranscriptReplica {
 			onAssistantAction: () => {},
 			messages: { ...host.messages, expanded: this.expanded, onUserAction: () => {} },
 		});
-		// Blocks the replay mounts for an entry before the entry's own: the usage row of the turn above.
+		// Blocks the replay mounts for an entry before the entry's own.
 		let head: TranscriptBlock[] = [];
 		let own = false;
 		const drawn = <T>(value: T): T => {
@@ -137,7 +137,7 @@ export class TranscriptReplica {
 		for (const { entry, message } of replayed) {
 			head = [];
 			own = false;
-			// One step replays one message; the last also closes the replay (trailing usage row, open groups).
+			// One step replays one message; the last also closes the replay (trailing blocks, open groups).
 			steps.next();
 			const blocks = transcript.blocks();
 			const added = blocks.filter(block => !seen.has(block));

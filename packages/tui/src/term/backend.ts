@@ -37,6 +37,7 @@ import { dropCutImages, holdsImage } from "../driver/images/anchor";
 import { DEFAULT_CELL } from "../driver/images/fit";
 import { KITTY_PLACEHOLDER } from "../driver/images/kitty";
 import { clipViewportImages, maskOverlayImages } from "../driver/images/viewport";
+import type { TspCommonProps } from "@linxiraos/pi-wire";
 import { bubbleEvent, bubbleKey, bubblePaste, keypathOf, pathTo } from "../dispatch";
 import type { KeyEvent } from "../events";
 import type { ScrollRequest, UiNode } from "../node";
@@ -240,6 +241,13 @@ interface Pin {
 	readonly span: number;
 }
 
+/** Whether `node` or one of its descendants carries `role`. */
+function containsRole(node: UiNode, role: string): boolean {
+	if ((node.props() as { role?: unknown }).role === role) return true;
+	for (const child of node.children()) if (containsRole(child, role)) return true;
+	return false;
+}
+
 /** Screen rows above an inline viewport at this size (0 without a pin that reaches it). */
 function screenAbove(pin: Pin | undefined, width: number, height: number): number {
 	if (!pin || pin.width !== width || pin.height !== height) return 0;
@@ -252,6 +260,13 @@ interface Placed {
 	readonly top: number;
 	/** Viewport column of the block's first column. */
 	readonly left: number;
+}
+
+/** A fixed right rail painted beside the main column. */
+interface SidePanel {
+	/** Columns the rail owns; the main column keeps the rest. */
+	readonly width: number;
+	readonly block: Block;
 }
 
 /**
@@ -822,6 +837,59 @@ export class TermBackend {
 		return paintNode(this.#env, node, width, height);
 	}
 
+	/**
+	 * The fixed right rail for this frame, if the surface declares one. Its
+	 * width is the rail node's `basis` (the frame's SIDEBAR_WIDTH) or a
+	 * compact default when a host wires a rail without one; the main column
+	 * keeps at least one column.
+	 */
+	#sidePanel(columns: number, height: number): SidePanel | undefined {
+		const nodes = this.#surface.side();
+		if (nodes.length === 0) return undefined;
+		let width = 0;
+		for (const node of nodes) {
+			const props = node.props();
+			if (!("basis" in props)) continue;
+			const basis = props.basis;
+			if (typeof basis === "number" && Number.isFinite(basis) && basis > 0)
+				width = Math.max(width, Math.floor(basis));
+		}
+		if (width <= 0) width = Math.min(24, columns);
+		width = Math.min(width, Math.max(0, columns - 1));
+		if (width <= 0) return undefined;
+		const rows: string[] = [];
+		const hits: Hit[] = [];
+		for (const node of nodes) {
+			if (rows.length >= height) break;
+			const block = this.#paint(node, width, Math.max(0, height - rows.length));
+			const at = rows.length;
+			for (const row of block.rows) rows.push(row);
+			for (const hit of block.hits ?? []) hits.push({ ...hit, row: hit.row + at });
+		}
+		if (rows.length === 0) return undefined;
+		return {
+			width,
+			block: { rows: rows.slice(0, height), ...(hits.length > 0 ? { hits } : {}) },
+		};
+	}
+
+	/** Place the rail in the rightmost columns of `rows`, beside the main column. */
+	#compositeSide(
+		rows: string[],
+		panel: SidePanel | undefined,
+		contentWidth: number,
+		hits: { hit: Hit; top: number; left: number }[],
+	): void {
+		if (!panel) return;
+		const sideRows = panel.block.rows;
+		for (let row = 0; row < rows.length; row++) {
+			const base = padTo(truncate(rows[row] ?? "", contentWidth, ""), contentWidth);
+			const side = sideRows[row];
+			rows[row] = side === undefined ? base : base + padTo(truncate(side, panel.width, ""), panel.width);
+		}
+		for (const hit of panel.block.hits ?? []) hits.push({ hit, top: hit.row, left: contentWidth });
+	}
+
 	/** History must be written again: the next frame prepares a replay (a batch not yet written is dropped). */
 	#requestReplay(): void {
 		this.#replay = true;
@@ -941,8 +1009,10 @@ export class TermBackend {
 	}
 
 	#compose(): FramePlan {
-		const width = Math.max(1, this.#driver.columns);
+		const screenWidth = Math.max(1, this.#driver.columns);
 		const height = Math.max(1, this.#driver.rows);
+		const side = this.#sidePanel(screenWidth, height);
+		const width = Math.max(1, screenWidth - (side?.width ?? 0));
 		const flush = this.#flushing;
 		const hits: { hit: Hit; top: number; left: number }[] = [];
 		let cursor: Cell | null = null;
@@ -956,7 +1026,7 @@ export class TermBackend {
 		const place = (rows: string[], node: UiNode): void => {
 			// Modal sheets own the pointer everywhere, including their margins and non-interactive rows.
 			if (node.kind === "overlay" && (node.props() as { modal?: boolean }).modal) hits.length = 0;
-			const overlayCols = node.kind === "overlay" ? overlayWidth(node, width) : width;
+			const overlayCols = node.kind === "overlay" ? overlayWidth(node, screenWidth) : screenWidth;
 			const block = this.#paint(node, overlayCols);
 			const anchor = layerAnchor(node);
 			while (rows.length < Math.min(height, block.rows.length)) rows.unshift("");
@@ -966,7 +1036,7 @@ export class TermBackend {
 					: anchor === "bottom"
 						? Math.max(0, rows.length - block.rows.length)
 						: Math.max(0, Math.floor((rows.length - block.rows.length) / 2));
-			const left = Math.max(0, Math.floor((width - overlayCols) / 2));
+			const left = Math.max(0, Math.floor((screenWidth - overlayCols) / 2));
 			if (this.#window)
 				this.#pointerCovers.push({
 					top,
@@ -980,7 +1050,7 @@ export class TermBackend {
 				fullscreenSession && this.#options.images
 					? maskOverlayImages(rows, top, block.rows.length, left, overlayCols, this.#options.images.cell().w)
 					: undefined;
-			composite(rows, block, top, left, width, fullscreenSession);
+			composite(rows, block, top, left, screenWidth, fullscreenSession);
 			restore?.();
 			if (block.cursor) cursor = { row: top + block.cursor.row, col: left + block.cursor.col };
 			for (const hit of block.hits ?? []) hits.push({ hit, top, left });
@@ -990,7 +1060,7 @@ export class TermBackend {
 		if (this.#search && (flush || !this.#searchable())) this.#closeSearch();
 		if (fullscreenAt !== -1) {
 			this.#leavePointerWindow();
-			const block = this.#paint(layer[fullscreenAt]!, width, height);
+			const block = this.#paint(layer[fullscreenAt]!, screenWidth, height);
 			const rows = block.rows.slice(0, height);
 			while (rows.length < height) rows.push("");
 			cursor = block.cursor ?? null;
@@ -1007,7 +1077,7 @@ export class TermBackend {
 				node => node.kind === "overlay" && (node.props() as { modal?: boolean }).modal === true,
 			);
 			if (modal) this.#pointer?.blur();
-			const session = this.#composeSession(width, height, hits, !modal);
+			const session = this.#composeSession(screenWidth, height, hits, !modal);
 			cursor = session.cursor;
 			for (const node of layer) place(session.rows, node);
 			this.#hits = hits;
@@ -1022,11 +1092,36 @@ export class TermBackend {
 		let dockRows = 0;
 		/** Dock rows drawn over the transcript (a completion popup): they take no room from `main`. */
 		let covering = 0;
-		for (const node of this.#surface.dock()) {
-			const block = this.#paint(node, width);
+		const dockNodes = this.#surface.dock();
+		const startNode = dockNodes.find(node => containsRole(node, "zeta.start.screen"));
+		const startScreen = startNode !== undefined;
+		let dockBlocks: (Block | undefined)[] | undefined;
+		if (startNode) {
+			let otherRows = 0;
+			dockBlocks = dockNodes.map(node => {
+				if (node === startNode) return undefined;
+				const block = this.#paint(node, width);
+				otherRows += block.rows.length;
+				return block;
+			});
+			dockBlocks[dockNodes.indexOf(startNode)] = this.#paint(startNode, width, Math.max(1, height - otherRows));
+		}
+		for (let index = 0; index < dockNodes.length; index++) {
+			const block = dockBlocks?.[index] ?? this.#paint(dockNodes[index]!, width);
 			dock.push({ block, top: dockRows, left: 0 });
 			dockRows += block.rows.length;
 			covering += Math.min(block.covering ?? 0, block.rows.length);
+		}
+		// Optional fixed header (connected-mode session tabs): pinned above the
+		// live transcript in the app-owned viewport, never written to history.
+		const header: Placed[] = [];
+		let headerRows = 0;
+		if (!flush) {
+			for (const node of this.#surface.header?.() ?? []) {
+				const block = this.#paint(node, width);
+				header.push({ block, top: headerRows, left: 0 });
+				headerRows += block.rows.length;
+			}
 		}
 
 		// The committed prefix of main stays in history; the rest is live.
@@ -1038,7 +1133,7 @@ export class TermBackend {
 		// Whether a resize replays history at its new width (else blocks leave history whole: see below).
 		const rowWise = this.#driver.replaysOnResize?.() ?? true;
 		this.#checkEmitted(main, start, width, rowWise);
-		const capacity = flush ? 0 : Math.max(0, height - dockRows + covering);
+		const capacity = flush ? 0 : Math.max(0, height - dockRows + covering - headerRows);
 		// An unwritten batch is prepared again when anything that decided it changed: the geometry, the
 		// blocks in `main`, or the rows of a block it painted (a replay it was stays owed).
 		const offered = this.#pending;
@@ -1312,6 +1407,19 @@ export class TermBackend {
 			}
 		}
 		const viewport: string[] = [];
+		/** Header rows prepended at the top of the viewport (connected-mode tabs). */
+		for (const placed of header) {
+			const top = viewport.length;
+			for (const row of placed.block.rows) viewport.push(row);
+			if (placed.block.cursor)
+				cursor = {
+					row: top + placed.block.cursor.row,
+					col: placed.left + placed.block.cursor.col,
+				};
+			for (const hit of placed.block.hits ?? []) hits.push({ hit, top: top + placed.top, left: placed.left });
+		}
+		const headerRowCount = viewport.length;
+		const headerHitEnd = hits.length;
 		/** Viewport rows of a block whose head is in history right above the viewport: its images may reach up there. */
 		let joinedEnd = 0;
 		if (summary > 0) {
@@ -1338,19 +1446,20 @@ export class TermBackend {
 			for (let row = from; row < block.rows.length; row++) viewport.push(block.rows[row]!);
 			// Block rows above `from` sit right above it only when they are in history and the block opens the
 			// viewport; how many are still on screen is known once the viewport is placed (below).
-			if (start === 0 && from === skipAt(i)) joinedEnd = viewport.length;
+			if (start === headerRowCount && from === skipAt(i)) joinedEnd = viewport.length;
 			else dropCutImages(viewport, start);
 			if (block.cursor && block.cursor.row >= from && this.#surface.focused())
 				cursor = { row: top + block.cursor.row, col: block.cursor.col };
 			for (const hit of block.hits ?? []) if (hit.row >= from) hits.push({ hit, top, left: 0 });
 		}
-		const clipped = Math.max(0, viewport.length - capacity);
+		const clipped = Math.max(0, viewport.length - headerRowCount - capacity);
 		if (clipped > 0) {
-			viewport.splice(0, clipped);
-			dropCutImages(viewport, 0);
+			viewport.splice(headerRowCount, clipped);
+			dropCutImages(viewport, headerRowCount);
 			joinedEnd = 0;
-			if (cursor) cursor = cursor.row >= clipped ? { row: cursor.row - clipped, col: cursor.col } : null;
-			for (const entry of hits) (entry as { top: number }).top -= clipped;
+			if (cursor)
+				cursor = cursor.row >= headerRowCount + clipped ? { row: cursor.row - clipped, col: cursor.col } : null;
+			for (let i = headerHitEnd; i < hits.length; i++) (hits[i] as { top: number }).top -= clipped;
 		}
 		// Once the viewport reached the bottom of the screen it keeps its height there when its content
 		// shrinks: blank rows between the live main rows and the dock (no live rows: retirement and
@@ -1359,7 +1468,7 @@ export class TermBackend {
 		let free = 0;
 		if (!flush) {
 			const pin = this.#pin;
-			const resized = !pin || pin.width !== width || pin.height !== height;
+			const resized = !pin || pin.width !== screenWidth || pin.height !== height;
 			const replay = history?.kind === "replay";
 			const fresh = resized || replay;
 			const below = fresh ? 0 : pin.below;
@@ -1367,8 +1476,10 @@ export class TermBackend {
 			const natural = viewport.length + dockRows;
 			// An internal replay starts at row zero. Keep a dock that already reached the bottom
 			// there even if the replacement transcript is short. A display reset discards the pin.
-			const pinned = !resized && pin.bottom && (!replay || dockRows > 0);
-			const bottom = pinned || below + written + natural >= height;
+			// The start screen is a transient full-height first view; it must not pin the
+			// inline viewport to the bottom once normal chat (or a report) replaces it.
+			const pinned = !resized && !startScreen && pin.bottom && (!replay || dockRows > 0);
+			const bottom = !startScreen && (pinned || below + written + natural >= height);
 			// History written under a viewport at the bottom scrolls it: the rows it covered shrink by as much.
 			const hold = pinned ? Math.min(height, (replay ? height : pin.rows) - written) : 0;
 			if (bottom && dockRows > 0) while (viewport.length + dockRows < hold) viewport.push("");
@@ -1377,15 +1488,15 @@ export class TermBackend {
 			const held = !fresh && pin.bottom ? Math.min(height, pin.span - written) : 0;
 			const span = Math.max(viewport.length + dockRows, held);
 			this.#nextPin = {
-				width,
+				width: screenWidth,
 				height,
 				below: below + written,
 				bottom,
-				reachedBottom: (bottom && dockRows > 0) || (pin?.reachedBottom ?? false),
+				reachedBottom: (bottom && dockRows > 0) || (!startScreen && (pin?.reachedBottom ?? false)),
 				rows: viewport.length + dockRows,
 				span,
 			};
-			if (joinedEnd > 0) dropCutImages(viewport, 0, joinedEnd, screenAbove(this.#nextPin, width, height));
+			if (joinedEnd > 0) dropCutImages(viewport, 0, joinedEnd, screenAbove(this.#nextPin, screenWidth, height));
 		} else if (joinedEnd > 0) dropCutImages(viewport, 0, joinedEnd);
 		const dockTop = viewport.length;
 		for (const placed of dock) {
@@ -1404,6 +1515,7 @@ export class TermBackend {
 		}
 
 		if (layer.length > 0) for (; free > 0; free--) viewport.push("");
+		this.#compositeSide(viewport, side, width, hits);
 		for (const node of layer) place(viewport, node);
 		this.#hits = hits;
 		return { ...(history ? { history } : {}), viewport, cursor };
@@ -1482,14 +1594,49 @@ export class TermBackend {
 	): { rows: string[]; cursor: Cell | null } {
 		let cursor: Cell | null = null;
 		const search = this.#search;
+		const side = this.#sidePanel(screenWidth, height);
+		const contentWidth = Math.max(1, screenWidth - (side?.width ?? 0));
 		const dock: Placed[] = [];
 		let dockRows = search ? 1 : 0;
-		for (const node of search ? [] : this.#surface.dock()) {
-			const block = this.#paint(node, screenWidth);
+		// Optional fixed header (connected-mode session tabs) sits above the
+		// transcript window and is never scrolled away.
+		const header: Placed[] = [];
+		let headerRows = 0;
+		for (const node of this.#surface.header?.() ?? []) {
+			const block = this.#paint(node, contentWidth);
+			header.push({ block, top: headerRows, left: 0 });
+			headerRows += block.rows.length;
+		}
+		const dockNodes = search ? [] : this.#surface.dock();
+		const startNode = dockNodes.find(node => containsRole(node, "zeta.start.screen"));
+		let dockBlocks: (Block | undefined)[] | undefined;
+		if (startNode) {
+			let otherRows = 0;
+			dockBlocks = dockNodes.map(node => {
+				if (node === startNode) return undefined;
+				const block = this.#paint(node, contentWidth);
+				otherRows += block.rows.length;
+				return block;
+			});
+			dockBlocks[dockNodes.indexOf(startNode)] = this.#paint(
+				startNode,
+				contentWidth,
+				Math.max(1, height - headerRows - otherRows - (search ? 1 : 0)),
+			);
+		}
+		for (let index = 0; index < dockNodes.length; index++) {
+			const node = dockNodes[index]!;
+			const block = dockBlocks?.[index] ?? this.#paint(node, contentWidth);
 			// Inline dock painters include breathing room between the ledger and controls.
 			// On the fixed screen give leading, purely decorative blank rows back to the transcript.
 			let skip = 0;
-			if (!dockRows && block.rows[0] === "" && !block.covering && !block.rows.some(holdsImage)) {
+			if (
+				node !== startNode &&
+				!dockRows &&
+				block.rows[0] === "" &&
+				!block.covering &&
+				!block.rows.some(holdsImage)
+			) {
 				while (
 					block.rows[skip] === "" &&
 					block.cursor?.row !== skip &&
@@ -1500,15 +1647,15 @@ export class TermBackend {
 			dock.push({ block, top: dockRows - skip, left: 0 });
 			dockRows += block.rows.length - skip;
 		}
-		const room = Math.max(0, height - dockRows);
+		const room = Math.max(0, height - dockRows - headerRows);
 		const main = this.#surface.main();
-		const lane = screenWidth > 1 && (this.#options.scrollbar?.() ?? true);
-		const width = lane ? screenWidth - 1 : screenWidth;
-		const doc = this.#document(width);
+		const lane = contentWidth > 1 && (this.#options.scrollbar?.() ?? true);
+		const docWidth = lane ? contentWidth - 1 : contentWidth;
+		const doc = this.#document(docWidth);
 		const size = (i: number): number => doc.entry(main[i]!)?.size ?? 0;
 
 		if (search) {
-			this.#anchor = search.reveal(main, i => this.#paint(main[i]!, width).rows, size, this.#anchor, room);
+			this.#anchor = search.reveal(main, i => this.#paint(main[i]!, docWidth).rows, size, this.#anchor, room);
 		}
 
 		const maxTop = Math.max(0, doc.rows - room);
@@ -1529,7 +1676,7 @@ export class TermBackend {
 			const rows = size(i);
 			if (rows === 0) continue;
 			const node = main[i]!;
-			const block = this.#paint(node, width);
+			const block = this.#paint(node, docWidth);
 			const lead = rows - block.rows.length;
 			// Window row of the block's first row (negative: cut above the window).
 			const top = window.length + lead - (i === index ? skip : 0);
@@ -1544,22 +1691,23 @@ export class TermBackend {
 			}
 			if (block.cursor && this.#surface.focused()) {
 				const row = top + block.cursor.row;
-				if (row >= 0 && row < window.length) cursor = { row, col: block.cursor.col };
+				if (row >= 0 && row < window.length) cursor = { row: headerRows + row, col: block.cursor.col };
 			}
 			for (const hit of block.hits ?? []) {
-				if (top + hit.row >= 0 && top + hit.row + hit.height <= window.length) hits.push({ hit, top, left: 0 });
+				if (top + hit.row >= 0 && top + hit.row + hit.height <= window.length)
+					hits.push({ hit, top: headerRows + top, left: 0 });
 			}
 		}
 		dropCutImages(window, 0);
 		if (indicator) {
 			const theme = this.#options.theme();
-			window.push(truncate(theme.fg("dim", `↓ ${below} ${below === 1 ? "line" : "lines"} below`), width, ""));
+			window.push(truncate(theme.fg("dim", `↓ ${below} ${below === 1 ? "line" : "lines"} below`), docWidth, ""));
 		}
 		while (window.length < room) window.push("");
 		this.#window = {
 			top: index < main.length ? { node: main[index]!, row: skip } : undefined,
 			rows: room,
-			width,
+			width: docWidth,
 			wheel,
 		};
 
@@ -1569,17 +1717,26 @@ export class TermBackend {
 				top: offset,
 				rows: room,
 				content: Math.min(content, doc.rows - offset),
-				width,
+				width: docWidth,
 				scrollbar: lane && room > 0 && doc.rows > room,
 			},
 			window,
 			this.#options.theme(),
 		);
-		const rows = window;
+		const rows: string[] = [];
+		for (const placed of header) {
+			const top = rows.length;
+			for (const row of placed.block.rows) rows.push(row);
+			if (placed.block.cursor)
+				cursor = { row: top + placed.block.cursor.row, col: placed.left + placed.block.cursor.col };
+			for (const hit of placed.block.hits ?? []) hits.push({ hit, top: top + placed.top, left: placed.left });
+		}
+		for (const row of window) rows.push(row);
 		if (search) {
-			const bar = search.bar(this.#driver.columns, room);
+			const bar = search.bar(contentWidth, room);
 			rows.push(bar.text);
-			return { rows, cursor: { row: room, col: bar.col } };
+			this.#compositeSide(rows, side, contentWidth, hits);
+			return { rows, cursor: { row: headerRows + room, col: bar.col } };
 		}
 		const dockTop = rows.length;
 		for (const placed of dock) {
@@ -1589,6 +1746,7 @@ export class TermBackend {
 				cursor = { row: dockTop + placed.top + placed.block.cursor.row, col: placed.block.cursor.col };
 			for (const hit of placed.block.hits ?? []) hits.push({ hit, top: dockTop + placed.top, left: 0 });
 		}
+		this.#compositeSide(rows, side, contentWidth, hits);
 		// A dock taller than the screen keeps its bottom rows (the editor).
 		const over = rows.length - height;
 		if (over > 0) {
@@ -1601,7 +1759,13 @@ export class TermBackend {
 	}
 
 	#regions(): UiNode[] {
-		return [...this.#surface.layer(), ...this.#surface.dock(), ...this.#surface.main()];
+		return [
+			...this.#surface.layer(),
+			...this.#surface.dock(),
+			...this.#surface.side(),
+			...(this.#surface.header?.() ?? []),
+			...this.#surface.main(),
+		];
 	}
 
 	/**
@@ -1736,13 +1900,33 @@ export class TermBackend {
 			}
 			if (mouse.action === "press" && mouse.button === "left" && hit.act) {
 				pointer?.reset();
-				bubbleEvent(path, { type: "action", key: keypathOf(path), act: hit.act, mods: mouse.mods });
+				bubbleEvent(path, {
+					type: "action",
+					key: keypathOf(path),
+					act: hit.act,
+					...(hit.value === undefined ? {} : { value: hit.value }),
+					mods: mouse.mods,
+				});
 				return;
 			}
 			if (mouse.action === "press" && mouse.button === "left" && hit.item !== undefined) {
 				pointer?.reset();
 				bubbleEvent(path, { type: "select", key: keypathOf(path), item: hit.item });
 				return;
+			}
+			if (mouse.action === "press" && mouse.button === "left") {
+				const props = hit.node.props() as TspCommonProps;
+				const clickAct = props.actions?.click;
+				if (clickAct) {
+					pointer?.reset();
+					bubbleEvent(path, {
+						type: "action",
+						key: keypathOf(path),
+						act: clickAct,
+						mods: mouse.mods,
+					});
+					return;
+				}
 			}
 		}
 		if (pointer && !cover) {
@@ -1758,15 +1942,24 @@ export class TermBackend {
 			const row = viewportRow - top - hit.row;
 			const col = column - left - hit.col;
 			if (row < 0 || col < 0 || row >= hit.height || col >= hit.width) continue;
+			const props = hit.node.props() as TspCommonProps;
+			const act = hit.act ?? props.actions?.click;
 			next = {
 				node: hit.node,
 				...(hit.item === undefined ? {} : { item: hit.item }),
-				...(hit.act === undefined ? {} : { act: hit.act }),
+				...(act === undefined ? {} : { act }),
+				...(hit.value === undefined ? {} : { value: hit.value }),
 			};
 			break;
 		}
 		const current = this.#hover.peek();
-		if (current?.node === next?.node && current?.item === next?.item && current?.act === next?.act) return;
+		if (
+			current?.node === next?.node &&
+			current?.item === next?.item &&
+			current?.act === next?.act &&
+			current?.value === next?.value
+		)
+			return;
 		this.#hover.set(next);
 	}
 

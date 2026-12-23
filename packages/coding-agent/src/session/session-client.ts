@@ -27,6 +27,19 @@ export const SESSION_CLIENTS: readonly SessionClient[] = ["cli", "web", "desktop
 /** HTTP header a transport may use to declare the client it actually is. */
 export const SESSION_CLIENT_HEADER = "x-zeta-client";
 
+/** HTTP header carrying comma-separated client capabilities for a session. */
+export const SESSION_CAPABILITIES_HEADER = "x-zeta-capabilities";
+
+/** Explicit capability: host-owned session gets the local plugin dev lifecycle. */
+export const DEV_PLUGINS_CAPABILITY = "dev-plugins";
+
+/** Whether the request declares the dev-plugins session capability. */
+export function hasDevPluginsCapability(headers: Headers): boolean {
+	const raw = headers.get(SESSION_CAPABILITIES_HEADER);
+	if (!raw) return false;
+	return raw.split(",").some(part => part.trim().toLowerCase() === DEV_PLUGINS_CAPABILITY);
+}
+
 /**
  * Validate a persisted/client-supplied kind. Anything outside the closed set —
  * including a missing field on a legacy transcript — reads as absent (unknown),

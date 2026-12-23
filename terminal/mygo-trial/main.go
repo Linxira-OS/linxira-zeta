@@ -35,6 +35,7 @@ func main() {
 	nativeTitlebar := flag.Bool("native-titlebar", false, "use MyGo's hidden title bar with native window controls")
 	legacyWebView := flag.Bool("legacy-webview", false, "roll back to the P1 React renderer in a system WebView")
 	flag.Parse()
+	preferBundledZetacode()
 	var err error
 	if *legacyWebView {
 		err = run(*dist, *profile, *smoke, *nativeTitlebar)

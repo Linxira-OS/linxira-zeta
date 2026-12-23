@@ -1,5 +1,7 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
+// Zeta modification: 2026-12-22; see terminal/ZETA-MODIFICATIONS.md.
+// Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 
 package blockcontroller
 
@@ -17,6 +19,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/jobcontroller"
 	"github.com/wavetermdev/waveterm/pkg/remote"
 	"github.com/wavetermdev/waveterm/pkg/remote/conncontroller"
+	"github.com/wavetermdev/waveterm/pkg/resourcecontrol"
 	"github.com/wavetermdev/waveterm/pkg/shellexec"
 	"github.com/wavetermdev/waveterm/pkg/util/shellutil"
 	"github.com/wavetermdev/waveterm/pkg/utilds"
@@ -97,6 +100,8 @@ func (dsc *DurableShellController) getRuntimeStatus_withlock() BlockControllerRu
 	rtn.BlockId = dsc.BlockId
 	rtn.ShellProcStatus = dsc.getJobStatus_withlock()
 	rtn.ShellProcConnName = dsc.ConnName
+	rtn.ResourceMode = resourcecontrol.ModeUnsupported
+	rtn.ResourceError = "hard resource limits are not supported for durable SSH sessions"
 	return rtn
 }
 

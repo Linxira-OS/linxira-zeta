@@ -223,11 +223,19 @@ describe("SQLite tool support", () => {
 			order: "created:desc",
 			where: undefined,
 		});
-		expect(parseSqliteSelector("", "q=SELECT+1")).toEqual({ kind: "raw", sql: "SELECT 1" });
-		expect(parseSqliteSelector("", "q=SELECT+1&limit=5&offset=10")).toEqual({
+		expect(parseSqliteSelector("", "q=SELECT%201")).toEqual({ kind: "raw", sql: "SELECT 1" });
+		expect(parseSqliteSelector("", "q=SELECT%201&limit=5&offset=10")).toEqual({
 			kind: "raw",
 			sql: "SELECT 1",
 			page: { limit: 5, offset: 10 },
+		});
+		// SQLite selectors carry raw SQL: `+` stays literal, while `%20`/`%2B` decode.
+		expect(parseSqliteSelector("", "q=SELECT%201%20+%201")).toEqual({ kind: "raw", sql: "SELECT 1 + 1" });
+		expect(parseSqliteSelector("", "q=SELECT%20'a%2Bb'")).toEqual({ kind: "raw", sql: "SELECT 'a+b'" });
+		expect(parseSqliteSelector("users", "where=name%20LIKE%20'a+b'")).toMatchObject({
+			kind: "query",
+			table: "users",
+			where: "name LIKE 'a+b'",
 		});
 	});
 
@@ -254,11 +262,11 @@ describe("SQLite tool support", () => {
 
 		await expect(
 			readTool.execute("sqlite-clean-wal-write", {
-				path: `${walPath}?q=INSERT+INTO+entries+(value)+VALUES+('mutated')`,
+				path: `${walPath}?q=INSERT%20INTO%20entries%20(value)%20VALUES%20('mutated')`,
 			}),
 		).rejects.toThrow();
 		const result = await readTool.execute("sqlite-clean-wal-count", {
-			path: `${walPath}?q=SELECT+COUNT(*)+AS+count+FROM+entries`,
+			path: `${walPath}?q=SELECT%20COUNT(*)%20AS%20count%20FROM%20entries`,
 		});
 
 		expect(getText(result)).toContain("| 1");
@@ -420,6 +428,46 @@ describe("SQLite tool support", () => {
 		expect(text).not.toContain("Bob");
 	});
 
+	it("reads 64-bit INTEGER values above 2^53 without JS number rounding", async () => {
+		const dbPath = path.join(tmpDir, "int64.sqlite");
+		const db = new Database(dbPath);
+		try {
+			db.run(`
+				CREATE TABLE counters (
+					id INTEGER PRIMARY KEY,
+					value INTEGER NOT NULL
+				);
+				INSERT INTO counters (id, value) VALUES
+					(1, 9007199254740993),
+					(2, -9007199254740993),
+					(3, 9223372036854775807),
+					(9007199254740993, 42);
+			`);
+		} finally {
+			db.close();
+		}
+
+		const table = getText(
+			await readTool.execute("sqlite-int64-table", { path: `${dbPath}:counters?order=id:asc&limit=10` }),
+		);
+		expect(table).toContain("9007199254740993");
+		expect(table).toContain("-9007199254740993");
+		expect(table).toContain("9223372036854775807");
+		expect(table).not.toContain("9007199254740992");
+		expect(table).not.toContain("9223372036854776000");
+
+		const row = getText(await readTool.execute("sqlite-int64-row", { path: `${dbPath}:counters:9007199254740993` }));
+		expect(row).toContain("id: 9007199254740993");
+		expect(row).toContain("value: 42");
+
+		const raw = getText(
+			await readTool.execute("sqlite-int64-raw", {
+				path: `${dbPath}?q=${encodeURIComponent("SELECT value FROM counters WHERE id = 1")}`,
+			}),
+		);
+		expect(raw).toContain("9007199254740993");
+	});
+
 	it.each([
 		["where=status='active'", ["Eve", "Frank"]],
 		["order=created:desc", ["Dave", "Carol"]],
@@ -459,10 +507,38 @@ describe("SQLite tool support", () => {
 		expect(text).toContain("Third; note");
 	});
 
+	it("preserves literal plus signs in raw arithmetic and LIKE selectors", async () => {
+		const dbPath = path.join(tmpDir, "plus-selector.sqlite");
+		const db = new Database(dbPath);
+		try {
+			db.run(`
+				CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+				INSERT INTO items (id, name) VALUES (1, 'a+b'), (2, 'ab');
+			`);
+		} finally {
+			db.close();
+		}
+
+		const arithmetic = getText(
+			await readTool.execute("sqlite-plus-arithmetic", {
+				path: `${dbPath}?q=SELECT%20id%20+%2010%20AS%20shifted%20FROM%20items%20WHERE%20id%20=%201`,
+			}),
+		);
+		expect(arithmetic).toContain("11");
+
+		const like = getText(
+			await readTool.execute("sqlite-plus-like", {
+				path: `${dbPath}:items?where=name%20LIKE%20'a+b'`,
+			}),
+		);
+		expect(like).toContain("a+b");
+		expect(like).not.toMatch(/\|\s+ab\s+\|/);
+	});
+
 	it("rejects mutating raw queries on the readonly connection", async () => {
 		await expect(
 			readTool.execute("sqlite-raw-write", {
-				path: `${sqlitePath}?q=INSERT+INTO+users+(name,email,status,created)+VALUES+('X','x@example.com','active',7)`,
+				path: `${sqlitePath}?q=INSERT%20INTO%20users%20(name,email,status,created)%20VALUES%20('X','x@example.com','active',7)`,
 			}),
 		).rejects.toThrow(/readonly/i);
 	});
@@ -514,8 +590,8 @@ describe("SQLite tool support", () => {
 	});
 
 	it("names the fix when raw ?q= queries carry a table selector or table-only parameters", () => {
-		expect(() => parseSqliteSelector("users", "q=SELECT+1")).toThrow("drop ':users' from the path");
-		expect(() => parseSqliteSelector("", "q=SELECT+1&where=id=1")).toThrow("put 'where' into the SQL");
+		expect(() => parseSqliteSelector("users", "q=SELECT%201")).toThrow("drop ':users' from the path");
+		expect(() => parseSqliteSelector("", "q=SELECT%201&where=id=1")).toThrow("put 'where' into the SQL");
 	});
 
 	it("pages raw ?q= statements of every shape", async () => {

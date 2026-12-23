@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { buildModel } from "../src/build";
+import { DEFAULT_MODEL_PER_PROVIDER } from "../src/provider-models/descriptors";
 import type { ModelSpec } from "../src/types";
 
 /** Zero-cost discovery spec, mirroring GetUsableModels (no pricing upstream). */
@@ -19,6 +20,16 @@ function spec(id: string): ModelSpec<"cursor-agent"> {
 }
 
 describe("cursor API-equivalent pricing", () => {
+	it("defaults to Opus 5.6 and prices it at the Opus 5.5 card", () => {
+		expect(DEFAULT_MODEL_PER_PROVIDER.cursor).toBe("claude-opus-5-6");
+		expect(buildModel(spec("claude-opus-5-6")).cost).toMatchObject({
+			input: 4,
+			output: 20,
+			cacheRead: 0.2,
+			cacheWrite: 5,
+		});
+	});
+
 	it("prices Cursor first-party models from the Cursor rate card", () => {
 		expect(buildModel(spec("cursor-grok-4.6")).cost).toMatchObject({
 			input: 2,

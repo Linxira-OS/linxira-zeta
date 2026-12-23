@@ -1,5 +1,6 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
+// Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 
 import { contextBridge, ipcRenderer, Rectangle, webUtils, WebviewTag } from "electron";
 
@@ -37,6 +38,13 @@ contextBridge.exposeInMainWorld("api", {
             ipcRenderer.send("open-external", url);
         } else {
             console.error("Invalid URL passed to openExternal:", url);
+        }
+    },
+    openMarkdownLink: (href) => {
+        if (href && typeof href === "string") {
+            ipcRenderer.send("open-markdown-link", href);
+        } else {
+            console.error("Invalid URL passed to openMarkdownLink:", href);
         }
     },
     getEnv: (varName) => ipcRenderer.sendSync("get-env", varName),

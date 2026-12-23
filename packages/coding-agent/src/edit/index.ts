@@ -59,7 +59,7 @@ import {
 } from "../tools/file-write-fallback";
 import { outputMeta, resolveOutputMaxColumns } from "../tools/output-meta";
 import { ToolError } from "../tools/tool-errors";
-import { assertTeamWriteAllowed } from "../team/scope";
+import { assertTeamHandlerWriteAllowed, assertTeamWriteAllowed } from "../team/scope";
 import { DEFAULT_MAX_COLUMN } from "../tools/streaming-output";
 import { type EditMode, getPatchInputMode } from "../tools/details/edit";
 import { resolveEditMode, resolveEditToolMode } from "../utils/edit-mode";
@@ -1028,6 +1028,9 @@ export class EditTool implements AgentTool<TInput> {
 			}
 			return { path: mirror, planWritable: false };
 		}
+		// Guard before fetching/mirroring: a Team worker cannot bypass its module
+		// scope through a remote URL that has no local backing file.
+		assertTeamHandlerWriteAllowed(this.session, url);
 		let source: RemoteEditSource;
 		try {
 			source = await remote.hooks.fetch(remote.url, call.resolveContext);
@@ -1187,6 +1190,7 @@ export class EditTool implements AgentTool<TInput> {
 		if (request.op !== "update" || request.content === undefined) {
 			throw new ToolError(updateOnlyRefusal(remote.scheme, request.op, fetched.url), { path: request.path });
 		}
+		assertTeamHandlerWriteAllowed(this.session, fetched.url);
 		try {
 			await remote.hooks.update(
 				remote.url,

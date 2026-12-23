@@ -27,6 +27,76 @@ func TestSemanticToneMapping(t *testing.T) {
 	}
 }
 
+// TestSharedNumericScaleParity pins the Go constants to the shared contract in
+// document/agents/surface/design-tokens.md. The palette stays surface-specific
+// (LightTheme/DarkTheme above); only the spacing, radius and type ladder is
+// portable across TSP, pages, Stats and MyGo.
+func TestSharedNumericScaleParity(t *testing.T) {
+	spacing := []struct {
+		name string
+		got  float32
+		want float32
+	}{
+		{"Space2", Space2, 2},
+		{"Space4", Space4, 4},
+		{"Space6", Space6, 6},
+		{"Space8", Space8, 8},
+		{"Space10", Space10, 10},
+		{"Space12", Space12, 12},
+		{"Space14", Space14, 14},
+		{"Space16", Space16, 16},
+		{"Space20", Space20, 20},
+		{"Space24", Space24, 24},
+		{"Space32", Space32, 32},
+		{"SpaceTiny", SpaceTiny, 2},
+		{"SpaceXS", SpaceXS, 4},
+		{"SpaceSM", SpaceSM, 8},
+		{"SpaceMD", SpaceMD, 12},
+		{"SpaceLG", SpaceLG, 16},
+		{"SpaceXL", SpaceXL, 24},
+	}
+	for _, tc := range spacing {
+		if tc.got != tc.want {
+			t.Errorf("%s = %v, want %v", tc.name, tc.got, tc.want)
+		}
+	}
+
+	radius := []struct {
+		name string
+		got  float32
+		want float32
+	}{
+		{"RadiusSM", RadiusSM, 6},
+		{"RadiusMD", RadiusMD, 9},
+		{"RadiusLG", RadiusLG, 12},
+		{"RadiusXL", RadiusXL, 16},
+		{"RadiusPill", RadiusPill, 999},
+	}
+	for _, tc := range radius {
+		if tc.got != tc.want {
+			t.Errorf("%s = %v, want %v", tc.name, tc.got, tc.want)
+		}
+	}
+
+	typography := []struct {
+		name string
+		got  float32
+		want float32
+	}{
+		{"FontXS", FontXS, 11},
+		{"FontSM", FontSM, 12},
+		{"FontMD", FontMD, 14},
+		{"FontLG", FontLG, 16},
+		{"FontXL", FontXL, 18},
+		{"Font2XL", Font2XL, 22},
+	}
+	for _, tc := range typography {
+		if tc.got != tc.want {
+			t.Errorf("%s = %v, want %v", tc.name, tc.got, tc.want)
+		}
+	}
+}
+
 func TestApplicationThemesUseOwnPalette(t *testing.T) {
 	light := LightTheme()
 	dark := DarkTheme()
@@ -86,7 +156,7 @@ func TestThemeSemanticContrast(t *testing.T) {
 	light := LightTheme()
 	dark := DarkTheme()
 	type pair struct {
-		name  string
+		name   string
 		fg, bg s.Color
 	}
 	cases := []pair{

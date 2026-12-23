@@ -1,7 +1,9 @@
 .zeta-pages-root {
 	display: flex;
 	flex-direction: column;
-	min-height: 100vh;
+	height: 100dvh;
+	max-height: 100dvh;
+	overflow: hidden;
 	background: var(--bg);
 	color: var(--text);
 }
@@ -26,14 +28,17 @@
 	gap: var(--sp-4);
 }
 
-.zp-nav button {
+.zp-nav button,
+.zp-nav a {
 	padding: var(--sp-4) var(--sp-12);
 	border: 1px solid transparent;
 	border-radius: var(--r-6);
 	color: var(--text-2);
+	text-decoration: none;
 }
 
-.zp-nav button:hover {
+.zp-nav button:hover,
+.zp-nav a:hover {
 	background: var(--surface-hover);
 	color: var(--text);
 }
@@ -130,6 +135,31 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background: rgb(0 0 0 / 55%);
+	background: var(--overlay);
 	z-index: 100;
+}
+
+@media (max-width: 760px) {
+	.zp-bar {
+		flex-wrap: wrap;
+		gap: var(--sp-8);
+		padding: var(--sp-8) var(--sp-12);
+	}
+
+	.zp-nav {
+		order: 3;
+		width: 100%;
+		overflow-x: auto;
+		flex-wrap: nowrap;
+	}
+
+	.zp-nav button,
+	.zp-nav a {
+		flex: none;
+		white-space: nowrap;
+	}
+
+	.zp-main {
+		padding: var(--sp-12);
+	}
 }

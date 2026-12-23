@@ -65,6 +65,8 @@ export const ZH_GROUP_LABELS: Record<string, string> = {
 	"Rules (TTSR)": "规则（TTSR）",
 	Experimental: "实验性",
 	"Auto-Learn": "自动学习",
+	Dreaming: "梦境",
+	Output: "输出",
 	Mnemopi: "记忆模型",
 	Taste: "写法先进",
 	Catalog: "模型目录",
@@ -144,7 +146,28 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	"tui.screen": {
 		label: "屏幕模式",
 		description:
-			"普通终端中会话的绘制位置（Tern 自己绘制）：inline 把记录留在终端回滚区；fullscreen 使用备用屏幕，输入框固定在底部，记录在应用内滚动（PgUp/PgDn、Ctrl+Home/Ctrl+End、滚轮），退出时写回终端，除非关闭 Fullscreen Exit Transcript。拖拽选择文本；双击选词，三击选行。⇧+拖拽（iTerm2 为 Option+拖拽）绕过应用选择",
+			"普通终端中会话的绘制位置（Tern 自己绘制）。fullscreen（默认）使用备用屏幕，输入框固定在底部，记录在应用内滚动并带右侧滚动条（PgUp/PgDn、Ctrl+Home/Ctrl+End、滚轮），退出时写回终端，除非关闭 Fullscreen Exit Transcript。inline 把记录留在终端回滚区。拖拽选择文本；双击选词，三击选行。⇧+拖拽（iTerm2 为 Option+拖拽）绕过应用选择",
+	},
+	"tui.fullscreenMouse": {
+		label: "全屏鼠标",
+		description:
+			"在全屏记录中捕获拖拽与滚轮上报。关闭后无需修饰键即可原生选择文本并只用键盘滚动；模态选择器仍可请求鼠标上报",
+	},
+	"tui.copyOnSelect": {
+		label: "选择即复制",
+		description: "全屏模式下松开鼠标即复制选中的记录文本。关闭后需使用复制选区快捷键",
+	},
+	"tui.scrollbar": {
+		label: "全屏滚动条",
+		description: "全屏记录溢出时在右侧显示可交互滚动条。关闭后改为显示紧凑的剩余行数提示",
+	},
+	"tui.wheelLines": {
+		label: "全屏滚轮行数",
+		description: "每次滚轮上报滚动的行数；0 表示自动匹配滚轮速度",
+	},
+	"tui.exitTranscript": {
+		label: "全屏退出时写回记录",
+		description: "正常退出全屏时把记录写回普通屏幕。关闭后保持原屏幕不变",
 	},
 	"find.timeoutMs": {
 		label: "查找超时",
@@ -220,6 +243,10 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	autoResume: {
 		label: "自动恢复",
 		description: "自动恢复当前目录中的最近会话",
+	},
+	"resume.recentCount": {
+		label: "恢复页近期会话数",
+		description: "全项目恢复页中每个项目默认展开的近期会话数量；默认 3。",
 	},
 	"backend.enabled": {
 		label: "启用后端模式",
@@ -617,7 +644,7 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	"tui.mouse": {
 		label: "鼠标点击聚焦",
 		description:
-			"捕获主会话中的鼠标点击，使活跃的子智能体卡片和 HUD 行可以点击聚焦，目标上会显示悬停高亮。启用时原生的文本选择变为 Shift+拖拽，滚轮滚动变为 Shift+滚轮",
+			"捕获主会话中的鼠标点击，使活跃的子智能体卡片、HUD 行和控件可以点击聚焦，目标上会显示悬停高亮（默认开启）；扩展链接的点击会交给扩展（链接提示键可在不启用鼠标时选择）。启用时原生的文本选择变为 Shift+拖拽，内联模式下鼠标捕获会停止原生滚轮滚动——请使用终端键盘滚动或关闭此选项",
 	},
 	"tui.vimMode": {
 		label: "Vim 编辑模式",
@@ -643,7 +670,8 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	},
 	"tui.sidebar": {
 		label: "侧边栏",
-		description: "显示右侧边栏（上下文仪表、任务、子代理、MCP 健康状态，以及缓存的 git 分支/状态/最近提交）",
+		description:
+			"终端宽度足够时显示右侧边栏（上下文仪表、任务、子代理、MCP 健康状态，以及缓存的 git 分支/状态/最近提交）；宽度不足时自动隐藏",
 	},
 	"tui.sidebarWidgets": {
 		label: "侧边栏小组件",
@@ -665,21 +693,17 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		label: "子智能体实时预览",
 		description: "在每个固定的子智能体行下方显示其当前（或最近一次）工具调用",
 	},
-	"display.hideToolActivity": {
-		label: "隐藏工具活动",
-		description: "从记录中隐藏模型发起的工具调用和结果",
-	},
 	"display.pinnedAgents": {
 		label: "固定智能体",
 		description: "编辑器上方的固定活跃智能体跳转列表（off 隐藏；collapsed 显示数行并可展开；full 列出全部）",
 	},
 	"display.showTokenUsage": {
 		label: "显示 token 用量",
-		description: "在助手消息上显示每轮 token 用量",
+		description: "在助手消息的轮次页脚显示 token 用量、费用和步数",
 	},
 	"display.showTurnTime": {
 		label: "显示轮次耗时",
-		description: "在助手消息的用量行上显示从提示到产出结束的总耗时（含工具调用）",
+		description: "在轮次页脚显示从提示到产出结束的总耗时（含工具调用）",
 	},
 	"display.cacheMissMarker": {
 		label: "缓存未命中标记",
@@ -1165,6 +1189,10 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	"memory.backend": {
 		label: "记忆后端",
 		description: "关闭、本地摘要管线、Mnemopi SQLite 或 Hindsight 远程记忆",
+	},
+	"memory.dreaming.enabled": {
+		label: "人格梦境",
+		description: "默认关闭。仅提出供审核的人格候选；需要审核界面和保留策略，且在 memory.backend 关闭时永不运行",
 	},
 	"sharpshooter.model": {
 		label: "Sharpshooter 模型",
@@ -1797,6 +1825,21 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	"mcp.enableProjectConfig": {
 		label: "MCP 项目配置",
 		description: "从项目根目录加载 .mcp.json/mcp.json",
+	},
+	"present.enabled": {
+		label: "Present HTML 报告",
+		description:
+			"暴露 `present` 工具以写入自包含 HTML 报告产物并返回紧凑卡片。关闭时仍可通过 html-report 技能写入 local:// 路径",
+	},
+	"mcp.presets.stylekit": {
+		label: "StyleKit MCP",
+		description:
+			"启用内置 StyleKit 托管 MCP 服务器（https://www.stylekit.top/mcp）。它的六个只读工具按需提供：逐个准入前不会加入请求；同名用户/项目服务器或相同 URL 条目优先",
+	},
+	"mcp.presets.sculta": {
+		label: "Sculta 3D MCP",
+		description:
+			"启用内置 Sculta 三维建模 MCP 服务器（运行上游 npx sculta-3d@0.4.7 sculta-mcp；GPL-3.0-or-later，运行时获取，不随 Zeta 分发）。启用后直接提供 eval、inspect、tx、export 四个工具；同名用户/项目服务器优先",
 	},
 	"mcp.precedence": {
 		label: "MCP 工具优先级",
@@ -2762,6 +2805,11 @@ export const ZH_OPTION_TEXTS: Partial<Record<string, { label: string; descriptio
 	"disassembler.backend::ida": { label: "IDA Pro 分析", description: "通过 idalib 分析；未检测到安装时禁用分析" },
 	"disassembler.backend::none": { label: "关闭分析", description: "只读取可执行文件元数据" },
 	"todo.midRunNudges::off": { label: "关闭", description: "运行中不提醒" },
+	"resume.recentCount::1": { label: "1" },
+	"resume.recentCount::2": { label: "2" },
+	"resume.recentCount::3": { label: "3", description: "默认。" },
+	"resume.recentCount::5": { label: "5" },
+	"resume.recentCount::10": { label: "10" },
 	"todo.midRunNudges::capped": {
 		label: "限制次数",
 		description: "每 12 次编辑或命令提醒一次。更新待办或收到用户消息前最多提醒两次",

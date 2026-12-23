@@ -1,6 +1,6 @@
 # Remote Workspaces & IM Relay
 
-When IM channels are enabled (`zetacode serve`, desktop app, or `--channels`), the
+When IM channels are enabled in `zetacode serve` (`--channels` or an enabled instance in `web.yml`), the
 **coordinator** session of the default workspace receives every inbound chat
 message. From an ordinary IM chat (WeChat / Feishu / Telegram — plain text
 only) you drive Zeta with the `!` command grammar below.
@@ -142,9 +142,12 @@ sender. `confirm` is required: `!workspace use` alone writes nothing.
 Workspace/model listings use `{n}` numbers and `[name]` labels; bot sessions
 use the stable `NN-00001` selector from `!session list`. Pass them back verbatim
 (e.g. `!session use 01-00002`, `!model {1-1}`, `!workspace use {2}`).
-`!session use` changes only the command's instance/chat/thread/sender; a
-conversation explicitly shared by other entrances keeps those siblings intact.
-The success reply names the session and its short selector, never its raw id.
+`!session use`, `!model`, `!status` and `im_control` `use_session` all resolve
+with the command's full instance/chat/thread/sender scope, so sibling threads
+of one chat stay isolated. `!session use` changes only the command's
+instance/chat/thread/sender; a conversation explicitly shared by other
+entrances keeps those siblings intact. The success reply names the session and
+its short selector, never its raw id.
 
 ## Natural-language control
 
@@ -159,10 +162,10 @@ task messages are never treated as control intents.
 ## Models (`!model`)
 
 `!model` prints available models grouped by provider with stable numbering
-(`{p-m}`); `!model {1-1}` switches this chat's target session (bot session, or
-the relay) to that model. Provider and model ids render as `[provider]` /
-`[model]`. Numbering is alphabetical and can shift after the model registry
-refreshes — always check the latest `!model` output.
+(`{p-m}`); `!model {1-1}` switches this chat/thread/sender's target session
+(bot session, or the relay) to that model. Provider and model ids render as
+`[provider]` / `[model]`. Numbering is alphabetical and can shift after the
+model registry refreshes — always check the latest `!model` output.
 
 ## Default-space sessions
 
@@ -227,19 +230,26 @@ is injected as a `[Language: zh-CN]` / `[Language: en]` prefix on the message.
   refused, while the relay coordinator keeps its documented cross-repo role.
 - `channel_send { text, to?, instance?, channel? }` — the coordinator pushes a
   message to you; `instance`/`to`/`channel` default to the current turn's
-  origin and can target another bot/platform explicitly. Outbound targets are
-  checked against `channels.instances[].allow.peers`: an agent cannot message a
-  peer the operator never authorized.
+  origin and can target another bot/platform explicitly. Outbound targets must
+  be bound to the instance (`remote.imBindings`) or allowed by the instance
+  allowlist (`allow.peers`, or `allow.mode: "all"`). The gateway
+  `POST /api/channels/send` route enforces the same bound/allowed policy and
+  requires a write-scoped credential plus the central 2FA write gate; an
+  operator/loopback caller gets no arbitrary-peer bypass.
 
 ## Plan approval (`!plan`)
 
 `!plan <task>` starts plan mode on the chat's target session (a bot session if
 one is active, else the relay coordinator). The finished plan is delivered as
 an image (text fallback) with instructions `回复 1 执行 / 2 压缩后执行 / 3 新会话
-执行 / 4 取消`. A 1-4 reply approves against **the session that produced the
-plan**, with a 30-minute expiry. Any attached surface (the deferred Web UI
-once it ships, or a companion client) can show the same plan; approving there
-uses the same `plan_approve` path.
+执行 / 4 取消`. A 1-4 reply is accepted only from the exact
+instance+chat+thread+sender that received the plan; a reply from another
+sender or sibling thread is ignored as an approval and routed as a normal
+message. Approval applies to **the session that produced the plan**, expires
+after 30 minutes, and is dropped by a cancel (4), a binding/route change, or a
+runtime restart. Any attached surface (the deferred Web UI once it ships, or a
+companion client) can show the same plan; approving there uses the same
+`plan_approve` path.
 
 ## Persistence
 
@@ -267,6 +277,58 @@ the desktop itself: it passes the access gate and is never challenged for TOTP.
 The SSH layer authenticated the person who opened the tunnel. 2FA covers phone
 and reverse-proxy access, not an SSH tunnel; do not expose a forwarded port to
 anyone you would not trust with an unlocked terminal.
+
+### Remote SSH hosts
+
+Remote SSH makes that same boundary a product surface. The remote
+`zetacode serve` owns the session, transcript, tools, model calls, memory,
+MCP, and execution; the local client only opens a managed loopback tunnel and
+attaches the full TUI (`--attach --backend-url <tunnel>`). A remote host never
+falls back to a local fork.
+
+Configure an existing SSH account as a Remote SSH host:
+
+```bash
+# existing account: promote it and use the remote serve gateway port (default
+# 43143, loopback 127.0.0.1:43143 on the remote machine)
+zetacode ssh add prod --host prod.example --user lin
+zetacode remote add prod --remote-port 43143
+
+# or create the account + Remote SSH record together
+zetacode remote add lab --host 192.0.2.10 --user lin --key ~/.ssh/id_ed25519
+
+zetacode remote list [--json]
+zetacode remote attach prod              # tunnel + full TUI attach
+zetacode remote attach prod --new        # new session on the remote host
+zetacode remote attach prod --session <id>
+zetacode remote tunnel prod              # tunnel only, prints its loopback URL
+zetacode remote remove prod
+```
+
+The tunnel is `ssh -N -n -T` with `BatchMode=yes`,
+`ExitOnForwardFailure=yes`, `StrictHostKeyChecking=accept-new`,
+`RequestTTY=no`, `PermitLocalCommand=no`, server keepalives, and a single
+`-L 127.0.0.1:<ephemeral>:127.0.0.1:<remotePort>` argument. Hosts and usernames
+that look like options are rejected; ports and arguments are validated and
+passed without a local shell. Readiness requires the loopback URL to answer
+`/api/server/identity` as Zeta; exit, timeout, cancellation, and close all
+terminate the SSH child. The local side is loopback-only and the port is
+released with the tunnel.
+
+SSH authentication is the default access boundary for a Remote SSH endpoint:
+**SSH endpoints do not require an extra Zeta TOTP**. Existing direct LAN,
+public, and reverse-proxy serve access rules (token/TLS/TOTP) are unchanged;
+per-endpoint/device 2FA policy and QR/device-key pairing are follow-up work
+(see [ADR-0195](../document/adr/0195-remote-ssh-managed-tunnel-and-host-registry.md)).
+The phone key is a device key, not an IP allowlist: pairing must authorize a
+device public key and pin the host key, never transfer a reusable private key
+through a QR code.
+
+In Zeta Terminal (MyGo), open **Remote SSH** from the command palette, the
+menu, or the add panel; it lists `zetacode remote list --json` and opens a
+terminal block that runs the bundled CLI's `remote attach <host>` through its
+managed tunnel. Native remote TSP/agent blocks and host-grouped Resume are not
+part of this first slice.
 
 ```bash
 # loopback only (default): open http://127.0.0.1:43141

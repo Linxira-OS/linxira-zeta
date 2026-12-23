@@ -9,7 +9,9 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-import { authFetch, createStepUpFetch, createPagesWebClient } from "./client";
+import { authFetch, createStepUpFetch, createPagesWebClient, normalizePagesBaseUrl } from "./client";
+import { configureGatewayTransport } from "./gatewayRequest";
+import { applyStoredTheme } from "./theme";
 import type { WebSocketLike } from "./browser-transport";
 
 const PAIR_FRAGMENT_KEY = "zeta-pair";
@@ -17,6 +19,8 @@ const LEGACY_FRAGMENT_KEY = "zeta-token";
 
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("#root is missing from index.html");
+
+applyStoredTheme();
 
 /** Read one fragment parameter and remove the whole fragment from the URL. */
 function takeFragment(key: string): string | null {
@@ -34,10 +38,16 @@ const pairCode = takeFragment(PAIR_FRAGMENT_KEY);
 // screenshot or synced tab.
 takeFragment(LEGACY_FRAGMENT_KEY);
 
+const baseUrl = normalizePagesBaseUrl(window.location.origin);
+const pagesFetch = createStepUpFetch(authFetch);
+// Gateway REST helpers (board, models, transcripts, Team Home sends) use the
+// same Serve origin and step-up auth as the Pages transport.
+configureGatewayTransport({ baseUrl, fetcher: pagesFetch });
+
 const client = createPagesWebClient({
-	baseUrl: window.location.origin,
+	baseUrl,
 	supportsContexts: true,
-	fetcher: createStepUpFetch(authFetch),
+	fetcher: pagesFetch,
 	webSocketFactory: (url: string) => new WebSocket(url) as unknown as WebSocketLike,
 });
 

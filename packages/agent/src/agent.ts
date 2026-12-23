@@ -1148,11 +1148,16 @@ export class Agent {
 	 * same cached prefix as the main loop. Callers that must pin a different prompt
 	 * (e.g. handoff generation, which uses the base prompt rather than a per-turn
 	 * `before_agent_start` hook override) pass it explicitly.
+	 *
+	 * `targetModel` selects the model whose media transform and limits the request
+	 * applies, when it differs from the active model (e.g. a compaction summary
+	 * requested on a fallback candidate).
 	 */
 	async buildSideRequestContext(
 		llmMessages: Message[],
 		systemPrompt: string[] = this.#state.systemPrompt,
 		signal?: AbortSignal,
+		targetModel?: Model,
 	): Promise<Context> {
 		const model = this.#state.model;
 		if (!model) throw new Error("No active model on agent");
@@ -1175,7 +1180,9 @@ export class Agent {
 		// Side requests reuse the main loop's sent definitions without recording their own; attached before the
 		// transform too, so a request-size clamp in it measures them.
 		context = this.#sentToolDefinitions.withInactiveTools(context, standby);
-		if (this.#transformProviderContext) context = await this.#transformProviderContext(context, model, signal);
+		if (this.#transformProviderContext) {
+			context = await this.#transformProviderContext(context, targetModel ?? model, signal);
+		}
 		context = this.#sentToolDefinitions.withInactiveTools(context, context.inactiveTools);
 		return context;
 	}

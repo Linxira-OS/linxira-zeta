@@ -25,10 +25,16 @@ type MarkdownView struct {
 func NewMarkdownView(initial string, onLink func(string)) *MarkdownView {
 	opts := &markdown.Options{PreserveLineBreaks: true}
 	if onLink != nil {
-		opts.OnLink = func(raw string) {
-			if ui.SafeToOpen(raw) {
-				onLink(raw)
+		// MyGo beta.15 OnLink reports whether the app handled the click:
+		// safe external links go to the host callback, everything else
+		// (anchors, unsupported schemes) keeps the view's built-in
+		// scrolling and filtering.
+		opts.OnLink = func(raw string) bool {
+			if !ui.SafeToOpen(raw) {
+				return false
 			}
+			onLink(raw)
+			return true
 		}
 	}
 	return &MarkdownView{text: ui.NewSignal(initial), opts: opts}

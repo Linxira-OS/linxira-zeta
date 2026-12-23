@@ -39,7 +39,7 @@ backend.
   forwarded to the backend's headless handlers instead of toggling the
   replica; `/guided-goal` starts its interview in the backend session (the
   attached TUI mirrors the interview flag), so it is no longer refused. Every other slash command is executed by the backend against
-  its own session (`/skills`, `/tools`, `/context`, `/usage`, `/jobs`,
+  its own session (`/skills`, `/tools`, `/context`, `/trajectory`, `/usage`, `/jobs`,
   `/compact`, `/handoff`, `/relay`, `/retry`, `/rename`, `/mcp`, `/todo`, `/plugins`, …),
   and its `command_output` is shown in the attached status line. `/relay [focus]`
   writes a ten-section handoff document under `.zeta/relay/` for a new
@@ -54,7 +54,7 @@ backend.
   `zetacode attach` client does answer `/help` with its own command list). `/queue` and the
   `->`/`=>` shorthands fill the backend's follow-up queue; `/btw` uses the
   backend side context. Session lifecycle is backend-owned
-  and re-attaches the client: `/new`, `/resume <id>`, `/fork`, `/branch`,
+  and re-attaches the client: `/new`, `/resume <id>`, `/fork`, `/branch` (`/rewind`),
   `/tree`, `/clear` and `/delete yes`; `/login` and `/logout` drive the
   backend's providers. `/restart` targets the backend by default
   (`/restart client` re-execs the TUI). `/omfg`, `/cleanse` and `/tan` run
@@ -74,6 +74,19 @@ backend.
   backend.
 - **Dialogs** (`select`/`confirm`/`input`/`editor`/`ask`) fan out to every
   attached surface; the first answer wins.
+
+## Remote SSH hosts
+
+`zetacode remote add <name> --host <address> [--remote-port 43143]` promotes or
+creates an SSH account entry as a Remote SSH host; `remote list` shows configured
+hosts and `remote attach <name>` opens the full TUI through a managed loopback-only
+`ssh -L` tunnel (optional `--session <id>` or `--new`). The remote `zetacode serve`
+owns sessions, tools, models, memory, and execution; the local side keeps no
+session copy and fails closed when the tunnel/identity probe fails. SSH is the
+default authentication boundary (no extra Zeta TOTP on SSH endpoints); direct
+LAN/public serve access rules are unchanged. QR device-key pairing and
+per-endpoint/device 2FA policy are follow-ups. See
+[Remote workspaces](./remote-workspaces.md#remote-ssh-hosts).
 
 ## IDE and Markdown handoff
 
@@ -96,6 +109,20 @@ TSP guest's `/ide` and `/markdown` commands use the same suspend handoff: the
 native backend closes the TSP surface (`keep: false`), runs `zetaide` in the
 block PTY so xterm displays it, then reopens TSP when `zetaide` exits. Packaged
 Terminal acceptance of that suspend path is still pending.
+
+## Rich Markdown and media replies
+
+Assistant replies support a safe Rich Markdown superset natively in TSP
+(callouts/alerts, details, tabs, columns, cards, timeline, stats, tree,
+inference badge, clickable `file:line`, diff highlight, sanitized inline SVG,
+images/media/attachments) with ordinary Markdown/plain-text degradation in
+TUI, terminal, IM, ACP and export. Multimodal attachments use artifact/blob
+references and TSP's image/media/attachment nodes; the annotator returns an
+annotated image as content. The `present` tool is default-off
+(`present.enabled=false`) and writes one offline self-contained HTML report
+artifact with a strict CSP/sandbox preview; when off, the `html-report` skill
+writes `local://<name>.html`. See [rich-markdown.md](./rich-markdown.md) and
+[`present`](./tools/present.md).
 
 ## ACP server
 
@@ -171,11 +198,34 @@ Zeta Terminal inherits Wave's code but not its telemetry: diagnostic pings,
 telemetry uploads, local telemetry writes and the Wave AI telemetry opt-in are
 disabled at the package boundary. The setting and upstream code stay for merge
 compatibility but never send or record usage.
+The native host follows platform window conventions: macOS traffic lights sit at the left, Windows/Linux controls at the right, and the action group opens files, splits, terminal search, the command palette, settings and notification settings. The `+` control follows the last tab and opens a hover add panel. Agent completion, ask and error notifications travel as OSC 9/99 and become native system notifications.
+
+Hovering a top tab or pane tab opens a native resource panel for that tab's terminal process trees: CPU, RSS, process count and top processes. Local Linux/Windows terminals can set hard CPU-core and memory caps from the same panel (0 = unlimited). Linux uses a user systemd scope, Windows a Job Object; macOS, SSH and WSL are explicitly read-only, and a Linux terminal started without a scope requires one restart. Limits are block metadata (`term:cpuquota`, `term:memlimitmb`) and are reported as enforced only by the controller status (ADR-0187).
+
+The add panel also opens built-in local Notes, Notebook, Kanban, Canvas and read-only SQLite Database views. Notes, Notebook, Kanban and Canvas store bounded block-local documents; Database runs single read-only `SELECT`/`PRAGMA`/`EXPLAIN` statements through a fixed-argument `sqlite3` process with time/output bounds and reports a missing engine instead of faking data (ADR-0188). These views do not add a document server, sync or repository writes.
+
 Zeta Terminal's web block is a tab container: `+` opens a tab, the tab strip
 switches/closes tabs, and drag reorders them. Tabs are scoped to the block and
 restored from local storage after a restart; the block's `url` meta still tracks
 the active tab for compatibility with older clients.
 
+The packaged native host carries the short bilingual Zeta Terminal guide
+([English](../terminal/mygo-trial/guide/user-guide.md) /
+[简体中文](../terminal/mygo-trial/guide/user-guide.zh-CN.md)) under
+`docs/`. Open **Help → User Guide** (`F1`) for the embedded Markdown dialog
+with an English / 简体中文 switch. The guide covers supported platforms,
+first launch, workspaces, terminals, the coding agent, browser/preview panels,
+settings, shortcuts, and troubleshooting; Zeta-specific issues belong in the
+Zeta issue tracker, not the upstream Wave Terminal project.
+
+
+## Built-in MCP presets and on-demand MCP tools
+
+Zeta ships static one-click MCP presets, starting with the hosted **StyleKit** design-reference server (`https://www.stylekit.top/mcp`, six read-only tools) and the opt-in **Sculta** 3D modeling server (`sculta`, four tools). Enable them from Tools → Discovery & MCP in `/settings` (or the Web/desktop settings tools tab), `/mcp preset list|install|uninstall|show <preset>`, the `/extensions` dashboard, `zetacode mcp preset ...`, or the agent-facing `mcp_manage` tool. Each is a normal user/global boolean setting (`mcp.presets.stylekit`, `mcp.presets.sculta`, default off), never a shadow-written `mcp.json` entry: a same-named user/project server or same-URL/connection alias wins, and project settings cannot auto-enable it. Preset toggles reconcile only the `mcp-presets` provider's servers, so unrelated MCP connections keep running. Sculta's preset runs the upstream `npx -y -p sculta-3d@0.4.7 sculta-mcp` GPL-3.0-or-later package at runtime (Zeta does not bundle or distribute it) and exposes its four tools directly; StyleKit keeps its six tools on-demand.
+
+To keep context small, MCP servers (and StyleKit by default) support `toolExposure: "on-demand"`: the server connects and caches definitions, but its `mcp__<server>_*` tools stay absent from the session registry, active set, prompt catalog, tool commands, and `xd://` listing until individually admitted with `mcp_manage request_tool` (or the existing `xd://`/runtime enable path). `mcp_manage` is a small, discoverable, profile-exempt agent tool (available top-level only, never to restricted subagents; `tools.disabled` can still remove it). Its read actions list servers/presets/counts and describe at most one tool schema; its write actions install/enable/disable/remove/reload both built-in presets and custom stdio/http MCP servers, validating config, reconciling live state, surfacing errors, and rolling back failed connections without any extra approval layer beyond normal tool approval/YOLO. CLI or package installation continues through `bash`/`plugin_manager`. `tools.disabled` remains absolute across MCP refresh/admission, SDK custom tools, late extension registration, and the design bridge, and live settings changes re-run admission. ACP-hosted sessions cannot activate a preset in their client-managed MCP session; `/mcp preset install` persists the setting for future Zeta-hosted sessions and says so. See [MCP configuration](./mcp-config.md#built-in-mcp-presets), [MCP runtime lifecycle](./mcp-runtime-lifecycle.md), and [mcp_manage](./tools/mcp_manage.md).
+
+StyleKit and Sculta are unrelated to the OpenDesign workspace bridge below: neither writes `.zeta/design.yml` or enables the `design` tool.
 
 ## Design bridge (OpenDesign)
 
@@ -184,7 +234,23 @@ Design is an **opt-in workspace bridge**, not a global setting: enabling
 commands for that workspace only. A workspace without the marker pays no
 OpenDesign startup cost and never sees the tool. The bridge adapts OpenDesign's
 MCP server and `od` CLI; it does not register the 22 raw MCP tools, install the
-daemon, or add a Work Studio panel. See [design.md](./design.md).
+daemon, or add a Work Studio panel.
+
+The agent can discover and switch the bridge itself through the existing
+discoverable, profile-exempt `mcp_manage` tool: `design_status` reports
+config/CLI/daemon/MCP status (counts only), while `design_enable` and
+`design_disable` share `/design`'s validated `.zeta/design.yml` writer and live
+reconciler (canonical `od` defaults, existing custom command/args preserved,
+cached MCP child closed on disable, normal approval/YOLO rules). When enabled,
+`design` is discoverable (tool command/catalog or `xd://design`, schema on
+demand) and honors `tools.disabled`. The `designer` agent preset can likewise be
+enabled/disabled by the agent with `manage_agent set_enabled` (member-preserving
+update to `task.disabledAgents` under the tool's host confirmation) and regrouped
+with `set_group`. See [design.md](./design.md), [manage_agent](./tools/manage-agent.md).
+
+## 3D modeling preset (Sculta)
+
+The bundled enhanced-group `modeler` preset (`三维建模师`) covers external 3D modeling through Sculta (`sculta`/`sculta-mcp`, including the opt-in built-in `sculta` MCP preset). Sculta is a separate GPL-3.0/GPL-3.0-or-later tool: it is not part of the OpenDesign bridge, and Zeta does not distribute or vendor it. Enable the default-off `mcp.presets.sculta` preset from Tools → Discovery & MCP, `/mcp preset install sculta`, the `/extensions` dashboard, CLI, or `mcp_manage` (`install`/`enable` target `sculta`); it runs the upstream `npx -y -p sculta-3d@0.4.7 sculta-mcp` package at runtime and exposes `eval`, `inspect`, `tx`, and `export`. The task contract requires strict watertight verification (`WT=ok NM=0`), lint/inspect checks, `boolean_approximate: false` for booleans, explicit units, and a reproducible source script plus scene exports (`.glb`/`.step`/`.3mf`/`.stl`/`.obj`/`.svg`/`.png`), all contained in the workspace. Modeler workers never install or bootstrap tools themselves; the contract bans copying Sculta code or assets into Zeta and fabricating outputs when the engine is missing. See [design.md](./design.md#3d-modeling-external-sculta), [ADR-0176](../document/adr/0176-sculta-3d-modeling-integration.md), and [ADR-0189](../document/adr/0189-sculta-mcp-preset.md).
 
 ## Ultra plan mode
 
@@ -226,8 +292,10 @@ Subagents are first-class: **Agent Hub** is the TUI roster with live activity,
 transcripts, steering, revive and kill (`Alt+A`, `Ctrl+S`); the live roster can
 also open from `zetaide` over ACP ([ADR-0117](../document/adr/0117-agent-and-ide-entry-points.md));
 the **mesh**
-extends `agent://` messaging across `zetacode serve` processes on one machine,
-using the same hub/`agent://`/`ctx.messaging` model. See
+extends `agent://` messaging across standalone ZETA and `zetacode serve`
+processes on one machine, using the same hub/`agent://`/`ctx.messaging` model;
+every live top-level session root is independently addressable and attached
+display replicas are never advertised as peers. See
 [agent-hub.md](./agent-hub.md) and [agent-mesh.md](./agent-mesh.md).
 
 ## Agent modes, workspaces, and IM routing
@@ -254,6 +322,10 @@ There is no report rank and no simulated management layer
 `/team hub` shows the live rooms and workers as a TUI split view **plus a
 headless text projection**; it is not only TUI. The retired Work Studio Team
 route is not a current surface ([ADR-0100](../document/adr/0100-terminal-product-line-work-studio-retirement.md)).
+For the hosted browser page, start `zetacode serve` and run `/pages team` (or
+`zetacode pages open team`): the Team page defaults to Lanes and offers a
+read-only Hex view. `/team home` and `/team hub` remain TUI views, not the HTML
+page.
 `/team attach <key>` rebinds an existing Team to a new session, keeping its
 workers and rooms; pass `--takeover` to displace a live owner. Teammate messages
 are evidence, never authority: they cannot grant tools, modes, spawn/kill rights, or user
@@ -262,7 +334,13 @@ approval, and nothing is forwarded across rooms automatically.
 The ownerless `<team>/.zeta/team.json` container (schema v2: projects, modules, role catalog, policy; v1 readable but upgrade required before spawn) and the
 `repos/<repo>` / `worktrees/<repo>/<worker>/<home|task>` layout remain for
 launch safety and `/git`: a base repository is never an agent cwd, and one live
-session owns a worker/task worktree. The TSP IM tab consumes the IM backend
+session owns a worker/task worktree. Users can create first-level workers from
+TUI (`/team spawn`) and HTML Team Home (`team.worker.spawn`), configure each
+worker's model/thinking (`vibe_configure`/`team.worker.configure`), and install
+the resident read-only `teacher` role/persona template (`/team teacher`) for
+knowledge queries through the Team room; persistent workers and their
+model/thinking/persona facts refresh automatically in TUI/HTML
+(ADR-0184). The TSP IM tab consumes the IM backend
 selector candidates and the canonical gateway transcript; it keeps no second
 transcript or local numbering. See [vibe-mode.md](./vibe-mode.md) and
 [team-hub.md](./team-hub.md). Board rows, channel bindings, and Vibe
@@ -277,18 +355,31 @@ and the Terminal plugin surface toggles the same store. The built-in catalog
 (`builtin`) ships only the `example-panel` self-evolution example — bundled in
 the npm package and Terminal's compiled `zetacode` binary — and the main agent
 can extend itself live through `plugin_manager` development plugins (tools and
-slash commands) in TUI and Terminal/ACP sessions. See
-[plugins.md](./plugins.md) and [marketplace.md](./marketplace.md).
+slash commands) in TUI and Terminal/ACP sessions. Team mains can also create
+first-level personas and scoped persona plugin packs under the Team data root
+(lead-only `persona_manage`; audit journal + content-addressed snapshots; see
+[plugins.md](./plugins.md#team-personas-and-scoped-plugin-packs-adr-0094)).
+See [plugins.md](./plugins.md) and [marketplace.md](./marketplace.md).
 
 ## Usage dashboard
 
 The native `/usage` overlay shows provider quota cards and a local daily-activity
-calendar and headline figures, read from the local stats database. The scoped
-Pages home card fetches `GET /api/usage/daily` from the `zetacode serve` web
-gateway (see [Web UI API](./web-ui/api.md#get-apiusagedaily)) for the same
-400-day per-day, per-model, and today-hourly series. These are distinct from
-the `zetacode stats` dashboard at `127.0.0.1:43147`; see
-[stats.md](./stats.md).
+calendar and headline figures, read from the local stats database; its header
+includes the current conversation title/model and repository context. Its
+session breakdown separates the main agent's own spend, tokens and requests from
+subagents: it lists the subagent count, total and average cost/tokens, success
+rate over finished subagents (completed versus failed/aborted), and one clickable
+row per subagent with its outcome, cost, tokens, token speed and requests. Clicking
+a row opens that subagent's transcript viewer/details; the details view links
+back to this usage page. When
+attached to `zetacode serve`, the daily activity series is read from the
+backend's `/api/usage/activity` endpoint (stored rows first, then the coalesced
+transcript sync) instead of spawning a local stats worker. The scoped
+Pages Team Home **Usage** panel reads `usage.get` from the pages host for daily
+totals, model breakdown and today-hourly activity, refreshes on Serve host
+invalidations/visibility changes, and opens the stats dashboard via
+`stats.dashboard`/`usage.openDashboard`. These remain distinct from the
+`zetacode stats` dashboard at `127.0.0.1:43147`; see [stats.md](./stats.md).
 
 ## zetaide
 

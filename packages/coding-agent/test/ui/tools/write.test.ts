@@ -44,8 +44,35 @@ test("IRC writes paint the preset's direction arrow, receipt badge and error sep
 		false,
 	);
 	const rows = plainToolRows(call, env);
-	expect(rows).toContain(" IRC  Reviewer failed");
-	expect(rows).toContain("  └─ Reviewer ⟨failed⟩ – not running");
+	expect(rows.some(row => row.includes("IRC  Reviewer"))).toBe(true);
+	expect(rows.some(row => row.includes("└─ Reviewer ⟨failed⟩ – not running"))).toBe(true);
+	// Outgoing IRC messages draw as a small window, matching incoming IRC cards.
+	const boxed = rows.filter(row => row.length > 0);
+	expect(boxed[0]).toMatch(/^╭─/);
+	expect(boxed.at(-1)).toMatch(/^╰─/);
+});
+
+test("outgoing IRC writes stay visible when tool activity is hidden", () => {
+	const env = staticEnvironment(loadThemeSync("dark"));
+	const call = new ToolCall({
+		id: "irc-hidden",
+		name: "write",
+		presenter: writePresenter,
+		args: { path: "agent://Reviewer", content: "Still visible" },
+	});
+	call.setExecutionStarted();
+	call.updateResult(
+		{ content: [], details: { message: { to: "Reviewer", receipts: [{ to: "Reviewer", outcome: "delivered" }] } } },
+		false,
+	);
+	call.setActivityVisible(false);
+	call.setPresentation("concise");
+	const rows = plainToolRows(call, env);
+	expect(rows.some(row => row.includes("IRC ➤ Reviewer"))).toBe(true);
+	expect(rows.some(row => row.includes("Still visible"))).toBe(true);
+	const boxed = rows.filter(row => row.length > 0);
+	expect(boxed[0]).toMatch(/^╭─/);
+	expect(boxed.at(-1)).toMatch(/^╰─/);
 });
 
 test("default-preset broadcasts run the quote rail into the receipt branches", () => {
@@ -67,6 +94,9 @@ test("default-preset broadcasts run the quote rail into the receipt branches", (
 	expect(row("Toolchain bug")[spine]).toBe("│");
 	expect(row("Keep proofs admitted")[spine]).toBe("│");
 	expect(row("1 more recipients").indexOf("└─")).toBe(spine);
+	const boxed = rows.filter(line => line.length > 0);
+	expect(boxed[0]).toMatch(/^╭─/);
+	expect(boxed.at(-1)).toMatch(/^╰─/);
 });
 
 test("default-preset messages without receipt branches keep the quote border", () => {
@@ -82,5 +112,9 @@ test("default-preset messages without receipt branches keep the quote border", (
 		{ content: [], details: { message: { to: "Reviewer", receipts: [{ to: "Reviewer", outcome: "injected" }] } } },
 		false,
 	);
-	expect(plainToolRows(call, env)).toContain("  ▏ Take a look");
+	const rows = plainToolRows(call, env);
+	expect(rows.some(row => row.includes("▏ Take a look"))).toBe(true);
+	const boxed = rows.filter(row => row.length > 0);
+	expect(boxed[0]).toMatch(/^╭─/);
+	expect(boxed.at(-1)).toMatch(/^╰─/);
 });

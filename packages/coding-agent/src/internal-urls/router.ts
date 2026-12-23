@@ -50,6 +50,7 @@ import type {
 	WriteContext,
 } from "./types";
 import { VaultProtocolHandler } from "./vault-protocol";
+import { XdProtocolHandler } from "./xd-protocol";
 import { splitInternalUrlSel } from "../tools/details/read";
 
 /** A URL whose scheme lets `edit` update it in place through a local mirror (`spec.write.edits`). */
@@ -124,6 +125,7 @@ export class InternalUrlRouter {
 		this.register(new PrProtocolHandler());
 		this.register(new MrProtocolHandler());
 		this.register(new GitProtocolHandler());
+		this.register(new XdProtocolHandler());
 		this.register(resourceFallback);
 		this.register(new OmpProtocolHandler());
 		this.register(new HelpProtocolHandler());

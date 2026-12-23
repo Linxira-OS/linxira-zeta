@@ -17,6 +17,9 @@ import type { RuntimeIdentity } from "./runtime-identity";
 import type { SessionClient } from "./session-client";
 import type { SessionOrigin } from "./session-origin";
 import type { ImMessageMetadata } from "./session-im";
+import type { ImMemoryScopes } from "../agent-profile/scopes";
+import type { TeamPersonaBinding } from "../team/personas";
+import type { TeamWorkerScope } from "../team/scope";
 
 export const CURRENT_SESSION_VERSION = 4;
 
@@ -159,6 +162,12 @@ export interface SessionHeader {
 	 */
 	memoryNamespace?: string;
 	/**
+	 * IM persona/conversation/private-DM scope contract (ADR-0114). Persisted so
+	 * a restart keeps the dual read set and explicit write target; absent on
+	 * personal and legacy single-namespace sessions.
+	 */
+	memoryScopes?: ImMemoryScopes;
+	/**
 	 * Additional workspace directories beyond `cwd` (multi-root workspace).
 	 * Absolute, normalized, deduplicated. Absent on legacy single-cwd sessions.
 	 * See {@link SessionWorkspace} in `./session-workspace`.
@@ -201,6 +210,8 @@ export interface NewSessionOptions {
 	origin?: SessionOrigin;
 	/** Memory namespace carried into the new session; omitted keeps the current one. */
 	memoryNamespace?: string;
+	/** IM memory scopes carried into the new session; omitted keeps the current one. */
+	memoryScopes?: ImMemoryScopes;
 	/** Provider prompt-cache identity to seed on the new session header. */
 	providerPromptCacheKey?: string;
 	taskPromptCacheKey?: string;
@@ -532,6 +543,10 @@ export interface SessionInitEntry extends SessionEntryBase {
 	isolated?: boolean;
 	/** Work-pool yield items of the last model call; revival restores them so the yield tool matches. Absent when none. */
 	workPoolYieldItems?: WorkPoolYieldItem[];
+	/** First-level Team persona binding (ADR-0094); revival re-checks that the persona is still enabled. */
+	teamPersona?: TeamPersonaBinding;
+	/** Team worker module/path write scope (ADR-0128); cold revival restores the file-tool guard. */
+	teamWriteScope?: TeamWorkerScope;
 }
 
 /**

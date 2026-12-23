@@ -205,7 +205,11 @@ export class PagesManagedBrowserService {
 				throw new ToolError("The page navigated. Refresh its WebMCP tools before invoking one.");
 			const toolSession = this.session.getEvalToolSession();
 			if (!toolSession) throw new ToolError("The browser tool session is unavailable.");
-			const browser = await acquireBrowser(this.kind, { cwd: toolSession.cwd, signal });
+			const browser = await acquireBrowser(this.kind, {
+				cwd: toolSession.cwd,
+				signal,
+				ownerSessionId: this.session.getEvalKernelOwnerId(),
+			});
 			holdBrowser(browser);
 			try {
 				const name =

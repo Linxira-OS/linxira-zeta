@@ -1,8 +1,8 @@
 # 0026. Session-scoped agent-authored plugins and a versioned page host
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-12
-- **Deciders:** Zeta maintainers (REQ-055)
+- **Deciders:** Zeta maintainers (REQ-055); owner accepted implemented behavior 2026-12-20
 - **Links:** [agent-authored-plugins design](../agent-authored-plugins.md),
   [plugins runtime docs](../../docs/plugins.md),
   [writing a plugin](../../docs/writing-a-plugin.md),

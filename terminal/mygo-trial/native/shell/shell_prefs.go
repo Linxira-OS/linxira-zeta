@@ -6,27 +6,16 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"time"
-
-	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/theme"
 )
 
+// shellPrefs is the persisted shell-ui.json state. Sidebar fields are kept so
+// files written by older builds round-trip without losing data even though the
+// left sidebar is gone; WelcomeSeen records that the user chose "Don't show
+// again" for the first-run guide on this profile.
 type shellPrefs struct {
 	SidebarWidth     float32 `json:"sidebarWidth,omitempty"`
 	SidebarCollapsed bool    `json:"sidebarCollapsed,omitempty"`
-}
-
-func clampSidebarWidth(width float32) float32 {
-	if width <= 0 {
-		return theme.SidebarWidth
-	}
-	if width < theme.SidebarMinWidth {
-		return theme.SidebarMinWidth
-	}
-	if width > theme.SidebarMaxWidth {
-		return theme.SidebarMaxWidth
-	}
-	return width
+	WelcomeSeen      bool    `json:"welcomeSeen,omitempty"`
 }
 
 func (a *App) shellPrefsPath() string {
@@ -36,67 +25,45 @@ func (a *App) shellPrefsPath() string {
 	return filepath.Join(a.StorageDir, "shell-ui.json")
 }
 
-// ensureShellState loads the persisted sidebar width/collapse preference once
-// before the root view binds the sidebar split.
+// ensureShellState loads persisted shell UI state once before the root view
+// binds. A fresh stored profile without welcomeSeen opens the welcome guide.
 func (a *App) ensureShellState() {
 	if a.shellPrefsLoaded {
 		return
 	}
 	a.shellPrefsLoaded = true
-	width := float32(theme.SidebarWidth)
-	collapsed := false
+	prefs := shellPrefs{}
 	if path := a.shellPrefsPath(); path != "" {
 		if data, err := os.ReadFile(path); err == nil {
-			var prefs shellPrefs
-			if json.Unmarshal(data, &prefs) == nil {
-				width = clampSidebarWidth(prefs.SidebarWidth)
-				collapsed = prefs.SidebarCollapsed
-			}
+			_ = json.Unmarshal(data, &prefs)
 		}
 	}
-	a.sidebarWidth.Set(width)
-	a.sidebarCollapsed.Set(collapsed)
-	a.savedSidebarWidth = width
-	a.savedSidebarCollapsed = collapsed
+	a.savedShellPrefs = prefs
+	a.welcomeSeen = prefs.WelcomeSeen
+	if a.sidebarCollapsed != nil {
+		a.sidebarCollapsed.Set(false)
+	}
+	if !a.welcomeSeen && a.shellPrefsPath() != "" && a.welcomeOpen != nil {
+		a.welcomeOpen.Set(true)
+	}
 }
 
-func (a *App) rememberShellPrefs(width float32, collapsed bool) {
-	width = clampSidebarWidth(width)
-	if !a.shellPrefsLoaded {
-		a.shellPrefsLoaded = true
-		a.savedSidebarWidth = width
-		a.savedSidebarCollapsed = collapsed
+// markWelcomeSeen persists the first-run welcome dismissal immediately so a
+// fresh profile sees the guide only once even if the app exits right after.
+func (a *App) markWelcomeSeen() {
+	if a == nil {
 		return
 	}
-	if width == a.savedSidebarWidth && collapsed == a.savedSidebarCollapsed {
+	if a.welcomeSeen && a.savedShellPrefs.WelcomeSeen {
 		return
 	}
-	a.savedSidebarWidth = width
-	a.savedSidebarCollapsed = collapsed
-	path := a.shellPrefsPath()
-	if path == "" {
-		return
-	}
-	a.scheduleShellPrefsWrite(path, shellPrefs{SidebarWidth: width, SidebarCollapsed: collapsed})
-}
-
-func (a *App) scheduleShellPrefsWrite(path string, prefs shellPrefs) {
-	a.mu.Lock()
-	a.prefsPersistSeq++
-	seq := a.prefsPersistSeq
-	if a.prefsPersistTimer != nil {
-		a.prefsPersistTimer.Stop()
-	}
-	a.prefsPersistTimer = time.AfterFunc(180*time.Millisecond, func() {
-		a.mu.Lock()
-		stale := a.closed || seq != a.prefsPersistSeq
-		a.mu.Unlock()
-		if stale {
-			return
-		}
+	a.welcomeSeen = true
+	prefs := a.savedShellPrefs
+	prefs.WelcomeSeen = true
+	a.savedShellPrefs = prefs
+	if path := a.shellPrefsPath(); path != "" {
 		_ = writeShellPrefs(path, prefs)
-	})
-	a.mu.Unlock()
+	}
 }
 
 func writeShellPrefs(path string, prefs shellPrefs) error {
@@ -118,12 +85,17 @@ func writeShellPrefs(path string, prefs shellPrefs) error {
 	return nil
 }
 
+// toggleSidebar and setSidebarCollapsed stay for the legacy sidebar-mode
+// helpers in git_integration.go; the left sidebar itself is no longer shown.
 func (a *App) toggleSidebar() {
-	a.sidebarCollapsed.Set(!a.sidebarCollapsed.Peek())
-	a.rememberShellPrefs(a.sidebarWidth.Peek(), a.sidebarCollapsed.Peek())
+	if a.sidebarCollapsed == nil {
+		return
+	}
+	a.setSidebarCollapsed(!a.sidebarCollapsed.Peek())
 }
 
 func (a *App) setSidebarCollapsed(collapsed bool) {
-	a.sidebarCollapsed.Set(collapsed)
-	a.rememberShellPrefs(a.sidebarWidth.Peek(), collapsed)
+	if a.sidebarCollapsed != nil {
+		a.sidebarCollapsed.Set(collapsed)
+	}
 }

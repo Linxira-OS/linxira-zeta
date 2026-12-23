@@ -12,5 +12,6 @@ name: {{jsonStringify name}}
 {{/if}}{{#if advisor}}advisor: {{jsonStringify advisor}}
 {{/if}}{{#if autoloadSkills}}autoloadSkills: {{jsonStringify autoloadSkills}}
 {{/if}}{{#if ownsTodo}}owns-todo: true
+{{/if}}{{#if requiredHostGrants}}requires-host-grants: {{jsonStringify requiredHostGrants}}
 {{/if}}---
 {{body}}

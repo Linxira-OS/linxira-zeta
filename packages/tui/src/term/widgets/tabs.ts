@@ -34,4 +34,14 @@ defineWidget("tabs", {
 		if (key.id === "left" || key.id === "shift+tab") return step(node, -1, cx);
 		return false;
 	},
+	mouse(node, mouse, _at, cx, hit) {
+		if (mouse.action !== "press" || mouse.button !== "left") return false;
+		const props = node.props() as TspTabsProps;
+		const item = props.items.find(candidate => candidate.id === hit.item);
+		if (!item) return false;
+		cx.focus(node);
+		if (isMuted(item.label)) return true;
+		if (item.id !== props.active) cx.emit({ type: "select", key: cx.keypath, item: item.id });
+		return true;
+	},
 });

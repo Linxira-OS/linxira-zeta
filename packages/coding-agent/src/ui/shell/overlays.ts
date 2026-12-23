@@ -52,6 +52,8 @@ interface OverlayEntry extends ViewEntry {
 export class Overlays {
 	readonly #list = new ViewList<OverlayEntry>();
 	readonly #focus: FocusHost;
+	/** Epoch ms of the most recent close; lets input guards swallow a host-forwarded closing key. */
+	#lastClosedAt = 0;
 
 	/** The layer region's nodes, bottom to top (reactive). */
 	readonly nodes: Accessor<readonly UiNode[]> = this.#list.nodes;
@@ -81,6 +83,7 @@ export class Overlays {
 			close: () => {
 				if (closed) return;
 				closed = true;
+				this.#lastClosedAt = Date.now();
 				const holder = this.#focus.focused();
 				const held = holder !== null && (holder === view.node || within(holder, view.node));
 				stopFocus?.();
@@ -111,6 +114,15 @@ export class Overlays {
 	/** The topmost open overlay. */
 	top(): OverlayHandle | undefined {
 		return this.#list.peek().at(-1)?.handle;
+	}
+
+	/**
+	 * Whether an overlay closed within `windowMs`. Native hosts can forward
+	 * the closing Escape to the terminal as well as sending the close; the
+	 * composer must not turn that echo into a main-turn interrupt.
+	 */
+	recentlyClosed(windowMs = 250): boolean {
+		return this.#lastClosedAt > 0 && Date.now() - this.#lastClosedAt <= windowMs;
 	}
 
 	/** Move open overlay `handle` to the top of the stack, as it is (focus untouched). */

@@ -1,5 +1,5 @@
 import * as path from "node:path";
-import { $ } from "bun";
+import { runHiddenCommand } from "@linxiraos/pi-utils";
 import { Settings } from "../config/settings";
 import { DisasmUnavailableError, type WorkerRuntime } from "../disasm/backend";
 import { memoizeWorkerRuntime } from "../disasm/python-runtime";
@@ -88,7 +88,10 @@ async function resolveRuntime(
 		env.JAVA_HOME_OVERRIDE = installed.javaHome;
 		if (python) {
 			try {
-				const result = await $`${candidate.pythonPath} -c ${"import pyghidra"}`.cwd(cwd).env(env).quiet().nothrow();
+				const result = await runHiddenCommand([candidate.pythonPath, "-c", "import pyghidra"], {
+					cwd,
+					env,
+				});
 				if (result.exitCode !== 0)
 					throw new DisasmUnavailableError(`ghidra.python cannot import pyghidra: ${candidate.pythonPath}`);
 			} catch {

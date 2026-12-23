@@ -59,6 +59,12 @@ export const M: Messages = new Proxy(en, {
 	},
 });
 
+/** Substitute `%s`/`%d` placeholders in a catalogue template with positional arguments. */
+export function formatMessage(template: string, ...args: readonly (string | number)[]): string {
+	let at = 0;
+	return template.replace(/%[sd]/g, () => String(args[at++] ?? ""));
+}
+
 /** The resolved language tag installed by the latest detection/set call. */
 export function currentLanguage(): ZetaLanguage {
 	ensureDetected();

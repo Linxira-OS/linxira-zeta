@@ -9,8 +9,8 @@
  *                                switch to an in-process session
  *   --attach-session <id>        attach to that exact session
  *   --attach-new                 attach and create a fresh session
- *   --backend                    force backend mode for an interactive launch
- *                                (print mode already means this)
+ *   --backend                    force backend mode for an interactive or
+ *                                print/json launch
  *
  * Multiple live backends are common once operators run independent port sets.
  * Discovery therefore returns every healthy instance; attach refuses to guess
@@ -19,7 +19,13 @@
 
 import { VERSION } from "@linxiraos/pi-utils";
 import type { Args } from "../cli/args";
-import { listServeRegistrations, probeServeIdentity, serveRegistryPath } from "../server/serve-registry";
+import { CliUsageError } from "../cli/usage-error";
+import {
+	isServeRegistrationVisible,
+	listServeRegistrations,
+	probeServeIdentity,
+	serveRegistryPath,
+} from "../server/serve-registry";
 import type { ServeIdentity } from "../server/web-gateway/identity";
 import { workspaceBranch } from "../session/workspace-branch";
 import type { BackendTarget } from "./client";
@@ -71,10 +77,14 @@ export class BackendAttachError extends Error {
 export function backendAttachIntent(
 	args: Args,
 	_rawArgs: readonly string[],
-	options: { interactive: boolean; backendEnabled?: boolean },
+	options: {
+		interactive: boolean;
+		/** Allow print/json launches (not RPC/ACP). */
+		print?: boolean;
+		backendEnabled?: boolean;
+	},
 ): BackendAttachIntent | undefined {
-	if (!options.interactive) return undefined;
-	if (args.standalone === true) return undefined;
+	if (!options.interactive && options.print !== true) return undefined;
 	const own = args.backendOwn === true;
 	const explicit =
 		own ||
@@ -83,6 +93,15 @@ export function backendAttachIntent(
 		args.attachNew === true ||
 		args.backend === true ||
 		args.backendUrl !== undefined;
+	if (args.standalone === true) {
+		if (explicit) {
+			throw new CliUsageError(
+				"--standalone is a local-only launch and cannot be combined with --backend, --attach, --attach-session, --attach-new, --backend-url, or --backend-own. " +
+					"Use `zetacode ...` for backend mode, or drop --standalone for a local launch.",
+			);
+		}
+		return undefined;
+	}
 	if (!explicit && options.backendEnabled !== true) return undefined;
 	const resumeId = typeof args.resume === "string" ? args.resume.trim() : "";
 	const address = args.attachSession?.trim() || resumeId || undefined;
@@ -101,6 +120,29 @@ export function backendAttachIntent(
 		...(own ? { own: true } : args.backendUrl ? { url: args.backendUrl } : {}),
 		explicit,
 	};
+}
+
+export type StartupScreenMode = "inline" | "fullscreen";
+
+export interface StartupScreenResolution {
+	/** Effective `tui.screen` value from settings (default fullscreen). */
+	configured?: StartupScreenMode;
+	/** True when the user explicitly configured `tui.screen` (config/project/overlay/env/override). */
+	explicitlyConfigured?: boolean;
+	/** True when this launch has an active connected/attach intent. */
+	attachIntent?: boolean;
+}
+
+/**
+ * Resolve the startup screen mode. Every launch (standalone and connected)
+ * scrolls the transcript inside the TUI with the composer pinned to the
+ * bottom by default, so a vertical scrollbar exists and the input never
+ * scrolls away. An explicit `tui.screen: inline` keeps terminal scrollback.
+ */
+export function resolveStartupScreenMode(options: StartupScreenResolution): StartupScreenMode {
+	if (options.explicitlyConfigured === true) return options.configured ?? "fullscreen";
+	if (options.attachIntent === true) return "fullscreen";
+	return options.configured ?? "fullscreen";
 }
 
 /** Probe retry cadence for a serve that is still coming up. */
@@ -274,7 +316,7 @@ export async function resolveBackendTarget(
 	const registrations = listServeRegistrations({
 		file: options.registryFile ?? serveRegistryPath(options.env as NodeJS.ProcessEnv | undefined),
 		env: options.env as NodeJS.ProcessEnv | undefined,
-	});
+	}).filter(registration => isServeRegistrationVisible(registration));
 	if (registrations.length === 0) return undefined;
 	const sleep = options.sleepImpl ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
 	for (let attempt = 0; attempt < ATTACH_PROBE_RETRIES; attempt++) {
@@ -321,6 +363,8 @@ export async function resolveStartupTransport(
 	rawArgs: readonly string[],
 	options: {
 		interactive: boolean;
+		/** Print/json transport (default backend applies only when reachable). */
+		print?: boolean;
 		/** Global backend mode; bare launches attach only when true. */
 		backendEnabled?: boolean;
 		env?: Record<string, string | undefined>;
@@ -339,7 +383,11 @@ export async function resolveStartupTransport(
 		discoverAll?: typeof discoverBackends;
 	},
 ): Promise<StartupTransport> {
-	const intent = backendAttachIntent(args, rawArgs, options);
+	const intent = backendAttachIntent(args, rawArgs, {
+		interactive: options.interactive,
+		print: options.print,
+		backendEnabled: options.backendEnabled,
+	});
 	if (!intent) return { kind: "in-process" };
 	const cwd = options.cwd ?? process.cwd();
 
@@ -405,7 +453,9 @@ export async function resolveStartupTransport(
 			options.backendEnabled === true && !intent.explicit
 				? "Backend mode is enabled but no default backend is running. Run `zetacode backend on`, or launch with `--standalone` for a local process."
 				: "--attach/--backend was requested but no matching `zetacode serve` backend is reachable. " +
-					"Start one (`zetacode serve`) or run a local session with a bare `zetacode`.";
+					(options.print
+						? "Start one (`zetacode serve`) or run a local session with `zetacode -p --standalone ...`."
+						: "Start one (`zetacode serve`) or run a local session with a bare `zetacode`.");
 		throw new BackendAttachError("unavailable", message);
 	}
 	return { kind: "backend", target };

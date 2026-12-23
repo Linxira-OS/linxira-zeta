@@ -7,6 +7,7 @@
  */
 import * as fsp from "node:fs/promises";
 import * as path from "node:path";
+import { createHash } from "node:crypto";
 import { type TeamCatalogMarker, type TeamProject, type TeamProjectKind, type TeamRole } from "./catalog";
 import { TeamError } from "./errors";
 import { canonicalPath } from "./paths";
@@ -61,12 +62,28 @@ async function copyTree(source: string, destination: string): Promise<void> {
 	}
 }
 
-async function runGit(args: string[], cwd?: string): Promise<{ code: number; stdout: string; stderr: string }> {
-	const child = Bun.spawn(["git", ...args], {
-		cwd,
-		stdout: "pipe",
-		stderr: "pipe",
-	});
+export interface TeamGitSpawnResult {
+	stdout: ReadableStream<Uint8Array> | null;
+	stderr: ReadableStream<Uint8Array> | null;
+	exited: Promise<number>;
+}
+
+export type TeamGitSpawner = (
+	cmd: string[],
+	options: { cwd?: string; stdout: "pipe"; stderr: "pipe"; windowsHide: true },
+) => TeamGitSpawnResult;
+
+/**
+ * Run `git` hidden so a Windows host with no console (ACP/editor, background
+ * service) never gets a console window from a team worktree command.
+ */
+export async function runTeamGit(
+	args: string[],
+	cwd?: string,
+	spawn?: TeamGitSpawner,
+): Promise<{ code: number; stdout: string; stderr: string }> {
+	const options = { cwd, stdout: "pipe" as const, stderr: "pipe" as const, windowsHide: true as const };
+	const child = spawn ? spawn(["git", ...args], options) : Bun.spawn(["git", ...args], options);
 	const [stdout, stderr, code] = await Promise.all([
 		new Response(child.stdout).text(),
 		new Response(child.stderr).text(),
@@ -102,12 +119,12 @@ export async function prepareTeamWorkerWorkspace(input: PrepareTeamWorkspaceInpu
 		}
 		const branch = `team/${input.catalog.teamId}/${input.role.id}/${entry}`;
 		await fsp.mkdir(path.dirname(workspaceRoot), { recursive: true });
-		const added = await runGit(["-C", projectRoot, "worktree", "add", "-b", branch, workspaceRoot, "HEAD"]).catch(
+		const added = await runTeamGit(["-C", projectRoot, "worktree", "add", "-b", branch, workspaceRoot, "HEAD"]).catch(
 			error => ({ code: 1, stdout: "", stderr: String(error) }),
 		);
 		if (added.code !== 0 || !(await existsDirectory(workspaceRoot))) {
 			await fsp.rm(workspaceRoot, { recursive: true, force: true }).catch(() => {});
-			const retry = await runGit(["-C", projectRoot, "worktree", "add", workspaceRoot, "HEAD"]).catch(error => ({
+			const retry = await runTeamGit(["-C", projectRoot, "worktree", "add", workspaceRoot, "HEAD"]).catch(error => ({
 				code: 1,
 				stdout: "",
 				stderr: String(error),
@@ -216,8 +233,19 @@ export interface WorkspaceFileStamp {
 	readonly ctimeMs: number;
 }
 
+export interface GitWorkspaceSnapshot {
+	readonly kind: "git";
+	readonly statuses: ReadonlyMap<string, GitStatusEntry>;
+	/** HEAD commit before/after the turn; a changed HEAD exposes committed changes hidden from status. */
+	readonly head?: string;
+	/** Content hash per dirty/untracked path; a pre-dirty file modified again changes bytes, not status. */
+	readonly hashes: ReadonlyMap<string, string>;
+	/** Pre-turn bytes of dirty/untracked files, to revert only the turn's delta. */
+	readonly preTurnFiles: ReadonlyMap<string, Buffer>;
+}
+
 export type TeamWorkspaceSnapshot =
-	| { readonly kind: "git"; readonly statuses: ReadonlyMap<string, GitStatusEntry> }
+	| GitWorkspaceSnapshot
 	| { readonly kind: "files"; readonly files: ReadonlyMap<string, string> };
 
 async function walkFileStamps(root: string, prefix = ""): Promise<Map<string, string>> {
@@ -238,7 +266,9 @@ async function walkFileStamps(root: string, prefix = ""): Promise<Map<string, st
 }
 
 async function gitStatusMap(workspaceRoot: string): Promise<Map<string, GitStatusEntry> | undefined> {
-	const result = await runGit(["-C", workspaceRoot, "status", "--porcelain=v1", "-z", "-uall"]).catch(() => undefined);
+	const result = await runTeamGit(["-C", workspaceRoot, "status", "--porcelain=v1", "-z", "-uall"]).catch(
+		() => undefined,
+	);
 	if (!result || result.code !== 0) return undefined;
 	const map = new Map<string, GitStatusEntry>();
 	for (const entry of parsePorcelainStatusZ(result.stdout)) {
@@ -248,11 +278,58 @@ async function gitStatusMap(workspaceRoot: string): Promise<Map<string, GitStatu
 	return map;
 }
 
+async function gitHead(workspaceRoot: string): Promise<string | undefined> {
+	const result = await runTeamGit(["-C", workspaceRoot, "rev-parse", "--verify", "HEAD"]).catch(() => undefined);
+	if (!result || result.code !== 0) return undefined;
+	const head = result.stdout.trim();
+	return head || undefined;
+}
+
+async function gitDiffNames(workspaceRoot: string, args: readonly string[]): Promise<string[]> {
+	const result = await runTeamGit(["-C", workspaceRoot, "diff", "--name-only", "-z", ...args]).catch(() => undefined);
+	if (!result || result.code !== 0) return [];
+	return result.stdout
+		.split("\0")
+		.map(entry => entry.replace(/\\/g, "/"))
+		.filter(Boolean);
+}
+
+function contentDigest(buffer: Buffer): string {
+	return `sha256:${createHash("sha256").update(buffer).digest("hex")}`;
+}
+
+async function readFileBytes(absolute: string): Promise<Buffer | undefined> {
+	try {
+		const stat = await fsp.stat(absolute);
+		if (!stat.isFile()) return undefined;
+		return await fsp.readFile(absolute);
+	} catch {
+		return undefined;
+	}
+}
+
 /** Capture the workspace's dirty/new paths before or after a worker turn. */
 export async function captureTeamWorkspaceSnapshot(scope: TeamWorkerScope): Promise<TeamWorkspaceSnapshot> {
 	if (scope.projectKind === "git") {
 		const statuses = await gitStatusMap(scope.workspaceRoot);
-		if (statuses) return { kind: "git", statuses };
+		if (statuses) {
+			const head = await gitHead(scope.workspaceRoot);
+			const hashes = new Map<string, string>();
+			const preTurnFiles = new Map<string, Buffer>();
+			for (const relPath of statuses.keys()) {
+				const absolute = path.join(scope.workspaceRoot, relPath);
+				const bytes = await readFileBytes(absolute);
+				hashes.set(relPath, bytes ? contentDigest(bytes) : "absent");
+				if (bytes) preTurnFiles.set(relPath, bytes);
+			}
+			return {
+				kind: "git",
+				statuses,
+				...(head ? { head } : {}),
+				hashes,
+				preTurnFiles,
+			};
+		}
 	}
 	return { kind: "files", files: await walkFileStamps(scope.workspaceRoot) };
 }
@@ -264,19 +341,17 @@ export interface TeamTurnViolationReport {
 	readonly unreverted: string[];
 }
 
-function gitChangedPaths(
-	before: ReadonlyMap<string, GitStatusEntry>,
-	after: ReadonlyMap<string, GitStatusEntry>,
-): string[] {
+function gitStatusChangedPaths(before: GitWorkspaceSnapshot, after: GitWorkspaceSnapshot): string[] {
 	const changed = new Set<string>();
-	for (const [filePath, entry] of after) {
-		const previous = before.get(filePath);
-		if (!previous || previous.status !== entry.status) changed.add(filePath);
+	for (const [filePath, entry] of after.statuses) {
+		const previous = before.statuses.get(filePath);
+		const hashChanged = (before.hashes.get(filePath) ?? "absent") !== (after.hashes.get(filePath) ?? "absent");
+		if (!previous || previous.status !== entry.status || hashChanged) changed.add(filePath);
 	}
-	for (const filePath of before.keys()) {
-		if (!after.has(filePath)) changed.add(filePath);
+	for (const filePath of before.statuses.keys()) {
+		if (!after.statuses.has(filePath)) changed.add(filePath);
 	}
-	return [...changed].sort();
+	return [...changed];
 }
 
 function fileChangedPaths(before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>): string[] {
@@ -290,24 +365,61 @@ function fileChangedPaths(before: ReadonlyMap<string, string>, after: ReadonlyMa
 	return [...changed].sort();
 }
 
-async function revertGitPath(scope: TeamWorkerScope, relPath: string, status: string | undefined): Promise<boolean> {
+async function gitPathExistsAt(workspaceRoot: string, rev: string, relPath: string): Promise<boolean> {
+	const result = await runTeamGit(["-C", workspaceRoot, "cat-file", "-e", `${rev}:${relPath}`]).catch(() => undefined);
+	return result?.code === 0;
+}
+
+async function revertGitPath(
+	scope: TeamWorkerScope,
+	relPath: string,
+	before: GitWorkspaceSnapshot,
+	status: string | undefined,
+	committed: ReadonlySet<string>,
+): Promise<boolean> {
 	const absolute = path.join(scope.workspaceRoot, relPath);
+	const beforeEntry = before.statuses.get(relPath);
+	const beforeBytes = before.preTurnFiles.get(relPath);
+	const sourceRev = before.head ?? "HEAD";
+	if (beforeBytes) {
+		// A pre-turn dirty/untracked file keeps its pre-turn bytes; only the
+		// worker's delta is rolled back.
+		await fsp.mkdir(path.dirname(absolute), { recursive: true });
+		await fsp.writeFile(absolute, beforeBytes);
+		if (beforeEntry?.status.includes("?")) {
+			await runTeamGit(["-C", scope.workspaceRoot, "rm", "--cached", "--ignore-unmatch", "-q", "--", relPath]);
+			return true;
+		}
+		const wasStaged = beforeEntry !== undefined && beforeEntry.status[0] !== " ";
+		if (!wasStaged) {
+			await runTeamGit(["-C", scope.workspaceRoot, "reset", "-q", "--", relPath]);
+		} else if (committed.has(relPath) || status === undefined) {
+			await runTeamGit(["-C", scope.workspaceRoot, "restore", `--source=${sourceRev}`, "--staged", "--", relPath]);
+		}
+		return true;
+	}
 	if (status?.includes("?")) {
 		await fsp.rm(absolute, { recursive: true, force: true });
 		return true;
 	}
-	const restored = await runGit([
+	const existed = before.head ? await gitPathExistsAt(scope.workspaceRoot, before.head, relPath) : true;
+	if (!existed) {
+		await runTeamGit(["-C", scope.workspaceRoot, "rm", "--cached", "--ignore-unmatch", "-q", "--", relPath]);
+		await fsp.rm(absolute, { recursive: true, force: true });
+		return true;
+	}
+	const restored = await runTeamGit([
 		"-C",
 		scope.workspaceRoot,
 		"restore",
-		"--source=HEAD",
+		`--source=${sourceRev}`,
 		"--staged",
 		"--worktree",
 		"--",
 		relPath,
 	]);
 	if (restored.code === 0) return true;
-	const fallback = await runGit(["-C", scope.workspaceRoot, "checkout", "--", relPath]);
+	const fallback = await runTeamGit(["-C", scope.workspaceRoot, "checkout", sourceRev, "--", relPath]);
 	if (fallback.code === 0) return true;
 	await fsp.rm(absolute, { recursive: true, force: true }).catch(() => {});
 	return false;
@@ -347,9 +459,22 @@ export async function auditAndRevertTeamTurn(
 ): Promise<TeamTurnViolationReport> {
 	const after = await captureTeamWorkspaceSnapshot(scope);
 	let changed: string[];
+	let gitBefore: GitWorkspaceSnapshot | undefined;
 	let gitStatuses: ReadonlyMap<string, GitStatusEntry> | undefined;
+	const committed = new Set<string>();
 	if (before.kind === "git" && after.kind === "git") {
-		changed = gitChangedPaths(before.statuses, after.statuses);
+		const statusChanged = gitStatusChangedPaths(before, after);
+		const headChanged = before.head !== undefined && after.head !== undefined && before.head !== after.head;
+		if (headChanged && before.head && after.head) {
+			for (const relPath of await gitDiffNames(scope.workspaceRoot, [before.head, after.head]))
+				committed.add(relPath);
+			// A changed HEAD can hide clean paths; compare the working tree to the pre-turn commit too.
+			const worktreeVsBefore = await gitDiffNames(scope.workspaceRoot, [before.head]);
+			for (const relPath of committed) statusChanged.push(relPath);
+			for (const relPath of worktreeVsBefore) statusChanged.push(relPath);
+		}
+		changed = [...new Set(statusChanged)].sort();
+		gitBefore = before;
 		gitStatuses = after.statuses;
 	} else if (before.kind === "files" && after.kind === "files") {
 		changed = fileChangedPaths(before.files, after.files);
@@ -365,11 +490,15 @@ export async function auditAndRevertTeamTurn(
 	if (scope.inPlace || violations.length === 0) {
 		unreverted.push(...violations);
 	} else {
+		if (gitBefore?.head && violations.some(relPath => committed.has(relPath))) {
+			// Undo an out-of-scope commit into the worktree before reverting those paths.
+			await runTeamGit(["-C", scope.workspaceRoot, "reset", "--soft", gitBefore.head]).catch(() => undefined);
+		}
 		for (const relPath of violations) {
 			let ok = false;
 			try {
-				if (scope.projectKind === "git" && gitStatuses) {
-					ok = await revertGitPath(scope, relPath, gitStatuses.get(relPath)?.status);
+				if (scope.projectKind === "git" && gitBefore && gitStatuses) {
+					ok = await revertGitPath(scope, relPath, gitBefore, gitStatuses.get(relPath)?.status, committed);
 				} else {
 					ok = await revertCopiedPath(scope, relPath);
 				}

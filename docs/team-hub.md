@@ -11,6 +11,11 @@ it is not Work Studio. The retired Work Studio `#!team` route is kept at the
 end of this page as historical contract; it is not built, packaged, or shipped
 ([ADR-0100](../document/adr/0100-terminal-product-line-work-studio-retirement.md)).
 
+`/team home` and `/team hub` are TUI views, not the HTML Team page. To open the
+hosted HTML page, start `zetacode serve`, then run `/pages team` in `zetacode`
+or `zetacode pages open team`; the Team page defaults to **Lanes**, and
+selecting **Hex** shows the read-only honeycomb view.
+
 The Hub shows the active `team`, `mains`, and, when 3–5 eligible Team-mode mains exist, `leader` rooms. A worker post in `team`
 defaults to the room main; the main's own post does not fan out. A `mains` post
 defaults to all main peers. An external IM binding defaults to the bound main;
@@ -57,6 +62,47 @@ workers only receive their own scoped layers; the Team root has no `AGENTS.md`.
 Applied layer ids/revisions are recorded with content-addressed snapshots for
 replay, and older sessions without layer metadata remain readable.
 
+## Creating workers, model/thinking controls, and teacher (ADR-0184)
+
+Users and the main agent share one first-level worker spawn service:
+
+- **TUI:** `/team spawn <role> [--lifecycle resident|ephemeral] [--persona id]
+  [--model selector] [--thinking level] [--name name] [--prompt text]` creates a
+  direct first-level worker under the active Team main (Team mode must be on).
+  It reuses role catalog, project/module scope, write lease, persona binding and
+  resident-cap validation. `/team teacher [--model selector] [--thinking level]`
+  installs the bundled `teacher` role/persona template; `/team spawn teacher`
+  starts it. The local owner Team Hub exposes the same controls inline: `n`
+  spawns a worker, `t` prefills the read-only teacher template, and `c`
+  configures the selected direct worker's model/thinking (attached mirrors stay
+  read-only because the attach protocol carries no worker-control commands).
+- **HTML:** Team Home has **New worker** and **Create teacher** controls backed
+  by pages operation `team.worker.spawn`; selected direct workers expose model
+  and thinking controls backed by `team.worker.configure`. Both validate the
+  same owner/workspace/session scope as TUI/main spawns.
+- **Model/thinking configuration:** role and persona records accept optional
+  `model`/`thinking` fields; `vibe_spawn` accepts optional lead-only
+  model/thinking overrides. Precedence is explicit spawn override > previous
+  generation on `newGeneration` > persona > role > effective `modelAgents`
+  target > bundled CLI default. Thinking is applied to the child task options,
+  persisted in spawn lifecycle records and preserved across rehydrate/resume.
+  The lead-only `vibe_configure` tool (and pages `team.worker.configure`) can
+  switch model and/or thinking on an existing direct worker; the change applies
+  to the live child session when possible and persists for rehydrate/next turn.
+- **Roster freshness and badges:** `team.graph.get` versions include room
+  membership and Vibe worker facts (state, model, thinking, persona, activity,
+  summary, queue/current tool), so `sinceVersion` invalidates on the first spawn
+  and on worker changes. TUI/HTML show model, thinking, persona, lifecycle and
+  a teacher badge; newly created persistent agents appear in contacts, room
+  members/group chat and the Team graph without waiting for unrelated activity.
+- **Teacher:** a bundled `teacher` template is a resident, read-only
+  (`write: false`) first-level peer with a knowledge-specialist prompt and
+  configurable strong model/thinking. Main queries it with `vibe_send`;
+  first-level siblings query it through the Team room (`@teacher`). A reply
+  without explicit targets/mentions routes back to the triggering asker, and
+  main-originated questions route to main. It has no hidden management
+  hierarchy or spawn authority.
+
 ## TUI invocation and smoke
 
 Start `zetacode` in a normal project, enter `/team`, then `/team hub`. The Hub
@@ -78,8 +124,46 @@ instructions, not executed verification.
 
 `team.graph.get` returns a `version` token over room sequences and registry
 facts. A poll may echo it as `sinceVersion`; the Host then answers with an
-`unchanged` stub instead of rebuilding or resending the graph. The TUI and the
-headless projection read the same graph.
+`unchanged` stub instead of rebuilding or resending the graph. The TUI, the
+headless projection, and the browser Team page read the same graph. The browser
+Team page (`/pages/team/`, `/home`) keeps **Lanes** as the default layout and
+adds a read-only **Hex** view: deterministic honeycomb/blueprint nodes for
+agents and rooms, bounded message-flow arcs from explicit event `targets` (or
+mentions when no target is present), focusable/selectable nodes, keyboard list
+fallback, and bounded handling of truncated or malformed projections. It never
+exposes message bodies on arcs, offers no mutate/control actions, and caps
+events/arcs/nodes so a large Team cannot stall the page (ADR-0175).
+
+## Team personas and scoped plugin packs (ADR-0094)
+
+A Team main can define first-level personas as versioned data with the
+lead-only `persona_manage` tool. Records live under
+`<teamRoot>/.zeta/personas/<id>.json` with a durable audit journal at
+`<teamRoot>/.zeta/personas/audit.jsonl`; each persona carries an identity pack
+revision/hash and an optional content-addressed plugin pack:
+
+```text
+<teamRoot>/.zeta/personas/<id>.json
+<teamRoot>/.zeta/personas/<id>/dev/<pack>/              # editable pack
+<teamRoot>/.zeta/personas/<id>/packs/<sha256>/<pack>/   # immutable loaded snapshot
+<teamRoot>/.zeta/personas/audit.jsonl
+```
+
+A first-level Team worker whose role slug matches an enabled persona receives
+that persona's identity (frozen at session creation) and its content-addressed
+pack loaded into that session only. Nested workers never bind a persona and are
+refused for both `persona_manage` and `plugin_manager` dev actions. The user can
+edit, disable, or delete a persona; disabled/deleted packs are not loaded for new
+sessions while existing transcripts and the audit journal remain readable.
+`plugin_manager` dev actions inside a first-level persona session manage only
+that persona's dev root; installed-plugin mutations and promotion/export remain
+Team-main/user CLI actions. Packs are statically rejected for path escapes,
+symlinks, filesystem/process/network imports, credential/provider APIs,
+self-promotion, external sends, and permission-grant manifests, and inherit the
+Host's normal tool approval policy rather than adding a sandbox.
+
+See [`plugins.md`](./plugins.md#team-personas-and-scoped-plugin-packs-adr-0094)
+and [`tools/persona-manage.md`](./tools/persona-manage.md).
 
 ## Archived Work Studio route (ADR-0100)
 

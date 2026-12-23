@@ -64,9 +64,13 @@ export interface WorkspaceRouterDeps {
 	setChatModel?: (
 		provider: string,
 		modelId: string,
+		scope: { threadId?: string; userId?: string },
 	) => Promise<{ ok: true; provider: string; modelId: string } | { ok: false; error: string }>;
 	/** Current model of the chat's target session (`!status`). */
-	getChatModel?: () => Promise<{ provider: string; modelId: string } | null>;
+	getChatModel?: (scope: {
+		threadId?: string;
+		userId?: string;
+	}) => Promise<{ provider: string; modelId: string } | null>;
 }
 
 const PREFIXES = ["@workspace", "!workspace"];
@@ -99,6 +103,9 @@ const PLATFORM_LABEL: Record<string, string> = {
 	wechat: "WeChat",
 	feishu: "Feishu",
 	telegram: "Telegram",
+	discord: "Discord",
+	qq: "QQ",
+	slack: "Slack",
 };
 
 /** Why a routing/session command is refused in a room-bound chat. */
@@ -701,7 +708,8 @@ async function sendStatus(deps: WorkspaceRouterDeps): Promise<void> {
 	const router = deps.router;
 	const room = deps.room ?? router?.imRoomModeFor(deps.channelId as never, deps.peer, commandScope(deps));
 	if (router) {
-		const binding = await router.bindingFor(deps.channelId as never, deps.peer);
+		const scope = commandScope(deps);
+		const binding = await router.bindingFor(deps.channelId as never, deps.peer, scope);
 		if (room) {
 			lines.push(`当前路由: 主会话 · ${imRoomModeLabel(room)}`);
 		} else if (binding && binding !== COORDINATOR_ALIAS) {
@@ -715,7 +723,7 @@ async function sendStatus(deps: WorkspaceRouterDeps): Promise<void> {
 					: "当前路由: relay 协调者 (main)",
 			);
 		}
-		const snapshot = await router.statusSnapshot?.(deps.channelId as never, deps.peer);
+		const snapshot = await router.statusSnapshot?.(deps.channelId as never, deps.peer, scope);
 		if (snapshot) {
 			lines.push(
 				`当前工作区: ${snapshot.workspaceDir}${snapshot.workspaceAlias ? ` [${snapshot.workspaceAlias}]` : " (main)"}`,
@@ -739,7 +747,7 @@ async function sendStatus(deps: WorkspaceRouterDeps): Promise<void> {
 		lines.push(`当前路由: 主会话 · ${imRoomModeLabel(room)}`);
 	}
 
-	const model = deps.getChatModel ? await deps.getChatModel() : null;
+	const model = deps.getChatModel ? await deps.getChatModel(commandScope(deps)) : null;
 	lines.push(model ? `模型: [${model.provider}] [${model.modelId}]` : "模型: 未设置");
 	await deps.sendText(lines.join("\n"));
 }
@@ -942,7 +950,7 @@ async function runLangCommand(body: string, deps: WorkspaceRouterDeps): Promise<
 		await deps.sendText("Usage: !lang <zh|en>");
 		return;
 	}
-	await router.setLanguage(deps.channelId as never, deps.peer, lang);
+	await router.setLanguage(deps.channelId as never, deps.peer, lang, commandScope(deps));
 	await deps.sendText(lang === "zh" ? "本聊天回复语言已设为中文。" : "Reply language set to English for this chat.");
 }
 
@@ -987,7 +995,7 @@ async function runModelCommand(body: string, deps: WorkspaceRouterDeps, room?: I
 		await deps.sendText("Model switching is unavailable in this mode.");
 		return;
 	}
-	const result = await deps.setChatModel(group.provider, model);
+	const result = await deps.setChatModel(group.provider, model, commandScope(deps));
 	if (result.ok) {
 		await deps.sendText(
 			`模型已切换: [${result.provider}] [${result.modelId}]` +

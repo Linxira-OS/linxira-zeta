@@ -38,6 +38,121 @@ export interface PlanApprovalResult {
 	error?: string;
 }
 
+/** Map an IM reply to a plan-approval mode: 1=preserve, 2=compact, 3=fresh, 4=cancel. */
+export function parsePlanApprovalReply(body: string): PlanApproveMode | null {
+	const reply = body.trim();
+	if (reply === "1") return "preserve";
+	if (reply === "2") return "compact";
+	if (reply === "3") return "fresh";
+	if (reply === "4") return "cancel";
+	return null;
+}
+
+/** Exact conversation scope a pending plan approval belongs to. */
+export interface PlanApprovalScope {
+	instanceId: string;
+	peer: string;
+	threadId?: string;
+	userId?: string;
+}
+
+export interface PendingPlanApprovalRecord {
+	planFilePath: string;
+	expiresAt: number;
+	session: AgentSession;
+}
+
+export interface PlanApprovalMatch extends PendingPlanApprovalRecord {
+	mode: PlanApproveMode;
+}
+
+/** Stable key: instance + chat + thread + sender (all four must match). */
+export function planApprovalScopeKey(scope: PlanApprovalScope): string {
+	return [scope.instanceId, scope.peer, scope.threadId ?? "", scope.userId ?? ""].join("\u0000");
+}
+
+/**
+ * Pending remote plan approvals keyed by the exact conversation scope.
+ *
+ * Another sender or another thread replying "1"-"4" must never approve a plan
+ * that was proposed to someone else, so lookup matches all of instance, chat,
+ * thread and sender. A mismatched reply is ignored (the pending entry stays
+ * intact) and falls through to normal message routing. Expired entries are
+ * dropped; binding changes and explicit cancels clear the scope.
+ */
+export class PendingPlanApprovals {
+	readonly #pending = new Map<string, PendingPlanApprovalRecord>();
+	readonly #now: () => number;
+
+	constructor(now: () => number = Date.now) {
+		this.#now = now;
+	}
+
+	/** Register (or replace) the pending plan for one exact conversation scope. */
+	register(scope: PlanApprovalScope, record: PendingPlanApprovalRecord): void {
+		this.#pending.set(planApprovalScopeKey(scope), record);
+	}
+
+	/**
+	 * Match and consume an approval reply for the exact scope. Returns
+	 * undefined for a non-command reply, a different sender/thread (leaving
+	 * the pending entry intact) or an expired approval.
+	 */
+	take(
+		scope: PlanApprovalScope,
+		body: string,
+		options: { isValid?: (record: PendingPlanApprovalRecord) => boolean } = {},
+	): PlanApprovalMatch | undefined {
+		const now = this.#now();
+		for (const [pendingKey, pending] of this.#pending) {
+			if (now > pending.expiresAt) this.#pending.delete(pendingKey);
+		}
+		const key = planApprovalScopeKey(scope);
+		const entry = this.#pending.get(key);
+		if (!entry) return undefined;
+		if (options.isValid && !options.isValid(entry)) {
+			this.#pending.delete(key);
+			return undefined;
+		}
+		const mode = parsePlanApprovalReply(body);
+		if (!mode) return undefined;
+		this.#pending.delete(key);
+		return { ...entry, mode };
+	}
+
+	/** Drop a pending approval for one scope (cancel or binding/route change). */
+	clearScope(scope: PlanApprovalScope): boolean {
+		return this.#pending.delete(planApprovalScopeKey(scope));
+	}
+
+	/** Drop every pending approval (runtime stop/restart). */
+	clear(): void {
+		this.#pending.clear();
+	}
+
+	/** Remove all TTL-expired approvals; returns how many were dropped. */
+	prune(): number {
+		const now = this.#now();
+		let dropped = 0;
+		for (const [key, entry] of this.#pending) {
+			if (now > entry.expiresAt) {
+				this.#pending.delete(key);
+				dropped += 1;
+			}
+		}
+		return dropped;
+	}
+
+	get size(): number {
+		return this.#pending.size;
+	}
+
+	has(scope: PlanApprovalScope): boolean {
+		const entry = this.#pending.get(planApprovalScopeKey(scope));
+		return entry !== undefined && this.#now() <= entry.expiresAt;
+	}
+}
+
 async function readPlanFile(planFilePath: string, localProtocolOptions: LocalProtocolOptions): Promise<string | null> {
 	try {
 		const resolved = resolveLocalUrlToPath(planFilePath, localProtocolOptions);

@@ -3,10 +3,11 @@ import { agentProfileSegment } from "./segment";
 /**
  * Memory scope labels for one IM agent runtime.
  *
- * These are labels, not storage paths and not `memoryNamespace` values. Every
- * memory backend in this tree still consumes exactly one `memoryNamespace`, so
- * resolving several scopes does not make them readable. ADR-0114 owns the
- * proposed read/write policy and the backend gate.
+ * These are logical identifiers, not storage paths and not `memoryNamespace`
+ * values. ADR-0114 makes them the backend read/write contract: memory backends
+ * consume the ordered read set (persona then current conversation) and the
+ * explicit write target, while `memoryNamespace` remains the compatible
+ * single-namespace alias for existing data.
  */
 export type ImMemoryScopeKind = "persona" | "conversation" | "private-dm";
 

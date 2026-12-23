@@ -25,6 +25,7 @@ import { getInstalledPluginsRegistryPath, readInstalledPluginsRegistry } from ".
 import { parsePluginId } from "./marketplace/types";
 import { extractPackageName, parsePluginSpec } from "./parser";
 import { normalizePluginRuntimeConfig, readPluginRuntimeConfig, writePluginRuntimeConfig } from "./runtime-config";
+import { activeSessionPluginScope, sessionPluginKeys, type SessionPluginScope } from "./session-scope";
 import {
 	type DoctorCheck,
 	type DoctorOptions,
@@ -158,9 +159,20 @@ interface RuntimePackageJson extends PluginPackageJson {
 export class PluginManager {
 	#runtimeConfig: PluginRuntimeConfig | null = null;
 	#cwd: string;
+	/**
+	 * Explicit live session scope: a scope object pins it, `null` forces global
+	 * (no session) behavior, and `undefined` resolves the active scope at call time.
+	 */
+	#scope: SessionPluginScope | null | undefined;
 
-	constructor(cwd: string = getProjectDir()) {
+	constructor(cwd: string = getProjectDir(), scope?: SessionPluginScope | null) {
 		this.#cwd = cwd;
+		this.#scope = scope;
+	}
+
+	#activeScope(): SessionPluginScope | undefined {
+		if (this.#scope === null) return undefined;
+		return this.#scope ?? activeSessionPluginScope();
 	}
 
 	// ==========================================================================
@@ -290,6 +302,7 @@ export class PluginManager {
 		pluginPath: string,
 		config: PluginRuntimeConfig,
 		projectOverrides: ProjectPluginOverrides,
+		sessionScope: SessionPluginScope | undefined = this.#activeScope(),
 	): Promise<InstalledPlugin | undefined> {
 		let pluginPkg: RuntimePackageJson;
 		try {
@@ -302,12 +315,18 @@ export class PluginManager {
 		const name = typeof pluginPkg.name === "string" && pluginPkg.name.length > 0 ? pluginPkg.name : fallbackName;
 		const manifest: PluginManifest = readPluginManifest(pluginPkg) || { version: pluginPkg.version };
 		manifest.version = pluginPkg.version;
-		const runtimeState = config.plugins[name] || {
+		const storedState = config.plugins[name];
+		if (storedState?.sessionId !== undefined && storedState.sessionId !== sessionScope?.id) {
+			return undefined;
+		}
+		const runtimeState = storedState || {
 			version: pluginPkg.version,
 			enabledFeatures: null,
 			enabled: true,
 		};
 		const isDisabledInProject = projectOverrides.disabled?.includes(name) ?? false;
+		const baseEnabled = runtimeState.enabled && !isDisabledInProject;
+		const enabled = sessionScope ? sessionScope.getEnabled(sessionPluginKeys(name), baseEnabled) : baseEnabled;
 
 		return {
 			name,
@@ -315,7 +334,8 @@ export class PluginManager {
 			path: pluginPath,
 			manifest,
 			enabledFeatures: projectOverrides.features?.[name] ?? runtimeState.enabledFeatures,
-			enabled: runtimeState.enabled && !isDisabledInProject,
+			enabled,
+			...(runtimeState.sessionId === undefined ? {} : { sessionId: runtimeState.sessionId }),
 			storage: buildPluginStorage(name),
 		};
 	}
@@ -516,6 +536,7 @@ export class PluginManager {
 		} else {
 			validatePackageName(spec.packageName);
 		}
+		const sessionScope = this.#activeScope();
 
 		if (options.dryRun) {
 			return {
@@ -525,6 +546,7 @@ export class PluginManager {
 				manifest: { version: "0.0.0-dryrun" },
 				enabledFeatures: spec.features === "*" ? null : (spec.features as string[] | null),
 				enabled: true,
+				...(sessionScope ? { sessionId: sessionScope.id } : {}),
 				storage: buildPluginStorage(spec.packageName),
 			};
 		}
@@ -707,16 +729,42 @@ export class PluginManager {
 
 			await this.#validateInstalledExtensions(installedPlugin);
 
-			// Update runtime config
+			// Update runtime config. A live session install owns the runtime entry
+			// (unless a global install already existed, which stays untouched for
+			// other sessions and is merely enabled in this session's overrides).
 			const config = await this.#ensureConfigLoaded();
-			config.plugins[pkg.name] = {
-				version: pkg.version,
-				enabledFeatures,
-				enabled,
-			};
+			const previousState = config.plugins[pkg.name];
+			const preserveGlobalState = sessionScope !== undefined && previousState?.sessionId === undefined;
+			if (sessionScope) {
+				if (preserveGlobalState && previousState !== undefined) {
+					config.plugins[pkg.name] = { ...previousState, version: pkg.version };
+					sessionScope.setOverride(sessionPluginKeys(pkg.name), true);
+				} else {
+					config.plugins[pkg.name] = {
+						version: pkg.version,
+						enabledFeatures,
+						enabled,
+						sessionId: sessionScope.id,
+					};
+					sessionScope.setOverride(sessionPluginKeys(pkg.name), undefined);
+				}
+			} else {
+				config.plugins[pkg.name] = {
+					version: pkg.version,
+					enabledFeatures,
+					enabled,
+				};
+			}
 			await this.#saveRuntimeConfig();
 
-			return installedPlugin;
+			const storedState = config.plugins[pkg.name];
+			return {
+				...installedPlugin,
+				enabled: sessionScope
+					? sessionScope.getEnabled(sessionPluginKeys(pkg.name), storedState?.enabled !== false)
+					: storedState?.enabled !== false,
+				...(storedState?.sessionId === undefined ? {} : { sessionId: storedState.sessionId }),
+			};
 		} catch (err) {
 			try {
 				await this.#rollbackFailedInstall(
@@ -866,7 +914,13 @@ export class PluginManager {
 			this.#readRuntimeConfigAt(path.join(projectRoot, PLUGINS_LOCKFILE_CANONICAL)),
 		]);
 		if (!this.#collectInstalledNames(projectDeps, projectConfig).has(name)) return undefined;
-		return this.#resolvePlugin(name, path.join(projectRoot, "node_modules", name), projectConfig, projectOverrides);
+		return this.#resolvePlugin(
+			name,
+			path.join(projectRoot, "node_modules", name),
+			projectConfig,
+			projectOverrides,
+			this.#activeScope(),
+		);
 	}
 
 	/**
@@ -938,22 +992,46 @@ export class PluginManager {
 		const manifest: PluginManifest = readPluginManifest(pkg) || { version: pkg.version };
 		manifest.version = pkg.version;
 
-		// Add to runtime config
+		// Add to runtime config. A live session link owns a fresh entry; a
+		// pre-existing global entry stays global and is enabled only for this
+		// session through an override.
+		const sessionScope = this.#activeScope();
 		const config = await this.#ensureConfigLoaded();
-		config.plugins[pkg.name] = {
-			version: pkg.version,
-			enabledFeatures: null,
-			enabled: true,
-		};
+		const previousState = config.plugins[pkg.name];
+		const preserveGlobalState = sessionScope !== undefined && previousState?.sessionId === undefined;
+		if (sessionScope) {
+			if (preserveGlobalState && previousState !== undefined) {
+				config.plugins[pkg.name] = { ...previousState, version: pkg.version };
+				sessionScope.setOverride(sessionPluginKeys(pkg.name), true);
+			} else {
+				config.plugins[pkg.name] = {
+					version: pkg.version,
+					enabledFeatures: null,
+					enabled: true,
+					sessionId: sessionScope.id,
+				};
+				sessionScope.setOverride(sessionPluginKeys(pkg.name), undefined);
+			}
+		} else {
+			config.plugins[pkg.name] = {
+				version: pkg.version,
+				enabledFeatures: null,
+				enabled: true,
+			};
+		}
 		await this.#saveRuntimeConfig();
 
+		const storedState = config.plugins[pkg.name];
 		return {
 			name: pkg.name,
 			version: pkg.version,
 			path: absolutePath,
 			manifest,
 			enabledFeatures: null,
-			enabled: true,
+			enabled: sessionScope
+				? sessionScope.getEnabled(sessionPluginKeys(pkg.name), storedState?.enabled !== false)
+				: true,
+			...(storedState?.sessionId === undefined ? {} : { sessionId: storedState.sessionId }),
 			storage: buildPluginStorage(pkg.name),
 		};
 	}
@@ -963,9 +1041,21 @@ export class PluginManager {
 	// ==========================================================================
 
 	/**
-	 * Enable or disable a plugin globally.
+	 * Enable or disable a plugin. With a live session scope the change is a
+	 * session-only override (persisted state is untouched); a global manager
+	 * writes the persisted lockfile state as before.
 	 */
 	async setEnabled(name: string, enabled: boolean): Promise<void> {
+		const sessionScope = this.#activeScope();
+		if (sessionScope) {
+			const plugin = await this.getPlugin(name);
+			const config = await this.#ensureConfigLoaded();
+			if (!plugin && !config.plugins[name]) {
+				throw new Error(`Plugin ${name} not found in runtime config`);
+			}
+			sessionScope.setOverride(sessionPluginKeys(plugin?.name ?? name, name), enabled);
+			return;
+		}
 		const config = await this.#ensureConfigLoaded();
 		if (!config.plugins[name]) {
 			throw new Error(`Plugin ${name} not found in runtime config`);

@@ -45,22 +45,28 @@ export const ORDINARY_DEFAULT_PRESETS = ["scout", "reviewer", "security-reviewer
 export const ENHANCED_PRESETS = [
 	"product-manager",
 	"designer",
+	"modeler",
 	"architect",
 	"engineer",
 	"qa-engineer",
 	"technical-writer",
 	"data-analyst",
+	"release-manager",
+	"external-liaison",
 ] as const;
 
 /** User-facing Chinese labels for built-in capability presets. */
 export const BUILTIN_PRESET_LABELS: Readonly<Record<string, string>> = {
 	"product-manager": "产品经理",
 	designer: "设计师",
+	modeler: "三维建模师",
 	architect: "架构师",
 	engineer: "工程师",
 	"qa-engineer": "测试工程师",
 	"technical-writer": "文档编辑",
 	"data-analyst": "数据分析师",
+	"release-manager": "发布管理员",
+	"external-liaison": "对外联络员",
 	scout: "调研员",
 	reviewer: "代码审查员",
 	"security-reviewer": "安全审查员",

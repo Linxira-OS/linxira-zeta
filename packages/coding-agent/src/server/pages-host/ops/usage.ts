@@ -137,6 +137,8 @@ interface SessionRow {
 	readonly modified: string;
 	readonly messageCount: number;
 	readonly firstMessage?: string;
+	/** Header-only/0-turn stub with no title or first prompt (gateway `empty`). */
+	readonly empty: boolean;
 	/** IM/bot/relay provenance, from the header or the web.yml tag fallback. */
 	readonly origin?: SessionOrigin;
 	/** Client that created the session; absent/unknown on legacy rows. */
@@ -163,12 +165,21 @@ function sessionRow(value: unknown): SessionRow | undefined {
 	const client = normalizeSessionClient(value.client);
 	const runClient = normalizeSessionClient(value.runClient);
 	const taskSummary = normalizeSessionTaskSummary(value.taskSummary);
+	// Prefer the gateway's shared `empty` predicate; older hosts omit it, so
+	// fall back to the same observable header-only/untitled shape.
+	const explicitEmpty = typeof value.empty === "boolean" ? value.empty : undefined;
+	const empty =
+		explicitEmpty ??
+		(count === 0 &&
+			name === undefined &&
+			(firstMessage === undefined || firstMessage === "" || firstMessage === "(no messages)"));
 	return {
 		id,
 		cwd,
 		created,
 		modified,
 		messageCount: Math.trunc(count),
+		empty,
 		...(name === undefined ? {} : { name }),
 		...(firstMessage === undefined ? {} : { firstMessage }),
 		...(origin === undefined ? {} : { origin }),
@@ -309,6 +320,9 @@ async function listHistory(input: {
 	const append = (rows: readonly SessionRow[], rowStatus: SessionHistoryStatus) => {
 		for (const row of rows) {
 			if (seen.has(row.id)) continue;
+			// Empty header-only drafts are not history rows: an explicit id can
+			// still open the live session, but the default list/home hides stubs.
+			if (row.empty) continue;
 			if (!includeIm && isImSession(row.origin)) continue;
 			if (!includeHidden && hiddenSessions?.has(row.id)) continue;
 			if (!includeHidden && hiddenPaths.length > 0 && pathHidden(row.cwd)) continue;

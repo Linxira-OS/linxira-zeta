@@ -5,6 +5,13 @@
 > **本文件只放每次会话都要生效的规则。** 操作细节在 `document/agents/` 与 `document/`，
 > 遇到对应问题时按 §11 索引去读，不要在这里展开。
 
+## 0. 用户术语约定
+
+- 用户说 **“ZETA”**：指**非连接模式**（standalone 单进程本地 agent）。
+- 用户说 **“zeta code” / “Zeta Code”**：指**连接模式**（TUI/前端 attach 到运行中的
+  `zetacode serve`/host，多标签页与运行状态共享后端）。
+- 这是用户口语的固定指代，不改变 §2 的产品名与架构定义；遇到这两个说法按上述模式理解。
+
 ## 1. 方向与上游
 
 Zeta 的运行时是 OMP 下游发行版；终端呈现层是 Wave Terminal 下游，并以
@@ -261,6 +268,7 @@ PR 只承担评审与 CI，**合并由用户点**——agent 不自行 merge 自
 | 品牌残留、包名 / bin / 资产名 | `document/agents/brand/registry.md`、`document/brand-surface-rules.md` |
 | 代码该放哪个目录、包与插件布局 | `document/agents/surface/code-locations.md`、`document/agents/surface/packages.md` |
 | 外部页面 / 宿主 `/api/v1/*` / 渲染性能 | `document/agents/surface/code-locations.md`、`packages/coding-agent/src/server/pages-host/index.ts`、`document/agents/surface/web-app-performance.md` |
+| 共享视觉 token / 主题存储（TUI/TSP/Web/Stats/MyGo） | `document/agents/surface/design-tokens.md` |
 | 分支 / 推送 / 整合批次 / worktree | `document/agents/workflow/branches.md` |
 | 发布链、tag、更新日志、版本线 | `document/release.md`、`document/agents/workflow/release-publish.md` |
 | 上游 issue→PR→发布哨兵自动化 | `document/agents/workflow/robomp.md` |

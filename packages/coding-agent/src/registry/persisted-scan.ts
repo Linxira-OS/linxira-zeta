@@ -446,6 +446,20 @@ async function readPersistedVibeChildIds(sessionFile: string, shouldContinue: ()
 	}
 }
 
+type PersistedParentState = "active" | "aborted" | "orphan";
+
+/** Resolve whether a scanned root's owner id names this transcript or another tree. */
+function rootParentState(
+	registry: AgentRegistryApi,
+	ownerId: string | undefined,
+	rootSessionFile: string,
+): PersistedParentState {
+	if (!ownerId || ownerId === MAIN_AGENT_ID) return "active";
+	const ref = registry.get(ownerId);
+	if (ref?.sessionFile && ref.sessionFile !== rootSessionFile) return "orphan";
+	return ref?.status === "aborted" ? "aborted" : "active";
+}
+
 export async function scanPersistedSubagents(
 	registry: AgentRegistryApi,
 	sessionFile: string,
@@ -475,6 +489,8 @@ export async function scanPersistedSubagents(
 		options.onCopiedRef,
 		options.replaceForeignParked ?? true,
 		options.onSubagentTranscript,
+		rootParentState(registry, ownerId, sessionFile),
+		true,
 	);
 	if (!hydrateHistory || !shouldContinue()) return;
 	let nextTranscript = 0;
@@ -510,8 +526,18 @@ async function registerPersistedSubagentsFromDir(
 	onCopiedRef?: (ref: AgentRef) => void,
 	replaceForeignParked = true,
 	onSubagentTranscript?: (id: string, sessionFile: string) => void,
+	parentState: PersistedParentState = "active",
+	allowUnregisteredParent = false,
 ): Promise<void> {
-	if (!shouldContinue()) return;
+	if (!shouldContinue() || parentState === "orphan") return;
+	// A nested directory's transcript set belongs to the parent transcript
+	// `${dir}.jsonl`: if that parent did not register from the same tree, every
+	// transcript below is an orphan and must not be parked as a normal child.
+	if (parentId && parentId !== MAIN_AGENT_ID && !allowUnregisteredParent) {
+		const parentRef = registry.get(parentId);
+		if (!parentRef || parentRef.kind !== "sub" || parentRef.sessionFile !== `${dir}.jsonl`) return;
+		if (parentRef.status === "aborted") parentState = "aborted";
+	}
 	let entries: fs.Dirent[];
 	try {
 		entries = await fs.promises.readdir(dir, { withFileTypes: true });
@@ -566,7 +592,7 @@ async function registerPersistedSubagentsFromDir(
 					createdAt: metadata.createdAt,
 					lastActivity: metadata.lastActivity,
 					history: { ...metadata.history, readOnly: true },
-					status: "parked",
+					status: parentState === "aborted" ? "aborted" : "parked",
 				});
 				owned?.set(advisorId, sessionFile);
 				transcripts.push({
@@ -609,6 +635,20 @@ async function registerPersistedSubagentsFromDir(
 			existing.session === null &&
 			typeof existing.sessionFile === "string" &&
 			!sessionFileBelongsToRoot(existing.sessionFile, rootSessionFile);
+		let copiedParent = false;
+		if (replaceable && existing?.kind === "sub" && existing.sessionFile && existing.sessionFile !== sessionFile) {
+			// A fork can copy a parked foreign transcript (incomplete: header only)
+			// into this root's artifacts. Its nested children are still part of
+			// the copied tree; recognize the copy by its unchanged header id so
+			// the orphan guard below does not hide them.
+			const [sourceHeaderId, copiedHeaderId] = await Promise.all([
+				readSessionHeaderId(existing.sessionFile),
+				readSessionHeaderId(sessionFile),
+			]);
+			if (!shouldContinue()) return;
+			copiedParent =
+				sourceHeaderId !== undefined && sourceHeaderId === copiedHeaderId && registry.get(id) === existing;
+		}
 		if (existing && !replaceable) {
 			// A fork can copy a live idle or killed transcript without detaching its
 			// source ref. The copy keeps the source transcript's header id; a
@@ -630,6 +670,14 @@ async function registerPersistedSubagentsFromDir(
 				}
 			}
 			if (existing.sessionFile === sessionFile) {
+				if (
+					parentState === "aborted" &&
+					existing.kind === "sub" &&
+					existing.status === "parked" &&
+					existing.session === null
+				) {
+					registry.setStatus(id, "aborted", existing);
+				}
 				owned?.set(id, sessionFile);
 				transcripts.push({
 					id,
@@ -664,7 +712,7 @@ async function registerPersistedSubagentsFromDir(
 					createdAt: metadata.createdAt,
 					lastActivity: metadata.lastActivity,
 					history: metadata.history,
-					status: tombstoned ? ("aborted" as const) : ("parked" as const),
+					status: tombstoned || parentState === "aborted" ? ("aborted" as const) : ("parked" as const),
 				};
 				const vacated = stillUnclaimed || (expected !== null && registry.unregister(id, expected));
 				if (vacated && registry.registerIfAvailable(input, null)) {
@@ -681,7 +729,14 @@ async function registerPersistedSubagentsFromDir(
 		}
 		// A transcript stem is not proof of a child directory: "." and ".."
 		// revisit ancestors, and symlinks can point back into the same tree.
-		if (childDirectories.has(id)) {
+		const childRef = registry.get(id);
+		const childState: PersistedParentState =
+			childRef && childRef.kind === "sub" && (childRef.sessionFile === sessionFile || copiedParent)
+				? parentState === "aborted" || tombstoned || childRef.status === "aborted"
+					? "aborted"
+					: "active"
+				: "orphan";
+		if (childDirectories.has(id) && childState !== "orphan") {
 			await registerPersistedSubagentsFromDir(
 				registry,
 				path.join(dir, id),
@@ -694,6 +749,8 @@ async function registerPersistedSubagentsFromDir(
 				onCopiedRef,
 				replaceForeignParked,
 				onSubagentTranscript,
+				childState,
+				copiedParent,
 			);
 		}
 	}

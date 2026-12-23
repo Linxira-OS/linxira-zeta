@@ -539,7 +539,13 @@ export class CollabGuestLink {
 		};
 		const lines = [header, ...pending.entries].map(entry => JSON.stringify(entry)).join("\n");
 		const storage = new FileSessionStorage();
-		this.#replicaLease ??= storage.claimSession(this.#replicaId, replicaPath) ?? undefined;
+		if (!this.#replicaLease) {
+			const lease = storage.claimSession(this.#replicaId, replicaPath, { failClosed: true });
+			if (!lease) {
+				throw new Error("Collab replica is owned by another live process or its ownership lease is unavailable");
+			}
+			this.#replicaLease = lease;
+		}
 		// Published atomically: `zetacode gc` reads the replica's header to find its
 		// lease, so a resync must never expose a truncated, headerless file.
 		const tempPath = `${replicaPath}.${mintSessionId()}.tmp`;

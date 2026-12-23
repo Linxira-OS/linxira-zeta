@@ -98,7 +98,7 @@ describe("inline click-to-focus geometry", () => {
 	}
 
 	it("opens Chinese slash completions in ANSI and keeps a multiline paste in the composer", async () => {
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		const prompt = vi.spyOn(session, "prompt");
 		term.feed("、");
 		await term.waitFor(() => mode.composer.completing());
@@ -119,7 +119,7 @@ describe("inline click-to-focus geometry", () => {
 
 	it("focuses the agent whose live task row is clicked in the transcript", async () => {
 		cfgTuiMouse.set(mode.settings, true);
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 		const focus = vi.spyOn(mode, "focusAgentSession").mockResolvedValue();
@@ -139,7 +139,7 @@ describe("inline click-to-focus geometry", () => {
 
 	it("bands the hovered live task row and clears it off-target", async () => {
 		cfgTuiMouse.set(mode.settings, true);
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 		await showLiveTask("HoverWorker");
@@ -174,7 +174,7 @@ describe("inline click-to-focus geometry", () => {
 
 	it("expands and collapses the pinned jump list through SGR clicks", async () => {
 		cfgTuiMouse.set(mode.settings, true);
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 
@@ -313,7 +313,7 @@ describe("inline click-to-focus geometry", () => {
 		cfgExtensionAssistantTextRenderers.set(mode.settings, true);
 		const { extension } = installDemoLinkExtension([]);
 		appendReply("Open [the details](demo:open/7) now.");
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 		// A startup notice (MCP, LSP) lands in the chat before the replay; then a scheme is claimed.
@@ -332,7 +332,7 @@ describe("inline click-to-focus geometry", () => {
 		cfgExtensionAssistantTextRenderers.set(mode.settings, true);
 		cfgTuiMouse.set(mode.settings, true);
 		const { activated, firstActivation } = installDemoLinkExtension();
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 
@@ -359,8 +359,9 @@ describe("inline click-to-focus geometry", () => {
 
 	it("picks an extension link by its hint tag with tui.mouse off; Esc cancels without picking", async () => {
 		cfgExtensionAssistantTextRenderers.set(mode.settings, true);
+		cfgTuiMouse.set(mode.settings, false);
 		const { activated, firstActivation } = installDemoLinkExtension();
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 		// A user rebinding of the hint key is honored.
@@ -418,8 +419,9 @@ describe("inline click-to-focus geometry", () => {
 
 	it("reports links as unavailable with the hint key unbound until tui.mouse turns on", async () => {
 		cfgExtensionAssistantTextRenderers.set(mode.settings, true);
+		cfgTuiMouse.set(mode.settings, false);
 		installDemoLinkExtension();
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 		const ui = session.extensionRunner?.getUIContext();
@@ -482,7 +484,7 @@ describe("inline click-to-focus geometry", () => {
 			]),
 		);
 		Object.defineProperty(session, "extensionRunner", { configurable: true, get: () => mainRunner });
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 		// Focus the subagent: its transcript, renderers and link schemes come from its runner.
@@ -541,7 +543,7 @@ describe("inline click-to-focus geometry", () => {
 				? undefined
 				: text.replace("[the details](demo:open/7)", "INLINE"),
 		);
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 		await showReply("Open [the details](demo:open/7) now.", "the details");
@@ -563,7 +565,7 @@ describe("inline click-to-focus geometry", () => {
 		cfgExtensionAssistantTextRenderers.set(mode.settings, true);
 		const { extension, runner } = installDemoLinkExtension();
 		extension.assistantTextRenderers.push(({ text }) => text.replace("now", "NOW"));
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 		await showReply("Open [the details](demo:open/7) now.", "the details");
@@ -583,6 +585,7 @@ describe("inline click-to-focus geometry", () => {
 
 	it("browses to a link scrolled off the screen, picks it by tag, and redraws its reply", async () => {
 		cfgExtensionAssistantTextRenderers.set(mode.settings, true);
+		cfgTuiMouse.set(mode.settings, false);
 		const { activated, extension } = installDemoLinkExtension();
 		// Opening the early link expands its reply; the handler asks omp to redraw it.
 		let expanded = false;
@@ -599,7 +602,7 @@ describe("inline click-to-focus geometry", () => {
 			ctx.ui.rerenderMessage(1);
 			handled.resolve();
 		});
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 		expect(cfgTuiMouse.get(mode.settings)).toBe(false);
@@ -647,7 +650,7 @@ describe("inline click-to-focus geometry", () => {
 		});
 		cfgExtensionAssistantTextRenderers.set(mode.settings, true);
 		installDemoLinkExtension();
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 		const screen = () => term.screen();
@@ -684,7 +687,7 @@ describe("inline click-to-focus geometry", () => {
 				? text.replace("Early reply", "Early [the early link](demo:early)")
 				: undefined,
 		);
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 		const screen = () => term.screen();
@@ -709,7 +712,7 @@ describe("inline click-to-focus geometry", () => {
 	it("closes the link browser when extension renderers are turned off or the extension is suspended", async () => {
 		cfgExtensionAssistantTextRenderers.set(mode.settings, true);
 		const { runner } = installDemoLinkExtension();
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 		const screen = () => term.screen();
@@ -744,7 +747,7 @@ describe("inline click-to-focus geometry", () => {
 	it("leaves the keys with an overlay drawn over the link browser when the browser closes under it", async () => {
 		cfgExtensionAssistantTextRenderers.set(mode.settings, true);
 		const { runner } = installDemoLinkExtension();
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 		const screen = () => term.screen();
@@ -777,7 +780,7 @@ describe("inline click-to-focus geometry", () => {
 			const ctx = args[1] as { ui: { confirm(title: string, message: string): Promise<boolean> } };
 			answered.resolve(await ctx.ui.confirm("Open the link?", "It goes somewhere."));
 		});
-		await mode.init({ suppressWelcomeIntro: true });
+		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
 		const screen = () => term.screen();

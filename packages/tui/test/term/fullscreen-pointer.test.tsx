@@ -85,6 +85,23 @@ describe("fullscreen transcript pointer", () => {
 		expect(copied).toEqual(["one two"]);
 	});
 
+	it("right-press copies an existing selection and does nothing without one", () => {
+		mount(["hello world"], { copyOnSelect: () => false });
+		mouse("press", 0, 0);
+		mouse("drag", 0, 4);
+		mouse("release", 0, 4, "none");
+		expect(copied).toEqual([]);
+		mouse("press", 0, 2, "right");
+		expect(copied).toEqual(["hello"]);
+		expect(term.backend.copySelection()).toBe(true);
+		expect(copied).toEqual(["hello", "hello"]);
+
+		expect(term.backend.extendSelection("clear")).toBe(true);
+		copied.length = 0;
+		mouse("press", 0, 2, "right");
+		expect(copied).toEqual([]);
+	});
+
 	it("moves the selection end by grapheme, line edge and preferred column without moving its anchor", () => {
 		mount(["a中bc", "éfg"], { copyOnSelect: () => false });
 		expect(term.backend.extendSelection("up")).toBe(false);

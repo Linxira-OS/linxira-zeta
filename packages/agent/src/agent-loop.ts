@@ -747,10 +747,12 @@ export function lastContextMessage(messages: readonly AgentMessage[]): AgentMess
  * in this shape; {@link agentLoopContinue} resumes it by running those calls
  * before the next model call. Cursor exec-resolved blocks are excluded — the
  * provider already executed those server-side. `length`-truncated turns never
- * qualify: their trailing call arguments may be incomplete.
+ * qualify: their trailing call arguments may be incomplete. Rows kept out of
+ * context (`!!` bash runs, excluded custom rows) may trail the assistant; they
+ * do not change the request tail, so resume from the last visible message.
  */
 export function unpairedToolCallTail(messages: readonly AgentMessage[]): AssistantMessage | undefined {
-	const tail = messages[messages.length - 1];
+	const tail = lastContextMessage(messages);
 	if (tail?.role !== "assistant") return undefined;
 	// Mirrors the loop's `runnableStop` rule for fresh turns.
 	if (tail.stopReason !== "toolUse" && tail.stopReason !== "stop") return undefined;

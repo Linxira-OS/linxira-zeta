@@ -26,6 +26,7 @@ import {
 	archiveSession,
 	archiveSessions,
 } from "./archive";
+import { archiveReplay } from "./replay";
 import { archiveTranscript } from "./transcript";
 // @ts-expect-error Bun imports this JavaScript source as text instead of evaluating its module shape.
 import archiveJavascript from "./prelude.js" with { type: "text" };
@@ -109,7 +110,8 @@ const paramsSchema = type({ action: "'projects'", "limit?": limit, ...window, "+
 		"turns?": transcriptTurns,
 		...window,
 		"+": "reject",
-	});
+	})
+	.or({ action: "'replay'", id: "string > 0", ...window, "+": "reject" });
 
 type ArchiveParams = typeof paramsSchema.infer;
 
@@ -219,6 +221,13 @@ async function archiveView(params: ArchiveParams, cwd: string, signal?: AbortSig
 			signal,
 		});
 	}
+	if (params.action === "replay") {
+		return archiveReplay(transcriptRef(params.id, cwd), {
+			window: resolveWindow(params),
+			cwd,
+			signal,
+		});
+	}
 	const count = params.limit ?? DEFAULT_LIMIT;
 	switch (params.action) {
 		case "projects":
@@ -279,6 +288,7 @@ function describeArchiveCall(parameters: unknown): string | undefined {
 		case "session":
 		case "messages":
 		case "transcript":
+		case "replay":
 			return `archive.${parsed.action}(${parsed.id})`;
 		case "search":
 			return `archive.search(${JSON.stringify(parsed.query)})`;

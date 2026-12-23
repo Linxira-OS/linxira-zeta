@@ -1,11 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { effectiveFanOutCap, resolveFanOutCap, type MemorySample } from "../../src/task/fanout-pressure";
-import {
-	DEFAULT_TASK_BATCH_ITEM_CAP,
-	RootSpawnBudget,
-	resolveBatchWriteBarrier,
-	taskBatchLimitError,
-} from "../../src/task/spawn-policy";
+import { resolveBatchWriteBarrier } from "../../src/task/spawn-policy";
 import type { AgentDefinition } from "../../src/task/types";
 
 const GIB = 1024 ** 3;
@@ -49,62 +44,7 @@ describe("memory-pressure fan-out wiring", () => {
 	});
 });
 
-describe("root-wide spawn budget", () => {
-	it("caps total descendants and admits the next waiter on release", async () => {
-		const budget = new RootSpawnBudget(2, 4);
-		const first = await budget.acquire({ agentId: "a" });
-		const second = await budget.acquire({ agentId: "b" });
-		expect(budget.active).toBe(2);
-		let thirdGranted = false;
-		const third = budget.acquire({ agentId: "c" }).then(lease => {
-			thirdGranted = true;
-			return lease;
-		});
-		// `acquire` queues synchronously before its first suspension.
-		expect(thirdGranted).toBeFalse();
-		expect(budget.pending).toBe(1);
-		first.release();
-		const thirdLease = await third;
-		expect(thirdGranted).toBeTrue();
-		expect(budget.active).toBe(2);
-		second.release();
-		thirdLease.release();
-		expect(budget.active).toBe(0);
-	});
-
-	it("rejects beyond the pending cap instead of queueing without bound", async () => {
-		const budget = new RootSpawnBudget(1, 1);
-		const held = await budget.acquire({ agentId: "a" });
-		const waiting = budget.acquire({ agentId: "b" });
-		expect(budget.pending).toBe(1);
-		await expect(budget.acquire({ agentId: "c" })).rejects.toThrow(/spawn budget exhausted/i);
-		held.release();
-		(await waiting).release();
-	});
-
-	it("transfers a blocked parent's slot to its child and restores it after", async () => {
-		const budget = new RootSpawnBudget(1, 4);
-		const parent = await budget.acquire({ agentId: "parent" });
-		const child = await budget.acquire({ agentId: "child", parentAgentId: "parent" });
-		// The parent is parked while it waits for the child; the tree never
-		// exceeds one live admission.
-		expect(budget.suspended).toBe(1);
-		expect(budget.active).toBe(1);
-		child.release();
-		expect(budget.suspended).toBe(0);
-		expect(budget.active).toBe(1);
-		parent.release();
-		expect(budget.active).toBe(0);
-	});
-});
-
-describe("batch cap and integration barrier", () => {
-	it("caps one tasks[] batch conservatively", () => {
-		expect(DEFAULT_TASK_BATCH_ITEM_CAP).toBe(32);
-		expect(taskBatchLimitError(32)).toBeUndefined();
-		expect(taskBatchLimitError(33)).toContain("at most 32");
-	});
-
+describe("batch integration barrier", () => {
 	it("defers isolated apply only for multi-writer batches", () => {
 		expect(resolveBatchWriteBarrier([reader, reader], [false, false]).deferIsolatedApply).toBe(false);
 		expect(resolveBatchWriteBarrier([writer], [true]).deferIsolatedApply).toBe(false);

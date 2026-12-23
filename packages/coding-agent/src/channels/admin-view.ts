@@ -82,6 +82,7 @@ const PLATFORMS: Record<string, true> = {
 	telegram: true,
 	discord: true,
 	qq: true,
+	slack: true,
 };
 
 /** `channels.instances` from an untyped config read, narrowed field by field. */

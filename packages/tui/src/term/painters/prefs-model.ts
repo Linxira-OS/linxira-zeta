@@ -36,6 +36,11 @@ export type PrefsTerm = {
 	readonly page?: string;
 	/** Footer hint replacing the one the window derives. */
 	readonly hint?: string;
+	/**
+	 * Keyboard actions for the footer hint's ` · `-separated segments, in order:
+	 * each key id is run on click exactly as pressing that key would be.
+	 */
+	readonly footerKeys?: readonly (string | undefined)[];
 };
 
 /** One entry of the drawn list: a section heading or a settings row. */

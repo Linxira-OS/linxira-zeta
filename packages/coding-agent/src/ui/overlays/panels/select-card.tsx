@@ -12,6 +12,7 @@
  * picks it. Focus the `list`.
  */
 import { batch, computed, For, type JSXNode, type KeyEvent, signal } from "@linxiraos/pi-tui";
+import { formatMessage, M } from "../../../i18n";
 import { matchesSelectCancel, selectKeyId } from "../../../config/keybindings/matchers";
 import { sanitizeStatusText } from "../../../modes/view-model/chrome/shared";
 import { fuzzyFilter } from "../../../utils/fuzzy";
@@ -129,7 +130,7 @@ export function SelectCard(props: SelectCardProps): JSXNode {
 	};
 	const status = (): string => {
 		const query = sanitizeStatusText(search().text);
-		return query ? `Search: ${query}` : "Type to search";
+		return query ? formatMessage(M.oauthSearchFmt, query) : M.oauthTypeToSearch;
 	};
 
 	return (
@@ -140,7 +141,7 @@ export function SelectCard(props: SelectCardProps): JSXNode {
 					key="list"
 					selected={selected}
 					filter={() => search().text.trim() || undefined}
-					empty={() => (search().text.trim() ? "No matching items" : "No items")}
+					empty={() => (search().text.trim() ? M.selectListNoMatching : M.selectListEmpty)}
 					max={{ lines: maxVisible }}
 					onSelect={click}
 					onActivate={click}

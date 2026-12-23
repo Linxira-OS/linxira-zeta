@@ -3,13 +3,63 @@ import { useSyncExternalStore } from "react";
 export type SystemTheme = "light" | "dark";
 export type ThemePreference = "system" | "light" | "dark";
 
-const STORAGE_KEY = "zeta-stats-theme";
+/** Shared preference key; see document/agents/surface/design-tokens.md. */
+export const THEME_STORAGE_KEY = "zeta.theme";
+/** Pre-shared Stats key, migrated once per origin when the canonical key is absent. */
+export const LEGACY_THEME_STORAGE_KEY = "zeta-stats-theme";
 const DARK_SCHEME_QUERY = "(prefers-color-scheme: dark)";
 
-function readStoredPreference(): ThemePreference {
-	if (typeof localStorage === "undefined") return "system";
-	const stored = localStorage.getItem(STORAGE_KEY);
-	return stored === "light" || stored === "dark" || stored === "system" ? stored : "system";
+export interface ThemeStorage {
+	getItem(key: string): string | null;
+	setItem(key: string, value: string): void;
+	removeItem?(key: string): void;
+}
+
+function browserStorage(): ThemeStorage | undefined {
+	try {
+		return typeof localStorage === "undefined" ? undefined : localStorage;
+	} catch {
+		return undefined;
+	}
+}
+
+export function isThemePreference(value: unknown): value is ThemePreference {
+	return value === "light" || value === "dark" || value === "system";
+}
+
+/**
+ * Read the stored preference, defaulting to the system theme. The legacy
+ * Stats key is read only on this origin and migrated once to `zeta.theme`.
+ */
+export function readThemePreference(storage: ThemeStorage | undefined = browserStorage()): ThemePreference {
+	if (!storage) return "system";
+	try {
+		const stored = storage.getItem(THEME_STORAGE_KEY);
+		if (isThemePreference(stored)) return stored;
+		const legacy = storage.getItem(LEGACY_THEME_STORAGE_KEY);
+		if (!isThemePreference(legacy)) return "system";
+		try {
+			storage.setItem(THEME_STORAGE_KEY, legacy);
+			storage.removeItem?.(LEGACY_THEME_STORAGE_KEY);
+		} catch {
+			// Read-only storage: apply the legacy value for this page view only.
+		}
+		return legacy;
+	} catch {
+		return "system";
+	}
+}
+
+/** Persist one preference under the shared key (storage failures never break the UI). */
+export function storeThemePreference(
+	preference: ThemePreference,
+	storage: ThemeStorage | undefined = browserStorage(),
+): void {
+	try {
+		storage?.setItem(THEME_STORAGE_KEY, preference);
+	} catch {
+		// Private mode or disabled storage: apply for this page view only.
+	}
 }
 
 function getSystemTheme(): SystemTheme {
@@ -19,7 +69,7 @@ function getSystemTheme(): SystemTheme {
 
 // Module-level store shared by the toggle (writer) and every chart (reader) so
 // an explicit override and the system default resolve through one source.
-let preference: ThemePreference = readStoredPreference();
+let preference: ThemePreference = readThemePreference();
 let resolved: SystemTheme = preference === "system" ? getSystemTheme() : preference;
 const listeners = new Set<() => void>();
 
@@ -30,8 +80,13 @@ function emit(): void {
 function applyResolvedTheme(): void {
 	resolved = preference === "system" ? getSystemTheme() : preference;
 	if (typeof document !== "undefined") {
-		document.documentElement.dataset.theme = resolved;
-		document.documentElement.style.colorScheme = resolved;
+		const root = document.documentElement;
+		root.dataset.theme = resolved;
+		root.dataset.themePreference = preference;
+		root.style.colorScheme = resolved;
+		document
+			.querySelector('meta[name="color-scheme"]')
+			?.setAttribute("content", resolved === "dark" ? "dark light" : "light dark");
 	}
 }
 
@@ -48,7 +103,7 @@ if (typeof window !== "undefined") {
 
 export function setThemePreference(next: ThemePreference): void {
 	preference = next;
-	if (typeof localStorage !== "undefined") localStorage.setItem(STORAGE_KEY, next);
+	storeThemePreference(next);
 	applyResolvedTheme();
 	emit();
 }

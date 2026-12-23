@@ -71,7 +71,7 @@ export interface TeamModeEntryOptions {
 	previousTools?: string[];
 }
 import { resolvePlanModelTransition } from "../plan-mode/model-transition";
-import { type ApprovalGrantStore, getApprovalGrants } from "../tools/approval-cache";
+import { type ApprovalGrantStore, clearApprovalSessionGrants, getApprovalGrants } from "../tools/approval-cache";
 import type { MCPEvalNamespaceCatalog } from "../mcp/eval-namespaces";
 import { readTrackingTemporalSnapshot, type TrackingTemporalSnapshot, TrackingRecorder } from "../tools/tracking";
 import { completionRecord, journalCompletion } from "./model-usage-journal";
@@ -160,7 +160,6 @@ import { supportsOutputTokenLimit } from "@linxiraos/pi-catalog/compat/output-li
 import { requiresNativeTools, requiresToolFreeHistoryForToolOptOut } from "@linxiraos/pi-catalog/compat/tools";
 import { modelsAreEqual, routedModelsAreEqual } from "@linxiraos/pi-catalog/models";
 import type { CatalogPolicyInputs } from "@linxiraos/pi-catalog/types";
-import { EditStore, type PowerAssertionOptions } from "@linxiraos/pi-natives";
 import {
 	$env,
 	escapeXmlText,
@@ -181,6 +180,7 @@ import {
 	withTimeout,
 	withFileLock,
 } from "@linxiraos/pi-utils";
+import { EditStore, type PowerAssertionOptions } from "@linxiraos/pi-natives";
 import { writeArchive } from "@linxiraos/pi-utils/ar";
 import { frameDataBytesBudget, readerIncludesThinking } from "@linxiraos/zeta-compact";
 import type { AdvisorConfig } from "../advisor/advisor-config-types";
@@ -242,6 +242,19 @@ import { createExtensionModelQuery } from "../extensibility/extensions/model-api
 import type { CompactOptions, ContextUsage, TodoBackendChange } from "../extensibility/extensions/types";
 import type { TodoApplyOutcome } from "../tools/details/todo";
 import { DevPluginRuntime } from "../extensibility/plugins/dev";
+import {
+	activeSessionPluginScope,
+	createSessionPluginScope,
+	runWithSessionPluginScope,
+	type SessionPluginScope,
+} from "../extensibility/plugins/session-scope";
+import {
+	createPersonaDevPluginRuntime,
+	personaPackForSession,
+	readPersona,
+	type TeamPersonaBinding,
+	type TeamPersonaRecord,
+} from "../team/personas";
 import type { CustomCommandContext } from "../extensibility/custom-commands/types";
 import { SkillDescriptionCatalog } from "../extensibility/skill-descriptions";
 import {
@@ -346,9 +359,12 @@ import type { ImageAttachmentEntry, ToolSession } from "../tools";
 import { resolveApproval } from "../tools/approval";
 import { type AskToolDetails } from "../tools/details/ask";
 import { recoverAskHtml } from "../tools/ask";
+import { sweepBrowserJanitor } from "../tools/browser/process-registry";
+import { releaseBrowserSession } from "../tools/browser/registry";
 import {
 	armIdleCloseForOwner,
 	cancelIdleCloseForOwner,
+	countTabsForOwner,
 	freezeTabsForOwner,
 	releaseIdleTabsForOwner,
 	releaseInternalTabsForOwner,
@@ -408,11 +424,13 @@ import {
 	leaveTeam,
 	listTeamSnapshots,
 	snapshot as readTeamSnapshot,
+	updateTeamOwnerHomeSession,
 } from "../vibe/team-rooms";
 import {
 	type VibeOwnerScope,
 	type VibeParentSession,
 	type VibeSourceSession,
+	sameOwnerScope,
 	VibeSessionRegistry,
 } from "../vibe/runtime";
 import type { VibeModeState } from "../vibe/state";
@@ -661,6 +679,7 @@ import {
 	type SessionEntry,
 } from "./session-entries";
 import { SessionHandoff, type SessionHandoffHost } from "./session-handoff";
+import { sameCwdDirectory } from "./session-paths";
 import type { CompactionCommitListener } from "./compaction-contract";
 import {
 	COMPACTION_CHECK_NONE,
@@ -896,6 +915,21 @@ export class SessionBusyError extends Error {
 		super(`Cannot ${action} while session maintenance or user work is still running`);
 		this.name = "SessionBusyError";
 	}
+}
+
+/** Refusal while an ownership handoff reservation blocks new input. */
+export class SessionHandoffBusyError extends Error {
+	readonly code = "session-handoff-in-progress";
+	constructor() {
+		super("Session is being handed off; new input is temporarily blocked.");
+		this.name = "SessionHandoffBusyError";
+	}
+}
+
+/** Result of {@link AgentSession.beginHandoff}: true when idle and reserved. */
+export interface AgentSessionHandoffBoundary {
+	readonly ok: boolean;
+	readonly reasons: string[];
 }
 
 /** Result of {@link AgentSession.navigateTree}. */
@@ -1283,7 +1317,16 @@ interface AsyncSourceBinding {
 	pendingWrites: number;
 	/** Set before the writer is closed so no late write enters a closed manager. */
 	closed: boolean;
+	/** Retained by an attached Team scope even when no job/write is bound. */
+	held?: boolean;
 	readonly jobs: Set<string>;
+}
+
+/** Source writer retained for a Team scope adopted by `/team attach`. */
+interface AttachScopeSourceHandle {
+	readonly scope: VibeOwnerScope;
+	readonly source: VibeSourceSession;
+	readonly binding: AsyncSourceBinding;
 }
 
 interface AsyncSourceDetachment {
@@ -1469,6 +1512,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	/** Materializes this session's live extension-root policy per discovery call. */
 	readonly #extensionRoots: () => EffectiveExtensionRoots;
+	/** Live session-scoped plugin overrides shared by tools, discovery, and reloads. */
+	readonly #pluginScope: SessionPluginScope;
+
+	/** Live session-scoped plugin overrides (enable/disable without persisting). */
+	get pluginScope(): SessionPluginScope {
+		return this.#pluginScope;
+	}
 
 	/**
 	 * Session-local extension roots for post-startup rediscovery. Subagents may
@@ -1632,6 +1682,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#teamModeEnabled = false;
 	#teamModePreviousTools: string[] | undefined;
 	#teamModeOwnerScope: VibeOwnerScope | undefined;
+	/** Session file whose post-compaction segment rotation waits for Team/Vibe exit. */
+	#deferredCompactionSegmentFile: string | undefined;
 	#teamTrackingPreviousOverride: boolean | undefined;
 	#teamBoardPreviousOverride: boolean | undefined;
 	/** Official ADR skill body injected once per Team owner scope (absent when no `adr` skill is loaded). */
@@ -1762,6 +1814,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	readonly #asyncSourceBindings = new Map<string, AsyncSourceBinding>();
 	/** Job id → source snapshot captured when its owning session was left. */
 	readonly #jobSourceBindings = new Map<string, AsyncSourceBinding>();
+	/** Transcript identity → source writer retained by an attached Team scope. */
+	readonly #attachScopeSources = new Map<string, AttachScopeSourceHandle>();
 	/** Set while a switch is loading a transcript some detached writer targets. */
 	#sourceAttachGate: SourceAttachGate | undefined;
 	/**
@@ -1810,6 +1864,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#extensionRunner: ExtensionRunner | undefined = undefined;
 	/** Lazily created session-local agent-authored plugin lifecycle. */
 	#devPluginRuntime: DevPluginRuntime | undefined;
+	/** First-level Team persona binding (ADR-0094); never set for main or nested workers. */
+	#teamPersona: TeamPersonaBinding | undefined;
+	/** Persona identity captured at session creation; updates apply only to new sessions. */
+	#teamPersonaRecord: TeamPersonaRecord | undefined;
+	/** Whether the startup pack load has run for this session. */
+	#teamPersonaPackActivated = false;
 	#getEvalPreludes: (() => readonly EvalPreludeDefinition[]) | undefined;
 	#reconcileBrowserMcpFilter: AgentSessionConfig["reconcileBrowserMcpFilter"];
 	#approvalCacheDir?: string;
@@ -1948,6 +2008,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#clientPromptInFlightCount = 0;
 	/** Dialogs open and waiting for the user's answer; while any is, the computer turn is ended. */
 	#userWaitCount = 0;
+	/** Ownership-handoff boundary: new input is refused while a handoff is pending. */
+	#handoffPending = false;
 	/** Whether the open dialogs ended a prompt's computer turn, which goes on once they settle. */
 	#userWaitEndedTurn = false;
 	#inFlightEpoch = 0;
@@ -3271,16 +3333,32 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	async exitVibeMode(): Promise<number> {
 		if (!this.#vibeModeState?.enabled) return 0;
 		let killed = 0;
+		let failure: unknown;
+		const scope = this.#vibeModeOwnerScope;
+		const recordFailure = (context: string, error: unknown): void => {
+			logger.warn(context, { error: error instanceof Error ? error.message : String(error) });
+			failure ??= error;
+		};
 		await this.withQueueDrainPaused(async () => {
 			if (this.isStreaming) {
 				await this.abort();
 			}
-			killed = await VibeSessionRegistry.global().killAll(this.#vibeParentSession(), this.#vibeModeOwnerScope!);
-			await this.deactivateVibeTools(this.#vibeModePreviousTools ?? []);
+			// A persistence/teardown failure here leaves Vibe mode and its tools
+			// intact so the operator can retry after the storage recovers; no
+			// tombstone is ever dropped.
+			killed = await VibeSessionRegistry.global().killAll(this.#vibeParentSession(), scope);
+			try {
+				await this.deactivateVibeTools(this.#vibeModePreviousTools ?? []);
+			} catch (error) {
+				recordFailure("Vibe mode exit: failed to restore tools", error);
+			}
 			this.setVibeModeState(undefined);
 		});
 		this.#vibeModePreviousTools = undefined;
 		this.#vibeModeOwnerScope = undefined;
+		this.#flushDeferredCompactionSegment();
+		this.bumpStateVersion();
+		if (failure) throw failure;
 		return killed;
 	}
 
@@ -3295,47 +3373,98 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			cfgTrackingEnabled.provenance(this.settings) === "runtime" ? cfgTrackingEnabled.get(this.settings) : undefined;
 		const previousBoardOverride =
 			cfgBoardEnabled.provenance(this.settings) === "runtime" ? cfgBoardEnabled.get(this.settings) : undefined;
-		this.#teamTrackingPreviousOverride = previousOverride;
-		this.#teamBoardPreviousOverride = previousBoardOverride;
-		cfgTrackingEnabled.override(this.settings, true);
-		// The board belongs to Team mode: the setting is off for an ordinary
-		// session, and the tool is registered/activated for the Team set below.
-		cfgBoardEnabled.override(this.settings, true);
-		// Open the worker scope exactly like Vibe does: spawn admission is closed
-		// after a previous Vibe exit until a new scope is activated.
 		const vibeRegistry = VibeSessionRegistry.global();
-		const ownerScope = vibeRegistry.ownerScope(this.#vibeParentSession());
-		vibeRegistry.activateScope(ownerScope, true);
-		this.#teamModeOwnerScope = ownerScope;
-		const baseTools = ["read"];
-		if (this.hasBuiltInTool("todo")) baseTools.push("todo");
-		baseTools.push("tracking_update");
-		// Team messaging rides the durable local room log: the lead and workers
-		// exchange task/review events there instead of a second transcript.
-		for (const name of ["local_room_read", "local_room_post", "local_room_reply", "local_room_forward"]) {
-			if (this.hasBuiltInTool(name)) baseTools.push(name);
-		}
-		if (this.hasBuiltInTool("im_control")) baseTools.push("im_control");
-		// Team mode owns the project board. An unrestricted session registers it
-		// on activation; an explicitly enabled/requested session already has it.
-		if (this.hasBuiltInTool("board") || !this.restrictToolNames) baseTools.push("board");
+		const parentSession = this.#vibeParentSession();
+		let ownerScope: VibeOwnerScope | undefined;
 		let createdTeamScope = false;
 		try {
+			this.#teamTrackingPreviousOverride = previousOverride;
+			this.#teamBoardPreviousOverride = previousBoardOverride;
+			cfgTrackingEnabled.override(this.settings, true);
+			// The board belongs to Team mode: the setting is off for an ordinary
+			// session, and the tool is registered/activated for the Team set below.
+			cfgBoardEnabled.override(this.settings, true);
+			// Open the worker scope exactly like Vibe does: spawn admission is closed
+			// after a previous Vibe exit until a new scope is activated.
+			ownerScope = vibeRegistry.ownerScope(parentSession);
+			vibeRegistry.activateScope(ownerScope, true, parentSession);
+			this.#teamModeOwnerScope = ownerScope;
+			const baseTools = ["read"];
+			if (this.hasBuiltInTool("todo")) baseTools.push("todo");
+			baseTools.push("tracking_update");
+			// Team messaging rides the durable local room log: the lead and workers
+			// exchange task/review events there instead of a second transcript.
+			for (const name of ["local_room_read", "local_room_post", "local_room_reply", "local_room_forward"]) {
+				if (this.hasBuiltInTool(name)) baseTools.push(name);
+			}
+			if (this.hasBuiltInTool("im_control")) baseTools.push("im_control");
+			// ADR-0094: the Team main creates/manages personas and its own dev packs.
+			if (this.hasBuiltInTool("persona_manage")) baseTools.push("persona_manage");
+			if (this.hasBuiltInTool("plugin_manager")) baseTools.push("plugin_manager");
+			// Team mode owns the project board. An unrestricted session registers it
+			// on activation; an explicitly enabled/requested session already has it.
+			if (this.hasBuiltInTool("board") || !this.restrictToolNames) baseTools.push("board");
+			// A prior exit that failed before persisting/terminating its workers
+			// must be retried before admitting a fresh roster; otherwise re-entry
+			// would show stale workers next to new ones.
+			if (vibeRegistry.hasFailedModeExit(ownerScope)) {
+				await vibeRegistry.killAll(this.#vibeParentSession(), ownerScope);
+				vibeRegistry.activateScope(ownerScope, true, parentSession);
+			}
 			createdTeamScope = !isActiveTeamScope(ownerScope);
-			ensureTeam(ownerScope);
+			ensureTeam(ownerScope, this.sessionManager.getSessionId());
 			await this.activateTeamTools(baseTools);
 		} catch (error) {
-			if (createdTeamScope) leaveTeam(ownerScope);
-			vibeRegistry.deactivateTeamScope(ownerScope);
-			if (previousOverride === undefined) cfgTrackingEnabled.clearOverride(this.settings);
-			else cfgTrackingEnabled.override(this.settings, previousOverride);
-			if (previousBoardOverride === undefined) cfgBoardEnabled.clearOverride(this.settings);
-			else cfgBoardEnabled.override(this.settings, previousBoardOverride);
+			const recordRollbackFailure = (context: string, cleanupError: unknown): void => {
+				logger.warn(context, {
+					error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+				});
+			};
+			if (ownerScope) {
+				if (createdTeamScope) {
+					try {
+						leaveTeam(ownerScope);
+					} catch (cleanupError) {
+						recordRollbackFailure("Team mode entry rollback: failed to leave Team", cleanupError);
+					}
+				}
+				try {
+					vibeRegistry.deactivateTeamScope(ownerScope);
+				} catch (cleanupError) {
+					recordRollbackFailure("Team mode entry rollback: failed to deactivate Team scope", cleanupError);
+				}
+			}
+			try {
+				if (previousOverride === undefined) cfgTrackingEnabled.clearOverride(this.settings);
+				else cfgTrackingEnabled.override(this.settings, previousOverride);
+			} catch (cleanupError) {
+				recordRollbackFailure("Team mode entry rollback: failed to restore tracking override", cleanupError);
+			}
+			try {
+				if (previousBoardOverride === undefined) cfgBoardEnabled.clearOverride(this.settings);
+				else cfgBoardEnabled.override(this.settings, previousBoardOverride);
+			} catch (cleanupError) {
+				recordRollbackFailure("Team mode entry rollback: failed to restore board override", cleanupError);
+			}
+			try {
+				await this.deactivateTeamTools(previousTools);
+			} catch (cleanupError) {
+				recordRollbackFailure("Team mode entry rollback: failed to restore tools", cleanupError);
+				try {
+					await this.removeTeamToolsPreservingActive();
+				} catch (fallbackError) {
+					recordRollbackFailure(
+						"Team mode entry rollback: failed to remove Team tools after restore failure",
+						fallbackError,
+					);
+				}
+			}
 			this.#teamTrackingPreviousOverride = undefined;
 			this.#teamBoardPreviousOverride = undefined;
 			this.#teamModeOwnerScope = undefined;
 			throw error;
 		}
+		if (!ownerScope) throw new Error("Team mode owner scope was not created.");
 		this.#teamModePreviousTools = previousTools;
 		this.#teamModeEnabled = true;
 		this.bumpStateVersion();
@@ -3360,8 +3489,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/**
 	 * Attach this session to an existing Team by its durable key (ADR 0123).
 	 * Reuses the stored owner scope, so workers, rooms and tracking continue;
-	 * the lead binding moves to this session. Refuses while another live lead
-	 * holds the Team unless `takeover` is set.
+	 * the lead binding moves to this session and lifecycle records keep writing
+	 * to the source transcript that owns the workers. Refuses while another
+	 * live lead holds the Team unless `takeover` is set.
 	 */
 	async attachTeamMode(
 		teamKey: string,
@@ -3372,28 +3502,156 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (this.#goalModeState?.enabled) throw new Error("Exit goal mode first.");
 		if (this.#vibeModeState?.enabled) throw new Error("Exit Vibe mode first.");
 		const registry = VibeSessionRegistry.global();
-		const target = listTeamSnapshots().find(team => team.teamKey === teamKey);
+		const target = listTeamSnapshots({ includeInactive: true }).find(team => team.teamKey === teamKey);
 		if (!target) throw new Error(`No Team "${teamKey}" in the local Team store.`);
 		const agentId = this.getAgentId();
 		if (agentId !== undefined && target.ownerScope.ownerId !== agentId) {
 			throw new Error(`Team "${teamKey}" belongs to ${target.ownerScope.ownerId}, not ${agentId}.`);
 		}
-		if (registry.isTeamScopeActive(target.ownerScope)) {
-			if (!options.takeover) {
-				throw new Error(`Team "${teamKey}" is held by another live lead; retry with --takeover to take it over.`);
-			}
-			registry.deactivateTeamScope(target.ownerScope);
+		if (registry.isTeamScopeActive(target.ownerScope) && !options.takeover) {
+			throw new Error(`Team "${teamKey}" is held by another live lead; retry with --takeover to take it over.`);
 		}
+		const ownership = registry.captureScopeOwnership(target.ownerScope);
+		const retained = await this.#retainAttachScopeSource(target.ownerScope);
 		const parent = this.#vibeParentSession();
 		registry.bindOwnerScope(parent, target.ownerScope);
+		if (retained?.handle) registry.registerScopeSource(target.ownerScope, retained.handle.source);
 		try {
+			if (retained?.handle) {
+				await registry.rehydrate(this.#attachSourceParent(target.ownerScope, retained.handle.source));
+			} else if (
+				target.ownerScope.parentSessionId === parent.getSessionId?.() &&
+				sourceFileMatches(target.ownerScope.parentSessionFile, parent.getSessionFile())
+			) {
+				await registry.rehydrate(parent);
+			}
 			await this.enterTeamMode(options);
 		} catch (error) {
 			registry.unbindOwnerScope(parent);
+			if (retained?.created && retained.handle) await this.#discardAttachScopeSource(retained.handle);
+			registry.restoreScopeOwnership(target.ownerScope, ownership);
 			throw error;
 		}
 		await this.#replayTeamAttachTail(target.ownerScope);
 		return target.ownerScope;
+	}
+
+	/**
+	 * Open or reuse the source transcript writer for an attached Team scope.
+	 * The writer keeps lifecycle/tombstone entries on the transcript that owns
+	 * the workers, not on the transcript that attached to the Team.
+	 */
+	async #retainAttachScopeSource(
+		scope: VibeOwnerScope,
+	): Promise<{ handle: AttachScopeSourceHandle; created: boolean } | undefined> {
+		if (scope.parentSessionFile === null) return undefined;
+		const file = path.resolve(scope.parentSessionFile);
+		if (
+			scope.parentSessionId === this.sessionManager.getSessionId() &&
+			sourceFileMatches(scope.parentSessionFile, this.sessionManager.getSessionFile() ?? null)
+		) {
+			return undefined;
+		}
+		try {
+			await fs.promises.access(file);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+			throw error;
+		}
+		const key = sourceIdentityKey(scope.parentSessionId, file);
+		const existingHandle = this.#attachScopeSources.get(key);
+		if (existingHandle && !existingHandle.binding.closed) {
+			existingHandle.binding.held = true;
+			return { handle: existingHandle, created: false };
+		}
+		let existingBinding = this.#asyncSourceBindings.get(key);
+		if (existingBinding && !existingBinding.closed) {
+			if (existingBinding.jobs.size === 0 && existingBinding.pendingWrites === 0) {
+				await existingBinding.writes.catch(() => undefined);
+				existingBinding.closed = true;
+				await existingBinding.manager.close().catch(() => undefined);
+				this.#asyncSourceBindings.delete(key);
+				existingBinding = undefined;
+			}
+		}
+		let binding: AsyncSourceBinding;
+		if (existingBinding && !existingBinding.closed) {
+			binding = existingBinding;
+			binding.held = true;
+		} else {
+			let manager: SessionManager;
+			try {
+				manager = await SessionManager.open(file, undefined, undefined, {
+					initialCwd: this.sessionManager.getCwd(),
+					throwIfMissing: true,
+					suppressBreadcrumb: true,
+				});
+			} catch (error) {
+				throw new Error(
+					`Could not open Team source transcript "${path.basename(file)}": ${
+						error instanceof Error ? error.message : String(error)
+					}`,
+				);
+			}
+			if (manager.getSessionId() !== scope.parentSessionId) {
+				const actual = manager.getSessionId();
+				await manager.close().catch(() => undefined);
+				throw new Error(
+					`Team source transcript "${path.basename(file)}" belongs to session "${actual}", not "${scope.parentSessionId}".`,
+				);
+			}
+			const leafId = manager.getLeafId();
+			binding = {
+				key,
+				origin: { sessionId: scope.parentSessionId, sessionFile: file, leafId },
+				manager,
+				writes: Promise.resolve(),
+				pendingWrites: 0,
+				closed: false,
+				held: true,
+				jobs: new Set(),
+			};
+			this.#asyncSourceBindings.set(key, binding);
+		}
+		const source: VibeSourceSession = {
+			parentSessionId: scope.parentSessionId,
+			parentSessionFile: file,
+			leafId: binding.manager.getLeafId(),
+			sessionManager: binding.manager,
+			serializePersistence: work => this.#runSourcePersistence(binding, work),
+			activeModelString: this.model ? formatModelString(this.model) : undefined,
+		};
+		const handle: AttachScopeSourceHandle = { scope, source, binding };
+		this.#attachScopeSources.set(key, handle);
+		return { handle, created: true };
+	}
+
+	#attachSourceParent(scope: VibeOwnerScope, source: VibeSourceSession): VibeParentSession {
+		return {
+			getAgentId: () => scope.ownerId,
+			getSessionId: () => scope.parentSessionId,
+			getSessionFile: () => source.parentSessionFile,
+			sessionManager: source.sessionManager,
+			asyncJobManager: this.asyncJobManager,
+			settings: this.settings,
+			getActiveModelString: () => source.activeModelString,
+			getModelString: () => source.activeModelString,
+			serializePersistence: source.serializePersistence,
+		};
+	}
+
+	async #discardAttachScopeSource(handle: AttachScopeSourceHandle): Promise<void> {
+		const key = sourceIdentityKey(handle.scope.parentSessionId, handle.scope.parentSessionFile);
+		if (this.#attachScopeSources.get(key) === handle) this.#attachScopeSources.delete(key);
+		VibeSessionRegistry.global().unregisterScopeSource(handle.scope, handle.source);
+		handle.binding.held = false;
+		await this.#closeSourceBindingIfIdle(handle.binding);
+	}
+
+	async #releaseAttachScopeSource(scope: VibeOwnerScope): Promise<void> {
+		const handle = this.#attachScopeSources.get(sourceIdentityKey(scope.parentSessionId, scope.parentSessionFile));
+		if (!handle) return;
+		await this.#discardAttachScopeSource(handle);
 	}
 
 	/** Replay room events the previous lead had not read, newest last. */
@@ -3430,29 +3688,161 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/** Exit Team mode, stop its workers and restore the previous tool set. */
 	async exitTeamMode(): Promise<void> {
 		if (!this.#teamModeEnabled) return;
-		await this.withQueueDrainPaused(async () => {
-			if (this.isStreaming) await this.abort();
-			await VibeSessionRegistry.global().killAll(this.#vibeParentSession(), this.#teamModeOwnerScope);
-			if (this.#teamModeOwnerScope) {
-				leaveTeam(this.#teamModeOwnerScope);
-				VibeSessionRegistry.global().deactivateTeamScope(this.#teamModeOwnerScope);
-			}
-			await this.deactivateTeamTools(this.#teamModePreviousTools ?? []);
-			this.#teamModeEnabled = false;
-			this.bumpStateVersion();
-		});
-		this.#stripTeamContextMessages();
+		const parent = this.#vibeParentSession();
+		const registry = VibeSessionRegistry.global();
+		const scope = this.#teamModeOwnerScope;
+		const ownsTeam = scope !== undefined && registry.ownsScope(parent, scope);
+		const transcriptIsSource =
+			scope !== undefined &&
+			sourceFileMatches(scope.parentSessionFile, this.sessionManager.getSessionFile() ?? null);
+		const previousTools = this.#teamModePreviousTools ?? [];
 		const previousOverride = this.#teamTrackingPreviousOverride;
 		const previousBoardOverride = this.#teamBoardPreviousOverride;
-		this.#teamTrackingPreviousOverride = undefined;
-		this.#teamBoardPreviousOverride = undefined;
-		if (previousOverride === undefined) cfgTrackingEnabled.clearOverride(this.settings);
-		else cfgTrackingEnabled.override(this.settings, previousOverride);
-		if (previousBoardOverride === undefined) cfgBoardEnabled.clearOverride(this.settings);
-		else cfgBoardEnabled.override(this.settings, previousBoardOverride);
-		this.sessionManager.appendModeChange("none");
-		if (this.#teamModeOwnerScope) VibeSessionRegistry.global().unbindOwnerScope(this.#vibeParentSession());
-		this.#teamModeOwnerScope = undefined;
+		let failure: unknown;
+		let teardownFailed = false;
+		const recordFailure = (context: string, error: unknown): void => {
+			logger.warn(context, { error: error instanceof Error ? error.message : String(error) });
+			failure ??= error;
+		};
+		try {
+			await this.withQueueDrainPaused(async () => {
+				try {
+					if (this.isStreaming) {
+						try {
+							await this.abort();
+						} catch (error) {
+							recordFailure("Team mode exit: failed to abort the active turn", error);
+						}
+					}
+					// A displaced old lead must only drop its own transient Team state:
+					// the new live owner keeps its workers, rooms, and admission intact.
+					if (scope && ownsTeam) {
+						// Persisting tombstones is preferred, but a worker teardown failure
+						// must not strand Team mode forever. The registry keeps the scope in
+						// its failed-exit set, so re-entry retries killAll before admitting a
+						// fresh roster; cleanup below always completes and the first failure
+						// is rethrown at the end so the UI reports it.
+						try {
+							await registry.killAll(parent, scope);
+						} catch (error) {
+							teardownFailed = true;
+							recordFailure("Team mode exit: failed to terminate Team workers", error);
+						}
+						try {
+							leaveTeam(scope);
+						} catch (error) {
+							recordFailure("Team mode exit: failed to leave Team", error);
+						}
+					}
+				} finally {
+					// Local restoration MUST finish even when aborting, worker teardown,
+					// scope persistence, or tool restoration failed. Every step records its
+					// own failure so one rejection never skips the remaining cleanup; the
+					// first error is rethrown after the mode is deterministically off.
+					if (scope && ownsTeam) {
+						try {
+							registry.deactivateTeamScope(scope);
+						} catch (error) {
+							recordFailure("Team mode exit: failed to deactivate Team scope", error);
+						}
+					}
+					try {
+						await this.deactivateTeamTools(previousTools);
+					} catch (error) {
+						recordFailure("Team mode exit: failed to restore tools", error);
+						// Team's ephemeral tools must not stay active just because the
+						// pre-Team toolset could not be rebuilt; removing them preserves
+						// as much of the prior surface as can be applied.
+						try {
+							await this.removeTeamToolsPreservingActive();
+						} catch (fallbackError) {
+							logger.warn("Team mode exit: failed to remove Team tools after restore failure", {
+								error: fallbackError instanceof Error ? fallbackError.message : String(fallbackError),
+							});
+						}
+					}
+					try {
+						this.#stripTeamContextMessages();
+					} catch (error) {
+						recordFailure("Team mode exit: failed to strip Team context", error);
+					}
+					try {
+						if (previousOverride === undefined) cfgTrackingEnabled.clearOverride(this.settings);
+						else cfgTrackingEnabled.override(this.settings, previousOverride);
+					} catch (error) {
+						recordFailure("Team mode exit: failed to restore tracking override", error);
+					}
+					try {
+						if (previousBoardOverride === undefined) cfgBoardEnabled.clearOverride(this.settings);
+						else cfgBoardEnabled.override(this.settings, previousBoardOverride);
+					} catch (error) {
+						recordFailure("Team mode exit: failed to restore board override", error);
+					}
+					if (ownsTeam || !transcriptIsSource) {
+						try {
+							this.sessionManager.appendModeChange("none");
+						} catch (error) {
+							recordFailure("Team mode exit: failed to persist mode exit", error);
+						}
+					}
+					if (scope) {
+						if (ownsTeam && teardownFailed) {
+							// Keep the attach binding and source writer so a re-entry can retry
+							// the failed teardown against the same stored scope.
+						} else {
+							try {
+								registry.unbindOwnerScope(parent);
+							} catch (error) {
+								recordFailure("Team mode exit: failed to unbind Team scope", error);
+							}
+							try {
+								await this.#releaseAttachScopeSource(scope);
+							} catch (error) {
+								recordFailure("Team mode exit: failed to release Team source writer", error);
+							}
+						}
+					}
+					// A failed teardown stays keyed to the transcript file for retry on
+					// re-entry; rotating the deferred segment now would move the parent
+					// file out from under that failed-exit scope.
+					if (!teardownFailed) {
+						try {
+							this.#flushDeferredCompactionSegment();
+						} catch (error) {
+							recordFailure("Team mode exit: failed to flush deferred compaction segment", error);
+						}
+					}
+				}
+			});
+		} catch (error) {
+			recordFailure("Team mode exit: failed to finish Team cleanup", error);
+		} finally {
+			this.#teamModeEnabled = false;
+			this.#teamModeOwnerScope = undefined;
+			this.#teamModePreviousTools = undefined;
+			this.#teamTrackingPreviousOverride = undefined;
+			this.#teamBoardPreviousOverride = undefined;
+			this.bumpStateVersion();
+		}
+		if (failure) throw failure;
+	}
+
+	/**
+	 * Rotate the transcript segment for a compaction committed while Team or
+	 * Vibe mode held its owner scope. Returns whether the segment changed.
+	 */
+	#flushDeferredCompactionSegment(): boolean {
+		const deferred = this.#deferredCompactionSegmentFile;
+		if (!deferred) return false;
+		this.#deferredCompactionSegmentFile = undefined;
+		const current = this.sessionManager.getSessionFile();
+		if (!current || !sourceFileMatches(deferred, current)) return false;
+		return this.sessionManager.segmentAfterCompaction() !== undefined;
+	}
+
+	/** Flush a deferred compaction segment after the interactive Vibe exit settles. */
+	flushDeferredCompactionSegmentAfterModeExit(): void {
+		if (this.#flushDeferredCompactionSegment()) this.bumpStateVersion();
 	}
 
 	getTeamModeState(): { enabled: boolean } | undefined {
@@ -3494,22 +3884,50 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 */
 	async exitTeamModePreservingActive(): Promise<void> {
 		if (!this.#teamModeEnabled) return;
-		await this.withQueueDrainPaused(async () => {
-			await this.removeTeamToolsPreservingActive();
-			this.#teamModeEnabled = false;
-			this.bumpStateVersion();
-		});
-		this.#stripTeamContextMessages();
 		const previousOverride = this.#teamTrackingPreviousOverride;
 		const previousBoardOverride = this.#teamBoardPreviousOverride;
-		this.#teamTrackingPreviousOverride = undefined;
-		this.#teamBoardPreviousOverride = undefined;
-		if (previousOverride === undefined) cfgTrackingEnabled.clearOverride(this.settings);
-		else cfgTrackingEnabled.override(this.settings, previousOverride);
-		if (previousBoardOverride === undefined) cfgBoardEnabled.clearOverride(this.settings);
-		else cfgBoardEnabled.override(this.settings, previousBoardOverride);
-		this.#teamModeOwnerScope = undefined;
-		this.#teamModePreviousTools = undefined;
+		let failure: unknown;
+		const recordFailure = (context: string, error: unknown): void => {
+			logger.warn(context, { error: error instanceof Error ? error.message : String(error) });
+			failure ??= error;
+		};
+		try {
+			await this.withQueueDrainPaused(async () => {
+				try {
+					await this.removeTeamToolsPreservingActive();
+				} catch (error) {
+					recordFailure("Team mode exit: failed to remove Team tools", error);
+				} finally {
+					try {
+						this.#stripTeamContextMessages();
+					} catch (error) {
+						recordFailure("Team mode exit: failed to strip Team context", error);
+					}
+					try {
+						if (previousOverride === undefined) cfgTrackingEnabled.clearOverride(this.settings);
+						else cfgTrackingEnabled.override(this.settings, previousOverride);
+					} catch (error) {
+						recordFailure("Team mode exit: failed to restore tracking override", error);
+					}
+					try {
+						if (previousBoardOverride === undefined) cfgBoardEnabled.clearOverride(this.settings);
+						else cfgBoardEnabled.override(this.settings, previousBoardOverride);
+					} catch (error) {
+						recordFailure("Team mode exit: failed to restore board override", error);
+					}
+				}
+			});
+		} catch (error) {
+			recordFailure("Team mode exit: failed to finish Team cleanup", error);
+		} finally {
+			this.#teamModeEnabled = false;
+			this.#teamModeOwnerScope = undefined;
+			this.#teamModePreviousTools = undefined;
+			this.#teamTrackingPreviousOverride = undefined;
+			this.#teamBoardPreviousOverride = undefined;
+			this.bumpStateVersion();
+		}
+		if (failure) throw failure;
 	}
 
 	async getPlanFileContent(planFilePath: string): Promise<string | null> {
@@ -3578,6 +3996,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				configured: cfgExtensions.get(this.settings),
 				configuredLevel: this.settings.extensionsSourceLevel(),
 			}));
+		this.#pluginScope = config.pluginScope ?? activeSessionPluginScope() ?? createSessionPluginScope();
 		this.#preparedExtensions = config.preparedExtensions;
 		this.#extensionPaths = config.extensionPaths;
 		this.#resetCoordinator = config.codexResetCoordinator ?? defaultCodexAutoRedeemCoordinator;
@@ -3587,6 +4006,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			settings: this.settings,
 			extensionRunner: () => this.#extensionRunner,
 			isStreaming: () => this.isStreaming,
+			executionHost: config.evalToolSession?.executionHost,
+			consoleMode: config.evalToolSession?.consoleMode,
 		};
 		this.#bash = new BashRunner(bashHost);
 		// Power assertions are taken per turn (see #beginInFlight); nothing acquired here.
@@ -4220,6 +4641,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#streamingEditGuard = new StreamingEditGuard(streamGuardsHost);
 		this.#loopGuards = new LoopGuards(streamGuardsHost);
 		this.#agentId = config.agentId;
+		this.#teamPersona = config.teamPersona;
 		this.#approvalCacheDir = config.approvalCacheDir;
 		this.#mcpToolFilter = config.mcpToolFilter;
 		this.#skillFilter = config.skillFilter;
@@ -4497,6 +4919,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					await this.convertMessagesToLlm([...history, ...retained], signal, model),
 					undefined,
 					signal,
+					// A compaction candidate may differ from the active model: apply that model's media limits.
+					model,
 				);
 				// Date/cwd reminder controls are the only messages the transforms
 				// insert: count past them, and leave out any at the cut, so the kept
@@ -4567,7 +4991,15 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#maintenance.onCommit(commit => {
 				// Handoff is a deliberate in-place replacement; every other committed
 				// compaction starts a new transcript segment at this turn boundary.
+				// Team/Vibe owner scopes are keyed to the parent session file, so
+				// rotating it mid-mode strips their exit tombstone anchor; defer the
+				// rotation until the mode exits (see #flushDeferredCompactionSegment).
 				if (commit.method === "handoff") return;
+				if (this.#teamModeEnabled || this.#vibeModeState?.enabled) {
+					const file = this.sessionManager.getSessionFile();
+					if (file) this.#deferredCompactionSegmentFile = file;
+					return;
+				}
 				this.sessionManager.segmentAfterCompaction();
 			}),
 		);
@@ -5019,15 +5451,43 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#sessionSwitchReconciler = reconciler ?? undefined;
 	}
 
-	async #reconcileTeamAfterTransition(): Promise<void> {
+	/**
+	 * Carry an attached Team binding onto a fork/branch that still journals
+	 * Team mode. A branch before the mode change starts unbound.
+	 */
+	#carryAttachOwnerBinding(previousSessionId: string): void {
+		if (this.sessionManager.buildSessionContext().mode !== "team") return;
+		const registry = VibeSessionRegistry.global();
+		const nextSessionId = this.sessionManager.getSessionId();
+		if (!registry.rebindOwnerScopeSession(previousSessionId, nextSessionId)) return;
+		const scope = registry.boundOwnerScope(nextSessionId);
+		if (scope) updateTeamOwnerHomeSession(scope, nextSessionId);
+	}
+
+	async #reconcileTeamAfterTransition(transition: "switch" | "reset" = "switch"): Promise<void> {
 		const context = this.sessionManager.buildSessionContext();
 		const scope = this.#teamModeOwnerScope;
-		const sameSource =
+		const currentMatches =
 			scope !== undefined &&
 			scope.parentSessionId === this.sessionManager.getSessionId() &&
 			sourceFileMatches(scope.parentSessionFile, this.sessionManager.getSessionFile() ?? null);
+		let boundToSession = false;
+		if (scope && !currentMatches) {
+			try {
+				boundToSession = VibeSessionRegistry.global().ownsScope(this.#vibeParentSession(), scope);
+			} catch {
+				boundToSession = false;
+			}
+		}
+		const sameSource = currentMatches || boundToSession;
 		if (this.#teamModeEnabled && (context.mode !== "team" || !sameSource)) {
 			const previousTools = this.#teamModePreviousTools;
+			if (transition === "reset" && scope && !sameSource) {
+				// A branch/fork minted a new transcript: the departed Team owner
+				// scope can never be driven again from this session, so terminate
+				// its workers, leases, and room admission instead of stranding them.
+				await this.#retireDepartedTeamScope(scope);
+			}
 			await this.exitTeamModePreservingActive();
 			if (!this.#sessionSwitchReconciler && previousTools) await this.setActiveToolsByName(previousTools);
 		}
@@ -5036,6 +5496,45 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			const previousTools =
 				Array.isArray(saved) && saved.every((name): name is string => typeof name === "string") ? saved : undefined;
 			await this.enterTeamMode({ persistModeChange: false, previousTools });
+		}
+	}
+
+	/** Tear down a Team owner scope whose transcript this reset transition abandoned. */
+	async #retireDepartedTeamScope(scope: VibeOwnerScope): Promise<void> {
+		const registry = VibeSessionRegistry.global();
+		const manager = this.asyncJobManager;
+		try {
+			await registry.retireScope(scope, manager);
+		} catch (error) {
+			logger.warn("Team reset: failed to terminate departed Team workers", {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+		try {
+			await registry.syncTeamMembers(scope);
+		} catch (error) {
+			logger.warn("Team reset: failed to sync departed Team rooms", {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+		try {
+			leaveTeam(scope);
+		} catch (error) {
+			logger.warn("Team reset: failed to leave departed Team rooms", {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+		try {
+			registry.deactivateTeamScope(scope);
+		} catch (error) {
+			logger.warn("Team reset: failed to deactivate departed Team scope", {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+		try {
+			registry.unbindOwnerScope(this.#vibeParentSession());
+		} catch {
+			// A fork has no attach binding for the departed scope.
 		}
 	}
 
@@ -5049,9 +5548,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * reason. Best-effort: a reconcile failure must not roll back an
 	 * otherwise-successful transition.
 	 */
-	async #reconcileModeAfterTransition(): Promise<void> {
+	async #reconcileModeAfterTransition(transition: "switch" | "reset" = "switch"): Promise<void> {
 		try {
-			await this.#reconcileTeamAfterTransition();
+			await this.#reconcileTeamAfterTransition(transition);
 			await this.#sessionSwitchReconciler?.();
 		} catch (error) {
 			logger.warn("Failed to reconcile session mode after session transition", {
@@ -5361,12 +5860,136 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return this.#admittedSubmissionsSettled.promise;
 	}
 
+	/** True while a handoff boundary rejects new input. */
+	get isHandoffPending(): boolean {
+		return this.#handoffPending;
+	}
+
+	/** Dialogs/approvals currently waiting for the user. */
+	get pendingUserWaitCount(): number {
+		return this.#userWaitCount;
+	}
+
+	/**
+	 * Why this session cannot be handed to another owner right now; empty when
+	 * idle. Streaming/compaction and rendering jobs are separate reasons so a
+	 * caller can show the operator what is still running. Cancellation (`abort`)
+	 * remains allowed while a handoff waits.
+	 */
+	handoffBlockers(): string[] {
+		const reasons: string[] = [];
+		if (this.#isDisposed) {
+			reasons.push("session is closed");
+			return reasons;
+		}
+		if (this.isStreaming) reasons.push("session is streaming");
+		if (this.isCompacting) reasons.push("session is compacting");
+		if (this.isBashRunning) reasons.push("session has a running shell command");
+		if (this.isEvalRunning) reasons.push("session has a running eval");
+		if (this.hasAdmittedSubmission) reasons.push("session has an admitted submission");
+		if (this.agent.hasQueuedMessages() || this.queuedMessageCount > 0) reasons.push("session has queued input");
+		if (this.#userWaitCount > 0) {
+			reasons.push(
+				`session is waiting on ${this.#userWaitCount} user approval or dialog${this.#userWaitCount === 1 ? "" : "s"}`,
+			);
+		}
+		const jobTree = this.getAsyncJobTree();
+		const runningJobs = jobTree?.running.length ?? this.getAsyncJobSnapshot()?.running.length ?? 0;
+		if (runningJobs > 0)
+			reasons.push(`session has ${runningJobs} running background job${runningJobs === 1 ? "" : "s"}`);
+		let activeSubagents = this.#subagentObservers?.getActiveSubagentCount() ?? 0;
+		const registry = this.#agentRegistry;
+		const selfId = this.#agentId;
+		if (registry && selfId) {
+			const refs = registry.list();
+			const byId = new Map(refs.map(ref => [ref.id, ref]));
+			const descendsFromSelf = (ref: AgentRef): boolean => {
+				const seen = new Set<string>();
+				let parentId = ref.parentId;
+				while (parentId !== undefined && !seen.has(parentId)) {
+					if (parentId === selfId) return true;
+					seen.add(parentId);
+					parentId = byId.get(parentId)?.parentId;
+				}
+				return false;
+			};
+			const running = refs.filter(
+				ref =>
+					ref.status === "running" &&
+					ref.id !== selfId &&
+					ref.kind !== "main" &&
+					(ref.parentId === selfId || descendsFromSelf(ref)),
+			).length;
+			activeSubagents = Math.max(activeSubagents, running);
+		}
+		if (activeSubagents > 0) {
+			reasons.push(`session has ${activeSubagents} active subagent${activeSubagents === 1 ? "" : "s"}`);
+		}
+		if (this.isSessionTransitioning) reasons.push("session switch is in progress");
+		if (this.#workspaceRestoreActive) reasons.push("workspace restore is in progress");
+		return reasons;
+	}
+
+	/**
+	 * Enter a handoff boundary: reject new prompts/steers/follow-ups while
+	 * pending, optionally wait up to `timeoutMs` for the current work to settle,
+	 * and report the remaining blockers. The boundary stays armed until
+	 * {@link endHandoff}; a successful handoff disposes this session instead.
+	 */
+	async beginHandoff(options?: {
+		wait?: boolean;
+		timeoutMs?: number;
+		signal?: AbortSignal;
+	}): Promise<AgentSessionHandoffBoundary> {
+		if (this.#isDisposed) return { ok: false, reasons: ["session is closed"] };
+		this.#handoffPending = true;
+		const wait = options?.wait !== false;
+		const timeoutMs = options?.timeoutMs ?? 5_000;
+		if (wait && timeoutMs > 0) {
+			const initial = this.handoffBlockers();
+			if (initial.length > 0) {
+				let timer: NodeJS.Timeout | undefined;
+				let onAbort: (() => void) | undefined;
+				const timeoutGate = Promise.withResolvers<"timeout">();
+				const abortGate = Promise.withResolvers<"aborted">();
+				try {
+					const waitForIdle = this.waitForIdle().then(() => "idle" as const);
+					timer = setTimeout(() => timeoutGate.resolve("timeout"), timeoutMs);
+					timer.unref?.();
+					const signal = options?.signal;
+					if (signal) {
+						if (signal.aborted) abortGate.resolve("aborted");
+						else {
+							onAbort = () => abortGate.resolve("aborted");
+							signal.addEventListener("abort", onAbort, { once: true });
+						}
+					}
+					const races: Array<Promise<"idle" | "timeout" | "aborted">> = [waitForIdle, timeoutGate.promise];
+					if (signal) races.push(abortGate.promise);
+					const outcome = await Promise.race(races);
+					if (outcome === "aborted") return { ok: false, reasons: ["handoff cancelled"] };
+				} finally {
+					clearTimeout(timer);
+					if (onAbort) options?.signal?.removeEventListener("abort", onAbort);
+				}
+			}
+		}
+		const reasons = this.handoffBlockers();
+		return { ok: reasons.length === 0, reasons };
+	}
+
+	/** Release a handoff boundary after a failed or cancelled handoff; idempotent. */
+	endHandoff(): void {
+		this.#handoffPending = false;
+	}
+
 	/** Run session work outside an agent run (prompt setup, manual maintenance) under the agent's log context. */
 	#inLogContext<T>(work: () => T): T {
 		return this.agent.logContext ? logger.withContext(this.agent.logContext, work) : work();
 	}
 
 	async #admitSubmission<T>(work: () => Promise<T>): Promise<T> {
+		if (this.#handoffPending) throw new SessionHandoffBusyError();
 		assertWorkspaceNotRestoring(this.sessionManager.getCwd());
 		if (this.#workspaceRestoreActive) throw new SessionBusyError("submit input during workspace restore");
 		this.#admittedSubmissionCount++;
@@ -5633,11 +6256,19 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	async #reattachAsyncSourcesAfterSwitch(): Promise<void> {
 		const sessionId = this.sessionManager.getSessionId();
 		const sessionFile = this.sessionManager.getSessionFile() ?? null;
-		VibeSessionRegistry.global().reattachScopeToLive(sessionId, sessionFile);
-		for (const scope of VibeSessionRegistry.global().ownerScopes()) {
-			if (scope.parentSessionId === sessionId && scope.parentSessionFile === sessionFile) {
-				await VibeSessionRegistry.global().syncTeamMembers(scope);
-			}
+		const registry = VibeSessionRegistry.global();
+		registry.reattachScopeToLive(sessionId, sessionFile);
+		let currentScope: VibeOwnerScope | undefined;
+		try {
+			currentScope = registry.ownerScope(this.#vibeParentSession());
+		} catch {
+			currentScope = undefined;
+		}
+		for (const scope of registry.ownerScopes()) {
+			const same = currentScope
+				? sameOwnerScope(scope, currentScope)
+				: scope.parentSessionId === sessionId && sourceFileMatches(scope.parentSessionFile, sessionFile);
+			if (same) await registry.syncTeamMembers(scope);
 		}
 		for (const binding of [...this.#asyncSourceBindings.values()]) {
 			if (!originsMatch(binding.origin, { sessionId, sessionFile, leafId: binding.origin.leafId })) continue;
@@ -5712,7 +6343,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * the process lifetime on every /resume, which grows with the transcript.
 	 */
 	async #closeSourceBindingIfIdle(binding: AsyncSourceBinding): Promise<void> {
-		if (binding.closed || binding.jobs.size > 0 || binding.pendingWrites > 0) return;
+		if (binding.closed || binding.held || binding.jobs.size > 0 || binding.pendingWrites > 0) return;
 		if (this.#asyncSourceBindings.get(binding.key) !== binding) return;
 		if (
 			VibeSessionRegistry.global().hasPendingWorkForTranscript(binding.origin.sessionId, binding.origin.sessionFile)
@@ -6889,7 +7520,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		}
 
 		// Local completion time for prompt→yield timing: stamped here, not by the
-		// provider, so the usage row's Δ is exact and provider-independent — some
+		// provider, so the turn footer's Δ is exact and provider-independent — some
 		// providers never report `duration` (gitlab-duo) or stamp `timestamp` at
 		// request start. Persisted with the message and read on rebuild.
 		if (event.type === "message_end" && event.message.role === "assistant") {
@@ -9008,6 +9639,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 */
 	beginDispose(): void {
 		this.#isDisposed = true;
+		// Session-tier approval memory dies with the conversation: a resumed
+		// session id must not inherit stale grants, and the per-directory map
+		// cannot grow without bound across disposed sessions.
+		clearApprovalSessionGrants(
+			this.sessionManager.getSessionId(),
+			this.#approvalCacheDir ?? this.settings.getAgentDir(),
+		);
 		// Disposal is terminal: no transcript remains for held compaction input to
 		// return to, and no queued compaction may keep a barrier armed.
 		this.#pagesQueueBarrier = undefined;
@@ -9050,8 +9688,38 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 */
 	#disposeCall?: Promise<void>;
 	dispose(options: AgentSessionDisposeOptions = {}): Promise<void> {
-		if (!this.#disposeCall) this.#disposeCall = this.#doDispose(options);
+		if (!this.#disposeCall) {
+			this.#disposeCall =
+				this.#teamModeEnabled || this.#teamModeOwnerScope
+					? this.#disposeWithTeamCleanup(options)
+					: this.#doDispose(options);
+		}
 		return this.#disposeCall;
+	}
+
+	async #disposeWithTeamCleanup(options: AgentSessionDisposeOptions): Promise<void> {
+		// A disposed session cannot keep driving a Team: terminate workers,
+		// release module leases, and retire room admission before teardown.
+		const teamScope = this.#teamModeOwnerScope;
+		if (this.#teamModeEnabled) {
+			try {
+				await this.exitTeamMode();
+			} catch (error) {
+				logger.warn("Session dispose: failed to exit Team mode", {
+					error: error instanceof Error ? error.message : String(error),
+				});
+			}
+		}
+		if (teamScope) {
+			try {
+				await VibeSessionRegistry.global().suspendScope(teamScope, this.asyncJobManager);
+			} catch (error) {
+				logger.warn("Session dispose: failed to release Team process-local state", {
+					error: error instanceof Error ? error.message : String(error),
+				});
+			}
+		}
+		await this.#doDispose(options);
 	}
 
 	async #disposeOwnedAsyncJobs(): Promise<void> {
@@ -9088,6 +9756,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	/** Release source-transcript writers kept for background work that outlived a switch. */
 	async #closeDetachedAsyncSources(): Promise<void> {
+		const registry = VibeSessionRegistry.global();
+		for (const handle of this.#attachScopeSources.values()) {
+			handle.binding.held = false;
+			registry.unregisterScopeSource(handle.scope, handle.source);
+		}
+		this.#attachScopeSources.clear();
 		const bindings = [...this.#asyncSourceBindings.values()];
 		this.#asyncSourceBindings.clear();
 		this.#jobSourceBindings.clear();
@@ -9100,17 +9774,47 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	async #releaseOwnedBrowserTabs(ownerId: string | undefined): Promise<void> {
 		if (!ownerId) return;
+		const projectDir = this.sessionManager.getCwd();
+		const tabCount = countTabsForOwner(ownerId);
+		// Scale the tab budget with the number of owned tabs (bounded at 30 s), so a
+		// session with several tabs is not cut off after the single-tab budget.
+		const tabBudgetMs = tabCount > 0 ? Math.min(30_000, Math.max(6_000, 6_000 * tabCount)) : 3_000;
 		try {
-			const released = await withTimeout(
-				releaseTabsForOwner(ownerId, { kill: true }),
-				3_000,
-				"Timed out releasing owned browser tabs during dispose",
-			);
-			if (released > 0) {
-				logger.debug("Released owned browser tabs during dispose", { ownerId, released });
+			if (tabCount > 0) {
+				const released = await withTimeout(
+					releaseTabsForOwner(ownerId, { kill: true }),
+					tabBudgetMs,
+					"Timed out releasing owned browser tabs during dispose",
+				);
+				if (released > 0) {
+					logger.debug("Released owned browser tabs during dispose", { ownerId, released });
+				}
 			}
 		} catch (error) {
 			logger.warn("Failed to release owned browser tabs during dispose", { error: String(error) });
+		} finally {
+			// Independent of tab cleanup success/timeout: force-terminate zeta-owned
+			// browser processes for this session and release the shared daemon lease.
+			try {
+				await withTimeout(
+					releaseBrowserSession(ownerId, { force: true, projectDir }),
+					10_000,
+					"Timed out force-releasing browser session during dispose",
+				);
+			} catch (error) {
+				logger.warn("Failed to force-release browser session during dispose", { error: String(error) });
+			}
+			// Event-driven janitor: reap dead-owner browser process records and orphan
+			// temporary profiles for this project. Bounded so disposal never stalls.
+			try {
+				await withTimeout(
+					sweepBrowserJanitor({ projectDir }),
+					5_000,
+					"Timed out sweeping browser process janitor during dispose",
+				);
+			} catch (error) {
+				logger.debug("Browser process janitor failed during dispose", { error: String(error) });
+			}
 		}
 	}
 
@@ -10065,12 +10769,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	/** Rediscovers reloadable skills and refreshes prompt metadata. */
 	refreshSkills(): Promise<void> {
-		return this.#tools.refreshSkills();
+		return runWithSessionPluginScope(this.#pluginScope, () => this.#tools.refreshSkills());
 	}
 
 	/** Rediscovers skills without rebuilding the system prompt's skill list. */
 	reloadSkills(): Promise<void> {
-		return this.#tools.reloadSkills();
+		return runWithSessionPluginScope(this.#pluginScope, () => this.#tools.reloadSkills());
 	}
 
 	/**
@@ -10091,8 +10795,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					}
 				: undefined,
 			replaceSkills: reloadable ? undefined : skills => this.#tools.replaceSkills(skills),
-			shareRediscovery: rediscover => this.#tools.shareSkillRediscovery(rediscover),
-			rediscoverForUnknownName: reloadable ? () => this.#tools.rediscoverSkillsForUnknownName() : undefined,
+			shareRediscovery: rediscover =>
+				this.#tools.shareSkillRediscovery(() => runWithSessionPluginScope(this.#pluginScope, rediscover)),
+			rediscoverForUnknownName: reloadable
+				? () => runWithSessionPluginScope(this.#pluginScope, () => this.#tools.rediscoverSkillsForUnknownName())
+				: undefined,
 			settings: this.settings,
 			cwd: this.sessionManager.getCwd(),
 			extensionRoots: this.effectiveExtensionRoots,
@@ -10107,16 +10814,18 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	refreshSkillsAndCommands(): Promise<void> {
 		const refresh = this.#skillsAndCommandsRefresh
 			.catch(() => {})
-			.then(async () => {
-				resetCapabilities();
-				this.#slashCommands = await loadSlashCommands({
-					cwd: this.sessionManager.getCwd(),
-					extensionRoots: this.effectiveExtensionRoots,
-				});
-				// Resets the capability cache again, rediscovers skills, rebuilds the prompt,
-				// and fires the command-metadata notification after both lists are current.
-				await this.#tools.refreshSkills();
-			});
+			.then(() =>
+				runWithSessionPluginScope(this.#pluginScope, async () => {
+					resetCapabilities();
+					this.#slashCommands = await loadSlashCommands({
+						cwd: this.sessionManager.getCwd(),
+						extensionRoots: this.effectiveExtensionRoots,
+					});
+					// Resets the capability cache again, rediscovers skills, rebuilds the prompt,
+					// and fires the command-metadata notification after both lists are current.
+					await this.#tools.refreshSkills();
+				}),
+			);
 		this.#skillsAndCommandsRefresh = refresh;
 		return refresh;
 	}
@@ -10334,7 +11043,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	refreshProjectScope(): Promise<void> {
 		const refresh = this.#projectScopeRefresher;
 		if (!refresh) return Promise.resolve();
-		const next = this.#projectScopeRefresh.catch(() => {}).then(refresh);
+		const next = this.#projectScopeRefresh
+			.catch(() => {})
+			.then(() => runWithSessionPluginScope(this.#pluginScope, refresh));
 		this.#projectScopeRefresh = next;
 		return next;
 	}
@@ -10344,7 +11055,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * Resolves `undefined` when this session borrows or disables MCP.
 	 */
 	reloadMCPServers(): Promise<MCPLoadResult | undefined> {
-		return this.#reloadOwnedMcpServers?.() ?? Promise.resolve(undefined);
+		const reload = this.#reloadOwnedMcpServers;
+		return reload ? runWithSessionPluginScope(this.#pluginScope, () => reload()) : Promise.resolve(undefined);
 	}
 
 	/** Whether startup-deferred extensions are still unbound (loading or not yet started). */
@@ -10823,9 +11535,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#closeCodexProviderSessionsForHistoryRewrite();
 	}
 
-	#assertModeSessionTransitionAllowed(action: string): void {
+	#assertModeSessionTransitionAllowed(action: string, options?: { allowTeam?: boolean }): void {
 		if (this.#vibeModeState?.enabled) {
 			throw new Error(`Cannot ${action} while vibe mode is active. Exit vibe mode first.`);
+		}
+		if (this.#teamModeEnabled && options?.allowTeam !== true) {
+			throw new Error(`Cannot ${action} while Team mode is active. Exit Team mode first.`);
 		}
 	}
 
@@ -11609,10 +12324,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#commandPolicyActive = true;
 		try {
 			if (metadata.agent) {
-				const { agents } = await discoverAgents(
-					this.sessionManager.getCwd(),
-					undefined,
-					this.effectiveExtensionRoots,
+				const { agents } = await runWithSessionPluginScope(this.#pluginScope, () =>
+					discoverAgents(this.sessionManager.getCwd(), undefined, this.effectiveExtensionRoots),
 				);
 				definition = agents.find(agent => agent.name === metadata.agent);
 				if (!definition) throw new Error(`Unknown command agent "${metadata.agent}"`);
@@ -12903,6 +13616,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * Queue a steering message to interrupt the agent mid-run.
 	 */
 	async steer(text: string, images?: ImageContent[], options?: SteerOptions): Promise<void> {
+		if (this.#handoffPending) throw new SessionHandoffBusyError();
 		if (text.startsWith("/")) {
 			this.#throwIfExtensionCommand(text);
 		}
@@ -12934,6 +13648,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * flipping advisor auto-resume.
 	 */
 	async followUp(text: string, images?: ImageContent[], options?: FollowUpOptions): Promise<void> {
+		if (this.#handoffPending) throw new SessionHandoffBusyError();
 		if (text.startsWith("/")) {
 			this.#throwIfExtensionCommand(text);
 		}
@@ -15802,7 +16517,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			advisorRecordersDetached = false;
 			agentDisconnected = false;
 			this.#reconnectToAgent(disconnectGeneration);
-			await this.#reconcileModeAfterTransition();
+			await this.#reconcileModeAfterTransition("reset");
 			// Drop the process-lifetime context-file cache so the rebuild re-reads
 			// AGENTS.md and friends from disk: the user may have edited them since
 			// the previous session started, and refreshBaseSystemPrompt() re-runs
@@ -15874,7 +16589,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		const queued = this.#enterSessionTransition(() => this.fork(entryId, options));
 		if (queued) return queued;
 		using _transition = this.#beginSessionTransition();
-		this.#assertModeSessionTransitionAllowed("fork the session");
+		// Whole-session forks carry the journaled Team mode and re-anchor it to
+		// the new owner scope; the reconcile below retires the departed scope.
+		this.#assertModeSessionTransitionAllowed("fork the session", { allowTeam: true });
 		const requireIdleFor = entryId !== undefined || options?.requireIdle ? "fork the session" : undefined;
 		if (entryId !== undefined) {
 			if (this.sessionManager.getEntry(entryId)?.type !== "message") {
@@ -15948,12 +16665,15 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#advisors.reattachRecorderFeeds();
 			advisorRecordersDetached = false;
 			await this.#memory.resetContextForNewTranscript();
+			// A forked session of an attached Team stays bound to the stored
+			// source scope; session identity is not the Team's durable key.
+			this.#carryAttachOwnerBinding(previousSessionId);
 			// The fork minted a new session id/file while keeping this session's
 			// journaled mode. Re-anchor transient Vibe/Team owner scopes (and
 			// restore the mode through the host reconciler) before the fork
 			// returns, exactly like newSession/branch; otherwise a stale scope
 			// trips VibeRuntime's mode-exit parent guard on /team off.
-			await this.#reconcileModeAfterTransition();
+			await this.#reconcileModeAfterTransition("reset");
 
 			// Emit session_switch event with reason "fork" to hooks
 			if (this.#extensionRunner) {
@@ -16017,14 +16737,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	/** Move the active session and artifacts after enforcing mode transition invariants. */
 	async moveSession(newCwd: string, targetSessionDir?: string): Promise<void> {
-		this.#assertModeSessionTransitionAllowed("move the session");
 		// Team workers and their durable owner scope are bound to the current
 		// parent transcript path; moving the file would strand that scope and
 		// make /team off refuse to persist into the relocated session. Refuse
 		// before any file moves, matching Vibe mode above.
-		if (this.#teamModeEnabled) {
-			throw new Error("Cannot move the session while Team mode is active. Exit Team mode first.");
-		}
+		this.#assertModeSessionTransitionAllowed("move the session");
 		await this.sessionManager.moveTo(newCwd, targetSessionDir);
 	}
 
@@ -17717,11 +18434,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			if (options?.preserveLocalCwd) {
 				this.sessionManager.setCwdWithoutRelocation(previousSessionState.cwd);
 			} else {
-				if (!options?.onCwdChange && path.resolve(recordedCwd) !== path.resolve(previousSessionState.cwd)) {
+				if (!options?.onCwdChange && !sameCwdDirectory(recordedCwd, previousSessionState.cwd)) {
 					throw SESSION_CWD_CHANGE_REJECTED;
 				}
 				if (options?.onCwdChange) {
-					if (path.resolve(newCwd) !== path.resolve(previousSessionState.cwd)) {
+					if (!sameCwdDirectory(newCwd, previousSessionState.cwd)) {
 						cwdChangeTarget = newCwd;
 						if (!(await options.onCwdChange(newCwd, previousSessionState.cwd))) {
 							throw SESSION_CWD_CHANGE_REJECTED;
@@ -18118,6 +18835,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		options?: { copyArtifacts?: boolean; requireIdleFor?: string },
 	): Promise<boolean> {
 		const previousSessionFile = this.sessionFile;
+		const previousSessionId = this.sessionManager.getSessionId();
 		const requireIdleFor = options?.requireIdleFor;
 		if (requireIdleFor) this.#assertIdleForSnapshot(requireIdleFor);
 		let skipConversationRestore = false;
@@ -18190,6 +18908,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#syncAgentSessionId();
 			this.#memory.rekeyForCurrentSessionId();
 			await this.#memory.resetContextForNewTranscript();
+			this.#carryAttachOwnerBinding(previousSessionId);
 
 			// Reload messages from entries (works for both file and in-memory mode)
 			const sessionContext = this.buildDisplaySessionContext();
@@ -18211,7 +18930,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 			this.#advisors.reattachRecorderFeeds();
 			advisorRecordersDetached = false;
-			await this.#reconcileModeAfterTransition();
+			await this.#reconcileModeAfterTransition("reset");
 			return true;
 		} finally {
 			if (advisorRecordersDetached) {
@@ -18235,6 +18954,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (queued) return queued;
 		using _transition = this.#beginSessionTransition();
 		const previousSessionFile = this.sessionFile;
+		const previousSessionId = this.sessionManager.getSessionId();
 		if (!this.sessionManager.getSessionFile()) {
 			throw new Error("Cannot branch /btw: session is not persisted");
 		}
@@ -18321,6 +19041,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#syncAgentSessionId();
 			this.#memory.rekeyForCurrentSessionId();
 			await this.#memory.resetContextForNewTranscript();
+			this.#carryAttachOwnerBinding(previousSessionId);
 
 			const sessionContext = this.buildDisplaySessionContext();
 
@@ -20052,24 +20773,78 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/**
 	 * Session-local lifecycle for agent-authored plugins. One instance per
 	 * session: it owns the loaded records, the turn-end change hook, and the
-	 * dev directory for this session id. The tool surface only reaches it when
-	 * the session is interactive and the plugin_manager tool is enabled.
+	 * dev directory for this session id (or the persona-scoped dev root when
+	 * this session is a first-level Team persona, ADR-0094). The tool surface
+	 * reaches it when the session is an interactive main or a first-level Team
+	 * persona session.
 	 */
 	getDevPluginRuntime(): DevPluginRuntime {
-		this.#devPluginRuntime ??= new DevPluginRuntime({
-			agentDir: this.settings.getAgentDir(),
-			sessionId: this.sessionManager.getSessionId(),
-			cwd: this.sessionManager.getCwd(),
-			host: {
-				getRunner: () => this.#extensionRunner,
-				uninstallTools: async names => {
-					this.#tools.removeRuntimeTools(names);
-				},
-				hasTool: name => this.#tools.getToolByName(name) !== undefined,
-				onCommandsChanged: () => this.#notifyCommandMetadataChanged(),
-			},
-		});
+		this.#devPluginRuntime ??= this.#teamPersona
+			? createPersonaDevPluginRuntime({
+					teamRoot: this.#teamPersona.teamRoot,
+					personaId: this.#teamPersona.personaId,
+					actor: this.#agentId ?? `persona:${this.#teamPersona.personaId}`,
+					cwd: this.sessionManager.getCwd(),
+					host: this.#devPluginHost(),
+				})
+			: new DevPluginRuntime({
+					agentDir: this.settings.getAgentDir(),
+					sessionId: this.sessionManager.getSessionId(),
+					cwd: this.sessionManager.getCwd(),
+					host: this.#devPluginHost(),
+				});
 		return this.#devPluginRuntime;
+	}
+
+	#devPluginHost() {
+		return {
+			getRunner: () => this.#extensionRunner,
+			uninstallTools: async (names: readonly string[]) => {
+				this.#tools.removeRuntimeTools(names);
+			},
+			hasTool: (name: string) => this.#tools.getToolByName(name) !== undefined,
+			onCommandsChanged: () => this.#notifyCommandMetadataChanged(),
+		};
+	}
+
+	/** The first-level Team persona binding for this session, if any. */
+	getTeamPersonaBinding(): TeamPersonaBinding | undefined {
+		return this.#teamPersona;
+	}
+
+	/** The persona record captured at session creation (identity pack revision frozen). */
+	getTeamPersonaRecord(): TeamPersonaRecord | undefined {
+		if (!this.#teamPersona) return undefined;
+		if (this.#teamPersonaRecord === undefined) {
+			this.#teamPersonaRecord = readPersona(this.#teamPersona.teamRoot, this.#teamPersona.personaId) ?? undefined;
+		}
+		return this.#teamPersonaRecord;
+	}
+
+	/**
+	 * Load the active content-addressed persona pack into this session only.
+	 * A missing/disabled/deleted persona or broken pack is logged and skipped;
+	 * `loadAt` validates before touching the live tool set, so a failure keeps
+	 * the session's previous tools intact.
+	 */
+	async activateTeamPersonaPack(): Promise<boolean> {
+		const binding = this.#teamPersona;
+		if (!binding || this.#teamPersonaPackActivated) return false;
+		this.#teamPersonaPackActivated = true;
+		const startup = personaPackForSession(binding.teamRoot, binding.personaId);
+		if (!startup) return false;
+		try {
+			await this.getDevPluginRuntime().loadAt(startup.name, startup.location);
+			return true;
+		} catch (error) {
+			logger.warn("Team persona pack failed to load; continuing with the session's previous tools", {
+				personaId: binding.personaId,
+				pack: startup.name,
+				hash: startup.hash,
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return false;
+		}
 	}
 
 	/** Whether the user approved approval scope `key` for the rest of this session (see {@link ExtensionRunner.hasSessionApproval}). */

@@ -27,6 +27,7 @@ export const spawnTmux: TmuxRunner = (args, env, timeoutMs) => {
 			stdout: "pipe",
 			stderr: "ignore",
 			timeout: timeoutMs,
+			windowsHide: true,
 		});
 		if (!result.success) return null;
 		return result.stdout.toString();

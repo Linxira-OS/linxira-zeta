@@ -8,6 +8,7 @@ import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import type { AssistantMessage } from "@linxiraos/pi-ai";
 import { formatNumber } from "@linxiraos/pi-utils";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
+import { formatUsdCost } from "../../../utils/cost-format";
 
 export interface TurnStats {
 	/** Time to first token in milliseconds. */
@@ -56,7 +57,7 @@ export function formatTurnStats(stats: TurnStats): string {
 	parts.push(withIcon(symbols.symbol("icon.time"), `${(stats.durationMs / 1000).toFixed(1)}s`));
 	parts.push(`${symbols.symbol("icon.input")}${formatNumber(stats.inputTokens)}`);
 	parts.push(`${symbols.symbol("icon.output")}${formatNumber(stats.outputTokens)}`);
-	parts.push(`$${stats.costTotal.toFixed(2)}`);
+	parts.push(formatUsdCost(stats.costTotal) ?? "$0.00");
 	return parts.join(" ");
 }
 

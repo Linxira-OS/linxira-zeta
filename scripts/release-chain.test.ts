@@ -5,6 +5,7 @@ import { parse } from "yaml";
 import { LEAF_TARGETS, SHIPPED_LEAF_TAGS } from "../packages/natives/scripts/gen-npm-packages";
 import { SHIPPED_CLI_ASSETS, shippedCliAssetName } from "../packages/utils/src/release-assets";
 import { buildNativeOptionalDependencies, prepareStandalonePackage } from "./ci-release-publish";
+import { formatRunProgress } from "./release-v2";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 const WORKFLOW = ".github/workflows/ci.yml";
@@ -250,10 +251,27 @@ describe("release asset surfaces", () => {
 		expect(trigger).toContain("terminal/make/zeta-terminal${suffix}");
 		expect(trigger).not.toContain("electron-builder --");
 		expect(terminal.jobs?.["notify-packages"]?.uses).toContain(
-			"Linxira-OS/packages/.github/workflows/notify-sync.yml@main",
+			"Linxira/packages/.github/workflows/notify-sync.yml@main",
 		);
 		const installer = fs.readFileSync(path.join(ROOT, "terminal/build/installer-mygo.nsi"), "utf8");
 		expect(installer).toContain('OutFile "linxira-zeta-terminal-win-x64-${APP_VERSION}.exe"');
 		expect(installer).toContain('WriteUninstaller "$INSTDIR\\uninstall.exe"');
+	});
+});
+
+describe("release CI progress", () => {
+	it("summarizes running, failed and completed job counts", () => {
+		expect(
+			formatRunProgress({
+				status: "in_progress",
+				jobs: [
+					{ status: "completed", conclusion: "success" },
+					{ status: "completed", conclusion: "failure" },
+					{ status: "in_progress" },
+				],
+			}),
+		).toBe("in_progress (2/3 jobs, 1 failed)");
+		expect(formatRunProgress({ status: "completed", conclusion: "success" })).toBe("completed");
+		expect(formatRunProgress({})).toBe("unknown");
 	});
 });

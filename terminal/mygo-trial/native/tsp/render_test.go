@@ -56,6 +56,23 @@ func renderTester(t *testing.T, doc *Document, opts RenderOptions, w, h float32)
 	return tt
 }
 
+func TestIrcCardRoleRendersMessageWindow(t *testing.T) {
+	doc := tdoc(tnode("irc", "card",
+		map[string]any{
+			"role": "zeta.irc.incoming", "tone": "info",
+			"head": "IRC ⟵ Anna", "collapsible": true,
+		},
+		tnode("irc-body", "md", map[string]any{"text": "Review the parser"}),
+	))
+	tt := renderTester(t, doc, RenderOptions{}, 420, 320)
+	defer tt.Close()
+	for _, want := range []string{"IRC", "Anna", "Review the parser"} {
+		if !tt.HasText(want) {
+			t.Fatalf("IRC card missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+}
+
 func hasEvent(events []Event, match func(Event) bool) bool {
 	for _, ev := range events {
 		if match(ev) {

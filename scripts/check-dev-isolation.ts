@@ -76,6 +76,7 @@ const expected: Array<[string, string, string]> = [
 	["agent dir", resolved.agentDir, isolation.agentDir],
 	["stats db", resolved.statsDb, isolation.statsDb],
 	["team db", resolved.teamDb, isolation.teamDb],
+	["session tabs file", path.join(resolved.configRoot, "serve", "state", "tabs.json"), isolation.tabsFile],
 ];
 for (const [label, actual, wanted] of expected) {
 	if (path.resolve(actual) !== path.resolve(wanted)) {
@@ -108,6 +109,6 @@ if (json) {
 	console.log(JSON.stringify({ ok: true, resolved }, null, 2));
 } else {
 	console.log(
-		`check-dev-isolation: ok (root ${isolation.configRoot}; ports ${isolation.ports.web}/${isolation.ports.gateway}/${isolation.ports.stats}; production ${productionRoot} untouched)`,
+		`check-dev-isolation: ok (root ${isolation.configRoot}; ports ${isolation.ports.web}/${isolation.ports.gateway}/${isolation.ports.stats}/${isolation.ports.pages}; production ${productionRoot} untouched)`,
 	);
 }

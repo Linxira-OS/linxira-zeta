@@ -50,6 +50,7 @@ import { type AnySetting, lookup } from "../../config/registry";
 import { ZH_GROUP_LABELS, ZH_OPTION_TEXTS, ZH_SETTING_TEXTS, ZH_TAB_LABELS } from "../../config/settings-zh";
 import { getSharedAuthStorage, refreshSharedModelRegistry } from "./auth";
 import { WebConfig } from "../../config/web-config";
+import { publishStateInvalidation } from "../state-invalidation";
 
 function json(data: unknown, status = 200): Response {
 	return Response.json(data, { status });
@@ -399,6 +400,7 @@ export async function handleSettingsRawPut(req: Request): Promise<Response> {
 		}
 		await reloadLiveSettingsInstances();
 		await refreshSharedModelRegistry(true);
+		publishStateInvalidation({ domain: "settings", scope, cwd, detail: "settings.raw" });
 		return json({
 			ok: true,
 			scope,
@@ -538,6 +540,7 @@ export async function handleSettingsPut(req: Request): Promise<Response> {
 		// overlay, catalog refresh): force one static reload so a toggle reaches
 		// `/api/models` without a gateway restart.
 		await refreshSharedModelRegistry(true);
+		publishStateInvalidation({ domain: "settings", scope: "global", cwd, detail: path });
 		const provenance = setting.provenance(settings);
 		return json({
 			ok: true,
@@ -593,6 +596,7 @@ export async function handleSettingsReload(req: Request): Promise<Response> {
 		const authStorage = await getSharedAuthStorage();
 		await authStorage.credentials.reload();
 		await refreshSharedModelRegistry(true);
+		publishStateInvalidation({ domain: "settings", detail: "settings.reload" });
 		return json({ ok: true });
 	} catch (error) {
 		return json({ error: error instanceof Error ? error.message : String(error) }, 500);

@@ -15,7 +15,7 @@
 
 import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
-import { unlink } from "node:fs/promises";
+import * as path from "node:path";
 import type { ImageContent } from "@linxiraos/pi-ai";
 import { modelsAreEqual } from "@linxiraos/pi-catalog/models";
 import { logger, Snowflake } from "@linxiraos/pi-utils";
@@ -46,13 +46,15 @@ import type { LocalProtocolOptions } from "../../internal-urls";
 import type { PlanModeState } from "../../plan-mode/state";
 import { sameResumePath } from "../../resume/paths";
 import { createAgentSession } from "../../sdk";
-import { type AgentSession, type ModeId } from "../../session/agent-session";
+import { type AgentSession, type ModeId, SessionHandoffBusyError } from "../../session/agent-session";
 import { attachPagesTimeTravel } from "../pages-host/services/time-travel-boundary";
+import { subscribeStateInvalidation } from "../state-invalidation";
 import type { AgentSessionEvent } from "../../session/agent-session-events";
 import type { SessionClient } from "../../session/session-entries";
-import { SESSION_CLIENT_HEADER, clientFromHeaderValue } from "../../session/session-client";
+import { SESSION_CLIENT_HEADER, clientFromHeaderValue, hasDevPluginsCapability } from "../../session/session-client";
 import { rescopeSessionToCwd } from "../../session/cwd-rescope";
-import { SessionManager } from "../../session/session-manager";
+import { readSessionHeaderIdentitySync } from "../../session/session-header-id";
+import { SessionManager, SessionMoveRefusedError } from "../../session/session-manager";
 import { FileSessionStorage } from "../../session/session-storage";
 import type { SessionOrigin } from "../../session/session-origin";
 import { type TodoPhase } from "../../tools/details/todo";
@@ -70,7 +72,17 @@ import {
 	removeRunningSession,
 	subscribeRunningSessions,
 } from "./running-sessions";
-import { cacheSessionPath, invalidateSessionListCache, resolveSessionIdByPath, resolveSessionPath } from "./sessions";
+import {
+	cacheSessionPath,
+	invalidateSessionListCache,
+	invalidateSessionPathCache,
+	invalidateSessionPathCacheForFile,
+	resolveSessionAliases,
+	resolveSessionIdByPath,
+	resolveSessionPath,
+} from "./sessions";
+import { clearDeletedSessionMetadata, deleteSessionFiles } from "../../session/session-delete";
+import { beginSessionDeletion, isSessionDeleted, isSessionTombstoned } from "./session-tombstones";
 import { SubagentSink } from "./subagents";
 import { postBackendTeamRoom, readBackendTeamHub } from "./team-hub";
 
@@ -94,6 +106,15 @@ const DRAIN_BLOCKED_COMMANDS = new Set<AgentCommand["type"]>([
 	"compact",
 	"guided_goal",
 ]);
+/** Commands that start or extend a turn; refused while a local handoff reservation is active. */
+const HANDOFF_BLOCKED_COMMANDS: Record<string, true> = {
+	prompt: true,
+	steer: true,
+	follow_up: true,
+	continue: true,
+	compact: true,
+	guided_goal: true,
+};
 /** Goal ops that arm or resume continuations are new work; get/pause/drop/budget are not. */
 const GOAL_CONTINUATION_MODE_WEB = "web";
 const DRAIN_BLOCKED_GOAL_OPS = new Set<RpcGoalOp>(["create", "resume"]);
@@ -324,6 +345,28 @@ type PendingUiResponse = {
 /** Keyed by the persistent (file-header) session id. Exported for the
  * session-sync tests; runtime code must use startRpcSession/getRpcSession. */
 export const sessions = new Map<string, AgentSessionWrapper>();
+
+/**
+ * ADR-0180 slice 3: a successful gateway mutation makes live sessions' cached
+ * settings/model/plugin state stale. Bump each runtime state version so the
+ * existing `state_version_changed` (attached TUI/RPC) and `state_changed`
+ * (SSE/Pages) paths resync without adding a new event type.
+ */
+subscribeStateInvalidation(() => {
+	for (const wrapper of sessions.values()) {
+		if (!wrapper.isAlive()) continue;
+		try {
+			const session = wrapper.getSession();
+			if (typeof session.bumpStateVersion !== "function") continue;
+			session.bumpStateVersion();
+		} catch (error) {
+			logger.warn("web-gateway: failed to bump live session state after invalidation", {
+				sessionId: wrapper.realSessionId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+});
 /** Per-start-key coalescing promise, mirroring web-ui's `globalThis.__piStartLocks`. */
 const startLocks = new Map<string, Promise<{ session: AgentSessionWrapper; realSessionId: string }>>();
 /**
@@ -356,6 +399,62 @@ export function getRunningRpcSessionIds(): string[] {
 		.map(wrapper => wrapper.realSessionId);
 }
 
+/** Liveness activity for one hosted session; busy work is distinct from waiting and idle. */
+export type RpcSessionActivity = "running" | "waiting" | "idle";
+
+/** One live hosted session in the gateway listing (canonical id + activity). */
+export interface LiveRpcSessionInfo {
+	readonly id: string;
+	readonly sessionFile: string | null;
+	/** Current segment id of the live manager, when known. */
+	readonly segmentId?: string;
+	/** Canonical conversation id, when known (same as `id` for current wrappers). */
+	readonly conversationId?: string;
+	/** Live working directory of the session, when known. */
+	readonly cwd?: string;
+	readonly activity: RpcSessionActivity;
+	readonly clientCount: number;
+	/** Distinct attached client surfaces (max of SSE streams and protocol sockets). */
+	readonly attachedClients?: number;
+	readonly owner: "host";
+}
+
+/** Every live wrapper this process owns, without exposing transcript bodies. */
+export function listLiveRpcSessions(): LiveRpcSessionInfo[] {
+	const out: LiveRpcSessionInfo[] = [];
+	for (const wrapper of sessions.values()) {
+		if (!wrapper.isAlive()) continue;
+		const activity: RpcSessionActivity = wrapper.isRunning()
+			? "running"
+			: wrapper.hasPendingWork() || wrapper.activeSubagentCount() > 0
+				? "waiting"
+				: "idle";
+		let segmentId: string | undefined;
+		let conversationId: string | undefined;
+		let cwd: string | undefined;
+		try {
+			const manager = wrapper.getSession().sessionManager;
+			segmentId = manager.getSegmentId();
+			conversationId = manager.getSessionId();
+			cwd = manager.getCwd();
+		} catch {
+			// A disposing wrapper's manager may be unavailable; the basic row still describes it.
+		}
+		out.push({
+			id: wrapper.realSessionId,
+			sessionFile: wrapper.sessionFile,
+			...(segmentId === undefined ? {} : { segmentId }),
+			...(conversationId === undefined ? {} : { conversationId }),
+			...(cwd === undefined ? {} : { cwd }),
+			activity,
+			clientCount: wrapper.clientCount(),
+			attachedClients: wrapper.attachedClientCount(),
+			owner: "host",
+		});
+	}
+	return out;
+}
+
 /** Refusal when another local process owns the session's file/segment lease. */
 export class SessionOwnedElsewhereError extends Error {
 	readonly code = "session-owned-elsewhere";
@@ -365,6 +464,23 @@ export class SessionOwnedElsewhereError extends Error {
 				"Close that process or fork the conversation instead.",
 		);
 		this.name = "SessionOwnedElsewhereError";
+	}
+}
+
+/** Refusal for a session id/path inside a deletion tombstone window. */
+export class SessionDeletedError extends Error {
+	readonly code = "session-deleted";
+	constructor(readonly sessionId: string) {
+		super(`Session ${sessionId} was deleted`);
+		this.name = "SessionDeletedError";
+	}
+}
+
+function sessionFileExists(filePath: string): boolean {
+	try {
+		return statSync(filePath).isFile();
+	} catch {
+		return false;
 	}
 }
 
@@ -401,6 +517,7 @@ export class AgentSessionWrapper {
 	/** Backend-owned live voice; one bridge per wrapper, shared by every attached client. */
 	#liveBridge: RpcLiveBridge;
 	#destroyed = false;
+	#destroyCall: Promise<void> | undefined;
 	#listeners = new Set<EventListener>();
 	#pendingUiRequests = new Map<string, PendingUiResponse>();
 	/** Attached protocol clients (RPC over WebSocket) that receive dialog frames. */
@@ -411,6 +528,8 @@ export class AgentSessionWrapper {
 	#extensionWidgets = new Map<string, { lines: string[]; placement: "aboveEditor" | "belowEditor" }>();
 	/** Serialized last-seen mode states, used to emit `mode_changed` diffs. */
 	#lastModeStates: Record<ModeId, string> = { plan: "null", goal: "null", vibe: "null", team: "null" };
+	/** Active local-handoff reservation nonce; blocks new prompts until commit/cancel/expiry. */
+	#handoffNonce: string | undefined;
 
 	// -- Multi-end session sync (durable-entry replication) ------------------
 	/** Monotonic sequence for durable-entry events; cursor for SSE replay. */
@@ -522,6 +641,43 @@ export class AgentSessionWrapper {
 		return this.#listeners.size + this.#protocolListeners.size;
 	}
 
+	/**
+	 * Distinct attached client surfaces: one full TUI opens both an SSE stream
+	 * and a protocol socket, so the larger transport count is the client count.
+	 */
+	attachedClientCount(): number {
+		return Math.max(this.#listeners.size, this.#protocolListeners.size);
+	}
+
+	/** Current handoff reservation nonce, or undefined. */
+	get handoffNonce(): string | undefined {
+		return this.#handoffNonce;
+	}
+
+	/** Reserve this session for a local handoff; an existing identical nonce is idempotent. */
+	setHandoffNonce(nonce: string): boolean {
+		if (this.#handoffNonce !== undefined && this.#handoffNonce !== nonce) return false;
+		this.#handoffNonce = nonce;
+		return true;
+	}
+
+	/** Release a handoff reservation and re-open input; idempotent and nonce-checked. */
+	releaseHandoffNonce(nonce?: string): void {
+		if (this.#handoffNonce === undefined) return;
+		if (nonce !== undefined && this.#handoffNonce !== nonce) return;
+		this.#handoffNonce = undefined;
+		this.#inner.endHandoff();
+	}
+
+	/** Reasons blocking an idle local handoff, combining wrapper and runtime state. */
+	handoffIdleReasons(): string[] {
+		const reasons = [...this.idleReasons()];
+		for (const reason of this.#inner.handoffBlockers()) {
+			if (!reasons.includes(reason)) reasons.push(reason);
+		}
+		return reasons;
+	}
+
 	/** True while this session holds an unattended dialog or queued input. */
 	hasPendingWork(): boolean {
 		return (
@@ -594,12 +750,12 @@ export class AgentSessionWrapper {
 		try {
 			return await branch();
 		} finally {
-			const id = this.#inner.sessionId;
-			const file = this.#inner.sessionFile;
-			if (id !== this.realSessionId && file) {
-				sessions.delete(this.realSessionId);
-				cacheSessionPath(id, file);
+			const manager = this.#inner.sessionManager;
+			const id = manager.getSessionId();
+			const file = manager.getSessionFile();
+			if (id && file && id !== this.realSessionId) {
 				this.#rekey(id, file);
+				cacheSessionPath(id, file);
 				invalidateSessionListCache();
 			}
 			await this.#goalController.endSessionChange();
@@ -812,6 +968,9 @@ export class AgentSessionWrapper {
 		if (this.#destroyed) {
 			throw new Error("Agent session is not available");
 		}
+		if (this.#handoffNonce !== undefined && HANDOFF_BLOCKED_COMMANDS[command.type] === true) {
+			throw new SessionHandoffBusyError();
+		}
 		const result = await this.#processCommand(command, client);
 		this.updateRunningState();
 		return result;
@@ -848,7 +1007,7 @@ export class AgentSessionWrapper {
 						this.#emit({
 							type: "session_info_update",
 							title: this.#inner.sessionName,
-							sessionId: this.#inner.sessionId,
+							sessionId: this.#inner.sessionManager.getSessionId(),
 						});
 					},
 					notifyConfigChanged: async () => {
@@ -990,7 +1149,7 @@ export class AgentSessionWrapper {
 					const result = await this.#inner.branch(command.entryId);
 					return result.cancelled
 						? { cancelled: true }
-						: { cancelled: false, newSessionId: this.#inner.sessionId };
+						: { cancelled: false, newSessionId: this.#inner.sessionManager.getSessionId() };
 				});
 			case "navigate_tree": {
 				this.#loopController.stopForSessionChange();
@@ -1015,27 +1174,61 @@ export class AgentSessionWrapper {
 				}
 			}
 			case "delete_session": {
-				// Local `/delete yes`: switch to a fresh session, then drop the old
-				// transcript. The wrapper must rekey before the file disappears so an
-				// old id never resolves to a missing path.
-				const oldFile = this.#inner.sessionFile;
-				this.#loopController.stopForSessionChange();
-				await this.#goalController.beginSessionChange();
+				// Local `/delete yes`: switch to a fresh lazy session with
+				// `newSession({ drop: true })` (the standalone `/delete` contract), so
+				// the successor never materializes a header-only ghost JSONL. The
+				// transcript/artifacts of the old session are deleted through the
+				// shared delete helper (ENOENT is success), and the wrapper rekeys to
+				// the manager's canonical id/file before the old path disappears.
+				const manager = this.#inner.sessionManager;
+				const oldId = this.realSessionId;
+				const oldFile = manager.getSessionFile() ?? this.sessionFile ?? undefined;
+				// Tombstone the old id/path synchronously before the first await so a
+				// concurrent command/event cannot slip into the transition.
+				const tombstone = beginSessionDeletion([oldId], oldFile);
+				let oldIds = new Set<string>([oldId]);
+				let goalChangeStarted = false;
 				try {
-					const created = await this.#inner.newSession();
-					if (!created) return { cancelled: true };
-					const newSessionId = this.#inner.sessionId;
-					const newFile = this.#inner.sessionFile;
-					if (newSessionId && newFile) {
-						sessions.delete(this.realSessionId);
-						cacheSessionPath(newSessionId, newFile);
-						this.#rekey(newSessionId, newFile);
+					if (oldFile) oldIds = await resolveSessionAliases(oldId, oldFile, oldId);
+					tombstone.add(oldIds, oldFile);
+					this.#loopController.stopForSessionChange();
+					await this.#goalController.beginSessionChange();
+					goalChangeStarted = true;
+					const created = await this.#inner.newSession({ drop: true });
+					if (!created) {
+						tombstone.abort();
+						return { cancelled: true };
 					}
-					if (oldFile) await unlink(oldFile).catch(() => undefined);
+					const newSessionId = manager.getSessionId();
+					const newFile = manager.getSessionFile();
+					if (!newSessionId || !newFile) {
+						throw new Error("Delete session did not produce a successor session");
+					}
+					this.#rekey(newSessionId, newFile);
+					cacheSessionPath(newSessionId, newFile);
+					for (const id of oldIds) {
+						if (id !== newSessionId) invalidateSessionPathCache(id);
+					}
+					if (oldFile && oldFile !== newFile) invalidateSessionPathCacheForFile(oldFile);
+					for (const id of oldIds) removeRunningSession(id);
 					invalidateSessionListCache();
+					if (oldFile && oldFile !== newFile) {
+						// `newSession({drop:true})` logs a failed drop; retry through the
+						// shared permanent path so the old transcript + artifacts are gone
+						// and pin/visibility/history/stats metadata is cleaned. ENOENT
+						// (already dropped / fileless old session) is success.
+						await deleteSessionFiles(oldFile, { mode: "permanent", sessionIds: [...oldIds] });
+					} else {
+						await clearDeletedSessionMetadata([...oldIds]);
+					}
+					tombstone.commit();
 					return { cancelled: false, newSessionId };
+				} catch (error) {
+					tombstone.abort();
+					invalidateSessionListCache();
+					throw error;
 				} finally {
-					await this.#goalController.endSessionChange({ detachedRun: true });
+					if (goalChangeStarted) await this.#goalController.endSessionChange({ detachedRun: true });
 				}
 			}
 			case "set_thinking_level":
@@ -1211,9 +1404,13 @@ export class AgentSessionWrapper {
 		const oldId = this.realSessionId;
 		// The wrapper object identity must keep working for callers holding a
 		// reference; swap the registry entry and let the mutable id fields
-		// follow the inner session.
+		// follow the inner session. Remove every other registry key that still
+		// points at this wrapper (old canonical/alias ids from an earlier rekey).
 		this.realSessionId = newSessionId;
 		this.sessionFile = newFile;
+		for (const [key, registered] of sessions) {
+			if (registered === this && key !== newSessionId) sessions.delete(key);
+		}
 		sessions.set(newSessionId, this);
 		removeRunningSession(oldId);
 		// Registry was keyed under the old id; a request for the old id must
@@ -1290,11 +1487,24 @@ export class AgentSessionWrapper {
 		}
 	}
 
-	/** Reload the runtime's current thinking level etc. into the client contract. */
-	destroy(): void {
-		if (this.#destroyed) return;
+	/**
+	 * Tear the wrapper down once. Idempotent: concurrent/repeated calls share
+	 * one promise that awaits the runtime dispose (which seals, flushes and
+	 * closes the session manager) instead of fire-and-forget close calls.
+	 */
+	destroy(): Promise<void> {
+		if (this.#destroyCall) return this.#destroyCall;
+		this.#destroyed = true;
+		this.#handoffNonce = undefined;
+		// Fence new work synchronously before the first await (live bridge stop /
+		// runtime dispose); dispose() runs beginDispose again idempotently.
+		this.#inner.beginDispose();
+		this.#destroyCall = this.#finishDestroy();
+		return this.#destroyCall;
+	}
+
+	async #finishDestroy(): Promise<void> {
 		this.#loopController.stop();
-		void this.#liveBridge.stop().catch(() => undefined);
 		this.subagentSink?.dispose();
 		this.subagentSink = null;
 		for (const [id, pending] of this.#pendingUiRequests) {
@@ -1306,7 +1516,36 @@ export class AgentSessionWrapper {
 			}
 		}
 		this.#pendingUiRequests.clear();
-		sessions.delete(this.realSessionId);
+		this.#listeners.clear();
+		this.#protocolListeners.clear();
+		const removedIds = new Set<string>();
+		for (const [key, registered] of sessions) {
+			if (registered === this) {
+				sessions.delete(key);
+				removedIds.add(key);
+			}
+		}
+		if (sessions.get(this.realSessionId) === this) {
+			sessions.delete(this.realSessionId);
+			removedIds.add(this.realSessionId);
+		}
+		for (const id of removedIds) removeRunningSession(id);
+		try {
+			await this.#liveBridge.stop();
+		} catch (error) {
+			logger.warn("web-gateway: live bridge stop failed during session teardown", {
+				sessionId: this.realSessionId,
+				error: String(error),
+			});
+		}
+		try {
+			await this.#inner.dispose();
+		} finally {
+			// dispose() closes the session manager (which releases the lease);
+			// this fallback guarantees release even if a dispose step threw
+			// before close() ran.
+			this.#inner.sessionManager?.releaseOwnershipClaim?.();
+		}
 	}
 }
 
@@ -1649,6 +1888,54 @@ export interface SessionChannelHooks {
 	imControl?: (params: ImControlParams) => Promise<ImControlResult>;
 }
 
+/**
+ * Resolve a caller key (canonical conversation id or historical segment alias)
+ * to the conversation's canonical id before lock coalescing or the sessions
+ * map lookup. This is what keeps a canonical+alias concurrent start from
+ * opening two managers/wrappers for one JSONL file.
+ */
+async function canonicalizeSessionStartKey(key: string, sessionFile: string): Promise<string> {
+	const identity = sessionFile ? readSessionHeaderIdentitySync(sessionFile) : undefined;
+	if (identity?.conversationId) return identity.conversationId;
+	const liveForFile = (filePath: string): AgentSessionWrapper | undefined => {
+		const resolved = path.resolve(filePath);
+		for (const wrapper of sessions.values()) {
+			if (!wrapper.isAlive()) continue;
+			let liveFile: string | null | undefined = wrapper.sessionFile;
+			if (!liveFile) {
+				try {
+					liveFile = wrapper.getSession().sessionManager.getSessionFile();
+				} catch {
+					continue;
+				}
+			}
+			if (liveFile && path.resolve(liveFile) === resolved) return wrapper;
+		}
+		return undefined;
+	};
+	if (sessionFile) {
+		const live = liveForFile(sessionFile);
+		if (live) return live.realSessionId;
+		const listed = await resolveSessionIdByPath(sessionFile);
+		if (listed) return listed;
+		if (identity?.id) return identity.id;
+		return key;
+	}
+	if (!key.startsWith("__")) {
+		const pathForKey = await resolveSessionPath(key);
+		if (pathForKey) {
+			const fromFile = readSessionHeaderIdentitySync(pathForKey);
+			if (fromFile?.conversationId) return fromFile.conversationId;
+			const live = liveForFile(pathForKey);
+			if (live) return live.realSessionId;
+			const listed = await resolveSessionIdByPath(pathForKey);
+			if (listed) return listed;
+			if (fromFile?.id) return fromFile.id;
+		}
+	}
+	return key;
+}
+
 export async function startRpcSession(
 	key: string,
 	sessionFile: string,
@@ -1659,11 +1946,24 @@ export async function startRpcSession(
 	origin?: SessionOrigin,
 	agentProfile?: AgentProfileOptions,
 	startupModel?: { provider: string; modelId: string },
+	options: { enableDevPlugins?: boolean } = {},
 ): Promise<{ session: AgentSessionWrapper; realSessionId: string }> {
-	const existingLock = startLocks.get(key);
+	const startKey = await canonicalizeSessionStartKey(key, sessionFile);
+	const liveAtStart = sessions.get(startKey);
+	if (liveAtStart?.isAlive()) {
+		return { session: liveAtStart, realSessionId: liveAtStart.realSessionId || startKey };
+	}
+	const existingLock = startLocks.get(startKey);
 	if (existingLock) return existingLock;
 
 	const start = (async () => {
+		if (
+			isSessionDeleted(key) ||
+			isSessionDeleted(startKey) ||
+			(sessionFile && isSessionDeleted(undefined, sessionFile))
+		) {
+			throw new SessionDeletedError(sessionFile || key);
+		}
 		if (sessionFile && new FileSessionStorage().isSessionOwnedElsewhere(sessionFile)) {
 			throw new SessionOwnedElsewhereError(sessionFile);
 		}
@@ -1677,72 +1977,127 @@ export async function startRpcSession(
 			});
 		}
 
-		const realSessionId = manager.getSessionId();
-		const existing = sessions.get(realSessionId);
-		if (existing?.isAlive()) {
-			return { session: existing, realSessionId };
-		}
-
-		const agentDir = getAgentDir();
-		// Root-scoped observability bus for `task:subagent:*` frames. The gateway
-		// is a second consumer next to the TUI: the subagent roster sink below
-		// reads it for live progress, and every nested spawn publishes here too.
-		const subagentEventBus = new EventBus();
-		const { session, setToolUIContext } = await createAgentSession({
-			cwd: manager.getCwd(),
-			agentDir,
-			settings: await (await Settings.init({ cwd: manager.getCwd(), agentDir })).cloneForCwd(manager.getCwd()),
-			sessionManager: manager,
-			subagentEventBus,
-			channelSend: channelHooks?.channelSend,
-			workspaceRun: channelHooks?.workspaceRun,
-			imControl: channelHooks?.imControl,
-			...(agentProfile === undefined ? {} : { agentProfile }),
-			...(startupModel === undefined ? {} : { modelPattern: `${startupModel.provider}/${startupModel.modelId}` }),
-			// Serve-hosted sessions own a real UI backend: createGatewayUiContext
-			// below routes select/editor over SSE (`extension_ui_request`) and
-			// resolves them via the `extension_ui_response` command. Declaring
-			// hasUI here lets UI-gated tools (AskTool) register at all.
-			hasUI: true,
-			// Every session this entry point creates is read in the web UI's chat
-			// surface, which draws ```svg figures.
-			chatSvgRendering: true,
-		});
-		if (
-			startupModel !== undefined &&
-			(session.model?.provider !== startupModel.provider || session.model.id !== startupModel.modelId)
-		) {
-			await session.dispose();
-			throw new Error(`Model not found: ${startupModel.provider}/${startupModel.modelId}`);
-		}
-
-		const wrapper = new AgentSessionWrapper(session, realSessionId, sessionFile || manager.getSessionFile() || null);
-		// The sink binds to the wrapper, not to a fixed path: a session gets its
-		// file only on the first write, and a fork re-keys the wrapper later.
-		wrapper.subagentSink = new SubagentSink(subagentEventBus, () => wrapper.sessionFile);
-		const uiContext = createGatewayUiContext(wrapper, request => wrapper.dispatchUiRequest(request));
-		setToolUIContext(uiContext, true);
-		sessions.set(realSessionId, wrapper);
-		// New sessions have a session file on disk only after the first save,
-		// but the id->path mapping is needed immediately (resolveSessionPath).
-		if (sessionFile || manager.getSessionFile())
-			cacheSessionPath(realSessionId, sessionFile || manager.getSessionFile()!);
-
-		if (toolNames) {
-			await session.setActiveToolsByName(toolNames);
-			if (toolNames.length === 0) {
-				session.agent.state.systemPrompt = [];
+		let session: AgentSession | undefined;
+		let wrapperRegistered = false;
+		let ownershipClaimed = false;
+		try {
+			const realSessionId = manager.getSessionId();
+			const managerFile = manager.getSessionFile() ?? sessionFile;
+			if (isSessionTombstoned([key, startKey, realSessionId], managerFile)) {
+				await manager.close();
+				throw new SessionDeletedError(realSessionId);
 			}
+			// Canonical re-check under the coalesced start key: a wrapper may
+			// already have been registered by an earlier start whose resolution
+			// differed (legacy continuation ids, etc.).
+			const existing = sessions.get(realSessionId);
+			if (existing?.isAlive()) {
+				await manager.close();
+				return { session: existing, realSessionId: existing.realSessionId || realSessionId };
+			}
+
+			// Hold this process's ownership lease from before AgentSession creation
+			// through the wrapper's lifetime (released by manager.close() during
+			// destroy/dispose, with releaseOwnershipClaim() as the teardown fence).
+			if (!manager.claimOwnership({ failClosed: true })) {
+				await manager.close().catch(() => undefined);
+				throw new SessionOwnedElsewhereError(managerFile || sessionFile);
+			}
+			ownershipClaimed = true;
+
+			const agentDir = getAgentDir();
+			// Root-scoped observability bus for `task:subagent:*` frames. The gateway
+			// is a second consumer next to the TUI: the subagent roster sink below
+			// reads it for live progress, and every nested spawn publishes here too.
+			const subagentEventBus = new EventBus();
+			const created = await createAgentSession({
+				cwd: manager.getCwd(),
+				agentDir,
+				settings: await (await Settings.init({ cwd: manager.getCwd(), agentDir })).cloneForCwd(manager.getCwd()),
+				sessionManager: manager,
+				subagentEventBus,
+				channelSend: channelHooks?.channelSend,
+				workspaceRun: channelHooks?.workspaceRun,
+				imControl: channelHooks?.imControl,
+				...(agentProfile === undefined ? {} : { agentProfile }),
+				...(startupModel === undefined ? {} : { modelPattern: `${startupModel.provider}/${startupModel.modelId}` }),
+				// Serve-hosted sessions own a real UI backend: createGatewayUiContext
+				// below routes select/editor over SSE (`extension_ui_request`) and
+				// resolves them via the `extension_ui_response` command. Declaring
+				// hasUI here lets UI-gated tools (AskTool) register at all.
+				hasUI: true,
+				// Backend-hosted: no visible console/PTY; shells use the hidden layout.
+				executionHost: "hosted",
+				consoleMode: "hidden",
+				// Every session this entry point creates is read in the web UI's chat
+				// surface, which draws ```svg figures.
+				chatSvgRendering: true,
+				// Explicit capability requested by a TUI/ACP client; web-chat
+				// sessions keep dialogs-only hasUI and no dev lifecycle.
+				...(options.enableDevPlugins === true ? { enableDevPlugins: true } : {}),
+			});
+			session = created.session;
+			const { setToolUIContext } = created;
+			const raced = sessions.get(realSessionId);
+			if (raced?.isAlive()) {
+				await session.dispose().catch(() => undefined);
+				manager.releaseOwnershipClaim();
+				return { session: raced, realSessionId: raced.realSessionId || realSessionId };
+			}
+			if (
+				startupModel !== undefined &&
+				(session.model?.provider !== startupModel.provider || session.model.id !== startupModel.modelId)
+			) {
+				throw new Error(`Model not found: ${startupModel.provider}/${startupModel.modelId}`);
+			}
+			if (isSessionTombstoned([key, startKey, realSessionId], manager.getSessionFile() ?? sessionFile)) {
+				throw new SessionDeletedError(realSessionId);
+			}
+
+			const wrapper = new AgentSessionWrapper(
+				session,
+				realSessionId,
+				sessionFile || manager.getSessionFile() || null,
+			);
+			// The sink binds to the wrapper, not to a fixed path: a session gets its
+			// file only on the first write, and a fork re-keys the wrapper later.
+			wrapper.subagentSink = new SubagentSink(subagentEventBus, () => wrapper.sessionFile);
+			const uiContext = createGatewayUiContext(wrapper, request => wrapper.dispatchUiRequest(request));
+			setToolUIContext(uiContext, true);
+			sessions.set(realSessionId, wrapper);
+			wrapperRegistered = true;
+			// New sessions have a session file on disk only after the first save,
+			// but the id->path mapping is needed immediately (resolveSessionPath).
+			if (sessionFile || manager.getSessionFile())
+				cacheSessionPath(realSessionId, sessionFile || manager.getSessionFile()!);
+
+			if (toolNames) {
+				await session.setActiveToolsByName(toolNames);
+				if (toolNames.length === 0) {
+					session.agent.state.systemPrompt = [];
+				}
+			}
+			wrapper.updateRunningState();
+			return { session: wrapper, realSessionId };
+		} catch (error) {
+			if (!wrapperRegistered) {
+				try {
+					if (session) await session.dispose();
+					else await manager.close();
+				} catch {
+					// Preserve the original start failure.
+				}
+				if (ownershipClaimed) manager.releaseOwnershipClaim();
+			}
+			throw error;
 		}
-		wrapper.updateRunningState();
-		return { session: wrapper, realSessionId };
 	})();
 
-	startLocks.set(key, start);
+	startLocks.set(startKey, start);
 	try {
 		return await start;
 	} finally {
-		startLocks.delete(key);
+		if (startLocks.get(startKey) === start) startLocks.delete(startKey);
 	}
 }
 
@@ -1774,6 +2129,7 @@ export async function handleAgentNew(req: Request): Promise<Response> {
 			return json({ error: `Directory does not exist: ${cwd}` }, 400);
 		}
 
+		const enableDevPlugins = hasDevPluginsCapability(req.headers);
 		const { provider, modelId, toolNames, thinkingLevel, ...promptCommand } = command as {
 			provider?: string;
 			modelId?: string;
@@ -1794,6 +2150,7 @@ export async function handleAgentNew(req: Request): Promise<Response> {
 			undefined,
 			undefined,
 			provider && modelId ? { provider, modelId } : undefined,
+			{ enableDevPlugins },
 		);
 		if (thinkingLevel) {
 			await session.send({ type: "set_thinking_level", level: thinkingLevel });
@@ -1815,6 +2172,7 @@ export async function handleAgentCommand(req: Request, sessionId: string): Promi
 	// Metadata only: a resume/attach run records the transport's real client
 	// kind on a run_init entry; the creator's header is never rewritten.
 	const runClient = clientFromHeaderValue(req.headers.get(SESSION_CLIENT_HEADER)) ?? "web";
+	const enableDevPlugins = hasDevPluginsCapability(req.headers);
 	try {
 		const body = (await req.json()) as AgentCommand;
 		if (
@@ -1830,24 +2188,61 @@ export async function handleAgentCommand(req: Request, sessionId: string): Promi
 		) {
 			return json({ error: "backend is draining; new work is not accepted" }, 503);
 		}
+		if (isSessionDeleted(sessionId)) return json({ error: "Session not found" }, 404);
 		const filePath = await resolveSessionPath(sessionId);
+		if (filePath && isSessionDeleted(undefined, filePath)) {
+			return json({ error: "Session not found" }, 404);
+		}
 		const canonicalId = filePath ? ((await resolveSessionIdByPath(filePath)) ?? sessionId) : sessionId;
-		const existing = sessions.get(canonicalId);
+		if (isSessionTombstoned([sessionId, canonicalId], filePath)) {
+			return json({ error: "Session not found" }, 404);
+		}
+		let existing = sessions.get(canonicalId) ?? sessions.get(sessionId);
+		if (!existing?.isAlive() && filePath) {
+			for (const id of await resolveSessionAliases(sessionId, filePath, canonicalId)) {
+				const candidate = sessions.get(id);
+				if (candidate?.isAlive()) {
+					existing = candidate;
+					break;
+				}
+			}
+		}
 		if (existing?.isAlive()) {
 			const result = await existing.send(body, runClient);
 			return json({ success: true, data: result });
 		}
 
-		if (!filePath) {
+		if (!filePath || !sessionFileExists(filePath)) {
+			if (filePath) {
+				invalidateSessionPathCache(sessionId);
+				invalidateSessionPathCacheForFile(filePath);
+			}
 			return json({ error: "Session not found" }, 404);
 		}
 
-		const { session } = await startRpcSession(canonicalId, filePath, undefined, undefined, undefined, runClient);
+		const { session } = await startRpcSession(
+			canonicalId,
+			filePath,
+			undefined,
+			undefined,
+			undefined,
+			runClient,
+			undefined,
+			undefined,
+			undefined,
+			{ enableDevPlugins },
+		);
 		const result = await session.send(body, runClient);
 		return json({ success: true, data: result });
 	} catch (error) {
-		if (error instanceof SessionOwnedElsewhereError) {
+		if (error instanceof SessionHandoffBusyError) {
 			return json({ error: error.message, code: error.code }, 409);
+		}
+		if (error instanceof SessionOwnedElsewhereError || error instanceof SessionMoveRefusedError) {
+			return json({ error: error.message, code: "session-owned-elsewhere" }, 409);
+		}
+		if (error instanceof SessionDeletedError) {
+			return json({ error: "Session not found" }, 404);
 		}
 		logger.error("web-gateway: agent command failed", { sessionId, error: String(error) });
 		return json({ error: String(error) }, 500);
@@ -1856,7 +2251,23 @@ export async function handleAgentCommand(req: Request, sessionId: string): Promi
 
 export async function handleAgentState(sessionId: string): Promise<Response> {
 	try {
-		const session = sessions.get(sessionId);
+		let session = sessions.get(sessionId);
+		if (!session?.isAlive()) {
+			const filePath = await resolveSessionPath(sessionId);
+			if (filePath) {
+				const canonicalId = (await resolveSessionIdByPath(filePath)) ?? sessionId;
+				session = sessions.get(canonicalId);
+				if (!session?.isAlive()) {
+					for (const id of await resolveSessionAliases(sessionId, filePath, canonicalId)) {
+						const candidate = sessions.get(id);
+						if (candidate?.isAlive()) {
+							session = candidate;
+							break;
+						}
+					}
+				}
+			}
+		}
 		if (!session?.isAlive()) {
 			return json({ running: false });
 		}
@@ -1870,20 +2281,52 @@ export async function handleAgentState(sessionId: string): Promise<Response> {
 
 export async function handleAgentEvents(req: Request, sessionId: string): Promise<Response> {
 	const runClient = clientFromHeaderValue(req.headers.get(SESSION_CLIENT_HEADER)) ?? "web";
+	const enableDevPlugins = hasDevPluginsCapability(req.headers);
+	if (isSessionDeleted(sessionId)) return new Response("Session not found", { status: 404 });
 	let session = sessions.get(sessionId);
+	if (session?.isAlive() && isSessionTombstoned([sessionId, session.realSessionId], session.sessionFile)) {
+		session = undefined;
+	}
 	if (!session?.isAlive()) {
 		const filePath = await resolveSessionPath(sessionId);
-		if (!filePath) {
+		if (!filePath || isSessionDeleted(undefined, filePath)) {
 			return new Response("Session not found", { status: 404 });
 		}
 		const canonicalId = (await resolveSessionIdByPath(filePath)) ?? sessionId;
-		try {
-			({ session } = await startRpcSession(canonicalId, filePath, undefined, undefined, undefined, runClient));
-		} catch (error) {
-			if (error instanceof SessionOwnedElsewhereError) {
-				return json({ error: error.message, code: error.code }, 409);
+		if (isSessionTombstoned([sessionId, canonicalId], filePath)) {
+			return new Response("Session not found", { status: 404 });
+		}
+		const live = sessions.get(canonicalId);
+		if (live?.isAlive()) {
+			session = live;
+		} else {
+			if (!sessionFileExists(filePath)) {
+				invalidateSessionPathCache(sessionId);
+				invalidateSessionPathCacheForFile(filePath);
+				return new Response("Session not found", { status: 404 });
 			}
-			return new Response(`Failed to start agent: ${String(error)}`, { status: 500 });
+			try {
+				({ session } = await startRpcSession(
+					canonicalId,
+					filePath,
+					undefined,
+					undefined,
+					undefined,
+					runClient,
+					undefined,
+					undefined,
+					undefined,
+					{ enableDevPlugins },
+				));
+			} catch (error) {
+				if (error instanceof SessionOwnedElsewhereError) {
+					return json({ error: error.message, code: error.code }, 409);
+				}
+				if (error instanceof SessionDeletedError) {
+					return new Response("Session not found", { status: 404 });
+				}
+				return new Response(`Failed to start agent: ${String(error)}`, { status: 500 });
+			}
 		}
 	}
 

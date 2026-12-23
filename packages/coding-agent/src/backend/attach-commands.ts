@@ -63,6 +63,10 @@ export const BACKEND_ATTACH_LOCAL_COMMANDS: Record<string, true> = {
 	sidebar: true,
 	record: true,
 	open: true,
+	// `/pages` opens a local-serve HTML page in this client's browser; the full
+	// attached TUI runs it locally like `/open`, while the lightweight attach
+	// client reports it as a client-side command.
+	pages: true,
 	// Local runtime settings pages backed by the live serve. The settings
 	// window reads and writes through `RuntimeSettingsClient`, so no model turn
 	// or backend command is needed; `/im` is the `/channels` alias.
@@ -71,6 +75,9 @@ export const BACKEND_ATTACH_LOCAL_COMMANDS: Record<string, true> = {
 	im: true,
 	// Opens a `local://` file in the local editor: the TUI owns the editor.
 	local: true,
+	// Reverse migration: demote a local-backend-owned session back to standalone.
+	standalone: true,
+	"zeta-local": true,
 	ide: true,
 	markdown: true,
 	debug: true,
@@ -168,6 +175,25 @@ export function backendAttachTeamMode(text: string): "enter" | "exit" | undefine
 	if (sub === "" || sub.toLowerCase() === "on") return "enter";
 	if (sub.toLowerCase() === "off") return "exit";
 	return undefined;
+}
+
+/** An attach adopted by the backend-owned session, not the local TUI replica. */
+export interface BackendAttachTeamAttach {
+	readonly teamKey: string;
+	readonly takeover: boolean;
+}
+
+/**
+ * Parse `/team attach <key> [--takeover]` while attached. The backend owns the
+ * Team rooms and workers, so the command must execute there instead of
+ * binding the local replica session.
+ */
+export function backendAttachTeamAttach(text: string): BackendAttachTeamAttach | undefined {
+	const parts = text.trim().replace(/^\//, "").split(/\s+/).filter(Boolean);
+	if (parts[0]?.toLowerCase() !== "team" || parts[1]?.toLowerCase() !== "attach") return undefined;
+	const teamKey = parts[2];
+	if (!teamKey) return undefined;
+	return { teamKey, takeover: parts.includes("--takeover") };
 }
 
 /** The actionable half of a refusal: which local command does the same thing. */

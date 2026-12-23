@@ -181,7 +181,7 @@ A `<canvas>` receives reports over its painted rows through `onMouse(event)`. `r
 
 ## Focus, overlays, and cursor
 
-- Desktop notifications never activate the terminal window by default: OSC 99 notifications are sent with an explicit `report` action instead of Kitty's implicit `focus`, and completion/error/ask/console notifications carry `report`. A TUI session also never routes the bash tool to an ACP client terminal, regardless of advertised capabilities.
+- Desktop notifications never activate the terminal window by default: OSC 99 notifications are sent with an explicit `report` action instead of Kitty's implicit `focus`, and completion/error/ask/console notifications carry `report`. A TUI session also never routes the bash tool to an ACP client terminal, regardless of advertised capabilities. Zeta Terminal's native MyGo host consumes OSC 9 and OSC 99 (including structured title/body and base64 frames) before the VT stream and shows a platform notification; `term:desktopnotifications` (default on) turns that surface off without affecting the TUI-side notification settings.
 - The surface tracks one focused node; both backends draw the caret/focus ring there and route keys to it.
 - `ctx.ui.custom(factory)` without options shows the view in place of the composer; `{ overlay: true }` draws it over the transcript, `fullscreen: true` on the alternate screen. `onHandle` receives `{ closed, close(), isFocused() }`; `isFocused()` reports whether keyboard focus is on the overlay or a node inside it.
 - An `editor`/`input` node places the terminal cursor itself; rows objects have no cursor.

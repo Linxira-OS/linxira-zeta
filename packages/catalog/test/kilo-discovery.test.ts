@@ -1,4 +1,6 @@
 import { describe, expect, it } from "bun:test";
+import { buildModel } from "@linxiraos/pi-catalog/build";
+import { DEFAULT_MODEL_PER_PROVIDER } from "@linxiraos/pi-catalog/provider-models/descriptors";
 import { kiloModelManagerOptions } from "@linxiraos/pi-catalog/provider-models/openai-compat";
 
 async function discoverKiloModels(payload: unknown) {
@@ -11,6 +13,20 @@ async function discoverKiloModels(payload: unknown) {
 }
 
 describe("kilo discovery pricing", () => {
+	it("defaults to Opus 5.6 and advertises image input on both dotted 5.6 ids", async () => {
+		expect(DEFAULT_MODEL_PER_PROVIDER.kilo).toBe("anthropic/claude-opus-5.6");
+
+		// The gateway listing carries no modality metadata for these ids yet.
+		const models = await discoverKiloModels({
+			data: [{ id: "anthropic/claude-opus-5.6" }, { id: "anthropic/claude-sonnet-5.6" }],
+		});
+		for (const id of ["anthropic/claude-opus-5.6", "anthropic/claude-sonnet-5.6"]) {
+			const model = models.find(candidate => candidate.id === id);
+			// The KDL correction applies in buildModel, after the discovery spec.
+			expect(buildModel(model!).input, id).toEqual(["text", "image"]);
+		}
+	});
+
 	it("prices rows from the gateway's per-token pricing and leaves router-priced rows unpriced", async () => {
 		const models = await discoverKiloModels({
 			data: [

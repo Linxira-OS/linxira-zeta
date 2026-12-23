@@ -1,7 +1,7 @@
 /** @jsxImportSource @linxiraos/pi-tui */
 /**
  * Corpus checks for grouped reads (`transcript/read-group`): a {@link ReadGroup}
- * driven through the recorded steps (args, results, usage, toggles, renames,
+ * driven through the recorded steps (args, results, toggles, renames,
  * presenters), its block described against each stage's native tree and
  * painted against its rows.
  */
@@ -33,7 +33,6 @@ afterAll(() => setCurrentTheme(restoreTheme));
 
 const SCREEN = "transcript/read-group";
 const CODE = Array.from({ length: 30 }, (_, i) => `const v${i} = "ünï 日本 ${i}";`).join("\n");
-const USAGE = { input: 10, output: 20, cacheRead: 0, cacheWrite: 0 };
 
 function result(text: string, details?: unknown, isError = false): ReadResult {
 	return { content: [{ type: "text", text }], details, isError };
@@ -62,10 +61,6 @@ function step(group: ReadGroup, label: string): void {
 			return;
 		case "read c args":
 			group.updateArgs({ path: "src/a.ts:40-50" }, "c");
-			return;
-		case "usage attached":
-			if (group.entries().some(entry => entry.id === "x")) group.attachUsage(["x"], USAGE, 100);
-			else group.attachUsage(["a", "c"], USAGE, 1200, 300, 0, 5000);
 			return;
 		case "read b markdown result":
 			group.updateResult(result("# Title\n\nbody text", { contentType: "text/markdown" }), false, "b");

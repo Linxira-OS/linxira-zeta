@@ -1,14 +1,18 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
+// Zeta modification: 2026-12-22; see terminal/ZETA-MODIFICATIONS.md.
+// Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 
 package blockcontroller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"log"
+	"math"
 	"os"
 	"runtime"
 	"strings"
@@ -21,6 +25,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/panichandler"
 	"github.com/wavetermdev/waveterm/pkg/remote"
 	"github.com/wavetermdev/waveterm/pkg/remote/conncontroller"
+	"github.com/wavetermdev/waveterm/pkg/resourcecontrol"
 	"github.com/wavetermdev/waveterm/pkg/shellexec"
 	"github.com/wavetermdev/waveterm/pkg/util/envutil"
 	"github.com/wavetermdev/waveterm/pkg/util/fileutil"
@@ -65,6 +70,12 @@ type ShellController struct {
 	// for shell/cmd
 	ShellProc    *shellexec.ShellProc
 	ShellInputCh chan *BlockInputUnion
+
+	// resource scope state (guarded by Lock)
+	ShellProcPid      int
+	ShellProcPidStart int64
+	ResourceHandle    *resourcecontrol.Handle
+	ResourceStatus    resourcecontrol.Status
 }
 
 // Constructor that returns the Controller interface
@@ -99,24 +110,44 @@ func (sc *ShellController) Stop(graceful bool, newStatus string, destroy bool) {
 	defer sc.Lock.Unlock()
 
 	if sc.ShellProc == nil || sc.ProcStatus == Status_Done || sc.ProcStatus == Status_Init {
+		released := sc.releaseResource_nolock()
 		if newStatus != sc.ProcStatus {
 			sc.ProcStatus = newStatus
+			sc.sendUpdate_nolock()
+		} else if released {
 			sc.sendUpdate_nolock()
 		}
 		return
 	}
 
-	sc.ShellProc.Close()
+	shellProc := sc.ShellProc
+	shellProc.Close()
 	if graceful {
-		doneCh := sc.ShellProc.DoneCh
+		doneCh := shellProc.DoneCh
 		sc.Lock.Unlock() // Unlock before waiting
 		<-doneCh
 		sc.Lock.Lock() // Re-lock after waiting
 	}
 
+	sc.releaseResource_nolock()
+	sc.ShellProcPid = 0
+	sc.ShellProcPidStart = 0
+
 	// Update status
 	sc.ProcStatus = newStatus
 	sc.sendUpdate_nolock()
+}
+
+// releaseResource_nolock releases the live scope/job and copies the resulting
+// status. The handle is nil for remote/WSL terminals and for starts without a
+// resource scope.
+func (sc *ShellController) releaseResource_nolock() bool {
+	if sc.ResourceHandle == nil {
+		return false
+	}
+	sc.ResourceHandle.Release()
+	sc.ResourceStatus = sc.ResourceHandle.Status()
+	return true
 }
 
 func (sc *ShellController) getRuntimeStatus_nolock() BlockControllerRuntimeStatus {
@@ -126,6 +157,12 @@ func (sc *ShellController) getRuntimeStatus_nolock() BlockControllerRuntimeStatu
 	rtn.ShellProcStatus = sc.ProcStatus
 	rtn.ShellProcConnName = sc.ConnName
 	rtn.ShellProcExitCode = sc.ProcExitCode
+	rtn.ShellProcPid = sc.ShellProcPid
+	rtn.ShellProcPidStart = sc.ShellProcPidStart
+	rtn.ResourceMode = sc.ResourceStatus.Mode
+	rtn.ResourceCPUCores = sc.ResourceStatus.CPUCores
+	rtn.ResourceMemoryMB = sc.ResourceStatus.MemoryMB
+	rtn.ResourceError = sc.ResourceStatus.Error
 	return rtn
 }
 
@@ -139,6 +176,61 @@ func (sc *ShellController) GetRuntimeStatus() *BlockControllerRuntimeStatus {
 
 func (sc *ShellController) GetConnName() string {
 	return sc.ConnName
+}
+
+// SetResourceLimits applies limits to the live local scope. A terminal that
+// has no scope returns ErrRestartRequired; unsupported platforms and
+// connections return ErrUnsupported without claiming a cap.
+func (sc *ShellController) SetResourceLimits(limits resourcecontrol.Limits) error {
+	if err := resourcecontrol.ValidateLimits(limits); err != nil {
+		return err
+	}
+	sc.Lock.Lock()
+	running := sc.ProcStatus == Status_Running && sc.ShellProc != nil
+	handle := sc.ResourceHandle
+	status := sc.ResourceStatus
+	sc.Lock.Unlock()
+
+	if !running {
+		return fmt.Errorf("terminal is not running: %w", resourcecontrol.ErrRestartRequired)
+	}
+	if status.Mode == resourcecontrol.ModeUnsupported && handle == nil {
+		if limits.IsUnlimited() {
+			return nil
+		}
+		return resourcecontrol.UnsupportedError("this terminal's platform or connection")
+	}
+	if handle == nil {
+		if limits.IsUnlimited() {
+			if status.Error != "" {
+				sc.UpdateControllerAndSendUpdate(func() bool {
+					sc.ResourceStatus.Error = ""
+					return true
+				})
+			}
+			return nil
+		}
+		err := fmt.Errorf("terminal has no resource scope: %w", resourcecontrol.ErrRestartRequired)
+		sc.UpdateControllerAndSendUpdate(func() bool {
+			sc.ResourceStatus.Error = err.Error()
+			return true
+		})
+		return err
+	}
+	if err := handle.Update(limits); err != nil {
+		if !errors.Is(err, resourcecontrol.ErrUnsupported) {
+			sc.UpdateControllerAndSendUpdate(func() bool {
+				sc.ResourceStatus.Error = err.Error()
+				return true
+			})
+		}
+		return err
+	}
+	sc.UpdateControllerAndSendUpdate(func() bool {
+		sc.ResourceStatus = handle.Status()
+		return true
+	})
+	return nil
 }
 
 func (sc *ShellController) SendInput(inputUnion *BlockInputUnion) error {
@@ -397,6 +489,18 @@ func (bc *ShellController) setupAndStartShellProcess(logCtx context.Context, rc 
 		return nil, err
 	}
 	blocklogger.Infof(logCtx, "[conndebug] remoteName: %q, connType: %s, wshEnabled: %v, shell: %q, shellType: %s\n", remoteName, connUnion.ConnType, connUnion.WshEnabled, connUnion.ShellPath, connUnion.ShellType)
+	limits, err := getResourceLimitsFromMeta(blockMeta)
+	if err != nil {
+		bc.noteResourceStartError(blockMeta, err)
+		return nil, err
+	}
+	if connUnion.ConnType == ConnType_Local && resourcecontrol.PlatformSupportsHardLimits() {
+		if err := resourcecontrol.ValidateLimits(limits); err != nil {
+			wrappedErr := fmt.Errorf("invalid resource limits: %w", err)
+			bc.noteResourceStartError(blockMeta, wrappedErr)
+			return nil, wrappedErr
+		}
+	}
 	var cmdStr string
 	var cmdOpts shellexec.CommandOptsType
 	if bc.ControllerType == BlockController_Shell {
@@ -507,19 +611,68 @@ func (bc *ShellController) setupAndStartShellProcess(logCtx context.Context, rc 
 		}
 		cmdOpts.ShellPath = connUnion.ShellPath
 		cmdOpts.ShellOpts = getLocalShellOpts(blockMeta)
+		cmdOpts.BlockId = bc.BlockId
+		cmdOpts.ResourceLimits = limits
 		shellProc, err = shellexec.StartLocalShellProc(logCtx, rc.TermSize, cmdStr, cmdOpts, remoteName)
 		if err != nil {
+			bc.noteResourceStartError(blockMeta, err)
 			return nil, err
 		}
 	} else {
 		return nil, fmt.Errorf("unknown connection type for conn %q: %s", remoteName, connUnion.ConnType)
 	}
+	resourceHandle, resourceStatus := bc.resourceStartState(connUnion.ConnType, shellProc)
 	bc.UpdateControllerAndSendUpdate(func() bool {
 		bc.ShellProc = shellProc
 		bc.ProcStatus = Status_Running
+		bc.ResourceHandle = resourceHandle
+		bc.ResourceStatus = resourceStatus
+		bc.ShellProcPid = shellProc.Pid()
+		bc.ShellProcPidStart = 0
+		if bc.ShellProcPid > 0 {
+			bc.ShellProcPidStart = resourcecontrol.ProcessStartTimeMillis(bc.ShellProcPid)
+		}
 		return true
 	})
 	return shellProc, nil
+}
+
+// resourceStartState records the actual enforcement state for this shell.
+// Remote and WSL shells are explicitly unsupported; local shells report what
+// the platform scope says, never the requested draft.
+func (bc *ShellController) resourceStartState(connType string, shellProc *shellexec.ShellProc) (*resourcecontrol.Handle, resourcecontrol.Status) {
+	if connType == ConnType_Local && shellProc != nil && shellProc.Resource != nil {
+		return shellProc.Resource, shellProc.Resource.Status()
+	}
+	var reason string
+	switch connType {
+	case ConnType_Wsl:
+		reason = "hard resource limits are not supported for WSL connections"
+	case ConnType_Ssh:
+		reason = "hard resource limits are not supported for SSH connections"
+	default:
+		reason = "hard resource limits are not supported for this shell"
+	}
+	return nil, resourcecontrol.UnsupportedStatus(reason)
+}
+
+// noteResourceStartError publishes an explicit unsupported/error state when a
+// terminal with persisted limits fails to start under a scope. It does nothing
+// for terminals that never asked for limits.
+func (bc *ShellController) noteResourceStartError(blockMeta waveobj.MetaMapType, err error) {
+	if !blockMeta.HasKey(waveobj.MetaKey_TermCPULimit) && !blockMeta.HasKey(waveobj.MetaKey_TermMemLimitMB) {
+		return
+	}
+	bc.UpdateControllerAndSendUpdate(func() bool {
+		bc.ResourceHandle = nil
+		bc.ResourceStatus = resourcecontrol.Status{
+			Mode:  resourcecontrol.ModeUnsupported,
+			Error: err.Error(),
+		}
+		bc.ShellProcPid = 0
+		bc.ShellProcPidStart = 0
+		return true
+	})
 }
 
 func (bc *ShellController) manageRunningShellProcess(shellProc *shellexec.ShellProc, rc *RunShellOpts, blockMeta waveobj.MetaMapType) error {
@@ -594,6 +747,12 @@ func (bc *ShellController) manageRunningShellProcess(shellProc *shellexec.ShellP
 					bc.ProcStatus = Status_Done
 				}
 				bc.ProcExitCode = exitCode
+				if shellProc.Resource != nil && bc.ResourceHandle == shellProc.Resource {
+					bc.ResourceHandle = nil
+					bc.ResourceStatus = shellProc.Resource.Status()
+				}
+				bc.ShellProcPid = 0
+				bc.ShellProcPidStart = 0
 				return true
 			})
 			log.Printf("[shellproc] shell process wait loop done\n")
@@ -601,6 +760,9 @@ func (bc *ShellController) manageRunningShellProcess(shellProc *shellexec.ShellP
 		waitErr := shellProc.Cmd.Wait()
 		exitCode = shellProc.Cmd.ExitCode()
 		shellProc.SetWaitErrorAndSignalDone(waitErr)
+		if shellProc.Resource != nil {
+			shellProc.Resource.Release()
+		}
 		bc.resetTerminalState(context.Background())
 		exitSignal := shellProc.Cmd.ExitSignal()
 		var baseMsg string
@@ -669,6 +831,66 @@ func checkCloseOnExit(blockId string, exitCode int) {
 	err = wshclient.DeleteBlockCommand(rpcClient, wshrpc.CommandDeleteBlockData{BlockId: blockId}, nil)
 	if err != nil {
 		log.Printf("error deleting block data (close on exit): %v\n", err)
+	}
+}
+
+// getResourceLimitsFromMeta reads the two persisted limit keys. Missing keys
+// mean unlimited. Values are validated separately so a start with bad
+// persisted metadata fails instead of silently running unlimited.
+func getResourceLimitsFromMeta(blockMeta waveobj.MetaMapType) (resourcecontrol.Limits, error) {
+	var limits resourcecontrol.Limits
+	if raw, ok := blockMeta[waveobj.MetaKey_TermCPULimit]; ok && raw != nil {
+		cpu, err := metaFloat64(raw)
+		if err != nil {
+			return limits, fmt.Errorf("invalid %s value: %w", waveobj.MetaKey_TermCPULimit, err)
+		}
+		limits.CPUCores = cpu
+	}
+	if raw, ok := blockMeta[waveobj.MetaKey_TermMemLimitMB]; ok && raw != nil {
+		mem, err := metaInt64(raw)
+		if err != nil {
+			return limits, fmt.Errorf("invalid %s value: %w", waveobj.MetaKey_TermMemLimitMB, err)
+		}
+		limits.MemoryMB = mem
+	}
+	return limits, nil
+}
+
+func metaFloat64(v any) (float64, error) {
+	switch n := v.(type) {
+	case float64:
+		return n, nil
+	case float32:
+		return float64(n), nil
+	case int:
+		return float64(n), nil
+	case int32:
+		return float64(n), nil
+	case int64:
+		return float64(n), nil
+	default:
+		return 0, fmt.Errorf("expected a number, got %T", v)
+	}
+}
+
+func metaInt64(v any) (int64, error) {
+	switch n := v.(type) {
+	case float64:
+		if math.IsNaN(n) || math.IsInf(n, 0) || n != math.Trunc(n) {
+			return 0, fmt.Errorf("expected an integer, got %v", n)
+		}
+		if n > float64(math.MaxInt64) || n < float64(math.MinInt64) {
+			return 0, fmt.Errorf("integer out of range: %v", n)
+		}
+		return int64(n), nil
+	case int:
+		return int64(n), nil
+	case int32:
+		return int64(n), nil
+	case int64:
+		return n, nil
+	default:
+		return 0, fmt.Errorf("expected an integer, got %T", v)
 	}
 }
 

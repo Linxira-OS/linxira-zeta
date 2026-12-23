@@ -167,6 +167,7 @@ describe("multiplexer notification routing", () => {
 			stdin: "ignore",
 			stdout: "ignore",
 			stderr: "ignore",
+			windowsHide: true,
 		});
 		expect(unref).toHaveBeenCalledTimes(1);
 		expect(writes).toEqual([]);
@@ -187,6 +188,7 @@ describe("multiplexer notification routing", () => {
 			stdin: "ignore",
 			stdout: "ignore",
 			stderr: "ignore",
+			windowsHide: true,
 		});
 		expect(unref).toHaveBeenCalledTimes(1);
 		expect(writes).toEqual([]);

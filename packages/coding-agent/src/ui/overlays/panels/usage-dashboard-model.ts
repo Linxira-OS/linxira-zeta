@@ -10,6 +10,7 @@ import { resolveUsedFraction, type UsageLimit, type UsageReport } from "@linxira
 import { signal, untrack } from "@linxiraos/pi-tui";
 import { replaceTabs } from "@linxiraos/pi-tui/text/width";
 import { formatDuration, sanitizeText } from "@linxiraos/pi-utils";
+import { formatMessage, M } from "../../../i18n";
 import type { UnavailableUsageAccount } from "../../../modes/view-model/overlays/usage-dashboard";
 import { formatProviderName } from "../../../modes/view-model/chrome/format";
 import { formatRemainingOnlyTotal, isUsedOnlyAbsoluteAmount } from "../../../slash-commands/helpers/usage-amounts";
@@ -105,8 +106,8 @@ export function pressureTone(status: LimitStatus): "error" | "warning" | undefin
 /** A bar-less bucket's text: its amount, else exhausted/no data. */
 export function amountText(amount: string | undefined, status: LimitStatus, capitalized: boolean): string {
 	if (amount !== undefined) return amount;
-	if (status === "exhausted") return capitalized ? "Exhausted" : "exhausted";
-	return capitalized ? "No data" : "no data";
+	if (status === "exhausted") return capitalized ? M.udStatusExhausted : M.udStatusExhaustedLower;
+	return capitalized ? M.udStatusNoData : M.udNoData;
 }
 
 function windowTag(window: NonNullable<UsageLimit["window"]>): string {
@@ -127,8 +128,9 @@ export function absoluteAmount(limits: readonly UsageLimit[]): string | undefine
 		const unit = first.amount.unit;
 		if (!limits.every(limit => limit.amount.unit === unit)) return undefined;
 		const used = Math.max(0, ...limits.map(limit => limit.amount.used ?? 0));
-		if (unit === "usd") return `$${used.toFixed(2)} used`;
-		return `${new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(used)} ${unit} used`;
+		if (unit === "usd") return formatMessage(M.udAmountUsedFmt, `$${used.toFixed(2)}`);
+		const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(used);
+		return formatMessage(M.udAmountUsedFmt, `${compact} ${unit}`);
 	}
 	return formatRemainingOnlyTotal(limits);
 }
@@ -141,7 +143,7 @@ export function bucketKey(label: string, limit: UsageLimit): string {
 function accountIdentity(report: UsageReport, index: number): string {
 	const metadata = report.metadata;
 	const pick = (value: unknown) => (typeof value === "string" && value ? value : undefined);
-	return pick(metadata?.email) ?? pick(metadata?.accountId) ?? `account ${index + 1}`;
+	return pick(metadata?.email) ?? pick(metadata?.accountId) ?? formatMessage(M.udAccountFmt, index + 1);
 }
 
 function resetCreditsOf(reports: readonly UsageReport[], nowMs: number): ResetCredits | undefined {
@@ -392,7 +394,7 @@ export const COMPACT_COUNT = new Intl.NumberFormat("en-US", { notation: "compact
 export function activityTotals(calendar: Calendar): string {
 	const cost =
 		calendar.totalCost >= 1 ? `$${WHOLE_DOLLARS.format(calendar.totalCost)}` : `$${calendar.totalCost.toFixed(2)}`;
-	return `${cost} · ${COMPACT_COUNT.format(calendar.totalRequests)} requests`;
+	return formatMessage(M.udActivityTotalsFmt, cost, COMPACT_COUNT.format(calendar.totalRequests));
 }
 
 /** `$1,234`, `$84.20`, `$0`: cents below $100. */
@@ -402,7 +404,10 @@ export function formatCost(cost: number): string {
 }
 
 export function requestsText(requests: number): string {
-	return `${COMPACT_COUNT.format(requests)} request${requests === 1 ? "" : "s"}`;
+	return formatMessage(
+		requests === 1 ? M.udRequestCountOneFmt : M.udRequestCountManyFmt,
+		COMPACT_COUNT.format(requests),
+	);
 }
 
 /** An activity error on one line: no controls, tabs or runs of space, home as `~`, no trailing dots. */
@@ -420,8 +425,8 @@ export function resetLabel(nowMs: number, resetMs: number): { text: string; titl
 	const at = new Date(nowMs + resetMs);
 	const clock = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
 	return {
-		text: `resets in ${formatDuration(resetMs)}`,
-		title: `Resets ${shortDate(at)} ${at.getFullYear()}, ${clock}`,
+		text: formatMessage(M.udResetsInFmt, formatDuration(resetMs)),
+		title: formatMessage(M.udResetsTitleFmt, shortDate(at), at.getFullYear(), clock),
 	};
 }
 
@@ -429,10 +434,78 @@ export function resetLabel(nowMs: number, resetMs: number): { text: string; titl
 
 export type UsageView = "overview" | "detail";
 
+/** The current conversation's summary from the live session stats (no transcript scan). */
+export interface UsageDashboardSessionSummary {
+	readonly id?: string;
+	readonly title?: string;
+	/** Active `provider/model`, when the session has one. */
+	readonly model?: string;
+	readonly requests: number;
+	readonly totalTokens: number;
+	readonly cost: number;
+	/** The main session's own spend, excluding completed task-result child billing. */
+	readonly ownCost?: number;
+	/** The main session's own token volume (input + output + cache write), excluding child task billing. */
+	readonly ownTokens?: number;
+	/** The main session's own assistant requests. */
+	readonly ownRequests?: number;
+}
+
+/** A subagent's outcome as the usage dashboard summarizes it. */
+export type UsageDashboardSubagentOutcome = "running" | "completed" | "failed" | "aborted";
+
+/** One subagent row in the session/subagent usage breakdown. */
+export interface UsageDashboardSubagentRow {
+	readonly id: string;
+	readonly name: string;
+	readonly role?: string;
+	readonly model?: string;
+	readonly outcome: UsageDashboardSubagentOutcome;
+	readonly tokens: number;
+	readonly requests: number;
+	readonly tools: number;
+	readonly cost: number;
+	readonly durationMs: number;
+	/** Tokens per second over the measured duration, when both are positive. */
+	readonly speed?: number;
+	readonly contextTokens?: number;
+	readonly contextWindow?: number;
+}
+
+/** Main-versus-subagent usage for the current session. */
+export interface UsageDashboardSubagentsSummary {
+	readonly rows: readonly UsageDashboardSubagentRow[];
+	readonly count: number;
+	readonly running: number;
+	readonly completed: number;
+	readonly failed: number;
+	readonly aborted: number;
+	/** Completed over finished (completed + failed + aborted); absent before any finished subagent. */
+	readonly successRate?: number;
+	readonly cost: number;
+	readonly tokens: number;
+	readonly requests: number;
+	readonly averageCost: number;
+	readonly averageTokens: number;
+	readonly averageRequests: number;
+}
+
+/** The repository the dashboard was opened from. */
+export interface UsageDashboardRepoSummary {
+	readonly root: string;
+	readonly name: string;
+}
+
 export interface UsageDashboardData {
 	readonly reports: UsageReport[];
 	readonly sessionAiu?: AiuTotals;
 	readonly unavailableAccounts?: readonly UnavailableUsageAccount[];
+	/** Current-session model/usage summary, when the host can supply it. */
+	readonly session?: UsageDashboardSessionSummary;
+	/** Subagent usage breakdown for the current session, when the host can supply it. */
+	readonly subagents?: UsageDashboardSubagentsSummary;
+	/** Current-repository identity, when the host can supply it. */
+	readonly repo?: UsageDashboardRepoSummary;
 }
 
 export interface UsageDashboardOptions extends UsageDashboardData {
@@ -446,6 +519,8 @@ export interface UsageDashboardOptions extends UsageDashboardData {
 	readonly loadActivity: (push: (points: DailyActivityPoint[]) => void, signal: AbortSignal) => Promise<void>;
 	/** Re-fetch the reports (`r`); null when nothing came back. */
 	readonly refresh?: () => Promise<UsageDashboardData | null>;
+	/** Open a subagent's transcript/details from its usage row. */
+	readonly onOpenSubagent?: (id: string) => void;
 	readonly onClose: () => void;
 	/** Terminal rows (the sheet fills them). */
 	readonly terminalRows: () => number;
@@ -478,7 +553,13 @@ export class UsageDashboardModel {
 	readonly loaded: Promise<void>;
 
 	constructor(readonly options: UsageDashboardOptions) {
-		this.data = { reports: options.reports, unavailableAccounts: options.unavailableAccounts };
+		this.data = {
+			reports: options.reports,
+			unavailableAccounts: options.unavailableAccounts,
+			...(options.session ? { session: options.session } : {}),
+			...(options.subagents ? { subagents: options.subagents } : {}),
+			...(options.repo ? { repo: options.repo } : {}),
+		};
 		this.nowMs = this.now();
 		this.cards = buildProviderCards(this.data.reports, this.nowMs, this.data.unavailableAccounts);
 		this.loaded = this.#load();
@@ -512,7 +593,7 @@ export class UsageDashboardModel {
 	/** `not synced (busy)`: the shown history predates a failed sync. */
 	staleNote(): string {
 		const detail = activityErrorDetail(this.syncError ?? "");
-		return detail ? `not synced (${detail})` : "not synced";
+		return detail ? formatMessage(M.udNotSyncedFmt, detail) : M.udNotSynced;
 	}
 
 	/** Newest report time (0 without reports). */
@@ -548,7 +629,14 @@ export class UsageDashboardModel {
 			const data = await refresh();
 			if (this.#closed) return;
 			if (data) {
-				this.data = data;
+				// A refresh may carry only the reports; keep the session/repo context.
+				this.data = {
+					reports: data.reports,
+					unavailableAccounts: data.unavailableAccounts,
+					...((data.session ?? this.data.session) ? { session: data.session ?? this.data.session } : {}),
+					...((data.subagents ?? this.data.subagents) ? { subagents: data.subagents ?? this.data.subagents } : {}),
+					...((data.repo ?? this.data.repo) ? { repo: data.repo ?? this.data.repo } : {}),
+				};
 				this.nowMs = this.now();
 				this.cards = buildProviderCards(data.reports, this.nowMs, data.unavailableAccounts);
 				this.#detail = null;
@@ -565,6 +653,12 @@ export class UsageDashboardModel {
 	back(): void {
 		if (this.view === "detail") this.setView("overview");
 		else this.close();
+	}
+
+	/** Open a subagent's transcript and details from a usage row. */
+	openSubagent(id: string): void {
+		if (this.#closed) return;
+		this.options.onOpenSubagent?.(id);
 	}
 
 	close(): void {

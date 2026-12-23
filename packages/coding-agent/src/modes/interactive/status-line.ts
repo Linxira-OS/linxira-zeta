@@ -124,7 +124,9 @@ interface VcsSnapshot {
 /** See the module docs. */
 export class SessionStatusLine implements StatusLineModel {
 	/** Recompute cwd-derived status after a session cwd change. */
-	applyCwdChange(): void {}
+	applyCwdChange(): void {
+		this.invalidateVcs();
+	}
 
 	readonly #revision = signal(0);
 	readonly #streamRevision = signal(0);
@@ -532,8 +534,16 @@ export class SessionStatusLine implements StatusLineModel {
 			else if (event.type === "agent_end") this.#settleVcs();
 			this.#queueBump("session");
 		});
-		this.#quota.set(undefined);
+		// Account usage is fetched per viewed session's provider/identity: drop the old session's
+		// cached quota and invalidate any fetch still in flight so its answer/deadline cannot
+		// suppress or delay the new session's fetch.
+		clearTimeout(this.#usageTimer);
+		this.#usageTimer = undefined;
+		this.#usageSequence++;
+		this.#usageInFlight = false;
+		this.#usageFetchedAt = 0;
 		this.#usageKey = "";
+		this.#quota.set(undefined);
 	}
 
 	/** A full session refresh also covers tool progress in the same event burst. */
@@ -700,7 +710,7 @@ export class SessionStatusLine implements StatusLineModel {
 				: {}),
 			...(model?.cost ? { pricingPeriod: getTimeBasedPricingPeriod(model.cost, now) } : {}),
 			autoCompact,
-			cwd: getProjectDir(),
+			cwd: this.#session.sessionManager.getCwd?.() || getProjectDir(),
 			home: os.homedir(),
 			...vcsFacts,
 			...(segments.includes("hostname") ? { hostname: (shortHostname ??= os.hostname().split(".")[0]) } : {}),
@@ -757,7 +767,7 @@ export class SessionStatusLine implements StatusLineModel {
 		const wantsPath = segments.includes("path");
 		if (!statusLineHost.gitEnabled() || (!wantsGit && !wantsPath)) return {};
 		const snapshot = this.#vcs();
-		const cwd = getProjectDir();
+		const cwd = this.#session.sessionManager.getCwd?.() || getProjectDir();
 		if (!this.#vcsInFlight && (this.#vcsStale || snapshot?.cwd !== cwd)) {
 			void this.#readVcs(cwd, segments.includes("pr"));
 		}

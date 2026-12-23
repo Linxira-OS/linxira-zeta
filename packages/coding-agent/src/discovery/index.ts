@@ -31,6 +31,7 @@ import "./agents";
 import "./codex";
 import "./opencode";
 import "./mcp-json";
+import "./mcp-presets";
 import "./zeta-plugins";
 import "./skillshare";
 import "./ssh";

@@ -168,6 +168,44 @@ export interface AgentReleaseOptions {
 	dispose?: AgentSessionDisposeOptions;
 }
 
+/** How {@link AgentLifecycleApi.releaseTree} ends an agent and every registered descendant ref. */
+export interface AgentTreeReleaseOptions extends AgentReleaseOptions {
+	/** Only release when `id` still resolves to this ref/session; a stale caller leaves a replacement untouched. */
+	expected?: AgentRefExpectation;
+}
+
+/** Registered subagent descendants of `id` (deepest first), excluding `id` itself. */
+export function collectSubagentDescendants(registry: Pick<AgentRegistryApi, "list">, id: string): AgentRef[] {
+	const childrenByParent = new Map<string, AgentRef[]>();
+	for (const ref of registry.list()) {
+		if (ref.kind !== "sub" || !ref.parentId) continue;
+		const siblings = childrenByParent.get(ref.parentId);
+		if (siblings) siblings.push(ref);
+		else childrenByParent.set(ref.parentId, [ref]);
+	}
+	const seen = new Set<string>([id]);
+	const ordered: Array<{ ref: AgentRef; depth: number }> = [];
+	let frontier = [id];
+	let depth = 0;
+	while (frontier.length > 0) {
+		const next: string[] = [];
+		depth++;
+		for (const parentId of frontier) {
+			for (const child of childrenByParent.get(parentId) ?? []) {
+				if (seen.has(child.id)) continue;
+				seen.add(child.id);
+				ordered.push({ ref: child, depth });
+				next.push(child.id);
+			}
+		}
+		frontier = next;
+	}
+	// Deepest first: a parent's dispose/unregister hooks can never reach a child
+	// whose ref has already been terminalized (and, for kills, tombstoned).
+	ordered.sort((a, b) => b.depth - a.depth);
+	return ordered.map(entry => entry.ref);
+}
+
 /** Public surface of the process-global agent lifecycle, implemented locally on main and by a proxy in workers. */
 export interface AgentLifecycleApi {
 	/** Install the factory used to cold-revive `parked` refs restored from disk. */
@@ -188,6 +226,8 @@ export interface AgentLifecycleApi {
 	ensureLive(id: string, options?: EnsureLiveOptions): Promise<AgentSessionHandle>;
 	/** Dispose if live and drop timers; `tombstone` keeps a terminal `aborted` row. */
 	release(id: string, expected?: AgentRefExpectation, options?: AgentReleaseOptions): Promise<boolean>;
+	/** Release `id` and every registered descendant ref (deepest first), terminalizing each at most once. */
+	releaseTree(id: string, options?: AgentTreeReleaseOptions): Promise<boolean>;
 	/** Tear down every adopted agent. */
 	dispose(deadlineAt?: number): Promise<void>;
 }
@@ -259,6 +299,10 @@ export class AgentLifecycleManager implements AgentLifecycleApi {
 	readonly #reopens = new Map<string, ReopeningAgent>();
 	/** Releases can overlap; keep the exact ref fenced until the last one finishes. */
 	readonly #releasing = new WeakMap<AgentRef, ReleaseFence>();
+	/** In-flight release per ref, so overlapping kills/removals share one teardown and its side effects run once. */
+	readonly #releaseOps = new WeakMap<AgentRef, { promise: Promise<boolean>; tombstone: boolean }>();
+	/** Refs whose tombstone release already completed; a repeated kill is a no-op. */
+	readonly #killedRefs = new WeakSet<AgentRef>();
 	#unsubscribe: (() => void) | undefined;
 	#persistedReviverFactory: PersistedSubagentReviverFactory | undefined;
 	/** Refs the persisted factory permanently refused; later wakes fail fast with the recorded reason. */
@@ -722,31 +766,116 @@ export class AgentLifecycleManager implements AgentLifecycleApi {
 	 * reopens the transcript.
 	 */
 	async release(id: string, expected?: AgentRefExpectation, options?: AgentReleaseOptions): Promise<boolean> {
+		const tombstone = options?.tombstone === true;
+		for (;;) {
+			const adopted = this.#adopted.get(id);
+			const current = this.#registry.get(id);
+			const currentMatches =
+				current && (expected === undefined || current === expected || current.session === expected);
+			const adoptedMatches =
+				adopted && (expected === undefined || adopted.ref === expected || adopted.ref.session === expected);
+			const ref = currentMatches ? current : adoptedMatches ? adopted.ref : undefined;
+			if (!ref) return false;
+
+			const inflight = this.#releaseOps.get(ref);
+			if (inflight) {
+				if (inflight.tombstone === tombstone) return inflight.promise;
+				// A different fate is waiting on the same generation; let the running
+				// teardown settle, then re-resolve against the registry.
+				try {
+					await inflight.promise;
+				} catch {
+					// The other caller owns reporting that failure; this call re-checks state.
+				}
+				continue;
+			}
+
+			// A completed kill tombstone has nothing left to tear down or persist:
+			// repeated kills (tree walk + the executor's own finalize) are no-ops.
+			if (
+				tombstone &&
+				ref.status === "aborted" &&
+				!ref.session &&
+				!adopted &&
+				!this.#parks.has(id) &&
+				!this.#releasing.has(ref) &&
+				this.#killedRefs.has(ref)
+			) {
+				return true;
+			}
+
+			// Fence this generation before the first await: a waiter that joined the same
+			// park resumes before the ref is marked aborted or unregistered.
+			const kind = tombstone ? "kills" : "removals";
+			let fence = this.#releasing.get(ref);
+			if (!fence) {
+				fence = { kills: 0, removals: 0 };
+				this.#releasing.set(ref, fence);
+			}
+			fence[kind]++;
+			const deferred = Promise.withResolvers<boolean>();
+			const op = { promise: deferred.promise, tombstone };
+			this.#releaseOps.set(ref, op);
+			void (async () => {
+				try {
+					await this.#releaseRef(id, ref, adopted, options);
+					deferred.resolve(true);
+				} catch (error) {
+					deferred.reject(error);
+				} finally {
+					fence[kind]--;
+					if (fence.kills + fence.removals === 0) this.#releasing.delete(ref);
+					if (this.#releaseOps.get(ref) === op) this.#releaseOps.delete(ref);
+				}
+			})();
+			return await deferred.promise;
+		}
+	}
+
+	/**
+	 * Release `id` and every registered subagent descendant, deepest first, in
+	 * one operation: `tombstone: true` leaves the entire subtree terminal
+	 * (`aborted`, session detached, kill sidecar persisted) so parked/aborted
+	 * parents cannot leave orphaned children that later revive on their own.
+	 * Every member is terminalized at most once even when a tree walk overlaps
+	 * an executor finalize or a second cancel. Returns true when `id` matched
+	 * (and `options.expected` still matched it); descendants are best-effort
+	 * terminalized before the first error is rethrown.
+	 */
+	async releaseTree(id: string, options?: AgentTreeReleaseOptions): Promise<boolean> {
+		const expected = options?.expected;
+		if (!this.#matchRef(id, expected)) return false;
+		const releaseOptions: AgentReleaseOptions = {
+			...(options?.tombstone === true ? { tombstone: true } : {}),
+			...(options?.dispose !== undefined ? { dispose: options.dispose } : {}),
+		};
+		const descendants = collectSubagentDescendants(this.#registry, id);
+		let firstError: unknown;
+		for (const ref of descendants) {
+			try {
+				await this.release(ref.id, ref, releaseOptions);
+			} catch (error) {
+				firstError ??= error;
+			}
+		}
+		let released = false;
+		try {
+			released = await this.release(id, expected, releaseOptions);
+		} catch (error) {
+			firstError ??= error;
+		}
+		if (firstError !== undefined) throw firstError;
+		return released;
+	}
+
+	#matchRef(id: string, expected?: AgentRefExpectation): AgentRef | undefined {
 		const adopted = this.#adopted.get(id);
 		const current = this.#registry.get(id);
 		const currentMatches =
 			current && (expected === undefined || current === expected || current.session === expected);
 		const adoptedMatches =
 			adopted && (expected === undefined || adopted.ref === expected || adopted.ref.session === expected);
-		const ref = currentMatches ? current : adoptedMatches ? adopted.ref : undefined;
-		if (!ref) return false;
-
-		// Fence this generation before the first await: a waiter that joined the same
-		// park resumes before the ref is marked aborted or unregistered.
-		const kind = options?.tombstone ? "kills" : "removals";
-		let fence = this.#releasing.get(ref);
-		if (!fence) {
-			fence = { kills: 0, removals: 0 };
-			this.#releasing.set(ref, fence);
-		}
-		fence[kind]++;
-		try {
-			await this.#releaseRef(id, ref, adopted, options);
-			return true;
-		} finally {
-			fence[kind]--;
-			if (fence.kills + fence.removals === 0) this.#releasing.delete(ref);
-		}
+		return currentMatches ? current : adoptedMatches ? adopted.ref : undefined;
 	}
 
 	async #releaseRef(
@@ -808,7 +937,8 @@ export class AgentLifecycleManager implements AgentLifecycleApi {
 				});
 			}
 		}
-		if (!options?.tombstone) this.#registry.unregister(id, ref);
+		if (options?.tombstone) this.#killedRefs.add(ref);
+		else this.#registry.unregister(id, ref);
 	}
 
 	/** Teardown everything; disposing the global manager makes its next owner a fresh instance. */

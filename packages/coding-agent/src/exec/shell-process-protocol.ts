@@ -20,6 +20,12 @@ export interface ShellProcessSpec {
 	source?: string;
 	/** Directory to enter first when it is a URL path; a host directory is the process's own. */
 	cwd?: string;
+	/**
+	 * Who owns this process's console. `pty` is a viewer-owned pseudo-terminal
+	 * (process layout); `hidden` is a pipe-only service (hosted layout). Absent
+	 * is `hidden`: a shell process never assumes a terminal it was not given.
+	 */
+	console?: "visible" | "hidden" | "pty";
 }
 
 /** The worker arguments after its selector; {@link parseShellProcessArgs} reads them back. The command comes last. */
@@ -27,6 +33,7 @@ export function shellProcessArgs(spec: ShellProcessSpec): string[] {
 	const args: string[] = [];
 	if (spec.source !== undefined) args.push("--source", spec.source);
 	if (spec.cwd !== undefined) args.push("--cwd", spec.cwd);
+	if (spec.console !== undefined) args.push("--console", spec.console);
 	args.push("--", spec.command);
 	return args;
 }
@@ -45,7 +52,10 @@ export function parseShellProcessArgs(args: readonly string[]): ShellProcessSpec
 		const value = args[++at];
 		if (arg === "--source") spec.source = value;
 		else if (arg === "--cwd") spec.cwd = value;
-		else return undefined;
+		else if (arg === "--console") {
+			if (value !== "visible" && value !== "hidden" && value !== "pty") return undefined;
+			spec.console = value;
+		} else return undefined;
 	}
 	return undefined;
 }

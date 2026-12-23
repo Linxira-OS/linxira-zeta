@@ -20,6 +20,10 @@ const ACTIONS: PluginAction[] = [
 	"marketplace",
 	"discover",
 	"upgrade",
+	"promote",
+	"export",
+	"dev",
+	"panel",
 ];
 
 export default class Plugin extends Command {
@@ -41,7 +45,10 @@ export default class Plugin extends Command {
 	static flags = {
 		json: Flags.boolean({ description: "Output JSON" }),
 		fix: Flags.boolean({ description: "Attempt to fix issues (doctor)" }),
-		force: Flags.boolean({ description: "Force install" }),
+		force: Flags.boolean({ description: "Force install, or overwrite an existing promote/export target" }),
+		session: Flags.string({
+			description: "Development session id for dev plugins (default: the unique session containing the plugin)",
+		}),
 		"dry-run": Flags.boolean({
 			description:
 				"Show actions without applying changes (install, uninstall, link, upgrade of marketplace plugins)",
@@ -74,6 +81,7 @@ export default class Plugin extends Command {
 				disable: flags.disable,
 				set: flags.set,
 				scope: flags.scope as "user" | "project" | undefined,
+				session: flags.session,
 			},
 		};
 

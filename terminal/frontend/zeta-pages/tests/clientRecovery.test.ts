@@ -6,7 +6,7 @@
  */
 import { describe, expect, test } from "vitest";
 import { BrowserWebClientTransport } from "../browser-transport";
-import { PagesWebClient } from "../client";
+import { PagesWebClient, normalizePagesBaseUrl } from "../client";
 
 function json(payload: unknown, status = 200, headers: Record<string, string> = {}): Response {
 	return new Response(JSON.stringify(payload), {
@@ -44,6 +44,18 @@ class FakeSocket {
 }
 
 const BASE = "http://127.0.0.1:43143";
+
+describe("pages base URL resolution", () => {
+	test("keeps a same-origin Serve base and drops opaque or invalid origins", () => {
+		expect(normalizePagesBaseUrl("http://127.0.0.1:43141/")).toBe("http://127.0.0.1:43141");
+		expect(normalizePagesBaseUrl("https://localhost:7008")).toBe("https://localhost:7008");
+		expect(normalizePagesBaseUrl("null")).toBe("");
+		expect(normalizePagesBaseUrl("file:///C:/tmp/index.html")).toBe("");
+		expect(normalizePagesBaseUrl("")).toBe("");
+		expect(normalizePagesBaseUrl(undefined)).toBe("");
+		expect(normalizePagesBaseUrl("not a url")).toBe("");
+	});
+});
 
 describe("PagesWebClient session loss", () => {
 	test("a 401 reports auth loss once and pairing uses a fresh transport", async () => {
@@ -112,6 +124,36 @@ describe("PagesWebClient session loss", () => {
 		await expect(client.query("rooms.list", {})).rejects.toMatchObject({ code: "totp_required" });
 		expect(lost).toBe(0);
 		off();
+		await client.close();
+	});
+
+	test("network-rejected bootstrap and query retry once before surfacing an error", async () => {
+		let bootstrapCalls = 0;
+		let queryCalls = 0;
+		const fetcher = async (input: RequestInfo | URL): Promise<Response> => {
+			const url = String(input);
+			if (url.endsWith("/api/v1/bootstrap")) {
+				bootstrapCalls += 1;
+				if (bootstrapCalls === 1) throw new TypeError("Failed to fetch");
+				return json({ contractVersion: 2 }, 200, { "x-pages-csrf": "csrf" });
+			}
+			if (url.endsWith("/api/v1/query")) {
+				queryCalls += 1;
+				if (queryCalls === 1) throw new TypeError("Failed to fetch");
+				return json({ ok: true, result: { rooms: [] } });
+			}
+			throw new Error(`unexpected request ${url}`);
+		};
+		const client = new PagesWebClient({
+			baseUrl: BASE,
+			fetcher,
+			retryDelayMs: 0,
+			webSocketFactory: () => new FakeSocket(),
+		});
+		await expect(client.bootstrap()).resolves.toMatchObject({ contractVersion: 2 });
+		expect(bootstrapCalls).toBe(2);
+		await expect(client.query("rooms.list", {})).resolves.toEqual({ rooms: [] });
+		expect(queryCalls).toBe(2);
 		await client.close();
 	});
 });

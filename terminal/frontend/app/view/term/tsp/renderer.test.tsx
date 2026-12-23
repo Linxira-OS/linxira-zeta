@@ -100,6 +100,46 @@ describe("TspSurface text and spans", () => {
 	});
 });
 
+describe("TspSurface turn footer", () => {
+	it("renders the turn footer row with its exact title, metrics and Copy action", () => {
+		const markup = render([
+			node("footer", "row", { role: "zeta.turn.usage", gap: "xs", align: "center", title: "This turn: 1m · 6,060 tokens (6,000 in · 60 out) · 3 steps" }, [
+				node("copy", "icon", {
+					name: "copy",
+					role: "zeta.turn.copy",
+					title: "Copy answer",
+					aria: "Copy answer",
+					actions: { click: "copy-answer" },
+				}),
+				node("dot", "text", { text: "·" }),
+				node("text", "text", { spans: [{ s: "dim", t: "1m · 6.1K tok · 3 steps this turn" }] }),
+			]),
+		]);
+		expect(markup).toContain('data-role="zeta.turn.usage"');
+		expect(markup).toContain('title="This turn: 1m · 6,060 tokens (6,000 in · 60 out) · 3 steps"');
+		expect(markup).toContain("6.1K tok");
+		expect(markup).toContain("3 steps this turn");
+		expect(markup).toContain('aria-label="Copy answer"');
+	});
+
+	it("renders a quiet footer (Copy only) when both metric settings are off", () => {
+		const markup = render([
+			node("footer", "row", { role: "zeta.turn.usage", gap: "xs", align: "center", title: "This turn: 6,060 tokens (6,000 in · 60 out) · 3 steps" }, [
+				node("copy", "icon", {
+					name: "copy",
+					role: "zeta.turn.copy",
+					title: "Copy answer",
+					aria: "Copy answer",
+					actions: { click: "copy-answer" },
+				}),
+			]),
+		]);
+		expect(markup).toContain('aria-label="Copy answer"');
+		expect(markup).not.toContain("6.1K tok");
+		expect(markup).not.toContain("steps this turn");
+	});
+});
+
 describe("TspSurface el", () => {
 	it("renders an allowed tag with guest classes, text, children and inert attrs", () => {
 		const markup = render([
@@ -1754,6 +1794,30 @@ describe("TspSurface side rail", () => {
 		expect(markup).not.toContain('data-tsp-region="side"');
 		expect(markup).not.toContain("hidden sidebar");
 		expect(markup).not.toContain("also hidden");
+	});
+
+	it("renders IRC cards with semantic role and tone hooks for message-window styling", () => {
+		const markup = render([
+			node("irc", "card", { role: "zeta.irc.incoming", tone: "info", head: "IRC ⟵ Anna", collapsible: true }, [
+				node("irc-md", "md", { text: "Review the parser" }),
+			]),
+		]);
+		expect(markup).toContain('data-role="zeta.irc.incoming"');
+		expect(markup).toContain('data-tone="info"');
+		expect(markup).toContain("IRC ⟵ Anna");
+		expect(markup).toContain("tsp-card");
+
+		const outgoing = render([
+			node("irc-out", "tool", {
+				role: "zeta.tool.write",
+				name: "write",
+				title: "IRC",
+				target: "➤ Reviewer",
+				status: "done",
+			}),
+		]);
+		expect(outgoing).toContain("tsp-irc-message");
+		expect(outgoing).toContain("➤ Reviewer");
 	});
 
 	it("keeps the first screen composed: cards, composer and a cell-sized rail", () => {

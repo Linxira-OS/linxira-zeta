@@ -1,4 +1,4 @@
-Proactive push to the remote IM channel (WeChat/Feishu/Telegram/Discord/QQ) that the user talks to through `zetacode serve`.
+Proactive push to the remote IM channel (WeChat/Feishu/Telegram/Discord/QQ/Slack) that the user talks to through `zetacode serve`.
 
 Call this when the remote user asked for a progress update, a task finished and
 needs their attention, or something requires manual confirmation. Decide what is
@@ -14,5 +14,6 @@ with this tool reaches the user.
   only set it when you must reach a user on a platform other than the one they
   messaged through. When a turn has several origins, name `instance`/`to`
   explicitly instead of relying on a default.
-- Only available in web/desktop mode. In a plain CLI session this tool is
-  rejected, so guard calls with the result's `isError` flag.
+- Only available in a session hosted by `zetacode serve` with a live channel
+  runtime. Standalone `zeta`/`zetacode` sessions never host IM adapters and
+  reject this tool; guard calls with the result's `isError` flag.

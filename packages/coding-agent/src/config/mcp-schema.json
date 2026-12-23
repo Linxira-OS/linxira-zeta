@@ -88,8 +88,20 @@
 				"clientSecret": {
 					"type": "string"
 				},
+				"authorizationUrl": {
+					"type": "string",
+					"description": "Explicit OAuth authorization endpoint (for servers without metadata discovery, e.g. Slack `https://slack.com/oauth/v2_user/authorize`)."
+				},
+				"tokenUrl": {
+					"type": "string",
+					"description": "Explicit OAuth token endpoint (for servers without metadata discovery, e.g. Slack `https://slack.com/api/oauth.v2.user.access`)."
+				},
 				"scope": {
 					"type": "string"
+				},
+				"resource": {
+					"type": "string",
+					"description": "RFC 8707 resource indicator sent with the authorization, token, and refresh requests (e.g. `https://mcp.slack.com`)."
 				},
 				"redirectUri": {
 					"type": "string"
@@ -131,6 +143,12 @@
 					"default": true,
 					"description": "Include server-provided instructions in the system prompt. Set false to omit them without disabling the server or its tools. Zeta-specific: supported by native config, standalone mcp.json/.mcp.json, and Zeta extension packages; imported tool configs ignore it."
 				},
+				"toolExposure": {
+					"type": "string",
+					"enum": ["all", "on-demand"],
+					"default": "all",
+					"description": "Tool admission policy. \"all\" (default) registers and activates every discovered tool. \"on-demand\" connects and caches tool definitions without registering, mounting, activating, or listing them in the session until each exact tool is admitted for that session. Zeta-specific: supported by native config, standalone mcp.json/.mcp.json, and Zeta extension packages; imported tool configs ignore it."
+				},
 				"auth": {
 					"$ref": "#/$defs/authConfig"
 				},
@@ -153,6 +171,7 @@
 						"timeout": {},
 						"requestIdFormat": {},
 						"instructions": {},
+						"toolExposure": {},
 						"auth": {},
 						"oauth": {},
 						"type": {
@@ -201,6 +220,7 @@
 						"timeout": {},
 						"requestIdFormat": {},
 						"instructions": {},
+						"toolExposure": {},
 						"auth": {},
 						"oauth": {},
 						"type": {
@@ -238,6 +258,7 @@
 						"timeout": {},
 						"requestIdFormat": {},
 						"instructions": {},
+						"toolExposure": {},
 						"auth": {},
 						"oauth": {},
 						"type": {

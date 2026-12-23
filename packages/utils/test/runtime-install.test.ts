@@ -9,6 +9,7 @@ import {
 	ensureRuntimeInstalled,
 	installRuntimeModuleResolver,
 	resolveRuntimeModule,
+	runtimeInstallSpawnOptions,
 	splitBareSpecifier,
 	writeRuntimeManifest,
 } from "../src/runtime-install";
@@ -48,6 +49,21 @@ async function makeNodeModules(packages: Record<string, { manifest: Record<strin
 	}
 	return nodeModules;
 }
+
+describe("runtimeInstallSpawnOptions", () => {
+	test("hides the bun installer console window and preserves env and piped output", () => {
+		const options = runtimeInstallSpawnOptions({ BUN_BE_BUN: "1", PATH: "/bin" });
+		expect(options).toEqual({
+			env: { BUN_BE_BUN: "1", PATH: "/bin" },
+			stdout: "pipe",
+			stderr: "pipe",
+			windowsHide: true,
+		});
+		const defaults = runtimeInstallSpawnOptions();
+		expect(defaults.windowsHide).toBe(true);
+		expect(defaults.env.BUN_BE_BUN).toBe("1");
+	});
+});
 
 describe("splitBareSpecifier", () => {
 	test("splits scoped and unscoped specifiers with subpaths", () => {

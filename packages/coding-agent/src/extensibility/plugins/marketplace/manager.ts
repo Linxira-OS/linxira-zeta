@@ -15,6 +15,7 @@ import { CLI_BIN_NAME, isEnoent, logger, pathIsWithin, PLUGINS_LOCKFILE_CANONICA
 import { expandTilde } from "../../../tools/path-utils";
 import { linkPluginDirectory } from "../directory-link";
 import { normalizePluginRuntimeConfig, readPluginRuntimeConfig, writePluginRuntimeConfig } from "../runtime-config";
+import { activeSessionPluginScope, sessionPluginKeys, type SessionPluginScope } from "../session-scope";
 import type { PluginRuntimeConfig, PluginRuntimeState } from "../types";
 
 import { cachePlugin, getCachedPluginPath, isValidVersionForCache } from "./cache";
@@ -95,6 +96,16 @@ export interface MarketplaceManagerOptions {
 	 *  Receives any additional file paths that should also be invalidated from the fs cache.
 	 */
 	clearPluginRootsCache?: (extraPaths?: readonly string[]) => void;
+	/**
+	 * Live session scope: a scope object pins it, `null` forces global behavior,
+	 * and `undefined` resolves the active scope at call time.
+	 */
+	pluginScope?: SessionPluginScope | null;
+}
+
+/** A marketplace install marked with another live session is invisible here. */
+function entryVisibleToScope(entry: { sessionId?: string }, scope: SessionPluginScope | undefined): boolean {
+	return entry.sessionId === undefined || (scope !== undefined && entry.sessionId === scope.id);
 }
 
 export type VersionChange = "upgrade" | "reinstall" | "downgrade";
@@ -137,6 +148,11 @@ export class MarketplaceManager {
 
 	constructor(options: MarketplaceManagerOptions) {
 		this.#opts = options;
+	}
+
+	#activeScope(): SessionPluginScope | undefined {
+		if (this.#opts.pluginScope === null) return undefined;
+		return this.#opts.pluginScope ?? activeSessionPluginScope();
 	}
 
 	// Invalidate fs caches for all registry paths the manager writes, then clear plugin roots.
@@ -427,7 +443,8 @@ export class MarketplaceManager {
 
 		const pluginId = buildPluginId(name, marketplace);
 		const instReg = await readInstalledPluginsRegistry(registryPath);
-		const existing = getInstalledPlugin(instReg, pluginId);
+		const sessionScope = this.#activeScope();
+		const existing = getInstalledPlugin(instReg, pluginId)?.filter(entry => entryVisibleToScope(entry, sessionScope));
 		if (existing && existing.length > 0 && !force) {
 			throw new Error(`Plugin "${pluginId}" is already installed. Use force option to reinstall.`);
 		}
@@ -554,6 +571,7 @@ export class MarketplaceManager {
 		const now = new Date().toISOString();
 		// Carry over enabled flag from existing entry — a disabled plugin must stay disabled after upgrade
 		const wasDisabled = existing?.some(e => e.enabled === false);
+		const sessionScope = this.#activeScope();
 		const installedEntry: InstalledPluginEntry = {
 			scope,
 			installPath: cachePath,
@@ -561,14 +579,22 @@ export class MarketplaceManager {
 			installedAt: now,
 			lastUpdated: now,
 			...(wasDisabled ? { enabled: false } : {}),
+			...(sessionScope ? { sessionId: sessionScope.id } : {}),
 		};
 
-		// One write replaces the old entries with the new one, so a running session that reads the
-		// registry during the upgrade never finds the plugin missing.
+		// One write replaces the visible entries with the new one while preserving
+		// entries owned by other live sessions, so a running session that reads the
+		// registry during the upgrade never finds the plugin missing and no other
+		// session's private install is clobbered.
 		const currentInstReg = await readInstalledPluginsRegistry(registryPath);
-		const baseInstReg =
-			existing && existing.length > 0 ? removeInstalledPlugin(currentInstReg, pluginId) : currentInstReg;
-		await writeInstalledPluginsRegistry(registryPath, addInstalledPlugin(baseInstReg, pluginId, installedEntry));
+		const preservedEntries = (getInstalledPlugin(currentInstReg, pluginId) ?? []).filter(
+			entry => !entryVisibleToScope(entry, sessionScope),
+		);
+		const nextReg: InstalledPluginsRegistry = {
+			...currentInstReg,
+			plugins: { ...currentInstReg.plugins, [pluginId]: [...preservedEntries, installedEntry] },
+		};
+		await writeInstalledPluginsRegistry(registryPath, nextReg);
 		if (scope === "project") await this.#trackProjectRegistry();
 
 		// Only now clean up old installs — the new one is cached and registered, so the
@@ -595,7 +621,13 @@ export class MarketplaceManager {
 			version,
 			wasDisabled ? false : undefined,
 			carried,
+			sessionScope?.id,
 		);
+		if (sessionScope) {
+			// A session-scoped install is enabled in its owning session even when a
+			// forced reinstall inherited a disabled flag; persisted state is untouched.
+			sessionScope.setOverride(sessionPluginKeys(pluginId, name, packageName), true);
+		}
 
 		// If this reinstall renamed the runtime key and the other scope references
 		// the same (now-replaced) cache, migrate that scope's link and lockfile key
@@ -612,6 +644,7 @@ export class MarketplaceManager {
 				entry.version,
 				entry.enabled === false ? false : undefined,
 				removed,
+				entry.sessionId,
 			);
 		}
 
@@ -727,15 +760,24 @@ export class MarketplaceManager {
 	}
 
 	/** Validates and removes a marketplace plugin, or only validates when `dryRun` is set. */
-	async uninstallPlugin(pluginId: string, scope?: "user" | "project", options?: { dryRun?: boolean }): Promise<void> {
+	async uninstallPlugin(
+		pluginId: string,
+		scope?: "user" | "project",
+		options?: { dryRun?: boolean; includeSessionOwned?: boolean },
+	): Promise<void> {
 		const parsed = parsePluginId(pluginId);
 		if (!parsed) {
 			throw new Error(`Invalid plugin ID format: "${pluginId}". Expected "name@marketplace".`);
 		}
 
+		const sessionScope = this.#activeScope();
 		const { userEntries, projectEntries, userReg, projectReg } = await this.#findInBothRegistries(pluginId);
-		const inUser = userEntries && userEntries.length > 0;
-		const inProject = projectEntries && projectEntries.length > 0;
+		const visible = (entry: InstalledPluginEntry): boolean =>
+			options?.includeSessionOwned === true || entryVisibleToScope(entry, sessionScope);
+		const userVisible = userEntries?.filter(visible);
+		const projectVisible = projectEntries?.filter(visible);
+		const inUser = userVisible && userVisible.length > 0;
+		const inProject = projectVisible && projectVisible.length > 0;
 
 		if (!inUser && !inProject) {
 			throw new Error(`Plugin "${pluginId}" is not installed`);
@@ -762,22 +804,64 @@ export class MarketplaceManager {
 			targetScope = "user";
 		}
 
-		const targetEntries = targetScope === "project" ? projectEntries! : userEntries!;
+		const targetEntries = targetScope === "project" ? projectVisible! : userVisible!;
+		const rawTargetEntries = targetScope === "project" ? projectEntries! : userEntries!;
 		const targetReg = targetScope === "project" ? projectReg : userReg;
 		const registryPath = this.#registryPath(targetScope);
 		const packageNames = await this.#resolveInstalledPackageNames(targetEntries, parsed.name);
+		const overrideKeys = sessionPluginKeys(pluginId, parsed.name, ...packageNames);
 
 		if (options?.dryRun) {
 			return;
 		}
 
-		const updatedReg = removeInstalledPlugin(targetReg, pluginId);
+		if (sessionScope) {
+			const sessionOwned = targetEntries.filter(entry => entry.sessionId === sessionScope.id);
+			if (sessionOwned.length === 0) {
+				// The plugin is globally owned: never delete it from another session.
+				// Disable it for this session only through a live override.
+				sessionScope.setOverride(overrideKeys, false);
+				this.#clearCache();
+				logger.debug("Plugin disabled for session instead of uninstalled", {
+					pluginId,
+					sessionId: sessionScope.id,
+				});
+				return;
+			}
+			const remaining = rawTargetEntries.filter(entry => !sessionOwned.includes(entry));
+			const updatedReg: InstalledPluginsRegistry =
+				remaining.length > 0
+					? { ...targetReg, plugins: { ...targetReg.plugins, [pluginId]: remaining } }
+					: removeInstalledPlugin(targetReg, pluginId);
+			await writeInstalledPluginsRegistry(registryPath, updatedReg);
+			await this.#removeUnreferencedCachePaths(sessionOwned.map(entry => entry.installPath));
+			if (remaining.length === 0) {
+				for (const packageName of packageNames) {
+					await this.#removeRuntimePlugin(targetScope, packageName);
+				}
+			}
+			sessionScope.setOverride(overrideKeys, undefined);
+			this.#clearCache();
+			logger.debug("Session-owned plugin uninstalled", { pluginId, scope: targetScope, sessionId: sessionScope.id });
+			return;
+		}
+
+		// Global uninstall keeps session-owned entries that were not explicitly
+		// included (a scopeless CLI action must not delete another live session's
+		// private plugin); the tool's `scope: "all"` passes includeSessionOwned.
+		const hiddenEntries = rawTargetEntries.filter(entry => !targetEntries.includes(entry));
+		const updatedReg =
+			hiddenEntries.length > 0
+				? { ...targetReg, plugins: { ...targetReg.plugins, [pluginId]: hiddenEntries } }
+				: removeInstalledPlugin(targetReg, pluginId);
 		await writeInstalledPluginsRegistry(registryPath, updatedReg);
 
 		await this.#removeUnreferencedCachePaths(targetEntries.map(entry => entry.installPath));
 
-		for (const packageName of packageNames) {
-			await this.#removeRuntimePlugin(targetScope, packageName);
+		if (hiddenEntries.length === 0) {
+			for (const packageName of packageNames) {
+				await this.#removeRuntimePlugin(targetScope, packageName);
+			}
 		}
 
 		this.#clearCache();
@@ -871,45 +955,76 @@ export class MarketplaceManager {
 	}
 
 	async listInstalledPlugins(): Promise<InstalledPluginSummary[]> {
+		const sessionScope = this.#activeScope();
 		const userReg = await readInstalledPluginsRegistry(this.#opts.installedRegistryPath);
 		const projectReg = this.#opts.projectInstalledRegistryPath
 			? await readInstalledPluginsRegistry(this.#opts.projectInstalledRegistryPath)
 			: null;
 
+		type VisibleRow = {
+			id: string;
+			entries: InstalledPluginEntry[];
+			firstEnabled: boolean;
+			summary: InstalledPluginSummary;
+		};
+		const buildRows = async (
+			reg: InstalledPluginsRegistry | null,
+			entryScope: "user" | "project",
+		): Promise<VisibleRow[]> => {
+			if (!reg) return [];
+			const rows: VisibleRow[] = [];
+			for (const [id, rawEntries] of Object.entries(reg.plugins)) {
+				const visibleEntries = rawEntries.filter(entry => entryVisibleToScope(entry, sessionScope));
+				if (visibleEntries.length === 0) continue;
+				let entries = visibleEntries;
+				if (sessionScope) {
+					const parsed = parsePluginId(id);
+					const packageNames = await this.#resolveInstalledPackageNames(visibleEntries, parsed?.name ?? id);
+					const keys = sessionPluginKeys(id, parsed?.name, ...packageNames);
+					const override = sessionScope.getOverride(keys);
+					entries = visibleEntries.map(entry => ({
+						...entry,
+						enabled: override ?? entry.enabled !== false,
+					}));
+				}
+				const summary: InstalledPluginSummary = { id, scope: entryScope, entries };
+				rows.push({
+					id,
+					entries,
+					firstEnabled: entries[0]?.enabled !== false,
+					summary,
+				});
+			}
+			return rows;
+		};
+
+		const projectRows = await buildRows(projectReg, "project");
+		const userRows = await buildRows(userReg, "user");
+
 		// Only enabled project installs shadow user installs — a disabled project copy leaves
 		// the user entry as the active one and must not be reported as shadowed.
-		const activeProjectIds = new Set(
-			projectReg
-				? Object.entries(projectReg.plugins)
-						.filter(([, entries]) => entries.length > 0 && entries[0].enabled !== false)
-						.map(([id]) => id)
-				: [],
-		);
+		const activeProjectIds = new Set(projectRows.filter(row => row.firstEnabled).map(row => row.id));
 		const results: InstalledPluginSummary[] = [];
-
 		// Project entries first
-		if (projectReg) {
-			for (const [id, entries] of Object.entries(projectReg.plugins)) {
-				results.push({ id, scope: "project", entries });
-			}
-		}
+		for (const row of projectRows) results.push(row.summary);
 		// User entries (shadow-marked if overridden by project)
-		for (const [id, entries] of Object.entries(userReg.plugins)) {
+		for (const row of userRows) {
 			results.push({
-				id,
-				scope: "user",
-				entries,
-				...(activeProjectIds.has(id) ? { shadowedBy: "project" as const } : {}),
+				...row.summary,
+				...(activeProjectIds.has(row.id) ? { shadowedBy: "project" as const } : {}),
 			});
 		}
 		return results;
 	}
 
 	async setPluginEnabled(pluginId: string, enabled: boolean, scope?: "user" | "project"): Promise<void> {
+		const sessionScope = this.#activeScope();
 		const { userEntries, projectEntries, userReg, projectReg } = await this.#findInBothRegistries(pluginId);
+		const userVisible = userEntries?.filter(entry => entryVisibleToScope(entry, sessionScope));
+		const projectVisible = projectEntries?.filter(entry => entryVisibleToScope(entry, sessionScope));
 
-		const inUser = userEntries && userEntries.length > 0;
-		const inProject = projectEntries && projectEntries.length > 0;
+		const inUser = userVisible && userVisible.length > 0;
+		const inProject = projectVisible && projectVisible.length > 0;
 
 		if (!inUser && !inProject) {
 			throw new Error(`Plugin "${pluginId}" is not installed`);
@@ -937,7 +1052,24 @@ export class MarketplaceManager {
 		}
 
 		const reg = targetScope === "project" ? projectReg : userReg;
-		const entries = targetScope === "project" ? projectEntries! : userEntries!;
+		const entries = targetScope === "project" ? projectVisible! : userVisible!;
+		const fallbackName = parsePluginId(pluginId)?.name ?? pluginId;
+		const packageNames = await this.#resolveInstalledPackageNames(entries, fallbackName);
+
+		if (sessionScope) {
+			// Session toggles are live overrides: the persisted registry and
+			// runtime lockfile stay untouched for every other session.
+			sessionScope.setOverride(sessionPluginKeys(pluginId, fallbackName, ...packageNames), enabled);
+			this.#clearCache();
+			logger.debug("Plugin session enablement changed", {
+				pluginId,
+				enabled,
+				scope: targetScope,
+				sessionId: sessionScope.id,
+			});
+			return;
+		}
+
 		const registryPath = this.#registryPath(targetScope);
 
 		const updated = {
@@ -949,8 +1081,6 @@ export class MarketplaceManager {
 		};
 		await writeInstalledPluginsRegistry(registryPath, updated);
 
-		const fallbackName = parsePluginId(pluginId)?.name ?? pluginId;
-		const packageNames = await this.#resolveInstalledPackageNames(entries, fallbackName);
 		for (const packageName of packageNames) {
 			await this.#setRuntimePluginEnabled(targetScope, packageName, enabled);
 		}
@@ -1004,6 +1134,7 @@ export class MarketplaceManager {
 	async listCatalogVersions(): Promise<
 		Array<{ pluginId: string; scope: "user" | "project"; from: string; to: string | undefined; declared: boolean }>
 	> {
+		const sessionScope = this.#activeScope();
 		const mktReg = await readMarketplacesRegistry(this.#opts.marketplacesRegistryPath);
 		const rows: Array<{
 			pluginId: string;
@@ -1025,7 +1156,9 @@ export class MarketplaceManager {
 			for (const [pluginId, entries] of Object.entries(instReg.plugins)) {
 				const parsed = parsePluginId(pluginId);
 				if (!parsed) continue;
-				const installed = entries[0];
+				const installed =
+					(sessionScope ? entries.find(entry => entry.sessionId === sessionScope.id) : undefined) ??
+					entries.find(entry => entry.sessionId === undefined);
 				if (!installed) continue;
 
 				// The built-in catalog is not in the persisted registry; resolve it by
@@ -1117,10 +1250,13 @@ export class MarketplaceManager {
 			throw new Error(`Invalid plugin ID: "${pluginId}". Expected "name@marketplace".`);
 		}
 
+		const sessionScope = this.#activeScope();
 		const { userEntries, projectEntries } = await this.#findInBothRegistries(pluginId);
+		const userVisible = userEntries?.filter(entry => entryVisibleToScope(entry, sessionScope));
+		const projectVisible = projectEntries?.filter(entry => entryVisibleToScope(entry, sessionScope));
 
-		const inUser = userEntries && userEntries.length > 0;
-		const inProject = projectEntries && projectEntries.length > 0;
+		const inUser = userVisible && userVisible.length > 0;
+		const inProject = projectVisible && projectVisible.length > 0;
 
 		if (!inUser && !inProject) {
 			throw new Error(`Plugin "${pluginId}" is not installed`);
@@ -1349,6 +1485,7 @@ export class MarketplaceManager {
 		version: string,
 		enabled: boolean | undefined,
 		carry?: RemovedRuntimeState,
+		sessionId?: string,
 	): Promise<void> {
 		const linkPath = this.#runtimePackagePath(scope, packageName);
 		await fs.mkdir(path.dirname(linkPath), { recursive: true });
@@ -1364,6 +1501,7 @@ export class MarketplaceManager {
 			// key still wins.
 			enabledFeatures: previous?.enabledFeatures ?? carry?.state?.enabledFeatures ?? null,
 			enabled: enabled ?? previous?.enabled ?? carry?.state?.enabled ?? true,
+			...(sessionId === undefined ? {} : { sessionId }),
 		};
 		if (carry?.settings !== undefined && config.settings[packageName] === undefined) {
 			config.settings[packageName] = carry.settings;

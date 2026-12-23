@@ -4,10 +4,11 @@
  * (welcome card, composer) shows at once and typing lands in the composer.
  * Submitting waits for the interactive mode, which adopts the started frame.
  */
+import * as os from "node:os";
 import { untrack } from "@linxiraos/pi-tui";
 import type { TerminalCapabilities } from "@linxiraos/pi-tui/driver/contract";
 import type { TerminalDriverOptions } from "@linxiraos/pi-tui/driver/index";
-import { isRecord } from "@linxiraos/pi-utils";
+import { isRecord, normalizePathForComparison } from "@linxiraos/pi-utils";
 import { getProjectDir } from "@linxiraos/pi-utils/dirs";
 import { configOverlayPaths, readConfigOverlay } from "../config/config-overlays";
 import { wireTuiTexts } from "../i18n/wire-tui";
@@ -61,12 +62,30 @@ export {
 	takeStartupComposerLease,
 } from "./startup-frame";
 
+/** The workspace the interactive launch will use, without changing the process directory early. */
+function prepaintWorkspaceCwd(): string {
+	const cwd = getProjectDir();
+	const argv = process.argv.slice(2);
+	if (argv.some(arg => arg === "--allow-home" || arg === "--cwd" || arg.startsWith("--cwd="))) return cwd;
+	const home = os.homedir();
+	const temp = os.tmpdir();
+	if (
+		home &&
+		temp &&
+		normalizePathForComparison(cwd) === normalizePathForComparison(home) &&
+		normalizePathForComparison(temp) !== normalizePathForComparison(home)
+	) {
+		return temp;
+	}
+	return cwd;
+}
+
 /** Start the frame with the cached preferences. */
 export function beginStartupComposer(options: PrepaintComposerOptions = {}): void {
 	// The project dir the session will report (macOS `/private/tmp` → `/tmp`): the cache key the
 	// live bar writes under, and the path the predicted bar shows.
 	wireTuiTexts();
-	const cwd = options.cwd ?? getProjectDir();
+	const cwd = options.cwd ?? prepaintWorkspaceCwd();
 	const cache = options.cache === false ? undefined : sharedStartupCache();
 	const cached = cache?.read(cwd) ?? {};
 	const theme = { ...cached.theme, ...options.theme };
@@ -81,6 +100,7 @@ export function beginStartupComposer(options: PrepaintComposerOptions = {}): voi
 	const frame = new AppFrame({
 		version: options.version ?? "",
 		shape: preferences.composerShape,
+		cwd,
 		quiet: preferences.quiet,
 		intro: true,
 		vim: preferences.vim,

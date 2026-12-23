@@ -11,7 +11,7 @@
  */
 import * as fs from "node:fs/promises";
 import { brotliDecompressSync, gunzipSync, zstdDecompressSync } from "node:zlib";
-import { isRecord } from "@linxiraos/pi-utils";
+import { isRecord, runHiddenCommand } from "@linxiraos/pi-utils";
 import { chromiumJson, type JsonValue } from "./canonical-json";
 
 const GZIP_MAGIC = 0x1f8b;
@@ -36,12 +36,18 @@ export interface AuthenticatorSample {
  */
 export async function deviceId(platform: NodeJS.Platform = process.platform): Promise<string> {
 	if (platform === "darwin") {
-		const result = await Bun.$`ioreg -rd1 -c IOPlatformExpertDevice`.quiet().nothrow();
-		return /"IOPlatformUUID" = "([^"]+)"/.exec(result.stdout.toString())?.[1] ?? "";
+		const result = await runHiddenCommand(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"]);
+		return /"IOPlatformUUID" = "([^"]+)"/.exec(result.stdout)?.[1] ?? "";
 	}
 	if (platform === "win32") {
-		const result = await Bun.$`reg query HKLM\\SOFTWARE\\Microsoft\\Cryptography /v MachineGuid`.quiet().nothrow();
-		return /MachineGuid\s+REG_\w+\s+(\S+)/.exec(result.stdout.toString())?.[1] ?? "";
+		const result = await runHiddenCommand([
+			"reg.exe",
+			"query",
+			"HKLM\\SOFTWARE\\Microsoft\\Cryptography",
+			"/v",
+			"MachineGuid",
+		]);
+		return /MachineGuid\s+REG_\w+\s+(\S+)/.exec(result.stdout)?.[1] ?? "";
 	}
 	return "";
 }

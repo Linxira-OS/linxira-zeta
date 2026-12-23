@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentToolResult } from "@linxiraos/pi-agent-core";
 import { Shell } from "@linxiraos/pi-natives";
+import { resolveShellLayout } from "../exec/execution-layout";
 import type { ReadToolDetails } from "./details/read";
 import {
 	DEFAULT_MAX_BYTES,
@@ -307,7 +308,7 @@ async function runJq(
 	signal?.addEventListener("abort", onAbort, { once: true });
 
 	try {
-		const result = await new Shell().run(
+		const result = await new Shell({ layout: resolveShellLayout() }).run(
 			{ command, timeoutMs: JSON_QUERY_TIMEOUT_MS, signal: run.signal },
 			(err, chunk) => {
 				if (err) callbackError = true;

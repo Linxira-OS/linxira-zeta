@@ -89,12 +89,152 @@ export function serveInstancePath(pid: number, dir: string = serveInstanceDir())
 }
 
 /**
+ * Machine-profile ownership file. One non-isolated `serve` instance owns the
+ * profile defined by the registry root (`ZETA_SERVE_REGISTRY`): a second
+ * launch must reuse or refuse it rather than bind duplicate ports/instances
+ * (ADR-0180). Isolated `--own-instance` runtimes are intentionally exempt.
+ */
+export const SERVE_OWNER_FILE = "serve-owner.json";
+
+/** The single Serve authority for one registry root. */
+export interface ServeOwnerRecord {
+	pid: number;
+	version: string;
+	startedAt: string;
+	webUrl: string;
+	statsUrl: string;
+	gatewayUrl: string | null;
+	cwd?: string;
+}
+
+export type ServeOwnershipClaim =
+	| { readonly ok: true; readonly file: string; readonly owner: ServeOwnerRecord }
+	| { readonly ok: false; readonly file: string; readonly owner: ServeOwnerRecord | null; readonly message: string };
+
+/** Where the ownership record lives, beside the compatibility registry. */
+export function serveOwnershipPath(file: string = serveRegistryPath()): string {
+	return path.join(path.dirname(file), SERVE_OWNER_FILE);
+}
+
+/** Structural validation for the ownership record. */
+export function parseServeOwner(raw: unknown): ServeOwnerRecord | null {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+	const record = raw as Record<string, unknown>;
+	if (typeof record.pid !== "number" || !Number.isSafeInteger(record.pid) || record.pid <= 0) return null;
+	if (typeof record.version !== "string" || record.version.length === 0) return null;
+	if (typeof record.webUrl !== "string" || record.webUrl.length === 0) return null;
+	return {
+		pid: record.pid,
+		version: record.version,
+		startedAt: typeof record.startedAt === "string" ? record.startedAt : "",
+		webUrl: record.webUrl,
+		statsUrl: typeof record.statsUrl === "string" ? record.statsUrl : "",
+		gatewayUrl: typeof record.gatewayUrl === "string" ? record.gatewayUrl : null,
+		...(typeof record.cwd === "string" && record.cwd.length > 0 ? { cwd: record.cwd } : {}),
+	};
+}
+
+/** Read the current Serve authority, or null when absent/unreadable/malformed. */
+export function readServeOwner(file: string = serveOwnershipPath()): ServeOwnerRecord | null {
+	try {
+		return parseServeOwner(JSON.parse(fs.readFileSync(file, "utf8")));
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Claim the single-Serve authority for this registry root.
+ *
+ * The record is created exclusively (`wx`) so two concurrent launches cannot
+ * both win. A record whose pid is no longer alive (or an unreadable torn
+ * write) is stale and replaced; a live owner is reported, never evicted.
+ */
+export function claimServeOwnership(
+	owner: ServeOwnerRecord,
+	options: { file?: string; isAlive?: (pid: number) => boolean } = {},
+): ServeOwnershipClaim {
+	const file = options.file ?? serveOwnershipPath();
+	const alive = options.isAlive ?? isPidAlive;
+	fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+	for (let attempt = 0; attempt < 4; attempt += 1) {
+		try {
+			const fd = fs.openSync(file, "wx", 0o600);
+			try {
+				fs.writeFileSync(fd, `${JSON.stringify(owner, null, "\t")}\n`);
+			} finally {
+				fs.closeSync(fd);
+			}
+			return { ok: true, file, owner };
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+		}
+		const current = readServeOwner(file);
+		if (current !== null && alive(current.pid)) {
+			const where = [`pid ${current.pid}`, `version ${current.version}`, current.webUrl ? current.webUrl : null]
+				.filter(Boolean)
+				.join(", ");
+			return {
+				ok: false,
+				file,
+				owner: current,
+				message:
+					`A Zeta serve instance already owns this machine profile (${where}). ` +
+					"Only one Serve instance may run per machine profile (ADR-0180): " +
+					`stop pid ${current.pid} first, or start an isolated runtime with --own-instance.`,
+			};
+		}
+		// Dead pid or malformed record: remove and retry the exclusive create.
+		try {
+			fs.rmSync(file, { force: true });
+		} catch {
+			// Another launch may be racing the cleanup; the next attempt reports it.
+		}
+	}
+	const current = readServeOwner(file);
+	return {
+		ok: false,
+		file,
+		owner: current,
+		message: current
+			? `A Zeta serve instance already owns this machine profile (pid ${current.pid}, version ${current.version}).`
+			: "Could not claim the single Serve ownership record (another launch is racing it).",
+	};
+}
+
+/** Release ownership only when the record still belongs to `pid`. */
+export function releaseServeOwnership(pid: number = process.pid, options: { file?: string } = {}): boolean {
+	const file = options.file ?? serveOwnershipPath();
+	const current = readServeOwner(file);
+	// Never delete an unparsable or foreign record: another build may own it.
+	if (current === null || current.pid !== pid) return false;
+	try {
+		fs.rmSync(file, { force: true });
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Own backends publish an `own: true` per-pid record for their supervisor, not
+ * for general discovery. Such a record is visible only to the pid that owns it
+ * (itself); an unrelated launch must never probe, reuse, or hand it off.
+ */
+export function isServeRegistrationVisible(registration: ServeRegistration, pid: number = process.pid): boolean {
+	if (registration.own !== true) return true;
+	return registration.pid === pid;
+}
+
+/**
  * Every registration a probe may consider: the compatibility `serve.json` plus
  * one file per live pid. Duplicate pids collapse to the newest record; malformed
- * or half-written files are ignored, never trusted.
+ * or half-written files are ignored, never trusted. Own (`--backend-own`)
+ * records stay private to their owning pid unless `includeOwn` is set for
+ * operator diagnostics.
  */
 export function listServeRegistrations(
-	options: { file?: string; dir?: string; env?: NodeJS.ProcessEnv } = {},
+	options: { file?: string; dir?: string; env?: NodeJS.ProcessEnv; includeOwn?: boolean } = {},
 ): ServeRegistration[] {
 	const env = options.env ?? process.env;
 	const file = options.file ?? serveRegistryPath(env);
@@ -102,9 +242,11 @@ export function listServeRegistrations(
 	// instance directory too; never mix its records with the user's real ones.
 	const dir =
 		options.dir ?? (options.file ? path.join(path.dirname(file), SERVE_INSTANCE_DIR) : serveInstanceDir(env));
+	const includeOwn = options.includeOwn === true;
 	const byPid = new Map<number, ServeRegistration>();
 	const remember = (entry: ServeRegistration | null): void => {
 		if (!entry) return;
+		if (!includeOwn && !isServeRegistrationVisible(entry)) return;
 		const existing = byPid.get(entry.pid);
 		if (!existing || (entry.startedAt ?? "") > (existing.startedAt ?? "")) byPid.set(entry.pid, entry);
 	};
@@ -394,9 +536,16 @@ export interface ServeDiscovery {
  *
  * 1. read the registry, drop it when its owner pid is gone (stale);
  * 2. probe the caller's own bind URL first (a deleted registry must not hide
- *    the instance actually holding the port), then the recorded URL;
+ *    the instance actually holding the port), then the recorded URLs of every
+ *    live visible instance in this registry root;
  * 3. report the identity plus the registration only when it belongs to the
  *    instance that answered — the file is not an authority on liveness.
+ *
+ * Probing every live registration (not only the compatibility `serve.json`)
+ * is what makes one Serve instance per machine profile enforceable even after
+ * an explicit-port launch or a per-pid registration without a compatible
+ * pointer: a second ordinary launch discovers the live owner and reuses or
+ * refuses it instead of starting a duplicate.
  */
 export async function discoverServeInstance(options: {
 	targetUrl: string;
@@ -406,33 +555,51 @@ export async function discoverServeInstance(options: {
 	isAlive?: (pid: number) => boolean;
 }): Promise<ServeDiscovery> {
 	const file = options.registryFile ?? serveRegistryPath();
+	// A caller overriding the registry file also owns the adjacent instance dir;
+	// otherwise respect ZETA_SERVE_INSTANCE_DIR like the rest of the registry.
+	const dir = options.registryFile ? path.join(path.dirname(file), SERVE_INSTANCE_DIR) : serveInstanceDir();
 	const alive = options.isAlive ?? isPidAlive;
 	let registration = readServeRegistration(file);
+	if (registration && !isServeRegistrationVisible(registration)) registration = null;
 	let staleRegistration: ServeRegistration | null = null;
 	if (registration && !alive(registration.pid)) {
 		staleRegistration = registration;
-		clearServeRegistration(registration.pid, file);
+		clearServeRegistration(registration.pid, file, dir);
 		registration = null;
 	}
 
-	const candidates: string[] = [];
-	for (const url of [
-		...identityProbeUrls(options.targetUrl),
-		...(registration ? identityProbeUrls(registration.webUrl) : []),
-	]) {
-		if (!candidates.includes(url)) candidates.push(url);
+	const candidates: Array<{ url: string; registration: ServeRegistration | null }> = [];
+	const addCandidate = (url: string, owner: ServeRegistration | null): void => {
+		for (const probeUrl of identityProbeUrls(url)) {
+			if (candidates.some(candidate => candidate.url === probeUrl)) continue;
+			candidates.push({ url: probeUrl, registration: owner });
+		}
+	};
+	addCandidate(options.targetUrl, null);
+	if (registration) addCandidate(registration.webUrl, registration);
+	const registrations = listServeRegistrations({ file, dir });
+	for (const entry of registrations) {
+		if (!isServeRegistrationVisible(entry, process.pid)) continue;
+		if (!alive(entry.pid)) continue;
+		addCandidate(entry.webUrl, entry);
 	}
-	for (const url of candidates) {
-		const identity = await probeServeIdentity(url, options);
+	for (const candidate of candidates) {
+		const identity = await probeServeIdentity(candidate.url, options);
 		if (!identity) continue;
 		// The answering pid is ground truth: a registration naming a different
 		// live process is stale metadata, not this instance's record. The page
 		// probe runs here (not in the plan) because it needs the fetch seams.
+		const owner =
+			candidate.registration?.pid === identity.pid
+				? candidate.registration
+				: registration?.pid === identity.pid
+					? registration
+					: (registrations.find(entry => entry.pid === identity.pid) ?? null);
 		return {
 			identity,
-			registration: registration?.pid === identity.pid ? registration : null,
+			registration: owner,
 			staleRegistration,
-			probedUrl: url,
+			probedUrl: candidate.url,
 		};
 	}
 	return { identity: null, registration, staleRegistration, probedUrl: null };
@@ -459,26 +626,26 @@ export type ServeStartPlan =
 	  };
 
 /**
- * Port-scoped policy for the CLI: only an instance *holding the URL this
- * process is about to bind* is a conflict — that is the case that must be
- * reused or refused instead of failing on `EADDRINUSE`. A same-version
- * instance on another port is a deliberate second listener (an explicit
- * `--web-port`), so it is reported and this one still starts.
+ * One-Serve policy for the CLI (ADR-0180): a live Zeta Serve in this machine
+ * profile is the owner of the browser/API ingress. A second ordinary launch
+ * reuses a same-version owner or refuses a different-version owner instead of
+ * starting a duplicate listener on another port. Only an explicit isolated
+ * launch (`--own-instance`) may start beside it on its own fresh ports.
  */
 export function planServeStart(args: {
 	discovery: ServeDiscovery;
 	targetUrl: string;
 	currentVersion: string;
+	/** Isolated own-instance launches never adopt another listener. */
+	isolated?: boolean;
 }): ServeStartPlan {
-	const { discovery, targetUrl, currentVersion } = args;
+	const { discovery, targetUrl, currentVersion, isolated = false } = args;
 	const stale = discovery.staleRegistration;
 	const identity = discovery.identity;
-	const occupiesTarget =
-		identity !== null && discovery.probedUrl !== null && identityProbeUrls(targetUrl).includes(discovery.probedUrl);
-	if (!identity || !occupiesTarget) {
-		return { action: "start", stale, other: identity };
-	}
 	const { registration } = discovery;
+	if (!identity) return { action: "start", stale, other: null };
+	const occupiesTarget = discovery.probedUrl !== null && identityProbeUrls(targetUrl).includes(discovery.probedUrl);
+	if (isolated && !occupiesTarget) return { action: "start", stale, other: identity };
 	if (identity.version !== currentVersion) return { action: "version-mismatch", identity, registration, stale };
 	return { action: "reuse", identity, registration, stale };
 }

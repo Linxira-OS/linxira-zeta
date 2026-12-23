@@ -15,9 +15,12 @@ import type {
   TeamNodeKind,
   TeamNodeLifetime,
   TeamRoomNode,
+  SessionId,
   WorkspaceId,
 } from "@linxiraos/pages-contract";
 import { hostErrorMessage, waitReceipt } from "./hostError";
+import { useHostInvalidation } from "./hostEvents";
+import { isRecord } from "./typeGuards";
 import { Icon } from "./icons";
 import { useI18n } from "./i18n";
 import "./styles/team.css";
@@ -31,6 +34,16 @@ import {
   type TeamMentionTrigger,
 } from "./teamMentions";
 import {
+  TEAM_HEX_CELL_SIZE,
+  TEAM_HEX_MAX_EDGES,
+  buildTeamHexLayout,
+  deriveTeamMessageArcs,
+  teamHexArcPath,
+  type TeamHexLayout,
+  type TeamHexMessageArc,
+  type TeamHexNodeLayout,
+} from "./teamHex";
+import {
   buildTeamLanes,
   filterTeamGraph,
   isAgentNode,
@@ -41,10 +54,29 @@ import {
   teamKindCounts,
   teamLifetimeCounts,
   teamProjectOptions,
+  teamWorkerIsTeacher,
 } from "./teamGraph";
+import {
+  buildTeamDemoGraph,
+  simulateDemoControl,
+  teamDemoRequested,
+  type TeamDemoAction,
+} from "./teamDemo";
 
 type Phase = "loading" | "ready" | "error";
 type LifetimeFilter = "all" | TeamNodeLifetime;
+
+function readTeamDemoLocation(): boolean {
+  return typeof window !== "undefined" && teamDemoRequested(window.location.search);
+}
+
+function updateTeamDemoLocation(enabled: boolean): void {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  if (enabled) url.searchParams.set("demo", "1");
+  else url.searchParams.delete("demo");
+  window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+}
 
 const LIFETIME_FILTERS: ReadonlyArray<{ id: LifetimeFilter; key: string }> = [
   { id: "all", key: "team.filters.allLifetimes" },
@@ -135,8 +167,27 @@ function NodeCard({
               <span className={`team-chip status-${lifecycle.status}`}>{t(STATUS_KEY[lifecycle.status])}</span>
             </>
           ) : null}
+          {agent && node.worker && teamWorkerIsTeacher(node) ? (
+            <span className="team-chip teacher">{t("teamHome.badge.teacher")}</span>
+          ) : null}
         </span>
-        {agent && node.worker ? <span className="team-node-activity">{[node.worker.role, node.worker.generation === undefined ? undefined : `g${node.worker.generation}`, node.worker.lifecycle, node.worker.cli, node.worker.model].filter(Boolean).join(" · ")}</span> : null}
+        {agent && node.worker ? (
+          <span className="team-node-activity">
+            {[
+              node.worker.role,
+              node.worker.personaId
+                ? t("teamHome.badge.persona", { persona: node.worker.personaId })
+                : undefined,
+              node.worker.generation === undefined ? undefined : `g${node.worker.generation}`,
+              node.worker.lifecycle,
+              node.worker.cli,
+              node.worker.model,
+              node.worker.thinking
+                ? t("teamHome.badge.thinking", { thinking: node.worker.thinking })
+                : undefined,
+            ].filter(Boolean).join(" · ")}
+          </span>
+        ) : null}
         {!agent && node.kind === "db-room" ? <span className="team-node-activity">{node.memberCount ?? 0} members · #{node.lastSeq ?? 0}</span> : null}
         {agent && node.assignment ? <span className="team-node-assignment">{node.assignment}</span> : null}
         {agent && node.activity && node.activity !== node.assignment ? (
@@ -149,15 +200,301 @@ function NodeCard({
   );
 }
 
+const HEX_NODE_RADIUS = 30;
+const HEX_ZOOM_MIN = 0.6;
+const HEX_ZOOM_MAX = 1.8;
+
+function hexPolygonPoints(radius: number): string {
+  const points: string[] = [];
+  for (let index = 0; index < 6; index += 1) {
+    const angle = Math.PI / 6 + (Math.PI / 3) * index;
+    points.push(`${(radius * Math.cos(angle)).toFixed(1)},${(radius * Math.sin(angle)).toFixed(1)}`);
+  }
+  return points.join(" ");
+}
+
+function HexNodeList({
+  layout,
+  selected,
+  onSelect,
+}: {
+  layout: TeamHexLayout;
+  selected: string | undefined;
+  onSelect: (nodeId: string) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <ul className="team-hex-list-items">
+      {layout.nodes.map(item => {
+        const lifecycle = nodeLifecycle(item.node);
+        const isSelected = selected === item.nodeId;
+        return (
+          <li key={item.nodeId}>
+            <button
+              type="button"
+              className={`team-hex-list-item${isSelected ? " is-selected" : ""}`}
+              aria-pressed={isSelected}
+              onClick={() => onSelect(item.nodeId)}
+            >
+              {lifecycle ? (
+                <span className={`team-status-dot status-${lifecycle.status}`} aria-hidden="true" />
+              ) : (
+                <span className="team-object-glyph" aria-hidden="true" />
+              )}
+              <span className="team-hex-list-name">{item.node.displayName}</span>
+              <span className="muted small">
+                {nodeKindLabel(t, item.node.kind)}
+                {item.node.kind === "subagent" && teamWorkerIsTeacher(item.node)
+                  ? ` · ${t("teamHome.badge.teacher")}`
+                  : ""}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function TeamHexView({
+  graph,
+  layout,
+  arcs,
+  showArcs,
+  selected,
+  onSelect,
+}: {
+  graph: TeamGraphReadModel;
+  layout: TeamHexLayout;
+  arcs: readonly TeamHexMessageArc[];
+  showArcs: boolean;
+  selected: string | undefined;
+  onSelect: (nodeId: string) => void;
+}) {
+  const { t, resolvedLanguage } = useI18n();
+  const [zoom, setZoom] = useState(1);
+  const bounds = layout.bounds;
+  const baseWidth = Math.max(bounds.width, 160);
+  const baseHeight = Math.max(bounds.height, 160);
+  const centerX = bounds.minX + bounds.width / 2;
+  const centerY = bounds.minY + bounds.height / 2;
+  const viewWidth = baseWidth / zoom;
+  const viewHeight = baseHeight / zoom;
+  const viewBox = `${(centerX - viewWidth / 2).toFixed(1)} ${(centerY - viewHeight / 2).toFixed(1)} ${viewWidth.toFixed(1)} ${viewHeight.toFixed(1)}`;
+  const setBoundZoom = (next: number) => {
+    setZoom(Math.max(HEX_ZOOM_MIN, Math.min(HEX_ZOOM_MAX, Math.round(next * 100) / 100)));
+  };
+
+  const topologyEdges = useMemo(() => {
+    const edges: Array<{
+      readonly edgeId: string;
+      readonly kind: TeamEdgeKind;
+      readonly from: TeamHexNodeLayout;
+      readonly to: TeamHexNodeLayout;
+    }> = [];
+    const rawEdges: unknown = graph.edges;
+    if (!Array.isArray(rawEdges)) return edges;
+    let scanned = 0;
+    for (const raw of rawEdges) {
+      if (edges.length >= TEAM_HEX_MAX_EDGES || scanned >= TEAM_HEX_MAX_EDGES * 4) break;
+      scanned += 1;
+      if (!isRecord(raw) || (raw.kind !== "spawn" && raw.kind !== "room")) continue;
+      if (typeof raw.from !== "string" || typeof raw.to !== "string") continue;
+      const from = layout.nodeById.get(raw.from);
+      const to = layout.nodeById.get(raw.to);
+      if (from === undefined || to === undefined) continue;
+      const edgeId = typeof raw.edgeId === "string" && raw.edgeId ? raw.edgeId : `${raw.from}->${raw.to}`;
+      edges.push({ edgeId, kind: raw.kind, from, to });
+    }
+    return edges;
+  }, [graph, layout]);
+
+  const renderedArcs = useMemo(() => {
+    if (!showArcs) return [];
+    return arcs.filter(arc => layout.nodeById.has(arc.sourceNodeId) && layout.nodeById.has(arc.targetNodeId));
+  }, [arcs, layout, showArcs]);
+
+  return (
+    <section className="team-hex-panel" aria-label={t("team.hex.panel")}>
+      <div className="team-hex-toolbar">
+        <span className="muted small">{t("team.hex.hint")}</span>
+        <div className="team-hex-zoom" role="group" aria-label={t("team.hex.zoom")}>
+          <button
+            type="button"
+            className="btn small outline"
+            aria-label={t("team.hex.zoomOut")}
+            disabled={zoom <= HEX_ZOOM_MIN}
+            onClick={() => setBoundZoom(zoom - 0.2)}
+          >
+            −
+          </button>
+          <span className="muted small team-hex-zoom-value">{Math.round(zoom * 100)}%</span>
+          <button
+            type="button"
+            className="btn small outline"
+            aria-label={t("team.hex.zoomIn")}
+            disabled={zoom >= HEX_ZOOM_MAX}
+            onClick={() => setBoundZoom(zoom + 0.2)}
+          >
+            +
+          </button>
+          <button
+            type="button"
+            className="btn small outline"
+            aria-label={t("team.hex.zoomReset")}
+            onClick={() => setZoom(1)}
+          >
+            {t("team.hex.zoomResetShort")}
+          </button>
+        </div>
+      </div>
+      <div className="team-hex-canvas">
+        <svg className="team-hex-svg" viewBox={viewBox} role="group" aria-label={t("team.hex.canvas")}>
+          <g className="team-hex-clusters">
+            {layout.clusters.map(cluster => {
+              const radius = Math.max(
+                HEX_NODE_RADIUS * 1.4,
+                (cluster.radius + 0.75) * TEAM_HEX_CELL_SIZE * Math.sqrt(3),
+              );
+              const label =
+                cluster.kind === "team"
+                  ? cluster.label ?? t("team.nodeKind.team")
+                  : t("team.container.unassigned");
+              return (
+                <g
+                  key={cluster.clusterId}
+                  className={`team-hex-cluster kind-${cluster.kind}`}
+                  transform={`translate(${cluster.x.toFixed(1)} ${cluster.y.toFixed(1)})`}
+                >
+                  <polygon points={hexPolygonPoints(radius)} />
+                  <text className="team-hex-cluster-label" textAnchor="middle" y={-radius + 16}>
+                    {label.length > 24 ? `${label.slice(0, 23)}…` : label}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+          <g className="team-hex-edges" aria-hidden="true">
+            {topologyEdges.map(edge => (
+              <path
+                key={edge.edgeId}
+                className={`team-hex-edge edge-${edge.kind}`}
+                d={teamHexArcPath(edge.from, edge.to)}
+              />
+            ))}
+          </g>
+          {showArcs ? (
+            <g className="team-hex-arcs">
+              {renderedArcs.map(arc => {
+                const source = layout.nodeById.get(arc.sourceNodeId);
+                const target = layout.nodeById.get(arc.targetNodeId);
+                const room = layout.nodeById.get(arc.roomNodeId);
+                if (source === undefined || target === undefined) return null;
+                const roomName = room?.node.displayName ?? target.node.displayName;
+                const time = formatTime(arc.latestSentAt, resolvedLanguage);
+                const summary =
+                  arc.kind === "room-default"
+                    ? t("team.hex.arcDefault", {
+                        sender: source.node.displayName,
+                        room: roomName,
+                        seq: arc.latestSeq,
+                        count: arc.count,
+                        time,
+                      })
+                    : t("team.hex.arcDirect", {
+                        sender: source.node.displayName,
+                        recipient: target.node.displayName,
+                        room: roomName,
+                        seq: arc.latestSeq,
+                        count: arc.count,
+                        time,
+                      });
+                return (
+                  <g
+                    key={arc.arcId}
+                    className={`team-hex-arc kind-${arc.kind}`}
+                    data-kind={arc.kind}
+                    role="img"
+                    aria-label={summary}
+                  >
+                    <title>{summary}</title>
+                    <path d={teamHexArcPath(source, target)} />
+                  </g>
+                );
+              })}
+            </g>
+          ) : null}
+          <g className="team-hex-nodes">
+            {layout.nodes.map(item => {
+              const lifecycle = nodeLifecycle(item.node);
+              const isSelected = selected === item.nodeId;
+              const statusLabel = lifecycle ? t(STATUS_KEY[lifecycle.status]) : nodeKindLabel(t, item.node.kind);
+              const teacherSuffix =
+                item.node.kind === "subagent" && teamWorkerIsTeacher(item.node)
+                  ? ` · ${t("teamHome.badge.teacher")}`
+                  : "";
+              const ariaLabel = t("team.hex.nodeLabel", {
+                name: item.node.displayName,
+                kind: `${nodeKindLabel(t, item.node.kind)}${teacherSuffix}`,
+                status: statusLabel,
+              });
+              return (
+                <g
+                  key={item.nodeId}
+                  className={`team-hex-node${isSelected ? " is-selected" : ""}`}
+                  transform={`translate(${item.x.toFixed(1)} ${item.y.toFixed(1)})`}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={ariaLabel}
+                  aria-pressed={isSelected}
+                  data-kind={item.node.kind}
+                  data-status={lifecycle?.status}
+                  data-lifetime={lifecycle?.lifetime}
+                  onClick={() => onSelect(item.nodeId)}
+                  onKeyDown={event => {
+                    if (event.key !== "Enter" && event.key !== " ") return;
+                    event.preventDefault();
+                    onSelect(item.nodeId);
+                  }}
+                >
+                  <polygon className="team-hex-node-shape" points={hexPolygonPoints(HEX_NODE_RADIUS)} />
+                  {lifecycle ? (
+                    <circle className={`team-hex-node-status status-${lifecycle.status}`} cx={19} cy={-18} r={4.5} />
+                  ) : (
+                    <rect className="team-hex-node-object" x={15} y={-22} width={8} height={8} rx={1.5} />
+                  )}
+                  <text className="team-hex-node-name" textAnchor="middle" y={1}>
+                    {item.node.displayName.length > 13 ? `${item.node.displayName.slice(0, 12)}…` : item.node.displayName}
+                  </text>
+                  <text className="team-hex-node-kind" textAnchor="middle" y={15}>
+                    {nodeKindLabel(t, item.node.kind)}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+        </svg>
+      </div>
+      <details className="team-hex-list">
+        <summary>{t("team.hex.list")}</summary>
+        <p className="muted small">{t("team.hex.listHint")}</p>
+        <HexNodeList layout={layout} selected={selected} onSelect={onSelect} />
+      </details>
+    </section>
+  );
+}
+
 export function TeamRoomComposer({
   client,
   room,
   members,
+  ownerSessionId,
   onPosted,
 }: {
   client: PagesClient;
   room: TeamRoomNode;
   members: readonly TeamMentionMember[];
+  ownerSessionId?: SessionId;
   onPosted: () => void;
 }) {
   const { t } = useI18n();
@@ -203,7 +540,9 @@ export function TeamRoomComposer({
     try {
       const handle = await client.command(
         "team.room.post",
-        teamRoomPostInput(room, body, selected.map(member => member.agentId)),
+        teamRoomPostInput(room, body, selected.map(member => member.agentId), {
+          ...(ownerSessionId !== undefined ? { sessionId: ownerSessionId } : {}),
+        }),
       );
       await waitReceipt(client, handle.requestId);
       setDraft("");
@@ -344,24 +683,85 @@ export function TeamRoomComposer({
 
 export function TeamPage({ client }: { client: PagesClient }) {
   const { t, resolvedLanguage } = useI18n();
-  const [phase, setPhase] = useState<Phase>("loading");
-  const [graph, setGraph] = useState<TeamGraphReadModel | undefined>(undefined);
+  const initialDemoRef = useRef<{ mode: boolean; graph?: TeamGraphReadModel } | null>(null);
+  if (initialDemoRef.current === null) {
+    const mode = readTeamDemoLocation();
+    initialDemoRef.current = { mode, ...(mode ? { graph: buildTeamDemoGraph() } : {}) };
+  }
+  const initialDemo = initialDemoRef.current;
+  const [phase, setPhase] = useState<Phase>(initialDemo.mode ? "ready" : "loading");
+  const [demoMode, setDemoMode] = useState(initialDemo.mode);
+  const [demoGraph, setDemoGraph] = useState<TeamGraphReadModel | undefined>(initialDemo.graph);
+  const [graph, setGraph] = useState<TeamGraphReadModel | undefined>(initialDemo.graph);
   const [error, setError] = useState("");
   const [project, setProject] = useState("all");
   const [room, setRoom] = useState("all");
   const [lifetime, setLifetime] = useState<LifetimeFilter>("all");
-  const [selected, setSelected] = useState<string | undefined>(undefined);
+  const [selected, setSelected] = useState<string | undefined>(initialDemo.mode ? "agent-main" : undefined);
+  const [viewMode, setViewMode] = useState<"lanes" | "hex">(initialDemo.mode ? "hex" : "lanes");
+  const [showArcs, setShowArcs] = useState(true);
   const [nonce, setNonce] = useState(0);
 
   const graphVersionRef = useRef<string | undefined>(undefined);
+  const loadGraphRef = useRef<(showLoading: boolean) => void>(() => {});
 
   const refresh = useCallback(() => {
     // An explicit refresh must rebuild, not match the previous poll token.
     graphVersionRef.current = undefined;
+    if (demoMode) {
+      setDemoGraph(buildTeamDemoGraph());
+      setSelected("agent-main");
+      return;
+    }
     setNonce(value => value + 1);
-  }, []);
+  }, [demoMode]);
+
+  const toggleDemoMode = () => {
+    const next = !demoMode;
+    graphVersionRef.current = undefined;
+    if (next) {
+      const sample = buildTeamDemoGraph();
+      setDemoGraph(sample);
+      setGraph(sample);
+      setPhase("ready");
+      setError("");
+      setProject("all");
+      setRoom("all");
+      setLifetime("all");
+      setSelected("agent-main");
+      setViewMode("hex");
+      setShowArcs(true);
+    } else {
+      setDemoGraph(undefined);
+      setGraph(undefined);
+      setPhase("loading");
+      setSelected(undefined);
+      setViewMode("lanes");
+      setNonce(value => value + 1);
+    }
+    setDemoMode(next);
+    updateTeamDemoLocation(next);
+  };
+
+  const runDemoAction = (action: TeamDemoAction) => {
+    if (!demoMode || selected === undefined) return;
+    setDemoGraph(current => (current === undefined ? current : simulateDemoControl(current, selected, action)));
+  };
 
   useEffect(() => {
+    if (demoMode) {
+      loadGraphRef.current = () => {};
+      if (demoGraph === undefined) {
+        const sample = buildTeamDemoGraph();
+        setDemoGraph(sample);
+        setGraph(sample);
+      } else {
+        setGraph(demoGraph);
+      }
+      setError("");
+      setPhase("ready");
+      return;
+    }
     let active = true;
     let inFlight = false;
     const load = async (showLoading: boolean) => {
@@ -394,6 +794,9 @@ export function TeamPage({ client }: { client: PagesClient }) {
         inFlight = false;
       }
     };
+    loadGraphRef.current = showLoading => {
+      void load(showLoading);
+    };
     void load(true);
     const timer = setInterval(() => void load(false), 2000);
     const onVisibility = () => {
@@ -402,10 +805,15 @@ export function TeamPage({ client }: { client: PagesClient }) {
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       active = false;
+      loadGraphRef.current = () => {};
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [client, project, lifetime, nonce, t]);
+  }, [client, demoGraph, demoMode, project, lifetime, nonce, t]);
+
+  useHostInvalidation(client, () => {
+    loadGraphRef.current(false);
+  });
 
   const filterOptions = useMemo(
     () => (graph ? teamFilterOptions(graph) : { rooms: [] }),
@@ -419,12 +827,27 @@ export function TeamPage({ client }: { client: PagesClient }) {
     [graph, room],
   );
   const lanes = useMemo(() => (viewGraph ? buildTeamLanes(viewGraph) : []), [viewGraph]);
+  const hex = useMemo(() => {
+    if (!viewGraph) return { layout: undefined as TeamHexLayout | undefined, arcs: [] as TeamHexMessageArc[] };
+    try {
+      const layout = buildTeamHexLayout(viewGraph);
+      if (layout.truncated) return { layout, arcs: [] };
+      return { layout, arcs: deriveTeamMessageArcs(viewGraph, layout) };
+    } catch {
+      // Malformed graph input falls back to lanes instead of taking down the page.
+      return { layout: undefined as TeamHexLayout | undefined, arcs: [] as TeamHexMessageArc[] };
+    }
+  }, [viewGraph]);
+  const hexLayout = hex.layout;
+  const hexArcs = hex.arcs;
+  const showLanes = viewMode === "lanes" || (viewMode === "hex" && hexLayout === undefined);
   const projects = useMemo(() => (graph ? teamProjectOptions(graph) : []), [graph]);
   const edgeCounts = useMemo(() => teamEdgeCounts(viewGraph?.edges ?? []), [viewGraph]);
   const lifetimeCounts = useMemo(() => teamLifetimeCounts(viewGraph?.nodes ?? []), [viewGraph]);
   const kindCounts = useMemo(() => teamKindCounts(viewGraph?.nodes ?? []), [viewGraph]);
   const nodeById = useMemo(() => new Map((viewGraph?.nodes ?? []).map(node => [node.nodeId, node])), [viewGraph]);
   const selectedNode = selected === undefined ? undefined : nodeById.get(selected);
+  const selectedAgentNode = selectedNode !== undefined && isAgentNode(selectedNode) ? selectedNode : undefined;
   const filtered = project !== "all" || room !== "all" || lifetime !== "all";
   const selectedParentLabel =
     selectedNode?.parentNodeId === undefined ? undefined : nodeById.get(selectedNode.parentNodeId)?.displayName;
@@ -437,6 +860,13 @@ export function TeamPage({ client }: { client: PagesClient }) {
       graph && selectedNode?.kind === "db-room" ? teamRoomMentionMembers(graph, selectedNode) : [],
     [graph, selectedNode],
   );
+  const selectedRoomOwnerSessionId = useMemo(() => {
+    if (!graph || selectedNode?.kind !== "db-room") return undefined;
+    const owner = graph.nodes.find(
+      node => node.kind === "agent" && node.role === "owner" && node.clusterId === selectedNode.clusterId,
+    );
+    return owner && isAgentNode(owner) ? owner.sessionId : undefined;
+  }, [graph, selectedNode]);
 
   return (
     <div className="team-page page-wide">
@@ -444,6 +874,7 @@ export function TeamPage({ client }: { client: PagesClient }) {
         <div>
           <h2 className="team-title">
             {t("team.title")}
+            {demoMode ? <span className="team-badge demo">{t("team.demo.badge")}</span> : null}
             {graph && graph.gaps.length > 0 ? (
               <span className="team-badge partial" title={t("team.partialHint")}>
                 {t("team.partial")}
@@ -463,7 +894,13 @@ export function TeamPage({ client }: { client: PagesClient }) {
       <div className="team-filters">
         <div className="team-filter">
           <span>{t("team.filters.project")}</span>
-          <select className="team-select" value={project} onChange={event => setProject(event.target.value)}>
+          <select
+            className="team-select"
+            value={project}
+            disabled={demoMode}
+            title={demoMode ? t("team.demo.notice") : undefined}
+            onChange={event => setProject(event.target.value)}
+          >
             <option value="all">{t("team.filters.allProjects")}</option>
             {projects.map(option => (
               <option key={option.workspaceId} value={option.workspaceId}>
@@ -490,6 +927,7 @@ export function TeamPage({ client }: { client: PagesClient }) {
                 type="button"
                 className={lifetime === option.id ? "active" : undefined}
                 aria-pressed={lifetime === option.id}
+                disabled={demoMode}
                 onClick={() => setLifetime(option.id)}
               >
                 {t(option.key)}
@@ -500,6 +938,55 @@ export function TeamPage({ client }: { client: PagesClient }) {
           </div>
         </div>
       </div>
+
+      <div className="team-view-controls">
+        <div className="team-segment" role="group" aria-label={t("team.hex.view")}>
+          <button
+            type="button"
+            className={viewMode === "lanes" ? "active" : undefined}
+            aria-pressed={viewMode === "lanes"}
+            onClick={() => setViewMode("lanes")}
+          >
+            {t("team.hex.viewLanes")}
+          </button>
+          <button
+            type="button"
+            className={viewMode === "hex" ? "active" : undefined}
+            aria-pressed={viewMode === "hex"}
+            onClick={() => setViewMode("hex")}
+          >
+            {t("team.hex.viewHex")}
+          </button>
+        </div>
+        {viewMode === "hex" ? (
+          <button
+            type="button"
+            className={`btn small outline team-hex-arc-toggle${showArcs ? " active" : ""}`}
+            aria-pressed={showArcs}
+            onClick={() => setShowArcs(value => !value)}
+          >
+            {t("team.hex.arcs")}
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className={`btn small outline team-demo-toggle${demoMode ? " active" : ""}`}
+          aria-pressed={demoMode}
+          onClick={toggleDemoMode}
+        >
+          {demoMode ? t("team.demo.exit") : t("team.demo.enter")}
+        </button>
+        <span className="muted small">{t("team.hex.readOnly")}</span>
+      </div>
+
+      {demoMode ? (
+        <div className="team-demo-banner" role="status">
+          <Icon name="network" />
+          <span>
+            <b>{t("team.demo.badge")}</b> · {t("team.demo.notice")}
+          </span>
+        </div>
+      ) : null}
 
       {phase === "error" ? (
         <div className="banner amber" role="alert">
@@ -610,7 +1097,37 @@ export function TeamPage({ client }: { client: PagesClient }) {
         </div>
       ) : null}
 
-      {lanes.length > 0 ? (
+      {viewMode === "hex" && viewGraph && hexLayout === undefined ? (
+        <div className="banner amber" role="status">
+          <Icon name="alert" />
+          <span>{t("team.hex.unavailable")}</span>
+        </div>
+      ) : null}
+      {viewMode === "hex" && hexLayout && hexLayout.truncated ? (
+        <section className="team-hex-fallback" role="status" aria-label={t("team.hex.fallbackTitle")}>
+          <div className="team-hex-fallback-head">
+            <Icon name="alert" />
+            <span>{t("team.hex.fallback", { count: hexLayout.nodes.length })}</span>
+          </div>
+          {hexLayout.nodes.length > 0 ? (
+            <HexNodeList layout={hexLayout} selected={selected} onSelect={setSelected} />
+          ) : (
+            <p className="muted small">{t("team.hex.noNodes")}</p>
+          )}
+        </section>
+      ) : null}
+      {viewMode === "hex" && viewGraph && hexLayout && !hexLayout.truncated && hexLayout.nodes.length > 0 ? (
+        <TeamHexView
+          graph={viewGraph}
+          layout={hexLayout}
+          arcs={hexArcs}
+          showArcs={showArcs}
+          selected={selected}
+          onSelect={setSelected}
+        />
+      ) : null}
+
+      {showLanes && lanes.length > 0 ? (
         <div className="team-container">
           <span className="team-container-label">
             {t("team.nodeKind.team")}
@@ -690,6 +1207,31 @@ export function TeamPage({ client }: { client: PagesClient }) {
             {selectedAgentId ? (
               <><dt>{t("team.detail.agent")}</dt><dd>{selectedAgentId}</dd></>
             ) : null}
+            {selectedNode !== undefined && isAgentNode(selectedNode) && selectedNode.worker ? (
+              <>
+                {selectedNode.worker.role ? (
+                  <><dt>{t("team.detail.workerRole")}</dt><dd>{selectedNode.worker.role}</dd></>
+                ) : null}
+                {selectedNode.worker.lifecycle ? (
+                  <><dt>{t("team.detail.lifecycle")}</dt><dd>{t(`teamHome.workerLifecycle.${selectedNode.worker.lifecycle}`)}</dd></>
+                ) : null}
+                {selectedNode.worker.personaId ? (
+                  <><dt>{t("team.detail.persona")}</dt><dd>{selectedNode.worker.personaId}</dd></>
+                ) : null}
+                {selectedNode.worker.model ? (
+                  <><dt>{t("team.detail.model")}</dt><dd>{selectedNode.worker.model}</dd></>
+                ) : null}
+                {selectedNode.worker.thinking ? (
+                  <><dt>{t("team.detail.thinking")}</dt><dd>{selectedNode.worker.thinking}</dd></>
+                ) : null}
+                {selectedNode.worker.cli ? (
+                  <><dt>{t("team.detail.cli")}</dt><dd>{selectedNode.worker.cli}</dd></>
+                ) : null}
+                {teamWorkerIsTeacher(selectedNode) ? (
+                  <><dt>{t("team.detail.teacher")}</dt><dd>{t("teamHome.badge.teacher")}</dd></>
+                ) : null}
+              </>
+            ) : null}
             {selectedLifecycle ? (
               <>
                 <dt>{t("team.detail.mode")}</dt><dd>{t(MODE_KEY[selectedLifecycle.executionMode])}</dd>
@@ -706,18 +1248,61 @@ export function TeamPage({ client }: { client: PagesClient }) {
             <dt>{t("team.detail.created")}</dt><dd>{formatTime(selectedNode.createdAt, resolvedLanguage)}</dd>
             <dt>{t("team.detail.lastActivity")}</dt><dd>{formatTime(selectedNode.lastActivityAt, resolvedLanguage)}</dd>
           </dl>
+          {demoMode && selectedAgentNode ? (
+            <section className="team-demo-controls" aria-label={t("team.demo.controls")}>
+              <h3>{t("team.demo.controlsTitle")}</h3>
+              <p className="muted small">{t("team.demo.controlsHint")}</p>
+              <div className="team-demo-actions">
+                <button type="button" className="btn small outline" onClick={() => runDemoAction("spawn")}>
+                  {t("team.demo.action.spawn")}
+                </button>
+                <button
+                  type="button"
+                  className="btn small outline"
+                  disabled={selectedAgentNode.status === "parked" || selectedAgentNode.status === "aborted"}
+                  onClick={() => runDemoAction("pause")}
+                >
+                  {t("team.demo.action.pause")}
+                </button>
+                <button
+                  type="button"
+                  className="btn small outline"
+                  disabled={selectedAgentNode.status === "running"}
+                  onClick={() => runDemoAction("resume")}
+                >
+                  {t("team.demo.action.resume")}
+                </button>
+                <button
+                  type="button"
+                  className="btn small outline"
+                  disabled={selectedAgentNode.status === "aborted"}
+                  onClick={() => runDemoAction("stop")}
+                >
+                  {t("team.demo.action.stop")}
+                </button>
+                <button type="button" className="btn small outline" onClick={() => runDemoAction("message")}>
+                  {t("team.demo.action.message")}
+                </button>
+              </div>
+            </section>
+          ) : null}
           {selectedNode.kind === "db-room" ? <section aria-label={selectedNode.displayName}>
             <h3>{selectedNode.displayName} · #{selectedNode.lastSeq ?? 0}</h3>
             <ol className="team-room-history">
-              {(selectedNode.events ?? []).map(event => <li key={event.seq}><b>{event.senderName}</b> <time dateTime={event.sentAt}>{formatTime(event.sentAt, resolvedLanguage)}</time><p>{event.body}</p></li>)}
+              {(Array.isArray(selectedNode.events) ? selectedNode.events : []).map(event => <li key={event.seq}><b>{event.senderName}</b> <time dateTime={event.sentAt}>{formatTime(event.sentAt, resolvedLanguage)}</time><p>{event.body}</p></li>)}
             </ol>
-            <TeamRoomComposer
-              key={selectedNode.nodeId}
-              client={client}
-              room={selectedNode}
-              members={selectedRoomMembers}
-              onPosted={refresh}
-            />
+            {demoMode ? (
+              <p className="team-demo-room-note muted small">{t("team.demo.roomDisabled")}</p>
+            ) : (
+              <TeamRoomComposer
+                key={selectedNode.nodeId}
+                client={client}
+                room={selectedNode}
+                members={selectedRoomMembers}
+                {...(selectedRoomOwnerSessionId !== undefined ? { ownerSessionId: selectedRoomOwnerSessionId } : {})}
+                onPosted={refresh}
+              />
+            )}
           </section> : null}
         </aside>
       ) : null}

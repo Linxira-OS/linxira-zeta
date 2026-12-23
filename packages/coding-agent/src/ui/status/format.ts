@@ -4,6 +4,7 @@
  */
 import * as os from "node:os";
 import * as path from "node:path";
+import { truncateStart } from "@linxiraos/pi-tui/text/width";
 import type { SymbolSet } from "@linxiraos/pi-tui/theme/contract";
 import { formatNumber, normalizePremiumRequests } from "@linxiraos/pi-utils";
 import type { TspTone } from "@linxiraos/pi-wire";
@@ -50,15 +51,30 @@ export function contextTone(level: ContextLevel): TspTone | undefined {
 	return level === "normal" ? undefined : "warning";
 }
 
-/** `25.0%/200K`; `<tokens>/?` when the window is unknown (`?` percent while usage is unknown). */
-export function formatContextUsage(percent: number | null, window: number, tokens: number): string {
-	if (!Number.isFinite(window) || window <= 0) return `${formatNumber(tokens)}/?`;
-	return `${percent === null ? "?" : `${percent.toFixed(1)}%`}/${formatNumber(window)}`;
+/** ` ×N` for a compaction count; empty before the first and for non-positive values. */
+export function compactionCountMark(compactions: number | null | undefined): string {
+	return compactions && compactions > 0 ? ` ×${compactions}` : "";
 }
 
-/** ` ×2` after the context window (`1M ×2`): the active branch was compacted twice; empty before the first. */
+/**
+ * `25.0%/200K`, with the compaction mark after the context window
+ * (`25.0%/200K ×2`); `?` percent while usage is unknown (`?/200K ×2`), and
+ * `<tokens>/?` (then any mark) when the window is unknown.
+ */
+export function formatContextUsage(
+	percent: number | null,
+	window: number,
+	tokens: number,
+	compactions?: number,
+): string {
+	const mark = compactionCountMark(compactions);
+	if (!Number.isFinite(window) || window <= 0) return `${formatNumber(tokens)}/?${mark}`;
+	return `${percent === null ? "?" : `${percent.toFixed(1)}%`}/${formatNumber(window)}${mark}`;
+}
+
+/** ` ×2`: the active branch was compacted twice; empty before the first. */
 export function compactionMark(context: StatusContext): string {
-	return context.compactions ? ` ×${context.compactions}` : "";
+	return compactionCountMark(context.compactions);
 }
 
 /** What a billing summary covers. */
@@ -171,7 +187,7 @@ export function displayCwd(
 	return { text: options.abbreviate ? shortenPath(text, home) : text, scratch };
 }
 
-/** `text` kept to `max` characters from its end, led by `…` when cut. */
+/** `text` kept to `max` cells from its end, led by `…` when cut. */
 export function clampStart(text: string, max: number): string {
-	return text.length <= max ? text : `…${text.slice(-Math.max(0, max - 1))}`;
+	return truncateStart(text, Math.max(0, Math.trunc(max)), "…");
 }

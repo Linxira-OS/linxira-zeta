@@ -294,7 +294,9 @@ describe("startup prepaint frame", () => {
 			autocompleteMaxVisible: cfgAutocompleteMaxVisible.get(settings),
 			vim: cfgTuiVimMode.get(settings),
 			imeSafeCursor: cfgTuiImeSafeCursor.get(settings),
-			screen: cfgTuiScreen.get(settings),
+			// These cases exercise the inline prepaint/native-history contract;
+			// the launch default (fullscreen) is covered by attach-screen-mode.
+			screen: "inline",
 		};
 	});
 

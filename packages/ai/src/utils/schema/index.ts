@@ -9,6 +9,7 @@ export * from "./fields";
 export * from "./json-schema-validator";
 export * from "./meta-validator";
 export * from "./normalize";
+export * from "./regex";
 export * from "./spill";
 export * from "./strict-tool-validation";
 export * from "./types";

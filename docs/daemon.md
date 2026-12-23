@@ -16,11 +16,13 @@ zetacode daemon install-autostart
 zetacode daemon uninstall-autostart
 ```
 
-`zetacode` with no arguments starts its own interactive process. It connects to
-the live machine-wide backend when one is reachable, but never starts one; if
-none is reachable it stays local. print/protocol runs may follow
-`backend.enabled` (see [Backend mode](#backend-mode)); attaching is otherwise a
-separate surface.
+`zetacode` with no arguments starts its own interactive process. With
+`backend.enabled` on, it reuses or starts the machine-wide backend; `--standalone`
+keeps it local. Print/json runs use a reachable backend when `backend.enabled`
+is on and stay local when none is reachable; explicit `--backend`/`--attach*`
+flags fail closed. ACP has a host mode governed by the same switch (`--standalone`
+keeps ACP local); RPC stays local and rejects explicit backend flags. Attaching
+is otherwise a separate surface.
 `start` accepts the same exposure flags as `serve` (`--host`, `--tls`,
 `--tls-cert`, `--tls-key`, `--allow-plain-http`, `--channels`), and the same
 refusals apply: a non-loopback bind still needs `remote.token` and TLS (or an
@@ -35,13 +37,16 @@ enable a background service.
 - **Off** — every bare `zetacode` launch is a local process. Nothing is
   auto-started, probed, or attached.
 - **On** — a bare interactive TUI reuses the one default backend when it is
-  live, or starts it before opening the session. A bare print/protocol
-  `zetacode` becomes a backend client when one is reachable.
+  live, or starts it before opening the session. A bare print/json `zetacode`
+  becomes a backend client when one is reachable and otherwise stays local; a
+  bare ACP launch uses host mode (and starts/reuses the host).
 - **`--standalone`** — force a local process even while the switch is on. It
   never registers or listens, and may coexist with the backend.
-- Explicit `--attach`, `--attach-session`, `--attach-new`, `--backend`, and
-  `--backend-url` still select backend mode on their own; the switch governs
-  the print/protocol default, not an explicit request or the TUI.
+- Explicit `--attach`, `--attach-session`, `--attach-new`, `--backend`,
+  `--backend-url`, and `--backend-own` still select backend mode on their own;
+  the switch governs the implicit TUI/print/ACP default, not an explicit request.
+  The standalone `zeta` bin rejects these flags (naming `zetacode`), and RPC
+  modes always run locally and reject them.
 
 ```sh
 zetacode backend status [--json]
@@ -57,7 +62,7 @@ zetacode backend logs
 | Action | Behaviour |
 | --- | --- |
 | `on` | Sets `backend.enabled=true`, records `backend.workspace` (default: the stable `~/.zeta/workspace`), and starts the hidden detached backend there. Idempotent: an already-running backend is reported, not duplicated. Refuses when more than one live backend is registered. |
-| `off` | Sets `backend.enabled=false` immediately. New clients become local; running turns are allowed to finish (drained) before the backend is stopped. `--timeout` bounds the wait; `--force` stops immediately. After the backend stops, attach replicas under `<config root>/backend` are imported into normal resume history, so a standalone `zetacode --resume` can reopen the full backend conversation. Attach mirrors for a backend whose transcript is not already in this client's standard sessions tree are written into that tree, so `/resume` finds them even while the backend keeps running. `backend on` during a drain cancels the drain and leaves the backend running. |
+| `off` | Sets `backend.enabled=false` immediately. New clients become local; active work is drained before the backend is stopped. Drain uses the full backend work state (running turns, admitted submissions, queued input, pending approvals/dialogs, active subagents, and registered probes), not only busy turn ids. `--timeout` bounds the wait; `--force` stops immediately. After the backend stops, attach replicas under `<config root>/backend` are imported into normal resume history, so a standalone `zetacode --resume` can reopen the full backend conversation. Attach mirrors for a backend whose transcript is not already in this client's standard sessions tree are written into that tree, so `/resume` finds them even while the backend keeps running. `backend on` during a drain cancels the drain and leaves the backend running. |
 | `status` | Prints the switch, default workspace, backend pid/URLs, and running-session count. `--json` is machine-readable. |
 | `doctor` | Read-only machine check: live host count/pid/version/URLs, own-instance roots, the daemon record, config/session/replica roots, `models.yml` path and mtime, a warning when it changed after the live host started, replica count, and stale registrations removed by the sweep. `--json` is stable for scripts. |
 | `logs` | Prints the tail of the same daemon log. |
@@ -75,7 +80,8 @@ A newer client that finds an older backend endpoint does not kill it:
 | --- | --- |
 | Implicit backend launch | Discovers the old backend, asks `POST /api/server/handoff` for an idle handoff; if it answers `READY`, the old process flushes sessions, releases its ports, starts the new version, and exits. If the handoff route is missing or unhealthy and the host is idle, it performs the same non-forced restart as `backend migrate`; if the host answers `BUSY`, the client starts a same-version backend beside it (`--backend-own` semantics, free ports). A live host is never terminated before handoff or restart. |
 | `backend handoff` | Same protocol from the command line. Refuses with the exact busy reasons; never forces. |
-| `backend restart` | Idle check first. Busy → refuses and prints the reasons plus the `--force` hint. `--force` flushes transcripts, terminates only the selected pid, starts the current installed version on its ports, waits for health, and reports failure. Never touches another instance. |
+| `backend restart` | Idle check first. Busy → refuses and prints the reasons plus the `--force` hint. `--force` flushes transcripts, terminates only the selected pid, starts the current installed version on its ports, waits for health, and reports failure. Never touches another instance. The attached `POST /api/server/restart` route follows the same rule: loopback-only, answers `409` with `{ accepted: false, reason: "busy", reasons }` while work is active, and restarts only when the local caller explicitly sends `{ force: true }`. |
+| Attach reconnect recovery | Recovery is non-forced: it re-reads backend work state and refuses to restart a host with a turn, dialog, queued input, or subagent in flight, leaving the busy host running. |
 | `backend migrate` | Every live different-version backend is offered an idle handoff to this CLI's version on its own ports; if the handoff route is missing, an idle host gets a non-forced restart. Busy hosts and isolated `--backend-own` instances are left alone unless `--wait` gives them a bounded retry window. Then imports attach replicas into resume history. Reports each target and exits nonzero if any host could not migrate. |
 | Explicit `--attach`/`--attach-session` | Fails closed on a version mismatch; it never switches to another backend. |
 | `--backend-own` | Starts an isolated backend on free ports and a private runtime root; never discovers or reuses one. |
@@ -105,7 +111,9 @@ Isolated instances (`--backend-own`, `serve --own-instance <root>`) also
 self-retire: a newer instance writes `<root>/retire.json` for older own
 instances of a different version. The old process exits only after the marker's
 TTL (default 60s) *and* when it is idle with no live session, logging the reason
-to the audit trail and keeping session files on disk.
+to the audit trail and keeping session files on disk. Their `own: true` per-pid
+registry records are visible only to the owning pid: other launches never
+discover, probe, reuse, or hand off an isolated instance.
 
 ## Installation forms and autostart
 
@@ -118,11 +126,13 @@ form, not to `zetacode` startup:
 | Arch/pacman package | the package may register a user service; the service starts `serve`, not a TUI | package metadata / explicit `systemctl --user enable` |
 | Desktop installer | the Electron shell owns its bundled service lifecycle for that app | the installer or desktop login item |
 
-A TUI launch with backend mode on reuses a healthy Host or starts one before
-opening its session; `--standalone` (or `backend.enabled: false`) keeps it local.
-It never asks the installer, package service, or desktop shell to start serve.
-On the npm form the Host therefore starts with the first TUI launch, not at
-login; only the bundled desktop install owns a login item.
+A `zetacode` TUI launch with backend mode on reuses a healthy Host or starts one
+before opening its session; `--standalone` (or `backend.enabled: false`) keeps
+it local. Bare `zeta` is always standalone and never starts or discovers a
+Host. A TUI never asks the installer, package service, or desktop shell to
+start serve. On the npm form the Host therefore starts with the first
+`zetacode` launch, not at login; only the bundled desktop install owns a login
+item.
 
 ## Lifecycle
 

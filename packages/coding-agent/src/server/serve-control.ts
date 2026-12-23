@@ -7,6 +7,8 @@
  * dependency direction: gateway → control plane, never gateway → command.
  */
 
+import { backendWorkState } from "./idle-state";
+
 export type ServeRestartHandler = () => void | Promise<void>;
 
 /**
@@ -28,13 +30,30 @@ export function canRestartServe(): boolean {
 	return restartHandler !== null;
 }
 
+/** Body a caller may post to `/api/server/restart`. */
+export interface ServeRestartRequest {
+	/** Restart even while the backend has active work. */
+	force?: boolean;
+}
+
+export type ServeRestartReply =
+	| { accepted: true }
+	| { accepted: false; reason: "busy"; reasons: string[] }
+	| { accepted: false; reason: string };
+
 /**
  * Accept a restart request and run the handler in the background so the HTTP
- * response can flush before the listener goes down. The caller is expected to
- * reconnect; clients that see the socket close without a new identity record
- * should retry discovery.
+ * response can flush before the listener goes down. Active work (turns,
+ * dialogs, queued input, admitted submissions, subagents) refuses the restart
+ * unless the caller explicitly forces it. The caller is expected to reconnect;
+ * clients that see the socket close without a new identity record should retry
+ * discovery.
  */
-export function requestServeRestart(): { accepted: boolean; reason?: string } {
+export function requestServeRestart(request: ServeRestartRequest = {}): ServeRestartReply {
+	if (request.force !== true) {
+		const state = backendWorkState();
+		if (!state.idle) return { accepted: false, reason: "busy", reasons: state.reasons };
+	}
 	const handler = restartHandler;
 	if (!handler) return { accepted: false, reason: "this server was not started by `zetacode serve`" };
 	const timer = setTimeout(() => {

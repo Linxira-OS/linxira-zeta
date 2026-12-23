@@ -24,6 +24,7 @@ import {
 } from "../channels/instance-lock";
 import { formatCredentialIdentity, runCredentialLogin, type CredentialLoginResult } from "../channels/credential-login";
 import { renderTerminalQr } from "../channels/qr-terminal";
+import { DEFAULT_SLACK_OAUTH_SCOPES, runSlackOAuthLogin } from "../channels/slack-oauth";
 import {
 	runWechatLogin,
 	wechatQrDisplayPayload,
@@ -126,13 +127,20 @@ export default class Channels extends Command {
 	static flags = {
 		json: Flags.boolean({ description: "Machine-readable JSON on stdout" }),
 		timeout: Flags.integer({
-			description: "Seconds to wait for a WeChat scan (login; default 180)",
+			description: "Seconds to wait for a WeChat scan or Slack browser authorization (login; default 180)",
 			default: 180,
 		}),
 		"app-id": Flags.string({ description: "Feishu app id (login feishu instance)" }),
 		"app-secret": Flags.string({ description: "Feishu app secret (login feishu instance)" }),
 		domain: Flags.string({ description: "Feishu deployment: feishu or lark", options: ["feishu", "lark"] }),
-		token: Flags.string({ description: "Bot token / OneBot access token" }),
+		token: Flags.string({ description: "Bot token / OneBot or Slack access token" }),
+		"app-token": Flags.string({ description: "Slack app-level token (xapp-…, Socket Mode)" }),
+		oauth: Flags.boolean({ description: "Slack: install the app via browser OAuth (oauth.v2.access)" }),
+		"client-id": Flags.string({ description: "Slack OAuth client id" }),
+		"client-secret": Flags.string({ description: "Slack OAuth client secret" }),
+		"redirect-uri": Flags.string({ description: "Slack OAuth redirect URI (exact registered URL)" }),
+		scopes: Flags.string({ description: "Slack OAuth bot scopes (comma or space separated)" }),
+		pkce: Flags.boolean({ description: "Slack OAuth: use PKCE (requires PKCE enabled on the Slack app)" }),
 		endpoint: Flags.string({ description: "OneBot WebSocket URL (forward mode)" }),
 		mode: Flags.string({ description: "OneBot transport: forward or reverse", options: ["forward", "reverse"] }),
 		port: Flags.integer({ description: "Reverse OneBot listen port" }),
@@ -143,6 +151,8 @@ export default class Channels extends Command {
 		`# Pair a WeChat instance\n  ${CLI_BIN_NAME} channels login wx-main`,
 		`# Validate a Feishu instance\n  ${CLI_BIN_NAME} channels login fs-roleplay --app-id cli_… --app-secret …`,
 		`# Validate a Discord instance\n  ${CLI_BIN_NAME} channels login dc-roleplay --token MTIz…`,
+		`# Validate a Slack instance (Socket Mode)\n  ${CLI_BIN_NAME} channels login slack-main --token xoxb-… --app-token xapp-…`,
+		`# Install a Slack app via browser OAuth\n  ${CLI_BIN_NAME} channels login slack-main --oauth --client-id … --client-secret … --app-token xapp-…`,
 		`# Validate an OneBot instance\n  ${CLI_BIN_NAME} channels login qq-pm --endpoint ws://127.0.0.1:3001 --token abc`,
 	];
 
@@ -180,7 +190,10 @@ export default class Channels extends Command {
 						.filter(Boolean)
 						.join(", ");
 					console.log(
-						`  ${entry.id.padEnd(14)} ${entry.platform.padEnd(9)} ${state}  agent=${entry.agentProfileId}  target=${entry.targetDisplay}  peers=${entry.boundPeers}  login=${entry.login}`,
+						`  ${entry.id.padEnd(14)} ${entry.platform.padEnd(9)} ${state}  agent=${entry.agentProfileId}  target=${entry.targetDisplay}  peers=${entry.boundPeers}  login=${entry.login}` +
+							(entry.accountHolder
+								? `  holder=${entry.accountHolder.host}:${entry.accountHolder.pid}${entry.accountHolder.stale ? " (stale)" : ""}`
+								: ""),
 					);
 				}
 				console.log("");
@@ -211,16 +224,27 @@ export default class Channels extends Command {
 				const instanceId = requireInstance(action, args.channel);
 				const instance = webConfig.getChannelInstance(instanceId);
 				if (!instance) throw new CliUsageError(`Unknown channel instance "${instanceId}".`);
+				if (flags.oauth === true && instance.platform !== "slack") {
+					throw new CliUsageError("--oauth is only supported for Slack channel instances.");
+				}
 				if (instance.platform !== "wechat") {
 					await this.#loginCredentials(
 						instanceId,
 						instance.platform,
 						{
 							json: flags.json === true,
+							timeout: flags.timeout,
 							appId: flags["app-id"],
 							appSecret: flags["app-secret"],
 							domain: flags.domain as "feishu" | "lark" | undefined,
 							token: flags.token,
+							appToken: flags["app-token"],
+							oauth: flags.oauth === true,
+							clientId: flags["client-id"],
+							clientSecret: flags["client-secret"],
+							redirectUri: flags["redirect-uri"],
+							scopes: flags.scopes,
+							pkce: flags.pkce === true,
 							endpoint: flags.endpoint,
 							mode: flags.mode as "forward" | "reverse" | undefined,
 							port: flags.port,
@@ -317,25 +341,142 @@ export default class Channels extends Command {
 		if (result.state !== "connected") process.exitCode = 1;
 	}
 
-	async #loginCredentials(
+	async #loginSlackOAuth(
 		instanceId: string,
-		platform: "feishu" | "telegram" | "discord" | "qq",
 		options: {
 			json: boolean;
+			timeout?: number;
+			clientId?: string;
+			clientSecret?: string;
+			redirectUri?: string;
+			scopes?: string;
+			pkce?: boolean;
+			appToken?: string;
+		},
+		webConfig: WebConfig,
+	): Promise<void> {
+		const instance = webConfig.getChannelInstance(instanceId);
+		if (!instance) throw new CliUsageError(`Unknown channel instance "${instanceId}".`);
+		const stored = instance.options?.slackOAuth ?? {};
+		const storedText = (key: keyof typeof stored): string =>
+			typeof stored[key] === "string" ? (stored[key] as string) : "";
+		const clientId =
+			options.clientId?.trim() ||
+			storedText("clientId") ||
+			(options.json ? "" : await promptFor("Slack OAuth Client ID: ", false));
+		const pkce = options.pkce === true || stored.pkce === true;
+		const clientSecret =
+			options.clientSecret?.trim() ||
+			storedText("clientSecret") ||
+			(options.json || pkce ? "" : await promptFor("Slack OAuth Client Secret: ", true));
+		const redirectUri = options.redirectUri?.trim() || storedText("redirectUri") || undefined;
+		const scopes = options.scopes?.trim() || storedText("scopes") || DEFAULT_SLACK_OAUTH_SCOPES;
+		const usage = `${CLI_BIN_NAME} channels login ${instanceId} --oauth --client-id <id> --client-secret <secret> [--app-token <xapp-…>]`;
+		if (!clientId) throw new CliUsageError(`Missing Slack OAuth Client ID. Usage: ${usage}`);
+		if (!clientSecret && !pkce) throw new CliUsageError(`Missing Slack OAuth Client Secret. Usage: ${usage}`);
+		const appToken = options.appToken?.trim() || undefined;
+		if (!options.json) process.stdout.write(chalk.dim("Opening Slack authorization in your browser…\n"));
+		const result = await runSlackOAuthLogin({
+			webConfig,
+			instanceId,
+			clientId,
+			clientSecret: clientSecret || undefined,
+			redirectUri,
+			scopes,
+			pkce,
+			appToken,
+			timeoutMs: Math.max(1, options.timeout ?? 180) * 1_000,
+			openBrowser: true,
+			onAuth: info => {
+				if (options.json) return;
+				process.stdout.write(
+					chalk.dim(
+						`If your browser did not open, authorize here:\n${info.url}\n\nWaiting for Slack to redirect…\n`,
+					),
+				);
+			},
+			onProgress: message => {
+				if (!options.json) process.stderr.write(chalk.dim(`${message}\n`));
+			},
+			requestAppToken:
+				!options.json && !appToken && process.stdin.isTTY
+					? () => promptFor("Slack app-level token (xapp-…, Socket Mode; press Enter to skip): ", true)
+					: undefined,
+		});
+		if (options.json) {
+			writeJson({
+				instanceId,
+				platform: "slack",
+				state: result.state,
+				identity: result.identity,
+				credentialsPersisted: result.credentialsPersisted,
+				botTokenStored: result.botTokenStored,
+				appTokenRequired: result.appTokenRequired,
+				appTokenStored: result.appTokenStored,
+				...(result.nextStep ? { nextStep: result.nextStep } : {}),
+				...(result.error ? { error: result.error } : {}),
+			});
+		} else if (result.state === "connected") {
+			const who = formatCredentialIdentity(result.identity);
+			process.stdout.write(
+				chalk.green(
+					`\nSlack instance ${instanceId} connected${who ? ` as ${who}` : ""}. Credentials saved to ${webConfig.path}.\n`,
+				),
+			);
+			if (result.appTokenRequired) {
+				process.stdout.write(
+					chalk.yellow(
+						`\nSlack OAuth cannot create an app-level token (xapp-…) for Socket Mode.\n${result.nextStep}\n`,
+					),
+				);
+			}
+		} else {
+			process.stderr.write(
+				chalk.red(`\nSlack login ${result.state === "timeout" ? "timed out" : "failed"}: ${result.error}\n`),
+			);
+		}
+		if (result.state !== "connected") process.exitCode = 1;
+	}
+
+	async #loginCredentials(
+		instanceId: string,
+		platform: "feishu" | "telegram" | "discord" | "qq" | "slack",
+		options: {
+			json: boolean;
+			timeout?: number;
 			appId?: string;
 			appSecret?: string;
 			domain?: "feishu" | "lark";
 			token?: string;
+			appToken?: string;
+			oauth?: boolean;
+			clientId?: string;
+			clientSecret?: string;
+			redirectUri?: string;
+			scopes?: string;
+			pkce?: boolean;
 			endpoint?: string;
 			mode?: "forward" | "reverse";
 			port?: number;
 		},
 		webConfig: WebConfig,
 	): Promise<void> {
+		if (platform === "slack" && options.oauth === true) {
+			await this.#loginSlackOAuth(instanceId, options, webConfig);
+			return;
+		}
 		const instance = webConfig.getChannelInstance(instanceId);
 		if (!instance) throw new CliUsageError(`Unknown channel instance "${instanceId}".`);
 		const label =
-			platform === "feishu" ? "Feishu" : platform === "discord" ? "Discord" : platform === "qq" ? "QQ" : "Telegram";
+			platform === "feishu"
+				? "Feishu"
+				: platform === "discord"
+					? "Discord"
+					: platform === "qq"
+						? "QQ"
+						: platform === "slack"
+							? "Slack"
+							: "Telegram";
 		const stored = instance.credentials;
 		const field = (key: string): string => (typeof stored[key] === "string" ? (stored[key] as string) : "");
 		let result: CredentialLoginResult;
@@ -360,6 +501,23 @@ export default class Channels extends Command {
 				appSecret,
 				domain: options.domain ?? (field("domain") as "feishu" | "lark") ?? "feishu",
 			});
+		} else if (platform === "slack") {
+			const botToken =
+				options.token?.trim() ||
+				field("botToken") ||
+				(options.json ? "" : await promptFor("Slack bot token (xoxb-…): ", true));
+			const appToken =
+				options.appToken?.trim() ||
+				field("appToken") ||
+				(options.json ? "" : await promptFor("Slack app-level token (xapp-…): ", true));
+			if (!botToken || !appToken) {
+				throw new CliUsageError(
+					`Missing Slack credentials. Usage: ${CLI_BIN_NAME} channels login ${instanceId} --token <xoxb-…> --app-token <xapp-…>`,
+				);
+			}
+			if (!options.json)
+				process.stdout.write(chalk.dim("Validating with Slack (auth.test + apps.connections.open)…\n"));
+			result = await runCredentialLogin(platform, { webConfig, instanceId, botToken, appToken });
 		} else if (platform === "discord") {
 			const token =
 				options.token?.trim() ||

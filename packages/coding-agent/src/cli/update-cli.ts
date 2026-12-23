@@ -20,13 +20,13 @@ import {
 	isEnoent,
 	logger,
 	pathIsWithinLexical,
+	runHiddenCommand,
 	shippedCliAssetName,
 	VERSION,
 	WhichCachePolicy,
 } from "@linxiraos/pi-utils";
 import chalk from "@linxiraos/pi-utils/chalk";
 import { type FileLockHandle, tryAcquireFileLock, withFileLock } from "@linxiraos/pi-utils/file-lock";
-import { $ } from "bun";
 import { Settings, settings } from "../config/settings";
 import { hostHasInheritableConsole } from "../eval/py/spawn-options";
 import {
@@ -229,9 +229,9 @@ export interface BinaryReplacementOptions {
 async function getBunGlobalBinDir(): Promise<string | undefined> {
 	if (!$which("bun")) return undefined;
 	try {
-		const result = await $`bun pm bin -g`.quiet().nothrow();
+		const result = await runHiddenCommand(["bun", "pm", "bin", "-g"]);
 		if (result.exitCode !== 0) return undefined;
-		const output = result.text().trim();
+		const output = result.stdout.trim();
 		return output.length > 0 ? output : undefined;
 	} catch {
 		return undefined;
@@ -241,9 +241,9 @@ async function getBunGlobalBinDir(): Promise<string | undefined> {
 async function getNpmGlobalBinDir(): Promise<string | undefined> {
 	if (!$which("npm")) return undefined;
 	try {
-		const result = await $`npm prefix -g`.quiet().nothrow();
+		const result = await runHiddenCommand(["npm", "prefix", "-g"]);
 		if (result.exitCode !== 0) return undefined;
-		const prefix = result.text().trim();
+		const prefix = result.stdout.trim();
 		if (prefix.length === 0) return undefined;
 		return process.platform === "win32" ? prefix : path.join(prefix, "bin");
 	} catch {
@@ -255,9 +255,9 @@ async function getHomebrewFormulaPrefix(): Promise<string | undefined> {
 	if (!$which("brew")) return undefined;
 	for (const formula of [HOMEBREW_FORMULA, APP_NAME]) {
 		try {
-			const result = await $`brew --prefix ${formula}`.quiet().nothrow();
+			const result = await runHiddenCommand(["brew", "--prefix", formula]);
 			if (result.exitCode !== 0) continue;
-			const output = result.text().trim();
+			const output = result.stdout.trim();
 			if (output.length > 0) return output;
 		} catch {}
 	}
@@ -267,10 +267,9 @@ async function getHomebrewFormulaPrefix(): Promise<string | undefined> {
 async function getMiseBinDirs(): Promise<string[]> {
 	if (!$which("mise")) return [];
 	try {
-		const result = await $`mise bin-paths ${MISE_TOOL}`.quiet().nothrow();
+		const result = await runHiddenCommand(["mise", "bin-paths", MISE_TOOL]);
 		if (result.exitCode !== 0) return [];
-		return result
-			.text()
+		return result.stdout
 			.split(/\r?\n/)
 			.map(line => line.trim())
 			.filter(line => line.length > 0);
@@ -895,9 +894,9 @@ export async function pruneBunInstallCache(
 
 async function resolveBunInstallCacheDir(): Promise<string | undefined> {
 	try {
-		const result = await $`bun pm cache`.quiet().nothrow();
+		const result = await runHiddenCommand(["bun", "pm", "cache"]);
 		if (result.exitCode !== 0) return undefined;
-		const output = result.text().trim();
+		const output = result.stdout.trim();
 		return output.length > 0 ? output : undefined;
 	} catch {
 		return undefined;
@@ -928,8 +927,8 @@ export function resolveBunGlobalNodeModulesDirFromLocations({
 
 async function resolveBunGlobalNodeModulesDir(cacheDir: string): Promise<string | undefined> {
 	try {
-		const result = await $`bun pm bin -g`.quiet().nothrow();
-		const globalBinDir = result.exitCode === 0 ? result.text().trim() : undefined;
+		const result = await runHiddenCommand(["bun", "pm", "bin", "-g"]);
+		const globalBinDir = result.exitCode === 0 ? result.stdout.trim() : undefined;
 		return resolveBunGlobalNodeModulesDirFromLocations({
 			globalDir: process.env.BUN_INSTALL_GLOBAL_DIR,
 			globalBinDir,
@@ -994,9 +993,9 @@ export function parseReportedVersion(output: string): string | undefined {
 
 async function reportedVersionAtPath(binaryPath: string): Promise<string | undefined> {
 	try {
-		const result = await $`${binaryPath} --version`.quiet().nothrow();
+		const result = await runHiddenCommand([binaryPath, "--version"]);
 		if (result.exitCode !== 0) return undefined;
-		return parseReportedVersion(result.text().trim());
+		return parseReportedVersion(result.stdout.trim());
 	} catch {
 		return undefined;
 	}
@@ -1086,12 +1085,12 @@ function formatVerificationFailure(result: InstalledVersionVerification, expecte
 export async function syncRelayAfterVerifiedUpdate(launcher: string | undefined): Promise<void> {
 	if (!launcher) return;
 	try {
-		const result = await $`${launcher} browser-relay sync`.quiet().nothrow();
+		const result = await runHiddenCommand([launcher, "browser-relay", "sync"]);
 		if (result.exitCode !== 0) {
 			logger.warn("browser relay sync after update failed", {
 				launcher,
 				exitCode: result.exitCode,
-				error: result.stderr.toString().trim(),
+				error: result.stderr.trim(),
 			});
 		}
 	} catch (error) {
@@ -1143,7 +1142,7 @@ async function removeBackupBestEffort(filePath: string): Promise<boolean> {
 		// retain the file for a later sweep.
 		let provenUnused = false;
 		try {
-			const result = await $`/usr/sbin/lsof -t -- ${filePath}`.quiet().nothrow();
+			const result = await runHiddenCommand(["/usr/sbin/lsof", "-t", "--", filePath]);
 			provenUnused = result.exitCode === 1 && result.stdout.length === 0 && result.stderr.length === 0;
 		} catch {
 			// lsof missing or failed to spawn — retain conservatively.
@@ -1492,8 +1491,8 @@ function packageManagerMigrationSteps(manager: "bun" | "npm", release: ReleaseIn
 			for (const pkg of buildRenameCleanupPackages(release.packages, nativeTag)) {
 				const result =
 					manager === "bun"
-						? await $`bun remove -g ${pkg}`.quiet().nothrow()
-						: await $`npm uninstall -g ${pkg}`.quiet().nothrow();
+						? await runHiddenCommand(["bun", "remove", "-g", pkg])
+						: await runHiddenCommand(["npm", "uninstall", "-g", pkg]);
 				if (pkg === PACKAGE) agentExit = result.exitCode;
 			}
 			return agentExit;
@@ -1546,8 +1545,8 @@ export async function migrateRenamedInstall(release: ReleaseInfo, steps: RenameM
 
 /** Older bun releases predate `--minimum-release-age` and reject unknown flags, so probe the installed help output before passing it. */
 async function bunSupportsReleaseAgeOverride(): Promise<boolean> {
-	const help = await $`bun install --help`.quiet().nothrow();
-	return help.exitCode === 0 && /--minimum-release-age\b/.test(help.text());
+	const help = await runHiddenCommand(["bun", "install", "--help"]);
+	return help.exitCode === 0 && /--minimum-release-age\b/.test(help.stdout);
 }
 
 /**
@@ -1557,8 +1556,8 @@ async function bunSupportsReleaseAgeOverride(): Promise<boolean> {
  * ENOWORKSPACES before it ever reads the key.
  */
 async function npmSupportsReleaseAgeOverride(): Promise<boolean> {
-	const probe = await $`npm config get min-release-age`.cwd(os.tmpdir()).quiet().nothrow();
-	return probe.exitCode === 0 && probe.text().trim() !== "undefined";
+	const probe = await runHiddenCommand(["npm", "config", "get", "min-release-age"], { cwd: os.tmpdir() });
+	return probe.exitCode === 0 && probe.stdout.trim() !== "undefined";
 }
 
 /**
@@ -1741,8 +1740,8 @@ async function updateViaHomebrew(expectedVersion: string, force: boolean): Promi
 async function updateViaMise(expectedVersion: string, force: boolean): Promise<void> {
 	console.log(chalk.dim("Updating via mise..."));
 	const env = buildMiseUpdateEnv();
-	const help = await $`mise upgrade --help`.env(env).quiet().nothrow();
-	const supportsReleaseAgeOverride = help.exitCode === 0 && /(?:--minimum-release-age|--before)\b/.test(help.text());
+	const help = await runHiddenCommand(["mise", "upgrade", "--help"], { env });
+	const supportsReleaseAgeOverride = help.exitCode === 0 && /(?:--minimum-release-age|--before)\b/.test(help.stdout);
 	const args = buildMiseUpgradeArgs(supportsReleaseAgeOverride);
 	const exitCode = await runInstaller(["mise", ...args], env);
 	if (exitCode !== 0) {

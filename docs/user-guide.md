@@ -40,17 +40,25 @@ side by side on one machine. Override any of them with `--web-port`,
   WebSocket that terminal clients attach to.
 - Stats Dashboard: `127.0.0.1:43147` — usage, cost, request and tool panels,
   with an EN ⇄ 中文 switch in the top-right corner.
-- Scoped Zeta pages: `/pages/{team,rooms,im,models}` on the serve origin.
+- Scoped Zeta pages: `/pages/{home,team,rooms,im,models,board,plugins}` on the serve origin
+  (the identity advertises them only when the fallback bundle is built).
+  Open them with `/pages <name>` in the TUI or `zetacode pages open <name>`
+  (`/pages team` or `zetacode pages open team`; bare `/pages` opens `home`).
+  `/team home` and `/team hub` are TUI views, not the HTML Team page; the Team
+  page defaults to Lanes and offers a read-only Hex view.
   `zetacode serve` is the headless backend; there is no separate `zetacode
   web` product command. The archived Work Studio renderer is not a shipping
   surface.
 
-The terminal is the primary surface. A bare launch is a complete local TUI;
-backend mode is selected explicitly and attaches to the exact workspace and
-branch it belongs to:
+The terminal is the primary surface. `zeta` is always a standalone local
+process and never starts, discovers, or attaches to a Host; `zetacode
+--standalone` is the equivalent explicit local switch (ADR-0139). With
+`backend.enabled` on (the default), a bare `zetacode` interactive TUI reuses a
+live default Host or starts it before opening the session; backend mode also
+attaches to the exact workspace and branch it belongs to:
 
 ```bash
-zetacode                  # TUI; reuses or starts the default Host
+zetacode                  # TUI; reuses or starts the default Host (backend.enabled)
 zetacode --standalone     # pure local TUI (never touches a running backend)
 zetacode --attach         # attach to this directory's newest backend session
 zetacode attach --list    # sessions across repositories: id, cwd @ branch, age, name
@@ -63,7 +71,21 @@ zetacode --backend-own    # isolated backend owned by this launch (see below)
 `--attach`/`--backend` never fall back to a local session: if no backend is
 reachable, the client exits with a diagnostic. With multiple live backends,
 pass `--backend-url` or `--attach-session`; the client refuses to pick one
-silently.
+silently. `--standalone` cannot be combined with any explicit backend/attach
+flag; the launch fails with a usage error instead of quietly going local.
+
+Print/json launches (`-p`, `--mode json`, or piped stdin) use the backend when
+an explicit `--backend`/`--attach*`/`--backend-url`/`--backend-own` flag asks
+for it — failing closed with a non-zero exit when that backend is missing —
+and, with `backend.enabled` on, when a running backend is reachable; otherwise
+they stay local. RPC (`--mode rpc`/`rpc-ui`) always runs locally and rejects
+explicit backend/attach flags; use `zetacode acp` for host-owned protocol
+sessions or `zetacode -p --backend` for headless backend runs.
+
+`zeta` (the standalone product bin) rejects `--attach*`/`--backend*` flags with
+a usage error that names the `zetacode` equivalent; `zeta serve` and `zeta
+backend ...` still route to their management subcommands, so a standalone
+install can still run or administer the optional service.
 
 ### Isolated backends (`--backend-own`)
 
@@ -81,7 +103,8 @@ Each instance gets:
 - its own runtime root `~/.zeta/instances/<id>/` holding `agent/` (sessions,
   auth/state/cache), `meta.json`, and `serve.log`; the shared `serve.json`
   pointer is never rewritten — only the per-pid `serve/<pid>.json` record is
-  published, marked `own: true` with its `instanceRoot`;
+  published, marked `own: true` with its `instanceRoot`, and visible only to
+  the owning pid so unrelated launches cannot discover, reuse, or hand it off;
 - IM channel adapters hard off (`--no-channels`), the daemon-shared MCP pool
   off (`ZETA_MCP_SHARED=0`), and the browser relay/CDP disabled — no second
   bot, no shared MCP process, no relay port;
@@ -92,6 +115,34 @@ Session files stay under the instance root; dead roots are garbage-collected
 after seven days. Because the root is isolated, credentials stored in the
 machine-wide `agent.db` are not visible to it — export provider keys in the
 environment, or log in through that instance's web UI.
+
+## Start screen and working directory
+
+Both standalone ZETA and connected zeta code open on a centered start screen:
+the logo sits above a centered version/update line and composer with the
+active model/mode row, common shortcut hints appear next to it, and the current
+project/path is clickable at the bottom-left. Mouse tracking is on by default
+so the path, version line and controls respond to clicks and hover highlights.
+
+- Launching from the user profile directory (`C:\Users\<user>` on Windows,
+  `$HOME` on Linux) keeps the default working directory at the OS Temp directory
+  and shows that path on the start screen; it does not silently redirect to a
+  project root.
+- Clicking the path opens a centered **Working directory** menu with the
+  current path (repository name + path when inside a project), **Copy path**,
+  **Reveal folder**, directory switching, recent workspaces, and quick
+  locations: Windows drive letters / home / AppData / Desktop; Linux `/`,
+  `/home`, `/mnt`, `/media`, mounted removable media and Desktop. Selecting a
+  path runs the same `/cd` rescope flow.
+- `/cd` without an argument opens the directory picker as a centered overlay
+  (not anchored at the bottom), with the same quick locations and keyboard or
+  pointer navigation. Click the path field (or press Tab) to type a target path
+  directly and press Enter to move there; the working-directory menu exposes the
+  same path field. Disk-capacity bars are intentionally omitted because
+  permission-dependent capacity numbers can be wrong.
+- Clicking the version button checks for an update; when a newer release is
+  available it runs the existing update installer in the current session and
+  reports the result visibly.
 
 ## Model configuration
 
@@ -114,9 +165,10 @@ provider's base URL. You can also edit `~/.zeta/agent/models.yml` directly.
 
 ## Connecting IM channels
 
-With IM channels enabled (in Settings → Web / Bot, or in `web.yml`), Zeta
-answers your messages through Telegram, Feishu, or WeChat, and forwards the
-agent's replies back to your phone.
+With IM channels enabled in `zetacode serve` (in its Settings → Web / Bot, or
+in `web.yml` with `serve --channels`), Zeta answers your messages through
+Telegram, Feishu, or WeChat, and forwards the agent's replies back to your
+phone. Standalone `zeta`/`zetacode` sessions never host IM adapters.
 
 **Telegram:**
 
@@ -167,7 +219,10 @@ punctuation from Chinese IMEs is auto-normalized):
   [`docs/plan-approval.md`](/docs/plan-approval.md).
 
 Full command reference and the routing model live in
-[`docs/remote-workspaces.md`](/docs/remote-workspaces.md).
+[`docs/remote-workspaces.md`](/docs/remote-workspaces.md). Remote SSH hosts
+(`zetacode remote add/list/attach`) open a managed loopback SSH tunnel to a
+remote `zetacode serve`, which owns the attached session and execution; see
+[Remote SSH hosts](/docs/remote-workspaces.md#remote-ssh-hosts).
 
 ## Desktop tray
 
@@ -193,16 +248,22 @@ binary is refused on purpose.
 
 ## CLI sidebar and turn telemetry
 
-Two display features live in the interactive TUI:
+Interactive TUI displays:
 
-- **Sidebar** (`/sidebar`, or the `tui.sidebar` setting): a 36-column right-hand
-  gutter showing the context gauge, todo progress, detached subagents, MCP
-  server health, unread side questions (click the entry to open `/btw queue`),
-  and a cached Git panel with the current branch, ahead/behind,
+- **Sidebar** (`/sidebar`, or the `tui.sidebar` setting, on by default): a
+  36-column right-hand gutter showing the context gauge, todo progress, detached
+  subagents, MCP server health, unread side questions (click the entry to open
+  `/btw queue`), and a cached Git panel with the current branch, ahead/behind,
   staged/unstaged/untracked counts, and the last five commits. The Git panel
   hides itself outside a repository (or with Git integration disabled), and
-  the sidebar needs at least 100 terminal columns; scrolled-back history never
-  contains sidebar text.
+  the sidebar needs at least 100 terminal columns; narrower terminals hide it
+  automatically and scrolled-back history never contains sidebar text.
+- **Composer info row**: a dim telemetry line under the input shows the current
+  turn's elapsed time, session tokens, prompt-cache hit rate, and (when enabled)
+  live generation tok/s.
+- **Transcript actions**: click a tool card header to expand or collapse it; a
+  finished assistant answer offers **Copy** and **Fork** buttons; right-click a
+  text selection in the transcript to copy it (a short "copied" toast confirms).
 - **Turn telemetry** (`statusLine.turnTelemetry`, on by default): a dim line
   above the editor after each turn showing throughput (tokens/s), time to
   first token, duration, tokens, and cost. Add the `turn_stats` status-line

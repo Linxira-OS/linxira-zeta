@@ -37,6 +37,7 @@ import {
 	NotFoundError,
 	updateCard,
 } from "../../tools/board-store";
+import { publishStateInvalidation } from "../state-invalidation";
 
 export * from "../../tools/board-store";
 
@@ -91,6 +92,7 @@ export async function handleBoardCreate(req: Request): Promise<Response> {
 	const root = await resolveRoot(req, body.cwd);
 	try {
 		const card = await createCard(root, body);
+		publishStateInvalidation({ domain: "board", cwd: root, detail: card.id });
 		return json({ cwd: root, card }, 201);
 	} catch (error) {
 		return failure(error);
@@ -104,6 +106,7 @@ export async function handleBoardUpdate(req: Request, id: string): Promise<Respo
 	const root = await resolveRoot(req, body.cwd);
 	try {
 		const card = await updateCard(root, id, body);
+		publishStateInvalidation({ domain: "board", cwd: root, detail: card.id });
 		return json({ cwd: root, card });
 	} catch (error) {
 		return failure(error);
@@ -117,6 +120,7 @@ export async function handleBoardMove(req: Request, id: string): Promise<Respons
 	const root = await resolveRoot(req, body.cwd);
 	try {
 		const card = await moveCard(root, id, body.column);
+		publishStateInvalidation({ domain: "board", cwd: root, detail: card.id });
 		return json({ cwd: root, card });
 	} catch (error) {
 		return failure(error);
@@ -137,6 +141,7 @@ export async function handleBoardHandoff(req: Request, id: string): Promise<Resp
 	const root = await resolveRoot(req, body.cwd);
 	try {
 		const { card, brief } = await handoffCard(root, id, body.assign === true);
+		publishStateInvalidation({ domain: "board", cwd: root, detail: card.id });
 		return json({ cwd: root, card, brief });
 	} catch (error) {
 		return failure(error);
@@ -149,6 +154,7 @@ export async function handleBoardDelete(req: Request, id: string): Promise<Respo
 	const root = await resolveRoot(req);
 	try {
 		await deleteCard(root, id);
+		publishStateInvalidation({ domain: "board", cwd: root, detail: id });
 		return json({ ok: true, id });
 	} catch (error) {
 		return failure(error);

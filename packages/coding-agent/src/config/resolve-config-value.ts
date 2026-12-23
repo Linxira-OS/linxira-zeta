@@ -1,5 +1,6 @@
 import { executeShell } from "@linxiraos/pi-natives";
 import { $envExact, directoryIsEnterable, getProjectDir, logger, ptree, untilAborted } from "@linxiraos/pi-utils";
+import { resolveShellLayout } from "../exec/execution-layout";
 
 const COMMAND_FAILURE_RETRY_MS = 30_000;
 const commandResultCache = new Map<string, string>();
@@ -121,7 +122,7 @@ export async function runShellCommand(
 	try {
 		if (process.platform === "win32") {
 			let output = "";
-			const result = await executeShell({ command, cwd, timeoutMs }, (err, chunk) => {
+			const result = await executeShell({ command, cwd, timeoutMs, layout: resolveShellLayout() }, (err, chunk) => {
 				if (!err) output += chunk;
 			});
 			if (result.timedOut || result.exitCode !== 0) return undefined;

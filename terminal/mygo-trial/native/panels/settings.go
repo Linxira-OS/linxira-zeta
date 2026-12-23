@@ -19,8 +19,10 @@ type SettingKind int
 const (
 	SettingToggle SettingKind = iota
 	SettingText
+	SettingNumber
 	SettingSelect
 	SettingAction
+	SettingReadOnly
 )
 
 // SettingField describes one named setting.
@@ -30,16 +32,38 @@ type SettingField struct {
 	Description string
 	Kind        SettingKind
 	// Initial string form of the value ("true"/"false" for toggles, option
-	// name for selects, text otherwise).
-	Value    string
-	Options  []string
-	OnChange func(key, value string)
+	// name for selects, numeric text for numbers, text otherwise).
+	Value string
+	// Options holds the stored values of a select; OptionLabels, when set
+	// to the same length, holds the localized labels shown for them.
+	Options      []string
+	OptionLabels []string
+	OnChange     func(key, value string)
 }
 
 // SettingsSection groups fields under a heading.
 type SettingsSection struct {
 	Title  string
 	Fields []SettingField
+}
+
+// SettingsLabels holds the localized chrome strings of a settings form.
+type SettingsLabels struct {
+	FilterPlaceholder string
+	NoMatches         string
+	UnsavedChanges    string
+	Reset             string
+	Save              string
+}
+
+func defaultSettingsLabels() SettingsLabels {
+	return SettingsLabels{
+		FilterPlaceholder: "Filter settings",
+		NoMatches:         "No settings match",
+		UnsavedChanges:    "Unsaved changes",
+		Reset:             "Reset",
+		Save:              "Save",
+	}
 }
 
 // SettingsModel is a reactive native settings form with dirty tracking.
@@ -52,6 +76,7 @@ type SettingsModel struct {
 	query    *ui.Signal[string]
 	onSave   func(map[string]string)
 	onReset  func()
+	labels   SettingsLabels
 }
 
 // NewSettingsModel builds a form model. onSave receives current string values.
@@ -60,6 +85,7 @@ func NewSettingsModel(sections []SettingsSection, onSave func(map[string]string)
 		sections: sections, values: make(map[string]*ui.Signal[string]),
 		bools: make(map[string]*ui.Signal[bool]), initial: make(map[string]string),
 		dirty: ui.NewSignal(false), query: ui.NewSignal(""), onSave: onSave,
+		labels: defaultSettingsLabels(),
 	}
 	for _, sec := range sections {
 		for _, f := range sec.Fields {
@@ -68,7 +94,7 @@ func NewSettingsModel(sections []SettingsSection, onSave func(map[string]string)
 			case SettingToggle:
 				sig := ui.NewSignal(strings.EqualFold(strings.TrimSpace(f.Value), "true"))
 				m.bools[f.Key] = sig
-			case SettingText, SettingSelect:
+			case SettingText, SettingNumber, SettingSelect:
 				sig := ui.NewSignal(f.Value)
 				m.values[f.Key] = sig
 			}
@@ -96,6 +122,26 @@ func (m *SettingsModel) updateDirty() {
 		}
 	}
 	m.dirty.Set(dirty)
+}
+
+// SetLabels overrides the form's localized chrome strings. Empty fields keep
+// the previous labels.
+func (m *SettingsModel) SetLabels(labels SettingsLabels) {
+	if labels.FilterPlaceholder != "" {
+		m.labels.FilterPlaceholder = labels.FilterPlaceholder
+	}
+	if labels.NoMatches != "" {
+		m.labels.NoMatches = labels.NoMatches
+	}
+	if labels.UnsavedChanges != "" {
+		m.labels.UnsavedChanges = labels.UnsavedChanges
+	}
+	if labels.Reset != "" {
+		m.labels.Reset = labels.Reset
+	}
+	if labels.Save != "" {
+		m.labels.Save = labels.Save
+	}
 }
 
 // Values returns the current string value map.
@@ -150,7 +196,7 @@ func (m *SettingsModel) Reset() {
 // View renders the settings form natively.
 func (m *SettingsModel) View(saveLabel string) ui.Element {
 	if saveLabel == "" {
-		saveLabel = "Save"
+		saveLabel = m.labels.Save
 	}
 	return ui.Column().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
@@ -166,7 +212,7 @@ func (m *SettingsModel) View(saveLabel string) ui.Element {
 			ui.Icon(widgets.Icons.Search).Style(
 				s.Width(theme.IconSM), s.Height(theme.IconSM), theme.TextMuted,
 			)
-			ui.TextInput(m.query).Placeholder("Filter settings").
+			ui.TextInput(m.query).Placeholder(m.labels.FilterPlaceholder).
 				Style(s.Grow(1), s.FontSize(theme.FontSM))
 		})
 		ui.ScrollView().Style(s.Grow(1), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0))).Children(func() {
@@ -218,10 +264,22 @@ func (m *SettingsModel) View(saveLabel string) ui.Element {
 												f.OnChange(f.Key, sig.Peek())
 											}
 										})
+									case SettingNumber:
+										ui.Text(f.Label).Style(s.FontSize(theme.FontSM), s.FontWeight(s.Medium))
+										sig := m.values[f.Key]
+										ui.TextInput(sig).Style(s.Width(s.Fill), s.FontSize(theme.FontSM)).OnChange(func() {
+											if f.OnChange != nil {
+												f.OnChange(f.Key, sig.Peek())
+											}
+										})
 									case SettingSelect:
 										ui.Text(f.Label).Style(s.FontSize(theme.FontSM), s.FontWeight(s.Medium))
 										idx := ui.NewSignal(optionIndex(f.Options, m.values[f.Key].Peek()))
-										ui.Segmented(idx, f.Options...).Label(f.Label).OnChange(func() {
+										labels := f.Options
+										if len(f.OptionLabels) == len(f.Options) {
+											labels = f.OptionLabels
+										}
+										ui.Segmented(idx, labels...).Label(f.Label).OnChange(func() {
 											i := idx.Peek()
 											if i >= 0 && i < len(f.Options) {
 												m.values[f.Key].Set(f.Options[i])
@@ -236,6 +294,11 @@ func (m *SettingsModel) View(saveLabel string) ui.Element {
 												f.OnChange(f.Key, "")
 											}
 										})
+									case SettingReadOnly:
+										if f.Label != "" {
+											ui.Text(f.Label).Style(s.FontSize(theme.FontSM), s.FontWeight(s.Medium))
+										}
+										ui.Text(f.Value).Selectable().Style(s.FontSize(theme.FontXS), theme.TextMuted)
 									}
 									if f.Description != "" {
 										ui.Text(f.Description).Style(s.FontSize(theme.FontXS), theme.TextMuted)
@@ -245,7 +308,7 @@ func (m *SettingsModel) View(saveLabel string) ui.Element {
 						})
 					}
 					if !matched {
-						ui.Text("No settings match").Style(
+						ui.Text(m.labels.NoMatches).Style(
 							s.FontSize(theme.FontSM), theme.TextMuted,
 						)
 					}
@@ -258,14 +321,14 @@ func (m *SettingsModel) View(saveLabel string) ui.Element {
 			s.Background(theme.PanelBg),
 			s.BorderWidth(theme.Hairline, 0, 0, 0), s.BorderColor(theme.BorderSubtle),
 		).Children(func() {
-			ui.Text("Unsaved changes").Style(s.Dynamic(func() s.Attr {
+			ui.Text(m.labels.UnsavedChanges).Style(s.Dynamic(func() s.Attr {
 				if m.dirty.Get() {
 					return s.Of(s.FontSize(theme.FontXS), s.TextColor(s.Palette.Warning))
 				}
 				return s.Of(s.FontSize(theme.FontXS), s.Opacity(0))
 			}))
 			ui.Spacer()
-			ui.Button("Reset").Disabled(func() bool { return !m.dirty.Get() }).OnClick(m.Reset)
+			ui.Button(m.labels.Reset).Disabled(func() bool { return !m.dirty.Get() }).OnClick(m.Reset)
 			ui.PrimaryButton(saveLabel).Disabled(func() bool { return !m.dirty.Get() }).OnClick(m.Save)
 		})
 	})

@@ -9,10 +9,13 @@
  *
  * `write-card`: a URL write's status line (`⏳ IRC ➤ Reviewer`, `✔ Config:
  * path ⟦persist⟧`), the message quoted behind a rail, receipts on branches,
- * a setting's `previous → value`.
+ * a setting's `previous → value`. Outgoing IRC messages draw as a small rounded
+ * message window matching incoming `zeta.irc.*` cards; other URL writes stay
+ * unframed under their status line.
  */
 import type { UiNode } from "@linxiraos/pi-tui";
 import { type Block, EMPTY_BLOCK, type PaintContext } from "@linxiraos/pi-tui/term/paint";
+import { boxRows } from "@linxiraos/pi-tui/term/painters/card";
 import { highlightCode } from "@linxiraos/pi-tui/text/highlight";
 import { languageFromPath } from "@linxiraos/pi-tui/text/lang";
 import { replaceTabs, truncate, visibleWidth, wrap } from "@linxiraos/pi-tui/text/width";
@@ -315,7 +318,8 @@ function paintCard(node: UiNode, cx: PaintContext): Block {
 	const meta = (card.meta ?? []).map(span => theme.style(span.s, span.t));
 	if (meta.length > 0) head += ` ${theme.fg("dim", meta.join(theme.fg("dim", " · ")))}`;
 	for (const badge of card.badges ?? []) head += ` ${theme.fg(badge.color, bracketed(theme, badge.label))}`;
-	const rows = [head];
+	const rows: string[] = [];
+	const innerWidth = message ? Math.max(1, cx.width - 4) : cx.width;
 	// The transcript's expand state: a live call stays unfolded natively while its body streams.
 	const expanded = props.term?.expanded === true;
 	const spine = node.children().some(child => child.kind === "list");
@@ -328,13 +332,14 @@ function paintCard(node: UiNode, cx: PaintContext): Block {
 			rows.push(...cancelledRows(cx, child));
 		else if (child.kind === "list") rows.push(...receiptRows(theme, child, expanded));
 		else if (childProps.role === "zeta.tool.proc.preview")
-			rows.push(...quoteRows(theme, nodePlain(child), spine, expanded, message ? cx.width : undefined));
+			rows.push(...quoteRows(theme, nodePlain(child), spine, expanded, message ? innerWidth : undefined));
 		else if (childProps.role === "zeta.tool.error") rows.push(errorDetail(theme, nodePlain(child)));
 		else if (nodeStyle(child) === "muted" && childProps.spans?.length === 1)
 			rows.push(`  ${theme.fg("muted", nodePlain(child))}`);
 		else rows.push(`  ${looseSpans(theme, childProps.spans ?? [])}`);
 	}
-	return { rows: rows.map(row => truncate(row, cx.width)) };
+	if (message) return { rows: boxRows(theme, rows, cx.width, head, card.icon === "error" ? "error" : "accent") };
+	return { rows: [head, ...rows].map(row => truncate(row, cx.width)) };
 }
 
 defineToolLook("write-card", { paint: paintCard, margin: true });

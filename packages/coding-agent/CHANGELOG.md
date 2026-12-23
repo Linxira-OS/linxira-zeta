@@ -1,21 +1,33 @@
 ## [Unreleased]
 
-## [1.5.33] - 2026-12-17
-
 ### Added
 
-- `--safe-mode` starts a core-only session with `read`/`write`/`edit`/`bash` (or an explicit `--tools` built-in list), loads no plugins/extensions/hooks/MCP/LSP/skills/rules/context files, and supports `--resume`/`--continue`.
-- Prompt history separates free-form prompts from locally executed slash/shell/Python commands, and slash-command/prompt-template expansions are excluded from user-message statistics (`promptOrigin` metadata is stripped before provider requests).
-- A bundled, self-extensible example plugin (`example-panel`) ships in the npm package and compiled binaries, seeded disabled and ready for `plugin_manager`/`plugin_inspect` to enable or use as a scaffold reference.
+- TUI: composer info row (current turn elapsed, session tokens, cache hit rate, optional live tok/s), clickable tool-card headers, per-answer **Copy** and **Fork** actions, and right-click copy with a short toast.
+- TUI: session tab strip keeps `+` visible with a default current-session tab before the backend reports tabs; connected resume first paint uses cached listings and refreshes live rows without rescanning the session tree.
+- `/resume` project usage strip now shows each top model's token share with a progress bar alongside its cache-hit rate.
+- `/usage` dashboard header includes the current conversation model and repository context; attached clients read daily activity from the serve `/api/usage/activity` endpoint.
+- `/usage` separates the main agent's own spend, tokens and requests from subagents: subagent count, total and average cost/tokens, success rate over finished subagents, and one clickable row per subagent (outcome, cost, tokens, token speed, requests) that opens its transcript and details.
+- Agent Hub transcript viewer footer hints are localized and clickable (send, close, expand/collapse, top/bottom); its stats row shows token usage, token speed, duration, cost and context, and clicking it opens per-subagent details (outcome, token breakdown, speed, requests, tools, cost, context, timestamps, artifacts) with a main-usage cross-link back to `/usage`.
+- Remote SSH hosts: `zetacode remote add/list/remove` manages `ssh.json` hosts with a loopback gateway port and stable host id; `remote tunnel` opens a managed `ssh -N -L 127.0.0.1:<ephemeral>:127.0.0.1:<remotePort>` tunnel with identity readiness checks and guaranteed child cleanup; `remote attach` attaches the full TUI to the remote serve (optional `--session`/`--new`). MyGo exposes a Remote SSH dialog over `remote list --json`.
 
 ### Changed
 
-- `tools.profile` and `tools.disabled` now enforce the built-in exposure tier, disabled names, and `xd://` enable requests, including when a built-in is named explicitly in `--tools`.
-- `plugin_manager` and `plugin_inspect` are available in the full tool tier and in interactive TUI/ACP sessions; loading, reloading, or discarding a dev plugin refreshes slash-command pickers live, and the creator scaffold emits a tool plus a slash command.
+- Sidebar (`tui.sidebar`) is on by default and renders in plain terminals as well as TSP hosts when the terminal is wide enough (36-column rail, minimum 100 columns).
 
-### Removed
+### Fixed
 
-- The abandoned `pi-messenger` plugin, its docs, and its publish wiring are removed; the official-plugin catalog is replaced by the built-in example catalog (ADR-0158).
+- `/team off` no longer leaves Team mode, tools, or owner scope behind after compaction rotates the transcript segment or worker teardown fails; deferred segment rotation waits for Team/Vibe exit and cleanup errors are reported after the mode is deterministically disabled.
+- Per-turn cost text and `turn_stats` keep sub-cent precision (`$0.0034`, `<$0.0001`) instead of collapsing every small turn to `<$0.01`; `task` subagent usage is included in the turn tally, matching cumulative session totals.
+
+## [1.5.38] - 2026-12-23
+
+### Changed
+
+- Unified per-agent model configuration on canonical `modelAgents` entries: normal `task` runs, Vibe/Team workers, Agents Hub and Models pages resolve model, thinking level and scoped fallback consistently; legacy `task.agentModelOverrides` remains a migrated fallback.
+
+### Fixed
+
+- Repository metadata now names the canonical `Linxira/linxira-zeta` GitHub repository so npm trusted publishing and provenance checks match GitHub Actions.
 
 ## [19.3.0] - 2026-11-28
 
@@ -175,6 +187,102 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.37] - 2026-12-22
+
+### Added
+
+- Built-in Sculta 3D modeling MCP preset (`mcp.presets.sculta`, default off): opt-in stdio preset for the upstream `sculta-3d@0.4.7` package (`eval`, `inspect`, `tx`, `export`) with user-visible settings/`/mcp preset`/`/extensions` toggles and agent-callable `mcp_manage` install/enable/disable/remove. The preset exposes its four tools directly when enabled so `modeler` workers can use them; Zeta does not vendor or distribute the GPL-3.0-or-later Sculta code (ADR-0189).
+- `archive.replay(id, { since?, until? })` in the Eval archive prelude: read-only dry-run replay across `continuationOf` segments and the active branch; reconstructs files from `write`/`edit` records, marks unknown/pruned mutations partial, lists `bash`/`ssh_exec`/`eval` only as dry-run commands, and omits thinking/reply text.
+- Claude Opus 5.6 and Claude Sonnet 5.6 catalog rows/rules, plus the Sarvam Token Factory (`sarvam`) and Neuralwatt (`neuralwatt`) providers.
+
+### Changed
+
+- Removed per-request usage rows and read-group usage lines from the transcript; each turn now shows one footer with requests/steps gated by `display.showTokenUsage` and `display.showTurnTime`, in both terminal and TSP.
+- Removed legacy `display.hideToolActivity`; `display.toolActivity` is the single startup/live source with config migration.
+
+### Fixed
+
+- Cross-instance `agent://` peers now advertise every live serve-hosted root and standalone session independently, never attached display replicas; `agent://<pid>/<root>` targeting, non-primary reply routing, metadata refresh, and disconnect cleanup keep `agent://peers` live and addressable (ADR-0191).
+- MCP Unicode schema regex compilation, `mcp__` host-tool reservation, OAuth endpoint scheme validation, and project MCP/Exa opt-out isolation.
+- MCP optional empty string arguments are preserved when the server schema accepts them and omitted only when the schema rejects the empty value, identically on direct and Task-proxy paths.
+- Resume now runs unanswered tool calls after display-only messages; idle cache warming stops after a failed main stream; evicted eval `agent()` handles remain usable.
+- Decoded-audio budget clamping/source notes and destination-model media limits for compaction and side requests.
+- SQLite `+` selector parsing, write format-drift reporting, LSP code-action line filtering, project-local `tsc` resolution, auth-broker token race, todo JSON `op`, `provider/*` slash matching, discovery proxy support, MCP optional empty strings, symlink cwd equality, and `tab.observe` deadline/cancel propagation.
+
+## [1.5.36] - 2026-12-22
+
+### Changed
+
+- Ask/console desktop notification titles now use `zetacode` instead of the retired `omp` name. The TUI still emits the same OSC 9/OSC 99 notification contract; Zeta Terminal's native host converts it to a system notification.
+
+### Fixed
+
+- Cross-instance `agent://` peers now join the daemon's active global room, so `agent://peers` and peer reads/writes include other projects. The roster is ordered by recent activity and shows peer title, project, session id, status, and last activity; plain `@` peer mentions use the same recency order.
+
+## [1.5.35] - 2026-12-20
+
+### Added
+
+- OpenCode-style start screen with centered logo/composer/shortcut hints, clickable working-directory path and version-update action, centered `/cd` directory picker, and Temp default for home launches; project-scope `/resume` shows real usage metrics and `resume.recentCount`; connected hosts own a global session tab registry (`/api/tabs`) with tab switching and close-detach semantics (ADR-0177).
+- Unified Inspect page with Context, Trajectory and Rewind tabs. `/context` and `/trajectory` open the corresponding tab, `/branch`/`/rewind` and double-Esc open Rewind, tab switching preserves Rewind state, closed pages restore focus, and `/tree`/`/fork` remain separate. Context and Trajectory follow a focused subagent; Rewind and turn actions are main-session-only (ADR-0181).
+- Session-scoped plugin activation with `SessionPluginScope`, session-owned installs, `plugin_manager` `scope` defaulting to `session`, TSP plugin detail All sessions/This session switches, and the hosted `/pages/plugins/` management page (ADR-0178).
+- Distinct `/exit` and `/quit` lifecycle commands: `/exit` terminates, `/quit` detaches or promotes a standalone session to a background host, and `/standalone` demotes an attached local session. Exclusive lease handoff uses gateway adopt/commit/handoff/terminate routes with fail-closed rollback; startup auto-attaches to a unique live owner without starting a host, and terminal 409 conflicts stop reconnect loops (ADR-0179).
+- Cross-host Resume liveness roster and safe-attach lifecycle (ADR-0174), read-only interactive hexagonal Team topology in Serve pages (ADR-0175), and the bundled `modeler` preset for external Sculta 3D modeling (ADR-0176).
+
+### Changed
+
+- Connected mode defaults `tui.screen` to fullscreen when unset so transcript scrolling stays inside the TUI; the backend-owned session tabs render in the fixed TUI/TSP header region and closing a tab does not stop its session.
+- `plugin_manager` mutations default to the live session scope; serve plugin management and pages-host skills routes validate install/update/uninstall actions while rendering plugin text as text.
+- Session handoff suspends writes, blocks new prompts/steers and background work while frozen, and refuses ambiguous or conflicting ownership instead of forking or duplicating writers.
+- Inspect pages keep Context/Trajectory actions in the dock and dock Rewind's counter/filter bar; Trajectory is a read-only projection with timing, token usage, tool steps and main-session turn actions.
+
+### Fixed
+
+- Provider error classification recognizes Google account-verification 403 policy responses and retries upstream HTTP/2/stream-truncation failures; Codex streaming end events retain the closing content snapshot.
+- Composer multiline gutter alignment keeps the corner and vertical guides aligned; directory picker and start-screen layouts stay centered and width-safe.
+- Snapcompact frame budgets reserve half the model image budget (minimum one frame) for live screenshots; stats expose per-folder/model aggregation for resume usage.
+
+## [1.5.34] - 2026-12-20
+
+### Added
+
+- Rich agent replies: TSP natively renders safe Rich Markdown (callouts, details, tabs, columns, card grids, timeline, stats, tree, inference badges, clickable `file:line`, diff highlights, sanitized inline SVG, images/media/attachments) with readable TUI/terminal/IM/ACP/export degradation; multimodal attachments and annotator image returns use artifact/blob references; `present` writes a self-contained HTML report with strict CSP/sandbox preview and is off by default (ADR-0170).
+- Team projects/modules/role catalog schema v2 with `team_config`, `/team project|role|upgrade|status`, module/path write leases and Hub/status summaries; five-layer identity assembly isolates Team persona/role layers (ADR-0128, ADR-0092).
+- First-level Team personas and content-addressed scoped persona plugin packs via lead-only `persona_manage`, with audit journal, versioning and rollback (ADR-0094).
+- Persona/conversation/private-DM memory scopes with dual-scope reads, explicit promotion-only persona writes, and default-off persona-only dreaming (ADR-0114, `docs/memory.md`).
+- Release-manager and external-liaison role presets; per-group functional coordinator boundary; `manage_agent` member-preserving `set_enabled`/`set_group` switches (ADR-0147).
+- Built-in StyleKit MCP preset, per-server `toolExposure: "on-demand"`, discoverable profile-exempt `mcp_manage`, `/mcp preset` and CLI/config flows (ADR-0172); agent-callable OpenDesign `design_status`/`design_enable`/`design_disable` and discoverable `design` tool (ADR-0173).
+- Parallel subagent/Team/Vibe writes use optimistic shared-tree concurrency: whole-run checkout writer lease removed, short git locks and Team project/module leases retained, `task.maxConcurrency` queues overflow, session JSON writes are per-session (ADR-0171).
+
+### Changed
+
+- Connected/attach mode no longer auto-resumes or creates empty ghost sessions on bare entry; session deletion is tombstoned and does not rebound; backend print/rpc transport, serve modes, session ownership and 2FA write boundaries are tightened.
+- Process execution uses explicit console layouts (`terminal` / `hosted` / `process`) with hidden Windows spawns across JS helpers, shell and VCS paths so attached/backend/console-less sessions never flash console windows.
+- Browser lifecycle tracking/cleanup is centralized across dispose, abort, error, timeout, process exit and orphan recovery; plugin CLI/panel/page routes, IM account leases, thread context, outbound allowlist and chat-type classification are aligned.
+- Team/Vibe mode exit defers compaction segment rotation while owner scopes are active and performs best-effort teardown, preventing stale parent-session scopes from stranding `/team off`.
+
+### Fixed
+
+- `/team off` reliably exits Team mode after compaction segment rotation or worker teardown failures: Team state, tools, tracking/board overrides, context, owner scope binding and `mode_change: none` are cleaned up, and failures surface to the UI.
+- Team fork re-anchoring and relocation refusal, Vibe worker/lease restart and handoff, approval-cache disposal, subagent cancellation/status scopes, TUI chrome i18n/widths and export Markdown link routing.
+
+## [1.5.33] - 2026-12-17
+
+### Added
+
+- `--safe-mode` starts a core-only session with `read`/`write`/`edit`/`bash` (or an explicit `--tools` built-in list), loads no plugins/extensions/hooks/MCP/LSP/skills/rules/context files, and supports `--resume`/`--continue`.
+- Prompt history separates free-form prompts from locally executed slash/shell/Python commands, and slash-command/prompt-template expansions are excluded from user-message statistics (`promptOrigin` metadata is stripped before provider requests).
+- A bundled, self-extensible example plugin (`example-panel`) ships in the npm package and compiled binaries, seeded disabled and ready for `plugin_manager`/`plugin_inspect` to enable or use as a scaffold reference.
+
+### Changed
+
+- `tools.profile` and `tools.disabled` now enforce the built-in exposure tier, disabled names, and `xd://` enable requests, including when a built-in is named explicitly in `--tools`.
+- `plugin_manager` and `plugin_inspect` are available in the full tool tier and in interactive TUI/ACP sessions; loading, reloading, or discarding a dev plugin refreshes slash-command pickers live, and the creator scaffold emits a tool plus a slash command.
+
+### Removed
+
+- The abandoned `pi-messenger` plugin, its docs, and its publish wiring are removed; the official-plugin catalog is replaced by the built-in example catalog (ADR-0158).
 
 ## [1.5.32] - 2026-12-17
 

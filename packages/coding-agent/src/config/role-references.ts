@@ -1,11 +1,14 @@
 /**
  * Role-reference checks used before deleting/renaming a custom purpose role.
  *
- * A custom role is referenced by an agent definition's `model` list or by the
- * `task.agentModelOverrides` overlay. Deleting the role without clearing those
- * leaves the agent pointing at a missing role; the runtime must surface that
- * explicitly instead of silently falling back to `default`.
+ * A custom role is referenced by an agent definition's `model` list, by the
+ * canonical `modelAgents` identity, or by the legacy `task.agentModelOverrides`
+ * overlay. Deleting the role without clearing those leaves the agent pointing
+ * at a missing role; the runtime must surface that explicitly instead of
+ * silently falling back to `default`.
  */
+import { isRecord } from "@linxiraos/pi-utils";
+
 export interface AgentRoleReferenceRow {
 	readonly name: string;
 	/** Agent definition `model` selectors (`@role`, `pi/role`, or exact). */
@@ -27,20 +30,37 @@ export function selectorNamesRole(selector: string | undefined, roleId: string):
 	return false;
 }
 
+function overrideSelectors(raw: unknown): string[] {
+	if (typeof raw === "string") return [raw];
+	if (Array.isArray(raw)) {
+		return raw.filter((entry): entry is string => typeof entry === "string");
+	}
+	if (!isRecord(raw)) return [];
+	const selectors: string[] = [];
+	if (typeof raw.model === "string") selectors.push(raw.model);
+	if (Array.isArray(raw.fallback)) {
+		for (const entry of raw.fallback) {
+			if (typeof entry === "string") selectors.push(entry);
+		}
+	}
+	return selectors;
+}
+
 /** Names of agents whose definition or per-agent override references `roleId`. */
 export function findAgentRoleReferences(
 	agents: ReadonlyArray<AgentRoleReferenceRow>,
 	overrides: Readonly<Record<string, unknown>>,
 	roleId: string,
+	modelAgents: Readonly<Record<string, unknown>> = {},
 ): string[] {
 	const names: string[] = [];
 	for (const agent of agents) {
-		const rawOverride = overrides[agent.name];
-		const override = typeof rawOverride === "string" ? rawOverride : undefined;
-		if (
-			selectorNamesRole(override, roleId) ||
-			(agent.model ?? []).some(selector => selectorNamesRole(selector, roleId))
-		) {
+		const selectors = [
+			...(agent.model ?? []),
+			...overrideSelectors(overrides[agent.name]),
+			...overrideSelectors(modelAgents[agent.name]),
+		];
+		if (selectors.some(selector => selectorNamesRole(selector, roleId))) {
 			names.push(agent.name);
 		}
 	}

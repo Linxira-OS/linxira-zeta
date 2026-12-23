@@ -11,7 +11,14 @@
  * keys are away at an ask above).
  */
 import type { UiNode } from "@linxiraos/pi-tui";
-import { type Block, type Cell, defineRolePainter, EMPTY_BLOCK, type PaintContext } from "@linxiraos/pi-tui/term/paint";
+import {
+	type Block,
+	type Cell,
+	defineRolePainter,
+	EMPTY_BLOCK,
+	type Hit,
+	type PaintContext,
+} from "@linxiraos/pi-tui/term/paint";
 import { truncate, visibleWidth } from "@linxiraos/pi-tui/text/width";
 import { fgSgr } from "@linxiraos/pi-tui/theme/color";
 import {
@@ -65,7 +72,11 @@ function paintComposer(node: UiNode, cx: PaintContext): Block {
 	const side = shape.sideWidth(paddingX);
 	const box = theme.symbols.box;
 	const gutterText = composerGutter(shape, theme, box);
-	const gutterWidth = gutterText ? Math.min(visibleWidth(gutterText), Math.max(0, cx.width - 2 * side)) : 0;
+	const multilineGutterText = shape.multilineGutterFor?.(theme, box) ?? gutterText;
+	const gutterWidth = Math.min(
+		Math.max(visibleWidth(gutterText), visibleWidth(multilineGutterText)),
+		Math.max(0, cx.width - 2 * side),
+	);
 	const contentWidth = Math.max(0, cx.width - 2 * side - gutterWidth);
 	// A side-bordered shape without padding keeps a column for the end-of-row caret.
 	const reserve = shape.sideBorders && paddingX === 0 ? 1 : 0;
@@ -93,6 +104,7 @@ function paintComposer(node: UiNode, cx: PaintContext): Block {
 		...(status ? { status } : {}),
 	};
 	const gutter = truncate(gutterText, gutterWidth, "", false);
+	const multilineGutter = truncate(multilineGutterText, gutterWidth, "", false);
 	const continuationGutter = truncate(
 		composerContinuationGutter(shape, theme, box, gutterText),
 		gutterWidth,
@@ -100,10 +112,29 @@ function paintComposer(node: UiNode, cx: PaintContext): Block {
 		false,
 	);
 	const rows: string[] = [];
+	const hits: Hit[] = [];
 	const top = shape.top?.(chrome);
+	const topRow = rows.length;
 	if (top !== undefined) rows.push(top);
+	if (top !== undefined && status && shape.statusAttachment) {
+		// The status attachment embeds the same segment nodes painted in the
+		// panel; map their content-relative hits onto the composer's top row.
+		let offsetCol = 0;
+		if (shape.statusAttachment === "top-border") offsetCol = side;
+		else if (shape.statusAttachment === "top-rule-chip") {
+			const chipWidth = Math.min(status.width, Math.max(0, cx.width - 2));
+			offsetCol = Math.max(0, cx.width - chipWidth - 1);
+		}
+		for (const hit of status.hits ?? []) {
+			if (hit.row !== 0) continue;
+			const col = offsetCol + hit.col;
+			const width = Math.min(hit.width, Math.max(0, cx.width - col));
+			if (col >= 0 && col < cx.width && width > 0) hits.push({ ...hit, row: topRow + hit.row, col, width });
+		}
+	}
 	let cursor: Cell | undefined;
 	const fieldRows = block.rows.length > 0 ? block.rows : [""];
+	const firstGutter = fieldRows.length > 1 ? multilineGutter : gutter;
 	const imeSafeCursorTail = term.imeSafeCursor === true && shape.sideBorders;
 	for (let i = 0; i < fieldRows.length; i++) {
 		const text = fieldRows[i]!;
@@ -115,7 +146,7 @@ function paintComposer(node: UiNode, cx: PaintContext): Block {
 			first: i === 0,
 			last: i === fieldRows.length - 1,
 			imeSafeCursorTail: i === fieldRows.length - 1 && imeSafeCursorTail,
-			gutter: i === 0 ? gutter : continuationGutter,
+			gutter: i === 0 ? firstGutter : continuationGutter,
 			overflow: Math.max(0, width - contentWidth),
 		});
 		const textFirst = Array.isArray(rendered);
@@ -130,6 +161,11 @@ function paintComposer(node: UiNode, cx: PaintContext): Block {
 	const bottom = shape.bottom?.(chrome);
 	if (bottom !== undefined) rows.push(bottom);
 
+	// The telemetry info row sits under the shape, outside its chrome: text
+	// only, never a hit target and never the field's caret.
+	const info = node.children().find(child => child.key() === "info");
+	if (info) rows.push(...cx.paint(info, cx.width).rows);
+
 	// The popup covers the transcript above the composer rather than taking room from it.
 	const popup = node.children().find(child => {
 		if (child.kind === "overlay") return true;
@@ -142,6 +178,7 @@ function paintComposer(node: UiNode, cx: PaintContext): Block {
 	return {
 		rows: term.faint ? rows.map(faint) : rows,
 		...(covering.length > 0 ? { covering: covering.length } : {}),
+		...(hits.length > 0 ? { hits } : {}),
 		...(cursor ? { cursor } : {}),
 	};
 }

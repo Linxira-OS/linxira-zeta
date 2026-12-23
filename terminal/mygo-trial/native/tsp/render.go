@@ -170,6 +170,7 @@ type localStore struct {
 	bools   map[string]*ui.Signal[bool]
 	strings map[string]*ui.Signal[string]
 	sizes   map[string]*ui.Signal[float32]
+	editors map[string]*editorModelEntry
 }
 
 func newLocalStore() *localStore {
@@ -219,6 +220,23 @@ func (l *localStore) String(key, initial string) *ui.Signal[string] {
 	sig := ui.NewSignal(initial)
 	l.strings[key] = sig
 	return sig
+}
+
+// editor returns the persistent editing model for one node id. The entry is
+// empty until the first input/editor build initializes it.
+func (l *localStore) editor(id string) *editorModelEntry {
+	if l == nil {
+		return &editorModelEntry{}
+	}
+	if l.editors == nil {
+		l.editors = make(map[string]*editorModelEntry)
+	}
+	if entry, ok := l.editors[id]; ok {
+		return entry
+	}
+	entry := &editorModelEntry{}
+	l.editors[id] = entry
+	return entry
 }
 
 // ── Render context ──────────────────────────────────────────────────────────
@@ -555,27 +573,12 @@ func (rc *renderContext) emitFocus(n *Node) {
 	rc.emit(Event{Ev: "focus", ID: n.ID, Fields: map[string]any{"id": n.ID}})
 }
 
-// emitEditorChange reports the minimal range `edit` plus the full-value
-// `change` and the local `editor` state, matching the surface event contract.
-func (rc *renderContext) emitEditorChange(n *Node, oldText, newText string, cursor, anchor int, hasSelection bool) {
-	from, to, inserted, oldLen := diffUTF16(oldText, newText)
-	fromP, toP, lenP, cursorP := &from, &to, &oldLen, &cursor
-	rc.emit(Event{Ev: "edit", ID: n.ID, From: fromP, To: toP, Text: inserted, Len: lenP, Cursor: cursorP,
-		Fields: map[string]any{"id": n.ID, "from": from, "to": to, "text": inserted, "len": oldLen, "cursor": cursor}})
-	rc.emitEditorSnapshot(n, newText, cursor, anchor, hasSelection)
-	anchorVal := any(nil)
-	if hasSelection {
-		anchorVal = anchor
+// emitEditorEvents reports the minimal range `edit`, the local `editor` state
+// and the full-value `change` for one editor model transition.
+func (rc *renderContext) emitEditorEvents(n *Node, before, after editorTextState, baseText *string) {
+	for _, ev := range buildEditorTransitionEvents(n, before, after, baseText) {
+		rc.emit(ev)
 	}
-	mode := asString(n.Props["mode"])
-	f := map[string]any{"id": n.ID, "text": newText, "cursor": cursor, "anchor": anchorVal}
-	if mode != "" {
-		f["mode"] = mode
-	}
-	rc.emit(Event{
-		Ev: "change", ID: n.ID, Text: newText, Cursor: cursorP,
-		Anchor: anchorPtr(hasSelection, anchor), Fields: f,
-	})
 }
 
 func anchorPtr(has bool, anchor int) *int {
@@ -584,23 +587,6 @@ func anchorPtr(has bool, anchor int) *int {
 	}
 	a := anchor
 	return &a
-}
-
-func (rc *renderContext) emitEditorSnapshot(n *Node, text string, cursor, anchor int, hasSelection bool) {
-	mode := asString(n.Props["mode"])
-	f := map[string]any{"id": n.ID, "text": text, "cursor": cursor}
-	if hasSelection {
-		f["anchor"] = anchor
-	} else {
-		f["anchor"] = nil
-	}
-	if mode != "" {
-		f["mode"] = mode
-	}
-	rc.emit(Event{
-		Ev: "editor", ID: n.ID, Text: text, Cursor: &cursor,
-		Anchor: anchorPtr(hasSelection, anchor), Fields: f,
-	})
 }
 
 func (rc *renderContext) emitPaste(n *Node, text string, cursor, anchor int, hasSelection bool) {
@@ -649,7 +635,7 @@ func (rc *renderContext) applyNodeMeta(n *Node, el ui.Element, label string, all
 		if act := clickActionOf(props); act != "" {
 			el = el.Focusable().OnClick(func() {
 				rc.emitAction(n, act)
-			})
+			}).Style(s.Hover(s.Background(s.Palette.SurfaceHover)))
 		}
 		if dbl := actionProp(props, "dblclick"); dbl != "" {
 			el = el.OnPointer(func(ev ui.PointerEvent) {

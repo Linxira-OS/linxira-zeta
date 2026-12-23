@@ -3,7 +3,8 @@
 - **Status:** Accepted
 - **Date:** 2026-12-15
 - **Deciders:** Zeta owner
-- **Links:** [ADR-0108](0108-omp-releases-are-manual-reference.md), [ADR-0115](0115-upstream-sync-eligibility.md), [ADR-0146](0146-agent-owned-todo.md), [ADR-0147](0147-agent-presets-and-groups.md)
+- **Superseded by:** [0171](0171-parallel-subagent-team-vibe-writes.md) for decision 4 (shared-working-tree writer-lease boundary)
+- **Links:** [ADR-0108](0108-omp-releases-are-manual-reference.md), [ADR-0115](0115-upstream-sync-eligibility.md), [ADR-0146](0146-agent-owned-todo.md), [ADR-0147](0147-agent-presets-and-groups.md), [ADR-0171](0171-parallel-subagent-team-vibe-writes.md)
 
 ## Context
 

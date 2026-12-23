@@ -9,6 +9,7 @@
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import { hasFsCode, isEacces } from "@linxiraos/pi-utils";
 import { isRecord } from "@linxiraos/pi-utils/type-guards";
 import { ToolError } from "../tools/tool-errors";
 import {
@@ -22,6 +23,7 @@ import {
 	type TeamRole,
 	type TeamRoleLifecycle,
 } from "./catalog";
+import { appendTeamAudit } from "./audit";
 import { TeamError } from "./errors";
 import { canonicalPath, resolveTeamLocationSync } from "./paths";
 
@@ -216,8 +218,22 @@ export function assertTeamCatalogRoleSpawnable(catalog: TeamCatalogMarker, roleI
 // Write guard
 // ---------------------------------------------------------------------------
 
-function canonicalForWrite(target: string): string {
-	const absolute = path.resolve(target);
+/**
+ * Expand the path spellings file tools accept before resolving against a
+ * worker cwd: `~` home shorthand and a stray `<file>:conflict://…` prefix.
+ */
+function expandGuardTarget(target: string): string {
+	let value = target;
+	const conflict = /^(.+):(conflict:\/\/.+)$/.exec(value);
+	if (conflict) value = conflict[2]!;
+	if (value === "~") return os.homedir();
+	if (value.startsWith("~/") || value.startsWith("~\\")) return path.join(os.homedir(), value.slice(2));
+	return value;
+}
+
+function canonicalForWrite(target: string, cwd?: string): string {
+	const expanded = expandGuardTarget(target);
+	const absolute = path.isAbsolute(expanded) ? path.resolve(expanded) : path.resolve(cwd ?? process.cwd(), expanded);
 	try {
 		return canonicalPath(absolute);
 	} catch {
@@ -283,9 +299,53 @@ export function assertTeamWriteInScope(scope: TeamWorkerScope, targetPath: strin
 	throw new ToolError(`Team write lease denied: ${result.detail}.`);
 }
 
+/**
+ * Re-resolve a live worker's scope against the current Team catalog. A
+ * narrowed role updates its modules/paths; a retired/removed role or a
+ * removed project scope is refused so a live worker cannot keep writing its
+ * old module after `team_config role.put`.
+ */
+export function revalidateTeamWorkerScope(scope: TeamWorkerScope): TeamWorkerScope {
+	let read;
+	try {
+		read = readTeamCatalogSync(scope.teamRoot);
+	} catch (error) {
+		throw new ToolError(`Team catalog is unreadable (${error instanceof Error ? error.message : String(error)}).`);
+	}
+	if (!read || !read.catalog) return scope;
+	const catalog = read.catalog;
+	const role = findCatalogRole(catalog, scope.roleId);
+	if (!role) throw new ToolError(`Role "${scope.roleId}" is no longer in the team catalog.`);
+	if (role.retiredAt !== undefined) throw new ToolError(`Role "${scope.roleId}" is retired (tombstone kept).`);
+	if (!role.scopes.some(entry => entry.projectId === scope.projectId)) {
+		throw new ToolError(`Role "${scope.roleId}" no longer has a scope in project "${scope.projectId}".`);
+	}
+	try {
+		return buildTeamWorkerScope({
+			teamRoot: scope.teamRoot,
+			catalog,
+			role,
+			projectId: scope.projectId,
+			workspaceRoot: scope.workspaceRoot,
+			inPlace: scope.inPlace,
+			personaId: scope.personaId,
+		});
+	} catch (error) {
+		throw new ToolError(error instanceof Error ? error.message : String(error));
+	}
+}
+
 /** Infer a worker scope from a checkout path when no explicit scope was attached. */
 function inferTeamWorkerScope(cwd: string): TeamWorkerScope | "none" | { readonly denied: string } {
-	const location = resolveTeamLocationSync(cwd);
+	let location;
+	try {
+		location = resolveTeamLocationSync(cwd);
+	} catch (error) {
+		// Marker probes must not turn an ordinary read of an unreadable path
+		// into a raw filesystem error before the tool wraps its own failure.
+		if (isEacces(error) || hasFsCode(error, "EPERM") || hasFsCode(error, "ENOTDIR")) return "none";
+		throw error;
+	}
 	if (!location) return "none";
 	let catalog: TeamCatalogMarker | null;
 	try {
@@ -337,13 +397,51 @@ function inferTeamWorkerScope(cwd: string): TeamWorkerScope | "none" | { readonl
 	}
 }
 
+/**
+ * Whether an explicit worker cwd sits inside the role's bound project: the
+ * project root itself or the project's role worktree
+ * (`<team>/worktrees/<project>/<role>/<entry>`).
+ */
+export function isTeamWorkerCwdInRoleProject(input: {
+	readonly teamRoot: string;
+	readonly project: TeamProject;
+	readonly role: TeamRole;
+	readonly cwd: string;
+}): boolean {
+	const canonicalTeamRoot = canonicalPath(input.teamRoot);
+	const canonicalCwd = canonicalPath(path.resolve(input.cwd));
+	const projectRoot = canonicalPath(path.resolve(input.teamRoot, input.project.root));
+	const inside = (root: string): boolean => {
+		const rel = path.relative(root, canonicalCwd);
+		return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+	};
+	if (inside(projectRoot)) return true;
+	const rel = path.relative(canonicalTeamRoot, canonicalCwd).replace(/\\/g, "/");
+	const segments = rel.split("/").filter(Boolean);
+	if (segments[0] !== "worktrees" || segments.length < 3) return false;
+	const projectSegment = segments[1]!;
+	const roleSegment = segments[2]!;
+	const projectMatches =
+		projectSegment === input.project.id ||
+		projectSegment === input.project.name ||
+		projectSegment === path.basename(input.project.root);
+	const roleMatches = roleSegment === input.role.id || roleSegment.startsWith(`${input.role.id}-`);
+	return projectMatches && roleMatches;
+}
+
 export interface TeamWriteGuardSession {
 	readonly cwd: string;
 	readonly teamWriteScope?: TeamWorkerScope;
 }
 
 function resolveSessionGuardScope(session: TeamWriteGuardSession): TeamWorkerScope | "none" | { denied: string } {
-	if (session.teamWriteScope) return session.teamWriteScope;
+	if (session.teamWriteScope) {
+		try {
+			return revalidateTeamWorkerScope(session.teamWriteScope);
+		} catch (error) {
+			return { denied: error instanceof Error ? error.message : String(error) };
+		}
+	}
 	return inferTeamWorkerScope(session.cwd);
 }
 
@@ -355,12 +453,12 @@ export function assertTeamReadAllowed(session: TeamWriteGuardSession, targetPath
 	const scope = resolved;
 	if (scope.allowCrossProjectRead) return;
 	const canonicalTeamRoot = canonicalPath(scope.teamRoot);
-	const canonicalTarget = canonicalForWrite(targetPath);
+	const canonicalTarget = canonicalForWrite(targetPath, session.cwd);
 	const relTeam = path.relative(canonicalTeamRoot, canonicalTarget);
 	if (relTeam.startsWith("..") || path.isAbsolute(relTeam)) return;
 	for (const binding of scope.bindings) {
-		if (relativeInside(binding.workspaceRoot, targetPath) !== undefined) return;
-		if (relativeInside(binding.projectRoot, targetPath) !== undefined) return;
+		if (relativeInside(binding.workspaceRoot, canonicalTarget) !== undefined) return;
+		if (relativeInside(binding.projectRoot, canonicalTarget) !== undefined) return;
 	}
 	const rel = relTeam.replace(/\\/g, "/");
 	throw new ToolError(
@@ -370,18 +468,28 @@ export function assertTeamReadAllowed(session: TeamWriteGuardSession, targetPath
 
 /** Hard-denies a file-tool write outside the Team worker's module/path scope. */
 export function assertTeamWriteAllowed(session: TeamWriteGuardSession, targetPath: string): void {
-	let scope: TeamWorkerScope | undefined;
-	if (session.teamWriteScope) {
-		scope = session.teamWriteScope;
-	} else {
-		const inferred = inferTeamWorkerScope(session.cwd);
-		if (inferred === "none") return;
-		if ("denied" in inferred) {
-			throw new ToolError(`Team write lease denied: ${inferred.denied}`);
-		}
-		scope = inferred;
+	const resolved = resolveSessionGuardScope(session);
+	if (resolved === "none") return;
+	if ("denied" in resolved) throw new ToolError(`Team write lease denied: ${resolved.denied}`);
+	const target = canonicalForWrite(targetPath, session.cwd);
+	assertTeamWriteInScope(resolved, target);
+}
+
+/**
+ * Guard a handler-owned write (SSH, config, proc, …) that has no local file
+ * backing inside the worker checkout. Non-Team sessions pass through; a Team
+ * worker may only write files that resolve inside its module scope.
+ */
+export function assertTeamHandlerWriteAllowed(session: TeamWriteGuardSession, label: string): void {
+	const resolved = resolveSessionGuardScope(session);
+	if (resolved === "none") return;
+	if ("denied" in resolved) throw new ToolError(`Team write lease denied: ${resolved.denied}`);
+	if (!resolved.write) {
+		throw new ToolError(`Team write lease denied: role "${resolved.roleId}" is read-only (write: false).`);
 	}
-	assertTeamWriteInScope(scope, targetPath);
+	throw new ToolError(
+		`Team write lease denied: "${label}" has no local file backing inside role "${resolved.roleId}" module scope.`,
+	);
 }
 
 /**
@@ -390,19 +498,14 @@ export function assertTeamWriteAllowed(session: TeamWriteGuardSession, targetPat
  * a root-wide (`**`) module.
  */
 export function assertTeamWriteGlobAllowed(session: TeamWriteGuardSession, rawTarget: string): void {
-	let scope: TeamWorkerScope | undefined;
-	if (session.teamWriteScope) {
-		scope = session.teamWriteScope;
-	} else {
-		const inferred = inferTeamWorkerScope(session.cwd);
-		if (inferred === "none") return;
-		if ("denied" in inferred) throw new ToolError(`Team write lease denied: ${inferred.denied}`);
-		scope = inferred;
-	}
+	const resolved = resolveSessionGuardScope(session);
+	if (resolved === "none") return;
+	if ("denied" in resolved) throw new ToolError(`Team write lease denied: ${resolved.denied}`);
+	const scope = resolved;
 	if (!scope.write)
 		throw new ToolError(`Team write lease denied: role "${scope.roleId}" is read-only (write: false).`);
 	const base = rawTarget.split(/[*?[{]/)[0] ?? "";
-	const absolute = path.resolve(session.cwd, base || ".");
+	const absolute = canonicalForWrite(base || ".", session.cwd);
 	const match = writeBindingForTarget(scope, absolute);
 	if (!match) {
 		throw new ToolError(
@@ -475,6 +578,18 @@ export class TeamLeaseConflictError extends TeamError {
 	}
 }
 
+/** A held lease whose token no longer matches the durable record (stolen/reclaimed/released elsewhere). */
+export class TeamLeaseLostError extends TeamError {
+	override name = "TeamLeaseLostError";
+
+	constructor(projectId: string, moduleId: string, roleId: string, agentId: string) {
+		super(
+			`Team module lease ${projectId}/${moduleId} is no longer held by role "${roleId}" worker "${agentId}" ` +
+				"(token mismatch or record missing); the lease was released, reclaimed, or taken over.",
+		);
+	}
+}
+
 export interface TeamLeaseAcquireInput {
 	readonly projectId: string;
 	readonly moduleId: string;
@@ -531,6 +646,11 @@ function leaseStaleMs(): number {
 	return Number.isFinite(parsed) && parsed >= 0 ? parsed : TEAM_LEASE_STALE_MS;
 }
 
+/** How often an active turn refreshes its module-lease heartbeat (well under the stale window). */
+export function teamLeaseHeartbeatIntervalMs(): number {
+	return Math.max(5, Math.min(60_000, Math.floor(leaseStaleMs() / 3)));
+}
+
 export class TeamLeaseManager {
 	readonly teamRoot: string;
 	readonly #staleMs: number | undefined;
@@ -549,15 +669,121 @@ export class TeamLeaseManager {
 	}
 
 	#isStale(record: TeamModuleLeaseRecord, now: number): boolean {
-		const staleMs = this.#staleMs ?? leaseStaleMs();
-		if (now - record.heartbeatAt > staleMs) return true;
-		if (record.host === os.hostname() && record.pid !== process.pid && !processAlive(record.pid)) return true;
-		return false;
+		if (record.host === os.hostname() && record.pid !== process.pid) {
+			// Another local process that is still alive owns its lease regardless
+			// of heartbeat age; only a dead process is reclaimable by age.
+			if (!processAlive(record.pid)) return true;
+			return false;
+		}
+		return now - record.heartbeatAt > (this.#staleMs ?? leaseStaleMs());
+	}
+
+	#audit(action: string, outcome: "ok" | "error", details: Record<string, unknown>): void {
+		appendTeamAudit(this.teamRoot, { action, outcome, ...details });
+	}
+
+	async #withLeaseLock<T>(file: string, work: () => Promise<T>): Promise<T> {
+		await fsp.mkdir(this.directory, { recursive: true });
+		const lockFile = `${file}.lock`;
+		const deadline = Date.now() + 10_000;
+		for (;;) {
+			try {
+				const handle = await fsp.open(lockFile, "wx");
+				try {
+					await handle.writeFile(
+						`${JSON.stringify({ pid: process.pid, host: os.hostname(), at: Date.now() })}\n`,
+						"utf8",
+					);
+				} finally {
+					await handle.close();
+				}
+				break;
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+				try {
+					const parsed = JSON.parse(await fsp.readFile(lockFile, "utf8")) as unknown;
+					if (isRecord(parsed) && typeof parsed.at === "number") {
+						const ownerDead =
+							parsed.host === os.hostname() &&
+							typeof parsed.pid === "number" &&
+							parsed.pid !== process.pid &&
+							!processAlive(parsed.pid);
+						if (ownerDead || Date.now() - parsed.at > 30_000) {
+							await fsp.rm(lockFile, { force: true });
+							continue;
+						}
+					}
+				} catch {
+					// Lock file may be mid-write; retry below.
+				}
+				if (Date.now() >= deadline) {
+					throw new TeamError(`Timed out waiting for Team lease lock ${path.basename(lockFile)}.`);
+				}
+				const delay = Promise.withResolvers<void>();
+				setTimeout(delay.resolve, 5 + Math.floor(Math.random() * 10));
+				await delay.promise;
+			}
+		}
+		try {
+			return await work();
+		} finally {
+			await fsp.rm(lockFile, { force: true }).catch(() => {});
+		}
+	}
+
+	async #writeRecord(file: string, record: TeamModuleLeaseRecord): Promise<void> {
+		const temp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+		const data = `${JSON.stringify(record)}\n`;
+		const handle = await fsp.open(temp, "w");
+		try {
+			await handle.writeFile(data, "utf8");
+			await handle.sync();
+		} finally {
+			await handle.close();
+		}
+		try {
+			await fsp.rename(temp, file);
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code;
+			if (process.platform === "win32" && (code === "EEXIST" || code === "EPERM" || code === "EACCES")) {
+				await fsp.rm(file, { force: true });
+				await fsp.rename(temp, file);
+				return;
+			}
+			await fsp.rm(temp, { force: true }).catch(() => {});
+			throw error;
+		}
+	}
+
+	async #createRecordExclusive(file: string, record: TeamModuleLeaseRecord): Promise<boolean> {
+		let handle: fsp.FileHandle;
+		try {
+			handle = await fsp.open(file, "wx");
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+			throw error;
+		}
+		try {
+			await handle.writeFile(`${JSON.stringify(record)}\n`, "utf8");
+			await handle.sync();
+			return true;
+		} catch (error) {
+			await handle.close().catch(() => {});
+			await fsp.rm(file, { force: true }).catch(() => {});
+			throw error;
+		} finally {
+			await handle.close().catch(() => {});
+		}
 	}
 
 	async createLeaseForTests(record: TeamModuleLeaseRecord): Promise<void> {
 		await fsp.mkdir(this.directory, { recursive: true });
-		await fsp.writeFile(this.leaseFile(record.projectId, record.moduleId), `${JSON.stringify(record)}\n`, "utf8");
+		const file = this.leaseFile(record.projectId, record.moduleId);
+		// Take the same lock as acquire/heartbeat/release so a simulated takeover
+		// cannot interleave with a live heartbeat rewrite.
+		await this.#withLeaseLock(file, async () => {
+			await this.#writeRecord(file, record);
+		});
 	}
 
 	/** All durable lease records, with stale flags computed at `now`. */
@@ -577,7 +803,7 @@ export class TeamLeaseManager {
 			try {
 				record = parseLeaseRecord(JSON.parse(await fsp.readFile(file, "utf8")) as unknown);
 			} catch {
-				// A corrupt lease is reported as stale so a writer can reclaim it.
+				// A corrupt lease is skipped; a writer may still replace it.
 			}
 			if (!record) continue;
 			entries.push({ ...record, stale: this.#isStale(record, now), file });
@@ -588,8 +814,7 @@ export class TeamLeaseManager {
 	async #read(file: string): Promise<TeamModuleLeaseRecord | undefined> {
 		try {
 			return parseLeaseRecord(JSON.parse(await fsp.readFile(file, "utf8")) as unknown);
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		} catch {
 			return undefined;
 		}
 	}
@@ -600,41 +825,86 @@ export class TeamLeaseManager {
 		const now = input.now ?? Date.now();
 		const pid = input.pid ?? process.pid;
 		const host = input.host ?? os.hostname();
-		for (let attempt = 0; attempt < 3; attempt++) {
-			const existing = await this.#read(file);
-			if (existing && !this.#isStale(existing, now)) {
+		for (let attempt = 0; attempt < 5; attempt++) {
+			const outcome = await this.#withLeaseLock<TeamModuleLease | undefined>(file, async () => {
+				const existing = await this.#read(file);
+				const stale = existing ? this.#isStale(existing, now) : false;
 				const sameOwner =
-					existing.agentId === input.agentId && existing.roleId === input.roleId && existing.pid === pid;
-				if (!sameOwner) throw new TeamLeaseConflictError(input.projectId, input.moduleId, existing);
-			}
-			const token = `${pid}-${now.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-			const record: TeamModuleLeaseRecord = {
-				projectId: input.projectId,
-				moduleId: input.moduleId,
-				roleId: input.roleId,
-				agentId: input.agentId,
-				...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
-				token: existing && !this.#isStale(existing, now) ? existing.token : token,
-				pid,
-				host,
-				acquiredAt: existing && !this.#isStale(existing, now) ? existing.acquiredAt : now,
-				heartbeatAt: now,
-			};
-			const temp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
-			await fsp.writeFile(temp, `${JSON.stringify(record)}\n`, "utf8");
-			try {
-				await fsp.rename(temp, file);
-			} catch (error) {
-				await fsp.rm(temp, { force: true }).catch(() => {});
-				throw error;
-			}
-			return this.#makeLease(record, file);
+					existing !== undefined &&
+					!stale &&
+					existing.agentId === input.agentId &&
+					existing.roleId === input.roleId &&
+					existing.pid === pid &&
+					existing.host === host;
+				if (existing && !stale && !sameOwner) {
+					this.#audit("lease.acquire", "error", {
+						projectId: input.projectId,
+						moduleId: input.moduleId,
+						roleId: input.roleId,
+						agentId: input.agentId,
+						pid,
+						host,
+						error: "held",
+						holder: {
+							roleId: existing.roleId,
+							agentId: existing.agentId,
+							pid: existing.pid,
+							host: existing.host,
+						},
+					});
+					throw new TeamLeaseConflictError(input.projectId, input.moduleId, existing);
+				}
+				const token = `${pid}-${now.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+				const record: TeamModuleLeaseRecord = {
+					projectId: input.projectId,
+					moduleId: input.moduleId,
+					roleId: input.roleId,
+					agentId: input.agentId,
+					...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+					token: sameOwner ? existing!.token : token,
+					pid,
+					host,
+					acquiredAt: sameOwner ? existing!.acquiredAt : now,
+					heartbeatAt: now,
+				};
+				if (!existing) {
+					const created = await this.#createRecordExclusive(file, record);
+					// Under the lock an existing-but-unreadable file is corrupt; replace it.
+					if (!created) await this.#writeRecord(file, record);
+				} else {
+					await this.#writeRecord(file, record);
+				}
+				this.#audit("lease.acquire", "ok", {
+					projectId: input.projectId,
+					moduleId: input.moduleId,
+					roleId: input.roleId,
+					agentId: input.agentId,
+					token: record.token,
+					pid,
+					host,
+					reused: sameOwner,
+					stoleStale: existing !== undefined && stale,
+					...(existing && stale
+						? {
+								previousHolder: {
+									roleId: existing.roleId,
+									agentId: existing.agentId,
+									pid: existing.pid,
+									host: existing.host,
+								},
+							}
+						: {}),
+				});
+				return this.#makeLease(record, file);
+			});
+			if (outcome) return outcome;
 		}
 		throw new TeamError(`Could not acquire Team module lease ${input.projectId}/${input.moduleId}.`);
 	}
 
-	#makeLease(record: TeamModuleLeaseRecord, file: string): TeamModuleLease {
+	#makeLease(initial: TeamModuleLeaseRecord, file: string): TeamModuleLease {
 		const manager = this;
+		let record = initial;
 		return {
 			projectId: record.projectId,
 			moduleId: record.moduleId,
@@ -643,21 +913,56 @@ export class TeamLeaseManager {
 			token: record.token,
 			file,
 			async release(): Promise<void> {
-				const current = await manager.#read(file);
-				if (!current || current.token !== record.token) return;
-				await fsp.rm(file, { force: true });
+				await manager.#withLeaseLock(file, async () => {
+					const current = await manager.#read(file);
+					if (!current || current.token !== record.token) {
+						manager.#audit("lease.release", "error", {
+							projectId: record.projectId,
+							moduleId: record.moduleId,
+							roleId: record.roleId,
+							agentId: record.agentId,
+							token: record.token,
+							error: "token mismatch or missing",
+						});
+						throw new TeamLeaseLostError(record.projectId, record.moduleId, record.roleId, record.agentId);
+					}
+					await fsp.rm(file, { force: true });
+					manager.#audit("lease.release", "ok", {
+						projectId: record.projectId,
+						moduleId: record.moduleId,
+						roleId: record.roleId,
+						agentId: record.agentId,
+						token: record.token,
+						pid: record.pid,
+						host: record.host,
+					});
+				});
 			},
 			async heartbeat(): Promise<void> {
-				const current = await manager.#read(file);
-				if (!current || current.token !== record.token) return;
-				const next: TeamModuleLeaseRecord = { ...current, heartbeatAt: Date.now() };
-				const temp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
-				await fsp.writeFile(temp, `${JSON.stringify(next)}\n`, "utf8");
-				await fsp.rename(temp, file).catch(async error => {
-					await fsp.rm(temp, { force: true }).catch(() => {});
-					throw error;
+				await manager.#withLeaseLock(file, async () => {
+					const current = await manager.#read(file);
+					if (!current || current.token !== record.token) {
+						manager.#audit("lease.heartbeat", "error", {
+							projectId: record.projectId,
+							moduleId: record.moduleId,
+							roleId: record.roleId,
+							agentId: record.agentId,
+							token: record.token,
+							error: "token mismatch or missing",
+						});
+						throw new TeamLeaseLostError(record.projectId, record.moduleId, record.roleId, record.agentId);
+					}
+					const next: TeamModuleLeaseRecord = { ...current, heartbeatAt: Date.now() };
+					await manager.#writeRecord(file, next);
+					record = next;
+					manager.#audit("lease.heartbeat", "ok", {
+						projectId: record.projectId,
+						moduleId: record.moduleId,
+						roleId: record.roleId,
+						agentId: record.agentId,
+						token: record.token,
+					});
 				});
-				record = next;
 			},
 		};
 	}
@@ -668,10 +973,64 @@ export class TeamLeaseManager {
 		const reclaimed: TeamModuleLeaseListEntry[] = [];
 		for (const entry of entries) {
 			if (!entry.stale) continue;
-			await fsp.rm(entry.file, { force: true }).catch(() => {});
-			reclaimed.push(entry);
+			const removed = await this.#withLeaseLock<TeamModuleLeaseListEntry | undefined>(entry.file, async () => {
+				const current = await this.#read(entry.file);
+				if (!current || current.token !== entry.token || !this.#isStale(current, now)) return undefined;
+				await fsp.rm(entry.file, { force: true });
+				this.#audit("lease.reclaim", "ok", {
+					projectId: current.projectId,
+					moduleId: current.moduleId,
+					roleId: current.roleId,
+					agentId: current.agentId,
+					token: current.token,
+				});
+				return { ...current, stale: true, file: entry.file };
+			});
+			if (removed) reclaimed.push(removed);
 		}
 		return reclaimed;
+	}
+
+	/**
+	 * Release every durable module lease held by an agent id. Used by restart
+	 * reconciliation for a spawn that never began a turn and has no live record.
+	 */
+	async releaseAgentLeases(agentId: string, options: { sessionId?: string } = {}): Promise<number> {
+		const entries = await this.list();
+		let released = 0;
+		for (const entry of entries) {
+			if (entry.agentId !== agentId) continue;
+			if (
+				options.sessionId !== undefined &&
+				entry.sessionId !== undefined &&
+				entry.sessionId !== options.sessionId
+			) {
+				continue;
+			}
+			const removed = await this.#withLeaseLock<boolean>(entry.file, async () => {
+				const current = await this.#read(entry.file);
+				if (!current || current.agentId !== agentId) return false;
+				if (
+					options.sessionId !== undefined &&
+					current.sessionId !== undefined &&
+					current.sessionId !== options.sessionId
+				) {
+					return false;
+				}
+				await fsp.rm(entry.file, { force: true });
+				this.#audit("lease.release", "ok", {
+					projectId: current.projectId,
+					moduleId: current.moduleId,
+					roleId: current.roleId,
+					agentId: current.agentId,
+					token: current.token,
+					trigger: "reconcile",
+				});
+				return true;
+			});
+			if (removed) released++;
+		}
+		return released;
 	}
 }
 
@@ -692,6 +1051,8 @@ export async function acquireRoleModuleLeases(
 ): Promise<TeamModuleLease[]> {
 	const role = findCatalogRole(catalog, roleId);
 	if (!role) throw new TeamError(`Unknown Team role "${roleId}".`);
+	// Read-only roles hold no write leases and never fall back to all project modules.
+	if (!role.write) return [];
 	if (role.scopes.length === 0) {
 		throw new TeamError(`Role "${roleId}" has no project/module scope; it cannot hold a write lease.`);
 	}
@@ -700,6 +1061,9 @@ export async function acquireRoleModuleLeases(
 		for (const scope of role.scopes) {
 			const project = catalog.projects.find(entry => entry.id === scope.projectId);
 			if (!project) throw new TeamError(`Role "${roleId}" names missing project "${scope.projectId}".`);
+			if (scope.modules.length === 0 && catalog.policy.requireModuleScope) {
+				throw new TeamError(`Role "${roleId}" scope in project "${project.id}" names no module.`);
+			}
 			const moduleIds = scope.modules.length > 0 ? scope.modules : project.modules.map(module => module.id);
 			for (const moduleId of moduleIds) {
 				leases.push(
@@ -725,5 +1089,7 @@ export async function acquireRoleModuleLeases(
 
 export async function releaseTeamModuleLeases(leases: readonly TeamModuleLease[] | undefined): Promise<void> {
 	if (!leases || leases.length === 0) return;
-	await Promise.allSettled(leases.map(lease => lease.release()));
+	const results = await Promise.allSettled(leases.map(lease => lease.release()));
+	const failure = results.find(result => result.status === "rejected");
+	if (failure) throw failure.reason;
 }

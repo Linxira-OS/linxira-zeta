@@ -7,7 +7,9 @@ import {
 	renderMarkdownFrame,
 	takeExtensionLinks,
 } from "../../src/text/markdown";
+import { lexMarkdown, type Tokens } from "../../src/text/markdown/lexer";
 import { setMarkdownLook } from "../../src/text/markdown/look";
+import { renderTable } from "../../src/text/markdown/table";
 import { visibleWidth } from "../../src/text/width";
 import { createTheme, loadThemeSync } from "../../src/theme";
 
@@ -202,6 +204,50 @@ describe("tables", () => {
 		expect(grid[1]![2]!.bold).toBe(true);
 		expect(grid[3]![2]!.fg).not.toBe("");
 		expect(grid[3]![4]!.fg).toBe("");
+	});
+
+	it("resets underline, strike, inverse and background at every cell end", () => {
+		const token = lexMarkdown("| H |\n|---|\n| x |")[0] as Tokens.Table;
+		const rows = renderTable(
+			{
+				cellText: () => "\x1b[4;7;9;41mX",
+				tableHeader: text => text,
+				box: theme.symbols.sharp,
+			},
+			token,
+			20,
+		);
+		const grid = cellGrid(rows);
+		for (const row of grid) {
+			const at = row.findIndex(cell => cell.ch === "X");
+			if (at < 0) continue;
+			expect(row[at]!.underline).toBeGreaterThan(0);
+			expect(row[at]!.inverse).toBe(true);
+			expect(row[at]!.strike).toBe(true);
+			expect(row[at]!.bg).toBe("p1");
+			for (const cell of row.slice(at + 1)) {
+				expect(cell.underline).toBe(0);
+				expect(cell.inverse).toBe(false);
+				expect(cell.strike).toBe(false);
+				expect(cell.bg).toBe("");
+			}
+		}
+	});
+
+	it("does not leak link underline or strike through table borders", () => {
+		const rows = renderMarkdown("| H |\n|---|\n| [链接](https://example.com) ~~删~~ |", 40, {
+			theme,
+			colorful: false,
+		});
+		const grid = cellGrid(rows);
+		for (const row of grid) {
+			for (const cell of row) {
+				if (cell.ch === "│") {
+					expect(cell.underline).toBe(0);
+					expect(cell.strike).toBe(false);
+				}
+			}
+		}
 	});
 });
 

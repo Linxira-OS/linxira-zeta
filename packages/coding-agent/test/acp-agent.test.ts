@@ -756,6 +756,38 @@ describe("ACP agent", () => {
 		}
 	});
 
+	it("loads and resumes a session across symlinked cwd spellings without duplicating it", async () => {
+		const harness = await createHarness();
+		const root = path.dirname(harness.cwdA);
+		const link = path.join(root, "cwd-a-link");
+		await fs.promises.symlink(harness.cwdA, link, process.platform === "win32" ? "junction" : "dir");
+		try {
+			const created = await harness.agent.newSession({ cwd: harness.cwdA, mcpServers: [] });
+			const createdCount = harness.sessions.length;
+
+			// A repeated load with the other spelling reuses the live record.
+			await harness.agent.loadSession({ sessionId: created.sessionId, cwd: link, mcpServers: [] });
+			expect(harness.sessions).toHaveLength(createdCount);
+
+			// Resuming with the symlink spelling opens the stored session and keeps
+			// the runtime cwd spelling rather than adopting the header's real path.
+			await harness.agent.closeSession({ sessionId: created.sessionId });
+			await harness.agent.resumeSession({ sessionId: created.sessionId, cwd: link, mcpServers: [] });
+			const reopened = harness.sessions.at(-1);
+			expect(reopened?.sessionId).toBe(created.sessionId);
+			expect(reopened?.sessionManager.getCwd()).toBe(link);
+			expect(harness.sessions).toHaveLength(createdCount + 1);
+
+			// A later load with the real spelling matches the loaded session instead
+			// of starting another one.
+			await harness.agent.loadSession({ sessionId: created.sessionId, cwd: harness.cwdA, mcpServers: [] });
+			expect(harness.sessions).toHaveLength(createdCount + 1);
+		} finally {
+			await fs.promises.rm(link, { recursive: true, force: true }).catch(() => undefined);
+			await harness.agent.dispose();
+		}
+	});
+
 	it("keeps the ACP handle after the durable session changes", async () => {
 		const elicitations: CreateElicitationRequest[] = [];
 		const permissions: RequestPermissionRequest[] = [];

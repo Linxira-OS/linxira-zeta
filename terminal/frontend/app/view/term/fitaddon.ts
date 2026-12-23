@@ -2,6 +2,7 @@
  * Copyright (c) 2017 The xterm.js authors. All rights reserved.
  * @license MIT
  */
+// Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
 
 // This file is a copy of the original xterm.js file, with the following changes:
 // - removed the allowance for the scrollbar

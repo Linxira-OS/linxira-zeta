@@ -30,8 +30,9 @@ import {
 	modelsConfigOrigins,
 	writeModelsWebConfig,
 } from "../../config/models-config-layers";
-import { Settings } from "../../config/settings";
+import { reloadLiveSettingsInstances, Settings } from "../../config/settings";
 import { getSharedAuthStorage, getSharedModelRegistry, refreshSharedModelRegistry } from "./auth";
+import { publishStateInvalidation } from "../state-invalidation";
 
 function json(data: unknown, status = 200): Response {
 	return Response.json(data, { status });
@@ -327,6 +328,7 @@ export async function handleModelsConfigPut(
 		writeModelsWebConfig(layers.webPath, webProviders);
 		ModelsConfigFile.invalidate();
 		await refreshSharedModelRegistry();
+		publishStateInvalidation({ domain: "models", detail: "models.config" });
 		return json({
 			success: true,
 			...(ignored.length > 0
@@ -362,6 +364,9 @@ export async function handleModelsDefaultPut(req: Request): Promise<Response> {
 		const roles = cfgModelRoles.get(settings);
 		settings.writeValue(cfgModelRoles, { ...roles, default: `${provider}/${modelId}` }, "global");
 		await settings.flush();
+		await reloadLiveSettingsInstances();
+		await refreshSharedModelRegistry(true);
+		publishStateInvalidation({ domain: "models", cwd, detail: "models.default" });
 		return json({ success: true, default: `${provider}/${modelId}` });
 	} catch (error) {
 		return json({ error: error instanceof Error ? error.message : String(error) }, 500);
@@ -463,6 +468,7 @@ export async function handleModelsImport(
 		writeModelsWebConfig(layers.webPath, providers);
 		ModelsConfigFile.invalidate();
 		await refreshSharedModelRegistry();
+		publishStateInvalidation({ domain: "models", detail: "models.import" });
 	}
 
 	return json({

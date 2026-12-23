@@ -2,8 +2,8 @@ import * as fs from "node:fs/promises";
 import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Process, ProcessStatus } from "@linxiraos/pi-natives";
 import { getBrowserProfilesDir, isRecord, untilAborted } from "@linxiraos/pi-utils";
+import { Process, ProcessStatus } from "@linxiraos/pi-natives";
 import type { Socket } from "bun";
 import type { Browser, Page, Target } from "puppeteer-core";
 import { throwIfAborted } from "../tool-errors";
@@ -653,18 +653,40 @@ export async function listCdpTargets(cdpUrl: string, signal?: AbortSignal): Prom
 	return cdpTargets(entries);
 }
 
-function relayEntryMatches(entry: RelayJsonEntry, matcher: string): boolean {
+function targetMatchRank(target: { id: string; url: string; title: string }, matcher: string): number | null {
+	if (target.id === matcher) return 0;
 	const needle = matcher.toLowerCase();
-	return (
-		entry.id === matcher || entry.url.toLowerCase().includes(needle) || entry.title.toLowerCase().includes(needle)
-	);
+	const url = target.url.toLowerCase();
+	const title = target.title.toLowerCase();
+	if (url === needle) return 1;
+	if (title === needle) return 2;
+	return url.includes(needle) || title.includes(needle) ? 3 : null;
+}
+
+function bestTargetMatches<T extends { id: string; url: string; title: string }>(targets: T[], matcher: string): T[] {
+	let bestRank = Number.POSITIVE_INFINITY;
+	let best: T[] = [];
+	for (const target of targets) {
+		const rank = targetMatchRank(target, matcher);
+		if (rank === null) continue;
+		if (rank < bestRank) {
+			bestRank = rank;
+			best = [target];
+		} else if (rank === bestRank) {
+			best.push(target);
+		}
+	}
+	return best;
+}
+
+function relayEntryMatches(entry: RelayJsonEntry, matcher: string): boolean {
+	return targetMatchRank(entry, matcher) !== null;
 }
 
 function selectRelayEntry(entries: RelayJsonEntry[], options: PickTargetOptions): RelayJsonEntry | null {
 	const matcher = options.matcher;
 	if (matcher) {
-		const exact = entries.find(e => e.id === matcher);
-		const hits = exact ? [exact] : entries.filter(e => relayEntryMatches(e, matcher));
+		const hits = bestTargetMatches(entries, matcher);
 		const live = hits.filter(e => e.discarded !== "true");
 		if (live.length > 0) return live[0]!;
 		if (hits.length > 0) {
@@ -821,11 +843,8 @@ async function enrichPages(
 async function pickPageFromList(pages: Page[], options: PickTargetOptions): Promise<Page> {
 	const enriched = await enrichPages(pages, options.signal);
 	if (options.matcher) {
-		const exact = enriched.find(p => p.id === options.matcher);
-		if (exact) return exact.page;
-		const needle = options.matcher.toLowerCase();
-		const hit = enriched.find(p => p.url.toLowerCase().includes(needle) || p.title.toLowerCase().includes(needle));
-		if (hit) return hit.page;
+		const hits = bestTargetMatches(enriched, options.matcher);
+		if (hits.length > 0) return hits[0]!.page;
 		const summary = enriched.map(p => `- ${p.id}  ${p.title || "(untitled)"}  ${p.url}`).join("\n");
 		throw new ToolError(`No page target matched ${JSON.stringify(options.matcher)}. Available pages:\n${summary}`);
 	}

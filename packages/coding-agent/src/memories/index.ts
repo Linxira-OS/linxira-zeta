@@ -28,6 +28,11 @@ import type { ModelRegistry } from "../config/model-registry";
 import { getModelMatchPreferences, resolveModelRoleValue } from "../config/model-resolver";
 import type { Settings } from "../config/settings";
 import { redactMemorySecrets as redactSecrets } from "../memory-backend/redact";
+import {
+	memoryScopeBindingForOperation,
+	memoryScopeStorageKey,
+	memoryScopeStorageKeys,
+} from "../memory-backend/scopes";
 import type {
 	MemoryBackendOperationContext,
 	MemoryBackendSaveInput,
@@ -82,6 +87,7 @@ import {
 	cfgMemoriesThreadScanLimit,
 } from "./settings";
 import { cfgMemoryBackend, cfgMemoryExtractionMode } from "../memory-backend/settings";
+import type { ImMemoryScopes as AgentProfileMemoryScopes } from "../agent-profile/scopes";
 
 interface MemoryRuntimeConfig {
 	enabled: boolean;
@@ -259,6 +265,7 @@ export function startMemoryStartupTask(options: {
 interface MemoryInstructionSession {
 	sessionManager: Pick<AgentSession["sessionManager"], "getSessionFile"> & {
 		getMemoryNamespace?: () => string | undefined;
+		getMemoryScopes?: () => AgentProfileMemoryScopes | undefined;
 	};
 	agent?: { state: { messages: readonly unknown[] } };
 }
@@ -280,8 +287,16 @@ export function encodeMemoryNamespace(namespace: string): string {
 	return out.length === 0 ? "_" : out;
 }
 
+/** Storage root of the session's explicit write target (conversation or legacy namespace). */
 function sessionMemoryRoot(agentDir: string, cwd: string, session?: MemoryInstructionSession): string {
-	return getMemoryRoot(agentDir, cwd, session?.sessionManager?.getMemoryNamespace?.());
+	const binding = memoryScopeBindingForOperation(session ? { session } : undefined);
+	return getMemoryRoot(agentDir, cwd, memoryScopeStorageKey(binding, binding.write));
+}
+
+/** Storage roots of the ordered read set: persona then current conversation. */
+function sessionMemoryReadRoots(agentDir: string, cwd: string, session?: MemoryInstructionSession): string[] {
+	const binding = memoryScopeBindingForOperation(session ? { session } : undefined);
+	return memoryScopeStorageKeys(binding, binding.read).map(key => getMemoryRoot(agentDir, cwd, key));
 }
 
 interface MemoryToolDeveloperInstructionsSnapshot {
@@ -297,6 +312,7 @@ function memoryConversationStarted(session: MemoryInstructionSession): boolean {
 
 interface CachedMemoryToolDeveloperInstructions {
 	sessionFile: string | undefined;
+	rootKey: string;
 	snapshot: MemoryToolDeveloperInstructionsSnapshot | undefined;
 	value: string | undefined;
 }
@@ -312,21 +328,26 @@ function getMemoryInstructionSessionFile(session: MemoryInstructionSession): str
 }
 
 async function readMemoryToolDeveloperInstructionsSnapshot(
-	memoryRoot: string,
+	memoryRoots: readonly string[],
 	settings: Settings,
 ): Promise<MemoryToolDeveloperInstructionsSnapshot | undefined> {
 	const cfg = loadMemoryConfig(settings);
 	if (!cfg.enabled) return undefined;
-
-	let summary = "";
-	try {
-		summary = (await Bun.file(path.join(memoryRoot, "memory_summary.md")).text()).trim();
-	} catch {
-		// Missing or unreadable summary — injection is best-effort; fall through
-		// so any captured lessons still surface on their own.
+	const summaries: string[] = [];
+	const lessons: string[] = [];
+	// Ordered read set: persona first, then the current conversation.
+	for (const memoryRoot of memoryRoots) {
+		try {
+			const summary = (await Bun.file(path.join(memoryRoot, "memory_summary.md")).text()).trim();
+			if (summary) summaries.push(summary);
+		} catch {
+			// Missing or unreadable summary — injection is best-effort; fall through
+			// so any captured lessons still surface on their own.
+		}
+		const learned = await readLearnedLessons(memoryRoot);
+		if (learned) lessons.push(learned);
 	}
-	const learned = await readLearnedLessons(memoryRoot);
-	return { summary, learned };
+	return { summary: summaries.join("\n\n"), learned: lessons.join("\n\n") };
 }
 
 function renderMemoryToolDeveloperInstructionsSnapshot(
@@ -361,11 +382,12 @@ function renderMemoryToolDeveloperInstructionsSnapshot(
 function cacheMemoryToolDeveloperInstructions(
 	session: MemoryInstructionSession,
 	sessionFile: string | undefined,
+	rootKey: string,
 	snapshot: MemoryToolDeveloperInstructionsSnapshot | undefined,
 	settings: Settings,
 ): string | undefined {
 	const value = renderMemoryToolDeveloperInstructionsSnapshot(snapshot, settings);
-	memoryToolDeveloperInstructionsBySession.set(session, { sessionFile, snapshot, value });
+	memoryToolDeveloperInstructionsBySession.set(session, { sessionFile, rootKey, snapshot, value });
 	return value;
 }
 
@@ -397,14 +419,16 @@ export async function refreshMemoryToolDeveloperInstructionsCacheAfterStartup(
 	if (memoryConversationStarted(session)) return;
 	const sessionFile = getMemoryInstructionSessionFile(session);
 	const cached = memoryToolDeveloperInstructionsBySession.get(session);
-	const root = sessionMemoryRoot(agentDir, cwd, session);
-	const current = await readMemoryToolDeveloperInstructionsSnapshot(root, settings);
+	const roots = sessionMemoryReadRoots(agentDir, cwd, session);
+	const rootKey = roots.join("\u0000");
+	const current = await readMemoryToolDeveloperInstructionsSnapshot(roots, settings);
 	if (memoryConversationStarted(session)) return;
-	const baseline = memoryToolDeveloperInstructionsByRoot.get(root);
-	const cachedLearned = cached && cached.sessionFile === sessionFile ? cached.snapshot?.learned : undefined;
+	const baseline = memoryToolDeveloperInstructionsByRoot.get(rootKey);
+	const cachedLearned =
+		cached && cached.sessionFile === sessionFile && cached.rootKey === rootKey ? cached.snapshot?.learned : undefined;
 	const learned = cachedLearned ?? baseline?.learned ?? "";
 	const snapshot = current ? { summary: current.summary, learned } : undefined;
-	cacheMemoryToolDeveloperInstructions(session, sessionFile, snapshot, settings);
+	cacheMemoryToolDeveloperInstructions(session, sessionFile, rootKey, snapshot, settings);
 }
 
 /**
@@ -420,19 +444,20 @@ export async function buildMemoryToolDeveloperInstructions(
 	settings: Settings,
 	session?: MemoryInstructionSession,
 ): Promise<string | undefined> {
-	const root = sessionMemoryRoot(agentDir, cwd, session);
+	const roots = sessionMemoryReadRoots(agentDir, cwd, session);
+	const rootKey = roots.join("\u0000");
 	if (!session) {
-		const snapshot = await readMemoryToolDeveloperInstructionsSnapshot(root, settings);
-		memoryToolDeveloperInstructionsByRoot.set(root, snapshot);
+		const snapshot = await readMemoryToolDeveloperInstructionsSnapshot(roots, settings);
+		memoryToolDeveloperInstructionsByRoot.set(rootKey, snapshot);
 		return renderMemoryToolDeveloperInstructionsSnapshot(snapshot, settings);
 	}
 
 	const sessionFile = getMemoryInstructionSessionFile(session);
 	const cached = memoryToolDeveloperInstructionsBySession.get(session);
-	if (cached && cached.sessionFile === sessionFile) return cached.value;
+	if (cached && cached.sessionFile === sessionFile && cached.rootKey === rootKey) return cached.value;
 
-	const snapshot = await readMemoryToolDeveloperInstructionsSnapshot(root, settings);
-	return cacheMemoryToolDeveloperInstructions(session, sessionFile, snapshot, settings);
+	const snapshot = await readMemoryToolDeveloperInstructionsSnapshot(roots, settings);
+	return cacheMemoryToolDeveloperInstructions(session, sessionFile, rootKey, snapshot, settings);
 }
 
 /**

@@ -41,6 +41,7 @@ export {
 import type { type as ArkType } from "@linxiraos/zeta-schema";
 import type * as TypeBox from "@linxiraos/zeta-schema/typebox";
 import type * as zod from "@linxiraos/zeta-schema/zod";
+import type { ConsoleMode, ExecutionHost } from "../../exec/execution-layout";
 import type {
 	AgentMessage,
 	AgentToolContext,
@@ -877,6 +878,10 @@ export interface ExtensionContext {
 	compact(instructionsOrOptions?: string | CompactOptions): Promise<void>;
 	/** Whether UI is available (false in print/RPC mode) */
 	hasUI: boolean;
+	/** Explicit execution host of the owning session (terminal standalone, hosted backend, process-shell). */
+	executionHost?: ExecutionHost;
+	/** Explicit console ownership mode of the owning session; hosted sessions default to `hidden`. */
+	consoleMode?: ConsoleMode;
 	/** Current working directory */
 	cwd: string;
 	/** Session manager (read-only) */

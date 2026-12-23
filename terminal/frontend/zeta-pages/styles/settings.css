@@ -1,0 +1,265 @@
+/* Web Settings page (`/settings`) built on shared page tokens. */
+
+.settings-page {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-16);
+	max-width: 1080px;
+	margin: 0 auto;
+}
+
+.settings-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: var(--sp-16);
+	flex-wrap: wrap;
+}
+
+.settings-head h1 {
+	margin: 0;
+	font-size: var(--fs-22);
+	font-weight: var(--fw-semibold);
+}
+
+.settings-subtitle {
+	margin: var(--sp-4) 0 0;
+	color: var(--text-3);
+	font-size: var(--fs-12);
+	line-height: 1.5;
+}
+
+.settings-actions {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-8);
+}
+
+.settings-layout {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--sp-16);
+	min-width: 0;
+}
+
+.settings-tabs {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-4);
+	width: 180px;
+	flex: 0 0 180px;
+	padding: var(--sp-6);
+	border: 1px solid var(--border);
+	border-radius: var(--r-8);
+	background: var(--surface);
+}
+
+.settings-tab {
+	display: flex;
+	align-items: center;
+	width: 100%;
+	min-height: var(--tap-min);
+	padding: var(--sp-6) var(--sp-8);
+	border: 1px solid transparent;
+	border-radius: var(--r-6);
+	background: transparent;
+	color: var(--text-2);
+	font-size: var(--fs-12);
+	text-align: left;
+}
+
+.settings-tab:hover {
+	background: var(--surface-hover);
+	color: var(--text);
+}
+
+.settings-tab[aria-selected="true"] {
+	border-color: var(--accent-border);
+	background: var(--accent-softer);
+	color: var(--text);
+}
+
+.settings-panel {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-14);
+}
+
+.settings-group {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-8);
+}
+
+.settings-group h2 {
+	margin: 0;
+	color: var(--text-2);
+	font-size: var(--fs-14);
+	font-weight: var(--fw-semibold);
+}
+
+.settings-rows {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-8);
+}
+
+.settings-row {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-8);
+	padding: var(--sp-12);
+	border: 1px solid var(--border);
+	border-radius: var(--r-8);
+	background: var(--surface);
+}
+
+.settings-row.is-readonly {
+	background: var(--surface-2);
+}
+
+.settings-row-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: var(--sp-10);
+	flex-wrap: wrap;
+}
+
+.settings-row-title {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-2);
+	min-width: 0;
+}
+
+.settings-row-title h3 {
+	margin: 0;
+	font-size: var(--fs-14);
+	font-weight: var(--fw-semibold);
+}
+
+.settings-path {
+	color: var(--text-3);
+	font-size: var(--fs-11);
+	overflow-wrap: anywhere;
+}
+
+.settings-row-badges {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-4);
+	flex-wrap: wrap;
+}
+
+.settings-desc {
+	margin: 0;
+	color: var(--text-3);
+	font-size: var(--fs-12);
+	line-height: 1.5;
+}
+
+.settings-default {
+	color: var(--text-3);
+	font-size: var(--fs-11);
+}
+
+.settings-control {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-6);
+}
+
+.settings-input,
+.settings-select {
+	width: 100%;
+	max-width: 420px;
+	font-family: var(--font-ui);
+}
+
+.settings-switch,
+.settings-check {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-6);
+	color: var(--text-2);
+	font-size: var(--fs-12);
+}
+
+.settings-multi {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-4);
+}
+
+.settings-row-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: var(--sp-6);
+}
+
+.settings-row-error {
+	color: var(--red);
+	font-size: var(--fs-11);
+	white-space: pre-wrap;
+}
+
+.settings-readonly,
+.settings-complex {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-4);
+}
+
+.settings-value {
+	color: var(--text);
+	font-size: var(--fs-12);
+	overflow-wrap: anywhere;
+}
+
+.settings-value-json {
+	margin: 0;
+	max-height: 240px;
+	padding: var(--sp-8);
+	border: 1px solid var(--border);
+	border-radius: var(--r-6);
+	background: var(--bg-inset);
+	color: var(--text);
+	font-family: var(--font-mono);
+	font-size: var(--fs-11);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	overflow: auto;
+}
+
+.settings-hint {
+	color: var(--text-3);
+	font-size: var(--fs-11);
+	line-height: 1.5;
+}
+
+.settings-empty {
+	margin: 0;
+	color: var(--text-3);
+	font-size: var(--fs-12);
+}
+
+@media (max-width: 760px) {
+	.settings-layout {
+		flex-direction: column;
+	}
+
+	.settings-tabs {
+		flex-direction: row;
+		width: 100%;
+		flex: 0 0 auto;
+		overflow-x: auto;
+	}
+
+	.settings-tab {
+		width: auto;
+		white-space: nowrap;
+	}
+}

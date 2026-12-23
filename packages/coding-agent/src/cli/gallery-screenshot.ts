@@ -14,7 +14,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { $which } from "@linxiraos/pi-utils";
+import { $which, runHiddenCommand } from "@linxiraos/pi-utils";
 import { quotePosixArgument } from "../utils/shell-quote";
 import type { GallerySection } from "./gallery-cli";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
@@ -135,9 +135,9 @@ async function renderChunk(args: RenderChunkArgs): Promise<void> {
 	);
 
 	try {
-		const result = await Bun.$`${args.vhs} ${tapePath}`.quiet().nothrow();
+		const result = await runHiddenCommand([args.vhs, tapePath]);
 		if (result.exitCode !== 0 || !(await Bun.file(args.outPng).exists())) {
-			const detail = result.stderr.toString().trim() || result.stdout.toString().trim();
+			const detail = result.stderr.trim() || result.stdout.trim();
 			throw new Error(`VHS failed to render the gallery screenshot${detail ? `: ${detail.slice(-600)}` : ""}`);
 		}
 	} finally {
