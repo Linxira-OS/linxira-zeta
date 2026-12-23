@@ -22,6 +22,7 @@ The scoped external page bundle is served from `ZETA_PAGES_DIR` (or the packaged
 | Route | Client surface |
 |---|---|
 | `/pages/home/`, `/home`, `/` | Team Home (chat-app layout; separate from the TUI Team Hub) |
+| `/pages/resume/`, `/resume` | Session resume/history (active/archived list, search, show-hidden, read-only transcript) |
 | `/pages/team/`, `/team` | Team graph workspace |
 | `/pages/rooms/`, `/rooms` | Rooms |
 | `/pages/im/`, `/im` | IM runtime |
@@ -36,9 +37,9 @@ Open a page from the terminal after starting `zetacode serve`:
   `bun run dev:isolated:serve` + `bun run dev:isolated:pages`) to use the
   isolated checkout profile and Vite dev server without touching an installed
   Zeta; see [Development Isolation](dev-isolation.md);
-- interactive TUI: `/pages <home|team|rooms|im|models|board|plugins|settings>`; bare `/pages`
+- interactive TUI: `/pages <home|resume|team|rooms|im|models|board|plugins|settings>`; bare `/pages`
   opens `home`;
-- CLI: `zetacode pages open <home|team|rooms|im|models|board|plugins|settings>` (`--print` prints
+- CLI: `zetacode pages open <home|resume|team|rooms|im|models|board|plugins|settings>` (`--print` prints
   the URL instead of opening a browser);
 - or open `http://127.0.0.1:43141/pages/team/` (short entry `/team`) directly
   in a paired browser.
@@ -51,7 +52,7 @@ view.
 
 `/zeta-pages/*` remains the mounted alias the page bundle uses for in-app
 navigation. `GET /api/server/identity` advertises the ADR-0101 URLs as
-`pages: {home, team, rooms, im, models, board, plugins, settings}` **only when the bundle actually resolves**
+`pages: {home, resume, team, rooms, im, models, board, plugins, settings}` **only when the bundle actually resolves**
 (`resolvePagesDir()` finds `index.html`); without a build the `pages` field is
 omitted so clients are not sent to a placeholder. `/api/board*` backs the board
 page, and `/api/models/control` backs the model page and never returns

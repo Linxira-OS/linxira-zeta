@@ -412,11 +412,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun showMenu() {
         val menu = PopupMenu(this, overflow)
-        menu.menu.add(0, MENU_VERIFY, 0, getString(R.string.session_verify_2fa))
-        menu.menu.add(0, MENU_DISCONNECT, 1, getString(R.string.session_disconnect))
-        menu.menu.add(0, MENU_PAIR_ANOTHER, 2, getString(R.string.session_pair_another))
+        menu.menu.add(0, MENU_SESSIONS, 0, getString(R.string.session_resume))
+        menu.menu.add(0, MENU_VERIFY, 1, getString(R.string.session_verify_2fa))
+        menu.menu.add(0, MENU_DISCONNECT, 2, getString(R.string.session_disconnect))
+        menu.menu.add(0, MENU_PAIR_ANOTHER, 3, getString(R.string.session_pair_another))
         menu.setOnMenuItemClickListener { item ->
             when (item.itemId) {
+                MENU_SESSIONS -> {
+                    openPagesRoute("resume")
+                    true
+                }
                 MENU_VERIFY -> {
                     startActivity(Intent(this, StepUpActivity::class.java))
                     true
@@ -536,7 +541,21 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    /**
+     * Navigates the paired host's WebView to one pages route. Only same-origin
+     * navigation is allowed by the WebView client; the pages bundle owns the
+     * route, so an unknown route falls through to its own not-found page.
+     */
+    private fun openPagesRoute(route: String) {
+        val fresh = credential ?: return
+        val web = webView ?: return
+        val target = runCatching { fresh.host.pagesUrl(route) }.getOrNull() ?: return
+        if (!fresh.host.isSameOrigin(target)) return
+        web.loadUrl(target)
+    }
+
     private companion object {
+        const val MENU_SESSIONS = 0
         const val MENU_VERIFY = 1
         const val MENU_DISCONNECT = 2
         const val MENU_PAIR_ANOTHER = 3

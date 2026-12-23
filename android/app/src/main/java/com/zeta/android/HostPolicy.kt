@@ -23,6 +23,18 @@ data class HostTarget(
         return origin + path
     }
 
+    /**
+     * Absolute URL of one pages route on this host. The route is one bundle
+     * segment (`resume`, `team`, `rooms`); anything that could escape the root
+     * or smuggle a query/fragment is rejected instead of being normalized.
+     */
+    fun pagesUrl(route: String): String {
+        require(route.isNotEmpty() && route.all { it.isLetterOrDigit() || it == '-' }) {
+            "pages route is one bundle segment"
+        }
+        return "$baseUrl$route"
+    }
+
     fun isSameOrigin(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
         val candidate = try {

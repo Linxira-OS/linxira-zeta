@@ -36,6 +36,7 @@
     <string name="session_external_message">此链接离开已配对主机，是否用浏览器打开？</string>
     <string name="session_open">打开</string>
     <string name="session_cancel">取消</string>
+    <string name="session_resume">会话续接</string>
     <string name="session_disconnect">断开</string>
     <string name="session_disconnect_confirm">清除此设备凭据并停止前台连接？</string>
     <string name="session_verify_2fa">验证两步验证码</string>

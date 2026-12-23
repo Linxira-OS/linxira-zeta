@@ -23,6 +23,20 @@ describe("external page routes", () => {
 		expect(pageRouteFromPath("/team/")).toBe("team");
 	});
 
+	test("resume keeps its own direct path under every mount", () => {
+		expect(pageRouteFromPath("/resume")).toBe("resume");
+		expect(pageRouteFromPath("/resume/")).toBe("resume");
+		expect(pageRouteFromPath("/pages/resume")).toBe("resume");
+		expect(pageRouteFromPath("/pages/resume/")).toBe("resume");
+		expect(pageRouteFromPath("/zeta-pages/resume")).toBe("resume");
+		expect(pageRouteFromPath("/zeta-pages/resume/")).toBe("resume");
+		expect(pagePathFor("resume", "/")).toBe("/resume");
+		expect(pagePathFor("resume", "/pages/team")).toBe("/pages/resume");
+		expect(pagePathFor("resume", "/zeta-pages/team")).toBe("/zeta-pages/resume");
+		expect(pageDefinition("resume").owner).toBe("sessions");
+		expect(pageDefinition("resume").group).toBe("team");
+	});
+
 	test("board keeps its own path", () => {
 		expect(pageRouteFromPath("/board")).toBe("board");
 		expect(pageRouteFromPath("/board/")).toBe("board");
@@ -106,6 +120,7 @@ describe("page ownership and navigation model", () => {
 	test("every page has one owner, one direct path and a bilingual label", () => {
 		expect(PAGE_DEFINITIONS.map(definition => definition.route)).toEqual([
 			"home",
+			"resume",
 			"team",
 			"rooms",
 			"im",
@@ -150,6 +165,7 @@ describe("page ownership and navigation model", () => {
 		expect(PAGE_DEFINITIONS.every(definition => definition.host === "serve" && definition.requiresHost)).toBe(true);
 		expect(Object.fromEntries(PAGE_DEFINITIONS.map(definition => [definition.route, definition.owner]))).toEqual({
 			home: "team",
+			resume: "sessions",
 			team: "team",
 			rooms: "rooms",
 			im: "im",

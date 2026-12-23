@@ -36,6 +36,7 @@
     <string name="session_external_message">This link leaves the paired host. Open it in your browser?</string>
     <string name="session_open">Open</string>
     <string name="session_cancel">Cancel</string>
+    <string name="session_resume">Resume sessions</string>
     <string name="session_disconnect">Disconnect</string>
     <string name="session_disconnect_confirm">Clear this device’s credentials and stop the foreground connection?</string>
     <string name="session_verify_2fa">Verify two-factor code</string>

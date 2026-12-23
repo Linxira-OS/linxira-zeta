@@ -54,7 +54,7 @@ Zeta Terminal 作为 TSP 的开源实现。运行时树、包布局、Bun 工作
   `zetaide` = Rust 终端 IDE（当前 TUI，未来 GUI 需独立 renderer/ADR）；
   **Zeta Terminal** = `terminal/` 的 TSP 终端产品线，其前端替换目标是 MyGo，
   MyGo 不是归档产物。`zetacode serve` 是**可选**的 headless backend/API，负责
-  共享/常驻会话、IM 入口、2FA，并托管范围受控的 Team/Rooms/IM/Models/Board
+  共享/常驻会话、IM 入口、2FA，并托管范围受控的 Resume/Team/Rooms/IM/Models/Board
   页面；这些页面是保底，不是第四个产品面。`retired/zetawork/`、`desktop/`、
   `retired/web-app/`、`retired/web-ui/` 已放弃，不构建、不发布、不被 import；
   详细边界见 `document/agents/surface/surfaces.md` 和
@@ -113,7 +113,7 @@ Zeta Terminal 作为 TSP 的开源实现。运行时树、包布局、Bun 工作
 
 | 写什么 | 放哪里 |
 |---|---|
-| 外部页面（Team/Rooms/IM/Models/Board） | `terminal/frontend/zeta-pages/`；React/Vite；构建到 `dist/zeta-pages`，由 `zetacode serve` 的 `/pages/*` 托管 |
+| 外部页面（Resume/Team/Rooms/IM/Models/Board） | `terminal/frontend/zeta-pages/`；React/Vite；构建到 `dist/zeta-pages`，由 `zetacode serve` 的 `/pages/*` 托管 |
 | 后端操作 / 兜底页面 host 契约 | `packages/coding-agent/src/server/pages-host/`（`ops/` 一家族一文件；`zeta-server.ts` 只做路由分派） |
 | 页面静态服务 | `packages/coding-agent/src/server/pages-web-app.ts`（只服务构建产物；不是产品渲染壳） |
 | Gateway REST handler | `packages/coding-agent/src/server/web-gateway/`（路由在 `web-gateway.ts`） |

@@ -49,7 +49,7 @@ export const channelsHelp = {
 
 export const pagesHelp = {
 	description:
-		"Open the scoped Team, Rooms, IM, model-control, project-board, plugin-management or Settings page (and same-origin Stats at /stats/) hosted by a local zetacode serve",
+		"Open the scoped session-Resume, Team, Rooms, IM, model-control, project-board, plugin-management or Settings page (and same-origin Stats at /stats/) hosted by a local zetacode serve",
 } satisfies CommandMetadata;
 
 export const cleanseHelp = {

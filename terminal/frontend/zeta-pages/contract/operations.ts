@@ -19,6 +19,10 @@ import type {
 	LocalRoomSnapshotReadModel,
 } from "./read-models";
 import type {
+	ConversationOpenResult,
+	ConversationTarget,
+	SessionHistoryReadModel,
+	SessionHistoryStatus,
 	SessionTabsView,
 	SettingsPanelReadModel,
 	StatsDashboardReadModel,
@@ -54,6 +58,19 @@ export interface QueryInputMap {
 	"tabs.list": EmptyInput;
 	/** Full localized web Settings panel; credentials are always masked. */
 	"settings.panel.get": SettingsPanelGetInput;
+	/**
+	 * Session history for the Resume page. The Host filters IM, hidden and
+	 * archived rows itself; a caller only names the status/limit it wants.
+	 */
+	"history.list": {
+		readonly limit?: number;
+		readonly status?: SessionHistoryStatus;
+		readonly workspaceId?: WorkspaceId;
+		readonly includeIm?: boolean;
+		readonly includeHidden?: boolean;
+	};
+	/** Latest transcript page for one session, read-only. */
+	"conversation.open": { readonly target: ConversationTarget; readonly limit?: number };
 }
 
 export interface QueryResultMap {
@@ -75,6 +92,10 @@ export interface QueryResultMap {
 	"tabs.list": SessionTabsView;
 	/** Normalized Settings panel payload; credential values stay masked. */
 	"settings.panel.get": SettingsPanelReadModel;
+	/** Active/archived session history, newest `lastActiveAt` first. */
+	"history.list": SessionHistoryReadModel;
+	/** Latest transcript page plus the resolved target identity. */
+	"conversation.open": ConversationOpenResult;
 }
 
 export type QueryName = keyof QueryInputMap & keyof QueryResultMap;

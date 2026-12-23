@@ -1,0 +1,422 @@
+/* ============================================================
+   Resume page (`/resume`) — session history + read-only transcript.
+   Every colour, radius, spacing and type size comes from the shared
+   page tokens in styles/tokens.css; no page-local palette.
+
+   The page is the phone/WebView face of the bundle: at 360-430 px the
+   filters wrap onto their own rows (never a horizontal scroll that
+   hides a toggle), rows keep a 44 px touch target, and the transcript
+   panel stacks under the list instead of narrowing both.
+   ============================================================ */
+
+.resume-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-12);
+  max-width: 1080px;
+  margin: 0 auto;
+  min-width: 0;
+}
+
+.resume-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-12);
+  flex-wrap: wrap;
+}
+
+.resume-heading {
+  min-width: 0;
+}
+
+.resume-heading h1 {
+  margin: 0;
+  font-size: var(--fs-22);
+  font-weight: var(--fw-semibold);
+}
+
+.resume-subtitle {
+  margin: var(--sp-4) 0 0;
+  color: var(--text-3);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+}
+
+.resume-head-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  flex-wrap: wrap;
+}
+
+/* ---------- Filters ---------- */
+
+.resume-filters {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-12);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.resume-search {
+  flex: 1 1 240px;
+  /* Never wider than its own row: a 360 px viewport must not scroll. */
+  min-width: 0;
+  max-width: 100%;
+}
+
+.resume-search .zp-input {
+  width: 100%;
+  /* 16 px on mobile keeps iOS from zooming the whole page on focus. */
+  font-size: var(--fs-14);
+}
+
+.resume-toggles {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-10);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.resume-segmented {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--r-6);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.resume-segment {
+  height: 32px;
+  padding: 0 var(--sp-12);
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}
+
+.resume-segment + .resume-segment {
+  border-left: 1px solid var(--border);
+}
+
+.resume-segment.is-on {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: var(--fw-medium);
+}
+
+.resume-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-6);
+  min-height: var(--tap-min);
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}
+
+/* ---------- Layout ---------- */
+
+.resume-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-12);
+  min-width: 0;
+}
+
+/* A selected row puts the transcript beside the list on wide screens. */
+.resume-body.has-detail {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+}
+
+.resume-list-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-12);
+  min-width: 0;
+}
+
+.resume-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+
+.resume-group-title {
+  margin: 0;
+  padding: 0 var(--sp-4);
+  color: var(--text-3);
+  font-size: var(--fs-11);
+  font-weight: var(--fw-medium);
+  /* Workspace names are directory basenames: keep their real case and
+     truncate instead of shouting an uppercased long name. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resume-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+
+/* ---------- Rows ---------- */
+
+.resume-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  padding: var(--sp-8) var(--sp-10);
+  border: 1px solid var(--border);
+  border-radius: var(--r-6);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  min-width: 0;
+}
+
+.resume-row:hover {
+  background: var(--surface-hover);
+}
+
+.resume-row.is-selected {
+  border-color: var(--accent-border);
+  background: var(--accent-softer);
+}
+
+.resume-row-title {
+  font-size: var(--fs-14);
+  font-weight: var(--fw-medium);
+  /* Two lines on a phone; the title is the row's identity. */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.resume-row-task {
+  color: var(--text-3);
+  font-size: var(--fs-12);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.resume-row-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  flex-wrap: wrap;
+  margin-top: 2px;
+  color: var(--text-3);
+  font-size: var(--fs-11);
+  min-width: 0;
+}
+
+.resume-row-count,
+.resume-row-time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.resume-empty {
+  padding: var(--sp-24) var(--sp-12);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-8);
+  text-align: center;
+  font-size: var(--fs-12);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Detail / transcript ---------- */
+
+.resume-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-8);
+  padding: var(--sp-12);
+  min-width: 0;
+  position: sticky;
+  top: 0;
+}
+
+.resume-detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  min-width: 0;
+}
+
+.resume-detail-identity {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+
+.resume-detail-identity h2 {
+  margin: 0;
+  font-size: var(--fs-16);
+  font-weight: var(--fw-semibold);
+  overflow-wrap: anywhere;
+}
+
+.resume-detail-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  flex-wrap: wrap;
+  color: var(--text-3);
+  font-size: var(--fs-11);
+  min-width: 0;
+}
+
+.resume-detail-note {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-11);
+  line-height: 1.5;
+}
+
+.resume-detail-empty {
+  padding: var(--sp-16) var(--sp-8);
+  text-align: center;
+  font-size: var(--fs-12);
+}
+
+.resume-detail-more {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-11);
+}
+
+.resume-transcript {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-8);
+  max-height: min(60dvh, 560px);
+  overflow: auto;
+  padding: var(--sp-4);
+  min-width: 0;
+}
+
+.resume-message {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--sp-6) var(--sp-8);
+  border: 1px solid var(--border);
+  border-radius: var(--r-6);
+  background: var(--surface-2);
+  min-width: 0;
+}
+
+.resume-message.role-user {
+  background: var(--accent-softer);
+  border-color: var(--accent-border);
+}
+
+.resume-message.role-system {
+  opacity: 0.75;
+}
+
+.resume-message-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  flex-wrap: wrap;
+  color: var(--text-3);
+  font-size: var(--fs-11);
+}
+
+.resume-message-meta time {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.resume-message p {
+  margin: 0;
+  font-size: var(--fs-12);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Narrow (phone / Android WebView) ---------- */
+
+@media (max-width: 980px) {
+  /* Side-by-side needs two readable columns; below that the transcript
+     stacks under the list so neither becomes a sliver. */
+  .resume-body.has-detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .resume-detail {
+    position: static;
+    /* Tapping a row on a phone must show its transcript now, not after
+       scrolling past every other session. */
+    order: -1;
+  }
+}
+
+@media (max-width: 760px) {
+  .resume-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  /* Each control gets a full-width row instead of a horizontal scroll:
+     a toggle that scrolls out of view is an unreachable control. */
+  .resume-filters {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .resume-search,
+  .resume-toggles {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+
+  .resume-toggles {
+    justify-content: space-between;
+  }
+
+  .resume-segmented {
+    flex: 1 1 auto;
+  }
+
+  .resume-segment {
+    flex: 1 1 50%;
+    height: 40px;
+  }
+
+  .resume-row {
+    padding: var(--sp-10);
+  }
+
+  .resume-detail-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .resume-transcript {
+    max-height: none;
+  }
+}
