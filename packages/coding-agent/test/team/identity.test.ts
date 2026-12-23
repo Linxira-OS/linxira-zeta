@@ -392,9 +392,7 @@ describe("ADR-0092 five-layer team identity assembly", () => {
 
 describe("ADR-0092 role filtering at the persona binding boundary", () => {
 	test("a worker never binds the main persona, by id or by role slug", async () => {
-		const { createPersona, isMainOnlyPersona, resolveTeamPersonaForRole } = await import(
-			"../../src/team/personas"
-		);
+		const { createPersona, isMainOnlyPersona, resolveTeamPersonaForRole } = await import("../../src/team/personas");
 		const boundRoot = path.join(root, "binding-team");
 		await writeText(
 			path.join(boundRoot, ".zeta", "team.json"),
@@ -403,7 +401,9 @@ describe("ADR-0092 role filtering at the persona binding boundary", () => {
 				kind: "team",
 				teamId: "bound",
 				name: "Bound",
-				projects: [{ id: "repo", name: "repo", kind: "dir", root: "docs", modules: [{ id: "src", paths: ["**"] }] }],
+				projects: [
+					{ id: "repo", name: "repo", kind: "dir", root: "docs", modules: [{ id: "src", paths: ["**"] }] },
+				],
 				roles: [
 					{
 						id: "worker-role",
@@ -413,7 +413,12 @@ describe("ADR-0092 role filtering at the persona binding boundary", () => {
 						write: true,
 					},
 				],
-				policy: { defaultLifecycle: "ephemeral", maxResidents: 4, allowCrossProjectRead: true, requireModuleScope: true },
+				policy: {
+					defaultLifecycle: "ephemeral",
+					maxResidents: 4,
+					allowCrossProjectRead: true,
+					requireModuleScope: true,
+				},
 			}),
 		);
 		createPersona({
@@ -440,4 +445,3 @@ describe("ADR-0092 role filtering at the persona binding boundary", () => {
 		});
 	});
 });
-

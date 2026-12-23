@@ -745,7 +745,8 @@ export class TeamLeaseManager {
 				// Windows reports a delete-pending or still-open lock file as
 				// EPERM/EACCES instead of EEXIST; both mean "someone else holds it",
 				// so they take the same wait-and-retry path.
-				const contended = code === "EEXIST" || (process.platform === "win32" && (code === "EPERM" || code === "EACCES"));
+				const contended =
+					code === "EEXIST" || (process.platform === "win32" && (code === "EPERM" || code === "EACCES"));
 				if (!contended) throw error;
 				try {
 					const parsed = JSON.parse(await fsp.readFile(lockFile, "utf8")) as unknown;

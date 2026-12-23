@@ -10,7 +10,11 @@ import {
 	HOST_GRANT_RELEASE_PUSH,
 	HOST_GRANT_RELEASE_TAG,
 } from "@linxiraos/zeta/host-grants";
-import { assertTaskContractPrompt, updateAgentGroupsInFile, validateAgentPresetDraft } from "@linxiraos/zeta/task/agent-presets";
+import {
+	assertTaskContractPrompt,
+	updateAgentGroupsInFile,
+	validateAgentPresetDraft,
+} from "@linxiraos/zeta/task/agent-presets";
 import { clearBundledAgentsCache, getBundledAgent, loadBundledAgents } from "@linxiraos/zeta/task/agents";
 import { parseTeamCatalogMarker, replaceRoleInCatalog } from "@linxiraos/zeta/team/catalog";
 import { applyTeamConfigOperation } from "@linxiraos/zeta/team/config-ops";

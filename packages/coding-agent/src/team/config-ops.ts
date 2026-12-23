@@ -113,7 +113,9 @@ function formatRoles(catalog: TeamCatalogMarker): string[] {
 		// ADR-0147: a role id matching a bundled preset runs that preset's task
 		// contract and tool/spawn defaults; show the binding so the lead knows it.
 		const preset = presetForTeamRole(role.id);
-		const presetNote = preset ? ` preset=${preset.name}${preset.requiredHostGrants ? ` grants=${preset.requiredHostGrants.join("+")}` : ""}` : "";
+		const presetNote = preset
+			? ` preset=${preset.name}${preset.requiredHostGrants ? ` grants=${preset.requiredHostGrants.join("+")}` : ""}`
+			: "";
 		return `- ${role.id} lifecycle=${role.lifecycle} write=${role.write} scopes=[${scopes || "none"}]${tuning ? ` ${tuning}` : ""}${presetNote}${retired} — ${
 			role.purpose
 		}`;
@@ -285,9 +287,7 @@ async function applyTeamConfigOperationInner(
 					changed: true,
 					text: catalogText(
 						next,
-						retired
-							? `Retired role "${id}" (tombstone kept; history remains addressable)`
-							: `Saved role "${id}"`,
+						retired ? `Retired role "${id}" (tombstone kept; history remains addressable)` : `Saved role "${id}"`,
 					),
 					data: next,
 				};

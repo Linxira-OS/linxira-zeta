@@ -211,10 +211,7 @@ describe("Team mode lifecycle", () => {
 
 	it("journals the applied main identity layers with the team mode change", async () => {
 		const marker = path.join(tempDir.path(), ".zeta", "team.json");
-		await Bun.write(
-			marker,
-			JSON.stringify({ schemaVersion: 1, kind: "team", teamId: "journal", name: "Journal" }),
-		);
+		await Bun.write(marker, JSON.stringify({ schemaVersion: 1, kind: "team", teamId: "journal", name: "Journal" }));
 		try {
 			harness = await startHarness(await makeManager());
 			expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);

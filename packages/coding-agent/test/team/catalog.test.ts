@@ -890,10 +890,22 @@ describe("ADR-0128 acceptance regressions", () => {
 		await writeCatalog(teamRoot, sampleCatalog());
 		const [left, right] = await Promise.all([
 			applyTeamConfigOperation(teamRoot, "project.put", {
-				project: { id: "alpha", name: "alpha", kind: "dir", root: "docs/alpha", modules: [{ id: "src", paths: ["**"] }] },
+				project: {
+					id: "alpha",
+					name: "alpha",
+					kind: "dir",
+					root: "docs/alpha",
+					modules: [{ id: "src", paths: ["**"] }],
+				},
 			}),
 			applyTeamConfigOperation(teamRoot, "project.put", {
-				project: { id: "beta", name: "beta", kind: "dir", root: "docs/beta", modules: [{ id: "src", paths: ["**"] }] },
+				project: {
+					id: "beta",
+					name: "beta",
+					kind: "dir",
+					root: "docs/beta",
+					modules: [{ id: "src", paths: ["**"] }],
+				},
 			}),
 		]);
 		expect(left.changed && right.changed).toBe(true);
