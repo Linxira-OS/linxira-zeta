@@ -403,6 +403,10 @@ const (
 	TspPageUnbound        Key = "tsp.pageUnbound"
 	TspPageOwnedElsewhere Key = "tsp.pageOwnedElsewhere"
 	TspPageNotDetachable  Key = "tsp.pageNotDetachable"
+	TspPageClose          Key = "tsp.pageClose"
+	TspPageHint           Key = "tsp.pageHint"
+	TspPageOpen           Key = "tsp.pageOpen"
+	TspPageFocus          Key = "tsp.pageFocus"
 	TspGitPage            Key = "tsp.gitPage"
 	TspResumePage         Key = "tsp.resumePage"
 	TspTeamWorkspace      Key = "tsp.teamWorkspace"
@@ -779,6 +783,10 @@ var catalog = map[string]map[Key]string{
 		TspPageUnbound:        "This TSP page has no host binding.",
 		TspPageOwnedElsewhere: "This TSP page is open in another pane.",
 		TspPageNotDetachable:  "This TSP surface cannot be opened in a separate pane.",
+		TspPageClose:          "Close page",
+		TspPageHint:           "Detached from terminal",
+		TspPageOpen:           "Open page",
+		TspPageFocus:          "Focus page",
 		TspGitPage:            "Git",
 		TspResumePage:         "Resume conversation",
 		TspTeamWorkspace:      "Team workspace",
@@ -1153,6 +1161,10 @@ var catalog = map[string]map[Key]string{
 		TspPageUnbound:        "此 TSP 页面未关联宿主。",
 		TspPageOwnedElsewhere: "此 TSP 页面已在其他窗格中打开。",
 		TspPageNotDetachable:  "此 TSP 表面无法在独立窗格中打开。",
+		TspPageClose:          "关闭页面",
+		TspPageHint:           "已从终端分离",
+		TspPageOpen:           "打开页面",
+		TspPageFocus:          "聚焦页面",
 		TspGitPage:            "Git",
 		TspResumePage:         "恢复会话",
 		TspTeamWorkspace:      "团队工作区",

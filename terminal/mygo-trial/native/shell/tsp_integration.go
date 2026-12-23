@@ -4,8 +4,11 @@ package shell
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"sort"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/egoist/mygo"
@@ -136,7 +139,7 @@ func (a *App) renderTSPSurfaceTab(blockID string, host *tsp.Host, state *termHos
 			widgets.Button(func() {
 				ui.Text("⧉").Style(s.FontSize(theme.FontSM), s.SingleLine(true))
 			}, detachLabel, func() {
-				a.openTSPPageInPane(blockID, surface)
+				a.openTSPPage(blockID, surface)
 			})
 		}
 	})
@@ -197,19 +200,6 @@ func findTSPSurface(snapshot tsp.HostSnapshot, id string) *tsp.Surface {
 		}
 	}
 	return nil
-}
-
-// openTSPPageInPane detaches a live non-inline surface into a split page block
-// that shares the owning terminal block's TSP host.
-func (a *App) openTSPPageInPane(termBlockID string, surface tsp.Surface) {
-	if termBlockID == "" || surface.ID == "" || surface.Kept || surface.Mode == tsp.SurfaceInline {
-		return
-	}
-	a.createBlockWithTarget(termBlockID, "splitright", map[string]any{
-		"view":        "tsp",
-		"tsp:host":    termBlockID,
-		"tsp:surface": surface.ID,
-	})
 }
 
 func (a *App) syncTSPSurfaceRenderer(host *tsp.Host, state *termHostUIState, sig *ui.Signal[tsp.HostSnapshot]) {
@@ -280,6 +270,7 @@ type tspPageState struct {
 	surfaceID         string
 	gen               uint64
 	everLive          bool
+	hostSeen          bool
 	attached          bool
 	closing           bool
 	renderer          *tsp.Renderer
@@ -293,15 +284,18 @@ type tspPageState struct {
 }
 
 type tspPageObservation struct {
-	hostsRev     int
-	hostFound    bool
-	snapshotRev  int
-	surfaceFound bool
-	kept         bool
-	inline       bool
-	owner        string
-	live         bool
-	closable     bool
+	hostsRev          int
+	hostFound         bool
+	hostBlockLive     bool
+	snapshotAvailable bool
+	snapshotRev       int
+	surfaceFound      bool
+	kept              bool
+	inline            bool
+	owner             string
+	ownerLive         bool
+	live              bool
+	closable          bool
 }
 
 func (a *App) renderTSPPageBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
@@ -364,9 +358,13 @@ func (a *App) renderTSPPageBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
 		ui.Show(state.live, func() {
 			ui.Column().Style(blockContentStyle).Children(func() {
 				ui.Row().Style(tspPageHeaderStyle).Children(func() {
-					ui.Text(func() string { return state.title.Get() }).Style(
+					title := func() string { return state.title.Get() }
+					ui.Text(title).Style(
 						s.Grow(1), s.MinWidth(s.Px(0)), s.FontSize(theme.FontSM),
 						s.FontWeight(s.Semibold), s.SingleLine(true),
+					).Tooltip(title)
+					ui.Text(a.t(i18n.TspPageHint)).Style(
+						s.FontSize(theme.FontXS), muted, s.SingleLine(true), s.NoShrink(true),
 					)
 					ui.Show(state.closable, func() {
 						widgets.CompactIconButton(widgets.Icons.Close, a.t(i18n.CommonClose), func() {
@@ -374,6 +372,9 @@ func (a *App) renderTSPPageBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
 								host.CloseSurface(state.surfaceID)
 							}
 						})
+					})
+					widgets.CompactIconButton(widgets.Icons.Minimize, a.t(i18n.TspPageClose), func() {
+						a.closeTSPPage(state)
 					})
 				})
 				ui.Column().Style(
@@ -459,6 +460,10 @@ func (a *App) observeTSPPage(blockID, hostID, surfaceID string) tspPageObservati
 	if a.hostsRev != nil {
 		obs.hostsRev = a.hostsRev.Get()
 	}
+	if snap := a.Snapshot.Get(); snap != nil {
+		obs.snapshotAvailable = true
+		obs.hostBlockLive = snap.Blocks[hostID] != nil
+	}
 	if a.tspHosts[hostID] == nil {
 		return obs
 	}
@@ -479,18 +484,40 @@ func (a *App) observeTSPPage(blockID, hostID, surfaceID string) tspPageObservati
 	obs.owner = snapshot.Detached[surfaceID]
 	obs.live = !obs.kept && !obs.inline && (obs.owner == "" || obs.owner == blockID)
 	obs.closable = surface.Closable
+	if obs.owner != "" && obs.owner != blockID {
+		snap := a.Snapshot.Get()
+		obs.ownerLive = snap != nil && snap.Blocks[obs.owner] != nil
+	}
 	return obs
 }
 
 func (a *App) applyTSPPageObservation(state *tspPageState, obs tspPageObservation) {
+	if state.closing {
+		return
+	}
 	host := a.hostForTSPPage(state)
+	// The owning terminal block went away (tab closed, pane closed, block
+	// deleted): the detached page has nothing left to show. A page restored
+	// before its terminal registers (hostSeen false) keeps waiting instead.
+	hostBlockGone := obs.snapshotAvailable && !obs.hostBlockLive && state.hostSeen
 	if host == nil || !obs.hostFound {
 		state.attached = false
 		state.live.Set(false)
 		state.closable.Set(false)
+		if hostBlockGone {
+			a.closeTSPPage(state)
+			return
+		}
+		// A restored page can bind its host after the page's first frame.
 		state.emptyMsg.Set(a.t(i18n.TspPageUnbound))
 		return
 	}
+	if hostBlockGone {
+		state.closable.Set(false)
+		a.closeTSPPage(state)
+		return
+	}
+	state.hostSeen = state.hostSeen || obs.hostBlockLive
 	if !obs.surfaceFound {
 		if state.attached {
 			host.ReleasePagePane(state.surfaceID, state.blockID)
@@ -500,8 +527,7 @@ func (a *App) applyTSPPageObservation(state *tspPageState, obs tspPageObservatio
 		state.closable.Set(false)
 		state.emptyMsg.Set(a.t(i18n.TspPageClosed))
 		if state.everLive && !state.closing {
-			state.closing = true
-			a.closeTSPPageBlock(state.blockID)
+			a.closeTSPPage(state)
 		}
 		return
 	}
@@ -513,17 +539,27 @@ func (a *App) applyTSPPageObservation(state *tspPageState, obs tspPageObservatio
 		state.live.Set(false)
 		state.closable.Set(false)
 		state.emptyMsg.Set(a.t(i18n.TspPageNotDetachable))
+		// A surface that turned kept or inline can no longer be a page; the
+		// terminal host owns it again, so its page must not linger.
+		if state.everLive && !state.closing {
+			a.closeTSPPage(state)
+		}
 		return
 	}
 	if obs.owner != "" && obs.owner != state.blockID {
-		if state.attached {
-			host.ReleasePagePane(state.surfaceID, state.blockID)
-			state.attached = false
+		// A page whose previous owner block no longer exists takes the
+		// surface over instead of becoming a second zombie viewer.
+		if obs.ownerLive || !state.hostSeen {
+			if state.attached {
+				host.ReleasePagePane(state.surfaceID, state.blockID)
+				state.attached = false
+			}
+			state.live.Set(false)
+			state.closable.Set(false)
+			state.emptyMsg.Set(a.t(i18n.TspPageOwnedElsewhere))
+			return
 		}
-		state.live.Set(false)
-		state.closable.Set(false)
-		state.emptyMsg.Set(a.t(i18n.TspPageOwnedElsewhere))
-		return
+		host.TransferPagePane(state.surfaceID, obs.owner, state.blockID)
 	}
 	if !state.attached {
 		if !host.AttachPagePane(state.surfaceID, state.blockID) {
@@ -534,6 +570,7 @@ func (a *App) applyTSPPageObservation(state *tspPageState, obs tspPageObservatio
 		}
 		state.attached = true
 	}
+	state.closing = false
 	state.everLive = true
 	sig := a.tspSnaps[state.hostID]
 	if sig == nil {
@@ -585,6 +622,246 @@ func (a *App) closeTSPPageBlock(blockID string) {
 		}
 	}
 	a.deleteBlockByID(blockID)
+}
+
+// closeTSPPage closes one detached page block, releasing the surface so the
+// terminal tab strip shows it again. The terminal block and the guest surface
+// are untouched: closing a page is presentation, not a guest close.
+func (a *App) closeTSPPage(state *tspPageState) {
+	if state == nil || state.closing {
+		return
+	}
+	state.closing = true
+	a.releaseTSPPageClaim(state.blockID)
+	state.attached = false
+	state.live.Set(false)
+	state.closable.Set(false)
+	state.emptyMsg.Set(a.t(i18n.TspPageClosed))
+	hostID := state.hostID
+	a.closeTSPPageBlock(state.blockID)
+	a.restoreTSPOwnerFocus(hostID)
+}
+
+// releaseTSPPageClaim releases every surface the block owns on any live host,
+// including a surface the page attached before its first mouse close. Hosts
+// emit the release snapshot synchronously, so the terminal tab strip comes
+// back before the block is deleted.
+func (a *App) releaseTSPPageClaim(blockID string) {
+	if blockID == "" {
+		return
+	}
+	for hostID, host := range a.tspHosts {
+		if host == nil {
+			continue
+		}
+		sig := a.tspSnaps[hostID]
+		if sig == nil {
+			continue
+		}
+		snapshot := sig.Peek()
+		for surfaceID, owner := range snapshot.Detached {
+			if owner == blockID {
+				host.ReleasePagePane(surfaceID, blockID)
+			}
+		}
+	}
+	for _, state := range a.tspPages {
+		if state.blockID == blockID {
+			state.attached = false
+		}
+	}
+}
+
+// restoreTSPOwnerFocus returns the keyboard to the terminal block that owns a
+// closed page, since the page control that opened it is gone.
+func (a *App) restoreTSPOwnerFocus(blockID string) {
+	if blockID == "" {
+		return
+	}
+	if !a.focusBlockByID(blockID) {
+		return
+	}
+	if el, ok := a.focusTargets[blockID]; ok && el.ID() != 0 {
+		el.Focus()
+	}
+}
+
+// focusBlockByID focuses the leaf or pane tab showing blockID without any
+// workspace mutation.
+func (a *App) focusBlockByID(blockID string) bool {
+	snap := a.Snapshot.Peek()
+	if snap == nil || snap.Layout == nil || snap.Layout.RootNode == nil || blockID == "" {
+		return false
+	}
+	if snap.Blocks[blockID] == nil {
+		return false
+	}
+	if node := findLayoutNodeForBlock(snap.Layout.RootNode, blockID); node != nil {
+		a.focusPane(node.ID)
+		return true
+	}
+	for key, pane := range snap.Blocks {
+		if pane == nil {
+			continue
+		}
+		if view, _ := pane.Meta["view"].(string); view != "pane" {
+			continue
+		}
+		for _, child := range pane.SubBlockIDs {
+			if child != blockID {
+				continue
+			}
+			paneID := pane.OID
+			if paneID == "" {
+				paneID = key
+			}
+			a.setPaneActive(paneID, blockID)
+			if node := findLayoutNodeForBlock(snap.Layout.RootNode, paneID); node != nil {
+				a.focusPane(node.ID)
+			}
+			return true
+		}
+	}
+	return false
+}
+
+func findLayoutNodeForBlock(node *wavesrv.LayoutNode, blockID string) *wavesrv.LayoutNode {
+	if node == nil || blockID == "" {
+		return nil
+	}
+	if len(node.Children) == 0 && leafBlockID(node) == blockID {
+		return node
+	}
+	for _, child := range node.Children {
+		if found := findLayoutNodeForBlock(child, blockID); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+func tspPageKey(hostID, surfaceID string) string {
+	return hostID + "\x00" + surfaceID
+}
+
+// tspPageBlockFor returns the block already showing hostID's surface, so
+// navigation focuses it instead of opening a second viewer for the same page.
+func (a *App) tspPageBlockFor(hostID, surfaceID string) string {
+	snap := a.Snapshot.Peek()
+	if snap == nil || hostID == "" || surfaceID == "" {
+		return ""
+	}
+	ids := make([]string, 0, len(snap.Blocks))
+	for id := range snap.Blocks {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		block := snap.Blocks[id]
+		if block == nil {
+			continue
+		}
+		if view, _ := block.Meta["view"].(string); view != "tsp" {
+			continue
+		}
+		if host, _ := block.Meta["tsp:host"].(string); strings.TrimSpace(host) != hostID {
+			continue
+		}
+		if surface, _ := block.Meta["tsp:surface"].(string); strings.TrimSpace(surface) != surfaceID {
+			continue
+		}
+		return id
+	}
+	return ""
+}
+
+// tspPageChoice is one detachable surface and the page block that already
+// shows it, empty while the page is not open.
+type tspPageChoice struct {
+	Surface tsp.Surface
+	BlockID string
+}
+
+// tspPageChoices lists the terminal block's live, detachable surfaces. It is
+// the single source for page navigation, so the entry point disappears on its
+// own when the host has no page to offer.
+func (a *App) tspPageChoices(hostID string) []tspPageChoice {
+	if hostID == "" {
+		return nil
+	}
+	sig := a.tspSnaps[hostID]
+	if sig == nil {
+		return nil
+	}
+	snapshot := sig.Peek()
+	choices := make([]tspPageChoice, 0, len(snapshot.Surfaces))
+	for _, surface := range snapshot.Surfaces {
+		if surface.ID == "" || surface.Kept || surface.Mode == tsp.SurfaceInline {
+			continue
+		}
+		choices = append(choices, tspPageChoice{
+			Surface: surface,
+			BlockID: a.tspPageBlockFor(hostID, surface.ID),
+		})
+	}
+	sort.SliceStable(choices, func(i, j int) bool {
+		return a.surfaceTitleFor(choices[i].Surface) < a.surfaceTitleFor(choices[j].Surface)
+	})
+	return choices
+}
+
+// openTSPPage shows a live non-inline surface in its own split block, or
+// focuses the block already showing it. It never opens a second page for the
+// same surface, never sends a guest event and never starts an agent turn.
+func (a *App) openTSPPage(termBlockID string, surface tsp.Surface) {
+	if termBlockID == "" || surface.ID == "" || surface.Kept || surface.Mode == tsp.SurfaceInline {
+		return
+	}
+	if blockID := a.tspPageBlockFor(termBlockID, surface.ID); blockID != "" {
+		a.focusTSPPageBlock(blockID)
+		return
+	}
+	key := tspPageKey(termBlockID, surface.ID)
+	if a.tspOpening[key] || a.Client == nil {
+		return
+	}
+	if a.rpcClient() == nil {
+		return
+	}
+	snap := a.Snapshot.Peek()
+	if snap == nil || snap.TabID == "" {
+		return
+	}
+	tabID := snap.TabID
+	meta := map[string]any{
+		"view":        "tsp",
+		"tsp:host":    termBlockID,
+		"tsp:surface": surface.ID,
+	}
+	a.tspOpening[key] = true
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		var err error
+		if rpc := a.rpcClient(); rpc == nil {
+			err = errors.New("wavesrv connection is not ready")
+		} else {
+			_, err = rpc.CreateBlock(ctx, tabID, map[string]any{"meta": meta}, termBlockID, "splitright")
+		}
+		a.post(func() {
+			delete(a.tspOpening, key)
+			if err != nil {
+				a.Error.Set(err.Error())
+				return
+			}
+			a.requestRefresh()
+		})
+	}()
+}
+
+// focusTSPPageBlock brings an existing page block forward.
+func (a *App) focusTSPPageBlock(blockID string) bool {
+	return a.focusBlockByID(blockID)
 }
 
 func (a *App) tspPageTitleForBlock(block *wavesrv.Block) string {

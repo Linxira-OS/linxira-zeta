@@ -160,6 +160,7 @@ type App struct {
 	tspSnaps             map[string]*ui.Signal[tsp.HostSnapshot]
 	hostsRev             *ui.Signal[int]
 	tspPages             map[string]*tspPageState
+	tspOpening           map[string]bool
 	blockTitles          map[string]*ui.Signal[string]
 	blockKey             map[string]string // blockID -> layout container identity
 	splitSignals         map[string]*ui.Signal[float32]
@@ -321,6 +322,7 @@ func NewApp(client *wavesrv.Client) *App {
 		tspSnaps:             make(map[string]*ui.Signal[tsp.HostSnapshot]),
 		hostsRev:             ui.NewSignal(0).OwnedWrite(),
 		tspPages:             make(map[string]*tspPageState),
+		tspOpening:           make(map[string]bool),
 		blockTitles:          make(map[string]*ui.Signal[string]),
 		blockKey:             make(map[string]string),
 		splitSignals:         make(map[string]*ui.Signal[float32]),

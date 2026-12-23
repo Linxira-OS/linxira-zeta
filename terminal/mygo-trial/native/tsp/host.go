@@ -506,6 +506,27 @@ func (h *Host) ReleasePagePane(id, blockID string) {
 	h.finish(emits)
 }
 
+// TransferPagePane moves a detached page from a block that went away to the
+// block that still shows the surface. It fails unless fromBlockID is the
+// current owner, so a live page is never stolen.
+func (h *Host) TransferPagePane(id, fromBlockID, toBlockID string) bool {
+	h.mu.Lock()
+	if h.disposed || toBlockID == "" || h.detached[id] != fromBlockID {
+		h.mu.Unlock()
+		return false
+	}
+	surface := h.surfaces[id]
+	if surface == nil || surface.kept || surface.mode == SurfaceInline {
+		h.mu.Unlock()
+		return false
+	}
+	h.detached[id] = toBlockID
+	emits := h.emitLocked()
+	h.mu.Unlock()
+	h.finish(emits)
+	return true
+}
+
 // CloseSurface closes a closable surface from the host chrome and tells the
 // guest with a `gone` event.
 func (h *Host) CloseSurface(id string) {
