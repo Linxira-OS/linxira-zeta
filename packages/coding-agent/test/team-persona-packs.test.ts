@@ -295,12 +295,38 @@ describe("Team persona data and audit", () => {
 			/is retired/,
 		);
 
+		// A role the catalog deliberately refined since registration (here: granted
+		// a write scope) is governance, so deleting the persona leaves it alone.
+		await tool.execute("6", { action: "create", id: "planner", description: "Plans", instructions: "Plan." });
+		const plannerPkg = JSON.parse(
+			fs.readFileSync(path.join(teamRoot, ".zeta", "team.json"), "utf8"),
+		) as TeamCatalogMarker;
+		fs.writeFileSync(
+			path.join(teamRoot, ".zeta", "team.json"),
+			`${JSON.stringify(
+				{
+					...plannerPkg,
+					roles: plannerPkg.roles.map(entry => (entry.id === "planner" ? { ...entry, write: true } : entry)),
+				},
+				null,
+				"\t",
+			)}\n`,
+			"utf8",
+		);
+		const plannerDelete = await tool.execute("7", { action: "delete", id: "planner" });
+		expect(plannerDelete.content[0]?.type === "text" && plannerDelete.content[0].text).not.toContain(
+			"retired in the Team catalog",
+		);
+		expect(
+			readTeamCatalogSync(teamRoot)!.catalog!.roles.find(entry => entry.id === "planner")!.retiredAt,
+		).toBeUndefined();
+
 		// The bundled `teacher` role is defined by the template, never by persona
 		// creation: its resident read-only semantics must survive the persona write.
 		await installTeacherTemplate(teamRoot, { actor: "Main" });
 		const teacherRole = readTeamCatalogSync(teamRoot)!.catalog!.roles.find(entry => entry.id === "teacher")!;
 		expect(teacherRole).toMatchObject({ lifecycle: "resident", write: false });
-		await tool.execute("6", { action: "update", id: "teacher", description: "Changed via persona_manage" });
+		await tool.execute("8", { action: "update", id: "teacher", description: "Changed via persona_manage" });
 		expect(readTeamCatalogSync(teamRoot)!.catalog!.roles.find(entry => entry.id === "teacher")).toEqual(teacherRole);
 	});
 
